@@ -99,6 +99,10 @@ export interface Unit {
   carried?: Unit[];
   /** Two-level routes (regions.ts): the path is one leg of a longer route; walked, the unit asks again. */
   pathLeg?: true;
+  /** Standing orders (autoOrders.ts): scouting the map or hunting structures, until done or given another order. */
+  auto?: 'scout' | 'hunt';
+  /** Standing orders: the goal last given, a tile for a scout or a structure id for a hunter. */
+  autoGoal?: number;
   /** Army upkeep (upkeep.ts): set on a unit that deserted or was abandoned, so it leaves without an explosion. */
   deserted?: boolean;
   /** Troop Carriers only: set its infantry down as soon as it stops (Unload given while flying). */
@@ -1030,6 +1034,8 @@ export type GameAction =
   | { type: 'answer'; offer: number; accept: boolean }
   /** Return to base: aircraft to their Helipad (rearm, repair, stay parked), ships to their Naval Yard. */
   | { type: 'home'; ids: number[] }
+  /** Standing orders (autoOrders.ts): recon aircraft scout the whole map, or armed units hunt the structures found. */
+  | { type: 'auto'; ids: number[]; mode: 'scout' | 'hunt' }
   /** Dismisses units for good, nothing paid back (heroes, Generals and loaded carriers refused). */
   | { type: 'disband'; ids: number[] }
   | { type: 'harvest'; ids: number[]; tile?: number; refinery?: number }

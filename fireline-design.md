@@ -3834,3 +3834,38 @@ assigned and how to assign one.
 refinery order keeping the field, 4,000 ticks of gathering never outside the field and bringing ore home, a
 worked-out field releasing its hauler to the nearest ore with a log line, and an unassigned hauler still
 taking the nearest ore.
+
+### 2026-11-28: Standing orders, Scout the map and Hunt structures
+
+**The ask.** Send recon aircraft to scout the whole map without steering them patch by patch, and send an
+army to work through the enemy's structures without picking each target.
+
+**The rules** (`src/sim/autoOrders.ts`). Two selection commands, each a standing order kept on the unit
+(`Unit.auto`, with the goal last given in `Unit.autoGoal`):
+
+- Scout the map: recon aircraft only (Recon Plane, Scout Drone, Pathfinder). Each flies to the nearest
+  unexplored tile beyond its own sight, scouts spread by counting ground near another scout's goal twelve
+  tiles further, and a scout low on fuel refuels on its Helipad as before and goes out again once full.
+  With nothing unexplored left the order ends, they head home, and the log says the map is scouted.
+  Refused when the map is already seen.
+- Hunt structures: armed units whose weapons reach the ground, ships aside. Each attacks the nearest enemy
+  structure the player has found (any tile of it explored, the rule the map draws by), walls left alone,
+  then the next. With none found they wait in place and go when scouting turns one up. Aircraft rearm
+  between strikes and go back out.
+
+Any other order from the player ends a unit's standing order (an order this module did not give replaces
+the one it did); Stop and Return to base end it explicitly. Side 0 only, because explored ground is side
+0's. Pure like the rest of `sim/`, checked every five ticks. Neither command is on the F key: a standing
+order is too big a step for a stray key press.
+
+**Client.** Two buttons in the selection panel, Scout the map and Hunt structures, shown when the selection
+holds units that can take them, greyed with the reason when refused. The card says when units are on a
+standing order (and when hunters are waiting for something to be found); the usual order lines show where
+each is heading.
+
+**Checks.** `scripts/drive-auto.ts`, three sections inside `npm run drive`: refusals (wrong units, the
+enemy's, junk modes, a seen map) returning the same state and mixed selections; scouting (unseen goals,
+spreading, refuel and relaunch, the explored map growing past a quarter, the end with the log line, a move,
+Stop and Return to base ending it, exact replay); hunting (waiting with nothing found, nearest first, the
+wall spared, on to the next, another attack ending it, a Gunship rearming between strikes). In Chromium:
+both buttons on a live battle, the card's status line, the plane taking off on its own, no page errors.

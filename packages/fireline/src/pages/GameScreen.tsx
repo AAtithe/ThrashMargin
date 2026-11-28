@@ -436,7 +436,7 @@ export function Battle({
       cur.current = next;
       if (a.type === 'queue' || a.type === 'cancel' || a.type === 'research' || a.type === 'cancelResearch') sound.play('queue');
       else if (a.type === 'place') sound.play('place');
-      else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power')
+      else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power' || a.type === 'auto')
         sound.play('order');
       refresh();
       return true;
@@ -1159,7 +1159,7 @@ export function Battle({
         const st = cur.current;
         const units = st.units.filter(x => x.owner === 0 && ov.selected.has(x.id));
         const building = units.length ? null : (st.buildings.find(x => x.owner === 0 && ov.selected.has(x.id)) ?? null);
-        const go = selectionActions(st, { units, building }).find(x => !x.problem);
+        const go = selectionActions(st, { units, building }).find(x => !x.problem && !x.spec.noKey);
         if (go) dispatch(go.action);
         return;
       }

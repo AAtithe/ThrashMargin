@@ -1622,6 +1622,14 @@ export function SelectionPanel({
               : 'Idle: right-click ore to assign a field, or a refinery.'}
         </span>
       )}
+      {mine && units.some(u => u.auto) && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="standing-order">
+          {units.some(u => u.auto === 'scout') && 'Scouting the map. '}
+          {units.some(u => u.auto === 'hunt') &&
+            (units.some(u => u.auto === 'hunt' && u.autoGoal !== undefined) ? 'Hunting enemy structures. ' : 'Hunting: no enemy structures found yet, waiting. ')}
+          Any other order, or Stop, ends it.
+        </span>
+      )}
       {one && one.modules && one.modules.length > 0 && (
         <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="unit-modules">
           Modules: {one.modules.map(m => MODULES[m]?.name ?? m).join(', ')}.
@@ -1752,7 +1760,7 @@ export function SelectionPanel({
 function ActionButtons({ state, sel, dispatch, touch }: { state: GameState; sel: Selection; dispatch: (a: GameAction) => boolean; touch: boolean }) {
   const list = selectionActions(state, sel);
   if (!list.length) return null;
-  const first = list.findIndex(x => !x.problem);
+  const first = list.findIndex(x => !x.problem && !x.spec.noKey);
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
       {list.map(({ spec, action, problem }, i) => (

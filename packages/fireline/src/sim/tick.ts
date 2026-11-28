@@ -1,3 +1,4 @@
+import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
 import { labWorking, productionOn, productionStep, spendMunition, truckStep } from './production';
@@ -406,6 +407,8 @@ export function step(s: GameState): void {
   // Round 5: on large and huge maps a worked-out field spreads back from its edges (rules.ts).
   if (s.tick % ORE_SPREAD_TICKS === 0 && (s.setup?.size ?? 'standard') !== 'standard') spreadOre(s, ctx.occ);
   if (s.tick % exploreTicksFor(s.setup?.size ?? 'standard') === 0) updateExplored(s);
+  // Standing orders (autoOrders.ts): scouts to unseen ground, hunters to found structures.
+  autoStep(s);
   if (s.effects.length && s.effects[0].at < s.tick - 40) s.effects = s.effects.filter(e => e.at >= s.tick - 40);
 
   // A mission is decided by its objectives; a skirmish by who still has structures.

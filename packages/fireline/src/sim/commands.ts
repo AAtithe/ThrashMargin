@@ -4,6 +4,7 @@ import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
 import { isEnemy } from './sides';
 import { airRoom, canHit, canSendHome, isAir, sendHome } from './air';
+import { canHunt, canScout, endAuto, mapUnscouted, startAuto, type AutoMode } from './autoOrders';
 import { isShip, launchTile, shoreProblem } from './naval';
 import { upgradeNewUnit } from './research';
 import { loadoutCost, loadoutOf, queueCostFor } from './loadout';
@@ -616,6 +617,8 @@ export function doHome(s: GameState, owner: Owner, ids: number[]): void {
   let occ: Int32Array | null = null;
   for (const u of ownUnits(s, owner, ids)) {
     if (!homeable(s, owner, u)) continue;
+    // Standing orders end: otherwise a scout would take off again the moment it was refuelled.
+    endAuto(u);
     if (isAir(u)) {
       sendHome(s, u);
       continue;
@@ -660,8 +663,29 @@ export function canStop(s: GameState, owner: Owner, ids: number[]): boolean {
   return ownUnits(s, owner, ids).length > 0;
 }
 
+/**
+ * Why a standing order (autoOrders.ts) cannot be given to these units, or null. Side 0 only: scouting
+ * aims at its explored map, and hunting at the structures it has found.
+ */
+export function autoProblem(s: GameState, owner: Owner, ids: number[], mode: AutoMode): string | null {
+  if (owner !== 0) return 'Only your own side takes standing orders.';
+  const units = ownUnits(s, owner, ids);
+  if (mode === 'scout') {
+    if (!units.some(canScout)) return 'Only recon aircraft scout: the Recon Plane, Scout Drone and Pathfinder.';
+    if (!mapUnscouted(s)) return 'The whole map is already scouted.';
+    return null;
+  }
+  if (mode === 'hunt') return units.some(u => canHunt(s, u)) ? null : 'None of these can attack structures.';
+  return 'Unknown standing order.';
+}
+
+export function doAuto(s: GameState, owner: Owner, ids: number[], mode: AutoMode): void {
+  startAuto(s, ownUnits(s, owner, ids), mode);
+}
+
 export function doStop(s: GameState, owner: Owner, ids: number[]): void {
   for (const u of ownUnits(s, owner, ids)) {
+    endAuto(u);
     u.order = { type: 'idle' };
     u.engage = 0;
     u.path = [];

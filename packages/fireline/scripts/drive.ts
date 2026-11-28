@@ -33,6 +33,8 @@ import { sections as linesSections } from './drive-lines';
 import { sections as sizeSections } from './drive-size';
 // The air war (2026-11-10): the Recon Plane, the Interceptor and Countermeasures.
 import { sections as airWarSections } from './drive-airwar';
+// Standing orders (2026-11-28): Scout the map and Hunt structures.
+import { sections as autoSections } from './drive-auto';
 // The naval war (2026-11-11): the Coast map, ships, the Naval Yard, landings and the computer's navy.
 import { sections as navalSections } from './drive-naval';
 import { canQueue, placementProblem } from '../src/sim/commands';
@@ -2919,6 +2921,7 @@ if (!CAMPAIGN_ONLY) {
     ...sizeSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // The air war (2026-11-10): its sections, imported from scripts/drive-airwar.ts.
     ...airWarSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...autoSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...navalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // round4:B. Bigger battles (fireline-round4-design.md): its sections, imported from
     // scripts/drive-sides.ts, go on the lines below this comment.
