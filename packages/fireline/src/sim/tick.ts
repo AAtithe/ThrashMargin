@@ -34,6 +34,7 @@ import {
   DIFFICULTIES,
   FLIGHT_TICKS,
   HARVEST_PER_SCOOP,
+  HAULER_FIELD_RADIUS,
   ORE_REGROW_AMOUNT,
   ORE_REGROW_TICKS,
   ORE_SPREAD_TICKS,
@@ -1259,7 +1260,47 @@ function normaliseTurret(u: Unit): void {
 // ---------------------------------------------------------------------------------------------
 // Harvesting
 
+/**
+ * The ore tile a hauler should work next: the nearest, with tiles another of its side's haulers is
+ * working counted four tiles further. A hauler assigned to a field looks only within
+ * HAULER_FIELD_RADIUS of the field's tile; once nothing is left there the assignment lapses and it
+ * takes the nearest ore anywhere, as an unassigned hauler does.
+ */
 function findOre(s: GameState, u: Unit): number {
+  const h = u.order;
+  if (h.type === 'harvest' && h.field !== undefined) {
+    const MAP_W = s.mapW;
+    const fx = h.field % MAP_W;
+    const fy = (h.field / MAP_W) | 0;
+    const r = HAULER_FIELD_RADIUS;
+    let best = -1;
+    let bestD = Infinity;
+    const claimed = claimedOre(s, u);
+    for (let y = Math.max(0, fy - r); y <= Math.min(s.mapH - 1, fy + r); y++)
+      for (let x = Math.max(0, fx - r); x <= Math.min(MAP_W - 1, fx + r); x++) {
+        const k = x + y * MAP_W;
+        if (s.ore[k] <= 0 || (x - fx) * (x - fx) + (y - fy) * (y - fy) > r * r) continue;
+        const d = dist(u.x, u.y, x + 0.5, y + 0.5) + (claimed.has(k) ? 4 : 0);
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
+      }
+    if (best >= 0) return best;
+    delete h.field;
+    if (u.owner === 0) log(s, 'A hauler has worked out its field and gone to the nearest ore.');
+  }
+  return nearestOre(s, u);
+}
+
+function claimedOre(s: GameState, u: Unit): Set<number> {
+  const claimed = new Set<number>();
+  for (const v of s.units)
+    if (v.id !== u.id && v.owner === u.owner && v.order.type === 'harvest' && v.order.tile >= 0) claimed.add(v.order.tile);
+  return claimed;
+}
+
+function nearestOre(s: GameState, u: Unit): number {
   const claimed = new Set<number>();
   for (const v of s.units)
     if (v.id !== u.id && v.owner === u.owner && v.order.type === 'harvest' && v.order.tile >= 0) claimed.add(v.order.tile);

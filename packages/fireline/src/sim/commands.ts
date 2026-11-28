@@ -680,8 +680,16 @@ export function canHarvest(s: GameState, owner: Owner, ids: number[], tile?: num
 export function doHarvest(s: GameState, owner: Owner, ids: number[], tile?: number, refinery?: number): void {
   for (const u of ownUnits(s, owner, ids)) {
     if (u.kind !== 'hauler') continue;
-    if (refinery !== undefined) u.order = { type: 'harvest', phase: 'return', tile: -1, refinery };
-    else u.order = { type: 'harvest', phase: 'seek', tile: tile ?? -1, refinery: 0 };
+    // A field the hauler was assigned survives being sent to a refinery, so a player can set both.
+    const field = u.order.type === 'harvest' ? u.order.field : undefined;
+    if (refinery !== undefined) {
+      u.order = { type: 'harvest', phase: 'return', tile: -1, refinery };
+      if (field !== undefined) u.order.field = field;
+    } else {
+      u.order = { type: 'harvest', phase: 'seek', tile: tile ?? -1, refinery: 0 };
+      // Sent to a tile of ore: that tile's field becomes its assignment.
+      if (tile !== undefined) u.order.field = tile;
+    }
     u.queue = [];
     u.path = [];
     u.pathGoal = -1;

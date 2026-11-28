@@ -108,7 +108,7 @@ import { sections as adaptiveSections } from './drive-adaptive';
 // round7:adaptive end.
 
 import { frontDir as gridFront } from '../src/sim/grid';
-import { MAX_SIDES, SIDE_NAMES } from '../src/sim/rules';
+import { HAULER_FIELD_RADIUS, MAX_SIDES, SIDE_NAMES } from '../src/sim/rules';
 import { abilityProblem, createMissionState, doPower, isDetected, missionOutcome, objectiveLabel, powerProblem } from '../src/sim/mission';
 import {
   BARRAGE_SHELLS,
@@ -1265,6 +1265,82 @@ function buildRules(): void {
     return after.players[0].credits - c0;
   };
   ok(income(1) === 100 && income(1.2) === 120, `Logistics raises harvest income (${income(1)}, ${income(1.2)})`);
+}
+
+/**
+ * Haulers assigned to a field: right-clicking ore assigns the field around that tile, the hauler
+ * works only that field, a refinery order keeps the assignment, and once the field is worked out the
+ * assignment lapses and the hauler takes the nearest ore, as an unassigned one does.
+ */
+function haulerFields(): void {
+  const s0 = quiet(
+    createMissionState(
+      mspec({ player: { credits: 5000, structures: ['hq', 'power', 'refinery'], units: [], heroes: [] }, tech: ['power'] }),
+      mctx(),
+    ),
+  );
+  const W = s0.mapW;
+  const h0 = s0.units.find(u => u.owner === 0 && u.kind === 'hauler')!;
+  const ref = s0.buildings.find(b => b.owner === 0 && b.kind === 'refinery')!;
+  ok(!!h0 && !!ref, 'the test base has a hauler and a refinery');
+  const near = (k: number, f: number) => {
+    const dx = (k % W) - (f % W);
+    const dy = ((k / W) | 0) - ((f / W) | 0);
+    return dx * dx + dy * dy <= HAULER_FIELD_RADIUS * HAULER_FIELD_RADIUS;
+  };
+  const d = (k: number) => dist(h0.x, h0.y, (k % W) + 0.5, ((k / W) | 0) + 0.5);
+  // The field furthest from the hauler, so working the nearest ore would never take it there.
+  const fields = oreFields(s0.ore, W).filter(f => f.length >= 3);
+  ok(fields.length >= 2, `the map has more than one ore field (${fields.length})`);
+  const far = fields.slice().sort((a, b) => d(b[0]) - d(a[0]))[0];
+  const anchor = far.slice().sort((a, b) => d(a) - d(b))[0];
+  const nearest = s0.ore.map((v, k) => (v > 0 ? k : -1)).filter(k => k >= 0).sort((a, b) => d(a) - d(b))[0];
+  ok(!near(nearest, anchor), 'the chosen field is not the nearest ore');
+
+  refused(s0, { type: 'harvest', ids: [h0.id], tile: s0.ore.findIndex(v => v <= 0) }, 'assigning a hauler to bare ground');
+  const a = act(s0, { type: 'harvest', ids: [h0.id], tile: anchor }, 'assign a field');
+  const ha = a.units.find(u => u.id === h0.id)!;
+  ok(ha.order.type === 'harvest' && ha.order.field === anchor && ha.order.tile === anchor, 'right-clicking ore assigns its field');
+  const r = act(a, { type: 'harvest', ids: [h0.id], refinery: ref.id }, 'send an assigned hauler to a refinery');
+  const hr = r.units.find(u => u.id === h0.id)!;
+  ok(hr.order.type === 'harvest' && hr.order.field === anchor && hr.order.refinery === ref.id, 'a refinery order keeps the field');
+
+  // Work the field for a while: every tile it takes is inside the field, and it brings ore home.
+  let t = a;
+  let worked = 0;
+  let strays = 0;
+  const c0 = t.players[0].stats.harvested;
+  for (let i = 0; i < 4000; i++) {
+    t = processAction(t, { type: 'tick' });
+    const h = t.units.find(u => u.id === h0.id);
+    if (!h || h.order.type !== 'harvest') break;
+    if (h.order.field === undefined) break;
+    if (h.order.phase === 'gather') {
+      worked++;
+      if (!near(h.order.tile, anchor)) strays++;
+    }
+  }
+  ok(worked > 0 && strays === 0, `an assigned hauler gathers only in its field (${worked} ticks, ${strays} outside)`);
+  ok(t.players[0].stats.harvested > c0, 'an assigned hauler brings its ore home');
+  invariants(t, 'hauler fields');
+
+  // Worked out: the assignment lapses and the hauler takes the nearest ore.
+  const dry = copy(a);
+  for (let k = 0; k < dry.ore.length; k++) if (near(k, anchor)) dry.ore[k] = 0;
+  const hd = dry.units.find(u => u.id === h0.id)!;
+  if (hd.order.type === 'harvest') hd.order.tile = -1;
+  const after = processAction(dry, { type: 'tick' });
+  const hz = after.units.find(u => u.id === h0.id)!;
+  ok(hz.order.type === 'harvest' && hz.order.field === undefined && hz.order.tile >= 0 && after.ore[hz.order.tile] > 0, 'a worked-out field releases its hauler to the nearest ore');
+  ok(after.log.some(l => /worked out its field/.test(l.text)), 'the player is told the field is worked out');
+
+  // Unassigned haulers are unchanged: no field, the nearest ore.
+  const free = copy(s0);
+  const hf = free.units.find(u => u.id === h0.id)!;
+  hf.order = { type: 'harvest', phase: 'seek', tile: -1, refinery: 0 };
+  const fa = processAction(free, { type: 'tick' });
+  const hfa = fa.units.find(u => u.id === h0.id)!;
+  ok(hfa.order.type === 'harvest' && hfa.order.field === undefined && hfa.order.tile === nearest, 'an unassigned hauler takes the nearest ore');
 }
 
 function blackoutAndSabotage(): void {
@@ -2790,6 +2866,7 @@ const sections: [string, () => void][] = [
   ['Mission setup', missionSetup],
   ['Objective labels', labels],
   ['Build rules and perks', buildRules],
+  ['Hauler fields', noCommander(haulerFields)],
   ['Blackout and sabotage', noCommander(blackoutAndSabotage)],
   ['The Spy', noCommander(spyTests)],
   ['Stealth and detection', noCommander(stealthTests)],

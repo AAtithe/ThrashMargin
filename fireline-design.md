@@ -3813,3 +3813,24 @@ campaign 7,713, War for the Planet 33,564, every other game's suite); `check:ui 
 Chromium: the three powers called from the support bar in a live battle, the dome, the canopies, the cruise
 missile in flight and its blast drawn, no page errors.
 
+
+### 2026-11-28: Haulers assigned to fields
+
+**The gap.** Right-clicking ore sent a hauler to that one tile. Once the tile ran dry, `findOre` took the
+nearest ore to wherever the hauler stood, which was usually back by its refinery, so a player who wanted a
+distant field worked could not make it stick without re-ordering every hauler every few trips.
+
+**The rule.** The harvest order carries an optional `field`: the ore tile the player right-clicked. A hauler
+with a field looks for its next tile only within `HAULER_FIELD_RADIUS` (6 tiles) of it, still nearest first
+and still avoiding tiles another hauler of its side is working. When nothing is left there the field lapses,
+the player's log says so, and the hauler takes the nearest ore as before. Right-clicking a refinery keeps the
+field, so a player can set the field and the refinery separately. New haulers, the computer's haulers and old
+saves carry no field and behave exactly as they did; the order is saved as it stands, so no migration.
+
+**Client.** A selected hauler with a field draws its dashed line to the field's tile, and its card says it is
+assigned and how to assign one.
+
+**Checks.** "Hauler fields" in `npm run drive`: assigning a field, bare ground refused with the same state, a
+refinery order keeping the field, 4,000 ticks of gathering never outside the field and bringing ore home, a
+worked-out field releasing its hauler to the nearest ore with a log line, and an unassigned hauler still
+taking the nearest ore.

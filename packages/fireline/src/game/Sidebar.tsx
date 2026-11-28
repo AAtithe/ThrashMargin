@@ -1608,7 +1608,15 @@ export function SelectionPanel({
       {one && one.kind === 'hauler' && mine && (
         <span style={{ fontSize: '0.72rem', color: UI.textSoft }}>
           Carrying {one.cargo} of {cargoMaxOf(one)} ore.{' '}
-          {one.order.type === 'harvest' ? 'Harvesting.' : touch ? 'Idle: tap ore or a refinery.' : 'Idle: right-click ore or a refinery.'}
+          {one.order.type === 'harvest'
+            ? one.order.field !== undefined
+              ? 'Assigned to a field: it works that field until it runs dry.'
+              : touch
+                ? 'Harvesting the nearest ore. Tap ore to assign it to that field.'
+                : 'Harvesting the nearest ore. Right-click ore to assign it to that field.'
+            : touch
+              ? 'Idle: tap ore to assign a field, or a refinery.'
+              : 'Idle: right-click ore to assign a field, or a refinery.'}
         </span>
       )}
       {one && one.modules && one.modules.length > 0 && (

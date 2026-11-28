@@ -18,6 +18,11 @@ export type Order =
       tile: number;
       /** The refinery being returned to, or 0. */
       refinery: number;
+      /**
+       * The ore tile the player assigned it to: it works only the ore within HAULER_FIELD_RADIUS
+       * of it until that field is worked out, then goes back to the nearest ore. Absent: no field.
+       */
+      field?: number;
     }
   /**
    * Aircraft only: fly to this Helipad, land and take on ammunition. Once full it stays parked on
