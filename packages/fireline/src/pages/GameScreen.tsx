@@ -59,6 +59,7 @@ import { categoryOf, costFor, isStructure, lineCount, powerOf, queueCap, readySt
 import type { GameAction, GameState } from '../sim/types';
 import { FONT, UI } from '../theme';
 import { disbandQuestion, isSupport, selectionActions } from '../game/selectionActions';
+import { ConfirmContext, ConfirmDialog, type Ask } from '../game/Confirm';
 import { canDisband } from '../sim/commands';
 // round6:B. Heroes in free play (fireline-round6-design.md): the hero bar and keys in a skirmish with heroes on.
 import { heroesInPlay, reviveWait } from '../sim/heroes';
@@ -263,6 +264,9 @@ export function Battle({
   const buildOpenRef = useRef(false);
   const reopenAfterPlacing = useRef(false);
   const [help, setHelp] = useState(false);
+  // The open Sell or Disband question (game/Confirm.tsx), asked in the page so fullscreen survives it.
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const closeAsk = useCallback(() => setAsk(null), []);
   // Grand War (fireline-grand-war-design.md): the war's panel (cities, diplomacy, trade).
   const [grandOpen, setGrandOpen] = useState(false);
   // Campaign: a hero ability or support power waiting for its click on the map.
@@ -1217,10 +1221,16 @@ export function Battle({
       } else if (e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Disband the selection, after asking: the way out for units stuck where no order frees them.
         const units = ownSelectedUnits();
-        if (units.length && canDisband(cur.current, 0, units.map(u => u.id)) && window.confirm(disbandQuestion(units))) {
-          dispatch({ type: 'disband', ids: units.map(u => u.id) });
-          refresh();
-        }
+        const ids = units.map(u => u.id);
+        if (units.length && canDisband(cur.current, 0, ids))
+          setAsk({
+            text: disbandQuestion(units),
+            yes: 'Disband',
+            onYes: () => {
+              dispatch({ type: 'disband', ids });
+              refresh();
+            },
+          });
       } else if (k === 'p' && !e.ctrlKey && !e.metaKey) {
         setPaused(p => !p);
       } else if (e.key === ' ') {
@@ -1688,6 +1698,7 @@ export function Battle({
   };
 
   return (
+    <ConfirmContext.Provider value={setAsk}>
     <div style={shell} className="fl-shell">
       <header className="fl-d-top" data-compact={layout.compact ? '1' : '0'} data-touch={layout.touch ? '1' : '0'}>
         <button type="button" className="fl-d-btn fl-d-back" onClick={leave} data-testid="leave">
@@ -2226,7 +2237,9 @@ export function Battle({
           )}
         </aside>
       </div>
+      {ask && <ConfirmDialog ask={ask} onClose={closeAsk} />}
     </div>
+    </ConfirmContext.Provider>
   );
 }
 

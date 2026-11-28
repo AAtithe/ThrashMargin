@@ -81,6 +81,7 @@ import type { Building, GameAction, GameState, Unit } from '../sim/types';
 import { FONT, UI, money } from '../theme';
 import { iconFor } from './icons';
 import { disbandQuestion, isSupport, selectionActions, type Selection } from './selectionActions';
+import { useConfirm } from './Confirm';
 import { canDisband } from '../sim/commands';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { GeneralNote } from '../components/Generals';
@@ -1477,6 +1478,8 @@ export function SelectionPanel({
   const units = state.units.filter(u => selected.has(u.id));
   const building = state.buildings.find(b => selected.has(b.id));
   const { tip, bind } = useTip<BuildingKind | UnitKind>();
+  // Sell and Disband ask inside the page: window.confirm would throw the player out of fullscreen.
+  const confirm = useConfirm();
   const tipOwner = ((units[0] ?? building)?.owner ?? 0) as Owner;
   const tipCard = tip && <StatTip kind={tip.key} anchor={tip.el} faction={factionOf(state, tipOwner)} state={state} owner={tipOwner} research={researchModeOf(state)} />;
   if (!units.length && !building) {
@@ -1537,7 +1540,7 @@ export function SelectionPanel({
                 className="fl-d-sbtn"
                 data-tone="bad"
                 onClick={() => {
-                  if (window.confirm(`Sell the ${spec.name} for ${refund} credits?`)) dispatch({ type: 'sell', id: building.id });
+                  confirm({ text: `Sell the ${spec.name} for ${refund} credits?`, yes: 'Sell', onYes: () => dispatch({ type: 'sell', id: building.id }) });
                 }}
               >
                 Sell ({refund})
@@ -1696,7 +1699,8 @@ export function SelectionPanel({
             disabled={!canDisband(state, 0, units.map(u => u.id))}
             title="Take the selected units off the map for good, nothing paid back: for units stuck where no order can free them. Heroes, Generals and loaded carriers stay."
             onClick={() => {
-              if (window.confirm(disbandQuestion(units))) dispatch({ type: 'disband', ids: units.map(u => u.id) });
+              const ids = units.map(u => u.id);
+              confirm({ text: disbandQuestion(units), yes: 'Disband', onYes: () => dispatch({ type: 'disband', ids }) });
             }}
           >
             {touch ? 'Disband' : 'Disband (Del)'}
