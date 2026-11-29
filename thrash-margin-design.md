@@ -119,7 +119,8 @@ a prediction of human results; a person who plans sieges should do better):
   falls; in hot seat it continues while either human lives.
 - **Economic** (alternative victories on): hold the target in gold at the end of your own turn.
   AI factions' target scales by their income multiplier, so the race is the same effort for all.
-- **Research** (alternative victories and tech tree on): complete any branch.
+- **Research** (alternative victories and tech tree on): on the expanded tree, research any one
+  capstone (The Art of War, Golden Age, Pax Imperia); on the classic tree, complete any branch.
 
 Rivals can win all three ways.
 
@@ -150,9 +151,31 @@ joins you); buy a 4-round ceasefire with any faction for 30 influence, binding b
 **Spies:** watch a territory for 3 turns (15 influence, fog of war only); sabotage an adjacent
 rival territory's best building down a tier (25 influence).
 
-**Tech tree:** three branches of four. Military: Iron Will, Siege Craft, War Doctrine, Total War.
-Economic: Trade Routes, Industrialisation, Supply Lines, Market Dominance. Expansion: Cartography,
-Colonisation, Fortifications, Grand Strategy.
+**Tech tree.** Two trees, chosen in the lobby (`expandedTech`; every preset says which). Research
+costs 1 action plus gold and materials and lands at once. Code and every number: `shared/sim/tech.ts`.
+
+*Expanded* (the default for new games): 36 technologies over five eras, three branches, with
+prerequisites that cross branches and three choices of one. Taking one option of a choice closes the
+others for the rest of the game; the log says what closed, and the Research tab boxes each choice
+with that warning before it is made. At most 31 can be researched in one game.
+
+| Era | Military | Economic | Expansion |
+|---|---|---|---|
+| I Foundations | Bronze Working (recruits -1 gold), Iron Will | Crop Rotation (+1 food per farm), Trade Routes, Quarrying (+1 material on mountain and desert) | Cartography, Masonry (levels -20% materials) |
+| II Kingdoms | Siege Craft, Drill Yards (+4 capacity per barracks or fort) | Irrigation (+1 food on plains and coast), Industrialisation, Currency (+1 gold per market, +2 exchange lots) | Colonisation, Seafaring (coast +2 gold, +1 food), Code of Laws (capital +2 gold, levels a third less population) |
+| III Statecraft | **Doctrine:** Shock Doctrine (+15% attack, victory losses -15%) or Defence in Depth (+2 defence everywhere); War Doctrine | **Economy:** Agrarian Reform (+1 food and +1 population per farm), Heavy Industry (+2 materials per mine) or Mercantilism (+2 gold per market, Trade Routes doubled); Supply Lines, Banking (+10% gold) | **Government:** Monarchy (+3 capacity everywhere, upkeep -10%), Republic (+1 gold per territory) or Federation (+1 food per territory, annexing -4 influence); Fortifications, Roads (long marches 1 action) |
+| IV Industry | Total War, Conscription (recruits -1 gold, +2 capacity everywhere) | Market Dominance, Steam Power (+2 materials per settlement at level 4+) | Grand Strategy |
+| V Ascendancy | The Art of War (+20% attack) | Golden Age (+20% gold, food and materials) | Pax Imperia (+1 gold and +3 capacity per territory; needs a government) |
+
+The capstones are the research victory, and each needs work in all three branches, so a research
+win is a whole-empire project (roughly 13 to 15 technologies) rather than a sprint down one line.
+Percentage income applies to the faction total, rounded down, before an AI's difficulty multiplier.
+
+*Classic*: the original three branches of four, unchanged. Military: Iron Will, Siege Craft, War
+Doctrine, Total War. Economic: Trade Routes, Industrialisation, Supply Lines, Market Dominance.
+Expansion: Cartography, Colonisation, Fortifications, Grand Strategy. A technology in both trees has
+the same effect in both. A save made before the expanded tree existed has no `expandedTech` key and
+plays the classic tree it was started with; nothing migrates.
 
 ## 8. Saves
 
@@ -164,6 +187,32 @@ reshaped, a pending event rebuilt from the current definition. The cloud hook sa
 ---
 
 ## Build log
+
+### The expanded tech tree (November 2026)
+
+The owner's brief: a longer tech tree in the manner of Civilization III, more levels, choices that
+close the other route, and technology that reaches resource production.
+
+- **Effects are data.** Every technology carries an `fx` record (production per building family
+  and terrain, capacity, defence, attack, costs, action points, upkeep, income percentages) summed
+  by `effectsOf` and read where each number is computed. The twelve hard-coded id checks in
+  rules.ts, actions.ts, turn.ts and state.ts went; the classic numbers are asserted unchanged.
+- **Every production function takes the owner's research** (`goldOf`, `foodOf`, `matOf`, `popOf`,
+  `troopCapOf`, `fortificationOf`, `defenceOf`, now required), as do `upgradeCost`, the new
+  `recruitCostOf` and `tradeLotsOf`, so the sidebar can never disagree with the engine.
+- **The AI** values an expanded technology by measuring its own income with and without it (which
+  is how it picks among the choices: mines take Heavy Industry, markets Mercantilism), prices
+  military effects from its army and borders, and with alternative victories on leans toward the
+  nearest capstone. The classic tree keeps its original preference list exactly.
+- **Balance, 150 seeds on Heartlands, AI standing in for the player** (classic / expanded): Easy
+  100% / 100%, Normal 79% / 81%, Hard 20% / 19%, Brutal 11% / 14%. Within noise. The AI's planner
+  still puts research behind fighting and building, so it researches only one or two technologies
+  a game in either tree; the depth is for the human player.
+- **Harness:** structure (prerequisites from earlier eras, every capstone open under all 18
+  combinations of the three choices, each capstone needing all three branches, shared ids
+  identical), forks, `anyOf`, every effect's number, old saves, campaign bonuses, and a research
+  invariant after every action of every whole game. **UI check:** a Research-tab screen on a game
+  mid-tree; it caught the closed rows' faded text and the branch titles' coloured text failing AA.
 
 ### The guided turn (November 2026)
 

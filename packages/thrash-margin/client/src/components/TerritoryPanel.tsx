@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import {
   BASE_BUILDINGS, BUILDING_UPGRADES, BUILDINGS, LEVELS, MAX_LV, SPY_REVEAL_COST, SPY_SABOTAGE_COST,
   defenceOf, explain, factionName, foodOf, fortificationOf, goldOf, matOf, neighboursOf, popOf,
-  slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
+  recruitCostOf, slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
   type BuildingType, type GameAction, type GameState, type Territory,
 } from 'shared/sim';
 import { FONT, UI, signed } from '../theme';
@@ -47,11 +47,11 @@ export default function TerritoryPanel({ state, node, visible, act, onPlanAssaul
         </Muted>
         {visible ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px 12px', marginTop: 12 }}>
-            <Stat label="Troops" value={`${node.troops}/${troopCapOf(node)}`} />
+            <Stat label="Troops" value={`${node.troops}/${troopCapOf(node, research)}`} />
             <Stat label="Defence" value={defenceOf(node, research)} sub={`${node.troops} + ${fortificationOf(node, research)} fixed`} />
             <Stat label="Slots" value={`${node.buildings.length}/${slotsOf(node)}`} />
             <Stat label="Gold" value={signed(goldOf(node, research))} color={UI.gold} />
-            <Stat label="Food" value={signed(foodOf(node))} color={UI.food} />
+            <Stat label="Food" value={signed(foodOf(node, research))} color={UI.food} />
             <Stat label="Materials" value={signed(matOf(node, research))} color={UI.mat} />
           </div>
         ) : (
@@ -129,8 +129,8 @@ function BuildingTag({ b }: { b: BuildingType }) {
 
 function Recruit({ state, node, act }: { state: GameState; node: Territory; act: (a: GameAction) => void }) {
   const f = state.factions[state.activeFaction];
-  const cost = state.config.recruitCost;
-  const room = troopCapOf(node) - node.troops;
+  const cost = recruitCostOf(state, state.activeFaction);
+  const room = troopCapOf(node, f.research) - node.troops;
   const max = Math.max(0, Math.min(room, Math.floor(f.resources.gold / cost)));
   const [n, setN] = useState(Math.min(5, max));
   useEffect(() => { setN(v => Math.max(max ? 1 : 0, Math.min(v || Math.min(5, max), max))); }, [max, node.id]);
@@ -139,7 +139,7 @@ function Recruit({ state, node, act }: { state: GameState; node: Territory; act:
   return (
     <Card title="Recruit" right={<span style={{ fontSize: 11, color: UI.textFaint }}>{cost} gold each · no action cost</span>}>
       {room < 1 ? (
-        <Muted>At capacity ({troopCapOf(node)}). Barracks, forts and higher levels raise it.</Muted>
+        <Muted>At capacity ({troopCapOf(node, f.research)}). Barracks, forts and higher levels raise it.</Muted>
       ) : (
         <>
           <Stepper value={n} min={max ? 1 : 0} max={max} onChange={setN} />
@@ -215,7 +215,7 @@ function Buildings({ state, node, act }: { state: GameState; node: Territory; ac
 
 function Settlement({ state, node, act }: { state: GameState; node: Territory; act: (a: GameAction) => void }) {
   const f = state.factions[state.activeFaction];
-  const cost = upgradeCost(node);
+  const cost = upgradeCost(node, f.research);
   if (!cost) return <Card title="Settlement"><Muted>{node.name} is at the highest level.</Muted></Card>;
   const to = node.lv + 1;
   const a: GameAction = { type: 'UPGRADE', nodeId: node.id };
@@ -233,7 +233,7 @@ function Settlement({ state, node, act }: { state: GameState; node: Territory; a
         <Button small icon="upgrade" disabled={!!why || node.lv >= MAX_LV} onClick={() => act(a)}>Raise settlement</Button>
       </div>
       <Why text={why} />
-      {popOf(node) > 0 && <div style={{ fontSize: 11, color: UI.textFaint, marginTop: 6 }}>Farms here grow {popOf(node)} population a turn.</div>}
+      {popOf(node, f.research) > 0 && <div style={{ fontSize: 11, color: UI.textFaint, marginTop: 6 }}>Farms here grow {popOf(node, f.research)} population a turn.</div>}
     </Card>
   );
 }

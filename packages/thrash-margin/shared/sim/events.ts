@@ -122,7 +122,7 @@ export const EVENTS: EventDef[] = [
         apply: (s, f) => {
           const cap = s.nodes.find(n => n.owner === f && n.capital);
           if (!cap) return s;
-          const room = Math.max(0, troopCapOf(cap) - cap.troops);
+          const room = Math.max(0, troopCapOf(cap, s.factions[f]?.research ?? []) - cap.troops);
           // No room at the capital, no deal: nobody pays for deserters with nowhere to stand.
           if (room === 0) return s;
           return changeTroops(addResources(s, f, { gold: -Math.ceil(20 * Math.min(5, room) / 5) }), cap.id, Math.min(5, room), 0);

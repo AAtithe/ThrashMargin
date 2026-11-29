@@ -9,13 +9,14 @@
  * battle log for every rejected click.
  */
 import {
-  ANNEX_COST, ANNEX_COST_COLONISATION, AP_COST, BUILDING_PREREQ, BUILDINGS, CAPITAL_PLUNDER,
+  ANNEX_COST, AP_COST, BUILDING_PREREQ, BUILDINGS, CAPITAL_PLUNDER,
   CEASEFIRE_COST, CEASEFIRE_TURNS, LEVELS, MAX_LV, SPY_REVEAL_COST, SPY_REVEAL_TURNS,
-  SPY_SABOTAGE_COST, TECH_BY_ID, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES, UNLIMITED_AP,
+  SPY_SABOTAGE_COST, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES, UNLIMITED_AP,
 } from './content';
+import { effectsOf, techFor, techsFor, treeProblem } from './tech';
 import { canAfford, EVENT_BY_ID } from './events';
 import {
-  adjacent, atPeace, factionName, friendlyPath, goldOf, neighboursOf, resolveCombat, slotsOf,
+  adjacent, atPeace, factionName, friendlyPath, goldOf, neighboursOf, recruitCostOf, resolveCombat, slotsOf,
   troopCapOf,
 } from './rules';
 import { bestSeat } from './state';
@@ -28,10 +29,10 @@ import { addHeadline, addLog, checkEliminations, checkVictory } from './victory'
 // ---------------------------------------------------------------------------
 
 export function apCost(state: GameState, action: GameAction): number {
-  const f = state.factions[state.activeFaction];
+  const e = effectsOf(state.factions[state.activeFaction]?.research);
   switch (action.type) {
-    case 'ATTACK': return f?.research.includes('iron_will') ? 1 : AP_COST.ATTACK;
-    case 'MOVE': return adjacent(state, action.fromId, action.toId) ? AP_COST.MOVE : AP_COST.MOVE_FAR;
+    case 'ATTACK': return Math.min(AP_COST.ATTACK, e.attackAp ?? AP_COST.ATTACK);
+    case 'MOVE': return adjacent(state, action.fromId, action.toId) ? AP_COST.MOVE : Math.min(AP_COST.MOVE_FAR, e.moveFarAp ?? AP_COST.MOVE_FAR);
     case 'RECRUIT': return AP_COST.RECRUIT;
     case 'BUILD': return AP_COST.BUILD;
     case 'UPGRADE': return AP_COST.UPGRADE;
@@ -43,12 +44,18 @@ export function apCost(state: GameState, action: GameAction): number {
   }
 }
 
-export const annexCost = (f: FactionState) => (f.research.includes('colonisation') ? ANNEX_COST_COLONISATION : ANNEX_COST);
+export const annexCost = (f: FactionState) => Math.max(1, ANNEX_COST - effectsOf(f.research).annexDiscount);
 
-export function upgradeCost(t: Territory): { gold: number; mat: number; pop: number } | null {
+/** Lots of each resource this faction may trade at the exchange per turn. */
+export const tradeLotsOf = (f: FactionState) => TRADE_LOTS_PER_TURN + effectsOf(f.research).tradeLots;
+
+/** What raising this territory one level costs, for a faction with this research. */
+export function upgradeCost(t: Territory, research: readonly string[]): { gold: number; mat: number; pop: number } | null {
   if (t.lv >= MAX_LV) return null;
   const to = t.lv + 1;
-  return { gold: LEVELS.upGold[to], mat: LEVELS.upMat[to], pop: LEVELS.upPop[to] };
+  const e = effectsOf(research);
+  const off = (n: number, pct: number) => (pct ? Math.ceil((n * (100 - Math.min(100, pct))) / 100) : n);
+  return { gold: LEVELS.upGold[to], mat: off(LEVELS.upMat[to], e.levelMatPct), pop: off(LEVELS.upPop[to], e.levelPopPct) };
 }
 
 const int = (n: unknown) => typeof n === 'number' && Number.isInteger(n);
@@ -106,11 +113,12 @@ export function explain(state: GameState, action: GameAction): string | null {
       const t = node(action.nodeId);
       if (!t) return 'No such territory.';
       if (t.owner !== fid) return 'You can only recruit in your own territory.';
-      const room = troopCapOf(t) - t.troops;
-      if (room < 1) return `${t.name} is at its troop capacity of ${troopCapOf(t)}.`;
+      const cap = troopCapOf(t, f.research);
+      const room = cap - t.troops;
+      if (room < 1) return `${t.name} is at its troop capacity of ${cap}.`;
       if (!int(action.amount) || action.amount < 1) return 'Recruit at least one troop.';
       const n = Math.min(action.amount, room);
-      return shortfall(f.resources, { gold: n * cfg.recruitCost }) ?? apShort;
+      return shortfall(f.resources, { gold: n * recruitCostOf(state, fid) }) ?? apShort;
     }
     case 'BUILD': {
       const t = node(action.nodeId);
@@ -129,7 +137,7 @@ export function explain(state: GameState, action: GameAction): string | null {
       const t = node(action.nodeId);
       if (!t) return 'No such territory.';
       if (t.owner !== fid) return 'You can only upgrade your own territory.';
-      const c = upgradeCost(t);
+      const c = upgradeCost(t, f.research);
       if (!c) return `${t.name} is already at the top level.`;
       const short = shortfall(f.resources, { gold: c.gold, mat: c.mat, population: c.pop });
       if (short && c.pop > f.resources.population) return `${short} Farms grow population.`;
@@ -143,16 +151,15 @@ export function explain(state: GameState, action: GameAction): string | null {
       if (!friendlyPath(state, fid, from.id, to.id)) return `No route from ${from.name} to ${to.name} through your own land.`;
       if (from.troops < 2) return `${from.name} needs at least 2 troops: one must stay behind.`;
       if (!int(action.troops) || action.troops < 1 || action.troops >= from.troops) return `Move between 1 and ${from.troops - 1} troops.`;
-      if (troopCapOf(to) - to.troops < 1) return `${to.name} is at its troop capacity.`;
+      if (troopCapOf(to, f.research) - to.troops < 1) return `${to.name} is at its troop capacity.`;
       return apShort;
     }
     case 'RESEARCH': {
       if (!cfg.enableTechTree) return 'The tech tree is off in this game.';
-      const tech = own(TECH_BY_ID, action.techId) ? TECH_BY_ID[action.techId] : undefined;
+      const tech = techFor(cfg, action.techId);
       if (!tech) return 'No such technology.';
       if (f.research.includes(tech.id)) return `${tech.name} is already researched.`;
-      if (tech.prereq && !f.research.includes(tech.prereq)) return `Research ${TECH_BY_ID[tech.prereq].name} first.`;
-      return shortfall(f.resources, tech.cost) ?? apShort;
+      return treeProblem(cfg, f.research, tech) ?? shortfall(f.resources, tech.cost) ?? apShort;
     }
     case 'ANNEX': {
       if (!cfg.enableDiplomacy) return 'Diplomacy is off in this game.';
@@ -168,7 +175,7 @@ export function explain(state: GameState, action: GameAction): string | null {
       if (!t) return 'No such territory.';
       if (t.owner === fid) return 'That is your own territory.';
       if (action.mode === 'reveal') {
-        if (!cfg.fogOfWar || f.research.includes('cartography')) return 'There is no fog of war to see through.';
+        if (!cfg.fogOfWar || effectsOf(f.research).seeAll) return 'There is no fog of war to see through.';
         if ((f.revealed[t.id] ?? -1) >= state.turn) return `${t.name} is already under watch.`;
         return shortfall(f.resources, { influence: SPY_REVEAL_COST }) ?? apShort;
       }
@@ -201,7 +208,7 @@ export function explain(state: GameState, action: GameAction): string | null {
       if (action.side !== 'buy' && action.side !== 'sell') return 'Buy or sell.';
       if (!state.nodes.some(n => n.owner === fid && n.buildings.some(b => BUILDINGS[b].family === 'market'))) return 'The exchange needs a market in one of your territories.';
       if (!int(action.lots) || action.lots < 1) return 'Trade at least one lot.';
-      const left = TRADE_LOTS_PER_TURN - f.traded[action.resource];
+      const left = tradeLotsOf(f) - f.traded[action.resource];
       if (action.lots > left) return left > 0 ? `Only ${left} more lot${left === 1 ? '' : 's'} of ${action.resource === 'mat' ? 'materials' : 'food'} this turn.` : `The exchange has no more ${action.resource === 'mat' ? 'materials' : 'food'} for you this turn.`;
       const price = TRADE_PRICES[action.resource];
       if (action.side === 'buy') return shortfall(f.resources, { gold: price.buy * action.lots });
@@ -327,9 +334,9 @@ function recruit(state: GameState, a: Extract<GameAction, { type: 'RECRUIT' }>):
   const fid = state.activeFaction;
   const nodes = cloneNodes(state);
   const t = nodes[a.nodeId];
-  const n = Math.min(a.amount, troopCapOf(t) - t.troops);
+  const n = Math.min(a.amount, troopCapOf(t, state.factions[fid].research) - t.troops);
   t.troops += n;
-  const cost = n * state.config.recruitCost;
+  const cost = n * recruitCostOf(state, fid);
   const next = spend({ ...state, nodes }, fid, { gold: cost }, apCost(state, a));
   return addLog(next, { faction: fid, kind: 'economy', message: `${factionName(state, fid)} recruited ${n} at ${t.name} for ${cost} gold.` });
 }
@@ -353,12 +360,13 @@ function upgrade(state: GameState, a: Extract<GameAction, { type: 'UPGRADE' }>):
   const fid = state.activeFaction;
   const nodes = cloneNodes(state);
   const t = nodes[a.nodeId];
-  const c = upgradeCost(t)!;
+  const research = state.factions[fid].research;
+  const c = upgradeCost(t, research)!;
   t.lv += 1;
   const next = spend({ ...state, nodes }, fid, { gold: c.gold, mat: c.mat, population: c.pop }, apCost(state, a));
   return addLog(next, {
     faction: fid, kind: 'build',
-    message: `${t.name} rose to level ${t.lv}: ${slotsOf(t)} slots, ${troopCapOf(t)} troop capacity, ${goldOf(t, next.factions[fid].research)} gold a turn.`,
+    message: `${t.name} rose to level ${t.lv}: ${slotsOf(t)} slots, ${troopCapOf(t, research)} troop capacity, ${goldOf(t, research)} gold a turn.`,
   });
 }
 
@@ -367,7 +375,7 @@ function move(state: GameState, a: Extract<GameAction, { type: 'MOVE' }>): GameS
   const nodes = cloneNodes(state);
   const from = nodes[a.fromId];
   const to = nodes[a.toId];
-  const n = Math.min(a.troops, troopCapOf(to) - to.troops);
+  const n = Math.min(a.troops, troopCapOf(to, state.factions[fid].research) - to.troops);
   from.troops -= n;
   to.troops += n;
   const next = spend({ ...state, nodes }, fid, {}, apCost(state, a));
@@ -376,12 +384,16 @@ function move(state: GameState, a: Extract<GameAction, { type: 'MOVE' }>): GameS
 
 function research(state: GameState, a: Extract<GameAction, { type: 'RESEARCH' }>): GameState {
   const fid = state.activeFaction;
-  const tech = TECH_BY_ID[a.techId];
+  const tech = techFor(state.config, a.techId)!;
   let next = spend(state, fid, tech.cost, apCost(state, a));
   next = withFaction(next, fid, f => ({ ...f, research: [...f.research, tech.id] }));
-  // Grand Strategy's extra action is usable the turn it lands, not only from the next turn.
-  if (tech.id === 'grand_strategy' && next.actionsLeft < UNLIMITED_AP) next = { ...next, actionsLeft: next.actionsLeft + 1 };
-  next = addLog(next, { faction: fid, kind: 'research', message: `${factionName(state, fid)} researched ${tech.name}. ${tech.desc}` });
+  // An extra action (Grand Strategy) is usable the turn it lands, not only from the next turn.
+  const extra = tech.fx.apBonus ?? 0;
+  if (extra && next.actionsLeft < UNLIMITED_AP) next = { ...next, actionsLeft: next.actionsLeft + extra };
+  // A choice of one says what it closed, so nobody discovers it later from a greyed-out card.
+  const closed = tech.fork ? techsFor(state.config).filter(d => d.fork === tech.fork && d.id !== tech.id).map(d => d.name) : [];
+  const shut = closed.length ? ` ${closed.join(' and ')} ${closed.length === 1 ? 'is' : 'are'} now closed to them.` : '';
+  next = addLog(next, { faction: fid, kind: 'research', message: `${factionName(state, fid)} researched ${tech.name}. ${tech.desc}${shut}` });
   return checkVictory(next);
 }
 

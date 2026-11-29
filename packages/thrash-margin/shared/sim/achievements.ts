@@ -3,7 +3,8 @@
  * the log: the prototype grepped log text, and the log is capped, so a long game could forget a
  * capture it had already counted, and renaming a log line silently broke an achievement.
  */
-import { BUILDINGS, TECH_BRANCHES, TECH_TREE } from './content';
+import { BUILDINGS } from './content';
+import { closedBy, researchWinBranch, techsFor } from './tech';
 import type { GameState } from './types';
 import { PLAYER } from './types';
 
@@ -24,12 +25,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'first_blood',       name: 'First Blood',       desc: 'Win your first battle.',                     check: s => me(s).stats.battlesWon >= 1 },
   { id: 'diplomat',          name: 'Pacifist Diplomat', desc: 'Annex 3 territories peacefully.',            check: s => me(s).stats.annexed >= 3 },
   { id: 'scholar',           name: 'Scholar',           desc: 'Research 6 technologies.',                   check: s => me(s).research.length >= 6 },
-  { id: 'grandmaster',       name: 'Grandmaster',       desc: 'Complete a tech branch.',                    check: s => Object.values(TECH_BRANCHES).some(ids => ids.every(id => me(s).research.includes(id))) },
+  { id: 'grandmaster',       name: 'Grandmaster',       desc: 'Complete a research path.',                  check: s => researchWinBranch(s.config, me(s).research) !== null },
   { id: 'hoarder',           name: 'Hoarder',           desc: 'Hold 400 gold at once.',                     check: s => me(s).resources.gold >= 400 },
   { id: 'conqueror',         name: 'Conqueror',         desc: 'Hold 15 territories at once.',               check: s => owned(s).length >= 15 },
   { id: 'regicide',          name: 'Regicide',          desc: 'Take a rival capital.',                      check: s => me(s).stats.capitalsTaken >= 1 },
   { id: 'speed_run',         name: 'Blitz',             desc: 'Win in 15 turns or fewer.',                  check: s => won(s) && s.turn <= 15 },
-  { id: 'tech_savant',       name: 'Tech Savant',       desc: 'Research all 12 technologies.',              check: s => me(s).research.length >= TECH_TREE.length },
+  { id: 'tech_savant',       name: 'Tech Savant',       desc: 'Research every technology your choices left open.', check: s => s.config.enableTechTree && techsFor(s.config).every(d => me(s).research.includes(d.id) || closedBy(s.config, me(s).research, d)) },
   { id: 'warmonger',         name: 'Warmonger',         desc: 'Eliminate 2 rival factions.',                check: s => me(s).stats.eliminations >= 2 },
   { id: 'economic_victory',  name: 'Merchant Prince',   desc: 'Win an economic victory.',                   check: s => won(s) && s.victoryType === 'economic' },
   { id: 'research_victory',  name: 'Renaissance',       desc: 'Win a research victory.',                    check: s => won(s) && s.victoryType === 'research' },

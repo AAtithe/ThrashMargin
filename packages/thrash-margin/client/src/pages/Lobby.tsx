@@ -255,7 +255,7 @@ function summary(c: GameConfig): Array<[string, string]> {
     ['Neutral garrisons', String(c.neutralStr)],
     ['Fog of war', on(c.fogOfWar)],
     ['Events', on(c.enableEvents)],
-    ['Tech tree', on(c.enableTechTree)],
+    ['Tech tree', c.enableTechTree ? (c.expandedTech ? 'Expanded (36 technologies, 5 eras)' : 'Classic (12 technologies)') : 'Off'],
     ['Diplomacy', on(c.enableDiplomacy)],
     ['Spies', on(c.enableSpies)],
     ['Strongholds', on(c.enableStrongholds)],
@@ -321,11 +321,12 @@ function Advanced({ config, onChange, onReset }: { config: GameConfig; onChange:
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
         {tog('fogOfWar', 'Fog of war', 'Only see garrisons next to your land.')}
         {tog('enableEvents', 'Events', 'Windfalls, plagues and decisions at the start of your turn.')}
-        {tog('enableTechTree', 'Tech tree', 'Twelve technologies in three branches.')}
+        {tog('enableTechTree', 'Tech tree', 'Research technologies with gold, materials and an action.')}
+        {config.enableTechTree && tog('expandedTech', 'Expanded tech tree', 'Thirty-six technologies over five eras, with doctrine, economy and government choices that close the alternatives. Off: the classic twelve.')}
         {tog('enableDiplomacy', 'Diplomacy', 'Influence buys ceasefires and peaceful annexation.')}
         {tog('enableSpies', 'Spies', 'Influence buys reveals and sabotage.')}
         {tog('enableStrongholds', 'Strongholds', 'Fortified neutrals worth +3 gold a turn.')}
-        {tog('enableAltVictory', 'Alternative victories', 'Win on gold, or by completing a tech branch. Rivals can too.')}
+        {tog('enableAltVictory', 'Alternative victories', 'Win on gold, or by research (a whole branch, or a capstone on the expanded tree). Rivals can too.')}
         {tog('enemyStartBuildings', 'Rivals start built up', 'Rival capitals begin with two buildings.')}
       </div>
       <div><Button small tone="quiet" icon="reset" onClick={onReset}>Back to the preset</Button></div>

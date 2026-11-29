@@ -344,6 +344,25 @@ async function checkGame(browser, g) {
     await openGame(p);
     await dismissTours(p);
   });
+  // Thrash Margin's Research tab, on a game partway through the expanded tree: one choice of
+  // one taken (so a closed option shows), prerequisites met and unmet, and money to spend.
+  if (g.key === 'thrash-margin') {
+    const mid = JSON.parse(JSON.stringify(state));
+    mid.config.expandedTech = true;
+    mid.factions[1].research = ['iron_will', 'siege_craft', 'shock_doctrine', 'trade_routes', 'currency'];
+    Object.assign(mid.factions[1].resources, { gold: 120, mat: 60 });
+    await auditScreen(browser, g, 'research', async p => {
+      await serveApi(p, { saves, state: mid });
+      await p.goto(`${base}/game/${mid.id}`);
+      await p.waitForFunction(() => !document.querySelector('[data-testid=loading-screen]'), null, { timeout: 15000 }).catch(() => {});
+      await dismissTours(p);
+      // On a phone the panel is a collapsed sheet: open it, then pick the tab that is showing.
+      const handle = p.locator('.tm-sheet-handle');
+      if (await handle.isVisible().catch(() => false) && (await handle.getAttribute('aria-expanded')) === 'false') await handle.click();
+      await p.locator('button:visible', { hasText: /^Research$/ }).first().click({ timeout: 5000 });
+      await wait(400);
+    });
+  }
 }
 
 (async () => {

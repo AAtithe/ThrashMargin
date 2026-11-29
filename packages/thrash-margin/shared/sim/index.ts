@@ -1,5 +1,6 @@
 export * from './types';
 export * from './content';
+export * from './tech';
 export * from './maps';
 export * from './rules';
 export * from './events';

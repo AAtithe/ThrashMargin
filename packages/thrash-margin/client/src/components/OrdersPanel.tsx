@@ -74,7 +74,7 @@ export function AttackOrders({ state, target, visible, columns, setColumns, act,
             <RatioBar ratio={p.ratio} />
             <div style={{ fontSize: 12.5, color: UI.text, marginTop: 8, lineHeight: 1.55 }}>
               {p.won
-                ? <>You lose <b>{p.attackerLoss}</b> of {p.sent}; <b>{p.surviving}</b> occupy {t.name}{p.surviving > troopCapOf(t) ? ' (over its capacity until you raise it)' : ''}.</>
+                ? <>You lose <b>{p.attackerLoss}</b> of {p.sent}; <b>{p.surviving}</b> occupy {t.name}{p.surviving > troopCapOf(t, state.factions[state.activeFaction].research) ? ' (over its capacity until you raise it)' : ''}.</>
                 : <>All <b>{p.sent}</b> are lost; the defenders lose <b>{p.defenderLoss}</b> of {t.troops}.</>}
               {t.capital && p.won && t.owner !== NEUTRAL && <> Their capital falls and you plunder a quarter of their gold.</>}
             </div>
@@ -118,10 +118,11 @@ function RatioBar({ ratio }: { ratio: number }) {
 export function MoveOrders({ state, selected, target, act, onCancel }: Omit<Props, 'columns' | 'setColumns' | 'visible'>) {
   const from = state.nodes[selected];
   const to = state.nodes[target];
-  const room = troopCapOf(to) - to.troops;
+  const research = state.factions[state.activeFaction].research;
+  const room = troopCapOf(to, research) - to.troops;
   const max = Math.max(0, Math.min(from.troops - 1, room));
   const [n, setN] = useState(max);
-  useEffect(() => { setN(Math.max(0, Math.min(from.troops - 1, troopCapOf(to) - to.troops))); }, [selected, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setN(Math.max(0, Math.min(from.troops - 1, troopCapOf(to, research) - to.troops))); }, [selected, target]); // eslint-disable-line react-hooks/exhaustive-deps
   const path = friendlyPath(state, state.activeFaction, selected, target);
   const action: GameAction = { type: 'MOVE', fromId: selected, toId: target, troops: Math.max(1, n) };
   const why = explain(state, action);
@@ -134,7 +135,7 @@ export function MoveOrders({ state, selected, target, act, onCancel }: Omit<Prop
         <button type="button" onClick={onCancel} aria-label="Cancel" style={{ background: 'none', border: 'none', color: UI.textSoft, cursor: 'pointer' }}><Icon name="close" /></button>
       </div>
       <Muted>
-        From {from.name} ({from.troops}) {path && path.length > 2 ? `via ${path.slice(1, -1).map(i => state.nodes[i].name).join(', ')} ` : ''}to {to.name} ({to.troops}/{troopCapOf(to)}).
+        From {from.name} ({from.troops}) {path && path.length > 2 ? `via ${path.slice(1, -1).map(i => state.nodes[i].name).join(', ')} ` : ''}to {to.name} ({to.troops}/{troopCapOf(to, research)}).
       </Muted>
       <div style={{ marginTop: 10 }}>
         {max < 1 ? <Muted style={{ color: UI.warn }}>{why}</Muted> : <Stepper value={n} min={1} max={max} onChange={setN} />}

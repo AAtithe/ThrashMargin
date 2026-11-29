@@ -2,8 +2,9 @@
  * Building a new game, cleaning untrusted configuration, and upgrading old saves.
  */
 import {
-  AI_AP_CAP, DEFAULT_CONFIG, DIFFICULTY, FACTION_NAMES, PRESETS, TECH_BY_ID, UNLIMITED_AP,
+  AI_AP_CAP, DEFAULT_CONFIG, DIFFICULTY, FACTION_NAMES, PRESETS, UNLIMITED_AP,
 } from './content';
+import { effectsOf, techFor, TECH_BY_ID } from './tech';
 import { EVENT_BY_ID } from './events';
 import { mapDefFor, MAP_BY_ID, type StartSite } from './maps';
 import { seedFromString } from './rng';
@@ -56,6 +57,7 @@ export function sanitizeConfig(input: Partial<GameConfig> | Record<string, unkno
     enableEvents: bool(c.enableEvents, d.enableEvents),
     enableDiplomacy: bool(c.enableDiplomacy, d.enableDiplomacy),
     enableTechTree: bool(c.enableTechTree, d.enableTechTree),
+    expandedTech: bool(c.expandedTech, d.expandedTech),
     enableAltVictory: bool(c.enableAltVictory, d.enableAltVictory),
     enableStrongholds: bool(c.enableStrongholds, d.enableStrongholds),
     enableSpies: bool(c.enableSpies, d.enableSpies),
@@ -64,7 +66,7 @@ export function sanitizeConfig(input: Partial<GameConfig> | Record<string, unkno
   };
   if (typeof c.campaignScenario === 'number') cfg.campaignScenario = Math.round(clamp(c.campaignScenario, 0, 9, 0));
   if (typeof c.campaignBonusGold === 'number') cfg.campaignBonusGold = Math.round(clamp(c.campaignBonusGold, 0, 1000, 0));
-  if (Array.isArray(c.campaignBonusTechs)) cfg.campaignBonusTechs = (c.campaignBonusTechs as unknown[]).filter((t): t is string => typeof t === 'string' && !!TECH_BY_ID[t]);
+  if (Array.isArray(c.campaignBonusTechs)) cfg.campaignBonusTechs = (c.campaignBonusTechs as unknown[]).filter((t): t is string => typeof t === 'string' && Object.prototype.hasOwnProperty.call(TECH_BY_ID, t));
   return cfg;
 }
 
@@ -103,7 +105,7 @@ export function emptyReport(faction: FactionId, fromTurn: number): TurnReport {
 /** Action points a faction gets at the start of its turn. */
 export function apFor(state: Pick<GameState, 'config' | 'factions'>, faction: FactionId): number {
   const f = state.factions[faction];
-  const bonus = f?.research.includes('grand_strategy') ? 1 : 0;
+  const bonus = f ? effectsOf(f.research).apBonus : 0;
   const base = state.config.apPerTurn;
   if (f?.human) return base >= UNLIMITED_AP ? UNLIMITED_AP : base + bonus;
   const aiBase = base >= UNLIMITED_AP ? 5 : base;
@@ -208,7 +210,7 @@ export function createInitialState(id: string, config: Partial<GameConfig>, opts
   const startRes = (bonus = 0): Resources => ({
     gold: cfg.startGold + bonus, food: cfg.startFood, mat: cfg.startMat, influence: 0, population: 0,
   });
-  const bonusTechs = cfg.enableTechTree ? (cfg.campaignBonusTechs ?? []) : [];
+  const bonusTechs = cfg.enableTechTree ? (cfg.campaignBonusTechs ?? []).filter(id => techFor(cfg, id)) : [];
 
   const factions: Record<number, FactionState> = {
     [PLAYER]: newFaction(PLAYER, true, startRes(cfg.campaignBonusGold ?? 0), [...bonusTechs]),
@@ -292,7 +294,8 @@ export function migrateState(raw: unknown): GameState {
   const s = raw as V1State;
   if (s && s.version === SAVE_VERSION) return s as GameState;
 
-  const cfg = sanitizeConfig(s.config ?? {});
+  // A version 1 save played the classic tree; it predates the expanded one.
+  const cfg = sanitizeConfig({ expandedTech: false, ...(s.config ?? {}) });
   const nodes: Territory[] = normaliseCapitals((s.nodes ?? []).map((n: V1State) => ({
     id: n.id, x: n.x, y: n.y, name: n.name, owner: n.owner, troops: Math.max(0, Math.round(n.troops ?? 0)),
     capital: !!n.capital, lv: n.lv ?? 1, buildings: Array.isArray(n.buildings) ? n.buildings : [],
@@ -311,7 +314,7 @@ export function migrateState(raw: unknown): GameState {
     const res: Resources = f === PLAYER
       ? { gold: oldRes.gold ?? 0, food: oldRes.food ?? 0, mat: oldRes.mat ?? 0, influence: oldRes.influence ?? 0, population: oldRes.population ?? 0 }
       : { gold: cfg.startGold, food: cfg.startFood, mat: cfg.startMat, influence: 0, population: 0 };
-    const fs = newFaction(f, human(f), res, f === PLAYER ? (s.research ?? []).filter((t: string) => TECH_BY_ID[t]) : []);
+    const fs = newFaction(f, human(f), res, f === PLAYER ? (s.research ?? []).filter((t: string) => techFor(cfg, t)) : []);
     fs.eliminated = !nodes.some(n => n.owner === f);
     factions[f] = fs;
   }

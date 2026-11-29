@@ -146,6 +146,11 @@ export interface GameConfig {
   enableEvents: boolean;
   enableDiplomacy: boolean;
   enableTechTree: boolean;
+  /**
+   * The expanded tech tree (tech.ts) rather than the classic twelve. A save from before the expanded
+   * tree existed lacks the key, and every reader treats a missing key as the classic tree.
+   */
+  expandedTech: boolean;
   enableAltVictory: boolean;
   enableStrongholds: boolean;
   enableSpies: boolean;

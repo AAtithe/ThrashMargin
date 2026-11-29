@@ -10,9 +10,13 @@
  */
 import {
   ACHIEVEMENTS, BUILDINGS, CAPITAL_PLUNDER, CEASEFIRE_TURNS, DEFAULT_CONFIG, DIFFICULTY, LEVELS, MAP_DEFS,
-  NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TECH_TREE, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
+  NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
+  CLASSIC_TECHS, EXPANDED_TECHS, FORKS, TECH_BY_ID, annexCost, apFor, apCost, closedBy, effectsOf, foodOf,
+  fortificationOf, goldOf, matOf, popOf, recruitCostOf, researchWinBranch, techFor, techsFor, tradeLotsOf,
+  treeProblem, upgradeCost, victoryPath,
   createInitialState, defenceOf, economicTarget, explain, friendlyPath, incomeOf, migrateState, neighboursOf,
   nextAiAction, playAiTurn, presetConfig, processAction, resolveCombat, sanitizeConfig, troopCapOf, troopsToWin,
+  type TechDef,
   type Difficulty, type GameAction, type GameConfig, type GameState, type Territory,
 } from '../shared/sim';
 
@@ -38,6 +42,24 @@ function patchRes(s: GameState, f: number, patch: Partial<GameState['factions'][
   return { ...s, factions: { ...s.factions, [f]: { ...s.factions[f], resources: { ...s.factions[f].resources, ...patch } } } };
 }
 const rejected = (s: GameState, a: GameAction) => processAction(s, a) === s;
+
+/** Researches `id` for the active faction, its prerequisites first (the first open option of a choice). Test setup. */
+function researchInOrder(s: GameState, id: string): GameState {
+  const f = s.factions[s.activeFaction];
+  if (f.research.includes(id)) return s;
+  const d = techFor(s.config, id)!;
+  for (const p of d.prereqs) s = researchInOrder(s, p);
+  if (d.anyOf && !d.anyOf.some(x => s.factions[s.activeFaction].research.includes(x))) {
+    const pick = d.anyOf.find(x => !closedBy(s.config, s.factions[s.activeFaction].research, techFor(s.config, x)!))!;
+    s = researchInOrder(s, pick);
+  }
+  const next = processAction(s, { type: 'RESEARCH', techId: id });
+  check(next !== s, `researchInOrder: ${id} refused (${explain(s, { type: 'RESEARCH', techId: id })})`);
+  return next;
+}
+/** A copy of `s` where the player has exactly this research list. Test setup only. */
+const withResearch = (s: GameState, research: string[], f = PLAYER): GameState =>
+  ({ ...s, factions: { ...s.factions, [f]: { ...s.factions[f], research } } });
 
 // ===========================================================================
 // Setup
@@ -171,9 +193,9 @@ section('recruit, build, upgrade');
   let s = fresh();
   const cap = s.nodes.find(n => n.owner === PLAYER)!;
   s = patchRes(s, PLAYER, { gold: 100, mat: 100 });
-  const room = troopCapOf(cap) - cap.troops;
+  const room = troopCapOf(cap, []) - cap.troops;
   const r = processAction(s, { type: 'RECRUIT', nodeId: cap.id, amount: 99 });
-  check(r.nodes[cap.id].troops === troopCapOf(cap), 'recruit fills to capacity, no further');
+  check(r.nodes[cap.id].troops === troopCapOf(cap, []), 'recruit fills to capacity, no further');
   check(r.factions[PLAYER].resources.gold === 100 - room * s.config.recruitCost, 'and charges only for what it recruited');
   check(rejected(r, { type: 'RECRUIT', nodeId: cap.id, amount: 1 }), 'cannot recruit at capacity');
   check(rejected(patchRes(s, PLAYER, { gold: 3 }), { type: 'RECRUIT', nodeId: cap.id, amount: 1 }), 'cannot recruit without gold');
@@ -208,19 +230,21 @@ section('move: through friendly territory only, farther costs more');
   check(rejected(patchNode(s, 1, { owner: NEUTRAL }), { type: 'MOVE', fromId: 0, toId: 2, troops: 3 }), 'no path through foreign land');
 }
 
-section('research');
+section('research: the classic tree');
 {
-  let s = patchRes(fresh(), PLAYER, { gold: 500, mat: 500 });
+  let s = patchRes(fresh({ expandedTech: false }), PLAYER, { gold: 500, mat: 500 });
   check(rejected(s, { type: 'RESEARCH', techId: 'siege_craft' }), 'prerequisite enforced');
   s = processAction(s, { type: 'RESEARCH', techId: 'iron_will' });
   check(s.factions[PLAYER].research.includes('iron_will'), 'researched');
   check(rejected(s, { type: 'RESEARCH', techId: 'iron_will' }), 'not twice');
   check(rejected({ ...s, config: { ...s.config, enableTechTree: false } }, { type: 'RESEARCH', techId: 'trade_routes' }), 'off when the tree is off');
-  let g = patchRes(fresh({ apPerTurn: 6 }), PLAYER, { gold: 999, mat: 999 });
+  let g = patchRes(fresh({ apPerTurn: 6, expandedTech: false }), PLAYER, { gold: 999, mat: 999 });
   for (const id of ['cartography', 'colonisation', 'fortifications']) g = processAction(g, { type: 'RESEARCH', techId: id });
   const before = g.actionsLeft;
   g = processAction(g, { type: 'RESEARCH', techId: 'grand_strategy' });
+  check(g.factions[PLAYER].research.includes('grand_strategy'), 'Grand Strategy researched after its branch');
   check(g.actionsLeft === before, 'Grand Strategy refunds its own action point the turn it lands');
+  check(rejected(s, { type: 'RESEARCH', techId: 'bronze_working' }), 'an expanded technology is not in the classic tree');
 }
 
 section('diplomacy, spies, the exchange');
@@ -307,9 +331,20 @@ section('alternative victories');
   const hard = fresh({ enableAltVictory: true, diff: 'hard' });
   check(economicTarget(hard, 2) === Math.round(hard.config.altVictoryGold * DIFFICULTY.hard.incomeMult), 'AI economic target scales with its income multiplier');
   let r = patchRes(s, PLAYER, { gold: 999, mat: 999 });
-  r = { ...r, config: { ...r.config, apPerTurn: 99 }, actionsLeft: 99 };
+  r = { ...r, config: { ...r.config, apPerTurn: 99, expandedTech: false }, actionsLeft: 99 };
   for (const id of ['iron_will', 'siege_craft', 'war_doctrine', 'total_war']) r = processAction(r, { type: 'RESEARCH', techId: id });
-  check(r.status === 'victory' && r.victoryType === 'research' && r.researchBranch === 'military', 'completing a branch wins');
+  check(r.status === 'victory' && r.victoryType === 'research' && r.researchBranch === 'military', 'classic: completing a branch wins');
+  // Expanded: the same four technologies are no victory; the capstone is.
+  let x = patchRes(s, PLAYER, { gold: 9999, mat: 9999 });
+  x = { ...x, config: { ...x.config, apPerTurn: 99 }, actionsLeft: 99 };
+  for (const id of ['iron_will', 'siege_craft', 'war_doctrine', 'total_war']) x = processAction(x, { type: 'RESEARCH', techId: id });
+  check(x.status === 'active' && x.factions[PLAYER].research.length === 4, 'expanded: a run of four is not a victory');
+  for (const id of victoryPath(x.config, x.factions[PLAYER].research, 'economic')) if (!TECH_BY_ID[id].capstone) x = researchInOrder(x, id);
+  check(x.status === 'active', 'expanded: the road to a capstone is not itself a victory');
+  x = processAction(x, { type: 'RESEARCH', techId: 'golden_age' });
+  check(x.status === 'victory' && x.victoryType === 'research' && x.researchBranch === 'economic', 'expanded: a capstone wins');
+  const off = processAction({ ...x, status: 'active', config: { ...x.config, enableAltVictory: false } }, { type: 'END_TURN' });
+  check(off.status === 'active', 'and without alternative victories it does not');
 }
 
 section('end of turn: income, upkeep, starvation, history, report');
@@ -427,9 +462,158 @@ section('version 1 saves migrate');
   check(played.turn === 10, 'and then it plays on');
 }
 
+section('expanded tree: structure');
+{
+  const byId = new Map(EXPANDED_TECHS.map(d => [d.id, d]));
+  for (const d of EXPANDED_TECHS) {
+    for (const p of [...d.prereqs, ...(d.anyOf ?? [])]) {
+      const q = byId.get(p);
+      check(!!q, `${d.id}: prerequisite ${p} exists in the expanded tree`);
+      if (q) check(q.tier < d.tier, `${d.id}: prerequisite ${p} is from an earlier era`);
+    }
+    check(d.cost.gold > 0 && d.cost.mat > 0, `${d.id}: has a price`);
+    check(d.desc.length > 10 && !d.desc.includes('—'), `${d.id}: described, without an em dash`);
+    if (d.tier === 1) check(!d.prereqs.length && !d.anyOf, `${d.id}: era I needs nothing`);
+    if (d.capstone) check(d.tier === 5, `${d.id}: a capstone is the last era`);
+  }
+  // A technology in both trees does the same thing in both, so a research list means one thing.
+  for (const c of CLASSIC_TECHS) {
+    const e = byId.get(c.id);
+    check(!!e, `${c.id}: the classic technology is in the expanded tree too`);
+    if (e) check(JSON.stringify(e.fx) === JSON.stringify(c.fx) && e.name === c.name && e.branch === c.branch, `${c.id}: same effect, name and branch in both trees`);
+    check(TECH_BY_ID[c.id] === c, `${c.id}: TECH_BY_ID resolves shared ids to the classic definition`);
+  }
+  for (const [fork] of Object.entries(FORKS)) {
+    const n = EXPANDED_TECHS.filter(d => d.fork === fork);
+    check(n.length >= 2 && new Set(n.map(d => d.tier)).size === 1, `${fork}: a choice of at least two in one era`);
+  }
+  check(EXPANDED_TECHS.filter(d => d.capstone).map(d => d.branch).sort().join() === 'economic,expansion,military', 'one capstone per branch');
+  for (const cap of EXPANDED_TECHS.filter(d => d.capstone)) {
+    const branches = new Set(victoryPath({ expandedTech: true }, [], cap.branch).map(id => byId.get(id)!.branch));
+    check(branches.size === 3, `${cap.id}: needs work in all three branches`);
+  }
+  // Every fork option leads somewhere: each capstone is reachable whichever choices were made.
+  const cfg = { ...DEFAULT_CONFIG, expandedTech: true };
+  const forks = Object.keys(FORKS);
+  const combos: string[][] = [[]];
+  for (const fork of forks) {
+    const opts = EXPANDED_TECHS.filter(d => d.fork === fork).map(d => d.id);
+    combos.splice(0, combos.length, ...combos.flatMap(c => opts.map(o => [...c, o])));
+  }
+  check(combos.length === 2 * 3 * 3, '18 combinations of the three choices');
+  for (const choice of combos) {
+    let s = patchRes(fresh({ apPerTurn: 99 }), PLAYER, { gold: 1e6, mat: 1e6 });
+    s = { ...s, actionsLeft: 99 };
+    for (const id of choice) s = researchInOrder(s, id);
+    // Then everything still open, cheapest era first; capstones last (each one would end the game).
+    for (let pass = 0; pass < 6; pass++) {
+      for (const d of EXPANDED_TECHS) {
+        if (d.capstone || s.factions[PLAYER].research.includes(d.id)) continue;
+        const next = processAction({ ...s, actionsLeft: 99 }, { type: 'RESEARCH', techId: d.id });
+        if (next !== s) s = next;
+      }
+    }
+    const r = s.factions[PLAYER].research;
+    check(EXPANDED_TECHS.every(d => d.capstone || r.includes(d.id) || closedBy(cfg, r, d)), `${choice.join('+')}: every open technology reachable`);
+    check(r.length === EXPANDED_TECHS.length - 3 - (1 + 2 + 2), `${choice.join('+')}: ${r.length} researched, every choice closing the rest`);
+    for (const cap of EXPANDED_TECHS.filter(d => d.capstone)) check(treeProblem(cfg, r, cap) === null, `${choice.join('+')}: ${cap.id} open`);
+    check(s.status === 'active', `${choice.join('+')}: nothing short of a capstone wins`);
+  }
+}
+
+section('expanded tree: choices of one');
+{
+  let s = patchRes(fresh(), PLAYER, { gold: 999, mat: 999 });
+  s = { ...s, config: { ...s.config, apPerTurn: 99 }, actionsLeft: 99 };
+  s = researchInOrder(s, 'shock_doctrine');
+  const why = explain(s, { type: 'RESEARCH', techId: 'defence_in_depth' });
+  s = researchInOrder(s, 'drill');
+  check(rejected(s, { type: 'RESEARCH', techId: 'defence_in_depth' }), 'the other doctrine is closed');
+  check(explain(s, { type: 'RESEARCH', techId: 'defence_in_depth' })!.startsWith('Closed: you chose Shock Doctrine'), 'and says which choice closed it');
+  check(!!why, 'it was refused before its prerequisite too');
+  check(s.log.some(l => l.message.includes('Defence in Depth is now closed')), 'the log says what the choice closed');
+  s = researchInOrder(s, 'currency');
+  s = researchInOrder(s, 'mercantilism');
+  for (const id of ['agrarian_reform', 'heavy_industry']) check(closedBy(s.config, s.factions[PLAYER].research, techFor(s.config, id)!)?.id === 'mercantilism', `${id} closed by Mercantilism`);
+  // Pax Imperia needs a government, any government.
+  let p = patchRes(fresh(), PLAYER, { gold: 9999, mat: 9999 });
+  p = { ...p, config: { ...p.config, apPerTurn: 99, enableAltVictory: true }, actionsLeft: 99 };
+  for (const id of ['grand_strategy', 'seafaring', 'siege_craft', 'currency']) p = researchInOrder(p, id);
+  check(explain(p, { type: 'RESEARCH', techId: 'pax_imperia' })!.startsWith('Needs one of Monarchy, Republic or Federation'), 'Pax Imperia asks for a government');
+  p = researchInOrder(p, 'federation');
+  p = processAction(p, { type: 'RESEARCH', techId: 'pax_imperia' });
+  check(p.status === 'victory' && p.researchBranch === 'expansion', 'and with Federation it is researched and wins');
+  check(rejected(withResearch(p, ['monarchy']), { type: 'RESEARCH', techId: 'republic' }) , 'one government only');
+}
+
+section('expanded tree: production and the other effects');
+{
+  const s = fresh();
+  const cap = s.nodes.find(n => n.owner === PLAYER)!;
+  const farmland: Territory = { ...cap, capital: false, stronghold: false, terrain: 'plains', lv: 3, buildings: ['farm', 'large_farm', 'mine'] };
+  check(foodOf(farmland, ['crop_rotation']) === foodOf(farmland, []) + 2, 'Crop Rotation: +1 food per farm');
+  check(foodOf(farmland, ['irrigation']) === foodOf(farmland, []) + 1, 'Irrigation: +1 food on plains');
+  check(foodOf(farmland, ['agrarian_reform']) === foodOf(farmland, []) + 2 && popOf(farmland, ['agrarian_reform']) === popOf(farmland, []) + 2, 'Agrarian Reform: +1 food and +1 population per farm');
+  check(matOf(farmland, ['industrialisation']) === matOf(farmland, []) + 1, 'Industrialisation: +1 material per mine');
+  check(matOf(farmland, ['heavy_industry']) === matOf(farmland, []) + 2, 'Heavy Industry: +2 materials per mine');
+  const hill: Territory = { ...farmland, terrain: 'mountain' };
+  check(matOf(hill, ['quarrying']) === matOf(hill, []) + 1 && matOf(farmland, ['quarrying']) === matOf(farmland, []), 'Quarrying: mountains only, not plains');
+  const port: Territory = { ...farmland, terrain: 'coast', buildings: ['market'] };
+  check(goldOf(port, ['seafaring']) === goldOf(port, []) + 2 && foodOf(port, ['seafaring']) === foodOf(port, []) + 1, 'Seafaring: coast +2 gold, +1 food');
+  check(goldOf(port, ['currency']) === goldOf(port, []) + 1 && goldOf(port, ['mercantilism']) === goldOf(port, []) + 2, 'Currency and Mercantilism: market gold');
+  check(goldOf(port, ['republic']) === goldOf(port, []) + 1 && foodOf(port, ['federation']) === foodOf(port, []) + 1, 'Republic and Federation: per territory');
+  check(goldOf(cap, ['code_of_laws']) === goldOf(cap, []) + 2 && goldOf(farmland, ['code_of_laws']) === goldOf(farmland, []), 'Code of Laws: the capital only');
+  const town: Territory = { ...farmland, lv: 4 };
+  check(matOf(town, ['steam_power']) === matOf(town, []) + 2 && matOf(farmland, ['steam_power']) === matOf(farmland, []), 'Steam Power: level 4 and above');
+  const fortT: Territory = { ...farmland, buildings: ['barracks', 'fort', 'tower'] };
+  check(troopCapOf(fortT, ['drill']) === troopCapOf(fortT, []) + 8, 'Drill Yards: +4 per barracks or fort');
+  check(troopCapOf(fortT, ['monarchy']) === troopCapOf(fortT, []) + 3 && troopCapOf(fortT, ['conscription']) === troopCapOf(fortT, []) + 2, 'Monarchy and Conscription: capacity everywhere');
+  check(fortificationOf(fortT, ['defence_in_depth']) === fortificationOf(fortT, []) + 2, 'Defence in Depth: +2 defence');
+  check(fortificationOf(fortT, ['fortifications']) === fortificationOf(fortT, []) + 2, 'Fortifications: a tower defends half again (4 to 6)');
+  // Faction-wide numbers.
+  const rich = withResearch(s, ['bronze_working', 'conscription']);
+  check(recruitCostOf(rich, PLAYER) === s.config.recruitCost - 2, 'Bronze Working and Conscription: recruits 2 cheaper');
+  check(recruitCostOf({ ...rich, config: { ...rich.config, recruitCost: 2 } }, PLAYER) === 1, 'never below 1 gold');
+  const up0 = upgradeCost(cap, [])!, upM = upgradeCost(cap, ['masonry'])!;
+  check(upM.mat === Math.ceil(up0.mat * 0.8) && upM.gold === up0.gold, 'Masonry: settlement levels 20% fewer materials');
+  const lv5 = { ...cap, lv: 4 };
+  check(upgradeCost(lv5, ['code_of_laws'])!.pop === Math.ceil(upgradeCost(lv5, [])!.pop * 0.67), 'Code of Laws: a third less population');
+  check(tradeLotsOf(withResearch(s, ['currency']).factions[PLAYER]) === TRADE_LOTS_PER_TURN + 2, 'Currency: 2 more lots at the exchange');
+  check(annexCost(withResearch(s, ['colonisation', 'federation']).factions[PLAYER]) === 8, 'Colonisation and Federation: annexing costs 8');
+  check(apFor(withResearch(s, ['grand_strategy']), PLAYER) === apFor(s, PLAYER) + 1, 'Grand Strategy: +1 action point a turn');
+  const two = patchNode(patchNode(s, 1, { owner: PLAYER, troops: 1 }), 2, { owner: PLAYER, troops: 1 });
+  check(apCost(withResearch(two, ['roads']), { type: 'MOVE', fromId: 0, toId: 2, troops: 1 }) === 1, 'Roads: a long march costs 1 action point');
+  check(apCost(two, { type: 'MOVE', fromId: 0, toId: 2, troops: 1 }) === 2, 'and 2 without');
+  const base = incomeOf(s, PLAYER).gold;
+  check(incomeOf(withResearch(s, ['banking']), PLAYER).gold === Math.floor(base * 1.1), 'Banking: +10% gold income');
+  check(incomeOf(withResearch(s, ['golden_age']), PLAYER).mat === Math.floor(incomeOf(s, PLAYER).mat * 1.2), 'Golden Age: +20% materials');
+  check(incomeOf(withResearch(s, ['trade_routes', 'mercantilism']), PLAYER).gold >= incomeOf(withResearch(s, ['trade_routes']), PLAYER).gold, 'Mercantilism doubles Trade Routes');
+  check(Math.abs(effectsOf(['siege_craft', 'shock_doctrine', 'art_of_war']).attackMult - 1.25 * 1.15 * 1.2) < 1e-9, 'attack multipliers compound');
+  check(effectsOf(['granaries', 'monarchy']).upkeepMult === 0.75 * 0.9, 'upkeep multipliers compound');
+  check(effectsOf(['nonsense', 'constructor']).attackMult === 1, 'unknown ids do nothing');
+  // The classic numbers are untouched by the move to data-driven effects.
+  check(fortificationOf(fortT, ['fortifications']) === 3 + Math.round(4 * 1.5), 'classic Fortifications number');
+  check(resolveCombat(withResearch(s, ['total_war']), PLAYER, 10, { ...s.nodes[1], troops: 1, terrain: 'plains', buildings: [] }).attackerLoss === Math.round(Math.round(10 * 0.15) * 0.6), 'classic Total War number');
+}
+
+section('expanded tree: old saves and setup');
+{
+  // A save from before the expanded tree lacks the key, and plays the classic tree it began with.
+  const s = fresh();
+  const { expandedTech: _gone, ...oldCfg } = s.config;
+  const old = { ...s, config: oldCfg as GameConfig };
+  check(migrateState(old) === old, 'an old version 2 save still passes through untouched');
+  check(techsFor(old.config) === CLASSIC_TECHS, 'and reads as the classic tree');
+  check(rejected(patchRes(old, PLAYER, { gold: 99, mat: 99 }), { type: 'RESEARCH', techId: 'bronze_working' }), 'so an expanded technology is refused');
+  check(sanitizeConfig({}).expandedTech === true, 'a new game defaults to the expanded tree');
+  check(migrateState({ id: 'v1', nodes: [], edges: [], config: {} }).config.expandedTech === false, 'a version 1 save migrates onto the classic tree');
+  const camp = createInitialState('c', presetConfig('hard', { campaignBonusTechs: ['iron_will', 'trade_routes', 'nonsense'] }), { seed: 1, createdAt: 0 });
+  check(camp.factions[PLAYER].research.join() === 'iron_will,trade_routes', 'campaign bonus technologies carry into the expanded tree');
+}
+
 section('achievement ids are unique');
 check(new Set(ACHIEVEMENTS.map(a => a.id)).size === ACHIEVEMENTS.length, 'unique');
-check(new Set(TECH_TREE.map(t => t.id)).size === TECH_TREE.length, 'tech ids unique');
+for (const list of [CLASSIC_TECHS, EXPANDED_TECHS]) check(new Set(list.map(t => t.id)).size === list.length, 'tech ids unique');
 
 // ===========================================================================
 // Whole games
@@ -454,6 +638,16 @@ function invariants(s: GameState, where: string) {
     }
     for (const [o, t] of Object.entries(f.ceasefires)) {
       if (s.factions[Number(o)]?.ceasefires[f.id] !== t) { check(false, `${where}: one-sided ceasefire ${f.id}/${o}`); return; }
+    }
+    // Research: every id in this game's tree, once, with its prerequisites, and one per choice.
+    const tree = techsFor(s.config);
+    const seen = new Set<string>();
+    for (const id of f.research) {
+      const d = tree.find(x => x.id === id);
+      if (!d || seen.has(id)) { check(false, `${where}: faction ${f.id} research ${id} not in the tree or twice`); return; }
+      if (d.prereqs.some(p => !seen.has(p)) || (d.anyOf && !d.anyOf.some(p => seen.has(p)))) { check(false, `${where}: faction ${f.id} has ${id} before its prerequisites`); return; }
+      if (d.fork && f.research.some(x => x !== id && tree.find(y => y.id === x)?.fork === d.fork)) { check(false, `${where}: faction ${f.id} took two options of ${d.fork}`); return; }
+      seen.add(id);
     }
   }
   if (!s.factions[s.activeFaction]?.human) { check(false, `${where}: AI faction ${s.activeFaction} left as the viewer`); return; }
@@ -489,6 +683,7 @@ function playGame(cfg: GameConfig, seed: number, maxTurns: number, everyAction: 
 section('whole games: every map at every difficulty, invariants after every turn');
 const SEEDS = Number(process.env.SEEDS ?? 20);
 const tally: Record<string, { v: number; d: number; a: number }> = {};
+const researched = { total: 0, factions: 0, wins: 0, forks: {} as Record<string, number> };
 for (const def of MAP_DEFS) {
   for (const diff of Object.keys(PRESETS) as Difficulty[]) {
     const key = `${def.id}/${diff}`;
@@ -498,9 +693,25 @@ for (const def of MAP_DEFS) {
       const cfg = presetConfig(diff, { mapId: def.id, ...(seed % 3 === 0 ? { hotseat: true } : {}) });
       const s = playGame(cfg, seed, 60, seed === 1);
       tally[key][s.status === 'victory' ? 'v' : s.status === 'defeated' ? 'd' : 'a']++;
+      for (const f of Object.values(s.factions)) {
+        researched.total += f.research.length;
+        researched.factions++;
+        for (const id of f.research) { const d = TECH_BY_ID[id]; if (d.fork) researched.forks[id] = (researched.forks[id] ?? 0) + 1; }
+      }
+      if (s.status !== 'active' && s.victoryType === 'research') researched.wins++;
     }
   }
 }
+
+section('whole games: the classic tree still plays');
+for (const diff of Object.keys(PRESETS) as Difficulty[]) {
+  for (let seed = 1; seed <= 4; seed++) {
+    const s = playGame(presetConfig(diff, { mapId: 'heartlands', expandedTech: false }), 500 + seed, 60, seed === 1);
+    check(Object.values(s.factions).every(f => f.research.every(id => CLASSIC_TECHS.some(d => d.id === id))), `classic ${diff}/${seed}: only classic research`);
+  }
+}
+check(researched.total / researched.factions > 1, `the AI researches in the expanded tree (${(researched.total / researched.factions).toFixed(1)} technologies per faction)`);
+check(Object.keys(researched.forks).length >= 4, `the AI takes more than one side of the choices (${Object.keys(researched.forks).join(', ')})`);
 
 section('replay: same seed, same game, byte for byte');
 {
@@ -518,10 +729,12 @@ section('replay: same seed, same game, byte for byte');
     if (y.pendingEvent) y = processAction(y, { type: 'CHOICE', choiceIndex: 0 });
   }
   check(JSON.stringify(x) === JSON.stringify(y), 'a game serialised mid-way and resumed carries on identically');
-  check(defenceOf(a.nodes[0]) >= 0, 'sanity');
+  check(defenceOf(a.nodes[0], []) >= 0, 'sanity');
 }
 
 console.log('\nOutcomes (victory / defeat / unfinished at turn 60) for the AI standing in for the player:');
 for (const [k, t] of Object.entries(tally)) console.log(`  ${k.padEnd(26)} ${t.v} / ${t.d} / ${t.a}`);
+console.log(`\nExpanded tree: ${(researched.total / researched.factions).toFixed(1)} technologies per faction by the end, ${researched.wins} research victories.`);
+console.log(`Choices taken: ${Object.entries(researched.forks).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 console.log(`\n${assertions} assertions, ${failures} failure${failures === 1 ? '' : 's'}.`);
 process.exit(failures ? 1 : 0);

@@ -192,7 +192,7 @@ export function LedgerModal({ state, onClose, onPick }: { state: GameState; onCl
   const research = state.factions[me].research;
   const owned = state.nodes.filter(n => n.owner === me).sort((a, b) => goldOf(b, research) - goldOf(a, research));
   const inc = incomeOf(state, me);
-  const raw = owned.reduce((s, t) => ({ gold: s.gold + goldOf(t, research), food: s.food + foodOf(t), mat: s.mat + matOf(t, research), pop: s.pop + popOf(t) }), { gold: 0, food: 0, mat: 0, pop: 0 });
+  const raw = owned.reduce((s, t) => ({ gold: s.gold + goldOf(t, research), food: s.food + foodOf(t, research), mat: s.mat + matOf(t, research), pop: s.pop + popOf(t, research) }), { gold: 0, food: 0, mat: 0, pop: 0 });
   const th: React.CSSProperties = { textAlign: 'right', padding: '6px 8px', fontWeight: 600, color: UI.textFaint, fontSize: 11 };
   const td: React.CSSProperties = { textAlign: 'right', padding: '6px 8px', fontFamily: FONT.data, fontSize: 12.5 };
   return (
@@ -216,9 +216,9 @@ export function LedgerModal({ state, onClose, onPick }: { state: GameState; onCl
                   </td>
                   <td style={td}>{t.troops}</td>
                   <td style={{ ...td, color: UI.gold }}>{goldOf(t, research)}</td>
-                  <td style={{ ...td, color: UI.food }}>{foodOf(t)}</td>
+                  <td style={{ ...td, color: UI.food }}>{foodOf(t, research)}</td>
                   <td style={{ ...td, color: UI.mat }}>{matOf(t, research)}</td>
-                  <td style={{ ...td, color: UI.pop }}>{popOf(t)}</td>
+                  <td style={{ ...td, color: UI.pop }}>{popOf(t, research)}</td>
                 </tr>
               ))}
               <tr style={{ borderTop: `1px solid ${UI.ruleStrong}` }}>

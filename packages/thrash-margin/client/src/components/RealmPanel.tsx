@@ -3,9 +3,9 @@
  * the exchange. Shown when nothing is selected, and on its own tab.
  */
 import {
-  CEASEFIRE_COST, TECH_BRANCHES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES, BRANCH_LABELS,
+  CEASEFIRE_COST, TRADE_LOT, TRADE_PRICES, BRANCH_LABELS, effectsOf, researchProgress, techTreeOf, tradeLotsOf,
   BUILDINGS, FACTION_COLORS, economicTarget, explain, incomeOf, scoreOf, troopsOf,
-  type GameAction, type GameState, type TechBranch,
+  type GameAction, type GameState,
 } from 'shared/sim';
 import { FONT, UI } from '../theme';
 import Icon from './Icon';
@@ -54,7 +54,7 @@ function Overview({ state, onJump }: { state: GameState; onJump: (id: number) =>
 
 function Standings({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
   const me = state.activeFaction;
-  const fog = state.config.fogOfWar && !state.factions[me].research.includes('cartography');
+  const fog = state.config.fogOfWar && !effectsOf(state.factions[me].research).seeAll;
   const rows = Object.values(state.factions).sort((a, b) => Number(a.eliminated) - Number(b.eliminated) || scoreOf(state, b.id) - scoreOf(state, a.id));
   return (
     <Card title="Standings">
@@ -112,13 +112,11 @@ function Races({ state }: { state: GameState }) {
             </div>
             {cfg.enableTechTree && (
               <div>
-                <b>Research.</b> <span style={{ color: UI.textSoft }}>Complete any one branch of the tree.</span>
+                <b>Research.</b> <span style={{ color: UI.textSoft }}>{techTreeOf(cfg) === 'expanded' ? 'Research any one capstone: The Art of War, Golden Age or Pax Imperia. Counts show the road to the nearest.' : 'Complete any one branch of the tree.'}</span>
                 <div style={{ display: 'grid', gap: 4, marginTop: 6 }}>
                   {alive.map(f => {
-                    const best = (Object.keys(TECH_BRANCHES) as TechBranch[])
-                      .map(b => ({ b, n: TECH_BRANCHES[b].filter(id => f.research.includes(id)).length }))
-                      .sort((x, y) => y.n - x.n)[0];
-                    return <Race key={f.id} color={FACTION_COLORS[f.id].fill} label={`${f.name}: ${BRANCH_LABELS[best.b]}`} have={best.n} need={4} />;
+                    const best = researchProgress(cfg, f.research).sort((x, y) => y.have / y.need - x.have / x.need || x.need - y.need)[0];
+                    return <Race key={f.id} color={FACTION_COLORS[f.id].fill} label={`${f.name}: ${BRANCH_LABELS[best.branch]}`} have={best.have} need={best.need} />;
                   })}
                 </div>
               </div>
@@ -151,7 +149,7 @@ function Exchange({ state, act }: { state: GameState; act: (a: GameAction) => vo
   return (
     <Card title="Exchange" right={<span style={{ fontSize: 11, color: UI.textFaint }}>no action cost</span>}>
       {!hasMarket ? (
-        <Muted>Build a market anywhere to trade gold for food and materials, {TRADE_LOTS_PER_TURN} lots of each a turn.</Muted>
+        <Muted>Build a market anywhere to trade gold for food and materials, {tradeLotsOf(f)} lots of each a turn.</Muted>
       ) : (
         <div style={{ display: 'grid', gap: 8 }}>
           {(['mat', 'food'] as const).map(r => {
@@ -162,7 +160,7 @@ function Exchange({ state, act }: { state: GameState; act: (a: GameAction) => vo
               <div key={r}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Chip kind={r} value={`${TRADE_LOT}`} compact />
-                  <span style={{ flex: 1, fontSize: 11, color: UI.textFaint }}>{TRADE_LOTS_PER_TURN - f.traded[r]} lots left</span>
+                  <span style={{ flex: 1, fontSize: 11, color: UI.textFaint }}>{tradeLotsOf(f) - f.traded[r]} lots left</span>
                   <Button small disabled={!!bw} onClick={() => act(buy)}>Buy {TRADE_PRICES[r].buy}g</Button>
                   <Button small tone="quiet" disabled={!!sw} onClick={() => act(sell)}>Sell {TRADE_PRICES[r].sell}g</Button>
                 </div>
