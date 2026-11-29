@@ -389,7 +389,7 @@ function research(state: GameState, a: Extract<GameAction, { type: 'RESEARCH' }>
   next = withFaction(next, fid, f => ({ ...f, research: [...f.research, tech.id] }));
   // An extra action (Grand Strategy) is usable the turn it lands, not only from the next turn.
   const extra = tech.fx.apBonus ?? 0;
-  if (extra && next.actionsLeft < UNLIMITED_AP) next = { ...next, actionsLeft: next.actionsLeft + extra };
+  if (extra && next.actionsLeft < UNLIMITED_AP) next = { ...next, actionsLeft: Math.min(UNLIMITED_AP - 1, next.actionsLeft + extra) };
   // A choice of one says what it closed, so nobody discovers it later from a greyed-out card.
   const closed = tech.fork ? techsFor(state.config).filter(d => d.fork === tech.fork && d.id !== tech.id).map(d => d.name) : [];
   const shut = closed.length ? ` ${closed.join(' and ')} ${closed.length === 1 ? 'is' : 'are'} now closed to them.` : '';

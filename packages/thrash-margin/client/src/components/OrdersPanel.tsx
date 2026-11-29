@@ -74,7 +74,7 @@ export function AttackOrders({ state, target, visible, columns, setColumns, act,
             <RatioBar ratio={p.ratio} />
             <div style={{ fontSize: 12.5, color: UI.text, marginTop: 8, lineHeight: 1.55 }}>
               {p.won
-                ? <>You lose <b>{p.attackerLoss}</b> of {p.sent}; <b>{p.surviving}</b> occupy {t.name}{p.surviving > troopCapOf(t, state.factions[state.activeFaction].research) ? ' (over its capacity until you raise it)' : ''}.</>
+                ? <>You lose <b>{p.attackerLoss}</b> of {p.sent}; <b>{p.surviving}</b> occupy {t.name}{p.surviving > troopCapOf({ ...t, capital: false }, state.factions[state.activeFaction].research) ? ' (over its capacity until you raise it)' : ''}.</>
                 : <>All <b>{p.sent}</b> are lost; the defenders lose <b>{p.defenderLoss}</b> of {t.troops}.</>}
               {t.capital && p.won && t.owner !== NEUTRAL && <> Their capital falls and you plunder a quarter of their gold.</>}
             </div>

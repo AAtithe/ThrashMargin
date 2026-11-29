@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import {
   BASE_BUILDINGS, BUILDING_UPGRADES, BUILDINGS, LEVELS, MAX_LV, SPY_REVEAL_COST, SPY_SABOTAGE_COST,
   defenceOf, explain, factionName, foodOf, fortificationOf, goldOf, matOf, neighboursOf, popOf,
-  recruitCostOf, slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
+  recruitCostOf, researchOf, slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
   type BuildingType, type GameAction, type GameState, type Territory,
 } from 'shared/sim';
 import { FONT, UI, signed } from '../theme';
@@ -28,7 +28,7 @@ export default function TerritoryPanel({ state, node, visible, act, onPlanAssaul
   const me = state.activeFaction;
   const mine = node.owner === me;
   const f = state.factions[me];
-  const research = state.factions[node.owner]?.research ?? [];
+  const research = researchOf(state, node.owner);
   const fc = FACTION_COLORS[node.owner] ?? FACTION_COLORS[0];
 
   return (

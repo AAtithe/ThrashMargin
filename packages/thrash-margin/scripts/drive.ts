@@ -13,7 +13,7 @@ import {
   NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
   CLASSIC_TECHS, EXPANDED_TECHS, FORKS, TECH_BY_ID, annexCost, apFor, apCost, closedBy, effectsOf, foodOf,
   fortificationOf, goldOf, matOf, popOf, recruitCostOf, researchWinBranch, techFor, techsFor, tradeLotsOf,
-  treeProblem, upgradeCost, victoryPath,
+  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS,
   createInitialState, defenceOf, economicTarget, explain, friendlyPath, incomeOf, migrateState, neighboursOf,
   nextAiAction, playAiTurn, presetConfig, processAction, resolveCombat, sanitizeConfig, troopCapOf, troopsToWin,
   type TechDef,
@@ -609,6 +609,49 @@ section('expanded tree: old saves and setup');
   check(migrateState({ id: 'v1', nodes: [], edges: [], config: {} }).config.expandedTech === false, 'a version 1 save migrates onto the classic tree');
   const camp = createInitialState('c', presetConfig('hard', { campaignBonusTechs: ['iron_will', 'trade_routes', 'nonsense'] }), { seed: 1, createdAt: 0 });
   check(camp.factions[PLAYER].research.join() === 'iron_will,trade_routes', 'campaign bonus technologies carry into the expanded tree');
+}
+
+section('audit fixes: action points, odds, bonus technologies, shared effects');
+{
+  // 98 action points plus Grand Strategy must stay finite, not become the unlimited sentinel.
+  const s98 = withResearch(fresh({ apPerTurn: 98 }), ['grand_strategy']);
+  check(apFor(s98, PLAYER) === 98, '98 plus Grand Strategy stays 98, never 99 (unlimited)');
+  let g = patchRes(fresh({ apPerTurn: 98, expandedTech: false }), PLAYER, { gold: 999, mat: 999 });
+  g = { ...g, actionsLeft: 98 };
+  for (const id of ['cartography', 'colonisation', 'fortifications', 'grand_strategy']) g = processAction(g, { type: 'RESEARCH', techId: id });
+  check(g.actionsLeft === 98 - 3, 'Grand Strategy landing at 98 does not reach 99');
+  const cap = g.nodes.find(n => n.owner === PLAYER)!;
+  check(processAction(g, { type: 'BUILD', nodeId: cap.id, building: 'farm' }).actionsLeft === g.actionsLeft - 1, 'and actions are still spent');
+  // troopsToWin must agree with resolveCombat at every tier, in floating point too.
+  let mismatches = 0;
+  for (const bonus of [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35]) {
+    const b = fresh({ playerBonus: bonus });
+    for (let def = 1; def <= 130; def++) {
+      const target = { ...b.nodes[1], troops: def, buildings: [], terrain: 'plains' as const, lv: 1, capital: false };
+      for (const ratio of [1, 1.3, 1.8, 2.5]) {
+        const need = troopsToWin(b, PLAYER, target, 9999, ratio)!;
+        if (resolveCombat(b, PLAYER, need, target).ratio < ratio) mismatches++;
+        if (need > 1 && resolveCombat(b, PLAYER, need - 1, target).ratio >= ratio) mismatches++;
+      }
+    }
+  }
+  check(mismatches === 0, `troopsToWin is exactly the fewest troops for the asked odds (${mismatches} mismatches)`);
+  // Bonus technologies obey the tree: no capstone, no skipped prerequisite, one option per choice.
+  const won = createInitialState('b', presetConfig('hard', { campaignBonusTechs: ['art_of_war'] }), { seed: 1, createdAt: 0 });
+  check(won.factions[PLAYER].research.length === 0, 'a capstone cannot be granted at the start');
+  check(processAction(won, { type: 'END_TURN' }).status === 'active', 'so the game does not open already won');
+  const skip = createInitialState('b', presetConfig('hard', { campaignBonusTechs: ['siege_craft', 'iron_will', 'monarchy'] }), { seed: 1, createdAt: 0 });
+  check(skip.factions[PLAYER].research.join() === 'iron_will', 'a prerequisite cannot be skipped (order matters)');
+  const govs = createInitialState('b', presetConfig('hard', { campaignBonusTechs: ['masonry', 'code_of_laws', 'monarchy', 'federation'] }), { seed: 1, createdAt: 0 });
+  check(govs.factions[PLAYER].research.join() === 'masonry,code_of_laws,monarchy', 'only one government');
+  for (const c of CAMPAIGN_SCENARIOS) {
+    const st = createInitialState('c', presetConfig(c.diff, { mapId: c.mapId, campaignBonusTechs: c.bonusTechs }), { seed: 1, createdAt: 0 });
+    check(st.factions[PLAYER].research.join() === c.bonusTechs.join(), `${c.title}: its bonus technologies are all granted`);
+  }
+  // The shared effects object cannot be changed by accident.
+  const e = effectsOf(['siege_craft']);
+  check(Object.isFrozen(e) && Object.isFrozen(e.family.farm) && Object.isFrozen(e.terrain.coast), 'effects are frozen');
+  check(effectsOf(researchOf(fresh(), NEUTRAL)) === effectsOf(researchOf(fresh(), NEUTRAL)), 'neutrals share one cached effects record');
 }
 
 section('achievement ids are unique');

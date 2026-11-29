@@ -74,8 +74,11 @@ export function defenceOf(t: Territory, research: readonly string[]): number {
 // Faction economics
 // ---------------------------------------------------------------------------
 
+const NO_RESEARCH: string[] = Object.freeze([]) as unknown as string[];
+
+/** A faction's research list. Neutrals share one frozen empty list, so effectsOf's cache holds for them. */
 export const researchOf = (state: GameState, faction: FactionId): string[] =>
-  state.factions[faction]?.research ?? [];
+  state.factions[faction]?.research ?? NO_RESEARCH;
 
 export function territoriesOf(state: GameState, faction: FactionId): Territory[] {
   return state.nodes.filter(n => n.owner === faction);
@@ -197,7 +200,10 @@ export function resolveCombat(state: GameState, faction: FactionId, sending: num
 export function troopsToWin(state: GameState, faction: FactionId, target: Territory, available: number, minRatio = 1): number | null {
   const defence = defenceOf(target, researchOf(state, target.owner));
   const perTroop = attackStrength(state, faction, 1);
-  const need = Math.max(1, Math.ceil((Math.max(defence, 1) * minRatio) / perTroop - 1e-9));
+  let need = Math.max(1, Math.ceil((Math.max(defence, 1) * minRatio) / perTroop - 1e-9));
+  // The estimate can land a hair under the ratio in floating point (2.4999999999999996 for 2.5);
+  // resolveCombat compares the real ratio, so step up until the two agree.
+  while (attackStrength(state, faction, need) / Math.max(defence, 1) < minRatio) need++;
   return need <= available ? need : null;
 }
 

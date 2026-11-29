@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  CAMPAIGN_SCENARIOS, FACTION_COLORS, UNLIMITED_AP, defenceOf, explain, factionName, incomeOf,
+  CAMPAIGN_SCENARIOS, FACTION_COLORS, UNLIMITED_AP, defenceOf, researchOf, explain, factionName, incomeOf,
   presetConfig, visibleTo, type GameAction, type GameState,
 } from 'shared/sim';
 import Icon from '../components/Icon';
@@ -181,7 +181,7 @@ function Game({ id }: { id: string | undefined }) {
     const before = state;
     const next = game.dispatch(action);
     if (!next) { setToast(why ?? 'That cannot be done right now.'); return; }
-    if (action.type !== 'END_TURN' && undoable(action)) setUndoStack(s => [...s, before].slice(-20));
+    if (action.type !== 'END_TURN' && undoable(action, before, next)) setUndoStack(s => [...s, before].slice(-20));
     else setUndoStack([]);
     if (action.type === 'ATTACK' || action.type === 'MOVE' || action.type === 'ANNEX') {
       setTarget(null);
@@ -649,7 +649,7 @@ function HoverCard({ state, id, x, y, seen }: { state: GameState; id: number; x:
       </div>
       <div style={{ color: UI.textSoft, marginTop: 2 }}>{n.owner === 0 ? 'Neutral' : factionName(state, n.owner)}</div>
       {seen ? (
-        <div style={{ marginTop: 4, color: UI.text }}>{n.troops} troops · defence {defenceOf(n, state.factions[n.owner]?.research ?? [])}{n.buildings.length ? ` · ${n.buildings.length} building${n.buildings.length === 1 ? '' : 's'}` : ''}</div>
+        <div style={{ marginTop: 4, color: UI.text }}>{n.troops} troops · defence {defenceOf(n, researchOf(state, n.owner))}{n.buildings.length ? ` · ${n.buildings.length} building${n.buildings.length === 1 ? '' : 's'}` : ''}</div>
       ) : <div style={{ marginTop: 4, color: UI.textFaint }}>Unseen</div>}
     </div>
   );

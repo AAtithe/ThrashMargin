@@ -473,6 +473,12 @@ export function effectsOf(research: readonly string[] = NONE): Effects {
   let e = cache.get(research);
   if (!e) {
     e = sum(research);
+    // Shared by every caller with this list: frozen, so a stray assignment throws in strict mode
+    // instead of quietly changing another faction's numbers.
+    for (const y of Object.values(e.family)) Object.freeze(y);
+    for (const y of Object.values(e.terrain)) Object.freeze(y);
+    Object.freeze(e.family); Object.freeze(e.terrain); Object.freeze(e.perTerritory); Object.freeze(e.incomePct);
+    Object.freeze(e);
     cache.set(research, e);
   }
   return e;

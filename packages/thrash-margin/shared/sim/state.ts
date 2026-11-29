@@ -4,7 +4,7 @@
 import {
   AI_AP_CAP, DEFAULT_CONFIG, DIFFICULTY, FACTION_NAMES, PRESETS, UNLIMITED_AP,
 } from './content';
-import { effectsOf, techFor, TECH_BY_ID } from './tech';
+import { effectsOf, techFor, treeProblem, TECH_BY_ID } from './tech';
 import { EVENT_BY_ID } from './events';
 import { mapDefFor, MAP_BY_ID, type StartSite } from './maps';
 import { seedFromString } from './rng';
@@ -107,7 +107,8 @@ export function apFor(state: Pick<GameState, 'config' | 'factions'>, faction: Fa
   const f = state.factions[faction];
   const bonus = f ? effectsOf(f.research).apBonus : 0;
   const base = state.config.apPerTurn;
-  if (f?.human) return base >= UNLIMITED_AP ? UNLIMITED_AP : base + bonus;
+  // A finite allowance stays finite: 98 plus Grand Strategy must not land on the unlimited sentinel.
+  if (f?.human) return base >= UNLIMITED_AP ? UNLIMITED_AP : Math.min(UNLIMITED_AP - 1, base + bonus);
   const aiBase = base >= UNLIMITED_AP ? 5 : base;
   return Math.max(2, Math.min(AI_AP_CAP, aiBase + DIFFICULTY[state.config.diff].apBonus)) + bonus;
 }
@@ -210,7 +211,15 @@ export function createInitialState(id: string, config: Partial<GameConfig>, opts
   const startRes = (bonus = 0): Resources => ({
     gold: cfg.startGold + bonus, food: cfg.startFood, mat: cfg.startMat, influence: 0, population: 0,
   });
-  const bonusTechs = cfg.enableTechTree ? (cfg.campaignBonusTechs ?? []).filter(id => techFor(cfg, id)) : [];
+  // Bonus technologies are granted in order and only where the tree allows them: prerequisites met,
+  // no second option of a choice, and never a capstone, so a request cannot start a game already won.
+  const bonusTechs: string[] = [];
+  if (cfg.enableTechTree) {
+    for (const id of cfg.campaignBonusTechs ?? []) {
+      const d = techFor(cfg, id);
+      if (d && !d.capstone && !bonusTechs.includes(id) && !treeProblem(cfg, bonusTechs, d)) bonusTechs.push(id);
+    }
+  }
 
   const factions: Record<number, FactionState> = {
     [PLAYER]: newFaction(PLAYER, true, startRes(cfg.campaignBonusGold ?? 0), [...bonusTechs]),
