@@ -81,7 +81,7 @@ automated pass drives the whole run by clicking it — see the root `CLAUDE.md`.
 
 ## Working practices
 
-- `npm run drive:tm` before trusting anything: about 13,000 assertions over every map and
+- `npm run drive:tm` before trusting anything: about 11,000 assertions over every map and
   difficulty in a few seconds. `SEEDS=40` for a wider run.
 - Typecheck both projects: `npx tsc --noEmit -p tsconfig.json` here, then `npx tsc --noEmit` in `client/`.
 - Win-rate comparisons need 150+ seeds (see the root CLAUDE.md). The harness prints outcomes for

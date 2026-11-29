@@ -726,7 +726,7 @@ function playGame(cfg: GameConfig, seed: number, maxTurns: number, everyAction: 
 section('whole games: every map at every difficulty, invariants after every turn');
 const SEEDS = Number(process.env.SEEDS ?? 20);
 const tally: Record<string, { v: number; d: number; a: number }> = {};
-const researched = { total: 0, factions: 0, wins: 0, forks: {} as Record<string, number> };
+const researched = { total: 0, factions: 0, rivalTotal: 0, rivals: 0, wins: 0, forks: {} as Record<string, number> };
 for (const def of MAP_DEFS) {
   for (const diff of Object.keys(PRESETS) as Difficulty[]) {
     const key = `${def.id}/${diff}`;
@@ -739,6 +739,7 @@ for (const def of MAP_DEFS) {
       for (const f of Object.values(s.factions)) {
         researched.total += f.research.length;
         researched.factions++;
+        if (!f.human) { researched.rivalTotal += f.research.length; researched.rivals++; }
         for (const id of f.research) { const d = TECH_BY_ID[id]; if (d.fork) researched.forks[id] = (researched.forks[id] ?? 0) + 1; }
       }
       if (s.status !== 'active' && s.victoryType === 'research') researched.wins++;
@@ -754,6 +755,9 @@ for (const diff of Object.keys(PRESETS) as Difficulty[]) {
   }
 }
 check(researched.total / researched.factions > 1, `the AI researches in the expanded tree (${(researched.total / researched.factions).toFixed(1)} technologies per faction)`);
+// Counted over computer rivals alone: an average over every faction once passed while rivals
+// averaged 0.3, carried by the stand-in for the player.
+check(researched.rivalTotal / researched.rivals >= 1.5, `computer rivals research (${(researched.rivalTotal / researched.rivals).toFixed(1)} technologies per rival)`);
 check(Object.keys(researched.forks).length >= 4, `the AI takes more than one side of the choices (${Object.keys(researched.forks).join(', ')})`);
 
 section('replay: same seed, same game, byte for byte');
@@ -777,7 +781,7 @@ section('replay: same seed, same game, byte for byte');
 
 console.log('\nOutcomes (victory / defeat / unfinished at turn 60) for the AI standing in for the player:');
 for (const [k, t] of Object.entries(tally)) console.log(`  ${k.padEnd(26)} ${t.v} / ${t.d} / ${t.a}`);
-console.log(`\nExpanded tree: ${(researched.total / researched.factions).toFixed(1)} technologies per faction by the end, ${researched.wins} research victories.`);
+console.log(`\nExpanded tree: ${(researched.total / researched.factions).toFixed(1)} technologies per faction by the end (${(researched.rivalTotal / researched.rivals).toFixed(1)} per computer rival), ${researched.wins} research victories.`);
 console.log(`Choices taken: ${Object.entries(researched.forks).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 console.log(`\n${assertions} assertions, ${failures} failure${failures === 1 ? '' : 's'}.`);
 process.exit(failures ? 1 : 0);

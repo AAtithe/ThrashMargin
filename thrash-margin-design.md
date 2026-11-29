@@ -85,17 +85,24 @@ plunders 25% of the loser's gold, and the loser's court moves to its best remain
 Every faction, human or AI, has its own treasury, research, treaties, spy reveals and statistics.
 The AI plays through the same action handlers as a human, from its own treasury and action points.
 Its planner is a priority list: fix food, reinforce a threatened border, take a fight worth having
-(pricing in whether it can hold what it takes), stage troops for the next fight, raise capacity
-for a siege, march idle troops to the front, then grow the economy.
+(pricing in whether it can hold what it takes), research one technology a turn that pays for
+itself when no border is in danger, stage troops for the next fight, raise capacity for a siege,
+march idle troops to the front, sell idle stock for gold, then grow the economy. It builds what it
+is short of (no farms while food is in surplus), and a treasury over 150 gold makes it fight
+harder, so a rich faction on a big map closes the game instead of hoarding.
 
 Difficulty applies to AI factions only:
 
 | | Income | Action points | Attacks from | Focus on humans |
 |---|---|---|---|---|
-| Easy | 70% | -1 | 1.8 : 1 | 0.5 |
-| Normal | 100% | ±0 | 1.3 : 1 | 1.0 |
-| Hard | 120% | ±0 | 1.3 : 1 | 1.5 |
-| Brutal | 140% | ±0 | 1.0 : 1 | 0.8 |
+| Easy | 60% | -1 | 1.8 : 1 | 0.5 |
+| Normal | 75% | ±0 | 1.3 : 1 | 1.0 |
+| Hard | 105% | ±0 | 1.3 : 1 | 1.5 |
+| Brutal | 90% | ±0 | 1.0 : 1 | 0.8 |
+
+Income was cut when the AI learned to spend it (build log, December 2026): the rivals play a
+sharper game rather than being handed a bigger one. Brutal's edge is three rivals, heavier
+garrisons and bold attacks, not money.
 
 Presets (every rule toggle stated explicitly):
 
@@ -106,12 +113,21 @@ Presets (every rule toggle stated explicitly):
 | Hard | 2 | 2 territories, built | 1.0 | 4 | 0 | everything |
 | Brutal | 3 | 2 territories, built | 1.25 | 5 | 0 | everything |
 
-**Balance, 150 seeds on Heartlands, the AI standing in for the player** (a regression signal, not
-a prediction of human results; a person who plans sieges should do better):
+**Balance, 150 seeds on Heartlands** (a regression signal, not a prediction of human results).
+Two measures. *Fixed player*: the previous AI planner stands in for the player against today's
+rivals, which is the closest thing to a player of unchanged skill. *Mirror*: today's planner on
+both sides.
 
-| Easy | Normal | Hard | Brutal |
-|---|---|---|---|
-| 100% (avg 23 turns) | 79% (27) | 20% (22) | 11% (24) |
+| | Easy | Normal | Hard | Brutal |
+|---|---|---|---|---|
+| Fixed player (now) | 100% (avg 25 turns) | 76% (31) | 37% (25) | 5% (17) |
+| Fixed player, before the AI round | 100% (26) | 83% (33) | 17% (24) | 6% (24) |
+| Mirror (now) | 100% (15) | 99% (22) | 69% (22) | 31% (18) |
+
+Hard is easier than before on Heartlands and harder on the other maps (fixed player, 60 seeds:
+Narrows 8%, Random 10%, Grand Continent 5%, against 68%, 25% and 8% before), close to the old
+average. Big maps finish: Grand Continent on Normal went from 6 of 40 games unfinished at turn 80
+to 1, and from 45 to 38 turns.
 
 ## 5. Victory
 
@@ -187,6 +203,46 @@ reshaped, a pending event rebuilt from the current definition. The cloud hook sa
 ---
 
 ## Build log
+
+### The run-through: AI, bugs, events and the turn (December 2026)
+
+Four read-only audits ran in parallel (the AI, engine bugs, the player's screen in a browser,
+content and replay value), then the findings were built in two batches on separate files.
+
+- **The AI was broke, not timid.** Rivals were short of gold on 96 to 100% of their turns while
+  food and materials piled up and 3 of 5 action points went unused, so they researched under one
+  technology a game. Now: buildings chosen by what is scarce (farms skipped while food is in
+  surplus, mines while materials pile up); a research step from turn 4, one a turn, valued with
+  shadow prices (surplus food at 0.15, piled materials at 0.4) and keeping back half a turn's gold
+  rather than a flat 20; idle food and materials sold when gold is short; and a treasury over 150
+  makes losses and exposure count for a third, so big maps finish. Rivals now research about 4 to
+  6 technologies a game. Income was then cut (table in section 4) so a player of unchanged skill
+  faces about the same game. Spies and ceasefires are still never used by the AI.
+- **Bugs.** Undo could hand back the price of a Cartography or an annexation after it had lifted
+  the fog (undo is now judged by whether visibility grew). 98 action points plus Grand Strategy
+  landed on the unlimited sentinel and stopped spending. The attack forecast's capacity warning
+  counted a captured capital's bonus. `troopsToWin` could fall a hair short of the asked odds in
+  floating point. A request could start a game with a capstone already researched (bonus
+  technologies now obey the tree). `effectsOf` results are frozen.
+- **Events.** Windfalls and losses scale with the turn (double by turn 11). The merchant, the
+  rebels and the vault were solved choices and are repriced. New: Border Dispute and Refugees, both
+  with a free option. A quiet season is a seventh of draws rather than a fifth.
+- **Expanded technologies that never paid back:** Code of Laws capital gold 2 to 4, Banking 10% to
+  15%, Steam Power from level 3. **Achievements** for winning under each government, economic
+  model and doctrine, and for winning with no research.
+- **The turn.** End turn warns when troops will starve or actions are unspent (not during the
+  guided turn, and not for actions on the tutorial map, where the coach asks for End turn). The
+  dispatch lists what each rival did, with territory links. A forecast defeat asks before sending.
+  The recruit card shows food per turn before and after, with a "most fed" pick. Research shows
+  what each technology unlocks, the whole path to a locked one with its total price, an
+  "available now" filter and folding branches. The hover card shows terrain, income and the best
+  assault available. The end screen's chart labels no longer collide, it shows the final turn, and
+  it offers a rematch. Phone: End keeps a label and the order panels' close buttons meet 40px. A
+  dismissed dispatch stays dismissed after a reload.
+- **Deferred:** faction identities (traits need effects per faction rather than per research
+  list, a wider change), wonders, refitting the map around the open panel, and validation of
+  saves sent to the API.
+
 
 ### The expanded tech tree (November 2026)
 

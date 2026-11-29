@@ -145,7 +145,10 @@ function attackPlans(c: Ctx): Plan[] {
       const left = { ...src, troops: src.troops - col.troops };
       if (danger(c, src) >= defenceOf(left, research)) exposure += worth(src, research) * (src.capital ? 6 : 2);
     }
-    plans.push({ to, columns, need: send, sources, score: value - loss - exposure });
+    // A treasury far beyond what it can spend makes troops cheap: price losses and exposure to
+    // match, or a rich faction on a big map sits on hundreds of gold and never closes the game.
+    const glut = c.s.factions[c.f].resources.gold >= 150 ? 0.35 : 1;
+    plans.push({ to, columns, need: send, sources, score: value - (loss + exposure) * glut });
   }
   return plans.sort((a, b) => b.score - a.score || a.to.id - b.to.id);
 }
@@ -176,6 +179,14 @@ function chooseBuilding(c: Ctx, t: Territory): BuildingType | null {
   if (inc.mat < 4 || res.mat < 15 || (res.gold > 80 && inc.mat < 8)) want.push('mine', 'deep_mine', 'foundry');
   if (isFront && t.troops >= troopCapOf(t, research) - 1) want.push('barracks', 'fort');
   want.push('market', 'grand_market', 'farm', 'mine', 'large_farm', 'deep_mine', 'granary', 'foundry');
+  // Build what is scarce. Cheap farms used to win the list long after food was in surplus (half
+  // of all rival buildings at turn 20), while gold, the thing every rival was short of, went unbuilt.
+  const foodRich = inc.foodNet > Math.max(6, inc.upkeep * 0.35) && res.food > 30;
+  const matRich = res.mat > 50 && inc.mat >= 8;
+  for (let i = want.length - 1; i >= 0; i--) {
+    const fam = BUILDINGS[want[i]].family;
+    if ((fam === 'farm' && foodRich) || (fam === 'mine' && matRich)) want.splice(i, 1);
+  }
   for (const b of want) {
     const isUpgrade = !(['farm', 'mine', 'barracks', 'market', 'tower'] as BuildingType[]).includes(b);
     if (isUpgrade ? !upgrades.includes(b) : !hasSlot) continue;
@@ -210,7 +221,7 @@ function bestUpgrade(c: Ctx): GameAction | null {
   return null;
 }
 
-function bestResearch(c: Ctx): GameAction | null {
+function bestResearch(c: Ctx, floatGold = 20, floatMat = 5, minValue = -Infinity): GameAction | null {
   const cfg = c.s.config;
   if (!cfg.enableTechTree) return null;
   const f = c.s.factions[c.f];
@@ -223,7 +234,8 @@ function bestResearch(c: Ctx): GameAction | null {
     avail.sort((a, b) => score.get(b.id)! - score.get(a.id)! || a.tier - b.tier);
   }
   for (const t of avail) {
-    if (f.resources.gold >= t.cost.gold + 20 && f.resources.mat >= t.cost.mat + 5) return { type: 'RESEARCH', techId: t.id };
+    if (techTreeOf(cfg) !== 'classic' && techValue(c, t) < minValue) continue;
+    if (f.resources.gold >= t.cost.gold + floatGold && f.resources.mat >= t.cost.mat + floatMat) return { type: 'RESEARCH', techId: t.id };
   }
   return null;
 }
@@ -244,7 +256,10 @@ function techValue(c: Ctx, t: TechDef): number {
   const before = incomeOf(s, c.f);
   const research = [...f.research, t.id];
   const after = incomeOf({ ...s, factions: { ...s.factions, [c.f]: { ...f, research } } }, c.f);
-  let v = ((after.gold - before.gold) + (after.foodNet - before.foodNet) * 0.7 + (after.mat - before.mat) + (after.population - before.population) * 0.3) * 8;
+  // Shadow prices: food in surplus sells for little and materials piled high are worth less.
+  const foodW = before.foodNet > Math.max(5, before.upkeep * 0.3) ? 0.15 : 0.7;
+  const matW = f.resources.mat > 60 ? 0.4 : 1;
+  let v = ((after.gold - before.gold) + (after.foodNet - before.foodNet) * foodW + (after.mat - before.mat) * matW + (after.population - before.population) * 0.3) * 8;
 
   const fx = t.fx;
   const troops = c.owned.reduce((n, x) => n + x.troops, 0);
@@ -252,11 +267,11 @@ function techValue(c: Ctx, t: TechDef): number {
   const barracks = c.owned.reduce((n, x) => n + x.buildings.filter(b => BUILDINGS[b].family === 'barracks').length, 0);
   const towers = c.owned.reduce((n, x) => n + x.buildings.filter(b => BUILDINGS[b].family === 'tower').length, 0);
   const boldness = 1 / Math.max(1, profile(c).minRatio);
-  if (fx.attackMult) v += (fx.attackMult - 1) * (20 + troops) * 2 * boldness;
+  if (fx.attackMult) v += (fx.attackMult - 1) * (20 + troops) * 4 * boldness;
   if (fx.attackAp !== undefined && (effectsOf(f.research).attackAp ?? 2) > fx.attackAp) v += 30;
   if (fx.failKill) v += fx.failKill * 3;
   if (fx.winLossMult) v += (1 - fx.winLossMult) * (20 + troops) * boldness;
-  if (fx.recruitDiscount) v += fx.recruitDiscount * 12;
+  if (fx.recruitDiscount) v += fx.recruitDiscount * 8 * Math.max(1.5, (0.5 * before.gold) / recruitCostOf(s, c.f));
   if (fx.capFlat) v += fx.capFlat * (borders + 1) * 2;
   if (fx.capPerBarracks) v += fx.capPerBarracks * (barracks + 1) * 2;
   if (fx.defFlat) v += fx.defFlat * (borders * 3 + 4);
@@ -272,7 +287,7 @@ function techValue(c: Ctx, t: TechDef): number {
 
   const tree = techsFor(cfg);
   const opens = tree.filter(d => !f.research.includes(d.id) && !closedBy(cfg, f.research, d) && (d.prereqs.includes(t.id) || !!d.anyOf?.includes(t.id))).length;
-  v += opens * 6;
+  v += opens * 2;
 
   if (cfg.enableAltVictory) {
     if (t.capstone) v += 400;
@@ -322,6 +337,16 @@ function* candidates(s: GameState): Generator<GameAction> {
   // 3. Take a good fight.
   const plans = attackPlans(c);
   for (const p of plans.filter(x => x.score > 4 && x.columns.length).slice(0, 4)) yield attackAction(p);
+
+  // 3a. Research that pays for itself, once a turn, from turn 4, when no border is in danger,
+  // keeping back half a turn's gold rather than a flat 20 that a rival almost never had. Once a
+  // turn is read from this turn's research lines at the head of the log (pure; the log is newest
+  // first, so a turn's lines are never the ones its 250-entry cap drops).
+  const researchedNow = s.log.some(e => e.turn === s.turn && e.faction === c.f && e.kind === 'research');
+  if (!threatened.length && s.turn >= 4 && !researchedNow) {
+    const r = bestResearch(c, Math.round(inc.gold * 0.5), 0, 4);
+    if (r) yield r;
+  }
 
   // 3b. A treasury this full is wasted on anything but growth.
   if (f.resources.gold >= 100 || (f.resources.mat >= 100 && f.resources.gold >= 40)) {
@@ -394,6 +419,14 @@ function* candidates(s: GameState): Generator<GameAction> {
   }
   if (f.resources.gold < 15 && f.resources.food > 80 && inc.foodNet > 0) {
     yield { type: 'TRADE', resource: 'food', side: 'sell', lots: Math.min(tradeLotsOf(f) - f.traded.food, Math.floor((f.resources.food - 60) / 5)) };
+  }
+
+  // 6c. Gold is what an army is short of: sell what lies idle, keeping enough for the next build.
+  {
+    const left = (r: 'food' | 'mat') => tradeLotsOf(f) - f.traded[r];
+    if (f.resources.mat > 50 && f.resources.gold < 40 && left('mat') > 0) yield { type: 'TRADE', resource: 'mat', side: 'sell', lots: Math.min(left('mat'), Math.floor((f.resources.mat - 40) / 5)) };
+    const foodKeep = Math.max(30, inc.upkeep * 2);
+    if (f.resources.food > foodKeep + 10 && inc.foodNet > 0 && f.resources.gold < 40 && left('food') > 0) yield { type: 'TRADE', resource: 'food', side: 'sell', lots: Math.min(left('food'), Math.floor((f.resources.food - foodKeep) / 5)) };
   }
 
   // 7. Everything else that compounds.
