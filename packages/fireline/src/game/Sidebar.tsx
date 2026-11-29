@@ -81,6 +81,7 @@ import type { Building, GameAction, GameState, Unit } from '../sim/types';
 import { FONT, UI, money } from '../theme';
 import { iconFor } from './icons';
 import { disbandQuestion, isSupport, selectionActions, type Selection } from './selectionActions';
+import { useConfirm } from './Confirm';
 import { canDisband } from '../sim/commands';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { GeneralNote } from '../components/Generals';
@@ -1477,6 +1478,8 @@ export function SelectionPanel({
   const units = state.units.filter(u => selected.has(u.id));
   const building = state.buildings.find(b => selected.has(b.id));
   const { tip, bind } = useTip<BuildingKind | UnitKind>();
+  // Sell and Disband ask inside the page: window.confirm would throw the player out of fullscreen.
+  const confirm = useConfirm();
   const tipOwner = ((units[0] ?? building)?.owner ?? 0) as Owner;
   const tipCard = tip && <StatTip kind={tip.key} anchor={tip.el} faction={factionOf(state, tipOwner)} state={state} owner={tipOwner} research={researchModeOf(state)} />;
   if (!units.length && !building) {
@@ -1537,7 +1540,7 @@ export function SelectionPanel({
                 className="fl-d-sbtn"
                 data-tone="bad"
                 onClick={() => {
-                  if (window.confirm(`Sell the ${spec.name} for ${refund} credits?`)) dispatch({ type: 'sell', id: building.id });
+                  confirm({ text: `Sell the ${spec.name} for ${refund} credits?`, yes: 'Sell', onYes: () => dispatch({ type: 'sell', id: building.id }) });
                 }}
               >
                 Sell ({refund})
@@ -1608,7 +1611,23 @@ export function SelectionPanel({
       {one && one.kind === 'hauler' && mine && (
         <span style={{ fontSize: '0.72rem', color: UI.textSoft }}>
           Carrying {one.cargo} of {cargoMaxOf(one)} ore.{' '}
-          {one.order.type === 'harvest' ? 'Harvesting.' : touch ? 'Idle: tap ore or a refinery.' : 'Idle: right-click ore or a refinery.'}
+          {one.order.type === 'harvest'
+            ? one.order.field !== undefined
+              ? 'Assigned to a field: it works that field until it runs dry.'
+              : touch
+                ? 'Harvesting the nearest ore. Tap ore to assign it to that field.'
+                : 'Harvesting the nearest ore. Right-click ore to assign it to that field.'
+            : touch
+              ? 'Idle: tap ore to assign a field, or a refinery.'
+              : 'Idle: right-click ore to assign a field, or a refinery.'}
+        </span>
+      )}
+      {mine && units.some(u => u.auto) && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="standing-order">
+          {units.some(u => u.auto === 'scout') && 'Scouting the map. '}
+          {units.some(u => u.auto === 'hunt') &&
+            (units.some(u => u.auto === 'hunt' && u.autoGoal !== undefined) ? 'Hunting enemy structures. ' : 'Hunting: no enemy structures found yet, waiting. ')}
+          Any other order, or Stop, ends it.
         </span>
       )}
       {one && one.modules && one.modules.length > 0 && (
@@ -1688,7 +1707,8 @@ export function SelectionPanel({
             disabled={!canDisband(state, 0, units.map(u => u.id))}
             title="Take the selected units off the map for good, nothing paid back: for units stuck where no order can free them. Heroes, Generals and loaded carriers stay."
             onClick={() => {
-              if (window.confirm(disbandQuestion(units))) dispatch({ type: 'disband', ids: units.map(u => u.id) });
+              const ids = units.map(u => u.id);
+              confirm({ text: disbandQuestion(units), yes: 'Disband', onYes: () => dispatch({ type: 'disband', ids }) });
             }}
           >
             {touch ? 'Disband' : 'Disband (Del)'}
@@ -1740,7 +1760,7 @@ export function SelectionPanel({
 function ActionButtons({ state, sel, dispatch, touch }: { state: GameState; sel: Selection; dispatch: (a: GameAction) => boolean; touch: boolean }) {
   const list = selectionActions(state, sel);
   if (!list.length) return null;
-  const first = list.findIndex(x => !x.problem);
+  const first = list.findIndex(x => !x.problem && !x.spec.noKey);
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
       {list.map(({ spec, action, problem }, i) => (

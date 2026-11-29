@@ -1,6 +1,7 @@
 import { deployProblem, undeployProblem } from '../sim/engineering';
 import { unloadProblem } from '../sim/transport';
-import { canHome } from '../sim/commands';
+import { autoProblem, canHome } from '../sim/commands';
+import { canHunt, canScout } from '../sim/autoOrders';
 import { isAir } from '../sim/air';
 import { BUILDINGS, UNITS } from '../sim/rules';
 import type { Building, GameAction, GameState, Unit } from '../sim/types';
@@ -59,6 +60,8 @@ export interface SelectionAction {
   action: (state: GameState, sel: Selection) => GameAction | null;
   /** Why it cannot go just now (the button shows greyed, with this as its tooltip), or null. */
   problem?: (state: GameState, sel: Selection) => string | null;
+  /** Never the F key: a standing order is a big step to take by a stray key press. */
+  noKey?: true;
 }
 
 export const SELECTION_ACTIONS: SelectionAction[] = [
@@ -127,6 +130,29 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
       const ids = sel.units.filter(u => isAir(u) || UNITS[u.kind].category === 'naval').map(u => u.id);
       return ids.length && canHome(state, 0, ids) ? { type: 'home', ids } : null;
     },
+  },
+  // Standing orders (autoOrders.ts): recon aircraft scout the whole map; armed units hunt the structures found.
+  {
+    id: 'scout',
+    label: 'Scout the map',
+    title: 'Recon aircraft fly to unseen ground, one patch after another, refuelling on their Helipad as they need, until the whole map is seen. Any other order stops it.',
+    action: (_state, sel) => {
+      const ids = sel.units.filter(canScout).map(u => u.id);
+      return ids.length ? { type: 'auto', ids, mode: 'scout' } : null;
+    },
+    problem: (state, sel) => autoProblem(state, 0, sel.units.map(u => u.id), 'scout'),
+    noKey: true,
+  },
+  {
+    id: 'hunt',
+    label: 'Hunt structures',
+    title: 'Attack the nearest enemy structure you have found, then the next, walls aside. With none found yet they wait and go as soon as one is. Any other order stops it.',
+    action: (state, sel) => {
+      const ids = sel.units.filter(u => canHunt(state, u)).map(u => u.id);
+      return ids.length ? { type: 'auto', ids, mode: 'hunt' } : null;
+    },
+    problem: (state, sel) => autoProblem(state, 0, sel.units.map(u => u.id), 'hunt'),
+    noKey: true,
   },
   // round7:structures begin. Structure upgrades: raise a structure a level, or stop the work for a full
   // refund. Strategic structures: everyone out of a Bunker.

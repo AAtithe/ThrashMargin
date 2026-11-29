@@ -1737,6 +1737,9 @@ export class Renderer {
         if (!tg) continue;
         lane = 2;
         pts.push(tg.x, tg.y);
+      } else if (o.type === 'harvest' && o.field !== undefined) {
+        // A hauler assigned to a field: a line to the tile it was sent to.
+        pts.push(((o.field % cur.mapW) + 0.5) * TILE, (((o.field / cur.mapW) | 0) + 0.5) * TILE);
       }
       // Queued waypoints, read loosely: any list of points with x and y in tiles.
       const queue = (u as unknown as { queue?: unknown }).queue;
