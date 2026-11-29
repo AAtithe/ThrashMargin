@@ -66,6 +66,10 @@ import {
   type SkirmishSetup,
   type SupportPower,
   type UnitKind,
+  RANK_IDS,
+  RANKS,
+  rankTiming,
+  type Rank,
 } from './rules';
 import { frontDir, inwardDiagonal, isAlly, normaliseTeams, sidesOf, startOf, teamsFor } from './sides';
 import type { AiMemory, AiMode, Building, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
@@ -219,7 +223,9 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // High tiers (2026-11-28; hightiers.ts): on only when exactly true, and only with advanced tech.
   // Absent reads as off whatever the base, so every older setup plays exactly as before.
   const highTiers = tech === 'advanced' && r.highTiers === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, ...(grand ? { grand } : {}) };
+  // Difficulty levels (2026-11-29): one of RANK_IDS, else the base's (null: the difficulty alone).
+  const rank: Rank | null = RANK_IDS.includes(r.rank as Rank) ? (r.rank as Rank) : (base.rank ?? null);
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -229,7 +235,25 @@ export const researchModeOf = (s: GameState): ResearchMode =>
 /** The pace in force. A mission, a battle without a setup and a save without the field: 'quick'. */
 export const paceOf = (s: GameState): GamePace => (!s.mission && s.setup ? s.setup.pace ?? 'quick' : 'quick');
 /** The difficulty's numbers for this battle (difficultyForPace with paceOf). */
-export const difficultyFor = (s: GameState, diff: Difficulty): DifficultySpec => difficultyForPace(diff, paceOf(s));
+export const difficultyFor = (s: GameState, diff: Difficulty): DifficultySpec => rankTiming(difficultyForPace(diff, paceOf(s)), rankOf(s));
+
+/** Difficulty levels (2026-11-29): the battle's rank, or null (a mission, a planet battle, or a setup without one). */
+export const rankOf = (s: GameState): Rank | null => (!s.mission && !s.planet && s.setup?.rank ? s.setup.rank : null);
+/** The name of the battle's difficulty: its rank's (Cadet to Marshal), else the difficulty's label. */
+export const difficultyLabel = (s: GameState): string => {
+  const r = rankOf(s);
+  return r ? RANKS[r].name : DIFFICULTIES[s.difficulty].label;
+};
+/** What a computer side's refineries pay: its rank's income, else its difficulty's (as before ranks). */
+export const computerIncome = (s: GameState): number => {
+  const r = rankOf(s);
+  return r ? RANKS[r].income : DIFFICULTIES[s.difficulty].income;
+};
+/** A computer side's build speed multiple: its rank's, else 1. Side 0 is the player and never takes it. */
+export const rankBuildRate = (s: GameState, owner: Owner): number => {
+  const r = rankOf(s);
+  return r && owner !== 0 ? RANKS[r].buildRate : 1;
+};
 /** True when the commander uses paced research: development lines and a paced pace. */
 export const pacedResearch = (s: GameState): boolean => researchModeOf(s) === 'lines' && GAME_PACES[paceOf(s)].paced;
 
@@ -369,8 +393,12 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
           : generateSkirmishMap(rngSeed, mapType, setup.ore)
       : generateMap(rngSeed);
   const credits = setup ? setup.credits : START_CREDITS;
-  const difficulty = opts.difficulty && opts.difficulty in DIFFICULTIES ? opts.difficulty : DEFAULT_DIFFICULTY;
-  const d = setup ? difficultyForPace(difficulty, setup.pace) : DIFFICULTIES[difficulty];
+  // Difficulty levels (2026-11-29): a rank sets the commander's play, its handicap or bonus and its timing.
+  const rank = setup?.rank ?? null;
+  const difficulty = rank ? RANKS[rank].play : opts.difficulty && opts.difficulty in DIFFICULTIES ? opts.difficulty : DEFAULT_DIFFICULTY;
+  const d = setup ? rankTiming(difficultyForPace(difficulty, setup.pace), rank) : DIFFICULTIES[difficulty];
+  // A rank's starting credits go to the computer sides only (side 0 is the player).
+  const rankCredits = (o: Owner, c: number): number => (rank && o !== 0 && RANKS[rank].startCredits !== 1 ? Math.round((c * RANKS[rank].startCredits) / 100) * 100 : c);
   const teams = setup && n > 2 ? (opts.teams !== undefined ? normaliseTeams(opts.teams, n) : teamsFor(n, setup.mode)) : [0, 1];
 
   const s: GameState = {
@@ -391,8 +419,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     buildings: [],
     players:
       n > 2
-        ? sideList(n).map(o => newPlayer(o, startCredits(credits, o, teams), setup?.factions?.[o]))
-        : [newPlayer(0, credits, setup?.factions?.[0]), newPlayer(1, credits, setup?.factions?.[1])],
+        ? sideList(n).map(o => newPlayer(o, rankCredits(o, startCredits(credits, o, teams)), setup?.factions?.[o]))
+        : [newPlayer(0, credits, setup?.factions?.[0]), newPlayer(1, rankCredits(1, credits), setup?.factions?.[1])],
     teams,
     projectiles: [],
     effects: [],

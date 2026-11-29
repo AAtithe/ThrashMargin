@@ -119,6 +119,8 @@ import {
   sabotaged,
   syncSkirmishPowers,
   updateExplored,
+  computerIncome,
+  rankBuildRate,
 } from './state';
 import { computerSides, enemiesOf, isAlly, isEnemy, sidesOf, teamOf } from './sides';
 import type { Building, GameState, Projectile, QueueItem, Unit } from './types';
@@ -526,7 +528,9 @@ function production(s: GameState, ctx: Ctx): void {
     // round6:C begin. Generals: a doctrine's build speed on some kinds alone (Hale's turrets) may refine this.
     const perk = perks ? perks.buildSpeedMul : 1;
     // round6:C end.
-    const rate = (ctx.power[owner] ? 0.5 : 1) * perk;
+    // Difficulty levels (2026-11-29): a computer side builds at its rank's speed (1 without a rank).
+    const rankRate = rankBuildRate(s, owner);
+    const rate = (ctx.power[owner] ? 0.5 : 1) * (rankRate !== 1 ? perk * rankRate : perk);
     // Advanced production: research waits for a crewed Research Lab.
     if (p.research && labWorking(s, owner)) researchStep(s, owner, ctx.power[owner]);
     for (const cat of CATEGORIES) {
@@ -1390,7 +1394,8 @@ function harvestStep(s: GameState, ctx: Ctx, u: Unit): void {
       // Only the computer sides get the difficulty's income multiplier (1 on Normal).
       // A side's Logistics perk (side 0's in a campaign; any side's doctrine in round 6) raises its income.
       const perks = perksFor(s, u.owner);
-      let mul = (u.owner !== 0 ? DIFFICULTIES[s.difficulty].income : 1) * (perks ? perks.harvestMul : 1);
+      // Difficulty levels (2026-11-29): a rank's income, else the difficulty's (computerIncome).
+      let mul = (u.owner !== 0 ? computerIncome(s) : 1) * (perks ? perks.harvestMul : 1);
       // Refinery efficiency (research).
       const refined = incomeMulOf(s, u.owner);
       if (refined !== 1) mul *= refined;

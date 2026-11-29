@@ -42,7 +42,6 @@ import { occupancy } from '../sim/grid';
 import { abilityProblem, heroUnit, powerProblem } from '../sim/mission';
 import {
   BUILDINGS,
-  DIFFICULTIES,
   HERO_ABILITY,
   HERO_KINDS,
   MAX_QUEUE,
@@ -55,7 +54,7 @@ import {
   type UnitKind,
 } from '../sim/rules';
 import { isAlly, isEnemy, sidesOf, wonBy } from '../sim/sides';
-import { categoryOf, costFor, isStructure, lineCount, powerOf, queueCap, readyStructure, unlocked } from '../sim/state';
+import { categoryOf, costFor, difficultyLabel, isStructure, lineCount, powerOf, queueCap, readyStructure, unlocked } from '../sim/state';
 import type { GameAction, GameState } from '../sim/types';
 import { FONT, UI } from '../theme';
 import { disbandQuestion, isSupport, selectionActions } from '../game/selectionActions';
@@ -1697,8 +1696,8 @@ export function Battle({
           <div className="fl-d-ident">
             <span className="fl-d-mark">FIRELINE</span>
             {!layout.compact && (
-              <span className="fl-d-op" title={`${s.name} · ${DIFFICULTIES[s.difficulty].label}`}>
-                {s.name} · {DIFFICULTIES[s.difficulty].label}
+              <span className="fl-d-op" title={`${s.name} · ${difficultyLabel(s)}`}>
+                {s.name} · {difficultyLabel(s)}
               </span>
             )}
           </div>
@@ -1761,7 +1760,7 @@ export function Battle({
             data-testid="menu"
           >
             <div style={{ fontSize: '0.85rem', color: UI.textSoft }}>
-              {s.name} · {DIFFICULTIES[s.difficulty].label}
+              {s.name} · {difficultyLabel(s)}
             </div>
             <SideNames state={s} />
             {/* The full row (a touch screen 1100px wide or more) already holds these. */}
@@ -2496,7 +2495,7 @@ function EndCard({ state, onLobby }: { state: GameState; onLobby: () => void }) 
       <div className="fl-d-end" role="dialog" aria-label={won ? 'Victory' : 'Defeat'} data-won={won ? '1' : '0'} data-testid="end-card" data-status={statusOf(state)}>
         <div className="fl-d-end-band">
           <p className="fl-d-end-eyebrow">
-            {state.name} · {DIFFICULTIES[state.difficulty].label}
+            {state.name} · {difficultyLabel(state)}
           </p>
           <h2 className="fl-d-end-title">{won ? 'VICTORY' : 'DEFEAT'}</h2>
           <p className="fl-d-end-sub">
