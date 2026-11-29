@@ -64,7 +64,7 @@ import { characterMix, characterNews, characterSpec, characterTactics } from './
 import { eventsPlan } from './aiEvents';
 /** Hold victory: how much nearer, in tiles, an enemy-held site counts as a wave's target. */
 const HOLD_SITE_BONUS = 12;
-import { adaptAfter, adaptInterval, adaptMix, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
+import { adaptAfter, adaptGreed, adaptInterval, adaptMix, adaptSiegeHold, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
 // round7:adaptive end.
 
 /**
@@ -780,7 +780,9 @@ function commander(s: GameState, owner: Owner): void {
       const hold = pacedResearch(s) && !broke && holdWave(s, owner, aimedAt, s.tick - mem.nextAttack, WAVE_PATIENCE * d.attackInterval);
       // Bracing against an armour column of its own size: the wave waits at home, within its patience.
       const brace = adapting && !punch && s.tick - mem.nextAttack < WAVE_PATIENCE * d.attackInterval && bracing(s, owner, aimedAt);
-      if (!hold && !brace && (fit.length >= size || overdue || (punch && fit.length >= Math.ceil(d.firstWave / 2)))) {
+      // 2026-11-29: a siege masses until it outweighs the enemy's army and defences (aiAdapt.ts); off: false.
+      const siegeHold = !broke && !punch && adaptSiegeHold(s, owner, aimedAt, s.tick - mem.nextAttack, d.attackInterval);
+      if (!hold && !brace && !siegeHold && (fit.length >= size || overdue || (punch && fit.length >= Math.ceil(d.firstWave / 2)))) {
         waveIds = fit.map(u => u.id);
         mem.wavePhase = 1;
         mem.waveTick = s.tick;
@@ -1191,7 +1193,8 @@ function mapOre(s: GameState): number {
 function isExtra(s: GameState, owner: Owner, kind: BuildingKind, d: DifficultySpec): boolean {
   // Paced research (round 6): the Tech Centre is part of the plan, not an extra the army gate holds.
   if (kind === 'techcentre' && pacedTech(s)) return false;
-  if (kind === 'refinery') return countBuildings(s, owner, 'refinery') >= d.refineries;
+  // 2026-11-29: the adaptive siege's extra refineries (aiAdapt.ts adaptGreed) are part of its plan, not extras.
+  if (kind === 'refinery') return countBuildings(s, owner, 'refinery') >= d.refineries + adaptGreed(s, owner);
   // Supply lines and territory: pushing out toward a field waits for the army, like the other extras
   // (a commander that expanded first fielded a sixth of its opponent's army at minute 8). A Depot
   // that reconnects something cut off is no extra.
@@ -1252,6 +1255,8 @@ function nextStructure(
         ['refinery', d.refineries],
         ['turret', 1],
         ['uplink', 1],
+        // 2026-11-29: against a turtle, the adaptive commander out-grows it (aiAdapt.ts adaptGreed; 0 off).
+        ...(adaptGreed(s, owner) ? ([['refinery', d.refineries + adaptGreed(s, owner)], ['factory', d.factories + 1]] as [BuildingKind, number][]) : []),
         // 2026-11-25: facing armour at a paced size (aiStrength.ts), a second War Factory and Rocket
         // Turrets, the anti-armour defence, come before the rest of the plan.
         ...(armourPlan ? ([['factory', 2], ['rocketturret', 2]] as [BuildingKind, number][]) : []),

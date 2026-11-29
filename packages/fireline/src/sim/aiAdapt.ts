@@ -21,7 +21,8 @@
  */
 import { BUILDINGS, DAMAGE_VS, UNITS, type Armor, type Difficulty, type Owner, type UnitKind, type WeaponKind } from './rules';
 import { alarm, setupOf, teamVisibility, techAllowed, unlocked } from './state';
-import { isEnemy, startOf } from './sides';
+import { isAlly, isEnemy, startOf } from './sides';
+import { armyValue, enemyArmyValue, teamArmyValue } from './aiStrength';
 import { seenBy } from './sites';
 import { buildingCentre, dist, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { buildingSpecOf, unitSpecOf } from './specs';
@@ -899,6 +900,50 @@ export function adaptWaveSize(s: GameState, owner: Owner, size: number, cap: num
   const mem = memoryOf(s, owner);
   if (mem.plan !== 'siege') return size;
   return Math.min(cap + tuningOf(s, owner).siegeWave, size + tuningOf(s, owner).siegeWave);
+}
+
+// ---- The siege mass (2026-11-29) ----------------------------------------------------------------
+//
+// Against the fortified road (aiOpening.ts) the siege plan was recognised from minute nine, but all it
+// did was add two or four units to a wave, so waves still went into twenty defences one at a time and
+// broke. Now, while the plan is a siege, a wave waits until the army is worth SIEGE_RATIO times the
+// enemy's army plus SIEGE_DEFENCE_WEIGHT of its defences, for at most SIEGE_PATIENCE intervals past
+// due (then it goes as before, so a siege never stalls the battle). The enemy's defences are read
+// from the memory (what it has seen), its army as the commander's other weighing reads it.
+
+export const SIEGE_RATIO = 1.3;
+export const SIEGE_DEFENCE_WEIGHT = 0.6;
+export const SIEGE_PATIENCE = 2;
+
+/** The worth of the defences it remembers belonging to `target`'s team (or every enemy's when null). */
+function defenceWorth(s: GameState, owner: Owner, mem: AdaptMemory, target: Owner | null): number {
+  let v = 0;
+  for (const r of mem.sites) {
+    if (!isDefence(r.k)) continue;
+    if (target !== null && r.o !== target && !isAlly(s, target, r.o as Owner)) continue;
+    v += (BUILDINGS as Record<string, { cost: number }>)[r.k]?.cost ?? 0;
+  }
+  return v;
+}
+
+/** True while a siege wave should keep massing (ai.ts, beside the wave's other holds). Off: false. */
+export function adaptSiegeHold(s: GameState, owner: Owner, target: Owner | null, waited: number, interval: number): boolean {
+  if (!adaptiveOn(s, owner) || !parts.plans) return false;
+  const mem = memoryOf(s, owner);
+  if (mem.plan !== 'siege' || waited >= SIEGE_PATIENCE * interval) return false;
+  const foe = target === null ? enemyArmyValue(s, owner) : teamArmyValue(s, target);
+  return armyValue(s, owner) < SIEGE_RATIO * (foe + SIEGE_DEFENCE_WEIGHT * defenceWorth(s, owner, mem, target));
+}
+
+/**
+ * Out-growing a turtle (2026-11-29): an enemy behind a ring of defences gives the map away, so while
+ * the plan is a siege the commander takes SIEGE_REFINERIES more refineries and a War Factory more to
+ * spend them (ai.ts nextStructure), not held back as extras. Off, or any other plan: 0.
+ */
+export const SIEGE_REFINERIES = 2;
+export function adaptGreed(s: GameState, owner: Owner): number {
+  if (!adaptiveOn(s, owner) || !parts.plans) return 0;
+  return memoryOf(s, owner).plan === 'siege' ? SIEGE_REFINERIES : 0;
 }
 
 /**

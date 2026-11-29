@@ -28,8 +28,12 @@ import {
   ADAPT_TUNING,
   adaptLimits,
   TURTLE_DEFENCES,
+  adaptGreed,
   adaptInterval,
   adaptMix,
+  adaptSiegeHold,
+  SIEGE_PATIENCE,
+  SIEGE_REFINERIES,
   adaptObserve,
   adaptStage,
   adaptTarget,
@@ -155,6 +159,7 @@ function offIsOff(ok: Ok): void {
   ok(adaptTarget(s, 1, target, stage) === target, 'off: adaptTarget returns the ordinary target');
   ok(adaptWaveSize(s, 1, 9, 22) === 9, 'off: adaptWaveSize returns the ordinary size');
   ok(adaptInterval(s, 1, 1800) === 1800, 'off: adaptInterval returns the ordinary interval');
+  ok(adaptSiegeHold(s, 1, 0, 0, 1800) === false && adaptGreed(s, 1) === 0, 'off: no siege hold, no extra refineries');
   adaptObserve(s, 1);
   ok(s.ai[1].adapt === undefined, 'off: adaptObserve writes nothing');
 }
@@ -729,6 +734,23 @@ function lanes(ok: Ok): void {
     again.ai[1].wave = 7;
     b.ai[1].wave = 7;
     ok(adaptInterval(again, 1, 2000) === adaptInterval(b, 1, 2000), `${diff}: the same battle draws the same timing`);
+  }
+  // The siege (2026-11-29): masses while outweighed, within its patience; out-grows the turtle.
+  {
+    const g = newBattle('adapt-siege-mass', 'normal', { map: 'plains', tech: 'advanced', adaptive: true });
+    adaptObserve(g, 1);
+    const home0 = startOf(g, 0);
+    for (let i = 0; i < 10; i++) addBuilding(g, 0, 'turret', home0.x + 4 + (i % 5) * 2, home0.y + 4 + Math.floor(i / 5) * 2);
+    g.ai[1].adapt = { ...g.ai[1].adapt!, plan: 'direct', at: -ADAPT_SAMPLE };
+    ok(!adaptSiegeHold(g, 1, 0, 0, 1800) && adaptGreed(g, 1) === 0, 'the siege: no hold and no extra refineries without the plan');
+    g.ai[1].adapt = { ...g.ai[1].adapt!, plan: 'siege' };
+    g.tick += 1;
+    observe(g, 1);
+    ok(adaptSiegeHold(g, 1, 0, 0, 1800), 'the siege: a wave masses while outweighed by the enemy\'s defences');
+    ok(!adaptSiegeHold(g, 1, 0, SIEGE_PATIENCE * 1800, 1800), `the siege: never past ${SIEGE_PATIENCE} intervals overdue`);
+    ok(adaptGreed(g, 1) === SIEGE_REFINERIES, `the siege: ${SIEGE_REFINERIES} refineries more`);
+    for (let i = 0; i < 40; i++) addUnit(g, 1, 'tank', startOf(g, 1).x + 2 + (i % 8), startOf(g, 1).y + 6 + Math.floor(i / 8));
+    ok(!adaptSiegeHold(g, 1, 0, 0, 1800), 'the siege: an army that outweighs them goes');
   }
   // Junk lanes in a memory: started afresh; a memory from before lanes (no fields): kept.
   const j = newBattle('adapt-lane-junk', 'hard', { map: 'plains', tech: 'advanced', adaptive: true });
