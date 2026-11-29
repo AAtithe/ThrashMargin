@@ -413,3 +413,35 @@ break, a flank, a turret, the draw never outweighing a flank; after one break on
 next wave stages off it; the lane kept while gathering and chosen afresh after; timing within 20 per
 cent, varied, averaging the interval, deterministic; old and junk memories; whole battles use at
 least two lanes. Off: `adaptInterval` returns the interval.
+
+## The fortified road, and lanes that look again (2026-11-29, later)
+
+**The test side.** `road` in `aiOpening.ts` (harness only, like the other openings): the ordinary
+commander's own army (empty lists: nothing taken back), defences on the direct road from its yard
+(`roadPoint`, `ROAD_OUT` 10 tiles toward the nearest enemy, counted within `ROAD_RADIUS` 7; three at
+once, then one every two and a half minutes up to ten; the commander's own turrets are placed there
+too, ai.ts `runAi`), and its waves held until minute 30. The ladder marker is `open-road`; it is in
+`--opening-card` as well. The first version fielded a fixed tank-and-rocketeer list from seat 0
+at Normal and lost all 300 battles in under 16 minutes (its turrets took the early economy); the
+measured version plays from seat 1 at Hard.
+
+**What it found in the lanes.** Against ten defences on the road the adaptive commander still came
+by the direct lane, for two reasons, both fixed:
+
+- The first wave's lane was chosen at minute 0, before any defence stood, and kept for fourteen
+  minutes. A lane for a wave not yet formed is now looked at again every `LANE_RETHINK` (300 ticks).
+- Each lane was scored on its way in to the enemy yard, and lanes converge there, so every lane met
+  the same turrets. Each lane is now scored on its way in to `laneAim`, the structure (not a defence
+  or wall) nearest once the defences covering it count as distance (`AIM_COVER_PER_TILE`), and a
+  wave sent down a flank lane goes for that structure while it stands (`adaptTarget`).
+
+**Measured** (Long, random maps, 150 seeds; side 0 Normal, side 1 Hard fortified road):
+
+| side 0 | side 0 wins | avg min |
+|---|---|---|
+| adaptive | 22 (15%) | 33.7 |
+| fixed | 19 (13%) | 31.8 |
+
+Within noise: the adaptive commander still does not measurably beat a player who fortifies the one
+road. This is the yardstick for the next attempt; the lane machinery now does choose flanks against
+it (probe: lane -1 and 1 while the road went up), but the waves that flank do not win more.

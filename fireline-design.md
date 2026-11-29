@@ -3813,3 +3813,53 @@ campaign 7,713, War for the Planet 33,564, every other game's suite); `check:ui 
 Chromium: the three powers called from the support bar in a live battle, the dome, the canopies, the cruise
 missile in flight and its blast drawn, no page errors.
 
+
+### 2026-11-29: The late game, and room to build
+
+**The complaint.** The owner wins about four battles in five within an hour and never sees the
+computer field its heavy units. Traced battle by battle, with attacks held to minute 30 so the
+battle reaches the late game at all:
+
+1. **No room to build.** `findSpot` searches 12 tiles round its focus. By minute 20 a base's ground
+   there is full, so a finished structure found no spot and the commander cancelled it for a refund
+   (ai.ts, the ready-structure branch), queued it again, and repeated. In the traced battle the
+   Prototype Works was finished and cancelled every 25 seconds from minute 20 to 30. It unlocks
+   the Rail Tank and tier three's vehicles, and tiers four and five wait behind it.
+2. **Behind, it could not climb.** A tier structure waited until the army at home matched 90 per
+   cent of the opponent's (aiTiers.ts), and research stopped while outmatched (aiAir.ts). A player
+   who out-builds the computer locked it out of tiers four and five.
+3. **The heavy units were a token.** TIER_TACTICS caps them (Normal: one Atomic Tank, two Rotary
+   Cannons standing), outside the main mix.
+
+**Why no harness saw it.** Computer battles end by about minute 20 to 25 and tier four opens at
+minute 21 (`TIER4_AI_TICKS`), so no ladder or whole-battle section ever played the late game. And
+`--high-tiers` was never passed to the ladder's workers, so every high-tiers ladder since the flag
+was added played without high tiers.
+
+**What changed.**
+
+- `widerSpot` (ai.ts): before cancelling a finished structure, try behind the base, either side,
+  then beside each other structure (nearest the yard first). Never walls, turrets, a Naval Yard, a
+  Depot or a strategic structure. For every side and setup, not only the late game.
+- `lateGame` (aiTiers.ts): high tiers, a skirmish, Normal or Hard, from `TIER4_AI_TICKS`. The tier
+  structures and research stop waiting on the opponent's army; a tier structure under way
+  (`LATE_TECH`) is paid for before more line units unless the enemy is near the yard; and the Rail
+  Tank, Rotary Cannon and Atomic Tank join the main vehicle mix (`LATE_HEAVY`).
+- ai-ladder.ts: `--high-tiers` reaches the workers; `--hold-attacks <minutes>` holds every side's
+  attacks (and raids) until then; a `nolate` side marker forces the late game off; with high tiers
+  the report counts heavy vehicles trained per side.
+
+**Measured.**
+
+- Traced (seed hold-a, Normal mirror, attacks held to 30): before, no Prototype Works, Battlefield
+  Command or heavy vehicle by minute 30. After, the Prototype Works by 20, Battlefield Command by 25,
+  four Rail Tanks and two Rotary Cannons by 30, the Reactor and an Atomic Tank by 35.
+- Ladder, late game on against off (Long, random maps, high tiers, attacks held to 30 minutes, Normal,
+  150 seeds each seat; both sides have `widerSpot`): 144 of 300 (48.0%, 42 to 54). Heavy vehicles
+  0.2 to 0.4 a battle on both sides: the held battles end four to six minutes after the hold, so the
+  late game has little time to show. The late-game rules measure neutral; `widerSpot` is the fix
+  that matters, and it is not separable in this ladder.
+
+**Harness.** drive-hightiers.ts: "the late game" (when it applies, the override, the lists) and
+"the late game in a held battle" (both sides raise the Prototype Works and Battlefield Command and
+field a heavy vehicle by minute 35; in `DEEP_SECTIONS`).
