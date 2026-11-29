@@ -3863,3 +3863,48 @@ was added played without high tiers.
 **Harness.** drive-hightiers.ts: "the late game" (when it applies, the override, the lists) and
 "the late game in a held battle" (both sides raise the Prototype Works and Battlefield Command and
 field a heavy vehicle by minute 35; in `DEEP_SECTIONS`).
+
+### 2026-11-29: Difficulty levels (ranks), measured
+
+Eight ranks in place of three (`RANKS`, rules.ts; `setup.rank`): each plays one of the three
+commanders and adds a handicap or bonus for computer sides only (income, starting credits, build
+speed, attack timing). Ranks 2, 4 and 6 are Easy, Normal and Hard byte for byte; a setup without a
+rank plays as before. `drive-ranks.ts` holds the rules. The lobby offers the eight as cards.
+
+**How much harder each rank is.** `ai-ladder.ts --rank N`, Long pace, random maps, adaptive on,
+characters, events and high tiers on, 150 seeds per rank. Side 0 is a fixed reference, the Hard
+commander at the base income (a strong player's stand-in); side 1 is the rank.
+
+| Rank | Plays | Reference wins | Rank wins | Average minutes | Median |
+|---|---|---|---|---|---|
+| 4 Sergeant (Normal) | normal | 81 (54%) | 69 (46%) | 25.6 | 23.0 |
+| 5 Captain | hard | 41 (27%) | 108 (72%) | 24.0 | 21.5 |
+| 6 Major (Hard) | hard | 13 (9%) | 137 (91%) | 20.3 | 18.7 |
+| 7 Colonel | hard | 0 (0%) | 150 (100%) | 13.6 | 13.1 |
+| 8 Marshal | hard | 0 (0%) | 150 (100%) | 10.2 | 9.9 |
+
+Each step from Sergeant to Major takes about a fifth to a quarter off the reference's wins. Colonel
+and Marshal saturate this reference (it never wins), so the length of the battle is the measure
+past Major: Colonel ends the battle a third sooner than Major (13.6 against 20.3 minutes), Marshal a
+quarter sooner again (10.2). The step from Major to Colonel is the largest of the ladder.
+
+### 2026-11-29: Three deadlocks and fragile checks the deep run found
+
+The nightly deep check, run after the adaptive and late-game changes, failed seventeen checks.
+Thirteen fail identically on the commit before today's work (Hard's research order in a quiet
+battle, eight battles recorded before round 6, Railgun Tanks in drive-sites, battle lengths on
+larger maps, events claimed in drive-variety) and are left for their owners. Three were made
+visible by today's changes, which altered how those battles run:
+
+- **A stuck queue held back the last push.** On a mined-out map the last push waits until both unit
+  queues are empty; a queue with nothing left to train it never empties. Such a queue now counts as
+  empty (ai.ts, `idleQueue`).
+- **A crisis that could never be met.** A side with no refinery on a mined-out map (advanced tech)
+  counted it a crisis, saved for a refinery it could not afford and cancelled units to pay for it,
+  requeueing the same Grenadier for forty minutes. A mined-out map is now never a crisis and buys
+  no refinery (`minedOut`). drive-structures r7-b, undecided at 100 minutes, now ends at 44.9.
+- **Two checks that read the outcome.** drive-upkeep counted the Farms standing at the end, so it
+  failed when the side that built them lost; it now counts the most it stood at once.
+  drive-structures needed Hard to reach its plan's late items in battles it now wins at 15.9 and
+  22.6 minutes; a held battle (no wave before minute 30) now gives it the time.
+- The adaptive siege's extra refineries (`adaptGreed`) are never wanted on a mined-out map.

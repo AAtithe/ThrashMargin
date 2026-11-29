@@ -20,7 +20,7 @@
  * its input unchanged, and the battle plays byte-identically to the commander before round 7.
  */
 import { BUILDINGS, DAMAGE_VS, UNITS, type Armor, type Difficulty, type Owner, type UnitKind, type WeaponKind } from './rules';
-import { alarm, setupOf, teamVisibility, techAllowed, unlocked } from './state';
+import { alarm, oreLeft, setupOf, teamVisibility, techAllowed, unlocked } from './state';
 import { isAlly, isEnemy, startOf } from './sides';
 import { armyValue, enemyArmyValue, teamArmyValue } from './aiStrength';
 import { seenBy } from './sites';
@@ -943,6 +943,9 @@ export function adaptSiegeHold(s: GameState, owner: Owner, target: Owner | null,
 export const SIEGE_REFINERIES = 2;
 export function adaptGreed(s: GameState, owner: Owner): number {
   if (!adaptiveOn(s, owner) || !parts.plans) return 0;
+  // Never on a mined-out map: a refinery there earns nothing, and saving for one starved the army
+  // (drive-structures r7-b stood at 100 minutes, both sides holding their credits).
+  if (oreLeft(s) <= 0) return 0;
   return memoryOf(s, owner).plan === 'siege' ? SIEGE_REFINERIES : 0;
 }
 

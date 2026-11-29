@@ -28,7 +28,7 @@ import {
   type SupportPower,
   type UnitKind,
 } from './rules';
-import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, oreLeft, pacedResearch, powerOf, readyStructure, techAllowed, unlocked } from './state';
+import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, oreLeft, pacedResearch, powerOf, producerFor, readyStructure, techAllowed, unlocked } from './state';
 import { isAlly, isEnemy } from './sides';
 import { alliedPlan, chooseEnemy, enemyLists } from './aiSides';
 import type { AiMemory, AiMode, Building, GameState, Unit } from './types';
@@ -328,7 +328,10 @@ function commander(s: GameState, owner: Owner): void {
   const noRefinery = refineries === 0;
   const noHauler = haulers.length === 0 && !vq.some(q => q.kind === 'hauler');
   const canBuildHauler = unlocked(s, owner, 'hauler');
-  const crisis = noRefinery || (noHauler && !p.queues.building.some(q => q.kind === 'refinery'));
+  // 2026-11-29: never a crisis on a mined-out map (advanced tech): a refinery there earns nothing, and
+  // saving for one cancelled and requeued a Grenadier for forty minutes (drive-structures r7-b).
+  const minedOut = adv && oreLeft(s) <= 0;
+  const crisis = !minedOut && (noRefinery || (noHauler && !p.queues.building.some(q => q.kind === 'refinery')));
 
   let saving = false;
   const ready = readyStructure(s, owner);
@@ -342,6 +345,8 @@ function commander(s: GameState, owner: Owner): void {
     // Only with a Command Yard: a mission outpost has none, and a structure it queued could never
     // be built, leaving its credits stuck in the queue.
     let want = nextStructure(s, owner, d, noHauler && !canBuildHauler, adv ? diff : null);
+    // 2026-11-29: and no refinery bought there at all (the credits go on units for the last push).
+    if (want === 'refinery' && minedOut) want = null;
     // With the advanced tech, the costly extras wait until the army at home is up to the next
     // wave's size and to the opponent's army: until then the credits go on units, and the extra
     // is bought out of the surplus.
@@ -770,7 +775,10 @@ function commander(s: GameState, owner: Owner): void {
       // and none coming, everything goes now, since waiting can only make it weaker.
       // Broke: what remains goes, but on a mined-out map only once there is nothing left to train or
       // sell for it (aiAir.ts lastStand), so the last force strikes together, not a rifleman at a time.
-      const spent = p.queues.infantry.length === 0 && p.queues.vehicle.length === 0 && (p.credits < UNITS.rifleman.cost || !canQueue(s, owner, 'infantry', 'rifleman'));
+      // 2026-11-29: a queue with nothing left to train it (its Barracks or War Factory gone) counts as
+      // empty: a Grenadier stuck in one held back the last push for good (drive-structures r7-b).
+      const idleQueue = (cat: 'infantry' | 'vehicle') => p.queues[cat].length === 0 || !producerFor(s, owner, cat);
+      const spent = idleQueue('infantry') && idleQueue('vehicle') && (p.credits < UNITS.rifleman.cost || !canQueue(s, owner, 'infantry', 'rifleman'));
       const overdue = (s.tick >= mem.nextAttack + d.attackInterval && fit.length >= d.firstWave) || (broke && fit.length > 0 && (!dry || spent)) || (dry && fit.length > 0 && spent);
       // 2026-11-25 (aiStrength.ts): at a paced game size, a commander clearly outmatched in the field
       // keeps its army at home beside its turrets rather than sending it into a stronger one, unless
