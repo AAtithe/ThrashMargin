@@ -4,6 +4,7 @@
  * capture it had already counted, and renaming a log line silently broke an achievement.
  */
 import { BUILDINGS } from './content';
+import { LEADERS } from './leaders';
 import { closedBy, researchWinBranch, techsFor } from './tech';
 import type { GameState } from './types';
 import { PLAYER } from './types';
@@ -54,6 +55,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     ['shock', 'Shock and Awe', 'shock_doctrine', 'Win under Shock Doctrine.'],
     ['iron_wall', 'Iron Wall', 'defence_in_depth', 'Win under Defence in Depth.'],
   ] as const).map(([id, name, tech, desc]) => ({ id, name, desc, check: (s: GameState) => won(s) && me(s).research.includes(tech) }))),
+  // One per historical leader: a reason to try the next one.
+  ...LEADERS.map(l => ({ id: `leader_${l.id}`, name: `${l.realm} Triumphant`, desc: `Win as ${l.name}.`, check: (s: GameState) => won(s) && me(s).leader === l.id })),
   { id: 'unlettered',        name: 'Unlettered',        desc: 'Win with the tech tree on, having researched nothing.', check: s => won(s) && s.config.enableTechTree && me(s).research.length === 0 },
   { id: 'no_starve',         name: 'Well Fed',          desc: 'Win without a single troop starving.',      check: s => won(s) && me(s).stats.starved === 0 },
 ];

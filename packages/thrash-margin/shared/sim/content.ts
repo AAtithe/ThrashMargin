@@ -213,6 +213,8 @@ export const DEFAULT_CONFIG: GameConfig = {
   enableDiplomacy: false,
   enableTechTree: true,
   expandedTech: true,
+  factionLeaders: true,
+  playerLeader: 'random',
   enableAltVictory: false,
   enableStrongholds: false,
   enableSpies: false,
@@ -222,7 +224,7 @@ export const DEFAULT_CONFIG: GameConfig = {
 
 /** Every rule toggle. A preset must state each one, so a new toggle cannot leak in by omission. */
 export const RULE_TOGGLES = [
-  'fogOfWar', 'enableEvents', 'enableDiplomacy', 'enableTechTree', 'expandedTech',
+  'fogOfWar', 'enableEvents', 'enableDiplomacy', 'enableTechTree', 'expandedTech', 'factionLeaders',
   'enableAltVictory', 'enableStrongholds', 'enableSpies', 'enemyStartBuildings',
 ] as const;
 
@@ -233,22 +235,22 @@ export type PresetConfig = Pick<GameConfig,
 export const PRESETS: Record<Difficulty, PresetConfig> = {
   easy: {
     diff: 'easy', playerBonus: 0.25, neutralStr: 2, enemyFactions: 1, enemyTerritories: 1, enemyTroopScale: 0.75,
-    apPerTurn: 6, fogOfWar: false, enableEvents: true, enableDiplomacy: false, enableTechTree: true, expandedTech: true,
+    apPerTurn: 6, fogOfWar: false, enableEvents: true, enableDiplomacy: false, enableTechTree: true, expandedTech: true, factionLeaders: true,
     enableAltVictory: false, enableStrongholds: false, enableSpies: false, enemyStartBuildings: false,
   },
   normal: {
     diff: 'normal', playerBonus: 0, neutralStr: 3, enemyFactions: 1, enemyTerritories: 1, enemyTroopScale: 1,
-    apPerTurn: 5, fogOfWar: false, enableEvents: true, enableDiplomacy: false, enableTechTree: true, expandedTech: true,
+    apPerTurn: 5, fogOfWar: false, enableEvents: true, enableDiplomacy: false, enableTechTree: true, expandedTech: true, factionLeaders: true,
     enableAltVictory: false, enableStrongholds: false, enableSpies: false, enemyStartBuildings: false,
   },
   hard: {
     diff: 'hard', playerBonus: 0, neutralStr: 4, enemyFactions: 2, enemyTerritories: 2, enemyTroopScale: 1,
-    apPerTurn: 5, fogOfWar: true, enableEvents: true, enableDiplomacy: true, enableTechTree: true, expandedTech: true,
+    apPerTurn: 5, fogOfWar: true, enableEvents: true, enableDiplomacy: true, enableTechTree: true, expandedTech: true, factionLeaders: true,
     enableAltVictory: true, enableStrongholds: true, enableSpies: true, enemyStartBuildings: true,
   },
   brutal: {
     diff: 'brutal', playerBonus: 0, neutralStr: 5, enemyFactions: 3, enemyTerritories: 2, enemyTroopScale: 1.25,
-    apPerTurn: 5, fogOfWar: true, enableEvents: true, enableDiplomacy: true, enableTechTree: true, expandedTech: true,
+    apPerTurn: 5, fogOfWar: true, enableEvents: true, enableDiplomacy: true, enableTechTree: true, expandedTech: true, factionLeaders: true,
     enableAltVictory: true, enableStrongholds: true, enableSpies: true, enemyStartBuildings: true,
   },
 };

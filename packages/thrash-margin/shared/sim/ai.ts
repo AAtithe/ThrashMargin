@@ -14,7 +14,7 @@
  */
 import { step } from './actions';
 import { BUILDINGS, DIFFICULTY } from './content';
-import { closedBy, effectsOf, researchProgress, techReady, techsFor, techTreeOf, victoryPath, type TechDef } from './tech';
+import { closedBy, effectsOf, fxOf, researchProgress, type FxList, techReady, techsFor, techTreeOf, victoryPath, type TechDef } from './tech';
 import {
   atPeace, attackStrength, defenceOf, foodOf, fortificationOf, frontDistance, friendlyPath, goldOf, incomeOf,
   matOf, neighboursOf, recruitCostOf, resolveCombat, slotsOf, troopCapOf, troopsToWin,
@@ -50,9 +50,7 @@ function danger(c: Ctx, t: Territory): number {
   return worst;
 }
 
-const NO_RESEARCH: readonly string[] = Object.freeze([]);
-
-function worth(t: Territory, research: readonly string[] = NO_RESEARCH): number {
+function worth(t: Territory, research: FxList = fxOf(null)): number {
   return goldOf(t, research) + foodOf(t, research) * 0.8 + matOf(t, research) * 0.8 + t.buildings.length * 1.5 + (t.stronghold ? 2 : 0);
 }
 
@@ -103,7 +101,7 @@ function allocate(sources: Column[], total: number): Array<{ fromId: number; tro
  */
 function attackPlans(c: Ctx): Plan[] {
   const d = profile(c);
-  const research = c.s.factions[c.f].research;
+  const research = fxOf(c.s.factions[c.f]);
   const counts = new Map<number, number>();
   for (const n of c.s.nodes) counts.set(n.owner, (counts.get(n.owner) ?? 0) + 1);
   const plans: Plan[] = [];
@@ -174,7 +172,7 @@ function chooseBuilding(c: Ctx, t: Territory): BuildingType | null {
   const hasSlot = t.buildings.length < slotsOf(t);
   const want: BuildingType[] = [];
   if (inc.foodNet < 3 || (res.gold > 80 && inc.foodNet < 8)) want.push('farm', 'large_farm', 'granary');
-  const research = c.s.factions[c.f].research;
+  const research = fxOf(c.s.factions[c.f]);
   if (t.capital && isFront && danger(c, t) > defenceOf(t, research) * 0.6) want.push('tower', 'fortress');
   if (inc.mat < 4 || res.mat < 15 || (res.gold > 80 && inc.mat < 8)) want.push('mine', 'deep_mine', 'foundry');
   if (isFront && t.troops >= troopCapOf(t, research) - 1) want.push('barracks', 'fort');
@@ -213,7 +211,7 @@ function bestUpgrade(c: Ctx): GameAction | null {
     .filter(t => t.buildings.length >= slotsOf(t) || t.capital)
     .sort((a, b) => Number(b.capital) - Number(a.capital) || b.buildings.length - a.buildings.length || a.id - b.id);
   for (const t of order) {
-    const cost = upgradeCost(t, c.s.factions[c.f].research);
+    const cost = upgradeCost(t, fxOf(c.s.factions[c.f]));
     if (!cost) continue;
     // Keep a working float back so an upgrade never leaves the treasury unable to answer a threat.
     if (res.gold >= cost.gold + 10 && res.mat >= cost.mat && res.population >= cost.pop) return { type: 'UPGRADE', nodeId: t.id };
@@ -268,7 +266,7 @@ function techValue(c: Ctx, t: TechDef): number {
   const towers = c.owned.reduce((n, x) => n + x.buildings.filter(b => BUILDINGS[b].family === 'tower').length, 0);
   const boldness = 1 / Math.max(1, profile(c).minRatio);
   if (fx.attackMult) v += (fx.attackMult - 1) * (20 + troops) * 4 * boldness;
-  if (fx.attackAp !== undefined && (effectsOf(f.research).attackAp ?? 2) > fx.attackAp) v += 30;
+  if (fx.attackAp !== undefined && (effectsOf(fxOf(f)).attackAp ?? 2) > fx.attackAp) v += 30;
   if (fx.failKill) v += fx.failKill * 3;
   if (fx.winLossMult) v += (1 - fx.winLossMult) * (20 + troops) * boldness;
   if (fx.recruitDiscount) v += fx.recruitDiscount * 8 * Math.max(1.5, (0.5 * before.gold) / recruitCostOf(s, c.f));
@@ -277,7 +275,7 @@ function techValue(c: Ctx, t: TechDef): number {
   if (fx.defFlat) v += fx.defFlat * (borders * 3 + 4);
   if (fx.towerMult) v += towers * 6 + 4;
   if (fx.apBonus) v += 45;
-  if (fx.seeAll) v += cfg.fogOfWar && !effectsOf(f.research).seeAll ? 10 : 0;
+  if (fx.seeAll) v += cfg.fogOfWar && !effectsOf(fxOf(f)).seeAll ? 10 : 0;
   if (fx.annexDiscount) v += cfg.enableDiplomacy ? fx.annexDiscount * 2 : 0;
   if (fx.moveFarAp !== undefined) v += 10;
   if (fx.tradeLots) v += 4;
@@ -324,11 +322,11 @@ function* candidates(s: GameState): Generator<GameAction> {
 
   // 2. A border territory a rival could take next turn gets reinforced.
   const threatened = c.owned
-    .map(t => ({ t, gap: danger(c, t) - defenceOf(t, f.research) }))
+    .map(t => ({ t, gap: danger(c, t) - defenceOf(t, fxOf(f)) }))
     .filter(x => x.gap >= 0)
     .sort((a, b) => Number(b.t.capital) - Number(a.t.capital) || b.gap - a.gap);
   for (const { t, gap } of threatened) {
-    const room = troopCapOf(t, f.research) - t.troops;
+    const room = troopCapOf(t, fxOf(f)) - t.troops;
     // Action points are scarce: a reinforcement is worth one only if it is a real batch.
     const n = Math.min(room, Math.max(gap + 2, 3), affordableTroops(c));
     if (n >= Math.min(2, room)) yield { type: 'RECRUIT', nodeId: t.id, amount: n };
@@ -370,7 +368,7 @@ function* candidates(s: GameState): Generator<GameAction> {
   for (const p of staged) {
     const have = p.sources.reduce((sum, x) => sum + x.avail, 0);
     let deficit = p.need - have;
-    const rooms = p.sources.map(x => ({ id: x.from.id, room: troopCapOf(x.from, f.research) - x.from.troops })).filter(x => x.room > 0)
+    const rooms = p.sources.map(x => ({ id: x.from.id, room: troopCapOf(x.from, fxOf(f)) - x.from.troops })).filter(x => x.room > 0)
       .sort((a, b) => b.room - a.room || a.id - b.id);
     const capacity = rooms.reduce((sum, x) => sum + x.room, 0);
     if (deficit <= 0 || deficit > capacity || deficit > affordableTroops(c) + 2) continue;
@@ -386,13 +384,13 @@ function* candidates(s: GameState): Generator<GameAction> {
   // capacity, which is how a fortified capital is eventually besieged.
   for (const p of staged.slice(0, 2)) {
     const have = p.sources.reduce((sum, x) => sum + x.avail, 0);
-    const capacity = p.sources.reduce((sum, x) => sum + troopCapOf(x.from, f.research) - x.from.troops, 0);
+    const capacity = p.sources.reduce((sum, x) => sum + troopCapOf(x.from, fxOf(f)) - x.from.troops, 0);
     if (p.need - have <= capacity) continue;
     for (const x of p.sources) {
       const t = x.from;
       if (t.buildings.includes('barracks')) yield { type: 'BUILD', nodeId: t.id, building: 'fort' };
       else if (t.buildings.length < slotsOf(t)) yield { type: 'BUILD', nodeId: t.id, building: 'barracks' };
-      if (f.resources.gold >= (upgradeCost(t, f.research)?.gold ?? 0) + 4) yield { type: 'UPGRADE', nodeId: t.id };
+      if (f.resources.gold >= (upgradeCost(t, fxOf(f))?.gold ?? 0) + 4) yield { type: 'UPGRADE', nodeId: t.id };
     }
   }
 
@@ -406,7 +404,7 @@ function* candidates(s: GameState): Generator<GameAction> {
       .sort((a, b) => b.troops - a.troops || a.id - b.id);
     for (const d of donors) {
       if (!friendlyPath(s, c.f, d.id, target.id)) continue;
-      const room = troopCapOf(target, f.research) - target.troops;
+      const room = troopCapOf(target, fxOf(f)) - target.troops;
       const n = Math.min(d.troops - 1, room);
       if (n >= 2) yield { type: 'MOVE', fromId: d.id, toId: target.id, troops: n };
     }
@@ -449,7 +447,7 @@ function* candidates(s: GameState): Generator<GameAction> {
   if (borders.length && f.resources.gold > 30) {
     const pull = (t: Territory) => Math.max(0, ...plans.filter(p => p.sources.some(x => x.from.id === t.id)).map(p => p.score));
     for (const t of borders.slice().sort((a, b) => pull(b) - pull(a) || danger(c, b) - danger(c, a) || a.id - b.id)) {
-      const n = Math.min(troopCapOf(t, f.research) - t.troops, affordableTroops(c), Math.floor((f.resources.gold - 20) / recruitCostOf(s, c.f)));
+      const n = Math.min(troopCapOf(t, fxOf(f)) - t.troops, affordableTroops(c), Math.floor((f.resources.gold - 20) / recruitCostOf(s, c.f)));
       if (n >= 3) yield { type: 'RECRUIT', nodeId: t.id, amount: n };
     }
   }

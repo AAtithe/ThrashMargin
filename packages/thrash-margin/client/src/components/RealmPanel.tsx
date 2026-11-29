@@ -3,10 +3,12 @@
  * the exchange. Shown when nothing is selected, and on its own tab.
  */
 import {
-  CEASEFIRE_COST, TRADE_LOT, TRADE_PRICES, BRANCH_LABELS, effectsOf, researchProgress, techTreeOf, tradeLotsOf,
+  CEASEFIRE_COST, LEADER_BY_ID, TRADE_LOT, TRADE_PRICES, BRANCH_LABELS, effectsOf, researchProgress, techTreeOf, tradeLotsOf,
   BUILDINGS, FACTION_COLORS, economicTarget, explain, incomeOf, scoreOf, troopsOf,
   type GameAction, type GameState,
+  fxOf,
 } from 'shared/sim';
+import { LeaderCard } from './Leaders';
 import { FONT, UI } from '../theme';
 import Icon from './Icon';
 import { Button, Card, Chip, Cost, Muted, Why } from './ui';
@@ -36,6 +38,7 @@ function Overview({ state, onJump }: { state: GameState; onJump: (id: number) =>
   const turnsOfFood = inc.foodNet < 0 ? Math.floor(state.factions[me].resources.food / -inc.foodNet) : null;
   return (
     <Card title="Your realm">
+      {state.factions[me].leader && <div style={{ marginBottom: 12 }}><LeaderCard leaderId={state.factions[me].leader} faction={me} /></div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
         <div><div style={{ fontSize: 10.5, color: UI.textFaint }}>Territories</div><div className="tm-num" style={{ fontFamily: FONT.data, fontSize: 18, fontWeight: 700 }}>{owned.length}<span style={{ fontSize: 11, color: UI.textFaint }}>/{state.nodes.length}</span></div></div>
         <div><div style={{ fontSize: 10.5, color: UI.textFaint }}>Troops</div><div className="tm-num" style={{ fontFamily: FONT.data, fontSize: 18, fontWeight: 700 }}>{troopsOf(state, me)}</div></div>
@@ -54,7 +57,7 @@ function Overview({ state, onJump }: { state: GameState; onJump: (id: number) =>
 
 function Standings({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
   const me = state.activeFaction;
-  const fog = state.config.fogOfWar && !effectsOf(state.factions[me].research).seeAll;
+  const fog = state.config.fogOfWar && !effectsOf(fxOf(state.factions[me])).seeAll;
   const rows = Object.values(state.factions).sort((a, b) => Number(a.eliminated) - Number(b.eliminated) || scoreOf(state, b.id) - scoreOf(state, a.id));
   return (
     <Card title="Standings">
@@ -81,6 +84,11 @@ function Standings({ state, act }: { state: GameState; act: (a: GameAction) => v
                 <span className="tm-num" style={{ textAlign: 'right', fontFamily: FONT.data }}>{fog && f.id !== me ? '?' : troopsOf(state, f.id)}</span>
                 <span className="tm-num" style={{ textAlign: 'right', fontFamily: FONT.data, color: UI.textSoft }}>{fog && f.id !== me ? '?' : scoreOf(state, f.id)}</span>
               </div>
+              {f.leader && LEADER_BY_ID[f.leader] && f.id !== me && (
+                <div style={{ fontSize: 11, color: UI.textSoft, marginTop: 3, paddingLeft: 15, lineHeight: 1.45 }}>
+                  {LEADER_BY_ID[f.leader].name}. <b style={{ color: UI.text, fontWeight: 600 }}>{LEADER_BY_ID[f.leader].trait.name}:</b> {LEADER_BY_ID[f.leader].trait.desc}
+                </div>
+              )}
               {why !== undefined && peace === 0 && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 4 }}>
                   <Cost influence={CEASEFIRE_COST} have={state.factions[me].resources} />

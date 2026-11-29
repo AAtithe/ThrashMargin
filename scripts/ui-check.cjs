@@ -362,6 +362,22 @@ async function checkGame(browser, g) {
       await p.locator('button:visible', { hasText: /^Research$/ }).first().click({ timeout: 5000 });
       await wait(400);
     });
+    // The Realm tab with historical leaders: the player's leader card and each rival's trait.
+    const led = JSON.parse(JSON.stringify(mid));
+    const ids = ['elizabeth', 'genghis', 'caesar', 'cleopatra'];
+    const realms = { elizabeth: 'England', genghis: 'Mongol Empire', caesar: 'Rome', cleopatra: 'Egypt' };
+    led.config.factionLeaders = true;
+    for (const [k, f] of Object.keys(led.factions).sort().entries()) { led.factions[f].leader = ids[k]; led.factions[f].name = realms[ids[k]]; }
+    await auditScreen(browser, g, 'realm', async p => {
+      await serveApi(p, { saves, state: led });
+      await p.goto(`${base}/game/${led.id}`);
+      await p.waitForFunction(() => !document.querySelector('[data-testid=loading-screen]'), null, { timeout: 15000 }).catch(() => {});
+      await dismissTours(p);
+      const handle = p.locator('.tm-sheet-handle');
+      if (await handle.isVisible().catch(() => false) && (await handle.getAttribute('aria-expanded')) === 'false') await handle.click();
+      await p.locator('button:visible', { hasText: /^Realm$/ }).first().click({ timeout: 5000 });
+      await wait(400);
+    });
   }
 }
 

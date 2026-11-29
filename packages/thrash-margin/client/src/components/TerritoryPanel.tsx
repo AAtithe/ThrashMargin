@@ -8,6 +8,7 @@ import {
   defenceOf, explain, factionName, foodOf, fortificationOf, goldOf, incomeOf, matOf, neighboursOf, popOf,
   recruitCostOf, researchOf, slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
   type BuildingType, type GameAction, type GameState, type Territory,
+  fxOf,
 } from 'shared/sim';
 import { FONT, UI, signed } from '../theme';
 import Icon from './Icon';
@@ -130,7 +131,7 @@ function BuildingTag({ b }: { b: BuildingType }) {
 function Recruit({ state, node, act }: { state: GameState; node: Territory; act: (a: GameAction) => void }) {
   const f = state.factions[state.activeFaction];
   const cost = recruitCostOf(state, state.activeFaction);
-  const room = troopCapOf(node, f.research) - node.troops;
+  const room = troopCapOf(node, fxOf(f)) - node.troops;
   const max = Math.max(0, Math.min(room, Math.floor(f.resources.gold / cost)));
   const [n, setN] = useState(Math.min(5, max));
   useEffect(() => { setN(v => Math.max(max ? 1 : 0, Math.min(v || Math.min(5, max), max))); }, [max, node.id]);
@@ -148,7 +149,7 @@ function Recruit({ state, node, act }: { state: GameState; node: Territory; act:
   return (
     <Card title="Recruit" right={<span style={{ fontSize: 11, color: UI.textFaint }}>{cost} gold each · no action cost</span>}>
       {room < 1 ? (
-        <Muted>At capacity ({troopCapOf(node, f.research)}). Barracks, forts and higher levels raise it.</Muted>
+        <Muted>At capacity ({troopCapOf(node, fxOf(f))}). Barracks, forts and higher levels raise it.</Muted>
       ) : (
         <>
           <Stepper value={n} min={max ? 1 : 0} max={max} onChange={setN} />
@@ -237,7 +238,7 @@ function Buildings({ state, node, act }: { state: GameState; node: Territory; ac
 
 function Settlement({ state, node, act }: { state: GameState; node: Territory; act: (a: GameAction) => void }) {
   const f = state.factions[state.activeFaction];
-  const cost = upgradeCost(node, f.research);
+  const cost = upgradeCost(node, fxOf(f));
   if (!cost) return <Card title="Settlement"><Muted>{node.name} is at the highest level.</Muted></Card>;
   const to = node.lv + 1;
   const a: GameAction = { type: 'UPGRADE', nodeId: node.id };
@@ -255,7 +256,7 @@ function Settlement({ state, node, act }: { state: GameState; node: Territory; a
         <Button small icon="upgrade" disabled={!!why || node.lv >= MAX_LV} onClick={() => act(a)}>Raise settlement</Button>
       </div>
       <Why text={why} />
-      {popOf(node, f.research) > 0 && <div style={{ fontSize: 11, color: UI.textFaint, marginTop: 6 }}>Farms here grow {popOf(node, f.research)} population a turn.</div>}
+      {popOf(node, fxOf(f)) > 0 && <div style={{ fontSize: 11, color: UI.textFaint, marginTop: 6 }}>Farms here grow {popOf(node, fxOf(f))} population a turn.</div>}
     </Card>
   );
 }

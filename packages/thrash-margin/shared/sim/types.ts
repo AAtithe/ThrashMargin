@@ -106,6 +106,8 @@ export interface FactionState {
   human: boolean;
   resources: Resources;
   research: string[];
+  /** The historical leader (leaders.ts), with the leaders rule on. Absent otherwise and in older saves. */
+  leader?: string;
   /** Other faction id -> turns of peace left. Always stored on both sides. */
   ceasefires: Record<number, number>;
   /** Territory id -> the turn a spy's reveal lapses. */
@@ -151,6 +153,13 @@ export interface GameConfig {
    * tree existed lacks the key, and every reader treats a missing key as the classic tree.
    */
   expandedTech: boolean;
+  /**
+   * Faction identities: every faction led by a historical leader with a trait (leaders.ts). A save
+   * from before the rule existed lacks the key and plays without leaders, as it was started.
+   */
+  factionLeaders: boolean;
+  /** The player's leader with leaders on: a leader id, or 'random' (drawn from the seed). */
+  playerLeader?: string;
   enableAltVictory: boolean;
   enableStrongholds: boolean;
   enableSpies: boolean;

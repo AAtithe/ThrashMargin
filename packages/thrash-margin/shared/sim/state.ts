@@ -4,7 +4,9 @@
 import {
   AI_AP_CAP, DEFAULT_CONFIG, DIFFICULTY, FACTION_NAMES, PRESETS, UNLIMITED_AP,
 } from './content';
-import { effectsOf, techFor, treeProblem, TECH_BY_ID } from './tech';
+import { isLeaderId, LEADER_BY_ID, LEADERS } from './leaders';
+import { shuffle } from './rng';
+import { effectsOf, fxOf, techFor, treeProblem, TECH_BY_ID } from './tech';
 import { EVENT_BY_ID } from './events';
 import { mapDefFor, MAP_BY_ID, type StartSite } from './maps';
 import { seedFromString } from './rng';
@@ -58,6 +60,8 @@ export function sanitizeConfig(input: Partial<GameConfig> | Record<string, unkno
     enableDiplomacy: bool(c.enableDiplomacy, d.enableDiplomacy),
     enableTechTree: bool(c.enableTechTree, d.enableTechTree),
     expandedTech: bool(c.expandedTech, d.expandedTech),
+    factionLeaders: bool(c.factionLeaders, d.factionLeaders),
+    playerLeader: c.playerLeader === 'random' || isLeaderId(c.playerLeader) ? (c.playerLeader as string) : 'random',
     enableAltVictory: bool(c.enableAltVictory, d.enableAltVictory),
     enableStrongholds: bool(c.enableStrongholds, d.enableStrongholds),
     enableSpies: bool(c.enableSpies, d.enableSpies),
@@ -105,7 +109,7 @@ export function emptyReport(faction: FactionId, fromTurn: number): TurnReport {
 /** Action points a faction gets at the start of its turn. */
 export function apFor(state: Pick<GameState, 'config' | 'factions'>, faction: FactionId): number {
   const f = state.factions[faction];
-  const bonus = f ? effectsOf(f.research).apBonus : 0;
+  const bonus = f ? effectsOf(fxOf(f)).apBonus : 0;
   const base = state.config.apPerTurn;
   // A finite allowance stays finite: 98 plus Grand Strategy must not land on the unlimited sentinel.
   if (f?.human) return base >= UNLIMITED_AP ? UNLIMITED_AP : Math.min(UNLIMITED_AP - 1, base + bonus);
@@ -228,6 +232,23 @@ export function createInitialState(id: string, config: Partial<GameConfig>, opts
     const f = k + 2;
     factions[f] = newFaction(f, human(f), startRes(), []);
   }
+  if (cfg.factionLeaders) {
+    // Leaders are drawn from a stream of their own, so the map, garrisons and events of a seed are
+    // the same with leaders on or off. The player's pick is honoured; everyone else draws from the
+    // rest, so no two factions share a leader.
+    const drawn = shuffle((opts.seed ^ 0x51ed1eaf) >>> 0, LEADERS.map(l => l.id)).items;
+    const pick = cfg.playerLeader && cfg.playerLeader !== 'random' && LEADER_BY_ID[cfg.playerLeader] ? cfg.playerLeader : drawn[0];
+    const rest = drawn.filter(id => id !== pick);
+    for (const f of Object.keys(factions).map(Number).sort((a, b) => a - b)) {
+      const leader = f === PLAYER ? pick : rest.shift()!;
+      const realm = LEADER_BY_ID[leader].realm;
+      factions[f] = { ...factions[f], leader, name: factions[f].human && f !== PLAYER ? `${realm} (Player ${f})` : realm };
+      // The faction's seat takes the leader's capital's name, unless the map already uses it.
+      const seat = nodes.find(n => n.owner === f && n.capital);
+      const capName = LEADER_BY_ID[leader].capital;
+      if (seat && !nodes.some(n => n.name === capName)) seat.name = capName;
+    }
+  }
 
   const base = {
     config: cfg,
@@ -304,7 +325,7 @@ export function migrateState(raw: unknown): GameState {
   if (s && s.version === SAVE_VERSION) return s as GameState;
 
   // A version 1 save played the classic tree; it predates the expanded one.
-  const cfg = sanitizeConfig({ expandedTech: false, ...(s.config ?? {}) });
+  const cfg = sanitizeConfig({ expandedTech: false, factionLeaders: false, ...(s.config ?? {}) });
   const nodes: Territory[] = normaliseCapitals((s.nodes ?? []).map((n: V1State) => ({
     id: n.id, x: n.x, y: n.y, name: n.name, owner: n.owner, troops: Math.max(0, Math.round(n.troops ?? 0)),
     capital: !!n.capital, lv: n.lv ?? 1, buildings: Array.isArray(n.buildings) ? n.buildings : [],

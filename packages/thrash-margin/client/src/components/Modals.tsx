@@ -6,6 +6,7 @@ import {
   ACHIEVEMENT_BY_ID, CAMPAIGN_SCENARIOS, FACTION_COLORS, explain, factionName, foodOf, goldOf, incomeOf,
   matOf, popOf, scoreOf, troopsOf,
   type FactionId, type GameAction, type GameState, type LogEntry, type PendingEvent, type TurnReport,
+  fxOf,
 } from 'shared/sim';
 import { Toggle } from '../lib/Kit';
 import { FONT, UI, signed } from '../theme';
@@ -316,7 +317,7 @@ export function VictoryScreen({ state, onLobby, onNext, onRematch, onClose }: { 
 
 export function LedgerModal({ state, onClose, onPick }: { state: GameState; onClose: () => void; onPick: (id: number) => void }) {
   const me = state.activeFaction;
-  const research = state.factions[me].research;
+  const research = fxOf(state.factions[me]);
   const owned = state.nodes.filter(n => n.owner === me).sort((a, b) => goldOf(b, research) - goldOf(a, research));
   const inc = incomeOf(state, me);
   const raw = owned.reduce((s, t) => ({ gold: s.gold + goldOf(t, research), food: s.food + foodOf(t, research), mat: s.mat + matOf(t, research), pop: s.pop + popOf(t, research) }), { gold: 0, food: 0, mat: 0, pop: 0 });

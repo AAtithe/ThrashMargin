@@ -6,7 +6,7 @@
 import {
   BUILDINGS, CAPITAL_BONUS, DIFFICULTY, FACTION_NAMES, LEVELS, STRONGHOLD_GOLD, terrainOf,
 } from './content';
-import { effectsOf } from './tech';
+import { effectsOf, fxOf, type FxList } from './tech';
 import type { FactionId, FactionState, GameState, Territory } from './types';
 import { NEUTRAL } from './types';
 
@@ -20,7 +20,7 @@ export const slotsOf = (t: Territory) => LEVELS.slots[t.lv];
 // capacity and defence (tech.ts). Pass the list of whoever owns the territory, or of whoever is
 // about to: a preview of a captured territory reads the attacker's.
 
-export function goldOf(t: Territory, research: readonly string[]): number {
+export function goldOf(t: Territory, research: FxList): number {
   const e = effectsOf(research);
   let g = LEVELS.gold[t.lv] + (t.capital ? CAPITAL_BONUS.gold + e.capitalGold : 0) + (t.stronghold ? STRONGHOLD_GOLD : 0);
   for (const b of t.buildings) g += (BUILDINGS[b].prod?.gold ?? 0) + e.family[BUILDINGS[b].family].gold;
@@ -28,7 +28,7 @@ export function goldOf(t: Territory, research: readonly string[]): number {
   return Math.max(1, g);
 }
 
-export function foodOf(t: Territory, research: readonly string[]): number {
+export function foodOf(t: Territory, research: FxList): number {
   const e = effectsOf(research);
   let f = LEVELS.food[t.lv] + (t.capital ? CAPITAL_BONUS.food : 0);
   for (const b of t.buildings) f += (BUILDINGS[b].prod?.food ?? 0) + e.family[BUILDINGS[b].family].food;
@@ -36,7 +36,7 @@ export function foodOf(t: Territory, research: readonly string[]): number {
   return f;
 }
 
-export function matOf(t: Territory, research: readonly string[]): number {
+export function matOf(t: Territory, research: FxList): number {
   const e = effectsOf(research);
   let m = t.capital ? CAPITAL_BONUS.mat : 0;
   for (const b of t.buildings) m += (BUILDINGS[b].prod?.mat ?? 0) + e.family[BUILDINGS[b].family].mat;
@@ -45,12 +45,12 @@ export function matOf(t: Territory, research: readonly string[]): number {
   return m;
 }
 
-export function popOf(t: Territory, research: readonly string[]): number {
+export function popOf(t: Territory, research: FxList): number {
   const e = effectsOf(research);
   return t.buildings.reduce((s, b) => s + (BUILDINGS[b].pop ?? 0) + e.family[BUILDINGS[b].family].pop, 0);
 }
 
-export function troopCapOf(t: Territory, research: readonly string[]): number {
+export function troopCapOf(t: Territory, research: FxList): number {
   const e = effectsOf(research);
   let c = LEVELS.troopCap[t.lv] + (t.capital ? CAPITAL_BONUS.troopCap : 0) + e.capFlat;
   for (const b of t.buildings) c += (BUILDINGS[b].troopCap ?? 0) + (BUILDINGS[b].family === 'barracks' ? e.capPerBarracks : 0);
@@ -58,7 +58,7 @@ export function troopCapOf(t: Territory, research: readonly string[]): number {
 }
 
 /** Fixed defence on top of the garrison: capital, level, towers, terrain and doctrine. */
-export function fortificationOf(t: Territory, research: readonly string[]): number {
+export function fortificationOf(t: Territory, research: FxList): number {
   const e = effectsOf(research);
   let d = (t.capital ? CAPITAL_BONUS.def : 0) + (t.lv > 1 ? t.lv : 0) + e.defFlat;
   for (const b of t.buildings) d += Math.round((BUILDINGS[b].defBonus ?? 0) * e.towerMult);
@@ -66,7 +66,7 @@ export function fortificationOf(t: Territory, research: readonly string[]): numb
   return d;
 }
 
-export function defenceOf(t: Territory, research: readonly string[]): number {
+export function defenceOf(t: Territory, research: FxList): number {
   return Math.max(0, t.troops + fortificationOf(t, research));
 }
 
@@ -74,11 +74,11 @@ export function defenceOf(t: Territory, research: readonly string[]): number {
 // Faction economics
 // ---------------------------------------------------------------------------
 
-const NO_RESEARCH: string[] = Object.freeze([]) as unknown as string[];
-
-/** A faction's research list. Neutrals share one frozen empty list, so effectsOf's cache holds for them. */
-export const researchOf = (state: GameState, faction: FactionId): string[] =>
-  state.factions[faction]?.research ?? NO_RESEARCH;
+/**
+ * A faction's effect list: research plus its leader's trait (tech.ts `fxOf`). Pass this, never a
+ * bare research list, to anything that computes a number. Neutrals share one frozen empty list.
+ */
+export const researchOf = (state: GameState, faction: FactionId): FxList => fxOf(state.factions[faction]);
 
 export function territoriesOf(state: GameState, faction: FactionId): Territory[] {
   return state.nodes.filter(n => n.owner === faction);
@@ -301,7 +301,7 @@ export function visibleTo(state: GameState, faction: FactionId): Set<number> {
   const all = () => new Set(state.nodes.map(n => n.id));
   if (!state.config.fogOfWar) return all();
   const f = state.factions[faction];
-  if (!f || effectsOf(f.research).seeAll) return all();
+  if (!f || effectsOf(fxOf(f)).seeAll) return all();
   const vis = new Set<number>();
   for (const n of state.nodes) {
     if (n.owner !== faction) continue;

@@ -9,6 +9,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   CAMPAIGN_SCENARIOS, FACTION_COLORS, NEUTRAL, UNLIMITED_AP, atPeace, defenceOf, effectsOf, researchOf, explain, factionName,
   foodOf, goldOf, incomeOf, matOf, neighboursOf, presetConfig, terrainOf, troopsOf, visibleTo, type GameAction, type GameState,
+  fxOf,
 } from 'shared/sim';
 import Icon from '../components/Icon';
 import LogPanel from '../components/LogPanel';
@@ -72,7 +73,7 @@ function endTurnCosts(state: GameState): { starve: number; unspent: number } {
   let starve = 0;
   if (after < 0) {
     starve = -after;
-    if (effectsOf(f.research).starveHalf) starve = Math.ceil(starve / 2);
+    if (effectsOf(fxOf(f)).starveHalf) starve = Math.ceil(starve / 2);
     starve = Math.min(starve, troopsOf(state, me));
   }
   const unspent = state.actionsLeft >= UNLIMITED_AP ? 0 : Math.max(0, state.actionsLeft);

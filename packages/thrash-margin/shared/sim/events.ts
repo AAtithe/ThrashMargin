@@ -8,6 +8,7 @@
  */
 import { nextInt } from './rng';
 import { troopCapOf } from './rules';
+import { fxOf } from './tech';
 import type { EventTone, FactionId, GameState, Resources } from './types';
 import { NEUTRAL } from './types';
 
@@ -134,7 +135,7 @@ export const EVENTS: EventDef[] = [
         apply: (s, f) => {
           const cap = s.nodes.find(n => n.owner === f && n.capital);
           if (!cap) return s;
-          const room = Math.max(0, troopCapOf(cap, s.factions[f]?.research ?? []) - cap.troops);
+          const room = Math.max(0, troopCapOf(cap, fxOf(s.factions[f])) - cap.troops);
           // No room at the capital, no deal: nobody pays for deserters with nowhere to stand.
           if (room === 0) return s;
           return changeTroops(addResources(s, f, { gold: -Math.ceil(14 * Math.min(5, room) / 5) }), cap.id, Math.min(5, room), 0);
@@ -170,7 +171,7 @@ export const EVENTS: EventDef[] = [
         label: 'Shelter them', desc: '12 food: +3 population, and up to 3 join your capital garrison', cost: { food: 12 },
         apply: (s, f) => {
           const cap = s.nodes.find(n => n.owner === f && n.capital);
-          const room = cap ? Math.max(0, troopCapOf(cap, s.factions[f]?.research ?? []) - cap.troops) : 0;
+          const room = cap ? Math.max(0, troopCapOf(cap, fxOf(s.factions[f])) - cap.troops) : 0;
           const fed = addResources(s, f, { food: -12, population: 3 });
           return cap && room ? changeTroops(fed, cap.id, Math.min(3, room), 0) : fed;
         },

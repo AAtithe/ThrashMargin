@@ -13,7 +13,7 @@ import {
   CEASEFIRE_COST, CEASEFIRE_TURNS, LEVELS, MAX_LV, SPY_REVEAL_COST, SPY_REVEAL_TURNS,
   SPY_SABOTAGE_COST, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES, UNLIMITED_AP,
 } from './content';
-import { effectsOf, techFor, techsFor, treeProblem } from './tech';
+import { effectsOf, fxOf, techFor, techsFor, treeProblem, type FxList } from './tech';
 import { canAfford, EVENT_BY_ID } from './events';
 import {
   adjacent, atPeace, factionName, friendlyPath, goldOf, neighboursOf, recruitCostOf, resolveCombat, slotsOf,
@@ -29,7 +29,7 @@ import { addHeadline, addLog, checkEliminations, checkVictory } from './victory'
 // ---------------------------------------------------------------------------
 
 export function apCost(state: GameState, action: GameAction): number {
-  const e = effectsOf(state.factions[state.activeFaction]?.research);
+  const e = effectsOf(fxOf(state.factions[state.activeFaction]));
   switch (action.type) {
     case 'ATTACK': return Math.min(AP_COST.ATTACK, e.attackAp ?? AP_COST.ATTACK);
     case 'MOVE': return adjacent(state, action.fromId, action.toId) ? AP_COST.MOVE : Math.min(AP_COST.MOVE_FAR, e.moveFarAp ?? AP_COST.MOVE_FAR);
@@ -44,13 +44,13 @@ export function apCost(state: GameState, action: GameAction): number {
   }
 }
 
-export const annexCost = (f: FactionState) => Math.max(1, ANNEX_COST - effectsOf(f.research).annexDiscount);
+export const annexCost = (f: FactionState) => Math.max(1, ANNEX_COST - effectsOf(fxOf(f)).annexDiscount);
 
 /** Lots of each resource this faction may trade at the exchange per turn. */
-export const tradeLotsOf = (f: FactionState) => TRADE_LOTS_PER_TURN + effectsOf(f.research).tradeLots;
+export const tradeLotsOf = (f: FactionState) => TRADE_LOTS_PER_TURN + effectsOf(fxOf(f)).tradeLots;
 
 /** What raising this territory one level costs, for a faction with this research. */
-export function upgradeCost(t: Territory, research: readonly string[]): { gold: number; mat: number; pop: number } | null {
+export function upgradeCost(t: Territory, research: FxList): { gold: number; mat: number; pop: number } | null {
   if (t.lv >= MAX_LV) return null;
   const to = t.lv + 1;
   const e = effectsOf(research);
@@ -113,7 +113,7 @@ export function explain(state: GameState, action: GameAction): string | null {
       const t = node(action.nodeId);
       if (!t) return 'No such territory.';
       if (t.owner !== fid) return 'You can only recruit in your own territory.';
-      const cap = troopCapOf(t, f.research);
+      const cap = troopCapOf(t, fxOf(f));
       const room = cap - t.troops;
       if (room < 1) return `${t.name} is at its troop capacity of ${cap}.`;
       if (!int(action.amount) || action.amount < 1) return 'Recruit at least one troop.';
@@ -137,7 +137,7 @@ export function explain(state: GameState, action: GameAction): string | null {
       const t = node(action.nodeId);
       if (!t) return 'No such territory.';
       if (t.owner !== fid) return 'You can only upgrade your own territory.';
-      const c = upgradeCost(t, f.research);
+      const c = upgradeCost(t, fxOf(f));
       if (!c) return `${t.name} is already at the top level.`;
       const short = shortfall(f.resources, { gold: c.gold, mat: c.mat, population: c.pop });
       if (short && c.pop > f.resources.population) return `${short} Farms grow population.`;
@@ -151,7 +151,7 @@ export function explain(state: GameState, action: GameAction): string | null {
       if (!friendlyPath(state, fid, from.id, to.id)) return `No route from ${from.name} to ${to.name} through your own land.`;
       if (from.troops < 2) return `${from.name} needs at least 2 troops: one must stay behind.`;
       if (!int(action.troops) || action.troops < 1 || action.troops >= from.troops) return `Move between 1 and ${from.troops - 1} troops.`;
-      if (troopCapOf(to, f.research) - to.troops < 1) return `${to.name} is at its troop capacity.`;
+      if (troopCapOf(to, fxOf(f)) - to.troops < 1) return `${to.name} is at its troop capacity.`;
       return apShort;
     }
     case 'RESEARCH': {
@@ -175,7 +175,7 @@ export function explain(state: GameState, action: GameAction): string | null {
       if (!t) return 'No such territory.';
       if (t.owner === fid) return 'That is your own territory.';
       if (action.mode === 'reveal') {
-        if (!cfg.fogOfWar || effectsOf(f.research).seeAll) return 'There is no fog of war to see through.';
+        if (!cfg.fogOfWar || effectsOf(fxOf(f)).seeAll) return 'There is no fog of war to see through.';
         if ((f.revealed[t.id] ?? -1) >= state.turn) return `${t.name} is already under watch.`;
         return shortfall(f.resources, { influence: SPY_REVEAL_COST }) ?? apShort;
       }
@@ -334,7 +334,7 @@ function recruit(state: GameState, a: Extract<GameAction, { type: 'RECRUIT' }>):
   const fid = state.activeFaction;
   const nodes = cloneNodes(state);
   const t = nodes[a.nodeId];
-  const n = Math.min(a.amount, troopCapOf(t, state.factions[fid].research) - t.troops);
+  const n = Math.min(a.amount, troopCapOf(t, fxOf(state.factions[fid])) - t.troops);
   t.troops += n;
   const cost = n * recruitCostOf(state, fid);
   const next = spend({ ...state, nodes }, fid, { gold: cost }, apCost(state, a));
@@ -360,7 +360,7 @@ function upgrade(state: GameState, a: Extract<GameAction, { type: 'UPGRADE' }>):
   const fid = state.activeFaction;
   const nodes = cloneNodes(state);
   const t = nodes[a.nodeId];
-  const research = state.factions[fid].research;
+  const research = fxOf(state.factions[fid]);
   const c = upgradeCost(t, research)!;
   t.lv += 1;
   const next = spend({ ...state, nodes }, fid, { gold: c.gold, mat: c.mat, population: c.pop }, apCost(state, a));
@@ -375,7 +375,7 @@ function move(state: GameState, a: Extract<GameAction, { type: 'MOVE' }>): GameS
   const nodes = cloneNodes(state);
   const from = nodes[a.fromId];
   const to = nodes[a.toId];
-  const n = Math.min(a.troops, troopCapOf(to, state.factions[fid].research) - to.troops);
+  const n = Math.min(a.troops, troopCapOf(to, fxOf(state.factions[fid])) - to.troops);
   from.troops -= n;
   to.troops += n;
   const next = spend({ ...state, nodes }, fid, {}, apCost(state, a));

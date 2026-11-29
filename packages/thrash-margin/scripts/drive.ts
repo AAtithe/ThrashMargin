@@ -13,7 +13,7 @@ import {
   NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
   CLASSIC_TECHS, EXPANDED_TECHS, FORKS, TECH_BY_ID, annexCost, apFor, apCost, closedBy, effectsOf, foodOf,
   fortificationOf, goldOf, matOf, popOf, recruitCostOf, researchWinBranch, techFor, techsFor, tradeLotsOf,
-  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS,
+  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, fxList, fxOf, LEADERS, LEADER_BY_ID,
   createInitialState, defenceOf, economicTarget, explain, friendlyPath, incomeOf, migrateState, neighboursOf,
   nextAiAction, playAiTurn, presetConfig, processAction, resolveCombat, sanitizeConfig, troopCapOf, troopsToWin,
   type TechDef,
@@ -31,8 +31,11 @@ function check(cond: unknown, msg: string) {
 }
 function section(name: string) { console.log(`- ${name}`); }
 
+// Rule checks run without leaders, so a trait never shifts a number the check computes by hand;
+// leaders have their own section, and the whole games play the presets, leaders included.
 const fresh = (cfg: Partial<GameConfig> = {}, seed = 7) =>
-  createInitialState(`t${seed}`, { ...DEFAULT_CONFIG, enableEvents: false, ...cfg }, { seed, createdAt: 0 });
+  createInitialState(`t${seed}`, { ...DEFAULT_CONFIG, enableEvents: false, factionLeaders: false, ...cfg }, { seed, createdAt: 0 });
+const F = fxList;
 
 /** Returns a copy of `s` with node `id` patched. Test setup only. */
 function patchNode(s: GameState, id: number, patch: Partial<Territory>): GameState {
@@ -193,9 +196,9 @@ section('recruit, build, upgrade');
   let s = fresh();
   const cap = s.nodes.find(n => n.owner === PLAYER)!;
   s = patchRes(s, PLAYER, { gold: 100, mat: 100 });
-  const room = troopCapOf(cap, []) - cap.troops;
+  const room = troopCapOf(cap, F([])) - cap.troops;
   const r = processAction(s, { type: 'RECRUIT', nodeId: cap.id, amount: 99 });
-  check(r.nodes[cap.id].troops === troopCapOf(cap, []), 'recruit fills to capacity, no further');
+  check(r.nodes[cap.id].troops === troopCapOf(cap, F([])), 'recruit fills to capacity, no further');
   check(r.factions[PLAYER].resources.gold === 100 - room * s.config.recruitCost, 'and charges only for what it recruited');
   check(rejected(r, { type: 'RECRUIT', nodeId: cap.id, amount: 1 }), 'cannot recruit at capacity');
   check(rejected(patchRes(s, PLAYER, { gold: 3 }), { type: 'RECRUIT', nodeId: cap.id, amount: 1 }), 'cannot recruit without gold');
@@ -551,33 +554,33 @@ section('expanded tree: production and the other effects');
   const s = fresh();
   const cap = s.nodes.find(n => n.owner === PLAYER)!;
   const farmland: Territory = { ...cap, capital: false, stronghold: false, terrain: 'plains', lv: 3, buildings: ['farm', 'large_farm', 'mine'] };
-  check(foodOf(farmland, ['crop_rotation']) === foodOf(farmland, []) + 2, 'Crop Rotation: +1 food per farm');
-  check(foodOf(farmland, ['irrigation']) === foodOf(farmland, []) + 1, 'Irrigation: +1 food on plains');
-  check(foodOf(farmland, ['agrarian_reform']) === foodOf(farmland, []) + 2 && popOf(farmland, ['agrarian_reform']) === popOf(farmland, []) + 2, 'Agrarian Reform: +1 food and +1 population per farm');
-  check(matOf(farmland, ['industrialisation']) === matOf(farmland, []) + 1, 'Industrialisation: +1 material per mine');
-  check(matOf(farmland, ['heavy_industry']) === matOf(farmland, []) + 2, 'Heavy Industry: +2 materials per mine');
+  check(foodOf(farmland, F(['crop_rotation'])) === foodOf(farmland, F([])) + 2, 'Crop Rotation: +1 food per farm');
+  check(foodOf(farmland, F(['irrigation'])) === foodOf(farmland, F([])) + 1, 'Irrigation: +1 food on plains');
+  check(foodOf(farmland, F(['agrarian_reform'])) === foodOf(farmland, F([])) + 2 && popOf(farmland, F(['agrarian_reform'])) === popOf(farmland, F([])) + 2, 'Agrarian Reform: +1 food and +1 population per farm');
+  check(matOf(farmland, F(['industrialisation'])) === matOf(farmland, F([])) + 1, 'Industrialisation: +1 material per mine');
+  check(matOf(farmland, F(['heavy_industry'])) === matOf(farmland, F([])) + 2, 'Heavy Industry: +2 materials per mine');
   const hill: Territory = { ...farmland, terrain: 'mountain' };
-  check(matOf(hill, ['quarrying']) === matOf(hill, []) + 1 && matOf(farmland, ['quarrying']) === matOf(farmland, []), 'Quarrying: mountains only, not plains');
+  check(matOf(hill, F(['quarrying'])) === matOf(hill, F([])) + 1 && matOf(farmland, F(['quarrying'])) === matOf(farmland, F([])), 'Quarrying: mountains only, not plains');
   const port: Territory = { ...farmland, terrain: 'coast', buildings: ['market'] };
-  check(goldOf(port, ['seafaring']) === goldOf(port, []) + 2 && foodOf(port, ['seafaring']) === foodOf(port, []) + 1, 'Seafaring: coast +2 gold, +1 food');
-  check(goldOf(port, ['currency']) === goldOf(port, []) + 1 && goldOf(port, ['mercantilism']) === goldOf(port, []) + 2, 'Currency and Mercantilism: market gold');
-  check(goldOf(port, ['republic']) === goldOf(port, []) + 1 && foodOf(port, ['federation']) === foodOf(port, []) + 1, 'Republic and Federation: per territory');
-  check(goldOf(cap, ['code_of_laws']) === goldOf(cap, []) + 4 && goldOf(farmland, ['code_of_laws']) === goldOf(farmland, []), 'Code of Laws: the capital only');
+  check(goldOf(port, F(['seafaring'])) === goldOf(port, F([])) + 2 && foodOf(port, F(['seafaring'])) === foodOf(port, F([])) + 1, 'Seafaring: coast +2 gold, +1 food');
+  check(goldOf(port, F(['currency'])) === goldOf(port, F([])) + 1 && goldOf(port, F(['mercantilism'])) === goldOf(port, F([])) + 2, 'Currency and Mercantilism: market gold');
+  check(goldOf(port, F(['republic'])) === goldOf(port, F([])) + 1 && foodOf(port, F(['federation'])) === foodOf(port, F([])) + 1, 'Republic and Federation: per territory');
+  check(goldOf(cap, F(['code_of_laws'])) === goldOf(cap, F([])) + 4 && goldOf(farmland, F(['code_of_laws'])) === goldOf(farmland, F([])), 'Code of Laws: the capital only');
   const town: Territory = { ...farmland, lv: 3 };
-  check(matOf(town, ['steam_power']) === matOf(town, []) + 2 && matOf({ ...farmland, lv: 2 }, ['steam_power']) === matOf({ ...farmland, lv: 2 }, []), 'Steam Power: level 3 and above');
+  check(matOf(town, F(['steam_power'])) === matOf(town, F([])) + 2 && matOf({ ...farmland, lv: 2 }, F(['steam_power'])) === matOf({ ...farmland, lv: 2 }, F([])), 'Steam Power: level 3 and above');
   const fortT: Territory = { ...farmland, buildings: ['barracks', 'fort', 'tower'] };
-  check(troopCapOf(fortT, ['drill']) === troopCapOf(fortT, []) + 8, 'Drill Yards: +4 per barracks or fort');
-  check(troopCapOf(fortT, ['monarchy']) === troopCapOf(fortT, []) + 3 && troopCapOf(fortT, ['conscription']) === troopCapOf(fortT, []) + 2, 'Monarchy and Conscription: capacity everywhere');
-  check(fortificationOf(fortT, ['defence_in_depth']) === fortificationOf(fortT, []) + 2, 'Defence in Depth: +2 defence');
-  check(fortificationOf(fortT, ['fortifications']) === fortificationOf(fortT, []) + 2, 'Fortifications: a tower defends half again (4 to 6)');
+  check(troopCapOf(fortT, F(['drill'])) === troopCapOf(fortT, F([])) + 8, 'Drill Yards: +4 per barracks or fort');
+  check(troopCapOf(fortT, F(['monarchy'])) === troopCapOf(fortT, F([])) + 3 && troopCapOf(fortT, F(['conscription'])) === troopCapOf(fortT, F([])) + 2, 'Monarchy and Conscription: capacity everywhere');
+  check(fortificationOf(fortT, F(['defence_in_depth'])) === fortificationOf(fortT, F([])) + 2, 'Defence in Depth: +2 defence');
+  check(fortificationOf(fortT, F(['fortifications'])) === fortificationOf(fortT, F([])) + 2, 'Fortifications: a tower defends half again (4 to 6)');
   // Faction-wide numbers.
   const rich = withResearch(s, ['bronze_working', 'conscription']);
   check(recruitCostOf(rich, PLAYER) === s.config.recruitCost - 2, 'Bronze Working and Conscription: recruits 2 cheaper');
   check(recruitCostOf({ ...rich, config: { ...rich.config, recruitCost: 2 } }, PLAYER) === 1, 'never below 1 gold');
-  const up0 = upgradeCost(cap, [])!, upM = upgradeCost(cap, ['masonry'])!;
+  const up0 = upgradeCost(cap, F([]))!, upM = upgradeCost(cap, F(['masonry']))!;
   check(upM.mat === Math.ceil(up0.mat * 0.8) && upM.gold === up0.gold, 'Masonry: settlement levels 20% fewer materials');
   const lv5 = { ...cap, lv: 4 };
-  check(upgradeCost(lv5, ['code_of_laws'])!.pop === Math.ceil(upgradeCost(lv5, [])!.pop * 0.67), 'Code of Laws: a third less population');
+  check(upgradeCost(lv5, F(['code_of_laws']))!.pop === Math.ceil(upgradeCost(lv5, F([]))!.pop * 0.67), 'Code of Laws: a third less population');
   check(tradeLotsOf(withResearch(s, ['currency']).factions[PLAYER]) === TRADE_LOTS_PER_TURN + 2, 'Currency: 2 more lots at the exchange');
   check(annexCost(withResearch(s, ['colonisation', 'federation']).factions[PLAYER]) === 8, 'Colonisation and Federation: annexing costs 8');
   check(apFor(withResearch(s, ['grand_strategy']), PLAYER) === apFor(s, PLAYER) + 1, 'Grand Strategy: +1 action point a turn');
@@ -588,11 +591,11 @@ section('expanded tree: production and the other effects');
   check(incomeOf(withResearch(s, ['banking']), PLAYER).gold === Math.floor(base * 1.15), 'Banking: +15% gold income');
   check(incomeOf(withResearch(s, ['golden_age']), PLAYER).mat === Math.floor(incomeOf(s, PLAYER).mat * 1.2), 'Golden Age: +20% materials');
   check(incomeOf(withResearch(s, ['trade_routes', 'mercantilism']), PLAYER).gold >= incomeOf(withResearch(s, ['trade_routes']), PLAYER).gold, 'Mercantilism doubles Trade Routes');
-  check(Math.abs(effectsOf(['siege_craft', 'shock_doctrine', 'art_of_war']).attackMult - 1.25 * 1.15 * 1.2) < 1e-9, 'attack multipliers compound');
-  check(effectsOf(['granaries', 'monarchy']).upkeepMult === 0.75 * 0.9, 'upkeep multipliers compound');
-  check(effectsOf(['nonsense', 'constructor']).attackMult === 1, 'unknown ids do nothing');
+  check(Math.abs(effectsOf(F(['siege_craft', 'shock_doctrine', 'art_of_war'])).attackMult - 1.25 * 1.15 * 1.2) < 1e-9, 'attack multipliers compound');
+  check(effectsOf(F(['granaries', 'monarchy'])).upkeepMult === 0.75 * 0.9, 'upkeep multipliers compound');
+  check(effectsOf(F(['nonsense', 'constructor'])).attackMult === 1, 'unknown ids do nothing');
   // The classic numbers are untouched by the move to data-driven effects.
-  check(fortificationOf(fortT, ['fortifications']) === 3 + Math.round(4 * 1.5), 'classic Fortifications number');
+  check(fortificationOf(fortT, F(['fortifications'])) === 3 + Math.round(4 * 1.5), 'classic Fortifications number');
   check(resolveCombat(withResearch(s, ['total_war']), PLAYER, 10, { ...s.nodes[1], troops: 1, terrain: 'plains', buildings: [] }).attackerLoss === Math.round(Math.round(10 * 0.15) * 0.6), 'classic Total War number');
 }
 
@@ -649,9 +652,66 @@ section('audit fixes: action points, odds, bonus technologies, shared effects');
     check(st.factions[PLAYER].research.join() === c.bonusTechs.join(), `${c.title}: its bonus technologies are all granted`);
   }
   // The shared effects object cannot be changed by accident.
-  const e = effectsOf(['siege_craft']);
+  const e = effectsOf(F(['siege_craft']));
   check(Object.isFrozen(e) && Object.isFrozen(e.family.farm) && Object.isFrozen(e.terrain.coast), 'effects are frozen');
   check(effectsOf(researchOf(fresh(), NEUTRAL)) === effectsOf(researchOf(fresh(), NEUTRAL)), 'neutrals share one cached effects record');
+}
+
+section('faction leaders: data, setup, traits, old saves');
+{
+  check(LEADERS.length === 8 && new Set(LEADERS.map(l => l.id)).size === 8, 'eight leaders, unique ids');
+  check(new Set(LEADERS.map(l => l.realm)).size === 8 && new Set(LEADERS.map(l => l.seal)).size === 8, 'unique realms and seals');
+  for (const l of LEADERS) {
+    const text = [l.name, l.title, l.realm, l.epithet, l.motto, l.mottoGloss ?? '', l.bio, l.trait.name, l.trait.desc].join(' ');
+    check(!text.includes('—'), `${l.id}: no em dash in its copy`);
+    check(l.seal.length === 2 && l.bio.length > 40, `${l.id}: a seal and a biography`);
+    check(Object.keys(l.trait.fx).length > 0, `${l.id}: a trait with an effect`);
+    check(!TECH_BY_ID[l.id], `${l.id}: never a technology id`);
+  }
+  const on = (cfg: Partial<GameConfig> = {}, seed = 7) => createInitialState(`L${seed}`, { ...DEFAULT_CONFIG, enableEvents: false, factionLeaders: true, enemyFactions: 3, ...cfg }, { seed, createdAt: 0 });
+  // Setup: distinct leaders, realm names, the pick honoured, the draw a pure function of the seed.
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const s = on({}, seed);
+    const leaders = Object.values(s.factions).map(f => f.leader);
+    check(leaders.every(l => !!l && LEADER_BY_ID[l!]) && new Set(leaders).size === leaders.length, `seed ${seed}: every faction a distinct leader`);
+    check(Object.values(s.factions).every(f => f.name === LEADER_BY_ID[f.leader!].realm), `seed ${seed}: factions take their realm's name`);
+    check(JSON.stringify(on({}, seed)) === JSON.stringify(s), `seed ${seed}: the draw is a pure function of the seed`);
+    const off = createInitialState(`L${seed}`, { ...DEFAULT_CONFIG, enableEvents: false, factionLeaders: false, enemyFactions: 3 }, { seed, createdAt: 0 });
+    const unnamed = (ns: Territory[]) => JSON.stringify(ns.map(n => ({ ...n, name: n.capital ? '' : n.name })));
+    check(unnamed(off.nodes) === unnamed(s.nodes) && off.rngSeed === s.rngSeed, `seed ${seed}: the board and the dice are the same with leaders on or off`);
+    check(Object.values(s.factions).every(f => s.nodes.find(n => n.owner === f.id && n.capital)!.name === LEADER_BY_ID[f.leader!].capital), `seed ${seed}: every seat takes its leader's capital's name`);
+    check(Object.values(off.factions).every(f => !f.leader) && off.factions[PLAYER].name === 'Ironhold', `seed ${seed}: leaders off keeps the old factions`);
+  }
+  for (const l of LEADERS) check(on({ playerLeader: l.id }).factions[PLAYER].leader === l.id, `the player's pick of ${l.id} is honoured`);
+  const drawnFirst = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(seed => on({}, seed).factions[PLAYER].leader));
+  check(drawnFirst.size >= 5, `'random' draws a range of leaders (${drawnFirst.size} of 8 over 12 seeds)`);
+  check(sanitizeConfig({ playerLeader: 'napoleon' }).playerLeader === 'random' && sanitizeConfig({ playerLeader: 'constructor' }).playerLeader === 'random', 'an unknown leader is refused');
+  const hs = on({ hotseat: true });
+  check(hs.factions[2].name.endsWith('(Player 2)') && hs.factions[2].name.startsWith(LEADER_BY_ID[hs.factions[2].leader!].realm), 'hot seat: player 2 keeps its (Player 2) tag');
+  // Traits reach the numbers through the effect list, and stay out of the research list.
+  const as = (id: string) => on({ playerLeader: id, enemyFactions: 1 });
+  const cap = as('elizabeth').nodes.find(n => n.owner === PLAYER)!;
+  const coast: Territory = { ...cap, capital: false, terrain: 'coast', buildings: ['market'] };
+  check(goldOf(coast, fxOf(as('elizabeth').factions[PLAYER])) === goldOf(coast, F([])) + 3, 'Elizabeth: coast +2 gold and market +1');
+  check(recruitCostOf(as('genghis'), PLAYER) === DEFAULT_CONFIG.recruitCost - 1, 'Genghis: recruits 1 gold cheaper');
+  check(effectsOf(fxOf(as('genghis').factions[PLAYER])).moveFarAp === 1, 'Genghis: long marches 1 action point');
+  check(Math.abs(effectsOf(fxOf(as('caesar').factions[PLAYER])).attackMult - 1.15) < 1e-9, 'Caesar: +15% attack');
+  check(upgradeCost(cap, fxOf(as('qin').factions[PLAYER]))!.mat === Math.ceil(upgradeCost(cap, F([]))!.mat * 0.75), 'Qin: settlements 25% fewer materials');
+  check(fortificationOf(cap, fxOf(as('saladin').factions[PLAYER])) === fortificationOf(cap, F([])) + 2, 'Saladin: +2 defence');
+  const lor = as('lorenzo');
+  const lorFx = effectsOf(fxOf(lor.factions[PLAYER]));
+  check(lorFx.incomePct.gold === 15 && lorFx.capitalGold === 2, 'Lorenzo: +15% gold income and +2 capital gold');
+  check(incomeOf(lor, PLAYER).gold > incomeOf({ ...lor, factions: { ...lor.factions, [PLAYER]: { ...lor.factions[PLAYER], leader: undefined } } }, PLAYER).gold, 'and it shows in the income');
+  check(as('cleopatra').factions[PLAYER].research.length === 0, 'a trait is never in the research list');
+  const caesar = as('caesar');
+  check(fxOf(caesar.factions[PLAYER]) === fxOf(caesar.factions[PLAYER]), 'a faction effect list is one stable array, so the cache holds');
+  const withTech = withResearch(caesar, ['siege_craft']);
+  check(Math.abs(effectsOf(fxOf(withTech.factions[PLAYER])).attackMult - 1.15 * 1.25) < 1e-9, 'a trait and research compound');
+  // An old save has neither the rule nor leaders, and plays exactly as before.
+  const { factionLeaders: _gone, playerLeader: _p, ...oldCfg } = fresh().config;
+  const old = { ...fresh(), config: oldCfg as GameConfig };
+  check(migrateState(old) === old && Object.values(old.factions).every(f => !f.leader), 'an old save passes through untouched, without leaders');
+  check(migrateState({ id: 'v1', nodes: [], edges: [], config: {} }).config.factionLeaders === false, 'a version 1 save migrates without leaders');
 }
 
 section('achievement ids are unique');
@@ -682,6 +742,7 @@ function invariants(s: GameState, where: string) {
     for (const [o, t] of Object.entries(f.ceasefires)) {
       if (s.factions[Number(o)]?.ceasefires[f.id] !== t) { check(false, `${where}: one-sided ceasefire ${f.id}/${o}`); return; }
     }
+    if (s.config.factionLeaders && !LEADER_BY_ID[f.leader ?? '']) { check(false, `${where}: faction ${f.id} has no leader with leaders on`); return; }
     // Research: every id in this game's tree, once, with its prerequisites, and one per choice.
     const tree = techsFor(s.config);
     const seen = new Set<string>();
@@ -776,7 +837,7 @@ section('replay: same seed, same game, byte for byte');
     if (y.pendingEvent) y = processAction(y, { type: 'CHOICE', choiceIndex: 0 });
   }
   check(JSON.stringify(x) === JSON.stringify(y), 'a game serialised mid-way and resumed carries on identically');
-  check(defenceOf(a.nodes[0], []) >= 0, 'sanity');
+  check(defenceOf(a.nodes[0], F([])) >= 0, 'sanity');
 }
 
 console.log('\nOutcomes (victory / defeat / unfinished at turn 60) for the AI standing in for the player:');

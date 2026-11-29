@@ -16,7 +16,8 @@
  * A save made before the expanded tree existed has no `expandedTech` key and so reads as the
  * classic tree, which is what it was started with. Pure: no clock, no dice.
  */
-import type { GameConfig, TechBranch, TerrainType } from './types';
+import { LEADER_BY_ID, LEADER_FX_PREFIX } from './leaders';
+import type { FactionState, GameConfig, TechBranch, TerrainType } from './types';
 
 export type TechTreeId = 'classic' | 'expanded';
 export type BuildingFamily = 'farm' | 'mine' | 'barracks' | 'market' | 'tower';
@@ -430,7 +431,9 @@ function sum(research: readonly string[]): Effects {
     annexDiscount: 0, apBonus: 0,
   };
   for (const id of research) {
-    const fx = own(TECH_BY_ID, id) ? TECH_BY_ID[id].fx : undefined;
+    const fx = id.startsWith(LEADER_FX_PREFIX)
+      ? LEADER_BY_ID[id.slice(LEADER_FX_PREFIX.length)]?.trait.fx
+      : own(TECH_BY_ID, id) ? TECH_BY_ID[id].fx : undefined;
     if (!fx) continue;
     if (fx.attackMult) e.attackMult *= fx.attackMult;
     if (fx.attackAp !== undefined) e.attackAp = Math.min(e.attackAp ?? Infinity, fx.attackAp);
@@ -465,11 +468,43 @@ function sum(research: readonly string[]): Effects {
 
 // Research lists are replaced, never edited, when a technology lands, so the list itself is a
 // sound cache key. The AI reads production thousands of times a turn.
-const cache = new WeakMap<readonly string[], Effects>();
-const NONE: readonly string[] = Object.freeze([]);
+// ---------------------------------------------------------------------------
+// Effect lists: research plus a leader's trait
+// ---------------------------------------------------------------------------
 
-/** What a research list adds up to. The result is shared: never modify it. */
-export function effectsOf(research: readonly string[] = NONE): Effects {
+/**
+ * Everything that changes a faction's numbers: its research, and its leader's trait when the
+ * leaders rule is on. Branded so the compiler refuses a bare research list wherever a number is
+ * computed: a call site that forgot the trait would show the wrong figure, silently. Build one
+ * with `fxOf(faction)`; tests and previews of a hypothetical list use `fxList(ids)`.
+ */
+export type FxList = readonly string[] & { readonly __fxList: true };
+
+const NONE = Object.freeze([]) as unknown as FxList;
+const withLeader = new WeakMap<readonly string[], Map<string, FxList>>();
+
+/** A literal list of research ids (and `leader:` ids) as an effect list. Tests and previews. */
+export const fxList = (ids: readonly string[]): FxList => ids as FxList;
+
+/**
+ * A faction's effect list. Without a leader it is the research array itself, so the effects cache
+ * holds exactly as before. With one, a single combined array per research list and leader, cached,
+ * so it too is a stable key. Neutrals and missing factions share one empty list.
+ */
+export function fxOf(f: Pick<FactionState, 'research' | 'leader'> | undefined | null): FxList {
+  if (!f) return NONE;
+  if (!f.leader) return f.research as unknown as FxList;
+  let m = withLeader.get(f.research);
+  if (!m) { m = new Map(); withLeader.set(f.research, m); }
+  let list = m.get(f.leader);
+  if (!list) { list = Object.freeze([LEADER_FX_PREFIX + f.leader, ...f.research]) as unknown as FxList; m.set(f.leader, list); }
+  return list;
+}
+
+const cache = new WeakMap<readonly string[], Effects>();
+
+/** What an effect list adds up to. The result is shared and frozen. */
+export function effectsOf(research: FxList = NONE): Effects {
   let e = cache.get(research);
   if (!e) {
     e = sum(research);

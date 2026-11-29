@@ -104,6 +104,30 @@ Income was cut when the AI learned to spend it (build log, December 2026): the r
 sharper game rather than being handed a bigger one. Brutal's edge is three rivals, heavier
 garrisons and bold attacks, not money.
 
+**Historical leaders** (`factionLeaders`, on in every preset; `shared/sim/leaders.ts`). Every
+faction is led by a historical figure: the player picks one in the lobby or draws, and rivals draw
+the others from a stream of their own, so a seed's board and dice are the same with leaders on or
+off. A faction takes its leader's realm as its name and its capital's name for its seat (unless
+the map already uses that name), and its leader's trait. Traits are effect data like a
+technology's, summed through the faction's effect list (`fxOf`: research plus trait), and never
+enter the research list. Colours stay with the seat. Off: the original four factions, all alike.
+Saves from before the rule lack the key and play without leaders.
+
+| Leader | Realm, seat | Trait |
+|---|---|---|
+| Elizabeth I | England, London | Sea Dogs: coast +2 gold, markets +1 gold |
+| Genghis Khan | Mongol Empire, Karakorum | Steppe Riders: recruits -1 gold, long marches 1 action |
+| Julius Caesar | Rome, Rome | The Legions: +15% attack, +2 capacity everywhere |
+| Cleopatra VII | Egypt, Alexandria | Gift of the Nile: farms +1 food, capital +4 gold |
+| Qin Shi Huang | Qin, Xianyang | Walls and Measures: +1 defence everywhere, upkeep -15%, levels -25% materials |
+| Lorenzo de' Medici | Florence, Florence | House of Medici: +15% gold income, capital +2 gold |
+| Mansa Musa | Mali, Niani | Wangara Gold: desert +2 gold, mountains +1 gold, capital +2 gold |
+| Saladin | Ayyubids, Cairo | Citadels: +2 defence everywhere |
+
+Balance, 150 seeds per leader as the player (AI standing in), Hard: Random map 25% to 33% against
+29% with leaders off; Heartlands 43% (Mansa Musa, no desert there) to 68% against 69%. Brutal,
+Random: 15% (Qin) to 31% against 21%. Terrain traits make the map a real choice of leader.
+
 Presets (every rule toggle stated explicitly):
 
 | | Rivals | Rival start | Garrison scale | Neutrals | Your bonus | Rules on |
@@ -203,6 +227,28 @@ reshaped, a pending event rebuilt from the current definition. The cloud hook sa
 ---
 
 ## Build log
+
+### Historical leaders (December 2026)
+
+The owner's brief: faction identities, with historical figures and idents. Eight leaders, each
+with a realm, a seat, an epithet, a motto or line tied to their realm, a one-sentence biography,
+a two-letter seal in the faction's colour, and a trait.
+
+- **Effect lists.** A trait has to reach every number research does. Production functions now take
+  a branded `FxList` (research plus the leader's trait, from `fxOf`) rather than a bare research
+  list, so the compiler refused every one of the 37 engine and 17 client call sites until each
+  was given the faction's list: none could silently show a number without the trait.
+- **Setup.** Leaders draw from their own seeded stream (the board and the dice of a seed are the
+  same either way), the player's pick is honoured, no two factions share a leader, and each
+  faction's seat takes its leader's capital's name.
+- **Balance.** First traits measured at 150 seeds per leader: Qin's tower bonus did nothing
+  (almost nobody builds towers) and Lorenzo's leaned on markets, which rarely get built; both
+  were weakest. Elizabeth and Saladin were strongest. Retuned twice toward gold, upkeep and
+  defence everywhere (table in section 4).
+- **Screen.** Lobby: a leader picker (or a draw) with each trait spelled out. Realm tab: the
+  player's leader card, and every rival's leader and trait under its standing. UI check gains a
+  Realm-tab screen. Achievements: win as each leader.
+
 
 ### The run-through: AI, bugs, events and the turn (December 2026)
 
