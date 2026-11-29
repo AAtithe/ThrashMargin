@@ -52,7 +52,7 @@ export interface TechFx {
   perTerritory?: Yield;
   /** Added by the capital. */
   capitalGold?: number;
-  /** Materials added by every settlement at level 4 or above. */
+  /** Materials added by every settlement at level 3 or above. */
   townMat?: number;
   /** Gold per turn for every two territories held. */
   goldPerTwo?: number;
@@ -220,7 +220,7 @@ export const EXPANDED_TECHS: TechDef[] = [
   t({ id: 'seafaring', name: 'Seafaring', branch: 'expansion', tier: 2, prereqs: ['cartography'], gold: 18, mat: 14,
     desc: 'Coast territories give +2 gold and +1 food.', fx: { terrain: { coast: { gold: 2, food: 1 } } } }),
   t({ id: 'code_of_laws', name: 'Code of Laws', branch: 'expansion', tier: 2, prereqs: ['masonry'], gold: 20, mat: 14,
-    desc: 'Your capital gives +2 gold, and settlement levels need a third less population.', fx: { capitalGold: 2, levelPopPct: 33 } }),
+    desc: 'Your capital gives +4 gold, and settlement levels need a third less population.', fx: { capitalGold: 4, levelPopPct: 33 } }),
 
   // Era III: Statecraft. The three choices of one.
   t({ id: 'shock_doctrine', name: 'Shock Doctrine', branch: 'military', tier: 3, prereqs: ['siege_craft'], fork: 'doctrine', gold: 34, mat: 24,
@@ -236,7 +236,7 @@ export const EXPANDED_TECHS: TechDef[] = [
     desc: 'Every market and grand market gives +2 gold, and Trade Routes pays double.', fx: { family: { market: { gold: 2 } }, goldPerTwo: 1 } }),
   shared('granaries', 3, ['irrigation'], 30, 25),
   t({ id: 'banking', name: 'Banking', branch: 'economic', tier: 3, prereqs: ['currency'], gold: 34, mat: 24,
-    desc: '+10% gold income.', fx: { incomePct: { gold: 10 } } }),
+    desc: '+15% gold income.', fx: { incomePct: { gold: 15 } } }),
   shared('fortifications', 3, ['masonry'], 35, 22),
   t({ id: 'roads', name: 'Roads', branch: 'expansion', tier: 3, prereqs: ['masonry', 'cartography'], gold: 28, mat: 20,
     desc: 'A march farther than next door costs 1 action point instead of 2.', fx: { moveFarAp: 1 } }),
@@ -253,7 +253,7 @@ export const EXPANDED_TECHS: TechDef[] = [
     desc: 'Recruits cost 1 gold less, and every territory holds 2 more troops.', fx: { recruitDiscount: 1, capFlat: 2 } }),
   shared('market_dominance', 4, ['banking'], 50, 35),
   t({ id: 'steam_power', name: 'Steam Power', branch: 'economic', tier: 4, prereqs: ['industrialisation', 'roads'], gold: 50, mat: 36,
-    desc: 'Every settlement at level 4 or above gives +2 materials.', fx: { townMat: 2 } }),
+    desc: 'Every settlement at level 3 or above gives +2 materials.', fx: { townMat: 2 } }),
   shared('grand_strategy', 4, ['fortifications', 'roads'], 55, 38),
 
   // Era V: Ascendancy. The capstones: each needs work in the other two branches.

@@ -41,7 +41,7 @@ export function matOf(t: Territory, research: readonly string[]): number {
   let m = t.capital ? CAPITAL_BONUS.mat : 0;
   for (const b of t.buildings) m += (BUILDINGS[b].prod?.mat ?? 0) + e.family[BUILDINGS[b].family].mat;
   m += terrainOf(t.terrain).mat + e.terrain[t.terrain ?? 'plains'].mat + e.perTerritory.mat;
-  if (t.lv >= 4) m += e.townMat;
+  if (t.lv >= 3) m += e.townMat;
   return m;
 }
 

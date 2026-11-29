@@ -43,6 +43,18 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'stronghold_king',   name: 'Stronghold King',   desc: 'Hold 2 strongholds at once.',                check: s => owned(s).filter(n => n.stronghold).length >= 2 },
   { id: 'hotseat_winner',    name: 'Champion',          desc: 'Win a hot seat game as Player 1.',           check: s => won(s) && s.config.hotseat },
   { id: 'adventurer',        name: 'Adventurer',        desc: 'Win on a random map.',                       check: s => won(s) && s.config.mapId === 'random' },
+  // One per option of each choice of one on the expanded tree: a reason to play the next game differently.
+  ...(([
+    ['crown', 'Crowned', 'monarchy', 'Win as a Monarchy.'],
+    ['senate', 'Senate and People', 'republic', 'Win as a Republic.'],
+    ['league', 'Free League', 'federation', 'Win as a Federation.'],
+    ['breadbasket', 'Breadbasket', 'agrarian_reform', 'Win after Agrarian Reform.'],
+    ['forge', 'The Forge', 'heavy_industry', 'Win after Heavy Industry.'],
+    ['guildhall', 'Guildhall', 'mercantilism', 'Win after Mercantilism.'],
+    ['shock', 'Shock and Awe', 'shock_doctrine', 'Win under Shock Doctrine.'],
+    ['iron_wall', 'Iron Wall', 'defence_in_depth', 'Win under Defence in Depth.'],
+  ] as const).map(([id, name, tech, desc]) => ({ id, name, desc, check: (s: GameState) => won(s) && me(s).research.includes(tech) }))),
+  { id: 'unlettered',        name: 'Unlettered',        desc: 'Win with the tech tree on, having researched nothing.', check: s => won(s) && s.config.enableTechTree && me(s).research.length === 0 },
   { id: 'no_starve',         name: 'Well Fed',          desc: 'Win without a single troop starving.',      check: s => won(s) && me(s).stats.starved === 0 },
 ];
 
