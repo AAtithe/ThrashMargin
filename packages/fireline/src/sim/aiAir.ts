@@ -3,6 +3,7 @@ import { refundGoods } from './industry';
 import { airRoleOf, airRoom, ammoMax, isAir, parkAircraft } from './air';
 import { isShip } from './naval';
 import { OUTMATCH_RESEARCH, outmatched } from './aiStrength';
+import { lateGame } from './aiTiers';
 import { canQueue, doAttack, doMove, doQueue, doSell } from './commands';
 import { canRide, doBoard, doUnload, isStill } from './transport';
 import { buildingCentre, dist, distToBuilding } from './grid';
@@ -304,7 +305,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
     // 2026-11-25: no new research while outmatched in the field (aiStrength.ts): the credits go on the
     // army. The Fortification line is the exception: it answers shelling, which a side behind needs most.
     if (!p.research && count('researchlab') > 0 && !crisis && ore >= PACED_ORE_FLOOR) {
-      const behind = outmatched(s, owner, OUTMATCH_RESEARCH);
+      // 2026-11-29: not in the late game (aiTiers.ts lateGame): there, falling behind in research is the larger risk.
+      const behind = outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
       const fort = /* round7:fortification */ fortificationNext(s, owner, diff);
       const next = fort ?? (behind ? null : nextResearch(s, owner, t.research.paced, true));
       const pos = next && UPGRADE_LINE[next];

@@ -35,7 +35,7 @@ import type { AiMemory, AiMode, Building, GameState, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionOf, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { sitesPlan } from './aiSites';
-import { tiersPlan } from './aiTiers';
+import { LATE_HEAVY, LATE_TECH, lateGame, tiersPlan } from './aiTiers';
 import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
 import { crewNeed, crewWanted, housed, territoryOn } from './territory';
 import { CREW } from './rules';
@@ -53,7 +53,7 @@ import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
 // round7:structures end.
 // round7:adaptive begin. The adaptive commander (fireline-round7-adaptive.md): every hook returns its input unchanged when off.
-import { openingGuard, openingOf } from './aiOpening';
+import { openingGuard, openingOf, roadKind, roadPoint, roadSide } from './aiOpening';
 import { WAVE_PATIENCE, armourThreat, bracing, counterPunch, holdWave, outmatched, sampleFoe } from './aiStrength';
 import { upkeepAllows } from './upkeep';
 import { holdOn } from './victory';
@@ -230,6 +230,12 @@ export function runAi(s: GameState, owner: Owner): void {
   // whatever comes in range, through the engine's own targeting.
   if (missionMode(s, owner) === 'passive') return;
   const hook = hooks[owner];
+  // The fortified-road test side (aiOpening.ts, harness only): a ready turret goes on its road.
+  const ready = openingOf(owner) ? readyStructure(s, owner) : null;
+  if (roadKind(owner, ready)) {
+    const spot = findSpotNear(s, owner, ready!, roadPoint(s, owner));
+    if (spot) doPlace(s, owner, ready!, spot.x, spot.y);
+  }
   if (hook) hook(s, owner);
   else commander(s, owner);
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
@@ -327,7 +333,7 @@ function commander(s: GameState, owner: Owner): void {
   let saving = false;
   const ready = readyStructure(s, owner);
   if (ready) {
-    const spot = ready === 'wall' ? wallSpot(s, owner, home, enemyHome) : (expansionSpot(s, owner, ready, enemyHome) ?? findSpot(s, owner, ready, home, enemyHome));
+    const spot = ready === 'wall' ? wallSpot(s, owner, home, enemyHome) : (expansionSpot(s, owner, ready, enemyHome) ?? findSpot(s, owner, ready, home, enemyHome) ?? widerSpot(s, owner, ready, home, enemyHome));
     if (spot) doPlace(s, owner, ready, spot.x, spot.y);
     else doCancel(s, owner, 'building', ready);
   } else if (p.queues.building.length === 0 && mine.some(b => b.kind === 'hq' || b.kind === 'fieldyard') && !(adv && pacedResearch(s) && oreLeft(s) <= 0)) {
@@ -470,9 +476,17 @@ function commander(s: GameState, owner: Owner): void {
     const armedHome = units.filter(u => unitSpecOf(s, u).weapon && u.kind !== 'hauler' && !isShip(u)).length;
     const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
     // 2026-11-25: and never while outmatched in the field (aiStrength.ts): the army comes first.
-    pacedHold = armedHome >= PACED_HOLD_ARMY && !threat && !outmatched(s, owner);
+    // The fortified-road test side (aiOpening.ts) holds its army at home on purpose, so never banks.
+    pacedHold = armedHome >= PACED_HOLD_ARMY && !threat && !outmatched(s, owner) && !roadSide(owner);
   }
   if (pacedHold) saving = true;
+  // 2026-11-29: the late game (aiTiers.ts lateGame): a tier structure under way is paid for before
+  // more line units, unless the enemy is at the gates. Measured: the Prototype Works otherwise stood
+  // in the queue for six minutes while every credit went on tanks, and tier four never came.
+  if (adv && !saving && lateGame(s, owner) && p.queues.building.some(q => LATE_TECH.includes(q.kind as BuildingKind))) {
+    const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
+    if (!threat) saving = true;
+  }
   // round6:A begin. Two armies (fireline-round6-design.md): A may change the unit choices from here
   // to "round6:A end" (and the lists in advancedUnits and nextStructure) by the side's army;
   // Meridian's choices stay exactly as they are.
@@ -1335,6 +1349,39 @@ function findSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, enem
   return findSpotNear(s, owner, kind, focus);
 }
 
+/**
+ * 2026-11-29: where a finished structure goes when findSpot's ground round its focus is full. By
+ * twenty minutes a base's twelve tiles round the Command Yard are taken, and the structure was
+ * cancelled and queued again for ever: in a held battle the Prototype Works was finished and
+ * cancelled every 25 seconds from minute 20 to 30, so tier three's vehicles and all of tiers four
+ * and five never came. Tries behind the base, then to either side, then beside each other
+ * structure it owns (nearest the yard first). Never a wall, a turret or a strategic structure,
+ * whose places are chosen for a reason: those still give way when there is no room.
+ */
+function widerSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, enemyHome: Pt): Pt | null {
+  if (kind === 'wall' || kind === 'turret' || kind === 'rocketturret' || kind === 'shipyard' || kind === 'depot' || strategicFocus(s, owner, kind, home, enemyHome)) return null;
+  const d = dist(home.x, home.y, enemyHome.x, enemyHome.y) || 1;
+  const ux = (enemyHome.x - home.x) / d;
+  const uy = (enemyHome.y - home.y) / d;
+  const focuses: Pt[] = [
+    { x: home.x - ux * 12, y: home.y - uy * 12 },
+    { x: home.x - uy * 14, y: home.y + ux * 14 },
+    { x: home.x + uy * 14, y: home.y - ux * 14 },
+  ];
+  const own = s.buildings
+    .filter(b => b.owner === owner && isStructure(b) && b.hp > 0)
+    .map(b => buildingCentre(b))
+    .sort((a, b) => dist(a.x, a.y, home.x, home.y) - dist(b.x, b.y, home.x, home.y) || a.x - b.x || a.y - b.y);
+  for (const c of own) if (dist(c.x, c.y, home.x, home.y) > 8) focuses.push(c);
+  for (const f of focuses) {
+    const x = Math.max(1, Math.min(s.mapW - 2, f.x));
+    const y = Math.max(1, Math.min(s.mapH - 2, f.y));
+    const spot = findSpotNear(s, owner, kind, { x, y });
+    if (spot) return spot;
+  }
+  return null;
+}
+
 /** The legal spot for a structure nearest a focus point, keeping a one-tile lane free all round. */
 function findSpotNear(s: GameState, owner: Owner, kind: BuildingKind, focus: Pt): Pt | null {
   const spec = buildingSpec(s, owner, kind);
@@ -1453,6 +1500,8 @@ function advancedUnits(
     if (armourFirst) for (const e of vehicles) e[1] = e[0] === 'tank' ? 8 : e[0] === 'bastion' ? 1 : 0.2;
     // Round 6, workstream A: Ashen's Raider Bikes against armour and haulers.
     if (army === 'ashen') vehicles.push(['raider', infantryHeavy ? 0.6 : armourHeavy ? 2 : 1.4]);
+    // 2026-11-29: the late game (aiTiers.ts): the heavy vehicles join the main mix once unlocked.
+    if (lateGame(s, owner)) for (const e of LATE_HEAVY) vehicles.push([e[0], e[1]]);
     // round7:adaptive begin. The weights answer what it has seen (aiAdapt.ts); unchanged when off.
     let kind = weighted(s, owner, adaptMix(s, owner, characterMix(s, owner, vehicles), 'vehicle'), roll) ?? 'tank';
     // round7:adaptive end.

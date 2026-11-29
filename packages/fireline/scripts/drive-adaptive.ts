@@ -46,7 +46,7 @@ import {
   summarise,
 } from '../src/sim/aiAdapt';
 import { canQueue, doMove, doQueue } from '../src/sim/commands';
-import { OPENINGS, OPENING_SPECS, openingOf, setOpening } from '../src/sim/aiOpening';
+import { OPENINGS, OPENING_SPECS, ROAD_OUT, openingOf, roadDefences, roadPoint, roadSide, setOpening } from '../src/sim/aiOpening';
 import { occupancy, passable } from '../src/sim/grid';
 import { createMissionState } from '../src/sim/mission';
 import { missionContext, newCampaign } from '../src/campaign/progression';
@@ -434,12 +434,14 @@ function counterBattles(ok: Ok): void {
 // ---- The scripted-opening test (aiOpening.ts; scripts/ai-ladder.ts --opening-card) ----------------
 
 function openings(ok: Ok): void {
-  ok(OPENINGS.every(o => openingOf(0) === null && OPENING_SPECS[o].vehicle.length > 0), 'no side has an opening unless a script sets one');
+  ok(OPENINGS.every(o => openingOf(0) === null && (OPENING_SPECS[o].vehicle.length > 0 || !!OPENING_SPECS[o].road)), 'no side has an opening unless a script sets one');
   // Crews walk out of a fallen or sold structure as riflemen, so a rifleman may stand on any side.
   const crew: UnitKind[] = ['rifleman'];
   const support: UnitKind[] = ['hauler', 'medic', 'repairtruck', 'basetruck'];
   for (const o of OPENINGS) {
     const spec = OPENING_SPECS[o];
+    // The fortified road fields the commander's own army: checked on its own below.
+    if (spec.road) continue;
     const plan = [...spec.vehicle, ...spec.infantry].map(([k]) => k);
     setOpening(0, o);
     setAdaptiveOverride(0, false);
@@ -471,6 +473,34 @@ function openings(ok: Ok): void {
     }
   }
   ok(openingOf(0) === null, 'the opening is cleared after the battle');
+
+  // The fortified road (2026-11-29): defences on the direct road, the army held at home, its own mix.
+  const road = OPENING_SPECS.road.road!;
+  setOpening(1, 'road');
+  setAdaptiveOverride(1, false);
+  try {
+    let s = newBattle('opening-road', 'hard', { map: 'plains', tech: 'advanced', research: 'lines', pace: 'long' });
+    s.autopilotDifficulty = 'normal';
+    let sent = false;
+    const kinds = new Set<UnitKind>();
+    while (s.winner === null && s.tick < 12000) {
+      s = processAction(s, { type: 'tick', n: 50 });
+      if (s.ai[1].wave > 0) sent = true;
+      for (const u of s.units) if (u.owner === 1) kinds.add(u.kind);
+    }
+    ok(roadSide(1) && !roadSide(0), 'the fortified road: only the side given it');
+    ok(roadDefences(s, 1) >= 8, `the fortified road: by twenty minutes at least eight defences guard the road (${roadDefences(s, 1)})`);
+    const at = roadPoint(s, 1);
+    const home = startOf(s, 1);
+    const foe = startOf(s, 0);
+    const toward = (at.x - home.x) * (foe.x - home.x) + (at.y - home.y) * (foe.y - home.y);
+    ok(toward > 0 && Math.hypot(at.x - home.x - 1.5, at.y - home.y - 1.5) <= ROAD_OUT + 0.01, 'the fortified road: the road point lies toward the enemy');
+    ok(!sent && s.tick < road.holdUntil, `the fortified road: no wave goes out before ${road.holdUntil / 600} minutes`);
+    ok(kinds.size >= 5, `the fortified road: it fields the commander's own mix (${kinds.size} kinds)`);
+  } finally {
+    setOpening(1, null);
+    setAdaptiveOverride(1, null);
+  }
 }
 
 // ---- Plans -------------------------------------------------------------------------------------------

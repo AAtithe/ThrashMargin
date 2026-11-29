@@ -160,7 +160,7 @@ function tuningOf(s: GameState, owner: Owner): AdaptTuning {
 }
 
 function blank(): AdaptMemory {
-  return { at: -ADAPT_SAMPLE, seen: [], sites: [], lean: ADAPT_CLASSES.map(() => 0), plan: 'direct', planAt: 0, flank: null, breaks: [], phase: 0, waveAt: [0, 0], told: '', lane: null, lanes: [] };
+  return { at: -ADAPT_SAMPLE, seen: [], sites: [], lean: ADAPT_CLASSES.map(() => 0), plan: 'direct', planAt: 0, flank: null, breaks: [], phase: 0, waveAt: [0, 0], told: '', lane: null, lanes: [], laneAim: null };
 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -190,8 +190,9 @@ function memoryOf(s: GameState, owner: Owner): AdaptMemory {
     m.waveAt.length === 2 &&
     m.waveAt.every(num) &&
     typeof m.told === 'string' &&
-    (m.lane === undefined || m.lane === null || (Array.isArray(m.lane) && m.lane.length === 4 && m.lane.every(num))) &&
-    (m.lanes === undefined || (Array.isArray(m.lanes) && m.lanes.length <= 4 && m.lanes.every(v => v === -1 || v === 0 || v === 1)));
+    (m.lane === undefined || m.lane === null || (Array.isArray(m.lane) && (m.lane.length === 4 || m.lane.length === 5) && m.lane.every(num))) &&
+    (m.lanes === undefined || (Array.isArray(m.lanes) && m.lanes.length <= 4 && m.lanes.every(v => v === -1 || v === 0 || v === 1))) &&
+    (m.laneAim === undefined || m.laneAim === null || (Array.isArray(m.laneAim) && m.laneAim.length === 3 && m.laneAim.every(num)));
   if (sound) return m as AdaptMemory;
   const fresh = blank();
   s.ai[owner].adapt = fresh;
@@ -602,6 +603,8 @@ const LANE_SALT = 0x4c414e45; // "LANE"
 const TIMING_SALT = 0x54494d45; // "TIME"
 /** Credits' worth added to a lane for each recent break near its way in. */
 export const LANE_BREAK_COST = 1800;
+/** Ticks between two looks at the lane for a wave not yet formed (half a minute). */
+const LANE_RETHINK = 300;
 /** A flank lane is longer: it must save more than this much defence (about a turret and a half) to be taken. */
 export const LANE_SIDE_COST = 900;
 /** The seeded draw: up to this many credits added to each lane. */
@@ -646,26 +649,56 @@ function sidePoint(
   return spot && reach[tileAt(s, Math.floor(spot.x), Math.floor(spot.y))] ? spot : null;
 }
 
-/** What a lane would cost the wave: the defences covering its way in, its recent breaks, the draw. */
+/** The worth of enemy defences whose reach (plus LANE_COVER) touches the segment a..b, or the point a when b is absent. */
+function coverOf(s: GameState, owner: Owner, a: { x: number; y: number }, b: { x: number; y: number } = a): number {
+  let cost = 0;
+  for (const d of s.buildings) {
+    if (d.hp <= 0 || !isEnemy(s, owner, d.owner) || !isDefence(d.kind)) continue;
+    const spec = buildingSpecOf(s, d);
+    const reachOf = (spec as { weapon?: { range: number } }).weapon?.range ?? 5;
+    if (toSegment(buildingCentre(d), a, b) <= reachOf + LANE_COVER) cost += spec.cost;
+  }
+  return cost;
+}
+
+/** Credits of cover that weigh as much as a tile of walking, when a lane picks what to hit. */
+const AIM_COVER_PER_TILE = 60;
+
+/**
+ * What a wave coming from `from` would go for: the enemy structure (not a defence, not a wall) that is
+ * nearest once the defences covering it are counted as extra distance. Lanes converge on the enemy
+ * base, so scoring every lane against the enemy yard made every lane meet the same turrets: a wave
+ * off to one side aims at the side of the base the turrets do not cover. Null with nothing to hit.
+ */
+export function laneAim(s: GameState, owner: Owner, from: { x: number; y: number }): { x: number; y: number; id: number } | null {
+  let best: { x: number; y: number; id: number } | null = null;
+  let bestScore = Infinity;
+  for (const b of s.buildings) {
+    if (b.hp <= 0 || !isEnemy(s, owner, b.owner) || isDefence(b.kind) || (BUILDINGS as Record<string, { wall?: true }>)[b.kind]?.wall) continue;
+    const c = buildingCentre(b);
+    const score = dist(from.x, from.y, c.x, c.y) + coverOf(s, owner, c) / AIM_COVER_PER_TILE;
+    if (score < bestScore || (score === bestScore && best && b.id < best.id)) {
+      bestScore = score;
+      best = { x: c.x, y: c.y, id: b.id };
+    }
+  }
+  return best;
+}
+
+/** What a lane would cost the wave: the defences covering its way in (from its staging point to `to`), its recent breaks, the draw. */
 export function laneCost(
   s: GameState,
   owner: Owner,
   mem: AdaptMemory,
   lane: number,
   from: { x: number; y: number },
-  enemyHome: { x: number; y: number },
+  to: { x: number; y: number },
   draw: number,
 ): number {
-  let cost = lane === 0 ? 0 : LANE_SIDE_COST;
-  for (const b of s.buildings) {
-    if (b.hp <= 0 || !isEnemy(s, owner, b.owner) || !isDefence(b.kind)) continue;
-    const spec = buildingSpecOf(s, b);
-    const reachOf = (spec as { weapon?: { range: number } }).weapon?.range ?? 5;
-    if (toSegment(buildingCentre(b), from, enemyHome) <= reachOf + LANE_COVER) cost += spec.cost;
-  }
+  let cost = (lane === 0 ? 0 : LANE_SIDE_COST) + coverOf(s, owner, from, to);
   for (const br of mem.breaks) {
     if (s.tick - br[2] > BREAK_MEMORY) continue;
-    if (toSegment({ x: br[0], y: br[1] }, from, enemyHome) <= LANE_BREAK_NEAR) cost += LANE_BREAK_COST;
+    if (toSegment({ x: br[0], y: br[1] }, from, to) <= LANE_BREAK_NEAR) cost += LANE_BREAK_COST;
   }
   return cost + draw * LANE_NOISE;
 }
@@ -683,7 +716,11 @@ function laneStage(
   if (ai.wavePhase === 2) return mem.lane ? { x: mem.lane[2], y: mem.lane[3] } : stage;
   // The wave this serves: the next one while none is forming, the one gathering otherwise.
   const serves = ai.wavePhase === 0 ? ai.wave + 1 : ai.wave;
-  if (mem.lane && mem.lane[0] === serves) return mem.lane[1] === 0 ? stage : { x: mem.lane[2], y: mem.lane[3] };
+  // Kept while the wave gathers; until it forms, looked at again every LANE_RETHINK ticks, since the
+  // next wave may be minutes away and the defences it would meet are still being built.
+  const kept = mem.lane && mem.lane[0] === serves && (ai.wavePhase === 1 || s.tick - (mem.lane[4] ?? s.tick) < LANE_RETHINK);
+  if (kept) return mem.lane![1] === 0 ? stage : { x: mem.lane![2], y: mem.lane![3] };
+  const again = !!mem.lane && mem.lane[0] === serves;
   const occ = occupancy(s);
   const reach = walkFrom(s, occ, stage);
   const options: { lane: number; at: { x: number; y: number } }[] = [{ lane: 0, at: stage }];
@@ -692,18 +729,25 @@ function laneStage(
     if (at) options.push({ lane: k, at });
   }
   let best = options[0];
+  let bestAim: { x: number; y: number; id: number } | null = null;
   let bestCost = Infinity;
   for (const o of options) {
-    const c = laneCost(s, owner, mem, o.lane, o.at, enemyHome, waveDraw(s, owner, serves * 3 + o.lane + 1, LANE_SALT));
+    const aim = laneAim(s, owner, o.at);
+    const c = laneCost(s, owner, mem, o.lane, o.at, aim ?? enemyHome, waveDraw(s, owner, serves * 3 + o.lane + 1, LANE_SALT));
     if (c < bestCost) {
       bestCost = c;
       best = o;
+      bestAim = aim;
     }
   }
-  const lanes = [...(mem.lanes ?? []), best.lane].slice(-4);
-  const prev = mem.lanes?.length ? mem.lanes[mem.lanes.length - 1] : 0;
-  const after = put(s, owner, { lane: [serves, best.lane, best.at.x, best.at.y], lanes });
-  if (best.lane !== prev) tellLane(s, owner, after, best.at);
+  // A second look for the same wave replaces its entry in the history rather than adding one.
+  const history = again ? (mem.lanes ?? []).slice(0, -1) : mem.lanes ?? [];
+  const lanes = [...history, best.lane].slice(-4);
+  const prev = history.length ? history[history.length - 1] : 0;
+  // A flank lane goes for what it was chosen to hit; the direct lane keeps the ordinary choice.
+  const laneAimAt: [number, number, number] | null = best.lane !== 0 && bestAim ? [bestAim.x, bestAim.y, bestAim.id] : null;
+  const after = put(s, owner, { lane: [serves, best.lane, best.at.x, best.at.y, s.tick], lanes, laneAim: laneAimAt });
+  if (best.lane !== prev && !(again && mem.lane![1] === best.lane)) tellLane(s, owner, after, best.at);
   return best.lane === 0 ? stage : best.at;
 }
 
@@ -828,7 +872,14 @@ function walkFrom(s: GameState, occ: Int32Array, p: { x: number; y: number }): U
 export function adaptTarget(s: GameState, owner: Owner, fallback: { x: number; y: number }, from: { x: number; y: number }): { x: number; y: number } {
   if (!adaptiveOn(s, owner) || !parts.plans) return fallback;
   const mem = memoryOf(s, owner);
-  if (mem.plan !== 'raid' && mem.plan !== 'expand') return fallback;
+  if (mem.plan !== 'raid' && mem.plan !== 'expand') {
+    // 2026-11-29: a wave sent down a flank lane goes for the structure that lane was chosen to hit,
+    // while it stands; then the ordinary choice.
+    const aim = mem.laneAim;
+    const ai = s.ai[owner];
+    if (aim && mem.lane && mem.lane[1] !== 0 && mem.lane[0] === ai.wave && s.buildings.some(b => b.id === aim[2] && b.hp > 0)) return { x: aim[0], y: aim[1] };
+    return fallback;
+  }
   const list = mem.plan === 'expand' ? summarise(s, owner, mem).expansions : mem.sites.filter(r => r.k === 'refinery' || r.k === 'fieldyard');
   let best: { x: number; y: number } | null = null;
   let bestD = Infinity;

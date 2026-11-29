@@ -170,6 +170,7 @@ if (args.includes('--near-check')) setNearCheck(true);
 const DEEP_SECTIONS = new Set([
   'Variety: whole computer battles',
   'High tiers: whole computer battles',
+  'High tiers: the late game in a held battle',
   'Bigger battles: whole battles of three and four sides',
   'Larger maps: whole battles',
   'Size: quick is today',

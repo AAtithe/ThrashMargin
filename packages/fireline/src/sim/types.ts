@@ -596,12 +596,15 @@ export interface AdaptMemory {
   /** The last change it let side 0 read in the log, so the same news is never repeated. */
   told: string;
   /**
-   * 2026-11-29, approach lanes: the lane chosen for a wave: [wave it serves, lane (-1, 0 or 1), x, y].
+   * 2026-11-29, approach lanes: the lane chosen for a wave: [wave it serves, lane (-1, 0 or 1), x, y,
+   * tick chosen (absent in the first build of lanes)].
    * Absent in older saves (read as none).
    */
-  lane?: [number, number, number, number] | null;
+  lane?: [number, number, number, number, number?] | null;
   /** The lanes of its recent waves, oldest first, at most four. Absent in older saves. */
   lanes?: number[];
+  /** What a flank lane's wave goes for: [x, y, structure id]; null for the direct lane. Absent in older saves. */
+  laneAim?: [number, number, number] | null;
 }
 // round7:adaptive end.
 
