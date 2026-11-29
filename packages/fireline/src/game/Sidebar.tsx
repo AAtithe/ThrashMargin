@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { upkeepDue, upkeepOn } from '../sim/upkeep';
 import { seasonAt, seasonLeft, seasonsOn } from '../sim/seasons';
 import { holdOn, holdTarget, teamScore, teamSites } from '../sim/victory';
-import { citiesFullProblem, cityCounts, cityLevel, citiesOf, districtCap, districtsOf, grandOn } from '../sim/cities';
+import { citiesFullProblem, cityCounts, cityLevel, citiesOf, districtCap, districtsOf, grandOn, sitesFor } from '../sim/cities';
+import { constructionOn, sitesOf } from '../sim/construction';
 import { SIDE_NAMES as POWER_NAMES } from '../sim/rules';
 import { enemiesOf, isAlly } from '../sim/sides';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
@@ -1964,7 +1965,9 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
   const ours = byTeam.get(0) ?? 0;
   const offers = state.grand?.offers?.length ?? 0;
   const dom = state.grand?.dominion;
-  const districts = citiesOf(state, 0).reduce((a, c) => ({ used: a.used + districtsOf(state, c).length, cap: a.cap + districtCap(cityLevel(c.pop!)) }), { used: 0, cap: 0 });
+  const sites = sitesOf(state, 0);
+  const crew = sites.reduce((n, b) => n + b.crew, 0);
+  const districts = citiesOf(state, 0).reduce((a, c) => ({ used: a.used + districtsOf(state, c).length + sitesFor(state, c), cap: a.cap + districtCap(cityLevel(c.pop!)) }), { used: 0, cap: 0 });
   return (
     <div className="fl-d-gauge" id="fl-grand-gauge" data-testid="grand-gauge" title={`Dominion: hold ${g.dominionShare}% of the cities and towns for ${g.dominionMinutes} minutes.`}>
       <span className="fl-d-gauge-label">
@@ -1993,6 +1996,15 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
         </span>
         <span>{districts.used >= districts.cap ? 'cities full' : `${districts.cap - districts.used} free`}</span>
       </span>
+      {/* Construction by workers (construction.ts): sites going up and the workers on them. */}
+      {constructionOn(state) && sites.length > 0 && (
+        <span className="fl-d-goods" id="fl-grand-sites" data-testid="grand-sites" title="Free workers from your cities build each site, up to four a site, oldest site first. Quarters house more workers.">
+          <span>
+            Building <span className="fl-d-goods-n">{sites.length}</span>
+          </span>
+          <span>{crew ? `${crew} workers on site` : 'no free workers'}</span>
+        </span>
+      )}
       {onOpen && (
         <button type="button" className="fl-d-btn" id="fl-grand-open" data-testid="grand-open" onClick={onOpen}>
           Cities, diplomacy, trade

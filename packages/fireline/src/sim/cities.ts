@@ -85,6 +85,17 @@ export function districtsOf(s: GameState, city: Building): Building[] {
   });
 }
 
+/** District structures going up for this city (construction.ts sites): they hold their place in it. */
+export function sitesFor(s: GameState, city: Building): number {
+  let n = 0;
+  for (const b of s.grand?.builds ?? []) {
+    if (b.owner !== city.owner || !isDistrict(b.kind)) continue;
+    const spec = BUILDINGS[b.kind];
+    if (nearestCity(s, city.owner, b.x + spec.w / 2, b.y + spec.h / 2) === city) n++;
+  }
+  return n;
+}
+
 /** Why a district structure may not go here for this city's size, or null. Grand War only. */
 export function districtProblem(s: GameState, owner: Owner, kind: BuildingKind, x: number, y: number): string | null {
   if (!grandOn(s) || !isDistrict(kind)) return null;
@@ -93,7 +104,7 @@ export function districtProblem(s: GameState, owner: Owner, kind: BuildingKind, 
   if (!city) return null;
   const cap = districtCap(cityLevel(city.pop!));
   const level = cityLevel(city.pop!);
-  if (districtsOf(s, city).length >= cap)
+  if (districtsOf(s, city).length + sitesFor(s, city) >= cap)
     return level < 5
       ? `City full: a level ${level} city holds ${cap} buildings that need workers. Build Quarters to grow it to level ${level + 1}, or found a new city.`
       : `City full: it holds ${cap} buildings that need workers. Found a new city with a Forward Base Truck.`;

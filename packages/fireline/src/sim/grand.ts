@@ -445,6 +445,6 @@ export function migrateGrand(raw: unknown, s: GameState): GameState['grand'] | n
       : null;
   // The diplomacy fields are copied as they are and checked by migrateDiplomacy (grandDiplomacy.ts).
   const out: NonNullable<GameState['grand']> = { dominion };
-  for (const k of ['stance', 'ends', 'trust', 'cool', 'temper', 'offers', 'routes', 'met'] as const) if (r[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(r[k]));
+  for (const k of ['stance', 'ends', 'trust', 'cool', 'temper', 'offers', 'routes', 'met', 'builds'] as const) if (r[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(r[k]));
   return out;
 }

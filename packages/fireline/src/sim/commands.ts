@@ -1,4 +1,5 @@
 import { citiesFullProblem, districtProblem, isCity } from './cities';
+import { constructionOn, laySite } from './construction';
 import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
@@ -41,7 +42,7 @@ import {
 } from './state';
 import type { Building, GameState, QueueItem, QueuedOrder, Stance, Unit } from './types';
 import { goodsPart, hasGoods, oreInReach, payGoods, refundGoods, type Goods } from './industry';
-import { buildingSpec, buildingSpecOf, unitSpecOf } from './specs';
+import { buildingSpec, buildingSpecOf, kindSpec, unitSpecOf } from './specs';
 // round5:D. Tier three: the Stealth Tank is targetable only when seen (fireline-round5-design.md).
 import { stealthSeen } from './sites';
 import { highTierQueueable } from './hightiers';
@@ -247,7 +248,21 @@ export function canPlace(s: GameState, owner: Owner, kind: BuildingKind, x: numb
 }
 
 export function doPlace(s: GameState, owner: Owner, kind: BuildingKind, x: number, y: number): void {
-  s.players[owner].queues.building.shift();
+  const [item] = s.players[owner].queues.building.splice(0, 1);
+  // Grand War, construction by workers (construction.ts): a site is laid, and workers build the structure.
+  if (constructionOn(s)) {
+    const full = kindSpec(s, owner, kind).buildTicks;
+    const paid = { credits: costFor(s, owner, kind) + (item?.extra ?? 0), alloys: item?.alloys, fuel: item?.fuel };
+    laySite(s, owner, kind, x, y, full, paid);
+    if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name}: building site laid. Free workers will build it.`, 'info');
+    return;
+  }
+  finishPlace(s, owner, kind, x, y);
+  if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name} placed.`, 'good');
+}
+
+/** A structure stands: placed whole, or a construction site finished (construction.ts). */
+export function finishPlace(s: GameState, owner: Owner, kind: BuildingKind, x: number, y: number): void {
   const b = addBuilding(s, owner, kind, x, y);
   s.players[owner].stats.built++;
   if (kind === 'refinery') {
@@ -257,7 +272,6 @@ export function doPlace(s: GameState, owner: Owner, kind: BuildingKind, x: numbe
     upgradeNewUnit(s, h);
   }
   syncSkirmishPowers(s);
-  if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name} placed.`, 'good');
 }
 
 export function canSell(s: GameState, owner: Owner, id: number): boolean {

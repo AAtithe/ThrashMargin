@@ -183,6 +183,7 @@ build log entry here. Balance-affecting phases also run `ladder:fire` at 150 see
 - [x] G4b In-battle panels: cities, diplomacy, trade, dominion gauge (tokens in both modes, kit controls)
 - [x] G4c Guided first ten minutes, `fireline-grand` tour driver, `npm run tours`, `check:ui`, `check:loading`
 - [x] G5 Computer grand strategy; Frontier measured at 150 and 60-war rows; larger presets smoke-measured; `check:deep`; final log (open items below)
+- [x] Construction by workers: sites, crews, the art of a structure going up, the panel and gauge, the tour, saves, the computer (2026-11-29)
 
 ---
 
@@ -578,3 +579,65 @@ would. Every finding below is now a test in `drive-grand.ts` ("Grand War audit" 
 
 **Checks.** `npm run check`: all passed (Fireline 352,526). Grand War rule sections 231 assertions, whole
 wars 15, none failed. Tours fireline, fireline-touch and fireline-grand: ok. `check:ui -- fireline`: 32 of 32.
+
+### 2026-11-29: construction by workers (asked for in play: "construct buildings with workers and see construction")
+
+**The rule** (`src/sim/construction.ts`, setting `construction` in `GrandOptions`, on in all three presets). The
+Command Yard now prepares only a structure's materials, a quarter of its build time
+(`CONSTRUCTION_PREP_SHARE`). Placing it lays a building site; workers build the rest on the spot. A site
+takes up to four workers (`SITE_MAX_CREW`), and a full crew builds it in the rest of the usual time; two
+take twice as long, one four times. Workers are each city's two builders (`CITY_BUILDERS`) plus the free
+workers (housed and crewing nothing, `territory.ts`), shared among sites oldest first. An enemy unit within
+four tiles stops the work. A site can be called off from the war's panel for a full refund.
+
+**Decisions, and why.**
+- Sites are kept apart from the structures, in `s.grand.builds`. A half-built Refinery must not take ore, a
+  half-built Generator must not count as power and a half-built War Factory must not unlock tanks. Keeping
+  them apart means none of those systems had to learn the difference. Sites block their ground (`occupancy`,
+  `grid.ts`), count against a city's districts (`sitesFor`, `cities.ts`) and count in the computer's plans
+  (`countBuildings`, `state.ts`, which now includes them), so the computer never lays a second of something
+  going up. `hasBuilding`, which decides unlocks, still counts only what stands.
+- Each city keeps two builders. Without them, a side whose workers all crew structures could never build the
+  Quarters that would house more workers. That is a deadlock, and the harness stages it.
+- A full crew matches the old time. The first cut used a standard crew of two. The computer then stood 60 to 66
+  structures by minute 25 against 45 to 49 without construction, so the rule had made building faster, which
+  was not the aim. At four the totals match: 125 and 141 against 141 and 141 over two seeds. Construction makes
+  building visible and makes workers matter. It does not speed the game up.
+- A Grand War saved before this setting keeps placing structures whole: an absent `construction` reads as
+  off. A non-boolean value takes the preset's.
+
+**What the player sees.** Each site has a dug pad pegged out in the side's colour. The structure rises
+inside a scaffold as the work goes (`drawBuilding`'s existing `rise` clip). One hard-hatted figure stands on
+the rising edge for each worker. A progress bar runs along the bottom, with a label underneath: "4 at work"
+or "no workers". Rivals' sites show only where they are in sight. The war's panel lists every site with its
+percentage, its workers, the reason a site is idle ("enemy close by", "no free workers") and Call off. The
+sidebar gauge has a Building line, and the Districts line counts sites. How to Play and the lobby cards say
+it.
+
+**Found by driving it.** The guided run marked "Place the Barracks" done when the site was laid, then rang
+the Rifleman button while the Barracks was still going up. The button was disabled, which is one of the five
+tour bug classes in CLAUDE.md. Now a place step ends when the structure stands. While the site is up, the
+card rings the gauge's Building line and explains what is happening. The tour driver waits there without
+acting (`fl-grand-sites`, `scripts/tours/fireline.cjs`). The card's "is it ready" test read the full
+build time rather than `buildTicksFor`, so with the shorter preparation it would have said "under
+construction" over a Ready button. It now uses `readyStructure`.
+
+**Tests** (`scripts/drive-grand.ts`, "construction by workers" and "construction, whole computer battles"):
+- the preparation share;
+- a site laid in place of the structure, with no charge, no unlock and no count until it stands;
+- crews oldest first, the work rate, and the deadlock guard;
+- work stopping with an enemy close;
+- completion, with the news, the stats and the Refinery's hauler arriving with the finished structure and
+  not with the site;
+- refunds, and refusals that return the same state;
+- construction off;
+- saves, including junk, packed saves and the setting off;
+- two whole computer wars: every power builds, no site stands unfinished for eight minutes, and no pile of
+  identical sites builds up.
+
+`scripts/run-grand.ts` runs the Grand War sections alone (`npx tsx scripts/run-grand.ts construction`).
+
+
+**Checks.** `npm run check`: all passed (Fireline 352,578). Every Grand War section passed, construction 52 of
+52. Tours fireline-grand and fireline: ok. `check:ui -- fireline`: 32 of 32. The art and the panel were checked
+in the browser at 15, 60 and 90 per cent.

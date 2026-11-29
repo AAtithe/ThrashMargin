@@ -75,6 +75,7 @@ import { migrateSites, placeSites, relaysOf } from './sites';
 import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
+import { constructionOn, migrateConstruction, prepTicks } from './construction';
 import { HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
@@ -134,6 +135,8 @@ export function normaliseGrand(raw: unknown): GrandOptions | null {
     dominionShare: int(r.dominionShare, 51, 100, base.dominionShare),
     dominionMinutes: int(r.dominionMinutes, 1, 120, base.dominionMinutes),
     timeLimit: int(r.timeLimit, 0, 1440, base.timeLimit),
+    // Absent (a war saved before construction by workers): off, so that war keeps placing structures whole.
+    construction: r.construction === undefined ? false : typeof r.construction === 'boolean' ? r.construction : base.construction,
   };
 }
 
@@ -652,9 +655,11 @@ export function hasBuilding(s: GameState, owner: Owner, kind: BuildingKind): boo
   return s.buildings.some(b => b.owner === owner && b.kind === kind);
 }
 
+/** Structures of a kind standing or, in a Grand War with construction, going up (construction.ts sites). */
 export function countBuildings(s: GameState, owner: Owner, kind: BuildingKind): number {
   let n = 0;
   for (const b of s.buildings) if (b.owner === owner && b.kind === kind) n++;
+  for (const b of s.grand?.builds ?? []) if (b.owner === owner && b.kind === kind) n++;
   return n;
 }
 
@@ -719,6 +724,8 @@ export function buildTicksFor(s: GameState, owner: Owner, kind: BuildingKind | U
   // round6:B begin. Heroes in free play: a skirmish hero's training time (B's constant); a mission never trains one.
   if (heroesOn(s) && kind in UNITS && UNITS[kind as UnitKind].hero) return HERO_RECRUIT_TICKS[kind as HeroKind];
   // round6:B end.
+  // Grand War, construction by workers: the Command Yard prepares only the materials; the rest is built on site.
+  if (kind in BUILDINGS && constructionOn(s)) return prepTicks(kindSpec(s, owner, kind).buildTicks);
   return kindSpec(s, owner, kind).buildTicks;
 }
 
@@ -969,6 +976,7 @@ export function migrateState(raw: unknown): GameState | null {
       out.grand = g;
       migrateDiplomacy(out);
       migrateTrade(out);
+      migrateConstruction(out);
     } else delete out.grand;
   }
   for (const b of out.buildings) {

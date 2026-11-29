@@ -2145,10 +2145,12 @@ export interface GrandOptions {
   dominionMinutes: number;
   /** Minutes until the war is decided on cities held; 0 for no limit. */
   timeLimit: number;
+  /** Workers build each structure on its site, which shows as it goes up (construction.ts). */
+  construction: boolean;
 }
 
 /** Every key of GrandOptions, in order. The harness compares each preset's keys with it. */
-export const GRAND_OPTION_KEYS: (keyof GrandOptions)[] = ['preset', 'townsPerSide', 'townStrength', 'diplomacy', 'trade', 'dominionShare', 'dominionMinutes', 'timeLimit'];
+export const GRAND_OPTION_KEYS: (keyof GrandOptions)[] = ['preset', 'townsPerSide', 'townStrength', 'diplomacy', 'trade', 'dominionShare', 'dominionMinutes', 'timeLimit', 'construction'];
 
 export const GRAND_PRESET_NAMES: Record<GrandPreset, string> = { frontier: 'Frontier', grand: 'Grand War', epic: 'Epic' };
 export const GRAND_PRESET_BLURBS: Record<GrandPreset, string> = {
@@ -2277,9 +2279,9 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {
-  frontier: grandSetup(3, 'huge', 'long', { preset: 'frontier', townsPerSide: 1, townStrength: 1, diplomacy: true, trade: true, dominionShare: 60, dominionMinutes: 10, timeLimit: 90 }),
-  grand: grandSetup(4, 'vast', 'long', { preset: 'grand', townsPerSide: 2, townStrength: 1.2, diplomacy: true, trade: true, dominionShare: 65, dominionMinutes: 12, timeLimit: 240 }),
-  epic: grandSetup(4, 'continental', 'epic', { preset: 'epic', townsPerSide: 3, townStrength: 1.4, diplomacy: true, trade: true, dominionShare: 70, dominionMinutes: 15, timeLimit: 480 }),
+  frontier: grandSetup(3, 'huge', 'long', { preset: 'frontier', townsPerSide: 1, townStrength: 1, diplomacy: true, trade: true, dominionShare: 60, dominionMinutes: 10, timeLimit: 90, construction: true }),
+  grand: grandSetup(4, 'vast', 'long', { preset: 'grand', townsPerSide: 2, townStrength: 1.2, diplomacy: true, trade: true, dominionShare: 65, dominionMinutes: 12, timeLimit: 240, construction: true }),
+  epic: grandSetup(4, 'continental', 'epic', { preset: 'epic', townsPerSide: 3, townStrength: 1.4, diplomacy: true, trade: true, dominionShare: 70, dominionMinutes: 15, timeLimit: 480, construction: true }),
 };
 
 /** A skirmish map's width and height in tiles, by the number of sides: square, larger for more. */
@@ -3570,3 +3572,19 @@ export const TRADE_MAX = 220;
 export const TRADE_REACH = 5;
 /** A lost convoy is replaced after this long, if its side can pay. */
 export const CONVOY_RESPAWN = 600;
+
+// ---- Grand War: construction by workers (2026-11-29; construction.ts) ---------------------------
+
+/** The share of a structure's build time spent at the Command Yard (materials) when workers build the rest on site. */
+export const CONSTRUCTION_PREP_SHARE = 0.25;
+/** Work a site needs: the rest of its build time, for a standard crew of this many. */
+export const SITE_STANDARD_CREW = 4;
+/**
+ * Builders every city keeps on top of its free workers: labourers no structure crews. Without them a side
+ * whose workers all crew structures could never build the Quarters that would house more: a deadlock.
+ */
+export const CITY_BUILDERS = 2;
+/** Most workers one site takes; more build it faster, up to this. */
+export const SITE_MAX_CREW = 4;
+/** Work stops while an enemy unit is this close to a site: its workers take cover. */
+export const SITE_DANGER = 4;

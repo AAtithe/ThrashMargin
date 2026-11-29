@@ -8,6 +8,7 @@ import { holdStep } from './victory';
 import { grandStep } from './grand';
 import { diplomacyStep } from './grandDiplomacy';
 import { tradeStep } from './grandTrade';
+import { constructionStep } from './construction';
 import { staffed, territoryOn, unstaffed } from './territory';
 import { cutOff, supplied, supplyOn, supplyStep } from './supply';
 import { industryStep } from './industry';
@@ -94,7 +95,7 @@ import {
   vehicleSpeedOf,
 } from './research';
 import { cargoMaxOf, fitModules, moduleSpeedOf, weaponOf } from './loadout';
-import { spawnSurvivors } from './commands';
+import { finishPlace, spawnSurvivors } from './commands';
 import { menderStep } from './engineering';
 import {
   completeCapture,
@@ -416,6 +417,11 @@ export function step(s: GameState): void {
     diplomacyStep(s, log);
     // Grand War trade (grandTrade.ts): convoys paid on arrival, lost ones replaced. A no-op without it.
     tradeStep(s);
+    // Grand War construction (construction.ts): free workers build the sites laid. A no-op without it.
+    constructionStep(s, (c, o, k, x, y) => {
+      finishPlace(c, o, k, x, y);
+      if (o === 0) log(c, `${BUILDINGS[k].name} is built.`, 'good');
+    });
     // Hold victory (2026-11-27): the sites score on the minute, and a team at the target wins.
     if (s.winner === null) holdStep(s, log);
     if (s.winner === null) checkVictory(s);

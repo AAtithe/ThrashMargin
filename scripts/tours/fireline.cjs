@@ -258,6 +258,15 @@ async function main() {
         continue;
       }
 
+      // Grand War construction: the structure is a building site; the card rings the site count and waits
+      // for the workers. Nothing to do but watch; the step must end on its own once the structure stands.
+      if (cs.target === 'fl-grand-sites') {
+        if (!GRAND) problems.push(`step ${cs.step} "${cs.title}" rings building sites outside a Grand War`);
+        await checkTarget(page, cs);
+        cs = await waitChange(page, cs, 30000);
+        continue;
+      }
+
       if (cs.target === 'fl-battlefield') {
         const b = await field(page);
         if (cs.title.startsWith('Place') || cs.title.startsWith('Build')) {

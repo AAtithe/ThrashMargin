@@ -14,11 +14,13 @@
  */
 import { useState } from 'react';
 import { Button, SelectField } from '../lib/Kit';
-import { cityCounts, cityLevel, cityName, citiesOf, districtCap, districtsOf, townName, townsHeld, townsOf } from '../sim/cities';
+import { cityCounts, cityLevel, cityName, citiesOf, districtCap, districtsOf, sitesFor, townName, townsHeld, townsOf } from '../sim/cities';
+import { buildersOf, constructionOn, siteThreatened, sitesOf } from '../sim/construction';
+import { CITY_BUILDERS } from '../sim/rules';
 import { cityHousing, dominantTeam } from '../sim/grand';
 import { diplomacyOn, diplomacyProblem, endsOf, temperOf, trustOf } from '../sim/grandDiplomacy';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../sim/grandTrade';
-import { CONVOY_COST, ROUTE_COST, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
+import { BUILDINGS, CONVOY_COST, ROUTE_COST, SITE_MAX_CREW, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
 import { isAlly, sidesOf, stanceOf } from '../sim/sides';
 import type { GameAction, GameState } from '../sim/types';
 
@@ -67,14 +69,14 @@ export default function GrandPanel({ state: s, dispatch, onClose }: { state: Gam
             </button>
           ))}
       </div>
-      {tab === 'cities' && <CitiesTab s={s} />}
+      {tab === 'cities' && <CitiesTab s={s} dispatch={dispatch} />}
       {tab === 'diplomacy' && diplomacyOn(s) && <DiplomacyTab s={s} dispatch={dispatch} />}
       {tab === 'trade' && tradeOn(s) && <TradeTab s={s} dispatch={dispatch} />}
     </div>
   );
 }
 
-function CitiesTab({ s }: { s: GameState }) {
+function CitiesTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => boolean }) {
   const g = s.setup!.grand!;
   const { total, byTeam } = cityCounts(s);
   const ours = byTeam.get(0) ?? 0;
@@ -116,6 +118,7 @@ function CitiesTab({ s }: { s: GameState }) {
                 <td>{cityHousing(s, c)}</td>
                 <td>
                   {districtsOf(s, c).length} of {districtCap(level)}
+                  {sitesFor(s, c) ? `, ${sitesFor(s, c)} going up` : ''}
                 </td>
               </tr>
             );
@@ -128,11 +131,59 @@ function CitiesTab({ s }: { s: GameState }) {
           ))}
         </tbody>
       </table>
+      {constructionOn(s) && <SitesTable s={s} dispatch={dispatch} />}
       <p className="fl-grand-note">
         A city grows a person every 30 seconds toward the housing round it; fed Quarters raise it. Each level widens its borders and lets it hold two more
         districts. A Forward Base Truck deployed well away from every city and town founds a new one, taking six people from your largest city.
       </p>
     </div>
+  );
+}
+
+/**
+ * Construction by workers (construction.ts): every site going up, how far along, who is on it, and a
+ * way to call one off. Free workers are shared among sites oldest first, so the order explains a site
+ * that is standing idle.
+ */
+function SitesTable({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => boolean }) {
+  const sites = sitesOf(s, 0);
+  const free = buildersOf(s, 0);
+  const busy = sites.reduce((n, b) => n + b.crew, 0);
+  return (
+    <>
+      <p className="fl-grand-line" data-testid="grand-sites-line">
+        Building sites: {sites.length}. Workers on them: {busy}; still free: {Math.max(0, free - busy)} (each city&apos;s {CITY_BUILDERS} builders, and workers
+        housed but crewing nothing). Each site takes up to {SITE_MAX_CREW}, oldest site first. Calling a site off refunds everything paid for it.
+      </p>
+      {sites.length > 0 && (
+        <table className="fl-grand-table">
+          <thead>
+            <tr>
+              <th scope="col">Structure</th>
+              <th scope="col">Built</th>
+              <th scope="col">Workers</th>
+              <th scope="col">
+                <span className="fl-sr">Call off</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {sites.map(b => (
+              <tr key={b.id} data-testid="grand-site">
+                <th scope="row">{BUILDINGS[b.kind].name}</th>
+                <td>{Math.floor((100 * b.work) / b.need)}%</td>
+                <td>{b.crew ? b.crew : siteThreatened(s, b) ? 'None: enemy close by' : 'None: no free workers'}</td>
+                <td>
+                  <Button size="small" tone="quiet" onClick={() => dispatch({ type: 'cancelSite', id: b.id })}>
+                    Call off
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 }
 

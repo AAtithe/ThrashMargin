@@ -22,6 +22,8 @@ import {
   CITY_FOUNDED_POP,
   CITY_FOUNDING_COST,
   CITY_GAP,
+  SITE_MAX_CREW,
+  CITY_BUILDERS,
   CITY_LEVEL_POP,
   CITY_START_POP,
   MAP_SIZE_NAMES,
@@ -465,6 +467,14 @@ export default function HowToPlay() {
               toward the housing round it (fed Quarters raise it; a hungry Quarters houses half). Levels 2 to 5 come at{' '}
               {CITY_LEVEL_POP.join(', ')} people; each widens its borders by {CITY_CLAIM_PER_LEVEL} tiles and lets it hold{' '}
               {CITY_DISTRICTS_PER_LEVEL} more districts (structures that need a crew), from {CITY_DISTRICTS_BASE + CITY_DISTRICTS_PER_LEVEL} at level 1.
+            </li>
+            <li>
+              <strong>Construction.</strong> The Command Yard prepares a structure&apos;s materials in a quarter of its usual time; placing
+              it lays a building site, and your workers build the rest: each city&apos;s {CITY_BUILDERS} builders, and any workers housed and not
+              crewing a structure. Each
+              site takes up to {SITE_MAX_CREW}, who build it in the rest of the usual time; two take twice as long, one four times. Free workers
+              go to the oldest site first, so a long list of sites builds one at a time. Work stops while an enemy is close. The structure
+              does nothing until it stands, and a site called off from the war&apos;s panel refunds everything paid for it.
             </li>
             <li>
               <strong>Founding.</strong> A Forward Base Truck deployed at least {CITY_GAP} tiles from every city and town, on your own ground or

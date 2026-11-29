@@ -27,6 +27,11 @@ export function occupancy(s: GameState): Int32Array {
   // round5:D begin. Neutral sites block their tiles with their own id (fireline-round5-design.md).
   if (s.sites) occupySites(s, occ);
   // round5:D end.
+  // Grand War construction sites (construction.ts) hold their ground like the structure they will become.
+  if (s.grand?.builds) for (const b of s.grand.builds) {
+    const spec = BUILDINGS[b.kind];
+    for (let y = b.y; y < b.y + spec.h; y++) for (let x = b.x; x < b.x + spec.w; x++) occ[y * MAP_W + x] = b.id;
+  }
   return occ;
 }
 

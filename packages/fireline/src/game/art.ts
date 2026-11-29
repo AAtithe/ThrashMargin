@@ -7365,3 +7365,68 @@ function drawShadowBomber(ctx: Ctx, team: Team, p: UnitPose) {
   hullDamage(ctx, hp, p.t, 20, 12, 'both');
   ctx.restore();
 }
+
+/**
+ * Grand War construction (construction.ts): a building site. A dug pad with a dashed line in the
+ * side's colour, the scaffold's full frame, the structure rising inside it as the work goes, one
+ * hard-hatted figure per worker on the rising edge, and the progress below. With no crew the figures
+ * are gone and the frame stands empty: the player can see at a glance that the site is waiting.
+ */
+export function drawConstruction(ctx: Ctx, kind: BuildingKind, owner: Owner, x: number, y: number, frac: number, crew: number, t: number): void {
+  const spec = BUILDINGS[kind];
+  const w = spec.w * TILE;
+  const h = spec.h * TILE;
+  const team = TEAM[owner];
+  const f = Math.max(0, Math.min(1, frac));
+  ctx.save();
+  ctx.translate(x, y);
+  // The pad: churned earth, and the footprint pegged out in the side's colour.
+  ctx.fillStyle = 'rgba(92,70,44,0.55)';
+  rrect(ctx, 1, 1, w - 2, h - 2, 3);
+  ctx.fill();
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = team.main;
+  ctx.lineWidth = 2;
+  rrect(ctx, 1.5, 1.5, w - 3, h - 3, 3);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  // The structure, risen as far as the work has gone (drawBuilding clips it and draws its scaffold).
+  if (f > 0.02) drawBuilding(ctx, kind, owner, x, y, { t, rise: Math.max(0.04, Math.min(0.97, f)), lowPower: false, turret: -Math.PI / 4, sinceShot: 9 });
+  ctx.save();
+  ctx.translate(x, y);
+  // The scaffold's frame still to fill: corner poles and the top rail, above the work.
+  ctx.strokeStyle = 'rgba(200,170,90,0.6)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(2, h - h * f);
+  ctx.lineTo(2, 2);
+  ctx.lineTo(w - 2, 2);
+  ctx.lineTo(w - 2, h - h * f);
+  ctx.stroke();
+  // The workers, along the rising edge, each moving to and fro on its own beat.
+  const edge = Math.max(6, h - h * f - 2);
+  for (let i = 0; i < crew; i++) {
+    const span = w - 10;
+    const phase = t * (0.6 + 0.17 * i) + i * 1.9;
+    const wx = 5 + ((Math.sin(phase) + 1) / 2) * span;
+    const wy = Math.min(h - 6, edge + (i % 2) * 5);
+    const bob = Math.abs(Math.sin(phase * 3)) * 1.5;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(wx + 1, wy + 5, 4, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = team.dark;
+    ctx.fillRect(wx - 2.5, wy - 2 - bob, 5, 7);
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(wx - 2.5, wy - 2 - bob, 5, 7);
+    ctx.fillStyle = '#f0c030';
+    ctx.beginPath();
+    ctx.arc(wx, wy - 4 - bob, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+  drawUpgradeBar(ctx, x + 4, y + h - 6, w - 8, f);
+}

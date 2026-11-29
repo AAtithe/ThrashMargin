@@ -179,6 +179,8 @@ export interface GrandState {
   met?: string;
   // ---- Trade (G3, grandTrade.ts): absent without setup.grand.trade ----------------------------
   routes?: TradeRoute[];
+  // ---- Construction by workers (construction.ts): absent without setup.grand.construction -------
+  builds?: import('./construction').ConstructionSite[];
 }
 
 /** A trade route between two of a side's cities (or towns), or to a trading partner's city. */
@@ -1023,6 +1025,7 @@ export type GameAction =
   /** Grand War trade (grandTrade.ts): open a route between two cities, or close one. */
   | { type: 'route'; from: number; to: number }
   | { type: 'unroute'; id: number }
+  | { type: 'cancelSite'; id: number }
   /** Grand War diplomacy: answer a computer power's offer. */
   | { type: 'answer'; offer: number; accept: boolean }
   /** Return to base: aircraft to their Helipad (rearm, repair, stay parked), ships to their Naval Yard. */
