@@ -9,6 +9,7 @@ import {
   recruitCostOf, researchOf, slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
   type BuildingType, type GameAction, type GameState, type Territory,
   fxOf,
+  WONDERS, WONDER_BY_ID,
 } from 'shared/sim';
 import { FONT, UI, signed } from '../theme';
 import Icon from './Icon';
@@ -60,6 +61,12 @@ export default function TerritoryPanel({ state, node, visible, act, onPlanAssaul
             <Icon name="fog" /> Beyond your sight. Its garrison and buildings are unknown.
           </div>
         )}
+        {node.wonder && WONDER_BY_ID[node.wonder] && (
+          <div style={{ marginTop: 10, padding: '7px 9px', borderRadius: 6, background: UI.panelSunk, border: `1px solid ${UI.ruleStrong}` }}>
+            <div style={{ fontSize: 12.5, fontWeight: 600 }}>{WONDER_BY_ID[node.wonder].name}</div>
+            <div style={{ fontSize: 11, color: UI.textSoft }}>{WONDER_BY_ID[node.wonder].desc} Whoever holds {node.name} holds it.</div>
+          </div>
+        )}
         {visible && node.buildings.length > 0 && !mine && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
             {node.buildings.map((b, i) => <BuildingTag key={i} b={b} />)}
@@ -72,6 +79,7 @@ export default function TerritoryPanel({ state, node, visible, act, onPlanAssaul
           <Recruit state={state} node={node} act={act} />
           <Buildings state={state} node={node} act={act} />
           <Settlement state={state} node={node} act={act} />
+          {state.config.enableWonders && !node.wonder && <Wonders state={state} node={node} act={act} />}
           <Muted style={{ fontSize: 11.5 }}>
             Click a highlighted neighbour to attack it, or any of your territories to march troops there.
           </Muted>
@@ -262,3 +270,44 @@ function Settlement({ state, node, act }: { state: GameState; node: Territory; a
 }
 
 export { Label };
+
+/** The wonders still unbuilt anywhere, and whether this territory can raise one now. */
+function Wonders({ state, node, act }: { state: GameState; node: Territory; act: (a: GameAction) => void }) {
+  const f = state.factions[state.activeFaction];
+  const standing = new Set(state.nodes.map(n => n.wonder).filter(Boolean));
+  const open = WONDERS.filter(w => !standing.has(w.id));
+  const [shown, setShown] = useState(false);
+  useEffect(() => { setShown(false); }, [node.id]);
+  if (!open.length) return null;
+  const ready = open.filter(w => !explain(state, { type: 'BUILD_WONDER', nodeId: node.id, wonder: w.id })).length;
+  return (
+    <Card title="Wonders" right={<span style={{ fontSize: 11, color: UI.textFaint }}>{open.length} unbuilt · one each in the world</span>}>
+      <button type="button" className="tm-link-btn" aria-expanded={shown} onClick={() => setShown(v => !v)}
+        style={{ background: 'none', border: 'none', padding: '4px 0', minHeight: 40, color: UI.text, cursor: 'pointer', fontSize: 12.5, textAlign: 'left', width: '100%' }}>
+        {shown ? 'Hide the wonders' : ready ? `${ready} you could raise here now` : `See what ${node.name} would need`}
+      </button>
+      {shown && (
+        <div style={{ display: 'grid', gap: 6, marginTop: 4 }}>
+          {open.map(w => {
+            const a: GameAction = { type: 'BUILD_WONDER', nodeId: node.id, wonder: w.id };
+            const why = explain(state, a);
+            return (
+              <div key={w.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '7px 9px', borderRadius: 6, background: UI.panel, border: `1px solid ${UI.rule}` }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600 }}>{w.name}</div>
+                  <div style={{ fontSize: 11, color: UI.textSoft }}>{w.desc} Needs level {w.level}.</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <Cost gold={w.cost.gold} mat={w.cost.mat} have={f.resources} />
+                  <div style={{ marginTop: 4 }}>
+                    <Button small icon="build" disabled={!!why} disabledReason={why} reasonEnd wrapStyle={{ maxWidth: 160 }} onClick={() => act(a)}>Raise</Button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}

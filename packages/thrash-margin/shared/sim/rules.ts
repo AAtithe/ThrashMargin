@@ -7,6 +7,7 @@ import {
   BUILDINGS, CAPITAL_BONUS, DIFFICULTY, FACTION_NAMES, LEVELS, STRONGHOLD_GOLD, terrainOf,
 } from './content';
 import { effectsOf, fxOf, type FxList } from './tech';
+import { WONDER_SCORE } from './wonders';
 import type { FactionId, FactionState, GameState, Territory } from './types';
 import { NEUTRAL } from './types';
 
@@ -321,5 +322,5 @@ export function scoreOf(state: GameState, faction: FactionId): number {
   const buildings = owned.reduce((s, t) => s + t.buildings.length, 0);
   const f = state.factions[faction];
   return owned.length * 10 + levels * 3 + buildings * 2 + Math.floor(troopsOf(state, faction) / 2)
-    + (f?.research.length ?? 0) * 5 + Math.floor((f?.resources.gold ?? 0) / 20);
+    + (f?.research.length ?? 0) * 5 + Math.floor((f?.resources.gold ?? 0) / 20) + (f?.wonders?.length ?? 0) * WONDER_SCORE;
 }

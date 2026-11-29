@@ -8,7 +8,7 @@
  * map). A click that moved more than a few pixels was a pan, not a selection.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
-import { BUILDINGS, FACTION_COLORS, mapDefFor, type GameState, type Territory } from 'shared/sim';
+import { BUILDINGS, FACTION_COLORS, WONDER_BY_ID, mapDefFor, type GameState, type Territory } from 'shared/sim';
 import { computeMapGeometry } from '../map/regionGeometry';
 import { MAP, UI } from '../theme';
 import Icon from './Icon';
@@ -454,6 +454,14 @@ const Region = memo(function Region({ n, path, c, seen, sel, tgt, attack, move, 
       )}
       {n.stronghold && (
         <path transform={`translate(${c.x + (n.capital ? 4 : -6)} ${c.y - r - 11}) scale(0.75)`} d="M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11.1l-3.4 1.8.7-3.8-2.8-2.6 3.8-.5z" fill="#f0b64f" stroke={MAP.labelHalo} strokeWidth={1} style={{ pointerEvents: 'none' }} />
+      )}
+
+      {/* A wonder: a small temple beside the badge. Wonders are famous, so it shows through fog too. */}
+      {n.wonder && (
+        <g transform={`translate(${c.x + r + 1} ${c.y - 8})`} style={{ pointerEvents: 'none' }} aria-label={`Wonder: ${WONDER_BY_ID[n.wonder]?.name ?? ''}`}>
+          <path d="M1 13.5h12M2 11.5h10M3 6.5v5M5.7 6.5v5M8.3 6.5v5M11 6.5v5M1 6.5 7 3l6 3.5z" fill="none" stroke={MAP.labelHalo} strokeWidth={3.2} strokeLinejoin="round" />
+          <path d="M1 13.5h12M2 11.5h10M3 6.5v5M5.7 6.5v5M8.3 6.5v5M11 6.5v5M1 6.5 7 3l6 3.5z" fill="none" stroke={UI.accent} strokeWidth={1.4} strokeLinejoin="round" />
+        </g>
       )}
 
       {/* Name, level and building pips under the badge */}

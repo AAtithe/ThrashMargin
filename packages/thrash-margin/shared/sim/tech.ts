@@ -17,6 +17,7 @@
  * classic tree, which is what it was started with. Pure: no clock, no dice.
  */
 import { LEADER_BY_ID, LEADER_FX_PREFIX } from './leaders';
+import { WONDER_BY_ID, WONDER_FX_PREFIX } from './wonders';
 import type { FactionState, GameConfig, TechBranch, TerrainType } from './types';
 
 export type TechTreeId = 'classic' | 'expanded';
@@ -77,6 +78,8 @@ export interface TechFx {
   annexDiscount?: number;
   /** Action points added every turn. */
   apBonus?: number;
+  /** Percent off the gold and materials every technology costs. */
+  researchPct?: number;
 }
 
 export interface TechDef {
@@ -409,6 +412,7 @@ export interface Effects {
   seeAll: boolean;
   annexDiscount: number;
   apBonus: number;
+  researchPct: number;
 }
 
 const zero = (): Required<Yield> => ({ gold: 0, food: 0, mat: 0, pop: 0 });
@@ -428,12 +432,14 @@ function sum(research: readonly string[]): Effects {
     terrain: { plains: zero(), forest: zero(), mountain: zero(), coast: zero(), desert: zero() },
     perTerritory: zero(), capitalGold: 0, townMat: 0, goldPerTwo: 0, incomePct: { gold: 0, food: 0, mat: 0 },
     upkeepMult: 1, starveHalf: false, levelMatPct: 0, levelPopPct: 0, tradeLots: 0, moveFarAp: null, seeAll: false,
-    annexDiscount: 0, apBonus: 0,
+    annexDiscount: 0, apBonus: 0, researchPct: 0,
   };
   for (const id of research) {
     const fx = id.startsWith(LEADER_FX_PREFIX)
       ? LEADER_BY_ID[id.slice(LEADER_FX_PREFIX.length)]?.trait.fx
-      : own(TECH_BY_ID, id) ? TECH_BY_ID[id].fx : undefined;
+      : id.startsWith(WONDER_FX_PREFIX)
+        ? WONDER_BY_ID[id.slice(WONDER_FX_PREFIX.length)]?.fx
+        : own(TECH_BY_ID, id) ? TECH_BY_ID[id].fx : undefined;
     if (!fx) continue;
     if (fx.attackMult) e.attackMult *= fx.attackMult;
     if (fx.attackAp !== undefined) e.attackAp = Math.min(e.attackAp ?? Infinity, fx.attackAp);
@@ -462,6 +468,7 @@ function sum(research: readonly string[]): Effects {
     if (fx.seeAll) e.seeAll = true;
     e.annexDiscount += fx.annexDiscount ?? 0;
     e.apBonus += fx.apBonus ?? 0;
+    e.researchPct += fx.researchPct ?? 0;
   }
   return e;
 }
@@ -469,7 +476,7 @@ function sum(research: readonly string[]): Effects {
 // Research lists are replaced, never edited, when a technology lands, so the list itself is a
 // sound cache key. The AI reads production thousands of times a turn.
 // ---------------------------------------------------------------------------
-// Effect lists: research plus a leader's trait
+// Effect lists: research plus a leader's trait and wonders held
 // ---------------------------------------------------------------------------
 
 /**
@@ -491,14 +498,31 @@ export const fxList = (ids: readonly string[]): FxList => ids as FxList;
  * holds exactly as before. With one, a single combined array per research list and leader, cached,
  * so it too is a stable key. Neutrals and missing factions share one empty list.
  */
-export function fxOf(f: Pick<FactionState, 'research' | 'leader'> | undefined | null): FxList {
+export function fxOf(f: Pick<FactionState, 'research' | 'leader' | 'wonders'> | undefined | null): FxList {
   if (!f) return NONE;
-  if (!f.leader) return f.research as unknown as FxList;
+  const wonders = f.wonders ?? [];
+  if (!f.leader && !wonders.length) return f.research as unknown as FxList;
+  // Keyed by the research array, then by leader and wonders; all three are replaced, never edited.
   let m = withLeader.get(f.research);
   if (!m) { m = new Map(); withLeader.set(f.research, m); }
-  let list = m.get(f.leader);
-  if (!list) { list = Object.freeze([LEADER_FX_PREFIX + f.leader, ...f.research]) as unknown as FxList; m.set(f.leader, list); }
+  const key = `${f.leader ?? ''}|${wonders.join(',')}`;
+  let list = m.get(key);
+  if (!list) {
+    list = Object.freeze([
+      ...(f.leader ? [LEADER_FX_PREFIX + f.leader] : []),
+      ...wonders.map(w => WONDER_FX_PREFIX + w),
+      ...f.research,
+    ]) as unknown as FxList;
+    m.set(key, list);
+  }
   return list;
+}
+
+/** What this technology costs this faction: its price, less any research discount (a wonder). */
+export function techCostFor(f: Pick<FactionState, 'research' | 'leader' | 'wonders'> | undefined | null, d: TechDef): { gold: number; mat: number } {
+  const pct = Math.min(90, effectsOf(fxOf(f)).researchPct);
+  if (!pct) return d.cost;
+  return { gold: Math.ceil((d.cost.gold * (100 - pct)) / 100), mat: Math.ceil((d.cost.mat * (100 - pct)) / 100) };
 }
 
 const cache = new WeakMap<readonly string[], Effects>();

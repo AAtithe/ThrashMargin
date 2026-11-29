@@ -13,7 +13,7 @@ import {
   NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
   CLASSIC_TECHS, EXPANDED_TECHS, FORKS, TECH_BY_ID, annexCost, apFor, apCost, closedBy, effectsOf, foodOf,
   fortificationOf, goldOf, matOf, popOf, recruitCostOf, researchWinBranch, techFor, techsFor, tradeLotsOf,
-  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, fxList, fxOf, LEADERS, LEADER_BY_ID,
+  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, fxList, fxOf, LEADERS, LEADER_BY_ID, WONDERS, WONDER_BY_ID, WONDER_SCORE, scoreOf,
   createInitialState, defenceOf, economicTarget, explain, friendlyPath, incomeOf, migrateState, neighboursOf,
   nextAiAction, playAiTurn, presetConfig, processAction, resolveCombat, sanitizeConfig, troopCapOf, troopsToWin,
   type TechDef,
@@ -714,6 +714,51 @@ section('faction leaders: data, setup, traits, old saves');
   check(migrateState({ id: 'v1', nodes: [], edges: [], config: {} }).config.factionLeaders === false, 'a version 1 save migrates without leaders');
 }
 
+section('wonders: data, building, effects, capture, old saves');
+{
+  check(WONDERS.length === 6 && new Set(WONDERS.map(w => w.id)).size === 6, 'six wonders, unique ids');
+  for (const w of WONDERS) {
+    check(!`${w.name} ${w.origin} ${w.desc}`.includes('—'), `${w.id}: no em dash`);
+    check(Object.keys(w.fx).length > 0 && w.cost.gold > 0 && w.cost.mat > 0 && w.level >= 1 && w.level <= 8, `${w.id}: an effect, a price and a level`);
+  }
+  let s = patchRes(fresh({ enableWonders: true, apPerTurn: 99 }), PLAYER, { gold: 999, mat: 999 });
+  s = { ...s, actionsLeft: 99 };
+  const cap = s.nodes.find(n => n.owner === PLAYER)!;
+  const wall: GameAction = { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'great_wall' };
+  check(explain(s, wall) === `${cap.name} must reach level ${WONDER_BY_ID.great_wall.level} first.`, 'a wonder needs its settlement level');
+  check(explain({ ...s, config: { ...s.config, enableWonders: false } }, wall) === 'Wonders are off in this game.', 'off when the rule is off');
+  const hi = patchNode(s, cap.id, { lv: 5, terrain: 'plains' });
+  check(explain(hi, { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'pharos' }) === 'Pharos of Alexandria must stand on coast land.', 'the Pharos needs the coast');
+  check(rejected(patchRes(hi, PLAYER, { gold: 10 }), wall), 'a wonder must be paid for');
+  check(rejected(hi, { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'constructor' }), 'an unknown wonder is refused');
+  const built = processAction(hi, wall);
+  check(built.nodes[cap.id].wonder === 'great_wall' && built.factions[PLAYER].wonders!.join() === 'great_wall', 'built: the territory and the faction both hold it');
+  check(built.factions[PLAYER].resources.gold === 999 - WONDER_BY_ID.great_wall.cost.gold && built.factions[PLAYER].resources.mat === 999 - WONDER_BY_ID.great_wall.cost.mat, 'and paid for');
+  check(fortificationOf(built.nodes[1], fxOf(built.factions[PLAYER])) === fortificationOf(built.nodes[1], F([])) + 2, 'the Great Wall: +2 defence in every territory');
+  check(rejected(built, { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'colosseum' }), 'one wonder to a territory');
+  // One of each in the whole game: a rival cannot build what stands, and the reason names where.
+  const other = patchNode({ ...built, activeFaction: PLAYER }, 1, { owner: PLAYER, lv: 5 });
+  check(explain(other, { type: 'BUILD_WONDER', nodeId: 1, wonder: 'great_wall' })!.startsWith('Great Wall already stands at'), 'each wonder exists once in the game');
+  // The Library: technologies a quarter cheaper, in explain and in the price paid.
+  const lib = processAction(patchNode(hi, cap.id, { lv: 4 }), { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'library' });
+  const before = lib.factions[PLAYER].resources;
+  const afterIron = processAction(lib, { type: 'RESEARCH', techId: 'iron_will' }).factions[PLAYER].resources;
+  check(before.gold - afterIron.gold === Math.ceil(15 * 0.75) && before.mat - afterIron.mat === Math.ceil(8 * 0.75), 'the Library: technologies cost a quarter less');
+  // Capture: the wonder changes hands with the ground, and the score follows it.
+  let war = patchNode(built, 1, { owner: 2, troops: 1, capital: false, lv: 5, wonder: 'colosseum' });
+  war = { ...war, factions: { ...war.factions, 2: { ...war.factions[2], wonders: ['colosseum'] } } };
+  war = patchNode(war, cap.id, { troops: 30 });
+  const scoreBefore = scoreOf(war, PLAYER);
+  const took = processAction(war, { type: 'ATTACK', fromId: cap.id, toId: 1, troops: 20 });
+  check(took.nodes[1].owner === PLAYER && took.nodes[1].wonder === 'colosseum', 'the territory is taken with its wonder');
+  check(took.factions[PLAYER].wonders!.includes('colosseum') && !took.factions[2].wonders!.includes('colosseum'), 'and the wonder moves between the factions');
+  check(took.log.some(l => l.message.includes('seized the Colosseum')), 'the chronicle says so');
+  check(scoreOf(took, PLAYER) >= scoreBefore + WONDER_SCORE, 'a wonder counts for the score');
+  // Old saves lack the rule.
+  const { enableWonders: _w, ...oldCfg } = fresh().config;
+  check(explain({ ...hi, config: oldCfg as GameConfig }, wall) === 'Wonders are off in this game.', 'an old save plays without wonders');
+}
+
 section('achievement ids are unique');
 check(new Set(ACHIEVEMENTS.map(a => a.id)).size === ACHIEVEMENTS.length, 'unique');
 for (const list of [CLASSIC_TECHS, EXPANDED_TECHS]) check(new Set(list.map(t => t.id)).size === list.length, 'tech ids unique');
@@ -743,6 +788,8 @@ function invariants(s: GameState, where: string) {
       if (s.factions[Number(o)]?.ceasefires[f.id] !== t) { check(false, `${where}: one-sided ceasefire ${f.id}/${o}`); return; }
     }
     if (s.config.factionLeaders && !LEADER_BY_ID[f.leader ?? '']) { check(false, `${where}: faction ${f.id} has no leader with leaders on`); return; }
+    const standing = s.nodes.filter(n => n.owner === f.id && n.wonder).map(n => n.wonder!).sort().join();
+    if ((f.wonders ?? []).slice().sort().join() !== standing) { check(false, `${where}: faction ${f.id} wonders ${f.wonders} but holds ${standing}`); return; }
     // Research: every id in this game's tree, once, with its prerequisites, and one per choice.
     const tree = techsFor(s.config);
     const seen = new Set<string>();
@@ -754,6 +801,7 @@ function invariants(s: GameState, where: string) {
       seen.add(id);
     }
   }
+  { const ws = s.nodes.map(n => n.wonder).filter(Boolean); if (new Set(ws).size !== ws.length) { check(false, `${where}: a wonder stands twice`); return; } }
   if (!s.factions[s.activeFaction]?.human) { check(false, `${where}: AI faction ${s.activeFaction} left as the viewer`); return; }
   if (s.status === 'active') {
     if (!s.factions[s.activeFaction]?.human) { check(false, `${where}: AI faction ${s.activeFaction} left active`); return; }
@@ -788,6 +836,7 @@ section('whole games: every map at every difficulty, invariants after every turn
 const SEEDS = Number(process.env.SEEDS ?? 20);
 const tally: Record<string, { v: number; d: number; a: number }> = {};
 const researched = { total: 0, factions: 0, rivalTotal: 0, rivals: 0, wins: 0, forks: {} as Record<string, number> };
+const wondersBuilt: Record<string, number> = {};
 for (const def of MAP_DEFS) {
   for (const diff of Object.keys(PRESETS) as Difficulty[]) {
     const key = `${def.id}/${diff}`;
@@ -804,6 +853,7 @@ for (const def of MAP_DEFS) {
         for (const id of f.research) { const d = TECH_BY_ID[id]; if (d.fork) researched.forks[id] = (researched.forks[id] ?? 0) + 1; }
       }
       if (s.status !== 'active' && s.victoryType === 'research') researched.wins++;
+      for (const n of s.nodes) if (n.wonder) wondersBuilt[n.wonder] = (wondersBuilt[n.wonder] ?? 0) + 1;
     }
   }
 }
@@ -843,6 +893,7 @@ section('replay: same seed, same game, byte for byte');
 console.log('\nOutcomes (victory / defeat / unfinished at turn 60) for the AI standing in for the player:');
 for (const [k, t] of Object.entries(tally)) console.log(`  ${k.padEnd(26)} ${t.v} / ${t.d} / ${t.a}`);
 console.log(`\nExpanded tree: ${(researched.total / researched.factions).toFixed(1)} technologies per faction by the end (${(researched.rivalTotal / researched.rivals).toFixed(1)} per computer rival), ${researched.wins} research victories.`);
+console.log(`Wonders standing at the end: ${Object.entries(wondersBuilt).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
 console.log(`Choices taken: ${Object.entries(researched.forks).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 console.log(`\n${assertions} assertions, ${failures} failure${failures === 1 ? '' : 's'}.`);
 process.exit(failures ? 1 : 0);

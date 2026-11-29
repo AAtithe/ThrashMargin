@@ -128,6 +128,27 @@ Balance, 150 seeds per leader as the player (AI standing in), Hard: Random map 2
 29% with leaders off; Heartlands 43% (Mansa Musa, no desert there) to 68% against 69%. Brutal,
 Random: 15% (Qin) to 31% against 21%. Terrain traits make the map a real choice of leader.
 
+**Wonders** (`enableWonders`, on in every preset; `shared/sim/wonders.ts`). Six one-of-a-kind
+works, one each in the whole game: the first faction to raise one locks it for everyone. Raising
+one costs 1 action and its price, in your own territory at the settlement level it needs and with
+no wonder already there. A wonder belongs to whoever holds its territory, so capturing the ground
+takes the wonder, and each is worth 20 score. Effects run through the holder's effect list, like
+research and traits. Wonders show through fog of war. Saves from before the rule play without.
+
+| Wonder | Level | Price (gold / materials) | Effect |
+|---|---|---|---|
+| Pharos of Alexandria | 2, coast | 45 / 45 | Coast territories +2 gold, +1 food |
+| Grand Bazaar | 2 | 50 / 40 | Markets +2 gold, 2 more exchange lots |
+| Library of Alexandria | 3 | 50 / 60 | Technologies cost a quarter less |
+| Colosseum | 3 | 60 / 70 | Troop upkeep cut by a fifth |
+| Terracotta Army | 3 | 60 / 70 | Recruits 1 gold cheaper, +2 capacity everywhere |
+| Great Wall | 3 | 65 / 80 | +2 defence everywhere |
+
+Balance, 150 seeds on Heartlands with the AI standing in: win rates unchanged (Normal 99% on and
+off, Hard 59% on and off). A wonder stands by the end of 69% of Normal games and 40% of Hard
+games, the first at turn 16 to 23, and wonders change hands by capture 9 to 28 times per 150
+games. The AI weighs a wonder at the same point as research, valued by measured income.
+
 Presets (every rule toggle stated explicitly):
 
 | | Rivals | Rival start | Garrison scale | Neutrals | Your bonus | Rules on |
@@ -227,6 +248,23 @@ reshaped, a pending event rebuilt from the current definition. The cloud hook sa
 ---
 
 ## Build log
+
+### Wonders (December 2026)
+
+Six real works with this game's own effects, one each in the world, held by whoever holds the
+territory. The first cut required settlement levels 3 to 5 and not one was built in 450 games: a
+probe showed the median faction's best settlement is level 2, and the AI only looked at wonders
+after its actions were spent. Levels came down to 2 and 3, and the AI now weighs a wonder at the
+same point as research, valued the same way (its income measured with and without). The two
+cheap wonders still dominate; the player builds most wonders, because rivals on reduced income
+rarely have the gold to spare. A faction's wonders are kept on its FactionState beside the
+territory's `wonder`, moved together on capture, and the harness checks after every action that
+they agree and that no wonder stands twice. The Library needed a research discount, so
+technology prices now go through `techCostFor` (explain, the price paid, the AI and the screen).
+Screen: a Wonders card on your own territories (what it would need, or Raise), a wonder line on
+any territory that has one, a temple marker on the map, and "Wonders of the world" in the Realm
+tab. UI check's Realm screen carries a standing wonder.
+
 
 ### Historical leaders (December 2026)
 

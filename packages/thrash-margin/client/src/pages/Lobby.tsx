@@ -284,6 +284,7 @@ function summary(c: GameConfig): Array<[string, string]> {
     ['Fog of war', on(c.fogOfWar)],
     ['Events', on(c.enableEvents)],
     ['Leaders', c.factionLeaders ? (c.playerLeader && c.playerLeader !== 'random' && LEADER_BY_ID[c.playerLeader] ? `You lead ${LEADER_BY_ID[c.playerLeader].realm} as ${LEADER_BY_ID[c.playerLeader].name}` : 'Drawn for you and your rivals') : 'Off'],
+    ['Wonders', on(c.enableWonders)],
     ['Tech tree', c.enableTechTree ? (c.expandedTech ? 'Expanded (36 technologies, 5 eras)' : 'Classic (12 technologies)') : 'Off'],
     ['Diplomacy', on(c.enableDiplomacy)],
     ['Spies', on(c.enableSpies)],
@@ -353,6 +354,7 @@ function Advanced({ config, onChange, onReset }: { config: GameConfig; onChange:
         {tog('enableTechTree', 'Tech tree', 'Research technologies with gold, materials and an action.')}
         {config.enableTechTree && tog('expandedTech', 'Expanded tech tree', 'Thirty-six technologies over five eras, with doctrine, economy and government choices that close the alternatives. Off: the classic twelve.')}
         {tog('factionLeaders', 'Historical leaders', 'Every faction is led by a historical figure with a trait of their own. Off: the four original factions, all alike.')}
+        {tog('enableWonders', 'Wonders', 'Six one-of-a-kind works, one each in the world. Whoever holds the territory holds the wonder.')}
         {tog('enableDiplomacy', 'Diplomacy', 'Influence buys ceasefires and peaceful annexation.')}
         {tog('enableSpies', 'Spies', 'Influence buys reveals and sabotage.')}
         {tog('enableStrongholds', 'Strongholds', 'Fortified neutrals worth +3 gold a turn.')}

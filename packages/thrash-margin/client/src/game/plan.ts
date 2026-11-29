@@ -92,7 +92,7 @@ export function previewAttack(state: GameState, target: number, columns: Map<num
  * the new territory's neighbours, and an undo must never hand back the price of what was seen.
  */
 export function undoable(action: GameAction, before: GameState, after: GameState): boolean {
-  if (!['RECRUIT', 'BUILD', 'UPGRADE', 'MOVE', 'RESEARCH', 'ANNEX', 'CEASEFIRE', 'TRADE'].includes(action.type)) return false;
+  if (!['RECRUIT', 'BUILD', 'BUILD_WONDER', 'UPGRADE', 'MOVE', 'RESEARCH', 'ANNEX', 'CEASEFIRE', 'TRADE'].includes(action.type)) return false;
   if (!before.config.fogOfWar) return true;
   const seen = visibleTo(before, before.activeFaction);
   for (const id of visibleTo(after, before.activeFaction)) if (!seen.has(id)) return false;

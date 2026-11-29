@@ -10,6 +10,7 @@ import {
   CAMPAIGN_SCENARIOS, FACTION_COLORS, NEUTRAL, UNLIMITED_AP, atPeace, defenceOf, effectsOf, researchOf, explain, factionName,
   foodOf, goldOf, incomeOf, matOf, neighboursOf, presetConfig, terrainOf, troopsOf, visibleTo, type GameAction, type GameState,
   fxOf,
+  WONDER_BY_ID,
 } from 'shared/sim';
 import Icon from '../components/Icon';
 import LogPanel from '../components/LogPanel';
@@ -723,6 +724,7 @@ function HoverCard({ state, id, x, y, seen }: { state: GameState; id: number; x:
         <span style={{ width: 8, height: 8, borderRadius: 2, background: fc.fill }} />{n.name}
       </div>
       <div style={{ color: UI.textSoft, marginTop: 2 }}>{owner === n.name ? terrain : `${owner} · ${terrain}`}</div>
+      {n.wonder && WONDER_BY_ID[n.wonder] && <div style={{ color: UI.text, marginTop: 2, fontWeight: 600 }}>{WONDER_BY_ID[n.wonder].name}</div>}
       {seen ? (
         <>
           <div style={{ marginTop: 4, color: UI.text }}>{n.troops} troops · defence {defenceOf(n, research)}{n.buildings.length ? ` · ${n.buildings.length} building${n.buildings.length === 1 ? '' : 's'}` : ''}</div>

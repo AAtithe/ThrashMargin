@@ -14,7 +14,8 @@
  */
 import { step } from './actions';
 import { BUILDINGS, DIFFICULTY } from './content';
-import { closedBy, effectsOf, fxOf, researchProgress, type FxList, techReady, techsFor, techTreeOf, victoryPath, type TechDef } from './tech';
+import { WONDERS, WONDER_FX_PREFIX } from './wonders';
+import { closedBy, effectsOf, fxOf, researchProgress, techCostFor, type FxList, techReady, techsFor, techTreeOf, victoryPath, type TechDef } from './tech';
 import {
   atPeace, attackStrength, defenceOf, foodOf, fortificationOf, frontDistance, friendlyPath, goldOf, incomeOf,
   matOf, neighboursOf, recruitCostOf, resolveCombat, slotsOf, troopCapOf, troopsToWin,
@@ -233,9 +234,37 @@ function bestResearch(c: Ctx, floatGold = 20, floatMat = 5, minValue = -Infinity
   }
   for (const t of avail) {
     if (techTreeOf(cfg) !== 'classic' && techValue(c, t) < minValue) continue;
-    if (f.resources.gold >= t.cost.gold + floatGold && f.resources.mat >= t.cost.mat + floatMat) return { type: 'RESEARCH', techId: t.id };
+    const cost = techCostFor(f, t);
+    if (f.resources.gold >= cost.gold + floatGold && f.resources.mat >= cost.mat + floatMat) return { type: 'RESEARCH', techId: t.id };
   }
   return null;
+}
+
+/**
+ * The wonder worth raising now, where, or null. Valued exactly as a technology is (techValue:
+ * measured income with and without it, the board pricing what income cannot show), against its
+ * price, and raised in the safest eligible territory, deepest behind the front first, because a
+ * wonder on the border is a gift to whoever takes it.
+ */
+function bestWonder(c: Ctx, minValue: number, floatGold = 15): GameAction | null {
+  const s = c.s;
+  if (!s.config.enableWonders) return null;
+  const f = s.factions[c.f];
+  const standing = new Set(s.nodes.map(n => n.wonder).filter(Boolean));
+  let best: { a: GameAction; v: number } | null = null;
+  for (const w of WONDERS) {
+    if (standing.has(w.id)) continue;
+    if (f.resources.gold < w.cost.gold + floatGold || f.resources.mat < w.cost.mat) continue;
+    const sites = c.owned
+      .filter(t => !t.wonder && t.lv >= w.level && (!w.terrain || (t.terrain ?? 'plains') === w.terrain))
+      .sort((a, b) => (c.front.get(b.id) ?? 0) - (c.front.get(a.id) ?? 0) || Number(b.capital) - Number(a.capital) || b.lv - a.lv || a.id - b.id);
+    if (!sites.length) continue;
+    const pseudo = { id: WONDER_FX_PREFIX + w.id, name: w.name, branch: 'economic', tier: 1, prereqs: [], cost: w.cost, desc: w.desc, fx: w.fx } as TechDef;
+    // A score is a monument's other worth: it counts for the end screen and against rivals racing for it.
+    const v = techValue(c, pseudo) + 6;
+    if (v >= minValue && (!best || v > best.v)) best = { a: { type: 'BUILD_WONDER', nodeId: sites[0].id, wonder: w.id }, v };
+  }
+  return best?.a ?? null;
 }
 
 /**
@@ -345,6 +374,12 @@ function* candidates(s: GameState): Generator<GameAction> {
     const r = bestResearch(c, Math.round(inc.gold * 0.5), 0, 4);
     if (r) yield r;
   }
+  // A wonder is weighed at the same point as research, on the same terms: no border in danger,
+  // half a turn's gold kept back.
+  if (!threatened.length && s.turn >= 4) {
+    const w = bestWonder(c, 3, Math.round(inc.gold * 0.5));
+    if (w) yield w;
+  }
 
   // 3b. A treasury this full is wasted on anything but growth.
   if (f.resources.gold >= 100 || (f.resources.mat >= 100 && f.resources.gold >= 40)) {
@@ -352,6 +387,8 @@ function* candidates(s: GameState): Generator<GameAction> {
     if (u) yield u;
     const r = bestResearch(c);
     if (r) yield r;
+    const w = bestWonder(c, 3);
+    if (w) yield w;
     const b = bestBuild(c);
     if (b) yield b;
   }
@@ -434,6 +471,8 @@ function* candidates(s: GameState): Generator<GameAction> {
   if (u) yield u;
   const r = bestResearch(c);
   if (r) yield r;
+  const w = bestWonder(c, 5);
+  if (w) yield w;
 
   // 8. Peaceful expansion when diplomacy allows it.
   if (cfg.enableDiplomacy && f.resources.influence >= annexCost(f)) {

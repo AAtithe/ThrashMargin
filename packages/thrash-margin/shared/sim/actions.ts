@@ -13,7 +13,8 @@ import {
   CEASEFIRE_COST, CEASEFIRE_TURNS, LEVELS, MAX_LV, SPY_REVEAL_COST, SPY_REVEAL_TURNS,
   SPY_SABOTAGE_COST, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES, UNLIMITED_AP,
 } from './content';
-import { effectsOf, fxOf, techFor, techsFor, treeProblem, type FxList } from './tech';
+import { effectsOf, fxOf, techCostFor, techFor, techsFor, treeProblem, type FxList } from './tech';
+import { isWonderId, WONDER_BY_ID } from './wonders';
 import { canAfford, EVENT_BY_ID } from './events';
 import {
   adjacent, atPeace, factionName, friendlyPath, goldOf, neighboursOf, recruitCostOf, resolveCombat, slotsOf,
@@ -35,6 +36,7 @@ export function apCost(state: GameState, action: GameAction): number {
     case 'MOVE': return adjacent(state, action.fromId, action.toId) ? AP_COST.MOVE : Math.min(AP_COST.MOVE_FAR, e.moveFarAp ?? AP_COST.MOVE_FAR);
     case 'RECRUIT': return AP_COST.RECRUIT;
     case 'BUILD': return AP_COST.BUILD;
+    case 'BUILD_WONDER': return AP_COST.BUILD;
     case 'UPGRADE': return AP_COST.UPGRADE;
     case 'RESEARCH': return AP_COST.RESEARCH;
     case 'ANNEX': return AP_COST.ANNEX;
@@ -159,7 +161,20 @@ export function explain(state: GameState, action: GameAction): string | null {
       const tech = techFor(cfg, action.techId);
       if (!tech) return 'No such technology.';
       if (f.research.includes(tech.id)) return `${tech.name} is already researched.`;
-      return treeProblem(cfg, f.research, tech) ?? shortfall(f.resources, tech.cost) ?? apShort;
+      return treeProblem(cfg, f.research, tech) ?? shortfall(f.resources, techCostFor(f, tech)) ?? apShort;
+    }
+    case 'BUILD_WONDER': {
+      if (!cfg.enableWonders) return 'Wonders are off in this game.';
+      const w = isWonderId(action.wonder) ? WONDER_BY_ID[action.wonder] : undefined;
+      const t = node(action.nodeId);
+      if (!w || !t) return 'No such wonder or territory.';
+      const standing = state.nodes.find(n => n.wonder === w.id);
+      if (standing) return `${w.name} already stands at ${standing.name}${standing.owner === fid ? ', in your hands' : ''}.`;
+      if (t.owner !== fid) return 'You can only raise a wonder in your own territory.';
+      if (t.wonder) return `${t.name} already has ${WONDER_BY_ID[t.wonder]?.name ?? 'a wonder'}.`;
+      if (t.lv < w.level) return `${t.name} must reach level ${w.level} first.`;
+      if (w.terrain && (t.terrain ?? 'plains') !== w.terrain) return `${w.name} must stand on ${w.terrain} land.`;
+      return shortfall(f.resources, w.cost) ?? apShort;
     }
     case 'ANNEX': {
       if (!cfg.enableDiplomacy) return 'Diplomacy is off in this game.';
@@ -294,6 +309,15 @@ function attack(state: GameState, a: Extract<GameAction, { type: 'ATTACK' }>): G
     to.owner = fid;
     to.troops = result.surviving;
     to.capital = false;
+    if (to.wonder) {
+      // A wonder belongs to whoever holds its territory: it changes hands with the ground.
+      const w = to.wonder;
+      if (victim !== NEUTRAL) next = withFaction(next, victim, f => ({ ...f, wonders: (f.wonders ?? []).filter(x => x !== w) }));
+      next = withFaction(next, fid, f => ({ ...f, wonders: [...(f.wonders ?? []), w] }));
+      const text = `${factionName(state, fid)} seized the ${WONDER_BY_ID[w]?.name ?? 'wonder'} at ${to.name}.`;
+      next = addLog(next, { faction: fid, kind: 'capture', message: text });
+      next = addHeadline(next, text, fid);
+    }
     next = bumpStats(next, fid, { battlesWon: 1, captures: 1, troopsLost: result.attackerLoss, capitalsTaken: wasCapital ? 1 : 0 });
     next = bumpStats(next, victim, { battlesLost: 1, troopsLost: state.nodes[a.toId].troops });
     next = addLog(next, {
@@ -385,7 +409,7 @@ function move(state: GameState, a: Extract<GameAction, { type: 'MOVE' }>): GameS
 function research(state: GameState, a: Extract<GameAction, { type: 'RESEARCH' }>): GameState {
   const fid = state.activeFaction;
   const tech = techFor(state.config, a.techId)!;
-  let next = spend(state, fid, tech.cost, apCost(state, a));
+  let next = spend(state, fid, techCostFor(state.factions[fid], tech), apCost(state, a));
   next = withFaction(next, fid, f => ({ ...f, research: [...f.research, tech.id] }));
   // An extra action (Grand Strategy) is usable the turn it lands, not only from the next turn.
   const extra = tech.fx.apBonus ?? 0;
@@ -395,6 +419,19 @@ function research(state: GameState, a: Extract<GameAction, { type: 'RESEARCH' }>
   const shut = closed.length ? ` ${closed.join(' and ')} ${closed.length === 1 ? 'is' : 'are'} now closed to them.` : '';
   next = addLog(next, { faction: fid, kind: 'research', message: `${factionName(state, fid)} researched ${tech.name}. ${tech.desc}${shut}` });
   return checkVictory(next);
+}
+
+function buildWonder(state: GameState, a: Extract<GameAction, { type: 'BUILD_WONDER' }>): GameState {
+  const fid = state.activeFaction;
+  const w = WONDER_BY_ID[a.wonder];
+  const nodes = cloneNodes(state);
+  const t = nodes[a.nodeId];
+  t.wonder = w.id;
+  let next = spend({ ...state, nodes }, fid, w.cost, apCost(state, a));
+  next = withFaction(next, fid, f => ({ ...f, wonders: [...(f.wonders ?? []), w.id] }));
+  const text = `${factionName(state, fid)} completed the ${w.name} at ${t.name}. ${w.desc}`;
+  next = addLog(next, { faction: fid, kind: 'build', message: text });
+  return addHeadline(next, text, fid);
 }
 
 function annex(state: GameState, a: Extract<GameAction, { type: 'ANNEX' }>): GameState {
@@ -488,6 +525,7 @@ export function step(state: GameState, action: GameAction): GameState {
     case 'ATTACK': return attack(state, action);
     case 'RECRUIT': return recruit(state, action);
     case 'BUILD': return build(state, action);
+    case 'BUILD_WONDER': return buildWonder(state, action);
     case 'UPGRADE': return upgrade(state, action);
     case 'MOVE': return move(state, action);
     case 'RESEARCH': return research(state, action);

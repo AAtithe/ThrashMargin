@@ -61,6 +61,7 @@ export function sanitizeConfig(input: Partial<GameConfig> | Record<string, unkno
     enableTechTree: bool(c.enableTechTree, d.enableTechTree),
     expandedTech: bool(c.expandedTech, d.expandedTech),
     factionLeaders: bool(c.factionLeaders, d.factionLeaders),
+    enableWonders: bool(c.enableWonders, d.enableWonders),
     playerLeader: c.playerLeader === 'random' || isLeaderId(c.playerLeader) ? (c.playerLeader as string) : 'random',
     enableAltVictory: bool(c.enableAltVictory, d.enableAltVictory),
     enableStrongholds: bool(c.enableStrongholds, d.enableStrongholds),
@@ -325,7 +326,7 @@ export function migrateState(raw: unknown): GameState {
   if (s && s.version === SAVE_VERSION) return s as GameState;
 
   // A version 1 save played the classic tree; it predates the expanded one.
-  const cfg = sanitizeConfig({ expandedTech: false, factionLeaders: false, ...(s.config ?? {}) });
+  const cfg = sanitizeConfig({ expandedTech: false, factionLeaders: false, enableWonders: false, ...(s.config ?? {}) });
   const nodes: Territory[] = normaliseCapitals((s.nodes ?? []).map((n: V1State) => ({
     id: n.id, x: n.x, y: n.y, name: n.name, owner: n.owner, troops: Math.max(0, Math.round(n.troops ?? 0)),
     capital: !!n.capital, lv: n.lv ?? 1, buildings: Array.isArray(n.buildings) ? n.buildings : [],

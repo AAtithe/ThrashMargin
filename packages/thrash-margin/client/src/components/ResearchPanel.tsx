@@ -14,6 +14,7 @@ import {
   BRANCH_LABELS, BRANCH_ORDER, ERA_NAMES, FORKS, apCost, branchTechs, closedBy, explain, researchProgress, techFor,
   techReady, techTreeOf, techsFor,
   type GameAction, type GameState, type TechBranch, type TechDef,
+  techCostFor,
 } from 'shared/sim';
 import { FONT, UI } from '../theme';
 import { Toggle } from '../lib/Kit';
@@ -72,9 +73,9 @@ function planFor(state: GameState, id: string): Plan {
   visit(id);
   let gold = 0, mat = 0, actions = 0;
   for (const tid of out) {
-    const d = techFor(cfg, tid)!;
-    gold += d.cost.gold;
-    mat += d.cost.mat;
+    const price = techCostFor(state.factions[state.activeFaction], techFor(cfg, tid)!);
+    gold += price.gold;
+    mat += price.mat;
     actions += apCost(state, { type: 'RESEARCH', techId: tid });
   }
   return { target: id, ids: out, gold, mat, actions, blocked };
@@ -230,7 +231,7 @@ function TechRow({ ctx, d }: { ctx: RowCtx; d: TechDef }) {
         </div>
         {!done && !shut && (
           <div style={{ textAlign: 'right', display: 'grid', justifyItems: 'end', gap: 4 }}>
-            <Cost gold={d.cost.gold} mat={d.cost.mat} have={me.resources} />
+            <Cost gold={techCostFor(me, d).gold} mat={techCostFor(me, d).mat} have={me.resources} />
             <Button small icon="research" disabled={!!why} disabledReason={why} reasonEnd wrapStyle={{ maxWidth: 150 }} onClick={() => act(a)}>Research</Button>
             {locked && (
               <Button small tone="quiet" onClick={() => onPlan(isTarget ? null : d.id)} ariaLabel={isTarget ? `Hide the path to ${d.name}` : `Show the path to ${d.name}`}>

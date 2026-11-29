@@ -2,6 +2,7 @@ export * from './types';
 export * from './content';
 export * from './tech';
 export * from './leaders';
+export * from './wonders';
 export * from './maps';
 export * from './rules';
 export * from './events';

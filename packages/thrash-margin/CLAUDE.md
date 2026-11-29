@@ -39,6 +39,7 @@ troop costs gold to raise and food to keep, and food is the hard ceiling on the 
 | `shared/sim/` | The engine. Pure TypeScript, shared by the client and the API. |
 | `shared/sim/tech.ts` | Both tech trees (classic and expanded), the choices of one, and `effectsOf`, which every production and combat number reads. |
 | `shared/sim/leaders.ts` | Historical leaders (`factionLeaders`): identity and trait. A trait reaches the numbers through the faction's effect list, `fxOf(faction)`, which production functions require as a branded `FxList`; never pass a bare research list. |
+| `shared/sim/wonders.ts` | Wonders (`enableWonders`): one each in the world, held with the territory. `Territory.wonder` and `FactionState.wonders` must move together; the harness checks they agree after every action. |
 | `scripts/drive.ts` | Headless rules harness (`npm run drive:tm` from the repo root). |
 | `client/src/pages/Game.tsx` | The game screen: board, sidebar tabs, top bar, modals. |
 | `client/src/components/` | MapView, TerritoryPanel, OrdersPanel, RealmPanel, ResearchPanel, LogPanel, Modals, HistoryChart, GuidedTour, ui, Icon. |

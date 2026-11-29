@@ -7,6 +7,7 @@ import {
   BUILDINGS, FACTION_COLORS, economicTarget, explain, incomeOf, scoreOf, troopsOf,
   type GameAction, type GameState,
   fxOf,
+  WONDERS,
 } from 'shared/sim';
 import { LeaderCard } from './Leaders';
 import { FONT, UI } from '../theme';
@@ -24,6 +25,7 @@ export default function RealmPanel({ state, act, onJump }: Props) {
     <div style={{ display: 'grid', gap: 10 }}>
       <Overview state={state} onJump={onJump} />
       <Standings state={state} act={act} />
+      {state.config.enableWonders && <WondersOfTheWorld state={state} onJump={onJump} />}
       <Races state={state} />
       <Exchange state={state} act={act} />
     </div>
@@ -179,6 +181,36 @@ function Exchange({ state, act }: { state: GameState; act: (a: GameAction) => vo
           })}
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Every wonder: unbuilt, or who holds it and where. The race at a glance. */
+function WondersOfTheWorld({ state, onJump }: { state: GameState; onJump: (id: number) => void }) {
+  const me = state.activeFaction;
+  return (
+    <Card title="Wonders of the world">
+      <div style={{ display: 'grid', gap: 6 }}>
+        {WONDERS.map(w => {
+          const at = state.nodes.find(n => n.wonder === w.id);
+          const holder = at ? state.factions[at.owner] : undefined;
+          return (
+            <div key={w.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+              <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 2, flexShrink: 0, background: at ? (FACTION_COLORS[at.owner] ?? FACTION_COLORS[0]).fill : 'transparent', border: `1px solid ${at ? (FACTION_COLORS[at.owner] ?? FACTION_COLORS[0]).edge : UI.ruleStrong}` }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600, color: UI.text }}>{w.name}</div>
+                <div style={{ fontSize: 11, color: UI.textSoft }}>{w.desc}</div>
+              </div>
+              {at ? (
+                <button type="button" className="tm-link-btn" onClick={() => onJump(at.id)}
+                  style={{ background: 'none', border: 'none', color: UI.text, textDecoration: 'underline', cursor: 'pointer', fontSize: 11.5, minHeight: 40, textAlign: 'right' }}>
+                  {holder?.id === me ? 'Yours' : holder?.name ?? 'Free'}, {at.name}
+                </button>
+              ) : <span style={{ fontSize: 11.5, color: UI.textSoft, whiteSpace: 'nowrap' }}>Unbuilt, level {w.level}</span>}
+            </div>
+          );
+        })}
+      </div>
     </Card>
   );
 }
