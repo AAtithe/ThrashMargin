@@ -76,7 +76,27 @@ reader, the refund of the price paid, saves (paths, closed techs, migration to i
 choices, a short computer battle that replays exactly (fast tier), whole computer battles on a large
 map checked every minute (deep tier) and a purity scan.
 
-## 4. Open
+## 4. Ladder (2026-11-29)
+
+150 seeds per match, random maps, advanced tech, development lines, Standard pace, 3000 credits.
+Without eras, then with (`--eras`; the ladder passed neither `--eras` nor `--high-tiers` to its workers
+before this date, so earlier runs with either flag played without it):
+
+| | Without eras | With eras |
+|---|---|---|
+| Normal mirror (side 0 / side 1) | 53% / 47% | 49% / 50% |
+| Hard beats Normal, both ways round | 79% | 76% |
+| Normal beats Easy | 100% | 100% |
+| Normal: Mk II reached, median minute | 51%, 12.8 | 42%, 14.8 |
+| Normal: a doctrine reached | 39%, 15.3 | 10%, 21.3 |
+| Hard: Mk II reached | 81%, 12.9 | 74%, 14.7 |
+| Hard: a doctrine reached | 71%, 15.1 | 26%, 19.6 |
+
+Seat fairness and the difficulty ladder hold. The eras slow the lines, as intended: a doctrine now waits
+for Era III, which takes two paths and eight era techs, so at Standard pace (battles of about 25 minutes)
+the doctrines are rarer. Long and Epic are where the whole tree is meant to be played.
+
+## 5. Open
 
 - Balance. The economy techs are deliberately modest (10 to 25% each). The AI ladder should be run
   with eras on at Standard and Long before the numbers are tuned (`npm run ladder:fire`, 150 seeds).
