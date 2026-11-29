@@ -364,3 +364,52 @@ Hard from seat 0 now wins 45% against the new Normal (the previous pair: 30%) an
 **Verification (final build).** `npm run check`: all checks passed. `npm run campaign-sweep`: 279 battles,
 every mission won at every difficulty by at least one plan (Hard: hold-the-ford 7/12, blackout 5/12, fireline
 6/12, iron-coast 4/12, firestorm 5/12, last-light 5/12). `drive-adaptive.ts`: 168 assertions, 0 failed.
+
+## Approach lanes and varied timing (2026-11-29)
+
+**The complaint.** The owner: the computer "runs the same and doesn't adapt". Commander characters
+(2026-11-28) already vary the opponent between battles. Inside a battle three things stayed fixed:
+every wave gathered at one staging point on the straight line between the bases and came the same
+road; waves left on a clock (`attackInterval`); and the only change of route, the flank plan, needed
+two breaks in one place and then a plan held for 10 to 20 minutes, so in a 15 to 25 minute battle it
+almost never showed.
+
+**What changed** (all in `aiAdapt.ts`, all behind `adaptiveOn`, so off, Easy, missions and planet
+battles play byte-identically as before):
+
+- **Lanes.** With the plan anything but a flank or a raid, each wave chooses one of three lanes: the
+  direct staging point, or one off either side (`sidePoint`, the flank geometry). `laneCost` scores
+  each by the worth of enemy defences within reach plus three tiles of the lane's way in (staging
+  point to the enemy yard), `LANE_BREAK_COST` (1800) for each recent break near it, `LANE_SIDE_COST`
+  (900) for a flank lane, and a seeded draw of up to 150. Chosen once per wave (`AdaptMemory.lane`),
+  kept while it gathers, chosen afresh for the next. One broken wave is enough to move the next.
+- **Timing.** `adaptInterval` varies the time to the next wave by up to 20 per cent either way, same
+  average, a seeded draw per wave. Both ai.ts sites that set `nextAttack` after a wave call it.
+- **The log.** When the lane changes after a recent break, side 0 reads one line (at most one per
+  `TELL_GAP`), naming the direction from side 0's yard only if side 0 can see the new staging point.
+- Draws come from the seed text, side and wave (`waveDraw`), never `rngSeed`. `lane` and `lanes` are
+  optional in `AdaptMemory`; older memories are kept and take their first lane.
+
+**Measured** (Long pace, random maps, Normal, 150 seeds each seat, adaptive against fixed, 300 battles
+per row):
+
+| Version | Adaptive wins |
+|---|---|
+| Before lanes | 152 of 300 (50.7%, 45 to 56) |
+| First lanes (flank cost 150, draw 700, a cost for repeating the last lane) plus timing | 139 (46.3%) |
+| First lanes alone | 138 (46.0%) |
+| Timing alone | 152 (50.7%) |
+| Final: flank cost 900, draw 150, no repeat cost, plus timing | 149 (49.7%) |
+
+The first lanes flanked for no reason (the draw and the repeat cost alone moved waves off the direct
+line) and paid in walking time: in a computer mirror the defences ring the base whichever way a wave
+comes. The final version leaves the direct line only for more than a turret's worth of extra defence
+or a break, and measures even. As with everything in this layer, the ladder cannot show the case it
+is for: a human who fortifies the one road the computer always took. In the harness's three whole
+battles the final version used all three lanes over 36 waves.
+
+**Harness.** `drive-adaptive.ts`, section "approach lanes and timing": costs of a break, an old
+break, a flank, a turret, the draw never outweighing a flank; after one break on the direct line the
+next wave stages off it; the lane kept while gathering and chosen afresh after; timing within 20 per
+cent, varied, averaging the interval, deterministic; old and junk memories; whole battles use at
+least two lanes. Off: `adaptInterval` returns the interval.

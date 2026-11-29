@@ -587,20 +587,25 @@ export function adaptStage(s: GameState, owner: Owner, stage: { x: number; y: nu
 // them. Now, whenever the plan is not a flank or a raid, each wave chooses one of three lanes (the
 // direct one, or a staging point off either side, as flankPoint finds them) by what it would meet:
 // the worth of the enemy defences that cover the lane's way in, a heavy cost for a lane where one of
-// its recent waves was broken, a smaller one for the lane its last wave took, and a seeded draw so
-// two near-equal lanes do not always go the same way. One broken wave is enough to move the next.
-// The draw comes from the seed text, the side and the wave number, never the battle's own stream.
+// its recent waves was broken, and a small seeded draw so two equal lanes do not always go the same
+// way. A flank lane carries a cost of its own (it is longer), so a wave leaves the direct line only
+// for a reason: more than a turret's worth of extra defence on it, or a break. One broken wave is
+// enough to move the next. The draw comes from the seed text, the side and the wave number, never
+// the battle's own stream.
+//
+// Measured (Long pace, random maps, Normal, 150 seeds each seat, adaptive against fixed): the first
+// version, which also added a cost for repeating the last lane, a cost of 150 for a flank and a draw
+// of up to 700, flanked for no reason and lost ground (46.0%, against 50.7% before lanes). These
+// numbers brought it back to even (49.7%); the varied timing alone measured 50.7%.
 
 const LANE_SALT = 0x4c414e45; // "LANE"
 const TIMING_SALT = 0x54494d45; // "TIME"
 /** Credits' worth added to a lane for each recent break near its way in. */
 export const LANE_BREAK_COST = 1800;
-/** Added to the lane the last wave took, plus a quarter of what it scored. */
-const LANE_REPEAT_COST = 250;
-/** A flank lane is longer: a little added, so the direct lane wins a tie. */
-const LANE_SIDE_COST = 150;
+/** A flank lane is longer: it must save more than this much defence (about a turret and a half) to be taken. */
+export const LANE_SIDE_COST = 900;
 /** The seeded draw: up to this many credits added to each lane. */
-const LANE_NOISE = 700;
+const LANE_NOISE = 150;
 /** How close (tiles, beyond its weapon's reach) a defence must stand to a lane's way in to cover it. */
 const LANE_COVER = 3;
 /** How close a break must lie to a lane's way in to count against it. */
@@ -641,7 +646,7 @@ function sidePoint(
   return spot && reach[tileAt(s, Math.floor(spot.x), Math.floor(spot.y))] ? spot : null;
 }
 
-/** What a lane would cost the wave: the defences covering its way in, its recent breaks, a repeat, the draw. */
+/** What a lane would cost the wave: the defences covering its way in, its recent breaks, the draw. */
 export function laneCost(
   s: GameState,
   owner: Owner,
@@ -662,8 +667,6 @@ export function laneCost(
     if (s.tick - br[2] > BREAK_MEMORY) continue;
     if (toSegment({ x: br[0], y: br[1] }, from, enemyHome) <= LANE_BREAK_NEAR) cost += LANE_BREAK_COST;
   }
-  const lanes = mem.lanes ?? [];
-  if (lanes.length && lanes[lanes.length - 1] === lane) cost += LANE_REPEAT_COST + cost * 0.25;
   return cost + draw * LANE_NOISE;
 }
 

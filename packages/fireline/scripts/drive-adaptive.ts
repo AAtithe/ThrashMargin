@@ -37,6 +37,7 @@ import {
   adaptiveOn,
   classScores,
   LANE_BREAK_COST,
+  LANE_SIDE_COST,
   laneCost,
   TIMING_JITTER,
   mixFor,
@@ -663,7 +664,8 @@ function lanes(ok: Ok): void {
     ok(broken - plain === LANE_BREAK_COST, `${diff}: a recent break on a lane's way in costs ${LANE_BREAK_COST} (${broken - plain})`);
     const stale = laneCost(s, 1, { ...mem, breaks: [[mid.x, mid.y, s.tick - 100000]] }, 0, stage, enemyHome, 0);
     ok(stale === plain, `${diff}: an old break is forgotten`);
-    ok(laneCost(s, 1, { ...mem, lanes: [0] }, 0, stage, enemyHome, 0) > plain, `${diff}: the lane the last wave took costs more`);
+    ok(laneCost(s, 1, mem, 1, stage, enemyHome, 0) - plain === LANE_SIDE_COST, `${diff}: a flank lane costs ${LANE_SIDE_COST} more than the direct one on the same ground`);
+    ok(laneCost(s, 1, mem, 0, stage, enemyHome, 0.999) - plain < LANE_SIDE_COST, `${diff}: the draw alone never outweighs a flank's cost`);
     const guarded = copy(s);
     addBuilding(guarded, 0, 'turret', Math.floor(mid.x), Math.floor(mid.y));
     ok(laneCost(guarded, 1, mem, 0, stage, enemyHome, 0) > plain, `${diff}: a turret covering a lane's way in costs more`);
