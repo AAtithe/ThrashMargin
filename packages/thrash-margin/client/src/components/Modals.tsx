@@ -5,8 +5,9 @@
 import {
   ACHIEVEMENT_BY_ID, CAMPAIGN_SCENARIOS, FACTION_COLORS, explain, factionName, foodOf, goldOf, incomeOf,
   matOf, popOf, scoreOf, troopsOf,
-  type GameAction, type GameState, type PendingEvent, type TurnReport,
+  type FactionId, type GameAction, type GameState, type LogEntry, type PendingEvent, type TurnReport,
 } from 'shared/sim';
+import { Toggle } from '../lib/Kit';
 import { FONT, UI, signed } from '../theme';
 import HistoryChart from './HistoryChart';
 import Icon from './Icon';
@@ -22,8 +23,95 @@ export function reportHasNews(r: TurnReport | undefined): boolean {
   return !!r && (r.attacksSuffered.length > 0 || r.headlines.length > 0 || !!r.event || (r.income?.starved ?? 0) > 0);
 }
 
-export function DispatchModal({ state, report, onClose }: { state: GameState; report: TurnReport; onClose: () => void }) {
+/** One rival's turn, counted from the chronicle. `took` and `lost` name the territories. */
+export interface RivalTurn {
+  faction: FactionId;
+  took: number[];
+  lost: number[];
+  repelled: number;
+  recruited: number;
+  built: number;
+  raised: number;
+  researched: number;
+  annexed: number[];
+}
+
+const TOOK_RE = /^(.+?) took (.+?) from (.+?) \(/;
+const FAILED_RE = /^(.+?) was .+? at (.+?): lost all /;
+const RECRUITED_RE = / recruited (\d+) at /;
+const BUILT_RE = / (built|upgraded to) an? /;
+const RAISED_RE = /^(.+?) rose to level /;
+const RESEARCHED_RE = / researched /;
+const ANNEXED_RE = / annexed (.+?) peacefully/;
+
+/**
+ * What every rival did between the viewer's last End turn and now, read from the chronicle: the
+ * lines written after the viewer's own income line (the same lines the replay's beats come from,
+ * game/replay.ts), or, if that line has fallen off the capped log, the rival lines of the turn the
+ * dispatch reports. Presentation only.
+ */
+export function rivalTurns(state: GameState, report: TurnReport): RivalTurn[] {
+  const me = report.faction;
+  const anchor = state.log.findIndex(e => e.faction === me && e.kind === 'economy' && e.turn === report.fromTurn && / collected /.test(e.message));
+  const lines: LogEntry[] = anchor >= 0 ? state.log.slice(0, anchor) : state.log.filter(e => e.turn === report.fromTurn);
+  const byName = new Map<string, number>();
+  for (const n of state.nodes) if (!byName.has(n.name)) byName.set(n.name, n.id);
+  const factionByName = new Map<string, FactionId>();
+  for (const id of Object.keys(state.factions).map(Number)) factionByName.set(factionName(state, id), id);
+  const rivals = Object.values(state.factions).filter(f => f.id !== me && !f.human).map(f => f.id).sort((a, b) => a - b);
+  const out = new Map<FactionId, RivalTurn>(rivals.map(id => [id, { faction: id, took: [], lost: [], repelled: 0, recruited: 0, built: 0, raised: 0, researched: 0, annexed: [] }]));
+  for (const e of lines.slice().reverse()) {
+    const took = TOOK_RE.exec(e.message);
+    if (took) {
+      const node = byName.get(took[2]);
+      const by = out.get(e.faction);
+      const from = factionByName.get(took[3]);
+      if (node !== undefined && by) by.took.push(node);
+      if (node !== undefined && from !== undefined) out.get(from)?.lost.push(node);
+      continue;
+    }
+    const r = out.get(e.faction);
+    if (!r) continue;
+    const ann = ANNEXED_RE.exec(e.message);
+    if (FAILED_RE.test(e.message)) r.repelled++;
+    else if (ann) { const node = byName.get(ann[1]); if (node !== undefined) r.annexed.push(node); }
+    else if (RECRUITED_RE.test(e.message)) r.recruited += Number(RECRUITED_RE.exec(e.message)![1]);
+    else if (BUILT_RE.test(e.message)) r.built++;
+    else if (RAISED_RE.test(e.message)) r.raised++;
+    else if (RESEARCHED_RE.test(e.message)) r.researched++;
+  }
+  return [...out.values()].filter(r => !state.factions[r.faction].eliminated || r.lost.length > 0);
+}
+
+function RivalLine({ state, r, onPick }: { state: GameState; r: RivalTurn; onPick?: (id: number) => void }) {
+  const place = (id: number) => onPick
+    ? <button key={id} type="button" className="tm-link-btn" onClick={() => onPick(id)} style={{ background: 'none', border: 'none', padding: 0, color: UI.accent, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>{state.nodes[id].name}</button>
+    : <span key={id}>{state.nodes[id].name}</span>;
+  const list = (ids: number[]) => ids.flatMap((id, i) => (i === 0 ? [place(id)] : [<span key={`s${i}`}>, </span>, place(id)]));
+  const bits: React.ReactNode[] = [];
+  if (r.took.length) bits.push(<span key="took">took {list(r.took)}</span>);
+  if (r.lost.length) bits.push(<span key="lost">lost {list(r.lost)}</span>);
+  if (r.annexed.length) bits.push(<span key="annexed">annexed {list(r.annexed)}</span>);
+  if (r.repelled) bits.push(<span key="rep">{r.repelled} attack{r.repelled === 1 ? '' : 's'} beaten off</span>);
+  if (r.recruited) bits.push(<span key="rec">recruited {r.recruited}</span>);
+  if (r.built) bits.push(<span key="built">built {r.built}</span>);
+  if (r.raised) bits.push(<span key="raised">raised {r.raised} settlement{r.raised === 1 ? '' : 's'}</span>);
+  if (r.researched) bits.push(<span key="res">researched {r.researched}</span>);
+  const eliminated = state.factions[r.faction].eliminated;
+  return (
+    <div style={{ display: 'flex', gap: 8, fontSize: 12.5, alignItems: 'baseline' }}>
+      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 2, background: FACTION_COLORS[r.faction]?.fill, flexShrink: 0, transform: 'translateY(-1px)' }} />
+      <span style={{ lineHeight: 1.5 }}>
+        <b>{factionName(state, r.faction)}</b>{eliminated ? ' (fallen)' : ''}:{' '}
+        {bits.length ? bits.flatMap((b, i) => (i === 0 ? [b] : [<span key={`d${i}`}> · </span>, b])) : <span style={{ color: UI.textSoft }}>a quiet turn</span>}
+      </span>
+    </div>
+  );
+}
+
+export function DispatchModal({ state, report, onClose, onPick }: { state: GameState; report: TurnReport; onClose: () => void; onPick?: (id: number) => void }) {
   const inc = report.income;
+  const rivals = rivalTurns(state, report);
   return (
     <Modal onClose={onClose} label="Dispatch" width={480}>
       <ModalHeader kicker={`Turn ${state.turn} · ${factionName(state, report.faction)}`} title="The dispatch" onClose={onClose} />
@@ -63,6 +151,14 @@ export function DispatchModal({ state, report, onClose }: { state: GameState; re
             </div>
           </div>
         )}
+        {rivals.length > 0 && (
+          <div>
+            <Label style={{ marginBottom: 6 }}>Rivals this turn</Label>
+            <div style={{ display: 'grid', gap: 4 }}>
+              {rivals.map(r => <RivalLine key={r.faction} state={state} r={r} onPick={onPick} />)}
+            </div>
+          </div>
+        )}
         {report.headlines.length > 0 && (
           <div>
             <Label style={{ marginBottom: 6 }}>Across the realm</Label>
@@ -73,6 +169,36 @@ export function DispatchModal({ state, report, onClose }: { state: GameState; re
         )}
         {!reportHasNews(report) && <Muted>A quiet turn.</Muted>}
         <Button tone="primary" full onClick={onClose}>To the map</Button>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// End turn, with something left undone
+// ---------------------------------------------------------------------------
+
+export function EndTurnConfirm({ starve, unspent, quietAp, onQuietAp, onEnd, onBack }: {
+  starve: number; unspent: number; quietAp: boolean;
+  onQuietAp: (v: boolean) => void; onEnd: () => void; onBack: () => void;
+}) {
+  const parts = [
+    starve > 0 ? `${starve} troop${starve === 1 ? '' : 's'} will starve` : '',
+    unspent > 0 ? `${unspent} action${unspent === 1 ? '' : 's'} unspent` : '',
+  ].filter(Boolean);
+  return (
+    <Modal onClose={onBack} label="End the turn?" width={400}>
+      <ModalHeader kicker="End turn" title="End the turn anyway?" color={starve > 0 ? UI.bad : UI.warn} onClose={onBack} />
+      <div id="tm-end-confirm" style={{ padding: 18, display: 'grid', gap: 12 }}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: starve > 0 ? UI.bad : UI.text }}>{parts.join(' · ')}</div>
+        {starve > 0 && <Muted>Food runs out at the coming harvest. Farms, fewer troops, or buying food at a market would save them.</Muted>}
+        {unspent > 0 && (
+          <Toggle pressed={quietAp} onPressedChange={onQuietAp} className="tm-end-quiet">Do not warn me about unspent actions</Toggle>
+        )}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          <Button tone="quiet" onClick={onBack}>Back</Button>
+          <Button id="tm-end-anyway" tone="primary" icon="next" onClick={onEnd}>End anyway</Button>
+        </div>
       </div>
     </Modal>
   );
@@ -130,7 +256,7 @@ export function PassScreen({ state, onReady }: { state: GameState; onReady: () =
 // End of the game
 // ---------------------------------------------------------------------------
 
-export function VictoryScreen({ state, onLobby, onNext, onClose }: { state: GameState; onLobby: () => void; onNext?: () => void; onClose: () => void }) {
+export function VictoryScreen({ state, onLobby, onNext, onRematch, onClose }: { state: GameState; onLobby: () => void; onNext?: () => void; onRematch?: () => void; onClose: () => void }) {
   const won = state.status === 'victory';
   const winner = state.winner;
   const how = state.victoryType === 'economic' ? 'an economic victory' : state.victoryType === 'research' ? `mastery of ${state.researchBranch} research` : 'conquest';
@@ -176,6 +302,7 @@ export function VictoryScreen({ state, onLobby, onNext, onClose }: { state: Game
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <Button tone="quiet" onClick={onClose}>Look at the map</Button>
           <Button tone="quiet" onClick={onLobby}>Back to the lobby</Button>
+          {onRematch && <Button id="tm-rematch" tone={won && nextAct && onNext ? 'default' : 'primary'} onClick={onRematch}>Rematch, same settings</Button>}
           {won && nextAct && onNext && <Button tone="primary" icon="next" onClick={onNext}>{nextAct.title}</Button>}
         </div>
       </div>

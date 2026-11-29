@@ -33,6 +33,12 @@ export function AttackOrders({ state, target, visible, columns, setColumns, act,
   const cost = action ? apCost(state, action) : 2;
   const annex: GameAction = { type: 'ANNEX', nodeId: target };
   const annexWhy = state.config.enableDiplomacy && t.owner === NEUTRAL ? explain(state, annex) : undefined;
+  // A forecast defeat asks once more before it is sent: an attack cannot be undone. Only when the
+  // garrison is seen, because only then is the forecast exact.
+  const doomed = !!p && visible && !p.won;
+  const [confirming, setConfirming] = useState(false);
+  const planKey = `${target}:${[...columns.entries()].map(([k, v]) => `${k}=${v}`).join(',')}`;
+  useEffect(() => { setConfirming(false); }, [planKey]);
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
@@ -40,7 +46,7 @@ export function AttackOrders({ state, target, visible, columns, setColumns, act,
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Icon name="attack" color={UI.attack} size={16} />
           <h3 style={{ margin: 0, fontFamily: FONT.display, fontSize: 18, fontWeight: 600, flex: 1 }}>Assault on {t.name}</h3>
-          <button type="button" id="tm-attack-cancel" onClick={onCancel} aria-label="Cancel" style={{ background: 'none', border: 'none', color: UI.textSoft, cursor: 'pointer' }}><Icon name="close" /></button>
+          <Button id="tm-attack-cancel" tone="quiet" small icon="close" onClick={onCancel} ariaLabel="Cancel" title="Cancel" style={{ minWidth: 40, justifyContent: 'center' }} />
         </div>
         <Muted style={{ marginTop: 4 }}>
           <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: fc.fill, marginRight: 6 }} />
@@ -84,9 +90,21 @@ export function AttackOrders({ state, target, visible, columns, setColumns, act,
           </>
         )}
         <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
-          <Button id="tm-attack" tone="attack" icon="attack" disabled={!!why} onClick={() => action && act(action)} style={{ flex: 1 }}>
-            Attack · {cost} action{cost === 1 ? '' : 's'}
-          </Button>
+          {confirming && doomed && p ? (
+            <div role="alertdialog" aria-label="Confirm a losing attack" style={{ flex: 1, display: 'grid', gap: 8, padding: 10, borderRadius: 8, background: UI.dangerBg, border: `1px solid ${UI.bad}` }}>
+              <div style={{ fontSize: 12.5, color: UI.dangerText, lineHeight: 1.45 }}>
+                All {p.sent} troops will be lost and {t.name} stays {t.owner === NEUTRAL ? 'neutral' : `with ${factionName(state, t.owner)}`}. Attacks cannot be undone.
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <Button id="tm-attack-confirm" tone="danger" icon="attack" onClick={() => { setConfirming(false); if (action) act(action); }}>Send them anyway</Button>
+                <Button tone="quiet" onClick={() => setConfirming(false)}>Back</Button>
+              </div>
+            </div>
+          ) : (
+            <Button id="tm-attack" tone="attack" icon="attack" disabled={!!why} onClick={() => { if (!action) return; if (doomed) setConfirming(true); else act(action); }} style={{ flex: 1 }}>
+              {doomed && p ? `Attack anyway (loses all ${p.sent})` : `Attack · ${cost} action${cost === 1 ? '' : 's'}`}
+            </Button>
+          )}
         </div>
         <Why text={action ? why : null} />
       </Card>
@@ -110,7 +128,7 @@ function RatioBar({ ratio }: { ratio: number }) {
   return (
     <div style={{ position: 'relative', height: 8, borderRadius: 4, background: `linear-gradient(90deg, ${UI.bad} 0%, ${UI.bad} 33%, ${UI.warn} 33%, ${UI.warn} 60%, ${UI.good} 60%)`, marginTop: 8, opacity: 0.9 }}>
       {[1, 1.3, 1.8, 2.5].map(r => <span key={r} style={{ position: 'absolute', left: pos(r), top: -2, width: 1, height: 12, background: UI.ground }} />)}
-      <span style={{ position: 'absolute', left: pos(ratio), top: -4, width: 4, height: 16, marginLeft: -2, borderRadius: 2, background: '#fff', boxShadow: '0 0 0 2px rgba(0,0,0,0.5)' }} />
+      <span style={{ position: 'absolute', left: pos(ratio), top: -4, width: 4, height: 16, marginLeft: -2, borderRadius: 2, background: UI.marker, boxShadow: `0 0 0 2px ${UI.markerRing}` }} />
     </div>
   );
 }
@@ -132,7 +150,7 @@ export function MoveOrders({ state, selected, target, act, onCancel }: Omit<Prop
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
         <Icon name="move" color={UI.move} size={16} />
         <h3 style={{ margin: 0, fontFamily: FONT.display, fontSize: 18, fontWeight: 600, flex: 1 }}>March to {to.name}</h3>
-        <button type="button" onClick={onCancel} aria-label="Cancel" style={{ background: 'none', border: 'none', color: UI.textSoft, cursor: 'pointer' }}><Icon name="close" /></button>
+        <Button id="tm-move-cancel" tone="quiet" small icon="close" onClick={onCancel} ariaLabel="Cancel" title="Cancel" style={{ minWidth: 40, justifyContent: 'center' }} />
       </div>
       <Muted>
         From {from.name} ({from.troops}) {path && path.length > 2 ? `via ${path.slice(1, -1).map(i => state.nodes[i].name).join(', ')} ` : ''}to {to.name} ({to.troops}/{troopCapOf(to, research)}).

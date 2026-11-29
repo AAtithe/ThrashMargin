@@ -3,20 +3,51 @@
  * series colour, a legend plus end-of-line labels, and a crosshair tooltip on hover.
  */
 import { useMemo, useState } from 'react';
-import { factionName, type GameState } from 'shared/sim';
+import { factionName, troopsOf, type GameState, type HistoryEntry } from 'shared/sim';
 import { FONT, UI } from '../theme';
 
 /** Series colours, checked with the dataviz validator against the panel surface (dark). */
 export const SERIES: Record<number, string> = { 1: '#4f8fd6', 2: '#d9605a', 3: '#9a7ad6', 4: '#3f9e70' };
 
 type Metric = 'territories' | 'troops' | 'gold';
+
+/**
+ * The engine records a row as each faction ends its turn, so a game won or lost mid-turn (the last
+ * capital taken by the player's own attack) has no row for its final turn. Once the game is over,
+ * the board as it stands is added as the closing point, measured as the engine measures a row.
+ * Display only: the saved history is untouched.
+ */
+function withFinalRow(state: GameState): HistoryEntry[] {
+  if (state.status === 'active') return state.history;
+  const ids = Object.keys(state.factions).map(Number);
+  const now: HistoryEntry['factions'] = {};
+  for (const id of ids) {
+    now[id] = { territories: state.nodes.filter(n => n.owner === id).length, troops: troopsOf(state, id), gold: state.factions[id].resources.gold };
+  }
+  const rows = state.history.slice();
+  const last = rows[rows.length - 1];
+  if (last && last.turn === state.turn) rows[rows.length - 1] = { turn: last.turn, factions: { ...last.factions, ...now } };
+  else rows.push({ turn: state.turn, factions: now });
+  return rows;
+}
+
+/** Spread end labels so none sits closer than `gap` to the next, keeping them inside [lo, hi]. */
+function spreadLabels(want: Array<{ id: number; y: number }>, gap: number, lo: number, hi: number): Map<number, number> {
+  const sorted = want.slice().sort((a, b) => a.y - b.y || a.id - b.id);
+  const ys = sorted.map(w => w.y);
+  for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + gap);
+  const over = ys.length ? ys[ys.length - 1] - hi : 0;
+  if (over > 0) for (let i = 0; i < ys.length; i++) ys[i] -= over;
+  for (let i = 0; i < ys.length; i++) ys[i] = Math.max(ys[i], i === 0 ? lo : ys[i - 1] + gap);
+  return new Map(sorted.map((w, i) => [w.id, ys[i]]));
+}
 const METRIC_LABEL: Record<Metric, string> = { territories: 'Territories', troops: 'Troops', gold: 'Gold' };
 
 export default function HistoryChart({ state, height = 180 }: { state: GameState; height?: number }) {
   const [metric, setMetric] = useState<Metric>('territories');
   const [hover, setHover] = useState<number | null>(null);
   const ids = Object.keys(state.factions).map(Number).sort((a, b) => a - b);
-  const rows = state.history;
+  const rows = useMemo(() => withFinalRow(state), [state]);
   const W = 420, H = height, L = 30, R = 64, T = 10, B = 22;
 
   const max = useMemo(() => Math.max(1, ...rows.flatMap(r => ids.map(id => r.factions[id]?.[metric] ?? 0))), [rows, ids, metric]);
@@ -59,16 +90,23 @@ export default function HistoryChart({ state, height = 180 }: { state: GameState
           ))}
           <text x={L} y={H - 6} fontSize={9} fill={UI.textFaint}>Turn {rows[0].turn}</text>
           <text x={W - R} y={H - 6} fontSize={9} fill={UI.textFaint} textAnchor="end">Turn {rows[rows.length - 1].turn}</text>
-          {ids.map(id => {
-            const pts = rows.map((r, i) => [x(i), y(r.factions[id]?.[metric] ?? 0)] as const);
-            const lastV = rows[rows.length - 1].factions[id]?.[metric] ?? 0;
-            return (
-              <g key={id}>
-                <polyline points={pts.map(p => p.join(',')).join(' ')} fill="none" stroke={SERIES[id]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-                <text x={W - R + 6} y={y(lastV) + 3} fontSize={9.5} fill={UI.textSoft}>{factionName(state, id).split(' ')[0]} {lastV}</text>
-              </g>
-            );
-          })}
+          {(() => {
+            const val = (r: HistoryEntry, id: number) => r.factions[id]?.[metric] ?? 0;
+            // Where two lines share a value, the later one sits 2px lower so both stay visible.
+            const nudge = (r: HistoryEntry, id: number) => ids.filter(o => o < id && val(r, o) === val(r, id)).length * 2;
+            const last = rows[rows.length - 1];
+            const labelY = spreadLabels(ids.map(id => ({ id, y: y(val(last, id)) + 3 })), 11, T + 4, H - B + 3);
+            return ids.map(id => {
+              const pts = rows.map((r, i) => [x(i), y(val(r, id)) + nudge(r, id)] as const);
+              const lastV = val(last, id);
+              return (
+                <g key={id}>
+                  <polyline points={pts.map(p => p.join(',')).join(' ')} fill="none" stroke={SERIES[id]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                  <text x={W - R + 6} y={labelY.get(id)} fontSize={9.5} fill={UI.textSoft}>{factionName(state, id).split(' ')[0]} {lastV}</text>
+                </g>
+              );
+            });
+          })()}
           {hover !== null && (
             <g>
               <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke={UI.textFaint} strokeWidth={1} />

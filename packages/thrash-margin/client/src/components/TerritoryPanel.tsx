@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import {
   BASE_BUILDINGS, BUILDING_UPGRADES, BUILDINGS, LEVELS, MAX_LV, SPY_REVEAL_COST, SPY_SABOTAGE_COST,
-  defenceOf, explain, factionName, foodOf, fortificationOf, goldOf, matOf, neighboursOf, popOf,
+  defenceOf, explain, factionName, foodOf, fortificationOf, goldOf, incomeOf, matOf, neighboursOf, popOf,
   recruitCostOf, researchOf, slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
   type BuildingType, type GameAction, type GameState, type Territory,
 } from 'shared/sim';
@@ -136,6 +136,15 @@ function Recruit({ state, node, act }: { state: GameState; node: Territory; act:
   useEffect(() => { setN(v => Math.max(max ? 1 : 0, Math.min(v || Math.min(5, max), max))); }, [max, node.id]);
   const action: GameAction = { type: 'RECRUIT', nodeId: node.id, amount: Math.max(1, n) };
   const why = explain(state, action);
+  // Food per turn now and after recruiting k here, read from the engine's own income on a board
+  // with those troops added, so upkeep research and rounding are exactly what End turn will charge.
+  const foodAfter = (k: number) => k <= 0 ? incomeOf(state, state.activeFaction).foodNet
+    : incomeOf({ ...state, nodes: state.nodes.map(t => (t.id === node.id ? { ...t, troops: t.troops + k } : t)) }, state.activeFaction).foodNet;
+  const foodNow = foodAfter(0);
+  const foodThen = foodAfter(Math.max(1, n));
+  // The most this territory can take while food per turn stays at or above nought.
+  let fed = 0;
+  if (foodNow >= 0) { let lo = 0, hi = max; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (foodAfter(mid) >= 0) lo = mid; else hi = mid - 1; } fed = lo; }
   return (
     <Card title="Recruit" right={<span style={{ fontSize: 11, color: UI.textFaint }}>{cost} gold each · no action cost</span>}>
       {room < 1 ? (
@@ -143,8 +152,21 @@ function Recruit({ state, node, act }: { state: GameState; node: Territory; act:
       ) : (
         <>
           <Stepper value={n} min={max ? 1 : 0} max={max} onChange={setN} />
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-            <span style={{ fontSize: 11.5, color: UI.textSoft }}>Upkeep {state.config.upkeep * Math.max(1, n)} food a turn</span>
+          <div id="tm-recruit-food" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8, fontSize: 11.5, color: UI.textSoft }}>
+            <span>
+              Food per turn <span className="tm-num" style={{ fontFamily: FONT.data, color: foodNow < 0 ? UI.bad : UI.text }}>{signed(foodNow)}</span>
+              {' → '}
+              <b className="tm-num" style={{ fontFamily: FONT.data, color: foodThen < 0 ? UI.bad : UI.text }}>{signed(foodThen)}</b>
+            </span>
+            <span style={{ flex: 1 }} />
+            {max > 0 && (foodNow < 0
+              ? <span style={{ color: UI.bad }}>Already short of food</span>
+              : <Button small tone="quiet" disabled={fed < 1 || fed === n} disabledReason={fed < 1 ? 'Even one more would leave food short' : null} reasonEnd onClick={() => setN(fed)} title="The most you can recruit here and still keep food per turn at or above 0">
+                  {fed < 1 ? 'None fed' : `Most fed: ${fed}`}
+                </Button>)}
+          </div>
+          {foodThen < 0 && <div style={{ fontSize: 11, color: UI.warn, marginTop: 4 }}>At this food rate troops starve once your stores run out ({f.resources.food} in store).</div>}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginTop: 8 }}>
             <Button id="tm-recruit" small tone="primary" icon="troops" disabled={!!why || n < 1} onClick={() => act(action)}>Recruit {n} for {n * cost}</Button>
           </div>
           <Why text={max < 1 ? why : null} />
