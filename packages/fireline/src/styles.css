@@ -2972,6 +2972,100 @@ kbd {
   --ui-loadout-chip-on: #4fb3bf;
   --ui-loadout-chip-on-text: #0f1716;
 }
+/* The era tree (setup.eras; game/EraPanel.tsx): where the side stands, the paths at the next era's
+   door, and each era's economy techs, drawn with the line nodes' own look. */
+.fl-eras {
+  container-type: inline-size;
+}
+.fl-era-now {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--ui-text);
+}
+.fl-era-door {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border: 1px dashed var(--ui-doctrine);
+  border-radius: 3px;
+  background: var(--ui-doctrine-tint);
+}
+.fl-era-door-head {
+  font-size: 0.66rem;
+  line-height: 1.35;
+  color: var(--ui-text);
+}
+.fl-era-paths {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+@container (min-width: 420px) {
+  .fl-era-paths {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.fl-era-path {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 4px 5px 5px;
+  border: 1px solid var(--ui-line-node-rule);
+  border-radius: 3px;
+  background: var(--ui-line-node-bg);
+  font-size: 0.66rem;
+  color: var(--ui-text);
+}
+.fl-era-path .fl-research-btn {
+  margin-top: auto;
+}
+.fl-era {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--ui-research-rule);
+  min-width: 0;
+}
+.fl-era-path-tag {
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--ui-doctrine);
+}
+.fl-era-techs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 4px;
+}
+.fl-era-tech .fl-research-btn {
+  margin-top: 2px;
+}
+.fl-era-blurb {
+  font-size: 0.6rem;
+  line-height: 1.3;
+  color: var(--ui-text-soft);
+}
+.fl-era-after,
+.fl-era-note {
+  font-size: 0.58rem;
+  line-height: 1.3;
+  color: var(--ui-text-soft);
+}
+.fl-era-head {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.fl-era[data-state="current"] > .fl-era-head {
+  color: var(--ui-text);
+}
+
 /* The Research tree: one row per line, Mk I and Mk II, then the doctrine fork. */
 .fl-research[data-mode="lines"] {
   container-type: inline-size;

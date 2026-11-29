@@ -3869,3 +3869,19 @@ spreading, refuel and relaunch, the explored map growing past a quarter, the end
 Stop and Return to base ending it, exact replay); hunting (waiting with nothing found, nearest first, the
 wall spared, on to the next, another attack ending it, a Gunship rearming between strikes). In Chromium:
 both buttons on a live battle, the card's status line, the plane taking off on its own, no page errors.
+
+### 2026-11-29: The era tree
+
+The player asked for a deeper tech tree in the manner of Civilization III: more levels, choices that
+close other routes for good, and techs that reach resource production. Built as `setup.eras`, on for a
+new advanced development-lines skirmish and off for everything older; the contract and the full tables
+are in `fireline-eras-design.md`.
+
+Research now climbs four eras (Foundations, Industrial, Mechanised, Information). Every line's Mk I sits
+in Era I, Mk II in Era II and the doctrines in Era III. Beside the lines an economy tree of 17 techs with
+prerequisites changes ore, Oil Derricks, power, fuel, alloys, food, build, training and research speed,
+prices and upkeep, and late on the army. Four techs of an era open the next era's door, where the side
+chooses one of three paths (an economic policy, a way of war, a grand strategy): each gives a bonus and
+opens one tech of its own, and closes the other two and their techs for the rest of the battle. The
+computer climbs the eras and takes paths by its character (`aiEras.ts`). Every multiplier is exactly 1
+without the toggle, so every battle without it plays as before. Tested in `scripts/drive-eras.ts`.

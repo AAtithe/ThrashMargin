@@ -29,7 +29,8 @@ import {
   type Weapon,
 } from './rules';
 import { migrateLoadouts } from './loadout';
-import { airDamageMulOf, airSpeedOf, damageMulOf, migrateResearch, rearmMulOf, researchTicksOf, splashMulOf } from './research';
+import { airDamageMulOf, airSpeedOf, damageMulOf, migratePaths, migrateResearch, rearmMulOf, researchTicksOf, splashMulOf } from './research';
+import { erasOn } from './eras';
 // round7:fortification: a save's research is checked against the lines its battle offers.
 import { linesFor } from './fortify';
 import { maxHpOf, researchModeOf } from './state';
@@ -601,7 +602,10 @@ export function airRoom(s: GameState, owner: Owner): number {
 export function migrateAir(s: GameState): void {
   const mode = researchModeOf(s);
   s.players = s.players.map(p => {
-    const fixed = migrateResearch(p, mode, id => researchTicksOf(s, id), /* round7:fortification */ linesFor(s));
+    // The era tree (eras.ts): paths first, since they decide which of their techs a save may keep.
+    const eras = erasOn(s);
+    const paths = migratePaths(p.paths, eras);
+    const fixed = migrateResearch(p, mode, id => researchTicksOf(s, id), /* round7:fortification */ linesFor(s), eras, paths ?? []);
     const queues = p.queues && typeof p.queues === 'object' ? p.queues : ({} as GameState['players'][number]['queues']);
     const out = {
       ...p,
@@ -619,6 +623,8 @@ export function migrateAir(s: GameState): void {
     if (fixed.doctrines === null) delete out.doctrines;
     else if (fixed.doctrines !== undefined) out.doctrines = fixed.doctrines;
     if (mode === 'classic') delete out.loadouts;
+    if (paths) out.paths = paths;
+    else delete out.paths;
     return out;
   });
   migrateLoadouts(s);

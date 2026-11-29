@@ -2118,6 +2118,12 @@ export interface SkirmishSetup {
    */
   highTiers?: boolean;
   /**
+   * The era tree (2026-11-29; eras.ts): development lines grouped into four eras, an economy tree
+   * beside them, and a choice of three exclusive paths at each later era's door. Advanced tech and
+   * development lines only. Absent reads as off.
+   */
+  eras?: boolean;
+  /**
    * Grand War (2026-11-28, fireline-grand-war-design.md; grand.ts): cities that grow, independent
    * towns, dominion victory, and in later phases diplomacy and trade. Needs advanced tech, neutral
    * sites and advanced production (normaliseSetup drops it without). Absent: an ordinary skirmish,
@@ -2199,6 +2205,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   events: true,
   // High tiers (2026-11-28): on for a new skirmish.
   highTiers: true,
+  // The era tree (2026-11-29): on for a new skirmish.
+  eras: true,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -2239,6 +2247,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   characters: false,
   events: false,
   highTiers: false,
+  eras: false,
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -2276,6 +2285,7 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   characters: false,
   events: false,
   highTiers: false,
+  eras: false,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {
@@ -2500,6 +2510,8 @@ export type UpgradeId =
   | 'concrete' | 'shelters' // Mk I, Mk II
   | 'counterbattery' | 'pointdef' // Mk III fork
   // round7:fortification end.
+  // The era tree (2026-11-29, setup.eras; eras.ts). Battles with eras only.
+  | EraTechId
   ;
 
 export interface UpgradeSpec {
@@ -2576,6 +2588,33 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
   counterbattery: { name: 'Counter-battery', blurb: 'Enemy guns and missiles that fire on what you can see are spotted for 8 seconds, and your artillery on Guard shoots back.', cost: 2500, ticks: 900, requires: ['researchlab', 'techcentre'] },
   pointdef: { name: 'Point Defence', blurb: 'Unlocks the Point Defence emplacement, which shoots down shells, missiles and bombs falling near it.', cost: 2500, ticks: 900, requires: ['researchlab', 'techcentre'] },
   // round7:fortification end.
+  // The era tree (2026-11-29, setup.eras; eras.ts). Era I: Research Lab; later eras a Tech Centre too.
+  survey: { name: 'Geological survey', blurb: 'Every load of ore pays 10% more.', cost: 1200, ticks: 500, requires: ['researchlab'] },
+  gridpower: { name: 'Power grid', blurb: 'Generators put out 15% more power.', cost: 1200, ticks: 500, requires: ['researchlab'] },
+  drilling: { name: 'Rotary drilling', blurb: 'Fuel Wells pump and Oil Derricks pay 20% more.', cost: 1200, ticks: 500, requires: ['researchlab'] },
+  rotation: { name: 'Crop rotation', blurb: 'Farms grow 20% more food.', cost: 1200, ticks: 500, requires: ['researchlab'] },
+  deepmining: { name: 'Deep-seam mining', blurb: 'Every load of ore pays a further 10% more.', cost: 1800, ticks: 700, requires: ['researchlab', 'techcentre'] },
+  metallurgy: { name: 'Metallurgy', blurb: 'Foundries cast alloys 25% faster.', cost: 1800, ticks: 700, requires: ['researchlab', 'techcentre'] },
+  massprod: { name: 'Mass production', blurb: 'Infantry, vehicles, aircraft and ships are built 10% faster.', cost: 1800, ticks: 700, requires: ['researchlab', 'techcentre'] },
+  prefab: { name: 'Prefabrication', blurb: 'Structures are built 20% faster.', cost: 1800, ticks: 700, requires: ['researchlab', 'techcentre'] },
+  railways: { name: 'Railways', blurb: 'The army eats and burns a fifth less upkeep.', cost: 1800, ticks: 700, requires: ['researchlab', 'techcentre'] },
+  automation: { name: 'Automation', blurb: 'Structures and units are built a further 10% faster.', cost: 2400, ticks: 850, requires: ['researchlab', 'techcentre'] },
+  synthfuel: { name: 'Synthetic fuel', blurb: 'Fuel Wells pump 25% more, and machines burn a tenth less.', cost: 2400, ticks: 850, requires: ['researchlab', 'techcentre'] },
+  combinedcycle: { name: 'Combined-cycle power', blurb: 'Generators put out a further 25% more power.', cost: 2400, ticks: 850, requires: ['researchlab', 'techcentre'] },
+  alloyarmour: { name: 'Alloy armour', blurb: 'Vehicles have a tenth more health.', cost: 2400, ticks: 850, requires: ['researchlab', 'techcentre'] },
+  robotics: { name: 'Robotics', blurb: 'Units are built 15% faster and cost a tenth less.', cost: 3000, ticks: 1000, requires: ['researchlab', 'techcentre'] },
+  smartgrid: { name: 'Smart grid', blurb: 'Generators put out 20% more power, and research runs a fifth faster.', cost: 3000, ticks: 1000, requires: ['researchlab', 'techcentre'] },
+  precision: { name: 'Precision guidance', blurb: 'Every weapon you field hits a tenth harder.', cost: 3000, ticks: 1000, requires: ['researchlab', 'techcentre'] },
+  nanomaterials: { name: 'Nanomaterials', blurb: 'Vehicles have a tenth more health, structures 15% more.', cost: 3000, ticks: 1000, requires: ['researchlab', 'techcentre'] },
+  exchange: { name: 'Commodity exchange', blurb: 'Free Market only. Oil Derricks pay half as much again, and ore 5% more.', cost: 1800, ticks: 700, requires: ['researchlab', 'techcentre'] },
+  fiveyear: { name: 'Five-Year Plan', blurb: 'Planned Economy only. Foundries and Fuel Wells work 25% faster.', cost: 1800, ticks: 700, requires: ['researchlab', 'techcentre'] },
+  conscription: { name: 'Conscription', blurb: 'War Economy only. Infantry cost a quarter less, and every unit is built 5% faster.', cost: 1800, ticks: 700, requires: ['researchlab', 'techcentre'] },
+  combinedarms: { name: 'Combined arms', blurb: 'Manoeuvre Warfare only. Units are built 10% faster and vehicles move 5% faster.', cost: 2400, ticks: 850, requires: ['researchlab', 'techcentre'] },
+  batteries: { name: 'Massed batteries', blurb: 'Overwhelming Firepower only. Every weapon hits a further 7% harder.', cost: 2400, ticks: 850, requires: ['researchlab', 'techcentre'] },
+  fortressbelts: { name: 'Fortress belts', blurb: 'Defence in Depth only. Structures cost a fifth less and have a tenth more health.', cost: 2400, ticks: 850, requires: ['researchlab', 'techcentre'] },
+  supercomputing: { name: 'Supercomputing', blurb: 'Technocracy only. Ore, power, fuel, alloys and food all run a tenth higher.', cost: 3000, ticks: 1000, requires: ['researchlab', 'techcentre'] },
+  arsenal: { name: 'Arsenal', blurb: 'Total War only. Units cost 15% less.', cost: 3000, ticks: 1000, requires: ['researchlab', 'techcentre'] },
+  selfsufficiency: { name: 'Self-sufficiency', blurb: 'Autarky only. Ore pays and Foundries cast 15% more.', cost: 3000, ticks: 1000, requires: ['researchlab', 'techcentre'] },
 };
 
 /** The six upgrades a 'classic' battle offers, in the order the Research block lists them (Countermeasures since the air war). */
@@ -2649,6 +2688,117 @@ export const AVIONICS_SPEED = 1.15;
 export const HARDENED_TAKEN = 0.75;
 export const HARDENED_KINDS: WeaponKind[] = ['flak', 'aamissile', 'bullet'];
 export const MUNITIONS_DAMAGE = 1.15;
+
+// ---- The era tree (2026-11-29, setup.eras; eras.ts) ----
+// Development lines grouped into four eras, with an economy tree beside them and, at the door of each
+// later era, a choice of three paths: taking one closes the other two, and their techs, for the rest
+// of the battle. A line's Mk I is an Era I tech, Mk II Era II, its doctrine Era III.
+
+export type EraTechId =
+  | 'survey' | 'gridpower' | 'drilling' | 'rotation' // Era I
+  | 'deepmining' | 'metallurgy' | 'massprod' | 'prefab' | 'railways' // Era II
+  | 'automation' | 'synthfuel' | 'combinedcycle' | 'alloyarmour' // Era III
+  | 'robotics' | 'smartgrid' | 'precision' | 'nanomaterials' // Era IV
+  | 'exchange' | 'fiveyear' | 'conscription' // Era II paths' own techs
+  | 'combinedarms' | 'batteries' | 'fortressbelts' // Era III
+  | 'supercomputing' | 'arsenal' | 'selfsufficiency'; // Era IV
+
+export type EraId = 1 | 2 | 3 | 4;
+export type PathId = 'freemarket' | 'planned' | 'wareconomy' | 'manoeuvre' | 'firepower' | 'depth' | 'technocracy' | 'totalwar' | 'autarky';
+
+/**
+ * What a tech or a path changes, as a fraction added to 1 (0.1 is 10% more; -0.1 a tenth less).
+ * Fractions of one stat add together across everything a side holds; eraMul clamps the result.
+ */
+export type EraStat =
+  | 'ore' | 'derrick' | 'power' | 'fuel' | 'alloys' | 'food' // production
+  | 'build' | 'train' | 'research' // speed of the building queue, the unit queues and research
+  | 'researchCost' | 'unitCost' | 'infantryCost' | 'structureCost' | 'upkeep' // prices
+  | 'vehicleHp' | 'structureHp' | 'damage' | 'vehicleSpeed'; // the army
+export type EraMods = Partial<Record<EraStat, number>>;
+
+export interface EraSpec {
+  name: string;
+  blurb: string;
+  /** The name of the choice made at this era's door (none for Era I, where every side starts). */
+  choice?: string;
+}
+export const ERAS: Record<EraId, EraSpec> = {
+  1: { name: 'Foundations', blurb: 'Every side starts here: the first mark of every line and the groundwork of an economy.' },
+  2: { name: 'Industrial', blurb: 'Heavy industry and the second marks.', choice: 'Economic policy' },
+  3: { name: 'Mechanised', blurb: 'The doctrines, automated industry and a way of war.', choice: 'Way of war' },
+  4: { name: 'Information', blurb: 'The last techs and a grand strategy to end the war with.', choice: 'Grand strategy' },
+};
+export const ERA_ORDER: EraId[] = [1, 2, 3, 4];
+/** Techs of an era a side must have researched before it may choose the next era's path. */
+export const ERA_ADVANCE = 4;
+/** The most any stat may fall to, whatever a side stacks: half. */
+export const ERA_FLOOR = 0.5;
+
+export interface EraTechSpec {
+  era: EraId;
+  /** Techs that must be researched first (Civilization's arrows). */
+  after: EraTechId[];
+  /** The path that alone opens it. */
+  path?: PathId;
+  mods: EraMods;
+}
+export const ERA_TECHS: Record<EraTechId, EraTechSpec> = {
+  survey: { era: 1, after: [], mods: { ore: 0.1 } },
+  gridpower: { era: 1, after: [], mods: { power: 0.15 } },
+  drilling: { era: 1, after: [], mods: { fuel: 0.2, derrick: 0.2 } },
+  rotation: { era: 1, after: [], mods: { food: 0.2 } },
+  deepmining: { era: 2, after: ['survey'], mods: { ore: 0.1 } },
+  metallurgy: { era: 2, after: ['drilling'], mods: { alloys: 0.25 } },
+  massprod: { era: 2, after: ['gridpower'], mods: { train: 0.1 } },
+  prefab: { era: 2, after: ['gridpower'], mods: { build: 0.2 } },
+  railways: { era: 2, after: ['rotation'], mods: { upkeep: -0.2 } },
+  automation: { era: 3, after: ['massprod', 'prefab'], mods: { build: 0.1, train: 0.1 } },
+  synthfuel: { era: 3, after: ['metallurgy'], mods: { fuel: 0.25, upkeep: -0.1 } },
+  combinedcycle: { era: 3, after: ['prefab'], mods: { power: 0.25 } },
+  alloyarmour: { era: 3, after: ['metallurgy'], mods: { vehicleHp: 0.1 } },
+  robotics: { era: 4, after: ['automation'], mods: { train: 0.15, unitCost: -0.1 } },
+  smartgrid: { era: 4, after: ['combinedcycle'], mods: { power: 0.2, research: 0.2 } },
+  precision: { era: 4, after: ['alloyarmour'], mods: { damage: 0.1 } },
+  nanomaterials: { era: 4, after: ['alloyarmour', 'synthfuel'], mods: { vehicleHp: 0.1, structureHp: 0.15 } },
+  exchange: { era: 2, after: [], path: 'freemarket', mods: { derrick: 0.5, ore: 0.05 } },
+  fiveyear: { era: 2, after: [], path: 'planned', mods: { alloys: 0.25, fuel: 0.25 } },
+  conscription: { era: 2, after: [], path: 'wareconomy', mods: { infantryCost: -0.25, train: 0.05 } },
+  combinedarms: { era: 3, after: [], path: 'manoeuvre', mods: { train: 0.1, vehicleSpeed: 0.05 } },
+  batteries: { era: 3, after: [], path: 'firepower', mods: { damage: 0.07 } },
+  fortressbelts: { era: 3, after: [], path: 'depth', mods: { structureCost: -0.2, structureHp: 0.1 } },
+  supercomputing: { era: 4, after: [], path: 'technocracy', mods: { ore: 0.1, power: 0.1, fuel: 0.1, alloys: 0.1, food: 0.1 } },
+  arsenal: { era: 4, after: [], path: 'totalwar', mods: { unitCost: -0.15 } },
+  selfsufficiency: { era: 4, after: [], path: 'autarky', mods: { ore: 0.15, alloys: 0.15 } },
+};
+/** Era techs in the order the tree lists them within an era (and the computer's tie-break). */
+export const ERA_TECH_ORDER: EraTechId[] = Object.keys(ERA_TECHS) as EraTechId[];
+
+export interface PathSpec {
+  era: 2 | 3 | 4;
+  name: string;
+  blurb: string;
+  mods: EraMods;
+  /** The tech only this path opens. */
+  tech: EraTechId;
+}
+export const PATHS: Record<PathId, PathSpec> = {
+  freemarket: { era: 2, name: 'Free Market', blurb: 'Ore pays 10% more and research costs 15% less.', mods: { ore: 0.1, researchCost: -0.15 }, tech: 'exchange' },
+  planned: { era: 2, name: 'Planned Economy', blurb: 'Structures are built a quarter faster and Generators give 10% more.', mods: { build: 0.25, power: 0.1 }, tech: 'fiveyear' },
+  wareconomy: { era: 2, name: 'War Economy', blurb: 'Units are built 15% faster and cost 5% less.', mods: { train: 0.15, unitCost: -0.05 }, tech: 'conscription' },
+  manoeuvre: { era: 3, name: 'Manoeuvre Warfare', blurb: 'Vehicles move a tenth faster.', mods: { vehicleSpeed: 0.1 }, tech: 'combinedarms' },
+  firepower: { era: 3, name: 'Overwhelming Firepower', blurb: 'Every weapon hits 5% harder.', mods: { damage: 0.05 }, tech: 'batteries' },
+  depth: { era: 3, name: 'Defence in Depth', blurb: 'Structures have a fifth more health.', mods: { structureHp: 0.2 }, tech: 'fortressbelts' },
+  technocracy: { era: 4, name: 'Technocracy', blurb: 'Research runs a quarter faster and costs 15% less.', mods: { research: 0.25, researchCost: -0.15 }, tech: 'supercomputing' },
+  totalwar: { era: 4, name: 'Total War', blurb: 'Every weapon hits 5% harder and units are built a tenth faster.', mods: { damage: 0.05, train: 0.1 }, tech: 'arsenal' },
+  autarky: { era: 4, name: 'Autarky', blurb: 'Upkeep falls by 30%; Farms and Fuel Wells give a fifth more.', mods: { upkeep: -0.3, food: 0.2, fuel: 0.2 }, tech: 'selfsufficiency' },
+};
+/** The three paths at each later era's door, in the order the tree draws them. */
+export const ERA_PATHS: Record<2 | 3 | 4, [PathId, PathId, PathId]> = {
+  2: ['freemarket', 'planned', 'wareconomy'],
+  3: ['manoeuvre', 'firepower', 'depth'],
+  4: ['technocracy', 'totalwar', 'autarky'],
+};
 
 // round7:fortification begin. The Fortification line, counter-battery and Point Defence
 // (fireline-round7-fortification.md). A sixth development line, present only in a battle whose setup

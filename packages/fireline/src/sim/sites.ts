@@ -1,4 +1,5 @@
 import { buildingCentre, dist, distToBuilding } from './grid';
+import { eraMul } from './eras';
 import { isWalkable } from './map';
 import { isDetected } from './mission';
 import { next } from './rng';
@@ -493,7 +494,11 @@ function effectsStep(s: GameState): void {
   if (!pay && !heal) return;
   for (const site of s.sites!) {
     if (site.owner === null) continue;
-    if (pay && site.kind === 'derrick') s.players[site.owner].credits += DERRICK_INCOME;
+    // The era tree (eras.ts): Rotary drilling and Commodity exchange; DERRICK_INCOME without them.
+    if (pay && site.kind === 'derrick') {
+      const m = eraMul(s, site.owner, 'derrick');
+      s.players[site.owner].credits += m === 1 ? DERRICK_INCOME : Math.round(DERRICK_INCOME * m);
+    }
     if (heal && site.kind === 'hospital') {
       for (const u of s.units) {
         if (u.owner !== site.owner || u.hp <= 0 || UNITS[u.kind].category !== 'infantry') continue;

@@ -46,6 +46,8 @@ import { fortificationOn, linesFor, structureMaxHp } from './fortify';
 import { buildingSpecOf } from './specs';
 // round7:fortification end.
 import { unitSpecOf } from './specs';
+import { canAdvance, eraMul, eraOf, eraOfUpgrade, eraTechsDone, erasOn, isEraTech, isPath, pathAt } from './eras';
+import { ERAS, ERA_ADVANCE, ERA_PATHS, ERA_TECHS, PATHS, type PathId } from './rules';
 import type { GameState, PlayerState, Unit } from './types';
 
 /**
@@ -78,8 +80,15 @@ export function hasUpgrade(s: GameState, owner: Owner, id: UpgradeId): boolean {
  * What this upgrade costs this side in this battle (round 6). Classic research, and every battle
  * whose size leaves research at full price ('quick'): UPGRADES[id].cost exactly, with no arithmetic.
  */
-export function researchCostOf(s: GameState, id: UpgradeId): number {
+export function researchCostOf(s: GameState, id: UpgradeId, owner?: Owner): number {
   const base = UPGRADES[id].cost;
+  // The era tree: an era tech's price follows its era's place in the pace's scale (Era IV as Era III),
+  // and every price falls with the side's research cost fraction (Free Market, Technocracy).
+  if (erasOn(s)) {
+    const m = GAME_PACES[paceOf(s)].researchCost[Math.min(3, eraOfUpgrade(id)) - 1] * (owner === undefined ? 1 : eraMul(s, owner, 'researchCost'));
+    if (m === 1) return base;
+    return Math.max(RESEARCH_COST_STEP, Math.round((base * m) / RESEARCH_COST_STEP) * RESEARCH_COST_STEP);
+  }
   const pos = /* round7:fortification */ upgradeLineOf(id);
   if (researchModeOf(s) !== 'lines' || !pos) return base; // Countermeasures belongs to no line.
   const m = GAME_PACES[paceOf(s)].researchCost[pos.mark - 1];
@@ -90,6 +99,10 @@ export function researchCostOf(s: GameState, id: UpgradeId): number {
 /** How many ticks of progress this upgrade takes in this battle (round 6). Classic and 'quick': UPGRADES[id].ticks exactly. */
 export function researchTicksOf(s: GameState, id: UpgradeId): number {
   const base = UPGRADES[id].ticks;
+  if (erasOn(s)) {
+    const m = GAME_PACES[paceOf(s)].researchTicks[Math.min(3, eraOfUpgrade(id)) - 1];
+    return m === 1 ? base : Math.max(1, Math.round(base * m));
+  }
   const pos = /* round7:fortification */ upgradeLineOf(id);
   if (researchModeOf(s) !== 'lines' || !pos) return base; // Countermeasures belongs to no line.
   const m = GAME_PACES[paceOf(s)].researchTicks[pos.mark - 1];
@@ -105,7 +118,19 @@ export function researchProblem(s: GameState, owner: Owner, id: UpgradeId): stri
   if (!techAllowed(s, owner, 'researchlab') || (!lines && !isClassicUpgrade(id))) return 'Not in this battle';
   if (hasUpgrade(s, owner, id)) return 'Already researched';
   const p = s.players[owner];
-  if (lines) {
+  // The era tree: an era tech needs its era, the techs before it and, for a path's own, that path.
+  if (isEraTech(id)) {
+    if (!erasOn(s)) return 'Not in this battle';
+    const t = ERA_TECHS[id];
+    if (t.path && !(p.paths ?? []).includes(t.path)) return pathAt(s, owner, PATHS[t.path].era) ? 'Path closed' : `Needs ${PATHS[t.path].name}`;
+    if (eraOf(s, owner) < t.era) return `Needs the ${ERAS[t.era].name} era`;
+    const before = t.after.find(a => !hasUpgrade(s, owner, a));
+    if (before) return `Needs ${UPGRADES[before].name}`;
+  } else if (lines && erasOn(s)) {
+    const pos = upgradeLineOf(id);
+    if (pos && eraOf(s, owner) < pos.mark) return `Needs the ${ERAS[pos.mark].name} era`;
+  }
+  if (lines && !isEraTech(id)) {
     // Development lines: marks in order; a Mk III branch only once its line's doctrine names it.
     // Countermeasures belongs to no line: a classic upgrade only (Armoured cockpits is its counterpart).
     const pos = /* round7:fortification */ upgradeLineOf(id);
@@ -126,7 +151,7 @@ export function researchProblem(s: GameState, owner: Owner, id: UpgradeId): stri
   if (p.research) return p.research.id === id ? 'Researching' : 'Already researching';
   const missing = spec.requires.find(k => !hasBuilding(s, owner, k));
   if (missing) return missing === 'researchlab' ? 'Needs a Research Lab' : `Needs: ${missing}`;
-  if (p.credits < researchCostOf(s, id)) return 'Not enough credits';
+  if (p.credits < researchCostOf(s, id, owner)) return 'Not enough credits';
   return null;
 }
 
@@ -136,8 +161,10 @@ export function canResearch(s: GameState, owner: Owner, id: UpgradeId): boolean 
 
 export function doResearch(s: GameState, owner: Owner, id: UpgradeId): void {
   const p = s.players[owner];
-  p.credits -= researchCostOf(s, id);
-  p.research = { id, progress: 0 };
+  const cost = researchCostOf(s, id, owner);
+  p.credits -= cost;
+  // The era tree records the price paid, so a path chosen meanwhile cannot change the refund.
+  p.research = erasOn(s) ? { id, progress: 0, paid: cost } : { id, progress: 0 };
   if (owner === 0) log(s, `Researching ${UPGRADES[id].name}.`);
 }
 
@@ -149,7 +176,7 @@ export function canCancelResearch(s: GameState, owner: Owner): boolean {
 export function doCancelResearch(s: GameState, owner: Owner): void {
   const p = s.players[owner];
   const r = p.research!;
-  p.credits += researchCostOf(s, r.id);
+  p.credits += r.paid ?? researchCostOf(s, r.id, owner);
   p.research = null;
   if (owner === 0) log(s, `${UPGRADES[r.id].name} cancelled.`);
 }
@@ -161,27 +188,24 @@ export function researchStep(s: GameState, owner: Owner, lowPower: boolean): voi
   if (!r) return;
   if (!hasBuilding(s, owner, 'researchlab')) return; // Paused until a Lab stands again.
   const total = researchTicksOf(s, r.id);
-  r.progress = Math.min(total, r.progress + (lowPower ? 0.5 : 1));
+  r.progress = Math.min(total, r.progress + (lowPower ? 0.5 : 1) * eraMul(s, owner, 'research'));
   if (r.progress < total) return;
+  // The era tree: a tech that raises structures' health raises those standing, keeping their damage.
+  // Reinforced concrete does the same (the snapshot reads each structure's full health before it).
+  const raise = r.id === 'concrete' || (isEraTech(r.id) && !!ERA_TECHS[r.id].mods.structureHp) ? structureHealths(s, owner) : null;
   p.upgrades = [...(p.upgrades ?? []), r.id];
   p.research = null;
   // Health upgrades reach every unit the side already has, keeping the damage each has taken.
   for (const u of s.units) if (u.owner === owner && u.hp > 0) raiseHealth(u, hpMulFor(s, r.id, u));
-  // round7:fortification begin. Reinforced concrete reaches every structure the side has, keeping the damage each has taken.
-  if (r.id === 'concrete')
-    for (const b of s.buildings) {
-      if (b.owner !== owner || b.hp <= 0) continue;
-      const after = structureMaxHp(s, b);
-      const before = buildingSpecOf(s, b).hp;
-      b.hp = Math.min(after, b.hp + (after - before));
-    }
-  // round7:fortification end.
+  if (raise) raiseStructures(s, raise);
   if (owner === 0) log(s, `${UPGRADES[r.id].name} researched.`, 'good');
 }
 
 /** What one upgrade does to this unit's full health (1 for none), by its side's spec. */
 function hpMulFor(s: GameState, id: UpgradeId, u: Unit): number {
   const cat = unitSpecOf(s, u).category;
+  // The era tree's armour techs (Alloy armour, Nanomaterials): a step on vehicles' full health, as plating is.
+  if (isEraTech(id)) return cat === 'vehicle' && erasOn(s) && ERA_TECHS[id].mods.vehicleHp ? 1 + ERA_TECHS[id].mods.vehicleHp! : 1;
   if (id === 'plating' && cat === 'vehicle') return PLATING_HP;
   if (id === 'plating2' && cat === 'vehicle') return PLATING2_HP;
   if (id === 'airframes' && cat === 'air') return AIRFRAMES_HP;
@@ -209,13 +233,13 @@ export function upgradeNewUnit(s: GameState, u: Unit): void {
 }
 
 /** Multiplier on every weapon this side fires. */
-export const damageMulOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'calibration') ? CALIBRATION_DAMAGE : 1);
+export const damageMulOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'calibration') ? CALIBRATION_DAMAGE : 1) * eraMul(s, owner, 'damage');
 /** Multiplier on this side's vehicles' speed (Mk II replaces Mk I). */
 export const vehicleSpeedOf = (s: GameState, owner: Owner): number =>
-  hasUpgrade(s, owner, 'engines2') ? ENGINES2_SPEED : hasUpgrade(s, owner, 'engines') ? ENGINES_SPEED : 1;
+  (hasUpgrade(s, owner, 'engines2') ? ENGINES2_SPEED : hasUpgrade(s, owner, 'engines') ? ENGINES_SPEED : 1) * eraMul(s, owner, 'vehicleSpeed');
 /** Multiplier on what this side's ore pays (Mk II replaces Mk I). */
 export const incomeMulOf = (s: GameState, owner: Owner): number =>
-  hasUpgrade(s, owner, 'refining2') ? REFINING2_INCOME : hasUpgrade(s, owner, 'refining') ? REFINING_INCOME : 1;
+  (hasUpgrade(s, owner, 'refining2') ? REFINING2_INCOME : hasUpgrade(s, owner, 'refining') ? REFINING_INCOME : 1) * eraMul(s, owner, 'ore');
 /** Multiplier on what anti-air weapons (flak, anti-air missiles) do to this side's aircraft (Countermeasures). */
 export const antiAirTakenMulOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'countermeasures') ? COUNTERMEASURES_DAMAGE : 1);
 /** Multiplier on this side's aircraft's rearming time. */
@@ -228,7 +252,7 @@ export const rearmMulOf = (s: GameState, owner: Owner): number => (hasUpgrade(s,
 export const infantrySpeedOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'motorised') ? MOTORISED_SPEED : 1);
 /** Multiplier on this side's queue progress for a category (Assembly lines: every queue but the building one). */
 export const buildRateOf = (s: GameState, owner: Owner, cat: Category): number =>
-  cat !== 'building' && hasUpgrade(s, owner, 'assembly') ? ASSEMBLY_RATE : 1;
+  cat === 'building' ? eraMul(s, owner, 'build') : (hasUpgrade(s, owner, 'assembly') ? ASSEMBLY_RATE : 1) * eraMul(s, owner, 'train');
 /** Multiplier on this unit's reload after a shot (Autoloaders: ground vehicles only). */
 export const reloadMulOf = (s: GameState, u: Unit): number =>
   UNITS[u.kind].category === 'vehicle' && hasUpgrade(s, u.owner, 'autoloaders') ? AUTOLOADER_RELOAD : 1;
@@ -299,8 +323,11 @@ export function migrateResearch(
   ticksOf: (id: UpgradeId) => number = id => UPGRADES[id].ticks,
   // round7:fortification: the lines the battle offers (linesFor); the five by default.
   lines: readonly BattleLineId[] = LINE_ORDER,
+  // The era tree: whether the battle has it, and the paths the side holds (migratePaths), which open their techs.
+  eras = false,
+  paths: readonly PathId[] = [],
 ): { upgrades?: UpgradeId[]; research?: { id: UpgradeId; progress: number } | null; doctrines?: ResearchFields['doctrines'] | null } {
-  const out: { upgrades?: UpgradeId[]; research?: { id: UpgradeId; progress: number } | null; doctrines?: ResearchFields['doctrines'] | null } = {};
+  const out: { upgrades?: UpgradeId[]; research?: { id: UpgradeId; progress: number; paid?: number } | null; doctrines?: ResearchFields['doctrines'] | null } = {};
   const doctrines: Partial<Record<BattleLineId, UpgradeId>> = {};
   if (mode === 'lines' && p.doctrines && typeof p.doctrines === 'object') {
     const raw = p.doctrines as Record<string, unknown>;
@@ -311,6 +338,7 @@ export function migrateResearch(
   }
   // Allowed in this mode: classic ids only in 'classic'; in 'lines', a branch only when it is its line's doctrine.
   const allowed = (id: UpgradeId): boolean => {
+    if (isEraTech(id)) return eras && mode === 'lines' && (!ERA_TECHS[id].path || paths.includes(ERA_TECHS[id].path!));
     if (mode === 'classic') return isClassicUpgrade(id);
     const pos = /* round7:fortification */ upgradeLineOf(id);
     if (!pos) return false; // Countermeasures: classic only.
@@ -323,12 +351,66 @@ export function migrateResearch(
     out.upgrades = list.filter((id, i) => list.indexOf(id) === i);
   }
   if (p.research !== undefined) {
-    const r = p.research as { id?: unknown; progress?: unknown } | null;
+    const r = p.research as { id?: unknown; progress?: unknown; paid?: unknown } | null;
     out.research =
       r && typeof r === 'object' && isUpgrade(r.id) && allowed(r.id) && Number.isFinite(r.progress) && (r.progress as number) >= 0
         ? { id: r.id, progress: Math.min(ticksOf(r.id), r.progress as number) }
         : null;
+    // The era tree keeps the price paid, when it is a sane one.
+    if (out.research && eras && typeof r!.paid === 'number' && Number.isFinite(r!.paid) && r!.paid >= 0) out.research.paid = r!.paid;
   }
   if (p.doctrines !== undefined) out.doctrines = mode === 'lines' && Object.keys(doctrines).length ? doctrines : null;
   return out;
+}
+
+// ---- The era tree (2026-11-29, setup.eras; eras.ts) ----
+
+/** Why this side cannot choose this path now, or null. No Lab needed: like a doctrine, it is a decision, not work. */
+export function pathProblem(s: GameState, owner: Owner, path: PathId): string | null {
+  if (!erasOn(s) || !isPath(path) || !techAllowed(s, owner, 'researchlab')) return 'Not in this battle';
+  const spec = PATHS[path];
+  const chosen = pathAt(s, owner, spec.era);
+  if (chosen) return chosen === path ? 'Already chosen' : 'Path closed';
+  const era = eraOf(s, owner);
+  if (era + 1 < spec.era) return `Needs the ${ERAS[(spec.era - 1) as 1 | 2 | 3].name} era`;
+  if (!canAdvance(s, owner)) return `Needs ${ERA_ADVANCE} ${ERAS[era].name} techs (${eraTechsDone(s, owner, era)} so far)`;
+  return null;
+}
+
+/** Chooses the path: free and permanent. The side enters the path's era; the other two paths close. */
+export function doPath(s: GameState, owner: Owner, path: PathId): void {
+  const p = s.players[owner];
+  const raise = PATHS[path].mods.structureHp ? structureHealths(s, owner) : null;
+  p.paths = [...(p.paths ?? []), path];
+  if (raise) raiseStructures(s, raise);
+  if (owner === 0) log(s, `${ERAS[PATHS[path].era].name} era: ${PATHS[path].name}.`, 'good');
+}
+
+/** Every standing structure of this side with its full health now, before a change to it. */
+function structureHealths(s: GameState, owner: Owner): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const b of s.buildings) if (b.owner === owner && b.hp > 0) m.set(b.id, structureMaxHp(s, b));
+  return m;
+}
+
+/** Raises each structure by what its full health rose, keeping the damage it has taken. */
+function raiseStructures(s: GameState, before: Map<number, number>): void {
+  for (const b of s.buildings) {
+    const was = before.get(b.id);
+    if (was === undefined) continue;
+    const after = structureMaxHp(s, b);
+    if (after > was) b.hp = Math.min(after, b.hp + (after - was));
+  }
+}
+
+/** Repairs a player's paths from a save: one per era in order, each from that era's three. `null`: delete. */
+export function migratePaths(raw: unknown, eras: boolean): PathId[] | null {
+  if (!eras || !Array.isArray(raw)) return null;
+  const out: PathId[] = [];
+  for (const v of raw) {
+    if (!isPath(v) || out.length >= 3) break;
+    if (!ERA_PATHS[(out.length + 2) as 2 | 3 | 4].includes(v)) break;
+    out.push(v);
+  }
+  return out.length ? out : null;
 }

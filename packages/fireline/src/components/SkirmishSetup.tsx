@@ -147,6 +147,13 @@ function fortificationNote(setup: SkirmishSetup, lines: boolean): string {
 }
 // round7:fortification end.
 
+/** The Eras field's note (2026-11-29; src/sim/eras.ts). */
+function erasNote(setup: SkirmishSetup, lines: boolean): string {
+  if (!lines) return 'Development lines only.';
+  if (!setup.eras) return 'Off: every line is open from the start.';
+  return 'Research climbs four eras, Foundations to Information. Beside the lines runs an economy tree (ore, power, fuel, alloys, food, build speed, prices and upkeep), and at the door of each era you choose one of three paths, such as Free Market, Planned Economy or War Economy. A path closes the other two, and their techs, for the rest of the battle. The computer climbs the eras too.';
+}
+
 function sitesNote(setup: SkirmishSetup): string {
   if (!setup.sites) return 'No sites: ore is the only income.';
   const per = SITES_PER_SIDE[setup.size ?? 'standard'];
@@ -221,6 +228,8 @@ export function readStoredSetup(): SkirmishSetup {
       events: r.events !== false,
       // High tiers (2026-11-28): on unless the player turned them off.
       highTiers: r.highTiers !== false,
+      // The era tree (2026-11-29): on unless the player turned it off.
+      eras: r.eras !== false,
       production: r.industry === true && r.supply === true && r.territory === true && r.production === true,
       upkeep: r.industry === true && r.supply === true && r.territory === true && r.production === true && r.upkeep === true,
       seasons: r.industry === true && r.supply === true && r.territory === true && r.production === true && r.upkeep === true && r.seasons === true,
@@ -456,6 +465,26 @@ export default function SkirmishSetupPanel({
           <p className="fl-setup-note">{fortificationNote(value, lines)}</p>
         </div>
         {/* round7:fortification end. */}
+        {/* The era tree (2026-11-29; src/sim/eras.ts): Off, On; greyed without development lines. */}
+        <div className="fl-setup-field" data-testid="setup-eras" data-disabled={lines ? '0' : '1'}>
+          <Label>Eras</Label>
+          <div className="fl-seg" role="radiogroup" aria-label="Eras">
+            {[false, true].map(on => (
+              <button
+                key={on ? 'on' : 'off'}
+                type="button"
+                role="radio"
+                aria-checked={lines && !!value.eras === on}
+                disabled={!lines}
+                data-testid={`eras-${on ? 'on' : 'off'}`}
+                onClick={() => set({ eras: on })}
+              >
+                {on ? 'On' : 'Off'}
+              </button>
+            ))}
+          </div>
+          <p className="fl-setup-note">{erasNote(value, lines)}</p>
+        </div>
         {/* round6:A begin. Two armies (fireline-round6-design.md): the Army row, one choice per seat, goes below. */}
         <ArmyField value={value} onPick={factions => set({ factions })} />
         {/* round6:A end. */}

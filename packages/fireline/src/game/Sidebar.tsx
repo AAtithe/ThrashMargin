@@ -90,6 +90,8 @@ import { ARMOR_WORDS, ROLE_LABEL, affordWords, counters, groupLabel, rolesOf, sc
 import { FRESH_MS, fresh, incomePerSecond, pins, preview, scouted, togglePin, useStore } from './buildStores';
 import { BATTLE_LINES, POINT_DEFENCE_CHANCE, POINT_DEFENCE_COOLDOWN, POINT_DEFENCE_RADIUS, upgradeLineOf, type BattleLineId } from '../sim/rules';
 import { linesFor, structureMaxHp } from '../sim/fortify';
+import { erasOn } from '../sim/eras';
+import { EraPanel } from './EraPanel';
 // round7:structures begin.
 import { IntelPanel, StructureNotes } from './StructurePanel';
 import { structureStatRows } from './structureStats';
@@ -1018,6 +1020,7 @@ export function ResearchBlock({ state, dispatch, lowPower }: { state: GameState;
         Research
         {busy && lowPower && <span className="fl-research-slow">half speed: power low</span>}
       </h3>
+      {lines && erasOn(state) && <EraPanel state={state} dispatch={dispatch} />}
       {lines
         ? /* round7:fortification */ linesFor(state).map(line => <LineRow key={line} state={state} line={line} dispatch={dispatch} />)
         : UPGRADE_ORDER.map(id => {
@@ -1041,10 +1044,10 @@ export function ResearchBlock({ state, dispatch, lowPower }: { state: GameState;
                   type="button"
                   className="fl-research-btn"
                   disabled={!!problem && problem !== 'Not enough credits'}
-                  title={problem ?? `Research for ${researchCostOf(state, id)} credits`}
+                  title={problem ?? `Research for ${researchCostOf(state, id, 0)} credits`}
                   onClick={() => dispatch({ type: 'research', upgrade: id })}
                 >
-                  {researchCostOf(state, id)}
+                  {researchCostOf(state, id, 0)}
                 </button>
               )}
             </div>
@@ -1091,7 +1094,7 @@ function nodeCaption(state: GameState, id: UpgradeId): string {
   const st = nodeState(state, id);
   if (st === 'done') return `${head} Done.`;
   if (st === 'closed') return `Closed: you adopted ${UPGRADES[doctrineOf(state, 0, line)!].name}.`;
-  const price = `${researchCostOf(state, id)} credits, ${secs(researchTicksOf(state, id))}.`;
+  const price = `${researchCostOf(state, id, 0)} credits, ${secs(researchTicksOf(state, id))}.`;
   if (st === 'running') return `${head} Researching.`;
   if (st === 'choose') return `${head} Adopt this doctrine to research it for ${price} The other one closes for the rest of the battle.`;
   const problem = researchProblem(state, 0, id);
@@ -1207,11 +1210,11 @@ function LineNode({
           type="button"
           className="fl-research-btn"
           disabled={!!problem && problem !== 'Not enough credits'}
-          title={problem ? problemText(problem) : `Research for ${researchCostOf(state, id)} credits`}
-          aria-label={`Research ${spec.name} for ${researchCostOf(state, id)} credits`}
+          title={problem ? problemText(problem) : `Research for ${researchCostOf(state, id, 0)} credits`}
+          aria-label={`Research ${spec.name} for ${researchCostOf(state, id, 0)} credits`}
           onClick={() => dispatch({ type: 'research', upgrade: id })}
         >
-          {researchCostOf(state, id)}
+          {researchCostOf(state, id, 0)}
         </button>
       )}
     </div>

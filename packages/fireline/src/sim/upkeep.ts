@@ -16,6 +16,7 @@
  * So the army a side can keep is the army its Farms and Fuel Wells can feed, and growing it means
  * taking and holding the land that feeds it. Off (absent) in every battle that does not ask for it.
  */
+import { eraMul } from './eras';
 import { UNITS, type Owner, type UnitKind } from './rules';
 import { productionOn } from './production';
 import { unitSpecOf } from './specs';
@@ -68,6 +69,9 @@ export function upkeepDue(s: GameState, owner: Owner): { food: number; fuel: num
     if (eatsUpkeep(u.kind)) soldiers++;
     else if (burnsUpkeep(s, u)) machines++;
   }
+  // The era tree (eras.ts): Railways, Synthetic fuel and Autarky; exactly the old sums without them.
+  const m = eraMul(s, owner, 'upkeep');
+  if (m !== 1) return { food: Math.round(soldiers * INFANTRY_UPKEEP * m), fuel: Math.round(machines * VEHICLE_UPKEEP * m), soldiers, machines };
   return { food: soldiers * INFANTRY_UPKEEP, fuel: machines * VEHICLE_UPKEEP, soldiers, machines };
 }
 
@@ -96,8 +100,9 @@ export function upkeepStep(s: GameState, say: (s: GameState, text: string, tone:
     const fuelPaid = Math.min(due.fuel, Math.max(0, Math.floor(p.fuel ?? 0)));
     p.food = (p.food ?? 0) - foodPaid;
     p.fuel = (p.fuel ?? 0) - fuelPaid;
-    const unfed = Math.ceil((due.food - foodPaid) / INFANTRY_UPKEEP);
-    const dry = Math.ceil((due.fuel - fuelPaid) / VEHICLE_UPKEEP);
+    const em = eraMul(s, owner, 'upkeep');
+    const unfed = Math.ceil((due.food - foodPaid) / (INFANTRY_UPKEEP * em));
+    const dry = Math.ceil((due.fuel - fuelPaid) / (VEHICLE_UPKEEP * em));
     const was = { ...short };
     short.food = unfed > 0 ? short.food + 1 : 0;
     short.fuel = dry > 0 ? short.fuel + 1 : 0;

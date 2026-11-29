@@ -4,6 +4,7 @@
  * the upgrade or module, not by what the data says. Imported by drive.ts, so its assertions count
  * in the main totals.
  */
+import { ERA_TECHS } from '../src/sim/rules';
 import { MISSIONS } from '../src/campaign/missions';
 import { ACT_TWO } from '../src/campaign/act2';
 import { processAction } from '../src/sim/actions';
@@ -184,14 +185,14 @@ function rulesAndPresets(ok: Ok): void {
   // The armies' round 6 (fireline-round6-design.md, section 10) puts its four fields after the pace.
   ok(keys.indexOf('pace') === keys.indexOf('research') + 1, 'research comes just before pace');
   // round7:adaptive begin. Round 7's adaptive comes after round 6's four.
-  ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
+  ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers', 'eras']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
   // round7:adaptive end.
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
     ok(JSON.stringify(Object.keys(preset)) === JSON.stringify(keys), `${name} states every setup field, research included`);
     for (const k of keys) ok((preset as unknown as Record<string, unknown>)[k] !== undefined, `${name}.${k} is stated`);
   }
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false }), 'an empty setup normalises to the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false }), 'an empty setup normalises to the default, bar the structure toggles, characters and events');
   ok(normaliseSetup({ research: 'junk' as never }).research === DEFAULT_SETUP.research, 'junk research takes the default\'s value');
   ok(normaliseSetup({ research: 'junk' as never }, LEGACY_SETUP).research === LEGACY_SETUP.research, 'junk research takes the legacy base\'s value');
   ok(normaliseSetup({ tech: 'standard', research: 'lines' }).research === 'classic', 'standard tech is always classic');
@@ -216,7 +217,8 @@ function rulesAndPresets(ok: Ok): void {
   for (const line of LINE_ORDER) for (const id of [...LINES[line].marks, ...LINES[line].fork]) seen.set(id, (seen.get(id) ?? 0) + 1);
   ok(LINE_ORDER.length === 5 && new Set(LINE_ORDER).size === 5 && LINE_ORDER.every(l => l in LINES), 'five lines, each listed once');
   // round7:fortification: the Fortification line's four (drive-fortification.ts) on top of round 5's twenty-one.
-  ok(ALL_UPGRADES.length === 25, `twenty-five upgrades (${ALL_UPGRADES.length})`);
+  // The era tree (2026-11-29): its 26 techs (drive-eras.ts) on top.
+  ok(ALL_UPGRADES.length === 25 + Object.keys(ERA_TECHS).length && Object.keys(ERA_TECHS).length === 26, `twenty-five upgrades and the era tree's twenty-six (${ALL_UPGRADES.length})`);
   // Countermeasures (the air war, merged 2026-11-11) is classic only and belongs to no line:
   // Armoured cockpits, the air line's Mk III, is its lines counterpart.
   ok(!seen.has('countermeasures') && !UPGRADE_LINE.countermeasures && isClassicUpgrade('countermeasures'), 'countermeasures: classic only, in no line');

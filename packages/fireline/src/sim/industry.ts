@@ -15,6 +15,7 @@
  *
  * Imports rules.ts, specs.ts and types only, so state.ts and tick.ts can use it without a cycle.
  */
+import { eraBeat, eraMul } from './eras';
 import {
   AIR_LOAD_FUEL,
   ALLOY_STORE_BASE,
@@ -182,7 +183,8 @@ export function industryStep(s: GameState, low: ArrayLike<boolean>, cut: Readonl
     if (!p) continue;
     // Advanced production's Deep wells pump faster.
     const deep = b.kind === 'fuelwell' && projectDone(s, b.owner, 'deepwells');
-    const beat = Math.round((b.kind === 'fuelwell' ? FUEL_WELL_TICKS * (deep ? DEEP_WELLS_BEAT : 1) : FOUNDRY_TICKS) * (low[b.owner] ? 2 : 1));
+    // The era tree (eras.ts): fuel and alloy techs shorten the beat; the beat as it was without them.
+    const beat = eraBeat(Math.round((b.kind === 'fuelwell' ? FUEL_WELL_TICKS * (deep ? DEEP_WELLS_BEAT : 1) : FOUNDRY_TICKS) * (low[b.owner] ? 2 : 1)), eraMul(s, b.owner, b.kind === 'fuelwell' ? 'fuel' : 'alloys'));
     if ((s.tick + b.id) % beat !== 0) continue;
     // Territory and workforce: without its crew it does nothing at all.
     if (idle.has(b.id)) continue;
