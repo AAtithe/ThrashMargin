@@ -107,7 +107,8 @@ function setupField(ok: Ok): void {
   }
   const keys = Object.keys(normaliseSetup({}));
   // Commander characters and battlefield events (2026-11-28) follow it.
-  ok(keys[keys.length - 4] === 'adaptive' && keys.slice(-3).join() === 'characters,events,highTiers', 'adaptive is the last field before characters and events');
+  // Difficulty levels' rank (2026-11-29) comes last, after high tiers.
+  ok(keys[keys.length - 5] === 'adaptive' && keys.slice(-4).join() === 'characters,events,highTiers,rank', 'adaptive is the last field before characters and events');
   // A save from before round 7: its setup has no field, and it loads off.
   const s = newBattle('adapt-old-save', 'hard', { map: 'random' });
   const raw = copy(s);
