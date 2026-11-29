@@ -82,7 +82,7 @@ export function routeProblem(s: GameState, owner: Owner, from: unknown, to: unkn
   if (d < TRADE_MIN) return 'Too close to be worth a convoy';
   if (d > TRADE_MAX) return 'Too far for a convoy';
   if (routesOf(s, owner).some(r => (r.from === from && r.to === to) || (r.from === to && r.to === from))) return 'That route is already running';
-  if (routesOf(s, owner).length >= routeCap(s, owner)) return `Your ${routeCap(s, owner)} cities run as many routes as they can`;
+  if (routesOf(s, owner).length >= routeCap(s, owner)) return `One route per city or town you hold: all ${routeCap(s, owner)} are running`;
   if (s.players[owner].credits < ROUTE_COST) return `Opening a route costs ${ROUTE_COST}`;
   return null;
 }

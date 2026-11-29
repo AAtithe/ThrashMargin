@@ -2175,7 +2175,7 @@ export function Battle({
         {tourOpen && (
           <GuidedTour
             key={tourRun}
-            view={{ s, selected: [...overlay.current.selected], placing, tab, group, touch: layout.touch, buildOpen: buildOpen && !help && !ended, sheet }}
+            view={{ s, selected: [...overlay.current.selected], placing, tab, group, touch: layout.touch, buildOpen: buildOpen && !help && !ended, sheet, grandOpen }}
             onFinish={() => setTourOpen(false)}
             hidden={paused || help || menu || ended || grandOpen}
           />

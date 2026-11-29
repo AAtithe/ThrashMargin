@@ -11,7 +11,7 @@ import { allCities, citiesFullProblem, cityLevel, citiesOf, districtCap, distric
 import { canQueue, placementProblem } from '../src/sim/commands';
 import { deployProblem } from '../src/sim/engineering';
 import { cityCounts, cityHousing, foundingProblem, townGarrisonMax } from '../src/sim/grand';
-import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, idx, proposalScore, strengthOf, trustOf } from '../src/sim/grandDiplomacy';
+import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, hasMet, idx, proposalScore, strengthOf, trustOf } from '../src/sim/grandDiplomacy';
 import { isAlly, isEnemy, stanceOf } from '../src/sim/sides';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../src/sim/grandTrade';
 import { isWalkable } from '../src/sim/map';
@@ -152,6 +152,8 @@ function staged(seed: string, preset: 'frontier' | 'grand' = 'frontier'): GameSt
     p.alloys = 0;
     p.food = 0;
   }
+  // Staged powers have met (first contact is tested on its own, in "G2: first contact").
+  if (s.grand?.met) s.grand.met = '1'.repeat(s.grand.met.length);
   return s;
 }
 
@@ -758,6 +760,103 @@ function tradeWholeGames(ok: Ok): void {
   ok(routes > 0 && trips > 0, `the computer trades: ${routes} routes open at the ends, ${trips} trips made`);
 }
 
+// ---------------------------------------------------------------------------------------------
+// The 2026-11-29 audit: each finding as a test, so it stays found
+
+function auditTests(ok: Ok): void {
+  // Towns on every Frontier map (25 of 300 had none before the relaxed spacing).
+  let missing = 0;
+  for (let i = 0; i < 60; i++) if (townsOf(presetBattle('frontier', `audit-towns-${i}`)).length !== 3) missing++;
+  ok(missing === 0, `60 Frontier maps: every one has its three towns (${missing} short)`);
+
+  // Dominion with alliances that do not chain: 0 with 1, 1 with 2 and 3, sides 2 and 3 at war.
+  const d = staged('audit-dom', 'grand');
+  d.setup = { ...d.setup!, grand: { ...d.setup!.grand!, dominionMinutes: 1 } };
+  setStance(d, 0, 1, 'a', 1e8);
+  setStance(d, 1, 2, 'a', 1e8);
+  setStance(d, 1, 3, 'a', 1e8);
+  d.sites = d.sites!.map((x, k) => (x.kind === 'town' ? { ...x, owner: (k % 2 ? 2 : 3) as Owner, garrison: 0 } : x));
+  for (const p of d.players) p.credits = 0;
+  const dd = tick(d, 900);
+  // Counted by bloc: the player's is itself and its direct ally (2 capitals); side 1's is everyone it is
+  // allied with directly (all 12). Side 1 holds the dominion, and the player wins with it as its ally.
+  ok(cityCounts(d).byTeam.get(0) === 2 && cityCounts(d).byTeam.get(1) === 12, `blocs counted from direct alliances: the player's 2, its ally's 12 (${cityCounts(d).byTeam.get(0)}, ${cityCounts(d).byTeam.get(1)})`);
+  const d1 = tick(d, 20);
+  ok(d1.grand?.dominion?.team === 1, `the dominion is credited to the power whose bloc holds it, side 1 (${d1.grand?.dominion?.team}), not to the lowest seat`);
+  ok(dd.winner === 0, 'and the player, its direct ally, wins with it');
+  // Without the alliance with side 1, the player holding 2 of 12 does not win.
+  const solo = copy(d);
+  setStance(solo, 0, 1, 'w', 0);
+  ok(tick(solo, 900).winner !== 0, 'the same map without the alliance: the player, holding 2 of 12, does not win');
+
+  // A destroyed power's treaties end with it, so a conquest is not blocked by them.
+  const c = staged('audit-dead');
+  setStance(c, 0, 1, 'a', 1e8);
+  setStance(c, 1, 2, 'a', 1e8);
+  c.buildings = c.buildings.filter(b => b.owner !== 2);
+  const cc = tick(c, 40);
+  ok(stanceOf(cc, 1, 2) === 'w', 'a power with no structure left loses its treaties');
+  ok(cc.winner === 0, `and with it gone, the player and its ally win by conquest (winner ${cc.winner})`);
+
+  // An offer from a power out of the war cannot be accepted.
+  const o = staged('audit-offer');
+  o.grand = { ...o.grand!, offers: [{ id: 999999, from: 2, kind: 'a', expires: 1e8 }] };
+  o.buildings = o.buildings.filter(b => b.owner !== 2);
+  ok(processAction(o, { type: 'answer', offer: 999999, accept: true }) === o, 'an offer from a power out of the war is refused');
+
+  // Allied, the trade pact button says why it is closed.
+  const a = staged('audit-pact');
+  setStance(a, 0, 1, 'a', 1e8);
+  ok(diplomacyProblem(a, 0, 1, 'pact') === 'An alliance already includes trade', `allied, a trade pact is refused with the right reason ("${diplomacyProblem(a, 0, 1, 'pact')}")`);
+
+  // A city is not sold.
+  const sl = staged('audit-sell');
+  const hq = sl.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  ok(processAction(sl, { type: 'sell', id: hq.id } as never) === sl, 'a city cannot be sold');
+
+  // A city is never founded inside another power's borders.
+  const f = staged('audit-found');
+  const theirs = f.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const grid = territoryGrid(f);
+  let inside: { x: number; y: number } | null = null;
+  for (let r = 23; r < 40 && !inside; r++)
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const x = theirs.x + 1 + dx * r;
+      const y = theirs.y + 1 + dy * r;
+      if (x > 2 && y > 2 && x < f.mapW - 3 && y < f.mapH - 3 && grid[x + y * f.mapW] === 1) inside = { x, y };
+    }
+  if (!inside) {
+    // Widen its borders with a Watchtower at the edge of its claim.
+    addBuilding(f, 1, 'watchtower', theirs.x + 12, theirs.y);
+    const g2 = territoryGrid(f);
+    for (let r = 23; r < 30 && !inside; r++) if (g2[theirs.x + 1 + r + (theirs.y + 1) * f.mapW] === 1) inside = { x: theirs.x + 1 + r, y: theirs.y + 1 };
+  }
+  ok(inside === null || foundingProblem(f, 0, inside.x + 0.5, inside.y + 0.5) === "Inside another power's borders" || /Too close/.test(foundingProblem(f, 0, inside.x + 0.5, inside.y + 0.5) ?? ''), 'a city is never founded inside another power\'s borders');
+
+  // Level at the time limit: said once.
+  const l = staged('audit-level', 'grand');
+  l.setup = { ...l.setup!, grand: { ...l.setup!.grand!, timeLimit: 1, dominionShare: 100 } };
+  const ll = tick(l, 700);
+  ok(ll.winner === null && ll.log.filter(x => /level on cities and on people/.test(x.text)).length === 1, 'level at the time limit: said once, and the war goes on');
+}
+
+function contactTests(ok: Ok): void {
+  const s = presetBattle('frontier', 'contact');
+  ok(!hasMet(s, 0, 1) && !hasMet(s, 1, 2), 'at the start nobody has met anybody');
+  ok(processAction(s, { type: 'diplomacy', to: 1, act: 'ceasefire' }) === s && /Not met/.test(diplomacyProblem(s, 0, 1, 'ceasefire') ?? ''), 'a ceasefire with a power not met is refused, and says why');
+  // Bring a rifleman near side 1's yard: on the next beat they have met.
+  const m = copy(s);
+  const theirs = m.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  addUnit(m, 0, 'rifleman', theirs.x + 8.5, theirs.y + 1.5);
+  const met = tick(m, DIPLO_BEAT);
+  ok(hasMet(met, 0, 1) && hasMet(met, 1, 0) && !hasMet(met, 0, 2), 'a soldier near their yard: first contact with that power, and only that one');
+  ok(met.log.some(x => /First contact with the Ashen Combine/.test(x.text)), 'the news says so');
+  // A war saved before first contact: everyone counts as met.
+  const old = copy(s);
+  delete old.grand!.met;
+  ok(hasMet(migrateState(old)!, 0, 1), 'a war saved before first contact treats every power as met');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Grand War G0: tables', rowsTests],
   ['Grand War G0: saves as tables', saveTests],
@@ -779,4 +878,6 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Grand War G3: routes and convoys', tradeTests],
   ['Grand War G3: saves', tradeSaveTests],
   ['Grand War G3: whole computer battles', tradeWholeGames],
+  ['Grand War audit: the findings of 2026-11-29', auditTests],
+  ['Grand War G2: first contact', contactTests],
 ];

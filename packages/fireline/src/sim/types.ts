@@ -175,6 +175,8 @@ export interface GrandState {
   temper?: (GrandTemper | null)[];
   /** Proposals from the computer waiting on the player's answer. */
   offers?: GrandOffer[];
+  /** First contact by pair, same index, '1' once met. Absent in a war saved before it: everyone has met. */
+  met?: string;
   // ---- Trade (G3, grandTrade.ts): absent without setup.grand.trade ----------------------------
   routes?: TradeRoute[];
 }

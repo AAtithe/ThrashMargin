@@ -354,7 +354,7 @@ A home trip pays 6 credits a tile and a food every 15 tiles, a foreign one 8 a t
 with a bonus of 1% a tile for length. The first rates (2 and 3 a tile, no bonus) paid 50 credits a trip on a
 25-tile route, too little to matter, and paying by the tile alone made income a minute independent of length
 (the trip takes as long as it pays), so the long route a raider has more ground to catch paid no more. Now a
-25-tile home route pays 188 a trip and a foreign route of the same length 733, with 275 to the partner.
+25-tile home route pays 188 a trip and a 25-tile foreign route 250, with 94 to the partner (733 and 275 for a 58-tile one: an earlier version of this line mixed the two lengths).
 
 The computer opens the best-paying route it can afford once a minute (foreign first), and its raiders hunt
 enemy convoys as they hunt haulers. A convoy given another order goes there and takes its route up again
@@ -528,3 +528,53 @@ the preset promises, but 30 wars carry about 18 points of noise, so the 150-war 
 Checks: `npm run check` all passed (Fireline 352,509; the cities section gains the queue refusal); tours
 fireline, fireline-grand and fireline-touch; `check:ui -- fireline` 32 of 32; both refusals checked by hand in
 Chromium.
+
+### 2026-11-29: the audit (does every feature work, and make sense)
+
+Two strands: a reviewer with no part in the build read the Grand War code against the design and the
+screens, confirming most findings by running them; and I played each feature in Chromium as a player
+would. Every finding below is now a test in `drive-grand.ts` ("Grand War audit" and "G2: first contact").
+
+**Wrong results**
+- *Dominion credited by the wrong grouping.* Each side's cities were filed under its first ally, so with
+  alliances that do not chain a bucket held another side's cities under its name; staged, the player held 2
+  of 12 and won "by dominion". Cities are now counted by bloc: a side and its direct allies (`cityCounts`,
+  `blocOf`). A side whose bloc holds the share has the dominion (most cities held itself on a tie) and wins
+  with its direct allies; the time limit is decided the same way, then on the bloc's people.
+- *A destroyed power kept its alliances,* which could block a conquest win and never expired. Its treaties
+  now end with it and its offers are withdrawn; an offer from a power out of the war is refused.
+- *Towns missing.* 25 Frontier maps in 300 had no town: on three-sided maps the yards sit nearer the middle
+  and 18 sites crowd the ring between. Placement now relaxes its spacing a step at a time where the rule
+  finds no ground (every map that placed its towns before draws exactly the same ones); 300 of 300 now have
+  three, every side's nearest within 5.4 tiles of the others'.
+- *Treaties outlived their clock* by up to 59 seconds (expiry was checked on the minute): now every second.
+- *A town under siege could never be taken:* found by the new tests, and introduced during this audit (a
+  message placed between an `if` and its `else`, so the militia regrew to 4 every other second). Fixed
+  before it left the branch.
+- *The guided run's panel step could un-complete itself:* opening the panel is momentary, and the tour only
+  latched a step that was not already reading as done. It now latches either way. Found by the tour driver.
+
+**Rules that did not make sense**
+- *Peace with powers you had never seen:* both rivals took a ceasefire in the first second. Powers now treat
+  only after first contact (troops or structures within 14 tiles; looked for every 5 seconds, so a scout shot
+  on sight still counts); the news says so. A war saved before this counts everyone as met. The guided run's
+  second Grand War step is now "open the war's panel", which a new player can always do.
+- *A city founded inside a rival's borders* (Watchtowers and Depots claim past the 22-tile gap): refused.
+- *A city could be sold* though it "does not move": no longer.
+
+**Silent or unclear**
+- Deploy never said a truck founds a city in a Grand War; the founding news now names the city and where its
+  settlers came from. A disabled command in the selection panel now shows why as text, not only on hover.
+- Cities were named by internal ids ("Capital 19", "City 67"): now "Capital", "City 2", "Town 3".
+- A broken militia said nothing: the news now says to bring infantry right beside the town (or, for a town
+  of ours, that the enemy can now take it). The manual says infantry must stand beside it.
+- Level at the time limit: said once, and the panel says the first to lead wins (it showed "0 min" for ever).
+- Allied, the trade pact button said "needs a ceasefire first": now "An alliance already includes trade".
+- Trade: partners' towns are offered as route ends; the route limit says "one per city or town"; a lost
+  convoy waiting for credits says so instead of "Replaced in 0 min".
+- "An enemy holds the dominion" for a power at peace with you: now names the power. "You hold" counts your
+  allies too, and says so.
+- This file's G3 entry mixed two route lengths in its foreign-route figures; corrected.
+
+**Checks.** `npm run check`: all passed (Fireline 352,526). Grand War rule sections 231 assertions, whole
+wars 15, none failed. Tours fireline, fireline-touch and fireline-grand: ok. `check:ui -- fireline`: 32 of 32.

@@ -27,7 +27,6 @@ import { BUILDINGS, type BuildingKind, type Category } from '../sim/rules';
 import { countBuildings } from '../sim/state';
 import { groupOf, type Group } from '../game/buildPlan';
 import type { GameState } from '../sim/types';
-import { sidesOf } from '../sim/sides';
 import { UI } from '../theme';
 
 const TOUR_SEEN_KEY = 'fireline_tour_seen';
@@ -66,6 +65,8 @@ export interface TourView {
   sheet?: boolean;
   /** The structure group popped out beside the rail (desktop): only its items are on show. */
   group?: Group;
+  /** Grand War: the war's panel is open. */
+  grandOpen?: boolean;
 }
 
 /** The ids that live inside the build window. */
@@ -111,8 +112,6 @@ function windowNote(v: TourView, target: string | null): string {
 
 /** Taken when a step becomes current. Predicates measure change from here. */
 interface Baseline {
-  /** Grand War: the latest tick until which a proposal of ours waits (rises with every proposal made). */
-  proposed: number;
   built: Record<BuildingKind, number>;
   queued: Record<BuildingKind, boolean>;
   infantryQueued: number;
@@ -132,7 +131,6 @@ function baselineOf(v: TourView): Baseline {
   const orders: Record<number, string> = {};
   for (const u of v.s.units) if (u.owner === 0) orders[u.id] = JSON.stringify(u.order);
   return {
-    proposed: proposedUntil(v.s),
     built,
     queued,
     infantryQueued: v.s.players[0].queues.infantry.length,
@@ -196,16 +194,6 @@ const placeBody = (kind: BuildingKind, extra: string) => (v: TourView) => {
   return `The ${name} is under construction; the bar along the bottom of its button fills as it builds. When the button says Ready, ${verb.toLowerCase()} it again.`;
 };
 
-/**
- * Grand War: the latest tick until which a proposal of ours to any power waits. Proposing sets it
- * (accepted or not), and nothing else does, so the step completes on the player's proposal, never
- * on the computer's answer, which depends on how strong both sides have grown by then.
- */
-function proposedUntil(s: GameState): number {
-  let n = 0;
-  for (const o of sidesOf(s)) if (o !== 0) n = Math.max(n, s.grand?.cool?.[o] ?? 0);
-  return n;
-}
 
 /** Grand War's two steps: the war's gauge, then peace made through its panel. */
 const GRAND_STEPS: TourStep[] = [
@@ -218,11 +206,12 @@ const GRAND_STEPS: TourStep[] = [
     manual: true,
   },
   {
-    title: 'Offer peace on one front',
+    title: 'Open the war\'s panel',
     body: () =>
-      'You need not fight everyone at once. Open Cities, diplomacy, trade, then on Diplomacy propose a ceasefire to one power. A power that fears your army, or is busy elsewhere, accepts more readily; one that thinks you weak declines, and says why. Close the panel to carry on.',
+      'Open Cities, diplomacy, trade. Cities shows how your cities grow; Trade opens convoy routes once you have two. Diplomacy lists the other powers: once your troops or buildings come near theirs, you can propose a ceasefire, a trade pact or an alliance, and the panel says why any step is closed. Close the panel to carry on.',
     target: () => 'fl-grand-open',
-    isComplete: (v, b) => proposedUntil(v.s) > b.proposed,
+    // The panel is UI, not game state, so this one reads the view: opened while the step was current.
+    isComplete: v => !!v.grandOpen,
   },
 ];
 
@@ -456,8 +445,10 @@ export default function GuidedTour({ view, onFinish, hidden = false }: Props) {
   });
 
   // Latch completion the first time the game says so; later state cannot take it back.
+  // Latched even while `done` already reads true from the game: a step met by something momentary (Grand
+  // War's open panel) must stay met once it passes, or closing the panel inside the advance pause undid it.
   useEffect(() => {
-    if (manual || done) return;
+    if (manual || latched === stepIndex) return;
     if (step.isComplete(view, baseline.current.b)) setLatched(stepIndex);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, stepIndex]);

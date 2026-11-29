@@ -1,10 +1,9 @@
 /**
  * Fireline Grand War: the guided first battle in a Frontier war, played in a real browser. The same
  * driver as fireline.cjs (every check it makes holds here), begun from the lobby's Grand War panel,
- * with the war's two steps walked as a person would: the gauge read, then the panel opened, a
- * ceasefire proposed on Diplomacy and the panel closed. The step waits on the proposal, never on the
- * answer (which depends on how strong both sides have grown, and so on timing). The card must hide
- * while the panel is open and return on the same step. The save must show the proposal was made.
+ * with the war's two steps walked as a person would: the gauge read, then the panel opened and closed.
+ * The card must hide while the panel is open and come back on the same step; no ceasefire may be
+ * proposed before first contact; the save must carry the diplomacy table.
  *
  *   npm run tours -- fireline-grand
  */

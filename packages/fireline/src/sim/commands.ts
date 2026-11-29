@@ -1,4 +1,4 @@
-import { citiesFullProblem, districtProblem } from './cities';
+import { citiesFullProblem, districtProblem, isCity } from './cities';
 import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
@@ -261,7 +261,8 @@ export function doPlace(s: GameState, owner: Owner, kind: BuildingKind, x: numbe
 }
 
 export function canSell(s: GameState, owner: Owner, id: number): boolean {
-  return s.buildings.some(b => b.id === id && b.owner === owner);
+  // Grand War: a city is neither packed up nor sold (cities.ts); its people are not for sale.
+  return s.buildings.some(b => b.id === id && b.owner === owner && !isCity(s, b));
 }
 
 export function doSell(s: GameState, owner: Owner, id: number): void {

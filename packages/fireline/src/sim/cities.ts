@@ -109,27 +109,27 @@ export function cityWithRoom(s: GameState, owner: Owner): Building | null {
   return null;
 }
 
-/** Cities each team holds (its lowest side as the key), and the total on the map, towns included. */
+/** The cities and towns one side holds itself. */
+export const ownCities = (s: GameState, o: Owner): number => citiesOf(s, o).length + townsHeld(s, o).length;
+
+/** A side and its direct allies: whom it would share a dominion or a time-limit win with. */
+export const blocOf = (s: GameState, o: Owner): Owner[] => sidesOf(s).filter(a => isAlly(s, a, o));
+
+/**
+ * The total of cities and towns on the map, and for each side the cities and towns its bloc holds (the
+ * side and its direct allies). By bloc, not by "team": alliances need not chain (A allied with B and B
+ * with C, A and C not), and filing each side under its first ally put one side's cities under another's
+ * name, so a player holding 2 of 12 once won by dominion (2026-11-29 review).
+ */
 export function cityCounts(s: GameState): { total: number; byTeam: Map<Owner, number> } {
-  const byTeam = new Map<Owner, number>();
-  const sides = sidesOf(s);
-  const teamKey = (o: Owner): Owner => sides.find(a => isAlly(s, a, o)) ?? o;
   let total = 0;
-  for (const b of s.buildings) {
-    if (!isCity(s, b)) continue;
-    total++;
-    const k = teamKey(b.owner);
-    byTeam.set(k, (byTeam.get(k) ?? 0) + 1);
-  }
-  for (const t of townsOf(s)) {
-    total++;
-    if (t.owner === null) continue;
-    const k = teamKey(t.owner);
-    byTeam.set(k, (byTeam.get(k) ?? 0) + 1);
-  }
+  for (const b of s.buildings) if (isCity(s, b)) total++;
+  total += townsOf(s).length;
+  const own = new Map<Owner, number>(sidesOf(s).map(o => [o, ownCities(s, o)]));
+  const byTeam = new Map<Owner, number>();
+  for (const o of sidesOf(s)) byTeam.set(o, blocOf(s, o).reduce<number>((n, a) => n + (own.get(a) ?? 0), 0));
   return { total, byTeam };
 }
-
 
 /**
  * Why this side may not start a district structure now, or null: every one of its cities is full.
@@ -145,3 +145,16 @@ export function citiesFullProblem(s: GameState, owner: Owner, kind: BuildingKind
     ? `Cities full: each holds only so many buildings that need workers. Build Quarters to grow a city to the next level, or found a new city.`
     : `Cities full: found a new city with a Forward Base Truck.`;
 }
+
+/**
+ * A city's name as the player reads it: "Capital" for a Command Yard, then "City 2", "City 3" in the order
+ * its side founded them (the first build showed structure ids, "Capital 19", "City 67").
+ */
+export function cityName(s: GameState, b: Building): string {
+  if (b.kind === 'hq') return 'Capital';
+  const founded = s.buildings.filter(x => x.owner === b.owner && x.kind === 'fieldyard' && x.pop !== undefined).sort((x, y) => x.id - y.id);
+  return `City ${founded.indexOf(b) + 2}`;
+}
+
+/** A town's name: "Town 1" to "Town n", in the order they were placed (fixed for the war). */
+export const townName = (s: GameState, t: Site): string => `Town ${townsOf(s).indexOf(t) + 1}`;

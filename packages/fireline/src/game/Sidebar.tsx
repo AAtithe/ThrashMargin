@@ -3,6 +3,7 @@ import { upkeepDue, upkeepOn } from '../sim/upkeep';
 import { seasonAt, seasonLeft, seasonsOn } from '../sim/seasons';
 import { holdOn, holdTarget, teamScore, teamSites } from '../sim/victory';
 import { citiesFullProblem, cityCounts, cityLevel, citiesOf, districtCap, districtsOf, grandOn } from '../sim/cities';
+import { SIDE_NAMES as POWER_NAMES } from '../sim/rules';
 import { enemiesOf, isAlly } from '../sim/sides';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
@@ -1749,7 +1750,10 @@ function ActionButtons({ state, sel, dispatch, touch }: { state: GameState; sel:
   const list = selectionActions(state, sel);
   if (!list.length) return null;
   const first = list.findIndex(x => !x.problem);
+  // Why a command is closed, as visible text too: phones never show a tooltip (2026-11-29 audit).
+  const closed = list.filter(x => x.problem);
   return (
+    <>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
       {list.map(({ spec, action, problem }, i) => (
         <button
@@ -1765,6 +1769,12 @@ function ActionButtons({ state, sel, dispatch, touch }: { state: GameState; sel:
         </button>
       ))}
     </div>
+    {closed.map(({ spec, problem }) => (
+      <p key={spec.id} className="fl-grand-note" data-testid={`action-why-${spec.id}`} style={{ margin: '4px 0 0' }}>
+        {spec.label}: {problem}
+      </p>
+    ))}
+    </>
   );
 }
 
@@ -1961,7 +1971,7 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
         Grand War
         {dom && (
           <span className="fl-d-gauge-state" data-cut={isAlly(state, 0, dom.team) ? '0' : '1'} data-testid="grand-dominion-chip">
-            {isAlly(state, 0, dom.team) ? 'dominion' : 'enemy dominion'} {Math.max(0, Math.ceil((dom.since + g.dominionMinutes * 600 - state.tick) / 600))}m
+            {isAlly(state, 0, dom.team) ? 'dominion' : `${POWER_NAMES[dom.team]} dominion`} {Math.max(0, Math.ceil((dom.since + g.dominionMinutes * 600 - state.tick) / 600))}m
           </span>
         )}
         {offers > 0 && (
