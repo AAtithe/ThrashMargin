@@ -283,7 +283,7 @@ function commander(s: GameState, owner: Owner): void {
   // round5:B begin. Larger maps (fireline-round5-design.md): the numbers scaled for the map's size
   // (aiScale.ts); 'standard' maps unchanged.
   // Commander characters (characters.ts): the side's character adjusts the scaled numbers and its tactics.
-  const d = characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff), mode)));
+  const d = characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff, owner), mode)));
   // round5:B end.
   const t = characterTactics(s, owner, TACTICS[diff]);
   const mem = s.ai[owner];

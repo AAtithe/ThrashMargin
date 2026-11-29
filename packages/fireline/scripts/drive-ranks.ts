@@ -46,7 +46,8 @@ function inBattle(ok: Ok): void {
     ok(computerIncome(s) === spec.income, `${spec.name}: the computer's refineries pay ${spec.income}`);
     ok(rankBuildRate(s, 0) === 1 && rankBuildRate(s, 1) === spec.buildRate, `${spec.name}: only the computer builds at ${spec.buildRate}`);
     const base = DIFFICULTIES[spec.play];
-    ok(difficultyFor(s, spec.play).firstAttack === Math.round(base.firstAttack * spec.attackMul), `${spec.name}: the first attack at ${spec.attackMul} of ${spec.play}'s`);
+    ok(difficultyFor(s, spec.play, 1).firstAttack === Math.round(base.firstAttack * spec.attackMul), `${spec.name}: the first attack at ${spec.attackMul} of ${spec.play}'s`);
+    ok(difficultyFor(s, spec.play, 0) === DIFFICULTIES[spec.play], `${spec.name}: side 0 never takes the rank's timing`);
     ok(s.ai[1].nextAttack === Math.round(base.firstAttack * spec.attackMul), `${spec.name}: the commander's first attack is set to it`);
   }
   // No rank: exactly as before ranks, whatever the difficulty.

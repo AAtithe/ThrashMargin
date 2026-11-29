@@ -225,7 +225,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   if (s.mission || !techAllowed(s, owner, 'helipad')) return;
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
   // Commander characters (characters.ts): the side's character, as the commander reads it; unchanged without one.
-  const d = characterSpec(s, owner, difficultyFor(s, diff));
+  const d = characterSpec(s, owner, difficultyFor(s, diff, owner));
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
   const t = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
   const p = s.players[owner];

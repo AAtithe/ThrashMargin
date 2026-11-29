@@ -235,7 +235,9 @@ export const researchModeOf = (s: GameState): ResearchMode =>
 /** The pace in force. A mission, a battle without a setup and a save without the field: 'quick'. */
 export const paceOf = (s: GameState): GamePace => (!s.mission && s.setup ? s.setup.pace ?? 'quick' : 'quick');
 /** The difficulty's numbers for this battle (difficultyForPace with paceOf). */
-export const difficultyFor = (s: GameState, diff: Difficulty): DifficultySpec => rankTiming(difficultyForPace(diff, paceOf(s)), rankOf(s));
+export const difficultyFor = (s: GameState, diff: Difficulty, owner: Owner = 1): DifficultySpec =>
+  // A rank's timing is the computer's alone (side 0 is the player, or the ladder's reference side).
+  owner === 0 ? difficultyForPace(diff, paceOf(s)) : rankTiming(difficultyForPace(diff, paceOf(s)), rankOf(s));
 
 /** Difficulty levels (2026-11-29): the battle's rank, or null (a mission, a planet battle, or a setup without one). */
 export const rankOf = (s: GameState): Rank | null => (!s.mission && !s.planet && s.setup?.rank ? s.setup.rank : null);

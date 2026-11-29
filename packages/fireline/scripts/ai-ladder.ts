@@ -97,7 +97,7 @@ import { OPENINGS, OPENING_SPECS, setOpening, type Opening } from '../src/sim/ai
 // round7:adaptive: ablations, ADAPT_PARTS=mix or ADAPT_PARTS=plans adapts only that half (default both).
 if (process.env.ADAPT_PARTS) setAdaptiveParts(process.env.ADAPT_PARTS.includes('mix'), process.env.ADAPT_PARTS.includes('plans'));
 import { scaledFor } from '../src/sim/aiScale';
-import { DIFFICULTIES, FACTIONS, GAME_PACES, GAME_PACE_ORDER, MAP_SIZES, MAP_TYPES, UPGRADE_LINE, difficultyForPace, type Difficulty, type Faction, type GamePace, type MapSize, type MapType, type Owner, type SkirmishSetup } from '../src/sim/rules';
+import { DIFFICULTIES, FACTIONS, GAME_PACES, GAME_PACE_ORDER, MAP_SIZES, MAP_TYPES, UPGRADE_LINE, difficultyForPace, type Difficulty, type Faction, type GamePace, type MapSize, type MapType, type Owner, type SkirmishSetup, RANKS, type Rank } from '../src/sim/rules';
 import { createInitialState } from '../src/sim/state';
 import { setLateGameOverride } from '../src/sim/aiTiers';
 import { baselineAi } from './ai-baseline';
@@ -147,6 +147,9 @@ const FACTIONS_CARD = args.includes('--factions');
 /** Round 6's setup options: heroes in free play and field Generals. Off by default. */
 const HEROES = args.includes('--heroes');
 const HIGH_TIERS = args.includes('--high-tiers');
+// 2026-11-29: --rank <1-8> sets the setup's difficulty level (rules.ts RANKS): side 1 takes its bonus
+// and plays its commander (give side 1 that rank's difficulty in --match); side 0 never takes it.
+const RANK = Number(arg('--rank', '0'));
 // 2026-11-29: --hold-attacks <minutes> holds every side's attacks until then, so battles reach the late game
 // (aiTiers.ts lateGame); computer battles otherwise end by about minute 25, before tier four.
 const HOLD_TICKS = Math.round(Number(arg('--hold-attacks', '0')) * 600);
@@ -245,6 +248,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     ...(CHARACTERS ? { characters: true } : {}),
     ...(EVENTS ? { events: true } : {}),
     ...(HIGH_TIERS ? { highTiers: true } : {}),
+    ...(RANK ? { rank: RANK as Rank } : {}),
   };
 }
 const AIS = { new: null, prev: prevAi, old: baselineAi } as const;
@@ -439,7 +443,7 @@ if (workerAt >= 0) {
   const matches = matchesFromArgs();
   const total = matches.length * SEEDS;
   console.log(`Fireline AI ladder: ${matches.length} matches x ${SEEDS} seeds = ${total} battles, ${JOBS} jobs, cap ${CAP} ticks`);
-  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}`);
+  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}`);
   const started = Date.now();
   const results: Result[] = [];
   const script = fileURLToPath(import.meta.url);
@@ -476,6 +480,7 @@ if (workerAt >= 0) {
           // 2026-11-29: these two were never passed on, so a --high-tiers ladder played without high tiers.
           ...(HIGH_TIERS ? ['--high-tiers'] : []),
           ...(HOLD_TICKS ? ['--hold-attacks', String(HOLD_TICKS / 600)] : []),
+          ...(RANK ? ['--rank', String(RANK)] : []),
         ],
         { stdio: ['ignore', 'pipe', 'inherit'] },
       );
