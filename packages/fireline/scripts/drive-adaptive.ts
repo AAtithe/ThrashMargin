@@ -28,6 +28,7 @@ import {
   ADAPT_TUNING,
   adaptLimits,
   TURTLE_DEFENCES,
+  adaptInterval,
   adaptMix,
   adaptObserve,
   adaptStage,
@@ -35,6 +36,9 @@ import {
   adaptWaveSize,
   adaptiveOn,
   classScores,
+  LANE_BREAK_COST,
+  laneCost,
+  TIMING_JITTER,
   mixFor,
   observe,
   setAdaptiveOverride,
@@ -149,6 +153,7 @@ function offIsOff(ok: Ok): void {
   ok(adaptStage(s, 1, stage, stage, target) === stage, 'off: adaptStage returns the staging point');
   ok(adaptTarget(s, 1, target, stage) === target, 'off: adaptTarget returns the ordinary target');
   ok(adaptWaveSize(s, 1, 9, 22) === 9, 'off: adaptWaveSize returns the ordinary size');
+  ok(adaptInterval(s, 1, 1800) === 1800, 'off: adaptInterval returns the ordinary interval');
   adaptObserve(s, 1);
   ok(s.ai[1].adapt === undefined, 'off: adaptObserve writes nothing');
 }
@@ -640,6 +645,90 @@ function battles(ok: Ok): void {
   }
 }
 
+// ---- Approach lanes and timing (2026-11-29) ---------------------------------------------------------
+
+function lanes(ok: Ok): void {
+  for (const diff of ['normal', 'hard'] as const) {
+    const s = newBattle(`adapt-lane-${diff}`, diff, { map: 'plains', tech: 'advanced', adaptive: true });
+    const home = { x: startOf(s, 1).x + 1.5, y: startOf(s, 1).y + 1.5 };
+    const enemyHome = { x: startOf(s, 0).x + 1.5, y: startOf(s, 0).y + 1.5 };
+    const stage = { x: home.x, y: home.y + (enemyHome.y > home.y ? 10 : -10) };
+    s.tick = 3000;
+    adaptObserve(s, 1);
+    const mem = s.ai[1].adapt!;
+    // The cost of a lane: a break near its way in, a repeat, a defence covering it.
+    const mid = { x: (stage.x + enemyHome.x) / 2, y: (stage.y + enemyHome.y) / 2 };
+    const plain = laneCost(s, 1, mem, 0, stage, enemyHome, 0);
+    const broken = laneCost(s, 1, { ...mem, breaks: [[mid.x, mid.y, s.tick - 100]] }, 0, stage, enemyHome, 0);
+    ok(broken - plain === LANE_BREAK_COST, `${diff}: a recent break on a lane's way in costs ${LANE_BREAK_COST} (${broken - plain})`);
+    const stale = laneCost(s, 1, { ...mem, breaks: [[mid.x, mid.y, s.tick - 100000]] }, 0, stage, enemyHome, 0);
+    ok(stale === plain, `${diff}: an old break is forgotten`);
+    ok(laneCost(s, 1, { ...mem, lanes: [0] }, 0, stage, enemyHome, 0) > plain, `${diff}: the lane the last wave took costs more`);
+    const guarded = copy(s);
+    addBuilding(guarded, 0, 'turret', Math.floor(mid.x), Math.floor(mid.y));
+    ok(laneCost(guarded, 1, mem, 0, stage, enemyHome, 0) > plain, `${diff}: a turret covering a lane's way in costs more`);
+    // One wave broken on the direct line: the next wave comes another way, whatever the draw.
+    const b = copy(s);
+    b.ai[1].wavePhase = 0;
+    b.ai[1].adapt = { ...b.ai[1].adapt!, plan: 'direct', breaks: [[mid.x, mid.y, b.tick - 100]], lane: null, lanes: [] };
+    const at = adaptStage(b, 1, stage, home, enemyHome);
+    ok(b.ai[1].adapt!.lane![1] !== 0 && at !== stage, `${diff}: after a break on the direct line, the next wave stages off it (lane ${b.ai[1].adapt!.lane![1]})`);
+    ok(JSON.stringify(adaptStage(b, 1, stage, home, enemyHome)) === JSON.stringify(at), `${diff}: the lane is kept for the wave, the same each decision`);
+    const occ = occupancy(b);
+    ok(passable(b, occ, Math.floor(at.x), Math.floor(at.y)), `${diff}: the lane's staging point is open ground`);
+    // Gathering (phase 1) keeps the lane; a new wave chooses afresh.
+    b.ai[1].wave++;
+    b.ai[1].wavePhase = 1;
+    ok(JSON.stringify(adaptStage(b, 1, stage, home, enemyHome)) === JSON.stringify(at), `${diff}: the gathering wave keeps its lane`);
+    b.ai[1].wavePhase = 0;
+    adaptStage(b, 1, stage, home, enemyHome);
+    ok(b.ai[1].adapt!.lane![0] === b.ai[1].wave + 1 && b.ai[1].adapt!.lanes!.length === 2, `${diff}: the next wave chooses its own lane`);
+    // Timing: varied per wave, within the bounds, and the same battle draws the same.
+    const gaps: number[] = [];
+    for (let w = 0; w < 30; w++) {
+      b.ai[1].wave = w;
+      gaps.push(adaptInterval(b, 1, 2000));
+    }
+    ok(gaps.every(g => g >= 2000 * (1 - TIMING_JITTER) - 1 && g <= 2000 * (1 + TIMING_JITTER) + 1), `${diff}: the time between waves stays within ${TIMING_JITTER * 100}% of the interval`);
+    ok(new Set(gaps).size >= 20, `${diff}: and differs from wave to wave (${new Set(gaps).size} of 30 distinct)`);
+    const mean = gaps.reduce((a, g) => a + g, 0) / gaps.length;
+    ok(Math.abs(mean - 2000) < 200, `${diff}: and averages near the interval (${mean.toFixed(0)})`);
+    const again = copy(b);
+    again.ai[1].wave = 7;
+    b.ai[1].wave = 7;
+    ok(adaptInterval(again, 1, 2000) === adaptInterval(b, 1, 2000), `${diff}: the same battle draws the same timing`);
+  }
+  // Junk lanes in a memory: started afresh; a memory from before lanes (no fields): kept.
+  const j = newBattle('adapt-lane-junk', 'hard', { map: 'plains', tech: 'advanced', adaptive: true });
+  adaptObserve(j, 1);
+  const old = { ...j.ai[1].adapt! } as Partial<AdaptMemory>;
+  delete old.lane;
+  delete old.lanes;
+  j.ai[1].adapt = old as AdaptMemory;
+  j.tick += 1;
+  adaptInterval(j, 1, 1000);
+  adaptStage(j, 1, { x: 10.5, y: 10.5 }, startOf(j, 1), startOf(j, 0));
+  ok(Array.isArray(j.ai[1].adapt!.lanes) && j.ai[1].adapt!.lanes!.length === 1, 'a memory from before lanes is kept and takes its first lane');
+  j.ai[1].adapt = { ...j.ai[1].adapt!, lanes: [7] };
+  j.tick += ADAPT_SAMPLE;
+  adaptObserve(j, 1);
+  ok((j.ai[1].adapt!.lanes ?? []).length === 0, 'a junk lane history: the memory starts afresh');
+  // Whole battles: the waves do not all come the same way.
+  const seen = new Set<number>();
+  let waves = 0;
+  for (const [seed, diff] of [['adapt-lane-b1', 'hard'], ['adapt-lane-b2', 'normal'], ['adapt-lane-b3', 'hard']] as const) {
+    let s = newBattle(seed, diff, { map: 'random', tech: 'advanced', adaptive: true });
+    const end = 30000;
+    while (s.winner === null && s.tick < end) {
+      s = processAction(s, { type: 'tick', n: 50 });
+      for (const o of [0, 1] as Owner[]) for (const l of s.ai[o].adapt?.lanes ?? []) seen.add(l);
+    }
+    waves += s.ai[0].wave + s.ai[1].wave;
+  }
+  ok(seen.size >= 2, `whole battles: waves came by ${seen.size} different lanes over ${waves} waves`);
+  console.log(`  ${seen.size} lanes used over ${waves} waves in three battles`);
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Adaptive commander: the setup field', setupField],
   ['Adaptive commander: off is off', offIsOff],
@@ -648,6 +737,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Adaptive commander: gradual change', gradual],
   ['Adaptive commander: side 0 fields one category', counterBattles],
   ['Adaptive commander: plans', plans],
+  ['Adaptive commander: approach lanes and timing', lanes],
   ['Adaptive commander: the scripted openings keep to their plans', openings],
   ['Adaptive commander: replay, saves and junk memory', replay],
   ['Adaptive commander: whole battles and the log', battles],

@@ -64,7 +64,7 @@ import { characterMix, characterNews, characterSpec, characterTactics } from './
 import { eventsPlan } from './aiEvents';
 /** Hold victory: how much nearer, in tiles, an enemy-held site counts as a wave's target. */
 const HOLD_SITE_BONUS = 12;
-import { adaptAfter, adaptMix, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
+import { adaptAfter, adaptInterval, adaptMix, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
 // round7:adaptive end.
 
 /**
@@ -776,7 +776,8 @@ function commander(s: GameState, owner: Owner): void {
         // round6:D end.
         tellCharacter(s, owner);
         mem.wave++;
-        mem.nextAttack = s.tick + d.attackInterval;
+        // 2026-11-29: the adaptive commander varies the time between waves (aiAdapt.ts); unchanged when off.
+        mem.nextAttack = s.tick + adaptInterval(s, owner, d.attackInterval);
       }
     }
   } else if (waveIds.length === 0) {
@@ -868,7 +869,7 @@ function commander(s: GameState, owner: Owner): void {
           waveIds = waveIds.concat(ids);
           mem.waveSize = waveIds.length;
           mem.wave++;
-          mem.nextAttack = s.tick + d.attackInterval;
+          mem.nextAttack = s.tick + adaptInterval(s, owner, d.attackInterval);
         }
       }
     } else if (s.setup?.grand) {

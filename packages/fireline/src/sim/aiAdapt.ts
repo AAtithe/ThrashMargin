@@ -26,6 +26,7 @@ import { seenBy } from './sites';
 import { buildingCentre, dist, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { buildingSpecOf, unitSpecOf } from './specs';
 import { openingMix, openingOf } from './aiOpening';
+import { next, seedFromString } from './rng';
 import type { AdaptMemory, AdaptPlan, AdaptSighting, AdaptSite, GameState, Unit } from './types';
 
 // ---- Numbers ---------------------------------------------------------------------------------
@@ -159,7 +160,7 @@ function tuningOf(s: GameState, owner: Owner): AdaptTuning {
 }
 
 function blank(): AdaptMemory {
-  return { at: -ADAPT_SAMPLE, seen: [], sites: [], lean: ADAPT_CLASSES.map(() => 0), plan: 'direct', planAt: 0, flank: null, breaks: [], phase: 0, waveAt: [0, 0], told: '' };
+  return { at: -ADAPT_SAMPLE, seen: [], sites: [], lean: ADAPT_CLASSES.map(() => 0), plan: 'direct', planAt: 0, flank: null, breaks: [], phase: 0, waveAt: [0, 0], told: '', lane: null, lanes: [] };
 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -188,7 +189,9 @@ function memoryOf(s: GameState, owner: Owner): AdaptMemory {
     Array.isArray(m.waveAt) &&
     m.waveAt.length === 2 &&
     m.waveAt.every(num) &&
-    typeof m.told === 'string';
+    typeof m.told === 'string' &&
+    (m.lane === undefined || m.lane === null || (Array.isArray(m.lane) && m.lane.length === 4 && m.lane.every(num))) &&
+    (m.lanes === undefined || (Array.isArray(m.lanes) && m.lanes.length <= 4 && m.lanes.every(v => v === -1 || v === 0 || v === 1)));
   if (sound) return m as AdaptMemory;
   const fresh = blank();
   s.ai[owner].adapt = fresh;
@@ -563,7 +566,8 @@ export function adaptShare(s: GameState, owner: Owner, a: UnitKind, b: UnitKind,
 export function adaptStage(s: GameState, owner: Owner, stage: { x: number; y: number }, home: { x: number; y: number }, enemyHome: { x: number; y: number }): { x: number; y: number } {
   if (!adaptiveOn(s, owner) || !parts.plans) return stage;
   const mem = memoryOf(s, owner);
-  if (mem.plan !== 'flank' && mem.plan !== 'raid') return stage;
+  // 2026-11-29: with no flank or raid in hand, each wave chooses its own lane (laneStage).
+  if (mem.plan !== 'flank' && mem.plan !== 'raid') return laneStage(s, owner, mem, stage, home, enemyHome);
   if (mem.flank) return { x: mem.flank[0], y: mem.flank[1] };
   const at = flankPoint(s, owner, mem, stage, home, enemyHome);
   if (!at) {
@@ -573,6 +577,165 @@ export function adaptStage(s: GameState, owner: Owner, stage: { x: number; y: nu
   }
   put(s, owner, { flank: [at.x, at.y] });
   return at;
+}
+
+// ---- Approach lanes (2026-11-29) ---------------------------------------------------------------
+//
+// Before this, every wave gathered at one staging point on the straight line between the bases and
+// came the same way, on a clock, unless two waves had already been broken in one place and a plan
+// held for minutes had turned to a flank. A player learned the road and the minute and built for
+// them. Now, whenever the plan is not a flank or a raid, each wave chooses one of three lanes (the
+// direct one, or a staging point off either side, as flankPoint finds them) by what it would meet:
+// the worth of the enemy defences that cover the lane's way in, a heavy cost for a lane where one of
+// its recent waves was broken, a smaller one for the lane its last wave took, and a seeded draw so
+// two near-equal lanes do not always go the same way. One broken wave is enough to move the next.
+// The draw comes from the seed text, the side and the wave number, never the battle's own stream.
+
+const LANE_SALT = 0x4c414e45; // "LANE"
+const TIMING_SALT = 0x54494d45; // "TIME"
+/** Credits' worth added to a lane for each recent break near its way in. */
+export const LANE_BREAK_COST = 1800;
+/** Added to the lane the last wave took, plus a quarter of what it scored. */
+const LANE_REPEAT_COST = 250;
+/** A flank lane is longer: a little added, so the direct lane wins a tie. */
+const LANE_SIDE_COST = 150;
+/** The seeded draw: up to this many credits added to each lane. */
+const LANE_NOISE = 700;
+/** How close (tiles, beyond its weapon's reach) a defence must stand to a lane's way in to cover it. */
+const LANE_COVER = 3;
+/** How close a break must lie to a lane's way in to count against it. */
+const LANE_BREAK_NEAR = 10;
+/** The time between waves varies by up to this share either way (the average is unchanged). */
+export const TIMING_JITTER = 0.2;
+
+/** A seeded number in [0, 1) for this side and wave: the same battle always draws the same. */
+function waveDraw(s: GameState, owner: Owner, wave: number, salt: number): number {
+  const seed = (seedFromString(s.seedText) ^ salt ^ Math.imul(owner + 1, 0x9e3779b1) ^ Math.imul(wave + 1, 0x85ebca6b)) | 0;
+  return next(next(seed).seed).value;
+}
+
+/** Distance from p to the segment a..b. */
+function toSegment(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = dx * dx + dy * dy;
+  const k = len > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
+  return dist(p.x, p.y, a.x + dx * k, a.y + dy * k);
+}
+
+/** One side's off-line staging point (k 1 or -1), or null where there is no open, reachable ground. */
+function sidePoint(
+  s: GameState,
+  k: number,
+  home: { x: number; y: number },
+  enemyHome: { x: number; y: number },
+  occ: Int32Array,
+  reach: Uint8Array,
+): { x: number; y: number } | null {
+  const d = dist(home.x, home.y, enemyHome.x, enemyHome.y) || 1;
+  const ux = (enemyHome.x - home.x) / d;
+  const uy = (enemyHome.y - home.y) / d;
+  const mid = { x: home.x + ux * d * 0.42, y: home.y + uy * d * 0.42 };
+  const off = Math.max(8, Math.min(18, d * 0.3));
+  const spot = clearGround(s, occ, { x: mid.x - uy * off * k, y: mid.y + ux * off * k });
+  return spot && reach[tileAt(s, Math.floor(spot.x), Math.floor(spot.y))] ? spot : null;
+}
+
+/** What a lane would cost the wave: the defences covering its way in, its recent breaks, a repeat, the draw. */
+export function laneCost(
+  s: GameState,
+  owner: Owner,
+  mem: AdaptMemory,
+  lane: number,
+  from: { x: number; y: number },
+  enemyHome: { x: number; y: number },
+  draw: number,
+): number {
+  let cost = lane === 0 ? 0 : LANE_SIDE_COST;
+  for (const b of s.buildings) {
+    if (b.hp <= 0 || !isEnemy(s, owner, b.owner) || !isDefence(b.kind)) continue;
+    const spec = buildingSpecOf(s, b);
+    const reachOf = (spec as { weapon?: { range: number } }).weapon?.range ?? 5;
+    if (toSegment(buildingCentre(b), from, enemyHome) <= reachOf + LANE_COVER) cost += spec.cost;
+  }
+  for (const br of mem.breaks) {
+    if (s.tick - br[2] > BREAK_MEMORY) continue;
+    if (toSegment({ x: br[0], y: br[1] }, from, enemyHome) <= LANE_BREAK_NEAR) cost += LANE_BREAK_COST;
+  }
+  const lanes = mem.lanes ?? [];
+  if (lanes.length && lanes[lanes.length - 1] === lane) cost += LANE_REPEAT_COST + cost * 0.25;
+  return cost + draw * LANE_NOISE;
+}
+
+/** The staging point of the lane chosen for the wave now forming (chosen once per wave, then kept). */
+function laneStage(
+  s: GameState,
+  owner: Owner,
+  mem: AdaptMemory,
+  stage: { x: number; y: number },
+  home: { x: number; y: number },
+  enemyHome: { x: number; y: number },
+): { x: number; y: number } {
+  const ai = s.ai[owner];
+  if (ai.wavePhase === 2) return mem.lane ? { x: mem.lane[2], y: mem.lane[3] } : stage;
+  // The wave this serves: the next one while none is forming, the one gathering otherwise.
+  const serves = ai.wavePhase === 0 ? ai.wave + 1 : ai.wave;
+  if (mem.lane && mem.lane[0] === serves) return mem.lane[1] === 0 ? stage : { x: mem.lane[2], y: mem.lane[3] };
+  const occ = occupancy(s);
+  const reach = walkFrom(s, occ, stage);
+  const options: { lane: number; at: { x: number; y: number } }[] = [{ lane: 0, at: stage }];
+  for (const k of [1, -1]) {
+    const at = sidePoint(s, k, home, enemyHome, occ, reach);
+    if (at) options.push({ lane: k, at });
+  }
+  let best = options[0];
+  let bestCost = Infinity;
+  for (const o of options) {
+    const c = laneCost(s, owner, mem, o.lane, o.at, enemyHome, waveDraw(s, owner, serves * 3 + o.lane + 1, LANE_SALT));
+    if (c < bestCost) {
+      bestCost = c;
+      best = o;
+    }
+  }
+  const lanes = [...(mem.lanes ?? []), best.lane].slice(-4);
+  const prev = mem.lanes?.length ? mem.lanes[mem.lanes.length - 1] : 0;
+  const after = put(s, owner, { lane: [serves, best.lane, best.at.x, best.at.y], lanes });
+  if (best.lane !== prev) tellLane(s, owner, after, best.at);
+  return best.lane === 0 ? stage : best.at;
+}
+
+/**
+ * The time to the next wave: the difficulty's interval, varied by up to TIMING_JITTER either way by a
+ * seeded draw per wave, so the waves stop arriving on a clock. Off: the interval unchanged.
+ */
+export function adaptInterval(s: GameState, owner: Owner, interval: number): number {
+  if (!adaptiveOn(s, owner) || !parts.plans) return interval;
+  const draw = waveDraw(s, owner, s.ai[owner].wave, TIMING_SALT);
+  return Math.round(interval * (1 + TIMING_JITTER * (2 * draw - 1)));
+}
+
+const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+
+/**
+ * One line in side 0's log when this commander moves its line of attack after one of its waves was
+ * broken, naming the direction only when side 0 can see where the next wave is gathering. Never more
+ * often than TELL_GAP, and only for an enemy of side 0.
+ */
+function tellLane(s: GameState, owner: Owner, mem: AdaptMemory, at: { x: number; y: number }): void {
+  if (owner === 0 || !isEnemy(s, 0, owner)) return;
+  if (!mem.breaks.some(b => s.tick - b[2] <= BREAK_MEMORY)) return;
+  if (s.tick - (s.alarms[`adaptlane${owner}`] ?? -Infinity) < TELL_GAP) return;
+  const base = startOf(s, 0);
+  const tx = Math.floor(at.x);
+  const ty = Math.floor(at.y);
+  const seen = onMap(s, tx, ty) && teamVisibility(s, 0)[tileAt(s, tx, ty)] === 1;
+  let text = 'The enemy is changing its line of attack after its last wave was broken.';
+  if (seen && base) {
+    const a = Math.atan2(at.y - base.y, at.x - base.x);
+    const dir = COMPASS[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
+    text = `The enemy is shifting its attack to come at you from the ${dir}.`;
+  }
+  alarm(s, `adaptlane${owner}`, text, TELL_GAP, 'info');
 }
 
 function flankPoint(
