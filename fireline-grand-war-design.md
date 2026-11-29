@@ -502,3 +502,29 @@ Checks on the merged build: `npm run check` all passed (Fireline 352,507); tours
 today", "Lines: the computer", one larger-maps length check, "Railgun Tanks follow", and "the computers claim
 events"), and a deep run on a clean checkout of main before the merge reports the same 15, line for line: they
 came in with main's own changes, not with Grand War. They are the next thing to fix on main.
+
+### 2026-11-29: a full city now says so (reported in play)
+
+Reported: a second Farm and a Munitions Works could not be placed in a Grand War, with no word why. It was
+the district cap (cities.ts), working as written but silent and too tight:
+
+- **Too tight.** A level 1 city held 5 buildings that need workers, and the ordinary opening (Refinery,
+  Barracks, War Factory, Farm, Fuel Well) used all five. `CITY_DISTRICTS_BASE` 3 to 6: a level 1 city holds 8,
+  the whole standard economy and one more; each level still adds 2.
+- **Paid for, then refused.** A district could be queued, paid for and built with every city full, then refused
+  at placement. `canQueue` now refuses it (`citiesFullProblem`), the build button carries "cities full", and the
+  refused click says why and charges nothing. Quarters, which grow a city, are never held back.
+- **Silent.** The battle screen worked out why a spot was refused and threw the reason away: a red outline and a
+  click that did nothing, for every placement rule in every battle. The reason is now kept and shown when a
+  refused spot is clicked ("Outside your territory", "City full: a level 1 city holds 8 buildings that need
+  workers. Build Quarters to grow it to level 2, or found a new city.").
+- **Invisible.** The Grand War gauge shows districts used against what the cities hold.
+
+**Balance moved** (Frontier, Normal mirror, 30 wars, prefix order, against the 60-war row above): dominion 20%
+(was 58%), time 40% (22%), the player's seat eliminated 23% (17%), median 62.9 minutes (48.3), 1 war of 30
+unfinished at the cap. Bigger cities make bigger economies and slower dominion: the length now matches the hour
+the preset promises, but 30 wars carry about 18 points of noise, so the 150-war row wants re-running.
+
+Checks: `npm run check` all passed (Fireline 352,509; the cities section gains the queue refusal); tours
+fireline, fireline-grand and fireline-touch; `check:ui -- fireline` 32 of 32; both refusals checked by hand in
+Chromium.

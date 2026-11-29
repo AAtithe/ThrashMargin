@@ -92,7 +92,11 @@ export function districtProblem(s: GameState, owner: Owner, kind: BuildingKind, 
   const city = nearestCity(s, owner, x + spec.w / 2, y + spec.h / 2);
   if (!city) return null;
   const cap = districtCap(cityLevel(city.pop!));
-  if (districtsOf(s, city).length >= cap) return `This city holds ${cap} districts at level ${cityLevel(city.pop!)}: grow it, or found another`;
+  const level = cityLevel(city.pop!);
+  if (districtsOf(s, city).length >= cap)
+    return level < 5
+      ? `City full: a level ${level} city holds ${cap} buildings that need workers. Build Quarters to grow it to level ${level + 1}, or found a new city.`
+      : `City full: it holds ${cap} buildings that need workers. Found a new city with a Forward Base Truck.`;
   return null;
 }
 
@@ -126,3 +130,18 @@ export function cityCounts(s: GameState): { total: number; byTeam: Map<Owner, nu
   return { total, byTeam };
 }
 
+
+/**
+ * Why this side may not start a district structure now, or null: every one of its cities is full.
+ * Checked when it is queued, so nothing is paid for that could not be placed (2026-11-29: a Farm could be
+ * bought and built, then refused at placement with no word why). Grand War only.
+ */
+export function citiesFullProblem(s: GameState, owner: Owner, kind: BuildingKind): string | null {
+  if (!grandOn(s) || !isDistrict(kind) || cityWithRoom(s, owner)) return null;
+  const cities = citiesOf(s, owner);
+  if (!cities.length) return null;
+  const lowest = Math.min(...cities.map(c => cityLevel(c.pop!)));
+  return lowest < 5
+    ? `Cities full: each holds only so many buildings that need workers. Build Quarters to grow a city to the next level, or found a new city.`
+    : `Cities full: found a new city with a Forward Base Truck.`;
+}

@@ -1,4 +1,4 @@
-import { districtProblem } from './cities';
+import { citiesFullProblem, districtProblem } from './cities';
 import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
@@ -87,6 +87,8 @@ export function canQueue(s: GameState, owner: Owner, category: Category, kind: B
   if (kind === 'pointdefence' && !s.players[owner]?.upgrades?.includes('pointdef')) return false;
   // round7:fortification end.
   if (categoryOf(kind) !== category) return false;
+  // Grand War: a building that needs workers only while a city has room for it (cities.ts).
+  if (category === 'building' && citiesFullProblem(s, owner, kind as BuildingKind)) return false;
   // A mission limits what side 0 may build to what the campaign has unlocked; a skirmish on
   // standard tech, and a mission's enemy, to the original game's kinds.
   if (!techAllowed(s, owner, kind)) return false;

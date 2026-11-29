@@ -206,7 +206,8 @@ export interface Ping {
 export interface Overlay {
   selected: Set<number>;
   hover: number;
-  placement: { kind: BuildingKind; tx: number; ty: number; ok: boolean } | null;
+  /** `why`: the rule that refuses this spot, shown when a refused spot is clicked. */
+  placement: { kind: BuildingKind; tx: number; ty: number; ok: boolean; why?: string | null } | null;
   /** Screen-space drag rectangle. */
   drag: { x0: number; y0: number; x1: number; y1: number } | null;
   pings: Ping[];

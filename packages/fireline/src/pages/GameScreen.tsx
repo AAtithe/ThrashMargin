@@ -38,6 +38,7 @@ import { easeOut, paced, usePace } from '../lib/motion';
 import { clearToken, getStoredUser } from '../lib/portalAuth';
 import { processAction } from '../sim/actions';
 import { placementProblem } from '../sim/commands';
+import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
 import { abilityProblem, heroUnit, powerProblem } from '../sim/mission';
 import {
@@ -419,6 +420,7 @@ export function Battle({
           } else if (a.category === 'building' && q.length) showToast('One structure at a time');
           else if (q.length >= queueCap(s, 0, a.category)) showToast(lineCount(s, 0, a.category) > 1 ? 'Queue full' : 'Queue full: another of this building adds a production line');
           else if (a.category === 'air' && airRoom(s, 0) <= 0) showToast('Every Helipad is full: build another');
+          else if (a.category === 'building' && citiesFullProblem(s, 0, a.kind as BuildingKind)) showToast(citiesFullProblem(s, 0, a.kind as BuildingKind)!, 3200);
           else if (s.players[0].credits < costFor(s, 0, a.kind)) showToast('Insufficient funds');
         }
         if (a.type === 'research') {
@@ -717,7 +719,8 @@ export function Battle({
     const w = toWorld(sx, sy);
     const tx = Math.round(w.x - spec.w / 2);
     const ty = Math.round(w.y - spec.h / 2);
-    overlay.current.placement = { kind, tx, ty, ok: placementProblem(s, 0, kind, tx, ty, occupancy(s)) === null };
+    const why = placementProblem(s, 0, kind, tx, ty, occupancy(s));
+    overlay.current.placement = { kind, tx, ty, ok: why === null, why };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -801,7 +804,11 @@ export function Battle({
       updatePlacement(sx, sy);
       const p = ov.placement;
       if (p && p.ok && dispatch({ type: 'place', kind: p.kind, x: p.tx, y: p.ty })) setPlacing(null);
-      else sound.play('denied');
+      else {
+        sound.play('denied');
+        // Say why: a red outline alone left a player unable to tell a rule from a bug.
+        if (p?.why) showToast(p.why, 3200);
+      }
       refresh();
       return;
     }
@@ -967,6 +974,7 @@ export function Battle({
       updatePlacement(sx, sy);
       const p = overlay.current.placement;
       if (p && p.ok && dispatch({ type: 'place', kind: p.kind, x: p.tx, y: p.ty })) setPlacing(null);
+      else if (p?.why) showToast(p.why, 3200);
       return;
     }
     if (attackRef.current) {
@@ -1832,6 +1840,7 @@ export function Battle({
             data-testid="battlefield"
             data-placing={placing ?? ''}
             data-placement={overlay.current.placement ? (overlay.current.placement.ok ? 'ok' : 'bad') : ''}
+            data-placement-why={overlay.current.placement?.why ?? ''}
             style={{ display: 'block', cursor, touchAction: 'none' }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

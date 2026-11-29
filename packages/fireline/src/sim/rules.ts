@@ -3477,8 +3477,12 @@ export const CITY_MIN_POP = 2;
 export const CITY_LEVEL_POP = [16, 28, 44, 64];
 /** Extra claim radius per level above the first. */
 export const CITY_CLAIM_PER_LEVEL = 2;
-/** District structures a city may hold: this, plus CITY_DISTRICTS_PER_LEVEL a level. */
-export const CITY_DISTRICTS_BASE = 3;
+/**
+ * District structures a city may hold: this, plus CITY_DISTRICTS_PER_LEVEL a level. A level 1 city holds
+ * 8, the whole standard economy (Refinery, Barracks, War Factory, Farm, Fuel Well, Foundry, Training Centre)
+ * and one more; the first cap, 5, refused the second Farm of an ordinary opening (2026-11-29).
+ */
+export const CITY_DISTRICTS_BASE = 6;
 export const CITY_DISTRICTS_PER_LEVEL = 2;
 /** Closest a new city may stand to another city or a town, centre to centre. */
 export const CITY_GAP = 22;

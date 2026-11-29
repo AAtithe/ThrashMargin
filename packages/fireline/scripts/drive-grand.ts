@@ -7,8 +7,8 @@
  *    memory, exact both ways, malformed tables refused, older packed saves still loading.
  */
 import { processAction } from '../src/sim/actions';
-import { allCities, cityLevel, citiesOf, districtCap, districtsOf, grandOn, isDistrict, townCentre, townsOf } from '../src/sim/cities';
-import { placementProblem } from '../src/sim/commands';
+import { allCities, citiesFullProblem, cityLevel, citiesOf, districtCap, districtsOf, grandOn, isDistrict, townCentre, townsOf } from '../src/sim/cities';
+import { canQueue, placementProblem } from '../src/sim/commands';
 import { deployProblem } from '../src/sim/engineering';
 import { cityCounts, cityHousing, foundingProblem, townGarrisonMax } from '../src/sim/grand';
 import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, idx, proposalScore, strengthOf, trustOf } from '../src/sim/grandDiplomacy';
@@ -256,9 +256,12 @@ function cityTests(ok: Ok): void {
   for (let y = city.y - 12; y < city.y + 12 && !refusal; y++)
     for (let x = city.x - 12; x < city.x + 12 && !refusal; x++) {
       const why = placementProblem(d, 0, 'farm', x, y);
-      if (why && /districts/.test(why)) refusal = why;
+      if (why && /City full/.test(why)) refusal = why;
     }
   ok(refusal !== null, `one more is refused: "${refusal}"`);
+  // And it is refused before anything is paid: with every city full, the Farm cannot even be queued.
+  ok(citiesFullProblem(d, 0, 'farm') !== null && !canQueue(d, 0, 'building', 'farm'), 'with every city full, a district cannot be queued, so nothing is paid for it');
+  ok(citiesFullProblem(d, 0, 'quarters') === null, 'Quarters, which grow a city, are never held back');
   ok(isDistrict('farm') && !isDistrict('quarters') && !isDistrict('turret'), 'housing and defences are never districts');
 }
 
