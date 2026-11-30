@@ -149,6 +149,15 @@ off, Hard 59% on and off). A wonder stands by the end of 69% of Normal games and
 games, the first at turn 16 to 23, and wonders change hands by capture 9 to 28 times per 150
 games. The AI weighs a wonder at the same point as research, valued by measured income.
 
+**Rivals plan for wonders** (`wonderPlan`, ai.ts). With no border in danger, from turn 5, a rival
+picks the wonder it values most that it can afford within 3 turns of income, at its safest
+territory behind the front (one level short is allowed: it raises the level first), and only
+while its army is at least 1.3 times every hostile neighbour's. It buys missing materials with
+spare gold. In the last turn before it can pay, it holds the price back from buildings, upgrades
+and research; never from troops or food. The plan is recomputed from the board every turn, so it
+holds steady until built, taken or out of reach. Rivals now complete 0.8 to 1.2 wonders a game on
+Hard and Brutal on Random and Grand Continent (about 0.1 before), at no cost to their strength.
+
 Presets (every rule toggle stated explicitly):
 
 | | Rivals | Rival start | Garrison scale | Neutrals | Your bonus | Rules on |
@@ -248,6 +257,32 @@ reshaped, a pending event rebuilt from the current definition. The cloud hook sa
 ---
 
 ## Build log
+
+### Rivals save for wonders (December 2026)
+
+Rivals almost never built wonders: on reduced income they seldom had the spare gold at the moment
+they looked. A rival has no memory between turns, so saving is a plan recomputed from the board
+each turn (same board, same plan). Seven versions were measured at 150 seeds with the previous
+planner standing in for the player (its win rate: higher means weaker rivals). Baseline, previous rivals: Heartlands Hard 59%,
+Brutal 37%; Grand Continent Hard 48%; Random Brutal 21%.
+
+1. Hold the price back for up to 8 turns, from everything: Heartlands Hard 85%, Brutal 51%;
+   wonders captured 196 times per 150 games against 9.
+2. Up to 4 turns, sites behind the front only, troops staged for attacks exempt: Heartlands Hard
+   67%, Random Brutal 42%.
+3. Plus an army at least equal to every hostile neighbour's: Grand Continent Hard 64%, Random
+   Brutal 40%.
+4. Edge 1.3 and 3 turns: 68% and 41%. No movement, so the army was not the cause.
+5. Never hold back troop money: 62% and 33%.
+6. No hold at all, the plan only: 47% and 24%; rivals still built 0.8 to 1.1 wonders a game.
+7. Shipped: hold only in the last turn before paying. Heartlands Hard 60%, Brutal 37%; Grand
+   Continent Hard 49%, Brutal 50% (54% before); Random Hard 35%, Brutal 21%.
+
+Long saving starved the army and the savers' wonders were captured twentyfold more often. What gets wonders built is having a target,
+raising its site and buying its materials; what costs strength is idle money. The shipped plan
+saves only the final turn. Harness: rivals must complete at least 25 wonders across the whole
+games (36 at the time of writing), and all six now get built.
+
 
 ### Wonders (December 2026)
 

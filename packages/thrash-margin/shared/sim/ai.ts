@@ -14,7 +14,8 @@
  */
 import { step } from './actions';
 import { BUILDINGS, DIFFICULTY } from './content';
-import { WONDERS, WONDER_FX_PREFIX } from './wonders';
+import { WONDERS, WONDER_BY_ID, WONDER_FX_PREFIX } from './wonders';
+import { TRADE_LOT, TRADE_PRICES } from './content';
 import { closedBy, effectsOf, fxOf, researchProgress, techCostFor, type FxList, techReady, techsFor, techTreeOf, victoryPath, type TechDef } from './tech';
 import {
   atPeace, attackStrength, defenceOf, foodOf, fortificationOf, frontDistance, friendlyPath, goldOf, incomeOf,
@@ -31,11 +32,13 @@ interface Ctx {
   f: FactionId;
   owned: Territory[];
   front: Map<number, number>;
+  /** Gold and materials held back for a wonder being saved for (wonderPlan). Routine spending leaves it alone. */
+  reserve: { gold: number; mat: number };
 }
 
 function context(s: GameState): Ctx {
   const f = s.activeFaction;
-  return { s, f, owned: s.nodes.filter(n => n.owner === f), front: frontDistance(s, f) };
+  return { s, f, owned: s.nodes.filter(n => n.owner === f), front: frontDistance(s, f), reserve: { gold: 0, mat: 0 } };
 }
 
 const hostile = (c: Ctx, t: Territory) => t.owner !== c.f && !atPeace(c.s, c.f, t.owner);
@@ -55,7 +58,15 @@ function worth(t: Territory, research: FxList = fxOf(null)): number {
   return goldOf(t, research) + foodOf(t, research) * 0.8 + matOf(t, research) * 0.8 + t.buildings.length * 1.5 + (t.stronghold ? 2 : 0);
 }
 
-/** How many more troops the treasury and the granary can carry right now. */
+/** Gold this faction may spend on routine things: the treasury less any wonder savings. */
+const spendable = (c: Ctx) => Math.max(0, c.s.factions[c.f].resources.gold - c.reserve.gold);
+const spendableMat = (c: Ctx) => Math.max(0, c.s.factions[c.f].resources.mat - c.reserve.mat);
+
+/**
+ * How many more troops the treasury and the granary can carry right now. Never held back for a
+ * wonder: savings come out of buildings, upgrades and research, not the army. Holding back troop
+ * money too left savers out-armed and their wonders captured (see the build log).
+ */
 function affordableTroops(c: Ctx): number {
   const f = c.s.factions[c.f];
   const byGold = Math.floor(f.resources.gold / recruitCostOf(c.s, c.f));
@@ -190,7 +201,7 @@ function chooseBuilding(c: Ctx, t: Territory): BuildingType | null {
     const isUpgrade = !(['farm', 'mine', 'barracks', 'market', 'tower'] as BuildingType[]).includes(b);
     if (isUpgrade ? !upgrades.includes(b) : !hasSlot) continue;
     const cost = BUILDINGS[b].cost;
-    if (res.gold >= cost.gold && res.mat >= cost.mat) return b;
+    if (spendable(c) >= cost.gold && spendableMat(c) >= cost.mat) return b;
   }
   return null;
 }
@@ -215,7 +226,7 @@ function bestUpgrade(c: Ctx): GameAction | null {
     const cost = upgradeCost(t, fxOf(c.s.factions[c.f]));
     if (!cost) continue;
     // Keep a working float back so an upgrade never leaves the treasury unable to answer a threat.
-    if (res.gold >= cost.gold + 10 && res.mat >= cost.mat && res.population >= cost.pop) return { type: 'UPGRADE', nodeId: t.id };
+    if (spendable(c) >= cost.gold + 10 && spendableMat(c) >= cost.mat && res.population >= cost.pop) return { type: 'UPGRADE', nodeId: t.id };
   }
   return null;
 }
@@ -235,9 +246,55 @@ function bestResearch(c: Ctx, floatGold = 20, floatMat = 5, minValue = -Infinity
   for (const t of avail) {
     if (techTreeOf(cfg) !== 'classic' && techValue(c, t) < minValue) continue;
     const cost = techCostFor(f, t);
-    if (f.resources.gold >= cost.gold + floatGold && f.resources.mat >= cost.mat + floatMat) return { type: 'RESEARCH', techId: t.id };
+    if (spendable(c) >= cost.gold + floatGold && spendableMat(c) >= cost.mat + floatMat) return { type: 'RESEARCH', techId: t.id };
   }
   return null;
+}
+
+/**
+ * The wonder worth saving for, where, and whether its territory must be raised a level first; or
+ * null. Only from turn 5, only a wonder the faction values (techValue, as research is valued),
+ * and only one it can afford within SAVE_TURNS turns at its present income, counting the level it may
+ * need. The site is the safest territory that is at the wonder's level or one short of it.
+ */
+/** How many turns of income a rival will save for a wonder. Eight starved the army; see the build log. */
+const SAVE_TURNS = 3;
+/** The army edge over every hostile neighbour a rival needs before it will save. */
+const SAVE_EDGE = 1.3;
+
+function wonderPlan(c: Ctx, inc: { gold: number; mat: number }): { wonder: string; site: number; raise: boolean; lastTurn: boolean } | null {
+  const s = c.s;
+  if (!s.config.enableWonders || s.turn < 5) return null;
+  // Save only with a clear edge (SAVE_EDGE) over every hostile neighbour: a faction that hoards for a
+  // monument while out-armed loses both (the second measurement, three rivals on Brutal).
+  const mine = c.owned.reduce((n, t) => n + t.troops, 0);
+  const neighbours = new Set<number>();
+  for (const t of c.owned) for (const m of neighboursOf(s, t.id)) { const o = s.nodes[m].owner; if (o !== NEUTRAL && o !== c.f && !atPeace(s, c.f, o)) neighbours.add(o); }
+  for (const o of neighbours) if (s.nodes.reduce((n, t) => n + (t.owner === o ? t.troops : 0), 0) * SAVE_EDGE > mine) return null;
+  const f = s.factions[c.f];
+  const fx = fxOf(f);
+  const standing = new Set(s.nodes.map(n => n.wonder).filter(Boolean));
+  let best: { wonder: string; site: number; raise: boolean; v: number; turns: number; lastTurn: boolean } | null = null;
+  for (const w of WONDERS) {
+    if (standing.has(w.id)) continue;
+    const site = c.owned
+      // Behind the front only: a wonder on the border is a gift to whoever takes it, and the
+      // first measurement of saving showed exactly that (captures rose twentyfold).
+      .filter(t => !t.wonder && t.lv >= w.level - 1 && (!w.terrain || (t.terrain ?? 'plains') === w.terrain) && (c.front.get(t.id) ?? 0) >= 1)
+      .sort((a, b) => (c.front.get(b.id) ?? 0) - (c.front.get(a.id) ?? 0) || b.lv - a.lv || Number(b.capital) - Number(a.capital) || a.id - b.id)[0];
+    if (!site) continue;
+    const up = site.lv < w.level ? upgradeCost(site, fx) : null;
+    if (site.lv < w.level && (!up || up.pop > f.resources.population)) continue;
+    const needGold = w.cost.gold + (up?.gold ?? 0), needMat = w.cost.mat + (up?.mat ?? 0);
+    const turns = Math.max(0, (needGold - f.resources.gold) / Math.max(1, inc.gold), (needMat - f.resources.mat) / Math.max(1, inc.mat));
+    if (turns > SAVE_TURNS) continue;
+    const pseudo = { id: WONDER_FX_PREFIX + w.id, name: w.name, branch: 'economic', tier: 1, prereqs: [], cost: w.cost, desc: w.desc, fx: w.fx } as TechDef;
+    const v = techValue(c, pseudo) + 6;
+    if (v < 3) continue;
+    const raise = !!up && f.resources.gold >= up.gold && f.resources.mat >= up.mat;
+    if (!best || v / (1 + turns * 0.15) > best.v / (1 + best.turns * 0.15)) best = { wonder: w.id, site: site.id, raise, v, turns, lastTurn: turns > 0 && turns <= 1 };
+  }
+  return best && { wonder: best.wonder, site: best.site, raise: best.raise, lastTurn: best.lastTurn };
 }
 
 /**
@@ -361,6 +418,26 @@ function* candidates(s: GameState): Generator<GameAction> {
     if (n >= Math.min(2, room)) yield { type: 'RECRUIT', nodeId: t.id, amount: n };
   }
 
+  // 2b. Saving for a wonder. A rival has no memory between turns, so the plan is worked out
+  // afresh from the board each time: the same board gives the same plan, so it holds steady
+  // from turn to turn until it is built, taken by someone else, or out of reach. While it holds,
+  // its price is held back from buildings, upgrades and research; never from troops or food.
+  const plan = threatened.length ? null : wonderPlan(c, inc);
+  if (plan) {
+    const w = WONDER_BY_ID[plan.wonder];
+    // Hold the price back only in the last turn before it can be paid, when this turn's spending
+    // would push the purchase past next turn's income. Earlier, keep investing: holding back for
+    // three turns left savers weaker than rivals that never saved (see the build log).
+    if (plan.lastTurn) c.reserve = { gold: w.cost.gold, mat: w.cost.mat };
+    if (plan.raise) yield { type: 'UPGRADE', nodeId: plan.site };
+    else if (f.resources.gold >= w.cost.gold && f.resources.mat >= w.cost.mat) yield { type: 'BUILD_WONDER', nodeId: plan.site, wonder: w.id };
+    // Short of materials but rich in gold beyond the savings: buy the difference.
+    if (f.resources.mat < w.cost.mat && f.resources.gold - w.cost.gold >= TRADE_PRICES.mat.buy) {
+      const lots = Math.min(tradeLotsOf(f) - f.traded.mat, Math.ceil((w.cost.mat - f.resources.mat) / TRADE_LOT), Math.floor((f.resources.gold - w.cost.gold) / TRADE_PRICES.mat.buy));
+      if (lots > 0) yield { type: 'TRADE', resource: 'mat', side: 'buy', lots };
+    }
+  }
+
   // 3. Take a good fight.
   const plans = attackPlans(c);
   for (const p of plans.filter(x => x.score > 4 && x.columns.length).slice(0, 4)) yield attackAction(p);
@@ -382,7 +459,7 @@ function* candidates(s: GameState): Generator<GameAction> {
   }
 
   // 3b. A treasury this full is wasted on anything but growth.
-  if (f.resources.gold >= 100 || (f.resources.mat >= 100 && f.resources.gold >= 40)) {
+  if (spendable(c) >= 100 || (spendableMat(c) >= 100 && spendable(c) >= 40)) {
     const u = bestUpgrade(c);
     if (u) yield u;
     const r = bestResearch(c);
@@ -427,7 +504,7 @@ function* candidates(s: GameState): Generator<GameAction> {
       const t = x.from;
       if (t.buildings.includes('barracks')) yield { type: 'BUILD', nodeId: t.id, building: 'fort' };
       else if (t.buildings.length < slotsOf(t)) yield { type: 'BUILD', nodeId: t.id, building: 'barracks' };
-      if (f.resources.gold >= (upgradeCost(t, fxOf(f))?.gold ?? 0) + 4) yield { type: 'UPGRADE', nodeId: t.id };
+      if (spendable(c) >= (upgradeCost(t, fxOf(f))?.gold ?? 0) + 4) yield { type: 'UPGRADE', nodeId: t.id };
     }
   }
 
@@ -449,7 +526,7 @@ function* candidates(s: GameState): Generator<GameAction> {
 
   // 6b. Turn surplus gold into the materials every upgrade and building is short of, or sell a
   // granary glut for gold when the treasury is empty.
-  if (f.resources.gold > 60 && f.resources.mat < 40) {
+  if (spendable(c) > 60 && f.resources.mat < 40) {
     yield { type: 'TRADE', resource: 'mat', side: 'buy', lots: Math.min(tradeLotsOf(f) - f.traded.mat, Math.floor((f.resources.gold - 40) / 15)) };
   }
   if (f.resources.gold < 15 && f.resources.food > 80 && inc.foodNet > 0) {
@@ -459,7 +536,8 @@ function* candidates(s: GameState): Generator<GameAction> {
   // 6c. Gold is what an army is short of: sell what lies idle, keeping enough for the next build.
   {
     const left = (r: 'food' | 'mat') => tradeLotsOf(f) - f.traded[r];
-    if (f.resources.mat > 50 && f.resources.gold < 40 && left('mat') > 0) yield { type: 'TRADE', resource: 'mat', side: 'sell', lots: Math.min(left('mat'), Math.floor((f.resources.mat - 40) / 5)) };
+    const matKeep = Math.max(40, c.reserve.mat);
+    if (f.resources.mat > matKeep + 10 && spendable(c) < 40 && left('mat') > 0) yield { type: 'TRADE', resource: 'mat', side: 'sell', lots: Math.min(left('mat'), Math.floor((f.resources.mat - matKeep) / 5)) };
     const foodKeep = Math.max(30, inc.upkeep * 2);
     if (f.resources.food > foodKeep + 10 && inc.foodNet > 0 && f.resources.gold < 40 && left('food') > 0) yield { type: 'TRADE', resource: 'food', side: 'sell', lots: Math.min(left('food'), Math.floor((f.resources.food - foodKeep) / 5)) };
   }
