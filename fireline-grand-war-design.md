@@ -641,3 +641,48 @@ construction" over a Ready button. It now uses `readyStructure`.
 **Checks.** `npm run check`: all passed (Fireline 352,578). Every Grand War section passed, construction 52 of
 52. Tours fireline-grand and fireline: ok. `check:ui -- fireline`: 32 of 32. The art and the panel were checked
 in the browser at 15, 60 and 90 per cent.
+
+### 2026-11-30: balance after the audit, the district cap and construction
+
+**Frontier, Normal mirror, 150 wars** (prefix gl, cap 100 minutes), with construction on and, as a control on
+the same seeds, off (`grand-ladder.ts --no-construction`):
+
+| | G5 final (11-28) | Construction off | Construction on |
+|---|---|---|---|
+| Dominion | 44% | 36% | 27% |
+| Time limit | 25% | 34% | 34% |
+| Conquest | 30% (eliminations included) | 11% | 12% |
+| Player's seat eliminated | (in conquest) | 19% | 27% |
+| Unfinished | 1% | 0% | 0% |
+| Median length | 47.7 min | 51.0 min | 49.4 min |
+| Player's seat won | 31% | 37% | 32% |
+| Treaties a war | 7.0 | 6.0 | 5.7 |
+| Trade trips a war | 60 | 89 | 101 |
+
+Seats among wars with a real winner: off 30% / 37% / 33%, on 31% / 30% / 39%. Seat 3 is 0% because Frontier
+has three sides.
+
+**Reading it.**
+- From G5 to construction off is the audit and the larger district cap. Dominion fell 8 points; the time limit
+  rose 9. Treaties fell by one, because powers now treat only after first contact. Trade grew by half, because
+  bigger cities hold more economy. This is the shift the 30-war row of 11-29 pointed to, at a sane size.
+- Construction on its own moves dominion down 9 and eliminations of the player's seat up 8. Paired by seed, 29
+  wars eliminated the seat only with construction and 17 only without (McNemar p about 0.08). The wars
+  diverge after the first minutes (14 of 150 played out identically), so pairing buys little. Treat it as a
+  lean, not a finding.
+- If it is real, the likely cause is the autopilot's defensive posture: a site stops work with an enemy within
+  4 tiles, and a defending power fights near its own sites. That is a hypothesis to test, not a result.
+
+**Commander ladder** (`ladder:fire`, 150 seeds, the original game; construction is Grand War only, so this
+checks nothing leaked): Hard beats Normal 196 of 300 (was 200), Normal beats Easy 300 of 300, new beats old
+Normal 268 of 300 (unchanged), new beats old Hard 172 of 300 (was 168), mirror 52% / 47% (unchanged). Every
+row is within noise of the last card.
+
+**Ladder script.** The first 150-war run was stopped at 130 by a two-hour limit and lost every result, because
+the file was written only at the end. `--out` now appends each war as it ends and `--resume` plays only the
+rest.
+
+**Open.**
+1. A 150-war rerun on a second seed set (`--prefix holdout`), both ways, to confirm or drop the elimination lean.
+2. If it holds: log where the player's seat loses its sites (threatened, or never crewed), and decide between
+   letting a defended site keep working or letting the autopilot build behind its line.
