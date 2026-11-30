@@ -1659,6 +1659,8 @@ export const START_CREDITS = 3000;
 
 /** Ore economy. */
 export const HAULER_CAPACITY = 600;
+/** A hauler assigned to a field works the ore within this many tiles of the tile it was sent to. */
+export const HAULER_FIELD_RADIUS = 6;
 export const HARVEST_PER_SCOOP = 30;
 export const SCOOP_TICKS = 5;
 export const UNLOAD_PER_TICK = 50;

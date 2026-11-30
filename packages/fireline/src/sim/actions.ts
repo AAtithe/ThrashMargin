@@ -9,6 +9,7 @@ import {
   canDisband,
   canHarvest,
   canHome,
+  autoProblem,
   canMove,
   canPlace,
   canQueue,
@@ -22,6 +23,7 @@ import {
   doDisband,
   doHarvest,
   doHome,
+  doAuto,
   doMove,
   doPlace,
   doQueue,
@@ -120,6 +122,12 @@ export function processAction(s: GameState, a: GameAction): GameState {
       if (!canHome(s, 0, ids(a.ids))) return s;
       const c = cloneState(s);
       doHome(c, 0, ids(a.ids));
+      return c;
+    }
+    case 'auto': {
+      if (autoProblem(s, 0, ids(a.ids), a.mode) !== null) return s;
+      const c = cloneState(s);
+      doAuto(c, 0, ids(a.ids), a.mode);
       return c;
     }
     case 'harvest': {
