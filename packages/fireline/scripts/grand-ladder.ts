@@ -19,7 +19,7 @@
  * spread, and the means of the rest. CLAUDE.md: win-rate comparisons need 150+ seeds.
  */
 import { fork } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { processAction } from '../src/sim/actions';
 import { townsOf } from '../src/sim/cities';
 import { GRAND_PRESETS, type Difficulty, type GrandPreset } from '../src/sim/rules';
@@ -43,6 +43,8 @@ const limit = GRAND_PRESETS[PRESET].grand!.timeLimit;
 const CAP = Number(arg('cap', String(limit ? limit + 10 : 180)));
 /** Every war as a JSON line, when given. */
 const OUT = args.includes('--out') ? arg('out', 'grand-ladder.jsonl') : null;
+/** With --out: keep the wars already in the file and play only the rest (each war is appended as it ends). */
+const RESUME = args.includes('--resume');
 
 export interface WarResult {
   seed: string;
@@ -122,7 +124,6 @@ function report(rs: WarResult[]): void {
   const seats = [0, 1, 2, 3].map(o => decided.reduce((a, r) => a + (r.winners.includes(o) ? 1 / r.winners.length : 0), 0));
   const shared = decided.filter(r => r.winners.length > 1).length;
   console.log(`  won by seat, of ${decided.length} wars with a real winner (${shared} by an alliance, shared): ${seats.map((c, o) => `${o}: ${pct(c, decided.length)}`).join(', ')}`);
-  if (OUT) writeFileSync(OUT, rs.map(r => JSON.stringify(r)).join('\n') + '\n');
   console.log(`  per war: ${mean(r => r.treaties)} treaties signed, ${mean(r => r.wars)} wars declared or resumed (${mean(r => r.breaches)} breaches), ${mean(r => r.founded)} cities founded, ${mean(r => r.towns)} towns held at the end, ${mean(r => r.trips)} trade trips`);
 }
 
@@ -131,10 +132,16 @@ if (process.env.GRAND_LADDER_CHILD) {
   for (const seed of seeds) process.send!(playWar(PRESET, DIFF, seed, CAP, PLAYER));
   process.exit(0);
 } else if (process.argv[1]?.endsWith('grand-ladder.ts')) {
-  const seeds = Array.from({ length: SEEDS }, (_, i) => `${PREFIX}-${i + 1}`);
+  const results: WarResult[] = [];
+  if (OUT && RESUME && existsSync(OUT)) {
+    for (const line of readFileSync(OUT, 'utf8').split('\n')) if (line.trim()) results.push(JSON.parse(line) as WarResult);
+    console.log(`  resuming: ${results.length} wars already in ${OUT}`);
+  } else if (OUT) writeFileSync(OUT, '');
+  const done = new Set(results.map(r => r.seed));
+  const seeds = Array.from({ length: SEEDS }, (_, i) => `${PREFIX}-${i + 1}`).filter(sd => !done.has(sd));
+  if (!seeds.length) report(results);
   const chunks: string[][] = Array.from({ length: JOBS }, () => []);
   seeds.forEach((sd, i) => chunks[i % JOBS].push(sd));
-  const results: WarResult[] = [];
   const t0 = Date.now();
   let live = 0;
   for (const chunk of chunks) {
@@ -143,6 +150,7 @@ if (process.env.GRAND_LADDER_CHILD) {
     const child = fork(process.argv[1], args, { env: { ...process.env, GRAND_LADDER_CHILD: JSON.stringify(chunk) }, execArgv: process.execArgv });
     child.on('message', m => {
       results.push(m as WarResult);
+      if (OUT) appendFileSync(OUT, JSON.stringify(m) + '\n');
       if (results.length % 10 === 0) console.log(`  ${results.length}/${SEEDS} wars, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
     });
     child.on('exit', () => {
