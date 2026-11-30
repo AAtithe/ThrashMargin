@@ -280,7 +280,9 @@ function wonderPlan(c: Ctx, inc: { gold: number; mat: number }): { wonder: strin
     const site = c.owned
       // Behind the front only: a wonder on the border is a gift to whoever takes it, and the
       // first measurement of saving showed exactly that (captures rose twentyfold).
-      .filter(t => !t.wonder && t.lv >= w.level - 1 && (!w.terrain || (t.terrain ?? 'plains') === w.terrain) && (c.front.get(t.id) ?? 0) >= 1)
+      // or the capital, when the faction has nothing behind the front at all (a small realm, as
+      // Normal's single rival usually is): its garrison and walls make it the safest it has.
+      .filter(t => !t.wonder && t.lv >= w.level - 1 && (!w.terrain || (t.terrain ?? 'plains') === w.terrain) && ((c.front.get(t.id) ?? 0) >= 1 || (t.capital && !c.owned.some(o => (c.front.get(o.id) ?? 0) >= 1))))
       .sort((a, b) => (c.front.get(b.id) ?? 0) - (c.front.get(a.id) ?? 0) || b.lv - a.lv || Number(b.capital) - Number(a.capital) || a.id - b.id)[0];
     if (!site) continue;
     const up = site.lv < w.level ? upgradeCost(site, fx) : null;

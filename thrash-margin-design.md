@@ -96,7 +96,7 @@ Difficulty applies to AI factions only:
 | | Income | Action points | Attacks from | Focus on humans |
 |---|---|---|---|---|
 | Easy | 60% | -1 | 1.8 : 1 | 0.5 |
-| Normal | 75% | ±0 | 1.3 : 1 | 1.0 |
+| Normal | 90% | ±0 | 1.3 : 1 | 1.0 |
 | Hard | 105% | ±0 | 1.3 : 1 | 1.5 |
 | Brutal | 90% | ±0 | 1.0 : 1 | 0.8 |
 
@@ -162,7 +162,8 @@ in the player's dispatch.
 
 **Rivals plan for wonders** (`wonderPlan`, ai.ts). With no border in danger, from turn 5, a rival
 picks the wonder it values most that it can afford within 3 turns of income, at its safest
-territory behind the front (one level short is allowed: it raises the level first), and only
+territory behind the front, or its capital when it has nothing behind the front (one level short
+is allowed: it raises the level first), and only
 while its army is at least 1.3 times every hostile neighbour's. It buys missing materials with
 spare gold. In the last turn before it can pay, it holds the price back from buildings, upgrades
 and research; never from troops or food. The plan is recomputed from the board every turn, so it
@@ -279,6 +280,28 @@ is still accepted, as every game on the portal does; that is a portal-wide choic
 ---
 
 ## Build log
+
+### Normal's rival builds wonders (December 2026)
+
+Normal's single rival built no wonders. A probe of its turns found why: its median realm was 2
+territories, 11 gold and 6 gold a turn, every territory bordered the player on 77% of its turns,
+and it was out-armed on 66%. Three looser saving rules (the capital as a site, saving at army
+parity, a 5-turn horizon) changed nothing in 150 games: the constraint was money, not rules.
+The owner chose to raise Normal's rival income from 75% to 90%, from four measured options. The
+capital rule shipped with it, for every difficulty. 150 seeds, the AI standing in for the player:
+
+| | Rival wonders a game, before / now | Stand-in win rate, before / now |
+|---|---|---|
+| Normal, Random | 0.05 / 0.39 | 98% / 89% |
+| Normal, Heartlands | 0 / 0 | 100% / 99% |
+| Normal, Grand Continent | not measured / 0.05 | not measured / 99% |
+| Hard, Random | 0.80 / 1.11 | 36% / 35% |
+| Hard, Grand Continent | 1.20 / 1.49 | 45% / 51% |
+| Brutal, Random | 0.89 / 1.31 | 21% / 20% |
+
+On Heartlands the Normal rival still builds none: the map is small and the player is always
+next door. Only a second starting territory changed that (0.15 a game), and it was not chosen.
+
 
 ### The server checks saves (December 2026)
 

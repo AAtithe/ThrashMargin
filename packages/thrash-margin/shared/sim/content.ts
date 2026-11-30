@@ -181,7 +181,7 @@ export interface DifficultyDef {
 
 export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
   easy:   { label: 'Easy',   incomeMult: 0.6,  apBonus: -1, minRatio: 1.8, humanFocus: 0.5 },
-  normal: { label: 'Normal', incomeMult: 0.75, apBonus: 0,  minRatio: 1.3, humanFocus: 1.0 },
+  normal: { label: 'Normal', incomeMult: 0.9,  apBonus: 0,  minRatio: 1.3, humanFocus: 1.0 },
   hard:   { label: 'Hard',   incomeMult: 1.05, apBonus: 0,  minRatio: 1.3, humanFocus: 1.5 },
   brutal: { label: 'Brutal', incomeMult: 0.9,  apBonus: 0,  minRatio: 1.0, humanFocus: 0.8 },
 };
@@ -258,7 +258,7 @@ export const PRESETS: Record<Difficulty, PresetConfig> = {
 
 export const PRESET_BLURB: Record<Difficulty, string> = {
   easy: 'One rival on a single territory, earning 40% less than you. Your attacks hit 25% harder and you get 6 actions a turn.',
-  normal: 'One rival earning a quarter less than you but playing a sharp game, and 5 actions a turn. The intended game.',
+  normal: 'One rival earning a tenth less than you but playing a sharp game, and 5 actions a turn. The intended game.',
   hard: 'Two rivals on two territories each, earning 5% more than you. Fog of war, diplomacy, spies, strongholds and alternative victories.',
   brutal: 'Three rivals with heavier garrisons, attacking at even odds and earning 10% less than you, which three of them do not need. Everything is on.',
 };
