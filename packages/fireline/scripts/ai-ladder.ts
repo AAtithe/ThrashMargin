@@ -150,6 +150,8 @@ const HIGH_TIERS = args.includes('--high-tiers');
 // 2026-11-29: --rank <1-8> sets the setup's difficulty level (rules.ts RANKS): side 1 takes its bonus
 // and plays its commander (give side 1 that rank's difficulty in --match); side 0 never takes it.
 const RANK = Number(arg('--rank', '0'));
+// 2026-11-30: --first <n> starts at seed n (default 1), so a later run adds fresh seeds to an earlier one.
+const FIRST = Math.max(1, Math.floor(Number(arg('--first', '1'))) || 1);
 // 2026-11-29: --hold-attacks <minutes> holds every side's attacks until then, so battles reach the late game
 // (aiTiers.ts lateGame); computer battles otherwise end by about minute 25, before tier four.
 const HOLD_TICKS = Math.round(Number(arg('--hold-attacks', '0')) * 600);
@@ -434,7 +436,7 @@ if (workerAt >= 0) {
   const matches = JSON.parse(arg('--spec', '[]')) as Match[];
   let job = 0;
   for (let mi = 0; mi < matches.length; mi++)
-    for (let seed = 1; seed <= SEEDS; seed++, job++) {
+    for (let seed = FIRST; seed < FIRST + SEEDS; seed++, job++) {
       if (job % n !== k) continue;
       const r = play(matches[mi], seed);
       process.stdout.write(JSON.stringify({ ...r, match: mi }) + '\n');
@@ -481,6 +483,7 @@ if (workerAt >= 0) {
           ...(HIGH_TIERS ? ['--high-tiers'] : []),
           ...(HOLD_TICKS ? ['--hold-attacks', String(HOLD_TICKS / 600)] : []),
           ...(RANK ? ['--rank', String(RANK)] : []),
+          ...(FIRST !== 1 ? ['--first', String(FIRST)] : []),
         ],
         { stdio: ['ignore', 'pipe', 'inherit'] },
       );

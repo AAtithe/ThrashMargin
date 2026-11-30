@@ -3908,3 +3908,22 @@ visible by today's changes, which altered how those battles run:
   drive-structures needed Hard to reach its plan's late items in battles it now wins at 15.9 and
   22.6 minutes; a held battle (no wave before minute 30) now gives it the time.
 - The adaptive siege's extra refineries (`adaptGreed`) are never wanted on a mined-out map.
+
+### 2026-11-30: Colonel softened; the fortified road at Captain
+
+**Colonel** went from income 1.5 and starting credits 1.5 to income 1.4 and starting credits 1 (build
+speed 1.15 and attack timing 0.9 kept). Same ladder as the rank table above (reference Hard at the
+base income, 150 seeds): the reference now wins 5 (3%), battles average 17.0 minutes (median 16.0),
+between Major (9%, 20.3) and Marshal (0%, 10.2). The largest step is now Colonel to Marshal.
+
+**The fortified road with a Captain defender** (`--rank 5`: Hard play, income 1.1, in seat 1; the
+attacker is Normal in seat 0; 150 seeds; fireline-round7-adaptive.md has the earlier rows):
+
+| Attacker | Attacker wins | Defender wins | Average minutes |
+|---|---|---|---|
+| adaptive | 77 (51%) | 72 (48%) | 32.4 |
+| fixed | 61 (41%) | 89 (59%) | 33.2 |
+
+Ten points for the adaptive commander, the first gap in its favour this layer has measured; at 150
+seeds a two-sided test puts it at about p = 0.06, so 300 fresh seeds per row (`--first 151`, added
+to the ladder for this) are being played to settle it.
