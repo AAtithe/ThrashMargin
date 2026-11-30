@@ -1659,6 +1659,8 @@ export const START_CREDITS = 3000;
 
 /** Ore economy. */
 export const HAULER_CAPACITY = 600;
+/** A hauler assigned to a field works the ore within this many tiles of the tile it was sent to. */
+export const HAULER_FIELD_RADIUS = 6;
 export const HARVEST_PER_SCOOP = 30;
 export const SCOOP_TICKS = 5;
 export const UNLOAD_PER_TICK = 50;
@@ -2201,10 +2203,12 @@ export interface GrandOptions {
   dominionMinutes: number;
   /** Minutes until the war is decided on cities held; 0 for no limit. */
   timeLimit: number;
+  /** Workers build each structure on its site, which shows as it goes up (construction.ts). */
+  construction: boolean;
 }
 
 /** Every key of GrandOptions, in order. The harness compares each preset's keys with it. */
-export const GRAND_OPTION_KEYS: (keyof GrandOptions)[] = ['preset', 'townsPerSide', 'townStrength', 'diplomacy', 'trade', 'dominionShare', 'dominionMinutes', 'timeLimit'];
+export const GRAND_OPTION_KEYS: (keyof GrandOptions)[] = ['preset', 'townsPerSide', 'townStrength', 'diplomacy', 'trade', 'dominionShare', 'dominionMinutes', 'timeLimit', 'construction'];
 
 export const GRAND_PRESET_NAMES: Record<GrandPreset, string> = { frontier: 'Frontier', grand: 'Grand War', epic: 'Epic' };
 export const GRAND_PRESET_BLURBS: Record<GrandPreset, string> = {
@@ -2337,9 +2341,9 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {
-  frontier: grandSetup(3, 'huge', 'long', { preset: 'frontier', townsPerSide: 1, townStrength: 1, diplomacy: true, trade: true, dominionShare: 60, dominionMinutes: 10, timeLimit: 90 }),
-  grand: grandSetup(4, 'vast', 'long', { preset: 'grand', townsPerSide: 2, townStrength: 1.2, diplomacy: true, trade: true, dominionShare: 65, dominionMinutes: 12, timeLimit: 240 }),
-  epic: grandSetup(4, 'continental', 'epic', { preset: 'epic', townsPerSide: 3, townStrength: 1.4, diplomacy: true, trade: true, dominionShare: 70, dominionMinutes: 15, timeLimit: 480 }),
+  frontier: grandSetup(3, 'huge', 'long', { preset: 'frontier', townsPerSide: 1, townStrength: 1, diplomacy: true, trade: true, dominionShare: 60, dominionMinutes: 10, timeLimit: 90, construction: true }),
+  grand: grandSetup(4, 'vast', 'long', { preset: 'grand', townsPerSide: 2, townStrength: 1.2, diplomacy: true, trade: true, dominionShare: 65, dominionMinutes: 12, timeLimit: 240, construction: true }),
+  epic: grandSetup(4, 'continental', 'epic', { preset: 'epic', townsPerSide: 3, townStrength: 1.4, diplomacy: true, trade: true, dominionShare: 70, dominionMinutes: 15, timeLimit: 480, construction: true }),
 };
 
 /** A skirmish map's width and height in tiles, by the number of sides: square, larger for more. */
@@ -3537,8 +3541,12 @@ export const CITY_MIN_POP = 2;
 export const CITY_LEVEL_POP = [16, 28, 44, 64];
 /** Extra claim radius per level above the first. */
 export const CITY_CLAIM_PER_LEVEL = 2;
-/** District structures a city may hold: this, plus CITY_DISTRICTS_PER_LEVEL a level. */
-export const CITY_DISTRICTS_BASE = 3;
+/**
+ * District structures a city may hold: this, plus CITY_DISTRICTS_PER_LEVEL a level. A level 1 city holds
+ * 8, the whole standard economy (Refinery, Barracks, War Factory, Farm, Fuel Well, Foundry, Training Centre)
+ * and one more; the first cap, 5, refused the second Farm of an ordinary opening (2026-11-29).
+ */
+export const CITY_DISTRICTS_BASE = 6;
 export const CITY_DISTRICTS_PER_LEVEL = 2;
 /** Closest a new city may stand to another city or a town, centre to centre. */
 export const CITY_GAP = 22;
@@ -3626,3 +3634,19 @@ export const TRADE_MAX = 220;
 export const TRADE_REACH = 5;
 /** A lost convoy is replaced after this long, if its side can pay. */
 export const CONVOY_RESPAWN = 600;
+
+// ---- Grand War: construction by workers (2026-11-29; construction.ts) ---------------------------
+
+/** The share of a structure's build time spent at the Command Yard (materials) when workers build the rest on site. */
+export const CONSTRUCTION_PREP_SHARE = 0.25;
+/** Work a site needs: the rest of its build time, for a standard crew of this many. */
+export const SITE_STANDARD_CREW = 4;
+/**
+ * Builders every city keeps on top of its free workers: labourers no structure crews. Without them a side
+ * whose workers all crew structures could never build the Quarters that would house more: a deadlock.
+ */
+export const CITY_BUILDERS = 2;
+/** Most workers one site takes; more build it faster, up to this. */
+export const SITE_MAX_CREW = 4;
+/** Work stops while an enemy unit is this close to a site: its workers take cover. */
+export const SITE_DANGER = 4;

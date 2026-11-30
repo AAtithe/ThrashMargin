@@ -245,26 +245,25 @@ async function main() {
         break;
       }
 
-      // Grand War: make peace through the war's panel, as the card says. The card hides while the
-      // panel is open and must come back, on the same step, once it closes.
+      // Grand War: open the war's panel, as the card says. The card hides while the panel is open and must
+      // come back done once it closes, at once (the step's latch: opening the panel is momentary).
       if (cs.target === 'fl-grand-open') {
         await checkTarget(page, cs);
         await page.locator('#fl-grand-open').click();
         await page.locator('[data-testid=grand-panel]').waitFor({ timeout: 3000 });
         if (await cardState(page)) problems.push('the card stayed up over the Grand War panel');
         await page.locator('[data-testid=grand-tab-diplomacy]').click();
-        // Propose to the first power the panel allows; the step waits on the proposal, not the answer.
-        let proposed = false;
-        for (const btn of await page.locator('[data-testid^=grand-ceasefire-]').all()) {
-          if (await btn.isDisabled()) continue;
-          await btn.click();
-          proposed = true;
-          break;
-        }
-        if (!proposed) problems.push('no ceasefire could be proposed at the start of a Frontier war');
-        await sleep(300);
         await page.locator('[data-testid=grand-close]').click();
         cs = await waitChange(page, cs, 4000);
+        continue;
+      }
+
+      // Grand War construction: the structure is a building site; the card rings the site count and waits
+      // for the workers. Nothing to do but watch; the step must end on its own once the structure stands.
+      if (cs.target === 'fl-grand-sites') {
+        if (!GRAND) problems.push(`step ${cs.step} "${cs.title}" rings building sites outside a Grand War`);
+        await checkTarget(page, cs);
+        cs = await waitChange(page, cs, 30000);
         continue;
       }
 
@@ -336,11 +335,7 @@ async function main() {
     if (s.players[0].stats.trained < 1 && s.players[0].queues.infantry.length < 1) problems.push('save: no soldier trained or queued');
     const moved = s.units.some(u => startRifles.has(u.id) && Math.hypot(u.x - startRifles.get(u.id)[0], u.y - startRifles.get(u.id)[1]) > 1);
     if (!moved) problems.push('save: no rifleman moved from where it started');
-    if (GRAND) {
-      // The proposal's cool-down is its trace in the save, accepted or not (cool index 0 * 4 + o).
-      const cool = s.grand && s.grand.cool;
-      if (!cool || ![1, 2].some(o => cool[o] > 0)) problems.push('save: no proposal made to any power during the run');
-    }
+    if (GRAND && !(s.grand && s.grand.met && s.grand.stance)) problems.push('save: the Grand War diplomacy table is missing');
 
     // Seen: a reload does not offer it again, and the Tour button reopens it on the welcome card.
     await page.reload();

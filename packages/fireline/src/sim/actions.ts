@@ -1,4 +1,5 @@
 import { doRoute, doUnroute, routeProblem, unrouteProblem } from './grandTrade';
+import { cancelSiteProblem, doCancelSite } from './construction';
 import { answerProblem, diplomacyProblem, doAnswer, doDiplomacy } from './grandDiplomacy';
 import { boardProblem, doBoard, doUnload, unloadProblem } from './transport';
 import { cancelProject, doProject, projectProblem } from './production';
@@ -8,6 +9,7 @@ import {
   canDisband,
   canHarvest,
   canHome,
+  autoProblem,
   canMove,
   canPlace,
   canQueue,
@@ -21,6 +23,7 @@ import {
   doDisband,
   doHarvest,
   doHome,
+  doAuto,
   doMove,
   doPlace,
   doQueue,
@@ -119,6 +122,12 @@ export function processAction(s: GameState, a: GameAction): GameState {
       if (!canHome(s, 0, ids(a.ids))) return s;
       const c = cloneState(s);
       doHome(c, 0, ids(a.ids));
+      return c;
+    }
+    case 'auto': {
+      if (autoProblem(s, 0, ids(a.ids), a.mode) !== null) return s;
+      const c = cloneState(s);
+      doAuto(c, 0, ids(a.ids), a.mode);
       return c;
     }
     case 'harvest': {
@@ -238,6 +247,13 @@ export function processAction(s: GameState, a: GameAction): GameState {
       if (unrouteProblem(s, 0, a.id) !== null) return s;
       const c = cloneState(s);
       doUnroute(c, a.id);
+      return c;
+    }
+    // Grand War construction (construction.ts): call off a building site, refunded in full.
+    case 'cancelSite': {
+      if (cancelSiteProblem(s, 0, a.id) !== null) return s;
+      const c = cloneState(s);
+      doCancelSite(c, 0, a.id);
       return c;
     }
     // round5:C begin. Engineering vehicles: the 'deploy' and 'undeploy' cases (until then both are

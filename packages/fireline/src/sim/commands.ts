@@ -1,9 +1,11 @@
-import { districtProblem } from './cities';
+import { citiesFullProblem, districtProblem, isCity } from './cities';
+import { constructionOn, laySite } from './construction';
 import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
 import { isEnemy } from './sides';
 import { airRoom, canHit, canSendHome, isAir, sendHome } from './air';
+import { canHunt, canScout, endAuto, mapUnscouted, startAuto, type AutoMode } from './autoOrders';
 import { isShip, launchTile, shoreProblem } from './naval';
 import { upgradeNewUnit } from './research';
 import { loadoutCost, loadoutOf, queueCostFor } from './loadout';
@@ -41,7 +43,7 @@ import {
 } from './state';
 import type { Building, GameState, QueueItem, QueuedOrder, Stance, Unit } from './types';
 import { goodsPart, hasGoods, oreInReach, payGoods, refundGoods, type Goods } from './industry';
-import { buildingSpec, buildingSpecOf, unitSpecOf } from './specs';
+import { buildingSpec, buildingSpecOf, kindSpec, unitSpecOf } from './specs';
 // round5:D. Tier three: the Stealth Tank is targetable only when seen (fireline-round5-design.md).
 import { stealthSeen } from './sites';
 import { highTierQueueable } from './hightiers';
@@ -87,6 +89,8 @@ export function canQueue(s: GameState, owner: Owner, category: Category, kind: B
   if (kind === 'pointdefence' && !s.players[owner]?.upgrades?.includes('pointdef')) return false;
   // round7:fortification end.
   if (categoryOf(kind) !== category) return false;
+  // Grand War: a building that needs workers only while a city has room for it (cities.ts).
+  if (category === 'building' && citiesFullProblem(s, owner, kind as BuildingKind)) return false;
   // A mission limits what side 0 may build to what the campaign has unlocked; a skirmish on
   // standard tech, and a mission's enemy, to the original game's kinds.
   if (!techAllowed(s, owner, kind)) return false;
@@ -245,7 +249,21 @@ export function canPlace(s: GameState, owner: Owner, kind: BuildingKind, x: numb
 }
 
 export function doPlace(s: GameState, owner: Owner, kind: BuildingKind, x: number, y: number): void {
-  s.players[owner].queues.building.shift();
+  const [item] = s.players[owner].queues.building.splice(0, 1);
+  // Grand War, construction by workers (construction.ts): a site is laid, and workers build the structure.
+  if (constructionOn(s)) {
+    const full = kindSpec(s, owner, kind).buildTicks;
+    const paid = { credits: costFor(s, owner, kind) + (item?.extra ?? 0), alloys: item?.alloys, fuel: item?.fuel };
+    laySite(s, owner, kind, x, y, full, paid);
+    if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name}: building site laid. Free workers will build it.`, 'info');
+    return;
+  }
+  finishPlace(s, owner, kind, x, y);
+  if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name} placed.`, 'good');
+}
+
+/** A structure stands: placed whole, or a construction site finished (construction.ts). */
+export function finishPlace(s: GameState, owner: Owner, kind: BuildingKind, x: number, y: number): void {
   const b = addBuilding(s, owner, kind, x, y);
   s.players[owner].stats.built++;
   if (kind === 'refinery') {
@@ -255,11 +273,11 @@ export function doPlace(s: GameState, owner: Owner, kind: BuildingKind, x: numbe
     upgradeNewUnit(s, h);
   }
   syncSkirmishPowers(s);
-  if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name} placed.`, 'good');
 }
 
 export function canSell(s: GameState, owner: Owner, id: number): boolean {
-  return s.buildings.some(b => b.id === id && b.owner === owner);
+  // Grand War: a city is neither packed up nor sold (cities.ts); its people are not for sale.
+  return s.buildings.some(b => b.id === id && b.owner === owner && !isCity(s, b));
 }
 
 export function doSell(s: GameState, owner: Owner, id: number): void {
@@ -616,6 +634,8 @@ export function doHome(s: GameState, owner: Owner, ids: number[]): void {
   let occ: Int32Array | null = null;
   for (const u of ownUnits(s, owner, ids)) {
     if (!homeable(s, owner, u)) continue;
+    // Standing orders end: otherwise a scout would take off again the moment it was refuelled.
+    endAuto(u);
     if (isAir(u)) {
       sendHome(s, u);
       continue;
@@ -660,8 +680,29 @@ export function canStop(s: GameState, owner: Owner, ids: number[]): boolean {
   return ownUnits(s, owner, ids).length > 0;
 }
 
+/**
+ * Why a standing order (autoOrders.ts) cannot be given to these units, or null. Side 0 only: scouting
+ * aims at its explored map, and hunting at the structures it has found.
+ */
+export function autoProblem(s: GameState, owner: Owner, ids: number[], mode: AutoMode): string | null {
+  if (owner !== 0) return 'Only your own side takes standing orders.';
+  const units = ownUnits(s, owner, ids);
+  if (mode === 'scout') {
+    if (!units.some(canScout)) return 'Only recon aircraft scout: the Recon Plane, Scout Drone and Pathfinder.';
+    if (!mapUnscouted(s)) return 'The whole map is already scouted.';
+    return null;
+  }
+  if (mode === 'hunt') return units.some(u => canHunt(s, u)) ? null : 'None of these can attack structures.';
+  return 'Unknown standing order.';
+}
+
+export function doAuto(s: GameState, owner: Owner, ids: number[], mode: AutoMode): void {
+  startAuto(s, ownUnits(s, owner, ids), mode);
+}
+
 export function doStop(s: GameState, owner: Owner, ids: number[]): void {
   for (const u of ownUnits(s, owner, ids)) {
+    endAuto(u);
     u.order = { type: 'idle' };
     u.engage = 0;
     u.path = [];
@@ -680,8 +721,16 @@ export function canHarvest(s: GameState, owner: Owner, ids: number[], tile?: num
 export function doHarvest(s: GameState, owner: Owner, ids: number[], tile?: number, refinery?: number): void {
   for (const u of ownUnits(s, owner, ids)) {
     if (u.kind !== 'hauler') continue;
-    if (refinery !== undefined) u.order = { type: 'harvest', phase: 'return', tile: -1, refinery };
-    else u.order = { type: 'harvest', phase: 'seek', tile: tile ?? -1, refinery: 0 };
+    // A field the hauler was assigned survives being sent to a refinery, so a player can set both.
+    const field = u.order.type === 'harvest' ? u.order.field : undefined;
+    if (refinery !== undefined) {
+      u.order = { type: 'harvest', phase: 'return', tile: -1, refinery };
+      if (field !== undefined) u.order.field = field;
+    } else {
+      u.order = { type: 'harvest', phase: 'seek', tile: tile ?? -1, refinery: 0 };
+      // Sent to a tile of ore: that tile's field becomes its assignment.
+      if (tile !== undefined) u.order.field = tile;
+    }
     u.queue = [];
     u.path = [];
     u.pathGoal = -1;

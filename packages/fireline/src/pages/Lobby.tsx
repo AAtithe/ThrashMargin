@@ -392,6 +392,7 @@ export default function Lobby() {
                       <span className="fl-level-facts">
                         {g.townsPerSide * ps.sides} independent towns. Dominion: {g.dominionShare}% of the cities for {g.dominionMinutes} minutes.
                         {g.timeLimit ? ` Decided on cities held at ${g.timeLimit >= 120 ? `${g.timeLimit / 60} hours` : `${g.timeLimit} minutes`}.` : ''}
+                        {g.construction ? ' Workers build every structure on its site.' : ''}
                       </span>
                     </button>
                   );

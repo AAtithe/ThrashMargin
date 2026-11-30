@@ -16,7 +16,7 @@ import { dist, occupancy } from './grid';
 import { centreOf, cutOff, linkedHubs, supplyOn } from './supply';
 import { NO_OWNER, territoryGrid, territoryOn } from './territory';
 import { industryOn, wellDry } from './industry';
-import { isStructure } from './state';
+import { countBuildings, isStructure } from './state';
 import { MUNITION_UNITS, UNITS, type UnitKind, CLAIM_RADIUS, FUEL_WELL_MIN_ORE, FUEL_WELL_REACH, SUPPLY_LINK_RANGE, SUPPLY_SERVE_RANGE, type BuildingKind, type Owner } from './rules';
 import type { GameState } from './types';
 
@@ -266,7 +266,7 @@ const EXPAND_REACH = 40;
 /** A field more than this far beyond its own nearest claim or hub is too far to push toward in one step. */
 const EXPAND_STEP = 10;
 
-const countOwn = (s: GameState, owner: Owner, kind: BuildingKind): number => s.buildings.filter(b => b.owner === owner && b.kind === kind).length;
+const countOwn = (s: GameState, owner: Owner, kind: BuildingKind): number => countBuildings(s, owner, kind);
 
 /**
  * The nearest field to home rich enough for a well (twice FUEL_WELL_MIN_ORE within a well's reach),

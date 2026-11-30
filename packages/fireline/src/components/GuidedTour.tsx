@@ -24,10 +24,10 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BUILDINGS, type BuildingKind, type Category } from '../sim/rules';
-import { countBuildings } from '../sim/state';
+import { countBuildings, readyStructure } from '../sim/state';
+import { constructionOn } from '../sim/construction';
 import { groupOf, type Group } from '../game/buildPlan';
 import type { GameState } from '../sim/types';
-import { sidesOf } from '../sim/sides';
 import { UI } from '../theme';
 
 const TOUR_SEEN_KEY = 'fireline_tour_seen';
@@ -66,6 +66,8 @@ export interface TourView {
   sheet?: boolean;
   /** The structure group popped out beside the rail (desktop): only its items are on show. */
   group?: Group;
+  /** Grand War: the war's panel is open. */
+  grandOpen?: boolean;
 }
 
 /** The ids that live inside the build window. */
@@ -111,9 +113,9 @@ function windowNote(v: TourView, target: string | null): string {
 
 /** Taken when a step becomes current. Predicates measure change from here. */
 interface Baseline {
-  /** Grand War: the latest tick until which a proposal of ours waits (rises with every proposal made). */
-  proposed: number;
   built: Record<BuildingKind, number>;
+  /** Standing only, without Grand War building sites (construction.ts). */
+  standing: Record<BuildingKind, number>;
   queued: Record<BuildingKind, boolean>;
   infantryQueued: number;
   trained: number;
@@ -124,16 +126,18 @@ interface Baseline {
 function baselineOf(v: TourView): Baseline {
   const kinds = Object.keys(BUILDINGS) as BuildingKind[];
   const built = {} as Record<BuildingKind, number>;
+  const standing = {} as Record<BuildingKind, number>;
   const queued = {} as Record<BuildingKind, boolean>;
   for (const k of kinds) {
     built[k] = countBuildings(v.s, 0, k);
+    standing[k] = standingOf(v.s, k);
     queued[k] = v.s.players[0].queues.building.some(q => q.kind === k);
   }
   const orders: Record<number, string> = {};
   for (const u of v.s.units) if (u.owner === 0) orders[u.id] = JSON.stringify(u.order);
   return {
-    proposed: proposedUntil(v.s),
     built,
+    standing,
     queued,
     infantryQueued: v.s.players[0].queues.infantry.length,
     trained: v.s.players[0].stats.trained,
@@ -173,11 +177,26 @@ const queueTarget = (kind: BuildingKind) => (v: TourView) => {
 const queuedOrBuilt = (kind: BuildingKind) => (v: TourView, b: Baseline) =>
   countBuildings(v.s, 0, kind) > b.built[kind] || (v.s.players[0].queues.building.some(q => q.kind === kind) && !b.queued[kind]);
 
-const placed = (kind: BuildingKind) => (v: TourView, b: Baseline) => countBuildings(v.s, 0, kind) > b.built[kind];
+/** Done when it stands: in a Grand War a placed structure is first a building site, and a step that ended on the site would send the player on to use a structure still going up. */
+const placed = (kind: BuildingKind) => (v: TourView, b: Baseline) => standingOf(v.s, kind) > b.standing[kind];
+
+/** The player's structures of a kind actually standing. */
+function standingOf(s: GameState, kind: BuildingKind): number {
+  let n = 0;
+  for (const x of s.buildings) if (x.owner === 0 && x.kind === kind) n++;
+  return n;
+}
+
+/** Grand War construction: a site of this kind is going up (placed, not yet built). */
+const rising = (v: TourView, kind: BuildingKind): boolean => !!v.s.grand?.builds?.some(x => x.owner === 0 && x.kind === kind);
+
+const risingBody = (kind: BuildingKind) =>
+  `Workers are building the ${BUILDINGS[kind].name} on its site: watch the frame rise as they work. Up to four work on a site at once, and the Grand War gauge shows how many are on it. This step ends when it stands.`;
 
 /** Ring the build button until the structure is being placed, then the battlefield. */
 const placeTarget = (kind: BuildingKind) => (v: TourView) => {
   if (v.placing === kind) return 'fl-battlefield';
+  if (rising(v, kind) && !busyWith(v, kind)) return 'fl-grand-sites';
   return queueTarget(kind)(v);
 };
 
@@ -185,27 +204,19 @@ const placeBody = (kind: BuildingKind, extra: string) => (v: TourView) => {
   const name = BUILDINGS[kind].name;
   const other = busyWith(v, kind);
   if (other) return busyBody(other, v.touch);
-  const head = v.s.players[0].queues.building[0];
+  if (rising(v, kind) && v.placing !== kind) return risingBody(kind);
   if (v.placing === kind)
     return v.touch
       ? `Tap open ground near your Command Yard. If it does not fit there, the outline turns red; try a little further out. Drag to look around. ${extra}`
       : `Move over open ground near your Command Yard. Green squares mean it fits; click to place it. ${extra}`;
   const verb = v.touch ? 'Tap' : 'Click';
-  if (head && head.kind === kind && head.progress >= BUILDINGS[kind].buildTicks)
+  if (readyStructure(v.s, 0) === kind)
     return `The ${name} is ready. ${verb} its button once more to pick it up, then choose where it goes.`;
+  if (constructionOn(v.s))
+    return `Your Command Yard is preparing the ${name}'s materials; the bar along the bottom of its button fills as it goes. When the button says Ready, ${verb.toLowerCase()} it again and choose its site. Your workers build it there.`;
   return `The ${name} is under construction; the bar along the bottom of its button fills as it builds. When the button says Ready, ${verb.toLowerCase()} it again.`;
 };
 
-/**
- * Grand War: the latest tick until which a proposal of ours to any power waits. Proposing sets it
- * (accepted or not), and nothing else does, so the step completes on the player's proposal, never
- * on the computer's answer, which depends on how strong both sides have grown by then.
- */
-function proposedUntil(s: GameState): number {
-  let n = 0;
-  for (const o of sidesOf(s)) if (o !== 0) n = Math.max(n, s.grand?.cool?.[o] ?? 0);
-  return n;
-}
 
 /** Grand War's two steps: the war's gauge, then peace made through its panel. */
 const GRAND_STEPS: TourStep[] = [
@@ -218,11 +229,12 @@ const GRAND_STEPS: TourStep[] = [
     manual: true,
   },
   {
-    title: 'Offer peace on one front',
+    title: 'Open the war\'s panel',
     body: () =>
-      'You need not fight everyone at once. Open Cities, diplomacy, trade, then on Diplomacy propose a ceasefire to one power. A power that fears your army, or is busy elsewhere, accepts more readily; one that thinks you weak declines, and says why. Close the panel to carry on.',
+      'Open Cities, diplomacy, trade. Cities shows how your cities grow; Trade opens convoy routes once you have two. Diplomacy lists the other powers: once your troops or buildings come near theirs, you can propose a ceasefire, a trade pact or an alliance, and the panel says why any step is closed. Close the panel to carry on.',
     target: () => 'fl-grand-open',
-    isComplete: (v, b) => proposedUntil(v.s) > b.proposed,
+    // The panel is UI, not game state, so this one reads the view: opened while the step was current.
+    isComplete: v => !!v.grandOpen,
   },
 ];
 
@@ -325,6 +337,7 @@ function buildBattleSteps(): TourStep[] {
       body: v => {
         const other = busyWith(v, 'barracks');
         if (other) return busyBody(other, v.touch);
+        if (rising(v, 'barracks') && v.placing !== 'barracks') return risingBody('barracks');
         if (v.placing === 'barracks') return 'Place it near the base. Infantry walk out of the door on its south side, so leave a little room below it.';
         return v.touch
           ? 'Riflemen and rocketeers come from a Barracks. Build one and place it, the same way as before: tap, wait for Ready, tap again, then choose the ground.'
@@ -456,8 +469,10 @@ export default function GuidedTour({ view, onFinish, hidden = false }: Props) {
   });
 
   // Latch completion the first time the game says so; later state cannot take it back.
+  // Latched even while `done` already reads true from the game: a step met by something momentary (Grand
+  // War's open panel) must stay met once it passes, or closing the panel inside the advance pause undid it.
   useEffect(() => {
-    if (manual || done) return;
+    if (manual || latched === stepIndex) return;
     if (step.isComplete(view, baseline.current.b)) setLatched(stepIndex);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, stepIndex]);

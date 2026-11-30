@@ -38,6 +38,7 @@ import { easeOut, paced, usePace } from '../lib/motion';
 import { clearToken, getStoredUser } from '../lib/portalAuth';
 import { processAction } from '../sim/actions';
 import { placementProblem } from '../sim/commands';
+import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
 import { abilityProblem, heroUnit, powerProblem } from '../sim/mission';
 import {
@@ -58,6 +59,7 @@ import { categoryOf, costFor, difficultyLabel, isStructure, lineCount, powerOf, 
 import type { GameAction, GameState } from '../sim/types';
 import { FONT, UI } from '../theme';
 import { disbandQuestion, isSupport, selectionActions } from '../game/selectionActions';
+import { ConfirmContext, ConfirmDialog, type Ask } from '../game/Confirm';
 import { canDisband } from '../sim/commands';
 // round6:B. Heroes in free play (fireline-round6-design.md): the hero bar and keys in a skirmish with heroes on.
 import { heroesInPlay, reviveWait } from '../sim/heroes';
@@ -262,6 +264,9 @@ export function Battle({
   const buildOpenRef = useRef(false);
   const reopenAfterPlacing = useRef(false);
   const [help, setHelp] = useState(false);
+  // The open Sell or Disband question (game/Confirm.tsx), asked in the page so fullscreen survives it.
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const closeAsk = useCallback(() => setAsk(null), []);
   // Grand War (fireline-grand-war-design.md): the war's panel (cities, diplomacy, trade).
   const [grandOpen, setGrandOpen] = useState(false);
   // Campaign: a hero ability or support power waiting for its click on the map.
@@ -418,6 +423,7 @@ export function Battle({
           } else if (a.category === 'building' && q.length) showToast('One structure at a time');
           else if (q.length >= queueCap(s, 0, a.category)) showToast(lineCount(s, 0, a.category) > 1 ? 'Queue full' : 'Queue full: another of this building adds a production line');
           else if (a.category === 'air' && airRoom(s, 0) <= 0) showToast('Every Helipad is full: build another');
+          else if (a.category === 'building' && citiesFullProblem(s, 0, a.kind as BuildingKind)) showToast(citiesFullProblem(s, 0, a.kind as BuildingKind)!, 3200);
           else if (s.players[0].credits < costFor(s, 0, a.kind)) showToast('Insufficient funds');
         }
         if (a.type === 'research') {
@@ -431,7 +437,7 @@ export function Battle({
       cur.current = next;
       if (a.type === 'queue' || a.type === 'cancel' || a.type === 'research' || a.type === 'cancelResearch') sound.play('queue');
       else if (a.type === 'place') sound.play('place');
-      else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power')
+      else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power' || a.type === 'auto')
         sound.play('order');
       refresh();
       return true;
@@ -716,7 +722,8 @@ export function Battle({
     const w = toWorld(sx, sy);
     const tx = Math.round(w.x - spec.w / 2);
     const ty = Math.round(w.y - spec.h / 2);
-    overlay.current.placement = { kind, tx, ty, ok: placementProblem(s, 0, kind, tx, ty, occupancy(s)) === null };
+    const why = placementProblem(s, 0, kind, tx, ty, occupancy(s));
+    overlay.current.placement = { kind, tx, ty, ok: why === null, why };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -800,7 +807,11 @@ export function Battle({
       updatePlacement(sx, sy);
       const p = ov.placement;
       if (p && p.ok && dispatch({ type: 'place', kind: p.kind, x: p.tx, y: p.ty })) setPlacing(null);
-      else sound.play('denied');
+      else {
+        sound.play('denied');
+        // Say why: a red outline alone left a player unable to tell a rule from a bug.
+        if (p?.why) showToast(p.why, 3200);
+      }
       refresh();
       return;
     }
@@ -966,6 +977,7 @@ export function Battle({
       updatePlacement(sx, sy);
       const p = overlay.current.placement;
       if (p && p.ok && dispatch({ type: 'place', kind: p.kind, x: p.tx, y: p.ty })) setPlacing(null);
+      else if (p?.why) showToast(p.why, 3200);
       return;
     }
     if (attackRef.current) {
@@ -1154,7 +1166,7 @@ export function Battle({
         const st = cur.current;
         const units = st.units.filter(x => x.owner === 0 && ov.selected.has(x.id));
         const building = units.length ? null : (st.buildings.find(x => x.owner === 0 && ov.selected.has(x.id)) ?? null);
-        const go = selectionActions(st, { units, building }).find(x => !x.problem);
+        const go = selectionActions(st, { units, building }).find(x => !x.problem && !x.spec.noKey);
         if (go) dispatch(go.action);
         return;
       }
@@ -1216,10 +1228,16 @@ export function Battle({
       } else if (e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Disband the selection, after asking: the way out for units stuck where no order frees them.
         const units = ownSelectedUnits();
-        if (units.length && canDisband(cur.current, 0, units.map(u => u.id)) && window.confirm(disbandQuestion(units))) {
-          dispatch({ type: 'disband', ids: units.map(u => u.id) });
-          refresh();
-        }
+        const ids = units.map(u => u.id);
+        if (units.length && canDisband(cur.current, 0, ids))
+          setAsk({
+            text: disbandQuestion(units),
+            yes: 'Disband',
+            onYes: () => {
+              dispatch({ type: 'disband', ids });
+              refresh();
+            },
+          });
       } else if (k === 'p' && !e.ctrlKey && !e.metaKey) {
         setPaused(p => !p);
       } else if (e.key === ' ') {
@@ -1687,6 +1705,7 @@ export function Battle({
   };
 
   return (
+    <ConfirmContext.Provider value={setAsk}>
     <div style={shell} className="fl-shell">
       <header className="fl-d-top" data-compact={layout.compact ? '1' : '0'} data-touch={layout.touch ? '1' : '0'}>
         <button type="button" className="fl-d-btn fl-d-back" onClick={leave} data-testid="leave">
@@ -1831,6 +1850,7 @@ export function Battle({
             data-testid="battlefield"
             data-placing={placing ?? ''}
             data-placement={overlay.current.placement ? (overlay.current.placement.ok ? 'ok' : 'bad') : ''}
+            data-placement-why={overlay.current.placement?.why ?? ''}
             style={{ display: 'block', cursor, touchAction: 'none' }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -2165,7 +2185,7 @@ export function Battle({
         {tourOpen && (
           <GuidedTour
             key={tourRun}
-            view={{ s, selected: [...overlay.current.selected], placing, tab, group, touch: layout.touch, buildOpen: buildOpen && !help && !ended, sheet }}
+            view={{ s, selected: [...overlay.current.selected], placing, tab, group, touch: layout.touch, buildOpen: buildOpen && !help && !ended, sheet, grandOpen }}
             onFinish={() => setTourOpen(false)}
             hidden={paused || help || menu || ended || grandOpen}
           />
@@ -2225,7 +2245,9 @@ export function Battle({
           )}
         </aside>
       </div>
+      {ask && <ConfirmDialog ask={ask} onClose={closeAsk} />}
     </div>
+    </ConfirmContext.Provider>
   );
 }
 

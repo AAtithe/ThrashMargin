@@ -183,6 +183,7 @@ build log entry here. Balance-affecting phases also run `ladder:fire` at 150 see
 - [x] G4b In-battle panels: cities, diplomacy, trade, dominion gauge (tokens in both modes, kit controls)
 - [x] G4c Guided first ten minutes, `fireline-grand` tour driver, `npm run tours`, `check:ui`, `check:loading`
 - [x] G5 Computer grand strategy; Frontier measured at 150 and 60-war rows; larger presets smoke-measured; `check:deep`; final log (open items below)
+- [x] Construction by workers: sites, crews, the art of a structure going up, the panel and gauge, the tour, saves, the computer (2026-11-29)
 
 ---
 
@@ -354,7 +355,7 @@ A home trip pays 6 credits a tile and a food every 15 tiles, a foreign one 8 a t
 with a bonus of 1% a tile for length. The first rates (2 and 3 a tile, no bonus) paid 50 credits a trip on a
 25-tile route, too little to matter, and paying by the tile alone made income a minute independent of length
 (the trip takes as long as it pays), so the long route a raider has more ground to catch paid no more. Now a
-25-tile home route pays 188 a trip and a foreign route of the same length 733, with 275 to the partner.
+25-tile home route pays 188 a trip and a 25-tile foreign route 250, with 94 to the partner (733 and 275 for a 58-tile one: an earlier version of this line mixed the two lengths).
 
 The computer opens the best-paying route it can afford once a minute (foreign first), and its raiders hunt
 enemy convoys as they hunt haulers. A convoy given another order goes there and takes its route up again
@@ -502,3 +503,141 @@ Checks on the merged build: `npm run check` all passed (Fireline 352,507); tours
 today", "Lines: the computer", one larger-maps length check, "Railgun Tanks follow", and "the computers claim
 events"), and a deep run on a clean checkout of main before the merge reports the same 15, line for line: they
 came in with main's own changes, not with Grand War. They are the next thing to fix on main.
+
+### 2026-11-29: a full city now says so (reported in play)
+
+Reported: a second Farm and a Munitions Works could not be placed in a Grand War, with no word why. It was
+the district cap (cities.ts), working as written but silent and too tight:
+
+- **Too tight.** A level 1 city held 5 buildings that need workers, and the ordinary opening (Refinery,
+  Barracks, War Factory, Farm, Fuel Well) used all five. `CITY_DISTRICTS_BASE` 3 to 6: a level 1 city holds 8,
+  the whole standard economy and one more; each level still adds 2.
+- **Paid for, then refused.** A district could be queued, paid for and built with every city full, then refused
+  at placement. `canQueue` now refuses it (`citiesFullProblem`), the build button carries "cities full", and the
+  refused click says why and charges nothing. Quarters, which grow a city, are never held back.
+- **Silent.** The battle screen worked out why a spot was refused and threw the reason away: a red outline and a
+  click that did nothing, for every placement rule in every battle. The reason is now kept and shown when a
+  refused spot is clicked ("Outside your territory", "City full: a level 1 city holds 8 buildings that need
+  workers. Build Quarters to grow it to level 2, or found a new city.").
+- **Invisible.** The Grand War gauge shows districts used against what the cities hold.
+
+**Balance moved** (Frontier, Normal mirror, 30 wars, prefix order, against the 60-war row above): dominion 20%
+(was 58%), time 40% (22%), the player's seat eliminated 23% (17%), median 62.9 minutes (48.3), 1 war of 30
+unfinished at the cap. Bigger cities make bigger economies and slower dominion: the length now matches the hour
+the preset promises, but 30 wars carry about 18 points of noise, so the 150-war row wants re-running.
+
+Checks: `npm run check` all passed (Fireline 352,509; the cities section gains the queue refusal); tours
+fireline, fireline-grand and fireline-touch; `check:ui -- fireline` 32 of 32; both refusals checked by hand in
+Chromium.
+
+### 2026-11-29: the audit (does every feature work, and make sense)
+
+Two strands: a reviewer with no part in the build read the Grand War code against the design and the
+screens, confirming most findings by running them; and I played each feature in Chromium as a player
+would. Every finding below is now a test in `drive-grand.ts` ("Grand War audit" and "G2: first contact").
+
+**Wrong results**
+- *Dominion credited by the wrong grouping.* Each side's cities were filed under its first ally, so with
+  alliances that do not chain a bucket held another side's cities under its name; staged, the player held 2
+  of 12 and won "by dominion". Cities are now counted by bloc: a side and its direct allies (`cityCounts`,
+  `blocOf`). A side whose bloc holds the share has the dominion (most cities held itself on a tie) and wins
+  with its direct allies; the time limit is decided the same way, then on the bloc's people.
+- *A destroyed power kept its alliances,* which could block a conquest win and never expired. Its treaties
+  now end with it and its offers are withdrawn; an offer from a power out of the war is refused.
+- *Towns missing.* 25 Frontier maps in 300 had no town: on three-sided maps the yards sit nearer the middle
+  and 18 sites crowd the ring between. Placement now relaxes its spacing a step at a time where the rule
+  finds no ground (every map that placed its towns before draws exactly the same ones); 300 of 300 now have
+  three, every side's nearest within 5.4 tiles of the others'.
+- *Treaties outlived their clock* by up to 59 seconds (expiry was checked on the minute): now every second.
+- *A town under siege could never be taken:* found by the new tests, and introduced during this audit (a
+  message placed between an `if` and its `else`, so the militia regrew to 4 every other second). Fixed
+  before it left the branch.
+- *The guided run's panel step could un-complete itself:* opening the panel is momentary, and the tour only
+  latched a step that was not already reading as done. It now latches either way. Found by the tour driver.
+
+**Rules that did not make sense**
+- *Peace with powers you had never seen:* both rivals took a ceasefire in the first second. Powers now treat
+  only after first contact (troops or structures within 14 tiles; looked for every 5 seconds, so a scout shot
+  on sight still counts); the news says so. A war saved before this counts everyone as met. The guided run's
+  second Grand War step is now "open the war's panel", which a new player can always do.
+- *A city founded inside a rival's borders* (Watchtowers and Depots claim past the 22-tile gap): refused.
+- *A city could be sold* though it "does not move": no longer.
+
+**Silent or unclear**
+- Deploy never said a truck founds a city in a Grand War; the founding news now names the city and where its
+  settlers came from. A disabled command in the selection panel now shows why as text, not only on hover.
+- Cities were named by internal ids ("Capital 19", "City 67"): now "Capital", "City 2", "Town 3".
+- A broken militia said nothing: the news now says to bring infantry right beside the town (or, for a town
+  of ours, that the enemy can now take it). The manual says infantry must stand beside it.
+- Level at the time limit: said once, and the panel says the first to lead wins (it showed "0 min" for ever).
+- Allied, the trade pact button said "needs a ceasefire first": now "An alliance already includes trade".
+- Trade: partners' towns are offered as route ends; the route limit says "one per city or town"; a lost
+  convoy waiting for credits says so instead of "Replaced in 0 min".
+- "An enemy holds the dominion" for a power at peace with you: now names the power. "You hold" counts your
+  allies too, and says so.
+- This file's G3 entry mixed two route lengths in its foreign-route figures; corrected.
+
+**Checks.** `npm run check`: all passed (Fireline 352,526). Grand War rule sections 231 assertions, whole
+wars 15, none failed. Tours fireline, fireline-touch and fireline-grand: ok. `check:ui -- fireline`: 32 of 32.
+
+### 2026-11-29: construction by workers (asked for in play: "construct buildings with workers and see construction")
+
+**The rule** (`src/sim/construction.ts`, setting `construction` in `GrandOptions`, on in all three presets). The
+Command Yard now prepares only a structure's materials, a quarter of its build time
+(`CONSTRUCTION_PREP_SHARE`). Placing it lays a building site; workers build the rest on the spot. A site
+takes up to four workers (`SITE_MAX_CREW`), and a full crew builds it in the rest of the usual time; two
+take twice as long, one four times. Workers are each city's two builders (`CITY_BUILDERS`) plus the free
+workers (housed and crewing nothing, `territory.ts`), shared among sites oldest first. An enemy unit within
+four tiles stops the work. A site can be called off from the war's panel for a full refund.
+
+**Decisions, and why.**
+- Sites are kept apart from the structures, in `s.grand.builds`. A half-built Refinery must not take ore, a
+  half-built Generator must not count as power and a half-built War Factory must not unlock tanks. Keeping
+  them apart means none of those systems had to learn the difference. Sites block their ground (`occupancy`,
+  `grid.ts`), count against a city's districts (`sitesFor`, `cities.ts`) and count in the computer's plans
+  (`countBuildings`, `state.ts`, which now includes them), so the computer never lays a second of something
+  going up. `hasBuilding`, which decides unlocks, still counts only what stands.
+- Each city keeps two builders. Without them, a side whose workers all crew structures could never build the
+  Quarters that would house more workers. That is a deadlock, and the harness stages it.
+- A full crew matches the old time. The first cut used a standard crew of two. The computer then stood 60 to 66
+  structures by minute 25 against 45 to 49 without construction, so the rule had made building faster, which
+  was not the aim. At four the totals match: 125 and 141 against 141 and 141 over two seeds. Construction makes
+  building visible and makes workers matter. It does not speed the game up.
+- A Grand War saved before this setting keeps placing structures whole: an absent `construction` reads as
+  off. A non-boolean value takes the preset's.
+
+**What the player sees.** Each site has a dug pad pegged out in the side's colour. The structure rises
+inside a scaffold as the work goes (`drawBuilding`'s existing `rise` clip). One hard-hatted figure stands on
+the rising edge for each worker. A progress bar runs along the bottom, with a label underneath: "4 at work"
+or "no workers". Rivals' sites show only where they are in sight. The war's panel lists every site with its
+percentage, its workers, the reason a site is idle ("enemy close by", "no free workers") and Call off. The
+sidebar gauge has a Building line, and the Districts line counts sites. How to Play and the lobby cards say
+it.
+
+**Found by driving it.** The guided run marked "Place the Barracks" done when the site was laid, then rang
+the Rifleman button while the Barracks was still going up. The button was disabled, which is one of the five
+tour bug classes in CLAUDE.md. Now a place step ends when the structure stands. While the site is up, the
+card rings the gauge's Building line and explains what is happening. The tour driver waits there without
+acting (`fl-grand-sites`, `scripts/tours/fireline.cjs`). The card's "is it ready" test read the full
+build time rather than `buildTicksFor`, so with the shorter preparation it would have said "under
+construction" over a Ready button. It now uses `readyStructure`.
+
+**Tests** (`scripts/drive-grand.ts`, "construction by workers" and "construction, whole computer battles"):
+- the preparation share;
+- a site laid in place of the structure, with no charge, no unlock and no count until it stands;
+- crews oldest first, the work rate, and the deadlock guard;
+- work stopping with an enemy close;
+- completion, with the news, the stats and the Refinery's hauler arriving with the finished structure and
+  not with the site;
+- refunds, and refusals that return the same state;
+- construction off;
+- saves, including junk, packed saves and the setting off;
+- two whole computer wars: every power builds, no site stands unfinished for eight minutes, and no pile of
+  identical sites builds up.
+
+`scripts/run-grand.ts` runs the Grand War sections alone (`npx tsx scripts/run-grand.ts construction`).
+
+
+**Checks.** `npm run check`: all passed (Fireline 352,578). Every Grand War section passed, construction 52 of
+52. Tours fireline-grand and fireline: ok. `check:ui -- fireline`: 32 of 32. The art and the panel were checked
+in the browser at 15, 60 and 90 per cent.
