@@ -329,6 +329,13 @@ function rulesAndPresets(ok: Ok): void {
  * map, a mined-out side gathers one last force rather than a rifleman at a time, and its last stand
  * sells the structures that earned from ore. In a scratch copy with those four switched off (and the
  * setup's new `victory: 'conquest'` left out, strip above), all 30 equal the values before exactly.
+ * Cruise missiles, the Iron Dome and paratroopers (2026-11-28, 5ee0a30) moved 16 advanced battles,
+ * regenerated 2026-11-30: the computer fires the three new powers, and every side's charged powers
+ * now list the Iron Dome and paratroopers. In a scratch copy with the computer's three new firing
+ * blocks (useStrikes, ai.ts) switched off and the `irondome` and `paradrop` keys left out of the
+ * hash, 29 of the 30 equal the values before; the thirtieth (three hard size-a) differs only in a
+ * charging `cruise` entry in side 2's powers and the history's copy of them, its units and structures
+ * identical. The nightly deep run had been failing on these since the merge.
  */
 const PRE_ROUND6: Record<string, string> = {
   'nosetup|easy|size-a': '3425e6edb280df2e',
@@ -337,29 +344,29 @@ const PRE_ROUND6: Record<string, string> = {
   'nosetup|normal|size-b': 'ee788c01da261681',
   'nosetup|hard|size-a': '0c8f88983c26e1e2',
   'nosetup|hard|size-b': '521c83a6d4e01fbf',
-  'lines|easy|size-a': '7226f914382f9c15',
-  'lines|easy|size-b': '7944e79aab2dc78f',
-  'lines|normal|size-a': '1daece768e61321e',
-  'lines|normal|size-b': '975e506b7d97bc2b',
-  'lines|hard|size-a': '1b8ca331fffad212',
-  'lines|hard|size-b': '1784ee295dbf4c14',
-  'classic|easy|size-a': '3c8b526a5f9dedcb',
-  'classic|easy|size-b': '6c424a6ac4967439',
-  'classic|normal|size-a': '2afc10b27b3a0d91',
-  'classic|normal|size-b': '0a2dd0fc4d5c850e',
-  'classic|hard|size-a': 'b5a2baf45ac5dd98',
-  'classic|hard|size-b': '42e1c1d08d96b6ea',
+  'lines|easy|size-a': 'f1f4238fcc73aa41',
+  'lines|easy|size-b': '7acdefe8b748b8c3',
+  'lines|normal|size-a': '24f9d54650c0cbc4',
+  'lines|normal|size-b': '2fc198357c59c1a8',
+  'lines|hard|size-a': '6ab3055a40b34ae0',
+  'lines|hard|size-b': '4901345ba88686a9',
+  'classic|easy|size-a': '06d26d768e7223c3',
+  'classic|easy|size-b': 'e0d60f5e5612c824',
+  'classic|normal|size-a': '987a04664495af0a',
+  'classic|normal|size-b': '36a37de3c288803d',
+  'classic|hard|size-a': '798897fc36d45201',
+  'classic|hard|size-b': 'fe0ef652f2352c78',
   'standard|easy|size-a': '20bd8da2b8758bc5',
   'standard|easy|size-b': '341594413f75a712',
   'standard|normal|size-a': '38d88b6d845f533c',
   'standard|normal|size-b': 'b91a872ee84ceff5',
   'standard|hard|size-a': '0e65ebf5a4934062',
   'standard|hard|size-b': '499823280b1925bf',
-  'three|easy|size-a': '557482930f95aa8f',
-  'three|easy|size-b': 'fa601ec93ee4aa21',
+  'three|easy|size-a': 'c01fbe8ff6ca38a6',
+  'three|easy|size-b': '886b07e8541fe792',
   'three|normal|size-a': 'be3b14b27dde0b28',
-  'three|normal|size-b': '862c4c7cf33e30f0',
-  'three|hard|size-a': 'af9b10e40f9ae432',
+  'three|normal|size-b': '24c8df406442978a',
+  'three|hard|size-a': '31e7f95741b2396c',
   'three|hard|size-b': '3ac29e79dba4b7e1',
 };
 const KINDS: Record<string, Partial<SkirmishSetup> | undefined> = {
