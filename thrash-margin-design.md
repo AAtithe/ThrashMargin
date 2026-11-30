@@ -269,6 +269,18 @@ reshaped, a pending event rebuilt from the current definition. The cloud hook sa
 
 ## Build log
 
+### The map refits around the panel (December 2026)
+
+The board was fitted to the free space once, on load and on resize, so opening the side panel
+left the right of the board, often a rival's capital, underneath it. Now the map knows whether
+the player has moved it. Untouched, it refits to the space the panel leaves whenever the panel
+opens or closes; panned or zoomed, the player's view is kept and shifted by half the panel's
+edge, so what was in the middle of the open part stays there. The fit button refits to the open
+space at any time. Measured in Chromium at 1440: with the panel open the board's badges now span
+145 to 916 pixels inside a free area ending at 1068 (before: 294 to 1151, under the panel); on a
+phone with the sheet open, 5 territories show fully in the open part of the board against 2.
+
+
 ### Rivals use ceasefires and spies (December 2026)
 
 Before this, no rival had ever bought a ceasefire or sent a saboteur; influence went to annexing

@@ -88,6 +88,12 @@ export default function MapView({ state, visible, selected, target, marks, flash
   const last = useRef({ x: 0, y: 0 });
   const travelled = useRef(0);
   const pinch = useRef<number | null>(null);
+  /**
+   * True once the view is anything but the fit: the player panned or zoomed, or a picked territory
+   * was brought into view. While false, a panel opening or closing refits the board to the space
+   * left; once true, the player's own view is kept and only shifted with the panel's edge.
+   */
+  const moved = useRef(false);
 
   // Where a board point lands on screen at zoom 1 (the SVG letterboxes with "meet"), plus the
   // on-screen box the whole board occupies at zoom 1.
@@ -129,6 +135,7 @@ export default function MapView({ state, visible, selected, target, marks, flash
   const fit = useCallback(() => {
     const p0 = project(box.x, box.y);
     if (!p0) return;
+    moved.current = false;
     const w = p0.rect.width - insetRight, h = p0.rect.height - insetBottom;
     if (w < 40 || h < 40) return;
     const bw = box.w * p0.s0, bh = box.h * p0.s0; // board size on screen at zoom 1
@@ -159,6 +166,21 @@ export default function MapView({ state, visible, selected, target, marks, flash
     return () => window.removeEventListener('resize', onResize);
   }, [fit]);
 
+  // A panel opening or closing changes the space the board has. A fitted board is refitted to the
+  // new space; a board the player has moved keeps its view, shifted by half the change so whatever
+  // sat in the middle of the open part stays there. Runs before the focus effect below, so a
+  // territory picked as the panel opens is then brought into the new open part.
+  const lastInset = useRef({ right: insetRight, bottom: insetBottom });
+  useEffect(() => {
+    const before = lastInset.current;
+    if (before.right === insetRight && before.bottom === insetBottom) return;
+    lastInset.current = { right: insetRight, bottom: insetBottom };
+    if (!fitted.current) return;
+    if (!moved.current) { fit(); return; }
+    const dx = insetRight - before.right, dy = insetBottom - before.bottom;
+    setView(v => clamp({ ...v, x: v.x - dx / 2, y: v.y - dy / 2 }));
+  }, [insetRight, insetBottom, fit, clamp]);
+
   // A picked territory under a panel, or off the edge, is brought into the open part of the board.
   useEffect(() => {
     if (focus === null || focus === undefined) return;
@@ -171,11 +193,13 @@ export default function MapView({ state, visible, selected, target, marks, flash
       const sx = p.x * v.k + v.x, sy = p.y * v.k + v.y;
       const margin = 70;
       if (sx > margin && sx < w - margin && sy > margin && sy < h - margin) return v;
+      moved.current = true;
       return clamp({ ...v, x: w / 2 - p.x * v.k, y: h / 2 - p.y * v.k });
     });
   }, [focus, geometry, project, clamp, insetRight, insetBottom]);
 
   const zoomAt = useCallback((factor: number, cx?: number, cy?: number) => {
+    moved.current = true;
     setView(v => {
       const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.k * factor));
       const rect = wrap.current?.getBoundingClientRect();
@@ -241,6 +265,7 @@ export default function MapView({ state, visible, selected, target, marks, flash
       if (!(e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       wrap.current?.classList.add('tm-grabbing');
       setGlide(false);
+      moved.current = true;
       setView(v => clamp({ ...v, x: v.x + dx, y: v.y + dy }));
     }
   };
