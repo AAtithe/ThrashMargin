@@ -605,7 +605,7 @@ export default function HowToPlay() {
             cockpits doctrine does its job and more.
           </p>
           <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: UI.textSoft, lineHeight: 1.5 }}>
-            With Eras on (the default for a new development-lines skirmish), research climbs four eras: Foundations, Industrial,
+            With Eras on (the Long and Epic game sizes turn it on; Customise turns it on or off for any size), research climbs four eras: Foundations, Industrial,
             Mechanised and Information. Every line's Mk I belongs to the first, Mk II to the second and the doctrines to the third.
             Beside the lines, the Eras page carries an economy tree: Geological survey and Deep-seam mining for ore, Power grid
             and Combined-cycle power for Generators, Rotary drilling and Synthetic fuel for Fuel Wells and Oil Derricks,

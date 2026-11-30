@@ -2205,8 +2205,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   events: true,
   // High tiers (2026-11-28): on for a new skirmish.
   highTiers: true,
-  // The era tree (2026-11-29): on for a new skirmish.
-  eras: true,
+  // The era tree (2026-11-29): Quick's preset, off; the Long and Epic cards turn it on (applyPace).
+  eras: false,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -2907,8 +2907,11 @@ export interface GamePaceSpec {
   tagline: string;
   /** Expected battle length in minutes against a Normal commander, as the card states it. */
   minutes: [number, number];
-  /** What picking the card writes into the setup besides the pace: credits, ore and map size. Nothing else is touched. */
-  preset: { credits: number; ore: OreLevel; size: MapSize };
+  /**
+   * What picking the card writes into the setup besides the pace: credits, ore, map size and the era
+   * tree (on at Long and Epic, where battles last long enough to climb it). Nothing else is touched.
+   */
+  preset: { credits: number; ore: OreLevel; size: MapSize; eras: boolean };
   /** What a player typically reaches, as the card states it (development lines). */
   reach: string;
   /** Multiplier on the commander's firstAttack and attackInterval (1 = unchanged). */
@@ -2925,7 +2928,7 @@ export const GAME_PACES: Record<GamePace, GamePaceSpec> = {
     name: 'Quick',
     tagline: 'A straight fight: build, mass and strike.',
     minutes: [15, 35],
-    preset: { credits: 3000, ore: 'normal', size: 'standard' },
+    preset: { credits: 3000, ore: 'normal', size: 'standard', eras: false },
     reach: 'Research rarely gets past Mk I. Doctrines almost never.',
     attackMul: 1,
     researchCost: [1, 1, 1],
@@ -2936,7 +2939,7 @@ export const GAME_PACES: Record<GamePace, GamePaceSpec> = {
     name: 'Standard',
     tagline: 'Room to tech up before the big waves.',
     minutes: [15, 35],
-    preset: { credits: 3000, ore: 'normal', size: 'standard' },
+    preset: { credits: 3000, ore: 'normal', size: 'standard', eras: false },
     reach: 'Mk II in most battles; a doctrine in about half.',
     attackMul: 1.25,
     researchCost: [0.5, 0.5, 0.5],
@@ -2947,7 +2950,7 @@ export const GAME_PACES: Record<GamePace, GamePaceSpec> = {
     name: 'Long',
     tagline: 'A larger map, richer fields and a slower enemy: the whole tree is in play.',
     minutes: [20, 45],
-    preset: { credits: 5000, ore: 'rich', size: 'large' },
+    preset: { credits: 5000, ore: 'rich', size: 'large', eras: true },
     reach: 'Mk II in almost every battle; a doctrine in most, sometimes two.',
     attackMul: 2,
     researchCost: [0.5, 0.5, 0.5],
@@ -2958,7 +2961,7 @@ export const GAME_PACES: Record<GamePace, GamePaceSpec> = {
     name: 'Epic',
     tagline: 'The largest map, deep pockets and a patient enemy: the deepest tech.',
     minutes: [45, 85],
-    preset: { credits: 10000, ore: 'rich', size: 'huge' },
+    preset: { credits: 10000, ore: 'rich', size: 'huge', eras: true },
     reach: 'Mk II in every battle; a doctrine in almost every battle, more than one in most.',
     attackMul: 3,
     researchCost: [0.5, 0.5, 0.5],
@@ -2976,18 +2979,19 @@ export const PACED_HOLD_RADIUS = 20;
 /** Credits a researched upgrade's price is rounded to, after a pace multiplier. */
 export const RESEARCH_COST_STEP = 50;
 
-/** The setup with a pace's preset applied: pace, credits, ore and map size. Everything else kept. */
+/** The setup with a pace's preset applied: pace, credits, ore, map size and the era tree. Everything else kept. */
 export const applyPace = (setup: SkirmishSetup, pace: GamePace): SkirmishSetup => ({
   ...setup,
   pace,
   credits: GAME_PACES[pace].preset.credits,
   ore: GAME_PACES[pace].preset.ore,
   size: GAME_PACES[pace].preset.size,
+  eras: GAME_PACES[pace].preset.eras,
 });
 /** True when the setup's credits, ore and map size are its pace's preset (the card shows "Customised" otherwise). */
 export const isPresetSetup = (setup: SkirmishSetup): boolean => {
   const p = GAME_PACES[setup.pace].preset;
-  return setup.credits === p.credits && setup.ore === p.ore && (setup.size ?? 'standard') === p.size;
+  return setup.credits === p.credits && setup.ore === p.ore && (setup.size ?? 'standard') === p.size && !!setup.eras === p.eras;
 };
 
 /**

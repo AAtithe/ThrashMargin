@@ -21,6 +21,8 @@ import {
 } from '../src/sim/research';
 import {
   DEFAULT_SETUP,
+  GAME_PACES,
+  applyPace,
   ERAS,
   ERA_ADVANCE,
   ERA_FLOOR,
@@ -70,14 +72,18 @@ function labs(s: GameState): void {
 const ERA1: EraTechId[] = ['survey', 'gridpower', 'drilling', 'rotation'];
 
 function setupSection(ok: Ok): void {
-  ok(DEFAULT_SETUP.eras === true, 'a new skirmish has the era tree on');
+  ok(DEFAULT_SETUP.eras === false, "the default setup (Quick) has it off");
+  ok(!GAME_PACES.quick.preset.eras && !GAME_PACES.standard.preset.eras, 'Quick and Standard cards leave it off');
+  ok(GAME_PACES.long.preset.eras && GAME_PACES.epic.preset.eras, 'Long and Epic cards turn it on');
+  ok(applyPace(DEFAULT_SETUP, 'long').eras === true && applyPace(applyPace(DEFAULT_SETUP, 'epic'), 'standard').eras === false, 'picking a card sets it');
+  ok(normaliseSetup(applyPace(DEFAULT_SETUP, 'epic')).eras === true, 'an Epic skirmish plays with it');
   ok(LEGACY_SETUP.eras === false, 'the legacy setup has it off');
   for (const [k, g] of Object.entries(GRAND_PRESETS)) ok(g.eras === false, `Grand War ${k} states it off`);
   ok(normaliseSetup({ map: 'plains', tech: 'advanced', research: 'lines' }).eras === false, 'a setup without the key reads as off');
-  ok(normaliseSetup({ ...DEFAULT_SETUP }).eras === true, 'the default keeps it on');
+  ok(normaliseSetup({ ...DEFAULT_SETUP, eras: true }).eras === true, 'on when the setup says on');
   ok(normaliseSetup({ ...DEFAULT_SETUP, eras: 'yes' as never }).eras === false, 'anything but true reads as off');
-  ok(normaliseSetup({ ...DEFAULT_SETUP, research: 'classic' }).eras === false, 'classic research turns it off');
-  ok(normaliseSetup({ ...DEFAULT_SETUP, tech: 'standard' }).eras === false, 'standard tech turns it off');
+  ok(normaliseSetup({ ...DEFAULT_SETUP, eras: true, research: 'classic' }).eras === false, 'classic research turns it off');
+  ok(normaliseSetup({ ...DEFAULT_SETUP, eras: true, tech: 'standard' }).eras === false, 'standard tech turns it off');
   ok(erasOn(fresh()), 'on in a skirmish that asks for it');
   ok(!erasOn(fresh({ ...ON, eras: false })), 'off when the setup says off');
   ok(!erasOn(fresh({ ...ON, research: 'classic' })), 'off with classic research');

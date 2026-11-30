@@ -1,7 +1,9 @@
 # Fireline: the era tree
 
-Status (2026-11-29): built. `setup.eras`, on for a new skirmish with advanced tech and development
-lines, off for every older setup, every mission, every planet battle and every Grand War preset.
+Status (2026-11-30): built. `setup.eras`, turned on by the Long and Epic game-size cards (their
+preset, `GAME_PACES[pace].preset.eras`) and left off by Quick and Standard, where battles of about 25
+minutes are too short to climb it (see the ladder in section 4). Customise turns it on or off for any
+size. Off for every older setup, every mission, every planet battle and every Grand War preset.
 
 Read first: `CLAUDE.md` (invariants), `fireline-round5b-design.md` (development lines and doctrines),
 `packages/fireline/src/sim/research.ts`.

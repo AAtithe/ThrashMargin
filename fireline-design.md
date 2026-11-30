@@ -3885,3 +3885,8 @@ chooses one of three paths (an economic policy, a way of war, a grand strategy):
 opens one tech of its own, and closes the other two and their techs for the rest of the battle. The
 computer climbs the eras and takes paths by its character (`aiEras.ts`). Every multiplier is exactly 1
 without the toggle, so every battle without it plays as before. Tested in `scripts/drive-eras.ts`.
+
+2026-11-30: the era tree now follows the game size. The Long and Epic cards turn it on and Quick and
+Standard leave it off (`GAME_PACES[pace].preset.eras`, written by `applyPace`; a card with it turned the
+other way reads as Customised). At Standard the ladder showed doctrines falling from 39% to 10% of Normal
+commanders' battles, since a 25-minute battle is too short to climb to Era III.

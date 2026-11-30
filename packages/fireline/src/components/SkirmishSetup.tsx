@@ -228,8 +228,8 @@ export function readStoredSetup(): SkirmishSetup {
       events: r.events !== false,
       // High tiers (2026-11-28): on unless the player turned them off.
       highTiers: r.highTiers !== false,
-      // The era tree (2026-11-29): on unless the player turned it off.
-      eras: r.eras !== false,
+      // The era tree (2026-11-29): the player's choice when stored, else its pace card's (on at Long and Epic).
+      eras: typeof r.eras === 'boolean' ? r.eras : GAME_PACES[GAME_PACE_ORDER.includes(r.pace as GamePace) ? (r.pace as GamePace) : LOBBY_DEFAULT_PACE].preset.eras,
       production: r.industry === true && r.supply === true && r.territory === true && r.production === true,
       upkeep: r.industry === true && r.supply === true && r.territory === true && r.production === true && r.upkeep === true,
       seasons: r.industry === true && r.supply === true && r.territory === true && r.production === true && r.upkeep === true && r.seasons === true,

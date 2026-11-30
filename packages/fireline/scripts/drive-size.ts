@@ -265,11 +265,12 @@ function rulesAndPresets(ok: Ok): void {
   for (const base of bases)
     for (const k of GAME_PACE_ORDER) {
       const a = applyPace(base, k);
-      const others = (x: SkirmishSetup) => JSON.stringify({ ...x, pace: 0, size: 0, credits: 0, ore: 0 });
-      ok(a.pace === k && a.credits === GAME_PACES[k].preset.credits && a.ore === GAME_PACES[k].preset.ore && a.size === GAME_PACES[k].preset.size && others(a) === others(base), `applyPace(${base.map}/${base.pace}, ${k}) writes pace, credits, ore and map size only`);
+      const others = (x: SkirmishSetup) => JSON.stringify({ ...x, pace: 0, size: 0, credits: 0, ore: 0, eras: 0 });
+      ok(a.pace === k && a.credits === GAME_PACES[k].preset.credits && a.ore === GAME_PACES[k].preset.ore && a.size === GAME_PACES[k].preset.size && a.eras === GAME_PACES[k].preset.eras && others(a) === others(base), `applyPace(${base.map}/${base.pace}, ${k}) writes pace, credits, ore, map size and eras only`);
       ok(isPresetSetup(a), `isPresetSetup(applyPace(${base.map}/${base.pace}, ${k}))`);
       ok(JSON.stringify(Object.keys(a)) === JSON.stringify(keys), `applyPace(${base.map}/${base.pace}, ${k}) keeps the key order`);
       const other = SETUP_CREDIT_CHOICES.find(c => c !== a.credits)!;
+      ok(!isPresetSetup({ ...a, eras: !a.eras }), `${k}: the era tree turned the other way is not the preset`);
       ok(!isPresetSetup({ ...a, credits: other }) && !isPresetSetup({ ...a, ore: a.ore === 'rich' ? 'normal' : 'rich' }) && !isPresetSetup({ ...a, size: a.size === 'huge' ? 'standard' : 'huge' }), `${k}: other credits, ore or map size is not the preset`);
     }
 
