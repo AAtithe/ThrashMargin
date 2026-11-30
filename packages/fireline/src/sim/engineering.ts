@@ -1,9 +1,11 @@
 import { foundCity, foundingProblem, grandOn } from './grand';
+import { cityName } from './cities';
 import { placementProblem } from './commands';
 import { dist } from './grid';
 import { upgradeNewUnit } from './research';
 import {
   BUILDINGS,
+  CITY_FOUNDED_POP,
   REPAIR_TRUCK_HP,
   REPAIR_TRUCK_RANGE,
   REPAIR_TRUCK_SEEK,
@@ -109,8 +111,13 @@ export function doDeploy(s: GameState, owner: Owner, id: number): Building {
   s.units = s.units.filter(v => v.id !== id);
   const b = addBuilding(s, owner, kind, at.x, at.y);
   b.hp = Math.max(1, Math.round(/* round7:fortification */ structureMaxHpFor(s, owner, kind) * share));
-  foundCity(s, b);
-  if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name} deployed.`, 'good');
+  const donor = foundCity(s, b);
+  if (owner === 0)
+    log(
+      s,
+      grandOn(s) ? `A new city is founded: ${cityName(s, b)}. Its ${CITY_FOUNDED_POP} settlers came from ${donor ? cityName(s, donor) : 'your cities'}.` : `${buildingSpec(s, owner, kind).name} deployed.`,
+      'good',
+    );
   return b;
 }
 

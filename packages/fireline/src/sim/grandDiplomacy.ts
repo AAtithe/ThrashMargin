@@ -5,10 +5,13 @@
  *
  * The planet war's rules, read in minutes instead of turns, with its numbers (rules.ts):
  *
- *  - Stance per pair: war, ceasefire, trade pact, alliance. Every side starts at war with every other.
- *    Sides not at war never fire on each other (sides.ts isEnemy); allies also share sight and win
- *    together (isAlly). A treaty runs TREATY_MINUTES and must be renewed: one that runs out is war
- *    again, and each side's trust in the other rises a little for a treaty kept.
+ *  - Stance per pair: war, ceasefire, trade pact, alliance. Every side starts at war with every other,
+ *    and no two powers can treat until they have met: until troops or structures of one have come
+ *    within CONTACT_RANGE of the other's (first contact; 2026-11-29). Sides not at war never fire on
+ *    each other (sides.ts isEnemy); allies also share sight and win together (isAlly). A treaty runs
+ *    TREATY_MINUTES and must be renewed: one that runs out steps down a level (an alliance or a pact to a
+ *    ceasefire, a ceasefire to war), and each side's trust in the other rises a little for a treaty kept.
+ *    A power with no structure left is out: its treaties end and its offers are withdrawn.
  *  - Trust, 0 to 100, side a's in side b. Each beat it drifts with the stance (a pact +1, an
  *    alliance +2, war -1, a shared enemy +1), within TRUST_FLOOR and TRUST_CEILING. Declaring war
  *    through a treaty still running is a breach: the victim's trust falls BREACH_VICTIM, everyone
@@ -59,6 +62,12 @@ const ROOM_OTHERS = 10;
 /** War interest against a power within DOMINION_NEAR points of the dominion share. */
 const DOMINION_THREAT = 40;
 const DOMINION_NEAR = 10;
+/** Treaties and powers out of the war are settled this often (a second); first contact is checked on the beat. */
+const SETTLE_TICKS = 10;
+/** First contact is looked for this often, among pairs that have not met (once all have, it costs nothing). */
+const CONTACT_TICKS = 50;
+/** Two powers have met once troops or structures of one come within this many tiles of the other's. */
+const CONTACT_RANGE = 14;
 /** A breaker breaks a dated treaty only while its trust in the other is at most this. */
 const BREACH_TRUST_MAX = 60;
 
@@ -95,7 +104,9 @@ export function startDiplomacy(s: GameState): void {
     seed = r.seed;
     return TEMPERS[Math.floor(r.value * TEMPERS.length)];
   });
-  s.grand = { ...s.grand, stance: 'w'.repeat(n), ends: new Array(n).fill(0), trust: new Array(n).fill(TRUST_START), cool: new Array(n).fill(0), temper, offers: [] };
+  // Nobody has met anybody yet: a power treats only with powers it has met (first contact).
+  const met = Array.from({ length: n }, (_, k) => (Math.floor(k / MAX_SIDES) === k % MAX_SIDES ? '1' : '0')).join('');
+  s.grand = { ...s.grand, stance: 'w'.repeat(n), ends: new Array(n).fill(0), trust: new Array(n).fill(TRUST_START), cool: new Array(n).fill(0), temper, offers: [], met };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -305,10 +316,14 @@ export function diplomacyProblem(s: GameState, a: Owner, b: unknown, act: unknow
   if (!Number.isInteger(b) || b === a || !sidesOf(s).includes(b as Owner)) return 'Not a power in this war';
   if (!s.buildings.some(x => x.owner === b && x.hp > 0)) return 'That power is out of the war';
   const st = stanceOf(s, a, b as Owner)!;
+  if (!hasMet(s, a, b as Owner)) return 'Not met yet: your troops or structures must come near theirs first';
   if (act === 'war') return st === 'w' ? 'Already at war' : null;
   if (act !== 'ceasefire' && act !== 'pact' && act !== 'alliance') return 'Not a diplomatic step';
   const kind = KIND_OF[act];
-  if (!FROM[kind].includes(st)) return kind === 'p' ? 'A trade pact needs a ceasefire first' : kind === 'a' ? 'An alliance needs a ceasefire first' : 'Already at peace';
+  if (!FROM[kind].includes(st)) {
+    if (kind === 'p' && st === 'a') return 'An alliance already includes trade';
+    return kind === 'p' ? 'A trade pact needs a ceasefire first' : kind === 'a' ? 'An alliance needs a ceasefire first' : 'Already at peace';
+  }
   if (st === kind && endsOf(s, a, b as Owner) - s.tick > RENEW_TICKS) return `The ${TREATY_NAME[kind]} runs ${Math.ceil((endsOf(s, a, b as Owner) - s.tick) / 600)} minutes more`;
   if ((s.grand!.cool![idx(a, b as Owner)] ?? 0) > s.tick) return `Wait ${Math.ceil((s.grand!.cool![idx(a, b as Owner)] - s.tick) / 10)} seconds before proposing again`;
   return null;
@@ -334,6 +349,7 @@ export function answerProblem(s: GameState, offer: unknown): string | null {
   if (!diplomacyOn(s)) return 'No diplomacy in this battle';
   const o = s.grand!.offers!.find(x => x.id === offer);
   if (!o) return 'No such offer';
+  if (!s.buildings.some(b => b.owner === o.from && b.hp > 0)) return 'That power is out of the war';
   if (o.expires <= s.tick) return 'The offer has lapsed';
   if (!FROM[o.kind].includes(stanceOf(s, 0, o.from)!)) return 'The offer no longer fits';
   return null;
@@ -352,28 +368,72 @@ export function doAnswer(s: GameState, offer: number, accept: boolean, say: Say)
 // ---------------------------------------------------------------------------------------------
 // The beat
 
-export function diplomacyStep(s: GameState, say: Say): void {
-  if (!diplomacyOn(s) || s.winner !== null || s.tick === 0 || s.tick % DIPLO_BEAT !== 0) return;
-  const alive = sidesOf(s).filter(o => s.buildings.some(b => b.owner === o && b.hp > 0));
-  // 1. Treaties that run out: kept to the end, trust rises; a ceasefire's end is war again, a pact's or
-  //    an alliance's a ceasefire's end, so each lapses a step at a time.
+/**
+ * Every second: powers out of the war lose their treaties and their offers, and treaties whose time is up
+ * step down (checked every second, not on the minute's beat, so a treaty never outlives its clock).
+ */
+function settle(s: GameState, alive: Owner[], say: Say): void {
+  const out = sidesOf(s).filter(o => !alive.includes(o));
+  for (const o of out)
+    for (const b of sidesOf(s)) if (b !== o && stanceOf(s, o, b) !== 'w') setPair(s, o, b, 'w', 0);
+  if (out.length && s.grand!.offers!.some(x => out.includes(x.from))) s.grand = { ...s.grand!, offers: s.grand!.offers!.filter(x => !out.includes(x.from)) };
   for (let i = 0; i < alive.length; i++)
     for (let j = i + 1; j < alive.length; j++) {
       const a = alive[i];
       const b = alive[j];
       const st = stanceOf(s, a, b)!;
-      const ends = endsOf(s, a, b);
-      if (st === 'w') continue;
-      if (ends <= s.tick) {
-        shiftTrust(s, a, b, TREATY_KEPT);
-        shiftTrust(s, b, a, TREATY_KEPT);
-        const down = st === 'c' ? 'w' : 'c';
-        setPair(s, a, b, down, down === 'w' ? 0 : s.tick + TREATY_MINUTES.c * 600);
-        if (a === 0 || b === 0) say(s, `The ${TREATY_NAME[st as TreatyKind]} with ${name(a === 0 ? b : a)} has run out.${down === 'w' ? ' We are at war again.' : ' A ceasefire holds for now.'}`, down === 'w' ? 'bad' : 'info');
-      } else if ((a === 0 || b === 0) && ends - s.tick <= RENEW_TICKS && ends - s.tick > RENEW_TICKS - DIPLO_BEAT) {
-        say(s, `The ${TREATY_NAME[st as TreatyKind]} with ${name(a === 0 ? b : a)} runs out in ${Math.round((ends - s.tick) / 600)} minutes. Renew it on the Diplomacy panel.`, 'info');
-      }
+      if (st === 'w' || endsOf(s, a, b) > s.tick) continue;
+      // Kept to the end, trust rises; a ceasefire's end is war again, a pact's or an alliance's a ceasefire's.
+      shiftTrust(s, a, b, TREATY_KEPT);
+      shiftTrust(s, b, a, TREATY_KEPT);
+      const down = st === 'c' ? 'w' : 'c';
+      setPair(s, a, b, down, down === 'w' ? 0 : s.tick + TREATY_MINUTES.c * 600);
+      if (a === 0 || b === 0) say(s, `The ${TREATY_NAME[st as TreatyKind]} with ${name(a === 0 ? b : a)} has run out.${down === 'w' ? ' We are at war again.' : ' A ceasefire holds for now.'}`, down === 'w' ? 'bad' : 'info');
     }
+}
+
+/** First contact: pairs whose troops or structures have come within CONTACT_RANGE of each other have met. */
+function contact(s: GameState, alive: Owner[], say: Say): void {
+  const met = s.grand!.met;
+  if (met === undefined) return;
+  let next = met;
+  const things = (o: Owner) => [...s.units.filter(u => u.owner === o && u.hp > 0), ...s.buildings.filter(b => b.owner === o && b.hp > 0).map(b => ({ x: b.x + 1, y: b.y + 1 }))];
+  for (let i = 0; i < alive.length; i++)
+    for (let j = i + 1; j < alive.length; j++) {
+      const a = alive[i];
+      const b = alive[j];
+      if (next[idx(a, b)] === '1') continue;
+      const as = things(a);
+      const bs = things(b);
+      const seen = as.some(p => bs.some(q => Math.abs(p.x - q.x) <= CONTACT_RANGE && Math.abs(p.y - q.y) <= CONTACT_RANGE));
+      if (!seen) continue;
+      const chars = next.split('');
+      chars[idx(a, b)] = '1';
+      chars[idx(b, a)] = '1';
+      next = chars.join('');
+      if (a === 0 || b === 0) say(s, `First contact with ${name(a === 0 ? b : a)}: we can now treat with them on the Diplomacy panel.`, 'info');
+    }
+  if (next !== met) s.grand = { ...s.grand!, met: next };
+}
+
+/** True once two powers have met (always, in a war saved before first contact existed). */
+export const hasMet = (s: GameState, a: Owner, b: Owner): boolean => s.grand?.met === undefined || s.grand.met[idx(a, b)] === '1';
+
+export function diplomacyStep(s: GameState, say: Say): void {
+  if (!diplomacyOn(s) || s.winner !== null || s.tick === 0 || s.tick % SETTLE_TICKS !== 0) return;
+  const alive = sidesOf(s).filter(o => s.buildings.some(b => b.owner === o && b.hp > 0));
+  settle(s, alive, say);
+  // Contact every five seconds, not on the minute: a scout shot on sight has still been seen.
+  if (s.tick % CONTACT_TICKS === 0) contact(s, alive, say);
+  if (s.tick % DIPLO_BEAT !== 0) return;
+  // 1. A minute's warning before a treaty with us runs out.
+  for (const o of alive) {
+    if (o === 0 || !alive.includes(0)) continue;
+    const st = stanceOf(s, 0, o)!;
+    const ends = endsOf(s, 0, o);
+    if (st !== 'w' && ends - s.tick <= RENEW_TICKS && ends - s.tick > RENEW_TICKS - DIPLO_BEAT)
+      say(s, `The ${TREATY_NAME[st as TreatyKind]} with ${name(o)} runs out in ${Math.round((ends - s.tick) / 600)} minutes. Renew it on the Diplomacy panel.`, 'info');
+  }
   // 2. Trust drift.
   for (let i = 0; i < alive.length; i++)
     for (let j = i + 1; j < alive.length; j++) {
@@ -418,7 +478,7 @@ function computerMove(s: GameState, j: Owner, alive: Owner[], say: Say): void {
   if (!T) return;
   const ready = (b: Owner) => (s.grand!.cool![idx(j, b)] ?? 0) <= s.tick;
   // Partners in turn too, rotated by the beat and the side, for the same reason.
-  const others = rotate(alive.filter(b => b !== j), Math.floor(s.tick / DIPLO_BEAT) + j);
+  const others = rotate(alive.filter(b => b !== j && hasMet(s, j, b)), Math.floor(s.tick / DIPLO_BEAT) + j);
   // War: through a running treaty only for a temperament that breaks them, and only while trust is low.
   for (const b of others) {
     const st = stanceOf(s, j, b);
@@ -474,7 +534,9 @@ export function migrateDiplomacy(s: GameState): void {
     g.temper.length === s.players.length &&
     g.temper.every((t, o) => (o === 0 ? t === null : TEMPERS.includes(t as GrandTemper))) &&
     Array.isArray(g.offers) &&
-    g.offers.every(o => o && Number.isInteger(o.id) && sidesOf(s).includes(o.from) && o.from !== 0 && ['c', 'p', 'a'].includes(o.kind) && Number.isInteger(o.expires));
+    g.offers.every(o => o && Number.isInteger(o.id) && sidesOf(s).includes(o.from) && o.from !== 0 && ['c', 'p', 'a'].includes(o.kind) && Number.isInteger(o.expires)) &&
+    // First contact: absent in a war saved before it (everyone counts as met), else a sound table.
+    (g.met === undefined || (typeof g.met === 'string' && g.met.length === n && /^[01]+$/.test(g.met)));
   if (sound) {
     // Symmetric, or not trusted.
     for (const a of sidesOf(s)) for (const b of sidesOf(s)) if (g.stance![idx(a, b)] !== g.stance![idx(b, a)] || g.ends![idx(a, b)] !== g.ends![idx(b, a)]) return dropDiplomacy(s, want);
@@ -485,7 +547,7 @@ export function migrateDiplomacy(s: GameState): void {
 
 /** An unsound table: everyone back at war, trust at its start (a save is never trusted blind). */
 function dropDiplomacy(s: GameState, want: boolean): void {
-  const { stance: _a, ends: _b, trust: _c, cool: _d, temper: _e, offers: _f, ...rest } = s.grand!;
+  const { stance: _a, ends: _b, trust: _c, cool: _d, temper: _e, offers: _f, met: _g, ...rest } = s.grand!;
   s.grand = rest;
   if (want) startDiplomacy(s);
 }

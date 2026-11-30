@@ -184,8 +184,12 @@ export interface GrandState {
   temper?: (GrandTemper | null)[];
   /** Proposals from the computer waiting on the player's answer. */
   offers?: GrandOffer[];
+  /** First contact by pair, same index, '1' once met. Absent in a war saved before it: everyone has met. */
+  met?: string;
   // ---- Trade (G3, grandTrade.ts): absent without setup.grand.trade ----------------------------
   routes?: TradeRoute[];
+  // ---- Construction by workers (construction.ts): absent without setup.grand.construction -------
+  builds?: import('./construction').ConstructionSite[];
 }
 
 /** A trade route between two of a side's cities (or towns), or to a trading partner's city. */
@@ -609,6 +613,16 @@ export interface AdaptMemory {
   waveAt: [number, number];
   /** The last change it let side 0 read in the log, so the same news is never repeated. */
   told: string;
+  /**
+   * 2026-11-29, approach lanes: the lane chosen for a wave: [wave it serves, lane (-1, 0 or 1), x, y,
+   * tick chosen (absent in the first build of lanes)].
+   * Absent in older saves (read as none).
+   */
+  lane?: [number, number, number, number, number?] | null;
+  /** The lanes of its recent waves, oldest first, at most four. Absent in older saves. */
+  lanes?: number[];
+  /** What a flank lane's wave goes for: [x, y, structure id]; null for the direct lane. Absent in older saves. */
+  laneAim?: [number, number, number] | null;
 }
 // round7:adaptive end.
 
@@ -1035,6 +1049,7 @@ export type GameAction =
   /** Grand War trade (grandTrade.ts): open a route between two cities, or close one. */
   | { type: 'route'; from: number; to: number }
   | { type: 'unroute'; id: number }
+  | { type: 'cancelSite'; id: number }
   /** Grand War diplomacy: answer a computer power's offer. */
   | { type: 'answer'; offer: number; accept: boolean }
   /** Return to base: aircraft to their Helipad (rearm, repair, stay parked), ships to their Naval Yard. */

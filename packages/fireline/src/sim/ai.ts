@@ -28,14 +28,14 @@ import {
   type SupportPower,
   type UnitKind,
 } from './rules';
-import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, oreLeft, pacedResearch, powerOf, readyStructure, techAllowed, unlocked } from './state';
+import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, oreLeft, pacedResearch, powerOf, producerFor, readyStructure, techAllowed, unlocked } from './state';
 import { isAlly, isEnemy } from './sides';
 import { alliedPlan, chooseEnemy, enemyLists } from './aiSides';
 import type { AiMemory, AiMode, Building, GameState, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionOf, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { sitesPlan } from './aiSites';
-import { tiersPlan } from './aiTiers';
+import { LATE_HEAVY, LATE_TECH, lateGame, tiersPlan } from './aiTiers';
 import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
 import { crewNeed, crewWanted, housed, territoryOn } from './territory';
 import { CREW } from './rules';
@@ -53,7 +53,7 @@ import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
 // round7:structures end.
 // round7:adaptive begin. The adaptive commander (fireline-round7-adaptive.md): every hook returns its input unchanged when off.
-import { openingGuard, openingOf } from './aiOpening';
+import { openingGuard, openingOf, roadKind, roadPoint, roadSide } from './aiOpening';
 import { WAVE_PATIENCE, armourThreat, bracing, counterPunch, holdWave, outmatched, sampleFoe } from './aiStrength';
 import { upkeepAllows } from './upkeep';
 import { holdOn } from './victory';
@@ -64,7 +64,7 @@ import { characterMix, characterNews, characterSpec, characterTactics } from './
 import { eventsPlan } from './aiEvents';
 /** Hold victory: how much nearer, in tiles, an enemy-held site counts as a wave's target. */
 const HOLD_SITE_BONUS = 12;
-import { adaptAfter, adaptMix, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
+import { adaptAfter, adaptGreed, adaptInterval, adaptMix, adaptSiegeHold, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
 // round7:adaptive end.
 
 /**
@@ -230,6 +230,12 @@ export function runAi(s: GameState, owner: Owner): void {
   // whatever comes in range, through the engine's own targeting.
   if (missionMode(s, owner) === 'passive') return;
   const hook = hooks[owner];
+  // The fortified-road test side (aiOpening.ts, harness only): a ready turret goes on its road.
+  const ready = openingOf(owner) ? readyStructure(s, owner) : null;
+  if (roadKind(owner, ready)) {
+    const spot = findSpotNear(s, owner, ready!, roadPoint(s, owner));
+    if (spot) doPlace(s, owner, ready!, spot.x, spot.y);
+  }
   if (hook) hook(s, owner);
   else commander(s, owner);
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
@@ -277,7 +283,7 @@ function commander(s: GameState, owner: Owner): void {
   // round5:B begin. Larger maps (fireline-round5-design.md): the numbers scaled for the map's size
   // (aiScale.ts); 'standard' maps unchanged.
   // Commander characters (characters.ts): the side's character adjusts the scaled numbers and its tactics.
-  const d = characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff), mode)));
+  const d = characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff, owner), mode)));
   // round5:B end.
   const t = characterTactics(s, owner, TACTICS[diff]);
   const mem = s.ai[owner];
@@ -322,12 +328,15 @@ function commander(s: GameState, owner: Owner): void {
   const noRefinery = refineries === 0;
   const noHauler = haulers.length === 0 && !vq.some(q => q.kind === 'hauler');
   const canBuildHauler = unlocked(s, owner, 'hauler');
-  const crisis = noRefinery || (noHauler && !p.queues.building.some(q => q.kind === 'refinery'));
+  // 2026-11-29: never a crisis on a mined-out map (advanced tech): a refinery there earns nothing, and
+  // saving for one cancelled and requeued a Grenadier for forty minutes (drive-structures r7-b).
+  const minedOut = adv && oreLeft(s) <= 0;
+  const crisis = !minedOut && (noRefinery || (noHauler && !p.queues.building.some(q => q.kind === 'refinery')));
 
   let saving = false;
   const ready = readyStructure(s, owner);
   if (ready) {
-    const spot = ready === 'wall' ? wallSpot(s, owner, home, enemyHome) : (expansionSpot(s, owner, ready, enemyHome) ?? findSpot(s, owner, ready, home, enemyHome));
+    const spot = ready === 'wall' ? wallSpot(s, owner, home, enemyHome) : (expansionSpot(s, owner, ready, enemyHome) ?? findSpot(s, owner, ready, home, enemyHome) ?? widerSpot(s, owner, ready, home, enemyHome));
     if (spot) doPlace(s, owner, ready, spot.x, spot.y);
     else doCancel(s, owner, 'building', ready);
   } else if (p.queues.building.length === 0 && mine.some(b => b.kind === 'hq' || b.kind === 'fieldyard') && !(adv && pacedResearch(s) && oreLeft(s) <= 0)) {
@@ -336,6 +345,8 @@ function commander(s: GameState, owner: Owner): void {
     // Only with a Command Yard: a mission outpost has none, and a structure it queued could never
     // be built, leaving its credits stuck in the queue.
     let want = nextStructure(s, owner, d, noHauler && !canBuildHauler, adv ? diff : null);
+    // 2026-11-29: and no refinery bought there at all (the credits go on units for the last push).
+    if (want === 'refinery' && minedOut) want = null;
     // With the advanced tech, the costly extras wait until the army at home is up to the next
     // wave's size and to the opponent's army: until then the credits go on units, and the extra
     // is bought out of the surplus.
@@ -470,9 +481,17 @@ function commander(s: GameState, owner: Owner): void {
     const armedHome = units.filter(u => unitSpecOf(s, u).weapon && u.kind !== 'hauler' && !isShip(u)).length;
     const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
     // 2026-11-25: and never while outmatched in the field (aiStrength.ts): the army comes first.
-    pacedHold = armedHome >= PACED_HOLD_ARMY && !threat && !outmatched(s, owner);
+    // The fortified-road test side (aiOpening.ts) holds its army at home on purpose, so never banks.
+    pacedHold = armedHome >= PACED_HOLD_ARMY && !threat && !outmatched(s, owner) && !roadSide(owner);
   }
   if (pacedHold) saving = true;
+  // 2026-11-29: the late game (aiTiers.ts lateGame): a tier structure under way is paid for before
+  // more line units, unless the enemy is at the gates. Measured: the Prototype Works otherwise stood
+  // in the queue for six minutes while every credit went on tanks, and tier four never came.
+  if (adv && !saving && lateGame(s, owner) && p.queues.building.some(q => LATE_TECH.includes(q.kind as BuildingKind))) {
+    const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
+    if (!threat) saving = true;
+  }
   // round6:A begin. Two armies (fireline-round6-design.md): A may change the unit choices from here
   // to "round6:A end" (and the lists in advancedUnits and nextStructure) by the side's army;
   // Meridian's choices stay exactly as they are.
@@ -756,7 +775,10 @@ function commander(s: GameState, owner: Owner): void {
       // and none coming, everything goes now, since waiting can only make it weaker.
       // Broke: what remains goes, but on a mined-out map only once there is nothing left to train or
       // sell for it (aiAir.ts lastStand), so the last force strikes together, not a rifleman at a time.
-      const spent = p.queues.infantry.length === 0 && p.queues.vehicle.length === 0 && (p.credits < UNITS.rifleman.cost || !canQueue(s, owner, 'infantry', 'rifleman'));
+      // 2026-11-29: a queue with nothing left to train it (its Barracks or War Factory gone) counts as
+      // empty: a Grenadier stuck in one held back the last push for good (drive-structures r7-b).
+      const idleQueue = (cat: 'infantry' | 'vehicle') => p.queues[cat].length === 0 || !producerFor(s, owner, cat);
+      const spent = idleQueue('infantry') && idleQueue('vehicle') && (p.credits < UNITS.rifleman.cost || !canQueue(s, owner, 'infantry', 'rifleman'));
       const overdue = (s.tick >= mem.nextAttack + d.attackInterval && fit.length >= d.firstWave) || (broke && fit.length > 0 && (!dry || spent)) || (dry && fit.length > 0 && spent);
       // 2026-11-25 (aiStrength.ts): at a paced game size, a commander clearly outmatched in the field
       // keeps its army at home beside its turrets rather than sending it into a stronger one, unless
@@ -766,7 +788,9 @@ function commander(s: GameState, owner: Owner): void {
       const hold = pacedResearch(s) && !broke && holdWave(s, owner, aimedAt, s.tick - mem.nextAttack, WAVE_PATIENCE * d.attackInterval);
       // Bracing against an armour column of its own size: the wave waits at home, within its patience.
       const brace = adapting && !punch && s.tick - mem.nextAttack < WAVE_PATIENCE * d.attackInterval && bracing(s, owner, aimedAt);
-      if (!hold && !brace && (fit.length >= size || overdue || (punch && fit.length >= Math.ceil(d.firstWave / 2)))) {
+      // 2026-11-29: a siege masses until it outweighs the enemy's army and defences (aiAdapt.ts); off: false.
+      const siegeHold = !broke && !punch && adaptSiegeHold(s, owner, aimedAt, s.tick - mem.nextAttack, d.attackInterval);
+      if (!hold && !brace && !siegeHold && (fit.length >= size || overdue || (punch && fit.length >= Math.ceil(d.firstWave / 2)))) {
         waveIds = fit.map(u => u.id);
         mem.wavePhase = 1;
         mem.waveTick = s.tick;
@@ -776,7 +800,8 @@ function commander(s: GameState, owner: Owner): void {
         // round6:D end.
         tellCharacter(s, owner);
         mem.wave++;
-        mem.nextAttack = s.tick + d.attackInterval;
+        // 2026-11-29: the adaptive commander varies the time between waves (aiAdapt.ts); unchanged when off.
+        mem.nextAttack = s.tick + adaptInterval(s, owner, d.attackInterval);
       }
     }
   } else if (waveIds.length === 0) {
@@ -868,7 +893,7 @@ function commander(s: GameState, owner: Owner): void {
           waveIds = waveIds.concat(ids);
           mem.waveSize = waveIds.length;
           mem.wave++;
-          mem.nextAttack = s.tick + d.attackInterval;
+          mem.nextAttack = s.tick + adaptInterval(s, owner, d.attackInterval);
         }
       }
     } else if (s.setup?.grand) {
@@ -1176,7 +1201,8 @@ function mapOre(s: GameState): number {
 function isExtra(s: GameState, owner: Owner, kind: BuildingKind, d: DifficultySpec): boolean {
   // Paced research (round 6): the Tech Centre is part of the plan, not an extra the army gate holds.
   if (kind === 'techcentre' && pacedTech(s)) return false;
-  if (kind === 'refinery') return countBuildings(s, owner, 'refinery') >= d.refineries;
+  // 2026-11-29: the adaptive siege's extra refineries (aiAdapt.ts adaptGreed) are part of its plan, not extras.
+  if (kind === 'refinery') return countBuildings(s, owner, 'refinery') >= d.refineries + adaptGreed(s, owner);
   // Supply lines and territory: pushing out toward a field waits for the army, like the other extras
   // (a commander that expanded first fielded a sixth of its opponent's army at minute 8). A Depot
   // that reconnects something cut off is no extra.
@@ -1237,6 +1263,8 @@ function nextStructure(
         ['refinery', d.refineries],
         ['turret', 1],
         ['uplink', 1],
+        // 2026-11-29: against a turtle, the adaptive commander out-grows it (aiAdapt.ts adaptGreed; 0 off).
+        ...(adaptGreed(s, owner) ? ([['refinery', d.refineries + adaptGreed(s, owner)], ['factory', d.factories + 1]] as [BuildingKind, number][]) : []),
         // 2026-11-25: facing armour at a paced size (aiStrength.ts), a second War Factory and Rocket
         // Turrets, the anti-armour defence, come before the rest of the plan.
         ...(armourPlan ? ([['factory', 2], ['rocketturret', 2]] as [BuildingKind, number][]) : []),
@@ -1332,6 +1360,39 @@ function findSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, enem
     if (best >= 0) focus = toward(home, { x: (best % s.mapW) + 0.5, y: ((best / s.mapW) | 0) + 0.5 }, Math.min(bestD * 0.6, 7));
   }
   return findSpotNear(s, owner, kind, focus);
+}
+
+/**
+ * 2026-11-29: where a finished structure goes when findSpot's ground round its focus is full. By
+ * twenty minutes a base's twelve tiles round the Command Yard are taken, and the structure was
+ * cancelled and queued again for ever: in a held battle the Prototype Works was finished and
+ * cancelled every 25 seconds from minute 20 to 30, so tier three's vehicles and all of tiers four
+ * and five never came. Tries behind the base, then to either side, then beside each other
+ * structure it owns (nearest the yard first). Never a wall, a turret or a strategic structure,
+ * whose places are chosen for a reason: those still give way when there is no room.
+ */
+function widerSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, enemyHome: Pt): Pt | null {
+  if (kind === 'wall' || kind === 'turret' || kind === 'rocketturret' || kind === 'shipyard' || kind === 'depot' || strategicFocus(s, owner, kind, home, enemyHome)) return null;
+  const d = dist(home.x, home.y, enemyHome.x, enemyHome.y) || 1;
+  const ux = (enemyHome.x - home.x) / d;
+  const uy = (enemyHome.y - home.y) / d;
+  const focuses: Pt[] = [
+    { x: home.x - ux * 12, y: home.y - uy * 12 },
+    { x: home.x - uy * 14, y: home.y + ux * 14 },
+    { x: home.x + uy * 14, y: home.y - ux * 14 },
+  ];
+  const own = s.buildings
+    .filter(b => b.owner === owner && isStructure(b) && b.hp > 0)
+    .map(b => buildingCentre(b))
+    .sort((a, b) => dist(a.x, a.y, home.x, home.y) - dist(b.x, b.y, home.x, home.y) || a.x - b.x || a.y - b.y);
+  for (const c of own) if (dist(c.x, c.y, home.x, home.y) > 8) focuses.push(c);
+  for (const f of focuses) {
+    const x = Math.max(1, Math.min(s.mapW - 2, f.x));
+    const y = Math.max(1, Math.min(s.mapH - 2, f.y));
+    const spot = findSpotNear(s, owner, kind, { x, y });
+    if (spot) return spot;
+  }
+  return null;
 }
 
 /** The legal spot for a structure nearest a focus point, keeping a one-tile lane free all round. */
@@ -1452,6 +1513,8 @@ function advancedUnits(
     if (armourFirst) for (const e of vehicles) e[1] = e[0] === 'tank' ? 8 : e[0] === 'bastion' ? 1 : 0.2;
     // Round 6, workstream A: Ashen's Raider Bikes against armour and haulers.
     if (army === 'ashen') vehicles.push(['raider', infantryHeavy ? 0.6 : armourHeavy ? 2 : 1.4]);
+    // 2026-11-29: the late game (aiTiers.ts): the heavy vehicles join the main mix once unlocked.
+    if (lateGame(s, owner)) for (const e of LATE_HEAVY) vehicles.push([e[0], e[1]]);
     // round7:adaptive begin. The weights answer what it has seen (aiAdapt.ts); unchanged when off.
     let kind = weighted(s, owner, adaptMix(s, owner, characterMix(s, owner, vehicles), 'vehicle'), roll) ?? 'tank';
     // round7:adaptive end.

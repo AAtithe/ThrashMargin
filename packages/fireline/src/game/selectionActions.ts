@@ -69,7 +69,7 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
   {
     id: 'deploy',
     label: 'Deploy',
-    title: 'Deploy the Forward Base Truck where it stands into a Field Yard, which builds structures near itself.',
+    title: 'Deploy the Forward Base Truck where it stands into a Field Yard, which builds structures near itself. In a Grand War it founds a new city, away from every other city and town, taking six people from your largest.',
     action: (state, sel) => {
       const truck = deployingTruck(state, sel);
       return truck ? { type: 'deploy', id: truck.id } : null;

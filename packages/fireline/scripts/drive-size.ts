@@ -198,7 +198,7 @@ function rulesAndPresets(ok: Ok): void {
   const keys = Object.keys(normaliseSetup({}));
   // The armies' round 6 (fireline-round6-design.md, section 10) puts its four fields after the pace,
   // and industry (2026-11-21) follows them.
-  ok(JSON.stringify(keys.slice(keys.indexOf('pace'))) === JSON.stringify(['pace', 'factions', 'heroes', 'generals', 'generalPicks', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'structureUpgrades', 'strategicBuildings', 'adaptive', 'characters', 'events', 'highTiers', 'eras']), "pace is the last field of a normalised setup before round 6's four, the economy's six and round 7's");
+  ok(JSON.stringify(keys.slice(keys.indexOf('pace'))) === JSON.stringify(['pace', 'factions', 'heroes', 'generals', 'generalPicks', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'structureUpgrades', 'strategicBuildings', 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras']), "pace is the last field of a normalised setup before round 6's four, the economy's six and round 7's");
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
     const pk = Object.keys(preset);
     ok(JSON.stringify(pk) === JSON.stringify(keys), `${name} states every setup field, in order, pace last`);

@@ -1790,6 +1790,56 @@ export const DIFFICULTIES: Record<Difficulty, DifficultySpec> = {
 
 export const DEFAULT_DIFFICULTY: Difficulty = 'normal';
 
+// ---- Difficulty levels: ranks (2026-11-29) ----------------------------------------------------------------
+//
+// Eight levels in place of three, as strategy games scale theirs: the commander's play comes from one
+// of the three difficulties (how fast it decides, how it builds and fights), and each level adds a
+// handicap or a bonus on top. Levels 2, 4 and 6 are Easy, Normal and Hard exactly. Below them the
+// computer earns less, starts poorer and attacks later; above them it earns more, starts richer,
+// builds faster and attacks sooner. It never cheats on sight or rules: every level sees the map the
+// same way and pays for everything it builds. Only computer sides take a level's bonus.
+
+export type Rank = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export const RANK_IDS: Rank[] = [1, 2, 3, 4, 5, 6, 7, 8];
+
+export interface RankSpec {
+  name: string;
+  /** The commander's play: one of the three difficulties. */
+  play: Difficulty;
+  /** What its refineries pay, as a multiple of the base rate (replaces the difficulty's income). */
+  income: number;
+  /** Its starting credits, as a multiple of the setup's. */
+  startCredits: number;
+  /** Its build speed, structures and units alike, as a multiple. */
+  buildRate: number;
+  /** Its first attack and the time between waves, as a multiple (under 1 is sooner). */
+  attackMul: number;
+  blurb: string;
+}
+
+export const RANKS: Record<Rank, RankSpec> = {
+  1: { name: 'Cadet', play: 'easy', income: 0.6, startCredits: 0.75, buildRate: 1, attackMul: 1.4, blurb: 'A gentle start. The cautious commander, earning a little over half what you do, and slow to attack.' },
+  2: { name: 'Private', play: 'easy', income: 0.8, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Easy as it has always been: a slow, cautious commander whose refineries pay a fifth less than yours.' },
+  3: { name: 'Corporal', play: 'normal', income: 0.9, startCredits: 1, buildRate: 1, attackMul: 1.15, blurb: 'The fair-fight commander with a lighter purse and a little more time before each wave.' },
+  4: { name: 'Sergeant', play: 'normal', income: 1, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Normal as it has always been: an even fight, waves that grow on a steady clock.' },
+  5: { name: 'Captain', play: 'hard', income: 1.1, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'The quick-thinking commander with two factories, earning a tenth more than you.' },
+  6: { name: 'Major', play: 'hard', income: 1.25, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Hard as it has always been: quick decisions, early pressure, refineries paying a quarter more.' },
+  // 2026-11-30: softened from income 1.5 and starting credits 1.5. Measured, it was the largest step of
+  // the eight: a Hard reference never won, and battles ended a third sooner than at Major.
+  7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, blurb: 'Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
+  8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, blurb: 'The hardest: nearly double your income, double the starting credits, faster building and relentless waves.' },
+};
+
+/** The rank each difficulty is, for a battle set up before levels. */
+export const RANK_OF: Record<Difficulty, Rank> = { easy: 2, normal: 4, hard: 6 };
+
+/** A rank's numbers applied to a difficulty spec's attack timing (the same object when the multiple is 1). */
+export function rankTiming(spec: DifficultySpec, rank: Rank | null | undefined): DifficultySpec {
+  const mul = rank ? RANKS[rank].attackMul : 1;
+  if (mul === 1) return spec;
+  return { ...spec, firstAttack: Math.round(spec.firstAttack * mul), attackInterval: Math.round(spec.attackInterval * mul) };
+}
+
 /**
  * Each side's name. Sides 2 and 3 exist for battles of three or four sides; no lobby option creates
  * them yet (see fireline-round4-design.md, workstream B), but every system handles them.
@@ -2118,6 +2168,12 @@ export interface SkirmishSetup {
    */
   highTiers?: boolean;
   /**
+   * Difficulty levels (2026-11-29): one of the eight RANKS, which sets the computer's commander
+   * (Easy, Normal or Hard play) and its handicap or bonus (income, starting credits, build speed,
+   * attack timing). Null or absent: the battle's difficulty alone, exactly as before levels.
+   */
+  rank?: Rank | null;
+  /**
    * The era tree (2026-11-29; eras.ts): development lines grouped into four eras, an economy tree
    * beside them, and a choice of three exclusive paths at each later era's door. Advanced tech and
    * development lines only. Absent reads as off.
@@ -2153,10 +2209,12 @@ export interface GrandOptions {
   dominionMinutes: number;
   /** Minutes until the war is decided on cities held; 0 for no limit. */
   timeLimit: number;
+  /** Workers build each structure on its site, which shows as it goes up (construction.ts). */
+  construction: boolean;
 }
 
 /** Every key of GrandOptions, in order. The harness compares each preset's keys with it. */
-export const GRAND_OPTION_KEYS: (keyof GrandOptions)[] = ['preset', 'townsPerSide', 'townStrength', 'diplomacy', 'trade', 'dominionShare', 'dominionMinutes', 'timeLimit'];
+export const GRAND_OPTION_KEYS: (keyof GrandOptions)[] = ['preset', 'townsPerSide', 'townStrength', 'diplomacy', 'trade', 'dominionShare', 'dominionMinutes', 'timeLimit', 'construction'];
 
 export const GRAND_PRESET_NAMES: Record<GrandPreset, string> = { frontier: 'Frontier', grand: 'Grand War', epic: 'Epic' };
 export const GRAND_PRESET_BLURBS: Record<GrandPreset, string> = {
@@ -2205,6 +2263,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   events: true,
   // High tiers (2026-11-28): on for a new skirmish.
   highTiers: true,
+  // Difficulty levels (2026-11-29): the lobby sets one; null is the battle's difficulty alone.
+  rank: null,
   // The era tree (2026-11-29): Quick's preset, off; the Long and Epic cards turn it on (applyPace).
   eras: false,
 };
@@ -2247,6 +2307,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   characters: false,
   events: false,
   highTiers: false,
+  rank: null,
   eras: false,
 };
 /**
@@ -2285,13 +2346,14 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   characters: false,
   events: false,
   highTiers: false,
+  rank: null,
   eras: false,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {
-  frontier: grandSetup(3, 'huge', 'long', { preset: 'frontier', townsPerSide: 1, townStrength: 1, diplomacy: true, trade: true, dominionShare: 60, dominionMinutes: 10, timeLimit: 90 }),
-  grand: grandSetup(4, 'vast', 'long', { preset: 'grand', townsPerSide: 2, townStrength: 1.2, diplomacy: true, trade: true, dominionShare: 65, dominionMinutes: 12, timeLimit: 240 }),
-  epic: grandSetup(4, 'continental', 'epic', { preset: 'epic', townsPerSide: 3, townStrength: 1.4, diplomacy: true, trade: true, dominionShare: 70, dominionMinutes: 15, timeLimit: 480 }),
+  frontier: grandSetup(3, 'huge', 'long', { preset: 'frontier', townsPerSide: 1, townStrength: 1, diplomacy: true, trade: true, dominionShare: 60, dominionMinutes: 10, timeLimit: 90, construction: true }),
+  grand: grandSetup(4, 'vast', 'long', { preset: 'grand', townsPerSide: 2, townStrength: 1.2, diplomacy: true, trade: true, dominionShare: 65, dominionMinutes: 12, timeLimit: 240, construction: true }),
+  epic: grandSetup(4, 'continental', 'epic', { preset: 'epic', townsPerSide: 3, townStrength: 1.4, diplomacy: true, trade: true, dominionShare: 70, dominionMinutes: 15, timeLimit: 480, construction: true }),
 };
 
 /** A skirmish map's width and height in tiles, by the number of sides: square, larger for more. */
@@ -3633,8 +3695,12 @@ export const CITY_MIN_POP = 2;
 export const CITY_LEVEL_POP = [16, 28, 44, 64];
 /** Extra claim radius per level above the first. */
 export const CITY_CLAIM_PER_LEVEL = 2;
-/** District structures a city may hold: this, plus CITY_DISTRICTS_PER_LEVEL a level. */
-export const CITY_DISTRICTS_BASE = 3;
+/**
+ * District structures a city may hold: this, plus CITY_DISTRICTS_PER_LEVEL a level. A level 1 city holds
+ * 8, the whole standard economy (Refinery, Barracks, War Factory, Farm, Fuel Well, Foundry, Training Centre)
+ * and one more; the first cap, 5, refused the second Farm of an ordinary opening (2026-11-29).
+ */
+export const CITY_DISTRICTS_BASE = 6;
 export const CITY_DISTRICTS_PER_LEVEL = 2;
 /** Closest a new city may stand to another city or a town, centre to centre. */
 export const CITY_GAP = 22;
@@ -3722,3 +3788,19 @@ export const TRADE_MAX = 220;
 export const TRADE_REACH = 5;
 /** A lost convoy is replaced after this long, if its side can pay. */
 export const CONVOY_RESPAWN = 600;
+
+// ---- Grand War: construction by workers (2026-11-29; construction.ts) ---------------------------
+
+/** The share of a structure's build time spent at the Command Yard (materials) when workers build the rest on site. */
+export const CONSTRUCTION_PREP_SHARE = 0.25;
+/** Work a site needs: the rest of its build time, for a standard crew of this many. */
+export const SITE_STANDARD_CREW = 4;
+/**
+ * Builders every city keeps on top of its free workers: labourers no structure crews. Without them a side
+ * whose workers all crew structures could never build the Quarters that would house more: a deadlock.
+ */
+export const CITY_BUILDERS = 2;
+/** Most workers one site takes; more build it faster, up to this. */
+export const SITE_MAX_CREW = 4;
+/** Work stops while an enemy unit is this close to a site: its workers take cover. */
+export const SITE_DANGER = 4;

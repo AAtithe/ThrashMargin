@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { upkeepDue, upkeepOn } from '../sim/upkeep';
 import { seasonAt, seasonLeft, seasonsOn } from '../sim/seasons';
 import { holdOn, holdTarget, teamScore, teamSites } from '../sim/victory';
-import { cityCounts, grandOn } from '../sim/cities';
+import { citiesFullProblem, cityCounts, cityLevel, citiesOf, districtCap, districtsOf, grandOn, sitesFor } from '../sim/cities';
+import { constructionOn, sitesOf } from '../sim/construction';
+import { SIDE_NAMES as POWER_NAMES } from '../sim/rules';
 import { enemiesOf, isAlly } from '../sim/sides';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
@@ -818,6 +820,7 @@ export function BuildButton({
   const rate = incomePerSecond(state);
   const gathering = rate === 0 && state.units.some(u => u.owner === 0 && u.kind === 'hauler');
   const wait = open && !affordable && !inQueue && !gathering ? affordWords(cost - p.credits, rate) : null;
+  const cityFull = tab === 'building' && !inQueue ? citiesFullProblem(state, 0, kind as BuildingKind) : null;
   const roles = isUnit && variant === 'card' ? rolesOf(state, kind as UnitKind) : [];
   const armor = isUnit && variant === 'card' ? scoutedArmor(scouted(state)) : null;
   const counter = isUnit && variant === 'card' && counters(state, kind as UnitKind, armor);
@@ -876,7 +879,7 @@ export function BuildButton({
           data-afford={affordable ? '1' : '0'}
           data-counter={counter ? '1' : '0'}
           disabled={disabled}
-          aria-label={`${nameOf(kind)}, ${cost} credits${goodsWords(goods)}${key ? `, hotkey ${key}` : ''}${needsWords ? `, ${needsWords.toLowerCase()}` : ''}${wait ? `, affordable ${wait}` : ''}${counter && armor ? `, strong against the ${ARMOR_WORDS[armor]} you have scouted` : ''}${advice ? ', suggested next' : ''}`}
+          aria-label={`${nameOf(kind)}, ${cost} credits${goodsWords(goods)}${key ? `, hotkey ${key}` : ''}${needsWords ? `, ${needsWords.toLowerCase()}` : ''}${wait ? `, affordable ${wait}` : ''}${cityFull ? `, ${cityFull}` : ''}${counter && armor ? `, strong against the ${ARMOR_WORDS[armor]} you have scouted` : ''}${advice ? ', suggested next' : ''}`}
           aria-keyshortcuts={key}
           aria-pressed={placing === kind}
           {...tipBind}
@@ -938,6 +941,13 @@ export function BuildButton({
                 <span className="fl-build-wait" data-testid={`wait-${kind}`}>
                   {' '}
                   {wait}
+                </span>
+              )}
+              {/* Grand War: every city full, so this would be refused (cities.ts citiesFullProblem). */}
+              {cityFull && (
+                <span className="fl-build-wait" data-testid={`full-${kind}`} title={cityFull}>
+                  {' '}
+                  cities full
                 </span>
               )}
             </span>
@@ -1764,7 +1774,10 @@ function ActionButtons({ state, sel, dispatch, touch }: { state: GameState; sel:
   const list = selectionActions(state, sel);
   if (!list.length) return null;
   const first = list.findIndex(x => !x.problem && !x.spec.noKey);
+  // Why a command is closed, as visible text too: phones never show a tooltip (2026-11-29 audit).
+  const closed = list.filter(x => x.problem);
   return (
+    <>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
       {list.map(({ spec, action, problem }, i) => (
         <button
@@ -1780,6 +1793,12 @@ function ActionButtons({ state, sel, dispatch, touch }: { state: GameState; sel:
         </button>
       ))}
     </div>
+    {closed.map(({ spec, problem }) => (
+      <p key={spec.id} className="fl-grand-note" data-testid={`action-why-${spec.id}`} style={{ margin: '4px 0 0' }}>
+        {spec.label}: {problem}
+      </p>
+    ))}
+    </>
   );
 }
 
@@ -1969,13 +1988,16 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
   const ours = byTeam.get(0) ?? 0;
   const offers = state.grand?.offers?.length ?? 0;
   const dom = state.grand?.dominion;
+  const sites = sitesOf(state, 0);
+  const crew = sites.reduce((n, b) => n + b.crew, 0);
+  const districts = citiesOf(state, 0).reduce((a, c) => ({ used: a.used + districtsOf(state, c).length + sitesFor(state, c), cap: a.cap + districtCap(cityLevel(c.pop!)) }), { used: 0, cap: 0 });
   return (
     <div className="fl-d-gauge" id="fl-grand-gauge" data-testid="grand-gauge" title={`Dominion: hold ${g.dominionShare}% of the cities and towns for ${g.dominionMinutes} minutes.`}>
       <span className="fl-d-gauge-label">
         Grand War
         {dom && (
           <span className="fl-d-gauge-state" data-cut={isAlly(state, 0, dom.team) ? '0' : '1'} data-testid="grand-dominion-chip">
-            {isAlly(state, 0, dom.team) ? 'dominion' : 'enemy dominion'} {Math.max(0, Math.ceil((dom.since + g.dominionMinutes * 600 - state.tick) / 600))}m
+            {isAlly(state, 0, dom.team) ? 'dominion' : `${POWER_NAMES[dom.team]} dominion`} {Math.max(0, Math.ceil((dom.since + g.dominionMinutes * 600 - state.tick) / 600))}m
           </span>
         )}
         {offers > 0 && (
@@ -1990,6 +2012,22 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
         </span>
         <span>Need {Math.ceil((g.dominionShare * total) / 100)}</span>
       </span>
+      {/* Buildings that need workers, against what the cities may hold (cities.ts districtCap). */}
+      <span className="fl-d-goods" data-testid="grand-districts" title="Each city holds only so many buildings that need workers; Quarters grow it to the next level, which holds two more.">
+        <span>
+          Districts <span className="fl-d-goods-n">{districts.used}</span>/{districts.cap}
+        </span>
+        <span>{districts.used >= districts.cap ? 'cities full' : `${districts.cap - districts.used} free`}</span>
+      </span>
+      {/* Construction by workers (construction.ts): sites going up and the workers on them. */}
+      {constructionOn(state) && sites.length > 0 && (
+        <span className="fl-d-goods" id="fl-grand-sites" data-testid="grand-sites" title="Free workers from your cities build each site, up to four a site, oldest site first. Quarters house more workers.">
+          <span>
+            Building <span className="fl-d-goods-n">{sites.length}</span>
+          </span>
+          <span>{crew ? `${crew} workers on site` : 'no free workers'}</span>
+        </span>
+      )}
       {onOpen && (
         <button type="button" className="fl-d-btn" id="fl-grand-open" data-testid="grand-open" onClick={onOpen}>
           Cities, diplomacy, trade

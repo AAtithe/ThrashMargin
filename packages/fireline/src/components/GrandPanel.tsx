@@ -14,11 +14,13 @@
  */
 import { useState } from 'react';
 import { Button, SelectField } from '../lib/Kit';
-import { cityCounts, cityLevel, citiesOf, districtCap, districtsOf, townsHeld, townsOf } from '../sim/cities';
+import { cityCounts, cityLevel, cityName, citiesOf, districtCap, districtsOf, sitesFor, townName, townsHeld, townsOf } from '../sim/cities';
+import { buildersOf, constructionOn, siteThreatened, sitesOf } from '../sim/construction';
+import { CITY_BUILDERS } from '../sim/rules';
 import { cityHousing, dominantTeam } from '../sim/grand';
 import { diplomacyOn, diplomacyProblem, endsOf, temperOf, trustOf } from '../sim/grandDiplomacy';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../sim/grandTrade';
-import { BUILDINGS, ROUTE_COST, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
+import { BUILDINGS, CONVOY_COST, ROUTE_COST, SITE_MAX_CREW, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
 import { isAlly, sidesOf, stanceOf } from '../sim/sides';
 import type { GameAction, GameState } from '../sim/types';
 
@@ -29,12 +31,13 @@ const powerName = (o: Owner): string => SIDE_NAMES[o];
 
 const STANCE_WORDS: Record<string, string> = { w: 'At war', c: 'Ceasefire', p: 'Trade pact', a: 'Alliance' };
 
-/** "Command Yard city 214" style name for a route end or a city. */
+/** A route end or a city as the player reads it: "Capital", "City 2", "Town 3", "Ashen Combine: Capital". */
 function endName(s: GameState, id: number): string {
   const b = s.buildings.find(x => x.id === id);
-  if (b) return `${b.owner === 0 ? '' : `${powerName(b.owner)}: `}${b.kind === 'hq' ? 'Capital' : 'City'} ${id}`;
-  const t = townsOf(s).find(x => x.id === id);
-  return t ? `Town ${id}` : `Gone (${id})`;
+  const t = b ? undefined : townsOf(s).find(x => x.id === id);
+  const owner = b ? b.owner : t?.owner ?? null;
+  const name = b ? cityName(s, b) : t ? townName(s, t) : 'a lost city';
+  return owner !== null && owner !== 0 ? `${powerName(owner)}: ${name}` : name;
 }
 
 /** "1 city", "3 cities". */
@@ -66,14 +69,14 @@ export default function GrandPanel({ state: s, dispatch, onClose }: { state: Gam
             </button>
           ))}
       </div>
-      {tab === 'cities' && <CitiesTab s={s} />}
+      {tab === 'cities' && <CitiesTab s={s} dispatch={dispatch} />}
       {tab === 'diplomacy' && diplomacyOn(s) && <DiplomacyTab s={s} dispatch={dispatch} />}
       {tab === 'trade' && tradeOn(s) && <TradeTab s={s} dispatch={dispatch} />}
     </div>
   );
 }
 
-function CitiesTab({ s }: { s: GameState }) {
+function CitiesTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => boolean }) {
   const g = s.setup!.grand!;
   const { total, byTeam } = cityCounts(s);
   const ours = byTeam.get(0) ?? 0;
@@ -82,13 +85,17 @@ function CitiesTab({ s }: { s: GameState }) {
   return (
     <div className="fl-grand-body">
       <p className="fl-grand-line" data-testid="grand-dominion">
-        You hold <strong>{ours}</strong> of {total} cities and towns; dominion needs {g.dominionShare}% held for {g.dominionMinutes} minutes.
+        You and your allies hold <strong>{ours}</strong> of {total} cities and towns; dominion needs {g.dominionShare}% held for {g.dominionMinutes} minutes.
         {dom && lead !== null
           ? isAlly(s, 0, dom.team)
             ? ` Held for ${Math.floor((s.tick - dom.since) / 600)} min: ${minutesLeft(s, dom.since + g.dominionMinutes * 600)} to victory.`
             : ` The ${powerName(dom.team)} holds the share: ${minutesLeft(s, dom.since + g.dominionMinutes * 600)} until it wins.`
           : ''}
-        {g.timeLimit ? ` The war is decided on cities held in ${minutesLeft(s, g.timeLimit * 600)}.` : ''}
+        {g.timeLimit
+          ? s.tick < g.timeLimit * 600
+            ? ` At ${g.timeLimit} minutes the war is decided on cities held (then people): ${minutesLeft(s, g.timeLimit * 600)} to go.`
+            : ' Time has run out with the leaders level: the first to lead on cities, then people, wins.'
+          : ''}
       </p>
       <table className="fl-grand-table">
         <thead>
@@ -105,24 +112,26 @@ function CitiesTab({ s }: { s: GameState }) {
             const level = cityLevel(c.pop!);
             return (
               <tr key={c.id} data-testid="grand-city">
-                <th scope="row">{c.kind === 'hq' ? 'Capital' : `${BUILDINGS[c.kind].name} city`}</th>
+                <th scope="row">{cityName(s, c)}</th>
                 <td>{c.pop}</td>
                 <td>{level}</td>
                 <td>{cityHousing(s, c)}</td>
                 <td>
                   {districtsOf(s, c).length} of {districtCap(level)}
+                  {sitesFor(s, c) ? `, ${sitesFor(s, c)} going up` : ''}
                 </td>
               </tr>
             );
           })}
           {townsHeld(s, 0).map(t => (
             <tr key={t.id}>
-              <th scope="row">Town {t.id}</th>
+              <th scope="row">{townName(s, t)}</th>
               <td colSpan={4}>Militia {t.garrison ?? 0}; pays, houses 8 and claims the ground round it</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {constructionOn(s) && <SitesTable s={s} dispatch={dispatch} />}
       <p className="fl-grand-note">
         A city grows a person every 30 seconds toward the housing round it; fed Quarters raise it. Each level widens its borders and lets it hold two more
         districts. A Forward Base Truck deployed well away from every city and town founds a new one, taking six people from your largest city.
@@ -131,9 +140,57 @@ function CitiesTab({ s }: { s: GameState }) {
   );
 }
 
+/**
+ * Construction by workers (construction.ts): every site going up, how far along, who is on it, and a
+ * way to call one off. Free workers are shared among sites oldest first, so the order explains a site
+ * that is standing idle.
+ */
+function SitesTable({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => boolean }) {
+  const sites = sitesOf(s, 0);
+  const free = buildersOf(s, 0);
+  const busy = sites.reduce((n, b) => n + b.crew, 0);
+  return (
+    <>
+      <p className="fl-grand-line" data-testid="grand-sites-line">
+        Building sites: {sites.length}. Workers on them: {busy}; still free: {Math.max(0, free - busy)} (each city&apos;s {CITY_BUILDERS} builders, and workers
+        housed but crewing nothing). Each site takes up to {SITE_MAX_CREW}, oldest site first. Calling a site off refunds everything paid for it.
+      </p>
+      {sites.length > 0 && (
+        <table className="fl-grand-table">
+          <thead>
+            <tr>
+              <th scope="col">Structure</th>
+              <th scope="col">Built</th>
+              <th scope="col">Workers</th>
+              <th scope="col">
+                <span className="fl-sr">Call off</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {sites.map(b => (
+              <tr key={b.id} data-testid="grand-site">
+                <th scope="row">{BUILDINGS[b.kind].name}</th>
+                <td>{Math.floor((100 * b.work) / b.need)}%</td>
+                <td>{b.crew ? b.crew : siteThreatened(s, b) ? 'None: enemy close by' : 'None: no free workers'}</td>
+                <td>
+                  <Button size="small" tone="quiet" onClick={() => dispatch({ type: 'cancelSite', id: b.id })}>
+                    Call off
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
 function DiplomacyTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => boolean }) {
   const others = sidesOf(s).filter(o => o !== 0);
-  const offers = s.grand?.offers ?? [];
+  // An offer from a power out of the war cannot be answered (answerProblem): not shown.
+  const offers = (s.grand?.offers ?? []).filter(o => s.buildings.some(b => b.owner === o.from && b.hp > 0));
   return (
     <div className="fl-grand-body">
       {offers.length > 0 && (
@@ -203,7 +260,7 @@ function DiplomacyTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction)
 function TradeTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => boolean }) {
   const mine = [...citiesOf(s, 0).map(b => b.id), ...townsHeld(s, 0).map(t => t.id)];
   const partners = sidesOf(s).filter(o => o !== 0 && (stanceOf(s, 0, o) === 'p' || stanceOf(s, 0, o) === 'a'));
-  const ends = [...mine, ...partners.flatMap(o => citiesOf(s, o).map(b => b.id))];
+  const ends = [...mine, ...partners.flatMap(o => [...citiesOf(s, o).map(b => b.id), ...townsHeld(s, o).map(t => t.id)])];
   const [from, setFrom] = useState<number>(mine[0] ?? 0);
   const [to, setTo] = useState<number>(ends.find(e => e !== mine[0]) ?? 0);
   const why = routeProblem(s, 0, from, to);
@@ -238,7 +295,7 @@ function TradeTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => 
                 <td>{endOf(s, r.from) && endOf(s, r.to) ? tripValue(s, r).credits : 0}</td>
                 <td>{r.trips}</td>
                 <td>{r.paid}</td>
-                <td>{r.convoy ? 'On the road' : `Replaced in ${minutesLeft(s, r.wait)}`}</td>
+                <td>{r.convoy ? 'On the road' : r.wait > s.tick ? `Lost: a new one in ${minutesLeft(s, r.wait)}` : `Lost: a new one when you have ${CONVOY_COST} credits`}</td>
                 <td>
                   <Button size="small" tone="quiet" onClick={() => dispatch({ type: 'unroute', id: r.id })}>
                     Close

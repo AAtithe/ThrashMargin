@@ -233,7 +233,11 @@ function battles(ok: Ok): void {
     let fedMax = 0;
     let fuelled = 0;
     let negative = false;
-    const s = play(seed, 600 * 30, -1, st => {
+    // 2026-11-29: the most Farms it stood at once, not those left at the end: a side that builds
+    // them and then loses the battle still built them (upk-b turned on who won once the waves changed).
+    let farms = 0;
+    play(seed, 600 * 30, -1, st => {
+      farms = Math.max(farms, st.buildings.filter(b => b.owner === 1 && b.kind === 'farm').length);
       if (st.tick % UPKEEP_TICKS === 0) {
         fedMax = Math.max(fedMax, upkeepDue(st, 1).soldiers);
         fuelled = Math.max(fuelled, upkeepDue(st, 1).machines);
@@ -242,8 +246,7 @@ function battles(ok: Ok): void {
     });
     ok(!negative, `${seed}: no store goes below nought`);
     ok(fedMax > 0 && fuelled > 0, `${seed}: the computer keeps soldiers (${fedMax}) and machines (${fuelled}) in the field`);
-    const farms = s.buildings.filter(b => b.owner === 1 && b.kind === 'farm').length;
-    ok(farms >= 1, `${seed}: the computer builds Farms for its army (${farms})`);
+    ok(farms >= 1, `${seed}: the computer builds Farms for its army (${farms} at most)`);
   }
   const a = play('upk-r', 600 * 16);
   ok(hash(a) === hash(play('upk-r', 600 * 16)) && hash(a) === hash(play('upk-r', 600 * 16, 600 * 8)), 'a battle with upkeep replays byte-identically, and through a save mid-battle');

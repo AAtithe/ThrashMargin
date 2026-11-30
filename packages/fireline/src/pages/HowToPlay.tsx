@@ -22,6 +22,8 @@ import {
   CITY_FOUNDED_POP,
   CITY_FOUNDING_COST,
   CITY_GAP,
+  SITE_MAX_CREW,
+  CITY_BUILDERS,
   CITY_LEVEL_POP,
   CITY_START_POP,
   MAP_SIZE_NAMES,
@@ -467,25 +469,37 @@ export default function HowToPlay() {
               {CITY_DISTRICTS_PER_LEVEL} more districts (structures that need a crew), from {CITY_DISTRICTS_BASE + CITY_DISTRICTS_PER_LEVEL} at level 1.
             </li>
             <li>
-              <strong>Founding.</strong> A Forward Base Truck deployed at least {CITY_GAP} tiles from every city and town founds a new city of{' '}
-              {CITY_FOUNDED_POP}, taking {CITY_FOUNDING_COST} people from your largest city. A city does not pack up.
+              <strong>Construction.</strong> The Command Yard prepares a structure&apos;s materials in a quarter of its usual time; placing
+              it lays a building site, and your workers build the rest: each city&apos;s {CITY_BUILDERS} builders, and any workers housed and not
+              crewing a structure. Each
+              site takes up to {SITE_MAX_CREW}, who build it in the rest of the usual time; two take twice as long, one four times. Free workers
+              go to the oldest site first, so a long list of sites builds one at a time. Work stops while an enemy is close. The structure
+              does nothing until it stands, and a site called off from the war&apos;s panel refunds everything paid for it.
+            </li>
+            <li>
+              <strong>Founding.</strong> A Forward Base Truck deployed at least {CITY_GAP} tiles from every city and town, on your own ground or
+              nobody&apos;s, founds a new city of {CITY_FOUNDED_POP}, taking {CITY_FOUNDING_COST} people from your largest city. A city is never
+              packed up or sold.
             </li>
             <li>
               <strong>Towns.</strong> Independent towns fire on anyone near. Wear their militia down with a strong force, then infantry take
-              them. A held town pays {TOWN_INCOME * 12} credits a minute, houses {TOWN_HOUSING} workers, claims the ground round it and counts as a city.
+              them: the town&apos;s militia bar shows what is left, and the news says when it breaks. Infantry must stand right beside it. A held town pays {TOWN_INCOME * 12} credits a minute, houses {TOWN_HOUSING} workers, claims the ground round it and counts as a city.
             </li>
             <li>
               <strong>Diplomacy.</strong> Ceasefires, trade pacts and alliances last {TREATY_MINUTES.c}, {TREATY_MINUTES.p} and {TREATY_MINUTES.a}{' '}
-              minutes and must be renewed. Powers at peace never fire on each other; allies share sight and win together. Breaking a treaty early
-              costs the trust of every power. Each rival has a temperament: expansionist, mercantile or defensive.
+              minutes and must be renewed; one that runs out steps down a level, and a ceasefire that runs out is war again. You can treat only with
+              a power you have met: once your troops or buildings come near theirs. Powers at peace never fire on each other; allies share sight and
+              win together. Breaking a treaty early costs the trust of every power. Each rival has a temperament: expansionist, mercantile or
+              defensive.
             </li>
             <li>
               <strong>Trade.</strong> A route between two of your cities, or to a partner&apos;s, costs {ROUTE_COST} and runs a convoy that is
               paid on arrival; longer routes pay more a minute, and raiders hunt convoys.
             </li>
             <li>
-              <strong>Winning.</strong> Conquest, or dominion: hold a set share of all cities and towns for a set time without a break. A war
-              with a time limit is decided on cities held when it runs out.
+              <strong>Winning.</strong> Conquest, or dominion: you and your allies hold a set share of all cities and towns for a set time
+              without a break. A war with a time limit is decided, when it runs out, on cities and towns held by each power with its allies, then
+              on people; level on both, it goes on until one leads.
             </li>
           </ul>
         </Section>

@@ -34,6 +34,7 @@ import {
   DERRICK_TICKS,
   HOUSING,
   PREFAB_HOUSING,
+  SIDE_NAMES,
   SITES,
   TOWN_DAMAGE,
   TOWN_FIRE_TICKS,
@@ -50,8 +51,9 @@ import {
   type Owner,
 } from './rules';
 import { isWalkable } from './map';
+import { NO_OWNER, territoryGrid } from './territory';
 import { next, seedFromString } from './rng';
-import { allCities, centreOf, cityCounts, cityLevel, citiesOf, grandOn, nearestCity, townCentre, townsOf } from './cities';
+import { allCities, blocOf, centreOf, cityCounts, cityLevel, citiesOf, grandOn, nearestCity, ownCities, populationOf, townCentre, townName, townsOf } from './cities';
 import { isAlly, isEnemy, sidesOf } from './sides';
 import { startDiplomacy } from './grandDiplomacy';
 import type { Building, GameState, Site, Unit } from './types';
@@ -82,8 +84,21 @@ const TOWN_SALT = 'grand-towns';
 const ROT_C = -0.5;
 const ROT_S = 0.8660254037844386;
 const NUDGE = 3;
+/** A three-sided map's second try at a town's turned copies. */
+const NUDGE_WIDE = 7;
 
-function townLegal(s: GameState, x: number, y: number, placed: { x: number; y: number }[]): boolean {
+/** How far a town keeps from the yards and from other sites: the rule, and the relaxed steps tried where the rule finds no ground. */
+interface TownGaps {
+  yard: number;
+  site: number;
+}
+const GAPS: TownGaps[] = [
+  { yard: TOWN_YARD_GAP, site: TOWN_GAP },
+  { yard: 26, site: 12 },
+  { yard: 22, site: 8 },
+];
+
+function townLegal(s: GameState, x: number, y: number, placed: { x: number; y: number }[], gaps: TownGaps = GAPS[0]): boolean {
   const n = TOWN_SIZE;
   if (x < 1 || y < 1 || x + n + 1 > s.mapW || y + n + 1 > s.mapH) return false;
   for (let ty = y - 1; ty <= y + n; ty++) for (let tx = x - 1; tx <= x + n; tx++) if (!isWalkable(s.tiles[ty * s.mapW + tx] as never)) return false;
@@ -91,17 +106,17 @@ function townLegal(s: GameState, x: number, y: number, placed: { x: number; y: n
     for (let tx = Math.max(0, x - 2); tx <= Math.min(s.mapW - 1, x + n + 1); tx++) if (s.ore[ty * s.mapW + tx] > 0) return false;
   const cx = x + n / 2;
   const cy = y + n / 2;
-  for (const st of s.starts ?? []) if (len(st.x + 1.5 - cx, st.y + 1.5 - cy) < TOWN_YARD_GAP) return false;
+  for (const st of s.starts ?? []) if (len(st.x + 1.5 - cx, st.y + 1.5 - cy) < gaps.yard) return false;
   for (const site of s.sites ?? []) {
     const spec = SITES[site.kind];
-    if (len(site.x + spec.w / 2 - cx, site.y + spec.h / 2 - cy) < TOWN_GAP) return false;
+    if (len(site.x + spec.w / 2 - cx, site.y + spec.h / 2 - cy) < gaps.site) return false;
   }
   for (const p of placed) if (len(p.x + n / 2 - cx, p.y + n / 2 - cy) < TOWN_GAP) return false;
   return true;
 }
 
 /** The copies of a spot in side 0's share for every side: the map's own symmetry, as the sites use. */
-function townCopies(s: GameState, x: number, y: number, placed: { x: number; y: number }[]): { x: number; y: number }[] | null {
+function townCopies(s: GameState, x: number, y: number, placed: { x: number; y: number }[], nudge = NUDGE, gaps: TownGaps = GAPS[0]): { x: number; y: number }[] | null {
   const sides = s.starts?.length ?? 2;
   const n = TOWN_SIZE;
   const W = s.mapW;
@@ -127,11 +142,11 @@ function townCopies(s: GameState, x: number, y: number, placed: { x: number; y: 
       const bx = Math.round(mx + px - n / 2);
       const by = Math.round(my + py - n / 2);
       let found: { x: number; y: number } | null = null;
-      for (let r = 0; r <= NUDGE && !found; r++)
+      for (let r = 0; r <= nudge && !found; r++)
         for (let dy = -r; dy <= r && !found; dy++)
           for (let dx = -r; dx <= r && !found; dx++) {
             if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-            if (townLegal(s, bx + dx, by + dy, [...placed, ...out])) found = { x: bx + dx, y: by + dy };
+            if (townLegal(s, bx + dx, by + dy, [...placed, ...out], gaps)) found = { x: bx + dx, y: by + dy };
           }
       if (!found) return null;
       out.push(found);
@@ -140,7 +155,7 @@ function townCopies(s: GameState, x: number, y: number, placed: { x: number; y: 
   }
   const taken: { x: number; y: number }[] = [...placed];
   for (const p of out) {
-    if (!townLegal(s, p.x, p.y, taken)) return null;
+    if (!townLegal(s, p.x, p.y, taken, gaps)) return null;
     taken.push(p);
   }
   return out;
@@ -164,31 +179,48 @@ function placeTowns(s: GameState): void {
   };
   const yard = starts.map(st => ({ x: st.x + 1.5, y: st.y + 1.5 }));
   const reachMid = len(s.mapW / 2 - yard[0].x, s.mapH / 2 - yard[0].y);
-  const cands: { x: number; y: number }[] = [];
-  for (let y = 1; y < s.mapH - TOWN_SIZE - 1; y += 2)
-    for (let x = 1; x < s.mapW - TOWN_SIZE - 1; x += 2) {
-      const cx = x + TOWN_SIZE / 2;
-      const cy = y + TOWN_SIZE / 2;
-      const d0 = len(cx - yard[0].x, cy - yard[0].y);
-      if (d0 > reachMid || yard.some((p, i) => i > 0 && len(cx - p.x, cy - p.y) <= d0)) continue;
-      if (townLegal(s, x, y, [])) cands.push({ x, y });
-    }
+  /** Every legal spot (on a two-tile grid) in side 0's share, nearer its yard than any other, short of the middle. */
+  const candidatesFor = (gaps: TownGaps): { x: number; y: number }[] => {
+    const out: { x: number; y: number }[] = [];
+    for (let y = 1; y < s.mapH - TOWN_SIZE - 1; y += 2)
+      for (let x = 1; x < s.mapW - TOWN_SIZE - 1; x += 2) {
+        const cx = x + TOWN_SIZE / 2;
+        const cy = y + TOWN_SIZE / 2;
+        const d0 = len(cx - yard[0].x, cy - yard[0].y);
+        if (d0 > reachMid || yard.some((p, i) => i > 0 && len(cx - p.x, cy - p.y) <= d0)) continue;
+        if (townLegal(s, x, y, [], gaps)) out.push({ x, y });
+      }
+    return out;
+  };
   const placed: { x: number; y: number }[] = [];
   const towns: Site[] = [];
-  for (let i = 0; i < per && cands.length; i++) {
-    for (let tries = 0; tries < 200 && cands.length; tries++) {
+  // Every candidate is tried, in the seeded order, before giving up on a town. Where the rule's own
+  // spacing finds no ground (three-sided maps, whose yards sit closer to the middle and whose 18 sites
+  // crowd the ring between: 25 Frontier maps in 300 had no town at all), the spacing is relaxed a step
+  // at a time (GAPS), and a three-sided map's turned copies may be nudged further. A map that places
+  // every town under the rule draws exactly the same towns as before.
+  const take = (cands: { x: number; y: number }[], gaps: TownGaps, nudge: number): boolean => {
+    while (cands.length) {
       const k = Math.floor(rand() * cands.length);
       const c = cands[k];
       cands.splice(k, 1);
-      if (!townLegal(s, c.x, c.y, placed)) continue;
-      const copies = townCopies(s, c.x, c.y, placed);
+      if (!townLegal(s, c.x, c.y, placed, gaps)) continue;
+      const copies = townCopies(s, c.x, c.y, placed, nudge, gaps);
       if (!copies) continue;
       for (const p of copies) {
         placed.push(p);
         towns.push({ id: s.nextId++, kind: 'town', x: p.x, y: p.y, owner: null, capture: null, garrison: townGarrisonMax(s) });
       }
-      break;
+      return true;
     }
+    return false;
+  };
+  const strict = candidatesFor(GAPS[0]);
+  for (let i = 0; i < per; i++) {
+    if (take(strict, GAPS[0], NUDGE)) continue;
+    let done = false;
+    for (const gaps of GAPS.slice(1)) if (!done) done = take(candidatesFor(gaps), gaps, NUDGE_WIDE);
+    if (!done) break;
   }
   s.sites = [...(s.sites ?? []), ...towns];
 }
@@ -207,6 +239,10 @@ export function foundingProblem(s: GameState, owner: Owner, cx: number, cy: numb
     const c = townCentre(t);
     if (len(c.x - cx, c.y - cy) < CITY_GAP) return 'Too close to a town';
   }
+  // On your own ground or nobody's: never inside another power's borders (its Watchtowers and Depots
+  // claim ground well beyond 22 tiles of its cities).
+  const holder = territoryGrid(s)[Math.floor(cx) + Math.floor(cy) * s.mapW];
+  if (holder !== NO_OWNER && holder !== owner) return "Inside another power's borders";
   if (!donorCity(s, owner)) return `No city can spare ${CITY_FOUNDING_COST} settlers`;
   return null;
 }
@@ -222,11 +258,12 @@ function donorCity(s: GameState, owner: Owner): Building | null {
 export const canSpareSettlers = (s: GameState, owner: Owner): boolean => donorCity(s, owner) !== null;
 
 /** A truck has deployed into this Field Yard: it is a new city, and its settlers leave their old one. */
-export function foundCity(s: GameState, yard: Building): void {
-  if (!grandOn(s)) return;
+export function foundCity(s: GameState, yard: Building): Building | null {
+  if (!grandOn(s)) return null;
   const donor = donorCity(s, yard.owner);
   if (donor) donor.pop = donor.pop! - CITY_FOUNDING_COST;
   yard.pop = CITY_FOUNDED_POP;
+  return donor;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -235,7 +272,7 @@ export function foundCity(s: GameState, yard: Building): void {
 export function grandStep(s: GameState, say: Say): void {
   if (!grandOn(s) || s.winner !== null) return;
   if (s.tick % CITY_BEAT === 0) cityBeat(s, say);
-  if (s.tick % TOWN_FIRE_TICKS === 0) townsFight(s);
+  if (s.tick % TOWN_FIRE_TICKS === 0) townsFight(s, say);
   if (s.tick % DERRICK_TICKS === 0) townIncome(s);
   if (s.tick % TOWN_FIRE_TICKS === 0) dominionStep(s, say);
 }
@@ -288,7 +325,7 @@ function siegeFire(s: GameState, u: Unit): number {
 
 const hostileToTown = (s: GameState, t: Site, owner: Owner): boolean => (t.owner === null ? true : isEnemy(s, t.owner, owner));
 
-function townsFight(s: GameState): void {
+function townsFight(s: GameState, say: Say): void {
   const towns = townsOf(s);
   if (!towns.length) return;
   const max = townGarrisonMax(s);
@@ -320,6 +357,12 @@ function townsFight(s: GameState): void {
       const cap = t.owner === null ? max : Math.round(max * TOWN_HELD_SHARE);
       if (garrison < cap) garrison = Math.min(cap, garrison + TOWN_REGROW);
     }
+    // Broken: say what comes next, to whoever it concerns (the besiegers are ours, or the town is).
+    if (garrison === 0 && (t.garrison ?? 0) > 0) {
+      const ours = ground.some(u => isAlly(s, 0, u.owner) && hostileToTown(s, t, u.owner) && len(u.x - c.x, u.y - c.y) <= reach);
+      if (t.owner !== null && isAlly(s, 0, t.owner)) say(s, `The militia of ${townName(s, t)} is broken: enemy infantry beside it can now take it.`, 'bad');
+      else if (ours) say(s, `The militia of ${townName(s, t)} is broken: move infantry right beside it to take it.`, 'good');
+    }
     // Taken this tick (sites.ts set a new holder): the militia starts again from nothing for it.
     return garrison === t.garrison ? t : { ...t, garrison };
   });
@@ -329,14 +372,21 @@ function townIncome(s: GameState): void {
   for (const t of townsOf(s)) if (t.owner !== null && s.players[t.owner]) s.players[t.owner].credits += TOWN_INCOME;
 }
 
-/** The team holding the dominion share now (its lowest side), or null. */
+/**
+ * The side whose bloc (itself and its direct allies) holds the dominion share now, or null. Where more than
+ * one does (only with alliances that do not chain), the one holding most cities itself, then the lowest seat.
+ */
 export function dominantTeam(s: GameState): Owner | null {
   const g = s.setup?.grand;
   if (!g) return null;
   const { total, byTeam } = cityCounts(s);
   if (!total) return null;
-  for (const [team, n] of byTeam) if (n * 100 >= g.dominionShare * total) return team;
-  return null;
+  let best: Owner | null = null;
+  for (const o of sidesOf(s)) {
+    if ((byTeam.get(o) ?? 0) * 100 < g.dominionShare * total) continue;
+    if (best === null || ownCities(s, o) > ownCities(s, best)) best = o;
+  }
+  return best;
 }
 
 function dominionStep(s: GameState, say: Say): void {
@@ -349,34 +399,38 @@ function dominionStep(s: GameState, say: Say): void {
     dominion = null;
   } else if (!dominion || dominion.team !== team) {
     dominion = { team, since: s.tick };
-    say(s, isAlly(s, 0, team) ? `We hold ${g.dominionShare}% of the cities. Hold them ${g.dominionMinutes} minutes to win.` : `An enemy holds ${g.dominionShare}% of the cities. Break its hold within ${g.dominionMinutes} minutes.`, isAlly(s, 0, team) ? 'good' : 'bad');
+    say(s, isAlly(s, 0, team) ? `We and our allies hold ${g.dominionShare}% of the cities. Hold them ${g.dominionMinutes} minutes to win.` : `The ${SIDE_NAMES[team]} and its allies hold ${g.dominionShare}% of the cities. Break their hold within ${g.dominionMinutes} minutes, or they win.`, isAlly(s, 0, team) ? 'good' : 'bad');
   }
   if (dominion !== st.dominion) s.grand = { ...st, dominion };
   if (dominion && s.tick - dominion.since >= g.dominionMinutes * 600) {
     s.winner = isAlly(s, 0, dominion.team) ? 0 : dominion.team;
-    say(s, s.winner === 0 ? 'Victory. Our dominion over the cities is complete.' : 'Defeat. The enemy rules the cities.', s.winner === 0 ? 'good' : 'bad');
+    say(s, s.winner === 0 ? 'Victory. Our dominion over the cities is complete.' : `Defeat. The ${SIDE_NAMES[dominion.team]} rules the cities.`, s.winner === 0 ? 'good' : 'bad');
     return;
   }
   if (g.timeLimit > 0 && s.tick >= g.timeLimit * 600) {
-    // Most cities and towns; on a level count, most people in the team's cities; level on both plays on.
+    // Most cities and towns held by a side's bloc; on a level count, most people in the bloc's cities;
+    // level on both plays on, said once, until one leads.
     const { byTeam } = cityCounts(s);
-    const people = (team: Owner): number => sidesOf(s).filter(o => isAlly(s, o, team)).reduce<number>((n, o) => n + citiesOf(s, o).reduce<number>((m, c) => m + (c.pop ?? 0), 0), 0);
+    const people = (o: Owner): number => blocOf(s, o).reduce<number>((n, a) => n + populationOf(s, a), 0);
     let best: Owner | null = null;
     let bestN = -1;
     let bestP = -1;
     let level = false;
-    for (const [team, n] of [...byTeam.entries()].sort((a, b) => a[0] - b[0])) {
-      const p = people(team);
+    for (const o of sidesOf(s)) {
+      if (!s.buildings.some(b => b.owner === o && b.hp > 0)) continue;
+      const n = byTeam.get(o) ?? 0;
+      const p = people(o);
       if (n > bestN || (n === bestN && p > bestP)) {
-        best = team;
+        best = o;
         bestN = n;
         bestP = p;
         level = false;
-      } else if (n === bestN && p === bestP) level = true;
+      } else if (n === bestN && p === bestP && !isAlly(s, o, best!)) level = true;
     }
+    if (level && s.tick - g.timeLimit * 600 < TOWN_FIRE_TICKS) say(s, 'Time. The leaders are level on cities and on people: the war goes on until one of them leads.', 'info');
     if (best === null || level) return;
     s.winner = isAlly(s, 0, best) ? 0 : best;
-    say(s, s.winner === 0 ? `Time. We hold the most cities and people: ${bestN} cities. Victory.` : `Time. The enemy holds the most cities and people: ${bestN} cities. Defeat.`, s.winner === 0 ? 'good' : 'bad');
+    say(s, s.winner === 0 ? `Time. We and our allies hold the most cities: ${bestN}. Victory.` : `Time. The ${SIDE_NAMES[best]} and its allies hold the most cities: ${bestN}. Defeat.`, s.winner === 0 ? 'good' : 'bad');
   }
 }
 
@@ -391,6 +445,6 @@ export function migrateGrand(raw: unknown, s: GameState): GameState['grand'] | n
       : null;
   // The diplomacy fields are copied as they are and checked by migrateDiplomacy (grandDiplomacy.ts).
   const out: NonNullable<GameState['grand']> = { dominion };
-  for (const k of ['stance', 'ends', 'trust', 'cool', 'temper', 'offers', 'routes'] as const) if (r[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(r[k]));
+  for (const k of ['stance', 'ends', 'trust', 'cool', 'temper', 'offers', 'routes', 'met', 'builds'] as const) if (r[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(r[k]));
   return out;
 }

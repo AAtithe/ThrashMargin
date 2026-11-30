@@ -635,7 +635,22 @@ function battles(ok: Ok): void {
   ok(decided === runs.length, `every battle with both options on is decided (${decided} of ${runs.length})`);
   ok(upgraded === runs.length, `the computer upgrades in every one (${upgraded})`);
   ok(caches >= 1, `a Supply Cache goes out with a wave on the large map (${caches} battles)`);
-  ok(hardStrategic >= 1, `Hard builds an Intelligence Centre or Decoys at the Long pace (${hardStrategic} battles)`);
+  // 2026-11-29: and a battle that gives Hard the time. Once the adaptive commander's waves changed,
+  // Hard won both Long battles above before its plan's late items (15.9 and 22.6 minutes), so whether it
+  // builds them turned on who won how fast. Here no wave goes out before minute 30.
+  {
+    let h = createInitialState('r7-held', 'r7-held', { seed: 'r7-held', createdAt: 0, autopilot: true, difficulty: 'hard', setup: { ...ON, credits: 3000, map: 'random', size: 'large', pace: 'long' } });
+    h.autopilotDifficulty = 'normal';
+    while (h.winner === null && h.tick < 18000) {
+      h = processAction(h, { type: 'tick', n: 100 });
+      for (const m of h.ai) m.nextAttack = Math.max(m.nextAttack, 18000);
+      if (h.buildings.some(b => (b.kind === 'intelcentre' || b.kind === 'decoy') && b.owner === 1)) {
+        hardStrategic++;
+        break;
+      }
+    }
+  }
+  ok(hardStrategic >= 1, `Hard builds an Intelligence Centre or Decoys at the Long pace (${hardStrategic} battles, one of them held to minute 30)`);
   ok(!badCredits && !overfull, 'credits never below nought; no Bunker over-full');
 }
 

@@ -38,11 +38,11 @@ import { easeOut, paced, usePace } from '../lib/motion';
 import { clearToken, getStoredUser } from '../lib/portalAuth';
 import { processAction } from '../sim/actions';
 import { placementProblem } from '../sim/commands';
+import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
 import { abilityProblem, heroUnit, powerProblem } from '../sim/mission';
 import {
   BUILDINGS,
-  DIFFICULTIES,
   HERO_ABILITY,
   HERO_KINDS,
   MAX_QUEUE,
@@ -55,7 +55,7 @@ import {
   type UnitKind,
 } from '../sim/rules';
 import { isAlly, isEnemy, sidesOf, wonBy } from '../sim/sides';
-import { categoryOf, costFor, isStructure, lineCount, powerOf, queueCap, readyStructure, unlocked } from '../sim/state';
+import { categoryOf, costFor, difficultyLabel, isStructure, lineCount, powerOf, queueCap, readyStructure, unlocked } from '../sim/state';
 import type { GameAction, GameState } from '../sim/types';
 import { FONT, UI } from '../theme';
 import { disbandQuestion, isSupport, selectionActions } from '../game/selectionActions';
@@ -423,6 +423,7 @@ export function Battle({
           } else if (a.category === 'building' && q.length) showToast('One structure at a time');
           else if (q.length >= queueCap(s, 0, a.category)) showToast(lineCount(s, 0, a.category) > 1 ? 'Queue full' : 'Queue full: another of this building adds a production line');
           else if (a.category === 'air' && airRoom(s, 0) <= 0) showToast('Every Helipad is full: build another');
+          else if (a.category === 'building' && citiesFullProblem(s, 0, a.kind as BuildingKind)) showToast(citiesFullProblem(s, 0, a.kind as BuildingKind)!, 3200);
           else if (s.players[0].credits < costFor(s, 0, a.kind)) showToast('Insufficient funds');
         }
         if (a.type === 'research') {
@@ -721,7 +722,8 @@ export function Battle({
     const w = toWorld(sx, sy);
     const tx = Math.round(w.x - spec.w / 2);
     const ty = Math.round(w.y - spec.h / 2);
-    overlay.current.placement = { kind, tx, ty, ok: placementProblem(s, 0, kind, tx, ty, occupancy(s)) === null };
+    const why = placementProblem(s, 0, kind, tx, ty, occupancy(s));
+    overlay.current.placement = { kind, tx, ty, ok: why === null, why };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -805,7 +807,11 @@ export function Battle({
       updatePlacement(sx, sy);
       const p = ov.placement;
       if (p && p.ok && dispatch({ type: 'place', kind: p.kind, x: p.tx, y: p.ty })) setPlacing(null);
-      else sound.play('denied');
+      else {
+        sound.play('denied');
+        // Say why: a red outline alone left a player unable to tell a rule from a bug.
+        if (p?.why) showToast(p.why, 3200);
+      }
       refresh();
       return;
     }
@@ -971,6 +977,7 @@ export function Battle({
       updatePlacement(sx, sy);
       const p = overlay.current.placement;
       if (p && p.ok && dispatch({ type: 'place', kind: p.kind, x: p.tx, y: p.ty })) setPlacing(null);
+      else if (p?.why) showToast(p.why, 3200);
       return;
     }
     if (attackRef.current) {
@@ -1708,8 +1715,8 @@ export function Battle({
           <div className="fl-d-ident">
             <span className="fl-d-mark">FIRELINE</span>
             {!layout.compact && (
-              <span className="fl-d-op" title={`${s.name} · ${DIFFICULTIES[s.difficulty].label}`}>
-                {s.name} · {DIFFICULTIES[s.difficulty].label}
+              <span className="fl-d-op" title={`${s.name} · ${difficultyLabel(s)}`}>
+                {s.name} · {difficultyLabel(s)}
               </span>
             )}
           </div>
@@ -1772,7 +1779,7 @@ export function Battle({
             data-testid="menu"
           >
             <div style={{ fontSize: '0.85rem', color: UI.textSoft }}>
-              {s.name} · {DIFFICULTIES[s.difficulty].label}
+              {s.name} · {difficultyLabel(s)}
             </div>
             <SideNames state={s} />
             {/* The full row (a touch screen 1100px wide or more) already holds these. */}
@@ -1843,6 +1850,7 @@ export function Battle({
             data-testid="battlefield"
             data-placing={placing ?? ''}
             data-placement={overlay.current.placement ? (overlay.current.placement.ok ? 'ok' : 'bad') : ''}
+            data-placement-why={overlay.current.placement?.why ?? ''}
             style={{ display: 'block', cursor, touchAction: 'none' }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -2177,7 +2185,7 @@ export function Battle({
         {tourOpen && (
           <GuidedTour
             key={tourRun}
-            view={{ s, selected: [...overlay.current.selected], placing, tab, group, touch: layout.touch, buildOpen: buildOpen && !help && !ended, sheet }}
+            view={{ s, selected: [...overlay.current.selected], placing, tab, group, touch: layout.touch, buildOpen: buildOpen && !help && !ended, sheet, grandOpen }}
             onFinish={() => setTourOpen(false)}
             hidden={paused || help || menu || ended || grandOpen}
           />
@@ -2509,7 +2517,7 @@ function EndCard({ state, onLobby }: { state: GameState; onLobby: () => void }) 
       <div className="fl-d-end" role="dialog" aria-label={won ? 'Victory' : 'Defeat'} data-won={won ? '1' : '0'} data-testid="end-card" data-status={statusOf(state)}>
         <div className="fl-d-end-band">
           <p className="fl-d-end-eyebrow">
-            {state.name} · {DIFFICULTIES[state.difficulty].label}
+            {state.name} · {difficultyLabel(state)}
           </p>
           <h2 className="fl-d-end-title">{won ? 'VICTORY' : 'DEFEAT'}</h2>
           <p className="fl-d-end-sub">

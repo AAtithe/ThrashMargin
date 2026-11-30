@@ -67,6 +67,10 @@ import {
   type SkirmishSetup,
   type SupportPower,
   type UnitKind,
+  RANK_IDS,
+  RANKS,
+  rankTiming,
+  type Rank,
 } from './rules';
 import { frontDir, inwardDiagonal, isAlly, normaliseTeams, sidesOf, startOf, teamsFor } from './sides';
 import type { AiMemory, AiMode, Building, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
@@ -76,6 +80,7 @@ import { migrateSites, placeSites, relaysOf } from './sites';
 import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
+import { constructionOn, migrateConstruction, prepTicks } from './construction';
 import { HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
@@ -135,6 +140,8 @@ export function normaliseGrand(raw: unknown): GrandOptions | null {
     dominionShare: int(r.dominionShare, 51, 100, base.dominionShare),
     dominionMinutes: int(r.dominionMinutes, 1, 120, base.dominionMinutes),
     timeLimit: int(r.timeLimit, 0, 1440, base.timeLimit),
+    // Absent (a war saved before construction by workers): off, so that war keeps placing structures whole.
+    construction: r.construction === undefined ? false : typeof r.construction === 'boolean' ? r.construction : base.construction,
   };
 }
 
@@ -220,9 +227,11 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // High tiers (2026-11-28; hightiers.ts): on only when exactly true, and only with advanced tech.
   // Absent reads as off whatever the base, so every older setup plays exactly as before.
   const highTiers = tech === 'advanced' && r.highTiers === true;
+  // Difficulty levels (2026-11-29): one of RANK_IDS, else the base's (null: the difficulty alone).
+  const rank: Rank | null = RANK_IDS.includes(r.rank as Rank) ? (r.rank as Rank) : (base.rank ?? null);
   // The era tree (2026-11-29; eras.ts): on only when exactly true, with advanced tech and development lines.
   const eras = tech === 'advanced' && research === 'lines' && r.eras === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, eras, ...(grand ? { grand } : {}) };
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -232,7 +241,27 @@ export const researchModeOf = (s: GameState): ResearchMode =>
 /** The pace in force. A mission, a battle without a setup and a save without the field: 'quick'. */
 export const paceOf = (s: GameState): GamePace => (!s.mission && s.setup ? s.setup.pace ?? 'quick' : 'quick');
 /** The difficulty's numbers for this battle (difficultyForPace with paceOf). */
-export const difficultyFor = (s: GameState, diff: Difficulty): DifficultySpec => difficultyForPace(diff, paceOf(s));
+export const difficultyFor = (s: GameState, diff: Difficulty, owner: Owner = 1): DifficultySpec =>
+  // A rank's timing is the computer's alone (side 0 is the player, or the ladder's reference side).
+  owner === 0 ? difficultyForPace(diff, paceOf(s)) : rankTiming(difficultyForPace(diff, paceOf(s)), rankOf(s));
+
+/** Difficulty levels (2026-11-29): the battle's rank, or null (a mission, a planet battle, or a setup without one). */
+export const rankOf = (s: GameState): Rank | null => (!s.mission && !s.planet && s.setup?.rank ? s.setup.rank : null);
+/** The name of the battle's difficulty: its rank's (Cadet to Marshal), else the difficulty's label. */
+export const difficultyLabel = (s: GameState): string => {
+  const r = rankOf(s);
+  return r ? RANKS[r].name : DIFFICULTIES[s.difficulty].label;
+};
+/** What a computer side's refineries pay: its rank's income, else its difficulty's (as before ranks). */
+export const computerIncome = (s: GameState): number => {
+  const r = rankOf(s);
+  return r ? RANKS[r].income : DIFFICULTIES[s.difficulty].income;
+};
+/** A computer side's build speed multiple: its rank's, else 1. Side 0 is the player and never takes it. */
+export const rankBuildRate = (s: GameState, owner: Owner): number => {
+  const r = rankOf(s);
+  return r && owner !== 0 ? RANKS[r].buildRate : 1;
+};
 /** True when the commander uses paced research: development lines and a paced pace. */
 export const pacedResearch = (s: GameState): boolean => researchModeOf(s) === 'lines' && GAME_PACES[paceOf(s)].paced;
 
@@ -372,8 +401,12 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
           : generateSkirmishMap(rngSeed, mapType, setup.ore)
       : generateMap(rngSeed);
   const credits = setup ? setup.credits : START_CREDITS;
-  const difficulty = opts.difficulty && opts.difficulty in DIFFICULTIES ? opts.difficulty : DEFAULT_DIFFICULTY;
-  const d = setup ? difficultyForPace(difficulty, setup.pace) : DIFFICULTIES[difficulty];
+  // Difficulty levels (2026-11-29): a rank sets the commander's play, its handicap or bonus and its timing.
+  const rank = setup?.rank ?? null;
+  const difficulty = rank ? RANKS[rank].play : opts.difficulty && opts.difficulty in DIFFICULTIES ? opts.difficulty : DEFAULT_DIFFICULTY;
+  const d = setup ? rankTiming(difficultyForPace(difficulty, setup.pace), rank) : DIFFICULTIES[difficulty];
+  // A rank's starting credits go to the computer sides only (side 0 is the player).
+  const rankCredits = (o: Owner, c: number): number => (rank && o !== 0 && RANKS[rank].startCredits !== 1 ? Math.round((c * RANKS[rank].startCredits) / 100) * 100 : c);
   const teams = setup && n > 2 ? (opts.teams !== undefined ? normaliseTeams(opts.teams, n) : teamsFor(n, setup.mode)) : [0, 1];
 
   const s: GameState = {
@@ -394,8 +427,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     buildings: [],
     players:
       n > 2
-        ? sideList(n).map(o => newPlayer(o, startCredits(credits, o, teams), setup?.factions?.[o]))
-        : [newPlayer(0, credits, setup?.factions?.[0]), newPlayer(1, credits, setup?.factions?.[1])],
+        ? sideList(n).map(o => newPlayer(o, rankCredits(o, startCredits(credits, o, teams)), setup?.factions?.[o]))
+        : [newPlayer(0, credits, setup?.factions?.[0]), newPlayer(1, rankCredits(1, credits), setup?.factions?.[1])],
     teams,
     projectiles: [],
     effects: [],
@@ -659,9 +692,11 @@ export function hasBuilding(s: GameState, owner: Owner, kind: BuildingKind): boo
   return s.buildings.some(b => b.owner === owner && b.kind === kind);
 }
 
+/** Structures of a kind standing or, in a Grand War with construction, going up (construction.ts sites). */
 export function countBuildings(s: GameState, owner: Owner, kind: BuildingKind): number {
   let n = 0;
   for (const b of s.buildings) if (b.owner === owner && b.kind === kind) n++;
+  for (const b of s.grand?.builds ?? []) if (b.owner === owner && b.kind === kind) n++;
   return n;
 }
 
@@ -727,6 +762,8 @@ export function buildTicksFor(s: GameState, owner: Owner, kind: BuildingKind | U
   // round6:B begin. Heroes in free play: a skirmish hero's training time (B's constant); a mission never trains one.
   if (heroesOn(s) && kind in UNITS && UNITS[kind as UnitKind].hero) return HERO_RECRUIT_TICKS[kind as HeroKind];
   // round6:B end.
+  // Grand War, construction by workers: the Command Yard prepares only the materials; the rest is built on site.
+  if (kind in BUILDINGS && constructionOn(s)) return prepTicks(kindSpec(s, owner, kind).buildTicks);
   return kindSpec(s, owner, kind).buildTicks;
 }
 
@@ -977,6 +1014,7 @@ export function migrateState(raw: unknown): GameState | null {
       out.grand = g;
       migrateDiplomacy(out);
       migrateTrade(out);
+      migrateConstruction(out);
     } else delete out.grand;
   }
   for (const b of out.buildings) {

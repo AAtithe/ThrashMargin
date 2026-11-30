@@ -98,6 +98,7 @@ import { sections as continentalSections } from './drive-continental';
 import { sections as grandSections } from './drive-grand';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
+import { sections as ranksSections } from './drive-ranks';
 import { sections as erasSections } from './drive-eras';
 // round6:D. Formations and squads: its import (scripts/drive-formations.ts) goes on the line below.
 import { sections as formationsSections } from './drive-formations';
@@ -174,6 +175,7 @@ const DEEP_SECTIONS = new Set([
   'Variety: whole computer battles',
   'Eras: whole computer battles',
   'High tiers: whole computer battles',
+  'High tiers: the late game in a held battle',
   'Bigger battles: whole battles of three and four sides',
   'Larger maps: whole battles',
   'Size: quick is today',
@@ -2977,6 +2979,7 @@ if (!CAMPAIGN_ONLY) {
     ...grandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // The era tree (2026-11-29): eras, the economy tree and the paths, from scripts/drive-eras.ts.
     ...erasSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
   ];

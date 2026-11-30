@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
+import { LATE_HEAVY, LATE_TECH, lateGame, setLateGameOverride } from '../src/sim/aiTiers';
 import { launchAircraft } from '../src/sim/air';
 import { canAttack, canQueue } from '../src/sim/commands';
 import { designateMul, isDismounted } from '../src/sim/hightiers';
@@ -28,6 +29,8 @@ import {
   MELTDOWN_RADIUS,
   SPIN_MAX,
   STRATOS_MAX,
+  TIER4_AI_TICKS,
+  applyPace,
   UNITS,
   VEHICLE_MENU,
   type BuildingKind,
@@ -399,6 +402,51 @@ function commander(ok: Ok): void {
   }
 }
 
+/**
+ * The late game (2026-11-29, aiTiers.ts lateGame): when it applies, and that a crowded base still
+ * raises its tier structures. Before, a finished Prototype Works found no room in the twelve tiles
+ * round the yard and was cancelled and queued again every 25 seconds from minute 20 on.
+ */
+function lateGameRules(ok: Ok): void {
+  const s = fresh({ ...ON }, 'tiers-late', true, 'normal');
+  s.tick = TIER4_AI_TICKS - 1;
+  ok(!lateGame(s, 1), 'the late game: not before tier four\'s time');
+  s.tick = TIER4_AI_TICKS;
+  ok(lateGame(s, 1) && lateGame(s, 0), 'the late game: from tier four\'s time, Normal, both seats');
+  const easy = fresh({ ...ON }, 'tiers-late', true, 'easy');
+  easy.tick = TIER4_AI_TICKS;
+  ok(!lateGame(easy, 1), 'the late game: never on Easy');
+  const off = fresh({ ...ON, highTiers: false }, 'tiers-late', true, 'normal');
+  off.tick = TIER4_AI_TICKS;
+  ok(!lateGame(off, 1), 'the late game: never without high tiers');
+  setLateGameOverride(1, false);
+  try {
+    ok(!lateGame(s, 1) && lateGame(s, 0), 'the late game: the ladder can force one side off');
+  } finally {
+    setLateGameOverride(1, null);
+  }
+  ok(LATE_HEAVY.every(([k]) => UNITS[k].category === 'vehicle'), 'the late game: its heavy kinds are vehicles');
+  ok(LATE_TECH.includes('protoworks') && LATE_TECH.includes('battlecommand') && LATE_TECH.includes('reactor'), 'the late game: it pays for the tier structures first');
+}
+
+/** A held Normal mirror (no wave before minute 30): both sides climb to the heavy vehicles. */
+function lateGameBattle(ok: Ok): void {
+  let s = fresh(applyPace({ ...DEFAULT_SETUP, map: 'random' }, 'long'), 'hold-a', true, 'normal');
+  s.autopilotDifficulty = 'normal';
+  const HOLD = 18000;
+  const seen: Set<string>[] = [new Set(), new Set()];
+  while (s.winner === null && s.tick < 21000) {
+    s = tick(s, 50);
+    if (s.tick < HOLD) for (const m of s.ai) m.nextAttack = Math.max(m.nextAttack, HOLD);
+    for (const b of s.buildings) if (b.owner < 2) seen[b.owner].add(b.kind);
+    for (const u of s.units) if (u.owner < 2) seen[u.owner].add(u.kind);
+  }
+  for (const o of [0, 1]) {
+    ok(seen[o].has('protoworks') && seen[o].has('battlecommand'), `held battle, side ${o}: the Prototype Works and Battlefield Command stand by minute 35`);
+    ok(LATE_HEAVY.some(([k]) => seen[o].has(k)), `held battle, side ${o}: heavy vehicles by minute 35 (${LATE_HEAVY.filter(([k]) => seen[o].has(k)).map(([k]) => k).join(', ') || 'none'})`);
+  }
+}
+
 /** Whole computer battles with high tiers on: they finish, and replay byte-identically. */
 function battles(ok: Ok): void {
   const run = (seed: string): GameState => {
@@ -445,6 +493,8 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['High tiers: the Vanguard trains Elite', promotionVanguard],
   ['High tiers: Sea Commandos and Shadow Bombers are stealthy', stealthy],
   ['High tiers: the commander climbs', commander],
+  ['High tiers: the late game', lateGameRules],
+  ['High tiers: the late game in a held battle', lateGameBattle],
   ['High tiers: whole computer battles', battles],
   ['High tiers: purity', purity],
 ];

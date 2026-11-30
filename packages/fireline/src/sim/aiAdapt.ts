@@ -20,12 +20,14 @@
  * its input unchanged, and the battle plays byte-identically to the commander before round 7.
  */
 import { BUILDINGS, DAMAGE_VS, UNITS, type Armor, type Difficulty, type Owner, type UnitKind, type WeaponKind } from './rules';
-import { alarm, setupOf, teamVisibility, techAllowed, unlocked } from './state';
-import { isEnemy, startOf } from './sides';
+import { alarm, oreLeft, setupOf, teamVisibility, techAllowed, unlocked } from './state';
+import { isAlly, isEnemy, startOf } from './sides';
+import { armyValue, enemyArmyValue, teamArmyValue } from './aiStrength';
 import { seenBy } from './sites';
 import { buildingCentre, dist, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { buildingSpecOf, unitSpecOf } from './specs';
 import { openingMix, openingOf } from './aiOpening';
+import { next, seedFromString } from './rng';
 import type { AdaptMemory, AdaptPlan, AdaptSighting, AdaptSite, GameState, Unit } from './types';
 
 // ---- Numbers ---------------------------------------------------------------------------------
@@ -159,7 +161,7 @@ function tuningOf(s: GameState, owner: Owner): AdaptTuning {
 }
 
 function blank(): AdaptMemory {
-  return { at: -ADAPT_SAMPLE, seen: [], sites: [], lean: ADAPT_CLASSES.map(() => 0), plan: 'direct', planAt: 0, flank: null, breaks: [], phase: 0, waveAt: [0, 0], told: '' };
+  return { at: -ADAPT_SAMPLE, seen: [], sites: [], lean: ADAPT_CLASSES.map(() => 0), plan: 'direct', planAt: 0, flank: null, breaks: [], phase: 0, waveAt: [0, 0], told: '', lane: null, lanes: [], laneAim: null };
 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -188,7 +190,10 @@ function memoryOf(s: GameState, owner: Owner): AdaptMemory {
     Array.isArray(m.waveAt) &&
     m.waveAt.length === 2 &&
     m.waveAt.every(num) &&
-    typeof m.told === 'string';
+    typeof m.told === 'string' &&
+    (m.lane === undefined || m.lane === null || (Array.isArray(m.lane) && (m.lane.length === 4 || m.lane.length === 5) && m.lane.every(num))) &&
+    (m.lanes === undefined || (Array.isArray(m.lanes) && m.lanes.length <= 4 && m.lanes.every(v => v === -1 || v === 0 || v === 1))) &&
+    (m.laneAim === undefined || m.laneAim === null || (Array.isArray(m.laneAim) && m.laneAim.length === 3 && m.laneAim.every(num)));
   if (sound) return m as AdaptMemory;
   const fresh = blank();
   s.ai[owner].adapt = fresh;
@@ -563,7 +568,8 @@ export function adaptShare(s: GameState, owner: Owner, a: UnitKind, b: UnitKind,
 export function adaptStage(s: GameState, owner: Owner, stage: { x: number; y: number }, home: { x: number; y: number }, enemyHome: { x: number; y: number }): { x: number; y: number } {
   if (!adaptiveOn(s, owner) || !parts.plans) return stage;
   const mem = memoryOf(s, owner);
-  if (mem.plan !== 'flank' && mem.plan !== 'raid') return stage;
+  // 2026-11-29: with no flank or raid in hand, each wave chooses its own lane (laneStage).
+  if (mem.plan !== 'flank' && mem.plan !== 'raid') return laneStage(s, owner, mem, stage, home, enemyHome);
   if (mem.flank) return { x: mem.flank[0], y: mem.flank[1] };
   const at = flankPoint(s, owner, mem, stage, home, enemyHome);
   if (!at) {
@@ -573,6 +579,211 @@ export function adaptStage(s: GameState, owner: Owner, stage: { x: number; y: nu
   }
   put(s, owner, { flank: [at.x, at.y] });
   return at;
+}
+
+// ---- Approach lanes (2026-11-29) ---------------------------------------------------------------
+//
+// Before this, every wave gathered at one staging point on the straight line between the bases and
+// came the same way, on a clock, unless two waves had already been broken in one place and a plan
+// held for minutes had turned to a flank. A player learned the road and the minute and built for
+// them. Now, whenever the plan is not a flank or a raid, each wave chooses one of three lanes (the
+// direct one, or a staging point off either side, as flankPoint finds them) by what it would meet:
+// the worth of the enemy defences that cover the lane's way in, a heavy cost for a lane where one of
+// its recent waves was broken, and a small seeded draw so two equal lanes do not always go the same
+// way. A flank lane carries a cost of its own (it is longer), so a wave leaves the direct line only
+// for a reason: more than a turret's worth of extra defence on it, or a break. One broken wave is
+// enough to move the next. The draw comes from the seed text, the side and the wave number, never
+// the battle's own stream.
+//
+// Measured (Long pace, random maps, Normal, 150 seeds each seat, adaptive against fixed): the first
+// version, which also added a cost for repeating the last lane, a cost of 150 for a flank and a draw
+// of up to 700, flanked for no reason and lost ground (46.0%, against 50.7% before lanes). These
+// numbers brought it back to even (49.7%); the varied timing alone measured 50.7%.
+
+const LANE_SALT = 0x4c414e45; // "LANE"
+const TIMING_SALT = 0x54494d45; // "TIME"
+/** Credits' worth added to a lane for each recent break near its way in. */
+export const LANE_BREAK_COST = 1800;
+/** Ticks between two looks at the lane for a wave not yet formed (half a minute). */
+const LANE_RETHINK = 300;
+/** A flank lane is longer: it must save more than this much defence (about a turret and a half) to be taken. */
+export const LANE_SIDE_COST = 900;
+/** The seeded draw: up to this many credits added to each lane. */
+const LANE_NOISE = 150;
+/** How close (tiles, beyond its weapon's reach) a defence must stand to a lane's way in to cover it. */
+const LANE_COVER = 3;
+/** How close a break must lie to a lane's way in to count against it. */
+const LANE_BREAK_NEAR = 10;
+/** The time between waves varies by up to this share either way (the average is unchanged). */
+export const TIMING_JITTER = 0.2;
+
+/** A seeded number in [0, 1) for this side and wave: the same battle always draws the same. */
+function waveDraw(s: GameState, owner: Owner, wave: number, salt: number): number {
+  const seed = (seedFromString(s.seedText) ^ salt ^ Math.imul(owner + 1, 0x9e3779b1) ^ Math.imul(wave + 1, 0x85ebca6b)) | 0;
+  return next(next(seed).seed).value;
+}
+
+/** Distance from p to the segment a..b. */
+function toSegment(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = dx * dx + dy * dy;
+  const k = len > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
+  return dist(p.x, p.y, a.x + dx * k, a.y + dy * k);
+}
+
+/** One side's off-line staging point (k 1 or -1), or null where there is no open, reachable ground. */
+function sidePoint(
+  s: GameState,
+  k: number,
+  home: { x: number; y: number },
+  enemyHome: { x: number; y: number },
+  occ: Int32Array,
+  reach: Uint8Array,
+): { x: number; y: number } | null {
+  const d = dist(home.x, home.y, enemyHome.x, enemyHome.y) || 1;
+  const ux = (enemyHome.x - home.x) / d;
+  const uy = (enemyHome.y - home.y) / d;
+  const mid = { x: home.x + ux * d * 0.42, y: home.y + uy * d * 0.42 };
+  const off = Math.max(8, Math.min(18, d * 0.3));
+  const spot = clearGround(s, occ, { x: mid.x - uy * off * k, y: mid.y + ux * off * k });
+  return spot && reach[tileAt(s, Math.floor(spot.x), Math.floor(spot.y))] ? spot : null;
+}
+
+/** The worth of enemy defences whose reach (plus LANE_COVER) touches the segment a..b, or the point a when b is absent. */
+function coverOf(s: GameState, owner: Owner, a: { x: number; y: number }, b: { x: number; y: number } = a): number {
+  let cost = 0;
+  for (const d of s.buildings) {
+    if (d.hp <= 0 || !isEnemy(s, owner, d.owner) || !isDefence(d.kind)) continue;
+    const spec = buildingSpecOf(s, d);
+    const reachOf = (spec as { weapon?: { range: number } }).weapon?.range ?? 5;
+    if (toSegment(buildingCentre(d), a, b) <= reachOf + LANE_COVER) cost += spec.cost;
+  }
+  return cost;
+}
+
+/** Credits of cover that weigh as much as a tile of walking, when a lane picks what to hit. */
+const AIM_COVER_PER_TILE = 60;
+
+/**
+ * What a wave coming from `from` would go for: the enemy structure (not a defence, not a wall) that is
+ * nearest once the defences covering it are counted as extra distance. Lanes converge on the enemy
+ * base, so scoring every lane against the enemy yard made every lane meet the same turrets: a wave
+ * off to one side aims at the side of the base the turrets do not cover. Null with nothing to hit.
+ */
+export function laneAim(s: GameState, owner: Owner, from: { x: number; y: number }): { x: number; y: number; id: number } | null {
+  let best: { x: number; y: number; id: number } | null = null;
+  let bestScore = Infinity;
+  for (const b of s.buildings) {
+    if (b.hp <= 0 || !isEnemy(s, owner, b.owner) || isDefence(b.kind) || (BUILDINGS as Record<string, { wall?: true }>)[b.kind]?.wall) continue;
+    const c = buildingCentre(b);
+    const score = dist(from.x, from.y, c.x, c.y) + coverOf(s, owner, c) / AIM_COVER_PER_TILE;
+    if (score < bestScore || (score === bestScore && best && b.id < best.id)) {
+      bestScore = score;
+      best = { x: c.x, y: c.y, id: b.id };
+    }
+  }
+  return best;
+}
+
+/** What a lane would cost the wave: the defences covering its way in (from its staging point to `to`), its recent breaks, the draw. */
+export function laneCost(
+  s: GameState,
+  owner: Owner,
+  mem: AdaptMemory,
+  lane: number,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  draw: number,
+): number {
+  let cost = (lane === 0 ? 0 : LANE_SIDE_COST) + coverOf(s, owner, from, to);
+  for (const br of mem.breaks) {
+    if (s.tick - br[2] > BREAK_MEMORY) continue;
+    if (toSegment({ x: br[0], y: br[1] }, from, to) <= LANE_BREAK_NEAR) cost += LANE_BREAK_COST;
+  }
+  return cost + draw * LANE_NOISE;
+}
+
+/** The staging point of the lane chosen for the wave now forming (chosen once per wave, then kept). */
+function laneStage(
+  s: GameState,
+  owner: Owner,
+  mem: AdaptMemory,
+  stage: { x: number; y: number },
+  home: { x: number; y: number },
+  enemyHome: { x: number; y: number },
+): { x: number; y: number } {
+  const ai = s.ai[owner];
+  if (ai.wavePhase === 2) return mem.lane ? { x: mem.lane[2], y: mem.lane[3] } : stage;
+  // The wave this serves: the next one while none is forming, the one gathering otherwise.
+  const serves = ai.wavePhase === 0 ? ai.wave + 1 : ai.wave;
+  // Kept while the wave gathers; until it forms, looked at again every LANE_RETHINK ticks, since the
+  // next wave may be minutes away and the defences it would meet are still being built.
+  const kept = mem.lane && mem.lane[0] === serves && (ai.wavePhase === 1 || s.tick - (mem.lane[4] ?? s.tick) < LANE_RETHINK);
+  if (kept) return mem.lane![1] === 0 ? stage : { x: mem.lane![2], y: mem.lane![3] };
+  const again = !!mem.lane && mem.lane[0] === serves;
+  const occ = occupancy(s);
+  const reach = walkFrom(s, occ, stage);
+  const options: { lane: number; at: { x: number; y: number } }[] = [{ lane: 0, at: stage }];
+  for (const k of [1, -1]) {
+    const at = sidePoint(s, k, home, enemyHome, occ, reach);
+    if (at) options.push({ lane: k, at });
+  }
+  let best = options[0];
+  let bestAim: { x: number; y: number; id: number } | null = null;
+  let bestCost = Infinity;
+  for (const o of options) {
+    const aim = laneAim(s, owner, o.at);
+    const c = laneCost(s, owner, mem, o.lane, o.at, aim ?? enemyHome, waveDraw(s, owner, serves * 3 + o.lane + 1, LANE_SALT));
+    if (c < bestCost) {
+      bestCost = c;
+      best = o;
+      bestAim = aim;
+    }
+  }
+  // A second look for the same wave replaces its entry in the history rather than adding one.
+  const history = again ? (mem.lanes ?? []).slice(0, -1) : mem.lanes ?? [];
+  const lanes = [...history, best.lane].slice(-4);
+  const prev = history.length ? history[history.length - 1] : 0;
+  // A flank lane goes for what it was chosen to hit; the direct lane keeps the ordinary choice.
+  const laneAimAt: [number, number, number] | null = best.lane !== 0 && bestAim ? [bestAim.x, bestAim.y, bestAim.id] : null;
+  const after = put(s, owner, { lane: [serves, best.lane, best.at.x, best.at.y, s.tick], lanes, laneAim: laneAimAt });
+  if (best.lane !== prev && !(again && mem.lane![1] === best.lane)) tellLane(s, owner, after, best.at);
+  return best.lane === 0 ? stage : best.at;
+}
+
+/**
+ * The time to the next wave: the difficulty's interval, varied by up to TIMING_JITTER either way by a
+ * seeded draw per wave, so the waves stop arriving on a clock. Off: the interval unchanged.
+ */
+export function adaptInterval(s: GameState, owner: Owner, interval: number): number {
+  if (!adaptiveOn(s, owner) || !parts.plans) return interval;
+  const draw = waveDraw(s, owner, s.ai[owner].wave, TIMING_SALT);
+  return Math.round(interval * (1 + TIMING_JITTER * (2 * draw - 1)));
+}
+
+const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+
+/**
+ * One line in side 0's log when this commander moves its line of attack after one of its waves was
+ * broken, naming the direction only when side 0 can see where the next wave is gathering. Never more
+ * often than TELL_GAP, and only for an enemy of side 0.
+ */
+function tellLane(s: GameState, owner: Owner, mem: AdaptMemory, at: { x: number; y: number }): void {
+  if (owner === 0 || !isEnemy(s, 0, owner)) return;
+  if (!mem.breaks.some(b => s.tick - b[2] <= BREAK_MEMORY)) return;
+  if (s.tick - (s.alarms[`adaptlane${owner}`] ?? -Infinity) < TELL_GAP) return;
+  const base = startOf(s, 0);
+  const tx = Math.floor(at.x);
+  const ty = Math.floor(at.y);
+  const seen = onMap(s, tx, ty) && teamVisibility(s, 0)[tileAt(s, tx, ty)] === 1;
+  let text = 'The enemy is changing its line of attack after its last wave was broken.';
+  if (seen && base) {
+    const a = Math.atan2(at.y - base.y, at.x - base.x);
+    const dir = COMPASS[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
+    text = `The enemy is shifting its attack to come at you from the ${dir}.`;
+  }
+  alarm(s, `adaptlane${owner}`, text, TELL_GAP, 'info');
 }
 
 function flankPoint(
@@ -662,7 +873,14 @@ function walkFrom(s: GameState, occ: Int32Array, p: { x: number; y: number }): U
 export function adaptTarget(s: GameState, owner: Owner, fallback: { x: number; y: number }, from: { x: number; y: number }): { x: number; y: number } {
   if (!adaptiveOn(s, owner) || !parts.plans) return fallback;
   const mem = memoryOf(s, owner);
-  if (mem.plan !== 'raid' && mem.plan !== 'expand') return fallback;
+  if (mem.plan !== 'raid' && mem.plan !== 'expand') {
+    // 2026-11-29: a wave sent down a flank lane goes for the structure that lane was chosen to hit,
+    // while it stands; then the ordinary choice.
+    const aim = mem.laneAim;
+    const ai = s.ai[owner];
+    if (aim && mem.lane && mem.lane[1] !== 0 && mem.lane[0] === ai.wave && s.buildings.some(b => b.id === aim[2] && b.hp > 0)) return { x: aim[0], y: aim[1] };
+    return fallback;
+  }
   const list = mem.plan === 'expand' ? summarise(s, owner, mem).expansions : mem.sites.filter(r => r.k === 'refinery' || r.k === 'fieldyard');
   let best: { x: number; y: number } | null = null;
   let bestD = Infinity;
@@ -682,6 +900,53 @@ export function adaptWaveSize(s: GameState, owner: Owner, size: number, cap: num
   const mem = memoryOf(s, owner);
   if (mem.plan !== 'siege') return size;
   return Math.min(cap + tuningOf(s, owner).siegeWave, size + tuningOf(s, owner).siegeWave);
+}
+
+// ---- The siege mass (2026-11-29) ----------------------------------------------------------------
+//
+// Against the fortified road (aiOpening.ts) the siege plan was recognised from minute nine, but all it
+// did was add two or four units to a wave, so waves still went into twenty defences one at a time and
+// broke. Now, while the plan is a siege, a wave waits until the army is worth SIEGE_RATIO times the
+// enemy's army plus SIEGE_DEFENCE_WEIGHT of its defences, for at most SIEGE_PATIENCE intervals past
+// due (then it goes as before, so a siege never stalls the battle). The enemy's defences are read
+// from the memory (what it has seen), its army as the commander's other weighing reads it.
+
+export const SIEGE_RATIO = 1.3;
+export const SIEGE_DEFENCE_WEIGHT = 0.6;
+export const SIEGE_PATIENCE = 2;
+
+/** The worth of the defences it remembers belonging to `target`'s team (or every enemy's when null). */
+function defenceWorth(s: GameState, owner: Owner, mem: AdaptMemory, target: Owner | null): number {
+  let v = 0;
+  for (const r of mem.sites) {
+    if (!isDefence(r.k)) continue;
+    if (target !== null && r.o !== target && !isAlly(s, target, r.o as Owner)) continue;
+    v += (BUILDINGS as Record<string, { cost: number }>)[r.k]?.cost ?? 0;
+  }
+  return v;
+}
+
+/** True while a siege wave should keep massing (ai.ts, beside the wave's other holds). Off: false. */
+export function adaptSiegeHold(s: GameState, owner: Owner, target: Owner | null, waited: number, interval: number): boolean {
+  if (!adaptiveOn(s, owner) || !parts.plans) return false;
+  const mem = memoryOf(s, owner);
+  if (mem.plan !== 'siege' || waited >= SIEGE_PATIENCE * interval) return false;
+  const foe = target === null ? enemyArmyValue(s, owner) : teamArmyValue(s, target);
+  return armyValue(s, owner) < SIEGE_RATIO * (foe + SIEGE_DEFENCE_WEIGHT * defenceWorth(s, owner, mem, target));
+}
+
+/**
+ * Out-growing a turtle (2026-11-29): an enemy behind a ring of defences gives the map away, so while
+ * the plan is a siege the commander takes SIEGE_REFINERIES more refineries and a War Factory more to
+ * spend them (ai.ts nextStructure), not held back as extras. Off, or any other plan: 0.
+ */
+export const SIEGE_REFINERIES = 2;
+export function adaptGreed(s: GameState, owner: Owner): number {
+  if (!adaptiveOn(s, owner) || !parts.plans) return 0;
+  // Never on a mined-out map: a refinery there earns nothing, and saving for one starved the army
+  // (drive-structures r7-b stood at 100 minutes, both sides holding their credits).
+  if (oreLeft(s) <= 0) return 0;
+  return memoryOf(s, owner).plan === 'siege' ? SIEGE_REFINERIES : 0;
 }
 
 /**

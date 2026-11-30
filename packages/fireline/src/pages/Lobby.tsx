@@ -23,6 +23,11 @@ import {
   BUILDINGS,
   DEFAULT_DIFFICULTY,
   DIFFICULTIES,
+  RANKS,
+  RANK_IDS,
+  RANK_OF,
+  rankTiming,
+  type Rank,
   FACTION_NAMES,
   GAME_PACES,
   GENERAL_FACTION,
@@ -105,20 +110,21 @@ export default function Lobby() {
     const el = newBattleRef.current;
     if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' });
   }, [setupStep]);
-  const [level, setLevel] = useState<Difficulty>(DEFAULT_DIFFICULTY);
-  // The enemy-commander cards' meters, each against the largest of the three at this setup.
+  // Difficulty levels (2026-11-29): one of eight ranks, Sergeant (Normal) by default.
+  const [level, setLevel] = useState<Rank>(RANK_OF[DEFAULT_DIFFICULTY]);
+  // The enemy-commander cards' meters, each against the largest of the eight at this setup.
   const threats = (() => {
-    const rows = (Object.keys(DIFFICULTIES) as Difficulty[]).map(d => ({ d, spec: scaledForSetup(setup, difficultyForPace(d, setup.pace)) }));
-    const cap = Math.max(...rows.map(r => r.spec.waveCap), 1);
-    const fastest = Math.max(...rows.map(r => 1 / Math.max(1, r.spec.attackInterval)));
-    const baseOf = (sp: (typeof rows)[number]['spec']) => sp.refineries + sp.factories + sp.turrets;
-    const most = Math.max(...rows.map(r => baseOf(r.spec)), 1);
-    return rows.map(({ d, spec }) => ({
-      d,
+    const rows = RANK_IDS.map(r => ({ r, rank: RANKS[r], spec: rankTiming(scaledForSetup(setup, difficultyForPace(RANKS[r].play, setup.pace)), r) }));
+    const cap = Math.max(...rows.map(x => x.spec.waveCap), 1);
+    const fastest = Math.max(...rows.map(x => 1 / Math.max(1, x.spec.attackInterval)));
+    const richest = Math.max(...rows.map(x => x.rank.income * x.rank.buildRate), 1);
+    return rows.map(({ r, rank, spec }) => ({
+      r,
+      rank,
       spec,
       wave: [Math.round((100 * spec.firstWave) / cap), Math.round((100 * spec.waveCap) / cap)] as const,
       tempo: Math.round((100 * (1 / Math.max(1, spec.attackInterval))) / fastest),
-      base: Math.round((100 * baseOf(spec)) / most),
+      economy: Math.round((100 * rank.income * rank.buildRate) / richest),
     }));
   })();
   const [busy, setBusy] = useState(false);
@@ -145,7 +151,7 @@ export default function Lobby() {
     if (busy) return;
     setBusy(true);
     try {
-      const id = await create(name.trim() || 'Operation Fireline', { seed: seedText, difficulty: level, setup });
+      const id = await create(name.trim() || 'Operation Fireline', { seed: seedText, difficulty: RANKS[level].play, setup: { ...setup, rank: level } });
       if (id) navigate(`/game/${id}`);
     } finally {
       setBusy(false);
@@ -386,6 +392,7 @@ export default function Lobby() {
                       <span className="fl-level-facts">
                         {g.townsPerSide * ps.sides} independent towns. Dominion: {g.dominionShare}% of the cities for {g.dominionMinutes} minutes.
                         {g.timeLimit ? ` Decided on cities held at ${g.timeLimit >= 120 ? `${g.timeLimit / 60} hours` : `${g.timeLimit} minutes`}.` : ''}
+                        {g.construction ? ' Workers build every structure on its site.' : ''}
                       </span>
                     </button>
                   );
@@ -475,11 +482,14 @@ export default function Lobby() {
               </SetupStep>
             )}
             <SetupStep n={setupStep === 'size' ? 3 : 1} title="Enemy commander" hint="How hard, and how soon, the other side comes for you.">
-              <div className="fl-levels" role="group" aria-label="Enemy commander">
-                {threats.map(({ d, spec, wave, tempo, base }) => {
+              <div className="fl-levels fl-ranks" role="group" aria-label="Enemy commander">
+                {threats.map(({ r, rank, spec, wave, tempo, economy }) => {
                   return (
-                    <button key={d} type="button" className="fl-level" aria-pressed={level === d} data-testid={`level-${d}`} onClick={() => setLevel(d)}>
-                      <span className="fl-level-name">{spec.label}</span>
+                    <button key={r} type="button" className="fl-level" aria-pressed={level === r} data-testid={`level-${r}`} onClick={() => setLevel(r)}>
+                      <span className="fl-level-name">
+                        {r}. {rank.name}
+                        {r === RANK_OF[rank.play] ? <span className="fl-level-was"> ({DIFFICULTIES[rank.play].label})</span> : null}
+                      </span>
                       <span className="fl-level-attack">
                         {/* Commander characters (src/sim/characters.ts): the seed moves the first attack, so the card gives the range. */}
                         {setup.characters
@@ -498,25 +508,25 @@ export default function Lobby() {
                         <span className="fl-level-bar">
                           <span style={{ width: `${tempo}%` }} />
                         </span>
-                        <span>Base</span>
+                        <span>Economy</span>
                         <span className="fl-level-bar">
-                          <span style={{ width: `${base}%` }} />
+                          <span style={{ width: `${economy}%` }} />
                         </span>
                       </span>
                       <span className="fl-level-facts">
-                        Waves of {spec.firstWave}, growing to {spec.waveCap}, every ~{minutes(spec.attackInterval)} min.{' '}
-                        {spec.refineries} {spec.refineries === 1 ? 'refinery' : 'refineries'}, {spec.factories}{' '}
-                        {spec.factories === 1 ? 'factory' : 'factories'}, up to {spec.turrets} turrets
-                        {spec.income !== 1 ? `; income ×${spec.income}` : ''}.
+                        {DIFFICULTIES[rank.play].label} play. Waves of {spec.firstWave}, growing to {spec.waveCap}, every ~{minutes(spec.attackInterval)} min.{' '}
+                        Income ×{rank.income}
+                        {rank.startCredits !== 1 ? `, starting credits ×${rank.startCredits}` : ''}
+                        {rank.buildRate !== 1 ? `, builds ${Math.round((rank.buildRate - 1) * 100)}% faster` : ''}.
                       </span>
                     </button>
                   );
                 })}
               </div>
               <p className="fl-setup-note">
-                {DIFFICULTIES[level].blurb}
+                {RANKS[level].blurb}
                 {GAME_PACES[setup.pace].attackMul !== 1 &&
-                  ` At ${GAME_PACES[setup.pace].name} size every attack comes ${attackText(GAME_PACES[setup.pace].attackMul).toLowerCase()}${(setup.size ?? 'standard') !== 'standard' ? ', and later still on a larger map' : ''}: the first at about ${minutes(scaledForSetup(setup, difficultyForPace(level, setup.pace)).firstAttack)} minutes.`}{' '}
+                  ` At ${GAME_PACES[setup.pace].name} size every attack comes ${attackText(GAME_PACES[setup.pace].attackMul).toLowerCase()}${(setup.size ?? 'standard') !== 'standard' ? ', and later still on a larger map' : ''}: the first at about ${minutes(rankTiming(scaledForSetup(setup, difficultyForPace(RANKS[level].play, setup.pace)), level).firstAttack)} minutes.`}{' '}
                 At every level the computer sees the whole map, pays for everything it builds and fights with the same units you do.
                 {setup.characters && ' With varied commanders, its character (drawn from the seed) moves its timing, its defences and its army: the waves and base figures above are for a Steady commander.'}
               </p>
@@ -564,7 +574,7 @@ export default function Lobby() {
             >
               <ul className="fl-orders" aria-label="Battle orders" data-testid="setup-summary">
                 <Order k="Game size">{GAME_PACES[setup.pace].name}</Order>
-                <Order k="Enemy">{DIFFICULTIES[level].label}</Order>
+                <Order k="Enemy">{RANKS[level].name}</Order>
                 <Order k="Map">{mapLabel}</Order>
                 <Order k="Sides">{setup.sides === 2 ? '1 against 1' : setup.mode === 'teams' ? (setup.sides === 4 ? '2 against 2' : '2 against 1') : `${setup.sides}, free for all`}</Order>
                 <Order k="Tech">{TECH_TEXT[setup.tech].name}</Order>

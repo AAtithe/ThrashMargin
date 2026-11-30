@@ -1,7 +1,7 @@
 import { dockTile } from '../sim/grid';
 import { centreOf, cutOff, isProducer, linkedHubs, supplyOn } from '../sim/supply';
 import { SUPPLY_LINK_RANGE, SUPPLY_SERVE_RANGE } from '../sim/rules';
-import { drawBadge, drawBorders, drawCutBadge, drawSupplyLines } from './art';
+import { drawBadge, drawBorders, drawConstruction, drawCutBadge, drawSupplyLines } from './art';
 import { territoryGrid, territoryOn, unstaffed } from '../sim/territory';
 import { isAlly } from '../sim/sides';
 import type { Owner } from '../sim/rules';
@@ -206,7 +206,8 @@ export interface Ping {
 export interface Overlay {
   selected: Set<number>;
   hover: number;
-  placement: { kind: BuildingKind; tx: number; ty: number; ok: boolean } | null;
+  /** `why`: the rule that refuses this spot, shown when a refused spot is clicked. */
+  placement: { kind: BuildingKind; tx: number; ty: number; ok: boolean; why?: string | null } | null;
   /** Screen-space drag rectangle. */
   drag: { x0: number; y0: number; x1: number; y1: number } | null;
   pings: Ping[];
@@ -609,6 +610,20 @@ export class Renderer {
     const cutIds = new Set(supplyHubs ? cutOff(cur, 0).map(b => b.id) : []);
     const idleIds = new Set(territoryOn(cur) ? unstaffed(cur, 0).map(b => b.id) : []);
     if (supplyHubs) drawSupplyLines(ctx, supplyHubs, t);
+    // Grand War construction (construction.ts): building sites, yours always, a rival's where you see it.
+    for (const site of cur.grand?.builds ?? []) {
+      const spec = BUILDINGS[site.kind];
+      const px = site.x * TILE;
+      const py = site.y * TILE;
+      if (!inView(px + (spec.w * TILE) / 2, py + (spec.h * TILE) / 2, 120)) continue;
+      if (site.owner !== 0) {
+        let seen = false;
+        for (let y = site.y; y < site.y + spec.h && !seen; y++) for (let x = site.x; x < site.x + spec.w; x++) if (vis[y * cur.mapW + x]) seen = true;
+        if (!seen) continue;
+      }
+      drawConstruction(ctx, site.kind, site.owner, px, py, site.work / site.need, site.crew, t + site.id * 0.37);
+      if (site.owner === 0) drawBadge(ctx, px + (spec.w * TILE) / 2, py + spec.h * TILE + 16, site.crew ? `${site.crew} at work` : 'no workers', t);
+    }
     for (const b of buildings) {
       const spec = BUILDINGS[b.kind];
       const px = b.x * TILE;

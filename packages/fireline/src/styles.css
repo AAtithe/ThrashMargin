@@ -1126,6 +1126,14 @@ kbd {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 8px;
 }
+/* Difficulty levels (2026-11-29): eight ranks, four to a row where there is room, one on a phone. */
+.fl-levels.fl-ranks {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+}
+.fl-level-was {
+  font-weight: 400;
+  color: var(--ui-text-faint);
+}
 /* The Economy step's six cards: three to a row where there is room, so none is left on a row alone. */
 .fl-levels.fl-economy {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));

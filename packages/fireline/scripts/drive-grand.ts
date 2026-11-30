@@ -7,11 +7,11 @@
  *    memory, exact both ways, malformed tables refused, older packed saves still loading.
  */
 import { processAction } from '../src/sim/actions';
-import { allCities, cityLevel, citiesOf, districtCap, districtsOf, grandOn, isDistrict, townCentre, townsOf } from '../src/sim/cities';
-import { placementProblem } from '../src/sim/commands';
+import { allCities, citiesFullProblem, cityLevel, citiesOf, districtCap, districtsOf, grandOn, isDistrict, townCentre, townsOf } from '../src/sim/cities';
+import { canQueue, placementProblem } from '../src/sim/commands';
 import { deployProblem } from '../src/sim/engineering';
 import { cityCounts, cityHousing, foundingProblem, townGarrisonMax } from '../src/sim/grand';
-import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, idx, proposalScore, strengthOf, trustOf } from '../src/sim/grandDiplomacy';
+import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, hasMet, idx, proposalScore, strengthOf, trustOf } from '../src/sim/grandDiplomacy';
 import { isAlly, isEnemy, stanceOf } from '../src/sim/sides';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../src/sim/grandTrade';
 import { isWalkable } from '../src/sim/map';
@@ -33,6 +33,9 @@ import {
   CITY_FOUNDING_COST,
   CITY_GAP,
   CITY_START_POP,
+  SITE_MAX_CREW,
+  CITY_BUILDERS,
+  CONSTRUCTION_PREP_SHARE,
   DEFAULT_SETUP,
   GRAND_OPTION_KEYS,
   GRAND_PRESET_ORDER,
@@ -44,7 +47,10 @@ import {
   type Owner,
 } from '../src/sim/rules';
 import { addBuilding, addUnit, createInitialState, migrateState, normaliseGrand, normaliseSetup } from '../src/sim/state';
-import { territoryGrid } from '../src/sim/territory';
+import { freeWorkers, territoryGrid } from '../src/sim/territory';
+import { buildersOf, CONSTRUCTION_TICKS, constructionOn, prepTicks, siteWork } from '../src/sim/construction';
+import { occupancy } from '../src/sim/grid';
+import { buildTicksFor, countBuildings, hasBuilding } from '../src/sim/state';
 import type { Building, GameState } from '../src/sim/types';
 
 type Ok = (cond: unknown, what: string) => void;
@@ -152,6 +158,8 @@ function staged(seed: string, preset: 'frontier' | 'grand' = 'frontier'): GameSt
     p.alloys = 0;
     p.food = 0;
   }
+  // Staged powers have met (first contact is tested on its own, in "G2: first contact").
+  if (s.grand?.met) s.grand.met = '1'.repeat(s.grand.met.length);
   return s;
 }
 
@@ -174,7 +182,7 @@ function presetTests(ok: Ok): void {
   ok(normaliseSetup({ ...GRAND_PRESETS.grand, production: false }).grand === undefined, 'and advanced production');
   ok(normaliseSetup({ ...GRAND_PRESETS.grand, tech: 'standard' }).grand === undefined, 'and advanced tech');
   ok(normaliseGrand({ preset: 'nonsense' }) === null && normaliseGrand(7) === null, 'an unknown preset is no block');
-  const junk = normaliseGrand({ preset: 'epic', townsPerSide: 99, townStrength: -1, diplomacy: 'yes', dominionShare: 10, dominionMinutes: 1.5, timeLimit: -3 })!;
+  const junk = normaliseGrand({ preset: 'epic', construction: 'maybe', townsPerSide: 99, townStrength: -1, diplomacy: 'yes', dominionShare: 10, dominionMinutes: 1.5, timeLimit: -3 })!;
   ok(json(junk) === json(GRAND_PRESETS.epic.grand), 'every bad value takes its preset\'s');
   const plain = createInitialState('plain', 'plain', { seed: 'plain', difficulty: 'normal', createdAt: 0, setup: { ...DEFAULT_SETUP, sites: true } });
   ok(!grandOn(plain) && !plain.grand && plain.buildings.every(b => b.pop === undefined) && !townsOf(plain).length, 'a skirmish has no cities, no towns and no grand state');
@@ -256,9 +264,12 @@ function cityTests(ok: Ok): void {
   for (let y = city.y - 12; y < city.y + 12 && !refusal; y++)
     for (let x = city.x - 12; x < city.x + 12 && !refusal; x++) {
       const why = placementProblem(d, 0, 'farm', x, y);
-      if (why && /districts/.test(why)) refusal = why;
+      if (why && /City full/.test(why)) refusal = why;
     }
   ok(refusal !== null, `one more is refused: "${refusal}"`);
+  // And it is refused before anything is paid: with every city full, the Farm cannot even be queued.
+  ok(citiesFullProblem(d, 0, 'farm') !== null && !canQueue(d, 0, 'building', 'farm'), 'with every city full, a district cannot be queued, so nothing is paid for it');
+  ok(citiesFullProblem(d, 0, 'quarters') === null, 'Quarters, which grow a city, are never held back');
   ok(isDistrict('farm') && !isDistrict('quarters') && !isDistrict('turret'), 'housing and defences are never districts');
 }
 
@@ -755,6 +766,268 @@ function tradeWholeGames(ok: Ok): void {
   ok(routes > 0 && trips > 0, `the computer trades: ${routes} routes open at the ends, ${trips} trips made`);
 }
 
+// ---------------------------------------------------------------------------------------------
+// The 2026-11-29 audit: each finding as a test, so it stays found
+
+function auditTests(ok: Ok): void {
+  // Towns on every Frontier map (25 of 300 had none before the relaxed spacing).
+  let missing = 0;
+  for (let i = 0; i < 60; i++) if (townsOf(presetBattle('frontier', `audit-towns-${i}`)).length !== 3) missing++;
+  ok(missing === 0, `60 Frontier maps: every one has its three towns (${missing} short)`);
+
+  // Dominion with alliances that do not chain: 0 with 1, 1 with 2 and 3, sides 2 and 3 at war.
+  const d = staged('audit-dom', 'grand');
+  d.setup = { ...d.setup!, grand: { ...d.setup!.grand!, dominionMinutes: 1 } };
+  setStance(d, 0, 1, 'a', 1e8);
+  setStance(d, 1, 2, 'a', 1e8);
+  setStance(d, 1, 3, 'a', 1e8);
+  d.sites = d.sites!.map((x, k) => (x.kind === 'town' ? { ...x, owner: (k % 2 ? 2 : 3) as Owner, garrison: 0 } : x));
+  for (const p of d.players) p.credits = 0;
+  const dd = tick(d, 900);
+  // Counted by bloc: the player's is itself and its direct ally (2 capitals); side 1's is everyone it is
+  // allied with directly (all 12). Side 1 holds the dominion, and the player wins with it as its ally.
+  ok(cityCounts(d).byTeam.get(0) === 2 && cityCounts(d).byTeam.get(1) === 12, `blocs counted from direct alliances: the player's 2, its ally's 12 (${cityCounts(d).byTeam.get(0)}, ${cityCounts(d).byTeam.get(1)})`);
+  const d1 = tick(d, 20);
+  ok(d1.grand?.dominion?.team === 1, `the dominion is credited to the power whose bloc holds it, side 1 (${d1.grand?.dominion?.team}), not to the lowest seat`);
+  ok(dd.winner === 0, 'and the player, its direct ally, wins with it');
+  // Without the alliance with side 1, the player holding 2 of 12 does not win.
+  const solo = copy(d);
+  setStance(solo, 0, 1, 'w', 0);
+  ok(tick(solo, 900).winner !== 0, 'the same map without the alliance: the player, holding 2 of 12, does not win');
+
+  // A destroyed power's treaties end with it, so a conquest is not blocked by them.
+  const c = staged('audit-dead');
+  setStance(c, 0, 1, 'a', 1e8);
+  setStance(c, 1, 2, 'a', 1e8);
+  c.buildings = c.buildings.filter(b => b.owner !== 2);
+  const cc = tick(c, 40);
+  ok(stanceOf(cc, 1, 2) === 'w', 'a power with no structure left loses its treaties');
+  ok(cc.winner === 0, `and with it gone, the player and its ally win by conquest (winner ${cc.winner})`);
+
+  // An offer from a power out of the war cannot be accepted.
+  const o = staged('audit-offer');
+  o.grand = { ...o.grand!, offers: [{ id: 999999, from: 2, kind: 'a', expires: 1e8 }] };
+  o.buildings = o.buildings.filter(b => b.owner !== 2);
+  ok(processAction(o, { type: 'answer', offer: 999999, accept: true }) === o, 'an offer from a power out of the war is refused');
+
+  // Allied, the trade pact button says why it is closed.
+  const a = staged('audit-pact');
+  setStance(a, 0, 1, 'a', 1e8);
+  ok(diplomacyProblem(a, 0, 1, 'pact') === 'An alliance already includes trade', `allied, a trade pact is refused with the right reason ("${diplomacyProblem(a, 0, 1, 'pact')}")`);
+
+  // A city is not sold.
+  const sl = staged('audit-sell');
+  const hq = sl.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  ok(processAction(sl, { type: 'sell', id: hq.id } as never) === sl, 'a city cannot be sold');
+
+  // A city is never founded inside another power's borders.
+  const f = staged('audit-found');
+  const theirs = f.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const grid = territoryGrid(f);
+  let inside: { x: number; y: number } | null = null;
+  for (let r = 23; r < 40 && !inside; r++)
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const x = theirs.x + 1 + dx * r;
+      const y = theirs.y + 1 + dy * r;
+      if (x > 2 && y > 2 && x < f.mapW - 3 && y < f.mapH - 3 && grid[x + y * f.mapW] === 1) inside = { x, y };
+    }
+  if (!inside) {
+    // Widen its borders with a Watchtower at the edge of its claim.
+    addBuilding(f, 1, 'watchtower', theirs.x + 12, theirs.y);
+    const g2 = territoryGrid(f);
+    for (let r = 23; r < 30 && !inside; r++) if (g2[theirs.x + 1 + r + (theirs.y + 1) * f.mapW] === 1) inside = { x: theirs.x + 1 + r, y: theirs.y + 1 };
+  }
+  ok(inside === null || foundingProblem(f, 0, inside.x + 0.5, inside.y + 0.5) === "Inside another power's borders" || /Too close/.test(foundingProblem(f, 0, inside.x + 0.5, inside.y + 0.5) ?? ''), 'a city is never founded inside another power\'s borders');
+
+  // Level at the time limit: said once.
+  const l = staged('audit-level', 'grand');
+  l.setup = { ...l.setup!, grand: { ...l.setup!.grand!, timeLimit: 1, dominionShare: 100 } };
+  const ll = tick(l, 700);
+  ok(ll.winner === null && ll.log.filter(x => /level on cities and on people/.test(x.text)).length === 1, 'level at the time limit: said once, and the war goes on');
+}
+
+function contactTests(ok: Ok): void {
+  const s = presetBattle('frontier', 'contact');
+  ok(!hasMet(s, 0, 1) && !hasMet(s, 1, 2), 'at the start nobody has met anybody');
+  ok(processAction(s, { type: 'diplomacy', to: 1, act: 'ceasefire' }) === s && /Not met/.test(diplomacyProblem(s, 0, 1, 'ceasefire') ?? ''), 'a ceasefire with a power not met is refused, and says why');
+  // Bring a rifleman near side 1's yard: on the next beat they have met.
+  const m = copy(s);
+  const theirs = m.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  addUnit(m, 0, 'rifleman', theirs.x + 8.5, theirs.y + 1.5);
+  const met = tick(m, DIPLO_BEAT);
+  ok(hasMet(met, 0, 1) && hasMet(met, 1, 0) && !hasMet(met, 0, 2), 'a soldier near their yard: first contact with that power, and only that one');
+  ok(met.log.some(x => /First contact with the Ashen Combine/.test(x.text)), 'the news says so');
+  // A war saved before first contact: everyone counts as met.
+  const old = copy(s);
+  delete old.grand!.met;
+  ok(hasMet(migrateState(old)!, 0, 1), 'a war saved before first contact treats every power as met');
+}
+
+
+/** A legal spot for this structure near the player's capital, or null. */
+function spotFor(s: GameState, kind: BuildingKind, skip = 0): { x: number; y: number } | null {
+  const hq = citiesOf(s, 0)[0];
+  let n = 0;
+  for (let r = 3; r < 16; r++)
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = hq.x + dx;
+        const y = hq.y + dy;
+        if (x < 0 || y < 0) continue;
+        if (placementProblem(s, 0, kind, x, y) === null && n++ === skip) return { x, y };
+      }
+  return null;
+}
+
+/** The player with this structure ready to place (its materials prepared at the Command Yard). */
+function ready(s: GameState, kind: BuildingKind): GameState {
+  const c = copy(s);
+  c.players[0].queues.building = [{ kind, progress: 1e6 }];
+  return c;
+}
+
+function constructionTests(ok: Ok): void {
+  for (const p of GRAND_PRESET_ORDER) ok(GRAND_PRESETS[p].grand!.construction === true, `${p}: workers build every structure`);
+  ok(normaliseGrand({ ...GRAND_PRESETS.frontier.grand!, construction: undefined } as never, 3)?.construction === false, 'a Grand War saved before construction keeps placing structures whole');
+
+  const s = staged('build');
+  ok(constructionOn(s), 'construction is on in a staged Frontier war');
+  ok(CONSTRUCTION_PREP_SHARE > 0 && CONSTRUCTION_PREP_SHARE < 1, 'the Command Yard prepares a share of the work');
+  const full = BUILDINGS.refinery.buildTicks;
+  ok(buildTicksFor(s, 0, 'refinery') === prepTicks(full) && prepTicks(full) < full, `the Command Yard's time is cut to its share (${buildTicksFor(s, 0, 'refinery')} of ${full})`);
+  ok(buildTicksFor(s, 0, 'rifleman') > 0 && buildTicksFor(s, 0, 'rifleman') === buildTicksFor({ ...s, setup: { ...s.setup!, grand: { ...s.setup!.grand!, construction: false } } }, 0, 'rifleman'), 'units train in their usual time');
+
+  // Laying a site.
+  const a = ready(s, 'power');
+  const at = spotFor(a, 'power')!;
+  ok(at !== null, 'a spot for a Generator near the capital');
+  const credits = a.players[0].credits;
+  const built = a.players[0].stats.built;
+  const b = processAction(a, { type: 'place', kind: 'power', x: at.x, y: at.y });
+  const site = b.grand?.builds?.[0];
+  ok(b !== a && b.grand?.builds?.length === 1, 'placing lays one building site');
+  ok(site?.kind === 'power' && site.owner === 0 && site.work === 0 && site.need === siteWork(BUILDINGS.power.buildTicks), 'the site needs the rest of the build time, for a standard crew');
+  ok(!b.buildings.some(x => x.owner === 0 && x.kind === 'power' && x.x === at.x && x.y === at.y), 'no structure stands yet');
+  ok(b.players[0].queues.building.length === 0 && b.players[0].credits === credits && b.players[0].stats.built === built, 'the queue moves on; nothing more is charged; nothing is counted built yet');
+  ok(occupancy(b)[at.y * b.mapW + at.x] === site!.id, 'the site holds its ground');
+  ok(placementProblem(ready(b, 'power'), 0, 'power', at.x, at.y) !== null, 'nothing else may be placed on it');
+  ok(countBuildings(b, 0, 'power') === countBuildings(a, 0, 'power') + 1, "the site counts in the computer's plans (countBuildings)");
+  ok(!hasBuilding(b, 0, 'power') || a.buildings.some(x => x.owner === 0 && x.kind === 'power'), 'a site unlocks nothing');
+  ok(b.log.some(l => l.text.includes('building site laid')), 'the news says a site is laid');
+
+  // Workers: free ones, oldest site first, up to the most a site takes.
+  const free = buildersOf(b, 0);
+  ok(free >= CITY_BUILDERS, `the capital's builders and free workers (${free}; ${freeWorkers(b, 0)} free)`);
+  const b1 = tick(b, 10);
+  const s1 = b1.grand!.builds![0] ?? { crew: -1, work: -1 };
+  ok(s1.crew === Math.min(SITE_MAX_CREW, free), `the site takes up to ${SITE_MAX_CREW} workers (${s1.crew} of ${free})`);
+  ok(s1.work === s1.crew * 10, `each worker does a tick's work a tick (${s1.work} in 10 ticks)`);
+  const two = ready(b, 'power');
+  const at2 = spotFor(two, 'power')!;
+  const c = processAction(two, { type: 'place', kind: 'power', x: at2.x, y: at2.y });
+  ok(c.grand!.builds!.length === 2, 'a second site');
+  const c1 = tick(c, 10);
+  const [first, second] = c1.grand!.builds!;
+  ok(first.crew === Math.min(SITE_MAX_CREW, free) && second.crew === Math.min(SITE_MAX_CREW, Math.max(0, free - first.crew)), `the oldest site is crewed first (${first.crew}, ${second.crew} of ${free})`);
+  const none = copy(c);
+  // Structures that need crews until every housed worker crews one.
+  for (let k = 0; k < 40 && freeWorkers(none, 0) > 0; k++) {
+    const at3 = spotFor(none, 'foundry', 0) ?? spotFor(none, 'barracks', 0);
+    if (!at3) break;
+    addBuilding(none, 0, spotFor(none, 'foundry', 0) ? 'foundry' : 'barracks', at3.x, at3.y);
+  }
+  const n1 = tick(none, 10);
+  const nb = CITY_BUILDERS * citiesOf(none, 0).length;
+  ok(freeWorkers(none, 0) <= 0 && buildersOf(none, 0) === nb, `an emptied capital has no free workers, only its ${nb} builders (${freeWorkers(none, 0)} free)`);
+  ok(n1.grand!.builds!.reduce((n, x) => n + x.crew, 0) === Math.min(nb, 2 * SITE_MAX_CREW) && n1.grand!.builds![0].crew === Math.min(SITE_MAX_CREW, nb), `and they still build: the deadlock guard (${n1.grand!.builds!.map(x => x.crew)})`);
+
+  // An enemy close by stops the work.
+  const threat = copy(b);
+  addUnit(threat, 1, 'rifleman', at.x + 1.5, at.y + 3.5);
+  threat.grand!.stance = threat.grand!.stance.replace(/./g, (ch, k) => ch);
+  const t1 = tick(threat, 10);
+  const ts = t1.grand?.builds?.find(x => x.id === site!.id);
+  ok(!isEnemy(threat, 0, 1) || (ts !== undefined && ts.crew === 0 && ts.work === 0), 'an enemy beside the site sends its workers to cover');
+
+  // Finishing.
+  const nearly = copy(b);
+  nearly.grand!.builds![0].work = nearly.grand!.builds![0].need - 1;
+  const done = tick(nearly, CONSTRUCTION_TICKS * 2);
+  ok(!done.grand!.builds!.length, 'the finished site is gone');
+  const gen = done.buildings.find(x => x.owner === 0 && x.kind === 'power' && x.x === at.x && x.y === at.y);
+  ok(gen !== undefined, 'and the structure stands where it was laid');
+  ok(done.players[0].stats.built === built + 1, 'counted built once, on completion');
+  ok(done.log.some(l => l.text === 'Generator is built.'), 'the news says it is built');
+  // A Refinery's hauler comes with the finished structure, not with the site.
+  const r = ready(s, 'refinery');
+  let rat = null as { x: number; y: number } | null;
+  for (let k = 0; k < 200 && !rat; k++) rat = spotFor(r, 'refinery', k);
+  if (rat) {
+    const haulers = (x: GameState) => x.units.filter(u => u.owner === 0 && u.kind === 'hauler').length;
+    const r1 = processAction(r, { type: 'place', kind: 'refinery', x: rat.x, y: rat.y });
+    ok(haulers(r1) === haulers(r), 'a Refinery site sends out no hauler');
+    r1.grand!.builds![0].work = r1.grand!.builds![0].need;
+    const r2 = tick(r1, CONSTRUCTION_TICKS);
+    ok(r2.buildings.some(x => x.kind === 'refinery' && x.owner === 0 && x.x === rat!.x) && haulers(r2) === haulers(r) + 1, 'the finished Refinery does');
+  } else ok(false, 'a spot for a Refinery near the capital');
+
+  // Calling a site off: everything paid comes back; a bad id changes nothing.
+  const paid = b.grand!.builds![0].credits;
+  ok(paid > 0, `the site records what was paid (${paid})`);
+  const off = processAction(b, { type: 'cancelSite', id: site!.id });
+  ok(off !== b && !off.grand!.builds!.length && off.players[0].credits === b.players[0].credits + paid, 'calling it off refunds the price in full');
+  ok(processAction(b, { type: 'cancelSite', id: 99999 }) === b, 'calling off a site that is not there is refused (the same state)');
+  const theirs = copy(b);
+  theirs.grand!.builds![0].owner = 1;
+  ok(processAction(theirs, { type: 'cancelSite', id: site!.id }) === theirs, "nor may the player call off another power's site");
+
+  // Districts: a site holds its place in its city.
+  const capital = citiesOf(b, 0)[0];
+  ok(districtsOf(b, capital).length === districtsOf(a, capital).length, 'a site is not a standing district');
+
+  // Without construction: placed whole, as before.
+  const old = copy(a);
+  old.setup = { ...old.setup!, grand: { ...old.setup!.grand!, construction: false } };
+  const o1 = processAction(old, { type: 'place', kind: 'power', x: at.x, y: at.y });
+  ok(o1.buildings.some(x => x.kind === 'power' && x.x === at.x && x.y === at.y) && !o1.grand?.builds?.length, 'without construction a structure is placed whole');
+
+  // Saves: sites survive a save; junk is dropped; a war without construction has none.
+  const m = migrateState(copy(c))!;
+  ok(json(m.grand!.builds) === json(c.grand!.builds), 'sites survive a save');
+  const junk = copy(c);
+  (junk.grand!.builds as unknown[]).push({ id: 'x' }, null, { ...junk.grand!.builds![0] }, { ...junk.grand!.builds![0], id: 77777, kind: 'nonsense' }, { ...junk.grand!.builds![0], id: 77778, work: 1e9 });
+  ok(json(migrateState(junk)!.grand!.builds) === json(c.grand!.builds), 'junk sites are dropped, duplicates too');
+  const offSave = copy(c);
+  offSave.setup = { ...offSave.setup!, grand: { ...offSave.setup!.grand!, construction: false } };
+  ok(migrateState(offSave)!.grand!.builds === undefined, 'a war without construction keeps no sites');
+  ok(json(migrateState(packState(copy(c)) as never)?.grand?.builds) === json(c.grand!.builds), 'sites survive a packed save');
+}
+
+/** Whole computer wars with construction: every power builds, and no site is left forever. */
+function constructionWholeGames(ok: Ok): void {
+  for (const seed of ['cw-1', 'cw-2']) {
+    const s0 = presetBattle('frontier', seed, true);
+    const start = s0.buildings.length;
+    let s = s0;
+    let longest = 0;
+    const firstSeen = new Map<number, number>();
+    for (let m = 0; m < 20 && s.winner === null; m++) {
+      s = tick(s, 600);
+      for (const b of s.grand?.builds ?? []) {
+        if (!firstSeen.has(b.id)) firstSeen.set(b.id, s.tick);
+        longest = Math.max(longest, s.tick - firstSeen.get(b.id)!);
+      }
+    }
+    ok(s.buildings.length > start + 8, `${seed}: the powers build (${start} structures to ${s.buildings.length} in 20 minutes)`);
+    for (const o of [1, 2] as Owner[]) ok(s.players[o].stats.built >= 4, `${seed}: computer ${o} finishes structures (${s.players[o].stats.built})`);
+    ok(longest < 600 * 8, `${seed}: no site stands unfinished for 8 minutes (longest ${Math.round(longest / 600)} min)`);
+    const kinds = new Map<string, number>();
+    for (const b of s.grand?.builds ?? []) kinds.set(`${b.owner}:${b.kind}`, (kinds.get(`${b.owner}:${b.kind}`) ?? 0) + 1);
+    ok([...kinds.entries()].every(([k, n]) => n <= 2 || k.endsWith('wall') || k.endsWith('quarters')), `${seed}: the computer lays no pile of the same site (${json([...kinds.entries()])})`);
+  }
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Grand War G0: tables', rowsTests],
   ['Grand War G0: saves as tables', saveTests],
@@ -776,4 +1049,8 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Grand War G3: routes and convoys', tradeTests],
   ['Grand War G3: saves', tradeSaveTests],
   ['Grand War G3: whole computer battles', tradeWholeGames],
+  ['Grand War audit: the findings of 2026-11-29', auditTests],
+  ['Grand War G2: first contact', contactTests],
+  ['Grand War: construction by workers', constructionTests],
+  ['Grand War: construction, whole computer battles', constructionWholeGames],
 ];
