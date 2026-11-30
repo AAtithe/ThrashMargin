@@ -8,6 +8,8 @@
  *   tsx scripts/grand-ladder.ts --cap 120                        stop each war at minute 120 (default: the
  *                                                                preset's time limit plus ten, or 180)
  *   tsx scripts/grand-ladder.ts --prefix holdout                 a different seed set
+ *   tsx scripts/grand-ladder.ts --no-construction                structures appear whole (the control run)
+ *   tsx scripts/grand-ladder.ts --out wars.jsonl --resume        each war appended as it ends; keep those done
  *   tsx scripts/grand-ladder.ts --diff hard --player normal      the rivals at Hard, side 0 (the player's
  *                                                                seat, under the autopilot) at Normal: the
  *                                                                difficulty order is side 0's win rate falling
@@ -45,6 +47,8 @@ const CAP = Number(arg('cap', String(limit ? limit + 10 : 180)));
 const OUT = args.includes('--out') ? arg('out', 'grand-ladder.jsonl') : null;
 /** With --out: keep the wars already in the file and play only the rest (each war is appended as it ends). */
 const RESUME = args.includes('--resume');
+/** The preset with construction by workers off (structures appear whole, as before 2026-11-29): the control run. */
+const NO_CONSTRUCTION = args.includes('--no-construction');
 
 export interface WarResult {
   seed: string;
@@ -62,8 +66,10 @@ export interface WarResult {
   trips: number;
 }
 
-export function playWar(preset: GrandPreset, diff: Difficulty, seed: string, capMinutes: number, player: Difficulty = diff): WarResult {
-  let s: GameState = createInitialState(`gl-${seed}`, seed, { seed, difficulty: diff, createdAt: 0, autopilot: true, setup: GRAND_PRESETS[preset] });
+export function playWar(preset: GrandPreset, diff: Difficulty, seed: string, capMinutes: number, player: Difficulty = diff, construction = true): WarResult {
+  const base = GRAND_PRESETS[preset];
+  const setup = construction ? base : { ...base, grand: { ...base.grand!, construction: false } };
+  let s: GameState = createInitialState(`gl-${seed}`, seed, { seed, difficulty: diff, createdAt: 0, autopilot: true, setup });
   if (player !== diff) s = { ...s, autopilotDifficulty: player };
   let treaties = 0;
   let wars = 0;
@@ -114,7 +120,7 @@ function report(rs: WarResult[]): void {
   const by = (e: WarResult['end']) => rs.filter(r => r.end === e).length;
   const mean = (f: (r: WarResult) => number) => (rs.reduce((a, r) => a + f(r), 0) / Math.max(1, n)).toFixed(1);
   const mins = rs.map(r => r.minute);
-  console.log(`\nGrand War ladder: ${PRESET}, rivals ${DIFF}, side 0 ${PLAYER}, ${n} wars (prefix ${PREFIX}), cap ${CAP} min`);
+  console.log(`\nGrand War ladder: ${PRESET}, rivals ${DIFF}, side 0 ${PLAYER}, ${n} wars (prefix ${PREFIX}), cap ${CAP} min${NO_CONSTRUCTION ? ', construction off' : ''}`);
   console.log(`  ended by dominion ${pct(by('dominion'), n)}, time ${pct(by('time'), n)}, conquest ${pct(by('conquest'), n)}, side 0 eliminated ${pct(by('eliminated'), n)}, unfinished ${pct(by('unfinished'), n)}`);
   console.log(`  length (min): median ${quart(mins, 0.5)}, quartiles ${quart(mins, 0.25)} to ${quart(mins, 0.75)}`);
   console.log(`  side 0 (the player's seat) won ${pct(rs.filter(r => r.winner === 0).length, n)}`);
@@ -129,7 +135,7 @@ function report(rs: WarResult[]): void {
 
 if (process.env.GRAND_LADDER_CHILD) {
   const seeds: string[] = JSON.parse(process.env.GRAND_LADDER_CHILD);
-  for (const seed of seeds) process.send!(playWar(PRESET, DIFF, seed, CAP, PLAYER));
+  for (const seed of seeds) process.send!(playWar(PRESET, DIFF, seed, CAP, PLAYER, !NO_CONSTRUCTION));
   process.exit(0);
 } else if (process.argv[1]?.endsWith('grand-ladder.ts')) {
   const results: WarResult[] = [];
