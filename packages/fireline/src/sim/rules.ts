@@ -1790,6 +1790,56 @@ export const DIFFICULTIES: Record<Difficulty, DifficultySpec> = {
 
 export const DEFAULT_DIFFICULTY: Difficulty = 'normal';
 
+// ---- Difficulty levels: ranks (2026-11-29) ----------------------------------------------------------------
+//
+// Eight levels in place of three, as strategy games scale theirs: the commander's play comes from one
+// of the three difficulties (how fast it decides, how it builds and fights), and each level adds a
+// handicap or a bonus on top. Levels 2, 4 and 6 are Easy, Normal and Hard exactly. Below them the
+// computer earns less, starts poorer and attacks later; above them it earns more, starts richer,
+// builds faster and attacks sooner. It never cheats on sight or rules: every level sees the map the
+// same way and pays for everything it builds. Only computer sides take a level's bonus.
+
+export type Rank = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export const RANK_IDS: Rank[] = [1, 2, 3, 4, 5, 6, 7, 8];
+
+export interface RankSpec {
+  name: string;
+  /** The commander's play: one of the three difficulties. */
+  play: Difficulty;
+  /** What its refineries pay, as a multiple of the base rate (replaces the difficulty's income). */
+  income: number;
+  /** Its starting credits, as a multiple of the setup's. */
+  startCredits: number;
+  /** Its build speed, structures and units alike, as a multiple. */
+  buildRate: number;
+  /** Its first attack and the time between waves, as a multiple (under 1 is sooner). */
+  attackMul: number;
+  blurb: string;
+}
+
+export const RANKS: Record<Rank, RankSpec> = {
+  1: { name: 'Cadet', play: 'easy', income: 0.6, startCredits: 0.75, buildRate: 1, attackMul: 1.4, blurb: 'A gentle start. The cautious commander, earning a little over half what you do, and slow to attack.' },
+  2: { name: 'Private', play: 'easy', income: 0.8, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Easy as it has always been: a slow, cautious commander whose refineries pay a fifth less than yours.' },
+  3: { name: 'Corporal', play: 'normal', income: 0.9, startCredits: 1, buildRate: 1, attackMul: 1.15, blurb: 'The fair-fight commander with a lighter purse and a little more time before each wave.' },
+  4: { name: 'Sergeant', play: 'normal', income: 1, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Normal as it has always been: an even fight, waves that grow on a steady clock.' },
+  5: { name: 'Captain', play: 'hard', income: 1.1, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'The quick-thinking commander with two factories, earning a tenth more than you.' },
+  6: { name: 'Major', play: 'hard', income: 1.25, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Hard as it has always been: quick decisions, early pressure, refineries paying a quarter more.' },
+  // 2026-11-30: softened from income 1.5 and starting credits 1.5. Measured, it was the largest step of
+  // the eight: a Hard reference never won, and battles ended a third sooner than at Major.
+  7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, blurb: 'Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
+  8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, blurb: 'The hardest: nearly double your income, double the starting credits, faster building and relentless waves.' },
+};
+
+/** The rank each difficulty is, for a battle set up before levels. */
+export const RANK_OF: Record<Difficulty, Rank> = { easy: 2, normal: 4, hard: 6 };
+
+/** A rank's numbers applied to a difficulty spec's attack timing (the same object when the multiple is 1). */
+export function rankTiming(spec: DifficultySpec, rank: Rank | null | undefined): DifficultySpec {
+  const mul = rank ? RANKS[rank].attackMul : 1;
+  if (mul === 1) return spec;
+  return { ...spec, firstAttack: Math.round(spec.firstAttack * mul), attackInterval: Math.round(spec.attackInterval * mul) };
+}
+
 /**
  * Each side's name. Sides 2 and 3 exist for battles of three or four sides; no lobby option creates
  * them yet (see fireline-round4-design.md, workstream B), but every system handles them.
@@ -2118,6 +2168,12 @@ export interface SkirmishSetup {
    */
   highTiers?: boolean;
   /**
+   * Difficulty levels (2026-11-29): one of the eight RANKS, which sets the computer's commander
+   * (Easy, Normal or Hard play) and its handicap or bonus (income, starting credits, build speed,
+   * attack timing). Null or absent: the battle's difficulty alone, exactly as before levels.
+   */
+  rank?: Rank | null;
+  /**
    * Grand War (2026-11-28, fireline-grand-war-design.md; grand.ts): cities that grow, independent
    * towns, dominion victory, and in later phases diplomacy and trade. Needs advanced tech, neutral
    * sites and advanced production (normaliseSetup drops it without). Absent: an ordinary skirmish,
@@ -2201,6 +2257,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   events: true,
   // High tiers (2026-11-28): on for a new skirmish.
   highTiers: true,
+  // Difficulty levels (2026-11-29): the lobby sets one; null is the battle's difficulty alone.
+  rank: null,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -2241,6 +2299,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   characters: false,
   events: false,
   highTiers: false,
+  rank: null,
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -2278,6 +2337,7 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   characters: false,
   events: false,
   highTiers: false,
+  rank: null,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {

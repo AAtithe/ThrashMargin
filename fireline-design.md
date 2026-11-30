@@ -3869,3 +3869,123 @@ spreading, refuel and relaunch, the explored map growing past a quarter, the end
 Stop and Return to base ending it, exact replay); hunting (waiting with nothing found, nearest first, the
 wall spared, on to the next, another attack ending it, a Gunship rearming between strikes). In Chromium:
 both buttons on a live battle, the card's status line, the plane taking off on its own, no page errors.
+
+### 2026-11-29: The late game, and room to build
+
+**The complaint.** The owner wins about four battles in five within an hour and never sees the
+computer field its heavy units. Traced battle by battle, with attacks held to minute 30 so the
+battle reaches the late game at all:
+
+1. **No room to build.** `findSpot` searches 12 tiles round its focus. By minute 20 a base's ground
+   there is full, so a finished structure found no spot and the commander cancelled it for a refund
+   (ai.ts, the ready-structure branch), queued it again, and repeated. In the traced battle the
+   Prototype Works was finished and cancelled every 25 seconds from minute 20 to 30. It unlocks
+   the Rail Tank and tier three's vehicles, and tiers four and five wait behind it.
+2. **Behind, it could not climb.** A tier structure waited until the army at home matched 90 per
+   cent of the opponent's (aiTiers.ts), and research stopped while outmatched (aiAir.ts). A player
+   who out-builds the computer locked it out of tiers four and five.
+3. **The heavy units were a token.** TIER_TACTICS caps them (Normal: one Atomic Tank, two Rotary
+   Cannons standing), outside the main mix.
+
+**Why no harness saw it.** Computer battles end by about minute 20 to 25 and tier four opens at
+minute 21 (`TIER4_AI_TICKS`), so no ladder or whole-battle section ever played the late game. And
+`--high-tiers` was never passed to the ladder's workers, so every high-tiers ladder since the flag
+was added played without high tiers.
+
+**What changed.**
+
+- `widerSpot` (ai.ts): before cancelling a finished structure, try behind the base, either side,
+  then beside each other structure (nearest the yard first). Never walls, turrets, a Naval Yard, a
+  Depot or a strategic structure. For every side and setup, not only the late game.
+- `lateGame` (aiTiers.ts): high tiers, a skirmish, Normal or Hard, from `TIER4_AI_TICKS`. The tier
+  structures and research stop waiting on the opponent's army; a tier structure under way
+  (`LATE_TECH`) is paid for before more line units unless the enemy is near the yard; and the Rail
+  Tank, Rotary Cannon and Atomic Tank join the main vehicle mix (`LATE_HEAVY`).
+- ai-ladder.ts: `--high-tiers` reaches the workers; `--hold-attacks <minutes>` holds every side's
+  attacks (and raids) until then; a `nolate` side marker forces the late game off; with high tiers
+  the report counts heavy vehicles trained per side.
+
+**Measured.**
+
+- Traced (seed hold-a, Normal mirror, attacks held to 30): before, no Prototype Works, Battlefield
+  Command or heavy vehicle by minute 30. After, the Prototype Works by 20, Battlefield Command by 25,
+  four Rail Tanks and two Rotary Cannons by 30, the Reactor and an Atomic Tank by 35.
+- Ladder, late game on against off (Long, random maps, high tiers, attacks held to 30 minutes, Normal,
+  150 seeds each seat; both sides have `widerSpot`): 144 of 300 (48.0%, 42 to 54). Heavy vehicles
+  0.2 to 0.4 a battle on both sides: the held battles end four to six minutes after the hold, so the
+  late game has little time to show. The late-game rules measure neutral; `widerSpot` is the fix
+  that matters, and it is not separable in this ladder.
+
+**Harness.** drive-hightiers.ts: "the late game" (when it applies, the override, the lists) and
+"the late game in a held battle" (both sides raise the Prototype Works and Battlefield Command and
+field a heavy vehicle by minute 35; in `DEEP_SECTIONS`).
+
+### 2026-11-29: Difficulty levels (ranks), measured
+
+Eight ranks in place of three (`RANKS`, rules.ts; `setup.rank`): each plays one of the three
+commanders and adds a handicap or bonus for computer sides only (income, starting credits, build
+speed, attack timing). Ranks 2, 4 and 6 are Easy, Normal and Hard byte for byte; a setup without a
+rank plays as before. `drive-ranks.ts` holds the rules. The lobby offers the eight as cards.
+
+**How much harder each rank is.** `ai-ladder.ts --rank N`, Long pace, random maps, adaptive on,
+characters, events and high tiers on, 150 seeds per rank. Side 0 is a fixed reference, the Hard
+commander at the base income (a strong player's stand-in); side 1 is the rank.
+
+| Rank | Plays | Reference wins | Rank wins | Average minutes | Median |
+|---|---|---|---|---|---|
+| 4 Sergeant (Normal) | normal | 81 (54%) | 69 (46%) | 25.6 | 23.0 |
+| 5 Captain | hard | 41 (27%) | 108 (72%) | 24.0 | 21.5 |
+| 6 Major (Hard) | hard | 13 (9%) | 137 (91%) | 20.3 | 18.7 |
+| 7 Colonel | hard | 0 (0%) | 150 (100%) | 13.6 | 13.1 |
+| 8 Marshal | hard | 0 (0%) | 150 (100%) | 10.2 | 9.9 |
+
+Each step from Sergeant to Major takes about a fifth to a quarter off the reference's wins. Colonel
+and Marshal saturate this reference (it never wins), so the length of the battle is the measure
+past Major: Colonel ends the battle a third sooner than Major (13.6 against 20.3 minutes), Marshal a
+quarter sooner again (10.2). The step from Major to Colonel is the largest of the ladder.
+
+### 2026-11-29: Three deadlocks and fragile checks the deep run found
+
+The nightly deep check, run after the adaptive and late-game changes, failed seventeen checks.
+Thirteen fail identically on the commit before today's work (Hard's research order in a quiet
+battle, eight battles recorded before round 6, Railgun Tanks in drive-sites, battle lengths on
+larger maps, events claimed in drive-variety) and are left for their owners. Three were made
+visible by today's changes, which altered how those battles run:
+
+- **A stuck queue held back the last push.** On a mined-out map the last push waits until both unit
+  queues are empty; a queue with nothing left to train it never empties. Such a queue now counts as
+  empty (ai.ts, `idleQueue`).
+- **A crisis that could never be met.** A side with no refinery on a mined-out map (advanced tech)
+  counted it a crisis, saved for a refinery it could not afford and cancelled units to pay for it,
+  requeueing the same Grenadier for forty minutes. A mined-out map is now never a crisis and buys
+  no refinery (`minedOut`). drive-structures r7-b, undecided at 100 minutes, now ends at 44.9.
+- **Two checks that read the outcome.** drive-upkeep counted the Farms standing at the end, so it
+  failed when the side that built them lost; it now counts the most it stood at once.
+  drive-structures needed Hard to reach its plan's late items in battles it now wins at 15.9 and
+  22.6 minutes; a held battle (no wave before minute 30) now gives it the time.
+- The adaptive siege's extra refineries (`adaptGreed`) are never wanted on a mined-out map.
+
+### 2026-11-30: Colonel softened; the fortified road at Captain
+
+**Colonel** went from income 1.5 and starting credits 1.5 to income 1.4 and starting credits 1 (build
+speed 1.15 and attack timing 0.9 kept). Same ladder as the rank table above (reference Hard at the
+base income, 150 seeds): the reference now wins 5 (3%), battles average 17.0 minutes (median 16.0),
+between Major (9%, 20.3) and Marshal (0%, 10.2). The largest step is now Colonel to Marshal.
+
+**The fortified road with a Captain defender** (`--rank 5`: Hard play, income 1.1, in seat 1; the
+attacker is Normal in seat 0; 150 seeds; fireline-round7-adaptive.md has the earlier rows):
+
+| Attacker | Attacker wins | Defender wins | Average minutes |
+|---|---|---|---|
+| adaptive | 77 (51%) | 72 (48%) | 32.4 |
+| fixed | 61 (41%) | 89 (59%) | 33.2 |
+
+Ten points for the adaptive commander, the first gap in its favour this layer has measured; at 150
+seeds a two-sided test puts it at about p = 0.06, so 300 fresh seeds per row (`--first 151`, added
+to the ladder for this) are being played to settle it.
+
+**Confirmed** (2026-11-30): 300 fresh seeds per row (`--first 151`, on the code after the merge
+with main): adaptive 151 (50%), fixed 124 (41%). All 450 per row together: adaptive 228 (50.7%),
+fixed 185 (41.1%), a gap of 9.6 points, p about 0.004. Against a defender of even strength who
+fortifies the one road, the adaptive commander now wins measurably more than the fixed one: the
+first result in its favour since round 7.

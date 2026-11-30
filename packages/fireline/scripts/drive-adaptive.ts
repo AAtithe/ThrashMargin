@@ -28,20 +28,29 @@ import {
   ADAPT_TUNING,
   adaptLimits,
   TURTLE_DEFENCES,
+  adaptGreed,
+  adaptInterval,
   adaptMix,
+  adaptSiegeHold,
+  SIEGE_PATIENCE,
+  SIEGE_REFINERIES,
   adaptObserve,
   adaptStage,
   adaptTarget,
   adaptWaveSize,
   adaptiveOn,
   classScores,
+  LANE_BREAK_COST,
+  LANE_SIDE_COST,
+  laneCost,
+  TIMING_JITTER,
   mixFor,
   observe,
   setAdaptiveOverride,
   summarise,
 } from '../src/sim/aiAdapt';
 import { canQueue, doMove, doQueue } from '../src/sim/commands';
-import { OPENINGS, OPENING_SPECS, openingOf, setOpening } from '../src/sim/aiOpening';
+import { OPENINGS, OPENING_SPECS, ROAD_OUT, openingOf, roadDefences, roadPoint, roadSide, setOpening } from '../src/sim/aiOpening';
 import { occupancy, passable } from '../src/sim/grid';
 import { createMissionState } from '../src/sim/mission';
 import { missionContext, newCampaign } from '../src/campaign/progression';
@@ -98,7 +107,8 @@ function setupField(ok: Ok): void {
   }
   const keys = Object.keys(normaliseSetup({}));
   // Commander characters and battlefield events (2026-11-28) follow it.
-  ok(keys[keys.length - 4] === 'adaptive' && keys.slice(-3).join() === 'characters,events,highTiers', 'adaptive is the last field before characters and events');
+  // Difficulty levels' rank (2026-11-29) comes last, after high tiers.
+  ok(keys[keys.length - 5] === 'adaptive' && keys.slice(-4).join() === 'characters,events,highTiers,rank', 'adaptive is the last field before characters and events');
   // A save from before round 7: its setup has no field, and it loads off.
   const s = newBattle('adapt-old-save', 'hard', { map: 'random' });
   const raw = copy(s);
@@ -149,6 +159,8 @@ function offIsOff(ok: Ok): void {
   ok(adaptStage(s, 1, stage, stage, target) === stage, 'off: adaptStage returns the staging point');
   ok(adaptTarget(s, 1, target, stage) === target, 'off: adaptTarget returns the ordinary target');
   ok(adaptWaveSize(s, 1, 9, 22) === 9, 'off: adaptWaveSize returns the ordinary size');
+  ok(adaptInterval(s, 1, 1800) === 1800, 'off: adaptInterval returns the ordinary interval');
+  ok(adaptSiegeHold(s, 1, 0, 0, 1800) === false && adaptGreed(s, 1) === 0, 'off: no siege hold, no extra refineries');
   adaptObserve(s, 1);
   ok(s.ai[1].adapt === undefined, 'off: adaptObserve writes nothing');
 }
@@ -428,12 +440,14 @@ function counterBattles(ok: Ok): void {
 // ---- The scripted-opening test (aiOpening.ts; scripts/ai-ladder.ts --opening-card) ----------------
 
 function openings(ok: Ok): void {
-  ok(OPENINGS.every(o => openingOf(0) === null && OPENING_SPECS[o].vehicle.length > 0), 'no side has an opening unless a script sets one');
+  ok(OPENINGS.every(o => openingOf(0) === null && (OPENING_SPECS[o].vehicle.length > 0 || !!OPENING_SPECS[o].road)), 'no side has an opening unless a script sets one');
   // Crews walk out of a fallen or sold structure as riflemen, so a rifleman may stand on any side.
   const crew: UnitKind[] = ['rifleman'];
   const support: UnitKind[] = ['hauler', 'medic', 'repairtruck', 'basetruck'];
   for (const o of OPENINGS) {
     const spec = OPENING_SPECS[o];
+    // The fortified road fields the commander's own army: checked on its own below.
+    if (spec.road) continue;
     const plan = [...spec.vehicle, ...spec.infantry].map(([k]) => k);
     setOpening(0, o);
     setAdaptiveOverride(0, false);
@@ -465,6 +479,34 @@ function openings(ok: Ok): void {
     }
   }
   ok(openingOf(0) === null, 'the opening is cleared after the battle');
+
+  // The fortified road (2026-11-29): defences on the direct road, the army held at home, its own mix.
+  const road = OPENING_SPECS.road.road!;
+  setOpening(1, 'road');
+  setAdaptiveOverride(1, false);
+  try {
+    let s = newBattle('opening-road', 'hard', { map: 'plains', tech: 'advanced', research: 'lines', pace: 'long' });
+    s.autopilotDifficulty = 'normal';
+    let sent = false;
+    const kinds = new Set<UnitKind>();
+    while (s.winner === null && s.tick < 12000) {
+      s = processAction(s, { type: 'tick', n: 50 });
+      if (s.ai[1].wave > 0) sent = true;
+      for (const u of s.units) if (u.owner === 1) kinds.add(u.kind);
+    }
+    ok(roadSide(1) && !roadSide(0), 'the fortified road: only the side given it');
+    ok(roadDefences(s, 1) >= 8, `the fortified road: by twenty minutes at least eight defences guard the road (${roadDefences(s, 1)})`);
+    const at = roadPoint(s, 1);
+    const home = startOf(s, 1);
+    const foe = startOf(s, 0);
+    const toward = (at.x - home.x) * (foe.x - home.x) + (at.y - home.y) * (foe.y - home.y);
+    ok(toward > 0 && Math.hypot(at.x - home.x - 1.5, at.y - home.y - 1.5) <= ROAD_OUT + 0.01, 'the fortified road: the road point lies toward the enemy');
+    ok(!sent && s.tick < road.holdUntil, `the fortified road: no wave goes out before ${road.holdUntil / 600} minutes`);
+    ok(kinds.size >= 5, `the fortified road: it fields the commander's own mix (${kinds.size} kinds)`);
+  } finally {
+    setOpening(1, null);
+    setAdaptiveOverride(1, null);
+  }
 }
 
 // ---- Plans -------------------------------------------------------------------------------------------
@@ -640,6 +682,108 @@ function battles(ok: Ok): void {
   }
 }
 
+// ---- Approach lanes and timing (2026-11-29) ---------------------------------------------------------
+
+function lanes(ok: Ok): void {
+  for (const diff of ['normal', 'hard'] as const) {
+    const s = newBattle(`adapt-lane-${diff}`, diff, { map: 'plains', tech: 'advanced', adaptive: true });
+    const home = { x: startOf(s, 1).x + 1.5, y: startOf(s, 1).y + 1.5 };
+    const enemyHome = { x: startOf(s, 0).x + 1.5, y: startOf(s, 0).y + 1.5 };
+    const stage = { x: home.x, y: home.y + (enemyHome.y > home.y ? 10 : -10) };
+    s.tick = 3000;
+    adaptObserve(s, 1);
+    const mem = s.ai[1].adapt!;
+    // The cost of a lane: a break near its way in, a repeat, a defence covering it.
+    const mid = { x: (stage.x + enemyHome.x) / 2, y: (stage.y + enemyHome.y) / 2 };
+    const plain = laneCost(s, 1, mem, 0, stage, enemyHome, 0);
+    const broken = laneCost(s, 1, { ...mem, breaks: [[mid.x, mid.y, s.tick - 100]] }, 0, stage, enemyHome, 0);
+    ok(broken - plain === LANE_BREAK_COST, `${diff}: a recent break on a lane's way in costs ${LANE_BREAK_COST} (${broken - plain})`);
+    const stale = laneCost(s, 1, { ...mem, breaks: [[mid.x, mid.y, s.tick - 100000]] }, 0, stage, enemyHome, 0);
+    ok(stale === plain, `${diff}: an old break is forgotten`);
+    ok(laneCost(s, 1, mem, 1, stage, enemyHome, 0) - plain === LANE_SIDE_COST, `${diff}: a flank lane costs ${LANE_SIDE_COST} more than the direct one on the same ground`);
+    ok(laneCost(s, 1, mem, 0, stage, enemyHome, 0.999) - plain < LANE_SIDE_COST, `${diff}: the draw alone never outweighs a flank's cost`);
+    const guarded = copy(s);
+    addBuilding(guarded, 0, 'turret', Math.floor(mid.x), Math.floor(mid.y));
+    ok(laneCost(guarded, 1, mem, 0, stage, enemyHome, 0) > plain, `${diff}: a turret covering a lane's way in costs more`);
+    // One wave broken on the direct line: the next wave comes another way, whatever the draw.
+    const b = copy(s);
+    b.ai[1].wavePhase = 0;
+    b.ai[1].adapt = { ...b.ai[1].adapt!, plan: 'direct', breaks: [[mid.x, mid.y, b.tick - 100]], lane: null, lanes: [] };
+    const at = adaptStage(b, 1, stage, home, enemyHome);
+    ok(b.ai[1].adapt!.lane![1] !== 0 && at !== stage, `${diff}: after a break on the direct line, the next wave stages off it (lane ${b.ai[1].adapt!.lane![1]})`);
+    ok(JSON.stringify(adaptStage(b, 1, stage, home, enemyHome)) === JSON.stringify(at), `${diff}: the lane is kept for the wave, the same each decision`);
+    const occ = occupancy(b);
+    ok(passable(b, occ, Math.floor(at.x), Math.floor(at.y)), `${diff}: the lane's staging point is open ground`);
+    // Gathering (phase 1) keeps the lane; a new wave chooses afresh.
+    b.ai[1].wave++;
+    b.ai[1].wavePhase = 1;
+    ok(JSON.stringify(adaptStage(b, 1, stage, home, enemyHome)) === JSON.stringify(at), `${diff}: the gathering wave keeps its lane`);
+    b.ai[1].wavePhase = 0;
+    adaptStage(b, 1, stage, home, enemyHome);
+    ok(b.ai[1].adapt!.lane![0] === b.ai[1].wave + 1 && b.ai[1].adapt!.lanes!.length === 2, `${diff}: the next wave chooses its own lane`);
+    // Timing: varied per wave, within the bounds, and the same battle draws the same.
+    const gaps: number[] = [];
+    for (let w = 0; w < 30; w++) {
+      b.ai[1].wave = w;
+      gaps.push(adaptInterval(b, 1, 2000));
+    }
+    ok(gaps.every(g => g >= 2000 * (1 - TIMING_JITTER) - 1 && g <= 2000 * (1 + TIMING_JITTER) + 1), `${diff}: the time between waves stays within ${TIMING_JITTER * 100}% of the interval`);
+    ok(new Set(gaps).size >= 20, `${diff}: and differs from wave to wave (${new Set(gaps).size} of 30 distinct)`);
+    const mean = gaps.reduce((a, g) => a + g, 0) / gaps.length;
+    ok(Math.abs(mean - 2000) < 200, `${diff}: and averages near the interval (${mean.toFixed(0)})`);
+    const again = copy(b);
+    again.ai[1].wave = 7;
+    b.ai[1].wave = 7;
+    ok(adaptInterval(again, 1, 2000) === adaptInterval(b, 1, 2000), `${diff}: the same battle draws the same timing`);
+  }
+  // The siege (2026-11-29): masses while outweighed, within its patience; out-grows the turtle.
+  {
+    const g = newBattle('adapt-siege-mass', 'normal', { map: 'plains', tech: 'advanced', adaptive: true });
+    adaptObserve(g, 1);
+    const home0 = startOf(g, 0);
+    for (let i = 0; i < 10; i++) addBuilding(g, 0, 'turret', home0.x + 4 + (i % 5) * 2, home0.y + 4 + Math.floor(i / 5) * 2);
+    g.ai[1].adapt = { ...g.ai[1].adapt!, plan: 'direct', at: -ADAPT_SAMPLE };
+    ok(!adaptSiegeHold(g, 1, 0, 0, 1800) && adaptGreed(g, 1) === 0, 'the siege: no hold and no extra refineries without the plan');
+    g.ai[1].adapt = { ...g.ai[1].adapt!, plan: 'siege' };
+    g.tick += 1;
+    observe(g, 1);
+    ok(adaptSiegeHold(g, 1, 0, 0, 1800), 'the siege: a wave masses while outweighed by the enemy\'s defences');
+    ok(!adaptSiegeHold(g, 1, 0, SIEGE_PATIENCE * 1800, 1800), `the siege: never past ${SIEGE_PATIENCE} intervals overdue`);
+    ok(adaptGreed(g, 1) === SIEGE_REFINERIES, `the siege: ${SIEGE_REFINERIES} refineries more`);
+    for (let i = 0; i < 40; i++) addUnit(g, 1, 'tank', startOf(g, 1).x + 2 + (i % 8), startOf(g, 1).y + 6 + Math.floor(i / 8));
+    ok(!adaptSiegeHold(g, 1, 0, 0, 1800), 'the siege: an army that outweighs them goes');
+  }
+  // Junk lanes in a memory: started afresh; a memory from before lanes (no fields): kept.
+  const j = newBattle('adapt-lane-junk', 'hard', { map: 'plains', tech: 'advanced', adaptive: true });
+  adaptObserve(j, 1);
+  const old = { ...j.ai[1].adapt! } as Partial<AdaptMemory>;
+  delete old.lane;
+  delete old.lanes;
+  j.ai[1].adapt = old as AdaptMemory;
+  j.tick += 1;
+  adaptInterval(j, 1, 1000);
+  adaptStage(j, 1, { x: 10.5, y: 10.5 }, startOf(j, 1), startOf(j, 0));
+  ok(Array.isArray(j.ai[1].adapt!.lanes) && j.ai[1].adapt!.lanes!.length === 1, 'a memory from before lanes is kept and takes its first lane');
+  j.ai[1].adapt = { ...j.ai[1].adapt!, lanes: [7] };
+  j.tick += ADAPT_SAMPLE;
+  adaptObserve(j, 1);
+  ok((j.ai[1].adapt!.lanes ?? []).length === 0, 'a junk lane history: the memory starts afresh');
+  // Whole battles: the waves do not all come the same way.
+  const seen = new Set<number>();
+  let waves = 0;
+  for (const [seed, diff] of [['adapt-lane-b1', 'hard'], ['adapt-lane-b2', 'normal'], ['adapt-lane-b3', 'hard']] as const) {
+    let s = newBattle(seed, diff, { map: 'random', tech: 'advanced', adaptive: true });
+    const end = 30000;
+    while (s.winner === null && s.tick < end) {
+      s = processAction(s, { type: 'tick', n: 50 });
+      for (const o of [0, 1] as Owner[]) for (const l of s.ai[o].adapt?.lanes ?? []) seen.add(l);
+    }
+    waves += s.ai[0].wave + s.ai[1].wave;
+  }
+  ok(seen.size >= 2, `whole battles: waves came by ${seen.size} different lanes over ${waves} waves`);
+  console.log(`  ${seen.size} lanes used over ${waves} waves in three battles`);
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Adaptive commander: the setup field', setupField],
   ['Adaptive commander: off is off', offIsOff],
@@ -648,6 +792,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Adaptive commander: gradual change', gradual],
   ['Adaptive commander: side 0 fields one category', counterBattles],
   ['Adaptive commander: plans', plans],
+  ['Adaptive commander: approach lanes and timing', lanes],
   ['Adaptive commander: the scripted openings keep to their plans', openings],
   ['Adaptive commander: replay, saves and junk memory', replay],
   ['Adaptive commander: whole battles and the log', battles],

@@ -48,6 +48,42 @@ const TIER_TACTICS: Record<Difficulty, TierTactics> = {
   hard: { outriders: 2, mech: 3, scoutDrones: 1, tier4: true, rotary: 3, strikeDrones: 3, pathfinders: 1, tier5: true, atomic: 2, stratos: 1, vanguards: 4, seaCommandos: 2, shadowBombers: 1 },
 };
 
+// ---- The late game (2026-11-29) ----------------------------------------------------------------
+//
+// The owner plays hour-long battles and saw the computer never field its heavy units. Three things
+// kept them away: the heavy vehicles were only ever a fixed handful (TIER_TACTICS: on Normal at most
+// one Atomic Tank and two Rotary Cannons standing at once, never in the main mix); a tier structure
+// waited until the army at home matched 90 per cent of the opponent's; and research stopped while
+// outmatched in the field. A player who out-builds the computer therefore locked it out of tier four
+// and five for good, and the longer the battle ran the further behind it fell. From tier four's time
+// (TIER4_AI_TICKS) in a high-tiers skirmish, Normal and Hard now treat falling behind in technology
+// as the larger risk: lateGame lifts both "match the opponent first" gates, and advancedUnits (ai.ts)
+// adds the Rail Tank, Rotary Cannon and Atomic Tank to its main vehicle mix (LATE_HEAVY).
+
+/** For scripts/ai-ladder.ts only: force a side's late game on (true) or off (false). Nothing in the game calls it. */
+const lateOverride: (boolean | null)[] = [null, null, null, null];
+export function setLateGameOverride(owner: Owner, on: boolean | null): void {
+  lateOverride[owner] = on;
+}
+
+/** True once this side plays the late game: high tiers, a skirmish, Normal or Hard, from TIER4_AI_TICKS. */
+export function lateGame(s: GameState, owner: Owner): boolean {
+  if (lateOverride[owner] === false) return false;
+  if (!highTiersOn(s) || s.mission || s.planet) return false;
+  const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
+  return diff !== 'easy' && s.tick >= TIER4_AI_TICKS;
+}
+
+/** The structures the late game pays for before more line units (ai.ts, `saving`). */
+export const LATE_TECH: BuildingKind[] = ['researchlab', 'techcentre', 'protoworks', 'strikecommand', 'helipad', 'battlecommand', 'uplink', 'reactor'];
+
+/** The heavy vehicles the late game adds to the main mix, by weight (the picker skips what is not unlocked). */
+export const LATE_HEAVY: [UnitKind, number][] = [
+  ['railtank', 2],
+  ['rotarygun', 2.5],
+  ['atomictank', 1.5],
+];
+
 /** Ticks between two sorties of a Stratos or a scout over the enemy's army. */
 const SORTIE_TICKS = 300;
 
@@ -120,7 +156,8 @@ export function tiersPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, u
   const mem = s.ai[owner];
   const armed = units.filter(u => unitSpecOf(s, u).weapon && UNITS[u.kind].category !== 'air').length;
   const foeArmy = foes.filter(u => unitSpecOf(s, u).weapon && UNITS[u.kind].category !== 'air').length;
-  if (armed < Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), foeArmy * 0.9)) return;
+  // The late game: the next wave's size only, not the opponent's army too (see lateGame).
+  if (armed < Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), lateGame(s, owner) ? 0 : foeArmy * 0.9)) return;
   if (p.queues.building.length) return;
   // Tier three first, as aiSites.ts would raise it from TIER3_AI_TICKS (Easy keeps that later start).
   if (diff === 'easy') return;
