@@ -1822,7 +1822,9 @@ export const RANKS: Record<Rank, RankSpec> = {
   4: { name: 'Sergeant', play: 'normal', income: 1, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Normal as it has always been: an even fight, waves that grow on a steady clock.' },
   5: { name: 'Captain', play: 'hard', income: 1.1, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'The quick-thinking commander with two factories, earning a tenth more than you.' },
   6: { name: 'Major', play: 'hard', income: 1.25, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Hard as it has always been: quick decisions, early pressure, refineries paying a quarter more.' },
-  7: { name: 'Colonel', play: 'hard', income: 1.5, startCredits: 1.5, buildRate: 1.15, attackMul: 0.9, blurb: 'Earns half as much again, starts richer, builds faster and comes sooner. For players who win at Major.' },
+  // 2026-11-30: softened from income 1.5 and starting credits 1.5. Measured, it was the largest step of
+  // the eight: a Hard reference never won, and battles ended a third sooner than at Major.
+  7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, blurb: 'Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
   8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, blurb: 'The hardest: nearly double your income, double the starting credits, faster building and relentless waves.' },
 };
 
