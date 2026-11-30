@@ -74,6 +74,8 @@ function play(s: GameState, until: number, each?: (s: GameState) => void): GameS
  * Naval queue and `navalShore: null` that the merge with main's naval war added.
  */
 const strip = (k: string, v: unknown) =>
+  // Difficulty ranks (2026-11-29): a setup without a rank (null) is the earlier battle exactly.
+  k === 'rank' && v === null ? undefined :
   (k === 'pace' || k === 'size') && typeof v === 'string'
     ? undefined
     : (k === 'sites' || /* round7:fortification: the toggle, which no Quick battle researches */ k === 'fortification') && typeof v === 'boolean'
