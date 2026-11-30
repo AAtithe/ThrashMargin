@@ -149,6 +149,17 @@ off, Hard 59% on and off). A wonder stands by the end of 69% of Normal games and
 games, the first at turn 16 to 23, and wonders change hands by capture 9 to 28 times per 150
 games. The AI weighs a wonder at the same point as research, valued by measured income.
 
+**Rivals use diplomacy and spies** (Hard and Brutal, where the rules are on). *Ceasefire*
+(`bestCeasefire`): when a rival borders two or more hostile factions, or one with an army over 1.2
+times its own, it buys peace from the neighbour threatening the most of its defence (capitals
+weighted), never from the neighbour it is best placed to attack: peace on one border is bought to
+fight on another, or to survive. *Sabotage* (`bestSabotage`): first, against a tower or fortress
+guarding a fight it is massing troops for; otherwise, with influence to spare after annexing (and
+a ceasefire's price kept back on two fronts), against the best building just over the border,
+weighted toward the leading faction and, by difficulty, toward human players. *Reveal* is not
+used: the AI only acts on territories next to its own, which it already sees. Both are announced
+in the player's dispatch.
+
 **Rivals plan for wonders** (`wonderPlan`, ai.ts). With no border in danger, from turn 5, a rival
 picks the wonder it values most that it can afford within 3 turns of income, at its safest
 territory behind the front (one level short is allowed: it raises the level first), and only
@@ -257,6 +268,28 @@ reshaped, a pending event rebuilt from the current definition. The cloud hook sa
 ---
 
 ## Build log
+
+### Rivals use ceasefires and spies (December 2026)
+
+Before this, no rival had ever bought a ceasefire or sent a saboteur; influence went to annexing
+or sat idle. Measured at 150 seeds with the previous planner standing in for the player:
+
+| | Rival ceasefires a game | Rival sabotage a game | Stand-in win rate, before / now |
+|---|---|---|---|
+| Heartlands Hard | 0.04 | 0.15 | 60% / 59% |
+| Heartlands Brutal | 0.09 | 0.09 | 35% / 35% |
+| Random Hard | 0.19 | 0.51 | 36% / 36% |
+| Random Brutal | 0.49 | 0.49 | 21% / 21% |
+| Grand Continent Hard | 0.88 | 0.69 | 49% / 45% |
+| Grand Continent Brutal | 1.03 | 1.09 | 47% / 46% |
+
+Strength is unchanged or slightly greater; the change is in texture. Most ceasefires are with the
+player, who is usually the most dangerous neighbour: a rival under pressure buys four turns of
+peace to deal with someone else, and the rule binds both sides, as it always has for a player's
+own ceasefire. Heartlands sees little of either because influence is scarce on a small map.
+Harness: rivals must agree at least 10 ceasefires and sabotage at least 10 times across the whole
+games.
+
 
 ### Rivals save for wonders (December 2026)
 

@@ -838,6 +838,7 @@ const tally: Record<string, { v: number; d: number; a: number }> = {};
 const researched = { total: 0, factions: 0, rivalTotal: 0, rivals: 0, wins: 0, forks: {} as Record<string, number> };
 const wondersBuilt: Record<string, number> = {};
 let rivalWonders = 0;
+let rivalCeasefires = 0, rivalSabotage = 0;
 for (const def of MAP_DEFS) {
   for (const diff of Object.keys(PRESETS) as Difficulty[]) {
     const key = `${def.id}/${diff}`;
@@ -856,6 +857,8 @@ for (const def of MAP_DEFS) {
       if (s.status !== 'active' && s.victoryType === 'research') researched.wins++;
       for (const n of s.nodes) if (n.wonder) wondersBuilt[n.wonder] = (wondersBuilt[n.wonder] ?? 0) + 1;
       rivalWonders += s.log.filter(l => l.message.includes(' completed the ') && !s.factions[l.faction]?.human).length;
+      for (const f of Object.values(s.factions)) if (!f.human) rivalCeasefires += f.stats.ceasefires;
+      rivalSabotage += s.log.filter(l => l.message.startsWith('Saboteurs') && !s.factions[l.faction]?.human).length;
     }
   }
 }
@@ -869,6 +872,10 @@ for (const diff of Object.keys(PRESETS) as Difficulty[]) {
 }
 check(researched.total / researched.factions > 1, `the AI researches in the expanded tree (${(researched.total / researched.factions).toFixed(1)} technologies per faction)`);
 // Rivals plan for wonders (ai.ts wonderPlan). Before the plan they built about one in ten games.
+// Rivals buy peace on one front and send saboteurs (ai.ts bestCeasefire, bestSabotage); before,
+// neither was ever used.
+check(rivalCeasefires >= 10, `computer rivals agree ceasefires (${rivalCeasefires} across the whole games)`);
+check(rivalSabotage >= 10, `computer rivals sabotage (${rivalSabotage} across the whole games, from the log)`);
 check(rivalWonders >= 25, `computer rivals build wonders (${rivalWonders} across the whole games)`);
 // Counted over computer rivals alone: an average over every faction once passed while rivals
 // averaged 0.3, carried by the stand-in for the player.
@@ -897,7 +904,7 @@ section('replay: same seed, same game, byte for byte');
 console.log('\nOutcomes (victory / defeat / unfinished at turn 60) for the AI standing in for the player:');
 for (const [k, t] of Object.entries(tally)) console.log(`  ${k.padEnd(26)} ${t.v} / ${t.d} / ${t.a}`);
 console.log(`\nExpanded tree: ${(researched.total / researched.factions).toFixed(1)} technologies per faction by the end (${(researched.rivalTotal / researched.rivals).toFixed(1)} per computer rival), ${researched.wins} research victories.`);
-console.log(`Wonders completed by computer rivals: ${rivalWonders}`);
+console.log(`Wonders completed by computer rivals: ${rivalWonders}; their ceasefires ${rivalCeasefires}, sabotage ${rivalSabotage}`);
 console.log(`Wonders standing at the end: ${Object.entries(wondersBuilt).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
 console.log(`Choices taken: ${Object.entries(researched.forks).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 console.log(`\n${assertions} assertions, ${failures} failure${failures === 1 ? '' : 's'}.`);

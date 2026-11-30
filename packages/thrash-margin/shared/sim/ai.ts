@@ -13,13 +13,13 @@
  * troops toward the front. Each pass applies the first legal candidate and looks again.
  */
 import { step } from './actions';
-import { BUILDINGS, DIFFICULTY } from './content';
+import { BUILDINGS, CEASEFIRE_COST, DIFFICULTY, SPY_SABOTAGE_COST } from './content';
 import { WONDERS, WONDER_BY_ID, WONDER_FX_PREFIX } from './wonders';
 import { TRADE_LOT, TRADE_PRICES } from './content';
 import { closedBy, effectsOf, fxOf, researchProgress, techCostFor, type FxList, techReady, techsFor, techTreeOf, victoryPath, type TechDef } from './tech';
 import {
   atPeace, attackStrength, defenceOf, foodOf, fortificationOf, frontDistance, friendlyPath, goldOf, incomeOf,
-  matOf, neighboursOf, recruitCostOf, resolveCombat, slotsOf, troopCapOf, troopsToWin,
+  matOf, neighboursOf, recruitCostOf, resolveCombat, scoreOf, slotsOf, troopCapOf, troopsToWin,
 } from './rules';
 import { upgradeCost, annexCost, tradeLotsOf } from './actions';
 import type { BuildingType, FactionId, GameAction, GameState, Territory } from './types';
@@ -382,6 +382,101 @@ function techValue(c: Ctx, t: TechDef): number {
   return v / Math.sqrt(t.cost.gold + t.cost.mat);
 }
 
+
+// ---------------------------------------------------------------------------
+// Diplomacy and spies
+// ---------------------------------------------------------------------------
+
+/** Hostile factions (not neutral, not at peace) that border this faction. */
+function hostileNeighbours(c: Ctx): number[] {
+  const out = new Set<number>();
+  for (const t of c.owned) for (const m of neighboursOf(c.s, t.id)) {
+    const o = c.s.nodes[m].owner;
+    if (o !== NEUTRAL && o !== c.f && !atPeace(c.s, c.f, o)) out.add(o);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+const armyOf = (s: GameState, f: FactionId) => s.nodes.reduce((n, t) => n + (t.owner === f ? t.troops : 0), 0);
+
+/** How badly a faction threatens this one: the defence it could overrun next turn, summed over our territories. */
+function threatFrom(c: Ctx, enemy: FactionId): number {
+  let total = 0;
+  for (const t of c.owned) {
+    let worst = 0;
+    for (const m of neighboursOf(c.s, t.id)) {
+      const h = c.s.nodes[m];
+      if (h.owner !== enemy || h.troops < 2) continue;
+      worst = Math.max(worst, attackStrength(c.s, enemy, h.troops - 1));
+    }
+    const gap = worst - defenceOf(t, fxOf(c.s.factions[c.f]));
+    if (gap >= 0) total += gap + 1 + (t.capital ? 10 : 0);
+  }
+  return total;
+}
+
+/**
+ * A ceasefire, or null. Bought from the most dangerous hostile neighbour when the faction is
+ * fighting on two fronts or is out-armed, never from the neighbour it is best placed to attack:
+ * peace on one border is bought to fight on another, or to survive.
+ */
+function bestCeasefire(c: Ctx, plans: Plan[]): GameAction | null {
+  const s = c.s;
+  if (!s.config.enableDiplomacy) return null;
+  const f = s.factions[c.f];
+  if (f.resources.influence < CEASEFIRE_COST) return null;
+  const enemies = hostileNeighbours(c);
+  if (!enemies.length) return null;
+  const mine = armyOf(s, c.f);
+  const outArmed = enemies.some(e => armyOf(s, e) > mine * 1.2);
+  if (enemies.length < 2 && !outArmed) return null;
+  const target = plans.find(p => p.score > 4 && p.to.owner !== NEUTRAL)?.to.owner;
+  const ranked = enemies
+    .filter(e => e !== target)
+    .map(e => ({ e, threat: threatFrom(c, e), army: armyOf(s, e) }))
+    .filter(x => x.threat > 0 || x.army > mine * 1.2)
+    .sort((a, b) => b.threat - a.threat || b.army - a.army || a.e - b.e);
+  return ranked.length ? { type: 'CEASEFIRE', faction: ranked[0].e } : null;
+}
+
+/** The value of wrecking a building: its tier, doubled for towers and fortresses that guard a target. */
+function sabotageValue(b: BuildingType, guardsTarget: boolean): number {
+  const d = BUILDINGS[b];
+  return d.tier * 3 + (d.family === 'tower' && guardsTarget ? 10 : 0) + (d.family === 'tower' ? 2 : 0);
+}
+
+/**
+ * A sabotage, or null. First choice: a tower or fortress guarding a fight the faction wants but
+ * cannot yet win (a staged plan). Otherwise, with influence to spare (`surplus`), the most
+ * valuable building just over the border, leaning toward the faction leading the game and, by
+ * difficulty, toward human players.
+ */
+function bestSabotage(c: Ctx, plans: Plan[], surplus: boolean): GameAction | null {
+  const s = c.s;
+  if (!s.config.enableSpies) return null;
+  const f = s.factions[c.f];
+  if (f.resources.influence < SPY_SABOTAGE_COST) return null;
+  const staged = plans.filter(p => p.score > 4 && !p.columns.length && p.to.owner !== NEUTRAL)
+    .map(p => p.to)
+    .filter(t => t.buildings.some(b => BUILDINGS[b].family === 'tower'));
+  if (staged.length) return { type: 'SPY', nodeId: staged[0].id, mode: 'sabotage' };
+  if (!surplus) return null;
+  const d = profile(c);
+  const scores = new Map<number, number>();
+  for (const id of Object.keys(s.factions).map(Number)) scores.set(id, scoreOf(s, id));
+  const lead = Math.max(...[...scores.values()]);
+  let best: { id: number; v: number } | null = null;
+  for (const t of s.nodes) {
+    if (t.owner === NEUTRAL || t.owner === c.f || !t.buildings.length || atPeace(s, c.f, t.owner)) continue;
+    if (!neighboursOf(s, t.id).some(m => s.nodes[m].owner === c.f)) continue;
+    let v = Math.max(...t.buildings.map(b => sabotageValue(b, false)));
+    if (scores.get(t.owner) === lead) v *= 1.5;
+    if (s.factions[t.owner]?.human) v *= d.humanFocus;
+    if (v >= 6 && (!best || v > best.v)) best = { id: t.id, v };
+  }
+  return best ? { type: 'SPY', nodeId: best.id, mode: 'sabotage' } : null;
+}
+
 // ---------------------------------------------------------------------------
 // The planner
 // ---------------------------------------------------------------------------
@@ -438,8 +533,15 @@ function* candidates(s: GameState): Generator<GameAction> {
     }
   }
 
-  // 3. Take a good fight.
+  // 2c. Peace on one border, to survive or to fight on another (diplomacy on).
   const plans = attackPlans(c);
+  const cf = bestCeasefire(c, plans);
+  if (cf) yield cf;
+  // 2d. A spy to bring down the tower guarding a fight we are massing for (spies on).
+  const sab = bestSabotage(c, plans, false);
+  if (sab) yield sab;
+
+  // 3. Take a good fight.
   for (const p of plans.filter(x => x.score > 4 && x.columns.length).slice(0, 4)) yield attackAction(p);
 
   // 3a. Research that pays for itself, once a turn, from turn 4, when no border is in danger,
@@ -558,6 +660,17 @@ function* candidates(s: GameState): Generator<GameAction> {
       .filter(t => t.owner === NEUTRAL && neighboursOf(s, t.id).some(m => s.nodes[m].owner === c.f))
       .sort((a, b) => worth(b) - worth(a) || b.troops - a.troops || a.id - b.id);
     if (options.length) yield { type: 'ANNEX', nodeId: options[0].id };
+  }
+
+  // 8b. Influence left over: sabotage the best building over the border. Annexing comes first,
+  // and a faction on two fronts keeps enough back for a ceasefire.
+  {
+    const annexable = cfg.enableDiplomacy && c.s.nodes.some(t => t.owner === NEUTRAL && neighboursOf(s, t.id).some(m => s.nodes[m].owner === c.f));
+    const keep = (annexable ? annexCost(f) : 0) + (cfg.enableDiplomacy && hostileNeighbours(c).length >= 2 ? CEASEFIRE_COST : 0);
+    if (f.resources.influence >= SPY_SABOTAGE_COST + keep) {
+      const spy = bestSabotage(c, plans, true);
+      if (spy) yield spy;
+    }
   }
 
   // 9. Bank spare gold as troops on the most exposed border, within what the granary can feed.
