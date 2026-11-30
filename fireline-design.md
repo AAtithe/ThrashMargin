@@ -3983,3 +3983,9 @@ attacker is Normal in seat 0; 150 seeds; fireline-round7-adaptive.md has the ear
 Ten points for the adaptive commander, the first gap in its favour this layer has measured; at 150
 seeds a two-sided test puts it at about p = 0.06, so 300 fresh seeds per row (`--first 151`, added
 to the ladder for this) are being played to settle it.
+
+**Confirmed** (2026-11-30): 300 fresh seeds per row (`--first 151`, on the code after the merge
+with main): adaptive 151 (50%), fixed 124 (41%). All 450 per row together: adaptive 228 (50.7%),
+fixed 185 (41.1%), a gap of 9.6 points, p about 0.004. Against a defender of even strength who
+fortifies the one road, the adaptive commander now wins measurably more than the fixed one: the
+first result in its favour since round 7.
