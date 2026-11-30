@@ -321,10 +321,13 @@ function play(ok: Ok, s: GameState, label: string): Played {
   return { s, harvested: s.players.every(p => p.stats.harvested > 0) };
 }
 
+/** Two-sided seeds per size in the length comparison (see battleTests). */
+const LENGTH_SEEDS = 30;
+
 function battleTests(ok: Ok): void {
-  // Kept short for the 60 seconds: four large two-sided battles and a huge four-sided one. The
-  // length comparison needs the four: single battles vary from 18 to 84 game minutes, and two seeds
-  // once read as shorter than standard. Huge two-sided battles run 30 to 85 game minutes; the
+  // Four large two-sided battles and a huge four-sided one, checked throughout; the length
+  // comparison below plays 26 more seeds at large and all 30 at standard, since single battles vary
+  // from 18 to 84 game minutes and samples under thirty have read either way. Huge two-sided battles run 30 to 85 game minutes; the
   // replay section plays one for ten minutes, and scripts/long-games.ts plays many.
   const plan: [string, MapSize, 2 | 4, SideMode][] = [
     ['big-1', 'large', 2, 'ffa'],
@@ -344,19 +347,21 @@ function battleTests(ok: Ok): void {
     runs.push({ size, sides, minutes: s.tick / 600, done: s.winner !== null });
     lines.push(`    ${label}, ${s.mapType}: ${s.winner === null ? 'unfinished' : `side ${s.winner} in ${Math.round(s.tick / 600)} min`}`);
   }
-  // The same seeds at standard size, for the comparison.
-  let std = 0;
-  for (const [seed] of plan.filter(p => p[2] === 2)) {
-    const { s } = play(ok, newBattle(seed, 'standard', 2, 'ffa'), `${seed} standard`);
-    std += s.tick / 600;
-  }
-  std /= plan.filter(p => p[2] === 2).length;
-  const two = runs.filter(r => r.sides === 2);
-  const big = two.reduce((a, r) => a + r.minutes, 0) / two.length;
+  // The length comparison (widened 2026-11-30): thirty two-sided seeds at each size, the four above
+  // and big-5 to big-30. The gap is two or three game minutes against a spread of eight to fifteen,
+  // so four seeds passed or failed by luck, and even twelve to twenty-four flipped either way; thirty
+  // read large longer both before cruise missiles (32.8 against 30.6) and after. Deep tier only.
+  const extra = Array.from({ length: LENGTH_SEEDS - 4 }, (_, i) => `big-${i + 5}`);
+  const bigMinutes = runs.filter(r => r.sides === 2).map(r => r.minutes);
+  for (const seed of extra) bigMinutes.push(play(ok, newBattle(seed, 'large', 2, 'ffa'), `${seed} large`).s.tick / 600);
+  const stdMinutes: number[] = [];
+  for (const seed of [...plan.filter(p => p[2] === 2).map(p => p[0]), ...extra]) stdMinutes.push(play(ok, newBattle(seed, 'standard', 2, 'ffa'), `${seed} standard`).s.tick / 600);
+  const std = stdMinutes.reduce((a, m) => a + m, 0) / stdMinutes.length;
+  const big = bigMinutes.reduce((a, m) => a + m, 0) / bigMinutes.length;
   const finished = runs.filter(r => r.done).length;
   ok(finished >= Math.ceil(runs.length * 0.8), `at least 80% of battles on larger maps finish within the cap (${finished}/${runs.length})`);
   ok(big > std, `two-sided battles on larger maps run longer than at standard size (${big.toFixed(1)} against ${std.toFixed(1)} minutes)`);
-  console.log(`  ${finished}/${runs.length} finished; two sides average ${big.toFixed(1)} game minutes on larger maps, ${std.toFixed(1)} on standard with the same seeds`);
+  console.log(`  ${finished}/${runs.length} finished; two sides average ${big.toFixed(1)} game minutes on large maps, ${std.toFixed(1)} on standard, over ${bigMinutes.length} seeds each`);
   for (const l of lines) console.log(l);
 }
 

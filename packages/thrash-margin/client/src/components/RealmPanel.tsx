@@ -3,10 +3,13 @@
  * the exchange. Shown when nothing is selected, and on its own tab.
  */
 import {
-  CEASEFIRE_COST, TECH_BRANCHES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES, BRANCH_LABELS,
+  CEASEFIRE_COST, LEADER_BY_ID, TRADE_LOT, TRADE_PRICES, BRANCH_LABELS, effectsOf, researchProgress, techTreeOf, tradeLotsOf,
   BUILDINGS, FACTION_COLORS, economicTarget, explain, incomeOf, scoreOf, troopsOf,
-  type GameAction, type GameState, type TechBranch,
+  type GameAction, type GameState,
+  fxOf,
+  WONDERS,
 } from 'shared/sim';
+import { LeaderCard } from './Leaders';
 import { FONT, UI } from '../theme';
 import Icon from './Icon';
 import { Button, Card, Chip, Cost, Muted, Why } from './ui';
@@ -22,6 +25,7 @@ export default function RealmPanel({ state, act, onJump }: Props) {
     <div style={{ display: 'grid', gap: 10 }}>
       <Overview state={state} onJump={onJump} />
       <Standings state={state} act={act} />
+      {state.config.enableWonders && <WondersOfTheWorld state={state} onJump={onJump} />}
       <Races state={state} />
       <Exchange state={state} act={act} />
     </div>
@@ -36,6 +40,7 @@ function Overview({ state, onJump }: { state: GameState; onJump: (id: number) =>
   const turnsOfFood = inc.foodNet < 0 ? Math.floor(state.factions[me].resources.food / -inc.foodNet) : null;
   return (
     <Card title="Your realm">
+      {state.factions[me].leader && <div style={{ marginBottom: 12 }}><LeaderCard leaderId={state.factions[me].leader} faction={me} /></div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
         <div><div style={{ fontSize: 10.5, color: UI.textFaint }}>Territories</div><div className="tm-num" style={{ fontFamily: FONT.data, fontSize: 18, fontWeight: 700 }}>{owned.length}<span style={{ fontSize: 11, color: UI.textFaint }}>/{state.nodes.length}</span></div></div>
         <div><div style={{ fontSize: 10.5, color: UI.textFaint }}>Troops</div><div className="tm-num" style={{ fontFamily: FONT.data, fontSize: 18, fontWeight: 700 }}>{troopsOf(state, me)}</div></div>
@@ -54,7 +59,7 @@ function Overview({ state, onJump }: { state: GameState; onJump: (id: number) =>
 
 function Standings({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
   const me = state.activeFaction;
-  const fog = state.config.fogOfWar && !state.factions[me].research.includes('cartography');
+  const fog = state.config.fogOfWar && !effectsOf(fxOf(state.factions[me])).seeAll;
   const rows = Object.values(state.factions).sort((a, b) => Number(a.eliminated) - Number(b.eliminated) || scoreOf(state, b.id) - scoreOf(state, a.id));
   return (
     <Card title="Standings">
@@ -81,6 +86,11 @@ function Standings({ state, act }: { state: GameState; act: (a: GameAction) => v
                 <span className="tm-num" style={{ textAlign: 'right', fontFamily: FONT.data }}>{fog && f.id !== me ? '?' : troopsOf(state, f.id)}</span>
                 <span className="tm-num" style={{ textAlign: 'right', fontFamily: FONT.data, color: UI.textSoft }}>{fog && f.id !== me ? '?' : scoreOf(state, f.id)}</span>
               </div>
+              {f.leader && LEADER_BY_ID[f.leader] && f.id !== me && (
+                <div style={{ fontSize: 11, color: UI.textSoft, marginTop: 3, paddingLeft: 15, lineHeight: 1.45 }}>
+                  {LEADER_BY_ID[f.leader].name}. <b style={{ color: UI.text, fontWeight: 600 }}>{LEADER_BY_ID[f.leader].trait.name}:</b> {LEADER_BY_ID[f.leader].trait.desc}
+                </div>
+              )}
               {why !== undefined && peace === 0 && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 4 }}>
                   <Cost influence={CEASEFIRE_COST} have={state.factions[me].resources} />
@@ -112,13 +122,11 @@ function Races({ state }: { state: GameState }) {
             </div>
             {cfg.enableTechTree && (
               <div>
-                <b>Research.</b> <span style={{ color: UI.textSoft }}>Complete any one branch of the tree.</span>
+                <b>Research.</b> <span style={{ color: UI.textSoft }}>{techTreeOf(cfg) === 'expanded' ? 'Research any one capstone: The Art of War, Golden Age or Pax Imperia. Counts show the road to the nearest.' : 'Complete any one branch of the tree.'}</span>
                 <div style={{ display: 'grid', gap: 4, marginTop: 6 }}>
                   {alive.map(f => {
-                    const best = (Object.keys(TECH_BRANCHES) as TechBranch[])
-                      .map(b => ({ b, n: TECH_BRANCHES[b].filter(id => f.research.includes(id)).length }))
-                      .sort((x, y) => y.n - x.n)[0];
-                    return <Race key={f.id} color={FACTION_COLORS[f.id].fill} label={`${f.name}: ${BRANCH_LABELS[best.b]}`} have={best.n} need={4} />;
+                    const best = researchProgress(cfg, f.research).sort((x, y) => y.have / y.need - x.have / x.need || x.need - y.need)[0];
+                    return <Race key={f.id} color={FACTION_COLORS[f.id].fill} label={`${f.name}: ${BRANCH_LABELS[best.branch]}`} have={best.have} need={best.need} />;
                   })}
                 </div>
               </div>
@@ -151,7 +159,7 @@ function Exchange({ state, act }: { state: GameState; act: (a: GameAction) => vo
   return (
     <Card title="Exchange" right={<span style={{ fontSize: 11, color: UI.textFaint }}>no action cost</span>}>
       {!hasMarket ? (
-        <Muted>Build a market anywhere to trade gold for food and materials, {TRADE_LOTS_PER_TURN} lots of each a turn.</Muted>
+        <Muted>Build a market anywhere to trade gold for food and materials, {tradeLotsOf(f)} lots of each a turn.</Muted>
       ) : (
         <div style={{ display: 'grid', gap: 8 }}>
           {(['mat', 'food'] as const).map(r => {
@@ -162,7 +170,7 @@ function Exchange({ state, act }: { state: GameState; act: (a: GameAction) => vo
               <div key={r}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Chip kind={r} value={`${TRADE_LOT}`} compact />
-                  <span style={{ flex: 1, fontSize: 11, color: UI.textFaint }}>{TRADE_LOTS_PER_TURN - f.traded[r]} lots left</span>
+                  <span style={{ flex: 1, fontSize: 11, color: UI.textFaint }}>{tradeLotsOf(f) - f.traded[r]} lots left</span>
                   <Button small disabled={!!bw} onClick={() => act(buy)}>Buy {TRADE_PRICES[r].buy}g</Button>
                   <Button small tone="quiet" disabled={!!sw} onClick={() => act(sell)}>Sell {TRADE_PRICES[r].sell}g</Button>
                 </div>
@@ -173,6 +181,36 @@ function Exchange({ state, act }: { state: GameState; act: (a: GameAction) => vo
           })}
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Every wonder: unbuilt, or who holds it and where. The race at a glance. */
+function WondersOfTheWorld({ state, onJump }: { state: GameState; onJump: (id: number) => void }) {
+  const me = state.activeFaction;
+  return (
+    <Card title="Wonders of the world">
+      <div style={{ display: 'grid', gap: 6 }}>
+        {WONDERS.map(w => {
+          const at = state.nodes.find(n => n.wonder === w.id);
+          const holder = at ? state.factions[at.owner] : undefined;
+          return (
+            <div key={w.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+              <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 2, flexShrink: 0, background: at ? (FACTION_COLORS[at.owner] ?? FACTION_COLORS[0]).fill : 'transparent', border: `1px solid ${at ? (FACTION_COLORS[at.owner] ?? FACTION_COLORS[0]).edge : UI.ruleStrong}` }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600, color: UI.text }}>{w.name}</div>
+                <div style={{ fontSize: 11, color: UI.textSoft }}>{w.desc}</div>
+              </div>
+              {at ? (
+                <button type="button" className="tm-link-btn" onClick={() => onJump(at.id)}
+                  style={{ background: 'none', border: 'none', color: UI.text, textDecoration: 'underline', cursor: 'pointer', fontSize: 11.5, minHeight: 40, textAlign: 'right' }}>
+                  {holder?.id === me ? 'Yours' : holder?.name ?? 'Free'}, {at.name}
+                </button>
+              ) : <span style={{ fontSize: 11.5, color: UI.textSoft, whiteSpace: 'nowrap' }}>Unbuilt, level {w.level}</span>}
+            </div>
+          );
+        })}
+      </div>
     </Card>
   );
 }

@@ -5,9 +5,11 @@
 import { useEffect, useState } from 'react';
 import {
   BASE_BUILDINGS, BUILDING_UPGRADES, BUILDINGS, LEVELS, MAX_LV, SPY_REVEAL_COST, SPY_SABOTAGE_COST,
-  defenceOf, explain, factionName, foodOf, fortificationOf, goldOf, matOf, neighboursOf, popOf,
-  slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
+  defenceOf, explain, factionName, foodOf, fortificationOf, goldOf, incomeOf, matOf, neighboursOf, popOf,
+  recruitCostOf, researchOf, slotsOf, terrainOf, troopCapOf, upgradeCost, FACTION_COLORS, NEUTRAL,
   type BuildingType, type GameAction, type GameState, type Territory,
+  fxOf,
+  WONDERS, WONDER_BY_ID,
 } from 'shared/sim';
 import { FONT, UI, signed } from '../theme';
 import Icon from './Icon';
@@ -28,7 +30,7 @@ export default function TerritoryPanel({ state, node, visible, act, onPlanAssaul
   const me = state.activeFaction;
   const mine = node.owner === me;
   const f = state.factions[me];
-  const research = state.factions[node.owner]?.research ?? [];
+  const research = researchOf(state, node.owner);
   const fc = FACTION_COLORS[node.owner] ?? FACTION_COLORS[0];
 
   return (
@@ -47,16 +49,22 @@ export default function TerritoryPanel({ state, node, visible, act, onPlanAssaul
         </Muted>
         {visible ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px 12px', marginTop: 12 }}>
-            <Stat label="Troops" value={`${node.troops}/${troopCapOf(node)}`} />
+            <Stat label="Troops" value={`${node.troops}/${troopCapOf(node, research)}`} />
             <Stat label="Defence" value={defenceOf(node, research)} sub={`${node.troops} + ${fortificationOf(node, research)} fixed`} />
             <Stat label="Slots" value={`${node.buildings.length}/${slotsOf(node)}`} />
             <Stat label="Gold" value={signed(goldOf(node, research))} color={UI.gold} />
-            <Stat label="Food" value={signed(foodOf(node))} color={UI.food} />
+            <Stat label="Food" value={signed(foodOf(node, research))} color={UI.food} />
             <Stat label="Materials" value={signed(matOf(node, research))} color={UI.mat} />
           </div>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, color: UI.textSoft, fontSize: 12 }}>
             <Icon name="fog" /> Beyond your sight. Its garrison and buildings are unknown.
+          </div>
+        )}
+        {node.wonder && WONDER_BY_ID[node.wonder] && (
+          <div style={{ marginTop: 10, padding: '7px 9px', borderRadius: 6, background: UI.panelSunk, border: `1px solid ${UI.ruleStrong}` }}>
+            <div style={{ fontSize: 12.5, fontWeight: 600 }}>{WONDER_BY_ID[node.wonder].name}</div>
+            <div style={{ fontSize: 11, color: UI.textSoft }}>{WONDER_BY_ID[node.wonder].desc} Whoever holds {node.name} holds it.</div>
           </div>
         )}
         {visible && node.buildings.length > 0 && !mine && (
@@ -71,6 +79,7 @@ export default function TerritoryPanel({ state, node, visible, act, onPlanAssaul
           <Recruit state={state} node={node} act={act} />
           <Buildings state={state} node={node} act={act} />
           <Settlement state={state} node={node} act={act} />
+          {state.config.enableWonders && !node.wonder && <Wonders state={state} node={node} act={act} />}
           <Muted style={{ fontSize: 11.5 }}>
             Click a highlighted neighbour to attack it, or any of your territories to march troops there.
           </Muted>
@@ -129,22 +138,44 @@ function BuildingTag({ b }: { b: BuildingType }) {
 
 function Recruit({ state, node, act }: { state: GameState; node: Territory; act: (a: GameAction) => void }) {
   const f = state.factions[state.activeFaction];
-  const cost = state.config.recruitCost;
-  const room = troopCapOf(node) - node.troops;
+  const cost = recruitCostOf(state, state.activeFaction);
+  const room = troopCapOf(node, fxOf(f)) - node.troops;
   const max = Math.max(0, Math.min(room, Math.floor(f.resources.gold / cost)));
   const [n, setN] = useState(Math.min(5, max));
   useEffect(() => { setN(v => Math.max(max ? 1 : 0, Math.min(v || Math.min(5, max), max))); }, [max, node.id]);
   const action: GameAction = { type: 'RECRUIT', nodeId: node.id, amount: Math.max(1, n) };
   const why = explain(state, action);
+  // Food per turn now and after recruiting k here, read from the engine's own income on a board
+  // with those troops added, so upkeep research and rounding are exactly what End turn will charge.
+  const foodAfter = (k: number) => k <= 0 ? incomeOf(state, state.activeFaction).foodNet
+    : incomeOf({ ...state, nodes: state.nodes.map(t => (t.id === node.id ? { ...t, troops: t.troops + k } : t)) }, state.activeFaction).foodNet;
+  const foodNow = foodAfter(0);
+  const foodThen = foodAfter(Math.max(1, n));
+  // The most this territory can take while food per turn stays at or above nought.
+  let fed = 0;
+  if (foodNow >= 0) { let lo = 0, hi = max; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (foodAfter(mid) >= 0) lo = mid; else hi = mid - 1; } fed = lo; }
   return (
     <Card title="Recruit" right={<span style={{ fontSize: 11, color: UI.textFaint }}>{cost} gold each · no action cost</span>}>
       {room < 1 ? (
-        <Muted>At capacity ({troopCapOf(node)}). Barracks, forts and higher levels raise it.</Muted>
+        <Muted>At capacity ({troopCapOf(node, fxOf(f))}). Barracks, forts and higher levels raise it.</Muted>
       ) : (
         <>
           <Stepper value={n} min={max ? 1 : 0} max={max} onChange={setN} />
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-            <span style={{ fontSize: 11.5, color: UI.textSoft }}>Upkeep {state.config.upkeep * Math.max(1, n)} food a turn</span>
+          <div id="tm-recruit-food" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8, fontSize: 11.5, color: UI.textSoft }}>
+            <span>
+              Food per turn <span className="tm-num" style={{ fontFamily: FONT.data, color: foodNow < 0 ? UI.bad : UI.text }}>{signed(foodNow)}</span>
+              {' → '}
+              <b className="tm-num" style={{ fontFamily: FONT.data, color: foodThen < 0 ? UI.bad : UI.text }}>{signed(foodThen)}</b>
+            </span>
+            <span style={{ flex: 1 }} />
+            {max > 0 && (foodNow < 0
+              ? <span style={{ color: UI.bad }}>Already short of food</span>
+              : <Button small tone="quiet" disabled={fed < 1 || fed === n} disabledReason={fed < 1 ? 'Even one more would leave food short' : null} reasonEnd onClick={() => setN(fed)} title="The most you can recruit here and still keep food per turn at or above 0">
+                  {fed < 1 ? 'None fed' : `Most fed: ${fed}`}
+                </Button>)}
+          </div>
+          {foodThen < 0 && <div style={{ fontSize: 11, color: UI.warn, marginTop: 4 }}>At this food rate troops starve once your stores run out ({f.resources.food} in store).</div>}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginTop: 8 }}>
             <Button id="tm-recruit" small tone="primary" icon="troops" disabled={!!why || n < 1} onClick={() => act(action)}>Recruit {n} for {n * cost}</Button>
           </div>
           <Why text={max < 1 ? why : null} />
@@ -215,7 +246,7 @@ function Buildings({ state, node, act }: { state: GameState; node: Territory; ac
 
 function Settlement({ state, node, act }: { state: GameState; node: Territory; act: (a: GameAction) => void }) {
   const f = state.factions[state.activeFaction];
-  const cost = upgradeCost(node);
+  const cost = upgradeCost(node, fxOf(f));
   if (!cost) return <Card title="Settlement"><Muted>{node.name} is at the highest level.</Muted></Card>;
   const to = node.lv + 1;
   const a: GameAction = { type: 'UPGRADE', nodeId: node.id };
@@ -233,9 +264,50 @@ function Settlement({ state, node, act }: { state: GameState; node: Territory; a
         <Button small icon="upgrade" disabled={!!why || node.lv >= MAX_LV} onClick={() => act(a)}>Raise settlement</Button>
       </div>
       <Why text={why} />
-      {popOf(node) > 0 && <div style={{ fontSize: 11, color: UI.textFaint, marginTop: 6 }}>Farms here grow {popOf(node)} population a turn.</div>}
+      {popOf(node, fxOf(f)) > 0 && <div style={{ fontSize: 11, color: UI.textFaint, marginTop: 6 }}>Farms here grow {popOf(node, fxOf(f))} population a turn.</div>}
     </Card>
   );
 }
 
 export { Label };
+
+/** The wonders still unbuilt anywhere, and whether this territory can raise one now. */
+function Wonders({ state, node, act }: { state: GameState; node: Territory; act: (a: GameAction) => void }) {
+  const f = state.factions[state.activeFaction];
+  const standing = new Set(state.nodes.map(n => n.wonder).filter(Boolean));
+  const open = WONDERS.filter(w => !standing.has(w.id));
+  const [shown, setShown] = useState(false);
+  useEffect(() => { setShown(false); }, [node.id]);
+  if (!open.length) return null;
+  const ready = open.filter(w => !explain(state, { type: 'BUILD_WONDER', nodeId: node.id, wonder: w.id })).length;
+  return (
+    <Card title="Wonders" right={<span style={{ fontSize: 11, color: UI.textFaint }}>{open.length} unbuilt · one each in the world</span>}>
+      <button type="button" className="tm-link-btn" aria-expanded={shown} onClick={() => setShown(v => !v)}
+        style={{ background: 'none', border: 'none', padding: '4px 0', minHeight: 40, color: UI.text, cursor: 'pointer', fontSize: 12.5, textAlign: 'left', width: '100%' }}>
+        {shown ? 'Hide the wonders' : ready ? `${ready} you could raise here now` : `See what ${node.name} would need`}
+      </button>
+      {shown && (
+        <div style={{ display: 'grid', gap: 6, marginTop: 4 }}>
+          {open.map(w => {
+            const a: GameAction = { type: 'BUILD_WONDER', nodeId: node.id, wonder: w.id };
+            const why = explain(state, a);
+            return (
+              <div key={w.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '7px 9px', borderRadius: 6, background: UI.panel, border: `1px solid ${UI.rule}` }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600 }}>{w.name}</div>
+                  <div style={{ fontSize: 11, color: UI.textSoft }}>{w.desc} Needs level {w.level}.</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <Cost gold={w.cost.gold} mat={w.cost.mat} have={f.resources} />
+                  <div style={{ marginTop: 4 }}>
+                    <Button small icon="build" disabled={!!why} disabledReason={why} reasonEnd wrapStyle={{ maxWidth: 160 }} onClick={() => act(a)}>Raise</Button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}

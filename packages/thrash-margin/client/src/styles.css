@@ -43,6 +43,9 @@
   --ui-accent-bg: #f4e8cc;
   --ui-scrim: rgba(40, 34, 24, 0.45);
   --ui-shadow: rgba(60, 45, 20, 0.2);
+  /* The needle on the assault forecast's odds bar, and the ring that lifts it off the colours. */
+  --ui-marker: #ffffff;
+  --ui-marker-ring: rgba(40, 34, 24, 0.6);
 
   /* UI kit (lib/kit.css): the game's Button look, mapped onto the kit's variables. Every line is a
      --ui-* reference, so the dark block below needs no copy. */
@@ -122,6 +125,8 @@
   --ui-accent-bg: #2a2414;
   --ui-scrim: rgba(5, 7, 10, 0.72);
   --ui-shadow: rgba(0, 0, 0, 0.5);
+  --ui-marker: #ffffff;
+  --ui-marker-ring: rgba(0, 0, 0, 0.5);
 
   --tm-portal-link-text: #4493f8;
   --tm-portal-warn-text: #d29922;
@@ -183,6 +188,7 @@ input[type="range"].tm-range { width: 100%; accent-color: var(--ui-accent); }
 /* Game layout: the board fills the screen and the panel floats over its right-hand side, sliding
    in when wanted. On phones the panel becomes a bottom sheet. Widths match usePanelLayout. */
 .tm-sheet-handle { display: none; }
+.tm-show-mobile { display: none; }
 .tm-sidebar {
   position: absolute; top: 12px; right: 12px; bottom: 12px; width: 360px; z-index: 40;
   border: 1px solid var(--ui-rule-strong); border-radius: 12px; overflow: hidden;
@@ -209,6 +215,7 @@ input[type="range"].tm-range { width: 100%; accent-color: var(--ui-accent); }
   .tm-sidebar.open { transform: none; }
   .tm-sheet-handle { display: flex; }
   .tm-hide-mobile { display: none !important; }
+  .tm-show-mobile { display: inline !important; }
   .tm-topbar { gap: 8px !important; padding: 6px 10px !important; }
   .tm-chips { order: 10; flex-basis: 100% !important; gap: 12px !important; padding-bottom: 2px; }
   .tm-topbar .tm-spacer { flex: 1; }

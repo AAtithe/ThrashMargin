@@ -5,6 +5,7 @@
  * then plays every AI faction in order until the next human's turn begins (or the game ends). A
  * round is complete when play wraps back to the lowest living id; `turn` counts rounds.
  */
+import { effectsOf, fxOf } from './tech';
 import { explain, step } from './actions';
 import { playAiTurn } from './ai';
 import { drawEvent } from './events';
@@ -32,7 +33,7 @@ function endFactionTurn(state: GameState, fid: FactionId): GameState {
   let starved = 0;
   if (resources.food < 0) {
     let deficit = -resources.food;
-    if (f.research.includes('granaries')) deficit = Math.ceil(deficit / 2);
+    if (effectsOf(fxOf(f)).starveHalf) deficit = Math.ceil(deficit / 2);
     resources.food = 0;
     nodes = state.nodes.map(n => ({ ...n }));
     while (deficit-- > 0) {

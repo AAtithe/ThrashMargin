@@ -6,6 +6,8 @@
 import {
   BUILDINGS, CAPITAL_BONUS, DIFFICULTY, FACTION_NAMES, LEVELS, STRONGHOLD_GOLD, terrainOf,
 } from './content';
+import { effectsOf, fxOf, type FxList } from './tech';
+import { WONDER_SCORE } from './wonders';
 import type { FactionId, FactionState, GameState, Territory } from './types';
 import { NEUTRAL } from './types';
 
@@ -15,55 +17,57 @@ import { NEUTRAL } from './types';
 
 export const slotsOf = (t: Territory) => LEVELS.slots[t.lv];
 
-export function goldOf(t: Territory, research: readonly string[] = []): number {
-  let g = LEVELS.gold[t.lv] + (t.capital ? CAPITAL_BONUS.gold : 0) + (t.stronghold ? STRONGHOLD_GOLD : 0);
-  const dominance = research.includes('market_dominance');
-  for (const b of t.buildings) {
-    g += BUILDINGS[b].prod?.gold ?? 0;
-    if (dominance && BUILDINGS[b].family === 'market') g += 2;
-  }
-  g += terrainOf(t.terrain).gold;
+// Every function here takes the owner's research list, because technology reaches production,
+// capacity and defence (tech.ts). Pass the list of whoever owns the territory, or of whoever is
+// about to: a preview of a captured territory reads the attacker's.
+
+export function goldOf(t: Territory, research: FxList): number {
+  const e = effectsOf(research);
+  let g = LEVELS.gold[t.lv] + (t.capital ? CAPITAL_BONUS.gold + e.capitalGold : 0) + (t.stronghold ? STRONGHOLD_GOLD : 0);
+  for (const b of t.buildings) g += (BUILDINGS[b].prod?.gold ?? 0) + e.family[BUILDINGS[b].family].gold;
+  g += terrainOf(t.terrain).gold + e.terrain[t.terrain ?? 'plains'].gold + e.perTerritory.gold;
   return Math.max(1, g);
 }
 
-export function foodOf(t: Territory): number {
+export function foodOf(t: Territory, research: FxList): number {
+  const e = effectsOf(research);
   let f = LEVELS.food[t.lv] + (t.capital ? CAPITAL_BONUS.food : 0);
-  for (const b of t.buildings) f += BUILDINGS[b].prod?.food ?? 0;
-  f += terrainOf(t.terrain).food;
+  for (const b of t.buildings) f += (BUILDINGS[b].prod?.food ?? 0) + e.family[BUILDINGS[b].family].food;
+  f += terrainOf(t.terrain).food + e.terrain[t.terrain ?? 'plains'].food + e.perTerritory.food;
   return f;
 }
 
-export function matOf(t: Territory, research: readonly string[] = []): number {
+export function matOf(t: Territory, research: FxList): number {
+  const e = effectsOf(research);
   let m = t.capital ? CAPITAL_BONUS.mat : 0;
-  const industrial = research.includes('industrialisation');
-  for (const b of t.buildings) {
-    m += BUILDINGS[b].prod?.mat ?? 0;
-    if (industrial && BUILDINGS[b].family === 'mine') m += 1;
-  }
-  m += terrainOf(t.terrain).mat;
+  for (const b of t.buildings) m += (BUILDINGS[b].prod?.mat ?? 0) + e.family[BUILDINGS[b].family].mat;
+  m += terrainOf(t.terrain).mat + e.terrain[t.terrain ?? 'plains'].mat + e.perTerritory.mat;
+  if (t.lv >= 3) m += e.townMat;
   return m;
 }
 
-export function popOf(t: Territory): number {
-  return t.buildings.reduce((s, b) => s + (BUILDINGS[b].pop ?? 0), 0);
+export function popOf(t: Territory, research: FxList): number {
+  const e = effectsOf(research);
+  return t.buildings.reduce((s, b) => s + (BUILDINGS[b].pop ?? 0) + e.family[BUILDINGS[b].family].pop, 0);
 }
 
-export function troopCapOf(t: Territory): number {
-  let c = LEVELS.troopCap[t.lv] + (t.capital ? CAPITAL_BONUS.troopCap : 0);
-  for (const b of t.buildings) c += BUILDINGS[b].troopCap ?? 0;
+export function troopCapOf(t: Territory, research: FxList): number {
+  const e = effectsOf(research);
+  let c = LEVELS.troopCap[t.lv] + (t.capital ? CAPITAL_BONUS.troopCap : 0) + e.capFlat;
+  for (const b of t.buildings) c += (BUILDINGS[b].troopCap ?? 0) + (BUILDINGS[b].family === 'barracks' ? e.capPerBarracks : 0);
   return c;
 }
 
-/** Fixed defence on top of the garrison: capital, level, towers and terrain. */
-export function fortificationOf(t: Territory, research: readonly string[] = []): number {
-  const towerMult = research.includes('fortifications') ? 1.5 : 1;
-  let d = (t.capital ? CAPITAL_BONUS.def : 0) + (t.lv > 1 ? t.lv : 0);
-  for (const b of t.buildings) d += Math.round((BUILDINGS[b].defBonus ?? 0) * towerMult);
+/** Fixed defence on top of the garrison: capital, level, towers, terrain and doctrine. */
+export function fortificationOf(t: Territory, research: FxList): number {
+  const e = effectsOf(research);
+  let d = (t.capital ? CAPITAL_BONUS.def : 0) + (t.lv > 1 ? t.lv : 0) + e.defFlat;
+  for (const b of t.buildings) d += Math.round((BUILDINGS[b].defBonus ?? 0) * e.towerMult);
   d += terrainOf(t.terrain).def;
   return d;
 }
 
-export function defenceOf(t: Territory, research: readonly string[] = []): number {
+export function defenceOf(t: Territory, research: FxList): number {
   return Math.max(0, t.troops + fortificationOf(t, research));
 }
 
@@ -71,8 +75,11 @@ export function defenceOf(t: Territory, research: readonly string[] = []): numbe
 // Faction economics
 // ---------------------------------------------------------------------------
 
-export const researchOf = (state: GameState, faction: FactionId): string[] =>
-  state.factions[faction]?.research ?? [];
+/**
+ * A faction's effect list: research plus its leader's trait (tech.ts `fxOf`). Pass this, never a
+ * bare research list, to anything that computes a number. Neutrals share one frozen empty list.
+ */
+export const researchOf = (state: GameState, faction: FactionId): FxList => fxOf(state.factions[faction]);
 
 export function territoriesOf(state: GameState, faction: FactionId): Territory[] {
   return state.nodes.filter(n => n.owner === faction);
@@ -82,9 +89,15 @@ export function troopsOf(state: GameState, faction: FactionId): number {
   return state.nodes.reduce((s, n) => s + (n.owner === faction ? n.troops : 0), 0);
 }
 
+/** Gold one recruit costs this faction: the game's price less its technology, never below 1. */
+export function recruitCostOf(state: GameState, faction: FactionId): number {
+  return Math.max(1, state.config.recruitCost - effectsOf(researchOf(state, faction)).recruitDiscount);
+}
+
 export function upkeepOf(state: GameState, faction: FactionId): number {
   const raw = troopsOf(state, faction) * state.config.upkeep;
-  return researchOf(state, faction).includes('granaries') ? Math.ceil(raw * 0.75) : raw;
+  const mult = effectsOf(researchOf(state, faction)).upkeepMult;
+  return mult === 1 ? raw : Math.ceil(raw * mult - 1e-9);
 }
 
 export interface Income {
@@ -104,12 +117,17 @@ export function incomeOf(state: GameState, faction: FactionId): Income {
   let gold = 0, food = 0, mat = 0, population = 0, markets = 0;
   for (const t of owned) {
     gold += goldOf(t, research);
-    food += foodOf(t);
+    food += foodOf(t, research);
     mat += matOf(t, research);
-    population += popOf(t);
+    population += popOf(t, research);
     markets += t.buildings.filter(b => BUILDINGS[b].family === 'market').length;
   }
-  if (research.includes('trade_routes')) gold += Math.floor(owned.length / 2);
+  const e = effectsOf(research);
+  gold += e.goldPerTwo * Math.floor(owned.length / 2);
+  // Percentages apply to the whole income, rounded down, before an AI's difficulty multiplier.
+  if (e.incomePct.gold) gold = Math.floor((gold * (100 + e.incomePct.gold)) / 100);
+  if (e.incomePct.food) food = Math.floor((food * (100 + e.incomePct.food)) / 100);
+  if (e.incomePct.mat) mat = Math.floor((mat * (100 + e.incomePct.mat)) / 100);
   const f = state.factions[faction];
   if (f && !f.human) {
     const mult = DIFFICULTY[state.config.diff].incomeMult;
@@ -151,15 +169,13 @@ export const COMBAT_TIERS: Array<{ min: number; won: boolean; loss: number; labe
 
 /** Attack strength of `sending` troops for a faction, after research and the human bonus. */
 export function attackStrength(state: GameState, faction: FactionId, sending: number): number {
-  const research = researchOf(state, faction);
   const human = state.factions[faction]?.human ?? false;
   const bonus = human ? state.config.playerBonus : 0;
-  const siege = research.includes('siege_craft') ? 1.25 : 1;
-  return sending * (1 + bonus) * siege;
+  return sending * (1 + bonus) * effectsOf(researchOf(state, faction)).attackMult;
 }
 
 export function resolveCombat(state: GameState, faction: FactionId, sending: number, target: Territory): CombatResult {
-  const research = researchOf(state, faction);
+  const e = effectsOf(researchOf(state, faction));
   const attack = attackStrength(state, faction, sending);
   const defence = defenceOf(target, researchOf(state, target.owner));
   const ratio = attack / Math.max(defence, 1);
@@ -168,11 +184,11 @@ export function resolveCombat(state: GameState, faction: FactionId, sending: num
   if (tier.won) {
     attackerLoss = Math.round(sending * tier.loss);
     defenderLoss = target.troops;
-    if (research.includes('total_war')) attackerLoss = Math.round(attackerLoss * 0.6);
+    if (e.winLossMult !== 1) attackerLoss = Math.round(attackerLoss * e.winLossMult);
   } else {
     attackerLoss = sending;
     defenderLoss = Math.round(target.troops * tier.loss);
-    if (research.includes('war_doctrine')) defenderLoss += 3;
+    defenderLoss += e.failKill;
   }
   attackerLoss = Math.min(sending, Math.max(0, attackerLoss));
   defenderLoss = Math.min(target.troops, Math.max(0, defenderLoss));
@@ -185,7 +201,10 @@ export function resolveCombat(state: GameState, faction: FactionId, sending: num
 export function troopsToWin(state: GameState, faction: FactionId, target: Territory, available: number, minRatio = 1): number | null {
   const defence = defenceOf(target, researchOf(state, target.owner));
   const perTroop = attackStrength(state, faction, 1);
-  const need = Math.max(1, Math.ceil((Math.max(defence, 1) * minRatio) / perTroop - 1e-9));
+  let need = Math.max(1, Math.ceil((Math.max(defence, 1) * minRatio) / perTroop - 1e-9));
+  // The estimate can land a hair under the ratio in floating point (2.4999999999999996 for 2.5);
+  // resolveCombat compares the real ratio, so step up until the two agree.
+  while (attackStrength(state, faction, need) / Math.max(defence, 1) < minRatio) need++;
   return need <= available ? need : null;
 }
 
@@ -283,7 +302,7 @@ export function visibleTo(state: GameState, faction: FactionId): Set<number> {
   const all = () => new Set(state.nodes.map(n => n.id));
   if (!state.config.fogOfWar) return all();
   const f = state.factions[faction];
-  if (!f || f.research.includes('cartography')) return all();
+  if (!f || effectsOf(fxOf(f)).seeAll) return all();
   const vis = new Set<number>();
   for (const n of state.nodes) {
     if (n.owner !== faction) continue;
@@ -303,5 +322,5 @@ export function scoreOf(state: GameState, faction: FactionId): number {
   const buildings = owned.reduce((s, t) => s + t.buildings.length, 0);
   const f = state.factions[faction];
   return owned.length * 10 + levels * 3 + buildings * 2 + Math.floor(troopsOf(state, faction) / 2)
-    + (f?.research.length ?? 0) * 5 + Math.floor((f?.resources.gold ?? 0) / 20);
+    + (f?.research.length ?? 0) * 5 + Math.floor((f?.resources.gold ?? 0) / 20) + (f?.wonders?.length ?? 0) * WONDER_SCORE;
 }

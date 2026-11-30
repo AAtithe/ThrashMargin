@@ -8,6 +8,7 @@
  */
 import { nextInt } from './rng';
 import { troopCapOf } from './rules';
+import { fxOf } from './tech';
 import type { EventTone, FactionId, GameState, Resources } from './types';
 import { NEUTRAL } from './types';
 
@@ -44,6 +45,18 @@ function pick<T>(seed: number, items: T[]): { seed: number; item: T | null } {
   return { seed: r.seed, item: items[r.value] };
 }
 
+/**
+ * Windfalls and losses grow with the game: a flat +12 gold is half a turn's income at turn 5 and a
+ * rounding error by turn 20. Scaled by 1 + (turn - 1) / 10, so turn 1 is the base and turn 11 double.
+ */
+const scaled = (s: GameState, n: number) => Math.round(n * (1 + (Math.max(1, s.turn) - 1) / 10));
+
+/** The lowest-id neutral territory bordering this faction, or null. Deterministic, for choice events. */
+function borderNeutral(s: GameState, faction: FactionId) {
+  const mine = new Set(s.nodes.filter(n => n.owner === faction).map(n => n.id));
+  return s.nodes.find(n => n.owner === NEUTRAL && s.edges.some(([a, b]) => (a === n.id && mine.has(b)) || (b === n.id && mine.has(a)))) ?? null;
+}
+
 function changeTroops(state: GameState, id: number, delta: number, floor = 1): GameState {
   const nodes = state.nodes.map(n => (n.id === id ? { ...n, troops: Math.max(floor, n.troops + delta) } : n));
   return { ...state, nodes };
@@ -53,17 +66,17 @@ export const EVENTS: EventDef[] = [
   {
     id: 'trade_windfall', title: 'Trade Windfall', tone: 'positive', weight: 3,
     text: 'A caravan route opens through your lands.',
-    apply: (s, f, seed) => ({ state: addResources(s, f, { gold: 12 }), seed, message: 'Merchants pay their tolls: +12 gold.' }),
+    apply: (s, f, seed) => { const n = scaled(s, 12); return { state: addResources(s, f, { gold: n }), seed, message: `Merchants pay their tolls: +${n} gold.` }; },
   },
   {
     id: 'harvest', title: 'Harvest Season', tone: 'positive', weight: 3,
     text: 'The fields came in heavy this year.',
-    apply: (s, f, seed) => ({ state: addResources(s, f, { food: 10 }), seed, message: 'A bumper crop: +10 food.' }),
+    apply: (s, f, seed) => { const n = scaled(s, 10); return { state: addResources(s, f, { food: n }), seed, message: `A bumper crop: +${n} food.` }; },
   },
   {
     id: 'ore_strike', title: 'Rich Ore Strike', tone: 'positive', weight: 3,
     text: 'Miners break into a fresh seam.',
-    apply: (s, f, seed) => ({ state: addResources(s, f, { mat: 8 }), seed, message: 'A rich vein: +8 materials.' }),
+    apply: (s, f, seed) => { const n = scaled(s, 8); return { state: addResources(s, f, { mat: n }), seed, message: `A rich vein: +${n} materials.` }; },
   },
   {
     id: 'enemy_unrest', title: 'Unrest Abroad', tone: 'positive', weight: 2, fromTurn: 4,
@@ -88,12 +101,12 @@ export const EVENTS: EventDef[] = [
   {
     id: 'crop_blight', title: 'Crop Blight', tone: 'negative', weight: 2, fromTurn: 3,
     text: 'Blight rots the stores.',
-    apply: (s, f, seed) => ({ state: addResources(s, f, { food: -8 }), seed, message: 'The stores spoil: -8 food.' }),
+    apply: (s, f, seed) => { const n = scaled(s, 8); return { state: addResources(s, f, { food: -n }), seed, message: `The stores spoil: -${n} food.` }; },
   },
   {
     id: 'supply_crisis', title: 'Supply Crisis', tone: 'negative', weight: 2, fromTurn: 3,
     text: 'Bandits raid the material convoys.',
-    apply: (s, f, seed) => ({ state: addResources(s, f, { mat: -6 }), seed, message: 'Convoys lost: -6 materials.' }),
+    apply: (s, f, seed) => { const n = scaled(s, 6); return { state: addResources(s, f, { mat: -n }), seed, message: `Convoys lost: -${n} materials.` }; },
   },
   {
     id: 'border_unrest', title: 'Militia Rising', tone: 'neutral', weight: 2,
@@ -109,7 +122,7 @@ export const EVENTS: EventDef[] = [
     text: 'A merchant arrives with goods to sell, and is not staying long.',
     choices: [
       { label: 'Buy food', desc: '15 gold for 20 food', cost: { gold: 15 }, apply: (s, f) => addResources(s, f, { gold: -15, food: 20 }) },
-      { label: 'Buy materials', desc: '12 gold for 12 materials', cost: { gold: 12 }, apply: (s, f) => addResources(s, f, { gold: -12, mat: 12 }) },
+      { label: 'Buy materials', desc: '20 gold for 12 materials', cost: { gold: 20 }, apply: (s, f) => addResources(s, f, { gold: -20, mat: 12 }) },
       { label: 'Send them away', desc: 'No effect', apply: s => s },
     ],
   },
@@ -118,14 +131,14 @@ export const EVENTS: EventDef[] = [
     text: 'Deserters from a rival army offer their swords, for a price.',
     choices: [
       {
-        label: 'Hire them', desc: '20 gold for 5 troops at your capital (less if it is nearly full)', cost: { gold: 20 },
+        label: 'Hire them', desc: '14 gold for 5 troops at your capital (less if it is nearly full)', cost: { gold: 14 },
         apply: (s, f) => {
           const cap = s.nodes.find(n => n.owner === f && n.capital);
           if (!cap) return s;
-          const room = Math.max(0, troopCapOf(cap) - cap.troops);
+          const room = Math.max(0, troopCapOf(cap, fxOf(s.factions[f])) - cap.troops);
           // No room at the capital, no deal: nobody pays for deserters with nowhere to stand.
           if (room === 0) return s;
-          return changeTroops(addResources(s, f, { gold: -Math.ceil(20 * Math.min(5, room) / 5) }), cap.id, Math.min(5, room), 0);
+          return changeTroops(addResources(s, f, { gold: -Math.ceil(14 * Math.min(5, room) / 5) }), cap.id, Math.min(5, room), 0);
         },
       },
       { label: 'Decline', desc: 'No effect', apply: s => s },
@@ -135,12 +148,39 @@ export const EVENTS: EventDef[] = [
     id: 'ancient_vault', title: 'Ancient Vault', tone: 'positive', weight: 1,
     text: 'Your scouts uncover a sealed vault beneath an old keep.',
     choices: [
-      { label: 'Take the gold', desc: '+25 gold', apply: (s, f) => addResources(s, f, { gold: 25 }) },
-      { label: 'Take the materials', desc: '+18 materials', apply: (s, f) => addResources(s, f, { mat: 18 }) },
+      { label: 'Take the gold', desc: '+30 gold', apply: (s, f) => addResources(s, f, { gold: 30 }) },
+      { label: 'Take the materials', desc: '+14 materials', apply: (s, f) => addResources(s, f, { mat: 14 }) },
     ],
   },
   {
-    id: 'calm', title: 'A Quiet Season', tone: 'neutral', weight: 6,
+    id: 'border_dispute', title: 'Border Dispute', tone: 'neutral', weight: 2, fromTurn: 3,
+    text: 'A free town on your border claims your grazing land and is arming to take it.',
+    choices: [
+      { label: 'Pay them off', desc: '15 food keeps the peace', cost: { food: 15 }, apply: (s, f) => addResources(s, f, { food: -15 }) },
+      {
+        label: 'Refuse', desc: 'The town on your border raises 4 militia',
+        apply: (s, f) => { const t = borderNeutral(s, f); return t ? changeTroops(s, t.id, 4, 0) : s; },
+      },
+    ],
+  },
+  {
+    id: 'refugees', title: 'Refugees', tone: 'neutral', weight: 2, fromTurn: 4,
+    text: 'Families fleeing a rival war arrive at your capital asking for shelter.',
+    choices: [
+      {
+        label: 'Shelter them', desc: '12 food: +3 population, and up to 3 join your capital garrison', cost: { food: 12 },
+        apply: (s, f) => {
+          const cap = s.nodes.find(n => n.owner === f && n.capital);
+          const room = cap ? Math.max(0, troopCapOf(cap, fxOf(s.factions[f])) - cap.troops) : 0;
+          const fed = addResources(s, f, { food: -12, population: 3 });
+          return cap && room ? changeTroops(fed, cap.id, Math.min(3, room), 0) : fed;
+        },
+      },
+      { label: 'Turn them away', desc: 'No effect', apply: s => s },
+    ],
+  },
+  {
+    id: 'calm', title: 'A Quiet Season', tone: 'neutral', weight: 4,
     text: 'Nothing of note.',
     apply: (s, _f, seed) => ({ state: s, seed, message: 'The realm is quiet.' }),
   },

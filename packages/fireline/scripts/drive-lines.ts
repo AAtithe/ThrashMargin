@@ -1198,6 +1198,9 @@ function computer(ok: Ok): void {
     }
     let problem = '';
     for (let i = 0; i < 400 && s.winner === null; i++) {
+      // The support powers are held off too (2026-11-30): since cruise missiles (2026-11-28) the
+      // missile and a cruise missile together took side 0's lone yard at tick 11,164 on Hard.
+      for (const pw of s.powers ?? []) for (const k of Object.keys(pw) as (keyof typeof pw)[]) pw[k] = Math.max(pw[k] ?? 0, 1000);
       s = tick(s, 100);
       const why = commanderProblem(s, 1, diff, 'lines');
       if (why && !problem) problem = `tick ${s.tick}: ${why}`;

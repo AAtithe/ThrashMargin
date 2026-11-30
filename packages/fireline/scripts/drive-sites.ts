@@ -518,11 +518,16 @@ function computer(ok: Ok): void {
   // Prototype Works and tier-three units.
   let l = createInitialState('ai-t3', 'ai', { seed: 'ai-t3', createdAt: 0, autopilot: true, difficulty: 'hard', setup: { map: 'plains', tech: 'advanced', ore: 'rich', credits: 10000 } });
   l.autopilotDifficulty = 'hard';
+  // 2026-11-30: airlifts and the support powers are held too. Since cruise missiles and paratroopers
+  // (2026-11-28) the strikes cost both sides structures every few minutes, and the Hard commander's
+  // Works came at minute 40 with no Railgun Tank by the end of the run.
   const hold = (x: GameState) => {
     for (const m of x.ai) {
       m.nextAttack = 1e9;
       m.nextRaid = 1e9;
+      m.nextAirlift = 1e9;
     }
+    for (const pw of x.powers ?? []) for (const k of Object.keys(pw) as (keyof typeof pw)[]) pw[k] = Math.max(pw[k] ?? 0, 1000);
   };
   hold(l);
   let early = false;

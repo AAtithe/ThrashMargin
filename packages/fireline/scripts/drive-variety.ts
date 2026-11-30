@@ -408,8 +408,19 @@ function battles(ok: Ok, seeds: string[], claimSeeds: string[]): void {
   let anyTaken = 0;
   for (const seed of claimSeeds) {
     let s = createInitialState(seed, seed, { seed, createdAt: 0, setup: { ...DEFAULT_SETUP }, autopilot: true, difficulty: 'normal' });
-    while (s.winner === null && s.tick < 24000) s = processAction(s, { type: 'tick', n: 100 });
-    if (s.log.some(l => /crate|beacon/.test(l.text) && /took|taken|held|joined/.test(l.text))) anyTaken++;
+    // Read as the battle plays (2026-11-30): the log keeps its last 40 lines, and since cruise
+    // missiles (2026-11-28) their warnings pushed an early claim out of the log by the battle's end.
+    const seen = new Set<object>();
+    let claimed = false;
+    while (s.winner === null && s.tick < 24000) {
+      s = processAction(s, { type: 'tick', n: 100 });
+      for (const l of s.log) {
+        if (seen.has(l)) continue;
+        seen.add(l);
+        if (/crate|beacon/.test(l.text) && /took|taken|held|joined/.test(l.text)) claimed = true;
+      }
+    }
+    if (claimed) anyTaken++;
   }
   ok(anyTaken >= Math.ceil(claimSeeds.length / 2), `the computers claim events in ${anyTaken} of ${claimSeeds.length} battles`);
 }

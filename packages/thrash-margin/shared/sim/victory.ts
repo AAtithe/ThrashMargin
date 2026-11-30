@@ -3,7 +3,8 @@
  * holds what.
  */
 import { ACHIEVEMENTS } from './achievements';
-import { DIFFICULTY, TECH_BRANCHES } from './content';
+import { DIFFICULTY } from './content';
+import { researchWinBranch } from './tech';
 import { factionName } from './rules';
 import type { FactionId, GameState, LogEntry, TechBranch, VictoryType } from './types';
 import { NEUTRAL, PLAYER } from './types';
@@ -92,9 +93,8 @@ export function checkVictory(state: GameState, atEndOf?: FactionId): GameState {
   if (state.config.enableAltVictory) {
     if (state.config.enableTechTree) {
       for (const f of alive) {
-        for (const [branch, ids] of Object.entries(TECH_BRANCHES) as Array<[TechBranch, string[]]>) {
-          if (ids.every(id => f.research.includes(id))) return finish(state, f.id, 'research', branch);
-        }
+        const branch = researchWinBranch(state.config, f.research);
+        if (branch) return finish(state, f.id, 'research', branch);
       }
     }
     if (atEndOf !== undefined) {

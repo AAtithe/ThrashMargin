@@ -176,7 +176,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   48 KB strategic budget, the save migrating to itself), exact replay, junk saves and the v1 fixture.
   Run it after touching anything under `src/planet/`; balance changes need `ladder:planet` at its default seed
   counts (Short 150, Long 50, Very long 50 per difficulty; about 2 minutes), and `-- --prefix holdout` as well.
-- **Thrash Margin has its own harness: `npm run drive:tm`** (about 12,000 assertions, every map and
+- **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.
 - **Typecheck before trusting any measurement taken mid-refactor.** `tsx` transpiles without

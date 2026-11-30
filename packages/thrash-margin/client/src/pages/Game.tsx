@@ -7,15 +7,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  CAMPAIGN_SCENARIOS, FACTION_COLORS, UNLIMITED_AP, defenceOf, explain, factionName, incomeOf,
-  presetConfig, visibleTo, type GameAction, type GameState,
+  CAMPAIGN_SCENARIOS, FACTION_COLORS, NEUTRAL, UNLIMITED_AP, atPeace, defenceOf, effectsOf, researchOf, explain, factionName,
+  foodOf, goldOf, incomeOf, matOf, neighboursOf, presetConfig, terrainOf, troopsOf, visibleTo, type GameAction, type GameState,
+  fxOf,
+  WONDER_BY_ID,
 } from 'shared/sim';
 import Icon from '../components/Icon';
 import LogPanel from '../components/LogPanel';
 import MapView, { type MapFx, type MapMarks } from '../components/MapView';
 import ReplayBanner from '../components/ReplayBanner';
 import {
-  Coach, DispatchModal, EventModal, HelpModal, LedgerModal, PassScreen, VictoryScreen, reportHasNews,
+  Coach, DispatchModal, EndTurnConfirm, EventModal, HelpModal, LedgerModal, PassScreen, VictoryScreen, reportHasNews,
 } from '../components/Modals';
 import { AttackOrders, MoveOrders } from '../components/OrdersPanel';
 import RealmPanel from '../components/RealmPanel';
@@ -24,7 +26,7 @@ import TerritoryPanel from '../components/TerritoryPanel';
 import { Button, Chip } from '../components/ui';
 import { battleOutcome, boardAt, deriveBeats, type Beat } from '../game/replay';
 import { paced, signed, useCountUp, useFloats, usePace, useSkipOnInput, useSteps } from '../lib/motion';
-import { marksFor, orderKind, suggestColumns, undoable } from '../game/plan';
+import { marksFor, orderKind, previewAttack, suggestColumns, undoable } from '../game/plan';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { FONT, MAP, UI } from '../theme';
 import ThemeToggle from '../components/ThemeToggle';
@@ -48,6 +50,37 @@ function passNeeded(state: GameState, readyFor: string | null): boolean {
   return hotseat && state.status === 'active' && readyFor !== `${state.turn}-${me}` && (state.turn > 1 || me !== 1);
 }
 
+/** Where a game remembers the last dispatch dismissed (its turn key), so a reload does not repeat it. */
+const dispatchKey = (gameId: string) => `tm_dispatch_seen_${gameId}`;
+function readSeenDispatch(gameId: string | undefined): string | null {
+  if (!gameId) return null;
+  try { return localStorage.getItem(dispatchKey(gameId)); } catch { return null; }
+}
+/** A per-browser choice: stop warning about unspent actions at End turn (starvation still warns). */
+const QUIET_AP_KEY = 'tm_end_turn_quiet_ap';
+function readQuietAp(): boolean {
+  try { return localStorage.getItem(QUIET_AP_KEY) === '1'; } catch { return false; }
+}
+
+/**
+ * What ending the turn now would cost the active faction: troops lost to hunger at the coming
+ * income (the engine's own rule: the deficit, halved and rounded up with Supply Lines, never more
+ * troops than there are) and actions left unspent (none when actions are unlimited).
+ */
+function endTurnCosts(state: GameState): { starve: number; unspent: number } {
+  const me = state.activeFaction;
+  const f = state.factions[me];
+  const after = f.resources.food + incomeOf(state, me).foodNet;
+  let starve = 0;
+  if (after < 0) {
+    starve = -after;
+    if (effectsOf(fxOf(f)).starveHalf) starve = Math.ceil(starve / 2);
+    starve = Math.min(starve, troopsOf(state, me));
+  }
+  const unspent = state.actionsLeft >= UNLIMITED_AP ? 0 : Math.max(0, state.actionsLeft);
+  return { starve, unspent };
+}
+
 /**
  * Keyed on the game id so moving to another game (the campaign's next act) starts from a clean
  * screen: no undo history, selection or dismissed dialogs carried over from the last game.
@@ -68,7 +101,9 @@ function Game({ id }: { id: string | undefined }) {
   const [tab, setTab] = useState<Tab>('command');
   const [undoStack, setUndoStack] = useState<GameState[]>([]);
   const [modal, setModal] = useState<'ledger' | 'help' | null>(null);
-  const [seenDispatch, setSeenDispatch] = useState<string | null>(null);
+  const [seenDispatch, setSeenDispatch] = useState<string | null>(() => readSeenDispatch(id));
+  const [endConfirm, setEndConfirm] = useState<{ starve: number; unspent: number } | null>(null);
+  const [quietAp, setQuietAp] = useState(readQuietAp);
   const [readyFor, setReadyFor] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [hover, setHover] = useState<{ id: number; x: number; y: number } | null>(null);
@@ -181,7 +216,7 @@ function Game({ id }: { id: string | undefined }) {
     const before = state;
     const next = game.dispatch(action);
     if (!next) { setToast(why ?? 'That cannot be done right now.'); return; }
-    if (action.type !== 'END_TURN' && undoable(action)) setUndoStack(s => [...s, before].slice(-20));
+    if (action.type !== 'END_TURN' && undoable(action, before, next)) setUndoStack(s => [...s, before].slice(-20));
     else setUndoStack([]);
     if (action.type === 'ATTACK' || action.type === 'MOVE' || action.type === 'ANNEX') {
       setTarget(null);
@@ -235,7 +270,28 @@ function Game({ id }: { id: string | undefined }) {
     setColumns(new Map());
   }, [game, undoStack, state]);
 
-  const endTurn = useCallback(() => act({ type: 'END_TURN' }), [act]);
+  const endTurnNow = useCallback(() => { setEndConfirm(null); act({ type: 'END_TURN' }); }, [act]);
+  /**
+   * End turn, from the button or E. Warns first when troops would starve or actions are unspent.
+   * Never while the guided turn is running (its End turn step must go straight through), and not
+   * about unspent actions on the tutorial map, whose coach tells the player to end the turn there.
+   */
+  const endTurn = useCallback(() => {
+    if (!state) return;
+    const c = endTurnCosts(state);
+    const unspent = quietAp || state.config.mapId === 'tutorial' ? 0 : c.unspent;
+    if (!tourPlan && (c.starve > 0 || unspent > 0)) { setEndConfirm({ starve: c.starve, unspent }); return; }
+    endTurnNow();
+  }, [state, quietAp, tourPlan, endTurnNow]);
+  const dismissDispatch = useCallback((key: string) => {
+    setSeenDispatch(key);
+    if (id) { try { localStorage.setItem(dispatchKey(id), key); } catch { /* private mode: it shows again on reload */ } }
+  }, [id]);
+  const rematch = useCallback(async () => {
+    if (!state) return;
+    const newId = await game.createGame(state.config, state.name);
+    if (newId) nav(`/game/${newId}`);
+  }, [state, game, nav]);
 
   const pick = useCallback((nid: number | null) => {
     if (!state) return;
@@ -279,15 +335,15 @@ function Game({ id }: { id: string | undefined }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
       if (keysBlocked.current && e.key !== 'Escape') return;
-      if (e.key === 'Escape') { if (!modal) { clear(); setSheetOpen(false); } }
-      else if (e.key === 'e' || e.key === 'E') { if (!modal && !e.repeat && state?.status === 'active' && !state.pendingEvent) endTurn(); }
+      if (e.key === 'Escape') { if (!modal && !endConfirm) { clear(); setSheetOpen(false); } }
+      else if (e.key === 'e' || e.key === 'E') { if (!modal && !endConfirm && !e.repeat && state?.status === 'active' && !state.pendingEvent) endTurn(); }
       else if (e.key === 'z' || e.key === 'Z') { if (!modal) undo(); }
       else if (e.key === 'l' || e.key === 'L') setModal(m => (m === 'ledger' ? null : 'ledger'));
       else if (e.key === '?') setModal(m => (m === 'help' ? null : 'help'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [clear, endTurn, undo, modal, state]);
+  }, [clear, endTurn, undo, modal, state, endConfirm]);
 
   // The AI replay: which beat is showing. Held back while a hot-seat hand-over screen is up.
   // `useSteps` reports the beat on screen (0 … count-1, then count when done); everything below
@@ -348,7 +404,7 @@ function Game({ id }: { id: string | undefined }) {
   const report = state.reports[me];
   const dispatchDue = !needPass && !over && !state.pendingEvent && seenDispatch !== turnKey && reportHasNews(report);
   // Keys stay blocked from the moment a dispatch is due, even while the replay holds it back.
-  keysBlocked.current = needPass || dispatchDue || over;
+  keysBlocked.current = needPass || dispatchDue || over || !!endConfirm;
   // The replay plays first; whatever interrupts the board (dispatch, decision, the end) follows it.
   const replaying = replayingNow;
   const showDispatch = dispatchDue && !replaying;
@@ -423,6 +479,7 @@ function Game({ id }: { id: string | undefined }) {
           <Button id="tm-end-turn" tone="primary" icon="next" onClick={endTurn} disabled={over || !!state.pendingEvent}
             title={state.pendingEvent ? `Answer "${state.pendingEvent.title}" first` : 'End your turn (E)'} ariaLabel={phone ? 'End turn' : undefined}>
             <span className="tm-hide-mobile">End turn</span>
+            <span className="tm-show-mobile" aria-hidden="true">End</span>
           </Button>
           {phone && <MoreMenu saveStatus={game.saveStatus} onLedger={() => setModal('ledger')} onHelp={() => setModal('help')} />}
         </div>
@@ -524,15 +581,20 @@ function Game({ id }: { id: string | undefined }) {
           onFinish={() => setTourPlan(null)}
           // Also while the AI turns replay after End turn: the closing card used to show during the
           // replay and then vanish under the dispatch that follows it.
-          hidden={needPass || replaying || showDispatch || !!state.pendingEvent || !!modal}
+          hidden={needPass || replaying || showDispatch || !!state.pendingEvent || !!modal || !!endConfirm}
           onFocusTerritory={setTourFocus}
         />
       )}
 
       {needPass && <PassScreen state={state} onReady={() => setReadyFor(turnKey)} />}
       {!needPass && !replaying && state.pendingEvent && !over && <EventModal state={state} event={state.pendingEvent} act={act} />}
-      {showDispatch && report && <DispatchModal state={state} report={report} onClose={() => setSeenDispatch(turnKey)} />}
-      {over && !endHidden && !replaying && <VictoryScreen state={state} onLobby={() => nav('/')} onNext={nextAct} onClose={() => setEndHidden(true)} />}
+      {showDispatch && report && <DispatchModal state={state} report={report} onClose={() => dismissDispatch(turnKey)} onPick={nid => { dismissDispatch(turnKey); pick(nid); }} />}
+      {endConfirm && !over && (
+        <EndTurnConfirm starve={endConfirm.starve} unspent={endConfirm.unspent} quietAp={quietAp}
+          onQuietAp={v => { setQuietAp(v); try { localStorage.setItem(QUIET_AP_KEY, v ? '1' : '0'); } catch { /* not remembered */ } }}
+          onEnd={endTurnNow} onBack={() => setEndConfirm(null)} />
+      )}
+      {over && !endHidden && !replaying && <VictoryScreen state={state} onLobby={() => nav('/')} onNext={nextAct} onRematch={() => void rematch()} onClose={() => setEndHidden(true)} />}
       {modal === 'ledger' && <LedgerModal state={state} onClose={() => setModal(null)} onPick={nid => pick(nid)} />}
       {modal === 'help' && <HelpModal onClose={() => setModal(null)} />}
     </div>
@@ -640,16 +702,37 @@ function SaveBadge({ status }: { status: string }) {
 
 function HoverCard({ state, id, x, y, seen }: { state: GameState; id: number; x: number; y: number; seen: boolean }) {
   const n = state.nodes[id];
+  const me = state.activeFaction;
   const fc = FACTION_COLORS[n.owner] ?? FACTION_COLORS[0];
-  const left = Math.min(x + 14, window.innerWidth - 220);
+  const left = Math.min(x + 14, window.innerWidth - 240);
+  const owner = n.owner === NEUTRAL ? 'Neutral' : factionName(state, n.owner);
+  const research = researchOf(state, n.owner);
+  const terrain = terrainOf(n.terrain).label;
+  // The best assault on offer from the territories bordering it: the same plan the Orders panel
+  // opens with (suggestColumns) and the engine's own forecast of it (previewAttack).
+  let forecast: string | null = null;
+  if (seen && n.owner !== me && !atPeace(state, me, n.owner)) {
+    const borders = neighboursOf(state, id).filter(m => state.nodes[m].owner === me).sort((a, b) => state.nodes[b].troops - state.nodes[a].troops);
+    if (borders.length) {
+      const p = previewAttack(state, id, suggestColumns(state, borders[0], id));
+      forecast = p ? `${p.ratio.toFixed(1)}:1 ${p.tier} with ${p.sent}` : 'No troops to spare next door';
+    }
+  }
   return (
-    <div className="tm-hide-mobile" style={{ position: 'fixed', left, top: y + 14, zIndex: 120, pointerEvents: 'none', background: UI.panel, border: `1px solid ${UI.ruleStrong}`, borderRadius: 8, padding: '8px 10px', fontSize: 12, minWidth: 160, boxShadow: `0 8px 24px ${UI.shadow}` }}>
+    <div className="tm-hide-mobile" style={{ position: 'fixed', left, top: y + 14, zIndex: 120, pointerEvents: 'none', background: UI.panel, border: `1px solid ${UI.ruleStrong}`, borderRadius: 8, padding: '8px 10px', fontSize: 12, minWidth: 160, maxWidth: 230, boxShadow: `0 8px 24px ${UI.shadow}` }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
         <span style={{ width: 8, height: 8, borderRadius: 2, background: fc.fill }} />{n.name}
       </div>
-      <div style={{ color: UI.textSoft, marginTop: 2 }}>{n.owner === 0 ? 'Neutral' : factionName(state, n.owner)}</div>
+      <div style={{ color: UI.textSoft, marginTop: 2 }}>{owner === n.name ? terrain : `${owner} · ${terrain}`}</div>
+      {n.wonder && WONDER_BY_ID[n.wonder] && <div style={{ color: UI.text, marginTop: 2, fontWeight: 600 }}>{WONDER_BY_ID[n.wonder].name}</div>}
       {seen ? (
-        <div style={{ marginTop: 4, color: UI.text }}>{n.troops} troops · defence {defenceOf(n, state.factions[n.owner]?.research ?? [])}{n.buildings.length ? ` · ${n.buildings.length} building${n.buildings.length === 1 ? '' : 's'}` : ''}</div>
+        <>
+          <div style={{ marginTop: 4, color: UI.text }}>{n.troops} troops · defence {defenceOf(n, research)}{n.buildings.length ? ` · ${n.buildings.length} building${n.buildings.length === 1 ? '' : 's'}` : ''}</div>
+          <div style={{ marginTop: 2, color: UI.textSoft }}>
+            Yields <span style={{ color: UI.text }}>{goldOf(n, research)}</span> gold, <span style={{ color: UI.text }}>{foodOf(n, research)}</span> food, <span style={{ color: UI.text }}>{matOf(n, research)}</span> materials
+          </div>
+          {forecast && <div style={{ marginTop: 4, color: UI.text, fontWeight: 600 }}>Best assault: {forecast}</div>}
+        </>
       ) : <div style={{ marginTop: 4, color: UI.textFaint }}>Unseen</div>}
     </div>
   );
