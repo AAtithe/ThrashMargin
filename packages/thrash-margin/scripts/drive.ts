@@ -13,7 +13,7 @@ import {
   NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
   CLASSIC_TECHS, EXPANDED_TECHS, FORKS, TECH_BY_ID, annexCost, apFor, apCost, closedBy, effectsOf, foodOf,
   fortificationOf, goldOf, matOf, popOf, recruitCostOf, researchWinBranch, techFor, techsFor, tradeLotsOf,
-  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, fxList, fxOf, LEADERS, LEADER_BY_ID, WONDERS, WONDER_BY_ID, WONDER_SCORE, scoreOf,
+  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, checkSave, fxList, fxOf, LEADERS, LEADER_BY_ID, WONDERS, WONDER_BY_ID, WONDER_SCORE, scoreOf,
   createInitialState, defenceOf, economicTarget, explain, friendlyPath, incomeOf, migrateState, neighboursOf,
   nextAiAction, playAiTurn, presetConfig, processAction, resolveCombat, sanitizeConfig, troopCapOf, troopsToWin,
   type TechDef,
@@ -460,6 +460,7 @@ section('version 1 saves migrate');
   check(m.log[0].message === 'hello', 'log reshaped');
   check(!('aggro' in m.config), 'old AI knobs dropped');
   check(migrateState(m) === m, 'a version 2 save passes through untouched');
+  check(checkSave(JSON.parse(JSON.stringify(m)), m.id) === null, `a migrated version 1 save is accepted by the server check (${checkSave(JSON.parse(JSON.stringify(m)), m.id)})`);
   check(rejected(m, { type: 'END_TURN' }), 'the carried-over decision still has to be answered');
   const played = processAction(processAction(m, { type: 'CHOICE', choiceIndex: 0 }), { type: 'END_TURN' });
   check(played.turn === 10, 'and then it plays on');
@@ -759,6 +760,48 @@ section('wonders: data, building, effects, capture, old saves');
   check(explain({ ...hi, config: oldCfg as GameConfig }, wall) === 'Wonders are off in this game.', 'an old save plays without wonders');
 }
 
+section('the server check on saves (checkSave)');
+{
+  const good = JSON.parse(JSON.stringify(presetConfig('hard', { mapId: 'random' }) && createInitialState('save-check', presetConfig('hard', { mapId: 'random' }), { seed: 3, createdAt: 0 }))) as GameState;
+  check(checkSave(good, 'save-check') === null, 'a fresh game is accepted');
+  const bad = (label: string, mutate: (s: any) => void, expect: string) => {
+    const x = JSON.parse(JSON.stringify(good));
+    mutate(x);
+    const why = checkSave(x, 'save-check');
+    check(!!why && why.includes(expect), `refused: ${label} (${why})`);
+  };
+  check(checkSave(good, 'other-game') === 'the save belongs to a different game', 'refused: a save for another game id');
+  check(checkSave(null, 'save-check') !== null && checkSave('x', 'save-check') !== null && checkSave([], 'save-check') !== null, 'refused: not an object');
+  bad('version 1', x => { x.version = 1; }, 'version 2');
+  bad('a fractional turn', x => { x.turn = 1.5; }, 'turn');
+  bad('a turn as text', x => { x.turn = '3'; }, 'turn');
+  bad('an unknown status', x => { x.status = 'won'; }, 'status');
+  bad('a +100% attack bonus', x => { x.config.playerBonus = 5; }, 'playerBonus');
+  bad('unlimited actions for a finite game', x => { x.config.apPerTurn = 1000; }, 'apPerTurn');
+  bad('negative gold', x => { x.factions[1].resources.gold = -5; }, 'gold');
+  bad('infinite gold', x => { x.factions[1].resources.gold = 1e12; }, 'gold');
+  bad('an unknown technology', x => { x.factions[1].research = ['time_machine']; }, 'unknown technology');
+  bad('a technology twice', x => { x.factions[1].research = ['iron_will', 'iron_will']; }, 'twice');
+  bad('an unknown leader', x => { x.factions[1].leader = 'napoleon'; }, 'leader');
+  bad('fractional troops', x => { x.nodes[0].troops = 2.5; }, 'troops');
+  bad('an unknown building', x => { x.nodes[0].buildings = ['spaceport']; }, 'building');
+  bad('more buildings than slots', x => { x.nodes[0].lv = 1; x.nodes[0].buildings = ['farm', 'mine', 'market']; }, 'slots');
+  bad('a level of 9', x => { x.nodes[0].lv = 9; }, 'level');
+  bad('an unknown owner', x => { x.nodes[0].owner = 7; }, 'owner');
+  bad('a wonder standing twice', x => { x.nodes[0].wonder = 'pharos'; x.nodes[1].wonder = 'pharos'; }, 'twice');
+  bad('a wonder held but not standing', x => { x.factions[1].wonders = ['colosseum']; }, 'wonder');
+  bad('a wonder standing but not held', x => { const n = x.nodes.find((t: Territory) => t.owner === 1); n.wonder = 'colosseum'; }, 'wonder');
+  bad('an unknown achievement', x => { x.achievements = ['god_mode']; }, 'achievements');
+  bad('actions left of 500', x => { x.actionsLeft = 500; }, 'actions');
+  bad('a road to nowhere', x => { x.edges.push([0, 999]); }, 'roads');
+  // Old saves: missing keys and unknown extra keys are not reasons to refuse.
+  const old = JSON.parse(JSON.stringify(good));
+  delete old.config.expandedTech; delete old.config.factionLeaders; delete old.config.enableWonders; delete old.config.playerLeader;
+  old.config.aggro = 3; old.factions[1].legacy = true;
+  for (const f of Object.values(old.factions) as any[]) { delete f.leader; delete f.wonders; f.research = []; }
+  check(checkSave(old, 'save-check') === null, `an older save (missing keys, legacy extras) is accepted (${checkSave(old, 'save-check')})`);
+}
+
 section('achievement ids are unique');
 check(new Set(ACHIEVEMENTS.map(a => a.id)).size === ACHIEVEMENTS.length, 'unique');
 for (const list of [CLASSIC_TECHS, EXPANDED_TECHS]) check(new Set(list.map(t => t.id)).size === list.length, 'tech ids unique');
@@ -808,6 +851,7 @@ function invariants(s: GameState, where: string) {
     if (s.actionsLeft < 0) { check(false, `${where}: negative AP`); return; }
   }
   if (s.log.length > 250) { check(false, `${where}: log unbounded`); return; }
+  { const why = checkSave(JSON.parse(JSON.stringify(s)), s.id); if (why) { check(false, `${where}: the server would refuse this save: ${why}`); return; } }
   assertions++;
 }
 

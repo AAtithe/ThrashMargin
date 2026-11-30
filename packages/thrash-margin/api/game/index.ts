@@ -5,7 +5,7 @@ import { requireUser } from '../_lib/auth';
 import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
-import { createInitialState, sanitizeConfig } from '../../shared/sim';
+import { checkSave, createInitialState, sanitizeConfig } from '../../shared/sim';
 
 /**
  * Same `games` table Niccolo and The Tea Race use (same Postgres/Supabase instance, same
@@ -114,7 +114,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Overwrite full state — client batches local actions and syncs once at end-of-turn
     const { state } = req.body ?? {};
     if (!state) return res.status(400).json({ message: 'state required' });
+    // Refuse anything the engine could never have produced (shared/sim/validate.ts): another game's
+    // save, a malformed field, an impossible setting. A fractional turn used to reach Postgres here
+    // and come back as a 500. This is not a replay, so it cannot prove a game was played fairly.
+    // The save is checked as itself first; a save for another game id is a 400 only when this game
+    // exists, so a save to a missing game stays the 404 every game answers (scripts/api-test.ts).
+    const why = checkSave(state, typeof state?.id === 'string' ? state.id : id);
+    if (why) return res.status(400).json({ message: `Save refused: ${why}.` });
     try {
+      if (state.id !== id) {
+        const { rowCount } = await db.query('SELECT 1 FROM games WHERE id = $1 AND owner_id = $2 AND game = $3', [id, user.userId, GAME_KIND]);
+        return rowCount
+          ? res.status(400).json({ message: 'Save refused: the save belongs to a different game.' })
+          : res.status(404).json({ message: 'Game not found' });
+      }
       const newStatus = state.status === 'victory' ? 'victory'
         : state.status === 'defeated' ? 'defeated' : 'active';
       const result = await saveState(db, {

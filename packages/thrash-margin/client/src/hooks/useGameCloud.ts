@@ -100,6 +100,13 @@ export function useGameCloud(): GameHook {
           setError(SAVE_MESSAGES.full);
           setSaveStatus('error');
         }
+        else if (res.status === 400) {
+          // The server refused the save as one the game could not have produced (shared/sim/validate.ts).
+          // Retrying would send the same refusal forever: say why instead, and let the next move try again.
+          const data = await res.json().catch(() => ({}));
+          setError(typeof data.message === 'string' ? `${data.message} Reload the game to continue from the last good save.` : 'The server refused this save. Reload the game to continue from the last good save.');
+          setSaveStatus('error');
+        }
         else if (!res.ok) throw new Error(String(res.status));
         else {
           const data = await res.json().catch(() => ({}));

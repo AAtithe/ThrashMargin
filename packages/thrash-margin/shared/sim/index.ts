@@ -10,5 +10,6 @@ export * from './achievements';
 export * from './state';
 export * from './actions';
 export * from './victory';
+export * from './validate';
 export { playAiTurn, nextAiAction } from './ai';
 export { processAction } from './turn';

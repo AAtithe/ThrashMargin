@@ -265,9 +265,33 @@ single treasury, a seed derived from its id, duplicate capitals resolved, its lo
 reshaped, a pending event rebuilt from the current definition. The cloud hook saves every change
 (debounced 700 ms, flushed on End Turn and on page hide).
 
+
+**The server checks every save** (`checkSave`, `shared/sim/validate.ts`, run by the PUT in
+`api/game/index.ts`). It refuses, with a 400 and the reason, anything the engine could never have
+produced: a save for another game, a malformed or out-of-range field, an unknown building,
+technology, leader, wonder or achievement, a wonder standing twice or held by the wrong faction,
+more buildings than slots, and any setting the lobby could not have produced (each setting present
+is passed back through `sanitizeConfig` and must come back unchanged). Missing fields and unknown
+extra fields are allowed, so an old save is never locked out. It is not a replay and cannot prove
+a game was played fairly: the client remains authoritative for play. A save sent without a version
+is still accepted, as every game on the portal does; that is a portal-wide choice. The harness runs
+`checkSave` on every state of every whole game, so a legitimate save is never refused.
 ---
 
 ## Build log
+
+### The server checks saves (December 2026)
+
+The save endpoint stored whatever it was sent: no check of shape, ids or values, and a fractional
+turn reached Postgres and came back as a 500. Now `checkSave` (section 8) refuses impossible saves
+with a 400 and a reason, and the client shows that reason rather than retrying forever. The first
+harness run caught a false refusal at once: the dice seed becomes a signed 32-bit integer after the
+first roll, outside the range first allowed, which is why the harness checks every state of every
+game rather than a handful. A save for another game id is a 400 only when the target game exists,
+so a save to a missing game keeps the portal's 404. `npm run test:api` (639 checks, local
+Postgres with TLS as on Supabase) covers the endpoint, and the harness covers 24 tampered saves and
+an old save with missing and legacy fields.
+
 
 ### The map refits around the panel (December 2026)
 
