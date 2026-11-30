@@ -184,7 +184,7 @@ function rulesAndPresets(ok: Ok): void {
   // The armies' round 6 (fireline-round6-design.md, section 10) puts its four fields after the pace.
   ok(keys.indexOf('pace') === keys.indexOf('research') + 1, 'research comes just before pace');
   // round7:adaptive begin. Round 7's adaptive comes after round 6's four.
-  ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
+  ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers', 'rank']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
   // round7:adaptive end.
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
     ok(JSON.stringify(Object.keys(preset)) === JSON.stringify(keys), `${name} states every setup field, research included`);

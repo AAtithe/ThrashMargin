@@ -97,8 +97,9 @@ import { OPENINGS, OPENING_SPECS, setOpening, type Opening } from '../src/sim/ai
 // round7:adaptive: ablations, ADAPT_PARTS=mix or ADAPT_PARTS=plans adapts only that half (default both).
 if (process.env.ADAPT_PARTS) setAdaptiveParts(process.env.ADAPT_PARTS.includes('mix'), process.env.ADAPT_PARTS.includes('plans'));
 import { scaledFor } from '../src/sim/aiScale';
-import { DIFFICULTIES, FACTIONS, GAME_PACES, GAME_PACE_ORDER, MAP_SIZES, MAP_TYPES, UPGRADE_LINE, difficultyForPace, type Difficulty, type Faction, type GamePace, type MapSize, type MapType, type Owner, type SkirmishSetup } from '../src/sim/rules';
+import { DIFFICULTIES, FACTIONS, GAME_PACES, GAME_PACE_ORDER, MAP_SIZES, MAP_TYPES, UPGRADE_LINE, difficultyForPace, type Difficulty, type Faction, type GamePace, type MapSize, type MapType, type Owner, type SkirmishSetup, RANKS, type Rank } from '../src/sim/rules';
 import { createInitialState } from '../src/sim/state';
+import { setLateGameOverride } from '../src/sim/aiTiers';
 import { baselineAi } from './ai-baseline';
 import { prevAi } from './ai-prev';
 
@@ -115,6 +116,8 @@ interface Side {
   // round7:adaptive end
   /** The scripted-opening test: this side plays one fixed opening every game (aiOpening.ts). Absent: none. */
   opening?: Opening;
+  /** The late game forced on or off (aiTiers.ts). Absent: the rules decide. */
+  late?: boolean;
 }
 interface Match {
   sides: [Side, Side];
@@ -129,6 +132,8 @@ interface Result {
   /** Development lines only: per side, the tick its first Mk II and first Mk III finished, or null. */
   mk2?: (number | null)[];
   mk3?: (number | null)[];
+  /** With high tiers: per side, the heavy vehicles trained (Rail Tanks, Rotary Cannons, Atomic Tanks). */
+  heavy?: number[];
 }
 
 const args = process.argv.slice(2);
@@ -142,6 +147,15 @@ const FACTIONS_CARD = args.includes('--factions');
 /** Round 6's setup options: heroes in free play and field Generals. Off by default. */
 const HEROES = args.includes('--heroes');
 const HIGH_TIERS = args.includes('--high-tiers');
+// 2026-11-29: --rank <1-8> sets the setup's difficulty level (rules.ts RANKS): side 1 takes its bonus
+// and plays its commander (give side 1 that rank's difficulty in --match); side 0 never takes it.
+const RANK = Number(arg('--rank', '0'));
+// 2026-11-30: --first <n> starts at seed n (default 1), so a later run adds fresh seeds to an earlier one.
+const FIRST = Math.max(1, Math.floor(Number(arg('--first', '1'))) || 1);
+// 2026-11-29: --hold-attacks <minutes> holds every side's attacks until then, so battles reach the late game
+// (aiTiers.ts lateGame); computer battles otherwise end by about minute 25, before tier four.
+const HOLD_TICKS = Math.round(Number(arg('--hold-attacks', '0')) * 600);
+const HEAVY = new Set(['railtank', 'rotarygun', 'atomictank']);
 const GENERALS = args.includes('--generals');
 const SIZE = arg('--size', 'standard') as MapSize;
 if (!MAP_SIZES.includes(SIZE)) throw new Error(`bad size "${SIZE}"`);
@@ -236,6 +250,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     ...(CHARACTERS ? { characters: true } : {}),
     ...(EVENTS ? { events: true } : {}),
     ...(HIGH_TIERS ? { highTiers: true } : {}),
+    ...(RANK ? { rank: RANK as Rank } : {}),
   };
 }
 const AIS = { new: null, prev: prevAi, old: baselineAi } as const;
@@ -247,7 +262,9 @@ function parseSide(text: string): Side {
   const opening = openMark ? (openMark.slice(5) as Opening) : undefined;
   if (opening !== undefined && !OPENINGS.includes(opening)) throw new Error(`bad opening in "${text}"`);
   if (opening !== undefined && LEGACY) throw new Error('a scripted opening needs a skirmish setup: give --map');
-  const parts = text.split(':').filter(p => p !== openMark);
+  // 2026-11-29: a `nolate` marker forces the late game off (aiTiers.ts lateGame); `late` leaves it to the rules.
+  const lateMark = text.split(':').slice(2).find(p => p === 'late' || p === 'nolate');
+  const parts = text.split(':').filter(p => p !== openMark && p !== lateMark);
   const marker = parts.slice(2).find(p => p === 'adaptive' || p === 'fixed');
   const [ai, difficulty, army] = parts.filter(p => p !== marker);
   if (marker && LEGACY) throw new Error('the adaptive commander needs a skirmish setup: give --map');
@@ -256,7 +273,7 @@ function parseSide(text: string): Side {
   if (!COMMANDERS.includes(ai as Commander) || !(difficulty in DIFFICULTIES)) throw new Error(`bad side "${text}"`);
   if (army !== undefined && !FACTIONS.includes(army as Faction)) throw new Error(`bad army in "${text}"`);
   if (army && army !== 'meridian' && LEGACY) throw new Error('an army needs a skirmish setup: give --map');
-  return { ai: ai as Commander, difficulty: difficulty as Difficulty, ...(army && army !== 'meridian' ? { army: army as Faction } : {}), ...adapt, ...(opening ? { opening } : {}) };
+  return { ai: ai as Commander, difficulty: difficulty as Difficulty, ...(army && army !== 'meridian' ? { army: army as Faction } : {}), ...adapt, ...(opening ? { opening } : {}), ...(lateMark ? { late: lateMark === 'late' } : {}) };
 }
 
 /**
@@ -342,6 +359,8 @@ function play(m: Match, seed: number): Result & { match: number } {
   // round7:adaptive end
   setOpening(0, m.sides[0].opening ?? null);
   setOpening(1, m.sides[1].opening ?? null);
+  setLateGameOverride(0, m.sides[0].late === false ? false : null);
+  setLateGameOverride(1, m.sides[1].late === false ? false : null);
   const name = `ladder-${seed}`;
   const base = setupFor(seed);
   const armies = m.sides.map(sd => sd.army ?? 'meridian');
@@ -351,6 +370,9 @@ function play(m: Match, seed: number): Result & { match: number } {
   // Side 0's first attack at its own difficulty and the pace, scaled for the map's size as side 1's already is.
   // With characters, on side 0's character's clock (characters.ts), as side 1's already is.
   s.ai[0].nextAttack = characterSpec(s, 0, scaledFor(s, difficultyForPace(m.sides[0].difficulty, PACE))).firstAttack;
+  if (HOLD_TICKS) for (const mem of s.ai) mem.nextAttack = Math.max(mem.nextAttack, HOLD_TICKS);
+  const heavy = [0, 0];
+  const heavySeen = new Set<number>();
   const mk2: (number | null)[] = [null, null];
   const mk3: (number | null)[] = [null, null];
   // round7:fortification: the most emplacements each side had standing, and shots each brought down.
@@ -359,6 +381,14 @@ function play(m: Match, seed: number): Result & { match: number } {
   const seenFx = new Set<number>();
   while (s.winner === null && s.tick < CAP) {
     s = processAction(s, { type: 'tick', n: 50 });
+    // The hold also keeps raids home: nothing goes out before the hold ends.
+    if (HOLD_TICKS && s.tick < HOLD_TICKS) for (const mem of s.ai) mem.nextAttack = Math.max(mem.nextAttack, HOLD_TICKS);
+    if (HIGH_TIERS)
+      for (const u of s.units)
+        if (HEAVY.has(u.kind) && !heavySeen.has(u.id) && u.owner < 2) {
+          heavySeen.add(u.id);
+          heavy[u.owner]++;
+        }
     if (FORTIFICATION) {
       for (const o of [0, 1] as Owner[]) pdMax[o] = Math.max(pdMax[o], s.buildings.filter(b => b.owner === o && b.kind === 'pointdefence' && b.hp > 0).length);
       for (const e of s.effects)
@@ -389,14 +419,14 @@ function play(m: Match, seed: number): Result & { match: number } {
     return ups.includes('pointdef') ? 'pd' : ups.includes('counterbattery') ? 'cb' : ups.includes('shelters') ? 'mk2' : ups.includes('concrete') ? 'mk1' : 'none';
   };
   const fort = FORTIFICATION ? { fort: { stage: [stage(0), stage(1)], pdMax, downs } } : {};
-  return { match: -1, seed, winner: s.winner, tick: s.tick, map: s.mapType ?? 'legacy', ...(LINES_BATTLES ? { mk2, mk3 } : {}), ...fort };
+  return { match: -1, seed, winner: s.winner, tick: s.tick, map: s.mapType ?? 'legacy', ...(LINES_BATTLES ? { mk2, mk3 } : {}), ...fort, ...(HIGH_TIERS ? { heavy } : {}) };
 }
 
 /** Round 6: with an army named anywhere on the card, every side's label names its army. */
 const ARMIES_NAMED = FACTIONS_CARD || args.some((a, i) => args[i - 1] === '--match' && a.includes(':ashen'));
 // round7:adaptive: a forced side is labelled `adaptive` or `fixed`.
 const label = (sd: Side) =>
-  `${sd.ai} ${sd.difficulty}${ARMIES_NAMED ? ` ${sd.army ?? 'meridian'}` : ''}${sd.adaptive === undefined ? '' : sd.adaptive ? ' adaptive' : ' fixed'}${sd.opening ? ` (${OPENING_SPECS[sd.opening].name.toLowerCase()})` : ''}`;
+  `${sd.ai} ${sd.difficulty}${ARMIES_NAMED ? ` ${sd.army ?? 'meridian'}` : ''}${sd.adaptive === undefined ? '' : sd.adaptive ? ' adaptive' : ' fixed'}${sd.opening ? ` (${OPENING_SPECS[sd.opening].name.toLowerCase()})` : ''}${sd.late === undefined ? '' : sd.late ? ' late' : ' nolate'}`;
 const minutes = (ticks: number) => (ticks / 600).toFixed(1);
 
 // Worker: plays every (match, seed) job whose index is k mod n, one JSON line per battle.
@@ -406,7 +436,7 @@ if (workerAt >= 0) {
   const matches = JSON.parse(arg('--spec', '[]')) as Match[];
   let job = 0;
   for (let mi = 0; mi < matches.length; mi++)
-    for (let seed = 1; seed <= SEEDS; seed++, job++) {
+    for (let seed = FIRST; seed < FIRST + SEEDS; seed++, job++) {
       if (job % n !== k) continue;
       const r = play(matches[mi], seed);
       process.stdout.write(JSON.stringify({ ...r, match: mi }) + '\n');
@@ -415,7 +445,7 @@ if (workerAt >= 0) {
   const matches = matchesFromArgs();
   const total = matches.length * SEEDS;
   console.log(`Fireline AI ladder: ${matches.length} matches x ${SEEDS} seeds = ${total} battles, ${JOBS} jobs, cap ${CAP} ticks`);
-  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}`);
+  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}`);
   const started = Date.now();
   const results: Result[] = [];
   const script = fileURLToPath(import.meta.url);
@@ -449,6 +479,11 @@ if (workerAt >= 0) {
           ...(HOLD ? ['--hold'] : []),
           ...(CHARACTERS ? ['--characters'] : []),
           ...(EVENTS ? ['--events'] : []),
+          // 2026-11-29: these two were never passed on, so a --high-tiers ladder played without high tiers.
+          ...(HIGH_TIERS ? ['--high-tiers'] : []),
+          ...(HOLD_TICKS ? ['--hold-attacks', String(HOLD_TICKS / 600)] : []),
+          ...(RANK ? ['--rank', String(RANK)] : []),
+          ...(FIRST !== 1 ? ['--first', String(FIRST)] : []),
         ],
         { stdio: ['ignore', 'pipe', 'inherit'] },
       );
@@ -577,6 +612,16 @@ if (workerAt >= 0) {
         const pc = (k: number) => `${Math.round((100 * k) / sides)}%`;
         console.log(`${diff.padEnd(8)} ${String(sides).padEnd(5)} ${pc(n.mk1)} / ${pc(n.mk2)} / ${pc(n.cb)} / ${pc(n.pd)}; ${(pds / sides).toFixed(2)} emplacements a side; ${(downs / sides).toFixed(1)} shots down a side`);
       }
+    }
+    // 2026-11-29: heavy vehicles trained, with high tiers (Rail Tanks, Rotary Cannons, Atomic Tanks).
+    if (HIGH_TIERS) {
+      console.log('\nHeavy vehicles trained a battle (side 0 / side 1):');
+      matches.forEach((m, mi) => {
+        const rs = results.filter(r => r.match === mi && r.heavy);
+        if (!rs.length) return;
+        const avg = (o: number) => (rs.reduce((a, r) => a + r.heavy![o], 0) / rs.length).toFixed(1);
+        console.log(`  ${label(m.sides[0])} v ${label(m.sides[1])}: ${avg(0)} / ${avg(1)}`);
+      });
     }
     for (const [mi, seeds] of stuck) console.log(`  unfinished, ${label(matches[mi].sides[0])} v ${label(matches[mi].sides[1])}: seeds ${seeds.join(', ')}`);
     // Pairings played both ways round: the first-named side's wins over both orientations.
