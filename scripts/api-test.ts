@@ -397,6 +397,25 @@ async function suite(mode: 'fresh' | 'legacy') {
     const others = (GAMES as { slug: string }[]).filter(o => o.slug !== g.slug);
     ok((await play('GET', others[0].slug, A2, id)).status === 404, `${g.slug}: not visible through another game's endpoint`);
   }
+  // Thrash Margin checks a save before storing it (shared/sim/validate.ts): impossible saves are 400s.
+  {
+    const tm = await play('POST', 'thrash-margin', A2, undefined, { name: 'Save check' });
+    const tmId = tm.body.gameId as string;
+    const st = (await play('GET', 'thrash-margin', A2, tmId)).body.state;
+    const put = (state: unknown) => play('PUT', 'thrash-margin', A2, tmId, { state });
+    const tamper = (f: (x: any) => void) => { const x = JSON.parse(JSON.stringify(st)); f(x); return x; };
+    ok((await put(st)).status === 200, 'thrash-margin: a real save is accepted');
+    const frac = await put(tamper(x => { x.turn = 1.5; }));
+    ok(frac.status === 400 && /turn/.test(frac.body.message), 'thrash-margin: a fractional turn is a 400 with a reason, not a 500');
+    ok((await put(tamper(x => { x.config.playerBonus = 5; }))).status === 400, 'thrash-margin: an impossible setting refused');
+    ok((await put(tamper(x => { x.factions[1].resources.gold = -1; }))).status === 400, 'thrash-margin: negative gold refused');
+    ok((await put(tamper(x => { x.achievements = ['god_mode']; }))).status === 400, 'thrash-margin: an unknown achievement refused');
+    ok((await put(tamper(x => { x.id = '00000000-0000-4000-8000-000000000000'; }))).status === 400, "thrash-margin: another game's save refused");
+    ok((await put({ junk: true })).status === 400, 'thrash-margin: junk refused');
+    const after = await play('GET', 'thrash-margin', A2, tmId);
+    ok(after.body.state.turn === st.turn && after.body.state.config.playerBonus === st.config.playerBonus, 'thrash-margin: refused saves change nothing stored');
+    await play('DELETE', 'thrash-margin', A2, tmId);
+  }
   // Fireline's skirmish setup travels in the create request and is validated on the server.
   {
     const made = await play('POST', 'fireline', A2, undefined, { name: 'setup test', seed: 'api', setup: { map: 'river', tech: 'standard', credits: 999999, ore: 'rich' } });

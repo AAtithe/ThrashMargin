@@ -52,6 +52,9 @@ export const UI = {
   accentBg: 'var(--ui-accent-bg)',
   scrim: 'var(--ui-scrim)',
   shadow: 'var(--ui-shadow)',
+  /** The needle on the odds bar and its ring. */
+  marker: 'var(--ui-marker)',
+  markerRing: 'var(--ui-marker-ring)',
 } as const;
 
 export const FONT = {

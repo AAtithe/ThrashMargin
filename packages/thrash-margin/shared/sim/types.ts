@@ -49,6 +49,7 @@ export interface EndTurnAction { type: 'END_TURN' }
 export interface ResearchAction { type: 'RESEARCH'; techId: string }
 export interface AnnexAction { type: 'ANNEX'; nodeId: number }
 export interface SpyAction { type: 'SPY'; nodeId: number; mode: 'reveal' | 'sabotage' }
+export interface BuildWonderAction { type: 'BUILD_WONDER'; nodeId: number; wonder: string }
 export interface CeasefireAction { type: 'CEASEFIRE'; faction: FactionId }
 export interface ChoiceAction { type: 'CHOICE'; choiceIndex: number }
 /** Buys or sells food or materials for gold at the exchange. Needs a market somewhere. */
@@ -56,7 +57,7 @@ export interface TradeAction { type: 'TRADE'; resource: 'food' | 'mat'; side: 'b
 
 export type GameAction =
   | AttackAction | RecruitAction | BuildAction | UpgradeAction | MoveAction | EndTurnAction
-  | ResearchAction | AnnexAction | SpyAction | CeasefireAction | ChoiceAction | TradeAction;
+  | ResearchAction | AnnexAction | SpyAction | CeasefireAction | ChoiceAction | TradeAction | BuildWonderAction;
 
 export type ActionType = GameAction['type'];
 
@@ -77,6 +78,8 @@ export interface Territory {
   buildings: BuildingType[];
   stronghold?: boolean;
   terrain?: TerrainType;
+  /** The wonder standing here, if any (wonders.ts). It belongs to whoever holds the territory. */
+  wonder?: string;
 }
 
 export interface Resources {
@@ -106,6 +109,10 @@ export interface FactionState {
   human: boolean;
   resources: Resources;
   research: string[];
+  /** The historical leader (leaders.ts), with the leaders rule on. Absent otherwise and in older saves. */
+  leader?: string;
+  /** Wonders this faction holds (wonders.ts): always exactly those standing in its territories. */
+  wonders?: string[];
   /** Other faction id -> turns of peace left. Always stored on both sides. */
   ceasefires: Record<number, number>;
   /** Territory id -> the turn a spy's reveal lapses. */
@@ -146,6 +153,20 @@ export interface GameConfig {
   enableEvents: boolean;
   enableDiplomacy: boolean;
   enableTechTree: boolean;
+  /**
+   * The expanded tech tree (tech.ts) rather than the classic twelve. A save from before the expanded
+   * tree existed lacks the key, and every reader treats a missing key as the classic tree.
+   */
+  expandedTech: boolean;
+  /**
+   * Faction identities: every faction led by a historical leader with a trait (leaders.ts). A save
+   * from before the rule existed lacks the key and plays without leaders, as it was started.
+   */
+  factionLeaders: boolean;
+  /** Wonders (wonders.ts). A save from before the rule lacks the key and plays without them. */
+  enableWonders: boolean;
+  /** The player's leader with leaders on: a leader id, or 'random' (drawn from the seed). */
+  playerLeader?: string;
   enableAltVictory: boolean;
   enableStrongholds: boolean;
   enableSpies: boolean;

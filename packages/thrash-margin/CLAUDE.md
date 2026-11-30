@@ -37,6 +37,10 @@ troop costs gold to raise and food to keep, and food is the hard ceiling on the 
 | Path | What |
 |---|---|
 | `shared/sim/` | The engine. Pure TypeScript, shared by the client and the API. |
+| `shared/sim/tech.ts` | Both tech trees (classic and expanded), the choices of one, and `effectsOf`, which every production and combat number reads. |
+| `shared/sim/leaders.ts` | Historical leaders (`factionLeaders`): identity and trait. A trait reaches the numbers through the faction's effect list, `fxOf(faction)`, which production functions require as a branded `FxList`; never pass a bare research list. |
+| `shared/sim/wonders.ts` | Wonders (`enableWonders`): one each in the world, held with the territory. `Territory.wonder` and `FactionState.wonders` must move together; the harness checks they agree after every action. |
+| `shared/sim/validate.ts` | `checkSave`, the server's check on a save before storing it. Never refuse a legitimate save: the harness runs it on every state of every whole game. |
 | `scripts/drive.ts` | Headless rules harness (`npm run drive:tm` from the repo root). |
 | `client/src/pages/Game.tsx` | The game screen: board, sidebar tabs, top bar, modals. |
 | `client/src/components/` | MapView, TerritoryPanel, OrdersPanel, RealmPanel, ResearchPanel, LogPanel, Modals, HistoryChart, GuidedTour, ui, Icon. |
@@ -80,7 +84,7 @@ automated pass drives the whole run by clicking it — see the root `CLAUDE.md`.
 
 ## Working practices
 
-- `npm run drive:tm` before trusting anything: about 12,000 assertions over every map and
+- `npm run drive:tm` before trusting anything: about 11,000 assertions over every map and
   difficulty in a few seconds. `SEEDS=40` for a wider run.
 - Typecheck both projects: `npx tsc --noEmit -p tsconfig.json` here, then `npx tsc --noEmit` in `client/`.
 - Win-rate comparisons need 150+ seeds (see the root CLAUDE.md). The harness prints outcomes for

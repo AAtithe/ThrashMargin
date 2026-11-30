@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ACHIEVEMENTS, CAMPAIGN_SCENARIOS, DEFAULT_CONFIG, DIFFICULTY, FACTION_COLORS, MAP_BY_ID, MAP_DEFS, PRESETS,
+  ACHIEVEMENTS, LEADERS, LEADER_BY_ID, CAMPAIGN_SCENARIOS, DEFAULT_CONFIG, DIFFICULTY, FACTION_COLORS, MAP_BY_ID, MAP_DEFS, PRESETS,
   PRESET_BLURB, UNLIMITED_AP, createInitialState, presetConfig,
   type CampaignScenario, type Difficulty, type GameConfig,
 } from 'shared/sim';
+import { LeaderSeal } from '../components/Leaders';
 import Icon from '../components/Icon';
 import PortalNav from '../components/PortalNav';
 import { Button, Label, Modal, ModalHeader, Muted } from '../components/ui';
@@ -157,11 +158,38 @@ export default function Lobby() {
               </div>
             </div>
 
+            {config.factionLeaders && (
+              <div>
+                <Label style={{ marginBottom: 8 }}>Your leader</Label>
+                <div role="group" aria-label="Your leader" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(210px, 100%), 1fr))', gap: 10 }}>
+                  {[null, ...LEADERS].map(l => {
+                    const id = l?.id ?? 'random';
+                    const on = (config.playerLeader ?? 'random') === id;
+                    return (
+                      <button key={id} type="button" className="tm-btn" aria-pressed={on}
+                        onClick={() => setSetup(s => ({ ...s, overrides: { ...s.overrides, playerLeader: id } }))}
+                        style={{ textAlign: 'left', padding: 12, borderRadius: 10, cursor: 'pointer', background: on ? UI.accentBg : UI.panel, border: `1px solid ${on ? UI.accent : UI.rule}`, display: 'grid', gap: 6, alignContent: 'start' }}>
+                        <span style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
+                          {l ? <LeaderSeal leader={l} faction={1} size={34} /> : <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: '50%', border: `2px dashed ${UI.ruleStrong}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: UI.textSoft, fontWeight: 700 }}>?</span>}
+                          <span style={{ minWidth: 0 }}>
+                            <span style={{ display: 'block', fontFamily: FONT.display, fontSize: 15.5, fontWeight: 600, color: UI.text }}>{l ? l.name : 'Draw a leader'}</span>
+                            <span style={{ display: 'block', fontSize: 11.5, color: UI.textSoft }}>{l ? `${l.realm}, ${l.reign}` : 'Chosen by the seed, like your rivals'}</span>
+                          </span>
+                        </span>
+                        {l && <span style={{ fontSize: 11.5, color: UI.textSoft, lineHeight: 1.45 }}><b style={{ color: UI.text }}>{l.trait.name}.</b> {l.trait.desc}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <Muted style={{ marginTop: 6 }}>Rivals draw the other leaders. Every leader's trait is shown in the Realm tab during play.</Muted>
+              </div>
+            )}
+
             <div>
               <Label style={{ marginBottom: 8 }}>Difficulty</Label>
               <div className="tm-lobby-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
                 {(Object.keys(PRESETS) as Difficulty[]).map(d => (
-                  <button key={d} type="button" className="tm-btn" aria-pressed={setup.diff === d} onClick={() => setSetup(s => ({ ...s, diff: d, overrides: {} }))}
+                  <button key={d} type="button" className="tm-btn" aria-pressed={setup.diff === d} onClick={() => setSetup(s => ({ ...s, diff: d, overrides: s.overrides.playerLeader ? { playerLeader: s.overrides.playerLeader } : {} }))}
                     style={{ textAlign: 'left', padding: 12, borderRadius: 10, cursor: 'pointer', background: setup.diff === d ? UI.accentBg : UI.panel, border: `1px solid ${setup.diff === d ? UI.accent : UI.rule}` }}>
                     <div style={{ fontFamily: FONT.display, fontSize: 17, fontWeight: 600, color: setup.diff === d ? UI.accent : UI.text }}>{DIFFICULTY[d].label}</div>
                     <div style={{ fontSize: 11.5, color: UI.textSoft, marginTop: 4, lineHeight: 1.45 }}>{PRESET_BLURB[d]}</div>
@@ -255,7 +283,9 @@ function summary(c: GameConfig): Array<[string, string]> {
     ['Neutral garrisons', String(c.neutralStr)],
     ['Fog of war', on(c.fogOfWar)],
     ['Events', on(c.enableEvents)],
-    ['Tech tree', on(c.enableTechTree)],
+    ['Leaders', c.factionLeaders ? (c.playerLeader && c.playerLeader !== 'random' && LEADER_BY_ID[c.playerLeader] ? `You lead ${LEADER_BY_ID[c.playerLeader].realm} as ${LEADER_BY_ID[c.playerLeader].name}` : 'Drawn for you and your rivals') : 'Off'],
+    ['Wonders', on(c.enableWonders)],
+    ['Tech tree', c.enableTechTree ? (c.expandedTech ? 'Expanded (36 technologies, 5 eras)' : 'Classic (12 technologies)') : 'Off'],
     ['Diplomacy', on(c.enableDiplomacy)],
     ['Spies', on(c.enableSpies)],
     ['Strongholds', on(c.enableStrongholds)],
@@ -321,11 +351,14 @@ function Advanced({ config, onChange, onReset }: { config: GameConfig; onChange:
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
         {tog('fogOfWar', 'Fog of war', 'Only see garrisons next to your land.')}
         {tog('enableEvents', 'Events', 'Windfalls, plagues and decisions at the start of your turn.')}
-        {tog('enableTechTree', 'Tech tree', 'Twelve technologies in three branches.')}
+        {tog('enableTechTree', 'Tech tree', 'Research technologies with gold, materials and an action.')}
+        {config.enableTechTree && tog('expandedTech', 'Expanded tech tree', 'Thirty-six technologies over five eras, with doctrine, economy and government choices that close the alternatives. Off: the classic twelve.')}
+        {tog('factionLeaders', 'Historical leaders', 'Every faction is led by a historical figure with a trait of their own. Off: the four original factions, all alike.')}
+        {tog('enableWonders', 'Wonders', 'Six one-of-a-kind works, one each in the world. Whoever holds the territory holds the wonder.')}
         {tog('enableDiplomacy', 'Diplomacy', 'Influence buys ceasefires and peaceful annexation.')}
         {tog('enableSpies', 'Spies', 'Influence buys reveals and sabotage.')}
         {tog('enableStrongholds', 'Strongholds', 'Fortified neutrals worth +3 gold a turn.')}
-        {tog('enableAltVictory', 'Alternative victories', 'Win on gold, or by completing a tech branch. Rivals can too.')}
+        {tog('enableAltVictory', 'Alternative victories', 'Win on gold, or by research (a whole branch, or a capstone on the expanded tree). Rivals can too.')}
         {tog('enemyStartBuildings', 'Rivals start built up', 'Rival capitals begin with two buildings.')}
       </div>
       <div><Button small tone="quiet" icon="reset" onClick={onReset}>Back to the preset</Button></div>

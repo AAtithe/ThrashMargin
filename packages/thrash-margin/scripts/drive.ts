@@ -10,9 +10,13 @@
  */
 import {
   ACHIEVEMENTS, BUILDINGS, CAPITAL_PLUNDER, CEASEFIRE_TURNS, DEFAULT_CONFIG, DIFFICULTY, LEVELS, MAP_DEFS,
-  NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TECH_TREE, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
+  NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
+  CLASSIC_TECHS, EXPANDED_TECHS, FORKS, TECH_BY_ID, annexCost, apFor, apCost, closedBy, effectsOf, foodOf,
+  fortificationOf, goldOf, matOf, popOf, recruitCostOf, researchWinBranch, techFor, techsFor, tradeLotsOf,
+  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, checkSave, fxList, fxOf, LEADERS, LEADER_BY_ID, WONDERS, WONDER_BY_ID, WONDER_SCORE, scoreOf,
   createInitialState, defenceOf, economicTarget, explain, friendlyPath, incomeOf, migrateState, neighboursOf,
   nextAiAction, playAiTurn, presetConfig, processAction, resolveCombat, sanitizeConfig, troopCapOf, troopsToWin,
+  type TechDef,
   type Difficulty, type GameAction, type GameConfig, type GameState, type Territory,
 } from '../shared/sim';
 
@@ -27,8 +31,11 @@ function check(cond: unknown, msg: string) {
 }
 function section(name: string) { console.log(`- ${name}`); }
 
+// Rule checks run without leaders, so a trait never shifts a number the check computes by hand;
+// leaders have their own section, and the whole games play the presets, leaders included.
 const fresh = (cfg: Partial<GameConfig> = {}, seed = 7) =>
-  createInitialState(`t${seed}`, { ...DEFAULT_CONFIG, enableEvents: false, ...cfg }, { seed, createdAt: 0 });
+  createInitialState(`t${seed}`, { ...DEFAULT_CONFIG, enableEvents: false, factionLeaders: false, ...cfg }, { seed, createdAt: 0 });
+const F = fxList;
 
 /** Returns a copy of `s` with node `id` patched. Test setup only. */
 function patchNode(s: GameState, id: number, patch: Partial<Territory>): GameState {
@@ -38,6 +45,24 @@ function patchRes(s: GameState, f: number, patch: Partial<GameState['factions'][
   return { ...s, factions: { ...s.factions, [f]: { ...s.factions[f], resources: { ...s.factions[f].resources, ...patch } } } };
 }
 const rejected = (s: GameState, a: GameAction) => processAction(s, a) === s;
+
+/** Researches `id` for the active faction, its prerequisites first (the first open option of a choice). Test setup. */
+function researchInOrder(s: GameState, id: string): GameState {
+  const f = s.factions[s.activeFaction];
+  if (f.research.includes(id)) return s;
+  const d = techFor(s.config, id)!;
+  for (const p of d.prereqs) s = researchInOrder(s, p);
+  if (d.anyOf && !d.anyOf.some(x => s.factions[s.activeFaction].research.includes(x))) {
+    const pick = d.anyOf.find(x => !closedBy(s.config, s.factions[s.activeFaction].research, techFor(s.config, x)!))!;
+    s = researchInOrder(s, pick);
+  }
+  const next = processAction(s, { type: 'RESEARCH', techId: id });
+  check(next !== s, `researchInOrder: ${id} refused (${explain(s, { type: 'RESEARCH', techId: id })})`);
+  return next;
+}
+/** A copy of `s` where the player has exactly this research list. Test setup only. */
+const withResearch = (s: GameState, research: string[], f = PLAYER): GameState =>
+  ({ ...s, factions: { ...s.factions, [f]: { ...s.factions[f], research } } });
 
 // ===========================================================================
 // Setup
@@ -171,9 +196,9 @@ section('recruit, build, upgrade');
   let s = fresh();
   const cap = s.nodes.find(n => n.owner === PLAYER)!;
   s = patchRes(s, PLAYER, { gold: 100, mat: 100 });
-  const room = troopCapOf(cap) - cap.troops;
+  const room = troopCapOf(cap, F([])) - cap.troops;
   const r = processAction(s, { type: 'RECRUIT', nodeId: cap.id, amount: 99 });
-  check(r.nodes[cap.id].troops === troopCapOf(cap), 'recruit fills to capacity, no further');
+  check(r.nodes[cap.id].troops === troopCapOf(cap, F([])), 'recruit fills to capacity, no further');
   check(r.factions[PLAYER].resources.gold === 100 - room * s.config.recruitCost, 'and charges only for what it recruited');
   check(rejected(r, { type: 'RECRUIT', nodeId: cap.id, amount: 1 }), 'cannot recruit at capacity');
   check(rejected(patchRes(s, PLAYER, { gold: 3 }), { type: 'RECRUIT', nodeId: cap.id, amount: 1 }), 'cannot recruit without gold');
@@ -208,19 +233,21 @@ section('move: through friendly territory only, farther costs more');
   check(rejected(patchNode(s, 1, { owner: NEUTRAL }), { type: 'MOVE', fromId: 0, toId: 2, troops: 3 }), 'no path through foreign land');
 }
 
-section('research');
+section('research: the classic tree');
 {
-  let s = patchRes(fresh(), PLAYER, { gold: 500, mat: 500 });
+  let s = patchRes(fresh({ expandedTech: false }), PLAYER, { gold: 500, mat: 500 });
   check(rejected(s, { type: 'RESEARCH', techId: 'siege_craft' }), 'prerequisite enforced');
   s = processAction(s, { type: 'RESEARCH', techId: 'iron_will' });
   check(s.factions[PLAYER].research.includes('iron_will'), 'researched');
   check(rejected(s, { type: 'RESEARCH', techId: 'iron_will' }), 'not twice');
   check(rejected({ ...s, config: { ...s.config, enableTechTree: false } }, { type: 'RESEARCH', techId: 'trade_routes' }), 'off when the tree is off');
-  let g = patchRes(fresh({ apPerTurn: 6 }), PLAYER, { gold: 999, mat: 999 });
+  let g = patchRes(fresh({ apPerTurn: 6, expandedTech: false }), PLAYER, { gold: 999, mat: 999 });
   for (const id of ['cartography', 'colonisation', 'fortifications']) g = processAction(g, { type: 'RESEARCH', techId: id });
   const before = g.actionsLeft;
   g = processAction(g, { type: 'RESEARCH', techId: 'grand_strategy' });
+  check(g.factions[PLAYER].research.includes('grand_strategy'), 'Grand Strategy researched after its branch');
   check(g.actionsLeft === before, 'Grand Strategy refunds its own action point the turn it lands');
+  check(rejected(s, { type: 'RESEARCH', techId: 'bronze_working' }), 'an expanded technology is not in the classic tree');
 }
 
 section('diplomacy, spies, the exchange');
@@ -307,9 +334,20 @@ section('alternative victories');
   const hard = fresh({ enableAltVictory: true, diff: 'hard' });
   check(economicTarget(hard, 2) === Math.round(hard.config.altVictoryGold * DIFFICULTY.hard.incomeMult), 'AI economic target scales with its income multiplier');
   let r = patchRes(s, PLAYER, { gold: 999, mat: 999 });
-  r = { ...r, config: { ...r.config, apPerTurn: 99 }, actionsLeft: 99 };
+  r = { ...r, config: { ...r.config, apPerTurn: 99, expandedTech: false }, actionsLeft: 99 };
   for (const id of ['iron_will', 'siege_craft', 'war_doctrine', 'total_war']) r = processAction(r, { type: 'RESEARCH', techId: id });
-  check(r.status === 'victory' && r.victoryType === 'research' && r.researchBranch === 'military', 'completing a branch wins');
+  check(r.status === 'victory' && r.victoryType === 'research' && r.researchBranch === 'military', 'classic: completing a branch wins');
+  // Expanded: the same four technologies are no victory; the capstone is.
+  let x = patchRes(s, PLAYER, { gold: 9999, mat: 9999 });
+  x = { ...x, config: { ...x.config, apPerTurn: 99 }, actionsLeft: 99 };
+  for (const id of ['iron_will', 'siege_craft', 'war_doctrine', 'total_war']) x = processAction(x, { type: 'RESEARCH', techId: id });
+  check(x.status === 'active' && x.factions[PLAYER].research.length === 4, 'expanded: a run of four is not a victory');
+  for (const id of victoryPath(x.config, x.factions[PLAYER].research, 'economic')) if (!TECH_BY_ID[id].capstone) x = researchInOrder(x, id);
+  check(x.status === 'active', 'expanded: the road to a capstone is not itself a victory');
+  x = processAction(x, { type: 'RESEARCH', techId: 'golden_age' });
+  check(x.status === 'victory' && x.victoryType === 'research' && x.researchBranch === 'economic', 'expanded: a capstone wins');
+  const off = processAction({ ...x, status: 'active', config: { ...x.config, enableAltVictory: false } }, { type: 'END_TURN' });
+  check(off.status === 'active', 'and without alternative victories it does not');
 }
 
 section('end of turn: income, upkeep, starvation, history, report');
@@ -422,14 +460,351 @@ section('version 1 saves migrate');
   check(m.log[0].message === 'hello', 'log reshaped');
   check(!('aggro' in m.config), 'old AI knobs dropped');
   check(migrateState(m) === m, 'a version 2 save passes through untouched');
+  check(checkSave(JSON.parse(JSON.stringify(m)), m.id) === null, `a migrated version 1 save is accepted by the server check (${checkSave(JSON.parse(JSON.stringify(m)), m.id)})`);
   check(rejected(m, { type: 'END_TURN' }), 'the carried-over decision still has to be answered');
   const played = processAction(processAction(m, { type: 'CHOICE', choiceIndex: 0 }), { type: 'END_TURN' });
   check(played.turn === 10, 'and then it plays on');
 }
 
+section('expanded tree: structure');
+{
+  const byId = new Map(EXPANDED_TECHS.map(d => [d.id, d]));
+  for (const d of EXPANDED_TECHS) {
+    for (const p of [...d.prereqs, ...(d.anyOf ?? [])]) {
+      const q = byId.get(p);
+      check(!!q, `${d.id}: prerequisite ${p} exists in the expanded tree`);
+      if (q) check(q.tier < d.tier, `${d.id}: prerequisite ${p} is from an earlier era`);
+    }
+    check(d.cost.gold > 0 && d.cost.mat > 0, `${d.id}: has a price`);
+    check(d.desc.length > 10 && !d.desc.includes('—'), `${d.id}: described, without an em dash`);
+    if (d.tier === 1) check(!d.prereqs.length && !d.anyOf, `${d.id}: era I needs nothing`);
+    if (d.capstone) check(d.tier === 5, `${d.id}: a capstone is the last era`);
+  }
+  // A technology in both trees does the same thing in both, so a research list means one thing.
+  for (const c of CLASSIC_TECHS) {
+    const e = byId.get(c.id);
+    check(!!e, `${c.id}: the classic technology is in the expanded tree too`);
+    if (e) check(JSON.stringify(e.fx) === JSON.stringify(c.fx) && e.name === c.name && e.branch === c.branch, `${c.id}: same effect, name and branch in both trees`);
+    check(TECH_BY_ID[c.id] === c, `${c.id}: TECH_BY_ID resolves shared ids to the classic definition`);
+  }
+  for (const [fork] of Object.entries(FORKS)) {
+    const n = EXPANDED_TECHS.filter(d => d.fork === fork);
+    check(n.length >= 2 && new Set(n.map(d => d.tier)).size === 1, `${fork}: a choice of at least two in one era`);
+  }
+  check(EXPANDED_TECHS.filter(d => d.capstone).map(d => d.branch).sort().join() === 'economic,expansion,military', 'one capstone per branch');
+  for (const cap of EXPANDED_TECHS.filter(d => d.capstone)) {
+    const branches = new Set(victoryPath({ expandedTech: true }, [], cap.branch).map(id => byId.get(id)!.branch));
+    check(branches.size === 3, `${cap.id}: needs work in all three branches`);
+  }
+  // Every fork option leads somewhere: each capstone is reachable whichever choices were made.
+  const cfg = { ...DEFAULT_CONFIG, expandedTech: true };
+  const forks = Object.keys(FORKS);
+  const combos: string[][] = [[]];
+  for (const fork of forks) {
+    const opts = EXPANDED_TECHS.filter(d => d.fork === fork).map(d => d.id);
+    combos.splice(0, combos.length, ...combos.flatMap(c => opts.map(o => [...c, o])));
+  }
+  check(combos.length === 2 * 3 * 3, '18 combinations of the three choices');
+  for (const choice of combos) {
+    let s = patchRes(fresh({ apPerTurn: 99 }), PLAYER, { gold: 1e6, mat: 1e6 });
+    s = { ...s, actionsLeft: 99 };
+    for (const id of choice) s = researchInOrder(s, id);
+    // Then everything still open, cheapest era first; capstones last (each one would end the game).
+    for (let pass = 0; pass < 6; pass++) {
+      for (const d of EXPANDED_TECHS) {
+        if (d.capstone || s.factions[PLAYER].research.includes(d.id)) continue;
+        const next = processAction({ ...s, actionsLeft: 99 }, { type: 'RESEARCH', techId: d.id });
+        if (next !== s) s = next;
+      }
+    }
+    const r = s.factions[PLAYER].research;
+    check(EXPANDED_TECHS.every(d => d.capstone || r.includes(d.id) || closedBy(cfg, r, d)), `${choice.join('+')}: every open technology reachable`);
+    check(r.length === EXPANDED_TECHS.length - 3 - (1 + 2 + 2), `${choice.join('+')}: ${r.length} researched, every choice closing the rest`);
+    for (const cap of EXPANDED_TECHS.filter(d => d.capstone)) check(treeProblem(cfg, r, cap) === null, `${choice.join('+')}: ${cap.id} open`);
+    check(s.status === 'active', `${choice.join('+')}: nothing short of a capstone wins`);
+  }
+}
+
+section('expanded tree: choices of one');
+{
+  let s = patchRes(fresh(), PLAYER, { gold: 999, mat: 999 });
+  s = { ...s, config: { ...s.config, apPerTurn: 99 }, actionsLeft: 99 };
+  s = researchInOrder(s, 'shock_doctrine');
+  const why = explain(s, { type: 'RESEARCH', techId: 'defence_in_depth' });
+  s = researchInOrder(s, 'drill');
+  check(rejected(s, { type: 'RESEARCH', techId: 'defence_in_depth' }), 'the other doctrine is closed');
+  check(explain(s, { type: 'RESEARCH', techId: 'defence_in_depth' })!.startsWith('Closed: you chose Shock Doctrine'), 'and says which choice closed it');
+  check(!!why, 'it was refused before its prerequisite too');
+  check(s.log.some(l => l.message.includes('Defence in Depth is now closed')), 'the log says what the choice closed');
+  s = researchInOrder(s, 'currency');
+  s = researchInOrder(s, 'mercantilism');
+  for (const id of ['agrarian_reform', 'heavy_industry']) check(closedBy(s.config, s.factions[PLAYER].research, techFor(s.config, id)!)?.id === 'mercantilism', `${id} closed by Mercantilism`);
+  // Pax Imperia needs a government, any government.
+  let p = patchRes(fresh(), PLAYER, { gold: 9999, mat: 9999 });
+  p = { ...p, config: { ...p.config, apPerTurn: 99, enableAltVictory: true }, actionsLeft: 99 };
+  for (const id of ['grand_strategy', 'seafaring', 'siege_craft', 'currency']) p = researchInOrder(p, id);
+  check(explain(p, { type: 'RESEARCH', techId: 'pax_imperia' })!.startsWith('Needs one of Monarchy, Republic or Federation'), 'Pax Imperia asks for a government');
+  p = researchInOrder(p, 'federation');
+  p = processAction(p, { type: 'RESEARCH', techId: 'pax_imperia' });
+  check(p.status === 'victory' && p.researchBranch === 'expansion', 'and with Federation it is researched and wins');
+  check(rejected(withResearch(p, ['monarchy']), { type: 'RESEARCH', techId: 'republic' }) , 'one government only');
+}
+
+section('expanded tree: production and the other effects');
+{
+  const s = fresh();
+  const cap = s.nodes.find(n => n.owner === PLAYER)!;
+  const farmland: Territory = { ...cap, capital: false, stronghold: false, terrain: 'plains', lv: 3, buildings: ['farm', 'large_farm', 'mine'] };
+  check(foodOf(farmland, F(['crop_rotation'])) === foodOf(farmland, F([])) + 2, 'Crop Rotation: +1 food per farm');
+  check(foodOf(farmland, F(['irrigation'])) === foodOf(farmland, F([])) + 1, 'Irrigation: +1 food on plains');
+  check(foodOf(farmland, F(['agrarian_reform'])) === foodOf(farmland, F([])) + 2 && popOf(farmland, F(['agrarian_reform'])) === popOf(farmland, F([])) + 2, 'Agrarian Reform: +1 food and +1 population per farm');
+  check(matOf(farmland, F(['industrialisation'])) === matOf(farmland, F([])) + 1, 'Industrialisation: +1 material per mine');
+  check(matOf(farmland, F(['heavy_industry'])) === matOf(farmland, F([])) + 2, 'Heavy Industry: +2 materials per mine');
+  const hill: Territory = { ...farmland, terrain: 'mountain' };
+  check(matOf(hill, F(['quarrying'])) === matOf(hill, F([])) + 1 && matOf(farmland, F(['quarrying'])) === matOf(farmland, F([])), 'Quarrying: mountains only, not plains');
+  const port: Territory = { ...farmland, terrain: 'coast', buildings: ['market'] };
+  check(goldOf(port, F(['seafaring'])) === goldOf(port, F([])) + 2 && foodOf(port, F(['seafaring'])) === foodOf(port, F([])) + 1, 'Seafaring: coast +2 gold, +1 food');
+  check(goldOf(port, F(['currency'])) === goldOf(port, F([])) + 1 && goldOf(port, F(['mercantilism'])) === goldOf(port, F([])) + 2, 'Currency and Mercantilism: market gold');
+  check(goldOf(port, F(['republic'])) === goldOf(port, F([])) + 1 && foodOf(port, F(['federation'])) === foodOf(port, F([])) + 1, 'Republic and Federation: per territory');
+  check(goldOf(cap, F(['code_of_laws'])) === goldOf(cap, F([])) + 4 && goldOf(farmland, F(['code_of_laws'])) === goldOf(farmland, F([])), 'Code of Laws: the capital only');
+  const town: Territory = { ...farmland, lv: 3 };
+  check(matOf(town, F(['steam_power'])) === matOf(town, F([])) + 2 && matOf({ ...farmland, lv: 2 }, F(['steam_power'])) === matOf({ ...farmland, lv: 2 }, F([])), 'Steam Power: level 3 and above');
+  const fortT: Territory = { ...farmland, buildings: ['barracks', 'fort', 'tower'] };
+  check(troopCapOf(fortT, F(['drill'])) === troopCapOf(fortT, F([])) + 8, 'Drill Yards: +4 per barracks or fort');
+  check(troopCapOf(fortT, F(['monarchy'])) === troopCapOf(fortT, F([])) + 3 && troopCapOf(fortT, F(['conscription'])) === troopCapOf(fortT, F([])) + 2, 'Monarchy and Conscription: capacity everywhere');
+  check(fortificationOf(fortT, F(['defence_in_depth'])) === fortificationOf(fortT, F([])) + 2, 'Defence in Depth: +2 defence');
+  check(fortificationOf(fortT, F(['fortifications'])) === fortificationOf(fortT, F([])) + 2, 'Fortifications: a tower defends half again (4 to 6)');
+  // Faction-wide numbers.
+  const rich = withResearch(s, ['bronze_working', 'conscription']);
+  check(recruitCostOf(rich, PLAYER) === s.config.recruitCost - 2, 'Bronze Working and Conscription: recruits 2 cheaper');
+  check(recruitCostOf({ ...rich, config: { ...rich.config, recruitCost: 2 } }, PLAYER) === 1, 'never below 1 gold');
+  const up0 = upgradeCost(cap, F([]))!, upM = upgradeCost(cap, F(['masonry']))!;
+  check(upM.mat === Math.ceil(up0.mat * 0.8) && upM.gold === up0.gold, 'Masonry: settlement levels 20% fewer materials');
+  const lv5 = { ...cap, lv: 4 };
+  check(upgradeCost(lv5, F(['code_of_laws']))!.pop === Math.ceil(upgradeCost(lv5, F([]))!.pop * 0.67), 'Code of Laws: a third less population');
+  check(tradeLotsOf(withResearch(s, ['currency']).factions[PLAYER]) === TRADE_LOTS_PER_TURN + 2, 'Currency: 2 more lots at the exchange');
+  check(annexCost(withResearch(s, ['colonisation', 'federation']).factions[PLAYER]) === 8, 'Colonisation and Federation: annexing costs 8');
+  check(apFor(withResearch(s, ['grand_strategy']), PLAYER) === apFor(s, PLAYER) + 1, 'Grand Strategy: +1 action point a turn');
+  const two = patchNode(patchNode(s, 1, { owner: PLAYER, troops: 1 }), 2, { owner: PLAYER, troops: 1 });
+  check(apCost(withResearch(two, ['roads']), { type: 'MOVE', fromId: 0, toId: 2, troops: 1 }) === 1, 'Roads: a long march costs 1 action point');
+  check(apCost(two, { type: 'MOVE', fromId: 0, toId: 2, troops: 1 }) === 2, 'and 2 without');
+  const base = incomeOf(s, PLAYER).gold;
+  check(incomeOf(withResearch(s, ['banking']), PLAYER).gold === Math.floor(base * 1.15), 'Banking: +15% gold income');
+  check(incomeOf(withResearch(s, ['golden_age']), PLAYER).mat === Math.floor(incomeOf(s, PLAYER).mat * 1.2), 'Golden Age: +20% materials');
+  check(incomeOf(withResearch(s, ['trade_routes', 'mercantilism']), PLAYER).gold >= incomeOf(withResearch(s, ['trade_routes']), PLAYER).gold, 'Mercantilism doubles Trade Routes');
+  check(Math.abs(effectsOf(F(['siege_craft', 'shock_doctrine', 'art_of_war'])).attackMult - 1.25 * 1.15 * 1.2) < 1e-9, 'attack multipliers compound');
+  check(effectsOf(F(['granaries', 'monarchy'])).upkeepMult === 0.75 * 0.9, 'upkeep multipliers compound');
+  check(effectsOf(F(['nonsense', 'constructor'])).attackMult === 1, 'unknown ids do nothing');
+  // The classic numbers are untouched by the move to data-driven effects.
+  check(fortificationOf(fortT, F(['fortifications'])) === 3 + Math.round(4 * 1.5), 'classic Fortifications number');
+  check(resolveCombat(withResearch(s, ['total_war']), PLAYER, 10, { ...s.nodes[1], troops: 1, terrain: 'plains', buildings: [] }).attackerLoss === Math.round(Math.round(10 * 0.15) * 0.6), 'classic Total War number');
+}
+
+section('expanded tree: old saves and setup');
+{
+  // A save from before the expanded tree lacks the key, and plays the classic tree it began with.
+  const s = fresh();
+  const { expandedTech: _gone, ...oldCfg } = s.config;
+  const old = { ...s, config: oldCfg as GameConfig };
+  check(migrateState(old) === old, 'an old version 2 save still passes through untouched');
+  check(techsFor(old.config) === CLASSIC_TECHS, 'and reads as the classic tree');
+  check(rejected(patchRes(old, PLAYER, { gold: 99, mat: 99 }), { type: 'RESEARCH', techId: 'bronze_working' }), 'so an expanded technology is refused');
+  check(sanitizeConfig({}).expandedTech === true, 'a new game defaults to the expanded tree');
+  check(migrateState({ id: 'v1', nodes: [], edges: [], config: {} }).config.expandedTech === false, 'a version 1 save migrates onto the classic tree');
+  const camp = createInitialState('c', presetConfig('hard', { campaignBonusTechs: ['iron_will', 'trade_routes', 'nonsense'] }), { seed: 1, createdAt: 0 });
+  check(camp.factions[PLAYER].research.join() === 'iron_will,trade_routes', 'campaign bonus technologies carry into the expanded tree');
+}
+
+section('audit fixes: action points, odds, bonus technologies, shared effects');
+{
+  // 98 action points plus Grand Strategy must stay finite, not become the unlimited sentinel.
+  const s98 = withResearch(fresh({ apPerTurn: 98 }), ['grand_strategy']);
+  check(apFor(s98, PLAYER) === 98, '98 plus Grand Strategy stays 98, never 99 (unlimited)');
+  let g = patchRes(fresh({ apPerTurn: 98, expandedTech: false }), PLAYER, { gold: 999, mat: 999 });
+  g = { ...g, actionsLeft: 98 };
+  for (const id of ['cartography', 'colonisation', 'fortifications', 'grand_strategy']) g = processAction(g, { type: 'RESEARCH', techId: id });
+  check(g.actionsLeft === 98 - 3, 'Grand Strategy landing at 98 does not reach 99');
+  const cap = g.nodes.find(n => n.owner === PLAYER)!;
+  check(processAction(g, { type: 'BUILD', nodeId: cap.id, building: 'farm' }).actionsLeft === g.actionsLeft - 1, 'and actions are still spent');
+  // troopsToWin must agree with resolveCombat at every tier, in floating point too.
+  let mismatches = 0;
+  for (const bonus of [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35]) {
+    const b = fresh({ playerBonus: bonus });
+    for (let def = 1; def <= 130; def++) {
+      const target = { ...b.nodes[1], troops: def, buildings: [], terrain: 'plains' as const, lv: 1, capital: false };
+      for (const ratio of [1, 1.3, 1.8, 2.5]) {
+        const need = troopsToWin(b, PLAYER, target, 9999, ratio)!;
+        if (resolveCombat(b, PLAYER, need, target).ratio < ratio) mismatches++;
+        if (need > 1 && resolveCombat(b, PLAYER, need - 1, target).ratio >= ratio) mismatches++;
+      }
+    }
+  }
+  check(mismatches === 0, `troopsToWin is exactly the fewest troops for the asked odds (${mismatches} mismatches)`);
+  // Bonus technologies obey the tree: no capstone, no skipped prerequisite, one option per choice.
+  const won = createInitialState('b', presetConfig('hard', { campaignBonusTechs: ['art_of_war'] }), { seed: 1, createdAt: 0 });
+  check(won.factions[PLAYER].research.length === 0, 'a capstone cannot be granted at the start');
+  check(processAction(won, { type: 'END_TURN' }).status === 'active', 'so the game does not open already won');
+  const skip = createInitialState('b', presetConfig('hard', { campaignBonusTechs: ['siege_craft', 'iron_will', 'monarchy'] }), { seed: 1, createdAt: 0 });
+  check(skip.factions[PLAYER].research.join() === 'iron_will', 'a prerequisite cannot be skipped (order matters)');
+  const govs = createInitialState('b', presetConfig('hard', { campaignBonusTechs: ['masonry', 'code_of_laws', 'monarchy', 'federation'] }), { seed: 1, createdAt: 0 });
+  check(govs.factions[PLAYER].research.join() === 'masonry,code_of_laws,monarchy', 'only one government');
+  for (const c of CAMPAIGN_SCENARIOS) {
+    const st = createInitialState('c', presetConfig(c.diff, { mapId: c.mapId, campaignBonusTechs: c.bonusTechs }), { seed: 1, createdAt: 0 });
+    check(st.factions[PLAYER].research.join() === c.bonusTechs.join(), `${c.title}: its bonus technologies are all granted`);
+  }
+  // The shared effects object cannot be changed by accident.
+  const e = effectsOf(F(['siege_craft']));
+  check(Object.isFrozen(e) && Object.isFrozen(e.family.farm) && Object.isFrozen(e.terrain.coast), 'effects are frozen');
+  check(effectsOf(researchOf(fresh(), NEUTRAL)) === effectsOf(researchOf(fresh(), NEUTRAL)), 'neutrals share one cached effects record');
+}
+
+section('faction leaders: data, setup, traits, old saves');
+{
+  check(LEADERS.length === 8 && new Set(LEADERS.map(l => l.id)).size === 8, 'eight leaders, unique ids');
+  check(new Set(LEADERS.map(l => l.realm)).size === 8 && new Set(LEADERS.map(l => l.seal)).size === 8, 'unique realms and seals');
+  for (const l of LEADERS) {
+    const text = [l.name, l.title, l.realm, l.epithet, l.motto, l.mottoGloss ?? '', l.bio, l.trait.name, l.trait.desc].join(' ');
+    check(!text.includes('—'), `${l.id}: no em dash in its copy`);
+    check(l.seal.length === 2 && l.bio.length > 40, `${l.id}: a seal and a biography`);
+    check(Object.keys(l.trait.fx).length > 0, `${l.id}: a trait with an effect`);
+    check(!TECH_BY_ID[l.id], `${l.id}: never a technology id`);
+  }
+  const on = (cfg: Partial<GameConfig> = {}, seed = 7) => createInitialState(`L${seed}`, { ...DEFAULT_CONFIG, enableEvents: false, factionLeaders: true, enemyFactions: 3, ...cfg }, { seed, createdAt: 0 });
+  // Setup: distinct leaders, realm names, the pick honoured, the draw a pure function of the seed.
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const s = on({}, seed);
+    const leaders = Object.values(s.factions).map(f => f.leader);
+    check(leaders.every(l => !!l && LEADER_BY_ID[l!]) && new Set(leaders).size === leaders.length, `seed ${seed}: every faction a distinct leader`);
+    check(Object.values(s.factions).every(f => f.name === LEADER_BY_ID[f.leader!].realm), `seed ${seed}: factions take their realm's name`);
+    check(JSON.stringify(on({}, seed)) === JSON.stringify(s), `seed ${seed}: the draw is a pure function of the seed`);
+    const off = createInitialState(`L${seed}`, { ...DEFAULT_CONFIG, enableEvents: false, factionLeaders: false, enemyFactions: 3 }, { seed, createdAt: 0 });
+    const unnamed = (ns: Territory[]) => JSON.stringify(ns.map(n => ({ ...n, name: n.capital ? '' : n.name })));
+    check(unnamed(off.nodes) === unnamed(s.nodes) && off.rngSeed === s.rngSeed, `seed ${seed}: the board and the dice are the same with leaders on or off`);
+    check(Object.values(s.factions).every(f => s.nodes.find(n => n.owner === f.id && n.capital)!.name === LEADER_BY_ID[f.leader!].capital), `seed ${seed}: every seat takes its leader's capital's name`);
+    check(Object.values(off.factions).every(f => !f.leader) && off.factions[PLAYER].name === 'Ironhold', `seed ${seed}: leaders off keeps the old factions`);
+  }
+  for (const l of LEADERS) check(on({ playerLeader: l.id }).factions[PLAYER].leader === l.id, `the player's pick of ${l.id} is honoured`);
+  const drawnFirst = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(seed => on({}, seed).factions[PLAYER].leader));
+  check(drawnFirst.size >= 5, `'random' draws a range of leaders (${drawnFirst.size} of 8 over 12 seeds)`);
+  check(sanitizeConfig({ playerLeader: 'napoleon' }).playerLeader === 'random' && sanitizeConfig({ playerLeader: 'constructor' }).playerLeader === 'random', 'an unknown leader is refused');
+  const hs = on({ hotseat: true });
+  check(hs.factions[2].name.endsWith('(Player 2)') && hs.factions[2].name.startsWith(LEADER_BY_ID[hs.factions[2].leader!].realm), 'hot seat: player 2 keeps its (Player 2) tag');
+  // Traits reach the numbers through the effect list, and stay out of the research list.
+  const as = (id: string) => on({ playerLeader: id, enemyFactions: 1 });
+  const cap = as('elizabeth').nodes.find(n => n.owner === PLAYER)!;
+  const coast: Territory = { ...cap, capital: false, terrain: 'coast', buildings: ['market'] };
+  check(goldOf(coast, fxOf(as('elizabeth').factions[PLAYER])) === goldOf(coast, F([])) + 3, 'Elizabeth: coast +2 gold and market +1');
+  check(recruitCostOf(as('genghis'), PLAYER) === DEFAULT_CONFIG.recruitCost - 1, 'Genghis: recruits 1 gold cheaper');
+  check(effectsOf(fxOf(as('genghis').factions[PLAYER])).moveFarAp === 1, 'Genghis: long marches 1 action point');
+  check(Math.abs(effectsOf(fxOf(as('caesar').factions[PLAYER])).attackMult - 1.15) < 1e-9, 'Caesar: +15% attack');
+  check(upgradeCost(cap, fxOf(as('qin').factions[PLAYER]))!.mat === Math.ceil(upgradeCost(cap, F([]))!.mat * 0.75), 'Qin: settlements 25% fewer materials');
+  check(fortificationOf(cap, fxOf(as('saladin').factions[PLAYER])) === fortificationOf(cap, F([])) + 2, 'Saladin: +2 defence');
+  const lor = as('lorenzo');
+  const lorFx = effectsOf(fxOf(lor.factions[PLAYER]));
+  check(lorFx.incomePct.gold === 15 && lorFx.capitalGold === 2, 'Lorenzo: +15% gold income and +2 capital gold');
+  check(incomeOf(lor, PLAYER).gold > incomeOf({ ...lor, factions: { ...lor.factions, [PLAYER]: { ...lor.factions[PLAYER], leader: undefined } } }, PLAYER).gold, 'and it shows in the income');
+  check(as('cleopatra').factions[PLAYER].research.length === 0, 'a trait is never in the research list');
+  const caesar = as('caesar');
+  check(fxOf(caesar.factions[PLAYER]) === fxOf(caesar.factions[PLAYER]), 'a faction effect list is one stable array, so the cache holds');
+  const withTech = withResearch(caesar, ['siege_craft']);
+  check(Math.abs(effectsOf(fxOf(withTech.factions[PLAYER])).attackMult - 1.15 * 1.25) < 1e-9, 'a trait and research compound');
+  // An old save has neither the rule nor leaders, and plays exactly as before.
+  const { factionLeaders: _gone, playerLeader: _p, ...oldCfg } = fresh().config;
+  const old = { ...fresh(), config: oldCfg as GameConfig };
+  check(migrateState(old) === old && Object.values(old.factions).every(f => !f.leader), 'an old save passes through untouched, without leaders');
+  check(migrateState({ id: 'v1', nodes: [], edges: [], config: {} }).config.factionLeaders === false, 'a version 1 save migrates without leaders');
+}
+
+section('wonders: data, building, effects, capture, old saves');
+{
+  check(WONDERS.length === 6 && new Set(WONDERS.map(w => w.id)).size === 6, 'six wonders, unique ids');
+  for (const w of WONDERS) {
+    check(!`${w.name} ${w.origin} ${w.desc}`.includes('—'), `${w.id}: no em dash`);
+    check(Object.keys(w.fx).length > 0 && w.cost.gold > 0 && w.cost.mat > 0 && w.level >= 1 && w.level <= 8, `${w.id}: an effect, a price and a level`);
+  }
+  let s = patchRes(fresh({ enableWonders: true, apPerTurn: 99 }), PLAYER, { gold: 999, mat: 999 });
+  s = { ...s, actionsLeft: 99 };
+  const cap = s.nodes.find(n => n.owner === PLAYER)!;
+  const wall: GameAction = { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'great_wall' };
+  check(explain(s, wall) === `${cap.name} must reach level ${WONDER_BY_ID.great_wall.level} first.`, 'a wonder needs its settlement level');
+  check(explain({ ...s, config: { ...s.config, enableWonders: false } }, wall) === 'Wonders are off in this game.', 'off when the rule is off');
+  const hi = patchNode(s, cap.id, { lv: 5, terrain: 'plains' });
+  check(explain(hi, { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'pharos' }) === 'Pharos of Alexandria must stand on coast land.', 'the Pharos needs the coast');
+  check(rejected(patchRes(hi, PLAYER, { gold: 10 }), wall), 'a wonder must be paid for');
+  check(rejected(hi, { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'constructor' }), 'an unknown wonder is refused');
+  const built = processAction(hi, wall);
+  check(built.nodes[cap.id].wonder === 'great_wall' && built.factions[PLAYER].wonders!.join() === 'great_wall', 'built: the territory and the faction both hold it');
+  check(built.factions[PLAYER].resources.gold === 999 - WONDER_BY_ID.great_wall.cost.gold && built.factions[PLAYER].resources.mat === 999 - WONDER_BY_ID.great_wall.cost.mat, 'and paid for');
+  check(fortificationOf(built.nodes[1], fxOf(built.factions[PLAYER])) === fortificationOf(built.nodes[1], F([])) + 2, 'the Great Wall: +2 defence in every territory');
+  check(rejected(built, { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'colosseum' }), 'one wonder to a territory');
+  // One of each in the whole game: a rival cannot build what stands, and the reason names where.
+  const other = patchNode({ ...built, activeFaction: PLAYER }, 1, { owner: PLAYER, lv: 5 });
+  check(explain(other, { type: 'BUILD_WONDER', nodeId: 1, wonder: 'great_wall' })!.startsWith('Great Wall already stands at'), 'each wonder exists once in the game');
+  // The Library: technologies a quarter cheaper, in explain and in the price paid.
+  const lib = processAction(patchNode(hi, cap.id, { lv: 4 }), { type: 'BUILD_WONDER', nodeId: cap.id, wonder: 'library' });
+  const before = lib.factions[PLAYER].resources;
+  const afterIron = processAction(lib, { type: 'RESEARCH', techId: 'iron_will' }).factions[PLAYER].resources;
+  check(before.gold - afterIron.gold === Math.ceil(15 * 0.75) && before.mat - afterIron.mat === Math.ceil(8 * 0.75), 'the Library: technologies cost a quarter less');
+  // Capture: the wonder changes hands with the ground, and the score follows it.
+  let war = patchNode(built, 1, { owner: 2, troops: 1, capital: false, lv: 5, wonder: 'colosseum' });
+  war = { ...war, factions: { ...war.factions, 2: { ...war.factions[2], wonders: ['colosseum'] } } };
+  war = patchNode(war, cap.id, { troops: 30 });
+  const scoreBefore = scoreOf(war, PLAYER);
+  const took = processAction(war, { type: 'ATTACK', fromId: cap.id, toId: 1, troops: 20 });
+  check(took.nodes[1].owner === PLAYER && took.nodes[1].wonder === 'colosseum', 'the territory is taken with its wonder');
+  check(took.factions[PLAYER].wonders!.includes('colosseum') && !took.factions[2].wonders!.includes('colosseum'), 'and the wonder moves between the factions');
+  check(took.log.some(l => l.message.includes('seized the Colosseum')), 'the chronicle says so');
+  check(scoreOf(took, PLAYER) >= scoreBefore + WONDER_SCORE, 'a wonder counts for the score');
+  // Old saves lack the rule.
+  const { enableWonders: _w, ...oldCfg } = fresh().config;
+  check(explain({ ...hi, config: oldCfg as GameConfig }, wall) === 'Wonders are off in this game.', 'an old save plays without wonders');
+}
+
+section('the server check on saves (checkSave)');
+{
+  const good = JSON.parse(JSON.stringify(presetConfig('hard', { mapId: 'random' }) && createInitialState('save-check', presetConfig('hard', { mapId: 'random' }), { seed: 3, createdAt: 0 }))) as GameState;
+  check(checkSave(good, 'save-check') === null, 'a fresh game is accepted');
+  const bad = (label: string, mutate: (s: any) => void, expect: string) => {
+    const x = JSON.parse(JSON.stringify(good));
+    mutate(x);
+    const why = checkSave(x, 'save-check');
+    check(!!why && why.includes(expect), `refused: ${label} (${why})`);
+  };
+  check(checkSave(good, 'other-game') === 'the save belongs to a different game', 'refused: a save for another game id');
+  check(checkSave(null, 'save-check') !== null && checkSave('x', 'save-check') !== null && checkSave([], 'save-check') !== null, 'refused: not an object');
+  bad('version 1', x => { x.version = 1; }, 'version 2');
+  bad('a fractional turn', x => { x.turn = 1.5; }, 'turn');
+  bad('a turn as text', x => { x.turn = '3'; }, 'turn');
+  bad('an unknown status', x => { x.status = 'won'; }, 'status');
+  bad('a +100% attack bonus', x => { x.config.playerBonus = 5; }, 'playerBonus');
+  bad('unlimited actions for a finite game', x => { x.config.apPerTurn = 1000; }, 'apPerTurn');
+  bad('negative gold', x => { x.factions[1].resources.gold = -5; }, 'gold');
+  bad('infinite gold', x => { x.factions[1].resources.gold = 1e12; }, 'gold');
+  bad('an unknown technology', x => { x.factions[1].research = ['time_machine']; }, 'unknown technology');
+  bad('a technology twice', x => { x.factions[1].research = ['iron_will', 'iron_will']; }, 'twice');
+  bad('an unknown leader', x => { x.factions[1].leader = 'napoleon'; }, 'leader');
+  bad('fractional troops', x => { x.nodes[0].troops = 2.5; }, 'troops');
+  bad('an unknown building', x => { x.nodes[0].buildings = ['spaceport']; }, 'building');
+  bad('more buildings than slots', x => { x.nodes[0].lv = 1; x.nodes[0].buildings = ['farm', 'mine', 'market']; }, 'slots');
+  bad('a level of 9', x => { x.nodes[0].lv = 9; }, 'level');
+  bad('an unknown owner', x => { x.nodes[0].owner = 7; }, 'owner');
+  bad('a wonder standing twice', x => { x.nodes[0].wonder = 'pharos'; x.nodes[1].wonder = 'pharos'; }, 'twice');
+  bad('a wonder held but not standing', x => { x.factions[1].wonders = ['colosseum']; }, 'wonder');
+  bad('a wonder standing but not held', x => { const n = x.nodes.find((t: Territory) => t.owner === 1); n.wonder = 'colosseum'; }, 'wonder');
+  bad('an unknown achievement', x => { x.achievements = ['god_mode']; }, 'achievements');
+  bad('actions left of 500', x => { x.actionsLeft = 500; }, 'actions');
+  bad('a road to nowhere', x => { x.edges.push([0, 999]); }, 'roads');
+  // Old saves: missing keys and unknown extra keys are not reasons to refuse.
+  const old = JSON.parse(JSON.stringify(good));
+  delete old.config.expandedTech; delete old.config.factionLeaders; delete old.config.enableWonders; delete old.config.playerLeader;
+  old.config.aggro = 3; old.factions[1].legacy = true;
+  for (const f of Object.values(old.factions) as any[]) { delete f.leader; delete f.wonders; f.research = []; }
+  check(checkSave(old, 'save-check') === null, `an older save (missing keys, legacy extras) is accepted (${checkSave(old, 'save-check')})`);
+}
+
 section('achievement ids are unique');
 check(new Set(ACHIEVEMENTS.map(a => a.id)).size === ACHIEVEMENTS.length, 'unique');
-check(new Set(TECH_TREE.map(t => t.id)).size === TECH_TREE.length, 'tech ids unique');
+for (const list of [CLASSIC_TECHS, EXPANDED_TECHS]) check(new Set(list.map(t => t.id)).size === list.length, 'tech ids unique');
 
 // ===========================================================================
 // Whole games
@@ -455,13 +830,28 @@ function invariants(s: GameState, where: string) {
     for (const [o, t] of Object.entries(f.ceasefires)) {
       if (s.factions[Number(o)]?.ceasefires[f.id] !== t) { check(false, `${where}: one-sided ceasefire ${f.id}/${o}`); return; }
     }
+    if (s.config.factionLeaders && !LEADER_BY_ID[f.leader ?? '']) { check(false, `${where}: faction ${f.id} has no leader with leaders on`); return; }
+    const standing = s.nodes.filter(n => n.owner === f.id && n.wonder).map(n => n.wonder!).sort().join();
+    if ((f.wonders ?? []).slice().sort().join() !== standing) { check(false, `${where}: faction ${f.id} wonders ${f.wonders} but holds ${standing}`); return; }
+    // Research: every id in this game's tree, once, with its prerequisites, and one per choice.
+    const tree = techsFor(s.config);
+    const seen = new Set<string>();
+    for (const id of f.research) {
+      const d = tree.find(x => x.id === id);
+      if (!d || seen.has(id)) { check(false, `${where}: faction ${f.id} research ${id} not in the tree or twice`); return; }
+      if (d.prereqs.some(p => !seen.has(p)) || (d.anyOf && !d.anyOf.some(p => seen.has(p)))) { check(false, `${where}: faction ${f.id} has ${id} before its prerequisites`); return; }
+      if (d.fork && f.research.some(x => x !== id && tree.find(y => y.id === x)?.fork === d.fork)) { check(false, `${where}: faction ${f.id} took two options of ${d.fork}`); return; }
+      seen.add(id);
+    }
   }
+  { const ws = s.nodes.map(n => n.wonder).filter(Boolean); if (new Set(ws).size !== ws.length) { check(false, `${where}: a wonder stands twice`); return; } }
   if (!s.factions[s.activeFaction]?.human) { check(false, `${where}: AI faction ${s.activeFaction} left as the viewer`); return; }
   if (s.status === 'active') {
     if (!s.factions[s.activeFaction]?.human) { check(false, `${where}: AI faction ${s.activeFaction} left active`); return; }
     if (s.actionsLeft < 0) { check(false, `${where}: negative AP`); return; }
   }
   if (s.log.length > 250) { check(false, `${where}: log unbounded`); return; }
+  { const why = checkSave(JSON.parse(JSON.stringify(s)), s.id); if (why) { check(false, `${where}: the server would refuse this save: ${why}`); return; } }
   assertions++;
 }
 
@@ -489,6 +879,10 @@ function playGame(cfg: GameConfig, seed: number, maxTurns: number, everyAction: 
 section('whole games: every map at every difficulty, invariants after every turn');
 const SEEDS = Number(process.env.SEEDS ?? 20);
 const tally: Record<string, { v: number; d: number; a: number }> = {};
+const researched = { total: 0, factions: 0, rivalTotal: 0, rivals: 0, wins: 0, forks: {} as Record<string, number> };
+const wondersBuilt: Record<string, number> = {};
+let rivalWonders = 0;
+let rivalCeasefires = 0, rivalSabotage = 0;
 for (const def of MAP_DEFS) {
   for (const diff of Object.keys(PRESETS) as Difficulty[]) {
     const key = `${def.id}/${diff}`;
@@ -498,9 +892,39 @@ for (const def of MAP_DEFS) {
       const cfg = presetConfig(diff, { mapId: def.id, ...(seed % 3 === 0 ? { hotseat: true } : {}) });
       const s = playGame(cfg, seed, 60, seed === 1);
       tally[key][s.status === 'victory' ? 'v' : s.status === 'defeated' ? 'd' : 'a']++;
+      for (const f of Object.values(s.factions)) {
+        researched.total += f.research.length;
+        researched.factions++;
+        if (!f.human) { researched.rivalTotal += f.research.length; researched.rivals++; }
+        for (const id of f.research) { const d = TECH_BY_ID[id]; if (d.fork) researched.forks[id] = (researched.forks[id] ?? 0) + 1; }
+      }
+      if (s.status !== 'active' && s.victoryType === 'research') researched.wins++;
+      for (const n of s.nodes) if (n.wonder) wondersBuilt[n.wonder] = (wondersBuilt[n.wonder] ?? 0) + 1;
+      rivalWonders += s.log.filter(l => l.message.includes(' completed the ') && !s.factions[l.faction]?.human).length;
+      for (const f of Object.values(s.factions)) if (!f.human) rivalCeasefires += f.stats.ceasefires;
+      rivalSabotage += s.log.filter(l => l.message.startsWith('Saboteurs') && !s.factions[l.faction]?.human).length;
     }
   }
 }
+
+section('whole games: the classic tree still plays');
+for (const diff of Object.keys(PRESETS) as Difficulty[]) {
+  for (let seed = 1; seed <= 4; seed++) {
+    const s = playGame(presetConfig(diff, { mapId: 'heartlands', expandedTech: false }), 500 + seed, 60, seed === 1);
+    check(Object.values(s.factions).every(f => f.research.every(id => CLASSIC_TECHS.some(d => d.id === id))), `classic ${diff}/${seed}: only classic research`);
+  }
+}
+check(researched.total / researched.factions > 1, `the AI researches in the expanded tree (${(researched.total / researched.factions).toFixed(1)} technologies per faction)`);
+// Rivals plan for wonders (ai.ts wonderPlan). Before the plan they built about one in ten games.
+// Rivals buy peace on one front and send saboteurs (ai.ts bestCeasefire, bestSabotage); before,
+// neither was ever used.
+check(rivalCeasefires >= 10, `computer rivals agree ceasefires (${rivalCeasefires} across the whole games)`);
+check(rivalSabotage >= 10, `computer rivals sabotage (${rivalSabotage} across the whole games, from the log)`);
+check(rivalWonders >= 25, `computer rivals build wonders (${rivalWonders} across the whole games)`);
+// Counted over computer rivals alone: an average over every faction once passed while rivals
+// averaged 0.3, carried by the stand-in for the player.
+check(researched.rivalTotal / researched.rivals >= 1.5, `computer rivals research (${(researched.rivalTotal / researched.rivals).toFixed(1)} technologies per rival)`);
+check(Object.keys(researched.forks).length >= 4, `the AI takes more than one side of the choices (${Object.keys(researched.forks).join(', ')})`);
 
 section('replay: same seed, same game, byte for byte');
 {
@@ -518,10 +942,14 @@ section('replay: same seed, same game, byte for byte');
     if (y.pendingEvent) y = processAction(y, { type: 'CHOICE', choiceIndex: 0 });
   }
   check(JSON.stringify(x) === JSON.stringify(y), 'a game serialised mid-way and resumed carries on identically');
-  check(defenceOf(a.nodes[0]) >= 0, 'sanity');
+  check(defenceOf(a.nodes[0], F([])) >= 0, 'sanity');
 }
 
 console.log('\nOutcomes (victory / defeat / unfinished at turn 60) for the AI standing in for the player:');
 for (const [k, t] of Object.entries(tally)) console.log(`  ${k.padEnd(26)} ${t.v} / ${t.d} / ${t.a}`);
+console.log(`\nExpanded tree: ${(researched.total / researched.factions).toFixed(1)} technologies per faction by the end (${(researched.rivalTotal / researched.rivals).toFixed(1)} per computer rival), ${researched.wins} research victories.`);
+console.log(`Wonders completed by computer rivals: ${rivalWonders}; their ceasefires ${rivalCeasefires}, sabotage ${rivalSabotage}`);
+console.log(`Wonders standing at the end: ${Object.entries(wondersBuilt).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
+console.log(`Choices taken: ${Object.entries(researched.forks).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 console.log(`\n${assertions} assertions, ${failures} failure${failures === 1 ? '' : 's'}.`);
 process.exit(failures ? 1 : 0);

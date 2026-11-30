@@ -34,7 +34,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BASE_BUILDINGS, BUILDINGS, slotsOf,
+  BASE_BUILDINGS, BUILDINGS, recruitCostOf, slotsOf,
   type BuildingType, type GameState, type Territory,
 } from 'shared/sim';
 import { UI } from '../theme';
@@ -124,7 +124,7 @@ export function planFirstTurn(state: GameState): TourPlan | null {
   if (affordable.length === 0) return null;
 
   // Recruiting comes after the build, so the gold has to cover both.
-  if (purse.gold - BUILDINGS[affordable[0]].cost.gold < state.config.recruitCost) return null;
+  if (purse.gold - BUILDINGS[affordable[0]].cost.gold < recruitCostOf(state, state.activeFaction)) return null;
 
   return { homeId: home.id, targetId: targets[0].id, building: affordable[0] };
 }
@@ -183,7 +183,7 @@ const SELECT_HOME: TourStep = {
 const RECRUIT: TourStep = {
   title: 'Raise some troops',
   body: (v, plan) =>
-    `Troops cost ${v.state.config.recruitCost} gold each and no action at all, so raising them is never the thing that stops you doing something else. ` +
+    `Troops cost ${recruitCostOf(v.state, v.state.activeFaction)} gold each and no action at all, so raising them is never the thing that stops you doing something else. ` +
     `What does stop you is the cap: ${nameOf(v, plan.homeId)} holds only so many, and barracks and higher levels are what raise it. Set the stepper and press Recruit.`,
   target: () => 'tm-recruit',
   isComplete: (v, plan, memory) => (nodeOf(v, plan.homeId)?.troops ?? 0) > memory.troops,

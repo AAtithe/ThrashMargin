@@ -1,8 +1,8 @@
 /**
- * Static content: buildings, settlement levels, terrain, the tech tree, factions, difficulty and
+ * Static content: buildings, settlement levels, terrain, factions, difficulty and
  * the lobby presets. Nothing in here changes during a game.
  */
-import type { BuildingType, Difficulty, GameConfig, TechBranch, TerrainType } from './types';
+import type { BuildingType, Difficulty, GameConfig, TerrainType } from './types';
 
 // ---------------------------------------------------------------------------
 // Factions
@@ -138,49 +138,6 @@ export const CAPITAL_BONUS = { gold: 2, food: 3, mat: 2, troopCap: 8, def: 3 };
 export const STRONGHOLD_GOLD = 3;
 
 // ---------------------------------------------------------------------------
-// Tech tree
-// ---------------------------------------------------------------------------
-
-export interface TechDef {
-  id: string;
-  name: string;
-  branch: TechBranch;
-  tier: 1 | 2 | 3 | 4;
-  prereq: string | null;
-  cost: { gold: number; mat: number };
-  desc: string;
-}
-
-export const TECH_TREE: TechDef[] = [
-  { id: 'iron_will',         name: 'Iron Will',         branch: 'military',  tier: 1, prereq: null,                cost: { gold: 15, mat: 8  }, desc: 'Attacks cost 1 action point instead of 2.' },
-  { id: 'siege_craft',       name: 'Siege Craft',       branch: 'military',  tier: 2, prereq: 'iron_will',         cost: { gold: 25, mat: 15 }, desc: '+25% attack strength.' },
-  { id: 'war_doctrine',      name: 'War Doctrine',      branch: 'military',  tier: 3, prereq: 'siege_craft',       cost: { gold: 40, mat: 25 }, desc: 'Failed attacks kill 3 more defenders.' },
-  { id: 'total_war',         name: 'Total War',         branch: 'military',  tier: 4, prereq: 'war_doctrine',      cost: { gold: 60, mat: 40 }, desc: 'Losses on a victory are cut by 40%.' },
-  { id: 'trade_routes',      name: 'Trade Routes',      branch: 'economic',  tier: 1, prereq: null,                cost: { gold: 10, mat: 12 }, desc: '+1 gold per turn for every 2 territories held.' },
-  { id: 'industrialisation', name: 'Industrialisation', branch: 'economic',  tier: 2, prereq: 'trade_routes',      cost: { gold: 20, mat: 18 }, desc: 'Every mine, deep mine and foundry gives +1 material.' },
-  { id: 'granaries',         name: 'Supply Lines',      branch: 'economic',  tier: 3, prereq: 'industrialisation', cost: { gold: 30, mat: 25 }, desc: 'Troop upkeep cut by a quarter, and starvation halved.' },
-  { id: 'market_dominance',  name: 'Market Dominance',  branch: 'economic',  tier: 4, prereq: 'granaries',         cost: { gold: 50, mat: 35 }, desc: 'Every market and grand market gives +2 gold.' },
-  { id: 'cartography',       name: 'Cartography',       branch: 'expansion', tier: 1, prereq: null,                cost: { gold: 12, mat: 10 }, desc: 'Lifts the fog of war for good.' },
-  { id: 'colonisation',      name: 'Colonisation',      branch: 'expansion', tier: 2, prereq: 'cartography',       cost: { gold: 20, mat: 15 }, desc: 'Annexing a neutral costs 12 influence instead of 20.' },
-  { id: 'fortifications',    name: 'Fortifications',    branch: 'expansion', tier: 3, prereq: 'colonisation',      cost: { gold: 35, mat: 22 }, desc: 'Towers and fortresses defend 50% harder.' },
-  { id: 'grand_strategy',    name: 'Grand Strategy',    branch: 'expansion', tier: 4, prereq: 'fortifications',    cost: { gold: 55, mat: 38 }, desc: '+1 action point every turn.' },
-];
-
-export const TECH_BY_ID: Record<string, TechDef> = Object.fromEntries(TECH_TREE.map(t => [t.id, t]));
-
-export const TECH_BRANCHES: Record<TechBranch, string[]> = {
-  military:  ['iron_will', 'siege_craft', 'war_doctrine', 'total_war'],
-  economic:  ['trade_routes', 'industrialisation', 'granaries', 'market_dominance'],
-  expansion: ['cartography', 'colonisation', 'fortifications', 'grand_strategy'],
-};
-
-export const BRANCH_LABELS: Record<TechBranch, string> = {
-  military: 'Military',
-  economic: 'Economic',
-  expansion: 'Expansion',
-};
-
-// ---------------------------------------------------------------------------
 // The exchange
 // ---------------------------------------------------------------------------
 
@@ -198,7 +155,6 @@ export const TRADE_LOTS_PER_TURN = 4;
 // ---------------------------------------------------------------------------
 
 export const ANNEX_COST = 20;
-export const ANNEX_COST_COLONISATION = 12;
 export const CEASEFIRE_COST = 30;
 export const CEASEFIRE_TURNS = 4;
 export const SPY_REVEAL_COST = 15;
@@ -224,10 +180,10 @@ export interface DifficultyDef {
 }
 
 export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
-  easy:   { label: 'Easy',   incomeMult: 0.7,  apBonus: -1, minRatio: 1.8, humanFocus: 0.5 },
-  normal: { label: 'Normal', incomeMult: 1.0,  apBonus: 0,  minRatio: 1.3, humanFocus: 1.0 },
-  hard:   { label: 'Hard',   incomeMult: 1.2,  apBonus: 0,  minRatio: 1.3, humanFocus: 1.5 },
-  brutal: { label: 'Brutal', incomeMult: 1.4,  apBonus: 0,  minRatio: 1.0, humanFocus: 0.8 },
+  easy:   { label: 'Easy',   incomeMult: 0.6,  apBonus: -1, minRatio: 1.8, humanFocus: 0.5 },
+  normal: { label: 'Normal', incomeMult: 0.9,  apBonus: 0,  minRatio: 1.3, humanFocus: 1.0 },
+  hard:   { label: 'Hard',   incomeMult: 1.05, apBonus: 0,  minRatio: 1.3, humanFocus: 1.5 },
+  brutal: { label: 'Brutal', incomeMult: 0.9,  apBonus: 0,  minRatio: 1.0, humanFocus: 0.8 },
 };
 
 /** AI factions never get more than this many action points, even when humans have unlimited. */
@@ -256,6 +212,10 @@ export const DEFAULT_CONFIG: GameConfig = {
   enableEvents: true,
   enableDiplomacy: false,
   enableTechTree: true,
+  expandedTech: true,
+  factionLeaders: true,
+  playerLeader: 'random',
+  enableWonders: true,
   enableAltVictory: false,
   enableStrongholds: false,
   enableSpies: false,
@@ -265,7 +225,7 @@ export const DEFAULT_CONFIG: GameConfig = {
 
 /** Every rule toggle. A preset must state each one, so a new toggle cannot leak in by omission. */
 export const RULE_TOGGLES = [
-  'fogOfWar', 'enableEvents', 'enableDiplomacy', 'enableTechTree',
+  'fogOfWar', 'enableEvents', 'enableDiplomacy', 'enableTechTree', 'expandedTech', 'factionLeaders', 'enableWonders',
   'enableAltVictory', 'enableStrongholds', 'enableSpies', 'enemyStartBuildings',
 ] as const;
 
@@ -276,31 +236,31 @@ export type PresetConfig = Pick<GameConfig,
 export const PRESETS: Record<Difficulty, PresetConfig> = {
   easy: {
     diff: 'easy', playerBonus: 0.25, neutralStr: 2, enemyFactions: 1, enemyTerritories: 1, enemyTroopScale: 0.75,
-    apPerTurn: 6, fogOfWar: false, enableEvents: true, enableDiplomacy: false, enableTechTree: true,
+    apPerTurn: 6, fogOfWar: false, enableEvents: true, enableDiplomacy: false, enableTechTree: true, expandedTech: true, factionLeaders: true, enableWonders: true,
     enableAltVictory: false, enableStrongholds: false, enableSpies: false, enemyStartBuildings: false,
   },
   normal: {
     diff: 'normal', playerBonus: 0, neutralStr: 3, enemyFactions: 1, enemyTerritories: 1, enemyTroopScale: 1,
-    apPerTurn: 5, fogOfWar: false, enableEvents: true, enableDiplomacy: false, enableTechTree: true,
+    apPerTurn: 5, fogOfWar: false, enableEvents: true, enableDiplomacy: false, enableTechTree: true, expandedTech: true, factionLeaders: true, enableWonders: true,
     enableAltVictory: false, enableStrongholds: false, enableSpies: false, enemyStartBuildings: false,
   },
   hard: {
     diff: 'hard', playerBonus: 0, neutralStr: 4, enemyFactions: 2, enemyTerritories: 2, enemyTroopScale: 1,
-    apPerTurn: 5, fogOfWar: true, enableEvents: true, enableDiplomacy: true, enableTechTree: true,
+    apPerTurn: 5, fogOfWar: true, enableEvents: true, enableDiplomacy: true, enableTechTree: true, expandedTech: true, factionLeaders: true, enableWonders: true,
     enableAltVictory: true, enableStrongholds: true, enableSpies: true, enemyStartBuildings: true,
   },
   brutal: {
     diff: 'brutal', playerBonus: 0, neutralStr: 5, enemyFactions: 3, enemyTerritories: 2, enemyTroopScale: 1.25,
-    apPerTurn: 5, fogOfWar: true, enableEvents: true, enableDiplomacy: true, enableTechTree: true,
+    apPerTurn: 5, fogOfWar: true, enableEvents: true, enableDiplomacy: true, enableTechTree: true, expandedTech: true, factionLeaders: true, enableWonders: true,
     enableAltVictory: true, enableStrongholds: true, enableSpies: true, enemyStartBuildings: true,
   },
 };
 
 export const PRESET_BLURB: Record<Difficulty, string> = {
-  easy: 'One rival on a single territory, earning 30% less than you. Your attacks hit 25% harder and you get 6 actions a turn.',
-  normal: 'One rival, an even economy and 5 actions a turn. The intended game.',
-  hard: 'Two rivals on two territories each, earning 20% more than you. Fog of war, diplomacy, spies, strongholds and alternative victories.',
-  brutal: 'Three rivals with heavier garrisons, earning 40% more than you and attacking at even odds. Everything is on.',
+  easy: 'One rival on a single territory, earning 40% less than you. Your attacks hit 25% harder and you get 6 actions a turn.',
+  normal: 'One rival earning a tenth less than you but playing a sharp game, and 5 actions a turn. The intended game.',
+  hard: 'Two rivals on two territories each, earning 5% more than you. Fog of war, diplomacy, spies, strongholds and alternative victories.',
+  brutal: 'Three rivals with heavier garrisons, attacking at even odds and earning 10% less than you, which three of them do not need. Everything is on.',
 };
 
 // ---------------------------------------------------------------------------

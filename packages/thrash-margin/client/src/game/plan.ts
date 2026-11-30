@@ -3,7 +3,7 @@
  * still decided by the engine's `explain`; these only decide what to highlight and suggest.
  */
 import {
-  atPeace, friendlyPath, neighboursOf, resolveCombat, troopsToWin, type GameAction, type GameState,
+  atPeace, friendlyPath, neighboursOf, resolveCombat, troopsToWin, visibleTo, type GameAction, type GameState,
 } from 'shared/sim';
 import { NEUTRAL } from 'shared/sim';
 import type { MapMarks } from '../components/MapView';
@@ -86,7 +86,15 @@ export function previewAttack(state: GameState, target: number, columns: Map<num
   return { sent, ...resolveCombat(state, state.activeFaction, sent, state.nodes[target]) };
 }
 
-/** Actions that reveal nothing and roll nothing can be taken back within the turn. */
-export function undoable(action: GameAction): boolean {
-  return ['RECRUIT', 'BUILD', 'UPGRADE', 'MOVE', 'RESEARCH', 'ANNEX', 'CEASEFIRE', 'TRADE'].includes(action.type);
+/**
+ * Actions that reveal nothing and roll nothing can be taken back within the turn. Revealing is
+ * judged by the result, not the action type: Cartography lifts the fog and an annexation shows
+ * the new territory's neighbours, and an undo must never hand back the price of what was seen.
+ */
+export function undoable(action: GameAction, before: GameState, after: GameState): boolean {
+  if (!['RECRUIT', 'BUILD', 'BUILD_WONDER', 'UPGRADE', 'MOVE', 'RESEARCH', 'ANNEX', 'CEASEFIRE', 'TRADE'].includes(action.type)) return false;
+  if (!before.config.fogOfWar) return true;
+  const seen = visibleTo(before, before.activeFaction);
+  for (const id of visibleTo(after, before.activeFaction)) if (!seen.has(id)) return false;
+  return true;
 }
