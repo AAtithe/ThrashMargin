@@ -14,6 +14,7 @@
  *
  * A structure without its crew (territory.ts) does nothing, as everywhere.
  */
+import { eraBeat, eraMul } from './eras';
 import { doMove } from './commands';
 import { distToBuilding, nearestPassable, occupancy } from './grid';
 import {
@@ -76,7 +77,8 @@ export function productionStep(s: GameState, low: ArrayLike<boolean>, idle: Read
     const p = s.players[b.owner];
     if (!p) continue;
     // Seasons (2026-11-27, seasons.ts): a Farm's beat follows the season; FARM_TICKS without them.
-    const beat = (b.kind === 'farm' ? farmBeat(s) : MUNITIONS_TICKS) * (low[b.owner] && b.kind === 'munitions' ? 2 : 1);
+    // The era tree (eras.ts): food techs shorten a Farm's beat.
+    const beat = (b.kind === 'farm' ? eraBeat(farmBeat(s), eraMul(s, b.owner, 'food')) : MUNITIONS_TICKS) * (low[b.owner] && b.kind === 'munitions' ? 2 : 1);
     if ((s.tick + b.id) % beat !== 0) continue;
     if (b.kind === 'farm') {
       if ((p.food ?? 0) < foodStore(s, b.owner)) p.food = (p.food ?? 0) + 1;

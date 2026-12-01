@@ -3989,3 +3989,24 @@ with main): adaptive 151 (50%), fixed 124 (41%). All 450 per row together: adapt
 fixed 185 (41.1%), a gap of 9.6 points, p about 0.004. Against a defender of even strength who
 fortifies the one road, the adaptive commander now wins measurably more than the fixed one: the
 first result in its favour since round 7.
+
+### 2026-11-29: The era tree
+
+The player asked for a deeper tech tree in the manner of Civilization III: more levels, choices that
+close other routes for good, and techs that reach resource production. Built as `setup.eras`, on for a
+new advanced development-lines skirmish and off for everything older; the contract and the full tables
+are in `fireline-eras-design.md`.
+
+Research now climbs four eras (Foundations, Industrial, Mechanised, Information). Every line's Mk I sits
+in Era I, Mk II in Era II and the doctrines in Era III. Beside the lines an economy tree of 17 techs with
+prerequisites changes ore, Oil Derricks, power, fuel, alloys, food, build, training and research speed,
+prices and upkeep, and late on the army. Four techs of an era open the next era's door, where the side
+chooses one of three paths (an economic policy, a way of war, a grand strategy): each gives a bonus and
+opens one tech of its own, and closes the other two and their techs for the rest of the battle. The
+computer climbs the eras and takes paths by its character (`aiEras.ts`). Every multiplier is exactly 1
+without the toggle, so every battle without it plays as before. Tested in `scripts/drive-eras.ts`.
+
+2026-11-30: the era tree now follows the game size. The Long and Epic cards turn it on and Quick and
+Standard leave it off (`GAME_PACES[pace].preset.eras`, written by `applyPace`; a card with it turned the
+other way reads as Customised). At Standard the ladder showed doctrines falling from 39% to 10% of Normal
+commanders' battles, since a 25-minute battle is too short to climb to Era III.

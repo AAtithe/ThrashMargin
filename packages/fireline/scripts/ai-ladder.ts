@@ -40,6 +40,7 @@
  *   tsx scripts/ai-ladder.ts ... --characters --events       commander characters and battlefield events (2026-11-28)
  *   tsx scripts/ai-ladder.ts ... --sites --hold              neutral sites, and hold victory (needs --sites)
  *   tsx scripts/ai-ladder.ts --map random --high-tiers       high tiers (2026-11-28): tier three's additions, tiers four and five
+ *   tsx scripts/ai-ladder.ts --map random --eras              the era tree (2026-11-29): eras, the economy tree and paths
  *   tsx scripts/ai-ladder.ts --factions               the two armies (round 6): Ashen against Meridian
  *                                                      from both seats, and the Meridian mirror, on
  *                                                      --map random unless a map is given
@@ -156,6 +157,7 @@ const FIRST = Math.max(1, Math.floor(Number(arg('--first', '1'))) || 1);
 // (aiTiers.ts lateGame); computer battles otherwise end by about minute 25, before tier four.
 const HOLD_TICKS = Math.round(Number(arg('--hold-attacks', '0')) * 600);
 const HEAVY = new Set(['railtank', 'rotarygun', 'atomictank']);
+const ERAS_ON = args.includes('--eras');
 const GENERALS = args.includes('--generals');
 const SIZE = arg('--size', 'standard') as MapSize;
 if (!MAP_SIZES.includes(SIZE)) throw new Error(`bad size "${SIZE}"`);
@@ -251,6 +253,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     ...(EVENTS ? { events: true } : {}),
     ...(HIGH_TIERS ? { highTiers: true } : {}),
     ...(RANK ? { rank: RANK as Rank } : {}),
+    ...(ERAS_ON ? { eras: true } : {}),
   };
 }
 const AIS = { new: null, prev: prevAi, old: baselineAi } as const;
@@ -445,7 +448,7 @@ if (workerAt >= 0) {
   const matches = matchesFromArgs();
   const total = matches.length * SEEDS;
   console.log(`Fireline AI ladder: ${matches.length} matches x ${SEEDS} seeds = ${total} battles, ${JOBS} jobs, cap ${CAP} ticks`);
-  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}`);
+  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}${ERAS_ON ? ', eras on' : ''}`);
   const started = Date.now();
   const results: Result[] = [];
   const script = fileURLToPath(import.meta.url);
@@ -484,6 +487,7 @@ if (workerAt >= 0) {
           ...(HOLD_TICKS ? ['--hold-attacks', String(HOLD_TICKS / 600)] : []),
           ...(RANK ? ['--rank', String(RANK)] : []),
           ...(FIRST !== 1 ? ['--first', String(FIRST)] : []),
+          ...(ERAS_ON ? ['--eras'] : []),
         ],
         { stdio: ['ignore', 'pipe', 'inherit'] },
       );

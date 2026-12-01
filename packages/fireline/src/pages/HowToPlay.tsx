@@ -619,6 +619,19 @@ export default function HowToPlay() {
             cockpits doctrine does its job and more.
           </p>
           <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: UI.textSoft, lineHeight: 1.5 }}>
+            With Eras on (the Long and Epic game sizes turn it on; Customise turns it on or off for any size), research climbs four eras: Foundations, Industrial,
+            Mechanised and Information. Every line's Mk I belongs to the first, Mk II to the second and the doctrines to the third.
+            Beside the lines, the Eras page carries an economy tree: Geological survey and Deep-seam mining for ore, Power grid
+            and Combined-cycle power for Generators, Rotary drilling and Synthetic fuel for Fuel Wells and Oil Derricks,
+            Metallurgy for Foundries, Crop rotation for Farms, Prefabrication, Mass production and Automation for build speed,
+            Railways for upkeep, and late armour and guidance techs for the army. Some techs need others first. Once four techs of
+            your era are done, the next era opens and you choose one of three paths: an economic policy (Free Market, Planned
+            Economy or War Economy), then a way of war (Manoeuvre Warfare, Overwhelming Firepower or Defence in Depth), then a
+            grand strategy (Technocracy, Total War or Autarky). Each path gives its own bonus and opens one tech only it offers;
+            the other two, and their techs, close for the rest of the battle. One tech researches at a time, from the eras or the
+            lines, so every choice is a trade.
+          </p>
+          <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: UI.textSoft, lineHeight: 1.5 }}>
             A new battle starts with its game size. Quick is the original pace. Standard, Long and Epic give both sides more time
             before the waves come, and with development lines make research cheaper and quicker, so Mk II and the doctrines
             come within reach. Long and Epic are also played on a Large and a Huge map. Every size, and the map size on its own,

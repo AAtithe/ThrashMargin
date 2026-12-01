@@ -36,6 +36,8 @@ import type { Building, GameState, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionOf, menuOf, unitSpec, unitSpecOf } from './specs';
 // round7:fortification. The commander and the Fortification line (aiFortification.ts).
 import { fortificationNext, wantsPointDefence } from './aiFortification';
+import { aiChoosePath, eraNext, researchReady } from './aiEras';
+import { erasOn } from './eras';
 // round7:structures begin.
 import { apparentSpecOf, strategicOn } from './structures';
 // round7:structures end.
@@ -298,6 +300,9 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // round7:fortification begin. Point Defence while being shelled, once the doctrine is researched.
   if (!crisis && wantsPointDefence(s, owner, diff, ore)) queueStructure(s, owner, 'pointdefence');
   // round7:fortification end.
+  // The era tree (aiEras.ts): the next era's path as soon as its door opens; free, so before anything else.
+  const eras = erasOn(s);
+  if (eras) aiChoosePath(s, owner);
   if (paced) {
     delete mem.researchFor;
     if (!crisis && ore >= PACED_ORE_FLOOR && count('researchlab') < 1 && !p.queues.building.some(q => q.kind === 'researchlab'))
@@ -307,15 +312,17 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
     if (!p.research && count('researchlab') > 0 && !crisis && ore >= PACED_ORE_FLOOR) {
       // 2026-11-29: not in the late game (aiTiers.ts lateGame): there, falling behind in research is the larger risk.
       const behind = outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
-      const fort = /* round7:fortification */ fortificationNext(s, owner, diff);
-      const next = fort ?? (behind ? null : nextResearch(s, owner, t.research.paced, true));
+      const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
+      // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
+      const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;
+      const next = fort ?? (behind ? null : eras ? eraNext(s, owner, t.research.paced) : nextResearch(s, owner, t.research.paced, true));
       const pos = next && UPGRADE_LINE[next];
       if (next && pos && pos.mark === 3) {
         const line = pos.line;
         if (!p.doctrines?.[line] && doctrineProblem(s, owner, line, next) === null) doDoctrine(s, owner, line, next);
       }
       if (next) {
-        const cost = researchCostOf(s, next);
+        const cost = researchCostOf(s, next, owner);
         if (p.credits >= cost && canResearch(s, owner, next)) doResearch(s, owner, next);
         else mem.researchFor = cost;
       }
@@ -371,14 +378,14 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // Skipped when paced: the paced block above has already done the research.
   if (!paced && !saving && !p.research && count('researchlab') > 0) {
     const list = lines ? t.research.lines : t.research.classic;
-    const next = nextResearch(s, owner, list, lines);
+    const next = eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines);
     const pos = next && lines ? UPGRADE_LINE[next] : undefined;
     if (next && pos && pos.mark === 3) {
       // Doctrines are free: commit the line first.
       const line = pos.line;
       if (!p.doctrines?.[line] && doctrineProblem(s, owner, line, next) === null) doDoctrine(s, owner, line, next);
     }
-    if (next && fund(s, owner, researchCostOf(s, next)) && canResearch(s, owner, next)) doResearch(s, owner, next);
+    if (next && fund(s, owner, researchCostOf(s, next, owner)) && canResearch(s, owner, next)) doResearch(s, owner, next);
   }
 
   // 5. Strikes.

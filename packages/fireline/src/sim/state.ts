@@ -1,3 +1,4 @@
+import { eraCostMul, eraMul } from './eras';
 import { unpackState } from './pack';
 import { migrateAir } from './air';
 import { productionOn, startProduction } from './production';
@@ -228,7 +229,9 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const highTiers = tech === 'advanced' && r.highTiers === true;
   // Difficulty levels (2026-11-29): one of RANK_IDS, else the base's (null: the difficulty alone).
   const rank: Rank | null = RANK_IDS.includes(r.rank as Rank) ? (r.rank as Rank) : (base.rank ?? null);
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, ...(grand ? { grand } : {}) };
+  // The era tree (2026-11-29; eras.ts): on only when exactly true, with advanced tech and development lines.
+  const eras = tech === 'advanced' && research === 'lines' && r.eras === true;
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -514,7 +517,8 @@ export function addBuilding(s: GameState, owner: Owner, kind: BuildingKind, x: n
     ty: aim.y,
   };
   // round7:fortification begin. Reinforced concrete: a new structure stands at its raised full health.
-  if (s.players[owner]?.upgrades?.includes('concrete')) b.hp = structureMaxHp(s, b);
+  // The era tree's structure health (eras.ts) likewise.
+  if (s.players[owner]?.upgrades?.includes('concrete') || eraMul(s, owner, 'structureHp') !== 1) b.hp = structureMaxHp(s, b);
   // round7:fortification end.
   s.buildings.push(b);
   return b;
@@ -678,6 +682,9 @@ export function powerOf(s: GameState, owner: Owner): { made: number; used: numbe
   }
   // A Spy on a Generator: the side's power has failed, whatever it has standing.
   if (blackout) return { made: 0, used, low: true };
+  // The era tree (eras.ts): Power grid, Combined-cycle power, Smart grid and the paths that add to them.
+  const em = eraMul(s, owner, 'power');
+  if (em !== 1) made = Math.round(made * em);
   return { made, used, low: used > made };
 }
 
@@ -739,7 +746,8 @@ export function fullCostFor(s: GameState, owner: Owner, kind: BuildingKind | Uni
   const perks = perksFor(s, owner);
   // round6:C begin. Generals: a doctrine's price on some kinds alone (new optional Perks fields), folded into mul.
   const doctrine = s.players[owner]?.general ? doctrineCostMul(s, owner, kind) : 1;
-  const mul = (perks ? perks.costMul : 1) * doctrine;
+  // The era tree (eras.ts): unit, infantry and structure prices; exactly 1 without it.
+  const mul = (perks ? perks.costMul : 1) * doctrine * eraCostMul(s, owner, kind);
   // round6:C end.
   return mul === 1 ? base : Math.round(base * mul);
 }

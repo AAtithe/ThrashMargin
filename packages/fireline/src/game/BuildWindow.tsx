@@ -13,6 +13,8 @@
  * drawing lines only for the chain of the item under the pointer or focus. Everything comes from
  * rules.ts: no kind is named here.
  */
+import { canAdvance, eraOf, erasOn, isEraTech } from '../sim/eras';
+import { EraPanel } from './EraPanel';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BATTLE_LINES, BUILDINGS, PRODUCER, STRUCTURE_LEVELS, maxLevelOf, type BattleLineId, type BuildingKind, type Category, type UnitKind } from '../sim/rules';
 import { buildTicksFor, costFor, hasBuilding, hasProducer, powerOf, readyStructure, researchModeOf, techAllowed } from '../sim/state';
@@ -243,7 +245,8 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
   };
   useEffect(() => cancelHover, []);
   // The Tech and Upgrades pop-outs: the line, and the structure kind, chosen in their columns.
-  const [line, setLine] = useState<BattleLineId | null>(null);
+  // 'eras': the era tree's own page (setup.eras), first in the column.
+  const [line, setLine] = useState<BattleLineId | 'eras' | null>(null);
   const [upKind, setUpKind] = useState<BuildingKind | null>(null);
   // Each list, view and group gets its own key, so a change crossfades in rather than snapping.
   const swapKey = `${shown}|${view}|${groups.length ? group : ''}`;
@@ -904,18 +907,36 @@ function TechLines({
   lowPower,
 }: {
   state: GameState;
-  line: BattleLineId | null;
-  setLine: (l: BattleLineId) => void;
+  line: BattleLineId | 'eras' | null;
+  setLine: (l: BattleLineId | 'eras') => void;
   dispatch: (a: GameAction) => boolean;
   lowPower: boolean;
 }) {
   const lines = linesFor(state);
   // The line under way first, else one waiting on a doctrine, else the first.
-  const busy = lines.find(l => lineStatus(state, l).running) ?? lines.find(l => lineStatus(state, l).choose) ?? lines[0];
-  const shown = line && lines.includes(line) ? line : busy;
+  // The era tree: its page first while a path waits to be chosen or an era tech is under way.
+  const eras = erasOn(state);
+  const r = state.players[0].research;
+  const eraBusy = eras && (canAdvance(state, 0) || (!!r && isEraTech(r.id)));
+  const busy = eraBusy ? 'eras' : lines.find(l => lineStatus(state, l).running) ?? lines.find(l => lineStatus(state, l).choose) ?? (eras ? 'eras' : lines[0]);
+  const shown = line === 'eras' ? (eras ? 'eras' : busy) : line && lines.includes(line) ? line : busy;
   return (
     <div className="fl-pop" data-testid="tech-lines">
       <div className="fl-pop-col" role="group" aria-label="Development lines">
+        {eras && (
+          <button
+            type="button"
+            id="fl-line-eras"
+            className="fl-bw-grp"
+            aria-pressed={shown === 'eras'}
+            data-running={r && isEraTech(r.id) ? '1' : '0'}
+            data-choose={canAdvance(state, 0) ? '1' : '0'}
+            onClick={() => setLine('eras')}
+          >
+            <span className="fl-bw-grp-name">Eras</span>
+            <span className="fl-bw-grp-count">{canAdvance(state, 0) ? 'choose a path' : `era ${eraOf(state, 0)} of 4`}</span>
+          </button>
+        )}
         {lines.map(l => {
           const st = lineStatus(state, l);
           return (
@@ -935,6 +956,16 @@ function TechLines({
           );
         })}
       </div>
+      {shown === 'eras' ? (
+      <div className="fl-pop-main" key="eras">
+        <h4 className="fl-bl-group-title">
+          Eras
+          {r && lowPower && <span className="fl-research-slow">half speed: power low</span>}
+        </h4>
+        <EraPanel state={state} dispatch={dispatch} />
+        <p className="fl-bw-note">One tech researches at a time, from the eras or the lines. Each line's marks belong to an era: Mk I to the first, Mk II to the second, the doctrines to the third.</p>
+      </div>
+      ) : (
       <div className="fl-pop-main" key={shown}>
         <h4 className="fl-bl-group-title">
           {BATTLE_LINES[shown].name}
@@ -943,8 +974,9 @@ function TechLines({
         <section className="fl-research" data-mode="lines" aria-label="Research">
           <LineRow state={state} line={shown} dispatch={dispatch} />
         </section>
-        <p className="fl-bw-note">One line researches at a time. Mk I, then Mk II, then one of two doctrines for the rest of the battle.</p>
+        <p className="fl-bw-note">One line researches at a time. Mk I, then Mk II, then one of two doctrines for the rest of the battle.{eras ? ' With eras, each mark also waits for its era.' : ''}</p>
       </div>
+      )}
     </div>
   );
 }

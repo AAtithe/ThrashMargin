@@ -6,6 +6,7 @@
  * Every function here answers exactly as the game did before round 7 when the line is not in play:
  * the same object, the same number, multiplied by nothing.
  */
+import { eraMul } from './eras';
 import {
   CONCRETE_HP,
   LINE_ORDER,
@@ -45,13 +46,18 @@ const has = (s: GameState, owner: Owner, id: string): boolean => {
 /** A structure's full health: its spec's, a fifth more with Reinforced concrete. */
 export function structureMaxHp(s: GameState, b: Building): number {
   const hp = buildingSpecOf(s, b).hp;
-  return has(s, b.owner, 'concrete') ? Math.round(hp * CONCRETE_HP) : hp;
+  const full = has(s, b.owner, 'concrete') ? Math.round(hp * CONCRETE_HP) : hp;
+  // The era tree (eras.ts): Defence in Depth, Fortress belts and Nanomaterials.
+  const m = eraMul(s, b.owner, 'structureHp');
+  return m === 1 ? full : Math.round(full * m);
 }
 
 /** The same for a kind this side is about to stand up (a Field Yard deploying). */
 export function structureMaxHpFor(s: GameState, owner: Owner, kind: BuildingKind): number {
   const hp = buildingSpec(s, owner, kind).hp;
-  return has(s, owner, 'concrete') ? Math.round(hp * CONCRETE_HP) : hp;
+  const full = has(s, owner, 'concrete') ? Math.round(hp * CONCRETE_HP) : hp;
+  const m = eraMul(s, owner, 'structureHp');
+  return m === 1 ? full : Math.round(full * m);
 }
 
 /**

@@ -54,6 +54,8 @@ export default function GamePacePicker({ value, onPick }: { value: SkirmishSetup
                 <dd>{ORE_TEXT[spec.preset.ore].name}</dd>
                 <dt>Research</dt>
                 <dd>{lines ? researchPaceText(id) : 'Full price and time (scaling needs development lines)'}</dd>
+                <dt>Eras</dt>
+                <dd>{lines ? (spec.preset.eras ? 'On: four eras, an economy tree and paths' : 'Off') : 'Off (needs development lines)'}</dd>
                 <dt>Enemy attacks</dt>
                 <dd>{attackText(spec.attackMul)}</dd>
               </dl>

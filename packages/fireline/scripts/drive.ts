@@ -99,6 +99,7 @@ import { sections as grandSections } from './drive-grand';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
+import { sections as erasSections } from './drive-eras';
 // round6:D. Formations and squads: its import (scripts/drive-formations.ts) goes on the line below.
 import { sections as formationsSections } from './drive-formations';
 // round7:review begin. The after-action review: its sections, from scripts/drive-review.ts.
@@ -172,6 +173,7 @@ const FAST = args.includes('--fast');
 if (args.includes('--near-check')) setNearCheck(true);
 const DEEP_SECTIONS = new Set([
   'Variety: whole computer battles',
+  'Eras: whole computer battles',
   'High tiers: whole computer battles',
   'High tiers: the late game in a held battle',
   'Bigger battles: whole battles of three and four sides',
@@ -2698,7 +2700,7 @@ function missileTests(): void {
 
 function setupTests(): void {
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
   const junk = normaliseSetup({ map: 'moon' as never, tech: 'x' as never, ore: 'y' as never, credits: 999999 });
   ok(junk.map === DEFAULT_SETUP.map && junk.tech === DEFAULT_SETUP.tech && junk.ore === DEFAULT_SETUP.ore, 'unknown choices fall back to the default');
   ok(junk.credits === SETUP_CREDITS_MAX && normaliseSetup({ credits: 5 }).credits === SETUP_CREDITS_MIN, 'credits are clamped');
@@ -2978,6 +2980,8 @@ if (!CAMPAIGN_ONLY) {
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // The era tree (2026-11-29): eras, the economy tree and the paths, from scripts/drive-eras.ts.
+    ...erasSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
   ];
   // A renamed section would drop out of the list unnoticed and run in the fast tier; say so.
   for (const name of DEEP_SECTIONS) ok(freeplay.some(([n]) => n === name), `the deep-only section "${name}" exists`);

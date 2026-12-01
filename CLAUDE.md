@@ -153,6 +153,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   per preset and difficulty and reports how they ended. `npm run tours -- fireline-grand` plays the
   guided run in a Grand War. War for the Planet no longer starts new wars (its tour driver is retired);
   older wars still open and play as before, so `npm run drive:planet` stays.
+- **Fireline's era tree** (`setup.eras`, `fireline-eras-design.md`) groups the development lines into four
+  eras, adds an economy tree beside them and three exclusive paths at each later era's door. Every effect
+  goes through `eraMul` (`src/sim/eras.ts`), which is exactly 1 without the toggle; a new reader multiplies
+  only when it is not 1, so battles without eras replay unchanged. Tested in `scripts/drive-eras.ts`
+  (inside `npm run drive`); `npm run ladder:fire -- --map random --eras` for its balance.
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

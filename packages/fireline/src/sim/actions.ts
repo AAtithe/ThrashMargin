@@ -35,7 +35,7 @@ import {
 } from './commands';
 import { deployProblem, doDeploy, doUndeploy, undeployProblem } from './engineering';
 import { abilityProblem, doAbility, doPower, powerProblem } from './mission';
-import { canCancelResearch, canResearch, doCancelResearch, doDoctrine, doResearch, doctrineProblem } from './research';
+import { canCancelResearch, canResearch, doCancelResearch, doDoctrine, doPath, doResearch, doctrineProblem, pathProblem } from './research';
 import { doLoadout, loadoutProblem } from './loadout';
 import { cloneState, log } from './state';
 // round7:structures begin.
@@ -215,6 +215,12 @@ export function processAction(s: GameState, a: GameAction): GameState {
       if (typeof a.line !== 'string' || typeof a.branch !== 'string' || doctrineProblem(s, 0, a.line, a.branch) !== null) return s;
       const c = cloneState(s);
       doDoctrine(c, 0, a.line, a.branch);
+      return c;
+    }
+    case 'path': {
+      if (typeof a.path !== 'string' || pathProblem(s, 0, a.path) !== null) return s;
+      const c = cloneState(s);
+      doPath(c, 0, a.path);
       return c;
     }
     case 'loadout': {

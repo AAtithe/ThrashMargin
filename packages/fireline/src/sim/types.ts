@@ -316,7 +316,12 @@ export interface PlayerState {
   /** Upgrades researched, in the order they were finished. Absent: none. */
   upgrades?: UpgradeId[];
   /** The upgrade being researched, already paid for; ticks of work done. Absent or null: none. */
-  research?: { id: UpgradeId; progress: number } | null;
+  research?: { id: UpgradeId; progress: number; /** The era tree: credits paid, refunded on cancelling. Absent: its price now. */ paid?: number } | null;
+  /**
+   * The era tree (setup.eras): the path chosen at each later era's door, in order (Era II's first).
+   * Its length is the eras passed: none is Era I. Permanent. Absent: none.
+   */
+  paths?: import('./rules').PathId[];
   /**
    * Round 6, workstream A: this side's army. Absent reads as 'meridian' (every save before round 6,
    * every mission); read it through factionOf in specs.ts. Never changes during a battle.
@@ -1065,6 +1070,8 @@ export type GameAction =
   | { type: 'research'; upgrade: UpgradeId }
   | { type: 'cancelResearch' }
   | { type: 'doctrine'; line: /* round7:fortification */ BattleLineId; branch: UpgradeId }
+  // The era tree (eras.ts): choose the path at the next era's door.
+  | { type: 'path'; path: import('./rules').PathId }
   | { type: 'loadout'; kind: UnitKind; modules: ModuleId[] }
   // round5:C begin. Engineering vehicles: deploying a Forward Base truck, packing up a Field Yard.
   | { type: 'deploy'; id: number }
