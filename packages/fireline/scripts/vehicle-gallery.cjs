@@ -5,6 +5,7 @@
  *
  *   node scripts/vehicle-gallery.cjs                       writes .shots/vehicles.png
  *   node scripts/vehicle-gallery.cjs --out x.png --kinds tank,buggy --dpr 2
+ *   node scripts/vehicle-gallery.cjs --set air|ships|infantry --out x.png   aircraft (with ground shadow), ships (on water), infantry
  *   node scripts/vehicle-gallery.cjs --buildings --out b.png                every structure, written as b-1.png, b-2.png ...
  *   node scripts/vehicle-gallery.cjs --buildings --kinds hq,site:town      chosen structures (and site:<kind> for neutral sites)
  *   node scripts/vehicle-gallery.cjs --tableau --zoom 1.5   two armies beside their structures, at play scale
@@ -26,6 +27,7 @@ const DPR = arg('dpr', '2');
 const TABLEAU = args.includes('--tableau');
 const BUILDINGS = args.includes('--buildings');
 const ZOOM = arg('zoom', '1');
+const SET = arg('set', '');
 /** Every structure, then the neutral sites, in pages small enough to read. */
 const ALL_BUILDINGS = [
   'hq', 'factory', 'strikecommand', 'shipyard', 'protoworks', 'battlecommand', 'reactor', 'farm', 'refinery',
@@ -44,7 +46,7 @@ const ALL_BUILDINGS = [
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     page.on('pageerror', e => { if (!String(e).includes('__tableau_done')) problems.push(String(e)); });
     page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
-    const q = new URLSearchParams({ dpr: DPR, ...(kinds ? { kinds } : {}), ...(TABLEAU ? { tableau: '1', zoom: ZOOM } : {}), ...(BUILDINGS ? { buildings: '1' } : {}) }).toString();
+    const q = new URLSearchParams({ dpr: DPR, ...(kinds ? { kinds } : {}), ...(TABLEAU ? { tableau: '1', zoom: ZOOM } : {}), ...(BUILDINGS ? { buildings: '1' } : {}), ...(SET ? { set: SET } : {}) }).toString();
     await page.setContent('<html><body style="margin:0;background:#111"></body></html>');
     await page.addScriptTag({ content: js.replace('location.search', JSON.stringify('?' + q)) });
     await page.waitForFunction(() => window.__done, null, { timeout: 30000 });
