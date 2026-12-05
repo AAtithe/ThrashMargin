@@ -488,14 +488,18 @@ function openings(ok: Ok): void {
     let s = newBattle('opening-road', 'hard', { map: 'plains', tech: 'advanced', research: 'lines', pace: 'long' });
     s.autopilotDifficulty = 'normal';
     let sent = false;
+    // Round 9: the most standing at once. The opponent (Normal, which now attacks harder) can knock one
+    // or two down before minute twenty; what is checked is that the opening builds the road.
+    let most = 0;
     const kinds = new Set<UnitKind>();
     while (s.winner === null && s.tick < 12000) {
       s = processAction(s, { type: 'tick', n: 50 });
+      most = Math.max(most, roadDefences(s, 1));
       if (s.ai[1].wave > 0) sent = true;
       for (const u of s.units) if (u.owner === 1) kinds.add(u.kind);
     }
     ok(roadSide(1) && !roadSide(0), 'the fortified road: only the side given it');
-    ok(roadDefences(s, 1) >= 8, `the fortified road: by twenty minutes at least eight defences guard the road (${roadDefences(s, 1)})`);
+    ok(most >= 8, `the fortified road: by twenty minutes at least eight defences have guarded the road at once (${most}; ${roadDefences(s, 1)} standing at the end)`);
     const at = roadPoint(s, 1);
     const home = startOf(s, 1);
     const foe = startOf(s, 0);
