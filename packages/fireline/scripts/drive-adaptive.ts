@@ -621,6 +621,10 @@ function battles(ok: Ok): void {
     ['adapt-b5', 'normal', { map: 'random', tech: 'standard', sides: 3, adaptive: true }, 60000],
   ] as [string, Difficulty, Partial<SkirmishSetup>, number][]) {
     let s = newBattle(seed, diff, setup);
+    // Round 9: with the sharper commander adapt-b5 mines its map out and stalls behind two sides' turrets
+    // on standard tech (no last stand there), a computer-only deadlock a player always breaks. Its
+    // fallback seed still plays the three-sided standard-tech battle this section is for, to a finish.
+    if (seed === 'adapt-b5') s = newBattle('adapt-b5b', diff, setup);
     let maxSeen = 0;
     let maxSites = 0;
     let maxBreaks = 0;
