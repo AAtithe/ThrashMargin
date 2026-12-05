@@ -4021,3 +4021,15 @@ and structure specs gained a generic `research` gate (Point Defence now uses it)
 the Bomber, Heavy Bomber and Interceptor wait for research too. Rules in `src/sim/aircommand.ts` and
 `air.ts`; every number and decision, and the tests (`scripts/drive-aircommand.ts`), are in the build
 log of `fireline-round9-air.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-05: Infantry Command (round 10, section 2)
+
+A setup toggle, `setup.infantryCommand` (on for a new skirmish and Grand War, off for the legacy setup,
+old saves and every mission; advanced tech with development lines only), gives infantry cover beside
+woods, rock and ruins, digging in (Entrenching tools) and suppression from bullets and shells, and adds an
+Infantry Command research line (Field training, Entrenching tools, then Assault doctrine or Hold the
+line), the Infantry School, the Marksman, Machine Gun Team, Mortar Team, AT Team and Shock Trooper, and
+the Rangers support power. With the toggle on the Sapper waits for Field training and the Vanguard and
+Sea Commando for Entrenching tools. Rules in `src/sim/infantry.ts` and the hooks in `tick.ts`; every
+number and decision, and the tests (`scripts/drive-infantry.ts`), are in the build log of
+`fireline-round10-infantry.md`. With the toggle off battles replay exactly as before.

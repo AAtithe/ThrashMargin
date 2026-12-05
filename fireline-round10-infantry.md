@@ -271,3 +271,88 @@ Each step names the table or file; follow the round 9 entries beside it for the 
 12. **Docs.** `fireline-design.md` a short section; this file's build log.
 
 ## Build log
+
+### 2026-12-05: Section 2 built (Infantry Command)
+
+Section 2 is built as specified, behind `setup.infantryCommand`, on round 9's pattern. The toggle is on
+only for an explicit `true` with advanced tech and the development lines, so a setup or save without the
+key reads as off whatever the base, and junk reads as off. It is on in `DEFAULT_SETUP` and every Grand
+War preset, off in `LEGACY_SETUP`, and `infantryCommandOn` is false in every mission. The lobby has an
+Infantry Command field beside Air Command (greyed without development lines), the Orders summary names
+it, How to play has a short section, and the support bar shows the Rangers only in a battle that has it.
+No `src/sim/ai*.ts` file changed.
+
+The line. `infantrycommand` closes the tree after Air Command in `linesFor`, which is now one table of
+the eight combinations of the three toggled lines (Fortification, Air Command, Infantry Command, keyed
+by three bits), never in `LINES`. Field training costs 2000 and 800 ticks and asks for a Research Lab
+and a Barracks; Entrenching tools 3000 and 1000 ticks, each doctrine 4000 and 1200, and those three also
+ask for a Tech Centre. A save's research on the line is dropped by `migrateResearch` in a battle without
+it, as for the other toggled lines.
+
+The gates. The new kinds carry `research` on their specs (read through `researchMissing`, so the build
+window, build plan and stat card all agree). With the toggle the Sapper needs Field training and the
+Vanguard and Sea Commando Entrenching tools, through `INFANTRY_COMMAND_GATES` beside Air Command's in
+`researchGateOf`. The five basic kinds stay open.
+
+Rules and numbers, each one mine where the plan left a gap:
+
+- Cover: a walkable tile with woods, rock or ruins among its eight neighbours. The mask is built once
+  per map from the tiles string and cached (a small map of at most eight, since a harness may hold a few
+  maps at once). It cuts bullets, shells, rockets and rail by a fifth, and only a direct hit: a shell
+  with splash (the Sapper's) reaching a soldier through its splash is not cut.
+- Digging in: `Unit.settled` now counts for every infantryman with the toggle, to `SETTLED_MAX` 50, and
+  any clean step clears it, as for Mechanised Infantry. Dug in needs Entrenching tools and 50 ticks of
+  stillness (Hold the line: 30), and takes 0.7 (Hold the line: 0.55) of everything but flame. Firing
+  does not undo it, so a soldier in a firefight digs in where he stands. Cover and digging in multiply,
+  floored at 0.5.
+- Suppression: `Unit.suppress`, infantry only. A bullet or artillery hit adds 3, or the shooter's own
+  number (the Machine Gun Team 12, the Mortar Team 20), carried on the projectile (`Projectile.suppress`)
+  so no lookup of the shooter is needed. Dug in, the points are halved, rounded up. From 40 the soldier
+  reloads 1.5 times slower and moves at 0.6 (applied after the squad's pace, so a pinned squad member
+  is slower still). It wears off 1 a tick, 2 with Assault doctrine, to a cap of 100, and the field is
+  removed at nought. Shock Troopers, heroes and the General are never suppressed; vehicles never.
+- Braced teams: the Machine Gun Team holds fire until it has stood still 15 ticks, the Mortar and AT
+  Teams 20. They still walk into range and halt as any soldier does; the wait starts when they stop.
+  Inside a Bunker they fire as soon as the garrison does.
+- The Marksman's camouflage: hidden from an enemy beyond 2.5 tiles while it has stood still its side's
+  dig time and has not fired for 30 ticks. Decision: this needs no Entrenching tools (its own fieldcraft;
+  the Marksman arrives with Field training and would otherwise have no camouflage until the second mark).
+  A new `canHide` (stealth or camo) replaces the Stealth Tank's pre-checks in the targeting code, so the
+  same detection rule (`stealthSeen`) covers both. Its bullet lands at once, so its shot is stamped on
+  it when it fires, rather than read off projectiles in the air as the Stealth Tank's is.
+- Shock Trooper: a hit on a garrisoned Bunker also burns the first living soldier inside for half the
+  burst (as flame on infantry, 1.25). One burned to death leaves the garrison and counts as a kill.
+- Hold the line: a Bunker garrison of that side fires at full strength instead of two thirds.
+- Field training: infantry full health ×1.15, raised on completion with the damage kept, as Armour
+  plating does for vehicles, and on every new soldier. Heroes are left out (their health is their level's).
+- The Infantry School: 2x2, 1500, 160 ticks, 800 hp, 30 power, needs a Barracks and a Research Lab and
+  Field training. It works a second infantry line (`ALSO_PRODUCES`), takes a crew of 2 with advanced
+  production, takes a rally point, and grants the Rangers. The five new kinds need a School standing;
+  once one stands they may come out of any infantry line, Barracks included (production lines are not
+  per kind).
+- The five, as section 2.5: build times Marksman 90, Machine Gun Team 80, Mortar Team 100, AT Team 100,
+  Shock Trooper 110 ticks; sight 8, 6, 7, 6, 5. Ashen's overlay by the same measure as its basic kinds
+  (cost ×0.95 rounded to the five below, health ×0.87, speed ×1.06). The weapon teams are drawn with a
+  crewman beside them.
+- The Rangers: cooldown 3600, the paradrop's rules for where they may land (scouted, open ground, clear
+  of enemy structures by 5 tiles), the paradrop's landing effect. They land settled to the full, so they
+  are dug in at once with Entrenching tools, with Field training's health. A kind not researched (the AT
+  Team before Entrenching tools) drops as a Rifleman.
+- Saves: `suppress` is kept on infantry only, rounded and clamped to 1..100; an infantryman's `settled`
+  to 0..50; both dropped without the toggle. A save whose setup lacks the toggle loses the School, its
+  five kinds, their queue items and the Rangers.
+- No new weapon kind; the Marksman's bullet does 15 to heavy armour.
+
+The client: the five soldiers in the trooper drawer, a scrape of earth and sandbags under a dug-in
+soldier, dust kicked up round a pinned one, a hidden Marksman drawn faint for its owner, the School in
+the Baserri kit (a gabled schoolhouse, hurdles and a firing range), stat rows for braced, suppression,
+camouflage, steady and the Bunker burn, and the research row naming the right line.
+
+Tests: `scripts/drive-infantry.ts` (13 sections, 162 assertions alone; its whole computer battles are a
+deep section). Older suites that pinned the setup's keys, the build and infantry menus' tails and the
+count of upgrades were told about the new key, structure, five kinds and four marks. Round 9's commander
+battles (`drive-commander9.ts`) now run with the toggle off: they measure round 9's commander, and with
+Infantry Command on one of the three (Normal against Normal) ran to the hour mutually exhausted, which
+belongs to section 3. Four 20-minute computer battles with the toggle off hash identically before and
+after. `npm run check` passes: Fireline's fast drive 351,617 assertions, the campaign 7,713, War for the
+Planet 33,564. `npm run check:ui fireline`: 32 of 32.
