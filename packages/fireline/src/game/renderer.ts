@@ -58,6 +58,9 @@ import { stealthSeen } from '../sim/sites';
 import { radarSees } from '../sim/aircommand';
 // Infantry Command (round 10): dug in, pinned down, and the Marksman's camouflage.
 import { camoHidden, dugIn, infantryCommandOn, suppressed } from '../sim/infantry';
+// Armour Command (round 11): ambushes, smoke, mines and wrecks.
+import { ambushHidden, mineSeen, veiled } from '../sim/armour';
+import { drawMine, drawSmoke, drawWreck } from './fx/armour';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { drawGeneralAuras } from './art';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
@@ -745,12 +748,28 @@ export class Renderer {
         if (!vis[Math.floor(u.y) * MAP_W + Math.floor(u.x)] && !(radarOn && radarSees(cur, u, 0))) continue;
         if (u.kind === 'spy' && !spySeen(cur, u)) continue;
         // Infantry Command: a settled, quiet Marksman hides by the same rule (canHide).
-        if (canHide(u.kind) && !stealthSeen(cur, u, 0)) continue;
+        // Armour Command: a Tank Destroyer in ambush, and anything inside enemy smoke, likewise (veiled).
+        if ((canHide(u.kind) || veiled(cur, u)) && !stealthSeen(cur, u, 0)) continue;
       }
       // Aircraft are drawn in their own pass, after every ground unit (below).
       if (UNITS[u.kind].category === 'air') aloft.push({ u, x, y });
       else drawn.push({ u, x, y });
     }
+    // Armour Command (round 11): wrecks on ground side 0 sees, and the mines side 0 knows of, under the units.
+    if (cur.wrecks)
+      for (const w of cur.wrecks) {
+        const x = w.x * TILE;
+        const y = w.y * TILE;
+        if (!inView(x, y) || !vis[Math.floor(w.y) * MAP_W + Math.floor(w.x)]) continue;
+        drawWreck(ctx, w, x, y, TILE, t, Math.min(1, (w.until - cur.tick) / 100));
+      }
+    if (cur.mines)
+      for (const m of cur.mines) {
+        const x = m.x * TILE;
+        const y = m.y * TILE;
+        if (!inView(x, y) || !mineSeen(cur, m, 0)) continue;
+        drawMine(ctx, m, x, y, TILE, TEAM[m.owner].main, t);
+      }
     drawn.sort((a, b) => a.y - b.y);
     aloft.sort((a, b) => a.y - b.y);
     this.orderLines(ctx, cur, drawn.concat(aloft), ov, t);
@@ -834,7 +853,7 @@ export class Renderer {
       }
       // Your own Spy is cloaked: drawn at about half strength.
       // Infantry Command: your own Marksman likewise while it is hidden.
-      const cloaked = (u.kind === 'spy' || !!spec.stealth || (!!spec.camo && camoHidden(cur, u))) && u.owner === 0;
+      const cloaked = (u.kind === 'spy' || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u))) && u.owner === 0;
       if (cloaked) ctx.globalAlpha = 0.55;
       drawUnit(ctx, u.kind, u.owner, x, y, upose);
       // Hit: the same stamp again, added on top for a moment, so the unit under fire flashes.
@@ -1307,6 +1326,12 @@ export class Renderer {
       for (const [cx, cy, r, until, owner, left] of cur.domes) {
         if (until <= cur.tick || left <= 0) continue;
         drawDome(ctx, cx * TILE, cy * TILE, r * TILE, t, (until - rt) / TICKS_PER_SECOND, owner === 0 || isAlly(cur, owner as Owner, 0));
+      }
+    // Armour Command (round 11): Smoke screens, every side's, above the fog: a bank of smoke is plain to see.
+    if (cur.smokes)
+      for (const [cx, cy, r, until] of cur.smokes) {
+        if (until <= cur.tick) continue;
+        drawSmoke(ctx, cx * TILE, cy * TILE, r * TILE, t, (until - rt) / TICKS_PER_SECOND, Math.round(cx * 31 + cy * 17));
       }
     // round7:fortification: counter-battery marks on enemy batteries traced by side 0's team, above the fog.
     if (cur.reveals)

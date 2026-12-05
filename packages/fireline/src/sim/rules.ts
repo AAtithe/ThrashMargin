@@ -34,7 +34,7 @@ export type Armor = 'infantry' | 'light' | 'heavy' | 'building' | 'aircraft' | '
  * exhaustive tables (DAMAGE_VS, FLIGHT_TICKS, the build tip's weapon names) are complete; nothing
  * fires it until workstream D adds a unit that carries it.
  */
-export type WeaponKind = 'bullet' | 'shell' | 'rocket' | 'artillery' | 'flame' | 'missile' | 'flak' | 'aamissile' | 'bomb' | 'rail' | 'torpedo' | 'cruise';
+export type WeaponKind = 'bullet' | 'shell' | 'rocket' | 'artillery' | 'flame' | 'missile' | 'flak' | 'aamissile' | 'bomb' | 'rail' | 'torpedo' | 'cruise' | /* Armour Command (round 11): the anti-tank mine */ 'mine';
 
 /**
  * How hard each weapon hits each armour class. Riflemen shred infantry and scratch a tank. The
@@ -57,6 +57,8 @@ export const DAMAGE_VS: Record<WeaponKind, Record<Armor, number>> = {
   torpedo: { infantry: 0, light: 0, heavy: 0, building: 0, aircraft: 0, ship: 1 },
   // The cruise missile support power: a precision warhead, hardest on structures and armour.
   cruise: { infantry: 0.8, light: 1, heavy: 1, building: 1.15, aircraft: 0, ship: 1 },
+  // Armour Command (round 11; armour.ts): an anti-tank mine, set off only by vehicles. Infantry walk over.
+  mine: { infantry: 0, light: 1, heavy: 0.8, building: 0, aircraft: 0, ship: 0 },
 };
 
 /** Ticks a projectile of each kind spends in the air before it lands. Bullets are instant. */
@@ -73,6 +75,8 @@ export const FLIGHT_TICKS: Record<WeaponKind, number> = {
   rail: 0,
   torpedo: 10,
   cruise: 25,
+  // Armour Command (round 11): a mine goes off where it lies.
+  mine: 0,
 };
 
 export interface Weapon {
@@ -173,6 +177,11 @@ export type UnitKind =
   | 'mortarteam'
   | 'atteam'
   | 'shocktrooper'
+  // Armour Command (round 11, setup.armourCommand; armour.ts): its four vehicles.
+  | 'tankdestroyer'
+  | 'apc'
+  | 'mortar'
+  | 'pioneer'
   | HeroKind;
 export type BuildingKind =
   | 'hq'
@@ -236,6 +245,8 @@ export type BuildingKind =
   | 'samsite'
   // Infantry Command (round 10, setup.infantryCommand; infantry.ts): the Infantry School.
   | 'infantryschool'
+  // Armour Command (round 11, setup.armourCommand; armour.ts): the Armour Works.
+  | 'armourworks'
   ;
 export type Category = 'building' | 'infantry' | 'vehicle' | 'air' | 'naval';
 
@@ -326,6 +337,13 @@ export interface UnitSpec {
   steady?: true;
   /** A hit on a garrisoned Bunker also burns its first soldier for half (the Shock Trooper). */
   burnsGarrison?: true;
+  // Armour Command (round 11; armour.ts). Each absent on every other kind.
+  /** No turret: fires only at what lies within FIXED_GUN_COS of its hull, and turns in place to bring it there (the Tank Destroyer). */
+  fixedGun?: true;
+  /** Unseen beyond AMBUSH_RANGE once it has stood still AMBUSH_TICKS, until it fires (the Tank Destroyer). */
+  ambush?: true;
+  /** Lays and clears anti-tank mines and recovers wrecks (the Pioneer). */
+  minelayer?: true;
 }
 
 export interface BuildingSpec {
@@ -1205,6 +1223,64 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     burnsGarrison: true,
     blurb: 'Armoured assault infantry with flamethrowers. Never pinned down; clears trenches, and a burst on a Bunker burns a soldier inside.',
   },
+  // ---- Armour Command (round 11, setup.armourCommand; fireline-round11-vehicles.md section 2.5) ----
+  tankdestroyer: {
+    name: 'Tank Destroyer',
+    category: 'vehicle',
+    cost: 1300,
+    buildTicks: 150,
+    hp: 420,
+    armor: 'heavy',
+    speed: 0.085,
+    sight: 6,
+    weapon: { kind: 'shell', damage: 110, range: 6, cooldown: 40 },
+    requires: ['factory'],
+    research: 'heavyassembly',
+    fixedGun: true,
+    ambush: true,
+    blurb: 'A heavy gun in a low hull with no turret: it turns to fire. Still for three seconds, unseen beyond four tiles until it fires. Breaks armour from six tiles.',
+  },
+  apc: {
+    name: 'APC',
+    category: 'vehicle',
+    cost: 750,
+    buildTicks: 100,
+    hp: 450,
+    armor: 'light',
+    speed: 0.13,
+    sight: 6,
+    weapon: { kind: 'bullet', damage: 10, range: 4, cooldown: 8 },
+    requires: ['factory'],
+    carries: 4,
+    blurb: 'An armoured carrier for four soldiers, with a machine gun. Destroyed, its passengers bail out hurt rather than dying with it.',
+  },
+  mortar: {
+    name: 'Mortar Carrier',
+    category: 'vehicle',
+    cost: 800,
+    buildTicks: 110,
+    hp: 260,
+    armor: 'light',
+    speed: 0.09,
+    sight: 7,
+    weapon: { kind: 'artillery', damage: 45, range: 7, cooldown: 30, splash: 1, minRange: 1.5 },
+    requires: ['factory'],
+    blurb: 'A mortar on a light track: cheap, quick-firing indirect fire that breaks up infantry. Short-ranged for a gun.',
+  },
+  pioneer: {
+    name: 'Pioneer',
+    category: 'vehicle',
+    cost: 1100,
+    buildTicks: 140,
+    hp: 600,
+    armor: 'heavy',
+    speed: 0.08,
+    sight: 5,
+    requires: ['factory', 'armourworks'],
+    research: 'combateng',
+    minelayer: true,
+    blurb: 'Unarmed combat engineers. Lay anti-tank mines (three a load, restocked at an Armour Works or Repair Bay), clear enemy mines it finds, and recover wrecks for credits.',
+  },
 };
 
 export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
@@ -1733,6 +1809,20 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     research: 'fieldtraining',
     blurb: 'Trains infantry beside the Barracks, and alone trains the Marksman, the weapon teams and the Shock Trooper. Grants the Rangers.',
   },
+  // Armour Command (round 11, setup.armourCommand; fireline-round11-vehicles.md section 2.4).
+  armourworks: {
+    name: 'Armour Works',
+    w: 3,
+    h: 3,
+    cost: 2600,
+    buildTicks: 220,
+    hp: 1500,
+    power: -80,
+    sight: 5,
+    requires: ['factory', 'techcentre'],
+    research: 'heavyassembly',
+    blurb: 'A second vehicle line, and the only one for the heaviest armour, which it builds faster. Mends vehicles beside it and restocks Pioneers. Grants the Smoke screen with Combat engineering.',
+  },
 };
 
 /** Structures in the order the build menu offers them. */
@@ -1793,6 +1883,8 @@ export const BUILD_MENU: BuildingKind[] = [
   'samsite',
   // Infantry Command (round 10): last, so turning it on moves no item already listed.
   'infantryschool',
+  // Armour Command (round 11): likewise.
+  'armourworks',
 ];
 export const INFANTRY_MENU: UnitKind[] = [
   'rifleman',
@@ -1847,6 +1939,11 @@ export const VEHICLE_MENU: UnitKind[] = [
   'atomictank',
   // Air Command (round 9): likewise.
   'mobilesam',
+  // Armour Command (round 11): likewise.
+  'tankdestroyer',
+  'apc',
+  'mortar',
+  'pioneer',
 ];
 /** Aircraft in the order the Air tab offers them. */
 export const AIR_MENU: UnitKind[] = ['reconplane', 'gunship', 'interceptor', 'carrier', 'bomber', 'heavybomber',
@@ -1913,6 +2010,8 @@ export const ALSO_PRODUCES: Partial<Record<BuildingKind, Category>> = {
   airfield: 'air',
   // Infantry Command (round 10): the Infantry School trains infantry beside the Barracks.
   infantryschool: 'infantry',
+  // Armour Command (round 11): the Armour Works builds vehicles beside the War Factories, and alone builds the heaviest (HEAVY_WORKS_KINDS).
+  armourworks: 'vehicle',
 };
 
 export const MAX_QUEUE = 5;
@@ -2226,7 +2325,7 @@ export function heroLevelFor(xp: number): number {
   return l;
 }
 
-export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers';
+export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke';
 
 export interface PowerSpec {
   name: string;
@@ -2278,6 +2377,13 @@ export const POWERS: Record<SupportPower, PowerSpec> = {
     cooldown: 3600,
     radius: 0,
   },
+  // Armour Command (round 11): granted by the Armour Works with Combat engineering (syncSkirmishPowers), which only an Armour Command battle offers.
+  smoke: {
+    name: 'Smoke screen',
+    blurb: 'A bank of smoke on ground you have scouted: for twenty seconds nothing inside it can be seen by the enemy from more than two tiles away.',
+    cooldown: 1800,
+    radius: 3,
+  },
 };
 
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
@@ -2314,7 +2420,11 @@ export const SKIRMISH_POWERS: Partial<Record<SupportPower, BuildingKind>> = {
   airstrike: 'airfield',
   // Infantry Command (round 10): the Infantry School, which only a battle with setup.infantryCommand offers.
   rangers: 'infantryschool',
+  // Armour Command (round 11): the Armour Works, which only a battle with setup.armourCommand offers; it also needs Combat engineering (SKIRMISH_POWER_RESEARCH).
+  smoke: 'armourworks',
 };
+/** Armour Command (round 11): a skirmish power that needs an upgrade as well as its structure (syncSkirmishPowers). */
+export const SKIRMISH_POWER_RESEARCH: Partial<Record<SupportPower, UpgradeId>> = { smoke: 'combateng' };
 
 /**
  * The powers a mission with structurePowers grants from its structures: the original three only, so
@@ -2528,6 +2638,13 @@ export interface SkirmishSetup {
    */
   infantryCommand?: boolean;
   /**
+   * Armour Command (round 11, fireline-round11-vehicles.md section 2; armour.ts): the Armour Command
+   * research line, facing armour, hull-down, wrecks and mines, the Armour Works, four new vehicles,
+   * side skirts, the Smoke screen, and the heavy vehicles gated behind research. Advanced tech and
+   * development lines only. Absent reads as off.
+   */
+  armourCommand?: boolean;
+  /**
    * Grand War (2026-11-28, fireline-grand-war-design.md; grand.ts): cities that grow, independent
    * towns, dominion victory, and in later phases diplomacy and trade. Needs advanced tech, neutral
    * sites and advanced production (normaliseSetup drops it without). Absent: an ordinary skirmish,
@@ -2619,6 +2736,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   airCommand: true,
   // Infantry Command (round 10): on for a new skirmish; absent on an older setup reads as off.
   infantryCommand: true,
+  // Armour Command (round 11): on for a new skirmish; absent on an older setup reads as off.
+  armourCommand: true,
   // Round 9: the sharper commander, on for a new skirmish.
   sharpCommander: true,
 };
@@ -2665,6 +2784,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   eras: false,
   airCommand: false,
   infantryCommand: false,
+  armourCommand: false,
   sharpCommander: false,
 };
 /**
@@ -2709,6 +2829,8 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   airCommand: true,
   // Infantry Command (round 10, fireline-round10-infantry.md): on in every Grand War preset.
   infantryCommand: true,
+  // Armour Command (round 11, fireline-round11-vehicles.md): on in every Grand War preset.
+  armourCommand: true,
   // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
   sharpCommander: false,
   grand,
@@ -2989,7 +3111,85 @@ export const GARRISON_BURN = 0.5;
  * Marksman (camo, hidden only while settled and quiet: infantry.ts camoHidden). The targeting checks
  * ask seenBy only for these (and the Spy).
  */
-export const canHide = (kind: UnitKind): boolean => !!UNITS[kind].stealth || !!UNITS[kind].camo;
+export const canHide = (kind: UnitKind): boolean => !!UNITS[kind].stealth || !!UNITS[kind].camo || /* Armour Command (round 11): the Tank Destroyer's ambush */ !!UNITS[kind].ambush;
+
+// ---- Armour Command (round 11, setup.armourCommand; armour.ts, fireline-round11-vehicles.md section 2) ----
+
+/** Every kind only a battle with Armour Command offers (techAllowed). */
+export const ARMOUR_COMMAND_KINDS: readonly (BuildingKind | UnitKind)[] = ['armourworks', 'tankdestroyer', 'apc', 'mortar', 'pioneer'];
+/**
+ * The deeper gates on the older heavy vehicles, in a battle with Armour Command only (researchGateOf,
+ * state.ts), on top of their structures. The Buggy, Raider Bike, Battle Tank, Artillery, Flak Track,
+ * Repair Truck, Outrider and Mechanised Infantry stay open.
+ */
+export const ARMOUR_COMMAND_GATES: Partial<Record<UnitKind, UpgradeId>> = {
+  flametank: 'plating',
+  missilecarrier: 'calibration',
+  bastion: 'heavyassembly',
+  stealthtank: 'engines2',
+  railtank: 'plating2',
+  rotarygun: 'autoloaders',
+  atomictank: 'combateng',
+};
+/** With Armour Command, the kinds built only at an Armour Works (state.ts unlocked, tick.ts production). Never a flag on their specs. */
+export const HEAVY_WORKS_KINDS: readonly UnitKind[] = ['bastion', 'railtank', 'atomictank', 'pioneer'];
+/** An Armour Works builds its own kinds in this share of their time. */
+export const WORKS_BUILD = 0.85;
+/** An Armour Works mends own vehicles within this many tiles of it, by WORKS_MEND_HP every WORKS_MEND_TICKS. */
+export const WORKS_MEND_RANGE = 2;
+export const WORKS_MEND_HP = 12;
+export const WORKS_MEND_TICKS = 10;
+/** Facing armour: the direct-fire kinds that read the arc (never splash). */
+export const ARC_KINDS: readonly WeaponKind[] = ['bullet', 'shell', 'rocket', 'rail'];
+/** What a vehicle takes from a hit into its front arc and its rear arc (the sides take it all). */
+export const ARC_FRONT = 0.85;
+export const ARC_REAR = 1.3;
+/** The arcs' edges: the cosine between hull and shooter at or above which a hit is frontal, at or below which it is from the rear. */
+export const ARC_FRONT_COS = 0.5;
+export const ARC_REAR_COS = -0.5;
+/** Radians a vehicle with a target and no move order turns its hull toward it each tick. */
+export const HULL_TURN = 0.1;
+/** Hull-down: a vehicle still this many ticks takes HULLDOWN_TAKEN in its front arc, and sees HULLDOWN_SIGHT further. */
+export const HULLDOWN_TICKS = 30;
+export const HULLDOWN_TAKEN = 0.75;
+export const HULLDOWN_SIGHT = 1;
+/** Breakthrough: vehicles' hits on side and rear arcs, and vehicles' speed on an attack-move. */
+export const BREAKTHROUGH_DAMAGE = 1.2;
+export const BREAKTHROUGH_SPEED = 1.1;
+/** Side skirts: what side and rear hits do to a vehicle that has them. */
+export const SKIRTS_TAKEN = 0.85;
+/** The Tank Destroyer's fixed gun fires only within this cosine of its hull (30 degrees). */
+export const FIXED_GUN_COS = 0.866;
+/** The Tank Destroyer's ambush: still this many ticks, then seen only within AMBUSH_RANGE until it fires. */
+export const AMBUSH_TICKS = 30;
+export const AMBUSH_RANGE = 4;
+/** The most a vehicle counts its stillness (Unit.settled): the longest of HULLDOWN_TICKS and AMBUSH_TICKS. */
+export const VEHICLE_STILL_MAX = 30;
+/** Mines: a Pioneer's load, a side's most on the ground, the damage, how close a vehicle sets one off. */
+export const MINE_LOAD = 3;
+export const MINE_CAP = 12;
+export const MINE_DAMAGE = 220;
+export const MINE_TRIGGER = 0.6;
+/** Mines: an enemy Pioneer sees them within this many tiles (detectors within DETECTOR_RANGE). */
+export const MINE_SEEN_PIONEER = 2;
+/** Mines: a Pioneer within MINE_CLEAR_RANGE of a seen enemy mine clears it in MINE_CLEAR_TICKS. */
+export const MINE_CLEAR_RANGE = 1;
+export const MINE_CLEAR_TICKS = 40;
+/** Mines: a Pioneer within this many tiles of its side's Armour Works or Repair Bay restocks to MINE_LOAD. */
+export const MINE_RESTOCK_RANGE = 2;
+/** Wrecks: vehicles costing this much or more leave one, for WRECK_TICKS. */
+export const WRECK_MIN_COST = 700;
+export const WRECK_TICKS = 1200;
+/** Wrecks: a Pioneer within WRECK_RANGE for WRECK_RECOVER_TICKS recovers its share of the vehicle's cost. */
+export const WRECK_RANGE = 1;
+export const WRECK_RECOVER_TICKS = 60;
+export const WRECK_OWN_SHARE = 0.35;
+export const WRECK_ENEMY_SHARE = 0.2;
+/** The Smoke screen: how long it hangs, and how close an enemy must be to see through it. */
+export const SMOKE_TICKS = 200;
+export const SMOKE_SEEN = 2;
+/** The APC: its passengers bail out of a wreck with this share of their health. */
+export const APC_BAIL_HP = 0.5;
 
 /** Aircraft places an Airfield serves (a Helipad serves HELIPAD_SLOTS). */
 export const AIRFIELD_SLOTS = 4;
@@ -3043,6 +3243,9 @@ export type UpgradeId =
   // Infantry Command (round 10, setup.infantryCommand; infantry.ts). Battles with Infantry Command only.
   | 'fieldtraining' | 'entrenching' // Mk I, Mk II
   | 'assault' | 'holdline' // Mk III fork
+  // Armour Command (round 11, setup.armourCommand; armour.ts). Battles with Armour Command only.
+  | 'heavyassembly' | 'combateng' // Mk I, Mk II
+  | 'breakthrough' | 'hulldown' // Mk III fork
   // The era tree (2026-11-29, setup.eras; eras.ts). Battles with eras only.
   | EraTechId
   ;
@@ -3131,6 +3334,11 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
   entrenching: { name: 'Entrenching tools', blurb: 'Infantry that stand still for five seconds dig in and take 30% less from everything but flame. Unlocks the AT Team and the Mortar Team; the Vanguard and Sea Commando need it.', cost: 3000, ticks: 1000, requires: ['researchlab', 'barracks', 'techcentre'] },
   assault: { name: 'Assault doctrine', blurb: 'Unlocks the Shock Trooper, and suppression wears off your infantry twice as fast.', cost: 4000, ticks: 1200, requires: ['researchlab', 'barracks', 'techcentre'] },
   holdline: { name: 'Hold the line', blurb: 'Infantry dig in after three seconds and take 45% less dug in; Bunker garrisons fire at full strength.', cost: 4000, ticks: 1200, requires: ['researchlab', 'barracks', 'techcentre'] },
+  // Armour Command (round 11, fireline-round11-vehicles.md section 2.1).
+  heavyassembly: { name: 'Heavy assembly', blurb: 'Unlocks the Armour Works, the Tank Destroyer and Side skirts; with Armour Command the Bastion needs it too.', cost: 2500, ticks: 900, requires: ['researchlab', 'factory'] },
+  combateng: { name: 'Combat engineering', blurb: 'Unlocks the Pioneer (mines and wreck recovery) and the Smoke screen; the Atomic Tank needs it.', cost: 3500, ticks: 1100, requires: ['researchlab', 'factory', 'techcentre'] },
+  breakthrough: { name: 'Breakthrough', blurb: 'Your vehicles hit a fifth harder into side and rear arcs, and move 10% faster on an attack-move.', cost: 4500, ticks: 1300, requires: ['researchlab', 'factory', 'techcentre'] },
+  hulldown: { name: 'Hull-down', blurb: 'A vehicle that has stood still for three seconds takes a quarter less into its front arc, and sees a tile further.', cost: 4500, ticks: 1300, requires: ['researchlab', 'factory', 'techcentre'] },
   // The era tree (2026-11-29, setup.eras; eras.ts). Era I: Research Lab; later eras a Tech Centre too.
   survey: { name: 'Geological survey', blurb: 'Every load of ore pays 10% more.', cost: 1200, ticks: 500, requires: ['researchlab'] },
   gridpower: { name: 'Power grid', blurb: 'Generators put out 15% more power.', cost: 1200, ticks: 500, requires: ['researchlab'] },
@@ -3347,14 +3555,16 @@ export const ERA_PATHS: Record<2 | 3 | 4, [PathId, PathId, PathId]> = {
 // (fireline-round7-fortification.md). A sixth development line, present only in a battle whose setup
 // has `fortification` on (development lines, advanced tech). LineId stays the five lines that War for
 // the Planet researches; BattleLineId adds the sixth for the battle-side readers (linesFor in fortify.ts).
-export type BattleLineId = LineId | 'fortification' | /* Air Command (round 9) */ 'aircommand' | /* Infantry Command (round 10) */ 'infantrycommand';
+export type BattleLineId = LineId | 'fortification' | /* Air Command (round 9) */ 'aircommand' | /* Infantry Command (round 10) */ 'infantrycommand' | /* Armour Command (round 11) */ 'armourcommand';
 export const FORTIFICATION_LINE: LineSpec = { name: 'Fortification', marks: ['concrete', 'shelters'], fork: ['counterbattery', 'pointdef'] };
 /** Every line a battle may hold, the five and Fortification. */
 /** Air Command (round 9): the line a battle with setup.airCommand adds after the others (linesFor). */
 export const AIR_COMMAND_LINE: LineSpec = { name: 'Air Command', marks: ['jetengines', 'radar'], fork: ['airsuperiority', 'ewarfare'] };
 /** Infantry Command (round 10): the line a battle with setup.infantryCommand adds after Air Command (linesFor). */
 export const INFANTRY_COMMAND_LINE: LineSpec = { name: 'Infantry Command', marks: ['fieldtraining', 'entrenching'], fork: ['assault', 'holdline'] };
-export const BATTLE_LINES: Record<BattleLineId, LineSpec> = { ...LINES, fortification: FORTIFICATION_LINE, aircommand: AIR_COMMAND_LINE, infantrycommand: INFANTRY_COMMAND_LINE };
+/** Armour Command (round 11): the line a battle with setup.armourCommand adds after Infantry Command (linesFor). */
+export const ARMOUR_COMMAND_LINE: LineSpec = { name: 'Armour Command', marks: ['heavyassembly', 'combateng'], fork: ['breakthrough', 'hulldown'] };
+export const BATTLE_LINES: Record<BattleLineId, LineSpec> = { ...LINES, fortification: FORTIFICATION_LINE, aircommand: AIR_COMMAND_LINE, infantrycommand: INFANTRY_COMMAND_LINE, armourcommand: ARMOUR_COMMAND_LINE };
 /** The Fortification line's upgrades: line and mark, as UPGRADE_LINE gives them for the five. */
 export const FORT_UPGRADE_LINE: Partial<Record<UpgradeId, { line: BattleLineId; mark: 1 | 2 | 3 }>> = {
   concrete: { line: 'fortification', mark: 1 },
@@ -3371,6 +3581,11 @@ export const FORT_UPGRADE_LINE: Partial<Record<UpgradeId, { line: BattleLineId; 
   entrenching: { line: 'infantrycommand', mark: 2 },
   assault: { line: 'infantrycommand', mark: 3 },
   holdline: { line: 'infantrycommand', mark: 3 },
+  // Armour Command (round 11): its line's four.
+  heavyassembly: { line: 'armourcommand', mark: 1 },
+  combateng: { line: 'armourcommand', mark: 2 },
+  breakthrough: { line: 'armourcommand', mark: 3 },
+  hulldown: { line: 'armourcommand', mark: 3 },
 };
 /** Line and mark of any line upgrade, the five lines' or Fortification's; undefined for Countermeasures. */
 export const upgradeLineOf = (id: UpgradeId): { line: BattleLineId; mark: 1 | 2 | 3 } | undefined => UPGRADE_LINE[id] ?? FORT_UPGRADE_LINE[id];
@@ -3393,8 +3608,8 @@ export const POINT_DEFENCE_CHANCE = 0.6;
 // round7:fortification end.
 
 /** Vehicle modules. Vehicles only: infantry, aircraft and heroes never carry them. */
-export type ModuleId = 'longbarrel' | 'smoke' | 'fueltank' | 'tracks' | 'orecage';
-export const MODULE_ORDER: ModuleId[] = ['longbarrel', 'smoke', 'fueltank', 'tracks', 'orecage'];
+export type ModuleId = 'longbarrel' | 'smoke' | 'fueltank' | 'tracks' | 'orecage' | /* Armour Command (round 11) */ 'skirts';
+export const MODULE_ORDER: ModuleId[] = ['longbarrel', 'smoke', 'fueltank', 'tracks', 'orecage', 'skirts'];
 
 export interface ModuleSpec {
   name: string;
@@ -3420,6 +3635,8 @@ export const MODULES: Record<ModuleId, ModuleSpec> = {
   fueltank: { name: 'Extra fuel tank', blurb: 'Moves 10% faster.', cost: 75, unlock: 'engines', fits: [...MODULE_VEHICLES] },
   tracks: { name: 'Reinforced tracks', blurb: 'A tenth more health.', cost: 100, unlock: 'plating2', fits: [...MODULE_VEHICLES] },
   orecage: { name: 'Ore cage', blurb: 'Carries a quarter more ore each trip.', cost: 150, unlock: 'refining', fits: ['hauler'] },
+  // Armour Command (round 11): only Heavy assembly unlocks it, so only a battle with the toggle offers it.
+  skirts: { name: 'Side skirts', blurb: 'Hits into the side and rear arcs do 15% less.', cost: 125, unlock: 'heavyassembly', fits: ['tank', 'flametank', 'bastion', 'tankdestroyer', 'apc'] },
 };
 
 export const LONG_BARREL_RANGE = 0.75;
@@ -3431,6 +3648,8 @@ export const ORE_CAGE_CARGO = 1.25;
 /** Module slots per vehicle kind. A kind not listed takes no modules. */
 export const MODULE_SLOTS: Partial<Record<UnitKind, 1 | 2>> = {
   hauler: 1, buggy: 1, tank: 2, artillery: 1, missilecarrier: 1, flametank: 2, bastion: 2, flaktrack: 1,
+  // Armour Command (round 11).
+  tankdestroyer: 2, apc: 1, mortar: 1,
 };
 
 /**
@@ -3748,6 +3967,11 @@ const ASHEN_UNITS: Partial<Record<UnitKind, UnitOverlay>> = {
   mortarteam: { cost: 475, hp: 70, speed: 0.053 },
   atteam: { cost: 520, hp: 96, speed: 0.048 },
   shocktrooper: { cost: 665, hp: 139, speed: 0.069 },
+  // Armour Command (round 11, fireline-round11-vehicles.md section 2.5): by the same measure as Ashen's other vehicles.
+  tankdestroyer: { hp: 365, speed: 0.09, weapon: { ...UNITS.tankdestroyer.weapon!, range: 5.5 } },
+  apc: { cost: 710, hp: 390, speed: 0.138 },
+  mortar: { cost: 760, hp: 226 },
+  pioneer: { hp: 520 },
   buggy: { cost: 475, hp: 157, speed: 0.18 },
   flaktrack: { cost: 665, hp: 226, speed: 0.106 },
   tank: { hp: 360, speed: 0.106, weapon: { ...UNITS.tank.weapon!, range: 4.25 } },
@@ -4022,8 +4246,8 @@ export const CLAIM_RADIUS: Partial<Record<BuildingKind, number>> = { hq: 11, fie
 /** Workers each kind houses. */
 export const HOUSING: Partial<Record<BuildingKind, number>> = { hq: 12, fieldyard: 6, quarters: 8 };
 /** Workers each kind needs to work, and the order crews are assigned in (economy first). */
-export const CREW: Partial<Record<BuildingKind, number>> = { refinery: 3, fuelwell: 2, foundry: 3, barracks: 2, factory: 4, helipad: 2, shipyard: 3, farm: 2, munitions: 3, trainingcentre: 2, /* Infantry Command (round 10) */ infantryschool: 2 };
-export const CREW_ORDER: BuildingKind[] = ['refinery', 'farm', 'fuelwell', 'trainingcentre', 'foundry', 'factory', 'barracks', 'munitions', 'helipad', 'shipyard', /* Infantry Command (round 10) */ 'infantryschool'];
+export const CREW: Partial<Record<BuildingKind, number>> = { refinery: 3, fuelwell: 2, foundry: 3, barracks: 2, factory: 4, helipad: 2, shipyard: 3, farm: 2, munitions: 3, trainingcentre: 2, /* Infantry Command (round 10) */ infantryschool: 2, /* Armour Command (round 11) */ armourworks: 3 };
+export const CREW_ORDER: BuildingKind[] = ['refinery', 'farm', 'fuelwell', 'trainingcentre', 'foundry', 'factory', 'barracks', 'munitions', 'helipad', 'shipyard', /* Infantry Command (round 10) */ 'infantryschool', /* Armour Command (round 11) */ 'armourworks'];
 
 // round7:structures begin. Structure upgrades and strategic structures (fireline-round7-structures.md).
 // ---- Structure upgrades (setup.structureUpgrades) ------------------------------------------------

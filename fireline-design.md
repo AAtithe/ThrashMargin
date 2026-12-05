@@ -4058,3 +4058,16 @@ of an infantry-heavy army, and a manned Bunker stays manned while an enemy army 
 `src/sim/aiInfantry.ts` behind the toggle, so battles without it replay as before. Hard still beats
 Normal (91.7%) and Normal beats Easy (99.7%) with the toggle on; numbers and decisions are in the build
 log of `fireline-round10-infantry.md`.
+
+### 2026-12-05: Armour Command (round 11, section 2)
+
+A setup toggle, `setup.armourCommand` (on for a new skirmish and Grand War, off for the legacy setup,
+old saves and every mission; advanced tech with development lines only), gives ground vehicles facing
+armour (front x0.85, rear x1.3 against direct fire), a hull that turns to face its target, mines, wrecks
+that a Pioneer recovers for credits, and adds an Armour Command research line (Heavy assembly, Combat
+engineering, then Breakthrough or Hull-down), the Armour Works, the Tank Destroyer, APC, Mortar Carrier
+and Pioneer, Side skirts, and the Smoke screen support power. With the toggle on the Flame Tank, Missile
+Carrier, Bastion, Stealth Tank, Railgun Tank, Rotary Cannon and Atomic Tank wait for research, and the
+heaviest come only out of an Armour Works. Rules in `src/sim/armour.ts` and the hooks in `tick.ts`; every
+number and decision, and the tests (`scripts/drive-armour.ts`), are in the build log of
+`fireline-round11-vehicles.md`. With the toggle off battles replay exactly as before.

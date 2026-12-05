@@ -155,10 +155,14 @@ export interface Unit {
    * High tiers, Mechanised Infantry only: ticks it has stood still, to DISMOUNT_TICKS (hightiers.ts).
    * Infantry Command (round 10, infantry.ts): every infantryman's too, to SETTLED_MAX (digging in,
    * braced weapon teams, the Marksman's camouflage).
+   * Armour Command (round 11, armour.ts): every ground vehicle's too, to VEHICLE_STILL_MAX (hull-down,
+   * the Tank Destroyer's ambush).
    */
   settled?: number;
   /** Infantry Command (round 10, infantry.ts), infantry only: suppression points, 1 to SUPPRESS_MAX; absent at none. */
   suppress?: number;
+  /** Armour Command (round 11, armour.ts), Pioneers only: anti-tank mines carried, 0 to MINE_LOAD. */
+  mines?: number;
   /** High tiers, Rotary Cannons only: shots in the current run, to SPIN_MAX (hightiers.ts). */
   spin?: number;
 }
@@ -434,6 +438,8 @@ export interface Effect {
     // round7:fortification end.
     /** Air Command (round 9): an Air strike called on (x, y), the fighters entering at (x2, y2); size is the strike's radius. */
     | 'airstrike'
+    /** Armour Command (round 11): a Smoke screen laid over (x, y); size is its radius. */
+    | 'smoke'
     ;
   x: number;
   y: number;
@@ -738,6 +744,18 @@ export interface GameState {
    * enemy shells, missiles and bombs falling inside it (support.ts). Absent until one is raised.
    */
   domes?: [number, number, number, number, number, number][];
+  /**
+   * Armour Command (round 11, armour.ts): anti-tank mines on the ground, and a Pioneer's progress
+   * clearing one (`clear` ticks by side `by`). Absent until one is laid.
+   */
+  mines?: Mine[];
+  /**
+   * Armour Command (round 11, armour.ts): wrecks of vehicles that cost WRECK_MIN_COST or more, until
+   * `until`, and a Pioneer's progress recovering one (`work` ticks by side `by`). Absent until one falls.
+   */
+  wrecks?: Wreck[];
+  /** Armour Command (round 11, armour.ts): Smoke screens hanging: [centre x, centre y, radius, until, side]. */
+  smokes?: [number, number, number, number, number][];
   // round7:fortification begin.
   /**
    * Counter-battery: firing positions revealed to a side's team until a tick: [x, y, radius, until,
@@ -1100,6 +1118,8 @@ export type GameAction =
   // Air war: infantry walk to a Troop Carrier and climb in; a Troop Carrier sets its infantry down.
   | { type: 'board'; ids: number[]; carrier: number }
   | { type: 'unload'; id: number }
+  // Armour Command (round 11, armour.ts): Pioneers lay an anti-tank mine on the tile each stands on.
+  | { type: 'layMine'; ids: number[] }
   | { type: 'undeploy'; id: number }
   // round5:C end.
   // round6:D begin. Formations and squads: forming these units up where they stand, as a squad in
@@ -1120,3 +1140,28 @@ export type GameAction =
   | { type: 'disguise'; id: number; as: BuildingKind }
   // round7:structures end.
   ;
+
+/** Armour Command (round 11, armour.ts): an anti-tank mine. */
+export interface Mine {
+  id: number;
+  owner: Owner;
+  x: number;
+  y: number;
+  /** Ticks an enemy Pioneer has spent clearing it, and whose. */
+  clear?: number;
+  by?: Owner;
+}
+
+/** Armour Command (round 11, armour.ts): what is left of a destroyed vehicle, for a Pioneer to recover. */
+export interface Wreck {
+  id: number;
+  kind: UnitKind;
+  owner: Owner;
+  x: number;
+  y: number;
+  /** The tick it is gone by. */
+  until: number;
+  /** Ticks a Pioneer has spent recovering it, and whose. */
+  work?: number;
+  by?: Owner;
+}

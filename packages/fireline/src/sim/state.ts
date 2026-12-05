@@ -82,7 +82,7 @@ import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
 import { constructionOn, migrateConstruction, prepTicks } from './construction';
-import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, type UpgradeId } from './rules';
+import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, type UpgradeId } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
@@ -98,9 +98,11 @@ import { migratePlanetLinks, supportHeld } from './planetLinks';
 import { cloneHistory, migrateHistory, newHistory } from './history';
 // round7:review end.
 // round7:fortification. The Fortification line (fireline-round7-fortification.md).
-import { airCommandOn, fortificationOn, infantryCommandOn, structureMaxHp } from './fortify';
+import { airCommandOn, armourCommandOn, fortificationOn, infantryCommandOn, structureMaxHp } from './fortify';
 // Infantry Command (round 10): its save fields.
 import { migrateInfantry } from './infantry';
+// Armour Command (round 11): its save fields, and the Works-only kinds.
+import { hullDown, migrateArmour, worksOnly } from './armour';
 
 export { startOf };
 // Round 6 groundwork: the per-side specs and perks live in specs.ts (no import cycle); re-exported here.
@@ -242,7 +244,10 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Infantry Command (round 10; infantry.ts): likewise on only when exactly true, with advanced tech and
   // development lines.
   const infantryCommand = tech === 'advanced' && research === 'lines' && r.infantryCommand === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, sharpCommander, ...(grand ? { grand } : {}) };
+  // Armour Command (round 11; armour.ts): likewise on only when exactly true, with advanced tech and
+  // development lines.
+  const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -327,6 +332,8 @@ export function techAllowed(s: GameState, owner: Owner, kind: BuildingKind | Uni
   if (AIR_COMMAND_KINDS.includes(kind)) return airCommandOn(s);
   // Infantry Command (round 10): the Infantry School and its five only in a battle that plays it.
   if (INFANTRY_COMMAND_KINDS.includes(kind)) return infantryCommandOn(s);
+  // Armour Command (round 11): the Armour Works and its four vehicles only in a battle that plays it.
+  if (ARMOUR_COMMAND_KINDS.includes(kind)) return armourCommandOn(s);
   // round7:structures begin. The four strategic structures only with setup.strategicBuildings (advanced tech).
   if (STRATEGIC_BUILDINGS.includes(kind as BuildingKind)) return strategicOn(s);
   // round7:structures end.
@@ -360,7 +367,9 @@ export function syncSkirmishPowers(s: GameState): void {
   for (const owner of sidesOf(s)) {
     let side = powers[owner];
     for (const [power, kind] of Object.entries(SKIRMISH_POWERS) as [SupportPower, BuildingKind][]) {
-      const has = s.buildings.some(b => b.owner === owner && b.kind === kind && b.hp > 0);
+      // Armour Command (round 11): the Smoke screen needs Combat engineering as well as the Works.
+      const need = SKIRMISH_POWER_RESEARCH[power];
+      const has = s.buildings.some(b => b.owner === owner && b.kind === kind && b.hp > 0) && (!need || !!s.players[owner]?.upgrades?.includes(need));
       const held = side[power] !== undefined;
       if (has === held) continue;
       // A planet battle: side 0's perk powers stay without their structure.
@@ -670,6 +679,11 @@ export function cloneState(s: GameState): GameState {
     ...(s.recon ? { recon: s.recon.slice() } : {}),
     // Iron Domes: tuples never edited in place.
     ...(s.domes ? { domes: s.domes.slice() } : {}),
+    // Armour Command (round 11): mines and wrecks copied one object deep (their progress changes in
+    // place); smoke tuples are never edited in place.
+    ...(s.mines ? { mines: s.mines.map(m => ({ ...m })) } : {}),
+    ...(s.wrecks ? { wrecks: s.wrecks.map(w => ({ ...w })) } : {}),
+    ...(s.smokes ? { smokes: s.smokes.slice() } : {}),
     // round7:fortification: counter-battery reveals, tuples never edited in place.
     ...(s.reveals ? { reveals: s.reveals.slice() } : {}),
     // round5:D begin. Neutral sites: s.sites copied one object deep, only when present.
@@ -736,6 +750,8 @@ export function unlocked(s: GameState, owner: Owner, kind: BuildingKind | UnitKi
   if (kind in BUILDINGS && researchShort(s, owner, kind as BuildingKind) > 0) return false;
   // Air Command (round 9): a kind gated behind one upgrade (Point Defence, and Air Command's).
   if (researchMissing(s, owner, kind)) return false;
+  // Armour Command (round 11): the heaviest vehicles come only out of an Armour Works.
+  if (worksOnly(s, kind) && !hasBuilding(s, owner, 'armourworks')) return false;
   return kindSpec(s, owner, kind).requires.every(r => hasBuilding(s, owner, r));
 }
 
@@ -751,6 +767,8 @@ export function researchGateOf(s: GameState, kind: BuildingKind | UnitKind): Upg
   if (kind in UNITS && AIR_COMMAND_GATES[kind as UnitKind] && airCommandOn(s)) return AIR_COMMAND_GATES[kind as UnitKind]!;
   // Infantry Command (round 10): the Sapper, Vanguard and Sea Commando wait for its line.
   if (kind in UNITS && INFANTRY_COMMAND_GATES[kind as UnitKind] && infantryCommandOn(s)) return INFANTRY_COMMAND_GATES[kind as UnitKind]!;
+  // Armour Command (round 11): the heavy line waits for research.
+  if (kind in UNITS && ARMOUR_COMMAND_GATES[kind as UnitKind] && armourCommandOn(s)) return ARMOUR_COMMAND_GATES[kind as UnitKind]!;
   return null;
 }
 
@@ -818,6 +836,8 @@ export function buildTicksFor(s: GameState, owner: Owner, kind: BuildingKind | U
   // round6:B end.
   // Grand War, construction by workers: the Command Yard prepares only the materials; the rest is built on site.
   if (kind in BUILDINGS && constructionOn(s)) return prepTicks(kindSpec(s, owner, kind).buildTicks);
+  // Armour Command (round 11): the Armour Works builds its own kinds faster (they come out of no other line).
+  if (worksOnly(s, kind)) return Math.round(kindSpec(s, owner, kind).buildTicks * WORKS_BUILD);
   return kindSpec(s, owner, kind).buildTicks;
 }
 
@@ -897,7 +917,9 @@ export function visibility(s: GameState, owner: Owner): Uint8Array {
         if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r2) vis[y * MW + x] = 1;
       }
   };
-  for (const u of s.units) if (u.owner === owner) mark(u.x, u.y, unitSpecOf(s, u).sight);
+  // Armour Command (round 11): a vehicle hull-down sees HULLDOWN_SIGHT further.
+  const hull = !!s.setup?.armourCommand;
+  for (const u of s.units) if (u.owner === owner) mark(u.x, u.y, unitSpecOf(s, u).sight + (hull && hullDown(s, u) ? HULLDOWN_SIGHT : 0));
   // Recon sweeps are side 0's, and show their area until they run out.
   if (owner === 0 && s.recon) for (const r of s.recon) if (s.tick < r[3]) mark(r[0], r[1], r[2]);
   // round7:fortification: counter-battery reveals belong to the side that traced the battery.
@@ -1123,6 +1145,9 @@ export function migrateState(raw: unknown): GameState | null {
   // Infantry Command (round 10): suppression and stillness kept only where they may be; without the
   // toggle the School's kinds, the School and the Rangers are dropped.
   migrateInfantry(out, INFANTRY_COMMAND_KINDS);
+  // Armour Command (round 11): mines, wrecks, smoke, stillness, passengers and side skirts kept only
+  // where they may be; without the toggle its kinds, the Works and the Smoke screen are dropped.
+  migrateArmour(out, ARMOUR_COMMAND_KINDS);
   return out;
 }
 

@@ -272,3 +272,102 @@ replayed byte-identically (deep), toggle off hashing equal to the tree before. T
 generically; check `save-size.ts` on a vast four-side save with mines.
 
 ## Build log
+
+### 2026-12-05: Section 2 built (Armour Command)
+
+Section 2 is built as specified, behind `setup.armourCommand`, on rounds 9 and 10's pattern. The toggle
+is on only for an explicit `true` with advanced tech and the development lines, so a setup or save
+without the key reads as off whatever the base, and junk reads as off. It is on in `DEFAULT_SETUP` and
+every Grand War preset (`grandSetup`, as section 2 says), off in `LEGACY_SETUP`, and `armourCommandOn`
+is false in every mission. The lobby has an Armour Command field beside Infantry Command, the Orders
+summary names it, How to play has a short section, the support bar shows the Smoke screen only in a
+battle that has it, and the loadout panel offers Side skirts only there (the War for the Planet's
+loadouts never offer them). No `src/sim/ai*.ts` file changed in this section.
+
+The line. `armourcommand` closes the tree after Infantry Command in `linesFor`, whose table is now the
+sixteen combinations of the four toggled lines (bit 8), never in `LINES`. Heavy assembly 2500 / 900
+needs a Research Lab and a War Factory; Combat engineering and each doctrine (3500 / 1100, 4500 / 1300)
+a Tech Centre too. The Mk III fork is a doctrine choice, as for the other battle lines.
+
+The gates. With the toggle the seven existing kinds wait for `ARMOUR_COMMAND_GATES` through the generic
+research gate (`researchGateOf`), so the build window, plan and stat card agree. The new kinds carry
+their research on their specs. The Bastion, Railgun Tank, Atomic Tank and Pioneer (`HEAVY_WORKS_KINDS`,
+a toggle-read list, never a spec flag) are unlocked only with an Armour Works standing (`unlocked`), take
+x0.85 of their time (`buildTicksFor`), and the production step routes them: an Armour Works line takes
+the first Works item on the vehicle queue and failing that any other, every other line the first item
+that is not a Works item (`worksPairs`, tick.ts). With the Works lost, a Works item waits on the queue.
+
+Rules and numbers, each one mine where the plan left a gap:
+
+- Facing armour (`armourTakenMul`, armour.ts): the arc is read from the projectile's origin against the
+  hull's facing (`fx`, `fy`), so a shell fired from behind lands in the rear even if the target has
+  turned since. Splash never reads an arc, nor flame, artillery, bombs or mines. Hull-down multiplies
+  the front; Side skirts the side and rear; Breakthrough (the shooter's side, a vehicle shooter) the side
+  and rear. Measured on real hits in the harness.
+- The hull turn: a ground vehicle that is firing turns its hull toward the target at 0.1 radians a tick
+  (`turnHull`). Before, the hull simply kept its last heading while the turret aimed. A vehicle with no
+  target keeps its heading as before.
+- Stillness: every ground vehicle counts `Unit.settled` with the toggle, capped at 30
+  (`VEHICLE_STILL_MAX`), and any step clears it. Mechanised Infantry keeps its own dismount count.
+- Hull-down: 30 ticks still, the doctrine, x0.75 in the front arc and one more tile of sight (in
+  `visibility`, which is what fog and scouting read; targeting ranges are the weapon's).
+- The Tank Destroyer: its turret is held to its hull, and it fires only when the target lies within 30
+  degrees of the hull (`gunOnTarget`); a hull turned away takes about 26 ticks to come round, measured.
+  Ambush: 30 ticks still and quiet for `STEALTH_REVEAL_TICKS`, it is seen by an enemy only within 4
+  tiles; its shot is stamped on it (`lastShot`) when it fires, as the Marksman's is. Hiding goes through
+  `canHide` and `stealthSeen`, which now takes the smallest hiding range that applies (stealth 2.5, the
+  ambush 4, smoke 2) and answers exactly as before when none does.
+- The APC: ground boarding and Unload reuse the Troop Carrier's code (`carries` 4, infantry only).
+  Destroyed, its passengers are set down round it at half their health (`bailOut`, transport.ts); any
+  there is no ground for are lost with it, as from an aircraft.
+- Mines: laid by the `layMine` action on the Pioneer's own tile (one per tile), 3 a Pioneer (absent
+  `Unit.mines` means a full load), 12 a side on the ground. The 220 damage goes through `hurt` as a
+  synthetic hit of weapon kind `mine` (light 1, heavy 0.8, everything else 0), so it is never intercepted
+  by Point Defence or Iron Dome and veterancy, logs and kills work as for any hit. Decision: a Pioneer
+  never sets a mine off (it finds them by probing); otherwise it could not clear one, since clearing
+  means standing within a tile of it. An enemy Pioneer within a tile clears it in 40 ticks; walking
+  away resets the work. A side's own and allied vehicles never set its mines off.
+- Wrecks: any ground vehicle of 700 or more, destroyed (not deserted), leaves a wreck for 1200 ticks,
+  blocking nothing. The first Pioneer within a tile works it; 60 ticks recovers 35% of the cost for an
+  own or allied wreck and 20% for an enemy's.
+- The Armour Works: 3x3, 2600, 220 ticks, 1500 hp, -80 power, a crew of 3, a rally point. Every 10 ticks
+  own vehicles within 2 tiles of it mend 12 hp, and a Pioneer within 2 tiles of it or of a Repair Bay
+  restocks to a full load.
+- The Smoke screen: the Works plus Combat engineering (`SKIRMISH_POWER_RESEARCH`, a new table read by
+  `syncSkirmishPowers`, so a power can need research as well as a structure). Radius 3 for 200 ticks on
+  scouted ground, cooldown 1800. Ground units inside are seen by enemies only within 2 tiles; the
+  targeting checks read `veiled`, which is `canHide` unless some smoke is down, so a battle with no smoke
+  takes exactly the old path.
+- Saves: `migrateArmour` drops, without the toggle, the four kinds, the Works, their queue items, the
+  Smoke screen, Side skirts on units, queues and loadouts, mines, wrecks, smoke and vehicle stillness;
+  with it, it keeps each only when well formed (sides in range, positions on the map, times in the
+  future, wrecks no longer than 1200 ticks, at most 4 APC passengers, all infantry).
+
+Off is the old game. `scripts/armour-offhash.ts` runs four 20-minute computer battles with the toggle
+off (default Normal, default Hard on a random map, legacy Normal, Grand War Normal) and hashes them
+without the setup. The four hashes before the round and after it are identical. `drive-size` counts
+`armourCommand: false` among the keys that change nothing when off, and `drive-planet-battle` strips it.
+
+The tests: `scripts/drive-armour.ts`, in `npm run drive` (the whole computer battle is a deep section):
+setup and migration, the sixteen line combinations, every gate refused with the same state, Works-only
+production and its time, arcs measured on real hits (front 0.85, side 1, rear 1.3, hull-down, Breakthrough,
+skirts), the hull turn, hull-down sight, the fixed gun measured in ticks, the ambush ring, APC boarding,
+the fifth man refused, Unload and bail-out, mines (lay, the same tile, empty, the cap, hidden, seen by a
+Pioneer, set off on heavy and light, infantry and own vehicles over it, cleared, restocked), wrecks (left,
+none for a buggy or without the toggle, rusting, recovered at both shares), Works mending, the Smoke
+screen (granted, refused, hiding, clearing, not fired into), saves and junk saves, off against absent, a
+whole battle replayed byte-identically, a purity scan and illegal actions. 203 assertions.
+
+Older suites taught the new key and lists: drive (setup shape; the skirmish-power loop skips powers
+that also need research), lines (37 upgrades, six modules, the three new kinds take module slots),
+size, factions, variety, adaptive, industry, fortification, high tiers, aircommand and infantry (list
+positions), planet battle (strips it). `drive-commander9` measures round 9's battles with Armour Command
+off, as it does Infantry Command: with it on, c9's three Quick battles end before any research lands
+(the gates slow the early vehicle game), which is section 3's to answer. `drive-grand`'s construction
+check allowed two sites of a kind; with the toggle on, cw-1 lays three Watchtower sites at minute 19,
+inside the commander's own cap of four (`ROOM_TOWERS`, sites counted), so the check now allows
+Watchtowers to that cap.
+
+Left open from section 2: bridging (as the plan says), the reverse on a fall-back (section 3.2), and a
+vast four-side save with mines through `save-size.ts` (mines, wrecks and smoke are plain lists beside
+the packed tables, so they add bytes in proportion to their count, at most 12 mines a side).
