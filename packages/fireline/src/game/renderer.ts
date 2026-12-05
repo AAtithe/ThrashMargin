@@ -53,6 +53,8 @@ import { TerrainStore } from './terrainStore';
 import { drawSiteLayer } from './art';
 import { drawEventLayer } from './fx/events';
 import { stealthSeen } from '../sim/sites';
+// Air Command (round 9): radar shows enemy aircraft through the fog.
+import { radarSees } from '../sim/aircommand';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { drawGeneralAuras } from './art';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
@@ -728,13 +730,16 @@ export class Renderer {
     const prevById = new Map(prev.units.map(u => [u.id, u]));
     const drawn: { u: Unit; x: number; y: number }[] = [];
     const aloft: { u: Unit; x: number; y: number }[] = [];
+    // Air Command (round 9): whether any Radar Station stands, so a battle without one asks nothing more.
+    const radarOn = cur.buildings.some(b => b.kind === 'radarstation');
     for (const u of cur.units) {
       const p = prevById.get(u.id) ?? u;
       const x = (p.x + (u.x - p.x) * alpha) * TILE;
       const y = (p.y + (u.y - p.y) * alpha) * TILE;
       if (!inView(x, y)) continue;
       if (u.owner !== 0) {
-        if (!vis[Math.floor(u.y) * MAP_W + Math.floor(u.x)]) continue;
+        // Air Command: radar shows enemy aircraft through the fog.
+        if (!vis[Math.floor(u.y) * MAP_W + Math.floor(u.x)] && !(radarOn && radarSees(cur, u, 0))) continue;
         if (u.kind === 'spy' && !spySeen(cur, u)) continue;
         if (UNITS[u.kind].stealth && !stealthSeen(cur, u, 0)) continue;
       }
@@ -1520,10 +1525,12 @@ export class Renderer {
         }
       }
       const role = UNITS[u.kind].airRole;
-      if (role === 'intercept' && moving && Math.random() < dt * 20)
+      // Air Command: the jets (Strike Fighter, Jammer) trail as the Interceptor does, and raise no rotor wash.
+      const jet = !!UNITS[u.kind].jet;
+      if ((role === 'intercept' || jet) && moving && Math.random() < dt * 20)
         this.fx.add({ kind: 'smoke', x: x - Math.cos(pose.hull) * 12, y: y - Math.sin(pose.hull) * 12, z: lift, vx: 0, vy: 0, life: 0.8, size: 1.1, grow: 1.4 });
       // Rotor wash: the helicopters (a 'strafe' gunship and the 'transport' carrier).
-      if ((role === 'strafe' || role === 'transport') && Math.random() < dt * 4) this.fx.add({ kind: 'dust', x: x + (Math.random() - 0.5) * 18, y: y + (Math.random() - 0.5) * 12, z: 0, vx: (Math.random() - 0.5) * 10, vy: (Math.random() - 0.5) * 8, life: 0.7, size: 2.2, grow: 2.4 });
+      if (!jet && (role === 'strafe' || role === 'transport') && Math.random() < dt * 4) this.fx.add({ kind: 'dust', x: x + (Math.random() - 0.5) * 18, y: y + (Math.random() - 0.5) * 12, z: 0, vx: (Math.random() - 0.5) * 10, vy: (Math.random() - 0.5) * 8, life: 0.7, size: 2.2, grow: 2.4 });
     }
     for (const { u, x, y } of aloft) {
       const frac = u.hp / maxHpOf(u);

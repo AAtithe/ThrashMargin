@@ -73,8 +73,15 @@ import {
   FUEL_TICKS,
   SCRAMBLE_LEASH,
   SCRAMBLE_RANGE,
+  AIR_COMMAND_GATES,
+  AIRFIELD_MEND,
+  AIRFIELD_REARM,
+  AIRFIELD_SLOTS,
+  JAM_DAMAGE,
+  JAM_RADIUS,
+  RADAR_RANGE,
 } from '../sim/rules';
-import { buildTicksFor, costFor, hasBuilding, hasProducer, lineCount, maxHpOf, powerOf, queueCap, readyStructure, researchModeOf, researchShort, techAllowed, unlocked } from '../sim/state';
+import { buildTicksFor, costFor, hasBuilding, hasProducer, lineCount, maxHpOf, powerOf, queueCap, readyStructure, researchMissing, researchModeOf, researchShort, techAllowed, unlocked } from '../sim/state';
 import { airCount, airRoom, padSpot } from '../sim/air';
 import { buildingSpecFor, buildingSpecOf, factionOf, menuOf, unitSpecFor } from '../sim/specs';
 import { doctrineOf, doctrineProblem, hasUpgrade, researchCostOf, researchProblem, researchTicksOf } from '../sim/research';
@@ -136,7 +143,7 @@ export const tabsFor = (state?: GameState): Tab[] =>
       : k === 'research'
       ? !!state && researchOpen(state)
       : k === 'air'
-        ? !state || techAllowed(state, 0, 'helipad')
+        ? !state || techAllowed(state, 0, 'helipad') || /* Air Command */ techAllowed(state, 0, 'airfield')
         : k === 'naval'
           ? !state || (techAllowed(state, 0, 'shipyard') && hasSea(state))
           : true,
@@ -304,12 +311,12 @@ export function statsOf(
   if (u && ammo && u.airRole === 'scout')
     rows.push({
       label: 'Fuel',
-      value: `About ${secs(ammo * FUEL_TICKS)} aloft; turns for home with ${FUEL_RESERVE} loads left; refuels at its Helipad, a load every ${secs(REARM_TICKS[kind as UnitKind] ?? 0)}`,
+      value: `About ${secs(ammo * FUEL_TICKS)} aloft; turns for home with ${FUEL_RESERVE} loads left; refuels at its ${u.jet ? 'Airfield' : 'Helipad'}, a load every ${secs(REARM_TICKS[kind as UnitKind] ?? 0)}`,
     });
   else if (u && ammo)
     rows.push({
       label: 'Ammunition',
-      value: `${ammo} ${u.airRole === 'bomb' ? 'bombs, dropped in one run' : u.airRole === 'intercept' ? 'air-to-air missiles' : 'rockets'}; rearms at its Helipad, a load every ${secs(REARM_TICKS[kind as UnitKind] ?? 0)}`,
+      value: `${ammo} ${u.airRole === 'bomb' ? 'bombs, dropped in one run' : u.airRole === 'intercept' ? 'air-to-air missiles' : 'rockets'}; rearms at its ${u.jet ? 'Airfield' : 'Helipad'}, a load every ${secs(REARM_TICKS[kind as UnitKind] ?? 0)}`,
     });
   const patch = u?.airRole === 'bomb' && w ? BOMB_PATCH[w.kind] : undefined;
   if (patch && w)
@@ -333,6 +340,8 @@ export function statsOf(
   if (kind === 'shipyard')
     rows.push({ label: 'Shore', value: `Must stand beside open sea (${NAVAL_MIN_SEA}+ tiles of water); mends ships within ${SHIPYARD_MEND_RANGE} tiles, ${SHIPYARD_MEND_HP} hp every ${secs(SHIPYARD_MEND_TICKS)}` });
   if (kind === 'helipad') rows.push({ label: 'Serves', value: `${HELIPAD_SLOTS} aircraft: builds them and rearms them` });
+  // Air Command (round 9): its structures, aircraft and the research gate.
+  rows.push(...airCommandStatRows(kind));
   // round7:fortification begin.
   if (kind === 'pointdefence') {
     rows.push({
@@ -342,7 +351,7 @@ export function statsOf(
     rows.push({ label: 'Note', value: 'Never fires at units. Needs the Point Defence doctrine researched (Fortification line).' });
   }
   // round7:fortification end.
-  if (kind === 'barracks' || kind === 'factory' || kind === 'helipad' || kind === 'shipyard')
+  if (kind === 'barracks' || kind === 'factory' || kind === 'helipad' || kind === 'shipyard' || kind === 'airfield')
     rows.push({ label: 'Each one', value: `adds a production line, building alongside the others, and ${MAX_QUEUE} queue places` });
   if (kind === 'researchlab')
     rows.push({
@@ -361,6 +370,33 @@ export function statsOf(
   const grants = (Object.entries(SKIRMISH_POWERS) as [SupportPower, BuildingKind][]).filter(([, k]) => k === kind).map(([p]) => POWERS[p].name);
   if (grants.length) rows.push({ label: 'Grants', value: `${grants.join(' and ')} (skirmish, advanced tech)` });
   if (spec.requires.length) rows.push({ label: 'Needs', value: spec.requires.map(r => BUILDINGS[r].name).join(', ') });
+  return rows;
+}
+
+/** Air Command (round 9, fireline-round9-air.md): the stat rows its structures and aircraft add. */
+function airCommandStatRows(kind: BuildingKind | UnitKind): StatRow[] {
+  const rows: StatRow[] = [];
+  const u = kind in UNITS ? UNITS[kind as UnitKind] : null;
+  if (u?.weapon2) {
+    const w2 = u.weapon2;
+    rows.push({ label: 'Second weapon', value: `${WEAPON_NAME[w2.kind]}, ${w2.damage} damage, range ${w2.range} tiles, ${hitsAir(w2) && !hitsGround(w2) ? 'aircraft only' : 'ground'}; aircraft first, the same ammunition` });
+  }
+  if (u?.jet) rows.push({ label: 'Jet', value: 'Built at, and rearms only at, an Airfield' });
+  if (u?.jammer)
+    rows.push({ label: 'Jams', value: `Enemy anti-air within ${JAM_RADIUS} tiles hits for ${Math.round(JAM_DAMAGE * 100)}%; enemy radar there sees nothing. Unarmed.` });
+  if (kind === 'warhawk') rows.push({ label: 'Role', value: 'Heavy anti-armour rockets; weak against infantry' });
+  if (kind === 'airfield')
+    rows.push({
+      label: 'Serves',
+      value: `${AIRFIELD_SLOTS} aircraft, jets included; rearms in ${Math.round(AIRFIELD_REARM * 100)}% of the time and mends ${AIRFIELD_MEND}× as fast as a Helipad`,
+    });
+  if (kind === 'radarstation')
+    rows.push({ label: 'Radar', value: `Shows enemy aircraft (not ground units, not stealth) within ${RADAR_RANGE} tiles through the fog, and warns of them. Needs power; blinded by a Jammer.` });
+  if (kind === 'samsite' || kind === 'mobilesam') rows.push({ label: 'Note', value: 'Never fires at ground targets' });
+  const own = kind === 'pointdefence' ? undefined : (BUILDINGS[kind as BuildingKind]?.research ?? u?.research);
+  if (own) rows.push({ label: 'Research', value: `Needs ${UPGRADES[own].name} (Air Command line)` });
+  const older = AIR_COMMAND_GATES[kind as UnitKind];
+  if (older) rows.push({ label: 'Research', value: `With Air Command on, needs ${UPGRADES[older].name} first` });
   return rows;
 }
 
@@ -799,8 +835,10 @@ export function BuildButton({
   const head = tab === 'building' ? q[0] : q.slice(0, lineCount(state, 0, tab)).filter(i => i.kind === kind).sort((a, b) => b.progress - a.progress)[0];
   const isHead = !!head && head.kind === kind;
   const progress = isHead ? head.progress / buildTicksFor(state, 0, kind) : 0;
-  // round7:fortification: Point Defence waits for its doctrine as well as its structures.
-  const doctrineLocked = kind === 'pointdefence' && !hasUpgrade(state, 0, 'pointdef');
+  // round7:fortification: Point Defence waits for its doctrine as well as its structures. Air Command
+  // (round 9) made this the general research gate (researchMissing): its kinds and the older bombers.
+  const gate = researchMissing(state, 0, kind);
+  const doctrineLocked = !!gate;
   const open = unlocked(state, 0, kind) && !doctrineLocked;
   // Vehicles carry the loadout's modules in their price (development lines only).
   const cost = tab === 'vehicle' ? queueCostFor(state, 0, kind as UnitKind) : costFor(state, 0, kind);
@@ -852,8 +890,8 @@ export function BuildButton({
   const researchWords = short > 0 ? `${short} more upgrade${short === 1 ? '' : 's'} researched` : null;
   const needsWords = missing.length
     ? `Needs ${missing.map(r => BUILDINGS[r].name).join(', ')}${researchWords ? ` and ${researchWords}` : ''}`
-    : doctrineLocked
-      ? 'Needs Point Defence research'
+    : gate
+      ? `Needs ${UPGRADES[gate].name} research`
       : researchWords
         ? `Needs ${researchWords}`
         : null;

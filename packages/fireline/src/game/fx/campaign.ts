@@ -34,6 +34,8 @@ const LIFE: Partial<Record<Effect['kind'], number>> = {
   reinforce: 30,
   dome: 18,
   paradrop: 38,
+  // Air Command (round 9): the Air strike's mark on the target.
+  airstrike: 40,
 };
 
 /** Particles that start when an effect first appears. */
@@ -261,6 +263,32 @@ export function drawCampaignEffect(ctx: Ctx, e: Effect, age: number, s: GameStat
       ctx.beginPath();
       ctx.arc(x, y, R * Math.min(1, f * 1.6), 0, TAU);
       ctx.stroke();
+      break;
+    }
+    case 'airstrike': {
+      // Air Command: a strike mark closing on the target, with a dashed line back toward the fighters' entry.
+      const r = Math.max(1, e.size) * TILE;
+      const a = (1 - f) * 0.85;
+      ctx.strokeStyle = `rgba(255,170,90,${a})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(x, y, r * (0.55 + 0.45 * (1 - f)), 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 7, y);
+      ctx.lineTo(x + 7, y);
+      ctx.moveTo(x, y - 7);
+      ctx.lineTo(x, y + 7);
+      ctx.stroke();
+      if (e.x2 !== undefined && e.y2 !== undefined) {
+        ctx.setLineDash([4, 6]);
+        ctx.strokeStyle = `rgba(255,170,90,${a * 0.5})`;
+        ctx.beginPath();
+        ctx.moveTo(e.x2 * TILE, e.y2 * TILE);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       break;
     }
     case 'paradrop': {
