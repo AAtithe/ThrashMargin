@@ -100,6 +100,8 @@ import { sections as grandSections } from './drive-grand';
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
 import { sections as erasSections } from './drive-eras';
+// Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
+import { sections as commander9Sections } from './drive-commander9';
 // round6:D. Formations and squads: its import (scripts/drive-formations.ts) goes on the line below.
 import { sections as formationsSections } from './drive-formations';
 // round7:review begin. The after-action review: its sections, from scripts/drive-review.ts.
@@ -2982,6 +2984,8 @@ if (!CAMPAIGN_ONLY) {
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // The era tree (2026-11-29): eras, the economy tree and the paths, from scripts/drive-eras.ts.
     ...erasSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Round 9: the sharper commander, from scripts/drive-commander9.ts.
+    ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
   ];
   // A renamed section would drop out of the list unnoticed and run in the fast tier; say so.
   for (const name of DEEP_SECTIONS) ok(freeplay.some(([n]) => n === name), `the deep-only section "${name}" exists`);

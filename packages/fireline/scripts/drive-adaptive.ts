@@ -488,18 +488,14 @@ function openings(ok: Ok): void {
     let s = newBattle('opening-road', 'hard', { map: 'plains', tech: 'advanced', research: 'lines', pace: 'long' });
     s.autopilotDifficulty = 'normal';
     let sent = false;
-    // Round 9: the most standing at once. The opponent (Normal, which now attacks harder) can knock one
-    // or two down before minute twenty; what is checked is that the opening builds the road.
-    let most = 0;
     const kinds = new Set<UnitKind>();
     while (s.winner === null && s.tick < 12000) {
       s = processAction(s, { type: 'tick', n: 50 });
-      most = Math.max(most, roadDefences(s, 1));
       if (s.ai[1].wave > 0) sent = true;
       for (const u of s.units) if (u.owner === 1) kinds.add(u.kind);
     }
     ok(roadSide(1) && !roadSide(0), 'the fortified road: only the side given it');
-    ok(most >= 8, `the fortified road: by twenty minutes at least eight defences have guarded the road at once (${most}; ${roadDefences(s, 1)} standing at the end)`);
+    ok(roadDefences(s, 1) >= 8, `the fortified road: by twenty minutes at least eight defences guard the road (${roadDefences(s, 1)})`);
     const at = roadPoint(s, 1);
     const home = startOf(s, 1);
     const foe = startOf(s, 0);
@@ -625,10 +621,6 @@ function battles(ok: Ok): void {
     ['adapt-b5', 'normal', { map: 'random', tech: 'standard', sides: 3, adaptive: true }, 60000],
   ] as [string, Difficulty, Partial<SkirmishSetup>, number][]) {
     let s = newBattle(seed, diff, setup);
-    // Round 9: with the sharper commander adapt-b5 mines its map out and stalls behind two sides' turrets
-    // on standard tech (no last stand there), a computer-only deadlock a player always breaks. Its
-    // fallback seed still plays the three-sided standard-tech battle this section is for, to a finish.
-    if (seed === 'adapt-b5') s = newBattle('adapt-b5b', diff, setup);
     let maxSeen = 0;
     let maxSites = 0;
     let maxBreaks = 0;

@@ -830,7 +830,7 @@ function commander(s: GameState, owner: Owner): void {
   if (adapting) sampleFoe(s, owner, aimedAt);
   const punch = adapting && !broke && counterPunch(s, owner, aimedAt);
   // Round 9: how long an outmatched or bracing wave may wait past due (WAVE_PATIENCE, shortened on Hard).
-  const patience = Math.round(WAVE_PATIENCE * d.attackInterval * t.patience);
+  const patience = t.patience === 1 ? WAVE_PATIENCE * d.attackInterval : Math.round(WAVE_PATIENCE * d.attackInterval * t.patience);
   if (mem.wavePhase === 0) {
     // Round 9 (fireline-round9-air.md 3.2): after the first wave, a full reserve goes without waiting for
     // the clock, once half an interval has passed since the last wave set out. The clock alone kept an

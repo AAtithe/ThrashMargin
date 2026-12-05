@@ -223,6 +223,8 @@ export function readStoredSetup(): SkirmishSetup {
       // round7:adaptive begin. On unless the player turned it off.
       adaptive: r.adaptive !== false,
       // round7:adaptive end.
+      // Round 9: the sharper commander. No lobby field; on for every new skirmish.
+      sharpCommander: true,
       // Commander characters and battlefield events (2026-11-28): on unless the player turned them off.
       characters: r.characters !== false,
       events: r.events !== false,

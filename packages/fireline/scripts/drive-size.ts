@@ -95,6 +95,8 @@ const strip = (k: string, v: unknown) =>
             ((k === 'structureUpgrades' || k === 'strategicBuildings') && v === false) ||
             // round7:adaptive: the adaptive commander off is the earlier battle exactly.
             (k === 'adaptive' && v === false) ||
+            // Round 9: the sharper commander off is the earlier battle exactly.
+            (k === 'sharpCommander' && v === false) ||
             // Commander characters and battlefield events (2026-11-28): off is the earlier battle exactly.
             ((k === 'characters' || k === 'events') && v === false) ||
             // High tiers (2026-11-28): off is the earlier battle exactly.
@@ -532,13 +534,11 @@ function researchScaling(ok: Ok): void {
     oq.ai[1].researchFor = 700;
     const mq = migrateState(oq);
     ok(mq?.players[0].research?.progress === 900, `Quick: progress 900 stays 900 (${mq?.players[0].research?.progress})`);
-    // Round 9 (aiAir.ts saveResearch): Normal and Hard save for unpaced research in any skirmish, so a
-    // skirmish save keeps the target whatever the pace.
-    ok(mq?.ai[1].researchFor === 700, 'Quick: a researchFor in the save is kept (a skirmish, round 9)');
+    ok(!!mq && !('researchFor' in mq.ai[1]), 'Quick: a researchFor in the save is dropped (not a paced battle)');
     const oc = JSON.parse(JSON.stringify(lab('size-scale-c2', 'classic', 'long')));
     oc.ai[1].researchFor = 700;
     const mc = migrateState(oc);
-    ok(mc?.ai[1].researchFor === 700, 'Long classic: a researchFor in the save is kept (a skirmish, round 9)');
+    ok(!!mc && !('researchFor' in mc.ai[1]), 'Long classic: a researchFor in the save is dropped');
     for (const bad of [0, -5, 'x', null, Number.NaN]) {
       const ob = JSON.parse(JSON.stringify(t));
       ob.ai[1].researchFor = bad;

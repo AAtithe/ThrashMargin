@@ -3,7 +3,7 @@ import { unpackState } from './pack';
 import { migrateAir } from './air';
 import { productionOn, startProduction } from './production';
 import { migrateNaval } from './naval';
-import { scaledFor } from './aiScale';
+import { scaledFor, sharpOn } from './aiScale';
 import { generateMap, idx } from './map';
 import { generateSkirmishMap, randomMapType } from './maps';
 import { seedFromString } from './rng';
@@ -211,6 +211,8 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // round7:adaptive begin. The adaptive commander: on only when exactly true, else the base's (off for a base without it).
   const adaptive = typeof r.adaptive === 'boolean' ? r.adaptive : (base.adaptive ?? false);
   // round7:adaptive end.
+  // Round 9: the sharper commander, on only when exactly true (absent on an older setup: off).
+  const sharpCommander = r.sharpCommander === true;
   // Advanced production (2026-11-22): on only when exactly true, and only with territory.
   const production = territory && (typeof r.production === 'boolean' ? r.production : (base.production ?? false));
   // Army upkeep (2026-11-27): on only when exactly true, and only with advanced production.
@@ -231,7 +233,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const rank: Rank | null = RANK_IDS.includes(r.rank as Rank) ? (r.rank as Rank) : (base.rank ?? null);
   // The era tree (2026-11-29; eras.ts): on only when exactly true, with advanced tech and development lines.
   const eras = tech === 'advanced' && research === 'lines' && r.eras === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, ...(grand ? { grand } : {}) };
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, sharpCommander, characters, events, highTiers, rank, eras, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -954,8 +956,8 @@ export function migrateState(raw: unknown): GameState | null {
   }
   migrateAir(out);
   // Paced research (round 6): the commander's saving target is kept only in a paced battle, and
-  // (round 9, aiAir.ts saveResearch) in any skirmish, where Normal and Hard save for unpaced research.
-  const paced = pacedResearch(out) || (!out.mission && !out.planet);
+  // (round 9, aiAir.ts saveResearch) with the sharper commander, where Normal and Hard save for unpaced research.
+  const paced = pacedResearch(out) || sharpOn(out);
   out.ai = out.ai.map(m => {
     if (!m || typeof m !== 'object' || !('researchFor' in m)) return m;
     if (paced && Number.isFinite(m.researchFor) && m.researchFor! > 0) return m;
