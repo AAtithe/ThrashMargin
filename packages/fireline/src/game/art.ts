@@ -64,13 +64,6 @@ function circle(ctx: Ctx, x: number, y: number, r: number) {
   ctx.arc(x, y, r, 0, TAU);
 }
 
-function shade(ctx: Ctx, x: number, y: number, w: number, h: number, light: string, dark: string) {
-  const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
-  g.addColorStop(0, light);
-  g.addColorStop(1, dark);
-  return g;
-}
-
 /**
  * A gradient lit from the world's top left, for a frame rotated by `ang`: the world direction
  * (1, 1) seen from inside the rotated frame is that vector rotated by -ang.
@@ -84,20 +77,6 @@ function litGrad(ctx: Ctx, ang: number, r: number, light: string, dark: string) 
   g.addColorStop(0, light);
   g.addColorStop(1, dark);
   return g;
-}
-
-/** A soft shadow under a rotated body: two passes, the outer one fainter. */
-function bodyShadow(ctx: Ctx, ang: number, w: number, h: number, r: number, ox = 3, oy = 4) {
-  ctx.save();
-  ctx.translate(ox, oy);
-  ctx.rotate(ang);
-  ctx.fillStyle = 'rgba(0,0,0,0.14)';
-  rrect(ctx, -w / 2 - 2, -h / 2 - 2, w + 4, h + 4, r + 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  rrect(ctx, -w / 2, -h / 2, w, h, r);
-  ctx.fill();
-  ctx.restore();
 }
 
 /**
@@ -150,44 +129,92 @@ function scorch(ctx: Ctx, x: number, y: number, r: number, a = 0.6) {
   ctx.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-/** A jagged hole in plating, with a bent girder showing through and a lit lip. */
-function brokenPanel(ctx: Ctx, x: number, y: number, r: number, seed: number) {
-  scorch(ctx, x + r * 0.3, y + r * 0.3, r * 2.1, 0.55);
-  // Bent plate around the hole, catching the light on its upper-left lip.
-  ctx.fillStyle = 'rgba(205,200,188,0.45)';
+/**
+ * A hole broken through a roof: shards of tile thrown round it, the dark loft, the rafters and
+ * battens showing through (one of them snapped and charred), the broken edge catching the light.
+ */
+function brokenRoof(ctx: Ctx, x: number, y: number, r: number, seed: number) {
+  scorch(ctx, x + r * 0.3, y + r * 0.3, r * 2.2, 0.5);
+  // Shards scattered round the hole.
+  ctx.fillStyle = 'rgba(110,50,28,0.85)';
   ctx.beginPath();
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * TAU + hash(seed + k) * 0.5;
-    const d = r * (0.55 + hash(seed * 3 + k) * 0.5) + 1.2;
-    const px = x + Math.cos(a) * d - 0.8;
-    const py = y + Math.sin(a) * d - 0.8;
-    if (k) ctx.lineTo(px, py);
-    else ctx.moveTo(px, py);
+  for (let k = 0; k < 9; k++) {
+    const a = hash(seed * 5 + k) * TAU;
+    const d = r * (1.1 + hash(seed * 7 + k) * 0.9);
+    ctx.rect(x + Math.cos(a) * d - 0.7, y + Math.sin(a) * d - 0.5, 1.4, 1);
   }
-  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#2a2622';
+  const outline = () => {
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU + hash(seed + k) * 0.5;
+      const d = r * (0.6 + hash(seed * 3 + k) * 0.45);
+      const px = x + Math.cos(a) * d;
+      const py = y + Math.sin(a) * d;
+      if (k) ctx.lineTo(px, py);
+      else ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+  };
+  outline();
+  ctx.fillStyle = '#1c1612';
+  ctx.fill();
+  // Rafters and battens inside it.
+  ctx.save();
+  outline();
+  ctx.clip();
+  const across = hash(seed * 11) > 0.5;
+  ctx.strokeStyle = BS.timber.light;
+  ctx.lineWidth = Math.max(0.8, r * 0.22);
   ctx.beginPath();
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * TAU + hash(seed + k) * 0.5;
-    const d = r * (0.55 + hash(seed * 3 + k) * 0.5);
-    const px = x + Math.cos(a) * d;
-    const py = y + Math.sin(a) * d;
-    if (k) ctx.lineTo(px, py);
-    else ctx.moveTo(px, py);
+  for (let k = -1; k <= 1; k++) {
+    const o = k * r * 0.7;
+    if (across) {
+      ctx.moveTo(x + o, y - r);
+      ctx.lineTo(x + o, k === 1 ? y - r * 0.1 : y + r);
+    } else {
+      ctx.moveTo(x - r, y + o);
+      ctx.lineTo(k === 1 ? x + r * 0.1 : x + r, y + o);
+    }
   }
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.7;
   ctx.stroke();
-  ctx.strokeStyle = '#7d807a';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = BS.timber.dark;
+  ctx.lineWidth = Math.max(0.4, r * 0.09);
   ctx.beginPath();
-  ctx.moveTo(x - r * 0.7, y - r * 0.2);
-  ctx.lineTo(x + r * 0.1, y + r * 0.15);
-  ctx.lineTo(x + r * 0.6, y - r * 0.35);
+  for (let k = -2; k <= 2; k++) {
+    const o = k * r * 0.42;
+    if (across) {
+      ctx.moveTo(x - r, y + o);
+      ctx.lineTo(x + r * 0.5, y + o);
+    } else {
+      ctx.moveTo(x + o, y - r);
+      ctx.lineTo(x + o, y + r * 0.5);
+    }
+  }
   ctx.stroke();
+  ctx.restore();
+  outline();
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(240,210,180,0.35)';
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.75, Math.PI * 0.9, Math.PI * 1.6);
+  ctx.stroke();
+}
+
+/** Fallen ashlar: a few dressed blocks tumbled at the foot of a wall. */
+function rubble(ctx: Ctx, x: number, y: number, n: number, seed: number) {
+  for (let k = 0; k < n; k++) {
+    const bx = x + (hash(seed + k * 3) - 0.5) * 9;
+    const by = y + (hash(seed + k * 5 + 1) - 0.5) * 6;
+    const s = 1.6 + hash(seed + k * 7) * 1.6;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(bx + 0.6, by + 0.8, s, s * 0.8);
+    ctx.fillStyle = k % 2 ? BS.stone.main : BS.stone.light;
+    ctx.fillRect(bx, by, s, s * 0.8);
+  }
 }
 
 /** Flickering embers in a hole. */
@@ -529,377 +556,6 @@ function drawVehicleCached(ctx: Ctx, kind: VehicleKind, owner: Owner, team: Team
   );
   // A Flame Tank's pilot light, flickering live at the nozzle.
   if (kind === 'flametank') pilotLight(ctx, p.turret, p.t, firing);
-}
-
-function treads(ctx: Ctx, len: number, off: number, w: number, t: number, moving: boolean) {
-  const phase = moving ? frac(t * 4.5) * 3 : 0;
-  for (const side of [-1, 1]) {
-    const y = side * off - w / 2;
-    ctx.fillStyle = '#1b1d1d';
-    rrect(ctx, -len / 2, y, len, w, 1.8);
-    ctx.fill();
-    // Track links.
-    ctx.strokeStyle = '#3d4140';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let i = -len / 2 + 1 + phase; i < len / 2 - 0.5; i += 3) {
-      ctx.moveTo(i, y + 0.6);
-      ctx.lineTo(i, y + w - 0.6);
-    }
-    ctx.stroke();
-    // Road wheels showing through, lit on the upper side.
-    ctx.fillStyle = side < 0 ? '#4a4e4d' : '#353837';
-    for (let i = -len / 2 + 3; i < len / 2 - 1; i += len / 4.2) ctx.fillRect(i, y + w / 2 - 0.7, 1.6, 1.4);
-  }
-}
-
-function barrel(ctx: Ctx, x0: number, len: number, w: number, recoil: number, hot: boolean) {
-  const x = x0 - recoil;
-  ctx.fillStyle = '#262a2b';
-  ctx.fillRect(x, -w / 2, len, w);
-  ctx.fillStyle = 'rgba(255,255,255,0.18)';
-  ctx.fillRect(x, -w / 2, len, w * 0.3);
-  // Bore evacuator band and muzzle brake.
-  ctx.fillStyle = '#1a1c1d';
-  ctx.fillRect(x + len * 0.45, -w / 2 - 0.4, 1.6, w + 0.8);
-  ctx.fillRect(x + len - 2.4, -w / 2 - 0.7, 2.6, w + 1.4);
-  if (hot) {
-    ctx.fillStyle = 'rgba(255,160,70,0.8)';
-    ctx.fillRect(x + len - 0.6, -w / 2 + 0.3, 1, w - 0.6);
-  }
-}
-
-function drawTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 25, 20, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 25, 7.6, 5.4, p.t, p.moving);
-    // Hull with sponsons over the tracks.
-    ctx.fillStyle = litGrad(ctx, p.hull, 11, team.main, team.dark);
-    rrect(ctx, -11, -6.8, 22, 13.6, 2.5);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    // Sloped glacis, lit, and rear engine deck with grille.
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.beginPath();
-    ctx.moveTo(6, -6);
-    ctx.lineTo(10.5, -4.2);
-    ctx.lineTo(10.5, 4.2);
-    ctx.lineTo(6, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(-10, -4.6, 5.4, 9.2);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    for (let i = 0; i < 4; i++) ctx.fillRect(-9.6 + i * 1.3, -4, 0.7, 8);
-    // Panel lines.
-    ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(-4.5, -6.6);
-    ctx.lineTo(-4.5, 6.6);
-    ctx.moveTo(6, -6.6);
-    ctx.lineTo(6, 6.6);
-    ctx.stroke();
-    // Exhaust stacks at the rear corners, headlights at the front.
-    ctx.fillStyle = '#2c2a28';
-    ctx.fillRect(-11.6, -6.2, 2, 2);
-    ctx.fillRect(-11.6, 4.2, 2, 2);
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#c9c2a2';
-    ctx.fillRect(10, -5.6, 1.2, 1.6);
-    ctx.fillRect(10, 4, 1.2, 1.6);
-    hullDamage(ctx, hp, p.t, 22, 13, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-
-  // Turret.
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const recoil = Math.max(0, 2.6 - p.sinceShot * 12);
-    barrel(ctx, 4, 13.5, 3, recoil, firing);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.moveTo(-5, -4);
-    ctx.lineTo(4.4, -4.6);
-    ctx.lineTo(7.4, -1.4);
-    ctx.lineTo(7.4, 2.6);
-    ctx.lineTo(4.4, 6.4);
-    ctx.lineTo(-5, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = litGrad(ctx, p.turret, 7, team.light, team.main);
-    ctx.beginPath();
-    ctx.moveTo(-6.5, -5);
-    ctx.lineTo(3.4, -5.6);
-    ctx.lineTo(6.8, -2);
-    ctx.lineTo(6.8, 2);
-    ctx.lineTo(3.4, 5.6);
-    ctx.lineTo(-6.5, 5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    // Turret bustle (rear stowage box).
-    ctx.fillStyle = team.dark;
-    ctx.fillRect(-8, -3.6, 2, 7.2);
-    // Commander's hatch with a lit rim, loader's hatch, sight.
-    ctx.fillStyle = '#1f2a33';
-    circle(ctx, -2.2, -1.8, 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(-3, 1.6, 3, 2.2);
-    ctx.fillStyle = '#9fd6ff';
-    ctx.fillRect(3.2, -3.6, 1.4, 1.2);
-    emblem(ctx, team, 0.6, 3, 1.5);
-    // Whip antenna, swaying a little when moving.
-    const sway = p.moving ? Math.sin(p.t * 9) * 1.5 : 0.4;
-    ctx.strokeStyle = 'rgba(20,20,20,0.75)';
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(-6, 3.8);
-    ctx.quadraticCurveTo(-10, 5 + sway * 0.5, -13, 6 + sway);
-    ctx.stroke();
-    ctx.restore();
-  }
-}
-
-function drawArtillery(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 23, 18, 3);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 23, 6.8, 4.4, p.t, p.moving);
-    ctx.fillStyle = litGrad(ctx, p.hull, 10, team.main, team.dark);
-    rrect(ctx, -10, -5.2, 20, 10.4, 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    // Driver's cab at the front, ammunition lockers at the back, recoil spade.
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.fillRect(5, -4.4, 4.4, 8.8);
-    ctx.fillStyle = '#9fd6ff';
-    ctx.fillRect(8.2, -3, 1, 6);
-    ctx.fillStyle = '#4a4436';
-    ctx.fillRect(-9, -4.4, 3, 3.6);
-    ctx.fillRect(-9, 0.8, 3, 3.6);
-    ctx.fillStyle = ART.hazard;
-    ctx.fillRect(-11.6, -3, 1.6, 6);
-    ctx.fillStyle = '#222';
-    ctx.fillRect(-11.6, -1.5, 1.6, 0.9);
-    ctx.fillRect(-11.6, 0.6, 1.6, 0.9);
-    hullDamage(ctx, hp, p.t, 20, 10, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const recoil = Math.max(0, 4 - p.sinceShot * 10);
-    // Recuperator cylinders under the long barrel.
-    ctx.fillStyle = '#3b3f40';
-    ctx.fillRect(1 - recoil * 0.4, -2.6, 9, 1.2);
-    ctx.fillRect(1 - recoil * 0.4, 1.4, 9, 1.2);
-    barrel(ctx, 0, 22, 2.8, recoil, firing);
-    // Gun shield and mount.
-    ctx.fillStyle = litGrad(ctx, p.turret, 6, '#8b9295', ART.metalDark);
-    rrect(ctx, -6.5, -5, 10, 10, 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    ctx.fillStyle = team.main;
-    ctx.fillRect(-5.6, -5, 2.6, 10);
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    circle(ctx, -0.5, 0, 1.6);
-    ctx.fill();
-    emblem(ctx, team, -4.3, 0, 1.2);
-    ctx.restore();
-  }
-}
-
-function drawBuggy(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 20, 15, 3, 2.5, 3.5);
-    ctx.save();
-    ctx.rotate(p.hull);
-    const bounce = p.moving ? Math.sin(p.t * 30) * 0.4 : 0;
-    for (const [wx, wy] of [
-      [-5.5, -5.6],
-      [5.2, -5.6],
-      [-5.5, 5.6],
-      [5.2, 5.6],
-    ]) {
-      ctx.fillStyle = '#151616';
-      rrect(ctx, wx - 2.7, wy - 1.7 + bounce, 5.4, 3.4, 1.2);
-      ctx.fill();
-      ctx.fillStyle = '#3a3c3c';
-      const ph = p.moving ? frac(p.t * 6) * 1.8 : 0;
-      ctx.fillRect(wx - 2 + ph, wy - 1.4 + bounce, 0.6, 2.8);
-      ctx.fillRect(wx - 0.2 + ph, wy - 1.4 + bounce, 0.6, 2.8);
-    }
-    // Wedge chassis.
-    ctx.fillStyle = litGrad(ctx, p.hull, 9, team.light, team.dark);
-    ctx.beginPath();
-    ctx.moveTo(-8.5, -4.2);
-    ctx.lineTo(5, -4.6);
-    ctx.lineTo(9.5, -2);
-    ctx.lineTo(9.5, 2);
-    ctx.lineTo(5, 4.6);
-    ctx.lineTo(-8.5, 4.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    // Bonnet panel line, headlights, spare wheel at the back.
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(4.2, -4.2);
-    ctx.lineTo(4.2, 4.2);
-    ctx.stroke();
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#d8d0ae';
-    ctx.fillRect(8.6, -2.2, 1, 1.4);
-    ctx.fillRect(8.6, 0.8, 1, 1.4);
-    ctx.fillStyle = '#1a1b1b';
-    circle(ctx, -8.8, 0, 2.1);
-    ctx.fill();
-    ctx.fillStyle = '#4a4c4c';
-    circle(ctx, -8.8, 0, 0.8);
-    ctx.fill();
-    // Roll cage, driver, and a whip antenna with a pennant.
-    ctx.strokeStyle = '#26292a';
-    ctx.lineWidth = 1.1;
-    ctx.strokeRect(-4.5, -3.2, 7, 6.4);
-    ctx.beginPath();
-    ctx.moveTo(-4.5, -3.2);
-    ctx.lineTo(2.5, 3.2);
-    ctx.stroke();
-    ctx.fillStyle = '#3c4334';
-    circle(ctx, 0.8, 1.6, 1.4);
-    ctx.fill();
-    ctx.fillStyle = team.dark;
-    ctx.fillRect(-7, -3.6, 1.6, 1.6);
-    emblem(ctx, team, 6.4, 0, 1.3);
-    hullDamage(ctx, hp, p.t, 17, 9, layer === 'all' ? 'both' : 'static');
-    const sway = p.moving ? Math.sin(p.t * 11) * 1.4 : 0;
-    ctx.strokeStyle = 'rgba(20,20,20,0.8)';
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(-6.2, -2.8);
-    ctx.quadraticCurveTo(-9, -3.5 + sway * 0.4, -12, -4 + sway);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Pintle machine gun.
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const kick = firing ? Math.sin(p.t * 90) * 0.5 : 0;
-    ctx.fillStyle = '#1c1e1f';
-    ctx.fillRect(-1 + kick, -0.85, 9.5, 1.7);
-    ctx.fillStyle = '#4a4e4f';
-    ctx.fillRect(1.5 + kick, -1.4, 3, 2.8);
-    ctx.fillStyle = '#3a3d3e';
-    circle(ctx, -1.2, 0, 2.4);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-    ctx.lineWidth = 0.5;
-    ctx.stroke();
-    if (firing) {
-      ctx.fillStyle = 'rgba(255,230,140,0.9)';
-      ctx.beginPath();
-      ctx.moveTo(8.6 + kick, -1.4);
-      ctx.lineTo(11.5, 0);
-      ctx.lineTo(8.6 + kick, 1.4);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-}
-
-function drawHauler(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 29, 22, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 28, 8.2, 5.4, p.t, p.moving);
-    // Ore bed: hopper walls, ribs, the load.
-    ctx.fillStyle = litGrad(ctx, p.hull, 10, '#6f777b', ART.metalDark);
-    rrect(ctx, -14, -7.4, 18, 14.8, 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.fillStyle = '#4b4640';
-    ctx.fillRect(-12.4, -5.8, 14.6, 11.6);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    for (let i = 0; i < 4; i++) ctx.fillRect(-11 + i * 3.8, -7.4, 0.9, 1.6);
-    for (let i = 0; i < 4; i++) ctx.fillRect(-11 + i * 3.8, 5.8, 0.9, 1.6);
-    if (p.cargo > 0.01) {
-      const n = Math.ceil(clamp01(p.cargo, 0) * 8);
-      for (let i = 0; i < n; i++) {
-        const cx = -10.2 + (i % 4) * 3.6;
-        const cy = -2.8 + Math.floor(i / 4) * 5.2;
-        ctx.fillStyle = i % 3 === 0 ? ART.oreGlow : i % 2 ? ART.ore : ART.oreDark;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 2.5);
-        ctx.lineTo(cx + 2.1, cy);
-        ctx.lineTo(cx, cy + 2.5);
-        ctx.lineTo(cx - 2.1, cy);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    // Hydraulic rams tipping the bed.
-    ctx.fillStyle = '#9ea5a8';
-    ctx.fillRect(1.4, -6.6, 3.2, 1);
-    ctx.fillRect(1.4, 5.6, 3.2, 1);
-    // Cab.
-    ctx.fillStyle = litGrad(ctx, p.hull, 7, team.light, team.dark);
-    rrect(ctx, 4.4, -7.4, 10, 14.8, 2.5);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(160,220,255,0.8)';
-    ctx.fillRect(10.8, -5.4, 2.2, 10.8);
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.fillRect(11, -5.2, 0.8, 4);
-    ctx.fillStyle = ART.hazard;
-    ctx.fillRect(4.4, -7.4, 1.6, 14.8);
-    ctx.fillStyle = '#222';
-    for (let i = 0; i < 4; i++) ctx.fillRect(4.4, -6.4 + i * 3.8, 1.6, 1.6);
-    // Exhaust stack behind the cab and an amber beacon that turns while it drives.
-    ctx.fillStyle = '#262625';
-    circle(ctx, 6.8, -5.2, 1.3);
-    ctx.fill();
-    const beacon = p.moving ? 0.5 + 0.5 * Math.sin(p.t * 9) : 0.25;
-    ctx.fillStyle = `rgba(255,170,40,${0.35 + 0.65 * beacon})`;
-    circle(ctx, 7.6, 3.6, 1.2);
-    ctx.fill();
-    emblem(ctx, team, 8.2, 0, 1.6);
-    hullDamage(ctx, hp, p.t, 26, 14, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
 }
 
 /**
@@ -1466,165 +1122,6 @@ function drawHeroTrooper(ctx: Ctx, kind: 'spy' | 'commando' | 'engineer', team: 
   }
 }
 
-function drawAce(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 30, 23, 4.5);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 30, 8.6, 6, p.t, p.moving);
-    // Side skirts over the tracks.
-    ctx.fillStyle = '#22262a';
-    ctx.fillRect(-13, -11.2, 24, 1.6);
-    ctx.fillRect(-13, 9.6, 24, 1.6);
-    // Gunmetal hull, team-colour slashes across it, gold trim.
-    ctx.fillStyle = litGrad(ctx, p.hull, 12, '#68707a', '#24282d');
-    rrect(ctx, -13.5, -7.6, 27, 15.2, 3);
-    ctx.fill();
-    ctx.save();
-    rrect(ctx, -13.5, -7.6, 27, 15.2, 3);
-    ctx.clip();
-    ctx.fillStyle = team.main;
-    for (let i = -2; i < 3; i++) {
-      const x = i * 6.5;
-      ctx.beginPath();
-      ctx.moveTo(x - 1, -8);
-      ctx.lineTo(x + 1.6, -8);
-      ctx.lineTo(x - 2.4, 8);
-      ctx.lineTo(x - 5, 8);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-    ctx.strokeStyle = '#d9b04a';
-    ctx.lineWidth = 0.8;
-    rrect(ctx, -12.6, -6.7, 25.2, 13.4, 2.4);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 1;
-    rrect(ctx, -13.5, -7.6, 27, 15.2, 3);
-    ctx.stroke();
-    // Wedge glacis, lit.
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.beginPath();
-    ctx.moveTo(8, -7.2);
-    ctx.lineTo(13.2, -3.6);
-    ctx.lineTo(13.2, 3.6);
-    ctx.lineTo(8, 7.2);
-    ctx.closePath();
-    ctx.fill();
-    // Engine deck with twin grilles, exhausts, headlights.
-    ctx.fillStyle = 'rgba(0,0,0,0.38)';
-    ctx.fillRect(-12.6, -5.4, 5.6, 4.4);
-    ctx.fillRect(-12.6, 1, 5.6, 4.4);
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    for (let i = 0; i < 4; i++) {
-      ctx.fillRect(-12.2 + i * 1.3, -5, 0.6, 3.6);
-      ctx.fillRect(-12.2 + i * 1.3, 1.4, 0.6, 3.6);
-    }
-    ctx.fillStyle = '#2c2a28';
-    ctx.fillRect(-14.2, -7, 2.2, 2.2);
-    ctx.fillRect(-14.2, 4.8, 2.2, 2.2);
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#c9c2a2';
-    ctx.fillRect(12.6, -6.4, 1.3, 1.8);
-    ctx.fillRect(12.6, 4.6, 1.3, 1.8);
-    hullDamage(ctx, hp, p.t, 27, 15, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const recoil = Math.max(0, 2.8 - p.sinceShot * 12);
-    // Twin long barrels, firing together.
-    for (const off of [-2, 2]) {
-      ctx.save();
-      ctx.translate(0, off);
-      barrel(ctx, 5, 16, 2.4, recoil, firing);
-      ctx.restore();
-    }
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    ctx.beginPath();
-    ctx.moveTo(-6.5, -5);
-    ctx.lineTo(5, -5.6);
-    ctx.lineTo(9.6, -1.4);
-    ctx.lineTo(9.6, 3.2);
-    ctx.lineTo(5, 7.6);
-    ctx.lineTo(-6.5, 7);
-    ctx.closePath();
-    ctx.fill();
-    // A long angular turret in gunmetal, a team chevron pointing forward.
-    ctx.fillStyle = litGrad(ctx, p.turret, 8, '#8a939c', '#30353b');
-    ctx.beginPath();
-    ctx.moveTo(-8.5, -6);
-    ctx.lineTo(4, -6.8);
-    ctx.lineTo(8.8, -2.6);
-    ctx.lineTo(8.8, 2.6);
-    ctx.lineTo(4, 6.8);
-    ctx.lineTo(-8.5, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.fillStyle = team.main;
-    ctx.beginPath();
-    ctx.moveTo(-1, -6.4);
-    ctx.lineTo(4.5, 0);
-    ctx.lineTo(-1, 6.4);
-    ctx.lineTo(-3.6, 6.2);
-    ctx.lineTo(1.6, 0);
-    ctx.lineTo(-3.6, -6.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#1f2327';
-    ctx.fillRect(-10, -4.4, 2, 8.8);
-    // Commander's cupola with a gold ring; the spade on the bustle.
-    ctx.fillStyle = '#1f2a33';
-    circle(ctx, -4.6, -2.4, 2.1);
-    ctx.fill();
-    ctx.strokeStyle = '#d9b04a';
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
-    ctx.save();
-    ctx.translate(-5, 3);
-    ctx.rotate(Math.PI / 2);
-    spadePath(ctx, 0, 0, 1.9);
-    ctx.fillStyle = GOLD;
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = '#9fd6ff';
-    ctx.fillRect(4.2, -4.4, 1.4, 1.2);
-    // The commander's pennant on a short mast, streaming behind.
-    const flap = Math.sin(p.t * (p.moving ? 14 : 4)) * (p.moving ? 1.2 : 0.5);
-    ctx.strokeStyle = '#1a1a1a';
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.moveTo(-7.4, -4.6);
-    ctx.lineTo(-7.4, -5.8);
-    ctx.stroke();
-    ctx.fillStyle = team.main;
-    ctx.beginPath();
-    ctx.moveTo(-7.4, -5.8);
-    ctx.quadraticCurveTo(-11, -6.8 + flap, -15, -6.2 + flap * 1.4);
-    ctx.lineTo(-7.4, -3.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-    // Whip antenna.
-    const sway = p.moving ? Math.sin(p.t * 9) * 1.5 : 0.4;
-    ctx.strokeStyle = 'rgba(20,20,20,0.75)';
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(-7.5, 4.6);
-    ctx.quadraticCurveTo(-11.5, 6 + sway * 0.5, -15, 7 + sway);
-    ctx.stroke();
-    ctx.restore();
-  }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Structures
 
@@ -1659,276 +1156,159 @@ export function drawBuilding(ctx: Ctx, kind: BuildingKind, owner: Owner, x: numb
   baseAlpha = ctx.globalAlpha;
   ctx.save();
   ctx.translate(x, y);
-  if (pose.rise < 1) {
-    // Rising out of the ground behind scaffolding.
+  const rising = pose.rise < 1;
+  if (rising) {
+    // Rising out of its footing behind timber scaffolding.
+    riseFooting(ctx, w, h);
+    ctx.save();
     ctx.beginPath();
     ctx.rect(-4, h - (h + 8) * pose.rise, w + 8, (h + 8) * pose.rise + 4);
     ctx.clip();
   }
-  // Ground shadow, cast down and to the right, with a soft outer edge.
-  if (kind !== 'turret' && kind !== 'rocketturret' && kind !== 'wall' && kind !== 'flakcannon') {
-    ctx.fillStyle = 'rgba(0,0,0,0.14)';
-    rrect(ctx, 4, 5, w + 2, h + 2, 6);
-    ctx.fill();
-    ctx.fillStyle = ART.shadow;
-    rrect(ctx, 5, 6, w - 2, h - 2, 4);
-    ctx.fill();
-  }
   const seed = (Math.round(x) * 7 + Math.round(y) * 13 + kind.charCodeAt(0) * 31) | 0;
-  switch (kind) {
-    case 'hq':
-      drawHq(ctx, w, h, team, pose);
-      break;
-    case 'power':
-      drawPower(ctx, w, h, team, pose);
-      break;
-    case 'refinery':
-      drawRefinery(ctx, w, h, team, pose);
-      break;
-    case 'barracks':
-      drawBarracks(ctx, w, h, team, pose);
-      break;
-    case 'factory':
-      drawFactory(ctx, w, h, team, pose);
-      break;
-    case 'turret':
-      drawTurret(ctx, w, h, team, pose);
-      break;
-    case 'uplink':
-      drawUplink(ctx, w, h, team, pose);
-      break;
-    case 'techcentre':
-      drawTechCentre(ctx, w, h, team, pose);
-      break;
-    case 'repairbay':
-      drawRepairBay(ctx, w, h, team, pose);
-      break;
-    case 'wall':
-      drawWall(ctx, team, pose);
-      break;
-    case 'rocketturret':
-      drawRocketTurret(ctx, w, h, team, pose);
-      break;
-    case 'strikecommand':
-      drawStrikeCommand(ctx, w, h, team, pose);
-      break;
-    case 'helipad':
-      drawHelipad(ctx, w, h, team, pose);
-      break;
-    case 'shipyard':
-      drawShipyard(ctx, w, h, team, pose);
-      break;
-    case 'flakcannon':
-      drawFlakCannon(ctx, w, h, team, pose);
-      break;
-    case 'researchlab':
-      drawResearchLab(ctx, w, h, team, pose);
-      break;
-    // round5:C begin. Engineering vehicles (fireline-round5-design.md): its structures' cases, appended here.
-    case 'fieldyard':
-      drawFieldYard(ctx, w, h, team, pose);
-      break;
-    // round5:C end.
-    // round5:D begin. Tier three (fireline-round5-design.md): its structures' cases, appended here.
-    case 'protoworks':
-      drawProtoWorks(ctx, w, h, team, pose);
-      break;
-    case 'fortress':
-      drawFortress(ctx, w, h, team, pose);
-      break;
-    // High tiers (2026-11-28).
-    case 'battlecommand':
-      drawBattleCommand(ctx, w, h, team, pose);
-      break;
-    case 'reactor':
-      drawReactor(ctx, w, h, team, pose);
-      break;
-    // round5:D end.
-    // round6:A begin. Two armies: its structures' cases, if any, appended here.
-    // round6:A end.
-    // round6:B begin. Heroes in free play: its structures' cases (the Command Academy), appended here.
-    case 'academy':
-      drawAcademy(ctx, w, h, team, pose);
-      break;
-    // round6:B end.
-    // round6:C begin. Generals: its structures' cases, if any, appended here.
-    // round6:C end.
-    // Industry (2026-11-21).
-    case 'fuelwell':
-      drawFuelWell(ctx, w, h, team, pose);
-      break;
-    case 'foundry':
-      drawFoundry(ctx, w, h, team, pose);
-      break;
-    // Supply lines (2026-11-21).
-    case 'depot':
-      drawDepot(ctx, w, h, team, pose);
-      break;
-    // Territory and workforce (2026-11-21).
-    case 'watchtower':
-      drawWatchtower(ctx, w, h, team, pose);
-      break;
-    case 'quarters':
-      drawQuarters(ctx, w, h, team, pose);
-      break;
-    // round7:fortification begin. The Point Defence emplacement.
-    case 'pointdefence':
-      drawPointDefence(ctx, w, h, team, pose);
-      break;
-    // round7:fortification end.
-    // round7:structures begin. Strategic structures.
-    case 'bunker':
-      drawBunker(ctx, w, h, team, pose);
-      break;
-    case 'supplycache':
-      drawSupplyCache(ctx, w, h, team, pose);
-      break;
-    case 'intelcentre':
-      drawIntelCentre(ctx, w, h, team, pose);
-      break;
-    case 'decoy':
-      drawDecoy(ctx, w, h, team, pose);
-      break;
-    // round7:structures end.
-    // Advanced production (2026-11-22).
-    case 'farm':
-      drawFarm(ctx, w, h, team, pose);
-      break;
-    case 'munitions':
-      drawMunitions(ctx, w, h, team, pose);
-      break;
-    case 'trainingcentre':
-      drawTrainingCentre(ctx, w, h, team, pose);
-      break;
-    // Air Command (round 9): the end of this file.
-    case 'airfield':
-      drawAirfield(ctx, w, h, team, pose);
-      break;
-    case 'radarstation':
-      drawRadarStation(ctx, w, h, team, pose);
-      break;
-    case 'samsite':
-      drawSamSite(ctx, w, h, team, pose);
-      break;
+  const fn = STRUCTURES[kind];
+  // The static part is stamped from the structure cache; what moves is drawn live over it.
+  if (structureCache) {
+    structureSprite(ctx, structureKey(kind, owner, pose), w, h, g => {
+      groundShadow(g, kind, w, h);
+      fn(g, w, h, team, staticPose(kind, pose), ST);
+    });
+    fn(ctx, w, h, team, pose, LV);
+  } else {
+    groundShadow(ctx, kind, w, h);
+    fn(ctx, w, h, team, pose, ST | LV);
   }
   if (kind !== 'wall') buildingDamage(ctx, w, h, clamp01(pose.hp, 1), pose.t, seed);
-  if (pose.rise < 1) {
-    ctx.strokeStyle = 'rgba(230,190,60,0.85)';
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i <= w; i += 8) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, h);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(230,190,60,0.6)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let j = 8; j < h; j += 16) {
-      ctx.moveTo(0, j);
-      ctx.lineTo(w, j);
-    }
-    ctx.stroke();
+  if (rising) {
+    ctx.restore();
+    riseScaffold(ctx, w, h, pose.rise, pose.t);
   }
   ctx.restore();
   ctx.globalAlpha = baseAlpha;
 }
 
 /**
- * Damage on a structure: scorch first, then broken panels with sparks, then cracks, a gaping hole
- * and embers. Positions come from a hash of where the structure stands, so each one breaks its own
- * way but the same way every frame.
+ * Damage on a structure: scorched stone first, then tiles broken through to the rafters with
+ * sparks, then cracks through the masonry, a gaping hole burning and ashlar fallen at the plinth.
+ * Positions come from a hash of where the structure stands, so each one breaks its own way but
+ * the same way every frame.
  */
 function buildingDamage(ctx: Ctx, w: number, h: number, hp: number, t: number, seed: number) {
   if (hp >= 0.75) return;
   const small = w <= TILE;
   const r = (k: number) => hash(seed * 97 + k);
   const m = small ? 6 : 10;
-  const n = hp < 0.25 ? 5 : hp < 0.5 ? 3 : 2;
-  for (let i = 0; i < n; i++) scorch(ctx, m + r(i) * (w - m * 2), m + r(i + 20) * (h - m * 2), (small ? 5 : 8) + r(i + 40) * (small ? 3 : 8));
+  const n = hp < 0.25 ? 4 : hp < 0.5 ? 3 : 2;
+  for (let i = 0; i < n; i++) scorch(ctx, m + r(i) * (w - m * 2), m + r(i + 20) * (h - m * 2), (small ? 5 : 8) + r(i + 40) * (small ? 3 : 7), 0.5);
   if (hp < 0.5) {
     const holes = small ? 1 : hp < 0.25 ? 3 : 2;
     for (let i = 0; i < holes; i++) {
       const hx = m + r(i + 60) * (w - m * 2);
       const hy = m + r(i + 80) * (h - m * 2);
-      brokenPanel(ctx, hx, hy, small ? 3 : 3.5 + r(i + 90) * 2.5, seed + i * 11);
+      brokenRoof(ctx, hx, hy, small ? 3 : 3.5 + r(i + 90) * 2.5, seed + i * 11);
       sparks(ctx, hx, hy - 1, t, small ? 2 : 3, seed + i);
     }
   }
   if (hp < 0.25) {
-    // Cracks running across the roof.
+    // Cracks through the masonry, stepping along the joints.
     ctx.strokeStyle = 'rgba(15,12,10,0.7)';
-    ctx.lineWidth = 0.9;
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
     for (let c = 0; c < (small ? 1 : 3); c++) {
       let cx = r(c + 100) * w;
       let cy = r(c + 110) * h;
       ctx.moveTo(cx, cy);
-      for (let k = 0; k < 4; k++) {
-        cx += (r(c * 7 + k + 120) - 0.5) * (small ? 10 : 22);
-        cy += (r(c * 7 + k + 140) - 0.5) * (small ? 10 : 22);
+      for (let k = 0; k < 5; k++) {
+        if (k % 2) cx += (r(c * 7 + k + 120) - 0.5) * (small ? 9 : 18);
+        else cy += (r(c * 7 + k + 140) - 0.5) * (small ? 9 : 18);
         ctx.lineTo(Math.max(2, Math.min(w - 2, cx)), Math.max(2, Math.min(h - 2, cy)));
       }
     }
     ctx.stroke();
     const bx = m + r(160) * (w - m * 2);
     const by = m + r(170) * (h - m * 2);
-    brokenPanel(ctx, bx, by, small ? 4 : 7, seed + 77);
+    brokenRoof(ctx, bx, by, small ? 4 : 7, seed + 77);
     embers(ctx, bx, by, small ? 5 : 9, t, seed);
     sparks(ctx, bx, by - 2, t + 0.3, 5, seed + 5);
+    rubble(ctx, 4 + r(180) * (w - 8), h - 4, small ? 3 : 5, seed + 3);
+    if (!small) rubble(ctx, w - 4, 6 + r(190) * (h - 12), 4, seed + 9);
   }
 }
 
-function slab(ctx: Ctx, w: number, h: number, inset = 2) {
-  ctx.fillStyle = shade(ctx, 0, 0, w, h, ART.concreteLight, ART.concreteDark);
-  rrect(ctx, inset, inset, w - inset * 2, h - inset * 2, 3);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  // Lit top and left lip.
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-  ctx.beginPath();
-  ctx.moveTo(inset + 1.5, h - inset - 3);
-  ctx.lineTo(inset + 1.5, inset + 1.5);
-  ctx.lineTo(w - inset - 3, inset + 1.5);
-  ctx.stroke();
-  // Expansion joints and a bolt at each corner.
-  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-  ctx.beginPath();
-  for (let i = TILE; i < w; i += TILE) {
-    ctx.moveTo(i, inset);
-    ctx.lineTo(i, h - inset);
-  }
-  for (let j = TILE; j < h; j += TILE) {
-    ctx.moveTo(inset, j);
-    ctx.lineTo(w - inset, j);
-  }
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  for (const [bx, by] of [
-    [inset + 3, inset + 3],
-    [w - inset - 4, inset + 3],
-    [inset + 3, h - inset - 4],
-    [w - inset - 4, h - inset - 4],
-  ])
-    ctx.fillRect(bx, by, 1.4, 1.4);
+/**
+ * A structure rising: the footing laid round the whole plot first, then (drawn over the part
+ * already up) the timber scaffold walkway round its edge with its poles, and along the rising
+ * front the course of ashlar being set, a gin pole lifting the next block.
+ */
+function riseFooting(ctx: Ctx, w: number, h: number) {
+  ctx.fillStyle = 'rgba(78,60,39,0.55)';
+  ctx.fillRect(2, 2, w - 4, h - 4);
+  ctx.strokeStyle = BS.stone.main;
+  ctx.lineWidth = 2.4;
+  ctx.strokeRect(3.2, 3.2, w - 6.4, h - 6.4);
+  ctx.strokeStyle = BS.joint;
+  ctx.lineWidth = 2.6;
+  ctx.setLineDash([0.5, 4.5]);
+  ctx.strokeRect(3.2, 3.2, w - 6.4, h - 6.4);
+  ctx.setLineDash([]);
 }
 
-function block(ctx: Ctx, x: number, y: number, w: number, h: number, top: string | CanvasGradient, side: string, depth = 4) {
-  ctx.fillStyle = side;
-  ctx.fillRect(x, y + depth, w, h);
-  ctx.fillStyle = top;
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h + depth - 1);
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.beginPath();
-  ctx.moveTo(x + 1.5, y + h - 1);
-  ctx.lineTo(x + 1.5, y + 1.5);
-  ctx.lineTo(x + w - 1.5, y + 1.5);
-  ctx.stroke();
+function riseScaffold(ctx: Ctx, w: number, h: number, rise: number, t: number) {
+  const front = h - (h + 8) * rise;
+  // The walkway: planks round the edge, poles at its corners and every 8 px.
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(0.6, 0.6, w, 3.6);
+  ctx.fillStyle = BS.timber.light;
+  ctx.fillRect(-1, -1, w + 2, 3.4);
+  ctx.fillRect(-1, h - 2.4, w + 2, 3.4);
+  ctx.fillRect(-1, -1, 3.4, h + 2);
+  ctx.fillRect(w - 2.4, -1, 3.4, h + 2);
+  if (lod(ctx) >= 1.25) {
+    ctx.strokeStyle = 'rgba(40,26,14,0.5)';
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    for (let i = 3; i < w; i += 3) {
+      ctx.moveTo(i, -1);
+      ctx.lineTo(i, 2.4);
+      ctx.moveTo(i, h - 2.4);
+      ctx.lineTo(i, h + 1);
+    }
+    for (let j = 3; j < h; j += 3) {
+      ctx.moveTo(-1, j);
+      ctx.lineTo(2.4, j);
+      ctx.moveTo(w - 2.4, j);
+      ctx.lineTo(w + 1, j);
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle = BS.timber.dark;
+  for (let i = 0; i <= w; i += 8) {
+    ctx.fillRect(i - 0.8, -1.6, 1.6, 1.6);
+    ctx.fillRect(i - 0.8, h, 1.6, 1.6);
+  }
+  for (let j = 8; j < h; j += 8) {
+    ctx.fillRect(-1.6, j - 0.8, 1.6, 1.6);
+    ctx.fillRect(w, j - 0.8, 1.6, 1.6);
+  }
+  // The course being set along the rising front.
+  if (front > 2 && front < h - 1) {
+    for (let x = 2.4, k = 0; x < w - 2.4; x += 4.2, k++) {
+      ctx.fillStyle = k % 2 ? BS.stone.main : BS.stone.light;
+      ctx.fillRect(x, front - 1.4, 4, 2.8);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(2.4, front + 1.4, w - 4.8, 0.7);
+    // The gin pole's block swinging on its rope.
+    const gx = w * 0.5 + Math.sin(t * 1.4) * w * 0.25;
+    ctx.strokeStyle = 'rgba(30,22,14,0.7)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, -1);
+    ctx.lineTo(gx, front - 4);
+    ctx.stroke();
+    ctx.fillStyle = BS.quoin;
+    ctx.fillRect(gx - 2, front - 6, 4, 2.6);
+  }
 }
 
 /** A status lamp with a soft glow while lit. `rate` is how fast it pulses; `blink` makes it on/off. */
@@ -1962,355 +1342,11 @@ function puffs(ctx: Ctx, x: number, y: number, t: number, strength: number, rgb 
   }
 }
 
-function stack(ctx: Ctx, x: number, y: number, r: number) {
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  circle(ctx, x + 2, y + 3, r);
-  ctx.fill();
-  ctx.fillStyle = '#6a6e6b';
-  circle(ctx, x, y, r);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.arc(x, y, r - 0.5, Math.PI, Math.PI * 1.6);
-  ctx.stroke();
-  ctx.fillStyle = '#1b1c1b';
-  circle(ctx, x, y, r * 0.55);
-  ctx.fill();
-}
-
 function hazardStripe(ctx: Ctx, x: number, y: number, w: number, h: number, step = 4) {
   for (let i = 0; i * step < w; i++) {
     ctx.fillStyle = i % 2 ? ART.hazard : '#222';
     ctx.fillRect(x + i * step, y, Math.min(step, w - i * step), h);
   }
-}
-
-function drawHq(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  // Helipad with landing lights chasing round it.
-  ctx.fillStyle = '#3a3e3c';
-  circle(ctx, w - 22, h - 22, 15);
-  ctx.fill();
-  ctx.strokeStyle = ART.hazard;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 1;
-  circle(ctx, w - 22, h - 22, 11);
-  ctx.stroke();
-  ctx.fillStyle = '#e8e8e0';
-  ctx.fillRect(w - 27, h - 28, 2.4, 12);
-  ctx.fillRect(w - 19.4, h - 28, 2.4, 12);
-  ctx.fillRect(w - 25, h - 23.2, 6, 2.4);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU;
-    const lit = on && Math.floor(frac(p.t * 0.8) * 6) === i;
-    ctx.fillStyle = lit ? '#b8ff9a' : 'rgba(120,180,110,0.45)';
-    circle(ctx, w - 22 + Math.cos(a) * 13, h - 22 + Math.sin(a) * 13, lit ? 1.6 : 1);
-    ctx.fill();
-  }
-  // Annex with door and an exhaust vent.
-  block(ctx, 64, 10, 24, 24, '#9aa09c', '#5f6562', 5);
-  ctx.fillStyle = '#2d3130';
-  ctx.fillRect(70, 33, 9, 6);
-  ctx.fillStyle = on ? 'rgba(255,220,140,0.85)' : 'rgba(120,110,80,0.6)';
-  ctx.fillRect(71.5, 34, 6, 1.2);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  for (let i = 0; i < 4; i++) ctx.fillRect(67, 14 + i * 3, 10, 1.2);
-  stack(ctx, 82, 16, 3);
-  puffs(ctx, 82, 14, p.t, on ? 0.6 : 0.25);
-  // Main command block.
-  block(ctx, 10, 10, 50, 38, shade(ctx, 10, 10, 50, 38, team.light, team.main), team.dark, 6);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fillRect(14, 14, 42, 7);
-  for (let i = 0; i < 5; i++) {
-    const flick = on ? 0.65 + 0.35 * (hash(i * 13 + Math.floor(p.t * 0.7)) > 0.25 ? 1 : 0.3) : 0.25;
-    ctx.fillStyle = `rgba(170,230,255,${flick})`;
-    ctx.fillRect(16 + i * 8, 15.5, 5, 4);
-  }
-  // Roof plant: two fans spinning, a hatch, the team mark.
-  for (const fx of [18, 30]) {
-    ctx.fillStyle = '#5b605d';
-    ctx.fillRect(fx - 5, 26, 10, 10);
-    ctx.fillStyle = '#2a2d2c';
-    circle(ctx, fx, 31, 3.8);
-    ctx.fill();
-    ctx.strokeStyle = '#8a908c';
-    ctx.lineWidth = 1;
-    const a = on ? p.t * 7 : 0.3;
-    ctx.beginPath();
-    ctx.moveTo(fx + Math.cos(a) * 3.2, 31 + Math.sin(a) * 3.2);
-    ctx.lineTo(fx - Math.cos(a) * 3.2, 31 - Math.sin(a) * 3.2);
-    ctx.moveTo(fx + Math.cos(a + 1.57) * 3.2, 31 + Math.sin(a + 1.57) * 3.2);
-    ctx.lineTo(fx - Math.cos(a + 1.57) * 3.2, 31 - Math.sin(a + 1.57) * 3.2);
-    ctx.stroke();
-  }
-  ctx.fillStyle = team.dark;
-  ctx.fillRect(38, 39, 9, 6);
-  emblem(ctx, team, 50, 40, 4);
-  // Antenna mast with crossbar and stays, red beacon on top.
-  ctx.strokeStyle = 'rgba(30,32,34,0.5)';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(50, 6);
-  ctx.lineTo(43, 28);
-  ctx.moveTo(50, 6);
-  ctx.lineTo(57, 28);
-  ctx.stroke();
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(50, 28);
-  ctx.lineTo(50, 4);
-  ctx.moveTo(46, 11);
-  ctx.lineTo(54, 11);
-  ctx.stroke();
-  lamp(ctx, 50, 4, on, '#ff4a3a', p.t, 4, true);
-  // Supply crates.
-  for (const [cx, cy] of [
-    [42, 58],
-    [50, 58],
-    [46, 52],
-  ]) {
-    ctx.fillStyle = '#7d6a45';
-    ctx.fillRect(cx, cy, 7, 6);
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 0.7;
-    ctx.strokeRect(cx + 0.5, cy + 0.5, 6, 5);
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + 7, cy + 6);
-    ctx.stroke();
-  }
-  // Crane: a lattice boom slewing slowly, with a hook on a cable.
-  ctx.save();
-  ctx.translate(22, 70);
-  ctx.rotate(Math.sin(p.t * 0.4) * 0.6 - 0.6);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fillRect(1, 2, 34, 4);
-  ctx.strokeStyle = ART.hazard;
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(0, -2);
-  ctx.lineTo(34, -1.2);
-  ctx.moveTo(0, 2);
-  ctx.lineTo(34, 1.2);
-  for (let i = 0; i < 34; i += 4) {
-    ctx.moveTo(i, -2 + i * 0.024);
-    ctx.lineTo(i + 4, 2 - (i + 4) * 0.024);
-  }
-  ctx.stroke();
-  ctx.fillStyle = '#2c3032';
-  ctx.fillRect(-5, -5, 10, 10);
-  ctx.fillStyle = ART.hazard;
-  ctx.fillRect(-5, -5, 10, 2);
-  ctx.fillStyle = '#222';
-  ctx.fillRect(28, 2.5, 3, 3);
-  ctx.restore();
-}
-
-function drawPower(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  // Conduit between the two cores.
-  ctx.strokeStyle = '#3a3f3d';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(26, 26);
-  ctx.lineTo(38, 37);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(26, 25);
-  ctx.lineTo(38, 36);
-  ctx.stroke();
-  // Transformer: a box with three insulators and an arc flickering between them.
-  block(ctx, 38, 6, 20, 12, '#7f8582', '#545a57', 3);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(38, 6, 20, 3);
-  for (let i = 0; i < 3; i++) {
-    ctx.fillStyle = '#c9c2a8';
-    circle(ctx, 42 + i * 6, 13, 1.6);
-    ctx.fill();
-    ctx.fillStyle = '#6b6450';
-    circle(ctx, 42 + i * 6, 13, 0.7);
-    ctx.fill();
-  }
-  if (on && frac(p.t * 1.7) < 0.12) {
-    ctx.strokeStyle = 'rgba(190,230,255,0.9)';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(42, 13);
-    ctx.lineTo(45, 11.5);
-    ctx.lineTo(48, 13);
-    ctx.lineTo(51, 11.8);
-    ctx.lineTo(54, 13);
-    ctx.stroke();
-  }
-  // Control hut with a lit window and a beacon.
-  block(ctx, 6, 42, 18, 14, team.main, team.dark, 3);
-  ctx.fillStyle = on ? 'rgba(255,225,150,0.9)' : 'rgba(110,100,80,0.7)';
-  ctx.fillRect(9, 47, 5, 3);
-  ctx.fillRect(16, 47, 5, 3);
-  lamp(ctx, 21, 44.5, on, '#ffb43a', p.t, 5, true);
-  hazardStripe(ctx, 26, 56, 14, 3);
-  // The two cores. Glow pulses when powered and drops to a guttering ember when short.
-  for (const [cx, cy, s] of [
-    [19, 20, 0],
-    [44, 42, 1.7],
-  ]) {
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    circle(ctx, cx + 3, cy + 4, 12);
-    ctx.fill();
-    const g = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 12);
-    g.addColorStop(0, '#d5d8d2');
-    g.addColorStop(1, '#717773');
-    ctx.fillStyle = g;
-    circle(ctx, cx, cy, 11.5);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    // Ribs round the rim.
-    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
-    ctx.beginPath();
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * TAU;
-      ctx.moveTo(cx + Math.cos(a) * 7.5, cy + Math.sin(a) * 7.5);
-      ctx.lineTo(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11);
-    }
-    ctx.stroke();
-    ctx.fillStyle = '#242827';
-    circle(ctx, cx, cy, 7);
-    ctx.fill();
-    const glow = on ? 0.6 + 0.25 * Math.sin(p.t * 3 + s * 2) : 0.14 + (frac(p.t * 3.1 + s) < 0.08 ? 0.25 : 0);
-    const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, 6.5);
-    cg.addColorStop(0, `rgba(255,236,170,${glow})`);
-    cg.addColorStop(0.55, `rgba(255,180,60,${glow * 0.8})`);
-    cg.addColorStop(1, 'rgba(255,140,40,0)');
-    ctx.fillStyle = cg;
-    circle(ctx, cx, cy, 6.5);
-    ctx.fill();
-    puffs(ctx, cx, cy - 2, p.t + s, on ? 0.55 : 0.12, '235,235,230');
-  }
-}
-
-function drawRefinery(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  const work = !!p.working;
-  // Conveyor from the shed down to the dock, rollers running while it unloads.
-  ctx.fillStyle = '#232625';
-  ctx.fillRect(41, 40, 14, 24);
-  ctx.fillStyle = '#5a5f5c';
-  ctx.fillRect(40, 40, 1.6, 24);
-  ctx.fillRect(54.4, 40, 1.6, 24);
-  const belt = work ? frac(p.t * 1.6) * 4 : 0;
-  ctx.fillStyle = '#3e4341';
-  for (let j = 40 + belt; j < 64; j += 4) ctx.fillRect(42, j, 12, 1.2);
-  if (work) {
-    for (let k = 0; k < 3; k++) {
-      const oy = 40 + frac(p.t * 0.4 + k / 3) * 22;
-      ctx.fillStyle = k % 2 ? ART.ore : ART.oreGlow;
-      ctx.beginPath();
-      ctx.moveTo(48, oy - 2);
-      ctx.lineTo(50, oy);
-      ctx.lineTo(48, oy + 2);
-      ctx.lineTo(46, oy);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  // Processing shed with skylights and a team band.
-  block(ctx, 6, 8, 50, 30, '#9aa09c', '#5f6562', 6);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(6, 8, 50, 7);
-  emblem(ctx, team, 12, 11.5, 2.6);
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  for (let i = 0; i < 5; i++) ctx.fillRect(10 + i * 9, 19, 5, 15);
-  ctx.fillStyle = work ? 'rgba(255,200,90,0.55)' : 'rgba(140,200,230,0.35)';
-  for (let i = 0; i < 5; i++) ctx.fillRect(11 + i * 9, 20, 3, 4);
-  // Chimney.
-  stack(ctx, 62, 12, 3.6);
-  puffs(ctx, 62, 10, p.t, work ? 0.9 : on ? 0.35 : 0.15);
-  // Silo with ladder, rim and the ore glow at its mouth.
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  circle(ctx, 79, 30, 15);
-  ctx.fill();
-  const g = ctx.createRadialGradient(71, 20, 2, 76, 26, 16);
-  g.addColorStop(0, '#dcd7be');
-  g.addColorStop(1, '#878269');
-  ctx.fillStyle = g;
-  circle(ctx, 76, 26, 15);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-  circle(ctx, 76, 26, 10.5);
-  ctx.stroke();
-  ctx.strokeStyle = '#4f4c3e';
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  ctx.moveTo(88, 20);
-  ctx.lineTo(88, 34);
-  ctx.moveTo(90, 20);
-  ctx.lineTo(90, 34);
-  for (let j = 21; j < 34; j += 2.5) {
-    ctx.moveTo(88, j);
-    ctx.lineTo(90, j);
-  }
-  ctx.stroke();
-  ctx.fillStyle = '#3b3a30';
-  circle(ctx, 76, 26, 6);
-  ctx.fill();
-  alpha(ctx, (work ? 0.85 : 0.6) + 0.15 * Math.sin(p.t * (work ? 6 : 2)));
-  ctx.fillStyle = ART.ore;
-  circle(ctx, 76, 26, 4.6);
-  ctx.fill();
-  ctx.fillStyle = ART.oreGlow;
-  circle(ctx, 75, 25, 1.8);
-  ctx.fill();
-  alpha(ctx, 1);
-  lamp(ctx, 66, 40, on, work ? '#ffb43a' : '#7dff8a', p.t, 6, work);
-  // Dock arm: a boom from the shed that swings out over the pad and dips while unloading.
-  ctx.save();
-  ctx.translate(30, 46);
-  const reach = work ? 0.95 + 0.06 * Math.sin(p.t * 3) : 0.28;
-  ctx.rotate(reach);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(2, 1, 30, 5);
-  ctx.fillStyle = ART.hazard;
-  ctx.fillRect(0, -2, 30, 4);
-  ctx.fillStyle = '#222';
-  for (let i = 4; i < 30; i += 6) ctx.fillRect(i, -2, 2, 4);
-  ctx.fillStyle = '#4b504e';
-  rrect(ctx, 26, -4, 8, 8, 1.5);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  if (work) {
-    ctx.fillStyle = ART.oreGlow;
-    alpha(ctx, 0.5 + 0.5 * Math.sin(p.t * 9));
-    circle(ctx, 30, 0, 1.6);
-    ctx.fill();
-    alpha(ctx, 1);
-  }
-  ctx.fillStyle = '#2c3032';
-  circle(ctx, 0, 0, 4);
-  ctx.fill();
-  ctx.fillStyle = '#8a908c';
-  circle(ctx, 0, 0, 1.4);
-  ctx.fill();
-  ctx.restore();
-  // Chute mouth.
-  ctx.fillStyle = '#4b504e';
-  ctx.fillRect(40, 58, 16, 6);
-  hazardStripe(ctx, 40, 61, 16, 3);
 }
 
 /** The dock pad below a refinery, painted on the ground. */
@@ -2332,322 +1368,6 @@ export function drawDock(ctx: Ctx, x: number, y: number) {
   ctx.moveTo(x + TILE / 2, y + TILE / 2 - 4);
   ctx.lineTo(x + TILE / 2, y + TILE / 2 + 4);
   ctx.stroke();
-}
-
-function drawBarracks(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  const on = !p.lowPower;
-  const work = !!p.working;
-  // Sandbag ring, bag by bag.
-  ctx.fillStyle = '#6f6447';
-  rrect(ctx, 2, 2, w - 4, h - 4, 8);
-  ctx.fill();
-  ctx.strokeStyle = '#4e4530';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  const bag = (bx: number, by: number, horiz: boolean) => {
-    ctx.fillStyle = '#9a8a62';
-    ctx.beginPath();
-    ctx.ellipse(bx, by, horiz ? 3.4 : 2.4, horiz ? 2.4 : 3.4, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.beginPath();
-    ctx.ellipse(bx - 0.8, by - 0.8, horiz ? 1.8 : 1.1, horiz ? 1 : 1.8, 0, 0, TAU);
-    ctx.fill();
-  };
-  for (let i = 8; i < w - 6; i += 6.5) {
-    bag(i, 4.6, true);
-    if (i < 22 || i > 42) bag(i, h - 4.6, true);
-  }
-  for (let j = 10; j < h - 8; j += 6.5) {
-    bag(4.6, j, false);
-    bag(w - 4.6, j, false);
-  }
-  ctx.fillStyle = '#665c40';
-  rrect(ctx, 8, 8, w - 16, h - 16, 4);
-  ctx.fill();
-  // Two ridged tents.
-  for (const tx of [10, 34]) {
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(tx + 2, 14, 20, 30);
-    const g = ctx.createLinearGradient(tx, 0, tx + 20, 0);
-    g.addColorStop(0, '#7a8a52');
-    g.addColorStop(0.5, '#9aab70');
-    g.addColorStop(0.52, '#5f6d3e');
-    g.addColorStop(1, '#4f5a34');
-    ctx.fillStyle = g;
-    ctx.fillRect(tx, 12, 20, 30);
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(tx + 0.5, 12.5, 19, 29);
-    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    for (let j = 18; j < 42; j += 6) {
-      ctx.moveTo(tx + 1, j);
-      ctx.lineTo(tx + 19, j);
-    }
-    ctx.stroke();
-  }
-  ctx.fillStyle = team.main;
-  ctx.fillRect(10, 12, 20, 3);
-  emblem(ctx, team, 44, 27, 3.4);
-  // Ammunition crates and a lamp post.
-  ctx.fillStyle = '#5d6a3a';
-  ctx.fillRect(12, 46, 7, 5);
-  ctx.fillRect(14, 43, 5, 3);
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 0.6;
-  ctx.strokeRect(12.5, 46.5, 6, 4);
-  lamp(ctx, 47, 47, on, '#ffd27a', p.t, work ? 8 : 1.5, false);
-  // Gate: canvas flaps closed, or drawn back on a lit doorway while it trains someone.
-  if (work) {
-    const g = ctx.createRadialGradient(32, h - 5, 0, 32, h - 5, 12);
-    g.addColorStop(0, 'rgba(255,220,140,0.9)');
-    g.addColorStop(1, 'rgba(255,200,110,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(20, h - 17, 24, 17);
-    ctx.fillStyle = '#ffe1a0';
-    ctx.fillRect(27, h - 9, 10, 7);
-    ctx.fillStyle = '#556136';
-    ctx.fillRect(24.5, h - 10, 2.5, 8);
-    ctx.fillRect(37, h - 10, 2.5, 8);
-  } else {
-    ctx.fillStyle = '#3a3426';
-    ctx.fillRect(26, h - 9, 12, 7);
-    ctx.fillStyle = '#556136';
-    ctx.fillRect(26, h - 9, 6, 7);
-    ctx.fillRect(32, h - 9, 6, 7);
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(32, h - 9);
-    ctx.lineTo(32, h - 2);
-    ctx.stroke();
-  }
-  // Flag.
-  ctx.strokeStyle = '#2a2a2a';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(57, 48);
-  ctx.lineTo(57, 28);
-  ctx.stroke();
-  const wave = Math.sin(p.t * 5) * 1.5;
-  ctx.fillStyle = team.main;
-  ctx.beginPath();
-  ctx.moveTo(57, 28);
-  ctx.quadraticCurveTo(62, 29 + wave, 66, 28);
-  ctx.lineTo(66, 35);
-  ctx.quadraticCurveTo(62, 36 + wave, 57, 35);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = team.light;
-  ctx.fillRect(59, 30.5 + wave * 0.3, 4, 1.6);
-}
-
-function drawFactory(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  const work = !!p.working;
-  // Light spilling out of the bay onto the apron while it builds.
-  if (work) {
-    const g = ctx.createRadialGradient(48, h - 6, 2, 48, h - 2, 30);
-    g.addColorStop(0, `rgba(255,170,80,${on ? 0.55 : 0.3})`);
-    g.addColorStop(1, 'rgba(255,150,60,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(18, h - 26, 60, 32);
-  }
-  // Hangar roof, ribbed, with skylights.
-  block(ctx, 8, 6, w - 16, h - 30, '#848a87', '#565c59', 6);
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = 14; i < w - 10; i += 6) {
-    ctx.moveTo(i, 15);
-    ctx.lineTo(i, h - 26);
-  }
-  ctx.stroke();
-  ctx.fillStyle = team.main;
-  ctx.fillRect(8, 6, w - 16, 8);
-  emblem(ctx, team, 48, 10, 3);
-  ctx.fillStyle = work ? 'rgba(255,190,110,0.5)' : 'rgba(150,200,230,0.3)';
-  ctx.fillRect(36, 40, 24, 5);
-  ctx.fillRect(36, 50, 24, 5);
-  // Roof vents with heat shimmer.
-  for (const vx of [22, 74]) {
-    ctx.fillStyle = '#3d4240';
-    circle(ctx, vx, 30, 6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    ctx.fillStyle = on ? `rgba(255,140,60,${(work ? 0.5 : 0.3) + 0.2 * Math.sin(p.t * 6 + vx)})` : '#2a2a2a';
-    circle(ctx, vx, 30, 3);
-    ctx.fill();
-  }
-  // Chimney.
-  stack(ctx, 80, 52, 3.8);
-  puffs(ctx, 80, 50, p.t, work ? 0.95 : on ? 0.3 : 0.1);
-  // Gantry crane on rails along the roof: traverses while a vehicle is on the line.
-  ctx.fillStyle = '#4c524f';
-  ctx.fillRect(12, 17, w - 24, 1.6);
-  ctx.fillRect(12, 64, w - 24, 1.6);
-  const gx = work ? 18 + (0.5 + 0.5 * Math.sin(p.t * 0.9)) * (w - 40) : 18;
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(gx + 2, 18, 4, 49);
-  ctx.fillStyle = ART.hazard;
-  ctx.fillRect(gx, 16, 4, 51);
-  ctx.fillStyle = '#222';
-  for (let j = 20; j < 66; j += 7) ctx.fillRect(gx, j, 4, 2);
-  const ty = work ? 41 + Math.sin(p.t * 1.7) * 14 : 30;
-  ctx.fillStyle = '#2f3432';
-  ctx.fillRect(gx - 2, ty - 3, 8, 6);
-  ctx.fillStyle = work ? '#ffb43a' : '#556';
-  ctx.fillRect(gx + 1, ty - 0.6, 2, 1.2);
-  // Bay door: shutter half up and the line lit inside while building.
-  ctx.fillStyle = '#242827';
-  ctx.fillRect(28, h - 22, 40, 18);
-  if (work) {
-    const bay = ctx.createLinearGradient(0, h - 22, 0, h - 4);
-    bay.addColorStop(0, 'rgba(255,150,60,0.4)');
-    bay.addColorStop(1, 'rgba(255,200,120,0.95)');
-    ctx.fillStyle = bay;
-    ctx.fillRect(29, h - 14, 38, 10);
-    ctx.fillStyle = '#4b514e';
-    ctx.fillRect(28, h - 22, 40, 8);
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(40, h - 10, 16, 5);
-  } else {
-    ctx.fillStyle = '#4b514e';
-    ctx.fillRect(28, h - 22, 40, 17);
-  }
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  for (let j = h - 20; j < (work ? h - 14 : h - 5); j += 2.5) {
-    ctx.moveTo(29, j);
-    ctx.lineTo(67, j);
-  }
-  ctx.stroke();
-  hazardStripe(ctx, 28, h - 6, 40, 3);
-  lamp(ctx, 25, h - 20, on, '#ffb43a', p.t, work ? 9 : 2, work);
-  lamp(ctx, 71, h - 20, on, '#ffb43a', p.t + 0.5, work ? 9 : 2, work);
-}
-
-function drawTurret(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  const cx = w / 2;
-  const cy = h / 2;
-  turretBase(ctx, cx, cy);
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(p.turret);
-  const recoil = Math.max(0, 3 - p.sinceShot * 14);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(3 - recoil, 0, 16, 4.5);
-  barrel(ctx, 2, 16, 4, recoil, p.sinceShot < 0.15);
-  ctx.fillStyle = litGrad(ctx, p.turret, 8, team.light, team.dark);
-  rrect(ctx, -7.5, -7, 13, 14, 3.5);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.fillStyle = '#1f2a33';
-  circle(ctx, -2.5, -2, 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-  ctx.lineWidth = 0.6;
-  ctx.stroke();
-  ctx.fillStyle = '#9fd6ff';
-  ctx.fillRect(2, -5.2, 1.6, 1.4);
-  emblem(ctx, team, -2, 3.2, 1.6);
-  ctx.restore();
-  lamp(ctx, cx + 10, cy + 10, !p.lowPower, '#ff4a3a', p.t, 4, true);
-}
-
-function drawUplink(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  // Equipment house with racks of status lights.
-  block(ctx, 6, 34, 28, 20, '#8d9390', '#5a605d', 5);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(6, 34, 28, 5);
-  emblem(ctx, team, 11, 36.5, 2);
-  ctx.fillStyle = '#2a2e2d';
-  ctx.fillRect(9, 42, 22, 9);
-  for (let i = 0; i < 6; i++)
-    for (let j = 0; j < 2; j++) {
-      const lit = on && hash(i * 7 + j * 3 + Math.floor(p.t * 3 + i)) > 0.4;
-      ctx.fillStyle = lit ? (j ? '#ffb43a' : '#7dff8a') : '#3c423f';
-      ctx.fillRect(10.5 + i * 3.4, 44 + j * 3.6, 1.8, 1.6);
-    }
-  // Cable tray from the house to the mast.
-  ctx.strokeStyle = '#2b2f2e';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(34, 46);
-  ctx.lineTo(41, 46);
-  ctx.stroke();
-  // Secondary whip antenna.
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(14, 34);
-  ctx.lineTo(14, 14);
-  ctx.stroke();
-  lamp(ctx, 14, 13, on, '#ff4a3a', p.t, 3, true);
-  // Mast.
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(43, 32, 6, 22);
-  ctx.fillStyle = '#3a3f3d';
-  ctx.fillRect(41, 30, 6, 22);
-  ctx.fillStyle = 'rgba(255,255,255,0.2)';
-  ctx.fillRect(41, 30, 1.5, 22);
-  // Dish: a lit bowl with ribs and a feed horn on three struts, slewing while powered.
-  ctx.save();
-  ctx.translate(42, 24);
-  const a = p.lowPower ? 0.4 : p.t * 0.8;
-  ctx.rotate(a);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.beginPath();
-  ctx.ellipse(2, 3, 16, 7.5, 0, 0, TAU);
-  ctx.fill();
-  const g = ctx.createLinearGradient(0, -7, 0, 7);
-  g.addColorStop(0, '#f0f2ec');
-  g.addColorStop(1, '#a8aea7');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 16, 7.5, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,0.15)';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  for (let k = 0; k < 8; k++) {
-    const b = (k / 8) * TAU;
-    ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(b) * 15.5, Math.sin(b) * 7.2);
-  }
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 9.5, 4.4, 0, 0, TAU);
-  ctx.stroke();
-  ctx.strokeStyle = '#2a2d2c';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(-12, -2);
-  ctx.lineTo(0, -10);
-  ctx.moveTo(12, -2);
-  ctx.lineTo(0, -10);
-  ctx.moveTo(0, 6);
-  ctx.lineTo(0, -10);
-  ctx.stroke();
-  ctx.fillStyle = '#2a2d2c';
-  circle(ctx, 0, -10, 1.8);
-  ctx.fill();
-  ctx.restore();
-  lamp(ctx, 42, 14, on, '#6cf5ff', p.t * 2, 4, false);
-  lamp(ctx, 56, 56, on, '#7dff8a', p.t, 2, true);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2773,503 +1493,9 @@ function pilotLight(ctx: Ctx, turret: number, t: number, firing: boolean) {
   ctx.restore();
 }
 
-/** A fuel cylinder lying along the hull: shaded across, banded, with an end cap. */
-function fuelTank(ctx: Ctx, ang: number, x: number, y: number, len: number, r: number) {
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  rrect(ctx, x + 0.8, y - r + 1.2, len, r * 2, r);
-  ctx.fill();
-  // Which long side catches the light depends on which way the hull faces (light is top left).
-  const lit = Math.cos(ang) - Math.sin(ang) > 0;
-  const g = ctx.createLinearGradient(0, y - r, 0, y + r);
-  g.addColorStop(0, lit ? '#de7346' : '#74291a');
-  g.addColorStop(0.45, '#b04a28');
-  g.addColorStop(1, lit ? '#66220f' : '#d06540');
-  ctx.fillStyle = g;
-  rrect(ctx, x, y - r, len, r * 2, r);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  for (const bx of [x + len * 0.22, x + len * 0.7]) {
-    ctx.fillStyle = ART.hazard;
-    ctx.fillRect(bx, y - r, 1.4, r * 2);
-    ctx.fillStyle = '#222';
-    ctx.fillRect(bx + 1.4, y - r, 0.6, r * 2);
-  }
-  ctx.fillStyle = 'rgba(255,230,200,0.35)';
-  ctx.fillRect(x + 1, y - r * 0.55, len - 2, 0.7);
-  ctx.fillStyle = '#3a3532';
-  circle(ctx, x + len - 0.6, y, r * 0.45);
-  ctx.fill();
-}
-
-function drawFlameTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 26, 21, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 26, 7.8, 5.6, p.t, p.moving);
-    // A boxier hull than the Battle Tank's, sooted dark round the bow.
-    ctx.fillStyle = litGrad(ctx, p.hull, 11, team.main, team.dark);
-    rrect(ctx, -11.5, -7, 23, 14, 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    const soot = ctx.createLinearGradient(6, 0, 11.5, 0);
-    soot.addColorStop(0, 'rgba(20,16,12,0)');
-    soot.addColorStop(1, 'rgba(20,16,12,0.45)');
-    ctx.fillStyle = soot;
-    ctx.fillRect(6, -7, 5.5, 14);
-    // Twin fuel tanks on the rear deck, and the feed pipes running forward to the turret ring.
-    fuelTank(ctx, p.hull, -11.2, -3.3, 9.5, 2.7);
-    fuelTank(ctx, p.hull, -11.2, 3.3, 9.5, 2.7);
-    ctx.strokeStyle = '#2b2725';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(-1.6, -3.3);
-    ctx.quadraticCurveTo(1, -3.3, 2, -1.5);
-    ctx.moveTo(-1.6, 3.3);
-    ctx.quadraticCurveTo(1, 3.3, 2, 1.5);
-    ctx.stroke();
-    // Headlights, and a hazard chevron on the glacis.
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#c9c2a2';
-    ctx.fillRect(10.2, -5.9, 1.2, 1.6);
-    ctx.fillRect(10.2, 4.3, 1.2, 1.6);
-    ctx.fillStyle = ART.hazard;
-    ctx.beginPath();
-    ctx.moveTo(8, -2.4);
-    ctx.lineTo(10.6, 0);
-    ctx.lineTo(8, 2.4);
-    ctx.lineTo(8, 1.2);
-    ctx.lineTo(9.2, 0);
-    ctx.lineTo(8, -1.2);
-    ctx.closePath();
-    ctx.fill();
-    hullDamage(ctx, hp, p.t, 23, 14, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const kick = firing ? 0.6 : 0;
-    // The projector: a short, fat barrel with a ribbed shroud and a flared nozzle.
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(4, -1.4, 10, 4.6);
-    ctx.fillStyle = '#2a2d2e';
-    ctx.fillRect(3.5 - kick, -2.3, 8.5, 4.6);
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.fillRect(3.5 - kick, -2.3, 8.5, 1.2);
-    ctx.fillStyle = '#1a1c1d';
-    for (let i = 0; i < 3; i++) ctx.fillRect(5 + i * 2.2 - kick, -2.6, 0.9, 5.2);
-    ctx.fillStyle = firing ? '#6b3a1e' : '#3b3f40';
-    ctx.beginPath();
-    ctx.moveTo(12 - kick, -2.3);
-    ctx.lineTo(14 - kick, -3);
-    ctx.lineTo(14 - kick, 3);
-    ctx.lineTo(12 - kick, 2.3);
-    ctx.closePath();
-    ctx.fill();
-    if (firing) {
-      ctx.fillStyle = 'rgba(255,170,70,0.9)';
-      ctx.fillRect(13.2 - kick, -2, 0.9, 4);
-    }
-    // A low, rounded turret in team colour, with a vision block and the emblem.
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    circle(ctx, 1, 1.2, 6.2);
-    ctx.fill();
-    ctx.fillStyle = litGrad(ctx, p.turret, 6, team.light, team.main);
-    ctx.beginPath();
-    ctx.ellipse(-0.5, 0, 6.6, 5.6, 0, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.fillStyle = team.dark;
-    ctx.fillRect(-6.6, -2.8, 1.8, 5.6);
-    ctx.fillStyle = '#1f2a33';
-    circle(ctx, -2, -1.6, 1.7);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-    ctx.fillStyle = '#9fd6ff';
-    ctx.fillRect(2.4, -3.2, 1.3, 1.1);
-    emblem(ctx, team, -0.8, 2.4, 1.3);
-    ctx.restore();
-  }
-}
-
-/**
- * A Missile Carrier: a six-wheeled truck with a launcher on its bed, two rails each holding a
- * missile. In the turret layer, `cargo` is 1 while the second rail is empty (reloading).
- */
-function drawMissileCarrier(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 28, 17, 3);
-    ctx.save();
-    ctx.rotate(p.hull);
-    const bounce = p.moving ? Math.sin(p.t * 24) * 0.3 : 0;
-    for (const wx of [-9, -3.4, 7.4])
-      for (const wy of [-6.2, 6.2]) {
-        ctx.fillStyle = '#151616';
-        rrect(ctx, wx - 2.8, wy - 1.8 + bounce, 5.6, 3.6, 1.3);
-        ctx.fill();
-        ctx.fillStyle = '#3a3c3c';
-        const ph = p.moving ? frac(p.t * 5) * 1.8 : 0;
-        ctx.fillRect(wx - 2 + ph, wy - 1.5 + bounce, 0.6, 3);
-        ctx.fillRect(wx - 0.2 + ph, wy - 1.5 + bounce, 0.6, 3);
-      }
-    // Chassis and the flat bed.
-    ctx.fillStyle = litGrad(ctx, p.hull, 10, '#7c8488', ART.metalDark);
-    rrect(ctx, -13, -5.4, 19, 10.8, 1.6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    for (let i = 0; i < 5; i++) ctx.fillRect(-12 + i * 3.8, -5.4, 0.8, 10.8);
-    // Stabiliser jacks at the rear corners, in hazard paint.
-    ctx.fillStyle = ART.hazard;
-    ctx.fillRect(-13.6, -6.2, 2, 2);
-    ctx.fillRect(-13.6, 4.2, 2, 2);
-    // Cab, lit, with a wide windscreen.
-    ctx.fillStyle = litGrad(ctx, p.hull, 7, team.light, team.dark);
-    rrect(ctx, 6, -5.8, 7.6, 11.6, 2.2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(160,220,255,0.8)';
-    ctx.fillRect(11.4, -4.4, 1.6, 8.8);
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.fillRect(11.6, -4.2, 0.6, 3);
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#d8d0ae';
-    ctx.fillRect(13, -5, 0.9, 1.4);
-    ctx.fillRect(13, 3.6, 0.9, 1.4);
-    emblem(ctx, team, 8.4, 0, 1.4);
-    hullDamage(ctx, hp, p.t, 26, 11, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const empty = p.cargo > 0.5;
-    const kick = Math.max(0, 1.6 - p.sinceShot * 8);
-    ctx.fillStyle = '#2d3132';
-    circle(ctx, 0, 0, 3.8);
-    ctx.fill();
-    // The launcher: a short cradle carrying two rails, each with a missile.
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(-5, -2.6, 13, 7.4);
-    ctx.fillStyle = litGrad(ctx, p.turret, 7, team.main, team.dark);
-    rrect(ctx, -6.5 - kick, -3.6, 13, 7.2, 1.2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    // The missiles: white bodies, red bands, dark noses and fins.
-    const missile = (y: number) => {
-      ctx.fillStyle = '#e8e6de';
-      rrect(ctx, -7.5 - kick, y - 1, 13.5, 2, 0.9);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-      ctx.lineWidth = 0.45;
-      ctx.stroke();
-      ctx.fillStyle = '#3a3d3e';
-      ctx.beginPath();
-      ctx.moveTo(6 - kick, y - 1);
-      ctx.lineTo(8.6 - kick, y);
-      ctx.lineTo(6 - kick, y + 1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#2a2d2e';
-      ctx.fillRect(-7.8 - kick, y - 1.7, 1.8, 0.7);
-      ctx.fillRect(-7.8 - kick, y + 1, 1.8, 0.7);
-      ctx.fillStyle = '#b8352a';
-      ctx.fillRect(1.6 - kick, y - 1, 0.8, 2);
-    };
-    missile(-1.7);
-    if (!empty) missile(1.7);
-    else {
-      ctx.fillStyle = '#1d2021';
-      ctx.fillRect(-6.5 - kick, 0.8, 13, 1.8);
-    }
-    if (firing && p.sinceShot < 0.12) {
-      ctx.fillStyle = 'rgba(230,220,200,0.6)';
-      circle(ctx, -10.5, 1.7, 3.2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,190,100,0.85)';
-      circle(ctx, -9, 1.7, 1.6);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-}
-
-/** The Bastion: a siege tank half again the size of a Battle Tank, with twin barrels. */
-function drawBastion(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 38, 30, 5, 4, 5);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 37, 11.6, 7.2, p.t, p.moving);
-    // Bolted side skirts over the tracks.
-    ctx.fillStyle = '#2a2e30';
-    ctx.fillRect(-17, -15.4, 32, 2.6);
-    ctx.fillRect(-17, 12.8, 32, 2.6);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    for (let i = 0; i < 6; i++) {
-      ctx.fillRect(-15 + i * 5.6, -14.6, 1, 1);
-      ctx.fillRect(-15 + i * 5.6, 13.6, 1, 1);
-    }
-    // The hull: a heavy slab in team colour with applique armour plates.
-    ctx.fillStyle = litGrad(ctx, p.hull, 16, team.main, team.dark);
-    rrect(ctx, -17.5, -10.6, 35, 21.2, 3);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-    for (const [px, py, pw, ph] of [
-      [-6, -10, 9, 4],
-      [-6, 6, 9, 4],
-      [5, -10, 7, 3.4],
-      [5, 6.6, 7, 3.4],
-    ]) {
-      ctx.fillStyle = 'rgba(0,0,0,0.18)';
-      ctx.fillRect(px, py, pw, ph);
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-      ctx.lineWidth = 0.6;
-      ctx.strokeRect(px + 0.3, py + 0.3, pw - 0.6, ph - 0.6);
-    }
-    // Sloped glacis with a dozer blade, and an engine deck with two grilles and stacks.
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.beginPath();
-    ctx.moveTo(11, -10);
-    ctx.lineTo(16.8, -7);
-    ctx.lineTo(16.8, 7);
-    ctx.lineTo(11, 10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#34383a';
-    ctx.fillRect(17, -9.5, 2.2, 19);
-    ctx.fillStyle = ART.hazard;
-    for (let i = 0; i < 4; i++) ctx.fillRect(17, -9 + i * 5, 2.2, 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(-16.5, -8, 7.5, 16);
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    for (let i = 0; i < 6; i++) ctx.fillRect(-16 + i * 1.2, -7.4, 0.6, 6);
-    for (let i = 0; i < 6; i++) ctx.fillRect(-16 + i * 1.2, 1.4, 0.6, 6);
-    ctx.fillStyle = '#262422';
-    circle(ctx, -15.5, -9.6, 1.6);
-    ctx.fill();
-    circle(ctx, -15.5, 9.6, 1.6);
-    ctx.fill();
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#c9c2a2';
-    ctx.fillRect(15.4, -9.4, 1.3, 2);
-    ctx.fillRect(15.4, 7.4, 1.3, 2);
-    hullDamage(ctx, hp, p.t, 34, 20, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const recoil = Math.max(0, 3.4 - p.sinceShot * 12);
-    for (const by of [-3, 3]) {
-      ctx.save();
-      ctx.translate(0, by);
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.fillRect(7 - recoil, 0.6, 21, 3.6);
-      barrel(ctx, 6, 21, 3.4, recoil, firing);
-      ctx.restore();
-    }
-    // A cast turret, wide and angular.
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    ctx.beginPath();
-    ctx.moveTo(-9, -7);
-    ctx.lineTo(7, -8);
-    ctx.lineTo(11, -3);
-    ctx.lineTo(11, 5);
-    ctx.lineTo(7, 10);
-    ctx.lineTo(-9, 9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = litGrad(ctx, p.turret, 10, team.light, team.main);
-    ctx.beginPath();
-    ctx.moveTo(-10.5, -8.4);
-    ctx.lineTo(6, -9.2);
-    ctx.lineTo(10.6, -4);
-    ctx.lineTo(10.6, 4);
-    ctx.lineTo(6, 9.2);
-    ctx.lineTo(-10.5, 8.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    // Mantlet, bustle, cupola, periscopes, emblem.
-    ctx.fillStyle = team.dark;
-    ctx.fillRect(7.6, -6.6, 3, 13.2);
-    ctx.fillRect(-13, -6, 2.6, 12);
-    ctx.fillStyle = '#1f2a33';
-    circle(ctx, -4, -3.2, 2.8);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
-    ctx.fillStyle = '#9fd6ff';
-    ctx.fillRect(-2.2, -5.6, 1.4, 1);
-    ctx.fillRect(3, -6.8, 1.6, 1.2);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(-6, 2.2, 4, 3);
-    emblem(ctx, team, 2.4, 3.6, 2);
-    const sway = p.moving ? Math.sin(p.t * 8) * 1.4 : 0.4;
-    ctx.strokeStyle = 'rgba(20,20,20,0.75)';
-    ctx.lineWidth = 0.55;
-    ctx.beginPath();
-    ctx.moveTo(-9, 6.5);
-    ctx.quadraticCurveTo(-14, 8 + sway * 0.5, -18, 9 + sway);
-    ctx.moveTo(-9, -6.5);
-    ctx.quadraticCurveTo(-13, -8 + sway * 0.5, -16, -9 + sway);
-    ctx.stroke();
-    ctx.restore();
-  }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Advanced structures: the Tech Centre, the Repair Bay, the Sandbag Wall, the Rocket Turret and
 // the Strike Command.
-
-/** The octagonal concrete base both turrets stand on, with its own shadow. */
-function turretBase(ctx: Ctx, cx: number, cy: number) {
-  const oct = (r: number, ox = 0, oy = 0) => {
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU + Math.PI / 8;
-      ctx.lineTo(cx + ox + Math.cos(a) * r, cy + oy + Math.sin(a) * r);
-    }
-    ctx.closePath();
-  };
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
-  oct(15, 3, 4);
-  ctx.fill();
-  ctx.fillStyle = shade(ctx, cx - 15, cy - 15, 30, 30, '#9a9e9a', '#545855');
-  oct(15);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = '#5f6360';
-  oct(11.5);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU;
-    ctx.fillRect(cx + Math.cos(a) * 13.2 - 0.6, cy + Math.sin(a) * 13.2 - 0.6, 1.2, 1.2);
-  }
-}
-
-function drawTechCentre(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  // Coolant pipes from the wing to the dome.
-  ctx.strokeStyle = '#3a3f3d';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(26, 22);
-  ctx.lineTo(34, 22);
-  ctx.moveTo(26, 30);
-  ctx.lineTo(32, 30);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(26, 21);
-  ctx.lineTo(34, 21);
-  ctx.stroke();
-  // The laboratory wing: team roof stripe, a row of lit windows, cooling fins.
-  block(ctx, 5, 6, 22, 48, shade(ctx, 5, 6, 22, 48, '#a3aaa6', '#6c7370'), '#545b58', 5);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(5, 6, 22, 6);
-  emblem(ctx, team, 16, 9, 2.2);
-  for (let i = 0; i < 4; i++) {
-    const lit = on ? 0.55 + 0.45 * (hash(i * 17 + Math.floor(p.t * 0.6 + i)) > 0.3 ? 1 : 0.2) : 0.15;
-    ctx.fillStyle = `rgba(190,170,255,${lit})`;
-    ctx.fillRect(8, 15 + i * 6, 5, 3.2);
-    ctx.fillStyle = `rgba(150,230,255,${lit * 0.9})`;
-    ctx.fillRect(15, 15 + i * 6, 8, 3.2);
-  }
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
-  for (let i = 0; i < 7; i++) ctx.fillRect(8 + i * 2.6, 42, 1.2, 9);
-  stack(ctx, 22, 46, 2.4);
-  puffs(ctx, 22, 44, p.t, on ? 0.35 : 0.1, '190,196,200');
-  // The research dome: glass over a core that pulses, and a ring of light turning round it.
-  const dx = 44;
-  const dy = 22;
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  circle(ctx, dx + 3, dy + 4, 15);
-  ctx.fill();
-  ctx.fillStyle = '#4a504e';
-  circle(ctx, dx, dy, 15);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  const pulse = on ? 0.6 + 0.4 * Math.sin(p.t * 2.4) : 0.15;
-  const core = ctx.createRadialGradient(dx, dy, 0, dx, dy, 12);
-  core.addColorStop(0, `rgba(210,255,250,${0.95 * pulse})`);
-  core.addColorStop(0.35, `rgba(80,220,230,${0.75 * pulse})`);
-  core.addColorStop(1, 'rgba(20,70,90,0.9)');
-  ctx.fillStyle = core;
-  circle(ctx, dx, dy, 12.5);
-  ctx.fill();
-  if (on) {
-    ctx.strokeStyle = 'rgba(170,255,250,0.85)';
-    ctx.lineWidth = 1.6;
-    for (let k = 0; k < 3; k++) {
-      const a = p.t * 1.6 + (k * TAU) / 3;
-      ctx.beginPath();
-      ctx.arc(dx, dy, 9, a, a + 0.9);
-      ctx.stroke();
-    }
-  }
-  // Glass: ribs and a highlight toward the light.
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * TAU;
-    ctx.moveTo(dx, dy);
-    ctx.lineTo(dx + Math.cos(a) * 12.5, dy + Math.sin(a) * 12.5);
-  }
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.32)';
-  ctx.beginPath();
-  ctx.ellipse(dx - 4.5, dy - 5, 5, 2.6, -0.7, 0, TAU);
-  ctx.fill();
-  // The low annex with a glowing skylight, and an array of three masts with lamps.
-  block(ctx, 31, 40, 27, 16, '#8d9390', '#5a605d', 4);
-  ctx.fillStyle = on ? `rgba(170,150,255,${0.45 + 0.25 * Math.sin(p.t * 1.3)})` : 'rgba(80,80,100,0.5)';
-  ctx.fillRect(34, 44, 21, 3.5);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(34, 50, 21, 2);
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for (const mx of [37, 45, 53]) {
-    ctx.moveTo(mx, 40);
-    ctx.lineTo(mx, 33);
-  }
-  ctx.stroke();
-  lamp(ctx, 37, 33, on, '#6cf5ff', p.t, 5, true);
-  lamp(ctx, 45, 33, on, '#b49aff', p.t + 0.3, 5, true);
-  lamp(ctx, 53, 33, on, '#6cf5ff', p.t + 0.6, 5, true);
-}
 
 /**
  * A two-bone arm reaching from `bx, by` toward `tx, ty`, bent on side `bend` (1 or -1): yellow
@@ -3330,394 +1556,6 @@ function arm(ctx: Ctx, bx: number, by: number, tx: number, ty: number, l1: numbe
   return { x: hx + c * 3, y: hy + s * 3 };
 }
 
-/**
- * The Repair Bay: a pad with a turntable and two lifting arms. While it is mending a vehicle
- * beside it (pose.working, pose.turret pointing at the vehicle) the arms reach out to it and weld.
- */
-function drawRepairBay(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  const work = !!p.working;
-  // The pad, edged with hazard stripes.
-  ctx.fillStyle = '#4b514f';
-  rrect(ctx, 6, 6, w - 12, h - 12, 3);
-  ctx.fill();
-  hazardStripe(ctx, 6, 6, w - 12, 3);
-  hazardStripe(ctx, 6, h - 9, w - 12, 3);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  for (let i = 0; i < 4; i++) ctx.fillRect(12 + i * 11, 12, 1, h - 24);
-  // Turntable with grip ridges and a team ring.
-  const cx = w / 2;
-  const cy = h / 2;
-  ctx.fillStyle = '#5c6260';
-  circle(ctx, cx, cy, 14);
-  ctx.fill();
-  ctx.strokeStyle = team.main;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-  ctx.lineWidth = 0.8;
-  const spin = work && on ? p.t * 0.6 : 0;
-  ctx.beginPath();
-  for (let k = 0; k < 12; k++) {
-    const a = (k / 12) * TAU + spin;
-    ctx.moveTo(cx + Math.cos(a) * 4, cy + Math.sin(a) * 4);
-    ctx.lineTo(cx + Math.cos(a) * 12, cy + Math.sin(a) * 12);
-  }
-  ctx.stroke();
-  emblem(ctx, team, cx, cy, 3);
-  // Control booth in the corner.
-  block(ctx, 8, h - 24, 13, 11, '#8d9390', '#5a605d', 3);
-  ctx.fillStyle = on ? 'rgba(170,230,255,0.8)' : 'rgba(90,110,120,0.6)';
-  ctx.fillRect(10, h - 22, 9, 3);
-  // The arms: two posts on the side facing the work, each with a two-boom arm.
-  const a = work ? p.turret : -Math.PI / 2;
-  const ux = Math.cos(a);
-  const uy = Math.sin(a);
-  const px = -uy;
-  const py = ux;
-  const tips: { x: number; y: number }[] = [];
-  for (const side of [-1, 1]) {
-    const bx = cx + px * side * 13 + ux * 6;
-    const by = cy + py * side * 13 + uy * 6;
-    let tx: number;
-    let ty: number;
-    if (work) {
-      // Out past the edge of the pad, where the vehicle sits; a little working jitter.
-      const j = on ? Math.sin(p.t * (5 + side) + side) * 2 : 0;
-      tx = cx + ux * 40 + px * side * 6 + px * j;
-      ty = cy + uy * 40 + py * side * 6 + py * j;
-    } else {
-      // Parked: folded back over the pad.
-      tx = bx - ux * 28;
-      ty = by - uy * 28;
-    }
-    ctx.fillStyle = '#2c3032';
-    ctx.fillRect(bx - 4, by - 4, 8, 8);
-    ctx.fillStyle = ART.hazard;
-    ctx.fillRect(bx - 4, by - 4, 8, 1.6);
-    tips.push(arm(ctx, bx, by, tx, ty, 19, 18, work ? side : -side));
-  }
-  if (work && on) {
-    for (let i = 0; i < tips.length; i++) {
-      const { x, y } = tips[i];
-      const f = 0.55 + 0.45 * Math.sin(p.t * 33 + i * 2) * Math.sin(p.t * 19 + i);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const g = ctx.createRadialGradient(x, y, 0, x, y, 7);
-      g.addColorStop(0, `rgba(230,245,255,${0.9 * f})`);
-      g.addColorStop(0.35, `rgba(130,190,255,${0.45 * f})`);
-      g.addColorStop(1, 'rgba(80,140,255,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x - 7, y - 7, 14, 14);
-      ctx.restore();
-      sparks(ctx, x, y, p.t * 2.2 + i, 5, 11 + i * 5);
-    }
-  }
-  lamp(ctx, w - 10, 12, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
-  lamp(ctx, w - 10, h - 12, on, work ? '#7dff8a' : '#ffb43a', p.t + 0.4, work ? 8 : 2, work);
-}
-
-/**
- * A Sandbag Wall, one tile. Bags run toward each neighbouring wall of the same side (pose.joins), so
- * a line of them reads as one wall; a lone one is a short stack. Damage tears bags open.
- */
-function drawWall(ctx: Ctx, team: Team, p: BuildingPose) {
-  const j = p.joins ?? 0;
-  const n = (j & 1) !== 0;
-  const e = (j & 2) !== 0;
-  const so = (j & 4) !== 0;
-  const wv = (j & 8) !== 0;
-  const hp = clamp01(p.hp, 1);
-  const T = TILE;
-  const horiz = e || wv || !(n || so);
-  const vert = n || so;
-  // Extents of each run of bags, in the tile.
-  const hx0 = wv ? 0 : vert && !e ? 7 : 3;
-  const hx1 = e ? T : vert && !wv ? 25 : T - 3;
-  const vy0 = n ? 0 : 4;
-  const vy1 = so ? T : horiz ? 23 : T - 4;
-  const DEPTH = 4;
-  const bag = (x: number, y: number, bw: number, bh: number, seed: number) => {
-    const torn = hp < 0.6 && hash(seed) < (hp < 0.3 ? 0.45 : 0.2);
-    const g = ctx.createLinearGradient(x, y, x + bw * 0.5, y + bh);
-    g.addColorStop(0, torn ? '#8f7b55' : '#cdb98c');
-    g.addColorStop(1, torn ? '#5d4e33' : '#8c7650');
-    ctx.fillStyle = g;
-    rrect(ctx, x + 0.4, y + 0.4, bw - 0.8, bh - 0.8, Math.min(bw, bh) * 0.38);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(40,30,18,0.55)';
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
-    // A tied end, and a fold catching the light.
-    ctx.strokeStyle = 'rgba(60,45,25,0.5)';
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    if (bw > bh) {
-      ctx.moveTo(x + bw - 2, y + 1.2);
-      ctx.lineTo(x + bw - 2, y + bh - 1.2);
-    } else {
-      ctx.moveTo(x + 1.2, y + bh - 2);
-      ctx.lineTo(x + bw - 1.2, y + bh - 2);
-    }
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,245,215,0.28)';
-    ctx.fillRect(x + 1.4, y + 1.2, bw > bh ? bw * 0.45 : 1, bw > bh ? 1 : bh * 0.45);
-    if (torn) {
-      ctx.fillStyle = '#c9b07a';
-      for (let k = 0; k < 4; k++) ctx.fillRect(x + hash(seed + k) * bw, y + bh - 0.5 + hash(seed + k + 9) * 3, 1, 1);
-    }
-  };
-  const run = (x0: number, y0: number, x1: number, y1: number, along: 'x' | 'y') => {
-    // Shadow, then the hessian side face on the south, then two staggered courses of bags.
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(x0 + 3, y0 + 4, x1 - x0, y1 - y0 + (along === 'x' || !so ? DEPTH : 0));
-    ctx.fillStyle = '#6d5c3e';
-    if (along === 'x') ctx.fillRect(x0, y1, x1 - x0, DEPTH);
-    else if (!so) ctx.fillRect(x0, y1, x1 - x0, DEPTH);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x0, y0, x1 - x0, y1 - y0);
-    ctx.clip();
-    const L = 8;
-    if (along === 'x') {
-      const mid = (y0 + y1) / 2;
-      for (let k = -1; k <= T / L; k++) bag(k * L, y0, L, mid - y0, k * 7 + 1);
-      for (let k = -1; k <= T / L; k++) bag(k * L - L / 2, mid, L, y1 - mid, k * 7 + 3);
-    } else {
-      const mid = (x0 + x1) / 2;
-      for (let k = -1; k <= T / L; k++) bag(x0, k * L, mid - x0, L, k * 7 + 5);
-      for (let k = -1; k <= T / L; k++) bag(mid, k * L - L / 2, x1 - mid, L, k * 7 + 6);
-    }
-    ctx.restore();
-    // Rounded ends where the run stops short of the tile edge.
-    ctx.strokeStyle = 'rgba(40,30,18,0.5)';
-    ctx.lineWidth = 0.8;
-    ctx.strokeRect(along === 'x' && !wv ? x0 + 0.4 : x0 - 1, along === 'y' && !n ? y0 + 0.4 : y0 - 1, x1 - x0 + 2, y1 - y0 + 2);
-    // A strip of team colour along the top edge of the south face.
-    ctx.fillStyle = team.main;
-    if (along === 'x' || !so) ctx.fillRect(x0, y1, x1 - x0, 1.1);
-  };
-  if (vert) run(7, vy0, 25, vy1, 'y');
-  if (horiz) run(hx0, 6, hx1, 23, 'x');
-  if (hp < 0.3) {
-    // A blown gap: scorch and spilled sand.
-    scorch(ctx, 16, 15, 8, 0.5);
-    ctx.fillStyle = 'rgba(200,180,130,0.7)';
-    for (let k = 0; k < 10; k++) ctx.fillRect(10 + hash(k * 3 + 1) * 12, 20 + hash(k * 5 + 2) * 8, 1.3, 1.1);
-  }
-}
-
-function drawRocketTurret(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  const cx = w / 2;
-  const cy = h / 2;
-  turretBase(ctx, cx, cy);
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(p.turret);
-  const kick = Math.max(0, 1.8 - p.sinceShot * 9);
-  // The pod: four tubes in two pairs, team-coloured, with a sensor box on its flank.
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(-6, -4.6, 15, 12);
-  ctx.fillStyle = litGrad(ctx, p.turret, 8, team.light, team.dark);
-  rrect(ctx, -8 - kick, -6.2, 15, 12.4, 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.fillRect(-8 - kick, -0.5, 15, 1);
-  const empty = p.sinceShot < 2;
-  for (const [ty, k] of [
-    [-3.4, 0],
-    [3.4, 1],
-  ] as const) {
-    ctx.fillStyle = '#1c1f20';
-    ctx.fillRect(6 - kick, ty - 2.3, 2.2, 4.6);
-    if (empty && k === 1) continue;
-    // Rocket noses poking out of the tubes.
-    ctx.fillStyle = '#e4e2da';
-    ctx.fillRect(6.6 - kick, ty - 1.5, 2.4, 3);
-    ctx.fillStyle = '#c0392b';
-    ctx.beginPath();
-    ctx.moveTo(9 - kick, ty - 1.5);
-    ctx.lineTo(11 - kick, ty);
-    ctx.lineTo(9 - kick, ty + 1.5);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.fillStyle = '#3a3f40';
-  ctx.fillRect(-4 - kick, -9, 6, 3);
-  ctx.fillStyle = '#9fd6ff';
-  ctx.fillRect(1 - kick, -8.6, 1, 2.2);
-  emblem(ctx, team, -3 - kick, 2.8, 1.5);
-  if (p.sinceShot < 0.15) {
-    ctx.fillStyle = 'rgba(230,220,200,0.55)';
-    circle(ctx, -11, 3.4, 3.6);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,190,100,0.85)';
-    circle(ctx, -9.6, 3.4, 1.8);
-    ctx.fill();
-  }
-  ctx.restore();
-  lamp(ctx, cx + 10, cy + 10, !p.lowPower, '#ffb43a', p.t, 4, true);
-}
-
-/**
- * The Strike Command: a missile silo beside a hardened control bunker. The silo's doors slide
- * open as the missile finishes charging (pose.open) and stand open, the nose cone showing, while
- * it is ready; at a launch the pit blazes (pose.launch) and the doors close behind it. The
- * bunker's gauge shows the charge (pose.ready).
- */
-function drawStrikeCommand(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  const ready = clamp01(p.ready, 0);
-  const open = clamp01(p.open, 0);
-  const launch = p.launch;
-  const sx = 38;
-  const sy = 48;
-  const R = 24;
-  // Blast scorch round the silo, from launches past.
-  scorch(ctx, sx + 2, sy + 2, 36, 0.35);
-  // Fuel and power lines from the bunker.
-  ctx.strokeStyle = '#3a3f3d';
-  ctx.lineWidth = 3.4;
-  ctx.beginPath();
-  ctx.moveTo(68, 30);
-  ctx.lineTo(sx + R + 2, 30);
-  ctx.moveTo(68, 66);
-  ctx.lineTo(sx + R - 1, 66);
-  ctx.stroke();
-  // The silo collar: a thick concrete ring with a hazard band and bolts.
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  circle(ctx, sx + 3, sy + 4, R + 4);
-  ctx.fill();
-  ctx.fillStyle = shade(ctx, sx - R, sy - R, R * 2, R * 2, '#b2b6b1', '#5f6461');
-  circle(ctx, sx, sy, R + 4);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  for (let k = 0; k < 24; k++) {
-    const a0 = (k / 24) * TAU;
-    ctx.strokeStyle = k % 2 ? ART.hazard : '#222';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(sx, sy, R + 1.6, a0, a0 + TAU / 24);
-    ctx.stroke();
-  }
-  // The pit: dark, with the missile's nose cone and fins seen from above, and service gantries.
-  ctx.save();
-  circle(ctx, sx, sy, R);
-  ctx.clip();
-  const pit = ctx.createRadialGradient(sx, sy, 2, sx, sy, R);
-  pit.addColorStop(0, '#2b2f30');
-  pit.addColorStop(1, '#0d0f10');
-  ctx.fillStyle = pit;
-  ctx.fillRect(sx - R, sy - R, R * 2, R * 2);
-  ctx.strokeStyle = '#3d4244';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(sx - R, sy - 6);
-  ctx.lineTo(sx - 10, sy - 6);
-  ctx.moveTo(sx + R, sy + 6);
-  ctx.lineTo(sx + 10, sy + 6);
-  ctx.stroke();
-  const fresh = launch !== undefined && launch < 2.5;
-  if (!fresh) {
-    ctx.fillStyle = '#26292a';
-    for (let k = 0; k < 4; k++) {
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(Math.PI / 4 + (k * Math.PI) / 2);
-      ctx.fillRect(4, -1.2, 9, 2.4);
-      ctx.restore();
-    }
-    ctx.fillStyle = team.main;
-    circle(ctx, sx, sy, 8);
-    ctx.fill();
-    const cone = ctx.createRadialGradient(sx - 2, sy - 2, 0, sx, sy, 6.5);
-    cone.addColorStop(0, '#ffffff');
-    cone.addColorStop(0.6, '#c9ccc6');
-    cone.addColorStop(1, '#7c807c');
-    ctx.fillStyle = cone;
-    circle(ctx, sx, sy, 6.2);
-    ctx.fill();
-    ctx.fillStyle = '#b8352a';
-    circle(ctx, sx, sy, 1.6);
-    ctx.fill();
-  }
-  if (launch !== undefined && launch < 4) {
-    // The launch: the pit blazes, then glows as it cools.
-    const k = 1 - launch / 4;
-    ctx.globalCompositeOperation = 'lighter';
-    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, R);
-    g.addColorStop(0, `rgba(255,245,210,${k})`);
-    g.addColorStop(0.4, `rgba(255,150,50,${0.8 * k})`);
-    g.addColorStop(1, `rgba(140,40,10,${0.4 * k})`);
-    ctx.fillStyle = g;
-    ctx.fillRect(sx - R, sy - R, R * 2, R * 2);
-    ctx.globalCompositeOperation = 'source-over';
-  }
-  // The doors: two heavy leaves sliding apart under the collar.
-  const slide = open * (R + 2);
-  for (const side of [-1, 1]) {
-    const x0 = side < 0 ? sx - R - slide : sx + slide;
-    ctx.fillStyle = shade(ctx, x0, sy - R, R, R * 2, '#8e9491', '#4e5452');
-    ctx.fillRect(x0, sy - R, R, R * 2);
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x0 + 0.5, sy - R + 0.5, R - 1, R * 2 - 1);
-    // Ribs, rivets, and hazard chevrons on the meeting edge.
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    for (let k = 1; k < 4; k++) ctx.fillRect(x0 + 2, sy - R + k * 12, R - 4, 1.4);
-    const edge = side < 0 ? x0 + R - 4 : x0;
-    for (let k = 0; k < 12; k++) {
-      ctx.fillStyle = k % 2 ? ART.hazard : '#222';
-      ctx.fillRect(edge, sy - R + k * 4, 4, 4);
-    }
-    ctx.fillStyle = team.main;
-    ctx.fillRect(side < 0 ? x0 + 4 : x0 + R - 8, sy - 3, 4, 6);
-  }
-  ctx.restore();
-  // Warning lamps round the collar: they run while the missile is ready.
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * TAU + Math.PI / 8;
-    const lit = on && ready >= 1 && Math.floor(frac(p.t * 1.2) * 8) === k;
-    ctx.fillStyle = lit ? '#ff5a3a' : on && ready >= 1 ? 'rgba(255,90,58,0.45)' : 'rgba(90,50,40,0.6)';
-    circle(ctx, sx + Math.cos(a) * (R + 2.5), sy + Math.sin(a) * (R + 2.5), lit ? 1.9 : 1.2);
-    ctx.fill();
-  }
-  if (launch !== undefined && launch < 6) puffs(ctx, sx, sy - 6, p.t, 1 - launch / 6, '200,196,190');
-  // The control bunker: team roof, a mast with a beacon, and the charge gauge.
-  block(ctx, 68, 8, 22, 36, shade(ctx, 68, 8, 22, 36, team.light, team.main), team.dark, 5);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fillRect(71, 12, 16, 4);
-  ctx.fillStyle = on ? 'rgba(170,230,255,0.8)' : 'rgba(90,110,120,0.5)';
-  for (let i = 0; i < 3; i++) ctx.fillRect(72 + i * 5, 12.6, 3.5, 2.6);
-  emblem(ctx, team, 79, 30, 3.4);
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(84, 22);
-  ctx.lineTo(84, 4);
-  ctx.stroke();
-  lamp(ctx, 84, 4, on, '#ff4a3a', p.t, ready >= 1 ? 12 : 3, true);
-  block(ctx, 70, 52, 18, 36, '#8d9390', '#5a605d', 4);
-  ctx.fillStyle = '#1d2120';
-  ctx.fillRect(73, 55, 12, 30);
-  const cells = 8;
-  for (let i = 0; i < cells; i++) {
-    const lit = on && ready >= (i + 1) / cells - 1e-6;
-    const full = ready >= 1;
-    const y = 81 - i * 3.6;
-    ctx.fillStyle = !lit ? '#353b39' : full ? `rgba(255,${90 + 60 * Math.sin(p.t * 6)},70,1)` : i < 3 ? '#e8c440' : '#7dff8a';
-    ctx.fillRect(75, y, 8, 2.6);
-  }
-  hazardStripe(ctx, 70, 89, 18, 3);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Air power and research (round 4, workstream A): the Skyhunter's launcher, the Flak Track, the
 // Gunship and the Bomber with their shadows, the Helipad, the Flak Cannon and the Research Lab.
@@ -3752,97 +1590,6 @@ function skyhunterArms(ctx: Ctx, team: Team, p: UnitPose, firing: boolean, skin:
   ctx.fillStyle = skin;
   circle(ctx, firing ? 2.8 : 2.1, firing ? -1.1 : -0.7, 0.55);
   ctx.fill();
-}
-
-/** The Flak Track: a half-track with a twin-gun mount and a radar plate, the guns cocked up at the sky. */
-function drawFlakTrack(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 24, 18, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    // Tracks at the back, wheels at the front.
-    const phase = p.moving ? frac(p.t * 4.5) * 3 : 0;
-    for (const side of [-1, 1]) {
-      const y = side * 6.2 - 2.4;
-      ctx.fillStyle = '#1b1d1d';
-      rrect(ctx, -12, y, 13, 4.8, 1.6);
-      ctx.fill();
-      ctx.strokeStyle = '#3d4140';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let i = -11 + phase; i < 0.5; i += 3) {
-        ctx.moveTo(i, y + 0.6);
-        ctx.lineTo(i, y + 4.2);
-      }
-      ctx.stroke();
-      ctx.fillStyle = '#151616';
-      rrect(ctx, 4, side * 6.2 - 2, 6, 4, 1.4);
-      ctx.fill();
-    }
-    // Hull: armoured cab at the front, open bed behind.
-    ctx.fillStyle = litGrad(ctx, p.hull, 11, team.main, team.dark);
-    rrect(ctx, -11.5, -5.6, 23, 11.2, 2.2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.fillRect(-10, -4.2, 12, 8.4);
-    ctx.fillStyle = litGrad(ctx, p.hull, 5, team.light, team.main);
-    rrect(ctx, 5, -4.6, 6, 9.2, 1.6);
-    ctx.fill();
-    ctx.fillStyle = '#20343e';
-    ctx.fillRect(9.4, -3.2, 1.2, 6.4);
-    emblem(ctx, team, 7.6, 0, 1.4);
-    // Ammunition boxes in the bed.
-    ctx.fillStyle = '#5a5a3a';
-    ctx.fillRect(-10, -3.6, 3, 2.6);
-    ctx.fillRect(-10, 1, 3, 2.6);
-    hullDamage(ctx, hp, p.t, 23, 13, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.translate(-3, 0);
-    ctx.rotate(p.turret);
-    const kick = firing ? Math.sin(p.t * 70) * 0.8 : 0;
-    // Twin barrels, long and thin, with flash hiders.
-    for (const by of [-2.2, 2.2]) {
-      ctx.fillStyle = '#23272a';
-      ctx.fillRect(2 - kick, by - 0.8, 13, 1.6);
-      ctx.fillStyle = '#121416';
-      ctx.fillRect(14 - kick, by - 1.1, 2, 2.2);
-      if (firing && p.sinceShot < 0.08) {
-        ctx.fillStyle = 'rgba(255,225,140,0.95)';
-        ctx.beginPath();
-        ctx.moveTo(16 - kick, by - 1.5);
-        ctx.lineTo(19.5 - kick, by);
-        ctx.lineTo(16 - kick, by + 1.5);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    // The mount, with the gunner's shield and a radar plate behind.
-    ctx.fillStyle = litGrad(ctx, p.turret, 6, '#8e979c', '#4b5357');
-    circle(ctx, 0, 0, 5.4);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    ctx.fillStyle = team.main;
-    ctx.fillRect(-1.2, -4.4, 2.4, 8.8);
-    ctx.fillStyle = '#3a4245';
-    ctx.save();
-    ctx.translate(-6.4, 0);
-    ctx.rotate(Math.sin(p.t * 1.7) * 0.5);
-    ctx.fillRect(-1, -4.2, 2, 8.4);
-    ctx.fillStyle = 'rgba(160,220,255,0.6)';
-    ctx.fillRect(-0.4, -3.4, 0.8, 6.8);
-    ctx.restore();
-    ctx.restore();
-  }
 }
 
 /**
@@ -4377,175 +2124,6 @@ export function drawAirShadow(ctx: Ctx, kind: UnitKind, x: number, y: number, hu
   ctx.restore();
 }
 
-/** The Helipad: a raised pad with a team ring and an H, landing lights at its corners, a windsock and a fuel bowser. */
-function drawHelipad(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  const cx = w / 2;
-  const cy = h / 2;
-  ctx.fillStyle = '#3e4442';
-  circle(ctx, cx, cy, 25);
-  ctx.fill();
-  ctx.strokeStyle = team.main;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 1;
-  circle(ctx, cx, cy, 20.5);
-  ctx.stroke();
-  // The H.
-  ctx.fillStyle = '#ecebe2';
-  ctx.fillRect(cx - 8, cy - 9, 3.6, 18);
-  ctx.fillRect(cx + 4.4, cy - 9, 3.6, 18);
-  ctx.fillRect(cx - 5, cy - 1.8, 10, 3.6);
-  // Landing lights round the rim, chasing while powered.
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * TAU;
-    const lit = on && Math.floor(frac(p.t * 0.9) * 8) === k;
-    ctx.fillStyle = lit ? '#ffe27a' : on ? 'rgba(255,226,122,0.4)' : 'rgba(80,70,40,0.6)';
-    circle(ctx, cx + Math.cos(a) * 25, cy + Math.sin(a) * 25, lit ? 1.8 : 1.1);
-    ctx.fill();
-  }
-  // Windsock in the corner, swinging a little.
-  ctx.strokeStyle = '#2a2d2e';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(w - 7, h - 6);
-  ctx.lineTo(w - 7, h - 15);
-  ctx.stroke();
-  const sway = Math.sin(p.t * 1.3) * 0.35;
-  ctx.save();
-  ctx.translate(w - 7, h - 15);
-  ctx.rotate(Math.PI + sway);
-  ctx.fillStyle = '#e8622c';
-  ctx.beginPath();
-  ctx.moveTo(0, -1.6);
-  ctx.lineTo(8, -0.8);
-  ctx.lineTo(8, 0.8);
-  ctx.lineTo(0, 1.6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#f2efe6';
-  ctx.fillRect(3, -1.2, 1.5, 2.4);
-  ctx.restore();
-  // Fuel bowser by the pad.
-  block(ctx, 4, 4, 10, 6, shade(ctx, 4, 4, 10, 6, team.light, team.main), team.dark, 2);
-  ctx.fillStyle = '#2b2f30';
-  ctx.fillRect(14, 6, 2, 2);
-  lamp(ctx, w - 7, 7, on, '#7dff8a', p.t, 2);
-}
-
-/** The Flak Cannon: four long thin barrels on a raised mount with a radar dish, the guns' muzzles flashing as it fires. */
-function drawFlakCannon(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  const cx = w / 2;
-  const cy = h / 2;
-  turretBase(ctx, cx, cy);
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(p.turret);
-  const firing = p.sinceShot < 0.2;
-  const kick = firing ? Math.max(0, 1.5 - p.sinceShot * 12) : 0;
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(3, -3, 15, 9);
-  for (const by of [-3.6, -1.2, 1.2, 3.6]) {
-    ctx.fillStyle = '#25292b';
-    ctx.fillRect(3 - (by === -1.2 || by === 3.6 ? kick : 0), by - 0.6, 14, 1.2);
-    ctx.fillStyle = '#141617';
-    ctx.fillRect(16, by - 0.9, 1.6, 1.8);
-  }
-  if (firing && p.sinceShot < 0.08) {
-    ctx.fillStyle = 'rgba(255,225,140,0.95)';
-    ctx.beginPath();
-    ctx.moveTo(17.5, -4.5);
-    ctx.lineTo(22, 0);
-    ctx.lineTo(17.5, 4.5);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.fillStyle = litGrad(ctx, p.turret, 8, team.light, team.dark);
-  rrect(ctx, -7, -6.5, 11, 13, 3);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  emblem(ctx, team, -2, 0, 1.6);
-  ctx.restore();
-  // The radar dish turns on its own, slower while power is short.
-  const spin = p.t * (p.lowPower ? 0.6 : 2.2);
-  ctx.save();
-  ctx.translate(cx - 8, cy - 8);
-  ctx.rotate(spin);
-  ctx.fillStyle = '#c9cfd2';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 4.2, 1.6, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.6;
-  ctx.stroke();
-  ctx.restore();
-  lamp(ctx, cx + 10, cy + 10, !p.lowPower, '#5ad0ff', p.t, 4, true);
-}
-
-/**
- * The Research Lab: a long low lab block beside an observatory dome in team colours, with a dish
- * and a mast. While research runs (pose.working) the dome's slit glows and the dish turns.
- */
-function drawResearchLab(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  const work = !!p.working && on;
-  // The lab block along the bottom, with lit windows.
-  block(ctx, 6, h - 26, w - 12, 16, shade(ctx, 6, h - 26, w - 12, 16, '#a7aca8', '#6f7571'), '#4f5552', 4);
-  for (let i = 0; i < 6; i++) {
-    const lit = on && (work ? frac(p.t * 0.7 + i * 0.37) < 0.7 : i % 2 === 0);
-    ctx.fillStyle = lit ? 'rgba(170,230,255,0.85)' : 'rgba(70,90,100,0.6)';
-    ctx.fillRect(10 + i * 8, h - 22, 5, 4);
-  }
-  hazardStripe(ctx, 6, h - 8, w - 12, 2.5);
-  // The dome, team-coloured, its observation slit open and glowing while it works.
-  const dx = w / 2 + 6;
-  const dy = 22;
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  circle(ctx, dx + 3, dy + 4, 15);
-  ctx.fill();
-  const g = ctx.createRadialGradient(dx - 5, dy - 6, 2, dx, dy, 16);
-  g.addColorStop(0, team.light);
-  g.addColorStop(0.55, team.main);
-  g.addColorStop(1, team.dark);
-  ctx.fillStyle = g;
-  circle(ctx, dx, dy, 15);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.save();
-  ctx.translate(dx, dy);
-  ctx.rotate(-0.6 + (work ? Math.sin(p.t * 0.4) * 0.5 : 0));
-  ctx.fillStyle = work ? `rgba(140,230,255,${0.6 + 0.3 * Math.sin(p.t * 5)})` : '#1f2a30';
-  ctx.fillRect(-2, -14, 4, 15);
-  ctx.restore();
-  emblem(ctx, team, dx + 6, dy + 7, 2.4);
-  // A dish on a post and a mast with a beacon.
-  ctx.save();
-  ctx.translate(13, 15);
-  ctx.rotate(work ? p.t * 0.8 : -0.5);
-  ctx.fillStyle = '#d2d7d8';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 6, 2.6, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  ctx.restore();
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(w - 8, h - 28);
-  ctx.lineTo(w - 8, 6);
-  ctx.stroke();
-  lamp(ctx, w - 8, 6, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
-}
-
 // round5:C begin. Engineering vehicles (fireline-round5-design.md): its drawing functions, appended here.
 /**
  * Engineering vehicles are stamped from the sprite cache as one layer (they have no turret): by
@@ -4570,238 +2148,6 @@ function drawEngineeringCached(ctx: Ctx, kind: 'repairtruck' | 'basetruck', owne
   }
 }
 
-/** Wheels, two rows of them, with tread marks that roll while it drives. */
-function wheels(ctx: Ctx, xs: number[], off: number, r: number, t: number, moving: boolean) {
-  for (const side of [-1, 1])
-    for (const x of xs) {
-      ctx.fillStyle = '#1b1d1d';
-      rrect(ctx, x - r, side * off - r * 0.6, r * 2, r * 1.2, 1.2);
-      ctx.fill();
-      ctx.fillStyle = side < 0 ? '#4a4e4d' : '#353837';
-      const tread = moving ? frac(t * 6) * 2 : 0;
-      for (let i = -r + 0.6 + tread; i < r - 0.4; i += 2) ctx.fillRect(x + i, side * off - r * 0.6 + 0.4, 0.8, r * 1.2 - 0.8);
-    }
-}
-
-/**
- * The Repair Truck: a wheeled cab in the side's colours, a flat bed with a folded crane, a tool
- * locker and a green cross, and an amber beacon that turns while it drives.
- */
-function drawRepairTruck(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  bodyShadow(ctx, p.hull, 26, 18, 4);
-  ctx.save();
-  ctx.rotate(p.hull);
-  wheels(ctx, [-8, 7], 7.2, 3.4, p.t, p.moving);
-  // Bed and chassis.
-  ctx.fillStyle = litGrad(ctx, p.hull, 9, '#7d8589', ART.metalDark);
-  rrect(ctx, -13, -6.4, 17, 12.8, 1.8);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  // Tool locker along one side, hazard edge at the tail.
-  ctx.fillStyle = '#5a6164';
-  ctx.fillRect(-11.6, -5.4, 13, 3.2);
-  ctx.fillStyle = 'rgba(255,255,255,0.2)';
-  ctx.fillRect(-11.6, -5.4, 13, 0.8);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  for (let i = 0; i < 3; i++) ctx.fillRect(-10.6 + i * 4.3, -4.6, 0.6, 1.8);
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = i % 2 ? ART.hazard : '#222';
-    ctx.fillRect(-13, -6.4 + i * 3.2, 1.4, 3.2);
-  }
-  // The crane: a turntable at the back and its boom folded forward over the bed, hook hanging.
-  ctx.fillStyle = '#2c3032';
-  circle(ctx, -7.5, 2, 2.8);
-  ctx.fill();
-  ctx.strokeStyle = ART.hazard;
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(-7.5, 2);
-  ctx.lineTo(2.5, 1.2);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(-6.5, 3);
-  ctx.lineTo(2.5, 2.2);
-  ctx.stroke();
-  ctx.fillStyle = '#1b1c1b';
-  circle(ctx, 2.6, 1.4, 1);
-  ctx.fill();
-  // Cab.
-  ctx.fillStyle = litGrad(ctx, p.hull, 7, team.light, team.dark);
-  rrect(ctx, 4.2, -6.6, 9.4, 13.2, 2.4);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(160,220,255,0.8)';
-  ctx.fillRect(10.4, -4.8, 2, 9.6);
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  ctx.fillRect(10.6, -4.6, 0.7, 3.6);
-  // The green cross of a mender on the cab roof.
-  ctx.fillStyle = '#f4f6f2';
-  rrect(ctx, 5.4, -2.8, 4.6, 5.6, 0.8);
-  ctx.fill();
-  ctx.fillStyle = '#3fb456';
-  ctx.fillRect(7.1, -2.2, 1.2, 4.4);
-  ctx.fillRect(5.5, -0.6, 4.4, 1.2);
-  const beacon = p.moving ? 0.5 + 0.5 * Math.sin(p.t * 9) : 0.25;
-  ctx.fillStyle = `rgba(255,170,40,${0.35 + 0.65 * beacon})`;
-  circle(ctx, 6, -5.2, 1.1);
-  ctx.fill();
-  emblem(ctx, team, -3, 2.6, 1.5);
-  hullDamage(ctx, hp, p.t, 24, 13, 'static');
-  ctx.restore();
-}
-
-/**
- * The Forward Base Truck: a long, heavy tracked carrier with the Field Yard folded on its back, a
- * concrete-grey module edged in hazard stripes with the side's roof panel, a mast and outriggers.
- */
-function drawBaseTruck(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  bodyShadow(ctx, p.hull, 36, 24, 5);
-  ctx.save();
-  ctx.rotate(p.hull);
-  treads(ctx, 34, 9.6, 5.6, p.t, p.moving);
-  // Chassis.
-  ctx.fillStyle = litGrad(ctx, p.hull, 12, '#6f777b', ART.metalDark);
-  rrect(ctx, -17, -8.4, 34, 16.8, 2.4);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  // Outrigger feet folded at the four corners.
-  ctx.fillStyle = '#2c3032';
-  for (const [x, y] of [
-    [-15.5, -9.6],
-    [-15.5, 7.4],
-    [6.5, -9.6],
-    [6.5, 7.4],
-  ])
-    ctx.fillRect(x, y, 4, 2.2);
-  // The folded yard module.
-  ctx.fillStyle = litGrad(ctx, p.hull, 10, ART.concreteLight, ART.concreteDark);
-  rrect(ctx, -15, -6.8, 21, 13.6, 1.6);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  for (let i = 0; i * 3 < 21; i++) {
-    ctx.fillStyle = i % 2 ? ART.hazard : '#222';
-    ctx.fillRect(-15 + i * 3, -6.8, Math.min(3, 21 - i * 3), 1.4);
-    ctx.fillRect(-15 + i * 3, 5.4, Math.min(3, 21 - i * 3), 1.4);
-  }
-  ctx.fillStyle = litGrad(ctx, p.hull, 8, team.light, team.dark);
-  rrect(ctx, -12, -4, 12, 8, 1.2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  emblem(ctx, team, -6, 0, 2);
-  // Folded mast along the module, its beacon at the tip.
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(2, -4.6);
-  ctx.lineTo(-13, -4.6);
-  ctx.stroke();
-  const beacon = p.moving ? 0.5 + 0.5 * Math.sin(p.t * 7) : 0.3;
-  ctx.fillStyle = `rgba(255,170,40,${0.35 + 0.65 * beacon})`;
-  circle(ctx, -13, -4.6, 1.1);
-  ctx.fill();
-  // Cab at the front.
-  ctx.fillStyle = litGrad(ctx, p.hull, 7, team.light, team.dark);
-  rrect(ctx, 8, -7.6, 9, 15.2, 2.4);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(160,220,255,0.8)';
-  ctx.fillRect(14, -5.6, 2, 11.2);
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  ctx.fillRect(14.2, -5.4, 0.7, 4);
-  ctx.fillStyle = '#262625';
-  circle(ctx, 9.8, -5.6, 1.2);
-  ctx.fill();
-  hullDamage(ctx, hp, p.t, 32, 16, 'static');
-  ctx.restore();
-}
-
-/**
- * The Field Yard: the truck's module unfolded on its outriggers over a hazard-edged pad, a prefab
- * office in the side's colours, a small crane that swings while the yard builds, a mast with a
- * beacon, and stacked materials.
- */
-function drawFieldYard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  const work = !!p.working;
-  ctx.fillStyle = '#4b514f';
-  rrect(ctx, 5, 5, w - 10, h - 10, 3);
-  ctx.fill();
-  hazardStripe(ctx, 5, 5, w - 10, 2.6);
-  hazardStripe(ctx, 5, h - 7.6, w - 10, 2.6);
-  // Outrigger feet at the corners, struts in to the module.
-  const feet: [number, number][] = [
-    [9, 11],
-    [w - 9, 11],
-    [9, h - 11],
-    [w - 9, h - 11],
-  ];
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  for (const [fx, fy] of feet) {
-    ctx.moveTo(fx, fy);
-    ctx.lineTo(w / 2 + (fx < w / 2 ? -10 : 10), h / 2 + (fy < h / 2 ? -7 : 7));
-  }
-  ctx.stroke();
-  ctx.fillStyle = '#1e2120';
-  for (const [fx, fy] of feet) ctx.fillRect(fx - 2.5, fy - 2.5, 5, 5);
-  // The unfolded module: a prefab office with the side's roof and a window strip.
-  block(ctx, 14, 16, w - 28, 22, ART.concreteLight, ART.concreteDark, 4);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(16, 18, w - 32, 8);
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  ctx.fillRect(16, 18, w - 32, 1.5);
-  ctx.fillStyle = on ? 'rgba(170,230,255,0.8)' : 'rgba(90,110,120,0.6)';
-  ctx.fillRect(18, 30, w - 36, 3);
-  emblem(ctx, team, w / 2, 22, 2.6);
-  // Stacked materials in a corner.
-  ctx.fillStyle = '#8a6a44';
-  ctx.fillRect(9, h - 20, 9, 3);
-  ctx.fillRect(10, h - 23, 7, 3);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(9, h - 17.6, 9, 0.6);
-  // The crane, swinging while the yard is building something.
-  const a = work && on ? -Math.PI / 2 + Math.sin(p.t * 0.7) * 0.9 : -2.4;
-  const bx = w - 16;
-  const by = h - 16;
-  ctx.fillStyle = '#2c3032';
-  circle(ctx, bx, by, 3.4);
-  ctx.fill();
-  ctx.strokeStyle = ART.hazard;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(bx, by);
-  ctx.lineTo(bx + Math.cos(a) * 20, by + Math.sin(a) * 20);
-  ctx.stroke();
-  ctx.fillStyle = '#1b1c1b';
-  circle(ctx, bx + Math.cos(a) * 20, by + Math.sin(a) * 20, 1.2);
-  ctx.fill();
-  // Mast with a beacon.
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(12, h - 26);
-  ctx.lineTo(12, 9);
-  ctx.stroke();
-  lamp(ctx, 12, 9, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
-}
 // round5:C end.
 
 // round5:D begin. Neutral sites and tier three (fireline-round5-design.md): its drawing functions (drawSite
@@ -4893,268 +2239,6 @@ function stealthRipple(ctx: Ctx, ang: number, t: number) {
   ctx.restore();
 }
 
-function drawRailTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 29, 22, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 28, 8.4, 5.8, p.t, p.moving);
-    // A long, flat hull with a raised capacitor bank behind the turret ring.
-    ctx.fillStyle = litGrad(ctx, p.hull, 13, team.main, team.dark);
-    rrect(ctx, -13, -7.4, 26, 14.8, 2.5);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.beginPath();
-    ctx.moveTo(8, -6.6);
-    ctx.lineTo(12.6, -4.6);
-    ctx.lineTo(12.6, 4.6);
-    ctx.lineTo(8, 6.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#2b3236';
-    ctx.fillRect(-12, -5.2, 7, 10.4);
-    for (let i = 0; i < 4; i++) {
-      ctx.fillStyle = i % 2 ? '#3b6f86' : '#2e5668';
-      ctx.fillRect(-11.4 + i * 1.6, -4.6, 1.1, 9.2);
-    }
-    ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(-4.5, -7.2);
-    ctx.lineTo(-4.5, 7.2);
-    ctx.stroke();
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#c9c2a2';
-    ctx.fillRect(12, -6, 1.2, 1.6);
-    ctx.fillRect(12, 4.4, 1.2, 1.6);
-    hullDamage(ctx, hp, p.t, 26, 15, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const recoil = Math.max(0, 3 - p.sinceShot * 10);
-    // Twin rails with coils between them, longer than any gun on the field.
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(5 - recoil, -1, 22, 5);
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = '#2a2f33';
-      ctx.fillRect(5 - recoil, side * 2.6 - 1, 21, 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.2)';
-      ctx.fillRect(5 - recoil, side * 2.6 - 1, 21, 0.6);
-    }
-    ctx.fillStyle = '#1b2023';
-    for (let i = 0; i < 4; i++) ctx.fillRect(8 - recoil + i * 4.2, -3.8, 1.8, 7.6);
-    // A wedge turret.
-    ctx.fillStyle = litGrad(ctx, p.turret, 8, team.light, team.main);
-    ctx.beginPath();
-    ctx.moveTo(-7, -5.6);
-    ctx.lineTo(4, -6);
-    ctx.lineTo(7.5, -2.4);
-    ctx.lineTo(7.5, 2.4);
-    ctx.lineTo(4, 6);
-    ctx.lineTo(-7, 5.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.fillStyle = team.dark;
-    ctx.fillRect(-8.6, -4, 2, 8);
-    ctx.fillStyle = '#1f2a33';
-    circle(ctx, -2.4, -2, 1.9);
-    ctx.fill();
-    ctx.fillStyle = '#9fd6ff';
-    ctx.fillRect(3, -4.6, 1.6, 1.4);
-    emblem(ctx, team, -2.2, 2.8, 1.6);
-    ctx.restore();
-  }
-}
-
-function drawStealthTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 24, 19, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 23, 7.2, 4.8, p.t, p.moving);
-    // A low faceted hull in dark panels, the side's colour only as a thin stripe.
-    ctx.fillStyle = litGrad(ctx, p.hull, 11, '#454c52', '#1f2427');
-    ctx.beginPath();
-    ctx.moveTo(-11.5, -6.6);
-    ctx.lineTo(7, -6.6);
-    ctx.lineTo(12, -2);
-    ctx.lineTo(12, 2);
-    ctx.lineTo(7, 6.6);
-    ctx.lineTo(-11.5, 6.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(-11, 0);
-    ctx.lineTo(7, -6.2);
-    ctx.moveTo(-11, 0);
-    ctx.lineTo(7, 6.2);
-    ctx.stroke();
-    ctx.fillStyle = team.main;
-    ctx.fillRect(-10, -6.6, 15, 1.1);
-    ctx.fillRect(-10, 5.5, 15, 1.1);
-    hullDamage(ctx, hp, p.t, 23, 13, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const recoil = Math.max(0, 1.6 - p.sinceShot * 8);
-    // Two rocket pods either side of a flat sensor head.
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = '#2a2f33';
-      rrect(ctx, -3 - recoil, side * 4.2 - 2, 10, 4, 1);
-      ctx.fill();
-      ctx.fillStyle = '#121517';
-      for (let i = 0; i < 2; i++) {
-        circle(ctx, 6.2 - recoil, side * 4.2 - 0.9 + i * 1.8, 0.7);
-        ctx.fill();
-      }
-    }
-    ctx.fillStyle = litGrad(ctx, p.turret, 6, '#59616a', '#2a3035');
-    ctx.beginPath();
-    ctx.moveTo(-5, -3.2);
-    ctx.lineTo(3.6, -2.6);
-    ctx.lineTo(5.4, 0);
-    ctx.lineTo(3.6, 2.6);
-    ctx.lineTo(-5, 3.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    ctx.fillStyle = '#7fd8ff';
-    ctx.fillRect(2.6, -0.7, 1.6, 1.4);
-    emblem(ctx, team, -2.2, 0, 1.3);
-    ctx.restore();
-  }
-}
-
-function drawProtoWorks(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  // The assembly hall: a long block with a team-coloured roof and a great door on its front.
-  block(ctx, 8, 16, w - 16, h - 40, shade(ctx, 8, 16, w - 16, h - 40, team.light, team.dark), '#3b4144', 6);
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  for (let x = 16; x < w - 10; x += 8) {
-    ctx.moveTo(x, 17);
-    ctx.lineTo(x, h - 25);
-  }
-  ctx.stroke();
-  emblem(ctx, team, 18, 26, 3);
-  ctx.fillStyle = '#2a2e30';
-  ctx.fillRect(w / 2 - 14, h - 22, 28, 12);
-  hazardStripe(ctx, w / 2 - 14, h - 12, 28, 2.5);
-  // A reactor ring on the roof that glows while powered.
-  const rx = w - 26;
-  const ry = 34;
-  ctx.fillStyle = '#1e2326';
-  circle(ctx, rx, ry, 10);
-  ctx.fill();
-  ctx.strokeStyle = on ? `rgba(127,216,255,${0.6 + 0.3 * Math.sin(p.t * 3)})` : '#3a4246';
-  ctx.lineWidth = 3;
-  circle(ctx, rx, ry, 7);
-  ctx.stroke();
-  if (on) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    alpha(ctx, 0.35 + 0.15 * Math.sin(p.t * 3));
-    ctx.fillStyle = '#7fd8ff';
-    circle(ctx, rx, ry, 11);
-    ctx.fill();
-    ctx.restore();
-    alpha(ctx, 1);
-  }
-  // A gantry crane along the top edge, its trolley running back and forth.
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(6, 8);
-  ctx.lineTo(w - 6, 8);
-  ctx.stroke();
-  const tx = 12 + (0.5 + 0.5 * Math.sin(p.t * 0.6)) * (w - 30);
-  ctx.fillStyle = ART.hazard;
-  ctx.fillRect(tx, 5, 8, 6);
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(tx + 4, 11);
-  ctx.lineTo(tx + 4, 16);
-  ctx.stroke();
-  lamp(ctx, 12, h - 14, on, '#7fd8ff', p.t, 3, true);
-  lamp(ctx, w - 12, h - 14, on, '#ffb43a', p.t, 2);
-}
-
-function drawFortress(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  const cx = w / 2;
-  const cy = h / 2;
-  // A heavy octagonal bunker with sloped walls.
-  const oct = (r: number, ox = 0, oy = 0) => {
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU + Math.PI / 8;
-      ctx.lineTo(cx + ox + Math.cos(a) * r, cy + oy + Math.sin(a) * r);
-    }
-    ctx.closePath();
-  };
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
-  oct(30, 3, 4);
-  ctx.fill();
-  ctx.fillStyle = shade(ctx, 0, 0, w, h, ART.concreteLight, ART.concreteDark);
-  oct(30);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.fillStyle = shade(ctx, 0, 0, w, h, '#7c817e', '#4b504d');
-  oct(22);
-  ctx.fill();
-  ctx.fillStyle = team.main;
-  for (let i = 0; i < 8; i += 2) {
-    const a = (i / 8) * TAU + Math.PI / 8;
-    ctx.fillRect(cx + Math.cos(a) * 26 - 2, cy + Math.sin(a) * 26 - 2, 4, 4);
-  }
-  // The gun: a broad turret with a long, thick barrel.
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(p.turret);
-  const recoil = Math.max(0, 4 - p.sinceShot * 14);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(6 - recoil, 0, 24, 7);
-  barrel(ctx, 6, 24, 6, recoil, p.sinceShot < 0.15);
-  ctx.fillStyle = litGrad(ctx, p.turret, 14, team.light, team.dark);
-  rrect(ctx, -13, -12, 23, 24, 5);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.fillRect(-13, -3, 23, 6);
-  ctx.fillStyle = '#1f2a33';
-  circle(ctx, -5, -6, 2.6);
-  ctx.fill();
-  ctx.fillStyle = '#9fd6ff';
-  ctx.fillRect(4, -9, 2, 1.8);
-  emblem(ctx, team, -4, 6, 2.4);
-  ctx.restore();
-  lamp(ctx, w - 9, h - 9, !p.lowPower, '#ff4a3a', p.t, 4, true);
-}
-
 /**
  * A neutral site, 2 by 2 tiles, top-left at (x, y): its machinery, a flag in its holder's colours
  * (grey while nobody holds it), and while a capture is under way a ring filling round it in the
@@ -5168,20 +2252,27 @@ export function drawSite(ctx: Ctx, kind: SiteKind, owner: Owner | null, x: numbe
   baseAlpha = ctx.globalAlpha;
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = 'rgba(0,0,0,0.14)';
-  rrect(ctx, 4, 5, w + 2, h + 2, 6);
-  ctx.fill();
-  // A packed-earth pad ringed in the holder's colour.
-  ctx.fillStyle = shade(ctx, 0, 0, w, h, ART.dirtLight, ART.dirtDark);
-  rrect(ctx, 2, 2, w - 4, h - 4, 6);
-  ctx.fill();
+  // The site's machinery is stamped from the structure cache (it is the same for every holder);
+  // the kerb ringed in the holder's colour, the moving parts and the lamps are drawn live.
+  const fn = SITES[kind];
+  const held = owner !== null;
+  if (structureCache)
+    structureSprite(ctx, `site:${kind}`, w, h, g => {
+      siteGround(g, w, h);
+      fn(g, w, h, 0, false, ST);
+    });
+  else {
+    siteGround(ctx, w, h);
+    fn(ctx, w, h, t, held, ST);
+  }
+  ctx.strokeStyle = LB.ink;
+  ctx.lineWidth = 3;
+  rrect(ctx, 2.6, 2.6, w - 5.2, h - 5.2, 4);
+  ctx.stroke();
   ctx.strokeStyle = flag.main;
   ctx.lineWidth = 2;
   ctx.stroke();
-  if (kind === 'derrick') siteDerrick(ctx, w, h, t, owner !== null);
-  else if (kind === 'hospital') siteHospital(ctx, w, h, t, owner !== null);
-  else if (kind === 'town') siteTown(ctx, w, h, t, owner !== null);
-  else siteRelay(ctx, w, h, t, owner !== null);
+  fn(ctx, w, h, t, held, LV);
   // The flag on its pole, top left.
   ctx.strokeStyle = '#2c3032';
   ctx.lineWidth = 1.2;
@@ -5223,150 +2314,228 @@ export function drawSite(ctx: Ctx, kind: SiteKind, owner: Owner | null, x: numbe
   ctx.globalAlpha = baseAlpha;
 }
 
-function siteDerrick(ctx: Ctx, w: number, h: number, t: number, working: boolean) {
-  // A storage tank at the back right and a pump jack nodding in front.
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  circle(ctx, w - 18, 20, 11);
+type SiteFn = (ctx: Ctx, w: number, h: number, t: number, held: boolean, L: number) => void;
+
+/** A site's ground: a packed-earth yard on a low kerb of dressed stone, shared by every neutral site. */
+function siteGround(ctx: Ctx, w: number, h: number) {
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  rrect(ctx, 4, 5, w + 2, h + 2, 6);
   ctx.fill();
-  ctx.fillStyle = shade(ctx, w - 30, 8, 22, 22, '#d8d2c4', SITE_ART.tank);
-  circle(ctx, w - 20, 18, 11);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,0.2)';
-  circle(ctx, w - 20, 18, 7);
-  ctx.stroke();
-  // An oil stain round the wellhead.
-  ctx.fillStyle = 'rgba(20,18,16,0.45)';
-  ctx.beginPath();
-  ctx.ellipse(w / 2 - 4, h - 16, 12, 6, 0, 0, TAU);
-  ctx.fill();
-  // The jack: a frame, a beam rocking on it, a horse head at the well end.
-  const nod = working ? Math.sin(t * 2.2) * 0.28 : 0.1;
-  ctx.fillStyle = '#3a3f42';
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - 10, h - 12);
-  ctx.lineTo(w / 2 - 2, h - 34);
-  ctx.lineTo(w / 2 + 6, h - 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.save();
-  ctx.translate(w / 2 - 2, h - 34);
-  ctx.rotate(nod);
-  ctx.fillStyle = '#c99a2a';
-  ctx.fillRect(-18, -2.2, 30, 4.4);
-  ctx.fillStyle = '#2b2f31';
-  ctx.beginPath();
-  ctx.moveTo(-18, -5);
-  ctx.lineTo(-23, 0);
-  ctx.lineTo(-18, 5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#2b2f31';
-  circle(ctx, 12, 0, 4);
-  ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = SITE_ART.oil;
-  circle(ctx, w / 2 - 22, h - 16, 3);
-  ctx.fill();
-  // A pipe to the tank.
-  ctx.strokeStyle = '#5d6366';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - 22, h - 16);
-  ctx.lineTo(w / 2 - 22, h - 8);
-  ctx.lineTo(w - 20, h - 8);
-  ctx.lineTo(w - 20, 29);
-  ctx.stroke();
+  plinth(ctx, 2, 2, w - 4, h - 4);
+  yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'earth');
 }
 
-function siteHospital(ctx: Ctx, w: number, h: number, t: number, working: boolean) {
-  // A long field tent with a green cross on its roof, and supply crates beside it.
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  rrect(ctx, 15, 17, 42, 30, 4);
-  ctx.fill();
-  ctx.fillStyle = shade(ctx, 12, 14, 42, 30, SITE_ART.tent, SITE_ART.tentShade);
-  rrect(ctx, 12, 14, 42, 30, 4);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,0.15)';
-  ctx.beginPath();
-  ctx.moveTo(12, 29);
-  ctx.lineTo(54, 29);
-  ctx.stroke();
-  ctx.fillStyle = SITE_ART.cross;
-  ctx.fillRect(29, 20, 8, 18);
-  ctx.fillRect(24, 25, 18, 8);
-  ctx.fillStyle = '#8a6a3c';
-  ctx.fillRect(14, h - 16, 8, 7);
-  ctx.fillRect(24, h - 14, 6, 5);
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.strokeRect(14.5, h - 15.5, 7, 6);
-  lamp(ctx, w - 9, h - 10, working, '#7dff8a', t, 2);
-}
+/** Two more tile tones, so a town's roofs are not all of one firing. */
+const TILE_B: Tone = { main: '#a4573a', dark: '#5e2c18', light: '#d48a62' };
+const TILE_C: Tone = { main: '#bf6c45', dark: '#73381f', light: '#e8a077' };
 
-/** Grand War: an independent town, a cluster of roofs round a square with a well, a lamp lit while held. */
-function siteTown(ctx: Ctx, w: number, h: number, t: number, held: boolean) {
-  const houses: [number, number, number, number, string][] = [
-    [14, 16, 22, 16, '#b0705a'],
-    [42, 12, 24, 18, '#8e5a48'],
-    [70, 18, 18, 16, '#a66a52'],
-    [16, 46, 18, 20, '#9a604c'],
-    [64, 50, 24, 18, '#b4775e'],
-    [36, 66, 26, 14, '#8a5644'],
-  ];
-  for (const [x, y, bw, bh, roof] of houses) {
-    if (x + bw > w - 4 || y + bh > h - 8) continue;
-    block(ctx, x, y, bw, bh, roof, '#5b3a2e', 3);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.fillRect(x + 2, y + 2, bw - 4, 2);
+/** The Oil Derrick: a riveted tank under its conical roof, a pump jack nodding over the wellhead, the pipe between. */
+function siteDerrick(ctx: Ctx, w: number, h: number, t: number, held: boolean, L: number) {
+  const jx = w / 2 - 2;
+  const jy = h - 34;
+  if (L & ST) {
+    ctx.fillStyle = 'rgba(20,18,16,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(w / 2 - 4, h - 16, 12, 6, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = BS.iron.main;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 22, h - 16);
+    ctx.lineTo(w / 2 - 22, h - 9);
+    ctx.lineTo(w - 20, h - 9);
+    ctx.lineTo(w - 20, 29);
+    ctx.stroke();
+    roundShadow(ctx, w - 20, 18, 11, 6);
+    cone(ctx, w - 20, 18, 11, BS.iron, 12, LB.graphite, false);
+    ctx.strokeStyle = 'rgba(14,16,18,0.55)';
+    ctx.lineWidth = 0.6;
+    circle(ctx, w - 20, 18, 8);
+    ctx.stroke();
+    // Drums by the wellhead.
+    for (const [dx, dy] of [
+      [w - 14, h - 20],
+      [w - 20, h - 18],
+    ]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      circle(ctx, dx + 1, dy + 1.4, 2.8);
+      ctx.fill();
+      ctx.fillStyle = '#7a4a2c';
+      circle(ctx, dx, dy, 2.8);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
+    ctx.fillStyle = SITE_ART.oil;
+    circle(ctx, w / 2 - 22, h - 16, 3);
+    ctx.fill();
+    ctx.fillStyle = BS.iron.dark;
+    ctx.beginPath();
+    ctx.moveTo(jx - 8, h - 12);
+    ctx.lineTo(jx, jy);
+    ctx.lineTo(jx + 8, h - 12);
+    ctx.closePath();
+    ctx.fill();
   }
-  // The square and its well.
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  circle(ctx, w / 2, h / 2 + 2, 7);
-  ctx.fill();
-  ctx.fillStyle = '#7d8682';
-  circle(ctx, w / 2, h / 2, 5);
-  ctx.fill();
-  ctx.fillStyle = '#2b4a5c';
-  circle(ctx, w / 2, h / 2, 2.6);
-  ctx.fill();
-  lamp(ctx, w - 14, 10, held, '#ffd36a', t, 3, true);
+  if (L & LV) {
+    const nod = held ? Math.sin(t * 2.2) * 0.28 : 0.1;
+    ctx.save();
+    ctx.translate(jx, jy);
+    ctx.rotate(nod);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(-16, 2, 30, 4);
+    ctx.fillStyle = '#c99a2a';
+    ctx.fillRect(-18, -2.2, 30, 4.4);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(-18, -2.2, 30, 4.4);
+    ctx.fillStyle = BS.iron.dark;
+    ctx.beginPath();
+    ctx.moveTo(-18, -5);
+    ctx.lineTo(-23, 0);
+    ctx.lineTo(-18, 5);
+    ctx.closePath();
+    ctx.fill();
+    circle(ctx, 12, 0, 4);
+    ctx.fill();
+    ctx.restore();
+    lamp(ctx, w - 20, 18, held, '#ffb43a', t, 2);
+  }
 }
 
-function siteRelay(ctx: Ctx, w: number, h: number, t: number, working: boolean) {
-  // An equipment hut, a mast and a dish that sweeps the horizon while held.
-  block(ctx, 12, h - 26, 22, 14, '#8d9390', '#5a605d', 4);
-  ctx.fillStyle = '#2a2e2d';
-  ctx.fillRect(15, h - 22, 16, 5);
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = working && hash(i * 5 + Math.floor(t * 3 + i)) > 0.4 ? '#7dff8a' : '#3c423f';
-    ctx.fillRect(16.5 + i * 3.6, h - 21, 1.8, 1.6);
+/** The Field Hospital: an ospitalea, the pilgrims' hospice, under a tiled gable, its roof marked with the cross. */
+function siteHospital(ctx: Ctx, w: number, h: number, t: number, held: boolean, L: number) {
+  const cx = 16 + (w - 22) / 2;
+  if (L & ST) {
+    const ry = gable(ctx, 16, 10, w - 22, 30, 'x', 0.5, BS.tile, 'tile', null, 4);
+    // The cross on a bone plate across the ridge.
+    eaveShadow(ctx, cx - 8, ry - 8, 16, 16, 1.5, 1.5);
+    ctx.fillStyle = LB.bone;
+    rrect(ctx, cx - 8, ry - 8, 16, 16, 1.5);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.fillStyle = SITE_ART.cross;
+    ctx.fillRect(cx - 2, ry - 6, 4, 12);
+    ctx.fillRect(cx - 6, ry - 2, 12, 4);
+    chimney(ctx, w - 14, 13, 3.4, BS.stone, 4);
+    // The porch threshold, crates, and a bench under the oak.
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(cx - 6, 40, 12, 2.4);
+    crate(ctx, 13, h - 18, 7, '#9c8458');
+    crate(ctx, 21, h - 16, 5, '#8a744b');
+    tree(ctx, w - 15, h - 15, 7, 11);
   }
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(w - 20, h - 12);
-  ctx.lineTo(w - 20, 18);
-  ctx.stroke();
-  ctx.save();
-  ctx.translate(w - 20, 20);
-  ctx.rotate(working ? t * 0.9 : -0.6);
-  ctx.fillStyle = SITE_ART.dish;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 11, 4.5, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.fillStyle = '#5d6366';
-  ctx.fillRect(-1, -1, 7, 2);
-  ctx.restore();
-  lamp(ctx, w - 20, 10, working, '#ff4a3a', t, 3, true);
+  if (L & LV) lamp(ctx, cx + 9, 44, held, '#7dff8a', t, 2);
 }
+
+/** The Relay Station: a little stone atalaya beside an equipment hut, its dish sweeping the horizon while held. */
+function siteRelay(ctx: Ctx, w: number, h: number, t: number, held: boolean, L: number) {
+  const dx = w - 20;
+  const dy = 22;
+  if (L & ST) {
+    // The cable trench from hut to tower.
+    ctx.fillStyle = 'rgba(30,24,16,0.45)';
+    ctx.fillRect(34, h - 21, dx - 34, 2);
+    ctx.fillRect(dx - 1, dy, 2, h - 21 - dy);
+    leanTo(ctx, 12, h - 30, 22, 16, 's', BS.tile, 'tile', 3);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(14, h - 14, 18, 3);
+    // The tower: a round stone drum, the dish's pier on it.
+    roundShadow(ctx, dx, dy, 9, 8);
+    const g = ctx.createRadialGradient(dx - 4, dy - 4, 1, dx, dy, 9);
+    g.addColorStop(0, BS.stone.light);
+    g.addColorStop(1, BS.stone.dark);
+    ctx.fillStyle = g;
+    circle(ctx, dx, dy, 9);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.35;
+      circle(ctx, dx, dy, 6.6);
+      ctx.stroke();
+    }
+    ctx.fillStyle = BS.iron.dark;
+    circle(ctx, dx, dy, 2.4);
+    ctx.fill();
+  }
+  if (L & LV) {
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = held && hash(i * 5 + Math.floor(t * 3 + i)) > 0.4 ? '#7dff8a' : '#3c423f';
+      ctx.fillRect(15.5 + i * 4, h - 13.4, 2, 1.6);
+    }
+    ctx.save();
+    ctx.translate(dx, dy);
+    ctx.rotate(held ? t * 0.9 : -0.6);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(2, 3, 11, 4.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = SITE_ART.dish;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 11, 4.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(-1, -1, 7, 2);
+    ctx.restore();
+    lamp(ctx, dx, 10, held, '#ff4a3a', t, 3, true);
+  }
+}
+
+/**
+ * Grand War's independent town: caseríos under tiled gables of three firings round a flagged
+ * plaza with its fountain, the church's nave and square tower at the head of it.
+ */
+function siteTown(ctx: Ctx, w: number, h: number, t: number, held: boolean, L: number) {
+  if (L & ST) {
+    yard(ctx, 32, 30, 32, 34, 'flags');
+    // The fountain.
+    roundShadow(ctx, 48, 47, 5.5, 2);
+    ctx.fillStyle = BS.stone.light;
+    circle(ctx, 48, 47, 5.5);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.fillStyle = BS.water;
+    circle(ctx, 48, 47, 3.8);
+    ctx.fill();
+    ctx.fillStyle = BS.stone.main;
+    circle(ctx, 48, 47, 1.2);
+    ctx.fill();
+    // The church: its nave and its tower.
+    gable(ctx, 40, 6, 34, 18, 'x', 0.5, TILE_B, 'tile', null, 4);
+    eaveShadow(ctx, 76, 6, 14, 14, 7);
+    ctx.fillStyle = BS.stone.main;
+    ctx.fillRect(76, 6, 14, 14);
+    hip(ctx, 77, 7, 12, 12, BS.tile, 'tile', null, 0);
+    const houses: [number, number, number, number, 'x' | 'y', Tone][] = [
+      [22, 8, 16, 20, 'y', BS.tile],
+      [8, 36, 22, 18, 'x', TILE_C],
+      [8, 60, 20, 24, 'y', TILE_B],
+      [34, 70, 26, 16, 'x', BS.tile],
+      [66, 64, 22, 22, 'y', TILE_C],
+      [70, 34, 18, 22, 'y', BS.tile],
+    ];
+    houses.forEach(([x, y, bw, bh, axis, k], i) => {
+      const r = gable(ctx, x, y, bw, bh, axis, i % 2 ? 0.42 : 0.5, k, 'tile', null, 3.5);
+      if (i % 3 !== 2) chimney(ctx, axis === 'y' ? r + 2.5 : x + bw - 6, axis === 'y' ? y + bh - 7 : r + 2.5, 3, BS.stone, 3.5);
+    });
+    tree(ctx, 30, 30, 5, 4);
+    tree(ctx, 64, 30, 5, 9);
+  }
+  if (L & LV) lamp(ctx, w - 14, 30, held, '#ffd36a', t, 3, true);
+}
+
+const SITES: Record<SiteKind, SiteFn> = { derrick: siteDerrick, hospital: siteHospital, relay: siteRelay, town: siteTown };
 
 /**
  * The renderer's one call before the structures: every site side 0 has seen (any tile of it
@@ -5434,58 +2603,6 @@ function drawSapper(ctx: Ctx, owner: Owner, team: Team, p: UnitPose) {
 }
 
 /**
- * The Raider Bike (Ashen), nose along +x: two wheels in line, a slim frame, the rider leaning in,
- * and a rocket tube on the rider's shoulder. Small enough to draw live rather than from the cache.
- */
-function drawRaiderBike(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  bodyShadow(ctx, p.hull, 16, 6, 2, 2.5, 3);
-  ctx.save();
-  ctx.rotate(p.hull);
-  const spin = p.moving ? frac(p.t * 8) * 2 : 0;
-  for (const wx of [-5.5, 5.5]) {
-    ctx.fillStyle = '#141515';
-    rrect(ctx, wx - 3, -1.5, 6, 3, 1.4);
-    ctx.fill();
-    ctx.fillStyle = '#3a3c3c';
-    ctx.fillRect(wx - 2 + spin, -1.2, 0.6, 2.4);
-  }
-  ctx.fillStyle = litGrad(ctx, p.hull, 7, team.light, team.dark);
-  ctx.beginPath();
-  ctx.moveTo(-6, -1.8);
-  ctx.lineTo(4, -2.2);
-  ctx.lineTo(7.5, 0);
-  ctx.lineTo(4, 2.2);
-  ctx.lineTo(-6, 1.8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  ctx.fillStyle = '#26292a';
-  ctx.fillRect(3, -3.4, 1, 6.8);
-  emblem(ctx, team, -3.5, 0, 1.1);
-  hullDamage(ctx, hp, p.t, 14, 5, 'both');
-  ctx.restore();
-  // The rider and the rocket tube, turned to the target.
-  ctx.save();
-  ctx.rotate(p.turret);
-  ctx.fillStyle = '#3c4334';
-  circle(ctx, -0.5, 0, 2.2);
-  ctx.fill();
-  ctx.fillStyle = '#2b2f30';
-  rrect(ctx, -3, 1.4, 9, 1.8, 0.8);
-  ctx.fill();
-  if (firing && p.sinceShot < 0.1) {
-    ctx.fillStyle = 'rgba(255,190,110,0.85)';
-    circle(ctx, -4, 2.3, 1.8);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-/**
  * The Kestrel (Ashen's light gunship): the Gunship's frame drawn smaller, with a pale nose band
  * so the two read apart at a glance.
  */
@@ -5523,79 +2640,6 @@ function drawFirebrand(ctx: Ctx, team: Team, p: UnitPose) {
 // round6:A end.
 
 // round6:B begin. Heroes in free play (fireline-round6-design.md, workstream B): its drawing functions, appended here.
-/**
- * The Command Academy: a pale stone hall with a colonnade along its front, a team-coloured roof with
- * the side's emblem, a flag on a mast, and a small parade square marked out beside it. Its windows
- * light while a hero trains.
- */
-function drawAcademy(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  const work = !!p.working && on;
-  // The parade square: a marked-out patch of ground along the bottom.
-  ctx.fillStyle = 'rgba(40,46,42,0.35)';
-  ctx.fillRect(6, h - 15, w - 12, 10);
-  ctx.strokeStyle = 'rgba(235,235,220,0.55)';
-  ctx.lineWidth = 0.8;
-  ctx.strokeRect(7.5, h - 13.5, w - 15, 7);
-  hazardStripe(ctx, 6, h - 5, w - 12, 2);
-  // The hall.
-  const hx = 7;
-  const hy = 10;
-  const hw = w - 22;
-  const hh = h - 30;
-  block(ctx, hx, hy, hw, hh, shade(ctx, hx, hy, hw, hh, '#d9d2bf', '#a39a83'), '#7b7360', 4);
-  // The roof, team-coloured, and the emblem on it.
-  ctx.fillStyle = shade(ctx, hx - 1, hy - 3, hw + 2, 9, team.light, team.dark);
-  ctx.beginPath();
-  ctx.moveTo(hx - 2, hy + 5);
-  ctx.lineTo(hx + hw / 2, hy - 4);
-  ctx.lineTo(hx + hw + 2, hy + 5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  emblem(ctx, team, hx + hw / 2, hy + 1.5, 1.8);
-  // The colonnade along the front, with lit windows between the columns.
-  const cols = 5;
-  for (let i = 0; i < cols; i++) {
-    const cx = hx + 3 + (i * (hw - 6)) / (cols - 1);
-    ctx.fillStyle = '#efe9d8';
-    ctx.fillRect(cx - 1.2, hy + 7, 2.4, hh - 4);
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.fillRect(cx + 1.2, hy + 7, 0.8, hh - 4);
-    if (i < cols - 1) {
-      const lit = on && (work ? frac(p.t * 0.6 + i * 0.29) < 0.75 : i % 2 === 0);
-      ctx.fillStyle = lit ? 'rgba(255,220,140,0.85)' : 'rgba(60,64,62,0.7)';
-      ctx.fillRect(cx + 3, hy + 10, (hw - 6) / (cols - 1) - 5, 5);
-    }
-  }
-  // Steps in front.
-  ctx.fillStyle = '#bdb5a0';
-  ctx.fillRect(hx + 2, hy + hh + 3, hw - 4, 2);
-  // The flag mast at the side, its flag stirring.
-  const mx = w - 9;
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.moveTo(mx, h - 16);
-  ctx.lineTo(mx, 5);
-  ctx.stroke();
-  const wave = Math.sin(p.t * 3) * 1.2;
-  ctx.fillStyle = team.main;
-  ctx.beginPath();
-  ctx.moveTo(mx, 5);
-  ctx.quadraticCurveTo(mx - 4, 7 + wave, mx - 8, 6.5);
-  ctx.lineTo(mx - 8, 11.5);
-  ctx.quadraticCurveTo(mx - 4, 12 + wave, mx, 11);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
-  ctx.lineWidth = 0.6;
-  ctx.stroke();
-  lamp(ctx, mx, h - 18, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
-}
 // round6:B end.
 
 // round6:C begin. Generals (fireline-round6-design.md, workstream C): its drawing functions, appended here.
@@ -5909,211 +2953,11 @@ function drawShip(ctx: Ctx, kind: ShipKind, team: Team, p: UnitPose) {
   ctx.restore();
 }
 
-/**
- * The Naval Yard: a concrete apron with a slipway running to its seaward side, a hull on the stocks,
- * a gantry crane in the team's colours and a lamp that shows power.
- */
-function drawShipyard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  // The slipway: a dark trough with rails, and a hull being built on it.
-  ctx.fillStyle = '#2d3335';
-  rrect(ctx, w * 0.18, h * 0.2, w * 0.64, h * 0.6, 3);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(200,200,190,0.35)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(w * 0.25, h * 0.32);
-  ctx.lineTo(w * 0.75, h * 0.32);
-  ctx.moveTo(w * 0.25, h * 0.68);
-  ctx.lineTo(w * 0.75, h * 0.68);
-  ctx.stroke();
-  ctx.save();
-  ctx.translate(w / 2, h / 2);
-  ctx.fillStyle = litGrad(ctx, 0, 14, '#a9b0ae', '#6b7372');
-  hullPath(ctx, w * 0.5, h * 0.22);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.fillStyle = team.main;
-  ctx.fillRect(-w * 0.2, -1, w * 0.3, 2);
-  ctx.restore();
-  // Gantry crane across the slipway, its trolley sliding while powered.
-  ctx.fillStyle = team.dark;
-  ctx.fillRect(w * 0.14, h * 0.12, 4, h * 0.76);
-  ctx.fillRect(w * 0.86 - 4, h * 0.12, 4, h * 0.76);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(w * 0.14, h * 0.12, w * 0.72, 3.5);
-  const slide = on ? (Math.sin(p.t * 0.6) * 0.5 + 0.5) * (w * 0.6) : w * 0.3;
-  ctx.fillStyle = '#e0c040';
-  ctx.fillRect(w * 0.17 + slide, h * 0.1, 5, 6);
-  // Bollards along the apron and the power lamp.
-  ctx.fillStyle = '#2b2f30';
-  for (let i = 0; i < 4; i++) {
-    circle(ctx, w * 0.2 + i * w * 0.2, h - 5, 1.6);
-    ctx.fill();
-  }
-  lamp(ctx, w - 7, 7, on, '#7dff8a', p.t, 2);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Industry (2026-11-21, setup.industry)
 
-/** The Fuel Well: a pump jack nodding over the wellhead, and a team-banded fuel tank behind it. */
-function drawFuelWell(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const work = !!p.working && !p.lowPower;
-  // The tank, back right.
-  const tx = w - 22;
-  const ty = 8;
-  ctx.fillStyle = shade(ctx, tx, ty, 16, 26, '#c9c4b4', '#8d887a');
-  rrect(ctx, tx, ty, 16, 26, 6);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = team.main;
-  ctx.fillRect(tx, ty + 11, 16, 4);
-  // A pipe from the wellhead to the tank.
-  ctx.strokeStyle = '#4a4e4b';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(14, h - 14);
-  ctx.lineTo(tx + 8, h - 14);
-  ctx.lineTo(tx + 8, ty + 26);
-  ctx.stroke();
-  // The wellhead.
-  ctx.fillStyle = '#2d302e';
-  circle(ctx, 14, h - 14, 4);
-  ctx.fill();
-  // The jack: an A-frame and a beam that nods while it pumps.
-  const px = 22;
-  const py = h - 30;
-  ctx.strokeStyle = '#6b6f6a';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(px - 6, h - 10);
-  ctx.lineTo(px, py);
-  ctx.lineTo(px + 6, h - 10);
-  ctx.stroke();
-  const tilt = work ? Math.sin(p.t * 2.4) * 0.28 : 0.1;
-  const c = Math.cos(tilt);
-  const sn = Math.sin(tilt);
-  const head = { x: px - 13 * c, y: py - 13 * sn };
-  const tail = { x: px + 11 * c, y: py + 11 * sn };
-  ctx.strokeStyle = team.dark;
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.moveTo(head.x, head.y);
-  ctx.lineTo(tail.x, tail.y);
-  ctx.stroke();
-  // The horse's head over the well, and its rod down to it.
-  ctx.fillStyle = team.light;
-  rrect(ctx, head.x - 3, head.y - 3, 6, 8, 2);
-  ctx.fill();
-  ctx.strokeStyle = '#2a2c2b';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(head.x, head.y + 5);
-  ctx.lineTo(14, h - 15);
-  ctx.stroke();
-  // The counterweight.
-  ctx.fillStyle = '#3b3e3c';
-  circle(ctx, tail.x, tail.y + 2, 3.2);
-  ctx.fill();
-  lamp(ctx, w - 8, h - 8, work, '#7ee08a', p.t, 3);
-}
-
-/** The Foundry: a long casting hall, a furnace mouth glowing while it smelts, and a stack. */
-function drawFoundry(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const work = !!p.working && !p.lowPower;
-  // The hall.
-  const hx = 6;
-  const hy = 10;
-  const hw = w - 30;
-  const hh = h - 24;
-  block(ctx, hx, hy, hw, hh, shade(ctx, hx, hy, hw, hh, '#b9b2a2', '#857e6e'), '#625c4f', 4);
-  // Team stripe along the roof ridge, and the emblem.
-  ctx.fillStyle = team.main;
-  ctx.fillRect(hx, hy + 3, hw, 3);
-  emblem(ctx, team, hx + hw - 9, hy + hh / 2 + 3, 1.6);
-  // The furnace mouth, glowing while it smelts.
-  const fx = hx + 8;
-  const fy = hy + hh - 10;
-  ctx.fillStyle = '#1d1e1d';
-  rrect(ctx, fx, fy, 20, 9, 2);
-  ctx.fill();
-  if (work) {
-    const glow = 0.65 + 0.35 * Math.sin(p.t * 5);
-    ctx.fillStyle = `rgba(255,${Math.round(120 + 60 * glow)},40,${0.55 + 0.4 * glow})`;
-    rrect(ctx, fx + 2, fy + 2, 16, 5, 1.5);
-    ctx.fill();
-  }
-  // Ingots stacked on the apron.
-  for (let i = 0; i < 3; i++) {
-    ctx.fillStyle = i % 2 ? '#a7adb1' : '#c3c9cc';
-    ctx.fillRect(fx + 26 + i * 7, fy + 3, 6, 4);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(fx + 26 + i * 7, fy + 7, 6, 1);
-  }
-  // The stack, right, with smoke while it smelts.
-  const sx = w - 18;
-  ctx.fillStyle = shade(ctx, sx, 6, 10, h - 14, '#6d6a62', '#45433e');
-  ctx.fillRect(sx, 6, 10, h - 14);
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(sx + 0.5, 6.5, 9, h - 15);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(sx, 12, 10, 3);
-  if (work) {
-    for (let i = 0; i < 3; i++) {
-      const f = frac(p.t * 0.5 + i / 3);
-      alpha(ctx, 0.35 * (1 - f));
-      ctx.fillStyle = '#8a8780';
-      circle(ctx, sx + 5 + f * 6, 4 - f * 10, 2.5 + f * 4);
-      ctx.fill();
-    }
-    alpha(ctx, 1);
-  }
-  lamp(ctx, w - 8, h - 7, work, '#ffb050', p.t, 3);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Supply lines (2026-11-21, setup.supply)
-
-/** The Depot: a fenced yard of stacked crates under a mast, its beacon lit while it stands linked. */
-function drawDepot(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  // Crates, stacked.
-  const crate = (x: number, y: number, s: number, tone: string) => {
-    ctx.fillStyle = tone;
-    ctx.fillRect(x, y, s, s);
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
-    ctx.beginPath();
-    ctx.moveTo(x + 1, y + 1);
-    ctx.lineTo(x + s - 1, y + s - 1);
-    ctx.stroke();
-  };
-  crate(8, h - 26, 14, '#9c8458');
-  crate(23, h - 26, 14, '#8a744b');
-  crate(15, h - 39, 14, '#a88f60');
-  // A team-coloured tarpaulin over a pallet on the right.
-  ctx.fillStyle = shade(ctx, w - 26, 12, 18, 16, team.light, team.dark);
-  rrect(ctx, w - 26, 12, 18, 16, 3);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
-  ctx.stroke();
-  // The mast and its beacon.
-  const mx = w - 12;
-  ctx.fillStyle = '#4b4f4c';
-  ctx.fillRect(mx - 1, h - 30, 2, 22);
-  lamp(ctx, mx, h - 31, !p.lowPower, '#78d8ff', p.t, 2, true);
-  hazardStripe(ctx, 5, h - 7, w - 10, 2);
-}
 
 /** Supply lines between linked hubs, drawn under the structures: a faint dashed line, its dashes moving outward. */
 export function drawSupplyLines(ctx: Ctx, hubs: Building[], t: number): void {
@@ -6164,71 +3008,8 @@ export function drawBadge(ctx: Ctx, cx: number, top: number, text: string, t: nu
   ctx.restore();
 }
 
-
 // ---------------------------------------------------------------------------------------------
 // Territory and workforce (2026-11-21, setup.territory)
-
-/** The Watchtower: a timber tower seen from above, a team pennant, and a gun that turns. */
-function drawWatchtower(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  // Four legs and a platform.
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  ctx.fillRect(5, 7, w - 8, h - 8);
-  ctx.fillStyle = '#6b5236';
-  for (const [x, y] of [[4, 4], [w - 8, 4], [4, h - 8], [w - 8, h - 8]]) ctx.fillRect(x, y, 4, 4);
-  ctx.fillStyle = shade(ctx, 5, 5, w - 10, h - 10, '#a9875a', '#7a5f3b');
-  ctx.fillRect(5, 5, w - 10, h - 10);
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(5.5, 5.5, w - 11, h - 11);
-  ctx.strokeStyle = 'rgba(60,40,20,0.5)';
-  for (let i = 9; i < w - 5; i += 4) {
-    ctx.beginPath();
-    ctx.moveTo(i, 6);
-    ctx.lineTo(i, h - 6);
-    ctx.stroke();
-  }
-  // The gun, turning to its target.
-  const cx = w / 2;
-  const cy = h / 2;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(p.turret);
-  ctx.fillStyle = '#2b2e2c';
-  ctx.fillRect(0, -1.2, 10, 2.4);
-  ctx.restore();
-  ctx.fillStyle = '#3c403d';
-  circle(ctx, cx, cy, 3.4);
-  ctx.fill();
-  // A pennant in the team colour.
-  ctx.fillStyle = team.main;
-  ctx.beginPath();
-  ctx.moveTo(w - 7, 2);
-  ctx.lineTo(w - 1, 4.5);
-  ctx.lineTo(w - 7, 7);
-  ctx.closePath();
-  ctx.fill();
-  if (p.sinceShot < 0.12) {
-    ctx.fillStyle = 'rgba(255,220,120,0.9)';
-    circle(ctx, cx + Math.cos(p.turret) * 11, cy + Math.sin(p.turret) * 11, 2);
-    ctx.fill();
-  }
-}
-
-/** The Quarters: two rows of huts with team roofs and lit windows. */
-function drawQuarters(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  for (let row = 0; row < 2; row++)
-    for (let col = 0; col < 2; col++) {
-      const x = 6 + col * ((w - 12) / 2);
-      const y = 7 + row * ((h - 14) / 2);
-      const hw = (w - 12) / 2 - 4;
-      const hh = (h - 14) / 2 - 5;
-      block(ctx, x, y, hw, hh, shade(ctx, x, y, hw, hh, team.light, team.dark), '#4a4d4b', 3);
-      ctx.fillStyle = on && (row + col) % 2 === 0 ? 'rgba(255,220,140,0.85)' : 'rgba(60,64,62,0.7)';
-      ctx.fillRect(x + hw / 2 - 2, y + hh - 4, 4, 3);
-    }
-}
 
 /** The borders of a territory grid inside the given tile window: a line wherever a side's tile meets another's. */
 export function drawBorders(ctx: Ctx, grid: Int8Array, mapW: number, tx0: number, ty0: number, tx1: number, ty1: number, colourOf: (owner: number) => string | null): void {
@@ -6264,231 +3045,9 @@ export function drawBorders(ctx: Ctx, grid: Int8Array, mapW: number, tx0: number
   ctx.restore();
 }
 // round7:fortification begin.
-/**
- * The Point Defence emplacement (fireline-round7-fortification.md): a squat sloped concrete block, and
- * on it a domed mount in team colours with a short rotary barrel that turns to the last shot, a
- * search radar spinning behind it (slower while power is short) and a blue lamp. The barrel flashes
- * for a moment as it fires.
- */
-function drawPointDefence(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  const cx = w / 2;
-  const cy = h / 2;
-  // The block: a sloped concrete apron with a darker top.
-  ctx.fillStyle = '#8d918a';
-  rrect(ctx, 1.5, 2.5, w - 3, h - 3, 4);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.fillStyle = '#6e726c';
-  rrect(ctx, 5, 5.5, w - 10, h - 10, 3);
-  ctx.fill();
-  // Hazard corners.
-  ctx.fillStyle = 'rgba(230,190,60,0.8)';
-  for (const [x, y] of [[3, 4], [w - 6, 4], [3, h - 4], [w - 6, h - 4]]) ctx.fillRect(x, y - 1, 3, 1.4);
-  // The radar, behind the mount.
-  const spin = p.t * (p.lowPower ? 0.8 : 3);
-  ctx.save();
-  ctx.translate(cx + 7, cy - 7);
-  ctx.fillStyle = '#2a2e2f';
-  ctx.fillRect(-0.7, -0.5, 1.4, 4);
-  ctx.rotate(spin);
-  ctx.fillStyle = '#d4d9db';
-  ctx.fillRect(-4.5, -1, 9, 2);
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.5;
-  ctx.strokeRect(-4.5, -1, 9, 2);
-  ctx.restore();
-  // The mount and barrel, turned to the last shot.
-  ctx.save();
-  ctx.translate(cx, cy + 1);
-  ctx.rotate(p.turret);
-  const firing = p.sinceShot < 0.25;
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(3, -2, 11, 5);
-  ctx.fillStyle = '#25292b';
-  ctx.fillRect(3, -1.8, 10, 3.6);
-  ctx.fillStyle = '#141617';
-  for (const by of [-1.1, 0, 1.1]) ctx.fillRect(12, by - 0.35, 2.2, 0.7);
-  if (firing) {
-    ctx.fillStyle = `rgba(190,240,255,${1 - p.sinceShot * 4})`;
-    ctx.beginPath();
-    ctx.arc(15.5, 0, 2.6, 0, TAU);
-    ctx.fill();
-  }
-  ctx.fillStyle = litGrad(ctx, p.turret, 7, team.light, team.dark);
-  ctx.beginPath();
-  ctx.arc(0, 0, 6, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.18)';
-  ctx.beginPath();
-  ctx.arc(-1.8, -1.8, 2.4, 0, TAU);
-  ctx.fill();
-  emblem(ctx, team, -1, 1, 1.3);
-  ctx.restore();
-  lamp(ctx, cx - 9, cy + 9, !p.lowPower, '#5ad0ff', p.t, 4, true);
-}
 // round7:fortification end.
 
 // round7:structures begin. Strategic structures (fireline-round7-structures.md): their art.
-
-/** The Fortified Bunker: a low concrete pillbox ringed with sandbags, firing slits that flash while its garrison fights. */
-function drawBunker(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  // Sandbags round the edge.
-  ctx.fillStyle = '#9a8a62';
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * TAU;
-    const x = w / 2 + Math.cos(a) * (w / 2 - 5);
-    const y = h / 2 + Math.sin(a) * (h / 2 - 5);
-    ctx.beginPath();
-    ctx.ellipse(x, y, 5, 3.4, a + Math.PI / 2, 0, TAU);
-    ctx.fill();
-  }
-  ctx.strokeStyle = 'rgba(60,48,30,0.55)';
-  ctx.lineWidth = 0.8;
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * TAU;
-    ctx.beginPath();
-    ctx.ellipse(w / 2 + Math.cos(a) * (w / 2 - 5), h / 2 + Math.sin(a) * (h / 2 - 5), 5, 3.4, a + Math.PI / 2, 0, TAU);
-    ctx.stroke();
-  }
-  // The dome.
-  const cx = w / 2;
-  const cy = h / 2;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.fillStyle = litGrad(ctx, -Math.PI * 0.75, w * 0.32, ART.concreteLight, ART.concreteDark);
-  circle(ctx, 0, 0, w * 0.32);
-  ctx.fill();
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 1;
-  circle(ctx, cx, cy, w * 0.32);
-  ctx.stroke();
-  // Firing slits, one each way.
-  const firing = !!p.working && Math.sin(p.t * 22) > 0.2;
-  for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * TAU + Math.PI / 4;
-    ctx.save();
-    ctx.translate(cx + Math.cos(a) * w * 0.22, cy + Math.sin(a) * h * 0.22);
-    ctx.rotate(a + Math.PI / 2);
-    ctx.fillStyle = firing && k % 2 === Math.floor(p.t * 3) % 2 ? 'rgba(255,214,120,0.95)' : '#1c1f1d';
-    ctx.fillRect(-4, -1.1, 8, 2.2);
-    ctx.restore();
-  }
-  // A team band on the roof.
-  ctx.strokeStyle = team.main;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, w * 0.16, 0, TAU);
-  ctx.stroke();
-  emblem(ctx, team, cx, cy, 5);
-}
-
-/** The Supply Cache: crates under a team tarpaulin, with a mending cross that glows while it is at work. */
-function drawSupplyCache(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fillRect(4, 6, w - 6, h - 7);
-  const crate = (x: number, y: number, s: number, tone: string) => {
-    ctx.fillStyle = tone;
-    ctx.fillRect(x, y, s, s);
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
-  };
-  crate(3, h - 14, 11, '#9c8458');
-  crate(15, h - 14, 11, '#8a744b');
-  ctx.fillStyle = shade(ctx, 5, 4, w - 10, 13, team.light, team.dark);
-  rrect(ctx, 5, 4, w - 10, 13, 3);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
-  ctx.stroke();
-  const glow = p.working ? 0.65 + 0.35 * Math.sin(p.t * 5) : 0.85;
-  ctx.fillStyle = ART.hpGood;
-  alpha(ctx, glow);
-  ctx.fillRect(w / 2 - 1.5, 6, 3, 9);
-  ctx.fillRect(w / 2 - 4.5, 9, 9, 3);
-  alpha(ctx, 1);
-}
-
-/** The Intelligence Centre: a sealed block under a turning radar dish and an aerial array; dark when short of power. */
-function drawIntelCentre(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  block(ctx, 7, 9, w - 14, h - 18, shade(ctx, 7, 9, w - 14, h - 18, ART.metal, ART.metalDark), '#2f3437', 4);
-  // A row of lit screens along the front.
-  const on = !p.lowPower;
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = on ? (i + Math.floor(p.t * 2)) % 4 === 0 ? 'rgba(160,255,190,0.95)' : 'rgba(110,200,255,0.8)' : 'rgba(40,46,48,0.9)';
-    ctx.fillRect(11 + i * ((w - 22) / 4), h - 16, (w - 22) / 4 - 2, 4);
-  }
-  // The aerial array.
-  ctx.strokeStyle = '#2a2e2c';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 3; i++) {
-    ctx.beginPath();
-    ctx.moveTo(w - 13 + i * 3, 12);
-    ctx.lineTo(w - 13 + i * 3, 3);
-    ctx.stroke();
-  }
-  // The dish, turning while powered.
-  const ang = on ? p.t * 1.4 : 0.6;
-  const cx = w * 0.4;
-  const cy = h * 0.42;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(ang);
-  ctx.fillStyle = litGrad(ctx, -Math.PI * 0.75 - ang, 11, '#e2e6e1', '#8d938f');
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 11, 6, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.stroke();
-  ctx.strokeStyle = '#3c403d';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(9, 0);
-  ctx.stroke();
-  ctx.restore();
-  ctx.fillStyle = team.main;
-  circle(ctx, cx, cy, 2.4);
-  ctx.fill();
-  lamp(ctx, w - 10, 4, on, '#ff6a5a', p.t, 1.5, true);
-}
-
-/** The Decoy, as its owner sees it: an inflatable in the team colour, pegged down at the corners. */
-function drawDecoy(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  const sway = Math.sin(p.t * 1.7) * 0.8;
-  ctx.strokeStyle = 'rgba(30,30,30,0.6)';
-  ctx.lineWidth = 0.8;
-  for (const [x, y] of [[4, 4], [w - 4, 4], [4, h - 4], [w - 4, h - 4]]) {
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(w / 2 + (x < w / 2 ? -9 : 9) + sway, h / 2 + (y < h / 2 ? -8 : 8));
-    ctx.stroke();
-    ctx.fillStyle = '#4b4f4c';
-    ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
-  }
-  ctx.save();
-  ctx.translate(w / 2 + sway, h / 2);
-  ctx.fillStyle = litGrad(ctx, -Math.PI * 0.75, w * 0.36, team.light, team.dark);
-  rrect(ctx, -w * 0.34, -h * 0.3, w * 0.68, h * 0.6, 10);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.stroke();
-  // Seams.
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.12, -h * 0.28);
-  ctx.lineTo(-w * 0.12, h * 0.28);
-  ctx.moveTo(w * 0.12, -h * 0.28);
-  ctx.lineTo(w * 0.12, h * 0.28);
-  ctx.stroke();
-  ctx.restore();
-}
 
 /** Your own Decoy on the battlefield: what it passes for, half seen through, with a dashed outline. */
 export function drawOwnDecoy(ctx: Ctx, look: BuildingKind, owner: Owner, x: number, y: number, pose: BuildingPose, t: number): void {
@@ -6545,107 +3104,6 @@ export function drawUpgradeBar(ctx: Ctx, x: number, y: number, w: number, frac: 
 // ---------------------------------------------------------------------------------------------
 // Advanced production (2026-11-22, setup.production)
 
-/** The Farm: three strips of crops, a barn in the team colour and a silo. Crops sway while it grows. */
-function drawFarm(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  // Tilled ground, not a concrete slab.
-  ctx.fillStyle = shade(ctx, 2, 2, w - 4, h - 4, '#7a5a36', '#5a4226');
-  rrect(ctx, 2, 2, w - 4, h - 4, 3);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  const work = !!p.working;
-  const sway = work ? Math.sin(p.t * 2) * 0.8 : 0;
-  for (let row = 0; row < 3; row++) {
-    const y = 8 + row * 18;
-    ctx.fillStyle = row % 2 ? '#7fa142' : '#93b54c';
-    ctx.fillRect(6, y, w - 40, 12);
-    ctx.strokeStyle = 'rgba(40,60,20,0.55)';
-    for (let x = 9; x < w - 36; x += 5) {
-      ctx.beginPath();
-      ctx.moveTo(x, y + 11);
-      ctx.lineTo(x + sway, y + 2);
-      ctx.stroke();
-    }
-  }
-  // The barn and the silo on the right.
-  const bx = w - 30;
-  block(ctx, bx, 10, 22, 24, shade(ctx, bx, 10, 22, 24, team.light, team.dark), '#4a3a2a', 3);
-  ctx.fillStyle = '#efe6d2';
-  ctx.fillRect(bx + 8, 24, 6, 10);
-  ctx.fillStyle = shade(ctx, bx + 4, 46, 14, 40, '#cfd3d4', '#8e9497');
-  rrect(ctx, bx + 4, 42, 14, 40, 6);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
-  ctx.stroke();
-}
-
-/** The Munitions Works: a bunker under earth, a row of shells on the apron and a warning lamp. */
-function drawMunitions(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const work = !!p.working && !p.lowPower;
-  ctx.fillStyle = shade(ctx, 6, 8, w - 12, h - 26, '#6f7a5a', '#4b5540');
-  rrect(ctx, 6, 8, w - 12, h - 26, 8);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = team.main;
-  ctx.fillRect(10, 12, w - 20, 3);
-  ctx.fillStyle = '#1e201f';
-  rrect(ctx, w / 2 - 9, h - 26, 18, 8, 2);
-  ctx.fill();
-  // Shells on the apron, brass with dark tips.
-  for (let i = 0; i < 6; i++) {
-    const x = 10 + i * 7;
-    ctx.fillStyle = '#c9a24a';
-    ctx.fillRect(x, h - 14, 4, 8);
-    ctx.fillStyle = '#4a4d4b';
-    ctx.fillRect(x, h - 16, 4, 3);
-  }
-  hazardStripe(ctx, w - 30, h - 9, 22, 3);
-  lamp(ctx, w - 10, h - 20, work, '#ff6a4a', p.t, 5, true);
-}
-
-/** The Supply Truck: the hauler's chassis carrying stacked crates under a team tarpaulin. */
-function drawSupplyTruck(ctx: Ctx, team: Team, p: UnitPose) {
-  drawHauler(ctx, team, p);
-  ctx.save();
-  ctx.rotate(p.hull);
-  ctx.fillStyle = '#9c8458';
-  ctx.fillRect(-9, -5, 7, 5);
-  ctx.fillRect(-9, 0.5, 7, 5);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(-2, -5.5, 6, 11);
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 0.8;
-  ctx.strokeRect(-9, -5.5, 13, 11);
-  ctx.restore();
-}
-
-/** The Training Centre: a classroom block with a team roof, a drill yard and a lit sign. */
-function drawTrainingCentre(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  block(ctx, 6, 8, w - 12, h - 28, shade(ctx, 6, 8, w - 12, h - 28, '#d6d0c0', '#a39b86'), '#77705f', 4);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(6, 8, w - 12, 5);
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = on ? 'rgba(255,220,140,0.85)' : 'rgba(60,64,62,0.7)';
-    ctx.fillRect(10 + i * ((w - 24) / 4), 18, (w - 24) / 4 - 4, 6);
-  }
-  // The drill yard: a marked square with a cog painted on it.
-  ctx.strokeStyle = 'rgba(235,235,220,0.6)';
-  ctx.lineWidth = 0.8;
-  ctx.strokeRect(10.5, h - 17.5, w - 21, 11);
-  ctx.strokeStyle = 'rgba(235,235,220,0.75)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(w / 2, h - 12, 3.4, 0, Math.PI * 2);
-  ctx.stroke();
-  lamp(ctx, w - 9, h - 8, on && !!p.working, '#9ad7ff', p.t, 2);
-}
-
 // ---------------------------------------------------------------------------------------------
 // High tiers (2026-11-28, setup.highTiers): tier three's Outrider and Mechanised Infantry, tier
 // four's Rotary Cannon, tier five's Atomic Tank; the drone section and the high-altitude planes;
@@ -6689,65 +3147,6 @@ function drawHighTierCached(ctx: Ctx, kind: HTKind, owner: Owner, team: Team, p:
   else if (!p.moving) dismountedSquad(ctx, p.hull, team, p.t);
 }
 
-/** Mechanised Infantry: a tracked carrier with a small autocannon turret and a rear ramp. */
-function drawMechInf(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 26, 18, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 25, 7.6, 4.6, p.t, p.moving);
-    ctx.fillStyle = litGrad(ctx, p.hull, 12, team.main, team.dark);
-    ctx.beginPath();
-    ctx.moveTo(-12, -6.4);
-    ctx.lineTo(8, -6.4);
-    ctx.lineTo(12.5, -3);
-    ctx.lineTo(12.5, 3);
-    ctx.lineTo(8, 6.4);
-    ctx.lineTo(-12, 6.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    // Roof hatches for the squad and the rear ramp.
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    for (const hx of [-8, -3.5]) {
-      rrect(ctx, hx, -3.6, 3.4, 3, 0.8);
-      ctx.fill();
-      rrect(ctx, hx, 0.6, 3.4, 3, 0.8);
-      ctx.fill();
-    }
-    ctx.fillStyle = team.dark;
-    ctx.fillRect(-13, -5, 1.6, 10);
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#c9c2a2';
-    ctx.fillRect(11.8, -5, 1, 1.4);
-    ctx.fillRect(11.8, 3.6, 1, 1.4);
-    hullDamage(ctx, hp, p.t, 25, 14, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const recoil = Math.max(0, 1.2 - p.sinceShot * 8);
-    ctx.fillStyle = '#262a2b';
-    ctx.fillRect(3 - recoil, -0.8, 10, 1.6);
-    ctx.fillStyle = litGrad(ctx, p.turret, 5, team.light, team.main);
-    rrect(ctx, -3, -3.2, 7, 6.4, 1.6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    if (p.firing && p.sinceShot < 0.1) {
-      ctx.fillStyle = 'rgba(255,220,140,0.85)';
-      circle(ctx, 14, 0, 1.8);
-      ctx.fill();
-    }
-    emblem(ctx, team, -0.5, 0, 1.2);
-    ctx.restore();
-  }
-}
-
 /** Mechanised Infantry halted: the squad out of the back, kneeling in a fan behind the carrier. */
 function dismountedSquad(ctx: Ctx, hull: number, team: Team, t: number) {
   ctx.save();
@@ -6775,53 +3174,6 @@ function dismountedSquad(ctx: Ctx, hull: number, team: Team, t: number) {
   ctx.restore();
 }
 
-/** Rotary Cannon: a squat tracked hull under a six-barrel gun. */
-function drawRotaryGun(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 25, 19, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 24, 7.8, 5, p.t, p.moving);
-    ctx.fillStyle = litGrad(ctx, p.hull, 12, team.main, team.dark);
-    rrect(ctx, -11.5, -6.6, 23, 13.2, 2.4);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    // Ammunition drums either side of the turret ring.
-    ctx.fillStyle = '#3a3f3a';
-    for (const side of [-1, 1]) {
-      rrect(ctx, -9, side * 3.2 - 1.6, 6, 3.2, 1.2);
-      ctx.fill();
-    }
-    ctx.fillStyle = ART.hazard;
-    ctx.fillRect(-11.5, -6.6, 2.2, 13.2);
-    hullDamage(ctx, hp, p.t, 24, 14, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    // The barrel cluster.
-    ctx.fillStyle = '#1e2224';
-    rrect(ctx, 3, -2.8, 15, 5.6, 1.2);
-    ctx.fill();
-    ctx.fillStyle = '#3c4246';
-    for (let i = 0; i < 3; i++) ctx.fillRect(4, -2.2 + i * 1.8, 14, 0.9);
-    ctx.fillStyle = '#121416';
-    ctx.fillRect(17, -2.8, 1.6, 5.6);
-    ctx.fillStyle = litGrad(ctx, p.turret, 6, team.light, team.main);
-    circle(ctx, 0, 0, 5.4);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    emblem(ctx, team, -1.4, 0, 1.4);
-    ctx.restore();
-  }
-}
-
 /** The Rotary Cannon's barrels blur and flash live while it fires. */
 function rotarySpin(ctx: Ctx, ang: number, t: number, since: number) {
   if (since > 0.9) return;
@@ -6844,84 +3196,6 @@ function rotarySpin(ctx: Ctx, ang: number, t: number, since: number) {
   ctx.restore();
 }
 
-/** Atomic Tank: a broad super-heavy on four tracks, twin long guns and a shielded reactor at the back. */
-function drawAtomicTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 38, 28, 5);
-    ctx.save();
-    ctx.rotate(p.hull);
-    treads(ctx, 36, 11.5, 5.4, p.t, p.moving);
-    treads(ctx, 30, 5.5, 3.6, p.t, p.moving);
-    ctx.fillStyle = litGrad(ctx, p.hull, 18, team.main, team.dark);
-    ctx.beginPath();
-    ctx.moveTo(-17, -9.5);
-    ctx.lineTo(12, -9.5);
-    ctx.lineTo(18, -5);
-    ctx.lineTo(18, 5);
-    ctx.lineTo(12, 9.5);
-    ctx.lineTo(-17, 9.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-    // The reactor housing: a ribbed drum with a hazard ring.
-    ctx.fillStyle = '#2a2f2c';
-    circle(ctx, -13, 0, 5);
-    ctx.fill();
-    ctx.strokeStyle = ART.hazard;
-    ctx.lineWidth = 1.4;
-    circle(ctx, -13, 0, 4.1);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.7;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU;
-      ctx.beginPath();
-      ctx.moveTo(-13 + Math.cos(a) * 1.5, Math.sin(a) * 1.5);
-      ctx.lineTo(-13 + Math.cos(a) * 3.5, Math.sin(a) * 3.5);
-      ctx.stroke();
-    }
-    ctx.fillStyle = p.moving ? '#fff3c4' : '#c9c2a2';
-    ctx.fillRect(17, -7, 1.3, 1.8);
-    ctx.fillRect(17, 5.2, 1.3, 1.8);
-    hullDamage(ctx, hp, p.t, 36, 22, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.rotate(p.turret);
-    const recoil = Math.max(0, 3.2 - p.sinceShot * 9);
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.translate(0, side * 2.8);
-      barrel(ctx, 6, 20, 2.4, recoil, p.firing === true);
-      ctx.restore();
-    }
-    ctx.fillStyle = litGrad(ctx, p.turret, 10, team.light, team.main);
-    ctx.beginPath();
-    ctx.moveTo(-7.5, -7.4);
-    ctx.lineTo(5, -7.4);
-    ctx.lineTo(9, -3);
-    ctx.lineTo(9, 3);
-    ctx.lineTo(5, 7.4);
-    ctx.lineTo(-7.5, 7.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = team.dark;
-    ctx.fillRect(-9, -5, 1.6, 10);
-    emblem(ctx, team, -3, 3.4, 1.8);
-    ctx.fillStyle = '#1f2a33';
-    circle(ctx, -3, -2.6, 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
 /** The Atomic Tank's reactor glows green, live; a badly hurt one flickers. */
 function reactorGlow(ctx: Ctx, hull: number, t: number, hp: number) {
   ctx.save();
@@ -6937,69 +3211,6 @@ function reactorGlow(ctx: Ctx, hull: number, t: number, hp: number) {
   ctx.fill();
   ctx.restore();
   alpha(ctx, 1);
-}
-
-/** The Outrider: a motorcycle and sidecar, the sidecar gunner's machine gun turned to the target. */
-function drawOutrider(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.12;
-  bodyShadow(ctx, p.hull, 16, 10, 2, 2.5, 3);
-  ctx.save();
-  ctx.rotate(p.hull);
-  const spin = p.moving ? frac(p.t * 8) * 2 : 0;
-  for (const [wx, wy] of [
-    [-5.5, -1.6],
-    [5.5, -1.6],
-    [-3, 4.2],
-  ] as const) {
-    ctx.fillStyle = '#141515';
-    rrect(ctx, wx - 2.8, wy - 1.4, 5.6, 2.8, 1.3);
-    ctx.fill();
-    ctx.fillStyle = '#3a3c3c';
-    ctx.fillRect(wx - 2 + spin, wy - 1.1, 0.6, 2.2);
-  }
-  // The bike.
-  ctx.fillStyle = litGrad(ctx, p.hull, 7, team.light, team.dark);
-  ctx.beginPath();
-  ctx.moveTo(-6, -3.2);
-  ctx.lineTo(4, -3.4);
-  ctx.lineTo(7.4, -1.6);
-  ctx.lineTo(4, 0.2);
-  ctx.lineTo(-6, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  // The sidecar.
-  ctx.fillStyle = litGrad(ctx, p.hull, 6, team.main, team.dark);
-  rrect(ctx, -5, 1.4, 9, 5.4, 2.4);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#fff3c4';
-  ctx.fillRect(7, -2.2, 1, 1.2);
-  ctx.fillStyle = '#3c4334';
-  circle(ctx, -1.6, -1.6, 1.8);
-  ctx.fill();
-  emblem(ctx, team, 0.5, 4.1, 1);
-  hullDamage(ctx, hp, p.t, 14, 8, 'both');
-  ctx.restore();
-  // The gunner and his gun, turned to the target.
-  ctx.save();
-  ctx.rotate(p.hull);
-  ctx.translate(-0.5, 4);
-  ctx.rotate(p.turret - p.hull);
-  ctx.fillStyle = '#3c4334';
-  circle(ctx, 0, 0, 1.9);
-  ctx.fill();
-  ctx.fillStyle = '#25292a';
-  ctx.fillRect(0.6, -0.5, 6.5, 1);
-  if (firing) {
-    ctx.fillStyle = 'rgba(255,214,130,0.9)';
-    circle(ctx, 7.6, 0, 1.4);
-    ctx.fill();
-  }
-  ctx.restore();
 }
 
 /** The Scout Drone: a small X-frame quadcopter, its four rotors blurred, a camera pod at the nose. */
@@ -7200,118 +3411,6 @@ function drawStratos(ctx: Ctx, team: Team, p: UnitPose) {
   ctx.restore();
 }
 
-/** Battlefield Command: a low command block under a forest of masts, a plotting table lit on its roof. */
-function drawBattleCommand(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  block(ctx, 10, 18, w - 20, h - 36, shade(ctx, 10, 18, w - 20, h - 36, team.light, team.dark), '#3b4144', 6);
-  // The plotting table: a glowing map with a front line on it.
-  const tx = w / 2 - 16;
-  const ty = h / 2 - 9;
-  ctx.fillStyle = '#132029';
-  rrect(ctx, tx, ty, 32, 18, 2);
-  ctx.fill();
-  if (on) {
-    ctx.strokeStyle = `rgba(127,216,255,${0.55 + 0.25 * Math.sin(p.t * 2)})`;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(tx + 3, ty + 12);
-    ctx.bezierCurveTo(tx + 10, ty + 4, tx + 18, ty + 15, tx + 29, ty + 6);
-    ctx.stroke();
-    ctx.fillStyle = '#ff6a5a';
-    for (const [mx, my] of [
-      [8, 5],
-      [20, 13],
-      [26, 4],
-    ])
-      ctx.fillRect(tx + mx, ty + my, 2, 2);
-  }
-  emblem(ctx, team, 20, h - 26, 3);
-  // Masts and a turning dish.
-  ctx.strokeStyle = '#2c3032';
-  ctx.lineWidth = 1.4;
-  for (const mx of [14, w - 14]) {
-    ctx.beginPath();
-    ctx.moveTo(mx, h - 14);
-    ctx.lineTo(mx, 6);
-    ctx.stroke();
-    lamp(ctx, mx, 6, on, '#ff4a3a', p.t, 2, true);
-  }
-  const dx = w - 30;
-  const dy = 14;
-  ctx.fillStyle = '#d9dcd2';
-  ctx.save();
-  ctx.translate(dx, dy);
-  ctx.rotate(on ? p.t * 0.8 : 0);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 8, 3, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.restore();
-  lamp(ctx, 24, h - 12, on, '#7fd8ff', p.t, 3);
-}
-
-/** The Reactor Complex: a containment dome beside two cooling towers venting steam, its core glowing. */
-function drawReactor(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
-  slab(ctx, w, h);
-  const on = !p.lowPower;
-  // Cooling towers.
-  for (const [cx, cy] of [
-    [w * 0.27, h * 0.3],
-    [w * 0.27, h * 0.72],
-  ]) {
-    ctx.fillStyle = shade(ctx, cx - 11, cy - 11, 22, 22, ART.concreteLight, ART.concreteDark);
-    circle(ctx, cx, cy, 11);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = '#2a2f30';
-    circle(ctx, cx, cy, 7);
-    ctx.fill();
-    for (let i = 0; i < 3; i++) {
-      const k = frac(p.t * 0.35 + i / 3);
-      ctx.fillStyle = `rgba(235,238,240,${0.4 * (1 - k)})`;
-      circle(ctx, cx + k * 4, cy - k * 10, 4 + k * 6);
-      ctx.fill();
-    }
-  }
-  // The containment dome, its core showing green through a ring of ports.
-  const dx = w * 0.66;
-  const dy = h * 0.5;
-  ctx.fillStyle = shade(ctx, dx - 22, dy - 22, 44, 44, team.light, team.dark);
-  circle(ctx, dx, dy, 20);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.strokeStyle = ART.hazard;
-  ctx.lineWidth = 2;
-  circle(ctx, dx, dy, 16);
-  ctx.stroke();
-  ctx.fillStyle = on ? `rgba(125,255,154,${0.6 + 0.3 * Math.sin(p.t * 3)})` : '#3a4246';
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU;
-    circle(ctx, dx + Math.cos(a) * 11, dy + Math.sin(a) * 11, 1.6);
-    ctx.fill();
-  }
-  if (on) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    alpha(ctx, 0.3 + 0.12 * Math.sin(p.t * 3));
-    ctx.fillStyle = '#7dff9a';
-    circle(ctx, dx, dy, 8);
-    ctx.fill();
-    ctx.restore();
-    alpha(ctx, 1);
-  }
-  emblem(ctx, team, dx, dy, 2.6);
-  lamp(ctx, w - 10, 10, on, '#7dff9a', p.t, 3);
-  lamp(ctx, w - 10, h - 10, on, '#ffb43a', p.t, 2, true);
-}
-
 /** The Vanguard: a rifleman's frame in heavier kit, with a gold beret and a gold shoulder flash. */
 function drawVanguard(ctx: Ctx, owner: Owner, team: Team, p: UnitPose) {
   ctx.save();
@@ -7455,6 +3554,6636 @@ export function drawConstruction(ctx: Ctx, kind: BuildingKind, owner: Owner, x: 
   }
   ctx.restore();
   drawUpgradeBar(ctx, x + 4, y + h - 6, w - 8, f);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ground vehicles: the Lauburu kit (fireline-vehicles-lauburu-design.md).
+//
+// Every ground vehicle is built from the same few parts, so the whole fleet reads as one family:
+//
+//  - Faceted planes (facet): each armour body is a convex polygon with a bevel round its edge.
+//    The flat top plane carries the side's colour as one confident field; every bevel is a
+//    separate plane, its tone chosen from its own outward normal against the world light (top
+//    left), so a hull reads as cut solid, not airbrushed, and stays correct at every facing.
+//  - The livery (gunwale, bow band, insignia, numeral): a fine pinstripe down each flank in the
+//    side's stripe colour, a band across the deck where the glacis begins (so the hull's heading
+//    reads at a glance, apart from the turret's), the side's mark as a designed badge, and a
+//    model numeral drawn in flared-terminal strokes.
+//  - Running gear and weapons in one neutral graphite, with a band of the side's colour at each
+//    muzzle, the way a trainera's oar blades carry the club's colour.
+//  - Two reading distances (lod): hairlines, bolts and numerals are drawn only when the sprite is
+//    rendered at 2.5 device pixels to the unit or more, so the battle zoom keeps a clean
+//    silhouette and colour blocks and the close zoom gets the engineering.
+
+type Pt = readonly [number, number];
+type Tone = { readonly main: string; readonly dark: string; readonly light: string };
+
+/** The Lauburu palette: the neutrals every side shares. */
+const LB = {
+  bone: '#f0e8d4',
+  boneShade: '#c8bea6',
+  ink: '#15171a',
+  outline: 'rgba(13,15,17,0.92)',
+  graphite: '#373b3e',
+  graphiteHi: '#646b70',
+  graphiteLo: '#1f2224',
+  steel: '#8b9297',
+  glass: '#86c3d8',
+  glassDeep: '#1b313b',
+  lamp: '#fff3c8',
+  lampOff: '#cfc29c',
+  butano: '#ee7b1e',
+  signal: '#e8b42a',
+  mender: '#2f9e57',
+  enamel: { main: '#d9d2c1', dark: '#7d786c', light: '#f7f2e6' } as Tone,
+  gunmetal: { main: '#4a5157', dark: '#1f2326', light: '#8f989f' } as Tone,
+  chassis: { main: '#52585c', dark: '#25292b', light: '#8c9499' } as Tone,
+};
+
+const mixMemo = new Map<string, string>();
+/** Mixes two #rrggbb colours; memoised, since a sprite asks for the same few tones again and again. */
+function mix(a: string, b: string, t: number): string {
+  const q = Math.round(Math.max(0, Math.min(1, t)) * 40) / 40;
+  const key = a + b + q;
+  let v = mixMemo.get(key);
+  if (!v) {
+    const pa = parseInt(a.slice(1), 16);
+    const pb = parseInt(b.slice(1), 16);
+    const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - q) + ((pb >> s) & 255) * q);
+    v = `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+    mixMemo.set(key, v);
+  }
+  return v;
+}
+
+/** How squarely a plane with local outward normal (nx, ny), in a frame turned by `ang`, faces the light. -1..1. */
+function sun(ang: number, nx: number, ny: number): number {
+  const c = Math.cos(ang);
+  const s = Math.sin(ang);
+  return -(nx * c - ny * s + (nx * s + ny * c)) * 0.7071;
+}
+
+/** A plane's colour from its light: towards `light` when lit, `dark` when turned away. */
+function planeTone(k: Tone, d: number): string {
+  return d >= 0 ? mix(k.main, k.light, Math.min(1, d) * 0.6) : mix(k.main, k.dark, Math.min(1, -d) * 0.8);
+}
+
+/** Device pixels per unit in the current transform: the sprite cache draws at its own resolution. */
+function lod(ctx: Ctx): number {
+  const m = ctx.getTransform();
+  return Math.hypot(m.a, m.b);
+}
+const FINE = 2.5;
+/** The hull's field sits a shade under the side's colour, the turret a shade over: an order of planes. */
+const HULL_LIFT = -0.08;
+const TURRET_LIFT = 0.3;
+
+function poly(ctx: Ctx, pts: readonly Pt[]) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+}
+
+function inward(a: Pt, b: Pt): [number, number] {
+  const ex = b[0] - a[0];
+  const ey = b[1] - a[1];
+  const l = Math.hypot(ex, ey) || 1;
+  return [-ey / l, ex / l];
+}
+
+/** A convex polygon (clockwise on screen) moved in by d on every edge. */
+function inset(pts: readonly Pt[], d: number): Pt[] {
+  const n = pts.length;
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = inward(pts[(i + n - 1) % n], pts[i]);
+    const b = inward(pts[i], pts[(i + 1) % n]);
+    const k = d / (1 + a[0] * b[0] + a[1] * b[1]);
+    out.push([pts[i][0] + (a[0] + b[0]) * k, pts[i][1] + (a[1] + b[1]) * k]);
+  }
+  return out;
+}
+
+/**
+ * A faceted armour body: the outline, a bevel plane on every edge toned by its own normal, and
+ * the flat top plane (`top`, or the side's colour lifted toward its light by `lift`). Returns the
+ * top plane's polygon, for the livery to follow.
+ */
+function facet(ctx: Ctx, pts: readonly Pt[], ang: number, bevel: number, k: Tone, lift = 0, top?: string | CanvasGradient): Pt[] {
+  const inner = inset(pts, bevel);
+  const n = pts.length;
+  ctx.fillStyle = k.main;
+  poly(ctx, pts);
+  ctx.fill();
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const w = inward(pts[i], pts[j]);
+    ctx.fillStyle = planeTone(k, sun(ang, -w[0], -w[1]) * 0.9 - 0.08);
+    ctx.beginPath();
+    ctx.moveTo(pts[i][0], pts[i][1]);
+    ctx.lineTo(pts[j][0], pts[j][1]);
+    ctx.lineTo(inner[j][0], inner[j][1]);
+    ctx.lineTo(inner[i][0], inner[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = top ?? (lift > 0 ? mix(k.main, k.light, lift) : lift < 0 ? mix(k.main, k.dark, -lift) : k.main);
+  poly(ctx, inner);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = lod(ctx) >= FINE ? 0.65 : 0.85;
+  poly(ctx, pts);
+  ctx.stroke();
+  return inner;
+}
+
+/** A flat plane laid on a body (a glacis, a deck panel), toned by the way it tilts: n is its lean. */
+function plate(ctx: Ctx, pts: readonly Pt[], ang: number, k: Tone, nx: number, ny: number, edge = true) {
+  ctx.fillStyle = planeTone(k, sun(ang, nx, ny));
+  poly(ctx, pts);
+  ctx.fill();
+  if (edge) {
+    ctx.strokeStyle = 'rgba(13,15,17,0.45)';
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+  }
+}
+
+/**
+ * The shadow a body throws down and to the right: a hard core and a soft halo, offset in world
+ * space whatever the facing. `pts` in the body's own frame.
+ */
+function castShadow(ctx: Ctx, ang: number, pts: readonly Pt[], lift = 1) {
+  ctx.save();
+  ctx.translate(2.2 * lift, 3 * lift);
+  ctx.rotate(ang);
+  ctx.fillStyle = 'rgba(0,0,0,0.13)';
+  poly(ctx, inset(pts, -1.4));
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  poly(ctx, pts);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A turret's own shadow on the hull, in the turret's frame: a world offset turned into it. */
+function turretShadow(ctx: Ctx, ang: number, pts: readonly Pt[], d = 1.6) {
+  const c = Math.cos(-ang);
+  const s = Math.sin(-ang);
+  const wx = d * 0.75;
+  const wy = d;
+  ctx.save();
+  ctx.translate(wx * c - wy * s, wx * s + wy * c);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  poly(ctx, pts);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A rectangle as points, clockwise. */
+function box(x: number, y: number, w: number, h: number): Pt[] {
+  return [
+    [x, y],
+    [x + w, y],
+    [x + w, y + h],
+    [x, y + h],
+  ];
+}
+
+/** A rectangle with its corners cut by c: the octagon most hulls and turrets start from. */
+function chamfer(x: number, y: number, w: number, h: number, c: number, cf = c): Pt[] {
+  return [
+    [x + c, y],
+    [x + w - cf, y],
+    [x + w, y + cf],
+    [x + w, y + h - cf],
+    [x + w - cf, y + h],
+    [x + c, y + h],
+    [x, y + h - c],
+    [x, y + c],
+  ];
+}
+
+/**
+ * A track run, seen from above: the dark belt, grousers that roll with pose.t, a centre row of
+ * guide horns, the sprocket and idler at the ends, and the outer edge lit or shaded by facing.
+ */
+function track(ctx: Ctx, ang: number, x0: number, x1: number, yc: number, w: number, t: number, moving: boolean) {
+  const side = yc < 0 ? -1 : 1;
+  const len = x1 - x0;
+  const y = yc - w / 2;
+  ctx.fillStyle = LB.ink;
+  rrect(ctx, x0, y, len, w, Math.min(w * 0.42, 2.4));
+  ctx.fill();
+  ctx.save();
+  rrect(ctx, x0, y, len, w, Math.min(w * 0.42, 2.4));
+  ctx.clip();
+  ctx.fillStyle = LB.graphiteLo;
+  ctx.fillRect(x0, y + 0.45, len, w - 0.9);
+  const pitch = 1.9;
+  const ph = moving ? frac(t * 4.5) * pitch : 0;
+  ctx.fillStyle = LB.graphite;
+  ctx.beginPath();
+  for (let i = x0 + ph - pitch; i < x1; i += pitch) {
+    ctx.rect(i, y + 0.55, 1.05, w * 0.5 - 0.95);
+    ctx.rect(i, yc + 0.4, 1.05, w * 0.5 - 0.95);
+  }
+  ctx.fill();
+  // The lit faces of the grousers.
+  const d = sun(ang, 1, 0) > 0 ? 0 : 0.7;
+  ctx.fillStyle = 'rgba(160,168,172,0.28)';
+  ctx.beginPath();
+  for (let i = x0 + ph - pitch; i < x1; i += pitch) ctx.rect(i + d, y + 0.55, 0.35, w - 1.1);
+  ctx.fill();
+  // The outer edge of the belt, lit when it faces the light.
+  ctx.fillStyle = sun(ang, 0, side) > 0 ? 'rgba(170,178,182,0.55)' : 'rgba(0,0,0,0.4)';
+  ctx.fillRect(x0, side < 0 ? y : y + w - 0.55, len, 0.55);
+  ctx.restore();
+  // Sprocket at the front, idler at the back: two hubs showing past the belt's ends.
+  ctx.fillStyle = LB.graphiteHi;
+  for (const hx of [x1 - w * 0.42, x0 + w * 0.42]) {
+    circle(ctx, hx, yc, w * 0.2);
+    ctx.fill();
+  }
+}
+
+/**
+ * A tyre, from above: the black carcass, chevron tread rolling with pose.t, a lit or shaded
+ * sidewall on its outer face.
+ */
+function tyre(ctx: Ctx, ang: number, x: number, y: number, len: number, wid: number, t: number, moving: boolean) {
+  const side = y < 0 ? -1 : 1;
+  ctx.fillStyle = LB.ink;
+  rrect(ctx, x - len / 2, y - wid / 2, len, wid, Math.min(wid, len) * 0.38);
+  ctx.fill();
+  ctx.save();
+  rrect(ctx, x - len / 2, y - wid / 2, len, wid, Math.min(wid, len) * 0.38);
+  ctx.clip();
+  const pitch = 1.25;
+  const ph = moving ? frac(t * 6) * pitch : 0;
+  ctx.strokeStyle = LB.graphite;
+  ctx.lineWidth = 0.55;
+  ctx.beginPath();
+  for (let i = x - len / 2 - pitch + ph; i < x + len / 2 + pitch; i += pitch) {
+    ctx.moveTo(i - 0.5, y - wid / 2 + 0.3);
+    ctx.lineTo(i + 0.2, y);
+    ctx.lineTo(i - 0.5, y + wid / 2 - 0.3);
+  }
+  ctx.stroke();
+  ctx.fillStyle = sun(ang, 0, side) > 0 ? 'rgba(170,178,182,0.5)' : 'rgba(0,0,0,0.45)';
+  ctx.fillRect(x - len / 2, side < 0 ? y - wid / 2 : y + wid / 2 - 0.5, len, 0.5);
+  ctx.restore();
+}
+
+/**
+ * A gun tube along +x from x0 (minus recoil): a shadow on what lies below, the lit and shaded
+ * halves of the tube, a fume extractor, thermal-sleeve joints, a band of the side's colour at the
+ * muzzle and the brake. `ang` is the frame's world angle, for the light.
+ */
+function gun(ctx: Ctx, ang: number, team: Team | null, x0: number, len: number, w: number, recoil: number, hot: boolean, brake = true) {
+  const x = x0 - recoil;
+  const fine = lod(ctx) >= FINE;
+  turretShadow(ctx, ang, box(x, -w / 2, len, w), 1.3);
+  const up = sun(ang, 0, -1) > 0;
+  ctx.fillStyle = LB.graphite;
+  ctx.fillRect(x, -w / 2, len, w);
+  ctx.fillStyle = LB.graphiteHi;
+  ctx.fillRect(x, up ? -w / 2 : w / 2 - w * 0.32, len, w * 0.32);
+  ctx.fillStyle = LB.graphiteLo;
+  ctx.fillRect(x, up ? w / 2 - w * 0.22 : -w / 2, len, w * 0.22);
+  // Fume extractor.
+  ctx.fillStyle = LB.graphite;
+  ctx.fillRect(x + len * 0.42, -w / 2 - 0.35, len * 0.16, w + 0.7);
+  ctx.fillStyle = up ? LB.graphiteHi : LB.graphiteLo;
+  ctx.fillRect(x + len * 0.42, up ? -w / 2 - 0.35 : w / 2, len * 0.16, 0.35);
+  if (fine) {
+    ctx.fillStyle = LB.ink;
+    for (const f of [0.25, 0.68]) ctx.fillRect(x + len * f, -w / 2, 0.3, w);
+  }
+  // The side's colour at the muzzle: the oar blade.
+  if (team) {
+    ctx.fillStyle = team.main;
+    ctx.fillRect(x + len - 2.6 - (brake ? 1.6 : 0), -w / 2, 1.5, w);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(x + len - 2.6 - (brake ? 1.6 : 0) + 1.5, -w / 2, 0.35, w);
+  }
+  if (brake) {
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(x + len - 1.8, -w / 2 - 0.55, 1.9, w + 1.1);
+    ctx.fillStyle = LB.graphiteHi;
+    ctx.fillRect(x + len - 1.8, up ? -w / 2 - 0.55 : w / 2 + 0.25, 1.9, 0.3);
+    if (fine) {
+      ctx.fillStyle = LB.graphite;
+      ctx.fillRect(x + len - 1.2, -w / 2 - 0.55, 0.5, w + 1.1);
+    }
+  }
+  if (hot) {
+    ctx.fillStyle = 'rgba(255,170,80,0.9)';
+    ctx.fillRect(x + len - 0.4, -w / 2 + 0.2, 0.6, w - 0.4);
+  }
+}
+
+/** A round hatch: a ring, a lid lit on the side toward the light, a hinge. */
+function hatch(ctx: Ctx, ang: number, x: number, y: number, r: number, ring: string) {
+  ctx.fillStyle = ring;
+  circle(ctx, x, y, r);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.45;
+  ctx.stroke();
+  const la = Math.atan2(-1, -1) - ang;
+  const fine = lod(ctx) >= FINE;
+  ctx.fillStyle = fine ? LB.graphite : ring;
+  circle(ctx, x, y, r * 0.72);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235,238,240,0.55)';
+  ctx.lineWidth = r * 0.22;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.6, la - 1.1, la + 1.1);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.6, la + Math.PI - 1.1, la + Math.PI + 1.1);
+  ctx.stroke();
+  if (fine) {
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(x - r * 0.75, y - r * 0.1, r * 0.45, r * 0.2);
+  }
+}
+
+/** A vision block or sight: a dark housing with a glass face toward +x and a glint. */
+function sight(ctx: Ctx, x: number, y: number, w: number, h: number) {
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = LB.glass;
+  ctx.fillRect(x + w * 0.55, y + h * 0.18, w * 0.35, h * 0.64);
+  if (lod(ctx) >= FINE) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + w * 0.6, y + h * 0.22, w * 0.12, h * 0.25);
+  }
+}
+
+/** A recessed grille: a dark well with n slats across it, lit on their upper edges. */
+function grille(ctx: Ctx, x: number, y: number, w: number, h: number, n: number, across = true) {
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x, y, w, h);
+  if (lod(ctx) < FINE) return;
+  ctx.fillStyle = LB.graphite;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    if (across) ctx.rect(x + 0.3 + (i * (w - 0.6)) / n, y + 0.3, ((w - 0.6) / n) * 0.55, h - 0.6);
+    else ctx.rect(x + 0.3, y + 0.3 + (i * (h - 0.6)) / n, w - 0.6, ((h - 0.6) / n) * 0.55);
+  }
+  ctx.fill();
+}
+
+/**
+ * A fan cover cut like an argizaiola's chip-carved rosette: n wedges alternately catching and
+ * losing the light, inside a ring.
+ */
+function rosette(ctx: Ctx, ang: number, x: number, y: number, r: number, n: number) {
+  ctx.fillStyle = LB.ink;
+  circle(ctx, x, y, r);
+  ctx.fill();
+  if (lod(ctx) < FINE && r < 3) {
+    ctx.fillStyle = LB.graphite;
+    circle(ctx, x, y, r * 0.6);
+    ctx.fill();
+    return;
+  }
+  const la = Math.atan2(-1, -1) - ang;
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * TAU + 0.2;
+      const lit = Math.cos(a0 + Math.PI / n - la) > 0;
+      if ((pass === 0) !== lit) continue;
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, r * 0.82, a0, a0 + (TAU / n) * 0.62);
+      ctx.closePath();
+    }
+    ctx.fillStyle = pass === 0 ? LB.graphiteHi : LB.graphite;
+    ctx.fill();
+  }
+  ctx.fillStyle = LB.ink;
+  circle(ctx, x, y, r * 0.22);
+  ctx.fill();
+}
+
+/** A headlamp in its guard. */
+function headlamp(ctx: Ctx, x: number, y: number, on: boolean, s = 1) {
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x - 0.3 * s, y - 0.95 * s, 1.5 * s, 1.9 * s);
+  ctx.fillStyle = on ? LB.lamp : LB.lampOff;
+  ctx.fillRect(x, y - 0.65 * s, 0.95 * s, 1.3 * s);
+}
+
+/** The path of a side's mark, centred, of radius s. */
+function markPath(ctx: Ctx, mark: string, x: number, y: number, s: number) {
+  ctx.beginPath();
+  if (mark === 'diamond') {
+    ctx.moveTo(x, y - s);
+    ctx.lineTo(x + s * 0.78, y);
+    ctx.lineTo(x, y + s);
+    ctx.lineTo(x - s * 0.78, y);
+  } else if (mark === 'circle') {
+    ctx.arc(x, y, s * 0.86, 0, TAU);
+  } else if (mark === 'square') {
+    ctx.rect(x - s * 0.74, y - s * 0.74, s * 1.48, s * 1.48);
+  } else {
+    ctx.moveTo(x - s, y - s * 0.68);
+    ctx.lineTo(x + s, y - s * 0.68);
+    ctx.lineTo(x, y + s * 0.95);
+  }
+  ctx.closePath();
+}
+
+/**
+ * The side's mark as a designed badge: the shape in the stripe colour, an inline of the side's
+ * dark cut inside it (the inline lettering of the euskal letra signs), on a hairline ink keyline.
+ * Drawn upright in the frame it is given.
+ */
+function insignia(ctx: Ctx, team: Team, x: number, y: number, s: number) {
+  markPath(ctx, team.mark, x, y, s + 0.45);
+  ctx.fillStyle = LB.ink;
+  ctx.fill();
+  markPath(ctx, team.mark, x, y, s);
+  ctx.fillStyle = team.stripe;
+  ctx.fill();
+  if (lod(ctx) * s < 4) return;
+  markPath(ctx, team.mark, x, y, s * 0.46);
+  ctx.fillStyle = team.mark === 'square' ? team.main : team.dark;
+  ctx.fill();
+}
+
+/**
+ * The lauburu: four comma heads turning about a point, each a half disc with a small lobe added
+ * at its tip and bitten out at its root. r is the whole mark's radius.
+ */
+function lauburu(ctx: Ctx, x: number, y: number, r: number, rot: number) {
+  const R = r / 2;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  for (let k = 0; k < 4; k++) {
+    const c = Math.cos((k * Math.PI) / 2);
+    const s = Math.sin((k * Math.PI) / 2);
+    const P = (px: number, py: number): [number, number] => [px * c - py * s, px * s + py * c];
+    const a = k * (Math.PI / 2);
+    const [x0, y0] = P(0, 0);
+    ctx.moveTo(x0, y0);
+    const [cx1, cy1] = P(R, 0);
+    ctx.arc(cx1, cy1, R, Math.PI + a, TAU + a);
+    const [cx2, cy2] = P(1.5 * R, 0);
+    ctx.arc(cx2, cy2, R / 2, a, Math.PI + a);
+    const [cx3, cy3] = P(0.5 * R, 0);
+    ctx.arc(cx3, cy3, R / 2, a, Math.PI + a, true);
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Model numerals, drawn as strokes on a 1 x 1.6 grid with flared terminals (the wedge ends of
+ * euskal letra). Each digit is a list of polylines in 0..1 units.
+ */
+const DIGITS: Record<string, number[][]> = {
+  '0': [[0, 0, 1, 0, 1, 1, 0, 1, 0, 0]],
+  '1': [
+    [0.15, 0.2, 0.55, 0, 0.55, 1],
+    [0.15, 1, 0.95, 1],
+  ],
+  '2': [[0, 0, 1, 0, 1, 0.5, 0, 0.5, 0, 1, 1, 1]],
+  '3': [
+    [0, 0, 1, 0, 1, 1, 0, 1],
+    [0.3, 0.5, 1, 0.5],
+  ],
+  '4': [
+    [0, 0, 0, 0.62, 1, 0.62],
+    [0.72, 0.3, 0.72, 1],
+  ],
+  '5': [[1, 0, 0, 0, 0, 0.48, 1, 0.48, 1, 1, 0, 1]],
+  '6': [[1, 0, 0, 0, 0, 1, 1, 1, 1, 0.5, 0, 0.5]],
+  '7': [[0, 0, 1, 0, 0.42, 1]],
+  '8': [
+    [0, 0, 1, 0, 1, 1, 0, 1, 0, 0],
+    [0, 0.5, 1, 0.5],
+  ],
+  '9': [[1, 0.5, 0, 0.5, 0, 0, 1, 0, 1, 1, 0, 1]],
+};
+
+/** A model number, h units tall, centred on (x, y), drawn only where it can be read. */
+function numeral(ctx: Ctx, text: string, x: number, y: number, h: number, colour: string, rot = 0) {
+  if (lod(ctx) * h < 6) return;
+  const w = h * 0.56;
+  const sw = h * 0.17;
+  const gap = h * 0.24;
+  const total = text.length * w + (text.length - 1) * gap;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.strokeStyle = colour;
+  ctx.fillStyle = colour;
+  ctx.lineWidth = sw;
+  ctx.lineJoin = 'miter';
+  ctx.lineCap = 'butt';
+  for (let i = 0; i < text.length; i++) {
+    const ox = -total / 2 + i * (w + gap) + sw / 2;
+    const gw = w - sw;
+    const gh = h - sw;
+    const oy = -h / 2 + sw / 2;
+    for (const line of DIGITS[text[i]] ?? []) {
+      ctx.beginPath();
+      for (let k = 0; k < line.length; k += 2) {
+        const px = ox + line[k] * gw;
+        const py = oy + line[k + 1] * gh;
+        if (k) ctx.lineTo(px, py);
+        else ctx.moveTo(px, py);
+      }
+      const closed = line[0] === line[line.length - 2] && line[1] === line[line.length - 1];
+      if (closed) ctx.closePath();
+      ctx.stroke();
+      if (closed) continue;
+      // Flared terminals: a wedge across each open end, wider than the stroke.
+      for (const e of [0, line.length - 2]) {
+        const px = ox + line[e] * gw;
+        const py = oy + line[e + 1] * gh;
+        const nx = e ? line[e - 2] : line[2];
+        const ny = e ? line[e - 1] : line[3];
+        const dx = ox + nx * gw - px;
+        const dy = oy + ny * gh - py;
+        const l = Math.hypot(dx, dy) || 1;
+        const ux = dx / l;
+        const uy = dy / l;
+        const f = sw * 0.95;
+        ctx.beginPath();
+        ctx.moveTo(px - uy * f - ux * sw * 0.5, py + ux * f - uy * sw * 0.5);
+        ctx.lineTo(px + uy * f - ux * sw * 0.5, py - ux * f - uy * sw * 0.5);
+        ctx.lineTo(px + ux * sw * 1.4, py + uy * sw * 1.4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * The livery's gunwale and bow band on a deck, in the side's stripe colour: a pinstripe down each
+ * flank from x0 to x1 at +-y, and a band across at the bow end, w wide.
+ */
+function gunwale(ctx: Ctx, team: Team, x0: number, x1: number, y: number, band: number) {
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(x0, -y - 0.28, x1 - x0, 0.56);
+  ctx.fillRect(x0, y - 0.28, x1 - x0, 0.56);
+  if (band > 0) ctx.fillRect(x1, -y - 0.28, band, y * 2 + 0.56);
+}
+
+/** Hairline panel joints and bolt heads, only at the close reading distance. */
+function seams(ctx: Ctx, lines: number[][], bolts: number[] = []) {
+  if (lod(ctx) < FINE) return;
+  ctx.strokeStyle = 'rgba(10,12,14,0.42)';
+  ctx.lineWidth = 0.3;
+  ctx.beginPath();
+  for (const l of lines) {
+    ctx.moveTo(l[0], l[1]);
+    for (let k = 2; k < l.length; k += 2) ctx.lineTo(l[k], l[k + 1]);
+  }
+  ctx.stroke();
+  if (bolts.length) {
+    ctx.fillStyle = 'rgba(10,12,14,0.5)';
+    ctx.beginPath();
+    for (let k = 0; k < bolts.length; k += 2) ctx.rect(bolts[k] - 0.2, bolts[k + 1] - 0.2, 0.4, 0.4);
+    ctx.fill();
+  }
+}
+
+/** A whip antenna from (x, y), streaming back, swaying while the vehicle moves. */
+function whip(ctx: Ctx, p: UnitPose, x: number, y: number, len: number, rate = 9) {
+  const sway = p.moving ? Math.sin(p.t * rate) * 1.4 : 0.4;
+  ctx.strokeStyle = 'rgba(15,16,18,0.8)';
+  ctx.lineWidth = 0.45;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x - len * 0.5, y + 0.6 + sway * 0.4, x - len, y + 1.2 + sway);
+  ctx.stroke();
+  ctx.fillStyle = LB.ink;
+  circle(ctx, x, y, 0.55);
+  ctx.fill();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Battle Tank (model 21): the fleet's reference. An eight-sided hull with a lit glacis, the
+// gunwale and bow band, an engine deck with a rosette fan between two grilles; a six-sided
+// turret with cupola, loader's hatch, sight, the side's badge and its number.
+
+const TANK_HULL: Pt[] = [
+  [-10.6, -6.9],
+  [6.2, -6.9],
+  [11.6, -4.5],
+  [11.6, 4.5],
+  [6.2, 6.9],
+  [-10.6, 6.9],
+  [-11.8, 5.6],
+  [-11.8, -5.6],
+];
+const TANK_TURRET: Pt[] = [
+  [-7.4, -3.1],
+  [-5.8, -4.5],
+  [1.8, -4.9],
+  [6, -2.2],
+  [6, 2.2],
+  [1.8, 4.9],
+  [-5.8, 4.5],
+  [-7.4, 3.1],
+];
+
+function drawTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-12.6, -10.3, 25.2, 20.6, 2.4));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -12.6, 12.6, -7.7, 5.2, p.t, p.moving);
+    track(ctx, a, -12.6, 12.6, 7.7, 5.2, p.t, p.moving);
+    facet(ctx, TANK_HULL, a, 1.25, team, HULL_LIFT);
+    // Glacis: a lit plane leaning forward, carrying the bow number like a trainera's.
+    plate(
+      ctx,
+      [
+        [6.1, -5.65],
+        [10.35, -3.75],
+        [10.35, 3.75],
+        [6.1, 5.65],
+      ],
+      a,
+      team,
+      0.7,
+      0,
+    );
+    numeral(ctx, '21', 8.1, 0, 2.3, team.stripe, Math.PI / 2);
+    gunwale(ctx, team, -7.4, 4.9, 4.85, 1.0);
+    // Engine deck at the stern: a recessed panel, two grilles and the rosette fan between them.
+    ctx.fillStyle = mix(team.main, team.dark, 0.55);
+    ctx.fillRect(-10.9, -4.5, 3.9, 9);
+    grille(ctx, -10.6, -4.2, 3.3, 2.7, 4);
+    grille(ctx, -10.6, 1.5, 3.3, 2.7, 4);
+    rosette(ctx, a, -8.95, 0, 1.15, 6);
+    // Exhausts at the rear corners, lamps at the bow.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-12.3, -5.2, 1.5, 1.8);
+    ctx.fillRect(-12.3, 3.4, 1.5, 1.8);
+    headlamp(ctx, 10.4, -4.6, p.moving);
+    headlamp(ctx, 10.4, 4.6, p.moving);
+    if (lod(ctx) >= FINE) {
+      // Tow eyes at the bow, spare track links on the glacis' shoulders.
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(11.4, -2.6, 0.9, 1.1);
+      ctx.fillRect(11.4, 1.5, 0.9, 1.1);
+      ctx.fillStyle = LB.graphite;
+      for (const sy of [-1, 1]) for (let i = 0; i < 2; i++) ctx.fillRect(6.9 + i * 1.3, sy > 0 ? 4.1 - i * 0.55 : -5.2 + i * 0.55, 1.05, 1.1);
+    }
+    // The turret ring, a dark race round the turret's foot.
+    ctx.strokeStyle = 'rgba(10,12,14,0.5)';
+    ctx.lineWidth = 0.6;
+    circle(ctx, -0.6, 0, 5.6);
+    ctx.stroke();
+    seams(
+      ctx,
+      [
+        [-7, -5.6, -7, 5.6],
+        [6.1, -5.65, 6.1, 5.65],
+      ],
+      [-9.6, -5.5, -6.4, -5.5, -3.2, -5.5, 0, -5.5, 3.2, -5.5, -9.6, 5.5, -6.4, 5.5, -3.2, 5.5, 0, 5.5, 3.2, 5.5],
+    );
+    hullDamage(ctx, hp, p.t, 22, 13, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const recoil = Math.max(0, 2.6 - p.sinceShot * 12);
+    gun(ctx, a, team, 5, 13, 2.4, recoil, firing);
+    turretShadow(ctx, a, TANK_TURRET);
+    const top = facet(ctx, TANK_TURRET, a, 1.15, team, TURRET_LIFT);
+    ctx.strokeStyle = team.stripe;
+    ctx.globalAlpha = baseAlpha * 0.6;
+    ctx.lineWidth = 0.4;
+    poly(ctx, inset(top, 0.5));
+    ctx.stroke();
+    ctx.globalAlpha = baseAlpha;
+    // Mantlet.
+    facet(ctx, box(4.8 - recoil * 0.3, -2.2, 2.2, 4.4), a, 0.55, LB.gunmetal);
+    hatch(ctx, a, -2.6, -1.9, 1.9, mix(team.main, team.dark, 0.35));
+    // Loader's hatch, square, with its hinge: close reading only.
+    if (lod(ctx) >= FINE) {
+      ctx.fillStyle = mix(team.main, team.dark, 0.4);
+      ctx.fillRect(-0.6, 0.9, 2.8, 2.5);
+      ctx.fillStyle = LB.graphite;
+      ctx.fillRect(-0.25, 1.25, 2.1, 1.8);
+    }
+    sight(ctx, 2.2, -3.8, 2, 1.4);
+    insignia(ctx, team, -4.4, 2.0, 1.45);
+    if (lod(ctx) >= FINE) {
+      // Smoke dischargers on the cheeks and the stowage rack on the bustle.
+      ctx.fillStyle = LB.ink;
+      for (const sy of [-1, 1]) for (let i = 0; i < 3; i++) {
+        circle(ctx, 2.6 + i * 0.95, sy * (4.35 - i * 0.45), 0.42);
+        ctx.fill();
+      }
+      ctx.strokeStyle = LB.ink;
+      ctx.lineWidth = 0.3;
+      ctx.beginPath();
+      ctx.moveTo(-8.9, -2.6);
+      ctx.lineTo(-8.9, 2.6);
+      for (let i = -2; i <= 2; i++) {
+        ctx.moveTo(-8.9, i * 1.25);
+        ctx.lineTo(-7.6, i * 1.25);
+      }
+      ctx.stroke();
+    }
+    whip(ctx, p, -6.6, -2.4, 6);
+    ctx.restore();
+  }
+}
+
+/** A truck cab: a faceted box in the side's colour, a raked windscreen, a stripe across its roof. */
+function cab(ctx: Ctx, a: number, team: Team, x0: number, x1: number, hw: number) {
+  facet(ctx, chamfer(x0, -hw, x1 - x0, hw * 2, 0.7, 2.1), a, 1, team, 0.12);
+  const gx = x1 - 2.7;
+  ctx.fillStyle = LB.glassDeep;
+  poly(ctx, [
+    [gx, -hw + 1.5],
+    [x1 - 1.1, -hw + 2.3],
+    [x1 - 1.1, hw - 2.3],
+    [gx, hw - 1.5],
+  ]);
+  ctx.fill();
+  ctx.fillStyle = litGrad(ctx, a, hw, LB.glass, LB.glassDeep);
+  poly(ctx, [
+    [gx + 0.35, -hw + 1.85],
+    [x1 - 1.45, -hw + 2.55],
+    [x1 - 1.45, hw - 2.55],
+    [gx + 0.35, hw - 1.85],
+  ]);
+  ctx.fill();
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(gx - 1.15, -hw + 1.1, 0.6, hw * 2 - 2.2);
+}
+
+/** An amber beacon that turns while the vehicle drives. */
+function beacon(ctx: Ctx, p: UnitPose, x: number, y: number, rate = 9) {
+  const b = p.moving ? 0.5 + 0.5 * Math.sin(p.t * rate) : 0.25;
+  ctx.fillStyle = LB.ink;
+  circle(ctx, x, y, 1.25);
+  ctx.fill();
+  ctx.fillStyle = `rgba(255,170,40,${0.4 + 0.6 * b})`;
+  circle(ctx, x, y, 0.85);
+  ctx.fill();
+}
+
+/** Frontón court lines: evenly spaced ticks along a band, every fourth one long. */
+function courtLines(ctx: Ctx, x0: number, x1: number, y: number, h: number, n: number, colour: string) {
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + ((x1 - x0) * i) / n;
+    const long = i % 4 === 0;
+    ctx.rect(x - 0.2, long ? y : y + h * 0.35, 0.4, long ? h : h * 0.65);
+  }
+  ctx.fill();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Light wheels: the Buggy (12), the Raider (14), the Outrider (16).
+
+const BUGGY_BODY: Pt[] = [
+  [-8.6, -4.1],
+  [3.4, -4.5],
+  [9.8, -1.5],
+  [9.8, 1.5],
+  [3.4, 4.5],
+  [-8.6, 4.1],
+];
+
+function drawBuggy(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-9.6, -7.4, 19.6, 14.8, 2.2), 0.85);
+    ctx.save();
+    ctx.rotate(a);
+    const bounce = p.moving ? Math.sin(p.t * 30) * 0.35 : 0;
+    // Suspension arms out to the wheels.
+    ctx.fillStyle = LB.graphiteLo;
+    ctx.fillRect(-6.2, -6, 1.4, 12);
+    ctx.fillRect(4.5, -6, 1.4, 12);
+    for (const wx of [-5.5, 5.2]) for (const wy of [-5.7, 5.7]) tyre(ctx, a, wx, wy + bounce, 5.4, 3.2, p.t, p.moving);
+    facet(ctx, BUGGY_BODY, a, 1.0, team, HULL_LIFT);
+    // The bonnet, lit, with the model number on it.
+    plate(
+      ctx,
+      [
+        [3.6, -3.45],
+        [8.8, -1.15],
+        [8.8, 1.15],
+        [3.6, 3.45],
+      ],
+      a,
+      team,
+      0.6,
+      0,
+    );
+    numeral(ctx, '12', 6, 0, 1.7, team.stripe, Math.PI / 2);
+    gunwale(ctx, team, -7.6, 2.6, 3.35, 0.9);
+    // The open tub: seats, the driver in a helmet of the side's stripe colour.
+    ctx.fillStyle = LB.ink;
+    rrect(ctx, -4.6, -2.7, 6.6, 5.4, 1);
+    ctx.fill();
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(-3.9, -2.2, 2.2, 1.9);
+    ctx.fillRect(-3.9, 0.3, 2.2, 1.9);
+    ctx.fillStyle = team.stripe;
+    circle(ctx, -1.4, -1.25, 1.15);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-1.6, -2.4, 0.4, 2.3);
+    // Roll hoop and its brace, a graphite tube.
+    ctx.strokeStyle = LB.graphite;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-4.2, -3.1);
+    ctx.lineTo(-4.2, 3.1);
+    ctx.moveTo(-4.2, -3.1);
+    ctx.lineTo(1.6, -3.1);
+    ctx.moveTo(-4.2, 3.1);
+    ctx.lineTo(1.6, 3.1);
+    ctx.stroke();
+    ctx.strokeStyle = LB.graphiteHi;
+    ctx.lineWidth = 0.35;
+    ctx.stroke();
+    // Spare wheel on the tail, lamps at the nose.
+    ctx.fillStyle = LB.ink;
+    circle(ctx, -9.2, 0, 2.2);
+    ctx.fill();
+    ctx.fillStyle = LB.graphite;
+    circle(ctx, -9.2, 0, 1.2);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    circle(ctx, -9.2, 0, 0.5);
+    ctx.fill();
+    headlamp(ctx, 8.6, -1.6, p.moving, 0.8);
+    headlamp(ctx, 8.6, 1.6, p.moving, 0.8);
+    seams(ctx, [[3.6, -3.45, 3.6, 3.45]], [-7.2, -3.4, -5.4, -3.4, -7.2, 3.4, -5.4, 3.4]);
+    hullDamage(ctx, hp, p.t, 17, 9, layer === 'all' ? 'both' : 'static');
+    whip(ctx, p, -6.8, -3, 5.5, 11);
+    ctx.restore();
+  }
+  // Pintle machine gun on a post behind the driver.
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const kick = firing ? Math.sin(p.t * 90) * 0.5 : 0;
+    gun(ctx, a, team, 0.5 - kick, 9.2, 1.25, 0, false, false);
+    ctx.fillStyle = LB.ink;
+    circle(ctx, 0, 0, 1.5);
+    ctx.fill();
+    turretShadow(ctx, a, box(-1, -1, 4, 2), 1);
+    facet(ctx, box(-1, -1, 4, 2), a, 0.4, LB.gunmetal);
+    // The gunner's shield, a plate of the side's colour, and the ammunition box.
+    facet(ctx, box(2.8, -2.3, 0.9, 4.6), a, 0.3, team, TURRET_LIFT);
+    ctx.fillStyle = '#4b5a3a';
+    ctx.fillRect(-0.4, 1, 1.6, 1.1);
+    if (firing) {
+      ctx.fillStyle = 'rgba(255,230,140,0.95)';
+      ctx.beginPath();
+      ctx.moveTo(9.6, -1.3);
+      ctx.lineTo(12.4, 0);
+      ctx.lineTo(9.6, 1.3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawRaiderBike(ctx: Ctx, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  const a = p.hull;
+  castShadow(ctx, a, chamfer(-8.4, -2, 16.4, 4, 1.4), 0.7);
+  ctx.save();
+  ctx.rotate(a);
+  tyre(ctx, a, -5.5, 0, 5.6, 2.5, p.t, p.moving);
+  tyre(ctx, a, 5.6, 0, 5.4, 2.3, p.t, p.moving);
+  facet(
+    ctx,
+    [
+      [-6.4, -1.7],
+      [3.4, -2.3],
+      [7.6, -0.6],
+      [7.6, 0.6],
+      [3.4, 2.3],
+      [-6.4, 1.7],
+    ],
+    a,
+    0.6,
+    team,
+    0.1,
+  );
+  // The racing stripe down the spine and the bars across the steering head.
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(-5.4, -0.3, 11.4, 0.6);
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(3, -3.3, 0.9, 6.6);
+  ctx.fillStyle = LB.graphiteHi;
+  ctx.fillRect(3.15, -3.3, 0.3, 6.6);
+  headlamp(ctx, 7.1, 0, p.moving, 0.7);
+  hullDamage(ctx, hp, p.t, 14, 5, 'both');
+  ctx.restore();
+  // The rider and the rocket tube, turned to the target.
+  ctx.save();
+  ctx.rotate(p.turret);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  circle(ctx, 0.2, 0.7, 2.2);
+  ctx.fill();
+  ctx.fillStyle = '#3d4535';
+  circle(ctx, -0.5, 0, 2.1);
+  ctx.fill();
+  ctx.fillStyle = team.stripe;
+  circle(ctx, -0.3, -0.2, 1.3);
+  ctx.fill();
+  ctx.fillStyle = team.main;
+  ctx.fillRect(-1.6, -0.45, 2.6, 0.5);
+  ctx.fillStyle = LB.graphite;
+  rrect(ctx, -3.4, 1.3, 9.6, 1.8, 0.8);
+  ctx.fill();
+  ctx.fillStyle = LB.graphiteHi;
+  ctx.fillRect(-3, 1.4, 8.8, 0.45);
+  ctx.fillStyle = team.main;
+  ctx.fillRect(4.3, 1.3, 1.1, 1.8);
+  if (firing && p.sinceShot < 0.1) {
+    ctx.fillStyle = 'rgba(255,190,110,0.85)';
+    circle(ctx, -4.4, 2.2, 1.8);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawOutrider(ctx: Ctx, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.12;
+  const a = p.hull;
+  castShadow(ctx, a, chamfer(-8.4, -3.4, 16.6, 10.6, 2), 0.7);
+  ctx.save();
+  ctx.rotate(a);
+  tyre(ctx, a, -5.5, -1.6, 5.4, 2.4, p.t, p.moving);
+  tyre(ctx, a, 5.5, -1.6, 5.2, 2.3, p.t, p.moving);
+  tyre(ctx, a, -3, 4.6, 4.4, 2.2, p.t, p.moving);
+  // The bike.
+  facet(
+    ctx,
+    [
+      [-6.2, -3.1],
+      [3.6, -3.5],
+      [7.4, -1.9],
+      [7.4, -1.3],
+      [3.6, 0.3],
+      [-6.2, -0.1],
+    ],
+    a,
+    0.55,
+    team,
+    0.1,
+  );
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(-5.2, -1.85, 10.6, 0.5);
+  // The sidecar: a trainera's hull in miniature, pointed bow, bone gunwale.
+  const car = facet(
+    ctx,
+    [
+      [-5.4, 1.5],
+      [2.4, 1.3],
+      [5.6, 3.9],
+      [2.4, 6.6],
+      [-5.4, 6.4],
+    ],
+    a,
+    0.7,
+    team,
+  );
+  ctx.strokeStyle = team.stripe;
+  ctx.lineWidth = 0.45;
+  poly(ctx, inset(car, 0.35));
+  ctx.stroke();
+  ctx.fillStyle = LB.ink;
+  rrect(ctx, -3.4, 2.5, 4.8, 2.9, 1);
+  ctx.fill();
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(3, -3.5, 0.8, 4);
+  headlamp(ctx, 7, -1.6, p.moving, 0.7);
+  // The rider.
+  ctx.fillStyle = '#3d4535';
+  circle(ctx, -1.6, -1.6, 1.8);
+  ctx.fill();
+  ctx.fillStyle = team.stripe;
+  circle(ctx, -1.4, -1.75, 1.15);
+  ctx.fill();
+  hullDamage(ctx, hp, p.t, 14, 8, 'both');
+  ctx.restore();
+  // The gunner and his gun, turned to the target.
+  ctx.save();
+  ctx.rotate(a);
+  ctx.translate(-0.8, 3.9);
+  ctx.rotate(p.turret - a);
+  ctx.fillStyle = '#3d4535';
+  circle(ctx, 0, 0, 1.8);
+  ctx.fill();
+  ctx.fillStyle = team.stripe;
+  circle(ctx, 0.1, -0.1, 1.1);
+  ctx.fill();
+  ctx.fillStyle = LB.graphite;
+  ctx.fillRect(0.6, -0.5, 6.6, 1);
+  ctx.fillStyle = team.main;
+  ctx.fillRect(5.6, -0.5, 0.9, 1);
+  if (firing) {
+    ctx.fillStyle = 'rgba(255,214,130,0.9)';
+    circle(ctx, 7.8, 0, 1.4);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Line and support armour: the Flame Tank (23), the Mechanised Infantry carrier (25), the
+// Artillery (31), the Missile Carrier (33), the Flak Track (35).
+
+/** A butane bottle lying on a deck: orange cylinder shaded across, a bone band and a valve. */
+function butane(ctx: Ctx, a: number, x: number, y: number, len: number, r: number) {
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  rrect(ctx, x + 0.7, y - r + 1, len, r * 2, r);
+  ctx.fill();
+  const lit = sun(a, 0, -1) > 0;
+  const g = ctx.createLinearGradient(0, y - r, 0, y + r);
+  g.addColorStop(0, lit ? '#ffad63' : '#8c3a0c');
+  g.addColorStop(0.5, LB.butano);
+  g.addColorStop(1, lit ? '#8c3a0c' : '#ffad63');
+  ctx.fillStyle = g;
+  rrect(ctx, x, y - r, len, r * 2, r);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+  ctx.fillStyle = LB.bone;
+  ctx.fillRect(x + len * 0.32, y - r, 0.9, r * 2);
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x + len * 0.32 + 0.9, y - r, 0.3, r * 2);
+  ctx.fillStyle = LB.graphite;
+  rrect(ctx, x + len - 0.4, y - r * 0.5, 1.5, r, 0.4);
+  ctx.fill();
+  ctx.fillStyle = LB.ink;
+  circle(ctx, x + len + 0.7, y, r * 0.3);
+  ctx.fill();
+}
+
+const FLAME_HULL: Pt[] = chamfer(-11.6, -7, 23.2, 14, 1.4, 2.6);
+
+function drawFlameTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-13, -10.6, 26, 21.2, 2.4));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -13, 13, -7.9, 5.4, p.t, p.moving);
+    track(ctx, a, -13, 13, 7.9, 5.4, p.t, p.moving);
+    facet(ctx, FLAME_HULL, a, 1.2, team, HULL_LIFT);
+    // The bow: a slatted heat shield in gunmetal instead of soot, the number beside it.
+    plate(
+      ctx,
+      [
+        [7.2, -5.8],
+        [10.4, -4.2],
+        [10.4, 4.2],
+        [7.2, 5.8],
+      ],
+      a,
+      LB.gunmetal,
+      0.7,
+      0,
+    );
+    ctx.fillStyle = 'rgba(10,12,14,0.55)';
+    for (let i = 0; i < 4; i++) ctx.fillRect(7.8 + i * 0.75, -3.6, 0.32, 7.2);
+    gunwale(ctx, team, -0.6, 6, 5.05, 0.9);
+    numeral(ctx, '23', 4.4, -3.4, 1.5, team.stripe);
+    // Two butane bottles on the rear deck, and their feed pipes forward to the turret ring.
+    ctx.fillStyle = mix(team.main, team.dark, 0.55);
+    ctx.fillRect(-10.8, -6, 10, 12);
+    butane(ctx, a, -10.6, -3.1, 8.2, 2.5);
+    butane(ctx, a, -10.6, 3.1, 8.2, 2.5);
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-1.4, -3.1);
+    ctx.quadraticCurveTo(1, -3.1, 1.8, -1.2);
+    ctx.moveTo(-1.4, 3.1);
+    ctx.quadraticCurveTo(1, 3.1, 1.8, 1.2);
+    ctx.stroke();
+    headlamp(ctx, 10.2, -5, p.moving);
+    headlamp(ctx, 10.2, 5, p.moving);
+    seams(ctx, [[7.2, -5.8, 7.2, 5.8]], [-11, -6.3, -8, -6.3, -5, -6.3, -2, -6.3, -11, 6.3, -8, 6.3, -5, 6.3, -2, 6.3]);
+    hullDamage(ctx, hp, p.t, 23, 14, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const kick = firing ? 0.6 : 0;
+    // The projector: a short, fat shroud with ribs, and a flared nozzle ending at 14.
+    turretShadow(ctx, a, box(3.5 - kick, -2.3, 10.5, 4.6), 1.3);
+    facet(ctx, box(3.5 - kick, -2.3, 8.6, 4.6), a, 0.7, LB.gunmetal);
+    ctx.fillStyle = LB.ink;
+    for (let i = 0; i < 3; i++) ctx.fillRect(5.2 + i * 2 - kick, -2.55, 0.7, 5.1);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(10.3 - kick, -2.3, 1.3, 4.6);
+    ctx.fillStyle = firing ? '#6b3a1e' : LB.graphite;
+    ctx.beginPath();
+    ctx.moveTo(12 - kick, -2.1);
+    ctx.lineTo(14 - kick, -2.9);
+    ctx.lineTo(14 - kick, 2.9);
+    ctx.lineTo(12 - kick, 2.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.45;
+    ctx.stroke();
+    if (firing) {
+      ctx.fillStyle = 'rgba(255,170,70,0.9)';
+      ctx.fillRect(13.3 - kick, -2.2, 0.8, 4.4);
+    }
+    // The turret: a pelota, a low dome with its seam drawn as the side's pinstripe.
+    const cx = -0.6;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    circle(ctx, cx + 1, 1.3, 5.8);
+    ctx.fill();
+    ctx.fillStyle = litGrad(ctx, a, 6, team.light, team.dark);
+    circle(ctx, cx, 0, 5.9);
+    ctx.fill();
+    ctx.fillStyle = litGrad(ctx, a, 5, mix(team.main, team.light, 0.35), team.main);
+    circle(ctx, cx - 0.2, -0.2, 4.7);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    circle(ctx, cx, 0, 5.9);
+    ctx.stroke();
+    // The pelota's seam: one continuous reversed S across the crown, in the side's stripe.
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 4.3, 1.4);
+    ctx.bezierCurveTo(cx - 1.6, 5.4, cx + 1.6, -5.4, cx + 4.3, -1.4);
+    ctx.stroke();
+    hatch(ctx, a, -3.2, -2.1, 1.45, mix(team.main, team.dark, 0.35));
+    sight(ctx, 2.6, -3, 1.5, 1.2);
+    insignia(ctx, team, 1.4, 2.3, 1.15);
+    ctx.restore();
+  }
+}
+
+const MECH_HULL: Pt[] = [
+  [-12, -6.5],
+  [7.6, -6.5],
+  [12.6, -3],
+  [12.6, 3],
+  [7.6, 6.5],
+  [-12, 6.5],
+];
+
+function drawMechInf(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-12.8, -10, 25.8, 20, 2.4));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -12.8, 12.6, -7.6, 4.6, p.t, p.moving);
+    track(ctx, a, -12.8, 12.6, 7.6, 4.6, p.t, p.moving);
+    facet(ctx, MECH_HULL, a, 1.2, team, HULL_LIFT);
+    plate(
+      ctx,
+      [
+        [7.4, -5.3],
+        [11.4, -2.5],
+        [11.4, 2.5],
+        [7.4, 5.3],
+      ],
+      a,
+      team,
+      0.7,
+      0,
+    );
+    numeral(ctx, '25', 9.2, 0, 1.9, team.stripe, Math.PI / 2);
+    gunwale(ctx, team, -10.8, 5.9, 4.8, 0.9);
+    // The troop roof: four hatches in a rigorous grid, and the rear ramp with its hinge.
+    for (const hx of [-9.6, -5.6])
+      for (const hy of [-3.7, 0.5]) {
+        ctx.fillStyle = mix(team.main, team.dark, 0.45);
+        ctx.fillRect(hx, hy, 3.4, 3.2);
+        ctx.fillStyle = mix(team.main, team.light, sun(a, 0, -1) > 0 ? 0.25 : 0);
+        ctx.fillRect(hx + 0.4, hy + 0.4, 2.6, 2.4);
+        ctx.fillStyle = LB.ink;
+        ctx.fillRect(hx + 0.4, hy + 1.5, 2.6, 0.25);
+      }
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(-13.1, -4.6, 1.5, 9.2);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-12.9, -4.2, 0.4, 8.4);
+    headlamp(ctx, 11.6, -4.3, p.moving, 0.9);
+    headlamp(ctx, 11.6, 4.3, p.moving, 0.9);
+    seams(ctx, [[7.4, -5.3, 7.4, 5.3], [-2, -5.2, -2, 5.2]], [-11, -5.6, -7, -5.6, -3, -5.6, 1, -5.6, -11, 5.6, -7, 5.6, -3, 5.6, 1, 5.6]);
+    hullDamage(ctx, hp, p.t, 25, 14, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.translate(2, 0);
+    const recoil = Math.max(0, 1.2 - p.sinceShot * 8);
+    gun(ctx, a, team, 2.6, 9.6, 1.3, recoil, false, false);
+    const pts = chamfer(-3.4, -3.3, 7.4, 6.6, 1.4, 2);
+    turretShadow(ctx, a, pts, 1.2);
+    facet(ctx, pts, a, 0.8, team, TURRET_LIFT);
+    sight(ctx, 1.6, -2.6, 1.5, 1.1);
+    insignia(ctx, team, -1, 0.6, 1.15);
+    if (p.firing && p.sinceShot < 0.1) {
+      ctx.fillStyle = 'rgba(255,220,140,0.85)';
+      circle(ctx, 12.8, 0, 1.8);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawArtillery(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-12.4, -9, 24, 18, 2));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -11.6, 11.6, -6.8, 4.4, p.t, p.moving);
+    track(ctx, a, -11.6, 11.6, 6.8, 4.4, p.t, p.moving);
+    facet(ctx, chamfer(-10.4, -5.4, 20.8, 10.8, 1.2, 2.4), a, 1, team, HULL_LIFT);
+    // The driver's cab, raised at the bow, its glass forward.
+    facet(ctx, chamfer(4.8, -4.2, 4.9, 8.4, 0.5, 1.6), a, 0.7, team, 0.16);
+    ctx.fillStyle = litGrad(ctx, a, 4, LB.glass, LB.glassDeep);
+    ctx.fillRect(8.4, -2.8, 0.9, 5.6);
+    numeral(ctx, '31', 6.6, 0, 1.6, team.stripe, Math.PI / 2);
+    gunwale(ctx, team, -9.4, 3.6, 4.15, 0.8);
+    // Ammunition lockers on the stern and the recoil spade.
+    for (const ly of [-4, 0.6]) {
+      facet(ctx, box(-9.8, ly, 3.2, 3.4), a, 0.45, LB.chassis);
+      ctx.fillStyle = LB.bone;
+      ctx.fillRect(-8.5, ly + 1.4, 0.6, 0.6);
+    }
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-12.4, -3.4, 2, 6.8);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(-12.2, -3.1, 1.6, 6.2);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-12.2, -1.2, 1.6, 0.5);
+    ctx.fillRect(-12.2, 0.7, 1.6, 0.5);
+    headlamp(ctx, 9.5, -4.4, p.moving, 0.85);
+    headlamp(ctx, 9.5, 4.4, p.moving, 0.85);
+    seams(ctx, [[-6.2, -4.4, -6.2, 4.4]], [-4, -4.6, -1, -4.6, 2, -4.6, -4, 4.6, -1, 4.6, 2, 4.6]);
+    hullDamage(ctx, hp, p.t, 20, 10, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const recoil = Math.max(0, 4 - p.sinceShot * 10);
+    // Recuperator cylinders over and under the long barrel.
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(1.5 - recoil * 0.4, -2.55, 8.5, 1.1);
+    ctx.fillRect(1.5 - recoil * 0.4, 1.45, 8.5, 1.1);
+    ctx.fillStyle = LB.graphiteHi;
+    ctx.fillRect(1.5 - recoil * 0.4, -2.55, 8.5, 0.35);
+    gun(ctx, a, team, 0.5, 21.5, 2.2, recoil, firing);
+    // The gun house: an open shield in the side's colour, the crew's well dark inside it.
+    const shield: Pt[] = [
+      [-6.4, -4.9],
+      [1.6, -5],
+      [3.8, -3],
+      [3.8, 3],
+      [1.6, 5],
+      [-6.4, 4.9],
+    ];
+    turretShadow(ctx, a, shield, 1.4);
+    facet(ctx, shield, a, 1.1, team, TURRET_LIFT);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-6.4, -3.1, 4.6, 6.2);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(-3.4, -1.3, 3.2, 2.6);
+    ctx.fillStyle = LB.graphiteHi;
+    ctx.fillRect(-3.4, -1.3, 3.2, 0.5);
+    ctx.fillStyle = '#3d4535';
+    circle(ctx, -5.2, -1.6, 0.95);
+    ctx.fill();
+    circle(ctx, -5.2, 1.6, 0.95);
+    ctx.fill();
+    insignia(ctx, team, 1.2, 2.9, 1.1);
+    sight(ctx, 0.6, -4.1, 1.8, 1.2);
+    ctx.restore();
+  }
+}
+
+function drawMissileCarrier(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-14, -8, 28, 16, 2));
+    ctx.save();
+    ctx.rotate(a);
+    const bounce = p.moving ? Math.sin(p.t * 24) * 0.3 : 0;
+    ctx.fillStyle = LB.graphiteLo;
+    ctx.fillRect(-12, -6.4, 22, 12.8);
+    for (const wx of [-9, -3.6, 7.4]) for (const wy of [-6.3, 6.3]) tyre(ctx, a, wx, wy + bounce, 5.2, 3.3, p.t, p.moving);
+    // Chassis and its flat bed, the bed's ribs spaced like a frontón's court lines.
+    facet(ctx, box(-13, -5.3, 19, 10.6), a, 0.9, team, -0.3);
+    ctx.fillStyle = mix(team.main, team.dark, 0.6);
+    ctx.fillRect(-12, -3.4, 17, 6.8);
+    courtLines(ctx, -11.6, 4.4, -4.5, 1.1, 8, team.stripe);
+    courtLines(ctx, -11.6, 4.4, 3.4, 1.1, 8, team.stripe);
+    // Stabiliser jacks at the rear corners.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-13.8, -6.4, 2.4, 2.4);
+    ctx.fillRect(-13.8, 4, 2.4, 2.4);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(-13.5, -6.1, 1.8, 1.8);
+    ctx.fillRect(-13.5, 4.3, 1.8, 1.8);
+    cab(ctx, a, team, 5.8, 13.8, 5.9);
+    insignia(ctx, team, 8, 0, 1.4);
+    headlamp(ctx, 13.1, -4.4, p.moving, 0.8);
+    headlamp(ctx, 13.1, 4.4, p.moving, 0.8);
+    numeral(ctx, '33', -9.6, 0, 1.6, LB.bone, Math.PI / 2);
+    hullDamage(ctx, hp, p.t, 26, 11, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const empty = p.cargo > 0.5;
+    const kick = Math.max(0, 1.6 - p.sinceShot * 8);
+    ctx.fillStyle = LB.ink;
+    circle(ctx, 0, 0, 3.9);
+    ctx.fill();
+    // The launcher: a cradle in the side's colour, two rails, a missile on each.
+    const cradle = box(-6.6 - kick, -3.7, 13, 7.4);
+    turretShadow(ctx, a, cradle, 1.4);
+    facet(ctx, cradle, a, 0.7, team, TURRET_LIFT);
+    const missile = (y: number) => {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(-7 - kick, y - 0.5, 13.6, 2);
+      ctx.fillStyle = LB.bone;
+      rrect(ctx, -7.6 - kick, y - 1, 13.6, 2, 0.9);
+      ctx.fill();
+      ctx.fillStyle = LB.boneShade;
+      ctx.fillRect(-7.2 - kick, y + (sun(a, 0, -1) > 0 ? 0.35 : -1), 12.6, 0.65);
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.4;
+      rrect(ctx, -7.6 - kick, y - 1, 13.6, 2, 0.9);
+      ctx.stroke();
+      ctx.fillStyle = LB.ink;
+      ctx.beginPath();
+      ctx.moveTo(6 - kick, y - 1);
+      ctx.lineTo(8.8 - kick, y);
+      ctx.lineTo(6 - kick, y + 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-8 - kick, y - 1.75, 2, 0.7);
+      ctx.fillRect(-8 - kick, y + 1.05, 2, 0.7);
+      ctx.fillStyle = team.main;
+      ctx.fillRect(3.4 - kick, y - 1, 1.1, 2);
+    };
+    missile(-1.75);
+    if (!empty) missile(1.75);
+    else {
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(-6.6 - kick, 0.75, 13, 2);
+      ctx.fillStyle = LB.graphiteHi;
+      ctx.fillRect(-6.2 - kick, 1.6, 12.2, 0.35);
+    }
+    if (firing && p.sinceShot < 0.12) {
+      ctx.fillStyle = 'rgba(230,220,200,0.6)';
+      circle(ctx, -10.5, 1.7, 3.2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,190,100,0.85)';
+      circle(ctx, -9, 1.7, 1.6);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawFlakTrack(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-12.6, -8.8, 24.4, 17.6, 2));
+    ctx.save();
+    ctx.rotate(a);
+    // Tracks at the back, wheels at the front.
+    track(ctx, a, -12.4, 1.2, -6.2, 4.8, p.t, p.moving);
+    track(ctx, a, -12.4, 1.2, 6.2, 4.8, p.t, p.moving);
+    tyre(ctx, a, 7.2, -6.4, 5.6, 3.6, p.t, p.moving);
+    tyre(ctx, a, 7.2, 6.4, 5.6, 3.6, p.t, p.moving);
+    facet(ctx, chamfer(-11.6, -5.6, 23.2, 11.2, 1, 2.4), a, 1, team, HULL_LIFT);
+    // The open bed: a dark well with ammunition boxes stencilled in bone.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-10.4, -4.1, 13.4, 8.2);
+    ctx.fillStyle = LB.graphiteLo;
+    ctx.fillRect(-10, -3.7, 12.6, 7.4);
+    for (const by of [-3.4, 0.9]) {
+      facet(ctx, box(-9.8, by, 3.2, 2.5), a, 0.4, LB.chassis);
+      ctx.fillStyle = LB.bone;
+      ctx.fillRect(-8.9, by + 1, 1.4, 0.45);
+    }
+    cab(ctx, a, team, 4.2, 11.4, 5);
+    insignia(ctx, team, 6.6, 0, 1.3);
+    gunwale(ctx, team, -10.6, 3.2, 4.6, 0);
+    headlamp(ctx, 10.8, -3.6, p.moving, 0.8);
+    headlamp(ctx, 10.8, 3.6, p.moving, 0.8);
+    numeral(ctx, '35', 4.9, -3.1, 1.2, team.stripe);
+    hullDamage(ctx, hp, p.t, 23, 13, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.translate(-3, 0);
+    ctx.rotate(a);
+    const kick = firing ? Math.sin(p.t * 70) * 0.8 : 0;
+    // Twin long, thin barrels with flash hiders.
+    for (const by of [-2.2, 2.2]) {
+      ctx.save();
+      ctx.translate(0, by);
+      gun(ctx, a, team, 2 - kick, 14, 1.3, 0, false, false);
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(14.6 - kick, -0.95, 1.8, 1.9);
+      ctx.restore();
+      if (firing && p.sinceShot < 0.08) {
+        ctx.fillStyle = 'rgba(255,225,140,0.95)';
+        ctx.beginPath();
+        ctx.moveTo(16.4 - kick, by - 1.5);
+        ctx.lineTo(19.8 - kick, by);
+        ctx.lineTo(16.4 - kick, by + 1.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // The mount: a gunmetal drum, a shield of the side's colour, the radar plate behind.
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    circle(ctx, 1, 1.3, 5.4);
+    ctx.fill();
+    ctx.fillStyle = litGrad(ctx, a, 6, team.light, team.dark);
+    circle(ctx, 0, 0, 5.4);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.fillStyle = mix(team.main, team.light, 0.3);
+    circle(ctx, -0.2, -0.2, 4.3);
+    ctx.fill();
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-3.2, -2.8, 4.4, 5.6);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(-2.8, -2.4, 3.6, 4.8);
+    facet(ctx, box(1.4, -4.3, 1.5, 8.6), a, 0.4, LB.gunmetal);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-2.8, -0.3, 3.6, 0.6);
+    ctx.save();
+    ctx.translate(-6.4, 0);
+    ctx.rotate(Math.sin(p.t * 1.7) * 0.5);
+    facet(ctx, box(-1, -4.3, 2, 8.6), a, 0.4, LB.gunmetal);
+    ctx.fillStyle = 'rgba(160,220,255,0.55)';
+    ctx.fillRect(-0.3, -3.4, 0.6, 6.8);
+    ctx.restore();
+    ctx.restore();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Heavy armour: the Ace (1), the Bastion (41), the Rotary Cannon (43), the Atomic Tank (61).
+
+const ACE_HULL: Pt[] = [
+  [-12.6, -7.6],
+  [7.6, -7.6],
+  [13.6, -4],
+  [13.6, 4],
+  [7.6, 7.6],
+  [-12.6, 7.6],
+  [-13.8, 6.2],
+  [-13.8, -6.2],
+];
+const ACE_TURRET: Pt[] = [
+  [-9.2, -4.2],
+  [-7.4, -6],
+  [3.6, -6.6],
+  [8.8, -2.6],
+  [8.8, 2.6],
+  [3.6, 6.6],
+  [-7.4, 6],
+  [-9.2, 4.2],
+];
+
+/** The Ace's chevrons: Chillida-heavy forward-pointing bands of the side's colour, gold-edged. */
+function aceChevron(ctx: Ctx, team: Team, x: number, hw: number, d: number) {
+  ctx.fillStyle = team.main;
+  ctx.beginPath();
+  ctx.moveTo(x - d, -hw);
+  ctx.lineTo(x, -hw);
+  ctx.lineTo(x + d * 1.2, 0);
+  ctx.lineTo(x, hw);
+  ctx.lineTo(x - d, hw);
+  ctx.lineTo(x + d * 0.2, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 0.4;
+  ctx.stroke();
+}
+
+function drawAce(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-15, -12, 30, 24, 2.8));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -15, 15, -8.7, 6, p.t, p.moving);
+    track(ctx, a, -15, 15, 8.7, 6, p.t, p.moving);
+    // Skirts over the tracks, graphite with a gold rule.
+    for (const s of [-1, 1]) {
+      facet(ctx, box(-13.4, s < 0 ? -11.6 : 9.6, 24.6, 2), a, 0.4, LB.gunmetal);
+      ctx.fillStyle = GOLD;
+      ctx.fillRect(-12.6, s < 0 ? -10.75 : 10.45, 23, 0.3);
+    }
+    const top = facet(ctx, ACE_HULL, a, 1.3, LB.gunmetal);
+    ctx.save();
+    poly(ctx, top);
+    ctx.clip();
+    aceChevron(ctx, team, -6.8, 7, 3.2);
+    aceChevron(ctx, team, 0.4, 7, 3.2);
+    ctx.restore();
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 0.55;
+    poly(ctx, inset(top, 0.45));
+    ctx.stroke();
+    plate(
+      ctx,
+      [
+        [8, -6.1],
+        [12.3, -3.5],
+        [12.3, 3.5],
+        [8, 6.1],
+      ],
+      a,
+      LB.gunmetal,
+      0.7,
+      0,
+    );
+    numeral(ctx, '1', 10, 0, 2.4, GOLD, Math.PI / 2);
+    // Engine deck: twin grilles and exhausts.
+    grille(ctx, -12.6, -5.4, 4.6, 4.2, 5);
+    grille(ctx, -12.6, 1.2, 4.6, 4.2, 5);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-14.4, -6.8, 1.8, 2);
+    ctx.fillRect(-14.4, 4.8, 1.8, 2);
+    headlamp(ctx, 12.4, -5.4, p.moving);
+    headlamp(ctx, 12.4, 5.4, p.moving);
+    seams(ctx, [[-7.8, -6.2, -7.8, 6.2], [8, -6.1, 8, 6.1]], [-11, -6.6, -7, -6.6, -3, -6.6, 1, -6.6, 5, -6.6, -11, 6.6, -7, 6.6, -3, 6.6, 1, 6.6, 5, 6.6]);
+    hullDamage(ctx, hp, p.t, 27, 15, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const recoil = Math.max(0, 2.8 - p.sinceShot * 12);
+    // Twin long barrels, firing together.
+    for (const off of [-2, 2]) {
+      ctx.save();
+      ctx.translate(0, off);
+      gun(ctx, a, team, 6, 15.6, 2.1, recoil, firing);
+      ctx.restore();
+    }
+    turretShadow(ctx, a, ACE_TURRET, 1.8);
+    const top = facet(ctx, ACE_TURRET, a, 1.25, LB.gunmetal, 0.12);
+    ctx.save();
+    poly(ctx, top);
+    ctx.clip();
+    aceChevron(ctx, team, 0.6, 7, 3);
+    ctx.restore();
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 0.45;
+    poly(ctx, inset(top, 0.4));
+    ctx.stroke();
+    facet(ctx, box(7.4 - recoil * 0.3, -3.6, 2.2, 7.2), a, 0.5, LB.gunmetal);
+    hatch(ctx, a, -5, -2.6, 2, LB.gunmetal.dark);
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 0.45;
+    circle(ctx, -5, -2.6, 2);
+    ctx.stroke();
+    // The gold lauburu on the bustle: the commander's own mark.
+    ctx.fillStyle = GOLD;
+    lauburu(ctx, -5.2, 2.8, 2.4, 0);
+    sight(ctx, 3.6, -4.8, 2, 1.3);
+    // The pennant on a short mast, streaming behind.
+    const flap = Math.sin(p.t * (p.moving ? 14 : 4)) * (p.moving ? 1.2 : 0.5);
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(-8, -4.6);
+    ctx.lineTo(-8, -5.8);
+    ctx.stroke();
+    ctx.fillStyle = team.main;
+    ctx.beginPath();
+    ctx.moveTo(-8, -5.8);
+    ctx.quadraticCurveTo(-11.5, -6.8 + flap, -15.4, -6.2 + flap * 1.4);
+    ctx.lineTo(-8, -3.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    insignia(ctx, team, -1.6, 3.8, 1.2);
+    whip(ctx, p, -8.2, 4.4, 7);
+    ctx.restore();
+  }
+}
+
+const BASTION_HULL: Pt[] = [
+  [-16.4, -10.6],
+  [10.6, -10.6],
+  [17.4, -7],
+  [17.4, 7],
+  [10.6, 10.6],
+  [-16.4, 10.6],
+  [-17.6, 9.2],
+  [-17.6, -9.2],
+];
+const BASTION_TURRET: Pt[] = [
+  [-12.4, -5.4],
+  [-10.4, -8.4],
+  [5.6, -9.2],
+  [10.8, -4.2],
+  [10.8, 4.2],
+  [5.6, 9.2],
+  [-10.4, 8.4],
+  [-12.4, 5.4],
+];
+
+function drawBastion(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-19, -15.6, 39, 31.2, 3), 1.3);
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -18.6, 18.6, -11.8, 7, p.t, p.moving);
+    track(ctx, a, -18.6, 18.6, 11.8, 7, p.t, p.moving);
+    // Side skirts ruled like a frontón's wall: a tick every cuadro, a long one every fourth.
+    for (const s of [-1, 1]) {
+      const y = s < 0 ? -15.6 : 12.8;
+      facet(ctx, box(-17, y, 32, 2.8), a, 0.5, { main: team.dark, dark: '#0f1112', light: team.main });
+      courtLines(ctx, -15.6, 13.6, y + 0.6, 1.6, 12, team.stripe);
+    }
+    facet(ctx, BASTION_HULL, a, 1.6, team, HULL_LIFT);
+    // Applique armour: four bolted plates, each its own faceted body.
+    for (const [px, py, pw, ph] of [
+      [-6, -9.6, 9, 3.2],
+      [-6, 6.4, 9, 3.2],
+      [4.4, -9.6, 6, 3.2],
+      [4.4, 6.4, 6, 3.2],
+    ])
+      facet(ctx, box(px, py, pw, ph), a, 0.6, team, 0.08);
+    plate(
+      ctx,
+      [
+        [11, -9],
+        [16, -6.2],
+        [16, 6.2],
+        [11, 9],
+      ],
+      a,
+      team,
+      0.7,
+      0,
+    );
+    numeral(ctx, '41', 13.4, 0, 3, team.stripe, Math.PI / 2);
+    gunwale(ctx, team, -15.4, 10.2, 5.9, 0.8);
+    // The dozer blade, ink, its face ruled in signal yellow.
+    facet(ctx, box(17.4, -10, 2.2, 20), a, 0.5, LB.gunmetal);
+    ctx.fillStyle = LB.signal;
+    for (let i = 0; i < 4; i++) ctx.fillRect(17.9, -8.6 + i * 5, 1.2, 2.2);
+    // Engine deck: two rosette fans and three grilles, exhaust stacks at the corners.
+    ctx.fillStyle = mix(team.main, team.dark, 0.55);
+    ctx.fillRect(-16.4, -8.2, 6.6, 16.4);
+    rosette(ctx, a, -13.1, -4.1, 2.3, 8);
+    rosette(ctx, a, -13.1, 4.1, 2.3, 8);
+    grille(ctx, -16, -1.1, 5.8, 2.2, 6);
+    ctx.fillStyle = LB.ink;
+    circle(ctx, -16, -9.6, 1.4);
+    ctx.fill();
+    circle(ctx, -16, 9.6, 1.4);
+    ctx.fill();
+    headlamp(ctx, 15.6, -8.6, p.moving, 1.2);
+    headlamp(ctx, 15.6, 8.6, p.moving, 1.2);
+    seams(
+      ctx,
+      [
+        [-9.8, -8.6, -9.8, 8.6],
+        [11, -9, 11, 9],
+      ],
+      [-5.4, -9, 2.4, -9, -5.4, 9, 2.4, 9, 5, -9, 9.8, -9, 5, 9, 9.8, 9],
+    );
+    hullDamage(ctx, hp, p.t, 34, 20, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const recoil = Math.max(0, 3.4 - p.sinceShot * 12);
+    for (const by of [-3, 3]) {
+      ctx.save();
+      ctx.translate(0, by);
+      gun(ctx, a, team, 7, 20.5, 3, recoil, firing);
+      ctx.restore();
+    }
+    turretShadow(ctx, a, BASTION_TURRET, 2);
+    const top = facet(ctx, BASTION_TURRET, a, 1.6, team, TURRET_LIFT);
+    ctx.strokeStyle = team.stripe;
+    alpha(ctx, 0.6);
+    ctx.lineWidth = 0.45;
+    poly(ctx, inset(top, 0.6));
+    ctx.stroke();
+    alpha(ctx, 1);
+    facet(ctx, box(8.4 - recoil * 0.3, -6.6, 3, 13.2), a, 0.7, LB.gunmetal);
+    hatch(ctx, a, -4.6, -3.6, 2.7, mix(team.main, team.dark, 0.35));
+    ctx.fillStyle = mix(team.main, team.dark, 0.4);
+    ctx.fillRect(-1.4, 2.2, 4, 3.4);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(-0.9, 2.7, 3, 2.4);
+    sight(ctx, 2.2, -7.2, 2.4, 1.6);
+    sight(ctx, -2.2, -6.6, 1.6, 1.1);
+    // The side's lauburu on the bustle, and the badge.
+    ctx.fillStyle = team.stripe;
+    lauburu(ctx, -8.4, 0, 3.4, 0);
+    insignia(ctx, team, -4.4, 4.6, 1.6);
+    whip(ctx, p, -10.4, 5.6, 8, 8);
+    whip(ctx, p, -10.4, -5.6, 7, 8);
+    ctx.restore();
+  }
+}
+
+function drawRotaryGun(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-12.4, -10.3, 24.8, 20.6, 2.4));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -12.2, 12.2, -7.8, 5, p.t, p.moving);
+    track(ctx, a, -12.2, 12.2, 7.8, 5, p.t, p.moving);
+    facet(ctx, chamfer(-11.6, -6.6, 23.2, 13.2, 1.4, 3), a, 1.2, team, HULL_LIFT);
+    plate(
+      ctx,
+      [
+        [7.4, -5.4],
+        [10.4, -3.6],
+        [10.4, 3.6],
+        [7.4, 5.4],
+      ],
+      a,
+      team,
+      0.7,
+      0,
+    );
+    numeral(ctx, '43', 8.9, 0, 1.8, team.stripe, Math.PI / 2);
+    gunwale(ctx, team, -8.8, 6.4, 4.95, 0.9);
+    // Ammunition drums either side of the ring, their feed chutes in bone.
+    for (const s of [-1, 1]) {
+      const y = s * 3.4;
+      ctx.fillStyle = LB.ink;
+      rrect(ctx, -9.6, y - 1.9, 6.6, 3.8, 1.6);
+      ctx.fill();
+      ctx.fillStyle = litGrad(ctx, a, 3, LB.chassis.light, LB.chassis.dark);
+      rrect(ctx, -9.2, y - 1.5, 5.8, 3, 1.3);
+      ctx.fill();
+      ctx.fillStyle = LB.bone;
+      ctx.fillRect(-3.4, y - 0.4, 1.6, 0.8);
+    }
+    // A stern band ruled in court lines instead of hazard paint.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-11.8, -5.2, 1.6, 10.4);
+    courtLines(ctx, -11.6, -10.4, -4.8, 9.6, 1, team.stripe);
+    headlamp(ctx, 10.4, -4.8, p.moving, 0.9);
+    headlamp(ctx, 10.4, 4.8, p.moving, 0.9);
+    seams(ctx, [[7.4, -5.4, 7.4, 5.4]], [-8, -5.6, -4, -5.6, 0, -5.6, 4, -5.6, -8, 5.6, -4, 5.6, 0, 5.6, 4, 5.6]);
+    hullDamage(ctx, hp, p.t, 24, 14, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    // The barrel cluster: a clamped bundle, three barrels showing, a muzzle ring at the end.
+    turretShadow(ctx, a, box(3, -2.8, 15.6, 5.6), 1.3);
+    ctx.fillStyle = LB.ink;
+    rrect(ctx, 3, -2.8, 15, 5.6, 1.2);
+    ctx.fill();
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = LB.graphite;
+      ctx.fillRect(4, -2.2 + i * 1.8, 14, 0.9);
+      ctx.fillStyle = LB.graphiteHi;
+      ctx.fillRect(4, -2.2 + i * 1.8, 14, 0.3);
+    }
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(8.6, -3.1, 1.3, 6.2);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(14.2, -3.1, 1.4, 6.2);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(17, -3, 1.7, 6);
+    // The mantlet drum, a disc of the side's colour with the badge on it.
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    circle(ctx, 1, 1.3, 5.6);
+    ctx.fill();
+    ctx.fillStyle = litGrad(ctx, a, 6, team.light, team.dark);
+    circle(ctx, 0, 0, 5.6);
+    ctx.fill();
+    ctx.fillStyle = litGrad(ctx, a, 5, mix(team.main, team.light, 0.3), team.main);
+    circle(ctx, -0.2, -0.2, 4.4);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    circle(ctx, 0, 0, 5.6);
+    ctx.stroke();
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.4;
+    circle(ctx, -0.1, -0.1, 3.7);
+    ctx.stroke();
+    insignia(ctx, team, -1.2, 0, 1.4);
+    sight(ctx, 2, -3.6, 1.6, 1.1);
+    ctx.restore();
+  }
+}
+
+const ATOMIC_HULL: Pt[] = [
+  [-16.6, -10],
+  [11.6, -10],
+  [18.2, -5.2],
+  [18.2, 5.2],
+  [11.6, 10],
+  [-16.6, 10],
+  [-18, 8.4],
+  [-18, -8.4],
+];
+const ATOMIC_TURRET: Pt[] = [
+  [-8.4, -5.4],
+  [-6.6, -7.6],
+  [4.6, -7.6],
+  [9.4, -3.2],
+  [9.4, 3.2],
+  [4.6, 7.6],
+  [-6.6, 7.6],
+  [-8.4, 5.4],
+];
+
+function drawAtomicTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-19, -14.4, 38, 28.8, 3), 1.3);
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -18.4, 18.4, -11.6, 5.4, p.t, p.moving);
+    track(ctx, a, -18.4, 18.4, 11.6, 5.4, p.t, p.moving);
+    // The inner pair of tracks shows past the hull's waist.
+    track(ctx, a, -15.4, 15.4, -6.2, 3.6, p.t, p.moving);
+    track(ctx, a, -15.4, 15.4, 6.2, 3.6, p.t, p.moving);
+    facet(ctx, ATOMIC_HULL, a, 1.6, team, HULL_LIFT);
+    plate(
+      ctx,
+      [
+        [11.8, -8.4],
+        [16.8, -4.6],
+        [16.8, 4.6],
+        [11.8, 8.4],
+      ],
+      a,
+      team,
+      0.7,
+      0,
+    );
+    numeral(ctx, '61', 14.2, 0, 2.6, team.stripe, Math.PI / 2);
+    gunwale(ctx, team, -9, 10.6, 8.6, 0.8);
+    // The reactor housing at the stern: a dark well, radial fins cut like a rosette, a signal ring.
+    ctx.fillStyle = mix(team.main, team.dark, 0.6);
+    ctx.fillRect(-17.2, -8, 9, 16);
+    ctx.fillStyle = LB.ink;
+    circle(ctx, -13, 0, 5.4);
+    ctx.fill();
+    rosette(ctx, a, -13, 0, 4.9, 10);
+    ctx.strokeStyle = LB.signal;
+    ctx.lineWidth = 0.9;
+    circle(ctx, -13, 0, 4.7);
+    ctx.stroke();
+    ctx.fillStyle = '#16341f';
+    circle(ctx, -13, 0, 2);
+    ctx.fill();
+    for (const s of [-1, 1]) grille(ctx, -17, s < 0 ? -7.6 : 5.4, 7.4, 2.2, 7);
+    headlamp(ctx, 16.8, -7, p.moving, 1.1);
+    headlamp(ctx, 16.8, 7, p.moving, 1.1);
+    seams(ctx, [[-8.2, -8.4, -8.2, 8.4], [11.8, -8.4, 11.8, 8.4]], [-6, -9, -2, -9, 2, -9, 6, -9, -6, 9, -2, 9, 2, 9, 6, 9]);
+    hullDamage(ctx, hp, p.t, 36, 22, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const recoil = Math.max(0, 3.2 - p.sinceShot * 9);
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(0, side * 2.9);
+      gun(ctx, a, team, 7, 19.6, 2.3, recoil, p.firing === true);
+      ctx.restore();
+    }
+    turretShadow(ctx, a, ATOMIC_TURRET, 1.9);
+    const top = facet(ctx, ATOMIC_TURRET, a, 1.5, team, TURRET_LIFT);
+    ctx.strokeStyle = team.stripe;
+    alpha(ctx, 0.6);
+    ctx.lineWidth = 0.45;
+    poly(ctx, inset(top, 0.55));
+    ctx.stroke();
+    alpha(ctx, 1);
+    facet(ctx, box(8.6 - recoil * 0.3, -5.4, 2.4, 10.8), a, 0.6, LB.gunmetal);
+    hatch(ctx, a, -3, -3, 2.2, mix(team.main, team.dark, 0.35));
+    sight(ctx, 2.6, -5.8, 2.2, 1.4);
+    ctx.fillStyle = team.stripe;
+    lauburu(ctx, 1.4, 3.4, 3, 0);
+    insignia(ctx, team, -4.6, 3.6, 1.6);
+    ctx.restore();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tier three: the Railgun Tank (51) and the Stealth Tank (53).
+
+const RAIL_HULL: Pt[] = [
+  [-12, -7.4],
+  [8.2, -7.4],
+  [13.2, -4.6],
+  [13.2, 4.6],
+  [8.2, 7.4],
+  [-12, 7.4],
+  [-13.2, 6],
+  [-13.2, -6],
+];
+
+function drawRailTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-14.2, -11.3, 28.4, 22.6, 2.4));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -14.2, 14.2, -8.4, 5.8, p.t, p.moving);
+    track(ctx, a, -14.2, 14.2, 8.4, 5.8, p.t, p.moving);
+    facet(ctx, RAIL_HULL, a, 1.3, team, HULL_LIFT);
+    plate(
+      ctx,
+      [
+        [8.4, -6.1],
+        [12, -4],
+        [12, 4],
+        [8.4, 6.1],
+      ],
+      a,
+      team,
+      0.7,
+      0,
+    );
+    numeral(ctx, '51', 10.2, 0, 2, team.stripe, Math.PI / 2);
+    gunwale(ctx, team, -5.6, 6.6, 5.6, 0.9);
+    // The capacitor bank: a raised block of cells in a disciplined grid, glass-blue.
+    facet(ctx, box(-12.4, -5.6, 7.6, 11.2), a, 0.6, LB.gunmetal);
+    for (let i = 0; i < 4; i++)
+      for (let j = 0; j < 2; j++) {
+        ctx.fillStyle = (i + j) % 2 ? '#3d7f9a' : '#2c5f75';
+        ctx.fillRect(-11.6 + i * 1.7, -4.8 + j * 4.9, 1.3, 4.7);
+        ctx.fillStyle = 'rgba(190,235,255,0.35)';
+        ctx.fillRect(-11.6 + i * 1.7, -4.8 + j * 4.9, 1.3, 0.5);
+      }
+    headlamp(ctx, 12, -5.6, p.moving);
+    headlamp(ctx, 12, 5.6, p.moving);
+    seams(ctx, [[8.4, -6.1, 8.4, 6.1]], [-3, -6.6, 0, -6.6, 3, -6.6, -3, 6.6, 0, 6.6, 3, 6.6]);
+    hullDamage(ctx, hp, p.t, 26, 15, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const recoil = Math.max(0, 3 - p.sinceShot * 10);
+    // Twin rails, longer than any gun on the field; three coils between them (glowing live).
+    turretShadow(ctx, a, box(5 - recoil, -3.8, 21, 7.6), 1.4);
+    for (const side of [-1, 1]) {
+      facet(ctx, box(5 - recoil, side * 2.6 - 1, 21, 2), a, 0.45, LB.gunmetal);
+    }
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(5 - recoil, -1.4, 21, 2.8);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(9 + i * 4.2 - 0.3, -3.8, 2.2, 7.6);
+      ctx.fillStyle = '#2c5f75';
+      ctx.fillRect(9 + i * 4.2, -3.4, 1.6, 6.8);
+    }
+    ctx.fillStyle = team.main;
+    ctx.fillRect(22.2 - recoil, -3.6, 1.4, 7.2);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(24.6 - recoil, -3.8, 1.6, 7.6);
+    const pts: Pt[] = [
+      [-8.4, -3.8],
+      [-6.8, -5.6],
+      [3.6, -6],
+      [7.6, -2.4],
+      [7.6, 2.4],
+      [3.6, 6],
+      [-6.8, 5.6],
+      [-8.4, 3.8],
+    ];
+    turretShadow(ctx, a, pts, 1.6);
+    facet(ctx, pts, a, 1.1, team, TURRET_LIFT);
+    hatch(ctx, a, -2.6, -2.2, 1.8, mix(team.main, team.dark, 0.35));
+    sight(ctx, 2.6, -4.4, 2, 1.4);
+    insignia(ctx, team, -3, 2.8, 1.45);
+    ctx.restore();
+  }
+}
+
+const STEALTH: Tone = { main: '#3c4348', dark: '#14171a', light: '#79838b' };
+
+function drawStealthTank(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-12.6, -9.6, 25, 19.2, 2.4));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -11.6, 11.6, -7.2, 4.8, p.t, p.moving);
+    track(ctx, a, -11.6, 11.6, 7.2, 4.8, p.t, p.moving);
+    // A low faceted hull: the deck split along its ridges into planes each lit by its own lean.
+    const out: Pt[] = [
+      [-11.8, -6.6],
+      [6.8, -6.6],
+      [12.4, -1.8],
+      [12.4, 1.8],
+      [6.8, 6.6],
+      [-11.8, 6.6],
+    ];
+    ctx.fillStyle = STEALTH.main;
+    poly(ctx, out);
+    ctx.fill();
+    const ridge: Pt[] = [
+      [-10.6, 0],
+      [7.4, 0],
+    ];
+    const planes: [Pt[], number, number][] = [
+      [[out[0], out[1], ridge[1], ridge[0]], 0, -1],
+      [[ridge[0], ridge[1], out[4], out[5]], 0, 1],
+      [[out[1], out[2], [12.4, 0], ridge[1]], 0.7, -0.7],
+      [[ridge[1], [12.4, 0], out[3], out[4]], 0.7, 0.7],
+      [[out[5], out[0], ridge[0]], -1, 0],
+    ];
+    for (const [pts, nx, ny] of planes) plate(ctx, pts, a, STEALTH, nx * 0.8, ny * 0.8, false);
+    ctx.strokeStyle = 'rgba(160,175,185,0.22)';
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    ctx.moveTo(-10.6, 0);
+    ctx.lineTo(12.4, 0);
+    ctx.moveTo(6.8, -6.6);
+    ctx.lineTo(7.4, 0);
+    ctx.lineTo(6.8, 6.6);
+    ctx.stroke();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.65;
+    poly(ctx, out);
+    ctx.stroke();
+    // The side's colour only as the gunwale pinstripe, in its own colour, not the stripe's.
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-10.4, -5.9, 15.6, 0.6);
+    ctx.fillRect(-10.4, 5.3, 15.6, 0.6);
+    numeral(ctx, '53', -8.4, 0, 1.5, mix(team.main, STEALTH.main, 0.35), Math.PI / 2);
+    hullDamage(ctx, hp, p.t, 23, 13, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const recoil = Math.max(0, 1.6 - p.sinceShot * 8);
+    // Two rocket pods either side of a flat sensor head.
+    for (const side of [-1, 1]) {
+      const pod = box(-3 - recoil, side * 4.2 - 2, 10, 4);
+      turretShadow(ctx, a, pod, 1.1);
+      facet(ctx, pod, a, 0.5, STEALTH);
+      ctx.fillStyle = LB.ink;
+      for (let i = 0; i < 2; i++) {
+        circle(ctx, 6.2 - recoil, side * 4.2 - 0.9 + i * 1.8, 0.7);
+        ctx.fill();
+      }
+    }
+    const head: Pt[] = [
+      [-5, -3.2],
+      [3.6, -2.6],
+      [5.6, 0],
+      [3.6, 2.6],
+      [-5, 3.2],
+    ];
+    turretShadow(ctx, a, head, 1.2);
+    facet(ctx, head, a, 0.8, STEALTH, 0.1);
+    ctx.fillStyle = '#7fd8ff';
+    ctx.fillRect(2.6, -0.7, 1.6, 1.4);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-4.2, -0.25, 5.6, 0.5);
+    ctx.restore();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Logistics: the Ore Hauler (71), the Supply Truck (73), the Repair Truck (75) and the Forward
+// Base Truck (77). Their working bodies are Fagor enamel; the side's colour is the cab.
+
+function drawHauler(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-14.6, -11, 29.2, 22, 2.4));
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -14.4, 14.4, -8.3, 5.4, p.t, p.moving);
+    track(ctx, a, -14.4, 14.4, 8.3, 5.4, p.t, p.moving);
+    // The ore hopper, white enamel, its ribs ruled like court lines, the load inside.
+    const bed = facet(ctx, chamfer(-14, -7.4, 18, 14.8, 1.4, 0.4), a, 1.2, LB.enamel);
+    ctx.fillStyle = '#3a342c';
+    poly(ctx, inset(bed, 0.5));
+    ctx.fill();
+    courtLines(ctx, -12.4, 2.4, -7.3, 1.2, 8, LB.enamel.dark);
+    courtLines(ctx, -12.4, 2.4, 6.1, 1.2, 8, LB.enamel.dark);
+    if (p.cargo > 0.01) {
+      const n = Math.ceil(clamp01(p.cargo, 0) * 8);
+      for (let i = 0; i < n; i++) {
+        const cx = -10.6 + (i % 4) * 3.6;
+        const cy = -2.7 + Math.floor(i / 4) * 5.4;
+        // Each crystal cut in two planes, lit and shaded.
+        ctx.fillStyle = i % 3 === 0 ? ART.oreGlow : ART.ore;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 2.5);
+        ctx.lineTo(cx + 2.1, cy);
+        ctx.lineTo(cx - 2.1, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = ART.oreDark;
+        ctx.beginPath();
+        ctx.moveTo(cx + 2.1, cy);
+        ctx.lineTo(cx, cy + 2.5);
+        ctx.lineTo(cx - 2.1, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // Hydraulic rams that tip the bed.
+    ctx.fillStyle = LB.steel;
+    ctx.fillRect(1.6, -6.9, 3, 0.9);
+    ctx.fillRect(1.6, 6, 3, 0.9);
+    cab(ctx, a, team, 4.4, 14.4, 7.4);
+    ctx.fillStyle = LB.ink;
+    circle(ctx, 6.4, -5.4, 1.2);
+    ctx.fill();
+    beacon(ctx, p, 6.6, 5.2);
+    insignia(ctx, team, 8.2, 0, 1.7);
+    headlamp(ctx, 13.7, -5.8, p.moving);
+    headlamp(ctx, 13.7, 5.8, p.moving);
+    hullDamage(ctx, hp, p.t, 26, 14, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+}
+
+/** The Supply Truck: six wheels under a closed enamel cargo box banded in the side's colour. */
+function drawSupplyTruck(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  // A single body: its turret layer is empty, so the stamp does not draw a second, unturned copy.
+  if (layer === 'turret') return;
+  const hp = clamp01(p.hp, 1);
+  const a = p.hull;
+  castShadow(ctx, a, chamfer(-14.4, -9, 29, 18, 2));
+  ctx.save();
+  ctx.rotate(a);
+  const bounce = p.moving ? Math.sin(p.t * 24) * 0.3 : 0;
+  ctx.fillStyle = LB.graphiteLo;
+  ctx.fillRect(-12, -7, 23, 14);
+  for (const wx of [-10, -4.4, 8.6]) for (const wy of [-7, 7]) tyre(ctx, a, wx, wy + bounce, 5.2, 3.4, p.t, p.moving);
+  // The cargo box: an enamel volume, a broad band of the side's colour round its middle, and the
+  // roof's panel joints and vents.
+  const boxTop = facet(ctx, chamfer(-14, -7.2, 18.6, 14.4, 0.8, 0.6), a, 1.3, LB.enamel);
+  ctx.fillStyle = team.main;
+  ctx.fillRect(-6.4, boxTop[0][1], 4.4, boxTop[5][1] - boxTop[0][1]);
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(-6.4, boxTop[0][1], 0.45, boxTop[5][1] - boxTop[0][1]);
+  ctx.fillRect(-2.45, boxTop[0][1], 0.45, boxTop[5][1] - boxTop[0][1]);
+  insignia(ctx, team, -4.2, 0, 1.5);
+  ctx.fillStyle = LB.enamel.dark;
+  ctx.fillRect(-12.2, -1.2, 3.6, 2.4);
+  ctx.fillRect(0, -1.2, 2.6, 2.4);
+  numeral(ctx, '73', -10.4, 3.6, 2, LB.enamel.dark);
+  seams(ctx, [[-9, -6, -9, 6], [1, -6, 1, 6]], [-12.8, -6, -12.8, 6, 3.4, -6, 3.4, 6]);
+  cab(ctx, a, team, 5, 14.6, 6.8);
+  ctx.fillStyle = LB.ink;
+  circle(ctx, 6.6, -5, 1.1);
+  ctx.fill();
+  beacon(ctx, p, 6.8, 4.8);
+  headlamp(ctx, 13.9, -5.2, p.moving);
+  headlamp(ctx, 13.9, 5.2, p.moving);
+  hullDamage(ctx, hp, p.t, 26, 14, layer === 'all' ? 'both' : 'static');
+  ctx.restore();
+}
+
+function drawRepairTruck(ctx: Ctx, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  const a = p.hull;
+  castShadow(ctx, a, chamfer(-13.4, -9, 27, 18, 2));
+  ctx.save();
+  ctx.rotate(a);
+  ctx.fillStyle = LB.graphiteLo;
+  ctx.fillRect(-11, -6.6, 20, 13.2);
+  for (const wx of [-8, 7]) for (const wy of [-7.1, 7.1]) tyre(ctx, a, wx, wy, 6.2, 3.6, p.t, p.moving);
+  // The bed: gunmetal, a tool locker in enamel down one side, ruled at the tail.
+  facet(ctx, box(-13, -6.3, 17.2, 12.6), a, 0.9, LB.chassis);
+  facet(ctx, box(-11.8, -5.4, 13.2, 3.2), a, 0.5, LB.enamel);
+  ctx.fillStyle = LB.enamel.dark;
+  for (let i = 0; i < 3; i++) ctx.fillRect(-10.6 + i * 4.3, -4.2, 0.4, 0.8);
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(-13.3, -6.3, 1.2, 12.6);
+  ctx.fillStyle = LB.signal;
+  for (let i = 0; i < 3; i++) ctx.fillRect(-13.1, -5.5 + i * 4.2, 0.8, 2.2);
+  // The crane: a turntable at the back, its signal-yellow boom folded forward, the hook hanging.
+  ctx.fillStyle = LB.ink;
+  circle(ctx, -7.4, 2.1, 2.9);
+  ctx.fill();
+  ctx.fillStyle = litGrad(ctx, a, 3, LB.chassis.light, LB.chassis.dark);
+  circle(ctx, -7.4, 2.1, 2.3);
+  ctx.fill();
+  ctx.save();
+  ctx.translate(-7.4, 2.1);
+  ctx.rotate(-0.08);
+  facet(ctx, box(0, -1.1, 10.2, 2.2), a - 0.08, 0.45, { main: LB.signal, dark: '#7a5a0a', light: '#ffe08a' });
+  ctx.fillStyle = 'rgba(20,20,20,0.45)';
+  for (let i = 0; i < 4; i++) ctx.fillRect(1.6 + i * 2.2, -0.9, 0.35, 1.8);
+  ctx.restore();
+  ctx.fillStyle = LB.ink;
+  circle(ctx, 2.8, 1.3, 0.9);
+  ctx.fill();
+  cab(ctx, a, team, 4.2, 13.6, 6.6);
+  // The mender's cross on an enamel panel on the cab roof.
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(5.1, -2.9, 4.6, 5.8);
+  ctx.fillStyle = LB.enamel.light;
+  ctx.fillRect(5.4, -2.6, 4, 5.2);
+  ctx.fillStyle = LB.mender;
+  ctx.fillRect(6.9, -2, 1, 4);
+  ctx.fillRect(5.4 + 0.6, -0.5, 2.8, 1);
+  beacon(ctx, p, 6, -5, 9);
+  insignia(ctx, team, -3, 2.6, 1.4);
+  headlamp(ctx, 12.9, -5, p.moving);
+  headlamp(ctx, 12.9, 5, p.moving);
+  numeral(ctx, '75', -3.2, -3.8, 1.3, LB.enamel.dark);
+  hullDamage(ctx, hp, p.t, 24, 13, 'static');
+  ctx.restore();
+}
+
+function drawBaseTruck(ctx: Ctx, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  const a = p.hull;
+  castShadow(ctx, a, chamfer(-18, -12.4, 36, 24.8, 2.8), 1.2);
+  ctx.save();
+  ctx.rotate(a);
+  track(ctx, a, -17.4, 17.4, -9.6, 5.6, p.t, p.moving);
+  track(ctx, a, -17.4, 17.4, 9.6, 5.6, p.t, p.moving);
+  facet(ctx, box(-17, -8.4, 34, 16.8), a, 1, LB.chassis);
+  // Outrigger feet folded at the four corners.
+  for (const [x, y] of [
+    [-15.6, -9.8],
+    [-15.6, 7.6],
+    [6.4, -9.8],
+    [6.4, 7.6],
+  ])
+    facet(ctx, box(x, y, 4, 2.2), a, 0.4, LB.gunmetal);
+  // The folded yard module: enamel, its long edges ruled in court lines, the side's roof panel
+  // and the lauburu on it.
+  const mod = facet(ctx, chamfer(-15.2, -7, 21.4, 14, 0.8), a, 1.2, LB.enamel);
+  courtLines(ctx, mod[7][0] + 0.6, mod[2][0] - 0.6, mod[0][1] + 0.1, 1.3, 12, LB.ink);
+  courtLines(ctx, mod[7][0] + 0.6, mod[2][0] - 0.6, mod[5][1] - 1.4, 1.3, 12, LB.ink);
+  facet(ctx, box(-12.4, -3.9, 12.6, 7.8), a, 0.7, team, 0.1);
+  ctx.fillStyle = team.stripe;
+  lauburu(ctx, -6.1, 0, 2.9, 0);
+  // Folded mast along the module, its beacon at the tip.
+  ctx.strokeStyle = LB.ink;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(3.4, -4.8);
+  ctx.lineTo(-12.6, -4.8);
+  ctx.stroke();
+  ctx.strokeStyle = LB.graphiteHi;
+  ctx.lineWidth = 0.35;
+  ctx.stroke();
+  beacon(ctx, p, -13, -4.8, 7);
+  cab(ctx, a, team, 7.8, 17.2, 7.6);
+  insignia(ctx, team, 10.6, 2.8, 1.5);
+  ctx.fillStyle = LB.ink;
+  circle(ctx, 9.6, -5.6, 1.2);
+  ctx.fill();
+  headlamp(ctx, 16.5, -6, p.moving);
+  headlamp(ctx, 16.5, 6, p.moving);
+  numeral(ctx, '77', 2.8, 0, 2, LB.enamel.dark, Math.PI / 2);
+  hullDamage(ctx, hp, p.t, 32, 16, 'static');
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Structures: the Baserri kit (fireline-structures-baserri-design.md).
+//
+// Every structure is architecture seen from straight overhead with the light from the top left,
+// so the roof is the reading surface. A structure stands on a stone plinth (ashlar edge, dressed
+// quoins at the corners) carrying a yard (setts, flags, earth, a court) and one or more roofs.
+// Roofs are drawn as planes: a gable is two planes either side of its ridge, a hip four, a
+// north-light shed a run of teeth, a tower a cone of wedges; each plane is toned by where its slope
+// faces the light, and its material (Roman tile, standing seam, riveted sheet) is ruled across it
+// only at a reading distance that can resolve it. Whatever stands up throws its shadow down and to
+// the right.
+//
+// The livery is the vehicles' (fireline-vehicles-lauburu-design.md), translated: the main roof is
+// the side's colour as one confident field; the ridge cap and the entrance band are the stripe
+// colour (the gunwale and the bow band); the side's badge sits on the roof; terracotta, stone,
+// timber and iron carry the rest. The lauburu is kept for the Command Yard and Battle Command.
+//
+// The static part of each structure is drawn once into a cache (structureSprite) at the screen's
+// resolution and stamped every frame; only what moves is drawn live. Each structure function takes
+// L: ST draws its static part, LV its live part, ST | LV both.
+
+const ST = 1;
+const LV = 2;
+
+/** The Baserri palette: the neutrals every side's architecture shares. */
+const BS = {
+  stone: { main: '#b3a78f', dark: '#6c6250', light: '#ddd4bf' } as Tone,
+  quoin: '#e6ddc8',
+  joint: 'rgba(48,40,30,0.42)',
+  setts: { main: '#8c8578', dark: '#564f45', light: '#b0a796' } as Tone,
+  flags: { main: '#a39b88', dark: '#6b6455', light: '#c9c1ad' } as Tone,
+  earth: { main: '#7a6142', dark: '#4e3c27', light: '#9f8662' } as Tone,
+  tile: { main: '#b5603b', dark: '#6e321c', light: '#e3946a' } as Tone,
+  slate: { main: '#7d878d', dark: '#4a545a', light: '#bcc5ca' } as Tone,
+  render: '#ece5d3',
+  timber: { main: '#5a4130', dark: '#2e2118', light: '#8c6a4c' } as Tone,
+  iron: { main: '#4d5459', dark: '#22272a', light: '#8e979d' } as Tone,
+  copper: { main: '#4f9a86', dark: '#2a5a4d', light: '#9fd3c2' } as Tone,
+  glass: { main: '#6f97a6', dark: '#26414b', light: '#cfe7ef' } as Tone,
+  court: { main: '#5d6a5c', dark: '#3b463b', light: '#7f8c7d' } as Tone,
+  water: '#356a80',
+  waterLight: '#9ccbe0',
+  vine: '#58833a',
+  vineLight: '#93bd5e',
+  glow: '#ffd68a',
+};
+
+/** How squarely a roof plane whose downhill direction is (dx, dy) faces the light, -1..1. */
+function slopeSun(dx: number, dy: number): number {
+  return -(dx + dy) * 0.7071;
+}
+
+/** A roof plane's colour: lit planes toward the tone's light, planes turned away toward its dark. */
+function roofTone(k: Tone, dx: number, dy: number, lift = 0): string {
+  const d = slopeSun(dx, dy) + lift;
+  return d >= 0 ? mix(k.main, k.light, Math.min(1, d) * 0.5) : mix(k.main, k.dark, Math.min(1, -d) * 0.78);
+}
+
+function rectPath(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
+  if (r > 0) rrect(ctx, x, y, w, h, r);
+  else {
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+  }
+}
+
+/** The shadow a roof or wall of height d throws on what lies below, down and to the right. */
+function eaveShadow(ctx: Ctx, x: number, y: number, w: number, h: number, d: number, r = 0) {
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  rectPath(ctx, x + d * 0.75 - 0.7, y + d - 0.7, w + 1.8, h + 1.8, r);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.24)';
+  rectPath(ctx, x + d * 0.75, y + d, w, h, r);
+  ctx.fill();
+}
+
+/** A round thing's shadow (a tower, a kiln, a stack): a capsule from its foot out along the light. */
+function roundShadow(ctx: Ctx, cx: number, cy: number, r: number, d: number) {
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  circle(ctx, cx + d * 0.75, cy + d, r + 0.8);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, -Math.PI * 0.2, Math.PI * 0.7);
+  ctx.arc(cx + d * 0.75, cy + d, r, Math.PI * 0.7, Math.PI * 1.8);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** A run of parallel lines in one path: vertical lines across x, or horizontal lines across y. */
+function ruled(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, pitch: number, vertical: boolean, colour: string, width: number, offset = 0) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  if (vertical)
+    for (let x = x0 + offset; x < x1; x += pitch) {
+      ctx.moveTo(x, y0);
+      ctx.lineTo(x, y1);
+    }
+  else
+    for (let y = y0 + offset; y < y1; y += pitch) {
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+    }
+  ctx.stroke();
+}
+
+type RoofMat = 'tile' | 'seam' | 'sheet' | 'slate' | 'plain';
+
+/**
+ * The material of a roof plane, ruled over (x0, y0)-(x1, y1), already clipped to the plane. `down`
+ * is the way water runs: 'v' north or south (Roman tile channels run down the slope, so they are
+ * vertical lines), 'h' east or west.
+ */
+function roofTexture(ctx: Ctx, mat: RoofMat, x0: number, y0: number, x1: number, y1: number, down: 'v' | 'h', k: Tone) {
+  const l = lod(ctx);
+  if (l < 1.25 || mat === 'plain') return;
+  const vert = down === 'v';
+  if (mat === 'tile') {
+    // Canal tile: caps every 2.4 units running down the slope, each lit along one edge with the
+    // pan's shadow beside it; close up, the courses where each tile laps the next, and the odd
+    // tile a shade off its neighbours, as a real roof weathers.
+    ruled(ctx, x0, y0, x1, y1, 2.4, vert, 'rgba(255,236,214,0.2)', 0.7, 0.5);
+    ruled(ctx, x0, y0, x1, y1, 2.4, vert, 'rgba(18,8,4,0.34)', 0.5, 1.45);
+    if (l >= FINE) {
+      ctx.strokeStyle = 'rgba(18,8,4,0.22)';
+      ctx.lineWidth = 0.3;
+      ctx.beginPath();
+      let row = 0;
+      if (vert)
+        for (let y = y0 + 1.2; y < y1; y += 3.2, row++)
+          for (let x = x0 + 0.5 + (row % 2) * 1.2; x < x1; x += 2.4) {
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + 1.2, y);
+          }
+      else
+        for (let x = x0 + 1.2; x < x1; x += 3.2, row++)
+          for (let y = y0 + 0.5 + (row % 2) * 1.2; y < y1; y += 2.4) {
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y + 1.2);
+          }
+      ctx.stroke();
+      tileMottle(ctx, x0, y0, x1, y1, vert);
+    }
+  } else if (mat === 'seam') {
+    // Standing seam sheet: a raised seam every 3 units, its lit edge beside it.
+    ruled(ctx, x0, y0, x1, y1, 3, vert, mix(k.main, k.dark, 0.5), 0.42, 1.5);
+    if (l >= FINE) ruled(ctx, x0, y0, x1, y1, 3, vert, mix(k.main, k.light, 0.45), 0.25, 1.95);
+  } else if (mat === 'sheet') {
+    // Riveted sheet: plate joints across the slope and along it; rivet rows close up.
+    ruled(ctx, x0, y0, x1, y1, 6, !vert, mix(k.main, k.dark, 0.42), 0.4, 3);
+    ruled(ctx, x0, y0, x1, y1, 8, vert, mix(k.main, k.dark, 0.28), 0.3, 4);
+    if (l >= FINE) {
+      ctx.fillStyle = mix(k.main, k.dark, 0.6);
+      ctx.beginPath();
+      if (vert) for (let y = y0 + 3; y < y1; y += 6) for (let x = x0 + 1; x < x1; x += 1.6) ctx.rect(x - 0.18, y - 0.95, 0.36, 0.36);
+      else for (let x = x0 + 3; x < x1; x += 6) for (let y = y0 + 1; y < y1; y += 1.6) ctx.rect(x - 0.95, y - 0.18, 0.36, 0.36);
+      ctx.fill();
+    }
+  } else {
+    // Slate: small courses across the slope.
+    ruled(ctx, x0, y0, x1, y1, 1.8, !vert, 'rgba(10,12,14,0.3)', 0.3, 0.9);
+  }
+}
+
+/** The odd tile a shade lighter or darker than its neighbours, from a hash of where it lies. */
+function tileMottle(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, vert: boolean) {
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.fillStyle = pass ? 'rgba(10,4,2,0.12)' : 'rgba(255,240,220,0.1)';
+    ctx.beginPath();
+    for (let u = vert ? x0 : y0; u < (vert ? x1 : y1); u += 2.4)
+      for (let v = vert ? y0 : x0; v < (vert ? y1 : x1); v += 3.2) {
+        if (hash(Math.round(u * 13.1) * 31 + Math.round(v * 7.3) + pass * 977) > 0.16) continue;
+        if (vert) ctx.rect(u + 0.5, v, 1.6, 3.2);
+        else ctx.rect(v, u + 0.5, 3.2, 1.6);
+      }
+    ctx.fill();
+  }
+}
+
+/** A roof plane: a polygon filled with its tone, its material ruled over it, clipped to it. */
+function roofPlane(ctx: Ctx, pts: readonly Pt[], k: Tone, mat: RoofMat, dx: number, dy: number, lift = 0) {
+  ctx.fillStyle = roofTone(k, dx, dy, lift);
+  poly(ctx, pts);
+  ctx.fill();
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [px, py] of pts) {
+    x0 = Math.min(x0, px);
+    y0 = Math.min(y0, py);
+    x1 = Math.max(x1, px);
+    y1 = Math.max(y1, py);
+  }
+  // Weathering down the slope: a touch of light at the ridge, darker toward the eaves.
+  const g = ctx.createLinearGradient(dx < 0 ? x1 : dx > 0 ? x0 : 0, dy < 0 ? y1 : dy > 0 ? y0 : 0, dx < 0 ? x0 : dx > 0 ? x1 : 0, dy < 0 ? y0 : dy > 0 ? y1 : 0);
+  g.addColorStop(0, 'rgba(255,250,240,0.08)');
+  g.addColorStop(0.6, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,0,0.14)');
+  ctx.fillStyle = g;
+  poly(ctx, pts);
+  ctx.fill();
+  if (mat === 'plain' || lod(ctx) < 1.25) return;
+  ctx.save();
+  poly(ctx, pts);
+  ctx.clip();
+  roofTexture(ctx, mat, x0, y0, x1, y1, dy !== 0 ? 'v' : 'h', k);
+  ctx.restore();
+}
+
+/**
+ * A dormer: a little gable standing out of a roof plane toward `face`, glazed at its outer end
+ * (glowing while the structure has power).
+ */
+function dormer(ctx: Ctx, x: number, y: number, w: number, h: number, face: 'n' | 'e' | 's' | 'w', k: Tone, ridge: string, lit: boolean) {
+  const across = face === 'e' || face === 'w';
+  gable(ctx, x, y, w, h, across ? 'x' : 'y', 0.5, k, 'tile', ridge, 1.6);
+  ctx.fillStyle = LB.ink;
+  if (face === 'e') ctx.fillRect(x + w - 0.4, y + 1, 1.4, h - 2);
+  else if (face === 'w') ctx.fillRect(x - 1, y + 1, 1.4, h - 2);
+  else if (face === 's') ctx.fillRect(x + 1, y + h - 0.4, w - 2, 1.4);
+  else ctx.fillRect(x + 1, y - 1, w - 2, 1.4);
+  ctx.fillStyle = lit ? BS.glow : BS.glass.dark;
+  if (face === 'e') ctx.fillRect(x + w - 0.1, y + 1.5, 0.8, h - 3);
+  else if (face === 'w') ctx.fillRect(x - 0.7, y + 1.5, 0.8, h - 3);
+  else if (face === 's') ctx.fillRect(x + 1.5, y + h - 0.1, w - 3, 0.8);
+  else ctx.fillRect(x + 1.5, y - 0.7, w - 3, 0.8);
+}
+
+/** A tree seen from above: a shadow on the ground, clustered canopy lit from the top left. */
+function tree(ctx: Ctx, cx: number, cy: number, r: number, seed: number) {
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(cx + r * 0.55, cy + r * 0.75, r * 0.95, r * 0.85, 0, 0, TAU);
+  ctx.fill();
+  const n = 6;
+  const blobs: [number, number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU + hash(seed + i) * 0.8;
+    const d = r * (0.38 + hash(seed + i + 9) * 0.18);
+    blobs.push([cx + Math.cos(a) * d, cy + Math.sin(a) * d, r * (0.5 + hash(seed + i + 17) * 0.12)]);
+  }
+  blobs.push([cx, cy, r * 0.55]);
+  ctx.fillStyle = ART.treeDark;
+  ctx.beginPath();
+  for (const [x, y, rr] of blobs) {
+    ctx.moveTo(x + rr, y);
+    ctx.arc(x, y, rr, 0, TAU);
+  }
+  ctx.fill();
+  ctx.fillStyle = ART.tree;
+  ctx.beginPath();
+  for (const [x, y, rr] of blobs) {
+    ctx.moveTo(x - rr * 0.12 + rr * 0.8, y - rr * 0.14);
+    ctx.arc(x - rr * 0.12, y - rr * 0.14, rr * 0.8, 0, TAU);
+  }
+  ctx.fill();
+  ctx.fillStyle = ART.treeLight;
+  ctx.beginPath();
+  for (const [x, y, rr] of blobs) {
+    ctx.moveTo(x - rr * 0.3 + rr * 0.42, y - rr * 0.34);
+    ctx.arc(x - rr * 0.3, y - rr * 0.34, rr * 0.42, 0, TAU);
+  }
+  ctx.fill();
+}
+
+/**
+ * The round ends of the canal tiles along an eave, one dark mouth under every cap: along x at y
+ * (horizontal) or along y at x.
+ */
+function tileEnds(ctx: Ctx, a: number, at: number, b: number, horizontal: boolean) {
+  if (lod(ctx) < 1.25) return;
+  ctx.fillStyle = 'rgba(20,8,4,0.6)';
+  ctx.beginPath();
+  for (let u = a + 0.9; u < b - 0.5; u += 2.4) {
+    if (horizontal) ctx.rect(u - 0.45, at - 0.45, 0.9, 0.9);
+    else ctx.rect(at - 0.45, u - 0.45, 0.9, 0.9);
+  }
+  ctx.fill();
+}
+
+/** A ridge or hip line in the given colour, edged in ink so it holds on any field. */
+function ridgeLine(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, colour: string, w = 1.8) {
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = 'rgba(14,12,10,0.6)';
+  ctx.lineWidth = w + 0.7;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = w;
+  ctx.stroke();
+}
+
+/**
+ * The livery trim round a roof in the side's colour: an ink line and the stripe just inside the
+ * eaves, so a side's roof parts from terracotta, slate and its neighbours by its frame as well as
+ * its colour. Drawn wherever a roof carries the side's ridge.
+ */
+function liveryTrim(ctx: Ctx, x: number, y: number, w: number, h: number, stripe: string, r = 0) {
+  ctx.lineJoin = 'miter';
+  ctx.strokeStyle = 'rgba(14,12,10,0.75)';
+  ctx.lineWidth = 1.5;
+  if (r) {
+    rrect(ctx, x + 1.3, y + 1.3, w - 2.6, h - 2.6, r);
+    ctx.stroke();
+    ctx.strokeStyle = stripe;
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+    return;
+  }
+  ctx.strokeRect(x + 1.3, y + 1.3, w - 2.6, h - 2.6);
+  ctx.strokeStyle = stripe;
+  ctx.lineWidth = 0.75;
+  ctx.strokeRect(x + 1.3, y + 1.3, w - 2.6, h - 2.6);
+}
+
+/** The keyline round a roof, as the vehicles carry round every body. */
+function roofOutline(ctx: Ctx, x: number, y: number, w: number, h: number) {
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = lod(ctx) >= FINE ? 0.7 : 0.9;
+  ctx.strokeRect(x, y, w, h);
+}
+
+/**
+ * A gable roof over (x, y, w, h): two planes either side of the ridge. axis 'x' runs the ridge east
+ * to west at y + h * r; 'y' runs it north to south at x + w * r. An r other than 0.5 is the
+ * baserri's asymmetric gable. `ridge` is the cap's colour, or null. Returns the ridge's position.
+ */
+function gable(ctx: Ctx, x: number, y: number, w: number, h: number, axis: 'x' | 'y', r: number, k: Tone, mat: RoofMat, ridge: string | null, shadow = 4): number {
+  if (shadow > 0) eaveShadow(ctx, x, y, w, h, shadow);
+  if (axis === 'x') {
+    const ry = y + h * r;
+    roofPlane(ctx, box(x, y, w, ry - y), k, mat, 0, -1);
+    roofPlane(ctx, box(x, ry, w, y + h - ry), k, mat, 0, 1);
+    if (mat === 'tile') {
+      tileEnds(ctx, x, y + 0.5, x + w, true);
+      tileEnds(ctx, x, y + h - 0.5, x + w, true);
+    }
+    // Barge boards along the gable ends.
+    ctx.fillStyle = mix(k.main, k.dark, 0.55);
+    ctx.fillRect(x, y, 0.9, h);
+    ctx.fillRect(x + w - 0.9, y, 0.9, h);
+    if (ridge) {
+      liveryTrim(ctx, x, y, w, h, ridge);
+      ridgeLine(ctx, x + 0.5, ry, x + w - 0.5, ry, ridge);
+    }
+    roofOutline(ctx, x, y, w, h);
+    return ry;
+  }
+  const rx = x + w * r;
+  roofPlane(ctx, box(x, y, rx - x, h), k, mat, -1, 0);
+  roofPlane(ctx, box(rx, y, x + w - rx, h), k, mat, 1, 0);
+  if (mat === 'tile') {
+    tileEnds(ctx, x + 0.5, y, y + h, false);
+    tileEnds(ctx, x + w - 0.5, y, y + h, false);
+  }
+  ctx.fillStyle = mix(k.main, k.dark, 0.55);
+  ctx.fillRect(x, y, w, 0.9);
+  ctx.fillRect(x, y + h - 0.9, w, 0.9);
+  if (ridge) {
+    liveryTrim(ctx, x, y, w, h, ridge);
+    ridgeLine(ctx, rx, y + 0.5, rx, y + h - 0.5, ridge);
+  }
+  roofOutline(ctx, x, y, w, h);
+  return rx;
+}
+
+/** A hip roof: four planes rising to a ridge along the long axis (a pyramid on a square). */
+function hip(ctx: Ctx, x: number, y: number, w: number, h: number, k: Tone, mat: RoofMat, ridge: string | null, shadow = 4) {
+  if (shadow > 0) eaveShadow(ctx, x, y, w, h, shadow);
+  const x1 = x + w;
+  const y1 = y + h;
+  const along = w >= h;
+  const a: Pt = along ? [x + h / 2, y + h / 2] : [x + w / 2, y + w / 2];
+  const b: Pt = along ? [x1 - h / 2, y + h / 2] : [x + w / 2, y1 - w / 2];
+  if (along) {
+    roofPlane(ctx, [[x, y], [x1, y], b, a], k, mat, 0, -1);
+    roofPlane(ctx, [a, b, [x1, y1], [x, y1]], k, mat, 0, 1);
+    roofPlane(ctx, [[x, y], a, [x, y1]], k, mat, -1, 0);
+    roofPlane(ctx, [[x1, y], [x1, y1], b], k, mat, 1, 0);
+  } else {
+    roofPlane(ctx, [[x, y], a, b, [x, y1]], k, mat, -1, 0);
+    roofPlane(ctx, [[x1, y], [x1, y1], b, a], k, mat, 1, 0);
+    roofPlane(ctx, [[x, y], [x1, y], a], k, mat, 0, -1);
+    roofPlane(ctx, [[x, y1], b, [x1, y1]], k, mat, 0, 1);
+  }
+  if (ridge) {
+    liveryTrim(ctx, x, y, w, h, ridge);
+    const hw = 1.2;
+    ridgeLine(ctx, x + 0.4, y + 0.4, a[0], a[1], ridge, hw);
+    ridgeLine(ctx, x + 0.4, y1 - 0.4, along ? a[0] : b[0], along ? a[1] : b[1], ridge, hw);
+    ridgeLine(ctx, x1 - 0.4, y + 0.4, along ? b[0] : a[0], along ? b[1] : a[1], ridge, hw);
+    ridgeLine(ctx, x1 - 0.4, y1 - 0.4, b[0], b[1], ridge, hw);
+    if (a[0] !== b[0] || a[1] !== b[1]) ridgeLine(ctx, a[0], a[1], b[0], b[1], ridge);
+  }
+  roofOutline(ctx, x, y, w, h);
+}
+
+/** A lean-to: one plane falling toward `fall`, its high edge flashed against a wall. */
+function leanTo(ctx: Ctx, x: number, y: number, w: number, h: number, fall: 'n' | 'e' | 's' | 'w', k: Tone, mat: RoofMat, shadow = 3) {
+  if (shadow > 0) eaveShadow(ctx, x, y, w, h, shadow);
+  const d = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] }[fall];
+  roofPlane(ctx, box(x, y, w, h), k, mat, d[0], d[1]);
+  ctx.fillStyle = 'rgba(20,16,12,0.55)';
+  if (fall === 's') ctx.fillRect(x, y, w, 0.9);
+  else if (fall === 'n') ctx.fillRect(x, y + h - 0.9, w, 0.9);
+  else if (fall === 'e') ctx.fillRect(x, y, 0.9, h);
+  else ctx.fillRect(x + w - 0.9, y, 0.9, h);
+  roofOutline(ctx, x, y, w, h);
+}
+
+/**
+ * A north-light shed roof: n teeth down y, each a glazed strip facing north and a painted slope
+ * falling south to the valley gutter. The Euskalduna and Altos Hornos sheds.
+ */
+function sawtooth(ctx: Ctx, x: number, y: number, w: number, h: number, n: number, k: Tone, shadow = 5, trim: string | null = null) {
+  if (shadow > 0) eaveShadow(ctx, x, y, w, h, shadow);
+  const bandH = h / n;
+  const l = lod(ctx);
+  for (let i = 0; i < n; i++) {
+    const y0 = y + i * bandH;
+    const g = bandH * 0.3;
+    const grad = ctx.createLinearGradient(0, y0 + g, 0, y0 + bandH);
+    grad.addColorStop(0, mix(k.main, k.light, 0.3));
+    grad.addColorStop(1, mix(k.main, k.dark, 0.3));
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y0 + g, w, bandH - g);
+    if (l >= 1.25) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y0 + g, w, bandH - g);
+      ctx.clip();
+      roofTexture(ctx, 'seam', x, y0 + g, x + w, y0 + bandH, 'v', k);
+      ctx.restore();
+    }
+    // The glazing, sky-bright, with its mullions.
+    ctx.fillStyle = BS.glass.main;
+    ctx.fillRect(x, y0, w, g);
+    ctx.fillStyle = 'rgba(220,240,248,0.5)';
+    ctx.fillRect(x, y0, w, g * 0.4);
+    if (l >= 1.25) ruled(ctx, x, y0, x + w, y0 + g, l >= FINE ? 2 : 4, true, 'rgba(18,30,36,0.5)', 0.3, 1);
+    ctx.fillStyle = mix(k.main, k.light, 0.65);
+    ctx.fillRect(x, y0 + g, w, 0.45);
+    ctx.fillStyle = 'rgba(14,12,10,0.6)';
+    ctx.fillRect(x, y0 + bandH - 0.6, w, 0.6);
+  }
+  if (trim) liveryTrim(ctx, x, y, w, h, trim);
+  roofOutline(ctx, x, y, w, h);
+}
+
+/** A barrel vault along x (or y): lit on its north (or west) flank, its material ruled across. */
+function vault(ctx: Ctx, x: number, y: number, w: number, h: number, axis: 'x' | 'y', k: Tone, mat: RoofMat, shadow = 5, trim: string | null = null) {
+  if (shadow > 0) eaveShadow(ctx, x, y, w, h, shadow, 2);
+  const grad = axis === 'x' ? ctx.createLinearGradient(0, y, 0, y + h) : ctx.createLinearGradient(x, 0, x + w, 0);
+  grad.addColorStop(0, mix(k.main, k.light, 0.1));
+  grad.addColorStop(0.28, mix(k.main, k.light, 0.5));
+  grad.addColorStop(0.55, k.main);
+  grad.addColorStop(1, mix(k.main, k.dark, 0.6));
+  ctx.fillStyle = grad;
+  rrect(ctx, x, y, w, h, 2);
+  ctx.fill();
+  ctx.save();
+  rrect(ctx, x, y, w, h, 2);
+  ctx.clip();
+  roofTexture(ctx, mat, x, y, x + w, y + h, axis === 'x' ? 'v' : 'h', k);
+  ctx.restore();
+  if (trim) liveryTrim(ctx, x, y, w, h, trim, 1.5);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.9;
+  rrect(ctx, x, y, w, h, 2);
+  ctx.stroke();
+}
+
+/** A conical roof of n wedges (a tower, a kiln hood), each toned by the way it falls. */
+function cone(ctx: Ctx, cx: number, cy: number, r: number, k: Tone, n = 16, finial: string | null = null, channels = true) {
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * TAU;
+    const a1 = ((i + 1) / n) * TAU;
+    const am = (a0 + a1) / 2;
+    ctx.fillStyle = roofTone(k, Math.cos(am), Math.sin(am));
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, a0, a1 + 0.02);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (channels && lod(ctx) >= 1.25) {
+    ctx.strokeStyle = 'rgba(20,10,6,0.26)';
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    const m = Math.max(12, Math.round(r * 2.4));
+    for (let i = 0; i < m; i++) {
+      const a = (i / m) * TAU;
+      ctx.moveTo(cx + Math.cos(a) * r * 0.25, cy + Math.sin(a) * r * 0.25);
+      ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.9;
+  circle(ctx, cx, cy, r);
+  ctx.stroke();
+  if (finial) {
+    ctx.fillStyle = LB.ink;
+    circle(ctx, cx, cy, 1.4);
+    ctx.fill();
+    ctx.fillStyle = finial;
+    circle(ctx, cx, cy, 0.9);
+    ctx.fill();
+  }
+}
+
+/** A dome lit from the top left: a radial body and its ribs. */
+function dome(ctx: Ctx, cx: number, cy: number, r: number, k: Tone, ribs = 8) {
+  const g = ctx.createRadialGradient(cx - r * 0.38, cy - r * 0.42, r * 0.08, cx, cy, r);
+  g.addColorStop(0, mix(k.main, k.light, 0.75));
+  g.addColorStop(0.55, k.main);
+  g.addColorStop(1, mix(k.main, k.dark, 0.65));
+  ctx.fillStyle = g;
+  circle(ctx, cx, cy, r);
+  ctx.fill();
+  if (lod(ctx) >= 1.25 && ribs > 0) {
+    ctx.strokeStyle = mix(k.main, k.dark, 0.45);
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    for (let i = 0; i < ribs; i++) {
+      const a = (i / ribs) * TAU;
+      ctx.moveTo(cx + Math.cos(a) * r * 0.2, cy + Math.sin(a) * r * 0.2);
+      ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.9;
+  circle(ctx, cx, cy, r);
+  ctx.stroke();
+}
+
+/**
+ * The stone plinth a structure stands on: dressed ashlar round its edge in alternate long and short
+ * blocks, quoins at the corners, lit on its top and left lips.
+ */
+function plinth(ctx: Ctx, x: number, y: number, w: number, h: number, k: Tone = BS.stone, edge = 2.6) {
+  ctx.fillStyle = k.main;
+  ctx.fillRect(x, y, w, h);
+  if (lod(ctx) >= 1.25) {
+    ctx.strokeStyle = BS.joint;
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    for (const [x0, y0, len, horiz] of [
+      [x, y, w, true],
+      [x, y + h - edge, w, true],
+      [x, y, h, false],
+      [x + w - edge, y, h, false],
+    ] as [number, number, number, boolean][]) {
+      let s = 6.5;
+      let i = 0;
+      while (s < len - 5) {
+        if (horiz) {
+          ctx.moveTo(x0 + s, y0);
+          ctx.lineTo(x0 + s, y0 + edge);
+        } else {
+          ctx.moveTo(x0, y0 + s);
+          ctx.lineTo(x0 + edge, y0 + s);
+        }
+        s += i++ % 2 ? 4.2 : 6.4;
+      }
+    }
+    ctx.rect(x + edge, y + edge, w - edge * 2, h - edge * 2);
+    ctx.stroke();
+  }
+  // Quoins: the corner stones, long one way then the other.
+  ctx.fillStyle = BS.quoin;
+  for (const [qx, qy] of [
+    [x, y],
+    [x + w, y],
+    [x, y + h],
+    [x + w, y + h],
+  ]) {
+    const sx = qx === x ? 1 : -1;
+    const sy = qy === y ? 1 : -1;
+    ctx.fillRect(sx > 0 ? qx : qx - 6, sy > 0 ? qy : qy - edge, 6, edge);
+    ctx.fillRect(sx > 0 ? qx : qx - edge, sy > 0 ? qy : qy - 4.5, edge, 4.5);
+  }
+  ctx.fillStyle = 'rgba(255,250,235,0.35)';
+  ctx.fillRect(x, y, w, 0.6);
+  ctx.fillRect(x, y, 0.6, h);
+  ctx.fillStyle = 'rgba(20,16,10,0.4)';
+  ctx.fillRect(x, y + h - 0.7, w, 0.7);
+  ctx.fillRect(x + w - 0.7, y, 0.7, h);
+  ctx.strokeStyle = 'rgba(14,12,10,0.7)';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(x, y, w, h);
+}
+
+type Paving = 'setts' | 'flags' | 'earth' | 'court';
+
+/** A yard's paving inside (x, y, w, h): setts in staggered courses, big flags, earth, or a court. */
+function yard(ctx: Ctx, x: number, y: number, w: number, h: number, kind: Paving) {
+  const k = kind === 'setts' ? BS.setts : kind === 'flags' ? BS.flags : kind === 'earth' ? BS.earth : BS.court;
+  const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
+  g.addColorStop(0, mix(k.main, k.light, 0.22));
+  g.addColorStop(1, mix(k.main, k.dark, 0.22));
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  const l = lod(ctx);
+  if (l < 1.25 || kind === 'court') return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  if (kind === 'setts') {
+    const s = 2;
+    ctx.strokeStyle = 'rgba(20,18,14,0.28)';
+    ctx.lineWidth = 0.3;
+    ctx.beginPath();
+    for (let j = 0, yy = y; yy < y + h; yy += s, j++) {
+      ctx.moveTo(x, yy);
+      ctx.lineTo(x + w, yy);
+      for (let xx = x + (j % 2) * 1.25; xx < x + w; xx += 2.5) {
+        ctx.moveTo(xx, yy);
+        ctx.lineTo(xx, yy + s);
+      }
+    }
+    ctx.stroke();
+  } else if (kind === 'flags') {
+    ctx.strokeStyle = 'rgba(30,26,20,0.3)';
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    let row = 0;
+    for (let yy = y; yy < y + h; yy += 5.5, row++) {
+      ctx.moveTo(x, yy);
+      ctx.lineTo(x + w, yy);
+      let xx = x + hash(row * 7 + 3) * 5;
+      let i = 0;
+      while (xx < x + w) {
+        ctx.moveTo(xx, yy);
+        ctx.lineTo(xx, yy + 5.5);
+        xx += 5 + hash(row * 31 + i++) * 4;
+      }
+    }
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = 'rgba(30,20,10,0.2)';
+    ctx.beginPath();
+    for (let i = 0; i < (w * h) / 20; i++) ctx.rect(x + hash(i * 3 + 1) * w, y + hash(i * 5 + 2) * h, 0.9, 0.6);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** A square stone chimney: its long shadow, a lit and a shaded face, the dark flue. */
+function chimney(ctx: Ctx, x: number, y: number, s: number, k: Tone = BS.stone, height = 7) {
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  ctx.moveTo(x + s, y);
+  ctx.lineTo(x + s + height * 0.75, y + height);
+  ctx.lineTo(x + s + height * 0.75, y + s + height);
+  ctx.lineTo(x + height * 0.75, y + s + height);
+  ctx.lineTo(x, y + s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = k.main;
+  ctx.fillRect(x, y, s, s);
+  ctx.fillStyle = k.light;
+  ctx.fillRect(x, y, s, s * 0.22);
+  ctx.fillRect(x, y, s * 0.22, s);
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x + s * 0.3, y + s * 0.3, s * 0.42, s * 0.42);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.6;
+  ctx.strokeRect(x, y, s, s);
+}
+
+/** A round stack (brick or iron): its shadow, a lit rim and the dark flue. */
+function roundStack(ctx: Ctx, cx: number, cy: number, r: number, k: Tone, height = 10) {
+  roundShadow(ctx, cx, cy, r, height);
+  const g = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.4, 0.2, cx, cy, r);
+  g.addColorStop(0, k.light);
+  g.addColorStop(1, k.dark);
+  ctx.fillStyle = g;
+  circle(ctx, cx, cy, r);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.6;
+  ctx.stroke();
+  ctx.fillStyle = LB.ink;
+  circle(ctx, cx, cy, r * 0.56);
+  ctx.fill();
+}
+
+/** A skylight, glowing warm while the structure has power. */
+function skylight(ctx: Ctx, x: number, y: number, w: number, h: number, lit: boolean) {
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x - 0.4, y - 0.4, w + 0.8, h + 0.8);
+  ctx.fillStyle = lit ? BS.glow : BS.glass.dark;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = lit ? 'rgba(255,250,225,0.75)' : 'rgba(160,200,215,0.35)';
+  ctx.fillRect(x, y, w, Math.min(h, w) * 0.3);
+  if (lod(ctx) >= FINE && w > 2.5) {
+    ctx.fillStyle = 'rgba(20,16,10,0.6)';
+    ctx.fillRect(x + w / 2 - 0.15, y, 0.3, h);
+  }
+}
+
+/** A crate, seen from above: lid planks, a lit edge, its shadow. */
+function crate(ctx: Ctx, x: number, y: number, s: number, tone: string) {
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(x + 1.2, y + 1.5, s, s);
+  ctx.fillStyle = tone;
+  ctx.fillRect(x, y, s, s);
+  ctx.fillStyle = 'rgba(255,245,225,0.25)';
+  ctx.fillRect(x, y, s, 0.6);
+  ctx.fillRect(x, y, 0.6, s);
+  ctx.strokeStyle = 'rgba(20,14,8,0.6)';
+  ctx.lineWidth = 0.4;
+  ctx.strokeRect(x, y, s, s);
+  if (lod(ctx) >= 1.25) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + s / 3);
+    ctx.lineTo(x + s, y + s / 3);
+    ctx.moveTo(x, y + (2 * s) / 3);
+    ctx.lineTo(x + s, y + (2 * s) / 3);
+    ctx.stroke();
+  }
+}
+
+/** The side's badge on a roof, with a little shadow under it so it sits proud of the field. */
+function roofBadge(ctx: Ctx, team: Team, x: number, y: number, s: number) {
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  markPath(ctx, team.mark, x + 0.5, y + 0.7, s + 0.6);
+  ctx.fill();
+  insignia(ctx, team, x, y, s);
+}
+
+/** The lauburu roundel of the Command Yard and Battle Command: the side's dark, ringed in its stripe. */
+function lauburuRoundel(ctx: Ctx, team: Team, x: number, y: number, r: number) {
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  circle(ctx, x + 0.6, y + 0.8, r + 0.9);
+  ctx.fill();
+  ctx.fillStyle = LB.ink;
+  circle(ctx, x, y, r + 0.6);
+  ctx.fill();
+  ctx.fillStyle = team.stripe;
+  circle(ctx, x, y, r);
+  ctx.fill();
+  ctx.fillStyle = team.dark;
+  circle(ctx, x, y, r * 0.84);
+  ctx.fill();
+  ctx.fillStyle = team.stripe;
+  lauburu(ctx, x, y, r * 0.74, 0.3);
+}
+
+/**
+ * The lauburu laid across a roof plane: ink first for its keyline and shadow, then the stripe.
+ * Reserved, like the roundel, to the HQ and Battle Command.
+ */
+function roofLauburu(ctx: Ctx, team: Team, x: number, y: number, r: number) {
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  lauburu(ctx, x + 0.8, y + 1, r + 0.4, 0.3);
+  ctx.fillStyle = LB.ink;
+  lauburu(ctx, x, y, r + 1.1, 0.3);
+  ctx.fillStyle = team.stripe;
+  lauburu(ctx, x, y, r, 0.3);
+}
+
+/** A band of the stripe colour across an entrance (the bow band), edged in ink. */
+function band(ctx: Ctx, team: Team, x: number, y: number, w: number, h: number) {
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x - 0.35, y - 0.35, w + 0.7, h + 0.7);
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(x, y, w, h);
+}
+
+/** A lattice mast seen from above: four legs, cross bracing, its long shadow. */
+function lattice(ctx: Ctx, x: number, y: number, s: number, height = 14) {
+  ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+  ctx.lineWidth = s * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(x + s / 2, y + s / 2);
+  ctx.lineTo(x + s / 2 + height * 0.75, y + s / 2 + height);
+  ctx.stroke();
+  ctx.strokeStyle = LB.graphite;
+  ctx.lineWidth = 0.7;
+  ctx.strokeRect(x, y, s, s);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + s, y + s);
+  ctx.moveTo(x + s, y);
+  ctx.lineTo(x, y + s);
+  ctx.stroke();
+}
+
+/** A fence of posts and a rail along a line. */
+function fence(ctx: Ctx, pts: readonly Pt[], colour: string = LB.graphite) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+  ctx.fillStyle = LB.ink;
+  ctx.beginPath();
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i];
+    const [bx, by] = pts[i + 1];
+    const n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 4));
+    for (let k = 0; k <= n; k++) ctx.rect(ax + ((bx - ax) * k) / n - 0.45, ay + ((by - ay) * k) / n - 0.45, 0.9, 0.9);
+  }
+  ctx.fill();
+}
+
+/** Rails, two steel lines on timber sleepers, from (x0, y0) to (x1, y1). */
+function rails(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, gauge = 4) {
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+  const ux = (x1 - x0) / len;
+  const uy = (y1 - y0) / len;
+  const px = -uy * gauge * 0.5;
+  const py = ux * gauge * 0.5;
+  if (lod(ctx) >= 1.25) {
+    ctx.strokeStyle = 'rgba(60,44,30,0.55)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let s = 1; s < len; s += 2.2) {
+      ctx.moveTo(x0 + ux * s - px * 1.4, y0 + uy * s - py * 1.4);
+      ctx.lineTo(x0 + ux * s + px * 1.4, y0 + uy * s + py * 1.4);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#b9bec1';
+  ctx.lineWidth = 0.55;
+  ctx.beginPath();
+  ctx.moveTo(x0 - px, y0 - py);
+  ctx.lineTo(x1 - px, y1 - py);
+  ctx.moveTo(x0 + px, y0 + py);
+  ctx.lineTo(x1 + px, y1 + py);
+  ctx.stroke();
+}
+
+/** Frontón court lines across a floor: lines every cuadro (pitch), every fourth one long and bolder. */
+function cuadros(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, pitch: number, vertical: boolean, colour: string) {
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  let i = 0;
+  if (vertical)
+    for (let x = x0; x <= x1 + 0.01; x += pitch, i++) {
+      const long = i % 4 === 0;
+      ctx.rect(x - (long ? 0.35 : 0.22), long ? y0 : y0 + (y1 - y0) * 0.15, long ? 0.7 : 0.44, long ? y1 - y0 : (y1 - y0) * 0.7);
+    }
+  else
+    for (let y = y0; y <= y1 + 0.01; y += pitch, i++) {
+      const long = i % 4 === 0;
+      ctx.rect(long ? x0 : x0 + (x1 - x0) * 0.15, y - (long ? 0.35 : 0.22), long ? x1 - x0 : (x1 - x0) * 0.7, long ? 0.7 : 0.44);
+    }
+  ctx.fill();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The structure cache: the static part of each structure, drawn once at the screen's resolution.
+
+const STRUCTURE_BUDGET = 16_000_000;
+const structureSprites = new Map<string, HTMLCanvasElement>();
+let structurePixels = 0;
+/** How far a structure's drawing may reach outside its footprint (eaves, shadows) on each side. */
+const SPAD = 10;
+/** Set false to draw every structure from paths every frame, for comparison. */
+let structureCache = true;
+export function setStructureCache(on: boolean): void {
+  structureCache = on;
+}
+
+function structureSprite(ctx: Ctx, key: string, w: number, h: number, draw: (g: Ctx) => void) {
+  const m = ctx.getTransform();
+  const res = Math.max(1, Math.min(4, Math.ceil(Math.hypot(m.a, m.b) * 2) / 2));
+  const k = `${key}@${res}`;
+  let c = structureSprites.get(k);
+  if (c) {
+    // Most recently used goes to the back, so the budget evicts what has not been seen for longest.
+    structureSprites.delete(k);
+    structureSprites.set(k, c);
+  } else {
+    const cw = Math.ceil((w + SPAD * 2) * res);
+    const ch = Math.ceil((h + SPAD * 2) * res);
+    while (structurePixels + cw * ch > STRUCTURE_BUDGET && structureSprites.size) {
+      const [oldKey, old] = structureSprites.entries().next().value as [string, HTMLCanvasElement];
+      structureSprites.delete(oldKey);
+      structurePixels -= old.width * old.height;
+    }
+    c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const g = c.getContext('2d')!;
+    g.scale(res, res);
+    g.translate(SPAD, SPAD);
+    const outer = baseAlpha;
+    baseAlpha = 1;
+    draw(g);
+    baseAlpha = outer;
+    structureSprites.set(k, c);
+    structurePixels += cw * ch;
+  }
+  ctx.drawImage(c, -SPAD, -SPAD, c.width / res, c.height / res);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Command Yard, the War Factory, the Generator, the Refinery, the Barracks.
+
+/**
+ * The Command Yard: the great baserri. A broad asymmetric gable in the side's colour over most of
+ * the plot, its ridge running north to south and the lauburu roundel on its long east slope, a
+ * terracotta lean-to on the east, a stone chimney, a lattice mast, and a yard of setts where a
+ * slewing crane stacks crates.
+ */
+function drawHq(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    // Crane rails and the crane's turntable in the south-east yard.
+    ctx.fillStyle = 'rgba(30,26,20,0.35)';
+    circle(ctx, 72, 76, 7);
+    ctx.fill();
+    // The slate lean-to against the house's east wall.
+    leanTo(ctx, 60, 9, 27, 28, 'e', BS.slate, 'slate', 3);
+    // The house.
+    const rx = gable(ctx, 7, 6, 53, 62, 'y', 0.42, team, 'tile', team.stripe, 5);
+    // The entrance band across the south gable, and the porch's stone threshold below it.
+    band(ctx, team, 7.4, 63.2, 52.2, 1.6);
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(22, 68.6, 16, 2.4);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(22, 71, 16, 0.7);
+    // Dormers on the lit west slope, glowing while the yard has power.
+    for (const dy of [14, 33, 50]) dormer(ctx, 7.6, dy, 9, 6.4, 'w', team, team.stripe, on);
+    // The lauburu, large and confident across the east plane in the stripe colour.
+    roofLauburu(ctx, team, rx + 15.4, 30, 13);
+    roofBadge(ctx, team, rx + 15.4, 55, 3.4);
+    chimney(ctx, rx + 3, 40, 5, BS.stone, 6);
+    chimney(ctx, 70, 15, 4.4, BS.stone, 5);
+    // The mast in the north-east corner, its stays to the ground.
+    ctx.strokeStyle = 'rgba(20,22,24,0.45)';
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    ctx.moveTo(83.5, 48.5);
+    ctx.lineTo(76, 42);
+    ctx.moveTo(83.5, 48.5);
+    ctx.lineTo(91, 42);
+    ctx.moveTo(83.5, 48.5);
+    ctx.lineTo(83.5, 58);
+    ctx.stroke();
+    lattice(ctx, 81, 46, 5, 18);
+    // Crates stacked by the crane, and a pallet of timber.
+    crate(ctx, 82, 64, 6, '#8d7146');
+    crate(ctx, 82, 71, 6, '#7c6340');
+    crate(ctx, 76, 84, 6, '#8d7146');
+    ctx.fillStyle = BS.timber.light;
+    ctx.fillRect(40, 78, 14, 7);
+    ruled(ctx, 40, 78, 54, 85, 1.4, false, 'rgba(30,20,12,0.5)', 0.35, 1.4);
+    ctx.strokeStyle = 'rgba(20,14,8,0.6)';
+    ctx.lineWidth = 0.4;
+    ctx.strokeRect(40, 78, 14, 7);
+    // The oak by the door, as every baserri keeps one.
+    tree(ctx, 16, 80, 8.5, 5);
+  }
+  if (L & LV) {
+    puffs(ctx, 7 + 53 * 0.42 + 5.5, 42, p.t, on ? 0.5 : 0.2);
+    lamp(ctx, 83.5, 48.5, on, '#ff4a3a', p.t, 4, true);
+    // The crane: a lattice boom in the signal colour slewing slowly over the yard, hook on its cable.
+    ctx.save();
+    ctx.translate(72, 76);
+    ctx.rotate(Math.sin(p.t * 0.4) * 0.7 - 2.3);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(2, 2.5, 26, 3.2);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(0, -1.4, 26, 2.8);
+    ctx.strokeStyle = 'rgba(60,40,6,0.85)';
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    for (let i = 0; i < 26; i += 2.6) {
+      ctx.moveTo(i, -1.4);
+      ctx.lineTo(i + 2.6, 1.4);
+    }
+    ctx.stroke();
+    ctx.strokeRect(0, -1.4, 26, 2.8);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(-7, -2.6, 5, 5.2);
+    ctx.fillStyle = BS.iron.dark;
+    rrect(ctx, -3.6, -3.6, 7.2, 7.2, 1.4);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-2.6, -2.6, 5.2, 5.2);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(23, -0.4, 1.6, 4);
+    ctx.restore();
+  }
+}
+
+/**
+ * The War Factory: a riveted steel shed under a north-light saw-tooth roof in the side's colour,
+ * the Euskalduna way; a stripe along its south eave over the bay door, rails running out across an
+ * apron of setts, a gantry crane on its own rails, and a round brick stack.
+ */
+function drawFactory(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const work = !!p.working;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    rails(ctx, 40, 66, 40, h - 3);
+    rails(ctx, 56, 66, 56, h - 3);
+    // The gantry's own rails along the apron.
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(6, 70, w - 12, 1.2);
+    ctx.fillRect(6, h - 7, w - 12, 1.2);
+    sawtooth(ctx, 6, 6, w - 12, 56, 5, team, 5, team.stripe);
+    // Riveted gable fascias.
+    for (const fx of [6, w - 8]) {
+      ctx.fillStyle = BS.iron.main;
+      ctx.fillRect(fx, 6, 2, 56);
+      if (lod(ctx) >= FINE) {
+        ctx.fillStyle = BS.iron.light;
+        for (let y = 8; y < 61; y += 2.4) ctx.fillRect(fx + 0.8, y, 0.4, 0.4);
+      }
+    }
+    roofOutline(ctx, 6, 6, w - 12, 56);
+    // The eaves stripe and the bay door's canopy with the badge over it.
+    band(ctx, team, 6.2, 60.4, w - 12.4, 1.4);
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(28, 62, 40, 4.6);
+    ctx.fillStyle = mix(team.main, team.dark, 0.4);
+    ctx.fillRect(28, 62, 40, 1.6);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(28, 62, 40, 4.6);
+    roofBadge(ctx, team, 17, 52.5, 3.8);
+    numeral(ctx, '20', 79, 52.5, 4.2, team.stripe);
+    // Roof ventilators on the teeth.
+    rosette(ctx, 0, 30, 30.5, 2.6, 8);
+    rosette(ctx, 0, 66, 30.5, 2.6, 8);
+    roundStack(ctx, 85, 82, 4.4, { main: '#9a4a2c', dark: '#5a2614', light: '#cf7a52' }, 14);
+  }
+  if (L & LV) {
+    if (work) {
+      // Light spilling from the open bay onto the apron.
+      const g = ctx.createRadialGradient(48, 67, 2, 48, 70, 26);
+      g.addColorStop(0, `rgba(255,190,100,${on ? 0.6 : 0.32})`);
+      g.addColorStop(1, 'rgba(255,160,70,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(22, 66, 52, 24);
+      ctx.fillStyle = `rgba(255,214,150,${on ? 0.95 : 0.5})`;
+      ctx.fillRect(30, 66.6, 36, 1.4);
+    } else {
+      ctx.fillStyle = BS.iron.main;
+      ctx.fillRect(30, 66.6, 36, 1.4);
+    }
+    puffs(ctx, 85, 80, p.t, work ? 0.95 : on ? 0.3 : 0.1);
+    // The gantry: legs on both rails, a yellow bridge between them, its trolley running.
+    const gx = work ? 14 + (0.5 + 0.5 * Math.sin(p.t * 0.9)) * (w - 30) : 14;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(gx + 2.2, 72, 3, h - 79);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(gx, 68.5, 3, h - 74.5);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(gx - 1, 68.5, 5, 2.6);
+    ctx.fillRect(gx - 1, h - 8.6, 5, 2.6);
+    const ty = work ? 78 + Math.sin(p.t * 1.7) * 5 : 76;
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(gx - 1.5, ty - 2.2, 6, 4.4);
+    ctx.fillStyle = work && on ? '#ffb43a' : LB.graphiteHi;
+    ctx.fillRect(gx + 0.6, ty - 0.5, 1.8, 1);
+    lamp(ctx, 25, 64.5, on, '#ffb43a', p.t, work ? 9 : 2, work);
+    lamp(ctx, 71, 64.5, on, '#ffb43a', p.t + 0.5, work ? 9 : 2, work);
+  }
+}
+
+/**
+ * The Generator: a ferrería. A stone-lined mill race down its west side turns an undershot wheel;
+ * the turbine hall beside it wears a hip roof in the side's colour with a glowing ridge lantern,
+ * and the transformer yard below carries two transformers on porcelain insulators.
+ */
+function drawPower(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 17, 4.6, w - 21.6, h - 9.2, 'flags');
+    // The mill race: dressed copings either side of the water.
+    ctx.fillStyle = BS.water;
+    ctx.fillRect(6, 2, 8, h - 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(6, 2, 8, 1.6);
+    ctx.fillRect(6, 2, 1.4, h - 4);
+    for (const cx of [4, 14]) {
+      ctx.fillStyle = BS.stone.light;
+      ctx.fillRect(cx, 2, 2, h - 4);
+      if (lod(ctx) >= 1.25) ruled(ctx, cx, 2, cx + 2, h - 2, 4.4, false, BS.joint, 0.35, 2);
+    }
+    // The penstock from the race into the hall.
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(14, 30, 6, 3);
+    ctx.fillStyle = BS.iron.light;
+    ctx.fillRect(14, 30, 6, 0.8);
+    // The turbine hall.
+    hip(ctx, 19, 5, 41, 33, team, 'seam', team.stripe, 5);
+    // The ridge lantern: glazing along the ridge.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(34.6, 19.6, 10.8, 3.8);
+    ctx.fillStyle = on ? BS.glow : BS.glass.dark;
+    ctx.fillRect(35.2, 20.2, 9.6, 2.6);
+    roofBadge(ctx, team, 27, 30, 3.2);
+    // The transformer yard: a fence, two transformers on plinths, the bus bars between them.
+    fence(ctx, [[20, 42], [60, 42], [60, 60], [20, 60], [20, 42]]);
+    for (const tx of [24, 42]) {
+      eaveShadow(ctx, tx, 46, 13, 10, 2.5);
+      facet(ctx, box(tx, 46, 13, 10), 0, 1, BS.iron);
+      grille(ctx, tx + 2, 48, 9, 2.2, 6);
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = LB.ink;
+        circle(ctx, tx + 2.8 + i * 3.7, 53.3, 1.45);
+        ctx.fill();
+        ctx.fillStyle = LB.bone;
+        circle(ctx, tx + 2.8 + i * 3.7, 53.3, 1.05);
+        ctx.fill();
+      }
+    }
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(26.8, 53.3);
+    ctx.lineTo(26.8, 44);
+    ctx.lineTo(51.8, 44);
+    ctx.lineTo(51.8, 53.3);
+    ctx.moveTo(38, 44);
+    ctx.lineTo(38, 38);
+    ctx.stroke();
+  }
+  if (L & LV) {
+    // The race running: ripples carried south.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(6, 2, 8, h - 4);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(190,228,240,0.5)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    const flow = frac(p.t * (on ? 0.9 : 0.25)) * 7;
+    for (let y = -7 + flow; y < h; y += 7) {
+      ctx.moveTo(7.5, y);
+      ctx.quadraticCurveTo(10, y + 1.8, 12.5, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+    // The wheel: a timber drum, its paddles turning in the race.
+    const turn = frac(p.t * (on ? 0.7 : 0.15));
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(7, 18, 8, 20);
+    ctx.fillStyle = BS.timber.dark;
+    ctx.fillRect(5.4, 16, 9.2, 20);
+    ctx.fillStyle = BS.timber.main;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const y = 16 + frac(turn + i / 6) * 20;
+      const k = Math.sin(frac(turn + i / 6) * Math.PI);
+      ctx.rect(5.4, y - 0.8 * k, 9.2, 1.6 * k + 0.2);
+    }
+    ctx.fill();
+    ctx.fillStyle = BS.timber.light;
+    ctx.fillRect(5.4, 16, 9.2, 0.6);
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(14.6, 25, 4.4, 2);
+    ctx.fillStyle = 'rgba(220,240,250,0.55)';
+    ctx.fillRect(6, 36, 8, 1 + frac(p.t * 3) * 0.6);
+    // The arc across the insulators, now and then.
+    if (on && frac(p.t * 1.7) < 0.12) {
+      ctx.strokeStyle = 'rgba(200,236,255,0.95)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(26.8, 53.3);
+      ctx.lineTo(28.6, 51.6);
+      ctx.lineTo(30.5, 53.3);
+      ctx.lineTo(32.4, 51.8);
+      ctx.lineTo(34.2, 53.3);
+      ctx.stroke();
+    }
+    const glow = on ? 0.35 + 0.25 * Math.sin(p.t * 3) : 0;
+    if (glow > 0) {
+      ctx.fillStyle = `rgba(255,200,110,${glow})`;
+      ctx.fillRect(33.6, 18.6, 12.8, 5.8);
+    }
+    lamp(ctx, 57, 8, on, '#ffb43a', p.t, 5, true);
+  }
+}
+
+/**
+ * The Refinery: an ore-roasting works after the Bilbao calcining kilns. A charging shed in the
+ * side's colour, a great round stone kiln banded in iron with the ore glowing in its mouth, a brick
+ * stack, a conveyor down to the dock and the dock arm that swings out to unload.
+ */
+function drawRefinery(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const work = !!p.working;
+  const kx = 76;
+  const ky = 25;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    // The conveyor's bed down to the dock.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(41, 36, 14, h - 36);
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(40, 36, 1.6, h - 36);
+    ctx.fillRect(54.4, 36, 1.6, h - 36);
+    // The kiln: a stone drum, iron bands, a firebrick mouth.
+    roundShadow(ctx, kx, ky, 15.5, 7);
+    const g = ctx.createRadialGradient(kx - 6, ky - 6, 2, kx, ky, 16);
+    g.addColorStop(0, BS.stone.light);
+    g.addColorStop(1, BS.stone.dark);
+    ctx.fillStyle = g;
+    circle(ctx, kx, ky, 15.5);
+    ctx.fill();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * TAU + (i % 2) * 0.1;
+        ctx.moveTo(kx + Math.cos(a) * 11.5, ky + Math.sin(a) * 11.5);
+        ctx.lineTo(kx + Math.cos(a) * 15.5, ky + Math.sin(a) * 15.5);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 1.1;
+    circle(ctx, kx, ky, 13.4);
+    ctx.stroke();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    circle(ctx, kx, ky, 15.5);
+    ctx.stroke();
+    ctx.fillStyle = BS.tile.dark;
+    circle(ctx, kx, ky, 9.6);
+    ctx.fill();
+    ctx.fillStyle = '#2a1a12';
+    circle(ctx, kx, ky, 6.8);
+    ctx.fill();
+    // The charging gallery across the mouth, and the ladder up the kiln's east side.
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(kx - 15, ky - 1.2, 9, 2.4);
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(kx + 15.8, ky - 7);
+    ctx.lineTo(kx + 15.8, ky + 7);
+    ctx.moveTo(kx + 17.6, ky - 7);
+    ctx.lineTo(kx + 17.6, ky + 7);
+    for (let j = ky - 6; j < ky + 7; j += 2) {
+      ctx.moveTo(kx + 15.8, j);
+      ctx.lineTo(kx + 17.6, j);
+    }
+    ctx.stroke();
+    // The charging shed.
+    const ry = gable(ctx, 6, 6, 50, 30, 'x', 0.5, team, 'seam', team.stripe, 5);
+    for (let i = 0; i < 4; i++) skylight(ctx, 12 + i * 11, 10, 5, 3.4, on);
+    roofBadge(ctx, team, 13, ry + 7.5, 3.4);
+    band(ctx, team, 40, 34.6, 16, 1.4);
+    roundStack(ctx, 62, 11, 3.6, { main: '#9a4a2c', dark: '#5a2614', light: '#cf7a52' }, 14);
+    // The chute mouth at the dock, ruled in the signal colour.
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(39, h - 7, 18, 5);
+    cuadros(ctx, 40, h - 6.2, 56, h - 3, 2, true, LB.signal);
+  }
+  if (L & LV) {
+    // Rollers running while it unloads, ore riding down the belt.
+    const belt = work ? frac(p.t * 1.6) * 4 : 0;
+    ctx.fillStyle = BS.iron.main;
+    ctx.beginPath();
+    for (let j = 37 + belt; j < h - 7; j += 4) ctx.rect(42, j, 12, 1.1);
+    ctx.fill();
+    if (work) {
+      for (let k = 0; k < 3; k++) {
+        const oy = 37 + frac(p.t * 0.4 + k / 3) * (h - 46);
+        ctx.fillStyle = k % 2 ? ART.ore : ART.oreGlow;
+        ctx.beginPath();
+        ctx.moveTo(48, oy - 2);
+        ctx.lineTo(50, oy);
+        ctx.lineTo(48, oy + 2);
+        ctx.lineTo(46, oy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // The ore glowing in the kiln's mouth.
+    alpha(ctx, (work ? 0.85 : on ? 0.6 : 0.35) + 0.15 * Math.sin(p.t * (work ? 6 : 2)));
+    const mg = ctx.createRadialGradient(kx - 1, ky - 1, 0, kx, ky, 6.8);
+    mg.addColorStop(0, ART.oreGlow);
+    mg.addColorStop(0.5, '#ffae3c');
+    mg.addColorStop(1, 'rgba(160,60,20,0.2)');
+    ctx.fillStyle = mg;
+    circle(ctx, kx, ky, 6.8);
+    ctx.fill();
+    alpha(ctx, 1);
+    puffs(ctx, 62, 9, p.t, work ? 0.9 : on ? 0.35 : 0.15);
+    puffs(ctx, kx + 2, ky - 4, p.t + 1.3, work ? 0.45 : 0.12, '205,196,180');
+    lamp(ctx, 66, 40, on, work ? '#ffb43a' : '#7dff8a', p.t, 6, work);
+    // The dock arm: a lattice boom in the signal colour from the shed out over the pad.
+    ctx.save();
+    ctx.translate(30, 44);
+    const reach = work ? 0.95 + 0.06 * Math.sin(p.t * 3) : 0.28;
+    ctx.rotate(reach);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(2, 2, 30, 4);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(0, -1.8, 30, 3.6);
+    ctx.strokeStyle = 'rgba(60,40,6,0.85)';
+    ctx.lineWidth = 0.45;
+    ctx.beginPath();
+    for (let i = 0; i < 30; i += 3) {
+      ctx.moveTo(i, -1.8);
+      ctx.lineTo(i + 3, 1.8);
+    }
+    ctx.stroke();
+    ctx.strokeRect(0, -1.8, 30, 3.6);
+    ctx.fillStyle = BS.iron.main;
+    rrect(ctx, 26, -4, 8, 8, 1.5);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    if (work) {
+      ctx.fillStyle = ART.oreGlow;
+      alpha(ctx, 0.5 + 0.5 * Math.sin(p.t * 9));
+      circle(ctx, 30, 0, 1.6);
+      ctx.fill();
+      alpha(ctx, 1);
+    }
+    ctx.fillStyle = BS.iron.dark;
+    circle(ctx, 0, 0, 4);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    circle(ctx, 0, 0, 2.2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+/**
+ * The Barracks: a baserri turned to the army. The house under a tiled gable in the side's colour,
+ * its timber balcony (the solana) under the south eave, and before it a frontón: the court with
+ * its stone front wall and the cuadros ruled across the floor.
+ */
+function drawBarracks(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const work = !!p.working;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, 31, 'flags');
+    // The court.
+    yard(ctx, 4.6, 35, w - 9.2, h - 39.6, 'court');
+    cuadros(ctx, 13, 37.5, w - 6, h - 6.5, 4.4, true, 'rgba(240,232,212,0.8)');
+    ctx.fillStyle = 'rgba(240,232,212,0.8)';
+    ctx.fillRect(10, h - 7.2, w - 16, 0.6);
+    // The front wall (frontis) on the west and the left wall along the north, in dressed stone.
+    eaveShadow(ctx, 4.6, 35, 5, h - 39.6, 4);
+    eaveShadow(ctx, 4.6, 35, w - 9.2, 2.4, 2.5);
+    for (const [x, y, ww, hh] of [
+      [4.6, 35, 5, h - 39.6],
+      [4.6, 35, w - 9.2, 2.4],
+    ]) {
+      ctx.fillStyle = BS.stone.light;
+      ctx.fillRect(x, y, ww, hh);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(x, y + hh - 0.6, ww, 0.6);
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.6;
+      ctx.strokeRect(x, y, ww, hh);
+    }
+    if (lod(ctx) >= 1.25) ruled(ctx, 4.6, 39, 9.6, h - 5, 4.4, false, BS.joint, 0.35);
+    // The house, its balcony and door.
+    const ry = gable(ctx, 5, 4, w - 10, 26, 'x', 0.42, team, 'tile', team.stripe, 4);
+    ctx.fillStyle = BS.timber.dark;
+    ctx.fillRect(14, 30, 36, 3);
+    ctx.fillStyle = mix(team.main, team.dark, 0.35);
+    ctx.fillRect(14, 30, 36, 1.1);
+    if (lod(ctx) >= 1.25) ruled(ctx, 15, 31.1, 49.5, 33, 1.5, true, 'rgba(240,232,212,0.6)', 0.3);
+    roofBadge(ctx, team, w - 15, ry + 6.4, 3.4);
+    chimney(ctx, 12, 7.5, 4.2, BS.stone, 5);
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(27, 33.2, 10, 1.8);
+  }
+  if (L & LV) {
+    if (work) {
+      // The door stands open on a lit hall while it trains someone.
+      const g = ctx.createRadialGradient(32, 34, 0, 32, 36, 13);
+      g.addColorStop(0, `rgba(255,214,140,${on ? 0.8 : 0.4})`);
+      g.addColorStop(1, 'rgba(255,200,110,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(19, 33, 26, 14);
+    }
+    lamp(ctx, 52, 39, on, '#ffd27a', p.t, work ? 8 : 1.5, false);
+    // The flag on its pole at the court's corner, streaming west.
+    const px = w - 8;
+    const py = h - 9;
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + 6, py + 8);
+    ctx.stroke();
+    const wave = Math.sin(p.t * 5) * 1.2;
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.moveTo(px + 3, py + 4);
+    ctx.quadraticCurveTo(px - 2, py + 5 + wave, px - 7, py + 4);
+    ctx.lineTo(px - 7, py + 9);
+    ctx.quadraticCurveTo(px - 2, py + 10 + wave, px + 3, py + 9);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    ctx.beginPath();
+    ctx.moveTo(px, py - 2.5);
+    ctx.quadraticCurveTo(px - 5, py - 1.5 + wave, px - 10, py - 2.5);
+    ctx.lineTo(px - 10, py + 2.5);
+    ctx.quadraticCurveTo(px - 5, py + 3.5 + wave, px, py + 2.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(px - 10, py - 0.5 + wave * 0.5, 10, 1);
+    ctx.fillStyle = LB.ink;
+    circle(ctx, px, py, 1);
+    ctx.fill();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Emplacements: the Gun Turret, the Rocket Turret, the Flak Cannon (and the Fortress' great gun).
+
+/** The stone emplacement under a one-tile gun: an octagon of dressed ashlar sloped like a bastion, and the race. */
+function emplacement(ctx: Ctx, cx: number, cy: number, r: number) {
+  const oct: Pt[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU + Math.PI / 8;
+    oct.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  poly(ctx, oct.map(([x, y]) => [x + 3, y + 4] as Pt));
+  ctx.fill();
+  const top = facet(ctx, oct, 0, r * 0.2, BS.stone);
+  if (lod(ctx) >= 1.25) {
+    // Joints across the sloped faces: the ashlar courses.
+    ctx.strokeStyle = BS.joint;
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + Math.PI / 4;
+      ctx.moveTo(cx + Math.cos(a) * r * 0.78, cy + Math.sin(a) * r * 0.78);
+      ctx.lineTo(cx + Math.cos(a) * r * 0.97, cy + Math.sin(a) * r * 0.97);
+    }
+    ctx.stroke();
+  }
+  // Quoin blocks at the corners of the top course.
+  ctx.fillStyle = BS.quoin;
+  for (let i = 0; i < 8; i += 2) ctx.fillRect(top[i][0] - 1, top[i][1] - 1, 2, 2);
+  ctx.fillStyle = LB.ink;
+  circle(ctx, cx, cy, r * 0.62);
+  ctx.fill();
+  ctx.strokeStyle = BS.iron.main;
+  ctx.lineWidth = 0.9;
+  circle(ctx, cx, cy, r * 0.56);
+  ctx.stroke();
+}
+
+const GUN_HEAD: Pt[] = [
+  [-7.6, -3.6],
+  [-5.6, -6],
+  [2.4, -6.2],
+  [6.4, -3],
+  [6.4, 3],
+  [2.4, 6.2],
+  [-5.6, 6],
+  [-7.6, 3.6],
+];
+
+function drawTurret(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) emplacement(ctx, cx, cy, 14.5);
+  if (L & LV) {
+    const a = p.turret;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(a);
+    const recoil = Math.max(0, 3 - p.sinceShot * 14);
+    gun(ctx, a, team, 4, 15, 3.2, recoil, p.sinceShot < 0.15);
+    turretShadow(ctx, a, GUN_HEAD);
+    const top = facet(ctx, GUN_HEAD, a, 1.3, team, TURRET_LIFT);
+    ctx.strokeStyle = team.stripe;
+    alpha(ctx, 0.6);
+    ctx.lineWidth = 0.45;
+    poly(ctx, inset(top, 0.6));
+    ctx.stroke();
+    alpha(ctx, 1);
+    facet(ctx, box(5.4 - recoil * 0.3, -2.6, 2.4, 5.2), a, 0.6, LB.gunmetal);
+    hatch(ctx, a, -3, -2, 2, mix(team.main, team.dark, 0.35));
+    sight(ctx, 1.6, -4.6, 2.2, 1.5);
+    insignia(ctx, team, -2.8, 2.6, 1.7);
+    ctx.restore();
+    lamp(ctx, cx + 10.5, cy + 10.5, !p.lowPower, '#ff4a3a', p.t, 4, true);
+  }
+}
+
+/**
+ * A Sandbag Wall tile, built as a harbour mole is: big dressed coping stones laid across the wall,
+ * a course of the side's colour painted down its crown, running toward each neighbouring wall of
+ * the same side (pose.joins, N 1 E 2 S 4 W 8). Damage knocks copings askew, then breaches it.
+ */
+function drawWall(ctx: Ctx, team: Team, p: BuildingPose, L = ST | LV) {
+  if (!(L & ST)) return;
+  const j = p.joins ?? 0;
+  const n = (j & 1) !== 0;
+  const e = (j & 2) !== 0;
+  const so = (j & 4) !== 0;
+  const wv = (j & 8) !== 0;
+  const hp = clamp01(p.hp, 1);
+  const T = TILE;
+  const horiz = e || wv || !(n || so);
+  const vert = n || so;
+  const A = 9;
+  const B = 23;
+  const hx0 = wv ? 0 : vert && !e ? A : 3;
+  const hx1 = e ? T : vert && !wv ? B : T - 3;
+  const vy0 = n ? 0 : vert && horiz ? A : 3;
+  const vy1 = so ? T : vert && horiz ? B : T - 3;
+  const blocks = (x0: number, y0: number, x1: number, y1: number, along: 'x' | 'y') => {
+    const len = along === 'x' ? x1 - x0 : y1 - y0;
+    const L0 = along === 'x' ? x0 : y0;
+    // Copings of 5.3 units, phased by the tile so a run lines up across tiles.
+    let s = Math.floor(L0 / 5.33) * 5.33;
+    let k = Math.round(s / 5.33);
+    while (s < L0 + len) {
+      const a0 = Math.max(L0, s);
+      const a1 = Math.min(L0 + len, s + 5.33);
+      const seed = k * 13 + (along === 'x' ? 1 : 7);
+      const hurt = hp < 0.6 && hash(seed) < (hp < 0.3 ? 0.5 : 0.25);
+      const tone = hurt ? BS.stone.dark : hash(seed + 3) < 0.5 ? BS.stone.main : mix(BS.stone.main, BS.stone.light, 0.35);
+      ctx.save();
+      if (hurt) {
+        const cx = along === 'x' ? (a0 + a1) / 2 : (x0 + x1) / 2;
+        const cy = along === 'x' ? (y0 + y1) / 2 : (a0 + a1) / 2;
+        ctx.translate(cx, cy);
+        ctx.rotate((hash(seed + 5) - 0.5) * 0.35);
+        ctx.translate(-cx, -cy);
+      }
+      ctx.fillStyle = tone;
+      if (along === 'x') ctx.fillRect(a0, y0, a1 - a0, y1 - y0);
+      else ctx.fillRect(x0, a0, x1 - x0, a1 - a0);
+      // Lit north and west edges of each stone, a joint at its end.
+      ctx.fillStyle = 'rgba(255,250,235,0.32)';
+      if (along === 'x') {
+        ctx.fillRect(a0, y0, a1 - a0, 0.7);
+        ctx.fillRect(a0, y0, 0.6, y1 - y0);
+      } else {
+        ctx.fillRect(x0, a0, x1 - x0, 0.7);
+        ctx.fillRect(x0, a0, 0.6, a1 - a0);
+      }
+      ctx.fillStyle = 'rgba(30,24,16,0.55)';
+      if (along === 'x') ctx.fillRect(a1 - 0.5, y0, 0.5, y1 - y0);
+      else ctx.fillRect(x0, a1 - 0.5, x1 - x0, 0.5);
+      ctx.restore();
+      s += 5.33;
+      k++;
+    }
+  };
+  const run = (x0: number, y0: number, x1: number, y1: number, along: 'x' | 'y') => {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(x0 + 2.4, y0 + 3.2, x1 - x0, y1 - y0);
+    ctx.fillStyle = BS.stone.dark;
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    blocks(x0, y0, x1, y1, along);
+    // The kerb course along the crown, painted in alternate blocks of the side's colour and its
+    // stripe, as a harbour wall's kerb is: the court-line rhythm, one block per coping.
+    const len = along === 'x' ? x1 - x0 : y1 - y0;
+    const L0 = along === 'x' ? x0 : y0;
+    const kw = 3;
+    ctx.fillStyle = LB.ink;
+    if (along === 'x') ctx.fillRect(x0, y0 + 1.6, len, kw + 0.6);
+    else ctx.fillRect(x0 + 1.6, y0, kw + 0.6, len);
+    for (let s = Math.floor(L0 / 5.33) * 5.33, k = Math.round(s / 5.33); s < L0 + len; s += 5.33, k++) {
+      const a0 = Math.max(L0, s + 0.25);
+      const a1 = Math.min(L0 + len, s + 5.08);
+      if (a1 <= a0) continue;
+      ctx.fillStyle = k % 2 ? team.stripe : team.main;
+      if (along === 'x') ctx.fillRect(a0, y0 + 1.9, a1 - a0, kw);
+      else ctx.fillRect(x0 + 1.9, a0, kw, a1 - a0);
+    }
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    if (along === 'x') {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y0);
+      ctx.moveTo(x0, y1);
+      ctx.lineTo(x1, y1);
+      if (!wv || x0 > 0) {
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x0, y1);
+      }
+      if (!e || x1 < T) {
+        ctx.moveTo(x1, y0);
+        ctx.lineTo(x1, y1);
+      }
+    } else {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0, y1);
+      ctx.moveTo(x1, y0);
+      ctx.lineTo(x1, y1);
+      if (!n || y0 > 0) {
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y0);
+      }
+      if (!so || y1 < T) {
+        ctx.moveTo(x0, y1);
+        ctx.lineTo(x1, y1);
+      }
+    }
+    ctx.stroke();
+  };
+  if (vert) run(A, vy0, B, vy1, 'y');
+  if (horiz) run(hx0, A, hx1, B, 'x');
+  if (vert && horiz) {
+    // The corner stone where the runs meet: one big dressed block.
+    ctx.fillStyle = BS.quoin;
+    ctx.fillRect(A + 0.5, A + 0.5, B - A - 1, B - A - 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+    ctx.fillRect(A + 0.5, B - 1.5, B - A - 1, 1);
+    ctx.fillRect(B - 1.5, A + 0.5, 1, B - A - 1);
+    insignia(ctx, team, 16, 16, 3.4);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(A + 0.5, A + 0.5, B - A - 1, B - A - 1);
+  }
+  if (hp < 0.3) {
+    // A breach: scorch and spilled rubble.
+    scorch(ctx, 16, 16, 8, 0.5);
+    ctx.fillStyle = BS.stone.main;
+    for (let k = 0; k < 9; k++) ctx.fillRect(9 + hash(k * 3 + 1) * 14, 18 + hash(k * 5 + 2) * 9, 1.6, 1.3);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Tech Centre, the Repair Bay, the Comms Uplink, the Helipad, the Research Lab.
+
+/**
+ * The Tech Centre: a laboratory wing under a slate gable in the side's colour with a glazed
+ * gallery along its east face (the miradores of the coast), and an observatory drum of dressed
+ * stone whose glass dome shows the core pulsing inside, a ring of light turning round it.
+ */
+function drawTechCentre(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const dx = 44;
+  const dy = 22;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    // The annex: a flat roof of iron with its long skylight and the masts.
+    eaveShadow(ctx, 31, 40, 27, 16, 3);
+    facet(ctx, box(31, 40, 27, 16), 0, 1.2, BS.iron);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(34, 44, 21, 3.6);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(34, 50, 21, 2);
+    for (const mx of [37, 45, 53]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(mx, 38, 3.4, 1);
+      ctx.fillStyle = LB.graphite;
+      circle(ctx, mx, 38, 1);
+      ctx.fill();
+    }
+    // The observatory drum.
+    roundShadow(ctx, dx, dy, 15, 6);
+    ctx.fillStyle = BS.stone.main;
+    circle(ctx, dx, dy, 15);
+    ctx.fill();
+    ctx.fillStyle = BS.stone.light;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 15, Math.PI * 0.75, Math.PI * 1.75);
+    ctx.arc(dx, dy, 12.6, Math.PI * 1.75, Math.PI * 0.75, true);
+    ctx.fill();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * TAU;
+        ctx.moveTo(dx + Math.cos(a) * 12.6, dy + Math.sin(a) * 12.6);
+        ctx.lineTo(dx + Math.cos(a) * 15, dy + Math.sin(a) * 15);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    circle(ctx, dx, dy, 15);
+    ctx.stroke();
+    // The pipes from the wing into the drum.
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(30, 20, 4, 2.4);
+    ctx.fillRect(30, 27, 3, 2.4);
+    // The wing and its glazed gallery.
+    eaveShadow(ctx, 26, 6, 4, 50, 2);
+    ctx.fillStyle = BS.glass.main;
+    ctx.fillRect(26, 6, 4, 50);
+    ctx.fillStyle = 'rgba(220,240,248,0.5)';
+    ctx.fillRect(26, 6, 1.4, 50);
+    if (lod(ctx) >= 1.25) ruled(ctx, 26, 6, 30, 56, 3, false, 'rgba(18,30,36,0.6)', 0.35, 1);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(26, 6, 4, 50);
+    const rx = gable(ctx, 5, 5, 21, 52, 'y', 0.5, team, 'slate', team.stripe, 4);
+    roofBadge(ctx, team, rx + 5.4, 12, 3);
+    for (let i = 0; i < 3; i++) skylight(ctx, 7.5, 22 + i * 9, 3.6, 5, on);
+    chimney(ctx, rx + 2.5, 46, 4, BS.stone, 5);
+  }
+  if (L & LV) {
+    // The core under the glass, pulsing; a ring of light turning round it.
+    const pulse = on ? 0.6 + 0.4 * Math.sin(p.t * 2.4) : 0.15;
+    const core = ctx.createRadialGradient(dx - 2, dy - 2, 0, dx, dy, 12.6);
+    core.addColorStop(0, `rgba(215,255,250,${0.95 * pulse})`);
+    core.addColorStop(0.4, `rgba(80,215,228,${0.7 * pulse + 0.1})`);
+    core.addColorStop(1, 'rgba(18,52,64,0.95)');
+    ctx.fillStyle = core;
+    circle(ctx, dx, dy, 12.6);
+    ctx.fill();
+    if (on) {
+      ctx.strokeStyle = 'rgba(170,255,250,0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = p.t * 1.6 + (k * TAU) / 3;
+        ctx.moveTo(dx + Math.cos(a) * 9, dy + Math.sin(a) * 9);
+        ctx.arc(dx, dy, 9, a, a + 0.9);
+      }
+      ctx.stroke();
+    }
+    // The dome's glazing bars and the light on the glass.
+    ctx.strokeStyle = 'rgba(16,30,36,0.75)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU;
+      ctx.moveTo(dx + Math.cos(a) * 2.4, dy + Math.sin(a) * 2.4);
+      ctx.lineTo(dx + Math.cos(a) * 12.6, dy + Math.sin(a) * 12.6);
+    }
+    ctx.moveTo(dx + 6.6, dy);
+    ctx.arc(dx, dy, 6.6, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(dx - 4.6, dy - 5, 4.6, 2.2, -0.75, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = on ? `rgba(180,160,255,${0.55 + 0.25 * Math.sin(p.t * 1.3)})` : 'rgba(60,60,80,0.8)';
+    ctx.fillRect(34.4, 44.4, 20.2, 2.8);
+    puffs(ctx, 36, 48, p.t, on ? 0.3 : 0.08, '190,196,200');
+    lamp(ctx, 37, 35, on, '#6cf5ff', p.t, 5, true);
+    lamp(ctx, 45, 35, on, '#b49aff', p.t + 0.3, 5, true);
+    lamp(ctx, 53, 35, on, '#6cf5ff', p.t + 0.6, 5, true);
+  }
+}
+
+/**
+ * The Repair Bay: a dry dock's floor of setts round a turntable on its stone race, the edges of the
+ * pad ruled in the signal colour, a control booth, and two Euskalduna arms that reach out to the
+ * vehicle being mended (pose.working, pose.turret toward it) and weld.
+ */
+function drawRepairBay(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const work = !!p.working;
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'court');
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(5, 5, w - 10, 3);
+    ctx.fillRect(5, h - 8, w - 10, 3);
+    cuadros(ctx, 6, 5.4, w - 6, 7.6, 2.6, true, LB.signal);
+    cuadros(ctx, 6, h - 7.6, w - 6, h - 5.4, 2.6, true, LB.signal);
+    // Drains across the pad.
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    for (let i = 0; i < 4; i++) ctx.fillRect(12 + i * 13, 10, 0.8, h - 20);
+    // The turntable's race, a ring of dressed stone, and the table in iron with the side's ring.
+    ctx.fillStyle = BS.stone.light;
+    circle(ctx, cx, cy, 16.5);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, cx, cy, 14.6);
+    ctx.fill();
+    ctx.fillStyle = BS.iron.main;
+    circle(ctx, cx, cy, 13.8);
+    ctx.fill();
+    ctx.strokeStyle = team.main;
+    ctx.lineWidth = 2;
+    circle(ctx, cx, cy, 12.2);
+    ctx.stroke();
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.4;
+    circle(ctx, cx, cy, 13.4);
+    ctx.stroke();
+    // The control booth in the corner.
+    hip(ctx, 7, h - 25, 14, 12, team, 'seam', team.stripe, 3);
+    ctx.fillStyle = on ? BS.glow : BS.glass.dark;
+    ctx.fillRect(9, h - 13.4, 10, 1);
+  }
+  if (L & LV) {
+    // The table's grip ridges, turning while it works.
+    const spin = work && on ? p.t * 0.6 : 0;
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * TAU + spin;
+      ctx.moveTo(cx + Math.cos(a) * 4, cy + Math.sin(a) * 4);
+      ctx.lineTo(cx + Math.cos(a) * 10.8, cy + Math.sin(a) * 10.8);
+    }
+    ctx.stroke();
+    insignia(ctx, team, cx, cy, 3.2);
+    const a = work ? p.turret : -Math.PI / 2;
+    const ux = Math.cos(a);
+    const uy = Math.sin(a);
+    const px = -uy;
+    const py = ux;
+    const tips: { x: number; y: number }[] = [];
+    for (const side of [-1, 1]) {
+      const bx = cx + px * side * 13 + ux * 6;
+      const by = cy + py * side * 13 + uy * 6;
+      let tx: number;
+      let ty: number;
+      if (work) {
+        const j = on ? Math.sin(p.t * (5 + side) + side) * 2 : 0;
+        tx = cx + ux * 40 + px * side * 6 + px * j;
+        ty = cy + uy * 40 + py * side * 6 + py * j;
+      } else {
+        tx = bx - ux * 28;
+        ty = by - uy * 28;
+      }
+      ctx.fillStyle = BS.iron.dark;
+      ctx.fillRect(bx - 4, by - 4, 8, 8);
+      ctx.fillStyle = team.main;
+      ctx.fillRect(bx - 4, by - 4, 8, 1.8);
+      tips.push(arm(ctx, bx, by, tx, ty, 19, 18, work ? side : -side));
+    }
+    if (work && on) {
+      for (let i = 0; i < tips.length; i++) {
+        const { x, y } = tips[i];
+        const f = 0.55 + 0.45 * Math.sin(p.t * 33 + i * 2) * Math.sin(p.t * 19 + i);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const g = ctx.createRadialGradient(x, y, 0, x, y, 7);
+        g.addColorStop(0, `rgba(230,245,255,${0.9 * f})`);
+        g.addColorStop(0.35, `rgba(130,190,255,${0.45 * f})`);
+        g.addColorStop(1, 'rgba(80,140,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - 7, y - 7, 14, 14);
+        ctx.restore();
+        sparks(ctx, x, y, p.t * 2.2 + i, 5, 11 + i * 5);
+      }
+    }
+    lamp(ctx, w - 10, 12, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
+    lamp(ctx, w - 10, h - 12, on, work ? '#7dff8a' : '#ffb43a', p.t + 0.4, work ? 8 : 2, work);
+  }
+}
+
+/**
+ * The Comms Uplink: an atalaya, the stone whaling lookout of the coast, with a terracotta cone and
+ * a signal mast from its apex; an equipment house in the side's colour; and the dish on its pier,
+ * slewing while powered.
+ */
+function drawUplink(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    // Cable trench from the house to the dish.
+    ctx.fillStyle = 'rgba(30,26,20,0.5)';
+    ctx.fillRect(30, 46, 14, 2);
+    ctx.fillRect(42.4, 30, 2, 16);
+    // The equipment house.
+    const ry = gable(ctx, 6, 37, 26, 20, 'x', 0.5, team, 'tile', team.stripe, 3.5);
+    roofBadge(ctx, team, 12, ry + 4.8, 2.8);
+    // The dish's pier, a round of stone.
+    roundShadow(ctx, 43, 24, 4.2, 5);
+    ctx.fillStyle = BS.stone.main;
+    circle(ctx, 43, 24, 4.2);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    // The atalaya.
+    roundShadow(ctx, 17, 17, 10.5, 9);
+    ctx.fillStyle = BS.stone.main;
+    circle(ctx, 17, 17, 10.5);
+    ctx.fill();
+    cone(ctx, 17, 17, 9.6, BS.slate, 16, null);
+    ctx.fillStyle = LB.ink;
+    circle(ctx, 17, 17, 1.4);
+    ctx.fill();
+  }
+  if (L & LV) {
+    // The mast from the apex: a whip with its beacon.
+    lamp(ctx, 17, 17, on, '#ff4a3a', p.t, 3, true);
+    // Status lights on the house's gable.
+    for (let i = 0; i < 5; i++) {
+      const lit = on && hash(i * 7 + Math.floor(p.t * 3 + i)) > 0.4;
+      ctx.fillStyle = lit ? (i % 2 ? '#ffb43a' : '#7dff8a') : '#3c423f';
+      ctx.fillRect(15 + i * 3, 56.4, 1.6, 1.4);
+    }
+    // The dish: a lit bowl with ribs and a feed horn on three struts, slewing while powered.
+    ctx.save();
+    ctx.translate(43, 24);
+    const a = p.lowPower ? 0.4 : p.t * 0.8;
+    ctx.rotate(a);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(3.5, 5, 15, 7, 0, 0, TAU);
+    ctx.fill();
+    const g = ctx.createLinearGradient(0, -7, 0, 7);
+    g.addColorStop(0, LB.bone);
+    g.addColorStop(1, LB.boneShade);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 15, 7, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const b = (k / 8) * TAU;
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(b) * 14.5, Math.sin(b) * 6.7);
+    }
+    ctx.moveTo(9, 0);
+    ctx.ellipse(0, 0, 9, 4.2, 0, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = team.main;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 15, 7, 0, Math.PI * 0.92, Math.PI * 1.08);
+    ctx.lineTo(0, 0);
+    ctx.fill();
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(-11, -2);
+    ctx.lineTo(0, -9);
+    ctx.moveTo(11, -2);
+    ctx.lineTo(0, -9);
+    ctx.moveTo(0, 5.6);
+    ctx.lineTo(0, -9);
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, 0, -9, 1.6);
+    ctx.fill();
+    ctx.restore();
+    lamp(ctx, 56, 56, on, '#7dff8a', p.t, 2, true);
+  }
+}
+
+/**
+ * The Helipad: a frontón apron. The tall front wall (frontis) and the left wall in pale ashlar
+ * with the side's tin strip along the frontis, the court ruled in its cuadros, the landing ring in
+ * the side's colour with the H in the stripe, and a stone control hut under slate with the
+ * windsock and the fuel bottle.
+ */
+function drawHelipad(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const cx = 32;
+  const cy = 32;
+  const pr = 16.5;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    // The court.
+    ctx.fillStyle = BS.court.main;
+    ctx.fillRect(10, 10, w - 14.6, h - 14.6);
+    cuadros(ctx, 11, h - 8.6, w - 6, h - 5.4, 4, true, 'rgba(240,232,212,0.75)');
+    // The frontis along the north and the left wall along the west: pale ashlar, sun on top.
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fillRect(10, 10, 44, 3);
+    ctx.fillRect(10, 10, 3, 44);
+    for (const [x, y, ww, hh] of [
+      [5, 5, 50, 5],
+      [5, 10, 5, 45],
+    ]) {
+      ctx.fillStyle = BS.stone.light;
+      ctx.fillRect(x, y, ww, hh);
+      if (lod(ctx) >= 1.25) {
+        ctx.strokeStyle = BS.joint;
+        ctx.lineWidth = 0.35;
+        ctx.beginPath();
+        const along = ww > hh;
+        for (let i = 3.6; i < (along ? ww : hh); i += 3.6) {
+          if (along) {
+            ctx.moveTo(x + i, y);
+            ctx.lineTo(x + i, y + hh);
+          } else {
+            ctx.moveTo(x, y + i);
+            ctx.lineTo(x + ww, y + i);
+          }
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = BS.quoin;
+    ctx.fillRect(5, 5, 5, 5);
+    ctx.fillRect(52, 5, 3, 5);
+    ctx.fillRect(5, 52, 5, 3);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(55, 5);
+    ctx.lineTo(5, 5);
+    ctx.lineTo(5, 55);
+    ctx.lineTo(10, 55);
+    ctx.lineTo(10, 10);
+    ctx.lineTo(55, 10);
+    ctx.closePath();
+    ctx.stroke();
+    // The tin strip in the side's colour along the foot of the frontis.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(10, 8.2, 45, 2.2);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(10, 8.6, 45, 1.5);
+    // The landing ring and the H.
+    ctx.fillStyle = mix(BS.court.main, BS.court.dark, 0.35);
+    circle(ctx, cx, cy, pr + 2);
+    ctx.fill();
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 4.2;
+    circle(ctx, cx, cy, pr - 1);
+    ctx.stroke();
+    ctx.strokeStyle = team.main;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.6;
+    circle(ctx, cx, cy, pr - 3.6);
+    ctx.stroke();
+    for (const [x, y, ww, hh] of [
+      [cx - 6.6, cy - 7.5, 3.2, 15],
+      [cx + 3.4, cy - 7.5, 3.2, 15],
+      [cx - 3.4, cy - 1.5, 6.8, 3],
+    ]) {
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(x - 0.45, y - 0.45, ww + 0.9, hh + 0.9);
+    }
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(cx - 6.6, cy - 7.5, 3.2, 15);
+    ctx.fillRect(cx + 3.4, cy - 7.5, 3.2, 15);
+    ctx.fillRect(cx - 3.4, cy - 1.5, 6.8, 3);
+    // The control hut in the south-east corner: stone walls under a slate hip.
+    eaveShadow(ctx, 46, 46, 13, 13, 3.5);
+    ctx.fillStyle = BS.stone.main;
+    ctx.fillRect(46, 46, 13, 13);
+    hip(ctx, 46.6, 46.6, 11.8, 11.8, BS.slate, 'slate', null, 0);
+    ctx.fillStyle = BS.quoin;
+    ctx.fillRect(46, 46, 1.8, 1.8);
+    ctx.fillStyle = LB.butano;
+    circle(ctx, 43, 57, 1.7);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, 58, 13, 1);
+    ctx.fill();
+  }
+  if (L & LV) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU;
+      const lit = on && Math.floor(frac(p.t * 0.9) * 8) === k;
+      ctx.fillStyle = lit ? '#ffe27a' : on ? 'rgba(255,226,122,0.45)' : 'rgba(80,70,40,0.6)';
+      circle(ctx, cx + Math.cos(a) * (pr + 1), cy + Math.sin(a) * (pr + 1), lit ? 1.7 : 1);
+      ctx.fill();
+    }
+    // The hut's window, lit while there is power.
+    ctx.fillStyle = on ? 'rgba(255,214,140,0.85)' : 'rgba(40,44,46,0.9)';
+    ctx.fillRect(49, 58.2, 4, 1);
+    const sway = Math.sin(p.t * 1.3) * 0.35;
+    ctx.save();
+    ctx.translate(58, 13);
+    ctx.rotate(Math.PI * 0.62 + sway);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(1, 1.5, 8, 2.4);
+    ctx.fillStyle = LB.butano;
+    ctx.beginPath();
+    ctx.moveTo(0, -1.6);
+    ctx.lineTo(8, -0.8);
+    ctx.lineTo(8, 0.8);
+    ctx.lineTo(0, 1.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = LB.bone;
+    ctx.fillRect(2.8, -1.3, 1.5, 2.6);
+    ctx.fillRect(5.8, -1, 1.2, 2);
+    ctx.restore();
+    lamp(ctx, 52.5, 52.5, on, '#7dff8a', p.t, 2);
+  }
+}
+
+/**
+ * The Research Lab: an observatory dome in the side's colour, its slit open and glowing while
+ * research runs, over a long laboratory under terracotta; a dish on a post and a mast.
+ */
+function drawResearchLab(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const work = !!p.working && on;
+  const dx = w / 2 + 6;
+  const dy = 22;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    const ry = gable(ctx, 5, h - 27, w - 10, 20, 'x', 0.5, BS.slate, 'slate', null, 4);
+    for (let i = 0; i < 5; i++) skylight(ctx, 9 + i * 10, ry + 3, 4, 3, on);
+    band(ctx, team, 5.4, h - 8.2, w - 10.8, 1.3);
+    // The dome on its drum.
+    roundShadow(ctx, dx, dy, 16, 7);
+    ctx.fillStyle = BS.stone.main;
+    circle(ctx, dx, dy, 16);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    // The post of the dish, and the mast.
+    ctx.fillStyle = LB.graphite;
+    circle(ctx, 13, 15, 1.6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(w - 8, 9);
+    ctx.lineTo(w - 3, 16);
+    ctx.stroke();
+  }
+  if (L & LV) {
+    // The dome turns while it works; its slit glows.
+    ctx.save();
+    ctx.translate(dx, dy);
+    ctx.rotate(-0.6 + (work ? Math.sin(p.t * 0.4) * 0.5 : 0));
+    dome(ctx, 0, 0, 14.4, team, 10);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-2.6, -14, 5.2, 14.5);
+    ctx.fillStyle = work ? `rgba(140,230,255,${0.6 + 0.3 * Math.sin(p.t * 5)})` : '#1f2a30';
+    ctx.fillRect(-1.8, -13.2, 3.6, 13.2);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-3.4, -0.5, 6.8, 1);
+    ctx.restore();
+    insignia(ctx, team, dx + 7, dy + 7, 2.6);
+    ctx.save();
+    ctx.translate(13, 15);
+    ctx.rotate(work ? p.t * 0.8 : -0.5);
+    ctx.fillStyle = LB.bone;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 6, 2.6, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.restore();
+    lamp(ctx, w - 8, 9, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Rocket Turret and the Flak Cannon.
+
+const POD_HEAD: Pt[] = [
+  [-8, -6.2],
+  [6.4, -6.2],
+  [7.4, -5],
+  [7.4, 5],
+  [6.4, 6.2],
+  [-8, 6.2],
+  [-9, 5],
+  [-9, -5],
+];
+
+function drawRocketTurret(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) emplacement(ctx, cx, cy, 14.5);
+  if (!(L & LV)) return;
+  const a = p.turret;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(a);
+  const kick = Math.max(0, 1.8 - p.sinceShot * 9);
+  ctx.translate(-kick, 0);
+  turretShadow(ctx, a, POD_HEAD);
+  facet(ctx, POD_HEAD, a, 1.2, team, TURRET_LIFT);
+  // Four tubes in two pairs, their mouths dark, the rockets' bone noses showing.
+  const empty = p.sinceShot < 2;
+  for (const [ty, k] of [
+    [-3.2, 0],
+    [3.2, 1],
+  ] as const) {
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(5.4, ty - 2.5, 3, 5);
+    if (empty && k === 1) continue;
+    for (const oy of [-1.2, 1.2]) {
+      ctx.fillStyle = LB.bone;
+      ctx.fillRect(6.2, ty + oy - 0.9, 2.2, 1.8);
+      ctx.fillStyle = team.main;
+      ctx.beginPath();
+      ctx.moveTo(8.4, ty + oy - 0.9);
+      ctx.lineTo(10, ty + oy);
+      ctx.lineTo(8.4, ty + oy + 0.9);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(-8.6, -0.35, 13.6, 0.7);
+  sight(ctx, -4, -8.6, 4, 2.2);
+  insignia(ctx, team, -4.4, 3, 1.7);
+  if (p.sinceShot < 0.15) {
+    ctx.fillStyle = 'rgba(230,220,200,0.55)';
+    circle(ctx, -11, 3.2, 3.6);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,190,100,0.85)';
+    circle(ctx, -9.6, 3.2, 1.8);
+    ctx.fill();
+  }
+  ctx.restore();
+  lamp(ctx, cx + 10.5, cy + 10.5, !p.lowPower, '#ffb43a', p.t, 4, true);
+}
+
+const FLAK_HEAD: Pt[] = [
+  [-7, -4],
+  [-4.6, -6.4],
+  [3, -6.4],
+  [4.6, -4.6],
+  [4.6, 4.6],
+  [3, 6.4],
+  [-4.6, 6.4],
+  [-7, 4],
+];
+
+function drawFlakCannon(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) emplacement(ctx, cx, cy, 14.5);
+  if (!(L & LV)) return;
+  const a = p.turret;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(a);
+  const firing = p.sinceShot < 0.2;
+  const kick = firing ? Math.max(0, 1.5 - p.sinceShot * 12) : 0;
+  for (const by of [-3.6, -1.2, 1.2, 3.6]) {
+    const k = by === -1.2 || by === 3.6 ? kick : 0;
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(3 - k + 0.8, by - 0.6 + 1.2, 14, 1.2);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(3 - k, by - 0.6, 14, 1.2);
+    ctx.fillStyle = LB.graphiteHi;
+    ctx.fillRect(3 - k, by - 0.6, 14, 0.35);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(13.2 - k, by - 0.6, 1.2, 1.2);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(16 - k, by - 0.9, 1.6, 1.8);
+  }
+  if (firing && p.sinceShot < 0.08) {
+    ctx.fillStyle = 'rgba(255,225,140,0.95)';
+    ctx.beginPath();
+    ctx.moveTo(17.5, -4.5);
+    ctx.lineTo(22, 0);
+    ctx.lineTo(17.5, 4.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+  turretShadow(ctx, a, FLAK_HEAD);
+  facet(ctx, FLAK_HEAD, a, 1.1, team, TURRET_LIFT);
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(-6.4, -0.3, 10.4, 0.6);
+  insignia(ctx, team, -2.2, 2.8, 1.6);
+  ctx.restore();
+  // The radar dish turns on its own, slower while power is short.
+  const spin = p.t * (p.lowPower ? 0.6 : 2.2);
+  ctx.save();
+  ctx.translate(cx - 8.5, cy - 8.5);
+  ctx.rotate(spin);
+  ctx.fillStyle = LB.bone;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 4.2, 1.6, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+  ctx.restore();
+  lamp(ctx, cx + 10.5, cy + 10.5, !p.lowPower, '#5ad0ff', p.t, 4, true);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Strike Command and the Naval Yard.
+
+/**
+ * The Strike Command: a ferrería's forge yard round a missile silo. The silo is set in a collar of
+ * ashlar voussoirs, its heavy doors sliding apart as the missile finishes charging (pose.open) and
+ * standing open while it is ready; at a launch the pit blazes (pose.launch) and the doors close
+ * behind it. The forge hall under the side's colour carries its square stone chimney, the charge
+ * gauge (pose.ready) sits in a stone blockhouse, and the mill race that drove the hammers runs
+ * along the yard's foot.
+ */
+function drawStrikeCommand(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const ready = clamp01(p.ready, 0);
+  const open = clamp01(p.open, 0);
+  const launch = p.launch;
+  const sx = 36;
+  const sy = 49;
+  const R = 21;
+  const C = R + 7;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    // The mill race along the foot, between its copings.
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(4.6, 83.4, w - 9.2, 1.6);
+    ctx.fillStyle = BS.water;
+    ctx.fillRect(4.6, 85, w - 9.2, 5);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(4.6, 85, w - 9.2, 1);
+    // The charcoal store along the north, under slate, and its heap.
+    leanTo(ctx, 6, 5, 24, 11, 's', BS.slate, 'slate', 2.5);
+    ctx.fillStyle = '#2a2622';
+    circle(ctx, 40, 11, 4.4);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    circle(ctx, 39, 9.8, 2);
+    ctx.fill();
+    scorch(ctx, sx + 2, sy + 2, 34, 0.25);
+    // Fuel and power lines from the forge hall to the collar.
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(sx + C - 2, 30.6, 68 - sx - C + 2, 2.6);
+    ctx.fillRect(sx + C - 4, 66.6, 70 - sx - C + 4, 2.6);
+    // The collar: voussoirs of dressed stone round the pit, alternately pale and dark, keyed.
+    roundShadow(ctx, sx, sy, C, 3);
+    const n = 22;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * TAU;
+      const a1 = ((i + 1) / n) * TAU;
+      const lit = Math.cos((a0 + a1) / 2 + Math.PI * 0.75);
+      ctx.fillStyle = mix(i % 2 ? BS.stone.main : BS.quoin, lit > 0 ? BS.stone.light : BS.stone.dark, Math.abs(lit) * 0.35);
+      ctx.beginPath();
+      ctx.arc(sx, sy, C, a0, a1);
+      ctx.arc(sx, sy, R + 2.4, a1, a0, true);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = BS.joint;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU;
+      ctx.moveTo(sx + Math.cos(a) * (R + 2.4), sy + Math.sin(a) * (R + 2.4));
+      ctx.lineTo(sx + Math.cos(a) * C, sy + Math.sin(a) * C);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    circle(ctx, sx, sy, C);
+    ctx.stroke();
+    // The ring in the side's colour, inside the voussoirs, and the dark rim of the pit.
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 2.6;
+    circle(ctx, sx, sy, R + 1.3);
+    ctx.stroke();
+    ctx.strokeStyle = team.main;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    // The forge hall: a tiled gable in the side's colour, its stone chimney, the door's band.
+    const rx = gable(ctx, 66, 5, 26, 50, 'y', 0.42, team, 'tile', team.stripe, 5);
+    roofBadge(ctx, team, rx + 8, 42, 3.4);
+    band(ctx, team, 66.4, 52.4, 25.2, 1.4);
+    // The gauge blockhouse: dressed stone, its dark well.
+    eaveShadow(ctx, 68, 59, 22, 22, 4);
+    facet(ctx, box(68, 59, 22, 22), 0, 2.2, BS.stone);
+    ctx.fillStyle = BS.quoin;
+    for (const [qx, qy] of [
+      [68, 59],
+      [87.6, 59],
+      [68, 78.6],
+      [87.6, 78.6],
+    ])
+      ctx.fillRect(qx, qy, 2.4, 2.4);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(73, 62, 12, 16.4);
+    chimney(ctx, 69, 9, 6, BS.stone, 8);
+    // An anvil and the hammer's block by the hall door.
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(59.6, 60.6, 6, 3);
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(58.6, 59.4, 6, 2.6);
+    ctx.fillStyle = BS.timber.main;
+    ctx.fillRect(59.6, 62, 4, 2.6);
+  }
+  if (L & LV) {
+    // The race's ripples.
+    ctx.strokeStyle = 'rgba(200,232,246,0.5)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const x = 6 + frac(p.t * 0.25 + i / 6) * (w - 14);
+      ctx.moveTo(x, 87.6);
+      ctx.lineTo(x + 4, 87.6);
+    }
+    ctx.stroke();
+    // The forge: its chimney mouth glowing and smoking while there is power.
+    const glow = on ? 0.6 + 0.4 * Math.sin(p.t * 7) * Math.sin(p.t * 2.3) : 0;
+    ctx.fillStyle = on ? `rgba(255,${Math.round(110 + 70 * glow)},40,${0.6 + 0.35 * glow})` : '#2a2420';
+    ctx.fillRect(70.4, 10.4, 3.2, 3.2);
+    puffs(ctx, 72, 9, p.t, on ? 0.55 : 0.15);
+    // The pit: dark, the missile's nose cone and fins seen from above, the gantries.
+    ctx.save();
+    circle(ctx, sx, sy, R);
+    ctx.clip();
+    const pit = ctx.createRadialGradient(sx, sy, 2, sx, sy, R);
+    pit.addColorStop(0, '#2b2f30');
+    pit.addColorStop(1, '#0d0f10');
+    ctx.fillStyle = pit;
+    ctx.fillRect(sx - R, sy - R, R * 2, R * 2);
+    ctx.strokeStyle = '#3d4244';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sx - R, sy - 6);
+    ctx.lineTo(sx - 10, sy - 6);
+    ctx.moveTo(sx + R, sy + 6);
+    ctx.lineTo(sx + 10, sy + 6);
+    ctx.stroke();
+    const fresh = launch !== undefined && launch < 2.5;
+    if (!fresh) {
+      ctx.fillStyle = '#26292a';
+      for (let k = 0; k < 4; k++) {
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(Math.PI / 4 + (k * Math.PI) / 2);
+        ctx.fillRect(4, -1.2, 9, 2.4);
+        ctx.restore();
+      }
+      ctx.fillStyle = team.main;
+      circle(ctx, sx, sy, 8);
+      ctx.fill();
+      ctx.strokeStyle = team.stripe;
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+      const cone2 = ctx.createRadialGradient(sx - 2, sy - 2, 0, sx, sy, 6.5);
+      cone2.addColorStop(0, '#ffffff');
+      cone2.addColorStop(0.6, LB.bone);
+      cone2.addColorStop(1, LB.boneShade);
+      ctx.fillStyle = cone2;
+      circle(ctx, sx, sy, 6.2);
+      ctx.fill();
+      ctx.fillStyle = LB.ink;
+      circle(ctx, sx, sy, 1.6);
+      ctx.fill();
+    }
+    if (launch !== undefined && launch < 4) {
+      const k = 1 - launch / 4;
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, R);
+      g.addColorStop(0, `rgba(255,245,210,${k})`);
+      g.addColorStop(0.4, `rgba(255,150,50,${0.8 * k})`);
+      g.addColorStop(1, `rgba(140,40,10,${0.4 * k})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(sx - R, sy - R, R * 2, R * 2);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    // The doors: two heavy leaves of riveted iron sliding apart under the collar.
+    const slide = open * (R + 2);
+    for (const side of [-1, 1]) {
+      const x0 = side < 0 ? sx - R - slide : sx + slide;
+      const g = ctx.createLinearGradient(x0, sy - R, x0 + R * 0.4, sy + R);
+      g.addColorStop(0, BS.iron.light);
+      g.addColorStop(1, BS.iron.dark);
+      ctx.fillStyle = g;
+      ctx.fillRect(x0, sy - R, R, R * 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      for (let k = 1; k < 4; k++) ctx.fillRect(x0 + 2, sy - R + k * 10.5, R - 4, 1.2);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      for (let k = 1; k < 4; k++) ctx.fillRect(x0 + 2, sy - R + k * 10.5 - 0.6, R - 4, 0.6);
+      const edge = side < 0 ? x0 + R - 3.4 : x0;
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(edge, sy - R, 3.4, R * 2);
+      ctx.fillStyle = LB.signal;
+      for (let k = 0; k < 11; k += 2) ctx.fillRect(edge, sy - R + k * 4, 3.4, 4);
+      ctx.fillStyle = team.main;
+      ctx.fillRect(side < 0 ? x0 + 5 : x0 + R - 10, sy - 4, 5, 8);
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(x0 + 0.4, sy - R + 0.4, R - 0.8, R * 2 - 0.8);
+    }
+    ctx.restore();
+    // Lamps set in the voussoirs, chasing while the missile stands ready.
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU + Math.PI / 8;
+      const lit = on && ready >= 1 && Math.floor(frac(p.t * 1.2) * 8) === k;
+      ctx.fillStyle = lit ? '#ff5a3a' : on && ready >= 1 ? 'rgba(255,90,58,0.5)' : 'rgba(90,50,40,0.75)';
+      circle(ctx, sx + Math.cos(a) * (R + 4.8), sy + Math.sin(a) * (R + 4.8), lit ? 1.9 : 1.2);
+      ctx.fill();
+    }
+    if (launch !== undefined && launch < 6) puffs(ctx, sx, sy - 6, p.t, 1 - launch / 6, '200,196,190');
+    lamp(ctx, 88, 9, on, '#ff4a3a', p.t, ready >= 1 ? 12 : 3, true);
+    const cells = 8;
+    for (let i = 0; i < cells; i++) {
+      const lit = on && ready >= (i + 1) / cells - 1e-6;
+      const full = ready >= 1;
+      ctx.fillStyle = !lit ? '#353b39' : full ? `rgba(255,${90 + 60 * Math.sin(p.t * 6)},70,1)` : i < 3 ? '#e8c440' : '#7dff8a';
+      ctx.fillRect(74.5, 75.6 - i * 1.95, 9, 1.4);
+    }
+  }
+}
+
+/**
+ * The Naval Yard: Euskalduna. A slipway of dressed stone running down to the water at the plot's
+ * foot, a hull in grey plating on the keel blocks, a gantry crane in the side's colour straddling
+ * the slip on its rails, the yard office, bollards along the quay.
+ */
+function drawShipyard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    // The basin at the foot, behind its quay edge.
+    ctx.fillStyle = BS.water;
+    ctx.fillRect(14, h - 16, w - 28, 11.4);
+    ctx.fillStyle = 'rgba(160,210,230,0.35)';
+    if (lod(ctx) >= 1.25) ruled(ctx, 16, h - 14, w - 16, h - 6, 3, false, 'rgba(160,210,230,0.3)', 0.4, 1);
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(14, h - 17, w - 28, 1.6);
+    // The slip: a stone trough falling to the water, keel blocks down its middle.
+    ctx.fillStyle = mix(BS.stone.main, BS.stone.dark, 0.45);
+    ctx.fillRect(24, 12, 48, h - 28);
+    const sg = ctx.createLinearGradient(0, 12, 0, h - 16);
+    sg.addColorStop(0, 'rgba(255,255,255,0.08)');
+    sg.addColorStop(1, 'rgba(0,0,0,0.3)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(24, 12, 48, h - 28);
+    if (lod(ctx) >= 1.25) ruled(ctx, 24, 12, 72, h - 16, 4.4, false, BS.joint, 0.35, 2);
+    ctx.fillStyle = BS.timber.main;
+    for (let y = 18; y < h - 22; y += 6) ctx.fillRect(45, y, 6, 2);
+    rails(ctx, 18, 8, 18, h - 18, 3);
+    rails(ctx, 78, 8, 78, h - 18, 3);
+    // The hull on the slip, bow up the slope.
+    ctx.save();
+    ctx.translate(48, 44);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.save();
+    ctx.translate(-3, 3);
+    hullPath(ctx, 52, 18);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = litGrad(ctx, -Math.PI / 2, 14, '#b4bcbb', '#5f6766');
+    hullPath(ctx, 52, 18);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      for (let x = -20; x < 22; x += 5) {
+        ctx.moveTo(x, -7.5);
+        ctx.lineTo(x, 7.5);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-20, -1, 30, 2);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-20, -1.6, 30, 0.6);
+    ctx.restore();
+    // The yard office, top left, and its badge.
+    gable(ctx, 4.6, 4.6, 14, 18, 'y', 0.5, team, 'tile', team.stripe, 3);
+    roofBadge(ctx, team, 11.6, 17, 2.6);
+    // Bollards on the quay.
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = LB.ink;
+      circle(ctx, 18 + i * 15, h - 19.4, 1.3);
+      ctx.fill();
+      ctx.fillStyle = BS.iron.light;
+      circle(ctx, 17.7 + i * 15, h - 19.7, 0.5);
+      ctx.fill();
+    }
+  }
+  if (L & LV) {
+    // The gantry straddling the slip: legs on both rails, a bridge in the side's colour.
+    const gy = on ? 20 + (Math.sin(p.t * 0.25) * 0.5 + 0.5) * 40 : 30;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(18, gy + 4, 64, 5);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(15, gy, 66, 5);
+    ctx.fillStyle = mix(team.main, team.light, 0.5);
+    ctx.fillRect(15, gy, 66, 1.2);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(15, gy + 2.2, 66, 0.6);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(15, gy, 66, 5);
+    for (const lx of [15, 77]) {
+      ctx.fillStyle = BS.iron.dark;
+      ctx.fillRect(lx, gy - 1.5, 4, 8);
+    }
+    const slide = on ? (Math.sin(p.t * 0.6) * 0.5 + 0.5) * 44 : 22;
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(24 + slide, gy - 1, 6, 7);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(26.4 + slide, gy + 6, 1.2, 4);
+    lamp(ctx, w - 7, h - 24, on, '#7dff8a', p.t, 2);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tier three and the high tiers: the Prototype Works, Battle Command, the Reactor Complex, the
+// Fortress.
+
+/**
+ * The Prototype Works: a great riveted hangar under a barrel vault in the side's colour (the
+ * Euskalduna engine shops), its door ruled in the signal colour, a reactor cupola on its back and a
+ * gantry crane running along the north edge.
+ */
+function drawProtoWorks(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const rx = w - 24;
+  const ry = 34;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(6, 7, w - 12, 1.6);
+    rails(ctx, 48, 70, 48, h - 3, 6);
+    vault(ctx, 7, 13, w - 14, 56, 'x', team, 'sheet', 6, team.stripe);
+    // Arched ribs across the vault.
+    ctx.strokeStyle = mix(team.main, team.dark, 0.55);
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (let x = 17; x < w - 10; x += 12) {
+      ctx.moveTo(x, 13.5);
+      ctx.lineTo(x, 68.5);
+    }
+    ctx.stroke();
+    // The great door and its canopy.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(w / 2 - 16, 68, 32, 4.4);
+    cuadros(ctx, w / 2 - 15, 68.6, w / 2 + 15, 71.8, 2, true, LB.signal);
+    band(ctx, team, 7.4, 66, w - 14.8, 1.3);
+    roofBadge(ctx, team, 18, 28, 4);
+    numeral(ctx, '50', 18, 52, 4.2, team.stripe);
+    // The cupola's collar.
+    roundShadow(ctx, rx, ry, 11, 4);
+    ctx.fillStyle = BS.iron.main;
+    circle(ctx, rx, ry, 11);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, rx, ry, 8.6);
+    ctx.fill();
+  }
+  if (L & LV) {
+    ctx.strokeStyle = on ? `rgba(127,216,255,${0.6 + 0.3 * Math.sin(p.t * 3)})` : '#3a4246';
+    ctx.lineWidth = 3;
+    circle(ctx, rx, ry, 6.4);
+    ctx.stroke();
+    if (on) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      alpha(ctx, 0.3 + 0.15 * Math.sin(p.t * 3));
+      ctx.fillStyle = '#7fd8ff';
+      circle(ctx, rx, ry, 10);
+      ctx.fill();
+      ctx.restore();
+      alpha(ctx, 1);
+    }
+    const tx = 12 + (0.5 + 0.5 * Math.sin(p.t * 0.6)) * (w - 30);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(tx + 2, 7, 8, 7);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(tx, 4.6, 8, 6.4);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(tx + 3.4, 11, 1.2, 4);
+    lamp(ctx, 12, h - 12, on, '#7fd8ff', p.t, 3, true);
+    lamp(ctx, w - 12, h - 12, on, '#ffb43a', p.t, 2);
+  }
+}
+
+/**
+ * Battle Command: after the Assembly House of Gernika. A hall under a broad hip roof in the side's
+ * colour with the lauburu on it, a glazed lantern over the plotting table (the front line glowing
+ * on the map inside), two masts and a turning dish, and the oak before its door.
+ */
+function drawBattleCommand(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const tx = w / 2 - 15;
+  const ty = 26;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    // The forecourt's stone steps.
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(28, 66, 40, 2.4);
+    ctx.fillRect(31, 68.4, 34, 2.4);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(28, 68.2, 40, 0.5);
+    ctx.fillRect(31, 70.6, 34, 0.5);
+    hip(ctx, 8, 10, w - 16, 56, team, 'tile', team.stripe, 6);
+    // The lantern: a glazed box on the ridge, the table's dark glass inside it.
+    eaveShadow(ctx, tx - 2, ty - 2, 34, 22, 2.5);
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(tx - 2, ty - 2, 34, 22);
+    ctx.fillStyle = '#122029';
+    ctx.fillRect(tx, ty, 30, 18);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(tx - 2, ty - 2, 34, 22);
+    roofLauburu(ctx, team, w / 2, 53, 9.5);
+    band(ctx, team, 8.4, 64.4, w - 16.8, 1.3);
+    roofBadge(ctx, team, 18, 22, 3.6);
+    // Mast feet, the dish's pier, and the oak.
+    for (const mx of [12, w - 12]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(mx, h - 14, 8, 1.2);
+      ctx.fillStyle = LB.graphite;
+      circle(ctx, mx, h - 14, 1.3);
+      ctx.fill();
+    }
+    tree(ctx, w - 18, h - 18, 9, 21);
+  }
+  if (L & LV) {
+    if (on) {
+      ctx.strokeStyle = `rgba(127,216,255,${0.55 + 0.25 * Math.sin(p.t * 2)})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(tx + 3, ty + 12);
+      ctx.bezierCurveTo(tx + 10, ty + 4, tx + 18, ty + 15, tx + 27, ty + 6);
+      ctx.stroke();
+      ctx.fillStyle = '#ff6a5a';
+      for (const [mx, my] of [
+        [8, 5],
+        [19, 12],
+        [24, 4],
+      ])
+        ctx.fillRect(tx + mx, ty + my, 2, 2);
+    }
+    // Glazing bars over the table.
+    ctx.strokeStyle = 'rgba(14,20,24,0.8)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let x = tx + 6; x < tx + 30; x += 6) {
+      ctx.moveTo(x, ty);
+      ctx.lineTo(x, ty + 18);
+    }
+    ctx.moveTo(tx, ty + 9);
+    ctx.lineTo(tx + 30, ty + 9);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(tx, ty, 30, 4);
+    for (const mx of [12, w - 12]) lamp(ctx, mx, h - 14, on, '#ff4a3a', p.t, 2, true);
+    ctx.save();
+    ctx.translate(w - 22, 18);
+    ctx.rotate(on ? p.t * 0.8 : 0);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(2, 3, 8, 3, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = LB.bone;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 8, 3, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.restore();
+    lamp(ctx, 22, h - 12, on, '#7fd8ff', p.t, 3);
+  }
+}
+
+/**
+ * The Reactor Complex: a blast furnace and its cooling pond, after Altos Hornos de Bizkaia. The
+ * furnace is a drum of dressed stone hooped in iron under a conical cap in the side's colour, its
+ * tuyeres glowing round the cap while powered; three hot-blast stoves with caps ringed in the
+ * side's colour feed it along the bustle main; a stone cooling tower stands in the pond venting
+ * steam, and a skip runs up the incline from the ore bunkers.
+ */
+function drawReactor(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const fx = 70;
+  const fy = 43;
+  const tx = 27;
+  const ty = 72;
+  const stoves = [14, 30, 46];
+  const ramp: [Pt, Pt] = [
+    [84, 79],
+    [80, 62],
+  ];
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    // The pond and its coping.
+    ctx.fillStyle = BS.stone.light;
+    rrect(ctx, 5, 52, 46, 39, 6);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    const wg = ctx.createLinearGradient(7, 54, 49, 89);
+    wg.addColorStop(0, BS.water);
+    wg.addColorStop(1, mix(BS.water, '#0f2430', 0.45));
+    ctx.fillStyle = wg;
+    rrect(ctx, 7.4, 54.4, 41.2, 34.2, 4.5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(8, 54.4, 40, 1.4);
+    // The cooling tower, standing in the pond.
+    ctx.fillStyle = 'rgba(8,24,32,0.45)';
+    circle(ctx, tx + 5, ty + 5, 13);
+    ctx.fill();
+    const g = ctx.createRadialGradient(tx - 5, ty - 5, 1, tx, ty, 13);
+    g.addColorStop(0, BS.stone.light);
+    g.addColorStop(1, BS.stone.dark);
+    ctx.fillStyle = g;
+    circle(ctx, tx, ty, 13);
+    ctx.fill();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.35;
+      for (const rr of [10.6, 12]) {
+        circle(ctx, tx, ty, rr);
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    circle(ctx, tx, ty, 13);
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, tx, ty, 8.6);
+    ctx.fill();
+    // The bustle main from the stoves to the furnace.
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(14, 29);
+    ctx.lineTo(fx + 1, 29);
+    ctx.stroke();
+    ctx.strokeStyle = BS.iron.main;
+    ctx.beginPath();
+    ctx.moveTo(14, 27);
+    ctx.lineTo(fx - 1, 27);
+    for (const sx of stoves) {
+      ctx.moveTo(sx, 20);
+      ctx.lineTo(sx, 27);
+    }
+    ctx.stroke();
+    // The stoves: stone cylinders under iron domes, ringed in the side's colour.
+    for (const sx of stoves) {
+      roundShadow(ctx, sx, 15, 7.4, 7);
+      const sg = ctx.createRadialGradient(sx - 3, 12, 0.5, sx, 15, 7.4);
+      sg.addColorStop(0, BS.stone.light);
+      sg.addColorStop(1, BS.stone.dark);
+      ctx.fillStyle = sg;
+      circle(ctx, sx, 15, 7.4);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      ctx.strokeStyle = LB.ink;
+      ctx.lineWidth = 2.2;
+      circle(ctx, sx, 15, 5.8);
+      ctx.stroke();
+      ctx.strokeStyle = team.main;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      dome(ctx, sx, 15, 4.6, BS.iron, 6);
+    }
+    // The ore bunkers, the incline's rails.
+    eaveShadow(ctx, 74, 80, 18, 10, 2);
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(74, 80, 18, 10);
+    ctx.fillStyle = '#6b4a36';
+    ctx.fillRect(75.5, 81.5, 7, 7);
+    ctx.fillStyle = '#4a4440';
+    ctx.fillRect(84, 81.5, 6.5, 7);
+    ctx.strokeStyle = BS.iron.main;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (const o of [-2, 2]) {
+      ctx.moveTo(ramp[0][0] + o, ramp[0][1]);
+      ctx.lineTo(ramp[1][0] + o, ramp[1][1]);
+    }
+    ctx.stroke();
+    // The furnace: an ashlar drum hooped in iron.
+    roundShadow(ctx, fx, fy, 21, 10);
+    const fg = ctx.createRadialGradient(fx - 8, fy - 8, 2, fx, fy, 21);
+    fg.addColorStop(0, BS.stone.light);
+    fg.addColorStop(0.7, BS.stone.main);
+    fg.addColorStop(1, BS.stone.dark);
+    ctx.fillStyle = fg;
+    circle(ctx, fx, fy, 21);
+    ctx.fill();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * TAU + (i % 2) * 0.06;
+        ctx.moveTo(fx + Math.cos(a) * 17, fy + Math.sin(a) * 17);
+        ctx.lineTo(fx + Math.cos(a) * 21, fy + Math.sin(a) * 21);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 1.1;
+    circle(ctx, fx, fy, 19.4);
+    ctx.stroke();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    circle(ctx, fx, fy, 21);
+    ctx.stroke();
+    // Its cap in the side's colour, framed in the stripe.
+    ctx.fillStyle = LB.ink;
+    circle(ctx, fx, fy, 16.4);
+    ctx.fill();
+    cone(ctx, fx, fy, 15.4, team, 12, LB.ink, false);
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.8;
+    circle(ctx, fx, fy, 14.6);
+    ctx.stroke();
+    roofBadge(ctx, team, fx - 6, fy - 5, 3);
+  }
+  if (L & LV) {
+    // Steam from the tower.
+    for (let i = 0; i < 4; i++) {
+      const k = frac(p.t * 0.32 + i / 4);
+      ctx.fillStyle = `rgba(235,238,240,${(on ? 0.5 : 0.16) * (1 - k)})`;
+      circle(ctx, tx + k * 7, ty - k * 14, 5 + k * 7);
+      ctx.fill();
+    }
+    // The tuyeres round the cap.
+    ctx.fillStyle = on ? `rgba(125,255,154,${0.65 + 0.3 * Math.sin(p.t * 3)})` : '#3a4246';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU;
+      const px = fx + Math.cos(a) * 17.8;
+      const py = fy + Math.sin(a) * 17.8;
+      ctx.moveTo(px + 1.3, py);
+      ctx.arc(px, py, 1.3, 0, TAU);
+    }
+    ctx.fill();
+    if (on) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      alpha(ctx, 0.16 + 0.08 * Math.sin(p.t * 3));
+      ctx.fillStyle = '#7dff9a';
+      circle(ctx, fx, fy, 20);
+      ctx.fill();
+      ctx.restore();
+      alpha(ctx, 1);
+    }
+    // The skip, running up the incline and back.
+    const k = on ? 0.5 - 0.5 * Math.cos(p.t * 0.9) : 0;
+    const kx = ramp[0][0] + (ramp[1][0] - ramp[0][0]) * k;
+    const ky = ramp[0][1] + (ramp[1][1] - ramp[0][1]) * k;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(kx - 2, ky - 1.4, 5.6, 4.4);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(kx - 2.8, ky - 2.2, 5.6, 4.4);
+    ctx.fillStyle = '#5a4030';
+    ctx.fillRect(kx - 1.8, ky - 1.2, 3.6, 2.4);
+    lamp(ctx, w - 8, 8, on, '#7dff9a', p.t, 3);
+    lamp(ctx, 56, h - 9, on, '#ffb43a', p.t, 2, true);
+  }
+}
+
+/**
+ * The Fortress: a bastion of the Hondarribia walls. Its talus falls on every face in courses of
+ * dressed ashlar, each face lit by the way it slopes, quoins up every arris, the cordon (the
+ * rounded string course) round its top, a parapet with embrasures, and a garita (sentry box) on
+ * each corner under a cap in the side's colour. The great gun turns on its race in the middle.
+ */
+function drawFortress(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) {
+    const ring = (d: number): Pt[] => {
+      const a = 1.5 + d;
+      const b = w - 1.5 - d;
+      const c = 11 - d * 0.42;
+      return [
+        [a + c, a],
+        [b - c, a],
+        [b, a + c],
+        [b, b - c],
+        [b - c, b],
+        [a + c, b],
+        [a, b - c],
+        [a, a + c],
+      ];
+    };
+    const outer = ring(0);
+    const top = ring(6);
+    const terrace = ring(9.5);
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    poly(ctx, outer.map(([x, y]) => [x + 3.5, y + 4.5] as Pt));
+    ctx.fill();
+    const fine = lod(ctx) >= 1.25;
+    for (let i = 0; i < 8; i++) {
+      const A = outer[i];
+      const B = outer[(i + 1) % 8];
+      const C = top[(i + 1) % 8];
+      const D = top[i];
+      const ex = B[0] - A[0];
+      const ey = B[1] - A[1];
+      const len = Math.hypot(ex, ey);
+      const ux = ex / len;
+      const uy = ey / len;
+      // Outward normal: the edge turned a quarter clockwise in screen space.
+      const nx = uy;
+      const ny = -ux;
+      ctx.fillStyle = roofTone(BS.stone, nx, ny);
+      poly(ctx, [A, B, C, D]);
+      ctx.fill();
+      if (fine) {
+        ctx.save();
+        poly(ctx, [A, B, C, D]);
+        ctx.clip();
+        ctx.strokeStyle = BS.joint;
+        ctx.lineWidth = 0.35;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const d0 = k * 1.5;
+          ctx.moveTo(A[0] - nx * d0 - ux * 4, A[1] - ny * d0 - uy * 4);
+          ctx.lineTo(B[0] - nx * d0 + ux * 4, B[1] - ny * d0 + uy * 4);
+          for (let s = (k % 2) * 1.8; s < len + 4; s += 3.6) {
+            const px = A[0] + ux * s - nx * d0;
+            const py = A[1] + uy * s - ny * d0;
+            ctx.moveTo(px, py);
+            ctx.lineTo(px - nx * 1.5, py - ny * 1.5);
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    // Quoins up every arris.
+    ctx.lineCap = 'butt';
+    for (let i = 0; i < 8; i++) {
+      const [ax, ay] = outer[i];
+      const [bx, by] = top[i];
+      ctx.strokeStyle = BS.quoin;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      if (fine) {
+        ctx.strokeStyle = BS.joint;
+        ctx.lineWidth = 1.7;
+        ctx.setLineDash([0.5, 1.5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    poly(ctx, outer);
+    ctx.stroke();
+    // The terrace, its parapet with embrasures, and the cordon below it.
+    ctx.fillStyle = BS.stone.light;
+    poly(ctx, top);
+    ctx.fill();
+    ctx.fillStyle = BS.flags.main;
+    poly(ctx, terrace);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(terrace[7][0], terrace[7][1]);
+    ctx.lineTo(terrace[0][0], terrace[0][1]);
+    ctx.lineTo(terrace[1][0], terrace[1][1]);
+    ctx.moveTo(terrace[6][0], terrace[6][1]);
+    ctx.lineTo(terrace[7][0], terrace[7][1]);
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    for (const [ex, ey, ew, eh] of [
+      [cx - 2, 7.5, 4, 3.5],
+      [cx - 2, h - 11, 4, 3.5],
+      [7.5, cy - 2, 3.5, 4],
+      [w - 11, cy - 2, 3.5, 4],
+    ])
+      ctx.fillRect(ex, ey, ew, eh);
+    ctx.strokeStyle = BS.quoin;
+    ctx.lineWidth = 1.3;
+    poly(ctx, top);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(30,24,16,0.55)';
+    ctx.lineWidth = 0.5;
+    poly(ctx, ring(6.9));
+    ctx.stroke();
+    // The race and the gun's ring.
+    ctx.fillStyle = LB.ink;
+    circle(ctx, cx, cy, 13.4);
+    ctx.fill();
+    ctx.strokeStyle = BS.iron.main;
+    ctx.lineWidth = 1;
+    circle(ctx, cx, cy, 12.4);
+    ctx.stroke();
+    // The garitas on the four corners, capped in the side's colour.
+    for (const i of [0, 2, 4, 6]) {
+      const [ax, ay] = top[i];
+      const [bx, by] = top[(i + 7) % 8];
+      const gx = (ax + bx) / 2;
+      const gy = (ay + by) / 2;
+      roundShadow(ctx, gx, gy, 4.4, 4);
+      ctx.fillStyle = BS.stone.main;
+      circle(ctx, gx, gy, 4.4);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+      cone(ctx, gx, gy, 3.6, team, 8, LB.ink, false);
+    }
+  }
+  if (!(L & LV)) return;
+  const a = p.turret;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(a);
+  const recoil = Math.max(0, 4 - p.sinceShot * 14);
+  gun(ctx, a, team, 8, 24, 5.4, recoil, p.sinceShot < 0.15);
+  const head = BASTION_TURRET;
+  turretShadow(ctx, a, head, 2);
+  const top = facet(ctx, head, a, 1.6, team, TURRET_LIFT);
+  ctx.strokeStyle = team.stripe;
+  alpha(ctx, 0.6);
+  ctx.lineWidth = 0.5;
+  poly(ctx, inset(top, 0.8));
+  ctx.stroke();
+  alpha(ctx, 1);
+  facet(ctx, box(8.6 - recoil * 0.3, -4, 3.4, 8), a, 0.8, LB.gunmetal);
+  hatch(ctx, a, -5, -3.6, 2.8, mix(team.main, team.dark, 0.35));
+  sight(ctx, 2.4, -7.6, 3.4, 2);
+  insignia(ctx, team, -5.6, 3.8, 2.6);
+  ctx.restore();
+  lamp(ctx, cx, h - 4.5, !p.lowPower, '#ff4a3a', p.t, 4, true);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Field Yard and the Command Academy.
+
+/** A flat container roof, ribbed: the Field Yard's modules. */
+function container(ctx: Ctx, x: number, y: number, w: number, h: number, k: Tone, trim: string | null) {
+  eaveShadow(ctx, x, y, w, h, 3);
+  const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
+  g.addColorStop(0, mix(k.main, k.light, 0.35));
+  g.addColorStop(1, mix(k.main, k.dark, 0.25));
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  if (lod(ctx) >= 1.25) ruled(ctx, x, y, x + w, y + h, 1.6, true, mix(k.main, k.dark, 0.5), 0.45, 1);
+  ctx.fillStyle = LB.ink;
+  for (const [cx, cy] of [
+    [x, y],
+    [x + w - 1.8, y],
+    [x, y + h - 1.8],
+    [x + w - 1.8, y + h - 1.8],
+  ])
+    ctx.fillRect(cx, cy, 1.8, 1.8);
+  if (trim) liveryTrim(ctx, x, y, w, h, trim);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(x, y, w, h);
+}
+
+
+/**
+ * The Field Yard: an open builder's yard. Flat ribbed modules (one in the side's colour, one in
+ * iron) set down on outrigger feet, timber and dressed stone stacked on the earth, the court-ruled
+ * loading edges, and the crane that slews while it builds.
+ */
+function drawFieldYard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const work = !!p.working;
+  const bx = w - 16;
+  const by = h - 16;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'earth');
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(5, 5, w - 10, 2.4);
+    ctx.fillRect(5, h - 7.4, w - 10, 2.4);
+    cuadros(ctx, 6, 5.3, w - 6, 7.1, 2.6, true, LB.signal);
+    cuadros(ctx, 6, h - 7.1, w - 6, h - 5.3, 2.6, true, LB.signal);
+    // Outrigger feet.
+    ctx.fillStyle = LB.ink;
+    for (const [fx, fy] of [
+      [7, 10],
+      [41, 10],
+      [7, 29],
+      [41, 29],
+    ])
+      ctx.fillRect(fx - 2, fy - 2, 4, 4);
+    container(ctx, 9, 11, 30, 17, team, team.stripe);
+    roofBadge(ctx, team, 17, 19.5, 3);
+    container(ctx, 43, 11, 14, 22, BS.iron, null);
+    // Stacked timber, dressed stone, a mortar box.
+    ctx.fillStyle = BS.timber.light;
+    ctx.fillRect(8, 34, 16, 3);
+    ctx.fillRect(9, 37.4, 14, 3);
+    ctx.fillRect(8, 40.8, 16, 3);
+    ctx.fillStyle = 'rgba(30,20,12,0.45)';
+    ctx.fillRect(8, 37, 16, 0.5);
+    ctx.fillRect(8, 43.8, 16, 0.7);
+    for (let i = 0; i < 3; i++) crate(ctx, 8 + i * 6, h - 19, 5, i % 2 ? BS.stone.main : BS.stone.light);
+    ctx.fillStyle = '#bdb6a6';
+    ctx.fillRect(28, 37, 9, 6);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(28, 37, 9, 6);
+    ctx.fillStyle = BS.iron.dark;
+    circle(ctx, bx, by, 3.4);
+    ctx.fill();
+  }
+  if (L & LV) {
+    const a = work && on ? -Math.PI / 2 + Math.sin(p.t * 0.7) * 0.9 : -2.4;
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(bx + 2, by + 3);
+    ctx.lineTo(bx + 2 + Math.cos(a) * 22, by + 3 + Math.sin(a) * 22);
+    ctx.stroke();
+    ctx.strokeStyle = LB.signal;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + Math.cos(a) * 22, by + Math.sin(a) * 22);
+    ctx.stroke();
+    ctx.fillStyle = team.main;
+    circle(ctx, bx, by, 2.2);
+    ctx.fill();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, bx + Math.cos(a) * 22, by + Math.sin(a) * 22, 1.2);
+    ctx.fill();
+    lamp(ctx, w - 9, 11, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
+  }
+}
+
+/**
+ * The Command Academy: a casa consistorial in its U. A hip roof in the side's colour over the main
+ * range, two pavilions coming forward at its ends, the arcade (soportales) between them, the
+ * square stone tower with its bell over the middle, and the plaza ruled as a frontón below.
+ */
+function drawAcademy(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const work = !!p.working && on;
+  const mx = w - 7;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    yard(ctx, 18, 44, w - 36, 13, 'court');
+    cuadros(ctx, 20, 45, w - 20, 56, 4, true, 'rgba(240,232,212,0.8)');
+    // The arcade between the pavilions: piers and dark arches.
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(17, 34, 30, 5);
+    ctx.fillStyle = LB.ink;
+    for (let i = 0; i < 4; i++) ctx.fillRect(18.6 + i * 7.2, 35, 4.8, 3.6);
+    hip(ctx, 5, 7, w - 10, 28, team, 'tile', team.stripe, 4);
+    hip(ctx, 5, 26, 13, 17, team, 'tile', team.stripe, 4);
+    hip(ctx, w - 18, 26, 13, 17, team, 'tile', team.stripe, 4);
+    // The tower: dressed stone, its slate pyramid, the bell in its opening.
+    eaveShadow(ctx, 25, 11, 14, 14, 8);
+    facet(ctx, box(25, 11, 14, 14), 0, 1.6, BS.stone);
+    hip(ctx, 26.4, 12.4, 11.2, 11.2, BS.slate, 'slate', null, 0);
+    ctx.fillStyle = '#c99a2a';
+    circle(ctx, 32, 18, 1.1);
+    ctx.fill();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, mx, h - 18, 1);
+    ctx.fill();
+    roofBadge(ctx, team, 11.5, 36, 2.8);
+  }
+  if (L & LV) {
+    for (let i = 0; i < 4; i++) {
+      const lit = on && (work ? frac(p.t * 0.6 + i * 0.29) < 0.75 : i % 2 === 0);
+      if (!lit) continue;
+      ctx.fillStyle = 'rgba(255,214,140,0.8)';
+      ctx.fillRect(19.2 + i * 7.2, 36.6, 3.6, 1.6);
+    }
+    const wave = Math.sin(p.t * 3) * 1.2;
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.moveTo(mx + 3, h - 14);
+    ctx.lineTo(mx - 6, h - 13 + wave);
+    ctx.lineTo(mx - 6, h - 9 + wave);
+    ctx.lineTo(mx + 3, h - 10);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    ctx.beginPath();
+    ctx.moveTo(mx, h - 20.5);
+    ctx.quadraticCurveTo(mx - 4, h - 19.5 + wave, mx - 9, h - 20);
+    ctx.lineTo(mx - 9, h - 16);
+    ctx.quadraticCurveTo(mx - 4, h - 15.5 + wave, mx, h - 16.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(mx - 9, h - 18.6 + wave * 0.4, 9, 0.8);
+    lamp(ctx, w - 9, h - 7, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Industry, supply and territory: the Fuel Well, the Foundry, the Depot, the Watchtower, the Quarters.
+
+/** The Fuel Well: a pump jack nodding over the wellhead, a fuel tank banded in the side's colour, and the pipe between. */
+function drawFuelWell(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const work = !!p.working && !p.lowPower;
+  const px = 24;
+  const py = h - 30;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'earth');
+    ctx.fillStyle = 'rgba(20,18,16,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(15, h - 14, 8, 5, 0, 0, TAU);
+    ctx.fill();
+    // The tank: a horizontal cylinder in the side's colour on stone saddles.
+    const tx = w - 22;
+    const ty = 7;
+    eaveShadow(ctx, tx, ty, 15, 30, 5, 7);
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(tx - 1.5, ty + 5, 18, 3);
+    ctx.fillRect(tx - 1.5, ty + 22, 18, 3);
+    const g = ctx.createLinearGradient(tx, 0, tx + 15, 0);
+    g.addColorStop(0, team.light);
+    g.addColorStop(0.35, team.main);
+    g.addColorStop(1, team.dark);
+    ctx.fillStyle = g;
+    rrect(ctx, tx, ty, 15, 30, 7);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(tx, ty + 13, 15, 3);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(tx, ty + 12.6, 15, 0.4);
+    ctx.fillRect(tx, ty + 16, 15, 0.4);
+    roofBadge(ctx, team, tx + 7.5, ty + 24.5, 2.6);
+    // The pipe from the wellhead to the tank.
+    ctx.strokeStyle = BS.iron.main;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(15, h - 14);
+    ctx.lineTo(tx + 7.5, h - 14);
+    ctx.lineTo(tx + 7.5, ty + 30);
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, 15, h - 14, 3.6);
+    ctx.fill();
+    // The jack's A-frame.
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px - 6, py + 18);
+    ctx.lineTo(px, py);
+    ctx.lineTo(px + 6, py + 18);
+    ctx.stroke();
+  }
+  if (L & LV) {
+    const tilt = work ? Math.sin(p.t * 2.4) * 0.28 : 0.1;
+    const c = Math.cos(tilt);
+    const sn = Math.sin(tilt);
+    const head = { x: px - 13 * c, y: py - 13 * sn };
+    const tail = { x: px + 11 * c, y: py + 11 * sn };
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(head.x + 3, head.y + 4);
+    ctx.lineTo(tail.x + 3, tail.y + 4);
+    ctx.stroke();
+    ctx.strokeStyle = LB.signal;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(head.x, head.y);
+    ctx.lineTo(tail.x, tail.y);
+    ctx.stroke();
+    ctx.fillStyle = team.main;
+    rrect(ctx, head.x - 3, head.y - 3, 6, 8, 2);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(head.x, head.y + 5);
+    ctx.lineTo(15, h - 15);
+    ctx.stroke();
+    ctx.fillStyle = BS.iron.dark;
+    circle(ctx, tail.x, tail.y + 2, 3.2);
+    ctx.fill();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, px, py, 1.4);
+    ctx.fill();
+    lamp(ctx, w - 8, h - 8, work, '#7ee08a', p.t, 3);
+  }
+}
+
+/**
+ * The Foundry: a ferrería and its blast furnace. A casting hall under riveted sheet in the side's
+ * colour, a round furnace stack of dressed stone banded in iron with the tap glowing while it
+ * smelts, ingots stacked on the apron.
+ */
+function drawFoundry(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const work = !!p.working && !p.lowPower;
+  const fx = w - 17;
+  const fy = 20;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    const ry = gable(ctx, 6, 7, w - 34, h - 26, 'x', 0.5, team, 'sheet', team.stripe, 5);
+    roofBadge(ctx, team, 14, ry + 7, 3);
+    for (let i = 0; i < 4; i++) skylight(ctx, 12 + i * 12, 10, 6, 3.4, work);
+    // The tap mouth and its runner in the apron.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(16, h - 18, 22, 4);
+    ctx.fillStyle = '#2a1a12';
+    ctx.fillRect(17, h - 17, 20, 2);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(43 + i * 7, h - 13, 6, 4);
+      ctx.fillStyle = i % 2 ? '#a7adb1' : '#c3c9cc';
+      ctx.fillRect(42 + i * 7, h - 14, 6, 4);
+    }
+    // The furnace: stone, iron bands, its dark throat.
+    roundShadow(ctx, fx, fy, 12, 14);
+    const g = ctx.createRadialGradient(fx - 5, fy - 5, 1, fx, fy, 12);
+    g.addColorStop(0, BS.stone.light);
+    g.addColorStop(1, BS.stone.dark);
+    ctx.fillStyle = g;
+    circle(ctx, fx, fy, 12);
+    ctx.fill();
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 1;
+    circle(ctx, fx, fy, 10.2);
+    ctx.stroke();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    circle(ctx, fx, fy, 12);
+    ctx.stroke();
+    ctx.fillStyle = BS.tile.dark;
+    circle(ctx, fx, fy, 7);
+    ctx.fill();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, fx, fy, 5);
+    ctx.fill();
+    // Its charging bridge from the hall.
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(w - 28, fy - 1.4, 4, 2.8);
+    band(ctx, team, fx - 12, fy + 14, 24, 1.3);
+  }
+  if (L & LV) {
+    if (work) {
+      const glow = 0.65 + 0.35 * Math.sin(p.t * 5);
+      ctx.fillStyle = `rgba(255,${Math.round(120 + 60 * glow)},40,${0.55 + 0.4 * glow})`;
+      ctx.fillRect(17, h - 17, 20, 2);
+      ctx.fillStyle = `rgba(255,${Math.round(140 + 60 * glow)},60,${0.5 + 0.4 * glow})`;
+      circle(ctx, fx, fy, 4.6);
+      ctx.fill();
+      for (let i = 0; i < 3; i++) {
+        const f = frac(p.t * 0.5 + i / 3);
+        alpha(ctx, 0.4 * (1 - f));
+        ctx.fillStyle = '#8a8780';
+        circle(ctx, fx + f * 6, fy - 3 - f * 12, 3 + f * 4);
+        ctx.fill();
+      }
+      alpha(ctx, 1);
+    }
+    lamp(ctx, w - 8, h - 7, work, '#ffb050', p.t, 3);
+  }
+}
+
+/** The Depot: crates stacked under an open terracotta shed, a pallet under a tarpaulin in the side's colour, a mast lit while linked. */
+function drawDepot(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const mx = w - 10;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    crate(ctx, 8, h - 25, 12, '#9c8458');
+    crate(ctx, 21, h - 25, 12, '#8a744b');
+    crate(ctx, 34, h - 22, 9, '#a88f60');
+    // The open shed along the north: posts and a lean-to of tile.
+    leanTo(ctx, 6, 6, 34, 18, 's', BS.slate, 'slate', 4);
+    ctx.fillStyle = BS.timber.dark;
+    for (const x of [7, 22, 38]) ctx.fillRect(x, 23, 1.6, 1.6);
+    // The pallet under its tarpaulin, lashed.
+    eaveShadow(ctx, w - 22, 9, 16, 16, 3, 3);
+    const g = ctx.createLinearGradient(w - 22, 9, w - 6, 25);
+    g.addColorStop(0, team.light);
+    g.addColorStop(0.4, team.main);
+    g.addColorStop(1, team.dark);
+    ctx.fillStyle = g;
+    rrect(ctx, w - 22, 9, 16, 16, 3);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(w - 22, 14);
+    ctx.lineTo(w - 6, 14);
+    ctx.moveTo(w - 22, 20);
+    ctx.lineTo(w - 6, 20);
+    ctx.stroke();
+    insignia(ctx, team, w - 14, 17, 2.4);
+    lattice(ctx, mx - 2, h - 33, 4, 12);
+  }
+  if (L & LV) lamp(ctx, mx, h - 31, !p.lowPower, '#78d8ff', p.t, 2, true);
+}
+
+/** The Watchtower: a timber tower seen from above, its plank platform, a pennant in the side's colour and a gun that turns. */
+function drawWatchtower(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) {
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(9, 11, w - 10, h - 10);
+    ctx.fillStyle = BS.stone.main;
+    for (const [x, y] of [
+      [3, 3],
+      [w - 8, 3],
+      [3, h - 8],
+      [w - 8, h - 8],
+    ])
+      ctx.fillRect(x, y, 5, 5);
+    ctx.fillStyle = BS.timber.light;
+    ctx.fillRect(5, 5, w - 10, h - 10);
+    ruled(ctx, 5, 5, w - 5, h - 5, 2.6, true, 'rgba(40,26,14,0.55)', 0.4, 1.3);
+    ctx.fillStyle = BS.timber.dark;
+    ctx.fillRect(5, 5, w - 10, 1.4);
+    ctx.fillRect(5, h - 6.4, w - 10, 1.4);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(5, 6.4, w - 10, 1);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+    ctx.fillStyle = BS.iron.dark;
+    circle(ctx, cx, cy, 3.6);
+    ctx.fill();
+  }
+  if (L & LV) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(p.turret);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(1, 0, 10, 2.4);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(0, -1.2, 10, 2.4);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(7.6, -1.2, 1, 2.4);
+    ctx.restore();
+    ctx.fillStyle = team.main;
+    circle(ctx, cx, cy, 2.2);
+    ctx.fill();
+    const wave = Math.sin(p.t * 5) * 0.8;
+    ctx.fillStyle = team.main;
+    ctx.beginPath();
+    ctx.moveTo(w - 6, 3);
+    ctx.lineTo(w + 1, 5 + wave);
+    ctx.lineTo(w - 6, 7.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, w - 6, 3, 0.8);
+    ctx.fill();
+    if (p.sinceShot < 0.12) {
+      ctx.fillStyle = 'rgba(255,220,120,0.9)';
+      circle(ctx, cx + Math.cos(p.turret) * 11, cy + Math.sin(p.turret) * 11, 2);
+      ctx.fill();
+    }
+  }
+}
+
+/**
+ * The Quarters: a courtyard house, the etxe round its patio. One tiled roof in the side's colour
+ * runs round the square, falling outward to the eaves and inward to the patio, where the tree
+ * stands; the way in is an arch through the south range.
+ */
+function drawQuarters(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  if (!(L & ST)) return;
+  const on = !p.lowPower;
+  plinth(ctx, 2, 2, w - 4, h - 4);
+  yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+  const o = 5;
+  const O = w - 5;
+  const r = 13;
+  const R = w - 13;
+  const i = 21;
+  const I = w - 21;
+  eaveShadow(ctx, o, o, O - o, O - o, 5);
+  const k = team;
+  // Outer planes, falling to the eaves.
+  roofPlane(ctx, [[o, o], [O, o], [R, r], [r, r]], k, 'tile', 0, -1);
+  roofPlane(ctx, [[O, o], [O, O], [R, R], [R, r]], k, 'tile', 1, 0);
+  roofPlane(ctx, [[O, O], [o, O], [r, R], [R, R]], k, 'tile', 0, 1);
+  roofPlane(ctx, [[o, O], [o, o], [r, r], [r, R]], k, 'tile', -1, 0);
+  // Inner planes, falling to the patio.
+  roofPlane(ctx, [[r, r], [R, r], [I, i], [i, i]], k, 'tile', 0, 1);
+  roofPlane(ctx, [[R, r], [R, R], [I, I], [I, i]], k, 'tile', -1, 0);
+  roofPlane(ctx, [[R, R], [r, R], [i, I], [I, I]], k, 'tile', 0, -1);
+  roofPlane(ctx, [[r, R], [r, r], [i, i], [i, I]], k, 'tile', 1, 0);
+  liveryTrim(ctx, o, o, O - o, O - o, team.stripe);
+  // The patio: flags, the roof's shadow across its north and west, the tree.
+  ctx.fillStyle = BS.flags.main;
+  ctx.fillRect(i, i, I - i, I - i);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(i, i, I - i, 3.5);
+  ctx.fillRect(i, i + 3.5, 3.5, I - i - 3.5);
+  tree(ctx, w / 2 + 1, h / 2 + 1, 6, 17);
+  // The ridges and hips in the stripe.
+  ctx.strokeStyle = 'rgba(14,12,10,0.6)';
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(r, r, R - r, R - r);
+  ctx.strokeStyle = team.stripe;
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(r, r, R - r, R - r);
+  for (const [ax, ay, bx, by] of [
+    [o, o, i, i],
+    [O, o, I, i],
+    [O, O, I, I],
+    [o, O, i, I],
+  ])
+    ridgeLine(ctx, ax, ay, bx, by, team.stripe, 0.9);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(o, o, O - o, O - o);
+  ctx.strokeRect(i, i, I - i, I - i);
+  // The arch through the south range.
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(w / 2 - 3, I, 6, O - I);
+  ctx.fillStyle = BS.stone.light;
+  ctx.fillRect(w / 2 - 4, O - 1.4, 8, 1.4);
+  chimney(ctx, 9, 30, 3.4, BS.stone, 4);
+  chimney(ctx, 50, 24, 3.4, BS.stone, 4);
+  skylight(ctx, 26, 15, 3, 2, on);
+  skylight(ctx, 46, 34, 2, 3, on);
+  roofBadge(ctx, team, 44, 55.5, 2.6);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Defences and strategic structures: the Point Defence, the Bunker, the Supply Cache, the
+// Intelligence Centre, the Decoy.
+
+/** The Point Defence: a square block of dressed stone with its radar and a fast mount, firing at shells in flight. */
+function drawPointDefence(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(4.5, 5.5, w - 4, h - 4);
+    facet(ctx, box(1.5, 1.5, w - 3, h - 3), 0, 3.2, BS.stone);
+    ctx.fillStyle = BS.quoin;
+    for (const [x, y] of [
+      [1.5, 1.5],
+      [w - 4.5, 1.5],
+      [1.5, h - 4.5],
+      [w - 4.5, h - 4.5],
+    ])
+      ctx.fillRect(x, y, 3, 3);
+    ctx.fillStyle = LB.ink;
+    circle(ctx, cx, cy + 1, 7.4);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    ctx.fillRect(5, h - 6, w - 10, 1.2);
+  }
+  if (!(L & LV)) return;
+  const spin = p.t * (p.lowPower ? 0.8 : 3);
+  ctx.save();
+  ctx.translate(cx + 8, cy - 8);
+  ctx.rotate(spin);
+  ctx.fillStyle = LB.bone;
+  ctx.fillRect(-4.5, -1, 9, 2);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.5;
+  ctx.strokeRect(-4.5, -1, 9, 2);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(cx, cy + 1);
+  ctx.rotate(p.turret);
+  const firing = p.sinceShot < 0.25;
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(3, -1, 11, 4);
+  ctx.fillStyle = LB.graphite;
+  ctx.fillRect(3, -1.8, 10, 3.6);
+  ctx.fillStyle = LB.ink;
+  for (const by of [-1.1, 0, 1.1]) ctx.fillRect(12, by - 0.35, 2.2, 0.7);
+  if (firing) {
+    ctx.fillStyle = `rgba(190,240,255,${1 - p.sinceShot * 4})`;
+    circle(ctx, 15.5, 0, 2.6);
+    ctx.fill();
+  }
+  const g = litGrad(ctx, p.turret, 6, mix(team.main, team.light, 0.4), team.dark);
+  ctx.fillStyle = g;
+  circle(ctx, 0, 0, 6);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+  insignia(ctx, team, -1, 0.6, 1.5);
+  ctx.restore();
+  lamp(ctx, cx - 9.5, cy + 9.5, !p.lowPower, '#5ad0ff', p.t, 4, true);
+}
+
+/** The Fortified Bunker: a round pillbox of dressed stone ringed by a low wall, its slits flashing while the garrison fights. */
+function drawBunker(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = w * 0.32;
+  if (L & ST) {
+    // The ring wall.
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    circle(ctx, cx + 2.5, cy + 3.5, w / 2 - 2);
+    ctx.fill();
+    ctx.fillStyle = BS.stone.main;
+    circle(ctx, cx, cy, w / 2 - 3);
+    ctx.fill();
+    ctx.fillStyle = BS.earth.main;
+    circle(ctx, cx, cy, w / 2 - 7);
+    ctx.fill();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * TAU;
+        ctx.moveTo(cx + Math.cos(a) * (w / 2 - 7), cy + Math.sin(a) * (w / 2 - 7));
+        ctx.lineTo(cx + Math.cos(a) * (w / 2 - 3), cy + Math.sin(a) * (w / 2 - 3));
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    circle(ctx, cx, cy, w / 2 - 3);
+    ctx.stroke();
+    // The pillbox: a stone dome.
+    roundShadow(ctx, cx, cy, r, 5);
+    dome(ctx, cx, cy, r, BS.stone, 0);
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.4;
+      for (const rr of [r * 0.45, r * 0.75]) {
+        circle(ctx, cx, cy, rr);
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 2.6;
+    circle(ctx, cx, cy, w * 0.16);
+    ctx.stroke();
+    ctx.strokeStyle = team.main;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    insignia(ctx, team, cx, cy, 3.6);
+  }
+  if (L & LV) {
+    const firing = !!p.working && Math.sin(p.t * 22) > 0.2;
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * TAU + Math.PI / 4;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * w * 0.24, cy + Math.sin(a) * h * 0.24);
+      ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = firing && k % 2 === Math.floor(p.t * 3) % 2 ? 'rgba(255,214,120,0.95)' : LB.ink;
+      ctx.fillRect(-4, -1.1, 8, 2.2);
+      ctx.restore();
+    }
+  }
+}
+
+/** The Supply Cache: crates under a tarpaulin in the side's colour, with a mending cross that glows while it is at work. */
+function drawSupplyCache(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  if (L & ST) {
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(4, 6, w - 6, h - 7);
+    crate(ctx, 3, h - 14, 11, '#9c8458');
+    crate(ctx, 15, h - 14, 11, '#8a744b');
+    const g = ctx.createLinearGradient(5, 4, w - 5, 17);
+    g.addColorStop(0, team.light);
+    g.addColorStop(0.4, team.main);
+    g.addColorStop(1, team.dark);
+    ctx.fillStyle = g;
+    rrect(ctx, 5, 4, w - 10, 13, 3);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.fillStyle = LB.bone;
+    ctx.fillRect(w / 2 - 5.5, 5.5, 11, 10);
+  }
+  if (L & LV) {
+    const glow = p.working ? 0.65 + 0.35 * Math.sin(p.t * 5) : 0.9;
+    ctx.fillStyle = LB.mender;
+    alpha(ctx, glow);
+    ctx.fillRect(w / 2 - 1.5, 6.5, 3, 8);
+    ctx.fillRect(w / 2 - 4.5, 9, 9, 3);
+    alpha(ctx, 1);
+  }
+}
+
+/**
+ * The Intelligence Centre: a sealed blockhouse with a flat roof terrace in the side's colour behind
+ * a stone parapet, a great dish turning on its pier in the middle, the aerial array along the north
+ * and the row of screens under the front; dark when short of power.
+ */
+function drawIntelCentre(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  const cx = 29;
+  const cy = 28;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    eaveShadow(ctx, 6, 6, w - 12, h - 18, 5);
+    // The parapet, then the terrace inside it.
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(6, 6, w - 12, h - 18);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(9, 9, w - 18, 1.6);
+    ctx.fillRect(9, 9, 1.6, h - 24);
+    const g = ctx.createLinearGradient(9, 9, w - 9, h - 15);
+    g.addColorStop(0, mix(team.main, team.light, 0.2));
+    g.addColorStop(1, mix(team.main, team.dark, 0.3));
+    ctx.fillStyle = g;
+    ctx.fillRect(10.6, 10.6, w - 21.2, h - 27.2);
+    if (lod(ctx) >= 1.25) ruled(ctx, 10.6, 10.6, w - 10.6, h - 16.6, 4, false, mix(team.main, team.dark, 0.45), 0.4, 1);
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.75;
+    ctx.strokeRect(11.4, 11.4, w - 22.8, h - 28.8);
+    ctx.fillStyle = BS.quoin;
+    for (const [qx, qy] of [
+      [6, 6],
+      [w - 9, 6],
+      [6, h - 15],
+      [w - 9, h - 15],
+    ])
+      ctx.fillRect(qx, qy, 3, 3);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(6, 6, w - 12, h - 18);
+    // The dish's pier.
+    roundShadow(ctx, cx, cy, 5, 2);
+    ctx.fillStyle = BS.stone.main;
+    circle(ctx, cx, cy, 5);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    // Aerial array in the north-east corner of the terrace.
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(w - 19 + i * 3.4, 15, 3, 0.8);
+      ctx.fillStyle = LB.graphite;
+      circle(ctx, w - 19 + i * 3.4, 15, 0.9);
+      ctx.fill();
+    }
+    roofBadge(ctx, team, w - 17, h - 22, 3);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(9, h - 11, w - 18, 4.6);
+  }
+  if (L & LV) {
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = on ? ((i + Math.floor(p.t * 2)) % 4 === 0 ? 'rgba(160,255,190,0.95)' : 'rgba(110,200,255,0.8)') : 'rgba(40,46,48,0.9)';
+      ctx.fillRect(10 + i * ((w - 20) / 4), h - 10, (w - 20) / 4 - 2, 2.6);
+    }
+    const ang = on ? p.t * 1.4 : 0.6;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(2, 3, 13, 7, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = litGrad(ctx, ang, 13, LB.bone, LB.boneShade);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 13, 7, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(10.5, 0);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = team.main;
+    circle(ctx, cx, cy, 2.4);
+    ctx.fill();
+    lamp(ctx, w - 19, 15, on, '#ff6a5a', p.t, 1.5, true);
+  }
+}
+
+/** The Decoy, as its owner sees it: an inflatable in the side's colour, pegged down at the corners. */
+function drawDecoy(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  if (L & ST) {
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    rrect(ctx, 6, 8, w - 8, h - 10, 10);
+    ctx.fill();
+    ctx.fillStyle = BS.iron.dark;
+    for (const [x, y] of [
+      [4, 4],
+      [w - 4, 4],
+      [4, h - 4],
+      [w - 4, h - 4],
+    ])
+      ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+  }
+  if (!(L & LV)) return;
+  const sway = Math.sin(p.t * 1.7) * 0.8;
+  ctx.strokeStyle = 'rgba(30,30,30,0.6)';
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  for (const [x, y] of [
+    [4, 4],
+    [w - 4, 4],
+    [4, h - 4],
+    [w - 4, h - 4],
+  ]) {
+    ctx.moveTo(x, y);
+    ctx.lineTo(w / 2 + (x < w / 2 ? -9 : 9) + sway, h / 2 + (y < h / 2 ? -8 : 8));
+  }
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(w / 2 + sway, h / 2);
+  ctx.fillStyle = litGrad(ctx, 0, w * 0.36, team.light, team.dark);
+  rrect(ctx, -w * 0.34, -h * 0.3, w * 0.68, h * 0.6, 10);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.12, -h * 0.28);
+  ctx.lineTo(-w * 0.12, h * 0.28);
+  ctx.moveTo(w * 0.12, -h * 0.28);
+  ctx.lineTo(w * 0.12, h * 0.28);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Advanced production: the Farm, the Munitions Works, the Training Centre.
+
+/**
+ * The Farm: a txakoli vineyard in pergola rows (the parra) on tilled earth, a baserri barn under a
+ * tiled gable in the side's colour, and an hórreo, the granary raised on its stone piers.
+ */
+function drawFarm(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const work = !!p.working;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'earth');
+    // Furrows under the vines.
+    if (lod(ctx) >= 1.25) ruled(ctx, 6, 6, w - 36, h - 6, 3, false, 'rgba(40,28,14,0.3)', 0.6, 1.5);
+    // The pergola posts.
+    ctx.fillStyle = BS.timber.dark;
+    for (let row = 0; row < 4; row++) for (let x = 8; x < w - 38; x += 8) ctx.fillRect(x, 9 + row * 21.5, 1.4, 1.4);
+    // The barn.
+    const bx = w - 32;
+    const ry = gable(ctx, bx, 6, 27, 30, 'y', 0.5, team, 'tile', team.stripe, 4);
+    roofBadge(ctx, team, ry + 7, 26, 2.8);
+    chimney(ctx, ry - 9, 9, 3.6, BS.stone, 4);
+    // The hórreo: its piers' caps peeking past the eaves, the granary's tiled hip.
+    for (const [px, py] of [
+      [bx + 3, 46],
+      [bx + 21, 46],
+      [bx + 3, 64],
+      [bx + 21, 64],
+    ]) {
+      ctx.fillStyle = BS.stone.light;
+      circle(ctx, px, py, 2.2);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
+    eaveShadow(ctx, bx + 2, 46, 21, 19, 6);
+    ctx.fillStyle = BS.timber.main;
+    ctx.fillRect(bx + 1, 45, 23, 21);
+    hip(ctx, bx, 44, 25, 23, BS.slate, 'slate', null, 0);
+    // A cart and the hay.
+    ctx.fillStyle = '#c9b46a';
+    circle(ctx, bx + 9, h - 14, 4);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    circle(ctx, bx + 10, h - 12.6, 4);
+    ctx.fill();
+    ctx.fillStyle = '#d8c47a';
+    circle(ctx, bx + 9, h - 14, 3.4);
+    ctx.fill();
+  }
+  if (L & LV) {
+    // The vine canopy along each pergola, stirring while it grows.
+    const sway = work ? Math.sin(p.t * 2) * 0.6 : 0;
+    for (let row = 0; row < 4; row++) {
+      const y = 6 + row * 21.5;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(9, y + 3, w - 46, 6.4);
+      ctx.fillStyle = BS.vine;
+      ctx.fillRect(6 + sway, y, w - 46, 6.4);
+      ctx.fillStyle = BS.vineLight;
+      ctx.beginPath();
+      for (let x = 7; x < w - 41; x += 3.2) ctx.rect(x + sway + ((x * 7) % 2), y + 0.6 + ((x * 13) % 3) * 0.6, 1.8, 1.6);
+      ctx.fill();
+      if (work) {
+        ctx.fillStyle = '#c6d77a';
+        ctx.beginPath();
+        for (let x = 10; x < w - 42; x += 7) ctx.rect(x + sway, y + 4.4, 1.2, 1.2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+/**
+ * The Munitions Works: two powder magazines under grassed earth mounds, each with its stone portal
+ * banded in the side's colour, a ventilator cowl and a lightning rod, the narrow-gauge track along
+ * the front with a spur to each door, shells on the apron and the court-ruled loading edge.
+ */
+function drawMunitions(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const work = !!p.working && !p.lowPower;
+  const grass: Tone = { main: '#6a7d48', dark: '#3d4b28', light: '#9cb06c' };
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    // The track and its spurs.
+    rails(ctx, 6, 44, w - 6, 44, 3);
+    for (const px of [25, 71]) rails(ctx, px, 34, px, 44, 3);
+    for (const [mx, mw] of [
+      [6, 39],
+      [51, 39],
+    ]) {
+      vault(ctx, mx, 6, mw, 28, 'x', grass, 'plain', 4);
+      if (lod(ctx) >= 1.25) {
+        ctx.fillStyle = 'rgba(30,40,16,0.35)';
+        ctx.beginPath();
+        for (let i = 0; i < 40; i++) ctx.rect(mx + 2 + hash(i * 3 + mx) * (mw - 4), 8 + hash(i * 7 + 1 + mx) * 24, 1, 0.7);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(200,220,140,0.35)';
+        ctx.beginPath();
+        for (let i = 0; i < 24; i++) ctx.rect(mx + 2 + hash(i * 5 + mx + 9) * (mw - 4), 8 + hash(i * 11 + mx) * 12, 0.8, 0.8);
+        ctx.fill();
+      }
+      // The portal: dressed stone, the door, the side's band over it.
+      const px = mx + mw / 2;
+      eaveShadow(ctx, px - 9, 27, 18, 7, 2);
+      ctx.fillStyle = BS.stone.light;
+      ctx.fillRect(px - 9, 27, 18, 7);
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(px - 4, 30, 8, 4);
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(px - 9, 26.6, 18, 2.8);
+      ctx.fillStyle = team.main;
+      ctx.fillRect(px - 9, 27, 18, 2);
+      ctx.fillStyle = team.stripe;
+      ctx.fillRect(px - 9, 28.6, 18, 0.5);
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.6;
+      ctx.strokeRect(px - 9, 26.6, 18, 7.4);
+      // The cowl and the rod.
+      roundShadow(ctx, px + 8, 13, 2.2, 3);
+      ctx.fillStyle = BS.iron.main;
+      circle(ctx, px + 8, 13, 2.2);
+      ctx.fill();
+      ctx.fillStyle = LB.ink;
+      circle(ctx, px + 8, 13, 1);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(mx + 5, 12, 6, 0.6);
+      ctx.fillStyle = LB.graphite;
+      circle(ctx, mx + 5, 12, 0.8);
+      ctx.fill();
+      roofBadge(ctx, team, mx + 10, 20, 3);
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = 9 + i * 6;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(x + 1, h - 13, 4, 7);
+      ctx.fillStyle = '#c9a24a';
+      ctx.fillRect(x, h - 14, 4, 6);
+      ctx.fillStyle = BS.iron.dark;
+      ctx.fillRect(x, h - 16, 4, 2.6);
+    }
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(w - 31, h - 10, 23, 4);
+    cuadros(ctx, w - 30, h - 9.4, w - 9, h - 6.6, 2, true, LB.signal);
+  }
+  if (L & LV) {
+    // A powder wagon on the track while it works.
+    const x = work ? 10 + (0.5 - 0.5 * Math.cos(p.t * 0.5)) * (w - 30) : 12;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(x + 1, 42, 9, 5);
+    ctx.fillStyle = work ? team.main : mix(team.main, team.dark, 0.4);
+    ctx.fillRect(x, 41, 9, 5);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(x, 41, 9, 5);
+    lamp(ctx, w - 10, h - 18, work, '#ff6a4a', p.t, 5, true);
+  }
+}
+
+/**
+ * The Training Centre: an eskola in an L. A long tiled range in the side's colour along the north
+ * and a shorter one down the west, meeting at a valley, embracing the drill court in the open
+ * corner with its timber bars.
+ */
+function drawTrainingCentre(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    yard(ctx, 25, 25, w - 30.6, h - 30.6, 'court');
+    cuadros(ctx, 27, 27, w - 7.6, h - 7.6, 4.4, true, 'rgba(240,232,212,0.7)');
+    ctx.strokeStyle = 'rgba(240,232,212,0.9)';
+    ctx.lineWidth = 1;
+    circle(ctx, 42, 42, 5);
+    ctx.stroke();
+    // Timber bars along the court's east edge.
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(54, 30, 2.4, 22);
+    ctx.fillStyle = BS.timber.light;
+    ctx.fillRect(53, 29, 2, 22);
+    ctx.fillStyle = BS.timber.dark;
+    for (let y = 30; y < 51; y += 4) ctx.fillRect(52.4, y, 3.2, 0.9);
+    // The west range, then the north range over it.
+    const rx = gable(ctx, 5, 17, 17, w - 22, 'y', 0.45, team, 'tile', team.stripe, 4);
+    const ry = gable(ctx, 5, 5, w - 10, 17, 'x', 0.45, team, 'tile', team.stripe, 4);
+    // The valley where they meet.
+    ctx.strokeStyle = 'rgba(14,12,10,0.55)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(5, 22);
+    ctx.lineTo(rx, ry + 4);
+    ctx.lineTo(22, 22);
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) skylight(ctx, 30 + i * 9, ry + 2.5, 4, 3, on);
+    chimney(ctx, rx + 2, 44, 3.4, BS.stone, 4);
+    roofBadge(ctx, team, 13, 46, 3);
+  }
+  if (L & LV) lamp(ctx, w - 9, h - 9, on && !!p.working, '#9ad7ff', p.t, 2);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dispatch: which structures are drawn by the Baserri kit, and what their static part depends on.
+
+type StructureFn = (ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L: number) => void;
+
+const STRUCTURES: Record<BuildingKind, StructureFn> = {
+  hq: drawHq,
+  factory: drawFactory,
+  power: drawPower,
+  refinery: drawRefinery,
+  barracks: drawBarracks,
+  turret: drawTurret,
+  wall: (ctx, _w, _h, team, p, L) => drawWall(ctx, team, p, L),
+  techcentre: drawTechCentre,
+  repairbay: drawRepairBay,
+  uplink: drawUplink,
+  helipad: drawHelipad,
+  researchlab: drawResearchLab,
+  rocketturret: drawRocketTurret,
+  flakcannon: drawFlakCannon,
+  strikecommand: drawStrikeCommand,
+  shipyard: drawShipyard,
+  protoworks: drawProtoWorks,
+  battlecommand: drawBattleCommand,
+  reactor: drawReactor,
+  fortress: drawFortress,
+  fieldyard: drawFieldYard,
+  academy: drawAcademy,
+  fuelwell: drawFuelWell,
+  foundry: drawFoundry,
+  depot: drawDepot,
+  watchtower: drawWatchtower,
+  quarters: drawQuarters,
+  pointdefence: drawPointDefence,
+  bunker: drawBunker,
+  supplycache: drawSupplyCache,
+  intelcentre: drawIntelCentre,
+  decoy: drawDecoy,
+  farm: drawFarm,
+  munitions: drawMunitions,
+  trainingcentre: drawTrainingCentre,
+  // Air Command (round 9): drawn whole on the live layer, so nothing of them is cached.
+  airfield: (ctx, w, h, team, p, L) => { if (L & LV) drawAirfield(ctx, w, h, team, p); },
+  radarstation: (ctx, w, h, team, p, L) => { if (L & LV) drawRadarStation(ctx, w, h, team, p); },
+  samsite: (ctx, w, h, team, p, L) => { if (L & LV) drawSamSite(ctx, w, h, team, p); },
+};
+
+/** A Sandbag Wall's look follows its damage in three bands (whole, knocked about, breached). */
+function wallBand(hp: number) {
+  return hp < 0.3 ? 2 : hp < 0.6 ? 1 : 0;
+}
+
+/**
+ * Everything the static part of a structure depends on: its kind and side, whether its side is
+ * short of power (lit windows, glowing lanterns), and for a wall its joins and damage band.
+ * Animation, aim, work and the hp-driven damage are drawn live over the stamp.
+ */
+function structureKey(kind: BuildingKind, owner: Owner, p: BuildingPose): string {
+  const base = `${kind}${owner}${p.lowPower ? 'L' : ''}`;
+  return kind === 'wall' ? `${base}j${p.joins ?? 0}h${wallBand(clamp01(p.hp, 1))}` : base;
+}
+
+function staticPose(kind: BuildingKind, p: BuildingPose): BuildingPose {
+  const hp = kind === 'wall' ? [1, 0.45, 0.2][wallBand(clamp01(p.hp, 1))] : 1;
+  return { t: 0, rise: 1, lowPower: p.lowPower, turret: 0, sinceShot: 9, hp, working: false, joins: p.joins, ready: 0, open: 0 };
+}
+
+const GROUNDLESS = new Set<BuildingKind>(['turret', 'rocketturret', 'wall', 'flakcannon', 'pointdefence', 'fortress', 'bunker', 'decoy', 'watchtower', 'supplycache']);
+
+/** The soft shadow a structure's plinth throws on the ground (one-tile guns and walls throw their own). */
+function groundShadow(ctx: Ctx, kind: BuildingKind, w: number, h: number) {
+  if (GROUNDLESS.has(kind)) return;
+  ctx.fillStyle = 'rgba(0,0,0,0.13)';
+  rrect(ctx, 3.5, 4.5, w, h, 4);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(4, 5, w - 3, h - 3);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -7892,4 +10621,78 @@ function drawSamSite(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose
   }
   ctx.restore();
   lamp(ctx, 7, h - 7, on, '#ff6a4a', p.t, 2, true);
+}
+
+// Helpers the Air Command art (round 9) was drawn with, kept for it after the Baserri pass retired them.
+function shade(ctx: Ctx, x: number, y: number, w: number, h: number, light: string, dark: string) {
+  const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
+  g.addColorStop(0, light);
+  g.addColorStop(1, dark);
+  return g;
+}
+
+/** A soft shadow under a rotated body: two passes, the outer one fainter. */
+function bodyShadow(ctx: Ctx, ang: number, w: number, h: number, r: number, ox = 3, oy = 4) {
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.rotate(ang);
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  rrect(ctx, -w / 2 - 2, -h / 2 - 2, w + 4, h + 4, r + 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  rrect(ctx, -w / 2, -h / 2, w, h, r);
+  ctx.fill();
+  ctx.restore();
+}
+
+function slab(ctx: Ctx, w: number, h: number, inset = 2) {
+  ctx.fillStyle = shade(ctx, 0, 0, w, h, ART.concreteLight, ART.concreteDark);
+  rrect(ctx, inset, inset, w - inset * 2, h - inset * 2, 3);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // Lit top and left lip.
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.beginPath();
+  ctx.moveTo(inset + 1.5, h - inset - 3);
+  ctx.lineTo(inset + 1.5, inset + 1.5);
+  ctx.lineTo(w - inset - 3, inset + 1.5);
+  ctx.stroke();
+  // Expansion joints and a bolt at each corner.
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  ctx.beginPath();
+  for (let i = TILE; i < w; i += TILE) {
+    ctx.moveTo(i, inset);
+    ctx.lineTo(i, h - inset);
+  }
+  for (let j = TILE; j < h; j += TILE) {
+    ctx.moveTo(inset, j);
+    ctx.lineTo(w - inset, j);
+  }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  for (const [bx, by] of [
+    [inset + 3, inset + 3],
+    [w - inset - 4, inset + 3],
+    [inset + 3, h - inset - 4],
+    [w - inset - 4, h - inset - 4],
+  ])
+    ctx.fillRect(bx, by, 1.4, 1.4);
+}
+
+function block(ctx: Ctx, x: number, y: number, w: number, h: number, top: string | CanvasGradient, side: string, depth = 4) {
+  ctx.fillStyle = side;
+  ctx.fillRect(x, y + depth, w, h);
+  ctx.fillStyle = top;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h + depth - 1);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.beginPath();
+  ctx.moveTo(x + 1.5, y + h - 1);
+  ctx.lineTo(x + 1.5, y + 1.5);
+  ctx.lineTo(x + w - 1.5, y + 1.5);
+  ctx.stroke();
 }
