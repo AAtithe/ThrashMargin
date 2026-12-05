@@ -1,0 +1,273 @@
+# Fireline round 10: Infantry Command
+
+Started 2026-12-05. The owner asked for the same case and plan as round 9, for infantry: make infantry
+warfare more interesting, get the computer to use it well, add new infantry and ideas, and deepen
+research so the advanced infantry is harder to reach. Round 9's Air Command is merged (`aircommand`
+in `linesFor`, `src/sim/fortify.ts:52`); this round copies its pattern exactly.
+
+## 1. What the audit found (before)
+
+### 1.1 The infantry as it stands
+
+Barracks (`rules.ts:1149`, 400, needs a Generator) trains everything below. Ashen's overlay
+(`rules.ts:3469`) makes the five basic kinds about 5% cheaper, 13% frailer and 6% faster.
+
+| Kind | Cost | HP | Speed | Weapon (dmg / range / reload ticks) | Needs | Gate |
+|---|---|---|---|---|---|---|
+| Rifleman | 100 | 60 | 0.065 | bullet 9 / 3.5 / 10 | Barracks | none |
+| Rocketeer | 300 | 50 | 0.055 | rocket 42 / 5 / 30 | Barracks | none |
+| Grenadier | 250 | 65 | 0.06 | artillery 34 / 4.5 / 32, splash 1 | Barracks | advanced tech |
+| Medic | 300 | 70 | 0.065 | none; heals 4 hp every 5 ticks within 2 | Barracks | advanced tech |
+| Skyhunter | 350 | 55 | 0.06 | aamissile 60 / 6 / 32, air only | Barracks | advanced tech |
+| Sapper (Meridian) | 400 | 90 | 0.055 | shell 80 / 1.75 / 40, splash 0.5 | Barracks, Tech Centre | Meridian only |
+| General | 1200 | 320 | 0.06 | bullet 12 / 4 / 12; +10% damage and rate within 6 | Barracks, Uplink | Generals on |
+| Vanguard (tier 3) | 600 | 200 | 0.065 | bullet 18 / 4.5 / 8, trained Elite | Barracks, Prototype Works | High tiers |
+| Sea Commando (tier 4) | 800 | 120 | 0.075 | shell 110 / 1.75 / 40, stealth | Barracks, Battlefield Command | High tiers |
+| Spy, Commando, Engineer | recruit | 80 / 240 / 90 | | heroes | Command Academy | Heroes on |
+
+Related: Mechanised Infantry is a vehicle (`rules.ts:893`); the Troop Carrier and Landing Craft
+carry six (`transport.ts`); Paratroopers drop five Riflemen and two Rocketeers from a Helipad
+(`rules.ts:2119`); the Fortified Bunker holds six at two thirds damage, immune to splash
+(`rules.ts:3826`); the Supply Cache and the Field Hospital site heal infantry; infantry alone capture
+sites and Supply Caches. Research touching infantry: Motorised infantry (+15% speed, Engines line Mk III
+branch) and the War Economy era path's Conscription (a quarter cheaper). Nothing else.
+
+What is shallow or missing:
+
+- **No terrain.** Woods, rock and ruins are only obstacles (`isWalkable`, `map.ts:182`); nobody gets
+  cover. Standing still gives nothing (only Mechanised Infantry's `settled` counter exists,
+  `tick.ts:1060`).
+- **No suppression, no entrenchment, no weapon teams.** Every soldier is a rifle, a tube or a lobber.
+  Artillery and flame hit infantry at full or more (`DAMAGE_VS`, `rules.ts:48-49`) with no defence.
+- **No infantry research line.** One Mk III branch in another line; the advanced kinds are gated by
+  structures (Prototype Works, Battlefield Command) and toggles, never by infantry research.
+- **The Bunker is a passive box.** Nothing clears it but direct fire on 1600 hp.
+- **Ranks are out of reach.** Veteran needs 3 kills (`VET_KILLS`, `rules.ts:1815`); a Rifleman averages 0.2.
+
+### 1.2 What the computer does with it (measured)
+
+Probe: an infantry variant of `ai-probe.ts` (counts every unit seen, its kills at death, where it stands
+each 30 game seconds; both sides pooled). Hard against Hard, `DEFAULT_SETUP` with the pace preset.
+
+| | Quick, mirror, 4 seeds | Quick, Meridian v Ashen, 3 seeds | Long, large, 2 seeds |
+|---|---|---|---|
+| Infantry share of units built, by value | 44% | 41% | 24% |
+| Infantry share of the army in the field, by value | 38% | 40% | 30% |
+| Infantry share of kills | 30% | 28% | 15% |
+| Kills per 1000 credits: infantry / combat vehicles | 1.8 / 4.4 | | 0.7 / 1.5 |
+| Infantry in a wave / near home, not in a wave | 32% / 45% | 21% / 49% | 26% / 65% |
+| Infantry inside a Bunker (avg) | 0.01 | 0.00 | 0.05 |
+
+By kind (Quick mirror; Long large in brackets): built, share lost, kills per unit built.
+
+| Kind | Built | Lost | Kills each |
+|---|---|---|---|
+| Rifleman | 252 (165) | 84% (69%) | 0.24 (0.16) |
+| Grenadier | 132 (97) | 93% (56%) | 0.69 (0.27) |
+| Skyhunter | 62 (75) | 97% (87%) | 0.05 (0.05) |
+| Rocketeer | 40 (59) | 53% (56%) | 0.93 (0.24) |
+| Medic | 28 (16) | 93% (63%) | heals only |
+| Vanguard | 9 (11) | 0% (27%) | 0.44 (0.00) |
+| Battle Tank, for comparison | 22 (119) | 68% (45%) | 6.4 (1.9) |
+
+Never built in any of the nine battles: Sapper (even with two armies), Sea Commando; the General and
+heroes are off by default. Motorised infantry was never researched.
+
+Root causes, in order of weight:
+
+1. **Infantry is fodder by design.** No cover, no digging in, full damage from splash and flame:
+   Artillery averages 7.4 kills each at Quick, a Grenadier loses 93%. A side that buys infantry buys
+   kills for the enemy's guns. Fixing the commander alone cannot fix this.
+2. **One weighted draw picks every soldier** (`ai.ts:1545-1561`, and `ai.ts:503-517` without
+   advanced tech): fixed weights by the enemy's broad mix, no role, no target. Sappers get weight 0.6
+   against 8.5 for the rest and need a Tech Centre the commander builds late.
+3. **Skyhunters bought against a head count** (`aiAir.ts:262-264`): two per live enemy aircraft,
+   replaced as they die, kept at home (`aiAir.ts:211`). 62 built for 3 kills: 21,700 credits over four
+   battles with nothing to show.
+4. **Infantry waits at home.** 45% (Quick) to 65% (Long, large) of it is near the yard and in no wave;
+   the same holds for vehicles (59 to 62%), round 9's section 3 target. Infantry is never posted
+   forward, never dug in, never used to hold ground between waves.
+5. **The Bunker is manned only under pressure** (`aiStructures.ts:69` builds it only then;
+   `manBunkers`, `aiStructures.ts:166-183`, empties it when calm).
+6. **No research path wants infantry.** No difficulty's list (`aiAir.ts:116-160`) holds Motorised
+   infantry, and there is nothing else to research for it.
+
+## 2. Infantry Command (new content, a setup toggle)
+
+`setup.infantryCommand`: on in `DEFAULT_SETUP` and `grandSetup`, off in `LEGACY_SETUP` and for any
+save without the key; `normaliseSetup` keeps it only for an exact `true` with advanced tech and
+development lines. Missions never have it (`infantryCommandOn` false when `s.mission`). Off is the old
+game byte for byte: every rule below reads the toggle first.
+
+### 2.1 A research line: Infantry Command
+
+A battle line on the Fortification and Air Command pattern (`BattleLineId` `'infantrycommand'`,
+`linesFor`), never in `LINES`. It closes the tree after Air Command. Eras place its marks by mark.
+
+| Mark | Id | Name | Cost / ticks | Needs | Does |
+|---|---|---|---|---|---|
+| Mk I | `fieldtraining` | Field training | 2000 / 800 | Lab, Barracks | Infantry +15% health. Unlocks the Infantry School, Marksman, Machine Gun Team |
+| Mk II | `entrenching` | Entrenching tools | 3000 / 1000 | + Tech Centre | Infantry dig in (2.4). Unlocks AT Team, Mortar Team |
+| Mk III | `assault` | Assault doctrine | 4000 / 1200 | + Tech Centre | Unlocks the Shock Trooper; suppression wears off twice as fast |
+| Mk III | `holdline` | Hold the line | 4000 / 1200 | + Tech Centre | Dig in after 30 ticks, not 50, and take 0.55, not 0.7; Bunker garrisons fire at full strength |
+
+### 2.2 Deeper gating of existing infantry (with the toggle)
+
+`INFANTRY_COMMAND_GATES`, read by `researchGateOf` (`state.ts:723`) beside `AIR_COMMAND_GATES`:
+
+- Sapper needs Field training. Vanguard and Sea Commando need Entrenching tools (on top of their tier
+  structures).
+- Rifleman, Rocketeer, Grenadier, Medic and Skyhunter stay open: the early army and anti-air stay in
+  reach; specialist infantry is earned.
+
+### 2.3 New mechanics
+
+| Mechanic | Rule | Numbers |
+|---|---|---|
+| Cover | Infantry on a walkable tile 8-adjacent to woods `t`, rock `r` or ruins `x` takes less from direct fire (bullet, shell, rocket, rail). Not splash, flame or bombs. | `COVER_TAKEN` 0.8 |
+| Dig in | With Entrenching tools, infantry still for `DIG_TICKS` digs in: takes less from everything but flame. Any step undoes it. Uses `settled`, as Mechanised Infantry does. Cover and dig in multiply, floored at 0.5. | 50 ticks, `DIG_TAKEN` 0.7 (Hold the line 30, 0.55) |
+| Suppression | Bullet and artillery hits on infantry add `suppress` points (per hit: 3, Machine Gun Team 12, Mortar 20); dug in halves it. At 40 or more the soldier reloads ×1.5 and moves ×0.6. Decays 1 a tick (2 with Assault doctrine). Shock Troopers and heroes are immune. | cap 100 |
+
+### 2.4 New structure: Infantry School
+
+| Kind | Size | Cost | Ticks | HP | Power | Needs | Does |
+|---|---|---|---|---|---|---|---|
+| `infantryschool` | 2x2 | 1500 | 160 | 800 | -30 | Barracks, Research Lab, `research: 'fieldtraining'` | Trains infantry (`ALSO_PRODUCES`, a second infantry line); the five new kinds need one; grants Rangers (2.6) |
+
+### 2.5 New infantry (both armies; Ashen's overlay as for the basic kinds)
+
+Teams are braced weapons: new flag `braced: n`, the weapon fires only once `settled >= n`.
+
+| Kind | Cost | HP | Speed | Weapon (dmg / range / reload) | Needs | Notes |
+|---|---|---|---|---|---|---|
+| Marksman | 450 | 50 | 0.06 | bullet 70 / 7 / 45, sight 8 | School, Field training | Unseen beyond 2.5 tiles while dug in and 30 ticks after no shot (`camo`, read by `stealthSeen`) |
+| Machine Gun Team | 400 | 100 | 0.05 | bullet 8 / 5 / 4, suppress 12 | School, Field training | `braced: 15` |
+| Mortar Team | 500 | 80 | 0.05 | artillery 40 / 8 / 50, splash 1.1, minRange 2.5, suppress 20 | School, Entrenching | `braced: 20`; outranges Gun Turrets |
+| AT Team | 550 | 110 | 0.045 | rocket 95 / 5.5 / 45 | School, Entrenching | `braced: 20`; the Rocketeer's heavy answer to armour |
+| Shock Trooper | 700 | 160 | 0.065 | flame 22 / 2.5 / 6, splash 0.6 | School, Assault doctrine | Immune to suppression; a hit on a Bunker also burns one soldier inside for half |
+
+No new weapon kind: the Marksman's bullet does 15 to heavy armour (0.22), so it stays an infantry killer.
+
+### 2.6 Rangers (support power)
+
+Granted by the Infantry School with the toggle. Two Machine Gun Teams, two AT Teams and two Marksmen
+drop on scouted ground clear of enemy structures (`PARADROP_CLEARANCE`) and land dug in (`settled`
+full). Cooldown 3600. Kinds the side has not unlocked drop as Riflemen.
+
+## 3. The commander
+
+### 3.1 For every difficulty (bugs, not tuning; with or without the toggle)
+
+- Skyhunters against air value, not a head count: queue while enemy aircraft value is above the side's
+  own anti-air value (flak, SAMs, Skyhunters at cost), never more than one per enemy aircraft, none
+  while no enemy aircraft has been seen for two minutes. Skyhunters ride with the wave once more than
+  two stand at home.
+- Motorised infantry in the Normal and Hard `lines` and `paced` lists when infantry is over a third of
+  the army by value.
+- A manned Bunker stays manned while an enemy army is within 25 tiles, not only under fire.
+
+### 3.2 Using Infantry Command (Normal and Hard; new `aiInfantry.ts`, called from `advancedUnits`)
+
+- **Research.** Field training once the Barracks and Lab stand; Entrenching tools before the Tech
+  Centre's second line upgrade; the doctrine by plan: Assault when the target has three or more
+  defensive structures or garrisoned Bunkers, Hold the line when outmatched (`aiStrength.ts`).
+- **Composition by role**, replacing the flat draw when the toggle is on: per 10 infantry against an
+  armour-heavy enemy 3 AT Teams, 2 Rocketeers, 2 Riflemen, 1 Machine Gun Team, 1 Medic, 1 Marksman;
+  against infantry 3 Machine Gun Teams, 2 Grenadiers, 2 Marksmen, 2 Riflemen, 1 Medic; against
+  defences 3 Mortar Teams, 2 Shock Troopers (Assault) or Sappers, 2 AT Teams, 3 Riflemen. Easy keeps
+  the old draw.
+- **Hold ground.** Between waves, idle infantry beyond the home guard goes to a picket point
+  (`stageDistance` toward the enemy) and digs in; teams and Marksmen first. A wave halting at the
+  stage point digs in until launch. Launch picks the teams up with the rest.
+- **Clear garrisons.** A garrisoned enemy Bunker in the wave's path draws the Shock Troopers and
+  Mortars to it first.
+- **Rangers** on the wave's target when the wave is within 12 tiles, else on a picket under attack.
+
+## 4. Targets and checks
+
+- Probe, Hard v Hard, Quick and Long large, Infantry Command on: infantry kills per 1000 credits from
+  1.8 to at least 3.0 (Quick) and 0.7 to at least 1.2 (Long), vehicles' figure within 15% of before;
+  infantry near home and in no wave under 30%; Skyhunters built at most twice the enemy aircraft built;
+  every new kind built in at least half the Long battles; Entrenching tools by minute 20 on Long.
+- Ladder (`ladder:fire`, 150 seeds): Hard beats Normal no worse than before round 10; with two armies
+  each side 50% ± 4; `-- --map random --eras` unchanged within noise.
+- Off is the old game: four 20-minute computer battles (legacy, default with the toggle off on plains
+  and random, classic research) hash identically before and after, setup aside.
+- `perf-crowd.ts`: a tick at 700 units no more than 5% slower with the toggle on (cover is a cached
+  per-map mask, suppression a field).
+- `npm run check`, `check:deep`, `drive:fire`, `campaign:fire` and `sweep:fire` (missions never have
+  it), `tours -- fireline`, `check:ui fireline`.
+
+## 5. Builder's checklist
+
+Each step names the table or file; follow the round 9 entries beside it for the shape.
+
+1. **Toggle.** `rules.ts`: `infantryCommand?: boolean` on `SkirmishSetup` (after `airCommand`,
+   `rules.ts:2336`); `true` in `DEFAULT_SETUP` (2426) and `grandSetup` (2510), `false` in
+   `LEGACY_SETUP` (2469). `state.ts:236`: the same line as `airCommand`, and add it to the returned
+   object. `fortify.ts`: `infantryCommandInSetup` and `infantryCommandOn` beside `airCommandOn`.
+2. **Line.** `rules.ts`: `'infantrycommand'` in `BattleLineId` (3087); `INFANTRY_COMMAND_LINE`
+   `{ marks: ['fieldtraining', 'entrenching'], fork: ['assault', 'holdline'] }` into `BATTLE_LINES`
+   (3092); four entries in `FORT_UPGRADE_LINE` (3094); four ids in `UpgradeId` (after the Air Command
+   ids, 2785) and four `UPGRADES` entries with the costs in 2.1. `fortify.ts:41-53`: build `linesFor`
+   from the three toggles (eight combinations; precompute them in a table keyed by three bits rather
+   than adding more named constants). Check `migrateResearch` (called from `air.ts:760`) drops the
+   line's progress in a battle without it.
+3. **Kinds.** `UnitKind` (after `mobilesam`, `rules.ts:169`): `marksman`, `mgteam`, `mortarteam`,
+   `atteam`, `shocktrooper`. `BuildingKind` (after `samsite`): `infantryschool`. `UNITS` and
+   `BUILDINGS` entries with the numbers in 2.4 and 2.5, each with `research`. Append to the end of
+   `INFANTRY_MENU` (1683) and `BUILD_MENU` (after `samsite`) so no item moves. `ASHEN_UNITS` (3469):
+   cost ×0.95, hp ×0.87, speed ×1.06 for the five. `INFANTRY_COMMAND_KINDS` beside
+   `AIR_COMMAND_KINDS` (2727) and a line in `techAllowed` (`state.ts:306`). `ALSO_PRODUCES`:
+   `infantryschool: 'infantry'`. `CREW` (3749) if production is on: 2. `INFANTRY_FOOD` applies as to
+   every infantry kind; check `upkeep.ts` counts the new kinds.
+4. **Gates.** `INFANTRY_COMMAND_GATES` `{ sapper: 'fieldtraining', vanguard: 'entrenching',
+   seacommando: 'entrenching' }`; a second clause in `researchGateOf` (`state.ts:726`).
+5. **Spec flags.** `UnitSpec` (`rules.ts:237-311`): `braced?: number`, `suppress?: number`,
+   `camo?: true`, `steady?: true` (immune to suppression), `burnsGarrison?: true`. Constants in a new
+   block: `COVER_TAKEN`, `COVER_KINDS`, `DIG_TICKS`, `DIG_TAKEN`, `HOLD_DIG_TICKS`, `HOLD_DIG_TAKEN`,
+   `SUPPRESS_HIT`, `SUPPRESS_AT`, `SUPPRESS_RELOAD`, `SUPPRESS_SPEED`, `SUPPRESS_DECAY`,
+   `FIELD_TRAINING_HP`, `RANGERS`, and `POWERS.rangers` with `SKIRMISH_POWERS.rangers =
+   'infantryschool'` (2130; add `'rangers'` to `SupportPower`, 2062).
+6. **Rules module.** New `src/sim/infantry.ts`, pure, imports rules, specs, grid and fortify only:
+   `coverAt(s, x, y)` (a per-map mask built once from `s.map` tiles and cached in a `WeakMap` on the
+   tiles array), `dugIn(s, u)`, `infantryTakenMul(s, u, kind)`, `suppressed(u)`, `suppressHit(s, u, w)`,
+   `infantryStep(s)` (decay). Every function returns 1, false or does nothing without the toggle.
+7. **Hooks.** `research.ts:275` `damageTakenMul`: multiply by `infantryTakenMul` for infantry when not
+   1. `tick.ts:983` `hurt`: call `suppressHit` after damage for infantry victims. `tick.ts:1060`:
+   count `settled` for infantry too when the toggle is on (the reset in `stepAlong`, `tick.ts:737`,
+   already covers it). Weapon fire: refuse while `braced` and `settled < braced`; reload ×
+   `SUPPRESS_RELOAD` and pace × `SUPPRESS_SPEED` when suppressed (where the Rotary Cannon's reload and
+   `squadPace`, `formations.ts:335`, are read). `maxHpOf`: Field training ×1.15 for infantry, raised on
+   completion as `raiseHealth` does for plating. `bunkerFire` (`tick.ts:1560`): `BUNKER_DAMAGE` 1 with
+   Hold the line. A Shock Trooper hit on a Bunker: half to the first living soldier in `b.garrison`.
+   `sites.ts:523` `stealthSeen`: the Marksman's camo. `support.ts`: Rangers on the paradrop code with
+   the `RANGERS` list and `settled` set full on landing.
+8. **Save.** New unit fields `suppress?: number` (and `settled` for infantry) are optional and packed
+   by `packRows` with the rest; `migrateState` (`state.ts:937`) drops `suppress` off non-infantry and
+   clamps it to 0..100, and drops the new kinds, School and power from a save whose setup lacks the
+   toggle. Junk saves stay refused.
+9. **Commander.** `aiAir.ts:262` (Skyhunters) and the research lists (116-160) for 3.1;
+   `aiStructures.ts:166` for the Bunker. New `src/sim/aiInfantry.ts` for 3.2, called from
+   `advancedUnits` (`ai.ts`, at the infantry draw, 1545) and the wave code; the research picks go
+   where `aiAir.ts` starts line research, after its existing list, only with the toggle. Rangers in
+   the power code beside paradrop (`ai.ts:1703`). No change without the toggle except 3.1.
+10. **Client.** `game/art.ts`: the five soldiers in the trooper drawer (`TrooperKind`, 426; arms as
+    `skyhunterArms`, 3726), a kneeling pose when dug in and a dust ring when suppressed; the School's
+    structure art. `game/Sidebar.tsx`, `game/BuildWindow.tsx` and `game/buildPlan.ts` read
+    `researchGateOf` already; check the Research tree draws a seventh or eighth row.
+    `components/StructuresSetup.tsx`: an Infantry Command toggle beside Air Command (greyed without
+    development lines); `components/SkirmishSetup.tsx:232` its default; the Orders summary;
+    `pages/HowToPlay.tsx` a short section; `pages/Lobby.tsx` where Air Command is named.
+11. **Harness.** `scripts/drive-infantry.ts` on `drive-aircommand.ts`'s shape, its `sections` imported
+    by `drive.ts` (as at 104 and 2988): toggle defaults and migration; every gate refused with the same
+    state object; doctrine fork; cover on and off a woods edge; dig in timing, undo on a step, flame
+    ignored, the 0.5 floor; suppression gain, threshold, decay, immunity; each braced team silent until
+    settled; Marksman unseen dug in, seen after a shot; Shock Trooper burning a garrison; Hold the
+    line's full-strength Bunker; Rangers refusals, landing dug in, fallback to Riflemen, exact replay;
+    a save mid-suppression; off against absent for four minutes of a computer battle; a whole computer
+    battle with the toggle on replayed byte-identically (deep section). Add the probe as
+    `scripts/ai-probe.ts --infantry` (counts by kind, kills at death, where infantry stands).
+12. **Docs.** `fireline-design.md` a short section; this file's build log.
+
+## Build log
