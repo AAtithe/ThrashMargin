@@ -446,6 +446,19 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
     case 'mobilesam':
       drawVehicleCached(ctx, kind, owner, team, pose, drawMobileSam);
       break;
+    // Armour Command (round 11): the end of this file.
+    case 'tankdestroyer':
+      drawVehicleCached(ctx, kind, owner, team, pose, drawTankDestroyer);
+      break;
+    case 'apc':
+      drawVehicleCached(ctx, kind, owner, team, pose, drawApc);
+      break;
+    case 'mortar':
+      drawVehicleCached(ctx, kind, owner, team, pose, drawMortarCarrier);
+      break;
+    case 'pioneer':
+      drawVehicleCached(ctx, kind, owner, team, pose, drawPioneer);
+      break;
   }
   ctx.restore();
   ctx.globalAlpha = baseAlpha;
@@ -459,7 +472,7 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
 // right because it is baked per facing. Only sparks and flames are drawn live, over the stamp.
 
 type Layer = 'all' | 'hull' | 'turret';
-type VehicleKind = 'tank' | 'artillery' | 'buggy' | 'hauler' | 'ace' | 'flametank' | 'missilecarrier' | 'bastion' | 'flaktrack' | 'supplytruck' | /* Air Command */ 'mobilesam';
+type VehicleKind = 'tank' | 'artillery' | 'buggy' | 'hauler' | 'ace' | 'flametank' | 'missilecarrier' | 'bastion' | 'flaktrack' | 'supplytruck' | /* Air Command */ 'mobilesam' | /* Armour Command */ 'tankdestroyer' | 'apc' | 'mortar' | 'pioneer';
 type TrooperKind = 'rifleman' | 'rocketeer' | 'grenadier' | 'medic' | 'spy' | 'commando' | 'engineer' | 'skyhunter'
   // Infantry Command (round 10).
   | 'marksman' | 'mgteam' | 'mortarteam' | 'atteam' | 'shocktrooper';
@@ -482,9 +495,13 @@ const HULL: Record<VehicleKind, [number, number]> = {
   flaktrack: [23, 13],
   supplytruck: [26, 14],
   mobilesam: [24, 13],
+  tankdestroyer: [24, 14],
+  apc: [24, 13],
+  mortar: [21, 10],
+  pioneer: [24, 14],
 };
 /** Half the side of a vehicle's sprite canvas: the Ace's twin barrels and pennant reach further. */
-const VHALF: Record<VehicleKind, number> = { tank: 26, artillery: 26, buggy: 26, hauler: 26, ace: 31, flametank: 26, missilecarrier: 28, bastion: 40, flaktrack: 28, supplytruck: 26, mobilesam: 28 };
+const VHALF: Record<VehicleKind, number> = { tank: 26, artillery: 26, buggy: 26, hauler: 26, ace: 31, flametank: 26, missilecarrier: 28, bastion: 40, flaktrack: 28, supplytruck: 26, mobilesam: 28, tankdestroyer: 30, apc: 26, mortar: 26, pioneer: 28 };
 const SPRITE_BUDGET = 12_000_000;
 const sprites = new Map<string, HTMLCanvasElement>();
 let spritePixels = 0;
@@ -10447,6 +10464,8 @@ const STRUCTURES: Record<BuildingKind, StructureFn> = {
   samsite: (ctx, w, h, team, p, L) => { if (L & LV) drawSamSite(ctx, w, h, team, p); },
   // Infantry Command (round 10).
   infantryschool: drawInfantrySchool,
+  // Armour Command (round 11).
+  armourworks: drawArmourWorks,
 };
 
 /** A Sandbag Wall's look follows its damage in three bands (whole, knocked about, breached). */
@@ -10990,4 +11009,293 @@ function block(ctx: Ctx, x: number, y: number, w: number, h: number, top: string
   ctx.lineTo(x + 1.5, y + 1.5);
   ctx.lineTo(x + w - 1.5, y + 1.5);
   ctx.stroke();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Armour Command (round 11, setup.armourCommand; fireline-round11-vehicles.md). Its four vehicles,
+// drawn through drawVehicleCached like the rest, and the Armour Works in the Baserri kit.
+
+/** The Tank Destroyer: a low, wide casemate on tracks with a long gun fixed in its front plate. */
+function drawTankDestroyer(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    bodyShadow(ctx, a, 27, 21, 4);
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -13, 13, -8, 5.2, p.t, p.moving);
+    track(ctx, a, -13, 13, 8, 5.2, p.t, p.moving);
+    // The casemate: a wedge, lower at the front.
+    ctx.fillStyle = litGrad(ctx, a, 12, team.main, team.dark);
+    ctx.beginPath();
+    ctx.moveTo(-11.5, -6.4);
+    ctx.lineTo(7.5, -6.4);
+    ctx.lineTo(11.5, -3.6);
+    ctx.lineTo(11.5, 3.6);
+    ctx.lineTo(7.5, 6.4);
+    ctx.lineTo(-11.5, 6.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    // The sloped front plate, lit, and the engine deck at the stern.
+    ctx.fillStyle = litGrad(ctx, a, 6, team.light, team.main);
+    ctx.beginPath();
+    ctx.moveTo(3, -5.2);
+    ctx.lineTo(10.4, -3);
+    ctx.lineTo(10.4, 3);
+    ctx.lineTo(3, 5.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = mix(team.main, team.dark, 0.55);
+    ctx.fillRect(-10.6, -4.4, 4, 8.8);
+    grille(ctx, -10.3, -4, 3.4, 3.2, 4);
+    grille(ctx, -10.3, 0.8, 3.4, 3.2, 4);
+    emblem(ctx, team, -3, 0, 1.5);
+    hatch(ctx, a, -1, -3, 1.6, mix(team.main, team.dark, 0.35));
+    headlamp(ctx, 10.8, -4.6, p.moving);
+    headlamp(ctx, 10.8, 4.6, p.moving);
+    hullDamage(ctx, hp, p.t, 24, 14, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    // The gun, in a ball mantlet on the front plate; it turns with the hull (the sim keeps the
+    // turret on the hull's heading while it fights).
+    const a = p.turret;
+    ctx.save();
+    ctx.rotate(a);
+    const recoil = Math.max(0, 2.2 - p.sinceShot * 10);
+    gun(ctx, a, team, 6, 15, 2.6, recoil, firing);
+    ctx.fillStyle = LB.gunmetal.main;
+    circle(ctx, 7.2 - recoil * 0.3, 0, 2.4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** The APC: a tall boxy hull on six wheels, a rear door and a small machine-gun cupola. */
+function drawApc(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    bodyShadow(ctx, a, 26, 18, 4);
+    ctx.save();
+    ctx.rotate(a);
+    for (const side of [-1, 1]) for (const x of [-8, -1.5, 6]) {
+      ctx.fillStyle = '#161818';
+      rrect(ctx, x - 2.6, side * 6.3 - 2.1, 5.2, 4.2, 1.6);
+      ctx.fill();
+      if (p.moving) {
+        ctx.fillStyle = '#3a3d3e';
+        ctx.fillRect(x - 0.4 + Math.sin(p.t * 30 + x) * 1.4, side * 6.3 - 1.6, 0.8, 3.2);
+      }
+    }
+    ctx.fillStyle = litGrad(ctx, a, 12, team.main, team.dark);
+    rrect(ctx, -12, -5.6, 24, 11.2, 2.4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    // The bow slopes down to the driver's slit; the roof hatches over the troop bay; the rear door.
+    ctx.fillStyle = litGrad(ctx, a, 6, team.light, team.main);
+    rrect(ctx, 6, -5, 6, 10, 1.6);
+    ctx.fill();
+    ctx.fillStyle = '#20343e';
+    ctx.fillRect(10.2, -2.6, 1.1, 5.2);
+    ctx.fillStyle = mix(team.main, team.dark, 0.3);
+    for (const y of [-3.4, 0.6]) rrect(ctx, -8.5, y, 6, 2.8, 0.8), ctx.fill();
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-11.8, -3, 1, 6);
+    emblem(ctx, team, 2.5, 0, 1.3);
+    hullDamage(ctx, hp, p.t, 24, 13, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.translate(1.5, 0);
+    ctx.rotate(a);
+    gun(ctx, a, null, 2.5, 6.5, 1, 0, firing, false);
+    ctx.fillStyle = litGrad(ctx, a, 4, team.light, team.dark);
+    circle(ctx, 0, 0, 3);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** The Mortar Carrier: a light open-topped track with a mortar tube in its fighting compartment. */
+function drawMortarCarrier(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    bodyShadow(ctx, a, 24, 17, 4);
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -11, 11, -6.6, 4.2, p.t, p.moving);
+    track(ctx, a, -11, 11, 6.6, 4.2, p.t, p.moving);
+    ctx.fillStyle = litGrad(ctx, a, 11, team.main, team.dark);
+    rrect(ctx, -10.5, -5, 21, 10, 1.8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    // The open compartment, dark inside, with ammunition racks along its walls.
+    ctx.fillStyle = '#23262a';
+    rrect(ctx, -8.6, -3.6, 11.6, 7.2, 1.2);
+    ctx.fill();
+    ctx.fillStyle = '#a88b4a';
+    for (let i = 0; i < 4; i++) ctx.fillRect(-8 + i * 2.6, -3.3, 1.4, 1.2), ctx.fillRect(-8 + i * 2.6, 2.1, 1.4, 1.2);
+    ctx.fillStyle = litGrad(ctx, a, 5, team.light, team.main);
+    rrect(ctx, 4.4, -4.4, 5.6, 8.8, 1.4);
+    ctx.fill();
+    emblem(ctx, team, 7, 0, 1.2);
+    headlamp(ctx, 9.8, -3.8, p.moving);
+    headlamp(ctx, 9.8, 3.8, p.moving);
+    hullDamage(ctx, hp, p.t, 21, 10, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    // The tube, short and fat, pointing where it lobs; a puff at its mouth as it fires.
+    const a = p.turret;
+    ctx.save();
+    ctx.translate(-2.5, 0);
+    ctx.rotate(a);
+    ctx.fillStyle = LB.gunmetal.dark;
+    circle(ctx, 0, 0, 2.6);
+    ctx.fill();
+    ctx.fillStyle = LB.gunmetal.main;
+    rrect(ctx, -0.5, -1.4, 6.5, 2.8, 1.2);
+    ctx.fill();
+    ctx.fillStyle = '#0d0f10';
+    circle(ctx, 6, 0, 1.1);
+    ctx.fill();
+    if (firing && p.sinceShot < 0.1) {
+      ctx.fillStyle = 'rgba(220,214,200,0.8)';
+      circle(ctx, 7.6, 0, 2.6);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+/** The Pioneer: a heavy tracked engineer vehicle with a dozer blade, a jib crane and mine racks. */
+function drawPioneer(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  if (layer !== 'turret') {
+    const a = p.hull;
+    bodyShadow(ctx, a, 28, 21, 4);
+    ctx.save();
+    ctx.rotate(a);
+    track(ctx, a, -12.6, 11, -7.8, 5, p.t, p.moving);
+    track(ctx, a, -12.6, 11, 7.8, 5, p.t, p.moving);
+    // The dozer blade across the bow, on its arms.
+    ctx.fillStyle = LB.gunmetal.dark;
+    ctx.fillRect(10.2, -7, 2, 2.4);
+    ctx.fillRect(10.2, 4.6, 2, 2.4);
+    ctx.fillStyle = litGrad(ctx, a, 9, '#c9b04a', '#7c6a22');
+    rrect(ctx, 12, -10, 2.6, 20, 0.8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.fillStyle = litGrad(ctx, a, 12, team.main, team.dark);
+    rrect(ctx, -12, -6.2, 22.4, 12.4, 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    // Mine racks on the rear deck: three discs a side.
+    for (const y of [-3.6, 3.6])
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = '#4b5034';
+        circle(ctx, -9.4 + i * 3, y, 1.25);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+        ctx.lineWidth = 0.4;
+        ctx.stroke();
+      }
+    // Hazard chevrons on the bow.
+    ctx.fillStyle = '#d8b23a';
+    for (let i = 0; i < 3; i++) ctx.fillRect(6.4, -5 + i * 3.6, 3, 1.6);
+    emblem(ctx, team, 1.5, 0, 1.4);
+    hullDamage(ctx, hp, p.t, 24, 14, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    // The jib crane, slewing with the turret.
+    const a = p.turret;
+    ctx.save();
+    ctx.translate(-1, 0);
+    ctx.rotate(a);
+    ctx.fillStyle = litGrad(ctx, a, 4, '#d2bd5a', '#80701f');
+    circle(ctx, 0, 0, 3);
+    ctx.fill();
+    ctx.fillStyle = '#c9b04a';
+    ctx.fillRect(0, -0.8, 10, 1.6);
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(0, -0.8, 10, 1.6);
+    ctx.fillStyle = '#2a2a2a';
+    ctx.fillRect(9.2, -0.3, 1.6, 0.6);
+    ctx.restore();
+  }
+}
+
+/**
+ * The Armour Works (3x3): a long assembly hall under a sawtooth roof in the side's colour, a test
+ * track round the yard with a ramp, and a gantry crane over the finishing bay that runs while it works.
+ */
+function drawArmourWorks(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'earth');
+    // The test track: an oval of churned ground with a concrete ramp on its far side.
+    ctx.strokeStyle = 'rgba(70,56,38,0.55)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(w / 2, h * 0.76, w * 0.36, h * 0.14, 0, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = BS.setts.main;
+    ctx.fillRect(w * 0.7, h * 0.86, 12, 5);
+    ctx.fillStyle = BS.setts.dark;
+    ctx.fillRect(w * 0.7, h * 0.86 + 4, 12, 1);
+    // The hall.
+    sawtooth(ctx, 6, 6, w - 12, h * 0.5, 4, team, 5, team.stripe);
+    roofOutline(ctx, 6, 6, w - 12, h * 0.5);
+    band(ctx, team, 6.2, 6 + h * 0.5 - 1.6, w - 12.4, 1.4);
+    roofBadge(ctx, team, w - 18, h * 0.5 - 4, 3.6);
+    // The bay door's canopy.
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(w * 0.3, 6 + h * 0.5, w * 0.4, 4.4);
+    ctx.fillStyle = mix(team.main, team.dark, 0.4);
+    ctx.fillRect(w * 0.3, 6 + h * 0.5, w * 0.4, 1.4);
+    // A finished hull waiting in the yard, under a tarpaulin.
+    ctx.fillStyle = '#5d6a4c';
+    rrect(ctx, 10, h * 0.66, 18, 10, 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+  if (L & LV) {
+    const work = !!p.working;
+    // The gantry over the finishing bay, running while it works.
+    const gx = work ? w * 0.32 + (0.5 + 0.5 * Math.sin(p.t * 0.8)) * w * 0.3 : w * 0.32;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(gx + 2, 6 + h * 0.5 + 5, 2.6, h * 0.36);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(gx, 6 + h * 0.5 + 4, 2.6, h * 0.36);
+    lamp(ctx, w - 9, 6 + h * 0.5 + 6, on && work, '#ffd27a', p.t, 2);
+  }
 }

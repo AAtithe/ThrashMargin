@@ -1,3 +1,5 @@
+// Armour Command (round 11): units inside a Smoke screen.
+import { veiled } from './armour';
 import { citiesFullProblem, districtProblem, isCity } from './cities';
 import { constructionOn, laySite } from './construction';
 import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
@@ -342,7 +344,7 @@ export function doRepair(s: GameState, id: number): void {
 export function canRally(s: GameState, owner: Owner, id: number, x: number, y: number): boolean {
   if (!validPoint(s, x, y)) return false;
   const b = s.buildings.find(v => v.id === id && v.owner === owner);
-  return !!b && (b.kind === 'barracks' || b.kind === 'factory' || b.kind === 'helipad' || /* Air Command */ b.kind === 'airfield' || /* Infantry Command */ b.kind === 'infantryschool');
+  return !!b && (b.kind === 'barracks' || b.kind === 'factory' || b.kind === 'helipad' || /* Air Command */ b.kind === 'airfield' || /* Infantry Command */ b.kind === 'infantryschool' || /* Armour Command */ b.kind === 'armourworks');
 }
 
 export function doRally(s: GameState, id: number, x: number, y: number): void {
@@ -550,7 +552,7 @@ export function doFormation(s: GameState, owner: Owner, ids: number[], shape: Fo
 
 /** The enemy unit or structure with this id, or null. */
 function enemyTarget(s: GameState, owner: Owner, target: number): Target | null {
-  const u = s.units.find(v => v.id === target && isEnemy(s, owner, v.owner) && (!canHide(v.kind) || stealthSeen(s, v, owner)));
+  const u = s.units.find(v => v.id === target && isEnemy(s, owner, v.owner) && (!(canHide(v.kind) || (s.smokes !== undefined && veiled(s, v))) || stealthSeen(s, v, owner)));
   if (u) return { unit: u };
   const b = s.buildings.find(v => v.id === target && isEnemy(s, owner, v.owner));
   return b ? { building: b } : null;

@@ -161,7 +161,7 @@ function setup(ok: Ok): void {
   delete raw.setup.infantryCommand;
   const back = migrateState(raw)!;
   ok(back && back.setup!.infantryCommand === false && !infantryCommandOn(back), 'an older save loads with it off');
-  ok(BUILD_MENU[BUILD_MENU.length - 1] === 'infantryschool', 'the Infantry School closes the Structures list');
+  ok(BUILD_MENU[BUILD_MENU.length - 2] === 'infantryschool', 'the Infantry School closes the Structures list, before the Armour Works (round 11)');
   ok(JSON.stringify(INFANTRY_MENU.slice(-5)) === JSON.stringify(['marksman', 'mgteam', 'mortarteam', 'atteam', 'shocktrooper']), 'the five close the Infantry list');
   ok(researchProblem(fresh(OFF), 0, 'fieldtraining') === 'Not in this battle', 'Infantry Command research is refused without the toggle');
   // Ashen's overlay: cheaper, frailer, faster, as for the basic kinds.

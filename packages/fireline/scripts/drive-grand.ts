@@ -1024,7 +1024,9 @@ function constructionWholeGames(ok: Ok): void {
     ok(longest < 600 * 8, `${seed}: no site stands unfinished for 8 minutes (longest ${Math.round(longest / 600)} min)`);
     const kinds = new Map<string, number>();
     for (const b of s.grand?.builds ?? []) kinds.set(`${b.owner}:${b.kind}`, (kinds.get(`${b.owner}:${b.kind}`) ?? 0) + 1);
-    ok([...kinds.entries()].every(([k, n]) => n <= 2 || k.endsWith('wall') || k.endsWith('quarters')), `${seed}: the computer lays no pile of the same site (${json([...kinds.entries()])})`);
+    // Watchtowers to make room are capped at four, sites included (ROOM_TOWERS, ai.ts): cw-1 lays three
+    // at minute 19 once Armour Command (round 11) changes how its battle goes, all inside that cap.
+    ok([...kinds.entries()].every(([k, n]) => n <= 2 || k.endsWith('wall') || k.endsWith('quarters') || (k.endsWith('watchtower') && n <= 4)), `${seed}: the computer lays no pile of the same site (${json([...kinds.entries()])})`);
   }
 }
 

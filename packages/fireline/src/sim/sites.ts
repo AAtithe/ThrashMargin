@@ -1,5 +1,7 @@
 // Infantry Command (round 10): the Marksman's camouflage.
 import { camoHidden } from './infantry';
+// Armour Command (round 11): the Tank Destroyer's ambush and the Smoke screen.
+import { armourHideRange, veiled } from './armour';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { eraMul } from './eras';
 import { isWalkable } from './map';
@@ -524,19 +526,26 @@ function effectsStep(s: GameState): void {
  * last shot, or inside a recon sweep of side 0's team. The Spy has its own rule (isDetected).
  */
 export function stealthSeen(s: GameState, u: Unit, by: Owner): boolean {
-  if (!UNITS[u.kind].stealth || isAlly(s, u.owner, by)) {
-    // Infantry Command (round 10): the Marksman hides by the same rule, but only while settled and
-    // quiet (camoHidden); otherwise, and for every other kind, it is seen.
-    if (!UNITS[u.kind].camo || isAlly(s, u.owner, by) || !camoHidden(s, u)) return true;
+  // The range an enemy must come within to see it: the Stealth Tank's, the Marksman's while settled
+  // and quiet (Infantry Command, camoHidden), and Armour Command's (the Tank Destroyer's ambush, the
+  // Smoke screen), the smallest of those that apply. With none, and to its own side, it is seen.
+  let near = 0;
+  if (!isAlly(s, u.owner, by)) {
+    if (UNITS[u.kind].stealth || (UNITS[u.kind].camo && camoHidden(s, u))) near = STEALTH_DETECT_RANGE;
+    if (s.setup?.armourCommand) {
+      const a = armourHideRange(s, u);
+      if (a && (!near || a < near)) near = a;
+    }
   }
+  if (!near) return true;
   if (u.lastShot !== undefined && s.tick - u.lastShot <= STEALTH_REVEAL_TICKS) return true;
   for (const e of s.units) {
     if (e.hp <= 0 || !isAlly(s, e.owner, by)) continue;
     // A detector (the Recon Plane) sees it from much further off.
-    const r = UNITS[e.kind].detector ? DETECTOR_RANGE : STEALTH_DETECT_RANGE;
+    const r = UNITS[e.kind].detector ? DETECTOR_RANGE : near;
     if (Math.abs(e.x - u.x) <= r && Math.abs(e.y - u.y) <= r && dist(e.x, e.y, u.x, u.y) <= r) return true;
   }
-  const r = STEALTH_DETECT_RANGE;
+  const r = near;
   for (const b of s.buildings) {
     if (b.hp <= 0 || !isStructure(b) || !isAlly(s, b.owner, by)) continue;
     const c = buildingCentre(b);
@@ -564,6 +573,8 @@ export function seenBy(s: GameState, u: Unit, by: Owner): boolean {
 function stealthStep(s: GameState): void {
   let any = false;
   for (const u of s.units) if (u.hp > 0 && canHide(u.kind)) any = true;
+  // Armour Command (round 11): anything inside a Smoke screen may be lost from sight too.
+  if (s.smokes) any = true;
   if (!any) return;
   for (const p of s.projectiles) {
     if (p.firedAt !== s.tick || !p.shooter) continue;
@@ -571,7 +582,7 @@ function stealthStep(s: GameState): void {
     if (u && canHide(u.kind)) u.lastShot = s.tick;
   }
   for (const u of s.units) {
-    if (u.hp <= 0 || !canHide(u.kind)) continue;
+    if (u.hp <= 0 || !(canHide(u.kind) || (s.smokes !== undefined && veiled(s, u)))) continue;
     for (const by of sidesOf(s)) {
       if (!isEnemy(s, u.owner, by) || stealthSeen(s, u, by)) continue;
       for (const v of s.units) {

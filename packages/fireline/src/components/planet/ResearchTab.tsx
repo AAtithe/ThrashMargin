@@ -138,7 +138,8 @@ function Loadout({ kind, s, act }: PlanetProps & { kind: UnitKind }) {
   const r = s.factions[0].research;
   const slots = MODULE_SLOTS[kind] ?? 0;
   const fitted: ModuleId[] = r.loadouts[kind] ?? [];
-  const mods = MODULE_ORDER.filter(m => MODULES[m].fits.includes(kind));
+  // Side skirts belong to Armour Command (round 11), which a planet battle never has.
+  const mods = MODULE_ORDER.filter(m => MODULES[m].fits.includes(kind) && m !== 'skirts');
   const locked = mods.filter(m => !r.done.includes(MODULES[m].unlock));
   const anyFull = mods.some(m => r.done.includes(MODULES[m].unlock) && !fitted.includes(m) && fitted.length >= slots);
   return (

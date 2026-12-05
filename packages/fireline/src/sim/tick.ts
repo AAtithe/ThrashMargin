@@ -84,6 +84,10 @@ import { canHit, isAir, launchAircraft, updateAircraft, type AirHooks } from './
 import { airCommandStep, jamMulAt } from './aircommand';
 // Infantry Command (round 10): cover, digging in, suppression, braced teams and the Marksman's camouflage.
 import { bracing, countStill, infantryCommandOn, infantryStep, infantryTakenMul, suppressHit, suppressed } from './infantry';
+// Armour Command (round 11): facing armour, the hull's turn, the fixed gun, mines, wrecks, the Works and smoke.
+import { armourCommandOn, armourStep, armourTakenMul, breakthroughSpeed, countVehicleStill, gunOnTarget, isVehicle, noteWreck, turnHull, veiled, type ArmourHooks } from './armour';
+import { bailOut } from './transport';
+import { HEAVY_WORKS_KINDS, MINE_DAMAGE } from './rules';
 import {
   antiAirTakenMulOf,
   buildRateOf,
@@ -349,6 +353,8 @@ export function step(s: GameState): void {
   airCommandStep(s);
   // Infantry Command (round 10): suppression wears off. A no-op without it.
   infantryStep(s);
+  // Armour Command (round 11): mines, wrecks, the Armour Works and smoke. A no-op without it.
+  if (s.setup?.armourCommand) armourStep(s, armourHooks);
   // round7:structures begin. Infantry going into Fortified Bunkers. A no-op without strategic structures.
   bunkersStep(s);
   // round7:structures end.
@@ -560,9 +566,11 @@ function production(s: GameState, ctx: Ctx): void {
         if (!lines.length) continue;
         const assembly = buildRateOf(s, owner, cat);
         // The items on the lines this tick, taken before any comes out (the next starts next tick).
-        const active = q.slice(0, lines.length);
+        // Armour Command (round 11): the Works-only kinds go to an Armour Works line, never another.
+        const pairs = cat === 'vehicle' && s.setup?.armourCommand && armourCommandOn(s) ? worksPairs(q, lines) : null;
+        const active = pairs ? pairs.map(pr => pr[0]) : q.slice(0, lines.length);
         active.forEach((item, i) => {
-          const producer = lines[i];
+          const producer = pairs ? pairs[i][1] : lines[i];
           const total = buildTicksFor(s, owner, item.kind);
           if (item.progress >= total) {
             spawnFromQueue(s, ctx, owner, cat, item, producer);
@@ -606,6 +614,35 @@ function production(s: GameState, ctx: Ctx): void {
 
 const nameOf = (s: GameState, owner: Owner, kind: BuildingKind | UnitKind): string =>
   kind in UNITS ? unitSpec(s, owner, kind as UnitKind).name : buildingSpec(s, owner, kind as BuildingKind).name;
+
+/**
+ * Armour Command (round 11): the vehicle queue's items on its lines this tick. An Armour Works line
+ * takes the first Works-only item (HEAVY_WORKS_KINDS) and failing that the first other one; every
+ * other line the first item that is not Works-only. Each item on one line at most.
+ */
+function worksPairs(q: QueueItem[], lines: Building[]): [QueueItem, Building][] {
+  const used = new Set<number>();
+  const out: [QueueItem, Building][] = [];
+  const isWorks = (it: QueueItem) => (HEAVY_WORKS_KINDS as readonly string[]).includes(it.kind);
+  for (const b of lines) {
+    let pick = -1;
+    if (b.kind === 'armourworks') {
+      pick = q.findIndex((it, i) => !used.has(i) && isWorks(it));
+      if (pick < 0) pick = q.findIndex((_, i) => !used.has(i));
+    } else pick = q.findIndex((it, i) => !used.has(i) && !isWorks(it));
+    if (pick < 0) continue;
+    used.add(pick);
+    out.push([q[pick], b]);
+  }
+  return out;
+}
+
+/** Armour Command (round 11): the hooks armourStep calls. A mine going off is a hit like any other (hurt). */
+const armourHooks: ArmourHooks = {
+  boom: (s, u, m) =>
+    hurt(s, { unit: u }, MINE_DAMAGE, { id: 0, owner: m.owner, weapon: 'mine', fromX: m.x, fromY: m.y, toX: u.x, toY: u.y, firedAt: s.tick, hitAt: s.tick, target: u.id, damage: MINE_DAMAGE, splash: 0, shooter: 0 }, 0),
+  log: (s, text, tone) => log(s, text, tone),
+};
 
 /** Takes a finished item off its queue (wherever it stands in it now). */
 function takeItem(s: GameState, owner: Owner, cat: Category, item: QueueItem): QueueItem {
@@ -686,6 +723,11 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
   // round6:D end.
   // Infantry Command (round 10): a pinned-down soldier crawls (u.suppress exists only with it).
   if (u.suppress !== undefined && suppressed(u)) sp *= SUPPRESS_SPEED;
+  // Armour Command (round 11): Breakthrough's vehicles on an attack-move (1 without it).
+  if (s.setup?.armourCommand && u.order.type === 'attackMove') {
+    const bt = breakthroughSpeed(s, u);
+    if (bt !== 1) sp *= bt;
+  }
   // Ships keep to open water (the naval layer); everything else to land.
   const sea = isShip(u);
   const dx = tx - u.x;
@@ -863,7 +905,7 @@ function acquire(s: GameState, owner: Owner, x: number, y: number, range: number
     const d = dist(x, y, e.x, e.y);
     if (d > range) return;
     // A Spy nobody has spotted is never picked as a target.
-    if ((e.kind === 'spy' || canHide(e.kind)) && !seenBy(s, e, owner)) return;
+    if ((e.kind === 'spy' || canHide(e.kind) || (s.smokes !== undefined && veiled(s, e))) && !seenBy(s, e, owner)) return;
     const score = d + (unitSpecOf(s, e).weapon ? 0 : 1.5);
     if (score < bestScore) {
       bestScore = score;
@@ -1010,6 +1052,11 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
       const dug = infantryTakenMul(s, t.unit, p.weapon, p.splash > 0);
       if (dug !== 1) raw *= dug;
     }
+    // Armour Command (round 11): facing armour, Hull-down, Side skirts, Breakthrough (1 without it).
+    if (s.setup?.armourCommand) {
+      const arc = armourTakenMul(s, t.unit, p);
+      if (arc !== 1) raw *= arc;
+    }
   }
   // Countermeasures (research): anti-air does less to the side's aircraft.
   if (armor === 'aircraft' && (p.weapon === 'flak' || p.weapon === 'aamissile')) raw *= antiAirTakenMulOf(s, t.unit!.owner);
@@ -1055,7 +1102,7 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
       const from = s.units.find(v => v.id === shooter);
       if (from && !canHit(unitSpecOf(s, vu).weapon!, { unit: from })) {
         // Out of its reach: it cannot answer.
-      } else if (!from || (from.kind !== 'spy' && !canHide(from.kind)) || seenBy(s, from, vu.owner)) vu.engage = shooter;
+      } else if (!from || (from.kind !== 'spy' && !canHide(from.kind) && !(s.smokes !== undefined && veiled(s, from))) || seenBy(s, from, vu.owner)) vu.engage = shooter;
     }
   }
   // An Engineer under fire loses his grip on a capture.
@@ -1101,6 +1148,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   if (spec.dismount) u.settled = Math.min(DISMOUNT_TICKS, (u.settled ?? 0) + 1);
   // Infantry Command (round 10): every soldier counts its stillness (digging in, braced teams).
   else if (spec.category === 'infantry' && s.setup?.infantryCommand && infantryCommandOn(s)) countStill(u);
+  // Armour Command (round 11): every ground vehicle counts its stillness (hull-down, the ambush).
+  else if (spec.category === 'vehicle' && s.setup?.armourCommand && armourCommandOn(s)) countVehicleStill(u);
   if (u.spin && !u.engage && (s.tick + u.id) % SPIN_DECAY_TICKS === 0) u.spin--;
   const w = weaponOf(s, u);
   if (u.cooldown > 0) u.cooldown--;
@@ -1141,7 +1190,7 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   } else if (w && (u.order.type === 'idle' || u.order.type === 'attackMove')) {
     let current = u.engage ? lookup(ctx, u.engage) : null;
     // A Spy that has slipped out of sight is dropped as a target.
-    if (current?.unit && (current.unit.kind === 'spy' || canHide(current.unit.kind)) && !seenBy(s, current.unit, u.owner)) current = null;
+    if (current?.unit && (current.unit.kind === 'spy' || canHide(current.unit.kind) || (s.smokes !== undefined && veiled(s, current.unit))) && !seenBy(s, current.unit, u.owner)) current = null;
     if (!current) u.engage = 0;
     // The Spy never picks targets of its own: it fires only when ordered to.
     if (u.kind !== 'spy' && (s.tick + u.id) % 4 === 0 && (!current || u.order.type === 'idle')) {
@@ -1170,8 +1219,19 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
         firing = true;
         halt(u);
         aim(u, tp.x, tp.y);
+        // Armour Command (round 11): a vehicle in a fight turns its hull to face it; the Tank
+        // Destroyer's gun is its hull, and it fires only once the hull is on the target.
+        let laid = true;
+        if (s.setup?.armourCommand && spec.category === 'vehicle' && armourCommandOn(s)) {
+          turnHull(u, tp.x, tp.y);
+          if (spec.fixedGun) {
+            u.tx = u.fx;
+            u.ty = u.fy;
+            laid = gunOnTarget(u, tp.x, tp.y);
+          }
+        }
         // Infantry Command (round 10): a braced weapon team holds fire until it has set up.
-        if (u.cooldown === 0 && !(spec.braced && bracing(u))) {
+        if (u.cooldown === 0 && !(spec.braced && bracing(u)) && laid) {
           const vet = u.vet;
           // round6:C begin. Generals: the aura's damage and reload multipliers, applied here beside
           // veterancy's, only when the unit is inside an aura (so every number is unchanged without one).
@@ -1186,6 +1246,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // Infantry Command (round 10): a Marksman's shot gives it away (its bullet lands at once, so
           // stealthStep, which reads shots still in the air, never sees it).
           if (spec.camo) u.lastShot = s.tick;
+          // Armour Command (round 11): so does a Tank Destroyer's (its shell may land before stealthStep looks).
+          if (spec.ambush) u.lastShot = s.tick;
           u.cooldown = vet ? Math.round(w.cooldown * (VET_RELOAD[vet] ?? 1)) : w.cooldown;
           if (u.hero && overdrive(u)) u.cooldown = Math.max(1, Math.round(u.cooldown * OVERDRIVE_RELOAD));
           // Autoloaders (development lines): ground vehicles.
@@ -1571,7 +1633,7 @@ function updateBuilding(s: GameState, ctx: Ctx, b: Building): void {
   const cy = b.y + spec.h / 2;
   let t = b.engage ? lookup(ctx, b.engage) : null;
   if (t && (distToTarget(cx, cy, t) > w.range || !canHit(w, t))) t = null;
-  if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind)) && !seenBy(s, t.unit, b.owner)) t = null;
+  if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
   if (!t && (s.tick + b.id) % 4 === 0) {
     const found = acquire(s, b.owner, cx, cy, w.range, true, w, ctx);
     t = found ? lookup(ctx, found) : null;
@@ -1625,7 +1687,7 @@ function bunkerFire(s: GameState, ctx: Ctx, b: Building): void {
     const range = w.range + BUNKER_RANGE;
     let t = g.engage ? lookup(ctx, g.engage) : null;
     if (t && (distToTarget(cx, cy, t) > range || distToTarget(cx, cy, t) < (w.minRange ?? 0) || !canHit(w, t))) t = null;
-    if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind)) && !seenBy(s, t.unit, b.owner)) t = null;
+    if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
     if (!t && (s.tick + g.id) % 4 === 0) {
       const found = acquire(s, b.owner, cx, cy, range, false, w, ctx);
       t = found ? lookup(ctx, found) : null;
@@ -1786,6 +1848,11 @@ function removeDead(s: GameState): void {
       // (reads only; before lostAboard, which empties the carrier).
       if (s.history) noteUnitDeath(s, u);
       // round7:review end.
+      // Armour Command (round 11): a costly vehicle leaves a wreck, and an APC's passengers bail out.
+      if (s.setup?.armourCommand) {
+        noteWreck(s, u);
+        if (u.carried && isVehicle(u)) bailOut(s, u);
+      }
       if (u.carried) lostAboard(s, u);
       const size = UNITS[u.kind].category === 'infantry' ? 0 : 1;
       // Army upkeep: a deserter walks away and an abandoned machine stands empty; neither explodes.

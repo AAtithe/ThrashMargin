@@ -49,25 +49,36 @@ export const infantryCommandInSetup = (setup: SkirmishSetup | undefined): boolea
 export const infantryCommandOn = (s: GameState): boolean => !s.mission && infantryCommandInSetup(s.setup);
 
 /**
- * The lines in play for each combination of the three toggled lines, keyed by three bits
- * (Fortification 1, Air Command 2, Infantry Command 4). Each toggled line closes the tree in that
- * order, after the five; built once, so linesFor hands out the same array every time.
+ * Armour Command (round 11, fireline-round11-vehicles.md section 2): true when this setup plays it:
+ * advanced tech, development lines and the toggle.
  */
-const LINE_TABLE: readonly (readonly BattleLineId[])[] = Array.from({ length: 8 }, (_, bits) => [
+export const armourCommandInSetup = (setup: SkirmishSetup | undefined): boolean =>
+  !!setup && setup.armourCommand === true && setup.tech === 'advanced' && setup.research === 'lines';
+
+/** True when this battle plays Armour Command. Never in a mission. */
+export const armourCommandOn = (s: GameState): boolean => !s.mission && armourCommandInSetup(s.setup);
+
+/**
+ * The lines in play for each combination of the four toggled lines, keyed by four bits
+ * (Fortification 1, Air Command 2, Infantry Command 4, Armour Command 8). Each toggled line closes
+ * the tree in that order, after the five; built once, so linesFor hands out the same array every time.
+ */
+const LINE_TABLE: readonly (readonly BattleLineId[])[] = Array.from({ length: 16 }, (_, bits) => [
   ...LINE_ORDER,
   ...(bits & 1 ? (['fortification'] as const) : []),
   ...(bits & 2 ? (['aircommand'] as const) : []),
   ...(bits & 4 ? (['infantrycommand'] as const) : []),
+  ...(bits & 8 ? (['armourcommand'] as const) : []),
 ]);
 
 /**
  * The development lines this battle offers, in the Research tree's order: the five, then
- * Fortification, Air Command and Infantry Command for a battle that has each. Battle-side readers
- * (research legality, the Research tree, the computer's lists) go through this; War for the Planet's
- * research keeps LINE_ORDER's five.
+ * Fortification, Air Command, Infantry Command and Armour Command for a battle that has each.
+ * Battle-side readers (research legality, the Research tree, the computer's lists) go through this;
+ * War for the Planet's research keeps LINE_ORDER's five.
  */
 export const linesFor = (s: GameState): readonly BattleLineId[] =>
-  LINE_TABLE[(fortificationOn(s) ? 1 : 0) | (airCommandOn(s) ? 2 : 0) | (infantryCommandOn(s) ? 4 : 0)];
+  LINE_TABLE[(fortificationOn(s) ? 1 : 0) | (airCommandOn(s) ? 2 : 0) | (infantryCommandOn(s) ? 4 : 0) | (armourCommandOn(s) ? 8 : 0)];
 
 const has = (s: GameState, owner: Owner, id: string): boolean => {
   const ups = s.players[owner]?.upgrades;

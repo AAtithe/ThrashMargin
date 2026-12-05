@@ -34,6 +34,7 @@ import {
   CRUISE_DAMAGE,
   IRON_DOME_SHOTS,
   IRON_DOME_TICKS,
+  SMOKE_TICKS,
   MISSION_STRUCTURE_POWERS,
   PARADROP,
   PARADROP_CLEARANCE,
@@ -499,6 +500,8 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
   }
   // Air Command (round 9): the Air strike flies over ground the side has scouted (the computer sees the whole map).
   if (power === 'airstrike' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Air strike needs ground you have scouted';
+  // Armour Command (round 11): the Smoke screen goes down on ground the side has scouted.
+  if (power === 'smoke' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Smoke screen needs ground you have scouted';
   return null;
 }
 
@@ -784,6 +787,15 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     s.effects.push({ id: s.nextId++, kind: 'cruise', x: from.x, y: from.y, x2: x, y2: y, at: s.tick, size: r });
     if (owner === 0) say('Cruise missile away.');
     else if (isEnemy(s, 0, owner)) log(s, 'Enemy cruise missile inbound.', 'bad');
+    return;
+  }
+  if (power === 'smoke') {
+    // Armour Command (round 11): a bank of smoke; nothing inside is seen by an enemy beyond SMOKE_SEEN (armour.ts).
+    const r = POWERS.smoke.radius;
+    s.smokes = [...(s.smokes ?? []), [x, y, r, s.tick + SMOKE_TICKS, owner]];
+    s.effects.push({ id: s.nextId++, kind: 'smoke', x, y, at: s.tick, size: r });
+    if (owner === 0) say('Smoke screen laid.');
+    else if (isEnemy(s, 0, owner) && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] === '1') log(s, 'The enemy has laid smoke.', 'info');
     return;
   }
   if (power === 'irondome') {
