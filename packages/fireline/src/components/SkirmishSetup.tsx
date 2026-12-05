@@ -232,6 +232,8 @@ export function readStoredSetup(): SkirmishSetup {
       highTiers: r.highTiers !== false,
       // Air Command (round 9): on unless the player turned it off.
       airCommand: r.airCommand !== false,
+      // Infantry Command (round 10): on unless the player turned it off.
+      infantryCommand: r.infantryCommand !== false,
       // The era tree (2026-11-29): the player's choice when stored, else its pace card's (on at Long and Epic).
       eras: typeof r.eras === 'boolean' ? r.eras : GAME_PACES[GAME_PACE_ORDER.includes(r.pace as GamePace) ? (r.pace as GamePace) : LOBBY_DEFAULT_PACE].preset.eras,
       production: r.industry === true && r.supply === true && r.territory === true && r.production === true,
