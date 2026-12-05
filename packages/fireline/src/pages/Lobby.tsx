@@ -519,7 +519,7 @@ export default function Lobby() {
                         Income ×{rank.income}
                         {rank.startCredits !== 1 ? `, starting credits ×${rank.startCredits}` : ''}
                         {rank.play === 'brutal'
-                          ? ', production and research in 0.8 of the time'
+                          ? ', production and research in three quarters of the time'
                           : rank.buildRate !== 1
                             ? `, builds ${Math.round((rank.buildRate - 1) * 100)}% faster`
                             : ''}
