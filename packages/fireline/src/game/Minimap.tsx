@@ -10,6 +10,7 @@ import { paintMiniTerrain } from './terrain';
 import { SITES } from '../sim/rules';
 import { SITE_ART } from './art';
 import { stealthSeen } from '../sim/sites';
+import { radarSees } from '../sim/aircommand';
 import { drawEventMarks } from './fx/events';
 import { isDetected } from '../sim/mission';
 
@@ -243,9 +244,11 @@ export default function Minimap({
     // round5:D end.
     // Battlefield events (src/sim/events.ts): every live crate, beacon and ore strike, announced so always shown.
     drawEventMarks(ctx, state, SCALE);
+    // Air Command (round 9): radar shows enemy aircraft through the fog here too.
+    const radarOn = state.buildings.some(b => b.kind === 'radarstation');
     for (const u of state.units) {
       const k = Math.floor(u.y) * MAP_W + Math.floor(u.x);
-      if (u.owner !== 0 && !vis[k]) continue;
+      if (u.owner !== 0 && !vis[k] && !(radarOn && radarSees(state, u, 0))) continue;
       // A hidden enemy Spy or Stealth Tank stays off the radar too, as it does off the battlefield.
       if (u.owner !== 0 && (!stealthSeen(state, u, 0) || (u.kind === 'spy' && !isDetected(state, u, 0)))) continue;
       const ux = Math.floor(u.x * SCALE);

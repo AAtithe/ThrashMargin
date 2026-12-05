@@ -5,8 +5,7 @@
  */
 import { BUILDINGS, DAMAGE_VS, PRODUCER, UNITS, hitsAir, hitsGround, hitsNaval, type Armor, type BuildingKind, type Category, type UnitKind } from '../sim/rules';
 import { factionOf, unitSpecFor } from '../sim/specs';
-import { hasBuilding, powerOf, techAllowed, unlocked } from '../sim/state';
-import { hasUpgrade } from '../sim/research';
+import { hasBuilding, powerOf, researchMissing, techAllowed, unlocked } from '../sim/state';
 import type { GameState } from '../sim/types';
 import { hasSea, menuFor, tabsFor, type Tab } from './Sidebar';
 
@@ -61,6 +60,10 @@ const GROUP_OF: Partial<Record<BuildingKind, Group>> = {
   // High tiers: tier four and five go with the rest of the tech tree (the Reactor's power would put it under economy).
   battlecommand: 'tech',
   reactor: 'tech',
+  // Air Command (round 9).
+  airfield: 'production',
+  radarstation: 'tech',
+  samsite: 'defence',
 };
 
 /** A structure's group: the table above, else from its data (a weapon or wall, a producer, power). */
@@ -120,8 +123,11 @@ export function missingFor(state: GameState, kind: Kind): BuildingKind[] {
   return spec.requires.filter(r => r !== 'hq' && !hasBuilding(state, 0, r));
 }
 
-/** Point Defence waits for its doctrine as well as its structures (round 7). */
-export const doctrineLocked = (state: GameState, kind: Kind): boolean => kind === 'pointdefence' && !hasUpgrade(state, 0, 'pointdef');
+/**
+ * Waits for research as well as its structures: Point Defence for its doctrine (round 7), and with
+ * Air Command (round 9) its own kinds and the older bombers (researchMissing, state.ts).
+ */
+export const doctrineLocked = (state: GameState, kind: Kind): boolean => !!researchMissing(state, 0, kind);
 
 /** Buildable as far as requirements go (money and queues aside). */
 export const isOpen = (state: GameState, kind: Kind): boolean => unlocked(state, 0, kind) && !doctrineLocked(state, kind);

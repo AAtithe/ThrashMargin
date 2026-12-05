@@ -396,6 +396,19 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
     case 'shadowbomber':
       drawShadowBomber(ctx, team, pose);
       break;
+    // Air Command (round 9): the end of this file.
+    case 'strikefighter':
+      drawStrikeFighter(ctx, team, pose);
+      break;
+    case 'warhawk':
+      drawWarhawk(ctx, team, pose);
+      break;
+    case 'jammer':
+      drawJammer(ctx, team, pose);
+      break;
+    case 'mobilesam':
+      drawVehicleCached(ctx, kind, owner, team, pose, drawMobileSam);
+      break;
   }
   ctx.restore();
   ctx.globalAlpha = baseAlpha;
@@ -409,7 +422,7 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
 // right because it is baked per facing. Only sparks and flames are drawn live, over the stamp.
 
 type Layer = 'all' | 'hull' | 'turret';
-type VehicleKind = 'tank' | 'artillery' | 'buggy' | 'hauler' | 'ace' | 'flametank' | 'missilecarrier' | 'bastion' | 'flaktrack' | 'supplytruck';
+type VehicleKind = 'tank' | 'artillery' | 'buggy' | 'hauler' | 'ace' | 'flametank' | 'missilecarrier' | 'bastion' | 'flaktrack' | 'supplytruck' | /* Air Command */ 'mobilesam';
 type TrooperKind = 'rifleman' | 'rocketeer' | 'grenadier' | 'medic' | 'spy' | 'commando' | 'engineer' | 'skyhunter';
 type VehicleFn = (ctx: Ctx, team: Team, p: UnitPose, layer: Layer) => void;
 
@@ -427,9 +440,10 @@ const HULL: Record<VehicleKind, [number, number]> = {
   bastion: [34, 20],
   flaktrack: [23, 13],
   supplytruck: [26, 14],
+  mobilesam: [24, 13],
 };
 /** Half the side of a vehicle's sprite canvas: the Ace's twin barrels and pennant reach further. */
-const VHALF: Record<VehicleKind, number> = { tank: 26, artillery: 26, buggy: 26, hauler: 26, ace: 31, flametank: 26, missilecarrier: 28, bastion: 40, flaktrack: 28, supplytruck: 26 };
+const VHALF: Record<VehicleKind, number> = { tank: 26, artillery: 26, buggy: 26, hauler: 26, ace: 31, flametank: 26, missilecarrier: 28, bastion: 40, flaktrack: 28, supplytruck: 26, mobilesam: 28 };
 const SPRITE_BUDGET = 12_000_000;
 const sprites = new Map<string, HTMLCanvasElement>();
 let spritePixels = 0;
@@ -1785,6 +1799,16 @@ export function drawBuilding(ctx: Ctx, kind: BuildingKind, owner: Owner, x: numb
       break;
     case 'trainingcentre':
       drawTrainingCentre(ctx, w, h, team, pose);
+      break;
+    // Air Command (round 9): the end of this file.
+    case 'airfield':
+      drawAirfield(ctx, w, h, team, pose);
+      break;
+    case 'radarstation':
+      drawRadarStation(ctx, w, h, team, pose);
+      break;
+    case 'samsite':
+      drawSamSite(ctx, w, h, team, pose);
       break;
   }
   if (kind !== 'wall') buildingDamage(ctx, w, h, clamp01(pose.hp, 1), pose.t, seed);
@@ -4327,7 +4351,9 @@ export function drawAirShadow(ctx: Ctx, kind: UnitKind, x: number, y: number, hu
     ctx.ellipse(1, 0, 9.5, 2.8, 0, 0, TAU);
     ctx.fill();
     ctx.fillRect(-15.5, -6.5, 2.6, 13);
-  } else if (kind === 'interceptor') {
+  } else if (kind === 'interceptor' || kind === 'strikefighter' || kind === 'jammer') {
+    // Air Command's jets cast the Interceptor's delta, a little larger.
+    if (kind !== 'interceptor') ctx.scale(1.15, 1.15);
     ctx.beginPath();
     ctx.moveTo(14, 0);
     ctx.lineTo(4, -2.4);
@@ -7429,4 +7455,441 @@ export function drawConstruction(ctx: Ctx, kind: BuildingKind, owner: Owner, x: 
   }
   ctx.restore();
   drawUpgradeBar(ctx, x + 4, y + h - 6, w - 8, f);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Air Command (round 9, setup.airCommand; fireline-round9-air.md section 2): the Strike Fighter,
+// the Warhawk, the Jammer and the Mobile SAM, then the Airfield, the Radar Station and the SAM Site.
+
+/**
+ * A Strike Fighter, nose along +x: a swept-wing jet with twin tails, rocket pods inboard and
+ * missiles on the wingtips (pose.cargo, the share of its loads left), an afterburner while it flies.
+ */
+function drawStrikeFighter(ctx: Ctx, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  ctx.save();
+  ctx.rotate(p.hull);
+  if (p.moving) {
+    for (const side of [-1.6, 1.6]) {
+      ctx.fillStyle = 'rgba(255,170,80,0.75)';
+      ctx.beginPath();
+      ctx.moveTo(-13, side - 1);
+      ctx.lineTo(-19 - Math.sin(p.t * 40 + side) * 1.5, side);
+      ctx.lineTo(-13, side + 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  // Swept wings.
+  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.main, team.dark);
+  ctx.beginPath();
+  ctx.moveTo(3, -2.2);
+  ctx.lineTo(-6, -13);
+  ctx.lineTo(-9.5, -13);
+  ctx.lineTo(-6.5, -2.2);
+  ctx.lineTo(-6.5, 2.2);
+  ctx.lineTo(-9.5, 13);
+  ctx.lineTo(-6, 13);
+  ctx.lineTo(3, 2.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  // Twin tails.
+  ctx.fillStyle = team.dark;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(-9, side * 1.8);
+    ctx.lineTo(-14, side * 6);
+    ctx.lineTo(-15, side * 6);
+    ctx.lineTo(-13, side * 1.8);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const loaded = Math.max(0, Math.min(1, p.cargo));
+  for (const side of [-1, 1]) {
+    // Rocket pod inboard.
+    ctx.fillStyle = '#25292b';
+    rrect(ctx, -5, side * 6 - 1.3, 6, 2.6, 1.2);
+    ctx.fill();
+    // Wingtip missile, while half the loads are left.
+    if (loaded > 0.5) {
+      ctx.fillStyle = '#e8e6de';
+      ctx.fillRect(-9, side * 12 - 0.5, 6, 1);
+      ctx.fillStyle = '#ff7a4a';
+      ctx.fillRect(-3, side * 12 - 0.5, 1, 1);
+    }
+    if (firing && p.sinceShot < 0.1) {
+      ctx.fillStyle = 'rgba(255,210,130,0.85)';
+      circle(ctx, -6, side * 6, 1.8);
+      ctx.fill();
+    }
+  }
+  // Fuselage and canopy.
+  ctx.fillStyle = litGrad(ctx, p.hull, 10, team.light, team.main);
+  ctx.beginPath();
+  ctx.moveTo(15, 0);
+  ctx.quadraticCurveTo(10, -2.6, 3, -2.6);
+  ctx.lineTo(-13, -2.2);
+  ctx.lineTo(-13, 2.2);
+  ctx.lineTo(3, 2.6);
+  ctx.quadraticCurveTo(10, 2.6, 15, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(25,45,60,0.9)';
+  ctx.beginPath();
+  ctx.ellipse(6.5, 0, 3.2, 1.6, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(170,225,255,0.55)';
+  ctx.fillRect(6.6, -0.9, 1.8, 0.6);
+  emblem(ctx, team, -4, 0, 1.3);
+  hullDamage(ctx, hp, p.t, 22, 8, 'both');
+  ctx.restore();
+}
+
+/**
+ * A Warhawk, nose along +x: a heavy attack helicopter with a tandem canopy, wide stub wings carrying
+ * four anti-armour missiles each side (pose.cargo), a long tail boom and a four-bladed rotor.
+ */
+function drawWarhawk(ctx: Ctx, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  ctx.save();
+  ctx.rotate(p.hull);
+  // Tail boom, fin and tail rotor.
+  ctx.fillStyle = team.dark;
+  rrect(ctx, -23, -1.7, 17, 3.4, 1.4);
+  ctx.fill();
+  ctx.fillStyle = team.main;
+  ctx.fillRect(-24, -6, 3, 12);
+  ctx.fillStyle = 'rgba(30,30,30,0.5)';
+  circle(ctx, -23, 3.5, 3.2);
+  ctx.fill();
+  // Stub wings and missile racks.
+  ctx.fillStyle = '#353c40';
+  rrect(ctx, -3, -11.5, 6, 23, 1.6);
+  ctx.fill();
+  const loaded = Math.round(Math.max(0, Math.min(1, p.cargo)) * 4);
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 4; k++) {
+      const y = side * (7.2 + (k % 2) * 2.6);
+      const x = k < 2 ? -1 : -4.2;
+      ctx.fillStyle = k < loaded ? '#d8d4c4' : '#4a4e50';
+      ctx.fillRect(x, y - 0.7, 6, 1.4);
+      if (k < loaded) {
+        ctx.fillStyle = '#c4462c';
+        ctx.fillRect(x + 6, y - 0.7, 1, 1.4);
+      }
+    }
+    if (firing && p.sinceShot < 0.1) {
+      ctx.fillStyle = 'rgba(255,200,110,0.85)';
+      circle(ctx, -6, side * 8.5, 2.2);
+      ctx.fill();
+    }
+  }
+  // Armoured fuselage and the tandem canopy.
+  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.light, team.main);
+  ctx.beginPath();
+  ctx.moveTo(14, 0);
+  ctx.lineTo(10, -4);
+  ctx.lineTo(-8, -5);
+  ctx.lineTo(-8, 5);
+  ctx.lineTo(10, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(20,40,55,0.9)';
+  for (const cx of [9, 4.5]) {
+    ctx.beginPath();
+    ctx.ellipse(cx, 0, 2.4, 2.4, 0, 0, TAU);
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(170,225,255,0.5)';
+  ctx.fillRect(9, -1.4, 1.4, 0.8);
+  // Chin cannon.
+  ctx.fillStyle = '#1d2022';
+  ctx.fillRect(12.5, -0.7, 5, 1.4);
+  emblem(ctx, team, -3.5, 0, 2);
+  hullDamage(ctx, hp, p.t, 24, 10, 'both');
+  ctx.restore();
+  // Main rotor: four blades.
+  const spin = p.t * 34;
+  ctx.fillStyle = 'rgba(210,214,206,0.13)';
+  circle(ctx, 0, 0, 19);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(25,27,28,0.75)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (const off of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
+    const a = spin + off;
+    ctx.moveTo(Math.cos(a) * 19, Math.sin(a) * 19);
+    ctx.lineTo(-Math.cos(a) * 19, -Math.sin(a) * 19);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#2a2e30';
+  circle(ctx, 0, 0, 2);
+  ctx.fill();
+}
+
+/**
+ * A Jammer, nose along +x: a jet with a long dorsal canoe of antennas and wingtip pods; in flight its
+ * jamming shows as faint rings widening round it. pose.cargo is its fuel, as a strip on the spine.
+ */
+function drawJammer(ctx: Ctx, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  ctx.save();
+  ctx.rotate(p.hull);
+  if (p.moving) {
+    ctx.fillStyle = 'rgba(255,170,80,0.7)';
+    ctx.beginPath();
+    ctx.moveTo(-13, -1.3);
+    ctx.lineTo(-18 - Math.sin(p.t * 40) * 1.4, 0);
+    ctx.lineTo(-13, 1.3);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Straight wings with pods.
+  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.main, team.dark);
+  rrect(ctx, -6, -13, 7, 26, 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.fillStyle = '#2a2f33';
+  for (const side of [-1, 1]) {
+    rrect(ctx, -7, side * 13 - 1.5, 9, 3, 1.4);
+    ctx.fill();
+  }
+  // Fuselage.
+  ctx.fillStyle = litGrad(ctx, p.hull, 10, team.light, team.main);
+  ctx.beginPath();
+  ctx.moveTo(14, 0);
+  ctx.quadraticCurveTo(9, -2.6, 2, -2.6);
+  ctx.lineTo(-13, -2);
+  ctx.lineTo(-13, 2);
+  ctx.lineTo(2, 2.6);
+  ctx.quadraticCurveTo(9, 2.6, 14, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.stroke();
+  // The antenna canoe along the spine, and the fuel strip.
+  ctx.fillStyle = '#d9dcd6';
+  rrect(ctx, -10, -1.1, 15, 2.2, 1);
+  ctx.fill();
+  const fuel = Math.max(0, Math.min(1, p.cargo));
+  ctx.fillStyle = fuel > 0.25 ? '#7ad07a' : '#e0703a';
+  ctx.fillRect(-9, -0.4, 13 * fuel, 0.8);
+  ctx.fillStyle = 'rgba(25,45,60,0.9)';
+  ctx.beginPath();
+  ctx.ellipse(8, 0, 2.6, 1.4, 0, 0, TAU);
+  ctx.fill();
+  emblem(ctx, team, -3, 6, 1.2);
+  hullDamage(ctx, hp, p.t, 22, 8, 'both');
+  ctx.restore();
+  if (p.moving) {
+    // The jamming field: rings widening and fading, on a three-quarter-second loop.
+    for (let k = 0; k < 2; k++) {
+      const q = frac(p.t * 1.3 + k * 0.5);
+      ctx.strokeStyle = `rgba(180,140,255,${0.35 * (1 - q)})`;
+      ctx.lineWidth = 1.2;
+      circle(ctx, 0, 0, 8 + q * 30);
+      ctx.stroke();
+    }
+  }
+}
+
+/** The Mobile SAM, along +x: a six-wheeled truck (hull) and a turning box of four missile tubes (turret). */
+function drawMobileSam(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (layer !== 'turret') {
+    bodyShadow(ctx, p.hull, 26, 18, 4);
+    ctx.save();
+    ctx.rotate(p.hull);
+    for (const side of [-1, 1]) for (const x of [-9, -3, 7]) {
+      ctx.fillStyle = '#161818';
+      rrect(ctx, x - 2.4, side * 6.2 - 2, 4.8, 4, 1.4);
+      ctx.fill();
+    }
+    ctx.fillStyle = litGrad(ctx, p.hull, 11, team.main, team.dark);
+    rrect(ctx, -12, -5.4, 24, 10.8, 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    // Cab at the front.
+    ctx.fillStyle = litGrad(ctx, p.hull, 5, team.light, team.main);
+    rrect(ctx, 6, -4.6, 6, 9.2, 1.6);
+    ctx.fill();
+    ctx.fillStyle = '#20343e';
+    ctx.fillRect(10.4, -3.4, 1.2, 6.8);
+    emblem(ctx, team, 8, 0, 1.4);
+    hullDamage(ctx, hp, p.t, 24, 13, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    ctx.save();
+    ctx.translate(-3, 0);
+    ctx.rotate(p.turret);
+    ctx.fillStyle = litGrad(ctx, p.turret, 7, '#8e979c', '#4b5357');
+    rrect(ctx, -6, -5, 13, 10, 1.6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    // Four tube mouths; the one just fired is dark and smoking.
+    for (const [i, y] of [-3.2, -1.1, 1.1, 3.2].entries()) {
+      const spent = firing && i === 0;
+      ctx.fillStyle = spent ? '#1a1c1d' : '#e8e6de';
+      circle(ctx, 6.4, y, 0.9);
+      ctx.fill();
+    }
+    if (firing && p.sinceShot < 0.08) {
+      ctx.fillStyle = 'rgba(255,200,120,0.85)';
+      circle(ctx, 9, -3.2, 2.2);
+      ctx.fill();
+    }
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-5, -0.8, 9, 1.6);
+    ctx.restore();
+  }
+}
+
+/**
+ * The Airfield (3x3): a short runway with its centre line and threshold bars, four parking spots, a
+ * hangar with its doors and a control tower whose beacon turns while powered.
+ */
+function drawAirfield(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
+  slab(ctx, w, h);
+  const on = !p.lowPower;
+  // The apron.
+  ctx.fillStyle = '#4a4f4c';
+  rrect(ctx, 5, 5, w - 10, h - 10, 4);
+  ctx.fill();
+  // Runway along the bottom edge.
+  ctx.fillStyle = '#2f3331';
+  ctx.fillRect(6, h - 22, w - 12, 15);
+  ctx.fillStyle = '#ecebe2';
+  for (let x = 14; x < w - 14; x += 10) ctx.fillRect(x, h - 15, 5, 1.4);
+  for (const x of [8, w - 11]) for (let k = 0; k < 4; k++) ctx.fillRect(x, h - 20 + k * 3.4, 3, 1.8);
+  // Four parking circles in two rows (where the aircraft sit: padSpot in air.ts).
+  ctx.strokeStyle = 'rgba(236,235,226,0.5)';
+  ctx.lineWidth = 1;
+  for (const [cx, cy] of [[0.85, 0.85], [2.15, 0.85], [0.85, 2.15], [2.15, 2.15]]) {
+    circle(ctx, (cx / 3) * w, (cy / 3) * h - (cy > 1 ? 10 : 0), 7);
+    ctx.stroke();
+  }
+  // Hangar in the top right: a curved roof in the team colour, doors open a crack.
+  block(ctx, w - 30, 7, 22, 16, shade(ctx, w - 30, 7, 22, 16, team.light, team.main), team.dark, 3);
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+  ctx.lineWidth = 0.8;
+  for (let x = w - 27; x < w - 9; x += 4) {
+    ctx.beginPath();
+    ctx.moveTo(x, 8);
+    ctx.lineTo(x, 22);
+    ctx.stroke();
+  }
+  // Control tower in the top left, with a turning beacon.
+  block(ctx, 8, 8, 10, 10, '#9aa09c', '#5b605d', 5);
+  ctx.fillStyle = 'rgba(120,200,240,0.7)';
+  ctx.fillRect(9.5, 9.5, 7, 3);
+  const a = p.t * (on ? 2.6 : 0);
+  ctx.fillStyle = on ? '#ffe27a' : 'rgba(80,70,40,0.6)';
+  circle(ctx, 13 + Math.cos(a) * 2.5, 13 + Math.sin(a) * 2.5, 1.4);
+  ctx.fill();
+  emblem(ctx, team, w - 19, 15, 2);
+  lamp(ctx, w - 8, h - 8, on, '#7dff8a', p.t, 2);
+}
+
+/** The Radar Station (2x2): an equipment hut and a tall mast with a wide dish that sweeps while powered. */
+function drawRadarStation(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
+  slab(ctx, w, h);
+  const on = !p.lowPower;
+  block(ctx, 5, h - 20, 18, 14, shade(ctx, 5, h - 20, 18, 14, team.light, team.main), team.dark, 3);
+  ctx.fillStyle = 'rgba(120,200,240,0.6)';
+  ctx.fillRect(8, h - 17, 5, 2);
+  const cx = w / 2 + 6;
+  const cy = h / 2 - 4;
+  // Mast and the sweep's pale wedge.
+  ctx.fillStyle = '#3a3f40';
+  circle(ctx, cx, cy, 4);
+  ctx.fill();
+  const a = p.t * (on ? 1.8 : 0);
+  if (on) {
+    ctx.fillStyle = 'rgba(140,230,170,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 22, a - 0.5, a);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(a);
+  ctx.fillStyle = '#d4d9db';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 3, 12, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+  ctx.fillStyle = '#7a8285';
+  ctx.fillRect(-1, -11, 2, 22);
+  ctx.restore();
+  emblem(ctx, team, 14, h - 13, 1.5);
+  lamp(ctx, w - 6, h - 6, on, '#5ad0ff', p.t, 3, true);
+}
+
+/** The SAM Site (2x2): a sandbagged pit, a turning launcher of four large missiles and a guidance radar. */
+function drawSamSite(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose) {
+  slab(ctx, w, h);
+  const on = !p.lowPower;
+  const cx = w / 2;
+  const cy = h / 2 + 2;
+  ctx.fillStyle = '#8a7f62';
+  circle(ctx, cx, cy, 18);
+  ctx.fill();
+  ctx.fillStyle = '#5c5440';
+  circle(ctx, cx, cy, 13);
+  ctx.fill();
+  // Guidance radar in the corner.
+  ctx.save();
+  ctx.translate(w - 9, 9);
+  ctx.rotate(p.t * (on ? 2.2 : 0.4));
+  ctx.fillStyle = '#d4d9db';
+  ctx.fillRect(-5, -1.2, 10, 2.4);
+  ctx.restore();
+  // The launcher, turned to its last target; a missile is missing for a moment after each launch.
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(p.turret);
+  ctx.fillStyle = litGrad(ctx, p.turret, 8, team.light, team.dark);
+  rrect(ctx, -7, -8, 12, 16, 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  const spent = p.sinceShot < 2.5;
+  for (const [i, y] of [-6, -2, 2, 6].entries()) {
+    if (spent && i === 0) continue;
+    ctx.fillStyle = '#ecebe2';
+    ctx.fillRect(-4, y - 1, 15, 2);
+    ctx.fillStyle = '#c4462c';
+    ctx.fillRect(11, y - 1, 2, 2);
+  }
+  if (p.sinceShot < 0.12) {
+    ctx.fillStyle = 'rgba(255,200,120,0.9)';
+    circle(ctx, -6, -6, 3);
+    ctx.fill();
+  }
+  ctx.restore();
+  lamp(ctx, 7, h - 7, on, '#ff6a4a', p.t, 2, true);
 }

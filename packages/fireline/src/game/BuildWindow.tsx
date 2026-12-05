@@ -22,7 +22,7 @@ import { linesFor } from '../sim/fortify';
 import { doctrineOf, hasUpgrade, researchTicksOf } from '../sim/research';
 import { levelOf, nextLevelOf, upgradePrice, upgradeProblem } from '../sim/structures';
 import { buildingSpecFor } from '../sim/specs';
-import { airCount, airRoom } from '../sim/air';
+import { airCount, airRoom, jetRoom } from '../sim/air';
 import type { GameAction, GameState } from '../sim/types';
 import { BUILD_KEYS, BuildButton, BuildTipFooter, LineRow, LoadoutPanel, ResearchBlock, StatTip, isPanelTab, menuFor, pressBuild, researchOpen, tabLabel, tabsFor, useTip, type Tab } from './Sidebar';
 import { advise, groupLabel, groupOf, groupsFor, keyedList, planList, type Advice, type Group, type Kind } from './buildPlan';
@@ -438,10 +438,13 @@ function ProducerNote({ state, tab }: { state: GameState; tab: Category }) {
 
 /** The Air tab's room on the helipads, under either view. */
 function AirRoom({ state, tab }: { state: GameState; tab: Category }) {
-  if (tab !== 'air' || !hasBuilding(state, 0, 'helipad')) return null;
+  const field = hasBuilding(state, 0, 'airfield');
+  if (tab !== 'air' || (!hasBuilding(state, 0, 'helipad') && !field)) return null;
+  // Air Command: Airfields join the count, and their jet places are told apart.
   return (
     <p className="fl-air-room" data-testid="air-room">
-      Helipads serve {airRoom(state, 0) + airCount(state, 0)} aircraft; {airCount(state, 0)} built or queued.
+      {field ? 'Helipads and Airfields' : 'Helipads'} serve {airRoom(state, 0) + airCount(state, 0)} aircraft; {airCount(state, 0)} built or queued.
+      {field ? ` Room for ${Math.max(0, jetRoom(state, 0))} more jets.` : ''}
     </p>
   );
 }
