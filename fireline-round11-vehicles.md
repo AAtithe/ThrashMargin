@@ -371,3 +371,61 @@ Watchtowers to that cap.
 Left open from section 2: bridging (as the plan says), the reverse on a fall-back (section 3.2), and a
 vast four-side save with mines through `save-size.ts` (mines, wrecks and smoke are plain lists beside
 the packed tables, so they add bytes in proportion to their count, at most 12 mines a side).
+
+### 2026-12-05: Section 3 built (the commander), stage 2
+
+`src/sim/aiArmour.ts`, behind the toggle and never on Easy (`armourAiOn` and `plays`): without the
+toggle, on Easy, in a mission and in an older save every function returns its input (the same array or
+object) or does nothing, so those battles replay as before. The four off-hash battles are unchanged.
+The hooks are one line each: `ai.ts` (the structure plan, the vehicle mix, the Pioneer, and a field
+call beside Infantry Command's) and `aiAir.ts` (the research list at its three call sites, loadouts,
+anti-air).
+
+- 3.1, Normal and harder with the toggle: anti-air answers armed aircraft only (`armedAir`; a Recon
+  Plane buys no Flak Track). An idle Repair Truck drives to the most hurt own vehicle under 80% within
+  12 tiles, each truck its own (`mendHurt`). Loadouts: the difficulty's own modules first, then Side
+  skirts and Smoke launchers on tanks, skirts on Bastions, Flame Tanks and APCs, Long barrel and skirts
+  on Tank Destroyers, fuel tanks on Buggies and Mortar Carriers; `fitLoadouts` fits the first that are
+  open, up to the kind's slots (`armourLoadouts`).
+- Research: Heavy assembly after Armour plating, Combat engineering after Heavy plating (each appended
+  if the list lacks its anchor). Hard takes Breakthrough after them, and the Bulwark character takes
+  Hull-down. Normal takes no doctrine.
+- One Armour Works once Heavy assembly is done, after the Infantry School in the plan.
+- The mix: Flame Tank at least 4, Bastion at least 2, the Buggy at half (raids still pick their own),
+  Tank Destroyers 3 against armour and 1 otherwise, Mortar Carriers 2 against infantry and 0.5
+  otherwise, and on Hard an APC while it has fewer than two. Kinds still waiting on research are passed
+  over by the commander's own draw (`weighted` reads `unlocked`).
+- One Pioneer, once Combat engineering is done and a Works stands, when the vehicle queue is empty
+  and the credits clear the line reserve. It lays mines across the main approach, 10 tiles out from
+  the yard, one tile apart, nine spots in all. With none left it restocks at the Works or a Repair Bay.
+  After that it recovers the nearest wreck within 20 tiles of home with no armed enemy beside it. An
+  armed enemy within 6 tiles sends it home.
+- Idle Tank Destroyers in the reserve go 8 tiles out on the approach, spread across it, and wait there
+  on guard. Being still, they go into ambush.
+- APCs: an empty one in the reserve takes the nearest idle Rocketeers or Riflemen within 8 tiles, up
+  to four. One with the wave sets them down once it is within 5 tiles of an enemy structure or unit.
+- The Smoke screen: on the wave (three or more), 1.5 tiles toward the defence, once the wave's middle
+  is within 8 tiles of an enemy defence.
+- Hard: the wave's Artillery, Mortar and Missile Carriers attack-move to a point 2 tiles behind its
+  body when more than 3 tiles from it (the gun line). A wave of eight or more, with three armed enemies
+  within 10 tiles, sends its three fastest vehicles (not guns, APCs or trucks) to attack-move 6 tiles
+  round the nearer side of the enemy's body (the flank). Neither reissues an order already in hand.
+
+Left out of section 3: the reverse on a fall-back (a move with the hull held). It needs a movement
+rule in `stepAlong`, beyond the commander. Section 3.2's mix change for the extra line kept busy from
+1500 credits is also left out, and so is section 4's probe (`scripts/vehicle-probe.ts`).
+
+Tests: a "commander's choices" section in `drive-armour.ts` (30 assertions, 233 in the file). It
+checks off and Easy returning their inputs, the research order for Normal, Hard and short lists, the
+Works in the plan, the mix weights and the APC cap, the loadouts, trucks to the hurt and not beyond 12
+tiles, the mine spots, the Pioneer walking, laying, moving on and running home, smoke near a defence
+and not far off, the Tank Destroyer's ambush spot, and APC boarding. The purity scan covers
+`aiArmour.ts`.
+
+Ladder (`npm run ladder:fire -- --map random --armour-command`, 150 seeds a match, Quick, standard
+size; `ai-ladder.ts` takes `--armour-command` and passes it to its workers): new Hard beats new Normal
+in 273 of 300 (91.0%, 95% interval 88-94%), both ways round, and new Normal beats new Easy in 298 of
+300 (99.3%, 98-100%). Against the commander without section 3 (`prev`, the same toggle): Normal 55.3%
+(50-61%), Hard 66.7% (61-72%). At Quick no side reached Mk II of the development lines in this card, so
+the line's marks, the Works and the Pioneer seldom come into play there. What shows at Quick is the
+mix, the loadouts, the trucks, anti-air and Hard's gun line and flank.

@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
+import { AMBUSH_OUT, APC_WAVE, MINE_OUT, SMOKE_REACH, TRUCK_REACH, armedAir, armourAiOn, armourField, armourLoadouts, armourMix, armourResearch, armourStructures, mineSpots } from '../src/sim/aiArmour';
 import { arcOf, armourCommandOn, armourTakenMul, hullDown, mineSeen, veiled, worksOnly } from '../src/sim/armour';
 import { canQueue } from '../src/sim/commands';
 import { linesFor } from '../src/sim/fortify';
@@ -54,6 +55,7 @@ import {
   WRECK_RECOVER_TICKS,
   WRECK_TICKS,
   type BuildingKind,
+  type ModuleId,
   type Owner,
   type SkirmishSetup,
   type UnitKind,
@@ -629,6 +631,115 @@ function purity(ok: Ok): void {
   ok(processAction(s, { type: 'layMine', ids: 'all' } as never) === s, 'a malformed layMine returns the same state');
 }
 
+/** Section 3: the commander's choices, one at a time, on hand-made states. */
+const commander = quiet((ok: Ok) => {
+  const LIST: UpgradeId[] = ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'];
+  const off = arena(OFF);
+  const on = arena();
+  // Off and Easy: everything as it was (the same arrays and objects).
+  ok(!armourAiOn(off) && armourAiOn(on), 'the commander plays it only with the toggle');
+  ok(armourResearch(off, 0, 'hard', LIST) === LIST && armourResearch(on, 0, 'easy', LIST) === LIST, "off and on Easy: the research list is the difficulty's own");
+  const table = { tank: ['longbarrel', 'tracks'] } as Partial<Record<UnitKind, ModuleId[]>>;
+  ok(armourLoadouts(off, 'hard', table) === table && armourLoadouts(on, 'easy', table) === table, 'off and on Easy: the loadouts as they were');
+  const mixIn: [UnitKind, number][] = [['tank', 5], ['buggy', 1], ['flametank', 3], ['bastion', 0.5]];
+  ok(armourMix(off, 0, 'hard', mixIn, false, false, []) === mixIn && armourMix(on, 0, 'easy', mixIn, false, false, []) === mixIn, 'off and on Easy: the mix as it was');
+  const air = [addUnit(arena(), 1, 'reconplane', 10, 10)];
+  ok(armedAir(off, 'hard', air) === air && armedAir(on, 'easy', air) === air, 'off and on Easy: every aircraft counts for anti-air');
+  ok(armedAir(on, 'normal', air).length === 0, 'Normal and harder: an unarmed Recon Plane buys no anti-air');
+  ok(armourStructures(off, 0, 'hard').length === 0 && armourStructures(on, 0, 'easy').length === 0 && armourStructures(on, 0, 'hard').length === 0, 'no Armour Works off, on Easy, or before Heavy assembly');
+  // Research: the marks after their anchors, Hard's doctrine after them.
+  const n = armourResearch(on, 0, 'normal', LIST);
+  ok(n.indexOf('heavyassembly') === n.indexOf('plating') + 1 && n.indexOf('combateng') === n.indexOf('plating2') + 1, 'Normal: Heavy assembly after Armour plating, Combat engineering after Heavy plating');
+  ok(!n.includes('breakthrough') && !n.includes('hulldown') && LIST.every(id => n.includes(id)) && n.length === LIST.length + 2, 'Normal takes no doctrine, and drops nothing');
+  const h = armourResearch(on, 0, 'hard', LIST);
+  ok(h.indexOf('breakthrough') === h.indexOf('combateng') + 1, 'Hard: Breakthrough after Combat engineering');
+  const short = armourResearch(on, 0, 'normal', ['refining']);
+  ok(short.join() === 'refining,heavyassembly,combateng', 'a list without the anchors gets the marks at its end');
+  // The Works once Heavy assembly is done.
+  const w = arena();
+  w.players[0].upgrades = ['heavyassembly'];
+  ok(JSON.stringify(armourStructures(w, 0, 'normal')) === JSON.stringify([['armourworks', 1]]), 'the Armour Works in the plan once Heavy assembly is done');
+  // The mix.
+  const m = armourMix(on, 0, 'normal', mixIn, true, false, []);
+  const wt = (k: UnitKind, list = m) => list.find(e => e[0] === k)?.[1] ?? 0;
+  ok(wt('flametank') === 4 && wt('bastion') === 2 && wt('buggy') === 0.5 && wt('tank') === 5, 'Flame Tank 4, Bastion 2, the Buggy at half');
+  ok(wt('tankdestroyer') === 3 && wt('mortar') === 0.5 && wt('apc') === 0, 'against armour: Tank Destroyers; no APC below Hard');
+  const mi = armourMix(on, 0, 'hard', mixIn, false, true, []);
+  ok(wt('mortar', mi) === 2 && wt('tankdestroyer', mi) === 1 && wt('apc', mi) === 1, 'against infantry: Mortar Carriers; Hard adds APCs');
+  const two = [addUnit(on, 0, 'apc', 5, 5), addUnit(on, 0, 'apc', 7, 5)];
+  ok(wt('apc', armourMix(on, 0, 'hard', mixIn, false, false, two)) === 0, `and no more than ${APC_WAVE}`);
+  // Loadouts: the difficulty's own first, then Armour Command's.
+  const lo = armourLoadouts(on, 'hard', table);
+  ok(lo !== table && lo.tank!.join() === 'longbarrel,tracks,skirts,smoke' && lo.buggy!.join() === 'fueltank', 'loadouts: Hard keeps its own first, then skirts and smoke');
+  // Repair Trucks to the hurt.
+  const r = arena();
+  const truck = post(r, 0, 'repairtruck', 20.5, 20.5);
+  truck.stance = 'guard';
+  const hurt = post(r, 0, 'tank', 28.5, 20.5);
+  hurt.hp = 100;
+  post(r, 0, 'tank', 22.5, 22.5).hp = 400;
+  armourField(r, 0, 'normal', r.units.filter(u => u.owner === 0), [], [], { x: 10, y: 10 }, { x: 50, y: 50 }, [], []);
+  ok(truck.order.type === 'move' && Math.abs(truck.order.x - hurt.x) < 1, 'an idle Repair Truck drives to the most hurt vehicle near it');
+  const re = arena();
+  const t2 = post(re, 0, 'repairtruck', 20.5, 20.5);
+  post(re, 0, 'tank', 20.5 + TRUCK_REACH + 2, 20.5).hp = 100;
+  armourField(re, 0, 'normal', re.units.filter(u => u.owner === 0), [], [], { x: 10, y: 10 }, { x: 50, y: 50 }, [], []);
+  ok(t2.order.type === 'idle', `not to one beyond ${TRUCK_REACH} tiles`);
+  // The Pioneer lays across the approach, MINE_OUT tiles out.
+  const home = { x: 10.5, y: 10.5 };
+  const foe = { x: 50.5, y: 10.5 };
+  const spots = mineSpots(home, foe);
+  ok(spots.length === 9 && new Set(spots.map(p => `${Math.floor(p.x)},${Math.floor(p.y)}`)).size === 9, 'nine spots across the approach, one a tile');
+  ok(Math.abs(spots[0].x - (home.x + MINE_OUT)) <= 1 && spots.every(p => Math.abs(p.x - spots[0].x) <= 1), `${MINE_OUT} tiles out, across the line to the enemy`);
+  const pi = arena();
+  pi.players[0].upgrades = ['heavyassembly', 'combateng'];
+  const pio = post(pi, 0, 'pioneer', home.x, home.y);
+  armourField(pi, 0, 'normal', [pio], [], [], home, foe, [], []);
+  ok(pio.order.type === 'move' && Math.floor(pio.order.x) === Math.floor(spots[0].x), 'the Pioneer walks to the first spot');
+  pio.x = spots[0].x;
+  pio.y = spots[0].y;
+  pio.order = { type: 'idle' };
+  armourField(pi, 0, 'normal', [pio], [], [], home, foe, [], []);
+  ok(pi.mines?.length === 1 && Math.floor(pi.mines[0].x) === Math.floor(spots[0].x), 'and lays a mine there');
+  pio.order = { type: 'idle' };
+  armourField(pi, 0, 'normal', [pio], [], [], home, foe, [], []);
+  ok(pio.order.type === 'move' && Math.floor(pio.order.y) !== Math.floor(spots[0].y), 'then walks on to the next');
+  const foeTank = post(pi, 1, 'tank', pio.x + 3, pio.y);
+  pio.order = { type: 'idle' };
+  pio.x = spots[1].x;
+  pio.y = spots[1].y;
+  armourField(pi, 0, 'normal', [pio], [], [], home, foe, [], [foeTank]);
+  ok(pio.order.type === 'move' && Math.abs(pio.order.x - home.x) < 1, 'an armed enemy close by sends it home');
+  // The Smoke screen on a wave nearing a defence.
+  const sm = arena();
+  sm.players[0].upgrades = ['heavyassembly', 'combateng'];
+  standAll(sm, 0, 4, true);
+  const sm1 = tick(sm, 1);
+  sm1.powers![0].smoke = 0;
+  const turret = addBuilding(sm1, 1, 'turret', 40, 40);
+  const wave = [0, 1, 2].map(i => post(sm1, 0, 'tank', 34.5 + i, 34.5));
+  armourField(sm1, 0, 'normal', sm1.units.filter(u => u.owner === 0), [], wave, { x: 10, y: 10 }, { x: 50, y: 50 }, [turret], []);
+  ok(sm1.smokes?.length === 1 && sm1.powers![0].smoke === POWERS.smoke.cooldown, `smoke on a wave within ${SMOKE_REACH} tiles of a turret`);
+  const far = tick(sm, 1);
+  far.powers![0].smoke = 0;
+  const t3 = addBuilding(far, 1, 'turret', 56, 56);
+  const w3 = [0, 1, 2].map(i => post(far, 0, 'tank', 34.5 + i, 34.5));
+  armourField(far, 0, 'normal', far.units.filter(u => u.owner === 0), [], w3, { x: 10, y: 10 }, { x: 50, y: 50 }, [t3], []);
+  ok(!far.smokes, 'none while it is far off');
+  // Tank Destroyers between waves: to the ambush spot, then on guard there.
+  const am = arena();
+  const td = post(am, 0, 'tankdestroyer', 10.5, 10.5);
+  td.stance = 'aggressive';
+  armourField(am, 0, 'normal', [td], [td], [], { x: 10.5, y: 10.5 }, { x: 50.5, y: 10.5 }, [], []);
+  ok(td.order.type === 'move' && Math.abs(td.order.x - (10.5 + AMBUSH_OUT)) <= 1, `a Tank Destroyer goes ${AMBUSH_OUT} tiles out to wait`);
+  // APCs: four idle soldiers beside an empty one board it.
+  const ap = arena();
+  const apc = post(ap, 0, 'apc', 20.5, 20.5);
+  const men = [0, 1, 2, 3, 4].map(i => post(ap, 0, 'rocketeer', 22.5 + i * 0.1, 21.5));
+  armourField(ap, 0, 'hard', ap.units.filter(u => u.owner === 0), ap.units.filter(u => u.owner === 0), [], { x: 10, y: 10 }, { x: 50, y: 50 }, [], []);
+  ok(men.filter(u => u.boarding === apc.id).length === 4, 'four soldiers sent aboard an empty APC at home');
+});
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Armour Command: the setup', setup],
   ['Armour Command: research gates', gating],
@@ -641,6 +752,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Armour Command: the Smoke screen', smoke],
   ['Armour Command: saves', saves],
   ['Armour Command: off is the old battle', offIsAbsent],
+  ["Armour Command: the commander's choices", commander],
   ['Armour Command: whole computer battles', battles],
   ['Armour Command: purity', purity],
 ];
