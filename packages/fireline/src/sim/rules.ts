@@ -2282,6 +2282,14 @@ export interface SkirmishSetup {
   adaptive?: boolean;
   // round7:adaptive end.
   /**
+   * Round 9 (fireline-round9-air.md, sections 3.1 and 3.2): the sharper commander. Research no longer
+   * waits for the last Helipad, the Lab and Helipads join its structure plan, aircraft count in its
+   * army's value, full waves go early and reinforcements stream to them, aircraft strike by kind and
+   * fly with the wave, and Hard builds fewer turrets and more refineries. On only when exactly true:
+   * absent on older setups, so they play exactly as before; DEFAULT_SETUP turns it on.
+   */
+  sharpCommander?: boolean;
+  /**
    * Advanced production (2026-11-22, phase 4 of the economy; production.ts): food from Farms feeding
    * Quarters, munitions from a Munitions Works for the heavy guns and aircraft, and the Supply
    * Truck. Needs territory (normaliseSetup turns it off without). Absent: off.
@@ -2424,6 +2432,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   eras: false,
   // Air Command (round 9): on for a new skirmish; absent on an older setup reads as off.
   airCommand: true,
+  // Round 9: the sharper commander, on for a new skirmish.
+  sharpCommander: true,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -2467,6 +2477,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   rank: null,
   eras: false,
   airCommand: false,
+  sharpCommander: false,
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -2508,6 +2519,8 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   eras: false,
   // Air Command (round 9, fireline-round9-air.md): on in every Grand War preset.
   airCommand: true,
+  // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
+  sharpCommander: false,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {

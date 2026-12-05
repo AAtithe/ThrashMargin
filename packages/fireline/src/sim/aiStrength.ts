@@ -7,6 +7,7 @@
 // upgrades while the column outbuilt it, then sent its infantry wave into the tanks and collapsed.
 // A commander that is clearly outmatched in the field now builds army before research.
 import { UNITS, type Owner } from './rules';
+import { sharpOn } from './aiScale';
 import { isAlly, isEnemy } from './sides';
 import { unitSpecOf } from './specs';
 import { isShip } from './naval';
@@ -25,12 +26,12 @@ export const OUTMATCH_RESEARCH = 1.25;
 /** Below this enemy army value (credits) the opening skirmishes decide nothing, so nothing is outmatched. */
 export const OUTMATCH_FLOOR = 2500;
 
-// Round 9 (fireline-round9-air.md 3.1): armed aircraft count. They were left out (the answer to them is
-// anti-air, which airPlan buys first whatever this says), so a side's Gunships and Bombers were worth
-// nothing to its own sense of strength and the enemy's were invisible to it, though they win fights.
-// Ships and heroes stay out.
+// Round 9 (fireline-round9-air.md 3.1), with the sharper commander (setup.sharpCommander): armed
+// aircraft count. They were left out (the answer to them is anti-air, which airPlan buys first whatever
+// this says), so a side's Gunships and Bombers were worth nothing to its own sense of strength and the
+// enemy's were invisible to it, though they win fights. Ships and heroes stay out.
 const fielded = (s: GameState, u: Unit): boolean =>
-  u.hp > 0 && u.kind !== 'hauler' && !isShip(u) && !UNITS[u.kind].hero && !!unitSpecOf(s, u).weapon;
+  u.hp > 0 && u.kind !== 'hauler' && (sharpOn(s) || UNITS[u.kind].category !== 'air') && !isShip(u) && !UNITS[u.kind].hero && !!unitSpecOf(s, u).weapon;
 
 /** The price of a side's armed army on land and in the air (haulers, ships and heroes left out). */
 export function armyValue(s: GameState, owner: Owner): number {

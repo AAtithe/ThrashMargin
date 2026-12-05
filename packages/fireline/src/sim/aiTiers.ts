@@ -1,6 +1,7 @@
 import { canQueue, doMove, doQueue } from './commands';
 import { refundGoods } from './industry';
 import { airRoom } from './air';
+import { sharpOn } from './aiScale';
 import { DIFFICULTIES, TIER3_HIGH_AI_TICKS, TIER4_AI_TICKS, TIER5_AI_TICKS, UNITS, type BuildingKind, type Difficulty, type Owner, type UnitKind } from './rules';
 import { costFor, countBuildings, highTiersOn, lineCount, powerOf, queueCap, researchShort, unlocked } from './state';
 import { buildingSpec, unitSpec, unitSpecOf } from './specs';
@@ -174,10 +175,10 @@ export function tiersPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, u
     else if (count('uplink') < 1) queueStructure(s, owner, 'uplink');
     else queueStructure(s, owner, 'reactor');
   }
-  // Round 9 (fireline-round9-air.md 3.1): a high-tier aircraft wanted and every Helipad place taken
-  // gets a Helipad more, as an Interceptor does (aiAir.ts). Once research stopped holding the ordinary
-  // aircraft back, they filled the pads and no Stratos or Strike Drone ever found room.
-  if (airWant && airRoom(s, owner) <= 0 && count('helipad') < TIER_PADS_MAX) queueStructure(s, owner, 'helipad');
+  // Round 9 (fireline-round9-air.md 3.1), with the sharper commander: a high-tier aircraft wanted and
+  // every Helipad place taken gets a Helipad more, as an Interceptor does (aiAir.ts). Once research
+  // stopped holding the ordinary aircraft back, they filled the pads and no Stratos or Strike Drone found room.
+  if (sharpOn(s) && airWant && airRoom(s, owner) <= 0 && count('helipad') < TIER_PADS_MAX) queueStructure(s, owner, 'helipad');
 }
 
 /** The most Helipads the tier plan builds room on for its own aircraft. */

@@ -133,10 +133,12 @@ export const EXTRA_LINE_RESERVE = 1000;
 export const extraLine = (s: GameState, credits: number, reserve = EXTRA_LINE_RESERVE): boolean => !s.mission && credits >= reserve;
 
 /**
- * Round 9 (fireline-round9-air.md 3.2): the commander's sharper play is for skirmishes only. A
- * campaign mission's commander and a War for the Planet battle play exactly as before.
+ * Round 9 (fireline-round9-air.md 3.1 and 3.2): the sharper commander, with `setup.sharpCommander`
+ * (on for a new skirmish, absent on an older setup). Every round 9 change to the commander reads this,
+ * so a battle without the toggle, a campaign mission and a War for the Planet battle play exactly as
+ * before.
  */
-export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet;
+export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet && s.setup?.sharpCommander === true;
 
 /**
  * Round 9: Hard's build plan in a skirmish. The audit found twelve defensive structures standing on a

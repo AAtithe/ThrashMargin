@@ -85,7 +85,7 @@ function setups(ok: Ok): void {
     ok(JSON.stringify(base.generalPicks) === '[null,null]', `${name} states every seat's doctrine General: none`);
   }
   // round7:structures: the two structure toggles read absent as off, whatever the base (the lobby states them on).
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false }), 'an empty setup is still exactly the default, bar the structure toggles (off when absent)');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, sharpCommander: false }), 'an empty setup is still exactly the default, bar the structure toggles (off when absent)');
   const n4 = normaliseSetup({ sides: 4 });
   ok(n4.factions!.length === 4 && n4.factions!.every(f => f === 'meridian'), 'four sides: four armies, all Meridian by default');
   ok(n4.generalPicks!.length === 4 && n4.generalPicks!.every(g => g === null), 'four sides: four doctrine picks, all none by default');
@@ -612,16 +612,6 @@ function twoArmyBattles(ok: Ok): void {
     ok(played(again) === played(s), `seat ${seat} Ashen: the same battle replays byte-identically`);
   }
   // Over the two battles the Ashen computer fields its own kinds (a single battle may end before it does).
-  // Round 9: the sharper commander ends both of these battles before either Ashen side drew a Raider or
-  // flew; up to three fallback battles, Ashen in seat 1, before the check is made.
-  for (let extra = 0; extra < 3 && !ashenOwn.size; extra++) {
-    const name = `two-armies-extra-${extra}`;
-    let s = createInitialState(name, name, { seed: name, createdAt: 0, autopilot: true, setup: { map: 'river', tech: 'advanced', factions: ['meridian', 'ashen'] } });
-    while (s.winner === null && s.tick < 48000) {
-      s = processAction(s, { type: 'tick', n: 300 });
-      for (const u of s.units) if (u.owner === 1 && (u.kind === 'raider' || u.kind === 'kestrel' || u.kind === 'firebrand')) ashenOwn.add(u.kind);
-    }
-  }
   ok(ashenOwn.has('raider') || ashenOwn.has('kestrel') || ashenOwn.has('firebrand'), `the Ashen computer fields its own units (${[...ashenOwn].join(', ') || 'none'})`);
 }
 
