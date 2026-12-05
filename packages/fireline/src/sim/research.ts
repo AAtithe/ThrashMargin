@@ -1,5 +1,6 @@
 import {
   AIRFRAMES_HP,
+  FIELD_TRAINING_HP,
   AIRFRAMES_REARM,
   ASSEMBLY_RATE,
   AUTOLOADER_RELOAD,
@@ -212,6 +213,8 @@ function hpMulFor(s: GameState, id: UpgradeId, u: Unit): number {
   if (id === 'plating' && cat === 'vehicle') return PLATING_HP;
   if (id === 'plating2' && cat === 'vehicle') return PLATING2_HP;
   if (id === 'airframes' && cat === 'air') return AIRFRAMES_HP;
+  // Infantry Command (round 10): Field training, every foot soldier but the heroes (their health is their level's).
+  if (id === 'fieldtraining' && cat === 'infantry' && !UNITS[u.kind].hero) return FIELD_TRAINING_HP;
   return 1;
 }
 

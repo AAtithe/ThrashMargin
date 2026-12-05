@@ -238,3 +238,139 @@ Results on this branch: `scripts/drive-aircommand.ts` alone 150 assertions, 0 fa
 (its `node_modules` is not installed on this machine), so the full command was run step by step for
 Fireline, the shared copies and the API entry points. Not run: `check:deep`, `drive:fire`'s full sweep,
 `ladder:fire`, `sweep:fire` and the tours; this work changes no AI, balance or tour.
+
+### 2026-12-05: Section 3.1 and 3.2 built (a harder commander)
+
+Sections 3.1 and 3.2 are built in the computer's own files (`ai.ts`, `aiAir.ts`, `aiScale.ts`,
+`aiStrength.ts`, `aiTiers.ts`). Section 3.3 is not built. Everything here, the bug fixes included, is
+behind a setup toggle, `setup.sharpCommander`, read through `sharpOn(s)` (`aiScale.ts`), on the pattern
+of round 7's adaptive commander: on in `DEFAULT_SETUP` and the lobby (no lobby field), off in
+`LEGACY_SETUP` and in the Grand War presets (which were balanced before it, like characters and events),
+and absent or junk reads as off, so every older setup and save plays exactly as before. It is never on in
+a campaign mission or a War for the Planet battle. Off is the earlier battle byte for byte: the 15 battles
+`drive-size` pins against the build before round 6 match, and five `DEFAULT_SETUP` battles with the toggle
+off (Hard, Normal and Easy, a large map, Standard pace, three sides) hash identically to the tree before
+this work. Without the toggle `airPlan` runs its old steps 3 and 4 verbatim (`aircraftAndResearchBefore9`).
+Small edits outside the commander's files: the setup field (`rules.ts`, `normaliseSetup` in `state.ts`,
+the lobby's default in `SkirmishSetup.tsx`), four optional counters on `AiMemory` (`types.ts`), and
+`migrateState` keeping `researchFor` with the toggle on. `ladder:fire` takes `--sharp on|off` (on by
+default; off is the commander before round 9).
+
+Bug fixes (3.1), every difficulty, with the toggle:
+
+- Armed aircraft count in `armyValue` (`aiStrength.ts`). They were left out, so a side's Gunships and
+  Bombers were worth nothing to its own sense of strength and the enemy's were invisible to it.
+- Research no longer waits for the last planned Helipad. `saving` now means only that the Research Lab
+  or the first Helipad is still missing. Research and aircraft take turns (the next upgrade comes first
+  while there are fewer upgrades than aircraft), and Normal and Hard save for it through
+  `mem.researchFor`, the paced commander's saving target, which now also holds back the commander's
+  other spending. `migrateState` keeps `researchFor` with the toggle on for the same reason (it dropped
+  it outside paced battles, and a save then failed to migrate to itself). In a paced battle
+  `researchFor` stays paced research's own target: the commander never saves for an aircraft there.
+- The Research Lab and Helipads join the commander's own structure plan (`airStructures`, read by
+  `nextStructure` just ahead of the turrets) under the same gates as `airPlan`, instead of waiting for
+  an empty building queue that the structure step kept full.
+- The airlift picked any idle unit that can ride something (`canRide` without the carrier), so a
+  commander with tanks idle nearest the pad chose them, none could board a Troop Carrier, and no airlift
+  flew. It now asks `canRide` with the carrier.
+- A high-tier aircraft wanted with every Helipad place taken gets a Helipad more, up to six
+  (`aiTiers.ts`), as an Interceptor does. Once research stopped holding the ordinary aircraft back,
+  they filled the pads and no Stratos or Strike Drone found room (`drive-hightiers` caught it).
+
+Tuning (3.2), Normal and Hard; Easy is unchanged:
+
+- Waves. With a full reserve, a wave goes once half the attack interval has passed (`earlyWave`), not
+  only when the clock is due. During an attack, recruits stream to the wave's centre in groups of five
+  (Normal) or four (Hard) instead of waiting for the next timer. A threat near the yard holds a wave
+  only when the enemy ground force there is worth at least 700 (Normal) or 1200 (Hard) credits, inside
+  18 tiles rather than 15, so a lone scout no longer cancels a wave. Hard's holds (`holdWave`, brace,
+  the siege hold) last half as long.
+- Air. Each kind has its own strike timer (Gunships 900 ticks on Normal and 150 on Hard, Bombers 1500
+  and 700) instead of the shared one. Gunships fly with the attacking wave (an attack-move kept on its
+  centre while it has rockets) and answer an attack on the base (an armed enemy within 15 tiles of the
+  yard, or a structure hit in the last six seconds); a single ready Gunship joins an attack already in
+  progress rather than waiting for a full group, which before left a full Gunship on its pad in about a
+  third of samples. Hard's Bombers add the worth of what they hit (War Factory and Refinery 2.5,
+  Barracks, Power Plant and Tech Centre 1.5, Helipad 1), and a parked Interceptor escorts them.
+- Hard's base. About a third of the planned turrets (at least one), two more refineries, up to six
+  haulers, one rocket turret instead of two, three walls instead of five, and the second War Factory
+  kept busier (its credit reserve 400 instead of 1000). Variants measured against Normal at 150 seeds,
+  Hard on seat 0: gunship groups of three, 77%; earlier waves with streams of three, 77%; turrets at
+  0.35, 84%; that plus no walls or rocket turrets, 85%; turrets at 0.35 with two more refineries and six
+  haulers, 87% (adopted). The fortified-road side (`aiOpening.ts`, a scripted turtle used only by the
+  harness) keeps Hard's earlier defences, since its own turrets stand on its road.
+
+Measurements were taken before the merge with Air Command (so with Air Command absent). Probe
+(`scripts/ai-probe.ts`, `DEFAULT_SETUP`), Hard against Hard, side 1 (Hard's income bonus), before and
+after, on the same seeds. "Strikes" adds the new support sorties to hauler and bomber strikes; the probe now reads both
+from the commander's own counters.
+
+| | Quick, standard map (8) | Quick, large map (4) | Long, large map (3) |
+|---|---|---|---|
+| Upgrades researched | 0.0 / 0.2 | 0.4 / 1.4 | 7.2 / 5.5 |
+| Aircraft alive (avg) | 1.07 / 0.63 | 2.89 / 2.27 | 2.47 / 2.33 |
+| Aircraft parked | 75% / 45% | 72% / 56% | 77% / 49% |
+| Strikes per battle | 3.8 / 7.1 (2.3 + 4.8) | 12.0 / 12.8 (6.0 + 6.8) | 5.0 / 11.0 (9.3 + 1.7) |
+| Strikes per minute | 0.15 / 0.41 | 0.31 / 0.58 | 0.26 / 0.59 |
+| Not in a wave, near home | 50% / 34% | 46% / 29% | 69% / 64% |
+| Defensive structures | 5.6 / 1.2 | 13.1 / 4.1 | 11.7 / 5.0 |
+| Refineries | 2.1 / 3.0 | 4.5 / 5.0 | 3.8 / 4.6 |
+| Battle length (min) | 25.8 / 17.4 | 39.2 / 22.1 | 19.5 / 18.7 |
+
+Hard (seat 1) against Normal, Quick, 8 seeds: upgrades 0.1 / 0.2, parked 79% / 54%, strikes 4.3 / 6.2,
+not in a wave near home 50% / 42%, battles 28.4 / 19.8 minutes. Normal mirror, Quick: upgrades 0.2 and
+0.0 / 0.5 and 0.1, parked 82% and 87% / 80% and 77%, strikes 2.3 and 1.0 / 6.2 and 4.2. Hard on seat 0
+against Normal at equal income, Quick, 12 seeds: 5 wins, 4 losses, 3 unfinished before; 8, 3 and 1
+after.
+
+Ladder (`ladder:fire --map random`, 150 seeds per match, before / after):
+
+| Seat 0 against seat 1 | Before | After |
+|---|---|---|
+| Hard against Normal | 67-83 | 130-19 (1 unfinished) |
+| Normal against Hard | 19-130 (1 unfinished) | 0-150 |
+| Normal against Easy | 150-0 | 150-0 |
+| Easy against Normal | 3-147 | 0-149 (1 unfinished) |
+| Normal mirror | 59-90 (1 unfinished) | 68-82 |
+| Hard beats Normal, both ways round | 65.7% (60-71) | 93.3% (91-96) |
+| Normal beats Easy, both ways round | 99.0% | 99.7% |
+| Unfinished | 2 | 2 |
+
+At Standard pace (`--pace standard`, 150 seeds per match, before / after): Hard on seat 0 against
+Normal 90-60 / 136-13 (1 unfinished), Normal on seat 0 against Hard 1-148 (1 unfinished) / 0-150.
+Hard beats Normal 79.3% / 95.3% both ways round; Normal beats Easy 100% / 100%. Hard's depth (Mk II
+reached) 79% / 83%.
+
+Against the targets: Hard beats Normal well past 80% at both paces, Normal still beats Easy every
+time, and unfinished battles did not rise. Upgrades at Quick are above zero for Normal and Hard but
+small, because the battles are now short (17 to 20 minutes between Hard sides at Quick): research
+still lands only once the Lab and a pad stand and the army is ready. Aircraft parked fell below 50%
+in the Hard mirror at Quick and on the long large map, but stayed at 54% against Normal and 56% on the
+quick large map, partly because Interceptors wait on their pads by design until enemy aircraft come.
+Strikes per battle more than doubled on the long large map and nearly doubled on the quick standard
+map; on the quick large map the count per battle rose only from 12.0 to 12.8 because the battle is
+little more than half as long, and per minute it nearly doubled. The share of the army out of any wave
+near home fell by 15 to 17 points at Quick but only 5 on the long large map, where upgrades also fell
+(7.2 to 5.5); that column is three seeds and the weakest result here.
+
+Campaign. `campaign-sweep` (every scripted plan at Easy, Normal and Hard; 279 battles) gives the same
+wins as the untouched tree in every cell, as it must with the tuning gated off in missions;
+`campaign-check` 7,713 assertions, 0 failed.
+
+Tests. `scripts/drive-commander9.ts` (inside `npm run drive`, 22 assertions, about half a minute): the
+toggle's defaults, migration and junk, never in a mission; off writing none of the new memory in twenty
+minutes of Hard against Hard; the airlift choosing infantry only and loading a Troop Carrier with tanks
+idle nearer the pad; and with it on, Hard and Normal battles at Quick finishing with research and with
+strikes and sorties flown, exact replay, and a save at minute ten loading as the same battle and playing
+on exactly. `drive-size` and `drive-planet-battle` strip the toggle's off value from their pinned hashes,
+and the setup key-order and empty-setup checks list it after `airCommand`. `drive-fortification`'s Long battle states the toggle off (Hard
+won before Normal ever shelled its line); every other check builds its setup without the toggle, so it
+plays the commander it was written for. Not covered by a check: the tier plan's extra Helipad (`drive-hightiers`
+runs without the toggle).
+
+Checks after merging with Air Command: `npm run check` passes (Fireline's drive 351,236 assertions, the
+campaign 7,713, War for the Planet 33,564, every other suite clean). `npm run check:deep`: the 12 pinned
+battles before round 6 that carry a setup fail in `drive-size`, with the same hashes on the Air Command
+tree before this work was merged (7e240c1), so they are Air Command's to re-pin, not this toggle's; with
+the toggle off this tree plays those battles byte for byte as that tree does, and the three battles
+without a setup match.

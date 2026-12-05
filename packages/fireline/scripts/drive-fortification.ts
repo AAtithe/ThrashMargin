@@ -309,7 +309,7 @@ function doctrine(ok: Ok): void {
   ok(techAllowed(p, 0, 'pointdefence') && !canQueue(p, 0, 'building', 'pointdefence') && processAction(p, { type: 'queue', category: 'building', kind: 'pointdefence' }) === p, 'Point Defence offered but refused before its research');
   // Round 7 merged: the strategic four follow it, so it closes the items from before round 7.
   // Advanced production's three (2026-11-22) come after the strategic four.
-  ok(BUILD_MENU.indexOf('pointdefence') === BUILD_MENU.indexOf('watchtower') + 1 && BUILD_MENU.slice(BUILD_MENU.indexOf('pointdefence') + 1).every(k => ['bunker', 'supplycache', 'decoy', 'intelcentre', 'farm', 'munitions', 'trainingcentre', 'battlecommand', 'reactor', 'airfield', 'radarstation', 'samsite'].includes(k)), 'Point Defence follows every structure from before round 7, so none of their keys moves');
+  ok(BUILD_MENU.indexOf('pointdefence') === BUILD_MENU.indexOf('watchtower') + 1 && BUILD_MENU.slice(BUILD_MENU.indexOf('pointdefence') + 1).every(k => ['bunker', 'supplycache', 'decoy', 'intelcentre', 'farm', 'munitions', 'trainingcentre', 'battlecommand', 'reactor', 'airfield', 'radarstation', 'samsite', 'infantryschool'].includes(k)), 'Point Defence follows every structure from before round 7, so none of their keys moves');
   give(p, 0, ['pointdef']);
   const q = processAction(p, { type: 'queue', category: 'building', kind: 'pointdefence' });
   ok(q !== p && q.players[0].credits === p.players[0].credits - BUILDINGS.pointdefence.cost, 'researched: Point Defence queued and paid for');
@@ -610,8 +610,9 @@ function replayAndAi(ok: Ok): void {
   let researched = 0;
   // 2026-11-27: since the patience cap the Long commander attacks sooner, and Hard wins the first two
   // seeds at 14 and 19 minutes before Normal ever shells it; fort-battle-3 runs to the line (17.8 min).
+  // Round 9's sharper commander is off: its Hard wins before Normal shells the line.
   for (const seed of ['fort-battle-1', 'fort-battle-2', 'fort-battle-3']) {
-    let b2 = createInitialState(seed, seed, { seed, difficulty: 'hard', createdAt: 0, autopilot: true, setup: { ...applyPace({ ...DEFAULT_SETUP }, 'long') } });
+    let b2 = createInitialState(seed, seed, { seed, difficulty: 'hard', createdAt: 0, autopilot: true, setup: { ...applyPace({ ...DEFAULT_SETUP }, 'long'), sharpCommander: false } });
     b2.autopilotDifficulty = 'normal';
     for (let i = 0; i < 48 && !b2.players.some(p => p.upgrades?.includes('concrete')) && b2.winner === null; i++) b2 = tick(b2, 500);
     ok(b2.buildings.every(x => Number.isFinite(x.hp) && x.hp <= structureMaxHp(b2, x)), `${seed}: every structure's health within its full health`);

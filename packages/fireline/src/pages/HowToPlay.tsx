@@ -127,6 +127,14 @@ import {
   STEALTH_DETECT_RANGE,
   RADAR_RANGE,
   JAM_RADIUS,
+  COVER_TAKEN,
+  DIG_TAKEN,
+  DIG_TICKS,
+  FIELD_TRAINING_HP,
+  HOLD_DIG_TAKEN,
+  HOLD_DIG_TICKS,
+  SUPPRESS_RELOAD,
+  SUPPRESS_SPEED,
   STEALTH_REVEAL_TICKS,
 } from '../sim/rules';
 
@@ -1052,6 +1060,38 @@ function SitesPanel() {
         <li>
           With it on the Bomber waits for Air frames, the Heavy Bomber for Avionics and the Interceptor for Jet engines. An Airfield
           grants the <strong>Air strike</strong>: two fighters fly in from your edge, strafe a point you have scouted once and leave.
+        </li>
+      </ul>
+      {/* Infantry Command (round 10; src/sim/infantry.ts, fireline-round10-infantry.md). */}
+      <h3 style={{ margin: '0.6rem 0 0', fontSize: '0.95rem' }}>Infantry Command</h3>
+      <ul style={{ ...bodySmall, margin: 0, paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="howto-infantrycommand">
+        <li>
+          With <strong>Infantry Command</strong> on (the customise step; advanced tech with development lines, on for a new skirmish),
+          infantry beside woods, rock or ruins is in <strong>cover</strong>: it takes {Math.round((1 - COVER_TAKEN) * 100)}% less from
+          bullets, shells, rockets and rail, though not from splash, flame or bombs.
+        </li>
+        <li>
+          Bullets and shells <strong>pin infantry down</strong>. A soldier who has taken enough fire reloads {SUPPRESS_RELOAD}× slower
+          and moves at {Math.round(SUPPRESS_SPEED * 100)}% until it wears off; Machine Gun and Mortar Teams pin hardest. Shock
+          Troopers and heroes are never pinned.
+        </li>
+        <li>
+          The Research tab gains an Infantry Command line. <strong>Field training</strong> gives infantry {Math.round((FIELD_TRAINING_HP - 1) * 100)}% more
+          health and opens the <strong>{BUILDINGS.infantryschool.name}</strong>, the <strong>{UNITS.marksman.name}</strong> (a long
+          rifle, hidden while it is still and quiet) and the <strong>{UNITS.mgteam.name}</strong>. <strong>Entrenching tools</strong>{' '}
+          lets infantry that stand still for {DIG_TICKS / 10} seconds dig in and take {Math.round((1 - DIG_TAKEN) * 100)}% less from
+          everything but flame, and opens the <strong>{UNITS.atteam.name}</strong> and the <strong>{UNITS.mortarteam.name}</strong>.
+          Weapon teams fire only once they have set up.
+        </li>
+        <li>
+          The third mark is a choice. <strong>Assault doctrine</strong>: the <strong>{UNITS.shocktrooper.name}</strong>, flamethrowers
+          that are never pinned and burn the soldiers inside a Bunker, and pinning wears off twice as fast. <strong>Hold the line</strong>:
+          infantry dig in after {HOLD_DIG_TICKS / 10} seconds and take {Math.round((1 - HOLD_DIG_TAKEN) * 100)}% less, and Bunker
+          garrisons fire at full strength.
+        </li>
+        <li>
+          With it on the Sapper waits for Field training, the Vanguard and Sea Commando for Entrenching tools. The School grants the{' '}
+          <strong>Rangers</strong>: two Machine Gun Teams, two AT Teams and two Marksmen land dug in on ground you have scouted.
         </li>
       </ul>
     </Section>

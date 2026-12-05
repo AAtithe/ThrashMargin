@@ -74,6 +74,14 @@ import {
   SCRAMBLE_LEASH,
   SCRAMBLE_RANGE,
   AIR_COMMAND_GATES,
+  DIG_TICKS,
+  GARRISON_BURN,
+  INFANTRY_COMMAND_GATES,
+  STEALTH_DETECT_RANGE,
+  STEALTH_REVEAL_TICKS,
+  SUPPRESS_AT,
+  SUPPRESS_RELOAD,
+  SUPPRESS_SPEED,
   AIRFIELD_MEND,
   AIRFIELD_REARM,
   AIRFIELD_SLOTS,
@@ -342,6 +350,8 @@ export function statsOf(
   if (kind === 'helipad') rows.push({ label: 'Serves', value: `${HELIPAD_SLOTS} aircraft: builds them and rearms them` });
   // Air Command (round 9): its structures, aircraft and the research gate.
   rows.push(...airCommandStatRows(kind));
+  // Infantry Command (round 10): its weapon teams, the Marksman, the Shock Trooper and the deeper gates.
+  rows.push(...infantryCommandStatRows(kind));
   // round7:fortification begin.
   if (kind === 'pointdefence') {
     rows.push({
@@ -351,7 +361,7 @@ export function statsOf(
     rows.push({ label: 'Note', value: 'Never fires at units. Needs the Point Defence doctrine researched (Fortification line).' });
   }
   // round7:fortification end.
-  if (kind === 'barracks' || kind === 'factory' || kind === 'helipad' || kind === 'shipyard' || kind === 'airfield')
+  if (kind === 'barracks' || kind === 'factory' || kind === 'helipad' || kind === 'shipyard' || kind === 'airfield' || kind === 'infantryschool')
     rows.push({ label: 'Each one', value: `adds a production line, building alongside the others, and ${MAX_QUEUE} queue places` });
   if (kind === 'researchlab')
     rows.push({
@@ -394,9 +404,26 @@ function airCommandStatRows(kind: BuildingKind | UnitKind): StatRow[] {
     rows.push({ label: 'Radar', value: `Shows enemy aircraft (not ground units, not stealth) within ${RADAR_RANGE} tiles through the fog, and warns of them. Needs power; blinded by a Jammer.` });
   if (kind === 'samsite' || kind === 'mobilesam') rows.push({ label: 'Note', value: 'Never fires at ground targets' });
   const own = kind === 'pointdefence' ? undefined : (BUILDINGS[kind as BuildingKind]?.research ?? u?.research);
-  if (own) rows.push({ label: 'Research', value: `Needs ${UPGRADES[own].name} (Air Command line)` });
+  // The line named from the upgrade (Air Command's, or Infantry Command's for round 10's kinds).
+  const line = own ? upgradeLineOf(own) : undefined;
+  if (own) rows.push({ label: 'Research', value: `Needs ${UPGRADES[own].name}${line ? ` (${BATTLE_LINES[line.line].name} line)` : ''}` });
   const older = AIR_COMMAND_GATES[kind as UnitKind];
   if (older) rows.push({ label: 'Research', value: `With Air Command on, needs ${UPGRADES[older].name} first` });
+  return rows;
+}
+
+/** Infantry Command (round 10, fireline-round10-infantry.md): the stat rows its kinds add. */
+function infantryCommandStatRows(kind: BuildingKind | UnitKind): StatRow[] {
+  const rows: StatRow[] = [];
+  const u = kind in UNITS ? UNITS[kind as UnitKind] : null;
+  if (u?.braced) rows.push({ label: 'Braced', value: `Fires only once it has stood still ${secs(u.braced)}` });
+  if (u?.suppress) rows.push({ label: 'Suppresses', value: `Each hit adds ${u.suppress} to an infantryman's suppression; at ${SUPPRESS_AT} he reloads ${SUPPRESS_RELOAD}× slower and moves at ${Math.round(SUPPRESS_SPEED * 100)}%` });
+  if (u?.camo) rows.push({ label: 'Camouflage', value: `Still for ${secs(DIG_TICKS)} and quiet for ${secs(STEALTH_REVEAL_TICKS)}: unseen beyond ${STEALTH_DETECT_RANGE} tiles` });
+  if (u?.steady) rows.push({ label: 'Steady', value: 'Never suppressed' });
+  if (u?.burnsGarrison) rows.push({ label: 'Clears Bunkers', value: `A burst on a Bunker burns the first soldier inside for ${Math.round(GARRISON_BURN * 100)}%` });
+  if (kind === 'infantryschool') rows.push({ label: 'Trains', value: 'Infantry, beside the Barracks; alone trains the Marksman, the weapon teams and the Shock Trooper' });
+  const older = INFANTRY_COMMAND_GATES[kind as UnitKind];
+  if (older) rows.push({ label: 'Research', value: `With Infantry Command on, needs ${UPGRADES[older].name} first` });
   return rows;
 }
 

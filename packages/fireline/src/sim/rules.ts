@@ -167,6 +167,12 @@ export type UnitKind =
   | 'warhawk'
   | 'jammer'
   | 'mobilesam'
+  // Infantry Command (round 10, setup.infantryCommand; infantry.ts): the Infantry School's five.
+  | 'marksman'
+  | 'mgteam'
+  | 'mortarteam'
+  | 'atteam'
+  | 'shocktrooper'
   | HeroKind;
 export type BuildingKind =
   | 'hq'
@@ -228,6 +234,8 @@ export type BuildingKind =
   | 'airfield'
   | 'radarstation'
   | 'samsite'
+  // Infantry Command (round 10, setup.infantryCommand; infantry.ts): the Infantry School.
+  | 'infantryschool'
   ;
 export type Category = 'building' | 'infantry' | 'vehicle' | 'air' | 'naval';
 
@@ -307,6 +315,17 @@ export interface UnitSpec {
   jet?: true;
   /** The Jammer: enemy anti-air fired from within JAM_RADIUS of it does JAM_DAMAGE, and enemy radar there sees nothing. */
   jammer?: true;
+  // Infantry Command (round 10; infantry.ts). Each absent on every other kind.
+  /** A weapon team: its weapon fires only once it has stood still this many ticks (Unit.settled). */
+  braced?: number;
+  /** Suppression points each of its hits adds to an infantry target (SUPPRESS_HIT otherwise, for bullets and artillery). */
+  suppress?: number;
+  /** The Marksman: unseen beyond STEALTH_DETECT_RANGE while dug in and STEALTH_REVEAL_TICKS after its last shot. */
+  camo?: true;
+  /** Never suppressed (the Shock Trooper). */
+  steady?: true;
+  /** A hit on a garrisoned Bunker also burns its first soldier for half (the Shock Trooper). */
+  burnsGarrison?: true;
 }
 
 export interface BuildingSpec {
@@ -1107,6 +1126,85 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     research: 'radar',
     blurb: 'Long-range anti-air missiles on a truck that keeps up with the army. Cannot fire at anything on the ground.',
   },
+  // ---- Infantry Command (round 10, setup.infantryCommand; fireline-round10-infantry.md section 2.5) ----
+  marksman: {
+    name: 'Marksman',
+    category: 'infantry',
+    cost: 450,
+    buildTicks: 90,
+    hp: 50,
+    armor: 'infantry',
+    speed: 0.06,
+    sight: 8,
+    weapon: { kind: 'bullet', damage: 70, range: 7, cooldown: 45 },
+    requires: ['infantryschool'],
+    research: 'fieldtraining',
+    camo: true,
+    blurb: 'A long rifle that kills a soldier a shot from seven tiles, slowly. Dug in and quiet, unseen beyond two and a half tiles. Barely scratches armour.',
+  },
+  mgteam: {
+    name: 'Machine Gun Team',
+    category: 'infantry',
+    cost: 400,
+    buildTicks: 80,
+    hp: 100,
+    armor: 'infantry',
+    speed: 0.05,
+    sight: 6,
+    weapon: { kind: 'bullet', damage: 8, range: 5, cooldown: 4 },
+    requires: ['infantryschool'],
+    research: 'fieldtraining',
+    braced: 15,
+    suppress: 12,
+    blurb: 'A braced machine gun: fires once set up, a second and a half after it stops. Pins infantry down, so they reload and move slower.',
+  },
+  mortarteam: {
+    name: 'Mortar Team',
+    category: 'infantry',
+    cost: 500,
+    buildTicks: 100,
+    hp: 80,
+    armor: 'infantry',
+    speed: 0.05,
+    sight: 7,
+    weapon: { kind: 'artillery', damage: 40, range: 8, cooldown: 50, splash: 1.1, minRange: 2.5 },
+    requires: ['infantryschool'],
+    research: 'entrenching',
+    braced: 20,
+    suppress: 20,
+    blurb: 'A braced mortar that outranges Gun Turrets. Fires once set up, two seconds after it stops; its bursts pin infantry down.',
+  },
+  atteam: {
+    name: 'AT Team',
+    category: 'infantry',
+    cost: 550,
+    buildTicks: 100,
+    hp: 110,
+    armor: 'infantry',
+    speed: 0.045,
+    sight: 6,
+    weapon: { kind: 'rocket', damage: 95, range: 5.5, cooldown: 45 },
+    requires: ['infantryschool'],
+    research: 'entrenching',
+    braced: 20,
+    blurb: "A braced anti-tank rocket, the Rocketeer's heavy answer to armour. Fires once set up, two seconds after it stops; slow on its feet.",
+  },
+  shocktrooper: {
+    name: 'Shock Trooper',
+    category: 'infantry',
+    cost: 700,
+    buildTicks: 110,
+    hp: 160,
+    armor: 'infantry',
+    speed: 0.065,
+    sight: 5,
+    weapon: { kind: 'flame', damage: 22, range: 2.5, cooldown: 6, splash: 0.6 },
+    requires: ['infantryschool'],
+    research: 'assault',
+    steady: true,
+    burnsGarrison: true,
+    blurb: 'Armoured assault infantry with flamethrowers. Never pinned down; clears trenches, and a burst on a Bunker burns a soldier inside.',
+  },
 };
 
 export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
@@ -1621,6 +1719,20 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     research: 'radar',
     blurb: 'Long-range anti-air missiles: heavy hits from eleven tiles, slow to reload. Cannot fire at anything on the ground.',
   },
+  // Infantry Command (round 10, setup.infantryCommand; fireline-round10-infantry.md section 2.4).
+  infantryschool: {
+    name: 'Infantry School',
+    w: 2,
+    h: 2,
+    cost: 1500,
+    buildTicks: 160,
+    hp: 800,
+    power: -30,
+    sight: 5,
+    requires: ['barracks', 'researchlab'],
+    research: 'fieldtraining',
+    blurb: 'Trains infantry beside the Barracks, and alone trains the Marksman, the weapon teams and the Shock Trooper. Grants the Rangers.',
+  },
 };
 
 /** Structures in the order the build menu offers them. */
@@ -1679,6 +1791,8 @@ export const BUILD_MENU: BuildingKind[] = [
   'airfield',
   'radarstation',
   'samsite',
+  // Infantry Command (round 10): last, so turning it on moves no item already listed.
+  'infantryschool',
 ];
 export const INFANTRY_MENU: UnitKind[] = [
   'rifleman',
@@ -1697,6 +1811,12 @@ export const INFANTRY_MENU: UnitKind[] = [
   // High tiers: last, so turning them on moves no item already listed.
   'vanguard',
   'seacommando',
+  // Infantry Command (round 10): last, so turning it on moves no item already listed.
+  'marksman',
+  'mgteam',
+  'mortarteam',
+  'atteam',
+  'shocktrooper',
 ];
 export const VEHICLE_MENU: UnitKind[] = [
   'hauler',
@@ -1791,6 +1911,8 @@ export const ALSO_PRODUCES: Partial<Record<BuildingKind, Category>> = {
   // round6:B end.
   // Air Command (round 9): the Airfield builds aircraft beside the Helipads, and alone builds jets.
   airfield: 'air',
+  // Infantry Command (round 10): the Infantry School trains infantry beside the Barracks.
+  infantryschool: 'infantry',
 };
 
 export const MAX_QUEUE = 5;
@@ -2102,7 +2224,7 @@ export function heroLevelFor(xp: number): number {
   return l;
 }
 
-export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike';
+export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers';
 
 export interface PowerSpec {
   name: string;
@@ -2147,6 +2269,13 @@ export const POWERS: Record<SupportPower, PowerSpec> = {
     cooldown: 2400,
     radius: 3,
   },
+  // Infantry Command (round 10): granted by the Infantry School (SKIRMISH_POWERS), which only an Infantry Command battle offers.
+  rangers: {
+    name: 'Rangers',
+    blurb: 'Two Machine Gun Teams, two AT Teams and two Marksmen land dug in on ground you have scouted, clear of enemy structures.',
+    cooldown: 3600,
+    radius: 0,
+  },
 };
 
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
@@ -2161,6 +2290,8 @@ export const IRON_DOME_LEAD = 3;
 /** Paratroopers: who drops, and how close to an enemy structure they may not land. */
 export const PARADROP: UnitKind[] = ['rifleman', 'rifleman', 'rifleman', 'rifleman', 'rifleman', 'rocketeer', 'rocketeer'];
 export const PARADROP_CLEARANCE = 5;
+/** Infantry Command (round 10): the Rangers who drop (infantry.ts rangerKinds puts a Rifleman in for a kind not unlocked). */
+export const RANGERS: UnitKind[] = ['mgteam', 'mgteam', 'atteam', 'atteam', 'marksman', 'marksman'];
 
 /** Missile strike: damage at the centre (half at the edge of POWERS.missile.radius). Lands FLIGHT_TICKS.missile after the call. */
 export const MISSILE_DAMAGE = 800;
@@ -2179,6 +2310,8 @@ export const SKIRMISH_POWERS: Partial<Record<SupportPower, BuildingKind>> = {
   paradrop: 'helipad',
   // Air Command (round 9): the Airfield, which only a battle with setup.airCommand offers.
   airstrike: 'airfield',
+  // Infantry Command (round 10): the Infantry School, which only a battle with setup.infantryCommand offers.
+  rangers: 'infantryschool',
 };
 
 /**
@@ -2386,6 +2519,13 @@ export interface SkirmishSetup {
    */
   airCommand?: boolean;
   /**
+   * Infantry Command (round 10, fireline-round10-infantry.md section 2; infantry.ts): the Infantry
+   * Command research line, cover, digging in and suppression, the Infantry School, five new infantry,
+   * the Rangers, and the specialist infantry gated behind research. Advanced tech and development
+   * lines only. Absent reads as off.
+   */
+  infantryCommand?: boolean;
+  /**
    * Grand War (2026-11-28, fireline-grand-war-design.md; grand.ts): cities that grow, independent
    * towns, dominion victory, and in later phases diplomacy and trade. Needs advanced tech, neutral
    * sites and advanced production (normaliseSetup drops it without). Absent: an ordinary skirmish,
@@ -2475,6 +2615,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   eras: false,
   // Air Command (round 9): on for a new skirmish; absent on an older setup reads as off.
   airCommand: true,
+  // Infantry Command (round 10): on for a new skirmish; absent on an older setup reads as off.
+  infantryCommand: true,
   // Round 9: the sharper commander, on for a new skirmish.
   sharpCommander: true,
 };
@@ -2520,6 +2662,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   rank: null,
   eras: false,
   airCommand: false,
+  infantryCommand: false,
   sharpCommander: false,
 };
 /**
@@ -2562,6 +2705,8 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   eras: false,
   // Air Command (round 9, fireline-round9-air.md): on in every Grand War preset.
   airCommand: true,
+  // Infantry Command (round 10, fireline-round10-infantry.md): on in every Grand War preset.
+  infantryCommand: true,
   // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
   sharpCommander: false,
   grand,
@@ -2792,6 +2937,58 @@ export const AIR_COMMAND_GATES: Partial<Record<UnitKind, UpgradeId>> = {
   heavybomber: 'avionics',
   interceptor: 'jetengines',
 };
+// ---- Infantry Command (round 10, setup.infantryCommand; infantry.ts, fireline-round10-infantry.md section 2) ----
+
+/** Every kind only a battle with Infantry Command offers (techAllowed). */
+export const INFANTRY_COMMAND_KINDS: readonly (BuildingKind | UnitKind)[] = ['infantryschool', 'marksman', 'mgteam', 'mortarteam', 'atteam', 'shocktrooper'];
+/**
+ * The deeper gates on the older specialist infantry, in a battle with Infantry Command only
+ * (researchGateOf, state.ts): the Sapper needs Field training, the Vanguard and the Sea Commando
+ * Entrenching tools (on top of their tier structures). The Rifleman, Rocketeer, Grenadier, Medic and
+ * Skyhunter stay open.
+ */
+export const INFANTRY_COMMAND_GATES: Partial<Record<UnitKind, UpgradeId>> = {
+  sapper: 'fieldtraining',
+  vanguard: 'entrenching',
+  seacommando: 'entrenching',
+};
+/** Cover: what infantry beside woods, rock or ruins takes from these direct-fire kinds. */
+export const COVER_TAKEN = 0.8;
+export const COVER_KINDS: readonly WeaponKind[] = ['bullet', 'shell', 'rocket', 'rail'];
+/** The tiles that give cover to infantry on a walkable tile 8-adjacent to one: woods, rock, ruins. */
+export const COVER_TILES = 'trx';
+/** Digging in (Entrenching tools): ticks standing still, and what it takes from everything but flame. */
+export const DIG_TICKS = 50;
+export const DIG_TAKEN = 0.7;
+/** Hold the line: digging in sooner and deeper. */
+export const HOLD_DIG_TICKS = 30;
+export const HOLD_DIG_TAKEN = 0.55;
+/** Cover and digging in multiply, but never below this. */
+export const INFANTRY_TAKEN_FLOOR = 0.5;
+/** The most an infantryman counts its stillness (Unit.settled): the longest of DIG_TICKS and every braced team's wait. */
+export const SETTLED_MAX = 50;
+/** Suppression: points a bullet or artillery hit adds (a weapon's own `suppress` instead), halved while dug in. */
+export const SUPPRESS_HIT = 3;
+/** Suppression: from this many points a soldier reloads SUPPRESS_RELOAD times slower and moves at SUPPRESS_SPEED. */
+export const SUPPRESS_AT = 40;
+export const SUPPRESS_RELOAD = 1.5;
+export const SUPPRESS_SPEED = 0.6;
+export const SUPPRESS_MAX = 100;
+/** Suppression wears off this much a tick (Assault doctrine: twice). */
+export const SUPPRESS_DECAY = 1;
+/** The weapon kinds that suppress infantry. */
+export const SUPPRESS_KINDS: readonly WeaponKind[] = ['bullet', 'artillery'];
+/** Field training: infantry's full health. */
+export const FIELD_TRAINING_HP = 1.15;
+/** The Shock Trooper: what a soldier in a Bunker takes of the burst that hits the Bunker. */
+export const GARRISON_BURN = 0.5;
+/**
+ * True for a kind enemies may lose sight of: the Stealth Tank's line (stealth), and Infantry Command's
+ * Marksman (camo, hidden only while settled and quiet: infantry.ts camoHidden). The targeting checks
+ * ask seenBy only for these (and the Spy).
+ */
+export const canHide = (kind: UnitKind): boolean => !!UNITS[kind].stealth || !!UNITS[kind].camo;
+
 /** Aircraft places an Airfield serves (a Helipad serves HELIPAD_SLOTS). */
 export const AIRFIELD_SLOTS = 4;
 /** An Airfield's rearming time as a share of a Helipad's. */
@@ -2841,6 +3038,9 @@ export type UpgradeId =
   // Air Command (round 9, setup.airCommand; aircommand.ts). Battles with Air Command only.
   | 'jetengines' | 'radar' // Mk I, Mk II
   | 'airsuperiority' | 'ewarfare' // Mk III fork
+  // Infantry Command (round 10, setup.infantryCommand; infantry.ts). Battles with Infantry Command only.
+  | 'fieldtraining' | 'entrenching' // Mk I, Mk II
+  | 'assault' | 'holdline' // Mk III fork
   // The era tree (2026-11-29, setup.eras; eras.ts). Battles with eras only.
   | EraTechId
   ;
@@ -2924,6 +3124,11 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
   radar: { name: 'Radar networks', blurb: 'Unlocks the Radar Station, the SAM Site, the Mobile SAM and the Warhawk.', cost: 3500, ticks: 1100, requires: ['researchlab', 'helipad', 'techcentre'] },
   airsuperiority: { name: 'Air superiority', blurb: 'Strike Fighters and Interceptors hit a fifth harder, and Interceptors scramble at any enemy aircraft your radar sees.', cost: 4500, ticks: 1300, requires: ['researchlab', 'helipad', 'techcentre'] },
   ewarfare: { name: 'Electronic warfare', blurb: 'Unlocks the Jammer: enemy anti-air near it hits softer, and enemy radar there is blinded.', cost: 4500, ticks: 1300, requires: ['researchlab', 'helipad', 'techcentre'] },
+  // Infantry Command (round 10, fireline-round10-infantry.md section 2.1).
+  fieldtraining: { name: 'Field training', blurb: 'Infantry +15% health. Unlocks the Infantry School, the Marksman and the Machine Gun Team; with Infantry Command, Sappers need it too.', cost: 2000, ticks: 800, requires: ['researchlab', 'barracks'] },
+  entrenching: { name: 'Entrenching tools', blurb: 'Infantry that stand still for five seconds dig in and take 30% less from everything but flame. Unlocks the AT Team and the Mortar Team; the Vanguard and Sea Commando need it.', cost: 3000, ticks: 1000, requires: ['researchlab', 'barracks', 'techcentre'] },
+  assault: { name: 'Assault doctrine', blurb: 'Unlocks the Shock Trooper, and suppression wears off your infantry twice as fast.', cost: 4000, ticks: 1200, requires: ['researchlab', 'barracks', 'techcentre'] },
+  holdline: { name: 'Hold the line', blurb: 'Infantry dig in after three seconds and take 45% less dug in; Bunker garrisons fire at full strength.', cost: 4000, ticks: 1200, requires: ['researchlab', 'barracks', 'techcentre'] },
   // The era tree (2026-11-29, setup.eras; eras.ts). Era I: Research Lab; later eras a Tech Centre too.
   survey: { name: 'Geological survey', blurb: 'Every load of ore pays 10% more.', cost: 1200, ticks: 500, requires: ['researchlab'] },
   gridpower: { name: 'Power grid', blurb: 'Generators put out 15% more power.', cost: 1200, ticks: 500, requires: ['researchlab'] },
@@ -3140,12 +3345,14 @@ export const ERA_PATHS: Record<2 | 3 | 4, [PathId, PathId, PathId]> = {
 // (fireline-round7-fortification.md). A sixth development line, present only in a battle whose setup
 // has `fortification` on (development lines, advanced tech). LineId stays the five lines that War for
 // the Planet researches; BattleLineId adds the sixth for the battle-side readers (linesFor in fortify.ts).
-export type BattleLineId = LineId | 'fortification' | /* Air Command (round 9) */ 'aircommand';
+export type BattleLineId = LineId | 'fortification' | /* Air Command (round 9) */ 'aircommand' | /* Infantry Command (round 10) */ 'infantrycommand';
 export const FORTIFICATION_LINE: LineSpec = { name: 'Fortification', marks: ['concrete', 'shelters'], fork: ['counterbattery', 'pointdef'] };
 /** Every line a battle may hold, the five and Fortification. */
 /** Air Command (round 9): the line a battle with setup.airCommand adds after the others (linesFor). */
 export const AIR_COMMAND_LINE: LineSpec = { name: 'Air Command', marks: ['jetengines', 'radar'], fork: ['airsuperiority', 'ewarfare'] };
-export const BATTLE_LINES: Record<BattleLineId, LineSpec> = { ...LINES, fortification: FORTIFICATION_LINE, aircommand: AIR_COMMAND_LINE };
+/** Infantry Command (round 10): the line a battle with setup.infantryCommand adds after Air Command (linesFor). */
+export const INFANTRY_COMMAND_LINE: LineSpec = { name: 'Infantry Command', marks: ['fieldtraining', 'entrenching'], fork: ['assault', 'holdline'] };
+export const BATTLE_LINES: Record<BattleLineId, LineSpec> = { ...LINES, fortification: FORTIFICATION_LINE, aircommand: AIR_COMMAND_LINE, infantrycommand: INFANTRY_COMMAND_LINE };
 /** The Fortification line's upgrades: line and mark, as UPGRADE_LINE gives them for the five. */
 export const FORT_UPGRADE_LINE: Partial<Record<UpgradeId, { line: BattleLineId; mark: 1 | 2 | 3 }>> = {
   concrete: { line: 'fortification', mark: 1 },
@@ -3157,6 +3364,11 @@ export const FORT_UPGRADE_LINE: Partial<Record<UpgradeId, { line: BattleLineId; 
   radar: { line: 'aircommand', mark: 2 },
   airsuperiority: { line: 'aircommand', mark: 3 },
   ewarfare: { line: 'aircommand', mark: 3 },
+  // Infantry Command (round 10): its line's four.
+  fieldtraining: { line: 'infantrycommand', mark: 1 },
+  entrenching: { line: 'infantrycommand', mark: 2 },
+  assault: { line: 'infantrycommand', mark: 3 },
+  holdline: { line: 'infantrycommand', mark: 3 },
 };
 /** Line and mark of any line upgrade, the five lines' or Fortification's; undefined for Countermeasures. */
 export const upgradeLineOf = (id: UpgradeId): { line: BattleLineId; mark: 1 | 2 | 3 } | undefined => UPGRADE_LINE[id] ?? FORT_UPGRADE_LINE[id];
@@ -3528,6 +3740,12 @@ const ASHEN_UNITS: Partial<Record<UnitKind, UnitOverlay>> = {
   grenadier: { cost: 235, hp: 57, speed: 0.064 },
   medic: { cost: 285, hp: 61, speed: 0.069 },
   skyhunter: { cost: 330, hp: 48, speed: 0.064 },
+  // Infantry Command (round 10): the School's five, by the same measure as the basic kinds.
+  marksman: { cost: 425, hp: 44, speed: 0.064 },
+  mgteam: { cost: 380, hp: 87, speed: 0.053 },
+  mortarteam: { cost: 475, hp: 70, speed: 0.053 },
+  atteam: { cost: 520, hp: 96, speed: 0.048 },
+  shocktrooper: { cost: 665, hp: 139, speed: 0.069 },
   buggy: { cost: 475, hp: 157, speed: 0.18 },
   flaktrack: { cost: 665, hp: 226, speed: 0.106 },
   tank: { hp: 360, speed: 0.106, weapon: { ...UNITS.tank.weapon!, range: 4.25 } },
@@ -3802,8 +4020,8 @@ export const CLAIM_RADIUS: Partial<Record<BuildingKind, number>> = { hq: 11, fie
 /** Workers each kind houses. */
 export const HOUSING: Partial<Record<BuildingKind, number>> = { hq: 12, fieldyard: 6, quarters: 8 };
 /** Workers each kind needs to work, and the order crews are assigned in (economy first). */
-export const CREW: Partial<Record<BuildingKind, number>> = { refinery: 3, fuelwell: 2, foundry: 3, barracks: 2, factory: 4, helipad: 2, shipyard: 3, farm: 2, munitions: 3, trainingcentre: 2 };
-export const CREW_ORDER: BuildingKind[] = ['refinery', 'farm', 'fuelwell', 'trainingcentre', 'foundry', 'factory', 'barracks', 'munitions', 'helipad', 'shipyard'];
+export const CREW: Partial<Record<BuildingKind, number>> = { refinery: 3, fuelwell: 2, foundry: 3, barracks: 2, factory: 4, helipad: 2, shipyard: 3, farm: 2, munitions: 3, trainingcentre: 2, /* Infantry Command (round 10) */ infantryschool: 2 };
+export const CREW_ORDER: BuildingKind[] = ['refinery', 'farm', 'fuelwell', 'trainingcentre', 'foundry', 'factory', 'barracks', 'munitions', 'helipad', 'shipyard', /* Infantry Command (round 10) */ 'infantryschool'];
 
 // round7:structures begin. Structure upgrades and strategic structures (fireline-round7-structures.md).
 // ---- Structure upgrades (setup.structureUpgrades) ------------------------------------------------
