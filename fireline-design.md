@@ -4071,3 +4071,14 @@ Carrier, Bastion, Stealth Tank, Railgun Tank, Rotary Cannon and Atomic Tank wait
 heaviest come only out of an Armour Works. Rules in `src/sim/armour.ts` and the hooks in `tick.ts`; every
 number and decision, and the tests (`scripts/drive-armour.ts`), are in the build log of
 `fireline-round11-vehicles.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-05: Armour Command's commander (round 11, section 3)
+
+With Armour Command on, Normal and harder buy anti-air against armed aircraft only, send idle Repair
+Trucks to hurt vehicles, fit Smoke launchers, fuel tanks and Side skirts, research the line (Heavy
+assembly after plating, Combat engineering after Heavy plating, Breakthrough on Hard), build one Armour
+Works, weight Flame Tanks and Bastions up and Buggies down, buy Tank Destroyers against armour and
+Mortar Carriers against infantry, post Tank Destroyers in ambush, lay mines with one Pioneer, load APCs
+on Hard, and smoke a wave nearing a defence. Hard also keeps a gun line and flanks. All of it is in
+`src/sim/aiArmour.ts`, behind the toggle and never on Easy. Hard beats Normal 91.0% and Normal beats
+Easy 99.3% with it on; the build log of `fireline-round11-vehicles.md` has the rest.

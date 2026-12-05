@@ -53,6 +53,8 @@ import { interceptable } from './fortification';
 import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from './aiStructures';
 // Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
 import { clearGarrisons, holdGround, infantryAiOn, infantryPick, infantryStructures, picketSpot, useRangers } from './aiInfantry';
+// Round 11: the computer and Armour Command (fireline-round11-vehicles.md section 3).
+import { armourAiOn, armourField, armourMix, armourStructures, wantPioneer } from './aiArmour';
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
 // round7:structures end.
 // round7:adaptive begin. The adaptive commander (fireline-round7-adaptive.md): every hook returns its input unchanged when off.
@@ -1056,6 +1058,15 @@ function commander(s: GameState, owner: Owner): void {
     useRangers(s, owner, diff, out, enemy, picket, idle.filter(u => dist(u.x, u.y, picket.x, picket.y) < 5));
   }
 
+  // Round 11 (aiArmour.ts): with Armour Command, Repair Trucks to the hurt, Tank Destroyers in ambush,
+  // the Pioneer's mines and recovery, APCs, the Smoke screen, and on Hard the gun line and the flank.
+  if (adv && armourAiOn(s)) {
+    const taken = new Set([...waveIds, ...raidIds]);
+    const free = reserve.filter(u => !taken.has(u.id) && alive.has(u.id));
+    const out = mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!).filter(Boolean) : [];
+    armourField(s, owner, diff, units, free, out, home, enemyHome, enemy, foes);
+  }
+
   if (adv) {
     // Medics keep with the wave's infantry while it is out, and wait at the staging point otherwise.
     const waveInf = mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!).filter(u => UNITS[u.kind].category === 'infantry') : [];
@@ -1492,6 +1503,8 @@ function nextStructure(
         ['techcentre', 1],
         // Round 10: the Infantry School once Field training is done (aiInfantry.ts; nothing without Infantry Command).
         ...infantryStructures(s, owner, advanced),
+        // Round 11: the Armour Works once Heavy assembly is done (aiArmour.ts; nothing without Armour Command).
+        ...armourStructures(s, owner, advanced),
         ['rocketturret', t.rocketTurrets],
         ['refinery', Math.max(d.refineries, t.lateRefineries)],
         ['strikecommand', t.strike ? 1 : 0],
@@ -1710,6 +1723,8 @@ function advancedUnits(
   let waiting = 0;
   let waitingFor: UnitKind | null = null;
   const soldiers = units.filter(u => UNITS[u.kind].category === 'infantry' && unitSpecOf(s, u).weapon && !UNITS[u.kind].hero).length;
+  // Round 11: one Pioneer, once Combat engineering and an Armour Works allow (aiArmour.ts; nothing without Armour Command).
+  if (armourAiOn(s)) wantPioneer(s, owner, aiDifficulty(s, owner), units, t.lineReserve);
   // One vehicle a line (a line per War Factory). A line beyond the first is filled only from credits
   // to spare (extraLine): the commander saves for structures and tier three by taking back units not
   // yet started, and with every line busy there would be none to take back.
@@ -1732,7 +1747,9 @@ function advancedUnits(
     // 2026-11-29: the late game (aiTiers.ts): the heavy vehicles join the main mix once unlocked.
     if (lateGame(s, owner)) for (const e of LATE_HEAVY) vehicles.push([e[0], e[1]]);
     // round7:adaptive begin. The weights answer what it has seen (aiAdapt.ts); unchanged when off.
-    let kind = weighted(s, owner, adaptMix(s, owner, characterMix(s, owner, vehicles), 'vehicle'), roll) ?? 'tank';
+    // Round 11: Armour Command's weights and kinds (aiArmour.ts; the same array without it).
+    const mix = armourMix(s, owner, aiDifficulty(s, owner), vehicles, armourHeavy, infantryHeavy, units);
+    let kind = weighted(s, owner, adaptMix(s, owner, characterMix(s, owner, mix), 'vehicle'), roll) ?? 'tank';
     // round7:adaptive end.
     // Keep the raiding party up to strength in time for the next raid (not while one is out).
     if (t.raidSize && raidBuggies < t.raidSize && s.tick >= nextRaid - 900 && unlocked(s, owner, 'buggy')) kind = 'buggy';
