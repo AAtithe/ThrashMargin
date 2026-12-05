@@ -20,15 +20,14 @@ function rules(ok: Ok): void {
     const r = RANKS[RANK_OF[d]];
     ok(r.play === d && r.income === DIFFICULTIES[d].income && r.startCredits === 1 && r.buildRate === 1 && r.attackMul === 1, `rank ${RANK_OF[d]} (${r.name}) is ${d} exactly`);
   }
-  // The eight levels of Easy, Normal and Hard play rise on every count; Brutal (9) is the stronger
-  // commander with its own, smaller, open advantages, so it stands outside this order.
-  for (let i = 1; i < 8; i++) {
+  // Round 9: Brutal (9) rises on every count too, above Marshal.
+  for (let i = 1; i < RANK_IDS.length; i++) {
     const a = RANKS[RANK_IDS[i - 1]];
     const b = RANKS[RANK_IDS[i]];
     const first = (x: typeof a) => DIFFICULTIES[x.play].firstAttack * x.attackMul;
     const every = (x: typeof a) => DIFFICULTIES[x.play].attackInterval * x.attackMul;
     ok(b.income >= a.income && b.startCredits >= a.startCredits && b.buildRate >= a.buildRate && first(b) <= first(a) && every(b) <= every(a), `${b.name} is no easier than ${a.name} on any count`);
-    const order = ['easy', 'normal', 'hard'];
+    const order = ['easy', 'normal', 'hard', 'brutal'];
     ok(order.indexOf(b.play) >= order.indexOf(a.play), `${b.name} plays no weaker a commander than ${a.name}`);
   }
   ok(RANK_IDS.every(r => !/—/.test(RANKS[r].blurb) && RANKS[r].blurb.length > 20), 'every rank has a blurb, without an em dash');
