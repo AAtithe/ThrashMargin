@@ -2,13 +2,14 @@ import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './
 import { cityWithRoom, grandOn, isDistrict } from './cities';
 import { creepFocus, navalPlan, navalSpot } from './aiNaval';
 import { isShip } from './naval';
+import { isAir } from './air';
 import { canQueue, doAttack, doCancel, doHarvest, doMove, doPlace, doQueue, doRally, doRepair, doSell, placementProblem } from './commands';
 import { buildingCentre, dist, distToBuilding, doorTile, dockTile, frontDir, nearestPassable, occupancy, onMap, passable, laneRow, tileAt } from './grid';
-import { airPlan, vehiclePrice } from './aiAir';
+import { airPlan, airStructures, vehiclePrice } from './aiAir';
 import { engineeringPlan, expansionSpot } from './aiEngineering';
 import { doPower, powerProblem } from './mission';
 import { next } from './rng';
-import { SURPLUS_BARRACKS, SURPLUS_FACTORIES, extraLine, reserveRadius, scaledFor, stageDistance, surplusOn } from './aiScale';
+import { EXTRA_LINE_RESERVE, SURPLUS_BARRACKS, SURPLUS_FACTORIES, extraLine, reserveRadius, scaledFor, sharpOn, sharpPlan, stageDistance, surplusOn } from './aiScale';
 import {
   BARRAGE_DAMAGE,
   BUILDINGS,
@@ -62,6 +63,8 @@ import { siteCentre } from './sites';
 import { characterMix, characterNews, characterSpec, characterTactics } from './characters';
 // Battlefield events (2026-11-28; events.ts): the commander's party for a crate or the beacon.
 import { eventsPlan } from './aiEvents';
+/** Round 9: tiles from the yard within which enemy ground troops count toward holding a wave at home. */
+const THREAT_REACH = 18;
 /** Hold victory: how much nearer, in tiles, an enemy-held site counts as a wave's target. */
 const HOLD_SITE_BONUS = 12;
 import { adaptAfter, adaptGreed, adaptInterval, adaptMix, adaptSiegeHold, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
@@ -140,6 +143,21 @@ interface Tactics {
   dodge: boolean;
   /** Vehicles under this share of health go to the Repair Bay (0 for never). */
   bayBelow: number;
+  // ---- Round 9 (fireline-round9-air.md 3.2): sharper play, in a skirmish only (tacticsFor, never a
+  // mission or a War for the Planet battle). The values below for Easy are the play before round 9.
+  /** After the first wave, a wave goes as soon as the reserve reaches its size, clock or no clock. */
+  earlyWave: boolean;
+  /** Reinforcements this many strong stream to the wave in the field without waiting for the clock (0: never). */
+  stream: number;
+  /** Share of WAVE_PATIENCE an outmatched or bracing wave is held for. */
+  patience: number;
+  /** Enemy ground troops near the yard (credits' worth) that hold a wave at home; fewer are left to the
+   *  defenders, so a lone scout no longer cancels it (0: any armed enemy, as before). */
+  threatWorth: number;
+  /** Credits in hand before a production line beyond the first is filled (EXTRA_LINE_RESERVE before). */
+  lineReserve: number;
+  /** Most haulers wanted (four before). */
+  haulerCap: number;
 }
 
 const TACTICS: Record<Difficulty, Tactics> = {
@@ -163,6 +181,12 @@ const TACTICS: Record<Difficulty, Tactics> = {
     barrageWorth: 0,
     dodge: false,
     bayBelow: 0,
+    earlyWave: false,
+    stream: 0,
+    patience: 1,
+    threatWorth: 0,
+    lineReserve: EXTRA_LINE_RESERVE,
+    haulerCap: 4,
   },
   normal: {
     extraHaulers: 1,
@@ -184,6 +208,12 @@ const TACTICS: Record<Difficulty, Tactics> = {
     barrageWorth: 1500,
     dodge: true,
     bayBelow: 0.4,
+    earlyWave: true,
+    stream: 5,
+    patience: 1,
+    threatWorth: 700,
+    lineReserve: EXTRA_LINE_RESERVE,
+    haulerCap: 4,
   },
   hard: {
     extraHaulers: 2,
@@ -197,16 +227,35 @@ const TACTICS: Record<Difficulty, Tactics> = {
     regroup: true,
     counter: true,
     gatherShare: 0.8,
-    rocketTurrets: 2,
-    walls: 5,
+    rocketTurrets: 1,
+    walls: 3,
     strike: true,
     lateRefineries: 3,
     aimPowers: true,
     barrageWorth: 1200,
     dodge: true,
     bayBelow: 0.5,
+    earlyWave: true,
+    stream: 4,
+    patience: 0.5,
+    threatWorth: 1200,
+    lineReserve: 400,
+    haulerCap: 6,
   },
 };
+
+/** The play before round 9: what every mission and War for the Planet battle keeps (see tacticsFor). */
+const BEFORE_ROUND9: Partial<Tactics> = { earlyWave: false, stream: 0, patience: 1, threatWorth: 0, lineReserve: EXTRA_LINE_RESERVE, haulerCap: 4 };
+const HARD_BEFORE_ROUND9: Partial<Tactics> = { rocketTurrets: 2, walls: 5 };
+
+/**
+ * A difficulty's tactics for this battle. Round 9's sharper play (fireline-round9-air.md 3.2) is for
+ * skirmishes only: a campaign mission's commander and a War for the Planet battle play as before.
+ */
+function tacticsFor(s: GameState, diff: Difficulty): Tactics {
+  if (sharpOn(s)) return TACTICS[diff];
+  return { ...TACTICS[diff], ...BEFORE_ROUND9, ...(diff === 'hard' ? HARD_BEFORE_ROUND9 : {}) };
+}
 
 export type AiFn = (s: GameState, owner: Owner) => void;
 
@@ -283,9 +332,10 @@ function commander(s: GameState, owner: Owner): void {
   // round5:B begin. Larger maps (fireline-round5-design.md): the numbers scaled for the map's size
   // (aiScale.ts); 'standard' maps unchanged.
   // Commander characters (characters.ts): the side's character adjusts the scaled numbers and its tactics.
-  const d = characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff, owner), mode)));
+  // Round 9: Hard's plan in a skirmish (aiScale.ts sharpPlan): two refineries more, fewer turrets.
+  const d = sharpPlan(s, diff, characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff, owner), mode))));
   // round5:B end.
-  const t = characterTactics(s, owner, TACTICS[diff]);
+  const t = characterTactics(s, owner, tacticsFor(s, diff));
   const mem = s.ai[owner];
   normalise(mem);
   // round7:adaptive begin. A look round and the plan reconsidered, every few seconds (aiAdapt.ts).
@@ -390,7 +440,7 @@ function commander(s: GameState, owner: Owner): void {
   }
 
   // Haulers beyond one per refinery: a refinery unloads far faster than one hauler can fill.
-  const wantHaulers = Math.min(4, refineries + t.extraHaulers);
+  const wantHaulers = Math.min(t.haulerCap, refineries + t.extraHaulers);
   if (haulers.length < wantHaulers && !vq.some(q => q.kind === 'hauler') && canBuildHauler) {
     if (canQueue(s, owner, 'vehicle', 'hauler')) doQueue(s, owner, 'vehicle', 'hauler');
     else if (haulers.length === 0) {
@@ -477,7 +527,8 @@ function commander(s: GameState, owner: Owner): void {
   // on a Coast map at the Standard pace the commander otherwise kept buying ships while its land
   // army wasted away (drive-size.ts, the starvation guard).
   let pacedHold = false;
-  if (adv && pacedResearch(s) && mem.researchFor && p.credits < mem.researchFor) {
+  // Round 9: and unpaced research on Normal and Hard in a skirmish (aiAir.ts saveResearch), which sets researchFor likewise.
+  if (adv && (pacedResearch(s) || sharpOn(s)) && mem.researchFor && p.credits < mem.researchFor) {
     const armedHome = units.filter(u => unitSpecOf(s, u).weapon && u.kind !== 'hauler' && !isShip(u)).length;
     const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
     // 2026-11-25: and never while outmatched in the field (aiStrength.ts): the army comes first.
@@ -500,7 +551,7 @@ function commander(s: GameState, owner: Owner): void {
     advancedUnits(s, owner, t, units, foeInfantry, foeArmour, foeTurrets, raidBuggies, nextRaid);
   } else if (!saving) {
     // Two, as with one Barracks; more (a line per Barracks) only from credits to spare.
-    if (iq.length < 2 || (iq.length < lineCount(s, owner, 'infantry') + 1 && extraLine(s, p.credits))) {
+    if (iq.length < 2 || (iq.length < lineCount(s, owner, 'infantry') + 1 && extraLine(s, p.credits, t.lineReserve))) {
       let riflemen = 0.6;
       if (t.counter && foeArmed.length >= 4) riflemen = foeInfantry > foeArmour * 1.5 ? 0.8 : foeArmour > foeInfantry * 1.5 ? 0.35 : 0.6;
       // round7:adaptive begin. The share answers what it has seen (aiAdapt.ts).
@@ -515,7 +566,7 @@ function commander(s: GameState, owner: Owner): void {
       const kind: UnitKind = draw(s) < riflemen ? 'rifleman' : 'rocketeer';
       if (upkeepAllows(s, owner, kind) && canQueue(s, owner, 'infantry', kind)) doQueue(s, owner, 'infantry', kind);
     }
-    if (vq.length < 1 || (vq.length < lineCount(s, owner, 'vehicle') && extraLine(s, p.credits))) {
+    if (vq.length < 1 || (vq.length < lineCount(s, owner, 'vehicle') && extraLine(s, p.credits, t.lineReserve))) {
       const roll = draw(s);
       let tank = 0.55;
       let buggy = 0.23;
@@ -661,6 +712,16 @@ function commander(s: GameState, owner: Owner): void {
       }
     }
   }
+  // Round 9 (fireline-round9-air.md 3.2): what holds a wave at home. Any threat did, so a lone scout
+  // near the yard, or a single shot at a structure, cancelled the wave that was due. With
+  // `threatWorth`, only enemy ground troops worth that much within reach of the yard do; anything less
+  // is left to the defenders, which still answer every threat below.
+  let held = !!threat;
+  if (threat && t.threatWorth > 0) {
+    let worth = 0;
+    for (const f of foeArmed) if (!isAir(f) && dist(f.x, f.y, home.x, home.y) < THREAT_REACH) worth += UNITS[f.kind].cost;
+    held = worth >= t.threatWorth;
+  }
   if (threat) {
     const defenders = reserve.filter(u => free(u) && dist(u.x, u.y, home.x, home.y) < 22).map(u => u.id);
     // A wave still gathering at home turns round to help.
@@ -767,9 +828,15 @@ function commander(s: GameState, owner: Owner): void {
   const adapting = adaptiveOn(s, owner);
   if (adapting) sampleFoe(s, owner, aimedAt);
   const punch = adapting && !broke && counterPunch(s, owner, aimedAt);
+  // Round 9: how long an outmatched or bracing wave may wait past due (WAVE_PATIENCE, shortened on Hard).
+  const patience = Math.round(WAVE_PATIENCE * d.attackInterval * t.patience);
   if (mem.wavePhase === 0) {
+    // Round 9 (fireline-round9-air.md 3.2): after the first wave, a full reserve goes without waiting for
+    // the clock, once half an interval has passed since the last wave set out. The clock alone kept an
+    // army that had long reached the wave's size at home (69% of a long game's army sat near the yard).
+    const early = t.earlyWave && mem.wave > 0 && s.tick >= mem.nextAttack - Math.round(d.attackInterval / 2);
     // Grand War: at peace with everyone, a wave still forms to take a free town (aiGrand.ts).
-    if (!threat && (s.tick >= mem.nextAttack || punch) && (enemy.length || grandHasPrey(s, owner))) {
+    if (!held && (s.tick >= mem.nextAttack || punch || early) && (enemy.length || grandHasPrey(s, owner))) {
       const fit = recruits();
       // A wave that has waited a whole extra interval goes with what it has; with no income left
       // and none coming, everything goes now, since waiting can only make it weaker.
@@ -785,11 +852,11 @@ function commander(s: GameState, owner: Owner): void {
       // broke. Only one of two sides can be outmatched at a time, so the stronger one still comes.
       // 2026-11-27: weighed against the side the wave is aimed at, and held at most WAVE_PATIENCE
       // intervals past due (holdWave): a hold with no end left the computer passive.
-      const hold = pacedResearch(s) && !broke && holdWave(s, owner, aimedAt, s.tick - mem.nextAttack, WAVE_PATIENCE * d.attackInterval);
+      const hold = pacedResearch(s) && !broke && holdWave(s, owner, aimedAt, s.tick - mem.nextAttack, patience);
       // Bracing against an armour column of its own size: the wave waits at home, within its patience.
-      const brace = adapting && !punch && s.tick - mem.nextAttack < WAVE_PATIENCE * d.attackInterval && bracing(s, owner, aimedAt);
+      const brace = adapting && !punch && s.tick - mem.nextAttack < patience && bracing(s, owner, aimedAt);
       // 2026-11-29: a siege masses until it outweighs the enemy's army and defences (aiAdapt.ts); off: false.
-      const siegeHold = !broke && !punch && adaptSiegeHold(s, owner, aimedAt, s.tick - mem.nextAttack, d.attackInterval);
+      const siegeHold = !broke && !punch && adaptSiegeHold(s, owner, aimedAt, s.tick - mem.nextAttack, Math.round(d.attackInterval * t.patience));
       if (!hold && !brace && !siegeHold && (fit.length >= size || overdue || (punch && fit.length >= Math.ceil(d.firstWave / 2)))) {
         waveIds = fit.map(u => u.id);
         mem.wavePhase = 1;
@@ -810,7 +877,7 @@ function commander(s: GameState, owner: Owner): void {
     const members = waveUnits();
     // round7:adaptive: waveStage (the staging point itself unless the plan is a flank).
     const gathered = members.filter(u => dist(u.x, u.y, waveStage.x, waveStage.y) < 6).length;
-    if (!threat && (gathered >= members.length * t.gatherShare || s.tick - mem.waveTick > 450) && !(pacedResearch(s) && !broke && holdWave(s, owner, aimedAt, s.tick - mem.waveTick, WAVE_PATIENCE * d.attackInterval))) {
+    if (!held && (gathered >= members.length * t.gatherShare || s.tick - mem.waveTick > 450) && !(pacedResearch(s) && !broke && holdWave(s, owner, aimedAt, s.tick - mem.waveTick, patience))) {
       mem.wavePhase = 2;
       mem.waveTick = s.tick;
       mem.waveSize = members.length;
@@ -838,7 +905,7 @@ function commander(s: GameState, owner: Owner): void {
       // A recon sweep over where the wave is going, as it sets off.
       if (adv && powerProblem(s, owner, 'recon', target.x, target.y) === null) doPower(s, owner, 'recon', target.x, target.y);
       }
-    } else if (!threat) {
+    } else if (!held) {
       // round7:adaptive: waveStage (the staging point itself unless the plan is a flank).
       const lost = members.filter(u => u.order.type === 'idle' && dist(u.x, u.y, waveStage.x, waveStage.y) >= 6).map(u => u.id);
       if (lost.length) doMove(s, owner, lost, waveStage.x, waveStage.y, true);
@@ -885,7 +952,7 @@ function commander(s: GameState, owner: Owner): void {
       }
       if (t.focus) focusFire(s, owner, members, foes, enemy);
       // Reinforcements: when the next wave is due, what has gathered at home joins this one.
-      if (!threat && s.tick >= mem.nextAttack) {
+      if (!held && s.tick >= mem.nextAttack) {
         const fit = recruits();
         if (fit.length >= Math.min(size, d.firstWave) || (broke && fit.length > 0)) {
           const ids = fit.map(u => u.id);
@@ -894,6 +961,17 @@ function commander(s: GameState, owner: Owner): void {
           mem.waveSize = waveIds.length;
           mem.wave++;
           mem.nextAttack = s.tick + adaptInterval(s, owner, d.attackInterval);
+        }
+      } else if (!held && t.stream > 0) {
+        // Round 9 (fireline-round9-air.md 3.2): between waves, `stream` or more gathered at home go to
+        // the wave's body together, without waiting for the clock (the wave's own count and clock are
+        // left alone). Before, they stood at the staging point until the next wave fell due.
+        const fit = recruits();
+        if (fit.length >= t.stream) {
+          const ids = fit.map(u => u.id);
+          doMove(s, owner, ids, centre.x, centre.y, true);
+          waveIds = waveIds.concat(ids);
+          mem.waveSize = waveIds.length;
         }
       }
     } else if (s.setup?.grand) {
@@ -1249,7 +1327,7 @@ function nextStructure(
   if (farmUrgent(s, owner) && unlocked(s, owner, 'farm')) return powerFor('farm');
   // Supply lines (2026-11-21): a cut-off producer is reconnected before anything else. Never without them.
   if (depotSpot(s, owner) && unlocked(s, owner, 'depot')) return powerFor('depot');
-  const t = advanced ? TACTICS[advanced] : null;
+  const t = advanced ? tacticsFor(s, advanced) : null;
   const armourPlan = !!t && pacedResearch(s) && armourThreat(s, owner);
   const plan: [BuildingKind, number][] = t
     ? [
@@ -1268,6 +1346,10 @@ function nextStructure(
         // 2026-11-25: facing armour at a paced size (aiStrength.ts), a second War Factory and Rocket
         // Turrets, the anti-armour defence, come before the rest of the plan.
         ...(armourPlan ? ([['factory', 2], ['rocketturret', 2]] as [BuildingKind, number][]) : []),
+        // Round 9 (fireline-round9-air.md 3.1): the Research Lab and Helipads in the plan itself, once
+        // airPlan's gates are open (aiAir.ts airStructures; nothing until then). Ahead of a larger map's
+        // extra turrets: the gate already asks for the difficulty's own.
+        ...airStructures(s, owner),
         ['turret', d.turrets],
         // round7:structures: a Fortified Bunker under artillery pressure (Normal and Hard; nothing otherwise).
         ...strategicPlanFor(s, owner, advanced, 'early'),
@@ -1497,7 +1579,7 @@ function advancedUnits(
   // One vehicle a line (a line per War Factory). A line beyond the first is filled only from credits
   // to spare (extraLine): the commander saves for structures and tier three by taking back units not
   // yet started, and with every line busy there would be none to take back.
-  if (vq.length < lineCount(s, owner, 'vehicle') && (vq.length === 0 || extraLine(s, p.credits)) && countBuildings(s, owner, 'factory') > 0) {
+  if (vq.length < lineCount(s, owner, 'vehicle') && (vq.length === 0 || extraLine(s, p.credits, t.lineReserve)) && countBuildings(s, owner, 'factory') > 0) {
     const roll = next((p.stats.trained + 1) * 7919 + owner * 104729).value;
     const vehicles: [UnitKind, number][] = [
       ['tank', armourHeavy ? 6 : 5],
@@ -1541,7 +1623,7 @@ function advancedUnits(
   // price is to spare, so the War Factory line is never starved by cheap infantry (aiStrength.ts).
   const tankFirst = armourFirst && soldiers >= 6 && p.credits < vehiclePrice(s, owner, 'tank') + 250 && countBuildings(s, owner, 'factory') > 0;
   const iRoom = holdInfantry || tankFirst ? 0 : waiting ? 1 : 2;
-  if (iq.length < iRoom || (!holdInfantry && !tankFirst && !waiting && iq.length < iLines + 1 && extraLine(s, p.credits))) {
+  if (iq.length < iRoom || (!holdInfantry && !tankFirst && !waiting && iq.length < iLines + 1 && extraLine(s, p.credits, t.lineReserve))) {
     const medics = units.filter(u => UNITS[u.kind].medic).length + iq.filter(q => q.kind === 'medic').length;
     let kind: UnitKind | null = null;
     if (medics < Math.min(t.counter ? 3 : 1, Math.floor(soldiers / 6))) kind = 'medic';

@@ -1,4 +1,4 @@
-import { extraLine } from './aiScale';
+import { extraLine, sharpOn, sharpPlan } from './aiScale';
 import { refundGoods } from './industry';
 import { airRoleOf, airRoom, ammoMax, isAir, parkAircraft } from './air';
 import { isShip } from './naval';
@@ -39,7 +39,7 @@ import { fortificationNext, wantsPointDefence } from './aiFortification';
 import { aiChoosePath, eraNext, researchReady } from './aiEras';
 import { erasOn } from './eras';
 // round7:structures begin.
-import { apparentSpecOf, strategicOn } from './structures';
+import { apparentKind, apparentSpecOf, strategicOn } from './structures';
 // round7:structures end.
 
 /**
@@ -98,6 +98,19 @@ interface AirTactics {
   /** Troop Carriers for airlift raids, and how many infantry it sends in one. */
   carriers: number;
   airliftSize: number;
+  // Round 9 (fireline-round9-air.md 3.2). Absent: as before round 9 (Easy).
+  /** Ticks between Gunship strikes and between Bomber strikes, each kind on its own timer. Absent: the shared `strikeInterval`. */
+  gunInterval?: number;
+  bombInterval?: number;
+  /** Gunships fly with a wave on the attack, and answer an attack on the base. */
+  support?: boolean;
+  /** Bombers go for production, refineries and power before a mere cluster. */
+  bombEconomy?: boolean;
+  /** An Interceptor, parked and full, flies with each Bomber strike. */
+  escort?: boolean;
+  /** Unpaced research is saved for (mem.researchFor, which holds unit spending in ai.ts) rather than
+   *  bought only from what is left over, which at Quick was never. */
+  saveResearch?: boolean;
 }
 
 /**
@@ -148,6 +161,10 @@ const AIR_TACTICS: Record<Difficulty, AirTactics> = {
     heavyBombers: 0,
     carriers: 1,
     airliftSize: 5,
+    gunInterval: 900,
+    bombInterval: 1500,
+    support: true,
+    saveResearch: true,
   },
   hard: {
     helipads: 2,
@@ -176,8 +193,17 @@ const AIR_TACTICS: Record<Difficulty, AirTactics> = {
     heavyBombers: 1,
     carriers: 1,
     airliftSize: 6,
+    gunInterval: 150,
+    bombInterval: 700,
+    support: true,
+    bombEconomy: true,
+    escort: true,
+    saveResearch: true,
   },
 };
+
+/** Round 9's air tactics switched off: the air play before round 9 (Easy's, and every planet battle's). */
+const AIR_BEFORE_ROUND9: Partial<AirTactics> = { gunInterval: undefined, bombInterval: undefined, support: false, bombEconomy: false, escort: false, saveResearch: false };
 
 /**
  * Round 6 (fireline-round6-design.md, workstream A): each army's changes to its air plan. Meridian
@@ -227,9 +253,11 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   if (s.mission || !techAllowed(s, owner, 'helipad')) return;
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
   // Commander characters (characters.ts): the side's character, as the commander reads it; unchanged without one.
-  const d = characterSpec(s, owner, difficultyFor(s, diff, owner));
+  const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)));
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
-  const t = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
+  const t0 = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
+  // Round 9's sharper air play is for skirmishes only (aiScale.ts sharpOn); a War for the Planet battle flies as before.
+  const t: AirTactics = sharpOn(s) ? t0 : { ...t0, ...AIR_BEFORE_ROUND9 };
   const p = s.players[owner];
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
@@ -328,6 +356,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
       }
     }
   }
+  // Round 9: unpaced research saved for (below) is noted afresh each decision, and only past this gate.
+  if (!paced) delete mem.researchFor;
   if (crisis || !armyReady || ore < AIR_ORE_FLOOR) {
     strikes(s, owner, t, home, enemy, foes, mine.filter(isAir));
     return;
@@ -348,7 +378,20 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   }
 
   // 3. Aircraft, up to the plan and the Helipads' room: Interceptors and the Recon Plane first.
-  let saving = based && (count('researchlab') < 1 || count('helipad') < pads);
+  // Round 9 (fireline-round9-air.md 3.1): research waits for the Lab and the first Helipad only. It
+  // waited for every planned Helipad (three or four on Hard, which averaged 1.7), and for any aircraft
+  // still wanted, so no Hard or Normal commander researched anything at Quick.
+  const saving = based && (count('researchlab') < 1 || count('helipad') < 1);
+  // The research next in the difficulty's order, unpaced (the paced block above has done its own).
+  const list = lines ? t.research.lines : t.research.classic;
+  const next = !paced && !saving && !p.research && count('researchlab') > 0 ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
+  const researchCost = next ? researchCostOf(s, next, owner) : 0;
+  // Round 9: aircraft and research take turns (an aircraft first, then an upgrade for every aircraft standing), so neither
+  // starves the other: an aircraft wanted used to block research for good, and the other way round.
+  const researchFirst = !!next && (p.upgrades ?? []).length < mine.filter(isAir).length;
+  const save = !!t.saveResearch && sharpOn(s);
+  let airFor = 0;
+  let wantsAir = false;
   if (airRoom(s, owner) > 0) {
     // By role, from the army's own Air list: the Gunship and Bomber, or Ashen's Kestrel and Firebrand;
     // the air war's Interceptor, Recon Plane, Troop Carrier and Heavy Bomber for both.
@@ -369,27 +412,82 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
                   ? heavyKind
                   : null;
     if (want && unlocked(s, owner, want)) {
-      saving = true;
-      if ((p.queues.air.length === 0 || (p.queues.air.length < lineCount(s, owner, 'air') && extraLine(s, p.credits))) && fund(s, owner, unitSpec(s, owner, want).cost) && canQueue(s, owner, 'air', want)) doQueue(s, owner, 'air', want);
+      wantsAir = true;
+      const cost = unitSpec(s, owner, want).cost;
+      if (!(save && researchFirst)) {
+        if ((p.queues.air.length === 0 || (p.queues.air.length < lineCount(s, owner, 'air') && extraLine(s, p.credits))) && fund(s, owner, cost) && canQueue(s, owner, 'air', want)) doQueue(s, owner, 'air', want);
+        else if (p.queues.air.length === 0) airFor = cost;
+      }
     }
   }
 
-  // 4. Research, in the difficulty's order, once the Helipads stand and the aircraft are on their way.
-  // Skipped when paced: the paced block above has already done the research.
-  if (!paced && !saving && !p.research && count('researchlab') > 0) {
-    const list = lines ? t.research.lines : t.research.classic;
-    const next = eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines);
-    const pos = next && lines ? UPGRADE_LINE[next] : undefined;
-    if (next && pos && pos.mark === 3) {
+  // 4. Research, in the difficulty's order, once the first Helipad stands.
+  if (next) {
+    const pos = lines ? UPGRADE_LINE[next] : undefined;
+    if (pos && pos.mark === 3) {
       // Doctrines are free: commit the line first.
       const line = pos.line;
       if (!p.doctrines?.[line] && doctrineProblem(s, owner, line, next) === null) doDoctrine(s, owner, line, next);
     }
-    if (next && fund(s, owner, researchCostOf(s, next, owner)) && canResearch(s, owner, next)) doResearch(s, owner, next);
+    // With an aircraft still wanted and none yet on the line, research takes only credits in hand (never
+    // units taken back for it), unless it is research's turn (round 9).
+    const first = researchFirst || !wantsAir || p.queues.air.length > 0;
+    if ((first ? fund(s, owner, researchCost) : p.credits >= researchCost) && canResearch(s, owner, next)) doResearch(s, owner, next);
+    // Round 9 (Normal and Hard): short of the price, note it, as paced research does, so the commander's
+    // unit spending waits for it while its army is up to strength (ai.ts pacedHold).
+    else if (save && first && canResearchSoon(s, owner, next)) mem.researchFor = researchCost;
   }
+  // Round 9 (Normal and Hard): or the aircraft it is short of, likewise.
+  if (save && airFor && !mem.researchFor) mem.researchFor = airFor;
 
   // 5. Strikes.
   strikes(s, owner, t, home, enemy, foes, mine.filter(isAir));
+}
+
+/**
+ * Round 9 (fireline-round9-air.md 3.1): the Research Lab and the Helipads as entries in the commander's
+ * own build plan (ai.ts nextStructure), under the same gates as airPlan's (and the paced Lab's). They
+ * were queued only on an empty building queue, and airPlan runs after the commander's structure step,
+ * which fills that queue whenever it can, so the Helipads waited behind every extra in the plan.
+ */
+export function airStructures(s: GameState, owner: Owner): [BuildingKind, number][] {
+  if (s.mission || !techAllowed(s, owner, 'helipad')) return [];
+  const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
+  const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)));
+  const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
+  const t = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
+  const count = (k: BuildingKind) => countBuildings(s, owner, k);
+  const mine = s.units.filter(u => u.owner === owner);
+  if (count('refinery') === 0 || !mine.some(u => u.kind === 'hauler')) return [];
+  const ore = oreLeft(s);
+  const out: [BuildingKind, number][] = [];
+  if (pacedResearch(s) && ore >= PACED_ORE_FLOOR && count('factory') > 0 && count('refinery') >= d.refineries && count('turret') >= 1) out.push(['researchlab', 1]);
+  if (ore < AIR_ORE_FLOOR) return out;
+  const foes = s.units.filter(u => isEnemy(s, owner, u.owner));
+  const mem = s.ai[owner];
+  const armed = mine.filter(u => unitSpecOf(s, u).weapon && !isAir(u)).length;
+  const foeArmy = foes.filter(u => unitSpecOf(s, u).weapon && !isAir(u)).length;
+  const armyReady = armed >= Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), foeArmy * 0.9) && !(pacedResearch(s) && outmatched(s, owner));
+  if (!armyReady) return out;
+  if (!(count('factory') > 0 && count('uplink') > 0 && count('refinery') >= d.refineries && count('turret') >= d.turrets)) return out;
+  const foeAir = foes.filter(u => isAir(u) && !UNITS[u.kind].untouchable).length;
+  const interceptors = airKindFor(s, owner, 'intercept') && foeAir > 0 ? Math.min(t.interceptorsMax, Math.ceil(foeAir * t.interceptorsPer)) : 0;
+  const recon = airKindFor(s, owner, 'scout') && t.recon && foes.some(f => UNITS[f.kind].stealth) ? 1 : 0;
+  const carriers = airKindFor(s, owner, 'transport') ? t.carriers : 0;
+  const heavyKind = airKindFor(s, owner, 'bomb', true);
+  const heavy = heavyKind && t.heavyBombers > 0 && unlocked(s, owner, heavyKind) ? t.heavyBombers : 0;
+  out.push(['researchlab', 1], ['helipad', t.helipads + (interceptors + recon + carriers > 0 ? 1 : 0) + heavy]);
+  return out;
+}
+
+/** True when `id` could be researched but for the price (researchProblem's other refusals aside). */
+function canResearchSoon(s: GameState, owner: Owner, id: UpgradeId): boolean {
+  const p = s.players[owner];
+  const credits = p.credits;
+  p.credits = Number.MAX_SAFE_INTEGER;
+  const ok = canResearch(s, owner, id);
+  p.credits = credits;
+  return ok;
 }
 
 /** The first item of a research list not yet done, whose structures stand, and whose branch is not closed. */
@@ -659,6 +757,11 @@ function strikes(
     return best;
   };
 
+  // Round 9 (fireline-round9-air.md 3.2): Gunships with the wave and over the base (Normal and Hard).
+  // Where the wave on the attack is, and where the base is under attack (a structure hit lately, or
+  // enemy ground troops near the yard), as the commander's own defence reads it.
+  const sorties = t.support ? supportPoints(s, owner, home, foes, cover) : { wave: null, base: null };
+  const support = sorties.base ?? sorties.wave;
   // A Gunship out on a strike whose target has gone (now idle): on to the next, or home.
   for (const id of out) {
     const u = alive.get(id)!;
@@ -666,30 +769,54 @@ function strikes(
     const next = (u.ammo ?? 0) > 0 ? pickFor(u) : null;
     if (next) doAttack(s, owner, [u.id], next.id);
   }
+  // Supporting Gunships with rockets left: over the base under attack, else on with the wave, hunting
+  // whatever comes near it (an attack-move kept on its moving centre), rather than home half full.
+  if (support)
+    for (const u of craft) {
+      if (airRoleOf(u) !== 'strafe' || (u.ammo ?? 0) <= 0 || out.includes(u.id)) continue;
+      if (u.order.type === 'idle' || (u.order.type === 'attackMove' && !u.engage && dist(u.order.x, u.order.y, support.x, support.y) >= 3))
+        doMove(s, owner, [u.id], support.x, support.y, true);
+    }
   // Anything else idle goes home to its pad; a Recon Plane circling keeps circling until its fuel says.
   for (const u of craft) if (u.order.type === 'idle' && airRoleOf(u) !== 'scout') parkAircraft(s, u);
   out = out.filter(id => !parked(alive.get(id)!));
 
-  const due = s.tick >= (mem.nextAirStrike ?? 0);
+  // Each kind on its own timer where the difficulty has one (round 9), else the shared one. A Gunship
+  // rearms in about ten seconds, and the shared timer kept it on its pad three quarters of the time.
+  const gunDue = s.tick >= ((t.gunInterval !== undefined ? mem.nextGunStrike : mem.nextAirStrike) ?? 0);
+  const bombDue = s.tick >= ((t.bombInterval !== undefined ? mem.nextBombStrike : mem.nextAirStrike) ?? 0);
+  const struck = (kind: 'gun' | 'bomb') => {
+    mem.airStrikes = (mem.airStrikes ?? 0) + 1;
+    if (kind === 'gun' && t.gunInterval !== undefined) mem.nextGunStrike = s.tick + t.gunInterval;
+    else if (kind === 'bomb' && t.bombInterval !== undefined) mem.nextBombStrike = s.tick + t.bombInterval;
+    else mem.nextAirStrike = s.tick + t.strikeInterval;
+  };
   // Gunships: a group of full ones parked at home, at the safest hauler or artillery piece.
   const ready = craft.filter(u => airRoleOf(u) === 'strafe' && parked(u) && full(u) && !out.includes(u.id));
   // A group as large as the plan, or as all the Gunships it has: a lone survivor once sat parked
   // for fourteen minutes waiting for a partner that never came.
   const gunships = craft.filter(u => airRoleOf(u) === 'strafe').length;
-  if (due && enemy.length && ready.length > 0 && ready.length >= Math.min(t.gunshipGroup, gunships)) {
+  const group = ready.length > 0 && ready.length >= Math.min(t.gunshipGroup, gunships);
+  if (support && ready.length > 0 && (sorties.base || sorties.wave || group)) {
+    // Round 9: the base under attack, or the wave on the attack, before a hauler hunt. Not on the
+    // strike timer and not waiting for a full group: a sortie in support goes with the wave, and the
+    // base cannot wait. (Waiting for the group left a full Gunship on its pad in a third of samples.)
+    doMove(s, owner, ready.map(u => u.id), support.x, support.y, true);
+    mem.airSorties = (mem.airSorties ?? 0) + 1;
+  } else if (gunDue && enemy.length && group) {
     const target = pickFor(home);
     if (target) {
       const ids = ready.map(u => u.id);
       doAttack(s, owner, ids, target.id);
       out = out.concat(ids);
-      mem.nextAirStrike = s.tick + t.strikeInterval;
+      struck('gun');
     }
   }
   // round7:structures: strategic structures on (Decoys in play).
   const strat = strategicOn(s);
   // Bombers: each full one at the thickest knot of structures the fewest guns cover.
   const bombers = craft.filter(u => airRoleOf(u) === 'bomb' && parked(u) && full(u) && !out.includes(u.id));
-  if (due && bombers.length && enemy.length) {
+  if (bombDue && bombers.length && enemy.length) {
     let best: Building | null = null;
     let bestScore = -Infinity;
     for (const b of enemy) {
@@ -702,6 +829,8 @@ function strikes(
       } else {
         for (const o of enemy) if (distToBuilding(c.x, c.y, o) <= 2.5) near += buildingSpecOf(s, o).weapon ? 1.5 : 1;
       }
+      // Round 9 (Hard): what trains the army and pays for it is worth more than a mere knot.
+      if (t.bombEconomy) near += BOMB_ECONOMY[strat ? apparentKind(s, b, owner) : b.kind] ?? 0;
       const score = near - danger(cover, c.x, c.y) - dist(home.x, home.y, c.x, c.y) * 0.02;
       if (score > bestScore) {
         bestScore = score;
@@ -712,7 +841,15 @@ function strikes(
       const ids = bombers.map(u => u.id);
       doAttack(s, owner, ids, best.id);
       out = out.concat(ids);
-      mem.nextAirStrike = s.tick + t.strikeInterval;
+      struck('bomb');
+      // Round 9 (Hard): an Interceptor parked and full flies with them, to meet whatever rises at them.
+      if (t.escort) {
+        const escort = craft.find(u => airRoleOf(u) === 'intercept' && parked(u) && full(u) && u.stance !== 'hold');
+        if (escort) {
+          const c = buildingCentre(best);
+          doMove(s, owner, [escort.id], c.x, c.y, true);
+        }
+      }
     }
   }
   mem.airIds = out;
@@ -853,4 +990,51 @@ function airlift(s: GameState, owner: Owner, t: AirTactics, home: { x: number; y
   mem.airlift = { carrier: c.id, ids: idle.map(u => u.id), x, y, target: best.id, phase: 'board', since: s.tick };
   // Its own timer: sharing the strikes' once held the Bombers back for good.
   mem.nextAirlift = s.tick + t.strikeInterval * 2;
+}
+
+/**
+ * Round 9 (fireline-round9-air.md 3.2): Hard's Bombers weigh a structure by what it does for the
+ * enemy's army: the War Factory and Barracks train it, the refinery and the Generators pay and power it.
+ */
+const BOMB_ECONOMY: Partial<Record<BuildingKind, number>> = { factory: 2.5, refinery: 2.5, barracks: 1.5, power: 1.5, techcentre: 1.5, helipad: 1 };
+/** Tiles from the yard within which enemy ground troops call the Gunships home. */
+const SUPPORT_HOME = 15;
+/** Anti-air guns covering a wave's centre past which the Gunships keep off. */
+const SUPPORT_DANGER = 2;
+
+/**
+ * Where supporting Gunships go (round 9): `base`, the base under attack (a structure hit in the last
+ * few seconds, or the nearest enemy ground troops within SUPPORT_HOME tiles of the yard); `wave`, the
+ * middle of the wave on the attack, unless more than SUPPORT_DANGER anti-air guns cover it.
+ */
+function supportPoints(s: GameState, owner: Owner, home: { x: number; y: number }, foes: Unit[], cover: { x: number; y: number; r: number; b?: Building }[]): { wave: { x: number; y: number } | null; base: { x: number; y: number } | null } {
+  const mem = s.ai[owner];
+  let base: { x: number; y: number } | null = null;
+  let best = SUPPORT_HOME;
+  for (const f of foes) {
+    if (isAir(f) || !unitSpecOf(s, f).weapon || !isEnemy(s, owner, f.owner)) continue;
+    const d = dist(f.x, f.y, home.x, home.y);
+    if (d < best) {
+      best = d;
+      base = { x: f.x, y: f.y };
+    }
+  }
+  if (!base && s.tick - mem.hurtTick < 60 && mem.hurtTick > 0) base = { x: mem.hurtX, y: mem.hurtY };
+  let wave: { x: number; y: number } | null = null;
+  if (mem.wavePhase === 2 && mem.waveIds.length) {
+    const ids = new Set(mem.waveIds);
+    let x = 0;
+    let y = 0;
+    let n = 0;
+    for (const u of s.units) if (ids.has(u.id) && u.owner === owner) {
+      x += u.x;
+      y += u.y;
+      n++;
+    }
+    if (n) {
+      wave = { x: x / n, y: y / n };
+      if (danger(cover, wave.x, wave.y) > SUPPORT_DANGER) wave = null;
+    }
+  }
+  return { wave, base };
 }
