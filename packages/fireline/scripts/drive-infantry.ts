@@ -8,7 +8,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { canQueue } from '../src/sim/commands';
+import { clearGarrisons, holdGround, infantryAiOn, infantryDoctrineFor, infantryPick, infantryStructures, picketSpot, researchList, skyhunterWanted, useRangers, HOME_GUARD } from '../src/sim/aiInfantry';
+import { structuresPlan } from '../src/sim/aiStructures';
+import { canQueue, doMove } from '../src/sim/commands';
 import { linesFor } from '../src/sim/fortify';
 import { camoHidden, coverAt, dugIn, infantryCommandOn, infantryTakenMul, rangerKinds, suppressed } from '../src/sim/infantry';
 import { powerProblem } from '../src/sim/mission';
@@ -16,6 +18,7 @@ import { doctrineProblem, researchProblem } from '../src/sim/research';
 import { stealthSeen } from '../src/sim/sites';
 import {
   BATTLE_LINES,
+  applyPace,
   BUILD_MENU,
   BUILDINGS,
   BUNKER_DAMAGE,
@@ -618,11 +621,167 @@ function battles(ok: Ok): void {
   const b = run('ic-1');
   ok(a.winner !== null || a.tick >= 30000, `ic-1: ran to ${(a.tick / 600).toFixed(1)} min without error (winner ${a.winner})`);
   ok(hash(a) === hash(b), 'ic-1: replays byte-identically');
+  // Section 3: Hard against Hard on a long game on a large map plays the line: Field training, the
+  // School, the new kinds, and infantry posted forward between waves.
+  let s = fresh(applyPace({ ...DEFAULT_SETUP, size: 'large' }, 'long'), 'ic-long', true, 'hard');
+  s.autopilotDifficulty = 'hard';
+  const kinds = new Set<string>();
+  let school = false;
+  let trained = false;
+  let still = 0;
+  while (s.winner === null && s.tick < 30000) {
+    s = tick(s, 300);
+    for (const u of s.units) if (INFANTRY_COMMAND_KINDS.includes(u.kind)) kinds.add(u.kind);
+    school ||= s.buildings.some(b => b.kind === 'infantryschool');
+    trained ||= s.players.some(p => p.upgrades?.includes('fieldtraining'));
+    still += s.units.filter(u => UNITS[u.kind].category === 'infantry' && (u.settled ?? 0) >= DIG_TICKS).length;
+  }
+  ok(trained && school, `ic-long: Field training researched (${trained}) and an Infantry School built (${school})`);
+  ok(kinds.size >= 2, `ic-long: the School's kinds trained (${[...kinds].join(', ') || 'none'})`);
+  ok(still > 0, 'ic-long: infantry stood its ground long enough to dig in');
 }
+
+/** Section 3: the commander's choices, one at a time, on hand-made states. */
+const commander = quiet((ok: Ok) => {
+  const LIST: UpgradeId[] = ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'];
+  // Off and Easy: the list as it was (the same array).
+  const off = arena(OFF);
+  ok(!infantryAiOn(off) && researchList(off, 0, 'hard', LIST) === LIST, "off: the research list is the difficulty's own");
+  const on = arena();
+  ok(infantryAiOn(on) && researchList(on, 0, 'easy', LIST) === LIST, 'Easy: the research list is its own');
+  const hard = researchList(on, 0, 'hard', LIST);
+  ok(hard[0] === 'fieldtraining', 'Normal and harder: Field training first');
+  const tc = LIST.filter(id => UPGRADES[id].requires.includes('techcentre'));
+  ok(hard.indexOf('entrenching') === hard.indexOf(tc[1]) - 2, `Entrenching tools before the Tech Centre's second upgrade (${tc[1]})`);
+  ok(['assault', 'holdline'].includes(hard[hard.indexOf('entrenching') + 1]), 'and a doctrine branch straight after it');
+  ok(LIST.every(id => hard.includes(id)) && hard.length === LIST.length + 3, 'nothing of the old list dropped');
+  // Motorised infantry once infantry is over a third of the army by value.
+  const foot = arena();
+  for (let i = 0; i < 6; i++) addUnit(foot, 0, 'grenadier', 10 + i, 10);
+  addUnit(foot, 0, 'tank', 20, 10);
+  const paced: UpgradeId[] = ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2'];
+  const fp = researchList(foot, 0, 'normal', paced);
+  ok(fp.includes('motorised') && !fp.includes('fieldrepair'), 'an infantry army: Motorised infantry in place of Field workshops');
+  const fl = researchList(foot, 0, 'normal', ['refining', 'plating']);
+  ok(fl.indexOf('motorised') > fl.indexOf('engines2') && fl.indexOf('engines2') > fl.indexOf('engines'), 'or appended after the Engines marks it needs');
+  const tanks = arena();
+  for (let i = 0; i < 4; i++) addUnit(tanks, 0, 'tank', 10 + i * 2, 10);
+  addUnit(tanks, 0, 'rifleman', 20, 10);
+  ok(!researchList(tanks, 0, 'normal', paced).includes('motorised'), 'an armoured army: no Motorised infantry');
+  // The doctrine: Assault against three defences, Hold the line when outmatched, adopted once Entrenching tools is done.
+  const forts = arena();
+  for (let i = 0; i < 3; i++) addBuilding(forts, 1, 'turret', 40 + i * 2, 40);
+  ok(infantryDoctrineFor(forts, 0, forts.buildings.filter(b => b.owner === 1)) === 'assault', 'Assault doctrine against three defences');
+  const weak = arena();
+  for (let i = 0; i < 8; i++) addUnit(weak, 1, 'tank', 40 + i, 40);
+  addUnit(weak, 0, 'rifleman', 10, 10);
+  ok(infantryDoctrineFor(weak, 0, []) === 'holdline', 'Hold the line when outmatched');
+  const adopt = arena();
+  adopt.players[0].upgrades = ['fieldtraining', 'entrenching'];
+  for (let i = 0; i < 3; i++) addBuilding(adopt, 1, 'turret', 40 + i * 2, 40);
+  researchList(adopt, 0, 'normal', LIST);
+  ok(adopt.players[0].doctrines?.infantrycommand === 'assault', 'the doctrine is adopted once Entrenching tools is done');
+  // The School in the plan once Field training is done.
+  ok(infantryStructures(on, 0, 'hard').length === 0 && infantryStructures(adopt, 0, 'easy').length === 0 && infantryStructures(off, 0, 'hard').length === 0, 'no School before Field training, on Easy or off');
+  ok(JSON.stringify(infantryStructures(adopt, 0, 'normal')) === JSON.stringify([['infantryschool', 1]]), 'the School once Field training is done');
+  // Composition by role.
+  const pick = arena();
+  standAll(pick);
+  ok(infantryPick(pick, 0, 'easy', [], true, false, false) === null && infantryPick(arena(OFF), 0, 'hard', [], true, false, false) === null, 'Easy and off: the old draw');
+  ok(infantryPick(pick, 0, 'hard', [], true, false, false) === 'rocketeer', 'against armour before the School: the Rocketeer stands in for the AT Team');
+  pick.players[0].upgrades = ['fieldtraining', 'entrenching'];
+  addBuilding(pick, 0, 'infantryschool', 4, 12);
+  ok(infantryPick(pick, 0, 'hard', [], true, false, false) === 'atteam', 'with the School and Entrenching tools: AT Teams against armour');
+  ok(infantryPick(pick, 0, 'hard', [], false, true, false) === 'mgteam', 'Machine Gun Teams against infantry');
+  ok(infantryPick(pick, 0, 'hard', [], false, false, true) === 'mortarteam', 'Mortar Teams against defences');
+  const mix = pick.units.filter(u => u.owner === 0);
+  for (let i = 0; i < 3; i++) mix.push(addUnit(pick, 0, 'atteam', 10 + i, 20));
+  ok(infantryPick(pick, 0, 'hard', mix, true, false, false) !== 'atteam', 'and the next kind once its share is met');
+  // Skyhunters against the value of the aircraft, one per aircraft at most.
+  const sky = arena();
+  const gunship = addUnit(sky, 1, 'gunship', 30, 30);
+  ok(skyhunterWanted(sky, 0, [gunship], 0), 'a Gunship and no anti-air: a Skyhunter');
+  ok(!skyhunterWanted(sky, 0, [gunship], 1), 'never more Skyhunters than enemy aircraft');
+  const two = [gunship, addUnit(sky, 1, 'gunship', 31, 30)];
+  for (let i = 0; i < Math.ceil((2 * UNITS.gunship.cost) / UNITS.skyhunter.cost); i++) addUnit(sky, 0, 'skyhunter', 10 + i, 10);
+  ok(!skyhunterWanted(sky, 0, two, 0), 'anti-air worth as much as the aircraft: none');
+});
+
+/** Section 3: the commander's moves in the field (holding ground, garrisons, the Rangers, the Bunker). */
+const field = quiet((ok: Ok) => {
+  // Holding ground: idle infantry at the staging point beyond the home guard walks to the picket.
+  const h = arena();
+  const stage = { x: 20, y: 32 };
+  const picket = { x: 30, y: 32 };
+  const men = [...Array(HOME_GUARD + 3)].map((_, i) => addUnit(h, 0, i < 3 ? 'mgteam' : 'rifleman', stage.x + (i % 3), stage.y + Math.floor(i / 3)));
+  holdGround(h, 0, 'hard', men, stage, picket);
+  const going = men.filter(u => u.order.type === 'attackMove');
+  ok(going.length === 3 && going.every(u => u.kind === 'mgteam'), `beyond the home guard of ${HOME_GUARD}, the teams go forward first (${going.length} went)`);
+  const e = arena();
+  const emen = [...Array(HOME_GUARD + 3)].map((_, i) => addUnit(e, 0, 'mgteam', stage.x + (i % 3), stage.y + Math.floor(i / 3)));
+  holdGround(e, 0, 'easy', emen, stage, picket);
+  ok(emen.every(u => u.order.type === 'idle'), 'Easy holds no ground');
+  // The picket point takes cover where there is any.
+  const cv = arena();
+  setTile(cv, 33, 32, 't');
+  const spot = picketSpot(cv, picket);
+  ok(coverAt(cv, spot.x, spot.y) && Math.hypot(spot.x - picket.x, spot.y - picket.y) <= 3, `the picket stands in cover beside the woods (${spot.x}, ${spot.y})`);
+  ok(JSON.stringify(picketSpot(arena(), picket)) === JSON.stringify(picket), 'and on open ground where it is');
+  // Clearing garrisons: the wave's Shock Troopers and Mortar Teams go for a manned Bunker in its path.
+  const g = arena();
+  const bunker = addBuilding(g, 1, 'bunker', 34, 30);
+  const inside = addUnit(g, 1, 'rifleman', 0.5, 0.5);
+  g.units = g.units.filter(u => u.id !== inside.id);
+  bunker.garrison = [inside];
+  const wave = [addUnit(g, 0, 'shocktrooper', 26, 30), addUnit(g, 0, 'mortarteam', 26, 31), addUnit(g, 0, 'rifleman', 26, 32)];
+  clearGarrisons(g, 0, wave, { x: 26, y: 31 }, [bunker]);
+  ok(wave[0].order.type === 'attack' && wave[1].order.type === 'attack' && wave[2].order.type === 'idle', 'the Shock Trooper and the Mortar Team go for the manned Bunker; the Rifleman does not');
+  // The Rangers, beside the wave's target once the wave is near it.
+  const r = arena();
+  standAll(r);
+  r.players[0].upgrades = ['fieldtraining', 'entrenching'];
+  addBuilding(r, 0, 'infantryschool', 4, 12);
+  const r1 = tick(r, 1);
+  r1.powers![0].rangers = 0;
+  const target = addBuilding(r1, 1, 'barracks', 50, 40);
+  const rw = [0, 1, 2, 3].map(i => addUnit(r1, 0, 'rifleman', 41 + i * 0.5, 41));
+  const before = r1.units.length;
+  useRangers(r1, 0, 'hard', rw, [target], null, []);
+  ok(r1.units.length === before + RANGERS.length && r1.powers![0].rangers! > 0, 'the Rangers drop beside the target of a wave within reach of it');
+  const r2 = tick(r, 1);
+  r2.powers![0].rangers = 0;
+  const far = addBuilding(r2, 1, 'barracks', 58, 58);
+  const fw = [0, 1, 2].map(i => addUnit(r2, 0, 'rifleman', 10 + i, 40));
+  const before2 = r2.units.length;
+  useRangers(r2, 0, 'hard', fw, [far], null, []);
+  ok(r2.units.length === before2, 'not while the wave is far from it');
+  // The Bunker stays manned while an enemy army is near (with the toggle), and empties when calm without it.
+  for (const on of [true, false]) {
+    const b = arena(on ? ON : OFF);
+    const bk = addBuilding(b, 0, 'bunker', 20, 20);
+    const man = addUnit(b, 0, 'rifleman', 0.5, 0.5);
+    b.units = b.units.filter(u => u.id !== man.id);
+    bk.garrison = [man];
+    const foes = [0, 1, 2].map(i => addUnit(b, 1, 'tank', 36 + i, 22));
+    structuresPlan(b, 0, 'hard', { x: 10, y: 10 }, b.units.filter(u => u.owner === 0), foes, new Set());
+    ok(!!bk.garrison?.length === on, on ? 'with Infantry Command a Bunker stays manned with an army 16 tiles off' : 'without it the Bunker empties when not under fire, as before');
+  }
+  // A braced team on attack-move turns to an enemy in range rather than walking after one out of it.
+  const a = arena();
+  const team = addUnit(a, 0, 'atteam', 30.5, 30.5);
+  const nearTank = post(a, 1, 'tank', 34.5, 30.5);
+  const farTank = post(a, 1, 'tank', 37.5, 30.5);
+  doMove(a, 0, [team.id], 45, 30.5, true);
+  team.engage = farTank.id;
+  const a2 = tick(a, 4);
+  ok(unitIn(a2, team.id)!.engage === nearTank.id, 'a braced team on attack-move takes the enemy in range');
+});
 
 function purity(ok: Ok): void {
   const src = readFileSync(new URL('../src/sim/infantry.ts', import.meta.url), 'utf8');
   ok(!/Math\.random|Date\.now|new Date|performance\.now/.test(src), 'infantry.ts: no dice and no clock');
+  const ai = readFileSync(new URL('../src/sim/aiInfantry.ts', import.meta.url), 'utf8');
+  ok(!/Math\.random|Date\.now|new Date|performance\.now/.test(ai), 'aiInfantry.ts: no dice and no clock');
   const s = arena();
   ok(processAction(s, { type: 'queue', category: 'infantry', kind: 'shocktrooper' } as never) === s, 'an illegal queue returns the same state');
   ok(processAction(s, { type: 'power', power: 'rangers', x: 10, y: 10 } as never) === s, 'a power not held returns the same state');
@@ -640,6 +799,8 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Infantry Command: the Rangers', rangers],
   ['Infantry Command: saves', saves],
   ['Infantry Command: off is the old battle', offIsAbsent],
+  ["Infantry Command: the commander's choices", commander],
+  ['Infantry Command: the commander in the field', field],
   ['Infantry Command: whole computer battles', battles],
   ['Infantry Command: purity', purity],
 ];
