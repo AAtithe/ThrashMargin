@@ -2,7 +2,8 @@
  * The vehicle gallery's page (see ../vehicle-gallery.cjs): every ground vehicle drawn by the real
  * art code, in every side's colours, at several facings and states, on a plain field.
  */
-import { drawBuilding, drawUnit, TILE } from '../../src/game/art';
+import { drawBuilding, drawSite, drawUnit, TILE } from '../../src/game/art';
+import { BUILDINGS, type BuildingKind, type SiteKind } from '../../src/sim/rules';
 import { ART, TEAM } from '../../src/theme';
 import type { Owner, UnitKind } from '../../src/sim/rules';
 
@@ -27,10 +28,84 @@ const ZOOM = 2.2;
 const CW = 92, RH = 92, LABEL = 120, BIG = 150;
 
 const params = new URLSearchParams(location.search);
+if (params.get('buildings')) buildings(Number(params.get('dpr') ?? 2), params.get('kinds')?.split(',') ?? Object.keys(BUILDINGS));
 if (params.get('tableau')) tableau(Number(params.get('dpr') ?? 2), Number(params.get('zoom') ?? 1));
 const kinds = (params.get('kinds')?.split(',') as UnitKind[] | undefined) ?? KINDS;
 
 const W0 = 0; void W0;
+
+function field(g: CanvasRenderingContext2D, w: number, h: number) {
+  for (let y = 0; y < h; y += TILE) for (let x = 0; x < w; x += TILE) {
+    const i = ((x * 7 + y * 13) / TILE) | 0;
+    g.fillStyle = (i % 11 === 0 ? ART.dirt : ART.grass)[i % 3];
+    g.fillRect(x, y, TILE, TILE);
+  }
+}
+
+/**
+ * Every structure (and, as site:<kind>, every neutral site): four sides, low power, damaged,
+ * rising, and a 2x close-up. One structure per row.
+ */
+function buildings(dpr: number, kinds: string[]) {
+  const LAB = 130, CELL = 3 * TILE + 22, BIGC = 6 * TILE + 30;
+  type Col = { label: string; owner: Owner; lowPower?: boolean; hp?: number; rise?: number; working?: boolean };
+  const COLS: Col[] = [
+    { label: 'side 0 working', owner: 0, working: true },
+    { label: 'side 1', owner: 1 },
+    { label: 'side 2', owner: 2, working: true },
+    { label: 'side 3 low power', owner: 3, lowPower: true },
+    { label: 'hp 45%', owner: 1, hp: 0.45, working: true },
+    { label: 'hp 15%', owner: 0, hp: 0.15 },
+    { label: 'rising 55%', owner: 2, rise: 0.55 },
+  ];
+  const size = (k: string) => (k.startsWith('site:') ? { w: 2, h: 2 } : k === 'wall' ? { w: 3, h: 2 } : BUILDINGS[k as BuildingKind]);
+  const rows = kinds.map(k => ({ k, ...size(k), rh: size(k).h * TILE * 2 + 30 }));
+  const W = LAB + COLS.length * CELL + BIGC;
+  const H = 34 + rows.reduce((a, r) => a + r.rh, 0);
+  const c = document.createElement('canvas');
+  c.width = W * dpr; c.height = H * dpr; c.style.width = `${W}px`; c.style.height = `${H}px`;
+  document.body.appendChild(c);
+  const g = c.getContext('2d')!;
+  g.scale(dpr, dpr);
+  field(g, W, H);
+  g.fillStyle = 'rgba(10,12,14,0.8)';
+  g.fillRect(0, 0, W, 30);
+  g.fillRect(0, 0, LAB - 8, H);
+  g.font = '600 11px system-ui, sans-serif';
+  g.fillStyle = '#e8e6e0';
+  COLS.forEach((col, i) => g.fillText(col.label, LAB + i * CELL + 4, 20));
+  g.fillText('x2 side 0', LAB + COLS.length * CELL + 10, 20);
+  let y = 34;
+  const draw = (k: string, owner: Owner, x: number, top: number, col: Col | null, t: number) => {
+    const pose = { t, rise: col?.rise ?? 1, lowPower: !!col?.lowPower, turret: -0.7 + owner * 0.9, sinceShot: owner === 0 && col?.working ? 0.03 : 9, hp: col?.hp ?? 1, working: col?.working ?? false, ready: 0.8, open: col?.working ? 1 : 0, joins: 0 };
+    if (k.startsWith('site:')) {
+      drawSite(g, k.slice(5) as SiteKind, owner === 2 ? null : owner, x, top, t, owner === 3 ? { by: 0, progress: 0.5 } : null, owner === 1 ? 4 : null);
+    } else if (k === 'wall') {
+      // A short run with a corner, so the joins show.
+      drawBuilding(g, 'wall', owner, x, top, { ...pose, joins: 2 });
+      drawBuilding(g, 'wall', owner, x + TILE, top, { ...pose, joins: 8 | 2 });
+      drawBuilding(g, 'wall', owner, x + 2 * TILE, top, { ...pose, joins: 8 | 4 });
+      drawBuilding(g, 'wall', owner, x + 2 * TILE, top + TILE, { ...pose, joins: 1 });
+    } else drawBuilding(g, k as BuildingKind, owner, x, top, pose);
+  };
+  let errors = 0;
+  for (const r of rows) {
+    g.fillStyle = '#e8e6e0';
+    g.fillText(r.k.startsWith('site:') ? r.k : `${r.k} ${r.w}x${r.h}`, 8, y + 20);
+    COLS.forEach((col, i) => {
+      try { draw(r.k, col.owner, LAB + i * CELL + (CELL - r.w * TILE) / 2, y + 10, col, 1.3 + i * 0.37); }
+      catch (e) { errors++; console.error(r.k, e); }
+    });
+    g.save();
+    g.translate(LAB + COLS.length * CELL + (BIGC - r.w * TILE * 2) / 2, y + 10);
+    g.scale(2, 2);
+    try { draw(r.k, 0, 0, 0, COLS[0], 1.3); } catch (e) { errors++; console.error(r.k, e); }
+    g.restore();
+    y += r.rh;
+  }
+  (window as unknown as { __done: number }).__done = errors + 1;
+  throw new Error('__tableau_done');
+}
 function tableau(dpr: number, zoom: number) {
   // Two armies meeting beside their factories, at play scale (zoom 1 is the battle's default).
   const W = 1100, H = 560;
