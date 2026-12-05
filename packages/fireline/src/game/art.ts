@@ -9701,7 +9701,8 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     gfacet(ctx, chamfer(-4.4, -2.1, 3, 4.2, 0.6), f.a, 0.45, LB.enamel, 0.3, 0.38);
     mendCross(ctx, -2.9, 0, 1.25);
   } else if (kind === 'grenadier') {
-    for (const gy of [-1.6, 0, 1.6]) pelota(f, -2.7, gy, 0.92);
+    // Three big white pelotas on the back: the grenadier's mark at battle zoom.
+    for (const gy of [-1.9, 0, 1.9]) pelota(f, -2.8, gy, 1.12);
   } else if (kind === 'sapper') {
     // The charge: a butane-orange block in ink straps, the detonator coil on top.
     gfacet(ctx, chamfer(-4.9, -2.5, 3.4, 5, 0.5), f.a, 0.45, GR.butano, 0, 0.4);
@@ -9732,7 +9733,12 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
       ctx.fill();
     }
   } else if (kind === 'skyhunter') {
-    pack(f, -3.5, 2.0, 3.6, LB.chassis);
+    // The search dish on the back: a bone disc with an ink rim and feed, the Skyhunter's mark at
+    // battle zoom (the Rocketeer carries a canvas pack with spare rounds).
+    pack(f, -3.3, 1.6, 2.8, LB.chassis);
+    disc(ctx, -3.1, 0, 2.15, LB.bone, 0.4);
+    if (f.fine) disc(ctx, -3.1, 0, 1.4, LB.boneShade);
+    disc(ctx, -3.1, 0, 0.55, LB.ink);
   } else if (school) {
     schoolBack(f, kind);
   } else {
@@ -9771,26 +9777,6 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     ctx.restore();
   } else if (kind === 'vanguard') {
     torso(f, TORSO_BROAD);
-    // The plastron: a faceted gunmetal plate cut to a chevron at the front, inlined in the stripe.
-    const top = gfacet(
-      ctx,
-      [
-        [-1.2, -2.4],
-        [0.9, -2.0],
-        [1.85, 0],
-        [0.9, 2.0],
-        [-1.2, 2.4],
-      ],
-      f.a,
-      0.4,
-      LB.gunmetal,
-      0.1,
-      0.4,
-    );
-    ctx.strokeStyle = team.stripe;
-    ctx.lineWidth = f.fine ? 0.22 : 0.3;
-    poly(ctx, inset(top, 0.25));
-    ctx.stroke();
   } else torso(f, TORSO);
   if (kind === 'grenadier') {
     // The bandolier: a leather arc swung across the chest with three white pelotas riding on it,
@@ -9807,11 +9793,11 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     ctx.stroke();
     ctx.lineCap = 'butt';
     for (const [gx, gy] of [
-      [-0.55, -2.25],
-      [0.75, -0.55],
-      [0.85, 1.45],
+      [-0.55, -2.3],
+      [0.8, -0.5],
+      [0.85, 1.6],
     ])
-      pelota(f, gx, gy, 0.62);
+      pelota(f, gx, gy, 0.8);
   } else if (kind === 'medic') {
     ctx.fillStyle = LB.bone;
     ctx.fillRect(-0.9, -3.35, 1.8, 1.05);
@@ -9847,7 +9833,7 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
   } else if (kind === 'grenadier') {
     const charge = (x: number, y: number) => {
       if (kind === 'grenadier') {
-        pelota(f, x, y, 1.0);
+        pelota(f, x, y, 1.25);
         return;
       }
       ctx.fillStyle = LB.butano;
@@ -9943,6 +9929,9 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     ctx.fillStyle = LB.outline;
     ctx.fillRect(-4.3, -3.55, 12.9, 2.5);
     gfacet(ctx, box(-4.0, -3.3, 12.3, 2.0), f.a, 0.4, LB.enamel, 0.35, 0);
+    // The red nose cap: the missile's seeker, the other half of telling him from the Rocketeer.
+    ctx.fillStyle = GR.red;
+    ctx.fillRect(6.4, -3.3, 1.9, 2.0);
     ctx.fillStyle = team.main;
     ctx.fillRect(2.2, -3.3, 1.2, 2.0);
     ctx.fillStyle = team.stripe;
@@ -9985,6 +9974,23 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
       ctx.fillRect(1.2, -0.9, 0.25, 0.6);
     }
   } else if (kind === 'vanguard') {
+    // Bone pauldrons keyed in gold on both shoulders, either side of the head: from above the head
+    // hides the chest, so the shoulders carry the mark that tells the Vanguard from a Rifleman.
+    for (const sy of [-1, 1]) {
+      const plate = gfacet(
+        ctx,
+        chamfer(-1.6, sy > 0 ? 1.9 : -4.25, 2.9, 2.35, 0.7),
+        f.a,
+        0.35,
+        { main: LB.bone, dark: LB.boneShade, light: '#ffffff' },
+        0.1,
+        0.4,
+      );
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = f.fine ? 0.3 : 0.45;
+      poly(ctx, inset(plate, 0.3));
+      ctx.stroke();
+    }
     txapela(f, 0.4, 1.6, { main: team.dark, dark: mix(team.dark, '#000000', 0.5), light: team.main }, { band: GOLD });
   } else if (school) schoolHead(f, kind);
   else txapela(f, 0.4, 1.5);
