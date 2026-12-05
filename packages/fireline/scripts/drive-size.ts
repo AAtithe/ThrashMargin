@@ -102,6 +102,8 @@ const strip = (k: string, v: unknown) =>
             // High tiers (2026-11-28): off is the earlier battle exactly.
             (k === 'highTiers' && v === false) ||
             (k === 'eras' && v === false) ||
+            // Air Command (round 9) and Infantry Command (round 10): off is the earlier battle exactly.
+            ((k === 'airCommand' || k === 'infantryCommand') && v === false) ||
             // Victory (2026-11-27): conquest is the earlier battle exactly.
             (k === 'victory' && v === 'conquest') ||
             // Army upkeep (2026-11-27): off is the earlier battle exactly.

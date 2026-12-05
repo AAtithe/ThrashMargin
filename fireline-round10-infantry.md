@@ -456,3 +456,12 @@ garrison, the Rangers near and far, the Bunker kept manned with the toggle and e
 the braced team's target), and the deep battle section now plays a long Hard battle on a large map and
 checks Field training, the School, the new kinds and infantry dug in. 199 assertions alone. The four
 toggle-off battles still hash identically.
+
+`npm run check:deep` showed every battle of `scripts/drive-size.ts`'s "Quick is today" failing against
+its pinned hashes, and the same twelve were already failing at the tip of the sharper commander's branch.
+A battle without the toggle, stepped tick by tick beside the same battle at that tip, matches at every
+tick; the only difference is the setup's new `infantryCommand: false` (and, at the tip, round 9's
+`airCommand: false`), which the hash's list of toggles that change nothing when off had not been told
+about. Both are now on that list, and all 15 battles of that section match their pinned hashes again.
+Everything else in `check:deep` passed: Fireline's full suite 479,439 assertions with those 12 the only
+failures, in 101 minutes on shared cores.
