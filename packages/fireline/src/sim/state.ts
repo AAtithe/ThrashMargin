@@ -980,8 +980,9 @@ export function migrateState(raw: unknown): GameState | null {
     else delete out.setup;
   }
   migrateAir(out);
-  // Paced research (round 6): the commander's saving target is kept only in a paced battle.
-  const paced = pacedResearch(out);
+  // Paced research (round 6): the commander's saving target is kept only in a paced battle, and
+  // (round 9, aiAir.ts saveResearch) in any skirmish, where Normal and Hard save for unpaced research.
+  const paced = pacedResearch(out) || (!out.mission && !out.planet);
   out.ai = out.ai.map(m => {
     if (!m || typeof m !== 'object' || !('researchFor' in m)) return m;
     if (paced && Number.isFinite(m.researchFor) && m.researchFor! > 0) return m;

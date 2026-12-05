@@ -7,7 +7,7 @@
  * Side 1 is the real computer seat (takes the difficulty's income bonus); side 0 earns base rate.
  */
 import { processAction } from '../src/sim/actions';
-import { scaledFor, reserveRadius } from '../src/sim/aiScale';
+import { scaledFor, reserveRadius, sharpPlan } from '../src/sim/aiScale';
 import { outmatched, armyValue } from '../src/sim/aiStrength';
 import * as R from '../src/sim/rules';
 import { createInitialState, difficultyFor, countBuildings, oreLeft, lineCount, pacedResearch } from '../src/sim/state';
@@ -56,6 +56,7 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
   const lastLift = [0, 0];
   const lastWave = [0, 0];
   const strikes = [0, 0];
+  const sorties = [0, 0];
   const lifts = [0, 0];
   const airSeen = [new Set<number>(), new Set<number>()];
   const airKinds: Acc[] = [{}, {}];
@@ -65,7 +66,10 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
     s = processAction(s, { type: 'tick', n: 50 });
     for (const o of [0, 1]) {
       const mem = s.ai[o];
-      if ((mem.nextAirStrike ?? 0) > lastStrike[o]) { strikes[o]++; lastStrike[o] = mem.nextAirStrike; }
+      // Round 9: the commander counts its own strikes (airStrikes) and support sorties; before it, a strike
+      // shows as the shared timer moving on.
+      if (mem.airStrikes !== undefined || mem.airSorties !== undefined) { strikes[o] = mem.airStrikes ?? 0; sorties[o] = mem.airSorties ?? 0; }
+      else if ((mem.nextAirStrike ?? 0) > lastStrike[o]) { strikes[o]++; lastStrike[o] = mem.nextAirStrike; }
       if ((mem.nextAirlift ?? 0) > lastLift[o]) { lifts[o]++; lastLift[o] = mem.nextAirlift; }
       for (const u of s.units) if (u.owner === o && isAir(u) && !airSeen[o].has(u.id)) { airSeen[o].add(u.id); airKinds[o][u.kind] = (airKinds[o][u.kind] ?? 0) + 1; if (fa[o] === null) fa[o] = s.tick; }
       if (fl[o] === null && countBuildings(s, o, 'researchlab') > 0) fl[o] = s.tick;
@@ -122,11 +126,13 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
           const tg = s.units.filter((f: any) => f.owner !== o && (f.kind === 'hauler' || f.kind === 'artillery' || f.kind === 'missilecarrier'));
           const safe = tg.filter((f: any) => dng(f.x, f.y) <= 1).length;
           add(o, 'gReadySamples', 1);
-          if (s.tick >= (mem.nextAirStrike ?? 0)) add(o, 'gReadyDue', 1);
-          if (s.tick >= (mem.nextAirStrike ?? 0) && safe === 0) add(o, 'gNoTarget', 1);
+          // Round 9: each kind on its own timer where the difficulty has one.
+          const gDue = s.tick >= ((mem.nextGunStrike ?? mem.nextAirStrike) ?? 0);
+          if (gDue) add(o, 'gReadyDue', 1);
+          if (gDue && safe === 0) add(o, 'gNoTarget', 1);
           if (tg.length === 0) add(o, 'gNoPrey', 1);
         }
-        if (readyB.length) { add(o, 'bReady', 1); if (s.tick >= (mem.nextAirStrike ?? 0)) add(o, 'bReadyDue', 1); }
+        if (readyB.length) { add(o, 'bReady', 1); if (s.tick >= ((mem.nextBombStrike ?? mem.nextAirStrike) ?? 0)) add(o, 'bReadyDue', 1); }
       }
       add(o, 'n', 1);
       add(o, 'ground', ground.length);
@@ -153,7 +159,8 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
         }
       }
       // airPlan's gates (aiAir.ts), recomputed: unscaled difficulty as airPlan reads it
-      const d = difficultyFor(s, o === 0 ? s.autopilotDifficulty : s.difficulty, o);
+      // Round 9: Hard's skirmish plan (sharpPlan) as airPlan reads it; identical to difficultyFor before round 9.
+      const d = sharpPlan(s, o === 0 ? s.autopilotDifficulty : s.difficulty, difficultyFor(s, o === 0 ? s.autopilotDifficulty : s.difficulty, o));
       const foeArmy = s.units.filter((u: any) => u.owner !== o && unitSpecOf(s, u).weapon && !isAir(u)).length;
       const armed = mine.filter((u: any) => unitSpecOf(s, u).weapon && !isAir(u)).length;
       const ready = armed >= Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), foeArmy * 0.9) && !(pacedResearch(s) && outmatched(s, o));
@@ -175,6 +182,7 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
     firstAir[o].push(fa[o]);
     firstLab[o].push(fl[o]);
     add(o, 'strikes', strikes[o]);
+    add(o, 'sorties', sorties[o]);
     add(o, 'lifts', lifts[o]);
     add(o, 'waves', s.ai[o].wave);
     add(o, 'airBuilt', airSeen[o].size);
@@ -196,7 +204,7 @@ for (const o of [0, 1]) {
   const ws = waveShares[o];
   console.log(`side ${o}: ground ${f(t.ground / n)} | in wave ${f(t.inWave / n)} | any move/attack order ${f(t.ordered / n)} | idle<${IDLE_R} of yard ${f(t.idleHome / n)} (${f((100 * t.idleHome) / Math.max(1, t.ground), 0)}%) | not in wave & <22 of yard ${f(t.notWaveNearHome / n)} (${f((100 * t.notWaveNearHome) / Math.max(1, t.ground), 0)}%)`);
   console.log(`        credits ${f(t.credits / n, 0)} | army value ${f(t.value / n, 0)} | idle lines inf ${f((t.idleLines_infantry ?? 0) / n, 2)}/${f((t.lines_infantry ?? 0) / n, 2)} veh ${f((t.idleLines_vehicle ?? 0) / n, 2)}/${f((t.lines_vehicle ?? 0) / n, 2)} air ${f((t.idleLines_air ?? 0) / n, 2)}/${f((t.lines_air ?? 0) / n, 2)} | upgrades ${f(t.upgrades / n)} lab ${f((100 * t.lab) / n, 0)}%`);
-  console.log(`        aircraft ${f(t.air / n, 2)} (parked ${f((100 * t.airParked) / Math.max(1, t.air), 0)}%) | helipads ${f(t.helipads / n, 2)} | built ${f(t.airBuilt / SEEDS, 1)}/battle | strikes ${f(t.strikes / SEEDS, 1)}/battle | airlifts ${f(t.lifts / SEEDS, 1)} | first aircraft min ${fmtT(firstAir[o])} | first lab ${fmtT(firstLab[o])}`);
+  console.log(`        aircraft ${f(t.air / n, 2)} (parked ${f((100 * t.airParked) / Math.max(1, t.air), 0)}%) | helipads ${f(t.helipads / n, 2)} | built ${f(t.airBuilt / SEEDS, 1)}/battle | strikes ${f(t.strikes / SEEDS, 1)}/battle | support sorties ${f((t.sorties ?? 0) / SEEDS, 1)}/battle | airlifts ${f(t.lifts / SEEDS, 1)} | first aircraft min ${fmtT(firstAir[o])} | first lab ${fmtT(firstLab[o])}`);
   console.log(`        air gates (share of samples): open ${f((100 * (g.open ?? 0)) / g.n, 0)}% | !armyReady ${f((100 * (g.notReady ?? 0)) / g.n, 0)}% (headcount ${f((100 * (g.headcount ?? 0)) / g.n, 0)}%, outmatched ${f((100 * (g.outm ?? 0)) / g.n, 0)}%) | ore<20000 ${f((100 * (g.lowOre ?? 0)) / g.n, 0)}% | !based ${f((100 * (g.notBased ?? 0)) / g.n, 0)}%`);
   console.log(`        gunships parked&full: ${f(t.gReadySamples ?? 0, 0)} samples, of which strike due ${f(t.gReadyDue ?? 0, 0)}, due but no prey with <=1 AA ${f(t.gNoTarget ?? 0, 0)} (no prey at all ${f(t.gNoPrey ?? 0, 0)}) | bombers parked&full ${f(t.bReady ?? 0, 0)} (due ${f(t.bReadyDue ?? 0, 0)})`);
   console.log(`        economy: refineries ${f(t.refineries / n)} haulers ${f(t.haulers / n)} factories ${f(t.factories / n)} defences ${f(t.defences / n)} | harvested ${f(t.harvested / t.minutes, 0)}/min`);

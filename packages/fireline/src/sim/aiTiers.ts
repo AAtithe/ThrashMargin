@@ -139,16 +139,16 @@ export function tiersPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, u
       if (fund(s, owner, unitSpec(s, owner, want[0]).cost) && canQueue(s, owner, 'infantry', want[0])) doQueue(s, owner, 'infantry', want[0]);
     }
   }
-  if (airRoom(s, owner) > 0 && p.queues.air.length === 0) {
-    const order: [UnitKind, number][] = [
-      ['shadowbomber', t.shadowBombers],
-      ['stratos', t.stratos],
-      ['strikedrone', t.strikeDrones],
-      ['pathfinder', t.pathfinders],
-      ['scoutdrone', t.scoutDrones],
-    ];
-    const want = order.find(([k, n]) => queued(k) < n && unlocked(s, owner, k));
-    if (want && fund(s, owner, unitSpec(s, owner, want[0]).cost) && canQueue(s, owner, 'air', want[0])) doQueue(s, owner, 'air', want[0]);
+  const airOrder: [UnitKind, number][] = [
+    ['shadowbomber', t.shadowBombers],
+    ['stratos', t.stratos],
+    ['strikedrone', t.strikeDrones],
+    ['pathfinder', t.pathfinders],
+    ['scoutdrone', t.scoutDrones],
+  ];
+  const airWant = airOrder.find(([k, n]) => queued(k) < n && unlocked(s, owner, k));
+  if (airWant && airRoom(s, owner) > 0 && p.queues.air.length === 0) {
+    if (fund(s, owner, unitSpec(s, owner, airWant[0]).cost) && canQueue(s, owner, 'air', airWant[0])) doQueue(s, owner, 'air', airWant[0]);
   }
 
   // Structures: only once the army at home is up to strength, and one at a time.
@@ -174,7 +174,14 @@ export function tiersPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, u
     else if (count('uplink') < 1) queueStructure(s, owner, 'uplink');
     else queueStructure(s, owner, 'reactor');
   }
+  // Round 9 (fireline-round9-air.md 3.1): a high-tier aircraft wanted and every Helipad place taken
+  // gets a Helipad more, as an Interceptor does (aiAir.ts). Once research stopped holding the ordinary
+  // aircraft back, they filled the pads and no Stratos or Strike Drone ever found room.
+  if (airWant && airRoom(s, owner) <= 0 && count('helipad') < TIER_PADS_MAX) queueStructure(s, owner, 'helipad');
 }
+
+/** The most Helipads the tier plan builds room on for its own aircraft. */
+const TIER_PADS_MAX = 6;
 
 /**
  * The Stratos, Pathfinders and Scout Drones: parked full, each goes up every SORTIE_TICKS over the

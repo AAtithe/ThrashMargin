@@ -471,6 +471,11 @@ export interface AiMemory {
   /** Aircraft out on a strike (aiAir.ts), and the tick the next strike may go. */
   airIds?: number[];
   nextAirStrike?: number;
+  /** Round 9: each kind's own strike timer (Normal and Hard), and strikes and support sorties flown so far. Absent: none yet. */
+  nextGunStrike?: number;
+  nextBombStrike?: number;
+  airStrikes?: number;
+  airSorties?: number;
   /** Paced research (round 6): credits the commander is saving for its next research, or absent. */
   researchFor?: number;
   // round7:fortification begin. Indirect fire on its structures (fortify.ts notePressure): blasts from

@@ -1,4 +1,4 @@
-import { GAME_PACES, MAP_SIZE_FOR, MAP_SIZE_TILES, type DifficultySpec, type GamePace, type MapSize, type SkirmishSetup } from './rules';
+import { GAME_PACES, MAP_SIZE_FOR, MAP_SIZE_TILES, type Difficulty, type DifficultySpec, type GamePace, type MapSize, type SkirmishSetup } from './rules';
 import type { GameState } from './types';
 
 /**
@@ -130,7 +130,30 @@ export function stageDistance(s: GameState): number {
  * Never in a campaign mission: the missions were balanced on one line, so their commanders keep it.
  */
 export const EXTRA_LINE_RESERVE = 1000;
-export const extraLine = (s: GameState, credits: number): boolean => !s.mission && credits >= EXTRA_LINE_RESERVE;
+export const extraLine = (s: GameState, credits: number, reserve = EXTRA_LINE_RESERVE): boolean => !s.mission && credits >= reserve;
+
+/**
+ * Round 9 (fireline-round9-air.md 3.2): the commander's sharper play is for skirmishes only. A
+ * campaign mission's commander and a War for the Planet battle play exactly as before.
+ */
+export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet;
+
+/**
+ * Round 9: Hard's build plan in a skirmish. The audit found twelve defensive structures standing on a
+ * large map and the second War Factory idle four fifths of the time for want of income, so Hard builds
+ * HARD_TURRET_SHARE of its turrets (one on a standard map, three on a large one) and HARD_EXTRA_REFINERIES
+ * more refineries, in the early plan (the third came only after the Tech Centre), with a sixth hauler
+ * (ai.ts haulerCap). Measured (ladder, Hard from the base-income seat against Normal, 150 seeds): 77%
+ * with 0.6 and one more refinery, 84% with 0.35, 87% with 0.35 and two more. Every other difficulty,
+ * and every mission: `d` itself, as for the fortified-road test side (`exempt`, aiOpening.ts roadSide),
+ * a scripted turtle whose own turrets stand on its road.
+ */
+export const HARD_TURRET_SHARE = 0.35;
+export const HARD_EXTRA_REFINERIES = 2;
+export function sharpPlan(s: GameState, diff: Difficulty, d: DifficultySpec, exempt = false): DifficultySpec {
+  if (diff !== 'hard' || !sharpOn(s) || exempt) return d;
+  return { ...d, turrets: Math.max(1, Math.round(d.turrets * HARD_TURRET_SHARE)), refineries: d.refineries + HARD_EXTRA_REFINERIES };
+}
 
 /**
  * Surplus production (2026-11-22). The build plan stops at the difficulty's factories (one on
