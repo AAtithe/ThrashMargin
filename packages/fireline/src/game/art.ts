@@ -129,44 +129,92 @@ function scorch(ctx: Ctx, x: number, y: number, r: number, a = 0.6) {
   ctx.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-/** A jagged hole in plating, with a bent girder showing through and a lit lip. */
-function brokenPanel(ctx: Ctx, x: number, y: number, r: number, seed: number) {
-  scorch(ctx, x + r * 0.3, y + r * 0.3, r * 2.1, 0.55);
-  // Bent plate around the hole, catching the light on its upper-left lip.
-  ctx.fillStyle = 'rgba(205,200,188,0.45)';
+/**
+ * A hole broken through a roof: shards of tile thrown round it, the dark loft, the rafters and
+ * battens showing through (one of them snapped and charred), the broken edge catching the light.
+ */
+function brokenRoof(ctx: Ctx, x: number, y: number, r: number, seed: number) {
+  scorch(ctx, x + r * 0.3, y + r * 0.3, r * 2.2, 0.5);
+  // Shards scattered round the hole.
+  ctx.fillStyle = 'rgba(110,50,28,0.85)';
   ctx.beginPath();
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * TAU + hash(seed + k) * 0.5;
-    const d = r * (0.55 + hash(seed * 3 + k) * 0.5) + 1.2;
-    const px = x + Math.cos(a) * d - 0.8;
-    const py = y + Math.sin(a) * d - 0.8;
-    if (k) ctx.lineTo(px, py);
-    else ctx.moveTo(px, py);
+  for (let k = 0; k < 9; k++) {
+    const a = hash(seed * 5 + k) * TAU;
+    const d = r * (1.1 + hash(seed * 7 + k) * 0.9);
+    ctx.rect(x + Math.cos(a) * d - 0.7, y + Math.sin(a) * d - 0.5, 1.4, 1);
   }
-  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#2a2622';
+  const outline = () => {
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU + hash(seed + k) * 0.5;
+      const d = r * (0.6 + hash(seed * 3 + k) * 0.45);
+      const px = x + Math.cos(a) * d;
+      const py = y + Math.sin(a) * d;
+      if (k) ctx.lineTo(px, py);
+      else ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+  };
+  outline();
+  ctx.fillStyle = '#1c1612';
+  ctx.fill();
+  // Rafters and battens inside it.
+  ctx.save();
+  outline();
+  ctx.clip();
+  const across = hash(seed * 11) > 0.5;
+  ctx.strokeStyle = BS.timber.light;
+  ctx.lineWidth = Math.max(0.8, r * 0.22);
   ctx.beginPath();
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * TAU + hash(seed + k) * 0.5;
-    const d = r * (0.55 + hash(seed * 3 + k) * 0.5);
-    const px = x + Math.cos(a) * d;
-    const py = y + Math.sin(a) * d;
-    if (k) ctx.lineTo(px, py);
-    else ctx.moveTo(px, py);
+  for (let k = -1; k <= 1; k++) {
+    const o = k * r * 0.7;
+    if (across) {
+      ctx.moveTo(x + o, y - r);
+      ctx.lineTo(x + o, k === 1 ? y - r * 0.1 : y + r);
+    } else {
+      ctx.moveTo(x - r, y + o);
+      ctx.lineTo(k === 1 ? x + r * 0.1 : x + r, y + o);
+    }
   }
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.7;
   ctx.stroke();
-  ctx.strokeStyle = '#7d807a';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = BS.timber.dark;
+  ctx.lineWidth = Math.max(0.4, r * 0.09);
   ctx.beginPath();
-  ctx.moveTo(x - r * 0.7, y - r * 0.2);
-  ctx.lineTo(x + r * 0.1, y + r * 0.15);
-  ctx.lineTo(x + r * 0.6, y - r * 0.35);
+  for (let k = -2; k <= 2; k++) {
+    const o = k * r * 0.42;
+    if (across) {
+      ctx.moveTo(x - r, y + o);
+      ctx.lineTo(x + r * 0.5, y + o);
+    } else {
+      ctx.moveTo(x + o, y - r);
+      ctx.lineTo(x + o, y + r * 0.5);
+    }
+  }
   ctx.stroke();
+  ctx.restore();
+  outline();
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(240,210,180,0.35)';
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.75, Math.PI * 0.9, Math.PI * 1.6);
+  ctx.stroke();
+}
+
+/** Fallen ashlar: a few dressed blocks tumbled at the foot of a wall. */
+function rubble(ctx: Ctx, x: number, y: number, n: number, seed: number) {
+  for (let k = 0; k < n; k++) {
+    const bx = x + (hash(seed + k * 3) - 0.5) * 9;
+    const by = y + (hash(seed + k * 5 + 1) - 0.5) * 6;
+    const s = 1.6 + hash(seed + k * 7) * 1.6;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(bx + 0.6, by + 0.8, s, s * 0.8);
+    ctx.fillStyle = k % 2 ? BS.stone.main : BS.stone.light;
+    ctx.fillRect(bx, by, s, s * 0.8);
+  }
 }
 
 /** Flickering embers in a hole. */
@@ -1094,8 +1142,11 @@ export function drawBuilding(ctx: Ctx, kind: BuildingKind, owner: Owner, x: numb
   baseAlpha = ctx.globalAlpha;
   ctx.save();
   ctx.translate(x, y);
-  if (pose.rise < 1) {
-    // Rising out of the ground behind scaffolding.
+  const rising = pose.rise < 1;
+  if (rising) {
+    // Rising out of its footing behind timber scaffolding.
+    riseFooting(ctx, w, h);
+    ctx.save();
     ctx.beginPath();
     ctx.rect(-4, h - (h + 8) * pose.rise, w + 8, (h + 8) * pose.rise + 4);
     ctx.clip();
@@ -1114,70 +1165,135 @@ export function drawBuilding(ctx: Ctx, kind: BuildingKind, owner: Owner, x: numb
     fn(ctx, w, h, team, pose, ST | LV);
   }
   if (kind !== 'wall') buildingDamage(ctx, w, h, clamp01(pose.hp, 1), pose.t, seed);
-  if (pose.rise < 1) {
-    ctx.strokeStyle = 'rgba(230,190,60,0.85)';
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i <= w; i += 8) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, h);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(230,190,60,0.6)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let j = 8; j < h; j += 16) {
-      ctx.moveTo(0, j);
-      ctx.lineTo(w, j);
-    }
-    ctx.stroke();
+  if (rising) {
+    ctx.restore();
+    riseScaffold(ctx, w, h, pose.rise, pose.t);
   }
   ctx.restore();
   ctx.globalAlpha = baseAlpha;
 }
 
 /**
- * Damage on a structure: scorch first, then broken panels with sparks, then cracks, a gaping hole
- * and embers. Positions come from a hash of where the structure stands, so each one breaks its own
- * way but the same way every frame.
+ * Damage on a structure: scorched stone first, then tiles broken through to the rafters with
+ * sparks, then cracks through the masonry, a gaping hole burning and ashlar fallen at the plinth.
+ * Positions come from a hash of where the structure stands, so each one breaks its own way but
+ * the same way every frame.
  */
 function buildingDamage(ctx: Ctx, w: number, h: number, hp: number, t: number, seed: number) {
   if (hp >= 0.75) return;
   const small = w <= TILE;
   const r = (k: number) => hash(seed * 97 + k);
   const m = small ? 6 : 10;
-  const n = hp < 0.25 ? 5 : hp < 0.5 ? 3 : 2;
-  for (let i = 0; i < n; i++) scorch(ctx, m + r(i) * (w - m * 2), m + r(i + 20) * (h - m * 2), (small ? 5 : 8) + r(i + 40) * (small ? 3 : 8));
+  const n = hp < 0.25 ? 4 : hp < 0.5 ? 3 : 2;
+  for (let i = 0; i < n; i++) scorch(ctx, m + r(i) * (w - m * 2), m + r(i + 20) * (h - m * 2), (small ? 5 : 8) + r(i + 40) * (small ? 3 : 7), 0.5);
   if (hp < 0.5) {
     const holes = small ? 1 : hp < 0.25 ? 3 : 2;
     for (let i = 0; i < holes; i++) {
       const hx = m + r(i + 60) * (w - m * 2);
       const hy = m + r(i + 80) * (h - m * 2);
-      brokenPanel(ctx, hx, hy, small ? 3 : 3.5 + r(i + 90) * 2.5, seed + i * 11);
+      brokenRoof(ctx, hx, hy, small ? 3 : 3.5 + r(i + 90) * 2.5, seed + i * 11);
       sparks(ctx, hx, hy - 1, t, small ? 2 : 3, seed + i);
     }
   }
   if (hp < 0.25) {
-    // Cracks running across the roof.
+    // Cracks through the masonry, stepping along the joints.
     ctx.strokeStyle = 'rgba(15,12,10,0.7)';
-    ctx.lineWidth = 0.9;
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
     for (let c = 0; c < (small ? 1 : 3); c++) {
       let cx = r(c + 100) * w;
       let cy = r(c + 110) * h;
       ctx.moveTo(cx, cy);
-      for (let k = 0; k < 4; k++) {
-        cx += (r(c * 7 + k + 120) - 0.5) * (small ? 10 : 22);
-        cy += (r(c * 7 + k + 140) - 0.5) * (small ? 10 : 22);
+      for (let k = 0; k < 5; k++) {
+        if (k % 2) cx += (r(c * 7 + k + 120) - 0.5) * (small ? 9 : 18);
+        else cy += (r(c * 7 + k + 140) - 0.5) * (small ? 9 : 18);
         ctx.lineTo(Math.max(2, Math.min(w - 2, cx)), Math.max(2, Math.min(h - 2, cy)));
       }
     }
     ctx.stroke();
     const bx = m + r(160) * (w - m * 2);
     const by = m + r(170) * (h - m * 2);
-    brokenPanel(ctx, bx, by, small ? 4 : 7, seed + 77);
+    brokenRoof(ctx, bx, by, small ? 4 : 7, seed + 77);
     embers(ctx, bx, by, small ? 5 : 9, t, seed);
     sparks(ctx, bx, by - 2, t + 0.3, 5, seed + 5);
+    rubble(ctx, 4 + r(180) * (w - 8), h - 4, small ? 3 : 5, seed + 3);
+    if (!small) rubble(ctx, w - 4, 6 + r(190) * (h - 12), 4, seed + 9);
+  }
+}
+
+/**
+ * A structure rising: the footing laid round the whole plot first, then (drawn over the part
+ * already up) the timber scaffold walkway round its edge with its poles, and along the rising
+ * front the course of ashlar being set, a gin pole lifting the next block.
+ */
+function riseFooting(ctx: Ctx, w: number, h: number) {
+  ctx.fillStyle = 'rgba(78,60,39,0.55)';
+  ctx.fillRect(2, 2, w - 4, h - 4);
+  ctx.strokeStyle = BS.stone.main;
+  ctx.lineWidth = 2.4;
+  ctx.strokeRect(3.2, 3.2, w - 6.4, h - 6.4);
+  ctx.strokeStyle = BS.joint;
+  ctx.lineWidth = 2.6;
+  ctx.setLineDash([0.5, 4.5]);
+  ctx.strokeRect(3.2, 3.2, w - 6.4, h - 6.4);
+  ctx.setLineDash([]);
+}
+
+function riseScaffold(ctx: Ctx, w: number, h: number, rise: number, t: number) {
+  const front = h - (h + 8) * rise;
+  // The walkway: planks round the edge, poles at its corners and every 8 px.
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(0.6, 0.6, w, 3.6);
+  ctx.fillStyle = BS.timber.light;
+  ctx.fillRect(-1, -1, w + 2, 3.4);
+  ctx.fillRect(-1, h - 2.4, w + 2, 3.4);
+  ctx.fillRect(-1, -1, 3.4, h + 2);
+  ctx.fillRect(w - 2.4, -1, 3.4, h + 2);
+  if (lod(ctx) >= 1.25) {
+    ctx.strokeStyle = 'rgba(40,26,14,0.5)';
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    for (let i = 3; i < w; i += 3) {
+      ctx.moveTo(i, -1);
+      ctx.lineTo(i, 2.4);
+      ctx.moveTo(i, h - 2.4);
+      ctx.lineTo(i, h + 1);
+    }
+    for (let j = 3; j < h; j += 3) {
+      ctx.moveTo(-1, j);
+      ctx.lineTo(2.4, j);
+      ctx.moveTo(w - 2.4, j);
+      ctx.lineTo(w + 1, j);
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle = BS.timber.dark;
+  for (let i = 0; i <= w; i += 8) {
+    ctx.fillRect(i - 0.8, -1.6, 1.6, 1.6);
+    ctx.fillRect(i - 0.8, h, 1.6, 1.6);
+  }
+  for (let j = 8; j < h; j += 8) {
+    ctx.fillRect(-1.6, j - 0.8, 1.6, 1.6);
+    ctx.fillRect(w, j - 0.8, 1.6, 1.6);
+  }
+  // The course being set along the rising front.
+  if (front > 2 && front < h - 1) {
+    for (let x = 2.4, k = 0; x < w - 2.4; x += 4.2, k++) {
+      ctx.fillStyle = k % 2 ? BS.stone.main : BS.stone.light;
+      ctx.fillRect(x, front - 1.4, 4, 2.8);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(2.4, front + 1.4, w - 4.8, 0.7);
+    // The gin pole's block swinging on its rope.
+    const gx = w * 0.5 + Math.sin(t * 1.4) * w * 0.25;
+    ctx.strokeStyle = 'rgba(30,22,14,0.7)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, -1);
+    ctx.lineTo(gx, front - 4);
+    ctx.stroke();
+    ctx.fillStyle = BS.quoin;
+    ctx.fillRect(gx - 2, front - 6, 4, 2.6);
   }
 }
 
@@ -5840,6 +5956,7 @@ const BS = {
   flags: { main: '#a39b88', dark: '#6b6455', light: '#c9c1ad' } as Tone,
   earth: { main: '#7a6142', dark: '#4e3c27', light: '#9f8662' } as Tone,
   tile: { main: '#b5603b', dark: '#6e321c', light: '#e3946a' } as Tone,
+  slate: { main: '#7d878d', dark: '#4a545a', light: '#bcc5ca' } as Tone,
   render: '#ece5d3',
   timber: { main: '#5a4130', dark: '#2e2118', light: '#8c6a4c' } as Tone,
   iron: { main: '#4d5459', dark: '#22272a', light: '#8e979d' } as Tone,
@@ -6089,7 +6206,7 @@ function tileEnds(ctx: Ctx, a: number, at: number, b: number, horizontal: boolea
 }
 
 /** A ridge or hip line in the given colour, edged in ink so it holds on any field. */
-function ridgeLine(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, colour: string, w = 1.3) {
+function ridgeLine(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, colour: string, w = 1.8) {
   ctx.lineCap = 'butt';
   ctx.strokeStyle = 'rgba(14,12,10,0.6)';
   ctx.lineWidth = w + 0.7;
@@ -6100,6 +6217,29 @@ function ridgeLine(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, col
   ctx.strokeStyle = colour;
   ctx.lineWidth = w;
   ctx.stroke();
+}
+
+/**
+ * The livery trim round a roof in the side's colour: an ink line and the stripe just inside the
+ * eaves, so a side's roof parts from terracotta, slate and its neighbours by its frame as well as
+ * its colour. Drawn wherever a roof carries the side's ridge.
+ */
+function liveryTrim(ctx: Ctx, x: number, y: number, w: number, h: number, stripe: string, r = 0) {
+  ctx.lineJoin = 'miter';
+  ctx.strokeStyle = 'rgba(14,12,10,0.75)';
+  ctx.lineWidth = 1.5;
+  if (r) {
+    rrect(ctx, x + 1.3, y + 1.3, w - 2.6, h - 2.6, r);
+    ctx.stroke();
+    ctx.strokeStyle = stripe;
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+    return;
+  }
+  ctx.strokeRect(x + 1.3, y + 1.3, w - 2.6, h - 2.6);
+  ctx.strokeStyle = stripe;
+  ctx.lineWidth = 0.75;
+  ctx.strokeRect(x + 1.3, y + 1.3, w - 2.6, h - 2.6);
 }
 
 /** The keyline round a roof, as the vehicles carry round every body. */
@@ -6128,7 +6268,10 @@ function gable(ctx: Ctx, x: number, y: number, w: number, h: number, axis: 'x' |
     ctx.fillStyle = mix(k.main, k.dark, 0.55);
     ctx.fillRect(x, y, 0.9, h);
     ctx.fillRect(x + w - 0.9, y, 0.9, h);
-    if (ridge) ridgeLine(ctx, x + 0.5, ry, x + w - 0.5, ry, ridge);
+    if (ridge) {
+      liveryTrim(ctx, x, y, w, h, ridge);
+      ridgeLine(ctx, x + 0.5, ry, x + w - 0.5, ry, ridge);
+    }
     roofOutline(ctx, x, y, w, h);
     return ry;
   }
@@ -6142,7 +6285,10 @@ function gable(ctx: Ctx, x: number, y: number, w: number, h: number, axis: 'x' |
   ctx.fillStyle = mix(k.main, k.dark, 0.55);
   ctx.fillRect(x, y, w, 0.9);
   ctx.fillRect(x, y + h - 0.9, w, 0.9);
-  if (ridge) ridgeLine(ctx, rx, y + 0.5, rx, y + h - 0.5, ridge);
+  if (ridge) {
+    liveryTrim(ctx, x, y, w, h, ridge);
+    ridgeLine(ctx, rx, y + 0.5, rx, y + h - 0.5, ridge);
+  }
   roofOutline(ctx, x, y, w, h);
   return rx;
 }
@@ -6167,7 +6313,8 @@ function hip(ctx: Ctx, x: number, y: number, w: number, h: number, k: Tone, mat:
     roofPlane(ctx, [[x, y1], b, [x1, y1]], k, mat, 0, 1);
   }
   if (ridge) {
-    const hw = 0.8;
+    liveryTrim(ctx, x, y, w, h, ridge);
+    const hw = 1.2;
     ridgeLine(ctx, x + 0.4, y + 0.4, a[0], a[1], ridge, hw);
     ridgeLine(ctx, x + 0.4, y1 - 0.4, along ? a[0] : b[0], along ? a[1] : b[1], ridge, hw);
     ridgeLine(ctx, x1 - 0.4, y + 0.4, along ? b[0] : a[0], along ? b[1] : a[1], ridge, hw);
@@ -6194,7 +6341,7 @@ function leanTo(ctx: Ctx, x: number, y: number, w: number, h: number, fall: 'n' 
  * A north-light shed roof: n teeth down y, each a glazed strip facing north and a painted slope
  * falling south to the valley gutter. The Euskalduna and Altos Hornos sheds.
  */
-function sawtooth(ctx: Ctx, x: number, y: number, w: number, h: number, n: number, k: Tone, shadow = 5) {
+function sawtooth(ctx: Ctx, x: number, y: number, w: number, h: number, n: number, k: Tone, shadow = 5, trim: string | null = null) {
   if (shadow > 0) eaveShadow(ctx, x, y, w, h, shadow);
   const bandH = h / n;
   const l = lod(ctx);
@@ -6225,11 +6372,12 @@ function sawtooth(ctx: Ctx, x: number, y: number, w: number, h: number, n: numbe
     ctx.fillStyle = 'rgba(14,12,10,0.6)';
     ctx.fillRect(x, y0 + bandH - 0.6, w, 0.6);
   }
+  if (trim) liveryTrim(ctx, x, y, w, h, trim);
   roofOutline(ctx, x, y, w, h);
 }
 
 /** A barrel vault along x (or y): lit on its north (or west) flank, its material ruled across. */
-function vault(ctx: Ctx, x: number, y: number, w: number, h: number, axis: 'x' | 'y', k: Tone, mat: RoofMat, shadow = 5) {
+function vault(ctx: Ctx, x: number, y: number, w: number, h: number, axis: 'x' | 'y', k: Tone, mat: RoofMat, shadow = 5, trim: string | null = null) {
   if (shadow > 0) eaveShadow(ctx, x, y, w, h, shadow, 2);
   const grad = axis === 'x' ? ctx.createLinearGradient(0, y, 0, y + h) : ctx.createLinearGradient(x, 0, x + w, 0);
   grad.addColorStop(0, mix(k.main, k.light, 0.1));
@@ -6244,6 +6392,7 @@ function vault(ctx: Ctx, x: number, y: number, w: number, h: number, axis: 'x' |
   ctx.clip();
   roofTexture(ctx, mat, x, y, x + w, y + h, axis === 'x' ? 'v' : 'h', k);
   ctx.restore();
+  if (trim) liveryTrim(ctx, x, y, w, h, trim, 1.5);
   ctx.strokeStyle = LB.outline;
   ctx.lineWidth = 0.9;
   rrect(ctx, x, y, w, h, 2);
@@ -6530,6 +6679,19 @@ function lauburuRoundel(ctx: Ctx, team: Team, x: number, y: number, r: number) {
   lauburu(ctx, x, y, r * 0.74, 0.3);
 }
 
+/**
+ * The lauburu laid across a roof plane: ink first for its keyline and shadow, then the stripe.
+ * Reserved, like the roundel, to the HQ and Battle Command.
+ */
+function roofLauburu(ctx: Ctx, team: Team, x: number, y: number, r: number) {
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  lauburu(ctx, x + 0.8, y + 1, r + 0.4, 0.3);
+  ctx.fillStyle = LB.ink;
+  lauburu(ctx, x, y, r + 1.1, 0.3);
+  ctx.fillStyle = team.stripe;
+  lauburu(ctx, x, y, r, 0.3);
+}
+
 /** A band of the stripe colour across an entrance (the bow band), edged in ink. */
 function band(ctx: Ctx, team: Team, x: number, y: number, w: number, h: number) {
   ctx.fillStyle = LB.ink;
@@ -6686,8 +6848,8 @@ function drawHq(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L =
     ctx.fillStyle = 'rgba(30,26,20,0.35)';
     circle(ctx, 72, 76, 7);
     ctx.fill();
-    // The terracotta lean-to against the house's east wall, and the hórreo on its piers.
-    leanTo(ctx, 60, 9, 27, 28, 'e', BS.tile, 'tile', 3);
+    // The slate lean-to against the house's east wall.
+    leanTo(ctx, 60, 9, 27, 28, 'e', BS.slate, 'slate', 3);
     // The house.
     const rx = gable(ctx, 7, 6, 53, 62, 'y', 0.42, team, 'tile', team.stripe, 5);
     // The entrance band across the south gable, and the porch's stone threshold below it.
@@ -6698,8 +6860,9 @@ function drawHq(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L =
     ctx.fillRect(22, 71, 16, 0.7);
     // Dormers on the lit west slope, glowing while the yard has power.
     for (const dy of [14, 33, 50]) dormer(ctx, 7.6, dy, 9, 6.4, 'w', team, team.stripe, on);
-    lauburuRoundel(ctx, team, rx + 14.5, 28, 7.2);
-    roofBadge(ctx, team, rx + 14.5, 50, 3.4);
+    // The lauburu, large and confident across the east plane in the stripe colour.
+    roofLauburu(ctx, team, rx + 15.4, 30, 13);
+    roofBadge(ctx, team, rx + 15.4, 55, 3.4);
     chimney(ctx, rx + 3, 40, 5, BS.stone, 6);
     chimney(ctx, 70, 15, 4.4, BS.stone, 5);
     // The mast in the north-east corner, its stays to the ground.
@@ -6777,7 +6940,7 @@ function drawFactory(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose
     ctx.fillStyle = BS.iron.main;
     ctx.fillRect(6, 70, w - 12, 1.2);
     ctx.fillRect(6, h - 7, w - 12, 1.2);
-    sawtooth(ctx, 6, 6, w - 12, 56, 5, team, 5);
+    sawtooth(ctx, 6, 6, w - 12, 56, 5, team, 5, team.stripe);
     // Riveted gable fascias.
     for (const fx of [6, w - 8]) {
       ctx.fillStyle = BS.iron.main;
@@ -7664,7 +7827,7 @@ function drawUplink(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose,
     ctx.fillStyle = BS.stone.main;
     circle(ctx, 17, 17, 10.5);
     ctx.fill();
-    cone(ctx, 17, 17, 9.6, BS.tile, 16, null);
+    cone(ctx, 17, 17, 9.6, BS.slate, 16, null);
     ctx.fillStyle = LB.ink;
     circle(ctx, 17, 17, 1.4);
     ctx.fill();
@@ -7732,65 +7895,112 @@ function drawUplink(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose,
 }
 
 /**
- * The Helipad: a round stone platform like a town's plaza, its court surface ringed in the side's
- * colour with the H in the stripe, landing lights chasing round it, a windsock, and the fuel store.
+ * The Helipad: a frontón apron. The tall front wall (frontis) and the left wall in pale ashlar
+ * with the side's tin strip along the frontis, the court ruled in its cuadros, the landing ring in
+ * the side's colour with the H in the stripe, and a stone control hut under slate with the
+ * windsock and the fuel bottle.
  */
 function drawHelipad(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const on = !p.lowPower;
-  const cx = w / 2;
-  const cy = h / 2;
+  const cx = 32;
+  const cy = 32;
+  const pr = 16.5;
   if (L & ST) {
     plinth(ctx, 2, 2, w - 4, h - 4);
     yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
-    ctx.fillStyle = BS.stone.light;
-    circle(ctx, cx, cy, 27);
-    ctx.fill();
-    if (lod(ctx) >= 1.25) {
-      ctx.strokeStyle = BS.joint;
-      ctx.lineWidth = 0.35;
-      ctx.beginPath();
-      for (let i = 0; i < 28; i++) {
-        const a = (i / 28) * TAU;
-        ctx.moveTo(cx + Math.cos(a) * 24.6, cy + Math.sin(a) * 24.6);
-        ctx.lineTo(cx + Math.cos(a) * 27, cy + Math.sin(a) * 27);
+    // The court.
+    ctx.fillStyle = BS.court.main;
+    ctx.fillRect(10, 10, w - 14.6, h - 14.6);
+    cuadros(ctx, 11, h - 8.6, w - 6, h - 5.4, 4, true, 'rgba(240,232,212,0.75)');
+    // The frontis along the north and the left wall along the west: pale ashlar, sun on top.
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fillRect(10, 10, 44, 3);
+    ctx.fillRect(10, 10, 3, 44);
+    for (const [x, y, ww, hh] of [
+      [5, 5, 50, 5],
+      [5, 10, 5, 45],
+    ]) {
+      ctx.fillStyle = BS.stone.light;
+      ctx.fillRect(x, y, ww, hh);
+      if (lod(ctx) >= 1.25) {
+        ctx.strokeStyle = BS.joint;
+        ctx.lineWidth = 0.35;
+        ctx.beginPath();
+        const along = ww > hh;
+        for (let i = 3.6; i < (along ? ww : hh); i += 3.6) {
+          if (along) {
+            ctx.moveTo(x + i, y);
+            ctx.lineTo(x + i, y + hh);
+          } else {
+            ctx.moveTo(x, y + i);
+            ctx.lineTo(x + ww, y + i);
+          }
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
     }
+    ctx.fillStyle = BS.quoin;
+    ctx.fillRect(5, 5, 5, 5);
+    ctx.fillRect(52, 5, 3, 5);
+    ctx.fillRect(5, 52, 5, 3);
     ctx.strokeStyle = LB.outline;
     ctx.lineWidth = 0.7;
-    circle(ctx, cx, cy, 27);
+    ctx.beginPath();
+    ctx.moveTo(55, 5);
+    ctx.lineTo(5, 5);
+    ctx.lineTo(5, 55);
+    ctx.lineTo(10, 55);
+    ctx.lineTo(10, 10);
+    ctx.lineTo(55, 10);
+    ctx.closePath();
     ctx.stroke();
-    ctx.fillStyle = BS.court.main;
-    circle(ctx, cx, cy, 24.6);
+    // The tin strip in the side's colour along the foot of the frontis.
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(10, 8.2, 45, 2.2);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(10, 8.6, 45, 1.5);
+    // The landing ring and the H.
+    ctx.fillStyle = mix(BS.court.main, BS.court.dark, 0.35);
+    circle(ctx, cx, cy, pr + 2);
     ctx.fill();
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 4.2;
+    circle(ctx, cx, cy, pr - 1);
+    ctx.stroke();
     ctx.strokeStyle = team.main;
-    ctx.lineWidth = 3;
-    circle(ctx, cx, cy, 21.6);
+    ctx.lineWidth = 3.2;
     ctx.stroke();
     ctx.strokeStyle = team.stripe;
     ctx.lineWidth = 0.6;
-    circle(ctx, cx, cy, 19.6);
+    circle(ctx, cx, cy, pr - 3.6);
     ctx.stroke();
-    // The H, in the stripe, edged in ink.
     for (const [x, y, ww, hh] of [
-      [cx - 8, cy - 9, 3.6, 18],
-      [cx + 4.4, cy - 9, 3.6, 18],
-      [cx - 5, cy - 1.8, 10, 3.6],
+      [cx - 6.6, cy - 7.5, 3.2, 15],
+      [cx + 3.4, cy - 7.5, 3.2, 15],
+      [cx - 3.4, cy - 1.5, 6.8, 3],
     ]) {
       ctx.fillStyle = LB.ink;
-      ctx.fillRect(x - 0.4, y - 0.4, ww + 0.8, hh + 0.8);
+      ctx.fillRect(x - 0.45, y - 0.45, ww + 0.9, hh + 0.9);
     }
     ctx.fillStyle = team.stripe;
-    ctx.fillRect(cx - 8, cy - 9, 3.6, 18);
-    ctx.fillRect(cx + 4.4, cy - 9, 3.6, 18);
-    ctx.fillRect(cx - 5, cy - 1.8, 10, 3.6);
-    // The fuel store in the corner.
-    leanTo(ctx, 4.6, 4.6, 12, 8, 's', team, 'seam', 2.5);
+    ctx.fillRect(cx - 6.6, cy - 7.5, 3.2, 15);
+    ctx.fillRect(cx + 3.4, cy - 7.5, 3.2, 15);
+    ctx.fillRect(cx - 3.4, cy - 1.5, 6.8, 3);
+    // The control hut in the south-east corner: stone walls under a slate hip.
+    eaveShadow(ctx, 46, 46, 13, 13, 3.5);
+    ctx.fillStyle = BS.stone.main;
+    ctx.fillRect(46, 46, 13, 13);
+    hip(ctx, 46.6, 46.6, 11.8, 11.8, BS.slate, 'slate', null, 0);
+    ctx.fillStyle = BS.quoin;
+    ctx.fillRect(46, 46, 1.8, 1.8);
     ctx.fillStyle = LB.butano;
-    circle(ctx, 19, 7.4, 1.6);
+    circle(ctx, 43, 57, 1.7);
     ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
     ctx.fillStyle = LB.ink;
-    circle(ctx, w - 7, h - 6, 1);
+    circle(ctx, 58, 13, 1);
     ctx.fill();
   }
   if (L & LV) {
@@ -7798,14 +8008,16 @@ function drawHelipad(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose
       const a = (k / 8) * TAU;
       const lit = on && Math.floor(frac(p.t * 0.9) * 8) === k;
       ctx.fillStyle = lit ? '#ffe27a' : on ? 'rgba(255,226,122,0.45)' : 'rgba(80,70,40,0.6)';
-      circle(ctx, cx + Math.cos(a) * 25.8, cy + Math.sin(a) * 25.8, lit ? 1.8 : 1.1);
+      circle(ctx, cx + Math.cos(a) * (pr + 1), cy + Math.sin(a) * (pr + 1), lit ? 1.7 : 1);
       ctx.fill();
     }
-    // The windsock, swinging a little on its pole.
+    // The hut's window, lit while there is power.
+    ctx.fillStyle = on ? 'rgba(255,214,140,0.85)' : 'rgba(40,44,46,0.9)';
+    ctx.fillRect(49, 58.2, 4, 1);
     const sway = Math.sin(p.t * 1.3) * 0.35;
     ctx.save();
-    ctx.translate(w - 7, h - 6);
-    ctx.rotate(Math.PI * 1.15 + sway);
+    ctx.translate(58, 13);
+    ctx.rotate(Math.PI * 0.62 + sway);
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ctx.fillRect(1, 1.5, 8, 2.4);
     ctx.fillStyle = LB.butano;
@@ -7820,7 +8032,7 @@ function drawHelipad(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose
     ctx.fillRect(2.8, -1.3, 1.5, 2.6);
     ctx.fillRect(5.8, -1, 1.2, 2);
     ctx.restore();
-    lamp(ctx, w - 7, 7, on, '#7dff8a', p.t, 2);
+    lamp(ctx, 52.5, 52.5, on, '#7dff8a', p.t, 2);
   }
 }
 
@@ -7836,7 +8048,7 @@ function drawResearchLab(ctx: Ctx, w: number, h: number, team: Team, p: Building
   if (L & ST) {
     plinth(ctx, 2, 2, w - 4, h - 4);
     yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
-    const ry = gable(ctx, 5, h - 27, w - 10, 20, 'x', 0.5, BS.tile, 'tile', team.stripe, 4);
+    const ry = gable(ctx, 5, h - 27, w - 10, 20, 'x', 0.5, BS.slate, 'slate', null, 4);
     for (let i = 0; i < 5; i++) skylight(ctx, 9 + i * 10, ry + 3, 4, 3, on);
     band(ctx, team, 5.4, h - 8.2, w - 10.8, 1.3);
     // The dome on its drum.
@@ -8021,76 +8233,122 @@ function drawFlakCannon(ctx: Ctx, w: number, h: number, team: Team, p: BuildingP
 // Strike Command and the Naval Yard.
 
 /**
- * The Strike Command: a missile silo set in a collar of harbour masonry, its heavy doors sliding
- * apart as the missile finishes charging (pose.open) and standing open while it is ready; at a
- * launch the pit blazes (pose.launch) and the doors close behind it. A hardened control house in
- * the side's colour, and the charge gauge (pose.ready) in its own blockhouse.
+ * The Strike Command: a ferrería's forge yard round a missile silo. The silo is set in a collar of
+ * ashlar voussoirs, its heavy doors sliding apart as the missile finishes charging (pose.open) and
+ * standing open while it is ready; at a launch the pit blazes (pose.launch) and the doors close
+ * behind it. The forge hall under the side's colour carries its square stone chimney, the charge
+ * gauge (pose.ready) sits in a stone blockhouse, and the mill race that drove the hammers runs
+ * along the yard's foot.
  */
 function drawStrikeCommand(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const on = !p.lowPower;
   const ready = clamp01(p.ready, 0);
   const open = clamp01(p.open, 0);
   const launch = p.launch;
-  const sx = 38;
-  const sy = 48;
-  const R = 24;
+  const sx = 36;
+  const sy = 49;
+  const R = 21;
+  const C = R + 7;
   if (L & ST) {
     plinth(ctx, 2, 2, w - 4, h - 4);
-    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
-    scorch(ctx, sx + 2, sy + 2, 36, 0.3);
-    // Fuel and power lines from the control house.
-    ctx.fillStyle = BS.iron.main;
-    ctx.fillRect(sx + R + 2, 28.6, 68 - sx - R - 2, 2.8);
-    ctx.fillRect(sx + R - 1, 64.6, 70 - sx - R + 1, 2.8);
-    // The collar: dressed stone round the pit, its courses radiating, the signal ring.
-    roundShadow(ctx, sx, sy, R + 5, 3);
-    ctx.fillStyle = BS.stone.main;
-    circle(ctx, sx, sy, R + 5);
-    ctx.fill();
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    // The mill race along the foot, between its copings.
     ctx.fillStyle = BS.stone.light;
-    ctx.beginPath();
-    ctx.arc(sx, sy, R + 5, Math.PI * 0.75, Math.PI * 1.75);
-    ctx.arc(sx, sy, R + 2.6, Math.PI * 1.75, Math.PI * 0.75, true);
+    ctx.fillRect(4.6, 83.4, w - 9.2, 1.6);
+    ctx.fillStyle = BS.water;
+    ctx.fillRect(4.6, 85, w - 9.2, 5);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(4.6, 85, w - 9.2, 1);
+    // The charcoal store along the north, under slate, and its heap.
+    leanTo(ctx, 6, 5, 24, 11, 's', BS.slate, 'slate', 2.5);
+    ctx.fillStyle = '#2a2622';
+    circle(ctx, 40, 11, 4.4);
     ctx.fill();
-    if (lod(ctx) >= 1.25) {
-      ctx.strokeStyle = BS.joint;
-      ctx.lineWidth = 0.35;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    circle(ctx, 39, 9.8, 2);
+    ctx.fill();
+    scorch(ctx, sx + 2, sy + 2, 34, 0.25);
+    // Fuel and power lines from the forge hall to the collar.
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(sx + C - 2, 30.6, 68 - sx - C + 2, 2.6);
+    ctx.fillRect(sx + C - 4, 66.6, 70 - sx - C + 4, 2.6);
+    // The collar: voussoirs of dressed stone round the pit, alternately pale and dark, keyed.
+    roundShadow(ctx, sx, sy, C, 3);
+    const n = 22;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * TAU;
+      const a1 = ((i + 1) / n) * TAU;
+      const lit = Math.cos((a0 + a1) / 2 + Math.PI * 0.75);
+      ctx.fillStyle = mix(i % 2 ? BS.stone.main : BS.quoin, lit > 0 ? BS.stone.light : BS.stone.dark, Math.abs(lit) * 0.35);
       ctx.beginPath();
-      for (let i = 0; i < 36; i++) {
-        const a = (i / 36) * TAU;
-        ctx.moveTo(sx + Math.cos(a) * (R + 2.6), sy + Math.sin(a) * (R + 2.6));
-        ctx.lineTo(sx + Math.cos(a) * (R + 5), sy + Math.sin(a) * (R + 5));
-      }
-      ctx.stroke();
+      ctx.arc(sx, sy, C, a0, a1);
+      ctx.arc(sx, sy, R + 2.4, a1, a0, true);
+      ctx.closePath();
+      ctx.fill();
     }
+    ctx.strokeStyle = BS.joint;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU;
+      ctx.moveTo(sx + Math.cos(a) * (R + 2.4), sy + Math.sin(a) * (R + 2.4));
+      ctx.lineTo(sx + Math.cos(a) * C, sy + Math.sin(a) * C);
+    }
+    ctx.stroke();
     ctx.strokeStyle = LB.outline;
     ctx.lineWidth = 0.9;
-    circle(ctx, sx, sy, R + 5);
+    circle(ctx, sx, sy, C);
     ctx.stroke();
+    // The ring in the side's colour, inside the voussoirs, and the dark rim of the pit.
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 2.6;
+    circle(ctx, sx, sy, R + 1.3);
+    ctx.stroke();
+    ctx.strokeStyle = team.main;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    // The forge hall: a tiled gable in the side's colour, its stone chimney, the door's band.
+    const rx = gable(ctx, 66, 5, 26, 50, 'y', 0.42, team, 'tile', team.stripe, 5);
+    roofBadge(ctx, team, rx + 8, 42, 3.4);
+    band(ctx, team, 66.4, 52.4, 25.2, 1.4);
+    // The gauge blockhouse: dressed stone, its dark well.
+    eaveShadow(ctx, 68, 59, 22, 22, 4);
+    facet(ctx, box(68, 59, 22, 22), 0, 2.2, BS.stone);
+    ctx.fillStyle = BS.quoin;
+    for (const [qx, qy] of [
+      [68, 59],
+      [87.6, 59],
+      [68, 78.6],
+      [87.6, 78.6],
+    ])
+      ctx.fillRect(qx, qy, 2.4, 2.4);
     ctx.fillStyle = LB.ink;
-    circle(ctx, sx, sy, R + 2.6);
-    ctx.fill();
-    for (let k = 0; k < 24; k++) {
-      const a0 = (k / 24) * TAU;
-      if (k % 2) continue;
-      ctx.strokeStyle = LB.signal;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(sx, sy, R + 1.4, a0, a0 + TAU / 24);
-      ctx.stroke();
-    }
-    // The control house.
-    hip(ctx, 66, 7, 25, 38, team, 'sheet', team.stripe, 5);
-    for (let i = 0; i < 3; i++) skylight(ctx, 70.5 + i * 6, 11.4, 3.6, 2.4, on);
-    roofBadge(ctx, team, 78.5, 33, 3.6);
-    // The gauge blockhouse: a flat iron roof, the gauge's dark well.
-    eaveShadow(ctx, 69, 51, 20, 38, 4);
-    facet(ctx, box(69, 51, 20, 38), 0, 1.4, BS.iron);
-    ctx.fillStyle = LB.ink;
-    ctx.fillRect(74, 55, 10, 30);
-    band(ctx, team, 69.4, 87, 19.2, 1.4);
+    ctx.fillRect(73, 62, 12, 16.4);
+    chimney(ctx, 69, 9, 6, BS.stone, 8);
+    // An anvil and the hammer's block by the hall door.
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(59.6, 60.6, 6, 3);
+    ctx.fillStyle = BS.iron.main;
+    ctx.fillRect(58.6, 59.4, 6, 2.6);
+    ctx.fillStyle = BS.timber.main;
+    ctx.fillRect(59.6, 62, 4, 2.6);
   }
   if (L & LV) {
+    // The race's ripples.
+    ctx.strokeStyle = 'rgba(200,232,246,0.5)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const x = 6 + frac(p.t * 0.25 + i / 6) * (w - 14);
+      ctx.moveTo(x, 87.6);
+      ctx.lineTo(x + 4, 87.6);
+    }
+    ctx.stroke();
+    // The forge: its chimney mouth glowing and smoking while there is power.
+    const glow = on ? 0.6 + 0.4 * Math.sin(p.t * 7) * Math.sin(p.t * 2.3) : 0;
+    ctx.fillStyle = on ? `rgba(255,${Math.round(110 + 70 * glow)},40,${0.6 + 0.35 * glow})` : '#2a2420';
+    ctx.fillRect(70.4, 10.4, 3.2, 3.2);
+    puffs(ctx, 72, 9, p.t, on ? 0.55 : 0.15);
     // The pit: dark, the missile's nose cone and fins seen from above, the gantries.
     ctx.save();
     circle(ctx, sx, sy, R);
@@ -8156,15 +8414,14 @@ function drawStrikeCommand(ctx: Ctx, w: number, h: number, team: Team, p: Buildi
       ctx.fillStyle = g;
       ctx.fillRect(x0, sy - R, R, R * 2);
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      for (let k = 1; k < 4; k++) ctx.fillRect(x0 + 2, sy - R + k * 12, R - 4, 1.2);
+      for (let k = 1; k < 4; k++) ctx.fillRect(x0 + 2, sy - R + k * 10.5, R - 4, 1.2);
       ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      for (let k = 1; k < 4; k++) ctx.fillRect(x0 + 2, sy - R + k * 12 - 0.6, R - 4, 0.6);
-      // The meeting edge ruled in the signal colour; a panel of the side's colour on each leaf.
+      for (let k = 1; k < 4; k++) ctx.fillRect(x0 + 2, sy - R + k * 10.5 - 0.6, R - 4, 0.6);
       const edge = side < 0 ? x0 + R - 3.4 : x0;
       ctx.fillStyle = LB.ink;
       ctx.fillRect(edge, sy - R, 3.4, R * 2);
       ctx.fillStyle = LB.signal;
-      for (let k = 0; k < 12; k += 2) ctx.fillRect(edge, sy - R + k * 4, 3.4, 4);
+      for (let k = 0; k < 11; k += 2) ctx.fillRect(edge, sy - R + k * 4, 3.4, 4);
       ctx.fillStyle = team.main;
       ctx.fillRect(side < 0 ? x0 + 5 : x0 + R - 10, sy - 4, 5, 8);
       ctx.strokeStyle = LB.outline;
@@ -8172,21 +8429,22 @@ function drawStrikeCommand(ctx: Ctx, w: number, h: number, team: Team, p: Buildi
       ctx.strokeRect(x0 + 0.4, sy - R + 0.4, R - 0.8, R * 2 - 0.8);
     }
     ctx.restore();
+    // Lamps set in the voussoirs, chasing while the missile stands ready.
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * TAU + Math.PI / 8;
       const lit = on && ready >= 1 && Math.floor(frac(p.t * 1.2) * 8) === k;
       ctx.fillStyle = lit ? '#ff5a3a' : on && ready >= 1 ? 'rgba(255,90,58,0.5)' : 'rgba(90,50,40,0.75)';
-      circle(ctx, sx + Math.cos(a) * (R + 3.8), sy + Math.sin(a) * (R + 3.8), lit ? 1.9 : 1.2);
+      circle(ctx, sx + Math.cos(a) * (R + 4.8), sy + Math.sin(a) * (R + 4.8), lit ? 1.9 : 1.2);
       ctx.fill();
     }
     if (launch !== undefined && launch < 6) puffs(ctx, sx, sy - 6, p.t, 1 - launch / 6, '200,196,190');
-    lamp(ctx, 86, 9, on, '#ff4a3a', p.t, ready >= 1 ? 12 : 3, true);
+    lamp(ctx, 88, 9, on, '#ff4a3a', p.t, ready >= 1 ? 12 : 3, true);
     const cells = 8;
     for (let i = 0; i < cells; i++) {
       const lit = on && ready >= (i + 1) / cells - 1e-6;
       const full = ready >= 1;
       ctx.fillStyle = !lit ? '#353b39' : full ? `rgba(255,${90 + 60 * Math.sin(p.t * 6)},70,1)` : i < 3 ? '#e8c440' : '#7dff8a';
-      ctx.fillRect(75.5, 81 - i * 3.6, 7, 2.6);
+      ctx.fillRect(74.5, 75.6 - i * 1.95, 9, 1.4);
     }
   }
 }
@@ -8311,7 +8569,7 @@ function drawProtoWorks(ctx: Ctx, w: number, h: number, team: Team, p: BuildingP
     ctx.fillStyle = BS.iron.dark;
     ctx.fillRect(6, 7, w - 12, 1.6);
     rails(ctx, 48, 70, 48, h - 3, 6);
-    vault(ctx, 7, 13, w - 14, 56, 'x', team, 'sheet', 6);
+    vault(ctx, 7, 13, w - 14, 56, 'x', team, 'sheet', 6, team.stripe);
     // Arched ribs across the vault.
     ctx.strokeStyle = mix(team.main, team.dark, 0.55);
     ctx.lineWidth = 0.9;
@@ -8396,7 +8654,7 @@ function drawBattleCommand(ctx: Ctx, w: number, h: number, team: Team, p: Buildi
     ctx.strokeStyle = LB.outline;
     ctx.lineWidth = 0.8;
     ctx.strokeRect(tx - 2, ty - 2, 34, 22);
-    lauburuRoundel(ctx, team, w / 2, 56, 6.6);
+    roofLauburu(ctx, team, w / 2, 53, 9.5);
     band(ctx, team, 8.4, 64.4, w - 16.8, 1.3);
     roofBadge(ctx, team, 18, 22, 3.6);
     // Mast feet, the dish's pier, and the oak.
@@ -8459,116 +8717,349 @@ function drawBattleCommand(ctx: Ctx, w: number, h: number, team: Team, p: Buildi
 }
 
 /**
- * The Reactor Complex: a containment dome in the side's colour on a stone drum, its ports glowing,
- * and two cooling towers of dressed stone venting steam.
+ * The Reactor Complex: a blast furnace and its cooling pond, after Altos Hornos de Bizkaia. The
+ * furnace is a drum of dressed stone hooped in iron under a conical cap in the side's colour, its
+ * tuyeres glowing round the cap while powered; three hot-blast stoves with caps ringed in the
+ * side's colour feed it along the bustle main; a stone cooling tower stands in the pond venting
+ * steam, and a skip runs up the incline from the ore bunkers.
  */
 function drawReactor(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const on = !p.lowPower;
-  const towers: [number, number][] = [
-    [w * 0.27, h * 0.3],
-    [w * 0.27, h * 0.72],
+  const fx = 70;
+  const fy = 43;
+  const tx = 27;
+  const ty = 72;
+  const stoves = [14, 30, 46];
+  const ramp: [Pt, Pt] = [
+    [84, 79],
+    [80, 62],
   ];
-  const dx = w * 0.66;
-  const dy = h * 0.5;
   if (L & ST) {
     plinth(ctx, 2, 2, w - 4, h - 4);
     yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
-    // Pipework from the towers to the drum.
-    ctx.fillStyle = BS.iron.main;
-    ctx.fillRect(towers[0][0], towers[0][1] - 1.4, dx - towers[0][0], 2.8);
-    ctx.fillRect(towers[1][0], towers[1][1] - 1.4, dx - towers[1][0], 2.8);
-    for (const [cx, cy] of towers) {
-      roundShadow(ctx, cx, cy, 12, 8);
-      const g = ctx.createRadialGradient(cx - 5, cy - 5, 1, cx, cy, 12);
-      g.addColorStop(0, BS.stone.light);
-      g.addColorStop(1, BS.stone.dark);
-      ctx.fillStyle = g;
-      circle(ctx, cx, cy, 12);
-      ctx.fill();
-      if (lod(ctx) >= 1.25) {
-        ctx.strokeStyle = BS.joint;
-        ctx.lineWidth = 0.35;
-        circle(ctx, cx, cy, 10);
-        ctx.stroke();
-      }
-      ctx.strokeStyle = LB.outline;
-      ctx.lineWidth = 0.9;
-      circle(ctx, cx, cy, 12);
-      ctx.stroke();
-      ctx.fillStyle = LB.ink;
-      circle(ctx, cx, cy, 7.6);
-      ctx.fill();
-    }
-    roundShadow(ctx, dx, dy, 23, 7);
-    ctx.fillStyle = BS.stone.main;
-    circle(ctx, dx, dy, 23);
+    // The pond and its coping.
+    ctx.fillStyle = BS.stone.light;
+    rrect(ctx, 5, 52, 46, 39, 6);
     ctx.fill();
     ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    const wg = ctx.createLinearGradient(7, 54, 49, 89);
+    wg.addColorStop(0, BS.water);
+    wg.addColorStop(1, mix(BS.water, '#0f2430', 0.45));
+    ctx.fillStyle = wg;
+    rrect(ctx, 7.4, 54.4, 41.2, 34.2, 4.5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(8, 54.4, 40, 1.4);
+    // The cooling tower, standing in the pond.
+    ctx.fillStyle = 'rgba(8,24,32,0.45)';
+    circle(ctx, tx + 5, ty + 5, 13);
+    ctx.fill();
+    const g = ctx.createRadialGradient(tx - 5, ty - 5, 1, tx, ty, 13);
+    g.addColorStop(0, BS.stone.light);
+    g.addColorStop(1, BS.stone.dark);
+    ctx.fillStyle = g;
+    circle(ctx, tx, ty, 13);
+    ctx.fill();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.35;
+      for (const rr of [10.6, 12]) {
+        circle(ctx, tx, ty, rr);
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    circle(ctx, tx, ty, 13);
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    circle(ctx, tx, ty, 8.6);
+    ctx.fill();
+    // The bustle main from the stoves to the furnace.
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(14, 29);
+    ctx.lineTo(fx + 1, 29);
+    ctx.stroke();
+    ctx.strokeStyle = BS.iron.main;
+    ctx.beginPath();
+    ctx.moveTo(14, 27);
+    ctx.lineTo(fx - 1, 27);
+    for (const sx of stoves) {
+      ctx.moveTo(sx, 20);
+      ctx.lineTo(sx, 27);
+    }
+    ctx.stroke();
+    // The stoves: stone cylinders under iron domes, ringed in the side's colour.
+    for (const sx of stoves) {
+      roundShadow(ctx, sx, 15, 7.4, 7);
+      const sg = ctx.createRadialGradient(sx - 3, 12, 0.5, sx, 15, 7.4);
+      sg.addColorStop(0, BS.stone.light);
+      sg.addColorStop(1, BS.stone.dark);
+      ctx.fillStyle = sg;
+      circle(ctx, sx, 15, 7.4);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      ctx.strokeStyle = LB.ink;
+      ctx.lineWidth = 2.2;
+      circle(ctx, sx, 15, 5.8);
+      ctx.stroke();
+      ctx.strokeStyle = team.main;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      dome(ctx, sx, 15, 4.6, BS.iron, 6);
+    }
+    // The ore bunkers, the incline's rails.
+    eaveShadow(ctx, 74, 80, 18, 10, 2);
+    ctx.fillStyle = BS.iron.dark;
+    ctx.fillRect(74, 80, 18, 10);
+    ctx.fillStyle = '#6b4a36';
+    ctx.fillRect(75.5, 81.5, 7, 7);
+    ctx.fillStyle = '#4a4440';
+    ctx.fillRect(84, 81.5, 6.5, 7);
+    ctx.strokeStyle = BS.iron.main;
     ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (const o of [-2, 2]) {
+      ctx.moveTo(ramp[0][0] + o, ramp[0][1]);
+      ctx.lineTo(ramp[1][0] + o, ramp[1][1]);
+    }
     ctx.stroke();
-    dome(ctx, dx, dy, 20, team, 12);
-    ctx.strokeStyle = LB.ink;
-    ctx.lineWidth = 2.6;
-    circle(ctx, dx, dy, 15.4);
+    // The furnace: an ashlar drum hooped in iron.
+    roundShadow(ctx, fx, fy, 21, 10);
+    const fg = ctx.createRadialGradient(fx - 8, fy - 8, 2, fx, fy, 21);
+    fg.addColorStop(0, BS.stone.light);
+    fg.addColorStop(0.7, BS.stone.main);
+    fg.addColorStop(1, BS.stone.dark);
+    ctx.fillStyle = fg;
+    circle(ctx, fx, fy, 21);
+    ctx.fill();
+    if (lod(ctx) >= 1.25) {
+      ctx.strokeStyle = BS.joint;
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * TAU + (i % 2) * 0.06;
+        ctx.moveTo(fx + Math.cos(a) * 17, fy + Math.sin(a) * 17);
+        ctx.lineTo(fx + Math.cos(a) * 21, fy + Math.sin(a) * 21);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 1.1;
+    circle(ctx, fx, fy, 19.4);
     ctx.stroke();
-    ctx.strokeStyle = LB.signal;
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    circle(ctx, fx, fy, 21);
     ctx.stroke();
-    insignia(ctx, team, dx, dy, 3);
+    // Its cap in the side's colour, framed in the stripe.
+    ctx.fillStyle = LB.ink;
+    circle(ctx, fx, fy, 16.4);
+    ctx.fill();
+    cone(ctx, fx, fy, 15.4, team, 12, LB.ink, false);
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.8;
+    circle(ctx, fx, fy, 14.6);
+    ctx.stroke();
+    roofBadge(ctx, team, fx - 6, fy - 5, 3);
   }
   if (L & LV) {
-    for (const [cx, cy] of towers)
-      for (let i = 0; i < 3; i++) {
-        const k = frac(p.t * 0.35 + i / 3 + cx * 0.01);
-        ctx.fillStyle = `rgba(235,238,240,${(on ? 0.45 : 0.15) * (1 - k)})`;
-        circle(ctx, cx + k * 5, cy - k * 11, 4.5 + k * 6);
-        ctx.fill();
-      }
-    ctx.fillStyle = on ? `rgba(125,255,154,${0.6 + 0.3 * Math.sin(p.t * 3)})` : '#3a4246';
+    // Steam from the tower.
+    for (let i = 0; i < 4; i++) {
+      const k = frac(p.t * 0.32 + i / 4);
+      ctx.fillStyle = `rgba(235,238,240,${(on ? 0.5 : 0.16) * (1 - k)})`;
+      circle(ctx, tx + k * 7, ty - k * 14, 5 + k * 7);
+      ctx.fill();
+    }
+    // The tuyeres round the cap.
+    ctx.fillStyle = on ? `rgba(125,255,154,${0.65 + 0.3 * Math.sin(p.t * 3)})` : '#3a4246';
     ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU;
-      ctx.moveTo(dx + Math.cos(a) * 11 + 1.5, dy + Math.sin(a) * 11);
-      ctx.arc(dx + Math.cos(a) * 11, dy + Math.sin(a) * 11, 1.5, 0, TAU);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU;
+      const px = fx + Math.cos(a) * 17.8;
+      const py = fy + Math.sin(a) * 17.8;
+      ctx.moveTo(px + 1.3, py);
+      ctx.arc(px, py, 1.3, 0, TAU);
     }
     ctx.fill();
     if (on) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      alpha(ctx, 0.22 + 0.1 * Math.sin(p.t * 3));
+      alpha(ctx, 0.16 + 0.08 * Math.sin(p.t * 3));
       ctx.fillStyle = '#7dff9a';
-      circle(ctx, dx, dy, 13);
+      circle(ctx, fx, fy, 20);
       ctx.fill();
       ctx.restore();
       alpha(ctx, 1);
     }
-    lamp(ctx, w - 10, 10, on, '#7dff9a', p.t, 3);
-    lamp(ctx, w - 10, h - 10, on, '#ffb43a', p.t, 2, true);
+    // The skip, running up the incline and back.
+    const k = on ? 0.5 - 0.5 * Math.cos(p.t * 0.9) : 0;
+    const kx = ramp[0][0] + (ramp[1][0] - ramp[0][0]) * k;
+    const ky = ramp[0][1] + (ramp[1][1] - ramp[0][1]) * k;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(kx - 2, ky - 1.4, 5.6, 4.4);
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(kx - 2.8, ky - 2.2, 5.6, 4.4);
+    ctx.fillStyle = '#5a4030';
+    ctx.fillRect(kx - 1.8, ky - 1.2, 3.6, 2.4);
+    lamp(ctx, w - 8, 8, on, '#7dff9a', p.t, 3);
+    lamp(ctx, 56, h - 9, on, '#ffb43a', p.t, 2, true);
   }
 }
 
 /**
- * The Fortress: a bastion of the Hondarribia walls, an octagon of dressed stone sloped on every
- * face with the side's colour on its four cardinal merlons, carrying the great gun.
+ * The Fortress: a bastion of the Hondarribia walls. Its talus falls on every face in courses of
+ * dressed ashlar, each face lit by the way it slopes, quoins up every arris, the cordon (the
+ * rounded string course) round its top, a parapet with embrasures, and a garita (sentry box) on
+ * each corner under a cap in the side's colour. The great gun turns on its race in the middle.
  */
 function drawFortress(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const cx = w / 2;
   const cy = h / 2;
   if (L & ST) {
-    emplacement(ctx, cx, cy, 30);
-    // Merlons in the side's colour on the four long faces, and a walkway of flags round the race.
-    for (let i = 0; i < 8; i += 2) {
-      const a = (i / 8) * TAU;
-      ctx.save();
-      ctx.translate(cx + Math.cos(a) * 24, cy + Math.sin(a) * 24);
-      ctx.rotate(a);
-      ctx.fillStyle = LB.ink;
-      ctx.fillRect(-2.6, -5.6, 5.2, 11.2);
-      ctx.fillStyle = team.main;
-      ctx.fillRect(-2.2, -5.2, 4.4, 10.4);
-      ctx.fillStyle = team.stripe;
-      ctx.fillRect(-2.2, -0.4, 4.4, 0.8);
-      ctx.restore();
+    const ring = (d: number): Pt[] => {
+      const a = 1.5 + d;
+      const b = w - 1.5 - d;
+      const c = 11 - d * 0.42;
+      return [
+        [a + c, a],
+        [b - c, a],
+        [b, a + c],
+        [b, b - c],
+        [b - c, b],
+        [a + c, b],
+        [a, b - c],
+        [a, a + c],
+      ];
+    };
+    const outer = ring(0);
+    const top = ring(6);
+    const terrace = ring(9.5);
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    poly(ctx, outer.map(([x, y]) => [x + 3.5, y + 4.5] as Pt));
+    ctx.fill();
+    const fine = lod(ctx) >= 1.25;
+    for (let i = 0; i < 8; i++) {
+      const A = outer[i];
+      const B = outer[(i + 1) % 8];
+      const C = top[(i + 1) % 8];
+      const D = top[i];
+      const ex = B[0] - A[0];
+      const ey = B[1] - A[1];
+      const len = Math.hypot(ex, ey);
+      const ux = ex / len;
+      const uy = ey / len;
+      // Outward normal: the edge turned a quarter clockwise in screen space.
+      const nx = uy;
+      const ny = -ux;
+      ctx.fillStyle = roofTone(BS.stone, nx, ny);
+      poly(ctx, [A, B, C, D]);
+      ctx.fill();
+      if (fine) {
+        ctx.save();
+        poly(ctx, [A, B, C, D]);
+        ctx.clip();
+        ctx.strokeStyle = BS.joint;
+        ctx.lineWidth = 0.35;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const d0 = k * 1.5;
+          ctx.moveTo(A[0] - nx * d0 - ux * 4, A[1] - ny * d0 - uy * 4);
+          ctx.lineTo(B[0] - nx * d0 + ux * 4, B[1] - ny * d0 + uy * 4);
+          for (let s = (k % 2) * 1.8; s < len + 4; s += 3.6) {
+            const px = A[0] + ux * s - nx * d0;
+            const py = A[1] + uy * s - ny * d0;
+            ctx.moveTo(px, py);
+            ctx.lineTo(px - nx * 1.5, py - ny * 1.5);
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    // Quoins up every arris.
+    ctx.lineCap = 'butt';
+    for (let i = 0; i < 8; i++) {
+      const [ax, ay] = outer[i];
+      const [bx, by] = top[i];
+      ctx.strokeStyle = BS.quoin;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      if (fine) {
+        ctx.strokeStyle = BS.joint;
+        ctx.lineWidth = 1.7;
+        ctx.setLineDash([0.5, 1.5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.9;
+    poly(ctx, outer);
+    ctx.stroke();
+    // The terrace, its parapet with embrasures, and the cordon below it.
+    ctx.fillStyle = BS.stone.light;
+    poly(ctx, top);
+    ctx.fill();
+    ctx.fillStyle = BS.flags.main;
+    poly(ctx, terrace);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(terrace[7][0], terrace[7][1]);
+    ctx.lineTo(terrace[0][0], terrace[0][1]);
+    ctx.lineTo(terrace[1][0], terrace[1][1]);
+    ctx.moveTo(terrace[6][0], terrace[6][1]);
+    ctx.lineTo(terrace[7][0], terrace[7][1]);
+    ctx.stroke();
+    ctx.fillStyle = LB.ink;
+    for (const [ex, ey, ew, eh] of [
+      [cx - 2, 7.5, 4, 3.5],
+      [cx - 2, h - 11, 4, 3.5],
+      [7.5, cy - 2, 3.5, 4],
+      [w - 11, cy - 2, 3.5, 4],
+    ])
+      ctx.fillRect(ex, ey, ew, eh);
+    ctx.strokeStyle = BS.quoin;
+    ctx.lineWidth = 1.3;
+    poly(ctx, top);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(30,24,16,0.55)';
+    ctx.lineWidth = 0.5;
+    poly(ctx, ring(6.9));
+    ctx.stroke();
+    // The race and the gun's ring.
+    ctx.fillStyle = LB.ink;
+    circle(ctx, cx, cy, 13.4);
+    ctx.fill();
+    ctx.strokeStyle = BS.iron.main;
+    ctx.lineWidth = 1;
+    circle(ctx, cx, cy, 12.4);
+    ctx.stroke();
+    // The garitas on the four corners, capped in the side's colour.
+    for (const i of [0, 2, 4, 6]) {
+      const [ax, ay] = top[i];
+      const [bx, by] = top[(i + 7) % 8];
+      const gx = (ax + bx) / 2;
+      const gy = (ay + by) / 2;
+      roundShadow(ctx, gx, gy, 4.4, 4);
+      ctx.fillStyle = BS.stone.main;
+      circle(ctx, gx, gy, 4.4);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+      cone(ctx, gx, gy, 3.6, team, 8, LB.ink, false);
     }
   }
   if (!(L & LV)) return;
@@ -8592,13 +9083,41 @@ function drawFortress(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPos
   sight(ctx, 2.4, -7.6, 3.4, 2);
   insignia(ctx, team, -5.6, 3.8, 2.6);
   ctx.restore();
-  lamp(ctx, w - 9, h - 9, !p.lowPower, '#ff4a3a', p.t, 4, true);
+  lamp(ctx, cx, h - 4.5, !p.lowPower, '#ff4a3a', p.t, 4, true);
 }
 
 // ---------------------------------------------------------------------------------------------
 // The Field Yard and the Command Academy.
 
-/** The Field Yard: an unfolded module under a small hip roof in the side's colour on outrigger feet, materials and a crane. */
+/** A flat container roof, ribbed: the Field Yard's modules. */
+function container(ctx: Ctx, x: number, y: number, w: number, h: number, k: Tone, trim: string | null) {
+  eaveShadow(ctx, x, y, w, h, 3);
+  const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
+  g.addColorStop(0, mix(k.main, k.light, 0.35));
+  g.addColorStop(1, mix(k.main, k.dark, 0.25));
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  if (lod(ctx) >= 1.25) ruled(ctx, x, y, x + w, y + h, 1.6, true, mix(k.main, k.dark, 0.5), 0.45, 1);
+  ctx.fillStyle = LB.ink;
+  for (const [cx, cy] of [
+    [x, y],
+    [x + w - 1.8, y],
+    [x, y + h - 1.8],
+    [x + w - 1.8, y + h - 1.8],
+  ])
+    ctx.fillRect(cx, cy, 1.8, 1.8);
+  if (trim) liveryTrim(ctx, x, y, w, h, trim);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(x, y, w, h);
+}
+
+
+/**
+ * The Field Yard: an open builder's yard. Flat ribbed modules (one in the side's colour, one in
+ * iron) set down on outrigger feet, timber and dressed stone stacked on the earth, the court-ruled
+ * loading edges, and the crane that slews while it builds.
+ */
 function drawFieldYard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const on = !p.lowPower;
   const work = !!p.working;
@@ -8612,31 +9131,32 @@ function drawFieldYard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPo
     ctx.fillRect(5, h - 7.4, w - 10, 2.4);
     cuadros(ctx, 6, 5.3, w - 6, 7.1, 2.6, true, LB.signal);
     cuadros(ctx, 6, h - 7.1, w - 6, h - 5.3, 2.6, true, LB.signal);
-    const feet: [number, number][] = [
-      [10, 12],
-      [w - 10, 12],
-      [10, h - 22],
-      [w - 10, h - 22],
-    ];
-    ctx.strokeStyle = BS.iron.dark;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    for (const [fx, fy] of feet) {
-      ctx.moveTo(fx, fy);
-      ctx.lineTo(w / 2 + (fx < w / 2 ? -10 : 10), 27 + (fy < 27 ? -6 : 6));
-    }
-    ctx.stroke();
+    // Outrigger feet.
     ctx.fillStyle = LB.ink;
-    for (const [fx, fy] of feet) ctx.fillRect(fx - 2.5, fy - 2.5, 5, 5);
-    hip(ctx, 14, 15, w - 28, 24, team, 'seam', team.stripe, 4);
-    roofBadge(ctx, team, w / 2, 27, 3);
-    // Stacked timber and stone.
+    for (const [fx, fy] of [
+      [7, 10],
+      [41, 10],
+      [7, 29],
+      [41, 29],
+    ])
+      ctx.fillRect(fx - 2, fy - 2, 4, 4);
+    container(ctx, 9, 11, 30, 17, team, team.stripe);
+    roofBadge(ctx, team, 17, 19.5, 3);
+    container(ctx, 43, 11, 14, 22, BS.iron, null);
+    // Stacked timber, dressed stone, a mortar box.
     ctx.fillStyle = BS.timber.light;
-    ctx.fillRect(8, h - 20, 10, 3);
-    ctx.fillRect(9, h - 23.4, 8, 3);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(8, h - 17, 10, 0.7);
-    crate(ctx, 21, h - 21, 5, BS.stone.light);
+    ctx.fillRect(8, 34, 16, 3);
+    ctx.fillRect(9, 37.4, 14, 3);
+    ctx.fillRect(8, 40.8, 16, 3);
+    ctx.fillStyle = 'rgba(30,20,12,0.45)';
+    ctx.fillRect(8, 37, 16, 0.5);
+    ctx.fillRect(8, 43.8, 16, 0.7);
+    for (let i = 0; i < 3; i++) crate(ctx, 8 + i * 6, h - 19, 5, i % 2 ? BS.stone.main : BS.stone.light);
+    ctx.fillStyle = '#bdb6a6';
+    ctx.fillRect(28, 37, 9, 6);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(28, 37, 9, 6);
     ctx.fillStyle = BS.iron.dark;
     circle(ctx, bx, by, 3.4);
     ctx.fill();
@@ -8647,28 +9167,28 @@ function drawFieldYard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPo
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(bx + 2, by + 3);
-    ctx.lineTo(bx + 2 + Math.cos(a) * 20, by + 3 + Math.sin(a) * 20);
+    ctx.lineTo(bx + 2 + Math.cos(a) * 22, by + 3 + Math.sin(a) * 22);
     ctx.stroke();
     ctx.strokeStyle = LB.signal;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(bx, by);
-    ctx.lineTo(bx + Math.cos(a) * 20, by + Math.sin(a) * 20);
+    ctx.lineTo(bx + Math.cos(a) * 22, by + Math.sin(a) * 22);
     ctx.stroke();
     ctx.fillStyle = team.main;
-    circle(ctx, bx, by, 2);
+    circle(ctx, bx, by, 2.2);
     ctx.fill();
     ctx.fillStyle = LB.ink;
-    circle(ctx, bx + Math.cos(a) * 20, by + Math.sin(a) * 20, 1.2);
+    circle(ctx, bx + Math.cos(a) * 22, by + Math.sin(a) * 22, 1.2);
     ctx.fill();
-    lamp(ctx, 12, 9, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
+    lamp(ctx, w - 9, 11, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
   }
 }
 
 /**
- * The Command Academy: a casa consistorial, the Basque town hall. A hip roof in the side's colour
- * with its belfry (the espadaña) on the ridge, the arcade (soportales) along its front, and the
- * plaza before it ruled as a frontón; the flag on its mast.
+ * The Command Academy: a casa consistorial in its U. A hip roof in the side's colour over the main
+ * range, two pavilions coming forward at its ends, the arcade (soportales) between them, the
+ * square stone tower with its bell over the middle, and the plaza ruled as a frontón below.
  */
 function drawAcademy(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const on = !p.lowPower;
@@ -8677,37 +9197,34 @@ function drawAcademy(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose
   if (L & ST) {
     plinth(ctx, 2, 2, w - 4, h - 4);
     yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
-    yard(ctx, 6, h - 17, w - 12, 11, 'court');
-    cuadros(ctx, 9, h - 16, w - 9, h - 7, 4, true, 'rgba(240,232,212,0.8)');
-    // The arcade under the south eave: stone piers and the dark arches between them.
+    yard(ctx, 18, 44, w - 36, 13, 'court');
+    cuadros(ctx, 20, 45, w - 20, 56, 4, true, 'rgba(240,232,212,0.8)');
+    // The arcade between the pavilions: piers and dark arches.
     ctx.fillStyle = BS.stone.light;
-    ctx.fillRect(6, 37, w - 18, 4);
+    ctx.fillRect(17, 34, 30, 5);
     ctx.fillStyle = LB.ink;
-    for (let i = 0; i < 5; i++) ctx.fillRect(8.4 + i * 8.6, 38, 5.6, 3);
-    hip(ctx, 6, 7, w - 18, 31, team, 'tile', team.stripe, 4);
-    // The belfry: a stone gable on the ridge with its bell.
-    eaveShadow(ctx, 21, 18, 10, 6, 3);
-    ctx.fillStyle = BS.stone.light;
-    ctx.fillRect(21, 18, 10, 6);
-    ctx.fillStyle = LB.ink;
-    ctx.fillRect(24, 19.6, 4, 2.8);
+    for (let i = 0; i < 4; i++) ctx.fillRect(18.6 + i * 7.2, 35, 4.8, 3.6);
+    hip(ctx, 5, 7, w - 10, 28, team, 'tile', team.stripe, 4);
+    hip(ctx, 5, 26, 13, 17, team, 'tile', team.stripe, 4);
+    hip(ctx, w - 18, 26, 13, 17, team, 'tile', team.stripe, 4);
+    // The tower: dressed stone, its slate pyramid, the bell in its opening.
+    eaveShadow(ctx, 25, 11, 14, 14, 8);
+    facet(ctx, box(25, 11, 14, 14), 0, 1.6, BS.stone);
+    hip(ctx, 26.4, 12.4, 11.2, 11.2, BS.slate, 'slate', null, 0);
     ctx.fillStyle = '#c99a2a';
-    circle(ctx, 26, 21, 1.1);
+    circle(ctx, 32, 18, 1.1);
     ctx.fill();
-    ctx.strokeStyle = LB.outline;
-    ctx.lineWidth = 0.6;
-    ctx.strokeRect(21, 18, 10, 6);
-    roofBadge(ctx, team, 14, 30, 3);
     ctx.fillStyle = LB.ink;
     circle(ctx, mx, h - 18, 1);
     ctx.fill();
+    roofBadge(ctx, team, 11.5, 36, 2.8);
   }
   if (L & LV) {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 4; i++) {
       const lit = on && (work ? frac(p.t * 0.6 + i * 0.29) < 0.75 : i % 2 === 0);
       if (!lit) continue;
       ctx.fillStyle = 'rgba(255,214,140,0.8)';
-      ctx.fillRect(9 + i * 8.6, 39.2, 4.4, 1.6);
+      ctx.fillRect(19.2 + i * 7.2, 36.6, 3.6, 1.6);
     }
     const wave = Math.sin(p.t * 3) * 1.2;
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
@@ -8727,7 +9244,7 @@ function drawAcademy(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose
     ctx.fill();
     ctx.fillStyle = team.stripe;
     ctx.fillRect(mx - 9, h - 18.6 + wave * 0.4, 9, 0.8);
-    lamp(ctx, w - 9, 10, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
+    lamp(ctx, w - 9, h - 7, on, work ? '#7dff8a' : '#ffb43a', p.t, work ? 8 : 2, work);
   }
 }
 
@@ -8913,7 +9430,7 @@ function drawDepot(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, 
     crate(ctx, 21, h - 25, 12, '#8a744b');
     crate(ctx, 34, h - 22, 9, '#a88f60');
     // The open shed along the north: posts and a lean-to of tile.
-    leanTo(ctx, 6, 6, 34, 18, 's', BS.tile, 'tile', 4);
+    leanTo(ctx, 6, 6, 34, 18, 's', BS.slate, 'slate', 4);
     ctx.fillStyle = BS.timber.dark;
     for (const x of [7, 22, 38]) ctx.fillRect(x, 23, 1.6, 1.6);
     // The pallet under its tarpaulin, lashed.
@@ -9005,21 +9522,70 @@ function drawWatchtower(ctx: Ctx, w: number, h: number, team: Team, p: BuildingP
   }
 }
 
-/** The Quarters: four little caseríos under tiled gables in the side's colour, each with its chimney, round a shared yard. */
+/**
+ * The Quarters: a courtyard house, the etxe round its patio. One tiled roof in the side's colour
+ * runs round the square, falling outward to the eaves and inward to the patio, where the tree
+ * stands; the way in is an arch through the south range.
+ */
 function drawQuarters(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   if (!(L & ST)) return;
   const on = !p.lowPower;
   plinth(ctx, 2, 2, w - 4, h - 4);
   yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
-  for (let row = 0; row < 2; row++)
-    for (let col = 0; col < 2; col++) {
-      const x = 6 + col * 27;
-      const y = 6 + row * 27;
-      gable(ctx, x, y, 22, 20, col === row ? 'y' : 'x', 0.45, team, 'tile', team.stripe, 3.5);
-      chimney(ctx, x + (col ? 3 : 15), y + (row ? 13 : 3), 3.4, BS.stone, 4);
-      skylight(ctx, x + 8, y + 15.5, 3, 2, on && (row + col) % 2 === 0);
-    }
-  roofBadge(ctx, team, w / 2, h / 2, 2.8);
+  const o = 5;
+  const O = w - 5;
+  const r = 13;
+  const R = w - 13;
+  const i = 21;
+  const I = w - 21;
+  eaveShadow(ctx, o, o, O - o, O - o, 5);
+  const k = team;
+  // Outer planes, falling to the eaves.
+  roofPlane(ctx, [[o, o], [O, o], [R, r], [r, r]], k, 'tile', 0, -1);
+  roofPlane(ctx, [[O, o], [O, O], [R, R], [R, r]], k, 'tile', 1, 0);
+  roofPlane(ctx, [[O, O], [o, O], [r, R], [R, R]], k, 'tile', 0, 1);
+  roofPlane(ctx, [[o, O], [o, o], [r, r], [r, R]], k, 'tile', -1, 0);
+  // Inner planes, falling to the patio.
+  roofPlane(ctx, [[r, r], [R, r], [I, i], [i, i]], k, 'tile', 0, 1);
+  roofPlane(ctx, [[R, r], [R, R], [I, I], [I, i]], k, 'tile', -1, 0);
+  roofPlane(ctx, [[R, R], [r, R], [i, I], [I, I]], k, 'tile', 0, -1);
+  roofPlane(ctx, [[r, R], [r, r], [i, i], [i, I]], k, 'tile', 1, 0);
+  liveryTrim(ctx, o, o, O - o, O - o, team.stripe);
+  // The patio: flags, the roof's shadow across its north and west, the tree.
+  ctx.fillStyle = BS.flags.main;
+  ctx.fillRect(i, i, I - i, I - i);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(i, i, I - i, 3.5);
+  ctx.fillRect(i, i + 3.5, 3.5, I - i - 3.5);
+  tree(ctx, w / 2 + 1, h / 2 + 1, 6, 17);
+  // The ridges and hips in the stripe.
+  ctx.strokeStyle = 'rgba(14,12,10,0.6)';
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(r, r, R - r, R - r);
+  ctx.strokeStyle = team.stripe;
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(r, r, R - r, R - r);
+  for (const [ax, ay, bx, by] of [
+    [o, o, i, i],
+    [O, o, I, i],
+    [O, O, I, I],
+    [o, O, i, I],
+  ])
+    ridgeLine(ctx, ax, ay, bx, by, team.stripe, 0.9);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(o, o, O - o, O - o);
+  ctx.strokeRect(i, i, I - i, I - i);
+  // The arch through the south range.
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(w / 2 - 3, I, 6, O - I);
+  ctx.fillStyle = BS.stone.light;
+  ctx.fillRect(w / 2 - 4, O - 1.4, 8, 1.4);
+  chimney(ctx, 9, 30, 3.4, BS.stone, 4);
+  chimney(ctx, 50, 24, 3.4, BS.stone, 4);
+  skylight(ctx, 26, 15, 3, 2, on);
+  skylight(ctx, 46, 34, 2, 3, on);
+  roofBadge(ctx, team, 44, 55.5, 2.6);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -9181,32 +9747,69 @@ function drawSupplyCache(ctx: Ctx, w: number, h: number, team: Team, p: Building
   }
 }
 
-/** The Intelligence Centre: a sealed block under a hip roof in the side's colour, a turning dish and an aerial array; dark when short of power. */
+/**
+ * The Intelligence Centre: a sealed blockhouse with a flat roof terrace in the side's colour behind
+ * a stone parapet, a great dish turning on its pier in the middle, the aerial array along the north
+ * and the row of screens under the front; dark when short of power.
+ */
 function drawIntelCentre(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const on = !p.lowPower;
-  const cx = w * 0.4;
-  const cy = h * 0.42;
+  const cx = 29;
+  const cy = 28;
   if (L & ST) {
     plinth(ctx, 2, 2, w - 4, h - 4);
     yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
-    hip(ctx, 7, 8, w - 14, h - 22, team, 'sheet', team.stripe, 4);
-    // The screens' window along the front, under the eave.
-    ctx.fillStyle = LB.ink;
-    ctx.fillRect(10, h - 13, w - 20, 5);
-    // The aerial array.
+    eaveShadow(ctx, 6, 6, w - 12, h - 18, 5);
+    // The parapet, then the terrace inside it.
+    ctx.fillStyle = BS.stone.light;
+    ctx.fillRect(6, 6, w - 12, h - 18);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(9, 9, w - 18, 1.6);
+    ctx.fillRect(9, 9, 1.6, h - 24);
+    const g = ctx.createLinearGradient(9, 9, w - 9, h - 15);
+    g.addColorStop(0, mix(team.main, team.light, 0.2));
+    g.addColorStop(1, mix(team.main, team.dark, 0.3));
+    ctx.fillStyle = g;
+    ctx.fillRect(10.6, 10.6, w - 21.2, h - 27.2);
+    if (lod(ctx) >= 1.25) ruled(ctx, 10.6, 10.6, w - 10.6, h - 16.6, 4, false, mix(team.main, team.dark, 0.45), 0.4, 1);
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.75;
+    ctx.strokeRect(11.4, 11.4, w - 22.8, h - 28.8);
+    ctx.fillStyle = BS.quoin;
+    for (const [qx, qy] of [
+      [6, 6],
+      [w - 9, 6],
+      [6, h - 15],
+      [w - 9, h - 15],
+    ])
+      ctx.fillRect(qx, qy, 3, 3);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(6, 6, w - 12, h - 18);
+    // The dish's pier.
+    roundShadow(ctx, cx, cy, 5, 2);
+    ctx.fillStyle = BS.stone.main;
+    circle(ctx, cx, cy, 5);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    // Aerial array in the north-east corner of the terrace.
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.fillRect(w - 13 + i * 3, 5, 3, 0.8);
+      ctx.fillRect(w - 19 + i * 3.4, 15, 3, 0.8);
       ctx.fillStyle = LB.graphite;
-      circle(ctx, w - 13 + i * 3, 5, 0.8);
+      circle(ctx, w - 19 + i * 3.4, 15, 0.9);
       ctx.fill();
     }
-    roofBadge(ctx, team, w - 16, h - 20, 2.8);
+    roofBadge(ctx, team, w - 17, h - 22, 3);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(9, h - 11, w - 18, 4.6);
   }
   if (L & LV) {
     for (let i = 0; i < 4; i++) {
       ctx.fillStyle = on ? ((i + Math.floor(p.t * 2)) % 4 === 0 ? 'rgba(160,255,190,0.95)' : 'rgba(110,200,255,0.8)') : 'rgba(40,46,48,0.9)';
-      ctx.fillRect(11 + i * ((w - 22) / 4), h - 12, (w - 22) / 4 - 2, 3);
+      ctx.fillRect(10 + i * ((w - 20) / 4), h - 10, (w - 20) / 4 - 2, 2.6);
     }
     const ang = on ? p.t * 1.4 : 0.6;
     ctx.save();
@@ -9214,11 +9817,11 @@ function drawIntelCentre(ctx: Ctx, w: number, h: number, team: Team, p: Building
     ctx.rotate(ang);
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.beginPath();
-    ctx.ellipse(2, 3, 11, 6, 0, 0, TAU);
+    ctx.ellipse(2, 3, 13, 7, 0, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = litGrad(ctx, ang, 11, LB.bone, LB.boneShade);
+    ctx.fillStyle = litGrad(ctx, ang, 13, LB.bone, LB.boneShade);
     ctx.beginPath();
-    ctx.ellipse(0, 0, 11, 6, 0, 0, TAU);
+    ctx.ellipse(0, 0, 13, 7, 0, 0, TAU);
     ctx.fill();
     ctx.strokeStyle = LB.outline;
     ctx.lineWidth = 0.7;
@@ -9227,13 +9830,13 @@ function drawIntelCentre(ctx: Ctx, w: number, h: number, team: Team, p: Building
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(9, 0);
+    ctx.lineTo(10.5, 0);
     ctx.stroke();
     ctx.restore();
     ctx.fillStyle = team.main;
-    circle(ctx, cx, cy, 2.2);
+    circle(ctx, cx, cy, 2.4);
     ctx.fill();
-    lamp(ctx, w - 10, 5, on, '#ff6a5a', p.t, 1.5, true);
+    lamp(ctx, w - 19, 15, on, '#ff6a5a', p.t, 1.5, true);
   }
 }
 
@@ -9325,7 +9928,7 @@ function drawFarm(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L
     eaveShadow(ctx, bx + 2, 46, 21, 19, 6);
     ctx.fillStyle = BS.timber.main;
     ctx.fillRect(bx + 1, 45, 23, 21);
-    hip(ctx, bx, 44, 25, 23, BS.tile, 'tile', null, 0);
+    hip(ctx, bx, 44, 25, 23, BS.slate, 'slate', null, 0);
     // A cart and the hay.
     ctx.fillStyle = '#c9b46a';
     circle(ctx, bx + 9, h - 14, 4);
@@ -9360,39 +9963,72 @@ function drawFarm(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L
   }
 }
 
-/** The Munitions Works: a powder magazine under its earth mound, a stone portal with the side's band, shells on the apron. */
+/**
+ * The Munitions Works: two powder magazines under grassed earth mounds, each with its stone portal
+ * banded in the side's colour, a ventilator cowl and a lightning rod, the narrow-gauge track along
+ * the front with a spur to each door, shells on the apron and the court-ruled loading edge.
+ */
 function drawMunitions(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const work = !!p.working && !p.lowPower;
+  const grass: Tone = { main: '#6a7d48', dark: '#3d4b28', light: '#9cb06c' };
   if (L & ST) {
     plinth(ctx, 2, 2, w - 4, h - 4);
     yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
-    vault(ctx, 6, 7, w - 12, h - 28, 'x', { main: '#6a7d48', dark: '#3d4b28', light: '#9cb06c' }, 'plain', 4);
-    if (lod(ctx) >= 1.25) {
-      ctx.fillStyle = 'rgba(30,40,16,0.3)';
-      ctx.beginPath();
-      for (let i = 0; i < 60; i++) ctx.rect(8 + hash(i * 3) * (w - 16), 9 + hash(i * 7 + 1) * (h - 32), 1, 0.7);
+    // The track and its spurs.
+    rails(ctx, 6, 44, w - 6, 44, 3);
+    for (const px of [25, 71]) rails(ctx, px, 34, px, 44, 3);
+    for (const [mx, mw] of [
+      [6, 39],
+      [51, 39],
+    ]) {
+      vault(ctx, mx, 6, mw, 28, 'x', grass, 'plain', 4);
+      if (lod(ctx) >= 1.25) {
+        ctx.fillStyle = 'rgba(30,40,16,0.35)';
+        ctx.beginPath();
+        for (let i = 0; i < 40; i++) ctx.rect(mx + 2 + hash(i * 3 + mx) * (mw - 4), 8 + hash(i * 7 + 1 + mx) * 24, 1, 0.7);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(200,220,140,0.35)';
+        ctx.beginPath();
+        for (let i = 0; i < 24; i++) ctx.rect(mx + 2 + hash(i * 5 + mx + 9) * (mw - 4), 8 + hash(i * 11 + mx) * 12, 0.8, 0.8);
+        ctx.fill();
+      }
+      // The portal: dressed stone, the door, the side's band over it.
+      const px = mx + mw / 2;
+      eaveShadow(ctx, px - 9, 27, 18, 7, 2);
+      ctx.fillStyle = BS.stone.light;
+      ctx.fillRect(px - 9, 27, 18, 7);
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(px - 4, 30, 8, 4);
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(px - 9, 26.6, 18, 2.8);
+      ctx.fillStyle = team.main;
+      ctx.fillRect(px - 9, 27, 18, 2);
+      ctx.fillStyle = team.stripe;
+      ctx.fillRect(px - 9, 28.6, 18, 0.5);
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.6;
+      ctx.strokeRect(px - 9, 26.6, 18, 7.4);
+      // The cowl and the rod.
+      roundShadow(ctx, px + 8, 13, 2.2, 3);
+      ctx.fillStyle = BS.iron.main;
+      circle(ctx, px + 8, 13, 2.2);
       ctx.fill();
+      ctx.fillStyle = LB.ink;
+      circle(ctx, px + 8, 13, 1);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(mx + 5, 12, 6, 0.6);
+      ctx.fillStyle = LB.graphite;
+      circle(ctx, mx + 5, 12, 0.8);
+      ctx.fill();
+      roofBadge(ctx, team, mx + 10, 20, 3);
     }
-    // The portal: a dressed stone face with the side's band over the door.
-    eaveShadow(ctx, w / 2 - 13, h - 25, 26, 7, 2);
-    ctx.fillStyle = BS.stone.light;
-    ctx.fillRect(w / 2 - 13, h - 25, 26, 7);
-    ctx.fillStyle = LB.ink;
-    ctx.fillRect(w / 2 - 6, h - 22, 12, 4);
-    ctx.fillStyle = team.main;
-    ctx.fillRect(w / 2 - 13, h - 25, 26, 2.2);
-    ctx.fillStyle = team.stripe;
-    ctx.fillRect(w / 2 - 13, h - 23.2, 26, 0.5);
-    ctx.strokeStyle = LB.outline;
-    ctx.lineWidth = 0.6;
-    ctx.strokeRect(w / 2 - 13, h - 25, 26, 7);
-    roofBadge(ctx, team, 16, 20, 3);
     for (let i = 0; i < 6; i++) {
       const x = 9 + i * 6;
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.fillRect(x + 1, h - 13, 4, 8);
+      ctx.fillRect(x + 1, h - 13, 4, 7);
       ctx.fillStyle = '#c9a24a';
-      ctx.fillRect(x, h - 14, 4, 7);
+      ctx.fillRect(x, h - 14, 4, 6);
       ctx.fillStyle = BS.iron.dark;
       ctx.fillRect(x, h - 16, 4, 2.6);
     }
@@ -9400,27 +10036,59 @@ function drawMunitions(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPo
     ctx.fillRect(w - 31, h - 10, 23, 4);
     cuadros(ctx, w - 30, h - 9.4, w - 9, h - 6.6, 2, true, LB.signal);
   }
-  if (L & LV) lamp(ctx, w - 10, h - 19, work, '#ff6a4a', p.t, 5, true);
+  if (L & LV) {
+    // A powder wagon on the track while it works.
+    const x = work ? 10 + (0.5 - 0.5 * Math.cos(p.t * 0.5)) * (w - 30) : 12;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(x + 1, 42, 9, 5);
+    ctx.fillStyle = work ? team.main : mix(team.main, team.dark, 0.4);
+    ctx.fillRect(x, 41, 9, 5);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(x, 41, 9, 5);
+    lamp(ctx, w - 10, h - 18, work, '#ff6a4a', p.t, 5, true);
+  }
 }
 
-/** The Training Centre: an eskola under a tiled gable in the side's colour, a drill yard ruled as a court. */
+/**
+ * The Training Centre: an eskola in an L. A long tiled range in the side's colour along the north
+ * and a shorter one down the west, meeting at a valley, embracing the drill court in the open
+ * corner with its timber bars.
+ */
 function drawTrainingCentre(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
   const on = !p.lowPower;
   if (L & ST) {
     plinth(ctx, 2, 2, w - 4, h - 4);
     yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
-    yard(ctx, 8, h - 21, w - 16, 14, 'court');
-    cuadros(ctx, 10, h - 20, w - 10, h - 8, 4.4, true, 'rgba(240,232,212,0.75)');
-    ctx.strokeStyle = 'rgba(240,232,212,0.85)';
+    yard(ctx, 25, 25, w - 30.6, h - 30.6, 'court');
+    cuadros(ctx, 27, 27, w - 7.6, h - 7.6, 4.4, true, 'rgba(240,232,212,0.7)');
+    ctx.strokeStyle = 'rgba(240,232,212,0.9)';
     ctx.lineWidth = 1;
-    circle(ctx, w / 2, h - 14, 3.4);
+    circle(ctx, 42, 42, 5);
     ctx.stroke();
-    const ry = gable(ctx, 5, 6, w - 10, 30, 'x', 0.45, team, 'tile', team.stripe, 4);
-    for (let i = 0; i < 4; i++) skylight(ctx, 10 + i * 12.5, ry - 6, 4, 3, on);
-    roofBadge(ctx, team, w - 13, ry + 8, 3);
-    chimney(ctx, 10, ry + 3, 3.6, BS.stone, 4);
+    // Timber bars along the court's east edge.
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(54, 30, 2.4, 22);
+    ctx.fillStyle = BS.timber.light;
+    ctx.fillRect(53, 29, 2, 22);
+    ctx.fillStyle = BS.timber.dark;
+    for (let y = 30; y < 51; y += 4) ctx.fillRect(52.4, y, 3.2, 0.9);
+    // The west range, then the north range over it.
+    const rx = gable(ctx, 5, 17, 17, w - 22, 'y', 0.45, team, 'tile', team.stripe, 4);
+    const ry = gable(ctx, 5, 5, w - 10, 17, 'x', 0.45, team, 'tile', team.stripe, 4);
+    // The valley where they meet.
+    ctx.strokeStyle = 'rgba(14,12,10,0.55)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(5, 22);
+    ctx.lineTo(rx, ry + 4);
+    ctx.lineTo(22, 22);
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) skylight(ctx, 30 + i * 9, ry + 2.5, 4, 3, on);
+    chimney(ctx, rx + 2, 44, 3.4, BS.stone, 4);
+    roofBadge(ctx, team, 13, 46, 3);
   }
-  if (L & LV) lamp(ctx, w - 9, h - 8, on && !!p.working, '#9ad7ff', p.t, 2);
+  if (L & LV) lamp(ctx, w - 9, h - 9, on && !!p.working, '#9ad7ff', p.t, 2);
 }
 
 // ---------------------------------------------------------------------------------------------

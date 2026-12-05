@@ -52,6 +52,7 @@ graphite, signal, gunmetal) is reused wherever the structures meet the vehicles'
 | flags | `#a39b88` | `#6b6455` | `#c9c1ad` |
 | earth | `#7a6142` | `#4e3c27` | `#9f8662` |
 | tile (terracotta) | `#b5603b` | `#6e321c` | `#e3946a` |
+| slate (secondary roofs) | `#7d878d` | `#4a545a` | `#bcc5ca` |
 | tile B, tile C (town only) | `#a4573a` / `#bf6c45` | `#5e2c18` / `#73381f` | `#d48a62` / `#e8a077` |
 | render | `#ece5d3` | | |
 | timber | `#5a4130` | `#2e2118` | `#8c6a4c` |
@@ -69,11 +70,22 @@ No tokens were added to `ART` in `theme.ts`. The palette is private to the art f
 
 * **Field:** the side's colour is the main roof plane, toned per plane like any other material.
   Its ridge is drawn in the side's `stripe` colour, which is the architectural pinstripe.
+* **Livery trim:** every roof in the side's colour (gable, hip, saw-tooth, vault, the Quarters'
+  ring, the Field Yard's container, the Intelligence Centre's terrace) carries `liveryTrim`, an
+  ink line with the stripe just inside the eaves, and a heavier ridge (1.8 px, hips 1.2 px). The
+  frame is what parts a side's roof from terracotta at 1x, and it is what fixed red.
+* **Secondary roofs are slate, never terracotta,** wherever a side's roof stands beside them (the
+  HQ's lean-to, the Uplink's cone, the Research Lab's range, the Depot's shed, the hórreo, the
+  Strike Command's charcoal store, the Helipad's hut, the Academy's tower). Terracotta is kept
+  for neutral sites only, where there is no side roof to confuse it with.
 * **Bands:** `band` draws an ink-edged stripe in the side's colour along an entrance or eave line,
   like the vehicles' gunwale. It marks where a building is entered.
 * **Badge:** `roofBadge` places the side's insignia (inline cut, with a cast shadow) on a lit roof
   plane. Every structure carries one.
-* **Prestige:** the lauburu appears only on the HQ and Battle Command (`lauburuRoundel`).
+* **Prestige:** the lauburu appears only on the HQ and Battle Command (`roofLauburu`): large, in
+  the stripe colour with an ink keyline, laid straight across a roof plane (radius 13 on the HQ's
+  east plane, 9.5 on Battle Command's south plane). It was the rival pitch's strongest idea and is
+  now the strongest ownership read in the set.
   Numerals follow the vehicle scheme: the Factory is 20 and the Prototype Works 50.
 * **Accents:** walls run a kerb course of alternating side colour and stripe colour. The Fortress
   has merlons in the side's colour. The Bunker, Reactor and Helipad have a ring in the side's
@@ -86,8 +98,8 @@ No tokens were added to `ART` in `theme.ts`. The palette is private to the art f
 
 **Core**
 
-* **HQ (3x3):** the caserío. Asymmetric gable roof in the side's colour, terracotta lean-to annex,
-  three dormers, the lauburu roundel and badge, a lattice mast with stays, the oak and a timber
+* **HQ (3x3):** the caserío. Asymmetric gable roof in the side's colour, slate lean-to annex,
+  three dormers, the large lauburu across the east plane and the badge, a lattice mast with stays, the oak and a timber
   pallet. Live parts: chimney smoke, mast lamp, and a signal-yellow lattice crane slewing on its
   pivot.
 * **Factory (3x3):** saw-tooth shed, numeral 20, gantry rails, a brick stack. Live parts: light
@@ -111,13 +123,19 @@ No tokens were added to `ART` in `theme.ts`. The palette is private to the art f
 * **Repair Bay:** an iron turntable with a ring in the side's colour on a court pad, and a hip
   booth. The arms still point along `turret`, with weld glow and sparks.
 * **Uplink:** a stone atalaya with a terracotta cone roof and an equipment house. The dish turns.
-* **Helipad:** a stone platform, a court ring in the side's colour and an H in the stripe colour.
-  Live parts: chasing lights and a windsock.
-* **Research Lab:** a terracotta lab range in front of a stone drum carrying a dome in the side's
+* **Helipad:** a frontón apron. The frontis and left wall in pale ashlar, with the side's tin
+  strip along the frontis; the court ruled in cuadros; the landing ring in the side's colour with
+  the H in the stripe; a stone control hut under slate in the corner. Live parts: chasing lights,
+  the hut's window and the windsock.
+* **Research Lab:** a slate lab range in front of a stone drum carrying a dome in the side's
   colour, which turns with a glowing slit.
-* **Strike Command:** a stone silo collar, a control house roofed in the side's colour, and a
-  gauge blockhouse. Ready, open and launch work as before: the riveted doors slide by `open`, the
-  missile rises, and the eight gauge cells fill with `ready`.
+* **Strike Command:** a ferrería forge yard round the silo. The collar is a ring of 22 ashlar
+  voussoirs, alternately pale and dark, with a ring in the side's colour at the pit's rim. The
+  forge hall has a tiled gable in the side's colour and a square stone chimney that glows and
+  smokes while powered. Also: a slate charcoal store, an anvil, a stone gauge blockhouse with
+  quoins, and the mill race along the foot. Ready, open and launch work as before: the riveted
+  doors slide by `open`, the voussoir lamps chase when ready, and the eight gauge cells fill with
+  `ready`.
 * **Shipyard:** a basin and stone slip with keel blocks and a hull carrying the side's band. The
   gantry bridge is in the side's colour and its trolley is signal yellow. The harbour office
   carries the badge.
@@ -128,14 +146,24 @@ No tokens were added to `ART` in `theme.ts`. The palette is private to the art f
   50, a court-ruled great door, a glowing reactor cupola and a gantry trolley.
 * **Battle Command:** see section 2. The front line glows on the plotting table under the
   lantern's glazing bars.
-* **Reactor Complex:** a containment dome in the side's colour on a stone drum with a signal ring,
-  and two stone cooling towers venting steam. Its ports glow green while powered.
-* **Fortress:** a Hondarribia bastion: a large stone octagon with merlons in the side's colour,
-  carrying the faceted great gun (`BASTION_TURRET` with a long `gun`).
-* **Field Yard:** an unfolded module, a hip roof on outrigger feet, court-ruled edges and a
-  signal-yellow crane that slews while it builds.
-* **Command Academy:** the casa consistorial (section 2). Its arcade windows light in turn while
-  it trains, and its flag flies.
+* **Reactor Complex:** a blast furnace and cooling pond (Altos Hornos). An ashlar drum hooped in
+  iron under a conical cap in the side's colour, framed in the stripe. Three hot-blast stoves with
+  iron domes ringed in the side's colour on the bustle main. A stone cooling tower standing in a
+  coped pond, ore bunkers and the skip incline. Live parts: the ten tuyeres glow green while
+  powered, the tower steams, and the skip runs up and down the incline.
+* **Fortress:** a Hondarribia bastion with real ashlar. Eight sloped talus faces, each lit by its
+  own slope and coursed with staggered joints. Quoins run up every arris, a cordon goes round the
+  top, and the parapet has four embrasures. A garita (sentry box) on each corner wears a cone in
+  the side's colour. It carries the faceted great gun (`BASTION_TURRET` with a long `gun`), with
+  aim and recoil unchanged.
+* **Field Yard:** an open builder's yard, the only structure with no pitched roof. Two flat ribbed
+  containers stand on outrigger feet, one in the side's colour (trimmed) and one in iron. Timber,
+  ashlar blocks and a mortar box sit on the earth, inside court-ruled edges. A signal-yellow crane
+  slews while it builds.
+* **Command Academy:** the casa consistorial in a U. A hip roof over the main range, two
+  pavilions coming forward at its ends, the arcade between them, and a square stone tower with a
+  slate pyramid and its bell over the middle. Below it is the plaza ruled as a frontón. Its arcade
+  windows light in turn while it trains, and its flag flies.
 * **Fuel Well:** a pump jack, a fuel tank in the side's colour on stone saddles, and the pipe
   between.
 * **Foundry:** a ferrería: a hall under sheet roofing in the side's colour, a stone blast furnace,
@@ -144,20 +172,26 @@ No tokens were added to `ART` in `theme.ts`. The palette is private to the art f
   colour, and a lattice mast whose lamp is lit while linked.
 * **Watchtower (1x1):** a plank platform with stone feet, a pennant in the side's colour, and a
   turning gun.
-* **Quarters:** four little caseríos round a shared yard, the gables alternating in direction.
+* **Quarters:** a courtyard house. One tiled roof in the side's colour runs round a square patio,
+  falling outward to the eaves and inward to the patio, where the tree stands. The way in is an
+  arch through the south range. It reads as a ring at 1x.
 * **Point Defence (1x1):** a dressed stone block, a spinning radar bar, and a fast mount in the
   side's colour.
 * **Bunker:** a stone pillbox dome inside a ring wall, with a ring in the side's colour. Its
   slits flash while the garrison fights.
 * **Supply Cache (1x1):** crates under a tarpaulin in the side's colour, carrying a mending cross.
-* **Intelligence Centre:** a sealed hip-roofed block, a row of screens, a turning bone dish and an
-  aerial array. The screens go dark when power is short.
+* **Intelligence Centre:** a blockhouse with a flat roof terrace in the side's colour behind a stone
+  parapet. A great bone dish turns on a pier in the middle, with the aerial array in a corner and
+  the screens under the front. The screens go dark when power is short.
 * **Decoy:** an inflatable in the side's colour, pegged at the corners. Its sway is live.
 * **Farm:** txakoli pergolas on furrowed earth, a tiled barn in the side's colour, an hórreo and a
   hay cart. The vines stir and fruit while it grows.
-* **Munitions Works:** a powder magazine under a grassed earth vault, a stone portal with the
-  side's band, shells on the apron and a court-ruled loading edge.
-* **Training Centre:** an eskola (school) under a tiled gable, with a drill yard ruled as a court.
+* **Munitions Works:** two powder magazines under grassed earth mounds, each with a stone portal
+  banded in the side's colour, a ventilator cowl and a lightning rod. A narrow-gauge track runs
+  along the front with a spur to each door. Shells sit on the apron by a court-ruled loading edge.
+  A powder wagon in the side's colour runs the track while it works.
+* **Training Centre:** an eskola in an L. Two tiled ranges meet at a valley and embrace the drill
+  court in the open corner, which has a centre circle and timber bars.
 
 **Neutral sites** keep their flag, the capture ring and the militia bar, all exactly as before. They
 now stand on the same ashlar plinth and earth yard, inside a kerb ringed in the holder's colour.
@@ -169,8 +203,37 @@ now stand on the same ashlar plinth and earth yard, inside a kerb ringed in the 
 * **Town (3x3):** six caseríos under tiles of three firings round a flagged plaza with a fountain,
   and a church with its nave and square tower.
 
-**Not restyled:** `buildingDamage` (smoke, holes, embers) and the rise scaffolding are unchanged.
-They still draw live over the new art. The timber-scaffold construction look was left for later.
+**The 2x2 plans, told apart by form.** Each reads at 32 px per tile from its plan:
+
+* Quarters: a ring round a patio.
+* Training Centre: an L round a court.
+* Academy: a U with a tower.
+* Field Yard: flat containers in an open yard.
+* Intelligence Centre: a flat terrace with a dish.
+* Barracks: a long gable over a court.
+* Depot: a shed, a tarpaulin and crates.
+* Decoy: a soft pillow.
+
+**Construction.** `riseFooting` draws the footing round the whole plot (earth, and a stone course
+with joints) before the rise clip. Over the risen part, `riseScaffold` draws:
+
+* a timber walkway round the edge, with planks and poles every 8 px
+* along the rising front, a course of ashlar blocks being set
+* a block swinging on a gin pole's rope
+
+The old yellow cage is gone.
+
+**Damage.** `buildingDamage` keeps its thresholds and its hash-placed positions. In place of the
+old holes it now draws:
+
+* scorched stone
+* `brokenRoof`: shards of tile thrown round a dark loft, with rafters and battens showing (one
+  snapped short) and a lit broken edge
+* cracks that step along the masonry joints
+* below hp 0.25, `rubble`: dressed blocks fallen at the plinth
+
+All of it is live and costs about what the old damage did. Walls keep their three cached damage
+bands.
 
 ## 6. Caching
 
@@ -204,31 +267,36 @@ does (`type StructureFn = (ctx, w, h, team, pose, L)`).
 | Before (old art, no structure cache) | 1.80 ms | 7.80 ms | 13.60 ms |
 | After, run 1 | 1.60 ms | 5.70 ms | 8.70 ms |
 | After, run 2 | 1.50 ms | 5.80 ms | 9.10 ms |
+| Finishing pass, run 1 | 1.70 ms | 6.30 ms | 9.30 ms |
+| Finishing pass, run 2 | 1.70 ms | 5.90 ms | 8.20 ms |
 
-The new art draws several times more paths per structure than the old, but most of them are
-stamped once. A frame therefore does less structure work than before, and the tail improved the
+The finishing pass costs about 0.1 to 0.2 ms of median against the first cut, from the richer
+live damage and scaffold and the Reactor's skip. It stays under the old-art baseline at every
+percentile. The new art draws several times more paths per structure than the old, but most of
+them are stamped once. A frame therefore does less structure work than before, and the tail improved the
 most. The first frame of a new zoom level pays to build each visible sprite once.
 
 ## 7. Weaknesses, plainly
 
-* **Roofs all read as "a roof".** The Quarters, Training Centre, Academy and Field Yard are all
-  side-coloured tile or seam roofs of similar size at 2x2. They are told apart by their secondary
-  features (belfry and arcade, court yard, four gables, crane), which are only a few pixels at 1x.
-  At normal zoom they are less distinct than the old flat icons.
-* **Side colours on terracotta.** The red side's tile roof is close in hue to the terracotta
-  annexes and neutral town roofs. Ownership still reads, because the side's roofs are the
-  saturated ones and the badge and ridge stripe are present, but red is the weakest of the four.
-* **Fine detail is resolution-bound.** Tile courses, joints and mottle appear only when the canvas
-  has at least 2.5 device pixels per unit (`FINE`). On a 1x display at default zoom, the roofs are
-  flat planes plus channel lines. This is intended, but the gallery's 2x column flatters the work.
-* **The Munitions mound and the Decoy are the plainest pieces.** The mound is a single grassed
-  vault, and the Decoy is deliberately crude.
-* **Construction was not restyled.** Rising structures still show the old yellow scaffold over
-  the new art, and `buildingDamage` keeps its generic holes and smoke rather than broken tiles and
-  rafters.
+* **Red is better but still the closest call.** The livery trim and the slate secondary roofs
+  fixed it on every structure. But a town held by red still shows a red kerb round terracotta
+  roofs, because sites keep terracotta and have no side roof.
+* **The ochre side's trim is black.** Its stripe is near-black, so its livery trim and lauburu are
+  ink on ochre. That reads strongly, but it is a different look from the cream frame the other
+  three sides wear.
+* **The Academy's pavilions read as crossed boxes at 1x.** They are small square hips. The U plan
+  and the tower carry the identity; the pavilions themselves are noise at that size.
+* **Fine detail is resolution-bound.** Tile courses, ashlar joints, rafters and planks appear only
+  at 1.25 device pixels per unit or more, and some only at 2.5. On a 1x display at default zoom the
+  roofs are planes with their trim, which is intended, but the gallery's 2x column flatters it.
+* **Rising walls look odd.** Each wall tile gets its own scaffold ring, so a rising run reads as a
+  row of little cages rather than one long scaffold.
+* **Damage is not material-aware.** The broken roof throws terracotta shards and shows rafters
+  even on an iron, glass or earth roof (the Factory's glazing, the Munitions mounds), and on a
+  round stone drum.
 * **Memory.** At a device scale of 4 a 3x3 sprite is 464 x 464 px. The 16M-pixel budget holds
   about 75 of them before evicting, enough for one screen but not for every kind of every side at
-  every zoom. Rapid zooming re-renders sprites, which costs a frame spike on the first frame at a
-  new scale.
+  every zoom. Rapid zooming rebuilds sprites, with a frame spike on the first frame at each new
+  scale.
 * **Sites do not show their holder on the roof.** Only the kerb ring and the flag do this, as
-  before. A held town is told from a free one by its ring alone.
+  before.
