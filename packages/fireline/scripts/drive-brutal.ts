@@ -100,11 +100,11 @@ function tables(ok: Ok): void {
   ok(RANK_OF.brutal === 9 && RANKS[9].play === 'brutal', 'level 9 is Brutal');
   const r = RANKS[9];
   ok(r.income === BRUTAL.income && r.startCredits === BRUTAL.startCredits && r.buildRate === BRUTAL.buildRate && r.attackMul === 1, 'level 9 carries exactly BRUTAL\'s advantages');
-  ok(BRUTAL.income === 1.6 && BRUTAL.buildRate === 1.25 && BRUTAL.researchRate === 1.25 && BRUTAL.startCredits === 1.5, 'the advantages are the lobby\'s: income x1.6, 0.8 of the time to build and research, +50% credits');
+  ok(BRUTAL.income === 2 && BRUTAL.buildRate === 4 / 3 && BRUTAL.researchRate === 4 / 3 && BRUTAL.startCredits === 2, 'the advantages are the lobby\'s: income x2, three quarters of the time to build and research, double the credits');
   // The lobby's words name each advantage, and the blurbs say the same numbers.
   const said = BRUTAL_ADVANTAGES.join(' ');
-  ok(/1\.6/.test(said) && /0\.8 of the time/.test(said) && /\+50%/.test(said) && /base/.test(said), 'BRUTAL_ADVANTAGES names all four');
-  for (const text of [r.blurb, DIFFICULTIES.brutal.blurb]) ok(/1\.6/.test(text) && /0\.8 of the time/.test(text) && /(\+50%|half as many credits again)/.test(text) && /base/.test(text) && !/—/.test(text), `a blurb states every advantage, no em dash: "${text.slice(0, 40)}..."`);
+  ok(/×2/.test(said) && /three quarters of the time/.test(said) && /[Dd]ouble the starting credits/.test(said) && /base/.test(said), 'BRUTAL_ADVANTAGES names all four');
+  for (const text of [r.blurb, DIFFICULTIES.brutal.blurb]) ok(/×2/.test(text) && /three quarters of the time/.test(text) && /double the starting credits/.test(text) && /base/.test(text) && !/—/.test(text), `a blurb states every advantage, no em dash: "${text.slice(0, 40)}..."`);
 }
 
 /** The open advantages: applied exactly, to the sides Brutal plays and to no one else. */
@@ -115,10 +115,10 @@ function advantages(ok: Ok): void {
     ['level 9', createInitialState('b-cr', 'b-cr', { seed: 'b-cr', difficulty: 'normal', createdAt: 0, setup: { map: 'plains', credits: 5000, rank: 9 } })],
   ] as [string, GameState][]) {
     ok(s.difficulty === 'brutal', `${what}: the battle's commander is Brutal`);
-    ok(s.players[0].credits === 5000 && s.players[1].credits === 7500, `${what}: the player starts with 5000, Brutal with 7500 (${s.players[1].credits})`);
+    ok(s.players[0].credits === 5000 && s.players[1].credits === 10000, `${what}: the player starts with 5000, Brutal with 10000 (${s.players[1].credits})`);
     ok(!brutalSide(s, 0) && brutalSide(s, 1), `${what}: Brutal's side takes the advantages, the player's never`);
-    ok(sideIncome(s, 0) === 1 && sideIncome(s, 1) === 1.6 && computerIncome(s) === 1.6, `${what}: refineries pay the player 1, Brutal 1.6`);
-    ok(rankBuildRate(s, 0) === 1 && rankBuildRate(s, 1) === 1.25, `${what}: Brutal builds at 1.25 (0.8 of the time), the player at 1`);
+    ok(sideIncome(s, 0) === 1 && sideIncome(s, 1) === 2 && computerIncome(s) === 2, `${what}: refineries pay the player 1, Brutal 2`);
+    ok(rankBuildRate(s, 0) === 1 && rankBuildRate(s, 1) === 4 / 3, `${what}: Brutal builds at 4/3 (three quarters of the time), the player at 1`);
     ok(difficultyLabel(s) === 'Brutal', `${what}: the battle is called Brutal`);
     ok(sharpOn(s), `${what}: Brutal plays the sharper commander`);
   }
@@ -131,8 +131,8 @@ function advantages(ok: Ok): void {
   // The harness's autopilot at Brutal (the ladder): side 0 takes them too.
   const lad = battle('b-lad', 'hard', 'brutal', { map: 'plains', credits: 5000 });
   ok(brutalSide(lad, 0) && !brutalSide(lad, 1), 'ladder: side 0 at Brutal under the autopilot takes them, Hard on side 1 does not');
-  ok(sideIncome(lad, 0) === 1.6 && sideIncome(lad, 1) === 1.25 && rankBuildRate(lad, 0) === 1.25 && rankBuildRate(lad, 1) === 1, 'ladder: income and build speed by seat');
-  ok(lad.players[0].credits === 7500 && lad.players[1].credits === 5000, 'ladder: starting credits by seat');
+  ok(sideIncome(lad, 0) === 2 && sideIncome(lad, 1) === 1.25 && rankBuildRate(lad, 0) === 4 / 3 && rankBuildRate(lad, 1) === 1, 'ladder: income and build speed by seat');
+  ok(lad.players[0].credits === 10000 && lad.players[1].credits === 5000, 'ladder: starting credits by seat');
   lad.autopilot = false;
   ok(!brutalSide(lad, 0), 'never a side 0 the player commands');
   // Every other difficulty: exactly what it was before Brutal.
@@ -156,8 +156,8 @@ function advantages(ok: Ok): void {
     });
   const b = progress('brutal');
   const h = progress('hard');
-  ok(h.build > 0 && Math.abs(b.build / h.build - 1.25) < 1e-9, `a structure builds 1.25 times as fast at Brutal (${b.build} against ${h.build} in 40 ticks)`);
-  ok(h.research > 0 && Math.abs(b.research / h.research - 1.25) < 1e-9, `research runs 1.25 times as fast at Brutal (${b.research} against ${h.research} in 40 ticks)`);
+  ok(h.build > 0 && Math.abs(b.build / h.build - 4 / 3) < 1e-9, `a structure builds 4/3 times as fast at Brutal (${b.build} against ${h.build} in 40 ticks)`);
+  ok(h.research > 0 && Math.abs(b.research / h.research - 4 / 3) < 1e-9, `research runs 4/3 times as fast at Brutal (${b.research} against ${h.research} in 40 ticks)`);
   // And researchStep itself leaves the player's research at its own speed in a Brutal battle.
   const s = copy(createInitialState('b-r0', 'b-r0', { seed: 'b-r0', difficulty: 'brutal', createdAt: 0, setup: { map: 'plains', tech: 'advanced', credits: 20000, research: 'classic' } }));
   const hq0 = s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;

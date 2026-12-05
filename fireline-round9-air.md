@@ -238,3 +238,103 @@ Results on this branch: `scripts/drive-aircommand.ts` alone 150 assertions, 0 fa
 (its `node_modules` is not installed on this machine), so the full command was run step by step for
 Fireline, the shared copies and the API entry points. Not run: `check:deep`, `drive:fire`'s full sweep,
 `ladder:fire`, `sweep:fire` and the tours; this work changes no AI, balance or tour.
+
+### 2026-12-05: Section 3.4 built (Brutal)
+
+Brutal is a fifth difficulty, `brutal`, above Hard. In a skirmish it is level 9 of the lobby's enemy
+commander picker (rank 9, `play: 'brutal'`, carrying exactly Brutal's advantages); in Grand War it is the
+fourth card of the rival commanders' picker, whose blurb lists the same advantages. Choosing it in the
+skirmish lobby shows, under the picker, "Brutal's advantages, all of them: income ×2; production and
+research in three quarters of the time; double the starting credits; knows where your base is from the
+start." There are no others. The numbers live once, in `BRUTAL` and `BRUTAL_ADVANTAGES` (rules.ts).
+
+The advantages are larger than the plan's (income ×1.6, 0.8 of the time, +50% credits). With the plan's
+numbers Brutal already beat Hard 300 of 300, but it was not the hardest setting: against a Hard
+opponent on the base-income seat, Marshal (level 8: Hard's play, income ×1.8, double credits, builds 30%
+faster, attacks sooner) won in a median 6.0 minutes and Brutal in 6.9, and Brutal from side 0 against
+Marshal on side 1 won only 50 of 150. A ninth level easier to face than the eighth would defeat the
+purpose, so the advantages were raised until Brutal outdoes Marshal on every count: now it wins that
+same match 140 of 150 (93%), and crushes Hard in a median 5.1 to 5.2 minutes. `drive-ranks.ts` holds
+all nine levels to the rising order again.
+
+Where it is not. The campaign has its own type now, `CampaignLevel` (Easy, Normal, Hard), so Brutal
+cannot be a campaign level: a campaign save naming it reads as Normal, `scaleMission` returns the mission
+as written, and a mission spec naming it plays Normal. War for the Planet is not offered it either (its
+setup page filters it out, the server reads only Easy, Normal and Hard for a war, and a planet save
+already refused anything else); its three Difficulty tables carry Hard's numbers in the Brutal row only
+so the types close. A skirmish save from before Brutal reads exactly as before, and an unknown difficulty
+still reads as Normal.
+
+The advantages. `brutalSide(s, owner)` (state.ts) is true for a computer side of a battle at Brutal, and
+for side 0 only when the harness's autopilot plays it at Brutal (the ladder); never a mission or a planet
+battle, and never a side 0 the player commands. Such a side's refineries pay 2 (`sideIncome`), it builds
+at 4/3 (`rankBuildRate`, three quarters of the time), its research runs at 4/3 (`researchStep`), and it
+starts with double the credits (`brutalCredits`, rounded to the hundred as a level's are). The base knowledge needs no
+new rule: every commander already reads the whole map (a stated rule of the game, said on every lobby
+card), and Brutal's commander aims at the player's Command Yard from its first decision; the harness checks
+that at tick 0.
+
+The commander. Brutal plays the sharper commander whatever the setup says (Grand War's presets leave it
+off), decides every tick (`period: 1`), and takes everything Hard's play has: every check that gave Hard
+something more now reads `hardPlay` (Hard or Brutal). Its own rows in every table cut holds and patience
+further (patience 0.25, threat worth 1800, line reserve 200, stream 3), retreat and repair sooner (units
+under 40%, vehicles to the Repair Bay under 60%, structures repaired under 80%), raid sooner and fly
+harder (three Helipads, gun strikes every 120 ticks, bomb strikes every 500). Beyond the tables, all of it
+Brutal's alone:
+
+- Waves sized against the defender: the price of the target team's army and its armed structures. A
+  reserve worth 1.4 times that goes at once, clock or no clock (from half way to the first attack); one
+  worth under 0.9 of it waits, within its patience, for more.
+- Focus fire: each wave member fires on the weakest enemy unit already in its reach (least health for
+  the damage its weapon does to it), so damage kills rather than spreads; never a chase.
+- On a map larger than standard, a wave of ten or more comes in two prongs, the second half by a point
+  ten tiles to one side of the target.
+- Research is never paused while behind.
+- With Air Command on: the Air Command line first in its research (Jet engines, Radar networks, Air
+  superiority; in practice Jet engines comes as soon as a Helipad stands, so Refinery efficiency often
+  comes first), an Airfield, two to four Strike Fighters for air cover, Warhawks once the opponent fields
+  armour, a Radar Station, SAM Sites and Mobile SAMs once the opponent flies, and the Air strike on the
+  heaviest concentration of enemy units.
+
+Section 3.3 (Air Command for Normal and Hard) is not done here: the owner also asked that Easy, Normal and
+Hard be left exactly as they were, and teaching them the new content would change their battles. It is
+written so that it could be: `brutalAirCommand` (aiAir.ts) reads nothing of Brutal's but its gate.
+
+Easy, Normal and Hard are unchanged. Six computer battles (Hard against Hard with Air Command on, Hard
+against Normal with it off, Normal against Hard on a large map, Easy against Hard with no setup, the
+legacy setup with advanced tech, and level 8) hash identically, to the byte, in the tree before this work
+and after all of it.
+
+Ladder (`ladder:fire --map random`, Quick, standard maps, 150 seeds each way round, Brutal taking its
+advantages in either seat and Hard keeping the usual seat rule):
+
+| | Brutal on side 0 | Brutal on side 1 | Median minutes to win |
+|---|---|---|---|
+| Air Command off | 150 of 150 | 150 of 150 | 5.2 and 5.1 |
+| Air Command on | 150 of 150 | 150 of 150 | 5.2 and 5.1 |
+
+Brutal beats Hard 300 of 300 both ways, with Air Command on and off (the two cards come out the same
+because Quick battles at Brutal end before any of Air Command's content is built; it shows in longer
+battles, which the deep test plays). For the time to win: the Hard mirror on the same card lasts a median
+15.2 minutes. With the plan's smaller advantages the same cards read 300 of 300 as well, at 7.6 and 6.9
+minutes. The ladder takes `brutal` on either side, and `--air-command` (new) turns Air Command on; before
+this the ladder could not turn it on at all.
+
+Tests. `scripts/drive-brutal.ts` (inside `npm run drive`): a source scan finding every
+`Record<Difficulty, ...>` table in `src/` and `scripts/` and checking each has a Brutal row; the
+advantages applied exactly as listed, with and without level 9, in Grand War and in the ladder's seat,
+and to no one else (build and research speed measured over 40 ticks against Hard's, 1.25 times); the base
+known at tick 0; setups, saves (a Brutal save mid-battle migrates to itself and plays on exactly) and
+replay; and not in the campaign, a mission or War for the Planet. Two deep sections: eight whole battles
+against Hard from both seats with Air Command on and off, a Grand War at Brutal replayed, and a Brutal
+mirror on a large map that researches Jet engines, builds an Airfield and its aircraft and calls the Air
+strike. `drive-ranks.ts` now expects nine levels, rising on every count.
+
+Three things found on the way. A Brutal ladder battle crashed in the commander's rally step: a
+Barracks or War Factory sold earlier in the same decision was still in its list of standing structures,
+and `doRally` found nothing. The rally now skips a producer no longer standing; every other battle is
+unchanged, since it only ever rallied producers that stood. `drive:planet` failed 74 hash checks after the sharper commander's merge,
+because its pre-round 6 view of a setup kept the new key; both builders fixed it the same way and the
+merge took the other one's. And a battle with battlefield events on can carry a negative events seed, which
+`migrateEvents` refuses, so such a save loads with its events gone; it is outside Brutal and every
+difficulty shares it, so it is left for its own change (the Brutal save test turns events off).

@@ -1935,14 +1935,14 @@ export const DIFFICULTIES: Record<Difficulty, DifficultySpec> = {
   brutal: {
     label: 'Brutal',
     blurb:
-      'Built not to be beaten. The sharpest commander, deciding every tick, with open advantages: income ×1.6, building and research in 0.8 of the time, half as many credits again to start, and it knows where your base is from the first second.',
+      'Built not to be beaten. The sharpest commander, deciding every tick, with open advantages: income ×2, production and research in three quarters of the time, double the starting credits, and it knows where your base is from the first second.',
     period: 1,
-    firstAttack: 2100,
+    firstAttack: 2000,
     attackInterval: 1500,
     firstWave: 8,
     waveGrowth: 3,
     waveCap: 30,
-    income: 1.6,
+    income: 2,
     refineries: 3,
     factories: 2,
     turrets: 3,
@@ -1952,16 +1952,18 @@ export const DIFFICULTIES: Record<Difficulty, DifficultySpec> = {
 /**
  * Brutal's open advantages (round 9, 3.4), every one stated in the lobby and nothing beyond them. A side
  * the Brutal commander plays (state.ts brutalSide) takes all four: what its refineries pay, its build
- * speed for structures and units (1.25 is 0.8 of the time), its research speed likewise, and its
- * starting credits. Its fifth, knowing where the opponent's base is, is the knowledge every commander
+ * speed for structures and units (4/3 is three quarters of the time), its research speed likewise, and
+ * its starting credits. Raised from the plan's x1.6, 0.8 and +50% after measuring: with those, level 9
+ * crushed Hard more slowly than Marshal (level 8) did, so it was not the hardest setting.
+ * Its fifth, knowing where the opponent's base is, is the knowledge every commander
  * already has (it sees the whole map); Brutal's commander uses it from its first decision (ai.ts).
  */
-export const BRUTAL = { income: 1.6, buildRate: 1.25, researchRate: 1.25, startCredits: 1.5 } as const;
+export const BRUTAL = { income: 2, buildRate: 4 / 3, researchRate: 4 / 3, startCredits: 2 } as const;
 /** Brutal's advantages as the lobby states them. */
 export const BRUTAL_ADVANTAGES: string[] = [
-  'Income ×1.6',
-  'Production and research in 0.8 of the time',
-  'Starting credits +50%',
+  'Income ×2',
+  'Production and research in three quarters of the time',
+  'Double the starting credits',
   'Knows where your base is from the start',
 ];
 
@@ -2009,7 +2011,7 @@ export const RANKS: Record<Rank, RankSpec> = {
   7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, blurb: 'Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
   8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, blurb: 'Hard play with the biggest purse: nearly double your income, double the starting credits, faster building and relentless waves.' },
   // Round 9 (fireline-round9-air.md 3.4): the Brutal commander, with exactly BRUTAL's advantages.
-  9: { name: 'Brutal', play: 'brutal', income: BRUTAL.income, startCredits: BRUTAL.startCredits, buildRate: BRUTAL.buildRate, attackMul: 1, blurb: 'A setting you are not expected to win. The sharpest commander there is, deciding every tick: research never paused, waves sized to beat your defence, fire focused on your weakest exposed units, damaged units pulled back to repair, attacks from several sides on a large map and the whole air war. Its open advantages, and there are no others: income ×1.6, production and research in 0.8 of the time, starting credits +50%, and it knows where your base is from the start.' },
+  9: { name: 'Brutal', play: 'brutal', income: BRUTAL.income, startCredits: BRUTAL.startCredits, buildRate: BRUTAL.buildRate, attackMul: 1, blurb: 'A setting you are not expected to win. The sharpest commander there is, deciding every tick: research never paused, waves sized to beat your defence, fire focused on your weakest exposed units, damaged units pulled back to repair, attacks from several sides on a large map and the whole air war. Its open advantages, and there are no others: income ×2, production and research in three quarters of the time, double the starting credits, and it knows where your base is from the start.' },
 };
 
 /** The rank each difficulty is, for a battle set up before levels. */

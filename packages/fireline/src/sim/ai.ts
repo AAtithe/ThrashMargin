@@ -668,7 +668,9 @@ function commander(s: GameState, owner: Owner): void {
   // Producers send new units to a staging point on the side facing the enemy.
   const stage = openGround(s, owner, toward(home, enemyHome, stageDistance(s)));
   for (const b of standing) {
-    if ((b.kind === 'barracks' || b.kind === 'factory') && !b.rally) doRally(s, b.id, stage.x, stage.y);
+    // Only a producer still standing: one sold or lost since `standing` was read (raiseFunds, the structures
+    // plan) is gone from s.buildings (a Brutal ladder battle met one).
+    if ((b.kind === 'barracks' || b.kind === 'factory') && !b.rally && s.buildings.some(x => x.id === b.id)) doRally(s, b.id, stage.x, stage.y);
   }
 
   // round7:adaptive begin. Where a wave gathers: the staging point, or on a flank a second one (aiAdapt.ts).
