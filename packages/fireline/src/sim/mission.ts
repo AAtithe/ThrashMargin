@@ -37,6 +37,7 @@ import {
   MISSION_STRUCTURE_POWERS,
   PARADROP,
   PARADROP_CLEARANCE,
+  SETTLED_MAX,
   type BuildingKind,
   type HeroKind,
   type Owner,
@@ -67,6 +68,9 @@ import type {
 import { newHistory } from './history';
 // Air Command (round 9): the Air strike.
 import { launchAirStrike } from './air';
+// Infantry Command (round 10): the Rangers.
+import { rangerKinds } from './infantry';
+import { upgradeNewUnit } from './research';
 // round7:review end.
 
 /**
@@ -483,12 +487,12 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
   if (cd === undefined) return `${POWERS[power].name} is not available`;
   if (cd > 0) return `${POWERS[power].name} is not ready`;
   if (!Number.isFinite(x) || !Number.isFinite(y) || !onMap(s, Math.floor(x), Math.floor(y))) return 'Choose a point on the map';
-  if (power === 'paradrop') {
-    // Paratroopers land on open ground the side has scouted (the computer sees the whole map), never
-    // on top of the enemy's base.
+  if (power === 'paradrop' || /* Infantry Command (round 10) */ power === 'rangers') {
+    // Paratroopers (and the Rangers) land on open ground the side has scouted (the computer sees the
+    // whole map), never on top of the enemy's base.
     const tx = Math.floor(x);
     const ty = Math.floor(y);
-    if (owner === 0 && s.explored[tileAt(s, tx, ty)] !== '1') return 'Paratroopers need ground you have scouted';
+    if (owner === 0 && s.explored[tileAt(s, tx, ty)] !== '1') return power === 'rangers' ? 'The Rangers need ground you have scouted' : 'Paratroopers need ground you have scouted';
     if (!passable(s, occupancy(s), tx, ty)) return 'Choose open ground for the drop';
     if (s.buildings.some(b => b.hp > 0 && isEnemy(s, owner, b.owner) && isStructure(b) && distToBuilding(x, y, b) <= PARADROP_CLEARANCE))
       return 'Too close to enemy structures for a drop';
@@ -798,6 +802,22 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     s.effects.push({ id: s.nextId++, kind: 'airstrike', x, y, x2: planes[0]?.x ?? x, y2: planes[0]?.y ?? y, at: s.tick, size: POWERS.airstrike.radius });
     if (owner === 0) say('Air strike inbound.');
     else if (isEnemy(s, 0, owner)) log(s, 'Enemy aircraft on a strike run.', 'bad');
+    return;
+  }
+  if (power === 'rangers') {
+    // Infantry Command (round 10): the Rangers land dug in (their stillness full), Field training's
+    // health and all; a kind the side has not researched drops as a Rifleman (infantry.ts).
+    const units = placeUnits(s, owner, rangerKinds(s, owner), x, y);
+    for (const u of units) {
+      upgradeNewUnit(s, u);
+      u.settled = SETTLED_MAX;
+    }
+    s.effects.push({ id: s.nextId++, kind: 'paradrop', x, y, at: s.tick, size: units.length });
+    if (owner === 0) say('The Rangers are down and dug in.');
+    else if (isEnemy(s, 0, owner)) {
+      const k = tileAt(s, Math.floor(x), Math.floor(y));
+      if (s.explored[k] === '1') log(s, 'Enemy Rangers sighted.', 'bad');
+    }
     return;
   }
   if (power === 'paradrop') {

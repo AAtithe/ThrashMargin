@@ -82,6 +82,8 @@ import {
 import { canHit, isAir, launchAircraft, updateAircraft, type AirHooks } from './air';
 // Air Command (round 9): the Jammer's field, the Air strike leaving, radar warnings.
 import { airCommandStep, jamMulAt } from './aircommand';
+// Infantry Command (round 10): cover, digging in, suppression, braced teams and the Marksman's camouflage.
+import { bracing, countStill, infantryCommandOn, infantryStep, infantryTakenMul, suppressHit, suppressed } from './infantry';
 import {
   antiAirTakenMulOf,
   buildRateOf,
@@ -149,7 +151,7 @@ import { domeStep } from './support';
 import { shelterMul, structureMaxHp } from './fortify';
 // round7:structures begin. Structure upgrades and strategic structures (fireline-round7-structures.md).
 import { apparentSpecOf, bunkersFallen, bunkersStep, isOutpost, levelRateOf, loadIncomeMulOf, structuresStep, unloadMulOf, upgradeTakenOf } from './structures';
-import { BUNKER_DAMAGE, BUNKER_RANGE } from './rules';
+import { BUNKER_DAMAGE, BUNKER_RANGE, GARRISON_BURN, SUPPRESS_RELOAD, SUPPRESS_SPEED, canHide, type UnitSpec } from './rules';
 // High tiers (2026-11-28; hightiers.ts).
 import { BREACH_DAMAGE, BREACH_RADIUS, DISMOUNT_TAKEN, DISMOUNT_TICKS, MELTDOWN_DAMAGE, MELTDOWN_RADIUS, SPIN_DECAY_TICKS, SPIN_MAX, SPIN_STEP } from './rules';
 import { designateMul, isDismounted, promotionFor } from './hightiers';
@@ -345,6 +347,8 @@ export function step(s: GameState): void {
   transportStep(s);
   // Air Command (round 9): the Air strike's fighters leave, and radar warns side 0. A no-op without it.
   airCommandStep(s);
+  // Infantry Command (round 10): suppression wears off. A no-op without it.
+  infantryStep(s);
   // round7:structures begin. Infantry going into Fortified Bunkers. A no-op without strategic structures.
   bunkersStep(s);
   // round7:structures end.
@@ -680,6 +684,8 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
   // stepAlong changes.
   if (u.squad !== undefined) sp = squadPace(s, ctx.units, ctx.occ, u, sp, tuned);
   // round6:D end.
+  // Infantry Command (round 10): a pinned-down soldier crawls (u.suppress exists only with it).
+  if (u.suppress !== undefined && suppressed(u)) sp *= SUPPRESS_SPEED;
   // Ships keep to open water (the naval layer); everything else to land.
   const sea = isShip(u);
   const dx = tx - u.x;
@@ -857,7 +863,7 @@ function acquire(s: GameState, owner: Owner, x: number, y: number, range: number
     const d = dist(x, y, e.x, e.y);
     if (d > range) return;
     // A Spy nobody has spotted is never picked as a target.
-    if ((e.kind === 'spy' || UNITS[e.kind].stealth) && !seenBy(s, e, owner)) return;
+    if ((e.kind === 'spy' || canHide(e.kind)) && !seenBy(s, e, owner)) return;
     const score = d + (unitSpecOf(s, e).weapon ? 0 : 1.5);
     if (score < bestScore) {
       bestScore = score;
@@ -891,7 +897,7 @@ function acquire(s: GameState, owner: Owner, x: number, y: number, range: number
   return best;
 }
 
-function fire(s: GameState, owner: Owner, sx: number, sy: number, w: Weapon, t: Target, shooter: number, damageMul = 1): void {
+function fire(s: GameState, owner: Owner, sx: number, sy: number, w: Weapon, t: Target, shooter: number, damageMul = 1, from?: UnitSpec): void {
   // Weapon calibration (research): every weapon of the side.
   const calibrated = damageMulOf(s, owner);
   if (calibrated !== 1) damageMul *= calibrated;
@@ -934,6 +940,12 @@ function fire(s: GameState, owner: Owner, sx: number, sy: number, w: Weapon, t: 
     splash: splashOf(s, owner, w),
     shooter,
   };
+  // Infantry Command (round 10): a weapon team's suppression and a Shock Trooper's burn ride on the
+  // shot (only these kinds set them, and they exist only with it).
+  if (from) {
+    if (from.suppress) p.suppress = from.suppress;
+    if (from.burnsGarrison) p.burn = true;
+  }
   if (flight === 0) hit(s, p, shooter);
   else s.projectiles.push(p);
 }
@@ -993,6 +1005,11 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   if (t.unit) {
     const taken = damageTakenMul(s, t.unit, p.weapon);
     if (taken !== 1) raw *= taken;
+    // Infantry Command (round 10): cover and digging in (1 without it, and the product is not taken).
+    if (s.setup?.infantryCommand) {
+      const dug = infantryTakenMul(s, t.unit, p.weapon, p.splash > 0);
+      if (dug !== 1) raw *= dug;
+    }
   }
   // Countermeasures (research): anti-air does less to the side's aircraft.
   if (armor === 'aircraft' && (p.weapon === 'flak' || p.weapon === 'aamissile')) raw *= antiAirTakenMulOf(s, t.unit!.owner);
@@ -1013,6 +1030,12 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   const victim = t.unit ?? t.building!;
   if (victim.hp <= 0) return;
   victim.hp -= amount;
+  // Infantry Command (round 10): bullets and shells pin infantry down; a Shock Trooper's burst burns
+  // a soldier inside the Bunker it hits. No-ops without it.
+  if (s.setup?.infantryCommand) {
+    if (t.unit) suppressHit(s, t.unit, p.weapon, p.suppress);
+    else if (p.burn && t.building!.garrison?.length && infantryCommandOn(s)) burnGarrison(s, t.building!, raw, p, shooter);
+  }
   if (t.building) {
     const mem = s.ai[victim.owner];
     mem.hurtTick = s.tick;
@@ -1032,7 +1055,7 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
       const from = s.units.find(v => v.id === shooter);
       if (from && !canHit(unitSpecOf(s, vu).weapon!, { unit: from })) {
         // Out of its reach: it cannot answer.
-      } else if (!from || (from.kind !== 'spy' && !UNITS[from.kind].stealth) || seenBy(s, from, vu.owner)) vu.engage = shooter;
+      } else if (!from || (from.kind !== 'spy' && !canHide(from.kind)) || seenBy(s, from, vu.owner)) vu.engage = shooter;
     }
   }
   // An Engineer under fire loses his grip on a capture.
@@ -1044,6 +1067,24 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
     victim.hp = 0;
     credit(s, p.owner, victim.owner, s.units.find(v => v.id === shooter), t);
   }
+}
+
+/**
+ * Infantry Command (round 10): a Shock Trooper's burst on a Bunker also burns the first soldier
+ * inside for GARRISON_BURN of it (as flame on infantry). One who dies leaves the garrison, a kill for
+ * the burst's side.
+ */
+function burnGarrison(s: GameState, b: Building, raw: number, p: Projectile, shooter: number): void {
+  const g = b.garrison!.find(v => v.hp > 0);
+  if (!g) return;
+  g.hp -= Math.max(1, Math.round(raw * GARRISON_BURN * DAMAGE_VS[p.weapon].infantry));
+  if (g.hp > 0) return;
+  g.hp = 0;
+  const left = b.garrison!.filter(v => v.hp > 0);
+  if (left.length) b.garrison = left;
+  else delete b.garrison;
+  credit(s, p.owner, g.owner, s.units.find(v => v.id === shooter), { unit: g });
+  if (g.owner === 0) log(s, 'A soldier in a Bunker was burned out.', 'bad');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1058,6 +1099,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   // High tiers: a Mechanised Infantry carrier counts its stillness (a step clears it, stepAlong),
   // and a Rotary Cannon out of the fight spins down.
   if (spec.dismount) u.settled = Math.min(DISMOUNT_TICKS, (u.settled ?? 0) + 1);
+  // Infantry Command (round 10): every soldier counts its stillness (digging in, braced teams).
+  else if (spec.category === 'infantry' && s.setup?.infantryCommand && infantryCommandOn(s)) countStill(u);
   if (u.spin && !u.engage && (s.tick + u.id) % SPIN_DECAY_TICKS === 0) u.spin--;
   const w = weaponOf(s, u);
   if (u.cooldown > 0) u.cooldown--;
@@ -1098,7 +1141,7 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   } else if (w && (u.order.type === 'idle' || u.order.type === 'attackMove')) {
     let current = u.engage ? lookup(ctx, u.engage) : null;
     // A Spy that has slipped out of sight is dropped as a target.
-    if (current?.unit && (current.unit.kind === 'spy' || UNITS[current.unit.kind].stealth) && !seenBy(s, current.unit, u.owner)) current = null;
+    if (current?.unit && (current.unit.kind === 'spy' || canHide(current.unit.kind)) && !seenBy(s, current.unit, u.owner)) current = null;
     if (!current) u.engage = 0;
     // The Spy never picks targets of its own: it fires only when ordered to.
     if (u.kind !== 'spy' && (s.tick + u.id) % 4 === 0 && (!current || u.order.type === 'idle')) {
@@ -1120,7 +1163,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
         firing = true;
         halt(u);
         aim(u, tp.x, tp.y);
-        if (u.cooldown === 0) {
+        // Infantry Command (round 10): a braced weapon team holds fire until it has set up.
+        if (u.cooldown === 0 && !(spec.braced && bracing(u))) {
           const vet = u.vet;
           // round6:C begin. Generals: the aura's damage and reload multipliers, applied here beside
           // veterancy's, only when the unit is inside an aura (so every number is unchanged without one).
@@ -1131,7 +1175,10 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!) : weaponOf(s, u)!;
           // round6:C end.
           // Advanced production: a heavy gun without a munition holds fire (and reloads as if it had fired).
-          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1));
+          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
+          // Infantry Command (round 10): a Marksman's shot gives it away (its bullet lands at once, so
+          // stealthStep, which reads shots still in the air, never sees it).
+          if (spec.camo) u.lastShot = s.tick;
           u.cooldown = vet ? Math.round(w.cooldown * (VET_RELOAD[vet] ?? 1)) : w.cooldown;
           if (u.hero && overdrive(u)) u.cooldown = Math.max(1, Math.round(u.cooldown * OVERDRIVE_RELOAD));
           // Autoloaders (development lines): ground vehicles.
@@ -1144,6 +1191,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
             u.spin = Math.min(SPIN_MAX, (u.spin ?? 0) + 1);
             u.cooldown = Math.max(1, Math.round(u.cooldown * (1 - SPIN_STEP * u.spin)));
           }
+          // Infantry Command (round 10): a pinned-down soldier reloads slower (u.suppress exists only with it).
+          if (u.suppress !== undefined && suppressed(u)) u.cooldown = Math.max(1, Math.round(u.cooldown * SUPPRESS_RELOAD));
         }
       } else if (
         u.order.type === 'attack' ||
@@ -1515,7 +1564,7 @@ function updateBuilding(s: GameState, ctx: Ctx, b: Building): void {
   const cy = b.y + spec.h / 2;
   let t = b.engage ? lookup(ctx, b.engage) : null;
   if (t && (distToTarget(cx, cy, t) > w.range || !canHit(w, t))) t = null;
-  if (t?.unit && (t.unit.kind === 'spy' || UNITS[t.unit.kind].stealth) && !seenBy(s, t.unit, b.owner)) t = null;
+  if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind)) && !seenBy(s, t.unit, b.owner)) t = null;
   if (!t && (s.tick + b.id) % 4 === 0) {
     const found = acquire(s, b.owner, cx, cy, w.range, true, w, ctx);
     t = found ? lookup(ctx, found) : null;
@@ -1569,7 +1618,7 @@ function bunkerFire(s: GameState, ctx: Ctx, b: Building): void {
     const range = w.range + BUNKER_RANGE;
     let t = g.engage ? lookup(ctx, g.engage) : null;
     if (t && (distToTarget(cx, cy, t) > range || distToTarget(cx, cy, t) < (w.minRange ?? 0) || !canHit(w, t))) t = null;
-    if (t?.unit && (t.unit.kind === 'spy' || UNITS[t.unit.kind].stealth) && !seenBy(s, t.unit, b.owner)) t = null;
+    if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind)) && !seenBy(s, t.unit, b.owner)) t = null;
     if (!t && (s.tick + g.id) % 4 === 0) {
       const found = acquire(s, b.owner, cx, cy, range, false, w, ctx);
       t = found ? lookup(ctx, found) : null;
@@ -1577,7 +1626,9 @@ function bunkerFire(s: GameState, ctx: Ctx, b: Building): void {
     }
     g.engage = t ? (t.unit ? t.unit.id : t.building!.id) : 0;
     if (!t || g.cooldown > 0) continue;
-    fire(s, b.owner, cx, cy, w, t, 0, BUNKER_DAMAGE * (VET_DAMAGE[g.vet] ?? 1));
+    // Infantry Command (round 10): Hold the line's garrisons fire at full strength.
+    const strength = s.setup?.infantryCommand && s.players[b.owner]?.upgrades?.includes('holdline') ? 1 : BUNKER_DAMAGE;
+    fire(s, b.owner, cx, cy, w, t, 0, strength * (VET_DAMAGE[g.vet] ?? 1));
     g.cooldown = g.vet ? Math.round(w.cooldown * (VET_RELOAD[g.vet] ?? 1)) : w.cooldown;
   }
 }

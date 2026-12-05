@@ -151,8 +151,14 @@ export interface Unit {
   truck?: { site: number; hub: number; credits: number; fuel: number; x: number; y: number };
   /** Grand War (grandTrade.ts): a Supply Truck running a trade route, and which way it is going (0 out, 1 home). */
   convoy?: { route: number; leg: 0 | 1 };
-  /** High tiers, Mechanised Infantry only: ticks it has stood still, to DISMOUNT_TICKS (hightiers.ts). */
+  /**
+   * High tiers, Mechanised Infantry only: ticks it has stood still, to DISMOUNT_TICKS (hightiers.ts).
+   * Infantry Command (round 10, infantry.ts): every infantryman's too, to SETTLED_MAX (digging in,
+   * braced weapon teams, the Marksman's camouflage).
+   */
   settled?: number;
+  /** Infantry Command (round 10, infantry.ts), infantry only: suppression points, 1 to SUPPRESS_MAX; absent at none. */
+  suppress?: number;
   /** High tiers, Rotary Cannons only: shots in the current run, to SPIN_MAX (hightiers.ts). */
   spin?: number;
 }
@@ -383,6 +389,10 @@ export interface Projectile {
   splash: number;
   /** Id of the unit that fired it, or 0 (structures, and saves from before this field). */
   shooter?: number;
+  /** Infantry Command (round 10): the suppression a hit on infantry adds, when the shooter's kind sets its own (a weapon team). */
+  suppress?: number;
+  /** Infantry Command (round 10): a Shock Trooper's burst, which burns a soldier inside a Bunker it hits. */
+  burn?: true;
 }
 
 /** Things that happened, kept for a few seconds so the renderer can draw them. Never read back. */

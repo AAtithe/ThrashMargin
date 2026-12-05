@@ -1,3 +1,5 @@
+// Infantry Command (round 10): the Marksman's camouflage.
+import { camoHidden } from './infantry';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { eraMul } from './eras';
 import { isWalkable } from './map';
@@ -20,6 +22,7 @@ import {
   STEALTH_DETECT_RANGE,
   STEALTH_REVEAL_TICKS,
   UNITS,
+  canHide,
   type MapSize,
   type Owner,
   type PlacedSiteKind,
@@ -521,7 +524,11 @@ function effectsStep(s: GameState): void {
  * last shot, or inside a recon sweep of side 0's team. The Spy has its own rule (isDetected).
  */
 export function stealthSeen(s: GameState, u: Unit, by: Owner): boolean {
-  if (!UNITS[u.kind].stealth || isAlly(s, u.owner, by)) return true;
+  if (!UNITS[u.kind].stealth || isAlly(s, u.owner, by)) {
+    // Infantry Command (round 10): the Marksman hides by the same rule, but only while settled and
+    // quiet (camoHidden); otherwise, and for every other kind, it is seen.
+    if (!UNITS[u.kind].camo || isAlly(s, u.owner, by) || !camoHidden(s, u)) return true;
+  }
   if (u.lastShot !== undefined && s.tick - u.lastShot <= STEALTH_REVEAL_TICKS) return true;
   for (const e of s.units) {
     if (e.hp <= 0 || !isAlly(s, e.owner, by)) continue;
@@ -556,15 +563,15 @@ export function seenBy(s: GameState, u: Unit, by: Owner): boolean {
  */
 function stealthStep(s: GameState): void {
   let any = false;
-  for (const u of s.units) if (u.hp > 0 && UNITS[u.kind].stealth) any = true;
+  for (const u of s.units) if (u.hp > 0 && canHide(u.kind)) any = true;
   if (!any) return;
   for (const p of s.projectiles) {
     if (p.firedAt !== s.tick || !p.shooter) continue;
     const u = s.units.find(v => v.id === p.shooter);
-    if (u && UNITS[u.kind].stealth) u.lastShot = s.tick;
+    if (u && canHide(u.kind)) u.lastShot = s.tick;
   }
   for (const u of s.units) {
-    if (u.hp <= 0 || !UNITS[u.kind].stealth) continue;
+    if (u.hp <= 0 || !canHide(u.kind)) continue;
     for (const by of sidesOf(s)) {
       if (!isEnemy(s, u.owner, by) || stealthSeen(s, u, by)) continue;
       for (const v of s.units) {
