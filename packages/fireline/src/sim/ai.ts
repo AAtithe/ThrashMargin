@@ -252,8 +252,9 @@ const HARD_BEFORE_ROUND9: Partial<Tactics> = { rocketTurrets: 2, walls: 5 };
  * A difficulty's tactics for this battle. Round 9's sharper play (fireline-round9-air.md 3.2) is for
  * skirmishes only: a campaign mission's commander and a War for the Planet battle play as before.
  */
-function tacticsFor(s: GameState, diff: Difficulty): Tactics {
-  if (sharpOn(s)) return TACTICS[diff];
+function tacticsFor(s: GameState, diff: Difficulty, owner?: Owner): Tactics {
+  // The fortified-road test side (aiOpening.ts, harness only) keeps Hard's earlier defences: it is a scripted turtle.
+  if (sharpOn(s)) return owner !== undefined && diff === 'hard' && roadSide(owner) ? { ...TACTICS[diff], ...HARD_BEFORE_ROUND9 } : TACTICS[diff];
   return { ...TACTICS[diff], ...BEFORE_ROUND9, ...(diff === 'hard' ? HARD_BEFORE_ROUND9 : {}) };
 }
 
@@ -333,9 +334,9 @@ function commander(s: GameState, owner: Owner): void {
   // (aiScale.ts); 'standard' maps unchanged.
   // Commander characters (characters.ts): the side's character adjusts the scaled numbers and its tactics.
   // Round 9: Hard's plan in a skirmish (aiScale.ts sharpPlan): two refineries more, fewer turrets.
-  const d = sharpPlan(s, diff, characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff, owner), mode))));
+  const d = sharpPlan(s, diff, characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff, owner), mode))), roadSide(owner));
   // round5:B end.
-  const t = characterTactics(s, owner, tacticsFor(s, diff));
+  const t = characterTactics(s, owner, tacticsFor(s, diff, owner));
   const mem = s.ai[owner];
   normalise(mem);
   // round7:adaptive begin. A look round and the plan reconsidered, every few seconds (aiAdapt.ts).
@@ -1327,7 +1328,7 @@ function nextStructure(
   if (farmUrgent(s, owner) && unlocked(s, owner, 'farm')) return powerFor('farm');
   // Supply lines (2026-11-21): a cut-off producer is reconnected before anything else. Never without them.
   if (depotSpot(s, owner) && unlocked(s, owner, 'depot')) return powerFor('depot');
-  const t = advanced ? tacticsFor(s, advanced) : null;
+  const t = advanced ? tacticsFor(s, advanced, owner) : null;
   const armourPlan = !!t && pacedResearch(s) && armourThreat(s, owner);
   const plan: [BuildingKind, number][] = t
     ? [

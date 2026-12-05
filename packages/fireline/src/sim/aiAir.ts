@@ -40,6 +40,8 @@ import { aiChoosePath, eraNext, researchReady } from './aiEras';
 import { erasOn } from './eras';
 // round7:structures begin.
 import { apparentKind, apparentSpecOf, strategicOn } from './structures';
+// Round 9: the fortified-road test side keeps Hard's earlier plan (aiScale.ts sharpPlan).
+import { roadSide } from './aiOpening';
 // round7:structures end.
 
 /**
@@ -253,7 +255,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   if (s.mission || !techAllowed(s, owner, 'helipad')) return;
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
   // Commander characters (characters.ts): the side's character, as the commander reads it; unchanged without one.
-  const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)));
+  const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)), roadSide(owner));
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
   const t0 = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
   // Round 9's sharper air play is for skirmishes only (aiScale.ts sharpOn); a War for the Planet battle flies as before.
@@ -453,7 +455,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
 export function airStructures(s: GameState, owner: Owner): [BuildingKind, number][] {
   if (s.mission || !techAllowed(s, owner, 'helipad')) return [];
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
-  const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)));
+  const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)), roadSide(owner));
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
   const t = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
@@ -965,8 +967,10 @@ function airlift(s: GameState, owner: Owner, t: AirTactics, home: { x: number; y
   const c = craft.find(u => airRoleOf(u) === 'transport' && u.order.type === 'rearm' && !u.carried?.length && isStill(s, u));
   if (!c) return;
   const busy = new Set([...(mem.waveIds ?? []), ...(mem.raidIds ?? []), ...(mem.siteParties ?? []).flatMap(p => p.ids)]);
+  // Round 9 (3.1): riders this carrier can take (canRide with the carrier: infantry only aloft). Without
+  // it, a commander with tanks idle nearer the pad picked them, none could board, and no airlift flew.
   const idle = s.units
-    .filter(u => u.owner === owner && canRide(u) && unitSpecOf(s, u).weapon && hitsGround(unitSpecOf(s, u).weapon!) && u.order.type === 'idle' && !busy.has(u.id) && dist(u.x, u.y, home.x, home.y) < 14)
+    .filter(u => u.owner === owner && canRide(u, c) && unitSpecOf(s, u).weapon && hitsGround(unitSpecOf(s, u).weapon!) && u.order.type === 'idle' && !busy.has(u.id) && dist(u.x, u.y, home.x, home.y) < 14)
     .sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y) || a.id - b.id)
     .slice(0, t.airliftSize);
   if (idle.length < Math.min(4, t.airliftSize)) return;

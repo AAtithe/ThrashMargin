@@ -145,12 +145,13 @@ export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet;
  * more refineries, in the early plan (the third came only after the Tech Centre), with a sixth hauler
  * (ai.ts haulerCap). Measured (ladder, Hard from the base-income seat against Normal, 150 seeds): 77%
  * with 0.6 and one more refinery, 84% with 0.35, 87% with 0.35 and two more. Every other difficulty,
- * and every mission: `d` itself.
+ * and every mission: `d` itself, as for the fortified-road test side (`exempt`, aiOpening.ts roadSide),
+ * a scripted turtle whose own turrets stand on its road.
  */
 export const HARD_TURRET_SHARE = 0.35;
 export const HARD_EXTRA_REFINERIES = 2;
-export function sharpPlan(s: GameState, diff: Difficulty, d: DifficultySpec): DifficultySpec {
-  if (diff !== 'hard' || !sharpOn(s)) return d;
+export function sharpPlan(s: GameState, diff: Difficulty, d: DifficultySpec, exempt = false): DifficultySpec {
+  if (diff !== 'hard' || !sharpOn(s) || exempt) return d;
   return { ...d, turrets: Math.max(1, Math.round(d.turrets * HARD_TURRET_SHARE)), refineries: d.refineries + HARD_EXTRA_REFINERIES };
 }
 
