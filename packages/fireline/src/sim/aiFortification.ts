@@ -24,7 +24,7 @@ export const FORT_PRESSURE_MIN = 20;
 /** Ticks since the last blast within which it still counts as being shelled (for Point Defence). */
 export const FORT_RECENT = 900;
 /** Point Defence emplacements the commander keeps, by difficulty. */
-export const FORT_PD_MAX: Record<Difficulty, number> = { easy: 0, normal: 2, hard: 3 };
+export const FORT_PD_MAX: Record<Difficulty, number> = { easy: 0, normal: 2, hard: 3, brutal: 3 };
 
 /** True when this side's commander plays the line at all in this battle. */
 export function commanderFortifies(s: GameState, diff: Difficulty): boolean {

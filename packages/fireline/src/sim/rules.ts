@@ -1862,7 +1862,12 @@ export const SELL_RETURN = 0.5;
 /** Repair costs this share of the cost per hit point restored, relative to cost/hp. */
 export const REPAIR_COST_SHARE = 0.4;
 
-export type Difficulty = 'easy' | 'normal' | 'hard';
+/**
+ * Brutal (round 9, fireline-round9-air.md 3.4) is the fifth difficulty, above Hard, for skirmishes and
+ * Grand War only: never a campaign level (campaign/difficulty.ts CAMPAIGN_LEVELS) and never offered for
+ * War for the Planet.
+ */
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'brutal';
 
 export interface DifficultySpec {
   label: string;
@@ -1925,9 +1930,44 @@ export const DIFFICULTIES: Record<Difficulty, DifficultySpec> = {
     factories: 2,
     turrets: 4,
   },
+  // Round 9 (fireline-round9-air.md 3.4). Its open advantages are BRUTAL's, below; this row's income is
+  // BRUTAL.income so every reader of DIFFICULTIES[d].income agrees with the lobby.
+  brutal: {
+    label: 'Brutal',
+    blurb:
+      'Built not to be beaten. The sharpest commander, deciding every tick, with open advantages: income ×1.6, building and research in 0.8 of the time, half as many credits again to start, and it knows where your base is from the first second.',
+    period: 1,
+    firstAttack: 2100,
+    attackInterval: 1500,
+    firstWave: 8,
+    waveGrowth: 3,
+    waveCap: 30,
+    income: 1.6,
+    refineries: 3,
+    factories: 2,
+    turrets: 3,
+  },
 };
 
+/**
+ * Brutal's open advantages (round 9, 3.4), every one stated in the lobby and nothing beyond them. A side
+ * the Brutal commander plays (state.ts brutalSide) takes all four: what its refineries pay, its build
+ * speed for structures and units (1.25 is 0.8 of the time), its research speed likewise, and its
+ * starting credits. Its fifth, knowing where the opponent's base is, is the knowledge every commander
+ * already has (it sees the whole map); Brutal's commander uses it from its first decision (ai.ts).
+ */
+export const BRUTAL = { income: 1.6, buildRate: 1.25, researchRate: 1.25, startCredits: 1.5 } as const;
+/** Brutal's advantages as the lobby states them. */
+export const BRUTAL_ADVANTAGES: string[] = [
+  'Income ×1.6',
+  'Production and research in 0.8 of the time',
+  'Starting credits +50%',
+  'Knows where your base is from the start',
+];
+
 export const DEFAULT_DIFFICULTY: Difficulty = 'normal';
+/** Hard's play or above: every check that gave Hard something more gives Brutal it too (round 9, 3.4). */
+export const hardPlay = (d: Difficulty): boolean => d === 'hard' || d === 'brutal';
 
 // ---- Difficulty levels: ranks (2026-11-29) ----------------------------------------------------------------
 //
@@ -1938,8 +1978,9 @@ export const DEFAULT_DIFFICULTY: Difficulty = 'normal';
 // builds faster and attacks sooner. It never cheats on sight or rules: every level sees the map the
 // same way and pays for everything it builds. Only computer sides take a level's bonus.
 
-export type Rank = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
-export const RANK_IDS: Rank[] = [1, 2, 3, 4, 5, 6, 7, 8];
+// Round 9 (3.4): a ninth level, Brutal, is the Brutal difficulty with exactly BRUTAL's advantages.
+export type Rank = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+export const RANK_IDS: Rank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 export interface RankSpec {
   name: string;
@@ -1966,11 +2007,13 @@ export const RANKS: Record<Rank, RankSpec> = {
   // 2026-11-30: softened from income 1.5 and starting credits 1.5. Measured, it was the largest step of
   // the eight: a Hard reference never won, and battles ended a third sooner than at Major.
   7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, blurb: 'Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
-  8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, blurb: 'The hardest: nearly double your income, double the starting credits, faster building and relentless waves.' },
+  8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, blurb: 'Hard play with the biggest purse: nearly double your income, double the starting credits, faster building and relentless waves.' },
+  // Round 9 (fireline-round9-air.md 3.4): the Brutal commander, with exactly BRUTAL's advantages.
+  9: { name: 'Brutal', play: 'brutal', income: BRUTAL.income, startCredits: BRUTAL.startCredits, buildRate: BRUTAL.buildRate, attackMul: 1, blurb: 'A setting you are not expected to win. The sharpest commander there is, deciding every tick: research never paused, waves sized to beat your defence, fire focused on your weakest exposed units, damaged units pulled back to repair, attacks from several sides on a large map and the whole air war. Its open advantages, and there are no others: income ×1.6, production and research in 0.8 of the time, starting credits +50%, and it knows where your base is from the start.' },
 };
 
 /** The rank each difficulty is, for a battle set up before levels. */
-export const RANK_OF: Record<Difficulty, Rank> = { easy: 2, normal: 4, hard: 6 };
+export const RANK_OF: Record<Difficulty, Rank> = { easy: 2, normal: 4, hard: 6, brutal: 9 };
 
 /** A rank's numbers applied to a difficulty spec's attack timing (the same object when the multiple is 1). */
 export function rankTiming(spec: DifficultySpec, rank: Rank | null | undefined): DifficultySpec {
@@ -2282,6 +2325,14 @@ export interface SkirmishSetup {
   adaptive?: boolean;
   // round7:adaptive end.
   /**
+   * Round 9 (fireline-round9-air.md, sections 3.1 and 3.2): the sharper commander. Research no longer
+   * waits for the last Helipad, the Lab and Helipads join its structure plan, aircraft count in its
+   * army's value, full waves go early and reinforcements stream to them, aircraft strike by kind and
+   * fly with the wave, and Hard builds fewer turrets and more refineries. On only when exactly true:
+   * absent on older setups, so they play exactly as before; DEFAULT_SETUP turns it on.
+   */
+  sharpCommander?: boolean;
+  /**
    * Advanced production (2026-11-22, phase 4 of the economy; production.ts): food from Farms feeding
    * Quarters, munitions from a Munitions Works for the heavy guns and aircraft, and the Supply
    * Truck. Needs territory (normaliseSetup turns it off without). Absent: off.
@@ -2424,6 +2475,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   eras: false,
   // Air Command (round 9): on for a new skirmish; absent on an older setup reads as off.
   airCommand: true,
+  // Round 9: the sharper commander, on for a new skirmish.
+  sharpCommander: true,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -2467,6 +2520,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   rank: null,
   eras: false,
   airCommand: false,
+  sharpCommander: false,
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -2508,6 +2562,8 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   eras: false,
   // Air Command (round 9, fireline-round9-air.md): on in every Grand War preset.
   airCommand: true,
+  // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
+  sharpCommander: false,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {

@@ -185,14 +185,14 @@ function rulesAndPresets(ok: Ok): void {
   // The armies' round 6 (fireline-round6-design.md, section 10) puts its four fields after the pace.
   ok(keys.indexOf('pace') === keys.indexOf('research') + 1, 'research comes just before pace');
   // round7:adaptive begin. Round 7's adaptive comes after round 6's four.
-  ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
+  ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand', 'sharpCommander']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
   // round7:adaptive end.
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
     ok(JSON.stringify(Object.keys(preset)) === JSON.stringify(keys), `${name} states every setup field, research included`);
     for (const k of keys) ok((preset as unknown as Record<string, unknown>)[k] !== undefined, `${name}.${k} is stated`);
   }
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false }), 'an empty setup normalises to the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, sharpCommander: false }), 'an empty setup normalises to the default, bar the structure toggles, characters and events');
   ok(normaliseSetup({ research: 'junk' as never }).research === DEFAULT_SETUP.research, 'junk research takes the default\'s value');
   ok(normaliseSetup({ research: 'junk' as never }, LEGACY_SETUP).research === LEGACY_SETUP.research, 'junk research takes the legacy base\'s value');
   ok(normaliseSetup({ tech: 'standard', research: 'lines' }).research === 'classic', 'standard tech is always classic');
@@ -1024,16 +1024,26 @@ const AI_LINES: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining'],
   normal: ['refining', 'plating', 'calibration', 'airframes', 'engines', 'refining2', 'plating2', 'reactive'],
   hard: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'],
+  // Round 9: Brutal researches Hard's lists (Air Command's line first when it is on: drive-brutal.ts).
+  brutal: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'],
 };
 const AI_CLASSIC: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining'],
   normal: ['refining', 'plating', 'calibration', 'airframes', 'engines', 'countermeasures'],
   hard: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'countermeasures'],
+  brutal: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'countermeasures'],
 };
 const AI_LOADOUTS: Record<Difficulty, Partial<Record<UnitKind, ModuleId[]>>> = {
   easy: {},
   normal: { tank: ['longbarrel'], hauler: ['orecage'] },
   hard: {
+    tank: ['longbarrel', 'tracks'],
+    bastion: ['longbarrel', 'tracks'],
+    flametank: ['tracks', 'smoke'],
+    buggy: ['fueltank'],
+    hauler: ['orecage'],
+  },
+  brutal: {
     tank: ['longbarrel', 'tracks'],
     bastion: ['longbarrel', 'tracks'],
     flametank: ['tracks', 'smoke'],

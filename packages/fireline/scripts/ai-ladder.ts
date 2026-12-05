@@ -41,6 +41,11 @@
  *   tsx scripts/ai-ladder.ts ... --sites --hold              neutral sites, and hold victory (needs --sites)
  *   tsx scripts/ai-ladder.ts --map random --high-tiers       high tiers (2026-11-28): tier three's additions, tiers four and five
  *   tsx scripts/ai-ladder.ts --map random --eras              the era tree (2026-11-29): eras, the economy tree and paths
+ *   tsx scripts/ai-ladder.ts --map random --air-command       Air Command on (round 9; off without the flag)
+ *   tsx scripts/ai-ladder.ts --map random --match new:brutal,new:hard --match new:hard,new:brutal
+ *     Brutal (round 9, 3.4) against Hard both ways round. Brutal takes its open advantages in either seat
+ *     (income, build and research speed, starting credits); Hard keeps the usual seat rule (its income
+ *     bonus on side 1 only).
  *   tsx scripts/ai-ladder.ts --factions               the two armies (round 6): Ashen against Meridian
  *                                                      from both seats, and the Meridian mirror, on
  *                                                      --map random unless a map is given
@@ -99,7 +104,7 @@ import { OPENINGS, OPENING_SPECS, setOpening, type Opening } from '../src/sim/ai
 if (process.env.ADAPT_PARTS) setAdaptiveParts(process.env.ADAPT_PARTS.includes('mix'), process.env.ADAPT_PARTS.includes('plans'));
 import { scaledFor } from '../src/sim/aiScale';
 import { DIFFICULTIES, FACTIONS, GAME_PACES, GAME_PACE_ORDER, MAP_SIZES, MAP_TYPES, UPGRADE_LINE, difficultyForPace, type Difficulty, type Faction, type GamePace, type MapSize, type MapType, type Owner, type SkirmishSetup, RANKS, type Rank } from '../src/sim/rules';
-import { createInitialState } from '../src/sim/state';
+import { brutalCredits, createInitialState } from '../src/sim/state';
 import { setLateGameOverride } from '../src/sim/aiTiers';
 import { baselineAi } from './ai-baseline';
 import { prevAi } from './ai-prev';
@@ -158,6 +163,9 @@ const FIRST = Math.max(1, Math.floor(Number(arg('--first', '1'))) || 1);
 const HOLD_TICKS = Math.round(Number(arg('--hold-attacks', '0')) * 600);
 const HEAVY = new Set(['railtank', 'rotarygun', 'atomictank']);
 const ERAS_ON = args.includes('--eras');
+// Round 9: --air-command turns Air Command on (setup.airCommand; off without the flag, as an older setup reads).
+const AIR_COMMAND = args.includes('--air-command');
+if (AIR_COMMAND && args.includes('--map') === false) throw new Error('--air-command needs a skirmish setup: give --map');
 const GENERALS = args.includes('--generals');
 const SIZE = arg('--size', 'standard') as MapSize;
 if (!MAP_SIZES.includes(SIZE)) throw new Error(`bad size "${SIZE}"`);
@@ -207,6 +215,8 @@ if (LEGACY && INDUSTRY) throw new Error('--industry needs a --map other than leg
 const FORTIFICATION = args.includes('--fortification');
 // round7:adaptive begin. The setup's adaptive commander for unmarked sides: off unless asked for.
 const ADAPTIVE = arg('--adaptive', 'off');
+// Round 9: the sharper commander (setup.sharpCommander), on unless `--sharp off` (the commander before round 9).
+const SHARP = arg('--sharp', 'on');
 if (ADAPTIVE !== 'on' && ADAPTIVE !== 'off') throw new Error(`bad --adaptive "${ADAPTIVE}"`);
 // round7:adaptive end.
 // Commander characters and battlefield events (2026-11-28): off unless asked for.
@@ -244,6 +254,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     // round7:adaptive begin
     adaptive: ADAPTIVE === 'on',
     // round7:adaptive end
+    sharpCommander: SHARP === 'on',
     ...(PRODUCTION ? { production: true } : {}),
     ...(UPKEEP ? { upkeep: true } : {}),
     ...(SEASONS ? { seasons: true } : {}),
@@ -254,6 +265,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     ...(HIGH_TIERS ? { highTiers: true } : {}),
     ...(RANK ? { rank: RANK as Rank } : {}),
     ...(ERAS_ON ? { eras: true } : {}),
+    ...(AIR_COMMAND ? { airCommand: true } : {}),
   };
 }
 const AIS = { new: null, prev: prevAi, old: baselineAi } as const;
@@ -370,6 +382,10 @@ function play(m: Match, seed: number): Result & { match: number } {
   const setup = base && armies.some(a => a !== 'meridian') ? { ...base, factions: armies } : base;
   let s = createInitialState(name, name, { seed: name, difficulty: m.sides[1].difficulty, createdAt: 0, autopilot: true, ...(setup ? { setup } : {}) });
   s.autopilotDifficulty = m.sides[0].difficulty;
+  // Brutal (round 9, 3.4) takes its open advantages in either seat: the engine pays and speeds side 0 at
+  // Brutal under the autopilot (state.ts brutalSide); its starting credits are set here, as
+  // createInitialState sets side 1's.
+  if (m.sides[0].difficulty === 'brutal') s.players[0].credits = brutalCredits(s.players[0].credits);
   // Side 0's first attack at its own difficulty and the pace, scaled for the map's size as side 1's already is.
   // With characters, on side 0's character's clock (characters.ts), as side 1's already is.
   s.ai[0].nextAttack = characterSpec(s, 0, scaledFor(s, difficultyForPace(m.sides[0].difficulty, PACE))).firstAttack;
@@ -448,7 +464,7 @@ if (workerAt >= 0) {
   const matches = matchesFromArgs();
   const total = matches.length * SEEDS;
   console.log(`Fireline AI ladder: ${matches.length} matches x ${SEEDS} seeds = ${total} battles, ${JOBS} jobs, cap ${CAP} ticks`);
-  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}${ERAS_ON ? ', eras on' : ''}`);
+  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}, sharp commander ${SHARP}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}${ERAS_ON ? ', eras on' : ''}`);
   const started = Date.now();
   const results: Result[] = [];
   const script = fileURLToPath(import.meta.url);
@@ -465,6 +481,7 @@ if (workerAt >= 0) {
           ...['--map', MAP, '--tech', TECH, '--credits', String(CREDITS), '--ore', ORE, '--research', RESEARCH, '--size', SIZE],
           // round7:adaptive
           ...['--adaptive', ADAPTIVE],
+          ...['--sharp', SHARP],
           ...(LEGACY ? [] : ['--pace', PACE]),
           ...(HEROES ? ['--heroes'] : []),
           ...(GENERALS ? ['--generals'] : []),

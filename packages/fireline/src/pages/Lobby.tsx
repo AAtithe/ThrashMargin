@@ -24,6 +24,7 @@ import {
   DEFAULT_DIFFICULTY,
   DIFFICULTIES,
   RANKS,
+  BRUTAL_ADVANTAGES,
   RANK_IDS,
   RANK_OF,
   rankTiming,
@@ -488,7 +489,7 @@ export default function Lobby() {
                     <button key={r} type="button" className="fl-level" aria-pressed={level === r} data-testid={`level-${r}`} onClick={() => setLevel(r)}>
                       <span className="fl-level-name">
                         {r}. {rank.name}
-                        {r === RANK_OF[rank.play] ? <span className="fl-level-was"> ({DIFFICULTIES[rank.play].label})</span> : null}
+                        {r === RANK_OF[rank.play] && DIFFICULTIES[rank.play].label !== rank.name ? <span className="fl-level-was"> ({DIFFICULTIES[rank.play].label})</span> : null}
                       </span>
                       <span className="fl-level-attack">
                         {/* Commander characters (src/sim/characters.ts): the seed moves the first attack, so the card gives the range. */}
@@ -517,7 +518,12 @@ export default function Lobby() {
                         {DIFFICULTIES[rank.play].label} play. Waves of {spec.firstWave}, growing to {spec.waveCap}, every ~{minutes(spec.attackInterval)} min.{' '}
                         Income ×{rank.income}
                         {rank.startCredits !== 1 ? `, starting credits ×${rank.startCredits}` : ''}
-                        {rank.buildRate !== 1 ? `, builds ${Math.round((rank.buildRate - 1) * 100)}% faster` : ''}.
+                        {rank.play === 'brutal'
+                          ? ', production and research in 0.8 of the time'
+                          : rank.buildRate !== 1
+                            ? `, builds ${Math.round((rank.buildRate - 1) * 100)}% faster`
+                            : ''}
+                        .
                       </span>
                     </button>
                   );
@@ -528,6 +534,12 @@ export default function Lobby() {
                 {GAME_PACES[setup.pace].attackMul !== 1 &&
                   ` At ${GAME_PACES[setup.pace].name} size every attack comes ${attackText(GAME_PACES[setup.pace].attackMul).toLowerCase()}${(setup.size ?? 'standard') !== 'standard' ? ', and later still on a larger map' : ''}: the first at about ${minutes(rankTiming(scaledForSetup(setup, difficultyForPace(RANKS[level].play, setup.pace)), level).firstAttack)} minutes.`}{' '}
                 At every level the computer sees the whole map, pays for everything it builds and fights with the same units you do.
+                {RANKS[level].play === 'brutal' && (
+                  <>
+                    {' '}
+                    <span data-testid="brutal-advantages">Brutal's advantages, all of them: {BRUTAL_ADVANTAGES.join('; ').toLowerCase()}.</span>
+                  </>
+                )}
                 {setup.characters && ' With varied commanders, its character (drawn from the seed) moves its timing, its defences and its army: the waves and base figures above are for a Steady commander.'}
               </p>
             </SetupStep>

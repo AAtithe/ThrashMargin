@@ -19,7 +19,7 @@
  * `adaptive` off (or absent), on Easy, in a mission or in a planet battle, every hook below returns
  * its input unchanged, and the battle plays byte-identically to the commander before round 7.
  */
-import { BUILDINGS, DAMAGE_VS, UNITS, type Armor, type Difficulty, type Owner, type UnitKind, type WeaponKind } from './rules';
+import { BUILDINGS, DAMAGE_VS, UNITS, hardPlay, type Armor, type Difficulty, type Owner, type UnitKind, type WeaponKind } from './rules';
 import { alarm, oreLeft, setupOf, teamVisibility, techAllowed, unlocked } from './state';
 import { isAlly, isEnemy, startOf } from './sides';
 import { armyValue, enemyArmyValue, teamArmyValue } from './aiStrength';
@@ -157,7 +157,7 @@ export function adaptiveOn(s: GameState, owner: Owner): boolean {
 }
 
 function tuningOf(s: GameState, owner: Owner): AdaptTuning {
-  return ADAPT_TUNING[difficultyOf(s, owner) === 'hard' ? 'hard' : 'normal'];
+  return ADAPT_TUNING[hardPlay(difficultyOf(s, owner)) ? 'hard' : 'normal'];
 }
 
 function blank(): AdaptMemory {

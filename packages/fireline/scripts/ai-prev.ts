@@ -112,6 +112,20 @@ const TACTICS: Record<Difficulty, Tactics> = {
     counter: true,
     gatherShare: 0.8,
   },
+  // Round 9: Brutal did not exist when this commander was frozen; it plays Brutal as Hard.
+  brutal: {
+    extraHaulers: 2,
+    raidSize: 3,
+    firstRaid: 3000,
+    raidInterval: 1800,
+    retreatBelow: 0.3,
+    repairBelow: 0.7,
+    repairReserve: 400,
+    focus: true,
+    regroup: true,
+    counter: true,
+    gatherShare: 0.8,
+  },
 };
 
 interface Pt {

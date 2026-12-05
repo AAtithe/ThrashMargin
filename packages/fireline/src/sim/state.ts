@@ -3,7 +3,7 @@ import { unpackState } from './pack';
 import { migrateAir } from './air';
 import { productionOn, startProduction } from './production';
 import { migrateNaval } from './naval';
-import { scaledFor } from './aiScale';
+import { scaledFor, sharpOn } from './aiScale';
 import { generateMap, idx } from './map';
 import { generateSkirmishMap, randomMapType } from './maps';
 import { seedFromString } from './rng';
@@ -67,6 +67,7 @@ import {
   type SkirmishSetup,
   type SupportPower,
   type UnitKind,
+  BRUTAL,
   RANK_IDS,
   RANKS,
   rankTiming,
@@ -211,6 +212,8 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // round7:adaptive begin. The adaptive commander: on only when exactly true, else the base's (off for a base without it).
   const adaptive = typeof r.adaptive === 'boolean' ? r.adaptive : (base.adaptive ?? false);
   // round7:adaptive end.
+  // Round 9: the sharper commander, on only when exactly true (absent on an older setup: off).
+  const sharpCommander = r.sharpCommander === true;
   // Advanced production (2026-11-22): on only when exactly true, and only with territory.
   const production = territory && (typeof r.production === 'boolean' ? r.production : (base.production ?? false));
   // Army upkeep (2026-11-27): on only when exactly true, and only with advanced production.
@@ -234,7 +237,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Air Command (round 9; aircommand.ts): on only when exactly true, with advanced tech and development
   // lines. Absent reads as off whatever the base, so every older setup and save plays exactly as before.
   const airCommand = tech === 'advanced' && research === 'lines' && r.airCommand === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, ...(grand ? { grand } : {}) };
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, sharpCommander, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -263,8 +266,21 @@ export const computerIncome = (s: GameState): number => {
 /** A computer side's build speed multiple: its rank's, else 1. Side 0 is the player and never takes it. */
 export const rankBuildRate = (s: GameState, owner: Owner): number => {
   const r = rankOf(s);
-  return r && owner !== 0 ? RANKS[r].buildRate : 1;
+  // Brutal (round 9, 3.4): Brutal's build speed for a side it plays, with or without its level.
+  return r && owner !== 0 ? RANKS[r].buildRate : brutalSide(s, owner) ? BRUTAL.buildRate : 1;
 };
+/**
+ * Brutal (round 9, fireline-round9-air.md 3.4): true for a side the Brutal commander plays, which takes
+ * Brutal's open advantages (rules.ts BRUTAL): a computer side of a battle at Brutal, or side 0 when the
+ * harness's autopilot plays it at Brutal (the ladder; a real side 0 is the player and never does). Never
+ * a campaign mission or a War for the Planet battle.
+ */
+export const brutalSide = (s: GameState, owner: Owner): boolean =>
+  !s.mission && !s.planet && (owner === 0 ? !!s.autopilot && s.autopilotDifficulty === 'brutal' : s.difficulty === 'brutal');
+/** What a side's refineries pay: computerIncome for a computer side, Brutal's for side 0 at Brutal under the autopilot, else 1. */
+export const sideIncome = (s: GameState, owner: Owner): number => (owner !== 0 ? computerIncome(s) : brutalSide(s, 0) ? BRUTAL.income : 1);
+/** Brutal's starting credits from a setup's (rounded to the hundred, as a level's are). */
+export const brutalCredits = (c: number): number => Math.round((c * BRUTAL.startCredits) / 100) * 100;
 /** True when the commander uses paced research: development lines and a paced pace. */
 export const pacedResearch = (s: GameState): boolean => researchModeOf(s) === 'lines' && GAME_PACES[paceOf(s)].paced;
 
@@ -411,7 +427,9 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   const difficulty = rank ? RANKS[rank].play : opts.difficulty && opts.difficulty in DIFFICULTIES ? opts.difficulty : DEFAULT_DIFFICULTY;
   const d = setup ? rankTiming(difficultyForPace(difficulty, setup.pace), rank) : DIFFICULTIES[difficulty];
   // A rank's starting credits go to the computer sides only (side 0 is the player).
-  const rankCredits = (o: Owner, c: number): number => (rank && o !== 0 && RANKS[rank].startCredits !== 1 ? Math.round((c * RANKS[rank].startCredits) / 100) * 100 : c);
+  // Brutal (round 9, 3.4) without its level (Grand War, a harness battle): Brutal's starting credits likewise.
+  const rankCredits = (o: Owner, c: number): number =>
+    rank && o !== 0 && RANKS[rank].startCredits !== 1 ? Math.round((c * RANKS[rank].startCredits) / 100) * 100 : !rank && o !== 0 && difficulty === 'brutal' ? brutalCredits(c) : c;
   const teams = setup && n > 2 ? (opts.teams !== undefined ? normaliseTeams(opts.teams, n) : teamsFor(n, setup.mode)) : [0, 1];
 
   const s: GameState = {
@@ -981,8 +999,8 @@ export function migrateState(raw: unknown): GameState | null {
   }
   migrateAir(out);
   // Paced research (round 6): the commander's saving target is kept only in a paced battle, and
-  // (round 9, aiAir.ts saveResearch) in any skirmish, where Normal and Hard save for unpaced research.
-  const paced = pacedResearch(out) || (!out.mission && !out.planet);
+  // (round 9, aiAir.ts saveResearch) with the sharper commander, where Normal and Hard save for unpaced research.
+  const paced = pacedResearch(out) || sharpOn(out);
   out.ai = out.ai.map(m => {
     if (!m || typeof m !== 'object' || !('researchFor' in m)) return m;
     if (paced && Number.isFinite(m.researchFor) && m.researchFor! > 0) return m;

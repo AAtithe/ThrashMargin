@@ -124,7 +124,7 @@ import {
   sabotaged,
   syncSkirmishPowers,
   updateExplored,
-  computerIncome,
+  sideIncome,
   rankBuildRate,
 } from './state';
 import { computerSides, enemiesOf, isAlly, isEnemy, sidesOf, teamOf } from './sides';
@@ -1455,7 +1455,8 @@ function harvestStep(s: GameState, ctx: Ctx, u: Unit): void {
       // A side's Logistics perk (side 0's in a campaign; any side's doctrine in round 6) raises its income.
       const perks = perksFor(s, u.owner);
       // Difficulty levels (2026-11-29): a rank's income, else the difficulty's (computerIncome).
-      let mul = (u.owner !== 0 ? computerIncome(s) : 1) * (perks ? perks.harvestMul : 1);
+      // Brutal (round 9, 3.4): sideIncome also pays side 0 Brutal's when the harness's autopilot plays it at Brutal.
+      let mul = sideIncome(s, u.owner) * (perks ? perks.harvestMul : 1);
       // Refinery efficiency (research).
       const refined = incomeMulOf(s, u.owner);
       if (refined !== 1) mul *= refined;

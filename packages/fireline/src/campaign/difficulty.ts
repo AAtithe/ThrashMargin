@@ -18,7 +18,9 @@ import type { MissionSpec, TriggerSpec } from '../sim/types';
  * objective timings and hold or survive durations (the briefings name them in prose), and rewards.
  */
 
-export const CAMPAIGN_LEVELS: Difficulty[] = ['easy', 'normal', 'hard'];
+/** The campaign's levels: Brutal (round 9) is a skirmish and Grand War difficulty only, never one of them. */
+export type CampaignLevel = Exclude<Difficulty, 'brutal'>;
+export const CAMPAIGN_LEVELS: CampaignLevel[] = ['easy', 'normal', 'hard'];
 
 export interface CampaignLevelSpec {
   label: string;
@@ -34,7 +36,7 @@ export interface CampaignLevelSpec {
   tier: -1 | 0 | 1;
 }
 
-export const CAMPAIGN_LEVEL: Record<Difficulty, CampaignLevelSpec> = {
+export const CAMPAIGN_LEVEL: Record<CampaignLevel, CampaignLevelSpec> = {
   easy: {
     label: 'Easy',
     blurb: 'For the story. Smaller garrisons and counter-attacks, more credits, tougher troops, a slower enemy commander.',
@@ -67,11 +69,11 @@ export const CAMPAIGN_LEVEL: Record<Difficulty, CampaignLevelSpec> = {
   },
 };
 
-export function isCampaignLevel(v: unknown): v is Difficulty {
+export function isCampaignLevel(v: unknown): v is CampaignLevel {
   return typeof v === 'string' && (CAMPAIGN_LEVELS as string[]).includes(v);
 }
 
-const TIERS: Difficulty[] = ['easy', 'normal', 'hard'];
+const TIERS: CampaignLevel[] = ['easy', 'normal', 'hard'];
 
 /** A count scaled by a level: never below one where there was one, never zero made into more. */
 function scaleCount(count: number, f: number): number {
@@ -98,10 +100,10 @@ function scaleTrigger(t: TriggerSpec, f: number): TriggerSpec {
 export function scaleMission(spec: MissionSpec, level: Difficulty): MissionSpec {
   const L = CAMPAIGN_LEVEL[isCampaignLevel(level) ? level : 'normal'];
   if (level === 'normal' || !isCampaignLevel(level)) return spec;
-  const stepped = TIERS[Math.max(0, Math.min(TIERS.length - 1, TIERS.indexOf(spec.difficulty in DIFFICULTIES ? spec.difficulty : 'normal') + L.tier))];
+  const stepped = TIERS[Math.max(0, Math.min(TIERS.length - 1, TIERS.indexOf(isCampaignLevel(spec.difficulty) ? spec.difficulty : 'normal') + L.tier))];
   // A mission may set its own Hard (MissionSpec.hard): the commander's tier, the enemy's credits.
   const own = level === 'hard' ? spec.hard : undefined;
-  const tier = own?.tier && own.tier in DIFFICULTIES ? own.tier : stepped;
+  const tier = own?.tier && isCampaignLevel(own.tier) ? own.tier : stepped;
   const enemyCredits = own?.enemyCredits !== undefined && Number.isFinite(own.enemyCredits) && own.enemyCredits > 0 ? own.enemyCredits : L.enemyCredits;
   return {
     ...spec,

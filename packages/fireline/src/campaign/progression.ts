@@ -1,5 +1,5 @@
 import { HERO_KINDS, type Difficulty, type HeroKind, type SupportPower } from '../sim/rules';
-import { CAMPAIGN_LEVEL, isCampaignLevel, scaleMission } from './difficulty';
+import { CAMPAIGN_LEVEL, isCampaignLevel, scaleMission, type CampaignLevel } from './difficulty';
 import type { MissionContext, MissionOutcome, MissionSpec, Perks } from '../sim/types';
 import { MISSIONS } from './missions';
 import type { CampaignState, HeroRecord, PerkId, PerkSpec } from './types';
@@ -241,7 +241,7 @@ export function campaignMission(c: CampaignState, spec: MissionSpec): MissionSpe
 }
 
 /** The campaign's difficulty, Normal for anything unrecognised. */
-export function campaignLevel(c: CampaignState): Difficulty {
+export function campaignLevel(c: CampaignState): CampaignLevel {
   return isCampaignLevel(c.difficulty) ? c.difficulty : 'normal';
 }
 
