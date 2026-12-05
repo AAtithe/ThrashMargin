@@ -104,6 +104,8 @@ import { sections as erasSections } from './drive-eras';
 import { sections as airCommandSections } from './drive-aircommand';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
+// Round 9: Brutal, the fifth difficulty (fireline-round9-air.md 3.4), from scripts/drive-brutal.ts.
+import { sections as brutalSections } from './drive-brutal';
 // round6:D. Formations and squads: its import (scripts/drive-formations.ts) goes on the line below.
 import { sections as formationsSections } from './drive-formations';
 // round7:review begin. The after-action review: its sections, from scripts/drive-review.ts.
@@ -180,6 +182,7 @@ const DEEP_SECTIONS = new Set([
   'Eras: whole computer battles',
   'High tiers: whole computer battles',
   'Air Command: whole computer battles',
+  'Brutal: whole battles against Hard',
   'High tiers: the late game in a held battle',
   'Bigger battles: whole battles of three and four sides',
   'Larger maps: whole battles',
@@ -2991,6 +2994,8 @@ if (!CAMPAIGN_ONLY) {
     ...airCommandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Round 9: Brutal, from scripts/drive-brutal.ts.
+    ...brutalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
   ];
   // A renamed section would drop out of the list unnoticed and run in the fast tier; say so.
   for (const name of DEEP_SECTIONS) ok(freeplay.some(([n]) => n === name), `the deep-only section "${name}" exists`);

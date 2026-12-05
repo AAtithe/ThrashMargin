@@ -18,7 +18,7 @@
  */
 import { buildingCentre, dist } from './grid';
 import { doDisguise, doGarrison, doUngarrison, doUpgrade, garrisonCount, garrisonProblem, levelOf, nextLevelOf, strategicOn, ungarrisonProblem, upgradePrice, upgradeProblem, upgradesOn } from './structures';
-import { BUNKER_SLOTS, UNITS, type BuildingKind, type Difficulty, type Owner } from './rules';
+import { BUNKER_SLOTS, UNITS, hardPlay, type BuildingKind, type Difficulty, type Owner } from './rules';
 import { countBuildings, paceOf, powerOf, techAllowed } from './state';
 import { isEnemy } from './sides';
 import { unitSpecOf } from './specs';
@@ -38,9 +38,9 @@ const CALM_TICKS = 600;
 /** An upgrade is not started on a structure hit within this many ticks. */
 const HURT_GAP = 150;
 /** Credits kept back before an upgrade is paid for. */
-const UPGRADE_RESERVE: Record<Difficulty, number> = { easy: Infinity, normal: 1400, hard: 1000 };
+const UPGRADE_RESERVE: Record<Difficulty, number> = { easy: Infinity, normal: 1400, hard: 1000, brutal: 800 };
 /** Upgrades under way at once. */
-const UPGRADES_AT_ONCE: Record<Difficulty, number> = { easy: 0, normal: 1, hard: 2 };
+const UPGRADES_AT_ONCE: Record<Difficulty, number> = { easy: 0, normal: 1, hard: 2, brutal: 3 };
 /** The kinds a Decoy passes for, in turn. */
 const DECOY_LOOKS: BuildingKind[] = ['techcentre', 'researchlab', 'power'];
 /** Structures worth a Decoy beside them. */
@@ -71,7 +71,7 @@ export function strategicPlanFor(s: GameState, owner: Owner, diff: Difficulty | 
   const mem = s.ai[owner];
   const size = s.setup?.size ?? 'standard';
   if (size !== 'standard' && mem.wavePhase >= 1 && mem.waveIds.length >= 4) out.push(['supplycache', size === 'huge' ? 2 : 1]);
-  if (diff === 'hard') {
+  if (hardPlay(diff)) {
     const pace = paceOf(s);
     if (pace === 'long' || pace === 'epic') out.push(['intelcentre', 1]);
     if (s.buildings.some(b => b.owner === owner && (b.kind === 'strikecommand' || b.kind === 'techcentre'))) out.push(['decoy', 2]);
@@ -194,9 +194,9 @@ function upgradeWhenRich(s: GameState, owner: Owner, diff: Difficulty, mine: Bui
   const order: BuildingKind[] = [];
   if (pw.made - pw.used < 40 || pw.low) order.push('power');
   order.push('turret', 'rocketturret');
-  if (diff === 'hard') order.push('refinery', 'factory', 'flakcannon');
+  if (hardPlay(diff)) order.push('refinery', 'factory', 'flakcannon');
   else order.push('refinery');
-  if (diff === 'hard' && countBuildings(s, owner, 'factory') >= 1 && s.tick > 18000) order.push('hq');
+  if (hardPlay(diff) && countBuildings(s, owner, 'factory') >= 1 && s.tick > 18000) order.push('hq');
   for (const kind of order) {
     // The lowest level of that kind first, then the oldest.
     const list = mine

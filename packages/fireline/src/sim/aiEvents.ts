@@ -24,8 +24,8 @@ import { unitSpecOf } from './specs';
 import type { GameState, Unit } from './types';
 
 /** Units in a party for a crate and for the beacon, by difficulty. */
-const DROP_PARTY: Record<Difficulty, number> = { easy: 1, normal: 2, hard: 3 };
-const RELIEF_PARTY: Record<Difficulty, number> = { easy: 3, normal: 4, hard: 6 };
+const DROP_PARTY: Record<Difficulty, number> = { easy: 1, normal: 2, hard: 3, brutal: 4 };
+const RELIEF_PARTY: Record<Difficulty, number> = { easy: 3, normal: 4, hard: 6, brutal: 7 };
 /** Armed units kept at home beyond a party before one is sent for the beacon. */
 const KEEP_HOME = 3;
 /** An enemy this close to home (tiles) means no party goes out. */

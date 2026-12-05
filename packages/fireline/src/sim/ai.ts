@@ -39,7 +39,7 @@ import { sitesPlan } from './aiSites';
 import { LATE_HEAVY, LATE_TECH, lateGame, tiersPlan } from './aiTiers';
 import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
 import { crewNeed, crewWanted, housed, territoryOn } from './territory';
-import { CREW } from './rules';
+import { CREW, hardPlay } from './rules';
 import { isProducer, linkedHubs, servedBy, supplyOn } from './supply';
 // round6:B. Heroes in free play (fireline-round6-design.md, workstream B).
 import { heroesNeedTechCentre, heroKeptBack, heroPlan } from './aiHeroes';
@@ -242,6 +242,34 @@ const TACTICS: Record<Difficulty, Tactics> = {
     lineReserve: 400,
     haulerCap: 6,
   },
+  // Round 9 (fireline-round9-air.md 3.4): Hard's sharpened play with every hold and patience cut further.
+  brutal: {
+    extraHaulers: 3,
+    raidSize: 4,
+    firstRaid: 2400,
+    raidInterval: 1500,
+    retreatBelow: 0.4,
+    repairBelow: 0.8,
+    repairReserve: 200,
+    focus: true,
+    regroup: true,
+    counter: true,
+    gatherShare: 0.75,
+    rocketTurrets: 1,
+    walls: 2,
+    strike: true,
+    lateRefineries: 4,
+    aimPowers: true,
+    barrageWorth: 900,
+    dodge: true,
+    bayBelow: 0.6,
+    earlyWave: true,
+    stream: 3,
+    patience: 0.25,
+    threatWorth: 1800,
+    lineReserve: 200,
+    haulerCap: 8,
+  },
 };
 
 /** The play before round 9: what every mission and War for the Planet battle keeps (see tacticsFor). */
@@ -254,8 +282,8 @@ const HARD_BEFORE_ROUND9: Partial<Tactics> = { rocketTurrets: 2, walls: 5 };
  */
 function tacticsFor(s: GameState, diff: Difficulty, owner?: Owner): Tactics {
   // The fortified-road test side (aiOpening.ts, harness only) keeps Hard's earlier defences: it is a scripted turtle.
-  if (sharpOn(s)) return owner !== undefined && diff === 'hard' && roadSide(owner) ? { ...TACTICS[diff], ...HARD_BEFORE_ROUND9 } : TACTICS[diff];
-  return { ...TACTICS[diff], ...BEFORE_ROUND9, ...(diff === 'hard' ? HARD_BEFORE_ROUND9 : {}) };
+  if (sharpOn(s)) return owner !== undefined && hardPlay(diff) && roadSide(owner) ? { ...TACTICS[diff], ...HARD_BEFORE_ROUND9 } : TACTICS[diff];
+  return { ...TACTICS[diff], ...BEFORE_ROUND9, ...(hardPlay(diff) ? HARD_BEFORE_ROUND9 : {}) };
 }
 
 export type AiFn = (s: GameState, owner: Owner) => void;

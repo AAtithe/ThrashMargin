@@ -135,7 +135,8 @@ export default function WarSetup({
         <div className="fl-pl-field">
           Difficulty
           <div className="fl-pl-row" role="group" aria-label="Difficulty">
-            {(Object.keys(DIFFICULTIES) as Difficulty[]).map(d => (
+            {/* Brutal (round 9) is for skirmishes and Grand War only. */}
+            {(Object.keys(DIFFICULTIES) as Difficulty[]).filter(d => d !== 'brutal').map(d => (
               <button key={d} type="button" className="fl-pl-btn" aria-pressed={level === d} onClick={() => setLevel(d)} data-testid={`war-level-${d}`}>
                 {DIFFICULTIES[d].label}
               </button>

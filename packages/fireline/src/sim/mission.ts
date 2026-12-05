@@ -257,7 +257,8 @@ export function createMissionState(spec: MissionSpec, ctx: MissionContext): Game
   const seedText = spec.seed.trim().slice(0, 64) || spec.id;
   const rngSeed = seedFromString(seedText);
   const map = generateMap(rngSeed);
-  const difficulty = spec.difficulty in DIFFICULTIES ? spec.difficulty : 'normal';
+  // Brutal (round 9) is never a mission's commander: a spec naming it plays Normal, as an unknown one does.
+  const difficulty = spec.difficulty in DIFFICULTIES && spec.difficulty !== 'brutal' ? spec.difficulty : 'normal';
   const d = DIFFICULTIES[difficulty];
   const perks = { ...ctx.perks };
   const powers0: Partial<Record<SupportPower, number>> = {};

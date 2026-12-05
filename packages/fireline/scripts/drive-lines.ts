@@ -1024,16 +1024,26 @@ const AI_LINES: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining'],
   normal: ['refining', 'plating', 'calibration', 'airframes', 'engines', 'refining2', 'plating2', 'reactive'],
   hard: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'],
+  // Round 9: Brutal researches Hard's lists (Air Command's line first when it is on: drive-brutal.ts).
+  brutal: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'],
 };
 const AI_CLASSIC: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining'],
   normal: ['refining', 'plating', 'calibration', 'airframes', 'engines', 'countermeasures'],
   hard: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'countermeasures'],
+  brutal: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'countermeasures'],
 };
 const AI_LOADOUTS: Record<Difficulty, Partial<Record<UnitKind, ModuleId[]>>> = {
   easy: {},
   normal: { tank: ['longbarrel'], hauler: ['orecage'] },
   hard: {
+    tank: ['longbarrel', 'tracks'],
+    bastion: ['longbarrel', 'tracks'],
+    flametank: ['tracks', 'smoke'],
+    buggy: ['fueltank'],
+    hauler: ['orecage'],
+  },
+  brutal: {
     tank: ['longbarrel', 'tracks'],
     bastion: ['longbarrel', 'tracks'],
     flametank: ['tracks', 'smoke'],

@@ -202,6 +202,41 @@ const AIR_TACTICS: Record<Difficulty, AirTactics> = {
     escort: true,
     saveResearch: true,
   },
+  // Round 9 (fireline-round9-air.md 3.4): Hard's air plan, flown harder.
+  brutal: {
+    helipads: 3,
+    gunships: 3,
+    bombers: 2,
+    research: {
+      classic: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'countermeasures'],
+      lines: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'],
+      paced: ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2', 'calibration', 'autoloaders', 'heat', 'plating', 'plating2', 'composite', 'airframes'],
+    },
+    loadouts: {
+      tank: ['longbarrel', 'tracks'],
+      bastion: ['longbarrel', 'tracks'],
+      flametank: ['tracks', 'smoke'],
+      buggy: ['fueltank'],
+      hauler: ['orecage'],
+    },
+    gunshipGroup: 2,
+    strikeInterval: 900,
+    skyhuntersPer: 2,
+    flaktracksPer: 1,
+    flakCannons: 3,
+    interceptorsPer: 0.5,
+    interceptorsMax: 3,
+    recon: true,
+    heavyBombers: 1,
+    carriers: 1,
+    airliftSize: 6,
+    gunInterval: 120,
+    bombInterval: 500,
+    support: true,
+    bombEconomy: true,
+    escort: true,
+    saveResearch: true,
+  },
 };
 
 /** Round 9's air tactics switched off: the air play before round 9 (Easy's, and every planet battle's). */
@@ -216,6 +251,7 @@ const AIR_FACTION_TACTICS: Record<Faction, Partial<Record<Difficulty, Partial<Ai
   meridian: {},
   ashen: {
     hard: { gunships: 3 },
+    brutal: { gunships: 4 },
   },
 };
 

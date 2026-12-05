@@ -173,12 +173,15 @@ const AI_PACED: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining', 'plating', 'refining2', 'plating2'],
   normal: ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2', 'plating', 'plating2', 'reactive', 'calibration', 'autoloaders', 'airframes'],
   hard: ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2', 'calibration', 'autoloaders', 'heat', 'plating', 'plating2', 'composite', 'airframes'],
+  // Round 9: Brutal's are Hard's.
+  brutal: ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2', 'calibration', 'autoloaders', 'heat', 'plating', 'plating2', 'composite', 'airframes'],
 };
 /** Round 5's classic lists (unchanged). */
 const AI_CLASSIC: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining'],
   normal: ['refining', 'plating', 'calibration', 'airframes', 'engines'],
   hard: ['refining', 'calibration', 'plating', 'engines', 'airframes'],
+  brutal: ['refining', 'calibration', 'plating', 'engines', 'airframes'],
 };
 
 /** True when `got` is `list` in order with some items left out. */

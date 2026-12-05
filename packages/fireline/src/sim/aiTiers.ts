@@ -47,6 +47,7 @@ const TIER_TACTICS: Record<Difficulty, TierTactics> = {
   easy: { outriders: 1, mech: 1, scoutDrones: 0, tier4: false, rotary: 0, strikeDrones: 0, pathfinders: 0, tier5: false, atomic: 0, stratos: 0, vanguards: 2, seaCommandos: 0, shadowBombers: 0 },
   normal: { outriders: 2, mech: 2, scoutDrones: 1, tier4: true, rotary: 2, strikeDrones: 2, pathfinders: 0, tier5: true, atomic: 1, stratos: 1, vanguards: 3, seaCommandos: 1, shadowBombers: 0 },
   hard: { outriders: 2, mech: 3, scoutDrones: 1, tier4: true, rotary: 3, strikeDrones: 3, pathfinders: 1, tier5: true, atomic: 2, stratos: 1, vanguards: 4, seaCommandos: 2, shadowBombers: 1 },
+  brutal: { outriders: 2, mech: 3, scoutDrones: 1, tier4: true, rotary: 3, strikeDrones: 3, pathfinders: 1, tier5: true, atomic: 3, stratos: 2, vanguards: 4, seaCommandos: 2, shadowBombers: 1 },
 };
 
 // ---- The late game (2026-11-29) ----------------------------------------------------------------

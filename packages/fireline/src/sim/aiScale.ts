@@ -1,4 +1,4 @@
-import { GAME_PACES, MAP_SIZE_FOR, MAP_SIZE_TILES, type Difficulty, type DifficultySpec, type GamePace, type MapSize, type SkirmishSetup } from './rules';
+import { GAME_PACES, MAP_SIZE_FOR, MAP_SIZE_TILES, hardPlay, type Difficulty, type DifficultySpec, type GamePace, type MapSize, type SkirmishSetup } from './rules';
 import type { GameState } from './types';
 
 /**
@@ -138,7 +138,9 @@ export const extraLine = (s: GameState, credits: number, reserve = EXTRA_LINE_RE
  * so a battle without the toggle, a campaign mission and a War for the Planet battle play exactly as
  * before.
  */
-export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet && s.setup?.sharpCommander === true;
+// Brutal (round 9, 3.4) plays the sharper commander whatever the setup says (Grand War's presets leave it
+// off): a battle whose computer sides are at Brutal reads as sharp throughout.
+export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet && (s.setup?.sharpCommander === true || s.difficulty === 'brutal');
 
 /**
  * Round 9: Hard's build plan in a skirmish. The audit found twelve defensive structures standing on a
@@ -153,7 +155,7 @@ export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet && s.s
 export const HARD_TURRET_SHARE = 0.35;
 export const HARD_EXTRA_REFINERIES = 2;
 export function sharpPlan(s: GameState, diff: Difficulty, d: DifficultySpec, exempt = false): DifficultySpec {
-  if (diff !== 'hard' || !sharpOn(s) || exempt) return d;
+  if (!hardPlay(diff) || !sharpOn(s) || exempt) return d;
   return { ...d, turrets: Math.max(1, Math.round(d.turrets * HARD_TURRET_SHARE)), refineries: d.refineries + HARD_EXTRA_REFINERIES };
 }
 

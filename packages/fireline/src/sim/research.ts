@@ -39,9 +39,9 @@ import {
   type UpgradeId,
   type WeaponKind,
 } from './rules';
-import { hasBuilding, log, maxHpOf, researchModeOf, paceOf, techAllowed } from './state';
+import { brutalSide, hasBuilding, log, maxHpOf, researchModeOf, paceOf, techAllowed } from './state';
 // round7:fortification begin. The Fortification line: its lines, its upgrades' places, and concrete's health.
-import { BATTLE_LINES, upgradeLineOf, type BattleLineId } from './rules';
+import { BATTLE_LINES, BRUTAL, upgradeLineOf, type BattleLineId } from './rules';
 import { linesFor, structureMaxHp } from './fortify';
 import { buildingSpecOf } from './specs';
 // round7:fortification end.
@@ -189,7 +189,9 @@ export function researchStep(s: GameState, owner: Owner, lowPower: boolean): voi
   if (!r) return;
   if (!hasBuilding(s, owner, 'researchlab')) return; // Paused until a Lab stands again.
   const total = researchTicksOf(s, r.id);
-  r.progress = Math.min(total, r.progress + (lowPower ? 0.5 : 1) * eraMul(s, owner, 'research'));
+  const step = (lowPower ? 0.5 : 1) * eraMul(s, owner, 'research');
+  // Brutal (round 9, 3.4): research in 0.8 of the time, for a side the Brutal commander plays.
+  r.progress = Math.min(total, r.progress + (brutalSide(s, owner) ? step * BRUTAL.researchRate : step));
   if (r.progress < total) return;
   // The era tree: a tech that raises structures' health raises those standing, keeping their damage.
   // Reinforced concrete does the same (the snapshot reads each structure's full health before it).

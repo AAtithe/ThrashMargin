@@ -46,6 +46,7 @@ const NAVAL_TACTICS: Record<Difficulty, NavalTactics> = {
   easy: { gunboats: 2, destroyers: 0, submarines: 0, battleships: 0, landingcraft: 0, fleet: 2, strikeInterval: 3000, landing: 0 },
   normal: { gunboats: 2, destroyers: 2, submarines: 1, battleships: 0, landingcraft: 1, fleet: 3, strikeInterval: 1800, landing: 5 },
   hard: { gunboats: 2, destroyers: 3, submarines: 2, battleships: 1, landingcraft: 1, fleet: 4, strikeInterval: 1500, landing: 6 },
+  brutal: { gunboats: 2, destroyers: 3, submarines: 2, battleships: 2, landingcraft: 1, fleet: 4, strikeInterval: 1200, landing: 6 },
 };
 
 /** How far from home the commander looks for a sea, and how near the opponent's base it must come. */
