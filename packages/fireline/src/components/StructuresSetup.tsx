@@ -43,6 +43,13 @@ function highTiersNote(setup: SkirmishSetup): string {
   return 'Tier three adds the Outrider, Mechanised Infantry, Vanguard and Scout Drone. Tier four, Battlefield Command (three upgrades researched first): the Rotary Cannon, Sea Commando, Strike Drone and Pathfinder. Tier five, the Reactor Complex (five upgrades): the Atomic Tank, the Stratos, which nothing can shoot down, and the Shadow Bomber.';
 }
 
+/** What the Air Command field does (round 9, fireline-round9-air.md; src/sim/aircommand.ts). */
+function airCommandNote(setup: SkirmishSetup): string {
+  if (setup.tech !== 'advanced' || setup.research !== 'lines') return 'Advanced tech with development lines only.';
+  if (!setup.airCommand) return 'Off: the Helipad is the whole air force.';
+  return 'On: an Air Command research line. Jet engines bring the Airfield and the Strike Fighter, Radar networks the Radar Station, SAM Site, Mobile SAM and Warhawk, and the third mark a doctrine: Air superiority or Electronic warfare (the Jammer). Bombers then wait for Air frames, the Heavy Bomber for Avionics and the Interceptor for Jet engines. An Airfield grants the Air strike.';
+}
+
 export function StructuresSetup({ value, set }: { value: SkirmishSetup; set: (patch: Partial<SkirmishSetup>) => void }) {
   const adv = value.tech === 'advanced';
   return (
@@ -51,6 +58,8 @@ export function StructuresSetup({ value, set }: { value: SkirmishSetup; set: (pa
       <Toggle label="Strategic structures" testid="strategic" on={!!value.strategicBuildings} disabled={!adv} onPick={v => set({ strategicBuildings: v })} note={strategicNote(value)} />
       {/* High tiers (2026-11-28; src/sim/hightiers.ts). */}
       <Toggle label="High tiers" testid="hightiers" on={!!value.highTiers} disabled={!adv} onPick={v => set({ highTiers: v })} note={highTiersNote(value)} />
+      {/* Air Command (round 9; src/sim/aircommand.ts). */}
+      <Toggle label="Air Command" testid="aircommand" on={!!value.airCommand} disabled={!adv || value.research !== 'lines'} onPick={v => set({ airCommand: v })} note={airCommandNote(value)} />
     </>
   );
 }

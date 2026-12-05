@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { abilityCooldown, abilityProblem, heroUnit } from '../sim/mission';
 import { maxHpOf, perksFor } from '../sim/state';
+import { airCommandOn } from '../sim/fortify';
 import {
   BUILDINGS,
   HERO_ABILITY,
@@ -28,7 +29,7 @@ import { HeroPortrait } from './CampaignArt';
 
 /** Keys that select heroes 1 to 4, in hero-bar order. */
 export const HERO_KEYS = ['z', 'x', 'c', 'v'] as const;
-export const POWER_ORDER: SupportPower[] = ['recon', 'barrage', 'reinforce', 'paradrop', 'irondome', 'cruise', 'missile'];
+export const POWER_ORDER: SupportPower[] = ['recon', 'barrage', 'reinforce', 'paradrop', 'irondome', 'cruise', 'missile', /* Air Command */ 'airstrike'];
 
 export type Targeting = { kind: 'ability'; heroId: number; hero: HeroKind } | { kind: 'power'; power: SupportPower } | null;
 
@@ -385,6 +386,7 @@ export const POWER_SHORT: Record<SupportPower, string> = {
   cruise: 'Cruise',
   irondome: 'Dome',
   paradrop: 'Paras',
+  airstrike: 'Strike',
 };
 
 /** The support-power buttons' wrapper: the console's Support drawer, or bare in a phone's strip. */
@@ -475,8 +477,10 @@ export function SkirmishPowerBar({
   const mine = s.powers[0] ?? {};
   // On a phone the strip is one line: the newer powers (not in MISSION_STRUCTURE_POWERS) show only
   // once held, so six locked buttons never push the row off a 390px screen. The desktop bar shows all.
+  // Air Command (round 9): the Air strike only in a battle that plays it (its Airfield exists nowhere else).
+  const air = airCommandOn(s);
   const list = (Object.entries(SKIRMISH_POWERS) as [SupportPower, BuildingKind][]).filter(
-    ([p]) => !compact || p in MISSION_STRUCTURE_POWERS || mine[p] !== undefined,
+    ([p]) => (p !== 'airstrike' || air) && (!compact || p in MISSION_STRUCTURE_POWERS || mine[p] !== undefined),
   );
   return (
     <PowerGroup compact={compact} testid="skirmish-power-bar" many={list.length > 4}>

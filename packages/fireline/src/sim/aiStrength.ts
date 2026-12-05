@@ -25,11 +25,14 @@ export const OUTMATCH_RESEARCH = 1.25;
 /** Below this enemy army value (credits) the opening skirmishes decide nothing, so nothing is outmatched. */
 export const OUTMATCH_FLOOR = 2500;
 
-// Aircraft are left out: the answer to them is anti-air (airPlan), which an outmatched commander must still build.
+// Round 9 (fireline-round9-air.md 3.1): armed aircraft count. They were left out (the answer to them is
+// anti-air, which airPlan buys first whatever this says), so a side's Gunships and Bombers were worth
+// nothing to its own sense of strength and the enemy's were invisible to it, though they win fights.
+// Ships and heroes stay out.
 const fielded = (s: GameState, u: Unit): boolean =>
-  u.hp > 0 && u.kind !== 'hauler' && UNITS[u.kind].category !== 'air' && !isShip(u) && !UNITS[u.kind].hero && !!unitSpecOf(s, u).weapon;
+  u.hp > 0 && u.kind !== 'hauler' && !isShip(u) && !UNITS[u.kind].hero && !!unitSpecOf(s, u).weapon;
 
-/** The price of a side's armed land army (haulers, aircraft, ships and heroes left out). */
+/** The price of a side's armed army on land and in the air (haulers, ships and heroes left out). */
 export function armyValue(s: GameState, owner: Owner): number {
   let v = 0;
   for (const u of s.units) if (u.owner === owner && fielded(s, u)) v += UNITS[u.kind].cost;

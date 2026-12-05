@@ -93,6 +93,11 @@ export interface Unit {
   /** Interceptors only: present while it is up on a scramble from its pad, so it comes home after. */
   scramble?: true;
   /**
+   * Air Command (round 9): a fighter flying the Air strike. [x, y] the point it strafes, then 1 once it
+   * has left the map (taken off it that tick, aircommand.ts). It belongs to no pad and takes no orders.
+   */
+  sortie?: [number, number, 0 | 1];
+  /**
    * Troop Carriers only: the infantry aboard, oldest first. Each is the unit as it was when it
    * climbed in (id, health, rank kept), off the map until set down. Replaced, never changed in place.
    */
@@ -417,6 +422,8 @@ export interface Effect {
     // (x2, y2) the emplacement; size 1 brought it down, 0 missed.
     | 'intercept'
     // round7:fortification end.
+    /** Air Command (round 9): an Air strike called on (x, y), the fighters entering at (x2, y2); size is the strike's radius. */
+    | 'airstrike'
     ;
   x: number;
   y: number;
@@ -464,6 +471,11 @@ export interface AiMemory {
   /** Aircraft out on a strike (aiAir.ts), and the tick the next strike may go. */
   airIds?: number[];
   nextAirStrike?: number;
+  /** Round 9: each kind's own strike timer (Normal and Hard), and strikes and support sorties flown so far. Absent: none yet. */
+  nextGunStrike?: number;
+  nextBombStrike?: number;
+  airStrikes?: number;
+  airSorties?: number;
   /** Paced research (round 6): credits the commander is saving for its next research, or absent. */
   researchFor?: number;
   // round7:fortification begin. Indirect fire on its structures (fortify.ts notePressure): blasts from

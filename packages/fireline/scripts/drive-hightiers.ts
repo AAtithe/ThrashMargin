@@ -102,10 +102,10 @@ function setup(ok: Ok): void {
   const back = migrateState(raw)!;
   ok(back && back.setup!.highTiers === false && !highTiersOn(back), 'an older save loads with them off');
   // The new items close every list, so no older item moves or loses its hotkey.
-  ok(JSON.stringify(BUILD_MENU.slice(-2)) === JSON.stringify(['battlecommand', 'reactor']), 'the two structures close the Structures list');
-  ok(JSON.stringify(VEHICLE_MENU.slice(-4)) === JSON.stringify(['outrider', 'mechinf', 'rotarygun', 'atomictank']), 'the four vehicles close the Vehicles list');
+  ok(JSON.stringify(BUILD_MENU.slice(-5, -3)) === JSON.stringify(['battlecommand', 'reactor']), 'the two structures close the Structures list, before the three Air Command ones');
+  ok(JSON.stringify(VEHICLE_MENU.slice(-5, -1)) === JSON.stringify(['outrider', 'mechinf', 'rotarygun', 'atomictank']), 'the four vehicles close the Vehicles list, before the Mobile SAM');
   ok(JSON.stringify(AIR_MENU.slice(0, 6)) === JSON.stringify(['reconplane', 'gunship', 'interceptor', 'carrier', 'bomber', 'heavybomber']), 'the Air list keeps its first six');
-  ok(JSON.stringify(AIR_MENU.slice(-5)) === JSON.stringify(['scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber']), 'the drone section and high planes close it');
+  ok(JSON.stringify(AIR_MENU.slice(-8, -3)) === JSON.stringify(['scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber']), 'the drone section and high planes close it, before the three Air Command ones');
   ok(JSON.stringify(INFANTRY_MENU.slice(-2)) === JSON.stringify(['vanguard', 'seacommando']), 'the Vanguard and Sea Commando close the Infantry list');
   for (const k of HIGH_TIER_KINDS) {
     const spec = k in BUILDINGS ? BUILDINGS[k as BuildingKind] : UNITS[k as UnitKind];
