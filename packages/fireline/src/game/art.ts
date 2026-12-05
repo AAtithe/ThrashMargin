@@ -8730,6 +8730,7 @@ const GR = {
   butano: { main: '#ee7b1e', dark: '#8a3f08', light: '#ffc07a' } as Tone,
   signal: { main: '#e8b42a', dark: '#8a6412', light: '#ffe48a' } as Tone,
   pelota: '#55613f',
+  leather: '#f1ece0',
   strap: '#3b2c1c',
   wetsuit: { main: '#2b3034', dark: '#121416', light: '#66707a' } as Tone,
   brass: '#d9a640',
@@ -8737,6 +8738,8 @@ const GR = {
   flashHot: '#ffb04a',
   red: '#c23a2c',
   foam: '#e9f3f6',
+  steel: '#e3eaee',
+  haft: '#b88a55',
   hull: { main: '#2f3539', dark: '#14181a', light: '#6d777e' } as Tone,
 };
 
@@ -9058,11 +9061,14 @@ function pack(f: Fig, x: number, w: number, h: number, k: Tone = GR.canvas) {
   }
 }
 
-/** A grenade drawn as a pelota: an olive ball with its continuous seam. */
+/**
+ * A grenade drawn as a pelota: the white leather ball with its continuous dark seam, bright on
+ * every side's colour, so the grenadier reads as the figure carrying white balls.
+ */
 function pelota(f: Fig, x: number, y: number, r: number) {
   const { ctx } = f;
-  disc(ctx, x, y, r, GR.pelota, 0.25);
-  ctx.strokeStyle = f.fine ? LB.bone : 'rgba(255,255,255,0.3)';
+  disc(ctx, x, y, r, GR.leather, 0.3);
+  ctx.strokeStyle = f.fine ? GR.pelota : 'rgba(60,64,48,0.55)';
   ctx.lineWidth = r * 0.22;
   ctx.beginPath();
   ctx.moveTo(x - r * 0.7, y - r * 0.35);
@@ -9118,6 +9124,45 @@ function backBlast(ctx: Ctx, x: number, y: number) {
   ctx.fill();
 }
 
+/**
+ * The aizkolari's axe, carried on the right shoulder and turned by `ang`: an ash haft and a broad
+ * steel head whose bit faces outward, bright enough to read at battle zoom; the hand on the haft.
+ */
+function aizkolariAxe(f: Fig, ang: number) {
+  const { ctx } = f;
+  ctx.save();
+  ctx.translate(0.2, 2.5);
+  ctx.rotate(ang);
+  limb(ctx, [-3.4, 0.3, 5.6, 0.3], 0.62, GR.haft, 0.3);
+  const head: Pt[] = [
+    [3.7, -0.75],
+    [5.9, -0.75],
+    [6.8, 2.7],
+    [2.9, 2.7],
+  ];
+  ctx.fillStyle = GR.steel;
+  poly(ctx, head);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.42;
+  ctx.stroke();
+  // The ground bit: a bright edge; the cheek in shade at close reading.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(3.1, 2.05, 3.5, 0.45);
+  if (f.fine) {
+    ctx.fillStyle = 'rgba(40,48,54,0.28)';
+    poly(ctx, [
+      [3.7, -0.75],
+      [4.6, -0.75],
+      [4.2, 1.9],
+      [3.2, 1.9],
+    ]);
+    ctx.fill();
+  }
+  ctx.restore();
+  sleeve(f, 0.2, 2.6, 1.9, 2.8 + ang * 1.6);
+}
+
 /** Every line figure is drawn by this one function, the kit chosen by kind. */
 function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
   if (kind === 'spy' || kind === 'commando' || kind === 'engineer') {
@@ -9137,7 +9182,7 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     gfacet(ctx, chamfer(-4.4, -2.1, 3, 4.2, 0.6), f.a, 0.45, LB.enamel, 0.3, 0.38);
     mendCross(ctx, -2.9, 0, 1.25);
   } else if (kind === 'grenadier') {
-    for (const gy of [-1.35, 0, 1.35]) pelota(f, -2.6, gy, 0.78);
+    for (const gy of [-1.6, 0, 1.6]) pelota(f, -2.7, gy, 0.92);
   } else if (kind === 'sapper') {
     // The charge: a butane-orange block in ink straps, the detonator coil on top.
     gfacet(ctx, chamfer(-4.9, -2.5, 3.4, 5, 0.5), f.a, 0.45, GR.butano, 0, 0.4);
@@ -9227,9 +9272,25 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     ctx.stroke();
   } else torso(f, TORSO);
   if (kind === 'grenadier') {
-    // The bandolier across the chest, three pelotas on it.
-    limb(ctx, [-1.5, -3.0, 1.2, 3.0], 0.75, GR.strap, 0.2);
-    for (let i = 0; i < 3; i++) pelota(f, -1.0 + i * 0.95, -1.9 + i * 2.0, 0.55);
+    // The bandolier: a leather arc swung across the chest with three white pelotas riding on it,
+    // which with the three on the back are the grenadier's mark at any distance.
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-1.7, -3.1);
+    ctx.quadraticCurveTo(2.0, -0.4, 0.2, 3.2);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.strokeStyle = GR.strap;
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    for (const [gx, gy] of [
+      [-0.55, -2.25],
+      [0.75, -0.55],
+      [0.85, 1.45],
+    ])
+      pelota(f, gx, gy, 0.62);
   } else if (kind === 'medic') {
     ctx.fillStyle = LB.bone;
     ctx.fillRect(-0.9, -3.35, 1.8, 1.05);
@@ -9249,10 +9310,23 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
       sleeve(f, 0.2, 2.7, 0.4, 2.2);
       sleeve(f, 0.2, -2.6, 2.0, 0.1);
     }
-  } else if (kind === 'grenadier' || kind === 'sapper') {
+  } else if (kind === 'sapper') {
+    // The aizkolari's axe on the right shoulder, its bright steel head the sapper's mark; the
+    // left hand sets a charge when he acts.
+    aizkolariAxe(f, firing ? 0.25 : -0.1);
+    if (firing && p.sinceShot >= 0.08) {
+      sleeve(f, 0.2, -2.4, 2.4, -3.6);
+      ctx.fillStyle = LB.butano;
+      rrect(ctx, 2.0, -4.4, 1.8, 1.4, 0.25);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.3;
+      ctx.stroke();
+    } else sleeve(f, 0.2, -2.4, firing ? 3.6 : 1.8, firing ? -1.8 : -0.9);
+  } else if (kind === 'grenadier') {
     const charge = (x: number, y: number) => {
       if (kind === 'grenadier') {
-        pelota(f, x, y, 0.9);
+        pelota(f, x, y, 1.0);
         return;
       }
       ctx.fillStyle = LB.butano;
@@ -9374,7 +9448,8 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     mendCross(ctx, 0.3, 0.18, 0.62);
   } else if (sea) {
     // A dive hood, the txapela's shape in neoprene, and the mask's glass at the front.
-    txapela(f, 0.35, 1.55, GR.wetsuit, { stalk: false, face: false, slump: 0 });
+    // In the side's colour, so the side reads at any distance on all four sides.
+    txapela(f, 0.35, 1.8, f.team, { stalk: false, face: false, slump: 0 });
     ctx.fillStyle = LB.outline;
     rrect(ctx, 0.75, -1.15, 1.25, 2.3, 0.4);
     ctx.fill();
@@ -9420,54 +9495,39 @@ function drawHeroTrooper(ctx: Ctx, kind: 'spy' | 'commando' | 'engineer', team: 
   const f = figure(ctx, team, p, sc);
   const { firing, flash, step } = f;
   if (kind === 'spy') {
-    figShadow(f, [
-      [1.2, -2.4],
-      [1.2, 2.4],
-      [-6, 2.9],
-      [-6, -2.9],
-    ]);
-    boots(f, false, '#1b1c20');
-    // The long coat in the side's dark, flaring behind with a split vent, inlined in the stripe.
-    const coat: number[][] = [
-      [1.2, -1.9],
-      [-1.2, -2.5],
-      [-5.6 - step * 0.4, -2.9],
-      [-6.1, -0.5],
-      [-5.0, 0],
-      [-6.1, 0.5],
-      [-5.6 + step * 0.4, 2.9],
-      [-1.2, 2.5],
-      [1.2, 1.9],
+    // The long cloak: a wedge trailing far behind the shoulders, the spy's silhouette at any
+    // distance, swinging a little with the stride.
+    const sw = step * 0.5;
+    const tail: Pt = [-9.6, sw];
+    const cloak: Pt[] = [
+      [1.0, -2.7],
+      [-1.4, -3.4],
+      [-5.2, -2.3 + sw * 0.5],
+      tail,
+      [-5.2, 2.3 + sw * 0.5],
+      [-1.4, 3.4],
+      [1.0, 2.7],
     ];
-    ctx.fillStyle = team.dark;
-    ctx.beginPath();
-    coat.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.closePath();
+    figShadow(f, cloak);
+    boots(f, false, '#1b1c20');
+    ctx.fillStyle = team.main;
+    poly(ctx, cloak);
+    ctx.fill();
+    // The cloak's two planes, split along its spine: the half away from the light in the side's dark.
+    ctx.fillStyle = sun(f.a, 0, 1) > 0 ? mix(team.main, team.light, 0.25) : team.dark;
+    poly(ctx, [[1.0, 0], [1.0, 2.7], [-1.4, 3.4], [-5.2, 2.3 + sw * 0.5], tail]);
     ctx.fill();
     ctx.strokeStyle = LB.outline;
-    ctx.lineWidth = 0.4;
+    ctx.lineWidth = 0.42;
+    poly(ctx, cloak);
     ctx.stroke();
-    // The coat's two planes: the half away from the light a shade darker.
-    ctx.fillStyle = sun(f.a, 0, 1) > 0 ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.2)';
-    poly(ctx, [
-      [1.2, 0],
-      [1.2, 1.9],
-      [-1.2, 2.5],
-      [-5.6 + step * 0.4, 2.9],
-      [-6.1, 0.5],
-      [-5.0, 0],
-    ]);
-    ctx.fill();
+    // The hem inline in the stripe.
     ctx.strokeStyle = team.stripe;
-    ctx.lineWidth = f.fine ? 0.22 : 0.32;
-    ctx.beginPath();
-    ctx.moveTo(-5.2 - step * 0.4, -2.55);
-    ctx.lineTo(-5.6, -0.45);
-    ctx.moveTo(-5.6, 0.45);
-    ctx.lineTo(-5.2 + step * 0.4, 2.55);
+    ctx.lineWidth = f.fine ? 0.24 : 0.34;
+    poly(ctx, inset(cw(cloak), 0.5));
     ctx.stroke();
-    // The shoulder cape: the side's colour as the confident field.
-    gfacet(ctx, chamfer(-1.6, -2.75, 2.9, 5.5, 1.0), f.a, 0.45, team, 0.08, 0.4);
+    // The shoulders in the side's dark, a collar for the hat to sit in.
+    gfacet(ctx, chamfer(-1.5, -2.6, 2.6, 5.2, 1.0), f.a, 0.4, { main: team.dark, dark: mix(team.dark, '#000000', 0.5), light: team.main }, 0.05, 0.38);
     if (firing) {
       sleeve(f, 0.2, 1.8, 3.6, 0.6, team.dark, 0.9);
       ctx.fillStyle = LB.ink;
@@ -9525,8 +9585,9 @@ function drawHeroTrooper(ctx: Ctx, kind: 'spy' | 'commando' | 'engineer', team: 
   } else {
     figShadow(f, TORSO);
     boots(f, false, '#20283a');
-    // The toolbox: butane orange, an ink handle.
-    gfacet(ctx, chamfer(-0.7, 3.0, 3.4, 2.1, 0.4), f.a, 0.35, GR.butano, 0, 0.35);
+    // The toolbox: signal yellow like the hard hat, so the engineer is the yellow block (the
+    // sapper is the orange one), an ink handle.
+    gfacet(ctx, chamfer(-0.9, 2.9, 3.8, 2.4, 0.4), f.a, 0.35, GR.signal, 0, 0.35);
     ctx.fillStyle = LB.ink;
     ctx.fillRect(0.3, 2.75, 1.4, 0.45);
     torso(f, TORSO, team, null);
@@ -9540,9 +9601,9 @@ function drawHeroTrooper(ctx: Ctx, kind: 'spy' | 'commando' | 'engineer', team: 
     limb(ctx, [reach - 0.1, -1.6, p.repairing ? 5.6 : 4.4, -1.4], 0.6, LB.graphite, 0.25);
     disc(ctx, reach, -1.6, 0.5, GR.skin);
     // The hard hat: the txapela's form in signal yellow, a ridge across it, the gold mark.
-    txapela(f, 0.4, 1.75, GR.signal, { slump: 0, stalk: false });
+    txapela(f, 0.4, 2.0, GR.signal, { slump: 0, stalk: false });
     ctx.fillStyle = GR.signal.dark;
-    ctx.fillRect(-1.3, -0.2, 2.9, 0.4);
+    ctx.fillRect(-1.5, -0.22, 3.3, 0.44);
     goldLauburu(f, -0.35, 0.85, 0.48);
   }
   if (f.hurt) dressing(f, -2.6);
@@ -9610,8 +9671,11 @@ function drawGeneral(ctx: Ctx, team: Team, p: UnitPose) {
   } else sleeve(f, 0.2, 2.6, 1.8, 3.4, undefined, 1.1, LB.bone);
   sleeve(f, 0.2, -2.6, 1.4, -3.4, undefined, 1.1, LB.bone);
   // The champion's txapela: wide, black, a gold band, the gold lauburu at its crown.
-  txapela(f, 0.35, 2.05, GR.beret, { band: GOLD, stalk: false, slump: 0.12 });
-  goldLauburu(f, 0.25, 0.12, 0.8);
+  txapela(f, 0.35, 2.15, GR.beret, { band: GOLD, stalk: false, slump: 0.12 });
+  // The lauburu cut into the txapela itself, filling it: the head alone names the General.
+  disc(ctx, 0.25, 0.12, 1.55, GOLD_DARK);
+  ctx.fillStyle = GOLD;
+  lauburu(ctx, 0.25, 0.12, 1.4, 0);
   ctx.restore();
   if (hp < 0.25) sparks(ctx, 0, -2, p.t, 2, 3);
 }
@@ -9824,50 +9888,48 @@ function shipTurret(ctx: Ctx, team: Team, hullA: number, x: number, r: number, r
   ctx.restore();
 }
 
-/** The wake, live: two foam wedges spreading from the shoulders, chevrons churning off the stern, a bow wave. */
+/** The foam's two cut bands, nearest the hull first: flat fills, cheap and in the planar language. */
+const FOAM_BANDS = ['rgba(233,243,246,0.5)', 'rgba(233,243,246,0.24)'];
+
+/**
+ * A ship's wake along +x, cut like the rest of the Gaur world into flat planes rather than soft
+ * gradients: the Kelvin wedge's two blades and the screw's white water in two stepped bands of
+ * foam (one path per band for both blades), the bow wave, and the churn's chevrons riding back
+ * from the screws as two paths, the near ones brighter. A pure function of `t`; no gradient is
+ * built and at most five paths are filled or stroked per ship.
+ */
 function wake(ctx: Ctx, L: number, B: number, t: number, sub: boolean) {
   const flick = Math.sin(t * 9) * 0.5;
-  // The Kelvin wedge: two foam blades from the bow shoulders, tapering out behind the stern.
-  for (const s of [-1, 1]) {
-    const g = ctx.createLinearGradient(L * 0.3, 0, -L * 1.05, 0);
-    g.addColorStop(0, 'rgba(233,243,246,0.6)');
-    g.addColorStop(1, 'rgba(233,243,246,0)');
-    ctx.fillStyle = g;
+  // The Kelvin wedge: the inner edge from the bow shoulder, the outer a little wider, both
+  // running out behind the stern; cut at two stations along x into bands.
+  const xs = [L * 0.26, -L * 0.24, -L * 0.85];
+  const inner = (x: number) => B * 0.4 + ((L * 0.32 - x) / (L * 1.37)) * (B * 0.85 + flick);
+  const outer = (x: number) => B * 0.5 + 0.6 + ((L * 0.2 - x) / (L * 1.25)) * (B * 0.75 + 1.0 + flick);
+  const ww = [-L / 2 + 0.5, -L / 2 - L * 0.22, -L / 2 - L * 0.48];
+  const wy = (x: number) => B * 0.32 + ((-L / 2 + 0.5 - x) / (L * 0.55 + 0.5)) * B * 0.23;
+  for (let k = 0; k < 2; k++) {
+    ctx.fillStyle = FOAM_BANDS[k];
     ctx.beginPath();
-    ctx.moveTo(L * 0.32, s * B * 0.4);
-    ctx.lineTo(-L * 1.05, s * (B * 1.25 + flick));
-    ctx.lineTo(-L * 1.05, s * (B * 1.25 + flick + 1.6));
-    ctx.lineTo(L * 0.2, s * (B * 0.5 + 0.6));
+    const a = xs[k];
+    const b = xs[k + 1];
+    for (const s of [-1, 1]) {
+      ctx.moveTo(a, s * inner(a));
+      ctx.lineTo(b, s * inner(b));
+      ctx.lineTo(b, s * outer(b));
+      ctx.lineTo(a, s * outer(a));
+      ctx.closePath();
+    }
+    // The screw's white water behind the transom, in the same band.
+    const c = ww[k];
+    const d = ww[k + 1];
+    ctx.moveTo(c, -wy(c));
+    ctx.lineTo(d, -wy(d));
+    ctx.lineTo(d, wy(d));
+    ctx.lineTo(c, wy(c));
     ctx.closePath();
     ctx.fill();
   }
-  // The screw's white water, wide behind the transom.
-  const sg = ctx.createLinearGradient(-L / 2, 0, -L / 2 - L * 0.55, 0);
-  sg.addColorStop(0, 'rgba(233,243,246,0.5)');
-  sg.addColorStop(1, 'rgba(233,243,246,0)');
-  ctx.fillStyle = sg;
-  ctx.beginPath();
-  ctx.moveTo(-L / 2 + 0.5, -B * 0.32);
-  ctx.lineTo(-L / 2 - L * 0.55, -B * 0.55);
-  ctx.lineTo(-L / 2 - L * 0.55, B * 0.55);
-  ctx.lineTo(-L / 2 + 0.5, B * 0.32);
-  ctx.closePath();
-  ctx.fill();
-  // The churn: chevrons riding back from the screws, fading as they go.
-  ctx.strokeStyle = GR.foam;
-  ctx.lineWidth = 0.8;
-  for (let i = 0; i < 4; i++) {
-    const q = frac(t * 1.6 + i / 4);
-    const x = -L / 2 - 1 - q * L * 0.45;
-    const w = B * (0.2 + q * 0.3);
-    alpha(ctx, (1 - q) * 0.6);
-    ctx.beginPath();
-    ctx.moveTo(x - 1.2, -w);
-    ctx.lineTo(x + 0.6, 0);
-    ctx.lineTo(x - 1.2, w);
-    ctx.stroke();
-  }
-  alpha(ctx, 1);
+  // The bow wave.
   ctx.fillStyle = 'rgba(233,243,246,0.55)';
   ctx.beginPath();
   ctx.moveTo(L / 2 + 1.3, 0);
@@ -9875,13 +9937,26 @@ function wake(ctx: Ctx, L: number, B: number, t: number, sub: boolean) {
   ctx.lineTo(L / 2 - L * 0.08, 0);
   ctx.lineTo(L / 2 - L * 0.12, B * 0.5 + 0.7);
   ctx.closePath();
+  if (sub) ctx.ellipse(6.5, 0, 1.4, 2.2, 0, 0, TAU);
   ctx.fill();
-  if (sub) {
-    ctx.fillStyle = 'rgba(233,243,246,0.5)';
+  // The churn: four chevrons riding back from the screws, the near two brighter.
+  ctx.strokeStyle = GR.foam;
+  ctx.lineWidth = 0.8;
+  for (const near of [true, false]) {
     ctx.beginPath();
-    ctx.ellipse(6.5, 0, 1.4, 2.2, 0, 0, TAU);
-    ctx.fill();
+    for (let i = 0; i < 4; i++) {
+      const q = frac(t * 1.6 + i / 4);
+      if (q < 0.5 !== near) continue;
+      const x = -L / 2 - 1 - q * L * 0.45;
+      const w = B * (0.2 + q * 0.3);
+      ctx.moveTo(x - 1.2, -w);
+      ctx.lineTo(x + 0.6, 0);
+      ctx.lineTo(x - 1.2, w);
+    }
+    alpha(ctx, near ? 0.5 : 0.2);
+    ctx.stroke();
   }
+  alpha(ctx, 1);
 }
 
 /** Each kind's deck and upperworks: everything that does not turn. */
@@ -11043,14 +11118,38 @@ function droneArt(kind: 'scoutdrone' | 'strikedrone'): AirFn {
           rotor(ctx, team, rx, ry, 3.4, 2, p.t * 40 * (rx * ry > 0 ? 1 : -1) + rx);
         return;
       }
-      for (const e of PLANS.scoutdrone.extra!) gfacet(ctx, e, a, 0.3, LB.gunmetal, 0, 0.4);
+      // The arms in the side's colour with the stripe inline, and a solid guard ring in the
+      // side's colour round each rotor: at battle zoom the drone is a coloured X of rings.
+      for (const [rx, ry] of [
+        [-5, -5],
+        [5, 5],
+        [-5, 5],
+        [5, -5],
+      ] as const) {
+        ctx.strokeStyle = LB.outline;
+        ctx.lineWidth = 1.5;
+        circle(ctx, rx, ry, 3.3);
+        ctx.stroke();
+        ctx.strokeStyle = team.main;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+      for (const e of PLANS.scoutdrone.extra!) gfacet(ctx, e, a, 0.3, team, 0, 0.45);
+      ctx.strokeStyle = team.stripe;
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      ctx.moveTo(-4.6, -4.6);
+      ctx.lineTo(4.6, 4.6);
+      ctx.moveTo(-4.6, 4.6);
+      ctx.lineTo(4.6, -4.6);
+      ctx.stroke();
       for (const [rx, ry] of [
         [-5, -5],
         [5, 5],
         [-5, 5],
         [5, -5],
       ] as const)
-        disc(ctx, rx, ry, 1.1, LB.gunmetal.main, 0.35);
+        disc(ctx, rx, ry, 1.1, team.dark, 0.35);
       fuselage(ctx, a, PLANS.scoutdrone.fus, team, 1.4, fine, team, 0.25);
       disc(ctx, 3.3, 0, 1.3, LB.ink);
       disc(ctx, 3.5, -0.2, 0.6, LB.glass);
@@ -11061,7 +11160,7 @@ function droneArt(kind: 'scoutdrone' | 'strikedrone'): AirFn {
       prop(ctx, team, -9.2, 0, 3.6, p.t * 50);
       return;
     }
-    planform(ctx, 'strikedrone', team, a, fine, 0, 0.9);
+    planform(ctx, 'strikedrone', team, a, fine, 0, 0.35);
     fuselage(ctx, a, PLANS.strikedrone.fus, team, 4.6, fine);
     // The warhead: bone, an ink fuse and a red tip.
     ctx.fillStyle = LB.bone;
