@@ -286,6 +286,10 @@ export interface UnitPose {
    * treating someone right now (a live green glow at his hands).
    */
   repairing?: boolean;
+  /** Infantry Command (round 10): a soldier dug in (a scrape of earth and sandbags under him). */
+  dug?: boolean;
+  /** Infantry Command (round 10): a soldier pinned down by fire (a ring of dust kicked up round him). */
+  pinned?: boolean;
 }
 
 export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: number, pose: UnitPose): void {
@@ -302,6 +306,12 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
     case 'commando':
     case 'engineer':
     case 'skyhunter':
+    // Infantry Command (round 10): the School's five (drawTrooper's infantryCommandKit).
+    case 'marksman':
+    case 'mgteam':
+    case 'mortarteam':
+    case 'atteam':
+    case 'shocktrooper':
       drawTrooperCached(ctx, kind, owner, team, pose);
       break;
     case 'ace':
@@ -450,7 +460,11 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
 
 type Layer = 'all' | 'hull' | 'turret';
 type VehicleKind = 'tank' | 'artillery' | 'buggy' | 'hauler' | 'ace' | 'flametank' | 'missilecarrier' | 'bastion' | 'flaktrack' | 'supplytruck' | /* Air Command */ 'mobilesam';
-type TrooperKind = 'rifleman' | 'rocketeer' | 'grenadier' | 'medic' | 'spy' | 'commando' | 'engineer' | 'skyhunter';
+type TrooperKind = 'rifleman' | 'rocketeer' | 'grenadier' | 'medic' | 'spy' | 'commando' | 'engineer' | 'skyhunter'
+  // Infantry Command (round 10).
+  | 'marksman' | 'mgteam' | 'mortarteam' | 'atteam' | 'shocktrooper';
+/** Infantry Command (round 10): the kinds drawTrooper hands to infantryCommandKit. */
+const SCHOOL_KINDS: readonly TrooperKind[] = ['marksman', 'mgteam', 'mortarteam', 'atteam', 'shocktrooper'];
 type VehicleFn = (ctx: Ctx, team: Team, p: UnitPose, layer: Layer) => void;
 
 const ANGLES = 48;
@@ -509,6 +523,8 @@ function drawTrooperCached(ctx: Ctx, kind: TrooperKind, owner: Owner, team: Team
   const facing = Math.round(frac(p.turret / TAU) * ANGLES) % ANGLES;
   const hurt = hp < 0.5;
   const key = `${kind}${owner}${firing ? 1 : 0}${flash ? 1 : 0}${hurt ? 1 : 0}${p.moving ? 1 : 0}/${facing}/${step}`;
+  // Infantry Command (round 10): a dug-in soldier stands in a scrape, drawn live under the stamp.
+  if (p.dug) diggings(ctx, p.turret);
   sprite(ctx, key, kind in HERO_SCALE ? 30 : 22, g =>
     drawTrooper(g, kind, team, {
       hull: 0,
@@ -525,6 +541,49 @@ function drawTrooperCached(ctx: Ctx, kind: TrooperKind, owner: Owner, team: Team
   if (p.shimmer) cloakShimmer(ctx, p.t);
   if (p.repairing && kind === 'engineer') weldSpark(ctx, p.turret, p.t);
   if (p.repairing && kind === 'medic') healPulse(ctx, p.turret, p.t);
+  if (p.pinned) pinnedDust(ctx, p.t);
+}
+
+/**
+ * Infantry Command (round 10): the scrape a dug-in soldier stands in. Turned earth, and a crescent
+ * of sandbags on the side he faces.
+ */
+function diggings(ctx: Ctx, facing: number) {
+  ctx.save();
+  ctx.rotate(facing);
+  ctx.fillStyle = 'rgba(78,62,40,0.55)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 9.5, 8.5, 0, 0, TAU);
+  ctx.fill();
+  for (let i = -2; i <= 2; i++) {
+    const a = i * 0.42;
+    const x = Math.cos(a) * 8.6;
+    const y = Math.sin(a) * 8.6;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    ctx.fillStyle = '#9c8a62';
+    rrect(ctx, -1.6, -2.4, 3.2, 4.8, 1.2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(40,30,18,0.6)';
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** Infantry Command (round 10): dust kicked up round a soldier pinned down by fire, drawn live. */
+function pinnedDust(ctx: Ctx, t: number) {
+  ctx.save();
+  for (let i = 0; i < 6; i++) {
+    const a = i * (TAU / 6) + t * 0.9;
+    const r = 10 + Math.sin(t * 7 + i * 1.7) * 1.6;
+    ctx.fillStyle = `rgba(196,180,150,${0.28 + 0.18 * Math.sin(t * 9 + i)})`;
+    circle(ctx, Math.cos(a) * r, Math.sin(a) * r, 2.2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawVehicleCached(ctx: Ctx, kind: VehicleKind, owner: Owner, team: Team, p: UnitPose, fn: VehicleFn) {
@@ -691,6 +750,8 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     medicArms(ctx, team, p, skin);
   } else if (kind === 'skyhunter') {
     skyhunterArms(ctx, team, p, firing, skin);
+  } else if (SCHOOL_KINDS.includes(kind)) {
+    infantryCommandKit(ctx, kind, team, p, firing, skin);
   } else {
     // Rocket tube on the shoulder: level and forward when firing, angled back when carried.
     ctx.save();
@@ -719,9 +780,21 @@ function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
     ctx.fill();
   }
   // Helmet with a team band (the Medic's is white with a green cross; the Skyhunter's is pale grey).
-  ctx.fillStyle = kind === 'medic' ? '#dcdcd0' : kind === 'skyhunter' ? '#8d969b' : '#4b543f';
+  // Infantry Command (round 10): the Marksman's helmet under a mossy scrim, the Shock Trooper's dark steel.
+  ctx.fillStyle = kind === 'medic' ? '#dcdcd0' : kind === 'skyhunter' ? '#8d969b' : kind === 'marksman' ? '#5d6b3e' : kind === 'shocktrooper' ? '#3a3d42' : '#4b543f';
   circle(ctx, 0.4, 0, 1.9);
   ctx.fill();
+  if (kind === 'marksman') {
+    ctx.fillStyle = '#7d8a4c';
+    for (const [lx, ly] of [[-0.6, -1.2], [1.2, -0.9], [0, 1.1], [1.4, 0.8]]) {
+      circle(ctx, lx, ly, 0.55);
+      ctx.fill();
+    }
+  } else if (kind === 'shocktrooper') {
+    // A visor slit.
+    ctx.fillStyle = '#c96a2c';
+    ctx.fillRect(1.6, -0.9, 0.6, 1.8);
+  }
   if (kind === 'medic') {
     ctx.fillStyle = MEDIC_GREEN;
     ctx.fillRect(0.05, -0.95, 0.7, 1.9);
@@ -10108,6 +10181,226 @@ function drawTrainingCentre(ctx: Ctx, w: number, h: number, team: Team, p: Build
 }
 
 // ---------------------------------------------------------------------------------------------
+// Infantry Command (round 10, fireline-round10-infantry.md): the Infantry School's five, drawn on the
+// trooper's body by drawTrooper. Weapon teams carry their crewman beside them (a second helmet and
+// shoulders) so a team reads apart from a lone soldier at a glance.
+
+/** The weapon team's second man: shoulders and helmet a step behind and to the left. */
+function crewmate(ctx: Ctx, team: Team, skin: string) {
+  ctx.fillStyle = team.main;
+  ctx.beginPath();
+  ctx.ellipse(-3.2, -4.6, 1.7, 2.5, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = team.dark;
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+  ctx.fillStyle = '#4b543f';
+  circle(ctx, -3, -4.6, 1.4);
+  ctx.fill();
+  ctx.fillStyle = skin;
+  circle(ctx, -1.6, -3.6, 0.45);
+  ctx.fill();
+}
+
+function muzzleFlash(ctx: Ctx, x: number, y: number, size: number) {
+  ctx.fillStyle = 'rgba(255,235,150,0.95)';
+  ctx.beginPath();
+  ctx.moveTo(x, y - size * 0.45);
+  ctx.lineTo(x + size, y);
+  ctx.lineTo(x, y + size * 0.45);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function infantryCommandKit(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose, firing: boolean, skin: string) {
+  const flash = firing && p.sinceShot < 0.08;
+  if (kind === 'marksman') {
+    // A long rifle with a scope, shouldered when firing, slung low when not.
+    ctx.save();
+    if (!firing) ctx.rotate(-0.55);
+    ctx.fillStyle = '#17181a';
+    ctx.fillRect(0.2, 0.7, 10.4, 0.9);
+    ctx.fillStyle = '#5a4630';
+    ctx.fillRect(0.2, 0.6, 2.6, 1.2);
+    ctx.fillStyle = '#2b2e31';
+    rrect(ctx, 3.2, -0.3, 2.6, 0.9, 0.4);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(160,210,240,0.8)';
+    ctx.fillRect(5.6, -0.2, 0.3, 0.7);
+    if (flash) muzzleFlash(ctx, 10.6, 1.15, 2.6);
+    ctx.restore();
+    ctx.fillStyle = skin;
+    circle(ctx, firing ? 3.4 : 2, firing ? 1.1 : 0, 0.55);
+    ctx.fill();
+    return;
+  }
+  if (kind === 'mgteam') {
+    crewmate(ctx, team, skin);
+    // An ammunition box, the belt feeding the gun.
+    ctx.fillStyle = '#4e5a35';
+    ctx.fillRect(-1.6, 2.6, 2.4, 1.8);
+    ctx.strokeStyle = '#b08d3c';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0.8, 3.2);
+    ctx.quadraticCurveTo(2.4, 3, 3, 1.6);
+    ctx.stroke();
+    // The gun on its bipod, heavy barrel with a perforated jacket.
+    ctx.fillStyle = '#1b1c1e';
+    ctx.fillRect(1.2, 0.4, 8.6, 1.6);
+    ctx.fillStyle = '#3a3c40';
+    for (let i = 0; i < 4; i++) ctx.fillRect(4.6 + i * 1.2, 0.55, 0.6, 1.3);
+    ctx.strokeStyle = '#1b1c1e';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(7.2, 1.2);
+    ctx.lineTo(8.2, -1);
+    ctx.moveTo(7.2, 1.2);
+    ctx.lineTo(8.2, 3.4);
+    ctx.stroke();
+    if (flash) muzzleFlash(ctx, 9.8, 1.2, 2.2);
+    ctx.fillStyle = skin;
+    circle(ctx, 2.2, 1.2, 0.55);
+    ctx.fill();
+    return;
+  }
+  if (kind === 'mortarteam') {
+    crewmate(ctx, team, skin);
+    // The baseplate and the tube, pitched up; a bomb in the loader's hand.
+    ctx.fillStyle = '#3b4033';
+    circle(ctx, 4.2, 1.2, 1.9);
+    ctx.fill();
+    ctx.fillStyle = '#23261f';
+    rrect(ctx, 3.4, 0.4, 5.2, 1.7, 0.8);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.fillRect(3.6, 0.5, 4.8, 0.4);
+    ctx.fillStyle = '#6a7048';
+    circle(ctx, -1.4, -2.6, 0.75);
+    ctx.fill();
+    if (flash) {
+      ctx.fillStyle = 'rgba(230,220,200,0.7)';
+      circle(ctx, 9.4, 1.25, 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = skin;
+    circle(ctx, 2.6, 1.6, 0.55);
+    ctx.fill();
+    return;
+  }
+  if (kind === 'atteam') {
+    crewmate(ctx, team, skin);
+    // A heavy recoilless tube on the shoulder, wider than the Rocketeer's, with a sight box.
+    ctx.save();
+    if (!firing) ctx.rotate(-0.3);
+    ctx.fillStyle = '#3d4636';
+    ctx.fillRect(-4.2, -3.8, 12.4, 3.2);
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(-4.2, -3.8, 12.4, 0.8);
+    ctx.fillStyle = '#1c2019';
+    ctx.fillRect(7.6, -4.2, 1.6, 4);
+    ctx.fillRect(-5, -4, 1.2, 3.6);
+    ctx.fillStyle = '#2b2e31';
+    ctx.fillRect(2, -0.8, 1.6, 1.2);
+    ctx.fillStyle = ART.hazard;
+    ctx.fillRect(0.4, -3.8, 0.9, 3.2);
+    if (firing && p.sinceShot < 0.12) {
+      ctx.fillStyle = 'rgba(230,220,200,0.6)';
+      circle(ctx, -7.4, -2.2, 2.8);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,200,110,0.85)';
+      circle(ctx, -5.8, -2.2, 1.4);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.fillStyle = skin;
+    circle(ctx, firing ? 2.8 : 2.2, firing ? -0.6 : -0.4, 0.55);
+    ctx.fill();
+    return;
+  }
+  // The Shock Trooper: two fuel tanks on his back, a hose to the flame gun, a pilot light at the nozzle.
+  ctx.fillStyle = '#6b2f22';
+  rrect(ctx, -5, -2.6, 2.2, 2.4, 1);
+  ctx.fill();
+  rrect(ctx, -5, 0.2, 2.2, 2.4, 1);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(-4.6, -2.4, 0.6, 2);
+  ctx.fillRect(-4.6, 0.4, 0.6, 2);
+  ctx.strokeStyle = '#26231f';
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  ctx.moveTo(-3, 1.4);
+  ctx.quadraticCurveTo(0, 3.4, 2, 1.6);
+  ctx.stroke();
+  ctx.fillStyle = '#2b2b2b';
+  ctx.fillRect(1.2, 0.8, 5.6, 1.3);
+  ctx.fillStyle = '#8a8f96';
+  ctx.fillRect(5.6, 0.6, 1.2, 1.7);
+  ctx.fillStyle = firing ? 'rgba(255,170,60,0.95)' : 'rgba(120,180,255,0.85)';
+  circle(ctx, 7.3, 1.45, firing ? 1.2 : 0.5);
+  ctx.fill();
+  if (firing && p.sinceShot < 0.12) {
+    ctx.fillStyle = 'rgba(255,140,40,0.7)';
+    ctx.beginPath();
+    ctx.moveTo(7, 0.6);
+    ctx.lineTo(13, -0.6);
+    ctx.lineTo(13.6, 3.4);
+    ctx.lineTo(7, 2.3);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = skin;
+  circle(ctx, 2.6, 1.5, 0.55);
+  ctx.fill();
+}
+
+/**
+ * Infantry Command (round 10): the Infantry School, in the Baserri kit. A long gabled range on the
+ * north side, a drill yard with an obstacle course of timber hurdles, and a firing range of three
+ * targets along the south edge.
+ */
+function drawInfantrySchool(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'earth');
+    // Hurdles across the yard's east half.
+    for (let i = 0; i < 3; i++) {
+      const x = w * 0.52 + i * 8;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(x + 1, h * 0.5, 1.6, 12);
+      ctx.fillStyle = BS.timber.light;
+      ctx.fillRect(x, h * 0.48, 1.4, 12);
+      ctx.fillStyle = BS.timber.dark;
+      ctx.fillRect(x - 0.6, h * 0.48 + 2, 2.6, 0.9);
+      ctx.fillRect(x - 0.6, h * 0.48 + 8, 2.6, 0.9);
+    }
+    // The firing range: a sand berm and three targets.
+    ctx.fillStyle = '#b8a272';
+    ctx.fillRect(6, h - 11, w - 12, 4);
+    for (let i = 0; i < 3; i++) {
+      const tx = 12 + i * ((w - 24) / 2);
+      ctx.fillStyle = '#efe6cf';
+      circle(ctx, tx, h - 12, 2.6);
+      ctx.fill();
+      ctx.strokeStyle = '#b8352a';
+      ctx.lineWidth = 0.8;
+      circle(ctx, tx, h - 12, 1.6);
+      ctx.stroke();
+      ctx.fillStyle = '#b8352a';
+      circle(ctx, tx, h - 12, 0.6);
+      ctx.fill();
+    }
+    // The schoolhouse.
+    const ry = gable(ctx, 5, 5, w - 10, 18, 'x', 0.45, team, 'tile', team.stripe, 4);
+    for (let i = 0; i < 2; i++) skylight(ctx, 14 + i * 14, ry + 2.5, 4, 3, on);
+    roofBadge(ctx, team, w - 14, ry - 3, 3);
+  }
+  if (L & LV) lamp(ctx, w - 8, h * 0.5 - 4, on && !!p.working, '#ffd27a', p.t, 2);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Dispatch: which structures are drawn by the Baserri kit, and what their static part depends on.
 
 type StructureFn = (ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L: number) => void;
@@ -10152,6 +10445,8 @@ const STRUCTURES: Record<BuildingKind, StructureFn> = {
   airfield: (ctx, w, h, team, p, L) => { if (L & LV) drawAirfield(ctx, w, h, team, p); },
   radarstation: (ctx, w, h, team, p, L) => { if (L & LV) drawRadarStation(ctx, w, h, team, p); },
   samsite: (ctx, w, h, team, p, L) => { if (L & LV) drawSamSite(ctx, w, h, team, p); },
+  // Infantry Command (round 10).
+  infantryschool: drawInfantrySchool,
 };
 
 /** A Sandbag Wall's look follows its damage in three bands (whole, knocked about, breached). */

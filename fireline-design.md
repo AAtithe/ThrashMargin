@@ -4034,3 +4034,15 @@ included, is behind a setup toggle, `setup.sharpCommander` (`sharpOn` in `aiScal
 skirmish, off for the legacy setup, old saves and the Grand War presets, and never on in a mission or a War
 for the Planet battle. With it off battles replay exactly as before. Hard beats Normal 93% at Quick (from
 66%) and 95% at Standard (from 79%); Normal beats Easy as before.
+
+### 2026-12-05: Infantry Command (round 10, section 2)
+
+A setup toggle, `setup.infantryCommand` (on for a new skirmish and Grand War, off for the legacy setup,
+old saves and every mission; advanced tech with development lines only), gives infantry cover beside
+woods, rock and ruins, digging in (Entrenching tools) and suppression from bullets and shells, and adds an
+Infantry Command research line (Field training, Entrenching tools, then Assault doctrine or Hold the
+line), the Infantry School, the Marksman, Machine Gun Team, Mortar Team, AT Team and Shock Trooper, and
+the Rangers support power. With the toggle on the Sapper waits for Field training and the Vanguard and
+Sea Commando for Entrenching tools. Rules in `src/sim/infantry.ts` and the hooks in `tick.ts`; every
+number and decision, and the tests (`scripts/drive-infantry.ts`), are in the build log of
+`fireline-round10-infantry.md`. With the toggle off battles replay exactly as before.
