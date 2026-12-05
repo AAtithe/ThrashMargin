@@ -4,6 +4,7 @@
  *
  *   node scripts/vehicle-gallery.cjs                       writes .shots/vehicles.png
  *   node scripts/vehicle-gallery.cjs --out x.png --kinds tank,buggy --dpr 2
+ *   node scripts/vehicle-gallery.cjs --tableau --zoom 1.5   two armies beside their structures, at play scale
  *
  * Bundles scripts/vehicle-gallery/entry.ts with esbuild and opens it in Playwright's Chromium.
  * Fails on any page error or exception thrown by a draw function.
@@ -19,6 +20,8 @@ const ROOT = path.join(__dirname, '..');
 const OUT = path.resolve(arg('out', path.join(ROOT, '.shots', 'vehicles.png')));
 const KINDS = arg('kinds', '');
 const DPR = arg('dpr', '2');
+const TABLEAU = args.includes('--tableau');
+const ZOOM = arg('zoom', '1');
 
 (async () => {
   const built = await esbuild.build({ entryPoints: [path.join(__dirname, 'vehicle-gallery', 'entry.ts')], bundle: true, write: false, format: 'iife', target: 'es2020' });
@@ -26,9 +29,9 @@ const DPR = arg('dpr', '2');
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   const problems = [];
-  page.on('pageerror', e => problems.push(String(e)));
+  page.on('pageerror', e => { if (!String(e).includes('__tableau_done')) problems.push(String(e)); });
   page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
-  const q = new URLSearchParams({ dpr: DPR, ...(KINDS ? { kinds: KINDS } : {}) }).toString();
+  const q = new URLSearchParams({ dpr: DPR, ...(KINDS ? { kinds: KINDS } : {}), ...(TABLEAU ? { tableau: '1', zoom: ZOOM } : {}) }).toString();
   await page.goto(`data:text/html,<html><body style="margin:0;background:%23111"></body></html>`);
   await page.evaluate(q => history.replaceState(null, '', '?' + q), q).catch(() => {});
   await page.addScriptTag({ content: `window.history.replaceState&&0;` + js.replace('location.search', JSON.stringify('?' + q)) });
