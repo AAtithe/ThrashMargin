@@ -72,12 +72,18 @@ export const FONT = {
  * rest of ART (the chrome's own side colours are the --ui-side-N tokens in styles.css, UI.side).
  * `mark` is the emblem painted on every unit and structure, so sides read apart without colour.
  * Sides 2 and 3 exist for battles of three or four sides.
+ *
+ * `stripe` is the side's livery contrast (fireline-vehicles-lauburu-design.md): the gunwale
+ * pinstripe, bow band, numerals and the inline of the mark on its vehicles. Bone on the three
+ * saturated sides, ink on the Ochre Legion, whose yellow would swallow a pale stripe. The green is
+ * pushed a little toward teal so it parts from the grass and, for red-green colour-blind players,
+ * from the Combine's red by lightness as well as by mark.
  */
 export const TEAM = {
-  0: { main: '#3b7ddd', dark: '#1d4683', light: '#9cc8ff', name: 'Meridian Corps', mark: 'diamond' },
-  1: { main: '#d4443a', dark: '#7a1d17', light: '#ffab9c', name: 'Ashen Combine', mark: 'triangle' },
-  2: { main: '#3f9d4a', dark: '#1d5124', light: '#a8e6a0', name: 'Verdant Front', mark: 'circle' },
-  3: { main: '#d99a1e', dark: '#7a5208', light: '#ffd98a', name: 'Ochre Legion', mark: 'square' },
+  0: { main: '#3577da', dark: '#1a4285', light: '#a2c8ff', stripe: '#f0e8d4', name: 'Meridian Corps', mark: 'diamond' },
+  1: { main: '#d2402f', dark: '#771b12', light: '#ffae9c', stripe: '#f0e8d4', name: 'Ashen Combine', mark: 'triangle' },
+  2: { main: '#2f9f5c', dark: '#164f2d', light: '#a3e5bb', stripe: '#f0e8d4', name: 'Verdant Front', mark: 'circle' },
+  3: { main: '#dd9d1c', dark: '#7a5208', light: '#ffdb8c', stripe: '#1b1a18', name: 'Ochre Legion', mark: 'square' },
 } as const;
 
 export const ART = {
