@@ -28,15 +28,29 @@ export const fortificationInSetup = (setup: SkirmishSetup | undefined): boolean 
 /** True when this battle plays the Fortification line. Never in a mission. */
 export const fortificationOn = (s: GameState): boolean => !s.mission && fortificationInSetup(s.setup);
 
+/**
+ * Air Command (round 9, fireline-round9-air.md section 2): true when this setup plays it: advanced
+ * tech, development lines and the toggle.
+ */
+export const airCommandInSetup = (setup: SkirmishSetup | undefined): boolean =>
+  !!setup && setup.airCommand === true && setup.tech === 'advanced' && setup.research === 'lines';
+
+/** True when this battle plays Air Command. Never in a mission. */
+export const airCommandOn = (s: GameState): boolean => !s.mission && airCommandInSetup(s.setup);
+
 const FIVE: readonly BattleLineId[] = LINE_ORDER;
 const SIX: readonly BattleLineId[] = [...LINE_ORDER, 'fortification'];
+// Air Command's line closes the tree, after Fortification when both are in play.
+const FIVE_AIR: readonly BattleLineId[] = [...LINE_ORDER, 'aircommand'];
+const SIX_AIR: readonly BattleLineId[] = [...LINE_ORDER, 'fortification', 'aircommand'];
 
 /**
  * The development lines this battle offers, in the Research tree's order: the five, and Fortification
  * last when the battle has it. Battle-side readers (research legality, the Research tree, the
  * computer's lists) go through this; War for the Planet's research keeps LINE_ORDER's five.
  */
-export const linesFor = (s: GameState): readonly BattleLineId[] => (fortificationOn(s) ? SIX : FIVE);
+export const linesFor = (s: GameState): readonly BattleLineId[] =>
+  airCommandOn(s) ? (fortificationOn(s) ? SIX_AIR : FIVE_AIR) : fortificationOn(s) ? SIX : FIVE;
 
 const has = (s: GameState, owner: Owner, id: string): boolean => {
   const ups = s.players[owner]?.upgrades;

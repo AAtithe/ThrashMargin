@@ -80,6 +80,8 @@ import {
   type Weapon,
 } from './rules';
 import { canHit, isAir, launchAircraft, updateAircraft, type AirHooks } from './air';
+// Air Command (round 9): the Jammer's field, the Air strike leaving, radar warnings.
+import { airCommandStep, jamMulAt } from './aircommand';
 import {
   antiAirTakenMulOf,
   buildRateOf,
@@ -341,6 +343,8 @@ export function step(s: GameState): void {
   ctx.near = null;
   // The air war: infantry climbing into Troop Carriers, and carriers setting them down.
   transportStep(s);
+  // Air Command (round 9): the Air strike's fighters leave, and radar warns side 0. A no-op without it.
+  airCommandStep(s);
   // round7:structures begin. Infantry going into Fortified Bunkers. A no-op without strategic structures.
   bunkersStep(s);
   // round7:structures end.
@@ -894,6 +898,12 @@ function fire(s: GameState, owner: Owner, sx: number, sy: number, w: Weapon, t: 
   // HEAT rounds (development lines): shells and rockets.
   const heat = kindDamageMulOf(s, owner, w.kind);
   if (heat !== 1) damageMul *= heat;
+  // Air Command (round 9): anti-air fired from inside an enemy Jammer's field hits softer. Only a shot
+  // at an aircraft, and only with Air Command (no Jammer can exist without it).
+  if (t.unit && s.setup?.airCommand && hitsAir(w) && isAir(t.unit)) {
+    const jam = jamMulAt(s, owner, sx, sy);
+    if (jam !== 1) damageMul *= jam;
+  }
   const tp = targetPoint(t);
   let toX = tp.x;
   let toY = tp.y;

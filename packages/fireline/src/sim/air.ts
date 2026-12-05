@@ -37,6 +37,10 @@ import { maxHpOf, researchModeOf } from './state';
 import { isEnemy } from './sides';
 import type { Building, GameState, Unit } from './types';
 import { unitSpecOf } from './specs';
+// Air Command (round 9): Airfields beside Helipads, the second weapon, Air superiority, radar cover and the Air strike.
+import { airSuperiorityMul, isPadKind, onSortie, padFits, padSlotsOf, radarContacts, radarCovers } from './aircommand';
+import { AIRFIELD_MEND, AIRFIELD_REARM, AIR_STRIKE_DAMAGE, AIR_STRIKE_GAP, AIR_STRIKE_KIND, AIR_STRIKE_LOADS, AIR_STRIKE_PLANES, AIR_STRIKE_SPREAD, POWERS } from './rules';
+import { addUnit } from './state';
 
 /**
  * Aircraft (fireline-round4-design.md, workstream A): Gunships and Bombers. They fly in straight
@@ -86,9 +90,9 @@ export const airRoleOf = (u: Unit): AirRole | undefined => UNITS[u.kind].airRole
 /** Full ammunition for this aircraft (0 for anything else). */
 export const ammoMax = (u: Unit): number => AIR_AMMO[u.kind] ?? 0;
 
-/** True for a standing Helipad of this side. */
+/** True for a standing Helipad (or, with Air Command, Airfield) of this side. */
 const isPad = (s: GameState, b: Building | undefined, owner: Owner): b is Building =>
-  !!b && b.kind === 'helipad' && b.owner === owner && b.hp > 0;
+  !!b && isPadKind(b.kind) && b.owner === owner && b.hp > 0;
 
 /** How many of this Helipad's places its aircraft take (a Heavy Bomber takes two), leaving out `except`. */
 export function padLoad(s: GameState, padId: number, except = 0): number {
@@ -109,7 +113,8 @@ export function homePad(s: GameState, u: Unit): number {
   let best: Building | null = null;
   let bestD = Infinity;
   for (const b of s.buildings) {
-    if (!isPad(s, b, u.owner) || padLoad(s, b.id, u.id) + airSlotsOf(u.kind) > HELIPAD_SLOTS) continue;
+    // Air Command: a jet only on an Airfield, and an Airfield's four places.
+    if (!isPad(s, b, u.owner) || !padFits(b, u.kind) || padLoad(s, b.id, u.id) + airSlotsOf(u.kind) > padSlotsOf(b)) continue;
     const c = buildingCentre(b);
     const d = dist(u.x, u.y, c.x, c.y);
     if (d < bestD) {
@@ -123,6 +128,14 @@ export function homePad(s: GameState, u: Unit): number {
 
 /** Where this aircraft sits on its pad: the left or right half, by its place among the pad's aircraft. */
 export function padSpot(s: GameState, pad: Building, u: Unit): { x: number; y: number } {
+  // Air Command: an Airfield's four places, two rows of two; a Heavy Bomber takes the middle of its row.
+  if (pad.kind === 'airfield') {
+    let at = 0;
+    for (const v of s.units) if (v.pad === pad.id && v.id < u.id && v.hp > 0 && isAir(v)) at += airSlotsOf(v.kind);
+    const row = Math.floor(at / 2) % 2;
+    if (airSlotsOf(u.kind) >= 2) return { x: pad.x + 1.5, y: pad.y + 0.85 + row * 1.3 };
+    return { x: pad.x + 0.85 + (at % 2) * 1.3, y: pad.y + 0.85 + row * 1.3 };
+  }
   // A Heavy Bomber, taking the whole pad, sits in its middle.
   if (airSlotsOf(u.kind) >= HELIPAD_SLOTS) return { x: pad.x + HELIPAD_SLOTS / 2, y: pad.y + 1 };
   let place = 0;
@@ -198,6 +211,18 @@ export function canHit(w: Weapon, t: Target): boolean {
   return hitsGround(w);
 }
 
+/**
+ * The weapon this aircraft fires at this target: its own when that reaches it, else (Air Command's
+ * Strike Fighter) its second weapon when that does, else none. With no second weapon, exactly
+ * `canHit(spec.weapon, t)` as before.
+ */
+export function weaponAt(s: GameState, u: Unit, t: Target): Weapon | null {
+  const spec = unitSpecOf(s, u);
+  if (spec.weapon && canHit(spec.weapon, t)) return spec.weapon;
+  if (spec.weapon2 && canHit(spec.weapon2, t)) return spec.weapon2;
+  return null;
+}
+
 /** One tick of one aircraft, on a state the reducer has already cloned. */
 export function updateAircraft(s: GameState, u: Unit, h: AirHooks): void {
   const spec = unitSpecOf(s, u);
@@ -205,6 +230,11 @@ export function updateAircraft(s: GameState, u: Unit, h: AirHooks): void {
   const max = ammoMax(u);
   if (u.ammo === undefined) u.ammo = max;
   if (u.cooldown > 0) u.cooldown--;
+  // Air Command: a fighter on the Air strike flies its pass whatever it is told.
+  if (u.sortie) {
+    sortieStep(s, u, h);
+    return;
+  }
   // Unarmed roles (air war): the Troop Carrier ('transport') and the Recon Plane ('scout').
   const w = spec.weapon;
   if (!w || role === 'transport' || role === 'scout') {
@@ -242,7 +272,9 @@ export function updateAircraft(s: GameState, u: Unit, h: AirHooks): void {
     }
     case 'attack': {
       const t = h.lookup(o.target);
-      if (!t || !canHit(w, t)) {
+      // Air Command: the Strike Fighter's missiles reach what its rockets cannot.
+      const tw = t ? weaponAt(s, u, t) : null;
+      if (!t || !tw) {
         h.nextOrder(u);
         break;
       }
@@ -253,7 +285,7 @@ export function updateAircraft(s: GameState, u: Unit, h: AirHooks): void {
       }
       u.engage = o.target;
       if (role === 'bomb') bomberAttack(s, u, w, t);
-      else gunshipFight(s, u, h, w, t, true);
+      else gunshipFight(s, u, h, tw, t, true);
       break;
     }
     case 'attackMove': {
@@ -304,17 +336,20 @@ export function updateAircraft(s: GameState, u: Unit, h: AirHooks): void {
  * an attack-move holds its course until the target is dealt with.
  */
 function engaged(s: GameState, u: Unit, h: AirHooks, w: Weapon, range: number): boolean {
+  // Air Command: a Strike Fighter's second weapon. Aircraft first (its missiles), then the ground.
+  const w2 = unitSpecOf(s, u).weapon2;
+  const hits = (t: Target): boolean => canHit(w, t) || (!!w2 && canHit(w2, t));
   let t = u.engage ? h.lookup(u.engage) : null;
-  if (t && (!canHit(w, t) || distToTarget(u.x, u.y, t) > range + 2)) t = null;
+  if (t && (!hits(t) || distToTarget(u.x, u.y, t) > range + 2)) t = null;
   if (!t && (s.tick + u.id) % 4 === 0) {
-    const found = h.acquire(u.owner, u.x, u.y, range, w);
+    const found = (w2 ? h.acquire(u.owner, u.x, u.y, range, w2) : 0) || h.acquire(u.owner, u.x, u.y, range, w);
     t = found ? h.lookup(found) : null;
   }
   u.engage = t ? (t.unit ? t.unit.id : t.building!.id) : 0;
   if (!t) return false;
   // Guarding: shoot only what is in reach, never leave the spot. Otherwise close in.
   const chase = u.order.type === 'attackMove' || (u.stance === 'aggressive' && u.order.type === 'idle');
-  gunshipFight(s, u, h, w, t, chase);
+  gunshipFight(s, u, h, w2 && !canHit(w, t) ? w2 : w, t, chase);
   return true;
 }
 
@@ -332,7 +367,9 @@ function gunshipFight(s: GameState, u: Unit, h: AirHooks, w: Weapon, t: Target, 
     return;
   }
   if (u.cooldown === 0 && (u.ammo ?? 0) > 0) {
-    h.fire(u.owner, u.x + u.tx * 0.3, u.y + u.ty * 0.3, w, t, u.id, vetMul(u) * airDamageMulOf(s, u.owner));
+    // Air Command: Air superiority on Strike Fighters and Interceptors (1 for the rest, and without it).
+    const sup = airSuperiorityMul(s, u);
+    h.fire(u.owner, u.x + u.tx * 0.3, u.y + u.ty * 0.3, w, t, u.id, sup === 1 ? vetMul(u) * airDamageMulOf(s, u.owner) : vetMul(u) * airDamageMulOf(s, u.owner) * sup);
     u.cooldown = w.cooldown;
     u.ammo = (u.ammo ?? 0) - 1;
     // High tiers: a Strike Drone's shot is the drone itself, diving in.
@@ -457,8 +494,10 @@ function rearm(s: GameState, u: Unit, h: AirHooks, max: number): void {
   }
   // Landed: the pad's crew patch it up while it sits there, alongside the rearming.
   const hpMax = maxHpOf(u);
+  // Air Command: an Airfield mends twice as fast and rearms in 70% of the time.
+  const field = pad.kind === 'airfield';
   if (u.hp < hpMax && (s.tick + u.id) % HELIPAD_MEND_TICKS === 0) {
-    u.hp = Math.min(hpMax, u.hp + HELIPAD_MEND_HP);
+    u.hp = Math.min(hpMax, u.hp + (field ? HELIPAD_MEND_HP * AIRFIELD_MEND : HELIPAD_MEND_HP));
     if (Math.floor(s.tick / HELIPAD_MEND_TICKS) % 2 === 0) s.effects.push({ id: s.nextId++, kind: 'repair', x: u.x, y: u.y, at: s.tick, size: 0 });
   }
   if ((u.ammo ?? 0) < max) {
@@ -467,7 +506,7 @@ function rearm(s: GameState, u: Unit, h: AirHooks, max: number): void {
       u.ammo = (u.ammo ?? 0) + 1;
       // Industry: each load burns AIR_LOAD_FUEL; short of fuel it takes twice as long instead.
       const slow = (industryOn(s) && !burnLoadFuel(s.players[u.owner])) || !loadMunition(s, u.owner) ? 2 : 1;
-      u.cooldown = Math.max(1, Math.round((REARM_TICKS[u.kind] ?? 20) * rearmMulOf(s, u.owner))) * slow;
+      u.cooldown = Math.max(1, Math.round((REARM_TICKS[u.kind] ?? 20) * (field ? rearmMulOf(s, u.owner) * AIRFIELD_REARM : rearmMulOf(s, u.owner)))) * slow;
     }
     return;
   }
@@ -487,11 +526,19 @@ function padCentre(s: GameState, u: Unit): { x: number; y: number } | null {
   return isPad(s, pad, u.owner) ? buildingCentre(pad) : null;
 }
 
-/** True while a scrambled Interceptor is within SCRAMBLE_LEASH of its pad (false with no pad). */
+/**
+ * True while a scrambled Interceptor is within SCRAMBLE_LEASH of its pad (false with no pad), or
+ * (Air Command, with Air superiority) anywhere inside its team's radar cover.
+ */
 function onLeash(s: GameState, u: Unit): boolean {
   const c = padCentre(s, u);
-  return !!c && dist(u.x, u.y, c.x, c.y) <= SCRAMBLE_LEASH;
+  if (!c) return false;
+  if (dist(u.x, u.y, c.x, c.y) <= SCRAMBLE_LEASH) return true;
+  return hasSuperiority(s, u.owner) && radarCovers(s, u.owner, u.x, u.y);
 }
+
+/** Air Command: this side has researched Air superiority (never without Air Command). */
+const hasSuperiority = (s: GameState, owner: Owner): boolean => !!s.players[owner]?.upgrades?.includes('airsuperiority');
 
 /**
  * An Interceptor at (or back from) its pad looks for an enemy aircraft within SCRAMBLE_RANGE of the
@@ -503,7 +550,19 @@ function scramble(s: GameState, u: Unit, h: AirHooks, w: Weapon, now: boolean): 
   if (!now && (s.tick + u.id) % 4 !== 0) return false;
   const c = padCentre(s, u);
   if (!c) return false;
-  const found = h.acquire(u.owner, c.x, c.y, SCRAMBLE_RANGE, w);
+  let found = h.acquire(u.owner, c.x, c.y, SCRAMBLE_RANGE, w);
+  // Air Command: with Air superiority, anything its team's radar shows, nearest the pad first.
+  if (!found && hasSuperiority(s, u.owner)) {
+    let bestD = Infinity;
+    for (const e of radarContacts(s, u.owner)) {
+      if (!canHit(w, { unit: e })) continue;
+      const d = dist(c.x, c.y, e.x, e.y);
+      if (d < bestD) {
+        bestD = d;
+        found = e.id;
+      }
+    }
+  }
   if (!found) return false;
   u.order = { type: 'attack', target: found };
   u.engage = found;
@@ -570,7 +629,8 @@ function reconStep(s: GameState, u: Unit, h: AirHooks, max: number): void {
  */
 export function launchAircraft(s: GameState, u: Unit, pad: Building): void {
   u.ammo = ammoMax(u);
-  u.pad = padLoad(s, pad.id, u.id) + airSlotsOf(u.kind) <= HELIPAD_SLOTS ? pad.id : 0;
+  // Air Command: a jet from a Helipad's line goes to an Airfield with room; an Airfield has four places.
+  u.pad = padFits(pad, u.kind) && padLoad(s, pad.id, u.id) + airSlotsOf(u.kind) <= padSlotsOf(pad) ? pad.id : 0;
   if (!u.pad) homePad(s, u);
   const home = s.buildings.find(b => b.id === u.pad) ?? pad;
   const spot = padSpot(s, home, u);
@@ -583,15 +643,107 @@ export function launchAircraft(s: GameState, u: Unit, pad: Building): void {
 export function airCount(s: GameState, owner: Owner): number {
   let n = 0;
   for (const q of s.players[owner].queues.air ?? []) n += airSlotsOf(q.kind as UnitKind);
-  for (const u of s.units) if (u.owner === owner && u.hp > 0 && isAir(u)) n += airSlotsOf(u.kind);
+  // Air Command: the Air strike's fighters belong to no pad.
+  for (const u of s.units) if (u.owner === owner && u.hp > 0 && isAir(u) && !onSortie(u)) n += airSlotsOf(u.kind);
   return n;
 }
 
-/** Helipad places still free for more aircraft: every Helipad serves HELIPAD_SLOTS. */
+/** Helipad places still free for more aircraft: every Helipad serves HELIPAD_SLOTS (an Airfield AIRFIELD_SLOTS). */
 export function airRoom(s: GameState, owner: Owner): number {
-  let pads = 0;
-  for (const b of s.buildings) if (isPad(s, b, owner)) pads++;
-  return pads * HELIPAD_SLOTS - airCount(s, owner);
+  let places = 0;
+  for (const b of s.buildings) if (isPad(s, b, owner)) places += padSlotsOf(b);
+  return places - airCount(s, owner);
+}
+
+/**
+ * Air Command: Airfield places still free for jets, which no Helipad takes. A jet may be queued only
+ * while this and airRoom both have room; then every aircraft has a place, the jets on Airfields.
+ */
+export function jetRoom(s: GameState, owner: Owner): number {
+  let places = 0;
+  for (const b of s.buildings) if (isPad(s, b, owner) && b.kind === 'airfield') places += padSlotsOf(b);
+  if (!places) return 0;
+  let n = 0;
+  for (const q of s.players[owner].queues.air ?? []) if (UNITS[q.kind as UnitKind]?.jet) n += airSlotsOf(q.kind as UnitKind);
+  for (const u of s.units) if (u.owner === owner && u.hp > 0 && UNITS[u.kind].jet && !onSortie(u)) n += airSlotsOf(u.kind);
+  return places - n;
+}
+
+/**
+ * Air Command's Air strike (POWERS.airstrike): AIR_STRIKE_PLANES fighters enter side by side at the map
+ * edge nearest `home`, fly straight over (x, y) firing at what is nearest it, and leave by the far
+ * edge. They are real aircraft, so anti-air on the way shoots at them; they take no orders and belong
+ * to no pad. Works in place on a cloned state. Returns the fighters.
+ */
+export function launchAirStrike(s: GameState, owner: Owner, home: { x: number; y: number }, x: number, y: number): Unit[] {
+  // The nearest edge to the base (left, right, top, bottom on a tie), at the base's row or column.
+  const lo = AIR_EDGE;
+  const hiX = s.mapW - AIR_EDGE;
+  const hiY = s.mapH - AIR_EDGE;
+  const gaps = [home.x, s.mapW - home.x, home.y, s.mapH - home.y];
+  const side = gaps.indexOf(Math.min(...gaps));
+  const clampX = (v: number) => Math.max(lo, Math.min(hiX, v));
+  const clampY = (v: number) => Math.max(lo, Math.min(hiY, v));
+  const ex = side === 0 ? lo : side === 1 ? hiX : clampX(home.x);
+  const ey = side === 2 ? lo : side === 3 ? hiY : clampY(home.y);
+  let dx = x - ex;
+  let dy = y - ey;
+  let d = Math.sqrt(dx * dx + dy * dy);
+  if (d < 0.0001) {
+    // Called on the entry point itself: straight in from that edge.
+    dx = side === 0 ? 1 : side === 1 ? -1 : 0;
+    dy = side === 2 ? 1 : side === 3 ? -1 : 0;
+    d = 1;
+  }
+  const fx = dx / d;
+  const fy = dy / d;
+  const out: Unit[] = [];
+  for (let i = 0; i < AIR_STRIKE_PLANES; i++) {
+    const off = (i - (AIR_STRIKE_PLANES - 1) / 2) * AIR_STRIKE_SPREAD;
+    const u = addUnit(s, owner, AIR_STRIKE_KIND, clampX(ex - fy * off), clampY(ey + fx * off));
+    u.fx = fx;
+    u.fy = fy;
+    u.tx = fx;
+    u.ty = fy;
+    u.ammo = AIR_STRIKE_LOADS;
+    u.pad = 0;
+    u.sortie = [x, y, 0];
+    out.push(u);
+  }
+  return out;
+}
+
+/**
+ * One tick of an Air strike fighter: straight on along its heading; every AIR_STRIKE_GAP ticks, while
+ * it has loads, a rocket at the enemy nearest the strike point within POWERS.airstrike.radius of it,
+ * if that is in range and ahead. Past the point and at the map's edge, it has left (aircommand.ts
+ * takes it off the map).
+ */
+function sortieStep(s: GameState, u: Unit, h: AirHooks): void {
+  const [px, py] = u.sortie!;
+  u.engage = 0;
+  fly(s, u, u.x + u.fx * 2, u.y + u.fy * 2);
+  const w = unitSpecOf(s, u).weapon;
+  if (w && u.cooldown === 0 && (u.ammo ?? 0) > 0) {
+    const found = h.acquire(u.owner, px, py, POWERS.airstrike.radius, w);
+    const t = found ? h.lookup(found) : null;
+    if (t && canHit(w, t) && distToTarget(u.x, u.y, t) <= w.range) {
+      const tp = targetPoint(t);
+      if ((tp.x - u.x) * u.fx + (tp.y - u.y) * u.fy >= 0) {
+        aimAt(u, tp.x, tp.y);
+        const sup = airSuperiorityMul(s, u);
+        h.fire(u.owner, u.x + u.tx * 0.3, u.y + u.ty * 0.3, w, t, u.id, vetMul(u) * airDamageMulOf(s, u.owner) * sup * AIR_STRIKE_DAMAGE);
+        u.cooldown = AIR_STRIKE_GAP;
+        u.ammo = (u.ammo ?? 0) - 1;
+      }
+    }
+  } else if (!u.cooldown) {
+    u.tx = u.fx;
+    u.ty = u.fy;
+  }
+  const passed = (px - u.x) * u.fx + (py - u.y) * u.fy < 0;
+  const atEdge = u.x <= AIR_EDGE + 1e-6 || u.x >= s.mapW - AIR_EDGE - 1e-6 || u.y <= AIR_EDGE + 1e-6 || u.y >= s.mapH - AIR_EDGE - 1e-6;
+  if (passed && atEdge) u.sortie = [px, py, 1];
 }
 
 /**
@@ -654,6 +806,13 @@ export function migrateAir(s: GameState): void {
       u.pad = Number.isInteger(u.pad) && u.pad! > 0 ? u.pad : 0;
       if (u.bombRun !== undefined && (u.bombRun !== true || airRoleOf(u) !== 'bomb' || !u.ammo)) delete u.bombRun;
       if (u.scramble !== undefined && (u.scramble !== true || airRoleOf(u) !== 'intercept')) delete u.scramble;
+      // Air Command: an Air strike fighter is kept only when its record is sane (else it is an ordinary aircraft).
+      if (u.sortie !== undefined) {
+        const t = u.sortie as unknown;
+        const ok = Array.isArray(t) && t.length === 3 && Number.isFinite(t[0]) && Number.isFinite(t[1]) && (t[2] === 0 || t[2] === 1) && u.kind === AIR_STRIKE_KIND;
+        if (ok) u.pad = 0;
+        else delete u.sortie;
+      }
       // A Troop Carrier's passengers: kept if they are infantry that may ride, up to its room.
       if (u.carried !== undefined) {
         const cap = UNITS[u.kind].carries ?? 0;
@@ -678,6 +837,7 @@ export function migrateAir(s: GameState): void {
       delete u.pad;
       delete u.bombRun;
       delete u.scramble;
+      delete u.sortie;
       if (u.order && u.order.type === 'rearm') u.order = { type: 'idle' };
     }
     if (u.order && u.order.type === 'rearm' && !Number.isInteger(u.order.pad)) u.order = { type: 'rearm', pad: 0 };

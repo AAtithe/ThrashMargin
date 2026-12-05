@@ -162,6 +162,11 @@ export type UnitKind =
   | 'vanguard'
   | 'seacommando'
   | 'shadowbomber'
+  // Air Command (round 9, setup.airCommand; aircommand.ts): the jets, the attack helicopter and the mobile SAM.
+  | 'strikefighter'
+  | 'warhawk'
+  | 'jammer'
+  | 'mobilesam'
   | HeroKind;
 export type BuildingKind =
   | 'hq'
@@ -219,6 +224,10 @@ export type BuildingKind =
   // High tiers (2026-11-28, setup.highTiers): Battlefield Command (tier four) and the Reactor Complex (tier five).
   | 'battlecommand'
   | 'reactor'
+  // Air Command (round 9, setup.airCommand; aircommand.ts): the Airfield, the Radar Station and the SAM Site.
+  | 'airfield'
+  | 'radarstation'
+  | 'samsite'
   ;
 export type Category = 'building' | 'infantry' | 'vehicle' | 'air' | 'naval';
 
@@ -286,6 +295,18 @@ export interface UnitSpec {
   designator?: true;
   /** The rank it is trained at (the Vanguard: 2, Elite). */
   startVet?: 1 | 2;
+  // Air Command (round 9; aircommand.ts). Each absent on every other kind.
+  /**
+   * The upgrade this side must have researched before it may train this (unlocked, state.ts). Read
+   * through researchGateOf, which adds Air Command's deeper gates on the older aircraft.
+   */
+  research?: UpgradeId;
+  /** A second weapon, fired instead of the first at what only it can reach (the Strike Fighter's missiles at aircraft). */
+  weapon2?: Weapon;
+  /** A jet: it is based only on an Airfield, never on a Helipad (the Strike Fighter, the Jammer). */
+  jet?: true;
+  /** The Jammer: enemy anti-air fired from within JAM_RADIUS of it does JAM_DAMAGE, and enemy radar there sees nothing. */
+  jammer?: true;
 }
 
 export interface BuildingSpec {
@@ -320,6 +341,8 @@ export interface BuildingSpec {
   researchNeeded?: number;
   /** The Reactor Complex: destroyed, it melts down over everything within MELTDOWN_RADIUS. */
   meltdown?: true;
+  /** Air Command (round 9): the upgrade this side must have researched before it may build this (unlocked, state.ts). */
+  research?: UpgradeId;
 }
 
 export const UNITS: Record<UnitKind, UnitSpec> = {
@@ -1021,6 +1044,69 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     stealth: true,
     tier: 5,
   },
+  // ---- Air Command (round 9, setup.airCommand; fireline-round9-air.md section 2) ----------------
+  strikefighter: {
+    name: 'Strike Fighter',
+    category: 'air',
+    cost: 1600,
+    buildTicks: 160,
+    hp: 260,
+    armor: 'aircraft',
+    speed: 0.3,
+    sight: 8,
+    weapon: { kind: 'rocket', damage: 36, range: 4.5, cooldown: 14, canHitAir: false },
+    weapon2: { kind: 'aamissile', damage: 50, range: 5.5, cooldown: 10, canHitAir: true, canHitGround: false },
+    requires: ['airfield'],
+    research: 'jetengines',
+    airRole: 'strafe',
+    jet: true,
+    blurb: 'Jet multirole. The fastest aircraft: rockets at the ground, missiles at anything that flies. Based only on an Airfield.',
+  },
+  warhawk: {
+    name: 'Warhawk',
+    category: 'air',
+    cost: 1800,
+    buildTicks: 180,
+    hp: 480,
+    armor: 'aircraft',
+    speed: 0.1,
+    sight: 7,
+    weapon: { kind: 'rocket', damage: 75, range: 5, cooldown: 28, canHitAir: false },
+    requires: ['helipad'],
+    research: 'radar',
+    airRole: 'strafe',
+    blurb: 'Heavy attack helicopter. Anti-armour missiles that wreck vehicles and barely scratch infantry. Tougher and slower than a Gunship.',
+  },
+  jammer: {
+    name: 'Jammer',
+    category: 'air',
+    cost: 1500,
+    buildTicks: 150,
+    hp: 300,
+    armor: 'aircraft',
+    speed: 0.26,
+    sight: 8,
+    requires: ['airfield'],
+    research: 'ewarfare',
+    airRole: 'scout',
+    jet: true,
+    jammer: true,
+    blurb: 'Unarmed electronic warfare jet. Circles where it is sent: enemy anti-air within five tiles hits 40% softer, and enemy radar there sees nothing. Based only on an Airfield.',
+  },
+  mobilesam: {
+    name: 'Mobile SAM',
+    category: 'vehicle',
+    cost: 1100,
+    buildTicks: 120,
+    hp: 300,
+    armor: 'light',
+    speed: 0.09,
+    sight: 9,
+    weapon: { kind: 'aamissile', damage: 75, range: 9, cooldown: 40, canHitAir: true, canHitGround: false },
+    requires: ['factory'],
+    research: 'radar',
+    blurb: 'Long-range anti-air missiles on a truck that keeps up with the army. Cannot fire at anything on the ground.',
+  },
 };
 
 export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
@@ -1459,6 +1545,8 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     power: -60,
     sight: 6,
     requires: ['researchlab'],
+    // Round 9 moved this gate from three hard-coded checks to the generic spec field.
+    research: 'pointdef',
     blurb: 'Shoots down shells, missiles and bombs falling within four tiles: three in five, one every three seconds. Never fires at units. Draws heavy power.',
   },
   // round7:fortification end.
@@ -1491,6 +1579,47 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     tier: 5,
     researchNeeded: 5,
     meltdown: true,
+  },
+  // Air Command (round 9, setup.airCommand; fireline-round9-air.md section 2).
+  airfield: {
+    name: 'Airfield',
+    w: 3,
+    h: 3,
+    cost: 2500,
+    buildTicks: 220,
+    hp: 1400,
+    power: -60,
+    sight: 6,
+    requires: ['factory', 'uplink'],
+    research: 'jetengines',
+    blurb: "Builds aircraft and bases four: rearms them in 70% of a Helipad's time and mends them twice as fast. Jets base only here. Grants the Air strike.",
+  },
+  radarstation: {
+    name: 'Radar Station',
+    w: 2,
+    h: 2,
+    cost: 1200,
+    buildTicks: 120,
+    hp: 600,
+    power: -50,
+    sight: 8,
+    requires: ['uplink'],
+    research: 'radar',
+    blurb: 'Shows enemy aircraft within 18 tiles through the fog, and warns of them. With Air superiority, Interceptors scramble at anything it sees. Needs power.',
+  },
+  samsite: {
+    name: 'SAM Site',
+    w: 2,
+    h: 2,
+    cost: 1400,
+    buildTicks: 140,
+    hp: 700,
+    power: -40,
+    sight: 9,
+    weapon: { kind: 'aamissile', damage: 120, range: 11, cooldown: 45, canHitAir: true, canHitGround: false },
+    requires: ['factory'],
+    research: 'radar',
+    blurb: 'Long-range anti-air missiles: heavy hits from eleven tiles, slow to reload. Cannot fire at anything on the ground.',
   },
 };
 
@@ -1546,6 +1675,10 @@ export const BUILD_MENU: BuildingKind[] = [
   // High tiers (2026-11-28): last, so turning them on moves no item already listed.
   'battlecommand',
   'reactor',
+  // Air Command (round 9): last, so turning it on moves no item already listed.
+  'airfield',
+  'radarstation',
+  'samsite',
 ];
 export const INFANTRY_MENU: UnitKind[] = [
   'rifleman',
@@ -1592,11 +1725,15 @@ export const VEHICLE_MENU: UnitKind[] = [
   'mechinf',
   'rotarygun',
   'atomictank',
+  // Air Command (round 9): likewise.
+  'mobilesam',
 ];
 /** Aircraft in the order the Air tab offers them. */
 export const AIR_MENU: UnitKind[] = ['reconplane', 'gunship', 'interceptor', 'carrier', 'bomber', 'heavybomber',
   // High tiers (2026-11-28): the drone section and the high-altitude planes, last.
-  'scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber'];
+  'scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber',
+  // Air Command (round 9): last, so turning it on moves no item already listed.
+  'strikefighter', 'warhawk', 'jammer'];
 /** Ships in the order the Naval tab offers them. */
 export const NAVAL_MENU: UnitKind[] = ['gunboat', 'destroyer', 'landingcraft', 'submarine', 'battleship'];
 
@@ -1652,6 +1789,8 @@ export const ALSO_PRODUCES: Partial<Record<BuildingKind, Category>> = {
   // round5:C end.
   // round6:B begin. Heroes in free play: the Command Academy's queue, if it works one.
   // round6:B end.
+  // Air Command (round 9): the Airfield builds aircraft beside the Helipads, and alone builds jets.
+  airfield: 'air',
 };
 
 export const MAX_QUEUE = 5;
@@ -1920,7 +2059,7 @@ export function heroLevelFor(xp: number): number {
   return l;
 }
 
-export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop';
+export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike';
 
 export interface PowerSpec {
   name: string;
@@ -1958,6 +2097,13 @@ export const POWERS: Record<SupportPower, PowerSpec> = {
     cooldown: 3000,
     radius: 0,
   },
+  // Air Command (round 9): granted by the Airfield (SKIRMISH_POWERS), which only an Air Command battle offers.
+  airstrike: {
+    name: 'Air strike',
+    blurb: 'Two fighters come in from your edge of the map, make one strafing pass over ground you have scouted and leave. Anti-air on the way can shoot them down.',
+    cooldown: 2400,
+    radius: 3,
+  },
 };
 
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
@@ -1988,6 +2134,8 @@ export const SKIRMISH_POWERS: Partial<Record<SupportPower, BuildingKind>> = {
   cruise: 'strikecommand',
   irondome: 'flakcannon',
   paradrop: 'helipad',
+  // Air Command (round 9): the Airfield, which only a battle with setup.airCommand offers.
+  airstrike: 'airfield',
 };
 
 /**
@@ -2188,6 +2336,13 @@ export interface SkirmishSetup {
    */
   eras?: boolean;
   /**
+   * Air Command (round 9, fireline-round9-air.md section 2; aircommand.ts): the Air Command research
+   * line, the Airfield, Radar Station and SAM Site, four new aircraft and vehicles, the Air strike, and
+   * the older heavy aircraft gated behind research. Advanced tech and development lines only. Absent
+   * reads as off.
+   */
+  airCommand?: boolean;
+  /**
    * Grand War (2026-11-28, fireline-grand-war-design.md; grand.ts): cities that grow, independent
    * towns, dominion victory, and in later phases diplomacy and trade. Needs advanced tech, neutral
    * sites and advanced production (normaliseSetup drops it without). Absent: an ordinary skirmish,
@@ -2266,8 +2421,6 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   // round7:adaptive begin
   adaptive: true,
   // round7:adaptive end
-  // Round 9: the sharper commander, on for a new skirmish.
-  sharpCommander: true,
   // Commander characters and battlefield events (2026-11-28): on for a new skirmish.
   characters: true,
   events: true,
@@ -2277,6 +2430,10 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   rank: null,
   // The era tree (2026-11-29): Quick's preset, off; the Long and Epic cards turn it on (applyPace).
   eras: false,
+  // Air Command (round 9): on for a new skirmish; absent on an older setup reads as off.
+  airCommand: true,
+  // Round 9: the sharper commander, on for a new skirmish.
+  sharpCommander: true,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -2314,12 +2471,13 @@ export const LEGACY_SETUP: SkirmishSetup = {
   // round7:adaptive begin
   adaptive: false,
   // round7:adaptive end
-  sharpCommander: false,
   characters: false,
   events: false,
   highTiers: false,
   rank: null,
   eras: false,
+  airCommand: false,
+  sharpCommander: false,
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -2354,13 +2512,15 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   adaptive: true,
   // Main's commander characters, battlefield events and high tiers came in after Grand War was balanced
   // (fireline-grand-war-design.md, merge entry): off until a ladder run measures them in a Grand War.
-  // Round 9's sharper commander likewise.
-  sharpCommander: false,
   characters: false,
   events: false,
   highTiers: false,
   rank: null,
   eras: false,
+  // Air Command (round 9, fireline-round9-air.md): on in every Grand War preset.
+  airCommand: true,
+  // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
+  sharpCommander: false,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {
@@ -2507,6 +2667,11 @@ export const AIR_AMMO: Partial<Record<UnitKind, number>> = { gunship: 8, bomber:
   pathfinder: 36,
   stratos: 40,
   shadowbomber: 6,
+  // Air Command (round 9): the Strike Fighter's loads (rockets and missiles alike), the Warhawk's
+  // missiles, and the Jammer's fuel (a load every FUEL_TICKS, as the Recon Plane's).
+  strikefighter: 8,
+  warhawk: 6,
+  jammer: 16,
 };
 /** Ticks on its Helipad to put back one load (Air frames shortens it). */
 export const REARM_TICKS: Partial<Record<UnitKind, number>> = { gunship: 12, bomber: 25, interceptor: 14, reconplane: 10, heavybomber: 30,
@@ -2517,6 +2682,9 @@ export const REARM_TICKS: Partial<Record<UnitKind, number>> = { gunship: 12, bom
   pathfinder: 10,
   stratos: 12,
   shadowbomber: 26,
+  strikefighter: 12,
+  warhawk: 18,
+  jammer: 10,
 };
 /** Ticks between bombs in a run: with the Bomber's speed, a bomb about every 0.9 tiles. */
 export const BOMB_GAP = 4;
@@ -2565,6 +2733,48 @@ export const AIR_SLOTS: Partial<Record<UnitKind, number>> = { heavybomber: 2 };
 export const airSlotsOf = (kind: UnitKind): number => AIR_SLOTS[kind] ?? 1;
 /** Tiles from a Troop Carrier within which infantry ordered aboard climb in. */
 export const BOARD_RANGE = 2.3;
+
+// ---- Air Command (round 9, setup.airCommand; aircommand.ts, fireline-round9-air.md section 2) ----
+
+/** Every kind only a battle with Air Command offers (techAllowed). */
+export const AIR_COMMAND_KINDS: readonly (BuildingKind | UnitKind)[] = ['airfield', 'radarstation', 'samsite', 'strikefighter', 'warhawk', 'jammer', 'mobilesam'];
+/**
+ * The deeper gates on the older aircraft, in a battle with Air Command only (researchGateOf, state.ts):
+ * the bombers need Air frames (the Air line's Mk I), the Heavy Bomber Avionics (Mk II), the Interceptor
+ * Jet engines. The Gunship, Kestrel, Recon Plane and Troop Carrier stay open at the Helipad.
+ */
+export const AIR_COMMAND_GATES: Partial<Record<UnitKind, UpgradeId>> = {
+  bomber: 'airframes',
+  firebrand: 'airframes',
+  heavybomber: 'avionics',
+  interceptor: 'jetengines',
+};
+/** Aircraft places an Airfield serves (a Helipad serves HELIPAD_SLOTS). */
+export const AIRFIELD_SLOTS = 4;
+/** An Airfield's rearming time as a share of a Helipad's. */
+export const AIRFIELD_REARM = 0.7;
+/** An Airfield mends a parked aircraft this many times as fast as a Helipad (HELIPAD_MEND_HP a mend). */
+export const AIRFIELD_MEND = 2;
+/** Tiles round a powered Radar Station within which enemy aircraft are seen through the fog. */
+export const RADAR_RANGE = 18;
+/** Ticks between two of side 0's radar warnings. */
+export const RADAR_WARN_GAP = 300;
+/** Tiles round an aloft Jammer within which enemy anti-air is jammed and enemy radar blinded. */
+export const JAM_RADIUS = 5;
+/** What jammed anti-air does (flak, anti-air missiles and bullets fired at aircraft). */
+export const JAM_DAMAGE = 0.6;
+/** Air superiority: the damage multiplier on these kinds' weapons. */
+export const AIR_SUPERIORITY_DAMAGE = 1.2;
+export const AIR_SUPERIORITY_KINDS: readonly UnitKind[] = ['strikefighter', 'interceptor'];
+/** The Air strike: the fighters that fly it, and the loads each carries on the pass. */
+export const AIR_STRIKE_KIND: UnitKind = 'strikefighter';
+export const AIR_STRIKE_PLANES = 2;
+export const AIR_STRIKE_LOADS = 5;
+/** The Air strike: ticks between a fighter's rockets on its pass, and what each does against its rockets' own damage. */
+export const AIR_STRIKE_GAP = 6;
+export const AIR_STRIKE_DAMAGE = 1.5;
+/** The Air strike: the two fighters fly this far apart, side by side. */
+export const AIR_STRIKE_SPREAD = 1.2;
 /** Tiles round a Troop Carrier within which it sets its infantry down; nowhere to stand within it, it cannot unload. */
 export const UNLOAD_RADIUS = 3;
 
@@ -2585,6 +2795,9 @@ export type UpgradeId =
   | 'concrete' | 'shelters' // Mk I, Mk II
   | 'counterbattery' | 'pointdef' // Mk III fork
   // round7:fortification end.
+  // Air Command (round 9, setup.airCommand; aircommand.ts). Battles with Air Command only.
+  | 'jetengines' | 'radar' // Mk I, Mk II
+  | 'airsuperiority' | 'ewarfare' // Mk III fork
   // The era tree (2026-11-29, setup.eras; eras.ts). Battles with eras only.
   | EraTechId
   ;
@@ -2663,6 +2876,11 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
   counterbattery: { name: 'Counter-battery', blurb: 'Enemy guns and missiles that fire on what you can see are spotted for 8 seconds, and your artillery on Guard shoots back.', cost: 2500, ticks: 900, requires: ['researchlab', 'techcentre'] },
   pointdef: { name: 'Point Defence', blurb: 'Unlocks the Point Defence emplacement, which shoots down shells, missiles and bombs falling near it.', cost: 2500, ticks: 900, requires: ['researchlab', 'techcentre'] },
   // round7:fortification end.
+  // Air Command (round 9, fireline-round9-air.md section 2.1): above the Air line's prices.
+  jetengines: { name: 'Jet engines', blurb: 'Unlocks the Airfield and the Strike Fighter. With Air Command, Interceptors need it too.', cost: 2500, ticks: 900, requires: ['researchlab', 'helipad'] },
+  radar: { name: 'Radar networks', blurb: 'Unlocks the Radar Station, the SAM Site, the Mobile SAM and the Warhawk.', cost: 3500, ticks: 1100, requires: ['researchlab', 'helipad', 'techcentre'] },
+  airsuperiority: { name: 'Air superiority', blurb: 'Strike Fighters and Interceptors hit a fifth harder, and Interceptors scramble at any enemy aircraft your radar sees.', cost: 4500, ticks: 1300, requires: ['researchlab', 'helipad', 'techcentre'] },
+  ewarfare: { name: 'Electronic warfare', blurb: 'Unlocks the Jammer: enemy anti-air near it hits softer, and enemy radar there is blinded.', cost: 4500, ticks: 1300, requires: ['researchlab', 'helipad', 'techcentre'] },
   // The era tree (2026-11-29, setup.eras; eras.ts). Era I: Research Lab; later eras a Tech Centre too.
   survey: { name: 'Geological survey', blurb: 'Every load of ore pays 10% more.', cost: 1200, ticks: 500, requires: ['researchlab'] },
   gridpower: { name: 'Power grid', blurb: 'Generators put out 15% more power.', cost: 1200, ticks: 500, requires: ['researchlab'] },
@@ -2879,16 +3097,23 @@ export const ERA_PATHS: Record<2 | 3 | 4, [PathId, PathId, PathId]> = {
 // (fireline-round7-fortification.md). A sixth development line, present only in a battle whose setup
 // has `fortification` on (development lines, advanced tech). LineId stays the five lines that War for
 // the Planet researches; BattleLineId adds the sixth for the battle-side readers (linesFor in fortify.ts).
-export type BattleLineId = LineId | 'fortification';
+export type BattleLineId = LineId | 'fortification' | /* Air Command (round 9) */ 'aircommand';
 export const FORTIFICATION_LINE: LineSpec = { name: 'Fortification', marks: ['concrete', 'shelters'], fork: ['counterbattery', 'pointdef'] };
 /** Every line a battle may hold, the five and Fortification. */
-export const BATTLE_LINES: Record<BattleLineId, LineSpec> = { ...LINES, fortification: FORTIFICATION_LINE };
+/** Air Command (round 9): the line a battle with setup.airCommand adds after the others (linesFor). */
+export const AIR_COMMAND_LINE: LineSpec = { name: 'Air Command', marks: ['jetengines', 'radar'], fork: ['airsuperiority', 'ewarfare'] };
+export const BATTLE_LINES: Record<BattleLineId, LineSpec> = { ...LINES, fortification: FORTIFICATION_LINE, aircommand: AIR_COMMAND_LINE };
 /** The Fortification line's upgrades: line and mark, as UPGRADE_LINE gives them for the five. */
 export const FORT_UPGRADE_LINE: Partial<Record<UpgradeId, { line: BattleLineId; mark: 1 | 2 | 3 }>> = {
   concrete: { line: 'fortification', mark: 1 },
   shelters: { line: 'fortification', mark: 2 },
   counterbattery: { line: 'fortification', mark: 3 },
   pointdef: { line: 'fortification', mark: 3 },
+  // Air Command (round 9): its line's four, beside the Fortification line's so upgradeLineOf finds both.
+  jetengines: { line: 'aircommand', mark: 1 },
+  radar: { line: 'aircommand', mark: 2 },
+  airsuperiority: { line: 'aircommand', mark: 3 },
+  ewarfare: { line: 'aircommand', mark: 3 },
 };
 /** Line and mark of any line upgrade, the five lines' or Fortification's; undefined for Countermeasures. */
 export const upgradeLineOf = (id: UpgradeId): { line: BattleLineId; mark: 1 | 2 | 3 } | undefined => UPGRADE_LINE[id] ?? FORT_UPGRADE_LINE[id];

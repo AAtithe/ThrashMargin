@@ -125,6 +125,8 @@ import {
   SITES,
   SITES_PER_SIDE,
   STEALTH_DETECT_RANGE,
+  RADAR_RANGE,
+  JAM_RADIUS,
   STEALTH_REVEAL_TICKS,
 } from '../sim/rules';
 
@@ -1024,6 +1026,32 @@ function SitesPanel() {
           On Normal and Hard the computer climbs too: tier three from about minute {Math.round(TIER3_HIGH_AI_TICKS / 600)}, tier
           four from {Math.round(TIER4_AI_TICKS / 600)} and tier five from {Math.round(TIER5_AI_TICKS / 600)}, once its army at
           home is up to strength.
+        </li>
+      </ul>
+      {/* Air Command (round 9; src/sim/aircommand.ts, fireline-round9-air.md). */}
+      <h3 style={{ margin: '0.6rem 0 0', fontSize: '0.95rem' }}>Air Command</h3>
+      <ul style={{ ...bodySmall, margin: 0, paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="howto-aircommand">
+        <li>
+          With <strong>Air Command</strong> on (the customise step; advanced tech with development lines, on for a new skirmish),
+          the Research tab gains an Air Command line. Its first mark, Jet engines, opens the <strong>{BUILDINGS.airfield.name}</strong>{' '}
+          (it serves four aircraft, rearms them faster and mends them twice as fast; jets base only there) and the{' '}
+          <strong>{UNITS.strikefighter.name}</strong>, a fast jet with air-to-air missiles for aircraft and rockets for the ground.
+        </li>
+        <li>
+          Radar networks opens the <strong>{BUILDINGS.radarstation.name}</strong> (it shows enemy aircraft, never ground units, within{' '}
+          {RADAR_RANGE} tiles through the fog, and warns you of them; it needs power), the <strong>{BUILDINGS.samsite.name}</strong>{' '}
+          and <strong>{UNITS.mobilesam.name}</strong> (missiles that hit only aircraft) and the <strong>{UNITS.warhawk.name}</strong>,
+          an attack helicopter that hits armour hard and infantry lightly.
+        </li>
+        <li>
+          The third mark is a choice. <strong>Air superiority</strong>: Strike Fighters and Interceptors hit a fifth harder, and a
+          parked Interceptor scrambles at any enemy aircraft your radar shows. <strong>Electronic warfare</strong>: the{' '}
+          <strong>{UNITS.jammer.name}</strong>, an unarmed jet whose field of {JAM_RADIUS} tiles weakens enemy anti-air and blinds
+          enemy radar.
+        </li>
+        <li>
+          With it on the Bomber waits for Air frames, the Heavy Bomber for Avionics and the Interceptor for Jet engines. An Airfield
+          grants the <strong>Air strike</strong>: two fighters fly in from your edge, strafe a point you have scouted once and leave.
         </li>
       </ul>
     </Section>

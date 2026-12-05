@@ -42,7 +42,7 @@ import {
 import { hasBuilding, log, maxHpOf, researchModeOf, paceOf, techAllowed } from './state';
 // round7:fortification begin. The Fortification line: its lines, its upgrades' places, and concrete's health.
 import { BATTLE_LINES, upgradeLineOf, type BattleLineId } from './rules';
-import { fortificationOn, linesFor, structureMaxHp } from './fortify';
+import { linesFor, structureMaxHp } from './fortify';
 import { buildingSpecOf } from './specs';
 // round7:fortification end.
 import { unitSpecOf } from './specs';
@@ -137,7 +137,8 @@ export function researchProblem(s: GameState, owner: Owner, id: UpgradeId): stri
     if (!pos) return 'Not in this battle';
     const { line, mark } = pos;
     // round7:fortification begin. The sixth line exists only in a battle that plays it.
-    if (line === 'fortification' && !fortificationOn(s)) return 'Not in this battle';
+    // Air Command (round 9): likewise its line; linesFor holds every line the battle offers.
+    if (!linesFor(s).includes(line)) return 'Not in this battle';
     // round7:fortification end.
     const l = BATTLE_LINES[line];
     if (mark === 2 && !hasUpgrade(s, owner, l.marks[0])) return 'Needs Mk I';

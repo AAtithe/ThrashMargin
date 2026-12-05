@@ -81,7 +81,7 @@ import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
 import { constructionOn, migrateConstruction, prepTicks } from './construction';
-import { HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS } from './rules';
+import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, type UpgradeId } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
@@ -97,7 +97,7 @@ import { migratePlanetLinks, supportHeld } from './planetLinks';
 import { cloneHistory, migrateHistory, newHistory } from './history';
 // round7:review end.
 // round7:fortification. The Fortification line (fireline-round7-fortification.md).
-import { fortificationOn, structureMaxHp } from './fortify';
+import { airCommandOn, fortificationOn, structureMaxHp } from './fortify';
 
 export { startOf };
 // Round 6 groundwork: the per-side specs and perks live in specs.ts (no import cycle); re-exported here.
@@ -233,7 +233,10 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const rank: Rank | null = RANK_IDS.includes(r.rank as Rank) ? (r.rank as Rank) : (base.rank ?? null);
   // The era tree (2026-11-29; eras.ts): on only when exactly true, with advanced tech and development lines.
   const eras = tech === 'advanced' && research === 'lines' && r.eras === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, sharpCommander, characters, events, highTiers, rank, eras, ...(grand ? { grand } : {}) };
+  // Air Command (round 9; aircommand.ts): on only when exactly true, with advanced tech and development
+  // lines. Absent reads as off whatever the base, so every older setup and save plays exactly as before.
+  const airCommand = tech === 'advanced' && research === 'lines' && r.airCommand === true;
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, sharpCommander, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -301,6 +304,8 @@ export function techAllowed(s: GameState, owner: Owner, kind: BuildingKind | Uni
   // line (built only once the side has the Point Defence doctrine: canQueue).
   if (kind === 'pointdefence' && !fortificationOn(s)) return false;
   // round7:fortification end.
+  // Air Command (round 9): its structures, aircraft and the Mobile SAM only in a battle that plays it.
+  if (AIR_COMMAND_KINDS.includes(kind)) return airCommandOn(s);
   // round7:structures begin. The four strategic structures only with setup.strategicBuildings (advanced tech).
   if (STRATEGIC_BUILDINGS.includes(kind as BuildingKind)) return strategicOn(s);
   // round7:structures end.
@@ -702,11 +707,33 @@ export function countBuildings(s: GameState, owner: Owner, kind: BuildingKind): 
   return n;
 }
 
-/** True when every structure this needs is standing. */
+/** True when every structure this needs is standing, and any research it needs is done. */
 export function unlocked(s: GameState, owner: Owner, kind: BuildingKind | UnitKind): boolean {
   // High tiers: Battlefield Command and the Reactor Complex also need finished research.
   if (kind in BUILDINGS && researchShort(s, owner, kind as BuildingKind) > 0) return false;
+  // Air Command (round 9): a kind gated behind one upgrade (Point Defence, and Air Command's).
+  if (researchMissing(s, owner, kind)) return false;
   return kindSpec(s, owner, kind).requires.every(r => hasBuilding(s, owner, r));
+}
+
+/**
+ * The upgrade a side must have researched before it may build or train this kind in this battle, or
+ * null (round 9). The spec's own `research` (Point Defence's doctrine, Air Command's new kinds), and in
+ * a battle with Air Command the deeper gates on the older aircraft (AIR_COMMAND_GATES). Without Air
+ * Command only Point Defence has one, as before.
+ */
+export function researchGateOf(s: GameState, kind: BuildingKind | UnitKind): UpgradeId | null {
+  const own = kind in BUILDINGS ? BUILDINGS[kind as BuildingKind].research : UNITS[kind as UnitKind]?.research;
+  if (own) return own;
+  if (kind in UNITS && AIR_COMMAND_GATES[kind as UnitKind] && airCommandOn(s)) return AIR_COMMAND_GATES[kind as UnitKind]!;
+  return null;
+}
+
+/** The upgrade this side still lacks for this kind (researchGateOf), or null when it has it or needs none. */
+export function researchMissing(s: GameState, owner: Owner, kind: BuildingKind | UnitKind): UpgradeId | null {
+  const gate = researchGateOf(s, kind);
+  if (!gate) return null;
+  return s.players[owner]?.upgrades?.includes(gate) ? null : gate;
 }
 
 /** High tiers: upgrades this side still has to finish before it may build this structure (0: none). */

@@ -93,6 +93,11 @@ export interface Unit {
   /** Interceptors only: present while it is up on a scramble from its pad, so it comes home after. */
   scramble?: true;
   /**
+   * Air Command (round 9): a fighter flying the Air strike. [x, y] the point it strafes, then 1 once it
+   * has left the map (taken off it that tick, aircommand.ts). It belongs to no pad and takes no orders.
+   */
+  sortie?: [number, number, 0 | 1];
+  /**
    * Troop Carriers only: the infantry aboard, oldest first. Each is the unit as it was when it
    * climbed in (id, health, rank kept), off the map until set down. Replaced, never changed in place.
    */
@@ -417,6 +422,8 @@ export interface Effect {
     // (x2, y2) the emplacement; size 1 brought it down, 0 missed.
     | 'intercept'
     // round7:fortification end.
+    /** Air Command (round 9): an Air strike called on (x, y), the fighters entering at (x2, y2); size is the strike's radius. */
+    | 'airstrike'
     ;
   x: number;
   y: number;

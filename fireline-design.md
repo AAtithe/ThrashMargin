@@ -4010,3 +4010,14 @@ without the toggle, so every battle without it plays as before. Tested in `scrip
 Standard leave it off (`GAME_PACES[pace].preset.eras`, written by `applyPace`; a card with it turned the
 other way reads as Customised). At Standard the ladder showed doctrines falling from 39% to 10% of Normal
 commanders' battles, since a 25-minute battle is too short to climb to Era III.
+
+### 2026-12-05: Air Command (round 9, section 2)
+
+A setup toggle, `setup.airCommand` (on for a new skirmish and Grand War, off for the legacy setup, old
+saves and every mission; advanced tech with development lines only), adds an Air Command research line
+(Jet engines, Radar networks, then Air superiority or Electronic warfare), the Airfield, Radar Station
+and SAM Site, the Strike Fighter, Warhawk, Jammer and Mobile SAM, and the Air strike support power. Unit
+and structure specs gained a generic `research` gate (Point Defence now uses it), and with the toggle on
+the Bomber, Heavy Bomber and Interceptor wait for research too. Rules in `src/sim/aircommand.ts` and
+`air.ts`; every number and decision, and the tests (`scripts/drive-aircommand.ts`), are in the build
+log of `fireline-round9-air.md`. With the toggle off battles replay exactly as before.

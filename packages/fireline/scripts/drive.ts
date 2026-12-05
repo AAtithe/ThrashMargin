@@ -100,6 +100,8 @@ import { sections as grandSections } from './drive-grand';
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
 import { sections as erasSections } from './drive-eras';
+// Air Command (round 9, fireline-round9-air.md section 2): scripts/drive-aircommand.ts.
+import { sections as airCommandSections } from './drive-aircommand';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
 // round6:D. Formations and squads: its import (scripts/drive-formations.ts) goes on the line below.
@@ -177,6 +179,7 @@ const DEEP_SECTIONS = new Set([
   'Variety: whole computer battles',
   'Eras: whole computer battles',
   'High tiers: whole computer battles',
+  'Air Command: whole computer battles',
   'High tiers: the late game in a held battle',
   'Bigger battles: whole battles of three and four sides',
   'Larger maps: whole battles',
@@ -2702,7 +2705,7 @@ function missileTests(): void {
 
 function setupTests(): void {
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, sharpCommander: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
   const junk = normaliseSetup({ map: 'moon' as never, tech: 'x' as never, ore: 'y' as never, credits: 999999 });
   ok(junk.map === DEFAULT_SETUP.map && junk.tech === DEFAULT_SETUP.tech && junk.ore === DEFAULT_SETUP.ore, 'unknown choices fall back to the default');
   ok(junk.credits === SETUP_CREDITS_MAX && normaliseSetup({ credits: 5 }).credits === SETUP_CREDITS_MIN, 'credits are clamped');
@@ -2984,6 +2987,8 @@ if (!CAMPAIGN_ONLY) {
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // The era tree (2026-11-29): eras, the economy tree and the paths, from scripts/drive-eras.ts.
     ...erasSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Air Command (round 9): its sections, from scripts/drive-aircommand.ts.
+    ...airCommandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
   ];

@@ -1,0 +1,274 @@
+# Fireline round 11: Armour Command and a commander that uses its vehicles
+
+Started 2026-12-05. The owner asked for the air round's case for vehicles: more interesting armoured
+warfare, a computer that uses its vehicles well, new vehicles, and research that puts the advanced ones
+further away. Anti-tank infantry is round 10's (`fireline-round10-infantry.md`); this covers vehicles.
+
+## 1. What the audit measured (before)
+
+### 1.1 The vehicles as they stand
+
+Meridian numbers (`UNITS`, rules.ts). Ashen (`ASHEN_UNITS`, rules.ts:3469): about 13% less health, 6%
+more speed, heavy guns half a tile shorter, plus the Raider Bike. Weapon is damage / range / reload ticks.
+
+| Kind | Cost | HP | Armour | Speed | Weapon | Needs | Modules |
+|---|---|---|---|---|---|---|---|
+| Ore Hauler | 1200 | 700 | heavy | 0.075 | none | Factory, Refinery | 1 (Ore cage) |
+| Raider Buggy | 500 | 180 | light | 0.17 | bullet 14/4/8 | Factory | 1 |
+| Raider Bike (Ashen) | 450 | 140 | light | 0.20 | rocket 28/4/22 | Factory | none |
+| Battle Tank | 800 | 420 | heavy | 0.10 | shell 50/4.75/25 | Factory | 2 |
+| Flak Track | 700 | 260 | light | 0.10 | flak 26/6.5/10, air only | Factory | 1 |
+| Artillery | 1000 | 150 | light | 0.07 | artillery 90/9/55, splash 1.2, min 2 | Factory, Uplink | 1 |
+| Missile Carrier | 1300 | 240 | light | 0.08 | rocket 75/8/60, min 2.5 | Factory, Uplink | 1 |
+| Flame Tank | 1100 | 480 | heavy | 0.09 | flame 26/2.75/7, splash 0.9 | Factory, Tech Centre | 2 |
+| Bastion | 1800 | 900 | heavy | 0.06 | shell 85/5.5/32, mends 3 | Factory, Tech Centre | 2 |
+| Repair Truck | 900 | 300 | light | 0.085 | none, mends 8 hp / 5 ticks within 2 | Factory, Repair Bay | none |
+| Forward Base Truck | 2500 | 900 | heavy | 0.055 | none, deploys a Field Yard | Factory, Uplink | none |
+| Supply Truck (production) | 700 | 450 | heavy | 0.085 | none | Factory, Depot | none |
+| Railgun Tank (tier 3) | 1800 | 650 | heavy | 0.085 | rail 150/6.5/45 | Factory, Prototype Works | none |
+| Stealth Tank (tier 3) | 1400 | 380 | light | 0.11 | rocket 45/5/30, stealth | Factory, Prototype Works | none |
+| Outrider (tier 3) | 450 | 170 | light | 0.22 | bullet 10/4/6, detector | Factory, Prototype Works | none |
+| Mechanised Infantry (tier 3) | 900 | 420 | light | 0.10 | bullet 13/4/8, dismounts x1.5 | Factory, Prototype Works | none |
+| Rotary Cannon (tier 4) | 1500 | 560 | light | 0.085 | bullet 16/5.5/7, spins up | Factory, Battlefield Command (3 upgrades) | none |
+| Atomic Tank (tier 5) | 4200 | 1700 | heavy | 0.07 | shell 130/6.5/32, splash 0.7, mends 8 | Factory, Reactor Complex (5 upgrades) | none |
+| Mobile SAM (Air Command) | 1100 | 300 | light | 0.09 | aamissile 75/9/40, air only | Factory, Radar networks | none |
+
+Vehicle research is generic percentages spread over the Armour, Engines and Weapons lines (rules.ts:2929);
+five modules (rules.ts:3147). No vehicle needs an upgrade: the gates are structures and high-tier counts.
+
+### 1.2 Armour mechanics as they are, and what is missing
+
+Damage is weapon kind against one armour class (`DAMAGE_VS`, rules.ts:44), times the target side's
+upgrades (`damageTakenMul`, research.ts:275), applied in `hurt` (tick.ts:987). That is the whole model.
+
+- No facing. Units carry a hull facing (`fx`, `fy`, types.ts:51), the turret is drawn only (tick.ts:1202),
+  and `hurt` never reads where a shot came from, though projectiles carry `fromX`/`fromY` (types.ts:375).
+- No hull-down, ambush or cover (woods and rock are unwalkable); no crew bail-out, no wrecks.
+- No ground transport for infantry (Troop Carrier and Landing Craft only); no tank destroyer besides the
+  tier-three Railgun Tank; no mines, no bridging; no combined-arms rule; no vehicle research line.
+- Fuel is an army upkeep total (upkeep.ts), not per vehicle; that stays.
+- Modules fit only round 5b's eight vehicles (`MODULE_VEHICLES`, rules.ts:3145).
+
+### 1.3 What the computer does with them
+
+Probe: `scripts/ai-probe.ts` extended for vehicles (units by kind, deaths, kills, samples every 30 game
+seconds). `DEFAULT_SETUP` (high tiers, Air Command on), Hard against Hard. Quick 8 seeds (23.9 min avg),
+Standard 5 (19.2), Long 3 (33.3, one unfinished at 70). Spend is of vehicle spending without haulers.
+
+| Kind | Quick built | spend | kills/built | Standard built | spend | kills/built | Long built | spend | kills/built |
+|---|---|---|---|---|---|---|---|---|---|
+| Battle Tank | 59 | 20% | 4.1 | 43 | 30% | 3.4 | 162 | 30% | 1.9 |
+| Raider Buggy | 126 | 27% | 2.1 | 82 | 36% | 1.0 | 71 | 8% | 0.4 |
+| Flak Track | 48 | 15% | 0.17 | 18 | 11% | 0.17 | 104 | 17% | 0.11 |
+| Artillery | 26 | 11% | 7.2 | 6 | 5% | 2.7 | 31 | 7% | 3.6 |
+| Repair Truck | 20 | 8% | | 5 | 4% | | 20 | 4% | |
+| Flame Tank | 6 | 3% | 9.2 | 4 | 4% | 10.5 | 7 | 2% | 0.1 |
+| Bastion | 0 | | | 2 | 3% | 17.5 | 9 | 4% | 1.9 |
+| Missile Carrier | 4 | 2% | 1.8 | 1 | 1% | 0 | 9 | 3% | 0.3 |
+| Mechanised Inf. | 18 | 7% | 1.2 | 6 | 5% | 0.5 | 25 | 5% | 0.8 |
+| Stealth Tank | 7 | 4% | 0 | 0 | | | 7 | 2% | 1.1 |
+| Rotary Cannon | 0 | | | 0 | | | 20 | 7% | 4.4 |
+| Railgun Tank | 1 | 1% | 7 | 0 | | | 2 | 1% | 0 |
+
+Never built: Atomic Tank, Mobile SAM. Forward Base Truck only at Long (13, all lost). Vehicles are 53%,
+53% and 59% of army value and make 58%, 50% and 45% of all kills.
+
+| Use | Quick | Standard | Long |
+|---|---|---|---|
+| Artillery firing / idle | 25% / 32% | 19% / 47% | 14% / 45% |
+| Missile Carrier firing / idle | 10% / 48% | 17% / 33% | 11% / 56% |
+| Artillery with an armed enemy within 3 tiles | 0% | 0% | 1% |
+| Repair Trucks alive (avg) / mending | 0.8 / 11% | 0.4 / 12% | 2.3 / 16% |
+| Truck idle while a vehicle is under 70% | 40% | 18% | 37% |
+| Vehicles idle / Veteran or better | 50% / 22% | 59% / 12% | 61% / 34% |
+| Tanks with any module | 0 of 59 | 6 of 43 | 13 of 162 |
+
+Arcs (3 Quick seeds, 1,879 direct-fire shots at combat vehicles): front 48%, side 24%, rear 28%; 65% of
+rear hits struck a vehicle on a move order (falling back or repositioning).
+
+Root causes, in order of weight:
+
+1. Anti-air for every enemy aircraft, armed or not (aiAir.ts:257-266: `foeAir` counts Recon Planes and
+   drones; Hard keeps one Flak Track per aircraft, up to four). 11% to 17% of vehicle spend for almost no
+   kills; 96 of 104 died at Long, marching with waves that met no aircraft.
+2. A fixed weight table (ai.ts:1502-1509: tank 5, flame tank 3, buggy 1, artillery 0.8, missile carrier
+   and Bastion 0.5): Flame Tank and Bastion (9 to 17 kills each) are 5% of production, the Buggy (0.4 to
+   2) up to 36%. One vehicle line at a time unless credits spare (`extraLine`, ai.ts:1501).
+3. Artillery and Missile Carriers have no plan: they march in the wave's wedge (ai.ts:833) or idle in
+   reserve; the commander reads them only as targets (ai.ts:1061, 1080).
+4. Repair Trucks follow the wave's vehicles (aiEngineering.ts:100-107); hurt vehicles retreat to another
+   point (ai.ts:604-634). The two never meet.
+5. Hard's tank loadout is Long barrel and tracks only (aiAir.ts:161), waiting on calibration and Heavy
+   plating; Smoke and fuel tanks, open from Mk I, are not on it. Quick ends with 0 to 4 upgrades.
+6. `LATE_HEAVY` (aiTiers.ts:81) joins after minute 21 and tier structures wait for a full army at home
+   (aiTiers.ts:160): no Atomic Tank even in the 70-minute battle with 35 upgrades a side.
+7. The Mobile SAM waits on round 9's section 3.3 (the commander never researches Radar networks).
+
+## 2. Armour Command (new content, a setup toggle)
+
+`setup.armourCommand`: on in `DEFAULT_SETUP` and `grandSetup`, off in `LEGACY_SETUP`, absent reads off.
+Advanced tech and development lines only, explicit `true` only (state.ts:236 pattern). Never in missions.
+
+### 2.1 A research line: Armour Command
+
+A battle line on the Air Command pattern: `BattleLineId` gains `'armourcommand'`, `linesFor`
+(fortify.ts:52) adds it last, never `LINES`; eras place its marks through `upgradeLineOf`.
+
+| Mark | Id | Name | Cost / ticks | Unlocks / does |
+|---|---|---|---|---|
+| Mk I | `heavyassembly` | Heavy assembly | 2500 / 900 | The Armour Works and the Tank Destroyer |
+| Mk II | `combateng` | Combat engineering | 3500 / 1100 | The Pioneer (mines, wreck recovery) and the Smoke screen power |
+| Mk III | `breakthrough` | Breakthrough | 4500 / 1300 | Your vehicles' hits on side and rear arcs do a further x1.2; vehicles on an attack-move +10% speed |
+| Mk III | `hulldown` | Hull-down | 4500 / 1300 | A vehicle that has stood still 3 s takes x0.75 from direct fire into its front arc, +1 sight |
+
+Mk I needs a Research Lab; Mk II and the doctrines a Tech Centre too.
+
+### 2.2 Deeper gating of the existing vehicles (with the toggle)
+
+`ARMOUR_COMMAND_GATES`, read by `researchGateOf` (state.ts:723). Works units are built only at an Armour
+Works (checked in `canQueue` as `jet` is, commands.ts:104).
+
+| Kind | Needs, with Armour Command |
+|---|---|
+| Flame Tank | Armour plating (Armour Mk I) |
+| Missile Carrier | Weapon calibration (Weapons Mk I) |
+| Bastion | Heavy assembly; Works |
+| Stealth Tank | Turbochargers (Engines Mk II) |
+| Railgun Tank | Heavy plating (Armour Mk II); Works |
+| Rotary Cannon | Autoloaders (Weapons Mk II) |
+| Atomic Tank | Combat engineering (Armour Command Mk II); Works |
+
+Open as now: Buggy, Raider Bike, Battle Tank, Artillery, Flak Track, Repair Truck, Outrider, Mechanised
+Infantry, and the new APC and Mortar Carrier. Early armour stays in reach; the heavy line is earned.
+
+### 2.3 New mechanics
+
+Facing armour. In `hurt`, a vehicle hit by a weapon in `ARC_KINDS` (bullet, shell, rocket, rail; no
+splash) takes front (cos 0.5 or more between hull and shooter) x0.85, side x1, rear (cos -0.5 or less)
+x1.3. On the measured spread that averages x1.01: no army gets weaker, turning your back costs, flanking
+pays. A vehicle with a target and no move order turns its hull toward it at 0.1 a tick.
+
+Wrecks. A vehicle costing 700 or more leaves a wreck (`s.wrecks`) for 1200 ticks, blocking nothing. A
+Pioneer within 1 tile for 60 ticks recovers it: 35% of cost for an own wreck, 20% for an enemy's.
+
+Mines. A Pioneer carries 3 anti-tank mines (`Unit.mines`), lays one on its tile (`layMine`), restocks at
+an Armour Works or Repair Bay; 12 a side at most. Hidden except to detectors within `DETECTOR_RANGE` and
+enemy Pioneers within 2 tiles. An enemy vehicle within 0.6 tiles sets one off: 220 of a new weapon kind
+`mine` (light 1, heavy 0.8, else 0, so infantry walk over). A Pioneer clears a seen mine in 40 ticks.
+Bridging is left out: changing tiles touches path regions, terrain chunks and `walkCode`.
+
+### 2.4 New structure
+
+| Structure | Size | Cost | HP | Power | Needs | Does |
+|---|---|---|---|---|---|---|
+| Armour Works | 3x3 | 2600 | 1500 | -80 | Factory, Tech Centre, Heavy assembly | A vehicle production line (`ALSO_PRODUCES`); the only line for Works units, which it builds x0.85 time. Vehicles within 2 tiles of it mend 12 hp every 10 ticks. Restocks Pioneers' mines. Grants Smoke screen with Combat engineering. |
+
+### 2.5 New vehicles
+
+| Kind | Id | Cost | HP | Armour | Speed | Weapon | Needs | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Tank Destroyer | `tankdestroyer` | 1300 | 420 | heavy | 0.085 | shell 110/6/40 | Factory, Heavy assembly | No turret: fires only within 30 degrees of its hull (`fixedGun`), turns in place. Ambush: still for 30 ticks, unseen beyond 4 tiles until it fires (`ambush`, the stealth rule with a wider ring). 2 module slots. |
+| APC | `apc` | 750 | 450 | light | 0.13 | bullet 10/4/8 | Factory | Carries 4 infantry (`carries`, ground boarding through transport.ts). Destroyed, its passengers bail out at half health rather than dying with it. 1 slot. |
+| Mortar Carrier | `mortar` | 800 | 260 | light | 0.09 | artillery 45/7/30, splash 1.0, min 1.5 | Factory | The early anti-infantry vehicle: indirect, cheap, short. 1 slot. |
+| Pioneer | `pioneer` | 1100 | 600 | heavy | 0.08 | none | Factory, Armour Works, Combat engineering | Lays and clears mines, recovers wrecks. Works. |
+
+Ashen overlay: Tank Destroyer 365 hp, 0.09, range 5.5; APC 710, 390 hp, 0.138; Mortar 760, 226 hp;
+Pioneer 520 hp. New module, toggle only: Side skirts (125, Heavy assembly), side and rear arcs x0.85;
+fits Battle Tank, Flame Tank, Bastion, Tank Destroyer, APC.
+
+### 2.6 Smoke screen (support power)
+
+Armour Works plus Combat engineering. Radius 3 for 200 ticks on any seen point; units inside are seen by
+enemies only within 2 tiles (`stealthSeen`, sites.ts:523). Cooldown 1800. How a column closes, or gets out.
+
+## 3. A commander that uses its vehicles
+
+### 3.1 For every difficulty (bugs, not tuning)
+
+- Anti-air against armed aircraft only: unarmed scouts (`airRole` scout, Stratos already out) buy none,
+  and Flak Tracks stay home unless enemy armed aircraft were seen in the last two minutes.
+- Repair Trucks go to the hurt: an idle truck takes the most hurt own vehicle within 12 tiles; a vehicle
+  falling back goes to the nearest truck within 15 tiles before the retreat point.
+- Loadouts from Mk I: Normal and Hard fit Smoke (plating) and fuel tanks (engines) to every combat
+  vehicle that takes them as soon as the upgrade lands; Long barrel and tracks as now when they open.
+
+### 3.2 Hard and above (tuning)
+
+- Artillery, Mortar and Missile Carriers form a gun line: Guard stance, 2 tiles behind the wave's body
+  and 1.5 tiles inside their range of its target; they move up when the body does.
+- A flank group: a wave of 8 or more that engages sends 3 or more of its fastest vehicles 6 tiles to
+  one side of the enemy body, to strike side and rear arcs.
+- Vehicles in contact keep their front to the enemy: a fall-back is a reverse (move with the hull held),
+  not a turn and run, since 65% of rear hits land on vehicles on a move order.
+- Mix by measured worth: Flame Tank 4, Bastion 2 once unlocked, Buggy 0.5 outside raids; the extra line
+  of a second War Factory or the Armour Works is kept busy from 1500 credits.
+
+### 3.3 Armour Command for the commander
+
+Normal and Hard put Heavy assembly after plating and Combat engineering after Heavy plating in their
+lists; Hard takes Breakthrough, the Bulwark character Hull-down. One Armour Works once Heavy assembly is
+done. Tank Destroyers when the adaptive read is armour-heavy, set in ambush on the approach to the
+base. Two APCs a wave on Hard, each with four Rocketeers or Riflemen, set down 5 tiles short of the
+target. Mortar Carriers when the read is infantry-heavy. One Pioneer: mines on the main approach 10 tiles
+out from the yard, then recovery behind each wave. Smoke screen on the wave as it comes within 8 tiles of
+a turret line, or over a broken wave falling back.
+
+## 4. Targets and checks
+
+- Probe, Hard, Quick, Standard and Long: Flak Track spend under 6% where the opponent flies under three
+  armed aircraft; trucks mending 35% or more; artillery firing 30% or more and idle under 25%; a module
+  on 60% or more of tanks at Standard and Long; every Armour Command kind built at Long.
+- Facing armour: arc spread re-measured with the toggle on; mean multiplier between 0.97 and 1.05.
+- Ladder (`ladder:fire`, 150 seeds): Normal mirror with the toggle on within 50 +/- 5; Hard against
+  Normal not lower than before; `--factions` Ashen within 50 +/- 5; Tank Destroyer against Battle
+  Tank per credit measured in `adapt-matchups.ts` and reported.
+- Toggle off is the old game: four 20-minute computer battles hash identically, setup aside, before
+  and after; illegal actions return the same state object; `drive` purity scan covers `armour.ts`.
+- `campaign:fire` and `sweep:fire` unchanged; `npm run check`, `check:deep`, `drive:fire`, `check:ui fireline`.
+
+## 5. Builder's checklist
+
+Rules (`src/sim/rules.ts`), every list item appended last so nothing older moves:
+- `UnitKind` `tankdestroyer`, `apc`, `mortar`, `pioneer` (after `mobilesam`); `BuildingKind` `armourworks`;
+  `WeaponKind` `mine`, with entries in the exhaustive `DAMAGE_VS` and `FLIGHT_TICKS` (0).
+- `UnitSpec` flags `fixedGun`, `ambush`, `minelayer`. Works-only is a toggle-read list
+  (`HEAVY_WORKS_KINDS`), never a flag on the Bastion's, Railgun's or Atomic Tank's spec.
+- `UNITS`, `BUILDINGS`, `VEHICLE_MENU`, structures menu; `ARMOUR_COMMAND_KINDS`, `ARMOUR_COMMAND_GATES`,
+  `HEAVY_WORKS_KINDS` beside the Air Command block (rules.ts:2724); `ASHEN_UNITS`.
+- `UpgradeId` (four), `UPGRADES`, `ARMOUR_COMMAND_LINE`, `BattleLineId`, `BATTLE_LINES`, `FORT_UPGRADE_LINE`.
+- `SkirmishSetup.armourCommand`: `DEFAULT_SETUP` true, `LEGACY_SETUP` false, `grandSetup` true.
+- `ALSO_PRODUCES.armourworks = 'vehicle'`; `SupportPower` `'smoke'` and its price and cooldown tables;
+  `MODULES.skirts`, `MODULE_ORDER`, `MODULE_SLOTS` (tankdestroyer 2, apc 1, mortar 1).
+- Constants: `ARC_KINDS`, `ARC_FRONT` 0.85, `ARC_REAR` 1.3, `HULL_TURN` 0.1, `HULLDOWN_TICKS` 30,
+  `HULLDOWN_TAKEN` 0.75, `BREAKTHROUGH_DAMAGE` 1.2, `FIXED_GUN_COS` 0.866, `AMBUSH_RANGE` 4, `MINE_*`,
+  `WRECK_*`, `WORKS_BUILD` 0.85, `SMOKE_*`, `APC_BAIL_HP` 0.5 (values as in section 2).
+
+Simulation:
+- `fortify.ts`: `armourCommandInSetup`/`On`; `linesFor` from the three flags over constant arrays.
+- `state.ts`: `normaliseSetup` (line 236), `techAllowed` (line 306), `researchGateOf`, Works units routed
+  to an Armour Works line in `productionLines`; `migrateState` reads absent `mines`, `wrecks`, `smokes`
+  as empty and drops junk. `types.ts`: those three on `GameState`, `Unit.mines`; stillness reuses
+  `Unit.settled`, counted for dismount, ambush and hull-down kinds.
+- New `armour.ts` (pure): `arcMul`, `hullDownMul`, `ambushSeen`, `minesStep`, `wrecksStep`, `smokeAt`,
+  each 1 or a no-op without the toggle. `tick.ts`: `hurt` multiplies only when not 1; wrecks beside the
+  breach pass (tick.ts:403); hull turn and fixed-gun arc in `updateUnit` and fire. `sites.ts`:
+  `stealthSeen` asks `ambushSeen` and `smokeAt`. `transport.ts`: ground boarding, bail-out.
+  `commands.ts`/`actions.ts`: `layMine`, Works check in `canQueue`. `support.ts`: Smoke screen.
+- Computer: `aiAir.ts` (anti-air, loadouts, research lists), `aiEngineering.ts`, `ai.ts` (mix, gun line,
+  flank, reverse), new `aiArmour.ts` after `tiersPlan`.
+
+Client: `art.ts` (four kinds in `VehicleKind`, `VSIZE`, `VHALF`, draw cases near art.ts:409; the Armour
+Works; mines for their owner and when detected; timed wrecks), smoke in `src/game/fx/`, `icons.ts`,
+`techTree.ts`, `Sidebar.tsx` stat rows, `selectionActions.ts` (Lay mine, Unload), `StructuresSetup.tsx`
+toggle beside Air Command, `SkirmishSetup.tsx`, `Lobby.tsx` Orders line, `HowToPlay.tsx`, `sound.ts`.
+
+Harness and saves: `scripts/drive-armour.ts`, imported as `drive-aircommand.ts` is (drive.ts:103, 2988):
+defaults and migration, gates refused with the same state, Works-only production, arcs measured, hull-down,
+Breakthrough, fixed gun, ambush, APC boarding and bail-out, mines (lay, cap, hidden, detected, set off,
+cleared, infantry immune), wrecks, Works mending, Smoke screen, junk saves, a whole computer battle
+replayed byte-identically (deep), toggle off hashing equal to the tree before. The setup-shape assertions
+(drive, lines, size, factions, variety, planet battle) gain the key; `ai-ladder.ts` takes
+`--armour-command`; the probe lands as `scripts/vehicle-probe.ts`. `pack.ts` packs new unit fields
+generically; check `save-size.ts` on a vast four-side save with mines.
+
+## Build log

@@ -763,7 +763,7 @@ export function Battle({
     if (b && b.owner === 0) {
       if (b.kind === 'barracks') setTab('infantry');
       if (b.kind === 'factory') setTab('vehicle');
-      if (b.kind === 'helipad') setTab('air');
+      if (b.kind === 'helipad' || b.kind === 'airfield') setTab('air');
       if (b.kind === 'shipyard') setTab('naval');
       if (b.kind === 'hq') setTab('building');
     }
