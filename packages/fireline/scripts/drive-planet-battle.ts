@@ -98,7 +98,7 @@ const preRound6 = (s: GameState): GameState => {
   const { factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, sharpCommander, ...setup } = s.setup;
   // Air Command (round 9): never in a planet battle; off is the earlier battle exactly.
   if (airCommand !== undefined && airCommand !== false) throw new Error('setup Air Command on');
-  // Round 9's sharper commander: off in these setups (absent reads as off), so the earlier battle exactly.
+  // Round 9's sharper commander likewise.
   if (sharpCommander !== undefined && sharpCommander !== false) throw new Error('setup sharper commander on');
   if (territory !== undefined && territory !== false) throw new Error('setup territory on');
   // Round 7's options: a war on battle rules 3 turns them on in its planet battles, so they are checked
