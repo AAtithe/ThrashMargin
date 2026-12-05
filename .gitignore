@@ -18,3 +18,9 @@ coverage/
 packages/niccolo/scripts/.cache/
 packages/tea-race/scripts/.cache/
 packages/steady-eddie/scripts/.cache/
+
+# Screenshots written by Fireline art scripts (vehicle gallery, perf-render --shot)
+packages/fireline/.shots/
+
+# Agent worktrees (local only)
+.claude/worktrees/
