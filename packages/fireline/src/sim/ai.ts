@@ -55,7 +55,9 @@ import { apparentHp, apparentKind, apparentSpecOf } from './structures';
 // round7:structures end.
 // round7:adaptive begin. The adaptive commander (fireline-round7-adaptive.md): every hook returns its input unchanged when off.
 import { openingGuard, openingOf, roadKind, roadPoint, roadSide } from './aiOpening';
-import { WAVE_PATIENCE, armourThreat, bracing, counterPunch, holdWave, outmatched, sampleFoe } from './aiStrength';
+import { WAVE_PATIENCE, armourThreat, bracing, counterPunch, holdWave, outmatched, sampleFoe, teamArmyValue } from './aiStrength';
+import { mapScale } from './aiScale';
+import { hitsAir, hitsGround } from './rules';
 import { upkeepAllows } from './upkeep';
 import { holdOn } from './victory';
 import { siteCentre } from './sites';
@@ -859,13 +861,26 @@ function commander(s: GameState, owner: Owner): void {
   const punch = adapting && !broke && counterPunch(s, owner, aimedAt);
   // Round 9: how long an outmatched or bracing wave may wait past due (WAVE_PATIENCE, shortened on Hard).
   const patience = t.patience === 1 ? WAVE_PATIENCE * d.attackInterval : Math.round(WAVE_PATIENCE * d.attackInterval * t.patience);
+  // Brutal (round 9, 3.4): waves sized against the defender's measured strength (its army and armed
+  // structures, by price). A reserve worth BRUTAL_EDGE times the defence goes at once, clock or no clock;
+  // one worth under BRUTAL_SHORT of it waits, within its patience, for more.
+  const brutal = diff === 'brutal';
+  let brutalGo = false;
+  let brutalShort = false;
+  if (brutal && mem.wavePhase === 0 && !held) {
+    const fit = recruits();
+    const defence = defenceWorth(s, owner, aimedAt);
+    const worth = fit.reduce((a, u) => a + UNITS[u.kind].cost, 0);
+    brutalGo = fit.length >= d.firstWave && s.tick >= d.firstAttack / 2 && worth >= BRUTAL_EDGE * defence;
+    brutalShort = worth < BRUTAL_SHORT * defence && s.tick - mem.nextAttack < patience;
+  }
   if (mem.wavePhase === 0) {
     // Round 9 (fireline-round9-air.md 3.2): after the first wave, a full reserve goes without waiting for
     // the clock, once half an interval has passed since the last wave set out. The clock alone kept an
     // army that had long reached the wave's size at home (69% of a long game's army sat near the yard).
     const early = t.earlyWave && mem.wave > 0 && s.tick >= mem.nextAttack - Math.round(d.attackInterval / 2);
     // Grand War: at peace with everyone, a wave still forms to take a free town (aiGrand.ts).
-    if (!held && (s.tick >= mem.nextAttack || punch || early) && (enemy.length || grandHasPrey(s, owner))) {
+    if (!held && (s.tick >= mem.nextAttack || punch || early || brutalGo) && (enemy.length || grandHasPrey(s, owner))) {
       const fit = recruits();
       // A wave that has waited a whole extra interval goes with what it has; with no income left
       // and none coming, everything goes now, since waiting can only make it weaker.
@@ -886,7 +901,7 @@ function commander(s: GameState, owner: Owner): void {
       const brace = adapting && !punch && s.tick - mem.nextAttack < patience && bracing(s, owner, aimedAt);
       // 2026-11-29: a siege masses until it outweighs the enemy's army and defences (aiAdapt.ts); off: false.
       const siegeHold = !broke && !punch && adaptSiegeHold(s, owner, aimedAt, s.tick - mem.nextAttack, Math.round(d.attackInterval * t.patience));
-      if (!hold && !brace && !siegeHold && (fit.length >= size || overdue || (punch && fit.length >= Math.ceil(d.firstWave / 2)))) {
+      if (!hold && !brace && !siegeHold && !(brutalShort && !overdue) && (fit.length >= size || overdue || brutalGo || (punch && fit.length >= Math.ceil(d.firstWave / 2)))) {
         waveIds = fit.map(u => u.id);
         mem.wavePhase = 1;
         mem.waveTick = s.tick;
@@ -931,6 +946,9 @@ function commander(s: GameState, owner: Owner): void {
       if (adv && !s.planet) doFormationMove(s, owner, [...waveIds, ...generalLeads(s, owner, waveIds)], target.x, target.y, true, 'wedge');
       else doMove(s, owner, waveIds, target.x, target.y, true);
       // round6:D end.
+      // Brutal (round 9, 3.4): on a map larger than standard, a wave of ten or more comes in two prongs,
+      // the second half by a point off to one side of the target, so the defence faces two ways.
+      if (brutal && mapScale(s) > 1 && waveIds.length >= 10) secondProng(s, owner, waveIds, waveStage, target);
       // A recon sweep over where the wave is going, as it sets off.
       if (adv && powerProblem(s, owner, 'recon', target.x, target.y) === null) doPower(s, owner, 'recon', target.x, target.y);
       }
@@ -980,6 +998,8 @@ function commander(s: GameState, owner: Owner): void {
         if (idle.length) doMove(s, owner, idle, target.x, target.y, true);
       }
       if (t.focus) focusFire(s, owner, members, foes, enemy);
+      // Brutal (round 9, 3.4): fire on the weakest exposed enemy in reach, to kill it rather than spread the damage.
+      if (brutal) focusWeakest(s, owner, members, foes);
       // Reinforcements: when the next wave is due, what has gathered at home joins this one.
       if (!held && s.tick >= mem.nextAttack) {
         const fit = recruits();
@@ -1213,6 +1233,72 @@ function focusFire(s: GameState, owner: Owner, members: Unit[], foes: Unit[], en
     const list = orders.get(best);
     if (list) list.push(u.id);
     else orders.set(best, [u.id]);
+  }
+  for (const [target, list] of orders) doAttack(s, owner, list, target);
+}
+
+// ---- Brutal (round 9, fireline-round9-air.md 3.4) ------------------------------------------------
+
+/** A reserve worth this many times the defence goes at once; one worth under BRUTAL_SHORT of it waits. */
+const BRUTAL_EDGE = 1.4;
+const BRUTAL_SHORT = 0.9;
+
+/** The defender's measured strength: the aimed-at team's army and its armed structures, by price. */
+function defenceWorth(s: GameState, owner: Owner, target: Owner | null): number {
+  if (target === null) return 0;
+  let v = teamArmyValue(s, target);
+  for (const b of s.buildings) if (b.hp > 0 && isAlly(s, target, b.owner) && buildingSpecOf(s, b).weapon) v += buildingSpecOf(s, b).cost;
+  return v;
+}
+
+/** The second half of a wave by a flank point beside the target (multi-prong, larger maps). */
+function secondProng(s: GameState, owner: Owner, ids: number[], from: Pt, target: Pt): void {
+  const dx = target.x - from.x;
+  const dy = target.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  // Perpendicular to the line of attack, on the side away from the map's nearer edge, ten tiles out.
+  let px = -dy / len;
+  let py = dx / len;
+  const sideA = { x: target.x + px * 10, y: target.y + py * 10 };
+  if (sideA.x < 4 || sideA.y < 4 || sideA.x > s.mapW - 4 || sideA.y > s.mapH - 4) {
+    px = -px;
+    py = -py;
+  }
+  const flank = openGround(s, owner, { x: Math.max(3, Math.min(s.mapW - 4, target.x + px * 10 - (dx / len) * 6)), y: Math.max(3, Math.min(s.mapH - 4, target.y + py * 10 - (dy / len) * 6)) });
+  const half = ids.slice(Math.ceil(ids.length / 2));
+  if (half.length) doMove(s, owner, half, flank.x, flank.y, true);
+}
+
+/**
+ * Each wave member's fire on the weakest enemy unit already in its reach (least health for the damage
+ * its weapon does to it), so damage kills rather than spreads. Only targets in range, never a chase.
+ */
+function focusWeakest(s: GameState, owner: Owner, members: Unit[], foes: Unit[]): void {
+  const orders = new Map<number, number[]>();
+  for (const u of members) {
+    if (u.order.type !== 'attackMove' && u.order.type !== 'idle' && u.order.type !== 'attack') continue;
+    const w = unitSpecOf(s, u).weapon;
+    if (!w) continue;
+    let best: Unit | null = null;
+    let bestScore = Infinity;
+    for (const f of foes) {
+      if (f.hp <= 0 || Math.abs(f.x - u.x) > w.range || Math.abs(f.y - u.y) > w.range || dist(u.x, u.y, f.x, f.y) > w.range) continue;
+      const air = UNITS[f.kind].category === 'air';
+      if (air ? !hitsAir(w) : !hitsGround(w)) continue;
+      if (UNITS[f.kind].stealth || f.kind === 'spy') continue;
+      const mul = DAMAGE_VS[w.kind][unitSpecOf(s, f).armor];
+      if (!(mul > 0)) continue;
+      const score = f.hp / mul;
+      if (score < bestScore || (score === bestScore && best && f.id < best.id)) {
+        bestScore = score;
+        best = f;
+      }
+    }
+    if (!best) continue;
+    if (u.order.type === 'attack' && u.order.target === best.id) continue;
+    const list = orders.get(best.id);
+    if (list) list.push(u.id);
+    else orders.set(best.id, [u.id]);
   }
   for (const [target, list] of orders) doAttack(s, owner, list, target);
 }
@@ -1824,6 +1910,13 @@ function useStrikes(s: GameState, owner: Owner, t: Tactics, home: Pt, enemy: Bui
   if (pw.irondome === 0) {
     const at = domeSpot(s, owner);
     if (at) fire('irondome', at);
+  }
+  // Brutal (round 9, 3.4): the Air strike (Air Command's Airfield grants it) on the heaviest concentration
+  // of enemy units, rockets at 1.5 times damage. Easy, Normal and Hard never call it.
+  if (pw.airstrike === 0 && aiDifficulty(s, owner) === 'brutal') {
+    const r = POWERS.airstrike.radius;
+    const at = bestBlast(s, [], foes, r, (_d, armor) => 10 * 36 * 1.5 * 0.4 * DAMAGE_VS.rocket[armor], 1, () => 1, owner);
+    if (at && at.worth >= 1200) fire('airstrike', at);
   }
 }
 

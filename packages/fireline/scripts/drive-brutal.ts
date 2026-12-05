@@ -248,6 +248,37 @@ function battles(ok: Ok): void {
   ok(JSON.stringify(g1) === JSON.stringify(g2), 'ten minutes of a Grand War at Brutal replay byte-identically');
 }
 
+/** (Deep) Air Command for Brutal: its line researched, the Airfield, Strike Fighters and the Air strike, in a Brutal mirror. */
+function airPlay(ok: Ok): void {
+  const seed = 'b-air-2';
+  let s = createInitialState(seed, seed, { seed, difficulty: 'brutal', createdAt: 0, autopilot: true, setup: { ...DEFAULT_SETUP, map: 'random', size: 'large', pace: 'standard', airCommand: true } });
+  s.autopilotDifficulty = 'brutal';
+  s.players[0].credits = brutalCredits(s.players[0].credits);
+  const seen = new Set<string>();
+  const calls = new Set<number>();
+  while (s.winner === null && s.tick < 30000) {
+    // Attacks held for the first twenty minutes, so the battle lasts until the Air strike has charged
+    // (it charges for four minutes after the Airfield stands).
+    if (s.tick < 12000) for (const m of s.ai) {
+      m.nextAttack = Math.max(m.nextAttack, 12000);
+      m.nextRaid = Math.max(m.nextRaid, 12000);
+    }
+    // In steps of 25: the Air strike's call shows as an effect for 40 ticks.
+    for (let i = 0; i < 2; i++) {
+      s = processAction(s, { type: 'tick', n: 25 });
+      for (const e of s.effects) if (e.kind === 'airstrike') calls.add(e.id);
+    }
+    for (const u of s.units) seen.add(u.kind);
+    for (const b of s.buildings) seen.add(b.kind);
+  }
+  const ups = s.players.flatMap(p => p.upgrades ?? []);
+  ok(ups.includes('jetengines'), `Brutal researches Jet engines (${ups.join(', ')})`);
+  ok(seen.has('airfield') && seen.has('strikefighter'), 'Brutal builds an Airfield and fields Strike Fighters');
+  const strikes = calls.size;
+  ok(strikes > 0, `Brutal calls the Air strike (${strikes} times)`);
+  console.log(`  brutal air: ${(s.tick / 600).toFixed(1)} min, ${[...seen].filter(k => ['airfield', 'radarstation', 'samsite', 'strikefighter', 'warhawk', 'mobilesam'].includes(k)).join(', ')}, ${strikes} air strikes`);
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Brutal: the tables', tables],
   ['Brutal: the open advantages', advantages],
@@ -255,12 +286,15 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Brutal: setups, saves and replay', setupsAndSaves],
   ['Brutal: not in the campaign', notCampaign],
   ['Brutal: whole battles against Hard', battles],
+  ['Brutal: the air plan with Air Command', airPlay],
 ];
 
 if (process.argv[1] && process.argv[1].endsWith('drive-brutal.ts')) {
   let n = 0;
   let f = 0;
-  const only = process.argv.includes('--fast') ? sections.filter(([name]) => name !== 'Brutal: whole battles against Hard') : sections;
+  const pick = process.argv.indexOf('--only');
+  const deep = (name: string) => name === 'Brutal: whole battles against Hard' || name === 'Brutal: the air plan with Air Command';
+  const only = sections.filter(([name]) => (pick >= 0 ? name.includes(process.argv[pick + 1]) : !(process.argv.includes('--fast') && deep(name))));
   for (const [name, fn] of only) {
     console.log(name);
     fn((c, w) => {

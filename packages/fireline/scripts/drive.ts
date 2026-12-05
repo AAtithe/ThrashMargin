@@ -183,6 +183,7 @@ const DEEP_SECTIONS = new Set([
   'High tiers: whole computer battles',
   'Air Command: whole computer battles',
   'Brutal: whole battles against Hard',
+  'Brutal: the air plan with Air Command',
   'High tiers: the late game in a held battle',
   'Bigger battles: whole battles of three and four sides',
   'Larger maps: whole battles',
