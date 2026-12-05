@@ -65,6 +65,8 @@ import type {
 } from './types';
 // round7:review begin. The after-action review: the history a new mission starts.
 import { newHistory } from './history';
+// Air Command (round 9): the Air strike.
+import { launchAirStrike } from './air';
 // round7:review end.
 
 /**
@@ -490,6 +492,8 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
     if (s.buildings.some(b => b.hp > 0 && isEnemy(s, owner, b.owner) && isStructure(b) && distToBuilding(x, y, b) <= PARADROP_CLEARANCE))
       return 'Too close to enemy structures for a drop';
   }
+  // Air Command (round 9): the Air strike flies over ground the side has scouted (the computer sees the whole map).
+  if (power === 'airstrike' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Air strike needs ground you have scouted';
   return null;
 }
 
@@ -784,6 +788,15 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     s.effects.push({ id: s.nextId++, kind: 'dome', x, y, at: s.tick, size: r });
     if (owner === 0) say('Iron Dome is up.');
     else if (isEnemy(s, 0, owner)) log(s, 'The enemy has raised an Iron Dome.', 'info');
+    return;
+  }
+  if (power === 'airstrike') {
+    // Air Command (round 9): two fighters in from the base's edge of the map, one pass, and away (air.ts).
+    const home = baseCentre(s, owner);
+    const planes = launchAirStrike(s, owner, home, x, y);
+    s.effects.push({ id: s.nextId++, kind: 'airstrike', x, y, x2: planes[0]?.x ?? x, y2: planes[0]?.y ?? y, at: s.tick, size: POWERS.airstrike.radius });
+    if (owner === 0) say('Air strike inbound.');
+    else if (isEnemy(s, 0, owner)) log(s, 'Enemy aircraft on a strike run.', 'bad');
     return;
   }
   if (power === 'paradrop') {

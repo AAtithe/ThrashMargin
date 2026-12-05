@@ -4,7 +4,7 @@ import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt
 import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
 import { isEnemy } from './sides';
-import { airRoom, canHit, canSendHome, isAir, sendHome } from './air';
+import { airRoom, canHit, canSendHome, isAir, jetRoom, sendHome } from './air';
 import { canHunt, canScout, endAuto, mapUnscouted, startAuto, type AutoMode } from './autoOrders';
 import { isShip, launchTile, shoreProblem } from './naval';
 import { upgradeNewUnit } from './research';
@@ -66,7 +66,8 @@ import { bunkerSold, cacheNearTroops, doCancelUpgrade, isOutpost, noCrew, strate
 
 export function ownUnits(s: GameState, owner: Owner, ids: number[]): Unit[] {
   const want = new Set(ids);
-  return s.units.filter(u => u.owner === owner && want.has(u.id));
+  // Air Command: the Air strike's fighters take no orders.
+  return s.units.filter(u => u.owner === owner && want.has(u.id) && !u.sortie);
 }
 
 export function canQueue(s: GameState, owner: Owner, category: Category, kind: BuildingKind | UnitKind): boolean {
@@ -85,9 +86,8 @@ export function canQueue(s: GameState, owner: Owner, category: Category, kind: B
   // round6:C begin. Generals: one field General per side (standing or queued), and its replacement cooldown.
   if (kind === 'general' && !generalQueueable(s, owner)) return false;
   // round6:C end.
-  // round7:fortification begin. Point Defence: built only once the side has the Point Defence doctrine researched.
-  if (kind === 'pointdefence' && !s.players[owner]?.upgrades?.includes('pointdef')) return false;
-  // round7:fortification end.
+  // round7:fortification: Point Defence, built only once the side has the Point Defence doctrine
+  // researched, is now one case of the research gate (BuildingSpec.research, read by unlocked below).
   if (categoryOf(kind) !== category) return false;
   // Grand War: a building that needs workers only while a city has room for it (cities.ts).
   if (category === 'building' && citiesFullProblem(s, owner, kind as BuildingKind)) return false;
@@ -100,6 +100,8 @@ export function canQueue(s: GameState, owner: Owner, category: Category, kind: B
   if (!unlocked(s, owner, kind)) return false;
   // Aircraft: no more than the Helipads serve, counting those already queued.
   if (category === 'air' && airRoom(s, owner) < airSlotsOf(kind as UnitKind)) return false;
+  // Air Command: jets no more than the Airfields serve.
+  if (category === 'air' && UNITS[kind as UnitKind].jet && jetRoom(s, owner) < airSlotsOf(kind as UnitKind)) return false;
   // Forward Base Trucks: no more than MAX_FIELD_YARDS, counting yards, trucks and trucks queued.
   if (kind === 'basetruck' && fieldYardsOf(s, owner) >= MAX_FIELD_YARDS) return false;
   // High tiers: one Stratos at a time, aloft or queued.
@@ -339,7 +341,7 @@ export function doRepair(s: GameState, id: number): void {
 export function canRally(s: GameState, owner: Owner, id: number, x: number, y: number): boolean {
   if (!validPoint(s, x, y)) return false;
   const b = s.buildings.find(v => v.id === id && v.owner === owner);
-  return !!b && (b.kind === 'barracks' || b.kind === 'factory' || b.kind === 'helipad');
+  return !!b && (b.kind === 'barracks' || b.kind === 'factory' || b.kind === 'helipad' || /* Air Command */ b.kind === 'airfield');
 }
 
 export function doRally(s: GameState, id: number, x: number, y: number): void {
@@ -559,7 +561,9 @@ export function canAttack(s: GameState, owner: Owner, ids: number[], target: num
   if (!t) return false;
   return ownUnits(s, owner, ids).some(u => {
     const w = unitSpecOf(s, u).weapon;
-    return !!w && canHit(w, t) && (!queue || acceptsQueued(u));
+    // Air Command: or its second weapon (the Strike Fighter's missiles at aircraft).
+    const w2 = unitSpecOf(s, u).weapon2;
+    return ((!!w && canHit(w, t)) || (!!w2 && canHit(w2, t))) && (!queue || acceptsQueued(u));
   });
 }
 
@@ -568,7 +572,8 @@ export function doAttack(s: GameState, owner: Owner, ids: number[], target: numb
   const t = enemyTarget(s, owner, target);
   for (const u of ownUnits(s, owner, ids)) {
     const w = unitSpecOf(s, u).weapon;
-    if (!w || (t && !canHit(w, t))) continue;
+    const w2 = unitSpecOf(s, u).weapon2;
+    if (!w || (t && !canHit(w, t) && !(w2 && canHit(w2, t)))) continue;
     give(u, { type: 'attack', target }, queue);
   }
 }
@@ -615,7 +620,7 @@ function nearestOwn(s: GameState, owner: Owner, kind: BuildingKind, x: number, y
 
 /** Whether Return to base means anything to this unit: an aircraft with a Helipad to go to, or a ship with a Naval Yard. */
 function homeable(s: GameState, owner: Owner, u: Unit): boolean {
-  if (canSendHome(u)) return !!nearestOwn(s, owner, 'helipad', u.x, u.y);
+  if (canSendHome(u)) return !!nearestOwn(s, owner, 'helipad', u.x, u.y) || /* Air Command */ !!nearestOwn(s, owner, 'airfield', u.x, u.y);
   if (isShip(u)) return !!nearestOwn(s, owner, 'shipyard', u.x, u.y);
   return false;
 }
