@@ -5954,7 +5954,7 @@ function facet(ctx: Ctx, pts: readonly Pt[], ang: number, bevel: number, k: Tone
   poly(ctx, inner);
   ctx.fill();
   ctx.strokeStyle = LB.outline;
-  ctx.lineWidth = 0.65;
+  ctx.lineWidth = lod(ctx) >= FINE ? 0.65 : 0.85;
   poly(ctx, pts);
   ctx.stroke();
   return inner;

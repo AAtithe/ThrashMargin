@@ -145,6 +145,8 @@ draws each sprite at the screen's resolution), and `FINE = 2.5` divides the two 
   are a disc in the ring colour with a lit rim, badges lose their inline, numerals are omitted,
   and there are no hairlines, bolts, glints, dischargers or racks.
 - At `FINE` and above: everything.
+- The keyline round every body is 0.85 units at battle zoom and 0.65 close up, so silhouettes and
+  the turret's edge hold after the screen scales the sprite down.
 
 At the gallery's 1x (2 device pixels per unit) the battle view shows the coarse sprite; the
 gallery's 2.2x close-up (4.4) and any zoom past about 1.25x on a high-density screen show the
