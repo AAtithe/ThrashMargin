@@ -2,7 +2,7 @@
  * The vehicle gallery's page (see ../vehicle-gallery.cjs): every ground vehicle drawn by the real
  * art code, in every side's colours, at several facings and states, on a plain field.
  */
-import { drawBuilding, drawSite, drawUnit, TILE } from '../../src/game/art';
+import { AIR_LIFT, drawAirShadow, drawBuilding, drawSite, drawUnit, TILE } from '../../src/game/art';
 import { BUILDINGS, type BuildingKind, type SiteKind } from '../../src/sim/rules';
 import { ART, TEAM } from '../../src/theme';
 import type { Owner, UnitKind } from '../../src/sim/rules';
@@ -28,9 +28,20 @@ const ZOOM = 2.2;
 const CW = 92, RH = 92, LABEL = 120, BIG = 150;
 
 const params = new URLSearchParams(location.search);
+/** Which family the specimen sheet shows: ground vehicles (default), aircraft, ships or infantry. */
+const SET = params.get('set') ?? 'vehicles';
+const SETS: Record<string, UnitKind[]> = {
+  air: ['scoutdrone', 'strikedrone', 'reconplane', 'interceptor', 'strikefighter', 'kestrel', 'gunship', 'warhawk', 'jammer',
+    'bomber', 'firebrand', 'heavybomber', 'shadowbomber', 'stratos', 'pathfinder', 'carrier'],
+  ships: ['gunboat', 'landingcraft', 'submarine', 'destroyer', 'battleship'],
+  infantry: ['rifleman', 'rocketeer', 'grenadier', 'medic', 'skyhunter', 'sapper', 'engineer', 'spy', 'commando',
+    'seacommando', 'vanguard', 'general'],
+};
 if (params.get('buildings')) buildings(Number(params.get('dpr') ?? 2), params.get('kinds')?.split(',') ?? Object.keys(BUILDINGS));
 if (params.get('tableau')) tableau(Number(params.get('dpr') ?? 2), Number(params.get('zoom') ?? 1));
-const kinds = (params.get('kinds')?.split(',') as UnitKind[] | undefined) ?? KINDS;
+const kinds = (params.get('kinds')?.split(',') as UnitKind[] | undefined) ?? SETS[SET] ?? KINDS;
+// Infantry are small: their close-up is larger. Ships are long: their rows are taller.
+const ZOOM_SET = SET === 'infantry' ? 3.2 : SET === 'ships' ? 1.6 : ZOOM;
 
 const W0 = 0; void W0;
 
@@ -134,7 +145,8 @@ function tableau(dpr: number, zoom: number) {
   throw new Error('__tableau_done');
 }
 const W = LABEL + CELLS.length * CW + BIG;
-const H = 40 + kinds.length * RH;
+const ROWH = SET === 'ships' ? 120 : SET === 'air' ? 104 : RH;
+const H = 40 + kinds.length * ROWH;
 const canvas = document.createElement('canvas');
 const dpr = Number(params.get('dpr') ?? 2);
 canvas.width = W * dpr;
@@ -148,7 +160,7 @@ ctx.scale(dpr, dpr);
 // A field like the battle's: grass tiles with a little dirt, so contrast reads as it will in play.
 for (let y = 0; y < H; y += TILE) for (let x = 0; x < W; x += TILE) {
   const i = ((x * 7 + y * 13) / TILE) | 0;
-  ctx.fillStyle = (i % 9 === 0 ? ART.dirt : ART.grass)[i % 3];
+  ctx.fillStyle = SET === 'ships' ? (i % 5 === 0 ? ART.waterDeep : ART.water) : (i % 9 === 0 ? ART.dirt : ART.grass)[i % 3];
   ctx.fillRect(x, y, TILE, TILE);
 }
 ctx.fillStyle = 'rgba(10,12,14,0.78)';
@@ -157,26 +169,32 @@ ctx.fillRect(0, 0, LABEL - 8, H);
 ctx.font = '600 12px system-ui, sans-serif';
 ctx.fillStyle = '#e8e6e0';
 CELLS.forEach((c, i) => ctx.fillText(c.label, LABEL + i * CW + 14, 22));
-ctx.fillText(`x${ZOOM} side 0`, LABEL + CELLS.length * CW + 30, 22);
+ctx.fillText(`x${ZOOM_SET} side 0`, LABEL + CELLS.length * CW + 30, 22);
 
 let errors = 0;
 kinds.forEach((kind, r) => {
-  const cy = 40 + r * RH + RH / 2;
+  const cy = 40 + r * ROWH + ROWH / 2 + (SET === 'air' ? 10 : 0);
   ctx.fillStyle = '#e8e6e0';
   ctx.fillText(NAMES[kind] ?? kind, 10, cy + 4);
+  // Aircraft are drawn as the battle draws them: the shadow on the ground, the body lifted above it.
+  const lift = SET === 'air' ? AIR_LIFT * TILE : 0;
   CELLS.forEach((c, i) => {
+    const x = LABEL + i * CW + CW / 2;
     try {
-      drawUnit(ctx, kind, c.owner, LABEL + i * CW + CW / 2, cy, {
-        hull: c.hull, turret: c.turret, t: c.t, moving: c.moving, cargo: 0.7,
+      if (lift) drawAirShadow(ctx, kind, x, cy, c.hull);
+      drawUnit(ctx, kind, c.owner, x, cy - lift, {
+        hull: c.hull, turret: c.turret, t: c.t, moving: lift ? true : c.moving, cargo: 0.7,
         sinceShot: c.firing ? 0.04 : 9, hp: c.hp, firing: c.firing,
       });
     } catch (e) { errors++; console.error(kind, e); }
   });
   ctx.save();
-  ctx.translate(LABEL + CELLS.length * CW + BIG / 2, cy);
-  ctx.scale(ZOOM, ZOOM);
-  try { drawUnit(ctx, kind, 0, 0, 0, { hull: -0.6, turret: -0.35, t: 0, moving: false, cargo: 0.7, sinceShot: 9, hp: 1 }); }
-  catch (e) { errors++; console.error(kind, e); }
+  ctx.translate(LABEL + CELLS.length * CW + BIG / 2, cy - (lift ? 4 : 0));
+  ctx.scale(ZOOM_SET, ZOOM_SET);
+  try {
+    if (lift) drawAirShadow(ctx, kind, 0, lift * 0.35, -0.6);
+    drawUnit(ctx, kind, 0, 0, 0, { hull: -0.6, turret: -0.35, t: 0, moving: !!lift, cargo: 0.7, sinceShot: 9, hp: 1 });
+  } catch (e) { errors++; console.error(kind, e); }
   ctx.restore();
 });
 (window as unknown as { __done: number }).__done = errors + 1;
