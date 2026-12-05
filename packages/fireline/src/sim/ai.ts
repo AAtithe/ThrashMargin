@@ -51,6 +51,8 @@ import { pointDefenceFocus } from './aiFortification';
 import { interceptable } from './fortification';
 // round7:structures begin.
 import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from './aiStructures';
+// Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
+import { clearGarrisons, holdGround, infantryAiOn, infantryPick, infantryStructures, picketSpot, useRangers } from './aiInfantry';
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
 // round7:structures end.
 // round7:adaptive begin. The adaptive commander (fireline-round7-adaptive.md): every hook returns its input unchanged when off.
@@ -1019,6 +1021,19 @@ function commander(s: GameState, owner: Owner): void {
     }
   }
 
+  // Round 10 (aiInfantry.ts): with Infantry Command, infantry holds ground forward between waves, a
+  // wave clears manned Bunkers in its path, and the Rangers drop. Nothing without it.
+  if (adv && infantryAiOn(s)) {
+    const taken = new Set([...waveIds, ...raidIds]);
+    const span = dist(home.x, home.y, enemyHome.x, enemyHome.y);
+    const picket = picketSpot(s, openGround(s, owner, toward(home, enemyHome, Math.min(stageDistance(s) + 12, reserveRadius(s) - 4, span * 0.4))));
+    const idle = reserve.filter(u => !taken.has(u.id) && alive.has(u.id));
+    if (mem.wavePhase !== 1 && !threat) holdGround(s, owner, diff, idle, stage, picket);
+    const out = mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!) : [];
+    if (out.length) clearGarrisons(s, owner, out, middle(out), enemy);
+    useRangers(s, owner, diff, out, enemy, picket, idle.filter(u => dist(u.x, u.y, picket.x, picket.y) < 5));
+  }
+
   if (adv) {
     // Medics keep with the wave's infantry while it is out, and wait at the staging point otherwise.
     const waveInf = mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!).filter(u => UNITS[u.kind].category === 'infantry') : [];
@@ -1387,6 +1402,8 @@ function nextStructure(
         ['factory', d.factories],
         ['repairbay', t.bayBelow > 0 ? 1 : 0],
         ['techcentre', 1],
+        // Round 10: the Infantry School once Field training is done (aiInfantry.ts; nothing without Infantry Command).
+        ...infantryStructures(s, owner, advanced),
         ['rocketturret', t.rocketTurrets],
         ['refinery', Math.max(d.refineries, t.lateRefineries)],
         ['strikecommand', t.strike ? 1 : 0],
@@ -1655,7 +1672,11 @@ function advancedUnits(
   if (iq.length < iRoom || (!holdInfantry && !tankFirst && !waiting && iq.length < iLines + 1 && extraLine(s, p.credits, t.lineReserve))) {
     const medics = units.filter(u => UNITS[u.kind].medic).length + iq.filter(q => q.kind === 'medic').length;
     let kind: UnitKind | null = null;
-    if (medics < Math.min(t.counter ? 3 : 1, Math.floor(soldiers / 6))) kind = 'medic';
+    // Round 10: with Infantry Command, Normal and harder pick by role (aiInfantry.ts); null otherwise.
+    const medicDue = medics < Math.min(t.counter ? 3 : 1, Math.floor(soldiers / 6));
+    const byRole = medicDue ? null : infantryPick(s, owner, aiDifficulty(s, owner), units, armourHeavy, infantryHeavy, fortified);
+    if (medicDue) kind = 'medic';
+    else if (byRole) kind = byRole;
     else {
       const infantry: [UnitKind, number][] = [
         ['rifleman', infantryHeavy ? 1 : armourHeavy ? 1 : 2],
