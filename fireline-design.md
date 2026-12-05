@@ -4021,3 +4021,16 @@ and structure specs gained a generic `research` gate (Point Defence now uses it)
 the Bomber, Heavy Bomber and Interceptor wait for research too. Rules in `src/sim/aircommand.ts` and
 `air.ts`; every number and decision, and the tests (`scripts/drive-aircommand.ts`), are in the build
 log of `fireline-round9-air.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-05: Round 9, a harder commander
+
+Sections 3.1 and 3.2 of `fireline-round9-air.md` are built; the full entry, with the before and after
+tables, is in that file's build log. In short: research no longer waits for the last Helipad, the Lab and
+Helipads join the structure plan, aircraft count in the army's value, and the airlift and the high-tier
+aircraft find riders and room again (every difficulty). Normal and Hard launch a full wave early, stream
+reinforcements to it, hold for less, strike with each kind on its own timer, and fly Gunships with the
+wave and over the base; Hard builds a third of its turrets and two more refineries. All of it, the fixes
+included, is behind a setup toggle, `setup.sharpCommander` (`sharpOn` in `aiScale.ts`): on for a new
+skirmish, off for the legacy setup, old saves and the Grand War presets, and never on in a mission or a War
+for the Planet battle. With it off battles replay exactly as before. Hard beats Normal 93% at Quick (from
+66%) and 95% at Standard (from 79%); Normal beats Easy as before.
