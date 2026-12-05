@@ -111,6 +111,10 @@ Particles and scorch marks are renderer-only and may use `Math.random`.
 
 Saves: every 15 seconds of play, on pause, on leaving, when the tab hides and when the battle
 ends. Not after every action, unlike the turn-based games: the battle advances ten times a second.
+The player can also save on demand from the Save and load panel (`components/SaveLoadPanel.tsx`,
+opened by the header's Save button, the Menu or the paused card; Ctrl+S saves without opening it):
+Save now, Save a copy (a save point: a new save of the battle as it stands, while play carries on in
+the original) and Open another battle (the current one is saved first). See the build log, 2026-12-05.
 
 ## 5. Guided first battle
 
@@ -4071,3 +4075,25 @@ Carrier, Bastion, Stealth Tank, Railgun Tank, Rotary Cannon and Atomic Tank wait
 heaviest come only out of an Armour Works. Rules in `src/sim/armour.ts` and the hooks in `tick.ts`; every
 number and decision, and the tests (`scripts/drive-armour.ts`), are in the build log of
 `fireline-round11-vehicles.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-05: Save and load mid-battle
+
+Autosave kept one row per battle and overwrote it every 15 seconds, so there was no way to force a
+save, keep a moment to return to, or switch battles without going back to the lobby. The Save and load
+panel adds all three; time holds while it is open, like the Menu.
+
+- Save now sends the battle even if nothing changed since the last save, and the button waits until the
+  save reports back (Saved, or the save queue's error). Ctrl+S (Cmd+S) does the same from anywhere in the
+  battle, with a toast, and never opens the browser's Save Page.
+- Save a copy is `POST /api/play/fireline` with `mode: 'copy'`: the server copies one of the caller's own
+  skirmish rows under a new id and name, inside the per-account saves limit, and the client then puts the
+  live state into it with an ordinary PUT outside the save queue, so the original battle's version and
+  autosave are untouched and every size check still runs. A campaign or war is one row holding a whole
+  career, so the server refuses to copy one (400), and their battles get Save now only.
+- Open another battle saves the current one, then navigates to the other save. `GameScreen` is keyed by
+  the route id, so the new battle gets a fresh screen and save queue while the old queue finishes sending
+  the battle being left: one shared queue would have dropped that last save on `reset`.
+
+Tested by `npm run test:api` (a copy carries its own id and name and the battle; another account's
+battle, a junk id and a campaign are refused) and in Chromium: Ctrl+S, the clock holding, a copy
+keeping its moment while the original plays on and is saved on the switch, light, dark and 375px.
