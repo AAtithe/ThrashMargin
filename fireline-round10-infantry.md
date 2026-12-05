@@ -356,3 +356,112 @@ Infantry Command on one of the three (Normal against Normal) ran to the hour mut
 belongs to section 3. Four 20-minute computer battles with the toggle off hash identically before and
 after. `npm run check` passes: Fireline's fast drive 351,617 assertions, the campaign 7,713, War for the
 Planet 33,564. `npm run check:ui fireline`: 32 of 32.
+
+### 2026-12-05: Section 3 built (the commander)
+
+The commander's side of Infantry Command is in `src/sim/aiInfantry.ts`, called from `ai.ts` (the
+structure plan, the infantry draw, and after the waves), `aiAir.ts` (Skyhunters and the research lists)
+and `aiStructures.ts` (the Bunker). Everything there reads `infantryAiOn` first (the toggle and never a
+mission), so a battle without the toggle plays exactly as before.
+
+Decisions:
+
+- Section 3.1's fixes are behind the Infantry Command toggle, not on for every setup. The task asked
+  that older setups replay byte-identically, and the round 9 defaults (the sharper commander on, the
+  toggle off) are one of the four battles that must hash as before; putting the fixes behind
+  `sharpCommander` would have changed it. With the toggle they apply at every difficulty.
+- Skyhunters: queued while the enemy's aircraft are worth more than this side's anti-air at cost
+  (Skyhunters standing and queued, Flak Tracks, Mobile SAMs, Flak Cannons, SAM Sites), never more than
+  one per enemy aircraft, and only while enemy aircraft are about (as before). Skyhunters already ride
+  with waves (nothing kept them back), so that item needed nothing.
+- Motorised infantry (Normal and harder): once infantry is over a third of the armed ground army by
+  value, it takes Field workshops' place in a list that has it, or goes on the end after the Engines
+  marks it needs. Never once Field workshops is researched or its doctrine adopted.
+- Research (Normal and harder): Field training first; Entrenching tools just before the list's second
+  upgrade that needs a Tech Centre; the doctrine straight after it. The doctrine is Assault against
+  three or more enemy defences (turrets, flak, SAM Sites, Point Defence, manned Bunkers), Hold the
+  line when outmatched (`aiStrength.ts`), and Assault otherwise. It is adopted the moment Entrenching
+  tools is done. The list is changed in all three places research is picked (paced, unpaced, and
+  before round 9's commander), so Grand War's commanders, which have the toggle but not the sharper
+  commander, play it too.
+- The Infantry School joins the advanced structure plan after the Tech Centre once Field training is done.
+- Composition by role (Normal and harder), in place of the weighted draw: the kind furthest below its
+  share of the role's mix, counting soldiers standing and queued; Medics keep the commander's own rule.
+  The tables are section 3.2's, with a fourth for an enemy that is none of the three: three Grenadiers,
+  two Machine Gun Teams, two Rocketeers, one each of the AT Team, Marksman, Mortar Team and Shock
+  Trooper. A kind not open yet stands in as the Rocketeer (AT Team), Grenadier (Machine Gun Team, Mortar
+  Team), Rifleman (Marksman), or Sapper then Grenadier (Shock Trooper). Easy keeps the old draw.
+- Holding ground: the picket is toward the enemy at the staging distance plus 12 tiles (at most the
+  reserve radius less 4, and 40% of the way across), moved to the nearest tile with cover within 4 tiles
+  if there is one. Between waves and with no threat at home, idle infantry at the staging point beyond
+  a home guard of 4 walks there, teams and Marksmen first. The picket is inside the reserve's reach, so
+  a wave launches with it as section 3.2 asks, with no new memory.
+- Clearing garrisons: a wave on the attack sends its Shock Troopers and Mortar Teams at a manned enemy
+  Bunker within 14 tiles of its middle.
+- The Rangers: once ready, beside the nearest enemy structure within 12 tiles of an attacking wave's
+  middle (tried at 6, 8, 10 and 12 tiles back toward the wave, the drop's own clearance deciding), else
+  on the picket while a soldier there is fighting.
+- The Bunker: with the toggle, a manned Bunker stays manned while three or more armed enemy ground units
+  are within 25 tiles of it.
+- One rule change found by the probe: a braced weapon team on attack-move kept walking after a target
+  out of range while enemies stood inside it, and every step undid its set-up (in one long battle the AT
+  Teams spent three quarters of the time an enemy was in range still bracing). Such a team now turns to
+  an enemy already in range. Only the braced kinds, so nothing changes without the toggle.
+- `ai-ladder.ts` takes `--infantry-command`. It also never passed `--air-command` on to its workers, so an
+  Air Command ladder with more than one job played without it; both are passed on now.
+- The probe is `scripts/ai-probe.ts --infantry` (`scripts/ai-probe-infantry.ts`).
+
+Measured, Hard against Hard, Infantry Command on, with the probe. Before is the commander at the end of
+section 2 (the toggle on, no commander work); the section 1.2 audit's figures came from a different probe
+and seed set, so this table is the comparison to read.
+
+| | Quick, 4 seeds, before / after | Long, large, 4 seeds, before / after |
+|---|---|---|
+| Kills per 1000 credits, infantry / vehicles | 2.46 / 3.52, then 2.20 / 2.82 | 1.27 / 1.35, then 1.17 / 1.42 |
+| Infantry share of kills | 36%, then 33% | 20%, then 24% |
+| Infantry near home and in no wave | 47%, then 41% | 63%, then 32% |
+| Skyhunters built / enemy aircraft built | 41 / 11, then 16 / 13 | 115 / 48, then 35 / 47 |
+| New kinds built, battles of 4 | none, then Marksman and MG Team in 1 | none, then Marksman, MG Team and AT Team 4, Mortar Team and Shock Trooper 3 |
+| Entrenching tools | never, then never | never, then 5 of 8 sides, median minute 12.5 |
+
+Against section 4's targets: Skyhunters within twice the enemy's aircraft, every new kind in at least
+half the long battles, and Entrenching tools by minute 20 are met. Infantry near home is down from 63%
+to 32% on Long (target under 30%) and 47% to 41% at Quick. Infantry kills per 1000 credits are not
+raised: Quick battles between two Hard commanders end at about minute 16, before the line's research
+arrives, and on Long the weapon teams survive (17 of 100 AT Teams lost) but take few kills, because the
+winning side's waves are large and its tanks reach the fight first. That target is left open. Vehicles'
+figure stays within 15% on Long and falls 20% at Quick.
+
+Ladder (`ladder:fire --map random --infantry-command`, 150 seeds per match). Before is the section 2
+commander with the toggle on, in a copy of the tree at the merge commit.
+
+| Seat 0 against seat 1 | Before | After |
+|---|---|---|
+| Hard against Normal | 120-29 (1 unfinished) | 126-24 |
+| Normal against Hard | 0-150 | 1-149 |
+| Normal against Easy | | 150-0 |
+| Easy against Normal | | 1-149 |
+| Normal mirror | | 76-74 |
+| Hard beats Normal, both ways round | 90.0% (87-93) | 91.7% (89-95) |
+| Normal beats Easy, both ways round | | 99.7% |
+
+Round 9's figure without the toggle was 93.3% (91-96); with the toggle and no commander work it was
+90.0%, and the commander brings it back to 91.7%, within noise of both. Normal beats Easy 99.7%, as before.
+`npm run campaign:fire` passes (7,713 assertions): missions never have the toggle.
+
+Tests: two new quick sections in `scripts/drive-infantry.ts` (the commander's choices, and its moves in
+the field: the research list and doctrine, Motorised infantry, the School in the plan, every role and
+stand-in, the Skyhunter rule, holding ground and the home guard, the picket in cover, clearing a
+garrison, the Rangers near and far, the Bunker kept manned with the toggle and emptied without it, and
+the braced team's target), and the deep battle section now plays a long Hard battle on a large map and
+checks Field training, the School, the new kinds and infantry dug in. 199 assertions alone. The four
+toggle-off battles still hash identically.
+
+`npm run check:deep` showed every battle of `scripts/drive-size.ts`'s "Quick is today" failing against
+its pinned hashes, and the same twelve were already failing at the tip of the sharper commander's branch.
+A battle without the toggle, stepped tick by tick beside the same battle at that tip, matches at every
+tick; the only difference is the setup's new `infantryCommand: false` (and, at the tip, round 9's
+`airCommand: false`), which the hash's list of toggles that change nothing when off had not been told
+about. Both are now on that list, and all 15 battles of that section match their pinned hashes again.
+Everything else in `check:deep` passed: Fireline's full suite 479,439 assertions with those 12 the only
+failures, in 101 minutes on shared cores.

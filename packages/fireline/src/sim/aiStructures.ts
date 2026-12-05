@@ -22,6 +22,8 @@ import { BUNKER_SLOTS, UNITS, hardPlay, type BuildingKind, type Difficulty, type
 import { countBuildings, paceOf, powerOf, techAllowed } from './state';
 import { isEnemy } from './sides';
 import { unitSpecOf } from './specs';
+// Round 10: Infantry Command's commander.
+import { infantryAiOn } from './aiInfantry';
 import type { Building, GameState, Unit } from './types';
 
 interface Pt {
@@ -149,7 +151,7 @@ export function structuresPlan(s: GameState, owner: Owner, diff: Difficulty, hom
   const mine = s.buildings.filter(b => b.owner === owner && b.hp > 0);
   if (strat) {
     if (underPressure(s, owner, home, foes)) mem.pressureAt = s.tick;
-    manBunkers(s, owner, home, units, mine, busy);
+    manBunkers(s, owner, home, units, mine, busy, foes);
     mine.forEach(b => {
       if (b.kind === 'decoy' && !b.disguise) {
         const n = mine.filter(d => d.kind === 'decoy' && d.disguise).length;
@@ -162,7 +164,7 @@ export function structuresPlan(s: GameState, owner: Owner, diff: Difficulty, hom
 }
 
 /** Men the Bunkers from idle infantry at home while under pressure; lets them out when it is quiet. */
-function manBunkers(s: GameState, owner: Owner, home: Pt, units: Unit[], mine: Building[], busy: Set<number>): void {
+function manBunkers(s: GameState, owner: Owner, home: Pt, units: Unit[], mine: Building[], busy: Set<number>, foes: Unit[]): void {
   const bunkers = mine.filter(b => b.kind === 'bunker');
   if (!bunkers.length) return;
   if (pressed(s, owner)) {
@@ -179,8 +181,27 @@ function manBunkers(s: GameState, owner: Owner, home: Pt, units: Unit[], mine: B
       if (idle.length && garrisonProblem(s, owner, idle, b.id) === null) doGarrison(s, owner, idle, b.id);
     }
   } else {
-    for (const b of bunkers) if (garrisonCount(b) && ungarrisonProblem(s, owner, b.id) === null) doUngarrison(s, owner, b.id);
+    // Round 10 (fireline-round10-infantry.md 3.1): with Infantry Command, a manned Bunker stays manned
+    // while an enemy army is within BUNKER_WATCH of it, not only under fire (aiInfantry.ts).
+    const watch = infantryAiOn(s);
+    for (const b of bunkers) if (garrisonCount(b) && !(watch && armyNear(s, b, foes)) && ungarrisonProblem(s, owner, b.id) === null) doUngarrison(s, owner, b.id);
   }
+}
+
+/** Tiles from a Bunker within which an enemy army keeps it manned (Infantry Command). */
+const BUNKER_WATCH = 25;
+/** Armed enemy ground units that make an army. */
+const ARMY_MIN = 3;
+
+/** True when ARMY_MIN or more armed enemy ground units are within BUNKER_WATCH of the Bunker. */
+function armyNear(s: GameState, b: Building, foes: Unit[]): boolean {
+  const c = buildingCentre(b);
+  let n = 0;
+  for (const f of foes) {
+    if (UNITS[f.kind].category === 'air' || !unitSpecOf(s, f).weapon || f.kind === 'hauler') continue;
+    if (dist(f.x, f.y, c.x, c.y) <= BUNKER_WATCH && ++n >= ARMY_MIN) return true;
+  }
+  return false;
 }
 
 /** One upgrade at a time on Normal (two on Hard), out of credits beyond the reserve. */

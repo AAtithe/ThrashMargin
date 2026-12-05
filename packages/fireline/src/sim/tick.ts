@@ -1149,6 +1149,13 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
       const found = acquire(s, u.owner, u.x, u.y, range, false, w, ctx);
       if (found && (!current || u.order.type === 'attackMove')) u.engage = found;
     }
+    // Infantry Command (round 10): a braced weapon team on attack-move whose target is out of range
+    // turns to an enemy already in range rather than walking after it, which would undo its set-up.
+    // Only the braced kinds, which exist only with the toggle.
+    if (spec.braced && current && u.engage && u.order.type === 'attackMove' && distToTarget(u.x, u.y, current) > w.range) {
+      const inRange = acquire(s, u.owner, u.x, u.y, w.range, false, w, ctx);
+      if (inRange) u.engage = inRange;
+    }
   }
 
   let firing = false;

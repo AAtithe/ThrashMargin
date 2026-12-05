@@ -44,6 +44,8 @@ import { apparentKind, apparentSpecOf, strategicOn } from './structures';
 // Round 9: the fortified-road test side keeps Hard's earlier plan (aiScale.ts sharpPlan).
 import { roadSide } from './aiOpening';
 // round7:structures end.
+// Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
+import { infantryAiOn, researchList, skyhunterWanted } from './aiInfantry';
 
 /**
  * The computer commander's air power, anti-air and research (fireline-round4-design.md, workstream
@@ -366,9 +368,12 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
 
   // 1. Anti-air, in proportion to what the opponent flies.
   // High tiers: a Stratos cannot be fought, so it buys no anti-air.
-  const foeAir = foes.filter(u => isAir(u) && !UNITS[u.kind].untouchable).length;
+  const foeAirUnits = foes.filter(u => isAir(u) && !UNITS[u.kind].untouchable);
+  const foeAir = foeAirUnits.length;
   if (foeAir > 0 && !crisis) {
-    if (queued('skyhunter') < Math.min(8, Math.ceil(foeAir * t.skyhuntersPer)) && p.queues.infantry.length < queueCap(s, owner, 'infantry') && fund(s, owner, unitSpec(s, owner, 'skyhunter').cost))
+    // Round 10 (fireline-round10-infantry.md 3.1): with Infantry Command, against the value of what flies, not a head count.
+    const skyhunters = infantryAiOn(s) ? skyhunterWanted(s, owner, foeAirUnits, queued('skyhunter')) : queued('skyhunter') < Math.min(8, Math.ceil(foeAir * t.skyhuntersPer));
+    if (skyhunters && p.queues.infantry.length < queueCap(s, owner, 'infantry') && fund(s, owner, unitSpec(s, owner, 'skyhunter').cost))
       if (canQueue(s, owner, 'infantry', 'skyhunter')) doQueue(s, owner, 'infantry', 'skyhunter');
     if (queued('flaktrack') < Math.min(4, Math.ceil(foeAir * t.flaktracksPer)) && p.queues.vehicle.length < queueCap(s, owner, 'vehicle') && fund(s, owner, vehiclePrice(s, owner, 'flaktrack')))
       if (canQueue(s, owner, 'vehicle', 'flaktrack')) doQueue(s, owner, 'vehicle', 'flaktrack');
@@ -424,7 +429,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
       const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
       // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
       const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;
-      const next = fort ?? (behind ? null : eras ? eraNext(s, owner, t.research.paced) : nextResearch(s, owner, t.research.paced, true));
+      const next = fort ?? (behind ? null : eras ? eraNext(s, owner, researchList(s, owner, diff, t.research.paced)) : nextResearch(s, owner, researchList(s, owner, diff, t.research.paced), true));
       const pos = next && UPGRADE_LINE[next];
       if (next && pos && pos.mark === 3) {
         const line = pos.line;
@@ -473,7 +478,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // still wanted, so no Hard or Normal commander researched anything at Quick.
   const saving = based && (count('researchlab') < 1 || count('helipad') < 1);
   // The research next in the difficulty's order, unpaced (the paced block above has done its own).
-  const list = lines ? t.research.lines : t.research.classic;
+  // Round 10: Infantry Command's research and Motorised infantry put in (aiInfantry.ts; the list unchanged without it).
+  const list = lines ? researchList(s, owner, diff, t.research.lines) : t.research.classic;
   const next = !paced && !saving && !p.research && count('researchlab') > 0 ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
   const researchCost = next ? researchCostOf(s, next, owner) : 0;
   // Round 9: aircraft and research take turns (an aircraft first, then an upgrade for every aircraft standing), so neither
@@ -622,7 +628,7 @@ function aircraftAndResearchBefore9(s: GameState, owner: Owner, t: AirTactics, v
   // 4. Research, in the difficulty's order, once the Helipads stand and the aircraft are on their way.
   // Skipped when paced: the paced block has already done the research.
   if (!v.paced && !saving && !p.research && count('researchlab') > 0) {
-    const list = v.lines ? t.research.lines : t.research.classic;
+    const list = v.lines ? researchList(s, owner, owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty, t.research.lines) : t.research.classic;
     const next = v.eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, v.lines);
     const pos = next && v.lines ? UPGRADE_LINE[next] : undefined;
     if (next && pos && pos.mark === 3) {

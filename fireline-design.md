@@ -4046,3 +4046,15 @@ the Rangers support power. With the toggle on the Sapper waits for Field trainin
 Sea Commando for Entrenching tools. Rules in `src/sim/infantry.ts` and the hooks in `tick.ts`; every
 number and decision, and the tests (`scripts/drive-infantry.ts`), are in the build log of
 `fireline-round10-infantry.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-05: Infantry Command's commander (round 10, section 3)
+
+With Infantry Command on, the computer researches the line (Field training first, Entrenching tools
+before the Tech Centre's second upgrade, then Assault doctrine or Hold the line by plan), builds the
+Infantry School, picks infantry by role against what the enemy fields, posts infantry forward between
+waves where it digs in, sends Shock Troopers and Mortar Teams at manned Bunkers, and drops the Rangers.
+Skyhunters are bought against the value of the enemy's aircraft, Motorised infantry joins the research
+of an infantry-heavy army, and a manned Bunker stays manned while an enemy army is near. All of it is in
+`src/sim/aiInfantry.ts` behind the toggle, so battles without it replay as before. Hard still beats
+Normal (91.7%) and Normal beats Easy (99.7%) with the toggle on; numbers and decisions are in the build
+log of `fireline-round10-infantry.md`.

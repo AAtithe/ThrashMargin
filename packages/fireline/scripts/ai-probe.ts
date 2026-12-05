@@ -23,6 +23,11 @@ import { adaptSiegeHold, adaptiveOn } from '../src/sim/aiAdapt';
 import { buildingCentre, dist } from '../src/sim/grid';
 
 const args = process.argv.slice(2);
+// Round 10: `--infantry` runs the infantry probe instead (scripts/ai-probe-infantry.ts).
+if (args.includes('--infantry')) {
+  require('./ai-probe-infantry');
+  process.exit(0);
+}
 const arg = (n: string, d: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 const PACE = arg('--pace', 'quick');
 const SEEDS = Number(arg('--seeds', '4'));
