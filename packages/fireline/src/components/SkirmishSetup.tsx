@@ -223,6 +223,8 @@ export function readStoredSetup(): SkirmishSetup {
       // round7:adaptive begin. On unless the player turned it off.
       adaptive: r.adaptive !== false,
       // round7:adaptive end.
+      // Round 9: the sharper commander. No lobby field; on for every new skirmish.
+      sharpCommander: true,
       // Commander characters and battlefield events (2026-11-28): on unless the player turned them off.
       characters: r.characters !== false,
       events: r.events !== false,
@@ -230,6 +232,10 @@ export function readStoredSetup(): SkirmishSetup {
       highTiers: r.highTiers !== false,
       // Air Command (round 9): on unless the player turned it off.
       airCommand: r.airCommand !== false,
+      // Infantry Command (round 10): on unless the player turned it off.
+      infantryCommand: r.infantryCommand !== false,
+      // Armour Command (round 11): on unless the player turned it off.
+      armourCommand: r.armourCommand !== false,
       // The era tree (2026-11-29): the player's choice when stored, else its pace card's (on at Long and Epic).
       eras: typeof r.eras === 'boolean' ? r.eras : GAME_PACES[GAME_PACE_ORDER.includes(r.pace as GamePace) ? (r.pace as GamePace) : LOBBY_DEFAULT_PACE].preset.eras,
       production: r.industry === true && r.supply === true && r.territory === true && r.production === true,

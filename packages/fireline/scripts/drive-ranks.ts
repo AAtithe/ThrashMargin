@@ -14,24 +14,26 @@ const battle = (setup: Partial<SkirmishSetup>, difficulty: Difficulty = 'normal'
   createInitialState(seed, seed, { seed, difficulty, createdAt: 0, autopilot: true, setup });
 
 function rules(ok: Ok): void {
-  ok(RANK_IDS.length === 8 && RANK_IDS.every((r, i) => r === i + 1), 'eight ranks, 1 to 8');
+  // Round 9 (fireline-round9-air.md 3.4): a ninth, Brutal, its own commander (scripts/drive-brutal.ts).
+  ok(RANK_IDS.length === 9 && RANK_IDS.every((r, i) => r === i + 1), 'nine ranks, 1 to 9');
   for (const d of ['easy', 'normal', 'hard'] as Difficulty[]) {
     const r = RANKS[RANK_OF[d]];
     ok(r.play === d && r.income === DIFFICULTIES[d].income && r.startCredits === 1 && r.buildRate === 1 && r.attackMul === 1, `rank ${RANK_OF[d]} (${r.name}) is ${d} exactly`);
   }
+  // Round 9: Brutal (9) rises on every count too, above Marshal.
   for (let i = 1; i < RANK_IDS.length; i++) {
     const a = RANKS[RANK_IDS[i - 1]];
     const b = RANKS[RANK_IDS[i]];
     const first = (x: typeof a) => DIFFICULTIES[x.play].firstAttack * x.attackMul;
     const every = (x: typeof a) => DIFFICULTIES[x.play].attackInterval * x.attackMul;
     ok(b.income >= a.income && b.startCredits >= a.startCredits && b.buildRate >= a.buildRate && first(b) <= first(a) && every(b) <= every(a), `${b.name} is no easier than ${a.name} on any count`);
-    const order = ['easy', 'normal', 'hard'];
+    const order = ['easy', 'normal', 'hard', 'brutal'];
     ok(order.indexOf(b.play) >= order.indexOf(a.play), `${b.name} plays no weaker a commander than ${a.name}`);
   }
   ok(RANK_IDS.every(r => !/—/.test(RANKS[r].blurb) && RANKS[r].blurb.length > 20), 'every rank has a blurb, without an em dash');
   ok(DEFAULT_SETUP.rank === null && LEGACY_SETUP.rank === null, 'the presets state the rank (null: the difficulty alone)');
-  ok(normaliseSetup({ rank: 7 }).rank === 7, 'a rank is kept');
-  ok(normaliseSetup({ rank: 9 as never }).rank === null && normaliseSetup({ rank: 'x' as never }).rank === null && normaliseSetup({}).rank === null, 'a junk or absent rank reads as none');
+  ok(normaliseSetup({ rank: 7 }).rank === 7 && normaliseSetup({ rank: 9 }).rank === 9, 'a rank is kept, Brutal included');
+  ok(normaliseSetup({ rank: 10 as never }).rank === null && normaliseSetup({ rank: 'x' as never }).rank === null && normaliseSetup({}).rank === null, 'a junk or absent rank reads as none');
   ok(rankTiming(DIFFICULTIES.normal, null) === DIFFICULTIES.normal && rankTiming(DIFFICULTIES.normal, 4) === DIFFICULTIES.normal, 'no rank, or a rank at the base timing: the very same spec');
 }
 

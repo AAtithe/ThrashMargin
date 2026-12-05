@@ -95,11 +95,15 @@ const strip = (k: string, v: unknown) =>
             ((k === 'structureUpgrades' || k === 'strategicBuildings') && v === false) ||
             // round7:adaptive: the adaptive commander off is the earlier battle exactly.
             (k === 'adaptive' && v === false) ||
+            // Round 9: the sharper commander off is the earlier battle exactly.
+            (k === 'sharpCommander' && v === false) ||
             // Commander characters and battlefield events (2026-11-28): off is the earlier battle exactly.
             ((k === 'characters' || k === 'events') && v === false) ||
             // High tiers (2026-11-28): off is the earlier battle exactly.
             (k === 'highTiers' && v === false) ||
             (k === 'eras' && v === false) ||
+            // Air Command (round 9), Infantry Command (round 10) and Armour Command (round 11): off is the earlier battle exactly.
+            ((k === 'airCommand' || k === 'infantryCommand' || k === 'armourCommand') && v === false) ||
             // Victory (2026-11-27): conquest is the earlier battle exactly.
             (k === 'victory' && v === 'conquest') ||
             // Army upkeep (2026-11-27): off is the earlier battle exactly.
@@ -171,12 +175,15 @@ const AI_PACED: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining', 'plating', 'refining2', 'plating2'],
   normal: ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2', 'plating', 'plating2', 'reactive', 'calibration', 'autoloaders', 'airframes'],
   hard: ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2', 'calibration', 'autoloaders', 'heat', 'plating', 'plating2', 'composite', 'airframes'],
+  // Round 9: Brutal's are Hard's.
+  brutal: ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2', 'calibration', 'autoloaders', 'heat', 'plating', 'plating2', 'composite', 'airframes'],
 };
 /** Round 5's classic lists (unchanged). */
 const AI_CLASSIC: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining'],
   normal: ['refining', 'plating', 'calibration', 'airframes', 'engines'],
   hard: ['refining', 'calibration', 'plating', 'engines', 'airframes'],
+  brutal: ['refining', 'calibration', 'plating', 'engines', 'airframes'],
 };
 
 /** True when `got` is `list` in order with some items left out. */
@@ -200,14 +207,14 @@ function rulesAndPresets(ok: Ok): void {
   const keys = Object.keys(normaliseSetup({}));
   // The armies' round 6 (fireline-round6-design.md, section 10) puts its four fields after the pace,
   // and industry (2026-11-21) follows them.
-  ok(JSON.stringify(keys.slice(keys.indexOf('pace'))) === JSON.stringify(['pace', 'factions', 'heroes', 'generals', 'generalPicks', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'structureUpgrades', 'strategicBuildings', 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand']), "pace is the last field of a normalised setup before round 6's four, the economy's six and round 7's");
+  ok(JSON.stringify(keys.slice(keys.indexOf('pace'))) === JSON.stringify(['pace', 'factions', 'heroes', 'generals', 'generalPicks', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'structureUpgrades', 'strategicBuildings', 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand', 'infantryCommand', 'armourCommand', 'sharpCommander']), "pace is the last field of a normalised setup before round 6's four, the economy's six and round 7's");
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
     const pk = Object.keys(preset);
     ok(JSON.stringify(pk) === JSON.stringify(keys), `${name} states every setup field, in order, pace last`);
     for (const k of keys) ok((preset as unknown as Record<string, unknown>)[k] !== undefined, `${name}.${k} is stated`);
   }
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false }), 'an empty setup normalises to the default, Quick included, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, sharpCommander: false }), 'an empty setup normalises to the default, Quick included, bar the structure toggles, characters and events');
   ok(normaliseSetup({ pace: 'junk' as never }).pace === DEFAULT_SETUP.pace, 'a junk pace takes the base\'s');
   ok(normaliseSetup({ pace: 'junk' as never }, { ...LEGACY_SETUP, pace: 'epic' }).pace === 'epic', 'a junk pace takes the base\'s, whatever the base says');
   ok(normaliseSetup({ pace: 7 as never }).pace === 'quick' && normaliseSetup({ pace: null as never }).pace === 'quick', 'a pace that is not a string reads Quick');
@@ -532,13 +539,11 @@ function researchScaling(ok: Ok): void {
     oq.ai[1].researchFor = 700;
     const mq = migrateState(oq);
     ok(mq?.players[0].research?.progress === 900, `Quick: progress 900 stays 900 (${mq?.players[0].research?.progress})`);
-    // Round 9 (aiAir.ts saveResearch): Normal and Hard save for unpaced research in any skirmish, so a
-    // skirmish save keeps the target whatever the pace.
-    ok(mq?.ai[1].researchFor === 700, 'Quick: a researchFor in the save is kept (a skirmish, round 9)');
+    ok(!!mq && !('researchFor' in mq.ai[1]), 'Quick: a researchFor in the save is dropped (not a paced battle)');
     const oc = JSON.parse(JSON.stringify(lab('size-scale-c2', 'classic', 'long')));
     oc.ai[1].researchFor = 700;
     const mc = migrateState(oc);
-    ok(mc?.ai[1].researchFor === 700, 'Long classic: a researchFor in the save is kept (a skirmish, round 9)');
+    ok(!!mc && !('researchFor' in mc.ai[1]), 'Long classic: a researchFor in the save is dropped');
     for (const bad of [0, -5, 'x', null, Number.NaN]) {
       const ob = JSON.parse(JSON.stringify(t));
       ob.ai[1].researchFor = bad;

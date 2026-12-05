@@ -25,7 +25,7 @@
 import { canQueue, doMove, doQueue } from './commands';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityProblem, doAbility } from './mission';
-import { BUILDINGS, HERO_ACADEMY, SITE_CAPTURE_RANGE, SITES, UNITS, type Difficulty, type HeroKind, type Owner } from './rules';
+import { BUILDINGS, HERO_ACADEMY, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
 import { isAlly, isEnemy } from './sides';
 import { siteDist } from './sites';
 import { buildingSpecOf, unitSpecOf } from './specs';
@@ -37,7 +37,7 @@ type Pt = { x: number; y: number };
 type Errand = NonNullable<AiMemory['heroErrands']>[number];
 
 /** The share of its credits the computer puts toward the next hero (or the Academy) each decision. */
-const SAVE_SHARE: Record<Difficulty, number> = { easy: 0.15, normal: 0.25, hard: 0.35 };
+const SAVE_SHARE: Record<Difficulty, number> = { easy: 0.15, normal: 0.25, hard: 0.35, brutal: 0.35 };
 /** The order heroes are recruited in. */
 const RECRUIT_ORDER: HeroKind[] = ['engineer', 'ace', 'commando', 'spy'];
 /** An errand given up after this long, and its target left alone for as long again. */
@@ -68,7 +68,7 @@ export function heroKeptBack(s: GameState, u: Unit): boolean {
  * (fireline-improvements.md). Normal and Easy battles run long enough, and keep the hold.
  */
 export function heroesNeedTechCentre(s: GameState, diff: Difficulty): boolean {
-  return diff === 'hard' && heroesInPlay(s);
+  return hardPlay(diff) && heroesInPlay(s);
 }
 
 export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[], units: Unit[], foes: Unit[]): void {
@@ -89,7 +89,7 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
 
   // The wave on the attack, if one is out: its middle, where the heroes go with it. Hard only:
   // Normal and Easy battles run long enough for heroes kept at home to act, and play as before.
-  const front = diff === 'hard' ? waveFront(s, mem, alive) : null;
+  const front = hardPlay(diff) ? waveFront(s, mem, alive) : null;
   const nearFront = (p: Pt) => !!front && dist(p.x, p.y, front.x, front.y) < WAVE_REACH;
   const follow = (u: Unit) => {
     if (!front) return;

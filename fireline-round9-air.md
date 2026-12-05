@@ -238,3 +238,239 @@ Results on this branch: `scripts/drive-aircommand.ts` alone 150 assertions, 0 fa
 (its `node_modules` is not installed on this machine), so the full command was run step by step for
 Fireline, the shared copies and the API entry points. Not run: `check:deep`, `drive:fire`'s full sweep,
 `ladder:fire`, `sweep:fire` and the tours; this work changes no AI, balance or tour.
+
+### 2026-12-05: Section 3.1 and 3.2 built (a harder commander)
+
+Sections 3.1 and 3.2 are built in the computer's own files (`ai.ts`, `aiAir.ts`, `aiScale.ts`,
+`aiStrength.ts`, `aiTiers.ts`). Section 3.3 is not built. Everything here, the bug fixes included, is
+behind a setup toggle, `setup.sharpCommander`, read through `sharpOn(s)` (`aiScale.ts`), on the pattern
+of round 7's adaptive commander: on in `DEFAULT_SETUP` and the lobby (no lobby field), off in
+`LEGACY_SETUP` and in the Grand War presets (which were balanced before it, like characters and events),
+and absent or junk reads as off, so every older setup and save plays exactly as before. It is never on in
+a campaign mission or a War for the Planet battle. Off is the earlier battle byte for byte: the 15 battles
+`drive-size` pins against the build before round 6 match, and five `DEFAULT_SETUP` battles with the toggle
+off (Hard, Normal and Easy, a large map, Standard pace, three sides) hash identically to the tree before
+this work. Without the toggle `airPlan` runs its old steps 3 and 4 verbatim (`aircraftAndResearchBefore9`).
+Small edits outside the commander's files: the setup field (`rules.ts`, `normaliseSetup` in `state.ts`,
+the lobby's default in `SkirmishSetup.tsx`), four optional counters on `AiMemory` (`types.ts`), and
+`migrateState` keeping `researchFor` with the toggle on. `ladder:fire` takes `--sharp on|off` (on by
+default; off is the commander before round 9).
+
+Bug fixes (3.1), every difficulty, with the toggle:
+
+- Armed aircraft count in `armyValue` (`aiStrength.ts`). They were left out, so a side's Gunships and
+  Bombers were worth nothing to its own sense of strength and the enemy's were invisible to it.
+- Research no longer waits for the last planned Helipad. `saving` now means only that the Research Lab
+  or the first Helipad is still missing. Research and aircraft take turns (the next upgrade comes first
+  while there are fewer upgrades than aircraft), and Normal and Hard save for it through
+  `mem.researchFor`, the paced commander's saving target, which now also holds back the commander's
+  other spending. `migrateState` keeps `researchFor` with the toggle on for the same reason (it dropped
+  it outside paced battles, and a save then failed to migrate to itself). In a paced battle
+  `researchFor` stays paced research's own target: the commander never saves for an aircraft there.
+- The Research Lab and Helipads join the commander's own structure plan (`airStructures`, read by
+  `nextStructure` just ahead of the turrets) under the same gates as `airPlan`, instead of waiting for
+  an empty building queue that the structure step kept full.
+- The airlift picked any idle unit that can ride something (`canRide` without the carrier), so a
+  commander with tanks idle nearest the pad chose them, none could board a Troop Carrier, and no airlift
+  flew. It now asks `canRide` with the carrier.
+- A high-tier aircraft wanted with every Helipad place taken gets a Helipad more, up to six
+  (`aiTiers.ts`), as an Interceptor does. Once research stopped holding the ordinary aircraft back,
+  they filled the pads and no Stratos or Strike Drone found room (`drive-hightiers` caught it).
+
+Tuning (3.2), Normal and Hard; Easy is unchanged:
+
+- Waves. With a full reserve, a wave goes once half the attack interval has passed (`earlyWave`), not
+  only when the clock is due. During an attack, recruits stream to the wave's centre in groups of five
+  (Normal) or four (Hard) instead of waiting for the next timer. A threat near the yard holds a wave
+  only when the enemy ground force there is worth at least 700 (Normal) or 1200 (Hard) credits, inside
+  18 tiles rather than 15, so a lone scout no longer cancels a wave. Hard's holds (`holdWave`, brace,
+  the siege hold) last half as long.
+- Air. Each kind has its own strike timer (Gunships 900 ticks on Normal and 150 on Hard, Bombers 1500
+  and 700) instead of the shared one. Gunships fly with the attacking wave (an attack-move kept on its
+  centre while it has rockets) and answer an attack on the base (an armed enemy within 15 tiles of the
+  yard, or a structure hit in the last six seconds); a single ready Gunship joins an attack already in
+  progress rather than waiting for a full group, which before left a full Gunship on its pad in about a
+  third of samples. Hard's Bombers add the worth of what they hit (War Factory and Refinery 2.5,
+  Barracks, Power Plant and Tech Centre 1.5, Helipad 1), and a parked Interceptor escorts them.
+- Hard's base. About a third of the planned turrets (at least one), two more refineries, up to six
+  haulers, one rocket turret instead of two, three walls instead of five, and the second War Factory
+  kept busier (its credit reserve 400 instead of 1000). Variants measured against Normal at 150 seeds,
+  Hard on seat 0: gunship groups of three, 77%; earlier waves with streams of three, 77%; turrets at
+  0.35, 84%; that plus no walls or rocket turrets, 85%; turrets at 0.35 with two more refineries and six
+  haulers, 87% (adopted). The fortified-road side (`aiOpening.ts`, a scripted turtle used only by the
+  harness) keeps Hard's earlier defences, since its own turrets stand on its road.
+
+Measurements were taken before the merge with Air Command (so with Air Command absent). Probe
+(`scripts/ai-probe.ts`, `DEFAULT_SETUP`), Hard against Hard, side 1 (Hard's income bonus), before and
+after, on the same seeds. "Strikes" adds the new support sorties to hauler and bomber strikes; the probe now reads both
+from the commander's own counters.
+
+| | Quick, standard map (8) | Quick, large map (4) | Long, large map (3) |
+|---|---|---|---|
+| Upgrades researched | 0.0 / 0.2 | 0.4 / 1.4 | 7.2 / 5.5 |
+| Aircraft alive (avg) | 1.07 / 0.63 | 2.89 / 2.27 | 2.47 / 2.33 |
+| Aircraft parked | 75% / 45% | 72% / 56% | 77% / 49% |
+| Strikes per battle | 3.8 / 7.1 (2.3 + 4.8) | 12.0 / 12.8 (6.0 + 6.8) | 5.0 / 11.0 (9.3 + 1.7) |
+| Strikes per minute | 0.15 / 0.41 | 0.31 / 0.58 | 0.26 / 0.59 |
+| Not in a wave, near home | 50% / 34% | 46% / 29% | 69% / 64% |
+| Defensive structures | 5.6 / 1.2 | 13.1 / 4.1 | 11.7 / 5.0 |
+| Refineries | 2.1 / 3.0 | 4.5 / 5.0 | 3.8 / 4.6 |
+| Battle length (min) | 25.8 / 17.4 | 39.2 / 22.1 | 19.5 / 18.7 |
+
+Hard (seat 1) against Normal, Quick, 8 seeds: upgrades 0.1 / 0.2, parked 79% / 54%, strikes 4.3 / 6.2,
+not in a wave near home 50% / 42%, battles 28.4 / 19.8 minutes. Normal mirror, Quick: upgrades 0.2 and
+0.0 / 0.5 and 0.1, parked 82% and 87% / 80% and 77%, strikes 2.3 and 1.0 / 6.2 and 4.2. Hard on seat 0
+against Normal at equal income, Quick, 12 seeds: 5 wins, 4 losses, 3 unfinished before; 8, 3 and 1
+after.
+
+Ladder (`ladder:fire --map random`, 150 seeds per match, before / after):
+
+| Seat 0 against seat 1 | Before | After |
+|---|---|---|
+| Hard against Normal | 67-83 | 130-19 (1 unfinished) |
+| Normal against Hard | 19-130 (1 unfinished) | 0-150 |
+| Normal against Easy | 150-0 | 150-0 |
+| Easy against Normal | 3-147 | 0-149 (1 unfinished) |
+| Normal mirror | 59-90 (1 unfinished) | 68-82 |
+| Hard beats Normal, both ways round | 65.7% (60-71) | 93.3% (91-96) |
+| Normal beats Easy, both ways round | 99.0% | 99.7% |
+| Unfinished | 2 | 2 |
+
+At Standard pace (`--pace standard`, 150 seeds per match, before / after): Hard on seat 0 against
+Normal 90-60 / 136-13 (1 unfinished), Normal on seat 0 against Hard 1-148 (1 unfinished) / 0-150.
+Hard beats Normal 79.3% / 95.3% both ways round; Normal beats Easy 100% / 100%. Hard's depth (Mk II
+reached) 79% / 83%.
+
+Against the targets: Hard beats Normal well past 80% at both paces, Normal still beats Easy every
+time, and unfinished battles did not rise. Upgrades at Quick are above zero for Normal and Hard but
+small, because the battles are now short (17 to 20 minutes between Hard sides at Quick): research
+still lands only once the Lab and a pad stand and the army is ready. Aircraft parked fell below 50%
+in the Hard mirror at Quick and on the long large map, but stayed at 54% against Normal and 56% on the
+quick large map, partly because Interceptors wait on their pads by design until enemy aircraft come.
+Strikes per battle more than doubled on the long large map and nearly doubled on the quick standard
+map; on the quick large map the count per battle rose only from 12.0 to 12.8 because the battle is
+little more than half as long, and per minute it nearly doubled. The share of the army out of any wave
+near home fell by 15 to 17 points at Quick but only 5 on the long large map, where upgrades also fell
+(7.2 to 5.5); that column is three seeds and the weakest result here.
+
+Campaign. `campaign-sweep` (every scripted plan at Easy, Normal and Hard; 279 battles) gives the same
+wins as the untouched tree in every cell, as it must with the tuning gated off in missions;
+`campaign-check` 7,713 assertions, 0 failed.
+
+Tests. `scripts/drive-commander9.ts` (inside `npm run drive`, 22 assertions, about half a minute): the
+toggle's defaults, migration and junk, never in a mission; off writing none of the new memory in twenty
+minutes of Hard against Hard; the airlift choosing infantry only and loading a Troop Carrier with tanks
+idle nearer the pad; and with it on, Hard and Normal battles at Quick finishing with research and with
+strikes and sorties flown, exact replay, and a save at minute ten loading as the same battle and playing
+on exactly. `drive-size` and `drive-planet-battle` strip the toggle's off value from their pinned hashes,
+and the setup key-order and empty-setup checks list it after `airCommand`. `drive-fortification`'s Long battle states the toggle off (Hard
+won before Normal ever shelled its line); every other check builds its setup without the toggle, so it
+plays the commander it was written for. Not covered by a check: the tier plan's extra Helipad (`drive-hightiers`
+runs without the toggle).
+
+Checks after merging with Air Command: `npm run check` passes (Fireline's drive 351,236 assertions, the
+campaign 7,713, War for the Planet 33,564, every other suite clean). `npm run check:deep`: the 12 pinned
+battles before round 6 that carry a setup fail in `drive-size`, with the same hashes on the Air Command
+tree before this work was merged (7e240c1), so they are Air Command's to re-pin, not this toggle's; with
+the toggle off this tree plays those battles byte for byte as that tree does, and the three battles
+without a setup match.
+
+### 2026-12-05: Section 3.4 built (Brutal)
+
+Brutal is a fifth difficulty, `brutal`, above Hard. In a skirmish it is level 9 of the lobby's enemy
+commander picker (rank 9, `play: 'brutal'`, carrying exactly Brutal's advantages); in Grand War it is the
+fourth card of the rival commanders' picker, whose blurb lists the same advantages. Choosing it in the
+skirmish lobby shows, under the picker, "Brutal's advantages, all of them: income ×2; production and
+research in three quarters of the time; double the starting credits; knows where your base is from the
+start." There are no others. The numbers live once, in `BRUTAL` and `BRUTAL_ADVANTAGES` (rules.ts).
+
+The advantages are larger than the plan's (income ×1.6, 0.8 of the time, +50% credits). With the plan's
+numbers Brutal already beat Hard 300 of 300, but it was not the hardest setting: against a Hard
+opponent on the base-income seat, Marshal (level 8: Hard's play, income ×1.8, double credits, builds 30%
+faster, attacks sooner) won in a median 6.0 minutes and Brutal in 6.9, and Brutal from side 0 against
+Marshal on side 1 won only 50 of 150. A ninth level easier to face than the eighth would defeat the
+purpose, so the advantages were raised until Brutal outdoes Marshal on every count: now it wins that
+same match 140 of 150 (93%), and crushes Hard in a median 5.1 to 5.2 minutes. `drive-ranks.ts` holds
+all nine levels to the rising order again.
+
+Where it is not. The campaign has its own type now, `CampaignLevel` (Easy, Normal, Hard), so Brutal
+cannot be a campaign level: a campaign save naming it reads as Normal, `scaleMission` returns the mission
+as written, and a mission spec naming it plays Normal. War for the Planet is not offered it either (its
+setup page filters it out, the server reads only Easy, Normal and Hard for a war, and a planet save
+already refused anything else); its three Difficulty tables carry Hard's numbers in the Brutal row only
+so the types close. A skirmish save from before Brutal reads exactly as before, and an unknown difficulty
+still reads as Normal.
+
+The advantages. `brutalSide(s, owner)` (state.ts) is true for a computer side of a battle at Brutal, and
+for side 0 only when the harness's autopilot plays it at Brutal (the ladder); never a mission or a planet
+battle, and never a side 0 the player commands. Such a side's refineries pay 2 (`sideIncome`), it builds
+at 4/3 (`rankBuildRate`, three quarters of the time), its research runs at 4/3 (`researchStep`), and it
+starts with double the credits (`brutalCredits`, rounded to the hundred as a level's are). The base knowledge needs no
+new rule: every commander already reads the whole map (a stated rule of the game, said on every lobby
+card), and Brutal's commander aims at the player's Command Yard from its first decision; the harness checks
+that at tick 0.
+
+The commander. Brutal plays the sharper commander whatever the setup says (Grand War's presets leave it
+off), decides every tick (`period: 1`), and takes everything Hard's play has: every check that gave Hard
+something more now reads `hardPlay` (Hard or Brutal). Its own rows in every table cut holds and patience
+further (patience 0.25, threat worth 1800, line reserve 200, stream 3), retreat and repair sooner (units
+under 40%, vehicles to the Repair Bay under 60%, structures repaired under 80%), raid sooner and fly
+harder (three Helipads, gun strikes every 120 ticks, bomb strikes every 500). Beyond the tables, all of it
+Brutal's alone:
+
+- Waves sized against the defender: the price of the target team's army and its armed structures. A
+  reserve worth 1.4 times that goes at once, clock or no clock (from half way to the first attack); one
+  worth under 0.9 of it waits, within its patience, for more.
+- Focus fire: each wave member fires on the weakest enemy unit already in its reach (least health for
+  the damage its weapon does to it), so damage kills rather than spreads; never a chase.
+- On a map larger than standard, a wave of ten or more comes in two prongs, the second half by a point
+  ten tiles to one side of the target.
+- Research is never paused while behind.
+- With Air Command on: the Air Command line first in its research (Jet engines, Radar networks, Air
+  superiority; in practice Jet engines comes as soon as a Helipad stands, so Refinery efficiency often
+  comes first), an Airfield, two to four Strike Fighters for air cover, Warhawks once the opponent fields
+  armour, a Radar Station, SAM Sites and Mobile SAMs once the opponent flies, and the Air strike on the
+  heaviest concentration of enemy units.
+
+Section 3.3 (Air Command for Normal and Hard) is not done here: the owner also asked that Easy, Normal and
+Hard be left exactly as they were, and teaching them the new content would change their battles. It is
+written so that it could be: `brutalAirCommand` (aiAir.ts) reads nothing of Brutal's but its gate.
+
+Easy, Normal and Hard are unchanged. Six computer battles (Hard against Hard with Air Command on, Hard
+against Normal with it off, Normal against Hard on a large map, Easy against Hard with no setup, the
+legacy setup with advanced tech, and level 8) hash identically, to the byte, in the tree before this work
+and after all of it.
+
+Ladder (`ladder:fire --map random`, Quick, standard maps, 150 seeds each way round, Brutal taking its
+advantages in either seat and Hard keeping the usual seat rule):
+
+| | Brutal on side 0 | Brutal on side 1 | Median minutes to win |
+|---|---|---|---|
+| Air Command off | 150 of 150 | 150 of 150 | 5.2 and 5.1 |
+| Air Command on | 150 of 150 | 150 of 150 | 5.2 and 5.1 |
+
+Brutal beats Hard 300 of 300 both ways, with Air Command on and off (the two cards come out the same
+because Quick battles at Brutal end before any of Air Command's content is built; it shows in longer
+battles, which the deep test plays). For the time to win: the Hard mirror on the same card lasts a median
+15.2 minutes. With the plan's smaller advantages the same cards read 300 of 300 as well, at 7.6 and 6.9
+minutes. The ladder takes `brutal` on either side, and `--air-command` (new) turns Air Command on; before
+this the ladder could not turn it on at all.
+
+Tests. `scripts/drive-brutal.ts` (inside `npm run drive`): a source scan finding every
+`Record<Difficulty, ...>` table in `src/` and `scripts/` and checking each has a Brutal row; the
+advantages applied exactly as listed, with and without level 9, in Grand War and in the ladder's seat,
+and to no one else (build and research speed measured over 40 ticks against Hard's, 1.25 times); the base
+known at tick 0; setups, saves (a Brutal save mid-battle migrates to itself and plays on exactly) and
+replay; and not in the campaign, a mission or War for the Planet. Two deep sections: eight whole battles
+against Hard from both seats with Air Command on and off, a Grand War at Brutal replayed, and a Brutal
+mirror on a large map that researches Jet engines, builds an Airfield and its aircraft and calls the Air
+strike. `drive-ranks.ts` now expects nine levels, rising on every count.
+
+Three things found on the way. A Brutal ladder battle crashed in the commander's rally step: a
+Barracks or War Factory sold earlier in the same decision was still in its list of standing structures,
+and `doRally` found nothing. The rally now skips a producer no longer standing; every other battle is
+unchanged, since it only ever rallied producers that stood. `drive:planet` failed 74 hash checks after the sharper commander's merge,
+because its pre-round 6 view of a setup kept the new key; both builders fixed it the same way and the
+merge took the other one's. And a battle with battlefield events on can carry a negative events seed, which
+`migrateEvents` refuses, so such a save loads with its events gone; it is outside Brutal and every
+difficulty shares it, so it is left for its own change (the Brutal save test turns events off).

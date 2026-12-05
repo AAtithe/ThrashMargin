@@ -2,6 +2,8 @@ import { doRoute, doUnroute, routeProblem, unrouteProblem } from './grandTrade';
 import { cancelSiteProblem, doCancelSite } from './construction';
 import { answerProblem, diplomacyProblem, doAnswer, doDiplomacy } from './grandDiplomacy';
 import { boardProblem, doBoard, doUnload, unloadProblem } from './transport';
+// Armour Command (round 11): laying mines.
+import { doLayMine, layMineProblem } from './armour';
 import { cancelProject, doProject, projectProblem } from './production';
 import {
   canAttack,
@@ -335,6 +337,13 @@ export function processAction(s: GameState, a: GameAction): GameState {
       return c;
     }
     // round7:structures end.
+    // Armour Command (round 11): Pioneers lay a mine where they stand.
+    case 'layMine': {
+      if (layMineProblem(s, 0, ids(a.ids)) !== null) return s;
+      const c = cloneState(s);
+      doLayMine(c, 0, ids(a.ids));
+      return c;
+    }
     default:
       return s;
   }

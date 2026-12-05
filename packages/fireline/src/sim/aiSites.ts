@@ -58,6 +58,7 @@ const SITE_TACTICS: Record<Difficulty, SiteTactics> = {
   easy: { delay: 3000, railMax: 2, railPer: 4, fortresses: 0, stealth: 0, huntInterval: 0, parties: 1, partySize: 2 },
   normal: { delay: 0, railMax: 4, railPer: 3, fortresses: 1, stealth: 1, huntInterval: 1800, parties: 2, partySize: 3 },
   hard: { delay: 0, railMax: 6, railPer: 2, fortresses: 1, stealth: 2, huntInterval: 1200, parties: 3, partySize: 3 },
+  brutal: { delay: 0, railMax: 6, railPer: 2, fortresses: 1, stealth: 2, huntInterval: 900, parties: 4, partySize: 3 },
 };
 
 /** A party that has not taken its site in this long gives up on it, and leaves it alone for SITE_RETRY_TICKS. */

@@ -33,7 +33,7 @@ const ALL_BUILDINGS = [
   'hq', 'factory', 'strikecommand', 'shipyard', 'protoworks', 'battlecommand', 'reactor', 'farm', 'refinery',
   'foundry', 'munitions', 'power', 'barracks', 'uplink', 'techcentre', 'repairbay', 'helipad', 'researchlab',
   'fieldyard', 'fortress', 'academy', 'fuelwell', 'depot', 'quarters', 'bunker', 'intelcentre', 'decoy',
-  'trainingcentre', 'turret', 'rocketturret', 'flakcannon', 'pointdefence', 'watchtower', 'supplycache', 'wall',
+  'trainingcentre', 'armourworks', 'turret', 'rocketturret', 'flakcannon', 'pointdefence', 'watchtower', 'supplycache', 'wall',
   'site:derrick', 'site:hospital', 'site:relay', 'site:town',
 ];
 

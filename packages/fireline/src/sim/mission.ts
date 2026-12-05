@@ -34,9 +34,11 @@ import {
   CRUISE_DAMAGE,
   IRON_DOME_SHOTS,
   IRON_DOME_TICKS,
+  SMOKE_TICKS,
   MISSION_STRUCTURE_POWERS,
   PARADROP,
   PARADROP_CLEARANCE,
+  SETTLED_MAX,
   type BuildingKind,
   type HeroKind,
   type Owner,
@@ -67,6 +69,9 @@ import type {
 import { newHistory } from './history';
 // Air Command (round 9): the Air strike.
 import { launchAirStrike } from './air';
+// Infantry Command (round 10): the Rangers.
+import { rangerKinds } from './infantry';
+import { upgradeNewUnit } from './research';
 // round7:review end.
 
 /**
@@ -257,7 +262,8 @@ export function createMissionState(spec: MissionSpec, ctx: MissionContext): Game
   const seedText = spec.seed.trim().slice(0, 64) || spec.id;
   const rngSeed = seedFromString(seedText);
   const map = generateMap(rngSeed);
-  const difficulty = spec.difficulty in DIFFICULTIES ? spec.difficulty : 'normal';
+  // Brutal (round 9) is never a mission's commander: a spec naming it plays Normal, as an unknown one does.
+  const difficulty = spec.difficulty in DIFFICULTIES && spec.difficulty !== 'brutal' ? spec.difficulty : 'normal';
   const d = DIFFICULTIES[difficulty];
   const perks = { ...ctx.perks };
   const powers0: Partial<Record<SupportPower, number>> = {};
@@ -482,18 +488,20 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
   if (cd === undefined) return `${POWERS[power].name} is not available`;
   if (cd > 0) return `${POWERS[power].name} is not ready`;
   if (!Number.isFinite(x) || !Number.isFinite(y) || !onMap(s, Math.floor(x), Math.floor(y))) return 'Choose a point on the map';
-  if (power === 'paradrop') {
-    // Paratroopers land on open ground the side has scouted (the computer sees the whole map), never
-    // on top of the enemy's base.
+  if (power === 'paradrop' || /* Infantry Command (round 10) */ power === 'rangers') {
+    // Paratroopers (and the Rangers) land on open ground the side has scouted (the computer sees the
+    // whole map), never on top of the enemy's base.
     const tx = Math.floor(x);
     const ty = Math.floor(y);
-    if (owner === 0 && s.explored[tileAt(s, tx, ty)] !== '1') return 'Paratroopers need ground you have scouted';
+    if (owner === 0 && s.explored[tileAt(s, tx, ty)] !== '1') return power === 'rangers' ? 'The Rangers need ground you have scouted' : 'Paratroopers need ground you have scouted';
     if (!passable(s, occupancy(s), tx, ty)) return 'Choose open ground for the drop';
     if (s.buildings.some(b => b.hp > 0 && isEnemy(s, owner, b.owner) && isStructure(b) && distToBuilding(x, y, b) <= PARADROP_CLEARANCE))
       return 'Too close to enemy structures for a drop';
   }
   // Air Command (round 9): the Air strike flies over ground the side has scouted (the computer sees the whole map).
   if (power === 'airstrike' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Air strike needs ground you have scouted';
+  // Armour Command (round 11): the Smoke screen goes down on ground the side has scouted.
+  if (power === 'smoke' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Smoke screen needs ground you have scouted';
   return null;
 }
 
@@ -781,6 +789,15 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     else if (isEnemy(s, 0, owner)) log(s, 'Enemy cruise missile inbound.', 'bad');
     return;
   }
+  if (power === 'smoke') {
+    // Armour Command (round 11): a bank of smoke; nothing inside is seen by an enemy beyond SMOKE_SEEN (armour.ts).
+    const r = POWERS.smoke.radius;
+    s.smokes = [...(s.smokes ?? []), [x, y, r, s.tick + SMOKE_TICKS, owner]];
+    s.effects.push({ id: s.nextId++, kind: 'smoke', x, y, at: s.tick, size: r });
+    if (owner === 0) say('Smoke screen laid.');
+    else if (isEnemy(s, 0, owner) && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] === '1') log(s, 'The enemy has laid smoke.', 'info');
+    return;
+  }
   if (power === 'irondome') {
     // A shield over the area: support.ts brings down what falls inside it until it is spent.
     const r = POWERS.irondome.radius;
@@ -797,6 +814,22 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     s.effects.push({ id: s.nextId++, kind: 'airstrike', x, y, x2: planes[0]?.x ?? x, y2: planes[0]?.y ?? y, at: s.tick, size: POWERS.airstrike.radius });
     if (owner === 0) say('Air strike inbound.');
     else if (isEnemy(s, 0, owner)) log(s, 'Enemy aircraft on a strike run.', 'bad');
+    return;
+  }
+  if (power === 'rangers') {
+    // Infantry Command (round 10): the Rangers land dug in (their stillness full), Field training's
+    // health and all; a kind the side has not researched drops as a Rifleman (infantry.ts).
+    const units = placeUnits(s, owner, rangerKinds(s, owner), x, y);
+    for (const u of units) {
+      upgradeNewUnit(s, u);
+      u.settled = SETTLED_MAX;
+    }
+    s.effects.push({ id: s.nextId++, kind: 'paradrop', x, y, at: s.tick, size: units.length });
+    if (owner === 0) say('The Rangers are down and dug in.');
+    else if (isEnemy(s, 0, owner)) {
+      const k = tileAt(s, Math.floor(x), Math.floor(y));
+      if (s.explored[k] === '1') log(s, 'Enemy Rangers sighted.', 'bad');
+    }
     return;
   }
   if (power === 'paradrop') {

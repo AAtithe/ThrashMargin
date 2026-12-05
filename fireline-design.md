@@ -4021,3 +4021,53 @@ and structure specs gained a generic `research` gate (Point Defence now uses it)
 the Bomber, Heavy Bomber and Interceptor wait for research too. Rules in `src/sim/aircommand.ts` and
 `air.ts`; every number and decision, and the tests (`scripts/drive-aircommand.ts`), are in the build
 log of `fireline-round9-air.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-05: Round 9, a harder commander
+
+Sections 3.1 and 3.2 of `fireline-round9-air.md` are built; the full entry, with the before and after
+tables, is in that file's build log. In short: research no longer waits for the last Helipad, the Lab and
+Helipads join the structure plan, aircraft count in the army's value, and the airlift and the high-tier
+aircraft find riders and room again (every difficulty). Normal and Hard launch a full wave early, stream
+reinforcements to it, hold for less, strike with each kind on its own timer, and fly Gunships with the
+wave and over the base; Hard builds a third of its turrets and two more refineries. All of it, the fixes
+included, is behind a setup toggle, `setup.sharpCommander` (`sharpOn` in `aiScale.ts`): on for a new
+skirmish, off for the legacy setup, old saves and the Grand War presets, and never on in a mission or a War
+for the Planet battle. With it off battles replay exactly as before. Hard beats Normal 93% at Quick (from
+66%) and 95% at Standard (from 79%); Normal beats Easy as before.
+
+### 2026-12-05: Infantry Command (round 10, section 2)
+
+A setup toggle, `setup.infantryCommand` (on for a new skirmish and Grand War, off for the legacy setup,
+old saves and every mission; advanced tech with development lines only), gives infantry cover beside
+woods, rock and ruins, digging in (Entrenching tools) and suppression from bullets and shells, and adds an
+Infantry Command research line (Field training, Entrenching tools, then Assault doctrine or Hold the
+line), the Infantry School, the Marksman, Machine Gun Team, Mortar Team, AT Team and Shock Trooper, and
+the Rangers support power. With the toggle on the Sapper waits for Field training and the Vanguard and
+Sea Commando for Entrenching tools. Rules in `src/sim/infantry.ts` and the hooks in `tick.ts`; every
+number and decision, and the tests (`scripts/drive-infantry.ts`), are in the build log of
+`fireline-round10-infantry.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-05: Infantry Command's commander (round 10, section 3)
+
+With Infantry Command on, the computer researches the line (Field training first, Entrenching tools
+before the Tech Centre's second upgrade, then Assault doctrine or Hold the line by plan), builds the
+Infantry School, picks infantry by role against what the enemy fields, posts infantry forward between
+waves where it digs in, sends Shock Troopers and Mortar Teams at manned Bunkers, and drops the Rangers.
+Skyhunters are bought against the value of the enemy's aircraft, Motorised infantry joins the research
+of an infantry-heavy army, and a manned Bunker stays manned while an enemy army is near. All of it is in
+`src/sim/aiInfantry.ts` behind the toggle, so battles without it replay as before. Hard still beats
+Normal (91.7%) and Normal beats Easy (99.7%) with the toggle on; numbers and decisions are in the build
+log of `fireline-round10-infantry.md`.
+
+### 2026-12-05: Armour Command (round 11, section 2)
+
+A setup toggle, `setup.armourCommand` (on for a new skirmish and Grand War, off for the legacy setup,
+old saves and every mission; advanced tech with development lines only), gives ground vehicles facing
+armour (front x0.85, rear x1.3 against direct fire), a hull that turns to face its target, mines, wrecks
+that a Pioneer recovers for credits, and adds an Armour Command research line (Heavy assembly, Combat
+engineering, then Breakthrough or Hull-down), the Armour Works, the Tank Destroyer, APC, Mortar Carrier
+and Pioneer, Side skirts, and the Smoke screen support power. With the toggle on the Flame Tank, Missile
+Carrier, Bastion, Stealth Tank, Railgun Tank, Rotary Cannon and Atomic Tank wait for research, and the
+heaviest come only out of an Armour Works. Rules in `src/sim/armour.ts` and the hooks in `tick.ts`; every
+number and decision, and the tests (`scripts/drive-armour.ts`), are in the build log of
+`fireline-round11-vehicles.md`. With the toggle off battles replay exactly as before.

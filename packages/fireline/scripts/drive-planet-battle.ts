@@ -95,9 +95,15 @@ const preRound6 = (s: GameState): GameState => {
   if (s.units.some(u => u.kind === 'general' || u.squad !== undefined)) throw new Error('a General or a squad member on the field');
   if (s.buildings.some(b => b.kind === HERO_ACADEMY)) throw new Error('a Command Academy on the field');
   if (!s.setup) return { ...s, players };
-  const { factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, ...setup } = s.setup;
+  const { factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...setup } = s.setup;
   // Air Command (round 9): never in a planet battle; off is the earlier battle exactly.
   if (airCommand !== undefined && airCommand !== false) throw new Error('setup Air Command on');
+  // Infantry Command (round 10): likewise.
+  if (infantryCommand !== undefined && infantryCommand !== false) throw new Error('setup Infantry Command on');
+  // Armour Command (round 11): likewise.
+  if (armourCommand !== undefined && armourCommand !== false) throw new Error('setup Armour Command on');
+  // Round 9's sharper commander: off in these setups (absent reads as off), so the earlier battle exactly.
+  if (sharpCommander !== undefined && sharpCommander !== false) throw new Error('setup sharper commander on');
   if (territory !== undefined && territory !== false) throw new Error('setup territory on');
   // Round 7's options: a war on battle rules 3 turns them on in its planet battles, so they are checked
   // off only outside a planet battle (an older war's planet battles are held to their recorded hashes).

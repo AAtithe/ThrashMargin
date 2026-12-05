@@ -4,7 +4,7 @@
  * the upgrade or module, not by what the data says. Imported by drive.ts, so its assertions count
  * in the main totals.
  */
-import { ERA_TECHS } from '../src/sim/rules';
+import { ARMOUR_COMMAND_KINDS, ERA_TECHS } from '../src/sim/rules';
 import { MISSIONS } from '../src/campaign/missions';
 import { ACT_TWO } from '../src/campaign/act2';
 import { processAction } from '../src/sim/actions';
@@ -185,14 +185,14 @@ function rulesAndPresets(ok: Ok): void {
   // The armies' round 6 (fireline-round6-design.md, section 10) puts its four fields after the pace.
   ok(keys.indexOf('pace') === keys.indexOf('research') + 1, 'research comes just before pace');
   // round7:adaptive begin. Round 7's adaptive comes after round 6's four.
-  ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
+  ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand', 'infantryCommand', 'armourCommand', 'sharpCommander']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
   // round7:adaptive end.
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
     ok(JSON.stringify(Object.keys(preset)) === JSON.stringify(keys), `${name} states every setup field, research included`);
     for (const k of keys) ok((preset as unknown as Record<string, unknown>)[k] !== undefined, `${name}.${k} is stated`);
   }
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false }), 'an empty setup normalises to the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, sharpCommander: false }), 'an empty setup normalises to the default, bar the structure toggles, characters and events');
   ok(normaliseSetup({ research: 'junk' as never }).research === DEFAULT_SETUP.research, 'junk research takes the default\'s value');
   ok(normaliseSetup({ research: 'junk' as never }, LEGACY_SETUP).research === LEGACY_SETUP.research, 'junk research takes the legacy base\'s value');
   ok(normaliseSetup({ tech: 'standard', research: 'lines' }).research === 'classic', 'standard tech is always classic');
@@ -219,7 +219,9 @@ function rulesAndPresets(ok: Ok): void {
   // round7:fortification: the Fortification line's four (drive-fortification.ts) on top of round 5's twenty-one.
   // The era tree (2026-11-29): its 26 techs (drive-eras.ts) on top.
   // Air Command (round 9): its line's four (drive-aircommand.ts) on top of those.
-  ok(ALL_UPGRADES.length === 29 + Object.keys(ERA_TECHS).length && Object.keys(ERA_TECHS).length === 26, `twenty-nine upgrades and the era tree's twenty-six (${ALL_UPGRADES.length})`);
+  // Infantry Command (round 10): its line's four (drive-infantry.ts) on top of those.
+  // Armour Command (round 11): its line's four (drive-armour.ts) on top of those.
+  ok(ALL_UPGRADES.length === 37 + Object.keys(ERA_TECHS).length && Object.keys(ERA_TECHS).length === 26, `thirty-seven upgrades and the era tree's twenty-six (${ALL_UPGRADES.length})`);
   // Countermeasures (the air war, merged 2026-11-11) is classic only and belongs to no line:
   // Armoured cockpits, the air line's Mk III, is its lines counterpart.
   ok(!seen.has('countermeasures') && !UPGRADE_LINE.countermeasures && isClassicUpgrade('countermeasures'), 'countermeasures: classic only, in no line');
@@ -262,7 +264,8 @@ function rulesAndPresets(ok: Ok): void {
   for (const [id, [cost, ticks]] of Object.entries(TABLE)) ok(UPGRADES[id as UpgradeId].cost === cost && UPGRADES[id as UpgradeId].ticks === ticks, `${id}: costs ${cost} and takes ${ticks} ticks`);
 
   // Modules.
-  ok(MODULE_ORDER.length === 5 && new Set(MODULE_ORDER).size === 5 && MODULE_ORDER.every(m => m in MODULES), 'five modules, each listed once');
+  // Armour Command (round 11): Side skirts makes six (drive-armour.ts).
+  ok(MODULE_ORDER.length === 6 && new Set(MODULE_ORDER).size === 6 && MODULE_ORDER.every(m => m in MODULES), 'six modules, each listed once');
   for (const m of MODULE_ORDER) {
     const spec = MODULES[m];
     ok(spec.unlock in UPGRADES, `${m}: unlocked by a real upgrade (${spec.unlock})`);
@@ -272,7 +275,8 @@ function rulesAndPresets(ok: Ok): void {
   for (const k of Object.keys(MODULE_SLOTS) as UnitKind[]) ok(UNITS[k].category === 'vehicle' && !UNITS[k].hero, `${k}: takes modules, and is a vehicle`);
   for (const k of MODULE_VEHICLES) ok(!!MODULE_SLOTS[k] && VEHICLE_MENU.includes(k), `${k}: has module slots`);
   // Main's round 5 vehicles (merged 2026-11-11) take no modules: lines plays them as main defines them.
-  for (const k of VEHICLE_MENU.filter(v => !MODULE_VEHICLES.includes(v))) ok(!MODULE_SLOTS[k] && MODULE_ORDER.every(m => !MODULES[m].fits.includes(k)), `${k}: no module slots and no module fits it`);
+  // Armour Command's Tank Destroyer, APC and Mortar Carrier (round 11) take theirs (drive-armour.ts).
+  for (const k of VEHICLE_MENU.filter(v => !MODULE_VEHICLES.includes(v) && !ARMOUR_COMMAND_KINDS.includes(v))) ok(!MODULE_SLOTS[k] && MODULE_ORDER.every(m => !MODULES[m].fits.includes(k)), `${k}: no module slots and no module fits it`);
   ok(!MODULE_SLOTS.ace && !MODULE_SLOTS.rifleman && !MODULE_SLOTS.gunship, 'no slots for a hero, infantry or aircraft');
   for (const k of MODULES.longbarrel.fits) {
     const w = UNITS[k].weapon!;
@@ -1024,16 +1028,26 @@ const AI_LINES: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining'],
   normal: ['refining', 'plating', 'calibration', 'airframes', 'engines', 'refining2', 'plating2', 'reactive'],
   hard: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'],
+  // Round 9: Brutal researches Hard's lists (Air Command's line first when it is on: drive-brutal.ts).
+  brutal: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'],
 };
 const AI_CLASSIC: Record<Difficulty, UpgradeId[]> = {
   easy: ['refining'],
   normal: ['refining', 'plating', 'calibration', 'airframes', 'engines', 'countermeasures'],
   hard: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'countermeasures'],
+  brutal: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'countermeasures'],
 };
 const AI_LOADOUTS: Record<Difficulty, Partial<Record<UnitKind, ModuleId[]>>> = {
   easy: {},
   normal: { tank: ['longbarrel'], hauler: ['orecage'] },
   hard: {
+    tank: ['longbarrel', 'tracks'],
+    bastion: ['longbarrel', 'tracks'],
+    flametank: ['tracks', 'smoke'],
+    buggy: ['fueltank'],
+    hauler: ['orecage'],
+  },
+  brutal: {
     tank: ['longbarrel', 'tracks'],
     bastion: ['longbarrel', 'tracks'],
     flametank: ['tracks', 'smoke'],

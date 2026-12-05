@@ -34,6 +34,7 @@ import {
   TOWN_INCOME,
   TREATY_MINUTES,
 } from '../sim/rules';
+import { AMBUSH_RANGE, ARC_FRONT, ARC_REAR, WRECK_MIN_COST } from '../sim/rules';
 import { BREACH_RADIUS, DESIGNATE_RADIUS, DISMOUNT_TICKS, MELTDOWN_RADIUS, TIER3_HIGH_AI_TICKS, TIER4_AI_TICKS, TIER5_AI_TICKS } from '../sim/rules';
 import {
   AIR_LOAD_FUEL,
@@ -127,6 +128,14 @@ import {
   STEALTH_DETECT_RANGE,
   RADAR_RANGE,
   JAM_RADIUS,
+  COVER_TAKEN,
+  DIG_TAKEN,
+  DIG_TICKS,
+  FIELD_TRAINING_HP,
+  HOLD_DIG_TAKEN,
+  HOLD_DIG_TICKS,
+  SUPPRESS_RELOAD,
+  SUPPRESS_SPEED,
   STEALTH_REVEAL_TICKS,
 } from '../sim/rules';
 
@@ -1052,6 +1061,65 @@ function SitesPanel() {
         <li>
           With it on the Bomber waits for Air frames, the Heavy Bomber for Avionics and the Interceptor for Jet engines. An Airfield
           grants the <strong>Air strike</strong>: two fighters fly in from your edge, strafe a point you have scouted once and leave.
+        </li>
+      </ul>
+      {/* Armour Command (round 11; src/sim/armour.ts, fireline-round11-vehicles.md). */}
+      <h3 style={{ margin: '0.6rem 0 0', fontSize: '0.95rem' }}>Armour Command</h3>
+      <ul style={{ ...bodySmall, margin: 0, paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="howto-armourcommand">
+        <li>
+          With <strong>Armour Command</strong> on (the customise step; advanced tech with development lines, on for a new skirmish),
+          vehicles have <strong>facing armour</strong>: bullets, shells, rockets and rail into the front do{' '}
+          {Math.round((1 - ARC_FRONT) * 100)}% less, into the rear {Math.round((ARC_REAR - 1) * 100)}% more. A vehicle in a fight turns
+          its hull to face it; one fleeing shows its back. Splash and indirect fire ignore the arcs.
+        </li>
+        <li>
+          The Research tab gains an Armour Command line. <strong>Heavy assembly</strong> opens the{' '}
+          <strong>{BUILDINGS.armourworks.name}</strong> (a second vehicle line, the only one for the Bastion, Railgun Tank, Atomic Tank
+          and Pioneer; it mends vehicles beside it), the <strong>{UNITS.tankdestroyer.name}</strong> (a fixed gun that turns to fire,
+          unseen beyond {AMBUSH_RANGE} tiles once it has waited still) and Side skirts. <strong>Combat engineering</strong> opens the{' '}
+          <strong>{UNITS.pioneer.name}</strong>, which lays anti-tank mines (Lay mine), clears enemy mines it finds and recovers wrecks
+          for credits, and with an Armour Works the <strong>Smoke screen</strong>.
+        </li>
+        <li>
+          The third mark is a choice. <strong>Breakthrough</strong>: your vehicles hit a fifth harder into sides and rears, and move
+          faster on an attack-move. <strong>Hull-down</strong>: a vehicle that has stood still takes a quarter less into its front.
+        </li>
+        <li>
+          The <strong>{UNITS.apc.name}</strong> (four infantry aboard, who bail out if it is destroyed) and the{' '}
+          <strong>{UNITS.mortar.name}</strong> are open from the start. The Flame Tank, Missile Carrier, Bastion, Stealth Tank, Railgun
+          Tank, Rotary Cannon and Atomic Tank wait for research. Vehicles costing {WRECK_MIN_COST} or more leave a wreck.
+        </li>
+      </ul>
+      {/* Infantry Command (round 10; src/sim/infantry.ts, fireline-round10-infantry.md). */}
+      <h3 style={{ margin: '0.6rem 0 0', fontSize: '0.95rem' }}>Infantry Command</h3>
+      <ul style={{ ...bodySmall, margin: 0, paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="howto-infantrycommand">
+        <li>
+          With <strong>Infantry Command</strong> on (the customise step; advanced tech with development lines, on for a new skirmish),
+          infantry beside woods, rock or ruins is in <strong>cover</strong>: it takes {Math.round((1 - COVER_TAKEN) * 100)}% less from
+          bullets, shells, rockets and rail, though not from splash, flame or bombs.
+        </li>
+        <li>
+          Bullets and shells <strong>pin infantry down</strong>. A soldier who has taken enough fire reloads {SUPPRESS_RELOAD}× slower
+          and moves at {Math.round(SUPPRESS_SPEED * 100)}% until it wears off; Machine Gun and Mortar Teams pin hardest. Shock
+          Troopers and heroes are never pinned.
+        </li>
+        <li>
+          The Research tab gains an Infantry Command line. <strong>Field training</strong> gives infantry {Math.round((FIELD_TRAINING_HP - 1) * 100)}% more
+          health and opens the <strong>{BUILDINGS.infantryschool.name}</strong>, the <strong>{UNITS.marksman.name}</strong> (a long
+          rifle, hidden while it is still and quiet) and the <strong>{UNITS.mgteam.name}</strong>. <strong>Entrenching tools</strong>{' '}
+          lets infantry that stand still for {DIG_TICKS / 10} seconds dig in and take {Math.round((1 - DIG_TAKEN) * 100)}% less from
+          everything but flame, and opens the <strong>{UNITS.atteam.name}</strong> and the <strong>{UNITS.mortarteam.name}</strong>.
+          Weapon teams fire only once they have set up.
+        </li>
+        <li>
+          The third mark is a choice. <strong>Assault doctrine</strong>: the <strong>{UNITS.shocktrooper.name}</strong>, flamethrowers
+          that are never pinned and burn the soldiers inside a Bunker, and pinning wears off twice as fast. <strong>Hold the line</strong>:
+          infantry dig in after {HOLD_DIG_TICKS / 10} seconds and take {Math.round((1 - HOLD_DIG_TAKEN) * 100)}% less, and Bunker
+          garrisons fire at full strength.
+        </li>
+        <li>
+          With it on the Sapper waits for Field training, the Vanguard and Sea Commando for Entrenching tools. The School grants the{' '}
+          <strong>Rangers</strong>: two Machine Gun Teams, two AT Teams and two Marksmen land dug in on ground you have scouted.
         </li>
       </ul>
     </Section>

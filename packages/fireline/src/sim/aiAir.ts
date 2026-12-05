@@ -38,11 +38,14 @@ import { buildingSpec, buildingSpecOf, factionOf, menuOf, unitSpec, unitSpecOf }
 import { fortificationNext, wantsPointDefence } from './aiFortification';
 import { aiChoosePath, eraNext, researchReady } from './aiEras';
 import { erasOn } from './eras';
+import { airCommandOn } from './aircommand';
 // round7:structures begin.
 import { apparentKind, apparentSpecOf, strategicOn } from './structures';
 // Round 9: the fortified-road test side keeps Hard's earlier plan (aiScale.ts sharpPlan).
 import { roadSide } from './aiOpening';
 // round7:structures end.
+// Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
+import { infantryAiOn, researchList, skyhunterWanted } from './aiInfantry';
 
 /**
  * The computer commander's air power, anti-air and research (fireline-round4-design.md, workstream
@@ -202,7 +205,78 @@ const AIR_TACTICS: Record<Difficulty, AirTactics> = {
     escort: true,
     saveResearch: true,
   },
+  // Round 9 (fireline-round9-air.md 3.4): Hard's air plan, flown harder.
+  brutal: {
+    helipads: 3,
+    gunships: 3,
+    bombers: 2,
+    research: {
+      classic: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'countermeasures'],
+      lines: ['refining', 'calibration', 'plating', 'engines', 'airframes', 'refining2', 'plating2', 'autoloaders', 'heat', 'composite', 'engines2'],
+      paced: ['refining', 'engines', 'engines2', 'fieldrepair', 'refining2', 'calibration', 'autoloaders', 'heat', 'plating', 'plating2', 'composite', 'airframes'],
+    },
+    loadouts: {
+      tank: ['longbarrel', 'tracks'],
+      bastion: ['longbarrel', 'tracks'],
+      flametank: ['tracks', 'smoke'],
+      buggy: ['fueltank'],
+      hauler: ['orecage'],
+    },
+    gunshipGroup: 2,
+    strikeInterval: 900,
+    skyhuntersPer: 2,
+    flaktracksPer: 1,
+    flakCannons: 3,
+    interceptorsPer: 0.5,
+    interceptorsMax: 3,
+    recon: true,
+    heavyBombers: 1,
+    carriers: 1,
+    airliftSize: 6,
+    gunInterval: 120,
+    bombInterval: 500,
+    support: true,
+    bombEconomy: true,
+    escort: true,
+    saveResearch: true,
+  },
 };
+
+/** Brutal's research with Air Command on: its line before anything else. */
+const BRUTAL_AIR_FIRST: UpgradeId[] = ['jetengines', 'radar', 'airsuperiority'];
+
+/**
+ * Brutal (round 9, fireline-round9-air.md 3.3 and 3.4), with Air Command on: an Airfield and Strike
+ * Fighters for air cover, Warhawks against armour, and when the opponent flies a Radar Station, SAM
+ * Sites and Mobile SAMs to go with the army. Each waits for its research (unlocked) and is bought out
+ * of the commander's spending like the rest of the air plan (fund). Easy, Normal and Hard never run it.
+ */
+function brutalAirCommand(s: GameState, owner: Owner, foes: Unit[], queued: (kind: UnitKind) => number): void {
+  const p = s.players[owner];
+  const count = (k: BuildingKind) => countBuildings(s, owner, k);
+  const pending = (k: BuildingKind) => count(k) + (p.queues.building.some(q => q.kind === k) ? 1 : 0);
+  const foeAir = foes.filter(u => isAir(u) && !UNITS[u.kind].untouchable).length;
+  const foeArmour = foes.filter(u => unitSpecOf(s, u).armor === 'heavy').length;
+  // Structures, one at a time through the building queue: the Airfield first, then radar and SAMs against aircraft.
+  if (unlocked(s, owner, 'airfield') && pending('airfield') < 1) queueStructure(s, owner, 'airfield');
+  else if (foeAir > 0 && unlocked(s, owner, 'radarstation') && pending('radarstation') < 1) queueStructure(s, owner, 'radarstation');
+  else if (foeAir > 0 && unlocked(s, owner, 'samsite') && pending('samsite') < Math.min(3, Math.ceil(foeAir / 2))) queueStructure(s, owner, 'samsite');
+  const buy = (cat: 'air' | 'vehicle', kind: UnitKind, want: number) => {
+    if (want <= 0 || queued(kind) >= want || !unlocked(s, owner, kind)) return false;
+    if (p.queues[cat].length >= queueCap(s, owner, cat)) return false;
+    if (!canQueue(s, owner, cat, kind) && p.credits >= unitSpec(s, owner, kind).cost) return false;
+    if (fund(s, owner, unitSpec(s, owner, kind).cost) && canQueue(s, owner, cat, kind)) {
+      doQueue(s, owner, cat, kind);
+      return true;
+    }
+    return false;
+  };
+  // Air cover: two Strike Fighters, more against an air force; Warhawks against armour.
+  if (count('airfield') > 0) buy('air', 'strikefighter', Math.min(4, Math.max(2, foeAir)));
+  if (count('helipad') > 0 && foeArmour >= 3) buy('air', 'warhawk', Math.min(3, Math.ceil(foeArmour / 4)));
+  // Mobile SAMs with the army when the opponent flies.
+  if (foeAir > 0) buy('vehicle', 'mobilesam', Math.min(4, Math.ceil(foeAir / 2)));
+}
 
 /** Round 9's air tactics switched off: the air play before round 9 (Easy's, and every planet battle's). */
 const AIR_BEFORE_ROUND9: Partial<AirTactics> = { gunInterval: undefined, bombInterval: undefined, support: false, bombEconomy: false, escort: false, saveResearch: false };
@@ -216,6 +290,7 @@ const AIR_FACTION_TACTICS: Record<Faction, Partial<Record<Difficulty, Partial<Ai
   meridian: {},
   ashen: {
     hard: { gunships: 3 },
+    brutal: { gunships: 4 },
   },
 };
 
@@ -259,7 +334,12 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
   const t0 = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
   // Round 9's sharper air play is for skirmishes only (aiScale.ts sharpOn); a War for the Planet battle flies as before.
-  const t: AirTactics = sharpOn(s) ? t0 : { ...t0, ...AIR_BEFORE_ROUND9 };
+  const t1: AirTactics = sharpOn(s) ? t0 : { ...t0, ...AIR_BEFORE_ROUND9 };
+  // Brutal (round 9, 3.4): with Air Command, its line first (Jet engines, Radar networks, Air superiority).
+  const brutalAir = diff === 'brutal' && airCommandOn(s);
+  const t: AirTactics = brutalAir
+    ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } }
+    : t1;
   const p = s.players[owner];
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
@@ -288,9 +368,12 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
 
   // 1. Anti-air, in proportion to what the opponent flies.
   // High tiers: a Stratos cannot be fought, so it buys no anti-air.
-  const foeAir = foes.filter(u => isAir(u) && !UNITS[u.kind].untouchable).length;
+  const foeAirUnits = foes.filter(u => isAir(u) && !UNITS[u.kind].untouchable);
+  const foeAir = foeAirUnits.length;
   if (foeAir > 0 && !crisis) {
-    if (queued('skyhunter') < Math.min(8, Math.ceil(foeAir * t.skyhuntersPer)) && p.queues.infantry.length < queueCap(s, owner, 'infantry') && fund(s, owner, unitSpec(s, owner, 'skyhunter').cost))
+    // Round 10 (fireline-round10-infantry.md 3.1): with Infantry Command, against the value of what flies, not a head count.
+    const skyhunters = infantryAiOn(s) ? skyhunterWanted(s, owner, foeAirUnits, queued('skyhunter')) : queued('skyhunter') < Math.min(8, Math.ceil(foeAir * t.skyhuntersPer));
+    if (skyhunters && p.queues.infantry.length < queueCap(s, owner, 'infantry') && fund(s, owner, unitSpec(s, owner, 'skyhunter').cost))
       if (canQueue(s, owner, 'infantry', 'skyhunter')) doQueue(s, owner, 'infantry', 'skyhunter');
     if (queued('flaktrack') < Math.min(4, Math.ceil(foeAir * t.flaktracksPer)) && p.queues.vehicle.length < queueCap(s, owner, 'vehicle') && fund(s, owner, vehiclePrice(s, owner, 'flaktrack')))
       if (canQueue(s, owner, 'vehicle', 'flaktrack')) doQueue(s, owner, 'vehicle', 'flaktrack');
@@ -341,11 +424,12 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
     // army. The Fortification line is the exception: it answers shelling, which a side behind needs most.
     if (!p.research && count('researchlab') > 0 && !crisis && ore >= PACED_ORE_FLOOR) {
       // 2026-11-29: not in the late game (aiTiers.ts lateGame): there, falling behind in research is the larger risk.
-      const behind = outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
+      // Brutal (round 9, 3.4): research is never paused while behind.
+      const behind = diff !== 'brutal' && outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
       const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
       // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
       const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;
-      const next = fort ?? (behind ? null : eras ? eraNext(s, owner, t.research.paced) : nextResearch(s, owner, t.research.paced, true));
+      const next = fort ?? (behind ? null : eras ? eraNext(s, owner, researchList(s, owner, diff, t.research.paced)) : nextResearch(s, owner, researchList(s, owner, diff, t.research.paced), true));
       const pos = next && UPGRADE_LINE[next];
       if (next && pos && pos.mark === 3) {
         const line = pos.line;
@@ -359,7 +443,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
     }
   }
   // Round 9: unpaced research saved for (below) is noted afresh each decision, and only past this gate.
-  if (!paced) delete mem.researchFor;
+  if (!paced && sharpOn(s)) delete mem.researchFor;
   if (crisis || !armyReady || ore < AIR_ORE_FLOOR) {
     strikes(s, owner, t, home, enemy, foes, mine.filter(isAir));
     return;
@@ -378,6 +462,15 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
     if (count('researchlab') < 1) queueStructure(s, owner, 'researchlab');
     else if (count('helipad') < pads) queueStructure(s, owner, 'helipad');
   }
+  // Brutal (round 9, 3.4): the Air Command content, with the toggle on.
+  if (brutalAir) brutalAirCommand(s, owner, foes, queued);
+
+  // Without the sharper commander (setup.sharpCommander), steps 3 and 4 as before round 9.
+  if (!sharpOn(s)) {
+    aircraftAndResearchBefore9(s, owner, t, { interceptKind, scoutKind, transportKind, heavyKind, interceptors, recon, carriers, heavy, pads, based, paced, lines, eras }, queued);
+    strikes(s, owner, t, home, enemy, foes, mine.filter(isAir));
+    return;
+  }
 
   // 3. Aircraft, up to the plan and the Helipads' room: Interceptors and the Recon Plane first.
   // Round 9 (fireline-round9-air.md 3.1): research waits for the Lab and the first Helipad only. It
@@ -385,7 +478,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // still wanted, so no Hard or Normal commander researched anything at Quick.
   const saving = based && (count('researchlab') < 1 || count('helipad') < 1);
   // The research next in the difficulty's order, unpaced (the paced block above has done its own).
-  const list = lines ? t.research.lines : t.research.classic;
+  // Round 10: Infantry Command's research and Motorised infantry put in (aiInfantry.ts; the list unchanged without it).
+  const list = lines ? researchList(s, owner, diff, t.research.lines) : t.research.classic;
   const next = !paced && !saving && !p.research && count('researchlab') > 0 ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
   const researchCost = next ? researchCostOf(s, next, owner) : 0;
   // Round 9: aircraft and research take turns (an aircraft first, then an upgrade for every aircraft standing), so neither
@@ -439,8 +533,9 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
     // unit spending waits for it while its army is up to strength (ai.ts pacedHold).
     else if (save && first && canResearchSoon(s, owner, next)) mem.researchFor = researchCost;
   }
-  // Round 9 (Normal and Hard): or the aircraft it is short of, likewise.
-  if (save && airFor && !mem.researchFor) mem.researchFor = airFor;
+  // Round 9 (Normal and Hard): or the aircraft it is short of, likewise; never in a paced battle, where
+  // researchFor is paced research's own target (the paced block above).
+  if (save && !paced && airFor && !mem.researchFor) mem.researchFor = airFor;
 
   // 5. Strikes.
   strikes(s, owner, t, home, enemy, foes, mine.filter(isAir));
@@ -453,7 +548,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
  * which fills that queue whenever it can, so the Helipads waited behind every extra in the plan.
  */
 export function airStructures(s: GameState, owner: Owner): [BuildingKind, number][] {
-  if (s.mission || !techAllowed(s, owner, 'helipad')) return [];
+  if (s.mission || !sharpOn(s) || !techAllowed(s, owner, 'helipad')) return [];
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
   const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)), roadSide(owner));
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
@@ -480,6 +575,69 @@ export function airStructures(s: GameState, owner: Owner): [BuildingKind, number
   const heavy = heavyKind && t.heavyBombers > 0 && unlocked(s, owner, heavyKind) ? t.heavyBombers : 0;
   out.push(['researchlab', 1], ['helipad', t.helipads + (interceptors + recon + carriers > 0 ? 1 : 0) + heavy]);
   return out;
+}
+
+/** What airPlan's steps 3 and 4 hand on to the play before round 9. */
+type Before9 = {
+  interceptKind: UnitKind | null;
+  scoutKind: UnitKind | null;
+  transportKind: UnitKind | null;
+  heavyKind: UnitKind | null;
+  interceptors: number;
+  recon: number;
+  carriers: number;
+  heavy: number;
+  pads: number;
+  based: boolean;
+  paced: boolean;
+  lines: boolean;
+  eras: boolean;
+};
+
+/**
+ * airPlan's steps 3 and 4 exactly as they were before round 9, for a battle without the sharper
+ * commander (setup.sharpCommander): research waits for every planned Helipad and every aircraft wanted.
+ */
+function aircraftAndResearchBefore9(s: GameState, owner: Owner, t: AirTactics, v: Before9, queued: (kind: UnitKind) => number): void {
+  const p = s.players[owner];
+  const count = (k: BuildingKind) => countBuildings(s, owner, k);
+  // 3. Aircraft, up to the plan and the Helipads' room: Interceptors and the Recon Plane first.
+  let saving = v.based && (count('researchlab') < 1 || count('helipad') < v.pads);
+  if (airRoom(s, owner) > 0) {
+    const strafe = airKindFor(s, owner, 'strafe');
+    const bomb = airKindFor(s, owner, 'bomb');
+    const want: UnitKind | null =
+      v.interceptKind && queued(v.interceptKind) < v.interceptors
+        ? v.interceptKind
+        : v.scoutKind && queued(v.scoutKind) < v.recon
+          ? v.scoutKind
+          : strafe && queued(strafe) < t.gunships
+            ? strafe
+            : bomb && queued(bomb) < t.bombers
+              ? bomb
+              : v.transportKind && queued(v.transportKind) < v.carriers
+                ? v.transportKind
+                : v.heavyKind && queued(v.heavyKind) < v.heavy
+                  ? v.heavyKind
+                  : null;
+    if (want && unlocked(s, owner, want)) {
+      saving = true;
+      if ((p.queues.air.length === 0 || (p.queues.air.length < lineCount(s, owner, 'air') && extraLine(s, p.credits))) && fund(s, owner, unitSpec(s, owner, want).cost) && canQueue(s, owner, 'air', want)) doQueue(s, owner, 'air', want);
+    }
+  }
+  // 4. Research, in the difficulty's order, once the Helipads stand and the aircraft are on their way.
+  // Skipped when paced: the paced block has already done the research.
+  if (!v.paced && !saving && !p.research && count('researchlab') > 0) {
+    const list = v.lines ? researchList(s, owner, owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty, t.research.lines) : t.research.classic;
+    const next = v.eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, v.lines);
+    const pos = next && v.lines ? UPGRADE_LINE[next] : undefined;
+    if (next && pos && pos.mark === 3) {
+      // Doctrines are free: commit the line first.
+      const line = pos.line;
+      if (!p.doctrines?.[line] && doctrineProblem(s, owner, line, next) === null) doDoctrine(s, owner, line, next);
+    }
+    if (next && fund(s, owner, researchCostOf(s, next, owner)) && canResearch(s, owner, next)) doResearch(s, owner, next);
+  }
 }
 
 /** True when `id` could be researched but for the price (researchProblem's other refusals aside). */
@@ -788,7 +946,7 @@ function strikes(
   const gunDue = s.tick >= ((t.gunInterval !== undefined ? mem.nextGunStrike : mem.nextAirStrike) ?? 0);
   const bombDue = s.tick >= ((t.bombInterval !== undefined ? mem.nextBombStrike : mem.nextAirStrike) ?? 0);
   const struck = (kind: 'gun' | 'bomb') => {
-    mem.airStrikes = (mem.airStrikes ?? 0) + 1;
+    if (sharpOn(s)) mem.airStrikes = (mem.airStrikes ?? 0) + 1;
     if (kind === 'gun' && t.gunInterval !== undefined) mem.nextGunStrike = s.tick + t.gunInterval;
     else if (kind === 'bomb' && t.bombInterval !== undefined) mem.nextBombStrike = s.tick + t.bombInterval;
     else mem.nextAirStrike = s.tick + t.strikeInterval;
@@ -970,7 +1128,7 @@ function airlift(s: GameState, owner: Owner, t: AirTactics, home: { x: number; y
   // Round 9 (3.1): riders this carrier can take (canRide with the carrier: infantry only aloft). Without
   // it, a commander with tanks idle nearer the pad picked them, none could board, and no airlift flew.
   const idle = s.units
-    .filter(u => u.owner === owner && canRide(u, c) && unitSpecOf(s, u).weapon && hitsGround(unitSpecOf(s, u).weapon!) && u.order.type === 'idle' && !busy.has(u.id) && dist(u.x, u.y, home.x, home.y) < 14)
+    .filter(u => u.owner === owner && canRide(u, sharpOn(s) ? c : undefined) && unitSpecOf(s, u).weapon && hitsGround(unitSpecOf(s, u).weapon!) && u.order.type === 'idle' && !busy.has(u.id) && dist(u.x, u.y, home.x, home.y) < 14)
     .sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y) || a.id - b.id)
     .slice(0, t.airliftSize);
   if (idle.length < Math.min(4, t.airliftSize)) return;

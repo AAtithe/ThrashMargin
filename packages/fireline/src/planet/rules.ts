@@ -109,9 +109,10 @@ export function normaliseOptions(raw: unknown, preset: LengthPreset): PlanetOpti
 
 // ---- Difficulty (section 3.3) -----------------------------------------------------------------
 
-export const AI_INCOME: Record<Difficulty, number> = { easy: 0.8, normal: 1, hard: 1.25 };
-export const AI_ARMY_BONUS: Record<Difficulty, number> = { easy: -2, normal: 0, hard: 2 };
-export const QUICK_DIFFICULTY: Record<Difficulty, number> = { easy: 0.85, normal: 1, hard: 1.15 };
+// Brutal (round 9) is never offered for War for the Planet (the server and WarSetup refuse it); its rows are Hard's.
+export const AI_INCOME: Record<Difficulty, number> = { easy: 0.8, normal: 1, hard: 1.25, brutal: 1.25 };
+export const AI_ARMY_BONUS: Record<Difficulty, number> = { easy: -2, normal: 0, hard: 2, brutal: 2 };
+export const QUICK_DIFFICULTY: Record<Difficulty, number> = { easy: 0.85, normal: 1, hard: 1.15, brutal: 1.15 };
 
 // ---- Values (section 6.1) ---------------------------------------------------------------------
 

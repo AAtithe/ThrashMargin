@@ -50,6 +50,20 @@ function airCommandNote(setup: SkirmishSetup): string {
   return 'On: an Air Command research line. Jet engines bring the Airfield and the Strike Fighter, Radar networks the Radar Station, SAM Site, Mobile SAM and Warhawk, and the third mark a doctrine: Air superiority or Electronic warfare (the Jammer). Bombers then wait for Air frames, the Heavy Bomber for Avionics and the Interceptor for Jet engines. An Airfield grants the Air strike.';
 }
 
+/** What the Infantry Command field does (round 10, fireline-round10-infantry.md; src/sim/infantry.ts). */
+function infantryCommandNote(setup: SkirmishSetup): string {
+  if (setup.tech !== 'advanced' || setup.research !== 'lines') return 'Advanced tech with development lines only.';
+  if (!setup.infantryCommand) return 'Off: infantry fights in the open, as before.';
+  return 'On: an Infantry Command research line. Infantry take cover beside woods, rock and ruins, dig in when they stand still, and are pinned down by machine guns and mortars. Field training brings the Infantry School, the Marksman and the Machine Gun Team; Entrenching tools digging in, the AT Team and the Mortar Team; the third mark a doctrine: Assault (the Shock Trooper) or Hold the line. The Sapper, Vanguard and Sea Commando then wait for the line. The School grants the Rangers.';
+}
+
+/** What the Armour Command field does (round 11, fireline-round11-vehicles.md; src/sim/armour.ts). */
+function armourCommandNote(setup: SkirmishSetup): string {
+  if (setup.tech !== 'advanced' || setup.research !== 'lines') return 'Advanced tech with development lines only.';
+  if (!setup.armourCommand) return 'Off: vehicles fight as before, with no facing armour.';
+  return 'On: an Armour Command research line. Vehicles take less in front and more in the rear, so flanks pay; costly vehicles leave wrecks. Heavy assembly brings the Armour Works, the Tank Destroyer and Side skirts; Combat engineering the Pioneer (mines and wreck recovery) and the Smoke screen; the third mark a doctrine: Breakthrough or Hull-down. The APC and the Mortar Carrier are open from the start; the Flame Tank, Missile Carrier, Bastion, Stealth Tank, Railgun Tank, Rotary Cannon and Atomic Tank then wait for research, and the heaviest come only from an Armour Works.';
+}
+
 export function StructuresSetup({ value, set }: { value: SkirmishSetup; set: (patch: Partial<SkirmishSetup>) => void }) {
   const adv = value.tech === 'advanced';
   return (
@@ -60,6 +74,10 @@ export function StructuresSetup({ value, set }: { value: SkirmishSetup; set: (pa
       <Toggle label="High tiers" testid="hightiers" on={!!value.highTiers} disabled={!adv} onPick={v => set({ highTiers: v })} note={highTiersNote(value)} />
       {/* Air Command (round 9; src/sim/aircommand.ts). */}
       <Toggle label="Air Command" testid="aircommand" on={!!value.airCommand} disabled={!adv || value.research !== 'lines'} onPick={v => set({ airCommand: v })} note={airCommandNote(value)} />
+      {/* Infantry Command (round 10; src/sim/infantry.ts). */}
+      <Toggle label="Infantry Command" testid="infantrycommand" on={!!value.infantryCommand} disabled={!adv || value.research !== 'lines'} onPick={v => set({ infantryCommand: v })} note={infantryCommandNote(value)} />
+      {/* Armour Command (round 11; src/sim/armour.ts). */}
+      <Toggle label="Armour Command" testid="armourcommand" on={!!value.armourCommand} disabled={!adv || value.research !== 'lines'} onPick={v => set({ armourCommand: v })} note={armourCommandNote(value)} />
     </>
   );
 }

@@ -5,6 +5,8 @@ import { BOARD_RANGE, RIDE_SLOTS, UNITS, UNLOAD_RADIUS, type Owner } from './rul
 import { log } from './state';
 import type { GameState, Unit } from './types';
 import { unitSpecOf } from './specs';
+// Armour Command (round 11): passengers bailing out of an APC.
+import { bailHp } from './armour';
 
 /**
  * Troop Carriers (the air war, 2026-11-10). Advanced tech only, like every aircraft.
@@ -162,6 +164,18 @@ export function transportStep(s: GameState): void {
   }
   if (gone.size) s.units = s.units.filter(u => !gone.has(u.id));
   for (const c of s.units) if (c.drop && c.hp > 0 && isStill(s, c)) setDown(s, c);
+}
+
+/**
+ * Armour Command (round 11): an APC destroyed. Its passengers bail out round the wreck with
+ * APC_BAIL_HP of their health, as many as there is ground for; any left over are lost with it.
+ */
+export function bailOut(s: GameState, c: Unit): void {
+  if (!c.carried?.length) return;
+  for (const r of c.carried) r.hp = bailHp(r.hp);
+  const before = c.carried.length;
+  setDown(s, c);
+  if (c.owner === 0 && (c.carried?.length ?? 0) < before) log(s, `${before - (c.carried?.length ?? 0)} bailed out of the burning ${unitSpecOf(s, c).name}.`, 'bad');
 }
 
 /** A carrier going down: everyone aboard is lost with it (counted in the side's losses). */

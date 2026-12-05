@@ -74,6 +74,30 @@ import {
   SCRAMBLE_LEASH,
   SCRAMBLE_RANGE,
   AIR_COMMAND_GATES,
+  DIG_TICKS,
+  // Armour Command (round 11).
+  AMBUSH_RANGE,
+  AMBUSH_TICKS,
+  ARC_FRONT,
+  ARC_REAR,
+  ARMOUR_COMMAND_GATES,
+  HEAVY_WORKS_KINDS,
+  MINE_CAP,
+  MINE_DAMAGE,
+  MINE_LOAD,
+  WORKS_BUILD,
+  WORKS_MEND_HP,
+  WORKS_MEND_RANGE,
+  WORKS_MEND_TICKS,
+  WRECK_ENEMY_SHARE,
+  WRECK_OWN_SHARE,
+  GARRISON_BURN,
+  INFANTRY_COMMAND_GATES,
+  STEALTH_DETECT_RANGE,
+  STEALTH_REVEAL_TICKS,
+  SUPPRESS_AT,
+  SUPPRESS_RELOAD,
+  SUPPRESS_SPEED,
   AIRFIELD_MEND,
   AIRFIELD_REARM,
   AIRFIELD_SLOTS,
@@ -98,7 +122,7 @@ import { GeneralNote } from '../components/Generals';
 import { ARMOR_WORDS, ROLE_LABEL, affordWords, counters, groupLabel, rolesOf, scoutedArmor, type Group } from './buildPlan';
 import { FRESH_MS, fresh, incomePerSecond, pins, preview, scouted, togglePin, useStore } from './buildStores';
 import { BATTLE_LINES, POINT_DEFENCE_CHANCE, POINT_DEFENCE_COOLDOWN, POINT_DEFENCE_RADIUS, upgradeLineOf, type BattleLineId } from '../sim/rules';
-import { linesFor, structureMaxHp } from '../sim/fortify';
+import { armourCommandOn, linesFor, structureMaxHp } from '../sim/fortify';
 import { erasOn } from '../sim/eras';
 import { EraPanel } from './EraPanel';
 // round7:structures begin.
@@ -238,6 +262,7 @@ const WEAPON_NAME: Record<WeaponKind, string> = {
   rail: 'Railgun',
   torpedo: 'Torpedo',
   cruise: 'Cruise missile',
+  mine: 'Anti-tank mine',
 };
 const secs = (ticks: number) => {
   const v = ticks / TICKS_PER_SECOND;
@@ -342,6 +367,10 @@ export function statsOf(
   if (kind === 'helipad') rows.push({ label: 'Serves', value: `${HELIPAD_SLOTS} aircraft: builds them and rearms them` });
   // Air Command (round 9): its structures, aircraft and the research gate.
   rows.push(...airCommandStatRows(kind));
+  // Infantry Command (round 10): its weapon teams, the Marksman, the Shock Trooper and the deeper gates.
+  rows.push(...infantryCommandStatRows(kind));
+  // Armour Command (round 11): its vehicles, the Works and the deeper gates.
+  rows.push(...armourCommandStatRows(kind));
   // round7:fortification begin.
   if (kind === 'pointdefence') {
     rows.push({
@@ -351,7 +380,7 @@ export function statsOf(
     rows.push({ label: 'Note', value: 'Never fires at units. Needs the Point Defence doctrine researched (Fortification line).' });
   }
   // round7:fortification end.
-  if (kind === 'barracks' || kind === 'factory' || kind === 'helipad' || kind === 'shipyard' || kind === 'airfield')
+  if (kind === 'barracks' || kind === 'factory' || kind === 'helipad' || kind === 'shipyard' || kind === 'airfield' || kind === 'infantryschool' || kind === 'armourworks')
     rows.push({ label: 'Each one', value: `adds a production line, building alongside the others, and ${MAX_QUEUE} queue places` });
   if (kind === 'researchlab')
     rows.push({
@@ -394,9 +423,42 @@ function airCommandStatRows(kind: BuildingKind | UnitKind): StatRow[] {
     rows.push({ label: 'Radar', value: `Shows enemy aircraft (not ground units, not stealth) within ${RADAR_RANGE} tiles through the fog, and warns of them. Needs power; blinded by a Jammer.` });
   if (kind === 'samsite' || kind === 'mobilesam') rows.push({ label: 'Note', value: 'Never fires at ground targets' });
   const own = kind === 'pointdefence' ? undefined : (BUILDINGS[kind as BuildingKind]?.research ?? u?.research);
-  if (own) rows.push({ label: 'Research', value: `Needs ${UPGRADES[own].name} (Air Command line)` });
+  // The line named from the upgrade (Air Command's, or Infantry Command's for round 10's kinds).
+  const line = own ? upgradeLineOf(own) : undefined;
+  if (own) rows.push({ label: 'Research', value: `Needs ${UPGRADES[own].name}${line ? ` (${BATTLE_LINES[line.line].name} line)` : ''}` });
   const older = AIR_COMMAND_GATES[kind as UnitKind];
   if (older) rows.push({ label: 'Research', value: `With Air Command on, needs ${UPGRADES[older].name} first` });
+  return rows;
+}
+
+/** Armour Command (round 11, fireline-round11-vehicles.md): the stat rows its kinds add. */
+function armourCommandStatRows(kind: BuildingKind | UnitKind): StatRow[] {
+  const rows: StatRow[] = [];
+  const u = kind in UNITS ? UNITS[kind as UnitKind] : null;
+  if (u?.fixedGun) rows.push({ label: 'Fixed gun', value: 'No turret: turns its hull to fire, and fires only at what lies within 30 degrees of it' });
+  if (u?.ambush) rows.push({ label: 'Ambush', value: `Still for ${secs(AMBUSH_TICKS)}: unseen beyond ${AMBUSH_RANGE} tiles until it fires` });
+  if (u?.minelayer) rows.push({ label: 'Mines', value: `Lays ${MINE_LOAD} anti-tank mines a load (${MINE_CAP} a side on the ground), ${MINE_DAMAGE} to a vehicle that drives over one; clears enemy mines it finds; recovers wrecks for ${Math.round(WRECK_OWN_SHARE * 100)}% (an enemy's ${Math.round(WRECK_ENEMY_SHARE * 100)}%)` });
+  if (kind === 'apc') rows.push({ label: 'Carries', value: `${u?.carries} infantry; destroyed, they bail out with half their health` });
+  if (kind === 'armourworks')
+    rows.push({ label: 'Builds', value: `Vehicles, beside the War Factory; alone builds the Bastion, Railgun Tank, Atomic Tank and Pioneer, in ${Math.round(WORKS_BUILD * 100)}% of the time. Mends vehicles within ${WORKS_MEND_RANGE} tiles, ${WORKS_MEND_HP} hp every ${secs(WORKS_MEND_TICKS)}` });
+  if (u?.category === 'vehicle' && kind !== 'hauler') rows.push({ label: 'Armour', value: `With Armour Command on, takes ${Math.round(ARC_FRONT * 100)}% from the front and ${Math.round(ARC_REAR * 100)}% from the rear` });
+  const older = ARMOUR_COMMAND_GATES[kind as UnitKind];
+  if (older) rows.push({ label: 'Research', value: `With Armour Command on, needs ${UPGRADES[older].name} first${HEAVY_WORKS_KINDS.includes(kind as UnitKind) ? ', and an Armour Works to build it' : ''}` });
+  return rows;
+}
+
+/** Infantry Command (round 10, fireline-round10-infantry.md): the stat rows its kinds add. */
+function infantryCommandStatRows(kind: BuildingKind | UnitKind): StatRow[] {
+  const rows: StatRow[] = [];
+  const u = kind in UNITS ? UNITS[kind as UnitKind] : null;
+  if (u?.braced) rows.push({ label: 'Braced', value: `Fires only once it has stood still ${secs(u.braced)}` });
+  if (u?.suppress) rows.push({ label: 'Suppresses', value: `Each hit adds ${u.suppress} to an infantryman's suppression; at ${SUPPRESS_AT} he reloads ${SUPPRESS_RELOAD}× slower and moves at ${Math.round(SUPPRESS_SPEED * 100)}%` });
+  if (u?.camo) rows.push({ label: 'Camouflage', value: `Still for ${secs(DIG_TICKS)} and quiet for ${secs(STEALTH_REVEAL_TICKS)}: unseen beyond ${STEALTH_DETECT_RANGE} tiles` });
+  if (u?.steady) rows.push({ label: 'Steady', value: 'Never suppressed' });
+  if (u?.burnsGarrison) rows.push({ label: 'Clears Bunkers', value: `A burst on a Bunker burns the first soldier inside for ${Math.round(GARRISON_BURN * 100)}%` });
+  if (kind === 'infantryschool') rows.push({ label: 'Trains', value: 'Infantry, beside the Barracks; alone trains the Marksman, the weapon teams and the Shock Trooper' });
+  const older = INFANTRY_COMMAND_GATES[kind as UnitKind];
+  if (older) rows.push({ label: 'Research', value: `With Infantry Command on, needs ${UPGRADES[older].name} first` });
   return rows;
 }
 
@@ -1286,7 +1348,8 @@ export function LoadoutPanel({ state, dispatch }: { state: GameState; dispatch: 
         const slots = MODULE_SLOTS[kind]!;
         const current = loadoutOf(state, 0, kind);
         const extra = loadoutCost(current);
-        const fits = MODULE_ORDER.filter(m => MODULES[m].fits.includes(kind));
+        // Armour Command (round 11): Side skirts only in a battle with it.
+        const fits = MODULE_ORDER.filter(m => MODULES[m].fits.includes(kind) && (m !== 'skirts' || armourCommandOn(state)));
         const toggle = (m: ModuleId) => {
           const next = current.includes(m) ? current.filter(x => x !== m) : inModuleOrder([...current, m]);
           dispatch({ type: 'loadout', kind, modules: next });

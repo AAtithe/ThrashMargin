@@ -22,9 +22,14 @@ import { LENGTH_PRESETS } from '../../src/planet/rules';
  */
 const GAME_KIND = 'fireline';
 const DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+// Round 9 (fireline-round9-air.md 3.4): Brutal is a skirmish and Grand War difficulty, never War for the Planet's.
+const SKIRMISH_DIFFICULTIES = [...DIFFICULTIES, 'brutal'] as const;
 
 function readDifficulty(raw: unknown): (typeof DIFFICULTIES)[number] | undefined {
   return typeof raw === 'string' && (DIFFICULTIES as readonly string[]).includes(raw) ? (raw as (typeof DIFFICULTIES)[number]) : undefined;
+}
+function readSkirmishDifficulty(raw: unknown): (typeof SKIRMISH_DIFFICULTIES)[number] | undefined {
+  return typeof raw === 'string' && (SKIRMISH_DIFFICULTIES as readonly string[]).includes(raw) ? (raw as (typeof SKIRMISH_DIFFICULTIES)[number]) : undefined;
 }
 
 /** Saves report minutes of battle in the `turn` column, which the lobby shows. */
@@ -124,7 +129,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         rawSetup && typeof rawSetup === 'object' && !Array.isArray(rawSetup) ? normaliseSetup(rawSetup, DEFAULT_SETUP) : undefined;
       const state = createInitialState(newId, name, {
         seed,
-        difficulty: readDifficulty(req.body?.difficulty),
+        difficulty: readSkirmishDifficulty(req.body?.difficulty),
         createdAt: Date.now(),
         setup,
       });

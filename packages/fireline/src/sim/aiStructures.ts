@@ -18,10 +18,12 @@
  */
 import { buildingCentre, dist } from './grid';
 import { doDisguise, doGarrison, doUngarrison, doUpgrade, garrisonCount, garrisonProblem, levelOf, nextLevelOf, strategicOn, ungarrisonProblem, upgradePrice, upgradeProblem, upgradesOn } from './structures';
-import { BUNKER_SLOTS, UNITS, type BuildingKind, type Difficulty, type Owner } from './rules';
+import { BUNKER_SLOTS, UNITS, hardPlay, type BuildingKind, type Difficulty, type Owner } from './rules';
 import { countBuildings, paceOf, powerOf, techAllowed } from './state';
 import { isEnemy } from './sides';
 import { unitSpecOf } from './specs';
+// Round 10: Infantry Command's commander.
+import { infantryAiOn } from './aiInfantry';
 import type { Building, GameState, Unit } from './types';
 
 interface Pt {
@@ -38,9 +40,9 @@ const CALM_TICKS = 600;
 /** An upgrade is not started on a structure hit within this many ticks. */
 const HURT_GAP = 150;
 /** Credits kept back before an upgrade is paid for. */
-const UPGRADE_RESERVE: Record<Difficulty, number> = { easy: Infinity, normal: 1400, hard: 1000 };
+const UPGRADE_RESERVE: Record<Difficulty, number> = { easy: Infinity, normal: 1400, hard: 1000, brutal: 800 };
 /** Upgrades under way at once. */
-const UPGRADES_AT_ONCE: Record<Difficulty, number> = { easy: 0, normal: 1, hard: 2 };
+const UPGRADES_AT_ONCE: Record<Difficulty, number> = { easy: 0, normal: 1, hard: 2, brutal: 3 };
 /** The kinds a Decoy passes for, in turn. */
 const DECOY_LOOKS: BuildingKind[] = ['techcentre', 'researchlab', 'power'];
 /** Structures worth a Decoy beside them. */
@@ -71,7 +73,7 @@ export function strategicPlanFor(s: GameState, owner: Owner, diff: Difficulty | 
   const mem = s.ai[owner];
   const size = s.setup?.size ?? 'standard';
   if (size !== 'standard' && mem.wavePhase >= 1 && mem.waveIds.length >= 4) out.push(['supplycache', size === 'huge' ? 2 : 1]);
-  if (diff === 'hard') {
+  if (hardPlay(diff)) {
     const pace = paceOf(s);
     if (pace === 'long' || pace === 'epic') out.push(['intelcentre', 1]);
     if (s.buildings.some(b => b.owner === owner && (b.kind === 'strikecommand' || b.kind === 'techcentre'))) out.push(['decoy', 2]);
@@ -149,7 +151,7 @@ export function structuresPlan(s: GameState, owner: Owner, diff: Difficulty, hom
   const mine = s.buildings.filter(b => b.owner === owner && b.hp > 0);
   if (strat) {
     if (underPressure(s, owner, home, foes)) mem.pressureAt = s.tick;
-    manBunkers(s, owner, home, units, mine, busy);
+    manBunkers(s, owner, home, units, mine, busy, foes);
     mine.forEach(b => {
       if (b.kind === 'decoy' && !b.disguise) {
         const n = mine.filter(d => d.kind === 'decoy' && d.disguise).length;
@@ -162,7 +164,7 @@ export function structuresPlan(s: GameState, owner: Owner, diff: Difficulty, hom
 }
 
 /** Men the Bunkers from idle infantry at home while under pressure; lets them out when it is quiet. */
-function manBunkers(s: GameState, owner: Owner, home: Pt, units: Unit[], mine: Building[], busy: Set<number>): void {
+function manBunkers(s: GameState, owner: Owner, home: Pt, units: Unit[], mine: Building[], busy: Set<number>, foes: Unit[]): void {
   const bunkers = mine.filter(b => b.kind === 'bunker');
   if (!bunkers.length) return;
   if (pressed(s, owner)) {
@@ -179,8 +181,27 @@ function manBunkers(s: GameState, owner: Owner, home: Pt, units: Unit[], mine: B
       if (idle.length && garrisonProblem(s, owner, idle, b.id) === null) doGarrison(s, owner, idle, b.id);
     }
   } else {
-    for (const b of bunkers) if (garrisonCount(b) && ungarrisonProblem(s, owner, b.id) === null) doUngarrison(s, owner, b.id);
+    // Round 10 (fireline-round10-infantry.md 3.1): with Infantry Command, a manned Bunker stays manned
+    // while an enemy army is within BUNKER_WATCH of it, not only under fire (aiInfantry.ts).
+    const watch = infantryAiOn(s);
+    for (const b of bunkers) if (garrisonCount(b) && !(watch && armyNear(s, b, foes)) && ungarrisonProblem(s, owner, b.id) === null) doUngarrison(s, owner, b.id);
   }
+}
+
+/** Tiles from a Bunker within which an enemy army keeps it manned (Infantry Command). */
+const BUNKER_WATCH = 25;
+/** Armed enemy ground units that make an army. */
+const ARMY_MIN = 3;
+
+/** True when ARMY_MIN or more armed enemy ground units are within BUNKER_WATCH of the Bunker. */
+function armyNear(s: GameState, b: Building, foes: Unit[]): boolean {
+  const c = buildingCentre(b);
+  let n = 0;
+  for (const f of foes) {
+    if (UNITS[f.kind].category === 'air' || !unitSpecOf(s, f).weapon || f.kind === 'hauler') continue;
+    if (dist(f.x, f.y, c.x, c.y) <= BUNKER_WATCH && ++n >= ARMY_MIN) return true;
+  }
+  return false;
 }
 
 /** One upgrade at a time on Normal (two on Hard), out of credits beyond the reserve. */
@@ -194,9 +215,9 @@ function upgradeWhenRich(s: GameState, owner: Owner, diff: Difficulty, mine: Bui
   const order: BuildingKind[] = [];
   if (pw.made - pw.used < 40 || pw.low) order.push('power');
   order.push('turret', 'rocketturret');
-  if (diff === 'hard') order.push('refinery', 'factory', 'flakcannon');
+  if (hardPlay(diff)) order.push('refinery', 'factory', 'flakcannon');
   else order.push('refinery');
-  if (diff === 'hard' && countBuildings(s, owner, 'factory') >= 1 && s.tick > 18000) order.push('hq');
+  if (hardPlay(diff) && countBuildings(s, owner, 'factory') >= 1 && s.tick > 18000) order.push('hq');
   for (const kind of order) {
     // The lowest level of that kind first, then the oldest.
     const list = mine

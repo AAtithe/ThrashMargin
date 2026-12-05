@@ -1,5 +1,7 @@
 import { deployProblem, undeployProblem } from '../sim/engineering';
 import { unloadProblem } from '../sim/transport';
+// Armour Command (round 11): Pioneers laying mines.
+import { layMineProblem } from '../sim/armour';
 import { autoProblem, canHome } from '../sim/commands';
 import { canHunt, canScout } from '../sim/autoOrders';
 import { isAir } from '../sim/air';
@@ -119,6 +121,20 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
     problem: (state, sel) => {
       const c = sel.units.find(u => UNITS[u.kind].carries && (u.carried?.length ?? 0) > 0);
       return c ? unloadProblem(state, 0, c.id) : null;
+    },
+  },
+  // Armour Command (round 11): the selected Pioneers lay a mine each where they stand.
+  {
+    id: 'laymine',
+    label: 'Lay mine',
+    title: 'Each selected Pioneer with a mine left lays one on the tile it stands on. Enemy vehicles that drive over it set it off; infantry walk over.',
+    action: (_state, sel) => {
+      const ids = sel.units.filter(u => UNITS[u.kind].minelayer).map(u => u.id);
+      return ids.length ? { type: 'layMine', ids } : null;
+    },
+    problem: (state, sel) => {
+      const ids = sel.units.filter(u => UNITS[u.kind].minelayer).map(u => u.id);
+      return ids.length ? layMineProblem(state, 0, ids) : null;
     },
   },
   // Return to base: aircraft to their Helipad (rearm, repair, park), ships to their Naval Yard (mended there).
