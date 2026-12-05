@@ -120,6 +120,24 @@ opponent flies; field Strike Fighters for air superiority, Warhawks against armo
 the army, a Jammer with each bomber strike on Hard; call the Air strike on the heaviest scouted
 concentration.
 
+### 3.4 Brutal: a difficulty the owner should not beat
+
+The owner asked for a setting they would not expect to win. A fifth difficulty above Hard, `brutal`,
+for skirmishes (and Grand War), not the campaign. Two layers, both stated plainly in the lobby so the
+player knows what they are facing:
+
+- Best play: Hard's round 9 commander with every hold and patience cut further, decisions every tick,
+  the full air plan (Air Command researched first, fighter cover, escorted bombers, Air strike),
+  research never paused while behind, waves sized to beat the defender's measured strength, focus fire
+  on the weakest exposed target, retreat and repair of damaged units, multi-prong attacks on large maps.
+- Open advantages: income ×1.6 (Hard ×1.25), production and research ×0.8 time, starting credits
+  +50%, and the opponent's base known from the start (no scouting needed). No hidden cheats beyond
+  what the lobby lists.
+
+Target: Brutal beats Hard at least 95% both ways round over 150 seeds, and beats Hard by a wide
+margin in time to win. Every `Record<Difficulty, …>` table gains a `brutal` row; saves and setups
+with an unknown difficulty still read as before.
+
 ## 4. Targets and checks
 
 - Ladder (`ladder:fire`, 150 seeds per match): Hard beats Normal at least 80% both ways round (from
