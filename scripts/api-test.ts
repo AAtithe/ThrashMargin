@@ -431,7 +431,16 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok(none.status === 201 && !none.body.state.setup, 'fireline: no setup (an older client) gives the original game');
     const listed = await play('GET', 'fireline', A2);
     ok(listed.body.saves.some((s: { id: string; mapType?: string }) => s.id === made.body.gameId && s.mapType === 'river'), 'fireline: the saves list carries the map type');    // Leave the saves as they were: later checks count one save per game.
-    for (const g of [made, junk, none]) await play('DELETE', 'fireline', A2, g.body.gameId);
+    // A save point: a copy of a skirmish under a new id and name, refused for anything not the caller's own.
+    const copy = await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: made.body.gameId, name: 'setup test · T+3:00' });
+    const copied = copy.status === 201 ? (await play('GET', 'fireline', A2, copy.body.gameId)).body.state : null;
+    ok(copy.status === 201 && copy.body.gameId !== made.body.gameId, 'fireline: a battle can be copied as a save point');
+    ok(copied?.id === copy.body.gameId && copied?.name === 'setup test · T+3:00' && copied?.mapType === 'river', 'fireline: the copy carries its own id and name and the battle itself');
+    ok((await play('POST', 'fireline', T, undefined, { mode: 'copy', from: made.body.gameId })).status === 404, "fireline: another account's battle cannot be copied");
+    ok((await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: 'not-an-id' })).status === 404, 'fireline: a junk copy source is a 404');
+    const camp = await play('POST', 'fireline', A2, undefined, { mode: 'campaign', name: 'copy test' });
+    ok((await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: camp.body.gameId })).status === 400, 'fireline: a campaign is not copied');
+    for (const g of [made, junk, none, copy, camp]) await play('DELETE', 'fireline', A2, g.body.gameId);
   }
   ok((await play('GET', 'no-such-game', A2)).status === 404, 'play: unknown game 404');
   for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {

@@ -374,6 +374,59 @@ export function useSaves() {
     [cloud],
   );
 
+  /**
+   * A save point: the battle as it stands, kept as a new save under `name`, while the battle being
+   * played carries on saving to its own row. Resolves to the copy's id, or null with `error` set.
+   *
+   * On the account it is two requests: the server copies the row (checking ownership and the saves
+   * limit), then the live state goes into the copy by an ordinary PUT, outside the save queue so the
+   * battle's own autosave and its version are untouched.
+   */
+  const copy = useCallback(
+    async (s: GameState, name: string): Promise<string | null> => {
+      setError(null);
+      if (!cloud) {
+        const id = localId();
+        writeLocal({ ...s, id, name });
+        setSaves(readIndex());
+        return id;
+      }
+      try {
+        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ mode: 'copy', from: s.id, name }) });
+        if (res.status === 401) {
+          setExpired(true);
+          setError(SESSION_EXPIRED);
+          return null;
+        }
+        const data = await readJson(res);
+        if (!data) {
+          setError(serverFailure('saving a copy', res));
+          return null;
+        }
+        if (!res.ok) {
+          setError(data.message ?? 'Could not save a copy.');
+          return null;
+        }
+        const id = data.gameId as string;
+        const put = await fetch(`${ENDPOINT}?id=${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: authHeaders(),
+          body: JSON.stringify({ state: stored({ ...s, id, name }) }),
+        });
+        if (!put.ok) {
+          // The copy exists, holding the battle as last autosaved: say so rather than pretend.
+          setError('The copy was made from the last autosave, not this moment: the latest state could not be sent.');
+        }
+        refresh();
+        return id;
+      } catch {
+        setError('Network error: the copy could not be saved.');
+        return null;
+      }
+    },
+    [cloud, refresh],
+  );
+
   const remove = useCallback(
     async (id: string) => {
       if (!cloud) {
@@ -396,5 +449,5 @@ export function useSaves() {
     [cloud],
   );
 
-  return { cloud, saves, savesLoaded, error, expired, lastSaved, create, createCampaign, createPlanet, load, save, remove, refresh };
+  return { cloud, saves, savesLoaded, error, expired, lastSaved, create, createCampaign, createPlanet, load, save, copy, remove, refresh };
 }
