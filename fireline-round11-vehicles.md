@@ -546,3 +546,48 @@ With high tiers on as well (`-- --map random --armour-command --high-tiers`, 150
 round) the results are identical before and after the fix: Hard beats Normal 128 to 20 (2 unfinished)
 and Normal beats Easy 150 to 0, battle for battle, since Quick battles end at 17 to 19 minutes, before
 tier four's time. `npm run check` and `campaign:fire` (7,713 assertions) pass.
+
+### 2026-12-06: a hold holds Brutal's measured wave and the counter-punch
+
+`check:deep` failed in `drive-brutal.ts`, "the air plan with Air Command" (a Brutal mirror on
+DEFAULT_SETUP, random map, large, standard pace, seed b-air-2, both sides' `nextAttack` and `nextRaid`
+held to tick 12000): the battle ended at minute 12.0 with no Air strike called. Before a6db607 (the
+reverse and `busyLine`) it lasted 17.1 minutes and called one.
+
+The attacks were never held, before a6db607 or after. Instrumented wave by wave, every wave in the
+battle was Brutal's measured wave (`brutalGo`, round 9 section 3.4: a reserve worth 1.4 times the
+defence goes "clock or no clock"), which reads `nextAttack` not at all. At 7506de4 side 1 sent its first
+at tick 2036 (minute 3.4) and kept it fed, and side 0 sent its at tick 7643 (minute 12.7) and won at 17.1,
+after the Air strike had charged. At a450051 side 1's went at the same tick, side 0's at tick 5329
+(minute 8.9), and side 0 won at 12.0. a6db607 only moved the moment side 0's reserve reached 1.4 times
+the defence: with either half of it alone the battle ended at 12.5 (the reverse only) or 14.1 (the busy
+lines only). With `brutalGo` held, the adaptive commander's counter-punch (aiStrength.ts `counterPunch`,
+also clock-free) went instead at tick 7987. The same two paths step past the skirmish's other hold, the
+fortified road opening (aiOpening.ts, ladder only), whose `holdUntil` holds the waves through
+`nextAttack` ("keeps its army at home until holdUntil"); Defend does the same in missions and planet
+battles, which this change leaves alone.
+
+Fix (ai.ts `holding`, state.ts `openingClock`): the commander's own clock never puts the next wave
+further off than its first attack, or than an interval with the adaptive jitter from now
+(`adaptInterval` varies it by at most TIMING_JITTER). A `nextAttack` beyond both was pushed there to hold
+the waves, and while it stands neither the counter-punch nor Brutal's measured wave goes; once the hold
+is within that reach they go as before (here from tick 10200). Never in a mission or a planet battle,
+which set their own clocks. The fortified road's hold now holds its counter-punch too (it is used only by
+`ladder:fire -- --opening-card`, not rerun). `openingClock` is the first attack as `createInitialState` sets it (the
+difficulty at the pace and rank, scaled on a larger map, on the character's clock), and
+`createInitialState` now reads it, so the two cannot drift. Nothing changes without a hold: the four
+off-hash battles hash as before (22562ff7ba4f6442, 585350e1ad2f5865, f0d38f29036310ac, 588a3d83835b0a74),
+and sixteen battles with Armour Command on, run to their end or minute 25 (Brutal against Hard both ways, a large Brutal
+mirror, Normal against Easy, Easy against Hard at Long pace, the legacy setup, a Grand War at Brutal, no
+setup) hash identically before and after. Since no ladder battle holds its attacks, the ladder cannot
+show the change and was not rerun.
+
+The test is unchanged. It now lasts 23.1 minutes, both sides build Radar Stations and SAM Sites, and
+the Air strike is called 4 times. New section "Brutal: a hold holds" in `drive-brutal.ts` (3 assertions,
+about 15 seconds): `openingClock` equals every commander's first attack across 68 setups and
+difficulties, and a Brutal mirror whose waves go by minute 6.7 sends none with `nextAttack` held to 15.
+`drive-brutal.ts` passes whole, deep sections included (90 assertions; Brutal beats Hard in all eight
+battles, at the same minutes as before), as do `drive-armour.ts` (258) and `drive-hightiers.ts` with its
+deep sections (139). `npm run check` passes (the Thrash Margin client's typecheck skipped in this
+environment, which lacks its `d3-delaunay` package; nothing here touches it), `campaign:fire` included
+(7,713 assertions).
