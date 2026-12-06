@@ -270,11 +270,11 @@ export function skyGuard(s: GameState, reserve: Unit[], home: Pt, reach: number)
   return new Set(ids.slice(0, SKY_HOME));
 }
 
-/** The home guard: HOME_GUARD, or HOME_GUARD_DEFENDED once the side's own defences stand. */
+/** The home guard: HOME_GUARD, or at a paced size HOME_GUARD_DEFENDED once the side's own defences stand. */
 export function homeGuard(s: GameState, owner: Owner): number {
   let n = 0;
   for (const b of s.buildings) if (b.owner === owner && DEFENCES.includes(b.kind)) n++;
-  return n >= DEFENCES_STAND ? HOME_GUARD_DEFENDED : HOME_GUARD;
+  return n >= DEFENCES_STAND && pacedResearch(s) ? HOME_GUARD_DEFENDED : HOME_GUARD;
 }
 
 /**
@@ -290,7 +290,10 @@ export function holdGround(s: GameState, owner: Owner, diff: Difficulty, idle: U
   const posted = idle.filter(u => keepers.has(u.id) && !u.engage && away(u) && !heading(u) && (u.order.type === 'idle' || u.order.type === 'move' || u.order.type === 'attackMove'));
   if (posted.length) doMove(s, owner, posted.map(u => u.id), picket.x, picket.y, true);
   if (!between) return;
-  const near = (u: Unit): boolean => dist(u.x, u.y, stage.x, stage.y) < 6 || (!!home && dist(u.x, u.y, home.x, home.y) < 22 && dist(u.x, u.y, picket.x, picket.y) > 6);
+  // At a paced size, idle soldiers anywhere near the yard as well; at Quick that only thinned the
+  // base's defence (the picket there is barely beyond the yard) and cost the infantry kills.
+  const yard = !!home && pacedResearch(s);
+  const near = (u: Unit): boolean => dist(u.x, u.y, stage.x, stage.y) < 6 || (yard && dist(u.x, u.y, home!.x, home!.y) < 22 && dist(u.x, u.y, picket.x, picket.y) > 6);
   const homeIdle = idle
     .filter(u => isFoot(u) && !keepers.has(u.id) && FORWARD_FIRST.includes(u.kind) && u.order.type === 'idle' && !u.engage && near(u))
     .sort((a, z) => FORWARD_FIRST.indexOf(a.kind) - FORWARD_FIRST.indexOf(z.kind) || a.id - z.id);
@@ -317,21 +320,6 @@ export function infantryBrake(s: GameState, owner: Owner, diff: Difficulty, unit
   let idle = 0;
   for (const u of units) if (isFoot(u) && !out.has(u.id) && !UNITS[u.kind].hero && !UNITS[u.kind].medic && u.kind !== 'skyhunter' && UNITS[u.kind].weapon) idle++;
   return idle >= INFANTRY_BRAKE;
-}
-
-/** Soldiers per Medic, and the most Medics kept, with Infantry Command (Normal and harder). */
-export const MEDIC_PER = 10;
-export const MEDIC_MAX = 2;
-
-/**
- * Section 4 (2026-12-06): how many Medics the commander keeps. A Medic costs a Grenadier and a half
- * and kills nothing; the probe found them 9% of infantry spending at Quick, where 85% of soldiers die
- * whatever the healing. With the toggle (Normal and harder): one per MEDIC_PER soldiers, at most
- * MEDIC_MAX, never more than the commander's own number. That number unchanged otherwise.
- */
-export function medicsWanted(s: GameState, owner: Owner, diff: Difficulty, base: number, soldiers: number): number {
-  if (!infantryAiOn(s) || !plays(diff)) return base;
-  return Math.min(base, MEDIC_MAX, Math.floor(soldiers / MEDIC_PER));
 }
 
 /** Where the Medics wait while no wave is out: the picket once infantry stands there (Normal and harder, with the toggle). */

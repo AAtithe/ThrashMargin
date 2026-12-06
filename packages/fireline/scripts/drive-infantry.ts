@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { clearGarrisons, holdGround, homeGuard, infantryAiOn, infantryBrake, infantryDoctrineFor, infantryPick, infantryStructures, medicsWait, medicsWanted, picketKeepers, picketSpot, researchList, skyGuard, skyhunterWanted, useRangers, HOLDERS, HOME_GUARD, HOME_GUARD_DEFENDED, INFANTRY_BRAKE, MEDIC_MAX, MEDIC_PER, PICKET_HOLD, SKY_HOME } from '../src/sim/aiInfantry';
+import { clearGarrisons, holdGround, homeGuard, infantryAiOn, infantryBrake, infantryDoctrineFor, infantryPick, infantryStructures, medicsWait, picketKeepers, picketSpot, researchList, skyGuard, skyhunterWanted, useRangers, HOLDERS, HOME_GUARD, HOME_GUARD_DEFENDED, INFANTRY_BRAKE, PICKET_HOLD, SKY_HOME } from '../src/sim/aiInfantry';
 import { structuresPlan } from '../src/sim/aiStructures';
 import { canQueue, doMove } from '../src/sim/commands';
 import { linesFor } from '../src/sim/fortify';
@@ -699,7 +699,6 @@ const commander = quiet((ok: Ok) => {
   ok(infantryPick(pick, 0, 'hard', mix, true, false, false) !== 'atteam', 'and the next kind once its share is met');
   for (let i = 0; i < PICKET_HOLD - 3; i++) mix.push(addUnit(pick, 0, 'marksman', 10 + i, 22));
   const fullPicks = [true, false].map(armour => infantryPick(pick, 0, 'hard', mix, armour, !armour, false));
-  ok(medicsWanted(pick, 0, 'hard', 3, 30) === MEDIC_MAX && medicsWanted(pick, 0, 'hard', 3, MEDIC_PER - 1) === 0 && medicsWanted(pick, 0, 'hard', 1, 30) === 1, `Medics: one per ${MEDIC_PER} soldiers, at most ${MEDIC_MAX}, never above the commander's own number`);
   const br = arena();
   const brMen = [...Array(INFANTRY_BRAKE - 1)].map((_, i) => addUnit(br, 0, 'rifleman', 10 + i, 30));
   ok(!infantryBrake(br, 0, 'hard', brMen), `${INFANTRY_BRAKE - 1} soldiers at home: training goes on`);
@@ -709,7 +708,6 @@ const commander = quiet((ok: Ok) => {
   ok(!infantryBrake(arena({ ...ON, pace: 'long' }), 0, 'hard', brMen), 'nor at a paced size (Long)');
   br.ai[0].waveIds = [brMen[0].id];
   ok(!infantryBrake(br, 0, 'hard', brMen), 'a soldier in a wave does not count');
-  ok(medicsWanted(pick, 0, 'easy', 3, 30) === 3 && medicsWanted(arena(OFF), 0, 'hard', 3, 30) === 3, "Easy and off: the commander's own number");
   ok(fullPicks.every(k => k !== null && !HOLDERS.includes(k)), `with ${PICKET_HOLD} MG and AT Teams and Marksmen for the picket, the mobile stand-ins instead (${fullPicks.join(', ')})`);
   // Skyhunters against the value of the aircraft, one per aircraft at most.
   const sky = arena();
@@ -736,11 +734,15 @@ const field = quiet((ok: Ok) => {
   holdGround(e, 0, 'easy', emen, stage, picket);
   ok(emen.every(u => u.order.type === 'idle'), 'Easy holds no ground');
   // Section 4: a smaller home guard once two defences stand; the picket's keepers stay out of the waves.
-  const hg = arena();
+  const hg = arena({ ...ON, pace: 'long' });
   ok(homeGuard(hg, 0) === HOME_GUARD, `no defences: a home guard of ${HOME_GUARD}`);
   addBuilding(hg, 0, 'turret', 10, 40);
   addBuilding(hg, 0, 'turret', 14, 40);
-  ok(homeGuard(hg, 0) === HOME_GUARD_DEFENDED, `two turrets standing: a home guard of ${HOME_GUARD_DEFENDED}`);
+  ok(homeGuard(hg, 0) === HOME_GUARD_DEFENDED, `two turrets standing at a paced size: a home guard of ${HOME_GUARD_DEFENDED}`);
+  const hq = arena();
+  addBuilding(hq, 0, 'turret', 10, 40);
+  addBuilding(hq, 0, 'turret', 14, 40);
+  ok(homeGuard(hq, 0) === HOME_GUARD, `at Quick the home guard stays ${HOME_GUARD}`);
   const gmen = [...Array(5)].map((_, i) => addUnit(hg, 0, 'rifleman', stage.x + (i % 3), stage.y + Math.floor(i / 3)));
   holdGround(hg, 0, 'hard', gmen, stage, picket);
   ok(gmen.filter(u => u.order.type === 'attackMove').length === 5 - HOME_GUARD_DEFENDED, 'and the rest go forward');

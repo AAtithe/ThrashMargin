@@ -818,6 +818,9 @@ const reverse = quiet((ok: Ok) => {
   unitIn(junk, on.foe.id)!.threat = 'x' as never;
   const fixed = migrateState(junk)!;
   ok(unitIn(fixed, on.me.id)!.threat === undefined && unitIn(fixed, on.foe.id)!.threat === undefined, 'a junk memory is dropped');
+  const stale = copy(on.s);
+  unitIn(stale, on.me.id)!.threat = [1, 2, stale.tick - 50];
+  ok(hash(unitIn(migrateState(copy(stale))!, on.me.id)!.threat) === hash([1, 2, stale.tick - 50]), 'a lapsed memory on a vehicle standing still loads as it was (the battle drops it at its next step)');
   const raw = copy(on.s) as GameState & { setup: Record<string, unknown> };
   raw.setup.armourCommand = false;
   ok(unitIn(migrateState(raw)!, on.me.id)!.threat === undefined, 'and every memory without the toggle');

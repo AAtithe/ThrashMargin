@@ -52,7 +52,7 @@ import { interceptable } from './fortification';
 // round7:structures begin.
 import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from './aiStructures';
 // Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
-import { clearGarrisons, holdGround, infantryAiOn, infantryBrake, infantryPick, infantryStructures, medicsWait, medicsWanted, picketKeepers, picketSpot, skyGuard, useRangers } from './aiInfantry';
+import { clearGarrisons, holdGround, infantryAiOn, infantryBrake, infantryPick, infantryStructures, medicsWait, picketKeepers, picketSpot, skyGuard, useRangers } from './aiInfantry';
 // Round 11: the computer and Armour Command (fireline-round11-vehicles.md section 3).
 import { armourAiOn, armourField, armourMix, armourStructures, busyLine, flakGate, wantPioneer } from './aiArmour';
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
@@ -1804,8 +1804,7 @@ function advancedUnits(
     const medics = units.filter(u => UNITS[u.kind].medic).length + iq.filter(q => q.kind === 'medic').length;
     let kind: UnitKind | null = null;
     // Round 10: with Infantry Command, Normal and harder pick by role (aiInfantry.ts); null otherwise.
-    // Round 10, section 4: with Infantry Command, Normal and harder keep fewer (medicsWanted; the same number without it).
-    const medicDue = medics < medicsWanted(s, owner, aiDifficulty(s, owner), Math.min(t.counter ? 3 : 1, Math.floor(soldiers / 6)), soldiers);
+    const medicDue = medics < Math.min(t.counter ? 3 : 1, Math.floor(soldiers / 6));
     const byRole = medicDue ? null : infantryPick(s, owner, aiDifficulty(s, owner), units, armourHeavy, infantryHeavy, fortified);
     if (medicDue) kind = 'medic';
     else if (byRole) kind = byRole;
