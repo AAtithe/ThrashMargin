@@ -419,7 +419,8 @@ harder (three Helipads, gun strikes every 120 ticks, bomb strikes every 500). Be
 Brutal's alone:
 
 - Waves sized against the defender: the price of the target team's army and its armed structures. A
-  reserve worth 1.4 times that goes at once, clock or no clock (from half way to the first attack); one
+  reserve worth 1.4 times that goes at once, clock or no clock (from half way to the first attack; but
+  never through a hold, a next attack pushed past the commander's own clock: 2026-12-06, ai.ts `holding`); one
   worth under 0.9 of it waits, within its patience, for more.
 - Focus fire: each wave member fires on the weakest enemy unit already in its reach (least health for
   the damage its weapon does to it), so damage kills rather than spreads; never a chase.

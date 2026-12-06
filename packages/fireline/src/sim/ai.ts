@@ -29,7 +29,7 @@ import {
   type SupportPower,
   type UnitKind,
 } from './rules';
-import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, oreLeft, pacedResearch, powerOf, producerFor, readyStructure, techAllowed, unlocked } from './state';
+import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, openingClock, oreLeft, pacedResearch, powerOf, producerFor, readyStructure, techAllowed, unlocked } from './state';
 import { isAlly, isEnemy } from './sides';
 import { alliedPlan, chooseEnemy, enemyLists } from './aiSides';
 import type { AiMemory, AiMode, Building, GameState, Unit } from './types';
@@ -73,7 +73,7 @@ import { eventsPlan } from './aiEvents';
 const THREAT_REACH = 18;
 /** Hold victory: how much nearer, in tiles, an enemy-held site counts as a wave's target. */
 const HOLD_SITE_BONUS = 12;
-import { adaptAfter, adaptGreed, adaptInterval, adaptMix, adaptSiegeHold, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
+import { adaptAfter, adaptGreed, adaptInterval, adaptMix, adaptSiegeHold, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn, TIMING_JITTER } from './aiAdapt';
 // round7:adaptive end.
 
 /**
@@ -871,7 +871,15 @@ function commander(s: GameState, owner: Owner): void {
   // The adaptive commander's counter-punch and brace (aiStrength.ts, 2026-11-27).
   const adapting = adaptiveOn(s, owner);
   if (adapting) sampleFoe(s, owner, aimedAt);
-  const punch = adapting && !broke && counterPunch(s, owner, aimedAt);
+  // 2026-12-06: a hold. The commander's own clock never puts the next wave further off than its first
+  // attack (openingClock) or an interval with the adaptive jitter from now; a nextAttack beyond both was
+  // pushed there to hold the waves (the fortified road's opening, a harness holding the attacks), and the
+  // two waves that go without the clock, the counter-punch and Brutal's measured wave, keep it. Never in
+  // a mission or a planet battle (where Defend lives), which set their own clocks. Nothing changes
+  // without a hold.
+  const holding =
+    !s.mission && !s.planet && mem.nextAttack > s.tick + Math.round(d.attackInterval * (1 + TIMING_JITTER)) && mem.nextAttack > openingClock(s, owner);
+  const punch = adapting && !broke && !holding && counterPunch(s, owner, aimedAt);
   // Round 9: how long an outmatched or bracing wave may wait past due (WAVE_PATIENCE, shortened on Hard).
   const patience = t.patience === 1 ? WAVE_PATIENCE * d.attackInterval : Math.round(WAVE_PATIENCE * d.attackInterval * t.patience);
   // Brutal (round 9, 3.4): waves sized against the defender's measured strength (its army and armed
@@ -880,7 +888,7 @@ function commander(s: GameState, owner: Owner): void {
   const brutal = diff === 'brutal';
   let brutalGo = false;
   let brutalShort = false;
-  if (brutal && mem.wavePhase === 0 && !held) {
+  if (brutal && mem.wavePhase === 0 && !held && !holding) {
     const fit = recruits();
     const defence = defenceWorth(s, owner, aimedAt);
     const worth = fit.reduce((a, u) => a + UNITS[u.kind].cost, 0);
