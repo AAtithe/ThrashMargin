@@ -452,7 +452,11 @@ export function migrateEvents(raw: unknown, s: GameState): BattleEvents | null {
   if (!eventsOn(s)) return null;
   const r = raw as Partial<BattleEvents> | null;
   const whole = (v: unknown, min = 0): v is number => Number.isInteger(v) && (v as number) >= min;
-  if (!r || typeof r !== 'object' || !whole(r.n) || !whole(r.next) || !whole(r.seed) || !Array.isArray(r.live)) return null;
+  // The stream's seed is whatever rng.ts `next` last returned, a signed 32-bit integer, so it is negative
+  // about half the time (only the first is stored unsigned). Fix 2026-12-06: a negative seed failed
+  // `whole` and the save lost its events altogether; any 32-bit integer is kept exactly as saved.
+  const seedOk = !!r && Number.isInteger(r.seed) && (r.seed as number) >= -0x80000000 && (r.seed as number) <= 0xffffffff;
+  if (!r || typeof r !== 'object' || !whole(r.n) || !whole(r.next) || !seedOk || !Array.isArray(r.live)) return null;
   const n = s.players.length;
   const live: FieldEvent[] = [];
   for (const x of r.live.slice(0, 16)) {
@@ -465,6 +469,6 @@ export function migrateEvents(raw: unknown, s: GameState): BattleEvents | null {
       out.hold = { team: h.team as number, ticks: h.ticks as number };
     live.push(out);
   }
-  return { n: r.n!, next: r.next!, seed: r.seed! >>> 0, live };
+  return { n: r.n!, next: r.next!, seed: r.seed!, live };
 }
 

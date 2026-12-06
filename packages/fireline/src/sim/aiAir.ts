@@ -48,7 +48,7 @@ import { roadSide } from './aiOpening';
 // Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
 import { infantryAiOn, researchList, skyhunterWanted } from './aiInfantry';
 // Round 11: Armour Command's research, loadouts and anti-air (fireline-round11-vehicles.md section 3).
-import { armedAir, armourLoadouts, armourResearch } from './aiArmour';
+import { armedAir, armourLoadouts, armourResearch, behindResearch, quietSky } from './aiArmour';
 
 /**
  * The computer commander's air power, anti-air and research (fireline-round4-design.md, workstream
@@ -379,7 +379,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
     const skyhunters = infantryAiOn(s) ? skyhunterWanted(s, owner, foeAirUnits, queued('skyhunter')) : queued('skyhunter') < Math.min(8, Math.ceil(foeAir * t.skyhuntersPer));
     if (skyhunters && p.queues.infantry.length < queueCap(s, owner, 'infantry') && fund(s, owner, unitSpec(s, owner, 'skyhunter').cost))
       if (canQueue(s, owner, 'infantry', 'skyhunter')) doQueue(s, owner, 'infantry', 'skyhunter');
-    if (queued('flaktrack') < Math.min(4, Math.ceil(foeAir * t.flaktracksPer)) && p.queues.vehicle.length < queueCap(s, owner, 'vehicle') && fund(s, owner, vehiclePrice(s, owner, 'flaktrack')))
+    if (!quietSky(s, owner, diff) && queued('flaktrack') < Math.min(4, Math.ceil(foeAir * t.flaktracksPer)) && p.queues.vehicle.length < queueCap(s, owner, 'vehicle') && fund(s, owner, vehiclePrice(s, owner, 'flaktrack')))
       if (canQueue(s, owner, 'vehicle', 'flaktrack')) doQueue(s, owner, 'vehicle', 'flaktrack');
     const cannons = count('flakcannon') + (p.queues.building.some(q => q.kind === 'flakcannon') ? 1 : 0);
     if (cannons < Math.min(t.flakCannons, Math.ceil(foeAir / 2))) queueStructure(s, owner, 'flakcannon');
@@ -433,7 +433,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
       const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
       // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
       const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;
-      const next = fort ?? (behind ? null : eras ? eraNext(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))) : nextResearch(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)), true));
+      const next = fort ?? (behind ? behindResearch(s, owner, diff) : eras ? eraNext(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))) : nextResearch(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)), true));
       const pos = next && UPGRADE_LINE[next];
       if (next && pos && pos.mark === 3) {
         const line = pos.line;
