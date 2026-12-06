@@ -5,15 +5,19 @@
  *
  * Section 3.1 (Normal and harder, with the toggle; the fixes are behind it so that battles without it
  * replay as before):
- *  - Anti-air against armed aircraft only (armedAir): unarmed scouts buy none.
- *  - Repair Trucks go to the hurt: an idle truck drives to the most hurt own vehicle within
- *    TRUCK_REACH (mendHurt).
+ *  - Anti-air against armed aircraft only (armedAir): unarmed scouts buy none, and no Flak Track on
+ *    any path under fewer than FLAK_SKY enemy armed aircraft (quietSky, flakGate).
+ *  - Repair Trucks go to the hurt: a truck drives to the nearest badly hurt own vehicle within
+ *    TRUCK_REACH, hurt vehicles in the reserve drive to a truck (mendHurt), and a truck mending is
+ *    not called back to the wave (truckStays).
  *  - Loadouts from Mk I: Smoke launchers and fuel tanks where they fit as soon as they open, Side skirts
  *    on the heavier hulls once Heavy assembly lands (armourLoadouts).
  *
  * Section 3.2 and 3.3 (Normal, Hard and Brutal; the tuning marked Hard is Hard and Brutal only):
  *  - Research: Heavy assembly after Armour plating, Combat engineering after Heavy plating; Hard adds
- *    Breakthrough, the Bulwark character Hull-down (armourResearch).
+ *    Breakthrough, the Bulwark character Hull-down (armourResearch). At a paced size Engine tuning
+ *    leads (the tank's first module), and at Long and Epic on Hard Heavy assembly and Combat engineering next
+ *    (paceLead); behind, Engine tuning alone is let through (behindResearch).
  *  - One Armour Works once Heavy assembly is done (armourStructures).
  *  - The mix by measured worth (armourMix): Flame Tank 4, Bastion 2, the Buggy at half; Tank Destroyers
  *    when the enemy fields armour, Mortar Carriers when it fields infantry, two APCs a wave on Hard.
@@ -24,7 +28,8 @@
  *  - The Smoke screen on the wave as it comes within SMOKE_REACH of an enemy defence (useSmoke).
  *  - Hard: the wave's guns (Artillery, Mortar and Missile Carriers) keep GUN_BACK tiles behind its body
  *    (gunLine), and a wave of FLANK_WAVE or more sends its FLANK_SIZE fastest vehicles round to one side
- *    of the enemy's body to strike side and rear arcs (flank).
+ *    of the enemy's body to strike side and rear arcs (flank). At Long and Epic, between waves, the
+ *    reserve's guns go out to shell what is near enough (sorties).
  *
  * Pure like the rest of src/sim/: no clock, no dice; every choice is a function of the state.
  */
@@ -35,11 +40,11 @@ import { canQueue, doMove, doQueue, doStance } from './commands';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { doPower, powerProblem } from './mission';
 import { doBoard, doUnload, unloadProblem } from './transport';
-import { ARMOUR_COMMAND_GATES, HEAVY_WORKS_KINDS, MODULES, UNITS, UPGRADES, UPGRADE_LINE, hardPlay, type BuildingKind, type Difficulty, type ModuleId, type Owner, type UnitKind, type UpgradeId } from './rules';
-import { isAlly } from './sides';
+import { ARMOUR_COMMAND_GATES, HEAVY_WORKS_KINDS, MODULES, REPAIR_TRUCK_SEEK, UNITS, UPGRADES, UPGRADE_LINE, hardPlay, type BuildingKind, type Difficulty, type GamePace, type ModuleId, type Owner, type UnitKind, type UpgradeId } from './rules';
+import { isAlly, isEnemy } from './sides';
 import { LATE_HEAVY, lateGame } from './aiTiers';
-import { unitSpecOf } from './specs';
-import { countBuildings, lineCount } from './state';
+import { buildingSpecOf, unitSpecOf } from './specs';
+import { countBuildings, lineCount, paceOf, pacedResearch } from './state';
 import type { Building, GameState, Unit } from './types';
 
 type Pt = { x: number; y: number };
@@ -84,29 +89,103 @@ export function armedAir(s: GameState, diff: Difficulty, air: Unit[]): Unit[] {
   return air.filter(u => !!unitSpecOf(s, u).weapon);
 }
 
-/** Tiles within which an idle Repair Truck goes to a hurt vehicle. */
-export const TRUCK_REACH = 12;
-/** A vehicle under this share of its health is hurt enough to go to. */
-const HURT = 0.8;
+/**
+ * Enemy armed aircraft (touchable ones) below which, with the toggle, the commander buys no Flak Track
+ * on any path: the anti-air plan (aiAir.ts) and the adaptive mix, which adds Flak Tracks on its air
+ * lean, and that lean has a floor from a Helipad merely seen (aiAdapt.ts adaptObserve). Section 4 asks
+ * for under 6% of vehicle spend on Flak Tracks against a sky of fewer than three armed aircraft; one
+ * or two are left to Skyhunters, Interceptors and Flak Cannons.
+ */
+export const FLAK_SKY = 3;
 
-/** Idle Repair Trucks drive to the most hurt own vehicle within TRUCK_REACH (each truck its own). */
-export function mendHurt(s: GameState, owner: Owner, diff: Difficulty, units: Unit[]): void {
+/** True when this side, with the toggle (Normal and harder), buys no Flak Track: fewer than FLAK_SKY enemy armed aircraft up. */
+export function quietSky(s: GameState, owner: Owner, diff: Difficulty): boolean {
+  if (!armourAiOn(s) || !plays(diff)) return false;
+  let n = 0;
+  for (const u of s.units) {
+    if (u.hp <= 0 || !isAir(u) || UNITS[u.kind].untouchable || !isEnemy(s, owner, u.owner) || !unitSpecOf(s, u).weapon) continue;
+    if (++n >= FLAK_SKY) return false;
+  }
+  return true;
+}
+
+/** The vehicle mix without Flak Tracks under a quiet sky (quietSky); the same array otherwise. */
+export function flakGate(s: GameState, owner: Owner, diff: Difficulty, choices: [UnitKind, number][]): [UnitKind, number][] {
+  if (!choices.some(([k, w]) => k === 'flaktrack' && w > 0) || !quietSky(s, owner, diff)) return choices;
+  return choices.map(([k, w]): [UnitKind, number] => [k, k === 'flaktrack' ? 0 : w]);
+}
+
+/** Tiles within which an idle Repair Truck goes to a hurt vehicle. */
+export const TRUCK_REACH = 20;
+/** A vehicle under this share of its health is hurt enough to go to. */
+const HURT = 0.9;
+/** Tiles a vehicle at full health would count as further off than a wreck at none, in a truck's choice. */
+const TRUCK_SHARE_TILES = 8;
+
+/**
+ * With the toggle (Normal and harder): a truck with a hurt own ground vehicle within REPAIR_TRUCK_SEEK
+ * (the reach at which an idle truck finds one itself, engineering.ts menderStep) stays to mend it, so
+ * the engineering plan's "follow the wave" leaves it be (aiEngineering.ts). Before, a truck that had
+ * driven to a hurt vehicle was called back to the wave's middle on the commander's next turn.
+ */
+export function truckStays(s: GameState, owner: Owner, diff: Difficulty, t: Unit, units: Unit[]): boolean {
+  if (!armourAiOn(s) || !plays(diff)) return false;
+  return units.some(u => u !== t && u.owner === owner && isVehicle(u) && !isAir(u) && u.kind !== 'repairtruck' && u.hp < (u.maxHp ?? UNITS[u.kind].hp) && dist(u.x, u.y, t.x, t.y) <= REPAIR_TRUCK_SEEK);
+}
+
+/** Tiles within which a hurt vehicle in the reserve drives to a Repair Truck (section 3.1). */
+export const TO_TRUCK = 15;
+
+/**
+ * Repair Trucks and the hurt (section 3.1). A truck that is idle or driving (following the wave, or
+ * finding a hurt vehicle itself) goes to the most hurt own vehicle under HURT within TRUCK_REACH, each
+ * truck its own, and keeps after it as it moves; and a hurt vehicle in the reserve, idle and out of
+ * the fight, drives to the nearest truck within TO_TRUCK. Measured (vehicle probe, Long): trucks idle
+ * at the staging point with nothing hurt beside them, or driving after a wave's middle, mended in
+ * under a tenth of the samples. Trucks carry no gun, so no other plan moves them but the engineering
+ * plan, which leaves a truck with a hurt vehicle near it be (truckStays).
+ */
+export function mendHurt(s: GameState, owner: Owner, diff: Difficulty, units: Unit[], reserve: Unit[] = []): void {
   if (!armourAiOn(s) || !plays(diff)) return;
   const taken = new Set<number>();
+  const trucks: Unit[] = [];
   for (const t of units) {
-    if (t.kind !== 'repairtruck' || t.order.type !== 'idle' || t.engage) continue;
+    if (t.kind !== 'repairtruck' || t.engage) continue;
+    trucks.push(t);
+    if (t.order.type !== 'idle' && t.order.type !== 'move') continue;
     let best: Unit | null = null;
-    let worst = HURT;
+    let bestScore = Infinity;
     for (const u of units) {
       if (u === t || !isVehicle(u) || isAir(u) || taken.has(u.id) || u.kind === 'repairtruck') continue;
       const share = u.hp / (u.maxHp ?? UNITS[u.kind].hp);
-      if (share >= worst || dist(u.x, u.y, t.x, t.y) > TRUCK_REACH) continue;
-      worst = share;
-      best = u;
+      const d = dist(u.x, u.y, t.x, t.y);
+      if (share >= HURT || d > TRUCK_REACH) continue;
+      // The nearest of the hurt, the more hurt counting as nearer: a long chase after the worst
+      // mended nothing on the way.
+      const score = d + share * TRUCK_SHARE_TILES;
+      if (score < bestScore) {
+        bestScore = score;
+        best = u;
+      }
     }
     if (!best) continue;
     taken.add(best.id);
-    if (dist(best.x, best.y, t.x, t.y) > 1.5) doMove(s, owner, [t.id], best.x, best.y, false);
+    if (dist(best.x, best.y, t.x, t.y) > 1.5 && !(t.order.type === 'move' && dist(t.order.x, t.order.y, best.x, best.y) < 1)) doMove(s, owner, [t.id], best.x, best.y, false);
+  }
+  if (!trucks.length) return;
+  for (const u of reserve) {
+    if (!isVehicle(u) || isAir(u) || UNITS[u.kind].mender || u.order.type !== 'idle' || u.engage) continue;
+    if (u.hp >= (u.maxHp ?? UNITS[u.kind].hp) * HURT) continue;
+    let near: Unit | null = null;
+    let nd = TO_TRUCK;
+    for (const t of trucks) {
+      const d = dist(u.x, u.y, t.x, t.y);
+      if (d < nd) {
+        nd = d;
+        near = t;
+      }
+    }
+    if (near && nd > 1.5) doMove(s, owner, [u.id], near.x, near.y, false);
   }
 }
 
@@ -124,7 +203,7 @@ export function armourLoadouts(s: GameState, diff: Difficulty, table: Partial<Re
     for (const m of ms) if (!list.includes(m) && MODULES[m].fits.includes(k)) list.push(m);
     out[k] = list;
   };
-  add('tank', ['skirts', 'smoke']);
+  add('tank', ['skirts', 'smoke', 'fueltank']);
   add('bastion', ['skirts']);
   add('flametank', ['skirts']);
   add('tankdestroyer', ['longbarrel', 'skirts']);
@@ -155,7 +234,45 @@ export function armourResearch(s: GameState, owner: Owner, diff: Difficulty, lis
   const chosen = s.players[owner].doctrines?.armourcommand as UpgradeId | undefined;
   const doctrine = chosen ?? (characterOf(s, owner) === 'bulwark' ? 'hulldown' : hardPlay(diff) ? 'breakthrough' : null);
   if (doctrine) after('combateng', doctrine);
-  return lateGates(s, owner, out);
+  return lateGates(s, owner, paceLead(s, diff, out));
+}
+
+/**
+ * Paced research stands still while a side is outmatched in the field (aiAir.ts, `behind`). With the
+ * toggle (Normal and harder) one mark is let through all the same: Engine tuning, the cheapest (600
+ * at a paced size) and the one that opens the extra fuel tank, while the side holds no mark that opens
+ * a Battle Tank's module. Measured (vehicle probe, Standard): the side behind researched nothing for
+ * the whole battle and built every tank bare. Null otherwise, and once a module is open.
+ */
+export function behindResearch(s: GameState, owner: Owner, diff: Difficulty): UpgradeId | null {
+  if (!armourAiOn(s) || !plays(diff) || !pacedResearch(s)) return null;
+  if (MODULES_FOR_TANK.some(m => has(s, owner, MODULES[m].unlock))) return null;
+  return UPGRADES.engines.requires.every(k => countBuildings(s, owner, k) > 0) ? 'engines' : null;
+}
+const MODULES_FOR_TANK: ModuleId[] = (Object.keys(MODULES) as ModuleId[]).filter(m => MODULES[m].fits.includes('tank'));
+
+/** Paces at which the whole tree is in play (rules.ts GAME_PACES), where Armour Command's first two marks lead the list. */
+const WHOLE_TREE_PACES: GamePace[] = ['long', 'epic'];
+
+/**
+ * Paced research (Standard and slower) with the toggle: Engines first, since it opens the extra fuel
+ * tank, the first module a Battle Tank can carry (the probe found three tanks in four built bare at
+ * Long, before any module's research landed). At Long and Epic, on Hard and Brutal, Heavy assembly and Combat
+ * engineering next, each taken as soon as its structures (and with the era tree its era) allow:
+ * placed after the plating marks they came at minute 25 or never, and no side built a Tank
+ * Destroyer, an Armour Works and a Pioneer in the same battle. Armour plating goes between them: a Mk I
+ * mark like Heavy assembly, it counts toward the era door Combat engineering waits behind, and without
+ * it the Flame Tank (gated on plating) fell from 50 built in eight battles to one. Normal keeps its
+ * order after Engine tuning: with the marks leading, the held Normal mirror at Long in
+ * drive-hightiers.ts stood no Prototype Works or Battlefield Command by minute 35 (the credits went
+ * on the line and the Works). Quick (unpaced) keeps its list.
+ */
+function paceLead(s: GameState, diff: Difficulty, list: UpgradeId[]): UpgradeId[] {
+  if (!pacedResearch(s)) return list;
+  const lead: UpgradeId[] = ['engines'];
+  if (hardPlay(diff) && WHOLE_TREE_PACES.includes(paceOf(s))) lead.push('heavyassembly', 'plating', 'combateng');
+  const first = lead.filter(id => list.includes(id));
+  return [...first, ...list.filter(id => !first.includes(id))];
 }
 
 /**
@@ -324,7 +441,7 @@ export function armourField(
   foes: Unit[],
 ): void {
   if (!armourAiOn(s) || !plays(diff)) return;
-  mendHurt(s, owner, diff, units);
+  mendHurt(s, owner, diff, units, reserve);
   ambushes(s, owner, reserve, home, enemyHome);
   pioneers(s, owner, units, home, enemyHome, foes);
   apcs(s, owner, units, reserve, wave, enemy, foes);
@@ -332,6 +449,60 @@ export function armourField(
   if (hardPlay(diff) && wave.length) {
     gunLine(s, owner, wave);
     flank(s, owner, wave, foes);
+  }
+  if (hardPlay(diff) && !wave.length) sorties(s, owner, reserve, home, enemyHome, enemy, foes);
+}
+
+/** A sortie goes when this many guns stand idle in the reserve. */
+export const SORTIE_GUNS = 2;
+/** Of the way from home to the enemy's, the share within which a sortie picks its target. */
+const SORTIE_SHARE = 0.7;
+/** Armed enemy ground units within this of a gun send it home; this many or more near its firing spot call a sortie off. */
+const SORTIE_DANGER = 4.5;
+const SORTIE_CROWD = 4;
+
+/**
+ * Hard, at Long and Epic, between waves (no wave out): the guns in the reserve go out to shell. Two or
+ * more idle Artillery, Mortar and Missile Carriers attack-move to a spot a tile inside their range of
+ * the enemy structure or armed ground unit nearest home within SORTIE_SHARE of the way to the enemy's
+ * home, one no enemy defence reaches and without SORTIE_CROWD armed enemies round it; a gun with an
+ * armed enemy within SORTIE_DANGER falls back home. Measured (vehicle probe, Long, large): two guns in
+ * three sat idle at the staging point, nearly all of it with no wave out, since waves come half as
+ * often at Long; the gun line only steers guns in a wave. Quick and Standard keep the old reserve.
+ */
+function sorties(s: GameState, owner: Owner, reserve: Unit[], home: Pt, enemyHome: Pt, enemy: Building[], foes: Unit[]): void {
+  if (!WHOLE_TREE_PACES.includes(paceOf(s))) return;
+  const armed = foes.filter(f => !isAir(f) && f.hp > 0 && !!unitSpecOf(s, f).weapon);
+  const guns = reserve.filter(u => GUNS.includes(u.kind) && !u.engage);
+  // Out already: back home from anything that closes.
+  for (const g of guns) {
+    if (g.order.type !== 'attackMove' || !armed.some(f => dist(f.x, f.y, g.x, g.y) < SORTIE_DANGER)) continue;
+    doMove(s, owner, [g.id], home.x, home.y, false);
+  }
+  const idle = guns.filter(u => u.order.type === 'idle' && u.hp >= (u.maxHp ?? UNITS[u.kind].hp) * 0.5).sort((a, z) => a.id - z.id);
+  if (idle.length < SORTIE_GUNS) return;
+  const reach = dist(home.x, home.y, enemyHome.x, enemyHome.y) * SORTIE_SHARE;
+  const defences = enemy.filter(b => b.hp > 0 && !!buildingSpecOf(s, b).weapon);
+  const c = middleOf(idle);
+  let best: Pt | null = null;
+  let bestD = reach;
+  const consider = (p: Pt) => {
+    const d = dist(p.x, p.y, home.x, home.y);
+    if (d >= bestD) return;
+    const spot = toward(p, c, 7);
+    if (defences.some(b => distToBuilding(spot.x, spot.y, b) <= buildingSpecOf(s, b).weapon!.range + 1)) return;
+    if (armed.filter(f => dist(f.x, f.y, spot.x, spot.y) < 6).length >= SORTIE_CROWD) return;
+    bestD = d;
+    best = p;
+  };
+  for (const b of enemy) if (b.hp > 0) consider(buildingCentre(b));
+  for (const f of armed) consider(f);
+  if (!best) return;
+  const target: Pt = best;
+  for (const g of idle) {
+    const range = unitSpecOf(s, g).weapon?.range ?? 6;
+    const at = clampTo(s, toward(target, c, Math.max(2, range - 1)));
+    doMove(s, owner, [g.id], at.x, at.y, true);
   }
 }
 

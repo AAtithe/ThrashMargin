@@ -71,6 +71,12 @@ function setup(ok: Ok): void {
   const back = migrateState(raw)!;
   ok(back && back.setup!.characters === false && back.setup!.events === false && back.events === undefined, 'an older save loads with both off and no events');
   ok(!charactersOn(back) && !eventsOn(back), 'and neither is in play');
+  // The events' stream seed is a signed 32-bit integer after its first step (rng.ts `next`): a save
+  // with a negative one keeps its events exactly (fix 2026-12-06; it lost them before).
+  const neg = fresh(BOTH);
+  neg.events!.seed = -1655050430;
+  const negBack = migrateState(copy(neg))!;
+  ok(negBack.events?.seed === -1655050430 && negBack.events.next === neg.events!.next, 'a save whose events seed is negative keeps its events as they were');
   // A battle with them off has no events at all.
   ok(fresh({ map: 'plains' }).events === undefined, 'no events state without the setup');
   // Never in a mission or a planet battle, even with the setup's keys on.
