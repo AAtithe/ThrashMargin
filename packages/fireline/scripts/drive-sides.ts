@@ -401,7 +401,10 @@ function battleTests(ok: Ok): void {
       const label = `${sides} sides ${mode === 'ffa' ? 'free for all' : 'teams'}, ${map}, ${tech}`;
       runs.push({ label, winner: s.winner, tick: s.tick });
       for (let o = 0; o < sides; o++) ok(s.players[o].stats.harvested > 0, `${label}: side ${o} harvested ore`);
-      ok(shots > 50, `${label}: there was fighting (${shots} shots seen)`);
+      // Shots are sampled every 40 ticks, so a short battle shows few: count what fell as well.
+      // (2026-12-06: with the computers aiming at the player, a free-for-all can end in ten minutes.)
+      const killed = s.players.reduce((n, p) => n + p.stats.killed, 0);
+      ok(shots > 15 && killed >= 10, `${label}: there was fighting (${shots} shots seen, ${killed} destroyed)`);
       ok(allyShots === 0, `${label}: no shot at an ally (${allyShots} of ${shots})`);
       if (s.winner !== null) {
         const up = s.players.map((_, o) => o).filter(o => standing(s, o));

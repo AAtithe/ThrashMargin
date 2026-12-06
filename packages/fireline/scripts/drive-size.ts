@@ -102,6 +102,8 @@ const strip = (k: string, v: unknown) =>
             // High tiers (2026-11-28): off is the earlier battle exactly.
             (k === 'highTiers' && v === false) ||
             (k === 'eras' && v === false) ||
+            // Computer focus (2026-12-06): low is the earlier commander exactly.
+            (k === 'computerFocus' && v === 'low') ||
             // Air Command (round 9), Infantry Command (round 10) and Armour Command (round 11): off is the earlier battle exactly.
             ((k === 'airCommand' || k === 'infantryCommand' || k === 'armourCommand') && v === false) ||
             // Victory (2026-11-27): conquest is the earlier battle exactly.
@@ -383,10 +385,11 @@ const PRE_ROUND6: Record<string, string> = {
 const KINDS: Record<string, Partial<SkirmishSetup> | undefined> = {
   nosetup: undefined,
   // round7:adaptive: each states the adaptive commander off, as every battle was before round 7.
-  lines: { map: 'random', tech: 'advanced', research: 'lines', adaptive: false },
-  classic: { map: 'random', tech: 'advanced', research: 'classic', adaptive: false },
-  standard: { map: 'random', tech: 'standard', adaptive: false },
-  three: { map: 'random', tech: 'advanced', research: 'lines', sides: 3, adaptive: false },
+  // 2026-12-06: and the computer focus low, the commander's choice of enemy before that day.
+  lines: { map: 'random', tech: 'advanced', research: 'lines', adaptive: false, computerFocus: 'low' },
+  classic: { map: 'random', tech: 'advanced', research: 'classic', adaptive: false, computerFocus: 'low' },
+  standard: { map: 'random', tech: 'standard', adaptive: false, computerFocus: 'low' },
+  three: { map: 'random', tech: 'advanced', research: 'lines', sides: 3, adaptive: false, computerFocus: 'low' },
 };
 /** A battle as the pre-round-6 constants were made: autopiloted, side 0 at the default difficulty. */
 const hashBattle = (seed: string, d: Difficulty, setup: Partial<SkirmishSetup> | undefined): GameState =>
