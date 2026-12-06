@@ -514,3 +514,35 @@ reached Mk II at Quick. `campaign:fire` passes (7,713 assertions) and `npm run c
 
 How to play's Armour Command section says that a vehicle ordered straight back from a shooter that has
 just hit it reverses, at 60% of its speed, in place of "one fleeing shows its back".
+
+### 2026-12-06: the late game's heavy vehicles behind Armour Command's gates
+
+`check:deep` failed in `drive-hightiers.ts`, "the late game in a held battle" (a held Normal mirror on
+DEFAULT_SETUP, random map, Long pace, seed hold-a, run to minute 35): side 0 fielded no heavy vehicle.
+It passed before this round. The cause is section 2.2's gates meeting the late-game commander
+(aiTiers.ts `lateGame`, `LATE_HEAVY`). With the toggle the Rail Tank needs Heavy plating, the Rotary
+Cannon Autoloaders and the Atomic Tank Combat engineering, and the Rail and Atomic Tanks come only out
+of an Armour Works (Heavy assembly). The late game lifted the "match the opponent first" gates and put
+the three kinds in the mix, but never told research about them, and the difficulty's order reaches
+those marks last. Instrumented minute by minute: side 0 (the Bulwark list) was outmatched from minute
+13 to 21, so paced research stood still (the older rule, lifted at tier four's time); from minute 21 it
+researched Engines, Entrenching, Assault, Field repair and the Logistics line, and at minute 35 still
+had none of Calibration, Autoloaders, Armour plating or Heavy assembly. Its Prototype Works (minute 24)
+and Battlefield Command (minute 28) stood; the picker skipped every heavy kind as locked. Off, the same
+side had Rotary Cannons at minute 22, since nothing but the structures gated them.
+
+Fix (aiArmour.ts `lateGates`, the last step of `armourResearch`): in the late game, until one LATE_HEAVY
+kind is open by research, the missing research of the kind that costs least to open goes to the front
+of the list, its line's Mk I first (in this battle Calibration and Autoloaders, for the Rotary Cannon).
+Once one is open the list is the difficulty's own again. Nothing changes without the toggle, before
+tier four's time, without high tiers, or on Easy (`armourResearch` returns the list as given): the four
+off-hash battles hash exactly as before (22562ff7ba4f6442, 585350e1ad2f5865, f0d38f29036310ac,
+588a3d83835b0a74). The held battle now has side 0's Rotary Cannon on the line by minute 30.
+
+The test is unchanged. `drive-hightiers.ts` passes on its own, every deep section included (139
+assertions). The ladder named in the brief (`--map random --armour-command`) runs without high tiers,
+so `lateGame` is never true there and the change cannot show in it.
+With high tiers on as well (`-- --map random --armour-command --high-tiers`, 150 seeds, Quick, one way
+round) the results are identical before and after the fix: Hard beats Normal 128 to 20 (2 unfinished)
+and Normal beats Easy 150 to 0, battle for battle, since Quick battles end at 17 to 19 minutes, before
+tier four's time. `npm run check` and `campaign:fire` (7,713 assertions) pass.

@@ -35,8 +35,9 @@ import { canQueue, doMove, doQueue, doStance } from './commands';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { doPower, powerProblem } from './mission';
 import { doBoard, doUnload, unloadProblem } from './transport';
-import { MODULES, UNITS, hardPlay, type BuildingKind, type Difficulty, type ModuleId, type Owner, type UnitKind, type UpgradeId } from './rules';
+import { ARMOUR_COMMAND_GATES, HEAVY_WORKS_KINDS, MODULES, UNITS, UPGRADES, UPGRADE_LINE, hardPlay, type BuildingKind, type Difficulty, type ModuleId, type Owner, type UnitKind, type UpgradeId } from './rules';
 import { isAlly } from './sides';
+import { LATE_HEAVY, lateGame } from './aiTiers';
 import { unitSpecOf } from './specs';
 import { countBuildings, lineCount } from './state';
 import type { Building, GameState, Unit } from './types';
@@ -154,7 +155,46 @@ export function armourResearch(s: GameState, owner: Owner, diff: Difficulty, lis
   const chosen = s.players[owner].doctrines?.armourcommand as UpgradeId | undefined;
   const doctrine = chosen ?? (characterOf(s, owner) === 'bulwark' ? 'hulldown' : hardPlay(diff) ? 'breakthrough' : null);
   if (doctrine) after('combateng', doctrine);
-  return out;
+  return lateGates(s, owner, out);
+}
+
+/**
+ * The late game (aiTiers.ts lateGame) with Armour Command: the research the heavy late vehicles
+ * (LATE_HEAVY) wait for goes first, until one of them is open. Armour Command gates them behind its
+ * research (ARMOUR_COMMAND_GATES: the Rail Tank Heavy plating, the Rotary Cannon Autoloaders, the
+ * Atomic Tank Combat engineering, and the Rail and Atomic Tanks an Armour Works, so Heavy assembly);
+ * the difficulty's order put those marks last, so a held late game on DEFAULT_SETUP fielded no heavy
+ * vehicle by minute 35 (build log, round 11 fix). The kind whose missing research costs least is
+ * chosen, its line's earlier mark first. The list as given before the late game or once one is open.
+ */
+function lateGates(s: GameState, owner: Owner, list: UpgradeId[]): UpgradeId[] {
+  if (!lateGame(s, owner)) return list;
+  let best: UpgradeId[] | null = null;
+  let bestCost = Infinity;
+  for (const [kind] of LATE_HEAVY) {
+    const chain: UpgradeId[] = [];
+    const need = (id: UpgradeId) => {
+      const pos = UPGRADE_LINE[id];
+      if (pos && pos.mark > 1) {
+        const before = (Object.keys(UPGRADE_LINE) as UpgradeId[]).find(k => UPGRADE_LINE[k]!.line === pos.line && UPGRADE_LINE[k]!.mark === pos.mark - 1);
+        if (before) need(before);
+      }
+      if (!has(s, owner, id) && !chain.includes(id)) chain.push(id);
+    };
+    const gate = ARMOUR_COMMAND_GATES[kind];
+    if (gate) need(gate);
+    if (HEAVY_WORKS_KINDS.includes(kind)) need('heavyassembly');
+    // One already open (or open but for its structures): nothing to hurry.
+    if (!chain.length) return list;
+    const cost = chain.reduce((a, id) => a + UPGRADES[id].cost, 0);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = chain;
+    }
+  }
+  if (!best) return list;
+  const first = best;
+  return [...first, ...list.filter(id => !first.includes(id))];
 }
 
 // ---- Structures ---------------------------------------------------------------------------------
