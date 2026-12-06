@@ -1,7 +1,7 @@
 import { doMove } from './commands';
 import { buildingCentre, dist } from './grid';
 import { isWalkable } from './map';
-import { UNITS, type Owner } from './rules';
+import { COMPUTER_FOCUS, UNITS, type Owner } from './rules';
 import { alliesOf, enemiesOf, isAlly, sidesOf } from './sides';
 import { isStructure } from './state';
 import type { Building, GameState, Unit } from './types';
@@ -32,23 +32,19 @@ const HELP_SHARE = 0.5;
 /** Within this many tiles of home, a unit counts as at home. */
 const HOME_RANGE = 30;
 /**
- * 2026-12-06: how much nearer the player (side 0) counts to a computer choosing among several
- * enemies. Without it the computers spent most of a free-for-all on each other: on the three-sided
- * maps the two computers' bases are as near each other as the player's, so they locked onto each
- * other from the first wave (each wearing the other down, so each kept reading the other as the
- * weaker and therefore the nearer) and aimed at the player 4% of the time against a fair 50%; with
- * four sides 28% against a fair 33%. The player is the opponent the battle is for.
+ * 2026-12-06: the player pull and the crowding (COMPUTER_FOCUS in rules.ts, chosen by
+ * setup.computerFocus; 'normal' where a battle has no setup). Without them (the 'low' setting) the
+ * computers spent most of a free-for-all on each other: on the three-sided maps the two computers'
+ * bases are as near each other as the player's, so they locked onto each other from the first wave
+ * (each wearing the other down, so each kept reading the other as the weaker and therefore the
+ * nearer) and aimed at the player 5% of the time against a fair 50%; with four sides 28% against a
+ * fair 33%. The pull alone tipped over the other way: the strength term rewards hitting whoever is
+ * already being hit, so from 0.9 down every computer in a four-sided battle piled onto the player.
+ * The crowding spreads the waves out again.
  */
-export const PLAYER_PULL = 0.7;
-/**
- * 2026-12-06: how much farther an enemy counts for each other computer, not on this side's team,
- * already aiming at it. The pull alone tipped over: the strength term rewards hitting whoever is
- * already being hit, so from 0.9 down every computer in a four-sided battle piled onto the player
- * and the player was out in six to eight battles of eight. With this the computers spread their
- * waves: measured over 16 seeds each, the player draws about half of all computer waves with
- * three sides and with four (scratch measurement, not a harness; see the commit).
- */
-export const CROWD = 1.35;
+function focusOf(s: GameState): { pull: number; crowd: number } {
+  return COMPUTER_FOCUS[s.setup?.computerFocus ?? 'normal'] ?? COMPUTER_FOCUS.normal;
+}
 
 /** A side's standing structures, in id order. */
 const structuresOf = (s: GameState, owner: Owner): Building[] => s.buildings.filter(b => b.owner === owner && isStructure(b));
@@ -109,8 +105,8 @@ function walkFrom(s: GameState, from: { x: number; y: number }, to: { x: number;
 /**
  * Which enemy `owner` attacks: with one enemy standing, that one (and its memory is left alone).
  * With several, the nearest standing enemy base by walking distance, weighted by that side's
- * strength (a weaker enemy counts as nearer). A computer counts the player nearer by PLAYER_PULL
- * and an enemy farther by CROWD for each computer rival already aiming at it, so the player is its
+ * strength (a weaker enemy counts as nearer). A computer counts the player nearer by the setup's
+ * pull and an enemy farther by its crowding for each computer rival already aiming at it, so the player is its
  * main opponent without every computer piling onto one side. A quarter off for the enemy an ally is
  * already aiming at, so allies tend to strike together, and a twentieth off for the enemy the next
  * way round the map, so near ties break the same way for every seat. Kept for FOCUS_TICKS once chosen, unless that enemy
@@ -131,15 +127,16 @@ export function chooseEnemy(s: GameState, owner: Owner): Owner | null {
       .map(a => s.ai[a]?.focus)
       .filter((f): f is Owner => f !== undefined),
   );
-  const rivals = owner === 0 ? [] : sidesOf(s).filter(r => r !== 0 && r !== owner && !isAlly(s, owner, r));
+  const { pull, crowd } = focusOf(s);
+  const rivals = owner === 0 || crowd === 1 ? [] : sidesOf(s).filter(r => r !== 0 && r !== owner && !isAlly(s, owner, r));
   let best = standing[0];
   let bestScore = Infinity;
   standing.forEach((o, i) => {
     const walk = Number.isFinite(walks[i]) ? walks[i] : home ? dist(home.x, home.y, bases[i].x, bases[i].y) * 1.5 : 0;
     let score = walk * (0.6 + 0.4 * (strengths[i] / strongest));
     if (allyFocus.has(o)) score *= 0.75;
-    if (o === 0 && owner !== 0) score *= PLAYER_PULL;
-    if (owner !== 0) for (const r of rivals) if (s.ai[r]?.focus === o) score *= CROWD;
+    if (o === 0 && owner !== 0) score *= pull;
+    for (const r of rivals) if (s.ai[r]?.focus === o) score *= crowd;
     // Ties (and near ties: on a symmetric map every side starts as far from each neighbour) go the
     // same way round the map for every side, so no seat is everyone's first choice.
     if (home && turnsAhead(s, home, bases[i])) score *= 0.95;

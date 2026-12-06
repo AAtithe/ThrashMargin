@@ -79,7 +79,7 @@ function metaOf(s: LoadedSave): SaveMeta {
     return { id: s.id, name: s.name, turn: planetSaveTurn(s), status: planetSaveStatus(s), savedAt: Date.now(), kind: 'planet', preset: s.planet.options.preset };
   }
   return { id: s.id, name: s.name, turn: Math.floor(s.tick / 600), status: statusOf(s), savedAt: Date.now(), ...(s.mapType ? { mapType: s.mapType } : {}),
-    ...(s.players.length > 2 ? { sides: s.players.length as 3 | 4, mode: s.setup?.mode === 'teams' ? ('teams' as const) : ('ffa' as const) } : {}),
+    ...(s.players.length > 2 ? { sides: s.players.length as 3 | 4, mode: s.setup?.mode === 'teams' || s.setup?.mode === 'alone' ? s.setup.mode : ('ffa' as const) } : {}),
     ...(s.setup?.size === 'large' || s.setup?.size === 'huge' || s.setup?.size === 'vast' || s.setup?.size === 'continental' ? { size: s.setup.size } : {}),
   };
 }

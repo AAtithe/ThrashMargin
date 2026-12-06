@@ -64,6 +64,8 @@ import {
   type Owner,
   type ResearchMode,
   type SideMode,
+  type ComputerFocus,
+  COMPUTER_FOCUS_ORDER,
   type SkirmishSetup,
   type SupportPower,
   type UnitKind,
@@ -161,7 +163,9 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Sides and mode: anything but 2, 3 or 4 sides falls back to the base's; anything but 'ffa' or
   // 'teams' is 'ffa'; two sides are always 'ffa'.
   const sides = r.sides === 2 || r.sides === 3 || r.sides === 4 ? r.sides : base.sides === 3 || base.sides === 4 ? base.sides : 2;
-  const mode: SideMode = sides > 2 && r.mode === 'teams' ? 'teams' : 'ffa';
+  const mode: SideMode = sides > 2 && (r.mode === 'teams' || r.mode === 'alone') ? r.mode : 'ffa';
+  // 2026-12-06: how much the computers aim at the player. Absent (every setup saved before then) or junk: 'normal'.
+  const computerFocus: ComputerFocus = COMPUTER_FOCUS_ORDER.includes(r.computerFocus as ComputerFocus) ? (r.computerFocus as ComputerFocus) : 'normal';
   // Research mode (round 5b): standard tech is always 'classic'.
   const research: ResearchMode = tech === 'standard' ? 'classic' : r.research === 'classic' || r.research === 'lines' ? r.research : base.research;
   // Game pace (round 6; the cards call it game size): anything not a pace takes the base's. Kept on
@@ -247,7 +251,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Armour Command (round 11; armour.ts): likewise on only when exactly true, with advanced tech and
   // development lines.
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}) };
+  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */

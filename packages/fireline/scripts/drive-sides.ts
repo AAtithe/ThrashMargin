@@ -65,6 +65,20 @@ function setupTests(ok: Ok): void {
   ok(teamsFor(4, 'ffa').join() === '0,1,2,3', 'teamsFor: four sides free for all, each its own team');
   ok(teamsFor(3, 'teams').join() === '0,1,0', 'teamsFor: three sides as teams, sides 0 and 2 against side 1');
   ok(teamsFor(4, 'teams').join() === '0,1,0,1', 'teamsFor: four sides as teams, 0 and 2 against 1 and 3');
+  // 2026-12-06: all against you, and how much the computers aim at the player.
+  ok(teamsFor(2, 'alone').join() === '0,1', 'teamsFor: two sides all against you are [0, 1]');
+  ok(teamsFor(3, 'alone').join() === '0,1,1' && teamsFor(4, 'alone').join() === '0,1,1,1', 'teamsFor: all against you puts every computer on one team');
+  for (const n of [3, 4] as const) ok(normaliseSetup({ sides: n, mode: 'alone' }).mode === 'alone', `normaliseSetup keeps all against you with ${n} sides`);
+  ok(normaliseSetup({ sides: 2, mode: 'alone' }).mode === 'ffa', 'normaliseSetup: two sides all against you read as free for all');
+  ok(DEFAULT_SETUP.computerFocus === 'normal' && LEGACY_SETUP.computerFocus === 'normal', 'the default and legacy setups state computer focus Normal');
+  ok(normaliseSetup({ sides: 3 }).computerFocus === 'normal', 'computer focus left out (every setup saved before it) reads as Normal');
+  for (const junk of ['Low', 'max', 1, null, {}]) ok(normaliseSetup({ sides: 3, computerFocus: junk as never }).computerFocus === 'normal', `computer focus ${JSON.stringify(junk)} reads as Normal`);
+  for (const f of ['low', 'normal', 'high'] as const) ok(normaliseSetup({ sides: 4, computerFocus: f }).computerFocus === f, `computer focus ${f} is kept`);
+  const lone = createInitialState('alone', 'alone', { seed: 'alone', createdAt: 0, setup: { map: 'plains', tech: 'standard', credits: 3000, ore: 'normal', sides: 4, mode: 'alone' } });
+  ok(JSON.stringify(lone.teams) === '[0,1,1,1]', 'all against you, four sides: teams [0, 1, 1, 1]');
+  ok(enemiesOf(lone, 0).join() === '1,2,3' && ([1, 2, 3] as Owner[]).every(o => enemiesOf(lone, o).join() === '0'), 'all against you: the computers fight only the player');
+  ok(lone.players[0].credits > lone.players[1].credits && lone.players[1].credits === lone.players[3].credits, 'all against you: the player, alone against a team, starts with more credits');
+  ok(([1, 2, 3] as Owner[]).every(o => chooseEnemy(copy(lone), o) === 0), 'all against you: every computer aims at the player');
 
   // A battle of each kind, as created.
   for (const [n, mode] of [[3, 'ffa'], [3, 'teams'], [4, 'ffa'], [4, 'teams']] as [3 | 4, SideMode][]) {
@@ -217,6 +231,18 @@ function commanderTests(ok: Ok): void {
     const four = newBattle(`ai-player4-${map}`, 4, 'ffa', map, 'standard', false);
     const picks = ([1, 2, 3] as Owner[]).map(o => chooseEnemy(four, o));
     ok(picks.includes(0) && !picks.every(f => f === 0), `four sides, ${map}: some computers aim at the player, not all (${picks.join(', ')})`);
+  }
+  // The settings. Low is the commander before 2026-12-06: on the three-sided maps the two computers
+  // aim at each other first. High: both aim at the player, and in four sides more of them than Normal.
+  for (const map of ['plains', 'canyon', 'lakes'] as const) {
+    const at = (focus: 'low' | 'normal' | 'high', n: 3 | 4): (Owner | null)[] => {
+      const b = createInitialState(`focus-${map}`, 'f', { seed: `focus-${map}`, createdAt: 0, setup: { map, tech: 'standard', credits: 3000, ore: 'normal', sides: n, mode: 'ffa', computerFocus: focus } });
+      return (n === 3 ? [1, 2] : [1, 2, 3] as Owner[]).map(o => chooseEnemy(b, o as Owner));
+    };
+    ok(at('low', 3).join() === '2,1', `computer focus Low, three sides, ${map}: the computers aim at each other, as before 2026-12-06 (${at('low', 3).join()})`);
+    ok(at('high', 3).every(f => f === 0), `computer focus High, three sides, ${map}: both computers aim at the player (${at('high', 3).join()})`);
+    const onPlayer = (f: 'low' | 'normal' | 'high') => at(f, 4).filter(x => x === 0).length;
+    ok(onPlayer('low') <= onPlayer('normal') && onPlayer('normal') <= onPlayer('high'), `computer focus, four sides, ${map}: Low, Normal, High put no fewer computers on the player in turn (${onPlayer('low')}, ${onPlayer('normal')}, ${onPlayer('high')})`);
   }
   // Crowding: with the other computer already on the player and the pull cancelled out by distance,
   // the second computer goes for the side nobody is aiming at.

@@ -203,7 +203,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             : {}),
           ...(typeof r.map_type === 'string' && (MAP_TYPES as readonly string[]).includes(r.map_type) ? { mapType: r.map_type } : {}),
           // Battles of three or four sides: how many, and whether they were played as teams.
-          ...(Number(r.sides) === 3 || Number(r.sides) === 4 ? { sides: Number(r.sides), mode: r.mode === 'teams' ? 'teams' : 'ffa' } : {}),
+          ...(Number(r.sides) === 3 || Number(r.sides) === 4 ? { sides: Number(r.sides), mode: r.mode === 'teams' || r.mode === 'alone' ? r.mode : 'ffa' } : {}),
           // Round 5: a battle on a larger map says so.
           ...(r.size === 'large' || r.size === 'huge' || r.size === 'vast' ? { size: r.size } : {}),
         }));

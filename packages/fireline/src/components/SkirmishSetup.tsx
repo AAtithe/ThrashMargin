@@ -47,6 +47,9 @@ import {
   type ResearchMode,
   type SideMode,
   type SkirmishSetup,
+  type ComputerFocus,
+  COMPUTER_FOCUS_ORDER,
+  COMPUTER_FOCUS_TEXT,
   type SupportPower,
   type TechLevel,
   type UnitKind,
@@ -196,7 +199,8 @@ export function readStoredSetup(): SkirmishSetup {
       credits: SETUP_CREDIT_CHOICES.includes(r.credits as number) ? (r.credits as number) : DEFAULT_SETUP.credits,
       ore: r.ore === 'poor' || r.ore === 'normal' || r.ore === 'rich' ? r.ore : DEFAULT_SETUP.ore,
       sides,
-      mode: (r.sides === 3 || r.sides === 4) && r.mode === 'teams' ? 'teams' : 'ffa',
+      mode: (r.sides === 3 || r.sides === 4) && (r.mode === 'teams' || r.mode === 'alone') ? r.mode : 'ffa',
+      computerFocus: COMPUTER_FOCUS_ORDER.includes(r.computerFocus as ComputerFocus) ? (r.computerFocus as ComputerFocus) : 'normal',
       victory: r.victory === 'hold' ? 'hold' : 'conquest',
       research: r.research === 'classic' || r.research === 'lines' ? r.research : DEFAULT_SETUP.research,
       // A setup stored before the merge with main kept the pace as `size` ('quick', 'long', 'epic'
@@ -406,13 +410,26 @@ export default function SkirmishSetupPanel({
             <div className="fl-setup-field">
               <Label>Mode</Label>
               <div className="fl-seg" role="radiogroup" aria-label="Mode">
-                {(['ffa', 'teams'] as SideMode[]).map(m => (
+                {(['ffa', 'teams', 'alone'] as SideMode[]).map(m => (
                   <button key={m} type="button" role="radio" aria-checked={value.mode === m} data-testid={`mode-${m}`} onClick={() => set({ mode: m })}>
-                    {m === 'ffa' ? 'Free for all' : 'Teams'}
+                    {MODE_NAMES[m]}
                   </button>
                 ))}
               </div>
               <p className="fl-setup-note">{MODE_TEXT[value.sides === 4 ? 4 : 3][value.mode]}</p>
+            </div>
+          )}
+          {value.sides > 2 && value.mode === 'ffa' && (
+            <div className="fl-setup-field">
+              <Label>Computer focus</Label>
+              <div className="fl-seg" role="radiogroup" aria-label="Computer focus">
+                {COMPUTER_FOCUS_ORDER.map(f => (
+                  <button key={f} type="button" role="radio" aria-checked={value.computerFocus === f} data-testid={`focus-${f}`} onClick={() => set({ computerFocus: f })}>
+                    {COMPUTER_FOCUS_TEXT[f].name}
+                  </button>
+                ))}
+              </div>
+              <p className="fl-setup-note">{COMPUTER_FOCUS_TEXT[value.computerFocus].text}</p>
             </div>
           )}
         </div>
@@ -593,6 +610,8 @@ export default function SkirmishSetupPanel({
             <p className="fl-setup-note">
               {value.sides === 3 && value.mode === 'teams'
                 ? `Every side starts with the same, except the ${SIDE_NAMES[1]}, alone against two, which starts with ${LONE_SIDE_CREDITS} times as much.`
+                : value.sides > 2 && value.mode === 'alone'
+                ? `Every computer starts with the same. You, alone against ${value.sides - 1}, start with ${LONE_SIDE_CREDITS} times as much.`
                 : value.sides === 2
                   ? 'Both sides start with the same.'
                   : 'Every side starts with the same.'}
@@ -828,14 +847,18 @@ function MapSizeField({ value, onPick }: { value: SkirmishSetup; onPick: (size: 
   );
 }
 
+const MODE_NAMES: Record<SideMode, string> = { ffa: 'Free for all', teams: 'Teams', alone: 'All against you' };
+
 const MODE_TEXT: Record<3 | 4, Record<SideMode, string>> = {
   3: {
     ffa: 'Every side for itself. You win when every other side is out.',
     teams: 'Two against one: you and an ally against a commander with more starting credits.',
+    alone: 'Both computers on one team against you. They never fight each other and they help each other when you attack.',
   },
   4: {
     ffa: 'Every side for itself. You win when every other side is out.',
     teams: 'Two against two: you and the ally beside you against the two across the map.',
+    alone: 'All three computers on one team against you. They never fight each other and they help each other when you attack.',
   },
 };
 
@@ -856,6 +879,12 @@ function SideLine({ setup }: { setup: SkirmishSetup }) {
     return (
       <p className="fl-setup-note fl-side-line" data-testid="side-line">
         Every side for itself: {join(sidesList)}.
+      </p>
+    );
+  if (setup.mode === 'alone')
+    return (
+      <p className="fl-setup-note fl-side-line" data-testid="side-line">
+        You alone against {join(sidesList.slice(1))}.
       </p>
     );
   const ours = sidesList.filter(o => teams[o] === teams[0]);

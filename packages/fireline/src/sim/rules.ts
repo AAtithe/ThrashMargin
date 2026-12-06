@@ -2472,8 +2472,17 @@ export interface SkirmishSetup {
   ore: OreLevel;
   /** How many sides fight: side 0 (the player) and one, two or three computer commanders. */
   sides: 2 | 3 | 4;
-  /** 'ffa': every side for itself. 'teams': two teams (see teamsFor in sides.ts). Always 'ffa' with 2 sides. */
+  /**
+   * 'ffa': every side for itself. 'teams': two teams. 'alone' (2026-12-06): every computer on one
+   * team against the player. See teamsFor in sides.ts. Always 'ffa' with 2 sides.
+   */
   mode: SideMode;
+  /**
+   * 2026-12-06: how much the computers aim their attacks at the player when they have several enemies
+   * (aiSides.ts chooseEnemy; COMPUTER_FOCUS). 'low' is the commander before that date exactly, which
+   * spent most of a free-for-all on the other computers. Absent or junk: 'normal'.
+   */
+  computerFocus: ComputerFocus;
   /** 'classic': the five flat upgrades. 'lines': development lines, doctrines and loadouts. Advanced tech only. */
   research: ResearchMode;
   /**
@@ -2688,7 +2697,27 @@ export const GRAND_PRESET_BLURBS: Record<GrandPreset, string> = {
   epic: 'Four powers on a Continental map. Four hours or more, decided on cities held at eight.',
 };
 
-export type SideMode = 'ffa' | 'teams';
+export type SideMode = 'ffa' | 'teams' | 'alone';
+
+export type ComputerFocus = 'low' | 'normal' | 'high';
+export const COMPUTER_FOCUS_ORDER: ComputerFocus[] = ['low', 'normal', 'high'];
+/**
+ * What each setting does in chooseEnemy (aiSides.ts): `pull`, how much nearer the player counts to a
+ * computer; `crowd`, how much farther an enemy counts for each other computer already aiming at it.
+ * Measured over 16 seeds of each (side 0 under the autopilot), the share of computer waves aimed at
+ * the player: low 5% with three sides, 28% with four (fair shares 50% and 33%); normal 49% and 50%;
+ * high in the build log (fireline-design.md, 2026-12-06).
+ */
+export const COMPUTER_FOCUS: Record<ComputerFocus, { pull: number; crowd: number }> = {
+  low: { pull: 1, crowd: 1 },
+  normal: { pull: 0.7, crowd: 1.35 },
+  high: { pull: 0.5, crowd: 1.1 },
+};
+export const COMPUTER_FOCUS_TEXT: Record<ComputerFocus, { name: string; text: string }> = {
+  low: { name: 'Low', text: 'The computers pick whichever enemy is nearest and weakest, so they often fight each other.' },
+  normal: { name: 'Normal', text: 'You are the computers\' main target, but they do not all come for you at once.' },
+  high: { name: 'High', text: 'The computers come for you first and mostly leave each other alone.' },
+};
 
 /** What the lobby offers a new skirmish by default. */
 export const DEFAULT_SETUP: SkirmishSetup = {
@@ -2698,6 +2727,7 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   ore: 'normal',
   sides: 2,
   mode: 'ffa',
+  computerFocus: 'normal',
   size: 'standard',
   sites: false,
   victory: 'conquest',
@@ -2752,6 +2782,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   ore: 'normal',
   sides: 2,
   mode: 'ffa',
+  computerFocus: 'normal',
   size: 'standard',
   sites: false,
   victory: 'conquest',
@@ -2799,6 +2830,7 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   ore: 'normal',
   sides,
   mode: 'ffa',
+  computerFocus: 'normal',
   size,
   sites: true,
   victory: 'conquest',

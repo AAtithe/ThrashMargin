@@ -4119,3 +4119,42 @@ panel adds all three; time holds while it is open, like the Menu.
 Tested by `npm run test:api` (a copy carries its own id and name and the battle; another account's
 battle, a junk id and a campaign are refused) and in Chromium: Ctrl+S, the clock holding, a copy
 keeping its moment while the original plays on and is saved on the switch, light, dark and 375px.
+
+### 2026-12-06: Computers aim at the player; All against you; Computer focus
+
+Reported: in a battle of three or four sides the computers spent more time attacking each other than
+the player. Measured with side 0 under the autopilot, 16 seeds each: the computers' waves were aimed
+at the player 5% of the time with three sides (fair share 50%) and 28% with four (fair share 33%).
+Cause: `chooseEnemy` (`aiSides.ts`) weighed only walking distance and strength. On the three-sided
+maps the two computers sit as near each other as the player, so they picked each other on the first
+wave, and the strength term (a weaker enemy counts as nearer) kept them locked together as they wore
+each other down.
+
+Two terms, computer sides only (the autopilot in side 0's seat, and every two-sided battle, choose
+as before): a pull, by which the player counts nearer, and crowding, by which an enemy counts farther
+for each other computer rival already aiming at it. The pull alone behaved like a cliff: from 0.9
+down every computer in a four-sided battle piled onto the player, who was out in six to eight
+battles of eight. The crowding spreads the waves out again.
+
+`setup.computerFocus` chooses the pair (`COMPUTER_FOCUS`, `rules.ts`), shown in the lobby for a free
+for all of three or four sides. Share of computer waves at the player, three sides and four:
+
+| Setting | Pull | Crowding | Three sides | Four sides |
+|---|---|---|---|---|
+| Low (the commander before this date) | 1 | 1 | 5% | 28% |
+| Normal | 0.7 | 1.35 | 49% | 50% |
+| High | 0.5 | 1.1 | 97% | 68% |
+
+A setup without the field (every save before this date) reads as Normal, so existing battles get the
+fix; Low keeps the old commander reachable. Grand War presets state Normal.
+
+New mode, All against you (`mode: 'alone'`, `teamsFor` gives `[0, 1, 1]` or `[0, 1, 1, 1]`): every
+computer on one team against the player. They never fight each other and help each other through
+`alliedPlan`. The player, alone against a team, gets `LONE_SIDE_CREDITS` (2.25 times the credits) by
+the existing rule. Even so the autopilot lost 15 of 16 at both sizes: it is the hard mode, and the
+difficulty setting still applies. Grand War diplomacy stays free for all only.
+
+Tested in `scripts/drive-sides.ts`: the teams, normalising the mode and the setting (absent and junk
+read as Normal), every computer aiming at the player in All against you, Low reproducing the old
+choice on the three-sided maps, Low, Normal and High putting no fewer computers on the player in turn,
+and crowding sending the second computer elsewhere.
