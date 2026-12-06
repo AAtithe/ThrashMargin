@@ -4119,3 +4119,21 @@ panel adds all three; time holds while it is open, like the Menu.
 Tested by `npm run test:api` (a copy carries its own id and name and the battle; another account's
 battle, a junk id and a campaign are refused) and in Chromium: Ctrl+S, the clock holding, a copy
 keeping its moment while the original plays on and is saved on the switch, light, dark and 375px.
+
+### 2026-12-06: Failed route searches remembered (the deep suite's two-hour run)
+
+`npm run check:deep` stopped finishing inside two hours after round 11. Nothing hung: the Grand War
+battle sections had grown, G2's from a few minutes to 18.5. A profile of a Grand War battle put 65% of
+the time in `tilePath`, 97% of that from `harvestStep`. A hauler whose nearest ore lies beyond water,
+trees or a wall gets an empty route, gives the tile up, picks the same tile again next tick and searches
+again: on a huge map each of those searches runs to the expansion limit. The fault is old (it shows with
+every round 9 to 11 toggle off too); Infantry and Armour Command, on in every Grand War preset, only
+changed which battles hit it and for how long.
+
+`tilePath` (grid.ts) now remembers a search that found no step at all, keyed by start, goal and sea,
+for as long as the tiles, the structures and the expansion limit are exactly as they were (the grid is
+compared in full before a remembered failure is used, because callers mark tiles taken in their own
+grid as they go). The answer is the one the search would give, so no battle plays differently: three
+battles (Grand War with every toggle on, Grand War with them off, a large skirmish) end with the same
+state hash before and after. A 20-minute Grand War battle went from 132 to 50 seconds (minutes 15 to
+20: 69 to 15), one with the toggles off from 34 to 19; skirmish at standard and large is unchanged.
