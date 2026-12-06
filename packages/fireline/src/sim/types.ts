@@ -161,6 +161,11 @@ export interface Unit {
   settled?: number;
   /** Infantry Command (round 10, infantry.ts), infantry only: suppression points, 1 to SUPPRESS_MAX; absent at none. */
   suppress?: number;
+  /**
+   * Armour Command (round 11, armour.ts), ground vehicles only: where the last direct-fire hit came
+   * from and the tick that memory lapses ([x, y, until]); a move away from it within reach is a reverse.
+   */
+  threat?: [number, number, number];
   /** Armour Command (round 11, armour.ts), Pioneers only: anti-tank mines carried, 0 to MINE_LOAD. */
   mines?: number;
   /** High tiers, Rotary Cannons only: shots in the current run, to SPIN_MAX (hightiers.ts). */

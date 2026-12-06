@@ -54,7 +54,7 @@ import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from
 // Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
 import { clearGarrisons, holdGround, infantryAiOn, infantryPick, infantryStructures, picketSpot, useRangers } from './aiInfantry';
 // Round 11: the computer and Armour Command (fireline-round11-vehicles.md section 3).
-import { armourAiOn, armourField, armourMix, armourStructures, wantPioneer } from './aiArmour';
+import { armourAiOn, armourField, armourMix, armourStructures, busyLine, wantPioneer } from './aiArmour';
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
 // round7:structures end.
 // round7:adaptive begin. The adaptive commander (fireline-round7-adaptive.md): every hook returns its input unchanged when off.
@@ -581,9 +581,12 @@ function commander(s: GameState, owner: Owner): void {
   // round6:A begin. Two armies (fireline-round6-design.md): A may change the unit choices from here
   // to "round6:A end" (and the lists in advancedUnits and nextStructure) by the side's army;
   // Meridian's choices stay exactly as they are.
+  // Round 11: whether the commander is saving with its vehicle lines resting (for a structure, research
+  // or a dear vehicle), so that the extra lines are kept busy at the end of the turn (busyLine below).
+  let rested = saving;
   if (!saving && adv) {
     const nextRaid = mem.raidIds.length > 0 ? Infinity : Math.max(mem.nextRaid, t.firstRaid);
-    advancedUnits(s, owner, t, units, foeInfantry, foeArmour, foeTurrets, raidBuggies, nextRaid);
+    rested = advancedUnits(s, owner, t, units, foeInfantry, foeArmour, foeTurrets, raidBuggies, nextRaid);
   } else if (!saving) {
     // Two, as with one Barracks; more (a line per Barracks) only from credits to spare.
     if (iq.length < 2 || (iq.length < lineCount(s, owner, 'infantry') + 1 && extraLine(s, p.credits, t.lineReserve))) {
@@ -668,6 +671,10 @@ function commander(s: GameState, owner: Owner): void {
   // Returns at once on Easy and with both toggles off.
   if (adv) structuresPlan(s, owner, diff, home, units, foes, new Set([...mem.waveIds, ...mem.raidIds]));
   // round7:structures end.
+
+  // Round 11 (aiArmour.ts): while saving, the extra vehicle lines kept busy from 1500 credits. Last, after
+  // every plan that takes back units not yet started to pay for something, so what it queues starts.
+  if (rested && adv && mode !== 'defend' && armourAiOn(s)) busyLine(s, owner, diff, kind => upkeepAllows(s, owner, kind));
 
   // Producers send new units to a staging point on the side facing the enemy.
   const stage = openGround(s, owner, toward(home, enemyHome, stageDistance(s)));
@@ -1704,7 +1711,7 @@ function advancedUnits(
   foeTurrets: number,
   raidBuggies: number,
   nextRaid: number,
-): void {
+): boolean {
   const p = s.players[owner];
   const iq = p.queues.infantry;
   const vq = p.queues.vehicle;
@@ -1798,6 +1805,7 @@ function advancedUnits(
     kind = kind ?? 'rifleman';
     if (upkeepAllows(s, owner, kind) && canQueue(s, owner, 'infantry', kind)) doQueue(s, owner, 'infantry', kind);
   }
+  return waiting > 0;
 }
 
 /** The free tiles beside a Repair Bay's footprint, where a vehicle is mended. */

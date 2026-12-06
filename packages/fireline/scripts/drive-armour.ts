@@ -8,9 +8,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { AMBUSH_OUT, APC_WAVE, MINE_OUT, SMOKE_REACH, TRUCK_REACH, armedAir, armourAiOn, armourField, armourLoadouts, armourMix, armourResearch, armourStructures, mineSpots } from '../src/sim/aiArmour';
-import { arcOf, armourCommandOn, armourTakenMul, hullDown, mineSeen, veiled, worksOnly } from '../src/sim/armour';
-import { canQueue } from '../src/sim/commands';
+import { AMBUSH_OUT, APC_WAVE, BUSY_LINE_CREDITS, MINE_OUT, SMOKE_REACH, TRUCK_REACH, armedAir, armourAiOn, armourField, armourLoadouts, armourMix, armourResearch, armourStructures, busyLine, mineSpots } from '../src/sim/aiArmour';
+import { arcOf, armourCommandOn, armourTakenMul, backingOff, hullDown, mineSeen, noteThreat, veiled, worksOnly } from '../src/sim/armour';
+import { canQueue, doMove } from '../src/sim/commands';
 import { linesFor } from '../src/sim/fortify';
 import { powerProblem } from '../src/sim/mission';
 import { doctrineProblem, researchProblem } from '../src/sim/research';
@@ -41,6 +41,9 @@ import {
   MINE_LOAD,
   MODULES,
   POWERS,
+  REVERSE_RANGE,
+  REVERSE_SPEED,
+  REVERSE_TICKS,
   SKIRMISH_POWERS,
   SKIRTS_TAKEN,
   SMOKE_SEEN,
@@ -740,6 +743,114 @@ const commander = quiet((ok: Ok) => {
   ok(men.filter(u => u.boarding === apc.id).length === 4, 'four soldiers sent aboard an empty APC at home');
 });
 
+/**
+ * The reverse (section 3.2): a vehicle falling back under fire backs off with its front to the
+ * threat, slower, rather than turning its rear to it. And the extra vehicle lines kept busy.
+ */
+const reverse = quiet((ok: Ok) => {
+  // A tank facing east with an enemy tank 4 tiles east of it, firing; once hit, sent west (straight away).
+  const contact = (setup: Partial<SkirmishSetup>): { s: GameState; me: Unit; foe: Unit } => {
+    const s = arena(setup);
+    const me = post(s, 0, 'tank', C.x + 0.5, C.y + 0.5, 1, 0);
+    const foe = post(s, 1, 'tank', C.x + 4.5, C.y + 0.5, -1, 0);
+    foe.stance = 'guard';
+    let x = s;
+    for (let i = 0; i < 200 && unitIn(x, me.id)!.hp === me.hp; i++) x = tick(x, 1);
+    return { s: x, me: unitIn(x, me.id)!, foe: unitIn(x, foe.id)! };
+  };
+  const on = contact(ON);
+  const off = contact(OFF);
+  // (The shot leaves from the muzzle, a little in front of the shooter.)
+  ok(!!on.me.threat && Math.abs(on.me.threat[0] - on.foe.x) < 0.5 && Math.abs(on.me.threat[1] - on.foe.y) < 0.5 && on.me.threat[2] > on.s.tick && on.me.threat[2] <= on.s.tick + REVERSE_TICKS, `a vehicle hit by direct fire remembers where from, for ${REVERSE_TICKS} ticks`);
+  ok(off.me.threat === undefined, 'never without Armour Command');
+  const run = (c: { s: GameState; me: Unit }, x: number, y: number, attackMove = false, prep?: (u: Unit) => void, ticks = 20): Unit => {
+    const s = copy(c.s);
+    const u = unitIn(s, c.me.id)!;
+    prep?.(u);
+    doMove(s, 0, [u.id], x, y, attackMove);
+    return unitIn(tick(s, ticks), u.id)!;
+  };
+  const from = on.me.x;
+  const back = run(on, C.x - 8.5, C.y + 0.5);
+  const plain = run(off, C.x - 8.5, C.y + 0.5);
+  const dOn = from - back.x;
+  const dOff = off.me.x - plain.x;
+  ok(dOn > 0 && back.fx > 0.99, `falling back under fire, it reverses with its front to the threat (hull ${back.fx.toFixed(2)})`);
+  ok(Math.abs(dOn / dOff - REVERSE_SPEED) < 0.08, `at ${REVERSE_SPEED} of its speed (${dOn.toFixed(2)} tiles against ${dOff.toFixed(2)})`);
+  ok(plain.fx < -0.99, 'without Armour Command it turns and runs, its rear to the threat');
+  // The arc it shows: a shot from the threat lands on its front, where turning would show the rear.
+  ok(arcOf(back, on.foe.x, on.foe.y) === 'front' && arcOf(plain, off.foe.x, off.foe.y) === 'rear', 'so a shot from the threat strikes its front arc, not its rear');
+  // Only straight away (the rear arc's angle), only within reach, only on a move order, only while remembered.
+  const sideways = run(on, C.x + 0.5, C.y - 8.5);
+  const sidewaysOff = run(off, C.x + 0.5, C.y - 8.5);
+  ok(sideways.fy < -0.99 && Math.abs(on.me.y - sideways.y - (off.me.y - sidewaysOff.y)) < 0.05, 'moving across the line of fire it drives as before');
+  // An attack-move stops to fight what is in range, so the rule itself is asked: never on one.
+  const am = copy(on.s);
+  const amu = unitIn(am, on.me.id)!;
+  ok(backingOff(am, amu, -1, 0, 1) === false, 'a unit with no move order never reverses');
+  doMove(am, 0, [amu.id], C.x - 8.5, C.y + 0.5, false);
+  const straight = backingOff(am, amu, -1, 0, 1);
+  doMove(am, 0, [amu.id], C.x - 8.5, C.y + 0.5, true);
+  ok(straight && backingOff(am, amu, -1, 0, 1) === false, 'a move straight away does, an attack-move away is no fall-back');
+  const lapsed = run(on, C.x - 8.5, C.y + 0.5, false, u => (u.threat![2] = on.s.tick), 1);
+  ok(lapsed.fx < -0.99, 'once the memory lapses it turns and runs');
+  ok(run(on, C.x - 8.5, C.y + 0.5, false, u => (u.threat![2] = on.s.tick), 1).threat?.[2] !== on.s.tick, 'and the lapsed memory is dropped');
+  const far = run(on, C.x - 8.5, C.y + 0.5, false, u => (u.threat![0] = u.x + REVERSE_RANGE + 1), 1);
+  ok(far.fx < -0.99, `nor beyond ${REVERSE_RANGE} tiles of the threat`);
+  // What leaves no memory: splash, flame, an unarmed vehicle, a soldier.
+  const n = arena();
+  const tk = post(n, 0, 'tank', C.x + 0.5, C.y + 0.5);
+  noteThreat(n, tk, shot(tk, C.x + 4, C.y, 1, 0, 'artillery', 1));
+  noteThreat(n, tk, shot(tk, C.x + 4, C.y, 1, 0, 'flame'));
+  const pio = post(n, 0, 'pioneer', C.x + 2.5, C.y + 2.5);
+  noteThreat(n, pio, shot(pio, C.x + 4, C.y, 1));
+  const rif = post(n, 0, 'rifleman', C.x + 4.5, C.y + 4.5);
+  noteThreat(n, rif, shot(rif, C.x + 8, C.y, 1));
+  ok(tk.threat === undefined && pio.threat === undefined && rif.threat === undefined, 'splash, flame, an unarmed vehicle and a soldier keep no memory');
+  noteThreat(n, tk, shot(tk, C.x + 4, C.y, 1));
+  ok(tk.threat?.[2] === n.tick + REVERSE_TICKS, 'a shell does');
+  // Saves: kept when well formed, dropped when junk or without the toggle.
+  const saved = migrateState(copy(on.s))!;
+  ok(hash(unitIn(saved, on.me.id)!.threat) === hash(on.me.threat) && hash(tick(saved, 30)) === hash(tick(on.s, 30)), 'a save keeps the memory and plays on as before');
+  const junk = copy(on.s);
+  unitIn(junk, on.me.id)!.threat = [1, 2, junk.tick + REVERSE_TICKS + 99];
+  unitIn(junk, on.foe.id)!.threat = 'x' as never;
+  const fixed = migrateState(junk)!;
+  ok(unitIn(fixed, on.me.id)!.threat === undefined && unitIn(fixed, on.foe.id)!.threat === undefined, 'a junk memory is dropped');
+  const raw = copy(on.s) as GameState & { setup: Record<string, unknown> };
+  raw.setup.armourCommand = false;
+  ok(unitIn(migrateState(raw)!, on.me.id)!.threat === undefined, 'and every memory without the toggle');
+
+  // The extra vehicle lines kept busy while saving (Normal and harder, from BUSY_LINE_CREDITS).
+  const lines = (setup: Partial<SkirmishSetup>, credits: number, works = false): GameState => {
+    const s = arena(setup);
+    standAll(s, 0, 4, works);
+    addBuilding(s, 0, 'factory', 4, 12);
+    if (works) s.players[0].upgrades = ['heavyassembly', 'combateng', 'plating', 'plating2'];
+    s.players[0].credits = credits;
+    s.players[0].queues.vehicle = [];
+    return s;
+  };
+  const yes = () => true;
+  const offL = lines(OFF, 5000);
+  ok(!busyLine(offL, 0, 'hard', yes) && offL.players[0].queues.vehicle.length === 0, 'without Armour Command nothing is queued');
+  const easy = lines(ON, 5000);
+  ok(!busyLine(easy, 0, 'easy', yes) && easy.players[0].queues.vehicle.length === 0, 'nor on Easy');
+  const poor = lines(ON, BUSY_LINE_CREDITS - 1);
+  ok(!busyLine(poor, 0, 'normal', yes), `nor below ${BUSY_LINE_CREDITS} credits`);
+  const two = lines(ON, BUSY_LINE_CREDITS);
+  ok(busyLine(two, 0, 'normal', yes) && two.players[0].queues.vehicle.map(q => q.kind).join() === 'tank', `two War Factories and ${BUSY_LINE_CREDITS} credits: a Battle Tank for the extra line`);
+  ok(!busyLine(two, 0, 'normal', yes), 'one a line beyond the first, so the first rests and the saving gets there');
+  const one = arena();
+  standAll(one, 0, 4);
+  one.players[0].credits = 5000;
+  ok(!busyLine(one, 0, 'hard', yes), 'nothing with a single vehicle line');
+  const wk = lines(ON, 5000, true);
+  ok(busyLine(wk, 0, 'hard', yes) && HEAVY_WORKS_KINDS.includes(wk.players[0].queues.vehicle[0]?.kind as UnitKind), `with an Armour Works: a Works kind it can pay for (${wk.players[0].queues.vehicle[0]?.kind})`);
+  const fuel = lines(ON, 5000);
+  ok(!busyLine(fuel, 0, 'hard', () => false), 'and nothing the army cannot fuel');
+});
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Armour Command: the setup', setup],
   ['Armour Command: research gates', gating],
@@ -753,6 +864,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Armour Command: saves', saves],
   ['Armour Command: off is the old battle', offIsAbsent],
   ["Armour Command: the commander's choices", commander],
+  ['Armour Command: the reverse and the extra lines', reverse],
   ['Armour Command: whole computer battles', battles],
   ['Armour Command: purity', purity],
 ];
