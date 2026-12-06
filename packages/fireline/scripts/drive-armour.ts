@@ -8,10 +8,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { AMBUSH_OUT, APC_WAVE, BUSY_LINE_CREDITS, MINE_OUT, SMOKE_REACH, TRUCK_REACH, armedAir, armourAiOn, armourField, armourLoadouts, armourMix, armourResearch, armourStructures, busyLine, mineSpots } from '../src/sim/aiArmour';
+import { AMBUSH_OUT, APC_WAVE, BUSY_LINE_CREDITS, FLAK_SKY, MINE_OUT, SMOKE_REACH, TO_TRUCK, TRUCK_REACH, armedAir, armourAiOn, armourField, armourLoadouts, armourMix, armourResearch, armourStructures, behindResearch, busyLine, flakGate, mendHurt, mineSpots, quietSky, truckStays } from '../src/sim/aiArmour';
 import { arcOf, armourCommandOn, armourTakenMul, backingOff, hullDown, mineSeen, noteThreat, veiled, worksOnly } from '../src/sim/armour';
 import { canQueue, doMove } from '../src/sim/commands';
 import { linesFor } from '../src/sim/fortify';
+import { dist } from '../src/sim/grid';
 import { powerProblem } from '../src/sim/mission';
 import { doctrineProblem, researchProblem } from '../src/sim/research';
 import { stealthSeen } from '../src/sim/sites';
@@ -673,7 +674,7 @@ const commander = quiet((ok: Ok) => {
   ok(wt('apc', armourMix(on, 0, 'hard', mixIn, false, false, two)) === 0, `and no more than ${APC_WAVE}`);
   // Loadouts: the difficulty's own first, then Armour Command's.
   const lo = armourLoadouts(on, 'hard', table);
-  ok(lo !== table && lo.tank!.join() === 'longbarrel,tracks,skirts,smoke' && lo.buggy!.join() === 'fueltank', 'loadouts: Hard keeps its own first, then skirts and smoke');
+  ok(lo !== table && lo.tank!.join() === 'longbarrel,tracks,skirts,smoke,fueltank' && lo.buggy!.join() === 'fueltank', 'loadouts: Hard keeps its own first, then skirts, smoke and the fuel tank');
   // Repair Trucks to the hurt.
   const r = arena();
   const truck = post(r, 0, 'repairtruck', 20.5, 20.5);
@@ -851,6 +852,80 @@ const reverse = quiet((ok: Ok) => {
   ok(!busyLine(fuel, 0, 'hard', () => false), 'and nothing the army cannot fuel');
 });
 
+/**
+ * Section 4's targets (build log 2026-12-06, "section 4's missed targets"): Flak Tracks under a quiet
+ * sky, trucks that stay and hurt vehicles that come to them, the research that leads at a paced size,
+ * the one mark let through while behind, and Hard's gun sorties at Long.
+ */
+const targets = quiet((ok: Ok) => {
+  // Flak Tracks: none on any path under fewer than FLAK_SKY enemy armed aircraft.
+  const mixIn: [UnitKind, number][] = [['tank', 5], ['flaktrack', 2]];
+  const sky = arena();
+  ok(flakGate(arena(OFF), 0, 'hard', mixIn) === mixIn && flakGate(sky, 0, 'easy', mixIn) === mixIn && !quietSky(arena(OFF), 0, 'hard'), 'off and on Easy: the mix as it was, and anti-air as before');
+  addUnit(sky, 1, 'reconplane', 40, 40);
+  for (let i = 1; i < FLAK_SKY; i++) addUnit(sky, 1, 'gunship', 40 + i, 40);
+  ok(quietSky(sky, 0, 'hard') && flakGate(sky, 0, 'hard', mixIn).find(e => e[0] === 'flaktrack')![1] === 0, `under ${FLAK_SKY} armed aircraft (a Recon Plane not counted): no Flak Track in the mix nor from the anti-air plan`);
+  addUnit(sky, 1, 'gunship', 45, 40);
+  ok(!quietSky(sky, 0, 'hard') && flakGate(sky, 0, 'hard', mixIn) === mixIn, `at ${FLAK_SKY}: Flak Tracks as before`);
+  // Trucks: one beside a hurt vehicle stays; one driving goes to the hurt; a hurt vehicle in the reserve drives to a truck.
+  const tr = arena();
+  const truck = post(tr, 0, 'repairtruck', 20.5, 20.5);
+  const near = post(tr, 0, 'tank', 22.5, 20.5);
+  near.hp = 400;
+  ok(truckStays(tr, 0, 'normal', truck, tr.units) && !truckStays(tr, 0, 'easy', truck, tr.units) && !truckStays(arena(OFF), 0, 'normal', truck, tr.units), 'a truck with a hurt vehicle beside it stays (off and on Easy, as before)');
+  near.hp = UNITS.tank.hp;
+  ok(!truckStays(tr, 0, 'normal', truck, tr.units), 'and with none hurt it follows the wave as before');
+  const dr = arena();
+  const t2 = post(dr, 0, 'repairtruck', 20.5, 20.5);
+  t2.order = { type: 'move', x: 40, y: 20.5 };
+  const hurt = post(dr, 0, 'tank', 20.5, 30.5);
+  hurt.hp = 100;
+  mendHurt(dr, 0, 'normal', dr.units);
+  ok(t2.order.type === 'move' && Math.abs(t2.order.y - hurt.y) < 1, 'a truck on its way to the wave turns for a badly hurt vehicle 10 tiles off');
+  const rv = arena();
+  const t3 = post(rv, 0, 'repairtruck', 20.5, 20.5);
+  t3.order = { type: 'move', x: 20.5, y: 5.5 };
+  const back = post(rv, 0, 'tank', 20.5 + TO_TRUCK - 2, 20.5);
+  back.hp = 300;
+  back.order = { type: 'idle' };
+  const tooFar = post(rv, 0, 'tank', 20.5, 20.5 + TO_TRUCK + 2);
+  tooFar.hp = 300;
+  tooFar.order = { type: 'idle' };
+  mendHurt(rv, 0, 'normal', [t3], [back, tooFar]);
+  ok(back.order.type === 'move' && Math.abs(back.order.x - t3.x) < 1 && tooFar.order.type === 'idle', `a hurt vehicle in the reserve drives to a truck within ${TO_TRUCK} tiles, not beyond`);
+  // Research: Quick keeps its list; a paced size puts Engine tuning first; Long and Epic Armour Command's marks next.
+  const LIST: UpgradeId[] = ['refining', 'engines', 'engines2', 'calibration', 'plating', 'plating2'];
+  ok(armourResearch(arena(), 0, 'hard', LIST).slice(0, 2).join() === 'refining,engines', 'Quick: the list as before');
+  ok(armourResearch(arena({ ...ON, pace: 'standard' }), 0, 'hard', LIST).slice(0, 2).join() === 'engines,refining', 'Standard: Engine tuning first (the fuel tank)');
+  const lg = armourResearch(arena({ ...ON, pace: 'long' }), 0, 'hard', LIST);
+  ok(lg.slice(0, 5).join() === 'engines,heavyassembly,plating,combateng,refining' && lg.indexOf('breakthrough') === lg.indexOf('plating2') + 1 && LIST.every(id => lg.includes(id)), 'Long: Engine tuning, Heavy assembly, Armour plating and Combat engineering lead; the doctrine as before');
+  ok(armourResearch(arena({ ...ON, pace: 'long' }), 0, 'normal', LIST).slice(0, 3).join() === 'engines,refining,engines2', 'Long, Normal: Engine tuning first, then its own order');
+  ok(armourResearch(arena({ ...OFF, pace: 'long' }), 0, 'hard', LIST) === LIST && armourResearch(arena({ ...ON, pace: 'long' }), 0, 'easy', LIST) === LIST, 'off and on Easy at Long: the list itself');
+  // Behind: one mark let through at a paced size while no tank module is open.
+  const bh = arena({ ...ON, pace: 'standard' });
+  ok(behindResearch(bh, 0, 'hard') === null, 'behind with no Research Lab: nothing');
+  addBuilding(bh, 0, 'researchlab', 10, 10);
+  ok(behindResearch(bh, 0, 'hard') === 'engines' && behindResearch(bh, 0, 'easy') === null && behindResearch(arena(), 0, 'hard') === null, 'behind at a paced size: Engine tuning (not on Easy, not at Quick)');
+  bh.players[0].upgrades = ['calibration'];
+  ok(behindResearch(bh, 0, 'hard') === null, 'and nothing once a tank module is open');
+  // Hard's gun sorties at Long, between waves.
+  const sortie = (pace: SkirmishSetup['pace'], diff: 'normal' | 'hard') => {
+    const g = arena({ ...ON, pace });
+    const guns = [post(g, 0, 'artillery', 10.5, 10.5), post(g, 0, 'artillery', 11.5, 10.5)];
+    for (const u of guns) u.order = { type: 'idle' };
+    const foe = post(g, 1, 'rifleman', 30.5, 10.5);
+    armourField(g, 0, diff, guns, guns, [], { x: 10.5, y: 10.5 }, { x: 60.5, y: 10.5 }, [], [foe]);
+    return { g, guns, foe };
+  };
+  const ls = sortie('long', 'hard');
+  const range = UNITS.artillery.weapon!.range;
+  ok(ls.guns.every(u => u.order.type === 'attackMove' && Math.abs(dist(u.order.x, u.order.y, ls.foe.x, ls.foe.y) - (range - 1)) < 0.6), `Long, Hard: two idle guns go to shell the nearest enemy from a tile inside their range`);
+  ok(sortie('standard', 'hard').guns.every(u => u.order.type === 'idle') && sortie('long', 'normal').guns.every(u => u.order.type === 'idle'), 'not at Standard, nor on Normal');
+  const close = post(ls.g, 1, 'tank', ls.guns[0].x + 2, ls.guns[0].y);
+  armourField(ls.g, 0, 'hard', ls.guns, ls.guns, [], { x: 10.5, y: 10.5 }, { x: 60.5, y: 10.5 }, [], [ls.foe, close]);
+  ok(ls.guns[0].order.type === 'move' && Math.abs(ls.guns[0].order.x - 10.5) < 1, 'a gun out with an armed enemy closing falls back home');
+});
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Armour Command: the setup', setup],
   ['Armour Command: research gates', gating],
@@ -865,6 +940,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Armour Command: off is the old battle', offIsAbsent],
   ["Armour Command: the commander's choices", commander],
   ['Armour Command: the reverse and the extra lines', reverse],
+  ["Armour Command: section 4's targets", targets],
   ['Armour Command: whole computer battles', battles],
   ['Armour Command: purity', purity],
 ];

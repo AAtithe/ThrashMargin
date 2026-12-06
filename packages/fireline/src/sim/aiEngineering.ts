@@ -3,7 +3,8 @@ import { grandWantsCity } from './aiGrand';
 import { canQueue, doMove, doQueue, placementProblem } from './commands';
 import { deployProblem, deploySpot, doDeploy } from './engineering';
 import { buildingCentre, dist, distToBuilding, occupancy, onMap, tileAt } from './grid';
-import { BUILDINGS, UNITS, type BuildingKind, type Category, type Owner, type UnitKind } from './rules';
+import { BUILDINGS, UNITS, type BuildingKind, type Category, type Difficulty, type Owner, type UnitKind } from './rules';
+import { truckStays } from './aiArmour';
 import { costFor, countBuildings, isStructure, setupOf, techAllowed, unlocked } from './state';
 import { isEnemy } from './sides';
 import type { AiMemory, Building, GameState, Unit } from './types';
@@ -54,9 +55,9 @@ const EXPANSION_REACH = 8;
 /** Share of its credits the computer sets aside at each decision while saving for the expansion. */
 const FUND_SHARE = 0.5;
 
-export function engineeringPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, units: Unit[], foes: Unit[]): void {
+export function engineeringPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, units: Unit[], foes: Unit[], diff?: Difficulty): void {
   if (s.mission || !techAllowed(s, owner, 'repairtruck')) return;
-  repairTrucks(s, owner, home, enemyHome, units);
+  repairTrucks(s, owner, home, enemyHome, units, diff);
   if (setupOf(s).size !== 'standard' || s.ai[owner].expansion) expansion(s, owner, home, units, foes);
 }
 
@@ -78,7 +79,7 @@ function middle(list: Unit[]): Pt {
   return { x: x / list.length, y: y / list.length };
 }
 
-function repairTrucks(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, units: Unit[]): void {
+function repairTrucks(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, units: Unit[], diff?: Difficulty): void {
   const p = s.players[owner];
   const trucks = units.filter(u => UNITS[u.kind].mender);
   const vehicles = units.filter(u => UNITS[u.kind].category === 'vehicle' && !UNITS[u.kind].mender && !UNITS[u.kind].deploysTo).length;
@@ -103,7 +104,8 @@ function repairTrucks(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, units
       : [];
   const meet = waveVehicles.length >= 2 ? middle(waveVehicles) : toward(home, enemyHome, 8);
   const near = waveVehicles.length >= 2 ? 3 : 6;
-  const follow = trucks.filter(u => u.order.type === 'idle' && dist(u.x, u.y, meet.x, meet.y) > near).map(u => u.id);
+  // Round 11 (aiArmour.ts truckStays): with Armour Command, a truck with a hurt vehicle beside it stays to mend it.
+  const follow = trucks.filter(u => u.order.type === 'idle' && dist(u.x, u.y, meet.x, meet.y) > near && !(diff && truckStays(s, owner, diff, u, units))).map(u => u.id);
   if (follow.length) doMove(s, owner, follow, meet.x, meet.y, false);
 }
 
