@@ -4137,3 +4137,25 @@ grid as they go). The answer is the one the search would give, so no battle play
 battles (Grand War with every toggle on, Grand War with them off, a large skirmish) end with the same
 state hash before and after. A 20-minute Grand War battle went from 132 to 50 seconds (minutes 15 to
 20: 69 to 15), one with the toggles off from 34 to 19; skirmish at standard and large is unchanged.
+
+### 2026-12-06: The held battle after round 10's targets (two commander fixes)
+
+With the route searches fixed, `check:deep` finished and failed one section: High tiers, the late game in
+a held battle (side 0 had neither Battlefield Command nor a heavy vehicle by minute 35). Bisected to PR 87
+(round 10's targets). Over six held seeds, PR 86 built Battlefield Command on all twelve sides; main
+missed it on three and lost a side before minute 30 on two. Two old commander faults, which PR 87's
+forward infantry only made more battles hit:
+
+- **Defending a structure in the enemy's half.** A structure hit sent every free unit within 22 tiles
+  of home to it. Side 0's refinery stood 44 tiles out, beside the enemy's assembly area; the whole home
+  reserve marched into the massed enemy and was lost. With Infantry or Armour Command, a hit on a
+  structure nearer the enemy's yard than ours now draws no defenders (ai.ts, the threat block).
+- **Never saving for Battlefield Command.** The late game saved for a tier structure only once it was
+  queued, and `queueStructure` queues only what can be paid for whole, so the 4,000-credit Battlefield
+  Command could wait for good while research and units took every credit. `lateWant` (aiTiers.ts)
+  names the next tier structure the side cannot yet afford; with Infantry or Armour Command, ai.ts saves
+  for it unless the enemy is at the gates.
+
+After: all twelve sides build Battlefield Command over the six seeds, and no held battle is decided
+before minute 30. Infantry, armour, high tiers and Brutal suites pass; the legacy toggle-off battle
+(scripts/armour-offhash.ts) keeps its hash.
