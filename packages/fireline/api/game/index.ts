@@ -118,6 +118,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
+    // A save point: a copy of one of the caller's own skirmish battles under a new id and name, made
+    // mid-battle from the Save and load panel. The client then saves its live state into the copy
+    // with an ordinary PUT, so every size and shape check still runs there. A campaign or a war is
+    // one row holding a whole career, not a battle, and is not copied.
+    if (req.method === 'POST' && req.body?.mode === 'copy') {
+      const from = req.body?.from;
+      if (typeof from !== 'string' || !isGameId(from)) return res.status(404).json({ message: 'Game not found' });
+      try {
+        const { rows } = await db.query('SELECT state, status, turn FROM games WHERE id = $1 AND owner_id = $2 AND game = $3', [
+          from,
+          user.userId,
+          GAME_KIND,
+        ]);
+        const src = rows[0];
+        if (!src) return res.status(404).json({ message: 'Game not found' });
+        const srcState = src.state;
+        if (!srcState || typeof srcState !== 'object' || isCampaignSave(srcState) || isPlanetSave(srcState)) {
+          return res.status(400).json({ message: 'Only a skirmish battle can be copied.' });
+        }
+        const newId = uuid();
+        const name = cleanName(req.body?.name, `${typeof srcState.name === 'string' ? srcState.name : 'Battle'} (copy)`);
+        const state = { ...srcState, id: newId, name };
+        const created = await createGame(db, {
+          id: newId, ownerId: user.userId, game: GAME_KIND, status: src.status, turn: Number(src.turn) || 0, state, config: {},
+        });
+        if (!created) return sendGameLimit(res);
+        return res.status(201).json({ gameId: newId, version: 0 });
+      } catch (err) {
+        console.error('copy fireline game error', err);
+        return res.status(500).json({ message: 'Server error' });
+      }
+    }
+
     if (req.method === 'POST') {
       const name = cleanName(req.body?.name, 'Battle');
       const seed = typeof req.body?.seed === 'string' ? req.body.seed.slice(0, 64) : undefined;

@@ -591,3 +591,96 @@ battles, at the same minutes as before), as do `drive-armour.ts` (258) and `driv
 deep sections (139). `npm run check` passes (the Thrash Margin client's typecheck skipped in this
 environment, which lacks its `d3-delaunay` package; nothing here touches it), `campaign:fire` included
 (7,713 assertions).
+
+### 2026-12-06: section 4's missed targets
+
+A pass at the five targets the probe last missed. Every commander change is in `aiArmour.ts`, behind
+`setup.armourCommand` and never on Easy (`armourAiOn`, `plays`), with one-line hooks in `ai.ts`,
+`aiAir.ts` and `aiEngineering.ts`. The four off-hash battles hash as before (22562ff7ba4f6442,
+585350e1ad2f5865, f0d38f29036310ac, 588a3d83835b0a74).
+
+- Flak Tracks (`quietSky`, `flakGate`, `FLAK_SKY` 3). Every path that queues one was traced by a stack
+  on `doQueue`: the anti-air plan (aiAir.ts) and the main vehicle mix, where the adaptive mix adds Flak
+  Tracks on its air lean (aiAdapt.ts `mixFor`), a lean with a floor of 0.15 from a Helipad merely
+  seen. `armedAir` reached only the first, and with one or two Gunships up the plan still bought one
+  Flak Track per aircraft. Now neither path buys one while fewer than three enemy armed aircraft are
+  up (the target's own line; Skyhunters, Interceptors and Flak Cannons still answer one or two). The
+  character mixes, raids, the basic-tech mix and the late game add none.
+- Repair Trucks. Measured per sample: a truck that had driven to a hurt vehicle was called back to the
+  wave's middle by the engineering plan on the commander's next turn, and trucks chased the worst hurt
+  vehicle across the field. Now a truck with a hurt own vehicle within `REPAIR_TRUCK_SEEK` stays
+  (`truckStays`, read by aiEngineering.ts); `mendHurt` takes trucks that are driving as well as idle
+  ones, picks the nearest badly hurt vehicle (under 90%, the more hurt counting as nearer,
+  `TRUCK_REACH` now 20) and keeps after it; and a hurt vehicle idle in the reserve drives to a truck
+  within `TO_TRUCK` 15 (section 3.1's "goes to the nearest truck").
+- Modules. The tank's armour-command loadout gains the extra fuel tank (Engine tuning). At a paced size
+  Engine tuning leads the research list (`paceLead`), and paced research, which stands still while a side
+  is outmatched, lets Engine tuning through until a tank module is open (`behindResearch`): at Standard
+  the weaker seat researched nothing all battle and built every tank bare.
+- Every kind at Long. On Hard and Brutal at Long and Epic, Heavy assembly, Armour plating and Combat
+  engineering follow Engine tuning at the head of the list, each taken once its structures and its era
+  allow. Plating is in the lead because without it the Flame Tank (gated on plating) fell from 50 built
+  in eight battles to one, and as a Mk I mark it counts toward the era door Combat engineering waits
+  behind. Normal keeps its own order after Engine tuning: with the marks leading for Normal too, the held
+  Normal mirror at Long in `drive-hightiers.ts` stood no Prototype Works or Battlefield Command by minute
+  35. Quick is unpaced and keeps its list, so the ladder below cannot show this change.
+- Artillery at Long (`sorties`, Hard, Long and Epic only). Measured: two guns in three in the reserve
+  sat idle at home with no wave out (waves come half as often at Long; the gun line steers only guns in
+  a wave). Between waves two or more idle guns now attack-move to a tile inside their range of the
+  enemy structure or armed ground unit nearest home within 70% of the way to the enemy's home, if no
+  enemy defence reaches the spot and fewer than four armed enemies stand round it; a gun with an armed
+  enemy within 4.5 tiles falls back home. On a large map there is seldom anything that close.
+
+Also fixed, found by the whole-battle save test in `drive-armour.ts`: `migrateEvents` (events.ts)
+dropped a save's battlefield events whenever the events' stream seed was negative, which `rng.ts`
+`next` makes about half the time (only the first seed is stored unsigned), so the reloaded battle
+differed from the live one. Any 32-bit integer seed is now kept exactly. It showed only because these
+changes moved the battle to an ending with a negative seed; `drive-variety.ts` checks it.
+
+The probe gained one figure, reported beside the old one, not in its place: the facing mean on armed
+vehicles alone (haulers and trucks left out), since the last entry put the low mean at Long down to
+haulers. That guess was wrong: armed vehicles alone read lower still (0.875 at Long, 0.939 at
+Standard), since haulers on a harvest order take rear hits that pull the mean up. The facing band is
+not among this pass's targets; the reverse, which keeps fronts to the shooter, is why it sits low.
+
+Probe, Hard against Hard, 8 seeds each (`vehicle-probe.ts --seeds 8`), before (as merged at PR 84) and
+after:
+
+| Target (section 4) | Standard before | after | Long, large before | after |
+|---|---|---|---|---|
+| Flak Track spend, quiet sky (< 6%) | 12.2% (14 of 16 sides) missed | 0.5% (15 of 16) met | 12.1% (13 of 16) missed | 0.0% (16 of 16) met |
+| Repair Trucks mending (35%+) | 22.9% of 205 missed | 15.2% of 257 missed | 8.5% of 2876 missed | 23.9% of 1719 missed |
+| Artillery firing (30%+) / idle (< 25%) | 46.9% / 1.6% met | 40.1% / 5.0% met | 7.7% / 40.6% missed | 12.5% / 34.6% missed |
+| Battle Tanks with a module (60%+) | 37.8% (31 of 82) missed | 58.4% (45 of 77) missed | 25.7% (151 of 587) missed | 86.8% (421 of 485) met |
+| Every Armour Command kind built (Long) | | | TD 7, APC 47, Mortar 39, Pioneer 0, Works 2 sides: missed | TD 27, APC 40, Mortar 37, Pioneer 8, Works 9 sides: met |
+| Mean facing multiplier, all hits / armed only | 1.011 / - | 1.019 / 0.939 | 0.912 / - | 0.912 / 0.875 |
+| Battle length (avg) | 14.8 min | 15.5 min | 20.1 min (one 44.2) | 16.5 min |
+
+Left open, measured misses:
+
+- Trucks at Standard: about 200 truck samples a card (6 to 11 trucks in 8 battles), and intermediate
+  cards of this pass read 14% to 23% with the same rules, so the drop from 22.9% is within the noise; it is
+  a miss either way. At Long about a third of truck samples have no hurt vehicle anywhere, and most of
+  the rest are trucks (speed 0.085) driving after a wave's vehicles; 35% would need the wave to wait for
+  its trucks, or hurt vehicles to leave the wave for them.
+- Modules at Standard: 58.4% of 77 tanks, inside the noise of 60% but under it. The tanks built bare are
+  the ones finished before the Research Lab stands (minute 6 to 13).
+- Artillery at Long: sorties moved firing from 7.7% to 12.5% and idle from 40.6% to 34.6%. Between waves
+  on a large map nothing of the enemy's is usually within reach; most of the rest is guns marching with a
+  wave across the map. 30% firing at Long would need a different plan for the guns, not a tune.
+
+Ladder (`npm run ladder:fire -- --map random --armour-command`, 150 seeds a match, Quick, standard
+size, both ways round): Hard beats Normal in 276 of 300 (92.0%, 95% interval 89-95%; before 91.3%) and
+Normal beats Easy in 298 of 300 (99.3%, 98-100%; before 99.3%). With `--high-tiers` as well, Hard against
+Normal: 128 to 21, one unfinished (85.3%, as before). At Quick only the Flak gate, the trucks and the
+fuel tank apply; the research and sortie changes are paced or Long only.
+
+Tests: a "section 4's targets" section in `drive-armour.ts` (18 assertions, 276 in the file): the Flak
+gate off, on Easy, under and at three armed aircraft (a Recon Plane not counted); a truck staying
+beside a hurt vehicle and following the wave beside none; a driving truck turning for the hurt; a hurt
+reserve vehicle driving to a truck within 15 tiles and not beyond; the research lead at Quick, Standard,
+Long on Hard and on Normal, off and on Easy; the mark let through behind; sorties at Long on Hard, not at
+Standard or on Normal, and the fall-back. `drive-armour.ts` (276), `drive-brutal.ts` with its deep
+sections (90), `drive-hightiers.ts` with its deep sections (139), `campaign:fire` (7,713 assertions) and
+`npm run check` pass (run in two parts: the steps up to Fireline's suite, then Fireline's `drive --fast`,
+352,038 assertions, its campaign check and `drive:planet`, 33,564, as `scripts/check.sh` runs them).

@@ -10,7 +10,8 @@
  *  - Battle Tanks that carried a module at any sample (60%+ at Standard and Long);
  *  - every Armour Command kind built (at Long);
  *  - facing armour: the arc of every direct-fire hit on a ground vehicle and the mean multiplier it
- *    took (armourTakenMul; target 0.97 to 1.05), with rear hits on vehicles under a move order;
+ *    took (armourTakenMul; target 0.97 to 1.05), with rear hits on vehicles under a move order, and
+ *    the same mean on armed vehicles alone (haulers on a harvest order took about half the rear hits);
  *  - the extra vehicle lines: of ticks with two vehicle lines or more and 1500 credits or more, those
  *    with the queue empty for longer than a turn, and those with every line filled; the same for an
  *    Armour Works left idle.
@@ -61,7 +62,7 @@ function battle(seed: number): { seed: number; result: string; side: Acc[] } {
   const seen = new Set<number>();
   const moduled = [new Set<number>(), new Set<number>()];
   const builtWorks = [false, false];
-  const pending = new Map<number, { o: number; arc: string; mul: number; order: string }>();
+  const pending = new Map<number, { o: number; arc: string; mul: number; order: string; combat: boolean }>();
   const maxArmedAir = [0, 0];
   const emptyRun = [0, 0];
   const worksRun = [0, 0];
@@ -72,7 +73,7 @@ function battle(seed: number): { seed: number; result: string; side: Acc[] } {
       if (p.hitAt > s.tick + 1 || pending.has(p.id) || !p.target || p.splash > 0 || !R.ARC_KINDS.includes(p.weapon)) continue;
       const t = s.units.find(u => u.id === p.target);
       if (!t || !isVehicle(t) || t.hp <= 0) continue;
-      pending.set(p.id, { o: t.owner, arc: arcOf(t, p.fromX, p.fromY), mul: armourTakenMul(s, t, p), order: t.order.type });
+      pending.set(p.id, { o: t.owner, arc: arcOf(t, p.fromX, p.fromY), mul: armourTakenMul(s, t, p), order: t.order.type, combat: !!unitSpecOf(s, t).weapon });
     }
     step(s);
     for (const [id, h] of pending) {
@@ -81,6 +82,10 @@ function battle(seed: number): { seed: number; result: string; side: Acc[] } {
       add(h.o, 'hits');
       add(h.o, `arc_${h.arc}`);
       add(h.o, 'mulSum', h.mul);
+      if (h.combat) {
+        add(h.o, 'combatHits');
+        add(h.o, 'combatMulSum', h.mul);
+      }
       if (h.arc === 'rear') add(h.o, `rear_${h.order}`);
       add(h.o, `order_${h.order}`);
       add(h.o, `arcBy_${h.order}_${h.arc}`);
@@ -196,7 +201,7 @@ function report(rows: { seed: number; result: string; side: Acc[] }[]): void {
   console.log(`Battle Tanks with a module: ${t.tanksModuled ?? 0} of ${t.tanksSeen ?? 0} (${pct(t.tanksModuled ?? 0, t.tanksSeen ?? 0)}; target >= 60%: ${yes((t.tanksModuled ?? 0) >= 0.6 * (t.tanksSeen ?? 1))})`);
   const kinds = [...ARMOUR_KINDS, 'armourworks'];
   console.log(`Armour Command kinds built (units; the Works, sides that built one): ${kinds.map(k => `${k} ${t[`built_${k}`] ?? 0}`).join(', ')} (every kind: ${yes(kinds.every(k => (t[`built_${k}`] ?? 0) > 0))})`);
-  console.log(`Facing armour: ${hits} direct-fire hits on vehicles; front ${pct(t.arc_front ?? 0, hits)}, side ${pct(t.arc_side ?? 0, hits)}, rear ${pct(t.arc_rear ?? 0, hits)}; rear hits by order: ${Object.keys(t).filter(k => k.startsWith('rear_')).map(k => `${k.slice(5)} ${pct(t[k], t.arc_rear ?? 0)}`).join(', ')}; on a move order front/side/rear ${pct(t.arcBy_move_front ?? 0, t.order_move ?? 0)}/${pct(t.arcBy_move_side ?? 0, t.order_move ?? 0)}/${pct(t.arcBy_move_rear ?? 0, t.order_move ?? 0)} of ${t.order_move ?? 0}; mean multiplier ${mean.toFixed(3)} (target 0.97 to 1.05: ${yes(mean >= 0.97 && mean <= 1.05)})`);
+  console.log(`Facing armour: ${hits} direct-fire hits on vehicles; front ${pct(t.arc_front ?? 0, hits)}, side ${pct(t.arc_side ?? 0, hits)}, rear ${pct(t.arc_rear ?? 0, hits)}; rear hits by order: ${Object.keys(t).filter(k => k.startsWith('rear_')).map(k => `${k.slice(5)} ${pct(t[k], t.arc_rear ?? 0)}`).join(', ')}; on a move order front/side/rear ${pct(t.arcBy_move_front ?? 0, t.order_move ?? 0)}/${pct(t.arcBy_move_side ?? 0, t.order_move ?? 0)}/${pct(t.arcBy_move_rear ?? 0, t.order_move ?? 0)} of ${t.order_move ?? 0}; mean multiplier ${mean.toFixed(3)} (target 0.97 to 1.05: ${yes(mean >= 0.97 && mean <= 1.05)}); on armed vehicles only (haulers and trucks left out) ${t.combatHits ?? 0} hits, mean ${((t.combatMulSum ?? 0) / (t.combatHits || 1)).toFixed(3)}`);
   console.log(`Extra vehicle lines: ${t.richTicks ?? 0} ticks with 2+ lines and 1500+ credits; the queue empty over ${STALL} ticks in ${pct(t.richStalled ?? 0, t.richTicks ?? 0)}, every line filled in ${pct(t.richFull ?? 0, t.richTicks ?? 0)}; with a Works standing ${t.worksRichTicks ?? 0} ticks, the Works idle over ${STALL} ticks in ${pct(t.worksStalled ?? 0, t.worksRichTicks ?? 0)}`);
   const built = Object.keys(t).filter(k => k.startsWith('built_')).sort((a, z) => (t[z] ?? 0) - (t[a] ?? 0));
   console.log(`Built (both sides, all battles): ${built.map(k => `${k.slice(6)} ${t[k]}`).join(', ')}`);

@@ -54,7 +54,7 @@ import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from
 // Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
 import { clearGarrisons, holdGround, infantryAiOn, infantryBrake, infantryPick, infantryStructures, medicsWait, medicsWanted, picketKeepers, picketSpot, skyGuard, useRangers } from './aiInfantry';
 // Round 11: the computer and Armour Command (fireline-round11-vehicles.md section 3).
-import { armourAiOn, armourField, armourMix, armourStructures, busyLine, wantPioneer } from './aiArmour';
+import { armourAiOn, armourField, armourMix, armourStructures, busyLine, flakGate, wantPioneer } from './aiArmour';
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
 // round7:structures end.
 // round7:adaptive begin. The adaptive commander (fireline-round7-adaptive.md): every hook returns its input unchanged when off.
@@ -647,7 +647,7 @@ function commander(s: GameState, owner: Owner): void {
 
   // round5:C begin. Engineering vehicles (fireline-round5-design.md): one call into aiEngineering.ts
   // goes on the line below this comment, and nothing else in this function changes.
-  engineeringPlan(s, owner, home, enemyHome, units, foes);
+  engineeringPlan(s, owner, home, enemyHome, units, foes, aiDifficulty(s, owner));
   // Grand War: trade routes (aiGrand.ts). A no-op otherwise.
   grandTradePlan(s, owner);
   // round5:C end.
@@ -1773,7 +1773,7 @@ function advancedUnits(
     // round7:adaptive begin. The weights answer what it has seen (aiAdapt.ts); unchanged when off.
     // Round 11: Armour Command's weights and kinds (aiArmour.ts; the same array without it).
     const mix = armourMix(s, owner, aiDifficulty(s, owner), vehicles, armourHeavy, infantryHeavy, units);
-    let kind = weighted(s, owner, adaptMix(s, owner, characterMix(s, owner, mix), 'vehicle'), roll) ?? 'tank';
+    let kind = weighted(s, owner, flakGate(s, owner, aiDifficulty(s, owner), adaptMix(s, owner, characterMix(s, owner, mix), 'vehicle')), roll) ?? 'tank';
     // round7:adaptive end.
     // Keep the raiding party up to strength in time for the next raid (not while one is out).
     if (t.raidSize && raidBuggies < t.raidSize && s.tick >= nextRaid - 900 && unlocked(s, owner, 'buggy')) kind = 'buggy';

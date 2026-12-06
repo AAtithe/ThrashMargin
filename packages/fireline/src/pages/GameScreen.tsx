@@ -30,6 +30,7 @@ import { airRoom } from '../sim/air';
 import { researchProblem } from '../sim/research';
 import { sound } from '../game/sound';
 import { statusOf, useSaves } from '../hooks/useSaves';
+import SaveLoadPanel, { type BattleFiles } from '../components/SaveLoadPanel';
 import CampaignFlow from './Campaign';
 import PlanetFlow from './Planet';
 import { campaignSaves } from './campaignSaves';
@@ -84,10 +85,20 @@ const SPEEDS = [
 ];
 
 /**
+ * One screen per save: opening another battle from the Save and load panel changes the id, and the
+ * key gives it a fresh screen and a fresh save queue. The old queue still sends the battle being
+ * left (saved as it unmounts), so switching never drops that last save.
+ */
+export default function GameScreen() {
+  const { id } = useParams();
+  return <GameScreenFor key={id} />;
+}
+
+/**
  * Loads the battle, then hands it to <Battle>. Split so that every hook in Battle runs on every
  * render: the loading and error branches return before Battle mounts, never in the middle of it.
  */
-export default function GameScreen() {
+function GameScreenFor() {
   const { id } = useParams();
   const navigate = useNavigate();
   const user = getStoredUser();
@@ -160,7 +171,8 @@ export default function GameScreen() {
   if (isPlanetSave(state)) {
     return <PlanetFlow initial={state} save={camp.save} saveError={saves.error} lastSaved={saves.lastSaved} cloud={saves.cloud} />;
   }
-  return <Battle initial={state} save={saves.save} saveError={saves.error} lastSaved={saves.lastSaved} cloud={saves.cloud} />;
+  const files: BattleFiles = { list: saves.saves, loaded: saves.savesLoaded, refresh: saves.refresh, copy: saves.copy };
+  return <Battle initial={state} save={saves.save} saveError={saves.error} lastSaved={saves.lastSaved} cloud={saves.cloud} files={files} />;
 }
 
 /** What a campaign battle adds to the screen: where "back" goes, and the debrief at the end. */
@@ -186,6 +198,7 @@ export function Battle({
   lastSaved,
   cloud,
   campaign,
+  files,
 }: {
   initial: GameState;
   save: (s: GameState) => void;
@@ -193,6 +206,8 @@ export function Battle({
   lastSaved: number | null;
   cloud: boolean;
   campaign?: CampaignBattle;
+  /** A skirmish's saves, for the Save and load panel's copy and open; a campaign or war battle has none. */
+  files?: BattleFiles;
 }) {
   const navigate = useNavigate();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -264,6 +279,11 @@ export function Battle({
   const buildOpenRef = useRef(false);
   const reopenAfterPlacing = useRef(false);
   const [help, setHelp] = useState(false);
+  // The Save and load panel (components/SaveLoadPanel.tsx), and a Save now waiting on the server.
+  const [saveOpen, setSaveOpen] = useState(false);
+  const saveOpenRef = useRef(false);
+  saveOpenRef.current = saveOpen;
+  const [saving, setSaving] = useState(false);
   // The open Sell or Disband question (game/Confirm.tsx), asked in the page so fullscreen survives it.
   const [ask, setAsk] = useState<Ask | null>(null);
   const closeAsk = useCallback(() => setAsk(null), []);
@@ -307,7 +327,7 @@ export function Battle({
   tabRef.current = tab;
   const groupRef = useRef(group);
   groupRef.current = group;
-  pausedRef.current = paused || help || menu;
+  pausedRef.current = paused || help || menu || saveOpen;
   speedRef.current = speed;
   placingRef.current = placing;
   attackRef.current = attackMode;
@@ -450,6 +470,30 @@ export function Battle({
     savedState.current = cur.current;
     save(cur.current);
   }, [save]);
+
+  // Save now: sent even when nothing has changed since the last save, so the answer is about this
+  // moment. The saving flag clears when the save reports back (lastSaved or saveError changes).
+  const savingSince = useRef(0);
+  const saveNow = useCallback(() => {
+    savedState.current = cur.current;
+    savingSince.current = Date.now();
+    setSaving(true);
+    save(cur.current);
+  }, [save]);
+  const saveOutcome = useRef({ lastSaved, saveError });
+  useEffect(() => {
+    const was = saveOutcome.current;
+    saveOutcome.current = { lastSaved, saveError };
+    if (!saving || (was.lastSaved === lastSaved && was.saveError === saveError)) return;
+    setSaving(false);
+    if (!saveOpenRef.current) showToast(saveError ? 'Not saved: see the message above' : `Saved ${cloud ? 'to your account' : 'in this browser'}`, 2200, saveError ? undefined : 'good');
+  }, [lastSaved, saveError, saving, cloud, showToast]);
+  // A save that never reports back (a lost request) must not leave the button spinning.
+  useEffect(() => {
+    if (!saving) return;
+    const t = window.setTimeout(() => setSaving(false), 15000);
+    return () => window.clearTimeout(t);
+  }, [saving]);
 
   // ---- Coordinates and picking -------------------------------------------------------------
   const toWorld = (sx: number, sy: number) => ({ x: (cam.current.x + sx / cam.current.zoom) / TILE, y: (cam.current.y + sy / cam.current.zoom) / TILE });
@@ -1095,7 +1139,15 @@ export function Battle({
   // ---- Keyboard -----------------------------------------------------------------------------
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      // Ctrl+S (Cmd+S on a Mac): save now, never the browser's Save Page.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveNow();
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // The Save and load panel takes Escape itself; no battle hotkey acts behind it.
+      if (saveOpenRef.current) return;
       keys.current.add(e.key);
       const ov = overlay.current;
       const k = e.key.toLowerCase();
@@ -1287,7 +1339,7 @@ export function Battle({
       window.removeEventListener('blur', blur);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dispatch, refresh, setPlacing, centreOn, help, grandOpen, changeSound, choosePlacing, jumpToAlert, selectHero, triggerAbility, setTargeting, toggleBuild, setBuildOpen]);
+  }, [dispatch, refresh, setPlacing, centreOn, help, grandOpen, changeSound, choosePlacing, jumpToAlert, selectHero, triggerAbility, setTargeting, toggleBuild, setBuildOpen, saveNow]);
 
   // Browsers only allow audio after the player has touched the page.
   useEffect(() => {
@@ -1527,6 +1579,23 @@ export function Battle({
       {saveError ? 'Not saving' : lastSaved ? 'Saved' : 'Autosave'}
     </span>
   );
+  const openSaves = () => {
+    setMenu(false);
+    setSaveOpen(true);
+  };
+  const saveButton = (
+    <button
+      type="button"
+      className="fl-d-btn"
+      style={big ?? undefined}
+      data-testid="save-button"
+      title="Save now, save a copy or open another battle (Ctrl+S saves now)"
+      aria-haspopup="dialog"
+      onClick={openSaves}
+    >
+      Save
+    </button>
+  );
   const speedButtons = (
     <div className="fl-d-seg" role="group" aria-label="Game speed">
       {SPEEDS.map(sp => (
@@ -1737,7 +1806,10 @@ export function Battle({
           </>
         ) : (
           <>
-            {saveStatus}
+            <div className="fl-d-group" role="group" aria-label="Saving">
+              {saveStatus}
+              {saveButton}
+            </div>
             <div className="fl-d-group" role="group" aria-label="Battle clock">
               <span className="fl-d-group-label" aria-hidden="true">Speed</span>
               {speedButtons}
@@ -1802,6 +1874,12 @@ export function Battle({
               <MotionToggle style={sheetViewBtn} />
               <FullscreenToggle style={sheetViewBtn} />
             </div>
+            <div style={menuRow}>
+              <span style={menuLabel}>Saves</span>
+              <button type="button" className="fl-d-btn" style={touchBtn} data-testid="menu-save" onClick={openSaves}>
+                Save and load
+              </button>
+            </div>
             <div style={{ ...menuRow, justifyContent: 'flex-end' }}>
               {/* round7:review begin. The review of the battle so far. */}
               <ReviewButton s={s} label="Review so far" style={touchBtn} />
@@ -1829,6 +1907,24 @@ export function Battle({
       )}
 
       {saveError && <div style={errorStrip}>{saveError}</div>}
+
+      {saveOpen && (
+        <SaveLoadPanel
+          s={s}
+          cloud={cloud}
+          lastSaved={lastSaved}
+          saveError={saveError}
+          saving={saving}
+          files={files}
+          onSaveNow={saveNow}
+          onOpen={id => {
+            doSave();
+            setSaveOpen(false);
+            navigate(`/game/${id}`);
+          }}
+          onClose={() => setSaveOpen(false)}
+        />
+      )}
 
       <div style={{ ...body, flexDirection: layout.stacked ? 'column' : 'row', flexWrap: 'nowrap' }}>
         <div
@@ -2135,7 +2231,7 @@ export function Battle({
           {/* round7:pause begin. A tactical pause: the battle holds but the map stays live, so
               orders, selections, queues and placements can be given while time stands still. A
               banner, not a scrim, so nothing on the battlefield is covered. */}
-          {paused && !help && !ended && (
+          {paused && !help && !ended && !saveOpen && (
             <div style={pauseBanner}>
               <div className="fl-d-card fl-d-paused" role="status" aria-label="Paused" style={pauseCard}>
                 <span className="fl-d-glyph fl-d-paused-glyph" data-glyph="pause" aria-hidden="true" />
@@ -2151,6 +2247,9 @@ export function Battle({
                 {/* round7:review begin. The review of the battle so far. */}
                 <ReviewButton s={s} label="Review so far" />
                 {/* round7:review end. */}
+                <button type="button" className="fl-d-btn" onClick={openSaves} data-testid="paused-save">
+                  Save and load
+                </button>
               </div>
             </div>
           )}
@@ -2187,7 +2286,7 @@ export function Battle({
             key={tourRun}
             view={{ s, selected: [...overlay.current.selected], placing, tab, group, touch: layout.touch, buildOpen: buildOpen && !help && !ended, sheet, grandOpen }}
             onFinish={() => setTourOpen(false)}
-            hidden={paused || help || menu || ended || grandOpen}
+            hidden={paused || help || menu || saveOpen || ended || grandOpen}
           />
         )}
 
@@ -2319,6 +2418,7 @@ export function Controls({ campaign = false, skirmish = !campaign, touch = false
     ['H', 'Jump to your Command Yard'],
     ['Space', 'Jump to the last combat alert (pinged on the minimap)'],
     ['P', 'Pause'],
+    ['Ctrl + S', 'Save now (Save in the header also saves a copy or opens another battle)'],
     ['M', 'Sound on or off'],
     ['O', 'Hide or show the mission objectives (campaign)'],
     ['Esc', 'Close the build window; otherwise cancel placement, attack-move or aiming; clear selection'],
