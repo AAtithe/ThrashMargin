@@ -306,7 +306,7 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
     case 'commando':
     case 'engineer':
     case 'skyhunter':
-    // Infantry Command (round 10): the School's five (drawTrooper's infantryCommandKit).
+    // Infantry Command (round 10): the School's five (drawTrooper's schoolBack, schoolKit and schoolHead).
     case 'marksman':
     case 'mgteam':
     case 'mortarteam':
@@ -473,10 +473,10 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
 
 type Layer = 'all' | 'hull' | 'turret';
 type VehicleKind = 'tank' | 'artillery' | 'buggy' | 'hauler' | 'ace' | 'flametank' | 'missilecarrier' | 'bastion' | 'flaktrack' | 'supplytruck' | /* Air Command */ 'mobilesam' | /* Armour Command */ 'tankdestroyer' | 'apc' | 'mortar' | 'pioneer';
-type TrooperKind = 'rifleman' | 'rocketeer' | 'grenadier' | 'medic' | 'spy' | 'commando' | 'engineer' | 'skyhunter'
+type TrooperKind = 'rifleman' | 'rocketeer' | 'grenadier' | 'medic' | 'spy' | 'commando' | 'engineer' | 'skyhunter' | /* Gaur: their own stamps */ 'sapper' | 'vanguard' | 'seacommando'
   // Infantry Command (round 10).
   | 'marksman' | 'mgteam' | 'mortarteam' | 'atteam' | 'shocktrooper';
-/** Infantry Command (round 10): the kinds drawTrooper hands to infantryCommandKit. */
+/** Infantry Command (round 10): the kinds drawTrooper hands to schoolBack, schoolKit and schoolHead. */
 const SCHOOL_KINDS: readonly TrooperKind[] = ['marksman', 'mgteam', 'mortarteam', 'atteam', 'shocktrooper'];
 type VehicleFn = (ctx: Ctx, team: Team, p: UnitPose, layer: Layer) => void;
 
@@ -542,7 +542,7 @@ function drawTrooperCached(ctx: Ctx, kind: TrooperKind, owner: Owner, team: Team
   const key = `${kind}${owner}${firing ? 1 : 0}${flash ? 1 : 0}${hurt ? 1 : 0}${p.moving ? 1 : 0}/${facing}/${step}`;
   // Infantry Command (round 10): a dug-in soldier stands in a scrape, drawn live under the stamp.
   if (p.dug) diggings(ctx, p.turret);
-  sprite(ctx, key, kind in HERO_SCALE ? 30 : 22, g =>
+  sprite(ctx, key, kind in HERO_SCALE || kind === 'vanguard' ? 30 : 22, g =>
     drawTrooper(g, kind, team, {
       hull: 0,
       turret: (facing / ANGLES) * TAU,
@@ -632,208 +632,6 @@ function drawVehicleCached(ctx: Ctx, kind: VehicleKind, owner: Owner, team: Team
   );
   // A Flame Tank's pilot light, flickering live at the nozzle.
   if (kind === 'flametank') pilotLight(ctx, p.turret, p.t, firing);
-}
-
-/**
- * Infantry, from above: shadow, legs, pack, shoulders, arms, weapon, helmet. Idle, the weapon is
- * carried at port across the chest; firing, it is shouldered and pointing at the target with the
- * stance braced, and a short flash leaves the muzzle.
- */
-function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
-  if (kind === 'spy' || kind === 'commando' || kind === 'engineer') {
-    drawHeroTrooper(ctx, kind, team, p);
-    return;
-  }
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  const step = p.moving ? Math.sin(p.t * 16) : 0;
-  ctx.scale(1.6, 1.6);
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
-  ctx.beginPath();
-  ctx.ellipse(1.6, 2.6, 5.2, 3.6, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(1.4, 2.4, 3.8, 2.6, 0, 0, TAU);
-  ctx.fill();
-  ctx.save();
-  ctx.rotate(p.turret);
-  // Legs: striding when moving, braced apart when firing.
-  ctx.strokeStyle = '#25261f';
-  ctx.lineWidth = 1.5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  if (firing && !p.moving) {
-    ctx.moveTo(-0.6, -1.4);
-    ctx.lineTo(1.6, -2.6);
-    ctx.moveTo(-0.6, 1.4);
-    ctx.lineTo(-2.8, 2.4);
-  } else {
-    ctx.moveTo(-0.8, -1.4);
-    ctx.lineTo(-0.8 + step * 2.6, -1.8);
-    ctx.moveTo(-0.8, 1.4);
-    ctx.lineTo(-0.8 - step * 2.6, 1.8);
-  }
-  ctx.stroke();
-  // Pack: the Medic carries a white kit with a green cross, the Grenadier a satchel of grenades.
-  ctx.fillStyle = kind === 'medic' ? '#e2e0d4' : '#3c3f31';
-  rrect(ctx, kind === 'medic' ? -4.2 : -3.6, -1.9, kind === 'medic' ? 2.8 : 2.2, 3.8, 0.8);
-  ctx.fill();
-  if (kind === 'medic') {
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.lineWidth = 0.35;
-    ctx.stroke();
-    ctx.fillStyle = MEDIC_GREEN;
-    ctx.fillRect(-3.15, -1.2, 0.7, 2.4);
-    ctx.fillRect(-4, -0.35, 2.4, 0.7);
-  } else if (kind === 'grenadier') {
-    ctx.fillStyle = '#56603f';
-    for (const gy of [-1.1, 0, 1.1]) {
-      circle(ctx, -3.9, gy, 0.6);
-      ctx.fill();
-    }
-  }
-  // Shoulders in team colour, lit on the side toward the light.
-  ctx.fillStyle = litGrad(ctx, p.turret, 3, team.light, team.main);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 2.3, 3.5, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = team.dark;
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  if (kind === 'medic') {
-    // White armband with a green cross on the left shoulder.
-    ctx.fillStyle = '#f2f0e6';
-    ctx.fillRect(-1, -3.7, 2, 1.3);
-    ctx.fillStyle = MEDIC_GREEN;
-    ctx.fillRect(-0.2, -3.6, 0.45, 1.1);
-    ctx.fillRect(-0.55, -3.27, 1.15, 0.42);
-  } else if (kind === 'grenadier') {
-    // A bandolier of grenades across the chest.
-    ctx.strokeStyle = '#4a3c26';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(-1.4, -3);
-    ctx.lineTo(1.3, 2.9);
-    ctx.stroke();
-    ctx.fillStyle = '#5c6842';
-    for (let i = 0; i < 4; i++) {
-      circle(ctx, -1 + i * 0.75, -2.1 + i * 1.6, 0.55);
-      ctx.fill();
-    }
-  }
-  // Arms and weapon.
-  const skin = '#c8a07a';
-  if (kind === 'rifleman') {
-    if (firing) {
-      ctx.strokeStyle = team.main;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(0.2, -2.4);
-      ctx.lineTo(3.6, 0.9);
-      ctx.moveTo(0.2, 2.6);
-      ctx.lineTo(1.6, 1.4);
-      ctx.stroke();
-      ctx.fillStyle = '#17181a';
-      ctx.fillRect(0.4, 0.75, 7.8, 1.2);
-      ctx.fillStyle = '#5a4630';
-      ctx.fillRect(0.4, 0.75, 2.2, 1.3);
-      ctx.fillStyle = skin;
-      circle(ctx, 3.7, 1.1, 0.55);
-      ctx.fill();
-      if (p.sinceShot < 0.08) {
-        ctx.fillStyle = 'rgba(255,235,150,0.95)';
-        ctx.beginPath();
-        ctx.moveTo(8.2, 0.3);
-        ctx.lineTo(10.6, 1.35);
-        ctx.lineTo(8.2, 2.4);
-        ctx.closePath();
-        ctx.fill();
-      }
-    } else {
-      ctx.strokeStyle = '#17181a';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(-0.8, 2.8);
-      ctx.lineTo(4.6, -1.6);
-      ctx.stroke();
-      ctx.fillStyle = skin;
-      circle(ctx, 1.6, 0.5, 0.55);
-      ctx.fill();
-    }
-  } else if (kind === 'grenadier') {
-    grenadierArms(ctx, team, p, firing, skin);
-  } else if (kind === 'medic') {
-    medicArms(ctx, team, p, skin);
-  } else if (kind === 'skyhunter') {
-    skyhunterArms(ctx, team, p, firing, skin);
-  } else if (SCHOOL_KINDS.includes(kind)) {
-    infantryCommandKit(ctx, kind, team, p, firing, skin);
-  } else {
-    // Rocket tube on the shoulder: level and forward when firing, angled back when carried.
-    ctx.save();
-    if (!firing) ctx.rotate(-0.35);
-    ctx.fillStyle = '#44503d';
-    ctx.fillRect(-3.4, -3.4, 10.4, 2.4);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.fillRect(-3.4, -3.4, 10.4, 0.7);
-    ctx.fillStyle = '#1f241c';
-    ctx.fillRect(6.4, -3.7, 1.5, 3);
-    ctx.fillRect(-4, -3.6, 1, 2.8);
-    ctx.fillStyle = ART.hazard;
-    ctx.fillRect(1.8, -3.4, 0.8, 2.4);
-    if (firing && p.sinceShot < 0.12) {
-      // Back-blast.
-      ctx.fillStyle = 'rgba(230,220,200,0.55)';
-      circle(ctx, -6, -2.2, 2.2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,200,110,0.8)';
-      circle(ctx, -4.8, -2.2, 1.1);
-      ctx.fill();
-    }
-    ctx.restore();
-    ctx.fillStyle = skin;
-    circle(ctx, firing ? 2.6 : 2, firing ? -1 : -0.6, 0.55);
-    ctx.fill();
-  }
-  // Helmet with a team band (the Medic's is white with a green cross; the Skyhunter's is pale grey).
-  // Infantry Command (round 10): the Marksman's helmet under a mossy scrim, the Shock Trooper's dark steel.
-  ctx.fillStyle = kind === 'medic' ? '#dcdcd0' : kind === 'skyhunter' ? '#8d969b' : kind === 'marksman' ? '#5d6b3e' : kind === 'shocktrooper' ? '#3a3d42' : '#4b543f';
-  circle(ctx, 0.4, 0, 1.9);
-  ctx.fill();
-  if (kind === 'marksman') {
-    ctx.fillStyle = '#7d8a4c';
-    for (const [lx, ly] of [[-0.6, -1.2], [1.2, -0.9], [0, 1.1], [1.4, 0.8]]) {
-      circle(ctx, lx, ly, 0.55);
-      ctx.fill();
-    }
-  } else if (kind === 'shocktrooper') {
-    // A visor slit.
-    ctx.fillStyle = '#c96a2c';
-    ctx.fillRect(1.6, -0.9, 0.6, 1.8);
-  }
-  if (kind === 'medic') {
-    ctx.fillStyle = MEDIC_GREEN;
-    ctx.fillRect(0.05, -0.95, 0.7, 1.9);
-    ctx.fillRect(-0.55, -0.35, 1.9, 0.7);
-  }
-  ctx.strokeStyle = team.light;
-  ctx.lineWidth = 0.55;
-  ctx.beginPath();
-  ctx.arc(0.4, 0, 1.55, -1.2, 1.2);
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  circle(ctx, -0.1, -0.6, 0.65);
-  ctx.fill();
-  ctx.restore();
-  if (hp < 0.5) {
-    // A field dressing, then a limp-and-smoulder.
-    ctx.fillStyle = '#e9e4d6';
-    ctx.fillRect(-1.6, -2.4, 1.6, 0.9);
-    ctx.fillStyle = '#b8352a';
-    ctx.fillRect(-1.1, -2.4, 0.6, 0.9);
-    if (hp < 0.25) sparks(ctx, 0, -1, p.t, 2, 3);
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -951,265 +749,6 @@ function weldSpark(ctx: Ctx, facing: number, t: number) {
   ctx.fillRect(x - 7, y - 7, 14, 14);
   ctx.restore();
   sparks(ctx, x, y, t * 2.5, 5, 7);
-}
-
-function heroLegs(ctx: Ctx, colour: string, width: number, step: number, braced: boolean) {
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = width;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  if (braced) {
-    ctx.moveTo(-0.6, -1.5);
-    ctx.lineTo(1.8, -2.9);
-    ctx.moveTo(-0.6, 1.5);
-    ctx.lineTo(-3, 2.6);
-  } else {
-    ctx.moveTo(-0.8, -1.4);
-    ctx.lineTo(-0.8 + step * 2.6, -1.8);
-    ctx.moveTo(-0.8, 1.4);
-    ctx.lineTo(-0.8 - step * 2.6, 1.8);
-  }
-  ctx.stroke();
-}
-
-function drawHeroTrooper(ctx: Ctx, kind: 'spy' | 'commando' | 'engineer', team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  const step = p.moving ? Math.sin(p.t * 16) : 0;
-  const skin = '#c8a07a';
-  const sc = HERO_SCALE[kind];
-  ctx.scale(sc, sc);
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
-  ctx.beginPath();
-  ctx.ellipse(1.6, 2.6, kind === 'commando' ? 6 : 5.4, 3.8, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(1.4, 2.4, kind === 'commando' ? 4.4 : 3.8, 2.8, 0, 0, TAU);
-  ctx.fill();
-  ctx.save();
-  ctx.rotate(p.turret);
-
-  if (kind === 'spy') {
-    heroLegs(ctx, '#1d1d22', 1.3, step, false);
-    // The long coat, flaring behind him with a split vent; a team-colour belt.
-    ctx.fillStyle = litGrad(ctx, p.turret, 4, '#c4a874', '#6a5636');
-    ctx.beginPath();
-    ctx.moveTo(1.2, -1.9);
-    ctx.quadraticCurveTo(0.2, -2.3, -1.2, -2.2);
-    ctx.lineTo(-5.6 - step * 0.4, -2.8);
-    ctx.lineTo(-6.0, -0.5);
-    ctx.lineTo(-4.9, 0);
-    ctx.lineTo(-6.0, 0.5);
-    ctx.lineTo(-5.6 + step * 0.4, 2.8);
-    ctx.lineTo(-1.2, 2.2);
-    ctx.quadraticCurveTo(0.2, 2.3, 1.2, 1.9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-    ctx.strokeStyle = team.main;
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(-1.6, -2.3);
-    ctx.lineTo(-1.6, 2.3);
-    ctx.stroke();
-    // Turned-up collar.
-    ctx.fillStyle = '#7d6745';
-    ctx.beginPath();
-    ctx.ellipse(-0.3, 0, 1.2, 2.2, 0, 0, TAU);
-    ctx.fill();
-    // Pistol arm out when firing; hands in pockets otherwise.
-    if (firing) {
-      ctx.strokeStyle = '#4a453d';
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(0.2, 1.8);
-      ctx.lineTo(3.6, 0.6);
-      ctx.stroke();
-      ctx.fillStyle = '#141416';
-      ctx.fillRect(3.4, 0.25, 2.2, 0.8);
-      ctx.fillStyle = skin;
-      circle(ctx, 3.5, 0.65, 0.5);
-      ctx.fill();
-      if (p.sinceShot < 0.08) {
-        ctx.fillStyle = 'rgba(255,235,150,0.95)';
-        circle(ctx, 6.2, 0.65, 0.9);
-        ctx.fill();
-      }
-    }
-    // Wide-brimmed hat with a team band: the silhouette that names him.
-    ctx.fillStyle = '#26231f';
-    circle(ctx, 0.2, 0, 2.75);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-    ctx.lineWidth = 0.4;
-    ctx.beginPath();
-    ctx.arc(0.2, 0, 2.55, Math.PI * 0.9, Math.PI * 1.6);
-    ctx.stroke();
-    ctx.fillStyle = '#423c34';
-    ctx.beginPath();
-    ctx.ellipse(0.3, 0, 1.75, 1.45, 0, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = team.main;
-    ctx.lineWidth = 0.55;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.4;
-    ctx.beginPath();
-    ctx.moveTo(-0.9, 0);
-    ctx.lineTo(1.4, 0);
-    ctx.stroke();
-  } else if (kind === 'commando') {
-    heroLegs(ctx, '#262b1d', 1.7, step, firing && !p.moving);
-    // Broad shoulders in olive, team patches on each.
-    ctx.fillStyle = litGrad(ctx, p.turret, 4, '#7c8a5a', '#3c4529');
-    ctx.beginPath();
-    ctx.ellipse(-0.2, 0, 2.8, 4.3, 0, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-    ctx.fillStyle = team.main;
-    ctx.fillRect(-1.1, -4.1, 1.8, 1.1);
-    ctx.fillRect(-1.1, 3.0, 1.8, 1.1);
-    // Bandolier across the chest, brass rounds along it.
-    ctx.strokeStyle = '#3d2b19';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(-2.2, -3.2);
-    ctx.lineTo(1.8, 3.3);
-    ctx.stroke();
-    ctx.fillStyle = '#e0b04a';
-    for (let i = 0; i < 6; i++) {
-      const f = 0.1 + i * 0.15;
-      ctx.fillRect(-2.2 + 4 * f - 0.35, -3.2 + 6.5 * f - 0.35, 0.7, 0.7);
-    }
-    // The heavy gun: level and blazing when firing, carried low across the body otherwise.
-    ctx.save();
-    if (!firing) {
-      ctx.translate(0.4, 0.6);
-      ctx.rotate(-0.55);
-    }
-    ctx.strokeStyle = skin;
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(0, -3.2);
-    ctx.lineTo(3.8, 0.9);
-    ctx.moveTo(0, 3.2);
-    ctx.lineTo(1.4, 2.2);
-    ctx.stroke();
-    ctx.fillStyle = '#1a1b1d';
-    ctx.fillRect(0.2, 0.7, 6.4, 2.1);
-    ctx.fillStyle = '#2b2d30';
-    ctx.fillRect(6.4, 1.1, 4.2, 1.3);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    for (let i = 0; i < 4; i++) ctx.fillRect(6.8 + i * 0.95, 1.2, 0.4, 0.4);
-    ctx.fillStyle = '#4a5233';
-    ctx.fillRect(1.6, 2.8, 2.2, 1.7);
-    ctx.fillStyle = '#c99a3a';
-    ctx.fillRect(2.2, 2.6, 0.5, 0.6);
-    ctx.fillRect(2.9, 2.6, 0.5, 0.6);
-    if (firing && p.sinceShot < 0.1) {
-      ctx.fillStyle = 'rgba(255,235,150,0.95)';
-      ctx.beginPath();
-      ctx.moveTo(10.6, 0.3);
-      ctx.lineTo(13.6, 1.75);
-      ctx.lineTo(10.6, 3.2);
-      ctx.lineTo(11.4, 1.75);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,170,70,0.9)';
-      circle(ctx, 11, 1.75, 1.1);
-      ctx.fill();
-    }
-    ctx.restore();
-    // Head and a beret slumped to one side, with a gold cap badge.
-    ctx.fillStyle = skin;
-    circle(ctx, 0.5, 0, 1.6);
-    ctx.fill();
-    ctx.fillStyle = team.dark;
-    ctx.beginPath();
-    ctx.ellipse(0.1, -0.45, 2.05, 1.75, -0.3, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.4;
-    ctx.stroke();
-    ctx.fillStyle = GOLD;
-    circle(ctx, 1.1, -1.1, 0.5);
-    ctx.fill();
-  } else {
-    heroLegs(ctx, '#2c3a52', 1.4, step, false);
-    // Toolkit in the left hand: a red box with a handle.
-    ctx.fillStyle = '#b8352a';
-    rrect(ctx, -0.6, 3.1, 3.2, 1.9, 0.4);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.fillRect(-0.6, 3.1, 3.2, 0.5);
-    ctx.strokeStyle = '#222';
-    ctx.lineWidth = 0.4;
-    ctx.strokeRect(0.3, 2.7, 1.4, 0.5);
-    // Shoulders in the hi-vis vest, reflective stripes across the back; team-colour sleeves.
-    ctx.fillStyle = litGrad(ctx, p.turret, 3.5, '#ffc43a', '#d77d10');
-    ctx.beginPath();
-    ctx.ellipse(-0.1, 0, 2.4, 3.6, 0, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-    ctx.strokeStyle = '#eef3f4';
-    ctx.lineWidth = 0.55;
-    ctx.beginPath();
-    ctx.moveTo(-1.3, -3.2);
-    ctx.lineTo(-1.3, 3.2);
-    ctx.moveTo(-0.2, -3.5);
-    ctx.lineTo(-0.2, 3.5);
-    ctx.stroke();
-    // Torch arm forward (further when welding), the other down to the toolkit.
-    ctx.strokeStyle = team.main;
-    ctx.lineWidth = 1.0;
-    ctx.beginPath();
-    ctx.moveTo(0.2, -2.6);
-    ctx.lineTo(p.repairing ? 3.4 : 2.4, -1.6);
-    ctx.moveTo(0.2, 2.6);
-    ctx.lineTo(1, 3.2);
-    ctx.stroke();
-    ctx.strokeStyle = '#3b3e40';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(p.repairing ? 3.2 : 2.2, -1.6);
-    ctx.lineTo(p.repairing ? 5.6 : 4.4, -1.4);
-    ctx.stroke();
-    ctx.fillStyle = skin;
-    circle(ctx, p.repairing ? 3.3 : 2.3, -1.6, 0.5);
-    ctx.fill();
-    // Hard hat with a brim and a ridge, a team sticker on the side.
-    ctx.fillStyle = '#e8b51f';
-    circle(ctx, 0.3, 0, 2.35);
-    ctx.fill();
-    ctx.fillStyle = '#ffd94a';
-    circle(ctx, 0.35, 0, 1.85);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(120,80,0,0.6)';
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(-1.4, 0);
-    ctx.lineTo(2.1, 0);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    circle(ctx, -0.2, -0.8, 0.6);
-    ctx.fill();
-    ctx.fillStyle = team.main;
-    ctx.fillRect(-0.4, 0.8, 1.1, 0.7);
-  }
-  ctx.restore();
-  if (hp < 0.5) {
-    ctx.fillStyle = '#e9e4d6';
-    ctx.fillRect(-1.6, -2.6, 1.6, 0.9);
-    ctx.fillStyle = '#b8352a';
-    ctx.fillRect(-1.1, -2.6, 0.6, 0.9);
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1468,76 +1007,6 @@ const MEDIC_GREEN = '#2fa35a';
 /** Seconds after a launch that the Missile Carrier's second rail shows empty. */
 const CARRIER_RELOAD_SHOWN = 3;
 
-/**
- * The Grenadier's throwing arm, in the trooper's 1.6x frame. Idle, a grenade is held at the chest;
- * firing, the arm swings over and forward, and for the instant of the throw the hand is empty.
- */
-function grenadierArms(ctx: Ctx, team: Team, p: UnitPose, firing: boolean, skin: string) {
-  ctx.lineCap = 'round';
-  if (firing) {
-    const thrown = p.sinceShot < 0.08;
-    ctx.strokeStyle = team.main;
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(0.2, -2.4);
-    ctx.lineTo(thrown ? 3.9 : 2.2, thrown ? -1.6 : -4.4);
-    ctx.moveTo(0.2, 2.6);
-    ctx.lineTo(2.2, 2.4);
-    ctx.stroke();
-    ctx.fillStyle = skin;
-    circle(ctx, thrown ? 4 : 2.3, thrown ? -1.5 : -4.5, 0.6);
-    ctx.fill();
-    if (!thrown) {
-      ctx.fillStyle = '#4b5735';
-      circle(ctx, 2.6, -5.2, 0.85);
-      ctx.fill();
-      ctx.fillStyle = '#c9c4ad';
-      ctx.fillRect(2.4, -6.3, 0.5, 0.6);
-    }
-  } else {
-    ctx.strokeStyle = team.main;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0.2, -2.4);
-    ctx.lineTo(1.8, -0.7);
-    ctx.moveTo(0.2, 2.5);
-    ctx.lineTo(1.8, 0.8);
-    ctx.stroke();
-    ctx.fillStyle = '#4b5735';
-    circle(ctx, 2.4, 0, 0.95);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    circle(ctx, 2.15, -0.3, 0.35);
-    ctx.fill();
-    ctx.fillStyle = skin;
-    circle(ctx, 1.9, -0.7, 0.5);
-    ctx.fill();
-    circle(ctx, 1.9, 0.8, 0.5);
-    ctx.fill();
-  }
-}
-
-/** The Medic carries no weapon: both hands forward, a field dressing ready in one of them. */
-function medicArms(ctx: Ctx, team: Team, p: UnitPose, skin: string) {
-  const reach = p.moving ? 0 : 0.8;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = team.main;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0.2, -2.4);
-  ctx.lineTo(2 + reach, -1.2);
-  ctx.moveTo(0.2, 2.5);
-  ctx.lineTo(2 + reach, 1.2);
-  ctx.stroke();
-  ctx.fillStyle = skin;
-  circle(ctx, 2.1 + reach, -1.2, 0.55);
-  ctx.fill();
-  circle(ctx, 2.1 + reach, 1.2, 0.55);
-  ctx.fill();
-  ctx.fillStyle = '#f4f2ea';
-  ctx.fillRect(2.4 + reach, -0.7, 1.4, 1.4);
-}
-
 /** The Medic at work: a soft green glow between his hands, and small crosses drifting off it. */
 function healPulse(ctx: Ctx, facing: number, t: number) {
   const x = Math.cos(facing) * 5.4;
@@ -1649,570 +1118,6 @@ function arm(ctx: Ctx, bx: number, by: number, tx: number, ty: number, l1: numbe
 // ---------------------------------------------------------------------------------------------
 // Air power and research (round 4, workstream A): the Skyhunter's launcher, the Flak Track, the
 // Gunship and the Bomber with their shadows, the Helipad, the Flak Cannon and the Research Lab.
-
-/** The Skyhunter's arms and launcher: a long pale tube with a team band and a big sight box, raised skyward when firing. */
-function skyhunterArms(ctx: Ctx, team: Team, p: UnitPose, firing: boolean, skin: string) {
-  ctx.save();
-  if (!firing) ctx.rotate(-0.4);
-  ctx.fillStyle = '#b9c0c4';
-  ctx.fillRect(-4, -3.6, 12, 2.6);
-  ctx.fillStyle = 'rgba(255,255,255,0.35)';
-  ctx.fillRect(-4, -3.6, 12, 0.7);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(2.2, -3.6, 1.1, 2.6);
-  // Sight box on the left of the tube, and the seeker head, which glows while locked on.
-  ctx.fillStyle = '#2b3135';
-  ctx.fillRect(0, -5.2, 3, 1.8);
-  ctx.fillStyle = firing ? '#ff6a4a' : '#3d4448';
-  circle(ctx, 8.3, -2.3, 1.1);
-  ctx.fill();
-  ctx.fillStyle = '#1f2427';
-  ctx.fillRect(-4.6, -3.8, 1, 3);
-  if (firing && p.sinceShot < 0.12) {
-    ctx.fillStyle = 'rgba(230,226,215,0.6)';
-    circle(ctx, -6.4, -2.3, 2.4);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,205,120,0.85)';
-    circle(ctx, -5.2, -2.3, 1.2);
-    ctx.fill();
-  }
-  ctx.restore();
-  ctx.fillStyle = skin;
-  circle(ctx, firing ? 2.8 : 2.1, firing ? -1.1 : -0.7, 0.55);
-  ctx.fill();
-}
-
-/**
- * A Gunship, nose along +x: a slim fuselage with a bubble canopy, stub wings carrying rocket pods,
- * a tail boom with its rotor, and the main rotor turning (a blur disc and two blades). pose.cargo
- * is the share of its rockets left, shown as the pods' loaded tubes.
- */
-function drawGunship(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  ctx.save();
-  ctx.rotate(p.hull);
-  // Tail boom, fin and tail rotor.
-  ctx.fillStyle = team.dark;
-  rrect(ctx, -19, -1.4, 14, 2.8, 1.2);
-  ctx.fill();
-  ctx.fillStyle = team.main;
-  ctx.beginPath();
-  ctx.moveTo(-19, -1.2);
-  ctx.lineTo(-22, -5);
-  ctx.lineTo(-20, -5);
-  ctx.lineTo(-16.5, -1.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(30,30,30,0.5)';
-  circle(ctx, -19.5, 2.6, 2.8);
-  ctx.fill();
-  // Stub wings with a rocket pod under each tip.
-  ctx.fillStyle = '#3b4246';
-  rrect(ctx, -2.5, -9.5, 5, 19, 1.4);
-  ctx.fill();
-  const loaded = Math.max(0, Math.min(1, p.cargo));
-  for (const side of [-1, 1]) {
-    ctx.fillStyle = '#25292b';
-    rrect(ctx, -3.5, side * 8.4 - 1.8, 8, 3.6, 1.6);
-    ctx.fill();
-    ctx.fillStyle = loaded > 0 ? '#e0ddd2' : '#4a4e50';
-    for (const dy of [-0.8, 0.8]) ctx.fillRect(4, side * 8.4 + dy - 0.5, 1.2, 1);
-    if (firing && p.sinceShot < 0.1) {
-      ctx.fillStyle = 'rgba(255,200,110,0.85)';
-      circle(ctx, -5.5, side * 8.4, 2);
-      ctx.fill();
-    }
-  }
-  // Fuselage, lit from the world's top left, and the canopy.
-  ctx.fillStyle = litGrad(ctx, p.hull, 10, team.light, team.main);
-  ctx.beginPath();
-  ctx.ellipse(1, 0, 10.5, 4.6, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(20,40,55,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(7, 0, 3.6, 3, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(170,225,255,0.55)';
-  ctx.beginPath();
-  ctx.ellipse(7.8, -1, 1.6, 1.1, 0, 0, TAU);
-  ctx.fill();
-  // Chin gun.
-  ctx.fillStyle = '#1d2022';
-  ctx.fillRect(10.5, -0.6, 4, 1.2);
-  emblem(ctx, team, -2.5, 0, 1.8);
-  hullDamage(ctx, hp, p.t, 20, 9, 'both');
-  ctx.restore();
-  // Main rotor: a pale blur disc and two blades, turning fast.
-  const spin = p.t * 38;
-  ctx.fillStyle = 'rgba(210,214,206,0.13)';
-  circle(ctx, 0, 0, 16);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(25,27,28,0.75)';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  for (const off of [0, Math.PI / 2]) {
-    const a = spin + off;
-    ctx.moveTo(Math.cos(a) * 16, Math.sin(a) * 16);
-    ctx.lineTo(-Math.cos(a) * 16, -Math.sin(a) * 16);
-  }
-  ctx.stroke();
-  ctx.fillStyle = '#2a2e30';
-  circle(ctx, 0, 0, 1.8);
-  ctx.fill();
-}
-
-/**
- * A Bomber, nose along +x: a long fuselage, swept wings with two engines each, a twin tail, and
- * bomb-bay doors that show the load left (pose.cargo, 0 to 1).
- */
-function drawBomber(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  // Wings, swept back, lit along their leading edge.
-  for (const side of [-1, 1]) {
-    ctx.fillStyle = litGrad(ctx, p.hull, 14, team.main, team.dark);
-    ctx.beginPath();
-    ctx.moveTo(4, side * 2.4);
-    ctx.lineTo(-6, side * 19);
-    ctx.lineTo(-11, side * 19);
-    ctx.lineTo(-5, side * 2.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    // Two engine nacelles on each wing, with a faint exhaust glow.
-    for (const [ex, ey] of [
-      [-0.5, 7.5],
-      [-4.5, 13],
-    ]) {
-      ctx.fillStyle = '#2b3033';
-      rrect(ctx, ex - 3, side * ey - 1.3, 6, 2.6, 1.2);
-      ctx.fill();
-      ctx.fillStyle = p.moving ? 'rgba(255,170,90,0.7)' : 'rgba(120,90,70,0.6)';
-      ctx.fillRect(ex - 3.6, side * ey - 0.8, 0.8, 1.6);
-    }
-    // Twin tail.
-    ctx.fillStyle = team.main;
-    ctx.beginPath();
-    ctx.moveTo(-11, side * 1.6);
-    ctx.lineTo(-16, side * 7);
-    ctx.lineTo(-18, side * 7);
-    ctx.lineTo(-15, side * 1.6);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // Fuselage.
-  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(15, 0);
-  ctx.quadraticCurveTo(13, -3.2, 8, -3.2);
-  ctx.lineTo(-15, -2.4);
-  ctx.lineTo(-17, 0);
-  ctx.lineTo(-15, 2.4);
-  ctx.lineTo(8, 3.2);
-  ctx.quadraticCurveTo(13, 3.2, 15, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  // Cockpit glazing, bomb bay and the load in it.
-  ctx.fillStyle = 'rgba(25,45,60,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(11, 0, 2.6, 1.8, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(170,225,255,0.5)';
-  ctx.fillRect(11, -1, 1.4, 0.8);
-  ctx.fillStyle = '#1b1e20';
-  ctx.fillRect(-7, -1.5, 11, 3);
-  const bombs = Math.round(Math.max(0, Math.min(1, p.cargo)) * 6);
-  ctx.fillStyle = '#5b5f4a';
-  for (let i = 0; i < bombs; i++) ctx.fillRect(-6.4 + i * 1.75, -0.9, 1.3, 1.8);
-  emblem(ctx, team, -10, 0, 1.6);
-  hullDamage(ctx, hp, p.t, 28, 8, 'both');
-  ctx.restore();
-}
-
-/**
- * A Recon Plane, nose along +x: a slim pusher-prop scout with long straight wings, twin tail booms
- * and a rotating radar dome on its back. Its fuel (pose.cargo) shows as a strip on the wing root.
- */
-function drawReconPlane(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  // Long straight wings, lit along the leading edge, with team-coloured tips.
-  ctx.fillStyle = litGrad(ctx, p.hull, 16, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(3, -1.5);
-  ctx.lineTo(1.5, -17);
-  ctx.lineTo(-2, -17);
-  ctx.lineTo(-2.5, -1.5);
-  ctx.lineTo(-2.5, 1.5);
-  ctx.lineTo(-2, 17);
-  ctx.lineTo(1.5, 17);
-  ctx.lineTo(3, 1.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.fillStyle = team.dark;
-  ctx.fillRect(-2, -17, 3.5, 2.4);
-  ctx.fillRect(-2, 14.6, 3.5, 2.4);
-  // Twin booms back to a tailplane.
-  ctx.fillStyle = team.dark;
-  for (const side of [-1, 1]) ctx.fillRect(-14, side * 5 - 0.8, 13, 1.6);
-  ctx.fillStyle = team.main;
-  ctx.fillRect(-15.5, -6.5, 2.6, 13);
-  // Pod fuselage.
-  ctx.fillStyle = litGrad(ctx, p.hull, 9, team.light, team.main);
-  ctx.beginPath();
-  ctx.ellipse(1, 0, 9.5, 2.8, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(25,45,60,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(7, 0, 2.6, 1.7, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(170,225,255,0.5)';
-  ctx.fillRect(7.4, -0.9, 1.3, 0.7);
-  // Fuel strip.
-  const fuel = Math.max(0, Math.min(1, p.cargo));
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.fillRect(-6, -0.6, 6, 1.2);
-  ctx.fillStyle = fuel > 0.25 ? '#9fe08a' : '#ff8a5a';
-  ctx.fillRect(-6, -0.6, 6 * fuel, 1.2);
-  // Pusher propeller: a blur disc at the tail of the pod.
-  ctx.fillStyle = 'rgba(210,214,206,0.18)';
-  ctx.beginPath();
-  ctx.ellipse(-9, 0, 1.2, 4.6, 0, 0, TAU);
-  ctx.fill();
-  hullDamage(ctx, hp, p.t, 16, 6, 'both');
-  ctx.restore();
-  // Radar dome on top, turning whatever the heading.
-  ctx.fillStyle = '#d9dcd2';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 4.4, 4.4, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  const a = p.t * 3;
-  ctx.strokeStyle = team.main;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(-Math.cos(a) * 4, -Math.sin(a) * 4);
-  ctx.lineTo(Math.cos(a) * 4, Math.sin(a) * 4);
-  ctx.stroke();
-}
-
-/**
- * An Interceptor, nose along +x: a small delta-wing jet with a single fin, a missile under each wing
- * while it has them (pose.cargo), and an afterburner glow when moving.
- */
-function drawInterceptor(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  ctx.save();
-  ctx.rotate(p.hull);
-  // Afterburner.
-  if (p.moving) {
-    ctx.fillStyle = 'rgba(255,170,80,0.75)';
-    ctx.beginPath();
-    ctx.moveTo(-12, -1.4);
-    ctx.lineTo(-18 - Math.sin(p.t * 40) * 1.5, 0);
-    ctx.lineTo(-12, 1.4);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // Delta wing.
-  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.main, team.dark);
-  ctx.beginPath();
-  ctx.moveTo(6, 0);
-  ctx.lineTo(-9, -11);
-  ctx.lineTo(-11.5, -11);
-  ctx.lineTo(-10, 0);
-  ctx.lineTo(-11.5, 11);
-  ctx.lineTo(-9, 11);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  // Missiles under the wings, one per side per half load.
-  const loaded = Math.max(0, Math.min(1, p.cargo));
-  for (const side of [-1, 1]) {
-    for (const [k, off] of [
-      [0, 5.5],
-      [1, 8.5],
-    ] as const) {
-      if (loaded <= (k === 0 ? 0 : 0.5)) continue;
-      ctx.fillStyle = '#e8e6de';
-      ctx.fillRect(-7, side * off - 0.6, 6, 1.2);
-      ctx.fillStyle = '#ff7a4a';
-      ctx.fillRect(-1, side * off - 0.6, 1, 1.2);
-    }
-    if (firing && p.sinceShot < 0.1) {
-      ctx.fillStyle = 'rgba(255,220,140,0.85)';
-      circle(ctx, -8, side * 6, 1.8);
-      ctx.fill();
-    }
-  }
-  // Fuselage and canopy.
-  ctx.fillStyle = litGrad(ctx, p.hull, 10, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(14, 0);
-  ctx.quadraticCurveTo(10, -2.4, 4, -2.4);
-  ctx.lineTo(-12, -1.8);
-  ctx.lineTo(-12, 1.8);
-  ctx.lineTo(4, 2.4);
-  ctx.quadraticCurveTo(10, 2.4, 14, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(25,45,60,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(5.5, 0, 3, 1.5, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(170,225,255,0.55)';
-  ctx.fillRect(5.6, -0.8, 1.6, 0.6);
-  // Fin, seen from above as a dark spine.
-  ctx.fillStyle = team.dark;
-  ctx.fillRect(-12, -0.5, 6, 1);
-  emblem(ctx, team, -6.5, 0, 1.3);
-  hullDamage(ctx, hp, p.t, 16, 8, 'both');
-  ctx.restore();
-}
-
-/**
- * A Troop Carrier, nose along +x: a long boxy twin-rotor transport with a rear ramp; the seats in
- * its open bay fill with team-coloured troops as pose.cargo (share aboard, 0 to 1) rises.
- */
-function drawCarrier(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  // Hull: a long rounded box, lit from the world's top left.
-  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.light, team.main);
-  rrect(ctx, -17, -5, 33, 10, 4);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  // Rear ramp and side sponsons.
-  ctx.fillStyle = team.dark;
-  ctx.fillRect(-19, -3.6, 2.6, 7.2);
-  ctx.fillStyle = '#3b4246';
-  rrect(ctx, -6, -6.6, 12, 2.2, 1);
-  ctx.fill();
-  rrect(ctx, -6, 4.4, 12, 2.2, 1);
-  ctx.fill();
-  // The bay: six seats in two rows, a helmet in each one taken.
-  const seats = 6;
-  const filled = Math.round(Math.max(0, Math.min(1, p.cargo)) * seats);
-  ctx.fillStyle = 'rgba(20,24,26,0.75)';
-  rrect(ctx, -11, -2.8, 15, 5.6, 1.5);
-  ctx.fill();
-  for (let i = 0; i < seats; i++) {
-    const sx = -9 + (i % 3) * 4.6;
-    const sy = i < 3 ? -1.3 : 1.3;
-    ctx.fillStyle = i < filled ? team.light : 'rgba(90,96,98,0.6)';
-    circle(ctx, sx, sy, i < filled ? 1.2 : 0.7);
-    ctx.fill();
-  }
-  // Cockpit.
-  ctx.fillStyle = 'rgba(20,40,55,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(12, 0, 3, 3.6, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(170,225,255,0.55)';
-  ctx.fillRect(12.5, -1.8, 1.4, 1.2);
-  emblem(ctx, team, 6.5, 0, 1.4);
-  hullDamage(ctx, hp, p.t, 22, 9, 'both');
-  ctx.restore();
-  // Two rotors, fore and aft, turning opposite ways.
-  for (const [ox, dir] of [
-    [10, 1],
-    [-12, -1],
-  ] as const) {
-    const cx = Math.cos(p.hull) * ox;
-    const cy = Math.sin(p.hull) * ox;
-    const spin = p.t * 30 * dir;
-    ctx.fillStyle = 'rgba(210,214,206,0.12)';
-    circle(ctx, cx, cy, 13);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(25,27,28,0.7)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    for (const off of [0, (TAU / 3), (2 * TAU) / 3]) {
-      const a = spin + off;
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(a) * 13, cy + Math.sin(a) * 13);
-    }
-    ctx.stroke();
-    ctx.fillStyle = '#2a2e30';
-    circle(ctx, cx, cy, 1.6);
-    ctx.fill();
-  }
-}
-
-/**
- * A Heavy Bomber, nose along +x: half as big again as the Bomber, broad straight-swept wings with
- * four engines, a single tall tail and a long bomb bay showing the load left (pose.cargo).
- */
-function drawHeavyBomber(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  ctx.scale(1.45, 1.45);
-  for (const side of [-1, 1]) {
-    ctx.fillStyle = litGrad(ctx, p.hull, 14, team.main, team.dark);
-    ctx.beginPath();
-    ctx.moveTo(3, side * 2.6);
-    ctx.lineTo(-2, side * 20);
-    ctx.lineTo(-7, side * 20);
-    ctx.lineTo(-6, side * 2.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
-    for (const ey of [6.5, 12.5]) {
-      ctx.fillStyle = '#2b3033';
-      rrect(ctx, -1 - (ey - 6.5) * 0.18, side * ey - 1.2, 6, 2.4, 1.1);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(200,205,200,0.18)';
-      ctx.beginPath();
-      ctx.ellipse(5.4 - (ey - 6.5) * 0.18, side * ey, 0.6, 2.8, 0, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = p.moving ? 'rgba(255,170,90,0.7)' : 'rgba(120,90,70,0.6)';
-      ctx.fillRect(-1.6 - (ey - 6.5) * 0.18, side * ey - 0.7, 0.7, 1.4);
-    }
-    // Tailplane.
-    ctx.fillStyle = team.main;
-    ctx.beginPath();
-    ctx.moveTo(-13, side * 1.6);
-    ctx.lineTo(-16.5, side * 7);
-    ctx.lineTo(-18.5, side * 7);
-    ctx.lineTo(-17, side * 1.6);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // Fuselage.
-  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(16, 0);
-  ctx.quadraticCurveTo(14, -3.4, 8, -3.4);
-  ctx.lineTo(-17, -2.4);
-  ctx.lineTo(-19, 0);
-  ctx.lineTo(-17, 2.4);
-  ctx.lineTo(8, 3.4);
-  ctx.quadraticCurveTo(14, 3.4, 16, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  // Tall fin seen from above, a dark spine.
-  ctx.fillStyle = team.dark;
-  ctx.fillRect(-19, -0.6, 7, 1.2);
-  // Cockpit and the long bomb bay with the load left.
-  ctx.fillStyle = 'rgba(25,45,60,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(12, 0, 2.6, 1.9, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = '#1b1e20';
-  ctx.fillRect(-10, -1.6, 16, 3.2);
-  const bombs = Math.round(Math.max(0, Math.min(1, p.cargo)) * 10);
-  ctx.fillStyle = '#5b5f4a';
-  for (let i = 0; i < bombs; i++) ctx.fillRect(-9.5 + (i % 5) * 3.1, i < 5 ? -1.3 : 0.15, 2.3, 1.15);
-  emblem(ctx, team, -12, 0, 1.4);
-  hullDamage(ctx, hp, p.t, 28, 8, 'both');
-  ctx.restore();
-}
-
-/**
- * An aircraft's shadow on the ground below it, at (x, y): the same outline, flattened and dark.
- * The caller draws the aircraft itself AIR_LIFT tiles higher.
- */
-export function drawAirShadow(ctx: Ctx, kind: UnitKind, x: number, y: number, hull: number): void {
-  ctx.save();
-  ctx.translate(x + 5, y + 4);
-  ctx.rotate(hull);
-  ctx.fillStyle = 'rgba(0,0,0,0.26)';
-  if (kind === 'bomber' || kind === 'firebrand') {
-    ctx.beginPath();
-    ctx.moveTo(15, 0);
-    ctx.lineTo(4, -2.4);
-    ctx.lineTo(-6, -19);
-    ctx.lineTo(-11, -19);
-    ctx.lineTo(-11, -3);
-    ctx.lineTo(-18, -7);
-    ctx.lineTo(-17, 0);
-    ctx.lineTo(-18, 7);
-    ctx.lineTo(-11, 3);
-    ctx.lineTo(-11, 19);
-    ctx.lineTo(-6, 19);
-    ctx.lineTo(4, 2.4);
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'heavybomber') {
-    ctx.scale(1.45, 1.45);
-    ctx.fillRect(-7, -20, 6, 40);
-    ctx.beginPath();
-    ctx.ellipse(-1, 0, 17, 3.2, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillRect(-18.5, -7, 3, 14);
-  } else if (kind === 'carrier') {
-    rrect(ctx, -19, -5, 35, 10, 4);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.1)';
-    circle(ctx, 10, 0, 13);
-    ctx.fill();
-    circle(ctx, -12, 0, 13);
-    ctx.fill();
-  } else if (kind === 'reconplane') {
-    ctx.fillRect(-2.5, -17, 5, 34);
-    ctx.beginPath();
-    ctx.ellipse(1, 0, 9.5, 2.8, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillRect(-15.5, -6.5, 2.6, 13);
-  } else if (kind === 'interceptor' || kind === 'strikefighter' || kind === 'jammer') {
-    // Air Command's jets cast the Interceptor's delta, a little larger.
-    if (kind !== 'interceptor') ctx.scale(1.15, 1.15);
-    ctx.beginPath();
-    ctx.moveTo(14, 0);
-    ctx.lineTo(4, -2.4);
-    ctx.lineTo(-9, -11);
-    ctx.lineTo(-11.5, -11);
-    ctx.lineTo(-12, 0);
-    ctx.lineTo(-11.5, 11);
-    ctx.lineTo(-9, 11);
-    ctx.lineTo(4, 2.4);
-    ctx.closePath();
-    ctx.fill();
-  } else {
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 11, 4.4, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillRect(-19, -1.2, 14, 2.4);
-    ctx.fillStyle = 'rgba(0,0,0,0.1)';
-    circle(ctx, 0, 0, 15);
-    ctx.fill();
-  }
-  ctx.restore();
-}
 
 // round5:C begin. Engineering vehicles (fireline-round5-design.md): its drawing functions, appended here.
 /**
@@ -2672,61 +1577,6 @@ export function drawSiteLayer(ctx: Ctx, s: GameState, explored: string, vis: Uin
 
 // round6:A begin. Two armies (fireline-round6-design.md, workstream A): its drawing functions, appended here.
 
-/**
- * The Sapper (Meridian): a trooper stamped from the Grenadier's sprites (the same kit and stance),
- * with a satchel charge on his back and a red-banded fuse bag drawn live over the stamp.
- */
-function drawSapper(ctx: Ctx, owner: Owner, team: Team, p: UnitPose) {
-  drawTrooperCached(ctx, 'grenadier', owner, team, p);
-  ctx.save();
-  ctx.rotate(p.turret);
-  ctx.fillStyle = '#5a4a2e';
-  rrect(ctx, -6.2, -2.6, 3.2, 5.2, 0.8);
-  ctx.fill();
-  ctx.fillStyle = '#c0392b';
-  ctx.fillRect(-6.2, -0.5, 3.2, 1);
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.5;
-  rrect(ctx, -6.2, -2.6, 3.2, 5.2, 0.8);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/**
- * The Kestrel (Ashen's light gunship): the Gunship's frame drawn smaller, with a pale nose band
- * so the two read apart at a glance.
- */
-function drawKestrel(ctx: Ctx, team: Team, p: UnitPose) {
-  ctx.save();
-  ctx.scale(0.82, 0.82);
-  drawGunship(ctx, team, p);
-  ctx.rotate(p.hull);
-  ctx.fillStyle = team.light;
-  ctx.fillRect(3.5, -4.2, 1.4, 8.4);
-  ctx.restore();
-}
-
-/**
- * The Firebrand (Ashen's bomber): the Bomber's frame drawn a little smaller, with orange warning
- * stripes on the wings for the incendiaries it carries.
- */
-function drawFirebrand(ctx: Ctx, team: Team, p: UnitPose) {
-  ctx.save();
-  ctx.scale(0.88, 0.88);
-  drawBomber(ctx, team, p);
-  ctx.rotate(p.hull);
-  ctx.fillStyle = '#e8742a';
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(-3.2, side * 15);
-    ctx.lineTo(-1.6, side * 12);
-    ctx.lineTo(-3.4, side * 12);
-    ctx.lineTo(-5, side * 15);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-}
 // round6:A end.
 
 // round6:B begin. Heroes in free play (fireline-round6-design.md, workstream B): its drawing functions, appended here.
@@ -2734,110 +1584,6 @@ function drawFirebrand(ctx: Ctx, team: Team, p: UnitPose) {
 
 // round6:C begin. Generals (fireline-round6-design.md, workstream C): its drawing functions, appended here.
 import { GENERAL_AURA_RANGE } from '../sim/rules';
-
-/**
- * The field General: an officer a little larger than a line trooper, in a long greatcoat of the
- * side's dark colour, gold epaulettes, a peaked cap with a gold band and star, and a pistol drawn
- * when firing. Painted from the battlefield palette (ART, TEAM, the heroes' GOLD), the same in both
- * colour modes. One per side at most, so it is drawn live rather than stamped.
- */
-function drawGeneral(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  const step = p.moving ? Math.sin(p.t * 14) : 0;
-  ctx.save();
-  ctx.scale(1.8, 1.8);
-  ctx.fillStyle = ART.shadow;
-  ctx.beginPath();
-  ctx.ellipse(1.4, 2.6, 5.4, 3.8, 0, 0, TAU);
-  ctx.fill();
-  ctx.rotate(p.turret);
-  // Boots, striding or planted.
-  ctx.strokeStyle = ART.metalDark;
-  ctx.lineWidth = 1.5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-0.6, -1.3);
-  ctx.lineTo(-0.6 + step * 2.4, -1.7);
-  ctx.moveTo(-0.6, 1.3);
-  ctx.lineTo(-0.6 - step * 2.4, 1.7);
-  ctx.stroke();
-  // Greatcoat: long, flaring behind.
-  ctx.fillStyle = team.dark;
-  ctx.beginPath();
-  ctx.moveTo(1.6, -3.4);
-  ctx.lineTo(-4.6, -3.9);
-  ctx.quadraticCurveTo(-5.6, 0, -4.6, 3.9);
-  ctx.lineTo(1.6, 3.4);
-  ctx.closePath();
-  ctx.fill();
-  // Shoulders in team colour, lit toward the light.
-  ctx.fillStyle = litGrad(ctx, p.turret, 3, team.light, team.main);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 2.5, 3.7, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = team.dark;
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  // Gold epaulettes and a sash.
-  ctx.fillStyle = GOLD;
-  rrect(ctx, -1, -4.1, 2, 1.2, 0.4);
-  ctx.fill();
-  rrect(ctx, -1, 2.9, 2, 1.2, 0.4);
-  ctx.fill();
-  ctx.strokeStyle = GOLD_DARK;
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(-1.6, -2.8);
-  ctx.lineTo(1.4, 2.6);
-  ctx.stroke();
-  // The pistol arm: out and level when firing, at the side otherwise. White gloves.
-  const skin = ART.concreteLight;
-  ctx.strokeStyle = team.main;
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  if (firing) {
-    ctx.moveTo(0.4, 2.4);
-    ctx.lineTo(4.4, 1.2);
-  } else {
-    ctx.moveTo(0.2, 2.6);
-    ctx.lineTo(1.8, 3.4);
-  }
-  ctx.stroke();
-  ctx.fillStyle = skin;
-  circle(ctx, firing ? 4.5 : 1.9, firing ? 1.2 : 3.4, 0.55);
-  ctx.fill();
-  if (firing) {
-    ctx.fillStyle = ART.metalDark;
-    ctx.fillRect(4.6, 0.8, 2.2, 0.8);
-    if (p.sinceShot < 0.08) {
-      ctx.fillStyle = ART.oreGlow;
-      ctx.beginPath();
-      ctx.moveTo(6.8, 0.6);
-      ctx.lineTo(8.6, 1.2);
-      ctx.lineTo(6.8, 1.8);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  // Peaked cap: dark crown, a gold band, the peak toward the facing, and a star on top.
-  ctx.fillStyle = ART.metalDark;
-  ctx.beginPath();
-  ctx.ellipse(1.9, 0, 1.1, 1.8, 0, -Math.PI / 2, Math.PI / 2);
-  ctx.fill();
-  ctx.fillStyle = team.dark;
-  circle(ctx, 0.3, 0, 2.1);
-  ctx.fill();
-  ctx.strokeStyle = GOLD;
-  ctx.lineWidth = 0.6;
-  circle(ctx, 0.3, 0, 1.8);
-  ctx.stroke();
-  ctx.fillStyle = GOLD;
-  starPath(ctx, 0.3, 0, 1.05);
-  ctx.fill();
-  ctx.restore();
-  if (hp < 0.25) sparks(ctx, 0, -2, p.t, 2, 3);
-}
 
 /**
  * The command aura: a slowly turning dashed ring of the side's light colour round each General the
@@ -2878,170 +1624,6 @@ const SHIP_SIZE: Record<ShipKind, [number, number]> = {
   battleship: [50, 14],
   landingcraft: [30, 13],
 };
-
-/** A pointed hull outline, nose along +x: L long, B wide, with a square stern. */
-function hullPath(ctx: Ctx, L: number, B: number, blunt = false) {
-  ctx.beginPath();
-  ctx.moveTo(L / 2, 0);
-  if (blunt) {
-    ctx.lineTo(L / 2 - 2, -B / 2);
-  } else {
-    ctx.quadraticCurveTo(L / 2 - L * 0.12, -B / 2, L / 2 - L * 0.32, -B / 2);
-  }
-  ctx.lineTo(-L / 2, -B / 2 + 0.5);
-  ctx.lineTo(-L / 2, B / 2 - 0.5);
-  if (blunt) ctx.lineTo(L / 2 - 2, B / 2);
-  else {
-    ctx.lineTo(L / 2 - L * 0.32, B / 2);
-    ctx.quadraticCurveTo(L / 2 - L * 0.12, B / 2, L / 2, 0);
-  }
-  ctx.closePath();
-}
-
-/** A gun turret on deck at (x, 0), turned to `turret` (relative to the hull), barrels `n` of length `len`. */
-function deckGun(ctx: Ctx, x: number, r: number, turret: number, len: number, n: number, team: Team, kick: number) {
-  ctx.save();
-  ctx.translate(x, 0);
-  ctx.rotate(turret);
-  ctx.fillStyle = '#2a2e30';
-  for (let i = 0; i < n; i++) {
-    const off = n === 1 ? 0 : (i - (n - 1) / 2) * 1.6;
-    ctx.fillRect(r * 0.4 - kick, off - 0.55, len, 1.1);
-  }
-  ctx.fillStyle = team.main;
-  circle(ctx, 0, 0, r);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  ctx.restore();
-}
-
-/**
- * Every ship: a wake while it moves, its hull in the team's colours, and the kind's own deck: the
- * Patrol Boat a gun tub, the Destroyer a forward turret and a sonar dome, the Submarine its conning
- * tower and little else, the Battleship three triple turrets, the Landing Craft an open well that
- * fills with the troops aboard (pose.cargo).
- */
-function drawShip(ctx: Ctx, kind: ShipKind, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const [L, B] = SHIP_SIZE[kind];
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  const kick = firing ? Math.max(0, 1.4 - p.sinceShot * 10) : 0;
-  ctx.save();
-  ctx.rotate(p.hull);
-  // Wake: a foam V spreading behind, and a bow wave, only while under way.
-  if (p.moving) {
-    const flick = Math.sin(p.t * 9) * 0.6;
-    ctx.strokeStyle = 'rgba(235,245,250,0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(-L / 2, -B / 2 + 1);
-    ctx.lineTo(-L / 2 - L * 0.45, -B * 1.1 - flick);
-    ctx.moveTo(-L / 2, B / 2 - 1);
-    ctx.lineTo(-L / 2 - L * 0.45, B * 1.1 + flick);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(235,245,250,0.4)';
-    ctx.beginPath();
-    ctx.ellipse(-L / 2 - 2, 0, 3.5, B / 2, 0, 0, TAU);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(L / 2 - 1, 0, 2, B / 2 + 1, 0, 0, TAU);
-    ctx.fill();
-  }
-  // Shadow on the water, then the hull.
-  ctx.fillStyle = 'rgba(0,20,30,0.28)';
-  hullPath(ctx, L + 2, B + 2, kind === 'landingcraft');
-  ctx.fill();
-  const sub = kind === 'submarine';
-  ctx.fillStyle = sub ? litGrad(ctx, p.hull, L / 2, '#4a5257', '#23292c') : litGrad(ctx, p.hull, L / 2, '#a9b0ae', '#6b7372');
-  if (sub) {
-    ctx.beginPath();
-    ctx.ellipse(0, 0, L / 2, B / 2, 0, 0, TAU);
-  } else hullPath(ctx, L, B, kind === 'landingcraft');
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  // A team-coloured stripe along the gunwale (the sub: a band across its deck).
-  ctx.fillStyle = team.main;
-  if (sub) ctx.fillRect(-L * 0.3, -B / 2 + 1, 3, B - 2);
-  else {
-    ctx.fillRect(-L / 2 + 1, -B / 2 + 0.5, L * 0.6, 1.1);
-    ctx.fillRect(-L / 2 + 1, B / 2 - 1.6, L * 0.6, 1.1);
-  }
-  const turret = Math.atan2(Math.sin(p.turret - p.hull), Math.cos(p.turret - p.hull));
-  if (kind === 'gunboat') {
-    ctx.fillStyle = team.light;
-    rrect(ctx, -4, -2.4, 7, 4.8, 1.2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(25,45,60,0.85)';
-    ctx.fillRect(0.5, -1.6, 1.6, 3.2);
-    deckGun(ctx, 6.5, 1.8, turret, 5, 2, team, kick);
-  } else if (kind === 'destroyer') {
-    ctx.fillStyle = team.light;
-    rrect(ctx, -7, -3, 11, 6, 1.5);
-    ctx.fill();
-    ctx.fillStyle = '#2b3033';
-    circle(ctx, -9.5, 0, 1.6);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(25,45,60,0.85)';
-    ctx.fillRect(1.5, -2.2, 2, 4.4);
-    // Sonar dome at the bow, pulsing.
-    ctx.fillStyle = `rgba(160,220,255,${0.35 + 0.25 * Math.sin(p.t * 3)})`;
-    circle(ctx, L / 2 - 5, 0, 1.5);
-    ctx.fill();
-    deckGun(ctx, 9, 2.6, turret, 7, 1, team, kick);
-    deckGun(ctx, -12.5, 2, turret, 5, 1, team, kick * 0.5);
-  } else if (kind === 'submarine') {
-    ctx.fillStyle = '#1b2023';
-    rrect(ctx, -2, -1.8, 7, 3.6, 1.6);
-    ctx.fill();
-    ctx.fillStyle = team.main;
-    ctx.fillRect(-1, -0.6, 5, 1.2);
-    ctx.strokeStyle = '#1b2023';
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(3, 0);
-    ctx.lineTo(3, -4);
-    ctx.stroke();
-    // Fins at the stern.
-    ctx.fillStyle = '#23292c';
-    ctx.fillRect(-L / 2 - 1, -B / 2 - 1.4, 3, B + 2.8);
-  } else if (kind === 'battleship') {
-    ctx.fillStyle = team.light;
-    rrect(ctx, -8, -4.4, 14, 8.8, 2);
-    ctx.fill();
-    ctx.fillStyle = '#2b3033';
-    rrect(ctx, -4, -2.2, 4, 4.4, 1);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(25,45,60,0.85)';
-    ctx.fillRect(3, -3, 2.2, 6);
-    deckGun(ctx, 17, 3.6, turret, 10, 3, team, kick);
-    deckGun(ctx, 10.5, 3.4, turret, 9, 3, team, kick);
-    deckGun(ctx, -16, 3.4, turret, 9, 3, team, kick);
-    emblem(ctx, team, -2, 0, 1.6);
-  } else {
-    // The Landing Craft: an open well with seats that fill, a wheelhouse aft, a ramp at the bow.
-    ctx.fillStyle = '#3a4042';
-    rrect(ctx, -9, -B / 2 + 2, 20, B - 4, 1.5);
-    ctx.fill();
-    const seats = 6;
-    const filled = Math.round(Math.max(0, Math.min(1, p.cargo)) * seats);
-    for (let i = 0; i < seats; i++) {
-      ctx.fillStyle = i < filled ? team.light : 'rgba(90,96,98,0.6)';
-      rrect(ctx, -7.5 + (i % 3) * 6, i < 3 ? -3.6 : 0.8, 4.4, 2.8, 0.8);
-      ctx.fill();
-    }
-    ctx.fillStyle = team.dark;
-    ctx.fillRect(L / 2 - 3, -B / 2 + 1.5, 2.2, B - 3);
-    ctx.fillStyle = team.main;
-    rrect(ctx, -L / 2 + 1, -3, 4.5, 6, 1);
-    ctx.fill();
-  }
-  hullDamage(ctx, hp, p.t, L * 0.5, B * 0.5, 'both');
-  ctx.restore();
-}
 
 // ---------------------------------------------------------------------------------------------
 // Industry (2026-11-21, setup.industry)
@@ -3301,284 +1883,6 @@ function reactorGlow(ctx: Ctx, hull: number, t: number, hp: number) {
   ctx.fill();
   ctx.restore();
   alpha(ctx, 1);
-}
-
-/** The Scout Drone: a small X-frame quadcopter, its four rotors blurred, a camera pod at the nose. */
-function drawScoutDrone(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  ctx.strokeStyle = team.dark;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(-5, -5);
-  ctx.lineTo(5, 5);
-  ctx.moveTo(-5, 5);
-  ctx.lineTo(5, -5);
-  ctx.stroke();
-  for (const [rx, ry] of [
-    [-5, -5],
-    [5, 5],
-    [-5, 5],
-    [5, -5],
-  ] as const) {
-    ctx.fillStyle = 'rgba(210,214,206,0.22)';
-    circle(ctx, rx, ry, 3.4);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(40,44,46,0.6)';
-    ctx.lineWidth = 0.6;
-    const a = p.t * 40 + rx;
-    ctx.beginPath();
-    ctx.moveTo(rx - Math.cos(a) * 3, ry - Math.sin(a) * 3);
-    ctx.lineTo(rx + Math.cos(a) * 3, ry + Math.sin(a) * 3);
-    ctx.stroke();
-  }
-  ctx.fillStyle = litGrad(ctx, p.hull, 4, team.light, team.main);
-  rrect(ctx, -3, -2.2, 6, 4.4, 1.4);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.6;
-  ctx.stroke();
-  ctx.fillStyle = '#1b2a33';
-  circle(ctx, 3.2, 0, 1.3);
-  ctx.fill();
-  const fuel = Math.max(0, Math.min(1, p.cargo));
-  ctx.fillStyle = fuel > 0.25 ? '#9fe08a' : '#ff8a5a';
-  ctx.fillRect(-2.4, -0.4, 3.6 * fuel, 0.8);
-  hullDamage(ctx, hp, p.t, 8, 6, 'both');
-  ctx.restore();
-}
-
-/** The Strike Drone: a small swept munition with a pusher propeller and a red-tipped warhead. */
-function drawStrikeDrone(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  ctx.fillStyle = litGrad(ctx, p.hull, 8, team.main, team.dark);
-  ctx.beginPath();
-  ctx.moveTo(2, 0);
-  ctx.lineTo(-5, -8);
-  ctx.lineTo(-7, -8);
-  ctx.lineTo(-5, 0);
-  ctx.lineTo(-7, 8);
-  ctx.lineTo(-5, 8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-  ctx.fillStyle = litGrad(ctx, p.hull, 6, team.light, team.main);
-  rrect(ctx, -8, -1.6, 15, 3.2, 1.5);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#d8403a';
-  ctx.beginPath();
-  ctx.moveTo(10, 0);
-  ctx.lineTo(7, -1.6);
-  ctx.lineTo(7, 1.6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(210,214,206,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(-9, 0, 1, 3.6, 0, 0, TAU);
-  ctx.fill();
-  hullDamage(ctx, hp, p.t, 12, 5, 'both');
-  ctx.restore();
-}
-
-/** The Pathfinder: a long, slim jet with a sensor spine and long swept wings. */
-function drawPathfinder(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  if (p.moving) {
-    ctx.fillStyle = 'rgba(255,190,110,0.6)';
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(-12, side * 3 - 0.9);
-      ctx.lineTo(-17 - Math.sin(p.t * 40) * 1.2, side * 3);
-      ctx.lineTo(-12, side * 3 + 0.9);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  ctx.fillStyle = litGrad(ctx, p.hull, 16, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(4, -1.5);
-  ctx.lineTo(-4, -18);
-  ctx.lineTo(-7, -18);
-  ctx.lineTo(-4, -1.5);
-  ctx.lineTo(-4, 1.5);
-  ctx.lineTo(-7, 18);
-  ctx.lineTo(-4, 18);
-  ctx.lineTo(4, 1.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.fillStyle = litGrad(ctx, p.hull, 10, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(15, 0);
-  ctx.quadraticCurveTo(10, -2.2, 4, -2.2);
-  ctx.lineTo(-13, -1.6);
-  ctx.lineTo(-13, 1.6);
-  ctx.lineTo(4, 2.2);
-  ctx.quadraticCurveTo(10, 2.2, 15, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#d9dcd2';
-  rrect(ctx, -8, -1, 10, 2, 1);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(25,45,60,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(8, 0, 2.6, 1.3, 0, 0, TAU);
-  ctx.fill();
-  const fuel = Math.max(0, Math.min(1, p.cargo));
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.fillRect(-4, -12, 1.2, 8);
-  ctx.fillStyle = fuel > 0.25 ? '#9fe08a' : '#ff8a5a';
-  ctx.fillRect(-4, -12 + 8 * (1 - fuel), 1.2, 8 * fuel);
-  emblem(ctx, team, -6, 0, 1.2);
-  hullDamage(ctx, hp, p.t, 18, 8, 'both');
-  ctx.restore();
-}
-
-/**
- * The Stratos: an ultra-high-altitude glider-winged spy plane. It is drawn small, faint and with
- * long contrails, so it reads as far above everything else; nothing on the field can reach it.
- */
-function drawStratos(ctx: Ctx, team: Team, p: UnitPose) {
-  ctx.save();
-  ctx.rotate(p.hull);
-  // Contrails, long and pale.
-  const g = ctx.createLinearGradient(-6, 0, -46, 0);
-  g.addColorStop(0, 'rgba(240,244,248,0.55)');
-  g.addColorStop(1, 'rgba(240,244,248,0)');
-  ctx.fillStyle = g;
-  for (const side of [-1, 1]) ctx.fillRect(-46, side * 6 - 0.9, 40, 1.8);
-  alpha(ctx, baseAlpha * 0.85);
-  ctx.fillStyle = litGrad(ctx, p.hull, 20, '#4b5258', '#22272b');
-  ctx.beginPath();
-  ctx.moveTo(1, -1.2);
-  ctx.lineTo(-1, -22);
-  ctx.lineTo(-3.4, -22);
-  ctx.lineTo(-3, -1.2);
-  ctx.lineTo(-3, 1.2);
-  ctx.lineTo(-3.4, 22);
-  ctx.lineTo(-1, 22);
-  ctx.lineTo(1, 1.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = team.main;
-  ctx.fillRect(-3.2, -22, 2.6, 2);
-  ctx.fillRect(-3.2, 20, 2.6, 2);
-  ctx.fillStyle = litGrad(ctx, p.hull, 10, '#5d656c', '#2a3035');
-  ctx.beginPath();
-  ctx.moveTo(12, 0);
-  ctx.quadraticCurveTo(8, -1.8, 2, -1.8);
-  ctx.lineTo(-14, -1.2);
-  ctx.lineTo(-14, 1.2);
-  ctx.lineTo(2, 1.8);
-  ctx.quadraticCurveTo(8, 1.8, 12, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#22272b';
-  ctx.fillRect(-15, -4, 2, 8);
-  ctx.fillStyle = 'rgba(170,225,255,0.5)';
-  ctx.fillRect(6, -0.6, 2, 1.2);
-  ctx.restore();
-  alpha(ctx, 1);
-  // The designation ring it casts below, faint and turning.
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255,90,70,0.28)';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([4, 6]);
-  ctx.lineDashOffset = -p.t * 12;
-  circle(ctx, 0, 0, 30);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** The Vanguard: a rifleman's frame in heavier kit, with a gold beret and a gold shoulder flash. */
-function drawVanguard(ctx: Ctx, owner: Owner, team: Team, p: UnitPose) {
-  ctx.save();
-  ctx.scale(1.18, 1.18);
-  drawTrooperCached(ctx, 'rifleman', owner, team, p);
-  ctx.rotate(p.turret);
-  // Body armour plates.
-  ctx.fillStyle = 'rgba(40,44,40,0.55)';
-  rrect(ctx, -3.2, -3.4, 4.4, 6.8, 1.4);
-  ctx.fill();
-  ctx.fillStyle = '#d9a93a';
-  circle(ctx, -0.6, 0, 1.9);
-  ctx.fill();
-  ctx.fillStyle = '#f4d27a';
-  ctx.fillRect(-2.4, 2.6, 2, 1);
-  ctx.restore();
-}
-
-/** The Sea Commando: black-clad, with a diving mask and a charge pack on the back. */
-function drawSeaCommando(ctx: Ctx, owner: Owner, team: Team, p: UnitPose) {
-  drawTrooperCached(ctx, 'rifleman', owner, team, p);
-  ctx.save();
-  ctx.rotate(p.turret);
-  ctx.fillStyle = 'rgba(16,20,24,0.78)';
-  circle(ctx, -0.6, 0, 3.6);
-  ctx.fill();
-  ctx.fillStyle = team.main;
-  ctx.fillRect(-3.6, -0.5, 1.2, 1);
-  // Mask glass and the charge pack.
-  ctx.fillStyle = 'rgba(120,200,230,0.85)';
-  ctx.fillRect(0.8, -1.1, 1.3, 2.2);
-  ctx.fillStyle = '#3d3a2c';
-  rrect(ctx, -4.6, -1.8, 2.2, 3.6, 0.6);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** The Shadow Bomber: a dark flying wing with a saw-tooth trailing edge and shrouded engines. */
-function drawShadowBomber(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  ctx.fillStyle = litGrad(ctx, p.hull, 20, '#3e454b', '#15191c');
-  ctx.beginPath();
-  ctx.moveTo(13, 0);
-  ctx.lineTo(-4, -22);
-  ctx.lineTo(-8, -19);
-  ctx.lineTo(-5, -13);
-  ctx.lineTo(-9, -8);
-  ctx.lineTo(-6, -3);
-  ctx.lineTo(-9, 0);
-  ctx.lineTo(-6, 3);
-  ctx.lineTo(-9, 8);
-  ctx.lineTo(-5, 13);
-  ctx.lineTo(-8, 19);
-  ctx.lineTo(-4, 22);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  // Cockpit, engine intakes and a thin side's stripe.
-  ctx.fillStyle = 'rgba(60,90,110,0.85)';
-  ctx.beginPath();
-  ctx.ellipse(6, 0, 2.6, 1.4, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = '#0d1012';
-  for (const side of [-1, 1]) ctx.fillRect(-1, side * 4.5 - 1, 4, 2);
-  ctx.strokeStyle = team.main;
-  ctx.lineWidth = 0.9;
-  ctx.beginPath();
-  ctx.moveTo(10, 0);
-  ctx.lineTo(-3, -18);
-  ctx.moveTo(10, 0);
-  ctx.lineTo(-3, 18);
-  ctx.stroke();
-  hullDamage(ctx, hp, p.t, 20, 12, 'both');
-  ctx.restore();
 }
 
 /**
@@ -10197,181 +8501,6 @@ function drawTrainingCentre(ctx: Ctx, w: number, h: number, team: Team, p: Build
   if (L & LV) lamp(ctx, w - 9, h - 9, on && !!p.working, '#9ad7ff', p.t, 2);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Infantry Command (round 10, fireline-round10-infantry.md): the Infantry School's five, drawn on the
-// trooper's body by drawTrooper. Weapon teams carry their crewman beside them (a second helmet and
-// shoulders) so a team reads apart from a lone soldier at a glance.
-
-/** The weapon team's second man: shoulders and helmet a step behind and to the left. */
-function crewmate(ctx: Ctx, team: Team, skin: string) {
-  ctx.fillStyle = team.main;
-  ctx.beginPath();
-  ctx.ellipse(-3.2, -4.6, 1.7, 2.5, 0, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = team.dark;
-  ctx.lineWidth = 0.5;
-  ctx.stroke();
-  ctx.fillStyle = '#4b543f';
-  circle(ctx, -3, -4.6, 1.4);
-  ctx.fill();
-  ctx.fillStyle = skin;
-  circle(ctx, -1.6, -3.6, 0.45);
-  ctx.fill();
-}
-
-function muzzleFlash(ctx: Ctx, x: number, y: number, size: number) {
-  ctx.fillStyle = 'rgba(255,235,150,0.95)';
-  ctx.beginPath();
-  ctx.moveTo(x, y - size * 0.45);
-  ctx.lineTo(x + size, y);
-  ctx.lineTo(x, y + size * 0.45);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function infantryCommandKit(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose, firing: boolean, skin: string) {
-  const flash = firing && p.sinceShot < 0.08;
-  if (kind === 'marksman') {
-    // A long rifle with a scope, shouldered when firing, slung low when not.
-    ctx.save();
-    if (!firing) ctx.rotate(-0.55);
-    ctx.fillStyle = '#17181a';
-    ctx.fillRect(0.2, 0.7, 10.4, 0.9);
-    ctx.fillStyle = '#5a4630';
-    ctx.fillRect(0.2, 0.6, 2.6, 1.2);
-    ctx.fillStyle = '#2b2e31';
-    rrect(ctx, 3.2, -0.3, 2.6, 0.9, 0.4);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(160,210,240,0.8)';
-    ctx.fillRect(5.6, -0.2, 0.3, 0.7);
-    if (flash) muzzleFlash(ctx, 10.6, 1.15, 2.6);
-    ctx.restore();
-    ctx.fillStyle = skin;
-    circle(ctx, firing ? 3.4 : 2, firing ? 1.1 : 0, 0.55);
-    ctx.fill();
-    return;
-  }
-  if (kind === 'mgteam') {
-    crewmate(ctx, team, skin);
-    // An ammunition box, the belt feeding the gun.
-    ctx.fillStyle = '#4e5a35';
-    ctx.fillRect(-1.6, 2.6, 2.4, 1.8);
-    ctx.strokeStyle = '#b08d3c';
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(0.8, 3.2);
-    ctx.quadraticCurveTo(2.4, 3, 3, 1.6);
-    ctx.stroke();
-    // The gun on its bipod, heavy barrel with a perforated jacket.
-    ctx.fillStyle = '#1b1c1e';
-    ctx.fillRect(1.2, 0.4, 8.6, 1.6);
-    ctx.fillStyle = '#3a3c40';
-    for (let i = 0; i < 4; i++) ctx.fillRect(4.6 + i * 1.2, 0.55, 0.6, 1.3);
-    ctx.strokeStyle = '#1b1c1e';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(7.2, 1.2);
-    ctx.lineTo(8.2, -1);
-    ctx.moveTo(7.2, 1.2);
-    ctx.lineTo(8.2, 3.4);
-    ctx.stroke();
-    if (flash) muzzleFlash(ctx, 9.8, 1.2, 2.2);
-    ctx.fillStyle = skin;
-    circle(ctx, 2.2, 1.2, 0.55);
-    ctx.fill();
-    return;
-  }
-  if (kind === 'mortarteam') {
-    crewmate(ctx, team, skin);
-    // The baseplate and the tube, pitched up; a bomb in the loader's hand.
-    ctx.fillStyle = '#3b4033';
-    circle(ctx, 4.2, 1.2, 1.9);
-    ctx.fill();
-    ctx.fillStyle = '#23261f';
-    rrect(ctx, 3.4, 0.4, 5.2, 1.7, 0.8);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
-    ctx.fillRect(3.6, 0.5, 4.8, 0.4);
-    ctx.fillStyle = '#6a7048';
-    circle(ctx, -1.4, -2.6, 0.75);
-    ctx.fill();
-    if (flash) {
-      ctx.fillStyle = 'rgba(230,220,200,0.7)';
-      circle(ctx, 9.4, 1.25, 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = skin;
-    circle(ctx, 2.6, 1.6, 0.55);
-    ctx.fill();
-    return;
-  }
-  if (kind === 'atteam') {
-    crewmate(ctx, team, skin);
-    // A heavy recoilless tube on the shoulder, wider than the Rocketeer's, with a sight box.
-    ctx.save();
-    if (!firing) ctx.rotate(-0.3);
-    ctx.fillStyle = '#3d4636';
-    ctx.fillRect(-4.2, -3.8, 12.4, 3.2);
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.fillRect(-4.2, -3.8, 12.4, 0.8);
-    ctx.fillStyle = '#1c2019';
-    ctx.fillRect(7.6, -4.2, 1.6, 4);
-    ctx.fillRect(-5, -4, 1.2, 3.6);
-    ctx.fillStyle = '#2b2e31';
-    ctx.fillRect(2, -0.8, 1.6, 1.2);
-    ctx.fillStyle = ART.hazard;
-    ctx.fillRect(0.4, -3.8, 0.9, 3.2);
-    if (firing && p.sinceShot < 0.12) {
-      ctx.fillStyle = 'rgba(230,220,200,0.6)';
-      circle(ctx, -7.4, -2.2, 2.8);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,200,110,0.85)';
-      circle(ctx, -5.8, -2.2, 1.4);
-      ctx.fill();
-    }
-    ctx.restore();
-    ctx.fillStyle = skin;
-    circle(ctx, firing ? 2.8 : 2.2, firing ? -0.6 : -0.4, 0.55);
-    ctx.fill();
-    return;
-  }
-  // The Shock Trooper: two fuel tanks on his back, a hose to the flame gun, a pilot light at the nozzle.
-  ctx.fillStyle = '#6b2f22';
-  rrect(ctx, -5, -2.6, 2.2, 2.4, 1);
-  ctx.fill();
-  rrect(ctx, -5, 0.2, 2.2, 2.4, 1);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.18)';
-  ctx.fillRect(-4.6, -2.4, 0.6, 2);
-  ctx.fillRect(-4.6, 0.4, 0.6, 2);
-  ctx.strokeStyle = '#26231f';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(-3, 1.4);
-  ctx.quadraticCurveTo(0, 3.4, 2, 1.6);
-  ctx.stroke();
-  ctx.fillStyle = '#2b2b2b';
-  ctx.fillRect(1.2, 0.8, 5.6, 1.3);
-  ctx.fillStyle = '#8a8f96';
-  ctx.fillRect(5.6, 0.6, 1.2, 1.7);
-  ctx.fillStyle = firing ? 'rgba(255,170,60,0.95)' : 'rgba(120,180,255,0.85)';
-  circle(ctx, 7.3, 1.45, firing ? 1.2 : 0.5);
-  ctx.fill();
-  if (firing && p.sinceShot < 0.12) {
-    ctx.fillStyle = 'rgba(255,140,40,0.7)';
-    ctx.beginPath();
-    ctx.moveTo(7, 0.6);
-    ctx.lineTo(13, -0.6);
-    ctx.lineTo(13.6, 3.4);
-    ctx.lineTo(7, 2.3);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.fillStyle = skin;
-  circle(ctx, 2.6, 1.5, 0.55);
-  ctx.fill();
-}
-
 /**
  * Infantry Command (round 10): the Infantry School, in the Baserri kit. A long gabled range on the
  * north side, a drill yard with an obstacle course of timber hurdles, and a firing range of three
@@ -10503,308 +8632,6 @@ function groundShadow(ctx: Ctx, kind: BuildingKind, w: number, h: number) {
 // ---------------------------------------------------------------------------------------------
 // Air Command (round 9, setup.airCommand; fireline-round9-air.md section 2): the Strike Fighter,
 // the Warhawk, the Jammer and the Mobile SAM, then the Airfield, the Radar Station and the SAM Site.
-
-/**
- * A Strike Fighter, nose along +x: a swept-wing jet with twin tails, rocket pods inboard and
- * missiles on the wingtips (pose.cargo, the share of its loads left), an afterburner while it flies.
- */
-function drawStrikeFighter(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  ctx.save();
-  ctx.rotate(p.hull);
-  if (p.moving) {
-    for (const side of [-1.6, 1.6]) {
-      ctx.fillStyle = 'rgba(255,170,80,0.75)';
-      ctx.beginPath();
-      ctx.moveTo(-13, side - 1);
-      ctx.lineTo(-19 - Math.sin(p.t * 40 + side) * 1.5, side);
-      ctx.lineTo(-13, side + 1);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  // Swept wings.
-  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.main, team.dark);
-  ctx.beginPath();
-  ctx.moveTo(3, -2.2);
-  ctx.lineTo(-6, -13);
-  ctx.lineTo(-9.5, -13);
-  ctx.lineTo(-6.5, -2.2);
-  ctx.lineTo(-6.5, 2.2);
-  ctx.lineTo(-9.5, 13);
-  ctx.lineTo(-6, 13);
-  ctx.lineTo(3, 2.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  // Twin tails.
-  ctx.fillStyle = team.dark;
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(-9, side * 1.8);
-    ctx.lineTo(-14, side * 6);
-    ctx.lineTo(-15, side * 6);
-    ctx.lineTo(-13, side * 1.8);
-    ctx.closePath();
-    ctx.fill();
-  }
-  const loaded = Math.max(0, Math.min(1, p.cargo));
-  for (const side of [-1, 1]) {
-    // Rocket pod inboard.
-    ctx.fillStyle = '#25292b';
-    rrect(ctx, -5, side * 6 - 1.3, 6, 2.6, 1.2);
-    ctx.fill();
-    // Wingtip missile, while half the loads are left.
-    if (loaded > 0.5) {
-      ctx.fillStyle = '#e8e6de';
-      ctx.fillRect(-9, side * 12 - 0.5, 6, 1);
-      ctx.fillStyle = '#ff7a4a';
-      ctx.fillRect(-3, side * 12 - 0.5, 1, 1);
-    }
-    if (firing && p.sinceShot < 0.1) {
-      ctx.fillStyle = 'rgba(255,210,130,0.85)';
-      circle(ctx, -6, side * 6, 1.8);
-      ctx.fill();
-    }
-  }
-  // Fuselage and canopy.
-  ctx.fillStyle = litGrad(ctx, p.hull, 10, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(15, 0);
-  ctx.quadraticCurveTo(10, -2.6, 3, -2.6);
-  ctx.lineTo(-13, -2.2);
-  ctx.lineTo(-13, 2.2);
-  ctx.lineTo(3, 2.6);
-  ctx.quadraticCurveTo(10, 2.6, 15, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(25,45,60,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(6.5, 0, 3.2, 1.6, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(170,225,255,0.55)';
-  ctx.fillRect(6.6, -0.9, 1.8, 0.6);
-  emblem(ctx, team, -4, 0, 1.3);
-  hullDamage(ctx, hp, p.t, 22, 8, 'both');
-  ctx.restore();
-}
-
-/**
- * A Warhawk, nose along +x: a heavy attack helicopter with a tandem canopy, wide stub wings carrying
- * four anti-armour missiles each side (pose.cargo), a long tail boom and a four-bladed rotor.
- */
-function drawWarhawk(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  ctx.save();
-  ctx.rotate(p.hull);
-  // Tail boom, fin and tail rotor.
-  ctx.fillStyle = team.dark;
-  rrect(ctx, -23, -1.7, 17, 3.4, 1.4);
-  ctx.fill();
-  ctx.fillStyle = team.main;
-  ctx.fillRect(-24, -6, 3, 12);
-  ctx.fillStyle = 'rgba(30,30,30,0.5)';
-  circle(ctx, -23, 3.5, 3.2);
-  ctx.fill();
-  // Stub wings and missile racks.
-  ctx.fillStyle = '#353c40';
-  rrect(ctx, -3, -11.5, 6, 23, 1.6);
-  ctx.fill();
-  const loaded = Math.round(Math.max(0, Math.min(1, p.cargo)) * 4);
-  for (const side of [-1, 1]) {
-    for (let k = 0; k < 4; k++) {
-      const y = side * (7.2 + (k % 2) * 2.6);
-      const x = k < 2 ? -1 : -4.2;
-      ctx.fillStyle = k < loaded ? '#d8d4c4' : '#4a4e50';
-      ctx.fillRect(x, y - 0.7, 6, 1.4);
-      if (k < loaded) {
-        ctx.fillStyle = '#c4462c';
-        ctx.fillRect(x + 6, y - 0.7, 1, 1.4);
-      }
-    }
-    if (firing && p.sinceShot < 0.1) {
-      ctx.fillStyle = 'rgba(255,200,110,0.85)';
-      circle(ctx, -6, side * 8.5, 2.2);
-      ctx.fill();
-    }
-  }
-  // Armoured fuselage and the tandem canopy.
-  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(14, 0);
-  ctx.lineTo(10, -4);
-  ctx.lineTo(-8, -5);
-  ctx.lineTo(-8, 5);
-  ctx.lineTo(10, 4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(20,40,55,0.9)';
-  for (const cx of [9, 4.5]) {
-    ctx.beginPath();
-    ctx.ellipse(cx, 0, 2.4, 2.4, 0, 0, TAU);
-    ctx.fill();
-  }
-  ctx.fillStyle = 'rgba(170,225,255,0.5)';
-  ctx.fillRect(9, -1.4, 1.4, 0.8);
-  // Chin cannon.
-  ctx.fillStyle = '#1d2022';
-  ctx.fillRect(12.5, -0.7, 5, 1.4);
-  emblem(ctx, team, -3.5, 0, 2);
-  hullDamage(ctx, hp, p.t, 24, 10, 'both');
-  ctx.restore();
-  // Main rotor: four blades.
-  const spin = p.t * 34;
-  ctx.fillStyle = 'rgba(210,214,206,0.13)';
-  circle(ctx, 0, 0, 19);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(25,27,28,0.75)';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  for (const off of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
-    const a = spin + off;
-    ctx.moveTo(Math.cos(a) * 19, Math.sin(a) * 19);
-    ctx.lineTo(-Math.cos(a) * 19, -Math.sin(a) * 19);
-  }
-  ctx.stroke();
-  ctx.fillStyle = '#2a2e30';
-  circle(ctx, 0, 0, 2);
-  ctx.fill();
-}
-
-/**
- * A Jammer, nose along +x: a jet with a long dorsal canoe of antennas and wingtip pods; in flight its
- * jamming shows as faint rings widening round it. pose.cargo is its fuel, as a strip on the spine.
- */
-function drawJammer(ctx: Ctx, team: Team, p: UnitPose) {
-  const hp = clamp01(p.hp, 1);
-  ctx.save();
-  ctx.rotate(p.hull);
-  if (p.moving) {
-    ctx.fillStyle = 'rgba(255,170,80,0.7)';
-    ctx.beginPath();
-    ctx.moveTo(-13, -1.3);
-    ctx.lineTo(-18 - Math.sin(p.t * 40) * 1.4, 0);
-    ctx.lineTo(-13, 1.3);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // Straight wings with pods.
-  ctx.fillStyle = litGrad(ctx, p.hull, 12, team.main, team.dark);
-  rrect(ctx, -6, -13, 7, 26, 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  ctx.fillStyle = '#2a2f33';
-  for (const side of [-1, 1]) {
-    rrect(ctx, -7, side * 13 - 1.5, 9, 3, 1.4);
-    ctx.fill();
-  }
-  // Fuselage.
-  ctx.fillStyle = litGrad(ctx, p.hull, 10, team.light, team.main);
-  ctx.beginPath();
-  ctx.moveTo(14, 0);
-  ctx.quadraticCurveTo(9, -2.6, 2, -2.6);
-  ctx.lineTo(-13, -2);
-  ctx.lineTo(-13, 2);
-  ctx.lineTo(2, 2.6);
-  ctx.quadraticCurveTo(9, 2.6, 14, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.stroke();
-  // The antenna canoe along the spine, and the fuel strip.
-  ctx.fillStyle = '#d9dcd6';
-  rrect(ctx, -10, -1.1, 15, 2.2, 1);
-  ctx.fill();
-  const fuel = Math.max(0, Math.min(1, p.cargo));
-  ctx.fillStyle = fuel > 0.25 ? '#7ad07a' : '#e0703a';
-  ctx.fillRect(-9, -0.4, 13 * fuel, 0.8);
-  ctx.fillStyle = 'rgba(25,45,60,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(8, 0, 2.6, 1.4, 0, 0, TAU);
-  ctx.fill();
-  emblem(ctx, team, -3, 6, 1.2);
-  hullDamage(ctx, hp, p.t, 22, 8, 'both');
-  ctx.restore();
-  if (p.moving) {
-    // The jamming field: rings widening and fading, on a three-quarter-second loop.
-    for (let k = 0; k < 2; k++) {
-      const q = frac(p.t * 1.3 + k * 0.5);
-      ctx.strokeStyle = `rgba(180,140,255,${0.35 * (1 - q)})`;
-      ctx.lineWidth = 1.2;
-      circle(ctx, 0, 0, 8 + q * 30);
-      ctx.stroke();
-    }
-  }
-}
-
-/** The Mobile SAM, along +x: a six-wheeled truck (hull) and a turning box of four missile tubes (turret). */
-function drawMobileSam(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
-  const hp = clamp01(p.hp, 1);
-  const firing = p.firing ?? p.sinceShot < 0.15;
-  if (layer !== 'turret') {
-    bodyShadow(ctx, p.hull, 26, 18, 4);
-    ctx.save();
-    ctx.rotate(p.hull);
-    for (const side of [-1, 1]) for (const x of [-9, -3, 7]) {
-      ctx.fillStyle = '#161818';
-      rrect(ctx, x - 2.4, side * 6.2 - 2, 4.8, 4, 1.4);
-      ctx.fill();
-    }
-    ctx.fillStyle = litGrad(ctx, p.hull, 11, team.main, team.dark);
-    rrect(ctx, -12, -5.4, 24, 10.8, 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    // Cab at the front.
-    ctx.fillStyle = litGrad(ctx, p.hull, 5, team.light, team.main);
-    rrect(ctx, 6, -4.6, 6, 9.2, 1.6);
-    ctx.fill();
-    ctx.fillStyle = '#20343e';
-    ctx.fillRect(10.4, -3.4, 1.2, 6.8);
-    emblem(ctx, team, 8, 0, 1.4);
-    hullDamage(ctx, hp, p.t, 24, 13, layer === 'all' ? 'both' : 'static');
-    ctx.restore();
-  }
-  if (layer !== 'hull') {
-    ctx.save();
-    ctx.translate(-3, 0);
-    ctx.rotate(p.turret);
-    ctx.fillStyle = litGrad(ctx, p.turret, 7, '#8e979c', '#4b5357');
-    rrect(ctx, -6, -5, 13, 10, 1.6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    // Four tube mouths; the one just fired is dark and smoking.
-    for (const [i, y] of [-3.2, -1.1, 1.1, 3.2].entries()) {
-      const spent = firing && i === 0;
-      ctx.fillStyle = spent ? '#1a1c1d' : '#e8e6de';
-      circle(ctx, 6.4, y, 0.9);
-      ctx.fill();
-    }
-    if (firing && p.sinceShot < 0.08) {
-      ctx.fillStyle = 'rgba(255,200,120,0.85)';
-      circle(ctx, 9, -3.2, 2.2);
-      ctx.fill();
-    }
-    ctx.fillStyle = team.main;
-    ctx.fillRect(-5, -0.8, 9, 1.6);
-    ctx.restore();
-  }
-}
 
 /**
  * The Airfield (3x3): a short runway with its centre line and threshold bars, four parking spots, a
@@ -11009,6 +8836,3487 @@ function block(ctx: Ctx, x: number, y: number, w: number, h: number, top: string
   ctx.lineTo(x + 1.5, y + 1.5);
   ctx.lineTo(x + w - 1.5, y + 1.5);
   ctx.stroke();
+}
+
+// =============================================================================================
+// The Gaur kit: infantry, ships and aircraft (fireline-units-gaur-design.md).
+//
+// The same world as the Lauburu vehicles and the Baserri structures: the side's colour as one
+// confident field with a crisp ink keyline, the side's `stripe` as the inline and pinstripe, the
+// side's mark as a badge with an inline cut, faceted planes lit per facing through `sun`, and two
+// reading distances decided inside the cached draw.
+
+/** The Gaur neutrals, beside the vehicles' LB palette. */
+const GR = {
+  skin: '#c99c74',
+  skinShade: '#94694a',
+  beret: { main: '#25272b', dark: '#0f1012', light: '#5d636a' } as Tone,
+  canvas: { main: '#6e6b57', dark: '#37352b', light: '#a7a288' } as Tone,
+  butano: { main: '#ee7b1e', dark: '#8a3f08', light: '#ffc07a' } as Tone,
+  signal: { main: '#e8b42a', dark: '#8a6412', light: '#ffe48a' } as Tone,
+  pelota: '#55613f',
+  leather: '#f1ece0',
+  strap: '#3b2c1c',
+  wetsuit: { main: '#2b3034', dark: '#121416', light: '#66707a' } as Tone,
+  brass: '#d9a640',
+  flash: '#fff1b8',
+  flashHot: '#ffb04a',
+  red: '#c23a2c',
+  foam: '#e9f3f6',
+  steel: '#e3eaee',
+  haft: '#b88a55',
+  hull: { main: '#2f3539', dark: '#14181a', light: '#6d777e' } as Tone,
+};
+
+/** Device pixels per unit at which a figure (in its own scaled frame) shows its close detail. */
+const TFINE = 4.2;
+
+/** A faceted body like `facet`, with the keyline width given (figures are drawn in a scaled frame). */
+function gfacet(ctx: Ctx, pts: readonly Pt[], ang: number, bevel: number, k: Tone, lift: number, key: number): Pt[] {
+  const inner = inset(pts, bevel);
+  const n = pts.length;
+  ctx.fillStyle = k.main;
+  poly(ctx, pts);
+  ctx.fill();
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const w = inward(pts[i], pts[j]);
+    ctx.fillStyle = planeTone(k, sun(ang, -w[0], -w[1]) * 0.9 - 0.08);
+    ctx.beginPath();
+    ctx.moveTo(pts[i][0], pts[i][1]);
+    ctx.lineTo(pts[j][0], pts[j][1]);
+    ctx.lineTo(inner[j][0], inner[j][1]);
+    ctx.lineTo(inner[i][0], inner[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = lift > 0 ? mix(k.main, k.light, lift) : lift < 0 ? mix(k.main, k.dark, -lift) : k.main;
+  poly(ctx, inner);
+  ctx.fill();
+  if (key > 0) {
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = key;
+    poly(ctx, pts);
+    ctx.stroke();
+  }
+  return inner;
+}
+
+/** A stroke with an ink keyline under it: limbs, straps, booms. */
+function limb(ctx: Ctx, pts: readonly number[], w: number, colour: string, key = 0.45) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  if (key > 0) {
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = w + key * 2;
+    ctx.stroke();
+  }
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = w;
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+}
+
+/** A disc with an optional keyline. */
+function disc(ctx: Ctx, x: number, y: number, r: number, fill: string, key = 0) {
+  ctx.fillStyle = fill;
+  circle(ctx, x, y, r);
+  ctx.fill();
+  if (key > 0) {
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = key;
+    ctx.stroke();
+  }
+}
+
+/** The world light's direction seen in a frame turned by `ang`: where the lit rim of a disc sits. */
+function litAngle(ang: number): number {
+  return Math.atan2(-1, -1) - ang;
+}
+
+/**
+ * A muzzle flash cut as a Gaur form: a hard four-point star with a hot wedge forward, not a soft
+ * glow. Along +x from (x, y), s long.
+ */
+function cutFlash(ctx: Ctx, x: number, y: number, s: number) {
+  ctx.fillStyle = GR.flashHot;
+  ctx.beginPath();
+  ctx.moveTo(x, y - s * 0.32);
+  ctx.lineTo(x + s * 0.34, y - s * 0.1);
+  ctx.lineTo(x + s, y);
+  ctx.lineTo(x + s * 0.34, y + s * 0.1);
+  ctx.lineTo(x, y + s * 0.32);
+  ctx.lineTo(x + s * 0.12, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = GR.flash;
+  ctx.beginPath();
+  ctx.moveTo(x + s * 0.06, y - s * 0.16);
+  ctx.lineTo(x + s * 0.62, y);
+  ctx.lineTo(x + s * 0.06, y + s * 0.16);
+  ctx.lineTo(x + s * 0.18, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// ---- Infantry: a pictogram family ------------------------------------------------------------
+//
+// Every figure is the same construction, seen from above with +x forward: a hard shadow, two
+// boots, the class's kit on the back, a chamfered torso in the side's colour (faceted, so its
+// bevels are lit per facing) with the stripe running down both shoulders and across the yoke,
+// arms in the side's colour, the class's one designed piece of kit, and the txapela as the head.
+
+/** Every figure's torso: a chamfered block, wider across the shoulders than it is deep. */
+const TORSO: Pt[] = chamfer(-1.85, -3.3, 3.6, 6.6, 1.25);
+const TORSO_BROAD: Pt[] = chamfer(-2.15, -3.95, 4.15, 7.9, 1.5);
+
+interface Fig {
+  ctx: Ctx;
+  team: Team;
+  p: UnitPose;
+  /** The facing in world space (the frame is turned by it), for the light. */
+  a: number;
+  firing: boolean;
+  /** The instant of the shot. */
+  flash: boolean;
+  step: number;
+  fine: boolean;
+  hurt: boolean;
+}
+
+function figure(ctx: Ctx, team: Team, p: UnitPose, scale: number): Fig {
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  return {
+    ctx,
+    team,
+    p,
+    a: p.turret,
+    firing,
+    flash: firing && p.sinceShot < 0.1,
+    step: p.moving ? Math.sin(p.t * 16) : 0,
+    fine: lod(ctx) * scale >= TFINE,
+    hurt: clamp01(p.hp, 1) < 0.5,
+  };
+}
+
+/** The figure's shadow, thrown down and to the right in world space; then the frame turns to face. */
+function figShadow(f: Fig, body: readonly Pt[], extra = 0) {
+  const { ctx } = f;
+  ctx.save();
+  ctx.translate(0.95, 1.35);
+  ctx.rotate(f.a);
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  poly(ctx, inset(body, -0.9 - extra));
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.24)';
+  poly(ctx, body);
+  ctx.fill();
+  circle(ctx, 0.3, 0, 1.8);
+  ctx.fill();
+  ctx.restore();
+  ctx.rotate(f.a);
+}
+
+/** Two boots: striding, standing or braced for the shot. Fins, for the Sea Commando. */
+function boots(f: Fig, braced: boolean, colour: string = LB.ink, fins = false) {
+  const { ctx, step } = f;
+  const feet: [number, number][] = braced
+    ? [
+        [1.7, -1.55],
+        [-1.5, 1.6],
+      ]
+    : [
+        [0.5 + step * 2.1, -1.3],
+        [0.5 - step * 2.1, 1.3],
+      ];
+  for (const [x, y] of feet) {
+    ctx.fillStyle = colour;
+    if (fins) {
+      poly(ctx, [
+        [x + 0.9, y - 0.55],
+        [x + 0.9, y + 0.55],
+        [x - 2.9, y + 1.05],
+        [x - 2.9, y - 1.05],
+      ]);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.3;
+      ctx.stroke();
+      continue;
+    }
+    rrect(ctx, x - 1.1, y - 0.6, 2.3, 1.2, 0.55);
+    ctx.fill();
+    if (f.fine) {
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(x + 0.35, y - 0.42, 0.55, 0.3);
+    }
+  }
+}
+
+/**
+ * The torso in the side's colour: the faceted block, the stripe down both shoulders and across
+ * the yoke behind the head (the vehicles' gunwale, worn), and at close reading the belt.
+ */
+function torso(f: Fig, pts: readonly Pt[], k: Tone = f.team, stripe: string | null = f.team.stripe) {
+  const { ctx } = f;
+  const top = gfacet(ctx, pts, f.a, 0.55, k, 0.06, 0.5);
+  if (!stripe) return top;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  for (const q of top) {
+    x0 = Math.min(x0, q[0]);
+    x1 = Math.max(x1, q[0]);
+    y0 = Math.min(y0, q[1]);
+  }
+  const sw = f.fine ? 0.36 : 0.5;
+  const y = -y0 - 0.55;
+  ctx.fillStyle = stripe;
+  ctx.fillRect(x0 + 0.35, -y - sw / 2, x1 - x0 - 0.9, sw);
+  ctx.fillRect(x0 + 0.35, y - sw / 2, x1 - x0 - 0.9, sw);
+  ctx.fillRect(x0 + 0.35, -y, sw, y * 2);
+  return top;
+}
+
+/** A sleeve from the shoulder to the hand, and the hand. */
+function sleeve(f: Fig, x0: number, y0: number, x1: number, y1: number, colour?: string, w = 1.05, hand: string | null = GR.skin) {
+  limb(f.ctx, [x0, y0, x1, y1], w, colour ?? mix(f.team.main, f.team.dark, 0.22), 0.32);
+  if (hand) disc(f.ctx, x1, y1, 0.52, hand);
+}
+
+/**
+ * The txapela: the head every figure shares. A flat disc a little wider than the head, cut into
+ * two planes across the light (the half toward it lit, the other in shade), a crisp keyline and
+ * the little stalk at its crown; the face peeks out in front. `slump` pushes it to one side, as a
+ * beret is worn; `band` rings it (gold for the elite).
+ */
+function txapela(f: Fig, x: number, r: number, k: Tone = GR.beret, opts: { slump?: number; band?: string; stalk?: boolean; face?: boolean } = {}) {
+  const { ctx } = f;
+  const by = opts.slump ?? 0.18;
+  const bx = x - 0.1;
+  if (opts.face !== false) {
+    disc(ctx, x + 0.5, 0, r * 0.72, GR.skin, 0.28);
+    if (f.fine) disc(ctx, x + 0.5 + r * 0.58, 0, r * 0.15, GR.skinShade);
+  }
+  ctx.fillStyle = k.main;
+  ctx.beginPath();
+  ctx.ellipse(bx, by, r, r * 0.96, 0, 0, TAU);
+  ctx.fill();
+  // The lit plane: the half of the disc toward the light, a shade up.
+  const la = litAngle(f.a);
+  const c = Math.cos(la);
+  const s = Math.sin(la);
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = mix(k.main, k.light, 0.42);
+  ctx.beginPath();
+  ctx.moveTo(bx - s * r * 1.2 + c * 0.12, by + c * r * 1.2 + s * 0.12);
+  ctx.lineTo(bx + s * r * 1.2 + c * 0.12, by - c * r * 1.2 + s * 0.12);
+  ctx.lineTo(bx + s * r * 1.2 + c * r * 1.3, by - c * r * 1.2 + s * r * 1.3);
+  ctx.lineTo(bx - s * r * 1.2 + c * r * 1.3, by + c * r * 1.2 + s * r * 1.3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.34;
+  ctx.beginPath();
+  ctx.ellipse(bx, by, r, r * 0.96, 0, 0, TAU);
+  ctx.stroke();
+  if (opts.band) {
+    ctx.strokeStyle = opts.band;
+    ctx.lineWidth = r * 0.14;
+    circle(ctx, bx, by, r * 0.66);
+    ctx.stroke();
+  }
+  if (opts.stalk !== false) disc(ctx, bx, by, f.fine ? 0.2 : 0.26, k.dark);
+}
+
+/**
+ * A long arm (rifle, carbine), along its own +x from (x, y) at angle `ang`: stock, receiver,
+ * handguard, barrel, and the oar blade of the side's colour near the muzzle. The coarse reading is
+ * one ink bar with the oar band.
+ */
+function longArm(f: Fig, x: number, y: number, ang: number, len: number, scope = false) {
+  const { ctx, team } = f;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.fillStyle = LB.outline;
+  ctx.fillRect(-0.3, -0.75, len * 0.5 + 0.3, 1.5);
+  ctx.fillRect(len * 0.5, -0.5, len * 0.5 + 0.3, 1.0);
+  ctx.fillStyle = LB.graphite;
+  ctx.fillRect(0, -0.52, len * 0.24, 1.04);
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(len * 0.24, -0.5, len * 0.28, 1.0);
+  ctx.fillStyle = LB.graphite;
+  ctx.fillRect(len * 0.52, -0.3, len * 0.48, 0.6);
+  ctx.fillStyle = team.main;
+  ctx.fillRect(len - 2.0, -0.42, 0.95, 0.84);
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(len - 1.05, -0.42, 0.3, 0.84);
+  if (f.fine) {
+    ctx.fillStyle = LB.graphiteHi;
+    ctx.fillRect(0, -0.52, len * 0.24, 0.26);
+    ctx.fillRect(len * 0.52, -0.3, len * 0.48 - 2, 0.16);
+    ctx.fillStyle = LB.ink;
+    for (let i = 0; i < 3; i++) ctx.fillRect(len * 0.56 + i * 0.6, -0.3, 0.2, 0.6);
+  }
+  if (scope) {
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(len * 0.25, -0.45, len * 0.24, 0.9);
+    ctx.fillStyle = LB.glass;
+    ctx.fillRect(len * 0.49 - 0.35, -0.3, 0.35, 0.6);
+  }
+  ctx.restore();
+}
+
+/** A pack on the back: a faceted canvas block, its flap and straps at close reading. */
+function pack(f: Fig, x: number, w: number, h: number, k: Tone = GR.canvas) {
+  const { ctx } = f;
+  gfacet(ctx, chamfer(x, -h / 2, w, h, 0.5), f.a, 0.4, k, 0, 0.36);
+  if (f.fine) {
+    ctx.fillStyle = 'rgba(10,12,14,0.4)';
+    ctx.fillRect(x + w * 0.55, -h / 2 + 0.3, 0.2, h - 0.6);
+    ctx.fillRect(x + 0.3, -h * 0.22, w * 0.5, 0.22);
+    ctx.fillRect(x + 0.3, h * 0.22 - 0.22, w * 0.5, 0.22);
+  }
+}
+
+/**
+ * A grenade drawn as a pelota: the white leather ball with its continuous dark seam, bright on
+ * every side's colour, so the grenadier reads as the figure carrying white balls.
+ */
+function pelota(f: Fig, x: number, y: number, r: number) {
+  const { ctx } = f;
+  disc(ctx, x, y, r, GR.leather, 0.3);
+  ctx.strokeStyle = f.fine ? GR.pelota : 'rgba(60,64,48,0.55)';
+  ctx.lineWidth = r * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.7, y - r * 0.35);
+  ctx.bezierCurveTo(x - r * 0.1, y - r * 0.9, x + r * 0.1, y + r * 0.9, x + r * 0.7, y + r * 0.35);
+  ctx.stroke();
+}
+
+/** The green cross, the Medic's one mark. */
+function mendCross(ctx: Ctx, x: number, y: number, s: number) {
+  ctx.fillStyle = LB.mender;
+  ctx.fillRect(x - s * 0.3, y - s, s * 0.6, s * 2);
+  ctx.fillRect(x - s, y - s * 0.3, s * 2, s * 0.6);
+}
+
+/** A field dressing on the left shoulder: what a hurt figure wears. */
+function dressing(f: Fig, y = -2.9) {
+  const { ctx } = f;
+  ctx.fillStyle = LB.bone;
+  ctx.fillRect(-0.9, y - 0.5, 1.8, 1.0);
+  ctx.fillStyle = GR.red;
+  ctx.fillRect(-0.25, y - 0.5, 0.5, 1.0);
+}
+
+/** A small gold lauburu: the heroes' and the General's mark. A gold stud when too small to cut. */
+function goldLauburu(f: Fig, x: number, y: number, r: number) {
+  const { ctx } = f;
+  if (!f.fine) {
+    disc(ctx, x, y, r * 0.7, GOLD, 0.2);
+    return;
+  }
+  disc(ctx, x, y, r * 1.12, GOLD_DARK);
+  ctx.fillStyle = GOLD;
+  lauburu(ctx, x, y, r, 0);
+}
+
+/** A back-blast thrown out of a tube's rear, as two hard wedges. */
+function backBlast(ctx: Ctx, x: number, y: number) {
+  ctx.fillStyle = 'rgba(232,224,204,0.72)';
+  poly(ctx, [
+    [x, y - 0.7],
+    [x - 4.4, y - 2.4],
+    [x - 3.2, y],
+    [x - 4.4, y + 2.4],
+    [x, y + 0.7],
+  ]);
+  ctx.fill();
+  ctx.fillStyle = GR.flashHot;
+  poly(ctx, [
+    [x, y - 0.5],
+    [x - 2.2, y],
+    [x, y + 0.5],
+  ]);
+  ctx.fill();
+}
+
+/**
+ * The aizkolari's axe, carried on the right shoulder and turned by `ang`: an ash haft and a broad
+ * steel head whose bit faces outward, bright enough to read at battle zoom; the hand on the haft.
+ */
+function aizkolariAxe(f: Fig, ang: number) {
+  const { ctx } = f;
+  ctx.save();
+  ctx.translate(0.2, 2.5);
+  ctx.rotate(ang);
+  limb(ctx, [-3.4, 0.3, 5.6, 0.3], 0.62, GR.haft, 0.3);
+  const head: Pt[] = [
+    [3.7, -0.75],
+    [5.9, -0.75],
+    [6.8, 2.7],
+    [2.9, 2.7],
+  ];
+  ctx.fillStyle = GR.steel;
+  poly(ctx, head);
+  ctx.fill();
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.42;
+  ctx.stroke();
+  // The ground bit: a bright edge; the cheek in shade at close reading.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(3.1, 2.05, 3.5, 0.45);
+  if (f.fine) {
+    ctx.fillStyle = 'rgba(40,48,54,0.28)';
+    poly(ctx, [
+      [3.7, -0.75],
+      [4.6, -0.75],
+      [4.2, 1.9],
+      [3.2, 1.9],
+    ]);
+    ctx.fill();
+  }
+  ctx.restore();
+  sleeve(f, 0.2, 2.6, 1.9, 2.8 + ang * 1.6);
+}
+
+/** Every line figure is drawn by this one function, the kit chosen by kind. */
+// ---------------------------------------------------------------------------------------------
+// Infantry Command (round 10, fireline-round10-infantry.md) in the Gaur kit: the Infantry School's
+// five on the Gaur figure. The three weapon teams carry their second man beside them, a smaller
+// Gaur figure of his own (torso in the side's colour, the stripe, the txapela), so a team reads
+// apart from a lone soldier at a glance. Weapons are gunmetal blocks keyed in ink with the side's
+// band and stripe near the muzzle, as on every Gaur arm; flashes are cut, not glowed.
+
+/** The Marksman's scrim: moss, the one soldier who wears green. */
+const SCRIM: Tone = { main: '#5d6b3e', dark: '#2f3820', light: '#93a160' };
+/** The Shock Trooper's helmet: dark steel, the only helmet in the army, with an orange visor. */
+const SHOCK_HELM: Tone = { main: '#3a3d42', dark: '#18191c', light: '#7a8088' };
+const SHOCK_VISOR = '#e0782c';
+
+function schoolTeam(kind: TrooperKind): boolean {
+  return kind === 'mgteam' || kind === 'mortarteam' || kind === 'atteam';
+}
+
+/** (x, y) turned by `a` about the figure's centre: where a hand lands on a weapon carried turned. */
+function turnPt(x: number, y: number, a: number): Pt {
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [x * c - y * s, x * s + y * c];
+}
+
+/**
+ * The weapon team's second man at (x, y) in the figure's frame: his shadow, boots, a compact
+ * torso in the side's colour with the stripe, a hand reaching to (hx, hy), and his txapela.
+ */
+function crewmate(f: Fig, x: number, y: number, hx: number, hy: number) {
+  const { ctx } = f;
+  ctx.save();
+  ctx.translate(x, y);
+  const body = chamfer(-1.5, -2.55, 2.9, 5.1, 1.0);
+  // The shadow, thrown down and to the right in world space, as figShadow throws the leader's.
+  const [sx, sy] = turnPt(0.95, 1.35, -f.a);
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  poly(ctx, body);
+  ctx.fill();
+  circle(ctx, 0.3, 0, 1.4);
+  ctx.fill();
+  ctx.restore();
+  for (const [bx, by] of [
+    [0.4 + f.step * 1.6, -1.05],
+    [0.4 - f.step * 1.6, 1.05],
+  ]) {
+    ctx.fillStyle = LB.ink;
+    rrect(ctx, bx - 0.95, by - 0.5, 1.95, 1.0, 0.45);
+    ctx.fill();
+  }
+  torso(f, body);
+  sleeve(f, 0.1, -1.95, 1.3, -1.1, undefined, 0.9);
+  sleeve(f, 0.1, 1.95, hx - x, hy - y, undefined, 0.9);
+  txapela(f, 0.3, 1.25);
+  ctx.restore();
+}
+
+/** A mortar bomb lying along +x at (x, y): a bone teardrop, an ink nose and the fin box behind. */
+function mortarBomb(f: Fig, x: number, y: number, r: number) {
+  const { ctx } = f;
+  ctx.fillStyle = LB.outline;
+  poly(ctx, [
+    [x - r * 1.9, y - r * 0.6],
+    [x - r * 0.9, y - r * 0.6],
+    [x - r * 0.9, y + r * 0.6],
+    [x - r * 1.9, y + r * 0.6],
+  ]);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x, y, r * 1.25, r * 0.95, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = LB.bone;
+  ctx.beginPath();
+  ctx.ellipse(x, y, r * 1.05, r * 0.75, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = LB.ink;
+  ctx.beginPath();
+  ctx.ellipse(x + r * 0.85, y, r * 0.35, r * 0.4, 0, 0, TAU);
+  ctx.fill();
+  if (f.fine) {
+    ctx.fillStyle = LB.boneShade;
+    ctx.fillRect(x - r * 0.9, y, r * 1.6, r * 0.55);
+  }
+}
+
+/** An anti-tank round along +x at (x, y): the bone lozenge with an ink tip, the Rocketeer's warhead grown. */
+function atRound(f: Fig, x: number, y: number, s: number) {
+  const { ctx } = f;
+  const shape = (k: number): Pt[] => [
+    [x - 1.9 * s - k, y - 0.6 * s - k],
+    [x + 0.3 * s, y - 0.75 * s - k],
+    [x + 1.9 * s + k, y],
+    [x + 0.3 * s, y + 0.75 * s + k],
+    [x - 1.9 * s - k, y + 0.6 * s + k],
+  ];
+  ctx.fillStyle = LB.outline;
+  poly(ctx, shape(0.25));
+  ctx.fill();
+  ctx.fillStyle = LB.bone;
+  poly(ctx, shape(0));
+  ctx.fill();
+  ctx.fillStyle = LB.ink;
+  poly(ctx, [
+    [x + 1.2 * s, y - 0.4 * s],
+    [x + 1.9 * s, y],
+    [x + 1.2 * s, y + 0.4 * s],
+  ]);
+  ctx.fill();
+  if (f.fine) {
+    ctx.fillStyle = LB.boneShade;
+    ctx.fillRect(x - 1.9 * s, y, 2.2 * s, 0.6 * s);
+  }
+}
+
+/** The School's back kit, in place of the line soldier's pack and bedroll. */
+function schoolBack(f: Fig, kind: TrooperKind) {
+  const { ctx } = f;
+  if (kind === 'shocktrooper') {
+    // Two butane-orange fuel tanks, the Shock Trooper's mark at any distance, in an ink harness.
+    for (const ty of [-1.25, 1.25]) {
+      ctx.fillStyle = LB.outline;
+      rrect(ctx, -5.3, ty - 1.2, 3.8, 2.4, 1.15);
+      ctx.fill();
+      ctx.fillStyle = GR.butano.main;
+      rrect(ctx, -5.05, ty - 0.95, 3.3, 1.9, 0.9);
+      ctx.fill();
+      ctx.fillStyle = GR.butano.light;
+      ctx.fillRect(-4.6, ty - 0.7, 2.4, 0.4);
+      if (f.fine) {
+        ctx.fillStyle = GR.butano.dark;
+        ctx.fillRect(-4.6, ty + 0.4, 2.4, 0.3);
+      }
+      disc(ctx, -1.6, ty, 0.45, LB.gunmetal.main, 0.25);
+    }
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-3.7, -2.5, 0.55, 5.0);
+    return;
+  }
+  pack(f, -3.4, 1.9, 3.8, kind === 'marksman' ? SCRIM : GR.canvas);
+  if (kind === 'marksman') {
+    // The scrim's tail hanging off the pack: three ragged moss strips.
+    for (const [i, c] of [
+      [-1, SCRIM.light],
+      [0, SCRIM.dark],
+      [1, SCRIM.light],
+    ] as const)
+      limb(ctx, [-3.4, i * 1.1, -4.9, i * 1.5], 0.45, c, 0.2);
+  } else if (kind === 'mgteam') {
+    // The spare barrel strapped along the pack.
+    limb(ctx, [-4.6, -2.1, -1.7, -2.6], 0.55, LB.gunmetal.main, 0.28);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-4.9, -2.45, 0.5, 0.6);
+  } else if (kind === 'mortarteam') {
+    // Two bombs standing in the pack, seen nose-down: bone with the ink fin box.
+    for (const by of [-0.95, 0.95]) {
+      disc(ctx, -2.6, by, 0.82, LB.bone, 0.3);
+      disc(ctx, -2.6, by, 0.32, LB.ink);
+    }
+  } else if (kind === 'atteam') {
+    atRound(f, -2.5, 0, 0.62);
+  }
+}
+
+/** The School's arms and weapons, drawn over the torso. */
+function schoolKit(f: Fig, kind: TrooperKind) {
+  const { ctx, team, p, firing, flash } = f;
+  if (kind === 'marksman') {
+    // A long rifle with a scope, longer than any line soldier's: the marksman's silhouette.
+    const len = 11.2;
+    if (firing) {
+      sleeve(f, 0.2, -2.6, 4.2, 1.0);
+      sleeve(f, 0.2, 2.7, 1.3, 1.5);
+      longArm(f, 0.3, 1.15, 0, len, true);
+      disc(ctx, 4.25, 1.0, 0.52, GR.skin);
+      if (flash) cutFlash(ctx, 0.3 + len, 1.15, 2.6);
+    } else {
+      longArm(f, -1.2, 3.0, -0.6, len * 0.8, true);
+      sleeve(f, 0.2, 2.7, 0.4, 2.2);
+      sleeve(f, 0.2, -2.6, 2.2, 0.2);
+    }
+    return;
+  }
+  if (kind === 'mgteam') {
+    // The loader's ammunition box, and the brass belt from it into the gun's feed.
+    gfacet(ctx, chamfer(0.3, -4.5, 2.4, 1.8, 0.3), f.a, 0.35, GR.canvas, 0, 0.3);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(1.3, -4.5, 0.4, 1.8);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(1.9, -2.7);
+    ctx.quadraticCurveTo(3.4, -1.6, 2.6, 0.5);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.strokeStyle = GR.brass;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    const a = firing ? 0 : -0.22;
+    ctx.save();
+    ctx.rotate(a);
+    // The bipod, splayed under the jacket.
+    limb(ctx, [7.6, 1.2, 8.7, -0.9], 0.38, LB.ink, 0);
+    limb(ctx, [7.6, 1.2, 8.7, 3.3], 0.38, LB.ink, 0);
+    ctx.fillStyle = LB.outline;
+    ctx.fillRect(0.6, 0.15, 9.7, 2.1);
+    gfacet(ctx, box(0.9, 0.35, 4.0, 1.7), f.a, 0.35, LB.gunmetal, 0, 0);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(4.9, 0.55, 4.5, 1.3);
+    ctx.fillStyle = LB.ink;
+    if (f.fine) for (let i = 0; i < 4; i++) ctx.fillRect(6.2 + i * 0.85, 0.85, 0.4, 0.7);
+    else ctx.fillRect(6.2, 1.05, 3.0, 0.3);
+    ctx.fillRect(9.4, 0.7, 0.9, 1.0);
+    ctx.fillRect(1.6, 0.0, 1.6, 0.45);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(4.9, 0.55, 0.95, 1.3);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(5.85, 0.55, 0.3, 1.3);
+    if (f.fine) {
+      ctx.fillStyle = LB.graphiteHi;
+      ctx.fillRect(4.9, 0.55, 4.5, 0.22);
+    }
+    if (flash) cutFlash(ctx, 10.3, 1.2, 3.0);
+    ctx.restore();
+    const [gx, gy] = turnPt(1.4, 1.9, a);
+    const [lx, ly] = turnPt(3.4, 0.6, a);
+    sleeve(f, 0.2, 2.6, gx, gy);
+    sleeve(f, 0.2, -2.6, lx, ly);
+    return;
+  }
+  if (kind === 'mortarteam') {
+    // The baseplate, the bipod, and the tube pitched forward, its bore toward the camera.
+    disc(ctx, 4.3, 0.6, 2.1, LB.gunmetal.dark, 0.32);
+    if (f.fine) disc(ctx, 4.3, 0.6, 1.5, LB.gunmetal.main);
+    limb(ctx, [6.6, 0.6, 7.9, -1.1], 0.36, LB.ink, 0);
+    limb(ctx, [6.6, 0.6, 7.9, 2.3], 0.36, LB.ink, 0);
+    ctx.fillStyle = LB.outline;
+    ctx.fillRect(3.2, -0.35, 5.0, 1.9);
+    gfacet(ctx, box(3.4, -0.15, 4.6, 1.5), f.a, 0.3, LB.gunmetal, 0, 0);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(5.2, -0.15, 0.9, 1.5);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(6.1, -0.15, 0.3, 1.5);
+    disc(ctx, 8.1, 0.6, 1.0, LB.ink);
+    disc(ctx, 8.1, 0.6, 0.55, LB.graphite);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(4.0, 1.35, 1.2, 0.8);
+    if (f.fine) {
+      ctx.fillStyle = LB.glass;
+      ctx.fillRect(4.15, 1.5, 0.4, 0.5);
+    }
+    if (flash) {
+      // The bomb gone: a hard bone puff over the bore and a short cut flash.
+      ctx.fillStyle = 'rgba(232,224,204,0.78)';
+      poly(ctx, [
+        [8.1, -1.6],
+        [9.9, -0.6],
+        [10.4, 1.2],
+        [9.2, 2.8],
+        [7.2, 2.6],
+        [6.6, 0.8],
+      ]);
+      ctx.fill();
+      cutFlash(ctx, 8.4, 0.6, 2.2);
+    }
+    sleeve(f, 0.2, 2.6, 4.2, 2.0);
+    sleeve(f, 0.2, -2.6, 4.0, -0.7);
+    // The loader's bomb: held ready beside the tube, or gone down it on the shot.
+    if (!firing) mortarBomb(f, 5.0, -3.4, 0.75);
+    return;
+  }
+  if (kind === 'atteam') {
+    // The recoilless tube on the shoulder: heavier than the Rocketeer's, a flared venturi behind,
+    // the side's band ahead of the sight, an ochre warning band where the blast comes out.
+    const a = firing ? 0 : -0.3;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.fillStyle = LB.outline;
+    ctx.fillRect(-4.3, -3.85, 13.2, 3.1);
+    poly(ctx, [
+      [-4.0, -3.7],
+      [-5.6, -4.3],
+      [-5.6, -0.3],
+      [-4.0, -0.9],
+    ]);
+    ctx.fill();
+    gfacet(ctx, box(-4.0, -3.6, 12.6, 2.6), f.a, 0.45, LB.gunmetal, 0, 0);
+    ctx.fillStyle = LB.graphite;
+    poly(ctx, [
+      [-4.1, -3.4],
+      [-5.3, -3.9],
+      [-5.3, -0.7],
+      [-4.1, -1.2],
+    ]);
+    ctx.fill();
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(-3.2, -3.6, 0.6, 2.6);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(7.9, -3.85, 0.9, 3.1);
+    ctx.fillRect(0.5, -5.1, 2.2, 1.5);
+    ctx.fillRect(1.6, -1.0, 1.1, 1.2);
+    ctx.fillStyle = LB.glass;
+    ctx.fillRect(2.1, -4.8, 0.45, 0.9);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(4.6, -3.6, 1.2, 2.6);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(5.8, -3.6, 0.35, 2.6);
+    if (firing && p.sinceShot < 0.12) {
+      backBlast(ctx, -5.6, -2.3);
+      if (flash) cutFlash(ctx, 8.8, -2.3, 3.0);
+    }
+    ctx.restore();
+    const [hx, hy] = turnPt(firing ? 2.3 : 2.0, -0.6, a);
+    sleeve(f, 0.2, 2.6, hx, hy);
+    // The loader's spare round, carried on the far side, clear of the back-blast.
+    atRound(f, 1.4, 4.3, 0.7);
+    return;
+  }
+  // The Shock Trooper: the hose from his tanks to the flame gun, the pilot light at the nozzle.
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-1.7, 1.25);
+  ctx.quadraticCurveTo(0.6, 3.6, 1.7, 1.7);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.95;
+  ctx.stroke();
+  ctx.strokeStyle = LB.graphite;
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  ctx.fillStyle = LB.outline;
+  ctx.fillRect(1.0, 0.75, 6.4, 1.5);
+  gfacet(ctx, box(1.2, 0.95, 5.0, 1.1), f.a, 0.3, LB.gunmetal, 0, 0);
+  ctx.fillStyle = GR.steel;
+  ctx.fillRect(6.2, 0.9, 1.0, 1.2);
+  ctx.fillStyle = team.main;
+  ctx.fillRect(3.1, 0.95, 0.9, 1.1);
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(4.0, 0.95, 0.3, 1.1);
+  if (firing && p.sinceShot < 0.12) {
+    // The flame, cut as three nested wedges: butane, hot, white at the core.
+    const tongue = (k: number, c: string) => {
+      ctx.fillStyle = c;
+      poly(ctx, [
+        [7.2, 1.5 - 0.7 * k],
+        [9.8, 1.5 - 2.1 * k],
+        [12.4 * (0.82 + 0.18 * k), 1.5 - 1.3 * k],
+        [12.9 * (0.82 + 0.18 * k), 1.5],
+        [12.4 * (0.82 + 0.18 * k), 1.5 + 1.3 * k],
+        [9.8, 1.5 + 2.1 * k],
+        [7.2, 1.5 + 0.7 * k],
+      ]);
+      ctx.fill();
+    };
+    tongue(1, GR.butano.main);
+    tongue(0.62, GR.flashHot);
+    tongue(0.3, GR.flash);
+  } else disc(ctx, 7.6, 1.5, firing ? 0.6 : 0.42, firing ? GR.flashHot : LB.glass, 0.22);
+  sleeve(f, 0.2, 2.6, 1.9, 1.9);
+  sleeve(f, 0.2, -2.6, 4.3, 0.9);
+}
+
+/** The School's heads: the Marksman's scrim, the Shock Trooper's steel helmet and visor. */
+function schoolHead(f: Fig, kind: TrooperKind) {
+  const { ctx } = f;
+  if (kind === 'marksman') {
+    for (const [i, c] of [
+      [-1, SCRIM.dark],
+      [0, SCRIM.light],
+      [1, SCRIM.dark],
+    ] as const)
+      limb(ctx, [-0.6, i * 0.9, -2.3, i * 1.5], 0.42, c, 0.2);
+    txapela(f, 0.4, 1.55, SCRIM, { band: SCRIM.dark });
+  } else if (kind === 'shocktrooper') {
+    txapela(f, 0.35, 1.75, SHOCK_HELM, { stalk: false, face: false, slump: 0 });
+    ctx.fillStyle = LB.outline;
+    rrect(ctx, 0.8, -1.15, 1.2, 2.3, 0.4);
+    ctx.fill();
+    ctx.fillStyle = SHOCK_VISOR;
+    rrect(ctx, 0.98, -0.95, 0.8, 1.9, 0.3);
+    ctx.fill();
+    if (f.fine) {
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(1.2, -0.85, 0.22, 0.55);
+    }
+  } else txapela(f, 0.4, 1.5);
+}
+
+function drawTrooper(ctx: Ctx, kind: TrooperKind, team: Team, p: UnitPose) {
+  if (kind === 'spy' || kind === 'commando' || kind === 'engineer') {
+    drawHeroTrooper(ctx, kind, team, p);
+    return;
+  }
+  const S = kind === 'vanguard' ? 1.9 : 1.6;
+  ctx.scale(S, S);
+  const f = figure(ctx, team, p, S);
+  const { firing, flash } = f;
+  const sea = kind === 'seacommando';
+  const rifle = kind === 'rifleman' || kind === 'vanguard' || sea;
+  const school = SCHOOL_KINDS.includes(kind);
+  figShadow(f, kind === 'vanguard' ? TORSO_BROAD : TORSO);
+  // A weapon team's second man stands a step off, drawn first so the leader overlaps him.
+  if (kind === 'mgteam') crewmate(f, -1.6, -5.0, 0.6, -3.7);
+  else if (kind === 'mortarteam') crewmate(f, 1.6, -5.2, 4.4, -3.6);
+  else if (kind === 'atteam') crewmate(f, -1.7, 5.0, 0.6, 4.4);
+  boots(f, firing && !p.moving && (rifle || kind === 'rocketeer' || kind === 'skyhunter' || (school && kind !== 'shocktrooper')), sea ? GR.wetsuit.dark : LB.ink, sea);
+  // The kit on the back.
+  if (kind === 'medic') {
+    gfacet(ctx, chamfer(-4.4, -2.1, 3, 4.2, 0.6), f.a, 0.45, LB.enamel, 0.3, 0.38);
+    mendCross(ctx, -2.9, 0, 1.25);
+  } else if (kind === 'grenadier') {
+    // Three big white pelotas on the back: the grenadier's mark at battle zoom.
+    for (const gy of [-1.9, 0, 1.9]) pelota(f, -2.8, gy, 1.12);
+  } else if (kind === 'sapper') {
+    // The charge: a butane-orange block in ink straps, the detonator coil on top.
+    gfacet(ctx, chamfer(-4.9, -2.5, 3.4, 5, 0.5), f.a, 0.45, GR.butano, 0, 0.4);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-4.3, -2.5, 0.55, 5);
+    ctx.fillRect(-2.7, -2.5, 0.55, 5);
+    ctx.strokeStyle = LB.bone;
+    ctx.lineWidth = f.fine ? 0.28 : 0.4;
+    circle(ctx, -3.3, 0, 0.9);
+    ctx.stroke();
+  } else if (sea) {
+    for (const ty of [-1.05, 1.05]) {
+      disc(ctx, -2.9, ty, 1.0, LB.bone, 0.32);
+      if (f.fine) disc(ctx, -2.9, ty, 0.45, LB.boneShade);
+    }
+  } else if (kind === 'rocketeer') {
+    pack(f, -3.6, 2.1, 4.0);
+    // Two spare rounds standing in the pack.
+    ctx.fillStyle = LB.bone;
+    for (const ry of [-0.9, 0.9]) {
+      poly(ctx, [
+        [-3.9, ry - 0.55],
+        [-2.6, ry - 0.55],
+        [-1.9, ry],
+        [-2.6, ry + 0.55],
+        [-3.9, ry + 0.55],
+      ]);
+      ctx.fill();
+    }
+  } else if (kind === 'skyhunter') {
+    // The search dish on the back: a bone disc with an ink rim and feed, the Skyhunter's mark at
+    // battle zoom (the Rocketeer carries a canvas pack with spare rounds).
+    pack(f, -3.3, 1.6, 2.8, LB.chassis);
+    disc(ctx, -3.1, 0, 2.15, LB.bone, 0.4);
+    if (f.fine) disc(ctx, -3.1, 0, 1.4, LB.boneShade);
+    disc(ctx, -3.1, 0, 0.55, LB.ink);
+  } else if (school) {
+    schoolBack(f, kind);
+  } else {
+    pack(f, -3.4, 1.9, 3.8);
+    // The bedroll across the top.
+    ctx.fillStyle = GR.canvas.light;
+    rrect(ctx, -3.95, -2.25, 1.0, 4.5, 0.45);
+    ctx.fill();
+    if (f.fine) {
+      ctx.fillStyle = GR.canvas.main;
+      ctx.fillRect(-3.95, -0.1, 1.0, 0.2);
+    }
+  }
+  // The torso: the side's colour, or the Sea Commando's wetsuit with the side's colour as a sash.
+  if (sea) {
+    torso(f, TORSO, GR.wetsuit, null);
+    ctx.save();
+    poly(ctx, inset(TORSO, 0.3));
+    ctx.clip();
+    ctx.fillStyle = team.stripe;
+    poly(ctx, [
+      [-3.6, -3.8],
+      [0.4, -3.8],
+      [3.4, 3.8],
+      [-0.6, 3.8],
+    ]);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    poly(ctx, [
+      [-3.1, -3.8],
+      [-0.1, -3.8],
+      [2.9, 3.8],
+      [-0.1, 3.8],
+    ]);
+    ctx.fill();
+    ctx.restore();
+  } else if (kind === 'vanguard') {
+    torso(f, TORSO_BROAD);
+  } else torso(f, TORSO);
+  if (kind === 'grenadier') {
+    // The bandolier: a leather arc swung across the chest with three white pelotas riding on it,
+    // which with the three on the back are the grenadier's mark at any distance.
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-1.7, -3.1);
+    ctx.quadraticCurveTo(2.0, -0.4, 0.2, 3.2);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.strokeStyle = GR.strap;
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    for (const [gx, gy] of [
+      [-0.55, -2.3],
+      [0.8, -0.5],
+      [0.85, 1.6],
+    ])
+      pelota(f, gx, gy, 0.8);
+  } else if (kind === 'medic') {
+    ctx.fillStyle = LB.bone;
+    ctx.fillRect(-0.9, -3.35, 1.8, 1.05);
+    mendCross(ctx, 0, -2.82, 0.42);
+  }
+  // Arms and kit.
+  if (rifle) {
+    const len = sea ? 7.2 : kind === 'vanguard' ? 9.4 : 8.6;
+    if (firing) {
+      sleeve(f, 0.2, -2.6, 3.8, 1.0);
+      sleeve(f, 0.2, 2.7, 1.3, 1.5);
+      longArm(f, 0.3, 1.15, 0, len, kind === 'vanguard');
+      disc(ctx, 3.85, 1.0, 0.52, GR.skin);
+      if (flash) cutFlash(ctx, 0.3 + len, 1.15, 3.2);
+    } else {
+      longArm(f, -0.9, 2.8, -0.68, len * 0.78, kind === 'vanguard');
+      sleeve(f, 0.2, 2.7, 0.4, 2.2);
+      sleeve(f, 0.2, -2.6, 2.0, 0.1);
+    }
+  } else if (kind === 'sapper') {
+    // The aizkolari's axe on the right shoulder, its bright steel head the sapper's mark; the
+    // left hand sets a charge when he acts.
+    aizkolariAxe(f, firing ? 0.25 : -0.1);
+    if (firing && p.sinceShot >= 0.08) {
+      sleeve(f, 0.2, -2.4, 2.4, -3.6);
+      ctx.fillStyle = LB.butano;
+      rrect(ctx, 2.0, -4.4, 1.8, 1.4, 0.25);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.3;
+      ctx.stroke();
+    } else sleeve(f, 0.2, -2.4, firing ? 3.6 : 1.8, firing ? -1.8 : -0.9);
+  } else if (kind === 'grenadier') {
+    const charge = (x: number, y: number) => {
+      if (kind === 'grenadier') {
+        pelota(f, x, y, 1.25);
+        return;
+      }
+      ctx.fillStyle = LB.butano;
+      rrect(ctx, x - 0.9, y - 0.7, 1.8, 1.4, 0.25);
+      ctx.fill();
+      ctx.strokeStyle = LB.outline;
+      ctx.lineWidth = 0.3;
+      ctx.stroke();
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(x - 0.15, y - 0.7, 0.3, 1.4);
+    };
+    if (firing) {
+      const thrown = p.sinceShot < 0.08;
+      sleeve(f, 0.2, 2.6, 2.2, 2.4);
+      if (thrown) sleeve(f, 0.2, -2.4, 3.9, -1.6);
+      else {
+        sleeve(f, 0.2, -2.4, 2.2, -4.3);
+        charge(2.6, -5.2);
+      }
+    } else {
+      sleeve(f, 0.2, -2.4, 1.8, -0.7);
+      sleeve(f, 0.2, 2.5, 1.8, 0.8);
+      charge(2.5, 0);
+    }
+  } else if (kind === 'medic') {
+    const reach = p.moving ? 0 : 0.8;
+    sleeve(f, 0.2, -2.4, 2 + reach, -1.2);
+    sleeve(f, 0.2, 2.5, 2 + reach, 1.2);
+    ctx.fillStyle = LB.bone;
+    ctx.fillRect(2.45 + reach, -0.7, 1.4, 1.4);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.25;
+    ctx.strokeRect(2.45 + reach, -0.7, 1.4, 1.4);
+  } else if (kind === 'rocketeer') {
+    ctx.save();
+    if (!firing) ctx.rotate(-0.35);
+    // The tube on the left shoulder: gunmetal, ringed near the mouth in the side's colour.
+    ctx.fillStyle = LB.outline;
+    ctx.fillRect(-3.9, -3.55, 10.7, 2.7);
+    gfacet(ctx, box(-3.6, -3.3, 10.2, 2.2), f.a, 0.45, LB.gunmetal, 0, 0);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-4.2, -3.55, 0.9, 2.7);
+    ctx.fillRect(1.2, -1.1, 1.4, 1.0);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(4.6, -3.3, 1.1, 2.2);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(5.7, -3.3, 0.35, 2.2);
+    if (!firing) {
+      // The warhead: a bone lozenge with an ink tip, the piece of kit that names him.
+      ctx.fillStyle = LB.outline;
+      poly(ctx, [
+        [6.3, -3.75],
+        [8.4, -3.5],
+        [10.0, -2.2],
+        [8.4, -0.9],
+        [6.3, -0.65],
+      ]);
+      ctx.fill();
+      ctx.fillStyle = LB.bone;
+      poly(ctx, [
+        [6.5, -3.5],
+        [8.3, -3.25],
+        [9.6, -2.2],
+        [8.3, -1.15],
+        [6.5, -0.9],
+      ]);
+      ctx.fill();
+      if (f.fine) {
+        ctx.fillStyle = LB.boneShade;
+        ctx.fillRect(6.5, -2.2, 1.8, 1.05);
+      }
+      ctx.fillStyle = LB.ink;
+      poly(ctx, [
+        [8.9, -2.75],
+        [9.6, -2.2],
+        [8.9, -1.65],
+      ]);
+      ctx.fill();
+    }
+    if (firing && p.sinceShot < 0.12) {
+      backBlast(ctx, -4.2, -2.2);
+      if (flash) cutFlash(ctx, 6.6, -2.2, 2.6);
+    }
+    ctx.restore();
+    sleeve(f, 0.2, 2.6, firing ? 2.4 : 1.8, firing ? -1.1 : -0.6);
+  } else if (school) {
+    // Infantry Command (round 10): the School's five carry their own kit on the Gaur figure.
+    schoolKit(f, kind);
+  } else {
+    // The Skyhunter: a long bone tube raised, a sight box and the IFF cross at its head.
+    ctx.save();
+    if (!firing) ctx.rotate(-0.42);
+    ctx.fillStyle = LB.outline;
+    ctx.fillRect(-4.3, -3.55, 12.9, 2.5);
+    gfacet(ctx, box(-4.0, -3.3, 12.3, 2.0), f.a, 0.4, LB.enamel, 0.35, 0);
+    // The red nose cap: the missile's seeker, the other half of telling him from the Rocketeer.
+    ctx.fillStyle = GR.red;
+    ctx.fillRect(6.4, -3.3, 1.9, 2.0);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(2.2, -3.3, 1.2, 2.0);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(3.4, -3.3, 0.35, 2.0);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-4.6, -3.55, 0.8, 2.5);
+    ctx.fillRect(0.2, -5.1, 2.6, 1.7);
+    ctx.fillStyle = LB.glass;
+    ctx.fillRect(2.1, -4.8, 0.5, 1.1);
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = f.fine ? 0.25 : 0.35;
+    ctx.beginPath();
+    ctx.moveTo(6.8, -5.0);
+    ctx.lineTo(6.8, 0.4);
+    ctx.moveTo(6.8, -2.3);
+    ctx.lineTo(8.6, -2.3);
+    ctx.stroke();
+    disc(ctx, 8.5, -2.3, 0.95, firing ? '#ff6a4a' : LB.glassDeep, 0.3);
+    if (f.fine) disc(ctx, 8.25, -2.55, 0.3, 'rgba(255,255,255,0.6)');
+    if (firing && p.sinceShot < 0.12) backBlast(ctx, -4.6, -2.3);
+    ctx.restore();
+    sleeve(f, 0.2, 2.6, firing ? 2.6 : 2.0, firing ? -1.2 : -0.7);
+  }
+  // The head.
+  if (kind === 'medic') {
+    txapela(f, 0.4, 1.6, LB.enamel, { stalk: false });
+    mendCross(ctx, 0.3, 0.18, 0.62);
+  } else if (sea) {
+    // A dive hood, the txapela's shape in neoprene, and the mask's glass at the front.
+    // In the side's colour, so the side reads at any distance on all four sides.
+    txapela(f, 0.35, 1.8, f.team, { stalk: false, face: false, slump: 0 });
+    ctx.fillStyle = LB.outline;
+    rrect(ctx, 0.75, -1.15, 1.25, 2.3, 0.4);
+    ctx.fill();
+    ctx.fillStyle = LB.glass;
+    rrect(ctx, 0.95, -0.95, 0.85, 1.9, 0.3);
+    ctx.fill();
+    if (f.fine) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(1.2, -0.9, 0.25, 0.6);
+    }
+  } else if (kind === 'vanguard') {
+    // Bone pauldrons keyed in gold on both shoulders, either side of the head: from above the head
+    // hides the chest, so the shoulders carry the mark that tells the Vanguard from a Rifleman.
+    for (const sy of [-1, 1]) {
+      const plate = gfacet(
+        ctx,
+        chamfer(-1.6, sy > 0 ? 1.9 : -4.25, 2.9, 2.35, 0.7),
+        f.a,
+        0.35,
+        { main: LB.bone, dark: LB.boneShade, light: '#ffffff' },
+        0.1,
+        0.4,
+      );
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = f.fine ? 0.3 : 0.45;
+      poly(ctx, inset(plate, 0.3));
+      ctx.stroke();
+    }
+    txapela(f, 0.4, 1.6, { main: team.dark, dark: mix(team.dark, '#000000', 0.5), light: team.main }, { band: GOLD });
+  } else if (school) schoolHead(f, kind);
+  else txapela(f, 0.4, 1.5);
+  if (f.hurt) dressing(f);
+}
+
+/** The Spy's wide hat: the txapela grown a brim, the side's colour as its band, the gold mark. */
+function spyHat(f: Fig) {
+  const { ctx } = f;
+  const la = litAngle(f.a);
+  disc(ctx, 0.2, 0, 2.8, GR.beret.main, 0.38);
+  ctx.strokeStyle = GR.beret.light;
+  ctx.lineWidth = 0.45;
+  ctx.beginPath();
+  ctx.arc(0.2, 0, 2.45, la - 0.9, la + 0.9);
+  ctx.stroke();
+  ctx.strokeStyle = f.team.main;
+  ctx.lineWidth = 0.55;
+  circle(ctx, 0.25, 0, 1.75);
+  ctx.stroke();
+  disc(ctx, 0.25, 0, 1.5, GR.beret.dark);
+  goldLauburu(f, 0.25, 0, 0.75);
+}
+
+/**
+ * The heroes: the same construction, larger, each with the one piece of kit that names him and a
+ * small gold lauburu: the Spy's long coat and wide hat, the Commando's heavy gun and slumped
+ * txapela, the Engineer's hard hat, torch and butane-orange toolbox.
+ */
+function drawHeroTrooper(ctx: Ctx, kind: 'spy' | 'commando' | 'engineer', team: Team, p: UnitPose) {
+  const sc = HERO_SCALE[kind];
+  ctx.scale(sc, sc);
+  const f = figure(ctx, team, p, sc);
+  const { firing, flash, step } = f;
+  if (kind === 'spy') {
+    // The long cloak: a wedge trailing far behind the shoulders, the spy's silhouette at any
+    // distance, swinging a little with the stride.
+    const sw = step * 0.5;
+    const tail: Pt = [-9.6, sw];
+    const cloak: Pt[] = [
+      [1.0, -2.7],
+      [-1.4, -3.4],
+      [-5.2, -2.3 + sw * 0.5],
+      tail,
+      [-5.2, 2.3 + sw * 0.5],
+      [-1.4, 3.4],
+      [1.0, 2.7],
+    ];
+    figShadow(f, cloak);
+    boots(f, false, '#1b1c20');
+    ctx.fillStyle = team.main;
+    poly(ctx, cloak);
+    ctx.fill();
+    // The cloak's two planes, split along its spine: the half away from the light in the side's dark.
+    ctx.fillStyle = sun(f.a, 0, 1) > 0 ? mix(team.main, team.light, 0.25) : team.dark;
+    poly(ctx, [[1.0, 0], [1.0, 2.7], [-1.4, 3.4], [-5.2, 2.3 + sw * 0.5], tail]);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.42;
+    poly(ctx, cloak);
+    ctx.stroke();
+    // The hem inline in the stripe.
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = f.fine ? 0.24 : 0.34;
+    poly(ctx, inset(cw(cloak), 0.5));
+    ctx.stroke();
+    // The shoulders in the side's dark, a collar for the hat to sit in.
+    gfacet(ctx, chamfer(-1.5, -2.6, 2.6, 5.2, 1.0), f.a, 0.4, { main: team.dark, dark: mix(team.dark, '#000000', 0.5), light: team.main }, 0.05, 0.38);
+    if (firing) {
+      sleeve(f, 0.2, 1.8, 3.6, 0.6, team.dark, 0.9);
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(3.4, 0.25, 2.2, 0.8);
+      disc(ctx, 3.5, 0.65, 0.5, GR.skin);
+      if (flash) cutFlash(ctx, 5.6, 0.65, 2.4);
+    }
+    spyHat(f);
+  } else if (kind === 'commando') {
+    figShadow(f, TORSO_BROAD);
+    boots(f, firing && !p.moving, '#1d2018');
+    pack(f, -3.9, 2.0, 4.6);
+    torso(f, TORSO_BROAD);
+    // The bandolier, brass rounds along it.
+    limb(ctx, [-2.0, -3.6, 1.6, 3.6], 0.95, GR.strap, 0.22);
+    ctx.fillStyle = GR.brass;
+    for (let i = 0; i < 6; i++) {
+      const q = 0.1 + i * 0.16;
+      ctx.fillRect(-2.0 + 3.6 * q - 0.3, -3.6 + 7.2 * q - 0.3, 0.6, 0.6);
+    }
+    // The heavy gun: level and blazing when firing, carried low across the body otherwise.
+    ctx.save();
+    if (!firing) {
+      ctx.translate(0.4, 0.6);
+      ctx.rotate(-0.55);
+    }
+    sleeve(f, 0, -3.3, 3.8, 0.9, undefined, 1.25, null);
+    sleeve(f, 0, 3.3, 1.4, 2.2, undefined, 1.25);
+    ctx.fillStyle = LB.outline;
+    ctx.fillRect(-0.1, 0.4, 11.1, 2.6);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(0.2, 0.7, 6.4, 2.0);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(6.4, 1.05, 4.3, 1.3);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(8.6, 1.05, 1.0, 1.3);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(9.6, 1.05, 0.3, 1.3);
+    if (f.fine) {
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      for (let i = 0; i < 3; i++) ctx.fillRect(6.7 + i * 0.6, 1.2, 0.3, 0.3);
+      ctx.fillStyle = LB.graphiteHi;
+      ctx.fillRect(0.2, 0.7, 6.4, 0.3);
+    }
+    gfacet(ctx, box(1.6, 2.7, 2.3, 1.8), f.a, 0.3, GR.canvas, 0, 0.3);
+    ctx.fillStyle = GR.brass;
+    ctx.fillRect(2.2, 2.45, 0.5, 0.5);
+    ctx.fillRect(2.9, 2.45, 0.5, 0.5);
+    disc(ctx, 3.8, 0.9, 0.55, GR.skin);
+    if (flash) cutFlash(ctx, 10.8, 1.75, 3.6);
+    ctx.restore();
+    // The txapela slumped to the side, the gold lauburu on it.
+    txapela(f, 0.5, 1.75, GR.beret, { slump: -0.5 });
+    goldLauburu(f, 0.05, -0.75, 0.62);
+  } else {
+    figShadow(f, TORSO);
+    boots(f, false, '#20283a');
+    // The toolbox: signal yellow like the hard hat, so the engineer is the yellow block (the
+    // sapper is the orange one), an ink handle.
+    gfacet(ctx, chamfer(-0.9, 2.9, 3.8, 2.4, 0.4), f.a, 0.35, GR.signal, 0, 0.35);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(0.3, 2.75, 1.4, 0.45);
+    torso(f, TORSO, team, null);
+    // The reflective bands of the work vest: the stripe, as two bands down the back.
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-1.25, -2.9, 0.42, 5.8);
+    ctx.fillRect(-0.25, -3.05, 0.42, 6.1);
+    const reach = p.repairing ? 3.3 : 2.3;
+    sleeve(f, 0.2, 2.6, 1.0, 3.1);
+    sleeve(f, 0.2, -2.6, reach, -1.6, undefined, 1.05, null);
+    limb(ctx, [reach - 0.1, -1.6, p.repairing ? 5.6 : 4.4, -1.4], 0.6, LB.graphite, 0.25);
+    disc(ctx, reach, -1.6, 0.5, GR.skin);
+    // The hard hat: the txapela's form in signal yellow, a ridge across it, the gold mark.
+    txapela(f, 0.4, 2.0, GR.signal, { slump: 0, stalk: false });
+    ctx.fillStyle = GR.signal.dark;
+    ctx.fillRect(-1.5, -0.22, 3.3, 0.44);
+    goldLauburu(f, -0.35, 0.85, 0.48);
+  }
+  if (f.hurt) dressing(f, -2.6);
+}
+
+/** The Sapper: his own stamp, the Grenadier's stance with a demolition charge for the pelotas. */
+function drawSapper(ctx: Ctx, owner: Owner, team: Team, p: UnitPose) {
+  drawTrooperCached(ctx, 'sapper', owner, team, p);
+}
+
+/** The Vanguard: the rifleman's frame in heavier kit, a gunmetal plastron, a gold-banded txapela. */
+function drawVanguard(ctx: Ctx, owner: Owner, team: Team, p: UnitPose) {
+  drawTrooperCached(ctx, 'vanguard', owner, team, p);
+}
+
+/** The Sea Commando: a wetsuit with the side's colour as a sash, a dive hood and mask, fins and tanks. */
+function drawSeaCommando(ctx: Ctx, owner: Owner, team: Team, p: UnitPose) {
+  drawTrooperCached(ctx, 'seacommando', owner, team, p);
+}
+
+/**
+ * The field General: a long greatcoat of the side's dark colour, the side's colour on the
+ * shoulders, gold epaulettes and aiguillette, and the champion's txapela, wide and black with a
+ * gold band and the gold lauburu. A pistol drawn when firing. One per side at most, so it is drawn
+ * live rather than stamped.
+ */
+function drawGeneral(ctx: Ctx, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  ctx.save();
+  ctx.scale(1.8, 1.8);
+  const f = figure(ctx, team, p, 1.8);
+  f.step = p.moving ? Math.sin(p.t * 14) : 0;
+  const coat: Pt[] = [
+    [1.6, -3.4],
+    [1.6, 3.4],
+    [-4.6, 3.95],
+    [-5.5, 2.2],
+    [-5.5, -2.2],
+    [-4.6, -3.95],
+  ];
+  figShadow(f, coat);
+  boots(f, false, LB.ink);
+  gfacet(ctx, coat, f.a, 0.5, { main: team.dark, dark: mix(team.dark, '#000000', 0.55), light: team.main }, 0, 0.42);
+  // The vent, and the stripe down it.
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(-5.15, -2.0, f.fine ? 0.22 : 0.32, 4.0);
+  ctx.fillStyle = LB.outline;
+  ctx.fillRect(-5.5, -0.12, 1.4, 0.24);
+  gfacet(ctx, chamfer(-1.8, -3.55, 3.6, 7.1, 1.3), f.a, 0.5, team, 0.08, 0.42);
+  // Gold epaulettes and the aiguillette.
+  for (const sy of [-1, 1]) {
+    ctx.fillStyle = GOLD_DARK;
+    rrect(ctx, -1.1, sy * 3.25 - 0.7, 2.2, 1.4, 0.4);
+    ctx.fill();
+    ctx.fillStyle = GOLD;
+    rrect(ctx, -0.9, sy * 3.25 - 0.5, 1.8, 1.0, 0.35);
+    ctx.fill();
+  }
+  limb(ctx, [-1.4, -2.7, 0.2, -0.4, 1.3, 2.4], 0.45, GOLD, 0.15);
+  if (f.firing) {
+    sleeve(f, 0.4, 2.4, 4.4, 1.2, undefined, 1.1, LB.bone);
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(4.6, 0.8, 2.2, 0.8);
+    if (f.flash) cutFlash(ctx, 6.8, 1.2, 2.4);
+  } else sleeve(f, 0.2, 2.6, 1.8, 3.4, undefined, 1.1, LB.bone);
+  sleeve(f, 0.2, -2.6, 1.4, -3.4, undefined, 1.1, LB.bone);
+  // The champion's txapela: wide, black, a gold band, the gold lauburu at its crown.
+  txapela(f, 0.35, 2.15, GR.beret, { band: GOLD, stalk: false, slump: 0.12 });
+  // The lauburu cut into the txapela itself, filling it: the head alone names the General.
+  disc(ctx, 0.25, 0.12, 1.55, GOLD_DARK);
+  ctx.fillStyle = GOLD;
+  lauburu(ctx, 0.25, 0.12, 1.4, 0);
+  ctx.restore();
+  if (hp < 0.25) sparks(ctx, 0, -2, p.t, 2, 3);
+}
+
+// ---- Ships: trainera hulls --------------------------------------------------------------------
+//
+// Every hull is a racing trainera seen from above: the deck in the side's colour as one field, the
+// freeboard as bevel planes lit per facing, a stripe gunwale all the way round and a stripe band
+// across the bow, the catalogue number set across the foredeck. Upperworks are enamel (the Fagor
+// white of the vehicles' logistics bodies), funnels wear the side's colour as a shipping line's
+// band, turrets are the side's colour lifted, like a tank's over its hull. The hull, its deck and
+// upperworks are stamped from the sprite cache per facing; turrets, the wake, flashes and the
+// sonar's pulse are drawn live.
+
+/** Each ship's catalogue number (the 6x family: hulls). */
+const SHIP_NO: Record<ShipKind, string> = { gunboat: '62', landingcraft: '64', submarine: '66', destroyer: '67', battleship: '69' };
+
+/** A hull's plan, nose along +x, clockwise on screen: a trainera's fine bow, or a blunt ramp bow. */
+function hullPlan(kind: ShipKind): Pt[] {
+  const [L, B] = SHIP_SIZE[kind];
+  const h = B / 2;
+  if (kind === 'landingcraft') {
+    return [
+      [-L / 2, -h + 0.9],
+      [-L / 2 + 0.9, -h],
+      [L / 2 - 3, -h],
+      [L / 2, -h + 1.6],
+      [L / 2, h - 1.6],
+      [L / 2 - 3, h],
+      [-L / 2 + 0.9, h],
+      [-L / 2, h - 0.9],
+    ];
+  }
+  if (kind === 'submarine') {
+    const pts: Pt[] = [];
+    for (let i = 0; i < 16; i++) {
+      const a = Math.PI + (i / 16) * TAU;
+      const c = Math.cos(a);
+      // A cigar: blunt at the bow, drawn fine to the screw.
+      const x = c * (c > 0 ? L * 0.5 : L * 0.5);
+      const y = Math.sin(a) * h * (c > 0 ? 1 : 0.55 + 0.45 * Math.pow(1 + c, 0.6));
+      pts.push([x, y]);
+    }
+    return pts;
+  }
+  return [
+    [-L / 2, -h + 0.9],
+    [-L / 2 + 1.1, -h],
+    [L / 2 - L * 0.32, -h],
+    [L / 2 - L * 0.13, -h * 0.66],
+    [L / 2, 0],
+    [L / 2 - L * 0.13, h * 0.66],
+    [L / 2 - L * 0.32, h],
+    [-L / 2 + 1.1, h],
+    [-L / 2, h - 0.9],
+  ];
+}
+const HULL_PLANS = {} as Record<ShipKind, Pt[]>;
+for (const k of Object.keys(SHIP_SIZE) as ShipKind[]) HULL_PLANS[k] = hullPlan(k);
+
+/** An enamel deckhouse: a faceted white block with a band of glazing on its forward face. */
+function deckhouse(ctx: Ctx, a: number, x: number, w: number, hw: number, glaze = true, k: Tone = LB.enamel) {
+  const fine = lod(ctx) >= FINE;
+  gfacet(ctx, chamfer(x, -hw, w, hw * 2, Math.min(0.8, hw * 0.4)), a, 0.55, k, 0.2, fine ? 0.4 : 0.55);
+  if (glaze) {
+    ctx.fillStyle = LB.glassDeep;
+    ctx.fillRect(x + w - 1.25, -hw + 0.8, 0.6, hw * 2 - 1.6);
+    if (fine) {
+      ctx.fillStyle = LB.glass;
+      ctx.beginPath();
+      for (let y = -hw + 0.95; y < hw - 0.9; y += 0.8) ctx.rect(x + w - 1.15, y, 0.4, 0.5);
+      ctx.fill();
+    }
+  }
+}
+
+/** A funnel: an ink-topped stack ringed with the side's colour and the stripe, a shipping line's band. */
+function funnel(ctx: Ctx, a: number, team: Team, x: number, rx: number, ry: number) {
+  const la = litAngle(a);
+  ctx.fillStyle = LB.outline;
+  ctx.beginPath();
+  ctx.ellipse(x, 0, rx + 0.35, ry + 0.35, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = team.main;
+  ctx.beginPath();
+  ctx.ellipse(x, 0, rx, ry, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = team.stripe;
+  ctx.lineWidth = Math.min(rx, ry) * 0.22;
+  ctx.beginPath();
+  ctx.ellipse(x, 0, rx * 0.74, ry * 0.74, 0, 0, TAU);
+  ctx.stroke();
+  ctx.fillStyle = LB.ink;
+  ctx.beginPath();
+  ctx.ellipse(x, 0, rx * 0.52, ry * 0.52, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.lineWidth = Math.min(rx, ry) * 0.18;
+  ctx.beginPath();
+  ctx.ellipse(x, 0, rx * 0.9, ry * 0.9, 0, la - 0.9, la + 0.9);
+  ctx.stroke();
+}
+
+/** A mast seen from above: a yard across, a lamp at its truck. */
+function mast(ctx: Ctx, x: number, yard: number) {
+  ctx.strokeStyle = LB.ink;
+  ctx.lineWidth = 0.45;
+  ctx.beginPath();
+  ctx.moveTo(x, -yard);
+  ctx.lineTo(x, yard);
+  ctx.moveTo(x - 1.2, 0);
+  ctx.lineTo(x + 0.6, 0);
+  ctx.stroke();
+  disc(ctx, x, 0, 0.55, LB.graphite, 0.2);
+}
+
+/** The static hull: shadow, boot-topping, the faceted deck in the side's colour, gunwale, band and number. */
+function shipHull(ctx: Ctx, kind: ShipKind, team: Team, a: number, cargo: number) {
+  const [L, B] = SHIP_SIZE[kind];
+  const plan = HULL_PLANS[kind];
+  const fine = lod(ctx) >= FINE;
+  const sub = kind === 'submarine';
+  // The shadow on the water, offset in world space, and the dark boot-topping at the waterline.
+  ctx.save();
+  ctx.rotate(-a);
+  ctx.translate(1.4, 2);
+  ctx.rotate(a);
+  ctx.fillStyle = 'rgba(0,18,28,0.32)';
+  poly(ctx, inset(plan, -0.8));
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(6,14,18,0.75)';
+  poly(ctx, inset(plan, -0.55));
+  ctx.fill();
+  const tone: Tone = sub ? GR.hull : team;
+  const deck = gfacet(ctx, plan, a, sub ? 1.2 : B > 10 ? 1.3 : 1.0, tone, sub ? 0 : HULL_LIFT, fine ? 0.5 : 0.7);
+  if (sub) return deck;
+  // The gunwale, all the way round, and the band across the bow.
+  ctx.strokeStyle = team.stripe;
+  ctx.lineWidth = fine ? 0.45 : 0.6;
+  poly(ctx, inset(deck, 0.45));
+  ctx.stroke();
+  const bandX = kind === 'landingcraft' ? L / 2 - 4.6 : L / 2 - L * 0.3;
+  ctx.fillStyle = team.stripe;
+  ctx.fillRect(bandX, -B / 2 + 1.0, fine ? 0.55 : 0.75, B - 2.0);
+  if (fine) {
+    // Deck planking: hairlines along the length, every fourth a little darker.
+    ctx.strokeStyle = 'rgba(10,12,14,0.16)';
+    ctx.lineWidth = 0.18;
+    ctx.beginPath();
+    for (let y = -B / 2 + 1.8; y < B / 2 - 1.6; y += 0.9) {
+      ctx.moveTo(-L / 2 + 1.6, y);
+      ctx.lineTo(bandX - 0.3, y);
+    }
+    ctx.stroke();
+  }
+  return deck;
+}
+
+/** A deck gun's barbette: the dark ring the turret turns on (static). */
+function barbette(ctx: Ctx, x: number, r: number) {
+  ctx.fillStyle = 'rgba(10,12,14,0.55)';
+  circle(ctx, x, 0, r + 0.5);
+  ctx.fill();
+}
+
+/** A turret, live: barrels with the oar blade and recoil, then the faceted head in the side's colour. */
+function shipTurret(ctx: Ctx, team: Team, hullA: number, x: number, r: number, rel: number, len: number, n: number, kick: number, flash: boolean) {
+  const a = hullA + rel;
+  const fine = lod(ctx) >= FINE;
+  ctx.save();
+  ctx.translate(x, 0);
+  ctx.rotate(rel);
+  const w = r * (n > 2 ? 0.28 : n > 1 ? 0.34 : 0.42);
+  const up = sun(a, 0, -1) > 0;
+  for (let i = 0; i < n; i++) {
+    const off = n === 1 ? 0 : (i - (n - 1) / 2) * w * 1.65;
+    const x0 = r * 0.4 - kick;
+    ctx.fillStyle = LB.outline;
+    ctx.fillRect(x0, off - w / 2 - 0.25, len + 0.25, w + 0.5);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(x0, off - w / 2, len, w);
+    ctx.fillStyle = up ? LB.graphiteHi : LB.graphiteLo;
+    ctx.fillRect(x0, up ? off - w / 2 : off + w / 2 - w * 0.35, len, w * 0.35);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(x0 + len - 1.9, off - w / 2, 1.0, w);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(x0 + len - 0.9, off - w / 2, 0.3, w);
+    if (flash) cutFlash(ctx, x0 + len, off, 2.4 + r * 0.5);
+  }
+  const head: Pt[] = [
+    [-r * 0.95, -r * 0.72],
+    [r * 0.3, -r * 0.86],
+    [r * 0.98, -r * 0.4],
+    [r * 0.98, r * 0.4],
+    [r * 0.3, r * 0.86],
+    [-r * 0.95, r * 0.72],
+  ];
+  turretShadow(ctx, a, head, 0.9);
+  const top = gfacet(ctx, head, a, Math.min(0.75, r * 0.25), team, TURRET_LIFT, fine ? 0.45 : 0.6);
+  if (r > 2.2) {
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(top[0][0] + 0.25, -r * 0.45, 0.4, r * 0.9);
+  }
+  if (fine) {
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(-r * 0.75, -r * 0.95, r * 0.35, r * 1.9);
+    hatch(ctx, a, -r * 0.2, r * 0.32, r * 0.24, mix(team.main, team.dark, 0.3));
+  }
+  ctx.restore();
+}
+
+/** The foam's two cut bands, nearest the hull first: flat fills, cheap and in the planar language. */
+const FOAM_BANDS = ['rgba(233,243,246,0.5)', 'rgba(233,243,246,0.24)'];
+
+/**
+ * A ship's wake along +x, cut like the rest of the Gaur world into flat planes rather than soft
+ * gradients: the Kelvin wedge's two blades and the screw's white water in two stepped bands of
+ * foam (one path per band for both blades), the bow wave, and the churn's chevrons riding back
+ * from the screws as two paths, the near ones brighter. A pure function of `t`; no gradient is
+ * built and at most five paths are filled or stroked per ship.
+ */
+function wake(ctx: Ctx, L: number, B: number, t: number, sub: boolean) {
+  const flick = Math.sin(t * 9) * 0.5;
+  // The Kelvin wedge: the inner edge from the bow shoulder, the outer a little wider, both
+  // running out behind the stern; cut at two stations along x into bands.
+  const xs = [L * 0.26, -L * 0.24, -L * 0.85];
+  const inner = (x: number) => B * 0.4 + ((L * 0.32 - x) / (L * 1.37)) * (B * 0.85 + flick);
+  const outer = (x: number) => B * 0.5 + 0.6 + ((L * 0.2 - x) / (L * 1.25)) * (B * 0.75 + 1.0 + flick);
+  const ww = [-L / 2 + 0.5, -L / 2 - L * 0.22, -L / 2 - L * 0.48];
+  const wy = (x: number) => B * 0.32 + ((-L / 2 + 0.5 - x) / (L * 0.55 + 0.5)) * B * 0.23;
+  for (let k = 0; k < 2; k++) {
+    ctx.fillStyle = FOAM_BANDS[k];
+    ctx.beginPath();
+    const a = xs[k];
+    const b = xs[k + 1];
+    for (const s of [-1, 1]) {
+      ctx.moveTo(a, s * inner(a));
+      ctx.lineTo(b, s * inner(b));
+      ctx.lineTo(b, s * outer(b));
+      ctx.lineTo(a, s * outer(a));
+      ctx.closePath();
+    }
+    // The screw's white water behind the transom, in the same band.
+    const c = ww[k];
+    const d = ww[k + 1];
+    ctx.moveTo(c, -wy(c));
+    ctx.lineTo(d, -wy(d));
+    ctx.lineTo(d, wy(d));
+    ctx.lineTo(c, wy(c));
+    ctx.closePath();
+    ctx.fill();
+  }
+  // The bow wave.
+  ctx.fillStyle = 'rgba(233,243,246,0.55)';
+  ctx.beginPath();
+  ctx.moveTo(L / 2 + 1.3, 0);
+  ctx.lineTo(L / 2 - L * 0.12, -B * 0.5 - 0.7);
+  ctx.lineTo(L / 2 - L * 0.08, 0);
+  ctx.lineTo(L / 2 - L * 0.12, B * 0.5 + 0.7);
+  ctx.closePath();
+  if (sub) ctx.ellipse(6.5, 0, 1.4, 2.2, 0, 0, TAU);
+  ctx.fill();
+  // The churn: four chevrons riding back from the screws, the near two brighter.
+  ctx.strokeStyle = GR.foam;
+  ctx.lineWidth = 0.8;
+  for (const near of [true, false]) {
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const q = frac(t * 1.6 + i / 4);
+      if (q < 0.5 !== near) continue;
+      const x = -L / 2 - 1 - q * L * 0.45;
+      const w = B * (0.2 + q * 0.3);
+      ctx.moveTo(x - 1.2, -w);
+      ctx.lineTo(x + 0.6, 0);
+      ctx.lineTo(x - 1.2, w);
+    }
+    alpha(ctx, near ? 0.5 : 0.2);
+    ctx.stroke();
+  }
+  alpha(ctx, 1);
+}
+
+/** Each kind's deck and upperworks: everything that does not turn. */
+function shipDeck(ctx: Ctx, kind: ShipKind, team: Team, a: number, cargo: number) {
+  const [L, B] = SHIP_SIZE[kind];
+  const fine = lod(ctx) >= FINE;
+  const no = SHIP_NO[kind];
+  if (kind === 'gunboat') {
+    barbette(ctx, 6.5, 1.8);
+    deckhouse(ctx, a, -4.2, 6.6, 2.2);
+    insignia(ctx, team, -1.6, 0, 1.15);
+    mast(ctx, -5.6, 1.6);
+    numeral(ctx, no, -8.4, 0, 2.2, team.stripe, Math.PI / 2);
+    if (fine) {
+      // Two life rings on the deckhouse's flanks, bone and red, and the stern's mooring bitts.
+      for (const s of [-1, 1]) {
+        ctx.strokeStyle = LB.bone;
+        ctx.lineWidth = 0.35;
+        circle(ctx, -2.4, s * 2.75, 0.45);
+        ctx.stroke();
+      }
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(-10.2, -1.6, 0.6, 0.6);
+      ctx.fillRect(-10.2, 1.0, 0.6, 0.6);
+    }
+  } else if (kind === 'landingcraft') {
+    // The ramp: a gunmetal plate at the bow, ruled across like a frontón floor.
+    gfacet(ctx, box(L / 2 - 3.2, -B / 2 + 1.3, 2.6, B - 2.6), a, 0.45, LB.gunmetal, 0.15, 0.45);
+    ctx.fillStyle = LB.signal;
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) {
+      const y = -B / 2 + 1.7 + ((B - 3.4) * i) / 8;
+      ctx.rect(L / 2 - (i % 4 === 0 ? 3.0 : 2.3), y - 0.12, i % 4 === 0 ? 2.2 : 1.5, 0.24);
+    }
+    ctx.fill();
+    // The well: an ink floor, the seats as places for six figures who fill it as troops board.
+    ctx.fillStyle = LB.ink;
+    rrect(ctx, -6.8, -B / 2 + 2.0, 16.6, B - 4.0, 0.8);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let i = 1; i < 3; i++) ctx.fillRect(-6.8 + i * 5.53, -B / 2 + 2.0, 0.25, B - 4);
+    const filled = Math.round(clamp01(cargo, 0) * 6);
+    for (let i = 0; i < 6; i++) {
+      const sx = -4.0 + (i % 3) * 5.5;
+      const sy = i < 3 ? -2.0 : 2.0;
+      if (i < filled) {
+        ctx.fillStyle = team.main;
+        rrect(ctx, sx - 1.0, sy - 1.6, 2.0, 3.2, 0.7);
+        ctx.fill();
+        ctx.fillStyle = team.stripe;
+        ctx.fillRect(sx - 0.95, sy - 0.2, 0.45, 0.4);
+        disc(ctx, sx + 0.2, sy, 0.95, GR.beret.main, 0.25);
+      } else {
+        ctx.fillStyle = 'rgba(120,128,132,0.35)';
+        ctx.fillRect(sx - 0.9, sy - 1.3, 1.8, 2.6);
+      }
+    }
+    deckhouse(ctx, a, -L / 2 + 1.4, 5.2, 3.0);
+    insignia(ctx, team, -L / 2 + 3.4, 0, 1.3);
+    numeral(ctx, no, L / 2 - 6.0, 0, 2.0, team.stripe, Math.PI / 2);
+  } else if (kind === 'submarine') {
+    // The casing along the spine in the side's colour, stripe-edged: the trainera's band on a black hull.
+    const cx0 = -L / 2 + 4.5;
+    const cx1 = L / 2 - 3.5;
+    ctx.fillStyle = team.stripe;
+    rrect(ctx, cx0 - 0.4, -1.75, cx1 - cx0 + 0.8, 3.5, 1.4);
+    ctx.fill();
+    ctx.fillStyle = team.main;
+    rrect(ctx, cx0, -1.35, cx1 - cx0, 2.7, 1.1);
+    ctx.fill();
+    if (fine) {
+      ctx.fillStyle = 'rgba(10,12,14,0.35)';
+      ctx.beginPath();
+      for (let x = cx0 + 1.5; x < cx1 - 1; x += 1.6) ctx.rect(x, -1.1, 0.18, 2.2);
+      ctx.fill();
+      // Missile hatches abaft the sail.
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) disc(ctx, -2.2 - i * 2.1, s * 0.6, 0.45, mix(team.main, team.dark, 0.4));
+    }
+    // The stern planes and rudder: a cross at the screw.
+    ctx.fillStyle = GR.hull.main;
+    poly(ctx, [
+      [-L / 2 + 2.6, -0.4],
+      [-L / 2 + 0.6, -B / 2 - 1.3],
+      [-L / 2 - 0.4, -B / 2 - 1.3],
+      [-L / 2 + 0.4, -0.4],
+      [-L / 2 + 0.4, 0.4],
+      [-L / 2 - 0.4, B / 2 + 1.3],
+      [-L / 2 + 0.6, B / 2 + 1.3],
+      [-L / 2 + 2.6, 0.4],
+    ]);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+    // The sail: a faceted gunmetal fin with its own planes, the number on it, periscopes.
+    gfacet(
+      ctx,
+      [
+        [2.2, -1.2],
+        [6.4, -1.0],
+        [7.6, 0],
+        [6.4, 1.0],
+        [2.2, 1.2],
+      ],
+      a,
+      0.5,
+      LB.gunmetal,
+      0.1,
+      fine ? 0.4 : 0.55,
+    );
+    ctx.fillStyle = GR.hull.dark;
+    ctx.fillRect(5.0, -2.6, 1.2, 5.2);
+    numeral(ctx, no, 3.7, 0, 1.6, team.stripe, Math.PI / 2);
+    disc(ctx, 6.6, -0.35, 0.35, LB.ink);
+    disc(ctx, 6.0, 0.35, 0.3, LB.ink);
+    // Awash: the sea washing over the bow and the stern.
+    for (const [x, rx] of [
+      [L / 2 - 2.2, 3.6],
+      [-L / 2 + 1.8, 4.2],
+    ] as const) {
+      const g = ctx.createRadialGradient(x, 0, 0, x, 0, rx);
+      g.addColorStop(0, 'rgba(43,90,115,0.75)');
+      g.addColorStop(1, 'rgba(43,90,115,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - rx, -rx, rx * 2, rx * 2);
+    }
+    ctx.strokeStyle = 'rgba(233,243,246,0.45)';
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, L / 2 + 0.3, B / 2 + 0.3, 0, -2.6, -0.5);
+    ctx.stroke();
+  } else if (kind === 'destroyer') {
+    barbette(ctx, 9, 2.6);
+    barbette(ctx, -12.5, 2);
+    // The bridge: a stepped enamel block, glazed forward, the badge on its roof.
+    deckhouse(ctx, a, -1.2, 7.4, 3.1);
+    deckhouse(ctx, a, 2.6, 3.4, 2.2, true, { main: '#ece6d8', dark: '#8a8476', light: '#ffffff' });
+    insignia(ctx, team, 0.9, 0, 1.3);
+    funnel(ctx, a, team, -4.6, 2.0, 1.5);
+    mast(ctx, -1.8, 2.6);
+    deckhouse(ctx, a, -9.4, 2.4, 1.6, false);
+    numeral(ctx, no, 13.3, 0, 1.8, team.stripe, Math.PI / 2);
+    if (fine) {
+      // Depth-charge rails at the stern, ruled like court lines.
+      ctx.fillStyle = LB.ink;
+      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) ctx.fillRect(-16.4 + i * 0.75, s * 2.9 - 0.3, 0.45, 0.6);
+      // Torpedo tubes amidships.
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = LB.graphite;
+        ctx.fillRect(-8.0, s * 3.2 - 0.35, 3.2, 0.7);
+      }
+    }
+  } else {
+    barbette(ctx, 17, 3.6);
+    barbette(ctx, 10.5, 3.4);
+    barbette(ctx, -16, 3.4);
+    // The citadel: tiers of enamel, the bridge tower forward, two funnels with the side's band.
+    deckhouse(ctx, a, -11.5, 18.5, 4.8, false);
+    deckhouse(ctx, a, -1.8, 8.5, 3.6);
+    deckhouse(ctx, a, 2.6, 3.6, 2.4, true, { main: '#ece6d8', dark: '#8a8476', light: '#ffffff' });
+    funnel(ctx, a, team, -3.8, 2.1, 1.7);
+    funnel(ctx, a, team, -8.0, 2.1, 1.7);
+    mast(ctx, 0.6, 3.2);
+    insignia(ctx, team, 4.4, 0, 1.4);
+    numeral(ctx, no, 21.4, 0, 2.4, team.stripe, Math.PI / 2);
+    // The quarterdeck: a frontón floor ruled across, for the seaplane.
+    courtLines(ctx, -24.2, -20.2, -4.6, 1.4, 8, team.stripe);
+    courtLines(ctx, -24.2, -20.2, 3.2, 1.4, 8, team.stripe);
+    if (fine) {
+      // Secondary batteries along the citadel's flanks, and the boats.
+      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+        disc(ctx, -9.5 + i * 3.6, s * 5.6, 0.75, mix(team.main, team.light, 0.2), 0.25);
+        ctx.fillStyle = LB.graphite;
+        ctx.fillRect(-9.5 + i * 3.6, s * 5.6 - 0.15, 1.6, 0.3);
+      }
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = LB.bone;
+        rrect(ctx, -6.4, s * 3.7 - 0.55, 3.0, 1.1, 0.5);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+/** Half the side of each ship's stamp. */
+const SHIP_HALF: Record<ShipKind, number> = { gunboat: 18, landingcraft: 21, submarine: 21, destroyer: 24, battleship: 34 };
+const SHIP_ANGLES = 64;
+
+/**
+ * Every ship: the wake while it moves, the stamped hull (per facing, damage band and, for the
+ * Landing Craft, places taken), then the turrets turned to the target, recoiling and flashing, and
+ * the live damage. Signature as before: (ctx, kind, team, pose).
+ */
+function drawShip(ctx: Ctx, kind: ShipKind, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  const [L, B] = SHIP_SIZE[kind];
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  const kick = firing ? Math.max(0, 1.4 - p.sinceShot * 10) : 0;
+  const flash = firing && p.sinceShot < 0.1;
+  const hf = Math.round(frac(p.hull / TAU) * SHIP_ANGLES) % SHIP_ANGLES;
+  const a = (hf / SHIP_ANGLES) * TAU;
+  const hurt = hp < 0.25 ? 3 : hp < 0.5 ? 2 : hp < 0.7 ? 1 : 0;
+  const hpq = [1, 0.6, 0.4, 0.2][hurt];
+  const cargo = kind === 'landingcraft' ? Math.round(clamp01(p.cargo, 0) * 6) : 0;
+  if (p.moving) {
+    ctx.save();
+    ctx.rotate(a);
+    wake(ctx, L, B, p.t, kind === 'submarine');
+    ctx.restore();
+  }
+  sprite(ctx, `ship${kind}${team.mark}/${hf}/${hurt}/${cargo}`, SHIP_HALF[kind], g => {
+    g.rotate(a);
+    shipHull(g, kind, team, a, cargo / 6);
+    shipDeck(g, kind, team, a, cargo / 6);
+    hullDamage(g, hpq, 0, L * 0.5, B * 0.5, 'static');
+  });
+  ctx.save();
+  ctx.rotate(a);
+  const rel = Math.atan2(Math.sin(p.turret - a), Math.cos(p.turret - a));
+  if (kind === 'gunboat') shipTurret(ctx, team, a, 6.5, 1.8, rel, 5, 2, kick, flash);
+  else if (kind === 'destroyer') {
+    shipTurret(ctx, team, a, 9, 2.6, rel, 7, 1, kick, flash);
+    shipTurret(ctx, team, a, -12.5, 2, rel, 5, 1, kick * 0.5, flash);
+    // The sonar dome at the bow, pulsing.
+    ctx.fillStyle = `rgba(160,220,255,${0.35 + 0.25 * Math.sin(p.t * 3)})`;
+    circle(ctx, L / 2 - 4.2, 0, 1.2);
+    ctx.fill();
+  } else if (kind === 'battleship') {
+    shipTurret(ctx, team, a, 17, 3.6, rel, 10, 3, kick, flash);
+    shipTurret(ctx, team, a, 10.5, 3.4, rel, 9, 3, kick, flash);
+    shipTurret(ctx, team, a, -16, 3.4, rel, 9, 3, kick, flash);
+  }
+  hullDamage(ctx, hp, p.t, L * 0.5, B * 0.5, 'live');
+  ctx.restore();
+}
+/** A pointed hull outline, nose along +x: L long, B wide, with a square stern. */
+function hullPath(ctx: Ctx, L: number, B: number, blunt = false) {
+  ctx.beginPath();
+  ctx.moveTo(L / 2, 0);
+  if (blunt) {
+    ctx.lineTo(L / 2 - 2, -B / 2);
+  } else {
+    ctx.quadraticCurveTo(L / 2 - L * 0.12, -B / 2, L / 2 - L * 0.32, -B / 2);
+  }
+  ctx.lineTo(-L / 2, -B / 2 + 0.5);
+  ctx.lineTo(-L / 2, B / 2 - 0.5);
+  if (blunt) ctx.lineTo(L / 2 - 2, B / 2);
+  else {
+    ctx.lineTo(L / 2 - L * 0.32, B / 2);
+    ctx.quadraticCurveTo(L / 2 - L * 0.12, B / 2, L / 2, 0);
+  }
+  ctx.closePath();
+}
+
+// ---- Aircraft: rational machines in racing livery ----------------------------------------------
+//
+// Every aircraft is a planform of flat planes: wings and tail in the side's colour held a shade
+// down, the fuselage lifted a shade above them (the order of planes the tanks use for turret over
+// hull), each plane bevelled and lit by its own facing. The livery is the trainera's: a stripe
+// gunwale down both flanks of the fuselage and a band across it behind the canopy, which says
+// where the nose is; a stripe band near each wingtip with the tip beyond it in the side's dark
+// (the oar blade); control surfaces a shade darker along the trailing edges; the badge on the
+// wings; the catalogue number (8x rotorcraft and drones, 9x fixed wing) on the fuselage. Rotors
+// and props carry the oar blade at their tips, so a turning rotor traces a ring of the side's
+// colour, and their hubs are argizaiola rosettes. The static airframe is stamped from the sprite
+// cache per facing; rotors, props, burners, flashes, smoke and the jamming field are drawn live.
+// Planforms are kept as data so the shadow on the ground is the same shape as the body above it.
+
+type AirKind =
+  | 'scoutdrone'
+  | 'strikedrone'
+  | 'kestrel'
+  | 'gunship'
+  | 'warhawk'
+  | 'carrier'
+  | 'reconplane'
+  | 'interceptor'
+  | 'strikefighter'
+  | 'jammer'
+  | 'pathfinder'
+  | 'bomber'
+  | 'firebrand'
+  | 'heavybomber'
+  | 'shadowbomber'
+  | 'stratos';
+type AirPart = 'body' | 'live';
+
+/** Positive shoelace: the winding `inset` and `gfacet` expect. */
+function cw(pts: Pt[]): Pt[] {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return s >= 0 ? pts : pts.slice().reverse();
+}
+/** The other wing: mirrored across the centreline, rewound. */
+function mirror(pts: readonly Pt[]): Pt[] {
+  return cw(pts.map(([x, y]) => [x, -y] as Pt));
+}
+
+/** A planform: its scale, its planes (each a convex polygon) and its rotor discs, for body and shadow. */
+interface Plan {
+  s: number;
+  wings: Pt[][];
+  tails: Pt[][];
+  fus: Pt[];
+  extra?: Pt[][];
+  rotors?: [number, number][];
+}
+function pair(pts: Pt[]): Pt[][] {
+  const a = cw(pts);
+  return [a, mirror(a)];
+}
+
+const PLANS: Record<AirKind, Plan> = {
+  scoutdrone: {
+    s: 1,
+    wings: [],
+    tails: [],
+    fus: cw(chamfer(-3.2, -2.4, 6.4, 4.8, 1.2)),
+    extra: [
+      cw([
+        [-4.6, -5.4],
+        [5.4, 4.6],
+        [4.6, 5.4],
+        [-5.4, -4.6],
+      ]),
+      cw([
+        [-5.4, 4.6],
+        [4.6, -5.4],
+        [5.4, -4.6],
+        [-4.6, 5.4],
+      ]),
+    ],
+    rotors: [
+      [5, 5],
+      [-5, 5],
+    ],
+  },
+  strikedrone: {
+    s: 1,
+    wings: pair([
+      [2, -1.4],
+      [-5, -8],
+      [-7, -8],
+      [-5.4, -1.4],
+    ]),
+    tails: [],
+    fus: cw([
+      [-8.4, -1.5],
+      [6.2, -1.6],
+      [10, 0],
+      [6.2, 1.6],
+      [-8.4, 1.5],
+    ]),
+  },
+  kestrel: {
+    s: 0.82,
+    wings: [cw(chamfer(-2.5, -9.5, 5, 19, 1.2))],
+    tails: [
+      cw([
+        [-19.2, -1.3],
+        [-21.8, -5.4],
+        [-19.8, -5.4],
+        [-16.8, -1.3],
+      ]),
+    ],
+    fus: cw([
+      [-6, -3.6],
+      [4, -4.6],
+      [9.6, -3.2],
+      [12, 0],
+      [9.6, 3.2],
+      [4, 4.6],
+      [-6, 3.6],
+      [-9, 0],
+    ]),
+    extra: [cw(chamfer(-20, -1.3, 13, 2.6, 0.8))],
+    rotors: [[0, 16]],
+  },
+  gunship: {
+    s: 1,
+    wings: [cw(chamfer(-2.5, -9.5, 5, 19, 1.2))],
+    tails: [
+      cw([
+        [-19.2, -1.3],
+        [-21.8, -5.4],
+        [-19.8, -5.4],
+        [-16.8, -1.3],
+      ]),
+    ],
+    fus: cw([
+      [-6, -3.6],
+      [4, -4.6],
+      [9.6, -3.2],
+      [12, 0],
+      [9.6, 3.2],
+      [4, 4.6],
+      [-6, 3.6],
+      [-9, 0],
+    ]),
+    extra: [cw(chamfer(-20, -1.3, 13, 2.6, 0.8))],
+    rotors: [[0, 16]],
+  },
+  warhawk: {
+    s: 1,
+    wings: [cw(chamfer(-3, -11.5, 6, 23, 1.4))],
+    tails: [cw(chamfer(-24.5, -6, 3.2, 12, 1))],
+    fus: cw([
+      [-8.4, -4.4],
+      [8.6, -4],
+      [14, -1.2],
+      [14, 1.2],
+      [8.6, 4],
+      [-8.4, 4.4],
+      [-10, 0],
+    ]),
+    extra: [cw(chamfer(-23, -1.6, 15, 3.2, 1))],
+    rotors: [[0, 19]],
+  },
+  carrier: {
+    s: 1,
+    wings: [cw(chamfer(-6, -6.8, 12, 13.6, 1.2))],
+    tails: [cw(chamfer(-19.6, -3.6, 3, 7.2, 0.8))],
+    fus: cw([
+      [-17.2, -4.8],
+      [11, -5],
+      [15, -3.4],
+      [16, 0],
+      [15, 3.4],
+      [11, 5],
+      [-17.2, 4.8],
+    ]),
+    rotors: [
+      [10, 13],
+      [-12, 13],
+    ],
+  },
+  reconplane: {
+    s: 1,
+    wings: pair([
+      [3.2, -1.5],
+      [1.6, -17],
+      [-2.2, -17],
+      [-2.6, -1.5],
+    ]),
+    tails: [cw(chamfer(-15.8, -6.6, 2.8, 13.2, 0.7))],
+    fus: cw([
+      [-9.4, -2],
+      [2, -2.8],
+      [8, -2.2],
+      [10.6, 0],
+      [8, 2.2],
+      [2, 2.8],
+      [-9.4, 2],
+    ]),
+    extra: [cw(chamfer(-14, -5.8, 13, 1.6, 0.4)), cw(chamfer(-14, 4.2, 13, 1.6, 0.4))],
+  },
+  interceptor: {
+    s: 1,
+    wings: pair([
+      [6, -1.6],
+      [-9, -11],
+      [-11.5, -11],
+      [-10.4, -1.6],
+    ]),
+    tails: [],
+    fus: cw([
+      [-12.4, -1.9],
+      [3.6, -2.5],
+      [9.6, -1.7],
+      [14.4, 0],
+      [9.6, 1.7],
+      [3.6, 2.5],
+      [-12.4, 1.9],
+    ]),
+  },
+  strikefighter: {
+    s: 1.08,
+    wings: pair([
+      [3, -2.2],
+      [-6, -13],
+      [-9.5, -13],
+      [-6.6, -2.2],
+    ]),
+    tails: pair([
+      [-9, -1.8],
+      [-14, -6],
+      [-15.4, -6],
+      [-13.4, -1.8],
+    ]),
+    fus: cw([
+      [-13.4, -2.2],
+      [3, -2.7],
+      [10, -2],
+      [15.4, 0],
+      [10, 2],
+      [3, 2.7],
+      [-13.4, 2.2],
+    ]),
+  },
+  jammer: {
+    s: 1.08,
+    wings: pair([
+      [1, -2.4],
+      [0.4, -13],
+      [-5.6, -13],
+      [-6, -2.4],
+    ]),
+    tails: pair([
+      [-10.6, -1.8],
+      [-12.6, -5.2],
+      [-14.4, -5.2],
+      [-13.6, -1.8],
+    ]),
+    fus: cw([
+      [-13.4, -2],
+      [2, -2.7],
+      [9, -2.1],
+      [14.2, 0],
+      [9, 2.1],
+      [2, 2.7],
+      [-13.4, 2],
+    ]),
+    extra: [cw(chamfer(-7.4, -14.6, 9.6, 3.2, 1.4)), cw(chamfer(-7.4, 11.4, 9.6, 3.2, 1.4))],
+  },
+  pathfinder: {
+    s: 1,
+    wings: pair([
+      [4, -1.5],
+      [-4, -18],
+      [-7, -18],
+      [-4.4, -1.5],
+    ]),
+    tails: pair([
+      [-10, -1.4],
+      [-13.4, -5],
+      [-14.8, -5],
+      [-13.2, -1.4],
+    ]),
+    fus: cw([
+      [-13.4, -1.7],
+      [4, -2.3],
+      [10, -1.6],
+      [15.4, 0],
+      [10, 1.6],
+      [4, 2.3],
+      [-13.4, 1.7],
+    ]),
+  },
+  bomber: {
+    s: 1,
+    wings: pair([
+      [4, -2.6],
+      [-6, -19],
+      [-11, -19],
+      [-5.4, -2.6],
+    ]),
+    tails: pair([
+      [-11, -1.6],
+      [-16, -7],
+      [-18.2, -7],
+      [-15.2, -1.6],
+    ]),
+    fus: cw([
+      [-17.2, -2.4],
+      [-15, -2.9],
+      [8, -3.3],
+      [13, -2.4],
+      [15.4, 0],
+      [13, 2.4],
+      [8, 3.3],
+      [-15, 2.9],
+      [-17.2, 2.4],
+    ]),
+  },
+  firebrand: {
+    s: 0.88,
+    wings: pair([
+      [4, -2.6],
+      [-6, -19],
+      [-11, -19],
+      [-5.4, -2.6],
+    ]),
+    tails: pair([
+      [-11, -1.6],
+      [-16, -7],
+      [-18.2, -7],
+      [-15.2, -1.6],
+    ]),
+    fus: cw([
+      [-17.2, -2.4],
+      [-15, -2.9],
+      [8, -3.3],
+      [13, -2.4],
+      [15.4, 0],
+      [13, 2.4],
+      [8, 3.3],
+      [-15, 2.9],
+      [-17.2, 2.4],
+    ]),
+  },
+  heavybomber: {
+    s: 1.45,
+    wings: pair([
+      [3.2, -2.8],
+      [-1.6, -20],
+      [-7.2, -20],
+      [-6.6, -2.8],
+    ]),
+    tails: pair([
+      [-13, -1.6],
+      [-16.4, -7],
+      [-18.8, -7],
+      [-17.4, -1.6],
+    ]),
+    fus: cw([
+      [-19.4, -1.8],
+      [-17, -2.6],
+      [8, -3.5],
+      [14, -2.6],
+      [16.4, 0],
+      [14, 2.6],
+      [8, 3.5],
+      [-17, 2.6],
+      [-19.4, 1.8],
+    ]),
+  },
+  shadowbomber: {
+    s: 1,
+    wings: [],
+    tails: [],
+    fus: cw([
+      [13.4, 0],
+      [-4, -22],
+      [-8, -19],
+      [-9, 0],
+      [-8, 19],
+      [-4, 22],
+    ]),
+  },
+  stratos: {
+    s: 1,
+    wings: pair([
+      [1.2, -1.2],
+      [-0.8, -22],
+      [-3.6, -22],
+      [-3.2, -1.2],
+    ]),
+    tails: [cw(chamfer(-15.2, -4, 2.2, 8, 0.5))],
+    fus: cw([
+      [-14.2, -1.2],
+      [2, -1.8],
+      [8, -1.4],
+      [12.2, 0],
+      [8, 1.4],
+      [2, 1.8],
+      [-14.2, 1.2],
+    ]),
+  },
+};
+
+/** Catalogue numbers: 8x rotorcraft and drones, 9x fixed wing. */
+const AIR_NO: Record<AirKind, string> = {
+  scoutdrone: '81',
+  strikedrone: '82',
+  kestrel: '83',
+  gunship: '84',
+  warhawk: '85',
+  carrier: '86',
+  reconplane: '90',
+  interceptor: '91',
+  strikefighter: '92',
+  jammer: '93',
+  pathfinder: '94',
+  bomber: '95',
+  firebrand: '96',
+  heavybomber: '97',
+  shadowbomber: '98',
+  stratos: '99',
+};
+
+/** Half the side of each aircraft's stamp. */
+const AIR_HALF: Record<AirKind, number> = {
+  scoutdrone: 12,
+  strikedrone: 13,
+  kestrel: 20,
+  gunship: 24,
+  warhawk: 28,
+  carrier: 22,
+  reconplane: 21,
+  interceptor: 17,
+  strikefighter: 19,
+  jammer: 19,
+  pathfinder: 21,
+  bomber: 23,
+  firebrand: 21,
+  heavybomber: 34,
+  shadowbomber: 26,
+  stratos: 26,
+};
+
+/** A wing or tail plane in the side's colour, held a shade down, lit per facing. */
+function airPlane(ctx: Ctx, a: number, pts: readonly Pt[], k: Tone, lift: number, fine: boolean): Pt[] {
+  return gfacet(ctx, pts, a, 0.75, k, lift, fine ? 0.5 : 0.7);
+}
+
+/**
+ * The wing's livery, clipped to its top plane: control surfaces a shade darker along the trailing
+ * edge (`te`, how deep), a stripe band near the tip and the tip beyond it in the side's dark.
+ */
+function wingLivery(ctx: Ctx, top: readonly Pt[], team: Team, tip: number, te: number, fine: boolean) {
+  let xmin = Infinity;
+  for (const q of top) xmin = Math.min(xmin, q[0]);
+  const side = top.reduce((s, q) => s + q[1], 0) > 0 ? 1 : -1;
+  ctx.save();
+  poly(ctx, top);
+  ctx.clip();
+  if (te > 0) {
+    // The trailing edge: every top point's x pulled toward the rear, approximated by a band
+    // following the rearmost edge.
+    const n = top.length;
+    let best = 0;
+    let bi = 0;
+    for (let i = 0; i < n; i++) {
+      const p0 = top[i];
+      const p1 = top[(i + 1) % n];
+      const len = Math.abs(p1[1] - p0[1]);
+      const mx = (p0[0] + p1[0]) / 2;
+      const score = len - mx * 0.6;
+      if (len > 1 && score > best) {
+        best = score;
+        bi = i;
+      }
+    }
+    const p0 = top[bi];
+    const p1 = top[(bi + 1) % n];
+    ctx.fillStyle = mix(team.main, team.dark, 0.38);
+    poly(ctx, [p0, p1, [p1[0] + te, p1[1]], [p0[0] + te, p0[1]]]);
+    ctx.fill();
+    if (fine) {
+      ctx.strokeStyle = 'rgba(10,12,14,0.4)';
+      ctx.lineWidth = 0.22;
+      ctx.beginPath();
+      ctx.moveTo(p0[0] + te, p0[1]);
+      ctx.lineTo(p1[0] + te, p1[1]);
+      ctx.stroke();
+    }
+  }
+  if (tip > 0) {
+    // The oar blade: the tip beyond a stripe band in the side's dark, measured from the true tip.
+    let ymax = 0;
+    for (const q of top) ymax = Math.max(ymax, Math.abs(q[1]));
+    const d = Math.max(2.2, ymax * 0.16);
+    ctx.fillStyle = team.dark;
+    if (side > 0) ctx.fillRect(xmin - 30, ymax - d, 60, 30);
+    else ctx.fillRect(xmin - 30, -ymax + d - 30, 60, 30);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(xmin - 30, side > 0 ? ymax - d - 0.8 : -ymax + d, 60, 0.8);
+  }
+  ctx.restore();
+}
+
+/**
+ * The fuselage: lifted above the wings, its two halves cut along the spine and lit apart, a stripe
+ * gunwale down both flanks and a band across it at `band` (behind the canopy).
+ */
+function fuselage(ctx: Ctx, a: number, pts: readonly Pt[], team: Team, band: number, fine: boolean, k: Tone = team, lift = 0.22) {
+  const top = gfacet(ctx, pts, a, 0.6, k, lift, fine ? 0.5 : 0.7);
+  ctx.save();
+  poly(ctx, top);
+  ctx.clip();
+  ctx.fillStyle = sun(a, 0, 1) > 0 ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.13)';
+  ctx.fillRect(-40, 0, 80, 20);
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let hw = 0;
+  for (const q of top) {
+    x0 = Math.min(x0, q[0]);
+    x1 = Math.max(x1, q[0]);
+    hw = Math.max(hw, Math.abs(q[1]));
+  }
+  if (k === team) {
+    ctx.fillStyle = team.stripe;
+    const sw = fine ? 0.4 : 0.55;
+    ctx.fillRect(x0, -hw + 0.35, band - x0, sw);
+    ctx.fillRect(x0, hw - 0.35 - sw, band - x0, sw);
+    ctx.fillRect(band - 0.2, -hw, fine ? 0.6 : 0.8, hw * 2);
+  }
+  if (fine) {
+    ctx.strokeStyle = 'rgba(10,12,14,0.3)';
+    ctx.lineWidth = 0.2;
+    ctx.beginPath();
+    for (let x = x0 + 3; x < band - 1; x += 3.2) {
+      ctx.moveTo(x, -hw);
+      ctx.lineTo(x, hw);
+    }
+    ctx.moveTo(x0, 0);
+    ctx.lineTo(x1 - 2, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+  return top;
+}
+
+/** A canopy: a teardrop of deep glass, its lit half, and the frame at close reading. */
+function canopy(ctx: Ctx, a: number, x: number, rx: number, ry: number, fine: boolean) {
+  ctx.fillStyle = LB.outline;
+  ctx.beginPath();
+  ctx.ellipse(x, 0, rx + 0.3, ry + 0.3, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = LB.glassDeep;
+  ctx.beginPath();
+  ctx.ellipse(x, 0, rx, ry, 0, 0, TAU);
+  ctx.fill();
+  const la = litAngle(a);
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = LB.glass;
+  ctx.globalAlpha = baseAlpha * 0.75;
+  ctx.beginPath();
+  ctx.ellipse(x + Math.cos(la) * rx * 0.45, Math.sin(la) * ry * 0.45, rx * 0.7, ry * 0.55, 0, 0, TAU);
+  ctx.fill();
+  ctx.globalAlpha = baseAlpha;
+  if (fine) {
+    ctx.strokeStyle = LB.ink;
+    ctx.lineWidth = 0.25;
+    ctx.beginPath();
+    ctx.moveTo(x - rx * 0.2, -ry);
+    ctx.lineTo(x - rx * 0.2, ry);
+    ctx.moveTo(x - rx, 0);
+    ctx.lineTo(x + rx, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** An engine nacelle: a gunmetal body, an ink intake ring at the front and a nozzle at the back. */
+function nacelle(ctx: Ctx, a: number, x: number, y: number, len: number, r: number, fine: boolean) {
+  gfacet(ctx, chamfer(x - len / 2, y - r, len, r * 2, r * 0.6), a, Math.min(0.5, r * 0.3), LB.gunmetal, 0.05, fine ? 0.4 : 0.55);
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x + len / 2 - 0.7, y - r * 0.7, 0.7, r * 1.4);
+  ctx.fillRect(x - len / 2, y - r * 0.55, 0.6, r * 1.1);
+  if (fine) {
+    ctx.fillStyle = LB.graphiteHi;
+    ctx.fillRect(x - len / 2 + 1, y - r * 0.15, len - 2.2, r * 0.3);
+  }
+}
+
+/** A store under a wing: a bone missile or a bomb, along +x, with a band of the side's colour. */
+function store(ctx: Ctx, team: Team, x: number, y: number, len: number, w: number, tip = GR.red) {
+  ctx.fillStyle = LB.outline;
+  ctx.fillRect(x - 0.25, y - w / 2 - 0.25, len + 0.5, w + 0.5);
+  ctx.fillStyle = LB.bone;
+  ctx.fillRect(x, y - w / 2, len, w);
+  ctx.fillStyle = team.main;
+  ctx.fillRect(x + len * 0.55, y - w / 2, len * 0.14, w);
+  ctx.fillStyle = tip;
+  ctx.fillRect(x + len - w * 0.8, y - w / 2, w * 0.8, w);
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x - 0.4, y - w * 0.9, 0.6, w * 1.8);
+}
+
+/** The badge on a wing, upright in the airframe's frame. */
+function wingBadge(ctx: Ctx, team: Team, x: number, y: number, s: number) {
+  insignia(ctx, team, x, y, s);
+}
+
+/**
+ * A rotor, live: the faint disc, the ring the oar-blade tips trace in the side's colour, two
+ * ghost sweeps behind each blade, the blades (graphite, tipped in the side's colour and the
+ * stripe), and an argizaiola rosette as the hub. Pure function of t.
+ */
+function rotor(ctx: Ctx, team: Team, x: number, y: number, r: number, n: number, spin: number) {
+  ctx.fillStyle = 'rgba(222,226,218,0.1)';
+  circle(ctx, x, y, r);
+  ctx.fill();
+  ctx.strokeStyle = team.main;
+  alpha(ctx, 0.5);
+  ctx.lineWidth = r * 0.1;
+  circle(ctx, x, y, r * 0.92);
+  ctx.stroke();
+  ctx.strokeStyle = team.stripe;
+  alpha(ctx, 0.35);
+  ctx.lineWidth = r * 0.025;
+  circle(ctx, x, y, r * 0.84);
+  ctx.stroke();
+  const blade = (ang: number, op: number, tipCol: boolean) => {
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    const w0 = r * 0.075;
+    const w1 = r * 0.055;
+    const P = (d: number, o: number): [number, number] => [x + c * d - s * o, y + s * d + c * o];
+    alpha(ctx, op);
+    ctx.fillStyle = LB.graphite;
+    ctx.beginPath();
+    ctx.moveTo(...P(r * 0.1, -w0));
+    ctx.lineTo(...P(r, -w1));
+    ctx.lineTo(...P(r, w1));
+    ctx.lineTo(...P(r * 0.1, w0));
+    ctx.closePath();
+    ctx.fill();
+    if (tipCol) {
+      ctx.fillStyle = team.main;
+      ctx.beginPath();
+      ctx.moveTo(...P(r * 0.8, -w1));
+      ctx.lineTo(...P(r, -w1));
+      ctx.lineTo(...P(r, w1));
+      ctx.lineTo(...P(r * 0.8, w1));
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = team.stripe;
+      ctx.beginPath();
+      ctx.moveTo(...P(r * 0.76, -w1));
+      ctx.lineTo(...P(r * 0.8, -w1));
+      ctx.lineTo(...P(r * 0.8, w1));
+      ctx.lineTo(...P(r * 0.76, w1));
+      ctx.closePath();
+      ctx.fill();
+    }
+  };
+  for (let k = 0; k < n; k++) {
+    const b = spin + (k * TAU) / n;
+    blade(b - 0.3, 0.14, false);
+    blade(b - 0.15, 0.26, false);
+    blade(b, 0.9, true);
+  }
+  alpha(ctx, 1);
+  rosette(ctx, spin, x, y, Math.max(1.2, r * 0.12), 6);
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = 0.35;
+  circle(ctx, x, y, Math.max(1.2, r * 0.12));
+  ctx.stroke();
+}
+
+/** A propeller seen from above, live: the faint disc across the axis and a blade foreshortened by its turn. */
+function prop(ctx: Ctx, team: Team, x: number, y: number, r: number, spin: number) {
+  ctx.fillStyle = 'rgba(222,226,218,0.18)';
+  ctx.beginPath();
+  ctx.ellipse(x, y, 0.7, r, 0, 0, TAU);
+  ctx.fill();
+  const l = r * Math.abs(Math.cos(spin));
+  ctx.fillStyle = LB.graphite;
+  ctx.fillRect(x - 0.3, y - l, 0.6, l * 2);
+  ctx.fillStyle = team.main;
+  ctx.fillRect(x - 0.3, y - l, 0.6, Math.min(l, r * 0.22));
+  ctx.fillRect(x - 0.3, y + l - Math.min(l, r * 0.22), 0.6, Math.min(l, r * 0.22));
+  disc(ctx, x, y, 0.55, LB.ink);
+}
+
+/** An afterburner, live: a hard cut flame with a hot core, flickering on t. */
+function burner(ctx: Ctx, x: number, y: number, w: number, len: number, t: number) {
+  const f = 0.85 + 0.15 * Math.sin(t * 40 + y * 3);
+  ctx.fillStyle = 'rgba(255,170,80,0.82)';
+  ctx.beginPath();
+  ctx.moveTo(x, y - w);
+  ctx.lineTo(x - len * f, y);
+  ctx.lineTo(x, y + w);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,241,184,0.9)';
+  ctx.beginPath();
+  ctx.moveTo(x, y - w * 0.5);
+  ctx.lineTo(x - len * 0.45 * f, y);
+  ctx.lineTo(x, y + w * 0.5);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** A burning airframe trails smoke, live: puffs leaving the wound and drifting back as they grow. */
+function smokeTrail(ctx: Ctx, x: number, y: number, t: number) {
+  for (let i = 0; i < 5; i++) {
+    const q = frac(t * 1.4 + i / 5);
+    alpha(ctx, (1 - q) * 0.45);
+    ctx.fillStyle = q < 0.15 ? '#ffb04a' : '#2a2724';
+    circle(ctx, x - q * 16, y + Math.sin(i * 2.1) * q * 2, 1 + q * 3);
+    ctx.fill();
+  }
+  alpha(ctx, 1);
+}
+
+/** A fuel or load gauge laid along the fuselage: a dark slot filling with green, amber when low. */
+function gauge(ctx: Ctx, x: number, y: number, w: number, h: number, v: number, vertical = false) {
+  ctx.fillStyle = LB.ink;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = v > 0.25 ? '#9fe08a' : '#ff8a5a';
+  if (vertical) ctx.fillRect(x + 0.15, y + h - (h - 0.3) * v - 0.15, w - 0.3, (h - 0.3) * v);
+  else ctx.fillRect(x + 0.15, y + 0.15, (w - 0.3) * v, h - 0.3);
+}
+
+/** The planes of a planform, in order: extra (booms, arms), wings, tails; returns each wing's top. */
+function planform(ctx: Ctx, kind: AirKind, team: Team, a: number, fine: boolean, tip: number, te: number) {
+  const P = PLANS[kind];
+  const darkTone: Tone = { main: mix(team.main, team.dark, 0.35), dark: team.dark, light: team.main };
+  for (const e of P.extra ?? []) gfacet(ctx, e, a, 0.45, darkTone, 0, fine ? 0.45 : 0.6);
+  const tops: Pt[][] = [];
+  for (const w of P.wings) {
+    const top = airPlane(ctx, a, w, team, HULL_LIFT, fine);
+    wingLivery(ctx, top, team, tip, te, fine);
+    tops.push(top);
+  }
+  for (const w of P.tails) {
+    const top = airPlane(ctx, a, w, team, HULL_LIFT, fine);
+    wingLivery(ctx, top, team, 0, te * 0.8, fine);
+  }
+  return tops;
+}
+
+/** Each aircraft's airframe (part 'body', stamped) and its moving parts (part 'live'). */
+type AirFn = (ctx: Ctx, team: Team, p: UnitPose, a: number, part: AirPart) => void;
+
+function gunshipArt(kind: 'gunship' | 'kestrel'): AirFn {
+  return (ctx, team, p, a, part) => {
+    const fine = lod(ctx) >= FINE;
+    const firing = p.firing ?? p.sinceShot < 0.15;
+    const blades = kind === 'kestrel' ? 2 : 3;
+    if (part === 'live') {
+      rotor(ctx, team, -20.2, 2.4, 2.8, 2, -p.t * 60);
+      if (firing && p.sinceShot < 0.1) for (const s of [-1, 1]) cutFlash(ctx, 4.6, s * 8.4, 3);
+      if (firing && p.sinceShot < 0.1) cutFlash(ctx, 14.5, 0, 2.6);
+      rotor(ctx, team, 0, 0, 16, blades, p.t * 38);
+      return;
+    }
+    const P = PLANS[kind];
+    const dk: Tone = { main: mix(team.main, team.dark, 0.35), dark: team.dark, light: team.main };
+    gfacet(ctx, P.extra![0], a, 0.45, dk, 0, fine ? 0.45 : 0.6);
+    airPlane(ctx, a, P.tails[0], team, HULL_LIFT, fine);
+    gfacet(ctx, P.wings[0], a, 0.5, LB.gunmetal, 0, fine ? 0.45 : 0.6);
+    const loaded = clamp01(p.cargo, 0);
+    for (const s of [-1, 1]) {
+      gfacet(ctx, chamfer(-3.6, s * 8.4 - 1.8, 8, 3.6, 1.4), a, 0.5, LB.gunmetal, 0.15, fine ? 0.4 : 0.55);
+      ctx.fillStyle = team.main;
+      ctx.fillRect(1.6, s * 8.4 - 1.8, 1, 3.6);
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(4, s * 8.4 - 1.4, 0.4, 2.8);
+      // The pods' tubes: bone noses while rockets are left, a share of seven.
+      const n = Math.round(loaded * 7);
+      for (let i = 0; i < 7; i++) {
+        const ty = s * 8.4 + (i - 3) * 0.42;
+        ctx.fillStyle = i < n ? LB.bone : LB.graphiteLo;
+        ctx.fillRect(4.1, ty - 0.17, 0.5, 0.34);
+      }
+    }
+    fuselage(ctx, a, P.fus, team, 3.4, fine);
+    canopy(ctx, a, 7.6, 3.2, 2.5, fine);
+    // Chin gun and the engine intakes either side of the rotor mast.
+    ctx.fillStyle = LB.outline;
+    ctx.fillRect(10.6, -0.85, 4.2, 1.7);
+    ctx.fillStyle = LB.graphite;
+    ctx.fillRect(10.8, -0.6, 4, 1.2);
+    for (const s of [-1, 1]) nacelle(ctx, a, -2.4, s * 2.9, 5, 1.2, fine);
+    wingBadge(ctx, team, -6.6, 0, 1.5);
+    numeral(ctx, AIR_NO[kind], -12.6, 0, 1.8, team.stripe, Math.PI / 2);
+    if (kind === 'kestrel') {
+      // The Kestrel's nose band: a broad bone bar, so the two read apart at a glance.
+      ctx.fillStyle = team.stripe;
+      ctx.fillRect(4.6, -4.4, 1.5, 8.8);
+    }
+  };
+}
+
+const warhawkArt: AirFn = (ctx, team, p, a, part) => {
+  const fine = lod(ctx) >= FINE;
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  if (part === 'live') {
+    rotor(ctx, team, -22.9, 3.6, 3.2, 3, -p.t * 60);
+    if (firing && p.sinceShot < 0.1) {
+      for (const s of [-1, 1]) cutFlash(ctx, 6, s * 8.5, 3.2);
+      cutFlash(ctx, 17.6, 0, 3);
+    }
+    rotor(ctx, team, 0, 0, 19, 4, p.t * 34);
+    return;
+  }
+  const P = PLANS.warhawk;
+  const dk: Tone = { main: mix(team.main, team.dark, 0.35), dark: team.dark, light: team.main };
+  gfacet(ctx, P.extra![0], a, 0.45, dk, 0, fine ? 0.45 : 0.6);
+  airPlane(ctx, a, P.tails[0], team, HULL_LIFT, fine);
+  wingLivery(ctx, inset(P.tails[0], 0.75), team, 6, 0, fine);
+  gfacet(ctx, P.wings[0], a, 0.5, LB.gunmetal, 0, fine ? 0.45 : 0.6);
+  const loaded = Math.round(clamp01(p.cargo, 0) * 4);
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 4; k++) {
+      const y = s * (7.2 + (k % 2) * 2.6);
+      const x = k < 2 ? -1 : -4.2;
+      if (k < loaded) store(ctx, team, x, y, 6.6, 1.3);
+      else {
+        ctx.fillStyle = LB.ink;
+        ctx.fillRect(x, y - 0.4, 6, 0.8);
+      }
+    }
+  }
+  fuselage(ctx, a, P.fus, team, 1.8, fine);
+  canopy(ctx, a, 9.4, 2.6, 2.4, fine);
+  canopy(ctx, a, 4.6, 2.6, 2.6, fine);
+  ctx.fillStyle = LB.outline;
+  ctx.fillRect(12.4, -0.95, 5.4, 1.9);
+  ctx.fillStyle = LB.graphite;
+  ctx.fillRect(12.6, -0.7, 5, 1.4);
+  for (const s of [-1, 1]) nacelle(ctx, a, -3.6, s * 3.4, 6, 1.4, fine);
+  wingBadge(ctx, team, -6.4, 0, 1.6);
+  numeral(ctx, AIR_NO.warhawk, -14.6, 0, 2.0, team.stripe, Math.PI / 2);
+};
+
+const carrierArt: AirFn = (ctx, team, p, a, part) => {
+  const fine = lod(ctx) >= FINE;
+  if (part === 'live') {
+    rotor(ctx, team, 10, 0, 13, 3, p.t * 30);
+    rotor(ctx, team, -12, 0, 13, 3, -p.t * 30);
+    return;
+  }
+  const P = PLANS.carrier;
+  gfacet(ctx, P.wings[0], a, 0.5, LB.gunmetal, 0, fine ? 0.45 : 0.6);
+  // The rear ramp: a gunmetal plate ruled in signal court lines.
+  gfacet(ctx, P.tails[0], a, 0.4, LB.gunmetal, 0.2, fine ? 0.45 : 0.6);
+  ctx.fillStyle = LB.signal;
+  for (let i = 0; i < 5; i++) ctx.fillRect(-19.2 + i * 0.5, -3.1, 0.18, 6.2);
+  fuselage(ctx, a, P.fus, team, 9.4, fine);
+  // The bay: an ink well with six places; each taken one holds a figure in the side's colour.
+  ctx.fillStyle = LB.ink;
+  rrect(ctx, -11.6, -3.1, 16, 6.2, 1.2);
+  ctx.fill();
+  const filled = Math.round(clamp01(p.cargo, 0) * 6);
+  for (let i = 0; i < 6; i++) {
+    const sx = -8.8 + (i % 3) * 4.8;
+    const sy = i < 3 ? -1.45 : 1.45;
+    if (i < filled) {
+      ctx.fillStyle = team.main;
+      rrect(ctx, sx - 1.1, sy - 1.1, 2.2, 2.2, 0.6);
+      ctx.fill();
+      disc(ctx, sx + 0.2, sy, 0.75, GR.beret.main, 0.2);
+    } else {
+      ctx.fillStyle = 'rgba(120,128,132,0.4)';
+      ctx.fillRect(sx - 0.7, sy - 0.7, 1.4, 1.4);
+    }
+  }
+  canopy(ctx, a, 12.6, 2.4, 3.4, fine);
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-16.6, s * 4.0 - 0.25, 27, 0.5);
+  }
+  wingBadge(ctx, team, 6.4, 0, 1.5);
+  numeral(ctx, AIR_NO.carrier, -14.4, 0, 2.0, team.stripe, Math.PI / 2);
+  for (const ox of [10, -12]) disc(ctx, ox, 0, 1.8, LB.graphite, 0.4);
+};
+
+function droneArt(kind: 'scoutdrone' | 'strikedrone'): AirFn {
+  return (ctx, team, p, a, part) => {
+    const fine = lod(ctx) >= FINE;
+    if (kind === 'scoutdrone') {
+      if (part === 'live') {
+        for (const [rx, ry] of [
+          [-5, -5],
+          [5, 5],
+          [-5, 5],
+          [5, -5],
+        ] as const)
+          rotor(ctx, team, rx, ry, 3.4, 2, p.t * 40 * (rx * ry > 0 ? 1 : -1) + rx);
+        return;
+      }
+      // The arms in the side's colour with the stripe inline, and a solid guard ring in the
+      // side's colour round each rotor: at battle zoom the drone is a coloured X of rings.
+      for (const [rx, ry] of [
+        [-5, -5],
+        [5, 5],
+        [-5, 5],
+        [5, -5],
+      ] as const) {
+        ctx.strokeStyle = LB.outline;
+        ctx.lineWidth = 1.5;
+        circle(ctx, rx, ry, 3.3);
+        ctx.stroke();
+        ctx.strokeStyle = team.main;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+      for (const e of PLANS.scoutdrone.extra!) gfacet(ctx, e, a, 0.3, team, 0, 0.45);
+      ctx.strokeStyle = team.stripe;
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      ctx.moveTo(-4.6, -4.6);
+      ctx.lineTo(4.6, 4.6);
+      ctx.moveTo(-4.6, 4.6);
+      ctx.lineTo(4.6, -4.6);
+      ctx.stroke();
+      for (const [rx, ry] of [
+        [-5, -5],
+        [5, 5],
+        [-5, 5],
+        [5, -5],
+      ] as const)
+        disc(ctx, rx, ry, 1.1, team.dark, 0.35);
+      fuselage(ctx, a, PLANS.scoutdrone.fus, team, 1.4, fine, team, 0.25);
+      disc(ctx, 3.3, 0, 1.3, LB.ink);
+      disc(ctx, 3.5, -0.2, 0.6, LB.glass);
+      gauge(ctx, -2.6, -0.45, 3.4, 0.9, clamp01(p.cargo, 0));
+      return;
+    }
+    if (part === 'live') {
+      prop(ctx, team, -9.2, 0, 3.6, p.t * 50);
+      return;
+    }
+    planform(ctx, 'strikedrone', team, a, fine, 0, 0.35);
+    fuselage(ctx, a, PLANS.strikedrone.fus, team, 4.6, fine);
+    // The warhead: bone, an ink fuse and a red tip.
+    ctx.fillStyle = LB.bone;
+    poly(ctx, [
+      [6.2, -1.3],
+      [9.4, 0],
+      [6.2, 1.3],
+    ]);
+    ctx.fill();
+    ctx.fillStyle = GR.red;
+    poly(ctx, [
+      [8.2, -0.5],
+      [9.6, 0],
+      [8.2, 0.5],
+    ]);
+    ctx.fill();
+  };
+}
+
+const reconArt: AirFn = (ctx, team, p, a, part) => {
+  const fine = lod(ctx) >= FINE;
+  if (part === 'live') {
+    prop(ctx, team, -10, 0, 4.6, p.t * 50);
+    // The rotodome's bar, turning whatever the heading.
+    const r = p.t * 3;
+    ctx.save();
+    ctx.translate(-0.5, 0);
+    ctx.rotate(r);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-3.8, -0.65, 7.6, 1.3);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-3.8, -0.2, 7.6, 0.4);
+    ctx.restore();
+    return;
+  }
+  const tops = planform(ctx, 'reconplane', team, a, fine, 17, 1.0);
+  for (const t of tops) void t;
+  fuselage(ctx, a, PLANS.reconplane.fus, team, 4.4, fine);
+  canopy(ctx, a, 7, 2.4, 1.6, fine);
+  wingBadge(ctx, team, -0.6, -11.5, 1.5);
+  wingBadge(ctx, team, -0.6, 11.5, 1.5);
+  // The rotodome: a bone disc on its pylon.
+  disc(ctx, -0.5, 0, 4.4, LB.outline);
+  gfacet(ctx, cw(Array.from({ length: 12 }, (_, i) => [-0.5 + Math.cos((i / 12) * TAU) * 4.1, Math.sin((i / 12) * TAU) * 4.1] as Pt)), a, 0.7, LB.enamel, 0.25, 0);
+  gauge(ctx, 0.6, -2.4, 0.9, 4.8, clamp01(p.cargo, 0), true);
+  numeral(ctx, AIR_NO.reconplane, -6.4, 0, 1.6, team.stripe, Math.PI / 2);
+};
+
+function jetArt(kind: 'interceptor' | 'strikefighter' | 'jammer' | 'pathfinder'): AirFn {
+  return (ctx, team, p, a, part) => {
+    const fine = lod(ctx) >= FINE;
+    const firing = p.firing ?? p.sinceShot < 0.15;
+    const P = PLANS[kind];
+    const tail = P.fus.reduce((m, q) => Math.min(m, q[0]), 0);
+    const twin = kind === 'strikefighter' || kind === 'pathfinder';
+    if (part === 'live') {
+      if (p.moving) {
+        if (twin) for (const s of [-1, 1]) burner(ctx, tail, s * 1.3, 0.9, 6, p.t + s);
+        else burner(ctx, tail, 0, 1.3, 7, p.t);
+      }
+      if (firing && p.sinceShot < 0.1) {
+        if (kind === 'interceptor') for (const s of [-1, 1]) cutFlash(ctx, -1, s * 6, 2.8);
+        if (kind === 'strikefighter') for (const s of [-1, 1]) cutFlash(ctx, 1.4, s * 6, 3);
+      }
+      if (kind === 'jammer' && p.moving) {
+        for (let k = 0; k < 2; k++) {
+          const q = frac(p.t * 1.3 + k * 0.5);
+          ctx.strokeStyle = `rgba(180,140,255,${0.35 * (1 - q)})`;
+          ctx.lineWidth = 1.2;
+          circle(ctx, 0, 0, 8 + q * 30);
+          ctx.stroke();
+          // The field's rhythm: court ticks on the ring.
+          ctx.strokeStyle = `rgba(220,200,255,${0.4 * (1 - q)})`;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([0.6, 5.4]);
+          circle(ctx, 0, 0, 8 + q * 30);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      return;
+    }
+    const loaded = clamp01(p.cargo, 0);
+    // Stores first, under the wings.
+    if (kind === 'interceptor') {
+      for (const s of [-1, 1])
+        for (const [k, off] of [
+          [0, 5.5],
+          [1, 8.5],
+        ] as const) {
+          if (loaded > (k === 0 ? 0 : 0.5)) store(ctx, team, -7.4 + k * 0.6, s * off, 6.4, 1.2);
+        }
+    }
+    const tops = planform(ctx, kind, team, a, fine, kind === 'interceptor' ? 0 : kind === 'jammer' ? 0 : P.wings[0].reduce((m, q) => Math.max(m, Math.abs(q[1])), 0) - 0.8, 1.0);
+    if (kind === 'interceptor') {
+      // The delta's livery: a stripe chevron following each leading edge.
+      for (const t of tops) {
+        const side = t.reduce((s, q) => s + q[1], 0) > 0 ? 1 : -1;
+        ctx.save();
+        poly(ctx, t);
+        ctx.clip();
+        ctx.strokeStyle = team.stripe;
+        ctx.lineWidth = fine ? 0.6 : 0.8;
+        ctx.beginPath();
+        ctx.moveTo(3, side * 1.6);
+        ctx.lineTo(-10, side * 10.6);
+        ctx.stroke();
+        ctx.fillStyle = team.dark;
+        ctx.beginPath();
+        ctx.moveTo(-6.4, side * 12);
+        ctx.lineTo(-12, side * 12);
+        ctx.lineTo(-12, side * 7.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    if (kind === 'strikefighter') {
+      for (const s of [-1, 1]) {
+        nacelle(ctx, a, -2, s * 6, 6, 1.3, fine);
+        const n = Math.round(loaded * 7);
+        for (let i = 0; i < 7; i++) {
+          ctx.fillStyle = i < n ? LB.bone : LB.graphiteLo;
+          ctx.fillRect(0.6, s * 6 + (i - 3) * 0.34 - 0.13, 0.4, 0.26);
+        }
+        if (loaded > 0.5) store(ctx, team, -9.4, s * 12.4, 6.4, 1.0);
+      }
+    }
+    if (kind === 'jammer') {
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = team.stripe;
+        ctx.fillRect(-6.8, s * 13 - 0.25, 8, 0.5);
+      }
+    }
+    fuselage(ctx, a, P.fus, team, kind === 'interceptor' ? 1.4 : 2.0, fine);
+    canopy(ctx, a, kind === 'interceptor' ? 5.6 : kind === 'pathfinder' ? 8 : 6.6, 3.0, 1.45, fine);
+    // The nozzle: an ink ring at the tail (two, for the twin-engined).
+    ctx.fillStyle = LB.ink;
+    if (twin) for (const s of [-1, 1]) ctx.fillRect(tail - 0.4, s * 1.3 - 0.75, 1.2, 1.5);
+    else ctx.fillRect(tail - 0.4, -1.1, 1.2, 2.2);
+    if (kind === 'interceptor') {
+      // The fin, seen from above as a dark spine.
+      gfacet(ctx, box(-12.2, -0.55, 6.6, 1.1), a, 0.3, { main: team.dark, dark: '#000000', light: team.main }, 0, 0.35);
+      wingBadge(ctx, team, -6.4, -6.4, 1.3);
+      wingBadge(ctx, team, -6.4, 6.4, 1.3);
+    } else if (kind === 'jammer') {
+      // The antenna canoe along the spine, ruled like a frontón wall, and the fuel gauge in it.
+      gfacet(ctx, chamfer(-10.4, -1.25, 15.4, 2.5, 1.0), a, 0.4, LB.enamel, 0.2, fine ? 0.4 : 0.55);
+      courtLines(ctx, -9.4, 3.6, -1.0, 0.8, 12, LB.ink);
+      gauge(ctx, -9, 0.15, 12, 0.7, loaded);
+      wingBadge(ctx, team, -2.6, 8.2, 1.4);
+      wingBadge(ctx, team, -2.6, -8.2, 1.4);
+    } else if (kind === 'pathfinder') {
+      gfacet(ctx, chamfer(-8.4, -1.05, 10.4, 2.1, 1.0), a, 0.4, LB.enamel, 0.2, fine ? 0.4 : 0.55);
+      gauge(ctx, -4.6, -12.2, 1.2, 8, loaded, true);
+      wingBadge(ctx, team, -6.2, 9.4, 1.3);
+    } else {
+      wingBadge(ctx, team, -6.4, -8.6, 1.3);
+      wingBadge(ctx, team, -6.4, 8.6, 1.3);
+    }
+    numeral(ctx, AIR_NO[kind], kind === 'jammer' ? 7.4 : -9.6, 0, 1.5, team.stripe, Math.PI / 2);
+  };
+}
+
+function bomberArt(kind: 'bomber' | 'firebrand' | 'heavybomber'): AirFn {
+  return (ctx, team, p, a, part) => {
+    const fine = lod(ctx) >= FINE;
+    const heavy = kind === 'heavybomber';
+    const engines: [number, number][] = heavy
+      ? [
+          [1.6, 6.5],
+          [0.5, 12.5],
+        ]
+      : [
+          [-0.5, 7.5],
+          [-4.5, 13],
+        ];
+    if (part === 'live') {
+      for (const s of [-1, 1])
+        for (const [ex, ey] of engines) {
+          if (heavy) prop(ctx, team, ex + 3.6, s * ey, 2.9, p.t * 44 + ey);
+          ctx.fillStyle = p.moving ? 'rgba(255,170,90,0.75)' : 'rgba(120,90,70,0.6)';
+          ctx.fillRect(ex - 3.7, s * ey - 0.6, 0.8, 1.2);
+        }
+      return;
+    }
+    const P = PLANS[kind];
+    planform(ctx, kind, team, a, fine, heavy ? 19 : 18, 1.4);
+    if (kind === 'firebrand') {
+      // The incendiaries' warning: butane-orange chevrons on each wing.
+      ctx.fillStyle = LB.butano;
+      for (const s of [-1, 1]) {
+        poly(ctx, [
+          [-3.2, s * 15.2],
+          [-1.4, s * 11.6],
+          [-3.2, s * 11.6],
+          [-5.0, s * 15.2],
+        ]);
+        ctx.fill();
+      }
+    }
+    for (const s of [-1, 1]) for (const [ex, ey] of engines) nacelle(ctx, a, ex, s * ey, 6, heavy ? 1.2 : 1.3, fine);
+    fuselage(ctx, a, P.fus, team, 6.4, fine);
+    canopy(ctx, a, heavy ? 12 : 11, 2.6, 1.8, fine);
+    if (heavy) {
+      // The tall fin, seen from above as a dark spine.
+      gfacet(ctx, box(-19.2, -0.6, 7, 1.2), a, 0.3, { main: team.dark, dark: '#000000', light: team.main }, 0, 0.35);
+    }
+    // The bomb bay and the load left in it.
+    const n = heavy ? 10 : 6;
+    const bx0 = heavy ? -10 : -7;
+    const bw = heavy ? 16 : 11;
+    ctx.fillStyle = LB.ink;
+    ctx.fillRect(bx0, -1.6, bw, 3.2);
+    const bombs = Math.round(clamp01(p.cargo, 0) * n);
+    for (let i = 0; i < bombs; i++) {
+      const bx = heavy ? bx0 + 0.5 + (i % 5) * 3.1 : bx0 + 0.6 + i * 1.75;
+      const by = heavy ? (i < 5 ? -1.3 : 0.15) : -0.9;
+      const bw2 = heavy ? 2.3 : 1.3;
+      const bh = heavy ? 1.15 : 1.8;
+      ctx.fillStyle = kind === 'firebrand' ? LB.butano : LB.bone;
+      ctx.fillRect(bx, by, bw2, bh);
+      ctx.fillStyle = team.main;
+      ctx.fillRect(bx + bw2 * 0.6, by, bw2 * 0.15, bh);
+    }
+    if (fine) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 0.2;
+      ctx.strokeRect(bx0, -1.6, bw, 3.2);
+    }
+    wingBadge(ctx, team, heavy ? -3 : -6, -15, 1.6);
+    wingBadge(ctx, team, heavy ? -3 : -6, 15, 1.6);
+    numeral(ctx, AIR_NO[kind], -13, 0, 1.9, team.stripe, Math.PI / 2);
+  };
+}
+
+/** The Shadow Bomber's planes: the flying wing cut along its ridges, each plane lit by its own lean. */
+const WING_STEALTH: Tone = { main: '#353c42', dark: '#111417', light: '#6a737b' };
+const shadowArt: AirFn = (ctx, team, p, a, part) => {
+  const fine = lod(ctx) >= FINE;
+  if (part === 'live') return;
+  const out: Pt[] = [
+    [13, 0],
+    [-4, -22],
+    [-8, -19],
+    [-5, -13],
+    [-9, -8],
+    [-6, -3],
+    [-9, 0],
+    [-6, 3],
+    [-9, 8],
+    [-5, 13],
+    [-8, 19],
+    [-4, 22],
+  ];
+  ctx.fillStyle = WING_STEALTH.main;
+  poly(ctx, out);
+  ctx.fill();
+  // Four planes meeting at the spine and the wing ridges, each toned by its lean.
+  const planes: [Pt[], number, number][] = [
+    [
+      [
+        [13, 0],
+        [-4, -22],
+        [-2, -8],
+        [2, 0],
+      ],
+      -0.5,
+      -0.6,
+    ],
+    [
+      [
+        [13, 0],
+        [2, 0],
+        [-2, 8],
+        [-4, 22],
+      ],
+      -0.5,
+      0.6,
+    ],
+    [
+      [
+        [2, 0],
+        [-2, -8],
+        [-4, -22],
+        [-8, -19],
+        [-5, -13],
+        [-9, -8],
+        [-6, -3],
+        [-9, 0],
+      ],
+      0.6,
+      -0.4,
+    ],
+    [
+      [
+        [2, 0],
+        [-9, 0],
+        [-6, 3],
+        [-9, 8],
+        [-5, 13],
+        [-8, 19],
+        [-4, 22],
+        [-2, 8],
+      ],
+      0.6,
+      0.4,
+    ],
+  ];
+  for (const [pts, nx, ny] of planes) {
+    ctx.fillStyle = planeTone(WING_STEALTH, sun(a, nx, ny) * 0.8);
+    poly(ctx, pts);
+    ctx.fill();
+  }
+  ctx.strokeStyle = LB.outline;
+  ctx.lineWidth = fine ? 0.5 : 0.7;
+  poly(ctx, out);
+  ctx.stroke();
+  // The side's colour only as pinstripes down both leading edges: the livery at its quietest.
+  ctx.strokeStyle = team.main;
+  ctx.lineWidth = fine ? 0.7 : 0.9;
+  ctx.beginPath();
+  ctx.moveTo(10.4, -0.9);
+  ctx.lineTo(-3.4, -19);
+  ctx.moveTo(10.4, 0.9);
+  ctx.lineTo(-3.4, 19);
+  ctx.stroke();
+  canopy(ctx, a, 6, 2.6, 1.3, fine);
+  ctx.fillStyle = LB.ink;
+  for (const s of [-1, 1]) {
+    poly(ctx, [
+      [3, s * 3.6],
+      [0, s * 5.8],
+      [-1.4, s * 5.2],
+      [1.6, s * 3.2],
+    ]);
+    ctx.fill();
+  }
+  numeral(ctx, AIR_NO.shadowbomber, -3.4, 0, 1.6, mix(WING_STEALTH.main, team.main, 0.55), Math.PI / 2);
+  if (fine) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 0.2;
+    ctx.beginPath();
+    ctx.moveTo(2, 0);
+    ctx.lineTo(-9, 0);
+    ctx.stroke();
+  }
+};
+
+const stratosArt: AirFn = (ctx, team, p, a, part) => {
+  const fine = lod(ctx) >= FINE;
+  if (part === 'live') {
+    const g = ctx.createLinearGradient(-6, 0, -46, 0);
+    g.addColorStop(0, 'rgba(240,244,248,0.55)');
+    g.addColorStop(1, 'rgba(240,244,248,0)');
+    ctx.fillStyle = g;
+    for (const s of [-1, 1]) ctx.fillRect(-46, s * 6 - 0.9, 40, 1.8);
+    return;
+  }
+  const k: Tone = { main: '#3e454b', dark: '#1d2226', light: '#6d767e' };
+  for (const w of PLANS.stratos.wings) {
+    const top = gfacet(ctx, w, a, 0.6, k, 0, fine ? 0.45 : 0.6);
+    const side = top.reduce((s, q) => s + q[1], 0) > 0 ? 1 : -1;
+    ctx.save();
+    poly(ctx, top);
+    ctx.clip();
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-6, side > 0 ? 18.6 : -22, 8, 3.4);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-6, side > 0 ? 18 : -18.6, 8, 0.6);
+    ctx.restore();
+  }
+  gfacet(ctx, PLANS.stratos.tails[0], a, 0.4, k, 0, fine ? 0.4 : 0.55);
+  fuselage(ctx, a, PLANS.stratos.fus, team, 2, fine, { main: '#4d555c', dark: '#22272b', light: '#80898f' }, 0.1);
+  ctx.fillStyle = team.main;
+  ctx.fillRect(1.6, -1.6, 0.8, 3.2);
+  canopy(ctx, a, 6.4, 1.8, 0.9, fine);
+};
+
+const AIR_ART: Record<AirKind, AirFn> = {
+  scoutdrone: droneArt('scoutdrone'),
+  strikedrone: droneArt('strikedrone'),
+  kestrel: gunshipArt('kestrel'),
+  gunship: gunshipArt('gunship'),
+  warhawk: warhawkArt,
+  carrier: carrierArt,
+  reconplane: reconArt,
+  interceptor: jetArt('interceptor'),
+  strikefighter: jetArt('strikefighter'),
+  jammer: jetArt('jammer'),
+  pathfinder: jetArt('pathfinder'),
+  bomber: bomberArt('bomber'),
+  firebrand: bomberArt('firebrand'),
+  heavybomber: bomberArt('heavybomber'),
+  shadowbomber: shadowArt,
+  stratos: stratosArt,
+};
+const AIR_ANGLES = 64;
+
+/**
+ * An aircraft: the airframe stamped from the cache (by kind, side, facing, damage band and load),
+ * then its moving parts live in the same quantised frame, then the live damage and, below a
+ * quarter, a smoke trail.
+ */
+function drawAircraft(ctx: Ctx, kind: AirKind, team: Team, p: UnitPose) {
+  const hp = clamp01(p.hp, 1);
+  const P = PLANS[kind];
+  const hf = Math.round(frac(p.hull / TAU) * AIR_ANGLES) % AIR_ANGLES;
+  const a = (hf / AIR_ANGLES) * TAU;
+  const hurt = hp < 0.25 ? 3 : hp < 0.5 ? 2 : hp < 0.7 ? 1 : 0;
+  const hpq = [1, 0.6, 0.4, 0.2][hurt];
+  const cargo = Math.round(clamp01(p.cargo, 0) * 12);
+  const fn = AIR_ART[kind];
+  const len = Math.min(30, P.fus.reduce((m, q) => Math.max(m, Math.abs(q[0])), 0) * 2 * P.s);
+  const wid = Math.min(11, Math.max(6, P.fus.reduce((m, q) => Math.max(m, Math.abs(q[1])), 0) * 2.6 * P.s));
+  const stratos = kind === 'stratos';
+  ctx.save();
+  if (stratos) alpha(ctx, 0.85);
+  sprite(ctx, `air${kind}${team.mark}/${hf}/${hurt}/${cargo}`, AIR_HALF[kind], g => {
+    g.rotate(a);
+    g.scale(P.s, P.s);
+    fn(g, team, { ...p, hull: a, cargo: cargo / 12, hp: hpq, sinceShot: 9, firing: false, moving: false, t: 0 }, a, 'body');
+    hullDamage(g, hpq, 0, len / P.s, wid / P.s, 'static');
+  });
+  if (stratos) alpha(ctx, 1);
+  ctx.rotate(a);
+  ctx.scale(P.s, P.s);
+  fn(ctx, team, p, a, 'live');
+  hullDamage(ctx, hp, p.t, len / P.s, wid / P.s, 'live');
+  if (hp < 0.25) smokeTrail(ctx, -len / P.s / 2 + 2, 0, p.t);
+  ctx.restore();
+  if (stratos) {
+    // The designation ring it casts below, faint and turning.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,90,70,0.28)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 6]);
+    ctx.lineDashOffset = -p.t * 12;
+    circle(ctx, 0, 0, 30);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawGunship(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'gunship', team, p);
+}
+function drawKestrel(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'kestrel', team, p);
+}
+function drawWarhawk(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'warhawk', team, p);
+}
+function drawCarrier(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'carrier', team, p);
+}
+function drawScoutDrone(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'scoutdrone', team, p);
+}
+function drawStrikeDrone(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'strikedrone', team, p);
+}
+function drawReconPlane(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'reconplane', team, p);
+}
+function drawInterceptor(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'interceptor', team, p);
+}
+function drawStrikeFighter(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'strikefighter', team, p);
+}
+function drawJammer(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'jammer', team, p);
+}
+function drawPathfinder(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'pathfinder', team, p);
+}
+function drawBomber(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'bomber', team, p);
+}
+function drawFirebrand(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'firebrand', team, p);
+}
+function drawHeavyBomber(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'heavybomber', team, p);
+}
+function drawShadowBomber(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'shadowbomber', team, p);
+}
+function drawStratos(ctx: Ctx, team: Team, p: UnitPose) {
+  drawAircraft(ctx, 'stratos', team, p);
+}
+
+/**
+ * An aircraft's shadow on the ground below it, at (x, y): the same planform the body is drawn
+ * from (PLANS), flattened and dark, its rotor discs faint. The caller draws the aircraft itself
+ * AIR_LIFT tiles higher.
+ */
+export function drawAirShadow(ctx: Ctx, kind: UnitKind, x: number, y: number, hull: number): void {
+  const P = (PLANS as Partial<Record<UnitKind, Plan>>)[kind];
+  ctx.save();
+  ctx.translate(x + 5, y + 4);
+  ctx.rotate(hull);
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  if (!P) {
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 11, 4.4, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+  ctx.scale(P.s, P.s);
+  ctx.beginPath();
+  for (const pts of [P.fus, ...P.wings, ...P.tails, ...(P.extra ?? [])]) {
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  }
+  ctx.fill('nonzero');
+  if (P.rotors) {
+    ctx.fillStyle = 'rgba(0,0,0,0.1)';
+    for (const [rx, r] of P.rotors) {
+      if (kind === 'scoutdrone') {
+        for (const [dx, dy] of [
+          [5, 5],
+          [-5, 5],
+          [5, -5],
+          [-5, -5],
+        ]) {
+          circle(ctx, dx, dy, 3.4);
+          ctx.fill();
+        }
+        break;
+      }
+      circle(ctx, rx, 0, r);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// ---- The Mobile SAM (model 37), in the Lauburu vehicle language ---------------------------------
+
+const SAM_CHASSIS: Pt[] = [
+  [-12.4, -5.4],
+  [5.4, -5.4],
+  [6.4, -4.4],
+  [6.4, 4.4],
+  [5.4, 5.4],
+  [-12.4, 5.4],
+  [-13.2, 4.4],
+  [-13.2, -4.4],
+];
+const SAM_BOX: Pt[] = chamfer(-6.2, -4.9, 13, 9.8, 1.2);
+
+/**
+ * The Mobile SAM, along +x: a six-wheeled truck (hull) whose bed is ruled in court lines with
+ * signal stabiliser jacks at its corners and a faceted cab carrying the badge, and a turning
+ * launcher box (turret) in the side's colour with four tubes, the one just fired dark.
+ */
+function drawMobileSam(ctx: Ctx, team: Team, p: UnitPose, layer: Layer = 'all') {
+  const hp = clamp01(p.hp, 1);
+  const firing = p.firing ?? p.sinceShot < 0.15;
+  const fine = lod(ctx) >= FINE;
+  if (layer !== 'turret') {
+    const a = p.hull;
+    castShadow(ctx, a, chamfer(-13.2, -7.4, 26.2, 14.8, 2));
+    ctx.save();
+    ctx.rotate(a);
+    for (const s of [-1, 1]) for (const x of [-9.4, -4.2, 7.6]) tyre(ctx, a, x, s * 6.2, 4.4, 2.6, p.t, p.moving);
+    // Stabiliser jacks at the bed's corners, signal yellow.
+    ctx.fillStyle = LB.signal;
+    for (const s of [-1, 1]) for (const x of [-12.2, 3.4]) ctx.fillRect(x, s * 6.4 - 0.6, 1.4, 1.2);
+    facet(ctx, SAM_CHASSIS, a, 1.0, team, HULL_LIFT);
+    // The bed: a dark well ruled like a frontón floor, under the launcher's ring.
+    ctx.fillStyle = mix(team.main, team.dark, 0.55);
+    ctx.fillRect(-12, -3.9, 15.6, 7.8);
+    courtLines(ctx, -11.6, 3.2, -3.6, 1.3, 12, team.stripe);
+    courtLines(ctx, -11.6, 3.2, 2.3, 1.3, 12, team.stripe);
+    gunwale(ctx, team, -12.4, 4.2, 4.85, 0);
+    cab(ctx, a, team, 5.6, 12.6, 5.0);
+    insignia(ctx, team, 7.6, 0, 1.4);
+    numeral(ctx, '37', -11.0, 0, 2.0, team.stripe, Math.PI / 2);
+    headlamp(ctx, 12.2, -3.9, p.moving, 0.9);
+    headlamp(ctx, 12.2, 3.9, p.moving, 0.9);
+    ctx.strokeStyle = 'rgba(10,12,14,0.55)';
+    ctx.lineWidth = 0.6;
+    circle(ctx, -3, 0, 4.6);
+    ctx.stroke();
+    seams(ctx, [[3.6, -5, 3.6, 5]], [-10, -4.6, -6, -4.6, -2, -4.6, 2, -4.6, -10, 4.6, -6, 4.6, -2, 4.6, 2, 4.6]);
+    hullDamage(ctx, hp, p.t, 24, 13, layer === 'all' ? 'both' : 'static');
+    ctx.restore();
+  }
+  if (layer !== 'hull') {
+    const a = p.turret;
+    ctx.save();
+    ctx.translate(-3, 0);
+    ctx.rotate(a);
+    turretShadow(ctx, a, SAM_BOX);
+    const top = facet(ctx, SAM_BOX, a, 0.9, team, TURRET_LIFT);
+    ctx.strokeStyle = team.stripe;
+    ctx.globalAlpha = baseAlpha * 0.6;
+    ctx.lineWidth = 0.4;
+    poly(ctx, inset(top, 0.5));
+    ctx.stroke();
+    ctx.globalAlpha = baseAlpha;
+    // The tube face: a gunmetal plate with four mouths, a bone nose in each loaded tube.
+    facet(ctx, box(4.8, -4.6, 2.4, 9.2), a, 0.45, LB.gunmetal);
+    for (const [i, y] of [-3.3, -1.1, 1.1, 3.3].entries()) {
+      const spent = firing && i === 0;
+      disc(ctx, 6.6, y, 0.95, LB.ink);
+      if (!spent) {
+        disc(ctx, 6.75, y, 0.62, LB.bone);
+        if (fine) disc(ctx, 7.0, y, 0.25, GR.red);
+      }
+    }
+    if (firing && p.sinceShot < 0.08) cutFlash(ctx, 7.6, -3.3, 4);
+    insignia(ctx, team, -2.6, 0, 1.5);
+    if (fine) {
+      ctx.fillStyle = LB.ink;
+      ctx.fillRect(-5.6, -4.2, 1.2, 8.4);
+      sight(ctx, 2.2, -4.4, 1.8, 1.2);
+    }
+    ctx.restore();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

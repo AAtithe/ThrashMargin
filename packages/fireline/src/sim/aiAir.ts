@@ -16,6 +16,7 @@ import {
   MAX_QUEUE,
   PACED_ORE_FLOOR,
   MODULES,
+  MODULE_SLOTS,
   UNITS,
   UPGRADES,
   UPGRADE_LINE,
@@ -46,6 +47,8 @@ import { roadSide } from './aiOpening';
 // round7:structures end.
 // Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
 import { infantryAiOn, researchList, skyhunterWanted } from './aiInfantry';
+// Round 11: Armour Command's research, loadouts and anti-air (fireline-round11-vehicles.md section 3).
+import { armedAir, armourLoadouts, armourResearch } from './aiArmour';
 
 /**
  * The computer commander's air power, anti-air and research (fireline-round4-design.md, workstream
@@ -351,7 +354,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   const ore = oreLeft(s);
   // 0. Loadouts (development lines): the difficulty's modules, as each is unlocked; none while the
   // economy is in crisis or the ore is running out (the last credits buy hulls, not modules).
-  if (lines) fitLoadouts(s, owner, t, crisis || ore < AIR_ORE_FLOOR);
+  if (lines) fitLoadouts(s, owner, t, crisis || ore < AIR_ORE_FLOOR, diff);
   // The commander spends every credit on units as it comes in. Anything here is paid for by taking
   // back units queued but not yet started, and (but for anti-air) only once the army at home is up
   // to the next wave's size and to the opponent's army, as the commander's own extras are.
@@ -368,7 +371,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
 
   // 1. Anti-air, in proportion to what the opponent flies.
   // High tiers: a Stratos cannot be fought, so it buys no anti-air.
-  const foeAirUnits = foes.filter(u => isAir(u) && !UNITS[u.kind].untouchable);
+  // Round 11 (fireline-round11-vehicles.md 3.1): with Armour Command, armed aircraft only (aiArmour.ts).
+  const foeAirUnits = armedAir(s, diff, foes.filter(u => isAir(u) && !UNITS[u.kind].untouchable));
   const foeAir = foeAirUnits.length;
   if (foeAir > 0 && !crisis) {
     // Round 10 (fireline-round10-infantry.md 3.1): with Infantry Command, against the value of what flies, not a head count.
@@ -429,7 +433,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
       const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
       // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
       const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;
-      const next = fort ?? (behind ? null : eras ? eraNext(s, owner, researchList(s, owner, diff, t.research.paced)) : nextResearch(s, owner, researchList(s, owner, diff, t.research.paced), true));
+      const next = fort ?? (behind ? null : eras ? eraNext(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))) : nextResearch(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)), true));
       const pos = next && UPGRADE_LINE[next];
       if (next && pos && pos.mark === 3) {
         const line = pos.line;
@@ -479,7 +483,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   const saving = based && (count('researchlab') < 1 || count('helipad') < 1);
   // The research next in the difficulty's order, unpaced (the paced block above has done its own).
   // Round 10: Infantry Command's research and Motorised infantry put in (aiInfantry.ts; the list unchanged without it).
-  const list = lines ? researchList(s, owner, diff, t.research.lines) : t.research.classic;
+  // Round 11: and Armour Command's marks (aiArmour.ts; the list unchanged without it).
+  const list = lines ? armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.lines)) : t.research.classic;
   const next = !paced && !saving && !p.research && count('researchlab') > 0 ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
   const researchCost = next ? researchCostOf(s, next, owner) : 0;
   // Round 9: aircraft and research take turns (an aircraft first, then an upgrade for every aircraft standing), so neither
@@ -628,7 +633,8 @@ function aircraftAndResearchBefore9(s: GameState, owner: Owner, t: AirTactics, v
   // 4. Research, in the difficulty's order, once the Helipads stand and the aircraft are on their way.
   // Skipped when paced: the paced block has already done the research.
   if (!v.paced && !saving && !p.research && count('researchlab') > 0) {
-    const list = v.lines ? researchList(s, owner, owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty, t.research.lines) : t.research.classic;
+    const rd = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
+    const list = v.lines ? armourResearch(s, owner, rd, researchList(s, owner, rd, t.research.lines)) : t.research.classic;
     const next = v.eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, v.lines);
     const pos = next && v.lines ? UPGRADE_LINE[next] : undefined;
     if (next && pos && pos.mark === 3) {
@@ -860,10 +866,12 @@ export function fund(s: GameState, owner: Owner, need: number): boolean {
 export const vehiclePrice = (s: GameState, owner: Owner, kind: UnitKind): number => unitSpec(s, owner, kind).cost + loadoutCost(loadoutOf(s, owner, kind));
 
 /** Development lines: sets each kind's loadout to the difficulty's modules already unlocked, or none. */
-function fitLoadouts(s: GameState, owner: Owner, t: AirTactics, bare: boolean): void {
+function fitLoadouts(s: GameState, owner: Owner, t: AirTactics, bare: boolean, diff: Difficulty): void {
   const ups = s.players[owner].upgrades ?? [];
-  for (const kind of Object.keys(t.loadouts) as UnitKind[]) {
-    const want = bare ? [] : (t.loadouts[kind] ?? []).filter(m => ups.includes(MODULES[m].unlock));
+  // Round 11: Armour Command's loadouts (aiArmour.ts; the difficulty's own table without it).
+  const table = armourLoadouts(s, diff, t.loadouts);
+  for (const kind of Object.keys(table) as UnitKind[]) {
+    const want = bare ? [] : (table[kind] ?? []).filter(m => ups.includes(MODULES[m].unlock)).slice(0, table === t.loadouts ? undefined : MODULE_SLOTS[kind] ?? 0);
     if (loadoutProblem(s, owner, kind, want) === null) doLoadout(s, owner, kind, want);
   }
 }

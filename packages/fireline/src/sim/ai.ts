@@ -29,7 +29,7 @@ import {
   type SupportPower,
   type UnitKind,
 } from './rules';
-import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, oreLeft, pacedResearch, powerOf, producerFor, readyStructure, techAllowed, unlocked } from './state';
+import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, openingClock, oreLeft, pacedResearch, powerOf, producerFor, readyStructure, techAllowed, unlocked } from './state';
 import { isAlly, isEnemy } from './sides';
 import { alliedPlan, chooseEnemy, enemyLists } from './aiSides';
 import type { AiMemory, AiMode, Building, GameState, Unit } from './types';
@@ -53,6 +53,8 @@ import { interceptable } from './fortification';
 import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from './aiStructures';
 // Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
 import { clearGarrisons, holdGround, infantryAiOn, infantryPick, infantryStructures, picketSpot, useRangers } from './aiInfantry';
+// Round 11: the computer and Armour Command (fireline-round11-vehicles.md section 3).
+import { armourAiOn, armourField, armourMix, armourStructures, busyLine, wantPioneer } from './aiArmour';
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
 // round7:structures end.
 // round7:adaptive begin. The adaptive commander (fireline-round7-adaptive.md): every hook returns its input unchanged when off.
@@ -71,7 +73,7 @@ import { eventsPlan } from './aiEvents';
 const THREAT_REACH = 18;
 /** Hold victory: how much nearer, in tiles, an enemy-held site counts as a wave's target. */
 const HOLD_SITE_BONUS = 12;
-import { adaptAfter, adaptGreed, adaptInterval, adaptMix, adaptSiegeHold, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn } from './aiAdapt';
+import { adaptAfter, adaptGreed, adaptInterval, adaptMix, adaptSiegeHold, adaptObserve, adaptShare, adaptStage, adaptTarget, adaptWaveSize, adaptiveOn, TIMING_JITTER } from './aiAdapt';
 // round7:adaptive end.
 
 /**
@@ -579,9 +581,12 @@ function commander(s: GameState, owner: Owner): void {
   // round6:A begin. Two armies (fireline-round6-design.md): A may change the unit choices from here
   // to "round6:A end" (and the lists in advancedUnits and nextStructure) by the side's army;
   // Meridian's choices stay exactly as they are.
+  // Round 11: whether the commander is saving with its vehicle lines resting (for a structure, research
+  // or a dear vehicle), so that the extra lines are kept busy at the end of the turn (busyLine below).
+  let rested = saving;
   if (!saving && adv) {
     const nextRaid = mem.raidIds.length > 0 ? Infinity : Math.max(mem.nextRaid, t.firstRaid);
-    advancedUnits(s, owner, t, units, foeInfantry, foeArmour, foeTurrets, raidBuggies, nextRaid);
+    rested = advancedUnits(s, owner, t, units, foeInfantry, foeArmour, foeTurrets, raidBuggies, nextRaid);
   } else if (!saving) {
     // Two, as with one Barracks; more (a line per Barracks) only from credits to spare.
     if (iq.length < 2 || (iq.length < lineCount(s, owner, 'infantry') + 1 && extraLine(s, p.credits, t.lineReserve))) {
@@ -666,6 +671,10 @@ function commander(s: GameState, owner: Owner): void {
   // Returns at once on Easy and with both toggles off.
   if (adv) structuresPlan(s, owner, diff, home, units, foes, new Set([...mem.waveIds, ...mem.raidIds]));
   // round7:structures end.
+
+  // Round 11 (aiArmour.ts): while saving, the extra vehicle lines kept busy from 1500 credits. Last, after
+  // every plan that takes back units not yet started to pay for something, so what it queues starts.
+  if (rested && adv && mode !== 'defend' && armourAiOn(s)) busyLine(s, owner, diff, kind => upkeepAllows(s, owner, kind));
 
   // Producers send new units to a staging point on the side facing the enemy.
   const stage = openGround(s, owner, toward(home, enemyHome, stageDistance(s)));
@@ -862,7 +871,15 @@ function commander(s: GameState, owner: Owner): void {
   // The adaptive commander's counter-punch and brace (aiStrength.ts, 2026-11-27).
   const adapting = adaptiveOn(s, owner);
   if (adapting) sampleFoe(s, owner, aimedAt);
-  const punch = adapting && !broke && counterPunch(s, owner, aimedAt);
+  // 2026-12-06: a hold. The commander's own clock never puts the next wave further off than its first
+  // attack (openingClock) or an interval with the adaptive jitter from now; a nextAttack beyond both was
+  // pushed there to hold the waves (the fortified road's opening, a harness holding the attacks), and the
+  // two waves that go without the clock, the counter-punch and Brutal's measured wave, keep it. Never in
+  // a mission or a planet battle (where Defend lives), which set their own clocks. Nothing changes
+  // without a hold.
+  const holding =
+    !s.mission && !s.planet && mem.nextAttack > s.tick + Math.round(d.attackInterval * (1 + TIMING_JITTER)) && mem.nextAttack > openingClock(s, owner);
+  const punch = adapting && !broke && !holding && counterPunch(s, owner, aimedAt);
   // Round 9: how long an outmatched or bracing wave may wait past due (WAVE_PATIENCE, shortened on Hard).
   const patience = t.patience === 1 ? WAVE_PATIENCE * d.attackInterval : Math.round(WAVE_PATIENCE * d.attackInterval * t.patience);
   // Brutal (round 9, 3.4): waves sized against the defender's measured strength (its army and armed
@@ -871,7 +888,7 @@ function commander(s: GameState, owner: Owner): void {
   const brutal = diff === 'brutal';
   let brutalGo = false;
   let brutalShort = false;
-  if (brutal && mem.wavePhase === 0 && !held) {
+  if (brutal && mem.wavePhase === 0 && !held && !holding) {
     const fit = recruits();
     const defence = defenceWorth(s, owner, aimedAt);
     const worth = fit.reduce((a, u) => a + UNITS[u.kind].cost, 0);
@@ -1054,6 +1071,15 @@ function commander(s: GameState, owner: Owner): void {
     const out = mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!) : [];
     if (out.length) clearGarrisons(s, owner, out, middle(out), enemy);
     useRangers(s, owner, diff, out, enemy, picket, idle.filter(u => dist(u.x, u.y, picket.x, picket.y) < 5));
+  }
+
+  // Round 11 (aiArmour.ts): with Armour Command, Repair Trucks to the hurt, Tank Destroyers in ambush,
+  // the Pioneer's mines and recovery, APCs, the Smoke screen, and on Hard the gun line and the flank.
+  if (adv && armourAiOn(s)) {
+    const taken = new Set([...waveIds, ...raidIds]);
+    const free = reserve.filter(u => !taken.has(u.id) && alive.has(u.id));
+    const out = mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!).filter(Boolean) : [];
+    armourField(s, owner, diff, units, free, out, home, enemyHome, enemy, foes);
   }
 
   if (adv) {
@@ -1492,6 +1518,8 @@ function nextStructure(
         ['techcentre', 1],
         // Round 10: the Infantry School once Field training is done (aiInfantry.ts; nothing without Infantry Command).
         ...infantryStructures(s, owner, advanced),
+        // Round 11: the Armour Works once Heavy assembly is done (aiArmour.ts; nothing without Armour Command).
+        ...armourStructures(s, owner, advanced),
         ['rocketturret', t.rocketTurrets],
         ['refinery', Math.max(d.refineries, t.lateRefineries)],
         ['strikecommand', t.strike ? 1 : 0],
@@ -1691,7 +1719,7 @@ function advancedUnits(
   foeTurrets: number,
   raidBuggies: number,
   nextRaid: number,
-): void {
+): boolean {
   const p = s.players[owner];
   const iq = p.queues.infantry;
   const vq = p.queues.vehicle;
@@ -1710,6 +1738,8 @@ function advancedUnits(
   let waiting = 0;
   let waitingFor: UnitKind | null = null;
   const soldiers = units.filter(u => UNITS[u.kind].category === 'infantry' && unitSpecOf(s, u).weapon && !UNITS[u.kind].hero).length;
+  // Round 11: one Pioneer, once Combat engineering and an Armour Works allow (aiArmour.ts; nothing without Armour Command).
+  if (armourAiOn(s)) wantPioneer(s, owner, aiDifficulty(s, owner), units, t.lineReserve);
   // One vehicle a line (a line per War Factory). A line beyond the first is filled only from credits
   // to spare (extraLine): the commander saves for structures and tier three by taking back units not
   // yet started, and with every line busy there would be none to take back.
@@ -1732,7 +1762,9 @@ function advancedUnits(
     // 2026-11-29: the late game (aiTiers.ts): the heavy vehicles join the main mix once unlocked.
     if (lateGame(s, owner)) for (const e of LATE_HEAVY) vehicles.push([e[0], e[1]]);
     // round7:adaptive begin. The weights answer what it has seen (aiAdapt.ts); unchanged when off.
-    let kind = weighted(s, owner, adaptMix(s, owner, characterMix(s, owner, vehicles), 'vehicle'), roll) ?? 'tank';
+    // Round 11: Armour Command's weights and kinds (aiArmour.ts; the same array without it).
+    const mix = armourMix(s, owner, aiDifficulty(s, owner), vehicles, armourHeavy, infantryHeavy, units);
+    let kind = weighted(s, owner, adaptMix(s, owner, characterMix(s, owner, mix), 'vehicle'), roll) ?? 'tank';
     // round7:adaptive end.
     // Keep the raiding party up to strength in time for the next raid (not while one is out).
     if (t.raidSize && raidBuggies < t.raidSize && s.tick >= nextRaid - 900 && unlocked(s, owner, 'buggy')) kind = 'buggy';
@@ -1781,6 +1813,7 @@ function advancedUnits(
     kind = kind ?? 'rifleman';
     if (upkeepAllows(s, owner, kind) && canQueue(s, owner, 'infantry', kind)) doQueue(s, owner, 'infantry', kind);
   }
+  return waiting > 0;
 }
 
 /** The free tiles beside a Repair Bay's footprint, where a vehicle is mended. */

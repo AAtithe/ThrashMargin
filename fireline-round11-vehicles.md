@@ -371,3 +371,223 @@ Watchtowers to that cap.
 Left open from section 2: bridging (as the plan says), the reverse on a fall-back (section 3.2), and a
 vast four-side save with mines through `save-size.ts` (mines, wrecks and smoke are plain lists beside
 the packed tables, so they add bytes in proportion to their count, at most 12 mines a side).
+
+### 2026-12-05: Section 3 built (the commander), stage 2
+
+`src/sim/aiArmour.ts`, behind the toggle and never on Easy (`armourAiOn` and `plays`): without the
+toggle, on Easy, in a mission and in an older save every function returns its input (the same array or
+object) or does nothing, so those battles replay as before. The four off-hash battles are unchanged.
+The hooks are one line each: `ai.ts` (the structure plan, the vehicle mix, the Pioneer, and a field
+call beside Infantry Command's) and `aiAir.ts` (the research list at its three call sites, loadouts,
+anti-air).
+
+- 3.1, Normal and harder with the toggle: anti-air answers armed aircraft only (`armedAir`; a Recon
+  Plane buys no Flak Track). An idle Repair Truck drives to the most hurt own vehicle under 80% within
+  12 tiles, each truck its own (`mendHurt`). Loadouts: the difficulty's own modules first, then Side
+  skirts and Smoke launchers on tanks, skirts on Bastions, Flame Tanks and APCs, Long barrel and skirts
+  on Tank Destroyers, fuel tanks on Buggies and Mortar Carriers; `fitLoadouts` fits the first that are
+  open, up to the kind's slots (`armourLoadouts`).
+- Research: Heavy assembly after Armour plating, Combat engineering after Heavy plating (each appended
+  if the list lacks its anchor). Hard takes Breakthrough after them, and the Bulwark character takes
+  Hull-down. Normal takes no doctrine.
+- One Armour Works once Heavy assembly is done, after the Infantry School in the plan.
+- The mix: Flame Tank at least 4, Bastion at least 2, the Buggy at half (raids still pick their own),
+  Tank Destroyers 3 against armour and 1 otherwise, Mortar Carriers 2 against infantry and 0.5
+  otherwise, and on Hard an APC while it has fewer than two. Kinds still waiting on research are passed
+  over by the commander's own draw (`weighted` reads `unlocked`).
+- One Pioneer, once Combat engineering is done and a Works stands, when the vehicle queue is empty
+  and the credits clear the line reserve. It lays mines across the main approach, 10 tiles out from
+  the yard, one tile apart, nine spots in all. With none left it restocks at the Works or a Repair Bay.
+  After that it recovers the nearest wreck within 20 tiles of home with no armed enemy beside it. An
+  armed enemy within 6 tiles sends it home.
+- Idle Tank Destroyers in the reserve go 8 tiles out on the approach, spread across it, and wait there
+  on guard. Being still, they go into ambush.
+- APCs: an empty one in the reserve takes the nearest idle Rocketeers or Riflemen within 8 tiles, up
+  to four. One with the wave sets them down once it is within 5 tiles of an enemy structure or unit.
+- The Smoke screen: on the wave (three or more), 1.5 tiles toward the defence, once the wave's middle
+  is within 8 tiles of an enemy defence.
+- Hard: the wave's Artillery, Mortar and Missile Carriers attack-move to a point 2 tiles behind its
+  body when more than 3 tiles from it (the gun line). A wave of eight or more, with three armed enemies
+  within 10 tiles, sends its three fastest vehicles (not guns, APCs or trucks) to attack-move 6 tiles
+  round the nearer side of the enemy's body (the flank). Neither reissues an order already in hand.
+
+Left out of section 3: the reverse on a fall-back (a move with the hull held). It needs a movement
+rule in `stepAlong`, beyond the commander. Section 3.2's mix change for the extra line kept busy from
+1500 credits is also left out, and so is section 4's probe (`scripts/vehicle-probe.ts`).
+
+Tests: a "commander's choices" section in `drive-armour.ts` (30 assertions, 233 in the file). It
+checks off and Easy returning their inputs, the research order for Normal, Hard and short lists, the
+Works in the plan, the mix weights and the APC cap, the loadouts, trucks to the hurt and not beyond 12
+tiles, the mine spots, the Pioneer walking, laying, moving on and running home, smoke near a defence
+and not far off, the Tank Destroyer's ambush spot, and APC boarding. The purity scan covers
+`aiArmour.ts`.
+
+Ladder (`npm run ladder:fire -- --map random --armour-command`, 150 seeds a match, Quick, standard
+size; `ai-ladder.ts` takes `--armour-command` and passes it to its workers): new Hard beats new Normal
+in 273 of 300 (91.0%, 95% interval 88-94%), both ways round, and new Normal beats new Easy in 298 of
+300 (99.3%, 98-100%). Against the commander without section 3 (`prev`, the same toggle): Normal 55.3%
+(50-61%), Hard 66.7% (61-72%). At Quick no side reached Mk II of the development lines in this card, so
+the line's marks, the Works and the Pioneer seldom come into play there. What shows at Quick is the
+mix, the loadouts, the trucks, anti-air and Hard's gun line and flank.
+
+### 2026-12-05: Section 3 finished, and section 4's probe
+
+The three items left open above: the reverse on a fall-back, the extra line kept busy, and the
+vehicle probe. All behind `setup.armourCommand`; the four off-hash battles (`armour-offhash.ts`) hash
+exactly as before (22562ff7ba4f6442, 585350e1ad2f5865, f0d38f29036310ac, 588a3d83835b0a74).
+
+The reverse (a rule of the game, not of the commander). Section 3.2 asks for "a move with the hull
+held"; the commander has no such order to give, so it is a movement rule in `stepAlong`, and it is the
+same for every side, the player's included. An armed ground vehicle hit by direct fire (`ARC_KINDS`, no
+splash; the hits that read an arc) remembers where the shot came from for `REVERSE_TICKS` 50
+(`Unit.threat`, `[x, y, until]`, set by `noteThreat` in `hurt`). On a plain move order, while it
+remembers, within `REVERSE_RANGE` 8 tiles of that point and stepping away from it within the rear arc's
+angle (cosine -0.5 or less, `backingOff`), it backs off: its hull faces against its motion, so the front
+is held toward the threat, at `REVERSE_SPEED` 0.6 of its speed (the spec gives no figure). A move across
+the line of fire, an attack-move, a vehicle beyond 8 tiles or one whose memory has lapsed drives as
+before; a lapsed memory is dropped as it is read. The commander's fall-backs (hurt units home, hurt
+vehicles to the Repair Bay, a broken wave to the staging point) are plain moves, so they reverse while
+in contact and turn and run once out of it. Saves: `migrateArmour` keeps a well-formed memory with the
+toggle and drops it otherwise. Decision: 0.6 of the speed with x0.85 in front against x1.3 behind is
+close to even on damage taken while backing out of range (0.65 x 1/0.6 = 1.09), and the gun keeps
+firing to the front; what it buys is that a vehicle under fire never shows its rear.
+
+The extra line kept busy (aiArmour.ts `busyLine`, Normal and harder). Measured first: every line is
+already filled from the difficulty's line reserve (Normal 1000, Hard 400, Brutal 200), so the extra line
+stood idle only while the commander saved, for a structure it could not yet queue, for research, or for
+a dear vehicle it had rolled. Then, from `BUSY_LINE_CREDITS` 1500, a side with two vehicle lines or more
+keeps one vehicle on the queue for each line beyond the first, one a turn: with an Armour Works standing
+the dearest Works kind it can pay for (Atomic Tank, Railgun Tank, Bastion), else a Battle Tank. The
+first line rests, so the saving still gets there. It runs at the end of the commander's turn, after
+every plan that takes back units not yet started (`fund` in aiSites, aiTiers and aiAir): called in the
+units step, a structure's saving took the tank back in the same turn, every turn.
+
+The probe: `scripts/vehicle-probe.ts` (`--pace`, `--size`, `--seeds`, `--diff`, `--jobs`, `--minutes`).
+DEFAULT_SETUP at the pace, Hard against Hard, one battle per process, stepping one tick at a time so
+that every direct-fire hit on a vehicle is measured as it lands (its arc and `armourTakenMul`), sampling
+every 5 game seconds otherwise, and the extra lines every tick (the queue empty over 12 ticks, longer
+than a Normal or Hard turn, with two lines and 1500 credits). Before (this round's section 3 as merged)
+and after, 4 seeds each:
+
+| Target (section 4) | Standard before | after | Long, large before | after |
+|---|---|---|---|---|
+| Flak Track spend, opponent under 3 armed aircraft (< 6%) | 14.6% missed | 13.6% missed | 14.7% missed | 12.4% missed |
+| Repair Trucks mending (35%+) | 11.1% missed | 22.8% missed | 6.0% missed | 8.2% missed |
+| Artillery firing (30%+) | 45.0% met | 48.8% met | 6.1% missed | 7.6% missed |
+| Artillery idle (under 25%) | 10.1% met | 1.8% met | 39.5% missed | 45.5% missed |
+| Battle Tanks with a module (60%+) | 27.8% missed | 37.5% missed | 0.0% missed | 5.9% missed |
+| Every Armour Command kind built (Long) | | | APC 23, Mortar 19; no Tank Destroyer, Pioneer or Works: missed | APC 30, Mortar 24; no Tank Destroyer, Pioneer or Works: missed |
+| Mean facing multiplier (0.97 to 1.05) | 1.012 met | 1.000 met | 0.940 missed | 0.917 missed |
+| Rear share of hits on vehicles on a move order | 56.1% (of 41) | 8.8% (of 57) | 45.9% (of 233) | 12.2% (of 377) |
+| Extra lines: queue empty over a turn, 2+ lines and 1500+ | 73.0% | 0.0% | 29.3% | 17.8% |
+
+Battles are short: 15.5 and 15.0 minutes at Standard, 16.4 and 18.2 at Long on a large map, side 1
+(the computer seat, with its income bonus) winning 7 of 8 after and all 8 before, so little of the
+line's Mk II and none of the tier five comes into play, and four seeds a card are noise for everything
+but the clear shifts (the reverse and the lines). What the figures say beyond this round's items:
+
+- The reverse works as meant: hits on vehicles falling back moved from the rear to the front (rear
+  56% to 9%, 46% to 12%). It is also why the mean multiplier fell at Long: the facing rule now protects
+  more, and the probe counts haulers (heavy vehicles on a harvest order, 29% to 44% of all rear hits),
+  so the mean sits under the 0.97 floor there. The spec's band assumed no reverse.
+- Flak Tracks are still 12% to 15% of vehicle spend against a sky with no armed aircraft: `armedAir`
+  does not reach every path that buys them (the probe counts each Flak Track built; Long still built
+  99 to 218). Left open; the place to look is the anti-air plan's callers in aiAir.ts and the
+  adaptive and character mixes.
+- Trucks mend 8% to 23% of the time, modules reach under 40% of tanks (Long: the paced research lands
+  plating late), artillery idles at Long, and at Long no side finished Combat engineering in time for
+  a Tank Destroyer, a Pioneer and a Works together. Each is a measured miss for a later pass.
+
+Tests: a "reverse and the extra lines" section in `drive-armour.ts` (25 assertions, 258 in the file):
+the memory set by a real hit and never without the toggle; backing off at 0.6 of the speed with the
+front held, measured against the same move off; the arc a shot from the threat then strikes (front, not
+rear); sideways, attack-move, lapsed and out-of-reach cases; splash, flame, unarmed vehicles and
+soldiers leaving no memory; saves keeping it, junk and toggle-off dropping it; `busyLine` off, on Easy,
+below 1500, with one line, with fuel short, a tank for the extra line and no second, a Works kind with
+the Works.
+
+Ladder (`npm run ladder:fire -- --map random --armour-command`, 150 seeds a match, Quick, standard size,
+the four matches the targets need, each both ways round): Hard beats Normal in 274 of 300 (91.3%, 95%
+interval 88-95%; before these changes 91.0%) and Normal beats Easy in 298 of 300 (99.3%, 98-100%;
+before 99.3%). Three Hard against Normal battles ran to the cap. As at section 3's ladder, no side
+reached Mk II at Quick. `campaign:fire` passes (7,713 assertions) and `npm run check` passes.
+
+How to play's Armour Command section says that a vehicle ordered straight back from a shooter that has
+just hit it reverses, at 60% of its speed, in place of "one fleeing shows its back".
+
+### 2026-12-06: the late game's heavy vehicles behind Armour Command's gates
+
+`check:deep` failed in `drive-hightiers.ts`, "the late game in a held battle" (a held Normal mirror on
+DEFAULT_SETUP, random map, Long pace, seed hold-a, run to minute 35): side 0 fielded no heavy vehicle.
+It passed before this round. The cause is section 2.2's gates meeting the late-game commander
+(aiTiers.ts `lateGame`, `LATE_HEAVY`). With the toggle the Rail Tank needs Heavy plating, the Rotary
+Cannon Autoloaders and the Atomic Tank Combat engineering, and the Rail and Atomic Tanks come only out
+of an Armour Works (Heavy assembly). The late game lifted the "match the opponent first" gates and put
+the three kinds in the mix, but never told research about them, and the difficulty's order reaches
+those marks last. Instrumented minute by minute: side 0 (the Bulwark list) was outmatched from minute
+13 to 21, so paced research stood still (the older rule, lifted at tier four's time); from minute 21 it
+researched Engines, Entrenching, Assault, Field repair and the Logistics line, and at minute 35 still
+had none of Calibration, Autoloaders, Armour plating or Heavy assembly. Its Prototype Works (minute 24)
+and Battlefield Command (minute 28) stood; the picker skipped every heavy kind as locked. Off, the same
+side had Rotary Cannons at minute 22, since nothing but the structures gated them.
+
+Fix (aiArmour.ts `lateGates`, the last step of `armourResearch`): in the late game, until one LATE_HEAVY
+kind is open by research, the missing research of the kind that costs least to open goes to the front
+of the list, its line's Mk I first (in this battle Calibration and Autoloaders, for the Rotary Cannon).
+Once one is open the list is the difficulty's own again. Nothing changes without the toggle, before
+tier four's time, without high tiers, or on Easy (`armourResearch` returns the list as given): the four
+off-hash battles hash exactly as before (22562ff7ba4f6442, 585350e1ad2f5865, f0d38f29036310ac,
+588a3d83835b0a74). The held battle now has side 0's Rotary Cannon on the line by minute 30.
+
+The test is unchanged. `drive-hightiers.ts` passes on its own, every deep section included (139
+assertions). The ladder named in the brief (`--map random --armour-command`) runs without high tiers,
+so `lateGame` is never true there and the change cannot show in it.
+With high tiers on as well (`-- --map random --armour-command --high-tiers`, 150 seeds, Quick, one way
+round) the results are identical before and after the fix: Hard beats Normal 128 to 20 (2 unfinished)
+and Normal beats Easy 150 to 0, battle for battle, since Quick battles end at 17 to 19 minutes, before
+tier four's time. `npm run check` and `campaign:fire` (7,713 assertions) pass.
+
+### 2026-12-06: a hold holds Brutal's measured wave and the counter-punch
+
+`check:deep` failed in `drive-brutal.ts`, "the air plan with Air Command" (a Brutal mirror on
+DEFAULT_SETUP, random map, large, standard pace, seed b-air-2, both sides' `nextAttack` and `nextRaid`
+held to tick 12000): the battle ended at minute 12.0 with no Air strike called. Before a6db607 (the
+reverse and `busyLine`) it lasted 17.1 minutes and called one.
+
+The attacks were never held, before a6db607 or after. Instrumented wave by wave, every wave in the
+battle was Brutal's measured wave (`brutalGo`, round 9 section 3.4: a reserve worth 1.4 times the
+defence goes "clock or no clock"), which reads `nextAttack` not at all. At 7506de4 side 1 sent its first
+at tick 2036 (minute 3.4) and kept it fed, and side 0 sent its at tick 7643 (minute 12.7) and won at 17.1,
+after the Air strike had charged. At a450051 side 1's went at the same tick, side 0's at tick 5329
+(minute 8.9), and side 0 won at 12.0. a6db607 only moved the moment side 0's reserve reached 1.4 times
+the defence: with either half of it alone the battle ended at 12.5 (the reverse only) or 14.1 (the busy
+lines only). With `brutalGo` held, the adaptive commander's counter-punch (aiStrength.ts `counterPunch`,
+also clock-free) went instead at tick 7987. The same two paths step past the skirmish's other hold, the
+fortified road opening (aiOpening.ts, ladder only), whose `holdUntil` holds the waves through
+`nextAttack` ("keeps its army at home until holdUntil"); Defend does the same in missions and planet
+battles, which this change leaves alone.
+
+Fix (ai.ts `holding`, state.ts `openingClock`): the commander's own clock never puts the next wave
+further off than its first attack, or than an interval with the adaptive jitter from now
+(`adaptInterval` varies it by at most TIMING_JITTER). A `nextAttack` beyond both was pushed there to hold
+the waves, and while it stands neither the counter-punch nor Brutal's measured wave goes; once the hold
+is within that reach they go as before (here from tick 10200). Never in a mission or a planet battle,
+which set their own clocks. The fortified road's hold now holds its counter-punch too (it is used only by
+`ladder:fire -- --opening-card`, not rerun). `openingClock` is the first attack as `createInitialState` sets it (the
+difficulty at the pace and rank, scaled on a larger map, on the character's clock), and
+`createInitialState` now reads it, so the two cannot drift. Nothing changes without a hold: the four
+off-hash battles hash as before (22562ff7ba4f6442, 585350e1ad2f5865, f0d38f29036310ac, 588a3d83835b0a74),
+and sixteen battles with Armour Command on, run to their end or minute 25 (Brutal against Hard both ways, a large Brutal
+mirror, Normal against Easy, Easy against Hard at Long pace, the legacy setup, a Grand War at Brutal, no
+setup) hash identically before and after. Since no ladder battle holds its attacks, the ladder cannot
+show the change and was not rerun.
+
+The test is unchanged. It now lasts 23.1 minutes, both sides build Radar Stations and SAM Sites, and
+the Air strike is called 4 times. New section "Brutal: a hold holds" in `drive-brutal.ts` (3 assertions,
+about 15 seconds): `openingClock` equals every commander's first attack across 68 setups and
+difficulties, and a Brutal mirror whose waves go by minute 6.7 sends none with `nextAttack` held to 15.
+`drive-brutal.ts` passes whole, deep sections included (90 assertions; Brutal beats Hard in all eight
+battles, at the same minutes as before), as do `drive-armour.ts` (258) and `drive-hightiers.ts` with its
+deep sections (139). `npm run check` passes (the Thrash Margin client's typecheck skipped in this
+environment, which lacks its `d3-delaunay` package; nothing here touches it), `campaign:fire` included
+(7,713 assertions).

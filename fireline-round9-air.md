@@ -419,7 +419,8 @@ harder (three Helipads, gun strikes every 120 ticks, bomb strikes every 500). Be
 Brutal's alone:
 
 - Waves sized against the defender: the price of the target team's army and its armed structures. A
-  reserve worth 1.4 times that goes at once, clock or no clock (from half way to the first attack); one
+  reserve worth 1.4 times that goes at once, clock or no clock (from half way to the first attack; but
+  never through a hold, a next attack pushed past the commander's own clock: 2026-12-06, ai.ts `holding`); one
   worth under 0.9 of it waits, within its patience, for more.
 - Focus fire: each wave member fires on the weakest enemy unit already in its reach (least health for
   the damage its weapon does to it), so damage kills rather than spreads; never a chase.
@@ -474,3 +475,16 @@ because its pre-round 6 view of a setup kept the new key; both builders fixed it
 merge took the other one's. And a battle with battlefield events on can carry a negative events seed, which
 `migrateEvents` refuses, so such a save loads with its events gone; it is outside Brutal and every
 difficulty shares it, so it is left for its own change (the Brutal save test turns events off).
+
+### 2026-12-05: the deep tier after round 9
+
+The nightly deep run's 12 failing battles in `drive-size` (the pinned battles before round 6 that carry a
+setup) were traced to the setup's `airCommand: false` key and nothing else: it is the only place the key
+appears in a battle's state, and with it left out of the hash all 30 battles (both seeds) equal the pinned
+values, on the tree right after Air Command merged (7e240c1) and on the current tip alike. Air Command off
+plays those battles byte for byte as before round 9; the hash strip in 86f3a20 covers it, with
+`infantryCommand`. On the merged tree (2e1f37c), `npm run check:deep` passes: every other game's suite
+clean, Fireline's full drive with no failure (run in two pieces, because another job stopped the first
+run during Grand War G1; the second piece, from Grand War G1 to the end, 332,792 assertions, 0 failed),
+the campaign 7,713 assertions and War for the Planet 33,564, both 0 failed. No further round 9 failure
+was found, so no sim change was needed.

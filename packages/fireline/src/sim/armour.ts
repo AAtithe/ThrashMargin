@@ -45,6 +45,8 @@ import {
   MINE_RESTOCK_RANGE,
   MINE_SEEN_PIONEER,
   MINE_TRIGGER,
+  REVERSE_RANGE,
+  REVERSE_TICKS,
   SKIRTS_TAKEN,
   SMOKE_SEEN,
   STEALTH_REVEAL_TICKS,
@@ -120,6 +122,37 @@ export function armourTakenMul(s: GameState, u: Unit, p: Projectile): number {
     if (from && isVehicle(from)) m *= BREAKTHROUGH_DAMAGE;
   }
   return m;
+}
+
+// ---- The reverse ---------------------------------------------------------------------------------
+
+/**
+ * After a hit (tick.ts hurt): an armed ground vehicle struck by direct fire remembers where it came
+ * from for REVERSE_TICKS. Splash, indirect fire, flame and mines leave no memory, as they read no arc.
+ */
+export function noteThreat(s: GameState, u: Unit, p: Projectile): void {
+  if (p.splash > 0 || !ARC_KINDS.includes(p.weapon) || !isVehicle(u) || !UNITS[u.kind].weapon || !armourCommandOn(s)) return;
+  u.threat = [p.fromX, p.fromY, s.tick + REVERSE_TICKS];
+}
+
+/**
+ * The reverse (tick.ts stepAlong, a step of (dx, dy), d long): true when this vehicle, on a move order,
+ * steps away from a threat it remembers (within the rear arc's angle of straight away) and is within
+ * REVERSE_RANGE of it. It then backs off with its front held to the threat, at REVERSE_SPEED. A lapsed
+ * memory is dropped here. Only units carrying `threat` come here, and only Armour Command sets it.
+ */
+export function backingOff(s: GameState, u: Unit, dx: number, dy: number, d: number): boolean {
+  const t = u.threat!;
+  if (t[2] <= s.tick) {
+    delete u.threat;
+    return false;
+  }
+  if (u.order.type !== 'move' || d < 0.0001) return false;
+  const tx = t[0] - u.x;
+  const ty = t[1] - u.y;
+  const td = Math.sqrt(tx * tx + ty * ty);
+  if (td < 0.0001 || td > REVERSE_RANGE) return false;
+  return (dx * tx + dy * ty) / (d * td) <= ARC_REAR_COS;
 }
 
 const TURN_COS = Math.cos(HULL_TURN);
@@ -433,6 +466,13 @@ export function migrateArmour(s: GameState, newKinds: readonly string[]): void {
       const v = u.settled as unknown;
       if (on && finite(v) && v >= 0) u.settled = Math.min(VEHICLE_STILL_MAX, Math.round(v));
       else delete u.settled;
+    }
+    // A vehicle's memory of its last direct-fire hit: [x, y, until], lapsing within REVERSE_TICKS.
+    if (u.threat !== undefined) {
+      const t = u.threat as unknown;
+      if (on && spec.category === 'vehicle' && spec.weapon && Array.isArray(t) && t.length === 3 && t.every(finite) && t[2] > s.tick && t[2] <= s.tick + REVERSE_TICKS)
+        u.threat = [t[0], t[1], t[2]];
+      else delete u.threat;
     }
     // Side skirts only with the toggle (MODULES.skirts is unlocked only by its line).
     if (!on && u.modules && u.modules.includes('skirts')) {

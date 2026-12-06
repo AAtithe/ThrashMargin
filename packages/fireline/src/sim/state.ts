@@ -412,6 +412,20 @@ function startCredits(credits: number, owner: Owner, teams: number[]): number {
   return mine === 1 && most > 1 ? Math.round(credits * LONE_SIDE_CREDITS) : credits;
 }
 
+/**
+ * The tick of a skirmish commander's first attack as the battle sets it up (createInitialState, the one
+ * place it is read from there): the difficulty's, at the game size's pace and the rank's timing; on a
+ * larger map later (aiScale.ts scaledFor); with characters on the side's character's clock (read from
+ * the seed text, so nothing is stored). The commander reads it to tell its own clock from a hold (ai.ts).
+ */
+export function openingClock(s: GameState, owner: Owner): number {
+  const setup = s.setup;
+  if (!setup) return DIFFICULTIES[s.difficulty].firstAttack;
+  const d = rankTiming(difficultyForPace(s.difficulty, setup.pace), setup.rank ?? null);
+  if (setup.characters) return characterSpec(s, owner, scaledFor(s, d)).firstAttack;
+  return (setup.size ?? 'standard') !== 'standard' ? scaledFor(s, d).firstAttack : d.firstAttack;
+}
+
 /** A computer commander's starting memory. The one place it is built, for skirmish and missions alike. */
 export function newAiMemory(firstAttack: number): AiMemory {
   return { nextAttack: firstAttack, wave: 0, hurtTick: -9999, hurtX: 0, hurtY: 0, waveIds: [], wavePhase: 0, waveTick: 0, waveSize: 0, raidIds: [], raidTarget: 0, nextRaid: 0 };
@@ -498,19 +512,11 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     startIndustry(s);
     // Advanced production (2026-11-22): every side's opening food and munitions.
     startProduction(s);
-    // Round 5: on a larger map the computer's first attack comes later (aiScale.ts).
-    if (size !== 'standard') {
-      const first = scaledFor(s, d).firstAttack;
-      for (const mem of s.ai) mem.nextAttack = first;
-    }
-    // Commander characters (2026-11-28, characters.ts): each computer side's first attack on its
-    // character's clock. Read from the seed text, so nothing is stored; without characters, unchanged.
-    if (setup.characters) {
-      const scaled = scaledFor(s, d);
-      s.ai.forEach((mem, o) => {
-        mem.nextAttack = characterSpec(s, o as Owner, scaled).firstAttack;
-      });
-    }
+    // The first attack on the commander's own clock (openingClock: later on a larger map, on its
+    // character's clock with characters).
+    s.ai.forEach((mem, o) => {
+      mem.nextAttack = openingClock(s, o as Owner);
+    });
   }
 
   for (const owner of sidesOf(s)) {

@@ -85,9 +85,9 @@ import { airCommandStep, jamMulAt } from './aircommand';
 // Infantry Command (round 10): cover, digging in, suppression, braced teams and the Marksman's camouflage.
 import { bracing, countStill, infantryCommandOn, infantryStep, infantryTakenMul, suppressHit, suppressed } from './infantry';
 // Armour Command (round 11): facing armour, the hull's turn, the fixed gun, mines, wrecks, the Works and smoke.
-import { armourCommandOn, armourStep, armourTakenMul, breakthroughSpeed, countVehicleStill, gunOnTarget, isVehicle, noteWreck, turnHull, veiled, type ArmourHooks } from './armour';
+import { armourCommandOn, armourStep, armourTakenMul, backingOff, breakthroughSpeed, countVehicleStill, gunOnTarget, isVehicle, noteThreat, noteWreck, turnHull, veiled, type ArmourHooks } from './armour';
 import { bailOut } from './transport';
-import { HEAVY_WORKS_KINDS, MINE_DAMAGE } from './rules';
+import { HEAVY_WORKS_KINDS, MINE_DAMAGE, REVERSE_SPEED } from './rules';
 import {
   antiAirTakenMulOf,
   buildRateOf,
@@ -733,6 +733,13 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
   const dx = tx - u.x;
   const dy = ty - u.y;
   const d = Math.sqrt(dx * dx + dy * dy);
+  // Armour Command (round 11): a vehicle falling back under fire reverses, front to the threat, slower
+  // (armour.ts backingOff; only Armour Command sets u.threat).
+  let reversing = false;
+  if (u.threat !== undefined && s.setup?.armourCommand) {
+    reversing = backingOff(s, u, dx, dy, d);
+    if (reversing) sp *= REVERSE_SPEED;
+  }
   let nx: number;
   let ny: number;
   let arrived = false;
@@ -784,8 +791,8 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
   // High tiers: a Mechanised Infantry carrier on the move has its squad aboard.
   if (u.settled !== undefined) u.settled = 0;
   if (d > 0.0001) {
-    u.fx = dx / d;
-    u.fy = dy / d;
+    u.fx = reversing ? -dx / d : dx / d;
+    u.fy = reversing ? -dy / d : dy / d;
   }
   if (arrived && popOnArrive) u.path.shift();
   return arrived;
@@ -1056,6 +1063,7 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
     if (s.setup?.armourCommand) {
       const arc = armourTakenMul(s, t.unit, p);
       if (arc !== 1) raw *= arc;
+      noteThreat(s, t.unit, p);
     }
   }
   // Countermeasures (research): anti-air does less to the side's aircraft.

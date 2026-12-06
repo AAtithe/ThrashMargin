@@ -3147,6 +3147,14 @@ export const ARC_REAR = 1.3;
 /** The arcs' edges: the cosine between hull and shooter at or above which a hit is frontal, at or below which it is from the rear. */
 export const ARC_FRONT_COS = 0.5;
 export const ARC_REAR_COS = -0.5;
+/**
+ * The reverse (section 3): a ground vehicle hit by direct fire holds the shooter's place for
+ * REVERSE_TICKS; on a move order heading away from it (within the rear arc's angle) and within
+ * REVERSE_RANGE of it, the vehicle backs off with its front to the threat at REVERSE_SPEED of its speed.
+ */
+export const REVERSE_TICKS = 50;
+export const REVERSE_RANGE = 8;
+export const REVERSE_SPEED = 0.6;
 /** Radians a vehicle with a target and no move order turns its hull toward it each tick. */
 export const HULL_TURN = 0.1;
 /** Hull-down: a vehicle still this many ticks takes HULLDOWN_TAKEN in its front arc, and sees HULLDOWN_SIGHT further. */

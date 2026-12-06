@@ -29,7 +29,7 @@ import {
   type Owner,
   type SkirmishSetup,
 } from '../src/sim/rules';
-import { addBuilding, brutalCredits, brutalSide, computerIncome, createInitialState, difficultyLabel, migrateState, normaliseSetup, rankBuildRate, sideIncome } from '../src/sim/state';
+import { addBuilding, brutalCredits, brutalSide, computerIncome, createInitialState, difficultyLabel, migrateState, normaliseSetup, openingClock, rankBuildRate, sideIncome } from '../src/sim/state';
 import { buildingCentre } from '../src/sim/grid';
 import type { GameState, MissionContext } from '../src/sim/types';
 
@@ -203,6 +203,46 @@ function setupsAndSaves(ok: Ok): void {
   ok(JSON.stringify(x) === JSON.stringify(y), 'a Brutal battle replays byte-identically');
 }
 
+/**
+ * A hold holds (2026-12-06): openingClock is the first attack every setup starts its commanders on, and
+ * a nextAttack pushed past the commander's own clock keeps Brutal's measured wave (and the counter-punch)
+ * at home, as it keeps every other wave; without the hold the same battle's waves go early.
+ */
+function holdKept(ok: Ok): void {
+  const setups: [string, Partial<SkirmishSetup> | undefined][] = [
+    ['no setup', undefined],
+    ['default', { ...DEFAULT_SETUP, map: 'random' }],
+    ['large, long', { ...DEFAULT_SETUP, map: 'random', size: 'large', pace: 'long' }],
+    ['huge, no characters', { ...DEFAULT_SETUP, map: 'random', size: 'huge', characters: false }],
+    ['ranked', { ...DEFAULT_SETUP, map: 'random', rank: 7 }],
+    ['four sides', { ...DEFAULT_SETUP, map: 'random', sides: 4 }],
+    ['grand', GRAND_PRESETS.frontier],
+  ];
+  let same = 0;
+  let total = 0;
+  for (const [, setup] of setups)
+    for (const d of Object.keys(DIFFICULTIES) as Difficulty[]) {
+      const s = createInitialState('hold-' + d, 'hold', { seed: 'hold-' + d, difficulty: d, createdAt: 0, setup });
+      s.ai.forEach((m, o) => {
+        total++;
+        if (m.nextAttack === openingClock(s, o as Owner)) same++;
+      });
+    }
+  ok(same === total, `openingClock is every commander's first attack in every setup (${same} of ${total})`);
+  const waves = (hold: boolean): number[] => {
+    let s = battle('b-hold', 'brutal', 'brutal');
+    while (s.winner === null && s.tick < 4000) {
+      if (hold) for (const m of s.ai) m.nextAttack = Math.max(m.nextAttack, 9000);
+      s = processAction(s, { type: 'tick', n: 25 });
+    }
+    return s.ai.map(m => m.wave);
+  };
+  const free = waves(false);
+  const held = waves(true);
+  ok(free.some(w => w > 0), `without a hold a Brutal mirror's waves go by minute 6.7 (${free.join(', ')})`);
+  ok(held.every(w => w === 0), `with nextAttack held to minute 15 no Brutal wave goes by minute 6.7 (${held.join(', ')})`);
+}
+
 /** Never a campaign level, never a mission's commander, never War for the Planet's. */
 function notCampaign(ok: Ok): void {
   ok(!(CAMPAIGN_LEVELS as string[]).includes('brutal') && !isCampaignLevel('brutal') && !('brutal' in CAMPAIGN_LEVEL), 'Brutal is not a campaign level');
@@ -285,6 +325,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Brutal: the base known', baseKnown],
   ['Brutal: setups, saves and replay', setupsAndSaves],
   ['Brutal: not in the campaign', notCampaign],
+  ['Brutal: a hold holds', holdKept],
   ['Brutal: whole battles against Hard', battles],
   ['Brutal: the air plan with Air Command', airPlay],
 ];

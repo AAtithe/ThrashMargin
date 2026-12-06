@@ -34,7 +34,7 @@ import {
   TOWN_INCOME,
   TREATY_MINUTES,
 } from '../sim/rules';
-import { AMBUSH_RANGE, ARC_FRONT, ARC_REAR, WRECK_MIN_COST } from '../sim/rules';
+import { AMBUSH_RANGE, ARC_FRONT, ARC_REAR, REVERSE_SPEED, WRECK_MIN_COST } from '../sim/rules';
 import { BREACH_RADIUS, DESIGNATE_RADIUS, DISMOUNT_TICKS, MELTDOWN_RADIUS, TIER3_HIGH_AI_TICKS, TIER4_AI_TICKS, TIER5_AI_TICKS } from '../sim/rules';
 import {
   AIR_LOAD_FUEL,
@@ -1070,7 +1070,9 @@ function SitesPanel() {
           With <strong>Armour Command</strong> on (the customise step; advanced tech with development lines, on for a new skirmish),
           vehicles have <strong>facing armour</strong>: bullets, shells, rockets and rail into the front do{' '}
           {Math.round((1 - ARC_FRONT) * 100)}% less, into the rear {Math.round((ARC_REAR - 1) * 100)}% more. A vehicle in a fight turns
-          its hull to face it; one fleeing shows its back. Splash and indirect fire ignore the arcs.
+          its hull to face it. One ordered straight back from a shooter that has just hit it reverses, front to the threat, at{' '}
+          {Math.round(REVERSE_SPEED * 100)}% of its speed; an order any other way, or once out of the fight, turns it round as before.
+          Splash and indirect fire ignore the arcs.
         </li>
         <li>
           The Research tab gains an Armour Command line. <strong>Heavy assembly</strong> opens the{' '}
