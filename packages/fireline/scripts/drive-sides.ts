@@ -182,7 +182,9 @@ function commanderTests(ok: Ok): void {
     ok(f !== null && neighbours[o].includes(f), `four sides: side ${o} first aims at a neighbour (${f})`);
     ok(s.ai[o].focus === f && s.ai[o].focusUntil === s.tick + FOCUS_TICKS, `four sides: side ${o} remembers its choice for ${FOCUS_TICKS} ticks`);
   }
-  ok(new Set(first).size === 4, `four sides: on a symmetric map no side is everyone's first choice (${first.join(', ')})`);
+  // Since PLAYER_PULL (2026-12-06) the player may be two computers' first choice, never all three's.
+  const onPlayer = first.slice(1).filter(f => f === 0).length;
+  ok(new Set(first).size >= 3 && onPlayer >= 1 && onPlayer < 3, `four sides: on a symmetric map no side is everyone's first choice, and the player is some computer's (${first.join(', ')})`);
   // Sticky while the focus stands, even when another enemy looks better.
   const sticky = copy(s);
   sticky.units = sticky.units.filter(u => u.owner !== first[0] && u.owner !== 0);
@@ -205,6 +207,35 @@ function commanderTests(ok: Ok): void {
   const none = copy(alone);
   none.buildings = none.buildings.filter(b => b.owner === 0);
   ok(chooseEnemy(none, 0) === null, 'no enemy standing: null');
+
+  // 2026-12-06: the player is the computers' main opponent (PLAYER_PULL), without every computer
+  // piling onto one side (CROWD). On the three-sided maps the two computers sit as near each other
+  // as the player, and before PLAYER_PULL they aimed at each other from the first wave.
+  for (const map of ['plains', 'canyon', 'lakes'] as const) {
+    const three = newBattle(`ai-player-${map}`, 3, 'ffa', map, 'standard', false);
+    ok(chooseEnemy(three, 1) === 0, `three sides, ${map}: the first computer to choose aims at the player`);
+    const four = newBattle(`ai-player4-${map}`, 4, 'ffa', map, 'standard', false);
+    const picks = ([1, 2, 3] as Owner[]).map(o => chooseEnemy(four, o));
+    ok(picks.includes(0) && !picks.every(f => f === 0), `four sides, ${map}: some computers aim at the player, not all (${picks.join(', ')})`);
+  }
+  // Crowding: with the other computer already on the player and the pull cancelled out by distance,
+  // the second computer goes for the side nobody is aiming at.
+  const crowd = newBattle('ai-crowd', 3, 'ffa', 'plains', 'standard', false);
+  crowd.ai[1].focus = 0;
+  crowd.ai[1].focusUntil = crowd.tick + FOCUS_TICKS;
+  const alone2 = copy(crowd);
+  delete alone2.ai[1].focus;
+  const freeChoice = chooseEnemy(alone2, 2);
+  const crowdedChoice = chooseEnemy(crowd, 2);
+  ok(freeChoice === 0 && crowdedChoice === 1, `three sides: a computer aims at the player alone (${freeChoice}), at the other computer when that one is already on the player (${crowdedChoice})`);
+  // The autopilot in side 0's seat chooses as it always did: no pull, no crowding.
+  const auto = newBattle('ai-auto', 3, 'ffa', 'plains', 'standard', false);
+  auto.ai[1].focus = 2;
+  auto.ai[2].focus = 1;
+  const autoA = chooseEnemy(copy(auto), 0);
+  delete auto.ai[1].focus;
+  delete auto.ai[2].focus;
+  ok(chooseEnemy(auto, 0) === autoA, "side 0's own choice ignores what the computers aim at");
 
   // Teams: never an ally; an ally's focus is preferred.
   const t = newBattle('ai-teams', 4, 'teams', 'plains', 'standard', false);
