@@ -429,3 +429,88 @@ in 273 of 300 (91.0%, 95% interval 88-94%), both ways round, and new Normal beat
 (50-61%), Hard 66.7% (61-72%). At Quick no side reached Mk II of the development lines in this card, so
 the line's marks, the Works and the Pioneer seldom come into play there. What shows at Quick is the
 mix, the loadouts, the trucks, anti-air and Hard's gun line and flank.
+
+### 2026-12-05: Section 3 finished, and section 4's probe
+
+The three items left open above: the reverse on a fall-back, the extra line kept busy, and the
+vehicle probe. All behind `setup.armourCommand`; the four off-hash battles (`armour-offhash.ts`) hash
+exactly as before (22562ff7ba4f6442, 585350e1ad2f5865, f0d38f29036310ac, 588a3d83835b0a74).
+
+The reverse (a rule of the game, not of the commander). Section 3.2 asks for "a move with the hull
+held"; the commander has no such order to give, so it is a movement rule in `stepAlong`, and it is the
+same for every side, the player's included. An armed ground vehicle hit by direct fire (`ARC_KINDS`, no
+splash; the hits that read an arc) remembers where the shot came from for `REVERSE_TICKS` 50
+(`Unit.threat`, `[x, y, until]`, set by `noteThreat` in `hurt`). On a plain move order, while it
+remembers, within `REVERSE_RANGE` 8 tiles of that point and stepping away from it within the rear arc's
+angle (cosine -0.5 or less, `backingOff`), it backs off: its hull faces against its motion, so the front
+is held toward the threat, at `REVERSE_SPEED` 0.6 of its speed (the spec gives no figure). A move across
+the line of fire, an attack-move, a vehicle beyond 8 tiles or one whose memory has lapsed drives as
+before; a lapsed memory is dropped as it is read. The commander's fall-backs (hurt units home, hurt
+vehicles to the Repair Bay, a broken wave to the staging point) are plain moves, so they reverse while
+in contact and turn and run once out of it. Saves: `migrateArmour` keeps a well-formed memory with the
+toggle and drops it otherwise. Decision: 0.6 of the speed with x0.85 in front against x1.3 behind is
+close to even on damage taken while backing out of range (0.65 x 1/0.6 = 1.09), and the gun keeps
+firing to the front; what it buys is that a vehicle under fire never shows its rear.
+
+The extra line kept busy (aiArmour.ts `busyLine`, Normal and harder). Measured first: every line is
+already filled from the difficulty's line reserve (Normal 1000, Hard 400, Brutal 200), so the extra line
+stood idle only while the commander saved, for a structure it could not yet queue, for research, or for
+a dear vehicle it had rolled. Then, from `BUSY_LINE_CREDITS` 1500, a side with two vehicle lines or more
+keeps one vehicle on the queue for each line beyond the first, one a turn: with an Armour Works standing
+the dearest Works kind it can pay for (Atomic Tank, Railgun Tank, Bastion), else a Battle Tank. The
+first line rests, so the saving still gets there. It runs at the end of the commander's turn, after
+every plan that takes back units not yet started (`fund` in aiSites, aiTiers and aiAir): called in the
+units step, a structure's saving took the tank back in the same turn, every turn.
+
+The probe: `scripts/vehicle-probe.ts` (`--pace`, `--size`, `--seeds`, `--diff`, `--jobs`, `--minutes`).
+DEFAULT_SETUP at the pace, Hard against Hard, one battle per process, stepping one tick at a time so
+that every direct-fire hit on a vehicle is measured as it lands (its arc and `armourTakenMul`), sampling
+every 5 game seconds otherwise, and the extra lines every tick (the queue empty over 12 ticks, longer
+than a Normal or Hard turn, with two lines and 1500 credits). Before (this round's section 3 as merged)
+and after, 4 seeds each:
+
+| Target (section 4) | Standard before | after | Long, large before | after |
+|---|---|---|---|---|
+| Flak Track spend, opponent under 3 armed aircraft (< 6%) | 14.6% missed | 13.6% missed | 14.7% missed | 12.4% missed |
+| Repair Trucks mending (35%+) | 11.1% missed | 22.8% missed | 6.0% missed | 8.2% missed |
+| Artillery firing (30%+) | 45.0% met | 48.8% met | 6.1% missed | 7.6% missed |
+| Artillery idle (under 25%) | 10.1% met | 1.8% met | 39.5% missed | 45.5% missed |
+| Battle Tanks with a module (60%+) | 27.8% missed | 37.5% missed | 0.0% missed | 5.9% missed |
+| Every Armour Command kind built (Long) | | | APC 23, Mortar 19; no Tank Destroyer, Pioneer or Works: missed | APC 30, Mortar 24; no Tank Destroyer, Pioneer or Works: missed |
+| Mean facing multiplier (0.97 to 1.05) | 1.012 met | 1.000 met | 0.940 missed | 0.917 missed |
+| Rear share of hits on vehicles on a move order | 56.1% (of 41) | 8.8% (of 57) | 45.9% (of 233) | 12.2% (of 377) |
+| Extra lines: queue empty over a turn, 2+ lines and 1500+ | 73.0% | 0.0% | 29.3% | 17.8% |
+
+Battles are short: 15.5 and 15.0 minutes at Standard, 16.4 and 18.2 at Long on a large map, side 1
+(the computer seat, with its income bonus) winning 7 of 8 after and all 8 before, so little of the
+line's Mk II and none of the tier five comes into play, and four seeds a card are noise for everything
+but the clear shifts (the reverse and the lines). What the figures say beyond this round's items:
+
+- The reverse works as meant: hits on vehicles falling back moved from the rear to the front (rear
+  56% to 9%, 46% to 12%). It is also why the mean multiplier fell at Long: the facing rule now protects
+  more, and the probe counts haulers (heavy vehicles on a harvest order, 29% to 44% of all rear hits),
+  so the mean sits under the 0.97 floor there. The spec's band assumed no reverse.
+- Flak Tracks are still 12% to 15% of vehicle spend against a sky with no armed aircraft: `armedAir`
+  does not reach every path that buys them (the probe counts each Flak Track built; Long still built
+  99 to 218). Left open; the place to look is the anti-air plan's callers in aiAir.ts and the
+  adaptive and character mixes.
+- Trucks mend 8% to 23% of the time, modules reach under 40% of tanks (Long: the paced research lands
+  plating late), artillery idles at Long, and at Long no side finished Combat engineering in time for
+  a Tank Destroyer, a Pioneer and a Works together. Each is a measured miss for a later pass.
+
+Tests: a "reverse and the extra lines" section in `drive-armour.ts` (25 assertions, 258 in the file):
+the memory set by a real hit and never without the toggle; backing off at 0.6 of the speed with the
+front held, measured against the same move off; the arc a shot from the threat then strikes (front, not
+rear); sideways, attack-move, lapsed and out-of-reach cases; splash, flame, unarmed vehicles and
+soldiers leaving no memory; saves keeping it, junk and toggle-off dropping it; `busyLine` off, on Easy,
+below 1500, with one line, with fuel short, a tank for the extra line and no second, a Works kind with
+the Works.
+
+Ladder (`npm run ladder:fire -- --map random --armour-command`, 150 seeds a match, Quick, standard size,
+the four matches the targets need, each both ways round): Hard beats Normal in 274 of 300 (91.3%, 95%
+interval 88-95%; before these changes 91.0%) and Normal beats Easy in 298 of 300 (99.3%, 98-100%;
+before 99.3%). Three Hard against Normal battles ran to the cap. As at section 3's ladder, no side
+reached Mk II at Quick. `campaign:fire` passes (7,713 assertions) and `npm run check` passes.
+
+How to play's Armour Command section says that a vehicle ordered straight back from a shooter that has
+just hit it reverses, at 60% of its speed, in place of "one fleeing shows its back".
