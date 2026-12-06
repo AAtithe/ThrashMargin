@@ -76,6 +76,23 @@ export function lateGame(s: GameState, owner: Owner): boolean {
   return diff !== 'easy' && s.tick >= TIER4_AI_TICKS;
 }
 
+/**
+ * Round 10 and 11 follow-up (2026-12-06): the tier structure the late game wants next and cannot yet
+ * pay for, or null. queueStructure queues only what the side can pay for whole, and the saving in ai.ts
+ * began only once a structure was queued, so the 4,000-credit Battlefield Command could wait for good
+ * while every credit went on units (drive-hightiers, the held battle: three sides in twelve never built
+ * it). ai.ts saves for it, with Infantry or Armour Command only.
+ */
+export function lateWant(s: GameState, owner: Owner): BuildingKind | null {
+  if (!lateGame(s, owner)) return null;
+  const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
+  if (!TIER_TACTICS[diff].tier4) return null;
+  const order: BuildingKind[] = ['researchlab', 'techcentre', 'protoworks', 'strikecommand', 'helipad', 'battlecommand'];
+  const next = order.find(k => countBuildings(s, owner, k) < 1);
+  if (!next || (next === 'battlecommand' && researchShort(s, owner, next) > 0) || !unlocked(s, owner, next)) return null;
+  return s.players[owner].credits < buildingSpec(s, owner, next).cost ? next : null;
+}
+
 /** The structures the late game pays for before more line units (ai.ts, `saving`). */
 export const LATE_TECH: BuildingKind[] = ['researchlab', 'techcentre', 'protoworks', 'strikecommand', 'helipad', 'battlecommand', 'uplink', 'reactor'];
 
