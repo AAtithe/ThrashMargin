@@ -38,7 +38,7 @@ import { doBoard, doUnload, unloadProblem } from './transport';
 import { MODULES, UNITS, hardPlay, type BuildingKind, type Difficulty, type ModuleId, type Owner, type UnitKind, type UpgradeId } from './rules';
 import { isAlly } from './sides';
 import { unitSpecOf } from './specs';
-import { countBuildings } from './state';
+import { countBuildings, lineCount } from './state';
 import type { Building, GameState, Unit } from './types';
 
 type Pt = { x: number; y: number };
@@ -202,6 +202,35 @@ export function wantPioneer(s: GameState, owner: Owner, diff: Difficulty, units:
   if (p.queues.vehicle.length > 0 || p.credits < UNITS.pioneer.cost + reserve || !canQueue(s, owner, 'vehicle', 'pioneer')) return false;
   doQueue(s, owner, 'vehicle', 'pioneer');
   return true;
+}
+
+/** Credits from which the extra vehicle lines are kept busy while the commander saves (section 3.2). */
+export const BUSY_LINE_CREDITS = 1500;
+/** The Works kinds the extra line takes at an idle Armour Works, dearest first. */
+const WORKS_PICKS: UnitKind[] = ['atomictank', 'railtank', 'bastion'];
+
+/**
+ * The extra lines kept busy (Normal and harder, with the toggle; section 3.2). Every line is filled
+ * from the difficulty's line reserve already, except while the commander saves: for a structure or
+ * research (the unit purchases wait) or for a dear vehicle it has rolled (ai.ts advancedUnits,
+ * `waiting`). Then, from BUSY_LINE_CREDITS, a side with a second vehicle line (a second War Factory or
+ * the Armour Works) keeps one vehicle on the queue for each line beyond the first, one a turn: with
+ * an Armour Works standing the dearest Works kind it can pay for (only the Works builds those, and
+ * faster), otherwise a Battle Tank. The first line rests, so the saving still gets there. True when it
+ * queued one. Nothing without the toggle or on Easy.
+ */
+export function busyLine(s: GameState, owner: Owner, diff: Difficulty, upkeepOk: (kind: UnitKind) => boolean): boolean {
+  if (!armourAiOn(s) || !plays(diff)) return false;
+  const p = s.players[owner];
+  if (p.credits < BUSY_LINE_CREDITS || p.queues.vehicle.length >= lineCount(s, owner, 'vehicle') - 1) return false;
+  const works = countBuildings(s, owner, 'armourworks') > 0;
+  const picks: UnitKind[] = works ? [...WORKS_PICKS, 'tank'] : ['tank'];
+  for (const kind of picks) {
+    if (!upkeepOk(kind) || !canQueue(s, owner, 'vehicle', kind)) continue;
+    doQueue(s, owner, 'vehicle', kind);
+    return true;
+  }
+  return false;
 }
 
 // ---- In the field -------------------------------------------------------------------------------

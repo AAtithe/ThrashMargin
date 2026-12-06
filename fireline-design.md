@@ -4082,3 +4082,14 @@ Mortar Carriers against infantry, post Tank Destroyers in ambush, lay mines with
 on Hard, and smoke a wave nearing a defence. Hard also keeps a gun line and flanks. All of it is in
 `src/sim/aiArmour.ts`, behind the toggle and never on Easy. Hard beats Normal 91.0% and Normal beats
 Easy 99.3% with it on; the build log of `fireline-round11-vehicles.md` has the rest.
+
+### 2026-12-05: Armour Command, the reverse and the extra lines (round 11, section 3 finished)
+
+With Armour Command on, an armed vehicle hit by direct fire that is then moved straight away from the
+shooter (within 8 tiles, for 5 seconds after the hit) reverses: it backs off at 0.6 of its speed with its
+front held to the threat instead of turning its rear to it (`backingOff`, `src/sim/armour.ts`, read by
+`stepAlong`). It is a rule of the game, so the player's vehicles do it too. Normal and harder keep their
+extra vehicle lines (a second War Factory, the Armour Works) busy from 1500 credits while saving
+(`busyLine`, `src/sim/aiArmour.ts`). `scripts/vehicle-probe.ts` measures section 4's targets for the
+commander's vehicles; its figures, the misses still open and the ladder are in the build log of
+`fireline-round11-vehicles.md`. With the toggle off battles replay exactly as before.
