@@ -44,8 +44,24 @@ const catOf = (k: string): string | undefined => (R.UNITS as Record<string, R.Un
 const newKindBattles: Acc = {};
 const entrenchAt: (number | null)[] = [];
 const lines: string[] = [];
+const fieldAt: (number | null)[] = [];
+// `--dump file` writes the raw tallies; `--merge a.json,b.json` adds runs together and prints them (no battles).
+const DUMP = arg('--dump', '');
+const MERGE = arg('--merge', '');
+let seedsRun = SEEDS;
+if (MERGE) {
+  seedsRun = 0;
+  for (const f of MERGE.split(',')) {
+    const d = JSON.parse(require('fs').readFileSync(f, 'utf8'));
+    for (const [o, k] of [[built, 'built'], [lost, 'lost'], [kills, 'kills'], [valueBuilt, 'valueBuilt'], [sample, 'sample'], [newKindBattles, 'newKindBattles']] as [Acc, string][])
+      for (const [kk, v] of Object.entries(d[k] as Acc)) add(o, kk, v);
+    entrenchAt.push(...d.entrenchAt);
+    fieldAt.push(...(d.fieldAt ?? []));
+    seedsRun += d.seeds;
+  }
+}
 
-for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
+for (let seed = FIRST; !MERGE && seed < FIRST + SEEDS; seed++) {
   const name = `inf-${seed}`;
   let setup: Partial<R.SkirmishSetup> = R.applyPace({ ...R.DEFAULT_SETUP }, PACE);
   if (SIZE) setup = { ...setup, size: SIZE as R.SkirmishSetup['size'] };
@@ -57,6 +73,7 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
   const seen = new Map<number, { kind: string; kills: number; owner: number }>();
   const kindsHere = new Set<string>();
   const ent: (number | null)[] = [null, null];
+  const fld: (number | null)[] = [null, null];
   let tS = 0;
   const t0 = Date.now();
   while (s.winner === null && s.tick < MINUTES * 600) {
@@ -86,6 +103,7 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
         seen.delete(id);
       }
     for (const o of [0, 1]) if (ent[o] === null && s.players[o].upgrades?.includes('entrenching')) ent[o] = s.tick;
+    for (const o of [0, 1]) if (fld[o] === null && s.players[o].upgrades?.includes('fieldtraining')) fld[o] = s.tick;
     if (s.tick < tS) continue;
     tS = s.tick + 300;
     for (const o of [0, 1]) {
@@ -117,16 +135,18 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
   for (const [, r] of seen) add(kills, r.kind, r.kills);
   for (const k of kindsHere) add(newKindBattles, k);
   entrenchAt.push(...ent);
+  fieldAt.push(...fld);
   lines.push(
     `seed ${seed}: ${s.winner === null ? 'unfinished' : `side ${s.winner} won`} at ${(s.tick / 600).toFixed(1)} min (${((Date.now() - t0) / 1000).toFixed(0)}s); entrenching ${ent.map(t => (t === null ? '-' : (t / 600).toFixed(1))).join('/')}; new kinds ${[...kindsHere].join(',') || 'none'}`,
   );
   console.log(lines[lines.length - 1]);
 }
 
+if (DUMP) require('fs').writeFileSync(DUMP, JSON.stringify({ built, lost, kills, valueBuilt, sample, newKindBattles, entrenchAt, fieldAt, seeds: SEEDS }));
 for (const [k, v] of Object.entries(kills)) add(killsBy, catOf(k) ?? '?', v);
 const pct = (a: number, b: number): string => `${((100 * a) / Math.max(1, b)).toFixed(0)}%`;
 const totKills = Object.values(kills).reduce((a, b) => a + b, 0);
-console.log(`\n== ${PACE}${SIZE ? ` ${SIZE}` : ''}${FACT ? ` ${FACT}` : ''} ${DIFF} v ${DIFF}, ${SEEDS} seeds, Infantry Command ${OFF ? 'off' : 'on'} (both sides pooled) ==`);
+console.log(`\n== ${PACE}${SIZE ? ` ${SIZE}` : ''}${FACT ? ` ${FACT}` : ''} ${DIFF} v ${DIFF}, ${seedsRun} seeds, Infantry Command ${OFF ? 'off' : 'on'} (both sides pooled) ==`);
 const tb = Object.values(valueBuilt).reduce((a, b) => a + b, 0);
 console.log(`infantry share of units built by value ${pct(valueBuilt.infantry ?? 0, tb)}`);
 const tv = ['infantry', 'vehicle', 'air'].reduce((a, c) => a + (sample[`val_${c}`] ?? 0), 0);
@@ -140,9 +160,11 @@ const vc = (sample.veh_wave ?? 0) + (sample.veh_home ?? 0) + (sample.veh_field ?
 console.log(`vehicles: in a wave ${pct(sample.veh_wave ?? 0, vc)}, near home ${pct(sample.veh_home ?? 0, vc)}, elsewhere ${pct(sample.veh_field ?? 0, vc)}`);
 console.log(`infantry in Bunkers (avg per side) ${((sample.garrisoned ?? 0) / Math.max(1, sample.n)).toFixed(2)}`);
 console.log(`Skyhunters built ${built.skyhunter ?? 0} against enemy aircraft built ${(built.air_of_0 ?? 0) + (built.air_of_1 ?? 0)} (side 0 ${built.sky_of_0 ?? 0} v ${built.air_of_1 ?? 0}, side 1 ${built.sky_of_1 ?? 0} v ${built.air_of_0 ?? 0})`);
-console.log(`new kinds built in how many of ${SEEDS} battles: ${NEW_KINDS.map(k => `${k} ${newKindBattles[k] ?? 0}`).join(', ')}`);
+console.log(`new kinds built in how many of ${seedsRun} battles: ${NEW_KINDS.map(k => `${k} ${newKindBattles[k] ?? 0}`).join(', ')}`);
 const ents = entrenchAt.filter((t): t is number => t !== null);
 console.log(`Entrenching tools: ${ents.length} of ${entrenchAt.length} sides, ${ents.length ? `median minute ${(ents.sort((a, b) => a - b)[Math.floor(ents.length / 2)] / 600).toFixed(1)}` : 'never'}`);
+const flds = fieldAt.filter((t): t is number => t !== null);
+console.log(`Field training: ${flds.length} of ${fieldAt.length} sides, ${flds.length ? `median minute ${(flds.sort((a, b) => a - b)[Math.floor(flds.length / 2)] / 600).toFixed(1)}` : 'never'}`);
 console.log('kind | built | lost | kills | kills each | kill share');
 const kinds = new Set([...Object.keys(built).filter(k => !k.includes('_of_')), ...Object.keys(kills)]);
 for (const k of [...kinds].sort((a, b) => (built[b] ?? 0) - (built[a] ?? 0)))

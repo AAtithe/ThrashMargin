@@ -468,9 +468,11 @@ export function migrateArmour(s: GameState, newKinds: readonly string[]): void {
       else delete u.settled;
     }
     // A vehicle's memory of its last direct-fire hit: [x, y, until], lapsing within REVERSE_TICKS.
+    // A lapsed memory is kept: the battle drops it at the vehicle's next step (backingOff), and a unit
+    // standing still carries it until then, so dropping it here made a save differ from its battle.
     if (u.threat !== undefined) {
       const t = u.threat as unknown;
-      if (on && spec.category === 'vehicle' && spec.weapon && Array.isArray(t) && t.length === 3 && t.every(finite) && t[2] > s.tick && t[2] <= s.tick + REVERSE_TICKS)
+      if (on && spec.category === 'vehicle' && spec.weapon && Array.isArray(t) && t.length === 3 && t.every(finite) && t[2] <= s.tick + REVERSE_TICKS)
         u.threat = [t[0], t[1], t[2]];
       else delete u.threat;
     }

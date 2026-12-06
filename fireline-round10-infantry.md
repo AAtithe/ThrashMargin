@@ -465,3 +465,124 @@ tick; the only difference is the setup's new `infantryCommand: false` (and, at t
 about. Both are now on that list, and all 15 battles of that section match their pinned hashes again.
 Everything else in `check:deep` passed: Fireline's full suite 479,439 assertions with those 12 the only
 failures, in 101 minutes on shared cores.
+
+
+### 2026-12-06: Section 4's missed targets (the commander, second pass)
+
+Two targets were open after section 3: infantry kills per 1000 credits, and infantry near home and in no
+wave on Long under 30%. Everything below is in `aiInfantry.ts` with small hooks in `ai.ts` (the wave's
+recruits, the holding-ground call, the Medics' waiting place, the infantry queue), reads `infantryAiOn`
+first and, apart from the two Skyhunters at home (every difficulty, section 3.1), skips Easy. No unit,
+weapon or rule changed, and the probe's measures are unchanged (it gained a Field training line and
+`--dump`/`--merge`, so a long run can be split over cores and added together).
+
+What the probe showed first (at the merge of PR 84):
+
+- Long: weapon teams rode with the waves and were almost never in reach of anything. Sampled every 30
+  game seconds, AT Teams in a wave were out of range of every enemy 98% of the time; 140 were built in
+  eight battles for 25 kills (0.33 kills per 1000 credits, against the Rocketeer's 2.4).
+- Near home is nearly all the pause between waves (34 of 39 points), at the staging point (14 tiles out
+  on a large map) and round the yard, with the Medics (6 points) waiting at the staging point.
+- Quick: most Riflemen counted are structure crews (`spawnSurvivors`: free, but counted at 100 each by
+  the probe); the commander itself trains few. Skyhunters were 8% of infantry spending (192 built for 9
+  kills in 48 battles).
+- Kills are close to zero-sum: a build that bought 100,000 credits more infantry over 48 Quick battles
+  took the same number of kills (2,212 against 2,180), so its figure fell.
+- Noise: four seeds (section 3's figures) cannot see these effects. Two runs of one build at 16 and 24
+  Quick seeds read 2.35 and 2.71, and 8 Long seeds moved between 1.23 and 1.36 for builds that differ
+  only at Quick. The table below uses 48 Quick seeds and 8 Long large seeds.
+
+Changes kept (decisions mine where the plan said nothing):
+
+- **The picket's keepers.** The six longest-serving Machine Gun Teams, AT Teams and Marksmen within the
+  reserve's reach (`PICKET_HOLD`) hold the picket, dug in on the approach, and no wave recruits them; they
+  walk there whatever the wave is doing. Any beyond six ride with the waves as before. Not the Mortar
+  Team: it outranges turrets and goes with the wave against defences (capped too, it was built in one Long
+  battle of eight).
+- **Composition.** Once six of those stand or are queued, a role's share of them goes to the stand-in
+  (Rocketeer for the AT Team, Grenadier for the others). The Marksman's stand-in before the School is the
+  Grenadier, not the Rifleman. The role tables themselves are section 3.2's.
+- **Holding ground, at a paced size.** Idle soldiers near the yard (within 22 tiles and away from the
+  picket), not only those at the staging point, go forward, and the home guard is 2 instead of 4 once two
+  of the side's own defences stand. At Quick neither applies: the picket on a standard map is barely past
+  the yard, so it moved nobody out of "near home" and only thinned the base's defence.
+- **Medics** wait at the picket, not the staging point, once infantry holds it.
+- **Skyhunters.** The two longest-serving stay at home and the rest ride with the waves, as section 3.1
+  asked; nothing kept any at home before.
+- **No soldier who cannot reach the fight, at Quick and standard.** No new infantry while 8 armed soldiers
+  or more stand outside every wave and raid (`INFANTRY_BRAKE`). At Long it cost the infantry its kills
+  (1.36 to 1.01 per 1000 credits, near home up to 33%), so it is off at paced sizes, where the soldiers at
+  home join a later wave.
+
+Tried and dropped: fewer Medics (one per 10 soldiers, at most 2). It halved Medic spending and lowered the
+figure it was meant to raise, 2.48 to 2.30 over 48 Quick battles: soldiers healed live to take more kills.
+
+Measured on the combined code (this branch merged with PR 86's vehicle work), Hard against Hard, Infantry
+Command on (`ai-probe.ts --infantry`; Quick 48 seeds, Long large 8 seeds). Before is origin/main at PR 86.
+
+| | Quick, before / after | Long, large, before / after |
+|---|---|---|
+| Kills per 1000 credits, infantry / vehicles | 2.61 / 3.38, then 2.48 / 3.22 | 1.23 / 1.48, then 1.15 / 1.75 |
+| Infantry share of kills | 37%, then 36% | 17%, then 14% |
+| Infantry near home and in no wave | 47%, then 50% | 43%, then 28% |
+| Skyhunters built / enemy aircraft built | 222 / 101, then 209 / 107 | 100 / 80, then 87 / 66 |
+| New kinds built, battles of 8 (Long): Marksman, MG, Mortar, AT, Shock | | 6, 7, 1, 4, 0, then 7, 7, 2, 0, 1 |
+| Entrenching tools (Long) | | 5 of 16 sides, median minute 18.4, then 4 of 16, 18.9 |
+
+(The Quick "after" column is the build measured just before the Medic cap came out, with every other
+change in place; removing the cap does not touch anything else at Quick.)
+
+Against section 4:
+
+- **Infantry near home and in no wave on Long: met**, 43% to 28%.
+- **Infantry kills per 1000 credits: missed.** Quick 2.61 to 2.48 and Long 1.23 to 1.15, both a little
+  lower and both inside the noise of their seed sets; not raised. Against the figures this pass was set
+  (2.20 and 1.17 at four seeds, the pre-round 2.46 and 1.27) Quick reads higher and Long lower, but those
+  were narrow runs on older code. Section 4's own bars (3.0 and 1.2) stay out of reach at Quick, where
+  Hard-against-Hard battles end between minute 10 and 21, before the line's research (Field training in
+  about a quarter of sides, Entrenching tools none). What would move it is not in the commander's
+  infantry: the kills go to whoever's tanks reach the fight first, and the side buying fewer soldiers
+  gives up the healing and the numbers that win those fights.
+- Vehicles' figure: within 15% at Quick (-5%), and up 18% on Long.
+- Every new kind in half the Long battles: missed for the Mortar Team (2), AT Team (0) and Shock Trooper
+  (1); before this pass, on the same code, the Mortar Team (1) and Shock Trooper (0) already missed. The
+  AT Team now loses its place to the Machine Gun Teams and Marksmen that fill the six keepers first.
+- Entrenching tools by minute 20 on Long: met where researched (median 18.9), but in 4 of 16 sides, as
+  before (5 of 16).
+
+Ladder (`ladder:fire --map random --infantry-command`, 150 seeds per match, the final build on the
+combined code):
+
+| Seat 0 against seat 1 | Section 3 | Now |
+|---|---|---|
+| Hard against Normal | 126-24 | 118-32 |
+| Normal against Hard | 1-149 | 2-148 |
+| Normal against Easy | 150-0 | 150-0 |
+| Easy against Normal | 1-149 | 1-149 |
+| Hard beats Normal, both ways round | 91.7% (89-95) | 88.7% (85-92) |
+| Normal beats Easy, both ways round | 99.7% | 99.7% (99-100) |
+
+Both bars hold (85% and 95%). Hard against Normal is three points under section 3's figure, inside both
+intervals; section 3's was taken before round 11's commander joined the tree.
+
+Off is the old game. With Infantry Command off every change here is skipped, and drive-infantry's
+toggle-off battles match. `scripts/armour-offhash.ts` turns only Armour Command off, so its default and
+Grand War battles still have Infantry Command on and play this commander: those two hashes change
+(default 22562ff7ba4f6442 to 906214ce7dc1fbf0, default on a random map 585350e1ad2f5865 to 366c0c6e895a926f,
+Grand War 588a3d83835b0a74 to 3fd48de7d26df527) and the legacy battle matches (f0d38f29036310ac). The same
+four battles with both toggles off hash identically before and after (022165799f1fc5ba, 9b9405da57298248,
+f0d38f29036310ac, b2750c0862b17536, at PR 86 and on this branch).
+
+One fix outside the infantry, in `armour.ts`'s save migration (round 11): a vehicle's lapsed memory of a
+hit (`Unit.threat`, past its tick) was dropped on load, but the battle keeps it until the vehicle next
+steps, so a save of a vehicle standing still loaded as a different battle. Brutal's "a save at minute
+five loads as the same battle" failed on that once this commander changed the battle it plays. The
+migration now keeps a lapsed memory (junk and future ticks are still dropped); a drive-armour assertion
+covers it. No rule changed: the battle reads the memory exactly as before.
+
+Tests: `scripts/drive-infantry.ts` 215 assertions including the deep battles (new: the home guard at a
+paced size and at Quick, the picket's keepers and their walk, the Medics' place, the two Skyhunters at
+home, the team cap's stand-ins, and the brake, never on Easy, off, or at a paced size);
+`drive-brutal.ts` 90 with its deep sections; `drive-commander9.ts` 22 with its whole battles;
+`drive-armour.ts` 277; `npm run check` passes (Fireline's fast drive 352,055, the campaign 7,713, War for
+the Planet 33,564). `check:deep` was not run.

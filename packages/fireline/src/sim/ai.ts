@@ -52,7 +52,7 @@ import { interceptable } from './fortification';
 // round7:structures begin.
 import { strategicExtra, strategicFocus, strategicPlanFor, structuresPlan } from './aiStructures';
 // Round 10: Infantry Command's commander (fireline-round10-infantry.md section 3).
-import { clearGarrisons, holdGround, infantryAiOn, infantryPick, infantryStructures, picketSpot, useRangers } from './aiInfantry';
+import { clearGarrisons, holdGround, infantryAiOn, infantryBrake, infantryPick, infantryStructures, medicsWait, picketKeepers, picketSpot, skyGuard, useRangers } from './aiInfantry';
 // Round 11: the computer and Armour Command (fireline-round11-vehicles.md section 3).
 import { armourAiOn, armourField, armourMix, armourStructures, busyLine, flakGate, wantPioneer } from './aiArmour';
 import { apparentHp, apparentKind, apparentSpecOf } from './structures';
@@ -853,10 +853,16 @@ function commander(s: GameState, owner: Owner): void {
   // round7:adaptive begin. A siege waits for a larger wave (aiAdapt.ts); unchanged when off.
   const size = adaptWaveSize(s, owner, Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), d.waveCap);
   // round7:adaptive end.
+  // Round 10, section 4 (aiInfantry.ts): the weapon teams and Marksmen holding the picket stay out of
+  // the waves. None without Infantry Command or on Easy.
+  const keepers = adv ? picketKeepers(s, owner, diff, reserve, home, reserveRadius(s)) : new Set<number>();
+  // And two Skyhunters stay at home against air strikes (section 3.1); none without Infantry Command.
+  const skyHome = adv ? skyGuard(s, reserve, home, reserveRadius(s)) : new Set<number>();
   const recruits = (): Unit[] => {
     // Leave the raiders' buggies at home for the next raid.
     let keep = broke ? 0 : t.raidSize;
     return reserve.filter(u => {
+      if (keepers.has(u.id) || skyHome.has(u.id)) return false;
       // 2026-11-27: on a mined-out map the wounded go too: nothing is coming to replace them.
       if (!broke && !dry && u.hp < unitSpecOf(s, u).hp * 0.45) return false;
       if (!broke && dist(u.x, u.y, home.x, home.y) > reserveRadius(s)) return false;
@@ -1062,12 +1068,14 @@ function commander(s: GameState, owner: Owner): void {
 
   // Round 10 (aiInfantry.ts): with Infantry Command, infantry holds ground forward between waves, a
   // wave clears manned Bunkers in its path, and the Rangers drop. Nothing without it.
+  let picketAt: Pt | null = null;
   if (adv && infantryAiOn(s)) {
     const taken = new Set([...waveIds, ...raidIds]);
     const span = dist(home.x, home.y, enemyHome.x, enemyHome.y);
     const picket = picketSpot(s, openGround(s, owner, toward(home, enemyHome, Math.min(stageDistance(s) + 12, reserveRadius(s) - 4, span * 0.4))));
     const idle = reserve.filter(u => !taken.has(u.id) && alive.has(u.id));
-    if (mem.wavePhase !== 1 && !threat) holdGround(s, owner, diff, idle, stage, picket);
+    picketAt = picket;
+    if (!threat) holdGround(s, owner, diff, idle, stage, picket, keepers, home, mem.wavePhase !== 1);
     const out = mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!) : [];
     if (out.length) clearGarrisons(s, owner, out, middle(out), enemy);
     useRangers(s, owner, diff, out, enemy, picket, idle.filter(u => dist(u.x, u.y, picket.x, picket.y) < 5));
@@ -1085,7 +1093,8 @@ function commander(s: GameState, owner: Owner): void {
   if (adv) {
     // Medics keep with the wave's infantry while it is out, and wait at the staging point otherwise.
     const waveInf = mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!).filter(u => UNITS[u.kind].category === 'infantry') : [];
-    const meet = waveInf.length >= 2 ? middle(waveInf) : stage;
+    // Round 10, section 4: with Infantry Command, at the picket once infantry holds it (aiInfantry.ts).
+    const meet = waveInf.length >= 2 ? middle(waveInf) : medicsWait(s, owner, diff, stage, picketAt);
     const near = waveInf.length >= 2 ? 3 : 6;
     const follow = units.filter(u => UNITS[u.kind].medic && u.order.type === 'idle' && dist(u.x, u.y, meet.x, meet.y) > near).map(u => u.id);
     if (follow.length) doMove(s, owner, follow, meet.x, meet.y, false);
@@ -1788,8 +1797,10 @@ function advancedUnits(
   // 2026-11-25: against armour at a paced size, past six soldiers the infantry waits unless a tank's
   // price is to spare, so the War Factory line is never starved by cheap infantry (aiStrength.ts).
   const tankFirst = armourFirst && soldiers >= 6 && p.credits < vehiclePrice(s, owner, 'tank') + 250 && countBuildings(s, owner, 'factory') > 0;
-  const iRoom = holdInfantry || tankFirst ? 0 : waiting ? 1 : 2;
-  if (iq.length < iRoom || (!holdInfantry && !tankFirst && !waiting && iq.length < iLines + 1 && extraLine(s, p.credits, t.lineReserve))) {
+  // Round 10, section 4: with Infantry Command, none while enough soldiers already stand outside the waves (aiInfantry.ts).
+  const braked = infantryBrake(s, owner, aiDifficulty(s, owner), units);
+  const iRoom = holdInfantry || tankFirst || braked ? 0 : waiting ? 1 : 2;
+  if (iq.length < iRoom || (!holdInfantry && !tankFirst && !braked && !waiting && iq.length < iLines + 1 && extraLine(s, p.credits, t.lineReserve))) {
     const medics = units.filter(u => UNITS[u.kind].medic).length + iq.filter(q => q.kind === 'medic').length;
     let kind: UnitKind | null = null;
     // Round 10: with Infantry Command, Normal and harder pick by role (aiInfantry.ts); null otherwise.
