@@ -146,7 +146,10 @@ const preSize = (s: GameState): unknown => {
   // round7:fortification: the Fortification line's toggle, after the hashes were recorded. Its value is
   // the default's (on) wherever it can apply (advanced tech, development lines) and off elsewhere; no
   // hashed battle is a Long or Epic one, so no commander researches it, and it is left out of the hash.
-  const { pace, size, sites, fortification, ...rest } = s.setup;
+  // Computer focus (2026-12-06): low is the commander's choice of enemy before that day; the hashed
+  // skirmishes state it, and it is left out of the hash.
+  const { pace, size, sites, fortification, computerFocus, ...rest } = s.setup;
+  if (computerFocus !== 'low') throw new Error(`skirmish recorded computer focus ${computerFocus}, expected low`);
   if (fortification !== (s.setup.tech === 'advanced' && s.setup.research === 'lines')) throw new Error(`skirmish recorded fortification ${fortification}`);
   if (pace !== 'quick') throw new Error(`skirmish recorded pace ${pace}, expected quick`);
   if (size !== 'standard') throw new Error(`skirmish recorded map size ${size}, expected standard`);
@@ -171,6 +174,12 @@ const preNaval = (s: GameState): unknown => {
     setup = rest as GameState['setup'];
   }
   // round7:fortification end.
+  // Computer focus (2026-12-06): a planet battle states low, the earlier commander; left out of the hash.
+  if (setup && 'computerFocus' in setup) {
+    if (setup.computerFocus !== 'low') throw new Error(`a planet battle states computer focus ${setup.computerFocus}`);
+    const { computerFocus: _c, ...rest } = setup;
+    setup = rest as GameState['setup'];
+  }
   return {
     ...s,
     ...(setup ? { setup } : {}),
@@ -930,7 +939,7 @@ function storyTests(ok: Ok): void {
       for (const map of PRE_NAVAL_MAPS) {
         if (sides === 2 && mode === 'teams') continue;
         k++;
-        let s = createInitialState('sk', 'Sk', { seed: `hash${k}`, createdAt: 0, autopilot: true, setup: { map, tech: k % 2 ? 'advanced' : 'standard', credits: 5000, ore: 'normal', sides, mode, research: k % 3 ? 'lines' : 'classic', adaptive: false } });
+        let s = createInitialState('sk', 'Sk', { seed: `hash${k}`, createdAt: 0, autopilot: true, setup: { map, tech: k % 2 ? 'advanced' : 'standard', credits: 5000, ore: 'normal', sides, mode, research: k % 3 ? 'lines' : 'classic', adaptive: false, computerFocus: 'low' } });
         ok(hash(preSize(preRound6(s))) === SKIRMISH_HASHES[`sk:${sides}:${mode}:${map}:0`], `skirmish ${sides} ${mode} ${map} byte-identical at tick 0`);
         s = tick(s, 1500);
         ok(hash(preSize(preRound6(s))) === SKIRMISH_HASHES[`sk:${sides}:${mode}:${map}:1500`], `skirmish ${sides} ${mode} ${map} byte-identical after 1,500 ticks`);
@@ -941,7 +950,7 @@ function storyTests(ok: Ok): void {
     for (const mode of ['ffa', 'teams'] as const) {
       if (sides === 2 && mode === 'teams') continue;
       c++;
-      let s = createInitialState('sk', 'Sk', { seed: `coast${c}`, createdAt: 0, autopilot: true, setup: { map: 'coast', tech: 'advanced', credits: 5000, ore: 'normal', sides, mode, research: c % 2 ? 'lines' : 'classic', adaptive: false } });
+      let s = createInitialState('sk', 'Sk', { seed: `coast${c}`, createdAt: 0, autopilot: true, setup: { map: 'coast', tech: 'advanced', credits: 5000, ore: 'normal', sides, mode, research: c % 2 ? 'lines' : 'classic', adaptive: false, computerFocus: 'low' } });
       ok(hash(preSize(preRound6(s))) === SKIRMISH_HASHES[`sk:${sides}:${mode}:coast:0`], `skirmish ${sides} ${mode} coast byte-identical at tick 0`);
       s = tick(s, 1500);
       ok(hash(preSize(preRound6(s))) === SKIRMISH_HASHES[`sk:${sides}:${mode}:coast:1500`], `skirmish ${sides} ${mode} coast byte-identical after 1,500 ticks`);
