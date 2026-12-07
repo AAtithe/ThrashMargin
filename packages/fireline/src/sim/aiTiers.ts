@@ -5,6 +5,7 @@ import { sharpOn } from './aiScale';
 import { DIFFICULTIES, TIER3_HIGH_AI_TICKS, TIER4_AI_TICKS, TIER5_AI_TICKS, UNITS, type BuildingKind, type Difficulty, type Owner, type UnitKind } from './rules';
 import { costFor, countBuildings, highTiersOn, lineCount, powerOf, queueCap, researchShort, unlocked } from './state';
 import { buildingSpec, unitSpec, unitSpecOf } from './specs';
+import { isEnemy } from './sides';
 import type { GameState, Unit } from './types';
 
 /**
@@ -153,34 +154,77 @@ export function tiersPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, u
     if (fund(s, owner, unitSpec(s, owner, airWant[0]).cost) && canQueue(s, owner, 'air', airWant[0])) doQueue(s, owner, 'air', airWant[0]);
   }
 
-  // Structures: only once the army at home is up to strength, and one at a time.
-  const d = DIFFICULTIES[diff];
-  const mem = s.ai[owner];
-  const armed = units.filter(u => unitSpecOf(s, u).weapon && UNITS[u.kind].category !== 'air').length;
-  const foeArmy = foes.filter(u => unitSpecOf(s, u).weapon && UNITS[u.kind].category !== 'air').length;
-  // The late game: the next wave's size only, not the opponent's army too (see lateGame).
-  if (armed < Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), lateGame(s, owner) ? 0 : foeArmy * 0.9)) return;
-  if (p.queues.building.length) return;
-  // Tier three first, as aiSites.ts would raise it from TIER3_AI_TICKS (Easy keeps that later start).
-  if (diff === 'easy') return;
-  if (count('researchlab') < 1) queueStructure(s, owner, 'researchlab');
-  else if (count('techcentre') < 1) queueStructure(s, owner, 'techcentre');
-  else if (count('protoworks') < 1) queueStructure(s, owner, 'protoworks');
-  else if (!t.tier4 || s.tick < TIER4_AI_TICKS) return;
-  else if (count('strikecommand') < 1) queueStructure(s, owner, 'strikecommand');
-  else if (count('helipad') < 1) queueStructure(s, owner, 'helipad');
-  else if (count('battlecommand') < 1) {
-    if (researchShort(s, owner, 'battlecommand') === 0) queueStructure(s, owner, 'battlecommand');
-  } else if (t.tier5 && s.tick >= TIER5_AI_TICKS && count('reactor') < 1 && researchShort(s, owner, 'reactor') === 0) {
-    if (count('techcentre') < 1) queueStructure(s, owner, 'techcentre');
-    else if (count('uplink') < 1) queueStructure(s, owner, 'uplink');
-    else queueStructure(s, owner, 'reactor');
-  }
+  // Structures: only once the army at home is up to strength, and one at a time (tierStructureNext).
+  const next = tierStructureNext(s, owner, units, foes);
+  if (next === undefined) return;
+  if (next) queueStructure(s, owner, next);
   // Round 9 (fireline-round9-air.md 3.1), with the sharper commander: a high-tier aircraft wanted and
   // every Helipad place taken gets a Helipad more, as an Interceptor does (aiAir.ts). Once research
   // stopped holding the ordinary aircraft back, they filled the pads and no Stratos or Strike Drone found room.
   if (sharpOn(s) && airWant && airRoom(s, owner) <= 0 && count('helipad') < TIER_PADS_MAX) queueStructure(s, owner, 'helipad');
 }
+
+/**
+ * The structure the tier plan raises next, its price aside: undefined while the plan waits (the army at
+ * home short of the next wave, a structure already building, Easy, tier four not yet due), null when it
+ * has nothing to raise just now, else the kind. tiersPlan queues it; ai.ts and aiAir.ts read it through
+ * lateTechWaiting.
+ */
+export function tierStructureNext(s: GameState, owner: Owner, units: Unit[], foes: Unit[]): BuildingKind | null | undefined {
+  const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
+  const t = TIER_TACTICS[diff];
+  const p = s.players[owner];
+  const count = (k: BuildingKind) => countBuildings(s, owner, k);
+  const d = DIFFICULTIES[diff];
+  const mem = s.ai[owner];
+  const armed = units.filter(u => unitSpecOf(s, u).weapon && UNITS[u.kind].category !== 'air').length;
+  const foeArmy = foes.filter(u => unitSpecOf(s, u).weapon && UNITS[u.kind].category !== 'air').length;
+  // The late game: the next wave's size only, not the opponent's army too (see lateGame).
+  if (armed < Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), lateGame(s, owner) ? 0 : foeArmy * 0.9)) return undefined;
+  if (p.queues.building.length) return undefined;
+  // Tier three first, as aiSites.ts would raise it from TIER3_AI_TICKS (Easy keeps that later start).
+  if (diff === 'easy') return undefined;
+  if (count('researchlab') < 1) return 'researchlab';
+  if (count('techcentre') < 1) return 'techcentre';
+  if (count('protoworks') < 1) return 'protoworks';
+  if (!t.tier4 || s.tick < TIER4_AI_TICKS) return undefined;
+  if (count('strikecommand') < 1) return 'strikecommand';
+  if (count('helipad') < 1) return 'helipad';
+  if (count('battlecommand') < 1) return researchShort(s, owner, 'battlecommand') === 0 ? 'battlecommand' : null;
+  if (t.tier5 && s.tick >= TIER5_AI_TICKS && count('reactor') < 1 && researchShort(s, owner, 'reactor') === 0) {
+    if (count('techcentre') < 1) return 'techcentre';
+    if (count('uplink') < 1) return 'uplink';
+    return 'reactor';
+  }
+  return null;
+}
+
+/**
+ * 2026-12-07: in the late game, a tier structure the plan is ready to raise but cannot yet pay for. New
+ * research and line units wait for it (ai.ts, aiAir.ts). Structures are paid for in full when queued,
+ * and the late game's saving (ai.ts) began only once one was in the queue, so a side whose income went
+ * on research and units as fast as it came never held the Prototype Works' 2,500 at once: in the held
+ * battle (drive-hightiers.ts) one seat in three never raised the Prototype Works and Battlefield
+ * Command by minute 35. Only for tier four (WAITED_FOR).
+ */
+export function lateTechWaiting(s: GameState, owner: Owner): boolean {
+  if (!highTiersOn(s) || !lateGame(s, owner) || s.tick < TIER3_HIGH_AI_TICKS) return false;
+  const units = s.units.filter(u => u.owner === owner);
+  if (!units.some(u => u.kind === 'hauler') || countBuildings(s, owner, 'refinery') < 1 || countBuildings(s, owner, 'factory') < 1) return false;
+  const next = tierStructureNext(
+    s,
+    owner,
+    units,
+    s.units.filter(u => isEnemy(s, owner, u.owner)),
+  );
+  return !!next && WAITED_FOR.includes(next) && s.players[owner].credits < buildingSpec(s, owner, next).cost;
+}
+
+/**
+ * What lateTechWaiting holds the credits for: tier four's road, up to the Battlefield Command. Not tier
+ * five's Reactor (and the Uplink before it), a luxury: saving its price starved a poor seat's army.
+ */
+const WAITED_FOR: BuildingKind[] = ['researchlab', 'techcentre', 'protoworks', 'strikecommand', 'helipad', 'battlecommand'];
 
 /** The most Helipads the tier plan builds room on for its own aircraft. */
 const TIER_PADS_MAX = 6;

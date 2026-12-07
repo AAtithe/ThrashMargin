@@ -437,7 +437,12 @@ function lateGameBattle(ok: Ok): void {
   const seen: Set<string>[] = [new Set(), new Set()];
   while (s.winner === null && s.tick < 21000) {
     s = tick(s, 50);
-    if (s.tick < HOLD) for (const m of s.ai) m.nextAttack = Math.max(m.nextAttack, HOLD);
+    // The hold: a nextAttack well past the commander's own clock (ai.ts `holding`), so the counter-punch
+    // and Brutal's measured wave keep it too; holding it at HOLD alone stopped reading as a hold within an
+    // interval of the end, and side 1's counter-punch took side 0's base at minute 28 (2026-12-07).
+    // Due at HOLD once the hold ends.
+    if (s.tick < HOLD) for (const m of s.ai) m.nextAttack = Math.max(m.nextAttack, s.tick + HOLD);
+    else if (s.tick - 50 < HOLD) for (const m of s.ai) m.nextAttack = HOLD;
     for (const b of s.buildings) if (b.owner < 2) seen[b.owner].add(b.kind);
     for (const u of s.units) if (u.owner < 2) seen[u.owner].add(u.kind);
   }

@@ -36,7 +36,7 @@ import type { AiMemory, AiMode, Building, GameState, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionOf, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { sitesPlan } from './aiSites';
-import { LATE_HEAVY, LATE_TECH, lateGame, tiersPlan } from './aiTiers';
+import { LATE_HEAVY, LATE_TECH, lateGame, lateTechWaiting, tiersPlan } from './aiTiers';
 import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
 import { crewNeed, crewWanted, housed, territoryOn } from './territory';
 import { CREW, hardPlay } from './rules';
@@ -440,7 +440,11 @@ function commander(s: GameState, owner: Owner): void {
       const armed = units.filter(u => unitSpecOf(s, u).weapon).length;
       const foeArmy = s.units.filter(u => isEnemy(s, owner, u.owner) && unitSpecOf(s, u).weapon).length;
       // 2026-11-25: and, at a paced game size, while outmatched by value (aiStrength.ts).
-      if (armed < Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), foeArmy * 0.9) || (pacedResearch(s) && outmatched(s, owner))) {
+      // 2026-12-07: in the late game (aiTiers.ts lateGame) the next wave's size only, as the tier plan
+      // reads it: a seat a third the size of its opponent held its Repair Bay from minute 19 to 33, and
+      // the Armour Works after it in the plan, so it never fielded a heavy vehicle.
+      const late = lateGame(s, owner);
+      if (armed < Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), late ? 0 : foeArmy * 0.9) || (!late && pacedResearch(s) && outmatched(s, owner))) {
         want = null;
         held = true;
       }
@@ -574,7 +578,8 @@ function commander(s: GameState, owner: Owner): void {
   // 2026-11-29: the late game (aiTiers.ts lateGame): a tier structure under way is paid for before
   // more line units, unless the enemy is at the gates. Measured: the Prototype Works otherwise stood
   // in the queue for six minutes while every credit went on tanks, and tier four never came.
-  if (adv && !saving && lateGame(s, owner) && p.queues.building.some(q => LATE_TECH.includes(q.kind as BuildingKind))) {
+  // 2026-12-07: and a tier structure the plan is ready to raise but cannot yet pay for (lateTechWaiting).
+  if (adv && !saving && lateGame(s, owner) && (p.queues.building.some(q => LATE_TECH.includes(q.kind as BuildingKind)) || lateTechWaiting(s, owner))) {
     const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
     if (!threat) saving = true;
   }
@@ -674,7 +679,9 @@ function commander(s: GameState, owner: Owner): void {
 
   // Round 11 (aiArmour.ts): while saving, the extra vehicle lines kept busy from 1500 credits. Last, after
   // every plan that takes back units not yet started to pay for something, so what it queues starts.
-  if (rested && adv && mode !== 'defend' && armourAiOn(s)) busyLine(s, owner, diff, kind => upkeepAllows(s, owner, kind));
+  // 2026-12-07: not while a late-game tier structure waits for its price (lateTechWaiting): from 1500
+  // credits the lines took every credit, and the Battlefield Command (4000) never came.
+  if (rested && adv && mode !== 'defend' && armourAiOn(s) && !lateTechWaiting(s, owner)) busyLine(s, owner, diff, kind => upkeepAllows(s, owner, kind));
 
   // Producers send new units to a staging point on the side facing the enemy.
   const stage = openGround(s, owner, toward(home, enemyHome, stageDistance(s)));

@@ -3,7 +3,7 @@ import { refundGoods } from './industry';
 import { airRoleOf, airRoom, ammoMax, isAir, parkAircraft } from './air';
 import { isShip } from './naval';
 import { OUTMATCH_RESEARCH, outmatched } from './aiStrength';
-import { lateGame } from './aiTiers';
+import { lateGame, lateTechWaiting } from './aiTiers';
 import { canQueue, doAttack, doMove, doQueue, doSell } from './commands';
 import { canRide, doBoard, doUnload, isStill } from './transport';
 import { buildingCentre, dist, distToBuilding } from './grid';
@@ -426,7 +426,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
       if (count('factory') > 0 && count('refinery') >= d.refineries && count('turret') >= 1) queueStructure(s, owner, 'researchlab');
     // 2026-11-25: no new research while outmatched in the field (aiStrength.ts): the credits go on the
     // army. The Fortification line is the exception: it answers shelling, which a side behind needs most.
-    if (!p.research && count('researchlab') > 0 && !crisis && ore >= PACED_ORE_FLOOR) {
+    // 2026-12-07: nor while a late-game tier structure waits for its price (aiTiers.ts lateTechWaiting).
+    if (!p.research && count('researchlab') > 0 && !crisis && ore >= PACED_ORE_FLOOR && !lateTechWaiting(s, owner)) {
       // 2026-11-29: not in the late game (aiTiers.ts lateGame): there, falling behind in research is the larger risk.
       // Brutal (round 9, 3.4): research is never paused while behind.
       const behind = diff !== 'brutal' && outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
@@ -485,7 +486,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // Round 10: Infantry Command's research and Motorised infantry put in (aiInfantry.ts; the list unchanged without it).
   // Round 11: and Armour Command's marks (aiArmour.ts; the list unchanged without it).
   const list = lines ? armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.lines)) : t.research.classic;
-  const next = !paced && !saving && !p.research && count('researchlab') > 0 ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
+  const next = !paced && !saving && !p.research && count('researchlab') > 0 && !lateTechWaiting(s, owner) ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
   const researchCost = next ? researchCostOf(s, next, owner) : 0;
   // Round 9: aircraft and research take turns (an aircraft first, then an upgrade for every aircraft standing), so neither
   // starves the other: an aircraft wanted used to block research for good, and the other way round.
@@ -632,7 +633,7 @@ function aircraftAndResearchBefore9(s: GameState, owner: Owner, t: AirTactics, v
   }
   // 4. Research, in the difficulty's order, once the Helipads stand and the aircraft are on their way.
   // Skipped when paced: the paced block has already done the research.
-  if (!v.paced && !saving && !p.research && count('researchlab') > 0) {
+  if (!v.paced && !saving && !p.research && count('researchlab') > 0 && !lateTechWaiting(s, owner)) {
     const rd = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
     const list = v.lines ? armourResearch(s, owner, rd, researchList(s, owner, rd, t.research.lines)) : t.research.classic;
     const next = v.eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, v.lines);
