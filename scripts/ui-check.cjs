@@ -50,6 +50,7 @@ const GAMES = [
   { key: 'thrash-margin', dir: 'packages/thrash-margin/client', port: 5401, begin: 'Start campaign' },
   { key: 'niccolo', dir: 'packages/niccolo', port: 5402, begin: 'Begin →' },
   { key: 'niccolo-rising', dir: 'packages/niccolo-rising', port: 5403, begin: 'Begin →' },
+  { key: 'house-of-niccolo', dir: 'packages/house-of-niccolo', port: 5409, begin: 'Begin →' },
   { key: 'tea-race', dir: 'packages/tea-race', port: 5404, begin: /Begin with/ },
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5405, begin: /Begin with/ },
   { key: 'fireline', dir: 'packages/fireline', port: 5406, begin: /Begin the battle/ },

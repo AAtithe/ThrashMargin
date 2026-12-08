@@ -12,6 +12,10 @@
       "destination": "/rising/index.html"
     },
     {
+      "source": "/house/(.*)",
+      "destination": "/house/index.html"
+    },
+    {
       "source": "/tea-race/(.*)",
       "destination": "/tea-race/index.html"
     },

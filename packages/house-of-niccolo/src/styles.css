@@ -1,0 +1,436 @@
+/*
+ * The few things inline styles cannot do: media queries, pseudo-classes, and the scrollbar.
+ * Everything else lives in theme.ts alongside the palette it belongs to.
+ */
+
+/*
+ * The palette, one set per mode. theme.ts hands out var(--…) references to these. The dark set is
+ * the original chart-room chrome; the light set is the same room by daylight, matched to the
+ * printed chart it frames. `data-theme` on <html> is set before first paint by index.html (see
+ * lib/colorScheme.ts).
+ */
+:root {
+  --ui-ground: #ece6d9;
+  --ui-panel: #f8f4eb;
+  --ui-panel-raised: #e6ddcb;
+  --ui-rule: #d4c9b3;
+  --ui-rule-strong: #b0a38a;
+  --ui-text: #2a251e;
+  --ui-text-soft: #5a5345;
+  --ui-text-faint: #675f4f;
+  --ui-brass: #7f5514;
+  --ui-verdigris: #296860;
+  --ui-ensign: #a8342f;
+  --ui-good: #386b30;
+  --ui-warn: #80570c;
+  --ui-bad: #a8342f;
+  --ui-scrim: rgba(42, 37, 30, 0.45);
+  --ui-scrim-light: rgba(42, 37, 30, 0.18);
+  --ui-cover: rgba(226, 218, 202, 0.97);
+  --ui-shadow: rgba(60, 45, 20, 0.22);
+  --ui-tint-verdigris: rgba(44, 111, 102, 0.08);
+  --ui-tint-warn: rgba(143, 98, 16, 0.09);
+  --ui-tint-bad: rgba(168, 52, 47, 0.08);
+  --ui-tint-brass: rgba(139, 94, 23, 0.1);
+  --ui-bad-rule: rgba(168, 52, 47, 0.35);
+  --hn-sea: #3f6b7a;
+  --hn-road: #7a5a3a;
+  --hn-danger: #a8342f;
+  --hn-closed: #8f8678;
+  --hn-city: #2a251e;
+  --hn-city-ring: #f8f4eb;
+  --hn-label: #2a251e;
+  --hn-label-halo: rgba(248, 244, 235, 0.92);
+  --hn-select: #b0700f;
+  --hn-plague: #6a7a2a;
+  --hn-player: #1f5fa8;
+  --hn-stpol: #a8342f;
+  --hn-doria: #7a3f8a;
+  --hn-vatachino: #2f6b3a;
+  --hn-medici: #8a6a10;
+  --hn-paper-filter: none;
+
+  /* UI kit (lib/kit.css): the game's buttons and the lobby's name field, in this palette. One block
+     serves both modes, since every line is a --ui-* reference. */
+  --kit-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --kit-radius: 0;
+  --kit-font-size: 0.8rem;
+  --kit-font-size-small: 0.74rem;
+  --kit-pad: 0.35rem 0.7rem;
+  --kit-pad-small: 0.2rem 0.5rem;
+  --kit-text: var(--ui-text);
+  --kit-text-soft: var(--ui-text-soft);
+  --kit-text-faint: var(--ui-text-faint);
+  --kit-surface: var(--ui-panel-raised);
+  --kit-field: var(--ui-panel);
+  --kit-rule: var(--ui-rule);
+  --kit-rule-strong: var(--ui-rule-strong);
+  --kit-accent: var(--ui-brass);
+  --kit-on-accent: var(--ui-ground);
+  --kit-danger: var(--ui-bad);
+}
+:root[data-theme="dark"] {
+  --ui-ground: #0d1419;
+  --ui-panel: #141e25;
+  --ui-panel-raised: #1b272f;
+  --ui-rule: #26343d;
+  --ui-rule-strong: #3a4b56;
+  --ui-text: #e6ddc9;
+  --ui-text-soft: #93a3ad;
+  --ui-text-faint: #808f99;
+  --ui-brass: #d09a4e;
+  --ui-verdigris: #6fb0a4;
+  --ui-ensign: #cf6f79;
+  --ui-good: #7fb069;
+  --ui-warn: #d9a441;
+  --ui-bad: #cf6f79;
+  --ui-scrim: rgba(13, 20, 25, 0.78);
+  --ui-scrim-light: rgba(13, 20, 25, 0.35);
+  --ui-cover: rgba(6, 11, 14, 0.92);
+  --ui-shadow: rgba(0, 0, 0, 0.55);
+  --ui-tint-verdigris: rgba(111, 176, 164, 0.07);
+  --ui-tint-warn: rgba(217, 164, 65, 0.09);
+  --ui-tint-bad: rgba(194, 96, 106, 0.1);
+  --ui-tint-brass: rgba(208, 154, 78, 0.09);
+  --ui-bad-rule: rgba(207, 111, 121, 0.4);
+  --hn-sea: #7fb3c4;
+  --hn-road: #c4a27a;
+  --hn-danger: #e0707a;
+  --hn-closed: #6b7a84;
+  --hn-city: #e6ddc9;
+  --hn-city-ring: #0d1419;
+  --hn-label: #e6ddc9;
+  --hn-label-halo: rgba(13, 20, 25, 0.88);
+  --hn-select: #e0b060;
+  --hn-plague: #b0c060;
+  --hn-player: #6fa8e8;
+  --hn-stpol: #e0707a;
+  --hn-doria: #c08ad0;
+  --hn-vatachino: #7fc08a;
+  --hn-medici: #d9b44a;
+  /* The pen-and-ink sheet, turned to a night chart. */
+  --hn-paper-filter: invert(0.9) hue-rotate(185deg) saturate(0.6) brightness(0.95);
+}
+
+body {
+  background: var(--ui-ground);
+  color: var(--ui-text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Keyboard users must be able to see where they are. */
+:focus-visible {
+  outline: 2px solid var(--ui-brass);
+  outline-offset: 2px;
+}
+
+button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/*
+ * Buttons are the UI kit's (lib/kit.css: hover, press, focus, disabled and 40px phone targets). The
+ * game keeps two things the kit does not do: a label that never wraps, and the brass edge a hovered
+ * button takes in this game. The portal toggles in the top bar are plain buttons and keep their own.
+ */
+.nr-btn {
+  white-space: nowrap;
+}
+.nr-btn:not(:disabled):not(.kit-btn--primary):not(.kit-btn--danger):hover,
+.nr-util button:hover {
+  border-color: var(--ui-brass);
+}
+.nr-util button {
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.nr-util button:hover {
+  color: var(--ui-text) !important;
+}
+
+/* The disabled reason under a game button: a touch smaller than the kit's and at most two short
+   lines wide, so a place with several refused buttons stays quiet and a row never runs off a phone. */
+.kit-btn-wrap > .nr-btn + .kit-reason {
+  font-size: 0.7rem;
+  max-width: 9rem;
+}
+
+/* The lobby's name field is the kit's; the game draws its edge a shade stronger. */
+.nr-field {
+  border-color: var(--ui-rule-strong);
+  padding: 0.5rem 0.7rem;
+}
+.nr-field:focus {
+  border-color: var(--ui-brass);
+}
+.nr-field::placeholder {
+  font-style: italic;
+}
+
+/*
+ * The game screen: a header bar, then the map and the side panel. On a wide screen they sit side by
+ * side and fill the window; narrower, the map takes the top of the page and the panel follows.
+ */
+.hn-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.hn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  padding: 0.5rem 0.8rem;
+  border-bottom: 1px solid var(--ui-rule);
+  background: var(--ui-panel);
+}
+.hn-head-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.8rem;
+}
+.hn-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.hn-map-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.hn-map {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  height: calc(100vh - 7.5rem);
+  min-height: 420px;
+  background: var(--ui-ground);
+  touch-action: none;
+  user-select: none;
+}
+.hn-map svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+.hn-map svg.hn-dragging {
+  cursor: grabbing;
+}
+.hn-map svg.hn-targeting {
+  cursor: crosshair;
+}
+.hn-paper {
+  filter: var(--hn-paper-filter);
+}
+.hn-side {
+  width: 400px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--ui-rule);
+  background: var(--ui-panel);
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 7.5rem);
+  min-height: 420px;
+}
+.hn-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--ui-rule);
+}
+.hn-panel {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.7rem 0.8rem 1.4rem;
+}
+.hn-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.hn-table th {
+  text-align: left;
+  font-weight: normal;
+  color: var(--ui-text-soft);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.3rem;
+  border-bottom: 1px solid var(--ui-rule);
+}
+.hn-table td {
+  padding: 0.25rem 0.3rem;
+  border-bottom: 1px solid var(--ui-rule);
+  vertical-align: middle;
+}
+.hn-table td.num,
+.hn-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.hn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.hn-qty {
+  width: 4.2rem;
+}
+.hn-select {
+  max-width: 100%;
+}
+.hn-zoom {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.hn-hint {
+  position: absolute;
+  left: 50%;
+  top: 0.6rem;
+  transform: translateX(-50%);
+  max-width: calc(100% - 1.2rem);
+  padding: 0.35rem 0.7rem;
+  font-size: 0.8rem;
+  background: var(--ui-panel-raised);
+  border: 1px solid var(--ui-brass);
+  color: var(--ui-text);
+}
+.hn-toast {
+  position: absolute;
+  left: 0.6rem;
+  bottom: 0.6rem;
+  max-width: min(26rem, calc(100% - 4.5rem));
+  padding: 0.45rem 0.7rem;
+  font-size: 0.8rem;
+  background: var(--ui-panel-raised);
+  border: 1px solid var(--ui-rule-strong);
+  color: var(--ui-text);
+}
+.hn-bar {
+  height: 6px;
+  background: var(--ui-rule);
+  position: relative;
+}
+.hn-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ui-brass);
+}
+.hn-modal-back {
+  position: fixed;
+  inset: 0;
+  background: var(--ui-scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 50;
+}
+.hn-modal {
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-brass);
+  max-width: 34rem;
+  width: 100%;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1.4rem 1.5rem;
+}
+.hn-map-label {
+  paint-order: stroke;
+  stroke: var(--hn-label-halo);
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+@media (max-width: 1100px), (pointer: coarse) {
+  .nr-btn,
+  .nr-util button,
+  .nr-util a,
+  .hn-head button,
+  .hn-tabs button {
+    min-height: 40px;
+  }
+  .nr-util a,
+  .hn-head a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .hn-qty,
+  .hn-select,
+  .hn-panel input,
+  .hn-panel select {
+    min-height: 40px;
+  }
+}
+@media (max-width: 900px) {
+  .hn-main {
+    flex-direction: column;
+  }
+  .hn-map {
+    height: 58vh;
+    min-height: 300px;
+    flex: none;
+  }
+  .hn-side {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    border-left: none;
+    border-top: 1px solid var(--ui-rule);
+  }
+  .hn-panel {
+    overflow: visible;
+  }
+}
+
+/* Dark scrollbars, so the log panel doesn't get a bright strip down its edge. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-rule-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--ui-rule-strong);
+  border-radius: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+  /* A floating "+12 gr" with its animation stripped would just sit there: hide it instead. */
+  .tm-anim-float {
+    display: none !important;
+  }
+}

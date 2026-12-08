@@ -36,6 +36,8 @@ const GAMES = [
   { key: 'tea-race', dir: 'packages/tea-race', port: 5175, begin: /Begin with/, accentVar: '--ui-brass' },
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5176, begin: /Begin with/, accentVar: '--ui-brass' },
   { key: 'niccolo-rising', dir: 'packages/niccolo-rising', port: 5177, begin: 'Begin →', accentVar: '--ui-brass' },
+  // No guided tour yet: the game opens on an introduction card instead (house-of-niccolo-design.md).
+  { key: 'house-of-niccolo', dir: 'packages/house-of-niccolo', port: 5181, begin: 'Begin →', accentVar: '--ui-brass', tour: false },
   { key: 'fireline', dir: 'packages/fireline', port: 5178, begin: /Begin the battle/, accentVar: '--ui-accent' },
   // No lobby or Begin: it opens the account's one ledger directly, so checkLedger runs it.
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5179, ledger: true },

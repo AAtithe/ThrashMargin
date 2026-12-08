@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the combined portal deployment: a static landing page at "/" plus
-# Niccolo, Niccolò Rising, The Tea Race, Steady Eddie, Fireline and Thrash Margin's client builds under their
+# Niccolo, Niccolò Rising, The House of Niccolò, The Tea Race, Steady Eddie, Fireline and Thrash Margin's client builds under their
 # own subpaths.
 # The API (packages/thrash-margin/api) is not built here — it's picked up
 # directly by Vercel's function detection via the /api shim files at repo root.
@@ -26,6 +26,9 @@ npm run build --workspace=packages/niccolo -- --base=/niccolo/
 echo "==> Building Niccolò Rising (base /rising/)"
 npm run build --workspace=packages/niccolo-rising -- --base=/rising/
 
+echo "==> Building The House of Niccolò (base /house/)"
+npm run build --workspace=packages/house-of-niccolo -- --base=/house/
+
 echo "==> Building The Tea Race (base /tea-race/)"
 npm run build --workspace=packages/tea-race -- --base=/tea-race/
 
@@ -43,10 +46,11 @@ echo "==> Building Thrash Margin client (base /thrash-margin/)"
 
 echo "==> Assembling dist/"
 rm -rf dist
-mkdir -p dist/niccolo dist/rising dist/tea-race dist/steady-eddie dist/founders-ledger dist/fireline dist/thrash-margin
+mkdir -p dist/niccolo dist/rising dist/house dist/tea-race dist/steady-eddie dist/founders-ledger dist/fireline dist/thrash-margin
 cp -r landing/. dist/
 cp -r packages/niccolo/dist/. dist/niccolo/
 cp -r packages/niccolo-rising/dist/. dist/rising/
+cp -r packages/house-of-niccolo/dist/. dist/house/
 cp -r packages/tea-race/dist/. dist/tea-race/
 cp -r packages/steady-eddie/dist/. dist/steady-eddie/
 cp -r packages/founders-ledger/dist/. dist/founders-ledger/

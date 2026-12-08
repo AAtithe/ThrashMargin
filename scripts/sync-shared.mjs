@@ -24,6 +24,7 @@ const GAMES = [
   { server: 'packages/steady-eddie/api/_lib', client: 'packages/steady-eddie/src/lib', public: 'packages/steady-eddie/public' },
   { server: 'packages/fireline/api/_lib', client: 'packages/fireline/src/lib', public: 'packages/fireline/public' },
   { server: 'packages/founders-ledger/api/_lib', client: 'packages/founders-ledger/src/lib', public: 'packages/founders-ledger/public' },
+  { server: 'packages/house-of-niccolo/api/_lib', client: 'packages/house-of-niccolo/src/lib', public: 'packages/house-of-niccolo/public' },
 ];
 // Served as a plain file (index.html loads it before first paint), so it goes in each game's Vite
 // public folder and beside the landing page rather than into src/.
