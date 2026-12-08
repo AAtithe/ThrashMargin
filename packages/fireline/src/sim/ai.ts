@@ -9,7 +9,7 @@ import { airPlan, airStructures, vehiclePrice } from './aiAir';
 import { engineeringPlan, expansionSpot } from './aiEngineering';
 import { doPower, powerProblem } from './mission';
 import { next } from './rng';
-import { EXTRA_LINE_RESERVE, SURPLUS_BARRACKS, SURPLUS_FACTORIES, extraLine, reserveRadius, scaledFor, sharpOn, sharpPlan, stageDistance, surplusOn } from './aiScale';
+import { EXTRA_LINE_RESERVE, SURPLUS_BARRACKS, SURPLUS_FACTORIES, extraLine, reserveRadius, scaledFor, sharpOn, sharpPlan, stageDistance, surplusOn, veteranPlay } from './aiScale';
 import {
   BARRAGE_DAMAGE,
   BUILDINGS,
@@ -288,7 +288,10 @@ const HARD_BEFORE_ROUND9: Partial<Tactics> = { rocketTurrets: 2, walls: 5 };
  */
 function tacticsFor(s: GameState, diff: Difficulty, owner?: Owner): Tactics {
   // The fortified-road test side (aiOpening.ts, harness only) keeps Hard's earlier defences: it is a scripted turtle.
-  if (sharpOn(s)) return owner !== undefined && hardPlay(diff) && roadSide(owner) ? { ...TACTICS[diff], ...HARD_BEFORE_ROUND9 } : TACTICS[diff];
+  // 2026-12-08: the veteran commander (Colonel and Marshal, aiScale.ts veteranPlay) fights with Brutal's
+  // tactics: its hauler raids, its larger economy, its shorter patience and quicker reinforcements.
+  const play = sharpOn(s) && owner !== undefined && diff === 'hard' && veteranPlay(s, owner, diff) ? 'brutal' : diff;
+  if (sharpOn(s)) return owner !== undefined && hardPlay(diff) && roadSide(owner) ? { ...TACTICS[play], ...HARD_BEFORE_ROUND9 } : TACTICS[play];
   return { ...TACTICS[diff], ...BEFORE_ROUND9, ...(hardPlay(diff) ? HARD_BEFORE_ROUND9 : {}) };
 }
 
@@ -898,7 +901,8 @@ function commander(s: GameState, owner: Owner): void {
   // Brutal (round 9, 3.4): waves sized against the defender's measured strength (its army and armed
   // structures, by price). A reserve worth BRUTAL_EDGE times the defence goes at once, clock or no clock;
   // one worth under BRUTAL_SHORT of it waits, within its patience, for more.
-  const brutal = diff === 'brutal';
+  // 2026-12-08: and the veteran commander, Colonel and Marshal (aiScale.ts veteranPlay).
+  const brutal = veteranPlay(s, owner, diff);
   let brutalGo = false;
   let brutalShort = false;
   if (brutal && mem.wavePhase === 0 && !held && !holding) {
@@ -1987,7 +1991,8 @@ function useStrikes(s: GameState, owner: Owner, t: Tactics, home: Pt, enemy: Bui
   }
   // Brutal (round 9, 3.4): the Air strike (Air Command's Airfield grants it) on the heaviest concentration
   // of enemy units, rockets at 1.5 times damage. Easy, Normal and Hard never call it.
-  if (pw.airstrike === 0 && aiDifficulty(s, owner) === 'brutal') {
+  // 2026-12-08: and the veteran commander (aiScale.ts veteranPlay).
+  if (pw.airstrike === 0 && veteranPlay(s, owner, aiDifficulty(s, owner))) {
     const r = POWERS.airstrike.radius;
     const at = bestBlast(s, [], foes, r, (_d, armor) => 10 * 36 * 1.5 * 0.4 * DAMAGE_VS.rocket[armor], 1, () => 1, owner);
     if (at && at.worth >= 1200) fire('airstrike', at);

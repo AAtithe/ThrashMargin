@@ -143,6 +143,18 @@ export const extraLine = (s: GameState, credits: number, reserve = EXTRA_LINE_RE
 export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet && (s.setup?.sharpCommander === true || s.difficulty === 'brutal');
 
 /**
+ * 2026-12-08: the veteran commander. Brutal's play without Brutal's advantages, for the top two ranks
+ * that play Hard (Colonel and Marshal, VETERAN_RANK and above): waves measured against the defence they
+ * face, fire on the weakest enemy in reach, two prongs on a larger map, research never paused while
+ * behind, and the Air strike. Built for the player who wins at those ranks by turtling, out-earning and
+ * out-teching Hard's clockwork waves. A computer side only (side 0 is the player), never a mission or
+ * a planet battle; at Brutal it is true exactly as `diff === 'brutal'` was.
+ */
+export const VETERAN_RANK = 7;
+export const veteranPlay = (s: GameState, owner: number, diff: Difficulty): boolean =>
+  diff === 'brutal' || (owner !== 0 && !s.mission && !s.planet && (s.setup?.rank ?? 0) >= VETERAN_RANK);
+
+/**
  * Round 9: Hard's build plan in a skirmish. The audit found twelve defensive structures standing on a
  * large map and the second War Factory idle four fifths of the time for want of income, so Hard builds
  * HARD_TURRET_SHARE of its turrets (one on a standard map, three on a large one) and HARD_EXTRA_REFINERIES

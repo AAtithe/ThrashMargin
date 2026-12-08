@@ -2217,6 +2217,8 @@ export interface RankSpec {
   buildRate: number;
   /** Its first attack and the time between waves, as a multiple (under 1 is sooner). */
   attackMul: number;
+  /** 2026-12-08: ticks between its decisions, in place of its play's (absent: the play's). */
+  period?: number;
   blurb: string;
 }
 
@@ -2229,8 +2231,8 @@ export const RANKS: Record<Rank, RankSpec> = {
   6: { name: 'Major', play: 'hard', income: 1.25, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Hard as it has always been: quick decisions, early pressure, refineries paying a quarter more.' },
   // 2026-11-30: softened from income 1.5 and starting credits 1.5. Measured, it was the largest step of
   // the eight: a Hard reference never won, and battles ended a third sooner than at Major.
-  7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, blurb: 'Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
-  8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, blurb: 'Hard play with the biggest purse: nearly double your income, double the starting credits, faster building and relentless waves.' },
+  7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, period: 2, blurb: 'The veteran commander: it thinks three times as fast, sizes each wave to beat your defences, raids your haulers and never stops researching. Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
+  8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, period: 2, blurb: 'The veteran commander with the biggest purse: waves sized to beat your defences, hauler raids, research that never stops, nearly double your income, double the starting credits and faster building.' },
   // Round 9 (fireline-round9-air.md 3.4): the Brutal commander, with exactly BRUTAL's advantages.
   9: { name: 'Brutal', play: 'brutal', income: BRUTAL.income, startCredits: BRUTAL.startCredits, buildRate: BRUTAL.buildRate, attackMul: 1, blurb: 'A setting you are not expected to win. The sharpest commander there is, deciding every tick: research never paused, waves sized to beat your defence, fire focused on your weakest exposed units, damaged units pulled back to repair, attacks from several sides on a large map and the whole air war. Its open advantages, and there are no others: income ×2, production and research in three quarters of the time, double the starting credits, and it knows where your base is from the start.' },
 };
@@ -2241,8 +2243,9 @@ export const RANK_OF: Record<Difficulty, Rank> = { easy: 2, normal: 4, hard: 6, 
 /** A rank's numbers applied to a difficulty spec's attack timing (the same object when the multiple is 1). */
 export function rankTiming(spec: DifficultySpec, rank: Rank | null | undefined): DifficultySpec {
   const mul = rank ? RANKS[rank].attackMul : 1;
-  if (mul === 1) return spec;
-  return { ...spec, firstAttack: Math.round(spec.firstAttack * mul), attackInterval: Math.round(spec.attackInterval * mul) };
+  const period = rank ? RANKS[rank].period : undefined;
+  if (mul === 1 && period === undefined) return spec;
+  return { ...spec, firstAttack: Math.round(spec.firstAttack * mul), attackInterval: Math.round(spec.attackInterval * mul), ...(period ? { period } : {}) };
 }
 
 /**

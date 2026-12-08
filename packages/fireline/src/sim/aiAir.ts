@@ -1,4 +1,4 @@
-import { extraLine, sharpOn, sharpPlan } from './aiScale';
+import { extraLine, sharpOn, sharpPlan, veteranPlay } from './aiScale';
 import { refundGoods } from './industry';
 import { airRoleOf, airRoom, ammoMax, isAir, parkAircraft } from './air';
 import { isShip } from './naval';
@@ -339,7 +339,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // Round 9's sharper air play is for skirmishes only (aiScale.ts sharpOn); a War for the Planet battle flies as before.
   const t1: AirTactics = sharpOn(s) ? t0 : { ...t0, ...AIR_BEFORE_ROUND9 };
   // Brutal (round 9, 3.4): with Air Command, its line first (Jet engines, Radar networks, Air superiority).
-  const brutalAir = diff === 'brutal' && airCommandOn(s);
+  // 2026-12-08: and the veteran commander, Colonel and Marshal (aiScale.ts veteranPlay).
+  const brutalAir = veteranPlay(s, owner, diff) && airCommandOn(s);
   const t: AirTactics = brutalAir
     ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } }
     : t1;
@@ -430,7 +431,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
     if (!p.research && count('researchlab') > 0 && !crisis && ore >= PACED_ORE_FLOOR && !lateTechWaiting(s, owner)) {
       // 2026-11-29: not in the late game (aiTiers.ts lateGame): there, falling behind in research is the larger risk.
       // Brutal (round 9, 3.4): research is never paused while behind.
-      const behind = diff !== 'brutal' && outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
+      // 2026-12-08: nor at Colonel and Marshal (aiScale.ts veteranPlay).
+      const behind = !veteranPlay(s, owner, diff) && outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
       const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
       // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
       const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;

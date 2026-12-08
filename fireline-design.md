@@ -4158,3 +4158,22 @@ Tested in `scripts/drive-sides.ts`: the teams, normalising the mode and the sett
 read as Normal), every computer aiming at the player in All against you, Low reproducing the old
 choice on the three-sided maps, Low, Normal and High putting no fewer computers on the player in turn,
 and crowding sending the second computer elsewhere.
+
+### 2026-12-08: The veteran commander at Colonel and Marshal
+
+Reported: the owner wins at Colonel and Marshal by turtling and then pushing, by out-earning the
+computer and by out-teching it. Both ranks played Hard's commander with a bigger purse: waves on a
+clock into the defences, research paused while behind, no hauler raids worth the name.
+
+The veteran commander (`veteranPlay`, `aiScale.ts`; `VETERAN_RANK` 7) gives both ranks Brutal's play
+without Brutal's advantages: waves measured against the defence they face (go at 1.4 times its worth,
+wait below 0.9), fire on the weakest enemy in reach, two prongs on a larger map, research never paused
+while behind, Brutal's tactics table (hauler raids of four from minute four, eight haulers, four
+refineries late, shorter patience, quicker reinforcements), Brutal's air plan with Air Command and the
+Air strike. A rank may now set its own decision period (`RankSpec.period`): Colonel and Marshal decide
+every 2 ticks instead of Hard's 6. A computer side only, never a mission or a planet battle; Captain
+and Major are unchanged, and so is Brutal.
+
+Measured: Marshal against the Brutal commander (side 0, with Brutal's own advantages), default
+skirmish, 300 seeds. Before, 30% wins; the veteran play alone, 35%; with the 2-tick period, 41%.
+Plain Hard is no measure here: Colonel already beat it in all 150 seeds before the change.

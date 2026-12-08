@@ -34,6 +34,7 @@ import {
   BUILDINGS,
   DAMAGE_VS,
   DIFFICULTIES,
+  RANKS,
   FLIGHT_TICKS,
   HARVEST_PER_SCOOP,
   HAULER_FIELD_RADIUS,
@@ -132,6 +133,7 @@ import {
   updateExplored,
   sideIncome,
   rankBuildRate,
+  rankOf,
 } from './state';
 import { computerSides, enemiesOf, isAlly, isEnemy, sidesOf, teamOf } from './sides';
 import type { Building, GameState, Projectile, QueueItem, Unit } from './types';
@@ -315,7 +317,9 @@ export function step(s: GameState): void {
 
   // Each computer side decides every `period` ticks: side 1 on the period, sides 2 and 3 a quarter
   // and three quarters of the way through it, and side 0 (the harness's autopilot) half way.
-  const d = DIFFICULTIES[s.difficulty];
+  // 2026-12-08: a rank may set its own period (Colonel and Marshal decide every 2 ticks, rules.ts RANKS).
+  const r = rankOf(s);
+  const d = r && RANKS[r].period ? { period: RANKS[r].period! } : DIFFICULTIES[s.difficulty];
   for (const o of computerSides(s)) if (s.tick % d.period === (o === 1 ? 0 : Math.floor((d.period * (o === 2 ? 1 : 3)) / 4))) runAi(s, o);
   if (s.autopilot && s.tick % DIFFICULTIES[s.autopilotDifficulty ?? s.difficulty].period === Math.floor(DIFFICULTIES[s.autopilotDifficulty ?? s.difficulty].period / 2)) runAi(s, 0);
   // The AI may have placed a structure or ordered units; refresh what it could have changed.
