@@ -52,7 +52,7 @@ import {
   COMPUTER_FOCUS_TEXT,
 } from '../sim/rules';
 import { ART, FONT, UI } from '../theme';
-import { scaledForSetup } from '../sim/aiScale';
+import { VETERAN_RANK, scaledForSetup } from '../sim/aiScale';
 import { CHARACTER_IDS, characterAdjust } from '../sim/characters';
 
 /** The campaign's shape, counted from the mission lists so the lobby's copy cannot go stale again. */
@@ -516,7 +516,7 @@ export default function Lobby() {
                         </span>
                       </span>
                       <span className="fl-level-facts">
-                        {DIFFICULTIES[rank.play].label} play. Waves of {spec.firstWave}, growing to {spec.waveCap}, every ~{minutes(spec.attackInterval)} min.{' '}
+                        {r >= VETERAN_RANK && rank.play === 'hard' ? 'Veteran' : DIFFICULTIES[rank.play].label} play. Waves of {spec.firstWave}, growing to {spec.waveCap}, every ~{minutes(spec.attackInterval)} min.{' '}
                         Income ×{rank.income}
                         {rank.startCredits !== 1 ? `, starting credits ×${rank.startCredits}` : ''}
                         {rank.play === 'brutal'
