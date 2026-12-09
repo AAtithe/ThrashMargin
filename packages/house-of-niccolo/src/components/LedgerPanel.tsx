@@ -38,7 +38,7 @@ export function LedgerPanel({ s, onSelectUnit, onSelectCity }: { s: GameState; o
   return (
     <div>
       <Title icon="ledger">Ledger</Title>
-      <p style={SOFT}>What each ship, train and warehouse has made: sales, less what it bought, less its running costs (wages, guards, fees and repairs).</p>
+      <p style={SOFT}>What each ship, train, warehouse and workshop has made: sales, less what it bought, less its running costs (wages, guards, fees and repairs).</p>
 
       <div className="hn-filters" role="group" aria-label="Period">
         {(hasLast ? ['current', 'last', 'lifetime'] as Period[] : ['current', 'lifetime'] as Period[]).map(p => (
@@ -60,10 +60,10 @@ export function LedgerPanel({ s, onSelectUnit, onSelectCity }: { s: GameState; o
         {rows.length === 0 ? <Empty>No trade entered for this period.</Empty> : (
           <div className="hn-table-wrap">
             <table className="hn-table hn-ledger-table">
-              <caption className="kit-sr-only">Profit by ship, train and warehouse, {label[period]}, in ducats</caption>
+              <caption className="kit-sr-only">Profit by ship, train, warehouse and workshop, {label[period]}, in ducats</caption>
               <thead>
                 <tr>
-                  <th scope="col">Ship, train or warehouse</th>
+                  <th scope="col">Ship, train or building</th>
                   <th scope="col" className="num">Sold for</th>
                   <th scope="col" className="num">Bought for</th>
                   <th scope="col" className="num">Running costs</th>
@@ -76,6 +76,17 @@ export function LedgerPanel({ s, onSelectUnit, onSelectCity }: { s: GameState; o
             </table>
           </div>
         )}
+        {(() => {
+          const passed = rows.reduce((n, r) => n + r.transferIn, 0);
+          return passed > 0 ? (
+            <p style={SOFT} id="hn-ledger-transfers">
+              Goods passed between your own lines (cloth from a workshop or warehouse into a train, say) count as sold by
+              the one and bought by the other, at their value then: {d(passed)} this period. The totals above count the
+              market only, so the lines' Sold and Bought columns each come to the totals plus that; their profits add up
+              to the total profit.
+            </p>
+          ) : null;
+        })()}
         <p style={SOFT}>Figures in ducats. Goods still in a hold count as bought until they are sold.</p>
       </Section>
 
@@ -134,7 +145,11 @@ export function LedgerPanel({ s, onSelectUnit, onSelectCity }: { s: GameState; o
 function RouteLine({ r, onSelectUnit, onSelectCity }: { r: RouteRow; onSelectUnit: (id: string) => void; onSelectCity: (id: string) => void }) {
   const icon = r.kind === 'warehouse' ? 'agency' : hasIcon(r.kind) ? r.kind : 'mule';
   const name = r.kind === 'warehouse' ? `Warehouse, ${CITY[r.city ?? '']?.name ?? r.city}` : r.name;
-  const click = r.unitId && r.active ? () => onSelectUnit(r.unitId!) : r.city ? () => onSelectCity(r.city!) : null;
+  // A workshop's line names its city in its own name; its key is `ws:<city>`.
+  const place = r.city ?? (r.kind === 'workshop' && r.key.startsWith('ws:') ? r.key.slice(3) : null);
+  const click = r.unitId && r.active ? () => onSelectUnit(r.unitId!) : place && CITY[place] ? () => onSelectCity(place) : null;
+  const passed = [r.transferIn > 0 ? `${num(r.transferIn)} in from your own lines` : '', r.transferOut > 0 ? `${num(r.transferOut)} out to them` : '']
+    .filter(Boolean).join(', ');
   return (
     <tr className={r.active ? undefined : 'is-gone'} id={r.unitId ? `hn-ledger-row-${r.unitId}` : undefined}>
       <th scope="row">
@@ -142,7 +157,7 @@ function RouteLine({ r, onSelectUnit, onSelectCity }: { r: RouteRow; onSelectUni
           <Icon name={icon} size={16} />
           {click ? <button type="button" className="hn-linkbtn" onClick={click}>{name}</button> : <span>{name}</span>}
         </span>
-        <span className="hn-ledger-sub">{r.trips ? `${r.trips} trip${r.trips === 1 ? '' : 's'}, ` : ''}{num(r.qtySold)} bales sold{r.active ? '' : ', gone'}</span>
+        <span className="hn-ledger-sub">{r.trips ? `${r.trips} trip${r.trips === 1 ? '' : 's'}, ` : ''}{num(r.qtySold)} bales sold{r.active ? '' : ', gone'}{passed ? `; ${passed}` : ''}</span>
       </th>
       <td className="num">{money(r.sold)}</td>
       <td className="num">{money(r.bought)}</td>
