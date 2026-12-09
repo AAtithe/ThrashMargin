@@ -4,6 +4,7 @@
  */
 import { CHAPTERS } from './content';
 import { CHAPTER_WARS, activeWars, startWar } from './history';
+import { recordChapter } from './ledger';
 import type { GameState, GoodId } from './types';
 import { adjustStanding, earn, log, netWorth, strength as companyStrength } from './world';
 
@@ -94,8 +95,9 @@ export function checkChapter(s: GameState): void {
   const ch = CHAPTERS[s.chapter.index];
   earn(s, 'player', ch.reward.cash, 'rewards');
   adjustStanding(s, 'player', ch.reward.standing);
-  log(s, `${ch.title} is complete. ${ch.outro}${ch.reward.cash ? ` The house banks ${ch.reward.cash} ducats.` : ''}`, 'story');
+  log(s, 'chapter', `${ch.title} is complete. ${ch.outro}${ch.reward.cash ? ` The house banks ${ch.reward.cash} ducats.` : ''}`, 'story');
   s.chapter.pendingCard = s.chapter.index;
+  recordChapter(s, s.chapter.index);
   if (s.chapter.index >= CHAPTERS.length - 1) {
     s.chapter.won = true;
     s.chapter.wonDay = s.day;
@@ -109,8 +111,8 @@ export function beginChapter(s: GameState, index: number): void {
   s.chapter.began = s.day;
   s.chapter.contractsAtStart = s.houses.player.stats.contractsDone;
   const ch = CHAPTERS[index];
-  if (ch.opens.length) log(s, `New regions open to your house: ${ch.opens.join(', ')}.`, 'story');
-  log(s, `${ch.title}. ${ch.intro}`, 'story');
+  if (ch.opens.length) log(s, 'chapter', `New regions open to your house: ${ch.opens.join(', ')}.`, 'story');
+  log(s, 'chapter', `${ch.title}. ${ch.intro}`, 'story');
   // A chapter whose story needs a war starts one if history has none running there.
   const w = CHAPTER_WARS[index];
   if (w && !activeWars(s).some(x => x.theatre.some(c => w.theatre.includes(c)))) {

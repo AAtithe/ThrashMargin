@@ -5,11 +5,14 @@
 import { CITY, ITALY } from './content';
 import { buyCost, cityTrading, sellProceeds, spread } from './market';
 import type { Cargo, CityId, GameState, GoodId, HouseId } from './types';
+import { recordTrade } from './ledger';
+import { saleBanned } from './variety';
 import { addCargo, creditLimit, spend, earn } from './world';
 
 /** Buy up to `qty`, limited by stock, room and (for AI houses) cash. Returns what was bought. */
 export function buyInto(
   s: GameState, owner: HouseId, city: CityId, good: GoodId, qty: number, into: Cargo, room: number, maxPrice = 0,
+  unitId: string | null = null,
 ): number {
   if (!cityTrading(s, city)) return 0;
   const e = s.cities[city]?.market[good];
@@ -32,14 +35,17 @@ export function buyInto(
   spend(s, owner, cost, 'purchases');
   addCargo(into, good, n);
   h.stats.tradeProfit -= cost;
+  recordTrade(s, owner, city, 'buy', n, cost, unitId);
   return n;
 }
 
 /** Sell up to `qty` from a hold or warehouse. Returns the ducats received. */
 export function sellFrom(
   s: GameState, owner: HouseId, city: CityId, good: GoodId, qty: number, from: Cargo, minPrice = 0,
+  unitId: string | null = null,
 ): number {
   if (!cityTrading(s, city)) return 0;
+  if (saleBanned(s, city, good)) return 0;
   const e = s.cities[city]?.market[good];
   if (!e) return 0;
   let n = Math.min(qty, from[good] ?? 0);
@@ -59,6 +65,7 @@ export function sellFrom(
   const region = ITALY.includes(city) ? 'italy' : CITY[city].region;
   const bucket = (h.stats.soldIn[region] ??= {});
   bucket[good] = (bucket[good] ?? 0) + n;
+  recordTrade(s, owner, city, 'sell', n, got, unitId);
   return got;
 }
 

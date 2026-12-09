@@ -3,13 +3,14 @@
  * button); `processAction` returns the SAME state object for any refused action (CLAUDE.md
  * invariant 2), and otherwise a new state with the action applied to a clone.
  */
-import { BUILDING, CITY, GOOD, TROOP, UNIT, WORKSHOP, yearOf } from './content';
+import { BUILDING, CITY, GOOD, TROOP, UNIT, WORKSHOP, formatDate, yearOf } from './content';
 import { contractById, contractRefusal, failContract, takeContract } from './contracts';
 import { atWar } from './history';
 import { cityOpen, findPath } from './map';
 import { buyCost, cityTrading, spread } from './market';
 import { advanceDay, orderMove } from './tick';
 import { buyInto, sellFrom } from './trade';
+import { banUntil } from './variety';
 import type { BuildingKind, GameAction, GameState, TradeRoute, Unit } from './types';
 import {
   earn, activeBuilding, addCargo, adjustFavour, building, cargoTotal, cityName, creditLimit, ensureWarehouse, log, makeUnit,
@@ -103,7 +104,11 @@ export function refusal(s: GameState, a: GameAction): string | null {
         if (a.qty > Math.floor(e.stock)) return `Only ${Math.floor(e.stock)} on the market.`;
         const cost = buyCost(e, a.qty, spread(s, 'player', a.city));
         if (cost > purse(s)) return `That costs ${Math.round(cost)} ducats; you can find ${Math.round(purse(s))}.`;
-      } else if ((hold[a.good] ?? 0) < a.qty) return `You have ${hold[a.good] ?? 0} to sell.`;
+      } else {
+        if ((hold[a.good] ?? 0) < a.qty) return `You have ${hold[a.good] ?? 0} to sell.`;
+        const ban = banUntil(s, a.city, a.good);
+        if (ban !== null) return `The guild of ${cityName(a.city)} bars outsiders selling ${GOOD[a.good].name.toLowerCase()} until ${formatDate(ban)}.`;
+      }
       return null;
     }
     case 'TRANSFER': {
@@ -315,8 +320,8 @@ export function processAction(state: GameState, action: GameAction): GameState {
         room = warehouseCap(s, 'player', action.city) - cargoTotal(hold);
       }
       const done = action.type === 'BUY'
-        ? buyInto(s, 'player', action.city, action.good, action.qty, hold, room)
-        : sellFrom(s, 'player', action.city, action.good, action.qty, hold);
+        ? buyInto(s, 'player', action.city, action.good, action.qty, hold, room, 0, action.unitId)
+        : sellFrom(s, 'player', action.city, action.good, action.qty, hold, 0, action.unitId);
       return done ? s : state;
     }
     case 'TRANSFER': {
@@ -342,13 +347,13 @@ export function processAction(state: GameState, action: GameAction): GameState {
       }
       if (action.kind === 'agency') ensureWarehouse(s, 'player', action.city);
       const label = action.kind === 'workshop' ? WORKSHOP[CITY[action.city].workshop!].name : BUILDING[action.kind].name;
-      log(s, b ? `Your ${label.toLowerCase()} at ${cityName(action.city)} is enlarged (level ${b.level}).` : `Your house opens a ${label.toLowerCase()} at ${cityName(action.city)}.`, 'good', action.city);
+      log(s, 'building', b ? `Your ${label.toLowerCase()} at ${cityName(action.city)} is enlarged (level ${b.level}).` : `Your house opens a ${label.toLowerCase()} at ${cityName(action.city)}.`, 'good', action.city);
       return s;
     }
     case 'BUY_UNIT': {
       spend(s, 'player', unitCost(s, action.city, action.kind), 'fleet');
       const u = makeUnit(s, 'player', action.kind, action.city, nameFor(s, 'player', action.kind));
-      log(s, `${u.name}, a new ${UNIT[action.kind].name.toLowerCase()}, is yours at ${cityName(action.city)}.`, 'good', action.city);
+      log(s, 'fleet', `${u.name}, a new ${UNIT[action.kind].name.toLowerCase()}, is yours at ${cityName(action.city)}.`, 'good', action.city);
       return s;
     }
     case 'RECRUIT': {
@@ -356,7 +361,7 @@ export function processAction(state: GameState, action: GameAction): GameState {
       let u = action.unitId ? unitById(s, action.unitId)! : undefined;
       if (!u) {
         u = makeUnit(s, 'player', 'company', action.city, nameFor(s, 'player', 'company'));
-        log(s, `${u.name} is raised at ${cityName(action.city)}.`, 'good', action.city);
+        log(s, 'fleet', `${u.name} is raised at ${cityName(action.city)}.`, 'good', action.city);
       }
       const before = troopCount(u.troops);
       u.troops[action.troop] += action.qty;
@@ -373,7 +378,7 @@ export function processAction(state: GameState, action: GameAction): GameState {
       }
       if (u.kind !== 'company') earn(s, 'player', Math.round(UNIT[u.kind].cost * 0.4), 'fleet');
       s.units = s.units.filter(x => x.id !== u.id);
-      log(s, u.kind === 'company' ? `${u.name} is paid off and scatters.` : `${u.name} is sold.`, 'info', u.at ?? undefined);
+      log(s, 'fleet', u.kind === 'company' ? `${u.name} is paid off and scatters.` : `${u.name} is sold.`, 'info', u.at ?? undefined);
       return s;
     }
     case 'RENAME_UNIT': {
@@ -414,7 +419,7 @@ export function processAction(state: GameState, action: GameAction): GameState {
       u.task = action.on ? { kind: 'patrol' } : { kind: 'none' };
       if (action.on) {
         u.path = [];
-        log(s, `${u.name} patrols the roads about ${cityName(u.at!)}. Brigands and corsairs there will think twice.`, 'info', u.at!);
+        log(s, 'fleet', `${u.name} patrols the roads about ${cityName(u.at!)}. Brigands and corsairs there will think twice.`, 'info', u.at!);
       }
       return s;
     }
@@ -443,7 +448,7 @@ export function processAction(state: GameState, action: GameAction): GameState {
       spend(s, 'player', action.amount, 'loans');
       s.loans.push({ id: newId(s, 'l'), power, city: action.city, amount: action.amount, rate, due: s.day + 365 });
       adjustFavour(s, power, 8);
-      log(s, `You lend ${action.amount} ducats to the prince at ${cityName(action.city)}, at ${Math.round(rate * 100)}% for a year.`, 'info', action.city);
+      log(s, 'debt', `You lend ${action.amount} ducats to the prince at ${cityName(action.city)}, at ${Math.round(rate * 100)}% for a year.`, 'info', action.city);
       return s;
     }
   }

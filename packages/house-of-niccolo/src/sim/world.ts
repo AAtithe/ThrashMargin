@@ -5,7 +5,7 @@
 import { BUILDING, CITY, DIFFICULTY, GOOD_IDS, GOOD_VALUE, TROOP, TROOP_KINDS, UNIT, yearOf } from './content';
 import { next } from './rng';
 import type {
-  Building, BuildingKind, Cargo, Chronicle, CityId, GameState, GoodId, HouseId, Troops, Unit, Warehouse,
+  Building, BuildingKind, Cargo, Chronicle, ChronicleKind, CityId, GameState, GoodId, HouseId, Troops, Unit, Warehouse,
 } from './types';
 
 export function roll(s: GameState): number {
@@ -24,9 +24,30 @@ export function pick<T>(s: GameState, items: readonly T[]): T {
 
 export const CHRONICLE_CAP = 160;
 
-export function log(s: GameState, text: string, tone: Chronicle['tone'] = 'info', city?: CityId): void {
-  s.chronicle.unshift({ day: s.day, text, tone, ...(city ? { city } : {}) });
+export const HIGHLIGHTS_CAP = 100;
+
+/** Every chronicle kind, for filters (and the harness). */
+export const CHRONICLE_KINDS: ChronicleKind[] = [
+  'arrival', 'trade', 'rival', 'debt', 'war', 'revolt', 'plague', 'contract', 'chapter', 'event', 'building', 'history',
+  'raid', 'agent', 'fleet',
+];
+
+/**
+ * Write a chronicle entry. `kind` says what it is about (the UI filters and plays sounds by it).
+ * Story entries, wars and anything marked `major` are also kept in the ledger's highlights, which
+ * outlive the chronicle's cap and make the final report.
+ */
+export function log(
+  s: GameState, kind: ChronicleKind, text: string, tone: Chronicle['tone'] = 'info', city?: CityId, major = false,
+): void {
+  const entry: Chronicle = { day: s.day, text, tone, kind, ...(city ? { city } : {}) };
+  s.chronicle.unshift(entry);
   if (s.chronicle.length > CHRONICLE_CAP) s.chronicle.length = CHRONICLE_CAP;
+  if ((major || tone === 'story' || (kind === 'war' && tone !== 'info')) && s.ledger) {
+    const hl = s.ledger.highlights;
+    hl.push({ ...entry });
+    if (hl.length > HIGHLIGHTS_CAP) hl.splice(0, hl.length - HIGHLIGHTS_CAP);
+  }
 }
 
 export function newId(s: GameState, prefix: string): string {

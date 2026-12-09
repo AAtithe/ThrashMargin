@@ -74,36 +74,36 @@ export const HISTORY: HistoryEvent[] = [
   { id: 'trebizond_falls', day: dayOf(1461, 8, 15), run: s => {
     setPower(s, 'trebizond', 'ottoman');
     priceMod(s, 'trebizond', 'silk', 1.35, 900);
-    log(s, 'Trebizond has surrendered to Mehmed. The last Greek empire is gone, and the silk will cost more under the Turk.', 'story', 'trebizond');
+    log(s, 'history', 'Trebizond has surrendered to Mehmed. The last Greek empire is gone, and the silk will cost more under the Turk.', 'story', 'trebizond');
   } },
   { id: 'tolfa_alum', day: dayOf(1462, 4), run: s => {
     const e = s.cities.tolfa.market.alum;
     if (e) { e.eq = 360; e.stock = 360; }
-    log(s, 'Alum in the Pope\'s own hills at Tolfa. The Apostolic Chamber will grant works there to houses in its favour (favour 10 with the Pope).', 'story', 'tolfa');
+    log(s, 'history', 'Alum in the Pope\'s own hills at Tolfa. The Apostolic Chamber will grant works there to houses in its favour (favour 10 with the Pope).', 'story', 'tolfa');
   } },
   { id: 'negroponte', day: dayOf(1470, 7, 12), run: s => {
     dangerNear(s, ['rhodes', 'phocaea', 'ragusa', 'constantinople'], 0.012, 365);
-    log(s, 'Negroponte has fallen to the Turk. The Aegean is a corsairs\' sea for a year.', 'warn', 'phocaea');
+    log(s, 'history', 'Negroponte has fallen to the Turk. The Aegean is a corsairs\' sea for a year.', 'warn', 'phocaea');
   } },
   { id: 'margaret', day: dayOf(1468, 7, 3), run: s => {
     for (const g of ['wine', 'silk', 'spices', 'sugar', 'gold'] as GoodId[]) priceMod(s, 'bruges', g, 1.35, 75);
-    log(s, 'Duke Charles marries Margaret of York at Damme. Bruges feasts for weeks: wine, silk, spices and sugar sell high there.', 'story', 'bruges');
+    log(s, 'history', 'Duke Charles marries Margaret of York at Damme. Bruges feasts for weeks: wine, silk, spices and sugar sell high there.', 'story', 'bruges');
   } },
   { id: 'mina', day: dayOf(1471, 1, 20), run: s => {
     const g = s.cities.gambia.market.gold;
     if (g) { g.eq = 200; g.stock = Math.max(g.stock, 160); }
     priceMod(s, 'lisbon', 'gold', 0.9, 1500);
-    log(s, 'Portuguese ships have found the Gold Coast. More gold reaches the Gambia, and Lisbon pays a little less for it.', 'story', 'gambia');
+    log(s, 'history', 'Portuguese ships have found the Gold Coast. More gold reaches the Gambia, and Lisbon pays a little less for it.', 'story', 'gambia');
   } },
   { id: 'otlukbeli', day: dayOf(1473, 8, 11), run: s => {
     dangerNear(s, ['tabriz'], 0.02, 400);
     priceMod(s, 'tabriz', 'silk', 1.3, 400);
-    log(s, 'Uzun Hasan is beaten by the Sultan at Otlukbeli. The road to Tabriz is unsafe and its silk dear.', 'warn', 'tabriz');
+    log(s, 'history', 'Uzun Hasan is beaten by the Sultan at Otlukbeli. The road to Tabriz is unsafe and its silk dear.', 'warn', 'tabriz');
   } },
   { id: 'caffa_falls', day: dayOf(1475, 6, 6), run: s => {
     setPower(s, 'caffa', 'ottoman');
     priceMod(s, 'caffa', 'furs', 1.3, 700);
-    log(s, 'Caffa has fallen to the Turk. Genoa\'s Black Sea is closed to her, and furs from there cost more.', 'story', 'caffa');
+    log(s, 'history', 'Caffa has fallen to the Turk. Genoa\'s Black Sea is closed to her, and furs from there cost more.', 'story', 'caffa');
   } },
   { id: 'nancy', day: dayOf(1477, 1, 5), run: s => {
     // Charles is killed: his debts are not all honoured.
@@ -115,11 +115,11 @@ export const HISTORY: HistoryEvent[] = [
     });
     setPower(s, 'dijon', 'france');
     s.favour.burgundy = Math.round((s.favour.burgundy ?? 0) / 2);
-    log(s, `Duke Charles is dead in the snow before Nancy. Dijon opens its gates to France.${lost ? ` His treasury will not honour ${Math.round(lost)} ducats of your loans.` : ''}`, 'story', 'nancy');
+    log(s, 'history', `Duke Charles is dead in the snow before Nancy. Dijon opens its gates to France.${lost ? ` His treasury will not honour ${Math.round(lost)} ducats of your loans.` : ''}`, 'story', 'nancy');
   } },
   { id: 'pazzi', day: dayOf(1478, 4, 26), run: s => {
     adjustFavour(s, 'papacy', -5);
-    log(s, 'Giuliano de\' Medici is murdered in the cathedral at Florence; Lorenzo escapes. The Pope and Naples will make war on Florence.', 'story', 'florence');
+    log(s, 'history', 'Giuliano de\' Medici is murdered in the cathedral at Florence; Lorenzo escapes. The Pope and Naples will make war on Florence.', 'story', 'florence');
   } },
 ];
 
@@ -129,7 +129,7 @@ export function startWar(s: GameState, def: WarDef, start: number, end: number):
   s.wars.push(war);
   for (const c of war.theatre) priceMod(s, c, 'arms', 1.4, end - start);
   dangerNear(s, war.theatre, 0.008, end - start);
-  log(s, `${def.name}: ${POWER_NAMES[def.sideA] ?? def.sideA} against ${POWER_NAMES[def.sideB] ?? def.sideB}, about ${war.theatre.map(cityName).join(' and ')}. Both sides are hiring.`, 'story', war.theatre[0]);
+  log(s, 'war', `${def.name}: ${POWER_NAMES[def.sideA] ?? def.sideA} against ${POWER_NAMES[def.sideB] ?? def.sideB}, about ${war.theatre.map(cityName).join(' and ')}. Both sides are hiring.`, 'story', war.theatre[0]);
   return war;
 }
 
@@ -148,7 +148,7 @@ export function runHistory(s: GameState): void {
   }
   // Wars end on their day.
   for (const w of s.wars) {
-    if (w.end === s.day) log(s, `${w.name} is over.`, 'info', w.theatre[0]);
+    if (w.end === s.day) log(s, 'war', `${w.name} is over.`, 'info', w.theatre[0]);
   }
 }
 
@@ -172,19 +172,19 @@ export function runChance(s: GameState): void {
     if (s.cities[city].plagueUntil > s.day) return;
     const days = rollInt(s, 30, 70);
     s.cities[city].plagueUntil = s.day + days;
-    log(s, `Plague in ${def.name}. The markets are shut and the gates watched for ${days} days.`, 'bad', city);
+    log(s, 'plague', `Plague in ${def.name}. The markets are shut and the gates watched for ${days} days.`, 'bad', city);
   } else if (r < 0.32) {
     // A fair or a feast: one good sells high.
     const goods = Object.keys(def.market) as GoodId[];
     const g = pick(s, goods);
     priceMod(s, city, g, 1.3 + roll(s) * 0.3, rollInt(s, 30, 60));
-    log(s, `A fair at ${def.name}: ${g} is fetching high prices there for a few weeks.`, 'good', city);
+    log(s, 'trade', `A fair at ${def.name}: ${g} is fetching high prices there for a few weeks.`, 'good', city);
   } else if (r < 0.46) {
     const goods = Object.keys(def.market) as GoodId[];
     const g = pick(s, goods);
     const e = s.cities[city].market[g]!;
     e.stock = Math.round(e.eq * 2.2);
-    log(s, `A glut of ${g} at ${def.name}: the price has fallen through the floor.`, 'info', city);
+    log(s, 'trade', `A glut of ${g} at ${def.name}: the price has fallen through the floor.`, 'info', city);
   } else if (r < 0.62) {
     // Corsairs.
     const zones: [string, CityId[]][] = [
@@ -196,28 +196,28 @@ export function runChance(s: GameState): void {
     ];
     const [who, cities] = pick(s, zones);
     dangerNear(s, cities, 0.02 + roll(s) * 0.02, rollInt(s, 40, 90));
-    log(s, `${who} are out. Routes near ${cities.map(cityName).join(', ')} are dangerous for a while.`, 'warn', cities[0]);
+    log(s, 'raid', `${who} are out. Routes near ${cities.map(cityName).join(', ')} are dangerous for a while.`, 'warn', cities[0]);
   } else if (r < 0.74) {
     // Brigands on a road.
     const land = ROUTES.filter(x => x.kind === 'land');
     const route = pick(s, land);
     const k = routeKey(route.a, route.b);
     s.routeDanger[k] = { add: 0.03, until: s.day + rollInt(s, 30, 70) };
-    log(s, `Brigands on the road between ${cityName(route.a)} and ${cityName(route.b)}.`, 'warn', route.a);
+    log(s, 'raid', `Brigands on the road between ${cityName(route.a)} and ${cityName(route.b)}.`, 'warn', route.a);
   } else if (r < 0.86) {
     // Bad harvest: wine or wool dear everywhere it is made.
     const g: GoodId = roll(s) < 0.5 ? 'wine' : 'wool';
     for (const c of CITIES) if (c.market[g]?.[1] === 'p') priceMod(s, c.id, g, 1.35, 120);
-    log(s, `A bad year for ${g === 'wine' ? 'the vintage' : 'the flocks'}. ${g === 'wine' ? 'Wine' : 'Wool'} is dear at source for four months.`, 'info');
+    log(s, 'event', `A bad year for ${g === 'wine' ? 'the vintage' : 'the flocks'}. ${g === 'wine' ? 'Wine' : 'Wool'} is dear at source for four months.`, 'info');
   } else {
     // A prince borrows and spends: arms sell high in one city.
     priceMod(s, city, 'arms', 1.5, 60);
     const e = s.cities[city].market.arms;
     if (!e) {
-      log(s, `${def.name} is quiet this season.`, 'info', city);
+      log(s, 'event', `${def.name} is quiet this season.`, 'info', city);
       return;
     }
-    log(s, `${POWER_NAMES[s.cities[city].power] ?? 'The prince'} is arming. Arms sell high at ${def.name}.`, 'info', city);
+    log(s, 'event', `${POWER_NAMES[s.cities[city].power] ?? 'The prince'} is arming. Arms sell high at ${def.name}.`, 'info', city);
   }
 }
 

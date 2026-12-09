@@ -9,6 +9,7 @@ import { distancesFrom } from './map';
 import { priceAt } from './market';
 import { orderMove } from './tick';
 import { sellFrom } from './trade';
+import { temperDef } from './variety';
 import type { CityId, GameState, GoodId, HouseId, RouteStop, TroopKind, Unit } from './types';
 import {
   adjustFavour, adjustStanding, building, cityName, log, makeUnit, nameFor, netWorth, roll, rollInt, spend, strength,
@@ -31,6 +32,8 @@ export function thinkHouses(s: GameState): void {
 
 function think(s: GameState, id: Exclude<HouseId, 'player'>): void {
   const h = s.houses[id];
+  // The house's temperament (variety only): every factor is exactly 1 and every addition 0 without it.
+  const tm = temperDef(s, id);
   const mine = s.units.filter(u => u.owner === id);
   const traders = mine.filter(u => u.kind === 'mule' || u.kind === 'cog' || u.kind === 'galley');
 
@@ -58,7 +61,7 @@ function think(s: GameState, id: Exclude<HouseId, 'player'>): void {
   const year = yearOf(s.day);
   const home = homeOf(id);
   const scale = DIFFICULTY[s.difficulty].rivalCash;
-  const maxTraders = Math.round((3 + (year - 1460) * 0.4) * scale);
+  const maxTraders = Math.round((3 + (year - 1460) * 0.4) * scale * tm.traders);
   if (traders.length < maxTraders) {
     const port = CITY[home].port;
     const kind: Unit['kind'] = port ? (h.cash > 9000 && roll(s) < 0.4 ? 'galley' : 'cog') : 'mule';
@@ -76,7 +79,7 @@ function think(s: GameState, id: Exclude<HouseId, 'player'>): void {
 
   // Build: agencies where the routes call, then a workshop or a bank.
   const agencies = s.buildings.filter(b => b.owner === id && b.kind === 'agency').length;
-  if (h.cash > 2200 && roll(s) < 0.5 && agencies < 4 + Math.floor((year - 1460) / 2)) {
+  if (h.cash > 2200 && roll(s) < 0.5 && agencies < 4 + Math.floor((year - 1460) / 2) + tm.agencies) {
     const calls: Record<CityId, number> = {};
     for (const u of traders) for (const st of u.route?.stops ?? []) calls[st.city] = (calls[st.city] ?? 0) + 1;
     calls[home] = (calls[home] ?? 0) + 2;
@@ -98,9 +101,9 @@ function think(s: GameState, id: Exclude<HouseId, 'player'>): void {
       break;
     }
   }
-  const bankAt = id === 'medici' ? 7000 : 14000;
+  const bankAt = (id === 'medici' ? 7000 : 14000) * tm.bankAt;
   const banks = s.buildings.filter(b => b.owner === id && b.kind === 'bank').length;
-  if (h.cash > bankAt && roll(s) < 0.3 && banks < (id === 'medici' ? 6 : 2)) {
+  if (h.cash > bankAt && roll(s) < 0.3 && banks < (id === 'medici' ? 6 : 2) + tm.banks) {
     const a = s.buildings
       .filter(b => b.owner === id && b.kind === 'agency' && CITY[b.city].wealth >= 4 && !building(s, id, b.city, 'bank'))
       .sort((x, y) => CITY[y.city].wealth - CITY[x.city].wealth || (x.city < y.city ? -1 : 1))[0];
@@ -117,12 +120,12 @@ function think(s: GameState, id: Exclude<HouseId, 'player'>): void {
   }
 
   // Arms: the Medici lend to condottieri rather than hire them.
-  if (id === 'medici') return;
+  if (id === 'medici' && tm.company <= 1) return;
   const companies = mine.filter(u => u.kind === 'company');
   if (!companies.length && year >= 1461 && h.cash > 3000) {
     const recruitAt = nearestRecruitCity(home);
     if (recruitAt) {
-      const target = 60 + (year - 1460) * 9;
+      const target = (60 + (year - 1460) * 9) * tm.company;
       const u = makeUnit(s, id, 'company', recruitAt, nameFor(s, id, 'company'));
       u.name = `${s.houses[id].name.split(' ')[0]}'s company`;
       hire(s, id, u, recruitAt, target);
@@ -133,7 +136,7 @@ function think(s: GameState, id: Exclude<HouseId, 'player'>): void {
     const offers = s.contracts
       .filter(c => c.status === 'open' && !contractRefusal(s, c, u))
       .sort((a, b) => b.pay - a.pay || (a.id < b.id ? -1 : 1));
-    if (offers.length && roll(s) < 0.6) {
+    if (offers.length && roll(s) < 0.6 * tm.contract) {
       const c = offers[0];
       takeContract(s, c, u);
       if (u.at !== c.city) orderMove(s, u, c.city);
@@ -243,9 +246,12 @@ export function planRoute(s: GameState, u: Unit, allowed?: (c: CityId) => boolea
 function scheme(s: GameState, id: Exclude<HouseId, 'player'>): void {
   const h = s.houses[id];
   const def = DIFFICULTY[s.difficulty];
-  const temper = id === 'stpol' || id === 'doria' ? 'hostile' : id === 'vatachino' ? 'rival' : 'friendly';
+  const tm = temperDef(s, id);
+  const base = id === 'stpol' || id === 'doria' ? 'hostile' : id === 'vatachino' ? 'rival' : 'friendly';
+  // A schemer acts a step more hostile than its standing temper.
+  const temper = !tm.sharper ? base : base === 'friendly' ? 'rival' : 'hostile';
   const gap = temper === 'hostile' ? rollInt(s, 70, 130) : rollInt(s, 140, 240);
-  h.nextScheme = s.day + Math.round(gap * def.scheme);
+  h.nextScheme = s.day + Math.round(gap * def.scheme * tm.scheme);
   if (temper === 'friendly' || h.regard > 60 || s.day < 120) return;
 
   const named = h.watchedUntil > s.day || roll(s) < 0.4;
@@ -261,24 +267,24 @@ function scheme(s: GameState, id: Exclude<HouseId, 'player'>): void {
     const guarded = s.units.some(u => u.owner === 'player' && u.kind === 'agent' && u.task.kind === 'mission' && u.task.mission === 'guard' && u.at === b.city);
     if (guarded || foiledBySpy) {
       player.stats.schemesFoiled += 1;
-      log(s, `Your people at ${cityName(b.city)} caught a man of ${h.name} with oil and a tinderbox by your ${b.kind}.`, 'good', b.city);
+      log(s, 'rival', `Your people at ${cityName(b.city)} caught a man of ${h.name} with oil and a tinderbox by your ${b.kind}.`, 'good', b.city);
       h.regard = Math.max(0, h.regard - 3);
       return;
     }
     b.disabledUntil = s.day + 45;
-    log(s, `Fire in your ${b.kind} at ${cityName(b.city)}. It will be idle six weeks. ${named ? `The trail leads to ${h.name}.` : 'Nobody saw anything.'}`, 'bad', b.city);
+    log(s, 'rival', `Fire in your ${b.kind} at ${cityName(b.city)}. It will be idle six weeks. ${named ? `The trail leads to ${h.name}.` : 'Nobody saw anything.'}`, 'bad', b.city);
   } else if (r < 0.65) {
     const moving = s.units.filter(u => u.owner === 'player' && u.to && u.from && (u.kind === 'cog' || u.kind === 'galley' || u.kind === 'mule'));
     if (!moving.length) return;
     const u = moving[Math.floor(roll(s) * moving.length)];
     if (foiledBySpy) {
       player.stats.schemesFoiled += 1;
-      log(s, `Your spy in ${h.name}'s house warned you: they paid ${u.kind === 'mule' ? 'brigands' : 'corsairs'} to look for ${u.name}. The master took another way.`, 'good');
+      log(s, 'rival', `Your spy in ${h.name}'s house warned you: they paid ${u.kind === 'mule' ? 'brigands' : 'corsairs'} to look for ${u.name}. The master took another way.`, 'good');
       return;
     }
     const k = [u.from!, u.to!].sort().join('|');
     s.routeDanger[k] = { add: 0.12, until: s.day + 12 };
-    log(s, `Word in the taverns: ${by} has paid to have ${u.name} waylaid between ${cityName(u.from!)} and ${cityName(u.to!)}.`, 'warn', u.from!);
+    log(s, 'rival', `Word in the taverns: ${by} has paid to have ${u.name} waylaid between ${cityName(u.from!)} and ${cityName(u.to!)}.`, 'warn', u.from!);
   } else if (r < 0.85) {
     const stops = s.units.filter(u => u.owner === 'player' && u.route).flatMap(u => u.route!.stops.filter(st => st.sell.length));
     if (!stops.length) return;
@@ -288,11 +294,11 @@ function scheme(s: GameState, id: Exclude<HouseId, 'player'>): void {
     if (!e) return;
     if (foiledBySpy) {
       player.stats.schemesFoiled += 1;
-      log(s, `Your spy reports ${h.name} meant to dump ${g} at ${cityName(st.city)} to spoil your price. They thought better of it when they knew you knew.`, 'good', st.city);
+      log(s, 'rival', `Your spy reports ${h.name} meant to dump ${g} at ${cityName(st.city)} to spoil your price. They thought better of it when they knew you knew.`, 'good', st.city);
       return;
     }
     e.stock += e.eq * 1.5;
-    log(s, `${named ? h.name : 'A rival house'} has dumped ${g} at ${cityName(st.city)} below cost. Your route will sell low there for a while.`, 'warn', st.city);
+    log(s, 'rival', `${named ? h.name : 'A rival house'} has dumped ${g} at ${cityName(st.city)} below cost. Your route will sell low there for a while.`, 'warn', st.city);
   } else {
     const powers = [...new Set(s.buildings.filter(b => b.owner === 'player').map(b => s.cities[b.city].power))];
     if (!powers.length) return;
@@ -300,12 +306,12 @@ function scheme(s: GameState, id: Exclude<HouseId, 'player'>): void {
     const guarded = s.units.some(u => u.owner === 'player' && u.kind === 'agent' && u.task.kind === 'mission' && u.task.mission === 'guard' && u.at && s.cities[u.at].power === p);
     if (guarded || foiledBySpy) {
       player.stats.schemesFoiled += 1;
-      log(s, `Your agent answered ${h.name}'s slanders at court before they took root.`, 'good');
+      log(s, 'rival', `Your agent answered ${h.name}'s slanders at court before they took root.`, 'good');
       return;
     }
     adjustFavour(s, p, -8);
     adjustStanding(s, 'player', -2);
-    log(s, `Slanders about your house are going round the court. ${named ? `They started with ${h.name}.` : ''}`, 'warn');
+    log(s, 'rival', `Slanders about your house are going round the court. ${named ? `They started with ${h.name}.` : ''}`, 'warn');
   }
 }
 
