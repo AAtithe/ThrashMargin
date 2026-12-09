@@ -339,6 +339,10 @@ async function checkGame(browser, g) {
   // sits under the tour's dimming backdrop, a separate layer the ancestor chain cannot see.
   await auditScreen(browser, g, 'tour', async p => {
     await openGame(p);
+    // A game that offers its tour rather than starting it (The House of Niccolò's introduction card): accept.
+    await p.waitForFunction(() => document.querySelector('[data-tour-step], [data-tour-offer]'), null, { timeout: 3000 }).catch(() => {});
+    const offer = p.locator('[data-tour-offer]').first();
+    if (!(await p.locator('[data-tour-step]').count()) && (await offer.count())) await offer.click();
     return (await markTourCard(p)) || SKIP;
   });
   await auditScreen(browser, g, 'game', async p => {

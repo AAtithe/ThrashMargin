@@ -47,7 +47,7 @@ export function LedgerPanel({ s, onSelectUnit, onSelectCity }: { s: GameState; o
 
       <Section title={period === 'lifetime' ? 'Trade, whole game' : `Trade, ${label[period]}`} icon="ducats">
         {totals ? (
-          <div className="hn-card" style={{ marginBottom: '0.6rem' }}>
+          <div className="hn-card" id="hn-ledger-totals" style={{ marginBottom: '0.6rem' }}>
             <Stat label="Sold for" value={d(totals.sold)} />
             <Stat label="Bought for" value={d(totals.bought)} />
             <Stat label="Running costs" value={d(totals.running)} />
@@ -133,7 +133,7 @@ function RouteLine({ r, onSelectUnit, onSelectCity }: { r: RouteRow; onSelectUni
   const name = r.kind === 'warehouse' ? `Warehouse, ${CITY[r.city ?? '']?.name ?? r.city}` : r.name;
   const click = r.unitId && r.active ? () => onSelectUnit(r.unitId!) : r.city ? () => onSelectCity(r.city!) : null;
   return (
-    <tr className={r.active ? undefined : 'is-gone'}>
+    <tr className={r.active ? undefined : 'is-gone'} id={r.unitId ? `hn-ledger-row-${r.unitId}` : undefined}>
       <th scope="row">
         <span className="hn-ledger-name">
           <Icon name={icon} size={16} />

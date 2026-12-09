@@ -49,6 +49,7 @@ export function AlertsBar({ list, onAct }: { list: Alert[]; onAct: (a: Alert) =>
   return (
     <div
       ref={wrap}
+      id="hn-alerts"
       className={`hn-alerts hn-wood${top ? ` is-${top}` : ''}`}
       role="region"
       aria-label="Alerts"

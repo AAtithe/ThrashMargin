@@ -15,6 +15,7 @@ import { NEWS_GROUPS, newsGroupOf } from './NewsPanel';
 import { Bar, Empty, SOFT, Stat, d, num } from './ui';
 import { WorthChart, worthPoints } from './WorthChart';
 import { NAME_MAX } from '../hooks/rename';
+import { Button } from '../lib/Kit';
 
 /** A charter on a scroll: wooden rollers top and bottom, a title, the text, and a sealed footer. */
 export function Scroll({ title, kicker, children, foot, wide, onEscape }: {
@@ -50,12 +51,25 @@ export function Scroll({ title, kicker, children, foot, wide, onEscape }: {
   );
 }
 
-export function Modal({ title, children, onClose, button, kicker }: { title: string; children: React.ReactNode; onClose: () => void; button: string; kicker?: string }) {
+export function Modal({ title, children, onClose, button, kicker, offer }: {
+  title: string;
+  children: React.ReactNode;
+  onClose: () => void;
+  button: string;
+  kicker?: string;
+  /** A second way out, put first and given the focus: the introduction's offer of the guided tour. */
+  offer?: { label: string; onClick: () => void };
+}) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
   return (
     <Scroll title={title} kicker={kicker}
-      foot={<button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onClose}>{button}</button>}>
+      foot={offer ? (
+        <span className="hn-row" style={{ gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button type="button" className="kit-btn kit-btn--quiet nr-btn" onClick={onClose}>{button}</button>
+          <button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" data-tour-offer="" onClick={offer.onClick}>{offer.label}</button>
+        </span>
+      ) : <button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onClose}>{button}</button>}>
       {children}
     </Scroll>
   );
@@ -147,7 +161,7 @@ export function SinceCard({ sum, onClose }: { sum: SinceSummary; onClose: () => 
  * The pause screen, which is also the game's menu: this session's summary, Resume, Save a copy,
  * Rename the house, the final chronicle once the game is over, and the way back to the lobby.
  */
-export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLeave }: {
+export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLeave, tour }: {
   s: GameState;
   sum: SinceSummary;
   onResume: () => void;
@@ -155,6 +169,8 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
   onRename: (name: string) => void;
   onFinal: (() => void) | null;
   onLeave: () => void;
+  /** The guided first session: start it (or why it cannot start now), and whether it was finished on this save. */
+  tour?: { start: () => void; why: string | null; done: boolean; running: boolean };
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
@@ -198,6 +214,23 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
         </div>
       </form>
       <p className="hn-soft" role="status" style={{ minHeight: '1.3em' }}>{note}</p>
+      {tour && s.status === 'active' && (
+        <>
+          <h3>Learning the trade</h3>
+          <p className="hn-soft" style={{ marginTop: 0 }}>
+            {tour.running
+              ? 'The guided session is under way; it carries on when you resume.'
+              : `A guided session on your own house: buy, carry, sell, and set a trade route.${tour.done ? ' You have finished it on this house before.' : ''}`}
+          </p>
+          {!tour.running && (
+            <div style={{ marginBottom: '0.8rem' }}>
+              <Button size="small" className="nr-btn" data-tour-offer="" disabled={!!tour.why} disabledReason={tour.why ?? undefined} onClick={tour.start}>
+                {tour.done ? 'Take the guided session again' : 'Take the guided session'}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
       <div className="hn-row hn-btnrow" style={{ gap: '0.5rem' }}>
         {onFinal && <button type="button" className="kit-btn kit-btn--small nr-btn" onClick={onFinal}>Read the final chronicle</button>}
         <button type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn" onClick={onLeave}>Back to your houses</button>

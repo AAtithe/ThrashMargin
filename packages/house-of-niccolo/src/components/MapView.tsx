@@ -1059,6 +1059,7 @@ export default function MapView({
     return (
       <g
         key={x.id}
+        id={`hn-unit-${x.id}`}
         data-unit={x.id}
         className={mine ? 'map-unit' : 'map-unit map-unit--rival'}
         transform={`translate(${px} ${py}) scale(${q * size})`}
@@ -1131,6 +1132,7 @@ export default function MapView({
             return (
               <g
                 key={c.id}
+                id={`hn-city-${c.id}`}
                 data-city={c.id}
                 className={open ? 'map-city' : 'map-city map-city--closed'}
                 transform={`translate(${x} ${y}) scale(${q})`}

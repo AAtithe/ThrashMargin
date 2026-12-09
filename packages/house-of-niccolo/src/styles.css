@@ -2303,6 +2303,101 @@ button:focus:not(:focus-visible) {
   background-clip: padding-box;
 }
 
+/* The guided first session (components/GuidedTour.tsx): a ring round the control it means, the rest
+   of the screen dimmed, and a parchment card beside it. Over the map and the sheet, under the modals
+   (which hide it anyway). */
+.hn-tour-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: var(--ui-scrim);
+  pointer-events: none;
+}
+.hn-tour-ring {
+  position: fixed;
+  z-index: 44;
+  border: 2px solid var(--ui-gold);
+  border-radius: 6px;
+  box-shadow: 0 0 0 3px var(--ui-tint-brass), 0 0 16px 2px var(--ui-gold-lo), 0 0 0 9999px var(--ui-scrim);
+  pointer-events: none;
+  transition: left 0.2s ease, top 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+/* Watching a train on the road: the map stays bright enough to follow it. */
+.hn-tour-ring.is-light {
+  box-shadow: 0 0 0 3px var(--ui-tint-brass), 0 0 0 9999px var(--ui-scrim-light);
+}
+.hn-tour-card {
+  position: fixed;
+  z-index: 45;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 0.85rem 1rem 0.8rem;
+  border: 2px solid var(--ui-brass);
+  border-radius: 6px;
+  box-shadow: 0 10px 30px var(--ui-shadow), inset 0 0 0 1px var(--ui-parchment-edge), inset 0 0 26px var(--ui-parchment-burn);
+  font-family: var(--hn-font-body);
+  transition: left 0.2s ease, top 0.2s ease;
+}
+.hn-tour-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+}
+.hn-tour-label {
+  flex: 1;
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.hn-tour-prog {
+  flex: none;
+  width: 4.5rem;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ui-panel-sunk);
+  box-shadow: inset 0 0 0 1px var(--ui-rule-strong);
+  overflow: hidden;
+}
+.hn-tour-prog > span {
+  display: block;
+  height: 100%;
+  background: var(--ui-gold);
+  transition: width 0.3s ease;
+}
+.hn-tour-title {
+  margin: 0 0 0.35rem;
+  font-family: var(--hn-font-display);
+  font-size: 1.12rem;
+  color: var(--ui-brass);
+}
+.hn-tour-title[data-done="1"] { color: var(--ui-good); }
+.hn-tour-body {
+  margin: 0 0 0.75rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ui-text);
+}
+.hn-tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.hn-tour-nav {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+:root[data-motion="off"] .hn-tour-ring,
+:root[data-motion="off"] .hn-tour-card,
+:root[data-motion="off"] .hn-tour-prog > span {
+  transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
