@@ -197,8 +197,24 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
 - **Over the terrain** (`MapView.tsx`, colours in `src/map.css` as `--map-*`): settlements that grow
   over five wealth tiers from hamlet to walled city with towers and a cathedral, a quay and boat at
   ports, faded closed cities, the player's agency, bank and workshop as banners, names on ribbons that
-  avoid each other, dirt-track roads and dotted sea lanes, crossed swords or a skull on dangerous ones,
-  a green haze for plague, and sprites for mule trains, cogs, galleys, company banners and agents.
+  avoid each other, dirt-track roads and dotted sea lanes, crossed swords or a skull and bones on a red
+  seal on dangerous ones (a brown seal on merely risky ones), a green haze for plague.
+- **Units** (`UnitArt` in `MapView.tsx`) are drawn in the towns' hand: the thin warm ink line, flat
+  shade on the right and underneath, a pale highlight on the left, a soft shadow on the ground or on the
+  water. A cog (round hull, stern and fore castles, one square sail and a masthead pennant, rigging, a
+  wake), a galley (long low hull with a ram and a house-coloured wale, a lateen sail, a fan of oars), a
+  mule train (two laden mules with a drover leading), a company (three men in house-coloured coats and
+  kettle hats with pikes, under a swallow-tail banner) and an agent (a cloaked rider, the house's
+  colour on the saddle cloth and a badge on the cloak). The house's colour is always the largest
+  thing on the sprite; house colours are shaded by translucent overlays (`--map-unit-shade`,
+  `--map-unit-hi`), not per-house tokens. Units face their heading (the lane a few sheet units either
+  side; a nearly north-south stretch uses the leg's overall direction, so a wavering lane does not flip
+  them), and ships heel up to 7 degrees bow-up or bow-down. Below about 0.72 on-screen scale a unit is
+  drawn as a bold silhouette (no rigging, planks, drover or rear ranks; land units a fifth larger). A
+  land unit taking passage by sea rides in a plain boat. On the move, ships bob and their wakes run,
+  legs step, oars sweep, and flags fly. The selection ring is gold on a dark edge; the selected
+  unit's way ahead ends in an arrowhead at the destination's edge; the player's agency, bank and
+  workshop fly from wooden poles with a gold finial, the flag's shade and device waving with it.
 - **The interface** (`src/styles.css`, `src/components/icons.tsx`): carved oak bars and frames,
   parchment panels with a burnt edge and brass studs, a header of parchment plaques with icon
   medallions, ledger tabs, charter-on-a-scroll cards with a wax seal, ledger lines with dotted
@@ -222,9 +238,14 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
 - **Map drawing in two layers** (`MapView.tsx`): the still art (terrain, roads, danger marks, the
   selected train's path, town art, plague haze, selection ring) is a memoised, non-clickable SVG painted
   only on pan or zoom; a live SVG above takes every click and draws the units. The endless animations
-  (flags, ship bob, path march) step about every 0.2s rather than every frame, and while the clock runs
+  (city flags, path march) step about every 0.2s rather than every frame, and while the clock runs
   the side panel redraws at most every 600ms. This took Very fast on a four-times-throttled CPU from
-  about 8 to 27 frames a second in a late game.
+  about 8 to 27 frames a second in a late game. The units' own life is not CSS animation at all: one
+  beat (`useUnitBeat`) sets `data-b2`/`data-b4`/`data-b16` on the live map's group every 0.2s and
+  map.css poses each part from them, because three hundred animated parts, even in steps(), cost
+  three quarters of the frames (Chrome samples every running animation each frame). The beat stops,
+  and every part stands still, with motion off or reduced. Rivals' units out of sight are not drawn
+  (the player's always are: the tour and the panel find them by id).
 - **Alerts** (`AlertsBar.tsx`, from `src/sim/alerts.ts`): urgent and warning alerts cannot be put away;
   info alerts can, per save (`hn_dismissed_<id>`), and return if their condition clears and comes back.
   The alarm and the spoken warning sound once per alert turning urgent. A failed save (storage full, a
@@ -328,3 +349,10 @@ the phone.
   the Cypriot condotta kept winnable (it read the contract list, which forgets settled contracts after
   a year, and the island's war could end with no contract left there). A focused plan now finishes the
   story between 1475 and 1480 on Factor instead of 1468. The faithful-game hashes were re-recorded.
+- **2026-12-09.** The units redrawn in the map's painted hand (§8a): cog, galley, mule train, company
+  and agent with shade, highlight, shadows, a large house-colour element, facing and heel from the
+  lane, two levels of detail, and life (bob, wake, steps, oars, flags) from one 0.2s beat instead of
+  per-part CSS animation; the selection ring, the path's new arrowhead, the city banners and the
+  danger seals restyled to match. Very fast in a late game on a four-times-throttled CPU (default
+  view, 3 runs each): about 33 to 39 frames a second; zoomed right out (all 93 units drawn), 32 to 37. The
+  first draft, with CSS animations on every part, measured 8, which is why the beat exists.

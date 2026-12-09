@@ -22,6 +22,7 @@ import lanesJson from '../content/map-lanes.json';
 import { CITIES, CITY, ROUTES, UNIT } from '../sim/content';
 import { bestEdge, cityOpen, findPath, routeKey } from '../sim/map';
 import type { GameState, HouseId, Unit } from '../sim/types';
+import { usePace } from '../lib/motion';
 import '../map.css';
 
 type Pt = [number, number];
@@ -428,21 +429,33 @@ function Banners({ r, agency, bank, workshop }: { r: number; agency: boolean; ba
         return (
           <g key={f.kind} transform={`translate(${x} ${y})`}>
             <title>{f.title}</title>
-            <ellipse cx={1} cy={0.4} rx={2} ry={0.7} className="m-shadow" />
+            <ellipse cx={1.6} cy={0.4} rx={2.4} ry={0.8} className="m-shadow" />
+            <path d="M0 0.5V-17" className="map-pole-edge" />
             <path d="M0 0.5V-17" className="map-pole" />
-            {f.kind === 'agency' && <path className="map-flag" d="M0.4 -16.6H9.6L7.2 -13.6L9.6 -10.6H0.4Z" />}
-            {f.kind === 'bank' && (
-              <>
-                <path className="map-flag" d="M0.4 -16.6H9V-9.4L4.7 -7.6L0.4 -9.4Z" />
-                <circle cx={4.7} cy={-12.6} r={2} className="map-flag-coin" />
-              </>
-            )}
-            {f.kind === 'workshop' && (
-              <>
-                <path className="map-flag" d="M0.4 -16.6L10.4 -13.4L0.4 -10.2Z" />
-                <path className="map-flag-mark" d="M2.4 -14.6L4.8 -12.2M2.2 -12.4L4.4 -14.8" />
-              </>
-            )}
+            <circle cy={-17.6} r={1.1} className="map-finial" />
+            <g className="map-flag">
+              {f.kind === 'agency' && (
+                <>
+                  <path className="map-flag-cloth" d="M0.5 -16.6H9.6L7.2 -13.6L9.6 -10.6H0.5Z" />
+                  <path className="map-flag-shade" d="M5.4 -16.6H9.6L7.2 -13.6L9.6 -10.6H5.4Q6.2 -13.6 5.4 -16.6Z" />
+                  <path className="map-flag-mark" d="M3 -15.2V-12M1.6 -13.6H4.4" />
+                </>
+              )}
+              {f.kind === 'bank' && (
+                <>
+                  <path className="map-flag-cloth" d="M0.5 -16.6H9V-9.4L4.7 -7.6L0.5 -9.4Z" />
+                  <path className="map-flag-shade" d="M6 -16.6H9V-9.4L6.4 -8.3Q6.8 -12.6 6 -16.6Z" />
+                  <circle cx={4.7} cy={-12.6} r={2} className="map-flag-coin" />
+                </>
+              )}
+              {f.kind === 'workshop' && (
+                <>
+                  <path className="map-flag-cloth" d="M0.5 -16.6L10.4 -13.4L0.5 -10.2Z" />
+                  <path className="map-flag-shade" d="M6 -15L10.4 -13.4L6 -11.8Q6.6 -13.4 6 -15Z" />
+                  <path className="map-flag-mark" d="M2.2 -14.8L4.6 -12.2M2 -12.4L4.4 -15" />
+                </>
+              )}
+            </g>
           </g>
         );
       })}
@@ -451,8 +464,22 @@ function Banners({ r, agency, bank, workshop }: { r: number; agency: boolean; ba
 }
 
 // ---------------------------------------------------------------------------------------------
-// Units, in sprite units, facing right; mirrored when heading west
+// Units, in sprite units, facing right (mirrored when heading west); feet or waterline at y = 0
 // ---------------------------------------------------------------------------------------------
+
+/*
+ * Drawn in the towns' hand: a thin warm ink line, light from the upper left (a darker flat shade on
+ * the right and underneath, a pale highlight stroke on the left), a soft shadow cast down and to the
+ * right. The house's colour is the biggest thing on each: the sail, the packs, the banner and the
+ * men's coats, the rider's saddle cloth. House colours are shaded by laying a translucent shade
+ * (`u-shade`) or highlight (`u-hi`) over them, so five houses need no fifteen tokens.
+ *
+ * Two levels of detail (`lod`): full art from about two thirds size, and below that a bold silhouette
+ * with the same house colour and no small parts, which would only blur. What moves is marked by class
+ * (`u-bob`, `u-wake`, `u-legs-a`/`-b`, `u-oars`, `u-flag`) and posed by map.css from the live map's
+ * beat (`useUnitBeat`), mostly only on a unit that is on the road (`is-moving` on its group), so the
+ * memoised art never changes as it travels.
+ */
 
 const HOUSE_FILL: Record<HouseId, string> = {
   player: 'var(--map-house-player)',
@@ -462,69 +489,210 @@ const HOUSE_FILL: Record<HouseId, string> = {
   medici: 'var(--map-house-medici)',
 };
 
-function mule(x: number, fill: string, key: string) {
+type Lod = 'hi' | 'lo';
+
+/** A mule with its packs, feet at (x, 0). */
+function mule(x: number, fill: string, key: string, lod: Lod, phase: 'a' | 'b') {
+  const other = phase === 'a' ? 'b' : 'a';
   return (
     <g key={key} transform={`translate(${x} 0)`}>
-      <path d="M-3 -1V1.6M-1.6 -1V1.8M1.8 -1V1.6M3.1 -1V1.8" className="u-thin" />
-      <ellipse cx={0} cy={-3} rx={4.2} ry={2.4} className="u-mule u-ink" />
-      <path d="M3 -4.2L5.6 -7.2L7.4 -6.2L5.2 -3.2Z" className="u-mule u-ink" />
-      <path d="M5.6 -7.2L5.4 -9.2L6.4 -7.6" className="u-mule-shade u-ink" />
-      <path d="M-4 -3.4L-5.6 -1.6" className="u-thin" />
-      <path d="M-3 -8.6H2.6V-4.2H-3Z" fill={fill} className="u-ink" />
-      <path d="M-0.2 -8.6V-4.2" className="u-thin" />
+      <path d="M-3 -2.8L-3.5 0.2M2.9 -2.8L3.4 0.2" className={`u-leg u-legs-${phase}`} />
+      <path d="M-1.9 -2.8L-1.5 0.2M4 -3L3.8 0.2" className={`u-leg u-legs-${other}`} />
+      <path d="M-4.8 -4.6Q-4.9 -2.3 -3 -2.2H3.3Q5 -2.4 4.8 -4.8Q4.1 -6.7 0 -6.5Q-4.3 -6.7 -4.8 -4.6Z" className="u-mule u-line" />
+      <path d="M-4.6 -3.5Q0 -1.7 4.6 -3.7Q4.3 -2.4 3.3 -2.2H-3Q-4.3 -2.4 -4.6 -3.5Z" className="u-mule-shade" />
+      <path d="M3.4 -5.7L5.6 -9Q6.4 -9.8 7.3 -9.2L8.8 -6.9Q9 -6 8.1 -5.9L6.5 -6.7L5.1 -4.3Z" className="u-mule u-line" />
+      <path d="M5.7 -9L5.3 -11.6L6.5 -9.4L6.8 -11.5L7.2 -9.3" className="u-mule u-line" />
+      <path d="M-4.7 -5.2Q-6.1 -4.2 -5.7 -2.4" className="u-tail" />
+      {lod === 'hi' && <path d="M-3.4 -5.6Q-1.4 -6.4 1.6 -6.2" className="u-hi-line" />}
+      <path d="M-4.3 -6.6Q-4.5 -9.4 -2.4 -9.6H2.4Q4.3 -9.4 4.1 -6.6L3.7 -3.6Q0 -2.8 -3.9 -3.6Z" fill={fill} className="u-line" />
+      <path d="M1.3 -9.6H2.4Q4.3 -9.4 4.1 -6.6L3.7 -3.6Q2.5 -3.3 1.2 -3.2Q2 -6.4 1.3 -9.6Z" className="u-shade" />
+      {lod === 'hi' && (
+        <>
+          <path d="M-3.2 -8.6Q-3.6 -6.6 -3 -4.6" className="u-hi-line" />
+          <path d="M-0.5 -9.5Q-0.8 -6.4 -0.4 -3.1M-4.2 -6.9Q0 -6.1 4 -6.9" className="u-rope" />
+          <path d="M-3.1 -9.5Q-3.5 -11.8 -1 -11.8H1.4Q3.7 -11.8 3.1 -9.5Z" className="u-bale u-line" />
+        </>
+      )}
     </g>
   );
 }
 
-/** A unit's picture; memoised, since it changes only with its kind and house. */
-const UnitArt = memo(function UnitArt({ kind, fill }: { kind: Unit['kind']; fill: string }) {
+/** The drover walking ahead with his staff, feet at (x, 0). */
+function drover(x: number) {
+  return (
+    <g transform={`translate(${x} 0)`}>
+      <path d="M-0.6 -4L-1.3 0.1" className="u-leg u-legs-a" />
+      <path d="M0.7 -4L1.3 0.1" className="u-leg u-legs-b" />
+      <path d="M2.6 0.2L3.4 -10.6" className="u-staff" />
+      <path d="M-1.9 -8Q-2.3 -5.2 -2.1 -3.6H2Q2.2 -5.2 1.8 -8Q0 -8.9 -1.9 -8Z" className="u-tunic u-line" />
+      <path d="M0.6 -8.5Q2.2 -7.8 2 -3.6H0.8Q1.4 -6 0.6 -8.5Z" className="u-shade" />
+      <path d="M1.5 -7.2L2.9 -6.3" className="u-staff" />
+      <circle cy={-9.7} r={1.45} className="u-skin u-line" />
+      <path d="M-2.5 -10.2H2.5M-1.4 -10.3Q-1.3 -12.2 0 -12.2Q1.3 -12.2 1.4 -10.3" className="u-hat u-line" />
+    </g>
+  );
+}
+
+/** One of a company's men marching right, feet at (x, y): kettle hat, house-coloured coat, a pike. */
+function soldier(x: number, y: number, fill: string, phase: 'a' | 'b', pike: boolean) {
+  const other = phase === 'a' ? 'b' : 'a';
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      {pike && (
+        <>
+          <path d="M2 -2.6L-1.6 -25" className="u-pike" />
+          <path d="M-1.6 -25L-2.3 -27.6L-0.9 -25.2Z" className="u-steel u-line" />
+        </>
+      )}
+      <path d="M-0.7 -4L-1.5 0.1" className={`u-leg u-legs-${phase}`} />
+      <path d="M0.8 -4L1.5 0.1" className={`u-leg u-legs-${other}`} />
+      <path d="M-2.3 -8.6Q-2.8 -5.2 -2.5 -3.4H2.5Q2.8 -5.2 2.3 -8.6Q0 -9.6 -2.3 -8.6Z" fill={fill} className="u-line" />
+      <path d="M0.7 -9.1Q2.5 -8.6 2.5 -3.4H1Q1.6 -6.3 0.7 -9.1Z" className="u-shade" />
+      <path d="M-2.4 -5.6H2.6" className="u-belt" />
+      <circle cy={-10.3} r={1.45} className="u-skin u-line" />
+      <path d="M-2.9 -10.6H2.9L2.2 -11.1Q1.6 -13.2 0 -13.2Q-1.6 -13.2 -2.2 -11.1Z" className="u-steel u-line" />
+      <path d="M-1.2 -11.6Q-0.9 -12.5 0 -12.6" className="u-hi-line" />
+    </g>
+  );
+}
+
+/** A unit's picture; memoised, since it changes only with its kind, house, detail and boat. */
+const UnitArt = memo(function UnitArt({ kind, fill, lod, afloat }: { kind: Unit['kind']; fill: string; lod: Lod; afloat: boolean }) {
+  const hi = lod === 'hi';
   switch (kind) {
-    case 'mule':
-      return <g>{mule(-5.5, fill, 'm1')}{mule(5.5, fill, 'm2')}</g>;
     case 'cog':
       return (
-        <g className="u-ship">
-          <path d="M-11 3.2Q0 5.6 11 3.2" className="u-wake" />
-          <path d="M-10 -3.4H10.6L8.4 2.6Q0 4.4 -8 2.6Z" className="u-hull u-ink" />
-          <path d="M-10.6 -3.4V-6.2H-5.6V-3.4M6 -3.4V-6H10.8V-3.4" className="u-hull u-ink" />
-          <path d="M0 -3.4V-22" className="u-thin" />
-          <path d="M-6.4 -19.6Q0 -18.4 6.4 -19.6Q7.6 -12.4 6.4 -6.8Q0 -5.4 -6.4 -6.8Q-7.6 -12.4 -6.4 -19.6Z" fill={fill} className="u-ink" />
-          <path d="M-2 -19V-7M2 -19V-7" className="u-thin" opacity={0.5} />
-          <path d="M0 -22L5.6 -20.6L0 -19.2Z" fill={fill} className="u-ink" />
+        <g>
+          <ellipse cx={1} cy={1.6} rx={13} ry={2.8} className="u-water-shadow" />
+          <path d="M-11.5 2Q-16.5 1.2 -21.5 2.8M-10 3.4Q-14.5 4.8 -19.5 4.6M11.6 0.6Q14.2 0.8 15.2 2.4" className="u-wake" />
+          <g className="u-bob">
+            {hi && <path d="M0 -23.8L11.8 -5.8M0 -23.8L-11.4 -8.4M0 -20.8L-11.4 -8.4" className="u-rig" />}
+            <path d="M-0.6 -24.4H0.6V-4H-0.6Z" className="u-wood u-line" />
+            <path d="M-11 -4.6L11.6 -5.4Q11.2 0.4 6.6 2.4Q0 3.6 -7.6 2.4Q-10.7 0.6 -11 -4.6Z" className="u-hull u-line" />
+            <path d="M-10.4 -0.8Q0 1 10.6 -1.2Q9.2 1.6 6.6 2.4Q0 3.6 -7.6 2.4Q-9.8 1 -10.4 -0.8Z" className="u-hull-shade" />
+            {hi && <path d="M-10.4 -3.8Q0 -3 10.9 -4.5M-10.4 -2.2Q0 -1.2 11 -2.8" className="u-plank" />}
+            <path d="M-11.8 -4.5V-8.9H-4.6V-4.7Z" className="u-castle u-line" />
+            <path d="M-7 -8.9H-4.6V-4.7H-7Z" className="u-castle-shade" />
+            <path d="M-12.3 -8.9H-4.1" className="u-rail" />
+            <path d="M7.2 -5.1V-7.4H11.9L12.4 -5.3Z" className="u-castle u-line" />
+            {hi && <path d="M-10.4 -8.9V-10.4M-8.2 -8.9V-10.4M-6 -8.9V-10.4" className="u-rail" />}
+            <path d="M-7.6 -21.2H7.6" className="u-yard" />
+            <path d="M-6.9 -20.8Q0 -19.4 6.9 -20.8Q8.6 -13.9 7.1 -7.8Q0 -6.4 -7.1 -7.8Q-8.4 -13.9 -6.9 -20.8Z" fill={fill} className="u-line" />
+            <path d="M3.3 -20.3Q5.4 -20.5 6.9 -20.8Q8.6 -13.9 7.1 -7.8Q5.2 -7.3 3.3 -7.2Q4.6 -13.8 3.3 -20.3Z" className="u-shade" />
+            {hi && (
+              <>
+                <path d="M-6.7 -16.3Q0 -15 7.4 -16.3M-7.1 -11.9Q0 -10.6 7.6 -11.9" className="u-seam" />
+                <path d="M-5.5 -18.8Q-6.3 -14.2 -5.5 -9.6" className="u-hi-line" />
+                <path d="M0 -24.4L6.8 -23.1L0 -21.8Z" fill={fill} className="u-flag u-line" />
+              </>
+            )}
+          </g>
         </g>
       );
     case 'galley':
       return (
-        <g className="u-ship">
-          <path d="M-15 3.4Q0 5 15 3.4" className="u-wake" />
-          <path d="M-12 -0.6L-15 4.6M-7.5 -0.4L-9.5 5M-3 -0.4L-4.5 5.2M1.5 -0.4L0.5 5.2M6 -0.4L5.5 5" className="u-thin" />
-          <path d="M-14 -2.4H12L16 -4.6L13.6 1.2H-12.6Z" className="u-hull u-ink" />
-          <path d="M1 -2.4V-18" className="u-thin" />
-          <path d="M1.4 -18L-11 -3.6H9.4Z" fill={fill} className="u-ink" />
-          <path d="M-14 -2.4L-16.4 -4.4" className="u-thin" />
+        <g>
+          <ellipse cx={1} cy={1.6} rx={18} ry={2.8} className="u-water-shadow" />
+          <path d="M-16.5 1.8Q-21 1 -25 2.4M-15 3.2Q-19.5 4.6 -23.5 4.4M18.4 -0.4Q20.6 0 21.4 1.6" className="u-wake" />
+          <g className="u-bob">
+            <g className="u-oars">
+              <path d={hi ? 'M-10 -1.4L-14.2 4.6M-6 -1.2L-8.6 5M-2 -1L-3 5.2M2 -1L2.6 5.2M6 -1.2L8 5' : 'M-10 -1.4L-13.6 4.4M-3 -1L-4 5M4 -1L5.4 5'} className="u-oar" />
+              {hi && <path d="M-14.2 4.6L-14.8 5.5M-8.6 5L-9 5.9M-3 5.2L-3.1 6.1M2.6 5.2L2.8 6.1M8 5L8.5 5.9" className="u-blade" />}
+            </g>
+            <path d="M2.1 -3.4L3.4 -17.6" className="u-mast-line" />
+            <path d="M-16.4 -3.5H12.6L18.8 -5.6L17.6 -3L14 0.6Q0 1.8 -13.4 0.6Q-16.2 -1 -16.4 -3.5Z" className="u-hull u-line" />
+            <path d="M-15.6 -1.2Q0 -0.2 15.6 -1.6L14 0.6Q0 1.8 -13.4 0.6Q-15.2 -0.2 -15.6 -1.2Z" className="u-hull-shade" />
+            <path d="M-15.4 -2.4H14.4" stroke={fill} className="u-stripe" />
+            <path d="M14.4 -1.8L20 -1L14.2 -0.2" className="u-hull u-line" />
+            <path d="M-16.4 -3.5Q-18.9 -5 -18.3 -8.6" className="u-stern" />
+            {hi && <path d="M-15.2 -3.5V-6.8H-9.2V-3.5M-15.8 -6.8Q-12.2 -7.8 -8.6 -6.8" className="u-awning u-line" />}
+            <path d="M-9.6 -4.4L12.6 -21.6" className="u-yard" />
+            <path d="M-9 -4.8L12 -21Q9.6 -12 7.2 -4.7Z" fill={fill} className="u-line" />
+            <path d="M8.4 -17.8L12 -21Q9.6 -12 7.2 -4.7H5.4Q8.2 -11 8.4 -17.8Z" className="u-shade" />
+            {hi && (
+              <>
+                <path d="M-6.4 -6.8L7.6 -17.6" className="u-hi-line" />
+                <path d="M12.6 -21.6L18.6 -21.8L13.4 -19.6Z" fill={fill} className="u-flag u-line" />
+              </>
+            )}
+          </g>
+        </g>
+      );
+    case 'mule':
+      return (
+        <g>
+          {afloat && <Skiff w={15} />}
+          <g transform={afloat ? 'translate(0 -2.4)' : undefined}>
+            {mule(-8, fill, 'm1', lod, 'a')}
+            {mule(2, fill, 'm2', lod, 'b')}
+            {hi && drover(12.6)}
+          </g>
         </g>
       );
     case 'company':
       return (
         <g>
-          <path d="M-7 1.6L-4.6 -15M7.2 1.6L4.4 -15" className="u-thin" />
-          <path d="M0 2V-23" className="u-ink" fill="none" />
-          <path d="M0.4 -22.6H12L9.4 -19.4L12 -16.2H0.4Z" fill={fill} className="u-ink" />
-          <path d="M-5.6 -11H5.6V-4.2Q5.6 1 0 3.4Q-5.6 1 -5.6 -4.2Z" fill={fill} className="u-ink" />
-          <path d="M-3.8 -8.6L0 -4.4L3.8 -8.6" className="u-thin" stroke="var(--map-flag-mark)" />
+          {afloat && <Skiff w={13} />}
+          <g transform={afloat ? 'translate(0 -2.4)' : undefined}>
+            {hi && soldier(-6.4, -1.4, fill, 'b', true)}
+            <path d="M0.9 -3.6V-28.4" className="u-pole" />
+            <path d="M1.3 -28H13.2L10 -24.5L13.2 -21H1.3Z" fill={fill} className="u-flag u-line" />
+            {hi ? (
+              <>
+                <path d="M6.6 -21.5V-27.5" className="u-flag-shade" />
+                <path d="M4.4 -26V-23M2.9 -24.5H5.9" className="u-mark" />
+                <circle cx={0.9} cy={-29} r={0.9} className="u-finial u-line" />
+              </>
+            ) : (
+              <path d="M-6.4 -1L-9.4 -22M6.6 0.6L3.4 -20" className="u-pike" />
+            )}
+            {soldier(0, 0, fill, 'a', hi)}
+            {hi && soldier(6.4, 1, fill, 'b', true)}
+          </g>
         </g>
       );
     default:
+      // An agent: a rider in a travelling cloak, the house's colours on the saddle cloth and a badge.
       return (
         <g>
-          <path d="M-4.8 1.6Q-4 -6 -1.8 -9.2H1.8Q4 -6 4.8 1.6Z" fill={fill} className="u-ink" />
-          <circle cx={0} cy={-11.6} r={3.1} fill={fill} className="u-ink" />
-          <circle cx={0.9} cy={-11.2} r={1.5} className="u-face" />
-          <path d="M3.4 -4L6.6 -7.2" className="u-thin" />
+          {afloat && <Skiff w={13} />}
+          <g transform={afloat ? 'translate(0 -2.4)' : undefined}>
+            <path d="M-4.6 -3.8L-5.6 0.1M2.6 -3.8L1.8 0.1" className={`u-leg u-legs-a`} />
+            <path d="M-3 -3.8L-2.4 0.1M4.2 -3.8L5.1 0.1" className={`u-leg u-legs-b`} />
+            <path d="M-6 -7.4Q-8.6 -6 -7.8 -2.4" className="u-tail" />
+            <path d="M-6.2 -6.8Q-6.8 -3.8 -4.7 -3.5H4Q5.8 -3.7 5.6 -6.8Q4.8 -8.8 0 -8.6Q-5.6 -8.8 -6.2 -6.8Z" className="u-horse u-line" />
+            <path d="M4.2 -7.8L7 -12Q7.8 -13 8.8 -12.2L10.6 -9.4Q10.8 -8.4 9.8 -8.4L8 -9.4L6.2 -6Z" className="u-horse u-line" />
+            <path d="M-5.8 -5Q0 -3 5.4 -5.2Q5.4 -3.8 4 -3.5H-4.7Q-5.9 -3.8 -5.8 -5Z" className="u-horse-shade" />
+            <path d="M7 -12L4.6 -8.6" className="u-mane" />
+            <path d="M-4.8 -8.6H2.8L3.6 -3.4Q-1 -2.4 -5.2 -3.4Z" fill={fill} className="u-line" />
+            <path d="M0.6 -8.6H2.8L3.6 -3.4Q2 -3.1 1.2 -3.1Z" className="u-shade" />
+            {hi && <circle cx={-1.3} cy={-5.9} r={1.35} className="u-badge u-line" />}
+            <path d="M-1.6 -15.6Q-5.8 -12.6 -6.8 -8.4L-2.6 -8.6Z" className="u-cloak u-line" />
+            <path d="M-2.8 -8.6Q-3.8 -12.2 -1.6 -15.6H1Q2.7 -12.4 2.1 -8.6Z" className="u-cloak u-line" />
+            {hi && <path d="M-1.7 -14.4Q-2.8 -12 -2.1 -9.6" className="u-hi-line" />}
+            <circle cx={0.9} cy={-12.6} r={1.5} fill={fill} className="u-line" />
+            <circle cx={0} cy={-16.8} r={1.5} className="u-skin u-line" />
+            <path d="M-1.9 -16.2Q-2.2 -19.4 0 -19.4Q1.8 -19.2 1.5 -17.2Q0.3 -18.2 -0.8 -17.6Z" className="u-cloak u-line" />
+          </g>
         </g>
       );
   }
 });
+
+/** A plain boat under a land unit taking passage by sea. */
+function Skiff({ w }: { w: number }) {
+  return (
+    <g>
+      <ellipse cx={1} cy={1.6} rx={w + 1} ry={2.6} className="u-water-shadow" />
+      <path d={`M${-w - 1} 2Q${-w - 5} 1.4 ${-w - 9} 2.8`} className="u-wake" />
+      <path d={`M${-w} -2.6H${w}Q${w - 1} 1.2 ${w - 4} 1.8H${-w + 3}Q${-w + 0.6} 1 ${-w} -2.6Z`} className="u-hull u-line" />
+      <path d={`M${-w + 0.6} -0.4H${w - 0.8}Q${w - 1.6} 1.2 ${w - 4} 1.8H${-w + 3}Q${-w + 1} 1 ${-w + 0.6} -0.4Z`} className="u-hull-shade" />
+    </g>
+  );
+}
+
+/** Under this size on screen (sprite units to pixels) a unit is drawn as its plain silhouette. */
+const LOD_HI = 0.72;
 
 /**
  * Where units standing in a city wait: trains and companies on dry land, ships on the water, away
@@ -566,6 +734,11 @@ function fanAngles(city: string, sea: boolean): number[] {
 const FANS: Record<string, { land: number[]; sea: number[] }> = {};
 for (const c of CITIES) FANS[c.id] = { land: fanAngles(c.id, false), sea: fanAngles(c.id, true) };
 
+/** The stretch of lane either side of a unit, in sheet units, that gives its heading. */
+const HEADING_SPAN = 6;
+/** The most a ship heels, in degrees, sailing straight up or down the sheet. */
+const SHIP_TILT = 7;
+
 /** A unit's hit circle, in sprite units before its own size: radius, and its centre above the feet. */
 const UNIT_HIT_R = 14;
 const UNIT_HIT_CITY_R = 10;
@@ -582,6 +755,49 @@ function standOff(cityR: number, ang: number, size: number, start: number): numb
   let ring = start;
   while (Math.hypot(Math.cos(ang) * ring, Math.sin(ang) * ring + hy) - hr < cityR + CITY_HIT_PAD + 1.5) ring += 1;
   return ring;
+}
+
+/**
+ * The units' life (bobbing, wakes, steps, oars, flags) runs off one beat rather than a CSS animation
+ * on each part: a late game has some three hundred moving parts, and Chrome samples every running
+ * animation on every frame even when steps() holds it still, which took Very fast on a throttled CPU
+ * from about 32 frames a second to 8. Instead, every 0.2s the live map's group gets new `data-b2`
+ * (0, 1), `data-b4` (0 to 3) and `data-b16` (0 to 3, a quarter as fast) attributes, and map.css
+ * poses each part from them: one restyle five times a second, nothing in between. Still, with no
+ * attributes, when motion is off or the system asks for reduced motion.
+ */
+const BEAT_MS = 200;
+function useUnitBeat() {
+  const ref = useRef<SVGGElement>(null);
+  const pace = usePace();
+  const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!mq) return;
+    const on = () => setReduced(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
+  useEffect(() => {
+    const g = ref.current;
+    if (!g) return;
+    const clear = () => { g.removeAttribute('data-b2'); g.removeAttribute('data-b4'); g.removeAttribute('data-b16'); };
+    if (pace === 'off' || reduced) {
+      clear();
+      return;
+    }
+    let n = 0;
+    const beat = () => {
+      g.setAttribute('data-b2', String(n % 2));
+      g.setAttribute('data-b4', String(n % 4));
+      g.setAttribute('data-b16', String(Math.floor(n / 4) % 4));
+      n = (n + 1) % 16;
+    };
+    beat();
+    const t = setInterval(beat, BEAT_MS);
+    return () => { clearInterval(t); clear(); };
+  }, [pace, reduced]);
+  return ref;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -694,6 +910,7 @@ export default function MapView({
   const onOrderRef = useRef(onOrder);
   const dusk = useDusk();
   const terrain = useTerrain(dusk);
+  const beatRef = useUnitBeat();
 
   // The opening view: Flanders to Venice, filling the frame.
   useLayoutEffect(() => {
@@ -926,16 +1143,21 @@ export default function MapView({
       return (
         <g key={`${r.a}-${r.b}-${r.kind}`} transform={`translate(${x} ${y}) scale(${sp * (hot ? 1 : 0.8)})`} pointerEvents="none">
           <title>{hot ? 'Dangerous: brigands or corsairs about' : 'A risky road'}</title>
-          <circle r={8.5} className={`map-danger-badge${soft}`} />
+          <circle cx={0.8} cy={1.3} r={9.4} className="map-danger-shadow" />
+          <circle r={9} className={`map-danger-disc${soft}`} />
+          <circle r={6.9} className="map-danger-ring" />
           {r.kind === 'sea' ? (
             <>
-              <path d="M-4 -1.2A4 4 0 1 1 4 -1.2V1.4H-4Z" className={`map-danger-skull${soft}`} />
-              <circle cx={-1.6} cy={-1.4} r={1.1} className="map-danger-badge" stroke="none" />
-              <circle cx={1.6} cy={-1.4} r={1.1} className="map-danger-badge" stroke="none" />
-              <path d="M-2.6 2.6V4.6M0 2.6V4.6M2.6 2.6V4.6" className={`map-danger-mark${soft}`} />
+              <path d="M-4.6 2.6L4.6 5.4M4.6 2.6L-4.6 5.4" className="map-danger-bone" />
+              <path d="M-3.9 -0.8A3.9 3.7 0 1 1 3.9 -0.8Q3.9 1.2 2.4 1.7V3.2H-2.4V1.7Q-3.9 1.2 -3.9 -0.8Z" className="map-danger-skull" />
+              <circle cx={-1.5} cy={-0.9} r={1.05} className={`map-danger-eye${soft}`} />
+              <circle cx={1.5} cy={-0.9} r={1.05} className={`map-danger-eye${soft}`} />
             </>
           ) : (
-            <path d="M-4.6 -4.6L4.6 4.6M4.6 -4.6L-4.6 4.6M-5 2.4L-2.4 5M5 2.4L2.4 5" className={`map-danger-mark${soft}`} />
+            <>
+              <path d="M-4.4 4.4L4.6 -4.6M4.4 4.4L-4.6 -4.6" className="map-danger-blade" />
+              <path d="M-5.4 2L-2 5.4M5.4 2L2 5.4" className="map-danger-guard" />
+            </>
           )}
         </g>
       );
@@ -958,8 +1180,27 @@ export default function MapView({
       pts.push(...laneOf(at, c, hopKind(selectedUnit, at, c)).pts.slice(1));
       at = c;
     }
-    return pts.length >= 2 ? linePoints(pts) : null;
-  }, [selectedUnit, frac]);
+    if (pts.length < 2) return null;
+    // An arrowhead where the way meets the destination town's edge, pointing on along the road.
+    const dest = at ? TIERS[Math.min(5, Math.max(1, CITY[at]?.wealth ?? 1))].r * q : 0;
+    let back = dest, i = pts.length - 1;
+    let head: Pt = pts[i], from: Pt = pts[i - 1];
+    while (i > 0) {
+      const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (d >= back) {
+        const f = d > 0 ? back / d : 0;
+        head = [pts[i][0] + (pts[i - 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i - 1][1] - pts[i][1]) * f];
+        from = pts[i - 1];
+        break;
+      }
+      back -= d;
+      i--;
+      head = pts[i];
+      from = pts[Math.max(0, i - 1)];
+    }
+    const ang = (Math.atan2(head[1] - from[1], head[0] - from[0]) * 180) / Math.PI;
+    return { points: linePoints(pts), head, ang: Math.round(ang) };
+  }, [selectedUnit, frac, q]);
 
   // Its trade route, stop to stop, over the cities between.
   const routeLine = useMemo(() => {
@@ -1014,14 +1255,22 @@ export default function MapView({
 
   // Units on the road follow their lane; the player's draw last, on top.
   const placed = useMemo(() => {
-    const out: { u: Unit; x: number; y: number; flip: boolean; inCity?: boolean; under?: boolean }[] = [...standing];
+    const out: { u: Unit; x: number; y: number; flip: boolean; tilt?: number; inCity?: boolean; under?: boolean }[] = [...standing];
     for (const x of s.units) {
       if (x.at || !x.from || !x.to) continue;
       const lane = legLane(x);
       const t = legT(x, frac);
       const [px, py] = along(lane, t);
-      const [ax] = along(lane, Math.max(0, t - 0.02));
-      const [bx] = along(lane, Math.min(1, t + 0.02));
+      // The heading: the lane a few sheet units either side (the A* lanes zigzag at a finer grain).
+      const dt = HEADING_SPAN / Math.max(1, lane.len);
+      const [ax, ay] = along(lane, Math.max(0, t - dt));
+      const [bx, by] = along(lane, Math.min(1, t + dt));
+      const vx = bx - ax, vy = by - ay, vl = Math.hypot(vx, vy);
+      // Facing: east or west by the heading; on a stretch running nearly north or south, by the leg's
+      // overall direction, so a lane that wavers about the vertical does not flip the unit to and fro.
+      const flip = vl > 0 && Math.abs(vx) > 0.3 * vl ? vx < 0 : (POS[x.to]?.[0] ?? 0) < (POS[x.from]?.[0] ?? 0);
+      // A ship heels a little, bow up when heading up the sheet, bow down heading down.
+      const tilt = vl > 0 && legKind(x) === 'sea' ? Math.max(-1, Math.min(1, vy / vl)) * SHIP_TILT : 0;
       // Passing over a town (leaving or reaching it), a unit draws beneath the town, so a click on the
       // town still finds the town; the rest of the unit still takes its own clicks.
       const size = x.owner === 'player' ? 1.3 : 0.95;
@@ -1030,10 +1279,18 @@ export default function MapView({
         const [cx, cy] = POS[c.id] ?? [0, 0];
         return Math.hypot(px - cx, hy - cy) < hr + (TIERS[Math.min(5, Math.max(1, c.wealth))].r + CITY_HIT_PAD) * q;
       });
-      out.push({ u: x, x: px, y: py, flip: bx < ax, under });
+      out.push({ u: x, x: px, y: py, flip, tilt, under });
     }
-    return out.sort((a, b) => Number(a.u.owner === 'player') - Number(b.u.owner === 'player') || a.y - b.y);
-  }, [standing, s.units, frac, q]);
+    // Rivals' units out of sight are not drawn at all: a late game has sixty of them, and each costs
+    // its layout and paint on every frame while the clock runs. The player's always are (the guided
+    // tour and the panel find them by id, and pan the map to them), and so is the one selected.
+    const margin = 40 * sp;
+    // The visible sheet: the viewBox shows W/2 plus or minus half the box over s0, before the view.
+    const x0 = (W / 2 - box.w / (2 * s0) - view.tx) / k - margin, x1 = (W / 2 + box.w / (2 * s0) - view.tx) / k + margin;
+    const y0 = (H / 2 - box.h / (2 * s0) - view.ty) / k - margin, y1 = (H / 2 + box.h / (2 * s0) - view.ty) / k + margin;
+    const seen = out.filter(p => p.u.owner === 'player' || p.u.id === selection?.id || (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1));
+    return seen.sort((a, b) => Number(a.u.owner === 'player') - Number(b.u.owner === 'player') || a.y - b.y);
+  }, [standing, s.units, frac, q, sp, box, s0, k, view.tx, view.ty, selection?.id]);
 
   // Names on banners: the most important first, each beside its own town where it covers no other
   // name, no other town and no unit waiting in a town, and inside the visible map. A banner that
@@ -1127,16 +1384,21 @@ export default function MapView({
     if (selectedUnit && selectedUnit.owner === 'player') onOrder(id);
   };
 
-  const unitEl = ({ u: x, x: px, y: py, flip, inCity, under }: (typeof placed)[number]) => {
+  const unitEl = ({ u: x, x: px, y: py, flip, tilt, inCity, under }: (typeof placed)[number]) => {
     const mine = x.owner === 'player';
     const sel = selectedUnit?.id === x.id;
     const size = mine ? 1.3 : 0.95;
+    const lod: Lod = spriteScale * size >= LOD_HI ? 'hi' : 'lo';
+    const ship = UNIT[x.kind].medium === 'sea';
+    const afloat = !ship && !x.at && x.passage;
+    // A land unit's plain silhouette is drawn a little larger: its parts are smaller than a ship's.
+    const turn = [flip ? 'scale(-1 1)' : '', tilt ? `rotate(${Math.round(tilt * 10) / 10})` : '', lod === 'lo' && !ship ? 'scale(1.2)' : ''].join(' ').trim();
     return (
       <g
         key={x.id}
         id={`hn-unit-${x.id}`}
         data-unit={x.id}
-        className={mine ? 'map-unit' : 'map-unit map-unit--rival'}
+        className={`map-unit${mine ? '' : ' map-unit--rival'}${x.at ? '' : ' is-moving'}`}
         transform={`translate(${px} ${py}) scale(${q * size})`}
         style={{ cursor: 'pointer' }}
         pointerEvents={under && sel ? 'none' : undefined}
@@ -1149,10 +1411,15 @@ export default function MapView({
       >
         <title>{`${x.name} (${UNIT[x.kind].name})`}</title>
         <circle r={inCity ? UNIT_HIT_CITY_R : UNIT_HIT_R} cy={UNIT_HIT_Y} fill="transparent" />
-        {sel && <ellipse cx={0} cy={1.5} rx={14} ry={6} className="u-sel" pointerEvents="none" />}
-        <ellipse cx={1} cy={1.8} rx={9} ry={2.4} className="m-shadow" pointerEvents="none" />
-        <g transform={flip ? 'scale(-1 1)' : undefined} pointerEvents="none">
-          <UnitArt kind={x.kind} fill={HOUSE_FILL[x.owner]} />
+        {sel && (
+          <g pointerEvents="none">
+            <ellipse cx={0} cy={1.2} rx={ship ? 17 : 15} ry={5.6} className="u-sel-edge" />
+            <ellipse cx={0} cy={1.2} rx={ship ? 17 : 15} ry={5.6} className="u-sel" />
+          </g>
+        )}
+        {!ship && !afloat && <ellipse cx={2} cy={0.6} rx={x.kind === 'mule' ? 14 : 9.5} ry={2.2} className="m-shadow" pointerEvents="none" />}
+        <g transform={turn || undefined} pointerEvents="none">
+          <UnitArt kind={x.kind} fill={HOUSE_FILL[x.owner]} lod={lod} afloat={afloat} />
         </g>
       </g>
     );
@@ -1182,11 +1449,14 @@ export default function MapView({
         onClick={() => { if (isClick() && !targeting) onSelect(null); }}
         onContextMenu={e => e.preventDefault()}
       >
-        <g transform={transform}>
+        <g transform={transform} ref={beatRef}>
           {pathLine && (
             <>
-              <polyline points={pathLine} className="map-path-edge" strokeWidth={8 * u} vectorEffect="non-scaling-stroke" />
-              <polyline points={pathLine} className="map-path" strokeWidth={3.2 * u} strokeDasharray={`${10 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
+              <polyline points={pathLine.points} className="map-path-edge" strokeWidth={7 * u} vectorEffect="non-scaling-stroke" />
+              <polyline points={pathLine.points} className="map-path" strokeWidth={3.2 * u} strokeDasharray={`${10 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
+              <g transform={`translate(${pathLine.head[0]} ${pathLine.head[1]}) rotate(${pathLine.ang}) scale(${sp})`} pointerEvents="none">
+                <path d="M-10 -7L1 0L-10 7L-7 0Z" className="map-path-head" />
+              </g>
             </>
           )}
           {placed.filter(p => p.under && p.u.id !== selectedUnit?.id).map(unitEl)}
