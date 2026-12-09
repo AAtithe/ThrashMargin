@@ -11,30 +11,31 @@ import {
   ChapterPanel, ChroniclePanel, CityPanel, ContractsPanel, HousePanel, RivalsPanel, UnitPanel,
 } from '../components/panels';
 import { d } from '../components/ui';
+import { Icon, type IconName } from '../components/icons';
 import { refusal } from '../sim/actions';
-import { CHAPTERS, CITY, END_YEAR, HOUSES, REGION_NAMES, formatDate } from '../sim/content';
+import { CHAPTERS, CITY, END_YEAR, HOUSE_COLOUR, HOUSES, REGION_NAMES, formatDate } from '../sim/content';
 import type { GameAction, GameState } from '../sim/types';
 import { creditLimit, netWorth } from '../sim/world';
 import { FONT, UI } from '../theme';
 
 /** Days per second at each speed. */
-const SPEEDS = [
-  { label: 'Pause', rate: 0 },
-  { label: 'Slow', rate: 0.5 },
-  { label: 'Normal', rate: 1 },
-  { label: 'Fast', rate: 3 },
-  { label: 'Very fast', rate: 8 },
-] as const;
+const SPEEDS: readonly { label: string; rate: number; icon: IconName }[] = [
+  { label: 'Pause', rate: 0, icon: 'pause' },
+  { label: 'Slow', rate: 0.5, icon: 'slow' },
+  { label: 'Normal', rate: 1, icon: 'normal' },
+  { label: 'Fast', rate: 3, icon: 'fast' },
+  { label: 'Very fast', rate: 8, icon: 'veryfast' },
+];
 const TICK_MS = 250;
 
 type Tab = 'selected' | 'house' | 'condotte' | 'chapter' | 'rivals' | 'chronicle';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'selected', label: 'Selected' },
-  { id: 'house', label: 'House' },
-  { id: 'condotte', label: 'Condotte' },
-  { id: 'chapter', label: 'Chapter' },
-  { id: 'rivals', label: 'Rivals' },
-  { id: 'chronicle', label: 'Chronicle' },
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: 'selected', label: 'Selected', icon: 'selected' },
+  { id: 'house', label: 'House', icon: 'house' },
+  { id: 'condotte', label: 'Condotte', icon: 'condotte' },
+  { id: 'chapter', label: 'Chapter', icon: 'chapter' },
+  { id: 'rivals', label: 'Rivals', icon: 'rivals' },
+  { id: 'chronicle', label: 'Chronicle', icon: 'chronicle' },
 ];
 
 const introKey = (id: string) => `hniccolo_intro_${id}`;
@@ -144,6 +145,11 @@ export default function GameScreen() {
     }
   }, []);
 
+  // A new page of the ledger opens at its top, not wherever the last one was scrolled to.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelKey = `${tab}:${selection?.kind ?? ''}:${selection?.id ?? ''}`;
+  useEffect(() => { panelRef.current?.scrollTo?.({ top: 0 }); }, [panelKey]);
+
   const selectedUnit = selection?.kind === 'unit' && s ? s.units.find(u => u.id === selection.id) : undefined;
   const canOrder = !!selectedUnit && selectedUnit.owner === 'player';
 
@@ -214,7 +220,7 @@ export default function GameScreen() {
           onTarget={() => setTargeting(t => !t)} onSelectCity={c => selectCity(c)} />
       );
     } else {
-      panel = <p style={{ color: UI.textSoft, fontSize: '0.85rem' }}>Click a city or a unit on the map.</p>;
+      panel = <p className="hn-soft">Click a city or a unit on the map.</p>;
     }
   } else if (tab === 'house') panel = <HousePanel s={s} act={act} why={why} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
   else if (tab === 'condotte') panel = <ContractsPanel s={s} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
@@ -222,35 +228,47 @@ export default function GameScreen() {
   else if (tab === 'rivals') panel = <RivalsPanel s={s} />;
   else panel = <ChroniclePanel s={s} onSelectCity={c => selectCity(c)} />;
 
-  const headStat = (label: string, value: string, colour?: string) => (
-    <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
-      <span style={{ color: UI.textSoft }}>{label} </span>
-      <span style={{ color: colour ?? UI.text, fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+  /** A figure in the header: a parchment plaque with its icon in a medallion and its name beneath. */
+  const headStat = (label: string, value: string, icon: IconName, tone?: 'warn' | 'bad', extra?: string) => (
+    <span className={`hn-res${tone ? ` is-${tone}` : ''}${extra ? ` ${extra}` : ''}`} title={`${label}: ${value}`}>
+      <span className="hn-res-medal"><Icon name={icon} size={20} /></span>
+      <span className="hn-res-text">
+        <span className="hn-res-val">{value}</span>
+        <span className="hn-res-label">{label}</span>
+      </span>
     </span>
   );
 
   return (
     <div className="hn-screen" style={{ background: UI.ground, color: UI.text, fontFamily: FONT.body }}>
       <PortalNav variant="header" />
-      <header className="hn-head">
+      <header className="hn-head hn-wood">
         <div className="hn-head-group">
-          <Link to="/" style={{ color: UI.brass, fontFamily: FONT.display, textDecoration: 'none' }} onClick={() => flush()}>The House of Niccolò</Link>
-          <span style={{ fontFamily: FONT.display, fontSize: '1rem', minWidth: '9.5rem' }} aria-live="off" data-day={s.day}>{formatDate(s.day)}</span>
+          <Link to="/" className="hn-brand" onClick={() => flush()}>
+            <Icon name="crest" size={26} />The House of Niccolò
+          </Link>
+          <span className="hn-res hn-res--date">
+            <span className="hn-res-medal"><Icon name="date" size={20} /></span>
+            <span className="hn-res-text">
+              <span className="hn-res-val" aria-live="off" data-day={s.day}>{formatDate(s.day)}</span>
+              <span className="hn-res-label">{running ? `${SPEEDS[speed].label} pace` : 'Time stands still'}</span>
+            </span>
+          </span>
         </div>
-        <div className="hn-head-group" role="group" aria-label="Speed">
+        <div className="hn-head-group hn-speed" role="group" aria-label="Speed">
           {SPEEDS.map((sp, i) => (
-            <button key={sp.label} type="button" className={`kit-btn kit-btn--small nr-btn${speed === i ? ' kit-btn--primary' : ''}`}
-              aria-pressed={speed === i} onClick={() => setSpeed(i)} disabled={s.status !== 'active'}>
-              {sp.label}
+            <button key={sp.label} type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn"
+              aria-pressed={speed === i} onClick={() => setSpeed(i)} disabled={s.status !== 'active'} title={`${sp.label} (key ${i + 1})`}>
+              <Icon name={sp.icon} size={14} />{sp.label}
             </button>
           ))}
         </div>
-        <div className="hn-head-group">
-          {headStat('Cash', d(h.cash), h.cash < 0 ? UI.bad : undefined)}
-          {headStat('Owed', d(h.debt), h.debt > limit ? UI.bad : h.debt > 0 ? UI.warn : undefined)}
-          {headStat('Worth', d(netWorth(s, 'player')))}
-          {headStat('Standing', String(Math.round(h.standing)))}
-          {headStat('Chapter', `${chapter.index + 1}. ${chapter.title}`)}
+        <div className="hn-head-group hn-head-group--figures">
+          {headStat('Cash', d(h.cash), 'ducats', h.cash < 0 ? 'bad' : undefined)}
+          {headStat('Owed', d(h.debt), 'debt', h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined)}
+          {headStat('Worth', d(netWorth(s, 'player')), 'worth')}
+          {headStat('Standing', String(Math.round(h.standing)), 'standing')}
+          {headStat('Chapter', `${chapter.index + 1}. ${chapter.title}`, 'chapter', undefined, 'hn-res--chapter')}
         </div>
       </header>
       <div className="hn-main">
@@ -262,24 +280,25 @@ export default function GameScreen() {
             }}
             onOrder={order} />
           {targeting && <div className="hn-hint">Click a city to send {selectedUnit?.name ?? 'the unit'} there. Escape cancels.</div>}
-          {!targeting && canOrder && <div className="hn-hint" style={{ borderColor: UI.rule }}>Right-click a city to send {selectedUnit!.name} there.</div>}
-          {toast && <div className="hn-toast" role="status" key={toast.n}>{toast.text}</div>}
+          {!targeting && canOrder && <div className="hn-hint is-quiet">Right-click a city to send {selectedUnit!.name} there.</div>}
+          {toast && <div className="hn-toast" role="status" key={toast.n}><Icon name="seal" size={20} /><span>{toast.text}</span></div>}
         </div>
-        <aside className="hn-side" aria-label="Details">
+        <aside className="hn-side hn-wood hn-studs" aria-label="Details">
           <nav className="hn-tabs" aria-label="Panels">
             {TABS.map(t => (
-              <button key={t.id} type="button" className={`kit-btn kit-btn--small nr-btn${tab === t.id ? ' kit-btn--primary' : ''}`}
+              <button key={t.id} type="button" className="kit-btn kit-btn--small hn-tab"
                 aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
-                {t.label}
+                <Icon name={t.icon} size={20} />
+                <span className="hn-tab-label">{t.label}</span>
               </button>
             ))}
           </nav>
-          <div className="hn-panel">{panel}</div>
+          <div className="hn-panel hn-parchment" ref={panelRef}>{panel}</div>
         </aside>
       </div>
 
       {!introSeen && s.status === 'active' && pending === null && (
-        <Modal title="Bruges, 1460" onClose={() => {
+        <Modal title="Bruges, 1460" kicker="The House of Niccolò" onClose={() => {
           try { localStorage.setItem(introKey(s.id), '1'); } catch { /* private mode */ }
           setIntroSeen(true);
           setSpeed(2);
@@ -293,25 +312,23 @@ export default function GameScreen() {
             Click a city to see its market and build. Click a unit, then right-click a city (or press Send to) to order it there. Give a ship
             or train a trade route and it will run it alone. The Chapter tab shows what this chapter asks of you.
           </p>
-          <p style={{ color: UI.textSoft }}>
+          <p className="hn-soft">
             Rivals: {HOUSES.map(x => x.name).join(', ')}. The game runs to {END_YEAR}, about two and a half hours at Normal speed.
           </p>
         </Modal>
       )}
 
       {pending !== null && s.status === 'active' && (
-        <Modal title={`${CHAPTERS[pending].title}: done`} onClose={() => act({ type: 'READ_CHAPTER' })}
+        <Modal title={`${CHAPTERS[pending].title}: done`} kicker={`Chapter ${pending + 1} of ${CHAPTERS.length}`} onClose={() => act({ type: 'READ_CHAPTER' })}
           button={pending + 1 < CHAPTERS.length ? `Begin ${CHAPTERS[pending + 1].title}` : 'Play on'}>
           <p>{CHAPTERS[pending].outro}</p>
-          {CHAPTERS[pending].reward.cash > 0 && <p style={{ color: UI.good }}>The house receives {d(CHAPTERS[pending].reward.cash)} and {CHAPTERS[pending].reward.standing} standing.</p>}
+          {CHAPTERS[pending].reward.cash > 0 && <p style={{ color: UI.good, fontWeight: 700 }}>The house receives {d(CHAPTERS[pending].reward.cash)} and {CHAPTERS[pending].reward.standing} standing.</p>}
           {pending + 1 < CHAPTERS.length && (
             <>
-              <h3 style={{ fontFamily: FONT.display, color: UI.brass, fontWeight: 'normal', margin: '1rem 0 0.3rem' }}>
-                Chapter {pending + 2}: {CHAPTERS[pending + 1].title}
-              </h3>
+              <h3>Chapter {pending + 2}: {CHAPTERS[pending + 1].title}</h3>
               <p>{CHAPTERS[pending + 1].intro}</p>
               {CHAPTERS[pending + 1].opens.length > 0 && (
-                <p style={{ color: UI.textSoft }}>Now open to your house: {CHAPTERS[pending + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}.</p>
+                <p className="hn-soft">Now open to your house: {CHAPTERS[pending + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}.</p>
               )}
             </>
           )}
@@ -324,19 +341,34 @@ export default function GameScreen() {
   );
 }
 
-function Modal({ title, children, onClose, button }: { title: string; children: React.ReactNode; onClose: () => void; button: string }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  useEffect(() => { ref.current?.focus(); }, []);
+/** A charter on a scroll: wooden rollers top and bottom, a title, the text, and a sealed footer. */
+function Scroll({ title, kicker, children, foot }: { title: string; kicker?: string; children: React.ReactNode; foot: React.ReactNode }) {
   return (
     <div className="hn-modal-back" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="hn-modal" style={{ fontSize: '0.9rem', lineHeight: 1.55 }}>
-        <h2 style={{ fontFamily: FONT.display, color: UI.brass, fontWeight: 'normal', margin: '0 0 0.6rem' }}>{title}</h2>
-        {children}
-        <div style={{ marginTop: '1rem' }}>
-          <button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onClose}>{button}</button>
+      <div className="hn-scroll">
+        <div className="hn-modal hn-parchment">
+          {kicker && <p className="hn-kicker" style={{ textAlign: 'center' }}>{kicker}</p>}
+          <h2 className="hn-modal-title">{title}</h2>
+          <div className="hn-modal-rule" aria-hidden />
+          {children}
+          <div className="hn-modal-foot">
+            <Icon name="seal" size={40} />
+            {foot}
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function Modal({ title, children, onClose, button, kicker }: { title: string; children: React.ReactNode; onClose: () => void; button: string; kicker?: string }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  return (
+    <Scroll title={title} kicker={kicker}
+      foot={<button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onClose}>{button}</button>}>
+      {children}
+    </Scroll>
   );
 }
 
@@ -348,31 +380,32 @@ function EndLedger({ s }: { s: GameState }) {
   const place = rows.findIndex(r => r.id === 'player') + 1;
   const bankrupt = s.endReason === 'bankrupt';
   return (
-    <div className="hn-modal-back" role="dialog" aria-modal="true" aria-label="The final ledger">
-      <div className="hn-modal" style={{ fontSize: '0.9rem', lineHeight: 1.55 }}>
-        <h2 style={{ fontFamily: FONT.display, color: UI.brass, fontWeight: 'normal', margin: '0 0 0.6rem' }}>
-          {bankrupt ? 'The Medici call in the debt' : `${END_YEAR}: the final ledger`}
-        </h2>
-        <p>
+    <Scroll title={bankrupt ? 'The Medici call in the debt' : `${END_YEAR}: the final ledger`} kicker="The final ledger"
+      foot={<Link to="/" className="kit-btn kit-btn--primary nr-btn" style={{ textDecoration: 'none' }}>Back to your houses</Link>}>
+        <p className="hn-ledger-place">
           {bankrupt
             ? `On ${formatDate(s.day)} the Bruges branch closed your line. The house is sold up to pay it.`
             : `${s.chapter.won ? 'Every chapter done. ' : `You reached chapter ${s.chapter.index + 1} of ${CHAPTERS.length}. `}Your house finishes ${place === 1 ? 'first' : `in place ${place}`} of five.`}
         </p>
         <table className="hn-table" style={{ margin: '0.6rem 0' }}>
           <tbody>
-            {rows.map(r => (
-              <tr key={r.id}><td style={{ color: r.id === 'player' ? UI.brass : UI.text }}>{r.name}</td><td className="num">{d(r.worth)}</td></tr>
+            {rows.map((r, i) => (
+              <tr key={r.id} style={r.id === 'player' ? { fontWeight: 700 } : undefined}>
+                <td style={{ width: '2rem', color: UI.textSoft }}>{i + 1}.</td>
+                <td style={{ color: r.id === 'player' ? UI.brass : UI.text }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <span className="hn-swatch" style={{ background: HOUSE_COLOUR[r.id] }} aria-hidden />{r.name}
+                  </span>
+                </td>
+                <td className="num">{d(r.worth)}</td>
+              </tr>
             ))}
           </tbody>
         </table>
-        <p style={{ color: UI.textSoft }}>
+        <p className="hn-soft">
           Condotte completed {st.contractsDone}, battles won {st.battlesWon}, missions done {st.missionsDone}, schemes foiled {st.schemesFoiled},
           cities visited {st.visited.length} of {Object.keys(CITY).length}.
         </p>
-        <div style={{ marginTop: '1rem' }}>
-          <Link to="/" className="kit-btn kit-btn--primary nr-btn" style={{ textDecoration: 'none' }}>Back to your houses</Link>
-        </div>
-      </div>
-    </div>
+    </Scroll>
   );
 }

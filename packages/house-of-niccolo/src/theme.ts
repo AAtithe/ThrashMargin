@@ -1,16 +1,16 @@
 /**
- * The House of Niccolò's palette: Banco di Niccolò's chrome (itself Tea Race's), duplicated on
- * purpose so the portal reads as one place. Cross-package imports do not survive Vercel's file
- * tracing. Map and house colours are added below.
- */
-/*
- * Every colour below is a CSS variable reference; the light and dark values live in styles.css and
- * lib/colorScheme.ts picks between them. Never append hex alpha (`${UI.bad}55`): add a token.
+ * The House of Niccolò's palette. Every colour below is a CSS variable reference; the light
+ * (daylight) and dark (candlelight) values live in styles.css and lib/colorScheme.ts picks between
+ * them. Never append hex alpha (`${UI.bad}55`): add a token to both blocks instead.
+ *
+ * Most of the look is in styles.css as classes (wood, parchment, studs, plaques, tabs); these
+ * references are for the few colours a component chooses at run time.
  */
 export const UI = {
   ground: 'var(--ui-ground)',
   panel: 'var(--ui-panel)',
   panelRaised: 'var(--ui-panel-raised)',
+  panelSunk: 'var(--ui-panel-sunk)',
   rule: 'var(--ui-rule)',
   ruleStrong: 'var(--ui-rule-strong)',
 
@@ -19,6 +19,7 @@ export const UI = {
   textFaint: 'var(--ui-text-faint)',
 
   brass: 'var(--ui-brass)',
+  onAccent: 'var(--ui-on-accent)',
   verdigris: 'var(--ui-verdigris)',
   ensign: 'var(--ui-ensign)',
 
@@ -37,6 +38,17 @@ export const UI = {
   tintBad: 'var(--ui-tint-bad)',
   tintBrass: 'var(--ui-tint-brass)',
   badRule: 'var(--ui-bad-rule)',
+
+  /** Wood (header, frame, tabs) and the cream lettering carved into it. */
+  wood: 'var(--ui-wood)',
+  woodLight: 'var(--ui-wood-light)',
+  woodDark: 'var(--ui-wood-dark)',
+  woodDeep: 'var(--ui-wood-deep)',
+  woodText: 'var(--ui-wood-text)',
+  woodTextSoft: 'var(--ui-wood-text-soft)',
+  /** Brass studs and gold. */
+  stud: 'var(--ui-stud)',
+  gold: 'var(--ui-gold)',
 } as const;
 
 /** The map: sea lanes, roads, closed country, and danger. */
@@ -53,8 +65,9 @@ export const MAP = {
   plague: 'var(--hn-plague)',
 } as const;
 
+/** The font stacks, as CSS variables set once in styles.css. */
 export const FONT = {
-  display: '"Superclarendon", "Rockwell", "Bookman Old Style", Georgia, serif',
-  body: '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif',
+  display: 'var(--hn-font-display)',
+  body: 'var(--hn-font-body)',
   data: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace',
 } as const;

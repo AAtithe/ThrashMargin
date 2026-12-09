@@ -20,7 +20,8 @@ import {
   building, cargoTotal, creditLimit, netWorth, strength, troopCount, upkeep, warehouse, warehouseCap,
 } from '../sim/world';
 import { UI } from '../theme';
-import { Bar, Btn, Empty, H3, Qty, SOFT, Section, Stat, TITLE, d, num } from './ui';
+import { Icon } from './icons';
+import { Bar, Btn, Cargo, Empty, GoodName, Qty, SOFT, Section, Stat, Title, d, num } from './ui';
 
 export interface PanelProps {
   s: GameState;
@@ -91,7 +92,7 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
 
   return (
     <div>
-      <h2 style={TITLE}>{c.name}</h2>
+      <Title icon="city">{c.name}</Title>
       <p style={SOFT}>
         {REGION_NAMES[c.region] ?? c.region}. Held by {POWER_NAMES[power] ?? power}; your favour there {fav > 0 ? '+' : ''}{fav}.
         {c.port ? ' A port.' : ''}
@@ -100,14 +101,14 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
       </p>
       {onSendHere && open && (
         <div style={{ marginBottom: '0.8rem' }}>
-          <Btn tone="primary" onClick={() => onSendHere(cityId)}>Send the selected unit here</Btn>
+          <Btn tone="primary" onClick={() => onSendHere(cityId)}><Icon name="selected" size={16} />Send the selected unit here</Btn>
         </div>
       )}
 
-      <Section title="Market" right={<span style={{ ...SOFT, margin: 0 }}>spread {num(sp * 100, 1)}%</span>}>
+      <Section title="Market" icon="ducats" right={<span style={{ ...SOFT, margin: 0, whiteSpace: 'nowrap' }}>spread {num(sp * 100, 1)}%</span>}>
         {holds.length > 0 && open && (
           <div className="hn-row" style={{ marginBottom: '0.45rem' }}>
-            <label style={{ fontSize: '0.8rem', color: UI.textSoft }} htmlFor="hn-hold">Deal from</label>
+            <label style={{ fontSize: '0.84rem', color: UI.textSoft }} htmlFor="hn-hold">Deal from</label>
             <select id="hn-hold" className="kit-input hn-select" value={holdId} onChange={e => setHoldId(e.target.value)}>
               {holds.map(h => <option key={h.id} value={h.id}>{h.label}</option>)}
             </select>
@@ -117,6 +118,7 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
         {open && holds.length === 0 && (
           <p style={SOFT}>To deal here, bring a ship or mule train, or open an agency for a warehouse.</p>
         )}
+        <div className="hn-table-wrap">
         <table className="hn-table">
           <thead>
             <tr>
@@ -140,13 +142,13 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
               const sellA: GameAction = { type: 'SELL', unitId, city: cityId, good: g as GoodId, qty: Math.min(qty, held) || qty };
               return (
                 <tr key={g}>
-                  <td style={{ color: cheap ? UI.good : dear ? UI.warn : UI.text }}>{GOOD[g as GoodId].name}</td>
+                  <td style={{ color: cheap ? UI.good : dear ? UI.warn : UI.text, fontWeight: cheap || dear ? 700 : undefined }}><GoodName good={g as GoodId} /></td>
                   <td className="num">{num(buy)}</td>
                   <td className="num">{num(sell)}</td>
                   <td className="num">{Math.floor(e.stock)}</td>
                   {holds.length > 0 && open && <td className="num">{held}</td>}
                   {holds.length > 0 && open && (
-                    <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    <td className="hn-deal">
                       <button type="button" className="kit-btn kit-btn--small nr-btn" disabled={!!why(buyA)} title={why(buyA) ?? `Buy ${qty}`}
                         aria-label={`Buy ${qty} ${GOOD[g as GoodId].name}`} onClick={() => act(buyA)}>Buy</button>{' '}
                       <button type="button" className="kit-btn kit-btn--small nr-btn" disabled={!!why(sellA)} title={why(sellA) ?? `Sell ${sellA.qty}`}
@@ -158,13 +160,14 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
             })}
           </tbody>
         </table>
+        </div>
         <p style={{ ...SOFT, marginTop: '0.35rem' }}>
-          Green goods are cheap here, amber dear. Prices move as you deal: buying lifts them, selling drops them, and they drift back by the day.
+          Goods in green are cheap here, in amber dear. Prices move as you deal: buying lifts them, selling drops them, and they drift back by the day.
         </p>
       </Section>
 
       {open && (
-        <Section title="Your house here">
+        <Section title="Your house here" icon="house">
           {BUILDING_KINDS.map(kind => {
             if (kind === 'workshop' && !c.workshop) return null;
             if (kind === 'shipyard' && !c.port) return null;
@@ -173,11 +176,16 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
             const a: GameAction = { type: 'BUILD', city: cityId, kind };
             const name = kind === 'workshop' && c.workshop ? WORKSHOP[c.workshop].name : BUILDING[kind].name;
             return (
-              <div key={kind} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', padding: '0.25rem 0', borderBottom: `1px solid ${UI.rule}` }}>
-                <div style={{ fontSize: '0.82rem' }}>
-                  {name}{b ? ` level ${b.level}` : ''}
-                  {b && b.disabledUntil > s.day && <span style={{ color: UI.bad }}> (idle until {shortDate(b.disabledUntil)})</span>}
-                  <div style={{ fontSize: '0.72rem', color: UI.textSoft }}>{kind === 'workshop' && c.workshop ? workshopLine(c.workshop) : BUILDING[kind].blurb}</div>
+              <div key={kind} className="hn-card hn-building">
+                <div style={{ minWidth: 0 }}>
+                  <div className="hn-building-name">
+                    <Icon name={kind} size={22} />
+                    <span>
+                      {name}{b && <span className="hn-level">level {b.level}</span>}
+                      {b && b.disabledUntil > s.day && <span style={{ color: UI.bad, fontWeight: 'normal' }}> (idle until {shortDate(b.disabledUntil)})</span>}
+                    </span>
+                  </div>
+                  <div className="hn-building-blurb">{kind === 'workshop' && c.workshop ? workshopLine(c.workshop) : BUILDING[kind].blurb}</div>
                 </div>
                 {cost !== null && (
                   <Btn disabledReason={why(a) ?? undefined} disabled={!!why(a)} onClick={() => act(a)}>
@@ -191,14 +199,14 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
       )}
 
       {open && (
-        <Section title="Buy">
+        <Section title="Buy" icon="cog">
           <div className="hn-row">
             {UNIT_KINDS_FOR_SALE.map(kind => {
               const a: GameAction = { type: 'BUY_UNIT', city: cityId, kind };
               if (UNIT[kind].medium === 'sea' && !c.port) return null;
               return (
                 <Btn key={kind} disabled={!!why(a)} disabledReason={why(a) ?? undefined} onClick={() => act(a)} title={UNIT[kind].blurb}>
-                  {UNIT[kind].name} {d(unitCost(s, cityId, kind))}
+                  <Icon name={kind} size={18} />{UNIT[kind].name} {d(unitCost(s, cityId, kind))}
                 </Btn>
               );
             })}
@@ -209,19 +217,22 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
       {open && <Recruit s={s} act={act} why={why} cityId={cityId} />}
 
       {offers.length > 0 && (
-        <Section title="Condotte offered here">
-          {offers.map(k => <p key={k.id} style={{ fontSize: '0.8rem', margin: '0.2rem 0' }}>{k.title}: {d(k.pay)} a day, needs strength {k.minStrength}.</p>)}
+        <Section title="Condotte offered here" icon="condotte">
+          {offers.map(k => <p key={k.id} style={{ fontSize: '0.86rem', margin: '0.2rem 0' }}>{k.title}: {d(k.pay)} a day, needs strength {k.minStrength}.</p>)}
           <p style={SOFT}>Take them from a company's panel or the Condotte tab.</p>
         </Section>
       )}
 
-      <Section title="Here now">
+      <Section title="Here now" icon="agent">
         {here.length === 0 && <Empty>Nobody of note.</Empty>}
         {here.map(u => (
-          <button key={u.id} type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn" style={{ display: 'flex', width: '100%', justifyContent: 'space-between', marginBottom: '0.2rem' }}
-            onClick={() => onSelectUnit(u.id)}>
-            <span style={{ color: HOUSE_COLOUR[u.owner] }}>{u.name}</span>
-            <span style={{ color: UI.textSoft }}>{kindLabel(u)}, {s.houses[u.owner].name}</span>
+          <button key={u.id} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectUnit(u.id)}>
+            <span className="hn-listbtn-main">
+              <span className="hn-swatch" style={{ background: HOUSE_COLOUR[u.owner] }} aria-hidden />
+              <Icon name={u.kind} size={20} />
+              {u.name}
+            </span>
+            <span className="hn-listbtn-side">{kindLabel(u)}, {s.houses[u.owner].name}</span>
           </button>
         ))}
         {theirs.length > 0 && (
@@ -244,17 +255,17 @@ function Recruit({ s, act, why, cityId, unitId }: PanelProps & { cityId: string;
   const avail = TROOP_KINDS.filter(t => canRecruit(s, cityId, t));
   if (!avail.length) return null;
   return (
-    <Section title={unitId ? 'Hire into this company' : 'Hire a company'}>
+    <Section title={unitId ? 'Hire into this company' : 'Hire a company'} icon="company">
       <div className="hn-row" style={{ marginBottom: '0.35rem' }}>
         <Qty value={n} onChange={setN} label="Men to hire" max={200} />
-        <span style={{ fontSize: '0.78rem', color: UI.textSoft }}>men of</span>
+        <span style={{ fontSize: '0.84rem', color: UI.textSoft }}>men of</span>
       </div>
       <div className="hn-row">
         {avail.map(t => {
           const a: GameAction = { type: 'RECRUIT', city: cityId, troop: t, qty: n, ...(unitId ? { unitId } : {}) };
           return (
             <Btn key={t} disabled={!!why(a)} disabledReason={why(a) ?? undefined} onClick={() => act(a)}>
-              {TROOP[t].name} {d(TROOP[t].cost * n)}
+              <Icon name={t} size={18} />{TROOP[t].name} {d(TROOP[t].cost * n)}
             </Btn>
           );
         })}
@@ -284,10 +295,10 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
     const watched = s.houses[u.owner].watchedUntil > s.day;
     return (
       <div>
-        <h2 style={{ ...TITLE, color: HOUSE_COLOUR[u.owner] }}>{u.name}</h2>
+        <Title icon={u.kind} colour={HOUSE_COLOUR[u.owner]}>{u.name}</Title>
         <p style={SOFT}>{def.name} of {s.houses[u.owner].name}, {whereIs(u)}.</p>
         {u.kind === 'company' && <Stat label="Strength" value={Math.round(strength(u))} />}
-        {watched && def.capacity > 0 && <Stat label="Cargo (your spy reports)" value={cargoLine(u.cargo)} />}
+        {watched && def.capacity > 0 && <Stat label="Cargo (your spy reports)" value={<Cargo cargo={u.cargo} />} />}
         {!watched && <p style={SOFT}>Set an agent to watch this house and you will see what it carries.</p>}
       </div>
     );
@@ -296,20 +307,21 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
   const stop: GameAction = { type: 'STOP', unitId };
   return (
     <div>
-      <h2 style={TITLE}>{u.name}</h2>
+      <Title icon={u.kind}>{u.name}</Title>
       <p style={SOFT}>{def.name}, {whereIs(u)}. {taskLabel(s, u)}.</p>
       <div className="hn-row" style={{ marginBottom: '0.8rem' }}>
         <Btn tone={targeting ? 'primary' : 'default'} onClick={onTarget} aria-pressed={targeting}>
-          {targeting ? 'Click a city on the map' : 'Send to…'}
+          <Icon name="selected" size={16} />{targeting ? 'Click a city on the map' : 'Send to…'}
         </Btn>
         <Btn disabled={!!why(stop)} disabledReason={why(stop) ?? undefined} onClick={() => act(stop)}>Stop</Btn>
         {u.at && <Btn tone="quiet" onClick={() => onSelectCity(u.at!)}>Open {CITY[u.at].name}</Btn>}
       </div>
-      <Stat label="Upkeep" value={`${num(upkeep(u), 1)} d a day`} />
+      <Stat label="Upkeep" icon="ducats" value={`${num(upkeep(u), 1)} d a day`} />
       {def.capacity > 0 && (
         <>
-          <Stat label="Hold" value={`${cargoTotal(u.cargo)} of ${def.capacity}`} />
-          <Stat label="Cargo" value={cargoLine(u.cargo)} />
+          <Stat label="Hold" icon="spices" value={`${cargoTotal(u.cargo)} of ${def.capacity}`} />
+          <div style={{ margin: '0.15rem 0 0.35rem' }}><Bar have={cargoTotal(u.cargo)} need={def.capacity} /></div>
+          <Stat label="Cargo" value={<Cargo cargo={u.cargo} />} />
           {(u.kind === 'mule' || u.kind === 'cog') && (
             <div style={{ margin: '0.5rem 0' }}>
               <Btn onClick={() => act({ type: 'GUARDS', unitId, on: !u.guards })}>
@@ -324,13 +336,13 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
       {u.kind === 'company' && <CompanyBlock s={s} act={act} why={why} u={u} />}
       {u.kind === 'agent' && <AgentBlock s={s} act={act} why={why} u={u} />}
 
-      <Section title="Name">
+      <Section title="Name" icon="chronicle">
         <div className="hn-row">
           <input className="kit-input" style={{ flex: 1, minWidth: '8rem' }} value={name} maxLength={40} aria-label="Unit name" onChange={e => setName(e.target.value)} />
           <Btn disabled={!name.trim() || name === u.name} onClick={() => act({ type: 'RENAME_UNIT', unitId, name: name.trim() })}>Rename</Btn>
         </div>
       </Section>
-      <Section title="Dismiss">
+      <Section title="Dismiss" icon="debt">
         <Btn tone="danger" onClick={() => act({ type: 'DISBAND', unitId })}>
           {u.kind === 'company' ? 'Pay off the company' : u.kind === 'agent' ? 'Dismiss the agent' : 'Sell for a third of its price'}
         </Btn>
@@ -340,17 +352,12 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
   );
 }
 
-function cargoLine(c: Partial<Record<GoodId, number>>): string {
-  const parts = Object.entries(c).filter(([, n]) => (n ?? 0) > 0).map(([g, n]) => `${n} ${GOOD[g as GoodId].name.toLowerCase()}`);
-  return parts.length ? parts.join(', ') : 'empty';
-}
-
 function Transfer({ s, act, why, u }: PanelProps & { u: Unit }) {
   const w = warehouse(s, 'player', u.at!)?.goods ?? {};
   const goods = GOOD_IDS.filter(g => (w[g] ?? 0) > 0 || (u.cargo[g] ?? 0) > 0);
   if (!goods.length) return null;
   return (
-    <Section title={`Warehouse in ${CITY[u.at!].name}`}>
+    <Section title={`Warehouse in ${CITY[u.at!].name}`} icon="agency">
       <table className="hn-table">
         <thead><tr><th>Good</th><th className="num">Stored</th><th className="num">Aboard</th><th /></tr></thead>
         <tbody>
@@ -360,10 +367,10 @@ function Transfer({ s, act, why, u }: PanelProps & { u: Unit }) {
             const unload: GameAction = { type: 'TRANSFER', unitId: u.id, good: g, qty: u.cargo[g] ?? 0, dir: 'unload' };
             return (
               <tr key={g}>
-                <td>{GOOD[g].name}</td>
+                <td><GoodName good={g} /></td>
                 <td className="num">{w[g] ?? 0}</td>
                 <td className="num">{u.cargo[g] ?? 0}</td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td className="hn-deal">
                   <button type="button" className="kit-btn kit-btn--small nr-btn" disabled={!!why(load)} title={why(load) ?? 'Load all that fits'} onClick={() => act(load)}>Load</button>{' '}
                   <button type="button" className="kit-btn kit-btn--small nr-btn" disabled={!!why(unload)} title={why(unload) ?? 'Unload it all'} onClick={() => act(unload)}>Unload</button>
                 </td>
@@ -381,10 +388,10 @@ function CompanyBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
   const patrolA: GameAction = { type: 'PATROL', unitId: u.id, on: u.task.kind !== 'patrol' };
   return (
     <>
-      <Section title="Company">
-        <Stat label="Strength" value={Math.round(strength(u))} />
+      <Section title="Company" icon="company">
+        <Stat label="Strength" icon="condotte" value={Math.round(strength(u))} />
         <Stat label="Men" value={troopCount(u.troops)} />
-        {TROOP_KINDS.filter(t => u.troops[t] > 0).map(t => <Stat key={t} label={TROOP[t].name} value={u.troops[t]} />)}
+        {TROOP_KINDS.filter(t => u.troops[t] > 0).map(t => <Stat key={t} icon={t} label={TROOP[t].name} value={u.troops[t]} />)}
         <Stat label="Veterancy" value={`${Math.round(u.veterancy * 100)}%`} />
         <div className="hn-row" style={{ marginTop: '0.5rem' }}>
           {u.task.kind === 'contract' ? (
@@ -399,15 +406,15 @@ function CompanyBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
       </Section>
       {u.at && <Recruit s={s} act={act} why={why} cityId={u.at} unitId={u.id} />}
       {u.task.kind !== 'contract' && (
-        <Section title="Condotte you could take">
+        <Section title="Condotte you could take" icon="condotte">
           {offers.length === 0 && <Empty>No prince is hiring in any city open to you.</Empty>}
           {offers.slice(0, 12).map(c => {
             const a: GameAction = { type: 'TAKE_CONTRACT', contractId: c.id, unitId: u.id };
             const r = why(a);
             return (
-              <div key={c.id} style={{ padding: '0.35rem 0', borderBottom: `1px solid ${UI.rule}` }}>
-                <div style={{ fontSize: '0.82rem' }}>{c.title}</div>
-                <div style={{ fontSize: '0.72rem', color: UI.textSoft }}>
+              <div key={c.id} className="hn-card">
+                <div style={{ fontWeight: 700 }}>{c.title}</div>
+                <div style={{ fontSize: '0.8rem', color: UI.textSoft }}>
                   {contractSummary(c)}. {d(contractPay(c, u))} a day at your strength, {d(c.bonus)} on completion. Needs strength {c.minStrength};{' '}
                   {c.kind === 'garrison' ? `${c.needed} days' service` : `${c.needed} engagements won`}. Be there by {shortDate(c.arriveBy)}.
                 </div>
@@ -433,7 +440,7 @@ function AgentBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
     return <Btn disabled={!!why(a)} disabledReason={why(a) ?? undefined} onClick={() => act(a)}>{label}</Btn>;
   };
   return (
-    <Section title="Missions">
+    <Section title="Missions" icon="agent">
       <p style={SOFT}>
         Court raises your favour with the prince here (150 d in gifts). Watch shows you a rival's cargoes and warns of their schemes.
         Sabotage idles a rival's works in this city for a season, and they may learn who did it. Guard foils schemes against you at this court.
@@ -443,7 +450,7 @@ function AgentBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
         {btn('guard', 'Guard the house')}
       </div>
       <div className="hn-row">
-        <label htmlFor="hn-target" style={{ fontSize: '0.8rem', color: UI.textSoft }}>Against</label>
+        <label htmlFor="hn-target" style={{ fontSize: '0.84rem', color: UI.textSoft }}>Against</label>
         <select id="hn-target" className="kit-input hn-select" value={target} onChange={e => setTarget(e.target.value as HouseId)}>
           {RIVALS.map(h => <option key={h} value={h}>{s.houses[h].name}</option>)}
         </select>
@@ -480,6 +487,7 @@ function RouteEditor({ s, act, why, u }: PanelProps & { u: Unit }) {
   return (
     <Section
       title="Trade route"
+      icon="date"
       right={!editing ? (
         <span className="hn-row">
           <Btn tone="quiet" onClick={() => setDraft(structuredClone(u.route?.stops ?? []))}>{u.route ? 'Edit' : 'Plan one'}</Btn>
@@ -489,13 +497,13 @@ function RouteEditor({ s, act, why, u }: PanelProps & { u: Unit }) {
     >
       {!editing && !u.route && <p style={SOFT}>A route runs by itself: the unit goes round its stops for ever, buying, selling, loading and unloading as told. It never buys dearer than the next stop will pay.</p>}
       {stops.map((st, i) => (
-        <div key={i} style={{ border: `1px solid ${UI.rule}`, padding: '0.4rem 0.5rem', marginBottom: '0.35rem', background: !editing && u.route?.next === i ? UI.tintBrass : undefined }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ fontWeight: 'normal', color: UI.brass }}>{i + 1}. {CITY[st.city].name}</strong>
+        <div key={i} className={`hn-card${!editing && u.route?.next === i ? ' is-current' : ''}`}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+            <strong style={{ color: UI.brass, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><Icon name="city" size={18} />{i + 1}. {CITY[st.city].name}</strong>
             {editing && <Btn tone="quiet" onClick={() => setDraft(stops.filter((_, j) => j !== i))}>Remove</Btn>}
           </div>
           {!editing ? (
-            <div style={{ fontSize: '0.75rem', color: UI.textSoft }}>{stopLine(st)}</div>
+            <div style={{ fontSize: '0.8rem', color: UI.textSoft }}>{stopLine(st)}</div>
           ) : (
             <StopOrders s={s} st={st} onChange={next => update(i, () => next)} />
           )}
@@ -536,7 +544,7 @@ function StopOrders({ s, st, onChange }: { s: GameState; st: RouteStop; onChange
   const [qty, setQty] = useState(20);
   const all = agency ? GOOD_IDS : traded;
   return (
-    <div style={{ fontSize: '0.75rem' }}>
+    <div style={{ fontSize: '0.8rem' }}>
       <div style={{ color: UI.textSoft, margin: '0.15rem 0 0.3rem' }}>{stopLine(st)}</div>
       <div className="hn-row">
         <select className="kit-input hn-select" value={good} aria-label="Good" onChange={e => setGood(e.target.value as GoodId)}>
@@ -587,16 +595,19 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
   const banks = blds.filter(b => b.kind === 'bank');
   return (
     <div>
-      <h2 style={TITLE}>{h.name}</h2>
-      <Stat label="Cash" value={d(h.cash)} />
-      <Stat label="Owed to the Medici" value={d(h.debt)} tone={h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined} />
-      <Stat label="Credit line" value={d(limit)} />
-      <Stat label="Can spend" value={d(purse(s))} />
-      <Stat label="Net worth" value={d(netWorth(s, 'player'))} />
-      <Stat label="Standing" value={`${Math.round(h.standing)} of 100`} />
+      <Title icon="crest">{h.name}</Title>
+      <div className="hn-card" style={{ marginBottom: '0.9rem' }}>
+        <Stat label="Cash" icon="ducats" value={d(h.cash)} />
+        <Stat label="Owed to the Medici" icon="debt" value={d(h.debt)} tone={h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined} />
+        <Stat label="Credit line" icon="bank" value={d(limit)} />
+        <Stat label="Can spend" icon="gold" value={d(purse(s))} />
+        <Stat label="Net worth" icon="worth" value={d(netWorth(s, 'player'))} />
+        <Stat label="Standing" icon="standing" value={`${Math.round(h.standing)} of 100`} />
+        <div style={{ marginTop: '0.3rem' }}><Bar have={h.standing} need={100} /></div>
+      </div>
       {h.overLimitDays > 0 && <p style={{ ...SOFT, color: UI.bad }}>Over your credit limit for {h.overLimitDays} days. At 91 the Medici call it in and the house is bankrupt.</p>}
 
-      <Section title="The Medici line">
+      <Section title="The Medici line" icon="bank">
         <div className="hn-row">
           <Qty value={amount} onChange={setAmount} label="Ducats" />
           <Btn disabled={!!why(borrow)} disabledReason={why(borrow) ?? undefined} onClick={() => act(borrow)}>Borrow</Btn>
@@ -606,12 +617,12 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
       </Section>
 
       {banks.length > 0 && (
-        <Section title="Lend to princes">
+        <Section title="Lend to princes" icon="standing">
           {banks.map(b => {
             const a: GameAction = { type: 'LEND', city: b.city, amount };
             return (
               <div key={b.city} className="hn-row" style={{ marginBottom: '0.3rem' }}>
-                <span style={{ fontSize: '0.8rem', flex: 1 }}>{CITY[b.city].name} ({POWER_NAMES[s.cities[b.city].power]})</span>
+                <span style={{ fontSize: '0.86rem', flex: 1 }}>{CITY[b.city].name} ({POWER_NAMES[s.cities[b.city].power]})</span>
                 <Btn disabled={!!why(a)} disabledReason={why(a) ?? undefined} onClick={() => act(a)}>Lend {d(amount)}</Btn>
               </div>
             );
@@ -625,6 +636,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
 
       <Section
         title="Books"
+        icon="chapter"
         right={
           <span className="hn-row">
             <Btn tone={year === 'current' ? 'primary' : 'quiet'} onClick={() => setYear('current')}>{h.books.year}</Btn>
@@ -638,30 +650,26 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
             {rows.map(([k, v]) => (
               <tr key={k}><td>{HEADINGS[k] ?? k}</td><td className="num" style={{ color: v < 0 ? UI.bad : UI.good }}>{num(v)}</td></tr>
             ))}
-            {rows.length > 0 && <tr><td><strong style={{ fontWeight: 'normal', color: UI.brass }}>Result</strong></td><td className="num" style={{ color: total < 0 ? UI.bad : UI.good }}>{num(total)}</td></tr>}
+            {rows.length > 0 && <tr className="hn-total"><td><strong style={{ color: UI.brass }}>Result</strong></td><td className="num" style={{ color: total < 0 ? UI.bad : UI.good }}>{num(total)}</td></tr>}
           </tbody>
         </table>
         <p style={SOFT}>Purchases count when made, sales when made: a hold full of goods shows as a cost until it is sold.</p>
       </Section>
 
-      <Section title={`Ships, trains, companies and agents (${units.length})`}>
+      <Section title={`Ships, trains, companies and agents (${units.length})`} icon="mule">
         {units.map(u => (
-          <button key={u.id} type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn"
-            style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.2rem', textAlign: 'left' }}
-            onClick={() => onSelectUnit(u.id)}>
-            <span>{u.name}</span>
-            <span style={{ color: UI.textSoft, overflow: 'hidden', textOverflow: 'ellipsis' }}>{kindLabel(u)}, {u.at ? CITY[u.at].name : `to ${CITY[u.to!].name}`}{u.route ? ', route' : ''}</span>
+          <button key={u.id} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectUnit(u.id)}>
+            <span className="hn-listbtn-main"><Icon name={u.kind} size={20} />{u.name}</span>
+            <span className="hn-listbtn-side">{kindLabel(u)}, {u.at ? CITY[u.at].name : `to ${CITY[u.to!].name}`}{u.route ? ', route' : ''}</span>
           </button>
         ))}
       </Section>
 
-      <Section title={`Buildings (${blds.length})`}>
+      <Section title={`Buildings (${blds.length})`} icon="workshop">
         {blds.map(b => (
-          <button key={`${b.city}-${b.kind}`} type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn"
-            style={{ display: 'flex', width: '100%', justifyContent: 'space-between', marginBottom: '0.2rem' }}
-            onClick={() => onSelectCity(b.city)}>
-            <span>{CITY[b.city].name}</span>
-            <span style={{ color: b.disabledUntil > s.day ? UI.bad : UI.textSoft }}>
+          <button key={`${b.city}-${b.kind}`} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectCity(b.city)}>
+            <span className="hn-listbtn-main"><Icon name={b.kind} size={20} />{CITY[b.city].name}</span>
+            <span className="hn-listbtn-side" style={{ color: b.disabledUntil > s.day ? UI.bad : undefined }}>
               {b.kind === 'workshop' && CITY[b.city].workshop ? WORKSHOP[CITY[b.city].workshop!].name : BUILDING[b.kind].name} {b.level}
             </span>
           </button>
@@ -681,39 +689,37 @@ export function ContractsPanel({ s, onSelectUnit, onSelectCity }: { s: GameState
   const companies = s.units.filter(u => u.owner === 'player' && u.kind === 'company');
   return (
     <div>
-      <h2 style={TITLE}>Condotte</h2>
+      <Title icon="condotte">Condotte</Title>
       <p style={SOFT}>
         A company earns its keep under contract. Garrisons pay for sitting still; campaigns pay more and are won in engagements, against the enemy and against any
         rival company in the enemy's pay. A company that falls below a third of its strength routs and the contract fails.
       </p>
-      <Section title="Wars">
+      <Section title="Wars" icon="gun">
         {wars.length === 0 && <Empty>Christendom is, for the moment, at peace with itself.</Empty>}
         {wars.map(w => (
-          <p key={w.id} style={{ fontSize: '0.8rem', margin: '0.2rem 0' }}>
+          <p key={w.id} style={{ fontSize: '0.86rem', margin: '0.2rem 0' }}>
             {w.name}: {POWER_NAMES[w.sideA] ?? w.sideA} against {POWER_NAMES[w.sideB] ?? w.sideB}, until {yearOf(w.end)}.
           </p>
         ))}
       </Section>
-      <Section title="Your companies">
+      <Section title="Your companies" icon="company">
         {companies.length === 0 && <Empty>None. Hire men in a city that offers them.</Empty>}
         {companies.map(u => (
-          <button key={u.id} type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn"
-            style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.2rem', textAlign: 'left' }}
-            onClick={() => onSelectUnit(u.id)}>
-            <span>{u.name} ({Math.round(strength(u))})</span>
-            <span style={{ color: UI.textSoft }}>{taskLabel(s, u)}</span>
+          <button key={u.id} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectUnit(u.id)}>
+            <span className="hn-listbtn-main"><Icon name="company" size={20} />{u.name} ({Math.round(strength(u))})</span>
+            <span className="hn-listbtn-side">{taskLabel(s, u)}</span>
           </button>
         ))}
         {mine.map(c => <div key={c.id} style={{ margin: '0.3rem 0' }}><Bar have={c.progress} need={c.needed} /></div>)}
       </Section>
-      <Section title={`Offers (${offers.length})`}>
+      <Section title={`Offers (${offers.length})`} icon="debt">
         {offers.length === 0 && <Empty>No offers in cities open to you.</Empty>}
         {offers.map(c => (
-          <button key={c.id} type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn"
-            style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: '0.25rem', whiteSpace: 'normal' }}
+          <button key={c.id} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn"
+            style={{ display: 'block', whiteSpace: 'normal' }}
             onClick={() => onSelectCity(c.city)}>
-            <div>{c.title}</div>
-            <div style={{ fontSize: '0.72rem', color: UI.textSoft }}>
+            <div style={{ fontWeight: 700 }}>{c.title}</div>
+            <div style={{ fontSize: '0.8rem', color: UI.textSoft }}>
               {contractSummary(c)}: up to {d(c.pay * 2)} a day, {d(c.bonus)} bonus, strength {c.minStrength}, by {shortDate(c.arriveBy)}.
             </div>
           </button>
@@ -731,28 +737,30 @@ export function ChapterPanel({ s }: { s: GameState }) {
   const objs = objectives(s);
   return (
     <div>
-      <p style={{ ...H3, marginBottom: '0.3rem' }}>Chapter {ch.index + 1} of {CHAPTERS.length}</p>
-      <h2 style={TITLE}>{ch.title}</h2>
+      <p className="hn-kicker">Chapter {ch.index + 1} of {CHAPTERS.length}</p>
+      <Title icon="chapter">{ch.title}</Title>
       {s.chapter.won ? (
         <p style={SOFT}>Every chapter is done. Play on to 1484 and see how high the house can climb.</p>
       ) : (
         <>
           <p style={SOFT}>{ch.intro}</p>
           {objs.map(o => (
-            <div key={o.text} style={{ marginBottom: '0.6rem' }}>
-              <div style={{ fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-                <span style={{ color: o.have >= o.need ? UI.good : UI.text }}>{o.text}</span>
-                <span style={{ color: UI.textSoft, whiteSpace: 'nowrap' }}>{o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`}</span>
+            <div key={o.text} className="hn-goal">
+              <div className="hn-goal-line">
+                <span style={{ color: o.have >= o.need ? UI.good : UI.text, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: o.have >= o.need ? 700 : undefined }}>
+                  <Icon name={o.have >= o.need ? 'check' : 'open'} size={16} />{o.text}
+                </span>
+                <span style={{ color: UI.textSoft, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`}</span>
               </div>
               <Bar have={o.have} need={o.need} />
             </div>
           ))}
-          <p style={SOFT}>Reward: {ch.reward.cash ? `${d(ch.reward.cash)}, ` : ''}{ch.reward.standing} standing{CHAPTERS[ch.index + 1]?.opens.length ? `, and the map opens: ${CHAPTERS[ch.index + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}` : ''}.</p>
+          <p style={{ ...SOFT, display: 'flex', gap: '0.4rem', alignItems: 'flex-start' }}><Icon name="ducats" size={18} /><span>Reward: {ch.reward.cash ? `${d(ch.reward.cash)}, ` : ''}{ch.reward.standing} standing{CHAPTERS[ch.index + 1]?.opens.length ? `, and the map opens: ${CHAPTERS[ch.index + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}` : ''}.</span></p>
         </>
       )}
-      <Section title="The story so far">
+      <Section title="The story so far" icon="chronicle">
         {CHAPTERS.slice(0, s.chapter.index).map(c => (
-          <p key={c.index} style={{ fontSize: '0.78rem', margin: '0.25rem 0' }}><span style={{ color: UI.brass }}>{c.title}.</span> {c.outro}</p>
+          <p key={c.index} style={{ fontSize: '0.84rem', margin: '0.3rem 0' }}><span style={{ color: UI.brass, fontWeight: 700 }}>{c.title}.</span> {c.outro}</p>
         ))}
         {s.chapter.index === 0 && <Empty>It begins in Bruges.</Empty>}
       </Section>
@@ -767,8 +775,8 @@ export function RivalsPanel({ s }: { s: GameState }) {
   const me = netWorth(s, 'player');
   return (
     <div>
-      <h2 style={TITLE}>The other houses</h2>
-      <Stat label="Your house" value={d(me)} />
+      <Title icon="rivals">The other houses</Title>
+      <div className="hn-card" style={{ marginBottom: '0.9rem' }}><Stat label="Your house" icon="worth" value={d(me)} /></div>
       {HOUSES.map(def => {
         const h = s.houses[def.id];
         const sum = houseSummary(s, def.id);
@@ -776,15 +784,15 @@ export function RivalsPanel({ s }: { s: GameState }) {
         const watched = h.watchedUntil > s.day;
         return (
           <Section key={def.id} title={h.name}>
-            <div style={{ borderLeft: `3px solid ${HOUSE_COLOUR[def.id]}`, paddingLeft: '0.55rem' }}>
+            <div className="hn-rival" style={{ borderLeftColor: HOUSE_COLOUR[def.id] }}>
               <p style={{ ...SOFT, marginTop: 0 }}>{def.blurb}</p>
-              <Stat label="Net worth" value={d(worth)} tone={worth > me ? 'warn' : undefined} />
-              <Stat label="Temper" value={def.temper === 'hostile' ? 'Hostile' : def.temper === 'rival' ? 'Rival' : 'Friendly'} />
-              <Stat label="Ships and trains" value={sum.traders} />
-              <Stat label="Companies" value={sum.companies} />
-              <Stat label="Agents" value={sum.agents} />
-              <Stat label="Works" value={sum.buildings.length ? [...new Set(sum.buildings.map(b => CITY[b.city].name))].join(', ') : 'none'} />
-              {watched && <Stat label="Cash (your spy)" value={d(h.cash)} />}
+              <Stat label="Net worth" icon="worth" value={d(worth)} tone={worth > me ? 'warn' : undefined} />
+              <Stat label="Temper" icon="rivals" value={def.temper === 'hostile' ? 'Hostile' : def.temper === 'rival' ? 'Rival' : 'Friendly'} tone={def.temper === 'hostile' ? 'bad' : undefined} />
+              <Stat label="Ships and trains" icon="cog" value={sum.traders} />
+              <Stat label="Companies" icon="company" value={sum.companies} />
+              <Stat label="Agents" icon="agent" value={sum.agents} />
+              <Stat label="Works" icon="agency" value={sum.buildings.length ? [...new Set(sum.buildings.map(b => CITY[b.city].name))].join(', ') : 'none'} />
+              {watched && <Stat label="Cash (your spy)" icon="ducats" value={d(h.cash)} />}
             </div>
           </Section>
         );
@@ -801,15 +809,17 @@ export function ChroniclePanel({ s, onSelectCity }: { s: GameState; onSelectCity
   const tone = (t: string) => (t === 'good' ? UI.good : t === 'bad' ? UI.bad : t === 'warn' ? UI.warn : t === 'story' ? UI.brass : UI.text);
   return (
     <div>
-      <h2 style={TITLE}>Chronicle</h2>
+      <Title icon="chronicle">Chronicle</Title>
       {s.chronicle.length === 0 && <Empty>Nothing yet.</Empty>}
       {s.chronicle.map((c, i) => (
-        <div key={`${c.day}-${i}`} style={{ fontSize: '0.8rem', padding: '0.3rem 0', borderBottom: `1px solid ${UI.rule}` }}>
-          <span style={{ color: UI.textSoft, fontVariantNumeric: 'tabular-nums' }}>{shortDate(c.day)} </span>
-          <span style={{ color: tone(c.tone) }}>{c.text}</span>
-          {c.city && CITY[c.city] && (
-            <> <button type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn" style={{ padding: '0 0.35rem' }} onClick={() => onSelectCity(c.city!)}>{CITY[c.city].name}</button></>
-          )}
+        <div key={`${c.day}-${i}`} className={`hn-entry t-${c.tone}`}>
+          <span className="hn-entry-date">{shortDate(c.day)}</span>
+          <span>
+            <span style={{ color: tone(c.tone) }}>{c.text}</span>
+            {c.city && CITY[c.city] && (
+              <> <button type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn" style={{ padding: '0 0.35rem', gap: '0.25rem' }} onClick={() => onSelectCity(c.city!)}><Icon name="city" size={14} />{CITY[c.city].name}</button></>
+            )}
+          </span>
         </div>
       ))}
     </div>

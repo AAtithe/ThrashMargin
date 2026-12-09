@@ -9,24 +9,23 @@ import PortalNav from '../components/PortalNav';
 import type { SaveMeta } from '../hooks/useGameLocal';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 import { Button as KitButton } from '../lib/Kit';
+import { Icon } from '../components/icons';
 
-const PAGE: React.CSSProperties = { minHeight: '100vh', display: 'flex', flexDirection: 'column', background: UI.ground, color: UI.text, fontFamily: FONT.body };
-const CONTENT: React.CSSProperties = { maxWidth: 640, margin: '0 auto', padding: '2rem 1.5rem', flex: 1, width: '100%', boxSizing: 'border-box' };
-const TITLE: React.CSSProperties = { fontFamily: FONT.display, fontSize: '2rem', letterSpacing: '0.08em', color: UI.brass, margin: '0 0 0.2rem', fontWeight: 'normal' };
-const LABEL: React.CSSProperties = { fontSize: '0.75rem', letterSpacing: '0.15em', textTransform: 'uppercase', color: UI.textSoft, margin: '0 0 0.6rem' };
-const CARD: React.CSSProperties = { border: `1px solid ${UI.rule}`, background: UI.panelRaised, padding: '0.8rem 1rem', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.8rem' };
-const BUTTON: React.CSSProperties = { background: UI.panel, border: `1px solid ${UI.ruleStrong}`, color: UI.text, padding: '0.5rem 0.9rem', fontFamily: 'inherit', fontSize: '0.85rem', cursor: 'pointer', whiteSpace: 'nowrap' };
+/*
+ * The lobby is a charter laid on a wooden table (styles.css: .hn-lobby, .hn-charter). The page is
+ * the table; everything written sits on the parchment.
+ */
+const PAGE: React.CSSProperties = { color: UI.text, fontFamily: FONT.body };
+const LEAD: React.CSSProperties = { color: UI.textSoft, fontSize: '0.98rem', margin: '0 0 0.7rem', textAlign: 'center', fontStyle: 'italic' };
 /** The lobby's kit buttons (lib/Kit.tsx) are a size up from the game screen's; the tone gives the colours. */
-const LOBBY_BUTTON: React.CSSProperties = { padding: '0.5rem 0.9rem', fontSize: '0.85rem', whiteSpace: 'nowrap' };
-/** A plain button sits a shade below its card. */
-const LOBBY_PLAIN: React.CSSProperties = { ...LOBBY_BUTTON, backgroundColor: UI.panel };
+const LOBBY_BUTTON: React.CSSProperties = { padding: '0.5rem 0.95rem', fontSize: '0.9rem', whiteSpace: 'nowrap' };
 /** The name field is the kit's (`kit-input`), with its border and padding in styles.css (`.nr-field`). */
 const FIELD: React.CSSProperties = { flex: 1, minWidth: 0, width: 'auto' };
 
-const DIFFICULTIES: [Difficulty, string, string][] = [
-  ['apprentice', 'Apprentice', 'More credit, gentler rivals and fewer corsairs.'],
-  ['factor', 'Factor', 'The house as the novels found it.'],
-  ['banker', 'Banker', 'Less credit, richer and bolder rivals, more corsairs.'],
+const DIFFICULTIES: [Difficulty, string, string, number][] = [
+  ['apprentice', 'Apprentice', 'More credit, gentler rivals and fewer corsairs.', 1],
+  ['factor', 'Factor', 'The house as the novels found it.', 2],
+  ['banker', 'Banker', 'Less credit, richer and bolder rivals, more corsairs.', 3],
 ];
 
 function relTime(ts: number): string {
@@ -68,16 +67,20 @@ export default function Lobby() {
    */
   if (!user) {
     return (
-      <div style={PAGE}>
+      <div className="hn-lobby hn-wood" style={PAGE}>
         <PortalNav variant="header" />
-        <div style={{ ...CONTENT, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-          <div style={{ ...CARD, flexDirection: 'column', alignItems: 'stretch', maxWidth: 360, padding: '2rem 2.2rem' }}>
-            <h1 style={{ ...TITLE, textAlign: 'center' }}>The House of Niccolò</h1>
-            <p style={{ color: UI.textSoft, fontSize: '0.85rem', textAlign: 'center', margin: '0 0 1.6rem' }}>
+        <div className="hn-lobby-table" style={{ alignItems: 'center' }}>
+          <div className="hn-charter hn-parchment hn-studs" style={{ maxWidth: 400, textAlign: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.4rem' }}><Icon name="crest" size={52} /></div>
+            <h1 className="hn-crest-title">The House of Niccolò</h1>
+            <div className="hn-modal-rule" aria-hidden />
+            <p style={{ color: UI.textSoft, fontSize: '0.95rem', margin: '0 0 1.4rem' }}>
               Sign in to keep your house on your account.
             </p>
             <button
-              style={{ ...BUTTON, background: UI.panelRaised, borderColor: UI.brass, color: UI.brass }}
+              type="button"
+              className="kit-btn kit-btn--primary nr-btn"
+              style={{ ...LOBBY_BUTTON, width: '100%' }}
               onClick={() => { window.location.href = '/thrash-margin/login?next=/house/'; }}
             >
               Sign in / Register →
@@ -96,14 +99,20 @@ export default function Lobby() {
   }
 
   return (
-    <div style={PAGE}>
+    <div className="hn-lobby hn-wood" style={PAGE}>
       <PortalNav variant="header" />
-      <div style={CONTENT}>
-        <h1 style={TITLE}>The House of Niccolò</h1>
-        <p style={{ color: UI.textSoft, fontSize: '0.85rem', margin: '0 0 0.6rem' }}>
+      <div className="hn-lobby-table">
+      <div className="hn-charter hn-parchment hn-studs">
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.3rem' }}><Icon name="crest" size={56} /></div>
+        <h1 className="hn-crest-title">The House of Niccolò</h1>
+        <div className="hn-modal-rule" aria-hidden />
+        <p style={LEAD}>
           Bruges, 1460. A dyeworks, one mule train, Astorre's company in winter quarters, and twenty-four years.
         </p>
-        <p style={{ color: UI.textFaint, fontSize: '0.78rem', lineHeight: 1.5, margin: '0 0 2rem' }}>
+        <div aria-hidden style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.55rem', margin: '0.2rem 0 1rem' }}>
+          {(['cloth', 'wine', 'silk', 'spices', 'gold', 'cog', 'mule', 'company'] as const).map(i => <Icon key={i} name={i} size={26} />)}
+        </div>
+        <p style={{ color: UI.textSoft, fontSize: '0.88rem', lineHeight: 1.6, margin: '0 0 1.8rem' }}>
           A real-time strategy game on Ptolemy's map of the known world. Run ships and mule trains on trade
           routes from Iceland to Timbuktu, build agencies, workshops and banks, hire a condotta company
           into the wars of Burgundy, Venice and the Turk, and set agents against St Pol, Doria and the
@@ -112,17 +121,20 @@ export default function Lobby() {
         </p>
 
         {error && (
-          <p role="alert" style={{ fontSize: '0.8rem', color: UI.bad, background: UI.tintBad, border: `1px solid ${UI.badRule}`, padding: '0.6rem 0.8rem', margin: '0 0 1.2rem' }}>{error}</p>
+          <p role="alert" style={{ fontSize: '0.86rem', color: UI.bad, background: UI.tintBad, border: `1px solid ${UI.badRule}`, borderRadius: 4, padding: '0.6rem 0.8rem', margin: '0 0 1.2rem' }}>{error}</p>
         )}
 
-        <label htmlFor="nr-new-name" style={{ ...LABEL, display: 'block' }}>Found a new house</label>
-        <div role="radiogroup" aria-label="Difficulty" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.6rem' }}>
-          {DIFFICULTIES.map(([d, label, hint]) => (
-            <KitButton key={d} className="nr-btn" role="radio" aria-checked={difficulty === d} tone={difficulty === d ? 'primary' : 'default'}
-              style={LOBBY_BUTTON} title={hint} onClick={() => setDifficulty(d)}>{label}</KitButton>
+        <h2 className="hn-h3" style={{ fontSize: '1.08rem', marginBottom: '0.7rem' }}><Icon name="debt" size={20} /><span><label htmlFor="nr-new-name">Found a new house</label></span></h2>
+        <div role="radiogroup" aria-label="Difficulty" className="hn-diffs">
+          {DIFFICULTIES.map(([d, label, hint, pips]) => (
+            <KitButton key={d} className="nr-btn hn-diff" role="radio" aria-checked={difficulty === d} tone={difficulty === d ? 'primary' : 'default'}
+              title={hint} onClick={() => setDifficulty(d)}>
+              <span className="hn-diff-name">{label}</span>
+              <span className="hn-diff-pips" aria-hidden>{'◆'.repeat(pips)}{'◇'.repeat(3 - pips)}</span>
+            </KitButton>
           ))}
         </div>
-        <p style={{ color: UI.textFaint, fontSize: '0.75rem', margin: '0 0 0.8rem' }}>
+        <p style={{ color: UI.textSoft, fontSize: '0.84rem', fontStyle: 'italic', margin: '0 0 0.9rem', textAlign: 'center' }}>
           {DIFFICULTIES.find(([d]) => d === difficulty)?.[2]}
         </p>
         <form
@@ -135,10 +147,10 @@ export default function Lobby() {
           </KitButton>
         </form>
 
-        <h2 style={{ ...LABEL, fontWeight: 'normal' }}>Your houses</h2>
+        <h2 className="hn-h3" style={{ fontSize: '1.08rem', marginBottom: '0.7rem' }}><Icon name="chapter" size={20} /><span>Your houses</span></h2>
         {!savesLoaded && <LoadingRows rows={2} label="Loading your houses" />}
         {savesLoaded && saves.length === 0 && (
-          <p style={{ color: UI.textSoft, fontSize: '0.85rem', border: `1px dashed ${UI.rule}`, padding: '0.9rem 1rem', margin: 0 }}>
+          <p style={{ color: UI.textSoft, fontSize: '0.9rem', fontStyle: 'italic', border: `1px dashed ${UI.ruleStrong}`, borderRadius: 5, padding: '0.9rem 1rem', margin: 0, textAlign: 'center' }}>
             None yet. Name your house above and begin.
           </p>
         )}
@@ -154,6 +166,7 @@ export default function Lobby() {
           />
         ))}
       </div>
+      </div>
       <PortalNav variant="footer" />
     </div>
   );
@@ -168,21 +181,24 @@ function SaveCard({ save, confirming, onConfirm, onCancel, onContinue, onDelete 
   onDelete: () => void;
 }) {
   return (
-    <div style={{ ...CARD, flexWrap: 'wrap' }}>
-      <div style={{ flex: '1 1 8rem', minWidth: 0 }}>
-        <div style={{ color: UI.brass, fontSize: '0.95rem', fontFamily: FONT.display, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{save.name}</div>
-        <div style={{ fontSize: '0.75rem', color: UI.textSoft, marginTop: 2 }}>{save.status === 'completed' ? 'Ledger closed' : `Year ${save.turn}`} · {relTime(save.savedAt)}</div>
+    <div className="hn-save">
+      <div style={{ flex: '1 1 8rem', minWidth: 0, display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+        <Icon name={save.status === 'completed' ? 'chapter' : 'house'} size={30} />
+        <div style={{ minWidth: 0 }}>
+        <div className="hn-save-name">{save.name}</div>
+        <div style={{ fontSize: '0.8rem', color: UI.textSoft, marginTop: 2 }}>{save.status === 'completed' ? 'Ledger closed' : `Year ${save.turn}`} · {relTime(save.savedAt)}</div>
+        </div>
       </div>
       <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
         {confirming ? (
           <>
-            <span style={{ color: UI.bad, fontSize: '0.78rem' }}>Delete for good?</span>
+            <span style={{ color: UI.bad, fontSize: '0.86rem', fontWeight: 700 }}>Delete for good?</span>
             <KitButton className="nr-btn" tone="danger" style={LOBBY_BUTTON} onClick={onDelete}>Yes</KitButton>
-            <KitButton className="nr-btn" style={LOBBY_PLAIN} onClick={onCancel}>No</KitButton>
+            <KitButton className="nr-btn" style={LOBBY_BUTTON} onClick={onCancel}>No</KitButton>
           </>
         ) : (
           <>
-            <KitButton className="nr-btn" style={LOBBY_PLAIN} onClick={onContinue}>Continue →</KitButton>
+            <KitButton className="nr-btn" tone="primary" style={LOBBY_BUTTON} onClick={onContinue}>Continue →</KitButton>
             <KitButton className="nr-btn" tone="quiet" style={LOBBY_BUTTON} onClick={onConfirm}>Delete</KitButton>
           </>
         )}
