@@ -151,13 +151,16 @@ export function netWorth(s: GameState, owner: HouseId): number {
   return Math.round(v);
 }
 
-/** The Medici credit line: a third of what the house is worth, more for each bank it runs. */
+/** What each level of a bank adds to the Medici line. */
+export const BANK_CREDIT = 600;
+
+/** The Medici credit line: two fifths of what the house is worth, more for each bank it runs. */
 export function creditLimit(s: GameState): number {
   const h = s.houses.player;
   const worth = netWorth(s, 'player') + h.debt;
   const banks = s.buildings.filter(b => b.owner === 'player' && b.kind === 'bank').reduce((n, b) => n + b.level, 0);
   const d = DIFFICULTY[s.difficulty];
-  return Math.round((Math.max(2500, worth * 0.4) + banks * 1500 + h.standing * 20) * d.credit);
+  return Math.round((Math.max(2500, worth * 0.4) + banks * BANK_CREDIT + h.standing * 20) * d.credit);
 }
 
 /** The house's books: income and spending by heading, this year and last. */

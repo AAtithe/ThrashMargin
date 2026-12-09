@@ -61,31 +61,45 @@ export function generateContracts(s: GameState): void {
   }
 
   const garrisons = s.contracts.filter(c => c.kind === 'garrison' && c.status === 'open').length;
-  if (garrisons < 3) {
-    const city = pick(s, CITIES).id;
-    const power = s.cities[city].power;
-    const minStrength = Math.round((30 + rollInt(s, 0, 60)) * scale);
-    const needed = rollInt(s, 60, 150);
-    s.contracts.push({
-      id: newId(s, 'c'),
-      warId: null,
-      employer: power,
-      enemy: null,
-      city,
-      kind: 'garrison',
-      title: `Garrison for ${POWER_NAMES[power] ?? power} at ${cityName(city)}`,
-      minStrength,
-      pay: Math.round(minStrength * 0.21),
-      bonus: Math.round(minStrength * 6),
-      needed,
-      progress: 0,
-      expires: s.day + 45,
-      arriveBy: s.day + 120,
-      holder: null,
-      unitId: null,
-      status: 'open',
-    });
+  if (garrisons < 3) offerGarrison(s, pick(s, CITIES).id, scale);
+
+  // The third chapter asks for a condotta in Cyprus. Its war can end before the house is ready, and
+  // garrisons fall anywhere on the map, so while that objective stands the island always has a
+  // garrison on offer (or one already in the player's hands): an objective must stay winnable.
+  if (s.chapter.index === 2 && !s.chapter.won) {
+    const cy = (c: Contract) => CYPRUS.includes(c.city);
+    const done = CYPRUS.some(c => s.houses.player.stats.servedIn.includes(c));
+    const live = s.contracts.some(c => cy(c) && (c.status === 'open' || (c.status === 'taken' && c.holder === 'player')));
+    if (!done && !live) offerGarrison(s, pick(s, CYPRUS), scale);
   }
+}
+
+/** The two Cypriot cities the third chapter's condotta can be served in. */
+export const CYPRUS = ['famagusta', 'kouklia'];
+
+function offerGarrison(s: GameState, city: string, scale: number): void {
+  const power = s.cities[city].power;
+  const minStrength = Math.round((30 + rollInt(s, 0, 60)) * scale);
+  const needed = rollInt(s, 60, 150);
+  s.contracts.push({
+    id: newId(s, 'c'),
+    warId: null,
+    employer: power,
+    enemy: null,
+    city,
+    kind: 'garrison',
+    title: `Garrison for ${POWER_NAMES[power] ?? power} at ${cityName(city)}`,
+    minStrength,
+    pay: Math.round(minStrength * 0.21),
+    bonus: Math.round(minStrength * 6),
+    needed,
+    progress: 0,
+    expires: s.day + 45,
+    arriveBy: s.day + 120,
+    holder: null,
+    unitId: null,
+    status: 'open',
+  });
 }
 
 /** Can this company take this contract? Returns the reason it cannot, or null. */
@@ -114,12 +128,18 @@ export function takeContract(s: GameState, c: Contract, u: Unit): void {
   }
 }
 
+function served(s: GameState, owner: HouseId, city: string): void {
+  const list = s.houses[owner].stats.servedIn;
+  if (!list.includes(city)) list.push(city);
+}
+
 function finish(s: GameState, c: Contract, u: Unit): void {
   c.status = 'done';
   u.task = { kind: 'none' };
   earn(s, u.owner, c.bonus, 'condotte');
   const h = s.houses[u.owner];
   h.stats.contractsDone += 1;
+  served(s, u.owner, c.city);
   adjustStanding(s, u.owner, c.kind === 'campaign' ? 3 : 1);
   if (u.owner === 'player') {
     adjustFavour(s, c.employer, c.kind === 'campaign' ? 12 : 6);
@@ -192,6 +212,7 @@ export function serveContracts(s: GameState): void {
       u.task = { kind: 'none' };
       earn(s, u.owner, part, 'condotte');
       s.houses[u.owner].stats.contractsDone += 1;
+      served(s, u.owner, c.city);
       adjustStanding(s, u.owner, 2);
       if (u.owner === 'player') {
         adjustFavour(s, c.employer, 6);

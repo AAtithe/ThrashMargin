@@ -11,7 +11,7 @@ import type { Chronicle } from './types';
 function stats(): HouseState['stats'] {
   return {
     sold: {}, soldIn: {}, tradeProfit: 0, contractsDone: 0, contractsFailed: 0, missionsDone: 0,
-    schemesFoiled: 0, sabotaged: 0, battlesWon: 0, loansRepaid: 0, visited: [], produced: {},
+    schemesFoiled: 0, sabotaged: 0, battlesWon: 0, loansRepaid: 0, visited: [], servedIn: [], produced: {},
   };
 }
 
@@ -148,6 +148,18 @@ export function migrateState(s: unknown): unknown {
   if (!g || typeof g !== 'object' || g.version !== 1 || typeof g.day !== 'number') return s;
   const out = { ...g } as GameState;
   if (!out.options || typeof out.options.variety !== 'boolean') out.options = { variety: false };
+  // Saves from before `servedIn`: rebuilt from the condotte still on the list.
+  if (out.houses && typeof out.houses === 'object' && Array.isArray(out.contracts)) {
+    const houses = out.houses as Record<string, HouseState>;
+    const missing = Object.values(houses).some(h => h?.stats && !Array.isArray(h.stats.servedIn));
+    if (missing) {
+      out.houses = Object.fromEntries(Object.entries(houses).map(([id, h]) => {
+        if (!h?.stats || Array.isArray(h.stats.servedIn)) return [id, h];
+        const served = [...new Set(out.contracts.filter(c => c.holder === id && c.status === 'done').map(c => c.city))];
+        return [id, { ...h, stats: { ...h.stats, servedIn: served } }];
+      })) as GameState['houses'];
+    }
+  }
   if (!out.options.variety) delete out.variety;
   if (Array.isArray(out.chronicle) && out.chronicle.some(c => !c.kind)) {
     out.chronicle = out.chronicle.map(c => (c.kind ? c : { ...c, kind: 'event' }));

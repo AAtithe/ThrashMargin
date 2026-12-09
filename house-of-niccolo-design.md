@@ -63,13 +63,18 @@ market and setting routes.
 | Company | Lances, crossbowmen, handgunners (from 1466) and guns, hired in cities that offer them or at your barracks. Earns under contract, patrols to cut road danger. |
 | Agency | Needed for everything else in a city. Warehouse, lower spread, commission income. |
 | Workshop | The city's speciality, three levels: dyeworks, glassworks, armoury, alum works (after Tolfa), sugar estate, stockfish drying. |
-| Bank | Income scaled by the city's wealth and your standing; raises your credit; lends to the prince. |
+| Bank | Income scaled by the city's wealth and your standing (a level-one bank in a city of wealth five earns about a sixth of its cost a year); 600 more credit a level; lends to the prince. |
 | Shipyard | Ships a fifth cheaper (more at higher levels) and galleys in that port. |
 | Barracks | Every troop for hire here, veterans drill a little each day. |
 
 Money: cash, plus a Medici credit line sized by net worth, banks and standing. Interest is ten in the
 hundred a year. Cash above 2,000 pays the line down by itself. A house more than its limit in debt for
-91 days running is bankrupt and the game ends.
+91 days running is bankrupt and the game ends. A house worth more than 20,000 keeps a household,
+charged weekly: a share of its net worth a year set by the difficulty (§7).
+
+Loans to princes are 500 ducats at least, for a year, at 8 per cent (18 at war). A repaid loan of 2,000
+or more raises standing by a point, but only below 60: past that, standing is won by condotte and the
+chapters.
 
 ## 4. Condotte
 
@@ -94,7 +99,8 @@ the player sees, sells workshop output, buys traders, agencies, workshops and ba
 hires a company and takes contracts. Hostile houses scheme against the player on a timer: raid a
 train, sabotage a workshop, dump goods where the player sells, slander at court. An agent guarding
 the court or watching the house foils it. Each house pays a household overhead of 6 per cent of its
-net worth a year, which stops the richest from snowballing.
+net worth a year, which stops the richest from snowballing; the player pays the same household (§3,
+§7).
 
 ## 6. Chapters
 
@@ -104,21 +110,29 @@ net worth a year, which stops the richest from snowballing.
 | 2 | The Spring of the Ram | 1461 | Aegean, Black Sea | Reach Trebizond; sell 100 silk in Italy; an agency in Florence; 14,000 |
 | 3 | Race of Scorpions | 1464 | Levant | A condotta on Cyprus; the Kouklia sugar estate; sell 200 sugar; 26,000 |
 | 4 | Scales of Gold | 1467 | Iberia, Africa | Reach Timbuktu; sell 60 gold; a bank; 42,000 |
-| 5 | The Unicorn Hunt | 1470 | The North | Agencies in Edinburgh and Alexandria; four missions done or schemes foiled; repay a prince's loan; 80,000 |
-| 6 | To Lie with Lions | 1473 | | 250 stockfish or furs sold; rout a rival company or two sabotages; standing 60; 150,000 |
-| 7 | Caprice and Rondo | 1475 | | Three condotte this chapter; three workshops; a company of strength 400; 250,000 |
-| 8 | Gemini | 1479 | | Five banks; standing 80; out-worth St Pol, Doria and the Vatachino; 400,000 |
+| 5 | The Unicorn Hunt | 1470 | The North | Agencies in Edinburgh and Alexandria; four missions done or schemes foiled; repay a prince's loan; 100,000 |
+| 6 | To Lie with Lions | 1473 | | 250 stockfish or furs sold; rout a rival company or two sabotages; standing 60; 220,000 |
+| 7 | Caprice and Rondo | 1475 | | Three condotte this chapter; three workshops; a company of strength 400; 380,000 |
+| 8 | Gemini | 1479 | | Five banks; standing 80; out-worth St Pol, Doria and the Vatachino; 600,000 |
 
 Finishing a chapter pays its reward, opens the next regions and shows a card. All eight done is a win,
 and the game plays on to 1484 for the final ledger, which ranks the five houses by net worth.
 
+Every objective stays winnable. The Cypriot condotta counts any condotta the house has ever fulfilled
+in Famagusta or Kouklia (`stats.servedIn`, since settled contracts leave the list after a year), and
+while it is unmet the island always has a garrison on offer, so the end of the chapter's war cannot
+strand it.
+
 ## 7. Difficulty
 
-| | Starting cash | Credit | Rivals' cash | Schemes | Danger |
-|---|---|---|---|---|---|
-| Apprentice | 2,400 | x1.4 | x0.75 | rarer (x1.6 interval) | x0.7 |
-| Factor | 1,800 | x1 | x1 | x1 | x1 |
-| Banker | 1,300 | x0.8 | x1.35 | more often (x0.7) | x1.3 |
+| | Starting cash | Credit | Rivals' cash | Schemes | Danger | Household |
+|---|---|---|---|---|---|---|
+| Apprentice | 2,400 | x1.4 | x0.75 | rarer (x1.6 interval) | x0.7 | 4% of net worth a year |
+| Factor | 1,800 | x1 | x1 | x1 | x1 | 6% |
+| Banker | 1,300 | x0.8 | x1.35 | more often (x0.7) | x1.3 | 7% |
+
+The household is what makes difficulty bite: it grows with the house, so it sets how fast a fortune
+compounds, where the other columns mostly touch the first years. The rivals pay 6% at every level.
 
 ## 8. Architecture
 

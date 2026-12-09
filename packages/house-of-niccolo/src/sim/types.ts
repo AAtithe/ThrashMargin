@@ -276,6 +276,11 @@ export interface HouseStats {
   battlesWon: number;
   loansRepaid: number;
   visited: CityId[];
+  /**
+   * Cities where the house has fulfilled a condotta. Settled contracts are dropped from the list after
+   * a year, so objectives that ask where one was served read this instead.
+   */
+  servedIn: CityId[];
   /** Workshops' output, lifetime. */
   produced: Cargo;
 }

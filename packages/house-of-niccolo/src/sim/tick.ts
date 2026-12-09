@@ -16,8 +16,25 @@ import { runVariety } from './variety';
 import type { GameState, GoodId, Unit } from './types';
 import {
   activeBuilding, addCargo, adjustFavour, book, adjustStanding, cargoTotal, cityName, creditLimit, earn, ensureWarehouse,
-  houseName, log, roll, spend, troopCount, upkeep, warehouse, warehouseCap,
+  houseName, log, netWorth, roll, spend, troopCount, upkeep, warehouse, warehouseCap,
 } from './world';
+import type { Building } from './types';
+
+/** A repaid loan raises standing by a point if it was at least this much, and only below the cap. */
+export const LOAN_STANDING_MIN = 2000;
+export const LOAN_STANDING_CAP = 60;
+/** Net worth above which a house keeps a household (ai.ts charges the rivals the same way). */
+export const HOUSEHOLD_FROM = 20000;
+
+/**
+ * A bank's daily income: deposits in proportion to its level and the city's wealth, a quarter more
+ * or less with the house's standing. A level-one bank in a city of wealth five, at standing 50,
+ * earns about a sixth of its cost a year; the dearer levels earn less on what they cost and are
+ * bought for the lending and the credit they bring.
+ */
+export function bankIncome(s: GameState, b: Building): number {
+  return b.level * CITY[b.city].wealth * (0.75 + s.houses[b.owner].standing / 200) * 0.25;
+}
 
 export function advanceDay(s: GameState): void {
   s.day += 1;
@@ -374,9 +391,7 @@ function runFinance(s: GameState): void {
   // Banks: deposits pay a steady income, more for a house of standing.
   for (const b of s.buildings) {
     if (b.kind !== 'bank' || b.disabledUntil > s.day) continue;
-    const h = s.houses[b.owner];
-    const wealth = CITY[b.city].wealth;
-    earn(s, b.owner, b.level * wealth * (0.6 + h.standing / 100) * 0.75, 'banking');
+    earn(s, b.owner, bankIncome(s, b), 'banking');
   }
   // Agencies earn a little commission.
   for (const b of s.buildings) {
@@ -397,15 +412,24 @@ function runFinance(s: GameState): void {
         const back = Math.round(l.amount * (1 + l.rate));
         earn(s, 'player', back, 'loans');
         s.houses.player.stats.loansRepaid += 1;
-        adjustStanding(s, 'player', 1);
+        // A prince's debt makes a house known, but only so far: past LOAN_STANDING_CAP standing is
+        // won by service and the story, and a small loan earns none.
+        if (l.amount >= LOAN_STANDING_MIN && s.houses.player.standing < LOAN_STANDING_CAP) adjustStanding(s, 'player', 1);
         adjustFavour(s, l.power, 4);
         log(s, 'debt', `${POWER_NAMES[l.power] ?? l.power} repays your loan with interest: ${back} ducats.`, 'good', l.city);
       }
     }
   }
 
-  // The Medici credit line: interest, then a reckoning if the house is over its limit too long.
+  // The house's household: palaces, dowries, gifts. Every house pays it once it is worth 20,000; the
+  // rivals in ai.ts at 6% a year, the player at the difficulty's rate.
   const h = s.houses.player;
+  if (s.day % 7 === 0) {
+    const worth = netWorth(s, 'player');
+    if (worth > HOUSEHOLD_FROM) spend(s, 'player', worth * DIFFICULTY[s.difficulty].overhead * 7 / 365, 'household');
+  }
+
+  // The Medici credit line: interest, then a reckoning if the house is over its limit too long.
   if (h.debt > 0) {
     const interest = (h.debt * 0.1) / 365;
     h.debt += interest;

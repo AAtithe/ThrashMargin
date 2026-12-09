@@ -203,10 +203,10 @@ const SHORT: string[][] = [
   ['Trebizond', 'silk Italy', 'Florence', 'worth 14k'],
   ['Cyprus condotta', 'Kouklia', 'sugar 200', 'worth 26k'],
   ['Timbuktu', 'gold 60', 'a bank', 'worth 42k'],
-  ['Edin+Alex', '4 missions', 'loan repaid', 'worth 80k'],
-  ['fish/furs 250', 'rout/sabotage', 'standing 60', 'worth 150k'],
-  ['3 condotte', '3 workshops', 'strength 400', 'worth 250k'],
-  ['5 banks', 'standing 80', 'out-worth 3', 'worth 400k'],
+  ['Edin+Alex', '4 missions', 'loan repaid', 'worth 100k'],
+  ['fish/furs 250', 'rout/sabotage', 'standing 60', 'worth 220k'],
+  ['3 condotte', '3 workshops', 'strength 400', 'worth 380k'],
+  ['5 banks', 'standing 80', 'out-worth 3', 'worth 600k'],
 ];
 void OBJECTIVES;
 

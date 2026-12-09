@@ -515,8 +515,10 @@ export function bankerTurn(s: GameState, log: BotLog): GameState {
 function bankerCompany(s: GameState, log: BotLog, budget: (cost: number) => boolean, bm: BankerMemo): GameState {
   const c = ch(s);
   const companies = mine(s, 'company');
-  const cyprusDone = s.contracts.some(x => x.holder === 'player' && x.status === 'done' && cyprus(x));
-  const ch7Need = c === 6;
+  const cyprusDone = ['famagusta', 'kouklia'].some(x => s.houses.player.stats.servedIn.includes(x));
+  // The last chapter wants standing 80, which past 60 only service and the story give: the banker
+  // soldiers on while it is short.
+  const ch7Need = c === 6 || (c === 7 && s.houses.player.standing < 80);
   const need = c === 0 ? s.houses.player.stats.contractsDone < 1 : c === 2 ? !cyprusDone : ch7Need;
   bm.companyNeeded = need;
 
@@ -540,7 +542,7 @@ function bankerCompany(s: GameState, log: BotLog, budget: (cost: number) => bool
     }
     return s;
   }
-  if (c === 6) {
+  if (c === 6 || c === 7) {
     // A company of 400 for three condotte in a row, raised in Bruges or Milan with a margin for the
     // men it will lose, and topped up between contracts.
     if (!u) {

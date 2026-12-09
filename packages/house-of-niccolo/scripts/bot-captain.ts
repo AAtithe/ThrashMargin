@@ -148,7 +148,7 @@ function captainCompanies(s: GameState, log: BotLog, budget: (cost: number) => b
     const city = barracks.find(x => cityOpen(s, 'player', x)) ?? 'bruges';
     if (budget(2500)) ({ s } = raise(s, city, companies.length ? otherTarget : flagTarget, log, budget));
   }
-  const cyprusDone = s.contracts.some(x => x.holder === 'player' && x.status === 'done' && cyprus(x));
+  const cyprusDone = ['famagusta', 'kouklia'].some(x => s.houses.player.stats.servedIn.includes(x));
   const routNeeded = c === 5 && s.houses.player.stats.battlesWon === 0 && s.houses.player.stats.sabotaged < 2;
   mine(s, 'company').forEach((u0, i) => {
     let u: Unit | undefined = unit(s, u0.id);

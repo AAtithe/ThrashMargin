@@ -18,6 +18,8 @@ import {
 } from './world';
 
 const MAX_ADVANCE = 30;
+/** The smallest loan a prince will take. */
+export const MIN_LOAN = 500;
 
 /** What the player can spend: cash plus what is left on the credit line. */
 export function purse(s: GameState): number {
@@ -254,6 +256,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
     }
     case 'LEND': {
       if (!(a.amount > 0)) return 'Give an amount.';
+      if (a.amount < MIN_LOAN) return `A prince does not borrow less than ${MIN_LOAN} ducats.`;
       const bank = activeBuilding(s, 'player', a.city, 'bank');
       if (!bank) return 'You need a working bank here.';
       const out = s.loans.filter(l => l.city === a.city).reduce((n, l) => n + l.amount, 0);

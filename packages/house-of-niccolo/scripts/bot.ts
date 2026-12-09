@@ -5,7 +5,7 @@
  */
 import { processAction, purse, refusal, unitCost, canRecruit, buildCost } from '../src/sim/actions';
 import { planRoute } from '../src/sim/ai';
-import { CITY, UNIT, yearOf } from '../src/sim/content';
+import { CITY, TROOP, UNIT, yearOf } from '../src/sim/content';
 import { cityOpen, findPath } from '../src/sim/map';
 import type { BuildingKind, GameAction, GameState, GoodId, TroopKind, Unit } from '../src/sim/types';
 import { building, cargoTotal, creditLimit, netWorth, strength, warehouse } from '../src/sim/world';
@@ -97,16 +97,26 @@ export function botTurn(s: GameState, log: BotLog): GameState {
     company = mine(s, 'company')[0];
   }
   if (company && company.at && company.task.kind !== 'contract') {
-    const target = Math.min(ch >= 6 ? 460 : 340, 60 + (year - 1460) * 18);
+    // The seventh chapter asks for a company of 400: raise it then, not on the slow yearly ramp.
+    const target = ch >= 6 ? 460 : Math.min(340, 60 + (year - 1460) * 18);
     let guard = 0;
     while (company && strength(company) < target && h().cash > 2500 && guard++ < 5) {
       const city = company.at!;
       const kinds: TroopKind[] = (['lance', 'handgun', 'crossbow'] as TroopKind[]).filter(k => canRecruit(s, city, k));
       if (!kinds.length) break;
-      s = act(s, { type: 'RECRUIT', city, troop: kinds[0], qty: 8, unitId: company.id }, log);
+      // Enough men to close the gap in one go where the purse allows, not eight at a time.
+      const need = Math.ceil((target - strength(company)) / (TROOP[kinds[0]].power * (1 + 0.5 * company.veterancy)));
+      const qty = Math.max(1, Math.min(need, 40, Math.floor((h().cash - 2000) / TROOP[kinds[0]].cost)));
+      s = act(s, { type: 'RECRUIT', city, troop: kinds[0], qty, unitId: company.id }, log);
       company = mine(s, 'company').find(u => u.id === company!.id);
     }
-    if (company) {
+    // Short of the seventh chapter's 400 where no lances are for hire: march to Bruges or Milan to
+    // raise them before signing anything else.
+    const short = !!company && ch === 6 && strength(company) < 400 && !canRecruit(s, company.at!, 'lance');
+    if (company && short && h().cash > 8000) {
+      const to = ['milan', 'bruges'].find(c => !company!.path.includes(c) && findPath(s, 'player', 'company', company!.at!, c));
+      if (to && company.path[company.path.length - 1] !== 'milan' && company.path[company.path.length - 1] !== 'bruges') s = act(s, { type: 'MOVE', unitId: company.id, to }, log);
+    } else if (company) {
       const cyprus = ch === 2;
       const offers = s.contracts
         .filter(c => c.status === 'open')
@@ -160,7 +170,11 @@ export function botTurn(s: GameState, log: BotLog): GameState {
       const w2 = warehouse(s, 'player', 'gambia');
       if (w2?.goods.gold) s = act(s, { type: 'SELL', unitId: null, city: 'gambia', good: 'gold', qty: w2.goods.gold }, log);
     }
-    s = tryBuild(s, 'bruges', 'bank', log, 1000);
+    // The first bank in Bruges, or wherever a prince will license one when Burgundy will not.
+    for (const c of ['bruges', 'antwerp', 'london', 'cologne', 'paris', 'florence', 'venice']) {
+      if (s.buildings.some(b => b.owner === 'player' && b.kind === 'bank')) break;
+      s = tryBuild(s, c, 'bank', log, 1000);
+    }
     if (!s.houses.player.stats.visited.includes('timbuktu')) s = sendAgent(s, 'timbuktu', log);
   }
   if (ch >= 4) {
@@ -171,7 +185,15 @@ export function botTurn(s: GameState, log: BotLog): GameState {
       if (a.at && a.task.kind === 'none' && !a.path.length) s = act(s, { type: 'MISSION', unitId: a.id, mission: 'court', target: '' }, log);
     }
     if (mine(s, 'agent').length < 2 && h().cash > 1000) s = act(s, { type: 'BUY_UNIT', city: 'bruges', kind: 'agent' }, log);
-    if (building(s, 'player', 'bruges', 'bank') && !s.loans.length && h().cash > 4000) s = act(s, { type: 'LEND', city: 'bruges', amount: 2000 }, log);
+    const firstBank = s.buildings.find(b => b.owner === 'player' && b.kind === 'bank');
+    if (firstBank && !s.loans.length && h().cash > 4000) s = act(s, { type: 'LEND', city: firstBank.city, amount: 2000 }, log);
+    // Standing short of what the chapters ask: a loan of 2,000 from every bank with none out.
+    if (h().standing < 60) {
+      for (const b of s.buildings.filter(x => x.owner === 'player' && x.kind === 'bank')) {
+        if (h().cash < 6000 || s.loans.some(l => l.city === b.city)) continue;
+        if (!refusal(s, { type: 'LEND', city: b.city, amount: 2000 })) s = act(s, { type: 'LEND', city: b.city, amount: 2000 }, log);
+      }
+    }
   }
   if (ch >= 5) {
     s = tryBuild(s, 'thule', 'workshop', log, 600);

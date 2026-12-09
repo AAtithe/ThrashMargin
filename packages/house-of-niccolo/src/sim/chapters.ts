@@ -3,6 +3,7 @@
  * opens new regions of the map, and starts the next chapter.
  */
 import { CHAPTERS } from './content';
+import { CYPRUS } from './contracts';
 import { CHAPTER_WARS, activeWars, startWar } from './history';
 import { recordChapter } from './ledger';
 import type { GameState, GoodId } from './types';
@@ -40,7 +41,7 @@ export const OBJECTIVES: ObjDef[][] = [
     { text: 'Reach a net worth of 14,000 ducats', eval: s => [worth(s), 14000] },
   ],
   [
-    { text: 'Fulfil a condotta in Cyprus (Famagusta or Kouklia)', eval: s => yes(s.contracts.some(c => c.holder === 'player' && c.status === 'done' && (c.city === 'famagusta' || c.city === 'kouklia'))) },
+    { text: 'Fulfil a condotta in Cyprus (Famagusta or Kouklia)', eval: s => yes(CYPRUS.some(c => s.houses.player.stats.servedIn.includes(c))) },
     { text: 'Build the sugar estate at Kouklia', eval: s => yes(has(s, 'workshop', 'kouklia')) },
     { text: 'Sell 200 chests of sugar', eval: s => [sold(s, 'sugar'), 200] },
     { text: 'Reach a net worth of 26,000 ducats', eval: s => [worth(s), 26000] },
@@ -55,25 +56,25 @@ export const OBJECTIVES: ObjDef[][] = [
     { text: 'Open agencies in Edinburgh and Alexandria', eval: s => [(has(s, 'agency', 'edinburgh') ? 1 : 0) + (has(s, 'agency', 'alexandria') ? 1 : 0), 2] },
     { text: 'Complete or foil 4 schemes (agents\' missions, rivals caught)', eval: s => [s.houses.player.stats.missionsDone + s.houses.player.stats.schemesFoiled, 4] },
     { text: 'Have a prince repay a loan', eval: s => [s.houses.player.stats.loansRepaid, 1] },
-    { text: 'Reach a net worth of 80,000 ducats', eval: s => [worth(s), 80000] },
+    { text: 'Reach a net worth of 100,000 ducats', eval: s => [worth(s), 100000] },
   ],
   [
     { text: 'Sell 250 lasts of stockfish or timbers of furs', eval: s => [sold(s, 'stockfish') + sold(s, 'furs'), 250] },
     { text: 'Rout a rival company in battle, or sabotage two rival works', eval: s => [Math.max(s.houses.player.stats.battlesWon * 2, s.houses.player.stats.sabotaged), 2] },
     { text: 'Reach a standing of 60', eval: s => [s.houses.player.standing, 60] },
-    { text: 'Reach a net worth of 150,000 ducats', eval: s => [worth(s), 150000] },
+    { text: 'Reach a net worth of 220,000 ducats', eval: s => [worth(s), 220000] },
   ],
   [
     { text: 'Fulfil three condotte in this chapter', eval: s => [s.houses.player.stats.contractsDone - s.chapter.contractsAtStart, 3] },
     { text: 'Run three workshops', eval: s => [count(s, 'workshop'), 3] },
     { text: 'Hold a company of strength 400 or more', eval: s => [Math.round(Math.max(0, ...s.units.filter(u => u.owner === 'player' && u.kind === 'company').map(u => companyStrength(u)))), 400] },
-    { text: 'Reach a net worth of 250,000 ducats', eval: s => [worth(s), 250000] },
+    { text: 'Reach a net worth of 380,000 ducats', eval: s => [worth(s), 380000] },
   ],
   [
     { text: 'Run banks in five cities', eval: s => [count(s, 'bank'), 5] },
     { text: 'Reach a standing of 80', eval: s => [s.houses.player.standing, 80] },
     { text: 'Out-worth St Pol, Doria and the Vatachino', eval: s => yes(['stpol', 'doria', 'vatachino'].every(h => netWorth(s, h as 'stpol') < worth(s))) },
-    { text: 'Reach a net worth of 400,000 ducats', eval: s => [worth(s), 400000] },
+    { text: 'Reach a net worth of 600,000 ducats', eval: s => [worth(s), 600000] },
   ],
 ];
 
