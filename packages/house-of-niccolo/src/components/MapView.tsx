@@ -26,6 +26,7 @@ const POS = positionsJson.positions as unknown as Record<string, Pt>;
 const LANES = lanesJson.lanes as unknown as Record<string, Pt[]>;
 const PORT_FACING = lanesJson.ports as unknown as Record<string, Pt>;
 const DUSK = lanesJson.dusk as unknown as Record<string, string>;
+const LANDWARD = (lanesJson as unknown as { land: Record<string, string> }).land;
 const MIN_K = 1;
 const MAX_K = 12;
 const TERRAIN = `${import.meta.env.BASE_URL}terrain.svg`;
@@ -502,8 +503,63 @@ function UnitArt({ kind, fill }: { kind: Unit['kind']; fill: string }) {
   }
 }
 
-/** Units standing in a city fan out over it, never across its name below. */
-const FAN = [-90, -55, -125, -20, -160, 15, 165, -72, -108, -38, -142].map(a => (a * Math.PI) / 180);
+/**
+ * Where units standing in a city wait: trains and companies on dry land, ships on the water, away
+ * from the towns next door and from straight below (where the name goes). From the build's table of
+ * how much land lies each way (map-lanes.json `land`, 16 directions from east, clockwise). The best
+ * directions first, at least 45 degrees apart; a crowd beyond them takes a second ring.
+ */
+function fanAngles(city: string, sea: boolean): number[] {
+  const land = LANDWARD[city] ?? '9999999999999999';
+  const [cx, cy] = POS[city] ?? [0, 0];
+  const near = CITIES.filter(o => o.id !== city).map(o => POS[o.id] ?? [0, 0]).filter(([ox, oy]) => Math.hypot(ox - cx, oy - cy) < 30);
+  const scored: { i: number; a: number; score: number }[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const dry = Number(land[i]) / 9;
+    let score = 3 * (sea ? 1 - dry : dry);
+    const below = Math.sin(a);
+    if (below > 0.5) score -= 2.4 * (below - 0.5);
+    score -= 0.15 * below;
+    // Where a unit stands at the usual zooms, 8 to 14 sheet units out: not on the next town.
+    for (const out of [8, 11, 14]) {
+      const px = cx + Math.cos(a) * out, py = cy + Math.sin(a) * out;
+      for (const [ox, oy] of near) {
+        const d = Math.hypot(px - ox, py - oy);
+        if (d < 10) score -= 1.4 * (1 - d / 10);
+      }
+    }
+    scored.push({ i, a, score });
+  }
+  scored.sort((p, q) => q.score - p.score || p.i - q.i);
+  const best = scored[0].score;
+  const out: typeof scored = [];
+  for (const c of scored) {
+    if (out.length >= 2 && c.score < best - 1.6) break;
+    if (out.every(o => Math.min((o.i - c.i + 16) % 16, (c.i - o.i + 16) % 16) >= 2)) out.push(c);
+  }
+  return out.map(o => o.a);
+}
+const FANS: Record<string, { land: number[]; sea: number[] }> = {};
+for (const c of CITIES) FANS[c.id] = { land: fanAngles(c.id, false), sea: fanAngles(c.id, true) };
+
+/** A unit's hit circle, in sprite units before its own size: radius, and its centre above the feet. */
+const UNIT_HIT_R = 14;
+const UNIT_HIT_CITY_R = 10;
+const UNIT_HIT_Y = -6;
+/** The city's hit circle is its tier radius plus this. */
+const CITY_HIT_PAD = 6;
+
+/**
+ * How far out a unit standing in a city must stand, in sprite units, so that its hit circle stays
+ * clear of the city's: a click on the town always selects the town.
+ */
+function standOff(cityR: number, ang: number, size: number, start: number): number {
+  const hr = UNIT_HIT_CITY_R * size, hy = UNIT_HIT_Y * size;
+  let ring = start;
+  while (Math.hypot(Math.cos(ang) * ring, Math.sin(ang) * ring + hy) - hr < cityR + CITY_HIT_PAD + 1.5) ring += 1;
+  return ring;
+}
 
 // ---------------------------------------------------------------------------------------------
 // The component
@@ -525,7 +581,8 @@ export default function MapView({
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<View>(() => centreOn(595, 376, 6));
-  const [box, setBox] = useState<{ w: number; h: number }>({ w: 1040, h: 780 });
+  const [box, setBox] = useState<{ w: number; h: number; zw: number; zh: number }>({ w: 1040, h: 780, zw: 44, zh: 120 });
+  const zoomRef = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ x: number; y: number; moved: boolean; pinch: number | null } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -538,7 +595,10 @@ export default function MapView({
     if (!svg) return;
     const measure = () => {
       const r = svg.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) setBox({ w: r.width, h: r.height });
+      // The zoom buttons' corner, measured from the bottom right, so no name hides under them.
+      const z = zoomRef.current?.getBoundingClientRect();
+      const zw = z ? r.right - z.left : 44, zh = z ? r.bottom - z.top : 120;
+      if (r.width > 0 && r.height > 0) setBox({ w: r.width, h: r.height, zw, zh });
       return r;
     };
     const r = measure();
@@ -575,6 +635,12 @@ export default function MapView({
       return clampView({ k, tx: px - (px - v.tx) * r, ty: py - (py - v.ty) * r });
     });
   }, [toSheet]);
+
+  /** The buttons zoom about the middle of the map as it is on screen. */
+  const zoomMiddle = useCallback((factor: number) => {
+    const r = svgRef.current?.getBoundingClientRect();
+    if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
+  }, [zoomAt]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -748,11 +814,33 @@ export default function MapView({
     return linePoints(pts);
   }, [selectedUnit]);
 
-  // Units standing in a city fan out over it, the player's first; the player's draw last, on top.
-  const placed = useMemo(() => {
+  // Units standing in a city wait round it on land (ships on the water), the player's first.
+  const standing = useMemo(() => {
     const byCity: Record<string, Unit[]> = {};
     for (const x of s.units) if (x.at) (byCity[x.at] ??= []).push(x);
-    const out: { u: Unit; x: number; y: number; flip: boolean }[] = [];
+    const out: { u: Unit; x: number; y: number; flip: boolean; inCity: true }[] = [];
+    for (const [city, list] of Object.entries(byCity)) {
+      const [cx, cy] = POS[city] ?? [0, 0];
+      const r = TIERS[Math.min(5, Math.max(1, CITY[city]?.wealth ?? 1))].r;
+      const fans = FANS[city] ?? { land: [-Math.PI / 2], sea: [-Math.PI / 2] };
+      const sorted = [...list].sort((a, b) => Number(b.owner === 'player') - Number(a.owner === 'player') || (a.id < b.id ? -1 : 1));
+      const used = { land: 0, sea: 0 };
+      for (const x of sorted) {
+        const medium = UNIT[x.kind].medium === 'sea' && PORT_FACING[city] ? 'sea' : 'land';
+        const fan = fans[medium];
+        const n = used[medium]++;
+        const ang = fan[n % fan.length];
+        const size = x.owner === 'player' ? 1.3 : 0.95;
+        const ring = standOff(r, ang, size, r + 8) + Math.floor(n / fan.length) * 22;
+        out.push({ u: x, x: cx + Math.cos(ang) * ring * q, y: cy + Math.sin(ang) * ring * q, flip: Math.cos(ang) < -0.2, inCity: true });
+      }
+    }
+    return out;
+  }, [s.units, q]);
+
+  // Units on the road follow their lane; the player's draw last, on top.
+  const placed = useMemo(() => {
+    const out: { u: Unit; x: number; y: number; flip: boolean; inCity?: boolean; under?: boolean }[] = [...standing];
     for (const x of s.units) {
       if (x.at || !x.from || !x.to) continue;
       const lane = legLane(x);
@@ -760,51 +848,96 @@ export default function MapView({
       const [px, py] = along(lane, t);
       const [ax] = along(lane, Math.max(0, t - 0.02));
       const [bx] = along(lane, Math.min(1, t + 0.02));
-      out.push({ u: x, x: px, y: py, flip: bx < ax });
-    }
-    for (const [city, list] of Object.entries(byCity)) {
-      const [cx, cy] = POS[city] ?? [0, 0];
-      const r = TIERS[Math.min(5, Math.max(1, CITY[city]?.wealth ?? 1))].r;
-      const sorted = [...list].sort((a, b) => Number(b.owner === 'player') - Number(a.owner === 'player') || (a.id < b.id ? -1 : 1));
-      sorted.forEach((x, i) => {
-        const ring = r + 10 + Math.floor(i / FAN.length) * 14;
-        const ang = FAN[i % FAN.length];
-        out.push({ u: x, x: cx + Math.cos(ang) * ring * q, y: cy + Math.sin(ang) * ring * q, flip: Math.cos(ang) < -0.2 });
+      // Passing over a town (leaving or reaching it), a unit draws beneath the town, so a click on the
+      // town still finds the town; the rest of the unit still takes its own clicks.
+      const size = x.owner === 'player' ? 1.3 : 0.95;
+      const hy = py + UNIT_HIT_Y * size * q, hr = UNIT_HIT_R * size * q;
+      const under = CITIES.some(c => {
+        const [cx, cy] = POS[c.id] ?? [0, 0];
+        return Math.hypot(px - cx, hy - cy) < hr + (TIERS[Math.min(5, Math.max(1, c.wealth))].r + CITY_HIT_PAD) * q;
       });
+      out.push({ u: x, x: px, y: py, flip: bx < ax, under });
     }
     return out.sort((a, b) => Number(a.u.owner === 'player') - Number(b.u.owner === 'player') || a.y - b.y);
-  }, [s.units, frac, q]);
+  }, [standing, s.units, frac, q]);
 
-  // Names on banners: the most important first, each where it does not cover another.
+  // Names on banners: the most important first, each beside its own town where it covers no other
+  // name, no other town and no unit waiting in a town, and inside the visible map. A banner that
+  // cannot find such a place within one and a half banner heights of its anchor (below its town, or
+  // above it) is left out at this zoom; the selected city's always shows. On a narrow map banners are
+  // smaller and fewer. Laid out in screen pixels: sheet units times zoomPx.
+  const narrow = box.w < 600;
+  const labScale = narrow ? 0.8 : 1;
   const labels = useMemo(() => {
+    const lab = labScale;
     const show = (wealth: number, id: string) =>
-      selection?.id === id || zoomPx >= 2.4 || (zoomPx >= 1.3 && wealth >= 3) || wealth >= 5;
+      selection?.id === id || (narrow
+        ? zoomPx >= 3.4 || (zoomPx >= 2.6 && wealth >= 3) || (zoomPx >= 1.8 && wealth >= 4) || (zoomPx >= 1 && wealth >= 5)
+        : zoomPx >= 2.4 || (zoomPx >= 1.3 && wealth >= 3) || wealth >= 5);
     const order = [...CITIES].sort((a, b) =>
       Number(selection?.id === b.id) - Number(selection?.id === a.id) || b.wealth - a.wealth || (a.id < b.id ? -1 : 1));
-    const boxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    type Box = { x0: number; y0: number; x1: number; y1: number };
+    const hit = (b: Box, o: Box) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0;
+    // The visible map, in the same pixels (the svg is centred on the sheet by slice).
+    const vx0 = (W / 2 - box.w / (2 * s0) - view.tx) * s0, vx1 = (W / 2 + box.w / (2 * s0) - view.tx) * s0;
+    const vy0 = (H / 2 - box.h / (2 * s0) - view.ty) * s0, vy1 = (H / 2 + box.h / (2 * s0) - view.ty) * s0;
+    const EDGE = 6;
+    // Every town's houses, and every unit waiting in a town, are in the way of other towns' names.
+    const towns: { id: string; b: Box }[] = CITIES.map(c => {
+      const [x, y] = POS[c.id];
+      const r = TIERS[Math.min(5, Math.max(1, c.wealth))].r * spriteScale;
+      return { id: c.id, b: { x0: x * zoomPx - r * 0.85, x1: x * zoomPx + r * 0.85, y0: y * zoomPx - r * 0.9, y1: y * zoomPx + r * 0.55 } };
+    });
+    const units: Box[] = standing.map(p => {
+      const sz = (p.u.owner === 'player' ? 1.3 : 0.95) * spriteScale;
+      return { x0: p.x * zoomPx - 12 * sz, x1: p.x * zoomPx + 12 * sz, y0: p.y * zoomPx - 22 * sz, y1: p.y * zoomPx + 3 * sz };
+    });
+    const placedBoxes: Box[] = [{ x0: vx1 - box.zw - 4, x1: vx1, y0: vy1 - box.zh - 4, y1: vy1 }];
     const out: { id: string; x: number; y: number; dx: number; dy: number; w: number }[] = [];
+    const h = 20 * lab;
+    const cap = 1.5 * h;
+    const nudges: [number, number][] = [[0, 0], [0, 0.75], [0.75, 0], [-0.75, 0], [0.75, 0.6], [-0.75, 0.6], [0, 1.5], [1.5, 0], [-1.5, 0], [1.1, 1.1], [-1.1, 1.1]];
     for (const c of order) {
       if (!show(c.wealth, c.id)) continue;
+      const selected = selection?.id === c.id;
       const [x, y] = POS[c.id];
       const sx = x * zoomPx, sy = y * zoomPx;
+      // Far outside the visible map: nothing to place.
+      if (!selected && (sx < vx0 - 60 || sx > vx1 + 60 || sy < vy0 - 60 || sy > vy1 + 60)) continue;
       const name = CITY[c.id].name;
       const w = Math.round(name.length * 7.4 + 16);
+      const hw = (w / 2 + 9) * lab;
       const r = TIERS[Math.min(5, Math.max(1, c.wealth))].r * spriteScale;
-      const tries: [number, number][] = [[0, r * 0.6 + 14], [0, -r * 1.1 - 12], [r + w / 2 + 2, 0], [-r - w / 2 - 2, 0]];
-      let placedAt: [number, number] | null = null;
-      for (const [dx, dy] of tries) {
-        const b = { x0: sx + dx - w / 2 - 6, y0: sy + dy - 10, x1: sx + dx + w / 2 + 6, y1: sy + dy + 10 };
-        if (!boxes.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)) {
-          boxes.push(b);
-          placedAt = [dx, dy];
-          break;
+      const anchors: [number, number][] = [[0, r * 0.6 + 14 * lab], [0, -r * 1.05 - 12 * lab]];
+      const boxAt = (dx: number, dy: number): Box => ({ x0: sx + dx - hw, x1: sx + dx + hw, y0: sy + dy - 10 * lab, y1: sy + dy + 13 * lab });
+      /** Moved inside the visible map, or null if that takes it too far from where it belongs. */
+      const inside = (dx: number, dy: number, limit: number): [number, number] | null => {
+        const b = boxAt(dx, dy);
+        const mx = b.x0 < vx0 + EDGE ? vx0 + EDGE - b.x0 : b.x1 > vx1 - EDGE ? vx1 - EDGE - b.x1 : 0;
+        const my = b.y0 < vy0 + EDGE ? vy0 + EDGE - b.y0 : b.y1 > vy1 - EDGE ? vy1 - EDGE - b.y1 : 0;
+        return Math.hypot(mx, my) <= limit ? [dx + mx, dy + my] : null;
+      };
+      let at: [number, number] | null = null;
+      search: for (const [ax, ay] of anchors) {
+        for (const [nx, ny] of nudges) {
+          if (Math.hypot(nx, ny) * h > cap + 0.01) continue;
+          const moved = inside(ax + nx * h, ay + ny * h, cap);
+          if (!moved) continue;
+          const b = boxAt(moved[0], moved[1]);
+          if (placedBoxes.some(o => hit(b, o))) continue;
+          if (towns.some(t => t.id !== c.id && hit(b, t.b))) continue;
+          if (units.some(o => hit(b, o))) continue;
+          at = moved;
+          break search;
         }
       }
-      if (!placedAt && selection?.id === c.id) placedAt = tries[0];
-      if (placedAt) out.push({ id: c.id, x, y, dx: placedAt[0], dy: placedAt[1], w });
+      if (!at && selected) at = inside(anchors[0][0], anchors[0][1], 3 * h) ?? anchors[0];
+      if (!at) continue;
+      placedBoxes.push(boxAt(at[0], at[1]));
+      out.push({ id: c.id, x, y, dx: at[0], dy: at[1], w });
     }
     return out;
-  }, [zoomPx, spriteScale, selection]);
+  }, [zoomPx, spriteScale, selection, narrow, labScale, box, s0, view.tx, view.ty, standing]);
 
   const cityClick = (id: string) => (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -818,7 +951,7 @@ export default function MapView({
     if (selectedUnit && selectedUnit.owner === 'player') onOrder(id);
   };
 
-  const unitEl = ({ u: x, x: px, y: py, flip }: (typeof placed)[number]) => {
+  const unitEl = ({ u: x, x: px, y: py, flip, inCity, under }: (typeof placed)[number]) => {
     const mine = x.owner === 'player';
     const sel = selectedUnit?.id === x.id;
     const size = mine ? 1.3 : 0.95;
@@ -829,6 +962,7 @@ export default function MapView({
         className={mine ? 'map-unit' : 'map-unit map-unit--rival'}
         transform={`translate(${px} ${py}) scale(${q * size})`}
         style={{ cursor: 'pointer' }}
+        pointerEvents={under && sel ? 'none' : undefined}
         onClick={e => {
           e.stopPropagation();
           if (!isClick()) return;
@@ -837,9 +971,9 @@ export default function MapView({
         }}
       >
         <title>{`${x.name} (${UNIT[x.kind].name})`}</title>
-        <circle r={14} cy={-6} fill="transparent" />
+        <circle r={inCity ? UNIT_HIT_CITY_R : UNIT_HIT_R} cy={UNIT_HIT_Y} fill="transparent" />
         {sel && <ellipse cx={0} cy={1.5} rx={14} ry={6} className="u-sel" pointerEvents="none" />}
-        <ellipse cx={1} cy={1.8} rx={9} ry={2.4} className="m-shadow" />
+        <ellipse cx={1} cy={1.8} rx={9} ry={2.4} className="m-shadow" pointerEvents="none" />
         <g transform={flip ? 'scale(-1 1)' : undefined} pointerEvents="none">
           <UnitArt kind={x.kind} fill={HOUSE_FILL[x.owner]} />
         </g>
@@ -874,17 +1008,18 @@ export default function MapView({
           {roads}
           {routeLine && (
             <>
-              <polyline points={routeLine} className="map-loop-edge" strokeWidth={5 * u} strokeDasharray={`${2 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
+              <polyline points={routeLine} className="map-loop-edge" strokeWidth={8 * u} vectorEffect="non-scaling-stroke" />
               <polyline points={routeLine} className="map-loop" strokeWidth={3 * u} strokeDasharray={`${2 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
             </>
           )}
           {pathLine && (
             <>
-              <polyline points={pathLine} className="map-path-edge" strokeWidth={6 * u} vectorEffect="non-scaling-stroke" />
+              <polyline points={pathLine} className="map-path-edge" strokeWidth={8 * u} vectorEffect="non-scaling-stroke" />
               <polyline points={pathLine} className="map-path" strokeWidth={3.2 * u} strokeDasharray={`${10 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
             </>
           )}
           {dangerMarks}
+          {placed.filter(p => p.under && p.u.id !== selectedUnit?.id).map(unitEl)}
           {CITIES.map(c => {
             const [x, y] = POS[c.id] ?? [0, 0];
             const open = cityOpen(s, 'player', c.id);
@@ -903,7 +1038,7 @@ export default function MapView({
                 style={{ cursor: 'pointer' }}
               >
                 <title>{`${CITY[c.id].name}${open ? '' : ' (not yet open to your house)'}`}</title>
-                <circle r={tier.r + 6} fill="transparent" />
+                <circle r={tier.r + CITY_HIT_PAD} fill="transparent" />
                 {plague && <circle r={tier.r + 14} className="map-plague-haze" pointerEvents="none" />}
                 {sel && <ellipse cx={0} cy={3} rx={tier.r + 7} ry={(tier.r + 7) * 0.58} className="map-select-ring" pointerEvents="none" />}
                 <CitySprite id={c.id} wealth={c.wealth} />
@@ -912,7 +1047,7 @@ export default function MapView({
               </g>
             );
           })}
-          {placed.filter(p => p.u.owner !== 'player').map(unitEl)}
+          {placed.filter(p => !p.under && p.u.owner !== 'player').map(unitEl)}
           {labels.map(l => {
             const open = cityOpen(s, 'player', l.id);
             const sel = selection?.kind === 'city' && selection.id === l.id;
@@ -921,7 +1056,7 @@ export default function MapView({
               <g
                 key={l.id}
                 className={`map-label${open ? '' : ' is-closed'}${sel ? ' is-selected' : ''}`}
-                transform={`translate(${l.x} ${l.y}) scale(${sp}) translate(${l.dx} ${l.dy})`}
+                transform={`translate(${l.x} ${l.y}) scale(${sp}) translate(${l.dx} ${l.dy})${labScale !== 1 ? ` scale(${labScale})` : ''}`}
                 onClick={cityClick(l.id)}
                 onContextMenu={cityMenu(l.id)}
               >
@@ -933,18 +1068,14 @@ export default function MapView({
               </g>
             );
           })}
-          {placed.filter(p => p.u.owner === 'player').map(unitEl)}
+          {placed.filter(p => !p.under && p.u.owner === 'player').map(unitEl)}
+          {/* The selected unit stays in sight over a town, but leaves the town its clicks. */}
+          {placed.filter(p => p.under && p.u.id === selectedUnit?.id).map(unitEl)}
         </g>
       </svg>
-      <div className="map-zoom">
-        <button type="button" className="kit-btn kit-btn--small nr-btn" aria-label="Zoom in" onClick={() => setView(v => {
-          const r = 1.4;
-          return clampView({ k: v.k * r, tx: W / 2 - (W / 2 - v.tx) * r, ty: H / 2 - (H / 2 - v.ty) * r });
-        })}>+</button>
-        <button type="button" className="kit-btn kit-btn--small nr-btn" aria-label="Zoom out" onClick={() => setView(v => {
-          const r = 1 / 1.4;
-          return clampView({ k: v.k * r, tx: W / 2 - (W / 2 - v.tx) * r, ty: H / 2 - (H / 2 - v.ty) * r });
-        })}>−</button>
+      <div className="map-zoom" ref={zoomRef}>
+        <button type="button" className="kit-btn kit-btn--small nr-btn" aria-label="Zoom in" onClick={() => zoomMiddle(1.4)}>+</button>
+        <button type="button" className="kit-btn kit-btn--small nr-btn" aria-label="Zoom out" onClick={() => zoomMiddle(1 / 1.4)}>−</button>
         <button type="button" className="kit-btn kit-btn--small nr-btn" aria-label="Show the whole map" onClick={() => setView({ k: 1, tx: 0, ty: 0 })}>All</button>
       </div>
     </div>
