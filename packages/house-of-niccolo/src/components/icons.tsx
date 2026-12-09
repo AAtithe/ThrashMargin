@@ -389,6 +389,40 @@ const ICONS = {
     </>
   ),
 
+  /** The ledger: an account book open on a column of figures, a stack of coin beside it. */
+  ledger: (
+    <>
+      <path d="M3 5.2h12.4v15.2H3z" fill={C.paper} />
+      <path d="M3 5.2h2.6v15.2H3z" fill={C.red} />
+      <path d="M8 9h5M8 11.8h5M8 14.6h5" stroke={C.ink} strokeWidth={0.9} />
+      <path d="M11 7.6v9" stroke={C.ink} strokeWidth={0.7} />
+      <ellipse cx="18.4" cy="18.6" rx="3" ry="1.3" fill={C.goldDark} />
+      <path d="M15.4 15.6v3h6v-3" fill={C.gold} stroke="none" />
+      <ellipse cx="18.4" cy="15.6" rx="3" ry="1.3" fill={C.gold} />
+      <path d="M15.4 15.6v3M21.4 15.6v3" />
+    </>
+  ),
+  /** An alert: a hand bell, as a town crier rings. */
+  bell: (
+    <>
+      <path d="M12 3.6c3.4 0 5.4 2.6 5.4 6.2v3.4l2 3.2H4.6l2-3.2V9.8c0-3.6 2-6.2 5.4-6.2z" fill={C.gold} />
+      <path d="M8.6 8.6c.4-1.6 1.6-2.6 3-2.8" stroke={C.goldHi} strokeWidth={1.2} />
+      <path d="M4.6 16.4h14.8" />
+      <circle cx="12" cy="18.8" r="1.8" fill={C.goldDark} />
+      <path d="M10.6 2.2h2.8v1.6h-2.8z" fill={C.wood} />
+    </>
+  ),
+  /** The game menu: a rolled scroll tied with a ribbon. */
+  menu: (
+    <>
+      <path d="M6 4.4h12.4v13.4H6z" fill={C.paper} />
+      <path d="M8.6 8h7.2M8.6 10.8h7.2M8.6 13.6h4.6" stroke={C.ink} strokeWidth={0.9} />
+      <ellipse cx="6" cy="11.1" rx="2" ry="6.7" fill={C.paper} />
+      <ellipse cx="18.4" cy="11.1" rx="2" ry="6.7" fill={C.paper} />
+      <path d="M11 17.8l-1.6 3.8 2.6-1.4 2.6 1.4-1.6-3.8z" fill={C.red} {...thin} />
+    </>
+  ),
+
   // ------------------------------------------------------------------ the panels
   city: (
     <>

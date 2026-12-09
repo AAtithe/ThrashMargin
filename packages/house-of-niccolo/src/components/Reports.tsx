@@ -1,0 +1,318 @@
+/**
+ * The cards on a scroll: the charter (`Scroll`) every modal is drawn on, the "since you last played"
+ * card and the pause screen (both built from sim/summary.ts `summarySince`), and the final chronicle
+ * (`finalReport`) when the game is over.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { CHAPTERS, CITY, END_YEAR, HOUSE_COLOUR, formatDate, shortDate } from '../sim/content';
+import { ledgerView } from '../sim/ledger';
+import type { FinalReport, SinceSummary } from '../sim/summary';
+import type { Chronicle, GameState, HouseId } from '../sim/types';
+import { netWorth } from '../sim/world';
+import { HOUSE_INK, UI } from '../theme';
+import { Icon } from './icons';
+import { NEWS_GROUPS, newsGroupOf } from './NewsPanel';
+import { Bar, Empty, SOFT, Stat, d, num } from './ui';
+import { WorthChart, worthPoints } from './WorthChart';
+import { NAME_MAX } from '../hooks/rename';
+
+/** A charter on a scroll: wooden rollers top and bottom, a title, the text, and a sealed footer. */
+export function Scroll({ title, kicker, children, foot, wide, onEscape }: {
+  title: string;
+  kicker?: string;
+  children: React.ReactNode;
+  foot: React.ReactNode;
+  wide?: boolean;
+  /** Escape closes the card, where closing it is harmless. */
+  onEscape?: () => void;
+}) {
+  return (
+    <div className="hn-modal-back" role="dialog" aria-modal="true" aria-label={title}
+      onKeyDown={e => {
+        if (e.key === 'Escape' && onEscape) {
+          e.preventDefault();
+          onEscape();
+        }
+      }}>
+      <div className={`hn-scroll${wide ? ' hn-scroll--wide' : ''}`}>
+        <div className="hn-modal hn-parchment">
+          {kicker && <p className="hn-kicker" style={{ textAlign: 'center' }}>{kicker}</p>}
+          <h2 className="hn-modal-title">{title}</h2>
+          <div className="hn-modal-rule" aria-hidden />
+          {children}
+          <div className="hn-modal-foot">
+            <Icon name="seal" size={40} />
+            {foot}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Modal({ title, children, onClose, button, kicker }: { title: string; children: React.ReactNode; onClose: () => void; button: string; kicker?: string }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <Scroll title={title} kicker={kicker}
+      foot={<button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onClose}>{button}</button>}>
+      {children}
+    </Scroll>
+  );
+}
+
+const signed = (n: number) => (n > 0 ? `+${d(n)}` : n < 0 ? `−${d(-n)}` : 'no change');
+
+/** One chronicle line in a report. */
+function Entry({ c }: { c: Chronicle }) {
+  return (
+    <li className={`hn-entry t-${c.tone}`}>
+      <span className="hn-entry-date">{shortDate(c.day)}</span>
+      <span>{c.text}</span>
+    </li>
+  );
+}
+
+/** What happened over a stretch of days: figures, chapters, news by group, and the notable entries. */
+export function SummaryView({ sum, short }: { sum: SinceSummary; short?: boolean }) {
+  const [all, setAll] = useState(false);
+  const groups = NEWS_GROUPS.map(g => ({ g, n: g.kinds.reduce((t, k) => t + (sum.counts[k] ?? 0), 0) })).filter(x => x.n > 0);
+  const shown = all ? sum.entries : sum.entries.slice(0, short ? 6 : 8);
+  return (
+    <div className="hn-summary">
+      <p className="hn-ledger-place">
+        {sum.days === 0
+          ? `Still ${formatDate(sum.toDay)}.`
+          : `${num(sum.days)} day${sum.days === 1 ? '' : 's'}: ${formatDate(sum.fromDay)} to ${formatDate(sum.toDay)}.`}
+      </p>
+      <div className="hn-card" style={{ margin: '0.4rem 0 0.8rem' }}>
+        <Stat label="Cash" icon="ducats" value={<>{d(sum.cash.to)} <span className="hn-change">{signed(sum.cash.change)}</span></>}
+          tone={sum.cash.change < 0 ? 'bad' : sum.cash.change > 0 ? 'good' : undefined} />
+        <Stat label="Net worth" icon="worth" value={<>{d(sum.worth.to)} <span className="hn-change">{signed(sum.worth.change)}</span></>}
+          tone={sum.worth.change < 0 ? 'bad' : sum.worth.change > 0 ? 'good' : undefined} />
+        <Stat label="Owed to the Medici" icon="debt" value={<>{d(sum.debt.to)} <span className="hn-change">{signed(sum.debt.change)}</span></>}
+          tone={sum.debt.change > 0 ? 'warn' : undefined} />
+        {!sum.exact && sum.days > 0 && <p className="hn-soft" style={{ margin: '0.3rem 0 0' }}>Opening figures from the nearest month's books.</p>}
+      </div>
+      {sum.chaptersDone.length > 0 && (
+        <p style={{ color: UI.good, fontWeight: 700 }}>
+          Chapter{sum.chaptersDone.length > 1 ? 's' : ''} won: {sum.chaptersDone.map(c => `${c.title} (${shortDate(c.day)})`).join(', ')}.
+        </p>
+      )}
+      {!sum.chapter.won && (
+        <div style={{ marginBottom: '0.8rem' }}>
+          <h3>Chapter {sum.chapter.index + 1}: {sum.chapter.title}</h3>
+          {sum.chapter.objectives.map(o => (
+            <div key={o.text} className="hn-goal">
+              <div className="hn-goal-line">
+                <span>{o.have >= o.need ? '✓ ' : ''}{o.text}</span>
+                <span style={{ color: UI.textSoft, whiteSpace: 'nowrap' }}>{o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`}</span>
+              </div>
+              <Bar have={o.have} need={o.need} />
+            </div>
+          ))}
+        </div>
+      )}
+      {groups.length > 0 && (
+        <p className="hn-soft">
+          In the news: {groups.map(({ g, n }) => `${g.label.toLowerCase()} ${n}`).join(', ')}.
+        </p>
+      )}
+      {sum.entries.length > 0 ? (
+        <>
+          <ol className="hn-news hn-news--report">{shown.map((c, i) => <Entry key={`${c.day}-${i}`} c={c} />)}</ol>
+          {sum.entries.length > shown.length && (
+            <button type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn" onClick={() => setAll(true)}>
+              Show all {sum.entries.length}
+            </button>
+          )}
+        </>
+      ) : sum.days > 0 ? <Empty>Nothing of note.</Empty> : null}
+    </div>
+  );
+}
+
+export function SinceCard({ sum, onClose }: { sum: SinceSummary; onClose: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <Scroll title="Since you last played" kicker="Your factor reports" onEscape={onClose}
+      foot={<button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onClose}>Back to the books</button>}>
+      <SummaryView sum={sum} short />
+    </Scroll>
+  );
+}
+
+/**
+ * The pause screen, which is also the game's menu: this session's summary, Resume, Save a copy,
+ * Rename the house, the final chronicle once the game is over, and the way back to the lobby.
+ */
+export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLeave }: {
+  s: GameState;
+  sum: SinceSummary;
+  onResume: () => void;
+  onCopy: (name: string) => Promise<string | null>;
+  onRename: (name: string) => void;
+  onFinal: (() => void) | null;
+  onLeave: () => void;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  const [copyName, setCopyName] = useState(`${s.name}, ${shortDate(s.day)}`.slice(0, NAME_MAX));
+  const [newName, setNewName] = useState(s.name);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  return (
+    <Scroll title={s.status === 'ended' ? 'The ledger is closed' : 'The house at rest'} kicker="Paused" onEscape={onResume}
+      foot={<button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onResume}>{s.status === 'ended' ? 'Close' : 'Resume'}</button>}>
+      <h3 style={{ marginTop: 0 }}>This sitting</h3>
+      <SummaryView sum={sum} short />
+
+      <h3>The house's books</h3>
+      <form className="hn-menu-form" onSubmit={async e => {
+        e.preventDefault();
+        if (busy || !copyName.trim()) return;
+        setBusy(true);
+        setNote('');
+        const id = await onCopy(copyName.trim());
+        setBusy(false);
+        setNote(id ? `Saved a copy as "${copyName.trim()}". It is in your houses in the lobby; this game carries on here.` : 'The copy could not be saved.');
+      }}>
+        <label htmlFor="hn-copy-name">Save a copy as</label>
+        <div className="hn-row hn-btnrow">
+          <input id="hn-copy-name" className="kit-input nr-field" value={copyName} maxLength={NAME_MAX} onChange={e => setCopyName(e.target.value)} autoComplete="off" />
+          <button type="submit" className="kit-btn kit-btn--small nr-btn" disabled={busy || !copyName.trim()}>{busy ? 'Saving…' : 'Save a copy'}</button>
+        </div>
+      </form>
+      <form className="hn-menu-form" onSubmit={e => {
+        e.preventDefault();
+        const n = newName.trim();
+        if (!n || n === s.name) return;
+        onRename(n);
+        setNote(`The house is now ${n.slice(0, NAME_MAX)}.`);
+      }}>
+        <label htmlFor="hn-new-name">Rename the house</label>
+        <div className="hn-row hn-btnrow">
+          <input id="hn-new-name" className="kit-input nr-field" value={newName} maxLength={NAME_MAX} onChange={e => setNewName(e.target.value)} autoComplete="off" />
+          <button type="submit" className="kit-btn kit-btn--small nr-btn" disabled={!newName.trim() || newName.trim() === s.name}>Rename</button>
+        </div>
+      </form>
+      <p className="hn-soft" role="status" style={{ minHeight: '1.3em' }}>{note}</p>
+      <div className="hn-row hn-btnrow" style={{ gap: '0.5rem' }}>
+        {onFinal && <button type="button" className="kit-btn kit-btn--small nr-btn" onClick={onFinal}>Read the final chronicle</button>}
+        <button type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn" onClick={onLeave}>Back to your houses</button>
+      </div>
+    </Scroll>
+  );
+}
+
+const PLACE = ['first', 'second', 'third', 'fourth', 'fifth'];
+
+/** The end of the game: where the house finished, how each chapter went, the routes, the totals and the great events. */
+export function FinalChronicle({ s, r, onClose, onLeave }: { s: GameState; r: FinalReport; onClose: () => void; onLeave: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  const bankrupt = r.reason === 'bankrupt';
+  const view = ledgerView(s);
+  const names = Object.fromEntries(r.ranking.map(x => [x.id, x.name])) as Record<HouseId, string>;
+  const points = worthPoints(view.series, {
+    day: s.day,
+    worth: { player: netWorth(s, 'player'), ...Object.fromEntries(view.rivals.map(x => [x.id, x.worth])) } as Record<HouseId, number>,
+  });
+  const done = r.chapters.filter(c => c.done).length;
+  return (
+    <Scroll wide title={bankrupt ? 'The Medici call in the debt' : `${END_YEAR}: the final chronicle`} kicker="The final chronicle" onEscape={onClose}
+      foot={
+        <span className="hn-row" style={{ gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button type="button" className="kit-btn kit-btn--quiet nr-btn" onClick={onClose}>Look at the map</button>
+          <button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onLeave}>Back to your houses</button>
+        </span>
+      }>
+      <p className="hn-ledger-place">
+        {bankrupt
+          ? `On ${formatDate(r.day)} the Bruges branch closed your line. The house is sold up to pay it.`
+          : `${r.won ? `Every chapter done${r.wonDay !== null ? ` by ${shortDate(r.wonDay)}` : ''}. ` : `${done} of ${CHAPTERS.length} chapters done. `}Your house finishes ${PLACE[r.place - 1]} of five.`}
+      </p>
+
+      <h3>The houses</h3>
+      <table className="hn-table">
+        <caption className="kit-sr-only">Final net worth, richest first</caption>
+        <tbody>
+          {r.ranking.map(x => (
+            <tr key={x.id} style={x.player ? { fontWeight: 700 } : undefined}>
+              <td style={{ width: '2rem', color: UI.textSoft }}>{x.rank}.</td>
+              <td>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span className="hn-swatch" style={{ background: HOUSE_COLOUR[x.id] }} aria-hidden />
+                  <span style={{ color: HOUSE_INK[x.id] }}>{x.name}{x.player ? ' (you)' : ''}</span>
+                  {r.variety?.temper[x.id as Exclude<HouseId, 'player'>] && <span className="hn-soft" style={{ margin: 0 }}>, {r.variety.temper[x.id as Exclude<HouseId, 'player'>]}</span>}
+                </span>
+              </td>
+              <td className="num">{d(x.worth)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <WorthChart points={points} names={names} height={190} />
+      {r.peak && <p className="hn-soft">The house was worth most on {formatDate(r.peak.day)}: {d(r.peak.worth)}.</p>}
+
+      <h3>The chapters</h3>
+      <ol className="hn-timeline">
+        {r.chapters.map(c => (
+          <li key={c.index} className={c.done ? 'is-done' : ''}>
+            <span className="hn-timeline-mark" aria-hidden><Icon name={c.done ? 'check' : 'open'} size={18} /></span>
+            <span className="hn-timeline-title">{c.index + 1}. {c.title}</span>
+            <span className="hn-timeline-day">{c.done ? (c.day !== null ? shortDate(c.day) : 'done') : 'not reached'}</span>
+          </li>
+        ))}
+      </ol>
+
+      <h3>Trade over the whole game</h3>
+      <div className="hn-card">
+        <Stat label="Sold for" value={d(r.trade.sold)} />
+        <Stat label="Bought for" value={d(r.trade.bought)} />
+        <Stat label="Running costs" value={d(r.trade.running)} />
+        <Stat label="Profit" value={d(r.trade.profit)} tone={r.trade.profit < 0 ? 'bad' : 'good'} />
+      </div>
+      {r.sold.length > 0 && <p className="hn-soft">Most sold: {r.sold.slice(0, 5).map(g => `${g.name.toLowerCase()} ${num(g.qty)}`).join(', ')} bales.</p>}
+      <div className="hn-final-routes">
+        <div>
+          <h4>The best earners</h4>
+          {r.bestRoutes.length === 0 ? <Empty>None.</Empty> : r.bestRoutes.map(x => <Stat key={x.key} label={routeName(x.name, x.city)} value={d(x.profit)} tone={x.profit < 0 ? 'bad' : 'good'} />)}
+        </div>
+        <div>
+          <h4>The worst</h4>
+          {r.worstRoutes.length === 0 ? <Empty>Too few to say.</Empty> : r.worstRoutes.map(x => <Stat key={x.key} label={routeName(x.name, x.city)} value={d(x.profit)} tone={x.profit < 0 ? 'bad' : undefined} />)}
+        </div>
+      </div>
+
+      <h3>Arms and intrigue</h3>
+      <div className="hn-card">
+        <Stat label="Condotte fulfilled" icon="condotte" value={`${r.contracts.done}${r.contracts.failed ? `, ${r.contracts.failed} failed` : ''}`} />
+        <Stat label="Battles won" icon="lance" value={r.battlesWon} />
+        <Stat label="Agents' missions done" icon="agent" value={r.missionsDone} />
+        <Stat label="Rival schemes foiled" icon="rivals" value={r.schemesFoiled} />
+        <Stat label="Your works burned or idled" icon="workshop" value={r.sabotaged} />
+        <Stat label="Princes' loans repaid" icon="bank" value={r.loansRepaid} />
+      </div>
+      {r.variety && <p className="hn-soft">Varied fortunes: {r.variety.events} extra events came to pass.</p>}
+
+      <h3>The great events</h3>
+      {r.highlights.length === 0 ? <Empty>Nothing written.</Empty> : (
+        <ol className="hn-news hn-news--report">
+          {r.highlights.map((c, i) => (
+            <li key={`${c.day}-${i}`} className={`hn-entry t-${c.tone}`}>
+              <span className="hn-entry-date">{shortDate(c.day)}</span>
+              <span><span className="kit-sr-only">{NEWS_GROUPS.find(g => g.id === newsGroupOf(c.kind))?.label}: </span>{c.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p style={SOFT}>Reached again from the menu (the scroll in the header, or Escape).</p>
+    </Scroll>
+  );
+}
+
+function routeName(name: string, city: string | null): string {
+  return city ? `Warehouse, ${CITY[city]?.name ?? city}` : name;
+}

@@ -1,15 +1,18 @@
 import { getStoredUser, clearToken, hasGameAccess } from '../lib/portalAuth';
 import ThemeToggle from './ThemeToggle';
 import MotionToggle from './MotionToggle';
+import SoundToggle from './SoundToggle';
 
 interface PortalNavProps {
   variant?: 'header' | 'footer';
+  /** The game screen's header carries the sound switch; the lobby has nothing to hear. */
+  sound?: boolean;
 }
 
 /** Chrome for moving between the portal's games and managing the shared account session. The House
  * of Niccolò has no accounts of its own; this reflects and controls the same tm_token/tm_user
  * localStorage keys every other game's PortalNav writes. */
-export default function PortalNav({ variant = 'header' }: PortalNavProps) {
+export default function PortalNav({ variant = 'header', sound = false }: PortalNavProps) {
   const user = getStoredUser();
   // Games the account has not been given (Admin page, Game access) are left out. A courtesy only:
   // the server refuses them regardless (api/play/[kind].ts). Signed out, every game is listed, since
@@ -89,6 +92,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
         )}
       </div>
       <div className="portal-nav-right" style={styles.right}>
+        {sound && <SoundToggle />}
         <MotionToggle />
         <ThemeToggle />
         {user ? (

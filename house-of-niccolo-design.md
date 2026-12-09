@@ -135,7 +135,22 @@ and the game plays on to 1484 for the final ledger, which ranks the five houses 
   and units drawn over it. Wheel or pinch zooms, drag pans, right-click or Send to orders a move.
 - `src/components/panels.tsx`: city (market, building, buying, hiring), unit (cargo, guards,
   warehouse transfers, trade route editor, company and agent orders), house (books by heading,
-  credit, loans), condotte, chapter, rivals, chronicle.
+  credit, loans), condotte, chapter, rivals (with each rival's temperament under Varied fortunes).
+- The player's tools over the sim's pure reads (`alerts.ts`, `ledger.ts`, `summary.ts`):
+  `AlertsBar.tsx` (the strip over the map, most urgent first; each alert selects its unit or city or
+  opens its page; new urgent ones are announced in a live region), `NewsPanel.tsx` (the News tab:
+  the chronicle filtered by six groups of its kinds), `LedgerPanel.tsx` and `WorthChart.tsx` (the
+  Ledger tab: profit by ship, train and warehouse for this year, last year or the whole game, by
+  city, the balance sheet, and net worth against the rivals; the chart's colours are `--hn-chart-*`,
+  the house colours by day and validated steps of them by night, with dashes as a second channel and
+  a table as the text alternative), `Reports.tsx` (the pause screen, which is also the menu: this
+  sitting's summary, Save a copy, Rename; "since you last played" from `hn_seen_<id>`; the final
+  chronicle, reopenable from the menu), and `sound.ts` (four synthesised cues, rate-limited, after
+  the first gesture, muted by `hn_sound`).
+- Save a copy is the create path twice over, no new endpoint: POST founds a row, PUT writes the open
+  game's state into it at version 0 under the new id and name. Rename edits the save's name and the
+  player's house outside the reducer (`hooks/rename.ts`): a label, not a move.
+- The lobby's "Varied fortunes" switch (off by default) is sent with the create call to `newGame`.
 
 ## 8a. Visual design
 

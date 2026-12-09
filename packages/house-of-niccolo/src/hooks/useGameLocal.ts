@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react';
-import { createInitialState, isCurrentShape, migrateState } from '../sim/state';
+import { useCallback, useRef, useState } from 'react';
+import { isCurrentShape, migrateState, newGame } from '../sim/state';
+import { copied, renamed } from './rename';
 import { processAction } from '../sim/actions';
 import { yearOf } from '../sim/content';
 import type { Difficulty, GameAction, GameState } from '../sim/types';
@@ -44,10 +45,11 @@ export function useGameLocal() {
   const [state, setState] = useState<GameState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saves, setSaves] = useState<SaveMeta[]>(readIndex);
+  const latestRef = useRef<GameState | null>(null);
 
-  const createGame = useCallback((name?: string, seed?: string, difficulty?: Difficulty): string => {
+  const createGame = useCallback((name?: string, seed?: string, difficulty?: Difficulty, variety = false): string => {
     const id = crypto.randomUUID();
-    const fresh = createInitialState(id, name?.trim() || 'Charetty', { seed, createdAt: Date.now(), difficulty });
+    const fresh = newGame(id, name?.trim() || 'Charetty', { seed, createdAt: Date.now(), difficulty, variety });
     localStorage.setItem(stateKey(id), JSON.stringify(fresh));
     setSaves(upsertIndex(fresh));
     setState(fresh);
@@ -88,6 +90,31 @@ export function useGameLocal() {
     });
   }, []);
 
+  const copyGame = useCallback((name: string): string | null => {
+    const cur = latestRef.current;
+    if (!cur) return null;
+    const id = crypto.randomUUID();
+    const copy = copied(cur, id, name);
+    try {
+      localStorage.setItem(stateKey(id), JSON.stringify(copy));
+      setSaves(upsertIndex(copy));
+      return id;
+    } catch {
+      setError('Could not save a copy: the browser\'s storage is full.');
+      return null;
+    }
+  }, []);
+
+  const renameGame = useCallback((name: string) => {
+    setState(prev => {
+      if (!prev) return prev;
+      const next = renamed(prev, name);
+      localStorage.setItem(stateKey(next.id), JSON.stringify(next));
+      setSaves(upsertIndex(next));
+      return next;
+    });
+  }, []);
+
   const deleteGame = useCallback((gameId: string) => {
     localStorage.removeItem(stateKey(gameId));
     const next = readIndex().filter(e => e.id !== gameId);
@@ -95,5 +122,7 @@ export function useGameLocal() {
     setSaves(next);
   }, []);
 
-  return { state, error, savesLoaded: true, saves, createGame, loadGame, dispatch, deleteGame, flush: () => {} };
+  latestRef.current = state;
+
+  return { state, error, savesLoaded: true, saves, createGame, copyGame, renameGame, loadGame, dispatch, deleteGame, flush: () => {} };
 }

@@ -5,7 +5,7 @@ import { requireUser } from '../_lib/auth';
 import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
-import { createInitialState } from '../../src/sim/state';
+import { newGame } from '../../src/sim/state';
 
 import { yearOf } from '../../src/sim/content';
 import type { Difficulty } from '../../src/sim/types';
@@ -41,11 +41,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const name = cleanName(req.body?.name, 'Charetty');
       const seed = typeof req.body?.seed === 'string' ? req.body.seed.slice(0, 64) : undefined;
       const difficulty = DIFFICULTIES.includes(req.body?.difficulty) ? (req.body.difficulty as Difficulty) : 'factor';
+      // Varied fortunes (sim/variety.ts): off unless asked for, so the faithful game stays the default.
+      const variety = req.body?.variety === true;
       const newId = uuid();
-      const state = createInitialState(newId, name, { seed, createdAt: Date.now(), difficulty });
+      const state = newGame(newId, name, { seed, createdAt: Date.now(), difficulty, variety });
       try {
         const created = await createGame(db, {
-          id: newId, ownerId: user.userId, game: GAME_KIND, status: 'active', turn: yearOf(state.day), state, config: { difficulty },
+          id: newId, ownerId: user.userId, game: GAME_KIND, status: 'active', turn: yearOf(state.day), state, config: { difficulty, variety },
         });
         if (!created) return sendGameLimit(res);
         return res.status(201).json({ gameId: newId, state, version: 0 });

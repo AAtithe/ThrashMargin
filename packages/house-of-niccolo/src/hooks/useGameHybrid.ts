@@ -11,7 +11,11 @@ export interface GameHook {
   error: string | null;
   saves: SaveMeta[];
   savesLoaded: boolean;
-  createGame: (name?: string, seed?: string, difficulty?: Difficulty) => string | null | Promise<string | null>;
+  createGame: (name?: string, seed?: string, difficulty?: Difficulty, variety?: boolean) => string | null | Promise<string | null>;
+  /** Write the open game as a new save under another name; the open game carries on. Returns the copy's id. */
+  copyGame: (name: string) => string | null | Promise<string | null>;
+  /** Rename the open house (the save's name and the player's house), and save at once. */
+  renameGame: (name: string) => void;
   loadGame: (gameId: string) => void | Promise<void>;
   dispatch: (action: GameAction) => void;
   deleteGame: (gameId: string) => void | Promise<void>;

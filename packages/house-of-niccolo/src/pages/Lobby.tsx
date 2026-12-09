@@ -8,7 +8,7 @@ import NoGameAccess from '../lib/NoGameAccess';
 import PortalNav from '../components/PortalNav';
 import type { SaveMeta } from '../hooks/useGameLocal';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
-import { Button as KitButton } from '../lib/Kit';
+import { Button as KitButton, Toggle } from '../lib/Kit';
 import { Icon } from '../components/icons';
 
 /*
@@ -45,10 +45,12 @@ export default function Lobby() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>('factor');
+  /** Varied fortunes (sim/variety.ts). Off by default: the faithful, historical game is the default. */
+  const [variety, setVariety] = useState(false);
 
   const handleNew = async () => {
     setStarting(true);
-    const id = await Promise.resolve(createGame(name.trim() || undefined, undefined, difficulty));
+    const id = await Promise.resolve(createGame(name.trim() || undefined, undefined, difficulty, variety));
     setStarting(false);
     if (id) nav(`/game/${id}`);
   };
@@ -137,6 +139,16 @@ export default function Lobby() {
         <p style={{ color: UI.textSoft, fontSize: '0.84rem', fontStyle: 'italic', margin: '0 0 0.9rem', textAlign: 'center' }}>
           {DIFFICULTIES.find(([d]) => d === difficulty)?.[2]}
         </p>
+        <div className="hn-variety">
+          <Toggle pressed={variety} onPressedChange={setVariety} className="hn-variety-toggle" aria-describedby="hn-variety-hint">
+            Varied fortunes
+          </Toggle>
+          <p id="hn-variety-hint" className="hn-variety-hint">
+            {variety
+              ? 'On: extra chance events (failed harvests, pirate fleets, guild bans, revolts) and rivals with temperaments of their own.'
+              : 'Off: the historical game, its events and rivals as the novels have them.'}
+          </p>
+        </div>
         <form
           style={{ display: 'flex', gap: '0.6rem', marginBottom: '2rem' }}
           onSubmit={e => { e.preventDefault(); if (!starting) void handleNew(); }}

@@ -1,22 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
 import { clearToken } from '../lib/portalAuth';
 import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
-import { Button } from '../lib/Kit';
+import { Button, LiveRegion } from '../lib/Kit';
 import PortalNav from '../components/PortalNav';
 import MapView, { cityPoint, unitPoint, type Selection } from '../components/MapView';
 import {
-  ChapterPanel, ChroniclePanel, CityPanel, ContractsPanel, HousePanel, RivalsPanel, UnitPanel,
+  ChapterPanel, CityPanel, ContractsPanel, HousePanel, RivalsPanel, UnitPanel,
 } from '../components/panels';
+import { NewsPanel } from '../components/NewsPanel';
+import { LedgerPanel } from '../components/LedgerPanel';
+import { AlertsBar, LEVEL_LABEL } from '../components/AlertsBar';
+import { FinalChronicle, Modal, PauseScreen, SinceCard } from '../components/Reports';
+import { armSound, play, type Cue } from '../components/sound';
+import { alerts, type Alert } from '../sim/alerts';
+import { finalReport, summarySince, type SinceSummary } from '../sim/summary';
 import { d } from '../components/ui';
 import { Icon, type IconName } from '../components/icons';
 import { refusal } from '../sim/actions';
-import { CHAPTERS, CITY, END_YEAR, HOUSE_COLOUR, HOUSES, REGION_NAMES, formatDate, shortDate } from '../sim/content';
-import type { GameAction, GameState } from '../sim/types';
+import { CHAPTERS, CITY, END_YEAR, HOUSES, REGION_NAMES, formatDate, shortDate } from '../sim/content';
+import type { Chronicle, GameAction, GameState } from '../sim/types';
 import { creditLimit, netWorth } from '../sim/world';
-import { FONT, HOUSE_INK, UI } from '../theme';
+import { FONT, UI } from '../theme';
 
 /** Days per second at each speed. */
 const SPEEDS: readonly { label: string; rate: number; icon: IconName }[] = [
@@ -28,17 +35,44 @@ const SPEEDS: readonly { label: string; rate: number; icon: IconName }[] = [
 ];
 const TICK_MS = 250;
 
-type Tab = 'selected' | 'house' | 'condotte' | 'chapter' | 'rivals' | 'chronicle';
+type Tab = 'selected' | 'house' | 'condotte' | 'chapter' | 'rivals' | 'chronicle' | 'ledger';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'selected', label: 'Selected', icon: 'selected' },
   { id: 'house', label: 'House', icon: 'house' },
   { id: 'condotte', label: 'Condotte', icon: 'condotte' },
   { id: 'chapter', label: 'Chapter', icon: 'chapter' },
   { id: 'rivals', label: 'Rivals', icon: 'rivals' },
-  { id: 'chronicle', label: 'Chronicle', icon: 'chronicle' },
+  { id: 'chronicle', label: 'News', icon: 'chronicle' },
+  { id: 'ledger', label: 'Ledger', icon: 'ledger' },
 ];
 
 const introKey = (id: string) => `hniccolo_intro_${id}`;
+/** The day (and wall time) this browser last saw a save at: for the "since you last played" card. */
+const seenKey = (id: string) => `hn_seen_${id}`;
+/** A save opened more than this long after it was last played, further on in game time, gets the card. */
+const SINCE_AFTER_MS = 5 * 60_000;
+
+function readSeen(id: string): { day: number; at: number } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(seenKey(id)) ?? 'null');
+    return v && typeof v.day === 'number' && typeof v.at === 'number' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A chronicle entry's identity across clones of the state (the reducer clones, so not by reference). */
+const entryKey = (c: Chronicle) => `${c.day}|${c.kind}|${c.text}`;
+
+/** The cue a new chronicle entry deserves, if any. */
+function cueFor(c: Chronicle): Cue | null {
+  if (c.kind === 'arrival') return 'arrival';
+  if (c.kind === 'chapter' && c.tone === 'story' && / is complete\./.test(c.text)) return 'fanfare';
+  if (c.kind === 'contract' && c.tone === 'good' && /fulfilled/.test(c.text)) return 'fanfare';
+  if ((c.kind === 'rival' || c.kind === 'raid') && (c.tone === 'bad' || c.tone === 'warn')) return 'scheme';
+  if (c.kind === 'debt' && c.tone === 'bad') return 'alarm';
+  return null;
+}
 
 /**
  * Under 900px the panel is a bottom sheet over the map, at one of three heights: `peek` (its handle,
@@ -65,7 +99,7 @@ function useMedia(query: string): boolean {
 export default function GameScreen() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { state, error, loadGame, dispatch, flush } = useGameHybrid();
+  const { state, error, loadGame, dispatch, flush, saves, savesLoaded, copyGame, renameGame } = useGameHybrid();
 
   useEffect(() => {
     if (id && state?.id !== id) void loadGame(id);
@@ -89,6 +123,18 @@ export default function GameScreen() {
   const touch = useMedia('(hover: none), (pointer: coarse)');
   const acc = useRef(0);
   const lastSpeed = useRef(2);
+  /** The pause screen (also the game's menu), the "since you last played" card, and the final chronicle. */
+  const [pauseOpen, setPauseOpen] = useState(false);
+  const [since, setSince] = useState<SinceSummary | null>(null);
+  const [finalOpen, setFinalOpen] = useState(true);
+  const speedBeforePause = useRef(0);
+  /** Where this sitting began, for the pause screen's summary. */
+  const session = useRef<{ id: string; day: number; state: GameState } | null>(null);
+  /** The save whose "last seen" day has been read (and may now be written). */
+  const seenFor = useRef<string | null>(null);
+  const [live, setLive] = useState<{ text: string; n: number }>({ text: '', n: 0 });
+
+  useEffect(() => armSound(), []);
 
   useEffect(() => {
     if (!id) return;
@@ -99,7 +145,64 @@ export default function GameScreen() {
     }
   }, [id]);
 
-  const modalOpen = !!s && (s.chapter.pendingCard !== null || s.status !== 'active' || !introSeen);
+  // This sitting starts when the save is first shown.
+  useEffect(() => {
+    if (s && session.current?.id !== s.id) session.current = { id: s.id, day: s.day, state: s };
+  }, [s]);
+
+  // Since you last played: read the day this browser last saw the save, once its list (and so its
+  // savedAt) is in. Opened long after it was last played, and further on in game time, the factor reports.
+  useEffect(() => {
+    if (!s || !savesLoaded || seenFor.current === s.id) return;
+    seenFor.current = s.id;
+    const seen = readSeen(s.id);
+    const lastAt = saves.find(x => x.id === s.id)?.savedAt ?? seen?.at ?? Date.now();
+    if (seen && s.day > seen.day && Date.now() - lastAt > SINCE_AFTER_MS) setSince(summarySince(s, seen.day));
+  }, [s, savesLoaded, saves]);
+  // ...and keep it up to date as the game is played here.
+  const seenDay = s?.day;
+  const seenId = s?.id;
+  useEffect(() => {
+    if (seenId === undefined || seenDay === undefined || seenFor.current !== seenId) return;
+    try { localStorage.setItem(seenKey(seenId), JSON.stringify({ day: seenDay, at: Date.now() })); } catch { /* private mode */ }
+  }, [seenId, seenDay]);
+
+  // Alerts: what waits on the player, most urgent first.
+  const alertList = useMemo(() => (s ? alerts(s) : []), [s]);
+  const urgentSeen = useRef<{ id: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!s) return;
+    const ids = new Set(alertList.filter(a => a.level === 'urgent').map(a => a.id));
+    const prev = urgentSeen.current;
+    urgentSeen.current = { id: s.id, ids };
+    if (!prev || prev.id !== s.id) return;
+    const fresh = alertList.filter(a => a.level === 'urgent' && !prev.ids.has(a.id));
+    if (fresh.length) {
+      setLive(l => ({ text: `${LEVEL_LABEL.urgent}: ${fresh.map(a => a.text).join(' ')}`, n: l.n + 1 }));
+      play('alarm');
+    }
+  }, [alertList, s]);
+
+  // Sounds for news as it is written: an arrival, a win, a rival's scheme. Rate-limited in sound.ts.
+  const chronTop = useRef<{ id: string; key: string } | null>(null);
+  useEffect(() => {
+    if (!s) return;
+    const prev = chronTop.current;
+    chronTop.current = { id: s.id, key: s.chronicle[0] ? entryKey(s.chronicle[0]) : '' };
+    if (!prev || prev.id !== s.id || !s.chronicle.length) return;
+    const fresh: Chronicle[] = [];
+    for (const c of s.chronicle) {
+      if (entryKey(c) === prev.key || fresh.length >= 12) break;
+      fresh.push(c);
+    }
+    const cues = fresh.map(cueFor).filter((c): c is Cue => c !== null);
+    // The most telling of what just happened: a win, then a scheme, then an alarm, then an arrival.
+    const order: Cue[] = ['fanfare', 'scheme', 'alarm', 'arrival'];
+    const best = order.find(c => cues.includes(c));
+    if (best) play(best);
+  }, [s]);
+
+  const modalOpen = !!s && (s.chapter.pendingCard !== null || s.status !== 'active' || !introSeen || pauseOpen || since !== null);
   const running = !!s && !modalOpen && speed > 0;
 
   // The clock: every quarter second, add the speed's share of a day and send whole days.
@@ -188,13 +291,38 @@ export default function GameScreen() {
     setTargeting(false);
   }, [selectedUnit, act]);
 
-  // Keys: space pauses, 1 to 5 set the speed, Escape cancels "Send to".
+  const openPause = useCallback(() => {
+    setSpeed(sp => {
+      speedBeforePause.current = sp;
+      return 0;
+    });
+    setPauseOpen(true);
+  }, []);
+  const resume = useCallback(() => {
+    setPauseOpen(false);
+    setSpeed(speedBeforePause.current || 0);
+  }, []);
+
+  // Keys: space pauses, 1 to 5 set the speed, Escape cancels "Send to", or else opens the pause screen.
+  const keyState = useRef({ targeting, blocked: false });
+  keyState.current = {
+    targeting,
+    // The pause screen opens over a finished game too, once its chronicle is closed.
+    blocked: !!s && (s.chapter.pendingCard !== null || (!introSeen && s.status === 'active') || pauseOpen || since !== null
+      || (s.status === 'ended' && finalOpen)),
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
-      if (e.key === 'Escape') setTargeting(false);
-      else if (e.key === ' ') {
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        if (keyState.current.targeting) setTargeting(false);
+        else if (!keyState.current.blocked) openPause();
+        return;
+      }
+      if (keyState.current.blocked) return;
+      if (e.key === ' ') {
         e.preventDefault();
         setSpeed(sp => {
           if (sp > 0) { lastSpeed.current = sp; return 0; }
@@ -204,7 +332,47 @@ export default function GameScreen() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [openPause]);
+
+  // An alert does the obvious thing: select its unit or city, or open the page it is about.
+  const onAlert = useCallback((a: Alert) => {
+    const raise = () => setSnap(sn => (sn === 'peek' ? 'half' : sn));
+    switch (a.action) {
+      case 'select-unit':
+        if (a.unitId) selectUnit(a.unitId);
+        else if (a.city) selectCity(a.city);
+        raise();
+        break;
+      case 'select-city':
+        if (a.city) selectCity(a.city);
+        raise();
+        break;
+      case 'open-condotte': setTab('condotte'); raise(); break;
+      case 'open-rivals': setTab('rivals'); raise(); break;
+      case 'read-chapter': setTab('chapter'); raise(); break;
+      case 'repay':
+      case 'open-house':
+        setTab('house');
+        raise();
+        // The credit line: scrolled to and its amount focused, ready to repay or borrow.
+        window.setTimeout(() => {
+          const el = document.getElementById('hn-credit');
+          el?.scrollIntoView({ block: 'start' });
+          el?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+        }, 60);
+        break;
+      default:
+        if (a.unitId) selectUnit(a.unitId);
+        else if (a.city) selectCity(a.city);
+    }
+  }, [selectUnit, selectCity]);
+
+  const sessionSummary = useMemo(() => {
+    if (!pauseOpen || !s) return null;
+    const ses = session.current && session.current.id === s.id ? session.current : null;
+    return summarySince(s, ses?.day ?? s.day, ses?.state);
+  }, [pauseOpen, s]);
+  const report = useMemo(() => (s && s.status === 'ended' ? finalReport(s) : null), [s]);
 
   if (!s) {
     return (
@@ -260,7 +428,8 @@ export default function GameScreen() {
   else if (tab === 'condotte') panel = <ContractsPanel s={s} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
   else if (tab === 'chapter') panel = <ChapterPanel s={s} />;
   else if (tab === 'rivals') panel = <RivalsPanel s={s} />;
-  else panel = <ChroniclePanel s={s} onSelectCity={c => selectCity(c)} />;
+  else if (tab === 'ledger') panel = <LedgerPanel s={s} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
+  else panel = <NewsPanel s={s} onSelectCity={c => selectCity(c)} />;
 
   /** A figure in the header: a parchment plaque with its icon in a medallion and its name beneath. */
   const headStat = (label: string, value: string, icon: IconName, tone?: 'warn' | 'bad', extra?: string) => (
@@ -275,7 +444,7 @@ export default function GameScreen() {
 
   return (
     <div className="hn-screen" style={{ background: UI.ground, color: UI.text, fontFamily: FONT.body }}>
-      <PortalNav variant="header" />
+      <PortalNav variant="header" sound />
       <header className="hn-head hn-wood">
         <div className="hn-head-group">
           <Link to="/" className="hn-brand" onClick={() => flush()}>
@@ -300,6 +469,10 @@ export default function GameScreen() {
             </button>
           ))}
         </div>
+        <button type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn hn-menu-btn" onClick={openPause}
+          title="Pause and open the menu (Escape)" aria-label="Menu: pause, save a copy, rename">
+          <Icon name="menu" size={18} /><span className="hn-menu-label">Menu</span>
+        </button>
         <div className="hn-head-group hn-head-group--figures">
           {headStat('Cash', d(h.cash), 'ducats', h.cash < 0 ? 'bad' : undefined)}
           {headStat('Owed', d(h.debt), 'debt', h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined)}
@@ -309,6 +482,8 @@ export default function GameScreen() {
         </div>
       </header>
       <div className="hn-main">
+        <div className="hn-map-col">
+        <AlertsBar list={alertList} onAct={onAlert} />
         <div className="hn-map-wrap">
           <MapView s={s} selection={selection} frac={running ? frac : 0} focus={focus} targeting={targeting}
             onSelect={sel => {
@@ -325,6 +500,7 @@ export default function GameScreen() {
           {!targeting && canOrder && (
             <div className="hn-hint is-quiet">{touch ? 'Long-press' : 'Right-click'} a city to send {selectedUnit!.name} there.</div>
           )}
+        </div>
         </div>
         <aside className="hn-side hn-wood hn-studs" aria-label="Details" data-snap={snap} ref={sheetRef}>
           <SheetHandle snap={snap} setSnap={setSnap} title={sheetTitle} sheetRef={sheetRef} />
@@ -345,6 +521,7 @@ export default function GameScreen() {
         </aside>
         {toast && <div className="hn-toast" role="status" key={toast.n}><Icon name="seal" size={20} /><span>{toast.text}</span></div>}
       </div>
+      <LiveRegion message={live.text} nonce={live.n} politeness="assertive" />
 
       {!introSeen && s.status === 'active' && pending === null && (
         <Modal title="Bruges, 1460" kicker="The House of Niccolò" onClose={() => {
@@ -384,7 +561,26 @@ export default function GameScreen() {
         </Modal>
       )}
 
-      {s.status === 'ended' && <EndLedger s={s} />}
+      {since && introSeen && pending === null && s.status === 'active' && (
+        <SinceCard sum={since} onClose={() => setSince(null)} />
+      )}
+
+      {pauseOpen && sessionSummary && (
+        <PauseScreen s={s} sum={sessionSummary} onResume={resume}
+          onCopy={async name => {
+            flush();
+            const newId = await Promise.resolve(copyGame(name));
+            if (newId) showToast(`Saved a copy as ${name}.`);
+            return newId;
+          }}
+          onRename={name => renameGame(name)}
+          onFinal={report ? () => { setPauseOpen(false); setFinalOpen(true); } : null}
+          onLeave={() => { flush(); navigate('/'); }} />
+      )}
+
+      {report && finalOpen && !pauseOpen && (
+        <FinalChronicle s={s} r={report} onClose={() => setFinalOpen(false)} onLeave={() => { flush(); navigate('/'); }} />
+      )}
     </div>
   );
 }
@@ -482,75 +678,5 @@ function SheetHandle({ snap, setSnap, title, sheetRef }: {
       <span className="hn-sheet-title">{title}</span>
       <span className="hn-sheet-chevron" aria-hidden />
     </button>
-  );
-}
-
-/** A charter on a scroll: wooden rollers top and bottom, a title, the text, and a sealed footer. */
-function Scroll({ title, kicker, children, foot }: { title: string; kicker?: string; children: React.ReactNode; foot: React.ReactNode }) {
-  return (
-    <div className="hn-modal-back" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="hn-scroll">
-        <div className="hn-modal hn-parchment">
-          {kicker && <p className="hn-kicker" style={{ textAlign: 'center' }}>{kicker}</p>}
-          <h2 className="hn-modal-title">{title}</h2>
-          <div className="hn-modal-rule" aria-hidden />
-          {children}
-          <div className="hn-modal-foot">
-            <Icon name="seal" size={40} />
-            {foot}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Modal({ title, children, onClose, button, kicker }: { title: string; children: React.ReactNode; onClose: () => void; button: string; kicker?: string }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  useEffect(() => { ref.current?.focus(); }, []);
-  return (
-    <Scroll title={title} kicker={kicker}
-      foot={<button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onClose}>{button}</button>}>
-      {children}
-    </Scroll>
-  );
-}
-
-function EndLedger({ s }: { s: GameState }) {
-  const rows = (['player', 'stpol', 'doria', 'vatachino', 'medici'] as const)
-    .map(id => ({ id, name: s.houses[id].name, worth: netWorth(s, id) }))
-    .sort((a, b) => b.worth - a.worth);
-  const st = s.houses.player.stats;
-  const place = rows.findIndex(r => r.id === 'player') + 1;
-  const bankrupt = s.endReason === 'bankrupt';
-  return (
-    <Scroll title={bankrupt ? 'The Medici call in the debt' : `${END_YEAR}: the final ledger`} kicker="The final ledger"
-      foot={<Link to="/" className="kit-btn kit-btn--primary nr-btn" style={{ textDecoration: 'none' }}>Back to your houses</Link>}>
-        <p className="hn-ledger-place">
-          {bankrupt
-            ? `On ${formatDate(s.day)} the Bruges branch closed your line. The house is sold up to pay it.`
-            : `${s.chapter.won ? 'Every chapter done. ' : `You reached chapter ${s.chapter.index + 1} of ${CHAPTERS.length}. `}Your house finishes ${place === 1 ? 'first' : `in place ${place}`} of five.`}
-        </p>
-        <table className="hn-table" style={{ margin: '0.6rem 0' }}>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={r.id} style={r.id === 'player' ? { fontWeight: 700 } : undefined}>
-                <td style={{ width: '2rem', color: UI.textSoft }}>{i + 1}.</td>
-                <td>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span className="hn-swatch" style={{ background: HOUSE_COLOUR[r.id] }} aria-hidden />
-                    <span style={{ color: HOUSE_INK[r.id] }}>{r.name}</span>
-                  </span>
-                </td>
-                <td className="num">{d(r.worth)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="hn-soft">
-          Condotte completed {st.contractsDone}, battles won {st.battlesWon}, missions done {st.missionsDone}, schemes foiled {st.schemesFoiled},
-          cities visited {st.visited.length} of {Object.keys(CITY).length}.
-        </p>
-    </Scroll>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from '../sim/content';
 import { contractPay, contractSummary, offersFor } from '../sim/contracts';
 import { activeWars } from '../sim/history';
+import { temperaments } from '../sim/variety';
 import { cityOpen, findPath } from '../sim/map';
 import { midPrice, priceAt, spread } from '../sim/market';
 import type { AgentMission, GameAction, GameState, GoodId, HouseId, RouteStop, TradeRoute, Unit } from '../sim/types';
@@ -616,6 +617,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
       </div>
       {h.overLimitDays > 0 && <p style={{ ...SOFT, color: UI.bad }}>Over your credit limit for {h.overLimitDays} days. At 91 the Medici call it in and the house is bankrupt.</p>}
 
+      <div id="hn-credit">
       <Section title="The Medici line" icon="bank">
         <div className="hn-row hn-btnrow">
           <Qty value={amount} onChange={setAmount} label="Ducats" />
@@ -624,6 +626,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
         </div>
         <p style={SOFT}>Ten in the hundred a year on what you owe. Cash above 2,000 pays the line down by itself.</p>
       </Section>
+      </div>
 
       {banks.length > 0 && (
         <Section title="Lend to princes" icon="standing">
@@ -782,9 +785,12 @@ export function ChapterPanel({ s }: { s: GameState }) {
 
 export function RivalsPanel({ s }: { s: GameState }) {
   const me = netWorth(s, 'player');
+  // Varied fortunes only: each rival's temperament (sim/variety.ts). A faithful game has none.
+  const tempers: Partial<Record<HouseId, { name: string; blurb: string }>> = Object.fromEntries(temperaments(s).map(t => [t.id, t]));
   return (
     <div>
       <Title icon="rivals">The other houses</Title>
+      {s.options.variety && <p style={SOFT}>Varied fortunes: each rival keeps a temperament of its own, drawn when the house was founded.</p>}
       <div className="hn-card" style={{ marginBottom: '0.9rem' }}><Stat label="Your house" icon="worth" value={d(me)} /></div>
       {HOUSES.map(def => {
         const h = s.houses[def.id];
@@ -797,6 +803,12 @@ export function RivalsPanel({ s }: { s: GameState }) {
               <p style={{ ...SOFT, marginTop: 0 }}>{def.blurb}</p>
               <Stat label="Net worth" icon="worth" value={d(worth)} tone={worth > me ? 'warn' : undefined} />
               <Stat label="Temper" icon="rivals" value={def.temper === 'hostile' ? 'Hostile' : def.temper === 'rival' ? 'Rival' : 'Friendly'} tone={def.temper === 'hostile' ? 'bad' : undefined} />
+              {tempers[def.id] && (
+                <>
+                  <Stat label="Temperament" icon="standing" value={tempers[def.id]!.name} />
+                  <p style={{ ...SOFT, margin: '0.1rem 0 0.35rem' }}>{tempers[def.id]!.blurb}</p>
+                </>
+              )}
               <Stat label="Ships and trains" icon="cog" value={sum.traders} />
               <Stat label="Companies" icon="company" value={sum.companies} />
               <Stat label="Agents" icon="agent" value={sum.agents} />
@@ -807,30 +819,6 @@ export function RivalsPanel({ s }: { s: GameState }) {
         );
       })}
       <p style={SOFT}>Hostile houses scheme against you: raids on your trains, sabotage, slander at court, dumping goods where you sell. An agent on guard at a court, or watching them, foils it.</p>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
-// Chronicle
-
-export function ChroniclePanel({ s, onSelectCity }: { s: GameState; onSelectCity: (id: string) => void }) {
-  const tone = (t: string) => (t === 'good' ? UI.good : t === 'bad' ? UI.bad : t === 'warn' ? UI.warn : t === 'story' ? UI.brass : UI.text);
-  return (
-    <div>
-      <Title icon="chronicle">Chronicle</Title>
-      {s.chronicle.length === 0 && <Empty>Nothing yet.</Empty>}
-      {s.chronicle.map((c, i) => (
-        <div key={`${c.day}-${i}`} className={`hn-entry t-${c.tone}`}>
-          <span className="hn-entry-date">{shortDate(c.day)}</span>
-          <span>
-            <span style={{ color: tone(c.tone) }}>{c.text}</span>
-            {c.city && CITY[c.city] && (
-              <> <button type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn" style={{ padding: '0 0.35rem', gap: '0.25rem' }} onClick={() => onSelectCity(c.city!)}><Icon name="city" size={14} />{CITY[c.city].name}</button></>
-            )}
-          </span>
-        </div>
-      ))}
     </div>
   );
 }

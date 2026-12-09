@@ -5,6 +5,7 @@ import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { Difficulty, GameAction, GameState } from '../sim/types';
 import type { SaveMeta } from './useGameLocal';
+import { copied, renamed } from './rename';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
 
 export const SESSION_EXPIRED =
@@ -77,10 +78,10 @@ export function useGameCloud() {
   }, [fetchSaves]);
 
   const createGame = useCallback(
-    async (name?: string, seed?: string, difficulty?: Difficulty): Promise<string | null> => {
+    async (name?: string, seed?: string, difficulty?: Difficulty, variety = false): Promise<string | null> => {
       setError(null);
       try {
-        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, seed, difficulty }) });
+        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, seed, difficulty, variety }) });
         if (res.status === 401) {
           setError(SESSION_EXPIRED);
           return null;
@@ -153,6 +154,53 @@ export function useGameCloud() {
     });
   }, []);
 
+  /**
+   * "Save a copy": the same two requests the game already makes, no new endpoint. POST founds a new
+   * house (a fresh row under the account's limits), then PUT writes the open game's state over it at
+   * version 0, under the new id and name. The open game, its saver and its version are untouched.
+   */
+  const copyGame = useCallback(async (name: string): Promise<string | null> => {
+    const cur = latest.current;
+    if (!cur) return null;
+    try {
+      const res = await fetch(ENDPOINT, {
+        method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, difficulty: cur.difficulty, variety: cur.options.variety }),
+      });
+      if (res.status === 401) { setError(SESSION_EXPIRED); return null; }
+      const data = await readJson(res);
+      if (!data) { setError(serverFailure('saving a copy', res)); return null; }
+      if (!res.ok) { setError(data.message ?? 'Could not save a copy'); return null; }
+      const newId = data.gameId as string;
+      const copy = copied(cur, newId, name);
+      const put = await fetch(`${ENDPOINT}?id=${encodeURIComponent(newId)}`, {
+        method: 'PUT', headers: authHeaders(), body: JSON.stringify({ state: copy, version: data.version ?? 0 }),
+      });
+      if (!put.ok) {
+        const why = await readJson(put);
+        // The new row holds a fresh 1460 game, not a copy: take it away rather than leave a wrong save.
+        await fetch(`${ENDPOINT}?id=${encodeURIComponent(newId)}`, { method: 'DELETE', headers: authHeaders() }).catch(() => undefined);
+        setError(put.status === 401 ? SESSION_EXPIRED : why?.message ?? 'Could not save a copy');
+        return null;
+      }
+      await fetchSaves();
+      return newId;
+    } catch {
+      setError('Network error: could not save a copy');
+      return null;
+    }
+  }, [fetchSaves]);
+
+  const renameGame = useCallback((name: string) => {
+    setState(prev => {
+      if (!prev) return prev;
+      const next = renamed(prev, name);
+      latest.current = next;
+      dirty.current = false;
+      saver.current?.save(next.id, next);
+      return next;
+    });
+  }, []);
+
   const deleteGame = useCallback(async (gameId: string) => {
     try {
       await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}`, { method: 'DELETE', headers: authHeaders() });
@@ -162,5 +210,5 @@ export function useGameCloud() {
     }
   }, []);
 
-  return { state, error, savesLoaded, saves, createGame, loadGame, dispatch, deleteGame, flush };
+  return { state, error, savesLoaded, saves, createGame, copyGame, renameGame, loadGame, dispatch, deleteGame, flush };
 }
