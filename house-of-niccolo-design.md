@@ -63,7 +63,7 @@ market and setting routes.
 | Company | Lances, crossbowmen, handgunners (from 1466) and guns, hired in cities that offer them or at your barracks. Earns under contract, patrols to cut road danger. |
 | Agency | Needed for everything else in a city. Warehouse, lower spread, commission income. |
 | Workshop | The city's speciality, three levels: dyeworks, glassworks, armoury, alum works (after Tolfa), sugar estate, stockfish drying. |
-| Bank | Income scaled by the city's wealth and your standing (a level-one bank in a city of wealth five earns about a sixth of its cost a year); 600 more credit a level; lends to the prince. |
+| Bank | Income scaled by the city's wealth and your standing (a level-one bank in a city of wealth five, at standing 50, earns about an eighth of its cost a year); 600 more credit a level; lends to the prince. |
 | Shipyard | Ships a fifth cheaper (more at higher levels) and galleys in that port. |
 | Barracks | Every troop for hire here, veterans drill a little each day. |
 
@@ -113,7 +113,7 @@ net worth a year, which stops the richest from snowballing; the player pays the 
 | 5 | The Unicorn Hunt | 1470 | The North | Agencies in Edinburgh and Alexandria; four missions done or schemes foiled; repay a prince's loan; 100,000 |
 | 6 | To Lie with Lions | 1473 | | 250 stockfish or furs sold; rout a rival company or two sabotages; standing 60; 220,000 |
 | 7 | Caprice and Rondo | 1475 | | Three condotte this chapter; three workshops; a company of strength 400; 380,000 |
-| 8 | Gemini | 1479 | | Five banks; standing 80; out-worth St Pol, Doria and the Vatachino; 600,000 |
+| 8 | Gemini | 1479 | | Five banks; standing 80; out-worth St Pol, Doria and the Vatachino; 650,000 |
 
 Finishing a chapter pays its reward, opens the next regions and shows a card. All eight done is a win,
 and the game plays on to 1484 for the final ledger, which ranks the five houses by net worth.
@@ -229,7 +229,7 @@ invariants every ten days (no NaN, positions, holds within capacity, stocks, con
 in agreement, standing and favour in range, the save under 512 KB), each required to win every
 chapter and end by time in 1484; an Apprentice and a Banker game to the end; byte-identical replay,
 and a save reloaded mid-game carrying on identically; one day at a time equal to ten at a time; junk
-saves; every city reachable once the map is open. About 2.5 million assertions in about 100 seconds;
+saves; every city reachable once the map is open. About 8.8 million assertions in about 4 minutes;
 `npm run check` runs `--quick` (two Factor games, Banker only, about 35 seconds).
 
 **Balance: `npm run ladder:house`** (`scripts/ladder.ts`; not in `npm run check`). Whole games, 1460
@@ -244,8 +244,8 @@ Gambia gold run, Danzig furs). It reports per player and difficulty the win and 
 the year each chapter fell (quartiles), the objectives still unmet at the last look before each
 chapter fell (what held it up), and the final net worth against each rival. Flags: `--seeds`,
 `--bot`, `--difficulty` (comma lists or `all`), `--quick` (12 seeds), `--jobs`, `--prefix`,
-`--json FILE`. A game takes about 15 to 20 seconds; 150 seeds for all three players on one
-difficulty is about 40 minutes on four cores. Use it, at 150 seeds, for any change to the economy,
+`--json FILE`. A game takes about 15 seconds; 150 seeds for all three players on one difficulty is
+about 28 minutes on four cores, and the banker and captain on Apprentice and Banker about 40. Use it, at 150 seeds, for any change to the economy,
 the chapters or the rivals.
 
 `npm run tours -- house-of-niccolo` (`scripts/tours/house-of-niccolo.cjs`) plays the guided first
@@ -261,7 +261,35 @@ the phone.
 
 ## 10. Deferred, and why
 
-- **Balance.** BALANCE_PLACEHOLDER
+- **Balance: tuned once, against scripted players (2026-12-09).** The first ladder found every
+  focused plan winning all eight chapters about 1468, banking strongest by far (3.2M at the end
+  against the Medici's 1.0M) and difficulty worth about a year. The pass made six changes: the player
+  keeps a household like the rivals (§3, at 4, 6 or 7 per cent by difficulty, §7); banks earn about
+  an eighth of a level-one bank's cost a year rather than half or more, and add 600 credit a level
+  (was 1,500); a repaid loan gives standing only if it was 2,000 or more and only below 60, and a
+  loan is 500 at least; the net worth targets from chapter 5 are 100,000, 220,000, 380,000 and 650,000
+  (were 80,000 to 400,000); the dyeworks makes four bales, not three, so it adds value at Bruges
+  prices; and the Cypriot condotta can no longer be stranded (§6). The scripted players were fixed
+  where they played badly: the default player raises its company of 400 when chapter 7 asks instead
+  of on a yearly ramp, builds its first bank where a prince will license one and lends when its
+  standing is short; the banker soldiers in chapter 8 while standing is under 80. After it (150
+  seeds each, median year all eight chapters were won, win rate, final worth on that difficulty):
+
+  | Player | Apprentice | Factor | Banker | Final worth (Factor) |
+  |---|---|---|---|---|
+  | default (`bot.ts`) | | 1479.4, 100% | | 839k |
+  | banker | 1473.2, 100% | 1474.8, 100% | 1477.3, 100% | 1.02M |
+  | captain | 1474.2, 100% | 1477.0, 100% | 1479.6, 100% | 941k |
+
+  No bankruptcies in 1,050 games. The Medici finish about 825,000 on Factor (the default player is
+  ahead of them in 57% of games, the banker and captain in 99%) and about 890,000 on Banker, where
+  they out-worth the banker in 86% of games (837,000 against 893,000) and the captain in 94%. St Pol,
+  Doria and the Vatachino finish at 265,000 to 470,000. What paces chapters now: silk for Italy in
+  chapter 2, the Cypriot condotta in chapter 3, the gold for the captain in chapter 4, standing 60
+  for the banker in chapter 6 (about four years), the company of 400 in chapter 7, and net worth.
+  Still open: the banker finishes a year or two before the others and Apprentice moves it by only
+  1.6 years, because its slowest chapter is paced by standing, which difficulty does not touch; and
+  a human who plans well will be faster than any of these players.
 - **Phones work but the game is built for a mouse.** The map takes the top of a phone screen and the
   panel follows; right-click has the Send to button as its touch equivalent.
 
@@ -282,3 +310,9 @@ the phone.
   typecheck would: the sale emptied the train's hold, which the step read as brigands and turned into
   a card to read (a met step is never read-only now); and `scrollIntoView` on a panel control scrolled
   the 100dvh screen itself, pushing the header off the top (only the panel scrolls now).
+- **2026-12-09.** The balance pass (§3, §6, §7, §10), measured with the ladder at 150 seeds a player
+  and difficulty: the player's household, weaker banks and bank credit, loan standing capped at 60
+  for loans of 2,000 or more, higher net worth targets from chapter 5, a dyeworks that adds value, and
+  the Cypriot condotta kept winnable (it read the contract list, which forgets settled contracts after
+  a year, and the island's war could end with no contract left there). A focused plan now finishes the
+  story between 1475 and 1480 on Factor instead of 1468. The faithful-game hashes were re-recorded.
