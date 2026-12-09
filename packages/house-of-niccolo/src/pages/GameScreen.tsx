@@ -210,7 +210,15 @@ export default function GameScreen() {
 
   // Alerts: what waits on the player, most urgent first. A note (info) can be put away; it stays
   // away while its condition holds, and comes back if the condition clears and returns.
-  const alertList = useMemo(() => (s ? alerts(s) : []), [s]);
+  // The previous list goes back in, so an alert near its threshold (cash running low) does not flicker.
+  const prevAlerts = useRef<{ id: string; list: Alert[] } | null>(null);
+  const alertList = useMemo(() => {
+    if (!s) return [];
+    const prev = prevAlerts.current && prevAlerts.current.id === s.id ? prevAlerts.current.list : undefined;
+    const list = alerts(s, prev);
+    prevAlerts.current = { id: s.id, list };
+    return list;
+  }, [s]);
   const [dismissed, setDismissed] = useState<{ id: string; ids: Set<string> }>({ id: '', ids: new Set() });
   const saveId = s?.id;
   useEffect(() => {
@@ -723,8 +731,8 @@ export default function GameScreen() {
         }}>
           <p>{CHAPTERS[0].intro}</p>
           <p>
-            You hold the Charetty agency and dyeworks in Bruges, a mule train, and Astorre's company in winter quarters under a Burgundian
-            contract. The world moves in real time: a day a second at Normal.{' '}
+            You hold the Charetty agency and dyeworks in Bruges, a mule train, and Astorre's company, idle in the town: Burgundy offers it
+            winter quarters, an offer that lapses on 2 March unless you take it. The world moves in real time: a day a second at Normal.{' '}
             {touch ? 'The clock buttons at the top pause it and set the speed.' : 'Space pauses; keys 1 to 5 set the speed.'}
           </p>
           <p>
