@@ -1,20 +1,34 @@
 /**
- * The map: Ptolemy's sheet (public/world.svg, from map/niccolo-map) with the game drawn over it.
+ * The map: a painted countryside (public/terrain.svg, from scripts/build-map.mjs) with the game drawn
+ * over it: dirt roads and dotted sea lanes, settlements by wealth, the house's banners, units.
  * Wheel or pinch to zoom, drag to pan. Click a city or a unit to select it; with one of your units
  * selected, right-click a city (or use "Send to" and click one) to order it there.
+ *
+ * Three spaces are in play. Sheet units are the 1600 x 1271 map. The view transform (pan `tx`, `ty`,
+ * zoom `k`) is applied inside the svg, whose viewBox is fitted to the element by `slice`, a further
+ * scale `s0`. Settlements and units are drawn in sprite units, which are screen pixels at the default
+ * zoom and shrink as the map zooms out; names are drawn in plain screen pixels.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import positionsJson from '../content/positions.json';
-import { CITIES, CITY, HOUSE_COLOUR, ROUTES } from '../sim/content';
-import { cityOpen, routeKey } from '../sim/map';
-import type { GameState, Unit } from '../sim/types';
-import { MAP, UI } from '../theme';
+import lanesJson from '../content/map-lanes.json';
+import { CITIES, CITY, ROUTES, UNIT } from '../sim/content';
+import { bestEdge, cityOpen, findPath, routeKey } from '../sim/map';
+import type { GameState, HouseId, Unit } from '../sim/types';
+import '../map.css';
+
+type Pt = [number, number];
+type Kind = 'land' | 'sea';
 
 const W = positionsJson.width;
 const H = positionsJson.height;
-const POS = positionsJson.positions as unknown as Record<string, [number, number]>;
+const POS = positionsJson.positions as unknown as Record<string, Pt>;
+const LANES = lanesJson.lanes as unknown as Record<string, Pt[]>;
+const PORT_FACING = lanesJson.ports as unknown as Record<string, Pt>;
+const DUSK = lanesJson.dusk as unknown as Record<string, string>;
 const MIN_K = 1;
-const MAX_K = 9;
+const MAX_K = 12;
+const TERRAIN = `${import.meta.env.BASE_URL}terrain.svg`;
 
 export type Selection = { kind: 'city'; id: string } | { kind: 'unit'; id: string } | null;
 
@@ -35,13 +49,465 @@ function centreOn(x: number, y: number, k: number): View {
   return clampView({ k, tx: W / 2 - x * k, ty: H / 2 - y * k });
 }
 
+// ---------------------------------------------------------------------------------------------
+// Lanes: the drawn path of every route, which units follow too
+// ---------------------------------------------------------------------------------------------
+
+interface Lane {
+  pts: Pt[];
+  cum: number[];
+  len: number;
+}
+
+const LANE_CACHE = new Map<string, Lane>();
+
+/** The path from city a to city b over land or sea, falling back to the other medium, then a line. */
+function laneOf(a: string, b: string, kind: Kind): Lane {
+  const cacheKey = `${a}>${b}>${kind}`;
+  const hit = LANE_CACHE.get(cacheKey);
+  if (hit) return hit;
+  const fwd = a < b;
+  const key = (k: Kind) => (fwd ? `${a}|${b}|${k}` : `${b}|${a}|${k}`);
+  const raw = LANES[key(kind)] ?? LANES[key(kind === 'sea' ? 'land' : 'sea')];
+  const pts: Pt[] = raw ? (fwd ? raw : [...raw].reverse()) : [POS[a] ?? [0, 0], POS[b] ?? [0, 0]];
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const lane = { pts, cum, len: cum[cum.length - 1] };
+  LANE_CACHE.set(cacheKey, lane);
+  return lane;
+}
+
+function along(l: Lane, t: number): Pt {
+  if (l.pts.length < 2 || l.len === 0) return l.pts[0];
+  const d = Math.min(1, Math.max(0, t)) * l.len;
+  let i = 1;
+  while (i < l.cum.length - 1 && l.cum[i] < d) i++;
+  const seg = l.cum[i] - l.cum[i - 1] || 1;
+  const f = (d - l.cum[i - 1]) / seg;
+  const a = l.pts[i - 1], b = l.pts[i];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+}
+
+/** The lane from fraction t to the end. */
+function tail(l: Lane, t: number): Pt[] {
+  const d = Math.min(1, Math.max(0, t)) * l.len;
+  const out: Pt[] = [along(l, t)];
+  for (let i = 1; i < l.pts.length; i++) if (l.cum[i] > d) out.push(l.pts[i]);
+  return out;
+}
+
+const legKind = (u: Unit): Kind => (u.passage || UNIT[u.kind].medium === 'sea' ? 'sea' : 'land');
+const legLane = (u: Unit): Lane => laneOf(u.from!, u.to!, legKind(u));
+const legT = (u: Unit, frac: number) => (u.legDays > 0 ? Math.min(1, (u.progress + frac) / u.legDays) : 0);
+/** The medium a unit of this kind would use between two neighbouring cities. */
+const hopKind = (u: Unit, a: string, b: string): Kind => bestEdge(u.kind, a, b)?.edge.kind ?? (UNIT[u.kind].medium === 'sea' ? 'sea' : 'land');
+
 export function unitPoint(u: Unit, frac: number): [number, number] {
   if (u.at) return POS[u.at] ?? [0, 0];
-  const a = POS[u.from!] ?? [0, 0];
-  const b = POS[u.to!] ?? [0, 0];
-  const t = u.legDays > 0 ? Math.min(1, (u.progress + frac) / u.legDays) : 0;
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  if (!u.from || !u.to) return [0, 0];
+  return along(legLane(u), legT(u, frac));
 }
+
+export function cityPoint(id: string): [number, number] {
+  return POS[id] ?? [0, 0];
+}
+
+const linePoints = (pts: Pt[]) => pts.map(p => `${Math.round(p[0] * 10) / 10},${Math.round(p[1] * 10) / 10}`).join(' ');
+const LANE_POINTS: Record<string, string> = {};
+for (const r of ROUTES) LANE_POINTS[`${r.a}|${r.b}|${r.kind}`] = linePoints(laneOf(r.a, r.b, r.kind).pts);
+
+// ---------------------------------------------------------------------------------------------
+// The colour scheme, and the night terrain made from the day one
+// ---------------------------------------------------------------------------------------------
+
+function useDusk(): boolean {
+  const [dusk, setDusk] = useState(() => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark');
+  useEffect(() => {
+    const el = document.documentElement;
+    const read = () => setDusk(el.dataset.theme === 'dark');
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(el, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => mo.disconnect();
+  }, []);
+  return dusk;
+}
+
+let duskUrl: Promise<string> | null = null;
+let duskReady: string | null = null;
+/** The terrain recoloured for night: one download, every colour swapped through the build's table. */
+function duskTerrain(): Promise<string> {
+  duskUrl ??= fetch(TERRAIN)
+    .then(r => {
+      if (!r.ok) throw new Error(`terrain ${r.status}`);
+      return r.text();
+    })
+    .then(text => {
+      const night = text.replace(/#[0-9a-f]{6}\b|rgba\([^)]*\)/gi, c => DUSK[c] ?? c);
+      duskReady = URL.createObjectURL(new Blob([night], { type: 'image/svg+xml' }));
+      return duskReady;
+    })
+    .catch(e => {
+      duskUrl = null;
+      throw e;
+    });
+  return duskUrl;
+}
+
+function useTerrain(dusk: boolean): string | null {
+  const [url, setUrl] = useState<string | null>(() => (dusk ? duskReady : TERRAIN));
+  useEffect(() => {
+    if (!dusk) {
+      setUrl(TERRAIN);
+      return;
+    }
+    if (duskReady) {
+      setUrl(duskReady);
+      return;
+    }
+    let live = true;
+    setUrl(null);
+    duskTerrain().then(u => live && setUrl(u), () => live && setUrl(TERRAIN));
+    return () => { live = false; };
+  }, [dusk]);
+  return url;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settlements, in sprite units (screen pixels at the default zoom)
+// ---------------------------------------------------------------------------------------------
+
+type Roof = 'a' | 'b' | 'c';
+const ROOF: Record<Roof, [string, string]> = { a: ['m-roof', 'm-roof-shade'], b: ['m-roof2', 'm-roof2-shade'], c: ['m-roof3', 'm-roof3-shade'] };
+
+let artKey = 0;
+const k_ = () => `a${artKey++}`;
+
+function house(x: number, y: number, s = 1, roof: Roof = 'a', wide = false): ReactElement {
+  const w = wide ? 5.2 : 3.6;
+  const [r, rs] = ROOF[roof];
+  return (
+    <g key={k_()} transform={`translate(${x} ${y}) scale(${s})`}>
+      <ellipse cx={1.2} cy={0.7} rx={w + 1.4} ry={1.5} className="m-shadow" />
+      <path d={`M${-w} 0.6V-3.4H${w}V0.6Z`} className="m-wall m-line" />
+      <path d={`M${w - 1.6} -3.4H${w}V0.6H${w - 1.6}Z`} className="m-wall-shade" />
+      <path d={`M${-w - 0.9} -3L${-w + 1.6} -7.4H${w - 1.6}L${w + 0.9} -3Z`} className={`${r} m-line`} />
+      <path d={`M${w - 1.6} -7.4L${w + 0.9} -3H${w - 2.4}Z`} className={rs} />
+      <path d="M-0.7 0.6V-1.7H0.7V0.6Z" className="m-door" />
+      <rect x={-w + 0.9} y={-2.6} width={1.3} height={1.2} className="m-win" />
+      <rect x={w - 2.2} y={-2.6} width={1.3} height={1.2} className="m-win" />
+    </g>
+  );
+}
+
+function tower(x: number, y: number, s = 1, cone = true): ReactElement {
+  return (
+    <g key={k_()} transform={`translate(${x} ${y}) scale(${s})`}>
+      <ellipse cx={1} cy={0.6} rx={3.4} ry={1.1} className="m-shadow" />
+      <path d="M-2.2 0.6V-7.6H2.2V0.6Z" className="m-stone m-line" />
+      <path d="M0.8 0.6V-7.6H2.2V0.6Z" className="m-stone-shade" />
+      <rect x={-0.45} y={-5.6} width={0.9} height={1.8} className="m-win" />
+      {cone ? (
+        <>
+          <path d="M-2.9 -7.2L0 -12.6L2.9 -7.2Z" className="m-roof m-line" />
+          <path d="M0 -12.6L2.9 -7.2H0.9Z" className="m-roof-shade" />
+        </>
+      ) : (
+        <path d="M-2.7 -7.2V-9.4H-1.5V-8.4H-0.6V-9.4H0.6V-8.4H1.5V-9.4H2.7V-7.2Z" className="m-stone m-line" />
+      )}
+    </g>
+  );
+}
+
+function church(x: number, y: number, s = 1, spire = 9, dome = false): ReactElement {
+  return (
+    <g key={k_()} transform={`translate(${x} ${y}) scale(${s})`}>
+      <ellipse cx={1.5} cy={0.8} rx={7.5} ry={1.6} className="m-shadow" />
+      <path d="M-1.5 0.6V-4.6H6.2V0.6Z" className="m-wall m-line" />
+      <path d="M-2.2 -4.2L-0.6 -7.6H5.4L7 -4.2Z" className="m-roof3 m-line" />
+      <path d="M5.4 -7.6L7 -4.2H4.6Z" className="m-roof3-shade" />
+      <rect x={1.2} y={-3.4} width={1.1} height={2} rx={0.5} className="m-win" />
+      <rect x={3.4} y={-3.4} width={1.1} height={2} rx={0.5} className="m-win" />
+      {dome ? (
+        <>
+          <path d="M0.2 -7.2V-9.4H5V-7.2Z" className="m-stone m-line" />
+          <path d="M0 -9.3A2.6 3 0 0 1 5.2 -9.3Z" className="m-spire m-line" />
+          <path d="M2.6 -12.3V-13.6" className="m-mast" />
+        </>
+      ) : null}
+      <path d="M-4.2 0.6V-8.6H-0.6V0.6Z" className="m-stone m-line" />
+      <path d="M-1.7 0.6V-8.6H-0.6V0.6Z" className="m-stone-shade" />
+      <rect x={-2.8} y={-6.8} width={0.9} height={1.6} className="m-win" />
+      <path d={`M-4.8 -8.2L-2.4 ${-8.6 - spire}L0 -8.2Z`} className="m-spire m-line" />
+      <path d={`M-2.4 ${-8.6 - spire}L0 -8.2H-1.6Z`} className="m-spire-shade" />
+    </g>
+  );
+}
+
+function tree(x: number, y: number, s = 1): ReactElement {
+  return (
+    <g key={k_()} transform={`translate(${x} ${y}) scale(${s})`}>
+      <ellipse cx={1} cy={0.6} rx={2.6} ry={0.9} className="m-shadow" />
+      <circle cy={-2.2} r={2.4} className="m-tree" />
+      <circle cx={-0.8} cy={-3} r={1.1} className="m-tree-hi" />
+    </g>
+  );
+}
+
+function wallRing(rx: number, ry: number, front: boolean): ReactElement {
+  const d = front ? `M${-rx} 0A${rx} ${ry} 0 0 0 ${rx} 0` : `M${-rx} 0A${rx} ${ry} 0 0 1 ${rx} 0`;
+  return (
+    <g key={k_()}>
+      <path d={d} className="m-wallring" />
+      <path d={d} className="m-wallring-top" />
+      <path d={d} transform="translate(0 -1.3)" className="m-crenel" />
+    </g>
+  );
+}
+
+/** Each wealth tier: [settlement art, radius]. Drawn back to front. */
+const TIERS: Record<number, { art: ReactElement; r: number }> = {
+  1: {
+    r: 11,
+    art: (
+      <g>
+        {tree(8, -4, 0.8)}
+        {house(-4, -2, 0.85, 'b')}
+        <ellipse cx={-9} cy={3} rx={1.8} ry={1.4} className="m-hay" />
+        {house(4, 1, 0.9, 'a')}
+        {house(-1, 5, 0.75, 'a')}
+      </g>
+    ),
+  },
+  2: {
+    r: 14,
+    art: (
+      <g>
+        {tree(-11, -3, 0.85)}
+        {church(1, -4, 0.8, 6)}
+        {house(-6, -1, 0.85, 'b', true)}
+        {house(8, 0, 0.85, 'a')}
+        {house(-2, 5, 0.85, 'a')}
+        {house(6, 6, 0.75, 'b')}
+        {tree(12, 4, 0.7)}
+      </g>
+    ),
+  },
+  3: {
+    r: 17,
+    art: (
+      <g>
+        {wallRing(15, 9, false)}
+        {house(-7, -4, 0.8, 'b')}
+        {church(2, -4, 0.85, 7)}
+        {house(-9, 2, 0.85, 'a')}
+        {house(1, 3, 0.85, 'a', true)}
+        {house(10, 3, 0.8, 'b')}
+        {wallRing(15, 9, true)}
+        {tower(-15, 1, 0.75, false)}
+        {tower(15, 1, 0.75, false)}
+        {tower(0, 9.5, 0.85, true)}
+      </g>
+    ),
+  },
+  4: {
+    r: 20,
+    art: (
+      <g>
+        {wallRing(18, 10.5, false)}
+        {tower(0, -10, 0.75, true)}
+        {house(-9, -5, 0.85, 'b')}
+        {house(9, -5, 0.85, 'a')}
+        {church(-3, -2, 0.95, 10)}
+        {house(-12, 2, 0.85, 'a')}
+        {house(11, 2, 0.9, 'b', true)}
+        {house(-4, 5, 0.85, 'a')}
+        {house(5, 6, 0.85, 'c')}
+        {wallRing(18, 10.5, true)}
+        {tower(-18, 0.5, 0.85, true)}
+        {tower(18, 0.5, 0.85, true)}
+        {tower(-9, 9.5, 0.8, false)}
+        {tower(9, 9.5, 0.8, false)}
+      </g>
+    ),
+  },
+  5: {
+    r: 24,
+    art: (
+      <g>
+        {wallRing(22, 12.5, false)}
+        {tower(-11, -11, 0.8, true)}
+        {tower(11, -11, 0.8, true)}
+        {house(-15, -4, 0.85, 'b')}
+        {house(-6, -7, 0.85, 'a', true)}
+        {church(3, -5, 1.15, 14, true)}
+        {house(14, -4, 0.85, 'a')}
+        {house(-12, 3, 0.9, 'a', true)}
+        {house(-2, 3, 0.9, 'c')}
+        {house(13, 3, 0.9, 'b', true)}
+        {house(-7, 8, 0.85, 'a')}
+        {house(6, 8, 0.85, 'b')}
+        {wallRing(22, 12.5, true)}
+        {tower(-22, 0.5, 0.95, true)}
+        {tower(22, 0.5, 0.95, true)}
+        {tower(-12, 11.5, 0.85, false)}
+        {tower(12, 11.5, 0.85, false)}
+        <g key="gate" transform="translate(0 13)">
+          <path d="M-4.4 0.6V-7H4.4V0.6Z" className="m-stone m-line" />
+          <path d="M-1.6 0.6V-3.2A1.6 1.6 0 0 1 1.6 -3.2V0.6Z" className="m-door" />
+          <path d="M-5 -6.6V-9H-3.4V-8H-1.6V-9H0V-8H1.6V-9H3.4V-8H5V-6.6Z" className="m-stone m-line" />
+        </g>
+      </g>
+    ),
+  },
+};
+
+/** A port's quay and a moored boat, on the side facing open water. */
+function Quay({ facing, r }: { facing: Pt; r: number }) {
+  const ang = (Math.atan2(facing[1], facing[0]) * 180) / Math.PI;
+  const bx = facing[0] * (r + 9), by = facing[1] * (r + 9);
+  return (
+    <g>
+      <g transform={`rotate(${ang})`}>
+        <path d={`M${r - 6} -1.8H${r + 7}V1.8H${r - 6}Z`} className="m-quay" />
+        <circle cx={r + 6} cy={-2.4} r={0.7} className="m-hull" />
+        <circle cx={r + 6} cy={2.4} r={0.7} className="m-hull" />
+      </g>
+      <g transform={`translate(${bx + (facing[1] > 0.3 ? 4 : 0)} ${by + 2})`}>
+        <path d="M-5 -1H5L3.6 1.8H-3.6Z" className="m-hull" />
+        <path d="M0 -1V-9.5" className="m-mast" />
+        <path d="M0.4 -9L4.4 -2.4H0.4Z" className="m-cloth" />
+      </g>
+    </g>
+  );
+}
+
+const CitySprite = memo(function CitySprite({ id, wealth }: { id: string; wealth: number }) {
+  const tier = TIERS[Math.min(5, Math.max(1, wealth))];
+  const facing = PORT_FACING[id];
+  return (
+    <g className="map-sprite" pointerEvents="none">
+      {facing && <Quay facing={facing} r={tier.r} />}
+      {tier.art}
+    </g>
+  );
+});
+
+function Banners({ r, agency, bank, workshop }: { r: number; agency: boolean; bank: boolean; workshop: boolean }) {
+  const flags: { kind: string; title: string }[] = [];
+  if (agency) flags.push({ kind: 'agency', title: 'Your agency' });
+  if (bank) flags.push({ kind: 'bank', title: 'Your bank' });
+  if (workshop) flags.push({ kind: 'workshop', title: 'Your workshop' });
+  return (
+    <g>
+      {flags.map((f, i) => {
+        const x = r * 0.55 + i * 7.5, y = -r * 0.45 - (i % 2) * 2;
+        return (
+          <g key={f.kind} transform={`translate(${x} ${y})`}>
+            <title>{f.title}</title>
+            <ellipse cx={1} cy={0.4} rx={2} ry={0.7} className="m-shadow" />
+            <path d="M0 0.5V-17" className="map-pole" />
+            {f.kind === 'agency' && <path className="map-flag" d="M0.4 -16.6H9.6L7.2 -13.6L9.6 -10.6H0.4Z" />}
+            {f.kind === 'bank' && (
+              <>
+                <path className="map-flag" d="M0.4 -16.6H9V-9.4L4.7 -7.6L0.4 -9.4Z" />
+                <circle cx={4.7} cy={-12.6} r={2} className="map-flag-coin" />
+              </>
+            )}
+            {f.kind === 'workshop' && (
+              <>
+                <path className="map-flag" d="M0.4 -16.6L10.4 -13.4L0.4 -10.2Z" />
+                <path className="map-flag-mark" d="M2.4 -14.6L4.8 -12.2M2.2 -12.4L4.4 -14.8" />
+              </>
+            )}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Units, in sprite units, facing right; mirrored when heading west
+// ---------------------------------------------------------------------------------------------
+
+const HOUSE_FILL: Record<HouseId, string> = {
+  player: 'var(--map-house-player)',
+  stpol: 'var(--map-house-stpol)',
+  doria: 'var(--map-house-doria)',
+  vatachino: 'var(--map-house-vatachino)',
+  medici: 'var(--map-house-medici)',
+};
+
+function mule(x: number, fill: string, key: string) {
+  return (
+    <g key={key} transform={`translate(${x} 0)`}>
+      <path d="M-3 -1V1.6M-1.6 -1V1.8M1.8 -1V1.6M3.1 -1V1.8" className="u-thin" />
+      <ellipse cx={0} cy={-3} rx={4.2} ry={2.4} className="u-mule u-ink" />
+      <path d="M3 -4.2L5.6 -7.2L7.4 -6.2L5.2 -3.2Z" className="u-mule u-ink" />
+      <path d="M5.6 -7.2L5.4 -9.2L6.4 -7.6" className="u-mule-shade u-ink" />
+      <path d="M-4 -3.4L-5.6 -1.6" className="u-thin" />
+      <path d="M-3 -8.6H2.6V-4.2H-3Z" fill={fill} className="u-ink" />
+      <path d="M-0.2 -8.6V-4.2" className="u-thin" />
+    </g>
+  );
+}
+
+function UnitArt({ kind, fill }: { kind: Unit['kind']; fill: string }) {
+  switch (kind) {
+    case 'mule':
+      return <g>{mule(-5.5, fill, 'm1')}{mule(5.5, fill, 'm2')}</g>;
+    case 'cog':
+      return (
+        <g className="u-ship">
+          <path d="M-11 3.2Q0 5.6 11 3.2" className="u-wake" />
+          <path d="M-10 -3.4H10.6L8.4 2.6Q0 4.4 -8 2.6Z" className="u-hull u-ink" />
+          <path d="M-10.6 -3.4V-6.2H-5.6V-3.4M6 -3.4V-6H10.8V-3.4" className="u-hull u-ink" />
+          <path d="M0 -3.4V-22" className="u-thin" />
+          <path d="M-6.4 -19.6Q0 -18.4 6.4 -19.6Q7.6 -12.4 6.4 -6.8Q0 -5.4 -6.4 -6.8Q-7.6 -12.4 -6.4 -19.6Z" fill={fill} className="u-ink" />
+          <path d="M-2 -19V-7M2 -19V-7" className="u-thin" opacity={0.5} />
+          <path d="M0 -22L5.6 -20.6L0 -19.2Z" fill={fill} className="u-ink" />
+        </g>
+      );
+    case 'galley':
+      return (
+        <g className="u-ship">
+          <path d="M-15 3.4Q0 5 15 3.4" className="u-wake" />
+          <path d="M-12 -0.6L-15 4.6M-7.5 -0.4L-9.5 5M-3 -0.4L-4.5 5.2M1.5 -0.4L0.5 5.2M6 -0.4L5.5 5" className="u-thin" />
+          <path d="M-14 -2.4H12L16 -4.6L13.6 1.2H-12.6Z" className="u-hull u-ink" />
+          <path d="M1 -2.4V-18" className="u-thin" />
+          <path d="M1.4 -18L-11 -3.6H9.4Z" fill={fill} className="u-ink" />
+          <path d="M-14 -2.4L-16.4 -4.4" className="u-thin" />
+        </g>
+      );
+    case 'company':
+      return (
+        <g>
+          <path d="M-7 1.6L-4.6 -15M7.2 1.6L4.4 -15" className="u-thin" />
+          <path d="M0 2V-23" className="u-ink" fill="none" />
+          <path d="M0.4 -22.6H12L9.4 -19.4L12 -16.2H0.4Z" fill={fill} className="u-ink" />
+          <path d="M-5.6 -11H5.6V-4.2Q5.6 1 0 3.4Q-5.6 1 -5.6 -4.2Z" fill={fill} className="u-ink" />
+          <path d="M-3.8 -8.6L0 -4.4L3.8 -8.6" className="u-thin" stroke="var(--map-flag-mark)" />
+        </g>
+      );
+    default:
+      return (
+        <g>
+          <path d="M-4.8 1.6Q-4 -6 -1.8 -9.2H1.8Q4 -6 4.8 1.6Z" fill={fill} className="u-ink" />
+          <circle cx={0} cy={-11.6} r={3.1} fill={fill} className="u-ink" />
+          <circle cx={0.9} cy={-11.2} r={1.5} className="u-face" />
+          <path d="M3.4 -4L6.6 -7.2" className="u-thin" />
+        </g>
+      );
+  }
+}
+
+/** Units standing in a city fan out over it, never across its name below. */
+const FAN = [-90, -55, -125, -20, -160, 15, 165, -72, -108, -38, -142].map(a => (a * Math.PI) / 180);
+
+// ---------------------------------------------------------------------------------------------
+// The component
+// ---------------------------------------------------------------------------------------------
 
 export default function MapView({
   s, selection, onSelect, onOrder, targeting, frac, focus,
@@ -58,13 +524,37 @@ export default function MapView({
   focus: { x: number; y: number; n: number } | null;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [view, setView] = useState<View>(() => centreOn(585, 375, 3.4));
+  const [view, setView] = useState<View>(() => centreOn(595, 376, 6));
+  const [box, setBox] = useState<{ w: number; h: number }>({ w: 1040, h: 780 });
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ x: number; y: number; moved: boolean; pinch: number | null } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const dusk = useDusk();
+  const terrain = useTerrain(dusk);
+
+  // The opening view: Flanders to Venice, filling the frame.
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const measure = () => {
+      const r = svg.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) setBox({ w: r.width, h: r.height });
+      return r;
+    };
+    const r = measure();
+    if (r.width > 0 && r.height > 0) {
+      const s0 = Math.max(r.width / W, r.height / H);
+      const span = r.width < 600 ? 185 : 150;
+      const k = Math.min((r.width / s0) / span, (r.height / s0) / 172);
+      setView(centreOn(596, 378, k));
+    }
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure()) : null;
+    ro?.observe(svg);
+    return () => ro?.disconnect();
+  }, []);
 
   useEffect(() => {
-    if (focus) setView(v => centreOn(focus.x, focus.y, Math.max(v.k, 2.6)));
+    if (focus) setView(v => centreOn(focus.x, focus.y, Math.max(v.k, 4)));
   }, [focus]);
 
   /** Client pixels to sheet coordinates (before the pan and zoom). */
@@ -149,9 +639,17 @@ export default function MapView({
   const isClick = () => !drag.current?.moved;
 
   const k = view.k;
-  const px = (n: number) => n / k;
+  const s0 = Math.max(box.w / W, box.h / H);
+  /** Screen pixels to sheet units, at this zoom. */
+  const sp = 1 / (k * s0);
+  /** Sprite units on screen: full size from the default zoom in, smaller as the map zooms out. */
+  const zoomPx = k * s0;
+  const spriteScale = Math.min(2.6, Math.max(0.4, zoomPx / 3.4));
+  const q = spriteScale * sp;
+  /** Strokes with vector-effect non-scaling-stroke are measured in screen pixels already. */
+  const u = 1;
 
-  const selectedUnit = selection?.kind === 'unit' ? s.units.find(u => u.id === selection.id) : undefined;
+  const selectedUnit = selection?.kind === 'unit' ? s.units.find(x => x.id === selection.id) : undefined;
   const playerBuildings = useMemo(() => {
     const m: Record<string, { agency: boolean; bank: boolean; workshop: boolean }> = {};
     for (const b of s.buildings) {
@@ -164,51 +662,193 @@ export default function MapView({
     return m;
   }, [s.buildings]);
 
-  // Units standing in a city fan out round it, the player's first.
+  // Roads and lanes, redrawn only when their danger changes.
+  const hotKey = ROUTES.map(r => {
+    const extra = s.routeDanger[routeKey(r.a, r.b)];
+    return (extra && extra.until > s.day ? extra.add : 0) + r.danger > 0.02 ? '1' : '0';
+  }).join('');
+  const roads = useMemo(() => {
+    const land: ReactElement[] = [];
+    const landTop: ReactElement[] = [];
+    const sea: ReactElement[] = [];
+    ROUTES.forEach((r, i) => {
+      const pts = LANE_POINTS[`${r.a}|${r.b}|${r.kind}`];
+      const hot = hotKey[i] === '1' ? ' is-hot' : '';
+      const key = `${r.a}-${r.b}-${r.kind}`;
+      if (r.kind === 'sea') {
+        sea.push(<polyline key={key} points={pts} className={`map-lane${hot}`} strokeWidth={(hot ? 3.6 : 3) * u} strokeDasharray={`${0.1 * u} ${7 * u}`} vectorEffect="non-scaling-stroke" />);
+      } else {
+        land.push(<polyline key={key} points={pts} className={`map-road-edge${hot}`} strokeWidth={6.4 * u} vectorEffect="non-scaling-stroke" />);
+        landTop.push(<polyline key={key} points={pts} className={`map-road${hot}`} strokeWidth={3.6 * u} strokeDasharray={`${9 * u} ${2 * u}`} vectorEffect="non-scaling-stroke" />);
+      }
+    });
+    return <g>{sea}{land}{landTop}</g>;
+  }, [hotKey, u]);
+
+  // A mark at the middle of every risky road or lane: crossed swords for brigands, a skull for corsairs.
+  const dangerMarks = useMemo(() => {
+    if (zoomPx < 1.6) return null;
+    return ROUTES.map((r, i) => {
+      const hot = hotKey[i] === '1';
+      if (!hot && r.danger < 0.014) return null;
+      const [x, y] = along(laneOf(r.a, r.b, r.kind), 0.5);
+      const soft = hot ? '' : ' is-soft';
+      return (
+        <g key={`${r.a}-${r.b}-${r.kind}`} transform={`translate(${x} ${y}) scale(${sp * (hot ? 1 : 0.8)})`} pointerEvents="none">
+          <title>{hot ? 'Dangerous: brigands or corsairs about' : 'A risky road'}</title>
+          <circle r={8.5} className={`map-danger-badge${soft}`} />
+          {r.kind === 'sea' ? (
+            <>
+              <path d="M-4 -1.2A4 4 0 1 1 4 -1.2V1.4H-4Z" className={`map-danger-skull${soft}`} />
+              <circle cx={-1.6} cy={-1.4} r={1.1} className="map-danger-badge" stroke="none" />
+              <circle cx={1.6} cy={-1.4} r={1.1} className="map-danger-badge" stroke="none" />
+              <path d="M-2.6 2.6V4.6M0 2.6V4.6M2.6 2.6V4.6" className={`map-danger-mark${soft}`} />
+            </>
+          ) : (
+            <path d="M-4.6 -4.6L4.6 4.6M4.6 -4.6L-4.6 4.6M-5 2.4L-2.4 5M5 2.4L2.4 5" className={`map-danger-mark${soft}`} />
+          )}
+        </g>
+      );
+    });
+  }, [hotKey, sp, zoomPx]);
+
+  // The selected unit's way ahead, along the roads it will take.
+  const pathLine = useMemo(() => {
+    if (!selectedUnit) return null;
+    const pts: Pt[] = [];
+    let at: string | null = selectedUnit.at;
+    if (!selectedUnit.at && selectedUnit.from && selectedUnit.to) {
+      pts.push(...tail(legLane(selectedUnit), legT(selectedUnit, frac)));
+      at = selectedUnit.to;
+    } else if (at) {
+      pts.push(POS[at]);
+    }
+    for (const c of selectedUnit.path) {
+      if (!at) break;
+      pts.push(...laneOf(at, c, hopKind(selectedUnit, at, c)).pts.slice(1));
+      at = c;
+    }
+    return pts.length >= 2 ? linePoints(pts) : null;
+  }, [selectedUnit, frac]);
+
+  // Its trade route, stop to stop, over the cities between.
+  const routeLine = useMemo(() => {
+    const r = selectedUnit?.route;
+    if (!selectedUnit || !r || r.stops.length < 2) return null;
+    const pts: Pt[] = [POS[r.stops[0].city]];
+    const stops = [...r.stops.map(st => st.city), r.stops[0].city];
+    for (let i = 0; i + 1 < stops.length; i++) {
+      const found = findPath(null, selectedUnit.owner, selectedUnit.kind, stops[i], stops[i + 1]);
+      let at = stops[i];
+      for (const c of found?.path ?? [stops[i + 1]]) {
+        pts.push(...laneOf(at, c, hopKind(selectedUnit, at, c)).pts.slice(1));
+        at = c;
+      }
+    }
+    return linePoints(pts);
+  }, [selectedUnit]);
+
+  // Units standing in a city fan out over it, the player's first; the player's draw last, on top.
   const placed = useMemo(() => {
     const byCity: Record<string, Unit[]> = {};
-    for (const u of s.units) if (u.at) (byCity[u.at] ??= []).push(u);
-    const out: { u: Unit; x: number; y: number }[] = [];
-    for (const u of s.units) {
-      if (u.at) continue;
-      const [x, y] = unitPoint(u, frac);
-      out.push({ u, x, y });
+    for (const x of s.units) if (x.at) (byCity[x.at] ??= []).push(x);
+    const out: { u: Unit; x: number; y: number; flip: boolean }[] = [];
+    for (const x of s.units) {
+      if (x.at || !x.from || !x.to) continue;
+      const lane = legLane(x);
+      const t = legT(x, frac);
+      const [px, py] = along(lane, t);
+      const [ax] = along(lane, Math.max(0, t - 0.02));
+      const [bx] = along(lane, Math.min(1, t + 0.02));
+      out.push({ u: x, x: px, y: py, flip: bx < ax });
     }
     for (const [city, list] of Object.entries(byCity)) {
       const [cx, cy] = POS[city] ?? [0, 0];
+      const r = TIERS[Math.min(5, Math.max(1, CITY[city]?.wealth ?? 1))].r;
       const sorted = [...list].sort((a, b) => Number(b.owner === 'player') - Number(a.owner === 'player') || (a.id < b.id ? -1 : 1));
-      sorted.forEach((u, i) => {
-        const ring = 20 + Math.floor(i / 8) * 13;
-        const ang = (i % 8) * (Math.PI / 4) - Math.PI / 2;
-        out.push({ u, x: cx + (Math.cos(ang) * ring) / k, y: cy + (Math.sin(ang) * ring) / k });
+      sorted.forEach((x, i) => {
+        const ring = r + 10 + Math.floor(i / FAN.length) * 14;
+        const ang = FAN[i % FAN.length];
+        out.push({ u: x, x: cx + Math.cos(ang) * ring * q, y: cy + Math.sin(ang) * ring * q, flip: Math.cos(ang) < -0.2 });
       });
     }
-    // The player's units draw last, on top.
-    return out.sort((a, b) => Number(a.u.owner === 'player') - Number(b.u.owner === 'player'));
-  }, [s.units, frac, k]);
+    return out.sort((a, b) => Number(a.u.owner === 'player') - Number(b.u.owner === 'player') || a.y - b.y);
+  }, [s.units, frac, q]);
 
-  const pathLine = useMemo(() => {
-    if (!selectedUnit) return null;
-    const pts: [number, number][] = [];
-    const [x0, y0] = unitPoint(selectedUnit, frac);
-    pts.push([x0, y0]);
-    if (selectedUnit.to) pts.push(POS[selectedUnit.to]);
-    for (const c of selectedUnit.path) pts.push(POS[c]);
-    if (pts.length < 2) return null;
-    return pts.map(p => p.join(',')).join(' ');
-  }, [selectedUnit, frac]);
+  // Names on banners: the most important first, each where it does not cover another.
+  const labels = useMemo(() => {
+    const show = (wealth: number, id: string) =>
+      selection?.id === id || zoomPx >= 2.4 || (zoomPx >= 1.3 && wealth >= 3) || wealth >= 5;
+    const order = [...CITIES].sort((a, b) =>
+      Number(selection?.id === b.id) - Number(selection?.id === a.id) || b.wealth - a.wealth || (a.id < b.id ? -1 : 1));
+    const boxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const out: { id: string; x: number; y: number; dx: number; dy: number; w: number }[] = [];
+    for (const c of order) {
+      if (!show(c.wealth, c.id)) continue;
+      const [x, y] = POS[c.id];
+      const sx = x * zoomPx, sy = y * zoomPx;
+      const name = CITY[c.id].name;
+      const w = Math.round(name.length * 7.4 + 16);
+      const r = TIERS[Math.min(5, Math.max(1, c.wealth))].r * spriteScale;
+      const tries: [number, number][] = [[0, r * 0.6 + 14], [0, -r * 1.1 - 12], [r + w / 2 + 2, 0], [-r - w / 2 - 2, 0]];
+      let placedAt: [number, number] | null = null;
+      for (const [dx, dy] of tries) {
+        const b = { x0: sx + dx - w / 2 - 6, y0: sy + dy - 10, x1: sx + dx + w / 2 + 6, y1: sy + dy + 10 };
+        if (!boxes.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)) {
+          boxes.push(b);
+          placedAt = [dx, dy];
+          break;
+        }
+      }
+      if (!placedAt && selection?.id === c.id) placedAt = tries[0];
+      if (placedAt) out.push({ id: c.id, x, y, dx: placedAt[0], dy: placedAt[1], w });
+    }
+    return out;
+  }, [zoomPx, spriteScale, selection]);
 
-  const routeLine = useMemo(() => {
-    const r = selectedUnit?.route;
-    if (!r || r.stops.length < 2) return null;
-    return [...r.stops, r.stops[0]].map(st => POS[st.city].join(',')).join(' ');
-  }, [selectedUnit]);
+  const cityClick = (id: string) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!isClick()) return;
+    if (targeting) onOrder(id);
+    else onSelect({ kind: 'city', id });
+  };
+  const cityMenu = (id: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (selectedUnit && selectedUnit.owner === 'player') onOrder(id);
+  };
 
-  const showLabel = (wealth: number, id: string) =>
-    k >= 4.5 || (k >= 2.6 && wealth >= 3) || wealth >= 5 || selection?.id === id;
+  const unitEl = ({ u: x, x: px, y: py, flip }: (typeof placed)[number]) => {
+    const mine = x.owner === 'player';
+    const sel = selectedUnit?.id === x.id;
+    const size = mine ? 1.3 : 0.95;
+    return (
+      <g
+        key={x.id}
+        data-unit={x.id}
+        className={mine ? 'map-unit' : 'map-unit map-unit--rival'}
+        transform={`translate(${px} ${py}) scale(${q * size})`}
+        style={{ cursor: 'pointer' }}
+        onClick={e => {
+          e.stopPropagation();
+          if (!isClick()) return;
+          if (targeting && x.at) onOrder(x.at);
+          else onSelect({ kind: 'unit', id: x.id });
+        }}
+      >
+        <title>{`${x.name} (${UNIT[x.kind].name})`}</title>
+        <circle r={14} cy={-6} fill="transparent" />
+        {sel && <ellipse cx={0} cy={1.5} rx={14} ry={6} className="u-sel" pointerEvents="none" />}
+        <ellipse cx={1} cy={1.8} rx={9} ry={2.4} className="m-shadow" />
+        <g transform={flip ? 'scale(-1 1)' : undefined} pointerEvents="none">
+          <UnitArt kind={x.kind} fill={HOUSE_FILL[x.owner]} />
+        </g>
+      </g>
+    );
+  };
 
   return (
-    <div className="hn-map">
+    <div className="hn-map map-root">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
@@ -223,116 +863,80 @@ export default function MapView({
         onClick={() => { if (isClick() && !targeting) onSelect(null); }}
         onContextMenu={e => e.preventDefault()}
       >
+        <defs>
+          <radialGradient id="hnm-plague">
+            <stop offset="0.25" className="map-plague-stop-a" />
+            <stop offset="1" className="map-plague-stop-b" />
+          </radialGradient>
+        </defs>
         <g transform={`translate(${view.tx} ${view.ty}) scale(${k})`}>
-          <image href={`${import.meta.env.BASE_URL}world.svg`} x={0} y={0} width={W} height={H} className="hn-paper" />
-          {ROUTES.map(r => {
-            const a = POS[r.a];
-            const b = POS[r.b];
-            if (!a || !b) return null;
-            const extra = s.routeDanger[routeKey(r.a, r.b)];
-            const hot = (extra && extra.until > s.day ? extra.add : 0) + r.danger > 0.02;
-            return (
-              <line
-                key={`${r.a}-${r.b}-${r.kind}`}
-                x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
-                stroke={hot ? MAP.danger : r.kind === 'sea' ? MAP.sea : MAP.road}
-                strokeWidth={hot ? 2 : 1.3}
-                strokeDasharray={r.kind === 'sea' ? '5 4' : undefined}
-                vectorEffect="non-scaling-stroke"
-                opacity={0.75}
-              />
-            );
-          })}
+          {terrain && <image href={terrain} x={0} y={0} width={W} height={H} className="map-terrain" preserveAspectRatio="none" />}
+          {roads}
           {routeLine && (
-            <polyline points={routeLine} fill="none" stroke={HOUSE_COLOUR.player} strokeWidth={3} strokeDasharray="2 5" vectorEffect="non-scaling-stroke" opacity={0.8} />
+            <>
+              <polyline points={routeLine} className="map-loop-edge" strokeWidth={5 * u} strokeDasharray={`${2 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
+              <polyline points={routeLine} className="map-loop" strokeWidth={3 * u} strokeDasharray={`${2 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
+            </>
           )}
           {pathLine && (
-            <polyline points={pathLine} fill="none" stroke={MAP.select} strokeWidth={3} vectorEffect="non-scaling-stroke" />
+            <>
+              <polyline points={pathLine} className="map-path-edge" strokeWidth={6 * u} vectorEffect="non-scaling-stroke" />
+              <polyline points={pathLine} className="map-path" strokeWidth={3.2 * u} strokeDasharray={`${10 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
+            </>
           )}
+          {dangerMarks}
           {CITIES.map(c => {
             const [x, y] = POS[c.id] ?? [0, 0];
             const open = cityOpen(s, 'player', c.id);
             const mine = playerBuildings[c.id];
-            const r = px(4.5 + c.wealth * 1.1);
+            const tier = TIERS[Math.min(5, Math.max(1, c.wealth))];
             const sel = selection?.kind === 'city' && selection.id === c.id;
             const plague = s.cities[c.id].plagueUntil > s.day;
             return (
               <g
                 key={c.id}
                 data-city={c.id}
-                onClick={e => {
-                  e.stopPropagation();
-                  if (!isClick()) return;
-                  if (targeting) onOrder(c.id);
-                  else onSelect({ kind: 'city', id: c.id });
-                }}
-                onContextMenu={e => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (selectedUnit && selectedUnit.owner === 'player') onOrder(c.id);
-                }}
+                className={open ? 'map-city' : 'map-city map-city--closed'}
+                transform={`translate(${x} ${y}) scale(${q})`}
+                onClick={cityClick(c.id)}
+                onContextMenu={cityMenu(c.id)}
                 style={{ cursor: 'pointer' }}
               >
-                <circle cx={x} cy={y} r={px(20)} fill="transparent" />
-                {sel && <circle cx={x} cy={y} r={r + px(5)} fill="none" stroke={MAP.select} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />}
-                {plague && <circle cx={x} cy={y} r={r + px(3)} fill="none" stroke={MAP.plague} strokeWidth={2} strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />}
-                {mine?.agency && (
-                  <rect x={x - r - px(2.5)} y={y - r - px(2.5)} width={(r + px(2.5)) * 2} height={(r + px(2.5)) * 2}
-                    fill="none" stroke={HOUSE_COLOUR.player} strokeWidth={mine.bank ? 3 : 2} vectorEffect="non-scaling-stroke" />
-                )}
-                <circle cx={x} cy={y} r={r} fill={open ? MAP.city : MAP.closed} stroke={MAP.cityRing} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
-                {showLabel(c.wealth, c.id) && (
-                  <text
-                    x={x + r + px(5)} y={y + px(6)}
-                    fontSize={px(17)}
-                    fill={open ? MAP.label : MAP.closed}
-                    className="hn-map-label"
-                    strokeWidth={px(4)}
-                    fontStyle={open ? undefined : 'italic'}
-                  >
-                    {CITY[c.id].name}
-                  </text>
-                )}
+                <title>{`${CITY[c.id].name}${open ? '' : ' (not yet open to your house)'}`}</title>
+                <circle r={tier.r + 6} fill="transparent" />
+                {plague && <circle r={tier.r + 14} className="map-plague-haze" pointerEvents="none" />}
+                {sel && <ellipse cx={0} cy={3} rx={tier.r + 7} ry={(tier.r + 7) * 0.58} className="map-select-ring" pointerEvents="none" />}
+                <CitySprite id={c.id} wealth={c.wealth} />
+                {plague && <circle r={tier.r + 9} className="map-plague-ring" pointerEvents="none" />}
+                {mine && <Banners r={tier.r} agency={mine.agency} bank={mine.bank} workshop={mine.workshop} />}
               </g>
             );
           })}
-          {placed.map(({ u, x, y }) => {
-            const mine = u.owner === 'player';
-            const sel = selectedUnit?.id === u.id;
-            const size = px(mine ? 9 : 6.5);
-            const fill = HOUSE_COLOUR[u.owner];
-            const stroke = sel ? MAP.select : mine ? UI.ground : 'none';
-            const sw = sel ? 3 : 1.2;
-            const shape =
-              u.kind === 'mule' ? <rect x={x - size} y={y - size} width={size * 2} height={size * 2} /> :
-              u.kind === 'cog' ? <circle cx={x} cy={y} r={size * 1.1} /> :
-              u.kind === 'galley' ? <polygon points={`${x},${y - size * 1.4} ${x + size * 1.2},${y} ${x},${y + size * 1.4} ${x - size * 1.2},${y}`} /> :
-              u.kind === 'company' ? <polygon points={`${x - size * 1.2},${y - size} ${x + size * 1.2},${y - size} ${x + size * 1.2},${y} ${x},${y + size * 1.4} ${x - size * 1.2},${y}`} /> :
-              <circle cx={x} cy={y} r={size * 0.75} />;
+          {placed.filter(p => p.u.owner !== 'player').map(unitEl)}
+          {labels.map(l => {
+            const open = cityOpen(s, 'player', l.id);
+            const sel = selection?.kind === 'city' && selection.id === l.id;
+            const hw = l.w / 2;
             return (
               <g
-                key={u.id}
-                data-unit={u.id}
-                fill={fill}
-                stroke={stroke}
-                strokeWidth={sw}
-                opacity={mine ? 1 : 0.8}
-                style={{ cursor: 'pointer' }}
-                onClick={e => {
-                  e.stopPropagation();
-                  if (!isClick()) return;
-                  if (targeting && u.at) onOrder(u.at);
-                  else onSelect({ kind: 'unit', id: u.id });
-                }}
+                key={l.id}
+                className={`map-label${open ? '' : ' is-closed'}${sel ? ' is-selected' : ''}`}
+                transform={`translate(${l.x} ${l.y}) scale(${sp}) translate(${l.dx} ${l.dy})`}
+                onClick={cityClick(l.id)}
+                onContextMenu={cityMenu(l.id)}
               >
-                <circle cx={x} cy={y} r={px(mine ? 15 : 10)} fill="transparent" stroke="none" />
-                <g vectorEffect="non-scaling-stroke">{shape}</g>
+                <path d={`M${-hw + 3} -6.5H${-hw - 9}L${-hw - 5} -1L${-hw - 9} 4.5H${-hw + 3}Z`} className="map-ribbon-tail" />
+                <path d={`M${hw - 3} -6.5H${hw + 9}L${hw + 5} -1L${hw + 9} 4.5H${hw - 3}Z`} className="map-ribbon-tail" />
+                <rect x={-hw + 1.5} y={-7} width={l.w} height={19} rx={2} className="map-ribbon-shadow" />
+                <rect x={-hw} y={-9} width={l.w} height={19} rx={2} className="map-ribbon" />
+                <text x={0} y={4.6} textAnchor="middle">{CITY[l.id].name}</text>
               </g>
             );
           })}
+          {placed.filter(p => p.u.owner === 'player').map(unitEl)}
         </g>
       </svg>
-      <div className="hn-zoom">
+      <div className="map-zoom">
         <button type="button" className="kit-btn kit-btn--small nr-btn" aria-label="Zoom in" onClick={() => setView(v => {
           const r = 1.4;
           return clampView({ k: v.k * r, tx: W / 2 - (W / 2 - v.tx) * r, ty: H / 2 - (H / 2 - v.ty) * r });
@@ -345,8 +949,4 @@ export default function MapView({
       </div>
     </div>
   );
-}
-
-export function cityPoint(id: string): [number, number] {
-  return POS[id] ?? [0, 0];
 }
