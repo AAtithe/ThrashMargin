@@ -29,6 +29,15 @@ const DASH: Record<HouseId, string | undefined> = {
   player: undefined, stpol: '7 3', doria: '2 3', vatachino: '9 3 2 3', medici: undefined,
 };
 
+/** A house's line as the chart draws it (colour, weight and dash), for a legend or a key beside a name. */
+export function LineSample({ id, width = 22 }: { id: HouseId; width?: number }) {
+  return (
+    <svg className="hn-line-sample" width={width} height="10" aria-hidden>
+      <path d={`M1 5h${width - 2}`} stroke={CHART_COLOUR[id]} strokeWidth={id === 'player' ? 3 : 2} strokeDasharray={DASH[id]} strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export interface WorthPoint { day: number; worth: Record<HouseId, number> }
 
 /** The series as chart points, with today's figures added if the last month is behind. */
@@ -76,7 +85,13 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T>, number] {
   return [ref, w];
 }
 
-export function WorthChart({ points, names, height = 210 }: { points: WorthPoint[]; names: Record<HouseId, string>; height?: number }) {
+export function WorthChart({ points, names, height = 210, legend = true }: {
+  points: WorthPoint[];
+  names: Record<HouseId, string>;
+  height?: number;
+  /** Off where a table beside the chart already keys its lines (the final chronicle's houses). */
+  legend?: boolean;
+}) {
   const [box, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const pad = { l: 52, r: 30, t: 10, b: 24 };
@@ -129,15 +144,17 @@ export function WorthChart({ points, names, height = 210 }: { points: WorthPoint
 
   return (
     <figure className="hn-chart">
-      <ul className="hn-chart-legend" aria-label="Houses">
-        {IDS.map(id => (
-          <li key={id}>
-            <svg width="22" height="10" aria-hidden><path d="M1 5h20" stroke={CHART_COLOUR[id]} strokeWidth={id === 'player' ? 3 : 2} strokeDasharray={DASH[id]} strokeLinecap="round" /></svg>
-            <span>{id === 'player' ? `${names.player} (you)` : names[id]}</span>
-            <span className="hn-chart-legend-v">{d(last.worth[id])}</span>
-          </li>
-        ))}
-      </ul>
+      {legend && (
+        <ul className="hn-chart-legend" aria-label="Houses">
+          {IDS.map(id => (
+            <li key={id}>
+              <LineSample id={id} />
+              <span>{id === 'player' ? `${names.player} (you)` : names[id]}</span>
+              <span className="hn-chart-legend-v">{d(last.worth[id])}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div
         ref={box}
         className="hn-chart-box"
@@ -186,11 +203,12 @@ export function WorthChart({ points, names, height = 210 }: { points: WorthPoint
           )}
         </svg>
         {hp && (
-          <div className="hn-chart-tip" style={hx > width / 2 ? { right: width - hx + 10 } : { left: hx + 10 }}>
+          // In the half of the plot away from the month read, clear of the axis's figures and the crosshair.
+          <div className="hn-chart-tip" style={hx > pad.l + iw / 2 ? { left: pad.l + 6 } : { right: pad.r + 6 }}>
             <div className="hn-chart-tip-date">{formatDate(hp.day)}</div>
             {[...IDS].sort((a, b) => hp.worth[b] - hp.worth[a]).map(id => (
               <div key={id} className="hn-chart-tip-row">
-                <svg width="14" height="8" aria-hidden><path d="M1 4h12" stroke={CHART_COLOUR[id]} strokeWidth={id === 'player' ? 3 : 2} strokeDasharray={DASH[id] ? '3 2' : undefined} /></svg>
+                <LineSample id={id} />
                 <span>{id === 'player' ? 'You' : names[id]}</span>
                 <span className="num">{d(hp.worth[id])}</span>
               </div>

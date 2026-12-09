@@ -4,7 +4,7 @@ import { isCurrentShape, migrateState } from '../sim/state';
 import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { Difficulty, GameAction, GameState } from '../sim/types';
-import type { SaveMeta } from './useGameLocal';
+import type { CopyResult, SaveMeta } from './useGameLocal';
 import { copied, renamed } from './rename';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
 
@@ -159,17 +159,17 @@ export function useGameCloud() {
    * house (a fresh row under the account's limits), then PUT writes the open game's state over it at
    * version 0, under the new id and name. The open game, its saver and its version are untouched.
    */
-  const copyGame = useCallback(async (name: string): Promise<string | null> => {
+  const copyGame = useCallback(async (name: string): Promise<CopyResult> => {
     const cur = latest.current;
-    if (!cur) return null;
+    if (!cur) return { error: 'There is no house open to copy.' };
     try {
       const res = await fetch(ENDPOINT, {
         method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, difficulty: cur.difficulty, variety: cur.options.variety }),
       });
-      if (res.status === 401) { setError(SESSION_EXPIRED); return null; }
+      if (res.status === 401) return { error: SESSION_EXPIRED };
       const data = await readJson(res);
-      if (!data) { setError(serverFailure('saving a copy', res)); return null; }
-      if (!res.ok) { setError(data.message ?? 'Could not save a copy'); return null; }
+      if (!data) return { error: serverFailure('saving a copy', res) };
+      if (!res.ok) return { error: data.message ?? 'The server would not make the copy.' };
       const newId = data.gameId as string;
       const copy = copied(cur, newId, name);
       const put = await fetch(`${ENDPOINT}?id=${encodeURIComponent(newId)}`, {
@@ -179,14 +179,14 @@ export function useGameCloud() {
         const why = await readJson(put);
         // The new row holds a fresh 1460 game, not a copy: take it away rather than leave a wrong save.
         await fetch(`${ENDPOINT}?id=${encodeURIComponent(newId)}`, { method: 'DELETE', headers: authHeaders() }).catch(() => undefined);
-        setError(put.status === 401 ? SESSION_EXPIRED : why?.message ?? 'Could not save a copy');
-        return null;
+        if (put.status === 401) return { error: SESSION_EXPIRED };
+        if (put.status === 413) return { error: SAVE_MESSAGES.full };
+        return { error: why?.message ?? 'The server would not take the copy.' };
       }
       await fetchSaves();
-      return newId;
+      return { id: newId };
     } catch {
-      setError('Network error: could not save a copy');
-      return null;
+      return { error: 'Could not reach the server, so no copy was made. Try again in a moment.' };
     }
   }, [fetchSaves]);
 

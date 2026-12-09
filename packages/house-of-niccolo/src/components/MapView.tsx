@@ -5,6 +5,12 @@
  * one of your units selected, right-click a city, long-press it on a touch screen, or use "Send to"
  * and click one, to order it there.
  *
+ * Two stacked svgs, the same size, viewBox and view transform. Underneath, `MapArt`: the terrain,
+ * roads and lanes, danger marks, the selected unit's trade route and the towns' houses, none of which
+ * moves while the clock runs, so the browser paints it once per pan or zoom (it sits on a layer of its
+ * own) rather than on every frame. Over it, the live map, which takes every click: units, names,
+ * banners, rings and each town's hit area. Anything animated is on the live map, never on the art.
+ *
  * Three spaces are in play. Sheet units are the 1600 x 1271 map. The view transform (pan `tx`, `ty`,
  * zoom `k`) is applied inside the svg, whose viewBox is fitted to the element by `slice`, a further
  * scale `s0`. Settlements and units are drawn in sprite units, which are screen pixels at the default
@@ -63,6 +69,8 @@ const DRAG_MOUSE = 5;
 const DRAG_TOUCH = 8;
 /** A press held this long on a city, without moving past DRAG_TOUCH, sends the selected unit there. */
 const LONG_PRESS_MS = 500;
+/** After a long press fires, clicks are ignored this long: the finger's release is not a tap. */
+const LONG_PRESS_SWALLOW_MS = 400;
 
 // ---------------------------------------------------------------------------------------------
 // Lanes: the drawn path of every route, which units follow too
@@ -468,7 +476,8 @@ function mule(x: number, fill: string, key: string) {
   );
 }
 
-function UnitArt({ kind, fill }: { kind: Unit['kind']; fill: string }) {
+/** A unit's picture; memoised, since it changes only with its kind and house. */
+const UnitArt = memo(function UnitArt({ kind, fill }: { kind: Unit['kind']; fill: string }) {
   switch (kind) {
     case 'mule':
       return <g>{mule(-5.5, fill, 'm1')}{mule(5.5, fill, 'm2')}</g>;
@@ -515,7 +524,7 @@ function UnitArt({ kind, fill }: { kind: Unit['kind']; fill: string }) {
         </g>
       );
   }
-}
+});
 
 /**
  * Where units standing in a city wait: trains and companies on dry land, ships on the water, away
@@ -576,6 +585,56 @@ function standOff(cityR: number, ang: number, size: number, start: number): numb
 }
 
 // ---------------------------------------------------------------------------------------------
+// The art under the live map: painted once per pan or zoom, not per frame
+// ---------------------------------------------------------------------------------------------
+
+const MapArt = memo(function MapArt({ transform, q, terrain, roads, routeLine, dangerMarks, openKey, plagueKey, selCity }: {
+  transform: string;
+  q: number;
+  terrain: string | null;
+  roads: ReactElement;
+  routeLine: string | null;
+  dangerMarks: ReactElement | (ReactElement | null)[] | null;
+  /** Per city in CITIES order, '1' where it is open to the player / has plague now. */
+  openKey: string;
+  plagueKey: string;
+  selCity: string | null;
+}) {
+  return (
+    <svg className="hn-map-art" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" aria-hidden focusable="false">
+      <defs>
+        <radialGradient id="hnm-plague">
+          <stop offset="0.25" className="map-plague-stop-a" />
+          <stop offset="1" className="map-plague-stop-b" />
+        </radialGradient>
+      </defs>
+      <g transform={transform}>
+        {terrain && <image href={terrain} x={0} y={0} width={W} height={H} className="map-terrain" preserveAspectRatio="none" />}
+        {roads}
+        {routeLine && (
+          <>
+            <polyline points={routeLine} className="map-loop-edge" strokeWidth={8} vectorEffect="non-scaling-stroke" />
+            <polyline points={routeLine} className="map-loop" strokeWidth={3} strokeDasharray="2 6" vectorEffect="non-scaling-stroke" />
+          </>
+        )}
+        {dangerMarks}
+        {CITIES.map((c, i) => {
+          const [x, y] = POS[c.id] ?? [0, 0];
+          const tier = TIERS[Math.min(5, Math.max(1, c.wealth))];
+          return (
+            <g key={c.id} className={openKey[i] === '1' ? 'map-city' : 'map-city map-city--closed'} transform={`translate(${x} ${y}) scale(${q})`}>
+              {plagueKey[i] === '1' && <circle r={tier.r + 14} className="map-plague-haze" />}
+              {selCity === c.id && <ellipse cx={0} cy={3} rx={tier.r + 7} ry={(tier.r + 7) * 0.58} className="map-select-ring" />}
+              <CitySprite id={c.id} wealth={c.wealth} />
+            </g>
+          );
+        })}
+      </g>
+    </svg>
+  );
+});
+
+// ---------------------------------------------------------------------------------------------
 // The component
 // ---------------------------------------------------------------------------------------------
 
@@ -622,6 +681,11 @@ export default function MapView({
   } | null>(null);
   /** A long press waiting to fire on a city. */
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; id: number } | null>(null);
+  /**
+   * Until when clicks are swallowed: the release after a long press raises a click on the city
+   * (sometimes after the gesture has been forgotten), which would select it as well as order to it.
+   */
+  const swallowUntil = useRef(0);
   /** The city a long press just ordered a unit to, for a moment's ring. */
   const [pressCue, setPressCue] = useState<{ city: string; n: number } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -732,6 +796,7 @@ export default function MapView({
           press.current = null;
           if (selectedRef.current?.owner !== 'player') return;
           if (drag.current) drag.current.moved = true;
+          swallowUntil.current = performance.now() + LONG_PRESS_SWALLOW_MS;
           onOrderRef.current(city);
           setPressCue(c => ({ city, n: (c?.n ?? 0) + 1 }));
           navigator.vibrate?.(12);
@@ -798,8 +863,8 @@ export default function MapView({
     }
   };
 
-  /** A click that ended a drag is not a click. */
-  const isClick = () => !drag.current?.moved;
+  /** A click that ended a drag, or the release of a long press, is not a click. */
+  const isClick = () => !drag.current?.moved && performance.now() >= swallowUntil.current;
 
   const k = view.k;
   const s0 = Math.max(box.w / W, box.h / H);
@@ -913,10 +978,14 @@ export default function MapView({
     return linePoints(pts);
   }, [selectedUnit]);
 
-  // Units standing in a city wait round it on land (ships on the water), the player's first.
-  const standing = useMemo(() => {
+  // Units standing in a city wait round it on land (ships on the water), the player's first. Laid out
+  // again only when who stands where changes, not on every tick (the names' placement follows it).
+  const unitsRef = useRef(s.units);
+  unitsRef.current = s.units;
+  const standKey = s.units.filter(x => x.at).map(x => `${x.id}@${x.at}`).join('|');
+  const standingSlots = useMemo(() => {
     const byCity: Record<string, Unit[]> = {};
-    for (const x of s.units) if (x.at) (byCity[x.at] ??= []).push(x);
+    for (const x of unitsRef.current) if (x.at) (byCity[x.at] ??= []).push(x);
     const out: { u: Unit; x: number; y: number; flip: boolean; inCity: true }[] = [];
     for (const [city, list] of Object.entries(byCity)) {
       const [cx, cy] = POS[city] ?? [0, 0];
@@ -935,7 +1004,13 @@ export default function MapView({
       }
     }
     return out;
-  }, [s.units, q]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [standKey, q]);
+  // The same places, with each unit as it is now (its name and hold may have changed).
+  const standing = useMemo(() => {
+    const now = new Map(s.units.map(x => [x.id, x]));
+    return standingSlots.map(p => ({ ...p, u: now.get(p.u.id) ?? p.u }));
+  }, [standingSlots, s.units]);
 
   // Units on the road follow their lane; the player's draw last, on top.
   const placed = useMemo(() => {
@@ -987,7 +1062,7 @@ export default function MapView({
       const r = TIERS[Math.min(5, Math.max(1, c.wealth))].r * spriteScale;
       return { id: c.id, b: { x0: x * zoomPx - r * 0.85, x1: x * zoomPx + r * 0.85, y0: y * zoomPx - r * 0.9, y1: y * zoomPx + r * 0.55 } };
     });
-    const units: Box[] = standing.map(p => {
+    const units: Box[] = standingSlots.map(p => {
       const sz = (p.u.owner === 'player' ? 1.3 : 0.95) * spriteScale;
       return { x0: p.x * zoomPx - 12 * sz, x1: p.x * zoomPx + 12 * sz, y0: p.y * zoomPx - 22 * sz, y1: p.y * zoomPx + 3 * sz };
     });
@@ -1036,7 +1111,7 @@ export default function MapView({
       out.push({ id: c.id, x, y, dx: at[0], dy: at[1], w });
     }
     return out;
-  }, [zoomPx, spriteScale, selection, narrow, labScale, box, s0, view.tx, view.ty, standing]);
+  }, [zoomPx, spriteScale, selection, narrow, labScale, box, s0, view.tx, view.ty, standingSlots]);
 
   const cityClick = (id: string) => (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1083,13 +1158,21 @@ export default function MapView({
     );
   };
 
+  const transform = `translate(${view.tx} ${view.ty}) scale(${k})`;
+  const selCity = selection?.kind === 'city' ? selection.id : null;
+  // What the art needs of the game, as strings, so a clock tick that changes none of it changes nothing.
+  const openKey = CITIES.map(c => (cityOpen(s, 'player', c.id) ? '1' : '0')).join('');
+  const plagueKey = CITIES.map(c => (s.cities[c.id].plagueUntil > s.day ? '1' : '0')).join('');
+
   return (
     <div className="hn-map map-root">
+      <MapArt transform={transform} q={q} terrain={terrain} roads={roads} routeLine={routeLine} dangerMarks={dangerMarks}
+        openKey={openKey} plagueKey={plagueKey} selCity={selCity} />
       <svg
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="xMidYMid slice"
-        className={dragging ? 'hn-dragging' : targeting ? 'hn-targeting' : undefined}
+        className={`hn-map-live${dragging ? ' hn-dragging' : targeting ? ' hn-targeting' : ''}`}
         role="application"
         aria-label="Map of the known world, 1460. Drag to pan, scroll or pinch to zoom. With a unit selected, right-click or long-press a city to send it there."
         onPointerDown={onPointerDown}
@@ -1099,42 +1182,26 @@ export default function MapView({
         onClick={() => { if (isClick() && !targeting) onSelect(null); }}
         onContextMenu={e => e.preventDefault()}
       >
-        <defs>
-          <radialGradient id="hnm-plague">
-            <stop offset="0.25" className="map-plague-stop-a" />
-            <stop offset="1" className="map-plague-stop-b" />
-          </radialGradient>
-        </defs>
-        <g transform={`translate(${view.tx} ${view.ty}) scale(${k})`}>
-          {terrain && <image href={terrain} x={0} y={0} width={W} height={H} className="map-terrain" preserveAspectRatio="none" />}
-          {roads}
-          {routeLine && (
-            <>
-              <polyline points={routeLine} className="map-loop-edge" strokeWidth={8 * u} vectorEffect="non-scaling-stroke" />
-              <polyline points={routeLine} className="map-loop" strokeWidth={3 * u} strokeDasharray={`${2 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
-            </>
-          )}
+        <g transform={transform}>
           {pathLine && (
             <>
               <polyline points={pathLine} className="map-path-edge" strokeWidth={8 * u} vectorEffect="non-scaling-stroke" />
               <polyline points={pathLine} className="map-path" strokeWidth={3.2 * u} strokeDasharray={`${10 * u} ${6 * u}`} vectorEffect="non-scaling-stroke" />
             </>
           )}
-          {dangerMarks}
           {placed.filter(p => p.under && p.u.id !== selectedUnit?.id).map(unitEl)}
-          {CITIES.map(c => {
+          {CITIES.map((c, i) => {
             const [x, y] = POS[c.id] ?? [0, 0];
-            const open = cityOpen(s, 'player', c.id);
             const mine = playerBuildings[c.id];
             const tier = TIERS[Math.min(5, Math.max(1, c.wealth))];
-            const sel = selection?.kind === 'city' && selection.id === c.id;
-            const plague = s.cities[c.id].plagueUntil > s.day;
+            const plague = plagueKey[i] === '1';
+            const open = openKey[i] === '1';
             return (
               <g
                 key={c.id}
                 id={`hn-city-${c.id}`}
                 data-city={c.id}
-                className={open ? 'map-city' : 'map-city map-city--closed'}
+                className="map-city"
                 transform={`translate(${x} ${y}) scale(${q})`}
                 onClick={cityClick(c.id)}
                 onContextMenu={cityMenu(c.id)}
@@ -1142,12 +1209,9 @@ export default function MapView({
               >
                 <title>{`${CITY[c.id].name}${open ? '' : ' (not yet open to your house)'}`}</title>
                 <circle r={tier.r + CITY_HIT_PAD} fill="transparent" />
-                {plague && <circle r={tier.r + 14} className="map-plague-haze" pointerEvents="none" />}
-                {sel && <ellipse cx={0} cy={3} rx={tier.r + 7} ry={(tier.r + 7) * 0.58} className="map-select-ring" pointerEvents="none" />}
                 {pressCue?.city === c.id && (
                   <ellipse key={pressCue.n} data-press-cue="" cx={0} cy={3} rx={tier.r + 7} ry={(tier.r + 7) * 0.58} className="map-press-cue" pointerEvents="none" />
                 )}
-                <CitySprite id={c.id} wealth={c.wealth} />
                 {plague && <circle r={tier.r + 9} className="map-plague-ring" pointerEvents="none" />}
                 {mine && <Banners r={tier.r} agency={mine.agency} bank={mine.bank} workshop={mine.workshop} />}
               </g>

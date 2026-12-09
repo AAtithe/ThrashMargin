@@ -225,7 +225,7 @@
   stroke: var(--map-path);
   stroke-linecap: round;
   stroke-linejoin: round;
-  animation: map-march 1.2s linear infinite;
+  animation: map-march 1.2s steps(6) infinite;
 }
 .map-loop {
   fill: none;
@@ -318,7 +318,7 @@
   stroke: var(--map-plague);
   stroke-width: 1.6px;
   stroke-dasharray: 3px 3px;
-  animation: map-spin 14s linear infinite;
+  animation: map-spin 14s steps(70) infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -334,7 +334,7 @@
   stroke-linejoin: round;
   transform-box: fill-box;
   transform-origin: left center;
-  animation: map-wave 2.6s ease-in-out infinite;
+  animation: map-wave 2.6s steps(6) infinite;
 }
 .map-flag-coin { fill: var(--map-coin); stroke: var(--map-ink); stroke-width: 0.5px; }
 .map-flag-mark { fill: none; stroke: var(--map-flag-mark); stroke-width: 1.1px; stroke-linecap: round; }
@@ -372,9 +372,9 @@
   stroke-width: 2px;
   transform-box: fill-box;
   transform-origin: center;
-  animation: map-pulse 1.6s ease-in-out infinite;
+  animation: map-pulse 1.6s steps(4) infinite;
 }
-.u-ship { animation: map-bob 3.2s ease-in-out infinite; }
+.u-ship { animation: map-bob 3.2s steps(8) infinite; }
 .map-unit--rival { opacity: 0.92; }
 
 /* Zoom buttons. */
@@ -398,7 +398,10 @@
   }
 }
 
-/* A little life, which stops for anyone who asked for stillness. */
+/* A little life, which stops for anyone who asked for stillness. The endless ones move in steps of
+   about a fifth of a second (steps() applies between each pair of keyframes), not every frame: each
+   step repaints the whole live map layer, and with a late game's ships and banners smooth motion
+   cost a slow phone most of its frames (MapView.tsx; measured with the clock at Very fast). */
 @keyframes map-march { to { stroke-dashoffset: -32; } }
 @keyframes map-wave {
   0%, 100% { transform: skewY(0deg) scaleX(1); }

@@ -624,7 +624,10 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
   const [amount, setAmount] = useState(1000);
   const units = s.units.filter(u => u.owner === 'player');
   const blds = s.buildings.filter(b => b.owner === 'player').sort((a, b) => CITY[a.city].name.localeCompare(CITY[b.city].name));
-  const [year, setYear] = useState<'current' | 'last'>('current');
+  const [pick, setYear] = useState<'current' | 'last'>('current');
+  // In the first year there is no last year to show.
+  const hasLast = h.books.year > yearOf(0);
+  const year = hasLast ? pick : 'current';
   const rows = Object.entries(h.books[year]).sort((a, b) => b[1] - a[1]);
   const total = rows.reduce((n, [, v]) => n + v, 0);
   const borrow: GameAction = { type: 'BORROW', amount };
@@ -677,10 +680,12 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
         title="Books"
         icon="chapter"
         right={
-          <span className="hn-row">
-            <Btn tone={year === 'current' ? 'primary' : 'quiet'} onClick={() => setYear('current')}>{h.books.year}</Btn>
-            <Btn tone={year === 'last' ? 'primary' : 'quiet'} onClick={() => setYear('last')}>{h.books.year - 1}</Btn>
-          </span>
+          hasLast ? (
+            <span className="hn-row">
+              <Btn tone={year === 'current' ? 'primary' : 'quiet'} onClick={() => setYear('current')}>{h.books.year}</Btn>
+              <Btn tone={year === 'last' ? 'primary' : 'quiet'} onClick={() => setYear('last')}>{h.books.year - 1}</Btn>
+            </span>
+          ) : <span className="hn-soft" style={{ margin: 0 }}>{h.books.year}</span>
         }
       >
         {rows.length === 0 && <Empty>Nothing entered.</Empty>}
@@ -831,10 +836,10 @@ export function RivalsPanel({ s }: { s: GameState }) {
             <div className="hn-rival" style={{ borderLeftColor: HOUSE_COLOUR[def.id] }}>
               <p style={{ ...SOFT, marginTop: 0 }}>{def.blurb}</p>
               <Stat label="Net worth" icon="worth" value={d(worth)} tone={worth > me ? 'warn' : undefined} />
-              <Stat label="Temper" icon="rivals" value={def.temper === 'hostile' ? 'Hostile' : def.temper === 'rival' ? 'Rival' : 'Friendly'} tone={def.temper === 'hostile' ? 'bad' : undefined} />
+              <Stat label="Towards you" icon="rivals" value={def.temper === 'hostile' ? 'Hostile' : def.temper === 'rival' ? 'Rival' : 'Friendly'} tone={def.temper === 'hostile' ? 'bad' : undefined} />
               {tempers[def.id] && (
                 <>
-                  <Stat label="Temperament" icon="standing" value={tempers[def.id]!.name} />
+                  <Stat label="Its style" icon="standing" value={tempers[def.id]!.name} />
                   <p style={{ ...SOFT, margin: '0.1rem 0 0.35rem' }}>{tempers[def.id]!.blurb}</p>
                 </>
               )}

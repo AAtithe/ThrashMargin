@@ -4,7 +4,7 @@
  * (`finalReport`) when the game is over.
  */
 import { useEffect, useRef, useState } from 'react';
-import { CHAPTERS, CITY, END_YEAR, HOUSE_COLOUR, formatDate, shortDate } from '../sim/content';
+import { CHAPTERS, CITY, END_YEAR, formatDate, shortDate } from '../sim/content';
 import { ledgerView } from '../sim/ledger';
 import type { FinalReport, SinceSummary } from '../sim/summary';
 import type { Chronicle, GameState, HouseId } from '../sim/types';
@@ -13,28 +13,42 @@ import { HOUSE_INK, UI } from '../theme';
 import { Icon } from './icons';
 import { NEWS_GROUPS, newsGroupOf } from './NewsPanel';
 import { Bar, Empty, SOFT, Stat, d, num } from './ui';
-import { WorthChart, worthPoints } from './WorthChart';
+import { LineSample, WorthChart, worthPoints } from './WorthChart';
 import { NAME_MAX } from '../hooks/rename';
+import type { CopyResult } from '../hooks/useGameLocal';
 import { Button } from '../lib/Kit';
 
-/** A charter on a scroll: wooden rollers top and bottom, a title, the text, and a sealed footer. */
+/**
+ * A charter on a scroll: wooden rollers top and bottom, a title, the text, and a sealed footer that
+ * stays in view while the text scrolls.
+ */
 export function Scroll({ title, kicker, children, foot, wide, onEscape }: {
   title: string;
   kicker?: string;
   children: React.ReactNode;
   foot: React.ReactNode;
   wide?: boolean;
-  /** Escape closes the card, where closing it is harmless. */
+  /**
+   * Escape closes the card, where closing it is harmless. Heard on the window, not the dialog, so it
+   * still works when the focus has fallen to the page (a button that disabled itself under it).
+   */
   onEscape?: () => void;
 }) {
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+  const has = !!onEscape;
+  useEffect(() => {
+    if (!has) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      escape.current?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [has]);
   return (
-    <div className="hn-modal-back" role="dialog" aria-modal="true" aria-label={title}
-      onKeyDown={e => {
-        if (e.key === 'Escape' && onEscape) {
-          e.preventDefault();
-          onEscape();
-        }
-      }}>
+    <div className="hn-modal-back" role="dialog" aria-modal="true" aria-label={title}>
       <div className={`hn-scroll${wide ? ' hn-scroll--wide' : ''}`}>
         <div className="hn-modal hn-parchment">
           {kicker && <p className="hn-kicker" style={{ textAlign: 'center' }}>{kicker}</p>}
@@ -165,7 +179,7 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
   s: GameState;
   sum: SinceSummary;
   onResume: () => void;
-  onCopy: (name: string) => Promise<string | null>;
+  onCopy: (name: string) => Promise<CopyResult>;
   onRename: (name: string) => void;
   onFinal: (() => void) | null;
   onLeave: () => void;
@@ -174,25 +188,33 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
-  const [copyName, setCopyName] = useState(`${s.name}, ${shortDate(s.day)}`.slice(0, NAME_MAX));
-  const [newName, setNewName] = useState(s.name);
+  const house = s.houses.player.name;
+  const [copyName, setCopyName] = useState(`${house}, ${shortDate(s.day)}`.slice(0, NAME_MAX));
+  // A copy keeps its house's name and takes a save name of its own: the field offers the house's.
+  const [newName, setNewName] = useState(house);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState<{ text: string; bad?: boolean }>({ text: '' });
+  /** The note takes the focus when the button pressed disables itself, so Escape and Tab carry on from here. */
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  const toNote = () => window.setTimeout(() => noteRef.current?.focus({ preventScroll: true }), 0);
+  const n = newName.trim();
+  const renameOk = !!n && (n !== house || n !== s.name);
   return (
     <Scroll title={s.status === 'ended' ? 'The ledger is closed' : 'The house at rest'} kicker="Paused" onEscape={onResume}
       foot={<button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onResume}>{s.status === 'ended' ? 'Close' : 'Resume'}</button>}>
-      <h3 style={{ marginTop: 0 }}>This sitting</h3>
-      <SummaryView sum={sum} short />
-
-      <h3>The house's books</h3>
+      <h3 style={{ marginTop: 0 }}>The house's books</h3>
       <form className="hn-menu-form" onSubmit={async e => {
         e.preventDefault();
-        if (busy || !copyName.trim()) return;
+        const name = copyName.trim();
+        if (busy || !name) return;
         setBusy(true);
-        setNote('');
-        const id = await onCopy(copyName.trim());
+        setNote({ text: `Saving a copy as "${name}"…` });
+        toNote();
+        const r = await onCopy(name);
         setBusy(false);
-        setNote(id ? `Saved a copy as "${copyName.trim()}". It is in your houses in the lobby; this game carries on here.` : 'The copy could not be saved.');
+        setNote('id' in r
+          ? { text: `Saved a copy as "${name}". It is in your houses in the lobby; this game carries on here.` }
+          : { text: `The copy could not be saved. ${r.error}`, bad: true });
       }}>
         <label htmlFor="hn-copy-name">Save a copy as</label>
         <div className="hn-row hn-btnrow">
@@ -202,18 +224,19 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
       </form>
       <form className="hn-menu-form" onSubmit={e => {
         e.preventDefault();
-        const n = newName.trim();
-        if (!n || n === s.name) return;
+        if (!renameOk) return;
         onRename(n);
-        setNote(`The house is now ${n.slice(0, NAME_MAX)}.`);
+        setNote({ text: `The house is now ${n.slice(0, NAME_MAX)}${s.name !== house ? ', and so is this save' : ''}.` });
+        toNote();
       }}>
         <label htmlFor="hn-new-name">Rename the house</label>
         <div className="hn-row hn-btnrow">
           <input id="hn-new-name" className="kit-input nr-field" value={newName} maxLength={NAME_MAX} onChange={e => setNewName(e.target.value)} autoComplete="off" />
-          <button type="submit" className="kit-btn kit-btn--small nr-btn" disabled={!newName.trim() || newName.trim() === s.name}>Rename</button>
+          <button type="submit" className="kit-btn kit-btn--small nr-btn" disabled={!renameOk}>Rename</button>
         </div>
+        {s.name !== house && <p className="hn-soft" style={{ margin: '0.25rem 0 0' }}>This save is called {s.name}; renaming names the save as well.</p>}
       </form>
-      <p className="hn-soft" role="status" style={{ minHeight: '1.3em' }}>{note}</p>
+      <p ref={noteRef} tabIndex={-1} className={`hn-soft hn-menu-note${note.bad ? ' is-bad' : ''}`} role="status" style={{ minHeight: '1.3em' }}>{note.text}</p>
       {tour && s.status === 'active' && (
         <>
           <h3>Learning the trade</h3>
@@ -235,6 +258,9 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
         {onFinal && <button type="button" className="kit-btn kit-btn--small nr-btn" onClick={onFinal}>Read the final chronicle</button>}
         <button type="button" className="kit-btn kit-btn--small kit-btn--quiet nr-btn" onClick={onLeave}>Back to your houses</button>
       </div>
+
+      <h3>This sitting</h3>
+      <SummaryView sum={sum} short />
     </Scroll>
   );
 }
@@ -242,7 +268,7 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
 const PLACE = ['first', 'second', 'third', 'fourth', 'fifth'];
 
 /** The end of the game: where the house finished, how each chapter went, the routes, the totals and the great events. */
-export function FinalChronicle({ s, r, onClose, onLeave }: { s: GameState; r: FinalReport; onClose: () => void; onLeave: () => void }) {
+export function FinalChronicle({ s, r, onClose, onLeave, touch }: { s: GameState; r: FinalReport; onClose: () => void; onLeave: () => void; touch?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
   const bankrupt = r.reason === 'bankrupt';
@@ -268,25 +294,31 @@ export function FinalChronicle({ s, r, onClose, onLeave }: { s: GameState; r: Fi
       </p>
 
       <h3>The houses</h3>
+      {/* The table is the chart's legend too: each house's line, as drawn below, beside its name. */}
       <table className="hn-table">
         <caption className="kit-sr-only">Final net worth, richest first</caption>
         <tbody>
-          {r.ranking.map(x => (
-            <tr key={x.id} style={x.player ? { fontWeight: 700 } : undefined}>
-              <td style={{ width: '2rem', color: UI.textSoft }}>{x.rank}.</td>
-              <td>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <span className="hn-swatch" style={{ background: HOUSE_COLOUR[x.id] }} aria-hidden />
-                  <span style={{ color: HOUSE_INK[x.id] }}>{x.name}{x.player ? ' (you)' : ''}</span>
-                  {r.variety?.temper[x.id as Exclude<HouseId, 'player'>] && <span className="hn-soft" style={{ margin: 0 }}>, {r.variety.temper[x.id as Exclude<HouseId, 'player'>]}</span>}
-                </span>
-              </td>
-              <td className="num">{d(x.worth)}</td>
-            </tr>
-          ))}
+          {r.ranking.map(x => {
+            const temper = r.variety?.temper[x.id as Exclude<HouseId, 'player'>];
+            return (
+              <tr key={x.id} style={x.player ? { fontWeight: 700 } : undefined}>
+                <td style={{ width: '2rem', color: UI.textSoft }}>{x.rank}.</td>
+                <td>
+                  <span className="hn-house-cell">
+                    <LineSample id={x.id} />
+                    <span>
+                      <span style={{ color: HOUSE_INK[x.id] }}>{x.name}{x.player ? ' (you)' : ''}</span>
+                      {temper && <span className="hn-soft" style={{ margin: 0, fontWeight: 400 }}>, {temper}</span>}
+                    </span>
+                  </span>
+                </td>
+                <td className="num">{d(x.worth)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
-      <WorthChart points={points} names={names} height={190} />
+      <WorthChart points={points} names={names} height={190} legend={false} />
       {r.peak && <p className="hn-soft">The house was worth most on {formatDate(r.peak.day)}: {d(r.peak.worth)}.</p>}
 
       <h3>The chapters</h3>
@@ -295,7 +327,7 @@ export function FinalChronicle({ s, r, onClose, onLeave }: { s: GameState; r: Fi
           <li key={c.index} className={c.done ? 'is-done' : ''}>
             <span className="hn-timeline-mark" aria-hidden><Icon name={c.done ? 'check' : 'open'} size={18} /></span>
             <span className="hn-timeline-title">{c.index + 1}. {c.title}</span>
-            <span className="hn-timeline-day">{c.done ? (c.day !== null ? shortDate(c.day) : 'done') : 'not reached'}</span>
+            <span className="hn-timeline-day">{c.done ? (c.day !== null ? shortDate(c.day) : 'done') : c.index === s.chapter.index ? 'unfinished' : 'not reached'}</span>
           </li>
         ))}
       </ol>
@@ -341,7 +373,7 @@ export function FinalChronicle({ s, r, onClose, onLeave }: { s: GameState; r: Fi
           ))}
         </ol>
       )}
-      <p style={SOFT}>Reached again from the menu (the scroll in the header, or Escape).</p>
+      <p style={SOFT}>Reached again from the menu (the scroll in the header{touch ? '' : ', or Escape'}).</p>
     </Scroll>
   );
 }

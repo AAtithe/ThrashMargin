@@ -1,7 +1,9 @@
 /**
  * The news: the chronicle, newest first, with a row of filter chips by what an entry is about.
  * The chronicle's fifteen kinds (sim/world.ts, CHRONICLE_KINDS) fall into six groups a player thinks
- * in. An entry that names a city selects it on the map.
+ * in: raids (pirates, galleys, brigands) and revolts are perils that befall a house, with plague, not
+ * rivals' schemes or wars it fights. The same labels head the pause screen's summary and the final
+ * chronicle. An entry that names a city selects it on the map.
  */
 import { useMemo, useState } from 'react';
 import { CITY, shortDate } from '../sim/content';
@@ -14,10 +16,10 @@ export type NewsGroup = 'trade' | 'rivals' | 'money' | 'wars' | 'events' | 'stor
 
 export const NEWS_GROUPS: { id: NewsGroup; label: string; icon: IconName; kinds: ChronicleKind[] }[] = [
   { id: 'trade', label: 'Trade and arrivals', icon: 'cog', kinds: ['arrival', 'trade', 'fleet', 'building'] },
-  { id: 'rivals', label: 'Rivals and schemes', icon: 'rivals', kinds: ['rival', 'raid', 'agent'] },
+  { id: 'rivals', label: 'Rivals and schemes', icon: 'rivals', kinds: ['rival', 'agent'] },
   { id: 'money', label: 'Money and debt', icon: 'debt', kinds: ['debt'] },
-  { id: 'wars', label: 'Wars and condotte', icon: 'condotte', kinds: ['war', 'contract', 'revolt'] },
-  { id: 'events', label: 'Plague and events', icon: 'city', kinds: ['plague', 'event'] },
+  { id: 'wars', label: 'Wars and condotte', icon: 'condotte', kinds: ['war', 'contract'] },
+  { id: 'events', label: 'Perils and plague', icon: 'city', kinds: ['raid', 'revolt', 'plague', 'event'] },
   { id: 'story', label: 'Story', icon: 'chapter', kinds: ['chapter', 'history'] },
 ];
 

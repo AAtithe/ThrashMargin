@@ -4,7 +4,7 @@
  * the rivals. Every figure comes from sim/ledger.ts `ledgerView`, a pure read of the state.
  */
 import { useMemo, useState } from 'react';
-import { CITY } from '../sim/content';
+import { CITY, yearOf } from '../sim/content';
 import { ledgerView, type RouteRow } from '../sim/ledger';
 import type { GameState, HouseId } from '../sim/types';
 import { netWorth } from '../sim/world';
@@ -19,8 +19,11 @@ const money = (n: number) => num(n);
 const tone = (n: number) => (n < 0 ? UI.bad : n > 0 ? UI.good : UI.text);
 
 export function LedgerPanel({ s, onSelectUnit, onSelectCity }: { s: GameState; onSelectUnit: (id: string) => void; onSelectCity: (id: string) => void }) {
-  const [period, setPeriod] = useState<Period>('current');
+  const [pick, setPeriod] = useState<Period>('current');
   const view = useMemo(() => ledgerView(s), [s]);
+  // In the first year there is no last year: the choice appears once there is one.
+  const hasLast = view.year > yearOf(0);
+  const period: Period = pick === 'last' && !hasLast ? 'current' : pick;
   const rows = view.routes[period];
   const totals = period === 'last' ? view.totals.last : view.totals[period];
   const cities = period === 'lifetime' ? null : view.cities[period];
@@ -38,7 +41,7 @@ export function LedgerPanel({ s, onSelectUnit, onSelectCity }: { s: GameState; o
       <p style={SOFT}>What each ship, train and warehouse has made: sales, less what it bought, less its running costs (wages, guards, fees and repairs).</p>
 
       <div className="hn-filters" role="group" aria-label="Period">
-        {(['current', 'last', 'lifetime'] as Period[]).map(p => (
+        {(hasLast ? ['current', 'last', 'lifetime'] as Period[] : ['current', 'lifetime'] as Period[]).map(p => (
           <button key={p} type="button" className="kit-btn kit-btn--small nr-btn hn-filter" aria-pressed={period === p} onClick={() => setPeriod(p)}>
             {p === 'current' ? `This year (${view.year})` : p === 'last' ? `Last year (${view.year - 1})` : 'Whole game'}
           </button>
