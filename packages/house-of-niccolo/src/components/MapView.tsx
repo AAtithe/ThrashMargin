@@ -1,8 +1,9 @@
 /**
  * The map: a painted countryside (public/terrain.svg, from scripts/build-map.mjs) with the game drawn
  * over it: dirt roads and dotted sea lanes, settlements by wealth, the house's banners, units.
- * Wheel or pinch to zoom, drag to pan. Click a city or a unit to select it; with one of your units
- * selected, right-click a city (or use "Send to" and click one) to order it there.
+ * Wheel or pinch to zoom, drag to pan (one finger or two). Click a city or a unit to select it; with
+ * one of your units selected, right-click a city, long-press it on a touch screen, or use "Send to"
+ * and click one, to order it there.
  *
  * Three spaces are in play. Sheet units are the 1600 x 1271 map. The view transform (pan `tx`, `ty`,
  * zoom `k`) is applied inside the svg, whose viewBox is fitted to the element by `slice`, a further
@@ -49,6 +50,19 @@ function clampView(v: View): View {
 function centreOn(x: number, y: number, k: number): View {
   return clampView({ k, tx: W / 2 - x * k, ty: H / 2 - y * k });
 }
+
+/** The view zoomed by `factor` about the sheet point (px, py), which stays where it is on screen. */
+function zoomView(v: View, px: number, py: number, factor: number): View {
+  const k = Math.min(MAX_K, Math.max(MIN_K, v.k * factor));
+  const r = k / v.k;
+  return clampView({ k, tx: px - (px - v.tx) * r, ty: py - (py - v.ty) * r });
+}
+
+/** Movement, in screen pixels, that turns a press into a drag: a finger wobbles more than a mouse. */
+const DRAG_MOUSE = 5;
+const DRAG_TOUCH = 8;
+/** A press held this long on a city, without moving past DRAG_TOUCH, sends the selected unit there. */
+const LONG_PRESS_MS = 500;
 
 // ---------------------------------------------------------------------------------------------
 // Lanes: the drawn path of every route, which units follow too
@@ -581,11 +595,39 @@ export default function MapView({
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<View>(() => centreOn(595, 376, 6));
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const [box, setBox] = useState<{ w: number; h: number; zw: number; zh: number }>({ w: 1040, h: 780, zw: 44, zh: 120 });
   const zoomRef = useRef<HTMLDivElement>(null);
+  /** Every pointer down on the map, by id, where it is now. */
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef<{ x: number; y: number; moved: boolean; pinch: number | null } | null>(null);
+  /**
+   * The gesture in hand. `pending` is a press that may yet be a click or a long press; `pan` follows
+   * one pointer; `pinch` follows two, zooming by their spread about their midpoint and panning with
+   * it. `moved` stays set until just after the last pointer lifts, so the click that ends a drag (or
+   * a long press) is not taken as a click.
+   */
+  const drag = useRef<{
+    mode: 'pending' | 'pan' | 'pinch';
+    /** Where the press (or the pinch's midpoint) began, and the pointer's last position. */
+    x0: number; y0: number; x: number; y: number;
+    /**
+     * A pinch is measured from its start, not move by move, so a zoom held at its limit by one
+     * finger's move is not undone by the other's: the view then, and the fingers' spread then.
+     */
+    from: View;
+    dist: number;
+    moved: boolean;
+    touch: boolean;
+  } | null>(null);
+  /** A long press waiting to fire on a city. */
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; id: number } | null>(null);
+  /** The city a long press just ordered a unit to, for a moment's ring. */
+  const [pressCue, setPressCue] = useState<{ city: string; n: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+  // The latest selected unit and order handler, for a long press that fires a render or two later.
+  const selectedRef = useRef<Unit | undefined>(undefined);
+  const onOrderRef = useRef(onOrder);
   const dusk = useDusk();
   const terrain = useTerrain(dusk);
 
@@ -629,11 +671,7 @@ export default function MapView({
 
   const zoomAt = useCallback((cx: number, cy: number, factor: number) => {
     const [px, py] = toSheet(cx, cy);
-    setView(v => {
-      const k = Math.min(MAX_K, Math.max(MIN_K, v.k * factor));
-      const r = k / v.k;
-      return clampView({ k, tx: px - (px - v.tx) * r, ty: py - (py - v.ty) * r });
-    });
+    setView(v => zoomView(v, px, py, factor));
   }, [toSheet]);
 
   /** The buttons zoom about the middle of the map as it is on screen. */
@@ -653,13 +691,64 @@ export default function MapView({
     return () => svg.removeEventListener('wheel', onWheel);
   }, [zoomAt]);
 
+  const cancelPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  useEffect(() => cancelPress, []);
+  useEffect(() => {
+    if (!pressCue) return;
+    const t = setTimeout(() => setPressCue(null), 700);
+    return () => clearTimeout(t);
+  }, [pressCue]);
+
+  /** Pan by the move of a screen point from (ax, ay) to (bx, by). */
+  const panBy = (ax: number, ay: number, bx: number, by: number) => {
+    const [p0x, p0y] = toSheet(ax, ay);
+    const [p1x, p1y] = toSheet(bx, by);
+    setView(v => clampView({ ...v, tx: v.tx + (p1x - p0x), ty: v.ty + (p1y - p0y) }));
+  };
+
+  /** Capture a pointer on the map: only once a drag begins, or a click would go to the map, not the city. */
+  const capture = (id: number) => {
+    try { svgRef.current?.setPointerCapture?.(id); } catch { /* already lifted */ }
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // A primary pointer going down means no other is down: forget any whose release went elsewhere
+    // (lifted off the map before a drag captured it), or the next press would read as a pinch.
+    if (e.isPrimary) pointers.current.clear();
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 2) {
+    const touch = e.pointerType !== 'mouse';
+    if (pointers.current.size === 1) {
+      drag.current = { mode: 'pending', x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, from: viewRef.current, dist: 0, moved: false, touch };
+      // A long press on a city (its houses or its name) with one of your units selected sends it there.
+      cancelPress();
+      const el = (e.target as Element | null)?.closest?.('[data-city], [data-city-label]');
+      const city = el?.getAttribute('data-city') ?? el?.getAttribute('data-city-label');
+      if (city && touch) {
+        const fire = () => {
+          press.current = null;
+          if (selectedRef.current?.owner !== 'player') return;
+          if (drag.current) drag.current.moved = true;
+          onOrderRef.current(city);
+          setPressCue(c => ({ city, n: (c?.n ?? 0) + 1 }));
+          navigator.vibrate?.(12);
+        };
+        press.current = { id: e.pointerId, timer: setTimeout(fire, LONG_PRESS_MS) };
+      }
+    } else if (pointers.current.size === 2) {
+      // A second finger: a pinch, about the midpoint of the two.
+      cancelPress();
       const [a, b] = [...pointers.current.values()];
-      drag.current = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, moved: true, pinch: Math.hypot(a.x - b.x, a.y - b.y) };
-    } else {
-      drag.current = { x: e.clientX, y: e.clientY, moved: false, pinch: null };
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      drag.current = {
+        mode: 'pinch', x0: mx, y0: my, x: mx, y: my, from: viewRef.current,
+        dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), moved: true, touch: true,
+      };
+      setDragging(true);
+      for (const id of pointers.current.keys()) capture(id);
     }
   };
 
@@ -667,36 +756,44 @@ export default function MapView({
     if (!pointers.current.has(e.pointerId) || !drag.current) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const dr = drag.current;
-    if (pointers.current.size >= 2 && dr.pinch) {
+    if (dr.mode === 'pinch') {
+      if (pointers.current.size < 2) return;
       const [a, b] = [...pointers.current.values()];
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      zoomAt(mx, my, dist / dr.pinch);
-      const [p0x, p0y] = toSheet(dr.x, dr.y);
-      const [p1x, p1y] = toSheet(mx, my);
-      setView(v => clampView({ ...v, tx: v.tx + (p1x - p0x), ty: v.ty + (p1y - p0y) }));
-      drag.current = { x: mx, y: my, moved: true, pinch: dist };
+      const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      // The view at the pinch's start, carried along by its midpoint, then zoomed about where the
+      // midpoint is now by the spread since then (zoomAt's arithmetic, in zoomView).
+      const [p0x, p0y] = toSheet(dr.x0, dr.y0);
+      const [p1x, p1y] = toSheet((a.x + b.x) / 2, (a.y + b.y) / 2);
+      const f = dr.from;
+      setView(zoomView({ k: f.k, tx: f.tx + (p1x - p0x), ty: f.ty + (p1y - p0y) }, p1x, p1y, dist / dr.dist));
       return;
     }
-    const dx = e.clientX - dr.x;
-    const dy = e.clientY - dr.y;
-    if (!dr.moved && Math.hypot(dx, dy) < 5) return;
-    if (!dr.moved) {
+    if (dr.mode === 'pending') {
+      if (Math.hypot(e.clientX - dr.x0, e.clientY - dr.y0) < (dr.touch ? DRAG_TOUCH : DRAG_MOUSE)) return;
+      cancelPress();
+      dr.mode = 'pan';
+      dr.moved = true;
       setDragging(true);
-      // Capture only once a drag has begun: capturing on press would send the click to the map, not the city.
-      svgRef.current?.setPointerCapture?.(e.pointerId);
+      capture(e.pointerId);
     }
-    const [p0x, p0y] = toSheet(dr.x, dr.y);
-    const [p1x, p1y] = toSheet(e.clientX, e.clientY);
-    setView(v => clampView({ ...v, tx: v.tx + (p1x - p0x), ty: v.ty + (p1y - p0y) }));
-    drag.current = { ...dr, x: e.clientX, y: e.clientY, moved: true };
+    panBy(dr.x, dr.y, e.clientX, e.clientY);
+    dr.x = e.clientX;
+    dr.y = e.clientY;
   };
 
   const endPointer = (e: React.PointerEvent) => {
-    pointers.current.delete(e.pointerId);
-    if (pointers.current.size === 0) {
-      setTimeout(() => { drag.current = null; }, 0);
+    if (!pointers.current.delete(e.pointerId)) return;
+    if (press.current?.id === e.pointerId) cancelPress();
+    const dr = drag.current;
+    if (pointers.current.size === 1 && dr?.mode === 'pinch') {
+      // One finger lifted from a pinch: the other carries on panning from where it is.
+      const [rest] = [...pointers.current.values()];
+      dr.mode = 'pan';
+      dr.x = rest.x;
+      dr.y = rest.y;
+    } else if (pointers.current.size === 0) {
+      // Cleared after the click that follows this release has been seen.
+      setTimeout(() => { if (pointers.current.size === 0) drag.current = null; }, 0);
       setDragging(false);
     }
   };
@@ -716,6 +813,8 @@ export default function MapView({
   const u = 1;
 
   const selectedUnit = selection?.kind === 'unit' ? s.units.find(x => x.id === selection.id) : undefined;
+  selectedRef.current = selectedUnit;
+  onOrderRef.current = onOrder;
   const playerBuildings = useMemo(() => {
     const m: Record<string, { agency: boolean; bank: boolean; workshop: boolean }> = {};
     for (const b of s.buildings) {
@@ -948,6 +1047,8 @@ export default function MapView({
   const cityMenu = (id: string) => (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    // A touch screen's long press raises a context menu too; the long press has its own timer.
+    if (drag.current?.touch) return;
     if (selectedUnit && selectedUnit.owner === 'player') onOrder(id);
   };
 
@@ -989,7 +1090,7 @@ export default function MapView({
         preserveAspectRatio="xMidYMid slice"
         className={dragging ? 'hn-dragging' : targeting ? 'hn-targeting' : undefined}
         role="application"
-        aria-label="Map of the known world, 1460. Drag to pan, scroll or pinch to zoom."
+        aria-label="Map of the known world, 1460. Drag to pan, scroll or pinch to zoom. With a unit selected, right-click or long-press a city to send it there."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
@@ -1041,6 +1142,9 @@ export default function MapView({
                 <circle r={tier.r + CITY_HIT_PAD} fill="transparent" />
                 {plague && <circle r={tier.r + 14} className="map-plague-haze" pointerEvents="none" />}
                 {sel && <ellipse cx={0} cy={3} rx={tier.r + 7} ry={(tier.r + 7) * 0.58} className="map-select-ring" pointerEvents="none" />}
+                {pressCue?.city === c.id && (
+                  <ellipse key={pressCue.n} data-press-cue="" cx={0} cy={3} rx={tier.r + 7} ry={(tier.r + 7) * 0.58} className="map-press-cue" pointerEvents="none" />
+                )}
                 <CitySprite id={c.id} wealth={c.wealth} />
                 {plague && <circle r={tier.r + 9} className="map-plague-ring" pointerEvents="none" />}
                 {mine && <Banners r={tier.r} agency={mine.agency} bank={mine.bank} workshop={mine.workshop} />}
@@ -1055,6 +1159,7 @@ export default function MapView({
             return (
               <g
                 key={l.id}
+                data-city-label={l.id}
                 className={`map-label${open ? '' : ' is-closed'}${sel ? ' is-selected' : ''}`}
                 transform={`translate(${l.x} ${l.y}) scale(${sp}) translate(${l.dx} ${l.dy})${labScale !== 1 ? ` scale(${labScale})` : ''}`}
                 onClick={cityClick(l.id)}

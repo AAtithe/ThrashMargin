@@ -40,6 +40,28 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 
 const introKey = (id: string) => `hniccolo_intro_${id}`;
 
+/**
+ * Under 900px the panel is a bottom sheet over the map, at one of three heights: `peek` (its handle,
+ * with the selection's name, and the tabs), `half` and `full`. Its handle is dragged, or tapped (or
+ * pressed, or arrowed) to step through them. Above 900px the sheet is the side panel and this is unused.
+ */
+type Snap = 'peek' | 'half' | 'full';
+const SNAPS: readonly Snap[] = ['peek', 'half', 'full'];
+
+/** Whether a media query matches, kept up to date. */
+function useMedia(query: string): boolean {
+  const [match, setMatch] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(query);
+    if (!mq) return;
+    const read = () => setMatch(mq.matches);
+    read();
+    mq.addEventListener?.('change', read);
+    return () => mq.removeEventListener?.('change', read);
+  }, [query]);
+  return match;
+}
+
 export default function GameScreen() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -61,6 +83,10 @@ export default function GameScreen() {
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
   const [focus, setFocus] = useState<{ x: number; y: number; n: number } | null>(null);
   const [introSeen, setIntroSeen] = useState(true);
+  const [snap, setSnap] = useState<Snap>('peek');
+  const sheetRef = useRef<HTMLElement>(null);
+  /** A finger, not a mouse: the map's hints speak of a long press rather than a right-click. */
+  const touch = useMedia('(hover: none), (pointer: coarse)');
   const acc = useRef(0);
   const lastSpeed = useRef(2);
 
@@ -153,6 +179,9 @@ export default function GameScreen() {
   const selectedUnit = selection?.kind === 'unit' && s ? s.units.find(u => u.id === selection.id) : undefined;
   const canOrder = !!selectedUnit && selectedUnit.owner === 'player';
 
+  // "Send to" wants a city tapped on the map: on a phone, the sheet drops out of the way.
+  useEffect(() => { if (targeting) setSnap('peek'); }, [targeting]);
+
   const order = useCallback((city: string) => {
     if (!selectedUnit || selectedUnit.owner !== 'player') return;
     act({ type: 'MOVE', unitId: selectedUnit.id, to: city });
@@ -204,6 +233,11 @@ export default function GameScreen() {
 
   const h = s.houses.player;
   const limit = creditLimit(s);
+  const sheetTitle = selection?.kind === 'city'
+    ? CITY[selection.id]?.name ?? 'A city'
+    : selection?.kind === 'unit'
+      ? s.units.find(u => u.id === selection.id)?.name ?? 'A unit'
+      : 'Nothing selected';
   const chapter = CHAPTERS[Math.min(s.chapter.index, CHAPTERS.length - 1)];
   const pending = s.chapter.pendingCard;
 
@@ -282,22 +316,34 @@ export default function GameScreen() {
               if (sel) setTab('selected');
             }}
             onOrder={order} />
-          {targeting && <div className="hn-hint">Click a city to send {selectedUnit?.name ?? 'the unit'} there. Escape cancels.</div>}
-          {!targeting && canOrder && <div className="hn-hint is-quiet">Right-click a city to send {selectedUnit!.name} there.</div>}
-          {toast && <div className="hn-toast" role="status" key={toast.n}><Icon name="seal" size={20} /><span>{toast.text}</span></div>}
+          {targeting && (
+            <div className="hn-hint">
+              {touch ? 'Tap' : 'Click'} a city to send {selectedUnit?.name ?? 'the unit'} there.{touch ? ' ' : ' Escape cancels.'}
+              {touch && <button type="button" className="kit-btn kit-btn--small nr-btn hn-hint-cancel" onClick={() => setTargeting(false)}>Cancel</button>}
+            </div>
+          )}
+          {!targeting && canOrder && (
+            <div className="hn-hint is-quiet">{touch ? 'Long-press' : 'Right-click'} a city to send {selectedUnit!.name} there.</div>
+          )}
         </div>
-        <aside className="hn-side hn-wood hn-studs" aria-label="Details">
+        <aside className="hn-side hn-wood hn-studs" aria-label="Details" data-snap={snap} ref={sheetRef}>
+          <SheetHandle snap={snap} setSnap={setSnap} title={sheetTitle} sheetRef={sheetRef} />
           <nav className="hn-tabs" aria-label="Panels">
             {TABS.map(t => (
               <button key={t.id} type="button" className="kit-btn kit-btn--small hn-tab"
-                aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
+                aria-pressed={tab === t.id} onClick={() => {
+                  setTab(t.id);
+                  // On a phone a tab chosen with the sheet lowered opens it, so the page can be read.
+                  setSnap(sn => (sn === 'peek' ? 'half' : sn));
+                }}>
                 <Icon name={t.icon} size={20} />
                 <span className="hn-tab-label">{t.label}</span>
               </button>
             ))}
           </nav>
-          <div className="hn-panel hn-parchment" ref={panelRef}>{panel}</div>
+          <div className="hn-panel hn-parchment" id="hn-sheet-panel" ref={panelRef}>{panel}</div>
         </aside>
+        {toast && <div className="hn-toast" role="status" key={toast.n}><Icon name="seal" size={20} /><span>{toast.text}</span></div>}
       </div>
 
       {!introSeen && s.status === 'active' && pending === null && (
@@ -312,7 +358,7 @@ export default function GameScreen() {
             contract. The world moves in real time: a day a second at Normal. Space pauses; keys 1 to 5 set the speed.
           </p>
           <p>
-            Click a city to see its market and build. Click a unit, then right-click a city (or press Send to) to order it there. Give a ship
+            Click a city to see its market and build. Click a unit, then right-click a city ({touch ? 'or long-press it, ' : ''}or press Send to) to order it there. Give a ship
             or train a trade route and it will run it alone. The Chapter tab shows what this chapter asks of you.
           </p>
           <p className="hn-soft">
@@ -340,6 +386,102 @@ export default function GameScreen() {
 
       {s.status === 'ended' && <EndLedger s={s} />}
     </div>
+  );
+}
+
+/**
+ * The bottom sheet's handle (shown under 900px only): a grip and the selection's name. Drag it to
+ * any height and it settles on the nearest of the three; tap it (or press Enter or Space) to step
+ * peek, half, full and back; the up and down arrows step one way. The heights are the stylesheet's
+ * (`--hn-peek`, half the space, and all of it but `--hn-sheet-gap`), so a drag settles where CSS puts it.
+ */
+function SheetHandle({ snap, setSnap, title, sheetRef }: {
+  snap: Snap;
+  setSnap: (s: Snap) => void;
+  title: string;
+  sheetRef: React.RefObject<HTMLElement>;
+}) {
+  const drag = useRef<{ id: number; y0: number; h0: number; moved: boolean } | null>(null);
+  /** Set when a drag ends, so the click that the release raises does not also step the sheet. */
+  const dragged = useRef(false);
+
+  const heights = (): Record<Snap, number> => {
+    const el = sheetRef.current;
+    const room = el?.parentElement?.clientHeight ?? 600;
+    const css = el ? getComputedStyle(el) : null;
+    const peek = parseFloat(css?.getPropertyValue('--hn-peek') ?? '') || 104;
+    const gap = parseFloat(css?.getPropertyValue('--hn-sheet-gap') ?? '') || 12;
+    return { peek, half: room / 2, full: room - gap };
+  };
+
+  const end = (e: React.PointerEvent, settle: boolean) => {
+    const dr = drag.current;
+    const el = sheetRef.current;
+    if (!dr || dr.id !== e.pointerId) return;
+    drag.current = null;
+    if (!dr.moved || !el) return;
+    dragged.current = true;
+    const h = el.getBoundingClientRect().height;
+    const hs = heights();
+    // The nearest height to where it was let go, leaning a little the way the finger was going.
+    const aim = h + (h > dr.h0 ? 32 : -32);
+    const next = settle ? SNAPS.reduce((best, sn) => (Math.abs(hs[sn] - aim) < Math.abs(hs[best] - aim) ? sn : best)) : snap;
+    el.classList.remove('is-dragging');
+    el.style.removeProperty('height');
+    setSnap(next);
+  };
+
+  const step = (by: number) => {
+    const i = SNAPS.indexOf(snap) + by;
+    setSnap(SNAPS[Math.max(0, Math.min(SNAPS.length - 1, i))]);
+  };
+
+  const label = snap === 'full' ? 'lower the panel' : snap === 'half' ? 'raise the panel to full height' : 'raise the panel';
+  return (
+    <button
+      type="button"
+      className="hn-sheet-handle"
+      aria-expanded={snap !== 'peek'}
+      aria-controls="hn-sheet-panel"
+      aria-label={`${title}: ${label}`}
+      data-snap={snap}
+      onPointerDown={e => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const el = sheetRef.current;
+        if (!el) return;
+        drag.current = { id: e.pointerId, y0: e.clientY, h0: el.getBoundingClientRect().height, moved: false };
+        dragged.current = false;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* lifted already */ }
+      }}
+      onPointerMove={e => {
+        const dr = drag.current;
+        const el = sheetRef.current;
+        if (!dr || dr.id !== e.pointerId || !el) return;
+        const dy = e.clientY - dr.y0;
+        if (!dr.moved && Math.abs(dy) < 6) return;
+        dr.moved = true;
+        const hs = heights();
+        el.classList.add('is-dragging');
+        el.style.height = `${Math.round(Math.max(hs.peek, Math.min(hs.full, dr.h0 - dy)))}px`;
+      }}
+      onPointerUp={e => end(e, true)}
+      onPointerCancel={e => end(e, false)}
+      onClick={() => {
+        if (dragged.current) {
+          dragged.current = false;
+          return;
+        }
+        setSnap(SNAPS[(SNAPS.indexOf(snap) + 1) % SNAPS.length]);
+      }}
+      onKeyDown={e => {
+        if (e.key === 'ArrowUp') { e.preventDefault(); step(1); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); step(-1); }
+      }}
+    >
+      <span className="hn-sheet-grip" aria-hidden />
+      <span className="hn-sheet-title">{title}</span>
+      <span className="hn-sheet-chevron" aria-hidden />
+    </button>
   );
 }
 

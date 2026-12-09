@@ -162,8 +162,17 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   unit, troop and figure. Dark mode is the same room by candlelight, not an inversion.
 - **Layout**: above 900px the game screen is a full-height flex column (100dvh) with no page scroll:
   the header stays on one row by shedding first the medallions' size, then the figure labels, then the
-  speed buttons' words (all kept as accessible names), and the map row takes the rest. Below 900px the
-  map and the panel stack and the page scrolls; the figures become one sideways strip.
+  speed buttons' words (all kept as accessible names), and the map row takes the rest. Below 900px it
+  is still one 100dvh window with no page scroll: the portal's bar is one sideways-scrolling row, the
+  header two (date and clock; the crest and the figures as one sideways strip), the map fills the rest,
+  and the panel is a bottom sheet over it (`SheetHandle`, `GameScreen.tsx`) at three heights: peek
+  (handle with the selection's name, and the tabs), half and full, dragged, tapped or arrowed between,
+  its page scrolling inside it and hidden from Tab and screen readers while lowered. Snapping animates
+  only with motion on. "Send to" lowers the sheet and its hint carries a Cancel button on touch.
+- **Touch** (`MapView.tsx`): one finger pans, two pinch-zoom about their midpoint and pan; a tap
+  selects; pointer capture only once a drag begins. A long press (500ms, cancelled past 8px) on a city
+  or its name, with one of your units selected, sends it there, as a right-click does, with a ring on
+  the city; the browser's callout and text selection are suppressed on the map.
 - **House colours** are one palette: the map's `--map-house-*` hues, with darker `--hn-*-ink` variants
   where a house's colour is used as text. The player's crest is the player's blue.
 
