@@ -29,11 +29,11 @@ export const HOUSEHOLD_FROM = 20000;
 /**
  * A bank's daily income: deposits in proportion to its level and the city's wealth, a quarter more
  * or less with the house's standing. A level-one bank in a city of wealth five, at standing 50,
- * earns about a sixth of its cost a year; the dearer levels earn less on what they cost and are
+ * earns about an eighth of its cost a year; the dearer levels earn less on what they cost and are
  * bought for the lending and the credit they bring.
  */
 export function bankIncome(s: GameState, b: Building): number {
-  return b.level * CITY[b.city].wealth * (0.75 + s.houses[b.owner].standing / 200) * 0.25;
+  return b.level * CITY[b.city].wealth * (0.75 + s.houses[b.owner].standing / 200) * 0.18;
 }
 
 export function advanceDay(s: GameState): void {

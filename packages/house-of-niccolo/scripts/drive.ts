@@ -419,11 +419,11 @@ function canonical(s: GameState): string {
 }
 
 const IDENTITY: Record<string, string> = {
-  'advance-only factor': 'f07581158ecdc4254972ca5ec0e1bfd10c8a1ce9c3103b0419e6e58823c98027',
-  'advance-only banker': '565629bed6f5b26e055dbbc2f661fe7bc07fb75e4f6f1d126768b1a4b1552723',
+  'advance-only factor': 'd88f5c494ee55a1073d7e0a0c680fd69ae2bf49f81f6649a0d374dab0a403174',
+  'advance-only banker': '3777103c3403e6c38f3b25f20228ac24952540b0c8091ba06f829a9aca796686',
   // All three re-recorded for the 2026-12-09 balance pass (household for the player, banks, loan
   // standing, the dyeworks' fourth bale, the Cypriot garrison): deliberate rule changes.
-  scripted: '3dd06f8890c417c3f859c60ea831d48a2fbc37d76076f80fed425a85f1f61948',
+  scripted: '3587c4abd66232da8133b6a0b7b33ada2782f63aa4c8be85970fa0cd06b69f17',
 };
 
 function advanceOnly(difficulty: GameState['difficulty']): GameState {

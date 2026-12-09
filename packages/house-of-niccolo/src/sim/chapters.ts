@@ -74,7 +74,7 @@ export const OBJECTIVES: ObjDef[][] = [
     { text: 'Run banks in five cities', eval: s => [count(s, 'bank'), 5] },
     { text: 'Reach a standing of 80', eval: s => [s.houses.player.standing, 80] },
     { text: 'Out-worth St Pol, Doria and the Vatachino', eval: s => yes(['stpol', 'doria', 'vatachino'].every(h => netWorth(s, h as 'stpol') < worth(s))) },
-    { text: 'Reach a net worth of 600,000 ducats', eval: s => [worth(s), 600000] },
+    { text: 'Reach a net worth of 650,000 ducats', eval: s => [worth(s), 650000] },
   ],
 ];
 
