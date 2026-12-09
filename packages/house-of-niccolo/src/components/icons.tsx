@@ -48,6 +48,7 @@ const C = {
   skin: 'var(--ic-skin)',
   cloak: 'var(--ic-cloak)',
   smoke: 'var(--ic-smoke)',
+  crest: 'var(--ic-crest)',
 } as const;
 
 /** A thin inner line (folds, staves, text on a page). */
@@ -423,9 +424,16 @@ const ICONS = {
       <circle cx="12" cy="12" r="1.1" fill={C.gold} {...thin} />
     </>
   ),
+  /** "Send to": a waymarker's arrow pointing down the road. */
+  sendto: (
+    <>
+      <path d="M2.8 8.4h11V4.6L21.4 12l-7.6 7.4v-3.8h-11z" fill={C.gold} />
+      <path d="M5.4 12h6.4" stroke={C.goldDark} strokeWidth={1.2} />
+    </>
+  ),
   crest: (
     <>
-      <path d="M4 3h16v7.4c0 5.6-4.4 9.2-8 10.6-3.6-1.4-8-5-8-10.6z" fill={C.red} />
+      <path d="M4 3h16v7.4c0 5.6-4.4 9.2-8 10.6-3.6-1.4-8-5-8-10.6z" fill={C.crest} />
       <path d="M4.4 13.6L12 7.4l7.6 6.2" stroke={C.gold} strokeWidth={2.6} />
       <circle cx="12" cy="15.6" r="1.6" fill={C.gold} {...thin} />
     </>

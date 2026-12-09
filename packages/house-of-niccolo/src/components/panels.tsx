@@ -101,7 +101,7 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
       </p>
       {onSendHere && open && (
         <div style={{ marginBottom: '0.8rem' }}>
-          <Btn tone="primary" onClick={() => onSendHere(cityId)}><Icon name="selected" size={16} />Send the selected unit here</Btn>
+          <Btn tone="primary" onClick={() => onSendHere(cityId)}><Icon name="sendto" size={16} />Send the selected unit here</Btn>
         </div>
       )}
 
@@ -309,9 +309,9 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
     <div>
       <Title icon={u.kind}>{u.name}</Title>
       <p style={SOFT}>{def.name}, {whereIs(u)}. {taskLabel(s, u)}.</p>
-      <div className="hn-row" style={{ marginBottom: '0.8rem' }}>
+      <div className="hn-row hn-btnrow" style={{ marginBottom: '0.8rem' }}>
         <Btn tone={targeting ? 'primary' : 'default'} onClick={onTarget} aria-pressed={targeting}>
-          <Icon name="selected" size={16} />{targeting ? 'Click a city on the map' : 'Send to…'}
+          <Icon name="sendto" size={16} />{targeting ? 'Click a city on the map' : 'Send to…'}
         </Btn>
         <Btn disabled={!!why(stop)} disabledReason={why(stop) ?? undefined} onClick={() => act(stop)}>Stop</Btn>
         {u.at && <Btn tone="quiet" onClick={() => onSelectCity(u.at!)}>Open {CITY[u.at].name}</Btn>}
@@ -496,33 +496,40 @@ function RouteEditor({ s, act, why, u }: PanelProps & { u: Unit }) {
       ) : undefined}
     >
       {!editing && !u.route && <p style={SOFT}>A route runs by itself: the unit goes round its stops for ever, buying, selling, loading and unloading as told. It never buys dearer than the next stop will pay.</p>}
-      {stops.map((st, i) => (
-        <div key={i} className={`hn-card${!editing && u.route?.next === i ? ' is-current' : ''}`}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
-            <strong style={{ color: UI.brass, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><Icon name="city" size={18} />{i + 1}. {CITY[st.city].name}</strong>
-            {editing && <Btn tone="quiet" onClick={() => setDraft(stops.filter((_, j) => j !== i))}>Remove</Btn>}
-          </div>
-          {!editing ? (
-            <div style={{ fontSize: '0.8rem', color: UI.textSoft }}>{stopLine(st)}</div>
-          ) : (
-            <StopOrders s={s} st={st} onChange={next => update(i, () => next)} />
-          )}
-        </div>
-      ))}
+      {stops.length > 0 && (
+        <ol className="hn-stops">
+          {stops.map((st, i) => (
+            <li key={i} className={`hn-card hn-stop${!editing && u.route?.next === i ? ' is-current' : ''}`}>
+              <div className="hn-stop-head">
+                <span className="hn-stop-num" aria-hidden>{i + 1}</span>
+                <span className="hn-city-chip"><Icon name="city" size={16} />{CITY[st.city].name}</span>
+                {!editing && u.route?.next === i && <span className="hn-stop-next">next</span>}
+                {editing && <Btn tone="quiet" className="hn-stop-remove" onClick={() => setDraft(stops.filter((_, j) => j !== i))}>Remove</Btn>}
+              </div>
+              {!editing ? (
+                <div className="hn-stop-orders">{stopLine(st)}</div>
+              ) : (
+                <StopOrders s={s} st={st} onChange={next => update(i, () => next)} />
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
       {editing && (
-        <>
-          <div className="hn-row" style={{ marginBottom: '0.4rem' }}>
+        <div className="hn-route-edit">
+          <div className="hn-row hn-addstop">
+            <Icon name="city" size={18} />
             <select className="kit-input hn-select" value={addCity} aria-label="City to add" onChange={e => setAddCity(e.target.value)}>
-              <option value="">Add a stop…</option>
+              <option value="">Choose a city…</option>
               {openCities.filter(reachable).map(c => <option key={c} value={c}>{CITY[c].name}</option>)}
             </select>
             <Btn disabled={!addCity} onClick={() => { setDraft([...stops, { city: addCity, buy: [], sell: [], load: [], unload: [] }]); setAddCity(''); }}>Add</Btn>
           </div>
-          <div className="hn-row">
+          <div className="hn-row hn-btnrow" style={{ marginBottom: '0.5rem' }}>
             <Btn tone="primary" disabled={!!reason} disabledReason={reason ?? undefined} onClick={() => { act(setA); setDraft(null); }}>Set the route</Btn>
             <Btn tone="quiet" onClick={() => setDraft(null)}>Cancel</Btn>
           </div>
-        </>
+        </div>
       )}
     </Section>
   );
@@ -578,8 +585,10 @@ const HEADINGS: Record<string, string> = {
   sales: 'Sales', purchases: 'Purchases', condotte: 'Condotte', banking: 'Banking and agencies', loans: 'Loans to princes',
   workshops: 'Workshop wages', upkeep: 'Upkeep', company: 'Company pay', buildings: 'Building', fleet: 'Ships and trains',
   agents: 'Agents', recruits: 'Hiring troops', interest: 'Interest', rewards: 'Chapter rewards', court: 'Gifts at court',
-  household: 'Household', passage: 'Sea passage', guards: 'Guards',
+  household: 'Household', passage: 'Sea passage', guards: 'Guards', 'company keep': 'Company keep',
 };
+/** A heading the table above does not name yet, capitalised rather than shown as the raw key. */
+const heading = (k: string) => HEADINGS[k] ?? k.charAt(0).toUpperCase() + k.slice(1);
 
 export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelProps & { onSelectUnit: (id: string) => void; onSelectCity: (id: string) => void }) {
   const h = s.houses.player;
@@ -608,7 +617,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
       {h.overLimitDays > 0 && <p style={{ ...SOFT, color: UI.bad }}>Over your credit limit for {h.overLimitDays} days. At 91 the Medici call it in and the house is bankrupt.</p>}
 
       <Section title="The Medici line" icon="bank">
-        <div className="hn-row">
+        <div className="hn-row hn-btnrow">
           <Qty value={amount} onChange={setAmount} label="Ducats" />
           <Btn disabled={!!why(borrow)} disabledReason={why(borrow) ?? undefined} onClick={() => act(borrow)}>Borrow</Btn>
           <Btn disabled={!!why(repay)} disabledReason={why(repay) ?? undefined} onClick={() => act(repay)}>Repay</Btn>
@@ -621,7 +630,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
           {banks.map(b => {
             const a: GameAction = { type: 'LEND', city: b.city, amount };
             return (
-              <div key={b.city} className="hn-row" style={{ marginBottom: '0.3rem' }}>
+              <div key={b.city} className="hn-row hn-btnrow" style={{ marginBottom: '0.3rem' }}>
                 <span style={{ fontSize: '0.86rem', flex: 1 }}>{CITY[b.city].name} ({POWER_NAMES[s.cities[b.city].power]})</span>
                 <Btn disabled={!!why(a)} disabledReason={why(a) ?? undefined} onClick={() => act(a)}>Lend {d(amount)}</Btn>
               </div>
@@ -648,7 +657,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
         <table className="hn-table">
           <tbody>
             {rows.map(([k, v]) => (
-              <tr key={k}><td>{HEADINGS[k] ?? k}</td><td className="num" style={{ color: v < 0 ? UI.bad : UI.good }}>{num(v)}</td></tr>
+              <tr key={k}><td>{heading(k)}</td><td className="num" style={{ color: v < 0 ? UI.bad : UI.good }}>{num(v)}</td></tr>
             ))}
             {rows.length > 0 && <tr className="hn-total"><td><strong style={{ color: UI.brass }}>Result</strong></td><td className="num" style={{ color: total < 0 ? UI.bad : UI.good }}>{num(total)}</td></tr>}
           </tbody>
@@ -656,7 +665,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
         <p style={SOFT}>Purchases count when made, sales when made: a hold full of goods shows as a cost until it is sold.</p>
       </Section>
 
-      <Section title={`Ships, trains, companies and agents (${units.length})`} icon="mule">
+      <Section title={`Units (${units.length})`} icon="mule">
         {units.map(u => (
           <button key={u.id} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectUnit(u.id)}>
             <span className="hn-listbtn-main"><Icon name={u.kind} size={20} />{u.name}</span>

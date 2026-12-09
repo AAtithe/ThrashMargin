@@ -68,15 +68,33 @@
   --ui-gold-ink: #f6d888;
   --ui-trough: #3d2516;
 
-  /* The map (MapView.tsx reads these; it is being redrawn separately, so they stay as they were). */
-  --hn-player: #1f5fa8;
-  --hn-stpol: #a8342f;
-  --hn-doria: #7a3f8a;
-  --hn-vatachino: #2f6b3a;
-  --hn-medici: #8a6a10;
+  /* The houses' colours, as swatches, banners and the crest. One palette with the map's
+     --map-house-* (map.css): the same hues in both modes. The -ink variants are the same hue as
+     lettering on parchment, darkened where the swatch would fall under 4.5:1 (the Medici gold). */
+  --hn-player: #1d5fae;
+  --hn-stpol: #b0302a;
+  --hn-doria: #7b3d91;
+  --hn-vatachino: #2c7a3c;
+  --hn-medici: #c99a16;
+  --hn-player-ink: #1a5299;
+  --hn-stpol-ink: #9a2a24;
+  --hn-doria-ink: #7b3d91;
+  --hn-vatachino-ink: #22652f;
+  --hn-medici-ink: #6e5208;
 
-  /* Icons (components/icons.tsx): an ink outline and the paints of the illustrations. */
+  /* A disabled button: a muted face, a dashed edge, and lettering that still reads at 4.5:1. */
+  --ui-off-face: #e4cd9f;
+  --ui-off-ink: #5a4530;
+  --ui-off-edge: #94754a;
+  --ui-wood-off-face: #5a3720;
+  --ui-wood-off-ink: #ead4ac;
+
+  /* Icons (components/icons.tsx): an ink outline and the paints of the illustrations. --ic-halo is
+     a rim drawn round the whole picture: none by daylight, a pale one by candlelight, so a dark
+     outline still stands off the dimmed parchment. --ic-crest is the player's house colour. */
   --ic-line: #3a2412;
+  --ic-halo: transparent;
+  --ic-crest: #1d5fae;
   --ic-ink: #6b5236;
   --ic-paper: #fbf3df;
   --ic-gold: #e0a93a;
@@ -187,16 +205,28 @@
   --ui-gold-ink: #f0cf7c;
   --ui-trough: #170d06;
 
-  --hn-player: #6fa8e8;
-  --hn-stpol: #e0707a;
-  --hn-doria: #c08ad0;
-  --hn-vatachino: #7fc08a;
-  --hn-medici: #d9b44a;
-  /* The pen-and-ink sheet, turned to a night chart. */
+  --hn-player: #6fb0ff;
+  --hn-stpol: #f07a70;
+  --hn-doria: #cf94e6;
+  --hn-vatachino: #79d38c;
+  --hn-medici: #f2c94c;
+  --hn-player-ink: #6fb0ff;
+  --hn-stpol-ink: #f07a70;
+  --hn-doria-ink: #cf94e6;
+  --hn-vatachino-ink: #79d38c;
+  --hn-medici-ink: #f2c94c;
+
+  --ui-off-face: #251c13;
+  --ui-off-ink: #cdb894;
+  --ui-off-edge: #7a6143;
+  --ui-wood-off-face: #2e1d10;
+  --ui-wood-off-ink: #dcc59c;
 
   /* By candlelight the paints are a little lower and the outline a little darker, so the pictures
      glow softly on the dimmed parchment instead of shouting. */
   --ic-line: #140b04;
+  --ic-halo: #d9c49a;
+  --ic-crest: #2f6fc0;
   --ic-ink: #6b5236;
   --ic-paper: #e6d5b2;
   --ic-gold: #d49d36;
@@ -271,6 +301,15 @@ button:focus:not(:focus-visible) {
   vertical-align: middle;
   overflow: visible;
 }
+/* By candlelight a pale rim runs round each picture (--ic-halo), so the dark outline that keeps its
+   inner shapes apart still stands off the dimmed parchment. The clock's glyphs draw in the button's
+   own lettering and need none. */
+:root[data-theme="dark"] .hn-icon {
+  filter: drop-shadow(0 0 0.6px var(--ic-halo)) drop-shadow(0 0 0.4px var(--ic-halo));
+}
+:root[data-theme="dark"] .hn-speed .hn-icon {
+  filter: none;
+}
 
 /* ================================================================================================
  * Materials. Each is a class so any element can be made of it.
@@ -338,6 +377,25 @@ button:focus:not(:focus-visible) {
   margin: -2px 0;
 }
 
+/* Disabled: not faded (the kit's 0.45 opacity left the lettering near 2:1), but flat. A muted face,
+   a dashed edge, no bevel, and the lettering still at 4.5:1. */
+.nr-btn:disabled,
+.hn-woodbtn:disabled {
+  opacity: 1;
+  --kit-btn-face: var(--ui-off-face);
+  --kit-btn-ink: var(--ui-off-ink);
+  --kit-btn-edge: var(--ui-off-edge);
+  border-style: dashed;
+  box-shadow: none;
+  font-weight: normal;
+  transform: none;
+}
+.hn-woodbtn:disabled {
+  --kit-btn-face: var(--ui-wood-off-face);
+  --kit-btn-ink: var(--ui-wood-off-ink);
+  --kit-btn-edge: var(--ui-wood-off-ink);
+}
+
 /* The disabled reason under a game button: a touch smaller than the kit's and at most two short
    lines wide, so a place with several refused buttons stays quiet and a row never runs off a phone. */
 .kit-btn-wrap > .nr-btn + .kit-reason {
@@ -394,23 +452,54 @@ button:focus:not(:focus-visible) {
   min-height: 100vh;
   background: var(--ui-wood-dark);
 }
+/* On a desktop the whole game is one window: the portal's bar, the header, then the map and the
+   panel filling what is left. Nothing scrolls but the panel's own page. */
+@media (min-width: 901px) {
+  .hn-screen {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .hn-screen > .portal-nav {
+    flex: none;
+    flex-wrap: nowrap !important;
+  }
+  .hn-screen > .portal-nav .portal-nav-links {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .hn-screen > .portal-nav .portal-nav-links::-webkit-scrollbar {
+    display: none;
+  }
+  .hn-screen > .portal-nav .portal-nav-right {
+    flex: none;
+    white-space: nowrap;
+  }
+}
 
 .hn-head {
   position: relative;
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 0.45rem 0.6rem;
-  padding: 0.45rem 0.7rem 0.5rem;
+  padding: 0.4rem 0.7rem 0.45rem;
   border-bottom: 3px solid var(--ui-wood-deep);
   box-shadow: 0 3px 8px var(--ui-shadow);
   z-index: 2;
 }
 .hn-head-group {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 0.35rem 0.5rem;
+  min-width: 0;
 }
 .hn-brand {
   display: inline-flex;
@@ -431,7 +520,8 @@ button:focus:not(:focus-visible) {
 /* The speed controls sit in a recessed slot cut into the bar. */
 .hn-speed {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: none;
   gap: 3px;
   padding: 3px;
   border-radius: 6px;
@@ -443,15 +533,67 @@ button:focus:not(:focus-visible) {
   gap: 0.28rem;
   font-size: 0.78rem;
 }
-.hn-head-group--figures {
+.hn-head > .hn-head-group {
+  flex: none;
+}
+.hn-head > .hn-head-group--figures {
+  flex: 0 1 auto;
   margin-left: auto;
   gap: 0.3rem;
+  justify-content: flex-end;
 }
-/* Between a laptop and a wide screen the bar is tight: the medallions shrink so it stays one row. */
+/* The chapter's title is the one figure that gives way, to an ellipsis, if the bar is still short. */
+.hn-res--chapter {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.hn-res--chapter .hn-res-text {
+  min-width: 0;
+}
+/* The bar stays one row down to the phone layout, by giving things up in turn: smaller medallions,
+   then the figures' little names (still read aloud), then the house's name beside the crest, then
+   the speed names (each button keeps its name for a screen reader and its tooltip). */
 @media (max-width: 1500px) {
   .hn-res { padding-right: 0.45rem; gap: 0.25rem; }
   .hn-res-medal { width: 26px; height: 26px; }
   .hn-brand { font-size: 0.95rem; }
+}
+@media (min-width: 901px) and (max-width: 1360px) {
+  .hn-res-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-res { min-height: 34px; }
+  .hn-res-val { font-size: 0.92rem; }
+  .hn-res--date .hn-res-val { min-width: 7.6rem; font-size: 0.92rem; }
+}
+@media (min-width: 901px) and (max-width: 1360px) {
+  .hn-brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+@media (min-width: 901px) and (max-width: 1180px) {
+  .hn-speed-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-speed .kit-btn { min-width: 40px; padding: 0.26rem 0.4rem; }
+  .hn-res-medal { width: 24px; height: 24px; }
+  .hn-res-medal .hn-icon { width: 17px; height: 17px; }
+  .hn-res--chapter .hn-res-val { max-width: 6.5rem; }
 }
 
 /* A figure in the header: a parchment plaque set into the wood, with a round medallion for its
@@ -471,6 +613,7 @@ button:focus:not(:focus-visible) {
   line-height: 1.1;
 }
 .hn-res-medal {
+  flex: none;
   display: grid;
   place-items: center;
   width: 30px;
@@ -491,6 +634,7 @@ button:focus:not(:focus-visible) {
 }
 .hn-res-label {
   font-size: 0.66rem;
+  overflow: hidden;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ui-text-soft);
@@ -504,6 +648,9 @@ button:focus:not(:focus-visible) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.hn-date-short {
+  display: none;
+}
 .hn-res.is-warn .hn-res-val { color: var(--ui-warn); }
 .hn-res.is-bad .hn-res-val { color: var(--ui-bad); }
 
@@ -516,16 +663,16 @@ button:focus:not(:focus-visible) {
   position: relative;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
 }
 .hn-map {
   flex: 1;
   width: 100%;
   min-width: 0;
+  min-height: 0;
   position: relative;
   overflow: hidden;
-  height: calc(100vh - var(--hn-above-map, 7.5rem));
-  min-height: 420px;
   background: var(--ui-ground);
   touch-action: none;
   user-select: none;
@@ -557,8 +704,7 @@ button:focus:not(:focus-visible) {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--hn-above-map, 7.5rem));
-  min-height: 420px;
+  min-height: 0;
   padding: 0.5rem 0.55rem 0.6rem;
   border-left: 3px solid var(--ui-wood-deep);
 }
@@ -586,7 +732,7 @@ button:focus:not(:focus-visible) {
   padding: 0.3rem 0.15rem 0.25rem;
   border-radius: 8px 8px 0 0;
   border-bottom: none;
-  font-size: 0.76rem;
+  font-size: 0.8125rem;
   letter-spacing: 0;
   box-shadow: inset 0 1px 0 var(--ui-wood-hi), inset 0 -3px 4px var(--ui-wood-grain);
   margin-top: 4px;
@@ -613,6 +759,7 @@ button:focus:not(:focus-visible) {
 
 .hn-panel {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 0.9rem 1rem 1.6rem;
   border-radius: 3px;
@@ -677,8 +824,17 @@ button:focus:not(:focus-visible) {
   background-position: right center, center;
 }
 .hn-h3 > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hn-h3 > .hn-icon {
   flex: none;
-  max-width: calc(100% - 2rem);
+}
+.hn-section-head > :not(.hn-h3) {
+  flex: none;
 }
 
 .hn-soft {
@@ -796,6 +952,104 @@ button:focus:not(:focus-visible) {
 .hn-select {
   max-width: 100%;
   width: auto;
+}
+
+/* A row of buttons that act on one thing (.hn-btnrow) stays one line of buttons, centred on each other. A refused button's reason
+   (the kit's .kit-reason) leaves its button's wrapper and takes a full line under the whole row,
+   so it never squeezes the buttons beside it or pushes its own button out of line. */
+.hn-btnrow > .kit-btn-wrap {
+  display: contents;
+}
+.hn-btnrow > .kit-btn-wrap > .kit-reason {
+  order: 99;
+  flex: 1 0 100%;
+  max-width: none;
+  margin-top: -0.1rem;
+  font-style: italic;
+}
+
+/* The route: numbered parchment cards for the stops, each led by a city chip. */
+.hn-stops {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  position: relative;
+}
+.hn-stop {
+  position: relative;
+}
+.hn-stop + .hn-stop::before {
+  content: "";
+  position: absolute;
+  left: 1.05rem;
+  top: calc(-0.4rem - 1px);
+  height: 0.4rem;
+  border-left: 2px dotted var(--ui-rule-strong);
+}
+.hn-stop-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 1.9rem;
+}
+.hn-stop-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  background: var(--ui-brass);
+  color: var(--ui-on-accent);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hn-city-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.1rem 0.55rem 0.1rem 0.3rem;
+  border: 1px solid var(--ui-rule-strong);
+  border-radius: 999px;
+  background: var(--ui-panel);
+  font-weight: 700;
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+.hn-stop-next {
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ui-brass);
+  font-weight: 700;
+}
+.hn-stop-remove.kit-btn {
+  margin-left: auto;
+}
+.hn-stop-orders {
+  font-size: 0.8rem;
+  color: var(--ui-text-soft);
+  margin-top: 0.2rem;
+  padding-left: 1.8rem;
+}
+.hn-route-edit {
+  padding: 0.55rem 0.6rem 0.1rem;
+  border: 1px dashed var(--ui-rule-strong);
+  border-radius: 5px;
+  background: var(--ui-tint-brass);
+}
+.hn-addstop {
+  flex-wrap: nowrap;
+  margin-bottom: 0.55rem;
+}
+.hn-addstop .hn-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.hn-addstop .kit-btn {
+  align-self: stretch;
 }
 
 /* A card in a list: a building, an offer, a route stop. */
@@ -1238,33 +1492,65 @@ button:focus:not(:focus-visible) {
     overflow: visible;
   }
 }
-@media (max-width: 600px) {
+/* Under 900px the bar stacks and the page scrolls as normal. The house's name on the first row,
+   the date and the clock on the second, and the five figures as one strip that scrolls sideways,
+   so the map has most of the first screen. */
+@media (max-width: 900px) {
   .hn-head {
-    padding: 0.45rem 0.5rem 0.55rem;
-    gap: 0.4rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand brand" "date speed" "figs figs";
+    align-items: center;
+    gap: 0.35rem 0.4rem;
+    padding: 0.3rem 0.5rem 0.45rem;
   }
-  .hn-head-group {
-    width: 100%;
+  .hn-head-group { display: contents; }
+  .hn-brand { grid-area: brand; font-size: 0.98rem; justify-self: start; }
+  .hn-res--date { grid-area: date; min-width: 0; }
+  .hn-head-group.hn-speed { grid-area: speed; display: flex; }
+  .hn-head > .hn-head-group--figures {
+    grid-area: figs;
+    display: flex;
+    margin-left: 0;
     justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+    mask-image: linear-gradient(to right, #000 88%, transparent);
+    padding-right: 1.2rem;
   }
-  .hn-speed {
-    width: 100%;
-    flex-wrap: nowrap;
+  .hn-head-group--figures::-webkit-scrollbar { display: none; }
+  .hn-head-group--figures .hn-res { flex: none; }
+  .hn-res-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
-  .hn-speed .kit-btn {
-    flex: 1 1 0;
-    min-width: 0;
-    padding: 0.2rem 0.1rem;
-    flex-direction: column;
-    gap: 0;
-    font-size: 0.68rem;
+  .hn-res { min-height: 34px; padding: 0.1rem 0.45rem 0.1rem 0.15rem; gap: 0.25rem; }
+  .hn-res-medal { width: 26px; height: 26px; }
+  .hn-res-medal .hn-icon { width: 17px; height: 17px; }
+  .hn-res-val { font-size: 0.9rem; }
+  .hn-res--date { padding-left: 0.5rem; }
+  .hn-res--date .hn-res-medal { display: none; }
+  .hn-res--date .hn-res-text { min-width: 0; }
+  .hn-res--date .hn-res-val { min-width: 0; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; }
+  .hn-date-long { display: none; }
+  .hn-date-short { display: inline; }
+  .hn-speed-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
-  .hn-res {
-    flex: 1 1 auto;
-  }
-  .hn-res--date .hn-res-val {
-    min-width: 0;
-  }
+  .hn-speed .kit-btn { min-width: 40px; padding: 0.2rem 0.3rem; }
+}
+@media (max-width: 600px) {
   .hn-side {
     padding: 0.4rem 0.3rem 0.5rem;
   }
@@ -1273,7 +1559,7 @@ button:focus:not(:focus-visible) {
     gap: 2px;
   }
   .hn-tab.kit-btn {
-    font-size: 0.64rem;
+    font-size: 0.7rem;
     letter-spacing: 0;
   }
   .hn-panel {

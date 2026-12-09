@@ -13,10 +13,10 @@ import {
 import { d } from '../components/ui';
 import { Icon, type IconName } from '../components/icons';
 import { refusal } from '../sim/actions';
-import { CHAPTERS, CITY, END_YEAR, HOUSE_COLOUR, HOUSES, REGION_NAMES, formatDate } from '../sim/content';
+import { CHAPTERS, CITY, END_YEAR, HOUSE_COLOUR, HOUSES, REGION_NAMES, formatDate, shortDate } from '../sim/content';
 import type { GameAction, GameState } from '../sim/types';
 import { creditLimit, netWorth } from '../sim/world';
-import { FONT, UI } from '../theme';
+import { FONT, HOUSE_INK, UI } from '../theme';
 
 /** Days per second at each speed. */
 const SPEEDS: readonly { label: string; rate: number; icon: IconName }[] = [
@@ -159,28 +159,6 @@ export default function GameScreen() {
     setTargeting(false);
   }, [selectedUnit, act]);
 
-  // The map and the side panel fill the window below the header, however many rows the header
-  // takes (it wraps on narrower screens): measure where it ends and hand that to the CSS.
-  const headRef = useRef<HTMLElement>(null);
-  const loaded = !!s;
-  useEffect(() => {
-    const head = headRef.current;
-    if (!head) return;
-    const set = () => {
-      const bottom = head.getBoundingClientRect().bottom + window.scrollY;
-      document.documentElement.style.setProperty('--hn-above-map', `${Math.ceil(bottom)}px`);
-    };
-    set();
-    const ro = new ResizeObserver(set);
-    ro.observe(head);
-    window.addEventListener('resize', set);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', set);
-      document.documentElement.style.removeProperty('--hn-above-map');
-    };
-  }, [loaded]);
-
   // Keys: space pauses, 1 to 5 set the speed, Escape cancels "Send to".
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -264,15 +242,18 @@ export default function GameScreen() {
   return (
     <div className="hn-screen" style={{ background: UI.ground, color: UI.text, fontFamily: FONT.body }}>
       <PortalNav variant="header" />
-      <header ref={headRef} className="hn-head hn-wood">
+      <header className="hn-head hn-wood">
         <div className="hn-head-group">
           <Link to="/" className="hn-brand" onClick={() => flush()}>
-            <Icon name="crest" size={26} />The House of Niccolò
+            <Icon name="crest" size={26} /><span className="hn-brand-name">The House of Niccolò</span>
           </Link>
           <span className="hn-res hn-res--date">
             <span className="hn-res-medal"><Icon name="date" size={20} /></span>
             <span className="hn-res-text">
-              <span className="hn-res-val" aria-live="off" data-day={s.day}>{formatDate(s.day)}</span>
+              <span className="hn-res-val" aria-live="off" data-day={s.day}>
+                <span className="hn-date-long">{formatDate(s.day)}</span>
+                <span className="hn-date-short">{shortDate(s.day)}</span>
+              </span>
               <span className="hn-res-label">{running ? `${SPEEDS[speed].label} pace` : 'Time stands still'}</span>
             </span>
           </span>
@@ -280,8 +261,8 @@ export default function GameScreen() {
         <div className="hn-head-group hn-speed" role="group" aria-label="Speed">
           {SPEEDS.map((sp, i) => (
             <button key={sp.label} type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn"
-              aria-pressed={speed === i} onClick={() => setSpeed(i)} disabled={s.status !== 'active'} title={`${sp.label} (key ${i + 1})`}>
-              <Icon name={sp.icon} size={14} />{sp.label}
+              aria-pressed={s.status === 'active' && speed === i} onClick={() => setSpeed(i)} disabled={s.status !== 'active'} title={`${sp.label} (key ${i + 1})`}>
+              <Icon name={sp.icon} size={14} /><span className="hn-speed-label">{sp.label}</span>
             </button>
           ))}
         </div>
@@ -358,7 +339,6 @@ export default function GameScreen() {
       )}
 
       {s.status === 'ended' && <EndLedger s={s} />}
-      <PortalNav variant="footer" />
     </div>
   );
 }
@@ -414,9 +394,10 @@ function EndLedger({ s }: { s: GameState }) {
             {rows.map((r, i) => (
               <tr key={r.id} style={r.id === 'player' ? { fontWeight: 700 } : undefined}>
                 <td style={{ width: '2rem', color: UI.textSoft }}>{i + 1}.</td>
-                <td style={{ color: r.id === 'player' ? UI.brass : UI.text }}>
+                <td>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span className="hn-swatch" style={{ background: HOUSE_COLOUR[r.id] }} aria-hidden />{r.name}
+                    <span className="hn-swatch" style={{ background: HOUSE_COLOUR[r.id] }} aria-hidden />
+                    <span style={{ color: HOUSE_INK[r.id] }}>{r.name}</span>
                   </span>
                 </td>
                 <td className="num">{d(r.worth)}</td>

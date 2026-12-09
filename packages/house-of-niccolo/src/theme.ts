@@ -57,3 +57,15 @@ export const FONT = {
   body: 'var(--hn-font-body)',
   data: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace',
 } as const;
+
+/**
+ * Each house's colour as lettering on parchment: the same hue as its swatch (`HOUSE_COLOUR`, and the
+ * map's `--map-house-*`), darkened where the swatch itself would fall under 4.5:1 (the Medici gold).
+ */
+export const HOUSE_INK = {
+  player: 'var(--hn-player-ink)',
+  stpol: 'var(--hn-stpol-ink)',
+  doria: 'var(--hn-doria-ink)',
+  vatachino: 'var(--hn-vatachino-ink)',
+  medici: 'var(--hn-medici-ink)',
+} as const;

@@ -160,8 +160,12 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   medallions, ledger tabs, charter-on-a-scroll cards with a wax seal, ledger lines with dotted
   leaders, progress as gold bars in a trough, and an original icon set for every good, building,
   unit, troop and figure. Dark mode is the same room by candlelight, not an inversion.
-- **Layout**: the map's height follows the header's measured bottom (`--hn-above-map`), so a header
-  that wraps never pushes the map off the screen.
+- **Layout**: above 900px the game screen is a full-height flex column (100dvh) with no page scroll:
+  the header stays on one row by shedding first the medallions' size, then the figure labels, then the
+  speed buttons' words (all kept as accessible names), and the map row takes the rest. Below 900px the
+  map and the panel stack and the page scrolls; the figures become one sideways strip.
+- **House colours** are one palette: the map's `--map-house-*` hues, with darker `--hn-*-ink` variants
+  where a house's colour is used as text. The player's crest is the player's blue.
 
 ## 9. Testing
 
