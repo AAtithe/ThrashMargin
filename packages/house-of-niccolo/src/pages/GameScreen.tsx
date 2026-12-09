@@ -159,6 +159,28 @@ export default function GameScreen() {
     setTargeting(false);
   }, [selectedUnit, act]);
 
+  // The map and the side panel fill the window below the header, however many rows the header
+  // takes (it wraps on narrower screens): measure where it ends and hand that to the CSS.
+  const headRef = useRef<HTMLElement>(null);
+  const loaded = !!s;
+  useEffect(() => {
+    const head = headRef.current;
+    if (!head) return;
+    const set = () => {
+      const bottom = head.getBoundingClientRect().bottom + window.scrollY;
+      document.documentElement.style.setProperty('--hn-above-map', `${Math.ceil(bottom)}px`);
+    };
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(head);
+    window.addEventListener('resize', set);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', set);
+      document.documentElement.style.removeProperty('--hn-above-map');
+    };
+  }, [loaded]);
+
   // Keys: space pauses, 1 to 5 set the speed, Escape cancels "Send to".
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -242,7 +264,7 @@ export default function GameScreen() {
   return (
     <div className="hn-screen" style={{ background: UI.ground, color: UI.text, fontFamily: FONT.body }}>
       <PortalNav variant="header" />
-      <header className="hn-head hn-wood">
+      <header ref={headRef} className="hn-head hn-wood">
         <div className="hn-head-group">
           <Link to="/" className="hn-brand" onClick={() => flush()}>
             <Icon name="crest" size={26} />The House of Niccolò

@@ -51,20 +51,6 @@ export const UI = {
   gold: 'var(--ui-gold)',
 } as const;
 
-/** The map: sea lanes, roads, closed country, and danger. */
-export const MAP = {
-  sea: 'var(--hn-sea)',
-  road: 'var(--hn-road)',
-  danger: 'var(--hn-danger)',
-  closed: 'var(--hn-closed)',
-  city: 'var(--hn-city)',
-  cityRing: 'var(--hn-city-ring)',
-  label: 'var(--hn-label)',
-  labelHalo: 'var(--hn-label-halo)',
-  select: 'var(--hn-select)',
-  plague: 'var(--hn-plague)',
-} as const;
-
 /** The font stacks, as CSS variables set once in styles.css. */
 export const FONT = {
   display: 'var(--hn-font-display)',

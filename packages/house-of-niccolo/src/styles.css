@@ -69,22 +69,11 @@
   --ui-trough: #3d2516;
 
   /* The map (MapView.tsx reads these; it is being redrawn separately, so they stay as they were). */
-  --hn-sea: #3f6b7a;
-  --hn-road: #7a5a3a;
-  --hn-danger: #a8342f;
-  --hn-closed: #8f8678;
-  --hn-city: #2a251e;
-  --hn-city-ring: #f8f4eb;
-  --hn-label: #2a251e;
-  --hn-label-halo: rgba(248, 244, 235, 0.92);
-  --hn-select: #b0700f;
-  --hn-plague: #6a7a2a;
   --hn-player: #1f5fa8;
   --hn-stpol: #a8342f;
   --hn-doria: #7a3f8a;
   --hn-vatachino: #2f6b3a;
   --hn-medici: #8a6a10;
-  --hn-paper-filter: none;
 
   /* Icons (components/icons.tsx): an ink outline and the paints of the illustrations. */
   --ic-line: #3a2412;
@@ -198,23 +187,12 @@
   --ui-gold-ink: #f0cf7c;
   --ui-trough: #170d06;
 
-  --hn-sea: #7fb3c4;
-  --hn-road: #c4a27a;
-  --hn-danger: #e0707a;
-  --hn-closed: #6b7a84;
-  --hn-city: #e6ddc9;
-  --hn-city-ring: #0d1419;
-  --hn-label: #e6ddc9;
-  --hn-label-halo: rgba(13, 20, 25, 0.88);
-  --hn-select: #e0b060;
-  --hn-plague: #b0c060;
   --hn-player: #6fa8e8;
   --hn-stpol: #e0707a;
   --hn-doria: #c08ad0;
   --hn-vatachino: #7fc08a;
   --hn-medici: #d9b44a;
   /* The pen-and-ink sheet, turned to a night chart. */
-  --hn-paper-filter: invert(0.9) hue-rotate(185deg) saturate(0.6) brightness(0.95);
 
   /* By candlelight the paints are a little lower and the outline a little darker, so the pictures
      glow softly on the dimmed parchment instead of shouting. */
@@ -422,8 +400,8 @@ button:focus:not(:focus-visible) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem 0.9rem;
-  padding: 0.45rem 0.9rem 0.5rem;
+  gap: 0.45rem 0.6rem;
+  padding: 0.45rem 0.7rem 0.5rem;
   border-bottom: 3px solid var(--ui-wood-deep);
   box-shadow: 0 3px 8px var(--ui-shadow);
   z-index: 2;
@@ -467,7 +445,13 @@ button:focus:not(:focus-visible) {
 }
 .hn-head-group--figures {
   margin-left: auto;
-  gap: 0.35rem;
+  gap: 0.3rem;
+}
+/* Between a laptop and a wide screen the bar is tight: the medallions shrink so it stays one row. */
+@media (max-width: 1500px) {
+  .hn-res { padding-right: 0.45rem; gap: 0.25rem; }
+  .hn-res-medal { width: 26px; height: 26px; }
+  .hn-brand { font-size: 0.95rem; }
 }
 
 /* A figure in the header: a parchment plaque set into the wood, with a round medallion for its
@@ -516,7 +500,7 @@ button:focus:not(:focus-visible) {
   min-width: 8.6rem;
 }
 .hn-res--chapter .hn-res-val {
-  max-width: 9.5rem;
+  max-width: 8rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -540,7 +524,7 @@ button:focus:not(:focus-visible) {
   min-width: 0;
   position: relative;
   overflow: hidden;
-  height: calc(100vh - 7.5rem);
+  height: calc(100vh - var(--hn-above-map, 7.5rem));
   min-height: 420px;
   background: var(--ui-ground);
   touch-action: none;
@@ -558,9 +542,6 @@ button:focus:not(:focus-visible) {
 .hn-map svg.hn-targeting {
   cursor: crosshair;
 }
-.hn-paper {
-  filter: var(--hn-paper-filter);
-}
 /* A carved inner edge round the map, drawn over it without catching the mouse. */
 .hn-map-wrap::after {
   content: "";
@@ -576,7 +557,7 @@ button:focus:not(:focus-visible) {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 7.5rem);
+  height: calc(100vh - var(--hn-above-map, 7.5rem));
   min-height: 420px;
   padding: 0.5rem 0.55rem 0.6rem;
   border-left: 3px solid var(--ui-wood-deep);
@@ -1114,12 +1095,6 @@ button:focus:not(:focus-visible) {
   font-size: 1.05rem;
 }
 
-.hn-map-label {
-  paint-order: stroke;
-  stroke: var(--hn-label-halo);
-  stroke-linejoin: round;
-  pointer-events: none;
-}
 
 /* ================================================================================================
  * The lobby: a charter laid on a wooden table.
