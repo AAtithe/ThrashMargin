@@ -179,14 +179,45 @@ and a save reloaded mid-game carrying on identically; one day at a time equal to
 saves; every city reachable once the map is open. About 2.5 million assertions in about 100 seconds;
 `npm run check` runs `--quick` (two Factor games, Banker only, about 35 seconds).
 
+**Balance: `npm run ladder:house`** (`scripts/ladder.ts`; not in `npm run check`). Whole games, 1460
+to 1484 or bankruptcy, for three scripted players over many seeds (default 150) in child processes
+across the cores: the harness's player (`default`, `scripts/bot.ts`), the **banker**
+(`scripts/bot-banker.ts`: banks in the richest cities on the Medici line, loans to princes at peace,
+agents at court and on guard, soldiering only where a chapter asks) and the **captain**
+(`scripts/bot-captain.ts`: barracks, up to three companies under the best condotte, patrols,
+armouries; trade kept modest). Both new players act only through `processAction` and share a kit of
+the chapter work every plan does alike (the cloth train, Trebizond silk, the Kouklia sugar, the
+Gambia gold run, Danzig furs). It reports per player and difficulty the win and bankruptcy rates,
+the year each chapter fell (quartiles), the objectives still unmet at the last look before each
+chapter fell (what held it up), and the final net worth against each rival. Flags: `--seeds`,
+`--bot`, `--difficulty` (comma lists or `all`), `--quick` (12 seeds), `--jobs`, `--prefix`,
+`--json FILE`. A game takes about 15 to 20 seconds; 150 seeds for all three players on one
+difficulty is about 40 minutes on four cores. Use it, at 150 seeds, for any change to the economy,
+the chapters or the rivals.
+
 ## 10. Deferred, and why
 
 - **No guided tour.** The game opens on an introduction card and the Chapter tab carries the
   objectives. A tour needs the `data-tour-target` hooks and a driver in `scripts/tours/` like the
   other games; `loading-check.cjs` marks the game `tour: false` until then.
-- **Balance is measured with one scripted player.** It wins every chapter between 1477 and 1480 on
-  Factor. A human who plans well will be faster; the late objectives (400,000 net worth, five banks)
-  are the real test. Rivals finish between about 200,000 and 1,000,000 (the Medici richest).
+- **Balance: measured, not yet tuned.** The first ladder (2026-12-09, 150 seeds each, median year
+  all eight chapters were won, and final net worth):
+
+  | Player | Apprentice | Factor | Banker | Final worth (Factor) |
+  |---|---|---|---|---|
+  | default (`bot.ts`) | | 1479.1, 96% won | | 1.46M |
+  | banker | 1467.4, 99% | 1467.9, 100% | 1468.4, 100% | 3.19M |
+  | captain | 1468.7, 100% | 1469.1, 100% | 1469.9, 100% | 1.59M |
+
+  No bankruptcies in 1,050 games. Every player out-worths every rival at the end, the Medici
+  (about 1.0M) included; St Pol, Doria and the Vatachino finish at 300,000 to 480,000. So a focused
+  plan finishes the story about 1468, sixteen years early, and difficulty moves that by about a year.
+  Banking is the strongest plan by far: banks have no cap for the player and pay back in under two
+  years, and a repaid loan gives a point of standing whatever its size, so the banker holds standing
+  100 by 1468. The default player's late finish (chapter 7, about 1479) is its own slow ramp to a
+  company of 400, not the game's. What held chapters up: net worth in chapters 2 to 5 for every
+  plan, the Cypriot condotta in chapter 3 (about half the games), standing 60 for the banker in
+  chapter 6, and the 400-strength company in chapter 7. The tuning is for a later pass.
 - **Phones work but the game is built for a mouse.** The map takes the top of a phone screen and the
   panel follows; right-click has the Send to button as its touch equivalent.
 
