@@ -22,14 +22,14 @@ import { fileURLToPath } from 'node:url';
 import { processAction, refusal } from '../src/sim/actions';
 import { CITY, DIFFICULTY, END_DAY, dayOf, GOOD, UNIT, yearOf } from '../src/sim/content';
 import { findPath } from '../src/sim/map';
-import { alerts, type Alert, type AlertKind } from '../src/sim/alerts';
-import { balanceSheet, ledgerView, seriesPoints, SERIES_CAP, SERIES_COLUMNS } from '../src/sim/ledger';
+import { CASH_URGENT_DAYS, CASH_WARN_DAYS, alerts, cashLevel, dayCount, ducats, type Alert, type AlertKind } from '../src/sim/alerts';
+import { balanceSheet, ledgerView, seriesPoints, SERIES_CAP, SERIES_COLUMNS, transferValue } from '../src/sim/ledger';
 import { edgesFrom, findPath as pathFor, routeKey } from '../src/sim/map';
 import { createInitialState, isCurrentShape, migrateState, newGame } from '../src/sim/state';
 import { finalReport, summarySince } from '../src/sim/summary';
 import type { GameAction, GameState, GoodId, LedgerYear } from '../src/sim/types';
 import { TEMPERAMENTS, closedRoads, temperaments } from '../src/sim/variety';
-import { CHRONICLE_KINDS, HIGHLIGHTS_CAP, cargoTotal, creditLimit, netWorth, strength, warehouseCap } from '../src/sim/world';
+import { CHRONICLE_KINDS, HIGHLIGHTS_CAP, cargoTotal, creditLimit, log as chronicle, netWorth, strength, upkeep, warehouseCap } from '../src/sim/world';
 import { botTurn } from './bot';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -251,11 +251,26 @@ function ledgerChecks(s: GameState, tag: string): void {
   check(parts.every(p => p.split(',').length === SERIES_COLUMNS.length && p.split(',').every(x => /^-?\d+$/.test(x))), `${tag}: series whole numbers`);
   for (let i = 1; i < rows.length; i++) check(rows[i].day > rows[i - 1].day, `${tag}: series in order`);
   const b = balanceSheet(s, 'player');
-  check(Math.abs(b.cash - b.debt + b.goods + b.buildings + b.fleet + b.companies + b.loans - b.worth) <= 4, `${tag}: balance sheet adds up to net worth (${JSON.stringify(b)})`);
+  check(b.cash - b.debt + b.goods + b.buildings + b.fleet + b.companies + b.loans === b.worth, `${tag}: balance sheet rows add up to the net worth shown (${JSON.stringify(b)})`);
+  check(b.worth === netWorth(s, 'player') && b.cash === Math.round(s.houses.player.cash) && b.debt === Math.round(s.houses.player.debt), `${tag}: balance sheet worth, cash and debt as shown elsewhere`);
+  check([b.goods, b.buildings, b.fleet, b.companies, b.loans].every(x => Number.isInteger(x) && x >= 0), `${tag}: balance sheet headings whole and not negative`);
+  // Goods handed between the house's own lines (warehouse, workshop, a unit loading) cancel out.
+  const xs = (lines: { xIn?: number; xOut?: number }[]) => lines.reduce((n, x) => n + (x.xIn ?? 0) - (x.xOut ?? 0), 0);
+  const cur = Object.values(l.current.routes);
+  check(Math.abs(xs(cur)) <= 1e-6 * Math.max(1, cur.reduce((n, x) => n + (x.xIn ?? 0), 0)), `${tag}: this year's transfers cancel (${xs(cur)})`);
+  const life = Object.values(l.lifetime);
+  check(Math.abs(xs(life)) <= 0.01 * life.length + 1e-6, `${tag}: lifetime transfers cancel (${xs(life)})`);
+  for (const [k, ln] of Object.entries(l.lifetime)) {
+    check((ln.xIn ?? 0) >= 0 && (ln.xOut ?? 0) >= 0, `${tag}: route ${k} transfers negative`);
+    if (k.startsWith('ws:')) check(ln.kind === 'workshop' && ln.sold === 0 && ln.bought === 0, `${tag}: workshop line ${k} books only transfers and running`);
+  }
   const v = ledgerView(s);
   check(v.series.length === rows.length && v.rivals.length === 4, `${tag}: ledger view`);
   const rowsProfit = v.routes.current.reduce((n, r) => n + r.profit, 0);
   check(Math.abs(rowsProfit - v.totals.current.profit) <= v.routes.current.length, `${tag}: route rows sum to the total`);
+  const lifeProfit = v.routes.lifetime.reduce((n, r) => n + r.profit, 0);
+  check(Math.abs(lifeProfit - v.totals.lifetime.profit) <= v.routes.lifetime.length + 1, `${tag}: lifetime rows sum to the lifetime total`);
+  for (const r of v.routes.current) check(r.profit === Math.round(r.sold - r.bought - r.running) || Math.abs(r.sold - r.bought - r.running - r.profit) <= 2, `${tag}: a row's profit is its sold less bought less running`);
   for (let i = 1; i < v.routes.current.length; i++) check(v.routes.current[i - 1].profit >= v.routes.current[i].profit, `${tag}: routes sorted by profit`);
 }
 
@@ -270,6 +285,9 @@ function alertChecks(s: GameState, tag: string): Alert[] {
     check(!ids.has(a.id), `${tag}: alert id ${a.id} repeated`);
     ids.add(a.id);
     check(a.text.length > 10 && !/undefined|NaN/.test(a.text), `${tag}: alert text ${a.text}`);
+    check(!/\b1 days\b|\b1 loads\b|in 0 days|within 0 days/.test(a.text), `${tag}: alert plural ${a.text}`);
+    // Money has thousands separators: no bare run of four digits once the years (14xx) are taken out.
+    check(!/\d{4,}/.test(a.text.replace(/\b14\d\d\b/g, '')), `${tag}: alert money unformatted ${a.text}`);
     if (i) check(LEVELS[list[i - 1].level] <= LEVELS[a.level], `${tag}: alerts sorted by level`);
     if (a.unitId) check(s.units.some(u => u.id === a.unitId && u.owner === 'player'), `${tag}: alert names a unit of yours`);
     if (a.city) check(CITY[a.city], `${tag}: alert city`);
@@ -403,7 +421,9 @@ function canonical(s: GameState): string {
 const IDENTITY: Record<string, string> = {
   'advance-only factor': '57e114ac8846c4ea8c897069d3db2ed7e515a4816ac2ca72947b493808681f35',
   'advance-only banker': '97dd02c9c2f02a67f37bbbf45b5d61334c3fefb6adfb84b2913bc27dd09af5cd',
-  scripted: 'a031c6a07169d50e4c5caaf805171290a47641c47d35cd3a6c0c183ffbe41118',
+  // Re-recorded for the corrected opening text (Astorre's company starts idle with an offer); the
+  // rules are unchanged: with the old sentence put back the run gives a031c6a0…41118 as before.
+  scripted: '1fd2ef4bfb36e4c1146b7a41a18d1a7dccae5a8c764f84cc1bf1387db6111715',
 };
 
 function advanceOnly(difficulty: GameState['difficulty']): GameState {
@@ -491,6 +511,11 @@ section(`variety on: whole games won by the scripted player (${VARIETY_SEEDS} se
     check(s.chapter.won, `${seed}: variety game won every chapter (reached ${s.chapter.index + 1})`);
     for (const t of Object.values(s.variety!.temper)) tempers.add(t);
     check(s.variety!.fired >= 60, `${seed}: variety events fired (${s.variety!.fired})`);
+    // Chance events never push the story out of the final chronicle.
+    const hl = finalReport(s).highlights;
+    check(hl[0]?.day === 0 && hl[0].kind === 'chapter', `${seed}: the opening chapter is still the first highlight`);
+    check(hl.filter(c => c.kind === 'chapter' && / is complete\./.test(c.text)).length === 8, `${seed}: every chapter's completion is in the highlights`);
+    check(hl.filter(c => c.kind === 'history').length >= 5, `${seed}: the history is in the highlights`);
     console.log(`     ${seed}: ${s.chapter.won ? `won in ${yearOf(s.chapter.wonDay!)}` : `chapter ${s.chapter.index + 1}`}, ended by ${s.endReason}, worth ${netWorth(s, 'player').toLocaleString('en-GB')}, ${s.variety!.fired} events, ${Object.values(s.variety!.temper).join('/')}, ${Date.now() - t0} ms`);
   }
   check(quick || tempers.size >= 3, `temperaments vary across seeds (${[...tempers].join(', ')})`);
@@ -548,6 +573,13 @@ section('ledger and summaries at the end of a game', () => {
     for (let i = 1; i < r.chapters.length; i++) check(r.chapters[i].day! >= r.chapters[i - 1].day!, `${tag}: chapters in order`);
     check(r.chapters[7].day === s.chapter.wonDay, `${tag}: the last chapter's day is the day the game was won`);
     check(r.bestRoutes.length === 3 && r.worstRoutes.length === 3 && r.bestRoutes[0].profit >= r.worstRoutes[0].profit, `${tag}: best and worst routes`);
+    check(!r.worstRoutes.some(w => r.bestRoutes.some(b => b.key === w.key)), `${tag}: no route both best and worst`);
+    // Workshops have their own line, and the Bruges warehouse is no longer charged for the dyeworks'
+    // inputs while the trains that carry its cloth book the sales.
+    const ws = v.routes.lifetime.find(x => x.key === 'ws:bruges');
+    check(ws && ws.kind === 'workshop' && ws.transferOut > 0 && ws.running > 0, `${tag}: the dyeworks has a line`);
+    const wh = v.routes.lifetime.find(x => x.key === 'wh:bruges');
+    check(!wh || wh.profit >= -0.1 * Math.max(1, wh.sold), `${tag}: the Bruges warehouse is not charged for the dyeworks (${wh?.profit} on ${wh?.sold})`);
     check(r.sold.reduce((n, x) => n + x.qty, 0) === soldQty, `${tag}: goods sold`);
     check(r.highlights.length > 20 && r.highlights.length <= HIGHLIGHTS_CAP, `${tag}: highlights (${r.highlights.length})`);
     for (let i = 1; i < r.highlights.length; i++) check(r.highlights[i].day >= r.highlights[i - 1].day, `${tag}: highlights oldest first`);
@@ -692,6 +724,75 @@ section('alerts: each kind fires, ids are stable, the list is sorted', () => {
   const ms = (performance.now() - t0) / 200;
   check(ms < 5, `alerts take ${ms.toFixed(2)} ms on a late game`);
   console.log(`     alerts on a late game: ${ms.toFixed(3)} ms each`);
+});
+
+// ---------------------------------------------------------------------------------------------
+
+section('review fixes: highlights, the workshop line, best and worst, alert wording', () => {
+  // A. The highlights' cap drops the oldest chance event, never the story.
+  const h = fresh('hl', 'factor', true);
+  chronicle(h, 'chapter', 'A chapter is complete.', 'story');
+  for (let i = 0; i < HIGHLIGHTS_CAP * 2; i++) { h.day += 1; chronicle(h, 'event', `Chance ${i}.`, 'warn', undefined, true); }
+  const hl = h.ledger.highlights;
+  check(hl.length === HIGHLIGHTS_CAP, `highlights at the cap (${hl.length})`);
+  check(hl[0].day === 0 && hl[0].kind === 'chapter' && hl[1].text === 'A chapter is complete.', 'the story survives a flood of chance events');
+  check(hl[hl.length - 1].text === `Chance ${HIGHLIGHTS_CAP * 2 - 1}.` && !hl.some(c => c.text === 'Chance 0.'), 'the oldest chance events went first');
+  for (let i = 1; i < hl.length; i++) check(hl[i].day >= hl[i - 1].day, 'highlights stay oldest first');
+
+  // C. A workshop's batch, and a train loading its cloth, book transfers that cancel; the sale is the train's.
+  let c = fresh('ws');
+  const mule = c.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  c = processAction(c, { type: 'ADVANCE', days: 1 });
+  const ws = c.ledger.lifetime['ws:bruges'];
+  check(ws && ws.kind === 'workshop' && (ws.xOut ?? 0) > 0 && ws.running > 0, 'a day of the dyeworks writes its line');
+  check(Math.abs((ws?.xOut ?? 0) - 3 * transferValue('bruges', 'cloth')) < 1e-6, 'the dyeworks is credited its cloth at the Bruges price');
+  const cloth = c.warehouses.find(w => w.owner === 'player' && w.city === 'bruges')!.goods.cloth ?? 0;
+  c = processAction(c, { type: 'TRANSFER', unitId: mule.id, good: 'cloth', qty: cloth, dir: 'load' });
+  const ml = c.ledger.lifetime[mule.id];
+  check(ml && Math.abs((ml.xIn ?? 0) - cloth * transferValue('bruges', 'cloth')) < 1e-6, 'loading charges the train the cloth');
+  const v0 = ledgerView(c);
+  check(v0.routes.current.reduce((n, r) => n + r.profit, 0) === v0.totals.current.profit || Math.abs(v0.routes.current.reduce((n, r) => n + r.profit, 0) - v0.totals.current.profit) <= v0.routes.current.length, 'rows still sum to the total');
+  check(v0.totals.current.bought === 0 && v0.totals.current.sold === 0, 'transfers are not purchases or sales');
+
+  // D. With four or five routes, best and worst never share a line.
+  for (const n of [3, 4, 5, 6, 8]) {
+    const d = fresh('routes');
+    for (let i = 0; i < n; i++) d.ledger.lifetime[`wh:x${i}`] = { bought: 0, sold: 100 * i + 50, qtyBought: 0, qtySold: 1, running: 0, trips: 0, name: `L${i}`, kind: 'warehouse' };
+    const r = finalReport(d);
+    const keys = new Set(r.bestRoutes.map(x => x.key));
+    check(r.bestRoutes.length === Math.min(3, n) && r.worstRoutes.length === Math.max(0, Math.min(3, n - 3)), `${n} routes: best ${r.bestRoutes.length}, worst ${r.worstRoutes.length}`);
+    check(r.worstRoutes.every(x => !keys.has(x.key)), `${n} routes: best and worst do not overlap`);
+    if (r.worstRoutes.length) check(r.worstRoutes[0].key === 'wh:x0', `${n} routes: the worst first`);
+  }
+
+  // E. Money, plurals, the cash alarm's hysteresis, the idle train's advice, the idle company's panel.
+  check(ducats(1234567.4) === '1,234,567 d' && ducats(-1500) === '-1,500 d' && ducats(999) === '999 d', 'ducats');
+  check(dayCount(1) === '1 day' && dayCount(0) === '0 days' && dayCount(12) === '12 days', 'day counts');
+  check(cashLevel(CASH_URGENT_DAYS - 1) === 'urgent' && cashLevel(CASH_URGENT_DAYS) === 'warn' && cashLevel(CASH_WARN_DAYS) === null, 'cash thresholds');
+  check(cashLevel(CASH_URGENT_DAYS + 1, 'urgent') === 'urgent' && cashLevel(CASH_URGENT_DAYS + 3, 'urgent') === 'warn', 'urgent holds three days past its threshold');
+  check(cashLevel(CASH_WARN_DAYS + 1, 'warn') === 'warn' && cashLevel(CASH_WARN_DAYS + 3, 'warn') === null, 'warn holds three days past its threshold');
+  check(cashLevel(CASH_URGENT_DAYS + 1, 'warn') === 'warn', 'warn does not become urgent above the threshold');
+  const e = fresh('cash');
+  const keep = e.units.filter(u => u.owner === 'player').reduce((n, u) => n + upkeep(u), 0);
+  e.houses.player.debt = creditLimit(e);
+  e.houses.player.cash = keep * (CASH_URGENT_DAYS + 1) + 0.5;
+  const first = alerts(e).find(a => a.id === 'cash-low');
+  check(first?.level === 'warn', `eleven days of keep is a warning (${first?.level})`);
+  check(alerts(e, [{ ...first!, level: 'urgent' }]).find(a => a.id === 'cash-low')?.level === 'urgent', 'and stays urgent if it was');
+  check(/\b11 days\b/.test(first?.text ?? '') && / d a day/.test(first?.text ?? ''), `cash text: ${first?.text}`);
+  e.houses.player.debt = 2e5;
+  e.houses.player.overLimitDays = 90;
+  const over = alerts(e).find(a => a.kind === 'credit-over')!;
+  check(/200,000 d/.test(over.text) && /about 1 day before/.test(over.text), `credit over text: ${over.text}`);
+  const i0 = fresh('idle');
+  const co = i0.units.find(u => u.owner === 'player' && u.kind === 'company')!;
+  check(alerts(i0).find(a => a.id === `idle-company:${co.id}`)?.action === 'select-unit', 'the idle company opens its own panel');
+  const tm = i0.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  tm.cargo = { cloth: 1 };
+  const idle = alerts(i0).find(a => a.id === `idle-unit:${tm.id}`)!;
+  check(!/route/.test(idle.text) && /1 load aboard/.test(idle.text), `a train with cargo is told to sell, not to take a route: ${idle.text}`);
+  tm.cargo = {};
+  check(/Give it a route/.test(alerts(i0).find(a => a.id === `idle-unit:${tm.id}`)!.text), 'an empty idle train is told to take a route');
 });
 
 // ---------------------------------------------------------------------------------------------

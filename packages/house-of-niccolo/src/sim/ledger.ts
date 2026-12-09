@@ -7,7 +7,7 @@
  * route loops and the monthly point). Reading is `ledgerView`, which returns render-ready rows.
  * Nothing here draws on the dice, so a game with or without the ledger plays the same.
  */
-import { CHAPTERS, CITY, GOOD_IDS, GOOD_VALUE, HOUSES, TROOP, TROOP_KINDS, UNIT, dateOf, yearOf } from './content';
+import { CHAPTERS, CITY, GOOD_IDS, GOOD_VALUE, HOUSES, TROOP, TROOP_KINDS, UNIT, WORKSHOP, dateOf, yearOf } from './content';
 import type {
   AiHouseId, Cargo, CityId, GameState, GoodId, HouseId, Ledger, LedgerLine, LedgerYear, Unit, UnitKind,
 } from './types';
@@ -48,7 +48,10 @@ export function emptyLedger(day: number): Ledger {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function roundLine(l: LedgerLine): LedgerLine {
-  return { bought: r2(l.bought), sold: r2(l.sold), qtyBought: l.qtyBought, qtySold: l.qtySold, running: r2(l.running), trips: l.trips };
+  const out: LedgerLine = { bought: r2(l.bought), sold: r2(l.sold), qtyBought: l.qtyBought, qtySold: l.qtySold, running: r2(l.running), trips: l.trips };
+  if (l.xIn) out.xIn = r2(l.xIn);
+  if (l.xOut) out.xOut = r2(l.xOut);
+  return out;
 }
 
 function roundYear(y: LedgerYear): LedgerYear {
@@ -73,11 +76,22 @@ export function routeKeyOf(unitId: string | null, city: CityId): string {
   return unitId ?? `wh:${city}`;
 }
 
+/** The key a city's workshop is booked under. */
+export const workshopKey = (city: CityId) => `ws:${city}`;
+
+const isBuildingKey = (key: string) => key.startsWith('wh:') || key.startsWith('ws:');
+
+function workshopName(city: CityId): string {
+  const wk = CITY[city]?.workshop;
+  return `${wk ? WORKSHOP[wk].name : 'Workshop'} at ${cityName(city)}`;
+}
+
 function lifetimeLine(s: GameState, key: string, city: CityId): Ledger['lifetime'][string] {
   const l = s.ledger;
-  const u = key.startsWith('wh:') ? undefined : s.units.find(x => x.id === key);
-  const name = u ? u.name : `Warehouse at ${cityName(city)}`;
-  const kind: UnitKind | 'warehouse' = u ? u.kind : 'warehouse';
+  const u = isBuildingKey(key) ? undefined : s.units.find(x => x.id === key);
+  const ws = key.startsWith('ws:');
+  const name = u ? u.name : ws ? workshopName(city) : `Warehouse at ${cityName(city)}`;
+  const kind: UnitKind | 'warehouse' | 'workshop' = u ? u.kind : ws ? 'workshop' : 'warehouse';
   let line = l.lifetime[key];
   if (!line) {
     line = { ...emptyLine(), name, kind };
@@ -102,6 +116,70 @@ export function recordTrade(
     if (side === 'buy') { ln.bought += value; ln.qtyBought += qty; } else { ln.sold += value; ln.qtySold += qty; }
   }
   if (side === 'buy') { life.bought = r2(life.bought + value); life.qtyBought += qty; } else { life.sold = r2(life.sold + value); life.qtySold += qty; }
+}
+
+/**
+ * What goods are worth when they pass between the house's own lines in a city: the city's base
+ * price for the good (what it would fetch, give or take, where it stands), or its reference value
+ * where the city does not trade it. Fixed, so a transfer books the same whatever the market did.
+ */
+export function transferValue(city: CityId, good: GoodId): number {
+  return CITY[city]?.market[good]?.[0] ?? GOOD_VALUE[good];
+}
+
+/** Hand goods from one of the house's lines to another (no ducats move: the books are untouched). */
+function bookTransfer(s: GameState, from: string, to: string, city: CityId, value: number): void {
+  if (value <= 0) return;
+  const cur = s.ledger.current.routes;
+  const a = (cur[from] ??= emptyLine());
+  const b = (cur[to] ??= emptyLine());
+  a.xOut = (a.xOut ?? 0) + value;
+  b.xIn = (b.xIn ?? 0) + value;
+  const la = lifetimeLine(s, from, city);
+  const lb = lifetimeLine(s, to, city);
+  la.xOut = r2((la.xOut ?? 0) + value);
+  lb.xIn = r2((lb.xIn ?? 0) + value);
+}
+
+/**
+ * A unit loads goods from the warehouse where it stands (`load`), or puts them into it: the unit
+ * takes them at their transfer value, so the sale it makes later is set against what they were
+ * worth, and the warehouse that bought or made them is credited.
+ */
+export function recordTransfer(
+  s: GameState, owner: HouseId, city: CityId, unitId: string, good: GoodId, qty: number, dir: 'load' | 'unload',
+): void {
+  if (owner !== 'player' || !s.ledger || qty <= 0) return;
+  rollLedger(s);
+  const wh = routeKeyOf(null, city);
+  const value = transferValue(city, good) * qty;
+  if (dir === 'load') bookTransfer(s, wh, unitId, city, value);
+  else bookTransfer(s, unitId, wh, city, value);
+}
+
+/**
+ * One batch of a workshop: its inputs taken from the warehouse and its output put back, both at
+ * their transfer value, and its running cost. The workshop's line is what making the goods earned.
+ */
+export function recordWorkshop(
+  s: GameState, owner: HouseId, city: CityId,
+  inputs: Partial<Record<GoodId, number>>, outputs: Partial<Record<GoodId, number>>, running: number,
+): void {
+  if (owner !== 'player' || !s.ledger) return;
+  rollLedger(s);
+  const ws = workshopKey(city);
+  const wh = routeKeyOf(null, city);
+  let vin = 0;
+  let vout = 0;
+  for (const [g, n] of Object.entries(inputs) as [GoodId, number][]) vin += transferValue(city, g) * n;
+  for (const [g, n] of Object.entries(outputs) as [GoodId, number][]) vout += transferValue(city, g) * n;
+  bookTransfer(s, wh, ws, city, vin);
+  bookTransfer(s, ws, wh, city, vout);
+  const life = lifetimeLine(s, ws, city);
+  if (running > 0) {
+    (s.ledger.current.routes[ws] ??= emptyLine()).running += running;
+    life.running = r2(life.running + running);
+  }
 }
 
 /** A trading unit's keep, guards and passage, charged to its route. Only once it has traded. */
@@ -169,10 +247,20 @@ export function balanceSheet(s: GameState, owner: HouseId): BalanceSheet {
   for (const b of s.buildings) if (b.owner === owner) buildings += buildingValue(b) * 0.6;
   let loans = 0;
   if (owner === 'player') for (const l of s.loans) loans += l.amount;
-  return {
-    cash: Math.round(h.cash), debt: Math.round(h.debt), goods: Math.round(goods), buildings: Math.round(buildings),
-    fleet: Math.round(fleet), companies: Math.round(companies), loans: Math.round(loans), worth: netWorth(s, owner),
-  };
+  // Whole ducats that add up to the net worth shown beside them. Cash and debt are as the house
+  // shows them everywhere else; the valued headings are each rounded down, then the ducats that
+  // rounding lost go one each to those that lost most (largest remainders).
+  const worth = netWorth(s, owner);
+  const cash = Math.round(h.cash);
+  const debt = Math.round(h.debt);
+  const exact = [goods, buildings, fleet, companies, loans];
+  const whole = exact.map(Math.floor);
+  let short = worth - cash + debt - whole.reduce((a, b) => a + b, 0);
+  const order = exact.map((v, i) => ({ i, frac: v - whole[i] })).sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (let k = 0; short > 0 && k < order.length; k++, short--) whole[order[k].i] += 1;
+  // Whatever is left (a ducat either way, from cash and debt rounding) sits with the goods.
+  whole[0] += short;
+  return { cash, debt, goods: whole[0], buildings: whole[1], fleet: whole[2], companies: whole[3], loans: whole[4], worth };
 }
 
 /** Add this month's point (called on the first of each month, and on day 0). */
@@ -234,18 +322,26 @@ export function seriesPoints(s: GameState): SeriesPoint[] {
 export interface RouteRow {
   key: string;
   name: string;
-  kind: UnitKind | 'warehouse';
-  /** The unit, or null for a warehouse line. */
+  kind: UnitKind | 'warehouse' | 'workshop';
+  /** The unit, or null for a warehouse or workshop line. */
   unitId: string | null;
-  /** The warehouse's city, or null for a unit. */
+  /** The warehouse's city, or null for a unit (and for a workshop, whose name says where it is). */
   city: CityId | null;
-  /** The unit still sails or walks for the house (always true for a warehouse). */
+  /** The unit still sails or walks for the house (always true for a warehouse or workshop). */
   active: boolean;
+  /**
+   * What the line paid for goods: in the market, and (`transferIn`, included) at their transfer
+   * value for goods taken from another of the house's lines, such as cloth loaded from the warehouse.
+   */
   bought: number;
+  /** What the line got for goods: sales, and (`transferOut`, included) goods handed to another line. */
   sold: number;
   running: number;
   /** sold - bought - running, whole ducats. */
   profit: number;
+  /** The parts of bought and sold that were goods handed between the house's own lines. */
+  transferIn: number;
+  transferOut: number;
   qtyBought: number;
   qtySold: number;
   trips: number;
@@ -282,18 +378,23 @@ export interface LedgerView {
 function routeRow(s: GameState, key: string, ln: LedgerLine): RouteRow {
   const life = s.ledger.lifetime[key];
   const wh = key.startsWith('wh:');
-  const u = wh ? undefined : s.units.find(x => x.id === key && x.owner === 'player');
+  const ws = key.startsWith('ws:');
+  const u = wh || ws ? undefined : s.units.find(x => x.id === key && x.owner === 'player');
+  const xIn = ln.xIn ?? 0;
+  const xOut = ln.xOut ?? 0;
   return {
     key,
-    name: u?.name ?? life?.name ?? key,
-    kind: life?.kind ?? (wh ? 'warehouse' : 'mule'),
-    unitId: wh ? null : key,
+    name: u?.name ?? life?.name ?? (ws ? workshopName(key.slice(3)) : key),
+    kind: life?.kind ?? (wh ? 'warehouse' : ws ? 'workshop' : 'mule'),
+    unitId: wh || ws ? null : key,
     city: wh ? key.slice(3) : null,
-    active: wh || !!u,
-    bought: Math.round(ln.bought),
-    sold: Math.round(ln.sold),
+    active: wh || ws || !!u,
+    bought: Math.round(ln.bought + xIn),
+    sold: Math.round(ln.sold + xOut),
     running: Math.round(ln.running),
-    profit: Math.round(ln.sold - ln.bought - ln.running),
+    profit: Math.round(ln.sold + xOut - ln.bought - xIn - ln.running),
+    transferIn: Math.round(xIn),
+    transferOut: Math.round(xOut),
     qtyBought: ln.qtyBought,
     qtySold: ln.qtySold,
     trips: ln.trips,
@@ -310,6 +411,10 @@ function cityRow(city: CityId, ln: LedgerLine): CityRow {
 const byProfit = (a: RouteRow, b: RouteRow) => b.profit - a.profit || (a.key < b.key ? -1 : 1);
 const byNet = (a: CityRow, b: CityRow) => b.net - a.net || (a.city < b.city ? -1 : 1);
 
+/**
+ * Dealings in the market only: goods handed between the house's own lines cancel out across them,
+ * so the profit is the sum of the rows' profits and bought and sold agree with the house's books.
+ */
 function totals(lines: LedgerLine[]): LedgerTotals {
   let bought = 0, sold = 0, running = 0;
   for (const l of lines) { bought += l.bought; sold += l.sold; running += l.running; }

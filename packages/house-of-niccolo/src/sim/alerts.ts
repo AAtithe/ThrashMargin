@@ -1,7 +1,9 @@
 /**
  * Alerts: the things waiting on a decision from the player, worked out from the state alone (pure,
  * no dice, no writes), cheap enough to call on every render. Each alert's `id` is stable for as long
- * as its condition holds, so the UI can remember which ones the player has dismissed.
+ * as its condition holds (whatever its level), so the UI can remember which ones the player has
+ * dismissed. Pass the previous list as `prev` and the cash alarm keeps its level until the purse has
+ * moved a few days past the threshold, rather than flipping between warn and urgent day to day.
  */
 import { GOOD, HOUSES, POWER_NAMES, UNIT, formatDate } from './content';
 import { activeWars, atWar } from './history';
@@ -36,6 +38,8 @@ const LEVEL_ORDER: Record<AlertLevel, number> = { urgent: 0, warn: 1, info: 2 };
 /** Days of keep at which cash (and credit) counts as running low, and as nearly gone. */
 export const CASH_WARN_DAYS = 30;
 export const CASH_URGENT_DAYS = 10;
+/** Once raised, the cash alarm holds its level until the purse is this many days past the threshold. */
+export const CASH_HYSTERESIS_DAYS = 3;
 /** A recent rival move is shown for this many days. */
 export const SCHEME_DAYS = 14;
 /** A war is news near the house's buildings for this many days after it starts. */
@@ -54,7 +58,36 @@ function hash(text: string): string {
 
 const isTrader = (k: string) => k === 'mule' || k === 'cog' || k === 'galley';
 
-export function alerts(s: GameState): Alert[] {
+/** Ducats as the rest of the game writes them: whole, with thousands separators, and a `d`. */
+export function ducats(n: number): string {
+  const r = Math.round(n);
+  const digits = String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${r < 0 ? '-' : ''}${digits} d`;
+}
+
+/** "1 day", "3 days". */
+export function dayCount(n: number): string {
+  return `${n} day${n === 1 ? '' : 's'}`;
+}
+
+/** "in 3 days", "tomorrow", "today". */
+function inDays(n: number): string {
+  return n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${dayCount(n)}`;
+}
+
+/**
+ * The cash alarm's level for so many days of keep, or null for none. Without `was` the thresholds are
+ * plain; with the level it had last time, it keeps that level until the purse has moved
+ * CASH_HYSTERESIS_DAYS past the threshold it crossed.
+ */
+export function cashLevel(days: number, was: AlertLevel | null = null): AlertLevel | null {
+  const H = CASH_HYSTERESIS_DAYS;
+  if (days < CASH_URGENT_DAYS || (was === 'urgent' && days < CASH_URGENT_DAYS + H)) return 'urgent';
+  if (days < CASH_WARN_DAYS || (was !== null && days < CASH_WARN_DAYS + H)) return 'warn';
+  return null;
+}
+
+export function alerts(s: GameState, prev?: readonly Alert[]): Alert[] {
   const out: Alert[] = [];
   const add = (a: Alert) => out.push(a);
   const h = s.houses.player;
@@ -67,22 +100,23 @@ export function alerts(s: GameState): Alert[] {
       const left = Math.max(0, 91 - h.overLimitDays);
       add({
         id: 'credit-over', kind: 'credit-over', level: 'urgent', action: 'repay',
-        text: `Your debt to the Medici (${Math.round(h.debt)}) is over your credit (${limit}). Pay it down: about ${left} days before they call it in.`,
+        text: `Your debt to the Medici (${ducats(h.debt)}) is over your credit (${ducats(limit)}). Pay it down: about ${dayCount(left)} before they call it in.`,
       });
     } else if (h.debt > 0 && h.debt > limit * CREDIT_WARN) {
       add({
         id: 'credit-near', kind: 'credit-near', level: 'warn', action: 'repay',
-        text: `Debt of ${Math.round(h.debt)} is close to your credit of ${limit}.`,
+        text: `Debt of ${ducats(h.debt)} is close to your credit of ${ducats(limit)}.`,
       });
     }
     const daily = mine.reduce((n, u) => n + upkeep(u), 0);
     if (daily > 0) {
       const purse = h.cash + Math.max(0, limit - h.debt);
       const days = Math.floor(purse / daily);
-      if (days < CASH_WARN_DAYS) {
+      const level = cashLevel(days, prev?.find(a => a.id === 'cash-low')?.level ?? null);
+      if (level) {
         add({
-          id: 'cash-low', kind: 'cash-low', level: days < CASH_URGENT_DAYS ? 'urgent' : 'warn', action: 'open-house',
-          text: `Cash and credit cover only ${days} days of keep (${Math.round(daily)} ducats a day). Sell, disband, or trade your way out.`,
+          id: 'cash-low', kind: 'cash-low', level, action: 'open-house',
+          text: `Cash and credit cover only ${dayCount(days)} of keep (${ducats(daily)} a day). Sell, disband, or trade your way out.`,
         });
       }
     }
@@ -92,7 +126,7 @@ export function alerts(s: GameState): Alert[] {
       const war = atWar(s, l.power);
       add({
         id: `loan-due:${l.id}`, kind: 'loan-due', level: war ? 'warn' : 'info', city: l.city, action: 'select-city',
-        text: `${POWER_NAMES[l.power] ?? l.power} owes you ${Math.round(l.amount * (1 + l.rate))} in ${days} days${war ? ', and is at war: it may not pay' : ''}.`,
+        text: `${POWER_NAMES[l.power] ?? l.power} owes you ${ducats(l.amount * (1 + l.rate))}, due ${inDays(days)}${war ? ', and is at war: it may not pay' : ''}.`,
       });
     }
 
@@ -127,7 +161,7 @@ export function alerts(s: GameState): Alert[] {
       } else if (c.arriveBy - s.day <= 14) {
         add({
           id: `contract-due:${c.id}`, kind: 'contract-due', level: 'warn', unitId: u.id, city: c.city, action: 'select-unit',
-          text: `${u.name} must be at ${cityName(c.city)} within ${c.arriveBy - s.day} days.`,
+          text: `${u.name} must be at ${cityName(c.city)} ${c.arriveBy - s.day <= 0 ? 'today' : `within ${dayCount(c.arriveBy - s.day)}`}.`,
         });
       }
     }
@@ -143,16 +177,20 @@ export function alerts(s: GameState): Alert[] {
             : `${u.name} is shut in plague-struck ${cityName(u.at)}: nothing can be bought or sold there.`,
         });
       }
-      if (!u.at || u.path.length) continue;
+      if (!u.at || u.path.length || u.task.kind !== 'none') continue;
       if (isTrader(u.kind) && !u.route) {
+        const aboard = cargoTotal(u.cargo);
         add({
           id: `idle-unit:${u.id}`, kind: 'idle-unit', level: 'info', unitId: u.id, city: u.at, action: 'select-unit',
-          text: `${u.name} sits idle at ${cityName(u.at)} with ${cargoTotal(u.cargo) ? `${cargoTotal(u.cargo)} loads aboard` : 'an empty hold'}. Give it a route.`,
+          text: aboard
+            ? `${u.name} stands at ${cityName(u.at)} with ${aboard} load${aboard === 1 ? '' : 's'} aboard. Sell here, or send it where they fetch more.`
+            : `${u.name} sits idle at ${cityName(u.at)} with an empty hold. Give it a route.`,
         });
-      } else if (u.kind === 'company' && u.task.kind === 'none') {
+      } else if (u.kind === 'company') {
+        // The offers are taken on the company's own panel, so the alert opens that.
         add({
-          id: `idle-company:${u.id}`, kind: 'idle-company', level: 'info', unitId: u.id, city: u.at, action: 'open-condotte',
-          text: `${u.name} is idle at ${cityName(u.at)}, costing ${Math.round(upkeep(u))} a day. Find it a condotta or set it to patrol.`,
+          id: `idle-company:${u.id}`, kind: 'idle-company', level: 'info', unitId: u.id, city: u.at, action: 'select-unit',
+          text: `${u.name} is idle at ${cityName(u.at)}, costing ${ducats(upkeep(u))} a day. Find it a condotta or set it to patrol.`,
         });
       }
     }
@@ -199,7 +237,7 @@ export function alerts(s: GameState): Alert[] {
       if (r.watchedUntil <= s.day || r.nextScheme - s.day > SCHEME_DAYS || r.regard > 60) continue;
       add({
         id: `scheme-coming:${hd.id}:${r.nextScheme}`, kind: 'scheme-coming', level: 'warn', action: 'open-rivals',
-        text: `Your spy in ${r.name}'s house says they mean to move against you within ${Math.max(0, r.nextScheme - s.day)} days. Set an agent to guard.`,
+        text: `Your spy in ${r.name}'s house says they mean to move against you ${r.nextScheme - s.day <= 0 ? 'any day now' : `within ${dayCount(r.nextScheme - s.day)}`}. Set an agent to guard.`,
       });
     }
 

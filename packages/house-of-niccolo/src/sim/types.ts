@@ -210,10 +210,18 @@ export interface LedgerLine {
   running: number;
   /** Routes only: whole loops of a trade route completed. */
   trips: number;
+  /**
+   * Routes only: goods handed between the house's own lines (a warehouse, its workshop, a unit that
+   * loads or unloads there), valued at the city's base price. `xIn` is a cost to the line that took
+   * the goods and `xOut` a credit to the one that gave them, so across all lines they cancel and the
+   * totals still agree with the books. Absent in older saves (read as 0).
+   */
+  xIn?: number;
+  xOut?: number;
 }
 
 export interface LedgerYear {
-  /** By route key: a unit's id, or `wh:<city>` for dealing from a warehouse. */
+  /** By route key: a unit's id, `wh:<city>` for dealing from a warehouse, `ws:<city>` for its workshop. */
   routes: Record<string, LedgerLine>;
   cities: Record<CityId, LedgerLine>;
 }
@@ -226,7 +234,7 @@ export interface Ledger {
   /** The whole of last year, or null in the first year (or after a year with no trade). */
   last: LedgerYear | null;
   /** Every route the house has run, lifetime, with the name it last had. */
-  lifetime: Record<string, LedgerLine & { name: string; kind: UnitKind | 'warehouse' }>;
+  lifetime: Record<string, LedgerLine & { name: string; kind: UnitKind | 'warehouse' | 'workshop' }>;
   /**
    * Monthly points (first of each month) as text: points split by ';', whole numbers by ',', columns
    * as SERIES_COLUMNS in ledger.ts. A string because the reducer clones the state on every order,

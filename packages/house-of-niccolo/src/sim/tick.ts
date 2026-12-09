@@ -11,7 +11,7 @@ import { DRIFT, priceAt, spread } from './market';
 import { buyInto, sellFrom } from './trade';
 import { thinkHouses } from './ai';
 import { checkChapter } from './chapters';
-import { ledgerDay, recordRunning, recordTrip } from './ledger';
+import { ledgerDay, recordRunning, recordTransfer, recordTrip, recordWorkshop } from './ledger';
 import { runVariety } from './variety';
 import type { GameState, GoodId, Unit } from './types';
 import {
@@ -224,6 +224,7 @@ export function doStop(s: GameState, u: Unit, stop: NonNullable<Unit['route']>['
     if (n > 0) {
       addCargo(u.cargo, g, -n);
       addCargo(ensureWarehouse(s, u.owner, stop.city).goods, g, n);
+      recordTransfer(s, u.owner, stop.city, u.id, g, n, 'unload');
     }
   }
   for (const o of stop.sell) sellFrom(s, u.owner, stop.city, o.good, u.cargo[o.good] ?? 0, u.cargo, o.minPrice, u.id);
@@ -233,6 +234,7 @@ export function doStop(s: GameState, u: Unit, stop: NonNullable<Unit['route']>['
     if (n > 0) {
       addCargo(wh.goods, g, -n);
       addCargo(u.cargo, g, n);
+      recordTransfer(s, u.owner, stop.city, u.id, g, n, 'load');
     }
   }
   for (const o of stop.buy) {
@@ -284,6 +286,7 @@ function runWorkshops(s: GameState): void {
         st[g] = (st[g] ?? 0) + n;
       }
       spend(s, b.owner, def.running, 'workshops');
+      recordWorkshop(s, b.owner, b.city, def.inputs, def.outputs, def.running);
     }
   }
 }
