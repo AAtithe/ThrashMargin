@@ -11,6 +11,7 @@
     thrash_margin: { slug: 'thrash-margin', path: '/thrash-margin/', img: 'thrash-margin', direct: true },
     niccolo: { slug: 'niccolo', path: '/niccolo/', img: 'niccolo', direct: true },
     niccolo_rising: { slug: 'niccolo-rising', path: '/rising/', img: 'niccolo-rising', direct: true },
+    house_niccolo: { slug: 'house-of-niccolo', path: '/house/', img: 'house-of-niccolo', direct: true },
     tea_race: { slug: 'tea-race', path: '/tea-race/', img: 'tea-race', direct: true },
     steady_eddie: { slug: 'steady-eddie', path: '/steady-eddie/', img: 'steady-eddie', direct: true },
     fireline: { slug: 'fireline', path: '/fireline/', img: 'fireline', direct: true },

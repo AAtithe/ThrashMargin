@@ -1,8 +1,9 @@
 # The Thrash Margin portal — working notes
 
-Seven games served from one deployment, one Postgres/Supabase instance, and one account system:
-`packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/steady-eddie`,
-`packages/tea-race`, `packages/fireline`, and `packages/founders-ledger` (a CEO coaching game, opt-in: see below).
+Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
+`packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
+`packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, and `packages/founders-ledger` (a CEO
+coaching game, opt-in: see below).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
 build log; read the relevant one before changing a game's rules.
 
@@ -12,7 +13,7 @@ build log; read the relevant one before changing a game's rules.
 
 ### 1. Every game requires a signed-in account. There is no guest path.
 
-All seven lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
+All eight lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
 demo, or "try it without an account" route back in**, and do not relax the gate to make local
 development or testing easier. A guest path existed once and was deliberately removed
 (`7c0e0a0`); it is not an oversight and it is not a TODO.
@@ -24,6 +25,7 @@ The gate lives at:
 | Thrash Margin | `packages/thrash-margin/client/src/pages/Lobby.tsx` |
 | Banco di Niccolò | `packages/niccolo/src/pages/Lobby.tsx` |
 | Niccolò Rising | `packages/niccolo-rising/src/pages/Lobby.tsx` |
+| The House of Niccolò | `packages/house-of-niccolo/src/pages/Lobby.tsx` |
 | Steady Eddie | `packages/steady-eddie/src/pages/Lobby.tsx` |
 | The Tea Race | `packages/tea-race/src/pages/Lobby.tsx` |
 | Fireline | `packages/fireline/src/pages/Lobby.tsx` |
@@ -70,7 +72,7 @@ A game marked `optIn` in `shared/games.ts` (The Founder's Ledger) is the excepti
 game": no account has it until an admin turns it on, so adding one never shows it to every account.
 Its landing card is `hidden` in the HTML for the same reason. `npm run test:api` covers the rules.
 
-### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/` and `packages/fireline/src/sim/` are pure
+### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
 `createdAt` is passed in by the caller. Niccolò Rising runs in real time, so every one of its
@@ -176,6 +178,21 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   48 KB strategic budget, the save migrating to itself), exact replay, junk saves and the v1 fixture.
   Run it after touching anything under `src/planet/`; balance changes need `ladder:planet` at its default seed
   counts (Short 150, Long 50, Very long 50 per difficulty; about 2 minutes), and `-- --prefix holdout` as well.
+- **The House of Niccolò's harness: `npm run drive:house`** (`packages/house-of-niccolo/scripts/drive.ts`;
+  about 8.8 million assertions in about 4 minutes). Four whole games to 1484 played by the scripted
+  player (`scripts/bot.ts`), each required to win all eight chapters without bankruptcy, with invariants
+  every ten days; Apprentice and Banker games; byte-identical replay and a mid-game JSON round trip;
+  34 refusals returning the same object; a purity scan. `npm run check` runs it with `--quick` (two
+  games). Real time like Fireline: the clock sends `ADVANCE {days}`, orders save at once and the clock
+  every 15 seconds. Its guided first session (`src/components/GuidedTour.tsx`, offered on the intro card
+  and from the Menu) holds the clock except while the train travels; `npm run tours -- house-of-niccolo`
+  drives it (`scripts/tours/house-of-niccolo.cjs`, design doc §8 and §9). Run the full harness
+  after any change to the economy, the rivals or a chapter's objectives. `IDENTITY` in `drive.ts` holds
+  hashes of the faithful game (Varied fortunes off): any rule change moves them, so re-record them
+  deliberately and say so in the commit. Balance is measured by `npm run ladder:house`
+  (`scripts/ladder.ts`: three scripted plans, `bot.ts`, `bot-banker.ts` and `bot-captain.ts`, over 150
+  seeds per plan and difficulty; about 40 minutes for 450 games on four cores, so not in check). Use it
+  for any balance change; the targets and the last results are in the design doc §7 and §10.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.
@@ -193,7 +210,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (Thrash Margin's attack step read as done on arrival because it watched the game log). Each
   driver also checks the save for the real effects of the run, and none of them may pass on timing
   luck. Thrash Margin's card also carries `data-tour-done` while it pauses after a finished step.
-- **A guided tour is only verified by driving it in a browser.** All seven tour cards carry
+- **A guided tour is only verified by driving it in a browser.** All eight tour cards carry
   `data-tour-target`, naming the element actually being ringed — the resolved one, where a step
   offers several candidates — so a script can walk every step by clicking what the card names
   rather than guessing from the copy. Niccolò Rising's card also carries `data-tour-manual`, for

@@ -1,0 +1,220 @@
+import { useState } from 'react';
+import type { Difficulty } from '../sim/types';
+import { useNavigate } from 'react-router-dom';
+import { FONT, UI } from '../theme';
+import { useGameHybrid } from '../hooks/useGameHybrid';
+import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
+import NoGameAccess from '../lib/NoGameAccess';
+import PortalNav from '../components/PortalNav';
+import type { SaveMeta } from '../hooks/useGameLocal';
+import { BusyLabel, LoadingRows } from '../lib/Loading';
+import { Button as KitButton, Toggle } from '../lib/Kit';
+import { Icon } from '../components/icons';
+
+/*
+ * The lobby is a charter laid on a wooden table (styles.css: .hn-lobby, .hn-charter). The page is
+ * the table; everything written sits on the parchment.
+ */
+const PAGE: React.CSSProperties = { color: UI.text, fontFamily: FONT.body };
+const LEAD: React.CSSProperties = { color: UI.textSoft, fontSize: '0.98rem', margin: '0 0 0.7rem', textAlign: 'center', fontStyle: 'italic' };
+/** The lobby's kit buttons (lib/Kit.tsx) are a size up from the game screen's; the tone gives the colours. */
+const LOBBY_BUTTON: React.CSSProperties = { padding: '0.5rem 0.95rem', fontSize: '0.9rem', whiteSpace: 'nowrap' };
+/** The name field is the kit's (`kit-input`), with its border and padding in styles.css (`.nr-field`). */
+const FIELD: React.CSSProperties = { flex: 1, minWidth: 0, width: 'auto' };
+
+const DIFFICULTIES: [Difficulty, string, string, number][] = [
+  ['apprentice', 'Apprentice', 'More credit, gentler rivals and fewer corsairs.', 1],
+  ['factor', 'Factor', 'The house as the novels found it.', 2],
+  ['banker', 'Banker', 'Less credit, richer and bolder rivals, more corsairs.', 3],
+];
+
+function relTime(ts: number): string {
+  const m = Math.floor((Date.now() - ts) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+export default function Lobby() {
+  const { saves, savesLoaded, error, createGame, deleteGame } = useGameHybrid();
+  const nav = useNavigate();
+  const user = getStoredUser();
+  const [name, setName] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [difficulty, setDifficulty] = useState<Difficulty>('factor');
+  /** Varied fortunes (sim/variety.ts). Off by default: the faithful, historical game is the default. */
+  const [variety, setVariety] = useState(false);
+
+  const handleNew = async () => {
+    setStarting(true);
+    const id = await Promise.resolve(createGame(name.trim() || undefined, undefined, difficulty, variety));
+    setStarting(false);
+    if (id) nav(`/game/${id}`);
+  };
+
+  /**
+   * Every game on the portal requires a real account. **There is no guest path, and none is to be
+   * added back**: one existed and was deliberately removed. See CLAUDE.md at the repo root.
+   *
+   * This check is presentational: it reads `tm_user` from localStorage and decides what to render,
+   * so it protects nothing on its own. It still has to stay, because it is what stops the app
+   * inviting somebody to found a house they cannot save.
+   *
+   * The real boundary is server-side, in `api/_lib/auth.ts`: `getUser(req)` requires a Bearer JWT
+   * verified against JWT_SECRET, and the game endpoint 401s without one. Do not relax either half to
+   * make local work easier; to check the UI, set `tm_user` in the browser console instead.
+   */
+  if (!user) {
+    return (
+      <div className="hn-lobby hn-wood" style={PAGE}>
+        <PortalNav variant="header" />
+        <div className="hn-lobby-table" style={{ alignItems: 'center' }}>
+          <div className="hn-charter hn-parchment hn-studs" style={{ maxWidth: 400, textAlign: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.4rem' }}><Icon name="crest" size={52} /></div>
+            <h1 className="hn-crest-title">The House of Niccolò</h1>
+            <div className="hn-modal-rule" aria-hidden />
+            <p style={{ color: UI.textSoft, fontSize: '0.95rem', margin: '0 0 1.4rem' }}>
+              Sign in to keep your house on your account.
+            </p>
+            <button
+              type="button"
+              className="kit-btn kit-btn--primary nr-btn"
+              style={{ ...LOBBY_BUTTON, width: '100%' }}
+              onClick={() => { window.location.href = '/thrash-margin/login?next=/house/'; }}
+            >
+              Sign in / Register →
+            </button>
+          </div>
+        </div>
+        <PortalNav variant="footer" />
+      </div>
+    );
+  }
+
+  // Game access, set per account on the Admin page. Presentational, like the check above: the server
+  // refuses every request to a game the account does not have (api/play/[kind].ts).
+  if (!hasGameAccess(user, 'house_niccolo')) {
+    return <NoGameAccess title="The House of Niccolò" header={<PortalNav variant="header" />} footer={<PortalNav variant="footer" />} />;
+  }
+
+  return (
+    <div className="hn-lobby hn-wood" style={PAGE}>
+      <PortalNav variant="header" />
+      <div className="hn-lobby-table">
+      <div className="hn-charter hn-parchment hn-studs">
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.3rem' }}><Icon name="crest" size={56} /></div>
+        <h1 className="hn-crest-title">The House of Niccolò</h1>
+        <div className="hn-modal-rule" aria-hidden />
+        <p style={LEAD}>
+          Bruges, 1460. A dyeworks, one mule train, Astorre's company in winter quarters, and twenty-four years.
+        </p>
+        <div aria-hidden style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.55rem', margin: '0.2rem 0 1rem' }}>
+          {(['cloth', 'wine', 'silk', 'spices', 'gold', 'cog', 'mule', 'company'] as const).map(i => <Icon key={i} name={i} size={26} />)}
+        </div>
+        <p style={{ color: UI.textSoft, fontSize: '0.88rem', lineHeight: 1.6, margin: '0 0 1.8rem' }}>
+          A real-time strategy game on Ptolemy's map of the known world. Run ships and mule trains on trade
+          routes from Iceland to Timbuktu, build agencies, workshops and banks, hire a condotta company
+          into the wars of Burgundy, Venice and the Turk, and set agents against St Pol, Doria and the
+          Vatachino. Eight chapters, after the novels, from 1460 to 1484: at the normal pace a year
+          takes about six minutes, so a whole game runs to hours. Pause whenever you like.
+        </p>
+
+        {error && (
+          <p role="alert" style={{ fontSize: '0.86rem', color: UI.bad, background: UI.tintBad, border: `1px solid ${UI.badRule}`, borderRadius: 4, padding: '0.6rem 0.8rem', margin: '0 0 1.2rem' }}>{error}</p>
+        )}
+
+        <h2 className="hn-h3" style={{ fontSize: '1.08rem', marginBottom: '0.7rem' }}><Icon name="debt" size={20} /><span><label htmlFor="nr-new-name">Found a new house</label></span></h2>
+        <div role="radiogroup" aria-label="Difficulty" className="hn-diffs">
+          {DIFFICULTIES.map(([d, label, hint, pips]) => (
+            <KitButton key={d} className="nr-btn hn-diff" role="radio" aria-checked={difficulty === d} tone={difficulty === d ? 'primary' : 'default'}
+              title={hint} onClick={() => setDifficulty(d)}>
+              <span className="hn-diff-name">{label}</span>
+              <span className="hn-diff-pips" aria-hidden>{'◆'.repeat(pips)}{'◇'.repeat(3 - pips)}</span>
+            </KitButton>
+          ))}
+        </div>
+        <p style={{ color: UI.textSoft, fontSize: '0.84rem', fontStyle: 'italic', margin: '0 0 0.9rem', textAlign: 'center' }}>
+          {DIFFICULTIES.find(([d]) => d === difficulty)?.[2]}
+        </p>
+        <div className="hn-variety">
+          <Toggle pressed={variety} onPressedChange={setVariety} className="hn-variety-toggle" aria-describedby="hn-variety-hint">
+            Varied fortunes
+          </Toggle>
+          <p id="hn-variety-hint" className="hn-variety-hint">
+            {variety
+              ? 'On: extra chance events (failed harvests, pirate fleets, guild bans, revolts) and rivals with temperaments of their own.'
+              : 'Off: the historical game, its events and rivals as the novels have them.'}
+          </p>
+        </div>
+        <form
+          style={{ display: 'flex', gap: '0.6rem', marginBottom: '2rem' }}
+          onSubmit={e => { e.preventDefault(); if (!starting) void handleNew(); }}
+        >
+          <input id="nr-new-name" className="kit-input nr-field" style={FIELD} placeholder="Charetty" value={name} onChange={e => setName(e.target.value)} maxLength={40} autoComplete="off" />
+          <KitButton className="nr-btn" type="submit" tone="primary" style={{ ...LOBBY_BUTTON, ...(starting ? { opacity: 0.6, cursor: 'wait' } : {}) }} disabled={starting}>
+            {starting ? <BusyLabel>Founding…</BusyLabel> : 'Begin →'}
+          </KitButton>
+        </form>
+
+        <h2 className="hn-h3" style={{ fontSize: '1.08rem', marginBottom: '0.7rem' }}><Icon name="chapter" size={20} /><span>Your houses</span></h2>
+        {!savesLoaded && <LoadingRows rows={2} label="Loading your houses" />}
+        {savesLoaded && saves.length === 0 && (
+          <p style={{ color: UI.textSoft, fontSize: '0.9rem', fontStyle: 'italic', border: `1px dashed ${UI.ruleStrong}`, borderRadius: 5, padding: '0.9rem 1rem', margin: 0, textAlign: 'center' }}>
+            None yet. Name your house above and begin.
+          </p>
+        )}
+        {saves.map(save => (
+          <SaveCard
+            key={save.id}
+            save={save}
+            confirming={confirmDelete === save.id}
+            onConfirm={() => setConfirmDelete(save.id)}
+            onCancel={() => setConfirmDelete(null)}
+            onContinue={() => nav(`/game/${save.id}`)}
+            onDelete={() => { deleteGame(save.id); setConfirmDelete(null); }}
+          />
+        ))}
+      </div>
+      </div>
+      <PortalNav variant="footer" />
+    </div>
+  );
+}
+
+function SaveCard({ save, confirming, onConfirm, onCancel, onContinue, onDelete }: {
+  save: SaveMeta;
+  confirming: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  onContinue: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="hn-save">
+      <div style={{ flex: '1 1 8rem', minWidth: 0, display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+        <Icon name={save.status === 'completed' ? 'chapter' : 'house'} size={30} />
+        <div style={{ minWidth: 0 }}>
+        <div className="hn-save-name">{save.name}</div>
+        <div style={{ fontSize: '0.8rem', color: UI.textSoft, marginTop: 2 }}>{save.status === 'completed' ? 'Ledger closed' : `Year ${save.turn}`} · {relTime(save.savedAt)}</div>
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
+        {confirming ? (
+          <>
+            <span style={{ color: UI.bad, fontSize: '0.86rem', fontWeight: 700 }}>Delete for good?</span>
+            <KitButton className="nr-btn" tone="danger" style={LOBBY_BUTTON} onClick={onDelete}>Yes</KitButton>
+            <KitButton className="nr-btn" style={LOBBY_BUTTON} onClick={onCancel}>No</KitButton>
+          </>
+        ) : (
+          <>
+            <KitButton className="nr-btn" tone="primary" style={LOBBY_BUTTON} onClick={onContinue}>Continue →</KitButton>
+            <KitButton className="nr-btn" tone="quiet" style={LOBBY_BUTTON} onClick={onConfirm}>Delete</KitButton>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

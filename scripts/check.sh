@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every fast check the portal has: typechecks for all six games, their APIs and the /api entry
+# Every fast check the portal has: typechecks for every game, their APIs and the /api entry
 # points, then every game's test suite. Run before every deploy (scripts/build-portal.sh calls it,
 # so a failure stops the deploy) and on every push to GitHub (.github/workflows/ci.yml).
 #
@@ -29,6 +29,9 @@ npm run typecheck --workspace=packages/niccolo --silent
 step "Typecheck: Niccolò Rising"
 npm run typecheck --workspace=packages/niccolo-rising --silent
 
+step "Typecheck: The House of Niccolò"
+npm run typecheck --workspace=packages/house-of-niccolo --silent
+
 for game in tea-race steady-eddie founders-ledger fireline; do
   step "Typecheck: $game (client, then API)"
   "$TSC" --noEmit -p "packages/$game/tsconfig.json"
@@ -38,12 +41,15 @@ done
 step "Test: browser save queue"
 "$ROOT_DIR/node_modules/.bin/tsx" scripts/savequeue-test.ts | tail -1
 
-for game in thrash-margin tea-race steady-eddie niccolo niccolo-rising founders-ledger fireline; do
+for game in thrash-margin tea-race steady-eddie niccolo niccolo-rising house-of-niccolo founders-ledger fireline; do
   step "Test suite: $game"
   # Fireline's suite leaves its heaviest whole-battle sections out unless CHECK_DEEP is set
   # (npm run check:deep, and the nightly CI run): 25 minutes was too long for every push and deploy.
+  # The House of Niccolò's likewise plays two whole games rather than four, and one difficulty.
   if [ "$game" = fireline ] && [ -z "${CHECK_DEEP:-}" ]; then
     npm run drive --workspace="packages/$game" --silent -- --fast | tail -3
+  elif [ "$game" = house-of-niccolo ] && [ -z "${CHECK_DEEP:-}" ]; then
+    npm run drive --workspace="packages/$game" --silent -- --quick | tail -3
   else
     npm run drive --workspace="packages/$game" --silent | tail -3
   fi

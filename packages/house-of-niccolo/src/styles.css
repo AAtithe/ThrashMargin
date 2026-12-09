@@ -1,0 +1,2540 @@
+/*
+ * The House of Niccolò's look: a merchant's counting house built for play. Carved wooden bars and
+ * frames with a faint grain, parchment sheets with an aged edge, brass studs at the corners, chunky
+ * serif headings, and small illustrated icons (components/icons.tsx). All of it is CSS: gradients,
+ * shadows and the --ui-* / --ic-* tokens below. No images.
+ *
+ * Most of the screen is styled here rather than inline, so the two modes stay one design: daylight
+ * (light oak and fresh parchment) and candlelight (dark stained wood and dimmed parchment, warm
+ * rather than inverted). `data-theme` on <html> is set before first paint by theme-init.js (see
+ * lib/colorScheme.ts). theme.ts hands out var(--…) references to these tokens.
+ *
+ * Rules for colours: every colour is a token defined in BOTH blocks; never a hex literal in a
+ * component, never hex alpha appended to a token. Every text colour meets WCAG AA against every
+ * stop of the surface it sits on (scripts/ui-check.cjs measures gradients stop by stop).
+ */
+
+:root {
+  /* Parchment: the sheets everything is written on. */
+  --ui-ground: #e0cca4;
+  --ui-panel: #f4e7c9;
+  --ui-panel-raised: #ead7ae;
+  --ui-panel-sunk: #e4cd9f;
+  --ui-rule: #cfb385;
+  --ui-rule-strong: #94754a;
+  --ui-text: #2b1d10;
+  --ui-text-soft: #5a4530;
+  --ui-text-faint: #634d34;
+  --ui-brass: #7a4f12;
+  --ui-on-accent: #fbf0d8;
+  --ui-verdigris: #2b655c;
+  --ui-ensign: #a3302a;
+  --ui-good: #2d5523;
+  --ui-warn: #704b08;
+  --ui-bad: #8f2722;
+  --ui-scrim: rgba(38, 24, 12, 0.55);
+  --ui-scrim-light: rgba(38, 24, 12, 0.2);
+  --ui-cover: rgba(226, 210, 176, 0.97);
+  --ui-shadow: rgba(48, 28, 10, 0.32);
+  --ui-tint-verdigris: rgba(43, 101, 92, 0.09);
+  --ui-tint-warn: rgba(122, 82, 10, 0.1);
+  --ui-tint-bad: rgba(163, 48, 42, 0.09);
+  --ui-tint-brass: rgba(122, 79, 18, 0.12);
+  --ui-bad-rule: rgba(163, 48, 42, 0.4);
+  /* The alerts strip's count when something is urgent: a red seal with cream lettering. */
+  --ui-alert-urgent-face: #a3302a;
+  --ui-alert-urgent-ink: #fbf0d8;
+  --ui-row-hover: rgba(122, 79, 18, 0.08);
+  /* The parchment's age: a darker rim and a warm burn at the very edge. */
+  --ui-parchment-age: rgba(140, 92, 34, 0.13);
+  --ui-parchment-burn: rgba(120, 74, 24, 0.3);
+  --ui-parchment-edge: #c4a46f;
+
+  /* Wood: the header bar, the frame round the side panel, the tabs and the speed buttons. Every
+     tone keeps the cream lettering above 4.5:1. */
+  --ui-wood: #6a4126;
+  --ui-wood-light: #7a4e2e;
+  --ui-wood-dark: #48291a;
+  --ui-wood-deep: #2e190c;
+  --ui-wood-grain: rgba(40, 20, 8, 0.22);
+  --ui-wood-sheen: rgba(255, 226, 180, 0.06);
+  --ui-wood-hi: rgba(255, 228, 190, 0.22);
+  --ui-wood-text: #f8ead0;
+  --ui-wood-text-soft: #ead4ac;
+  /* Brass studs and gold: corner nails, the gold-bar progress, the pressed speed. */
+  --ui-stud: #b98d3e;
+  --ui-stud-hi: #f6dd96;
+  --ui-stud-lo: #5c3d12;
+  --ui-gold: #c99430;
+  --ui-gold-hi: #f2d27a;
+  --ui-gold-lo: #8a5f14;
+  --ui-gold-ink: #f6d888;
+  --ui-trough: #3d2516;
+
+  /* The houses' colours, as swatches, banners and the crest. One palette with the map's
+     --map-house-* (map.css): the same hues in both modes. The -ink variants are the same hue as
+     lettering on parchment, darkened where the swatch would fall under 4.5:1 (the Medici gold). */
+  --hn-player: #1d5fae;
+  --hn-stpol: #b0302a;
+  --hn-doria: #7b3d91;
+  --hn-vatachino: #2c7a3c;
+  --hn-medici: #c99a16;
+  --hn-player-ink: #1a5299;
+  --hn-stpol-ink: #9a2a24;
+  --hn-doria-ink: #7b3d91;
+  --hn-vatachino-ink: #22652f;
+  --hn-medici-ink: #6e5208;
+  /* The net-worth chart's lines (components/WorthChart.tsx). By daylight the house colours themselves;
+     by candlelight steps of the same hues that pass the dataviz palette validator against the dark
+     parchment (lightness band, colour-blind separation), which the bright -ink tints do not. */
+  --hn-chart-player: var(--hn-player);
+  --hn-chart-stpol: var(--hn-stpol);
+  --hn-chart-doria: var(--hn-doria);
+  --hn-chart-vatachino: var(--hn-vatachino);
+  --hn-chart-medici: var(--hn-medici);
+
+  /* A disabled button: a muted face, a dashed edge, and lettering that still reads at 4.5:1. */
+  --ui-off-face: #e4cd9f;
+  --ui-off-ink: #5a4530;
+  --ui-off-edge: #94754a;
+  --ui-wood-off-face: #5a3720;
+  --ui-wood-off-ink: #ead4ac;
+
+  /* Icons (components/icons.tsx): an ink outline and the paints of the illustrations. --ic-halo is
+     a rim drawn round the whole picture: none by daylight, a pale one by candlelight, so a dark
+     outline still stands off the dimmed parchment. --ic-crest is the player's house colour. */
+  --ic-line: #3a2412;
+  --ic-halo: transparent;
+  --ic-crest: #1d5fae;
+  --ic-ink: #6b5236;
+  --ic-paper: #fbf3df;
+  --ic-gold: #e0a93a;
+  --ic-gold-dark: #a8741c;
+  --ic-gold-hi: #fbe7a6;
+  --ic-red: #b23a2e;
+  --ic-wine: #6c1f33;
+  --ic-blue: #3d6d9a;
+  --ic-sea: #3d6d9a;
+  --ic-green: #4f7a2e;
+  --ic-wood: #94603a;
+  --ic-wood-light: #b98252;
+  --ic-wool: #fbf6ea;
+  --ic-stone: #c9bfae;
+  --ic-plaster: #f1e2c2;
+  --ic-roof: #b4553a;
+  --ic-steel: #b7bcc2;
+  --ic-steel-dark: #6f767e;
+  --ic-fur: #9a6a44;
+  --ic-fur-dark: #6a4428;
+  --ic-fish: #b4b8ae;
+  --ic-glass: #8cc4d4;
+  --ic-glass-hi: #e8f6fa;
+  --ic-silk: #b65c9c;
+  --ic-silk-dark: #7f3a6c;
+  --ic-dye: #3d3a9a;
+  --ic-clay: #b8754a;
+  --ic-sack: #c9a873;
+  --ic-spice: #c4622a;
+  --ic-sand: #d9a94e;
+  --ic-skin: #e8c29a;
+  --ic-cloak: #4f4a5e;
+  --ic-smoke: #cfcac0;
+
+  /* Type: chunky serifs for headings, a book face for reading. Not colours, so one block. */
+  --hn-font-display: "Superclarendon", "Rockwell", "Bookman Old Style", "Iowan Old Style", "DejaVu Serif", Georgia, serif;
+  --hn-font-body: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+
+  /* UI kit (lib/kit.css): buttons and fields, in this palette. Every line is a --ui-* reference,
+     so the one block serves both modes. The game's own button looks (plaque, wood, tab) are set
+     below by overriding the three variables every kit tone sets. */
+  --kit-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --kit-radius: 4px;
+  --kit-font-size: 0.86rem;
+  --kit-font-size-small: 0.8rem;
+  --kit-pad: 0.42rem 0.8rem;
+  --kit-pad-small: 0.26rem 0.6rem;
+  --kit-text: var(--ui-text);
+  --kit-text-soft: var(--ui-text-soft);
+  --kit-text-faint: var(--ui-text-faint);
+  --kit-surface: var(--ui-panel-raised);
+  --kit-field: var(--ui-panel);
+  --kit-rule: var(--ui-rule-strong);
+  --kit-rule-strong: var(--ui-rule-strong);
+  --kit-accent: var(--ui-brass);
+  --kit-on-accent: var(--ui-on-accent);
+  --kit-danger: var(--ui-bad);
+}
+
+/* Candlelight: the same room at night. Dark stained wood, parchment dimmed to a warm sepia, and
+   the lettering in cream. */
+:root[data-theme="dark"] {
+  --ui-ground: #1a120b;
+  --ui-panel: #2c2218;
+  --ui-panel-raised: #3a2d1f;
+  --ui-panel-sunk: #251c13;
+  --ui-rule: #4e3d29;
+  --ui-rule-strong: #7a6143;
+  --ui-text: #f0e3c6;
+  --ui-text-soft: #cdb894;
+  --ui-text-faint: #b9a37f;
+  --ui-brass: #d9a24f;
+  --ui-on-accent: #1e140b;
+  --ui-verdigris: #79b8aa;
+  --ui-ensign: #e3857a;
+  --ui-good: #96c47f;
+  --ui-warn: #e4b052;
+  --ui-bad: #ec8a80;
+  --ui-scrim: rgba(8, 5, 2, 0.74);
+  --ui-scrim-light: rgba(8, 5, 2, 0.35);
+  --ui-cover: rgba(20, 13, 7, 0.95);
+  --ui-shadow: rgba(0, 0, 0, 0.6);
+  --ui-tint-verdigris: rgba(121, 184, 170, 0.08);
+  --ui-tint-warn: rgba(228, 176, 82, 0.09);
+  --ui-tint-bad: rgba(236, 138, 128, 0.1);
+  --ui-tint-brass: rgba(217, 162, 79, 0.11);
+  --ui-bad-rule: rgba(236, 138, 128, 0.42);
+  --ui-alert-urgent-face: #9c2f27;
+  --ui-alert-urgent-ink: #fbeedd;
+  --ui-row-hover: rgba(217, 162, 79, 0.08);
+  --ui-parchment-age: rgba(0, 0, 0, 0.2);
+  --ui-parchment-burn: rgba(0, 0, 0, 0.5);
+  --ui-parchment-edge: #5a4630;
+
+  --ui-wood: #3b2617;
+  --ui-wood-light: #4a3120;
+  --ui-wood-dark: #24160c;
+  --ui-wood-deep: #140b05;
+  --ui-wood-grain: rgba(0, 0, 0, 0.26);
+  --ui-wood-sheen: rgba(255, 210, 150, 0.04);
+  --ui-wood-hi: rgba(255, 214, 160, 0.12);
+  --ui-wood-text: #f2e0bc;
+  --ui-wood-text-soft: #dcc59c;
+  --ui-stud: #9c7533;
+  --ui-stud-hi: #e6c77c;
+  --ui-stud-lo: #3e280b;
+  --ui-gold: #b8862c;
+  --ui-gold-hi: #e8c66a;
+  --ui-gold-lo: #6e4a10;
+  --ui-gold-ink: #f0cf7c;
+  --ui-trough: #170d06;
+
+  --hn-player: #6fb0ff;
+  --hn-stpol: #f07a70;
+  --hn-doria: #cf94e6;
+  --hn-vatachino: #79d38c;
+  --hn-medici: #f2c94c;
+  --hn-player-ink: #6fb0ff;
+  --hn-stpol-ink: #f07a70;
+  --hn-doria-ink: #cf94e6;
+  --hn-vatachino-ink: #79d38c;
+  --hn-medici-ink: #f2c94c;
+  --hn-chart-player: #5a9be8;
+  --hn-chart-stpol: #e06a60;
+  --hn-chart-doria: #b77fd0;
+  --hn-chart-vatachino: #3a9470;
+  --hn-chart-medici: #c99420;
+
+  --ui-off-face: #251c13;
+  --ui-off-ink: #cdb894;
+  --ui-off-edge: #7a6143;
+  --ui-wood-off-face: #2e1d10;
+  --ui-wood-off-ink: #dcc59c;
+
+  /* By candlelight the paints are a little lower and the outline a little darker, so the pictures
+     glow softly on the dimmed parchment instead of shouting. */
+  --ic-line: #140b04;
+  --ic-halo: #d9c49a;
+  --ic-crest: #2f6fc0;
+  --ic-ink: #6b5236;
+  --ic-paper: #e6d5b2;
+  --ic-gold: #d49d36;
+  --ic-gold-dark: #94661a;
+  --ic-gold-hi: #f0d68e;
+  --ic-red: #c04a3c;
+  --ic-wine: #7c2a3e;
+  --ic-blue: #4f7fae;
+  --ic-sea: #6a9ec4;
+  --ic-green: #5f8c3a;
+  --ic-wood: #9a6640;
+  --ic-wood-light: #b8845a;
+  --ic-wool: #ece3cf;
+  --ic-stone: #b8ae9c;
+  --ic-plaster: #dccaa6;
+  --ic-roof: #b45c42;
+  --ic-steel: #b0b6bd;
+  --ic-steel-dark: #6c737b;
+  --ic-fur: #a8764e;
+  --ic-fur-dark: #6a4428;
+  --ic-fish: #aeb2a6;
+  --ic-glass: #86bccc;
+  --ic-glass-hi: #dcebee;
+  --ic-silk: #c06aa6;
+  --ic-silk-dark: #8a4478;
+  --ic-dye: #5a56c0;
+  --ic-clay: #b8754a;
+  --ic-sack: #c4a46e;
+  --ic-spice: #d06c32;
+  --ic-sand: #d9a94e;
+  --ic-skin: #dcb48c;
+  --ic-cloak: #6a6480;
+  --ic-smoke: #bdb7ab;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ui-ground);
+  color: var(--ui-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Keyboard users must be able to see where they are. */
+:focus-visible {
+  outline: 2px solid var(--ui-brass);
+  outline-offset: 2px;
+}
+button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.hn-brand,
+.hn-title,
+.hn-h3,
+.hn-modal-title,
+.hn-modal h3,
+.hn-crest-title,
+.hn-lobby-label,
+.hn-diff-name,
+.hn-save-name,
+.hn-res--date .hn-res-val {
+  font-family: var(--hn-font-display);
+}
+
+.hn-icon {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+  overflow: visible;
+}
+/* By candlelight a pale rim runs round each picture (--ic-halo), so the dark outline that keeps its
+   inner shapes apart still stands off the dimmed parchment. The clock's glyphs draw in the button's
+   own lettering and need none. */
+:root[data-theme="dark"] .hn-icon {
+  filter: drop-shadow(0 0 0.6px var(--ic-halo)) drop-shadow(0 0 0.4px var(--ic-halo));
+}
+:root[data-theme="dark"] .hn-speed .hn-icon {
+  filter: none;
+}
+
+/* ================================================================================================
+ * Materials. Each is a class so any element can be made of it.
+ * ============================================================================================== */
+
+/* Wood: a base tone, fine grain running along the board, and a sheen catching the light at the top. */
+.hn-wood {
+  background-color: var(--ui-wood);
+  background-image:
+    repeating-linear-gradient(178deg, transparent 0 5px, var(--ui-wood-grain) 5px 6px, transparent 6px 13px, var(--ui-wood-sheen) 13px 14px, transparent 14px 23px),
+    repeating-linear-gradient(91deg, transparent 0 37px, var(--ui-wood-grain) 37px 38px, transparent 38px 90px),
+    linear-gradient(180deg, var(--ui-wood-light), var(--ui-wood) 45%, var(--ui-wood-dark));
+  color: var(--ui-wood-text);
+}
+
+/* Parchment: the sheet, darker towards its rim, with a burnt edge drawn as an inner shadow. */
+.hn-parchment {
+  background-color: var(--ui-panel);
+  background-image: radial-gradient(ellipse 120% 90% at 50% 35%, transparent 55%, var(--ui-parchment-age) 100%);
+  box-shadow: inset 0 0 0 1px var(--ui-parchment-edge), inset 0 0 30px var(--ui-parchment-burn);
+  color: var(--ui-text);
+}
+
+/* Four brass studs, one at each corner, painted by a single pseudo-element. */
+.hn-studs {
+  position: relative;
+}
+.hn-studs::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  pointer-events: none;
+  --stud: radial-gradient(circle at 40% 38%, var(--ui-stud-hi) 0 1.2px, var(--ui-stud) 2.4px, var(--ui-stud-lo) 3.8px, transparent 4.4px);
+  background:
+    var(--stud) left top / 10px 10px no-repeat,
+    var(--stud) right top / 10px 10px no-repeat,
+    var(--stud) left bottom / 10px 10px no-repeat,
+    var(--stud) right bottom / 10px 10px no-repeat;
+}
+
+/* ================================================================================================
+ * Buttons. The kit (lib/kit.css) gives hover, focus, disabled and 40px phone targets; the game gives
+ * them a body: a raised parchment plaque, a brass primary, and the wooden and tab variants.
+ * ============================================================================================== */
+
+.nr-btn {
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 var(--ui-wood-hi), inset 0 -2px 0 var(--ui-tint-brass), 0 1px 0 var(--ui-shadow);
+  letter-spacing: 0.01em;
+}
+.nr-btn:not(:disabled):not(.kit-btn--primary):not(.kit-btn--danger):not(.kit-btn--quiet):hover {
+  --kit-btn-edge: var(--ui-brass);
+}
+.nr-btn:not(:disabled):active,
+.nr-btn[aria-pressed="true"] {
+  box-shadow: inset 0 2px 3px var(--ui-shadow);
+}
+.nr-btn.kit-btn--primary {
+  box-shadow: inset 0 1px 0 var(--ui-wood-hi), inset 0 -2px 0 var(--ui-scrim-light), 0 1px 0 var(--ui-shadow);
+}
+.nr-btn.kit-btn--quiet {
+  box-shadow: none;
+}
+.nr-btn .hn-icon {
+  margin: -2px 0;
+}
+
+/* Disabled: not faded (the kit's 0.45 opacity left the lettering near 2:1), but flat. A muted face,
+   a dashed edge, no bevel, and the lettering still at 4.5:1. */
+.nr-btn:disabled,
+.hn-woodbtn:disabled {
+  opacity: 1;
+  --kit-btn-face: var(--ui-off-face);
+  --kit-btn-ink: var(--ui-off-ink);
+  --kit-btn-edge: var(--ui-off-edge);
+  border-style: dashed;
+  box-shadow: none;
+  font-weight: normal;
+  transform: none;
+}
+.hn-woodbtn:disabled {
+  --kit-btn-face: var(--ui-wood-off-face);
+  --kit-btn-ink: var(--ui-wood-off-ink);
+  --kit-btn-edge: var(--ui-wood-off-ink);
+}
+
+/* The disabled reason under a game button: a touch smaller than the kit's and at most two short
+   lines wide, so a place with several refused buttons stays quiet and a row never runs off a phone. */
+.kit-btn-wrap > .nr-btn + .kit-reason {
+  font-size: 0.74rem;
+  max-width: 10rem;
+  font-style: italic;
+}
+
+/* Wooden buttons: the speed controls and the map's zoom. Pressed, the board sinks into its slot
+   and the lettering turns to gold. */
+.hn-woodbtn {
+  --kit-btn-face: var(--ui-wood-light);
+  --kit-btn-ink: var(--ui-wood-text);
+  --kit-btn-edge: var(--ui-wood-deep);
+  font-family: var(--kit-font);
+  box-shadow: inset 0 1px 0 var(--ui-wood-hi), inset 0 -2px 0 var(--ui-wood-grain), 0 2px 0 var(--ui-wood-deep);
+}
+.hn-woodbtn:not(:disabled):hover {
+  --kit-btn-edge: var(--ui-stud);
+}
+.hn-woodbtn[aria-pressed="true"] {
+  --kit-btn-face: var(--ui-wood-deep);
+  --kit-btn-ink: var(--ui-gold-ink);
+  --kit-btn-edge: var(--ui-stud);
+  box-shadow: inset 0 2px 4px var(--ui-scrim), 0 0 0 1px var(--ui-wood-deep);
+  transform: translateY(1px);
+  font-weight: 700;
+}
+
+/* The lobby's name field is the kit's; the game draws its edge a shade stronger. */
+.nr-field {
+  border-color: var(--ui-rule-strong);
+  padding: 0.55rem 0.75rem;
+  box-shadow: inset 0 1px 3px var(--ui-tint-brass);
+}
+.nr-field:focus {
+  border-color: var(--ui-brass);
+}
+.nr-field::placeholder {
+  font-style: italic;
+}
+.kit-input {
+  box-shadow: inset 0 1px 2px var(--ui-tint-brass);
+}
+
+/* ================================================================================================
+ * The game screen: a wooden header, then the map and the framed side panel. Side by side on a wide
+ * screen; under 900px the map takes the top of the page and the panel follows.
+ * ============================================================================================== */
+
+.hn-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--ui-wood-dark);
+}
+/* On a desktop the whole game is one window: the portal's bar, the header, then the map and the
+   panel filling what is left. Nothing scrolls but the panel's own page. */
+@media (min-width: 901px) {
+  .hn-screen {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .hn-screen > .portal-nav {
+    flex: none;
+    flex-wrap: nowrap !important;
+  }
+  .hn-screen > .portal-nav .portal-nav-links {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .hn-screen > .portal-nav .portal-nav-links::-webkit-scrollbar {
+    display: none;
+  }
+  .hn-screen > .portal-nav .portal-nav-right {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+.hn-head {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.45rem 0.6rem;
+  padding: 0.4rem 0.7rem 0.45rem;
+  border-bottom: 3px solid var(--ui-wood-deep);
+  box-shadow: 0 3px 8px var(--ui-shadow);
+  z-index: 2;
+}
+.hn-head-group {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  min-width: 0;
+}
+.hn-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ui-wood-text);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 1.02rem;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 0 var(--ui-wood-deep), 0 -1px 0 var(--ui-wood-hi);
+  white-space: nowrap;
+}
+.hn-brand:hover {
+  color: var(--ui-gold-ink);
+}
+
+/* The speed controls sit in a recessed slot cut into the bar. */
+.hn-speed {
+  display: flex;
+  flex-wrap: nowrap;
+  flex: none;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--ui-wood-deep);
+  box-shadow: inset 0 2px 4px var(--ui-scrim), 0 1px 0 var(--ui-wood-hi);
+}
+.hn-speed .kit-btn {
+  padding: 0.26rem 0.5rem;
+  gap: 0.28rem;
+  font-size: 0.78rem;
+}
+.hn-head > .hn-head-group {
+  flex: none;
+}
+.hn-head > .hn-head-group--figures {
+  flex: 0 1 auto;
+  margin-left: auto;
+  gap: 0.3rem;
+  justify-content: flex-end;
+}
+/* The chapter's title is the one figure that gives way, to an ellipsis, if the bar is still short. */
+.hn-res--chapter {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.hn-res--chapter .hn-res-text {
+  min-width: 0;
+}
+/* The bar stays one row down to the phone layout, by giving things up in turn: smaller medallions,
+   then the figures' little names (still read aloud), then the house's name beside the crest, then
+   the speed names (each button keeps its name for a screen reader and its tooltip). */
+@media (max-width: 1500px) {
+  .hn-res { padding-right: 0.45rem; gap: 0.25rem; }
+  .hn-res-medal { width: 26px; height: 26px; }
+  .hn-brand { font-size: 0.95rem; }
+}
+@media (min-width: 901px) and (max-width: 1360px) {
+  .hn-res-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-res { min-height: 34px; }
+  .hn-res-val { font-size: 0.92rem; }
+  .hn-res--date .hn-res-val { min-width: 7.6rem; font-size: 0.92rem; }
+}
+@media (min-width: 901px) and (max-width: 1360px) {
+  .hn-brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+@media (min-width: 901px) and (max-width: 1180px) {
+  .hn-speed-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-speed .kit-btn { min-width: 40px; padding: 0.26rem 0.4rem; }
+  .hn-res-medal { width: 24px; height: 24px; }
+  .hn-res-medal .hn-icon { width: 17px; height: 17px; }
+  .hn-res--chapter .hn-res-val { max-width: 6.5rem; }
+}
+
+/* A figure in the header: a parchment plaque set into the wood, with a round medallion for its
+   icon, the figure itself, and its name underneath. */
+.hn-res {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 38px;
+  padding: 0.15rem 0.55rem 0.15rem 0.2rem;
+  border-radius: 6px;
+  border: 1px solid var(--ui-wood-deep);
+  background: var(--ui-panel);
+  box-shadow: inset 0 1px 4px var(--ui-parchment-burn), 0 1px 0 var(--ui-wood-hi);
+  color: var(--ui-text);
+  white-space: nowrap;
+  line-height: 1.1;
+}
+.hn-res-medal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--ui-panel-raised);
+  border: 1px solid var(--ui-rule-strong);
+  box-shadow: inset 0 -2px 0 var(--ui-tint-brass);
+}
+.hn-res-text {
+  display: flex;
+  flex-direction: column;
+}
+.hn-res-val {
+  font-weight: 700;
+  font-size: 0.98rem;
+  font-variant-numeric: tabular-nums;
+}
+.hn-res-label {
+  font-size: 0.66rem;
+  overflow: hidden;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.hn-res--date .hn-res-val {
+  font-size: 0.98rem;
+  min-width: 8.6rem;
+}
+.hn-res--chapter .hn-res-val {
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hn-date-short {
+  display: none;
+}
+.hn-res.is-warn .hn-res-val { color: var(--ui-warn); }
+.hn-res.is-bad .hn-res-val { color: var(--ui-bad); }
+
+.hn-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+/* The bottom sheet's handle, for the phone layout below; the side panel has none. */
+.hn-sheet-handle {
+  display: none;
+}
+.hn-map-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.hn-map {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--ui-ground);
+  /* Every touch is the map's own (pan, pinch, long press): no page zoom, no text selection, and no
+     callout menu on a long press. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.hn-map svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+/* The map's still art and its live layer, stacked; each on a layer of its own, so the units moving on
+   the live one never repaint the art beneath (MapView.tsx). */
+.hn-map svg.hn-map-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.hn-map svg.hn-map-live {
+  position: relative;
+  will-change: transform;
+}
+.hn-map svg.hn-dragging {
+  cursor: grabbing;
+}
+.hn-map svg.hn-targeting {
+  cursor: crosshair;
+}
+/* A carved inner edge round the map, drawn over it without catching the mouse. */
+.hn-map-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--ui-wood-deep), inset 0 0 18px var(--ui-shadow);
+}
+
+/* The side panel: a wooden frame holding the ledger. */
+.hn-side {
+  width: 420px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.5rem 0.55rem 0.6rem;
+  border-left: 3px solid var(--ui-wood-deep);
+}
+.hn-side.hn-studs::after {
+  inset: 3px;
+}
+
+/* Tabs: carved tabs standing up from the top of the ledger. The open one is cut from the same
+   parchment as the page, so the two read as one sheet. */
+.hn-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 0 0.35rem;
+  position: relative;
+  z-index: 1;
+}
+.hn-tab.kit-btn {
+  --kit-btn-face: var(--ui-wood-light);
+  --kit-btn-ink: var(--ui-wood-text);
+  --kit-btn-edge: var(--ui-wood-deep);
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0.3rem 0.15rem 0.25rem;
+  border-radius: 8px 8px 0 0;
+  border-bottom: none;
+  font-size: 0.8125rem;
+  letter-spacing: 0;
+  box-shadow: inset 0 1px 0 var(--ui-wood-hi), inset 0 -3px 4px var(--ui-wood-grain);
+  margin-top: 4px;
+}
+.hn-tab.kit-btn:not(:disabled):hover {
+  --kit-btn-edge: var(--ui-stud);
+}
+.hn-tab.kit-btn[aria-pressed="true"] {
+  --kit-btn-face: var(--ui-panel);
+  --kit-btn-ink: var(--ui-text);
+  --kit-btn-edge: var(--ui-parchment-edge);
+  font-weight: 700;
+  margin-top: 0;
+  margin-bottom: -2px;
+  padding-bottom: 0.45rem;
+  box-shadow: inset 0 2px 0 var(--ui-stud);
+  transform: none;
+}
+.hn-tab-label {
+  font-size: 0.74rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.hn-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.9rem 1rem 1.6rem;
+  border-radius: 3px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+/* Headings. A panel's title is chunky and dark; a section's heading sits between two engraved
+   rules with a lozenge at each end. */
+.hn-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  font-size: 1.35rem;
+  line-height: 1.15;
+  color: var(--ui-text);
+  margin: 0 0 0.3rem;
+  letter-spacing: 0.01em;
+}
+.hn-kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+  margin: 0 0 0.15rem;
+}
+.hn-section {
+  margin-bottom: 1.2rem;
+}
+.hn-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+.hn-h3 {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--ui-brass);
+  letter-spacing: 0.02em;
+  min-width: 0;
+}
+.hn-h3::before,
+.hn-h3::after {
+  content: "";
+  flex: 1 1 0.6rem;
+  min-width: 0.6rem;
+  height: 5px;
+  background:
+    linear-gradient(45deg, transparent 35%, var(--ui-brass) 36% 64%, transparent 65%) left center / 5px 5px no-repeat,
+    linear-gradient(var(--ui-rule-strong), var(--ui-rule-strong)) center / 100% 1px no-repeat;
+}
+.hn-h3::before {
+  max-width: 1.2rem;
+  background-position: right center, center;
+}
+.hn-h3 > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hn-h3 > .hn-icon {
+  flex: none;
+}
+.hn-section-head > :not(.hn-h3) {
+  flex: none;
+}
+
+.hn-soft {
+  color: var(--ui-text-soft);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  margin: 0.2rem 0 0.55rem;
+}
+
+/* A ledger line: label, a dotted leader, the figure. */
+.hn-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  padding: 0.14rem 0;
+}
+.hn-stat-label {
+  color: var(--ui-text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.hn-stat-dots {
+  flex: 1;
+  min-width: 0.6rem;
+  border-bottom: 1px dotted var(--ui-rule-strong);
+  transform: translateY(-0.25em);
+}
+.hn-stat-val {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-weight: 600;
+}
+
+/* Little coloured chips for goods aboard. */
+.hn-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.2rem 0.5rem;
+}
+.hn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  white-space: nowrap;
+}
+
+/* Tables: a ledger page. */
+.hn-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+/* A wide ledger scrolls inside its own box rather than pushing the panel sideways. */
+.hn-table-wrap {
+  overflow-x: auto;
+  margin: 0 -0.2rem;
+  padding: 0 0.2rem;
+}
+.hn-table th {
+  text-align: left;
+  font-weight: 700;
+  color: var(--ui-text-soft);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.3rem 0.25rem;
+  background: var(--ui-panel-sunk);
+  border-bottom: 2px solid var(--ui-rule-strong);
+}
+.hn-table td {
+  padding: 0.24rem 0.25rem;
+  border-bottom: 1px solid var(--ui-rule);
+  vertical-align: middle;
+}
+.hn-table tbody tr:hover td {
+  background: var(--ui-row-hover);
+}
+.hn-table td.num,
+.hn-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.hn-good {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  line-height: 1.15;
+}
+.hn-deal {
+  white-space: nowrap;
+  text-align: right;
+}
+.hn-deal .kit-btn {
+  padding-left: 0.45rem;
+  padding-right: 0.45rem;
+}
+.hn-total td {
+  border-top: 2px solid var(--ui-rule-strong);
+  border-bottom: 3px double var(--ui-rule-strong);
+  font-weight: 700;
+}
+
+.hn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.hn-qty {
+  width: 4.4rem;
+}
+.hn-select {
+  max-width: 100%;
+  width: auto;
+}
+
+/* A row of buttons that act on one thing (.hn-btnrow) stays one line of buttons, centred on each other. A refused button's reason
+   (the kit's .kit-reason) leaves its button's wrapper and takes a full line under the whole row,
+   so it never squeezes the buttons beside it or pushes its own button out of line. */
+.hn-btnrow > .kit-btn-wrap {
+  display: contents;
+}
+.hn-btnrow > .kit-btn-wrap > .kit-reason {
+  order: 99;
+  flex: 1 0 100%;
+  max-width: none;
+  margin-top: -0.1rem;
+  font-style: italic;
+}
+
+/* The route: numbered parchment cards for the stops, each led by a city chip. */
+.hn-stops {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  position: relative;
+}
+.hn-stop {
+  position: relative;
+}
+.hn-stop + .hn-stop::before {
+  content: "";
+  position: absolute;
+  left: 1.05rem;
+  top: calc(-0.4rem - 1px);
+  height: 0.4rem;
+  border-left: 2px dotted var(--ui-rule-strong);
+}
+.hn-stop-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 1.9rem;
+}
+.hn-stop-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  background: var(--ui-brass);
+  color: var(--ui-on-accent);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hn-city-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.1rem 0.55rem 0.1rem 0.3rem;
+  border: 1px solid var(--ui-rule-strong);
+  border-radius: 999px;
+  background: var(--ui-panel);
+  font-weight: 700;
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+.hn-stop-next {
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ui-brass);
+  font-weight: 700;
+}
+.hn-stop-remove.kit-btn {
+  margin-left: auto;
+}
+.hn-stop-orders {
+  font-size: 0.8rem;
+  color: var(--ui-text-soft);
+  margin-top: 0.2rem;
+  padding-left: 1.8rem;
+}
+.hn-route-edit {
+  padding: 0.55rem 0.6rem 0.1rem;
+  border: 1px dashed var(--ui-rule-strong);
+  border-radius: 5px;
+  background: var(--ui-tint-brass);
+}
+.hn-addstop {
+  flex-wrap: nowrap;
+  margin-bottom: 0.55rem;
+}
+.hn-addstop .hn-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.hn-addstop .kit-btn {
+  align-self: stretch;
+}
+
+/* A card in a list: a building, an offer, a route stop. */
+.hn-card {
+  border: 1px solid var(--ui-rule);
+  border-radius: 5px;
+  background: var(--ui-panel-raised);
+  box-shadow: inset 0 1px 0 var(--ui-wood-hi), 0 1px 2px var(--ui-tint-brass);
+  padding: 0.5rem 0.6rem;
+  margin-bottom: 0.4rem;
+}
+.hn-card.is-current {
+  border-color: var(--ui-brass);
+  box-shadow: inset 3px 0 0 var(--ui-brass);
+}
+.hn-building {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.hn-building-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+.hn-building-blurb {
+  font-size: 0.78rem;
+  color: var(--ui-text-soft);
+  font-weight: normal;
+  line-height: 1.4;
+}
+.hn-level {
+  display: inline-block;
+  min-width: 1.4rem;
+  padding: 0 0.3rem;
+  margin-left: 0.25rem;
+  border-radius: 3px;
+  background: var(--ui-brass);
+  color: var(--ui-on-accent);
+  font-size: 0.74rem;
+  text-align: center;
+  vertical-align: 1px;
+}
+
+/* A clickable line in a roster (units, buildings, offers): a quiet kit button laid out as a row. */
+.hn-listbtn.kit-btn {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.25rem;
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--ui-rule);
+  border-radius: 5px;
+  --kit-btn-face: var(--ui-panel-raised);
+  --kit-btn-ink: var(--ui-text);
+  box-shadow: inset 0 1px 0 var(--ui-wood-hi);
+  font-size: 0.84rem;
+}
+.hn-listbtn.kit-btn:not(:disabled):hover {
+  --kit-btn-edge: var(--ui-brass);
+  border-color: var(--ui-brass);
+}
+.hn-listbtn-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  font-weight: 700;
+}
+.hn-listbtn-side {
+  color: var(--ui-text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+.hn-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid var(--ic-line);
+}
+
+/* The chronicle: dated entries down a margin rule, coloured by tone at the left edge. */
+.hn-entry {
+  display: grid;
+  grid-template-columns: 4.6rem 1fr;
+  gap: 0.5rem;
+  padding: 0.35rem 0 0.35rem 0.55rem;
+  border-bottom: 1px solid var(--ui-rule);
+  border-left: 3px solid var(--ui-rule);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.hn-entry-date {
+  color: var(--ui-text-soft);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+}
+.hn-entry.t-good { border-left-color: var(--ui-good); }
+.hn-entry.t-bad { border-left-color: var(--ui-bad); }
+.hn-entry.t-warn { border-left-color: var(--ui-warn); }
+.hn-entry.t-story { border-left-color: var(--ui-brass); }
+
+/* Objectives on the chapter page. */
+.hn-goal {
+  margin-bottom: 0.7rem;
+}
+.hn-goal-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  margin-bottom: 0.25rem;
+}
+
+/* Rival houses: a heraldic card with the house's colour as a banner down the left. */
+.hn-rival {
+  border-left: 6px solid var(--ui-rule-strong);
+  padding-left: 0.6rem;
+}
+
+/* The map's floating controls and notes. */
+.hn-zoom {
+  position: absolute;
+  right: 0.7rem;
+  bottom: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  z-index: 1;
+}
+.hn-zoom .nr-btn {
+  --kit-btn-face: var(--ui-wood-light);
+  --kit-btn-ink: var(--ui-wood-text);
+  --kit-btn-edge: var(--ui-wood-deep);
+  min-width: 2.4rem;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 var(--ui-wood-hi), 0 2px 0 var(--ui-wood-deep), 0 3px 6px var(--ui-shadow);
+}
+.hn-hint {
+  position: absolute;
+  left: 50%;
+  top: 0.7rem;
+  transform: translateX(-50%);
+  max-width: calc(100% - 1.4rem);
+  padding: 0.4rem 0.85rem;
+  font-size: 0.86rem;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-brass);
+  border-radius: 5px;
+  box-shadow: 0 3px 10px var(--ui-shadow), inset 0 0 12px var(--ui-parchment-burn);
+  color: var(--ui-text);
+  z-index: 1;
+}
+.hn-hint.is-quiet {
+  border-color: var(--ui-parchment-edge);
+}
+.hn-toast {
+  position: absolute;
+  left: 0.7rem;
+  bottom: 0.7rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-width: min(27rem, calc(100% - 4.8rem));
+  padding: 0.55rem 0.8rem 0.55rem 0.6rem;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-wood-dark);
+  border-left: 5px solid var(--ui-ensign);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px var(--ui-shadow), inset 0 0 14px var(--ui-parchment-burn);
+  color: var(--ui-text);
+  z-index: 1;
+  animation: hn-toast-in 180ms ease-out;
+}
+@keyframes hn-toast-in {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* Progress: a trough cut in dark wood, filling with stamped gold bars. */
+.hn-bar {
+  height: 12px;
+  position: relative;
+  border-radius: 3px;
+  background: var(--ui-trough);
+  box-shadow: inset 0 2px 3px var(--ui-scrim), 0 1px 0 var(--ui-wood-hi);
+  overflow: hidden;
+}
+.hn-bar > span {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 15px, var(--ui-gold-lo) 15px 17px),
+    linear-gradient(180deg, var(--ui-gold-hi), var(--ui-gold) 45%, var(--ui-gold-lo));
+  box-shadow: inset 0 1px 0 var(--ui-gold-hi);
+  transition: width 300ms ease;
+}
+
+/* Modals: a charter on a scroll, with a wooden roller across the top and the bottom. */
+.hn-modal-back {
+  position: fixed;
+  inset: 0;
+  background: var(--ui-scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.6rem 1.2rem;
+  z-index: 50;
+}
+.hn-scroll {
+  position: relative;
+  max-width: 35rem;
+  width: 100%;
+  display: flex;
+  filter: drop-shadow(0 10px 22px var(--ui-shadow));
+}
+.hn-scroll::before,
+.hn-scroll::after {
+  content: "";
+  position: absolute;
+  left: -14px;
+  right: -14px;
+  height: 20px;
+  border-radius: 10px;
+  z-index: 1;
+  background:
+    radial-gradient(circle at 7px 50%, var(--ui-stud-hi) 0 1.5px, var(--ui-stud) 3px, var(--ui-stud-lo) 6px, transparent 7px) left center / 14px 20px no-repeat,
+    radial-gradient(circle at 7px 50%, var(--ui-stud-hi) 0 1.5px, var(--ui-stud) 3px, var(--ui-stud-lo) 6px, transparent 7px) right center / 14px 20px no-repeat,
+    linear-gradient(180deg, var(--ui-wood-light), var(--ui-wood) 45%, var(--ui-wood-deep));
+  box-shadow: 0 2px 4px var(--ui-shadow);
+}
+.hn-scroll::before { top: -10px; }
+.hn-scroll::after { bottom: -10px; }
+.hn-modal {
+  position: relative;
+  width: 100%;
+  max-height: calc(100vh - 3.4rem);
+  overflow-y: auto;
+  --hn-modal-pad-b: 1.6rem;
+  padding: 1.9rem 2rem var(--hn-modal-pad-b);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.hn-modal-title {
+  margin: 0 0 0.2rem;
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--ui-text);
+  letter-spacing: 0.01em;
+}
+.hn-modal-rule {
+  height: 9px;
+  margin: 0.45rem auto 0.9rem;
+  max-width: 14rem;
+  background:
+    linear-gradient(45deg, transparent 35%, var(--ui-brass) 36% 64%, transparent 65%) center / 9px 9px no-repeat,
+    linear-gradient(var(--ui-rule-strong), var(--ui-rule-strong)) center / 100% 1px no-repeat;
+}
+.hn-modal p {
+  margin: 0 0 0.75rem;
+}
+.hn-modal h3 {
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--ui-brass);
+  margin: 1.1rem 0 0.3rem;
+}
+.hn-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-top: 1.2rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--ui-rule);
+}
+/* The footer's way out stays in view however long the scroll's text: stuck to the bottom of the
+   scrolling card, on the parchment's own colour, over the text going by beneath it. */
+.hn-modal-foot {
+  position: sticky;
+  bottom: calc(-1 * var(--hn-modal-pad-b));
+  z-index: 2;
+  margin-bottom: calc(-1 * var(--hn-modal-pad-b));
+  padding-bottom: var(--hn-modal-pad-b);
+  background: var(--ui-panel);
+}
+.hn-modal-foot .kit-btn {
+  font-size: 0.95rem;
+  padding: 0.55rem 1.2rem;
+}
+.hn-ledger-place {
+  text-align: center;
+  font-size: 1.05rem;
+}
+
+
+/* ================================================================================================
+ * The lobby: a charter laid on a wooden table.
+ * ============================================================================================== */
+
+.hn-lobby {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.hn-lobby-table {
+  flex: 1;
+  padding: 2.2rem 1.2rem 2.6rem;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+.hn-charter {
+  position: relative;
+  width: 100%;
+  max-width: 660px;
+  padding: 2.2rem 2.2rem 2rem;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--ui-parchment-edge), inset 0 0 40px var(--ui-parchment-burn), 0 14px 30px var(--ui-shadow);
+}
+.hn-charter.hn-studs::after {
+  inset: 8px;
+}
+.hn-crest-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  margin: 0 0 0.3rem;
+  font-size: 2.1rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  color: var(--ui-text);
+  letter-spacing: 0.01em;
+}
+.hn-lobby-label {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ui-brass);
+  margin: 0 0 0.6rem;
+}
+.hn-diffs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.hn-diff.kit-btn {
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.55rem 0.4rem;
+  white-space: normal;
+}
+.hn-diff-name {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.hn-diff-pips {
+  letter-spacing: 0.25em;
+  font-size: 0.7rem;
+}
+.hn-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.55rem;
+  border: 1px solid var(--ui-rule);
+  border-left: 5px solid var(--ui-brass);
+  border-radius: 5px;
+  background: var(--ui-panel-raised);
+  box-shadow: inset 0 1px 0 var(--ui-wood-hi), 0 1px 3px var(--ui-tint-brass);
+}
+.hn-save-name {
+  font-size: 1.05rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ================================================================================================
+ * The map's column: the alerts strip, then the map.
+ * ============================================================================================== */
+
+.hn-map-col {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hn-map-col > .hn-map-wrap {
+  flex: 1;
+}
+
+/* Alerts: a carved strip with a bell and its count, the first alerts as parchment plaques edged in
+   their level's colour, and "All" to open the full list over the map. */
+.hn-alerts {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 2px solid var(--ui-wood-deep);
+  z-index: 4;
+}
+.hn-alerts-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-height: 30px;
+  padding: 0 0.45rem 0 0.25rem;
+  border-radius: 15px;
+  background: var(--ui-wood-deep);
+  color: var(--ui-wood-text);
+  font-weight: 700;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 3px var(--ui-scrim), 0 1px 0 var(--ui-wood-hi);
+}
+.hn-alerts.is-urgent .hn-alerts-count {
+  background: var(--ui-alert-urgent-face);
+  color: var(--ui-alert-urgent-ink);
+}
+.hn-alerts-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 0.35rem;
+  overflow: hidden;
+}
+.hn-alerts-quiet {
+  color: var(--ui-wood-text-soft);
+  font-size: 0.84rem;
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A plaque, and for a note the × that puts it away, joined on to its right. */
+.hn-alert-chipwrap {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 24rem;
+  display: inline-flex;
+  align-items: stretch;
+}
+.hn-alert-chipwrap > .hn-alert-chip {
+  max-width: none;
+}
+.hn-alert-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  margin-left: -1px;
+  padding: 0 0.3rem;
+  border: 1px solid var(--ui-wood-deep);
+  border-radius: 0 4px 4px 0;
+  background: var(--ui-panel-raised);
+  color: var(--ui-text-soft);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.hn-alert-x:hover {
+  color: var(--ui-text);
+  border-color: var(--ui-stud);
+}
+.hn-alert-x:focus-visible {
+  outline: 2px solid var(--ui-gold-ink);
+  outline-offset: 1px;
+}
+.hn-alert-chipwrap.is-info > .hn-alert-chip {
+  border-radius: 4px 0 0 4px;
+}
+.hn-alert-li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-bottom: 1px solid var(--ui-rule);
+}
+.hn-alert-li > .hn-alert-item {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+.hn-alert-li > .hn-alert-put {
+  flex: none;
+  margin-right: 0.2rem;
+}
+.hn-alerts-hidden {
+  margin: 0;
+  padding: 0.35rem 0.85rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--ui-text-soft);
+}
+/* A save that failed while playing: a strip under the alerts until a later save goes through. */
+.hn-savebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 2px solid var(--ui-wood-deep);
+  border-left: 5px solid var(--ui-bad);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  font-size: 0.84rem;
+  line-height: 1.35;
+  position: relative;
+  z-index: 4;
+}
+.hn-savebar-text {
+  flex: 1;
+  min-width: 0;
+}
+.hn-savebar .kit-btn {
+  flex: none;
+}
+.hn-alert-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 24rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 30px;
+  padding: 0.15rem 0.6rem 0.15rem 0.4rem;
+  border: 1px solid var(--ui-wood-deep);
+  border-left: 5px solid var(--ui-verdigris);
+  border-radius: 4px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 1px 3px var(--ui-parchment-burn), 0 1px 0 var(--ui-wood-hi);
+}
+.hn-alert-chip:hover {
+  border-color: var(--ui-stud);
+}
+.hn-alert-chip.is-urgent { border-left-color: var(--ui-bad); }
+.hn-alert-chip.is-warn { border-left-color: var(--ui-warn); }
+.hn-alert-chip.is-urgent .hn-alert-text { font-weight: 700; }
+.hn-alert-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-verdigris);
+}
+.hn-alert-chip.is-urgent .hn-alert-mark { background: var(--ui-bad); }
+.hn-alert-chip.is-warn .hn-alert-mark { background: var(--ui-warn); }
+.hn-alert-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hn-alerts-all.kit-btn {
+  flex: none;
+  padding: 0.2rem 0.55rem;
+}
+.hn-alerts-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0.5rem;
+  width: min(30rem, calc(100% - 1rem));
+  max-height: min(60vh, 26rem);
+  overflow-y: auto;
+  border-radius: 4px;
+  border: 1px solid var(--ui-wood-deep);
+  box-shadow: 0 8px 22px var(--ui-shadow), inset 0 0 18px var(--ui-parchment-burn);
+}
+.hn-alerts-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem;
+}
+.hn-alert-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 40px;
+  padding: 0.45rem 0.5rem;
+  border: none;
+  border-bottom: 1px solid var(--ui-rule);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.hn-alert-item:hover {
+  background: var(--ui-row-hover);
+}
+.hn-alert-level {
+  flex: none;
+  min-width: 4.6rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 3px;
+  border-left: 4px solid var(--ui-verdigris);
+  background: var(--ui-tint-verdigris);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-text);
+}
+.hn-alert-level.is-urgent { border-left-color: var(--ui-bad); background: var(--ui-tint-bad); color: var(--ui-bad); }
+.hn-alert-level.is-warn { border-left-color: var(--ui-warn); background: var(--ui-tint-warn); color: var(--ui-warn); }
+.hn-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.hn-alert-go {
+  font-size: 0.78rem;
+  color: var(--ui-brass);
+  font-style: italic;
+}
+/* As many plaques as fit: three on a wide screen, two, then one. */
+@media (max-width: 1360px) {
+  .hn-alert-chipwrap:nth-child(3) { display: none; }
+}
+@media (max-width: 1100px) {
+  .hn-alert-chipwrap:nth-child(2) { display: none; }
+}
+
+/* The menu in the header: a wooden button with a scroll. */
+.hn-menu-btn.kit-btn {
+  flex: none;
+  gap: 0.3rem;
+  padding: 0.26rem 0.55rem;
+  font-size: 0.78rem;
+}
+@media (min-width: 901px) and (max-width: 1360px) {
+  .hn-menu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-menu-btn.kit-btn { min-width: 40px; padding: 0.26rem 0.4rem; }
+}
+
+/* Filter chips (the news, the ledger's period): small plaques that sink when chosen. */
+.hn-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.4rem 0 0.5rem;
+}
+.hn-filter.kit-btn {
+  gap: 0.3rem;
+  padding: 0.22rem 0.5rem;
+  font-size: 0.78rem;
+}
+.hn-filter.kit-btn[aria-pressed="true"] {
+  --kit-btn-face: var(--ui-wood);
+  --kit-btn-ink: var(--ui-wood-text);
+  --kit-btn-edge: var(--ui-wood-deep);
+  font-weight: 700;
+}
+.hn-filter-n {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+  font-weight: normal;
+}
+
+/* The news: the chronicle's entries as a list; one naming a city is a button that shows it. */
+.hn-news {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hn-entry--btn {
+  width: 100%;
+  margin: 0;
+  border-top: none;
+  border-right: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.hn-entry--btn:hover {
+  background: var(--ui-row-hover);
+}
+.hn-entry-city {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-left: 0.35rem;
+  color: var(--ui-brass);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hn-news--report .hn-entry {
+  font-size: 0.88rem;
+}
+
+/* The ledger's tables. */
+.hn-ledger-table {
+  font-size: 0.8rem;
+}
+.hn-table th[scope="row"] {
+  text-align: left;
+  font-weight: normal;
+  font-size: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ui-text);
+  background: transparent;
+  border-bottom: 1px solid var(--ui-rule);
+  padding-right: 0.4rem;
+}
+.hn-table tbody tr:hover th[scope="row"] {
+  background: var(--ui-row-hover);
+}
+.hn-ledger-table thead th {
+  white-space: normal;
+  line-height: 1.2;
+  vertical-align: bottom;
+}
+.hn-ledger-table td.num {
+  white-space: nowrap;
+}
+.hn-ledger-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 700;
+}
+.hn-ledger-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ui-text-soft);
+}
+.hn-ledger-table tr.is-gone .hn-ledger-name {
+  font-style: italic;
+  font-weight: normal;
+}
+.hn-linkbtn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-rule-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.hn-linkbtn:hover {
+  color: var(--ui-brass);
+}
+.hn-total-line {
+  margin-top: 0.25rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--ui-rule-strong);
+}
+
+/* The net-worth chart: hairline grid, axis figures in the soft ink, lines in the houses' colours. */
+.hn-chart {
+  margin: 0;
+}
+.hn-chart-legend {
+  list-style: none;
+  margin: 0 0 0.4rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.1rem;
+  font-size: 0.8rem;
+}
+.hn-chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.hn-chart-legend-v {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-soft);
+}
+.hn-chart-box {
+  position: relative;
+  width: 100%;
+  border-radius: 3px;
+  touch-action: pan-y;
+}
+.hn-chart-box svg {
+  display: block;
+}
+.hn-chart-grid {
+  stroke: var(--ui-rule);
+  stroke-width: 1;
+}
+.hn-chart-tick {
+  fill: var(--ui-text-soft);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.hn-chart-end {
+  fill: var(--ui-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.hn-chart-cross {
+  stroke: var(--ui-rule-strong);
+  stroke-width: 1;
+}
+.hn-chart-ring {
+  stroke: var(--ui-panel);
+  stroke-width: 2;
+}
+.hn-chart-tip {
+  position: absolute;
+  top: 4px;
+  min-width: 10.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--ui-rule-strong);
+  border-radius: 4px;
+  background: var(--ui-panel-raised);
+  box-shadow: 0 3px 10px var(--ui-shadow);
+  font-size: 0.76rem;
+  line-height: 1.35;
+  pointer-events: none;
+  z-index: 1;
+}
+.hn-chart-tip-date {
+  font-weight: 700;
+  margin-bottom: 0.15rem;
+}
+.hn-chart-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.hn-chart-tip-row .num {
+  margin-left: auto;
+  padding-left: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.hn-chart figcaption {
+  margin: 0.2rem 0 0.3rem;
+  font-size: 0.76rem;
+}
+.hn-chart-table summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--ui-brass);
+  min-height: 28px;
+}
+
+/* Reports on the scroll: the pause screen, "since you last played", the final chronicle. */
+.hn-scroll--wide {
+  max-width: 46rem;
+}
+.hn-change {
+  font-weight: normal;
+  font-size: 0.82em;
+}
+.hn-house-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.hn-line-sample {
+  flex: none;
+}
+.hn-menu-note:focus {
+  outline: none;
+}
+.hn-menu-note:focus-visible {
+  outline: 2px solid var(--ui-gold-ink);
+  outline-offset: 2px;
+}
+.hn-menu-note.is-bad {
+  color: var(--ui-bad);
+}
+.hn-summary h3 {
+  margin-top: 0.6rem;
+}
+.hn-modal h4 {
+  margin: 0.6rem 0 0.2rem;
+  font-size: 0.95rem;
+}
+.hn-menu-form {
+  margin: 0 0 0.6rem;
+}
+.hn-menu-form label {
+  display: block;
+  font-weight: 700;
+  font-size: 0.88rem;
+  margin-bottom: 0.25rem;
+}
+.hn-menu-form .nr-field {
+  flex: 1;
+  min-width: 0;
+  padding: 0.35rem 0.6rem;
+}
+.hn-timeline {
+  list-style: none;
+  margin: 0.3rem 0 0.6rem;
+  padding: 0;
+}
+.hn-timeline li {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px dotted var(--ui-rule-strong);
+  color: var(--ui-text-soft);
+}
+.hn-timeline li.is-done {
+  color: var(--ui-text);
+  font-weight: 700;
+}
+.hn-timeline-day {
+  font-variant-numeric: tabular-nums;
+  font-weight: normal;
+  font-size: 0.86rem;
+}
+.hn-final-routes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.3rem 1.2rem;
+}
+
+/* The lobby's "Varied fortunes" switch and its one line. */
+.hn-variety {
+  margin: 0.2rem 0 0.9rem;
+  text-align: center;
+}
+.hn-variety-toggle {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+.hn-variety-hint {
+  margin: 0.3rem 0 0;
+  color: var(--ui-text-soft);
+  font-size: 0.84rem;
+  font-style: italic;
+}
+
+/* ================================================================================================
+ * Phones, touch screens and narrow windows.
+ * ============================================================================================== */
+
+@media (max-width: 1100px), (pointer: coarse) {
+  .nr-btn,
+  .nr-util button,
+  .nr-util a,
+  .hn-head button,
+  .hn-tabs button {
+    min-height: 40px;
+  }
+  .nr-util a,
+  .hn-head a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .hn-qty,
+  .hn-select,
+  .hn-panel input,
+  .hn-panel select {
+    min-height: 40px;
+  }
+  /* The alerts strip, the news and the ledger's links, the reports' fields: finger-sized too. */
+  .hn-alert-chip,
+  .hn-alert-x,
+  .hn-alerts-count,
+  .hn-entry--btn,
+  .hn-chart-table summary,
+  .hn-modal input {
+    min-height: 40px;
+  }
+  .hn-linkbtn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .hn-chart-table summary {
+    display: flex;
+    align-items: center;
+  }
+}
+@media (max-width: 1240px) {
+  .hn-res-label {
+    font-size: 0.62rem;
+  }
+  .hn-res--chapter .hn-res-val {
+    max-width: 8rem;
+  }
+}
+/* Under 900px the game is still one window (100dvh, no page scroll), and the panel becomes a bottom
+   sheet. The map fills the room under the header down to the lowered sheet; the sheet rises over it
+   to half or nearly all of that room (GameScreen's SheetHandle reads these heights for a drag). */
+@media (max-width: 900px) {
+  .hn-screen {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* The portal's bar as one row that scrolls sideways (links, then the account's buttons), so the
+     map keeps the height it would otherwise lose to three rows of it. */
+  .hn-screen > .portal-nav {
+    flex: none;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 0.15rem 0.5rem !important;
+  }
+  .hn-screen > .portal-nav::-webkit-scrollbar { display: none; }
+  .hn-screen > .portal-nav .portal-nav-links,
+  .hn-screen > .portal-nav .portal-nav-right {
+    width: auto;
+    flex: none;
+    flex-wrap: nowrap !important;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+    padding-right: 0;
+  }
+  .hn-screen > .portal-nav .portal-nav-user { order: 0; flex: none; }
+  .hn-main {
+    --hn-peek: 100px;
+    --hn-sheet-gap: 12px;
+    display: block;
+  }
+  .hn-map-col {
+    position: absolute;
+    inset: 0 0 calc(var(--hn-peek) - 10px) 0;
+  }
+  .hn-alerts {
+    padding: 0.2rem 0.35rem;
+    gap: 0.3rem;
+  }
+  .hn-alert-chipwrap:nth-child(2) { display: none; }
+  .hn-alerts-list {
+    left: 0.35rem;
+    right: 0.35rem;
+    width: auto;
+    max-height: 55vh;
+  }
+  .hn-map {
+    height: auto;
+  }
+  .hn-side {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: auto;
+    height: var(--hn-peek);
+    padding: 0 0.45rem 0.5rem;
+    border-left: none;
+    border-top: 3px solid var(--ui-wood-deep);
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -4px 14px var(--ui-shadow);
+    transition: height 260ms cubic-bezier(0.2, 0.8, 0.25, 1);
+  }
+  .hn-side[data-snap="half"] { height: 50%; }
+  .hn-side[data-snap="full"] { height: calc(100% - var(--hn-sheet-gap)); }
+  .hn-side.is-dragging { transition: none; }
+  .hn-side.hn-studs::after { inset: 6px 4px 4px; }
+  /* Lowered, the page under the tabs is out of sight, so it is out of reach of Tab and screen
+     readers too, until the sheet is raised (or dragged). */
+  .hn-side[data-snap="peek"]:not(.is-dragging) .hn-panel { visibility: hidden; }
+  .hn-panel {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .hn-sheet-handle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    position: relative;
+    flex: none;
+    width: 100%;
+    min-height: 40px;
+    margin: 0;
+    padding: 0.55rem 0.6rem 0.2rem;
+    border: none;
+    background: transparent;
+    color: var(--ui-wood-text);
+    font: inherit;
+    font-weight: 700;
+    font-size: 0.95rem;
+    text-align: left;
+    text-shadow: 0 1px 0 var(--ui-wood-deep);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .hn-sheet-handle:focus-visible {
+    outline: 2px solid var(--ui-gold-ink);
+    outline-offset: -2px;
+    border-radius: 10px 10px 4px 4px;
+  }
+  .hn-sheet-grip {
+    position: absolute;
+    left: 50%;
+    top: 5px;
+    width: 44px;
+    height: 5px;
+    margin-left: -22px;
+    border-radius: 3px;
+    background: var(--ui-stud);
+    box-shadow: inset 0 1px 0 var(--ui-stud-hi), 0 1px 0 var(--ui-wood-deep);
+  }
+  .hn-sheet-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A chevron that points the way a tap will move the sheet. */
+  .hn-sheet-chevron {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin: 0 0.35rem 0 0;
+    border-left: 2.5px solid currentColor;
+    border-top: 2.5px solid currentColor;
+    transform: translateY(2px) rotate(45deg);
+  }
+  .hn-sheet-handle[data-snap="full"] .hn-sheet-chevron { transform: translateY(-3px) rotate(225deg); }
+  /* Hints and refusals sit at the top of the map, clear of the sheet whatever its height. */
+  .hn-toast {
+    left: 0.5rem;
+    right: 0.5rem;
+    top: 0.5rem;
+    bottom: auto;
+    max-width: none;
+    z-index: 5;
+    animation-name: hn-toast-drop;
+  }
+  .hn-hint {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: max-content;
+    top: 0.5rem;
+  }
+  .hn-hint-cancel { flex: none; }
+  .map-zoom { bottom: 1.1rem; }
+}
+@keyframes hn-toast-drop {
+  from { transform: translateY(-8px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+:root[data-motion="off"] .hn-side {
+  transition: none;
+}
+/* Under 900px the bar is two rows, so the map keeps the height: the date and the clock on the
+   first, then the crest (the way back to your houses, its name kept for screen readers) and the five
+   figures as one strip that scrolls sideways. */
+@media (max-width: 900px) {
+  .hn-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "date date speed speed" "brand figs figs menu";
+    align-items: center;
+    gap: 0.35rem 0.4rem;
+    padding: 0.3rem 0.5rem 0.4rem;
+  }
+  .hn-head-group { display: contents; }
+  .hn-brand { grid-area: brand; justify-self: start; justify-content: center; min-width: 40px; }
+  .hn-brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-res--date { grid-area: date; min-width: 0; }
+  .hn-head-group.hn-speed { grid-area: speed; display: flex; }
+  .hn-menu-btn.kit-btn { grid-area: menu; min-width: 40px; padding: 0.2rem 0.35rem; }
+  .hn-menu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-head > .hn-head-group--figures {
+    grid-area: figs;
+    display: flex;
+    margin-left: 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+    mask-image: linear-gradient(to right, #000 88%, transparent);
+    padding-right: 1.2rem;
+  }
+  .hn-head-group--figures::-webkit-scrollbar { display: none; }
+  .hn-head-group--figures .hn-res { flex: none; }
+  .hn-res-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-res { min-height: 34px; padding: 0.1rem 0.45rem 0.1rem 0.15rem; gap: 0.25rem; }
+  .hn-res-medal { width: 26px; height: 26px; }
+  .hn-res-medal .hn-icon { width: 17px; height: 17px; }
+  .hn-res-val { font-size: 0.9rem; }
+  .hn-res--date { padding-left: 0.5rem; }
+  .hn-res--date .hn-res-medal { display: none; }
+  .hn-res--date .hn-res-text { min-width: 0; }
+  .hn-res--date .hn-res-val { min-width: 0; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; }
+  .hn-date-long { display: none; }
+  .hn-date-short { display: inline; }
+  .hn-speed-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .hn-speed .kit-btn { min-width: 40px; padding: 0.2rem 0.3rem; }
+}
+@media (max-width: 600px) {
+  .hn-side {
+    padding: 0 0.3rem 0.5rem;
+  }
+  .hn-tabs {
+    padding: 0 0.1rem;
+    gap: 2px;
+  }
+  .hn-tab.kit-btn {
+    font-size: 0.7rem;
+    letter-spacing: 0;
+  }
+  .hn-tab-label {
+    font-size: 0.68rem;
+  }
+  .hn-panel {
+    padding: 0.8rem 0.65rem 1.3rem;
+  }
+  .hn-modal {
+    --hn-modal-pad-b: 1.3rem;
+    padding: 1.6rem 1.2rem var(--hn-modal-pad-b);
+  }
+  .hn-modal-title {
+    font-size: 1.35rem;
+  }
+  .hn-charter {
+    padding: 1.6rem 1.1rem 1.4rem;
+  }
+  .hn-crest-title {
+    font-size: 1.55rem;
+  }
+  .hn-lobby-table {
+    padding: 1.2rem 0.6rem 1.6rem;
+  }
+  .hn-entry {
+    grid-template-columns: 1fr;
+    gap: 0.05rem;
+  }
+}
+
+/* Scrollbars in the wood's colours, so a long panel does not get a bright strip down its edge. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-rule-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--ui-rule-strong);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* The guided first session (components/GuidedTour.tsx): a ring round the control it means, the rest
+   of the screen dimmed, and a parchment card beside it. Over the map and the sheet, under the modals
+   (which hide it anyway). */
+.hn-tour-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: var(--ui-scrim);
+  pointer-events: none;
+}
+.hn-tour-ring {
+  position: fixed;
+  z-index: 44;
+  border: 2px solid var(--ui-gold);
+  border-radius: 6px;
+  box-shadow: 0 0 0 3px var(--ui-tint-brass), 0 0 16px 2px var(--ui-gold-lo), 0 0 0 9999px var(--ui-scrim);
+  pointer-events: none;
+  transition: left 0.2s ease, top 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+/* Watching a train on the road: the map stays bright enough to follow it. */
+.hn-tour-ring.is-light {
+  box-shadow: 0 0 0 3px var(--ui-tint-brass), 0 0 0 9999px var(--ui-scrim-light);
+}
+.hn-tour-card {
+  position: fixed;
+  z-index: 45;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 0.85rem 1rem 0.8rem;
+  border: 2px solid var(--ui-brass);
+  border-radius: 6px;
+  box-shadow: 0 10px 30px var(--ui-shadow), inset 0 0 0 1px var(--ui-parchment-edge), inset 0 0 26px var(--ui-parchment-burn);
+  font-family: var(--hn-font-body);
+  transition: left 0.2s ease, top 0.2s ease;
+}
+.hn-tour-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+}
+.hn-tour-label {
+  flex: 1;
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.hn-tour-prog {
+  flex: none;
+  width: 4.5rem;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ui-panel-sunk);
+  box-shadow: inset 0 0 0 1px var(--ui-rule-strong);
+  overflow: hidden;
+}
+.hn-tour-prog > span {
+  display: block;
+  height: 100%;
+  background: var(--ui-gold);
+  transition: width 0.3s ease;
+}
+.hn-tour-title {
+  margin: 0 0 0.35rem;
+  font-family: var(--hn-font-display);
+  font-size: 1.12rem;
+  color: var(--ui-brass);
+}
+.hn-tour-title[data-done="1"] { color: var(--ui-good); }
+.hn-tour-body {
+  margin: 0 0 0.75rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ui-text);
+}
+.hn-tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.hn-tour-nav {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+:root[data-motion="off"] .hn-tour-ring,
+:root[data-motion="off"] .hn-tour-card,
+:root[data-motion="off"] .hn-tour-prog > span {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+  /* A floating "+12 gr" with its animation stripped would just sit there: hide it instead. */
+  .tm-anim-float {
+    display: none !important;
+  }
+}
+:root[data-motion="off"] .hn-toast,
+:root[data-motion="off"] .hn-bar > span {
+  animation: none;
+  transition: none;
+}
