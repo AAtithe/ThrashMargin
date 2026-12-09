@@ -33,6 +33,14 @@
  * - **Nothing it rings is disabled.** Every control it names is one the reducer would accept at that
  *   moment: the plan is checked with `refusal` before the run starts, and the steps that can go
  *   wrong mid-run (brigands on the road) turn into a card to read rather than a dead button.
+ * - **The road is real, so the copy follows it.** Brigands take a fifth to a half of a robbed train's
+ *   load, so the sale still happens, smaller (the sale step says how many bales went, and the profit
+ *   card may honestly read a loss); now and then they take the train itself, and then the sale and the
+ *   route become cards to read, and the closing card does not claim a route was set. What the train
+ *   carried and what it arrived with are remembered for the run (`Journey`), not guessed afterwards.
+ * - **Back shows a step as still to do.** Going back clears that step's latch and takes a new
+ *   baseline, so it waits for the player again (or Skip this step) rather than reading "Done" and
+ *   jumping forward on the strength of what was done the first time.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -182,6 +190,32 @@ interface Baseline {
 }
 
 const trainOf = (v: TourView, p: TourPlan): Unit | undefined => v.s.units.find(u => u.id === p.trainId);
+
+/** What the run remembers about the journey, updated on every render from the live game. */
+interface Journey {
+  /** The train's name, kept for when brigands have taken the train itself. */
+  name: string;
+  /** Loads of the lesson's good aboard while the train last stood in a city short of the market. */
+  carried: number;
+  /** Loads aboard the first time it was seen standing in the market city (null until then). */
+  arrived: number | null;
+  /** The house's sales of the good when the run began. */
+  soldAtStart: number;
+}
+
+function observe(j: Journey, v: TourView, p: TourPlan): void {
+  const u = trainOf(v, p);
+  if (!u) return;
+  j.name = u.name;
+  const have = u.cargo[p.good] ?? 0;
+  if (u.at && u.at !== p.dest) {
+    j.carried = have;
+    j.arrived = null;
+  } else if (u.at === p.dest && j.arrived === null) j.arrived = have;
+}
+
+/** Loads the brigands took on the road (0 if none, or while the train is still travelling). */
+const lostOnRoad = (j: Journey) => (j.arrived === null ? 0 : Math.max(0, j.carried - j.arrived));
 const courseOf = (u: Unit | undefined) => JSON.stringify(u ? [u.at, u.to, u.path] : null);
 /** Where a unit is finally bound, or where it stands. */
 const boundFor = (u: Unit) => (u.path.length ? u.path[u.path.length - 1] : u.to ?? u.at);
@@ -245,8 +279,10 @@ function dealFromTrain(v: TourView, p: TourPlan, city: string): boolean {
   return !!v.hold && v.hold.city === city && v.hold.id === p.trainId;
 }
 
-function buildSteps(): Step[] {
+function buildSteps(j: Journey): Step[] {
   const holdAll = () => true;
+  const gone = (v: TourView, p: TourPlan) => !trainOf(v, p);
+  const soldAny = (v: TourView, p: TourPlan) => (v.s.houses.player.stats.sold[p.good] ?? 0) > j.soldAtStart;
   return [
     {
       title: 'Your first season in Bruges',
@@ -327,17 +363,23 @@ function buildSteps(): Step[] {
       title: 'Sell dear',
       body: (v, p, t) => {
         const u = trainOf(v, p);
-        if (!u) return 'The train is gone. Skip this step.';
+        if (!u)
+          return `Brigands have taken ${j.name} on the road to ${cityName(p.dest)}, with the ${goodName(p.good)} aboard. ` +
+            'It happens on the roads, now and then; guards, set on a train\'s own panel, make it rarer. There is nothing to sell this time. Read on.';
         if (u.at !== p.dest) {
           if (t?.id === 'hn-speed-2') return `The clock is stopped, so ${u.name} is standing still on the road. Set it going again.`;
           const left = Math.max(0, Math.ceil(u.legDays - u.progress)) + (u.path.length ? 1 : 0);
           return `${u.name} is on the road to ${cityName(p.dest)}${left ? `, about ${left} day${left === 1 ? '' : 's'} out` : ''}. Watch it go: the clock stops by itself when it arrives.`;
         }
         if ((u.cargo[p.good] ?? 0) === 0) return `Brigands took the ${goodName(p.good)} on the road: it happens, and guards make it rarer. Read on.`;
-        if (t?.id === 'hn-open-city') return `${u.name} has arrived. Open ${cityName(p.dest)}'s market from the train's panel.`;
-        if (t?.id === `hn-city-${p.dest}`) return `${u.name} has arrived. ${click(v)} ${cityName(p.dest)} on the map to open its market.`;
-        if (t?.id === 'hn-hold') return `Deal from ${u.name}: its hold is what you are selling.`;
-        return `${cityName(p.dest)} pays about ${num(sellAt(v.s, p.dest, p.good) ?? p.sellPrice)} d a ${unitWord(p.good)}. Sell, on the ${goodName(p.good)} line. Selling drops the price as you go, so a big load sells best split between two cities.`;
+        const lost = lostOnRoad(j);
+        const robbed = lost
+          ? `Brigands took ${lost} of the ${j.carried} ${unitWord(p.good)}s on the road; ${u.cargo[p.good] ?? 0} are left to sell. Guards make that rarer. `
+          : '';
+        if (t?.id === 'hn-open-city') return `${robbed}${u.name} has arrived. Open ${cityName(p.dest)}'s market from the train's panel.`;
+        if (t?.id === `hn-city-${p.dest}`) return `${robbed}${u.name} has arrived. ${click(v)} ${cityName(p.dest)} on the map to open its market.`;
+        if (t?.id === 'hn-hold') return `${robbed}Deal from ${u.name}: its hold is what you are selling.`;
+        return `${robbed}${cityName(p.dest)} pays about ${num(sellAt(v.s, p.dest, p.good) ?? p.sellPrice)} d a ${unitWord(p.good)}. Sell, on the ${goodName(p.good)} line. Selling drops the price as you go, so a big load sells best split between two cities.`;
       },
       target: (v, p) => {
         const u = trainOf(v, p);
@@ -357,13 +399,17 @@ function buildSteps(): Step[] {
         const u = trainOf(v, p);
         return !!u && u.at !== p.dest && v.speed > 0;
       },
-      hold: (v, p) => trainOf(v, p)?.at === p.dest,
+      // Held once the train is in the market, and at once if brigands took it: the run reads from here.
+      hold: (v, p) => !trainOf(v, p) || trainOf(v, p)?.at === p.dest,
     },
     {
       title: 'Let a route do it',
       body: (v, p, t) => {
         const u = trainOf(v, p);
-        const name = u?.name ?? 'The train';
+        if (!u)
+          return `With ${j.name} gone there is no route to set today. A ship or train runs a round trip by itself once it has one: ` +
+            'buy another train in a city where you have an agency, and its own panel has the same "Trade route" box.';
+        const name = u.name;
         const id = t?.id ?? '';
         if (id === 'hn-tab-house' || id === `hn-house-unit-${p.trainId}` || id === `hn-here-${p.trainId}`)
           return `${toTrainNote(v, p, t)}${id === `hn-here-${p.trainId}` ? `${click(v)} ${name} under "Here now". ` : ''}A route is set on the train's own panel.`;
@@ -376,6 +422,7 @@ function buildSteps(): Step[] {
         return `Set the route. ${name} will go round its stops, buying and selling as told, until you clear it.`;
       },
       target: (v, p) => {
+        if (gone(v, p)) return null;
         if (!shown(v, 'unit', p.trainId)) return toTrain(v, p);
         const ed = v.editor && v.editor.unitId === p.trainId ? v.editor : null;
         if (!ed || !ed.draft) return { id: 'hn-route-plan' };
@@ -394,6 +441,7 @@ function buildSteps(): Step[] {
         const u = trainOf(v, p);
         return !!u?.route && JSON.stringify(u.route.stops) !== b.route;
       },
+      manual: gone,
       hold: holdAll,
     },
     {
@@ -408,7 +456,7 @@ function buildSteps(): Step[] {
       body: (v, p) =>
         v.tab !== 'chapter'
           ? 'The objectives are on the Chapter tab. Open it again.'
-          : `Each bar fills as you go.${v.s.chapter.index === 0 && p.good === 'cloth' ? ' The cloth you just sold already counts toward the 80 bales.' : ''} Finish all four and the next chapter opens more of the map.`,
+          : `Each bar fills as you go.${v.s.chapter.index === 0 && p.good === 'cloth' && soldAny(v, p) ? ' The cloth you just sold already counts toward the 80 bales.' : ''} Finish all four and the next chapter opens more of the map.`,
       target: v => (v.tab === 'chapter' ? { id: 'hn-objectives' } : { id: 'hn-tab-chapter' }),
       isComplete: () => false,
       manual: v => v.tab === 'chapter',
@@ -427,8 +475,10 @@ function buildSteps(): Step[] {
         if (v.tab !== 'ledger') return 'The figures are on the Ledger tab. Open it again.';
         const row = ledgerView(v.s).routes.current.find(r => r.unitId === p.trainId);
         if (!row) return 'Sales, less purchases, less running costs: every line of trade the house has.';
-        return `${row.name} sold for ${num(row.sold)} d, bought for ${num(row.bought)} and cost ${num(row.running)} to run: ${row.profit >= 0 ? 'a profit' : 'a loss'} of ${num(Math.abs(row.profit))} d. ` +
-          'A full hold every trip is where the money is.';
+        const figures = `${row.name} sold for ${num(row.sold)} d, bought for ${num(row.bought)} and cost ${num(row.running)} to run: ${row.profit >= 0 ? 'a profit' : 'a loss'} of ${num(Math.abs(row.profit))} d. `;
+        if (gone(v, p)) return `${figures}The brigands had the train and its load, so the purchase stands as a loss. Guards cost a little a day and save trips like this one.`;
+        if (lostOnRoad(j)) return `${figures}The bales the brigands took were paid for and never sold: that is the difference. Guards make it rarer.`;
+        return `${figures}A full hold every trip is where the money is.`;
       },
       target: (v, p) => {
         if (v.tab !== 'ledger') return { id: 'hn-tab-ledger' };
@@ -456,9 +506,17 @@ function buildSteps(): Step[] {
     },
     {
       title: 'The house is yours',
-      body: (_v, p) =>
-        `That is the trade: buy where it is cheap, carry it, sell where it is dear, then give the round trip to a route. The ${goodName(p.good)} route is set; set the clock going and it runs. ` +
-        'Next: enlarge the dyeworks, put Astorre\'s company under contract, and buy a second train. The clock is stopped until you start it.',
+      body: (v, p) => {
+        const u = trainOf(v, p);
+        const set = !!u?.route && u.route.stops.some(st => st.city === p.home) && u.route.stops.some(st => st.city === p.dest);
+        const lesson = 'That is the trade: buy where it is cheap, carry it, sell where it is dear, then give the round trip to a route. ';
+        const now = !u
+          ? `This time the brigands had ${j.name}: buy another train, put guards on it, and give it the same round trip. `
+          : set
+            ? `The ${goodName(p.good)} route is set; set the clock going and it runs. `
+            : `${u.name} has no route yet: its panel's "Trade route" box sets one whenever you are ready. `;
+        return `${lesson}${now}Next: enlarge the dyeworks, put Astorre's company under contract, and ${u ? 'buy a second train' : 'replace the train'}. The clock is stopped until you start it.`;
+      },
       target: () => null,
       isComplete: () => false,
       manual: () => true,
@@ -570,7 +628,17 @@ interface Props {
 }
 
 export default function GuidedTour({ view, plan, onEnd, onStep, hidden = false }: Props) {
-  const steps = useMemo(buildSteps, []);
+  // The journey, remembered across renders: what the train carried and what it arrived with.
+  const journey = useRef<Journey | null>(null);
+  if (!journey.current) {
+    journey.current = {
+      name: trainOf(view, plan)?.name ?? 'the train', carried: 0, arrived: null,
+      soldAtStart: view.s.houses.player.stats.sold[plan.good] ?? 0,
+    };
+  }
+  observe(journey.current, view, plan);
+  const j = journey.current;
+  const steps = useMemo(() => buildSteps(j), [j]);
   const [stepIndex, setStepIndex] = useState(0);
   const [latched, setLatched] = useState(-1);
   const baseline = useRef<{ index: number; b: Baseline }>({ index: 0, b: baselineOf(view, plan) });
@@ -680,7 +748,17 @@ export default function GuidedTour({ view, plan, onEnd, onStep, hidden = false }
           {!done && (
             <span className="hn-tour-nav">
               {!isFirst && (
-                <Button size="small" className="nr-btn" onClick={() => setStepIndex(i => Math.max(0, i - 1))}>Back</Button>
+                <Button
+                  size="small"
+                  className="nr-btn"
+                  onClick={() => {
+                    // The step goes back to waiting: a new baseline (taken as the index changes) and no latch.
+                    setLatched(-1);
+                    setStepIndex(i => Math.max(0, i - 1));
+                  }}
+                >
+                  Back
+                </Button>
               )}
               <Button
                 size="small"

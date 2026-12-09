@@ -25,6 +25,17 @@
  * a run hidden by the Menu mid-step (it must come back on the same step), and a skip (the tour ends,
  * is remembered as skipped, and lets go of the clock). Screenshots only on failure, into TOUR_OUT.
  * See scripts/tours/run.mjs.
+ *
+ * The road. Brigands can rob the train (a fifth to a half of its load goes) or, rarely, take it. The
+ * full matrix plays on live dice and accepts each outcome only with its own evidence in the save and
+ * on the cards: a clean run must show a profit; a robbed one a raid entry naming the train, a smaller
+ * sale, the loss explained on the sale card, and the route still set; a seized one the train gone, a
+ * raid entry, no sale, read-only sale and route cards, and a closing card that does not claim a route.
+ * Two more full runs pin the dice to a robbery and to a seizure, so both paths are driven every time.
+ * The quick runs (CI) pin the dice to a clean road: right after founding, the save's `rngSeed` is
+ * overwritten and the page reloaded. The sim is pure and a day at a time equals several, and a new
+ * house differs from another only in its id and seed, so the seed fixes every roll of the run; the
+ * run then asserts that the road was in fact clean.
  */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -36,17 +47,30 @@ const VIEWPORTS = { desktop: { width: 1440, height: 900 }, phone: { width: 375, 
 const USER = JSON.stringify({ userId: 'local-dev', username: 'local-dev' });
 const IDLE_MS = 1500;
 const HELD_STEPS_END = 'Set the clock running';
+/**
+ * Dice for a new house's first journey, Bruges to Calais with ten bales (seedFromString of the names,
+ * found by playing the lesson in node: `tour-0` has no brigands at all, `tour-3594` loses 4 bales on
+ * day 3, `tour-2848` loses the train on day 1).
+ */
+const SEED_CLEAN = 1245644686;
+const SEED_ROBBED = 3959400967;
+const SEED_SEIZED = 434989148;
 
 const runs = QUICK
-  ? [{ vp: 'desktop', theme: 'light', variant: 'intro' }, { vp: 'phone', theme: 'light', variant: 'intro' }]
+  ? [
+    { vp: 'desktop', theme: 'light', variant: 'intro', seed: SEED_CLEAN, expect: 'clean' },
+    { vp: 'phone', theme: 'light', variant: 'intro', seed: SEED_CLEAN, expect: 'clean' },
+  ]
   : [
     { vp: 'desktop', theme: 'light', variant: 'intro', poke: true },
-    { vp: 'desktop', theme: 'dark', variant: 'intro' },
+    { vp: 'desktop', theme: 'dark', variant: 'intro', back: true },
     { vp: 'phone', theme: 'light', variant: 'intro', poke: true },
     { vp: 'phone', theme: 'dark', variant: 'intro' },
     { vp: 'desktop', theme: 'light', variant: 'menu' },
     { vp: 'phone', theme: 'light', variant: 'hidden' },
     { vp: 'desktop', theme: 'dark', variant: 'skip' },
+    { vp: 'desktop', theme: 'light', variant: 'intro', seed: SEED_ROBBED, expect: 'robbed' },
+    { vp: 'phone', theme: 'dark', variant: 'intro', seed: SEED_SEIZED, expect: 'seized' },
   ];
 
 const problems = [];
@@ -158,6 +182,18 @@ async function tourRun(page, run, local) {
   const id = page.url().split('/game/')[1].split(/[?#]/)[0];
   const offer = page.locator('[data-tour-offer]');
   try { await offer.waitFor({ timeout: 8000 }); } catch { await fail('the introduction card did not offer the tour'); return ''; }
+  if (run.seed !== undefined) {
+    // Pin the dice: the house is untouched on day 0, so only its seed changes, then load it again.
+    await page.evaluate(([k, seed]) => {
+      const g = JSON.parse(localStorage.getItem(k));
+      g.rngSeed = seed;
+      localStorage.setItem(k, JSON.stringify(g));
+    }, [`hniccolo_save_${id}`, run.seed]);
+    await page.reload();
+    try { await offer.waitFor({ timeout: 8000 }); } catch { await fail('after pinning the dice the introduction card did not offer the tour'); return ''; }
+    const pinned = await saveOf(page, id);
+    if (!pinned || pinned.rngSeed !== run.seed || pinned.day !== 0) { await fail(`the dice did not pin: seed ${pinned && pinned.rngSeed}, day ${pinned && pinned.day}`); return ''; }
+  }
 
   if (run.variant === 'menu') {
     // Close the introduction the other way (the clock starts at Normal), let some days pass, then
@@ -185,7 +221,11 @@ async function tourRun(page, run, local) {
   const total = Number((/of (\d+)/.exec((await cardOf(page)).label) || [])[1]);
   const shown = new Set();
   const titles = [];
-  let last = -1, finished = false, heldDay = null, hid = false, poked = false;
+  /** Every text each step's card showed, by title, and the steps that were ever read-only. */
+  const bodies = new Map();
+  const readOnly = new Set();
+  let closing = '';
+  let last = -1, finished = false, heldDay = null, hid = false, poked = false, backed = false;
   /** Steps that were read-only when they opened (or went back to read-only after a tab was reopened). */
   const actionless = new Set();
   for (let guard = 0; guard < 300 && !finished && local.length < 12; guard++) {
@@ -196,6 +236,10 @@ async function tourRun(page, run, local) {
     last = c.step;
     if (fresh) { shown.add(c.step); titles.push(c.title); if (c.manual) actionless.add(c.step); }
     if (c.done) { await page.waitForTimeout(150); continue; }
+    const bodyNow = (await page.locator('[data-tour-step] .hn-tour-body').textContent()) || '';
+    if (!bodies.has(c.title)) bodies.set(c.title, new Set());
+    bodies.get(c.title).add(bodyNow);
+    if (c.manual) readOnly.add(c.title);
 
     // The clock: held on every step before the one that asks for it.
     const day = await dayOf(page);
@@ -217,6 +261,7 @@ async function tourRun(page, run, local) {
     }
 
     if (c.buttons.includes('Finish')) {
+      closing = bodyNow;
       await page.locator('[data-tour-step] button', { hasText: 'Finish' }).click();
       finished = true;
       break;
@@ -251,6 +296,18 @@ async function tourRun(page, run, local) {
       }
     }
 
+    if (run.back && !backed && c.step === 2) {
+      // Back to a step already done: it must wait to be done again (no "Done", no jump forward),
+      // and doing it again carries the run on as before.
+      backed = true;
+      await press(page.locator('[data-tour-step] button', { hasText: 'Back' }));
+      await page.waitForTimeout(IDLE_MS);
+      const prev = await cardOf(page);
+      if (!prev || prev.step !== 1 || prev.done) await fail(`after Back the card is on step ${prev ? prev.step + 1 : 'none'}${prev && prev.done ? ', marked done' : ''}, should be waiting on step 2`);
+      last = prev ? prev.step : last;
+      continue;
+    }
+
     if (run.variant === 'hidden' && !hid && c.step === 4) {
       // The Menu hides the card; resuming must bring back the same step.
       hid = true;
@@ -266,11 +323,9 @@ async function tourRun(page, run, local) {
 
     if (c.manual) {
       // A step the player has been acting on must finish, not turn into a card to read. The one
-      // honest exception is brigands taking the cargo on the road (a dice roll, about 1 run in 400).
+      // honest exception is brigands taking the train on the road; the save is checked for it below.
       if (!fresh && !actionless.has(c.step)) {
-        const body = await page.locator('[data-tour-step] .hn-tour-body').textContent();
-        if (/Brigands/.test(body)) console.log(`  ${label}: brigands took the cargo on the road (allowed)`);
-        else await fail(`step ${c.step + 1} "${c.title}" turned read-only after the player acted on it: ${body}`);
+        if (!/Brigands have taken/.test(bodyNow)) await fail(`step ${c.step + 1} "${c.title}" turned read-only after the player acted on it: ${bodyNow}`);
       }
       if (c.target) {
         await page.waitForTimeout(300);
@@ -322,33 +377,63 @@ async function tourRun(page, run, local) {
   if (await page.locator('[data-tour-step]').count()) await fail('Finish left the card up');
   if ((await page.evaluate(k => localStorage.getItem(k), `hn_tour_${id}`)) !== 'done') await fail('Finish did not mark the tour done for this save');
 
-  // The real effects of the run, from the save and the game's own ledger.
+  // The real effects of the run, from the save and the game's own ledger. What the road did is read
+  // from the save's chronicle, and each outcome must bring its own evidence.
   const after = await saveOf(page, id);
   const u = after.units.find(x => x.id === plan.trainId);
   const u0 = before.units.find(x => x.id === plan.trainId);
   const did = [];
-  if (!u) { await fail('the train is gone from the save'); return ''; }
+  if (!u0) { await fail('the train was not in the save when the tour began'); return ''; }
+  const raids = after.chronicle.filter(c => c.kind === 'raid' && c.day >= before.day && c.text.includes(u0.name)).map(c => c.text);
+  const outcome = raids.some(t => /have taken/.test(t)) ? 'seized' : raids.some(t => / robbed /.test(t)) ? 'robbed' : 'clean';
+  did.push(outcome === 'clean' ? 'a clean road' : `${outcome} on the road`);
+  if (outcome !== 'clean') console.log(`  ${label}: ${raids.join(' | ')}`);
+  if (run.expect && outcome !== run.expect) await fail(`the dice were pinned for a ${run.expect} road, but it was ${outcome}: ${raids.join(' | ') || 'no raid'}`);
+  const seen = title => [...(bodies.get(title) || [])].join(' / ');
   const sold = (after.houses.player.stats.sold[plan.good] || 0) - (before.houses.player.stats.sold[plan.good] || 0);
-  if (sold > 0) did.push(`sold ${sold} ${plan.good}`); else await fail(`no ${plan.good} sold`);
-  if (after.houses.player.stats.visited.includes(plan.dest) && !before.houses.player.stats.visited.includes(plan.dest)) did.push(`train reached ${plan.dest}`);
-  else await fail(`the train never reached ${plan.dest}`);
-  if (u.at !== plan.dest) await fail(`the train is at ${u.at}, not ${plan.dest}, with the clock held after the sale`);
   const bought = (after.houses.player.books.current.purchases || 0) - (before.houses.player.books.current.purchases || 0);
   if (bought < 0) did.push(`bought for ${Math.round(-bought)}`); else await fail('no purchase in the books');
-  const stops = u.route ? u.route.stops : [];
-  const home = stops.find(st => st.city === plan.home), there = stops.find(st => st.city === plan.dest);
-  if (home && there && home.buy.some(o => o.good === plan.good) && there.sell.some(o => o.good === plan.good)) did.push(`route ${stops.map(s => s.city).join('>')}`);
-  else await fail(`the route is not buy ${plan.good} at ${plan.home}, sell at ${plan.dest}: ${JSON.stringify(stops)}`);
-  if (JSON.stringify(u0.route) === JSON.stringify(u.route)) await fail('the route did not change');
   const profit = await page.evaluate(async ([id, unitId]) => {
     const { ledgerView } = await import('/src/sim/ledger.ts');
     const row = ledgerView(JSON.parse(localStorage.getItem('hniccolo_save_' + id))).routes.current.find(r => r.unitId === unitId);
     return row ? row.profit : null;
   }, [id, plan.trainId]);
   if (profit === null) await fail('the ledger has no line for the train');
-  else if (profit <= 0) await fail(`the ledger shows the train at ${profit}, not a profit`);
-  else did.push(`ledger profit ${profit}`);
-  return `${shown.size}/${total} steps; ${did.join(', ')}${hid ? '; came back after the Menu' : ''}${poked ? '; held against Normal and Space' : ''}`;
+
+  if (outcome === 'seized') {
+    // The train and its load are gone: nothing sold, no route, and the cards said so.
+    if (u) await fail('the chronicle says the train was taken, but it is still in the save');
+    if (sold !== 0) await fail(`${sold} ${plan.good} sold with the train taken`);
+    if (!/Brigands have taken/.test(seen('Sell dear'))) await fail(`the sale card never said the train was taken: ${seen('Sell dear')}`);
+    if (!readOnly.has('Sell dear') || !readOnly.has('Let a route do it')) await fail('the sale and route steps did not become cards to read when the train was taken');
+    if (!/no route to set/.test(seen('Let a route do it'))) await fail(`the route card did not say there is no route to set: ${seen('Let a route do it')}`);
+    if (/route is set/.test(closing) || !/brigands/i.test(closing)) await fail(`the closing card does not tell what happened: ${closing}`);
+    if (profit !== null && profit >= 0) await fail(`the ledger shows the taken train at ${profit}, not a loss`);
+    did.push('train gone, no sale, no route', `ledger ${profit}`);
+    return `${shown.size}/${total} steps; ${did.join(', ')}${hid ? '; came back after the Menu' : ''}${poked ? '; held against Normal and Space' : ''}`;
+  }
+
+  if (!u) { await fail('the train is gone from the save with no raid in the chronicle'); return ''; }
+  if (sold > 0) did.push(`sold ${sold} ${plan.good}`); else await fail(`no ${plan.good} sold`);
+  if (after.houses.player.stats.visited.includes(plan.dest) && !before.houses.player.stats.visited.includes(plan.dest)) did.push(`train reached ${plan.dest}`);
+  else await fail(`the train never reached ${plan.dest}`);
+  if (u.at !== plan.dest) await fail(`the train is at ${u.at}, not ${plan.dest}, with the clock held after the sale`);
+  const stops = u.route ? u.route.stops : [];
+  const home = stops.find(st => st.city === plan.home), there = stops.find(st => st.city === plan.dest);
+  if (home && there && home.buy.some(o => o.good === plan.good) && there.sell.some(o => o.good === plan.good)) did.push(`route ${stops.map(s => s.city).join('>')}`);
+  else await fail(`the route is not buy ${plan.good} at ${plan.home}, sell at ${plan.dest}: ${JSON.stringify(stops)}`);
+  if (JSON.stringify(u0.route) === JSON.stringify(u.route)) await fail('the route did not change');
+  if (!/route is set/.test(closing)) await fail(`the closing card does not say the route is set: ${closing}`);
+  if (outcome === 'robbed') {
+    // A smaller sale, explained on the sale card; the profit may honestly be a loss.
+    if (!/Brigands took \d+ of the \d+/.test(seen('Sell dear'))) await fail(`the sale card did not say what the brigands took: ${seen('Sell dear')}`);
+    if (readOnly.has('Sell dear')) await fail('a robbed train\'s sale became a card to read');
+    if (profit !== null && profit <= 0 && !/brigands took/i.test(seen('Your profit'))) await fail(`a loss after a robbery is not explained: ${seen('Your profit')}`);
+    did.push(`ledger ${profit}`);
+  } else if (profit !== null && profit <= 0) await fail(`the ledger shows the train at ${profit}, not a profit, on a clean road`);
+  else if (profit !== null) did.push(`ledger profit ${profit}`);
+  if (outcome === 'clean' && /Brigands/.test(seen('Sell dear'))) await fail(`a clean road but the sale card speaks of brigands: ${seen('Sell dear')}`);
+  return `${shown.size}/${total} steps; ${did.join(', ')}${hid ? '; came back after the Menu' : ''}${poked ? '; held against Normal and Space' : ''}${backed ? '; Back waited to be done again' : ''}`;
 }
 
 (async () => {
