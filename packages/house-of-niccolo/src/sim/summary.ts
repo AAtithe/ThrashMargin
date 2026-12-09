@@ -97,7 +97,7 @@ export interface FinalReport {
   chapters: { index: number; title: string; done: boolean; day: number | null }[];
   won: boolean;
   wonDay: number | null;
-  /** Lifetime routes: the three most and three least profitable (warehouses included). */
+  /** Lifetime routes: the three most and up to three least profitable (warehouses included), never overlapping. */
   bestRoutes: RouteRow[];
   worstRoutes: RouteRow[];
   trade: { bought: number; sold: number; running: number; profit: number };
@@ -145,7 +145,8 @@ export function finalReport(s: GameState): FinalReport {
     won: s.chapter.won,
     wonDay: s.chapter.wonDay,
     bestRoutes: life.slice(0, 3),
-    worstRoutes: life.length > 3 ? life.slice(-3).reverse() : [],
+    // Never the same line in both lists: with four or five routes the worst are what the best left.
+    worstRoutes: life.length > 3 ? life.slice(Math.max(3, life.length - 3)).reverse() : [],
     trade: view.totals.lifetime,
     sold,
     contracts: { done: st.contractsDone, failed: st.contractsFailed },

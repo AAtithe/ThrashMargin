@@ -339,12 +339,45 @@ async function checkGame(browser, g) {
   // sits under the tour's dimming backdrop, a separate layer the ancestor chain cannot see.
   await auditScreen(browser, g, 'tour', async p => {
     await openGame(p);
+    // A game that offers its tour rather than starting it (The House of Niccolò's introduction card): accept.
+    await p.waitForFunction(() => document.querySelector('[data-tour-step], [data-tour-offer]'), null, { timeout: 3000 }).catch(() => {});
+    const offer = p.locator('[data-tour-offer]').first();
+    if (!(await p.locator('[data-tour-step]').count()) && (await offer.count())) await offer.click();
     return (await markTourCard(p)) || SKIP;
   });
   await auditScreen(browser, g, 'game', async p => {
     await openGame(p);
     await dismissTours(p);
   });
+  // The House of Niccolò: the Menu (the pause screen) and the House tab, after the clock has run a
+  // few weeks, so the sitting's summary shows changes in cash and worth and the books have entries
+  // (both coloured by tone: the light-mode red and green once read under AA there). The phone's
+  // bottom sheet is raised first, since its lowered page is hidden.
+  if (g.key === 'house-of-niccolo') {
+    const runClock = async p => {
+      await openGame(p);
+      await dismissTours(p);
+      // The introduction card offers the tour rather than starting it: decline it, as a player would.
+      await p.getByRole('button', { name: 'Open the books' }).click({ timeout: 5000 }).catch(() => {});
+      await p.locator('#hn-speed-4').click({ timeout: 5000 });
+      await wait(3000);
+      await p.locator('#hn-speed-0').click({ timeout: 5000 });
+    };
+    await auditScreen(browser, g, 'menu', async p => {
+      await runClock(p);
+      await p.locator('.hn-menu-btn').click({ timeout: 5000 });
+      await p.locator('#hn-copy-name').waitFor({ timeout: 5000 });
+      return '.hn-modal-back';
+    });
+    await auditScreen(browser, g, 'house', async p => {
+      await runClock(p);
+      await p.locator('#hn-tab-house').click({ timeout: 5000 });
+      const handle = p.locator('.hn-sheet-handle');
+      if (await handle.isVisible().catch(() => false)) {
+        for (let i = 0; i < 3 && (await p.locator('.hn-side').getAttribute('data-snap')) !== 'full'; i++) { await handle.click(); await wait(400); }
+      }
+    });
+  }
   // Thrash Margin's Research tab, on a game partway through the expanded tree: one choice of
   // one taken (so a closed option shows), prerequisites met and unmet, and money to spend.
   if (g.key === 'thrash-margin') {

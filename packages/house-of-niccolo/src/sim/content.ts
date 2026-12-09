@@ -225,7 +225,7 @@ export interface ChapterDef {
 
 export const CHAPTERS: ChapterDef[] = [
   { index: 0, title: 'Niccolò Rising', year: 1460, opens: ['flanders', 'gaul', 'italy'],
-    intro: 'Bruges, 1460. Marian de Charetty\'s dyeworks, Astorre\'s company in winter quarters, and a lad called Claes who sees further than anyone thinks. Feed the dyeworks, sell its cloth, and make the house pay.',
+    intro: 'Bruges, 1460. Marian de Charetty\'s dyeworks, Astorre\'s company idle in the town with a Burgundian offer of winter quarters that lapses on 2 March unless you take it, and a lad called Claes who sees further than anyone thinks. Feed the dyeworks, sell its cloth, and make the house pay.',
     outro: 'The dyeworks run, Astorre has been paid, and the Charetty name is worth more than it was. Florence and the East are calling.',
     reward: { cash: 1000, standing: 8 } },
   { index: 1, title: 'The Spring of the Ram', year: 1461, opens: ['aegean', 'pontic'],

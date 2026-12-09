@@ -46,7 +46,12 @@ export function log(
   if ((major || tone === 'story' || (kind === 'war' && tone !== 'info')) && s.ledger) {
     const hl = s.ledger.highlights;
     hl.push({ ...entry });
-    if (hl.length > HIGHLIGHTS_CAP) hl.splice(0, hl.length - HIGHLIGHTS_CAP);
+    // Past the cap the oldest chance event goes first; the story (chapters, history, the great
+    // wars) is kept, so twenty-four years of Varied fortunes cannot push the early chapters out.
+    while (hl.length > HIGHLIGHTS_CAP) {
+      const i = hl.findIndex(h => h.tone !== 'story');
+      hl.splice(i >= 0 ? i : 0, 1);
+    }
   }
 }
 

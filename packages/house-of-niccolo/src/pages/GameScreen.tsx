@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
+import { SAVE_MESSAGES } from '../lib/saveQueue';
 import { clearToken } from '../lib/portalAuth';
 import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
@@ -14,10 +15,11 @@ import { NewsPanel } from '../components/NewsPanel';
 import { LedgerPanel } from '../components/LedgerPanel';
 import { AlertsBar, LEVEL_LABEL } from '../components/AlertsBar';
 import { FinalChronicle, Modal, PauseScreen, SinceCard } from '../components/Reports';
+import GuidedTour, { planTour, tourRecord, type RouteEditorState, type TourPlan, type TourView } from '../components/GuidedTour';
 import { armSound, play, type Cue } from '../components/sound';
 import { alerts, type Alert } from '../sim/alerts';
 import { finalReport, summarySince, type SinceSummary } from '../sim/summary';
-import { d } from '../components/ui';
+import { d, dShort } from '../components/ui';
 import { Icon, type IconName } from '../components/icons';
 import { refusal } from '../sim/actions';
 import { CHAPTERS, CITY, END_YEAR, HOUSES, REGION_NAMES, formatDate, shortDate } from '../sim/content';
@@ -34,6 +36,12 @@ const SPEEDS: readonly { label: string; rate: number; icon: IconName }[] = [
   { label: 'Very fast', rate: 8, icon: 'veryfast' },
 ];
 const TICK_MS = 250;
+/**
+ * While the clock runs, the side panel is redrawn with the passing days at most this often (an order,
+ * or the clock stopping, redraws it at once). Its pages are read, not watched, and the ledger's and a
+ * city's are costly to build four times a second at Very fast.
+ */
+const PANEL_EVERY_MS = 600;
 
 type Tab = 'selected' | 'house' | 'condotte' | 'chapter' | 'rivals' | 'chronicle' | 'ledger';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -59,6 +67,23 @@ function readSeen(id: string): { day: number; at: number } | null {
   } catch {
     return null;
   }
+}
+
+/** Notes (info-level alerts) the player has put away, by alert id, per save. */
+const dismissKey = (id: string) => `hn_dismissed_${id}`;
+function readDismissed(id: string): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(dismissKey(id)) ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+function writeDismissed(id: string, ids: Set<string>) {
+  try {
+    if (ids.size) localStorage.setItem(dismissKey(id), JSON.stringify([...ids]));
+    else localStorage.removeItem(dismissKey(id));
+  } catch { /* private mode */ }
 }
 
 /** A chronicle entry's identity across clones of the state (the reducer clones, so not by reference). */
@@ -121,6 +146,9 @@ export default function GameScreen() {
   const sheetRef = useRef<HTMLElement>(null);
   /** A finger, not a mouse: the map's hints speak of a long press rather than a right-click. */
   const touch = useMedia('(hover: none), (pointer: coarse)');
+  /** The phone layout: the panel is a bottom sheet over the map. */
+  const sheetLayout = useMedia('(max-width: 900px)');
+  const mainRef = useRef<HTMLDivElement>(null);
   const acc = useRef(0);
   const lastSpeed = useRef(2);
   /** The pause screen (also the game's menu), the "since you last played" card, and the final chronicle. */
@@ -133,6 +161,19 @@ export default function GameScreen() {
   /** The save whose "last seen" day has been read (and may now be written). */
   const seenFor = useRef<string | null>(null);
   const [live, setLive] = useState<{ text: string; n: number }>({ text: '', n: 0 });
+  /** The guided first session (components/GuidedTour.tsx): its plan while it runs, and what its step needs. */
+  const [tourPlan, setTourPlan] = useState<TourPlan | null>(null);
+  const [tourStep, setTourStep] = useState<{ hold: boolean; target: string | null }>({ hold: false, target: null });
+  const onTourStep = useCallback((st: { hold: boolean; target: string | null }) => {
+    setTourStep(prev => (prev.hold === st.hold && prev.target === st.target ? prev : st));
+  }, []);
+  /** What the city panel deals from, and the route editor's draft: the tour points inside both. */
+  const [hold, setHold] = useState<{ city: string; id: string } | null>(null);
+  const [editor, setEditor] = useState<RouteEditorState | null>(null);
+  /** The player's own clicks, counted: a tour step asks for a click, not for a state that may already hold. */
+  const [nonce, setNonce] = useState({ select: 0, tab: 0, speed: 0 });
+  const bump = useCallback((k: 'select' | 'tab' | 'speed') => setNonce(n => ({ ...n, [k]: n[k] + 1 })), []);
+  const chooseSpeed = useCallback((i: number) => { setSpeed(i); bump('speed'); }, [bump]);
 
   useEffect(() => armSound(), []);
 
@@ -167,21 +208,76 @@ export default function GameScreen() {
     try { localStorage.setItem(seenKey(seenId), JSON.stringify({ day: seenDay, at: Date.now() })); } catch { /* private mode */ }
   }, [seenId, seenDay]);
 
-  // Alerts: what waits on the player, most urgent first.
+  // Alerts: what waits on the player, most urgent first. A note (info) can be put away; it stays
+  // away while its condition holds, and comes back if the condition clears and returns.
   const alertList = useMemo(() => (s ? alerts(s) : []), [s]);
+  const [dismissed, setDismissed] = useState<{ id: string; ids: Set<string> }>({ id: '', ids: new Set() });
+  const saveId = s?.id;
+  useEffect(() => {
+    if (saveId) setDismissed({ id: saveId, ids: readDismissed(saveId) });
+  }, [saveId]);
+  useEffect(() => {
+    if (!saveId || dismissed.id !== saveId || dismissed.ids.size === 0) return;
+    const present = new Set(alertList.map(a => a.id));
+    const kept = new Set([...dismissed.ids].filter(x => present.has(x)));
+    if (kept.size === dismissed.ids.size) return;
+    writeDismissed(saveId, kept);
+    setDismissed({ id: saveId, ids: kept });
+  }, [alertList, dismissed, saveId]);
+  const dismissedIds = dismissed.id === saveId ? dismissed.ids : null;
+  const shownAlerts = useMemo(
+    () => (dismissedIds?.size ? alertList.filter(a => !(a.level === 'info' && dismissedIds.has(a.id))) : alertList),
+    [alertList, dismissedIds],
+  );
+  const hiddenNotes = alertList.length - shownAlerts.length;
+  const dismissAlert = useCallback((a: Alert) => {
+    if (!saveId || a.level !== 'info') return;
+    setDismissed(prev => {
+      const ids = new Set(prev.id === saveId ? prev.ids : []);
+      ids.add(a.id);
+      writeDismissed(saveId, ids);
+      return { id: saveId, ids };
+    });
+  }, [saveId]);
+  const restoreNotes = useCallback(() => {
+    if (!saveId) return;
+    writeDismissed(saveId, new Set());
+    setDismissed({ id: saveId, ids: new Set() });
+  }, [saveId]);
+  // The alarm and the spoken warning: once for an alert that turns urgent, not again while it stays
+  // in the list, however often its level changes.
   const urgentSeen = useRef<{ id: string; ids: Set<string> } | null>(null);
   useEffect(() => {
     if (!s) return;
-    const ids = new Set(alertList.filter(a => a.level === 'urgent').map(a => a.id));
-    const prev = urgentSeen.current;
+    const prev = urgentSeen.current && urgentSeen.current.id === s.id ? urgentSeen.current : null;
+    const present = new Set(alertList.map(a => a.id));
+    const ids = new Set([...(prev?.ids ?? [])].filter(x => present.has(x)));
+    const fresh = alertList.filter(a => a.level === 'urgent' && !ids.has(a.id));
+    for (const a of fresh) ids.add(a.id);
     urgentSeen.current = { id: s.id, ids };
-    if (!prev || prev.id !== s.id) return;
-    const fresh = alertList.filter(a => a.level === 'urgent' && !prev.ids.has(a.id));
-    if (fresh.length) {
-      setLive(l => ({ text: `${LEVEL_LABEL.urgent}: ${fresh.map(a => a.text).join(' ')}`, n: l.n + 1 }));
-      play('alarm');
-    }
+    if (!prev || !fresh.length) return;
+    setLive(l => ({ text: `${LEVEL_LABEL.urgent}: ${fresh.map(a => a.text).join(' ')}`, n: l.n + 1 }));
+    play('alarm');
   }, [alertList, s]);
+
+  // On a phone the sheet raised full stops below the alerts (and any save warning), so its handle
+  // is never under them and can always be pressed to lower it.
+  const hasState = !!s;
+  useEffect(() => {
+    const main = mainRef.current;
+    const wrap = main?.querySelector<HTMLElement>('.hn-map-wrap');
+    if (!main || !wrap) return;
+    const measure = () => {
+      const gap = Math.max(12, Math.round(wrap.getBoundingClientRect().top - main.getBoundingClientRect().top) + 6);
+      main.style.setProperty('--hn-sheet-gap', `${gap}px`);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(wrap);
+    ro.observe(main);
+    return () => ro.disconnect();
+  }, [hasState]);
 
   // Sounds for news as it is written: an arrival, a win, a rival's scheme. Rate-limited in sound.ts.
   const chronTop = useRef<{ id: string; key: string } | null>(null);
@@ -203,7 +299,11 @@ export default function GameScreen() {
   }, [s]);
 
   const modalOpen = !!s && (s.chapter.pendingCard !== null || s.status !== 'active' || !introSeen || pauseOpen || since !== null);
-  const running = !!s && !modalOpen && speed > 0;
+  const tourOn = !!tourPlan && !!s && s.status === 'active';
+  // The tour holds the clock on every step that teaches something other than time passing.
+  const tourHold = tourOn && tourStep.hold;
+  const running = !!s && !modalOpen && speed > 0 && !tourHold;
+  useEffect(() => { if (tourHold && speed > 0) setSpeed(0); }, [tourHold, speed]);
 
   // The clock: every quarter second, add the speed's share of a day and send whole days.
   useEffect(() => {
@@ -256,6 +356,7 @@ export default function GameScreen() {
 
   const selectUnit = useCallback((uid: string) => {
     setSelection({ kind: 'unit', id: uid });
+    bump('select');
     setTab('selected');
     setTargeting(false);
     const u = latest.current?.units.find(x => x.id === uid);
@@ -263,16 +364,17 @@ export default function GameScreen() {
       const [x, y] = unitPoint(u, 0);
       setFocus(f => ({ x, y, n: (f?.n ?? 0) + 1 }));
     }
-  }, []);
+  }, [bump]);
   const selectCity = useCallback((cid: string, centre = true) => {
     setSelection({ kind: 'city', id: cid });
+    bump('select');
     setTab('selected');
     setTargeting(false);
     if (centre) {
       const [x, y] = cityPoint(cid);
       setFocus(f => ({ x, y, n: (f?.n ?? 0) + 1 }));
     }
-  }, []);
+  }, [bump]);
 
   // A new page of the ledger opens at its top, not wherever the last one was scrolled to.
   const panelRef = useRef<HTMLDivElement>(null);
@@ -285,11 +387,15 @@ export default function GameScreen() {
   // "Send to" wants a city tapped on the map: on a phone, the sheet drops out of the way.
   useEffect(() => { if (targeting) setSnap('peek'); }, [targeting]);
 
+  // Stable across ticks (the unit is read when the order is given), so the panel need not redraw for it.
+  const selectedUnitRef = useRef(selectedUnit);
+  selectedUnitRef.current = selectedUnit;
   const order = useCallback((city: string) => {
-    if (!selectedUnit || selectedUnit.owner !== 'player') return;
-    act({ type: 'MOVE', unitId: selectedUnit.id, to: city });
+    const u = selectedUnitRef.current;
+    if (!u || u.owner !== 'player') return;
+    act({ type: 'MOVE', unitId: u.id, to: city });
     setTargeting(false);
-  }, [selectedUnit, act]);
+  }, [act]);
 
   const openPause = useCallback(() => {
     setSpeed(sp => {
@@ -328,11 +434,44 @@ export default function GameScreen() {
           if (sp > 0) { lastSpeed.current = sp; return 0; }
           return lastSpeed.current || 2;
         });
-      } else if (/^[1-5]$/.test(e.key)) setSpeed(Number(e.key) - 1);
+        bump('speed');
+      } else if (/^[1-5]$/.test(e.key)) chooseSpeed(Number(e.key) - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openPause]);
+  }, [openPause, bump, chooseSpeed]);
+
+  // The tour's step names an element: bring it within reach. On a phone, a control in the panel
+  // needs the sheet raised and a city on the map needs it lowered; a city or train the step points
+  // at on the map is brought to the middle of it.
+  const tourTarget = tourOn ? tourStep.target : null;
+  useEffect(() => {
+    if (!tourTarget) return;
+    const el = document.getElementById(tourTarget);
+    if (!el) return;
+    if (el.closest('#hn-sheet-panel')) setSnap(sn => (sn === 'peek' ? 'half' : sn));
+    else if (el.closest('.hn-map')) {
+      setSnap('peek');
+      const cur = latest.current;
+      const city = /^hn-city-(.+)$/.exec(tourTarget)?.[1];
+      const unit = /^hn-unit-(.+)$/.exec(tourTarget)?.[1];
+      const u = unit ? cur?.units.find(x => x.id === unit) : undefined;
+      const at = city ? cityPoint(city) : u ? unitPoint(u, 0) : null;
+      if (at) setFocus(f => ({ x: at[0], y: at[1], n: (f?.n ?? 0) + 1 }));
+    }
+  }, [tourTarget]);
+
+  const startTour = useCallback(() => {
+    const cur = latest.current;
+    if (!cur) return;
+    const p = planTour(cur);
+    if ('why' in p) { showToast(p.why); return; }
+    setSpeed(0);
+    setTargeting(false);
+    setTourStep({ hold: true, target: null });
+    setTourPlan(p);
+  }, [showToast]);
+  const endTour = useCallback(() => setTourPlan(null), []);
 
   // An alert does the obvious thing: select its unit or city, or open the page it is about.
   const onAlert = useCallback((a: Alert) => {
@@ -373,6 +512,52 @@ export default function GameScreen() {
     return summarySince(s, ses?.day ?? s.day, ses?.state);
   }, [pauseOpen, s]);
   const report = useMemo(() => (s && s.status === 'ended' ? finalReport(s) : null), [s]);
+  const tourView: TourView | null = useMemo(() => (s ? { s, selection, tab, targeting, speed, hold, editor, touch, nonce } : null),
+    [s, selection, tab, targeting, speed, hold, editor, touch, nonce]);
+  const tourWhy = useMemo(() => {
+    if (!pauseOpen || !s) return null;
+    const p = planTour(s);
+    return 'why' in p ? p.why : null;
+  }, [pauseOpen, s]);
+
+  // The panel's state: the live one, or while the clock runs the one it last drew, for up to
+  // PANEL_EVERY_MS after a day passes. Decided from what was last committed (refs written in an
+  // effect), so a double render in development decides the same way.
+  const panelShown = useRef<{ s: GameState; at: number } | null>(null);
+  const lastS = useRef<GameState | null>(null);
+  const held = panelShown.current;
+  const panelS: GameState | null = s && running && held && held.s.id === s.id && lastS.current?.id === s.id
+    && lastS.current.day !== s.day && performance.now() - held.at < PANEL_EVERY_MS ? held.s : s;
+  useEffect(() => {
+    lastS.current = s;
+    if (panelS && panelShown.current?.s !== panelS) panelShown.current = { s: panelS, at: performance.now() };
+  });
+
+  const panel = useMemo(() => {
+    const ps = panelS;
+    if (!ps) return null;
+    if (tab === 'selected') {
+      if (selection?.kind === 'city') {
+        return (
+          <CityPanel s={ps} act={act} why={why} cityId={selection.id} onSelectUnit={selectUnit}
+            onSendHere={canOrder ? order : null} onHold={setHold} />
+        );
+      }
+      if (selection?.kind === 'unit') {
+        return (
+          <UnitPanel s={ps} act={act} why={why} unitId={selection.id} targeting={targeting}
+            onTarget={() => setTargeting(t => !t)} onSelectCity={c => selectCity(c)} onEditor={setEditor} />
+        );
+      }
+      return <p className="hn-soft">{touch ? 'Tap' : 'Click'} a city or a unit on the map.</p>;
+    }
+    if (tab === 'house') return <HousePanel s={ps} act={act} why={why} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
+    if (tab === 'condotte') return <ContractsPanel s={ps} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
+    if (tab === 'chapter') return <ChapterPanel s={ps} />;
+    if (tab === 'rivals') return <RivalsPanel s={ps} />;
+    if (tab === 'ledger') return <LedgerPanel s={ps} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
+    return <NewsPanel s={ps} onSelectCity={c => selectCity(c)} />;
+  }, [panelS, tab, selection, targeting, canOrder, order, act, why, selectUnit, selectCity, touch]);
 
   if (!s) {
     return (
@@ -409,38 +594,23 @@ export default function GameScreen() {
   const chapter = CHAPTERS[Math.min(s.chapter.index, CHAPTERS.length - 1)];
   const pending = s.chapter.pendingCard;
 
-  let panel;
-  if (tab === 'selected') {
-    if (selection?.kind === 'city') {
-      panel = (
-        <CityPanel s={s} act={act} why={why} cityId={selection.id} onSelectUnit={selectUnit}
-          onSendHere={canOrder ? order : null} />
-      );
-    } else if (selection?.kind === 'unit') {
-      panel = (
-        <UnitPanel s={s} act={act} why={why} unitId={selection.id} targeting={targeting}
-          onTarget={() => setTargeting(t => !t)} onSelectCity={c => selectCity(c)} />
-      );
-    } else {
-      panel = <p className="hn-soft">Click a city or a unit on the map.</p>;
-    }
-  } else if (tab === 'house') panel = <HousePanel s={s} act={act} why={why} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
-  else if (tab === 'condotte') panel = <ContractsPanel s={s} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
-  else if (tab === 'chapter') panel = <ChapterPanel s={s} />;
-  else if (tab === 'rivals') panel = <RivalsPanel s={s} />;
-  else if (tab === 'ledger') panel = <LedgerPanel s={s} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
-  else panel = <NewsPanel s={s} onSelectCity={c => selectCity(c)} />;
-
-  /** A figure in the header: a parchment plaque with its icon in a medallion and its name beneath. */
-  const headStat = (label: string, value: string, icon: IconName, tone?: 'warn' | 'bad', extra?: string) => (
-    <span className={`hn-res${tone ? ` is-${tone}` : ''}${extra ? ` ${extra}` : ''}`} title={`${label}: ${value}`}>
+  /**
+   * A figure in the header: a parchment plaque with its icon in a medallion and its name beneath.
+   * `full` is the figure in words for the tooltip and screen readers, where the plaque shows it short.
+   */
+  const headStat = (label: string, value: string, icon: IconName, tone?: 'warn' | 'bad', extra?: string, full = value) => (
+    <span className={`hn-res${tone ? ` is-${tone}` : ''}${extra ? ` ${extra}` : ''}`} title={`${label}: ${full}`}>
       <span className="hn-res-medal"><Icon name={icon} size={20} /></span>
       <span className="hn-res-text">
-        <span className="hn-res-val">{value}</span>
+        {full === value
+          ? <span className="hn-res-val">{value}</span>
+          : <><span className="hn-res-val" aria-hidden>{value}</span><span className="kit-sr-only">{full}</span></>}
         <span className="hn-res-label">{label}</span>
       </span>
     </span>
   );
+  const worth = netWorth(s, 'player');
+  const saveProblem = error && s ? error : null;
 
   return (
     <div className="hn-screen" style={{ background: UI.ground, color: UI.text, fontFamily: FONT.body }}>
@@ -457,37 +627,50 @@ export default function GameScreen() {
                 <span className="hn-date-long">{formatDate(s.day)}</span>
                 <span className="hn-date-short">{shortDate(s.day)}</span>
               </span>
-              <span className="hn-res-label">{running ? `${SPEEDS[speed].label} pace` : 'Time stands still'}</span>
+              <span className="hn-res-label">{running ? `${SPEEDS[speed].label} pace` : tourHold && !modalOpen ? 'Held for the lesson' : 'Time stands still'}</span>
             </span>
           </span>
         </div>
         <div className="hn-head-group hn-speed" role="group" aria-label="Speed">
           {SPEEDS.map((sp, i) => (
-            <button key={sp.label} type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn"
-              aria-pressed={s.status === 'active' && speed === i} onClick={() => setSpeed(i)} disabled={s.status !== 'active'} title={`${sp.label} (key ${i + 1})`}>
+            <button key={sp.label} id={`hn-speed-${i}`} type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn"
+              aria-pressed={s.status === 'active' && speed === i} onClick={() => chooseSpeed(i)} disabled={s.status !== 'active'} title={`${sp.label} (key ${i + 1})`}>
               <Icon name={sp.icon} size={14} /><span className="hn-speed-label">{sp.label}</span>
             </button>
           ))}
         </div>
         <button type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn hn-menu-btn" onClick={openPause}
-          title="Pause and open the menu (Escape)" aria-label="Menu: pause, save a copy, rename">
+          title={touch ? 'Pause and open the menu' : 'Pause and open the menu (Escape)'} aria-label="Menu: pause, save a copy, rename">
           <Icon name="menu" size={18} /><span className="hn-menu-label">Menu</span>
         </button>
         <div className="hn-head-group hn-head-group--figures">
-          {headStat('Cash', d(h.cash), 'ducats', h.cash < 0 ? 'bad' : undefined)}
-          {headStat('Owed', d(h.debt), 'debt', h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined)}
-          {headStat('Worth', d(netWorth(s, 'player')), 'worth')}
+          {headStat('Cash', dShort(h.cash), 'ducats', h.cash < 0 ? 'bad' : undefined, undefined, d(h.cash))}
+          {headStat('Owed', dShort(h.debt), 'debt', h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined, undefined, d(h.debt))}
+          {headStat('Worth', dShort(worth), 'worth', undefined, undefined, d(worth))}
           {headStat('Standing', String(Math.round(h.standing)), 'standing')}
-          {headStat('Chapter', `${chapter.index + 1}. ${chapter.title}`, 'chapter', undefined, 'hn-res--chapter')}
+          {headStat('Chapter', `Ch. ${chapter.index + 1}`, 'chapter', undefined, 'hn-res--chapter', `${chapter.index + 1} of ${CHAPTERS.length}, ${chapter.title}`)}
         </div>
       </header>
-      <div className="hn-main">
+      <div className="hn-main" ref={mainRef}>
         <div className="hn-map-col">
-        <AlertsBar list={alertList} onAct={onAlert} />
+        <AlertsBar list={shownAlerts} onAct={onAlert} onDismiss={dismissAlert} hidden={hiddenNotes} onRestore={restoreNotes} />
+        {saveProblem && (
+          <div className="hn-savebar" role="alert">
+            <Icon name="seal" size={18} />
+            <span className="hn-savebar-text">{saveProblem}</span>
+            {saveProblem === SAVE_MESSAGES.conflict && (
+              <button type="button" className="kit-btn kit-btn--small nr-btn" onClick={() => window.location.reload()}>Reload</button>
+            )}
+            {saveProblem === SESSION_EXPIRED && (
+              <button type="button" className="kit-btn kit-btn--small nr-btn" onClick={() => { clearToken(); navigate('/'); }}>Sign in again</button>
+            )}
+          </div>
+        )}
         <div className="hn-map-wrap">
           <MapView s={s} selection={selection} frac={running ? frac : 0} focus={focus} targeting={targeting}
             onSelect={sel => {
               setSelection(sel);
+              bump('select');
               if (sel) setTab('selected');
             }}
             onOrder={order} />
@@ -497,7 +680,8 @@ export default function GameScreen() {
               {touch && <button type="button" className="kit-btn kit-btn--small nr-btn hn-hint-cancel" onClick={() => setTargeting(false)}>Cancel</button>}
             </div>
           )}
-          {!targeting && canOrder && (
+          {/* On a phone the hint is about the map: shown only while the unit's own page is the one up. */}
+          {!targeting && canOrder && !(sheetLayout && (tab !== 'selected' || snap === 'full')) && (
             <div className="hn-hint is-quiet">{touch ? 'Long-press' : 'Right-click'} a city to send {selectedUnit!.name} there.</div>
           )}
         </div>
@@ -506,9 +690,10 @@ export default function GameScreen() {
           <SheetHandle snap={snap} setSnap={setSnap} title={sheetTitle} sheetRef={sheetRef} />
           <nav className="hn-tabs" aria-label="Panels">
             {TABS.map(t => (
-              <button key={t.id} type="button" className="kit-btn kit-btn--small hn-tab"
+              <button key={t.id} id={`hn-tab-${t.id}`} type="button" className="kit-btn kit-btn--small hn-tab"
                 aria-pressed={tab === t.id} onClick={() => {
                   setTab(t.id);
+                  bump('tab');
                   // On a phone a tab chosen with the sheet lowered opens it, so the page can be read.
                   setSnap(sn => (sn === 'peek' ? 'half' : sn));
                 }}>
@@ -528,18 +713,32 @@ export default function GameScreen() {
           try { localStorage.setItem(introKey(s.id), '1'); } catch { /* private mode */ }
           setIntroSeen(true);
           setSpeed(2);
-        }} button="Open the books">
+        }} button="Open the books" offer={{
+          label: 'Show me the trade',
+          onClick: () => {
+            try { localStorage.setItem(introKey(s.id), '1'); } catch { /* private mode */ }
+            setIntroSeen(true);
+            startTour();
+          },
+        }}>
           <p>{CHAPTERS[0].intro}</p>
           <p>
             You hold the Charetty agency and dyeworks in Bruges, a mule train, and Astorre's company in winter quarters under a Burgundian
-            contract. The world moves in real time: a day a second at Normal. Space pauses; keys 1 to 5 set the speed.
+            contract. The world moves in real time: a day a second at Normal.{' '}
+            {touch ? 'The clock buttons at the top pause it and set the speed.' : 'Space pauses; keys 1 to 5 set the speed.'}
           </p>
           <p>
-            Click a city to see its market and build. Click a unit, then right-click a city ({touch ? 'or long-press it, ' : ''}or press Send to) to order it there. Give a ship
-            or train a trade route and it will run it alone. The Chapter tab shows what this chapter asks of you.
+            {touch
+              ? 'Tap a city to see its market and build. Tap a unit, then long-press a city (or press Send to) to order it there. '
+              : 'Click a city to see its market and build. Click a unit, then right-click a city (or press Send to) to order it there. '}
+            Give a ship or train a trade route and it will run it alone. The Chapter tab shows what this chapter asks of you.
           </p>
           <p className="hn-soft">
             Rivals: {HOUSES.map(x => x.name).join(', ')}. The game runs to {END_YEAR}, about two and a half hours at Normal speed.
+          </p>
+          <p className="hn-soft">
+            New to the trade? Show me the trade is a guided first session on this house: buy cloth, carry it to a better market,
+            sell it, and set a route. It can be skipped at any step, and the Menu offers it again.
           </p>
         </Modal>
       )}
@@ -569,17 +768,25 @@ export default function GameScreen() {
         <PauseScreen s={s} sum={sessionSummary} onResume={resume}
           onCopy={async name => {
             flush();
-            const newId = await Promise.resolve(copyGame(name));
-            if (newId) showToast(`Saved a copy as ${name}.`);
-            return newId;
+            return Promise.resolve(copyGame(name));
           }}
           onRename={name => renameGame(name)}
           onFinal={report ? () => { setPauseOpen(false); setFinalOpen(true); } : null}
-          onLeave={() => { flush(); navigate('/'); }} />
+          onLeave={() => { flush(); navigate('/'); }}
+          tour={{
+            start: () => { setPauseOpen(false); startTour(); },
+            why: tourWhy,
+            done: tourRecord(s.id) === 'done',
+            running: tourOn,
+          }} />
+      )}
+
+      {tourOn && tourView && (
+        <GuidedTour key={`${s.id}`} view={tourView} plan={tourPlan!} onEnd={endTour} onStep={onTourStep} hidden={modalOpen} />
       )}
 
       {report && finalOpen && !pauseOpen && (
-        <FinalChronicle s={s} r={report} onClose={() => setFinalOpen(false)} onLeave={() => { flush(); navigate('/'); }} />
+        <FinalChronicle s={s} r={report} touch={touch} onClose={() => setFinalOpen(false)} onLeave={() => { flush(); navigate('/'); }} />
       )}
     </div>
   );

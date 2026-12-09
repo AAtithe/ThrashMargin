@@ -29,9 +29,9 @@
   --ui-on-accent: #fbf0d8;
   --ui-verdigris: #2b655c;
   --ui-ensign: #a3302a;
-  --ui-good: #36622a;
-  --ui-warn: #7a520a;
-  --ui-bad: #a3302a;
+  --ui-good: #2d5523;
+  --ui-warn: #704b08;
+  --ui-bad: #8f2722;
   --ui-scrim: rgba(38, 24, 12, 0.55);
   --ui-scrim-light: rgba(38, 24, 12, 0.2);
   --ui-cover: rgba(226, 210, 176, 0.97);
@@ -710,6 +710,18 @@ button:focus:not(:focus-visible) {
   height: 100%;
   cursor: grab;
 }
+/* The map's still art and its live layer, stacked; each on a layer of its own, so the units moving on
+   the live one never repaint the art beneath (MapView.tsx). */
+.hn-map svg.hn-map-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.hn-map svg.hn-map-live {
+  position: relative;
+  will-change: transform;
+}
 .hn-map svg.hn-dragging {
   cursor: grabbing;
 }
@@ -1329,7 +1341,8 @@ button:focus:not(:focus-visible) {
   width: 100%;
   max-height: calc(100vh - 3.4rem);
   overflow-y: auto;
-  padding: 1.9rem 2rem 1.6rem;
+  --hn-modal-pad-b: 1.6rem;
+  padding: 1.9rem 2rem var(--hn-modal-pad-b);
   font-size: 0.95rem;
   line-height: 1.6;
 }
@@ -1367,6 +1380,16 @@ button:focus:not(:focus-visible) {
   margin-top: 1.2rem;
   padding-top: 0.9rem;
   border-top: 1px solid var(--ui-rule);
+}
+/* The footer's way out stays in view however long the scroll's text: stuck to the bottom of the
+   scrolling card, on the parchment's own colour, over the text going by beneath it. */
+.hn-modal-foot {
+  position: sticky;
+  bottom: calc(-1 * var(--hn-modal-pad-b));
+  z-index: 2;
+  margin-bottom: calc(-1 * var(--hn-modal-pad-b));
+  padding-bottom: var(--hn-modal-pad-b);
+  background: var(--ui-panel);
 }
 .hn-modal-foot .kit-btn {
   font-size: 0.95rem;
@@ -1530,6 +1553,89 @@ button:focus:not(:focus-visible) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A plaque, and for a note the × that puts it away, joined on to its right. */
+.hn-alert-chipwrap {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 24rem;
+  display: inline-flex;
+  align-items: stretch;
+}
+.hn-alert-chipwrap > .hn-alert-chip {
+  max-width: none;
+}
+.hn-alert-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  margin-left: -1px;
+  padding: 0 0.3rem;
+  border: 1px solid var(--ui-wood-deep);
+  border-radius: 0 4px 4px 0;
+  background: var(--ui-panel-raised);
+  color: var(--ui-text-soft);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.hn-alert-x:hover {
+  color: var(--ui-text);
+  border-color: var(--ui-stud);
+}
+.hn-alert-x:focus-visible {
+  outline: 2px solid var(--ui-gold-ink);
+  outline-offset: 1px;
+}
+.hn-alert-chipwrap.is-info > .hn-alert-chip {
+  border-radius: 4px 0 0 4px;
+}
+.hn-alert-li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-bottom: 1px solid var(--ui-rule);
+}
+.hn-alert-li > .hn-alert-item {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+.hn-alert-li > .hn-alert-put {
+  flex: none;
+  margin-right: 0.2rem;
+}
+.hn-alerts-hidden {
+  margin: 0;
+  padding: 0.35rem 0.85rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--ui-text-soft);
+}
+/* A save that failed while playing: a strip under the alerts until a later save goes through. */
+.hn-savebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 2px solid var(--ui-wood-deep);
+  border-left: 5px solid var(--ui-bad);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  font-size: 0.84rem;
+  line-height: 1.35;
+  position: relative;
+  z-index: 4;
+}
+.hn-savebar-text {
+  flex: 1;
+  min-width: 0;
+}
+.hn-savebar .kit-btn {
+  flex: none;
+}
 .hn-alert-chip {
   flex: 0 1 auto;
   min-width: 0;
@@ -1639,10 +1745,10 @@ button:focus:not(:focus-visible) {
 }
 /* As many plaques as fit: three on a wide screen, two, then one. */
 @media (max-width: 1360px) {
-  .hn-alert-chip:nth-child(3) { display: none; }
+  .hn-alert-chipwrap:nth-child(3) { display: none; }
 }
 @media (max-width: 1100px) {
-  .hn-alert-chip:nth-child(2) { display: none; }
+  .hn-alert-chipwrap:nth-child(2) { display: none; }
 }
 
 /* The menu in the header: a wooden button with a scroll. */
@@ -1886,7 +1992,24 @@ button:focus:not(:focus-visible) {
 .hn-change {
   font-weight: normal;
   font-size: 0.82em;
-  opacity: 0.9;
+}
+.hn-house-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.hn-line-sample {
+  flex: none;
+}
+.hn-menu-note:focus {
+  outline: none;
+}
+.hn-menu-note:focus-visible {
+  outline: 2px solid var(--ui-gold-ink);
+  outline-offset: 2px;
+}
+.hn-menu-note.is-bad {
+  color: var(--ui-bad);
 }
 .hn-summary h3 {
   margin-top: 0.6rem;
@@ -1980,6 +2103,7 @@ button:focus:not(:focus-visible) {
   }
   /* The alerts strip, the news and the ledger's links, the reports' fields: finger-sized too. */
   .hn-alert-chip,
+  .hn-alert-x,
   .hn-alerts-count,
   .hn-entry--btn,
   .hn-chart-table summary,
@@ -2048,7 +2172,7 @@ button:focus:not(:focus-visible) {
     padding: 0.2rem 0.35rem;
     gap: 0.3rem;
   }
-  .hn-alert-chip:nth-child(2) { display: none; }
+  .hn-alert-chipwrap:nth-child(2) { display: none; }
   .hn-alerts-list {
     left: 0.35rem;
     right: 0.35rem;
@@ -2264,7 +2388,8 @@ button:focus:not(:focus-visible) {
     padding: 0.8rem 0.65rem 1.3rem;
   }
   .hn-modal {
-    padding: 1.6rem 1.2rem 1.3rem;
+    --hn-modal-pad-b: 1.3rem;
+    padding: 1.6rem 1.2rem var(--hn-modal-pad-b);
   }
   .hn-modal-title {
     font-size: 1.35rem;
@@ -2301,6 +2426,101 @@ button:focus:not(:focus-visible) {
   border-radius: 5px;
   border: 2px solid transparent;
   background-clip: padding-box;
+}
+
+/* The guided first session (components/GuidedTour.tsx): a ring round the control it means, the rest
+   of the screen dimmed, and a parchment card beside it. Over the map and the sheet, under the modals
+   (which hide it anyway). */
+.hn-tour-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: var(--ui-scrim);
+  pointer-events: none;
+}
+.hn-tour-ring {
+  position: fixed;
+  z-index: 44;
+  border: 2px solid var(--ui-gold);
+  border-radius: 6px;
+  box-shadow: 0 0 0 3px var(--ui-tint-brass), 0 0 16px 2px var(--ui-gold-lo), 0 0 0 9999px var(--ui-scrim);
+  pointer-events: none;
+  transition: left 0.2s ease, top 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+/* Watching a train on the road: the map stays bright enough to follow it. */
+.hn-tour-ring.is-light {
+  box-shadow: 0 0 0 3px var(--ui-tint-brass), 0 0 0 9999px var(--ui-scrim-light);
+}
+.hn-tour-card {
+  position: fixed;
+  z-index: 45;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 0.85rem 1rem 0.8rem;
+  border: 2px solid var(--ui-brass);
+  border-radius: 6px;
+  box-shadow: 0 10px 30px var(--ui-shadow), inset 0 0 0 1px var(--ui-parchment-edge), inset 0 0 26px var(--ui-parchment-burn);
+  font-family: var(--hn-font-body);
+  transition: left 0.2s ease, top 0.2s ease;
+}
+.hn-tour-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+}
+.hn-tour-label {
+  flex: 1;
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.hn-tour-prog {
+  flex: none;
+  width: 4.5rem;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ui-panel-sunk);
+  box-shadow: inset 0 0 0 1px var(--ui-rule-strong);
+  overflow: hidden;
+}
+.hn-tour-prog > span {
+  display: block;
+  height: 100%;
+  background: var(--ui-gold);
+  transition: width 0.3s ease;
+}
+.hn-tour-title {
+  margin: 0 0 0.35rem;
+  font-family: var(--hn-font-display);
+  font-size: 1.12rem;
+  color: var(--ui-brass);
+}
+.hn-tour-title[data-done="1"] { color: var(--ui-good); }
+.hn-tour-body {
+  margin: 0 0 0.75rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ui-text);
+}
+.hn-tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.hn-tour-nav {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+:root[data-motion="off"] .hn-tour-ring,
+:root[data-motion="off"] .hn-tour-card,
+:root[data-motion="off"] .hn-tour-prog > span {
+  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

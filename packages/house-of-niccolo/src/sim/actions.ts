@@ -8,6 +8,7 @@ import { contractById, contractRefusal, failContract, takeContract } from './con
 import { atWar } from './history';
 import { cityOpen, findPath } from './map';
 import { buyCost, cityTrading, spread } from './market';
+import { recordTransfer } from './ledger';
 import { advanceDay, orderMove } from './tick';
 import { buyInto, sellFrom } from './trade';
 import { banUntil } from './variety';
@@ -337,6 +338,7 @@ export function processAction(state: GameState, action: GameAction): GameState {
         addCargo(u.cargo, action.good, -action.qty);
         addCargo(w.goods, action.good, action.qty);
       }
+      recordTransfer(s, 'player', u.at!, u.id, action.good, action.qty, action.dir);
       return s;
     }
     case 'BUILD': {

@@ -184,7 +184,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   every ten days; Apprentice and Banker games; byte-identical replay and a mid-game JSON round trip;
   34 refusals returning the same object; a purity scan. `npm run check` runs it with `--quick` (two
   games). Real time like Fireline: the clock sends `ADVANCE {days}`, orders save at once and the clock
-  every 15 seconds. It has no guided tour yet (`house-of-niccolo-design.md` §10). Run the full harness
+  every 15 seconds. Its guided first session (`src/components/GuidedTour.tsx`, offered on the intro card
+  and from the Menu) holds the clock except while the train travels; `npm run tours -- house-of-niccolo`
+  drives it (`scripts/tours/house-of-niccolo.cjs`, design doc §8 and §9). Run the full harness
   after any change to the economy, the rivals or a chapter's objectives.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
@@ -203,7 +205,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (Thrash Margin's attack step read as done on arrival because it watched the game log). Each
   driver also checks the save for the real effects of the run, and none of them may pass on timing
   luck. Thrash Margin's card also carries `data-tour-done` while it pauses after a finished step.
-- **A guided tour is only verified by driving it in a browser.** All seven tour cards carry
+- **A guided tour is only verified by driving it in a browser.** All eight tour cards carry
   `data-tour-target`, naming the element actually being ringed — the resolved one, where a step
   offers several candidates — so a script can walk every step by clicking what the card names
   rather than guessing from the copy. Niccolò Rising's card also carries `data-tour-manual`, for

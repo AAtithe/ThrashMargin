@@ -23,6 +23,7 @@ import {
 import { UI } from '../theme';
 import { Icon } from './icons';
 import { Bar, Btn, Cargo, Empty, GoodName, Qty, SOFT, Section, Stat, Title, d, num } from './ui';
+import type { RouteEditorState } from './GuidedTour';
 
 export interface PanelProps {
   s: GameState;
@@ -60,10 +61,12 @@ const MISSION_NAME: Record<AgentMission, string> = {
 // ---------------------------------------------------------------------------------------------
 // City
 
-export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: PanelProps & {
+export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHold }: PanelProps & {
   cityId: string;
   onSelectUnit: (id: string) => void;
   onSendHere: ((city: string) => void) | null;
+  /** Told what "Deal from" names ('' for the warehouse), for the guided tour. */
+  onHold?: (h: { city: string; id: string } | null) => void;
 }) {
   const c = CITY[cityId];
   const cs = s.cities[cityId];
@@ -77,6 +80,8 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
     if (!holdId && !hasAgency && mineHere[0]) setHoldId(mineHere[0].id);
   }, [cityId, holdId, hasAgency, mineHere]);
   const unitId = holdId || null;
+  useEffect(() => { onHold?.({ city: cityId, id: holdId }); }, [onHold, cityId, holdId]);
+  useEffect(() => () => onHold?.(null), [onHold]);
   const hold = unitId ? s.units.find(u => u.id === unitId)?.cargo ?? {} : warehouse(s, 'player', cityId)?.goods ?? {};
   const [qty, setQty] = useState(10);
   const sp = spread(s, 'player', cityId);
@@ -150,9 +155,9 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
                   {holds.length > 0 && open && <td className="num">{held}</td>}
                   {holds.length > 0 && open && (
                     <td className="hn-deal">
-                      <button type="button" className="kit-btn kit-btn--small nr-btn" disabled={!!why(buyA)} title={why(buyA) ?? `Buy ${qty}`}
+                      <button type="button" id={`hn-buy-${g}`} className="kit-btn kit-btn--small nr-btn" disabled={!!why(buyA)} title={why(buyA) ?? `Buy ${qty}`}
                         aria-label={`Buy ${qty} ${GOOD[g as GoodId].name}`} onClick={() => act(buyA)}>Buy</button>{' '}
-                      <button type="button" className="kit-btn kit-btn--small nr-btn" disabled={!!why(sellA)} title={why(sellA) ?? `Sell ${sellA.qty}`}
+                      <button type="button" id={`hn-sell-${g}`} className="kit-btn kit-btn--small nr-btn" disabled={!!why(sellA)} title={why(sellA) ?? `Sell ${sellA.qty}`}
                         aria-label={`Sell ${GOOD[g as GoodId].name}`} onClick={() => act(sellA)}>Sell</button>
                     </td>
                   )}
@@ -227,7 +232,7 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere }: Pan
       <Section title="Here now" icon="agent">
         {here.length === 0 && <Empty>Nobody of note.</Empty>}
         {here.map(u => (
-          <button key={u.id} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectUnit(u.id)}>
+          <button key={u.id} id={`hn-here-${u.id}`} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectUnit(u.id)}>
             <span className="hn-listbtn-main">
               <span className="hn-swatch" style={{ background: HOUSE_COLOUR[u.owner] }} aria-hidden />
               <Icon name={u.kind} size={20} />
@@ -279,11 +284,13 @@ function Recruit({ s, act, why, cityId, unitId }: PanelProps & { cityId: string;
 // ---------------------------------------------------------------------------------------------
 // Unit
 
-export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCity }: PanelProps & {
+export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCity, onEditor }: PanelProps & {
   unitId: string;
   onTarget: () => void;
   targeting: boolean;
   onSelectCity: (id: string) => void;
+  /** Told the route editor's draft, for the guided tour. */
+  onEditor?: (e: RouteEditorState | null) => void;
 }) {
   const u = s.units.find(x => x.id === unitId);
   const [name, setName] = useState('');
@@ -311,11 +318,11 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
       <Title icon={u.kind}>{u.name}</Title>
       <p style={SOFT}>{def.name}, {whereIs(u)}. {taskLabel(s, u)}.</p>
       <div className="hn-row hn-btnrow" style={{ marginBottom: '0.8rem' }}>
-        <Btn tone={targeting ? 'primary' : 'default'} onClick={onTarget} aria-pressed={targeting}>
+        <Btn id="hn-sendto" tone={targeting ? 'primary' : 'default'} onClick={onTarget} aria-pressed={targeting}>
           <Icon name="sendto" size={16} />{targeting ? 'Click a city on the map' : 'Send to…'}
         </Btn>
         <Btn disabled={!!why(stop)} disabledReason={why(stop) ?? undefined} onClick={() => act(stop)}>Stop</Btn>
-        {u.at && <Btn tone="quiet" onClick={() => onSelectCity(u.at!)}>Open {CITY[u.at].name}</Btn>}
+        {u.at && <Btn id="hn-open-city" tone="quiet" onClick={() => onSelectCity(u.at!)}>Open {CITY[u.at].name}</Btn>}
       </div>
       <Stat label="Upkeep" icon="ducats" value={`${num(upkeep(u), 1)} d a day`} />
       {def.capacity > 0 && (
@@ -331,7 +338,7 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
             </div>
           )}
           {u.at && building(s, 'player', u.at, 'agency') && <Transfer s={s} act={act} why={why} u={u} />}
-          <RouteEditor s={s} act={act} why={why} u={u} />
+          <RouteEditor s={s} act={act} why={why} u={u} onEditor={onEditor} />
         </>
       )}
       {u.kind === 'company' && <CompanyBlock s={s} act={act} why={why} u={u} />}
@@ -465,15 +472,24 @@ function AgentBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
 // ---------------------------------------------------------------------------------------------
 // Route editor
 
-function RouteEditor({ s, act, why, u }: PanelProps & { u: Unit }) {
-  const [draft, setDraft] = useState<RouteStop[] | null>(null);
+function RouteEditor({ s, act, why, u, onEditor }: PanelProps & { u: Unit; onEditor?: (e: RouteEditorState | null) => void }) {
+  const [draft, setDraftRaw] = useState<RouteStop[] | null>(null);
+  /** The good chosen at each stop of the draft (StopOrders' picker), kept here so removing a stop keeps the others'. */
+  const [picks, setPicks] = useState<GoodId[]>([]);
   const editing = draft !== null;
   const stops = draft ?? u.route?.stops ?? [];
+  const firstGood = (city: string) => GOOD_IDS.find(g => s.cities[city].market[g]) ?? 'wool';
+  const setDraft = (next: RouteStop[] | null, nextPicks?: GoodId[]) => {
+    setDraftRaw(next);
+    setPicks(next ? nextPicks ?? next.map((st, i) => (picks[i] && st.city === stops[i]?.city ? picks[i] : firstGood(st.city))) : []);
+  };
   const openCities = useMemo(
     () => Object.keys(s.cities).filter(c => cityOpen(s, 'player', c)).sort((a, b) => CITY[a].name.localeCompare(CITY[b].name)),
     [s],
   );
   const [addCity, setAddCity] = useState('');
+  useEffect(() => { onEditor?.({ unitId: u.id, draft, addCity, picks }); }, [onEditor, u.id, draft, addCity, picks]);
+  useEffect(() => () => onEditor?.(null), [onEditor]);
 
   const update = (i: number, f: (st: RouteStop) => RouteStop) => setDraft(stops.map((st, j) => (j === i ? f(st) : st)));
   const route: TradeRoute | null = draft ? { stops: draft, next: 0 } : null;
@@ -491,7 +507,7 @@ function RouteEditor({ s, act, why, u }: PanelProps & { u: Unit }) {
       icon="date"
       right={!editing ? (
         <span className="hn-row">
-          <Btn tone="quiet" onClick={() => setDraft(structuredClone(u.route?.stops ?? []))}>{u.route ? 'Edit' : 'Plan one'}</Btn>
+          <Btn id="hn-route-plan" tone="quiet" onClick={() => setDraft(structuredClone(u.route?.stops ?? []))}>{u.route ? 'Edit' : 'Plan one'}</Btn>
           {u.route && <Btn tone="quiet" onClick={() => act({ type: 'SET_ROUTE', unitId: u.id, route: null })}>Clear</Btn>}
         </span>
       ) : undefined}
@@ -505,12 +521,14 @@ function RouteEditor({ s, act, why, u }: PanelProps & { u: Unit }) {
                 <span className="hn-stop-num" aria-hidden>{i + 1}</span>
                 <span className="hn-city-chip"><Icon name="city" size={16} />{CITY[st.city].name}</span>
                 {!editing && u.route?.next === i && <span className="hn-stop-next">next</span>}
-                {editing && <Btn tone="quiet" className="hn-stop-remove" onClick={() => setDraft(stops.filter((_, j) => j !== i))}>Remove</Btn>}
+                {editing && <Btn tone="quiet" className="hn-stop-remove" onClick={() => setDraft(stops.filter((_, j) => j !== i), picks.filter((_, j) => j !== i))}>Remove</Btn>}
               </div>
               {!editing ? (
                 <div className="hn-stop-orders">{stopLine(st)}</div>
               ) : (
-                <StopOrders s={s} st={st} onChange={next => update(i, () => next)} />
+                <StopOrders s={s} st={st} index={i} good={picks[i] ?? firstGood(st.city)}
+                  setGood={g => setPicks(ps => stops.map((x, j) => (j === i ? g : ps[j] ?? firstGood(x.city))))}
+                  onChange={next => update(i, () => next)} />
               )}
             </li>
           ))}
@@ -520,14 +538,17 @@ function RouteEditor({ s, act, why, u }: PanelProps & { u: Unit }) {
         <div className="hn-route-edit">
           <div className="hn-row hn-addstop">
             <Icon name="city" size={18} />
-            <select className="kit-input hn-select" value={addCity} aria-label="City to add" onChange={e => setAddCity(e.target.value)}>
+            <select id="hn-route-city" className="kit-input hn-select" value={addCity} aria-label="City to add" onChange={e => setAddCity(e.target.value)}>
               <option value="">Choose a city…</option>
               {openCities.filter(reachable).map(c => <option key={c} value={c}>{CITY[c].name}</option>)}
             </select>
-            <Btn disabled={!addCity} onClick={() => { setDraft([...stops, { city: addCity, buy: [], sell: [], load: [], unload: [] }]); setAddCity(''); }}>Add</Btn>
+            <Btn id="hn-route-add" disabled={!addCity} onClick={() => {
+              setDraft([...stops, { city: addCity, buy: [], sell: [], load: [], unload: [] }], [...stops.map((x, j) => picks[j] ?? firstGood(x.city)), firstGood(addCity)]);
+              setAddCity('');
+            }}>Add</Btn>
           </div>
           <div className="hn-row hn-btnrow" style={{ marginBottom: '0.5rem' }}>
-            <Btn tone="primary" disabled={!!reason} disabledReason={reason ?? undefined} onClick={() => { act(setA); setDraft(null); }}>Set the route</Btn>
+            <Btn id="hn-route-set" tone="primary" disabled={!!reason} disabledReason={reason ?? undefined} onClick={() => { act(setA); setDraft(null); }}>Set the route</Btn>
             <Btn tone="quiet" onClick={() => setDraft(null)}>Cancel</Btn>
           </div>
         </div>
@@ -545,17 +566,23 @@ function stopLine(st: RouteStop): string {
   return parts.length ? parts.join('; ') : 'no orders: passes through';
 }
 
-function StopOrders({ s, st, onChange }: { s: GameState; st: RouteStop; onChange: (st: RouteStop) => void }) {
+function StopOrders({ s, st, index, good, setGood, onChange }: {
+  s: GameState;
+  st: RouteStop;
+  index: number;
+  good: GoodId;
+  setGood: (g: GoodId) => void;
+  onChange: (st: RouteStop) => void;
+}) {
   const traded = GOOD_IDS.filter(g => s.cities[st.city].market[g]);
   const agency = !!building(s, 'player', st.city, 'agency');
-  const [good, setGood] = useState<GoodId>(traded[0] ?? 'wool');
   const [qty, setQty] = useState(20);
   const all = agency ? GOOD_IDS : traded;
   return (
     <div style={{ fontSize: '0.8rem' }}>
       <div style={{ color: UI.textSoft, margin: '0.15rem 0 0.3rem' }}>{stopLine(st)}</div>
       <div className="hn-row">
-        <select className="kit-input hn-select" value={good} aria-label="Good" onChange={e => setGood(e.target.value as GoodId)}>
+        <select id={`hn-stop-${index}-good`} className="kit-input hn-select" value={good} aria-label="Good" onChange={e => setGood(e.target.value as GoodId)}>
           {all.map(g => <option key={g} value={g}>{GOOD[g].name}{traded.includes(g) ? '' : ' (warehouse)'}</option>)}
         </select>
         <Qty value={qty} onChange={setQty} label="Quantity to buy" />
@@ -563,8 +590,8 @@ function StopOrders({ s, st, onChange }: { s: GameState; st: RouteStop; onChange
       <div className="hn-row" style={{ marginTop: '0.3rem' }}>
         {traded.includes(good) && (
           <>
-            <Btn onClick={() => onChange({ ...st, buy: [...st.buy.filter(b => b.good !== good), { good, qty: Math.max(1, qty), maxPrice: 0 }] })}>Buy</Btn>
-            <Btn onClick={() => onChange({ ...st, sell: [...st.sell.filter(b => b.good !== good), { good, minPrice: 0 }] })}>Sell</Btn>
+            <Btn id={`hn-stop-${index}-buy`} onClick={() => onChange({ ...st, buy: [...st.buy.filter(b => b.good !== good), { good, qty: Math.max(1, qty), maxPrice: 0 }] })}>Buy</Btn>
+            <Btn id={`hn-stop-${index}-sell`} onClick={() => onChange({ ...st, sell: [...st.sell.filter(b => b.good !== good), { good, minPrice: 0 }] })}>Sell</Btn>
           </>
         )}
         {agency && (
@@ -597,7 +624,10 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
   const [amount, setAmount] = useState(1000);
   const units = s.units.filter(u => u.owner === 'player');
   const blds = s.buildings.filter(b => b.owner === 'player').sort((a, b) => CITY[a.city].name.localeCompare(CITY[b.city].name));
-  const [year, setYear] = useState<'current' | 'last'>('current');
+  const [pick, setYear] = useState<'current' | 'last'>('current');
+  // In the first year there is no last year to show.
+  const hasLast = h.books.year > yearOf(0);
+  const year = hasLast ? pick : 'current';
   const rows = Object.entries(h.books[year]).sort((a, b) => b[1] - a[1]);
   const total = rows.reduce((n, [, v]) => n + v, 0);
   const borrow: GameAction = { type: 'BORROW', amount };
@@ -650,10 +680,12 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
         title="Books"
         icon="chapter"
         right={
-          <span className="hn-row">
-            <Btn tone={year === 'current' ? 'primary' : 'quiet'} onClick={() => setYear('current')}>{h.books.year}</Btn>
-            <Btn tone={year === 'last' ? 'primary' : 'quiet'} onClick={() => setYear('last')}>{h.books.year - 1}</Btn>
-          </span>
+          hasLast ? (
+            <span className="hn-row">
+              <Btn tone={year === 'current' ? 'primary' : 'quiet'} onClick={() => setYear('current')}>{h.books.year}</Btn>
+              <Btn tone={year === 'last' ? 'primary' : 'quiet'} onClick={() => setYear('last')}>{h.books.year - 1}</Btn>
+            </span>
+          ) : <span className="hn-soft" style={{ margin: 0 }}>{h.books.year}</span>
         }
       >
         {rows.length === 0 && <Empty>Nothing entered.</Empty>}
@@ -670,7 +702,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
 
       <Section title={`Units (${units.length})`} icon="mule">
         {units.map(u => (
-          <button key={u.id} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectUnit(u.id)}>
+          <button key={u.id} id={`hn-house-unit-${u.id}`} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectUnit(u.id)}>
             <span className="hn-listbtn-main"><Icon name={u.kind} size={20} />{u.name}</span>
             <span className="hn-listbtn-side">{kindLabel(u)}, {u.at ? CITY[u.at].name : `to ${CITY[u.to!].name}`}{u.route ? ', route' : ''}</span>
           </button>
@@ -756,6 +788,7 @@ export function ChapterPanel({ s }: { s: GameState }) {
       ) : (
         <>
           <p style={SOFT}>{ch.intro}</p>
+          <div id="hn-objectives">
           {objs.map(o => (
             <div key={o.text} className="hn-goal">
               <div className="hn-goal-line">
@@ -767,6 +800,7 @@ export function ChapterPanel({ s }: { s: GameState }) {
               <Bar have={o.have} need={o.need} />
             </div>
           ))}
+          </div>
           <p style={{ ...SOFT, display: 'flex', gap: '0.4rem', alignItems: 'flex-start' }}><Icon name="ducats" size={18} /><span>Reward: {ch.reward.cash ? `${d(ch.reward.cash)}, ` : ''}{ch.reward.standing} standing{CHAPTERS[ch.index + 1]?.opens.length ? `, and the map opens: ${CHAPTERS[ch.index + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}` : ''}.</span></p>
         </>
       )}
@@ -802,10 +836,10 @@ export function RivalsPanel({ s }: { s: GameState }) {
             <div className="hn-rival" style={{ borderLeftColor: HOUSE_COLOUR[def.id] }}>
               <p style={{ ...SOFT, marginTop: 0 }}>{def.blurb}</p>
               <Stat label="Net worth" icon="worth" value={d(worth)} tone={worth > me ? 'warn' : undefined} />
-              <Stat label="Temper" icon="rivals" value={def.temper === 'hostile' ? 'Hostile' : def.temper === 'rival' ? 'Rival' : 'Friendly'} tone={def.temper === 'hostile' ? 'bad' : undefined} />
+              <Stat label="Towards you" icon="rivals" value={def.temper === 'hostile' ? 'Hostile' : def.temper === 'rival' ? 'Rival' : 'Friendly'} tone={def.temper === 'hostile' ? 'bad' : undefined} />
               {tempers[def.id] && (
                 <>
-                  <Stat label="Temperament" icon="standing" value={tempers[def.id]!.name} />
+                  <Stat label="Its style" icon="standing" value={tempers[def.id]!.name} />
                   <p style={{ ...SOFT, margin: '0.1rem 0 0.35rem' }}>{tempers[def.id]!.blurb}</p>
                 </>
               )}

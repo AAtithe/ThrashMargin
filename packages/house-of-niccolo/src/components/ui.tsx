@@ -10,6 +10,18 @@ export function d(n: number): string {
   return `${Math.round(n).toLocaleString('en-GB')} d`;
 }
 
+/**
+ * Ducats short enough for the header's plaques: in full below 100,000, then in thousands (512k d)
+ * and millions to two places (1.27M d). The full figure goes in the plaque's tooltip and accessible name.
+ */
+export function dShort(n: number): string {
+  const a = Math.abs(n);
+  const sign = n < 0 ? '−' : '';
+  if (a < 100_000) return d(n);
+  if (a < 999_500) return `${sign}${Math.round(a / 1000).toLocaleString('en-GB')}k d`;
+  return `${sign}${(a / 1_000_000).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}M d`;
+}
+
 export function num(n: number, dp = 0): string {
   return n.toLocaleString('en-GB', { minimumFractionDigits: dp, maximumFractionDigits: dp });
 }

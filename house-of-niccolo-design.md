@@ -165,6 +165,21 @@ compounds, where the other columns mostly touch the first years. The rivals pay 
   game's state into it at version 0 under the new id and name. Rename edits the save's name and the
   player's house outside the reducer (`hooks/rename.ts`): a label, not a move.
 - The lobby's "Varied fortunes" switch (off by default) is sent with the create call to `newGame`.
+- The guided first session (`src/components/GuidedTour.tsx`), offered on the introduction card
+  ("Show me the trade") and from the Menu, and remembered per save (`hn_tour_<id>`: done or skipped).
+  Fifteen steps on the live game: the welcome card; open Bruges on the map; choose the train in
+  "Deal from" and buy cloth into it; select the train; Send to, then the dearest market within four
+  days (Calais on a fresh game; `planTour` works it out from the state, so a later start from the Menu
+  teaches on whatever train is standing in a city); set the clock running; wait for the arrival and
+  sell; plan a route in the route editor (add both cities, buy at one, sell at the other, set it);
+  the Chapter tab and its objectives; the Ledger and the train's profit; the alerts bar; News; the
+  closing card. The tour holds the clock (the screen keeps the speed at Pause) on every step except
+  the one that asks for it and the journey; each step measures a change from a snapshot taken when
+  it opened, or a counted click, never a state that already holds, and latches once met. The card
+  names its ringed element by id (`data-tour-target`, with `data-tour-value` for a select,
+  `data-tour-manual`, `data-tour-wait`, `data-tour-done`); the screen raises the phone's sheet for a
+  panel control, lowers it and pans the map for a city or train, and the tour scrolls only the panel.
+  It stays mounted under the modals (`hidden`). Driven in a browser by `scripts/tours/house-of-niccolo.cjs`.
 
 ## 8a. Visual design
 
@@ -233,29 +248,20 @@ chapter fell (what held it up), and the final net worth against each rival. Flag
 difficulty is about 40 minutes on four cores. Use it, at 150 seeds, for any change to the economy,
 the chapters or the rivals.
 
+`npm run tours -- house-of-niccolo` (`scripts/tours/house-of-niccolo.cjs`) plays the guided first
+session in Chromium on a house founded through the lobby: desktop and phone (touch, 375 wide), light
+and dark, started from the introduction card and from the Menu, hidden by the Menu mid-step (it must
+come back on the same step), and skipped (remembered, and the clock let go). Each new step is left
+alone for 1.5s and must not move; the ring must settle on its target, which must be on screen, clear of
+the card, what a press there hits, and enabled; the screen must not have scrolled; the date must not
+move on a held step, even when Normal and Space are pressed. At the end the save must show the cloth
+bought into the train, the train in the city it was sent to, the sale, a route that buys at one city
+and sells at the other, and the ledger's profit for the train. `--quick` (CI) runs desktop light and
+the phone.
+
 ## 10. Deferred, and why
 
-- **No guided tour.** The game opens on an introduction card and the Chapter tab carries the
-  objectives. A tour needs the `data-tour-target` hooks and a driver in `scripts/tours/` like the
-  other games; `loading-check.cjs` marks the game `tour: false` until then.
-- **Balance: measured, not yet tuned.** The first ladder (2026-12-09, 150 seeds each, median year
-  all eight chapters were won, and final net worth):
-
-  | Player | Apprentice | Factor | Banker | Final worth (Factor) |
-  |---|---|---|---|---|
-  | default (`bot.ts`) | | 1479.1, 96% won | | 1.46M |
-  | banker | 1467.4, 99% | 1467.9, 100% | 1468.4, 100% | 3.19M |
-  | captain | 1468.7, 100% | 1469.1, 100% | 1469.9, 100% | 1.59M |
-
-  No bankruptcies in 1,050 games. Every player out-worths every rival at the end, the Medici
-  (about 1.0M) included; St Pol, Doria and the Vatachino finish at 300,000 to 480,000. So a focused
-  plan finishes the story about 1468, sixteen years early, and difficulty moves that by about a year.
-  Banking is the strongest plan by far: banks have no cap for the player and pay back in under two
-  years, and a repaid loan gives a point of standing whatever its size, so the banker holds standing
-  100 by 1468. The default player's late finish (chapter 7, about 1479) is its own slow ramp to a
-  company of 400, not the game's. What held chapters up: net worth in chapters 2 to 5 for every
-  plan, the Cypriot condotta in chapter 3 (about half the games), standing 60 for the banker in
-  chapter 6, and the 400-strength company in chapter 7. The tuning is for a later pass.
+- **Balance.** BALANCE_PLACEHOLDER
 - **Phones work but the game is built for a mouse.** The map takes the top of a phone screen and the
   panel follows; right-click has the Send to button as its touch equivalent.
 
@@ -272,3 +278,7 @@ the chapters or the rivals.
   scripted player was stuck behind Lisbon in chapter 2).
 - **2026-12-09.** Total visual redesign (§8a), built by two agents in parallel (map; interface and
   icons), integrated, then reviewed by a third. The Ptolemy sheet (`world.svg`) is gone.
+- **2026-12-09.** The guided first session (§8, §9). Two bugs the browser driver caught that no
+  typecheck would: the sale emptied the train's hold, which the step read as brigands and turned into
+  a card to read (a met step is never read-only now); and `scrollIntoView` on a panel control scrolled
+  the 100dvh screen itself, pushing the header off the top (only the panel scrolls now).
