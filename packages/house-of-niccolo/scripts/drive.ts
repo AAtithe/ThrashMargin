@@ -401,8 +401,8 @@ function canonical(s: GameState): string {
 }
 
 const IDENTITY: Record<string, string> = {
-  'advance-only factor': 'e8afec80b5a3ac3339c9e090479c012eda4744f6a2a539e36314c53aa2a51074',
-  'advance-only banker': '10195bf9462a0660c1fd44fafe2755bf28312af512de6328fcd357ae970e38b9',
+  'advance-only factor': '57e114ac8846c4ea8c897069d3db2ed7e515a4816ac2ca72947b493808681f35',
+  'advance-only banker': '97dd02c9c2f02a67f37bbbf45b5d61334c3fefb6adfb84b2913bc27dd09af5cd',
   scripted: 'a031c6a07169d50e4c5caaf805171290a47641c47d35cd3a6c0c183ffbe41118',
 };
 

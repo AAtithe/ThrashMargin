@@ -210,7 +210,7 @@ export const POWER_NAMES: Record<string, string> = {
   naples: 'Naples', aragon: 'Aragon', ragusa: 'Ragusa', ottoman: 'the Turk', knights: 'the Knights of St John',
   trebizond: 'Trebizond', aqqoyunlu: 'Uzun Hasan', cyprus: 'Cyprus', mamluk: 'the Mamluk Sultan',
   hafsid: 'Tunis', castile: 'Castile', portugal: 'Portugal', mandinka: 'the Mandinka', songhai: 'Songhai',
-  scotland: 'Scotland', denmark: 'Denmark', hanse: 'the Hanse', swiss: 'the Swiss', carlotta: 'Queen Carlotta',
+  scotland: 'Scotland', denmark: 'Denmark', hanse: 'the Hanse', swiss: 'the Swiss', carlotta: 'Queen Carlotta', granada: 'Granada',
 };
 
 export interface ChapterDef {
