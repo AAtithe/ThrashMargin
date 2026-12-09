@@ -7,6 +7,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "drive": "tsc --noEmit -p tsconfig.scripts.json && tsx scripts/drive.ts",
+    "ladder": "tsc --noEmit -p tsconfig.scripts.json && tsx scripts/ladder.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p tsconfig.scripts.json"
   },
   "dependencies": {
