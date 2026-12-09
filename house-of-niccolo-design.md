@@ -13,8 +13,8 @@ mercenary company hired troop by troop and sold to princes under contract, and a
 Four rival houses do the same, and two of them work against you.
 
 It is the eighth portal game (`packages/house-of-niccolo`, served at `/house/`, saves in the shared
-`games` table with `game = 'house_niccolo'`). It borrows the Niccolò games' palette and the map art
-from `map/niccolo-map`, but none of their simulation code.
+`games` table with `game = 'house_niccolo'`). Its look is its own (§8a); it shares no simulation code
+with the other Niccolò games.
 
 Length: one game runs from 1 January 1460 to 1 January 1484, 8,760 days. At Normal speed (a day a
 second) that is about two and a half hours of play; Slow doubles it, Fast and Very fast cut it to
@@ -131,12 +131,37 @@ and the game plays on to 1484 for the final ledger, which ranks the five houses 
   whole days that have accumulated at the chosen speed, and interpolates units between days.
 - Saves: orders save at once; the clock marks the save dirty and it is written every 15 seconds and
   when the page is hidden (`useGameCloud.ts`), as Fireline does. A full game's save is about 135 KB.
-- `src/components/MapView.tsx`: the map sheet (`public/world.svg`, rendered from `map/niccolo-map`
-  by `scripts/build-map.mjs`, with `positions.json` for the cities) with routes, cities and units
-  drawn over it. Wheel or pinch zooms, drag pans, right-click or Send to orders a move.
+- `src/components/MapView.tsx`: the painted terrain (`public/terrain.svg`, §8a) with routes, cities
+  and units drawn over it. Wheel or pinch zooms, drag pans, right-click or Send to orders a move.
 - `src/components/panels.tsx`: city (market, building, buying, hiring), unit (cargo, guards,
   warehouse transfers, trade route editor, company and agent orders), house (books by heading,
   credit, loans), condotte, chapter, rivals, chronicle.
+
+## 8a. Visual design
+
+Inspired by the warm, busy countryside of the classic settlement-building games, drawn from scratch
+(no borrowed art, names or layouts).
+
+- **The map** (`scripts/build-map.mjs`, deterministic with a seeded generator, writes
+  `public/terrain.svg` and `src/content/map-lanes.json`). Coastlines are hand-written in real longitude
+  and latitude and warped onto the 1600 x 1271 sheet by a fit to the 39 cities. The land is rasterised
+  at 2 px to place biomes (meadow, Mediterranean, steppe, heath, tundra, desert, savanna), shallows and
+  wave strokes, rivers, hills, snow-capped ranges, forests, fields and farmsteads. Every route's drawn
+  lane is found by A* (sea lanes stay on water, roads avoid mountains), and units follow those lanes.
+  The build fails if a port is off the coast, an inland city is in the sea, or a lane has no path.
+  Dusk mode recolours the same SVG through a day-to-night colour table, so there is one art file.
+- **Over the terrain** (`MapView.tsx`, colours in `src/map.css` as `--map-*`): settlements that grow
+  over five wealth tiers from hamlet to walled city with towers and a cathedral, a quay and boat at
+  ports, faded closed cities, the player's agency, bank and workshop as banners, names on ribbons that
+  avoid each other, dirt-track roads and dotted sea lanes, crossed swords or a skull on dangerous ones,
+  a green haze for plague, and sprites for mule trains, cogs, galleys, company banners and agents.
+- **The interface** (`src/styles.css`, `src/components/icons.tsx`): carved oak bars and frames,
+  parchment panels with a burnt edge and brass studs, a header of parchment plaques with icon
+  medallions, ledger tabs, charter-on-a-scroll cards with a wax seal, ledger lines with dotted
+  leaders, progress as gold bars in a trough, and an original icon set for every good, building,
+  unit, troop and figure. Dark mode is the same room by candlelight, not an inversion.
+- **Layout**: the map's height follows the header's measured bottom (`--hn-above-map`), so a header
+  that wraps never pushes the map off the screen.
 
 ## 9. Testing
 
@@ -163,6 +188,7 @@ saves; every city reachable once the map is open. About 2.5 million assertions i
 
 ## 11. Build log
 
+
 - **2026-12-08.** First build: content (39 cities, 66 routes, 14 goods, 16 historic wars, nine
   scripted history events), the reducer and the daily tick, markets, trade routes, condotte, agents
   and schemes, the four rival houses, eight chapters, three difficulties; the map, the panels, the
@@ -171,3 +197,5 @@ saves; every city reachable once the map is open. About 2.5 million assertions i
   piracy too punishing (danger scaled to 0.4, smaller losses); a Medici snowball (bank income 0.75,
   caps on banks, agencies and traders, the household overhead); transit through closed cities (the
   scripted player was stuck behind Lisbon in chapter 2).
+- **2026-12-09.** Total visual redesign (§8a), built by two agents in parallel (map; interface and
+  icons), integrated, then reviewed by a third. The Ptolemy sheet (`world.svg`) is gone.
