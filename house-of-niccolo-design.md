@@ -219,6 +219,18 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   the city; the browser's callout and text selection are suppressed on the map.
 - **House colours** are one palette: the map's `--map-house-*` hues, with darker `--hn-*-ink` variants
   where a house's colour is used as text. The player's crest is the player's blue.
+- **Map drawing in two layers** (`MapView.tsx`): the still art (terrain, roads, danger marks, the
+  selected train's path, town art, plague haze, selection ring) is a memoised, non-clickable SVG painted
+  only on pan or zoom; a live SVG above takes every click and draws the units. The endless animations
+  (flags, ship bob, path march) step about every 0.2s rather than every frame, and while the clock runs
+  the side panel redraws at most every 600ms. This took Very fast on a four-times-throttled CPU from
+  about 8 to 27 frames a second in a late game.
+- **Alerts** (`AlertsBar.tsx`, from `src/sim/alerts.ts`): urgent and warning alerts cannot be put away;
+  info alerts can, per save (`hn_dismissed_<id>`), and return if their condition clears and comes back.
+  The alarm and the spoken warning sound once per alert turning urgent. A failed save (storage full, a
+  conflict from another tab, an expired sign-in) shows as a strip under the alerts until a save succeeds.
+- **Header figures** shorten in place ("1.43M d", "Ch. 6") with the full figure in the tooltip and the
+  accessible name, so the header never clips late-game numbers.
 
 ## 9. Testing
 

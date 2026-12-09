@@ -179,7 +179,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Run it after touching anything under `src/planet/`; balance changes need `ladder:planet` at its default seed
   counts (Short 150, Long 50, Very long 50 per difficulty; about 2 minutes), and `-- --prefix holdout` as well.
 - **The House of Niccolò's harness: `npm run drive:house`** (`packages/house-of-niccolo/scripts/drive.ts`;
-  about 2.5 million assertions in about 100 seconds). Four whole games to 1484 played by the scripted
+  about 8.8 million assertions in about 4 minutes). Four whole games to 1484 played by the scripted
   player (`scripts/bot.ts`), each required to win all eight chapters without bankruptcy, with invariants
   every ten days; Apprentice and Banker games; byte-identical replay and a mid-game JSON round trip;
   34 refusals returning the same object; a purity scan. `npm run check` runs it with `--quick` (two
@@ -187,7 +187,12 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   every 15 seconds. Its guided first session (`src/components/GuidedTour.tsx`, offered on the intro card
   and from the Menu) holds the clock except while the train travels; `npm run tours -- house-of-niccolo`
   drives it (`scripts/tours/house-of-niccolo.cjs`, design doc §8 and §9). Run the full harness
-  after any change to the economy, the rivals or a chapter's objectives.
+  after any change to the economy, the rivals or a chapter's objectives. `IDENTITY` in `drive.ts` holds
+  hashes of the faithful game (Varied fortunes off): any rule change moves them, so re-record them
+  deliberately and say so in the commit. Balance is measured by `npm run ladder:house`
+  (`scripts/ladder.ts`: three scripted plans, `bot.ts`, `bot-banker.ts` and `bot-captain.ts`, over 150
+  seeds per plan and difficulty; about 40 minutes for 450 games on four cores, so not in check). Use it
+  for any balance change; the targets and the last results are in the design doc §7 and §10.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.
