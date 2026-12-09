@@ -20,7 +20,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { processAction, refusal } from '../src/sim/actions';
-import { CITY, DIFFICULTY, END_DAY, dayOf, GOOD, UNIT, yearOf } from '../src/sim/content';
+import { CITY, DIFFICULTY, END_DAY, dayOf, GOOD, UNIT, WORKSHOP, yearOf } from '../src/sim/content';
 import { findPath } from '../src/sim/map';
 import { CASH_URGENT_DAYS, CASH_WARN_DAYS, alerts, cashLevel, dayCount, ducats, type Alert, type AlertKind } from '../src/sim/alerts';
 import { balanceSheet, ledgerView, seriesPoints, SERIES_CAP, SERIES_COLUMNS, transferValue } from '../src/sim/ledger';
@@ -419,11 +419,11 @@ function canonical(s: GameState): string {
 }
 
 const IDENTITY: Record<string, string> = {
-  'advance-only factor': '57e114ac8846c4ea8c897069d3db2ed7e515a4816ac2ca72947b493808681f35',
-  'advance-only banker': '97dd02c9c2f02a67f37bbbf45b5d61334c3fefb6adfb84b2913bc27dd09af5cd',
-  // Re-recorded for the corrected opening text (Astorre's company starts idle with an offer); the
-  // rules are unchanged: with the old sentence put back the run gives a031c6a0…41118 as before.
-  scripted: '1fd2ef4bfb36e4c1146b7a41a18d1a7dccae5a8c764f84cc1bf1387db6111715',
+  'advance-only factor': 'f07581158ecdc4254972ca5ec0e1bfd10c8a1ce9c3103b0419e6e58823c98027',
+  'advance-only banker': '565629bed6f5b26e055dbbc2f661fe7bc07fb75e4f6f1d126768b1a4b1552723',
+  // All three re-recorded for the 2026-12-09 balance pass (household for the player, banks, loan
+  // standing, the dyeworks' fourth bale, the Cypriot garrison): deliberate rule changes.
+  scripted: '3dd06f8890c417c3f859c60ea831d48a2fbc37d76076f80fed425a85f1f61948',
 };
 
 function advanceOnly(difficulty: GameState['difficulty']): GameState {
@@ -745,7 +745,7 @@ section('review fixes: highlights, the workshop line, best and worst, alert word
   c = processAction(c, { type: 'ADVANCE', days: 1 });
   const ws = c.ledger.lifetime['ws:bruges'];
   check(ws && ws.kind === 'workshop' && (ws.xOut ?? 0) > 0 && ws.running > 0, 'a day of the dyeworks writes its line');
-  check(Math.abs((ws?.xOut ?? 0) - 3 * transferValue('bruges', 'cloth')) < 1e-6, 'the dyeworks is credited its cloth at the Bruges price');
+  check(Math.abs((ws?.xOut ?? 0) - WORKSHOP.dyeworks.outputs.cloth! * transferValue('bruges', 'cloth')) < 1e-6, 'the dyeworks is credited its cloth at the Bruges price');
   const cloth = c.warehouses.find(w => w.owner === 'player' && w.city === 'bruges')!.goods.cloth ?? 0;
   c = processAction(c, { type: 'TRANSFER', unitId: mule.id, good: 'cloth', qty: cloth, dir: 'load' });
   const ml = c.ledger.lifetime[mule.id];

@@ -167,7 +167,7 @@ export interface WorkshopDef {
 type Cargo = Partial<Record<GoodId, number>>;
 
 export const WORKSHOP: Record<WorkshopKind, WorkshopDef> = {
-  dyeworks: { kind: 'dyeworks', name: 'Dyeworks', inputs: { wool: 2, alum: 1, dyes: 1 }, outputs: { cloth: 3 }, running: 4 },
+  dyeworks: { kind: 'dyeworks', name: 'Dyeworks', inputs: { wool: 2, alum: 1, dyes: 1 }, outputs: { cloth: 4 }, running: 4 },
   glassworks: { kind: 'glassworks', name: 'Glassworks', inputs: {}, outputs: { glass: 2 }, running: 9 },
   armoury: { kind: 'armoury', name: 'Armoury', inputs: {}, outputs: { arms: 1 }, running: 14 },
   alumworks: { kind: 'alumworks', name: 'Alum works', inputs: {}, outputs: { alum: 4 }, running: 10, opensWith: 'tolfa_alum' },
