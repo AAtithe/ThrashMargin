@@ -260,9 +260,11 @@ export const CHAPTERS: ChapterDef[] = [
 
 /** Starting position for each difficulty. */
 export const DIFFICULTY = {
-  apprentice: { cash: 2400, credit: 1.4, rivalCash: 0.75, scheme: 1.6, danger: 0.7 },
-  factor: { cash: 1800, credit: 1, rivalCash: 1, scheme: 1, danger: 1 },
-  banker: { cash: 1300, credit: 0.8, rivalCash: 1.35, scheme: 0.7, danger: 1.3 },
+  // `variety` is stated for every preset (CLAUDE.md invariant 3): the faithful game is the default,
+  // and a new optional rule can never leak into it by omission.
+  apprentice: { cash: 2400, credit: 1.4, rivalCash: 0.75, scheme: 1.6, danger: 0.7, variety: false },
+  factor: { cash: 1800, credit: 1, rivalCash: 1, scheme: 1, danger: 1, variety: false },
+  banker: { cash: 1300, credit: 0.8, rivalCash: 1.35, scheme: 0.7, danger: 1.3, variety: false },
 } as const;
 
 /** Day 0 is 1 January 1460. Years are 365 days: the game keeps no leap years. */

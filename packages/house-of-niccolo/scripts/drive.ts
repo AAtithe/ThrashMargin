@@ -7,19 +7,29 @@
  *     stocks never negative, contracts and their companies agree, the save under 512 KB;
  *   - replay: the same seed and the same orders give a byte-identical game, and a game saved to JSON
  *     and reloaded mid-way carries on exactly as the one that was not;
- *   - progress: the scripted player wins every chapter by 1484 without going bankrupt.
+ *   - progress: the scripted player wins every chapter by 1484 without going bankrupt;
+ *   - the ledger agrees with the books, the balance sheet with net worth; alerts are sorted, unique and
+ *     every kind can fire; summaries and the final report read a finished game;
+ *   - variety off replays the faithful game (recorded hashes), variety on is still won by the bot;
+ *   - saves from before the ledger and variety migrate and play on identically.
  *
- * Usage: npm run drive [-- --seeds 8] [-- --quick]
+ * Usage: npm run drive [-- --seeds 8] [-- --quick] [-- --only <section regex>]
  */
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { processAction, refusal } from '../src/sim/actions';
-import { CITY, END_DAY, GOOD, UNIT, yearOf } from '../src/sim/content';
+import { CITY, DIFFICULTY, END_DAY, dayOf, GOOD, UNIT, yearOf } from '../src/sim/content';
 import { findPath } from '../src/sim/map';
-import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
-import type { GameAction, GameState } from '../src/sim/types';
-import { cargoTotal, netWorth, warehouseCap } from '../src/sim/world';
+import { alerts, type Alert, type AlertKind } from '../src/sim/alerts';
+import { balanceSheet, ledgerView, seriesPoints, SERIES_CAP, SERIES_COLUMNS } from '../src/sim/ledger';
+import { edgesFrom, findPath as pathFor, routeKey } from '../src/sim/map';
+import { createInitialState, isCurrentShape, migrateState, newGame } from '../src/sim/state';
+import { finalReport, summarySince } from '../src/sim/summary';
+import type { GameAction, GameState, GoodId, LedgerYear } from '../src/sim/types';
+import { TEMPERAMENTS, closedRoads, temperaments } from '../src/sim/variety';
+import { CHRONICLE_KINDS, HIGHLIGHTS_CAP, cargoTotal, creditLimit, netWorth, strength, warehouseCap } from '../src/sim/world';
 import { botTurn } from './bot';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,17 +40,22 @@ const SEEDS = seedArg >= 0 ? Number(args[seedArg + 1]) : quick ? 2 : 4;
 
 let assertions = 0;
 let failures = 0;
+let sectionStart = 0;
 function check(ok: unknown, what: string): void {
   assertions++;
   if (!ok) {
     failures++;
-    if (failures <= 40) console.error(`  FAIL ${what}`);
+    if (failures - sectionStart <= 12) console.error(`  FAIL ${what}`);
   }
 }
 
+const onlyArg = args.indexOf('--only');
+const ONLY = onlyArg >= 0 ? new RegExp(args[onlyArg + 1], 'i') : null;
 function section(name: string, f: () => void): void {
+  if (ONLY && !ONLY.test(name)) return;
   const t0 = Date.now();
   const before = failures;
+  sectionStart = failures;
   f();
   console.log(`${failures === before ? 'ok  ' : 'FAIL'} ${name} (${Date.now() - t0} ms)`);
 }
@@ -49,7 +64,9 @@ function section(name: string, f: () => void): void {
 
 section('purity: no clocks or dice outside rng.ts', () => {
   const dir = join(here, '../src/sim');
-  for (const f of readdirSync(dir)) {
+  const files = readdirSync(dir);
+  for (const f of ['alerts.ts', 'ledger.ts', 'summary.ts', 'variety.ts']) check(files.includes(f), `purity scan covers ${f}`);
+  for (const f of files) {
     if (!f.endsWith('.ts')) continue;
     const src = readFileSync(join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     check(!/Math\.random/.test(src), `${f} uses Math.random`);
@@ -58,8 +75,8 @@ section('purity: no clocks or dice outside rng.ts', () => {
   }
 });
 
-function fresh(seed = 'harness', difficulty: GameState['difficulty'] = 'factor'): GameState {
-  return createInitialState('g', 'Claes', { seed, createdAt: 0, difficulty });
+function fresh(seed = 'harness', difficulty: GameState['difficulty'] = 'factor', variety = false): GameState {
+  return newGame('g', 'Claes', { seed, createdAt: 0, difficulty, variety });
 }
 
 section('refusals return the same object', () => {
@@ -187,21 +204,97 @@ function invariants(s: GameState, tag: string): void {
   for (const f of Object.values(s.favour)) check(f >= -100 && f <= 100, `${tag}: favour ${f}`);
   check(s.day >= 0 && s.day <= END_DAY, `${tag}: day ${s.day}`);
   check(isCurrentShape(s), `${tag}: shape`);
+  for (const c of s.chronicle) check(CHRONICLE_KINDS.includes(c.kind), `${tag}: chronicle kind ${c.kind}`);
+  check(s.ledger.highlights.length <= HIGHLIGHTS_CAP, `${tag}: highlights capped`);
+  check(!!s.variety === s.options.variety, `${tag}: variety state present exactly when the option is on`);
+  ledgerChecks(s, tag);
+  alertChecks(s, tag);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The ledger: every deal of the player's is in it once by route and once by city, and both agree
+// with the house's books (sales and purchases) to the ducat; the balance sheet adds up to net worth.
+
+const sum = (y: LedgerYear | null, part: 'routes' | 'cities', field: 'bought' | 'sold' | 'qtyBought' | 'qtySold') =>
+  y ? Object.values(y[part]).reduce((n, l) => n + l[field], 0) : 0;
+const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol + 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+
+let ledgerYearsChecked = 0;
+function ledgerChecks(s: GameState, tag: string): void {
+  const l = s.ledger;
+  const books = s.houses.player.books;
+  for (const f of ['bought', 'sold', 'qtyBought', 'qtySold'] as const) {
+    check(near(sum(l.current, 'routes', f), sum(l.current, 'cities', f), 1e-6), `${tag}: ledger ${f} by route equals by city`);
+    if (l.last) check(near(sum(l.last, 'routes', f), sum(l.last, 'cities', f), 0.01 * (Object.keys(l.last.cities).length + Object.keys(l.last.routes).length)), `${tag}: last year's ${f} by route equals by city`);
+  }
+  // Only years the ledger saw whole (a migrated save's starts the day it was loaded).
+  const whole = (year: number) => l.since <= dayOf(year, 1);
+  if (l.year === books.year && whole(l.year)) {
+    check(near(sum(l.current, 'cities', 'sold'), books.current.sales ?? 0, 1e-6), `${tag}: ledger sales ${sum(l.current, 'cities', 'sold')} equal the books' ${books.current.sales ?? 0}`);
+    check(near(sum(l.current, 'cities', 'bought'), -(books.current.purchases ?? 0), 1e-6), `${tag}: ledger purchases equal the books'`);
+    if (l.last && Object.keys(books.last).length && whole(l.year - 1)) {
+      const tol = 0.01 * Object.keys(l.last.cities).length;
+      check(near(sum(l.last, 'cities', 'sold'), books.last.sales ?? 0, tol), `${tag}: last year's ledger sales equal the books'`);
+      check(near(sum(l.last, 'cities', 'bought'), -(books.last.purchases ?? 0), tol), `${tag}: last year's ledger purchases equal the books'`);
+      ledgerYearsChecked++;
+    }
+  }
+  for (const [k, ln] of Object.entries(l.current.routes)) {
+    check(ln.bought >= 0 && ln.sold >= 0 && ln.running >= 0 && ln.trips >= 0, `${tag}: route ${k} line negative`);
+    check(l.lifetime[k], `${tag}: route ${k} has a lifetime line`);
+  }
+  for (const k of Object.keys(l.current.cities)) check(CITY[k], `${tag}: ledger city ${k}`);
+  // The series: one point a month, in order, capped, every column a finite number.
+  const rows = seriesPoints(s);
+  const parts = l.series ? l.series.split(';') : [];
+  check(parts.length === rows.length && rows.length <= SERIES_CAP, `${tag}: series whole rows, capped`);
+  check(parts.every(p => p.split(',').length === SERIES_COLUMNS.length && p.split(',').every(x => /^-?\d+$/.test(x))), `${tag}: series whole numbers`);
+  for (let i = 1; i < rows.length; i++) check(rows[i].day > rows[i - 1].day, `${tag}: series in order`);
+  const b = balanceSheet(s, 'player');
+  check(Math.abs(b.cash - b.debt + b.goods + b.buildings + b.fleet + b.companies + b.loans - b.worth) <= 4, `${tag}: balance sheet adds up to net worth (${JSON.stringify(b)})`);
+  const v = ledgerView(s);
+  check(v.series.length === rows.length && v.rivals.length === 4, `${tag}: ledger view`);
+  const rowsProfit = v.routes.current.reduce((n, r) => n + r.profit, 0);
+  check(Math.abs(rowsProfit - v.totals.current.profit) <= v.routes.current.length, `${tag}: route rows sum to the total`);
+  for (let i = 1; i < v.routes.current.length; i++) check(v.routes.current[i - 1].profit >= v.routes.current[i].profit, `${tag}: routes sorted by profit`);
+}
+
+// Alerts: unique ids, sorted urgent first, every one says something.
+const LEVELS = { urgent: 0, warn: 1, info: 2 } as const;
+const alertKindsSeen = new Set<AlertKind>();
+function alertChecks(s: GameState, tag: string): Alert[] {
+  const list = alerts(s);
+  const ids = new Set<string>();
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    check(!ids.has(a.id), `${tag}: alert id ${a.id} repeated`);
+    ids.add(a.id);
+    check(a.text.length > 10 && !/undefined|NaN/.test(a.text), `${tag}: alert text ${a.text}`);
+    if (i) check(LEVELS[list[i - 1].level] <= LEVELS[a.level], `${tag}: alerts sorted by level`);
+    if (a.unitId) check(s.units.some(u => u.id === a.unitId && u.owner === 'player'), `${tag}: alert names a unit of yours`);
+    if (a.city) check(CITY[a.city], `${tag}: alert city`);
+    alertKindsSeen.add(a.kind);
+  }
+  return list;
 }
 
 /** One whole game: the bot gives its orders every ten days, and the clock runs between. */
-function playGame(seed: string, difficulty: GameState['difficulty'], everyDays = 10, checkEvery = true): GameState {
-  let s = fresh(seed, difficulty);
+function playGame(seed: string, difficulty: GameState['difficulty'], everyDays = 10, checkEvery = true, variety = false): GameState {
+  let s = fresh(seed, difficulty, variety);
   const log = { tried: 0, accepted: 0 };
   while (s.status === 'active') {
     s = botTurn(s, log);
     if (s.chapter.pendingCard !== null) s = processAction(s, { type: 'READ_CHAPTER' });
     s = processAction(s, { type: 'ADVANCE', days: everyDays });
     if (checkEvery) invariants(s, `${seed} ${yearOf(s.day)}`);
+    if (!midGame && s.day >= 365 * 16) midGame = s;
   }
   return s;
 }
 
+const finals: GameState[] = [];
+/** A busy game in 1476, for timing the alerts. */
+let midGame: GameState | null = null;
 const results: { seed: string; won: boolean; year: number; worth: number; ms: number; reason: string | null; chapter: number }[] = [];
 
 section(`whole games with the scripted player (${SEEDS} seeds)`, () => {
@@ -209,6 +302,7 @@ section(`whole games with the scripted player (${SEEDS} seeds)`, () => {
     const seed = `s${i}`;
     const t0 = Date.now();
     const state = playGame(seed, 'factor');
+    finals.push(state);
     results.push({
       seed, won: state.chapter.won, year: state.chapter.wonDay !== null ? yearOf(state.chapter.wonDay) : 0,
       worth: Math.round(netWorth(state, 'player')), ms: Date.now() - t0, reason: state.endReason, chapter: state.chapter.index,
@@ -284,6 +378,401 @@ section('map: every city reachable from Bruges once the map is open', () => {
     if (id === 'bruges') continue;
     const p = findPath(s, 'player', 'mule', 'bruges', id) ?? findPath(s, 'player', 'cog', 'bruges', id);
     check(p, `no way from Bruges to ${id}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Variety off is the faithful game: it must play exactly as the game did before variety, the ledger,
+// alerts and chronicle kinds existed. The hashes below were recorded from the code as it stood before
+// those were added (commit 1ea5492), over the state with the new fields taken out: `options`,
+// `ledger`, `variety`, each chronicle entry's `kind`, and the new arrival entries. Neither run uses
+// scripts/bot.ts, so a change to the scripted player does not move them; a change to the rules does,
+// and must be made deliberately (the failure prints the new hash).
+
+function canonical(s: GameState): string {
+  const o = JSON.parse(JSON.stringify(s));
+  delete o.options;
+  delete o.ledger;
+  delete o.variety;
+  o.chronicle = o.chronicle
+    .filter((c: { kind?: string }) => c.kind !== 'arrival')
+    .map((c: Record<string, unknown>) => { delete c.kind; return c; });
+  return createHash('sha256').update(JSON.stringify(o)).digest('hex');
+}
+
+const IDENTITY: Record<string, string> = {
+  'advance-only factor': 'e8afec80b5a3ac3339c9e090479c012eda4744f6a2a539e36314c53aa2a51074',
+  'advance-only banker': '10195bf9462a0660c1fd44fafe2755bf28312af512de6328fcd357ae970e38b9',
+  scripted: 'a031c6a07169d50e4c5caaf805171290a47641c47d35cd3a6c0c183ffbe41118',
+};
+
+function advanceOnly(difficulty: GameState['difficulty']): GameState {
+  let s = createInitialState('g', 'Claes', { seed: 'identity', createdAt: 0, difficulty });
+  // Without its company's keep, a house that gives no orders lasts the 24 years.
+  s = processAction(s, { type: 'DISBAND', unitId: s.units.find(u => u.owner === 'player' && u.kind === 'company')!.id });
+  while (s.status === 'active') s = processAction(s, { type: 'ADVANCE', days: 30 });
+  return s;
+}
+
+/** A fixed run of orders, independent of the scripted player: routes, dealing, a contract, repaying. */
+function scriptedOrders(): GameState {
+  let s = newGame('g', 'Claes', { seed: 'identity-orders', createdAt: 0, difficulty: 'factor', variety: false });
+  const mule = s.units.find(u => u.owner === 'player' && u.kind === 'mule')!.id;
+  const company = s.units.find(u => u.owner === 'player' && u.kind === 'company')!.id;
+  const orders: GameAction[] = [
+    { type: 'SET_ROUTE', unitId: mule, route: { next: 0, stops: [
+      { city: 'bruges', buy: [], sell: [{ good: 'wine' as GoodId, minPrice: 0 }], load: ['cloth' as GoodId], unload: [] },
+      { city: 'cologne', buy: [{ good: 'wine' as GoodId, qty: 10, maxPrice: 16 }], sell: [{ good: 'cloth' as GoodId, minPrice: 0 }], load: [], unload: [] },
+    ] } },
+    { type: 'TAKE_CONTRACT', contractId: 'c0', unitId: company },
+    { type: 'BUY', unitId: null, city: 'bruges', good: 'wool', qty: 10 },
+  ];
+  for (const a of orders) s = processAction(s, a);
+  for (let i = 0; s.status === 'active' && s.day < 365 * 6; i++) {
+    const w = s.warehouses.find(x => x.owner === 'player' && x.city === 'bruges');
+    if (i % 3 === 0 && w && (w.goods.wool ?? 0) < 20) s = processAction(s, { type: 'BUY', unitId: null, city: 'bruges', good: 'wool', qty: 10 });
+    if (i % 3 === 0 && w && (w.goods.alum ?? 0) < 10) s = processAction(s, { type: 'BUY', unitId: null, city: 'bruges', good: 'alum', qty: 5 });
+    if (i % 3 === 0 && w && (w.goods.dyes ?? 0) < 10) s = processAction(s, { type: 'BUY', unitId: null, city: 'bruges', good: 'dyes', qty: 5 });
+    const co = s.units.find(u => u.id === company);
+    if (co && co.task.kind === 'none') s = processAction(s, { type: 'DISBAND', unitId: company });
+    if (i === 40 && s.houses.player.cash > 1500) s = processAction(s, { type: 'BUY_UNIT', city: 'bruges', kind: 'cog' });
+    if (i === 41) {
+      const cog = s.units.find(u => u.owner === 'player' && u.kind === 'cog');
+      if (cog) s = processAction(s, { type: 'SET_ROUTE', unitId: cog.id, route: { next: 0, stops: [
+        { city: 'bruges', buy: [{ good: 'cloth' as GoodId, qty: 30, maxPrice: 0 }], sell: [{ good: 'wine' as GoodId, minPrice: 0 }], load: [], unload: [] },
+        { city: 'london', buy: [{ good: 'wool' as GoodId, qty: 40, maxPrice: 0 }], sell: [{ good: 'cloth' as GoodId, minPrice: 0 }], load: [], unload: [] },
+      ] } });
+    }
+    if (i % 12 === 6 && s.houses.player.debt > 0 && s.houses.player.cash > 300) {
+      s = processAction(s, { type: 'REPAY', amount: Math.floor(Math.min(s.houses.player.debt, s.houses.player.cash - 100)) });
+    }
+    s = processAction(s, { type: 'ADVANCE', days: 10 });
+    invariants(s, `scripted ${s.day}`);
+  }
+  return s;
+}
+
+section('variety off: the faithful game replays exactly as before variety existed', () => {
+  for (const d of ['factor', 'banker'] as const) {
+    const s = advanceOnly(d);
+    invariants(s, `advance-only ${d}`);
+    check(s.endReason === 'time', `advance-only ${d}: runs the 24 years`);
+    const h = canonical(s);
+    check(h === IDENTITY[`advance-only ${d}`], `advance-only ${d}: hash ${h} differs from the recorded faithful game`);
+    const pts = seriesPoints(s);
+    check(pts.length === 289, `advance-only ${d}: 289 monthly points (${pts.length})`);
+    check(pts[pts.length - 1].day === END_DAY, 'the last point is the last day');
+  }
+  const sc = scriptedOrders();
+  const h = canonical(sc);
+  check(h === IDENTITY.scripted, `scripted orders: hash ${h} differs from the recorded faithful game`);
+  check(Object.keys(sc.ledger.lifetime).length >= 2, 'scripted orders: the ledger has routes');
+  check(sc.chronicle.some(c => c.kind === 'arrival'), 'scripted orders: arrivals are chronicled');
+  // The presets state the option, and leaving it out is the faithful game.
+  for (const [name, d] of Object.entries(DIFFICULTY)) check(d.variety === false, `${name} states variety: false`);
+  for (const d of ['apprentice', 'factor', 'banker'] as const) {
+    const s = createInitialState('g', 'Claes', { seed: 'opt', createdAt: 0, difficulty: d });
+    check(s.options.variety === false && s.variety === undefined, `${d}: variety off by default`);
+  }
+  const on = fresh('opt', 'factor', true);
+  check(on.options.variety === true && !!on.variety, 'variety on is set up');
+  check(Object.values(on.variety!.temper).every(t => TEMPERAMENTS.includes(t)), 'every rival has a temperament');
+  check(temperaments(on).length === 4 && temperaments(fresh('opt')).length === 0, 'temperaments view');
+});
+
+const VARIETY_SEEDS = quick ? 1 : 4;
+section(`variety on: whole games won by the scripted player (${VARIETY_SEEDS} seeds)`, () => {
+  const tempers = new Set<string>();
+  for (let i = 1; i <= VARIETY_SEEDS; i++) {
+    const seed = `v${i}`;
+    const t0 = Date.now();
+    const s = playGame(seed, 'factor', 10, true, true);
+    check(s.status === 'ended' && s.endReason === 'time', `${seed}: variety game ended by ${s.endReason}`);
+    check(s.chapter.won, `${seed}: variety game won every chapter (reached ${s.chapter.index + 1})`);
+    for (const t of Object.values(s.variety!.temper)) tempers.add(t);
+    check(s.variety!.fired >= 60, `${seed}: variety events fired (${s.variety!.fired})`);
+    console.log(`     ${seed}: ${s.chapter.won ? `won in ${yearOf(s.chapter.wonDay!)}` : `chapter ${s.chapter.index + 1}`}, ended by ${s.endReason}, worth ${netWorth(s, 'player').toLocaleString('en-GB')}, ${s.variety!.fired} events, ${Object.values(s.variety!.temper).join('/')}, ${Date.now() - t0} ms`);
+  }
+  check(quick || tempers.size >= 3, `temperaments vary across seeds (${[...tempers].join(', ')})`);
+  // Replay: a variety game is as deterministic as a faithful one, and differs from it.
+  const run = (variety: boolean) => {
+    let s = fresh('v-replay', 'factor', variety);
+    const log = { tried: 0, accepted: 0 };
+    while (s.status === 'active' && s.day < 365 * 3) {
+      s = botTurn(s, log);
+      s = processAction(s, { type: 'ADVANCE', days: 10 });
+      if (s.day === 730) s = migrateState(JSON.parse(JSON.stringify(s))) as GameState;
+    }
+    return JSON.stringify(s);
+  };
+  const a = run(true);
+  check(a === run(true), 'a variety game replays byte for byte, through a save round trip');
+  check(a !== run(false), 'variety changes the game');
+  // Every kind of variety event fires and writes its chronicle entry with a kind.
+  let s = fresh('v-events', 'factor', true);
+  // No company: its keep would bankrupt a house that gives no orders.
+  s = processAction(s, { type: 'DISBAND', unitId: s.units.find(u => u.owner === 'player' && u.kind === 'company')!.id });
+  const seen = new Set<string>();
+  while (s.status === 'active' && s.day < 365 * 12) {
+    const before = s.variety!.fired;
+    s = processAction(s, { type: 'ADVANCE', days: 1 });
+    if (s.variety!.fired > before) {
+      const hl = s.ledger.highlights[s.ledger.highlights.length - 1];
+      check(hl.day === s.day && CHRONICLE_KINDS.includes(hl.kind), 'a variety event writes a highlighted entry with a kind');
+      seen.add(hl.kind);
+    }
+  }
+  for (const k of ['plague', 'war', 'debt', 'event', 'trade', 'raid', 'revolt']) check(seen.has(k), `variety: a ${k} event in twelve years (${[...seen].join(', ')})`);
+  invariants(s, 'variety twelve years');
+});
+
+section('ledger and summaries at the end of a game', () => {
+  check(ledgerYearsChecked > 0, 'last year\'s accounts were checked against the books');
+  for (const s of finals) {
+    const tag = `game ${s.rngSeed}`;
+    check(seriesPoints(s).length === 289, `${tag}: a point a month for 24 years (${seriesPoints(s).length})`);
+    const v = ledgerView(s);
+    check(v.routes.lifetime.length >= 3, `${tag}: lifetime routes`);
+    check(v.totals.lifetime.sold > 0 && v.totals.lifetime.bought > 0, `${tag}: lifetime totals`);
+    check(v.balance.worth === netWorth(s, 'player'), `${tag}: balance sheet worth`);
+    check(v.series[v.series.length - 1].worth === netWorth(s, 'player'), `${tag}: last point is the final worth`);
+    // Lifetime sales across routes equal what the house sold, counted by good.
+    const qty = Object.values(s.ledger.lifetime).reduce((n, l) => n + l.qtySold, 0);
+    const soldQty = Object.values(s.houses.player.stats.sold).reduce((n, q) => n + (q ?? 0), 0);
+    check(qty === soldQty, `${tag}: lifetime quantity sold ${qty} equals the house's ${soldQty}`);
+    const r = finalReport(s);
+    check(r.ended && r.reason === 'time' && r.ranking.length === 5, `${tag}: final report`);
+    for (let i = 1; i < r.ranking.length; i++) check(r.ranking[i - 1].worth >= r.ranking[i].worth, `${tag}: ranking sorted`);
+    check(r.ranking.find(x => x.player)!.worth === netWorth(s, 'player') && r.place >= 1 && r.place <= 5, `${tag}: player ranked`);
+    check(r.chapters.every(c => c.done && c.day !== null), `${tag}: every chapter done with its day`);
+    for (let i = 1; i < r.chapters.length; i++) check(r.chapters[i].day! >= r.chapters[i - 1].day!, `${tag}: chapters in order`);
+    check(r.chapters[7].day === s.chapter.wonDay, `${tag}: the last chapter's day is the day the game was won`);
+    check(r.bestRoutes.length === 3 && r.worstRoutes.length === 3 && r.bestRoutes[0].profit >= r.worstRoutes[0].profit, `${tag}: best and worst routes`);
+    check(r.sold.reduce((n, x) => n + x.qty, 0) === soldQty, `${tag}: goods sold`);
+    check(r.highlights.length > 20 && r.highlights.length <= HIGHLIGHTS_CAP, `${tag}: highlights (${r.highlights.length})`);
+    for (let i = 1; i < r.highlights.length; i++) check(r.highlights[i].day >= r.highlights[i - 1].day, `${tag}: highlights oldest first`);
+    check(r.peak !== null && r.peak.worth >= netWorth(s, 'player') - 1, `${tag}: peak worth`);
+    // Since a year ago, from the monthly point.
+    const from = s.day - 365;
+    const y = summarySince(s, from);
+    check(y.exact && y.days === 365, `${tag}: a year's summary is exact on a month's first day`);
+    const p = seriesPoints(s).find(x => x.day === from)!;
+    check(y.worth.change === netWorth(s, 'player') - p.worth && y.cash.from === p.cash, `${tag}: summary figures`);
+    check(y.entries.every(c => c.day > from) && y.entries.length <= 30, `${tag}: summary entries since the day`);
+    check(Object.values(y.counts).reduce((n, x) => n + (x ?? 0), 0) >= y.entries.length, `${tag}: summary counts`);
+    const now = summarySince(s, s.day);
+    check(now.days === 0 && now.cash.change === 0 && now.entries.length === 0, `${tag}: nothing since now`);
+    check(summarySince(s, 0).chaptersDone.length === 8, `${tag}: all chapters done since the start`);
+  }
+  const a = fresh('since');
+  let b = a;
+  for (let i = 0; i < 10; i++) b = processAction(b, { type: 'ADVANCE', days: 17 });
+  const e = summarySince(b, a.day, a);
+  check(e.exact && e.cash.from === Math.round(a.houses.player.cash) && e.days === 170, 'summary from a given earlier state');
+});
+
+// ---------------------------------------------------------------------------------------------
+
+section('alerts: each kind fires, ids are stable, the list is sorted', () => {
+  const kinds = (s: GameState) => new Set(alerts(s).map(a => a.kind));
+  const fires = (k: AlertKind, s: GameState) => {
+    const list = alertChecks(s, `alert ${k}`);
+    check(list.some(a => a.kind === k), `alert ${k} fires (got ${[...kinds(s)].join(', ')})`);
+    return list;
+  };
+  // A new game: an idle company and (until it has a route) an idle train.
+  const s0 = fresh('alerts');
+  fires('idle-unit', s0);
+  fires('idle-company', s0);
+  const s1 = processAction(s0, { type: 'ADVANCE', days: 1 });
+  const mule = s0.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  check(alerts(s0).some(a => a.id === `idle-unit:${mule.id}`) && alerts(s1).some(a => a.id === `idle-unit:${mule.id}`), 'idle alert id stable across days');
+  check(JSON.stringify(alerts(s0)) === JSON.stringify(alerts(s0)), 'alerts are a pure function of the state');
+
+  let s = fresh('alerts');
+  s.houses.player.debt = 1e6;
+  s.houses.player.cash = 50;
+  s.houses.player.overLimitDays = 28;
+  const over = fires('credit-over', s);
+  check(over[0].level === 'urgent' && /63 days/.test(over.find(a => a.kind === 'credit-over')!.text), 'credit over: urgent, with the days left');
+  fires('cash-low', s);
+
+  s = fresh('alerts');
+  s.houses.player.cash = 4000;
+  s.houses.player.debt = creditLimit(s) * 0.9;
+  fires('credit-near', s);
+
+  s = fresh('alerts');
+  s.loans.push({ id: 'l1', power: 'burgundy', city: 'bruges', amount: 1000, rate: 0.08, due: s.day + 10 });
+  fires('loan-due', s);
+
+  // Condotte: one in Ghent, a day's march: due soon; halted: late; on station and bled: weak.
+  s = fresh('alerts');
+  const company = s.units.find(u => u.owner === 'player' && u.kind === 'company')!;
+  s.contracts.push({
+    id: 'cx', warId: null, employer: 'burgundy', enemy: null, city: 'ghent', kind: 'campaign', title: 'Test', minStrength: 10, pay: 5,
+    bonus: 100, needed: 10, progress: 0, expires: s.day + 30, arriveBy: s.day + 60, holder: null, unitId: null, status: 'open',
+  });
+  const c = processAction(s, { type: 'TAKE_CONTRACT', contractId: 'cx', unitId: company.id });
+  check(c !== s, 'took the test contract');
+  c.contracts.find(x => x.id === 'cx')!.arriveBy = c.day + 5;
+  fires('contract-due', c);
+  const late1 = structuredClone(c);
+  late1.contracts.find(x => x.id === 'cx')!.arriveBy = late1.day;
+  fires('contract-late', late1);
+  const halted = structuredClone(c);
+  Object.assign(halted.units.find(u => u.id === company.id)!, { at: 'bruges', from: null, to: null, path: [], progress: 0, legDays: 0 });
+  check(alerts(halted).find(a => a.kind === 'contract-late')?.text.includes('not marching'), 'a company standing still is not marching');
+  const onStation = structuredClone(c);
+  const cu = onStation.units.find(u => u.id === company.id)!;
+  Object.assign(cu, { at: 'ghent', from: null, to: null, path: [], progress: 0, legDays: 0 });
+  cu.startStrength = strength(cu) * 3;
+  fires('contract-weak', onStation);
+
+  s = fresh('alerts');
+  s.cities.bruges.plagueUntil = s.day + 20;
+  fires('plague-unit', s);
+
+  s = fresh('alerts');
+  s.warehouses.find(w => w.owner === 'player' && w.city === 'bruges')!.goods.wool = 140;
+  fires('warehouse-full', s);
+
+  s = fresh('alerts');
+  s.buildings.find(b => b.owner === 'player')!.disabledUntil = s.day + 30;
+  fires('sabotaged', s);
+
+  s = fresh('alerts');
+  s.chapter.pendingCard = 0;
+  fires('chapter-card', s);
+
+  s = fresh('alerts');
+  s.day = 200;
+  s.chronicle.unshift({ day: 195, text: 'Fire in your workshop at Bruges.', tone: 'bad', kind: 'rival', city: 'bruges' });
+  const sch = fires('scheme', s).find(x => x.kind === 'scheme')!;
+  const later = structuredClone(s);
+  later.day = 205;
+  check(alerts(later).some(a => a.id === sch.id), 'scheme alert id stable while it is news');
+  later.day = 215;
+  check(!alerts(later).some(a => a.kind === 'scheme'), 'scheme alert goes once it is old');
+
+  s = fresh('alerts');
+  s.houses.stpol.watchedUntil = s.day + 60;
+  s.houses.stpol.nextScheme = s.day + 5;
+  fires('scheme-coming', s);
+
+  s = fresh('alerts');
+  s.wars.push({ id: 'wx', name: 'A test war', sideA: 'burgundy', sideB: 'france', theatre: ['ghent'], start: s.day, end: s.day + 100, strength: 100, history: false });
+  fires('war-near', s);
+
+  // Variety: a closed road and a guild ban across a route.
+  s = fresh('alerts-v', 'factor', true);
+  const m = s.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  s = processAction(s, { type: 'SET_ROUTE', unitId: m.id, route: { next: 0, stops: [
+    { city: 'bruges', buy: [], sell: [{ good: 'wine' as GoodId, minPrice: 0 }], load: ['cloth' as GoodId], unload: [] },
+    { city: 'cologne', buy: [], sell: [{ good: 'cloth' as GoodId, minPrice: 0 }], load: [], unload: [] },
+  ] } });
+  const p = pathFor(null, 'player', 'mule', 'bruges', 'cologne')!;
+  const v1 = structuredClone(s);
+  v1.variety!.closed[routeKey('bruges', p.path[0])] = v1.day + 30;
+  check(closedRoads(v1).length === 1, 'closed roads view');
+  fires('road-closed', v1);
+  const v2 = structuredClone(s);
+  v2.variety!.bans.push({ city: 'cologne', good: 'cloth', until: v2.day + 30 });
+  fires('guild-ban', v2);
+
+  const all: AlertKind[] = [
+    'credit-over', 'credit-near', 'cash-low', 'loan-due', 'contract-late', 'contract-due', 'contract-weak', 'idle-unit', 'idle-company',
+    'plague-unit', 'warehouse-full', 'sabotaged', 'chapter-card', 'scheme', 'scheme-coming', 'war-near', 'road-closed', 'guild-ban',
+  ];
+  for (const k of all) check(alertKindsSeen.has(k), `alert kind ${k} seen`);
+  // Cheap enough for every render: a late, busy game.
+  const late = midGame ?? fresh();
+  const t0 = performance.now();
+  for (let i = 0; i < 200; i++) alerts(late);
+  const ms = (performance.now() - t0) / 200;
+  check(ms < 5, `alerts take ${ms.toFixed(2)} ms on a late game`);
+  console.log(`     alerts on a late game: ${ms.toFixed(3)} ms each`);
+});
+
+// ---------------------------------------------------------------------------------------------
+
+section('variety refusals return the same object', () => {
+  const s = fresh('v-refuse', 'factor', true);
+  const mule = s.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  const banned = structuredClone(s);
+  banned.units.find(u => u.id === mule.id)!.cargo = { cloth: 5 };
+  banned.variety!.bans.push({ city: 'bruges', good: 'cloth', until: s.day + 30 });
+  const sell: GameAction = { type: 'SELL', unitId: mule.id, city: 'bruges', good: 'cloth', qty: 5 };
+  check(/guild/.test(refusal(banned, sell) ?? ''), 'a guild ban refuses the sale with a reason');
+  check(processAction(banned, sell) === banned, 'a banned sale returns the same object');
+  const closed = structuredClone(s);
+  for (const e of edgesFrom('cologne')) closed.variety!.closed[routeKey('cologne', e.to)] = s.day + 30;
+  const move: GameAction = { type: 'MOVE', unitId: mule.id, to: 'cologne' };
+  check(!pathFor(closed, 'player', 'mule', 'bruges', 'cologne'), 'every road to Cologne closed');
+  check(refusal(closed, move), 'a closed road refuses the march');
+  check(processAction(closed, move) === closed, 'a refused march returns the same object');
+  check(processAction(s, move) !== s, 'the march is legal with the roads open');
+});
+
+// ---------------------------------------------------------------------------------------------
+
+section('migration: a save from before the ledger and variety', () => {
+  let s = fresh('migrate');
+  const log = { tried: 0, accepted: 0 };
+  while (s.status === 'active' && s.day < 365 * 3) {
+    s = botTurn(s, log);
+    if (s.chapter.pendingCard !== null) s = processAction(s, { type: 'READ_CHAPTER' });
+    s = processAction(s, { type: 'ADVANCE', days: 10 });
+  }
+  const old = JSON.parse(JSON.stringify(s));
+  delete old.options;
+  delete old.ledger;
+  delete old.variety;
+  // An old save had no arrival entries and no kinds.
+  old.chronicle = old.chronicle.filter((c: { kind: string }) => c.kind !== 'arrival');
+  for (const c of old.chronicle) delete c.kind;
+  check(!isCurrentShape(old), 'an old save is not the current shape');
+  const m = migrateState(old) as GameState;
+  check(isCurrentShape(m), 'a migrated old save is');
+  check(m.options.variety === false && m.variety === undefined, 'old saves become variety off');
+  check(seriesPoints(m).length === 1 && Object.keys(m.ledger.lifetime).length === 0, 'old saves start an empty ledger');
+  check(m.chronicle.every(c => c.kind === 'event'), 'old chronicle entries get a kind');
+  check(old.options === undefined && old.ledger === undefined, 'migration does not touch the object it was given');
+  check(Array.isArray(alerts(m)) && ledgerView(m).series.length === 1 && finalReport(m).ranking.length === 5, 'the new views read a migrated save');
+  check(summarySince(m, 0).worth.to === netWorth(m, 'player'), 'summary of a migrated save');
+  // Carrying on from the migrated save plays exactly the same game as the original.
+  let a = s;
+  let b = m;
+  for (let i = 0; i < 73; i++) {
+    a = botTurn(a, log);
+    b = botTurn(b, log);
+    if (a.chapter.pendingCard !== null) a = processAction(a, { type: 'READ_CHAPTER' });
+    if (b.chapter.pendingCard !== null) b = processAction(b, { type: 'READ_CHAPTER' });
+    a = processAction(a, { type: 'ADVANCE', days: 10 });
+    b = processAction(b, { type: 'ADVANCE', days: 10 });
+    invariants(b, `migrated ${b.day}`);
+  }
+  // Everything but the chronicle is identical; the chronicle too, entry for entry, except that the
+  // original's arrival entries took places under the cap, so its oldest entries went sooner.
+  const strip = (x: GameState) => {
+    const o = JSON.parse(JSON.stringify(x));
+    delete o.options;
+    delete o.ledger;
+    const chron = o.chronicle.filter((e: { kind: string }) => e.kind !== 'arrival').map((e: { kind?: string }) => { delete e.kind; return JSON.stringify(e); });
+    delete o.chronicle;
+    return { rest: JSON.stringify(o), chron };
+  };
+  const sa = strip(a);
+  const sb = strip(b);
+  check(sa.rest === sb.rest, 'a migrated save carries on exactly as the original');
+  check(sa.chron.every((e: string, i: number) => e === sb.chron[i]), 'and writes the same chronicle');
+  check(seriesPoints(b).length > 20, 'the migrated save keeps its monthly points');
+  // Junk does not crash migration, and is still refused.
+  for (const junk of [null, 5, 'x', {}, { version: 1 }, { version: 2, day: 3 }, []]) {
+    let ok = true;
+    try { migrateState(junk); } catch { ok = false; }
+    check(ok, `migrateState survives ${JSON.stringify(junk)}`);
+    check(!isCurrentShape(migrateState(junk)), `junk ${JSON.stringify(junk)} is refused`);
   }
 });
 

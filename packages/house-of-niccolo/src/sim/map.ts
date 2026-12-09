@@ -76,6 +76,7 @@ export function findPath(
 ): PathResult | null {
   if (from === to) return { path: [], days: 0 };
   const open = state ? openRegions(state, owner) : null;
+  const closed = state?.variety?.closed;
   const dist: Record<string, number> = { [from]: 0 };
   const prev: Record<string, CityId> = {};
   const done = new Set<CityId>();
@@ -92,6 +93,8 @@ export function findPath(
       if (done.has(e.to)) continue;
       // A closed city may be sailed or marched through, but not made a destination.
       if (open && e.to === to && !open.has(CITY[e.to].region)) continue;
+      // A road closed by war (variety only) is not taken.
+      if (closed && e.kind === 'land' && (closed[routeKey(cur, e.to)] ?? 0) > state!.day) continue;
       const leg = legDays(kind, e, allowPassage);
       if (!leg) continue;
       const nd = dist[cur] + leg.days;

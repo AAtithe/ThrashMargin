@@ -161,11 +161,82 @@ export interface Loan {
   due: number;
 }
 
+/**
+ * What a chronicle entry is about, so the news feed can be filtered and given sounds. Set at every
+ * place the simulation writes one; saves from before kinds existed are migrated to 'event'.
+ */
+export type ChronicleKind =
+  | 'arrival' | 'trade' | 'rival' | 'debt' | 'war' | 'revolt' | 'plague' | 'contract' | 'chapter'
+  | 'event' | 'building' | 'history' | 'raid' | 'agent' | 'fleet';
+
 export interface Chronicle {
   day: number;
   text: string;
   tone: 'info' | 'good' | 'bad' | 'warn' | 'story';
+  kind: ChronicleKind;
   city?: CityId;
+}
+
+/** Setup options chosen when the game is created. */
+export interface GameOptions {
+  /** More random events and rival temperaments (variety.ts). Off is the faithful game. */
+  variety: boolean;
+}
+
+export type AiHouseId = Exclude<HouseId, 'player'>;
+export type Temperament = 'merchant' | 'banker' | 'condottiere' | 'schemer';
+
+/** Variety's own state: present only when `options.variety` is on, so a faithful save is unchanged. */
+export interface VarietyState {
+  /** Day the next variety event may fire. */
+  nextEvent: number;
+  temper: Record<AiHouseId, Temperament>;
+  /** Roads closed by war, by routeKey, until a day. Pathfinding avoids them. */
+  closed: Record<string, number>;
+  /** Guild bans: nobody may sell `good` in `city` until a day. */
+  bans: { city: CityId; good: GoodId; until: number }[];
+  /** Events fired so far, for the final report. */
+  fired: number;
+}
+
+/** One line of the player's trading accounts: a route (a unit or a warehouse) or a city. */
+export interface LedgerLine {
+  /** Ducats paid for goods bought, and received for goods sold. */
+  bought: number;
+  sold: number;
+  qtyBought: number;
+  qtySold: number;
+  /** Routes only: upkeep, guards and passage of the unit while it traded. */
+  running: number;
+  /** Routes only: whole loops of a trade route completed. */
+  trips: number;
+}
+
+export interface LedgerYear {
+  /** By route key: a unit's id, or `wh:<city>` for dealing from a warehouse. */
+  routes: Record<string, LedgerLine>;
+  cities: Record<CityId, LedgerLine>;
+}
+
+export interface Ledger {
+  /** The day the ledger began: 0, or the day an older save was first loaded. */
+  since: number;
+  year: number;
+  current: LedgerYear;
+  /** The whole of last year, or null in the first year (or after a year with no trade). */
+  last: LedgerYear | null;
+  /** Every route the house has run, lifetime, with the name it last had. */
+  lifetime: Record<string, LedgerLine & { name: string; kind: UnitKind | 'warehouse' }>;
+  /**
+   * Monthly points (first of each month) as text: points split by ';', whole numbers by ',', columns
+   * as SERIES_COLUMNS in ledger.ts. A string because the reducer clones the state on every order,
+   * and one string clones for nothing where 3,700 numbers do not. Capped. Read it with seriesPoints().
+   */
+  series: string;
+  /** Day each chapter was completed, by chapter index (null while not yet). */
+  chapters: (number | null)[];
+  /** The biggest events, oldest first, capped: the final report's chronicle. */
+  highlights: Chronicle[];
 }
 
 export interface HouseState {
@@ -234,6 +305,7 @@ export interface GameState {
   status: 'active' | 'ended';
   endReason: 'time' | 'bankrupt' | null;
   difficulty: Difficulty;
+  options: GameOptions;
   cities: Record<CityId, CityState>;
   /** Extra danger on a route (key from routeKey) from events, and until when. */
   routeDanger: Record<string, { add: number; until: number }>;
@@ -255,6 +327,10 @@ export interface GameState {
   /** Day a random event may next fire. */
   nextEvent: number;
   nextContracts: number;
+  /** The player's trading accounts, balance-sheet series and highlights (ledger.ts). */
+  ledger: Ledger;
+  /** Only with options.variety. */
+  variety?: VarietyState;
 }
 
 export type Difficulty = 'apprentice' | 'factor' | 'banker';

@@ -108,9 +108,9 @@ export function takeContract(s: GameState, c: Contract, u: Unit): void {
   u.startStrength = strength(u);
   u.route = null;
   if (u.owner === 'player') {
-    log(s, `${u.name} signs the condotta: ${c.title}. On station by ${c.arriveBy - s.day} days from now.`, 'info', c.city);
+    log(s, 'contract', `${u.name} signs the condotta: ${c.title}. On station by ${c.arriveBy - s.day} days from now.`, 'info', c.city);
   } else if (roll(s) < 0.5) {
-    log(s, `${houseName(s, u.owner)} has a company under contract to ${POWER_NAMES[c.employer] ?? c.employer} at ${cityName(c.city)}.`, 'info', c.city);
+    log(s, 'contract', `${houseName(s, u.owner)} has a company under contract to ${POWER_NAMES[c.employer] ?? c.employer} at ${cityName(c.city)}.`, 'info', c.city);
   }
 }
 
@@ -124,7 +124,7 @@ function finish(s: GameState, c: Contract, u: Unit): void {
   if (u.owner === 'player') {
     adjustFavour(s, c.employer, c.kind === 'campaign' ? 12 : 6);
     if (c.enemy) adjustFavour(s, c.enemy, -8);
-    log(s, `${u.name} has fulfilled the condotta at ${cityName(c.city)}. ${POWER_NAMES[c.employer] ?? c.employer} pays the bonus: ${c.bonus} ducats.`, 'good', c.city);
+    log(s, 'contract', `${u.name} has fulfilled the condotta at ${cityName(c.city)}. ${POWER_NAMES[c.employer] ?? c.employer} pays the bonus: ${c.bonus} ducats.`, 'good', c.city);
   }
 }
 
@@ -137,7 +137,7 @@ export function failContract(s: GameState, c: Contract, u: Unit | undefined, why
     adjustStanding(s, u.owner, -4);
     if (u.owner === 'player') {
       adjustFavour(s, c.employer, -10);
-      log(s, `The condotta at ${cityName(c.city)} is broken: ${why}`, 'bad', c.city);
+      log(s, 'contract', `The condotta at ${cityName(c.city)} is broken: ${why}`, 'bad', c.city);
     }
   }
 }
@@ -195,7 +195,7 @@ export function serveContracts(s: GameState): void {
       adjustStanding(s, u.owner, 2);
       if (u.owner === 'player') {
         adjustFavour(s, c.employer, 6);
-        log(s, `Peace at ${cityName(c.city)}. ${u.name} is paid off with ${part} ducats of the bonus.`, 'good', c.city);
+        log(s, 'contract', `Peace at ${cityName(c.city)}. ${u.name} is paid off with ${part} ducats of the bonus.`, 'good', c.city);
       }
       continue;
     }
@@ -245,13 +245,13 @@ function battle(s: GameState, a: Unit, b: Unit, ca: Contract, cb: Contract): voi
   cw.progress = Math.min(cw.needed, cw.progress + 2);
   w.veterancy = Math.min(1, w.veterancy + 0.03);
   if (w.owner === 'player' || l.owner === 'player') {
-    log(s, `Battle at ${cityName(cw.city)}: ${w.name} (${houseName(s, w.owner)}) beats ${l.name} (${houseName(s, l.owner)}).`, w.owner === 'player' ? 'good' : 'bad', cw.city);
+    log(s, 'contract', `Battle at ${cityName(cw.city)}: ${w.name} (${houseName(s, w.owner)}) beats ${l.name} (${houseName(s, l.owner)}).`, w.owner === 'player' ? 'good' : 'bad', cw.city);
   }
   if (strength(l) < l.startStrength / 3) {
     s.houses[w.owner].stats.battlesWon += 1;
     failContract(s, cl, l, `${l.name} was routed by ${w.name}.`);
     if (l.owner !== 'player' && w.owner !== 'player') return;
-    if (l.owner !== 'player') log(s, `${l.name} of ${houseName(s, l.owner)} breaks and runs.`, 'good', cw.city);
+    if (l.owner !== 'player') log(s, 'contract', `${l.name} of ${houseName(s, l.owner)} breaks and runs.`, 'good', cw.city);
   }
 }
 

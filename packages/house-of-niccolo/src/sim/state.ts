@@ -4,6 +4,9 @@ import { seedFromString } from './rng';
 import type { CityState, Difficulty, GameState, HouseId, HouseState, GoodId } from './types';
 import { makeUnit } from './world';
 import { planRoute } from './ai';
+import { emptyLedger, snapshot } from './ledger';
+import { initVariety } from './variety';
+import type { Chronicle } from './types';
 
 function stats(): HouseState['stats'] {
   return {
@@ -23,6 +26,8 @@ export interface NewGameOptions {
   seed?: string;
   createdAt: number;
   difficulty?: Difficulty;
+  /** Variety (variety.ts). Left out, the difficulty preset's own value, which is off in every one. */
+  variety?: boolean;
 }
 
 export function createInitialState(id: string, name: string, opts: NewGameOptions): GameState {
@@ -61,6 +66,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     status: 'active',
     endReason: null,
     difficulty,
+    options: { variety: opts.variety ?? d.variety },
     cities,
     routeDanger: {},
     houses,
@@ -77,6 +83,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     nextId: 0,
     nextEvent: 25,
     nextContracts: 0,
+    ledger: emptyLedger(0),
   };
 
   // The Charetty house in 1460: an agency over the dyeworks yard in Bruges, one mule train, and
@@ -106,20 +113,52 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     planRoute(s, u2);
   }
 
-  s.chronicle.push({
-    day: 0,
-    tone: 'story',
-    text: `${CHAPTERS[0].title}. ${CHAPTERS[0].intro}`,
-  });
+  const intro: Chronicle = { day: 0, tone: 'story', text: `${CHAPTERS[0].title}. ${CHAPTERS[0].intro}`, kind: 'chapter' };
+  s.chronicle.push(intro);
+  s.ledger.highlights.push({ ...intro });
+  // Variety draws its temperaments last, so a faithful game's dice are untouched.
+  if (s.options.variety) initVariety(s);
+  snapshot(s);
   return s;
+}
+
+/**
+ * A new game with every setup option stated: the create call the lobby makes. `variety: false` is the
+ * faithful game.
+ */
+export function newGame(id: string, name: string, opts: NewGameOptions & { variety: boolean }): GameState {
+  return createInitialState(id, name, opts);
 }
 
 export function isCurrentShape(s: unknown): s is GameState {
   const g = s as GameState | null;
-  return !!g && typeof g === 'object' && g.version === 1 && typeof g.day === 'number' && !!g.cities && Array.isArray(g.units);
+  return !!g && typeof g === 'object' && g.version === 1 && typeof g.day === 'number' && !!g.cities && Array.isArray(g.units)
+    && !!g.options && typeof g.options.variety === 'boolean'
+    && !!g.ledger && typeof g.ledger.series === 'string' && !!g.ledger.current && Array.isArray(g.chronicle);
 }
 
-/** One version so far: the hook for later shapes. */
+/**
+ * Upgrades older saves in place of the shape the reducer expects. Saves from before the ledger and
+ * variety (no `options`, no `ledger`, chronicle entries without a `kind`) become faithful games
+ * (variety off) with empty ledgers; their trading accounts start from the day they are loaded.
+ * Anything that is not a version 1 game is returned as it came, for isCurrentShape to refuse.
+ */
 export function migrateState(s: unknown): unknown {
-  return s;
+  const g = s as Partial<GameState> | null;
+  if (!g || typeof g !== 'object' || g.version !== 1 || typeof g.day !== 'number') return s;
+  const out = { ...g } as GameState;
+  if (!out.options || typeof out.options.variety !== 'boolean') out.options = { variety: false };
+  if (!out.options.variety) delete out.variety;
+  if (Array.isArray(out.chronicle) && out.chronicle.some(c => !c.kind)) {
+    out.chronicle = out.chronicle.map(c => (c.kind ? c : { ...c, kind: 'event' }));
+  }
+  if (!out.ledger || typeof out.ledger !== 'object' || typeof out.ledger.series !== 'string') {
+    out.ledger = emptyLedger(out.day);
+    if (out.houses && out.chapter && Array.isArray(out.units) && Array.isArray(out.buildings) && Array.isArray(out.warehouses) && Array.isArray(out.loans)) {
+      // The days earlier chapters were won are not known; the last one's is, if the game is won.
+      if (out.chapter.won && typeof out.chapter.wonDay === 'number') out.ledger.chapters[out.ledger.chapters.length - 1] = out.chapter.wonDay;
+      snapshot(out);
+    }
+  }
+  return out;
 }
