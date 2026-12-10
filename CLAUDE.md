@@ -179,7 +179,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Run it after touching anything under `src/planet/`; balance changes need `ladder:planet` at its default seed
   counts (Short 150, Long 50, Very long 50 per difficulty; about 2 minutes), and `-- --prefix holdout` as well.
 - **The House of Niccolò's harness: `npm run drive:house`** (`packages/house-of-niccolo/scripts/drive.ts`;
-  about 8.8 million assertions in about 4 minutes). Four whole games to 1484 played by the scripted
+  about 14 million assertions in about 6 minutes; Classic, Story and Free play). Four whole games to 1484 played by the scripted
   player (`scripts/bot.ts`), each required to win all eight chapters without bankruptcy, with invariants
   every ten days; Apprentice and Banker games; byte-identical replay and a mid-game JSON round trip;
   34 refusals returning the same object; a purity scan. `npm run check` runs it with `--quick` (two
