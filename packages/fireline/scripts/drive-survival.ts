@@ -22,6 +22,7 @@ import {
   waveGap,
 } from '../src/sim/survival';
 import type { GameState } from '../src/sim/types';
+import { DAILY_DIFFICULTY, dailyDay, dailyName, dailySeed, dailySetup, isDailyBattle, isDay } from '../src/sim/daily';
 
 type Ok = (cond: unknown, what: string) => void;
 
@@ -121,7 +122,41 @@ function purity(ok: Ok): void {
   ok(fresh('surv-rng').rngSeed === fresh('surv-rng', { ...SURV, survival: false }).rngSeed, "the battle's own seed is the same with survival on");
 }
 
+/** The daily challenge (src/sim/daily.ts): the day decides everything, and isDailyBattle is strict. */
+function daily(ok: Ok): void {
+  ok(dailyDay(Date.UTC(2026, 11, 10, 23, 59)) === '2026-12-10' && dailyDay(Date.UTC(2026, 11, 11, 0, 0)) === '2026-12-11', 'the day is UTC');
+  ok(isDay('2026-12-10') && !isDay('2026-02-30') && !isDay('2026-12-1') && !isDay(20261210) && !isDay("2026-12-10'; DROP"), 'only real days are days');
+  const maps = new Set<string>();
+  for (let d = 1; d <= 60; d++) {
+    const day = dailyDay(Date.UTC(2026, 0, d));
+    const a = dailySetup(day);
+    ok(JSON.stringify(a) === JSON.stringify(dailySetup(day)), `${day}: the same setup twice`);
+    ok(a.survival === true && a.sides === 2 && a.map !== 'random' && a.map !== 'coast', `${day}: survival, two sides, a fixed land map (${a.map})`);
+    maps.add(a.map);
+  }
+  ok(maps.size >= 4, `the map varies by day (${maps.size} kinds over 60 days)`);
+  const day = '2026-12-10';
+  const make = (patch: Partial<GameState> = {}, seed = dailySeed(day), setup = dailySetup(day), diff: 'normal' | 'hard' = DAILY_DIFFICULTY as 'normal') => {
+    const s = createInitialState('d1', dailyName(day), { seed, difficulty: diff, createdAt: 0, setup, record: true });
+    s.daily = day;
+    return Object.assign(s, patch);
+  };
+  ok(isDailyBattle(make(), day), 'the server-made battle is the day\'s');
+  ok(!isDailyBattle(make(), '2026-12-11'), 'not another day\'s');
+  ok(!isDailyBattle(make({}, 'daily-2026-12-09'), day), 'not with another seed');
+  ok(!isDailyBattle(make({}, dailySeed(day), { ...dailySetup(day), credits: 20000 }), day), 'not with more credits');
+  ok(!isDailyBattle(make({}, dailySeed(day), dailySetup(day), 'hard'), day), 'not on another difficulty');
+  ok(!isDailyBattle(make({ replay: undefined }), day), 'not without its replay');
+  ok(!isDailyBattle(make({ autopilot: true }), day), 'not played by the autopilot');
+  const two = make();
+  const other = createInitialState('d2', dailyName(day), { seed: dailySeed(day), difficulty: DAILY_DIFFICULTY, createdAt: 99, setup: dailySetup(day) });
+  const { replay: _a, id: _i, createdAt: _c, ...x } = two as GameState & { createdAt?: number };
+  const { replay: _b, id: _j, createdAt: _d, ...y } = { ...other, daily: day } as GameState & { createdAt?: number };
+  ok(JSON.stringify(x.units) === JSON.stringify(y.units) && JSON.stringify(x.tiles) === JSON.stringify(y.tiles), 'two players start the same battle');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
+  ['Survival: the daily challenge', daily],
   ['Survival: the setup', setup],
   ['Survival: the waves', waves],
   ['Survival: whole runs', ok => runs(ok, ['sv-1', 'sv-2'])],

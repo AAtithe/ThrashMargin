@@ -130,11 +130,25 @@ CREATE TABLE IF NOT EXISTS portal_settings (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Fireline's daily challenge (packages/fireline/src/sim/daily.ts): each account's best survival score
+-- per UTC day. Written by the server from the saved battle when a finished daily attempt is saved.
+CREATE TABLE IF NOT EXISTS fireline_daily (
+  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day         DATE NOT NULL,
+  score       INTEGER NOT NULL,
+  held        INTEGER NOT NULL,
+  ticks       INTEGER NOT NULL,
+  game_id     UUID NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, day)
+);
+
 -- player_stats and game_actions, from the original single-game server, were never read by this API
 -- and are no longer created. The API drops them from an existing database while they are empty.
 
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at);
+CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC);
 CREATE INDEX IF NOT EXISTS idx_login_failures_key_at ON login_failures (username_key, at);
 CREATE INDEX IF NOT EXISTS idx_login_failures_address_at ON login_failures (address, at);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_at ON admin_audit (at DESC);
@@ -171,13 +185,14 @@ ALTER TABLE login_failures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_audit    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rate_events    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE portal_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fireline_daily ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings FROM %I', r);
+      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, fireline_daily FROM %I', r);
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
     END IF;
   END LOOP;

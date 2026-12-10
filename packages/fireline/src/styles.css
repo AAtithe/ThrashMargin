@@ -10037,3 +10037,27 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
   box-shadow: 0 2px 8px var(--d-drop-soft);
   font-variant-numeric: tabular-nums;
 }
+
+/* The daily challenge (2026-12-10; src/components/DailyChallenge.tsx). */
+.fl-daily {
+  display: grid;
+  gap: 12px;
+}
+.fl-daily-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.fl-daily-table caption {
+  text-align: left;
+  padding-bottom: 6px;
+}
+.fl-daily-table th,
+.fl-daily-table td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--d-well-rule);
+}
+.fl-daily-table tr[data-you='1'] td {
+  font-weight: 600;
+}

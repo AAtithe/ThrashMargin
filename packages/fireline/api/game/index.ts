@@ -11,6 +11,9 @@ import { DEFAULT_SETUP, MAP_TYPES } from '../../src/sim/rules';
 import { campaignSaveStatus, campaignSaveTurn, isCampaignSave, migrateCampaignSave, newCampaignSave } from '../../src/campaign/save';
 import { isPlanetSave, migratePlanetSave, newPlanetSave, PLANET_SAVE_MAX_BYTES, planetSaveStatus, planetSaveTurn, readPreset } from '../../src/planet/save';
 import { LENGTH_PRESETS } from '../../src/planet/rules';
+import { DAILY_DIFFICULTY, dailyDay, dailyName, dailySeed, dailySetup, isDailyBattle, isDay } from '../../src/sim/daily';
+import { survivalScore } from '../../src/sim/survival';
+import type { GameState } from '../../src/sim/types';
 
 /**
  * Fireline's saves, in the shared `games` table, discriminated by `game = 'fireline'` so no other
@@ -62,6 +65,31 @@ function rowFields(state: object): { status: string; turn: number } {
   return { status: statusOf(state), turn: minutes(state) };
 }
 
+/**
+ * A finished daily attempt (isDailyBattle, ended with the base fallen) goes on the day's table: the
+ * account's best only. The score is worked out here from the saved state, never read from the request.
+ * Never fails the save it follows: a table that cannot be written is logged and left.
+ */
+async function recordDaily(db: ReturnType<typeof getDb>, userId: string, gameId: string, s: GameState): Promise<void> {
+  try {
+    if (!s || typeof s !== 'object' || typeof s.daily !== 'string' || s.winner === null || s.winner === undefined) return;
+    if (!isDailyBattle(s, s.daily) || !s.survival || s.survival.endedAt === undefined) return;
+    const score = survivalScore(s);
+    const held = Math.max(0, Math.floor(s.survival.held));
+    const ticks = Math.max(0, Math.floor(s.survival.endedAt));
+    if (!Number.isFinite(score) || score < 0 || score > 10_000_000) return;
+    await db.query(
+      `INSERT INTO fireline_daily (user_id, day, score, held, ticks, game_id) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id, day) DO UPDATE SET score = EXCLUDED.score, held = EXCLUDED.held, ticks = EXCLUDED.ticks,
+         game_id = EXCLUDED.game_id, updated_at = NOW()
+       WHERE EXCLUDED.score > fireline_daily.score`,
+      [userId, s.daily, score, held, ticks, gameId],
+    );
+  } catch (err) {
+    console.error('fireline daily record error', err);
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (handleCors(req, res)) return;
 
@@ -74,6 +102,56 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (id !== undefined && !isGameId(id)) return res.status(404).json({ message: 'Game not found' });
 
   if (id === undefined) {
+    // The daily challenge (src/sim/daily.ts): today's results, or another day's (?daily=YYYY-MM-DD).
+    const dailyQ = queryParam(req, 'daily');
+    if (req.method === 'GET' && dailyQ !== undefined) {
+      const day = dailyQ === '' || dailyQ === 'today' ? dailyDay(Date.now()) : dailyQ;
+      if (!isDay(day)) return res.status(400).json({ message: 'Not a day' });
+      try {
+        const { rows } = await db.query(
+          `SELECT d.user_id, u.username, d.score, d.held, d.ticks FROM fireline_daily d JOIN users u ON u.id = d.user_id
+           WHERE d.day = $1 ORDER BY d.score DESC, d.updated_at ASC LIMIT 20`,
+          [day],
+        );
+        const { rows: mine } = await db.query('SELECT score, held, ticks FROM fireline_daily WHERE day = $1 AND user_id = $2', [day, user.userId]);
+        const { rows: count } = await db.query('SELECT COUNT(*)::int AS n FROM fireline_daily WHERE day = $1', [day]);
+        return res.json({
+          day,
+          map: dailySetup(day).map,
+          entries: count[0].n,
+          top: rows.map(r => ({ username: r.username, score: r.score, held: r.held, ticks: r.ticks, you: r.user_id === user.userId })),
+          mine: mine[0] ? { score: mine[0].score, held: mine[0].held, ticks: mine[0].ticks } : null,
+        });
+      } catch (err) {
+        console.error('fireline daily results error', err);
+        return res.status(500).json({ message: 'Server error' });
+      }
+    }
+
+    // A new attempt at today's challenge: the day's seed, setup and difficulty, whatever the body says.
+    if (req.method === 'POST' && req.body?.mode === 'daily') {
+      const day = dailyDay(Date.now());
+      const newId = uuid();
+      const state = createInitialState(newId, dailyName(day), {
+        seed: dailySeed(day),
+        difficulty: DAILY_DIFFICULTY,
+        createdAt: Date.now(),
+        setup: dailySetup(day),
+        record: true,
+      });
+      state.daily = day;
+      try {
+        const created = await createGame(db, {
+          id: newId, ownerId: user.userId, game: GAME_KIND, status: 'active', turn: 0, state, config: {},
+        });
+        if (!created) return sendGameLimit(res);
+        return res.status(201).json({ gameId: newId, state, version: 0 });
+      } catch (err) {
+        console.error('create fireline daily error', err);
+        return res.status(500).json({ message: 'Server error' });
+      }
+    }
+
     if (req.method === 'POST' && req.body?.mode === 'campaign') {
       const name = cleanName(req.body?.name, 'Campaign');
       const commander = cleanName(req.body?.commander, 'Commander');
@@ -250,6 +328,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         id, ownerId: user.userId, game: GAME_KIND, state, ...rowFields(state),
         version: req.body?.version,
       });
+      // The daily challenge: a finished attempt saved goes on the day's table, scored here from the battle.
+      if (result.ok) await recordDaily(db, user.userId, id, state as GameState);
       return sendSaveResult(res, result);
     } catch (err) {
       console.error('save fireline state error', err);

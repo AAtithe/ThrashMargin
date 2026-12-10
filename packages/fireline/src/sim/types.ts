@@ -793,6 +793,8 @@ export interface GameState {
   survival?: import('./survival').SurvivalState;
   /** Replays (2026-12-10; replay.ts): the start and the orders. Absent unless the battle was created to record. */
   replay?: import('./replay').ReplayLog;
+  /** The daily challenge (daily.ts): the UTC day this battle is the challenge for. Set by the server. */
+  daily?: string;
 
   // ---- War for the Planet (optional: absent on every skirmish and mission) -----------------
   /** A battle generated from the planet war (fireline-planet-design.md, section 14). */

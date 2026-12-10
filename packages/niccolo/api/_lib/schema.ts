@@ -155,6 +155,23 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at)`);
   }
 
+  // Fireline's daily challenge (2026-12-10; packages/fireline/src/sim/daily.ts): each account's best
+  // survival score per UTC day, written by the server from the saved battle, never from a number sent.
+  if (!(await hasTable(c, 'fireline_daily'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS fireline_daily (
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day         DATE NOT NULL,
+        score       INTEGER NOT NULL,
+        held        INTEGER NOT NULL,
+        ticks       INTEGER NOT NULL,
+        game_id     UUID NOT NULL,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, day)
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC)`);
+  }
+
   // Two tables from the original single-game server that nothing reads. Dropped only while they
   // hold nothing of value: player_stats rows were only ever created with every counter at its
   // default, and game_actions was never written by this API. Anything else is left alone.
@@ -186,7 +203,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'fireline_daily'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {
