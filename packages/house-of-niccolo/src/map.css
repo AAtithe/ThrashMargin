@@ -62,6 +62,13 @@
   --map-ribbon-closed-ink: #4d4740;
   --map-ribbon-shadow: rgba(40, 25, 5, 0.28);
 
+  /* A city's stack of folded units: a small parchment badge with a pip per house and a count. */
+  --map-stack-face: #f8eed6;
+  --map-stack-edge: #7a5a30;
+  --map-stack-ink: #2e2213;
+  --map-stack-shadow: rgba(40, 25, 5, 0.32);
+  --map-stack-pip-edge: #2b2116;
+
   /* Selection, plague. */
   --map-select: #f0a92a;
   --map-select-glow: rgba(240, 169, 42, 0.22);
@@ -151,6 +158,12 @@
   --map-ribbon-closed: #2a2a2a;
   --map-ribbon-closed-ink: #c9c4ba;
   --map-ribbon-shadow: rgba(0, 0, 0, 0.5);
+
+  --map-stack-face: #2f2719;
+  --map-stack-edge: #c59a55;
+  --map-stack-ink: #f6e6c0;
+  --map-stack-shadow: rgba(0, 0, 0, 0.55);
+  --map-stack-pip-edge: #0a0f14;
 
   --map-select: #ffc24d;
   --map-select-glow: rgba(255, 194, 77, 0.2);
@@ -438,6 +451,23 @@
 .u-horse-shade { fill: var(--map-horse-shade); }
 .u-cloak { fill: var(--map-cloak); }
 .u-badge { fill: var(--map-coin); }
+
+/* A city's stack (MapView.tsx, layoutCrowds): the units folded away there, as one badge that opens
+   their list. Its gold ring shows for keyboard focus and while the list is open; nothing on it moves. */
+.map-stack { outline: none; }
+.map-stack-face { fill: var(--map-stack-face); stroke: var(--map-stack-edge); stroke-width: 1.2px; }
+.map-stack-shadow { fill: var(--map-stack-shadow); }
+.map-stack-pip { stroke: var(--map-stack-pip-edge); stroke-width: 0.9px; }
+.map-stack-count {
+  fill: var(--map-stack-ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+.map-stack-focus { fill: none; stroke: var(--map-select); stroke-width: 2.4px; visibility: hidden; }
+.map-stack:focus-visible .map-stack-focus,
+.map-stack[aria-expanded="true"] .map-stack-focus { visibility: visible; }
+.map-stack:hover .map-stack-face { stroke: var(--map-select); }
 
 /* The selected unit stands in a gold ring with a dark edge, like a city's. */
 .u-sel-edge { fill: none; stroke: var(--map-path-edge); stroke-width: 3.6px; }
