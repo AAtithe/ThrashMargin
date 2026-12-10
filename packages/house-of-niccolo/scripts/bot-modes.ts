@@ -40,12 +40,14 @@ function storyWork(s: GameState, log: BotLog): GameState {
   const ch = s.chapter.won ? CHAPTERS.length : s.chapter.index;
   // Before the credit line opens the house has only its cash. The wrapped players feed the dyeworks
   // only with 1,500 in hand (in Classic the line is behind them), so a house that spent down to
-  // about 1,000 enlarging it could sit for years with the works idle: feed it a smaller batch.
-  if (!systemOpen(s, 'credit') && s.houses.player.cash < 1500 && s.houses.player.cash > 300) {
+  // a few hundred enlarging it could sit for years with the works idle: feed it a smaller batch, a
+  // day's worth when the purse is thin.
+  if (!systemOpen(s, 'credit') && s.houses.player.cash < 1500 && s.houses.player.cash > 60) {
     const w = warehouse(s, 'player', 'bruges');
-    for (const [g, n] of [['wool', 8], ['alum', 4], ['dyes', 4]] as const) {
+    const k = s.houses.player.cash < 400 ? 1 : 4;
+    for (const [g, n] of [['wool', 2 * k], ['alum', k], ['dyes', k]] as const) {
       const have = w?.goods[g] ?? 0;
-      if (have < n / 2 && !refusal(s, { type: 'BUY', unitId: null, city: 'bruges', good: g, qty: n - have })) {
+      if (have < Math.max(1, n / 2) && !refusal(s, { type: 'BUY', unitId: null, city: 'bruges', good: g, qty: n - have })) {
         s = act(s, { type: 'BUY', unitId: null, city: 'bruges', good: g, qty: n - have }, log);
       }
     }

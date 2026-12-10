@@ -183,7 +183,11 @@ five houses by net worth on 1 January 1484 (settled on the last day), or `{ kind
 a net worth reached (the lobby offers 250,000, 500,000 and 1,000,000, `GOAL_TARGETS`; any figure from
 50,000 to 10 million is accepted): the game is won the day it is reached, chronicled once, and
 plays on to 1484. Varied fortunes are on by default and can be turned off; the difficulty is chosen
-as in the others. Bankruptcy still ends it, the goal unmet. `objectives(s)` gives the goal as one
+as in the others. Free play's world is dearer: every house, the player's and the four rivals', pays
+7.5 points of its net worth a year on top of its household (`MODE_PRESETS.free.household`, §7).
+With every system open on the first day, a fortune otherwise compounded so fast that 500,000 was
+a mid-game milestone (a good plan reached it about 1476 and finished near 860,000); paid by all five
+houses alike, it slows every fortune and leaves the race between them about as it was (§10). Bankruptcy still ends it, the goal unmet. `objectives(s)` gives the goal as one
 objective, so the panel that shows a chapter's can show it; `summarySince` reports chapter title
 'Free play' and the goal; `finalReport` has no chapters and the goal with whether it was met.
 `chapter.won` and `chapter.wonDay` mean "the goal was met" in free play. (A choice of home city was
@@ -212,16 +216,18 @@ mode gets classic, the game it knows).
 | Banker | 1,300 | x0.8 | x1.35 | more often (x0.7) | x1.3 | 7% |
 
 The household is what makes difficulty bite: it grows with the house, so it sets how fast a fortune
-compounds, where the other columns mostly touch the first years. The rivals pay 6% at every level.
+compounds, where the other columns mostly touch the first years. The rivals pay 6% at every level. In
+free play every house pays 7.5 points more (below), so the player 11.5, 13.5 or 14.5% and the
+rivals 13.5%.
 
 Each mode's preset (`MODE_PRESETS`, `src/sim/modes.ts`) states every toggle, so a rule added later
 cannot leak into a mode by omission (the harness asserts every mode names every key):
 
-| | Varied fortunes (default) | Goal (default) | Objectives | Systems by chapter | Map by chapter | Starts with the company |
-|---|---|---|---|---|---|---|
-| Classic | off | none | Classic's | no | yes | yes |
-| Story | off | none | Story's | yes | yes | no (it comes in ch. 3) |
-| Free play | on | richest | none | no | no | yes |
+| | Varied fortunes (default) | Goal (default) | Objectives | Systems by chapter | Map by chapter | Starts with the company | Household on top (`household`, every house) |
+|---|---|---|---|---|---|---|---|
+| Classic | off | none | Classic's | no | yes | yes | none |
+| Story | off | none | Story's | yes | yes | no (it comes in ch. 3) | none |
+| Free play | on | richest | none | no | no | yes | 7.5% of net worth a year |
 
 Difficulty applies the same way in every mode. Varied fortunes and free play's goal are the
 player's choice; the rest is what the mode is.
@@ -413,7 +419,8 @@ saves; every city reachable once the map is open. The modes (§6a): every mode's
 toggle; every locked order in Story is refused, the same object returned, with its chapter named,
 and opens (with its chronicle entry) at its chapter and stays open; Story's objectives each need
 only what is open by then; three whole Story games played by the scripted player wrapped for Story
-(`scripts/bot-modes.ts`: a workshop in Florence, a train to Timbuktu) win all eight chapters with
+(`scripts/bot-modes.ts`: a workshop in Florence, a train to Timbuktu, the dyeworks fed from a thin
+purse before credit, a worn-down company walked to recruits) win all eight chapters with
 no scheme before agents; a whole Free play game for each goal to 1484 (the player shown the chapter
 its year would be), with every region and system open from day one and no chapter card; replay,
 a JSON round trip and one day equal to ten for Story and Free play; a pre-mode save migrating to
@@ -434,7 +441,9 @@ the year each chapter fell (quartiles), the objectives still unmet at the last l
 chapter fell (what held it up), and the final net worth against each rival. Flags: `--seeds`,
 `--bot`, `--difficulty`, `--mode classic|story|free` (comma lists or `all`; default classic, each
 player wrapped for the mode by `scripts/bot-modes.ts`), `--goal richest|N` (free play's; for free play
-it reports how often the goal was met and when, and the final place), `--quick` (12 seeds), `--jobs`,
+it reports how often the goal was met and when, the final place, and from the same games how often
+and when each of the lobby's targets was first reached at the end of a turn: a target goal changes
+nothing before it is met, so one run to the richest goal measures all three), `--quick` (12 seeds), `--jobs`,
 `--prefix`, `--json FILE`. A game takes about 15 seconds; 150 seeds for all three players on one difficulty is
 about 28 minutes on four cores, and the banker and captain on Apprentice and Banker about 40. Use it, at 150 seeds, for any change to the economy,
 the chapters or the rivals.
@@ -483,6 +492,67 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   Still open: the banker finishes a year or two before the others and Apprentice moves it by only
   1.6 years, because its slowest chapter is paced by standing, which difficulty does not touch; and
   a human who plans well will be faster than any of these players.
+- **Balance of Story and Free play: measured against the same scripted players (2026-12-10).**
+  150 seeds a player, mode and difficulty (`npm run ladder:house -- --mode story|free`), each
+  player wrapped for the mode by `scripts/bot-modes.ts`. 3,150 games, none bankrupt.
+
+  *Story* (median year each chapter fell, and the year all eight were won; every game won):
+
+  | Player, difficulty | Ch. 1 | Ch. 2 | Ch. 3 | Ch. 4 | Ch. 5 | Ch. 6 | Ch. 7 | All eight | Final worth |
+  |---|---|---|---|---|---|---|---|---|---|
+  | default, Factor | 1460.4 | 1462.7 | 1463.5 | 1464.1 | 1466.9 | 1470.1 | 1473.2 | 1479.7 | 829k |
+  | banker, Apprentice | 1460.1 | 1460.8 | 1461.6 | 1462.8 | 1465.9 | 1469.0 | 1470.1 | 1473.2 | 1.33M |
+  | banker, Factor | 1460.2 | 1460.8 | 1461.6 | 1462.5 | 1465.6 | 1470.0 | 1470.9 | 1474.9 | 1.02M |
+  | banker, Banker | 1460.2 | 1460.9 | 1461.7 | 1462.4 | 1465.6 | 1471.0 | 1471.9 | 1477.2 | 830k |
+  | captain, Apprentice | 1460.2 | 1460.8 | 1461.6 | 1462.0 | 1463.2 | 1466.2 | 1468.8 | 1473.8 | 1.25M |
+  | captain, Factor | 1460.2 | 1460.8 | 1461.6 | 1462.1 | 1463.4 | 1466.8 | 1470.1 | 1476.7 | 947k |
+  | captain, Banker | 1460.2 | 1460.9 | 1461.6 | 1462.1 | 1463.6 | 1467.2 | 1471.3 | 1479.2 | 796k |
+
+  Story finishes where Classic does (Factor: default 1479.7 against 1479.4, banker 1474.9 against
+  1474.8, captain 1476.7 against 1477.0): its first two chapters are quicker, not slower, because the
+  dyeworks, a route and works in Florence ask less than a condotta and an agency, and from the third
+  chapter it is Classic. The first chapter falls in 50 to 150 days (at most 260 in 1,050 games, a captain
+  whose only train brigands took with everything aboard), held up by the dyeworks' enlargement: 2,800 against a start of 1,800 with no credit, which the plans earn
+  by trade in 50 to 150 days, two or three minutes of the clock at Normal. The second chapter's medians
+  are 1460.8 to 1462.7 (silk for Italy holds it), the third is held by the Cypriot condotta (Astorre's
+  company is back only in that chapter), and no chapter stalled. The default player's Medici are
+  level with it (ahead in 53% of games, as in Classic); on Banker the Medici out-worth the banker in
+  85% of games and the captain in 91%. Nothing was changed in Story's rules. Two holes in the scripted
+  players' play of Story were fixed in the wrapper (`scripts/bot-modes.ts`): with no credit they fed
+  the dyeworks only with 1,500 in hand, so a house that spent down to a few hundred enlarging it sat
+  with the works idle (one default game in 150 took five years over chapter 1, a captain on Banker a
+  year and a half); and Astorre's company, back small in chapter 3, could be worn down below every
+  offer at Kouklia, where nothing is for hire, and stay there (one default game never finished chapter
+  3). The wrapper now feeds the dyeworks a small batch and walks such a company to a city that hires
+  lances. Neither is a trap for a person, who can buy a single bale or march the company.
+
+  *Free play* (one run to the richest goal measures the target goals too, §9; met rate, and the median
+  year it was met):
+
+  | Player, difficulty | Richest | 250,000 | 500,000 | 1,000,000 | Final worth | The Medici |
+  |---|---|---|---|---|---|---|
+  | default, Factor | 40% | 100% (1474.8) | 31% (1483.1) | 0% | 478k | 485k |
+  | banker, Apprentice | 100% | 100% (1470.2) | 100% (1476.8) | 0% | 679k | 448k |
+  | banker, Factor | 81% | 100% (1471.6) | 91% (1478.7) | 0% | 548k | 484k |
+  | banker, Banker | 10% | 100% (1473.0) | 25% (1479.8) | 0% | 451k | 513k |
+  | captain, Apprentice | 100% | 100% (1470.1) | 100% (1478.7) | 0% | 648k | 321k |
+  | captain, Factor | 100% | 100% (1471.2) | 79% (1482.2) | 0% | 525k | 353k |
+  | captain, Banker | 90% | 100% (1473.1) | 5% (1482.4) | 0% | 443k | 373k |
+
+  The first measurement, before free play's dearer world, found 500,000 met in every game by every
+  plan (the banker about 1475.7, finishing at 864,000; the default player 1478.7) and a million in 3%
+  of the banker's: 500,000 was a mid-game milestone. Free play now charges every house 7.5 points more
+  household (`MODE_PRESETS.free.household`, §7), found by probes at 2.5, 6 and 9 points; final worths
+  fell by about a third for the player and the rivals alike, and the race for richest stayed about where
+  it was (the banker 79% before, 81% after; the default player 29% and 40%). The captain wins the
+  richest goal so easily because its companies keep beating the Medici's (they finish at 320,000 to
+  375,000 against it, 450,000 to 515,000 against the other plans). A run with the 500,000 goal itself
+  (banker, Factor, 150 seeds) met it in 91% of games (median 1478.7), exactly
+  the games the richest run read as reaching it (150 of 150 agree).
+  Still open: a million is out of every scripted plan's reach (0% in 1,050 games), so it is a goal for a
+  human who plays better than they do; and the scripted players' fortunes spread narrowly (the
+  quartiles are within 5% of the median), so a target's met rate swings from nothing to everything
+  over a small change in the economy, where a human's will not.
 - **Phones work but the game is built for a mouse.** The map takes the top of a phone screen and the
   panel follows; right-click has the Send to button as its touch equivalent.
 
@@ -558,3 +628,15 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   late game on a four-times-throttled CPU (dev server, interleaved runs, on a machine shared with a
   ladder run, so noisy): default view about 22 frames a second before and after; zoomed right out
   about 15 before and 13 after.
+- **2026-12-10.** The modes' balance (§6a, §7, §9, §10), measured with the ladder at 150 seeds a
+  player, mode and difficulty (3,150 games, none bankrupt). Story needed no rule change: every plan
+  wins all eight chapters, finishing where Classic does (Factor 1474.9 to 1479.7), with chapters 1 and 2
+  at medians 1460.1 to 1460.4 and 1460.8 to 1462.7; the dyeworks' enlargement (2,800 against 1,800 cash
+  and no credit) is earned by trade in 50 to 150 days. The scripted players' Story wrapper was fixed
+  where it played Story badly (a dyeworks left idle on a thin purse, a worn-down company stranded on
+  Cyprus). Free play reached 500,000 in every game by every plan, about 1476, so free play now charges
+  every house 7.5 points more household (`MODE_PRESETS` gains `household`, zero in Classic and Story;
+  `ai.ts` and `tick.ts` add it only when it is not zero, so Classic's `IDENTITY` hashes did not move):
+  500,000 is met by the banker in 91% of games on Factor and the captain in 79%, 250,000 in all, a
+  million in none, and the richest goal by the banker in 81% (10% on Banker). The ladder now records
+  when a free play game first reached each of the lobby's targets.
