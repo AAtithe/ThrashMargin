@@ -25,8 +25,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { processAction, purse, refusal } from '../src/sim/actions';
 import { OBJECTIVES, STORY_OBJECTIVES, beginChapter, objectives } from '../src/sim/chapters';
+import { CHAPTER_WARS, startWar } from '../src/sim/history';
 import {
-  DEFAULT_MODE, GOAL_TARGETS, MODES, MODE_INFO, MODE_PRESETS, SYSTEM, SYSTEMS, SYSTEM_IDS, cleanGoal, goalStatus, lockedText,
+  DEFAULT_MODE, GOAL_TARGETS, MODES, MODE_INFO, MODE_PRESETS, SYSTEM, SYSTEMS, SYSTEM_IDS, chapterText, cleanGoal, freeIntro, goalStatus, lockedText,
   systemFor, systemOpen, systemsDueAt, systemsOpen, systemsOpenedAt, unlockChapter,
 } from '../src/sim/modes';
 import { CHAPTERS, CITY, DIFFICULTY, END_DAY, dayOf, GOOD, UNIT, WORKSHOP, yearOf } from '../src/sim/content';
@@ -722,10 +723,22 @@ section('alerts: each kind fires, ids are stable, the list is sorted', () => {
   const v2 = structuredClone(s);
   v2.variety!.bans.push({ city: 'cologne', good: 'cloth', until: v2.day + 30 });
   fires('guild-ban', v2);
+  // The Bruges dyeworks with its wool gone has stopped, and says what it needs; fed, it says nothing.
+  const sv = fresh('alerts');
+  const wb = sv.warehouses.find(w => w.owner === 'player' && w.city === 'bruges')!;
+  wb.goods.wool = 0;
+  const starved = fires('workshop-starved', sv).find(a => a.kind === 'workshop-starved')!;
+  check(starved.id === 'workshop-starved:bruges' && starved.action === 'select-city' && starved.level === 'warn', 'a starved workshop: its city, a warning');
+  check(/dyeworks at Bruges has stopped: it needs wool\b/.test(starved.text), `a starved workshop names what it lacks (${starved.text})`);
+  wb.goods.alum = 0;
+  wb.goods.dyes = 0;
+  check(/needs wool, alum, madder and woad/.test(alerts(sv).find(a => a.kind === 'workshop-starved')!.text), 'every missing input is listed');
+  Object.assign(wb.goods, { wool: 20, alum: 10, dyes: 10 });
+  check(!alerts(sv).some(a => a.kind === 'workshop-starved'), 'a fed workshop raises no alert');
 
   const all: AlertKind[] = [
     'credit-over', 'credit-near', 'cash-low', 'loan-due', 'contract-late', 'contract-due', 'contract-weak', 'idle-unit', 'idle-company',
-    'plague-unit', 'warehouse-full', 'sabotaged', 'chapter-card', 'scheme', 'scheme-coming', 'war-near', 'road-closed', 'guild-ban',
+    'plague-unit', 'warehouse-full', 'sabotaged', 'workshop-starved', 'chapter-card', 'scheme', 'scheme-coming', 'war-near', 'road-closed', 'guild-ban',
   ];
   for (const k of all) check(alertKindsSeen.has(k), `alert kind ${k} seen`);
   // Cheap enough for every render: a late, busy game.
@@ -952,7 +965,7 @@ section('modes: presets state every toggle, and newGame takes them', () => {
   check(JSON.stringify(cleanGoal('free', { kind: 'target', worth: 500000 })) === '{"kind":"target","worth":500000}', 'a sensible target is kept');
   check(cleanGoal('classic', { kind: 'richest' }) === null && cleanGoal('free', 'junk')?.kind === 'richest', 'cleanGoal');
   check(GOAL_TARGETS.every(t => cleanGoal('free', { kind: 'target', worth: t })?.kind === 'target'), 'every offered target is accepted');
-  check(fr.chronicle[fr.chronicle.length - 1].text.startsWith('Free play.') && st.chronicle[st.chronicle.length - 1].text.startsWith(CHAPTERS[0].title), 'each mode opens with its own words');
+  check(fr.chronicle[fr.chronicle.length - 1].text === freeIntro(fr.options.goal) && st.chronicle[st.chronicle.length - 1].text.startsWith(CHAPTERS[0].title), 'each mode opens with its own words');
   for (const s of [cl, st, fr]) modeChecks(s, `fresh ${s.options.mode}`);
   // The unlock table: every system opens once, in order, and the UI's helpers agree with it.
   check(SYSTEM_IDS.length === 6 && unlockChapter('trade') === 0, 'six systems, trade from the start');
@@ -970,6 +983,22 @@ section('modes: presets state every toggle, and newGame takes them', () => {
     check(defs.some(d => d.needs?.some(n => systemsOpenedAt(c).includes(n))) || systemsOpenedAt(c).length === 0 || c === 0, `story chapter ${c + 1} uses a system it opens`);
   });
   check(!STORY_OBJECTIVES[0].some(d => d.needs?.includes('arms')), 'story chapter 1 asks for no condotta');
+});
+
+section('story: words that fit what is open', () => {
+  // A war's news speaks of hiring only once companies open (Classic's words are unchanged).
+  const st = freshMode('story', 'words');
+  const war = CHAPTER_WARS[2];
+  startWar(st, war, st.day, st.day + 30);
+  check(!/hiring/.test(st.chronicle.find(c => c.kind === 'war')!.text), 'story: no hiring in the war news before companies open');
+  const cl = freshMode('classic', 'words');
+  startWar(cl, war, cl.day, cl.day + 30);
+  check(/Both sides are hiring\.$/.test(cl.chronicle.find(c => c.kind === 'war')!.text), 'classic: the war news is as it was');
+  const st2 = structuredClone(st);
+  st2.story!.open.push('arms');
+  startWar(st2, { ...war, id: 'w2' }, st2.day, st2.day + 30);
+  check(/Both sides are hiring\.$/.test(st2.chronicle.find(c => c.kind === 'war' && c.text.includes('hiring'))?.text ?? ''), 'story: hiring once companies open');
+  check(chapterText(st, 4).intro !== CHAPTERS[4].intro && chapterText(cl, 4).intro === CHAPTERS[4].intro, 'story has its own words for the fifth chapter');
 });
 
 section('story: every locked order is refused, naming its chapter', () => {
@@ -1125,6 +1154,14 @@ section(`free play: whole games for each goal${quick ? ' (five years each, quick
   check(objectives(f0).length === 1 && objectives(fresh('x')).length === 4, 'free play shows its goal where a chapter shows objectives');
   const g0 = goalStatus(f0)!;
   check(g0 && !g0.met && !g0.failed && g0.place >= 1 && g0.place <= 5 && goalStatus(fresh('x')) === null, 'goal status');
+  // The richest house is settled on the last day: before then first place is a lead, not a tick.
+  const lead = structuredClone(f0);
+  lead.houses.player.cash = 1e7;
+  const lo = objectives(lead)[0];
+  check(lo.have === lo.need && lo.provisional === 'leading' && !lead.chapter.won, 'free play: first place before 1484 is shown as leading');
+  lead.chapter.won = true;
+  check(objectives(lead)[0].provisional === undefined, 'free play: once settled it is met');
+  check(!f0.chronicle.some(c => /^Free play/.test(c.text)) && /^Bruges, 1460/.test(freeIntro({ kind: 'richest' })), 'free play intro does not repeat its title');
   for (const goal of FREE_GOALS) {
     const seed = `free-${goal.kind}`;
     const t0 = Date.now();

@@ -137,10 +137,10 @@ export function SummaryView({ sum, short }: { sum: SinceSummary; short?: boolean
           {sum.chapter.objectives.map(o => (
             <div key={o.text} className="hn-goal">
               <div className="hn-goal-line">
-                <span>{o.have >= o.need ? '✓ ' : ''}{o.text}</span>
-                <span style={{ color: UI.textSoft, whiteSpace: 'nowrap' }}>{o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`}</span>
+                <span>{o.have >= o.need && !o.provisional ? '✓ ' : ''}{o.text}</span>
+                <span style={{ color: UI.textSoft, whiteSpace: 'nowrap' }}>{o.provisional ?? (o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`)}</span>
               </div>
-              <Bar have={o.have} need={o.need} />
+              <Bar have={o.provisional ? Math.min(o.have, o.need * 0.9) : o.have} need={o.need} />
             </div>
           ))}
         </div>
@@ -344,8 +344,9 @@ export function FinalChronicle({ s, r, onClose, onLeave, touch }: { s: GameState
             <p style={{ margin: '0 0 0.3rem' }}>{r.goal?.text}</p>
             <Stat label="Result" icon={r.goal?.met ? 'check' : 'open'} value={r.goal?.met ? `Met${r.wonDay !== null ? `, ${shortDate(r.wonDay)}` : ''}` : 'Not met'}
               tone={r.goal?.met ? 'good' : 'bad'} />
-            {r.goal && <Stat label={r.goal.goal.kind === 'target' ? 'Net worth, against the goal' : 'Net worth, against the richest rival'} icon="worth"
-              value={`${d(r.goal.worth)} of ${d(r.goal.target)}`} />}
+            {r.goal && (r.goal.goal.kind === 'target'
+              ? <Stat label="Net worth, against the goal" icon="worth" value={`${d(r.goal.worth)} of ${d(r.goal.target)}`} />
+              : <Stat label="Net worth" icon="worth" value={`${d(r.goal.worth)}; richest rival ${d(r.goal.target)}`} />)}
           </div>
         </>
       ) : (

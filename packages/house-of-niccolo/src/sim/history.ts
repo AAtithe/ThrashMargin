@@ -129,7 +129,9 @@ export function startWar(s: GameState, def: WarDef, start: number, end: number):
   s.wars.push(war);
   for (const c of war.theatre) priceMod(s, c, 'arms', 1.4, end - start);
   dangerNear(s, war.theatre, 0.008, end - start);
-  log(s, 'war', `${def.name}: ${POWER_NAMES[def.sideA] ?? def.sideA} against ${POWER_NAMES[def.sideB] ?? def.sideB}, about ${war.theatre.map(cityName).join(' and ')}. Both sides are hiring.`, 'story', war.theatre[0]);
+  // Story, before companies open, has nobody to hire out: the news leaves the hiring out.
+  const hiring = s.options?.mode === 'story' && !s.story?.open.includes('arms') ? '' : ' Both sides are hiring.';
+  log(s, 'war', `${def.name}: ${POWER_NAMES[def.sideA] ?? def.sideA} against ${POWER_NAMES[def.sideB] ?? def.sideB}, about ${war.theatre.map(cityName).join(' and ')}.${hiring}`, 'story', war.theatre[0]);
   return war;
 }
 

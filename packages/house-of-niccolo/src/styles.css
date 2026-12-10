@@ -1213,6 +1213,13 @@ button:focus:not(:focus-visible) {
   font-size: 0.88rem;
   margin-bottom: 0.25rem;
 }
+/* Story's advice under an objective a new player can stall on. */
+.hn-goal-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.82rem;
+  font-style: italic;
+  color: var(--ui-text-soft);
+}
 
 /* Rival houses: a heraldic card with the house's colour as a banner down the left. */
 .hn-rival {
@@ -2415,6 +2422,9 @@ button:focus:not(:focus-visible) {
   }
   .hn-head-group--figures::-webkit-scrollbar { display: none; }
   .hn-head-group--figures .hn-res { flex: none; }
+  /* The chapter (or free play's goal) leads the strip: the end of it is under the fade and off a
+     phone's screen, and where the house stands in the game matters more than the debt. */
+  .hn-head-group--figures .hn-res--chapter { order: -1; }
   .hn-res-label {
     position: absolute;
     width: 1px;
