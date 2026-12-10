@@ -1,0 +1,304 @@
+# Multiplayer with live players: scope
+
+Status: scoping only. Nothing here is built. Written 2026-12-10 against `main` at the time of writing.
+
+The question: what it takes to let signed-in accounts play the portal's games against, or alongside,
+other live players, and in what order to do it.
+
+---
+
+## 1. The short answer
+
+"Make all eight games multiplayer" is not one project. It is one shared platform plus four different
+kinds of multiplayer, because the eight games run on four different clocks:
+
+| Kind | Games | What "live" means | Where the game runs |
+|---|---|---|---|
+| A. Turn-based | Thrash Margin, The Tea Race, Steady Eddie, Banco di Niccolò | Players take turns; each sees the other's move within a second of it being made | On the server, one action at a time |
+| B. Real-time battle | Fireline, The House of Niccolò | Everyone plays at once on a running clock | In every player's browser, kept in step by exchanging orders (lockstep) |
+| C. Persistent world | Niccolò Rising | Characters share one world; duels, markets, houses | On the server, which owns the clock |
+| D. Cohort | The Founder's Ledger | Not a contest. A group works the same scenario and compares decisions | Each browser, with a shared results board |
+
+Kind A fits today's hosting almost unchanged and four games are already half-way there because they
+have same-device hot seat. Kind B needs a new piece of infrastructure (a persistent connection), which
+the current Vercel setup cannot provide. Kind C is a trust-model change the Rising design doc already
+flagged. Kind D is a product decision more than an engineering one.
+
+Recommendation: build the platform once, pilot on Thrash Margin, then roll kind A across the other
+three turn-based games before touching kinds B and C. Rough size for the whole programme: 20 to 30
+engineering weeks. Kind A alone, all four games: 7 to 10 weeks.
+
+---
+
+## 2. What the codebase gives us today
+
+Facts established by reading the code, because the plan depends on them.
+
+1. Every game is client-authoritative. The browser runs the simulation and PUTs the whole state as a
+   JSON blob (`shared/portal/server/saves.ts`). The server never runs a rule. It checks the save's
+   size and version and stores it. Fine for one player; unusable for two, because either browser
+   could write any state it likes.
+2. Saves are owned by one account. `games.owner_id` is a single user; every query filters on it.
+   There is no notion of a second account touching a game.
+3. Optimistic concurrency already exists. Each save carries a version and a stale one gets 409. That
+   is the right primitive for turn-based play and carries straight over.
+4. `games.mode` already exists with the comment `'single' | 'pvp'`. Every row is `'single'`. Someone
+   anticipated this; nothing uses it.
+5. Same-device hot seat exists in four games: Thrash Margin (`hotseat` in its config), The Tea Race
+   and Steady Eddie (human captains or hauliers, with a handover card), and Banco di Niccolò (one
+   "hotseat house" a human controls). The rules for more than one human seat, whose turn it is, and
+   what each human may do are therefore already written and tested. Online play in these games is
+   mostly a change of where the action comes from, not of the rules.
+6. The simulations are pure and deterministic in seven of eight games: no `Math.random`, no clock,
+   dice from a seeded `rng.ts`, an illegal action returns the same object. That is what makes
+   server-side play and lockstep possible at all. The exception is Banco di Niccolò, whose sim still
+   calls `Math.random()` (`expedition.ts`, `credit.ts`, `freeplay.ts`). It must be moved to a seeded
+   RNG before it can go online, and doing so changes its outcomes, so its harness results must be
+   re-recorded deliberately.
+7. The server can already run a game's rules. Thrash Margin's API imports its `shared/sim` to build
+   and check saves. The PROGRESS.md history of a cross-package import breaking production applies: a
+   game's server code may only import from inside its own package (or a `sync-shared` copy).
+8. Hosting is Vercel serverless on the Hobby plan, with all game saves behind one function
+   (`api/play/[kind].ts`) to stay under the 12-function limit. Serverless functions cannot hold a
+   WebSocket open, so there is no push channel to a browser today.
+9. The Content-Security-Policy in `vercel.json` has `connect-src 'self'`. Any realtime service on
+   another host (Supabase Realtime, a relay on Render, Ably) is blocked until that line is widened.
+10. Auth is the portal's own JWT (`JWT_SECRET`), not Supabase Auth. Supabase Realtime's access
+    control expects Supabase-signed tokens, so using it needs either a token exchange or a relay that
+    verifies our JWT itself.
+
+---
+
+## 3. The shared platform (build once, in `shared/portal/`)
+
+Same pattern as saves and auth: originals in `shared/portal/`, copied into each game by
+`npm run sync-shared`.
+
+### 3.1 Data
+
+New tables in `db/schema.sql` and `packages/thrash-margin/api/_lib/schema.ts`:
+
+- `matches`: id, game key, status (`lobby`, `active`, `finished`, `abandoned`), ruleset and config,
+  the authoritative state, version, seed, created and updated times, the turn clock settings.
+- `match_seats`: match id, seat index, user id (NULL for a computer seat), joined at, last seen,
+  status (`invited`, `joined`, `left`, `replaced_by_ai`).
+- `match_actions`: an append-only log. Match id, sequence number, seat, action JSON, applied at.
+  The log is the source of truth; the state is a cache of replaying it. This gives replays, dispute
+  resolution and a bug report for free, and it is the same idea Fireline's long-campaign doc listed
+  as a wanted feature.
+- `match_invites`: invite code, match id, expiry, created by.
+
+Keep these apart from `games`. Multiplayer state is not owned by one account, and reusing `games`
+would mean loosening the `owner_id` filter that every single-player query relies on.
+
+### 3.2 Endpoints
+
+All behind `requireUser` and the game-access check, inside the existing `api/play/[kind].ts`
+dispatcher or one new function `api/match/[action].ts` (one function, so the Hobby limit holds):
+
+- create a match (host picks config, seats, computer opponents);
+- join by invite code; leave; list my matches;
+- `POST action`: the heart of it. Load the match, check the caller holds the seat whose turn it is,
+  run the game's own reducer (`step(state, action)`), reject if it returns the same object (the
+  existing illegal-move signal), append to the log, save with the version check, return the new
+  state;
+- `GET state?since=version`: fetch the current view.
+
+### 3.3 Rules the platform must hold
+
+These follow directly from the invariants in CLAUDE.md:
+
+- No guest seats. Every human seat is a signed-in, active account. A suspended account's seat stops
+  acting at once, because `getUser` already refuses it on every request.
+- Game access applies to every seat. An invite to a game the invitee's account lacks is refused
+  with 403, the same as opening it.
+- The server checks seat ownership on every action. The client never says which seat it is; the
+  server derives it from the JWT.
+- Deleting an account must not delete other players' matches. Its seats pass to a computer player.
+- Rate limits per account on actions and on match creation, using the existing `rate_events`.
+- Size limits: the per-account 25 MB storage cap does not map cleanly onto shared state. Count a
+  match against its host, and cap active matches per account.
+
+### 3.4 Live updates (the push channel)
+
+Turn-based play works on polling alone, but "live" means the other player's move appears without a
+refresh. Three options:
+
+| Option | For | Against |
+|---|---|---|
+| Supabase Realtime (Broadcast or Postgres changes) | Already in the stack, no new vendor, cheap | Needs a token exchange from our JWT to a Supabase-signed one, plus row policies; CSP change |
+| A small WebSocket relay on Render or Fly (Node, around 200 lines) | Verifies our own JWT directly; we control it; also serves kind B | A second service to deploy, monitor and pay for (low, single digits per month to start) |
+| A managed service (Ably, Pusher, PartyKit, Cloudflare Durable Objects) | No servers to run | New vendor, new data processor for GDPR, per-message pricing |
+
+Recommendation: start kind A with short polling (every 2 to 3 seconds while a match is open and it
+is not your turn). It ships the pilot with zero new infrastructure and proves the platform. Add the
+relay on Render when kind B starts, and switch kind A's notifications onto it then. Doing the relay
+first would put the riskiest new piece of infrastructure in front of the easiest game.
+
+---
+
+## 4. Game by game
+
+### 4.1 Thrash Margin (kind A, the pilot)
+
+Pure `step(state, action)`, already imported by the server, hot seat with multiple human factions,
+AI factions that play between human turns. Online play: each human faction is a seat; ending a turn
+runs the AI factions server-side until the next human's turn.
+
+Work: wire the reducer behind the action endpoint, a lobby panel for create and join, a waiting
+state ("Waiting for Alex"), turn timers with an AI takeover for a player who walks away.
+
+Hidden information: Thrash Margin has `fogOfWar`. If the server sends the whole state, the other
+player can read it in the browser's developer tools. Decide whether to redact per seat. For a private
+portal among colleagues, shipping without redaction and saying so is defensible; for anything wider
+it is not.
+
+Size: 2 to 3 weeks on top of the platform.
+
+### 4.2 The Tea Race and Steady Eddie (kind A)
+
+Steady Eddie is a fork of The Tea Race, so the work is done once and copied. Both already have human
+captains or hauliers and a handover card, which online play replaces with "Waiting for…". The Tea
+Race's design doc records that turn order is worth more than difficulty; online play makes that a
+fairness issue between real people, so the seating order should be drawn from the match seed and
+shown.
+
+The sabotage window (buying shares off the leader) is the one place where two players may want to
+act at once. Keep it turn-ordered, as the rules already are.
+
+Size: 2 weeks for the first, 1 for the second.
+
+### 4.3 Banco di Niccolò (kind A, with a prerequisite)
+
+First, replace every `Math.random()` in `src/sim/` with the seeded RNG and bring the sim under the
+same purity rule as the others. This is worth doing even if multiplayer never ships: it makes Banco
+replayable and testable like the rest.
+
+Then the existing "hotseat house" becomes "a human house": each human runs a house; the weekly
+advance waits until every human has submitted their week (simultaneous turns, not sequential, since
+a week is one shared step). The `HotseatDecision` attached to `ADVANCE_WEEK` is already the right
+shape: collect one per human seat, then advance.
+
+Size: 1 to 2 weeks for the RNG work, 2 to 3 for online houses.
+
+### 4.4 Niccolò Rising (kind C)
+
+The design doc (§6, phase 7) already says it: duels against other accounts need the server to own
+time and resolve fights. Its sim is pure and `advance(state, now)` takes the time as an argument, so
+the change is that the server supplies `now`, not the browser.
+
+Scope it as asynchronous first, the way Torn is: attack another character, the server resolves the
+duel against both saved states, both players see the result. Shared market and houses come after.
+No live connection needed for the first release.
+
+Size: 3 to 5 weeks.
+
+### 4.5 Fireline (kind B)
+
+Real time at 10 ticks a second, up to four sides, up to about 700 units in Grand War, fog of war,
+saves every 15 seconds. Running it on the server would mean a long-lived process per battle doing
+the full simulation; that is not serverless and it is expensive.
+
+The standard answer for a deterministic RTS is lockstep: every browser runs the same simulation; the
+only thing sent is each player's orders, stamped with the tick they take effect (two or three ticks
+ahead, so 200 to 300 ms of input delay, which is normal for the genre). The relay forwards orders and
+holds the log. Every few seconds each browser sends a hash of its state; a mismatch is a desync and
+is a bug.
+
+Fireline is well placed for this: deterministic `step`, byte-identical replays already tested, seats
+and teams already modelled for three- and four-sided battles. The work that remains:
+
+- an orders log; today the UI mutates state directly in places, and every player input must become
+  a serialisable command applied at a given tick;
+- the relay (section 3.4);
+- a desync harness in `scripts/`: two simulations fed the same orders with different delays must
+  hash identically at every checkpoint;
+- reconnect: a player who drops reloads from the last checkpoint and replays the log;
+- the guided tour and the speed controls must be off in online battles (no one may pause or speed
+  up a shared clock alone).
+
+Known limit: in lockstep every browser holds the whole state, so fog of war can be read from the
+developer tools. Accept it for a private portal or do not ship competitive Fireline.
+
+Start with 1v1 skirmish on standard maps, then 2v2. Leave Grand War and the campaign single-player.
+
+Size: 6 to 9 weeks, most of it the orders log and the desync testing.
+
+### 4.6 The House of Niccolò (kind B, simpler)
+
+Real time on a day clock (`ADVANCE {days}`), four rival houses. Online play: humans replace rival
+houses. The clock is shared, so speed and pause need an agreed rule (slowest player sets the speed;
+any player can pause, with a limit). Orders already save at once, so it is closer to lockstep than
+Fireline: orders stamped with the day they apply.
+
+Size: 3 to 4 weeks once Fireline's relay exists.
+
+### 4.7 The Founder's Ledger (kind D)
+
+A single-player CEO coaching engine (`src/ledger/engine.js`, with an optional Claude coach). Head-to-
+head play does not fit its purpose. What does fit: a cohort mode, where a group (a leadership team,
+a training cohort) runs the same scenario seed and, after each stage, sees how the group decided and
+what it cost, without names unless each person opts in.
+
+This is a product decision for the owner before it is an engineering one. Size, once decided: 2 to 3
+weeks.
+
+---
+
+## 5. Order of work
+
+| Phase | Content | Size | Depends on |
+|---|---|---|---|
+| 0 | Decisions in section 7. Platform: tables, invite and lobby endpoints, action endpoint, polling client in `shared/portal/client/`, `test:api` coverage | 3 to 4 weeks | none |
+| 1 | Thrash Margin online, two humans plus AI factions, polling | 2 to 3 weeks | 0 |
+| 2 | The Tea Race, then Steady Eddie | 3 weeks | 1 |
+| 3 | Banco di Niccolò: seeded RNG, then online houses | 3 to 5 weeks | 1 |
+| 4 | Niccolò Rising: server clock, asynchronous duels | 3 to 5 weeks | 0 |
+| 5 | Relay service; move kind A notifications onto it; Fireline 1v1 lockstep | 6 to 9 weeks | 0 |
+| 6 | The House of Niccolò online houses | 3 to 4 weeks | 5 |
+| 7 | The Founder's Ledger cohort mode | 2 to 3 weeks | decision |
+
+Phases 3, 4 and 5 can run in parallel once phase 1 has proved the platform.
+
+## 6. Testing
+
+Every working practice in CLAUDE.md carries over, plus:
+
+- `npm run test:api`: matches, seats, invites, seat ownership on every action, game access for every
+  seat, suspension mid-match, account deletion mid-match, version conflicts from two players acting
+  at once.
+- Each game's `drive` harness gains a two-seat run: two scripted players through the server's action
+  path, asserting the server's state equals a local replay of the action log.
+- Fireline: the desync harness above, over the usual wide seed set, in `npm run check`.
+- A browser test with two contexts (two signed-in accounts) playing a short match end to end, in the
+  style of `npm run tours`.
+
+## 7. Decisions needed before any build
+
+1. Who may play whom. Today game access is per account and admin-controlled. Multiplayer can only
+   pair accounts that both hold the game. Is that enough, or do matches stay within groups?
+2. Hidden information. Accept that fog of war can be read by a determined player (private portal),
+   or pay for per-seat redaction in kind A and keep competitive Fireline off the table.
+3. Abandonment. How long before an absent player's seat goes to the computer, and does that count as
+   a loss.
+4. The three Dunnett games and the two after Ocean Trader. Their design docs mark them private, and
+   Banco's says never to be distributed or hosted publicly. Inviting more players widens who sees
+   them. Keep them limited to admin-approved accounts, as now, or leave them out of multiplayer.
+5. Hosting for phase 5: the relay on Render (recommended) or a managed service, which then needs to
+   go on the firm's processor list.
+6. The Founder's Ledger: cohort mode wanted or not.
+
+---
+
+## 8. Risks
+
+- Scope creep across eight games at once. The platform will be designed wrong in some way until a
+  real game has used it. That is why one game pilots before the others start.
+- Turn-based matches stall when one player stops coming back. Without turn timers and a takeover
+  rule, the feature produces a list of dead matches.
+- Lockstep desyncs are the hardest bugs in this codebase's future: one floating-point or iteration-
+  order difference and two players see different battles. The existing determinism discipline is
+  the defence; the desync harness is what enforces it.
+- Vercel Hobby's function limit. Multiplayer endpoints must share an existing function or the one
+  new one.
+- Cost: modest for kind A (more database writes, no new service). Kind B adds a running service.
