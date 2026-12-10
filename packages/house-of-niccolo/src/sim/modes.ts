@@ -59,6 +59,13 @@ export interface ModePreset {
   mapByChapter: boolean;
   /** The house starts with Astorre's company and the Burgundian winter quarters offer. */
   startCompany: boolean;
+  /**
+   * A share of net worth a year that every house, the player's and the four rivals', pays on top of
+   * its household (tick.ts, ai.ts). Zero in the chapter modes. Free play opens every system on the
+   * first day, so without it a fortune of 500,000 was a mid-game milestone; paid by all five houses
+   * alike, it slows every fortune and leaves the race between them as it was.
+   */
+  household: number;
 }
 
 /**
@@ -66,9 +73,9 @@ export interface ModePreset {
  * later cannot leak into a mode by omission. Classic is the faithful game.
  */
 export const MODE_PRESETS: Record<GameMode, ModePreset> = {
-  classic: { variety: false, goal: null, objectives: 'classic', unlocks: false, mapByChapter: true, startCompany: true },
-  story: { variety: false, goal: null, objectives: 'story', unlocks: true, mapByChapter: true, startCompany: false },
-  free: { variety: true, goal: { kind: 'richest' }, objectives: 'none', unlocks: false, mapByChapter: false, startCompany: true },
+  classic: { variety: false, goal: null, objectives: 'classic', unlocks: false, mapByChapter: true, startCompany: true, household: 0 },
+  story: { variety: false, goal: null, objectives: 'story', unlocks: true, mapByChapter: true, startCompany: false, household: 0 },
+  free: { variety: true, goal: { kind: 'richest' }, objectives: 'none', unlocks: false, mapByChapter: false, startCompany: true, household: 0.075 },
 };
 
 export function modeOf(s: GameState): GameMode {

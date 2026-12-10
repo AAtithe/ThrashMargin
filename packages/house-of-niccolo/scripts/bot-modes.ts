@@ -12,12 +12,12 @@
  *
  * Like the players they wrap, they act only through processAction.
  */
-import { refusal } from '../src/sim/actions';
+import { canRecruit, refusal } from '../src/sim/actions';
 import { CHAPTERS, yearOf } from '../src/sim/content';
 import { findPath } from '../src/sim/map';
 import { systemOpen } from '../src/sim/modes';
 import type { GameState, Unit } from '../src/sim/types';
-import { building } from '../src/sim/world';
+import { building, strength, warehouse } from '../src/sim/world';
 import { act, mine, traders, visited } from './bot-banker';
 import type { BotLog } from './bot';
 
@@ -38,6 +38,29 @@ function build(s: GameState, city: string, kind: 'agency' | 'workshop', log: Bot
 function storyWork(s: GameState, log: BotLog): GameState {
   if (s.status !== 'active') return s;
   const ch = s.chapter.won ? CHAPTERS.length : s.chapter.index;
+  // Before the credit line opens the house has only its cash. The wrapped players feed the dyeworks
+  // only with 1,500 in hand (in Classic the line is behind them), so a house that spent down to
+  // about 1,000 enlarging it could sit for years with the works idle: feed it a smaller batch.
+  if (!systemOpen(s, 'credit') && s.houses.player.cash < 1500 && s.houses.player.cash > 300) {
+    const w = warehouse(s, 'player', 'bruges');
+    for (const [g, n] of [['wool', 8], ['alum', 4], ['dyes', 4]] as const) {
+      const have = w?.goods[g] ?? 0;
+      if (have < n / 2 && !refusal(s, { type: 'BUY', unitId: null, city: 'bruges', good: g, qty: n - have })) {
+        s = act(s, { type: 'BUY', unitId: null, city: 'bruges', good: g, qty: n - have }, log);
+      }
+    }
+  }
+  // Astorre's company comes back small in the third chapter (in Classic it has grown since 1460). A
+  // company worn down below every offer in a city with no recruits would sit there: walk it to a
+  // city that hires lances.
+  if (systemOpen(s, 'arms')) {
+    for (const co of mine(s, 'company')) {
+      if (!co.at || co.task.kind !== 'none' || co.path.length || strength(co) >= 120 || s.houses.player.cash < 3000) continue;
+      if (canRecruit(s, co.at, 'lance') || canRecruit(s, co.at, 'crossbow')) continue;
+      const to = ['venice', 'milan', 'genoa', 'florence', 'bruges'].find(c => canRecruit(s, c, 'lance') && findPath(s, 'player', 'company', co.at!, c));
+      if (to) s = act(s, { type: 'MOVE', unitId: co.id, to }, log);
+    }
+  }
   // The second chapter: works of the house's own in Florence.
   if (ch >= 1) s = build(s, 'florence', 'workshop', log, 600);
   // The fourth: Timbuktu by mule train while there are no agents to send (passage by sea to the
@@ -57,7 +80,6 @@ function storyWork(s: GameState, log: BotLog): GameState {
       }
     }
   }
-  void mine;
   return s;
 }
 

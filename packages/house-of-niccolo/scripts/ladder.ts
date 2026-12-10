@@ -26,7 +26,7 @@ import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { processAction } from '../src/sim/actions';
 import { OBJECTIVES, objectives } from '../src/sim/chapters';
-import { MODES, cleanGoal, placeOf } from '../src/sim/modes';
+import { GOAL_TARGETS, MODES, cleanGoal, placeOf } from '../src/sim/modes';
 import { CHAPTERS, END_DAY } from '../src/sim/content';
 import { createInitialState } from '../src/sim/state';
 import type { Difficulty, FreeGoal, GameMode, GameState, HouseId } from '../src/sim/types';
@@ -74,6 +74,12 @@ interface GameRecord extends Job {
   worth: Record<HouseId, number>;
   /** The player's place among the five houses at the end, 1 to 5. */
   place: number;
+  /**
+   * Free play: the first day (at the end of a turn) the house was worth each of the lobby's targets
+   * (GOAL_TARGETS), or null. A target goal changes nothing before it is met, so a game played to the
+   * richest goal tells how often each target would have been met and when, to within a turn.
+   */
+  crossDay: (number | null)[];
   ms: number;
 }
 
@@ -100,19 +106,24 @@ function playOne(job: Job): GameRecord {
     }
     unmet = objectives(s).map((o, i) => (o.have >= o.need ? -1 : i)).filter(i => i >= 0);
   };
+  const crossDay: (number | null)[] = GOAL_TARGETS.map(() => null);
   look();
   while (s.status === 'active') {
     s = bot(s, log);
     if (s.chapter.pendingCard !== null) s = processAction(s, { type: 'READ_CHAPTER' });
     s = processAction(s, { type: 'ADVANCE', days: TURN_DAYS });
     look();
+    if (job.mode === 'free' && crossDay.some(d => d === null)) {
+      const w = netWorth(s, 'player');
+      GOAL_TARGETS.forEach((g, i) => { if (crossDay[i] === null && w >= g) crossDay[i] = s.day; });
+    }
   }
   if (!s.chapter.won && seen < n) bottleneck[seen] = unmet;
   const worth = { player: netWorth(s, 'player') } as Record<HouseId, number>;
   for (const r of RIVALS) worth[r] = netWorth(s, r);
   return {
     ...job, won: s.chapter.won, endReason: s.endReason, endDay: s.day, reached: s.chapter.won ? n : s.chapter.index,
-    doneDay, bottleneck, worth, place: placeOf(s), ms: Date.now() - t0,
+    doneDay, bottleneck, worth, place: placeOf(s), crossDay, ms: Date.now() - t0,
   };
 }
 
@@ -278,6 +289,10 @@ function reportFree(rs: GameRecord[], bot: string, diff: string): void {
   console.log(`\n=== ${bot} (free play, goal ${goal?.kind === 'target' ? `a worth of ${goal.worth}` : 'the richest house'}) on ${diff}: ${n} games ===`);
   const metYears = won.map(r => yearAt(r.doneDay[0] ?? r.endDay));
   console.log(`goal met ${pct(won.length, n)}${goal?.kind === 'target' && won.length ? ` (q1 ${yr(quantile(metYears, 0.25))}, median ${yr(quantile(metYears, 0.5))}, q3 ${yr(quantile(metYears, 0.75))})` : ''}   bankrupt ${pct(bankrupt.length, n)}`);
+  console.log(`targets reached (from the same games): ${GOAL_TARGETS.map((g, i) => {
+    const ys = rs.map(r => r.crossDay[i]).filter((d): d is number => d !== null).map(yearAt);
+    return `${k(g)} ${pct(ys.length, n)}${ys.length ? ` (median ${yr(quantile(ys, 0.5))})` : ''}`;
+  }).join(', ')}`);
   console.log(`final place: ${[1, 2, 3, 4, 5].map(p => `${p}: ${pct(rs.filter(r => r.place === p).length, n)}`).join(', ')}`);
   const pw = rs.map(r => r.worth.player);
   const line = [`player ${k(quantile(pw, 0.5))} (q1 ${k(quantile(pw, 0.25))}, q3 ${k(quantile(pw, 0.75))})`];

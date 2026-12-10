@@ -13,7 +13,7 @@ import { thinkHouses } from './ai';
 import { checkChapter } from './chapters';
 import { ledgerDay, recordRunning, recordTransfer, recordTrip, recordWorkshop } from './ledger';
 import { runVariety } from './variety';
-import { settleGoal } from './modes';
+import { presetOf, settleGoal } from './modes';
 import type { GameState, GoodId, Unit } from './types';
 import {
   activeBuilding, addCargo, adjustFavour, book, adjustStanding, cargoTotal, cityName, creditLimit, earn, ensureWarehouse,
@@ -431,7 +431,10 @@ function runFinance(s: GameState): void {
   const h = s.houses.player;
   if (s.day % 7 === 0) {
     const worth = netWorth(s, 'player');
-    if (worth > HOUSEHOLD_FROM) spend(s, 'player', worth * DIFFICULTY[s.difficulty].overhead * 7 / 365, 'household');
+    // Free play adds the same share to every house's (MODE_PRESETS household); zero elsewhere.
+    const extra = presetOf(s).household;
+    const rate = extra ? DIFFICULTY[s.difficulty].overhead + extra : DIFFICULTY[s.difficulty].overhead;
+    if (worth > HOUSEHOLD_FROM) spend(s, 'player', worth * rate * 7 / 365, 'household');
   }
 
   // The Medici credit line: interest, then a reckoning if the house is over its limit too long.
