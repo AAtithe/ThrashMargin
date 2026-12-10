@@ -90,7 +90,7 @@ mission AI once the round-1 opponent work lands.
 - [x] B. Bigger battles: 3 and 4 sides, free for all or teams, fair maps, several-enemy commanders.
   - [x] Seat fairness measured: 4 sides free for all within two standard errors over 120 seeds.
   - [x] Two against one balanced by the lone side's starting credits (48% for the pair over 60 seeds).
-  - [ ] Side 3 is out first more often than the others in a free for all (38 of 120, against 30 expected).
+  - [ ] Side 3 is out first more often than the others in a free for all (38 of 120, against 30 expected). (2026-12-10, 240 seeds: the two top seats are weak, 17% and 20% against 30% and 33%, out first 75 and 73 times. Mostly positional; two tie-break fixes measured worse and were not kept. See the design log.)
   - [ ] The camera opens on side 0's base only; nothing yet points at where the allies are.
 - [x] C. Campaign act two: missions 9 to 14, escort and timed objectives, a second theatre map.
   - [x] Objectives escort, destroyWithin and holdZone with reset; structure powers in a mission.
@@ -132,7 +132,7 @@ mission AI once the round-1 opponent work lands.
 - [x] B. Heroes in free play behind a setup option (Command Academy, one of each, revive after 90s at half price).
   - [x] The stat card and How to play's unit grids read the catalogue's hero cost and time (0); they should read `costFor` and `buildTicksFor` (integration, with A's per-army stat tip).
   - [x] The computer recruits heroes from about minute 13, and Hard advanced battles now end at about 22 minutes (D's formations): on Hard they rarely act before the end. Fixed in the computer: on Hard with heroes on it builds the Tech Centre in its turn, and its Engineer, Commando and Spy go with each wave. Both on Hard only; Normal and Easy play exactly as before. Over 40 Hard battles a hero now acts in 27 (20 before), 8.5 abilities a battle (2.6); Hard with heroes beats Normal 71.3% both ways round over 300 battles (66.0% before). See the build log (2026-11-12).
-  - [ ] With heroes on, about 1 battle in 120 runs to the cap (4 of 600 on the ladder before the fix above, 5 after): both sides broke with no haulers, or the ore gone and an army at home that never attacks. The end-game stall, not a hero fault, but it wants a look.
+  - [ ] (2026-12-10: 3 of 750, down from 4 to 5 of 600.) With heroes on, about 1 battle in 120 runs to the cap (4 of 600 on the ladder before the fix above, 5 after): both sides broke with no haulers, or the ore gone and an army at home that never attacks. The end-game stall, not a hero fault, but it wants a look.
 - [x] C. Generals. A doctrine General per seat (two per army, a perks bundle on
   that side alone) and, behind "Generals: On", a field General unit with a command aura.
   - [x] The link "a General leads a formation" waits for workstream D, at integration.
@@ -152,13 +152,14 @@ mission AI once the round-1 opponent work lands.
   - [x] On a tablet (touch, but not `layout.phone`) the objectives keep the desktop's 57 by 17px Hide and 44 by 18px Show. Out of scope for the phone fix; no check opens a mission on a tablet. (The finger sizing is now keyed on touch, not on the phone: on a tablet the panel keeps its desktop place, but Hide is 69 by 40px, a showable row is one 40px button and the pill is 40px tall. The check also found a targeting hint running under the panel, and under the pill upright, on every tablet; the banners now keep to the lane left of the panel and drop below the pill. The touch guard checks four tablets both ways up, in both missions. See the design log, 2026-11-21.)
   - [x] On a touch screen 1100px wide or more (the iPad Pro 11 and the Galaxy Tab S4 on their sides) the battle header shows its full desktop row, and only the back button and Pause are touch sized: the Controls button is 26 by 26px, Motion, the theme switch and Fullscreen 26px tall, and the full header check reports two pairs of buttons in that row overlapping. Found by the tablet check, which holds only the touch-sized buttons (back, Pause, Menu) for now. (The two overlapping pairs were the speed strip's shared 1px border, which is meant; the real faults were the four small buttons, the volume slider 16px tall and, in a skirmish on the Galaxy Tab S4, Fullscreen running 1px off the window. On touch the full row now ends in a Menu holding the display settings, the Controls button is a 40px square and the slider 40px tall; the Menu's display buttons are 40px tall on every touch screen. The touch guard checks every header control on all eight tablet views in both missions, a skirmish and a War for the Planet battle, running and paused, and the Menu. See the design log, 2026-11-21.)
   - [x] In the battle Menu on a phone or a tablet under 1100px wide, the volume slider is 110 by 16px, under the 40px tap-target minimum. It is the sheet's slider, not the header's; the header's is 40px tall on touch. (On touch the Menu carries `data-touch` like the header, and the slider there is 110 by 40px, the same row height as before. On every touch screen, Menu and header alike, the slider draws its own 6px track and a 24px thumb (the browser's was 16px at any height), with the fill following the volume; the header's touch slider is 72px wide so the bigger thumb keeps its travel. A mouse keeps the browser's slider, pixel for pixel. Nothing else in the Menu was under 40px. The touch guard opens the Menu on all five phones and all eight tablet views, fails on any button or slider under 40px either way, and checks that a tap, a drag and the arrow keys each change the stored volume. See the design log, 2026-11-22.)
-  - [ ] Ashen won 16 of 23 advanced battles with Heroes and Generals on (Normal, both seats): too few to read; wants a 150-seed ladder run with those options (the ladder now has `--heroes` and `--generals`).
-  - [ ] An Ashen side down to a Kestrel and a Repair Truck leaves the Kestrel parked, so the battle stalls to its cap against a side with structures alone (one battle in 24).
+  - [x] Ashen won 16 of 23 advanced battles with Heroes and Generals on (Normal, both seats): too few to read; wants a 150-seed ladder run with those options (the ladder now has `--heroes` and `--generals`). (2026-12-10, 150 seeds a match: Normal 42.3%, Hard 49.7%.)
+  - [ ] Ashen at Normal with heroes and Generals: 42.3% (37 to 48%), a little weak.
+  - [x] An Ashen side down to a Kestrel and a Repair Truck leaves the Kestrel parked, so the battle stalls to its cap against a side with structures alone (one battle in 24). (2026-12-10: a side down to aircraft strikes the softest structure.)
 
 ## Found along the way
 
 - [x] Haulers freezing on the way home (path clipped a blocked corner, or was cut by a new structure).
-- [ ] Plains map: side 0 wins 42% of mirror games.
+- [x] Plains map: side 0 wins 42% of mirror games. (2026-12-10: 147 to 153 over 300 seeds; does not reproduce.)
 
 - [x] Seat imbalance: side 1 won 78% of mirror games (structure fronts faced the enemy for side 1).
   Now 43% to 56% over 150 games.
@@ -166,9 +167,22 @@ mission AI once the round-1 opponent work lands.
 - [ ] Side 1's refinery chute and factory door are drawn on the south face; its front is now north.
 - [ ] A real-GPU frame-rate check of the round-1 effects (headless measurements only so far).
 
+## 2026-12-10: reasons to come back, polish, the editor
+
+- [x] Chosen commanders: a named commander per computer seat, with characters on.
+- [x] Survival: waves from the edges, no enemy base, scored on time held and waves held.
+- [x] Replays: every new battle records its orders; "Watch the replay" on the end card.
+- [x] The daily challenge: one survival battle a day for everyone, scored on the server, top 20 in the lobby.
+- [x] A distinct side palette for colour-blind players; rebindable single-letter commands.
+- [x] Hero talents in the campaign: two tiers, one pick each.
+- [x] The map editor: mirrored painting, checked against the generator's own rules, maps in the browser.
+- [x] Online play: decided against on this deployment (`fireline-online-play-decision.md`).
+- [ ] Asynchronous duels (a challenge inbox scored like the daily challenge), if wanted.
+- [ ] Custom maps for three and four sides, and saved to the account rather than the browser.
+
 ## Later rounds
 
 - Skirmish options: two computer opponents, map size.
 - Touch controls (tap to select, tap-and-hold for orders).
-- Ambient music bed.
+- [x] Ambient music bed (2026-12-10: a generated bed, its filter following the fighting, its own level).
 - A scripted "human player" in the harness so balance can be measured without hand play.

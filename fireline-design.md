@@ -4159,3 +4159,90 @@ forward infantry only made more battles hit:
 After: all twelve sides build Battlefield Command over the six seeds, and no held battle is decided
 before minute 30. Infantry, armour, high tiers and Brutal suites pass; the legacy toggle-off battle
 (scripts/armour-offhash.ts) keeps its hash.
+
+### 2026-12-10: Reasons to come back (commanders, survival, replays, the daily challenge), polish, and the map editor
+
+Built in one round from a ranked list: close the open balance items, give players a reason to return,
+polish, then the large bets. Every new rule is behind a setup key that `normaliseSetup` adds only when it
+is on, so every older setup, pinned hash and save plays exactly as before.
+
+**Chosen commanders.** With characters on, each computer seat can be given a named commander
+(`setup.commanders`, `CommanderField.tsx`); an empty seat still draws from the seed (`characterOf`).
+
+**Survival** (`setup.survival`, `survival.ts`). Two sides, conquest, no Grand War. The enemy has no base;
+waves come from the map's edges on their own salted stream (never the battle's `rngSeed`), from minute three,
+the gap shrinking from 90 to 45 seconds, a second entry lane from wave 6 and a third from wave 12, at most 90
+enemies alive. Holding through a wave pays 150 credits times its number. Score: seconds held plus 60 a wave
+held. Difficulty scales the waves (0.7, 1, 1.35). Two scripted runs: Normal ended at 18.5 minutes (13 waves),
+Hard at 26 minutes (23 waves, 85 enemies at the peak); the largest save 74 KB.
+
+**Replays** (`replay.ts`). A new battle records its setup and every accepted order with its tick
+(`processAction` appends; refused orders and plain ticks are not kept), capped at 4,000 orders or 160 KB,
+past which the log is marked full and the battle can no longer be replayed. Not recorded on vast,
+continental or Grand War battles. The end card offers "Watch the replay" (`/replay/:id`), which rebuilds the
+start state and plays the orders at up to 16 ticks a frame. `drive-replay.ts` checks four recorded battles,
+survival included, match the original at every checkpoint, through a save mid-battle.
+
+**The daily challenge** (`daily.ts`, `fireline_daily`). One survival battle a day, the same for everyone: the
+server builds it (`POST mode:'daily'` ignores anything in the body), and scores a finished attempt from the
+saved state (`recordDaily`), keeping each account's best. The lobby's section 04 shows the top 20. A setup
+or seed that differs from the day's in any way is not scored (`isDailyBattle`), nor is an unfinished battle
+or a sent score. Friendly-table level of trust: the client runs the battle, so a modified client could
+still play an easier battle that serialises the same; the server checks shape and the replay's seed, not
+every tick.
+
+**Gunships finish a stalled end game** (`aiAir.ts`). A side down to aircraft with no armed ground unit
+(`lastForce`) sends its strike at the softest enemy structure (danger, then distance) instead of waiting
+for a target its ground army would have marked. This was the Kestrel parked to the cap.
+
+**Polish.** A distinct side palette (Okabe-Ito, `sidePalette.ts`, `fl_sides`) for colour-blind players, in
+the Display menu; rebindable single-letter commands (`keymap.ts`, `fl_keys`; moving a command onto another's
+key swaps them); a generated music bed (`sound.ts`: four voices on Am, F, C, G, the filter opening with the
+fighting, its own level); hero talents (`HERO_TALENTS`, two tiers at levels 3 and 5, one pick each, for good,
+in the campaign's Heroes panel: 15% health or a 20% shorter ability, then 15% damage or 0.5% health a second).
+A hero without talents is the same object as before. `drive-talents.ts`.
+
+**The map editor** (`/editor`, `customMap.ts`). A two-sided standard map painted with the mirror always on,
+checked live against `mapProblem`, the same rules every generated map must pass, so a custom battle is as
+fair as a generated one. Maps are kept in the browser (`fl_maps`) and ride in `setup.custom`, which
+`normaliseSetup` checks again on both sides and drops if any rule breaks. `drive-custommap.ts`, and two
+API checks. Scenario scripting (objectives, triggers) is not built: the skirmish options already set
+credits, tech, victory and commanders, and missions keep their own format.
+
+**Online play.** Not built; the reasons and the cost are in `fireline-online-play-decision.md`.
+
+**Balance measurements this round.**
+
+- *Plains, two sides.* The Normal mirror on plains over 300 seeds: side 0 won 147, side 1 won 153 (49% to
+  51%), none unfinished. The old reading of 42% for side 0 does not reproduce; the item is closed.
+- *Four sides, free for all* (`sides-fairness.ts`, 240 seeds, advanced tech, Normal): seat 0 won 30.2%, seat 1
+  17.0%, seat 2 33.2%, seat 3 19.6% (a fair seat 25% ± 5.6); out first 45, 75, 47 and 73 times. The two
+  bottom seats (0 bottom-left, 2 bottom-right) beat the two top seats (1 top-right, 3 top-left). The
+  four-sided maps are symmetric every way (quarter turn, half turn and diagonal, every type, checked), so
+  the ground is not the cause. With every base moved to its mirror top to bottom (`--flip`, 120 seeds),
+  the bottom seats still led, 66 wins to 54, with seat 0 now top-left at 15.8%: most of the bias follows
+  the place, not the seat number.
+  Two fixes to the commander's tie-breaks (where it waits, `openGround`, and where it builds, the
+  placement sort; both mirror top to bottom only, by `frontDir`) were tried and measured, and both made
+  it worse, so neither was kept:
+
+  | Tie-breaks | Seeds | Seat 0 | Seat 1 | Seat 2 | Seat 3 |
+  |---|---|---|---|---|---|
+  | As they are (mirrored top to bottom) | 240 | 30% | 17% | 33% | 20% |
+  | Mirrored on both axes by the base's place | 200 | 26% | 15% | 39% | 20% |
+  | Turned a quarter turn per base, as `chooseEnemy` turns | 160 | 18% | 19% | 48% | 20% |
+
+  Two things learned. The search order is a strong lever on a side's strength (the bottom-right seat moved
+  from 33% to 48% on the tie-break alone). And the remaining asymmetry is somewhere the tie-breaks do not
+  reach: the doors, docks and exit lanes (`frontRow`, `laneRow`), the riflemen and the facing of new units
+  all follow `frontDir`, top to bottom only, while the commander's choice of enemy turns clockwise. The next
+  step is to turn the structures' fronts with the base as well, then measure the three variants again;
+  two-sided battles must keep their hashes. Still open.
+- *Ashen against Meridian with heroes and Generals* (`ai-ladder.ts --factions --heroes --generals`, 150 seeds
+  a match, both seats): Normal, Ashen won 127 of 300 (42.3%, 95% interval 37 to 48%); Hard, 149 of 300
+  (49.7%, 44 to 55%). The Meridian mirror at Normal: side 0 55%. The earlier "16 of 23" was noise; at Normal
+  with these options Ashen is now a little weak, and Hard is even. Hard on side 1 wins 93% either way round
+  (its income bonus is side 1's alone, as the ladder's notes say).
+- *The end-game stall.* That ladder ran 750 battles with heroes and Generals on: 3 reached the cap (0.4%),
+  against 4 to 5 in 600 (0.7 to 0.8%) before the Gunship strike change. Fewer, not none; the three seeds are
+  81, 68 and 109 of the Normal Ashen rows, for the next look.
