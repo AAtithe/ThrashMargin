@@ -1,5 +1,7 @@
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
+import { hasTalent } from './mission';
+import { TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
 import { labWorking, productionOn, productionStep, spendMunition, truckStep } from './production';
@@ -476,6 +478,11 @@ function heroes(s: GameState, ctx: Ctx): void {
     const h = u.hero;
     if (!h || u.hp <= 0) continue;
     if (h.abilityCd > 0) h.abilityCd--;
+    // Hero talents: field repairs, a little health back every second (rules.ts TALENT_REGEN_PER_SECOND).
+    if (h.talents && s.tick % TICKS_PER_SECOND === 0 && hasTalent(u, 'regen')) {
+      const max = maxHpOf(u);
+      if (u.hp < max) u.hp = Math.min(max, u.hp + Math.max(1, Math.round(max * TALENT_REGEN_PER_SECOND)));
+    }
     const a = h.active;
     if (a?.kind === 'overdrive' && s.tick >= a.until) delete h.active;
     else if (a?.kind === 'capture') {

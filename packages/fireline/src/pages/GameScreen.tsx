@@ -1,3 +1,5 @@
+import { remapKey } from '../lib/keymap';
+import KeyBindingsPanel from '../components/KeyBindingsPanel';
 import { canReplay, replayStart, replayStep, type ReplayLog } from '../sim/replay';
 import { createInitialState } from '../sim/state';
 import { survivalScore, survivalTime } from '../sim/survival';
@@ -13,6 +15,7 @@ import { HERO_KEYS, HeroBar, HeroesButton, heroName, ObjectivesPanel, PowerBar, 
 import GuidedTour, { hasSeenGuidedTour } from '../components/GuidedTour';
 import FullscreenToggle from '../components/FullscreenToggle';
 import MotionToggle from '../components/MotionToggle';
+import SidesToggle from '../components/SidesToggle';
 import ThemeToggle from '../components/ThemeToggle';
 import { AIR_LIFT, TILE } from '../game/art';
 import { useLayout } from '../game/layout';
@@ -31,7 +34,7 @@ import { keyedList, nextStop, openKinds, standingKey, type Group, type Kind } fr
 import { QUICK_KEYS, clearFresh, markFresh, noteIncome, noteScouting, pins } from '../game/buildStores';
 import { airRoom } from '../sim/air';
 import { researchProblem } from '../sim/research';
-import { sound } from '../game/sound';
+import { MUSIC_LABEL, MUSIC_LEVELS, sound } from '../game/sound';
 import { statusOf, useSaves } from '../hooks/useSaves';
 import SaveLoadPanel, { type BattleFiles } from '../components/SaveLoadPanel';
 import CampaignFlow from './Campaign';
@@ -278,6 +281,8 @@ export function Battle({
   if (!renderer.current) renderer.current = new Renderer(initial.tiles, undefined, initial.mapW, initial.mapH);
   // The ground's painter is a worker that lives as long as the battle screen: let it go on leaving.
   useEffect(() => () => renderer.current?.dispose(), []);
+  // The music bed plays only while a battle screen is open.
+  useEffect(() => () => sound.stopMusic(), []);
   // Open on the Command Yard; in a mission with no base, on the middle of our units.
   const hq = initial.buildings.find(b => b.owner === 0 && b.kind === 'hq');
   const ours = initial.units.filter(u => u.owner === 0);
@@ -1214,7 +1219,8 @@ export function Battle({
       if (saveOpenRef.current) return;
       keys.current.add(e.key);
       const ov = overlay.current;
-      const k = e.key.toLowerCase();
+      // Rebindable keys (lib/keymap.ts): a key the player moved a command to reads as its default.
+      const k = remapKey(e.key.toLowerCase());
       if (e.code === 'Backquote' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // ` opens and closes the build window.
         e.preventDefault();
@@ -1506,6 +1512,13 @@ export function Battle({
         } else {
           prev.current = cur.current;
         }
+        // The music bed (game/sound.ts): heat from the shots in flight; calm while paused or over.
+        if (sound.unlocked && sound.prefs.music > 0) {
+          const st = cur.current;
+          const live = !pausedRef.current && st.winner === null && !st.mission?.result;
+          if (live) sound.startMusic();
+          sound.musicStep(live ? Math.min(1, st.projectiles.length / 24) : 0, now / 1000);
+        }
         const ctx = canvas.getContext('2d');
         if (ctx) renderer.current!.draw(ctx, cur.current, prev.current, alpha, c, overlay.current, now, dpr);
         // Campaign: rings over the places an objective sends you (extraction, a zone to hold).
@@ -1721,6 +1734,20 @@ export function Battle({
         onChange={e => changeSound({ volume: Number(e.target.value) })}
         style={rangeStyle}
       />
+      {/* The music bed (2026-12-10): Off, Low, Full, under the volume above. */}
+      <button
+        type="button"
+        className="fl-d-btn"
+        style={big ?? undefined}
+        data-testid="music-button"
+        title="Music: off, low or full"
+        onClick={() => {
+          const i = MUSIC_LEVELS.findIndex(v => Math.abs(v - soundPrefs.music) < 0.01);
+          changeSound({ music: MUSIC_LEVELS[(i + 1) % MUSIC_LEVELS.length] });
+        }}
+      >
+        {MUSIC_LABEL(soundPrefs.music)}
+      </button>
     </div>
   );
   // The tour teaches a skirmish base; a campaign or planet battle has no Tour button.
@@ -1901,6 +1928,7 @@ export function Battle({
             ) : (
               <div className="fl-d-group fl-d-view" role="group" aria-label="Display">
                 <MotionToggle style={viewBtn} />
+                <SidesToggle style={viewBtn} />
                 <ThemeToggle style={viewBtn} />
                 <FullscreenToggle style={viewBtn} />
               </div>
@@ -1942,6 +1970,7 @@ export function Battle({
               <span style={menuLabel}>Display</span>
               <ThemeToggle style={sheetViewBtn} />
               <MotionToggle style={sheetViewBtn} />
+              <SidesToggle style={sheetViewBtn} />
               <FullscreenToggle style={sheetViewBtn} />
             </div>
             <div style={menuRow}>
@@ -2339,6 +2368,7 @@ export function Battle({
                   </button>
                 </header>
                 <Controls campaign={!!mission} touch={layout.touch} />
+                {!layout.touch && <KeyBindingsPanel />}
               </div>
             </div>
           )}

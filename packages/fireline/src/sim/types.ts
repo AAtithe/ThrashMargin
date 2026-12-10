@@ -176,6 +176,8 @@ export interface Unit {
 export interface HeroState {
   level: number;
   xp: number;
+  /** Hero talents (rules.ts HERO_TALENTS): 'a', 'b' or '-' per tier. Absent: none, as before. */
+  talents?: string;
   /** Ticks until the ability can be used again; 0 means ready. */
   abilityCd: number;
   /**
@@ -1075,7 +1077,7 @@ export interface MissionContext {
   createdAt: number;
   perks: Perks;
   /** Heroes brought into this mission and their carried-over xp. Wounded heroes start at half health. */
-  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean }>>;
+  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean; /** Hero talents (rules.ts), 'a'/'b'/'-' per tier. */ talents?: string }>>;
   /** Tech the campaign has unlocked so far, added to the mission's own list. */
   extraTech: (BuildingKind | UnitKind)[];
   extraPowers: SupportPower[];

@@ -1,4 +1,4 @@
-import { HERO_KINDS, type Difficulty, type HeroKind, type SupportPower } from '../sim/rules';
+import { HERO_KINDS, TALENT_LEVELS, heroLevelFor, type Difficulty, type HeroKind, type SupportPower } from '../sim/rules';
 import { CAMPAIGN_LEVEL, isCampaignLevel, scaleMission, type CampaignLevel } from './difficulty';
 import type { MissionContext, MissionOutcome, MissionSpec, Perks } from '../sim/types';
 import { MISSIONS } from './missions';
@@ -170,6 +170,30 @@ export function perkCost(c: CampaignState, perk: PerkId): number | null {
   return level >= spec.maxLevel ? null : spec.cost[level];
 }
 
+/** A hero's talents as the string its unit carries ('a', 'b' or '-' per tier). */
+export function talentString(rec: HeroRecord): string {
+  return [0, 1].map(i => rec.talents?.[i] ?? '-').join('');
+}
+
+/** Why a hero cannot take this talent now, or null: unlocked, the tier's level reached, not yet chosen. */
+export function talentProblem(c: CampaignState, hero: HeroKind, tier: 0 | 1): string | null {
+  const rec = c.heroes[hero];
+  if (!rec?.unlocked) return 'Not yet recruited.';
+  if (tier !== 0 && tier !== 1) return 'No such talent.';
+  if (heroLevelFor(rec.xp) < TALENT_LEVELS[tier]) return `Opens at level ${TALENT_LEVELS[tier]}.`;
+  if (rec.talents?.[tier]) return 'Already chosen.';
+  return null;
+}
+
+/** Returns a new state with the talent taken; the same object if it cannot be taken. Chosen once, for good. */
+export function chooseTalent(c: CampaignState, hero: HeroKind, tier: 0 | 1, pick: 'a' | 'b'): CampaignState {
+  if ((pick !== 'a' && pick !== 'b') || talentProblem(c, hero, tier)) return c;
+  const rec = c.heroes[hero];
+  const talents = [rec.talents?.[0] ?? null, rec.talents?.[1] ?? null];
+  talents[tier] = pick;
+  return { ...c, heroes: { ...c.heroes, [hero]: { ...rec, talents } } };
+}
+
 /** Returns a new state with the perk bought; returns the same object if it cannot be bought. */
 export function buyPerk(c: CampaignState, perk: PerkId): CampaignState {
   if (perkProblem(c, perk)) return c;
@@ -215,7 +239,7 @@ export function missionContext(c: CampaignState, spec: MissionSpec, id: string, 
   const heroes: MissionContext['heroes'] = {};
   for (const h of heroesFor(c, spec)) {
     const rec = c.heroes[h] ?? freshHero();
-    heroes[h] = { xp: rec.xp, wounded: rec.wounded };
+    heroes[h] = { xp: rec.xp, wounded: rec.wounded, ...(rec.talents?.some(x => x) ? { talents: talentString(rec) } : {}) };
   }
   const extraPowers: SupportPower[] = POWER_PERKS.filter(p => perkLevel(c, p.perk) > 0).map(p => p.power);
   const level = campaignLevel(c);

@@ -2319,6 +2319,54 @@ export const HERO_COOLDOWN_PER_LEVEL = 0.06;
 /** Xp a hero earns for a kill: a unit is worth its cost / 20 (min 5), a structure 40. */
 export const HERO_XP_STRUCTURE = 40;
 
+/**
+ * Hero talents (2026-12-10): at level 3 and again at level 5 a campaign hero takes one of two talents,
+ * chosen between missions (campaign/progression.ts chooseTalent) and carried in the save. Each talent is
+ * one of four plain effects, named for the hero. A hero with no talents plays exactly as before.
+ */
+export type TalentEffect = 'hp' | 'cooldown' | 'damage' | 'regen';
+export interface TalentSpec {
+  name: string;
+  blurb: string;
+  effect: TalentEffect;
+}
+/** The level each tier opens at: tier 0 at level 3, tier 1 at level 5. */
+export const TALENT_LEVELS = [3, 5] as const;
+export const TALENT_HP_MUL = 1.15;
+export const TALENT_DAMAGE_MUL = 1.15;
+export const TALENT_COOLDOWN_MUL = 0.8;
+/** Field repairs: this share of full health back every second, out of combat or in it. */
+export const TALENT_REGEN_PER_SECOND = 0.005;
+const T = (name: string, effect: TalentEffect, blurb: string): TalentSpec => ({ name, effect, blurb });
+export const HERO_TALENTS: Record<HeroKind, [[TalentSpec, TalentSpec], [TalentSpec, TalentSpec]]> = {
+  spy: [
+    [T('Iron nerve', 'hp', '15% more health.'), T('Quick study', 'cooldown', 'Infiltrate is ready again 20% sooner.')],
+    [T('Sharpshooter', 'damage', '15% more damage.'), T('Field kit', 'regen', 'Recovers 0.5% of full health a second.')],
+  ],
+  commando: [
+    [T('Hardened', 'hp', '15% more health.'), T('Short fuse', 'cooldown', 'Demolition charges ready again 20% sooner.')],
+    [T('Close quarters', 'damage', '15% more damage.'), T('Second wind', 'regen', 'Recovers 0.5% of full health a second.')],
+  ],
+  engineer: [
+    [T('Plated vest', 'hp', '15% more health.'), T('Efficient', 'cooldown', 'Capture is ready again 20% sooner.')],
+    [T('Overcharged tools', 'damage', '15% more damage.'), T('Self-repair', 'regen', 'Recovers 0.5% of full health a second.')],
+  ],
+  ace: [
+    [T('Reinforced hull', 'hp', '15% more health.'), T('Hot engine', 'cooldown', 'Overdrive is ready again 20% sooner.')],
+    [T('Gunnery', 'damage', '15% more damage.'), T('Field repairs', 'regen', 'Recovers 0.5% of full health a second.')],
+  ],
+};
+/** The talents a hero holds, as the string carried on its unit ('a', 'b' or '-' per tier). */
+export function talentEffects(kind: HeroKind, talents: string | undefined): TalentEffect[] {
+  if (!talents) return [];
+  const out: TalentEffect[] = [];
+  for (let tier = 0; tier < 2; tier++) {
+    const c = talents[tier];
+    if (c === 'a' || c === 'b') out.push(HERO_TALENTS[kind][tier][c === 'a' ? 0 : 1].effect);
+  }
+  return out;
+}
+
 export function heroLevelFor(xp: number): number {
   let l = 1;
   while (l < HERO_MAX_LEVEL && xp >= HERO_LEVEL_XP[l]) l++;

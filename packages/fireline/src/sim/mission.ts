@@ -12,6 +12,11 @@ import {
   HERO_ABILITY,
   HERO_COOLDOWN_PER_LEVEL,
   HERO_DAMAGE_PER_LEVEL,
+  TALENT_COOLDOWN_MUL,
+  TALENT_DAMAGE_MUL,
+  TALENT_HP_MUL,
+  talentEffects,
+  type TalentEffect,
   HERO_HP_PER_LEVEL,
   HERO_XP_ABILITY,
   HERO_XP_STRUCTURE,
@@ -228,7 +233,8 @@ export function placeUnits(s: GameState, owner: Owner, kinds: UnitKind[], x: num
 export function heroMaxHp(s: GameState, u: Unit, level: number): number {
   const perks = perksFor(s, u.owner);
   const perk = perks ? perks.unitHpMul : 1;
-  return Math.max(1, Math.round(unitSpecOf(s, u).hp * perk * (1 + HERO_HP_PER_LEVEL * (level - 1))));
+  const talent = hasTalent(u, 'hp') ? TALENT_HP_MUL : 1;
+  return Math.max(1, Math.round(unitSpecOf(s, u).hp * perk * (1 + HERO_HP_PER_LEVEL * (level - 1)) * talent));
 }
 
 export function setMaxHp(u: Unit, v: number): void {
@@ -242,7 +248,7 @@ export function setMaxHp(u: Unit, v: number): void {
  * side 0's Armour perk), half of it for a wounded hero. Unknown kinds and repeats are skipped.
  * Returns the heroes that found room. Used by missions and planet battles alike.
  */
-export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind; xp: number; wounded: boolean }[], x: number, y: number): Unit[] {
+export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind; xp: number; wounded: boolean; talents?: string }[], x: number, y: number): Unit[] {
   const list = heroes.filter((h, i, all) => UNITS[h.kind]?.hero && all.findIndex(o => o.kind === h.kind) === i);
   const placed = placeUnits(s, owner, list.map(h => h.kind), x, y);
   for (const u of placed) {
@@ -250,6 +256,9 @@ export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind
     const xp = Math.max(0, Math.floor(carried.xp || 0));
     const level = heroLevelFor(xp);
     u.hero = { level, xp, abilityCd: 0 };
+    // Hero talents: only when the career has chosen any, so a hero without them is the same object as before.
+    const t = typeof carried.talents === 'string' && /^[ab-]{1,2}$/.test(carried.talents) && /[ab]/.test(carried.talents) ? carried.talents : undefined;
+    if (t) u.hero.talents = t;
     const max = heroMaxHp(s, u, level);
     setMaxHp(u, max);
     u.hp = carried.wounded ? Math.max(1, Math.round(max / 2)) : max;
@@ -335,7 +344,7 @@ export function createMissionState(spec: MissionSpec, ctx: MissionContext): Game
   placeHeroes(
     s,
     0,
-    heroes.map(kind => ({ kind, xp: ctx.heroes[kind]!.xp, wounded: ctx.heroes[kind]!.wounded })),
+    heroes.map(kind => ({ kind, xp: ctx.heroes[kind]!.xp, wounded: ctx.heroes[kind]!.wounded, talents: ctx.heroes[kind]!.talents })),
     muster0.x,
     muster0.y,
   );
@@ -527,10 +536,15 @@ export function missionOutcome(s: GameState): MissionOutcome | null {
 // ---------------------------------------------------------------------------------------------
 // Heroes
 
-export const heroDamageMul = (u: Unit): number => (u.hero ? 1 + HERO_DAMAGE_PER_LEVEL * (u.hero.level - 1) : 1);
+export const heroDamageMul = (u: Unit): number =>
+  u.hero ? (1 + HERO_DAMAGE_PER_LEVEL * (u.hero.level - 1)) * (hasTalent(u, 'damage') ? TALENT_DAMAGE_MUL : 1) : 1;
+/** Whether a hero holds a talent with this effect (rules.ts HERO_TALENTS). */
+export const hasTalent = (u: Unit, effect: TalentEffect): boolean =>
+  !!u.hero?.talents && talentEffects(u.kind as HeroKind, u.hero.talents).includes(effect);
 
-export function abilityCooldown(kind: HeroKind, level: number): number {
-  return Math.round(HERO_ABILITY[kind].cooldown * (1 - HERO_COOLDOWN_PER_LEVEL * (level - 1)));
+export function abilityCooldown(kind: HeroKind, level: number, talents?: string): number {
+  const t = talents && talentEffects(kind, talents).includes('cooldown') ? TALENT_COOLDOWN_MUL : 1;
+  return Math.round(HERO_ABILITY[kind].cooldown * (1 - HERO_COOLDOWN_PER_LEVEL * (level - 1)) * t);
 }
 
 /** Xp for a hero; a level gained raises its health and damage, shows an effect and is logged. */
@@ -568,7 +582,7 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
   const say = (text: string, tone: 'info' | 'good' | 'bad' = 'good') => owner === 0 && log(s, text, tone);
   if (kind === 'ace') {
     h.active = { kind: 'overdrive', until: s.tick + OVERDRIVE_TICKS };
-    h.abilityCd = abilityCooldown(kind, h.level);
+    h.abilityCd = abilityCooldown(kind, h.level, h.talents);
     say('The Ace: overdrive.');
     return;
   }
@@ -586,7 +600,7 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     say(`The Engineer is taking over the enemy ${name}.`, 'info');
     return;
   }
-  h.abilityCd = abilityCooldown(kind, h.level);
+  h.abilityCd = abilityCooldown(kind, h.level, h.talents);
   // round6:B. Heroes in free play: the player hears of an enemy hero at work on their base.
   if (!s.mission && owner !== 0 && b.owner === 0) log(s, kind === 'commando' ? `Enemy charge set on our ${name}.` : `An enemy Spy got into our ${name}.`, 'bad');
   if (kind === 'commando') {
@@ -660,7 +674,7 @@ export function completeCapture(s: GameState, u: Unit, b: Building): void {
   noteEvent(s, 'capture', b.kind, u.owner);
   const h = u.hero!;
   delete h.active;
-  h.abilityCd = abilityCooldown(u.kind as HeroKind, h.level);
+  h.abilityCd = abilityCooldown(u.kind as HeroKind, h.level, h.talents);
   gainHeroXp(s, u, HERO_XP_ABILITY);
 }
 

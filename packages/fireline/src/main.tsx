@@ -6,6 +6,7 @@ import HowToPlay from './pages/HowToPlay';
 import GameScreen, { ReplayScreen } from './pages/GameScreen';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
+import { applySidePalette } from './lib/sidePalette';
 // The campaign map's typeface (game/campaignArt.ts): latin only, bundled and served from this origin.
 import '@fontsource/old-standard-tt/latin-400.css';
 import '@fontsource/old-standard-tt/latin-400-italic.css';
@@ -19,6 +20,8 @@ import './styles.css';
 applyScheme(initialScheme());
 // The portal's animation pace (full, quick, off), shared by every game (lib/motion.ts).
 initMotion();
+// Side colours, Standard or Distinct (lib/sidePalette.ts), before anything is drawn.
+applySidePalette();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

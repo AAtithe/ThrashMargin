@@ -2197,6 +2197,11 @@ kbd {
   border: 1px solid var(--ui-rule);
   border-radius: 4px;
 }
+.fl-talents { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.fl-talent-tier { display: flex; flex-direction: column; gap: 4px; }
+.fl-talent-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; }
+.fl-camp-btn.fl-talent { text-align: left; white-space: normal; min-height: 40px; }
+.fl-camp-btn.fl-talent[data-chosen="1"] { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
 .fl-roster-card[data-unlocked="0"] {
   border-style: dashed;
 }
@@ -10060,4 +10065,22 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
 }
 .fl-daily-table tr[data-you='1'] td {
   font-weight: 600;
+}
+
+/* Side colours: Distinct (2026-12-10; lib/sidePalette.ts), apart for colour-blind players. */
+:root[data-sides="distinct"] {
+  --ui-side-0: #005a8f;
+  --ui-side-1: #a84900;
+  --ui-side-2: #94467a;
+  --ui-side-3: #6b6300;
+  --ui-team: #005a8f;
+  --ui-enemy: #a84900;
+}
+:root[data-theme="dark"][data-sides="distinct"] {
+  --ui-side-0: #56b4e9;
+  --ui-side-1: #ff8a3d;
+  --ui-side-2: #e3a0c8;
+  --ui-side-3: #f0e442;
+  --ui-team: #56b4e9;
+  --ui-enemy: #ff8a3d;
 }
