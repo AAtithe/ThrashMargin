@@ -789,6 +789,11 @@ export interface GameState {
   // ---- Battlefield events (2026-11-28; events.ts). Absent unless setup.events is on. ----------
   events?: import('./events').BattleEvents;
 
+  // ---- Survival (2026-12-10; survival.ts). Absent unless setup.survival is on. ----------------
+  survival?: import('./survival').SurvivalState;
+  /** Replays (2026-12-10; replay.ts): the start and the orders. Absent unless the battle was created to record. */
+  replay?: import('./replay').ReplayLog;
+
   // ---- War for the Planet (optional: absent on every skirmish and mission) -----------------
   /** A battle generated from the planet war (fireline-planet-design.md, section 14). */
   planet?: PlanetBattle;

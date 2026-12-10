@@ -2601,6 +2601,17 @@ export interface SkirmishSetup {
    */
   characters?: boolean;
   /**
+   * Chosen commanders (2026-12-10; characters.ts): one entry per seat, a character id or null for one
+   * drawn from the seed as before. Kept only with characters on, and only when some seat is chosen;
+   * absent, every seat draws its character exactly as before. Side 0's entry is ignored (the player).
+   */
+  commanders?: (import('./characters').CharacterId | null)[];
+  /**
+   * Survival (2026-12-10; survival.ts): no enemy base, endless growing waves from the map's edges, the
+   * score how long the base held. Two sides only, conquest only, never with Grand War. Absent: off.
+   */
+  survival?: boolean;
+  /**
    * Battlefield events (2026-11-28; events.ts): supply drops, ore strikes and a relief column arrive
    * during the battle at seeded times and places, to be raced for. Absent reads as off.
    */

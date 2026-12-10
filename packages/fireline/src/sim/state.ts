@@ -7,7 +7,9 @@ import { scaledFor, sharpOn } from './aiScale';
 import { generateMap, idx } from './map';
 import { generateSkirmishMap, randomMapType } from './maps';
 import { seedFromString } from './rng';
-import { characterSpec } from './characters';
+import { CHARACTER_IDS, characterSpec, type CharacterId } from './characters';
+import { startSurvival } from './survival';
+import { newReplay } from './replay';
 import { cloneEvents, migrateEvents, startEvents } from './events';
 import {
   BUILDINGS,
@@ -125,6 +127,8 @@ export interface NewGameOptions {
    * normaliseTeams, in place of teamsFor(n, setup.mode). Ignored with 2 sides (always [0, 1]).
    */
   teams?: number[];
+  /** Keep a replay log (replay.ts): the server and the browser set it for a new skirmish; the harness does not. */
+  record?: boolean;
 }
 
 /** A setup with every field valid: unknown values fall back to DEFAULT_SETUP's, credits are clamped. */
@@ -231,6 +235,14 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // plays exactly as before; the lobby states them (DEFAULT_SETUP has them on).
   const characters = r.characters === true;
   const events = r.events === true;
+  // Chosen commanders (2026-12-10): a known character per seat or null (drawn from the seed); side 0 is
+  // the player's and always null. Kept only with characters on and some seat chosen, so a setup without
+  // a choice stays exactly as it was.
+  const rc = Array.isArray(r.commanders) ? r.commanders : [];
+  const picks = seats.map(i => (i > 0 && CHARACTER_IDS.includes(rc[i] as CharacterId) ? (rc[i] as CharacterId) : null));
+  const commanders = characters && picks.some(c => c !== null) ? picks : null;
+  // Survival (2026-12-10; survival.ts): on only when exactly true, two sides, conquest, no Grand War.
+  const survival = r.survival === true && sides === 2 && victory === 'conquest' && !grand;
   // High tiers (2026-11-28; hightiers.ts): on only when exactly true, and only with advanced tech.
   // Absent reads as off whatever the base, so every older setup plays exactly as before.
   const highTiers = tech === 'advanced' && r.highTiers === true;
@@ -247,7 +259,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Armour Command (round 11; armour.ts): likewise on only when exactly true, with advanced tech and
   // development lines.
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}) };
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -521,6 +533,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
 
   for (const owner of sidesOf(s)) {
     const st = map.starts[owner];
+    // Survival (survival.ts): the enemy has no base; its waves come from the edges.
+    if (owner !== 0 && s.setup?.survival) continue;
     addBuilding(s, owner, 'hq', st.x, st.y, -100);
     // Three riflemen beside the yard, on the side facing the middle of the map.
     const dir = frontDir(s, owner);
@@ -533,12 +547,19 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     startGrand(s);
     startTrade(s);
   }
+  // Survival (survival.ts): the waves' own clock and stream. A no-op without setup.survival.
+  if (s.setup?.survival) startSurvival(s);
   updateExplored(s);
   // Battlefield events (2026-11-28, events.ts): the first one scheduled. Nothing without setup.events.
   startEvents(s);
   // round7:review begin. The after-action review: every new battle records its history (src/sim/history.ts).
   s.history = newHistory(s.players.length);
   // round7:review end.
+  // Replays (replay.ts, 2026-12-10): the battle's start and, as it is played, its orders. Only when asked.
+  if (opts.record) {
+    const r = newReplay(s, id, name, s.difficulty, opts.createdAt, !!opts.autopilot);
+    if (r) s.replay = r;
+  }
   return s;
 }
 

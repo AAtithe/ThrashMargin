@@ -329,6 +329,28 @@ function danger(cover: { x: number; y: number; r: number; b?: Building }[], x: n
 
 import { characterSpec } from './characters';
 
+/** Whether the side has no armed unit left on the ground (or at sea): its aircraft are all it can fight with. */
+function lastForce(s: GameState, owner: Owner): boolean {
+  for (const u of s.units) if (u.owner === owner && u.hp > 0 && !isAir(u) && unitSpecOf(s, u).weapon) return false;
+  return true;
+}
+
+/** The enemy structure fewest anti-air guns cover, nearest home on a tie (lowest id after that). */
+function softestStructure(s: GameState, owner: Owner, enemy: Building[], cover: { x: number; y: number; r: number; b?: Building }[], home: { x: number; y: number }): Building | null {
+  let best: Building | null = null;
+  let bestScore = Infinity;
+  for (const b of enemy) {
+    if (b.hp <= 0 || !isStructure(b) || !isEnemy(s, owner, b.owner)) continue;
+    const c = buildingCentre(b);
+    const score = danger(cover, c.x, c.y) * 1000 + dist(home.x, home.y, c.x, c.y);
+    if (score < bestScore) {
+      bestScore = score;
+      best = b;
+    }
+  }
+  return best;
+}
+
 export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number }, enemy: Building[], foes: Unit[]): void {
   if (s.mission || !techAllowed(s, owner, 'helipad')) return;
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
@@ -978,6 +1000,17 @@ function strikes(
       doAttack(s, owner, ids, target.id);
       out = out.concat(ids);
       struck('gun');
+    } else if (lastForce(s, owner)) {
+      // 2026-12-10 (end-game stalls): Gunships hunt haulers and guns only, so a side whose last armed
+      // force was a Kestrel kept it parked to the cap against an opponent with structures alone. With no
+      // armed unit left on the ground, the Gunships go at the least-defended enemy structure instead.
+      const b = softestStructure(s, owner, enemy, cover, home);
+      if (b) {
+        const ids = ready.map(u => u.id);
+        doAttack(s, owner, ids, b.id);
+        out = out.concat(ids);
+        struck('gun');
+      }
     }
   }
   // round7:structures: strategic structures on (Decoys in play).

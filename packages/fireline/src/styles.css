@@ -10018,3 +10018,22 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
 .fl-pop-main .fl-line-label {
   display: none;
 }
+
+/* Battle replays (2026-12-10; src/sim/replay.ts): the banner over a watched battle. */
+.fl-replay-banner {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 16px);
+  padding: 6px 8px 6px 12px;
+  background: var(--d-well);
+  border: 1px solid var(--d-well-rule);
+  border-radius: 5px;
+  box-shadow: 0 2px 8px var(--d-drop-soft);
+  font-variant-numeric: tabular-nums;
+}

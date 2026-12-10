@@ -54,6 +54,7 @@ import {
 import { paintMiniTerrain } from '../game/terrain';
 import { teamsFor } from '../sim/sides';
 import { normaliseSetup } from '../sim/state';
+import CommanderField from './CommanderField';
 import { TEAM, UI } from '../theme';
 import { Label } from './ui';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
@@ -122,7 +123,7 @@ function adaptiveNote(setup: SkirmishSetup): string {
 /** What the Commander character field does (2026-11-28; src/sim/characters.ts). */
 function charactersNote(setup: SkirmishSetup): string {
   if (setup.characters === false) return 'Off: every computer commander at a difficulty fights the same way, every battle.';
-  return 'Each computer commander fights in one of five ways, drawn from the seed: Steady, Striker (early, light waves), Bulwark (dug in, late heavy sieges), Hunter (raids your haulers) or Builder (economy first, then large waves). Scout to find out which; you are told once it first attacks.';
+  return 'Each computer commander fights in one of five ways, drawn from the seed: Steady, Striker (early, light waves), Bulwark (dug in, late heavy sieges), Hunter (raids your haulers) or Builder (economy first, then large waves). Choose each commander below, or leave it drawn from the seed: then scout to find out which; you are told once it first attacks.';
 }
 
 /** What the Battlefield events field does (2026-11-28; src/sim/events.ts). */
@@ -198,6 +199,8 @@ export function readStoredSetup(): SkirmishSetup {
       sides,
       mode: (r.sides === 3 || r.sides === 4) && r.mode === 'teams' ? 'teams' : 'ffa',
       victory: r.victory === 'hold' ? 'hold' : 'conquest',
+      // Survival (2026-12-10): kept as the player left it; normaliseSetup drops it off two sides.
+      survival: r.survival === true,
       research: r.research === 'classic' || r.research === 'lines' ? r.research : DEFAULT_SETUP.research,
       // A setup stored before the merge with main kept the pace as `size` ('quick', 'long', 'epic'
       // read as the pace; 'standard' is ambiguous and reads as the map size, with the default pace).
@@ -227,6 +230,8 @@ export function readStoredSetup(): SkirmishSetup {
       sharpCommander: true,
       // Commander characters and battlefield events (2026-11-28): on unless the player turned them off.
       characters: r.characters !== false,
+      // Chosen commanders (2026-12-10): each seat's pick, repaired as the server will.
+      commanders: normaliseSetup({ sides, characters: true, commanders: r.commanders }).commanders,
       events: r.events !== false,
       // High tiers (2026-11-28): on unless the player turned them off.
       highTiers: r.highTiers !== false,
@@ -562,6 +567,7 @@ export default function SkirmishSetupPanel({
           </div>
           <p className="fl-setup-note">{charactersNote(value)}</p>
         </div>
+        {value.characters !== false && <CommanderField value={value} onPick={commanders => set({ commanders })} />}
       </SetupStep>
 
       <SetupStep n={4} title="Terms of engagement" hint="How long a battle runs, money, ore, room to manoeuvre and ground worth taking.">
@@ -627,26 +633,31 @@ export default function SkirmishSetupPanel({
           <div className="fl-setup-field" data-testid="victory-field">
             <Label>Victory</Label>
             <div className="fl-seg" role="radiogroup" aria-label="Victory">
-              {(['conquest', 'hold'] as const).map(v => (
-                <button
-                  key={v}
-                  type="button"
-                  role="radio"
-                  aria-checked={(value.sites && value.victory === 'hold' ? 'hold' : 'conquest') === v}
-                  disabled={v === 'hold' && !value.sites}
-                  data-testid={`victory-${v}`}
-                  onClick={() => set({ victory: v })}
-                >
-                  {v === 'conquest' ? 'Conquest' : 'Hold ground'}
-                </button>
-              ))}
+              {(['conquest', 'hold', 'survival'] as const).map(v => {
+                const current = value.survival && value.sides === 2 ? 'survival' : value.sites && value.victory === 'hold' ? 'hold' : 'conquest';
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={current === v}
+                    disabled={(v === 'hold' && !value.sites) || (v === 'survival' && value.sides !== 2)}
+                    data-testid={`victory-${v}`}
+                    onClick={() => set(v === 'survival' ? { survival: true, victory: 'conquest' } : { survival: false, victory: v })}
+                  >
+                    {v === 'conquest' ? 'Conquest' : v === 'hold' ? 'Hold ground' : 'Survival'}
+                  </button>
+                );
+              })}
             </div>
             <p className="fl-setup-note">
-              {!value.sites
-                ? 'Conquest: destroy every enemy structure. Hold ground needs Neutral sites on.'
-                : value.victory === 'hold'
-                  ? `Hold ground: every site you hold scores a point a minute; the first side to ${HOLD_POINTS_PER_SITE} points for every site on the map wins. Destroying every enemy structure still wins outright.`
-                  : 'Conquest: destroy every enemy structure.'}
+              {value.survival && value.sides === 2
+                ? 'Survival: no enemy base. Waves come from the edges of the map from the third minute, larger and heavier each time and from more directions as they go on, until your base falls. Your score is the time you held, plus a minute for every wave broken, and each broken wave pays a reward.'
+                : !value.sites
+                  ? 'Conquest: destroy every enemy structure. Hold ground needs Neutral sites on; Survival needs two sides.'
+                  : value.victory === 'hold'
+                    ? `Hold ground: every site you hold scores a point a minute; the first side to ${HOLD_POINTS_PER_SITE} points for every site on the map wins. Destroying every enemy structure still wins outright.`
+                    : 'Conquest: destroy every enemy structure.'}
             </p>
           </div>
           {/* Battlefield events (2026-11-28; src/sim/events.ts): Off, On. */}

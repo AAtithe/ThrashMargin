@@ -441,9 +441,35 @@ function purity(ok: Ok): void {
   ok(processAction(s, { type: 'sell', id: 999999 }) === s, 'an illegal action returns the same state object');
 }
 
+
+/** Chosen commanders (2026-12-10): a seat's pick overrides the seed's draw; nothing else moves. */
+function chosen(ok: Ok): void {
+  const n = (r: Partial<SkirmishSetup>) => normaliseSetup(r);
+  ok(n({ ...BOTH }).commanders === undefined, 'no choice: the setup carries no commanders key');
+  ok(n({ ...BOTH, commanders: [null, null] }).commanders === undefined, 'all drawn: no commanders key');
+  ok(JSON.stringify(n({ ...BOTH, commanders: [null, 'bulwark'] }).commanders) === '[null,"bulwark"]', 'a pick for seat 1 is kept');
+  ok(n({ ...BOTH, characters: false, commanders: [null, 'bulwark'] }).commanders === undefined, 'dropped with characters off');
+  ok(n({ ...BOTH, commanders: ['striker', null] as never }).commanders === undefined, "side 0's entry is the player's and dropped");
+  ok(n({ ...BOTH, commanders: [null, 'tyrant' as never] }).commanders === undefined, 'an unknown character is dropped');
+  const four = n({ ...BOTH, sides: 4, commanders: [null, 'hunter', null, 'builder', 'striker'] as never });
+  ok(JSON.stringify(four.commanders) === '[null,"hunter",null,"builder"]', 'resized to the seats, unpicked seats null');
+  for (const c of CHARACTER_IDS) {
+    for (const seed of ['pick-a', 'pick-b', 'pick-c']) {
+      const s = fresh({ ...BOTH, commanders: [null, c] }, seed);
+      ok(characterOf(s, 1) === c, `${seed}: seat 1 chosen as ${c} plays as ${c}`);
+    }
+  }
+  const s = fresh({ ...BOTH, sides: 3, commanders: [null, null, 'bulwark'] }, 'pick-d');
+  ok(characterOf(s, 1) === characterForSeed('pick-d', 1) && characterOf(s, 2) === 'bulwark', 'an unpicked seat still draws from the seed');
+  const drawn = fresh({ ...BOTH }, 'pick-e');
+  const same = fresh({ ...BOTH, commanders: [null, characterForSeed('pick-e', 1)] }, 'pick-e');
+  ok(characterOf(drawn, 1) === characterOf(same, 1), 'picking what the seed would draw plays the same commander');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Variety: the setup', setup],
   ['Variety: commander characters', characters],
+  ['Variety: chosen commanders', chosen],
   ['Variety: off is the earlier battle', offIsUnchanged],
   ['Variety: the events schedule', schedule],
   ['Variety: events placed fairly', quiet(placement)],

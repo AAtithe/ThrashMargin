@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { upkeepDue, upkeepOn } from '../sim/upkeep';
 import { seasonAt, seasonLeft, seasonsOn } from '../sim/seasons';
 import { holdOn, holdTarget, teamScore, teamSites } from '../sim/victory';
+import { survivalTime } from '../sim/survival';
 import { citiesFullProblem, cityCounts, cityLevel, citiesOf, districtCap, districtsOf, grandOn, sitesFor } from '../sim/cities';
 import { constructionOn, sitesOf } from '../sim/construction';
 import { SIDE_NAMES as POWER_NAMES } from '../sim/rules';
@@ -701,6 +702,7 @@ export function BuildPanel({
       {industryOn(state) && <IndustryGauge state={state} />}
       {/* Hold victory (2026-11-27): the race to hold the neutral sites. */}
       {holdOn(state) && <HoldGauge state={state} />}
+      {state.survival && <SurvivalGauge state={state} />}
       {/* round7:structures: every enemy's research and production, while an Intelligence Centre of yours works. */}
       <IntelPanel state={state} />
       {/* Grand War (fireline-grand-war-design.md): cities and the dominion race, offers waiting, and the war's panel. */}
@@ -2134,6 +2136,25 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
           Cities, diplomacy, trade
         </button>
       )}
+    </div>
+  );
+}
+
+/** Survival (survival.ts): the wave, the next one's countdown, waves broken and the time held. */
+function SurvivalGauge({ state }: { state: GameState }) {
+  const sv = state.survival!;
+  const due = Math.max(0, sv.nextAt - state.tick);
+  return (
+    <div className="fl-d-gauge" data-testid="survival" title="Survival: waves come until the base falls. Each broken wave pays a reward; your score is the time held plus a minute per wave broken.">
+      <span className="fl-d-gauge-label">Survival</span>
+      <span className="fl-d-goods">
+        <span>
+          Wave <span className="fl-d-goods-n" data-testid="survival-wave">{sv.wave}</span>, next in {survivalTime(due)}
+        </span>
+        <span>
+          Broken <span className="fl-d-goods-n" data-testid="survival-held">{sv.held}</span>, held {survivalTime(state.tick)}
+        </span>
+      </span>
     </div>
   );
 }

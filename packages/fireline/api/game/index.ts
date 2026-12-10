@@ -165,6 +165,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         difficulty: readSkirmishDifficulty(req.body?.difficulty),
         createdAt: Date.now(),
         setup,
+        // Battle replays (replay.ts): a skirmish keeps its orders, so it can be watched again.
+        record: true,
       });
       try {
         // A vast battle is stored with its per-tile fields packed, as the client saves it (pack.ts).

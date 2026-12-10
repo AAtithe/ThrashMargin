@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Lobby from './pages/Lobby';
 import HowToPlay from './pages/HowToPlay';
-import GameScreen from './pages/GameScreen';
+import GameScreen, { ReplayScreen } from './pages/GameScreen';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
 // The campaign map's typeface (game/campaignArt.ts): latin only, bundled and served from this origin.
@@ -27,6 +27,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/" element={<Lobby />} />
         <Route path="/how-to-play" element={<HowToPlay />} />
         <Route path="/game/:id" element={<GameScreen />} />
+        <Route path="/replay/:id" element={<ReplayScreen />} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>,

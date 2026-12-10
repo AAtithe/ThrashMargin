@@ -1,5 +1,6 @@
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
+import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
 import { labWorking, productionOn, productionStep, spendMunition, truckStep } from './production';
 import { SHORT_RELOAD, shortOfUpkeep, upkeepStep } from './upkeep';
@@ -316,7 +317,7 @@ export function step(s: GameState): void {
   // Each computer side decides every `period` ticks: side 1 on the period, sides 2 and 3 a quarter
   // and three quarters of the way through it, and side 0 (the harness's autopilot) half way.
   const d = DIFFICULTIES[s.difficulty];
-  for (const o of computerSides(s)) if (s.tick % d.period === (o === 1 ? 0 : Math.floor((d.period * (o === 2 ? 1 : 3)) / 4))) runAi(s, o);
+  for (const o of computerSides(s)) if (!(s.survival && o === 1) && s.tick % d.period === (o === 1 ? 0 : Math.floor((d.period * (o === 2 ? 1 : 3)) / 4))) runAi(s, o);
   if (s.autopilot && s.tick % DIFFICULTIES[s.autopilotDifficulty ?? s.difficulty].period === Math.floor(DIFFICULTIES[s.autopilotDifficulty ?? s.difficulty].period / 2)) runAi(s, 0);
   // The AI may have placed a structure or ordered units; refresh what it could have changed.
   ctx.occ = occupancy(s);
@@ -444,6 +445,8 @@ export function step(s: GameState): void {
     });
     // Hold victory (2026-11-27): the sites score on the minute, and a team at the target wins.
     if (s.winner === null) holdStep(s, log);
+    // Survival (survival.ts): the waves. A no-op without it.
+    if (s.winner === null) survivalStep(s, log);
     if (s.winner === null) checkVictory(s);
   }
   // round7:review begin. The after-action review: the history's sample and events (a no-op without s.history).
@@ -1903,6 +1906,8 @@ function removeDead(s: GameState): void {
  */
 function checkVictory(s: GameState): void {
   if (s.planet && planetVictory(s, s.planet)) return;
+  // Survival: never won, lost when the last structure falls (survival.ts).
+  if (s.survival && survivalVictory(s, log)) return;
   const has: boolean[] = s.players.map(() => false);
   // round7:structures: an outpost (a Supply Cache or a Decoy) keeps no side in the battle.
   for (const b of s.buildings) if (isStructure(b) && !isOutpost(b)) has[b.owner] = true;

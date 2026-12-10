@@ -175,7 +175,7 @@ export function useSaves() {
     async (name: string, opts: Omit<NewGameOptions, 'createdAt'>): Promise<string | null> => {
       setError(null);
       if (!cloud) {
-        const s = createInitialState(localId(), name || 'Battle', { ...opts, createdAt: Date.now() });
+        const s = createInitialState(localId(), name || 'Battle', { ...opts, createdAt: Date.now(), record: true });
         writeLocal(s);
         return s.id;
       }

@@ -595,7 +595,7 @@ export default function Lobby() {
                 <Order k="Ore">{capital(setup.ore)}</Order>
                 <Order k="Map size">{MAP_SIZE_NAMES[setup.size ?? 'standard']}</Order>
                 <Order k="Sites">{setup.sites ? 'On' : 'Off'}</Order>
-                {setup.sites && <Order k="Victory">{setup.victory === 'hold' ? 'Hold ground' : 'Conquest'}</Order>}
+                {(setup.sites || setup.survival) && <Order k="Victory">{setup.survival ? 'Survival' : setup.victory === 'hold' ? 'Hold ground' : 'Conquest'}</Order>}
                 <Order k="Events">{setup.events ? 'On' : 'Off'}</Order>
                 <Order k="Commanders">{setup.characters ? 'Varied' : 'Fixed'}</Order>
                 <Order k="Industry">{setup.industry ? 'On' : 'Off'}</Order>

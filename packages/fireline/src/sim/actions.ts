@@ -55,6 +55,7 @@ import {
 } from './structures';
 // round7:structures end.
 import { step } from './tick';
+import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
 
 /** Most ticks one action may advance. The client sends one or two at a time. */
@@ -71,7 +72,12 @@ import { canFormation, canFormationMove, doFormation, doFormationMove } from './
  * skip a pointless save and the harness uses to assert a rejection. The state passed in is never
  * modified: a legal action clones it once and works on the clone.
  */
+/** Applies one action; a legal order is also kept in the battle's replay log, when it has one (replay.ts). */
 export function processAction(s: GameState, a: GameAction): GameState {
+  return recordOrder(s, applyAction(s, a), a);
+}
+
+function applyAction(s: GameState, a: GameAction): GameState {
   if (s.winner !== null) return s;
   switch (a.type) {
     case 'tick': {
