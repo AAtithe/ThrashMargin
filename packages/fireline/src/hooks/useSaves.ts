@@ -37,6 +37,15 @@ export interface DailyResults {
   top: { username: string; score: number; held: number; ticks: number; you: boolean }[];
   mine: { score: number; held: number; ticks: number } | null;
 }
+/** The daily table as the server sent it, or null when it is not one (an older server, a proxy's page). */
+function asDailyResults(raw: unknown): DailyResults | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<DailyResults>;
+  if (typeof r.day !== 'string' || !Array.isArray(r.top)) return null;
+  const top = r.top.filter(t => t && typeof t.username === 'string' && Number.isFinite(t.score));
+  const mine = r.mine && Number.isFinite(r.mine.score) ? r.mine : null;
+  return { day: r.day, map: typeof r.map === 'string' ? r.map : '', entries: Number.isFinite(r.entries) ? (r.entries as number) : top.length, top, mine };
+}
 const INDEX_KEY = 'fireline_saves';
 const stateKey = (id: string) => `fireline_save_${id}`;
 
@@ -260,7 +269,7 @@ export function useSaves() {
       try {
         const res = await fetch(`${ENDPOINT}?daily=${encodeURIComponent(day ?? 'today')}`, { headers: authHeaders() });
         if (!res.ok) return null;
-        return ((await readJson(res)) as DailyResults | null) ?? null;
+        return asDailyResults(await readJson(res));
       } catch {
         return null;
       }
