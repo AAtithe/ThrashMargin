@@ -255,7 +255,42 @@ player's choice; the rest is what the mode is.
 - Save a copy is the create path twice over, no new endpoint: POST founds a row, PUT writes the open
   game's state into it at version 0 under the new id and name. Rename edits the save's name and the
   player's house outside the reducer (`hooks/rename.ts`): a label, not a move.
-- The lobby's "Varied fortunes" switch (off by default) is sent with the create call to `newGame`.
+- The lobby (`pages/Lobby.tsx`) founds a house with a choice of three cards, a radio group: Story
+  (marked Recommended and chosen by default, `DEFAULT_MODE`), Free play and Classic, named from
+  `MODE_INFO` with the mode's blurb beneath. Free play shows its goal (a select: the richest house by
+  1484, 250,000, 500,000 or 1,000,000, or a figure of one's own, checked against `GOAL_MIN`..`GOAL_MAX`
+  with the reason shown and Begin disabled until it fits). Every mode has the difficulty and the
+  "Varied fortunes" switch, which takes the mode's default when the mode is chosen (on in free play,
+  off in the others). All of it goes to `createGame(..., { mode, goal })`. The saves list names each
+  save's mode (and free play's target): the local index records `mode` and `goal` on every write, and
+  the server's list reads them from the save itself (`state->'options'`, as it already reads the name);
+  a save from before modes has none and lists as Classic, which is what `migrateState` makes it.
+- **Story in the game.** A control for a shut system is never offered as if it worked: the Condotte
+  tab is not shown until companies open; hiring, condotte offered in a city and buying an agent are not
+  shown; the House tab has no credit line or "can spend" until credit opens (the line still shows,
+  Repay only, if upkeep ran up a debt); a building whose system opens with the next chapter is shown
+  disabled with the engine's reason as visible text ("Banks open in chapter 4, Scales of Gold."), and
+  one further off is not shown (`lockState`, `panels.tsx`). Enlarging works the house owns is never
+  locked. The Chapter tab names what the next chapter opens ("Opens next chapter: ...", with its blurb)
+  and what is open now; the chapter card lists the systems the new chapter opens (`systemsOpenedAt`) and
+  uses `chapterText` throughout. When a system opens, a teaching card on the charter scroll
+  (`components/ModeCards.tsx`) gives its name, blurb and `teach` text, announced in a polite live region,
+  with "Show me" (the page and control it is about, scrolled to inside the panel and lit for a moment:
+  Florence's workshop, the credit line, the company's condotte, a bank, an agent) and "Carry on". It
+  waits behind the other cards, stays mounted under them, holds the clock while up, and after Show me
+  the next lesson waits five seconds so the control shown is seen. Shown once per system per save in
+  this browser (`hn_taught_<id>`); a save first opened here mid-game teaches only what its current
+  chapter opened.
+- **Free play in the game.** The header's chapter plaque is the goal: the share of the target reached
+  (Met once it is), or the house's place among the five for the richest goal, with the figures in its
+  tooltip and accessible name. The Chapter tab is the Goal tab: the goal, its bar (`objectives`, which
+  give the goal), worth against the target, the house's place, and the five houses by worth. No chapter
+  cards. When a target is met a card says so, with Play on (`hn_goal_<id>`, once). The final chronicle
+  gives the goal and whether it was met in place of the chapters, and "since you last played" and the
+  pause screen's summary show the goal in place of a chapter.
+- The Menu names the way to play, the difficulty, Varied fortunes and free play's goal. The
+  introduction card follows the mode: `chapterText(s, 0)` in Story (no company: Astorre is away south)
+  and Classic, `freeIntro(goal)` in free play.
 - The guided first session (`src/components/GuidedTour.tsx`), offered on the introduction card
   ("Show me the trade") and from the Menu, and remembered per save (`hn_tour_<id>`: done or skipped).
   Fifteen steps on the live game: the welcome card; open Bruges on the map; choose the train in
@@ -270,7 +305,10 @@ player's choice; the rest is what the mode is.
   names its ringed element by id (`data-tour-target`, with `data-tour-value` for a select,
   `data-tour-manual`, `data-tour-wait`, `data-tour-done`); the screen raises the phone's sheet for a
   panel control, lowers it and pans the map for a city or train, and the tour scrolls only the panel.
-  It stays mounted under the modals (`hidden`). Driven in a browser by `scripts/tours/house-of-niccolo.cjs`.
+  It stays mounted under the modals (`hidden`). It is the same in all three ways to play: every step is
+  in Story's first-chapter systems (trade), so a new Story house takes it unchanged; in free play the
+  two chapter steps speak of the Goal tab, and the closing card's advice follows the mode. Driven in a
+  browser by `scripts/tours/house-of-niccolo.cjs`.
 
 ## 8a. Visual design
 
@@ -391,8 +429,10 @@ alone for 1.5s and must not move; the ring must settle on its target, which must
 the card, what a press there hits, and enabled; the screen must not have scrolled; the date must not
 move on a held step, even when Normal and Space are pressed. At the end the save must show the cloth
 bought into the train, the train in the city it was sent to, the sale, a route that buys at one city
-and sells at the other, and the ledger's profit for the train. `--quick` (CI) runs desktop light and
-the phone.
+and sells at the other, and the ledger's profit for the train. Houses are founded in the lobby's default, Story; the full
+matrix adds Classic (desktop, clean dice) and Free play (a phone, and from the Menu), each checked to
+be in its mode, free play's to speak of its goal rather than chapters. The pinned seeds give the same
+first road in all three modes. `--quick` (CI) runs desktop light and the phone, in Story.
 
 ## 10. Deferred, and why
 
@@ -472,3 +512,14 @@ the phone.
   1475, as in Classic; free play to 500,000 is met about 1475 to 1477 by both, and the richest goal
   is a close race with the Medici. The UI (lobby choice, unlock cards, locked buttons' reasons, free
   play's goal in the header and reports) is built on this next.
+- **2026-12-10.** The screens for the three ways to play (§8): the lobby's three cards with Story
+  first and free play's goal; Story's locked controls (hidden, or disabled with the engine's reason
+  when they open next chapter), the Condotte tab and the credit line kept back until they open, the
+  "opens next chapter" note, and a teaching card with Show me for each system as it opens; free play's
+  goal in the header, the Goal tab, a card when a target is met, and the goal in the final chronicle;
+  the mode in the Menu and in the saves list (the server's list reads it from each save; `npm run
+  test:api` covers it). The guided tour runs in all three, and its driver founds a Story house by
+  default, with Classic and Free play runs in the full matrix. Checked in Chromium at 1440, 1280 and
+  375 (touch), light and dark: a Story house into chapters 2 and 3 from scripted saves (the teaching
+  cards, Show me, Astorre's return and the Condotte tab), a free play house to a 50,000 target met on
+  the clock, and the final chronicle of a free play game. Nothing in `src/sim/` changed.

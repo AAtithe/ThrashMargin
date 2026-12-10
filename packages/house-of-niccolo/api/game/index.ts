@@ -65,6 +65,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       try {
         const { rows } = await db.query(
           `SELECT id, status, turn, state->>'name' AS name,
+                  state->'options'->>'mode' AS mode, state->'options'->'goal' AS goal,
                   EXTRACT(EPOCH FROM updated_at) * 1000 AS saved_at
            FROM games WHERE owner_id = $1 AND game = $2 ORDER BY updated_at DESC LIMIT 50`,
           [user.userId, GAME_KIND],
@@ -75,6 +76,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           turn: Number(r.turn) || 1460,
           status: r.status,
           savedAt: Math.round(parseFloat(r.saved_at)),
+          // The way to play, read from the save itself; a save from before modes is classic.
+          mode: MODES.includes(r.mode) ? (r.mode as GameMode) : 'classic',
+          goal: r.mode === 'free' ? cleanGoal('free', r.goal) : null,
         }));
         return res.json({ saves });
       } catch (err) {

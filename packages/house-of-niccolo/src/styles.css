@@ -1468,6 +1468,80 @@ button:focus:not(:focus-visible) {
   letter-spacing: 0.25em;
   font-size: 0.7rem;
 }
+/* The lobby's three ways to play: cards in a radio group, Story first and marked as recommended. */
+.hn-lobby-step {
+  margin: 0.2rem 0 0.45rem;
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--ui-brass);
+}
+.hn-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+.hn-mode.kit-btn {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0.3rem;
+  padding: 0.6rem 0.65rem 0.65rem;
+  white-space: normal;
+  text-align: left;
+  height: 100%;
+}
+.hn-mode-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.hn-mode-name {
+  font-size: 1rem;
+  font-weight: 700;
+}
+.hn-mode-badge {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.05rem 0.4rem;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  font-weight: 700;
+}
+.hn-mode-line {
+  font-size: 0.82rem;
+  line-height: 1.4;
+  font-weight: normal;
+}
+.hn-lobby-hint {
+  color: var(--ui-text-soft);
+  font-size: 0.84rem;
+  font-style: italic;
+  margin: 0 0 0.9rem;
+  text-align: center;
+}
+.hn-goal-pick {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px dashed var(--ui-rule-strong);
+  border-radius: 5px;
+  background: var(--ui-tint-brass);
+}
+.hn-goal-pick .kit-input,
+.hn-goal-pick select {
+  width: 100%;
+}
+.hn-save-mode {
+  font-weight: 700;
+  color: var(--ui-text);
+}
+@media (max-width: 640px) {
+  .hn-modes { grid-template-columns: minmax(0, 1fr); }
+}
 .hn-save {
   display: flex;
   flex-wrap: wrap;
@@ -2537,4 +2611,48 @@ button:focus:not(:focus-visible) {
 :root[data-motion="off"] .hn-bar > span {
   animation: none;
   transition: none;
+}
+
+/* ================================================================================================
+ * The ways to play (sim/modes.ts): Story's "opens next chapter" note and teaching card, the menu's
+ * mode line, and a teaching card's "Show me" light on the control it is about. The light is a still
+ * gold outline; with motion on it pulses twice, and with motion off or reduced it stays still.
+ * ============================================================================================== */
+.hn-next-system {
+  margin: 0.2rem 0 0.9rem;
+  border-left: 4px solid var(--ui-gold);
+  background: var(--ui-tint-brass);
+}
+.hn-next-system-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-weight: 700;
+  color: var(--ui-text);
+}
+.hn-teach-blurb {
+  font-style: italic;
+  color: var(--ui-text-soft);
+}
+.hn-menu-mode {
+  margin: 0 0 0.8rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--ui-rule);
+  border-radius: 4px;
+  background: var(--ui-tint-brass);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+.hn-showme {
+  outline: 3px solid var(--ui-gold);
+  outline-offset: 3px;
+  border-radius: 5px;
+  animation: hn-showme 0.8s ease-in-out 2;
+}
+@keyframes hn-showme {
+  50% { outline-color: var(--ui-gold-lo); outline-offset: 6px; }
+}
+:root[data-motion="off"] .hn-showme {
+  animation: none;
 }

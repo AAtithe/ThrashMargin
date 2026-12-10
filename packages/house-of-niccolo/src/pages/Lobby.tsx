@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Difficulty } from '../sim/types';
+import type { Difficulty, FreeGoal, GameMode } from '../sim/types';
+import { DEFAULT_MODE, GOAL_MAX, GOAL_MIN, GOAL_TARGETS, MODE_INFO, MODE_PRESETS } from '../sim/modes';
 import { useNavigate } from 'react-router-dom';
 import { FONT, UI } from '../theme';
 import { useGameHybrid } from '../hooks/useGameHybrid';
@@ -8,7 +9,7 @@ import NoGameAccess from '../lib/NoGameAccess';
 import PortalNav from '../components/PortalNav';
 import type { SaveMeta } from '../hooks/useGameLocal';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
-import { Button as KitButton, Toggle } from '../lib/Kit';
+import { Button as KitButton, Field, SelectField, Toggle } from '../lib/Kit';
 import { Icon } from '../components/icons';
 
 /*
@@ -28,6 +29,26 @@ const DIFFICULTIES: [Difficulty, string, string, number][] = [
   ['banker', 'Banker', 'Less credit, richer and bolder rivals, more corsairs.', 3],
 ];
 
+/** The three ways to play, in the order the lobby offers them, with the line each card carries. */
+const MODE_CARDS: { mode: GameMode; line: string; icon: 'chapter' | 'worth' | 'crest' }[] = [
+  { mode: 'story', line: 'Start small. One new part of the business opens each chapter.', icon: 'chapter' },
+  { mode: 'free', line: 'Everything open from day one. Set your own goal.', icon: 'worth' },
+  { mode: 'classic', line: 'The full game from the first day, with the eight chapters.', icon: 'crest' },
+];
+
+/** Free play's goal as the lobby's select names it: the richest house, a listed target, or a figure of one's own. */
+type GoalPick = 'richest' | `${(typeof GOAL_TARGETS)[number]}` | 'custom';
+
+const thousands = (n: number) => Math.round(n).toLocaleString('en-GB');
+
+/** A save's way to play, for its line in the list. Saves listed without one predate modes: classic. */
+function modeLine(save: Pick<SaveMeta, 'mode' | 'goal'>): string {
+  const mode = save.mode ?? 'classic';
+  if (mode !== 'free') return MODE_INFO[mode].name;
+  const g = save.goal;
+  return g && g.kind === 'target' ? `Free play, to ${thousands(g.worth)} d` : 'Free play, the richest house';
+}
+
 function relTime(ts: number): string {
   const m = Math.floor((Date.now() - ts) / 60000);
   if (m < 1) return 'just now';
@@ -45,12 +66,31 @@ export default function Lobby() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>('factor');
-  /** Varied fortunes (sim/variety.ts). Off by default: the faithful, historical game is the default. */
-  const [variety, setVariety] = useState(false);
+  /** The way to play (sim/modes.ts): Story is offered first, and chosen until the player picks another. */
+  const [mode, setModeRaw] = useState<GameMode>(DEFAULT_MODE);
+  /** Varied fortunes (sim/variety.ts): each mode's own default (off in Story and Classic, on in Free play). */
+  const [variety, setVariety] = useState(MODE_PRESETS[DEFAULT_MODE].variety);
+  const setMode = (m: GameMode) => {
+    setModeRaw(m);
+    setVariety(MODE_PRESETS[m].variety);
+  };
+  /** Free play's goal. */
+  const [goalPick, setGoalPick] = useState<GoalPick>('richest');
+  const [custom, setCustom] = useState('100000');
+  const customWorth = Math.round(Number(custom.replace(/[\s,]/g, '')));
+  const customBad = goalPick === 'custom' && !(Number.isFinite(customWorth) && customWorth >= GOAL_MIN && customWorth <= GOAL_MAX)
+    ? `Choose a figure from ${thousands(GOAL_MIN)} to ${thousands(GOAL_MAX)} ducats.`
+    : null;
+  const goal: FreeGoal | null = mode !== 'free'
+    ? null
+    : goalPick === 'richest'
+      ? { kind: 'richest' }
+      : { kind: 'target', worth: goalPick === 'custom' ? customWorth : Number(goalPick) };
 
   const handleNew = async () => {
+    if (customBad && mode === 'free') return;
     setStarting(true);
-    const id = await Promise.resolve(createGame(name.trim() || undefined, undefined, difficulty, variety));
+    const id = await Promise.resolve(createGame(name.trim() || undefined, undefined, difficulty, variety, { mode, goal }));
     setStarting(false);
     if (id) nav(`/game/${id}`);
   };
@@ -126,8 +166,43 @@ export default function Lobby() {
           <p role="alert" style={{ fontSize: '0.86rem', color: UI.bad, background: UI.tintBad, border: `1px solid ${UI.badRule}`, borderRadius: 4, padding: '0.6rem 0.8rem', margin: '0 0 1.2rem' }}>{error}</p>
         )}
 
-        <h2 className="hn-h3" style={{ fontSize: '1.08rem', marginBottom: '0.7rem' }}><Icon name="debt" size={20} /><span><label htmlFor="nr-new-name">Found a new house</label></span></h2>
-        <div role="radiogroup" aria-label="Difficulty" className="hn-diffs">
+        <h2 className="hn-h3" style={{ fontSize: '1.08rem', marginBottom: '0.7rem' }}><Icon name="debt" size={20} /><span>Found a new house</span></h2>
+        <p className="hn-lobby-step" id="hn-mode-label">How will you play?</p>
+        <div role="radiogroup" aria-labelledby="hn-mode-label" className="hn-modes">
+          {MODE_CARDS.map(({ mode: m, line, icon }) => (
+            <KitButton key={m} id={`hn-mode-${m}`} className="nr-btn hn-mode" role="radio" aria-checked={mode === m}
+              tone={mode === m ? 'primary' : 'default'} onClick={() => setMode(m)} data-mode={m}>
+              <span className="hn-mode-head">
+                <Icon name={icon} size={22} />
+                <span className="hn-mode-name">{MODE_INFO[m].name}</span>
+                {m === DEFAULT_MODE && <span className="hn-mode-badge">Recommended</span>}
+              </span>
+              <span className="hn-mode-line">{line}</span>
+            </KitButton>
+          ))}
+        </div>
+        <p className="hn-lobby-hint">{MODE_INFO[mode].blurb}</p>
+
+        {mode === 'free' && (
+          <div className="hn-goal-pick">
+            <SelectField id="hn-goal" label="Your goal" value={goalPick} onChange={e => setGoalPick(e.target.value as GoalPick)}
+              hint={goalPick === 'richest'
+                ? 'Out-worth St Pol, Doria, the Vatachino and the Medici on 1 January 1484.'
+                : 'Won the day the house is worth it; play on to 1484 for the final ledger.'}>
+              <option value="richest">The richest house by 1484</option>
+              {GOAL_TARGETS.map(t => <option key={t} value={String(t)}>A net worth of {thousands(t)} ducats</option>)}
+              <option value="custom">A net worth of my choosing</option>
+            </SelectField>
+            {goalPick === 'custom' && (
+              <Field id="hn-goal-custom" label="Net worth to reach, in ducats" inputMode="numeric" value={custom}
+                onChange={e => setCustom(e.target.value)} error={customBad ?? undefined}
+                hint={customBad ? undefined : `${thousands(GOAL_MIN)} to ${thousands(GOAL_MAX)}.`} autoComplete="off" />
+            )}
+          </div>
+        )}
+
+        <p className="hn-lobby-step" id="hn-diff-label">Difficulty</p>
+        <div role="radiogroup" aria-labelledby="hn-diff-label" className="hn-diffs">
           {DIFFICULTIES.map(([d, label, hint, pips]) => (
             <KitButton key={d} className="nr-btn hn-diff" role="radio" aria-checked={difficulty === d} tone={difficulty === d ? 'primary' : 'default'}
               title={hint} onClick={() => setDifficulty(d)}>
@@ -149,12 +224,14 @@ export default function Lobby() {
               : 'Off: the historical game, its events and rivals as the novels have them.'}
           </p>
         </div>
+        <label className="hn-lobby-step" htmlFor="nr-new-name" style={{ display: 'block' }}>Name your house</label>
         <form
           style={{ display: 'flex', gap: '0.6rem', marginBottom: '2rem' }}
           onSubmit={e => { e.preventDefault(); if (!starting) void handleNew(); }}
         >
           <input id="nr-new-name" className="kit-input nr-field" style={FIELD} placeholder="Charetty" value={name} onChange={e => setName(e.target.value)} maxLength={40} autoComplete="off" />
-          <KitButton className="nr-btn" type="submit" tone="primary" style={{ ...LOBBY_BUTTON, ...(starting ? { opacity: 0.6, cursor: 'wait' } : {}) }} disabled={starting}>
+          <KitButton className="nr-btn" type="submit" tone="primary" style={{ ...LOBBY_BUTTON, ...(starting ? { opacity: 0.6, cursor: 'wait' } : {}) }}
+            disabled={starting || (mode === 'free' && !!customBad)} disabledReason={mode === 'free' && customBad ? 'Set a goal first.' : undefined}>
             {starting ? <BusyLabel>Founding…</BusyLabel> : 'Begin →'}
           </KitButton>
         </form>
@@ -198,7 +275,7 @@ function SaveCard({ save, confirming, onConfirm, onCancel, onContinue, onDelete 
         <Icon name={save.status === 'completed' ? 'chapter' : 'house'} size={30} />
         <div style={{ minWidth: 0 }}>
         <div className="hn-save-name">{save.name}</div>
-        <div style={{ fontSize: '0.8rem', color: UI.textSoft, marginTop: 2 }}>{save.status === 'completed' ? 'Ledger closed' : `Year ${save.turn}`} · {relTime(save.savedAt)}</div>
+        <div style={{ fontSize: '0.8rem', color: UI.textSoft, marginTop: 2 }}><span className="hn-save-mode">{modeLine(save)}</span> · {save.status === 'completed' ? 'Ledger closed' : `Year ${save.turn}`} · {relTime(save.savedAt)}</div>
         </div>
       </div>
       <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>

@@ -3,7 +3,7 @@ import { isCurrentShape, migrateState, newGame } from '../sim/state';
 import { copied, renamed } from './rename';
 import { processAction } from '../sim/actions';
 import { yearOf } from '../sim/content';
-import type { Difficulty, GameAction, GameSetup, GameState } from '../sim/types';
+import type { Difficulty, FreeGoal, GameAction, GameMode, GameSetup, GameState } from '../sim/types';
 
 const INDEX_KEY = 'hniccolo_saves';
 const stateKey = (id: string) => `hniccolo_save_${id}`;
@@ -15,6 +15,12 @@ export interface SaveMeta {
   turn: number;
   status: 'active' | 'completed';
   savedAt: number;
+  /**
+   * The way to play and free play's goal, for the lobby's list. Left out by saves listed before
+   * modes, which are all classic (the lobby sent no mode then, and migrateState makes them classic).
+   */
+  mode?: GameMode;
+  goal?: FreeGoal | null;
 }
 
 function readIndex(): SaveMeta[] {
@@ -39,7 +45,7 @@ const LOCAL_SAVE_EVERY_MS = 15_000;
 
 function upsertIndex(s: GameState): SaveMeta[] {
   const idx = readIndex();
-  const meta: SaveMeta = { id: s.id, name: s.name, turn: yearOf(s.day), status: s.status === 'ended' ? 'completed' : 'active', savedAt: Date.now() };
+  const meta: SaveMeta = { id: s.id, name: s.name, turn: yearOf(s.day), status: s.status === 'ended' ? 'completed' : 'active', savedAt: Date.now(), mode: s.options?.mode ?? 'classic', goal: s.options?.goal ?? null };
   const next = idx.some(e => e.id === s.id) ? idx.map(e => (e.id === s.id ? meta : e)) : [meta, ...idx];
   writeIndex(next);
   return next;

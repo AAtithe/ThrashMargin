@@ -49,6 +49,7 @@ import { CITY, GOOD, UNIT } from '../sim/content';
 import { ledgerView } from '../sim/ledger';
 import { cityOpen, findPath } from '../sim/map';
 import { priceAt, spread } from '../sim/market';
+import { modeOf } from '../sim/modes';
 import type { GameState, GoodId, RouteStop, Unit } from '../sim/types';
 import { Button } from '../lib/Kit';
 import type { Selection } from './MapView';
@@ -241,6 +242,8 @@ interface Target {
 
 interface Step {
   title: string;
+  /** The title as this game tells it, where it differs by mode (free play has a goal, not chapters). */
+  titleFor?: (v: TourView) => string;
   body: (v: TourView, p: TourPlan, t: Target | null) => string;
   target: (v: TourView, p: TourPlan) => Target | null;
   isComplete: (v: TourView, p: TourPlan, b: Baseline) => boolean;
@@ -446,17 +449,27 @@ function buildSteps(j: Journey): Step[] {
     },
     {
       title: 'What this chapter asks',
-      body: () => 'Open the Chapter tab. Each chapter of the story asks four things of the house, and pays when all four are done.',
+      titleFor: v => (modeOf(v.s) === 'free' ? 'Your goal' : 'What this chapter asks'),
+      body: v => modeOf(v.s) === 'free'
+        ? 'Open the Goal tab. Free play has no chapters: it shows the goal you set, how near the house is, and where it stands among the five houses.'
+        : 'Open the Chapter tab. Each chapter of the story asks four things of the house, and pays when all four are done.',
       target: () => ({ id: 'hn-tab-chapter' }),
       isComplete: (v, _p, b) => v.tab === 'chapter' && v.nonce.tab > b.tab,
       hold: holdAll,
     },
     {
       title: 'The objectives',
-      body: (v, p) =>
-        v.tab !== 'chapter'
-          ? 'The objectives are on the Chapter tab. Open it again.'
-          : `Each bar fills as you go.${v.s.chapter.index === 0 && p.good === 'cloth' && soldAny(v, p) ? ' The cloth you just sold already counts toward the 80 bales.' : ''} Finish all four and the next chapter opens more of the map.`,
+      titleFor: v => (modeOf(v.s) === 'free' ? 'How near the house is' : 'The objectives'),
+      body: (v, p) => {
+        const mode = modeOf(v.s);
+        if (v.tab !== 'chapter') return `The ${mode === 'free' ? 'goal is on the Goal' : 'objectives are on the Chapter'} tab. Open it again.`;
+        if (mode === 'free') return 'The bar fills as the house grows. Every region and every part of the business is open already: the way there is yours to choose.';
+        const cloth = v.s.chapter.index === 0 && p.good === 'cloth' && soldAny(v, p) ? ' The cloth you just sold already counts toward the 80 bales.' : '';
+        if (mode === 'story') {
+          return `Each bar fills as you go.${cloth} The route you set counts once the train has run it round. Finish all four and the next chapter opens more of the map, and a new part of the business.`;
+        }
+        return `Each bar fills as you go.${cloth} Finish all four and the next chapter opens more of the map.`;
+      },
       target: v => (v.tab === 'chapter' ? { id: 'hn-objectives' } : { id: 'hn-tab-chapter' }),
       isComplete: () => false,
       manual: v => v.tab === 'chapter',
@@ -515,7 +528,13 @@ function buildSteps(j: Journey): Step[] {
           : set
             ? `The ${goodName(p.good)} route is set; set the clock going and it runs. `
             : `${u.name} has no route yet: its panel's "Trade route" box sets one whenever you are ready. `;
-        return `${lesson}${now}Next: enlarge the dyeworks, put Astorre's company under contract, and ${u ? 'buy a second train' : 'replace the train'}. The clock is stopped until you start it.`;
+        const mode = modeOf(v.s);
+        const next = mode === 'story'
+          ? `Next: enlarge the dyeworks, sell more cloth, and ${u ? 'buy a second train' : 'replace the train'}; each chapter opens one more part of the business.`
+          : mode === 'free'
+            ? `Next: enlarge the dyeworks, put Astorre's company under contract, and ${u ? 'buy a second train' : 'replace the train'}. The whole map is yours from today.`
+            : `Next: enlarge the dyeworks, put Astorre's company under contract, and ${u ? 'buy a second train' : 'replace the train'}.`;
+        return `${lesson}${now}${next} The clock is stopped until you start it.`;
       },
       target: () => null,
       isComplete: () => false,
@@ -711,7 +730,7 @@ export default function GuidedTour({ view, plan, onEnd, onStep, hidden = false }
     ? { left: rect.left - PAD, top: rect.top - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 }
     : null;
 
-  const title = done ? 'Done' : step.title;
+  const title = done ? 'Done' : step.titleFor?.(view) ?? step.title;
   const body = done ? 'Good. Next step in a moment.' : step.body(view, plan, target);
 
   // Rendered into <body>: the game screen's sheet and map make their own stacking contexts, and the
