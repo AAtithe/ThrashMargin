@@ -559,6 +559,19 @@ function soldier(x: number, y: number, fill: string, phase: 'a' | 'b', pike: boo
 /** A unit's picture; memoised, since it changes only with its kind, house, detail and boat. */
 const UnitArt = memo(function UnitArt({ kind, fill, lod, afloat }: { kind: Unit['kind']; fill: string; lod: Lod; afloat: boolean }) {
   const hi = lod === 'hi';
+  if (hi) return <UnitBody kind={kind} fill={fill} hi afloat={afloat} />;
+  // Zoomed out, a disc of the house's colour under the silhouette, so whose it is still shows when
+  // the sail or the coats are a few pixels across.
+  return (
+    <g>
+      <ellipse cx={0.5} cy={0.8} rx={kind === 'galley' ? 15 : 12} ry={4.6} fill={fill} className="u-tag" />
+      <UnitBody kind={kind} fill={fill} hi={false} afloat={afloat} />
+    </g>
+  );
+});
+
+function UnitBody({ kind, fill, hi, afloat }: { kind: Unit['kind']; fill: string; hi: boolean; afloat: boolean }) {
+  const lod: Lod = hi ? 'hi' : 'lo';
   switch (kind) {
     case 'cog':
       return (
@@ -677,7 +690,7 @@ const UnitArt = memo(function UnitArt({ kind, fill, lod, afloat }: { kind: Unit[
         </g>
       );
   }
-});
+}
 
 /** A plain boat under a land unit taking passage by sea. */
 function Skiff({ w }: { w: number }) {
@@ -693,6 +706,62 @@ function Skiff({ w }: { w: number }) {
 
 /** Under this size on screen (sprite units to pixels) a unit is drawn as its plain silhouette. */
 const LOD_HI = 0.72;
+/**
+ * Ships are drawn smaller than their art: a cog or a galley at the size of a train stood taller than
+ * a walled town. Trains, companies and agents keep their size.
+ */
+const SHIP_SCALE = 0.72;
+/**
+ * Units never shrink below this sprite scale, though the towns do: zoomed right out a ship was a speck
+ * whose house colour could not be told. Positions round a town allow for the difference.
+ */
+const UNIT_MIN_SCALE = 0.7;
+
+/** A unit's size against the towns': the player's larger, ships smaller. */
+function unitSize(u: Unit): number {
+  return (u.owner === 'player' ? 1.3 : 0.95) * (UNIT[u.kind].medium === 'sea' ? SHIP_SCALE : 1);
+}
+
+/** The point on a lane where it first lies `dist` sheet units (straight line) from (cx, cy). */
+function pointOut(l: Lane, cx: number, cy: number, dist: number): Pt {
+  let prev = l.pts[0];
+  let dPrev = Math.hypot(prev[0] - cx, prev[1] - cy);
+  for (let i = 1; i < l.pts.length; i++) {
+    const p = l.pts[i];
+    const d = Math.hypot(p[0] - cx, p[1] - cy);
+    if (d >= dist) {
+      const f = d > dPrev ? (dist - dPrev) / (d - dPrev) : 1;
+      return [prev[0] + (p[0] - prev[0]) * f, prev[1] + (p[1] - prev[1]) * f];
+    }
+    prev = p;
+    dPrev = d;
+  }
+  return prev;
+}
+
+/**
+ * Where ships wait in a port: out along the port's own sea lanes, which the build drew over water, so
+ * a docked ship is never on the bank (a port's harbour can be a narrow estuary, as London's is, where
+ * the land table round the town sees mostly land). One lane per heading, the highest first, since the
+ * town's name goes below it.
+ */
+const BERTHS: Record<string, Lane[]> = {};
+for (const c of CITIES) {
+  if (!PORT_FACING[c.id]) continue;
+  const [cx, cy] = POS[c.id] ?? [0, 0];
+  const found: { l: Lane; p: Pt }[] = [];
+  for (const r of ROUTES) {
+    if (r.kind !== 'sea' || (r.a !== c.id && r.b !== c.id)) continue;
+    const other = r.a === c.id ? r.b : r.a;
+    if (!LANES[c.id < other ? `${c.id}|${other}|sea` : `${other}|${c.id}|sea`]) continue;
+    const l = laneOf(c.id, other, 'sea');
+    const p = pointOut(l, cx, cy, 10);
+    if (found.some(o => Math.hypot(o.p[0] - p[0], o.p[1] - p[1]) < 5)) continue;
+    found.push({ l, p });
+  }
+  found.sort((a, b) => a.p[1] - b.p[1] || a.p[0] - b.p[0]);
+  if (found.length) BERTHS[c.id] = found.map(o => o.l);
+}
 
 /**
  * Where units standing in a city wait: trains and companies on dry land, ships on the water, away
@@ -866,7 +935,8 @@ export default function MapView({
   /** Fraction of the current day elapsed, so units glide between ticks. */
   frac: number;
   /** Centre the view here when it changes. */
-  focus: { x: number; y: number; n: number } | null;
+  /** A point to bring to the middle; `cover`, client pixels hidden at the map's foot (a phone's raised sheet). */
+  focus: { x: number; y: number; n: number; cover?: number } | null;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<View>(() => centreOn(595, 376, 6));
@@ -937,7 +1007,15 @@ export default function MapView({
   }, []);
 
   useEffect(() => {
-    if (focus) setView(v => centreOn(focus.x, focus.y, Math.max(v.k, 4)));
+    if (!focus) return;
+    // With the foot of the map covered, the point goes to the middle of what can still be seen.
+    let dy = 0;
+    const r = focus.cover ? svgRef.current?.getBoundingClientRect() : undefined;
+    if (r && r.width > 0 && r.height > 0) dy = Math.min(focus.cover!, r.height * 0.8) / 2 / Math.max(r.width / W, r.height / H);
+    setView(v => {
+      const k = Math.max(v.k, 4);
+      return clampView({ k, tx: W / 2 - focus.x * k, ty: H / 2 - dy - focus.y * k });
+    });
   }, [focus]);
 
   /** Client pixels to sheet coordinates (before the pan and zoom). */
@@ -1091,6 +1169,10 @@ export default function MapView({
   const zoomPx = k * s0;
   const spriteScale = Math.min(2.6, Math.max(0.4, zoomPx / 3.4));
   const q = spriteScale * sp;
+  /** Units' sprite scale, which stops shrinking sooner than the towns' (UNIT_MIN_SCALE), and its ratio to theirs. */
+  const unitScale = Math.max(UNIT_MIN_SCALE, spriteScale);
+  const qu = unitScale * sp;
+  const uq = unitScale / spriteScale;
   /** Strokes with vector-effect non-scaling-stroke are measured in screen pixels already. */
   const u = 1;
 
@@ -1236,17 +1318,29 @@ export default function MapView({
       const used = { land: 0, sea: 0 };
       for (const x of sorted) {
         const medium = UNIT[x.kind].medium === 'sea' && PORT_FACING[city] ? 'sea' : 'land';
-        const fan = fans[medium];
         const n = used[medium]++;
+        // In town-sprite units, for a unit drawn at its own (perhaps larger) scale.
+        const size = unitSize(x) * uq;
+        const berths = medium === 'sea' ? BERTHS[city] : undefined;
+        if (berths) {
+          // Ships out along the port's sea lanes, a further berth along each for a crowd.
+          const l = berths[n % berths.length];
+          const guess = pointOut(l, cx, cy, (r + 8) * q);
+          const ang = Math.atan2(guess[1] - cy, guess[0] - cx);
+          const ring = standOff(r, ang, size, r + 8) + Math.floor(n / berths.length) * 30 * size;
+          const [bx, by] = pointOut(l, cx, cy, ring * q);
+          out.push({ u: x, x: bx, y: by, flip: Math.cos(ang) < -0.2, inCity: true });
+          continue;
+        }
+        const fan = fans[medium];
         const ang = fan[n % fan.length];
-        const size = x.owner === 'player' ? 1.3 : 0.95;
-        const ring = standOff(r, ang, size, r + 8) + Math.floor(n / fan.length) * 22;
+        const ring = standOff(r, ang, size, r + 8) + Math.floor(n / fan.length) * 22 * Math.max(1, uq);
         out.push({ u: x, x: cx + Math.cos(ang) * ring * q, y: cy + Math.sin(ang) * ring * q, flip: Math.cos(ang) < -0.2, inCity: true });
       }
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [standKey, q]);
+  }, [standKey, q, uq]);
   // The same places, with each unit as it is now (its name and hold may have changed).
   const standing = useMemo(() => {
     const now = new Map(s.units.map(x => [x.id, x]));
@@ -1273,8 +1367,8 @@ export default function MapView({
       const tilt = vl > 0 && legKind(x) === 'sea' ? Math.max(-1, Math.min(1, vy / vl)) * SHIP_TILT : 0;
       // Passing over a town (leaving or reaching it), a unit draws beneath the town, so a click on the
       // town still finds the town; the rest of the unit still takes its own clicks.
-      const size = x.owner === 'player' ? 1.3 : 0.95;
-      const hy = py + UNIT_HIT_Y * size * q, hr = UNIT_HIT_R * size * q;
+      const size = unitSize(x);
+      const hy = py + UNIT_HIT_Y * size * qu, hr = UNIT_HIT_R * size * qu;
       const under = CITIES.some(c => {
         const [cx, cy] = POS[c.id] ?? [0, 0];
         return Math.hypot(px - cx, hy - cy) < hr + (TIERS[Math.min(5, Math.max(1, c.wealth))].r + CITY_HIT_PAD) * q;
@@ -1290,7 +1384,7 @@ export default function MapView({
     const y0 = (H / 2 - box.h / (2 * s0) - view.ty) / k - margin, y1 = (H / 2 + box.h / (2 * s0) - view.ty) / k + margin;
     const seen = out.filter(p => p.u.owner === 'player' || p.u.id === selection?.id || (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1));
     return seen.sort((a, b) => Number(a.u.owner === 'player') - Number(b.u.owner === 'player') || a.y - b.y);
-  }, [standing, s.units, frac, q, sp, box, s0, k, view.tx, view.ty, selection?.id]);
+  }, [standing, s.units, frac, q, qu, sp, box, s0, k, view.tx, view.ty, selection?.id]);
 
   // Names on banners: the most important first, each beside its own town where it covers no other
   // name, no other town and no unit waiting in a town, and inside the visible map. A banner that
@@ -1320,7 +1414,7 @@ export default function MapView({
       return { id: c.id, b: { x0: x * zoomPx - r * 0.85, x1: x * zoomPx + r * 0.85, y0: y * zoomPx - r * 0.9, y1: y * zoomPx + r * 0.55 } };
     });
     const units: Box[] = standingSlots.map(p => {
-      const sz = (p.u.owner === 'player' ? 1.3 : 0.95) * spriteScale;
+      const sz = unitSize(p.u) * unitScale;
       return { x0: p.x * zoomPx - 12 * sz, x1: p.x * zoomPx + 12 * sz, y0: p.y * zoomPx - 22 * sz, y1: p.y * zoomPx + 3 * sz };
     });
     const placedBoxes: Box[] = [{ x0: vx1 - box.zw - 4, x1: vx1, y0: vy1 - box.zh - 4, y1: vy1 }];
@@ -1368,7 +1462,7 @@ export default function MapView({
       out.push({ id: c.id, x, y, dx: at[0], dy: at[1], w });
     }
     return out;
-  }, [zoomPx, spriteScale, selection, narrow, labScale, box, s0, view.tx, view.ty, standingSlots]);
+  }, [zoomPx, spriteScale, unitScale, selection, narrow, labScale, box, s0, view.tx, view.ty, standingSlots]);
 
   const cityClick = (id: string) => (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1387,8 +1481,8 @@ export default function MapView({
   const unitEl = ({ u: x, x: px, y: py, flip, tilt, inCity, under }: (typeof placed)[number]) => {
     const mine = x.owner === 'player';
     const sel = selectedUnit?.id === x.id;
-    const size = mine ? 1.3 : 0.95;
-    const lod: Lod = spriteScale * size >= LOD_HI ? 'hi' : 'lo';
+    const size = unitSize(x);
+    const lod: Lod = unitScale * size >= LOD_HI ? 'hi' : 'lo';
     const ship = UNIT[x.kind].medium === 'sea';
     const afloat = !ship && !x.at && x.passage;
     // A land unit's plain silhouette is drawn a little larger: its parts are smaller than a ship's.
@@ -1399,7 +1493,7 @@ export default function MapView({
         id={`hn-unit-${x.id}`}
         data-unit={x.id}
         className={`map-unit${mine ? '' : ' map-unit--rival'}${x.at ? '' : ' is-moving'}`}
-        transform={`translate(${px} ${py}) scale(${q * size})`}
+        transform={`translate(${px} ${py}) scale(${qu * size})`}
         style={{ cursor: 'pointer' }}
         pointerEvents={under && sel ? 'none' : undefined}
         onClick={e => {
@@ -1488,6 +1582,10 @@ export default function MapView({
             );
           })}
           {placed.filter(p => !p.under && p.u.owner !== 'player').map(unitEl)}
+          {placed.filter(p => !p.under && p.u.owner === 'player').map(unitEl)}
+          {/* The selected unit stays in sight over a town, but leaves the town its clicks. */}
+          {placed.filter(p => p.under && p.u.id === selectedUnit?.id).map(unitEl)}
+          {/* Names over everything, units included: a galley in Bruges's harbour must not hide "Bruges". */}
           {labels.map(l => {
             const open = cityOpen(s, 'player', l.id);
             const sel = selection?.kind === 'city' && selection.id === l.id;
@@ -1509,9 +1607,6 @@ export default function MapView({
               </g>
             );
           })}
-          {placed.filter(p => !p.under && p.u.owner === 'player').map(unitEl)}
-          {/* The selected unit stays in sight over a town, but leaves the town its clicks. */}
-          {placed.filter(p => p.under && p.u.id === selectedUnit?.id).map(unitEl)}
         </g>
       </svg>
       <div className="map-zoom" ref={zoomRef}>

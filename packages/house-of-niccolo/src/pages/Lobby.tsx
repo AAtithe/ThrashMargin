@@ -25,7 +25,7 @@ const FIELD: React.CSSProperties = { flex: 1, minWidth: 0, width: 'auto' };
 
 const DIFFICULTIES: [Difficulty, string, string, number][] = [
   ['apprentice', 'Apprentice', 'More credit, gentler rivals and fewer corsairs.', 1],
-  ['factor', 'Factor', 'The house as the novels found it.', 2],
+  ['factor', 'Factor', 'The game as it was meant: middling credit, rivals and corsairs.', 2],
   ['banker', 'Banker', 'Less credit, richer and bolder rivals, more corsairs.', 3],
 ];
 
@@ -49,6 +49,25 @@ function modeLine(save: Pick<SaveMeta, 'mode' | 'goal'>): string {
   return g && g.kind === 'target' ? `Free play, to ${thousands(g.worth)} d` : 'Free play, the richest house';
 }
 
+const focusId = (id: string) => document.getElementById(id)?.focus();
+
+/**
+ * A radio group's keys (the ARIA radio pattern, with a roving tabindex: only the chosen one is in the
+ * Tab order): the arrows move the choice and the focus to the next or previous, wrapping; Home and
+ * End to the first and last.
+ */
+function radioKeys<T>(list: readonly T[], value: T, choose: (v: T) => void) {
+  return (e: React.KeyboardEvent) => {
+    const i = list.indexOf(value);
+    const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (i + 1) % list.length
+      : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (i - 1 + list.length) % list.length
+        : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    choose(list[to]);
+  };
+}
+
 function relTime(ts: number): string {
   const m = Math.floor((Date.now() - ts) / 60000);
   if (m < 1) return 'just now';
@@ -68,11 +87,16 @@ export default function Lobby() {
   const [difficulty, setDifficulty] = useState<Difficulty>('factor');
   /** The way to play (sim/modes.ts): Story is offered first, and chosen until the player picks another. */
   const [mode, setModeRaw] = useState<GameMode>(DEFAULT_MODE);
-  /** Varied fortunes (sim/variety.ts): each mode's own default (off in Story and Classic, on in Free play). */
-  const [variety, setVariety] = useState(MODE_PRESETS[DEFAULT_MODE].variety);
+  /**
+   * Varied fortunes (sim/variety.ts): each mode's own default (off in Story and Classic, on in Free
+   * play), until the player sets it; after that a change of mode leaves their choice alone.
+   */
+  const [variety, setVarietyRaw] = useState(MODE_PRESETS[DEFAULT_MODE].variety);
+  const [varietySet, setVarietySet] = useState(false);
+  const setVariety = (v: boolean) => { setVarietyRaw(v); setVarietySet(true); };
   const setMode = (m: GameMode) => {
     setModeRaw(m);
-    setVariety(MODE_PRESETS[m].variety);
+    if (!varietySet) setVarietyRaw(MODE_PRESETS[m].variety);
   };
   /** Free play's goal. */
   const [goalPick, setGoalPick] = useState<GoalPick>('richest');
@@ -149,7 +173,9 @@ export default function Lobby() {
         <h1 className="hn-crest-title">The House of Niccolò</h1>
         <div className="hn-modal-rule" aria-hidden />
         <p style={LEAD}>
-          Bruges, 1460. A dyeworks, one mule train, Astorre's company in winter quarters, and twenty-four years.
+          {mode === 'story'
+            ? 'Bruges, 1460. A dyeworks, one mule train, and twenty-four years.'
+            : 'Bruges, 1460. A dyeworks, one mule train, Astorre\'s company in winter quarters, and twenty-four years.'}
         </p>
         <div aria-hidden style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.55rem', margin: '0.2rem 0 1rem' }}>
           {(['cloth', 'wine', 'silk', 'spices', 'gold', 'cog', 'mule', 'company'] as const).map(i => <Icon key={i} name={i} size={26} />)}
@@ -158,8 +184,8 @@ export default function Lobby() {
           A real-time strategy game on Ptolemy's map of the known world. Run ships and mule trains on trade
           routes from Iceland to Timbuktu, build agencies, workshops and banks, hire a condotta company
           into the wars of Burgundy, Venice and the Turk, and set agents against St Pol, Doria and the
-          Vatachino. Eight chapters, after the novels, from 1460 to 1484: at the normal pace a year
-          takes about six minutes, so a whole game runs to hours. Pause whenever you like.
+          Vatachino. {mode === 'free' ? 'From 1460 to 1484, to an end of your choosing' : 'Eight chapters, after the novels, from 1460 to 1484'}: at
+          the normal pace a year takes about six minutes, so a whole game runs to hours. Pause whenever you like.
         </p>
 
         {error && (
@@ -168,9 +194,10 @@ export default function Lobby() {
 
         <h2 className="hn-h3" style={{ fontSize: '1.08rem', marginBottom: '0.7rem' }}><Icon name="debt" size={20} /><span>Found a new house</span></h2>
         <p className="hn-lobby-step" id="hn-mode-label">How will you play?</p>
-        <div role="radiogroup" aria-labelledby="hn-mode-label" className="hn-modes">
+        <div role="radiogroup" aria-labelledby="hn-mode-label" className="hn-modes"
+          onKeyDown={radioKeys(MODE_CARDS.map(c => c.mode), mode, m => { setMode(m); focusId(`hn-mode-${m}`); })}>
           {MODE_CARDS.map(({ mode: m, line, icon }) => (
-            <KitButton key={m} id={`hn-mode-${m}`} className="nr-btn hn-mode" role="radio" aria-checked={mode === m}
+            <KitButton key={m} id={`hn-mode-${m}`} className="nr-btn hn-mode" role="radio" aria-checked={mode === m} tabIndex={mode === m ? 0 : -1}
               tone={mode === m ? 'primary' : 'default'} onClick={() => setMode(m)} data-mode={m}>
               <span className="hn-mode-head">
                 <Icon name={icon} size={22} />
@@ -202,9 +229,11 @@ export default function Lobby() {
         )}
 
         <p className="hn-lobby-step" id="hn-diff-label">Difficulty</p>
-        <div role="radiogroup" aria-labelledby="hn-diff-label" className="hn-diffs">
+        <div role="radiogroup" aria-labelledby="hn-diff-label" className="hn-diffs"
+          onKeyDown={radioKeys(DIFFICULTIES.map(([d]) => d), difficulty, d => { setDifficulty(d); focusId(`hn-diff-${d}`); })}>
           {DIFFICULTIES.map(([d, label, hint, pips]) => (
-            <KitButton key={d} className="nr-btn hn-diff" role="radio" aria-checked={difficulty === d} tone={difficulty === d ? 'primary' : 'default'}
+            <KitButton key={d} id={`hn-diff-${d}`} className="nr-btn hn-diff" role="radio" aria-checked={difficulty === d} tabIndex={difficulty === d ? 0 : -1}
+              tone={difficulty === d ? 'primary' : 'default'}
               title={hint} onClick={() => setDifficulty(d)}>
               <span className="hn-diff-name">{label}</span>
               <span className="hn-diff-pips" aria-hidden>{'◆'.repeat(pips)}{'◇'.repeat(3 - pips)}</span>

@@ -15,6 +15,11 @@ export interface Objective {
   /** Progress toward the target, for the bar. */
   have: number;
   need: number;
+  /**
+   * The figures say met but it is not settled yet (free play's richest house before 1484): shown as
+   * this word, not ticked.
+   */
+  provisional?: string;
 }
 
 const sold = (s: GameState, g: GoodId) => s.houses.player.stats.sold[g] ?? 0;
@@ -99,7 +104,7 @@ export const STORY_OBJECTIVES: ObjDef[][] = [
   [
     { text: 'Bring any of your units to Trebizond', eval: OBJECTIVES[1][0].eval, needs: ['trade'] },
     { text: 'Sell 100 bales of silk in Italy', eval: OBJECTIVES[1][1].eval, needs: ['trade'] },
-    { text: 'Open a workshop in Florence', eval: s => yes(has(s, 'workshop', 'florence')), needs: ['trade', 'works'] },
+    { text: 'Open a cloth workshop in Florence', eval: s => yes(has(s, 'workshop', 'florence')), needs: ['trade', 'works'] },
     { text: 'Reach a net worth of 14,000 ducats', eval: OBJECTIVES[1][3].eval },
   ],
   [

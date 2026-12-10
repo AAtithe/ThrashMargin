@@ -397,6 +397,8 @@
 .u-shade { fill: var(--map-unit-shade); }
 .u-hi-line { fill: none; stroke: var(--map-unit-hi); stroke-width: 0.8px; stroke-linecap: round; }
 .u-water-shadow { fill: var(--map-water-shadow); }
+/* Zoomed out: the house's colour as a plain disc under the unit (no stroke: ninety of them at once). */
+.u-tag { stroke: none; }
 .u-wake { fill: none; stroke: var(--map-wake); stroke-width: 0.9px; stroke-linecap: round; stroke-dasharray: 3.5px 1.6px; }
 .u-hull { fill: var(--map-hull); }
 .u-hull-shade { fill: var(--map-hull-shade); }

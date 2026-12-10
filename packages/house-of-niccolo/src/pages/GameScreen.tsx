@@ -146,7 +146,7 @@ export default function GameScreen() {
   const [tab, setTab] = useState<Tab>('chapter');
   const [targeting, setTargeting] = useState(false);
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
-  const [focus, setFocus] = useState<{ x: number; y: number; n: number } | null>(null);
+  const [focus, setFocus] = useState<{ x: number; y: number; n: number; cover?: number } | null>(null);
   const [introSeen, setIntroSeen] = useState(true);
   const [snap, setSnap] = useState<Snap>('peek');
   const sheetRef = useRef<HTMLElement>(null);
@@ -591,6 +591,7 @@ export default function GameScreen() {
     markTaught(x);
     setTeachRest(true);
     let target = '';
+    let city: string | null = null;
     const company = cur.units.find(u => u.owner === 'player' && u.kind === 'company');
     const agencyCity = cur.buildings.find(b => b.owner === 'player' && b.kind === 'agency')?.city ?? 'bruges';
     if (x === 'credit') { setTab('house'); target = 'hn-credit'; }
@@ -599,14 +600,25 @@ export default function GameScreen() {
       else setTab('condotte');
     } else if (x === 'works') {
       // A workshop where the city has a craft: Florence's cloth, which Story's second chapter asks for.
-      selectCity(cur.cities.florence && systemOpen(cur, 'works') ? 'florence' : agencyCity);
-      target = 'hn-building-workshop';
-    } else if (x === 'banking') { selectCity(agencyCity); target = 'hn-building-bank'; }
-    else if (x === 'agents') { selectCity(agencyCity); target = 'hn-buy-unit-agent'; }
+      // Without an agency there the workshop cannot be built yet, so the agency is what is shown.
+      city = cur.cities.florence && systemOpen(cur, 'works') ? 'florence' : agencyCity;
+      const agency = cur.buildings.some(b => b.owner === 'player' && b.kind === 'agency' && b.city === city);
+      target = agency ? 'hn-building-workshop' : 'hn-build-agency';
+    } else if (x === 'banking') { city = agencyCity; target = 'hn-building-bank'; }
+    else if (x === 'agents') { city = agencyCity; target = 'hn-buy-unit-agent'; }
     else setTab('chapter');
+    if (city) selectCity(city);
     setSnap(sn => (sn === 'peek' ? 'half' : sn));
     if (!target) return;
     window.setTimeout(() => {
+      // The city to the middle of the map that can be seen: on a phone the raised sheet hides its foot.
+      const map = document.querySelector('.hn-map')?.getBoundingClientRect();
+      const sheet = sheetRef.current?.getBoundingClientRect();
+      if (city && map) {
+        const over = sheet && sheet.left < map.right - 1 && sheet.right > map.left + 1 ? Math.max(0, map.bottom - sheet.top) : 0;
+        const [cx, cy] = cityPoint(city);
+        setFocus(f => ({ x: cx, y: cy, n: (f?.n ?? 0) + 1, cover: over }));
+      }
       const el = document.getElementById(target);
       const panel = document.getElementById('hn-sheet-panel');
       if (!el || !panel) return;

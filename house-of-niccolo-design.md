@@ -170,11 +170,12 @@ that asks for it (Timbuktu in chapter 4 is reached by a train, since agents open
 | # | Story objectives |
 |---|---|
 | 1 | Bruges dyeworks to level 2; sell 80 cloth; **run a trade route once round**; net worth 6,000 |
-| 2 | Reach Trebizond; sell 100 silk in Italy; **a workshop in Florence**; 14,000 |
+| 2 | Reach Trebizond; sell 100 silk in Italy; **a cloth workshop in Florence**; 14,000 |
 | 3 to 8 | As Classic (§6) |
 
-Story has its own words for the first chapter (no company in it) and the second's ending
-(`chapterText`).
+Story has its own words for the first chapter (no company in it), the second's ending, and the
+fifth's opening (the hostile houses start hunting the house there, not before) (`chapterText`).
+While companies are shut, a war's news and the war-near alert leave out "both sides are hiring".
 
 **Free play** opens every system and every region on day one and has no chapter objectives or
 cards. The player chooses how it ends (`options.goal`): `{ kind: 'richest' }`, the richest of the
@@ -261,7 +262,9 @@ player's choice; the rest is what the mode is.
   1484, 250,000, 500,000 or 1,000,000, or a figure of one's own, checked against `GOAL_MIN`..`GOAL_MAX`
   with the reason shown and Begin disabled until it fits). Every mode has the difficulty and the
   "Varied fortunes" switch, which takes the mode's default when the mode is chosen (on in free play,
-  off in the others). All of it goes to `createGame(..., { mode, goal })`. The saves list names each
+  off in the others) until the player sets the switch, which a later change of mode then leaves alone.
+  The cards and the difficulties are radio groups with a roving tabindex: arrows, Home and End move the
+  choice. All of it goes to `createGame(..., { mode, goal })`. The saves list names each
   save's mode (and free play's target): the local index records `mode` and `goal` on every write, and
   the server's list reads them from the save itself (`state->'options'`, as it already reads the name);
   a save from before modes has none and lists as Classic, which is what `migrateState` makes it.
@@ -276,15 +279,21 @@ player's choice; the rest is what the mode is.
   uses `chapterText` throughout. When a system opens, a teaching card on the charter scroll
   (`components/ModeCards.tsx`) gives its name, blurb and `teach` text, announced in a polite live region,
   with "Show me" (the page and control it is about, scrolled to inside the panel and lit for a moment:
-  Florence's workshop, the credit line, the company's condotte, a bank, an agent) and "Carry on". It
+  Florence's cloth workshop, or its agency's Build button while the house has none there, the credit
+  line, the company's condotte, a bank, an agent; the map pans to the city, into the part a phone's
+  raised sheet leaves in sight) and "Carry on". It
   waits behind the other cards, stays mounted under them, holds the clock while up, and after Show me
   the next lesson waits five seconds so the control shown is seen. Shown once per system per save in
   this browser (`hn_taught_<id>`); a save first opened here mid-game teaches only what its current
   chapter opened.
+- **Story's words follow what is open.** The Rivals tab says St Pol and Doria will not move against
+  the house until agents open (and the Medici's line says when they lend), the first chapter's
+  dyeworks objective says what it eats, and the lobby's lines follow the chosen mode.
 - **Free play in the game.** The header's chapter plaque is the goal: the share of the target reached
   (Met once it is), or the house's place among the five for the richest goal, with the figures in its
   tooltip and accessible name. The Chapter tab is the Goal tab: the goal, its bar (`objectives`, which
-  give the goal), worth against the target, the house's place, and the five houses by worth. No chapter
+  give the goal; first place before 1 January 1484 is `provisional: 'leading'`, shown as "leading" and
+  not ticked, since only the last day settles it), worth against the target, the house's place, and the five houses by worth. No chapter
   cards. When a target is met a card says so, with Play on (`hn_goal_<id>`, once). The final chronicle
   gives the goal and whether it was met in place of the chapters, and "since you last played" and the
   pause screen's summary show the goal in place of a chapter.
@@ -330,7 +339,12 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   seal on dangerous ones (a brown seal on merely risky ones), a green haze for plague.
 - **Units** (`UnitArt` in `MapView.tsx`) are drawn in the towns' hand: the thin warm ink line, flat
   shade on the right and underneath, a pale highlight on the left, a soft shadow on the ground or on the
-  water. A cog (round hull, stern and fore castles, one square sail and a masthead pennant, rigging, a
+  water. Ships are drawn at about seven tenths of the trains' size (`SHIP_SCALE`), so a cog no longer
+  stands taller than a walled town, and units stop shrinking at a sprite scale of 0.7
+  (`UNIT_MIN_SCALE`) where the towns go on to 0.4; zoomed out, each silhouette stands on a disc of its
+  house's colour, so whose it is can still be told. Ships waiting in a port lie out along
+  the port's own sea lanes (`BERTHS`), which the build drew over water, so none sits on the bank of a
+  narrow harbour such as London's. Town names are drawn over every unit. A cog (round hull, stern and fore castles, one square sail and a masthead pennant, rigging, a
   wake), a galley (long low hull with a ram and a house-coloured wale, a lateen sail, a fan of oars), a
   mule train (two laden mules with a drover leading), a company (three men in house-coloured coats and
   kettle hats with pikes, under a swallow-tail banner) and an agent (a cloaked rider, the house's
@@ -380,7 +394,11 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   The alarm and the spoken warning sound once per alert turning urgent. A failed save (storage full, a
   conflict from another tab, an expired sign-in) shows as a strip under the alerts until a save succeeds.
 - **Header figures** shorten in place ("1.43M d", "Ch. 6") with the full figure in the tooltip and the
-  accessible name, so the header never clips late-game numbers.
+  accessible name, so the header never clips late-game numbers. On a phone the chapter (or free play's
+  goal) leads the sideways strip, so it is never off the screen's edge behind the Menu button.
+- **Alerts include a stopped workshop**: one of the house's with too little of an input in its
+  warehouse for a day's work warns and names what it lacks ("Your dyeworks at Bruges has stopped: it
+  needs wool in the warehouse there."), in every mode (alerts are read from the state, not kept in it).
 
 ## 9. Testing
 
@@ -523,3 +541,20 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   375 (touch), light and dark: a Story house into chapters 2 and 3 from scripted saves (the teaching
   cards, Show me, Astorre's return and the Condotte tab), a free play house to a 50,000 target met on
   the clock, and the final chronicle of a free play game. Nothing in `src/sim/` changed.
+- **2026-12-10.** Review fixes for the three ways to play. A workshop of the house's that has run out
+  of an input now raises a warning naming what it needs (the Bruges dyeworks ran dry about day 15 and
+  nothing said so, stalling Story's first objective, which now also says what the dyeworks eats).
+  Free play's richest goal reads "leading", not met, until 1 January 1484 settles it; the final
+  chronicle gives "814,714 d; richest rival 717,650 d". Story's words follow what is open: the Rivals
+  tab before agents (and the Medici's line before credit), war news and the war-near alert without
+  hiring while companies are shut (Story only, so Classic's chronicle and its `IDENTITY` hashes are
+  unchanged), the fifth chapter's opening; the lobby's lines follow the mode, its Varied fortunes
+  switch keeps the player's own setting across modes, and both of its radio groups take the arrow
+  keys. Florence's workshop is the cloth workshop everywhere. Show me for workshops rings the agency's
+  Build button while the house has no agency there, and pans the map to the city above a phone's
+  raised sheet. On phones the chapter or goal plaque leads the header strip. The map: ships drawn
+  smaller, units held at a larger least size when zoomed out with a disc of the house's colour under
+  each, docked ships out along their port's sea lanes, town names over the units. Very fast in a
+  late game on a four-times-throttled CPU (dev server, interleaved runs, on a machine shared with a
+  ladder run, so noisy): default view about 22 frames a second before and after; zoomed right out
+  about 15 before and 13 after.

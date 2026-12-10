@@ -279,6 +279,9 @@ const STORY_TEXT: Partial<Record<number, Partial<Pick<ChapterDef, 'intro' | 'out
   1: {
     outro: 'Silk from the Black Sea fills Italian looms with your mark on the bales, and your own works stand in Florence. Cyprus is at war, and Astorre is on his way home.',
   },
+  4: {
+    intro: 'Scotland and Egypt, Edinburgh and Alexandria. Men are hunting a unicorn, and from now on St Pol and Doria will be hunting you: set an agent to watch them, or to guard.',
+  },
 };
 
 /** A chapter's title, words, regions and reward as this game tells it (Story has its own words). */
@@ -290,7 +293,7 @@ export function chapterText(s: GameState, index: number): ChapterDef {
 
 /** Free play's opening words. */
 export function freeIntro(goal: FreeGoal | null): string {
-  return `Free play. Bruges, 1460: the Charetty dyeworks, a mule train and Astorre's company, and the whole map open to your house. ${goalText(goal)} Play on to the first day of 1484.`;
+  return `Bruges, 1460: the Charetty dyeworks, a mule train and Astorre's company, and the whole map open to your house. ${goalText(goal)} Play on to the first day of 1484.`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -351,16 +354,17 @@ export function goalStatus(s: GameState): GoalStatus | null {
 }
 
 /** Free play's goal as objectives, for the panel that shows a chapter's in the other modes. */
-export function goalObjectives(s: GameState): { text: string; have: number; need: number }[] {
+export function goalObjectives(s: GameState): { text: string; have: number; need: number; provisional?: string }[] {
   const goal = s.options?.goal;
   if (!goal) return [];
   if (goal.kind === 'target') {
     const need = goal.worth;
     return [{ text: `Reach a net worth of ${thousands(need)} ducats`, have: Math.min(netWorth(s, 'player'), need), need }];
   }
-  // Out-worth the four rivals; met for good only on the last day.
+  // Out-worth the four rivals; met for good only on the last day, so first place before then is a lead.
   const behind = 4 - (placeOf(s) - 1);
-  return [{ text: 'Be the richest of the five houses on 1 January 1484', have: s.chapter.won ? 4 : behind, need: 4 }];
+  const leading = behind === 4 && !s.chapter.won && s.status === 'active';
+  return [{ text: 'Be the richest of the five houses on 1 January 1484', have: s.chapter.won ? 4 : behind, need: 4, ...(leading ? { provisional: 'leading' } : {}) }];
 }
 
 /** Free play, every few days: a target reached wins the game, which plays on to 1484. */
