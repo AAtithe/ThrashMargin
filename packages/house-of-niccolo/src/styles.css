@@ -1245,6 +1245,84 @@ button:focus:not(:focus-visible) {
   font-weight: 700;
   box-shadow: inset 0 1px 0 var(--ui-wood-hi), 0 2px 0 var(--ui-wood-deep), 0 3px 6px var(--ui-shadow);
 }
+.hn-stack-list {
+  /* A city's stack's list (MapView.tsx): a parchment card over the map beside the badge. */
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  padding: 0.45rem 0.5rem 0.5rem;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-brass);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px var(--ui-shadow), inset 0 0 14px var(--ui-parchment-burn);
+  color: var(--ui-text);
+  overflow: hidden;
+}
+.hn-stack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+}
+.hn-stack-head h3 {
+  margin: 0;
+  font-size: 0.92rem;
+}
+.hn-stack-close.kit-btn {
+  min-width: 2rem;
+  justify-content: center;
+}
+.hn-stack-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+  /* The map takes every touch for itself (touch-action: none); the list scrolls. */
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.hn-stack-item.kit-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  width: 100%;
+  margin-bottom: 0.25rem;
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+  border: 1px solid var(--ui-rule);
+  border-radius: 5px;
+  --kit-btn-face: var(--ui-panel-raised);
+  --kit-btn-ink: var(--ui-text);
+  font-size: 0.84rem;
+}
+.hn-stack-item.kit-btn[aria-current="true"] {
+  border-color: var(--ui-brass);
+  --kit-btn-edge: var(--ui-brass);
+}
+.hn-stack-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+}
+/* The map's own rule sizes every svg in it to fill the map: not the list's icons. */
+.hn-map .hn-stack-list svg {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  cursor: inherit;
+}
+.hn-stack-item-side {
+  max-width: 100%;
+  white-space: normal;
+  color: var(--ui-text-soft);
+  font-size: 0.78rem;
+}
 .hn-hint {
   position: absolute;
   left: 50%;

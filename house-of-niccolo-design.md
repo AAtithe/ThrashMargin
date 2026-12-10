@@ -337,6 +337,9 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   wave strokes, rivers, hills, snow-capped ranges, forests, fields and farmsteads. Every route's drawn
   lane is found by A* (sea lanes stay on water, roads avoid mountains), and units follow those lanes.
   The build fails if a port is off the coast, an inland city is in the sea, or a lane has no path.
+  It also writes the ground under every 4-unit cell (`ground` in `map-lanes.json`: sea, land or lake,
+  run-length coded by row, about 7 KB), so the map can stand a crowd's units on dry land and its ships
+  on open water.
   Dusk mode recolours the same SVG through a day-to-night colour table, so there is one art file.
 - **Over the terrain** (`MapView.tsx`, colours in `src/map.css` as `--map-*`): settlements that grow
   over five wealth tiers from hamlet to walled city with towers and a cathedral, a quay and boat at
@@ -348,9 +351,8 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   water. Ships are drawn at about seven tenths of the trains' size (`SHIP_SCALE`), so a cog no longer
   stands taller than a walled town, and units stop shrinking at a sprite scale of 0.7
   (`UNIT_MIN_SCALE`) where the towns go on to 0.4; zoomed out, each silhouette stands on a disc of its
-  house's colour, so whose it is can still be told. Ships waiting in a port lie out along
-  the port's own sea lanes (`BERTHS`), which the build drew over water, so none sits on the bank of a
-  narrow harbour such as London's. Town names are drawn over every unit. A cog (round hull, stern and fore castles, one square sail and a masthead pennant, rigging, a
+  house's colour, so whose it is can still be told. Units standing in a town are laid out round it as
+  a crowd (below). Town names are drawn over every unit. A cog (round hull, stern and fore castles, one square sail and a masthead pennant, rigging, a
   wake), a galley (long low hull with a ram and a house-coloured wale, a lateen sail, a fan of oars), a
   mule train (two laden mules with a drover leading), a company (three men in house-coloured coats and
   kettle hats with pikes, under a swallow-tail banner) and an agent (a cloaked rider, the house's
@@ -364,6 +366,43 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   legs step, oars sweep, and flags fly. The selection ring is gold on a dark edge; the selected
   unit's way ahead ends in an arrowhead at the destination's edge; the player's agency, bank and
   workshop fly from wooden poles with a gold finial, the flag's shade and device waving with it.
+- **Crowds** (`layoutCrowds` in `MapView.tsx`). A busy town late in the game (Bruges, Venice, Milan)
+  can have a dozen units of five houses standing in it; drawn on fixed fans round it they piled on each
+  other, on the houses and on the name, and could not be picked. Now:
+  - *A few show, the rest fold.* Each town draws at most five units round it (eight from a sprite
+    scale of 1.9, zoomed in), and zoomed out far enough that a rival's unit would be a silhouette on a
+    disc, none of the rivals'. A single unit more than the cap shows rather than fold. The player's
+    units and the selected unit always show: the guided tour rings and clicks them on the map by
+    `hn-unit-<id>`, and the screen pans to them. The rest fold into one stack per town: a
+    small parchment badge (`--map-stack-*`) with a pip in each house's colour and a count ("+4" beside
+    shown units, "4" when none show), laid out first so it sits nearest the town. A click, a tap, Enter
+    or Space opens its list (`.hn-stack-list`, an HTML card over the map beside the badge, a dialog):
+    everyone in the town, the drawn and the folded alike, each with its name, kind, house and hold
+    (goods carried, "hold empty", or a company's strength); picking one selects it, which draws it.
+    Escape returns focus to the badge (and is kept from the pause screen); a click elsewhere closes
+    it. The badge is a `role="button"` with an accessible name that counts the folded units by house;
+    on a touch screen its hit area is 40 pixels square, under the units so it never takes their taps.
+    While choosing where to send a unit the badge stands for its town, as a unit standing there does,
+    and a right-click on it sends the selected unit there.
+  - *No overlaps.* Each shown unit takes the nearest free slot on 16 rings of 24 directions round the
+    town, in screen pixels so the spacing holds at every zoom, the sides and above preferred (the name
+    goes below). A slot is free when the unit's feet (a ship's waterline) are on its own ground at its
+    middle and both ends, from the build's ground map, so no train stands in a harbour and no ship on
+    the bank of a narrow one such as London's, and its drawn box (`ART_BOX` by kind, times its size)
+    touches no other unit or stack, no town's houses or click ring, no town's gates (where each road
+    and lane leaves it) and no name's place. Names are placed twice (`placeNames`): once without the
+    view, for the crowds to keep clear of, and once for the screen, round the crowds. A player's unit
+    that finds no free slot takes the nearest one on its ground; a rival's folds. A town where a unit
+    that should show finds no room is laid out again with its stack first.
+  - *Roads.* A unit on the road is drawn from the edge of one town to the edge of the next (`drawnT`:
+    the town's drawn radius and half a unit, at most 0.36 of the lane each end), not from centre to
+    centre, so departures no longer pile on the houses; the selected unit's way ahead starts where it
+    is drawn. Each keeps 3 pixels to its own right, so two passing do not merge, and units on one road
+    within 22 sprite units of each other are spread 7 across it and 12 along it, stably by id and never
+    back over a town, so a convoy reads as several units.
+  - *Cost.* The crowd is laid out only when who stands where, the zoom or the selection changes (about
+    0.8ms for the busiest test save on a desktop core), never per frame; the convoy pass per frame is a
+    sort of the units on each road. Rivals' stacks out of view are not drawn, as their units are not.
 - **The interface** (`src/styles.css`, `src/components/icons.tsx`): carved oak bars and frames,
   parchment panels with a burnt edge and brass studs, a header of parchment plaques with icon
   medallions, ledger tabs, charter-on-a-scroll cards with a wax seal, ledger lines with dotted
@@ -640,3 +679,19 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   500,000 is met by the banker in 91% of games on Factor and the captain in 79%, 250,000 in all, a
   million in none, and the richest goal by the banker in 81% (10% on Banker). The ladder now records
   when a free play game first reached each of the lobby's targets.
+- **2026-12-10.** Crowds on the map (§8a, *Crowds*). Late in a game a busy town drew a dozen units on
+  fixed fans over each other, the houses and the name. Now each town shows at most five (eight zoomed
+  in, none of the rivals' zoomed right out), the player's and the selected unit always, on collision-free
+  rings on their own ground (land units on land, ships on water, from a new `ground` mask in
+  `map-lanes.json` that replaces the `landward` table; `terrain.svg` is byte-identical), clear of the
+  names, the houses and the gates; the rest fold into a stack badge whose list (a dialog, keyboard and
+  screen reader, 40-pixel targets on phones) selects any of them. Road units are drawn edge to edge and
+  spread across and along a shared road. Measured with Playwright on a late Classic game built by the
+  scripted players (the busiest day after 1474, extra units stood in Milan, Bruges, Venice, Genoa and
+  London), counting pairs of unit boxes that overlap by more than a fifth round those five towns:
+  1440x900 default 99 before, 39 after (unit on unit in a town 26 to 0), zoomed in 72 to 35, out 179 to
+  48; 375x812 default 160 to 44, in 99 to 37, out 934 to 240 (the whole of Europe on a phone; in towns
+  263 to 0). What is left is units passing on the roads and sea lanes. Units drawn on a town's houses:
+  12 to 5. The unchanged save: 49 to 33 at 1440 default, 292 to 230 on a phone zoomed out. Very fast on
+  a four-times-throttled CPU, built bundles, six interleaved runs each: default view 48.3 frames a
+  second before and 48.4 after, zoomed out 46.8 and 46.9. Nothing in `src/sim/` changed.

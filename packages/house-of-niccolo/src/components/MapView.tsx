@@ -19,10 +19,12 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import positionsJson from '../content/positions.json';
 import lanesJson from '../content/map-lanes.json';
-import { CITIES, CITY, ROUTES, UNIT } from '../sim/content';
+import { CITIES, CITY, GOOD, ROUTES, UNIT } from '../sim/content';
 import { bestEdge, cityOpen, findPath, routeKey } from '../sim/map';
 import type { GameState, HouseId, Unit } from '../sim/types';
+import { strength } from '../sim/world';
 import { usePace } from '../lib/motion';
+import { Icon } from './icons';
 import '../map.css';
 
 type Pt = [number, number];
@@ -34,10 +36,32 @@ const POS = positionsJson.positions as unknown as Record<string, Pt>;
 const LANES = lanesJson.lanes as unknown as Record<string, Pt[]>;
 const PORT_FACING = lanesJson.ports as unknown as Record<string, Pt>;
 const DUSK = lanesJson.dusk as unknown as Record<string, string>;
-const LANDWARD = (lanesJson as unknown as { land: Record<string, string> }).land;
+const GROUND_JSON = (lanesJson as unknown as { ground: { cell: number; w: number; h: number; rows: string[] } }).ground;
 const MIN_K = 1;
 const MAX_K = 12;
 const TERRAIN = `${import.meta.env.BASE_URL}terrain.svg`;
+
+/** The ground in GROUND_JSON.cell-unit cells (from the build, run-length coded by row): 0 sea, 1 land, 2 lake. */
+const GROUND = (() => {
+  const { w, h, rows } = GROUND_JSON;
+  const a = new Uint8Array(w * h);
+  rows.forEach((row, y) => {
+    let x = 0;
+    for (const run of row.split(',')) {
+      const kind = Number(run[0]), n = parseInt(run.slice(1), 36);
+      if (kind) a.fill(kind, y * w + x, y * w + x + n);
+      x += n;
+    }
+  });
+  return a;
+})();
+/** The ground at a sheet point: 0 sea, 1 land, 2 lake; off the sheet is sea. */
+function groundAt(x: number, y: number): number {
+  const c = GROUND_JSON.cell;
+  const gx = Math.floor(x / c), gy = Math.floor(y / c);
+  if (gx < 0 || gy < 0 || gx >= GROUND_JSON.w || gy >= GROUND_JSON.h) return 0;
+  return GROUND[gy * GROUND_JSON.w + gx];
+}
 
 export type Selection = { kind: 'city'; id: string } | { kind: 'unit'; id: string } | null;
 
@@ -722,87 +746,6 @@ function unitSize(u: Unit): number {
   return (u.owner === 'player' ? 1.3 : 0.95) * (UNIT[u.kind].medium === 'sea' ? SHIP_SCALE : 1);
 }
 
-/** The point on a lane where it first lies `dist` sheet units (straight line) from (cx, cy). */
-function pointOut(l: Lane, cx: number, cy: number, dist: number): Pt {
-  let prev = l.pts[0];
-  let dPrev = Math.hypot(prev[0] - cx, prev[1] - cy);
-  for (let i = 1; i < l.pts.length; i++) {
-    const p = l.pts[i];
-    const d = Math.hypot(p[0] - cx, p[1] - cy);
-    if (d >= dist) {
-      const f = d > dPrev ? (dist - dPrev) / (d - dPrev) : 1;
-      return [prev[0] + (p[0] - prev[0]) * f, prev[1] + (p[1] - prev[1]) * f];
-    }
-    prev = p;
-    dPrev = d;
-  }
-  return prev;
-}
-
-/**
- * Where ships wait in a port: out along the port's own sea lanes, which the build drew over water, so
- * a docked ship is never on the bank (a port's harbour can be a narrow estuary, as London's is, where
- * the land table round the town sees mostly land). One lane per heading, the highest first, since the
- * town's name goes below it.
- */
-const BERTHS: Record<string, Lane[]> = {};
-for (const c of CITIES) {
-  if (!PORT_FACING[c.id]) continue;
-  const [cx, cy] = POS[c.id] ?? [0, 0];
-  const found: { l: Lane; p: Pt }[] = [];
-  for (const r of ROUTES) {
-    if (r.kind !== 'sea' || (r.a !== c.id && r.b !== c.id)) continue;
-    const other = r.a === c.id ? r.b : r.a;
-    if (!LANES[c.id < other ? `${c.id}|${other}|sea` : `${other}|${c.id}|sea`]) continue;
-    const l = laneOf(c.id, other, 'sea');
-    const p = pointOut(l, cx, cy, 10);
-    if (found.some(o => Math.hypot(o.p[0] - p[0], o.p[1] - p[1]) < 5)) continue;
-    found.push({ l, p });
-  }
-  found.sort((a, b) => a.p[1] - b.p[1] || a.p[0] - b.p[0]);
-  if (found.length) BERTHS[c.id] = found.map(o => o.l);
-}
-
-/**
- * Where units standing in a city wait: trains and companies on dry land, ships on the water, away
- * from the towns next door and from straight below (where the name goes). From the build's table of
- * how much land lies each way (map-lanes.json `land`, 16 directions from east, clockwise). The best
- * directions first, at least 45 degrees apart; a crowd beyond them takes a second ring.
- */
-function fanAngles(city: string, sea: boolean): number[] {
-  const land = LANDWARD[city] ?? '9999999999999999';
-  const [cx, cy] = POS[city] ?? [0, 0];
-  const near = CITIES.filter(o => o.id !== city).map(o => POS[o.id] ?? [0, 0]).filter(([ox, oy]) => Math.hypot(ox - cx, oy - cy) < 30);
-  const scored: { i: number; a: number; score: number }[] = [];
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const dry = Number(land[i]) / 9;
-    let score = 3 * (sea ? 1 - dry : dry);
-    const below = Math.sin(a);
-    if (below > 0.5) score -= 2.4 * (below - 0.5);
-    score -= 0.15 * below;
-    // Where a unit stands at the usual zooms, 8 to 14 sheet units out: not on the next town.
-    for (const out of [8, 11, 14]) {
-      const px = cx + Math.cos(a) * out, py = cy + Math.sin(a) * out;
-      for (const [ox, oy] of near) {
-        const d = Math.hypot(px - ox, py - oy);
-        if (d < 10) score -= 1.4 * (1 - d / 10);
-      }
-    }
-    scored.push({ i, a, score });
-  }
-  scored.sort((p, q) => q.score - p.score || p.i - q.i);
-  const best = scored[0].score;
-  const out: typeof scored = [];
-  for (const c of scored) {
-    if (out.length >= 2 && c.score < best - 1.6) break;
-    if (out.every(o => Math.min((o.i - c.i + 16) % 16, (c.i - o.i + 16) % 16) >= 2)) out.push(c);
-  }
-  return out.map(o => o.a);
-}
-const FANS: Record<string, { land: number[]; sea: number[] }> = {};
-for (const c of CITIES) FANS[c.id] = { land: fanAngles(c.id, false), sea: fanAngles(c.id, true) };
-
 /** The stretch of lane either side of a unit, in sheet units, that gives its heading. */
 const HEADING_SPAN = 6;
 /** The most a ship heels, in degrees, sailing straight up or down the sheet. */
@@ -815,15 +758,381 @@ const UNIT_HIT_Y = -6;
 /** The city's hit circle is its tier radius plus this. */
 const CITY_HIT_PAD = 6;
 
+const tierR = (city: string) => TIERS[Math.min(5, Math.max(1, CITY[city]?.wealth ?? 1))].r;
+
+/** The most of a lane, at each end, that a unit on the road skips to clear the town (drawnT). */
+const DRAWN_END_MAX = 0.36;
 /**
- * How far out a unit standing in a city must stand, in sprite units, so that its hit circle stays
- * clear of the city's: a click on the town always selects the town.
+ * Where along its lane a unit on the road is drawn (0 to 1). The lanes run from town centre to town
+ * centre, so a unit setting out or arriving stood on the town itself, and every departure piled on its
+ * houses; it is drawn instead from the edge of one town to the edge of the next (at most DRAWN_END_MAX
+ * of the lane each end), with half a unit's width to spare. `q` and `qu` are sheet units per sprite
+ * unit for the towns and the units, so their drawn sizes.
  */
-function standOff(cityR: number, ang: number, size: number, start: number): number {
-  const hr = UNIT_HIT_CITY_R * size, hy = UNIT_HIT_Y * size;
-  let ring = start;
-  while (Math.hypot(Math.cos(ang) * ring, Math.sin(ang) * ring + hy) - hr < cityR + CITY_HIT_PAD + 1.5) ring += 1;
-  return ring;
+function drawnT(u: Unit, frac: number, q: number, qu: number): number {
+  const [lo, hi] = drawnEnds(u, q, qu);
+  return lo + legT(u, frac) * (hi - lo);
+}
+/** The first and last places (0 to 1) along its lane where drawnT puts a unit on the road. */
+function drawnEnds(u: Unit, q: number, qu: number): [number, number] {
+  const lane = legLane(u);
+  if (lane.len <= 0 || !u.from || !u.to) return [0, 1];
+  const half = 12 * unitSize(u) * qu;
+  const m0 = Math.min(DRAWN_END_MAX * lane.len, tierR(u.from) * q + half);
+  const m1 = Math.min(DRAWN_END_MAX * lane.len, tierR(u.to) * q + half);
+  return [m0 / lane.len, 1 - m1 / lane.len];
+}
+
+/**
+ * Units on one stretch of road: each keeps CONVOY_KEEP screen pixels to its own right, so two passing
+ * each other do not merge, and units within CONVOY_GAP of each other along it are spread CONVOY_STEP
+ * apart across it and CONVOY_TRAIL apart along it, so a convoy reads as several units (the last three
+ * in sprite units: pixels at the default zoom, more zoomed in).
+ */
+const CONVOY_KEEP = 3;
+const CONVOY_GAP = 22;
+const CONVOY_STEP = 7;
+const CONVOY_TRAIL = 12;
+
+// ---------------------------------------------------------------------------------------------
+// Crowds: who stands where round a city, and what is folded into its stack
+// ---------------------------------------------------------------------------------------------
+
+/*
+ * A busy city (Bruges, Venice, Milan late in the game) can have a dozen units of five houses standing
+ * in it. Drawn round it on fixed fans they piled on each other, on the town and on its name, and none
+ * could be picked. Instead, laid out in screen pixels whenever who stands where, the zoom or the
+ * selection changes (never per frame):
+ *   - each city shows a few units at most (CROWD_CAP: more zoomed in, none of the rivals' zoomed right
+ *     out, where they would be a heap of discs); the player's units and the selected one always show,
+ *     because the guided tour rings and clicks them on the map by id and the screen pans to them. The
+ *     rest fold into one stack per city, a parchment badge with a pip per house and a count, laid out
+ *     first so it sits nearest, which opens a list of everyone there;
+ *   - each shown unit takes the nearest free slot on rings round the town: a slot is free when the
+ *     unit's feet (or a ship's waterline) are on its own ground (the build's ground map: dry land, or
+ *     open sea for a ship, so none sits on the bank of a narrow harbour such as London's) and its drawn
+ *     box touches no other unit's or stack's, no town's houses, no town's click ring, no town's gates
+ *     (where its roads and lanes leave it, and a unit setting out is drawn) and no name's place
+ *     (placeNames without a view). Rings are measured in screen pixels, so the spacing holds at every
+ *     zoom. A player's unit that finds no free slot takes the nearest slot on its ground regardless; a
+ *     rival's folds, and its city is laid out again with the stack first.
+ * The names on screen are placed after, round what was placed here.
+ */
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+const boxHit = (a: Box, b: Box, pad = 0) => a.x0 < b.x1 + pad && a.x1 + pad > b.x0 && a.y0 < b.y1 + pad && a.y1 + pad > b.y0;
+
+/** What each unit's art covers, in sprite units about its feet, facing right, at size 1. */
+const ART_BOX: Record<Unit['kind'], [number, number, number, number]> = {
+  mule: [-14, -13, 16, 4],
+  company: [-10, -29, 14, 4],
+  agent: [-9, -20, 11, 4],
+  cog: [-13, -25, 13, 5],
+  galley: [-20, -22, 21, 6],
+};
+
+/** A unit's screen pixels per sprite unit (`s`, its group's scale), and its art's (`f`: silhouettes of land units are a fifth larger). */
+function artScale(u: Unit, unitScale: number): { s: number; f: number; lo: boolean } {
+  const s = unitScale * unitSize(u);
+  const lo = s < LOD_HI;
+  return { s, lo, f: lo && UNIT[u.kind].medium !== 'sea' ? s * 1.2 : s };
+}
+
+/** Most units drawn round one city: zoomed in (from CROWD_NEAR), and at the usual zooms. */
+const CROWD_CAP = { near: 8, usual: 5 };
+/** The sprite scale from which a city shows CROWD_CAP.near. */
+const CROWD_NEAR = 1.9;
+/** Least gap between two units' boxes, in screen pixels. */
+const CROWD_GAP = 2;
+/** Rings round a town: how many, and how far apart in screen pixels. */
+const RINGS = 16;
+const RING_STEP = 7;
+const RING_DIRS = 24;
+/** The stack marker's height in screen pixels; its hit area on a touch screen. */
+const STACK_H = 18;
+const STACK_TOUCH = 40;
+
+const HOUSE_ORDER: HouseId[] = ['player', 'stpol', 'doria', 'vatachino', 'medici'];
+const KIND_ORDER: Unit['kind'][] = ['galley', 'cog', 'mule', 'company', 'agent'];
+
+/** A banner's width in its own pixels (before the narrow map's scale). */
+const labelWidth = (id: string) => Math.round(CITY[id].name.length * 7.4 + 16);
+
+/** Whether a city's name shows at this zoom: the selected city's always does; fewer on a narrow map. */
+function labelShown(wealth: number, id: string, zoomPx: number, narrow: boolean, selectedId: string | undefined): boolean {
+  return selectedId === id || (narrow
+    ? zoomPx >= 3.4 || (zoomPx >= 2.6 && wealth >= 3) || (zoomPx >= 1.8 && wealth >= 4) || (zoomPx >= 1 && wealth >= 5)
+    : zoomPx >= 2.4 || (zoomPx >= 1.3 && wealth >= 3) || wealth >= 5);
+}
+
+/** A name banner's box in screen pixels, its middle moved (dx, dy) from the town. */
+function labelBoxAt(id: string, zoomPx: number, lab: number, dx: number, dy: number): Box {
+  const [x, y] = POS[id] ?? [0, 0];
+  const sx = x * zoomPx, sy = y * zoomPx;
+  const hw = (labelWidth(id) / 2 + 9) * lab;
+  return { x0: sx + dx - hw, x1: sx + dx + hw, y0: sy + dy - 10 * lab, y1: sy + dy + 13 * lab };
+}
+
+/** Where a banner would rather be: below its town, then above it. */
+const labelAnchors = (id: string, spriteScale: number, lab: number): [number, number][] => {
+  const r = tierR(id) * spriteScale;
+  return [[0, r * 0.6 + 14 * lab], [0, -r * 1.05 - 12 * lab]];
+};
+
+/**
+ * Names on banners: the most important first, each beside its own town where it covers no other name,
+ * no other town and nothing in `avoid`, and (given the visible map, `view`) inside it. A banner that
+ * cannot find such a place within one and a half banner heights of its anchor (below its town, or
+ * above it) is left out at this zoom; the selected city's always shows. On a narrow map banners are
+ * smaller and fewer. In screen pixels: sheet units times zoomPx. Without a view it gives where each
+ * name would rather be at this zoom, which the crowds keep clear of.
+ */
+function placeNames(o: {
+  zoomPx: number; spriteScale: number; lab: number; narrow: boolean; selectedId: string | undefined;
+  view: Box | null; avoid: Box[];
+}): { id: string; x: number; y: number; dx: number; dy: number; w: number }[] {
+  const { zoomPx, spriteScale, lab, view } = o;
+  const order = [...CITIES].sort((a, b) =>
+    Number(o.selectedId === b.id) - Number(o.selectedId === a.id) || b.wealth - a.wealth || (a.id < b.id ? -1 : 1));
+  const EDGE = 6;
+  const towns: { id: string; b: Box }[] = CITIES.map(c => {
+    const [x, y] = POS[c.id];
+    const r = tierR(c.id) * spriteScale;
+    return { id: c.id, b: { x0: x * zoomPx - r * 0.85, x1: x * zoomPx + r * 0.85, y0: y * zoomPx - r * 0.9, y1: y * zoomPx + r * 0.55 } };
+  });
+  const placedBoxes: Box[] = [];
+  const out: { id: string; x: number; y: number; dx: number; dy: number; w: number }[] = [];
+  const h = 20 * lab;
+  const cap = 1.5 * h;
+  const nudges: [number, number][] = [[0, 0], [0, 0.75], [0.75, 0], [-0.75, 0], [0.75, 0.6], [-0.75, 0.6], [0, 1.5], [1.5, 0], [-1.5, 0], [1.1, 1.1], [-1.1, 1.1]];
+  for (const c of order) {
+    if (!labelShown(c.wealth, c.id, zoomPx, o.narrow, o.selectedId)) continue;
+    const selected = o.selectedId === c.id;
+    const [x, y] = POS[c.id];
+    const sx = x * zoomPx, sy = y * zoomPx;
+    // Far outside the visible map: nothing to place.
+    if (view && !selected && (sx < view.x0 - 60 || sx > view.x1 + 60 || sy < view.y0 - 60 || sy > view.y1 + 60)) continue;
+    const anchors = labelAnchors(c.id, spriteScale, lab);
+    const boxAt = (dx: number, dy: number): Box => labelBoxAt(c.id, zoomPx, lab, dx, dy);
+    /** Moved inside the visible map, or null if that takes it too far from where it belongs. */
+    const inside = (dx: number, dy: number, limit: number): [number, number] | null => {
+      if (!view) return [dx, dy];
+      const b = boxAt(dx, dy);
+      const mx = b.x0 < view.x0 + EDGE ? view.x0 + EDGE - b.x0 : b.x1 > view.x1 - EDGE ? view.x1 - EDGE - b.x1 : 0;
+      const my = b.y0 < view.y0 + EDGE ? view.y0 + EDGE - b.y0 : b.y1 > view.y1 - EDGE ? view.y1 - EDGE - b.y1 : 0;
+      return Math.hypot(mx, my) <= limit ? [dx + mx, dy + my] : null;
+    };
+    let at: [number, number] | null = null;
+    search: for (const [ax, ay] of anchors) {
+      for (const [nx, ny] of nudges) {
+        if (Math.hypot(nx, ny) * h > cap + 0.01) continue;
+        const moved = inside(ax + nx * h, ay + ny * h, cap);
+        if (!moved) continue;
+        const b = boxAt(moved[0], moved[1]);
+        if (placedBoxes.some(p => boxHit(b, p))) continue;
+        if (towns.some(t => t.id !== c.id && boxHit(b, t.b))) continue;
+        if (o.avoid.some(p => boxHit(b, p))) continue;
+        at = moved;
+        break search;
+      }
+    }
+    if (!at && selected) at = inside(anchors[0][0], anchors[0][1], 3 * h) ?? anchors[0];
+    if (!at) continue;
+    placedBoxes.push(boxAt(at[0], at[1]));
+    out.push({ id: c.id, x, y, dx: at[0], dy: at[1], w: labelWidth(c.id) });
+  }
+  return out;
+}
+
+interface CrowdSlot {
+  u: Unit;
+  /** Sheet units. */
+  x: number;
+  y: number;
+  flip: boolean;
+  inCity: true;
+}
+
+/** The units folded away at one city, drawn as one badge. */
+interface Stack {
+  city: string;
+  /** The badge's middle, in sheet units; its size in screen pixels. */
+  x: number;
+  y: number;
+  w: number;
+  ids: string[];
+  houses: { owner: HouseId; n: number }[];
+  /** How many of the city's units are drawn round it besides. */
+  shown: number;
+}
+
+function layoutCrowds(units: Unit[], o: {
+  zoomPx: number;
+  spriteScale: number;
+  unitScale: number;
+  selected: string | null;
+  /** Where every name that shows at this zoom would rather be, in screen pixels. */
+  names: Box[];
+}): { slots: CrowdSlot[]; stacks: Stack[]; boxes: Box[] } {
+  const { zoomPx, spriteScale, unitScale } = o;
+  const byCity = new Map<string, Unit[]>();
+  for (const u of units) {
+    if (!u.at) continue;
+    const l = byCity.get(u.at);
+    if (l) l.push(u);
+    else byCity.set(u.at, [u]);
+  }
+  const slots: CrowdSlot[] = [];
+  const stacks: Stack[] = [];
+  const boxes: Box[] = [];
+  if (!byCity.size) return { slots, stacks, boxes };
+  const must = (u: Unit) => u.owner === 'player' || u.id === o.selected;
+  // Every town's houses and click ring, in screen pixels.
+  const towns = CITIES.map(c => {
+    const [x, y] = POS[c.id] ?? [0, 0];
+    const r = tierR(c.id) * spriteScale;
+    const sx = x * zoomPx, sy = y * zoomPx;
+    return { sx, sy, hit: (tierR(c.id) + CITY_HIT_PAD) * spriteScale + 1.5, b: { x0: sx - r * 0.85, x1: sx + r * 0.85, y0: sy - r * 0.9, y1: sy + r * 0.55 } };
+  });
+  // Every town's gates: where each road and sea lane leaves it, as a unit setting out is drawn there
+  // (drawnT), kept clear so the crowd does not block the road and a departing unit is not on top of it.
+  const gates: Box[] = [];
+  for (const r of ROUTES) {
+    const lane = laneOf(r.a, r.b, r.kind);
+    for (const [end, from] of [[r.a, true], [r.b, false]] as const) {
+      const [ex, ey] = POS[end] ?? [0, 0];
+      const out = (tierR(end) * spriteScale + 12 * unitScale) / zoomPx;
+      const [gx, gy] = from ? along(lane, Math.min(DRAWN_END_MAX, out / Math.max(1e-6, lane.len))) : along(lane, Math.max(1 - DRAWN_END_MAX, 1 - out / Math.max(1e-6, lane.len)));
+      if (Math.hypot(gx - ex, gy - ey) < 1e-6) continue;
+      const px = gx * zoomPx, py = gy * zoomPx, hw = 13 * unitScale;
+      gates.push({ x0: px - hw, x1: px + hw, y0: py - 20 * unitScale, y1: py + 3 * unitScale });
+    }
+  }
+  // Rivals would be silhouettes on discs: zoomed this far out they all fold.
+  const far = unitScale * 0.95 < LOD_HI;
+  const cap = far ? 0 : spriteScale >= CROWD_NEAR ? CROWD_CAP.near : CROWD_CAP.usual;
+  const playerCount = (l: Unit[]) => l.filter(must).length;
+  const order = [...byCity.keys()].sort((a, b) =>
+    playerCount(byCity.get(b)!) - playerCount(byCity.get(a)!) || (CITY[b]?.wealth ?? 0) - (CITY[a]?.wealth ?? 0) || (a < b ? -1 : 1));
+  for (const city of order) {
+    const list = byCity.get(city)!.sort((a, b) =>
+      Number(b.id === o.selected) - Number(a.id === o.selected)
+      || HOUSE_ORDER.indexOf(a.owner) - HOUSE_ORDER.indexOf(b.owner)
+      || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.id < b.id ? -1 : 1));
+    const [csx, csy] = POS[city] ?? [0, 0];
+    const cx = csx * zoomPx, cy = csy * zoomPx;
+    const R0 = (tierR(city) + CITY_HIT_PAD) * spriteScale + 4;
+    const reach = R0 + RINGS * RING_STEP + 80;
+    const near = towns.filter(t => Math.abs(t.sx - cx) < reach && Math.abs(t.sy - cy) < reach);
+    const names = o.names.filter(b => b.x1 > cx - reach && b.x0 < cx + reach && b.y1 > cy - reach && b.y0 < cy + reach);
+    const doors = gates.filter(b => b.x1 > cx - reach && b.x0 < cx + reach && b.y1 > cy - reach && b.y0 < cy + reach);
+    const free = (b: Box, hx: number, hy: number, hr: number) => {
+      for (const t of near) if (Math.hypot(hx - t.sx, hy - t.sy) < hr + t.hit || boxHit(b, t.b)) return false;
+      for (const n of names) if (boxHit(b, n)) return false;
+      for (const g of doors) if (boxHit(b, g)) return false;
+      for (const p of boxes) if (boxHit(b, p, CROWD_GAP)) return false;
+      return true;
+    };
+    // Slots on rings, nearest first, gently preferring the sides and above (the name goes below).
+    let ring: { x: number; y: number; ang: number; cost: number }[] | null = null;
+    const rings = () => {
+      if (ring) return ring;
+      ring = [];
+      for (let i = 0; i < RINGS; i++) {
+        const rad = R0 + i * RING_STEP;
+        for (let d = 0; d < RING_DIRS; d++) {
+          const ang = (d / RING_DIRS) * Math.PI * 2;
+          ring.push({ x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad, ang, cost: rad + Math.max(0, Math.sin(ang)) * 8 });
+        }
+      }
+      return ring.sort((p, q) => p.cost - q.cost);
+    };
+    const place = (u: Unit, force: boolean): boolean => {
+      const sea = UNIT[u.kind].medium === 'sea';
+      const { s, f } = artScale(u, unitScale);
+      const [a, b, c, d] = ART_BOX[u.kind];
+      type At = { fx: number; fy: number; flip: boolean; bx: Box };
+      let first: At | null = null;
+      let found: At | null = null;
+      for (const k of rings()) {
+        // Facing out from the town; ships float with the waterline on the slot, the rest stand with
+        // their box's middle on it.
+        const flip = Math.cos(k.ang) < -0.2;
+        const x0 = flip ? -c : a, x1 = flip ? -a : c;
+        const fx = k.x - ((x0 + x1) / 2) * f;
+        const fy = sea ? k.y : k.y - ((b + d) / 2) * f;
+        // On its own ground at the middle and both ends of the feet or the hull.
+        const want = sea ? 0 : 1;
+        const reachX = (sea ? 0.75 : 0.6) * ((x1 - x0) / 2) * f;
+        const mx = (fx + ((x0 + x1) / 2) * f) / zoomPx, my = fy / zoomPx;
+        if (groundAt(mx, my) !== want || groundAt(mx - reachX / zoomPx, my) !== want || groundAt(mx + reachX / zoomPx, my) !== want) continue;
+        const bx = { x0: fx + x0 * f, x1: fx + x1 * f, y0: fy + b * f, y1: fy + d * f };
+        first ??= { fx, fy, flip, bx };
+        if (free(bx, fx, fy + UNIT_HIT_Y * s, UNIT_HIT_CITY_R * s)) {
+          found = { fx, fy, flip, bx };
+          break;
+        }
+      }
+      const at = found ?? (force ? first : null);
+      if (!at) {
+        // Nowhere on its own ground within the rings (never seen): the player's still shows, by the town.
+        if (!force) return false;
+        const k = rings()[0];
+        const fx = k.x, fy = k.y;
+        const bx = { x0: fx + a * f, x1: fx + c * f, y0: fy + b * f, y1: fy + d * f };
+        boxes.push(bx);
+        slots.push({ u, x: fx / zoomPx, y: fy / zoomPx, flip: false, inCity: true });
+        return true;
+      }
+      boxes.push(at.bx);
+      slots.push({ u, x: at.fx / zoomPx, y: at.fy / zoomPx, flip: at.flip, inCity: true });
+      return true;
+    };
+    const placeStack = (n: number, houses: number): { x: number; y: number; w: number } => {
+      const w = 10 + houses * 9 + String(n).length * 7 + (n > 0 ? 7 : 0);
+      let first: { x: number; y: number; bx: Box } | null = null;
+      for (const k of rings()) {
+        const bx = { x0: k.x - w / 2, x1: k.x + w / 2, y0: k.y - STACK_H / 2, y1: k.y + STACK_H / 2 };
+        first ??= { x: k.x, y: k.y, bx };
+        if (free(bx, k.x, k.y, STACK_H / 2)) { first = { x: k.x, y: k.y, bx }; break; }
+      }
+      boxes.push(first!.bx);
+      return { x: first!.x / zoomPx, y: first!.y / zoomPx, w };
+    };
+    const mine = list.filter(must);
+    const rivals = list.filter(u => !must(u));
+    let room = Math.max(0, cap - mine.length);
+    // A badge for one unit hides as much as the unit would: show it instead, zoomed in enough.
+    if (!far && rivals.length === room + 1) room++;
+    // The stack first, when there will be one: it stands for most of the crowd, so it goes nearest.
+    // When there is no room for a unit that was to show, it folds too, and the city is laid out again
+    // with its stack first.
+    const lay = (withStack: boolean) => {
+      const at = withStack ? placeStack(rivals.length, new Set(rivals.map(u => u.owner)).size) : null;
+      for (const u of mine) place(u, true);
+      const folded: Unit[] = [];
+      let shown = 0;
+      for (const u of rivals) {
+        if (shown < room && place(u, false)) shown++;
+        else folded.push(u);
+      }
+      return { at, folded, shown };
+    };
+    const mark = { boxes: boxes.length, slots: slots.length };
+    let { at, folded, shown } = lay(rivals.length > room);
+    if (folded.length && !at) {
+      boxes.length = mark.boxes;
+      slots.length = mark.slots;
+      ({ at, folded, shown } = lay(true));
+      // Everyone found room after all: no badge, and no gap where it stood.
+      if (!folded.length) boxes.splice(mark.boxes, 1);
+    }
+    if (at && folded.length) {
+      const houses = HOUSE_ORDER.map(owner => ({ owner, n: folded.filter(u => u.owner === owner).length })).filter(h => h.n > 0);
+      stacks.push({ city, ...at, ids: folded.map(u => u.id), houses, shown: mine.length + shown });
+    }
+  }
+  return { slots, stacks, boxes };
 }
 
 /**
@@ -867,6 +1176,31 @@ function useUnitBeat() {
     return () => { clearInterval(t); clear(); };
   }, [pace, reduced]);
   return ref;
+}
+
+/** What a unit in a stack's list carries, or its strength, after a "; ". */
+function holdSummary(u: Unit): string {
+  if (u.kind === 'company') return `; strength ${Math.round(strength(u))}`;
+  if (UNIT[u.kind].capacity <= 0) return '';
+  const goods = (Object.entries(u.cargo) as [keyof typeof GOOD, number | undefined][])
+    .filter(([, n]) => (n ?? 0) > 0)
+    .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
+  if (!goods.length) return '; hold empty';
+  const top = goods.slice(0, 2).map(([g, n]) => `${n} ${GOOD[g].name.toLowerCase()}`).join(', ');
+  return `; ${top}${goods.length > 2 ? ' and more' : ''}`;
+}
+
+/** A touch screen: the stack's hit area grows to STACK_TOUCH. */
+function useCoarse(): boolean {
+  const [coarse, setCoarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    if (!mq) return;
+    const on = () => setCoarse(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
+  return coarse;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -975,6 +1309,9 @@ export default function MapView({
   /** The city a long press just ordered a unit to, for a moment's ring. */
   const [pressCue, setPressCue] = useState<{ city: string; n: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+  /** The city whose stack's list of units is open. */
+  const [openStack, setOpenStack] = useState<string | null>(null);
+  const coarse = useCoarse();
   // The latest selected unit and order handler, for a long press that fires a render or two later.
   const selectedRef = useRef<Unit | undefined>(undefined);
   const onOrderRef = useRef(onOrder);
@@ -1252,7 +1589,7 @@ export default function MapView({
     const pts: Pt[] = [];
     let at: string | null = selectedUnit.at;
     if (!selectedUnit.at && selectedUnit.from && selectedUnit.to) {
-      pts.push(...tail(legLane(selectedUnit), legT(selectedUnit, frac)));
+      pts.push(...tail(legLane(selectedUnit), drawnT(selectedUnit, frac, q, qu)));
       at = selectedUnit.to;
     } else if (at) {
       pts.push(POS[at]);
@@ -1282,7 +1619,7 @@ export default function MapView({
     }
     const ang = (Math.atan2(head[1] - from[1], head[0] - from[0]) * 180) / Math.PI;
     return { points: linePoints(pts), head, ang: Math.round(ang) };
-  }, [selectedUnit, frac, q]);
+  }, [selectedUnit, frac, q, qu]);
 
   // Its trade route, stop to stop, over the cities between.
   const routeLine = useMemo(() => {
@@ -1301,72 +1638,98 @@ export default function MapView({
     return linePoints(pts);
   }, [selectedUnit]);
 
-  // Units standing in a city wait round it on land (ships on the water), the player's first. Laid out
-  // again only when who stands where changes, not on every tick (the names' placement follows it).
+  // Units standing in a city: laid out round it, the rest folded into its stack (layoutCrowds). Laid
+  // out again only when who stands where, the zoom or the selection changes, not on every tick; the
+  // names are placed round the result.
+  const narrow = box.w < 600;
+  const labScale = narrow ? 0.8 : 1;
   const unitsRef = useRef(s.units);
   unitsRef.current = s.units;
   const standKey = s.units.filter(x => x.at).map(x => `${x.id}@${x.at}`).join('|');
-  const standingSlots = useMemo(() => {
-    const byCity: Record<string, Unit[]> = {};
-    for (const x of unitsRef.current) if (x.at) (byCity[x.at] ??= []).push(x);
-    const out: { u: Unit; x: number; y: number; flip: boolean; inCity: true }[] = [];
-    for (const [city, list] of Object.entries(byCity)) {
-      const [cx, cy] = POS[city] ?? [0, 0];
-      const r = TIERS[Math.min(5, Math.max(1, CITY[city]?.wealth ?? 1))].r;
-      const fans = FANS[city] ?? { land: [-Math.PI / 2], sea: [-Math.PI / 2] };
-      const sorted = [...list].sort((a, b) => Number(b.owner === 'player') - Number(a.owner === 'player') || (a.id < b.id ? -1 : 1));
-      const used = { land: 0, sea: 0 };
-      for (const x of sorted) {
-        const medium = UNIT[x.kind].medium === 'sea' && PORT_FACING[city] ? 'sea' : 'land';
-        const n = used[medium]++;
-        // In town-sprite units, for a unit drawn at its own (perhaps larger) scale.
-        const size = unitSize(x) * uq;
-        const berths = medium === 'sea' ? BERTHS[city] : undefined;
-        if (berths) {
-          // Ships out along the port's sea lanes, a further berth along each for a crowd.
-          const l = berths[n % berths.length];
-          const guess = pointOut(l, cx, cy, (r + 8) * q);
-          const ang = Math.atan2(guess[1] - cy, guess[0] - cx);
-          const ring = standOff(r, ang, size, r + 8) + Math.floor(n / berths.length) * 30 * size;
-          const [bx, by] = pointOut(l, cx, cy, ring * q);
-          out.push({ u: x, x: bx, y: by, flip: Math.cos(ang) < -0.2, inCity: true });
-          continue;
-        }
-        const fan = fans[medium];
-        const ang = fan[n % fan.length];
-        const ring = standOff(r, ang, size, r + 8) + Math.floor(n / fan.length) * 22 * Math.max(1, uq);
-        out.push({ u: x, x: cx + Math.cos(ang) * ring * q, y: cy + Math.sin(ang) * ring * q, flip: Math.cos(ang) < -0.2, inCity: true });
-      }
-    }
-    return out;
+  const selUnitId = selection?.kind === 'unit' ? selection.id : null;
+  const crowd = useMemo(() => {
+    // Where each name would rather be at this zoom: the crowds keep clear of it.
+    const names = placeNames({ zoomPx, spriteScale, lab: labScale, narrow, selectedId: selection?.id, view: null, avoid: [] })
+      .map(l => labelBoxAt(l.id, zoomPx, labScale, l.dx, l.dy));
+    return layoutCrowds(unitsRef.current, { zoomPx, spriteScale, unitScale, selected: selUnitId, names });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [standKey, q, uq]);
+  }, [standKey, zoomPx, spriteScale, unitScale, selUnitId, selection?.id, narrow, labScale]);
   // The same places, with each unit as it is now (its name and hold may have changed).
   const standing = useMemo(() => {
     const now = new Map(s.units.map(x => [x.id, x]));
-    return standingSlots.map(p => ({ ...p, u: now.get(p.u.id) ?? p.u }));
-  }, [standingSlots, s.units]);
+    return crowd.slots.map(p => ({ ...p, u: now.get(p.u.id) ?? p.u }));
+  }, [crowd, s.units]);
+
+  /** The visible sheet, with a margin: rivals' units and stacks outside it are not drawn. */
+  const margin = 40 * sp;
+  const vis = {
+    x0: (W / 2 - box.w / (2 * s0) - view.tx) / k - margin, x1: (W / 2 + box.w / (2 * s0) - view.tx) / k + margin,
+    y0: (H / 2 - box.h / (2 * s0) - view.ty) / k - margin, y1: (H / 2 + box.h / (2 * s0) - view.ty) / k + margin,
+  };
+  const inView = (x: number, y: number) => x > vis.x0 && x < vis.x1 && y > vis.y0 && y < vis.y1;
 
   // Units on the road follow their lane; the player's draw last, on top.
   const placed = useMemo(() => {
     const out: { u: Unit; x: number; y: number; flip: boolean; tilt?: number; inCity?: boolean; under?: boolean }[] = [...standing];
+    // Units on one stretch of road at nearly the same place are spread across it (CONVOY_*), so a
+    // convoy reads as several units, not one blob; each also keeps a little to its own right.
+    const onRoad: { u: Unit; lane: Lane; t: number; key: string; along: number }[] = [];
     for (const x of s.units) {
       if (x.at || !x.from || !x.to) continue;
       const lane = legLane(x);
-      const t = legT(x, frac);
-      const [px, py] = along(lane, t);
+      const t = drawnT(x, frac, q, qu);
+      const fwd = x.from < x.to;
+      onRoad.push({ u: x, lane, t, key: `${fwd ? x.from : x.to}|${fwd ? x.to : x.from}|${legKind(x)}`, along: (fwd ? t : 1 - t) * lane.len });
+    }
+    const spread = new Map<string, { side: number; trail: number }>();
+    const byRoad = new Map<string, typeof onRoad>();
+    for (const r of onRoad) {
+      const l = byRoad.get(r.key);
+      if (l) l.push(r);
+      else byRoad.set(r.key, [r]);
+    }
+    const close = (CONVOY_GAP * unitScale) / zoomPx;
+    for (const list of byRoad.values()) {
+      if (list.length < 2) continue;
+      list.sort((a, b) => a.along - b.along);
+      for (let i = 0; i < list.length;) {
+        let j = i + 1;
+        while (j < list.length && list[j].along - list[j - 1].along < close) j++;
+        if (j - i > 1) {
+          const group = list.slice(i, j).sort((a, b) => (a.u.id < b.u.id ? -1 : 1));
+          group.forEach((r, n) => spread.set(r.u.id, { side: n % 2 ? (n + 1) / 2 : -n / 2, trail: n - (group.length - 1) / 2 }));
+        }
+        i = j;
+      }
+    }
+    for (const { u: x, lane, t: t0 } of onRoad) {
+      const convoy = spread.get(x.id);
+      // A convoy is also strung out a little along the way (never back over a town), so its units do
+      // not sit hull on hull.
+      let t = t0;
+      if (convoy) {
+        const [lo, hi] = drawnEnds(x, q, qu);
+        t = Math.min(hi, Math.max(lo, t0 + (convoy.trail * CONVOY_TRAIL * unitScale) / zoomPx / Math.max(1e-6, lane.len)));
+      }
+      let [px, py] = along(lane, t);
       // The heading: the lane a few sheet units either side (the A* lanes zigzag at a finer grain).
       const dt = HEADING_SPAN / Math.max(1, lane.len);
       const [ax, ay] = along(lane, Math.max(0, t - dt));
       const [bx, by] = along(lane, Math.min(1, t + dt));
       const vx = bx - ax, vy = by - ay, vl = Math.hypot(vx, vy);
+      if (vl > 0) {
+        // To the unit's right (screen y runs down), and across the road for a convoy.
+        const side = (CONVOY_KEEP + (convoy?.side ?? 0) * CONVOY_STEP * unitScale) / zoomPx;
+        px += (-vy / vl) * side;
+        py += (vx / vl) * side;
+      }
       // Facing: east or west by the heading; on a stretch running nearly north or south, by the leg's
       // overall direction, so a lane that wavers about the vertical does not flip the unit to and fro.
-      const flip = vl > 0 && Math.abs(vx) > 0.3 * vl ? vx < 0 : (POS[x.to]?.[0] ?? 0) < (POS[x.from]?.[0] ?? 0);
+      const flip = vl > 0 && Math.abs(vx) > 0.3 * vl ? vx < 0 : (POS[x.to!]?.[0] ?? 0) < (POS[x.from!]?.[0] ?? 0);
       // A ship heels a little, bow up when heading up the sheet, bow down heading down.
       const tilt = vl > 0 && legKind(x) === 'sea' ? Math.max(-1, Math.min(1, vy / vl)) * SHIP_TILT : 0;
-      // Passing over a town (leaving or reaching it), a unit draws beneath the town, so a click on the
-      // town still finds the town; the rest of the unit still takes its own clicks.
+      // Passing over a town, a unit draws beneath it, so a click on the town still finds the town; the
+      // rest of the unit still takes its own clicks.
       const size = unitSize(x);
       const hy = py + UNIT_HIT_Y * size * qu, hr = UNIT_HIT_R * size * qu;
       const under = CITIES.some(c => {
@@ -1378,91 +1741,28 @@ export default function MapView({
     // Rivals' units out of sight are not drawn at all: a late game has sixty of them, and each costs
     // its layout and paint on every frame while the clock runs. The player's always are (the guided
     // tour and the panel find them by id, and pan the map to them), and so is the one selected.
-    const margin = 40 * sp;
-    // The visible sheet: the viewBox shows W/2 plus or minus half the box over s0, before the view.
-    const x0 = (W / 2 - box.w / (2 * s0) - view.tx) / k - margin, x1 = (W / 2 + box.w / (2 * s0) - view.tx) / k + margin;
-    const y0 = (H / 2 - box.h / (2 * s0) - view.ty) / k - margin, y1 = (H / 2 + box.h / (2 * s0) - view.ty) / k + margin;
-    const seen = out.filter(p => p.u.owner === 'player' || p.u.id === selection?.id || (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1));
+    const seen = out.filter(p => p.u.owner === 'player' || p.u.id === selection?.id || inView(p.x, p.y));
     return seen.sort((a, b) => Number(a.u.owner === 'player') - Number(b.u.owner === 'player') || a.y - b.y);
-  }, [standing, s.units, frac, q, qu, sp, box, s0, k, view.tx, view.ty, selection?.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [standing, s.units, frac, q, qu, zoomPx, unitScale, vis.x0, vis.x1, vis.y0, vis.y1, selection?.id]);
+  const stacks = crowd.stacks.filter(st => inView(st.x, st.y) || st.city === openStack);
 
   // Names on banners: the most important first, each beside its own town where it covers no other
-  // name, no other town and no unit waiting in a town, and inside the visible map. A banner that
+  // name, no other town and no unit or stack round a town, and inside the visible map. A banner that
   // cannot find such a place within one and a half banner heights of its anchor (below its town, or
   // above it) is left out at this zoom; the selected city's always shows. On a narrow map banners are
   // smaller and fewer. Laid out in screen pixels: sheet units times zoomPx.
-  const narrow = box.w < 600;
-  const labScale = narrow ? 0.8 : 1;
   const labels = useMemo(() => {
-    const lab = labScale;
-    const show = (wealth: number, id: string) =>
-      selection?.id === id || (narrow
-        ? zoomPx >= 3.4 || (zoomPx >= 2.6 && wealth >= 3) || (zoomPx >= 1.8 && wealth >= 4) || (zoomPx >= 1 && wealth >= 5)
-        : zoomPx >= 2.4 || (zoomPx >= 1.3 && wealth >= 3) || wealth >= 5);
-    const order = [...CITIES].sort((a, b) =>
-      Number(selection?.id === b.id) - Number(selection?.id === a.id) || b.wealth - a.wealth || (a.id < b.id ? -1 : 1));
-    type Box = { x0: number; y0: number; x1: number; y1: number };
-    const hit = (b: Box, o: Box) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0;
     // The visible map, in the same pixels (the svg is centred on the sheet by slice).
     const vx0 = (W / 2 - box.w / (2 * s0) - view.tx) * s0, vx1 = (W / 2 + box.w / (2 * s0) - view.tx) * s0;
     const vy0 = (H / 2 - box.h / (2 * s0) - view.ty) * s0, vy1 = (H / 2 + box.h / (2 * s0) - view.ty) * s0;
-    const EDGE = 6;
-    // Every town's houses, and every unit waiting in a town, are in the way of other towns' names.
-    const towns: { id: string; b: Box }[] = CITIES.map(c => {
-      const [x, y] = POS[c.id];
-      const r = TIERS[Math.min(5, Math.max(1, c.wealth))].r * spriteScale;
-      return { id: c.id, b: { x0: x * zoomPx - r * 0.85, x1: x * zoomPx + r * 0.85, y0: y * zoomPx - r * 0.9, y1: y * zoomPx + r * 0.55 } };
+    return placeNames({
+      zoomPx, spriteScale, lab: labScale, narrow, selectedId: selection?.id,
+      view: { x0: vx0, x1: vx1, y0: vy0, y1: vy1 },
+      // The zoom buttons' corner, and every unit and stack round a town.
+      avoid: [{ x0: vx1 - box.zw - 4, x1: vx1, y0: vy1 - box.zh - 4, y1: vy1 }, ...crowd.boxes],
     });
-    const units: Box[] = standingSlots.map(p => {
-      const sz = unitSize(p.u) * unitScale;
-      return { x0: p.x * zoomPx - 12 * sz, x1: p.x * zoomPx + 12 * sz, y0: p.y * zoomPx - 22 * sz, y1: p.y * zoomPx + 3 * sz };
-    });
-    const placedBoxes: Box[] = [{ x0: vx1 - box.zw - 4, x1: vx1, y0: vy1 - box.zh - 4, y1: vy1 }];
-    const out: { id: string; x: number; y: number; dx: number; dy: number; w: number }[] = [];
-    const h = 20 * lab;
-    const cap = 1.5 * h;
-    const nudges: [number, number][] = [[0, 0], [0, 0.75], [0.75, 0], [-0.75, 0], [0.75, 0.6], [-0.75, 0.6], [0, 1.5], [1.5, 0], [-1.5, 0], [1.1, 1.1], [-1.1, 1.1]];
-    for (const c of order) {
-      if (!show(c.wealth, c.id)) continue;
-      const selected = selection?.id === c.id;
-      const [x, y] = POS[c.id];
-      const sx = x * zoomPx, sy = y * zoomPx;
-      // Far outside the visible map: nothing to place.
-      if (!selected && (sx < vx0 - 60 || sx > vx1 + 60 || sy < vy0 - 60 || sy > vy1 + 60)) continue;
-      const name = CITY[c.id].name;
-      const w = Math.round(name.length * 7.4 + 16);
-      const hw = (w / 2 + 9) * lab;
-      const r = TIERS[Math.min(5, Math.max(1, c.wealth))].r * spriteScale;
-      const anchors: [number, number][] = [[0, r * 0.6 + 14 * lab], [0, -r * 1.05 - 12 * lab]];
-      const boxAt = (dx: number, dy: number): Box => ({ x0: sx + dx - hw, x1: sx + dx + hw, y0: sy + dy - 10 * lab, y1: sy + dy + 13 * lab });
-      /** Moved inside the visible map, or null if that takes it too far from where it belongs. */
-      const inside = (dx: number, dy: number, limit: number): [number, number] | null => {
-        const b = boxAt(dx, dy);
-        const mx = b.x0 < vx0 + EDGE ? vx0 + EDGE - b.x0 : b.x1 > vx1 - EDGE ? vx1 - EDGE - b.x1 : 0;
-        const my = b.y0 < vy0 + EDGE ? vy0 + EDGE - b.y0 : b.y1 > vy1 - EDGE ? vy1 - EDGE - b.y1 : 0;
-        return Math.hypot(mx, my) <= limit ? [dx + mx, dy + my] : null;
-      };
-      let at: [number, number] | null = null;
-      search: for (const [ax, ay] of anchors) {
-        for (const [nx, ny] of nudges) {
-          if (Math.hypot(nx, ny) * h > cap + 0.01) continue;
-          const moved = inside(ax + nx * h, ay + ny * h, cap);
-          if (!moved) continue;
-          const b = boxAt(moved[0], moved[1]);
-          if (placedBoxes.some(o => hit(b, o))) continue;
-          if (towns.some(t => t.id !== c.id && hit(b, t.b))) continue;
-          if (units.some(o => hit(b, o))) continue;
-          at = moved;
-          break search;
-        }
-      }
-      if (!at && selected) at = inside(anchors[0][0], anchors[0][1], 3 * h) ?? anchors[0];
-      if (!at) continue;
-      placedBoxes.push(boxAt(at[0], at[1]));
-      out.push({ id: c.id, x, y, dx: at[0], dy: at[1], w });
-    }
-    return out;
-  }, [zoomPx, spriteScale, unitScale, selection, narrow, labScale, box, s0, view.tx, view.ty, standingSlots]);
+  }, [zoomPx, spriteScale, selection, narrow, labScale, box, s0, view.tx, view.ty, crowd]);
 
   const cityClick = (id: string) => (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1518,6 +1818,134 @@ export default function MapView({
       </g>
     );
   };
+
+  // A city's stack: a click (or Enter or Space) opens the list of everyone there; while choosing where
+  // to send a unit, it stands for its city, as a unit standing there does.
+  const stackOpen = (city: string) => {
+    if (targeting) onOrder(city);
+    else setOpenStack(o => (o === city ? null : city));
+  };
+  const stackEl = (st: Stack) => {
+    const n = st.ids.length;
+    const count = `${st.shown ? '+' : ''}${n}`;
+    const name = CITY[st.city]?.name ?? st.city;
+    const who = st.houses.map(h => `${h.n} ${s.houses[h.owner].name}`).join(', ');
+    const hw = Math.max(st.w, coarse ? STACK_TOUCH : st.w + 6) / 2, hh = Math.max(STACK_H, coarse ? STACK_TOUCH : STACK_H + 6) / 2;
+    const x0 = -st.w / 2;
+    return (
+      <g
+        key={`stack-${st.city}`}
+        id={`hn-stack-${st.city}`}
+        data-unit-stack={st.city}
+        className="map-stack"
+        role="button"
+        tabIndex={0}
+        aria-haspopup="dialog"
+        aria-expanded={openStack === st.city}
+        aria-label={`${n} ${st.shown ? 'more ' : ''}unit${n === 1 ? '' : 's'} at ${name} (${who}): list them`}
+        transform={`translate(${st.x} ${st.y}) scale(${sp})`}
+        style={{ cursor: 'pointer' }}
+        onClick={e => {
+          e.stopPropagation();
+          if (isClick()) stackOpen(st.city);
+        }}
+        onKeyDown={e => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          e.stopPropagation();
+          stackOpen(st.city);
+        }}
+        onContextMenu={cityMenu(st.city)}
+      >
+        <title>{`${count} at ${name}: ${who}`}</title>
+        <rect x={-hw} y={-hh} width={hw * 2} height={hh * 2} fill="transparent" />
+        <rect x={x0 + 1.2} y={-STACK_H / 2 + 1.6} width={st.w} height={STACK_H} rx={4} className="map-stack-shadow" pointerEvents="none" />
+        <rect x={x0} y={-STACK_H / 2} width={st.w} height={STACK_H} rx={4} className="map-stack-face" pointerEvents="none" />
+        {st.houses.map((h, i) => (
+          <circle key={h.owner} cx={x0 + 8.5 + i * 9} cy={0} r={3.7} fill={HOUSE_FILL[h.owner]} className="map-stack-pip" pointerEvents="none" />
+        ))}
+        <text x={x0 + 6 + st.houses.length * 9 + 1} y={4} className="map-stack-count" pointerEvents="none">{count}</text>
+        <rect x={x0 - 3} y={-STACK_H / 2 - 3} width={st.w + 6} height={STACK_H + 6} rx={6} className="map-stack-focus" pointerEvents="none" />
+      </g>
+    );
+  };
+
+  // The open stack's list, an HTML panel over the map beside its badge: everyone in the city, the
+  // drawn and the folded alike. Picking one selects it (and so draws it). Escape, a click elsewhere or
+  // the badge again closes it.
+  const listRef = useRef<HTMLDivElement>(null);
+  const openAt = openStack ? crowd.stacks.find(st => st.city === openStack) : undefined;
+  useEffect(() => {
+    if (openStack && !openAt) setOpenStack(null);
+  }, [openStack, openAt]);
+  useEffect(() => {
+    if (!openStack) return;
+    listRef.current?.querySelector<HTMLButtonElement>('button[data-pick]')?.focus({ preventScroll: true });
+    const away = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.('.hn-stack-list') || t?.closest?.(`[data-unit-stack="${openStack}"]`)) return;
+      setOpenStack(null);
+    };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [openStack]);
+  const closeList = (refocus: boolean) => {
+    const city = openStack;
+    setOpenStack(null);
+    if (refocus && city) (document.getElementById(`hn-stack-${city}`) as unknown as SVGGElement | null)?.focus();
+  };
+  let stackList: ReactElement | null = null;
+  if (openAt) {
+    const here = s.units.filter(u => u.at === openAt.city).sort((a, b) =>
+      HOUSE_ORDER.indexOf(a.owner) - HOUSE_ORDER.indexOf(b.owner) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.id < b.id ? -1 : 1));
+    // The badge on screen, in the map's own pixels (the svg is centred on the sheet by slice).
+    const px = box.w / 2 + (openAt.x * k + view.tx - W / 2) * s0;
+    const py = box.h / 2 + (openAt.y * k + view.ty - H / 2) * s0;
+    const wide = Math.min(300, box.w - 16);
+    const left = Math.min(box.w - wide - 8, Math.max(8, px - wide / 2));
+    const below = py < box.h * 0.55;
+    const room = below ? box.h - py - STACK_H - 12 : py - STACK_H - 12;
+    const name = CITY[openAt.city]?.name ?? openAt.city;
+    stackList = (
+      <div
+        ref={listRef}
+        className="hn-stack-list"
+        role="dialog"
+        aria-label={`Units at ${name}`}
+        style={{ left, width: wide, maxHeight: Math.max(120, room), ...(below ? { top: py + STACK_H / 2 + 6 } : { bottom: box.h - py + STACK_H / 2 + 6 }) }}
+        onKeyDown={e => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeList(true);
+          } else if (e.key === ' ') e.stopPropagation();
+        }}
+      >
+        <div className="hn-stack-head">
+          <h3>{`At ${name}`}</h3>
+          <button type="button" className="kit-btn kit-btn--small nr-btn hn-stack-close" aria-label="Close the list" onClick={() => closeList(true)}>×</button>
+        </div>
+        <ul>
+          {here.map(u => {
+            const sel = selectedUnit?.id === u.id;
+            return (
+              <li key={u.id}>
+                <button type="button" data-pick={u.id} className="kit-btn kit-btn--small nr-btn hn-stack-item" aria-current={sel ? 'true' : undefined}
+                  onClick={() => { setOpenStack(null); onSelect({ kind: 'unit', id: u.id }); }}>
+                  <span className="hn-stack-item-name">
+                    <span className="hn-swatch" style={{ background: HOUSE_FILL[u.owner] }} aria-hidden />
+                    <Icon name={u.kind} size={18} />
+                    {u.name}
+                  </span>
+                  <span className="hn-stack-item-side">{`${UNIT[u.kind].name}, ${s.houses[u.owner].name}${u.owner === 'player' ? ' (yours)' : ''}${holdSummary(u)}`}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
 
   const transform = `translate(${view.tx} ${view.ty}) scale(${k})`;
   const selCity = selection?.kind === 'city' ? selection.id : null;
@@ -1581,6 +2009,8 @@ export default function MapView({
               </g>
             );
           })}
+          {/* Stacks under the units: a touch screen's larger hit area must not take a unit's tap. */}
+          {stacks.map(stackEl)}
           {placed.filter(p => !p.under && p.u.owner !== 'player').map(unitEl)}
           {placed.filter(p => !p.under && p.u.owner === 'player').map(unitEl)}
           {/* The selected unit stays in sight over a town, but leaves the town its clicks. */}
@@ -1609,6 +2039,7 @@ export default function MapView({
           })}
         </g>
       </svg>
+      {stackList}
       <div className="map-zoom" ref={zoomRef}>
         <button type="button" className="kit-btn kit-btn--small nr-btn" aria-label="Zoom in" onClick={() => zoomMiddle(1.4)}>+</button>
         <button type="button" className="kit-btn kit-btn--small nr-btn" aria-label="Zoom out" onClick={() => zoomMiddle(1 / 1.4)}>−</button>
