@@ -72,6 +72,17 @@ A game marked `optIn` in `shared/games.ts` (The Founder's Ledger) is the excepti
 game": no account has it until an admin turns it on, so adding one never shows it to every account.
 Its landing card is `hidden` in the HTML for the same reason. `npm run test:api` covers the rules.
 
+**Email friends (Admin page).** Admins keep a list of friends' addresses (`outreach_contacts`) and
+send them a sequence of ready-written emails about the games (`TEMPLATES` in
+`packages/thrash-margin/api/_lib/outreach.ts`), editable, or rewritten by Claude from a brief. The
+server personalises each copy, appends an unsubscribe footer the admin cannot remove, skips anyone
+unsubscribed or already sent that email, and records every send (`outreach_sends`, plus the access
+history). `api/unsubscribe.ts` is the one public page that touches the database without a session:
+its link is an HMAC of the contact id under `JWT_SECRET`, GET only shows a button, and only POST
+unsubscribes (mail scanners open links). An unsubscribed friend stays on the list so they cannot be
+re-added. Sending needs `RESEND_API_KEY` and `OUTREACH_FROM` (see `packages/thrash-margin/DEPLOY.md`);
+`npm run test:api` covers it with the email service stubbed.
+
 ### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
