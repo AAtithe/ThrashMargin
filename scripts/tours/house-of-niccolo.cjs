@@ -5,7 +5,9 @@
  *   npm run tours -- house-of-niccolo --quick    # desktop light and a phone, from the intro card (CI)
  *
  * Each run founds a house through the lobby (only the client-side `tm_user` is set, so the game is
- * the local path; the sign-in gate and the server are untouched) and takes the tour from the
+ * the local path; the sign-in gate and the server are untouched), in the lobby's default way to play
+ * (Story) unless the run names another (`mode`: Classic or Free play, chosen on the lobby's cards; the
+ * save is checked to be in that mode), and takes the tour from the
  * introduction card's offer, or in the `menu` variant from the Menu after the clock has run a while.
  * The run is driven by clicking whatever the card names (`data-tour-target`, an element id; for a
  * select, the option in `data-tour-value`); read-only steps (`data-tour-manual`) are dismissed with
@@ -23,7 +25,9 @@
  *
  * Variants (full): desktop light and dark, phone (touch, 375 wide) light and dark, the Menu start,
  * a run hidden by the Menu mid-step (it must come back on the same step), and a skip (the tour ends,
- * is remembered as skipped, and lets go of the clock). Screenshots only on failure, into TOUR_OUT.
+ * is remembered as skipped, and lets go of the clock), all in Story; then Classic on the desktop with
+ * clean dice, and Free play on a phone and from the Menu (whose Chapter tab is its Goal tab, which the
+ * card must say). Screenshots only on failure, into TOUR_OUT.
  * See scripts/tours/run.mjs.
  *
  * The road. Brigands can rob the train (a fifth to a half of its load goes) or, rarely, take it. The
@@ -56,6 +60,8 @@ const SEED_CLEAN = 1245644686;
 const SEED_ROBBED = 3959400967;
 const SEED_SEIZED = 434989148;
 
+// The pinned seeds give the same road in all three ways to play (the first journey is the same
+// Bruges to Calais walk, and nothing a mode changes draws a die before it ends).
 const runs = QUICK
   ? [
     { vp: 'desktop', theme: 'light', variant: 'intro', seed: SEED_CLEAN, expect: 'clean' },
@@ -71,6 +77,9 @@ const runs = QUICK
     { vp: 'desktop', theme: 'dark', variant: 'skip' },
     { vp: 'desktop', theme: 'light', variant: 'intro', seed: SEED_ROBBED, expect: 'robbed' },
     { vp: 'phone', theme: 'dark', variant: 'intro', seed: SEED_SEIZED, expect: 'seized' },
+    { vp: 'desktop', theme: 'light', variant: 'intro', mode: 'classic', seed: SEED_CLEAN, expect: 'clean' },
+    { vp: 'phone', theme: 'dark', variant: 'intro', mode: 'free' },
+    { vp: 'desktop', theme: 'dark', variant: 'menu', mode: 'free' },
   ];
 
 const problems = [];
@@ -164,7 +173,7 @@ async function geometry(page, target) {
 }
 
 async function tourRun(page, run, local) {
-  const label = `${run.vp}-${run.theme}-${run.variant}`;
+  const label = `${run.vp}-${run.theme}-${run.variant}${run.mode ? `-${run.mode}` : ''}`;
   let shots = 0;
   const fail = async msg => {
     local.push(msg);
@@ -177,9 +186,13 @@ async function tourRun(page, run, local) {
   const pressAt = async (x, y) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 
   await page.goto(BASE + '/');
+  const mode = run.mode || 'story';
+  if (run.mode) await page.locator(`#hn-mode-${run.mode}`).click();
   await page.getByRole('button', { name: 'Begin →' }).first().click();
   await page.waitForURL(/\/game\//, { timeout: 15000 });
   const id = page.url().split('/game/')[1].split(/[?#]/)[0];
+  const founded = await saveOf(page, id);
+  if (!founded || founded.options.mode !== mode) { await fail(`founded a ${founded && founded.options.mode} house, not ${mode}`); return ''; }
   const offer = page.locator('[data-tour-offer]');
   try { await offer.waitFor({ timeout: 8000 }); } catch { await fail('the introduction card did not offer the tour'); return ''; }
   if (run.seed !== undefined) {
@@ -410,7 +423,7 @@ async function tourRun(page, run, local) {
     if (/route is set/.test(closing) || !/brigands/i.test(closing)) await fail(`the closing card does not tell what happened: ${closing}`);
     if (profit !== null && profit >= 0) await fail(`the ledger shows the taken train at ${profit}, not a loss`);
     did.push('train gone, no sale, no route', `ledger ${profit}`);
-    return `${shown.size}/${total} steps; ${did.join(', ')}${hid ? '; came back after the Menu' : ''}${poked ? '; held against Normal and Space' : ''}`;
+    return `${mode}; ${shown.size}/${total} steps; ${did.join(', ')}${hid ? '; came back after the Menu' : ''}${poked ? '; held against Normal and Space' : ''}`;
   }
 
   if (!u) { await fail('the train is gone from the save with no raid in the chronicle'); return ''; }
@@ -424,6 +437,9 @@ async function tourRun(page, run, local) {
   else await fail(`the route is not buy ${plan.good} at ${plan.home}, sell at ${plan.dest}: ${JSON.stringify(stops)}`);
   if (JSON.stringify(u0.route) === JSON.stringify(u.route)) await fail('the route did not change');
   if (!/route is set/.test(closing)) await fail(`the closing card does not say the route is set: ${closing}`);
+  // The chapter steps name the mode's own page: free play has a goal, not chapters.
+  if (mode === 'free' && (!titles.includes('Your goal') || titles.includes('What this chapter asks'))) await fail(`free play's tour still speaks of chapters: ${titles.join(' / ')}`);
+  if (mode !== 'free' && !titles.includes('What this chapter asks')) await fail(`the ${mode} tour lost its chapter step: ${titles.join(' / ')}`);
   if (outcome === 'robbed') {
     // A smaller sale, explained on the sale card; the profit may honestly be a loss.
     if (!/Brigands took \d+ of the \d+/.test(seen('Sell dear'))) await fail(`the sale card did not say what the brigands took: ${seen('Sell dear')}`);
@@ -433,13 +449,13 @@ async function tourRun(page, run, local) {
   } else if (profit !== null && profit <= 0) await fail(`the ledger shows the train at ${profit}, not a profit, on a clean road`);
   else if (profit !== null) did.push(`ledger profit ${profit}`);
   if (outcome === 'clean' && /Brigands/.test(seen('Sell dear'))) await fail(`a clean road but the sale card speaks of brigands: ${seen('Sell dear')}`);
-  return `${shown.size}/${total} steps; ${did.join(', ')}${hid ? '; came back after the Menu' : ''}${poked ? '; held against Normal and Space' : ''}${backed ? '; Back waited to be done again' : ''}`;
+  return `${mode}; ${shown.size}/${total} steps; ${did.join(', ')}${hid ? '; came back after the Menu' : ''}${poked ? '; held against Normal and Space' : ''}${backed ? '; Back waited to be done again' : ''}`;
 }
 
 (async () => {
   const browser = await chromium.launch();
   for (const run of runs) {
-    const label = `${run.vp} ${run.theme} ${run.variant}`;
+    const label = `${run.vp} ${run.theme} ${run.variant}${run.mode ? ` ${run.mode}` : ''}`;
     const t0 = Date.now();
     const { ctx, page, errors } = await openPage(browser, run);
     const local = [];

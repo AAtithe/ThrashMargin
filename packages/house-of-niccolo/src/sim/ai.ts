@@ -10,6 +10,7 @@ import { priceAt } from './market';
 import { orderMove } from './tick';
 import { sellFrom } from './trade';
 import { temperDef } from './variety';
+import { presetOf, systemOpen } from './modes';
 import type { CityId, GameState, GoodId, HouseId, RouteStop, TroopKind, Unit } from './types';
 import {
   adjustFavour, adjustStanding, building, cityName, log, makeUnit, nameFor, netWorth, roll, rollInt, spend, strength,
@@ -50,7 +51,8 @@ function think(s: GameState, id: Exclude<HouseId, 'player'>): void {
   // A great house spends as it earns: palaces, dowries, gifts to princes. About 6% of its worth a
   // year, which keeps the rivals in reach of a player who builds well.
   const worth = netWorth(s, id);
-  if (worth > 20000) spend(s, id, worth * 0.06 * 7 / 365, 'household');
+  const extra = presetOf(s).household;
+  if (worth > 20000) spend(s, id, worth * (extra ? 0.06 + extra : 0.06) * 7 / 365, 'household');
 
   // Sell what the workshops made.
   for (const w of s.warehouses) {
@@ -253,6 +255,8 @@ function scheme(s: GameState, id: Exclude<HouseId, 'player'>): void {
   const gap = temper === 'hostile' ? rollInt(s, 70, 130) : rollInt(s, 140, 240);
   h.nextScheme = s.day + Math.round(gap * def.scheme * tm.scheme);
   if (temper === 'friendly' || h.regard > 60 || s.day < 120) return;
+  // Story: no scheming until the house has agents of its own to answer with.
+  if (!systemOpen(s, 'agents')) return;
 
   const named = h.watchedUntil > s.day || roll(s) < 0.4;
   const by = named ? h.name : 'someone';

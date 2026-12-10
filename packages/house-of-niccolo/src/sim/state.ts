@@ -1,7 +1,8 @@
-import { CITIES, DIFFICULTY, HOUSES, CHAPTERS } from './content';
+import { CITIES, DIFFICULTY, HOUSES } from './content';
 import { newEntry } from './market';
 import { seedFromString } from './rng';
-import type { CityState, Difficulty, GameState, HouseId, HouseState, GoodId } from './types';
+import type { CityState, Difficulty, FreeGoal, GameMode, GameState, HouseId, HouseState, GoodId } from './types';
+import { MODES, MODE_PRESETS, chapterText, cleanGoal, freeIntro, openSystems, systemsDueAt } from './modes';
 import { makeUnit } from './world';
 import { planRoute } from './ai';
 import { emptyLedger, snapshot } from './ledger';
@@ -26,13 +27,24 @@ export interface NewGameOptions {
   seed?: string;
   createdAt: number;
   difficulty?: Difficulty;
-  /** Variety (variety.ts). Left out, the difficulty preset's own value, which is off in every one. */
+  /**
+   * Variety (variety.ts). Left out, the mode's preset (MODE_PRESETS): off in classic and story, on in
+   * free play.
+   */
   variety?: boolean;
+  /** The way to play (modes.ts). Left out, classic: the game as it was before modes. */
+  mode?: GameMode;
+  /** Free play's goal; ignored in the other modes. Left out in free play, the preset's (richest). */
+  goal?: FreeGoal | null;
 }
 
 export function createInitialState(id: string, name: string, opts: NewGameOptions): GameState {
   const difficulty: Difficulty = opts.difficulty ?? 'factor';
   const d = DIFFICULTY[difficulty];
+  const mode: GameMode = opts.mode && MODES.includes(opts.mode) ? opts.mode : 'classic';
+  const preset = MODE_PRESETS[mode];
+  // Classic's default is the difficulty's own (off in every one), so a classic game is as it was.
+  const variety = opts.variety ?? (mode === 'classic' ? d.variety : preset.variety);
   const seedText = opts.seed && opts.seed.trim() ? opts.seed.trim() : `${id}:${opts.createdAt}`;
   const cities: Record<string, CityState> = {};
   for (const c of CITIES) {
@@ -66,7 +78,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     status: 'active',
     endReason: null,
     difficulty,
-    options: { variety: opts.variety ?? d.variety },
+    options: { variety, mode, goal: cleanGoal(mode, opts.goal) },
     cities,
     routeDanger: {},
     houses,
@@ -87,21 +99,26 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   };
 
   // The Charetty house in 1460: an agency over the dyeworks yard in Bruges, one mule train, and
-  // Astorre's company in winter quarters, small and owed money.
+  // Astorre's company in winter quarters, small and owed money. In Story the company is away south
+  // until companies open in the third chapter (modes.ts openSystems brings it back).
   s.buildings.push({ owner: 'player', city: 'bruges', kind: 'agency', level: 1, disabledUntil: 0 });
   s.buildings.push({ owner: 'player', city: 'bruges', kind: 'workshop', level: 1, disabledUntil: 0 });
   s.warehouses.push({ owner: 'player', city: 'bruges', goods: { wool: 30, alum: 15, dyes: 15, cloth: 12 } });
   makeUnit(s, 'player', 'mule', 'bruges', 'The Bruges road');
-  const company = makeUnit(s, 'player', 'company', 'bruges', 'Astorre\'s company');
-  company.troops = { lance: 8, crossbow: 20, handgun: 0, gun: 0 };
-  company.veterancy = 0.3;
+  if (preset.startCompany) {
+    const company = makeUnit(s, 'player', 'company', 'bruges', 'Astorre\'s company');
+    company.troops = { lance: 8, crossbow: 20, handgun: 0, gun: 0 };
+    company.veterancy = 0.3;
+  }
   houses.player.stats.visited.push('bruges');
-  // Astorre's winter quarters: the Duke will pay for the company to sit in Bruges till spring.
-  s.contracts.push({
-    id: 'c0', warId: null, employer: 'burgundy', enemy: null, city: 'bruges', kind: 'garrison',
-    title: 'Winter quarters for Burgundy at Bruges', minStrength: 50, pay: 15, bonus: 450, needed: 100, progress: 0,
-    expires: 60, arriveBy: 60, holder: null, unitId: null, status: 'open',
-  });
+  if (preset.startCompany) {
+    // Astorre's winter quarters: the Duke will pay for the company to sit in Bruges till spring.
+    s.contracts.push({
+      id: 'c0', warId: null, employer: 'burgundy', enemy: null, city: 'bruges', kind: 'garrison',
+      title: 'Winter quarters for Burgundy at Bruges', minStrength: 50, pay: 15, bonus: 450, needed: 100, progress: 0,
+      expires: 60, arriveBy: 60, holder: null, unitId: null, status: 'open',
+    });
+  }
 
   // Each rival starts with an agency at home and a ship or a train already working.
   for (const h of HOUSES) {
@@ -113,9 +130,15 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     planRoute(s, u2);
   }
 
-  const intro: Chronicle = { day: 0, tone: 'story', text: `${CHAPTERS[0].title}. ${CHAPTERS[0].intro}`, kind: 'chapter' };
+  const first = chapterText(s, 0);
+  const intro: Chronicle = {
+    day: 0, tone: 'story', kind: 'chapter',
+    text: mode === 'free' ? freeIntro(s.options.goal) : `${first.title}. ${first.intro}`,
+  };
   s.chronicle.push(intro);
   s.ledger.highlights.push({ ...intro });
+  // Story: the first chapter's systems are open from the start, and say so.
+  if (preset.unlocks) openSystems(s, 0);
   // Variety draws its temperaments last, so a faithful game's dice are untouched.
   if (s.options.variety) initVariety(s);
   snapshot(s);
@@ -123,17 +146,19 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
 }
 
 /**
- * A new game with every setup option stated: the create call the lobby makes. `variety: false` is the
- * faithful game.
+ * A new game with every setup option stated: the create call the lobby makes. Classic with
+ * `variety: false` is the faithful game; `goal` is free play's (null in the other modes).
  */
-export function newGame(id: string, name: string, opts: NewGameOptions & { variety: boolean }): GameState {
+export function newGame(
+  id: string, name: string, opts: NewGameOptions & { variety: boolean; mode: GameMode; goal: FreeGoal | null },
+): GameState {
   return createInitialState(id, name, opts);
 }
 
 export function isCurrentShape(s: unknown): s is GameState {
   const g = s as GameState | null;
   return !!g && typeof g === 'object' && g.version === 1 && typeof g.day === 'number' && !!g.cities && Array.isArray(g.units)
-    && !!g.options && typeof g.options.variety === 'boolean'
+    && !!g.options && typeof g.options.variety === 'boolean' && MODES.includes(g.options.mode)
     && !!g.ledger && typeof g.ledger.series === 'string' && !!g.ledger.current && Array.isArray(g.chronicle);
 }
 
@@ -147,7 +172,17 @@ export function migrateState(s: unknown): unknown {
   const g = s as Partial<GameState> | null;
   if (!g || typeof g !== 'object' || g.version !== 1 || typeof g.day !== 'number') return s;
   const out = { ...g } as GameState;
-  if (!out.options || typeof out.options.variety !== 'boolean') out.options = { variety: false };
+  if (!out.options || typeof out.options.variety !== 'boolean') out.options = { variety: false, mode: 'classic', goal: null };
+  // Saves from before modes are classic: the game they were.
+  if (!MODES.includes(out.options.mode)) out.options = { ...out.options, mode: 'classic', goal: null };
+  if (out.options.goal === undefined || (out.options.mode === 'free') !== !!out.options.goal) {
+    out.options = { ...out.options, goal: cleanGoal(out.options.mode, out.options.goal) };
+  }
+  // Story's open systems, if a save lost them: what its chapter has opened.
+  if (out.options.mode === 'story' && (!out.story || !Array.isArray(out.story.open)) && out.chapter && typeof out.chapter.index === 'number') {
+    out.story = { open: systemsDueAt(out.chapter.won ? 7 : out.chapter.index) };
+  }
+  if (out.options.mode !== 'story') delete out.story;
   // Saves from before `servedIn`: rebuilt from the condotte still on the list.
   if (out.houses && typeof out.houses === 'object' && Array.isArray(out.contracts)) {
     const houses = out.houses as Record<string, HouseState>;

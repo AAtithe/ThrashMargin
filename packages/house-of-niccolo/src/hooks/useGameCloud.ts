@@ -3,7 +3,7 @@ import { processAction } from '../sim/actions';
 import { isCurrentShape, migrateState } from '../sim/state';
 import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
-import type { Difficulty, GameAction, GameState } from '../sim/types';
+import type { Difficulty, GameAction, GameSetup, GameState } from '../sim/types';
 import type { CopyResult, SaveMeta } from './useGameLocal';
 import { copied, renamed } from './rename';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
@@ -78,10 +78,10 @@ export function useGameCloud() {
   }, [fetchSaves]);
 
   const createGame = useCallback(
-    async (name?: string, seed?: string, difficulty?: Difficulty, variety = false): Promise<string | null> => {
+    async (name?: string, seed?: string, difficulty?: Difficulty, variety = false, setup?: GameSetup): Promise<string | null> => {
       setError(null);
       try {
-        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, seed, difficulty, variety }) });
+        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, seed, difficulty, variety, mode: setup?.mode, goal: setup?.goal }) });
         if (res.status === 401) {
           setError(SESSION_EXPIRED);
           return null;
@@ -164,7 +164,7 @@ export function useGameCloud() {
     if (!cur) return { error: 'There is no house open to copy.' };
     try {
       const res = await fetch(ENDPOINT, {
-        method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, difficulty: cur.difficulty, variety: cur.options.variety }),
+        method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, difficulty: cur.difficulty, variety: cur.options.variety, mode: cur.options.mode, goal: cur.options.goal }),
       });
       if (res.status === 401) return { error: SESSION_EXPIRED };
       const data = await readJson(res);

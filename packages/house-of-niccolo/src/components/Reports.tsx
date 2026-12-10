@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { CHAPTERS, CITY, END_YEAR, formatDate, shortDate } from '../sim/content';
+import { MODE_INFO, goalText, modeOf } from '../sim/modes';
 import { ledgerView } from '../sim/ledger';
 import type { FinalReport, SinceSummary } from '../sim/summary';
 import type { Chronicle, GameState, HouseId } from '../sim/types';
@@ -127,16 +128,19 @@ export function SummaryView({ sum, short }: { sum: SinceSummary; short?: boolean
           Chapter{sum.chaptersDone.length > 1 ? 's' : ''} won: {sum.chaptersDone.map(c => `${c.title} (${shortDate(c.day)})`).join(', ')}.
         </p>
       )}
+      {sum.mode === 'free' && sum.goal?.met && (
+        <p style={{ color: UI.good, fontWeight: 700 }}>The goal is met{sum.goal.metDay !== null ? ` (${shortDate(sum.goal.metDay)})` : ''}.</p>
+      )}
       {!sum.chapter.won && (
         <div style={{ marginBottom: '0.8rem' }}>
-          <h3>Chapter {sum.chapter.index + 1}: {sum.chapter.title}</h3>
+          <h3>{sum.mode === 'free' ? 'Your goal' : `Chapter ${sum.chapter.index + 1}: ${sum.chapter.title}`}</h3>
           {sum.chapter.objectives.map(o => (
             <div key={o.text} className="hn-goal">
               <div className="hn-goal-line">
-                <span>{o.have >= o.need ? '✓ ' : ''}{o.text}</span>
-                <span style={{ color: UI.textSoft, whiteSpace: 'nowrap' }}>{o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`}</span>
+                <span>{o.have >= o.need && !o.provisional ? '✓ ' : ''}{o.text}</span>
+                <span style={{ color: UI.textSoft, whiteSpace: 'nowrap' }}>{o.provisional ?? (o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`)}</span>
               </div>
-              <Bar have={o.have} need={o.need} />
+              <Bar have={o.provisional ? Math.min(o.have, o.need * 0.9) : o.have} need={o.need} />
             </div>
           ))}
         </div>
@@ -202,6 +206,12 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
   return (
     <Scroll title={s.status === 'ended' ? 'The ledger is closed' : 'The house at rest'} kicker="Paused" onEscape={onResume}
       foot={<button ref={ref} type="button" className="kit-btn kit-btn--primary nr-btn" onClick={onResume}>{s.status === 'ended' ? 'Close' : 'Resume'}</button>}>
+      <p className="hn-menu-mode" data-mode={modeOf(s)}>
+        <strong>{MODE_INFO[modeOf(s)].name}</strong>
+        {' · '}{s.difficulty.charAt(0).toUpperCase() + s.difficulty.slice(1)}
+        {' · '}Varied fortunes {s.options.variety ? 'on' : 'off'}
+        {modeOf(s) === 'free' && s.options.goal && <><br />{goalText(s.options.goal)}</>}
+      </p>
       <h3 style={{ marginTop: 0 }}>The house's books</h3>
       <form className="hn-menu-form" onSubmit={async e => {
         e.preventDefault();
@@ -279,8 +289,14 @@ export function FinalChronicle({ s, r, onClose, onLeave, touch }: { s: GameState
     worth: { player: netWorth(s, 'player'), ...Object.fromEntries(view.rivals.map(x => [x.id, x.worth])) } as Record<HouseId, number>,
   });
   const done = r.chapters.filter(c => c.done).length;
+  const free = r.mode === 'free';
+  const outcome = free
+    ? r.goal?.met
+      ? `The goal is met${r.wonDay !== null ? `, on ${shortDate(r.wonDay)}` : ''}. `
+      : 'The goal was not met. '
+    : r.won ? `Every chapter done${r.wonDay !== null ? ` by ${shortDate(r.wonDay)}` : ''}. ` : `${done} of ${CHAPTERS.length} chapters done. `;
   return (
-    <Scroll wide title={bankrupt ? 'The Medici call in the debt' : `${END_YEAR}: the final chronicle`} kicker="The final chronicle" onEscape={onClose}
+    <Scroll wide title={bankrupt ? 'The Medici call in the debt' : `${END_YEAR}: the final chronicle`} kicker={`The final chronicle · ${MODE_INFO[r.mode].name}`} onEscape={onClose}
       foot={
         <span className="hn-row" style={{ gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <button type="button" className="kit-btn kit-btn--quiet nr-btn" onClick={onClose}>Look at the map</button>
@@ -290,7 +306,7 @@ export function FinalChronicle({ s, r, onClose, onLeave, touch }: { s: GameState
       <p className="hn-ledger-place">
         {bankrupt
           ? `On ${formatDate(r.day)} the Bruges branch closed your line. The house is sold up to pay it.`
-          : `${r.won ? `Every chapter done${r.wonDay !== null ? ` by ${shortDate(r.wonDay)}` : ''}. ` : `${done} of ${CHAPTERS.length} chapters done. `}Your house finishes ${PLACE[r.place - 1]} of five.`}
+          : `${outcome}Your house finishes ${PLACE[r.place - 1]} of five.`}
       </p>
 
       <h3>The houses</h3>
@@ -321,6 +337,20 @@ export function FinalChronicle({ s, r, onClose, onLeave, touch }: { s: GameState
       <WorthChart points={points} names={names} height={190} legend={false} />
       {r.peak && <p className="hn-soft">The house was worth most on {formatDate(r.peak.day)}: {d(r.peak.worth)}.</p>}
 
+      {free ? (
+        <>
+          <h3>Your goal</h3>
+          <div className="hn-card" data-final-goal={r.goal?.met ? 'met' : 'unmet'}>
+            <p style={{ margin: '0 0 0.3rem' }}>{r.goal?.text}</p>
+            <Stat label="Result" icon={r.goal?.met ? 'check' : 'open'} value={r.goal?.met ? `Met${r.wonDay !== null ? `, ${shortDate(r.wonDay)}` : ''}` : 'Not met'}
+              tone={r.goal?.met ? 'good' : 'bad'} />
+            {r.goal && (r.goal.goal.kind === 'target'
+              ? <Stat label="Net worth, against the goal" icon="worth" value={`${d(r.goal.worth)} of ${d(r.goal.target)}`} />
+              : <Stat label="Net worth" icon="worth" value={`${d(r.goal.worth)}; richest rival ${d(r.goal.target)}`} />)}
+          </div>
+        </>
+      ) : (
+      <>
       <h3>The chapters</h3>
       <ol className="hn-timeline">
         {r.chapters.map(c => (
@@ -331,6 +361,8 @@ export function FinalChronicle({ s, r, onClose, onLeave, touch }: { s: GameState
           </li>
         ))}
       </ol>
+      </>
+      )}
 
       <h3>Trade over the whole game</h3>
       <div className="hn-card">

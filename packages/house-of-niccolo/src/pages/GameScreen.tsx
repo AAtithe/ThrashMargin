@@ -15,6 +15,7 @@ import { NewsPanel } from '../components/NewsPanel';
 import { LedgerPanel } from '../components/LedgerPanel';
 import { AlertsBar, LEVEL_LABEL } from '../components/AlertsBar';
 import { FinalChronicle, Modal, PauseScreen, SinceCard } from '../components/Reports';
+import { GoalCard, TeachCard, goalSeen, markGoalSeen, readTaught, writeTaught } from '../components/ModeCards';
 import GuidedTour, { planTour, tourRecord, type RouteEditorState, type TourPlan, type TourView } from '../components/GuidedTour';
 import { armSound, play, type Cue } from '../components/sound';
 import { alerts, type Alert } from '../sim/alerts';
@@ -25,6 +26,10 @@ import { refusal } from '../sim/actions';
 import { CHAPTERS, CITY, END_YEAR, HOUSES, REGION_NAMES, formatDate, shortDate } from '../sim/content';
 import type { Chronicle, GameAction, GameState } from '../sim/types';
 import { creditLimit, netWorth } from '../sim/world';
+import {
+  MODE_INFO, SYSTEM, chapterText, freeIntro, goalStatus, modeOf, systemOpen, systemsOpenedAt, unlockChapter,
+} from '../sim/modes';
+import type { SystemId } from '../sim/types';
 import { FONT, UI } from '../theme';
 
 /** Days per second at each speed. */
@@ -55,6 +60,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 ];
 
 const introKey = (id: string) => `hniccolo_intro_${id}`;
+const PLACE_SHORT = ['1st', '2nd', '3rd', '4th', '5th'];
 /** The day (and wall time) this browser last saw a save at: for the "since you last played" card. */
 const seenKey = (id: string) => `hn_seen_${id}`;
 /** A save opened more than this long after it was last played, further on in game time, gets the card. */
@@ -140,7 +146,7 @@ export default function GameScreen() {
   const [tab, setTab] = useState<Tab>('chapter');
   const [targeting, setTargeting] = useState(false);
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
-  const [focus, setFocus] = useState<{ x: number; y: number; n: number } | null>(null);
+  const [focus, setFocus] = useState<{ x: number; y: number; n: number; cover?: number } | null>(null);
   const [introSeen, setIntroSeen] = useState(true);
   const [snap, setSnap] = useState<Snap>('peek');
   const sheetRef = useRef<HTMLElement>(null);
@@ -176,6 +182,55 @@ export default function GameScreen() {
   const chooseSpeed = useCallback((i: number) => { setSpeed(i); bump('speed'); }, [bump]);
 
   useEffect(() => armSound(), []);
+
+  /**
+   * Story's teaching cards: the systems this browser has shown a card for (components/ModeCards.tsx),
+   * read once per save. Free play's goal card: shown once, when the goal is met.
+   */
+  const [taught, setTaught] = useState<{ id: string; list: SystemId[] } | null>(null);
+  const [goalShown, setGoalShown] = useState<{ id: string; seen: boolean } | null>(null);
+  const storyId = s && modeOf(s) === 'story' ? s.id : null;
+  const freeId = s && modeOf(s) === 'free' ? s.id : null;
+  useEffect(() => {
+    const cur = latest.current;
+    if (storyId && cur && cur.id === storyId) setTaught({ id: storyId, list: readTaught(cur) });
+  }, [storyId]);
+  useEffect(() => {
+    if (freeId) setGoalShown({ id: freeId, seen: goalSeen(freeId) });
+  }, [freeId]);
+  const taughtList = taught && s && taught.id === s.id ? taught.list : null;
+  /** The next system to teach: open in the save, not yet shown here (and not the first chapter's, which the introduction covers). */
+  const teachId: SystemId | null = s && taughtList
+    ? (s.story?.open ?? []).find(x => unlockChapter(x) > 0 && !taughtList.includes(x)) ?? null
+    : null;
+  /**
+   * After "Show me" the next card waits a few seconds, so the control just shown is seen before
+   * another lesson covers it (the second chapter opens two systems at once).
+   */
+  const [teachRest, setTeachRest] = useState(false);
+  useEffect(() => {
+    if (!teachRest) return;
+    const t = window.setTimeout(() => setTeachRest(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [teachRest]);
+  const markTaught = useCallback((x: SystemId) => {
+    setTaught(prev => {
+      if (!prev || prev.list.includes(x)) return prev;
+      const list = [...prev.list, x];
+      writeTaught(prev.id, list);
+      return { id: prev.id, list };
+    });
+  }, []);
+  const goal = useMemo(() => (s ? goalStatus(s) : null), [s]);
+  const goalCardDue = !!s && !!goal && goal.met && s.status === 'active' && !!goalShown && goalShown.id === s.id && !goalShown.seen;
+  const closeGoal = useCallback(() => {
+    setGoalShown(prev => {
+      if (prev) markGoalSeen(prev.id);
+      return prev ? { ...prev, seen: true } : prev;
+    });
+  }, []);
+  /** Polite announcements: a part of the house opening, the goal met. */
+  const [news, setNews] = useState<{ text: string; n: number }>({ text: '', n: 0 });
 
   useEffect(() => {
     if (!id) return;
@@ -306,7 +361,18 @@ export default function GameScreen() {
     if (best) play(best);
   }, [s]);
 
-  const modalOpen = !!s && (s.chapter.pendingCard !== null || s.status !== 'active' || !introSeen || pauseOpen || since !== null);
+  // A teaching card or the goal card waits behind the others and comes up when they are closed.
+  const otherModal = !!s && (s.chapter.pendingCard !== null || s.status !== 'active' || !introSeen || pauseOpen || since !== null);
+  const teachUp = !!teachId && !otherModal && !teachRest;
+  const goalUp = goalCardDue && !otherModal && !teachUp;
+  const modalOpen = otherModal || teachUp || goalUp;
+  useEffect(() => {
+    if (teachId && teachUp) setNews(n => ({ text: `Open to your house: ${SYSTEM[teachId].name}. ${SYSTEM[teachId].blurb}`, n: n.n + 1 }));
+  }, [teachId, teachUp]);
+  const goalWords = goal?.text ?? '';
+  useEffect(() => {
+    if (goalUp) setNews(n => ({ text: `The goal is met. ${goalWords}`, n: n.n + 1 }));
+  }, [goalUp, goalWords]);
   const tourOn = !!tourPlan && !!s && s.status === 'active';
   // The tour holds the clock on every step that teaches something other than time passing.
   const tourHold = tourOn && tourStep.hold;
@@ -423,7 +489,7 @@ export default function GameScreen() {
     targeting,
     // The pause screen opens over a finished game too, once its chronicle is closed.
     blocked: !!s && (s.chapter.pendingCard !== null || (!introSeen && s.status === 'active') || pauseOpen || since !== null
-      || (s.status === 'ended' && finalOpen)),
+      || (s.status === 'ended' && finalOpen) || teachUp || goalUp),
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -514,6 +580,58 @@ export default function GameScreen() {
     }
   }, [selectUnit, selectCity]);
 
+  /**
+   * A teaching card's "Show me": the page the system lives on, with its control brought into view in
+   * the panel and lit for a moment. Only the panel scrolls (scrollIntoView would scroll the 100dvh
+   * screen itself, as the guided tour learned).
+   */
+  const showMe = useCallback((x: SystemId) => {
+    const cur = latest.current;
+    if (!cur) return;
+    markTaught(x);
+    setTeachRest(true);
+    let target = '';
+    let city: string | null = null;
+    const company = cur.units.find(u => u.owner === 'player' && u.kind === 'company');
+    const agencyCity = cur.buildings.find(b => b.owner === 'player' && b.kind === 'agency')?.city ?? 'bruges';
+    if (x === 'credit') { setTab('house'); target = 'hn-credit'; }
+    else if (x === 'arms') {
+      if (company) { selectUnit(company.id); target = 'hn-company-offers'; }
+      else setTab('condotte');
+    } else if (x === 'works') {
+      // A workshop where the city has a craft: Florence's cloth, which Story's second chapter asks for.
+      // Without an agency there the workshop cannot be built yet, so the agency is what is shown.
+      city = cur.cities.florence && systemOpen(cur, 'works') ? 'florence' : agencyCity;
+      const agency = cur.buildings.some(b => b.owner === 'player' && b.kind === 'agency' && b.city === city);
+      target = agency ? 'hn-building-workshop' : 'hn-build-agency';
+    } else if (x === 'banking') { city = agencyCity; target = 'hn-building-bank'; }
+    else if (x === 'agents') { city = agencyCity; target = 'hn-buy-unit-agent'; }
+    else setTab('chapter');
+    if (city) selectCity(city);
+    setSnap(sn => (sn === 'peek' ? 'half' : sn));
+    if (!target) return;
+    window.setTimeout(() => {
+      // The city to the middle of the map that can be seen: on a phone the raised sheet hides its foot.
+      const map = document.querySelector('.hn-map')?.getBoundingClientRect();
+      const sheet = sheetRef.current?.getBoundingClientRect();
+      if (city && map) {
+        const over = sheet && sheet.left < map.right - 1 && sheet.right > map.left + 1 ? Math.max(0, map.bottom - sheet.top) : 0;
+        const [cx, cy] = cityPoint(city);
+        setFocus(f => ({ x: cx, y: cy, n: (f?.n ?? 0) + 1, cover: over }));
+      }
+      const el = document.getElementById(target);
+      const panel = document.getElementById('hn-sheet-panel');
+      if (!el || !panel) return;
+      const r = el.getBoundingClientRect(), box = panel.getBoundingClientRect();
+      if (r.top < box.top || r.bottom > box.bottom) panel.scrollTop += r.top - box.top - Math.max(0, (box.height - r.height) / 3);
+      el.classList.remove('hn-showme');
+      void el.offsetWidth;
+      el.classList.add('hn-showme');
+      window.setTimeout(() => el.classList.remove('hn-showme'), 2600);
+      (el.matches('button') ? el : el.querySelector<HTMLElement>('button:not([disabled]), input'))?.focus({ preventScroll: true });
+    }, 350);
+  }, [markTaught, selectCity, selectUnit]);
+
   const sessionSummary = useMemo(() => {
     if (!pauseOpen || !s) return null;
     const ses = session.current && session.current.id === s.id ? session.current : null;
@@ -534,6 +652,7 @@ export default function GameScreen() {
   const panelShown = useRef<{ s: GameState; at: number } | null>(null);
   const lastS = useRef<GameState | null>(null);
   const held = panelShown.current;
+  const tabWanted = tab;
   const panelS: GameState | null = s && running && held && held.s.id === s.id && lastS.current?.id === s.id
     && lastS.current.day !== s.day && performance.now() - held.at < PANEL_EVERY_MS ? held.s : s;
   useEffect(() => {
@@ -544,6 +663,8 @@ export default function GameScreen() {
   const panel = useMemo(() => {
     const ps = panelS;
     if (!ps) return null;
+    // Story: the Condotte tab is not shown until companies open; the chapter's page stands in.
+    const tab = tabWanted === 'condotte' && !systemOpen(ps, 'arms') ? 'chapter' : tabWanted;
     if (tab === 'selected') {
       if (selection?.kind === 'city') {
         return (
@@ -565,7 +686,7 @@ export default function GameScreen() {
     if (tab === 'rivals') return <RivalsPanel s={ps} />;
     if (tab === 'ledger') return <LedgerPanel s={ps} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
     return <NewsPanel s={ps} onSelectCity={c => selectCity(c)} />;
-  }, [panelS, tab, selection, targeting, canOrder, order, act, why, selectUnit, selectCity, touch]);
+  }, [panelS, tabWanted, selection, targeting, canOrder, order, act, why, selectUnit, selectCity, touch]);
 
   if (!s) {
     return (
@@ -599,8 +720,14 @@ export default function GameScreen() {
     : selection?.kind === 'unit'
       ? s.units.find(u => u.id === selection.id)?.name ?? 'A unit'
       : 'Nothing selected';
-  const chapter = CHAPTERS[Math.min(s.chapter.index, CHAPTERS.length - 1)];
+  const mode = modeOf(s);
+  const chapter = chapterText(s, s.chapter.index);
   const pending = s.chapter.pendingCard;
+  // Story hides a tab with nothing open on it (the Condotte until companies open); free play's
+  // chapter tab is its goal.
+  const tabs = TABS.filter(t => !(t.id === 'condotte' && !systemOpen(s, 'arms')))
+    .map(t => (t.id === 'chapter' && mode === 'free' ? { ...t, label: 'Goal', icon: 'worth' as IconName } : t));
+  const shownTab: Tab = tabs.some(t => t.id === tab) ? tab : 'chapter';
 
   /**
    * A figure in the header: a parchment plaque with its icon in a medallion and its name beneath.
@@ -656,7 +783,13 @@ export default function GameScreen() {
           {headStat('Owed', dShort(h.debt), 'debt', h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined, undefined, d(h.debt))}
           {headStat('Worth', dShort(worth), 'worth', undefined, undefined, d(worth))}
           {headStat('Standing', String(Math.round(h.standing)), 'standing')}
-          {headStat('Chapter', `Ch. ${chapter.index + 1}`, 'chapter', undefined, 'hn-res--chapter', `${chapter.index + 1} of ${CHAPTERS.length}, ${chapter.title}`)}
+          {goal
+            ? goal.goal.kind === 'target'
+              ? headStat('Goal', goal.met ? 'Met' : `${Math.min(99, Math.floor((goal.worth / goal.target) * 100))}%`, 'chapter', undefined, 'hn-res--chapter',
+                `${goal.met ? 'met' : `${d(goal.worth)} of ${d(goal.target)}`}; ${PLACE_SHORT[goal.place - 1]} of the five houses`)
+              : headStat('Place', goal.met ? 'Won' : PLACE_SHORT[goal.place - 1], 'chapter', goal.place === 1 ? undefined : 'warn', 'hn-res--chapter',
+                `${PLACE_SHORT[goal.place - 1]} of the five houses; the goal is to be the richest on 1 January 1484`)
+            : headStat('Chapter', `Ch. ${chapter.index + 1}`, 'chapter', undefined, 'hn-res--chapter', `${chapter.index + 1} of ${CHAPTERS.length}, ${chapter.title}`)}
         </div>
       </header>
       <div className="hn-main" ref={mainRef}>
@@ -697,9 +830,9 @@ export default function GameScreen() {
         <aside className="hn-side hn-wood hn-studs" aria-label="Details" data-snap={snap} ref={sheetRef}>
           <SheetHandle snap={snap} setSnap={setSnap} title={sheetTitle} sheetRef={sheetRef} />
           <nav className="hn-tabs" aria-label="Panels">
-            {TABS.map(t => (
+            {tabs.map(t => (
               <button key={t.id} id={`hn-tab-${t.id}`} type="button" className="kit-btn kit-btn--small hn-tab"
-                aria-pressed={tab === t.id} onClick={() => {
+                aria-pressed={shownTab === t.id} onClick={() => {
                   setTab(t.id);
                   bump('tab');
                   // On a phone a tab chosen with the sheet lowered opens it, so the page can be read.
@@ -715,9 +848,10 @@ export default function GameScreen() {
         {toast && <div className="hn-toast" role="status" key={toast.n}><Icon name="seal" size={20} /><span>{toast.text}</span></div>}
       </div>
       <LiveRegion message={live.text} nonce={live.n} politeness="assertive" />
+      <LiveRegion message={news.text} nonce={news.n} />
 
       {!introSeen && s.status === 'active' && pending === null && (
-        <Modal title="Bruges, 1460" kicker="The House of Niccolò" onClose={() => {
+        <Modal title={mode === 'free' ? 'Free play' : 'Bruges, 1460'} kicker={`The House of Niccolò · ${MODE_INFO[mode].name}`} onClose={() => {
           try { localStorage.setItem(introKey(s.id), '1'); } catch { /* private mode */ }
           setIntroSeen(true);
           setSpeed(2);
@@ -729,17 +863,22 @@ export default function GameScreen() {
             startTour();
           },
         }}>
-          <p>{CHAPTERS[0].intro}</p>
+          <p>{mode === 'free' ? freeIntro(s.options.goal) : chapterText(s, 0).intro}</p>
           <p>
-            You hold the Charetty agency and dyeworks in Bruges, a mule train, and Astorre's company, idle in the town: Burgundy offers it
-            winter quarters, an offer that lapses on 2 March unless you take it. The world moves in real time: a day a second at Normal.{' '}
+            {mode === 'story'
+              ? 'You hold the Charetty agency and dyeworks in Bruges and a mule train. Story mode starts small: trade is open now, and each chapter opens one more part of the business, with a card to explain it. '
+              : `You hold the Charetty agency and dyeworks in Bruges, a mule train, and Astorre's company, idle in the town: Burgundy offers it
+              winter quarters, an offer that lapses on 2 March unless you take it. ${mode === 'free' ? 'Every region and every part of the business is open from today. ' : ''}`}
+            The world moves in real time: a day a second at Normal.{' '}
             {touch ? 'The clock buttons at the top pause it and set the speed.' : 'Space pauses; keys 1 to 5 set the speed.'}
           </p>
           <p>
             {touch
               ? 'Tap a city to see its market and build. Tap a unit, then long-press a city (or press Send to) to order it there. '
               : 'Click a city to see its market and build. Click a unit, then right-click a city (or press Send to) to order it there. '}
-            Give a ship or train a trade route and it will run it alone. The Chapter tab shows what this chapter asks of you.
+            Give a ship or train a trade route and it will run it alone. {mode === 'free'
+              ? 'The Goal tab shows how the house stands against your goal and the other four houses.'
+              : 'The Chapter tab shows what this chapter asks of you.'}
           </p>
           <p className="hn-soft">
             Rivals: {HOUSES.map(x => x.name).join(', ')}. The game runs to {END_YEAR}, about two and a half hours at Normal speed.
@@ -751,22 +890,40 @@ export default function GameScreen() {
         </Modal>
       )}
 
-      {pending !== null && s.status === 'active' && (
-        <Modal title={`${CHAPTERS[pending].title}: done`} kicker={`Chapter ${pending + 1} of ${CHAPTERS.length}`} onClose={() => act({ type: 'READ_CHAPTER' })}
-          button={pending + 1 < CHAPTERS.length ? `Begin ${CHAPTERS[pending + 1].title}` : 'Play on'}>
-          <p>{CHAPTERS[pending].outro}</p>
-          {CHAPTERS[pending].reward.cash > 0 && <p style={{ color: UI.good, fontWeight: 700 }}>The house receives {d(CHAPTERS[pending].reward.cash)} and {CHAPTERS[pending].reward.standing} standing.</p>}
-          {pending + 1 < CHAPTERS.length && (
-            <>
-              <h3>Chapter {pending + 2}: {CHAPTERS[pending + 1].title}</h3>
-              <p>{CHAPTERS[pending + 1].intro}</p>
-              {CHAPTERS[pending + 1].opens.length > 0 && (
-                <p className="hn-soft">Now open to your house: {CHAPTERS[pending + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}.</p>
-              )}
-            </>
-          )}
-        </Modal>
+      {pending !== null && s.status === 'active' && (() => {
+        const done = chapterText(s, pending);
+        const next = pending + 1 < CHAPTERS.length ? chapterText(s, pending + 1) : null;
+        const opened = mode === 'story' && next ? systemsOpenedAt(next.index) : [];
+        return (
+          <Modal title={`${done.title}: done`} kicker={`Chapter ${pending + 1} of ${CHAPTERS.length}`} onClose={() => act({ type: 'READ_CHAPTER' })}
+            button={next ? `Begin ${next.title}` : 'Play on'}>
+            <p>{done.outro}</p>
+            {done.reward.cash > 0 && <p style={{ color: UI.good, fontWeight: 700 }}>The house receives {d(done.reward.cash)} and {done.reward.standing} standing.</p>}
+            {next && (
+              <>
+                <h3>Chapter {pending + 2}: {next.title}</h3>
+                <p>{next.intro}</p>
+                {next.opens.length > 0 && (
+                  <p className="hn-soft">Now open to your house: {next.opens.map(r => REGION_NAMES[r] ?? r).join(', ')}.</p>
+                )}
+                {opened.length > 0 && (
+                  <div className="hn-card hn-next-system">
+                    {opened.map(x => (
+                      <p key={x} style={{ margin: '0.2rem 0' }}><strong>New to your house: {SYSTEM[x].name}.</strong> {SYSTEM[x].blurb}</p>
+                    ))}
+                    <p className="hn-soft" style={{ margin: '0.3rem 0 0' }}>A card explains {opened.length > 1 ? 'each' : 'it'} when you begin.</p>
+                  </div>
+                )}
+              </>
+            )}
+          </Modal>
+        );
+      })()}
+
+      {teachId && s.status === 'active' && (
+        <TeachCard id={teachId} hidden={!teachUp} onClose={() => markTaught(teachId)} onShow={() => showMe(teachId)} />
       )}
+      {goalCardDue && goal && <GoalCard g={goal} hidden={!goalUp} onClose={closeGoal} />}
 
       {since && introSeen && pending === null && s.status === 'active' && (
         <SinceCard sum={since} onClose={() => setSince(null)} />

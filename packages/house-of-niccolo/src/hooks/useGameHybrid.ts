@@ -3,7 +3,7 @@
 import { useGameCloud } from './useGameCloud';
 import { useGameLocal } from './useGameLocal';
 import { getToken } from '../lib/portalAuth';
-import type { Difficulty, GameAction, GameState } from '../sim/types';
+import type { Difficulty, GameAction, GameSetup, GameState } from '../sim/types';
 import type { CopyResult, SaveMeta } from './useGameLocal';
 
 export interface GameHook {
@@ -11,7 +11,8 @@ export interface GameHook {
   error: string | null;
   saves: SaveMeta[];
   savesLoaded: boolean;
-  createGame: (name?: string, seed?: string, difficulty?: Difficulty, variety?: boolean) => string | null | Promise<string | null>;
+  /** `setup`: the mode and free play's goal (modes.ts); left out, classic. */
+  createGame: (name?: string, seed?: string, difficulty?: Difficulty, variety?: boolean, setup?: GameSetup) => string | null | Promise<string | null>;
   /** Write the open game as a new save under another name; the open game carries on. The copy's id, or why not. */
   copyGame: (name: string) => CopyResult | Promise<CopyResult>;
   /** Rename the open house (the save's name and the player's house), and save at once. */

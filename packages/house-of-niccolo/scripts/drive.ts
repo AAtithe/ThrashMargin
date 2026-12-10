@@ -11,7 +11,11 @@
  *   - the ledger agrees with the books, the balance sheet with net worth; alerts are sorted, unique and
  *     every kind can fire; summaries and the final report read a finished game;
  *   - variety off replays the faithful game (recorded hashes), variety on is still won by the bot;
- *   - saves from before the ledger and variety migrate and play on identically.
+ *   - saves from before the ledger and variety migrate and play on identically;
+ *   - modes (src/sim/modes.ts): Story refuses every order of a system not yet open and opens each at
+ *     its chapter, and is won by the scripted player (wrapped by scripts/bot-modes.ts); Free play
+ *     opens everything on day one and plays to 1484 for each goal; both replay and round-trip; a
+ *     save from before modes is classic. Classic is everything else here, hashes included.
  *
  * Usage: npm run drive [-- --seeds 8] [-- --quick] [-- --only <section regex>]
  */
@@ -19,18 +23,25 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { processAction, refusal } from '../src/sim/actions';
-import { CITY, DIFFICULTY, END_DAY, dayOf, GOOD, UNIT, WORKSHOP, yearOf } from '../src/sim/content';
-import { findPath } from '../src/sim/map';
+import { processAction, purse, refusal } from '../src/sim/actions';
+import { OBJECTIVES, STORY_OBJECTIVES, beginChapter, objectives } from '../src/sim/chapters';
+import { CHAPTER_WARS, startWar } from '../src/sim/history';
+import {
+  DEFAULT_MODE, GOAL_TARGETS, MODES, MODE_INFO, MODE_PRESETS, SYSTEM, SYSTEMS, SYSTEM_IDS, chapterText, cleanGoal, freeIntro, goalStatus, lockedText,
+  systemFor, systemOpen, systemsDueAt, systemsOpen, systemsOpenedAt, unlockChapter,
+} from '../src/sim/modes';
+import { CHAPTERS, CITY, DIFFICULTY, END_DAY, dayOf, GOOD, UNIT, WORKSHOP, yearOf } from '../src/sim/content';
+import { cityOpen, findPath } from '../src/sim/map';
 import { CASH_URGENT_DAYS, CASH_WARN_DAYS, alerts, cashLevel, dayCount, ducats, type Alert, type AlertKind } from '../src/sim/alerts';
 import { balanceSheet, ledgerView, seriesPoints, SERIES_CAP, SERIES_COLUMNS, transferValue } from '../src/sim/ledger';
 import { edgesFrom, findPath as pathFor, routeKey } from '../src/sim/map';
 import { createInitialState, isCurrentShape, migrateState, newGame } from '../src/sim/state';
 import { finalReport, summarySince } from '../src/sim/summary';
-import type { GameAction, GameState, GoodId, LedgerYear } from '../src/sim/types';
+import type { FreeGoal, GameAction, GameMode, GameState, GoodId, LedgerYear, SystemId } from '../src/sim/types';
 import { TEMPERAMENTS, closedRoads, temperaments } from '../src/sim/variety';
 import { CHRONICLE_KINDS, HIGHLIGHTS_CAP, cargoTotal, creditLimit, log as chronicle, netWorth, strength, upkeep, warehouseCap } from '../src/sim/world';
 import { botTurn } from './bot';
+import { forMode } from './bot-modes';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -76,7 +87,7 @@ section('purity: no clocks or dice outside rng.ts', () => {
 });
 
 function fresh(seed = 'harness', difficulty: GameState['difficulty'] = 'factor', variety = false): GameState {
-  return newGame('g', 'Claes', { seed, createdAt: 0, difficulty, variety });
+  return newGame('g', 'Claes', { seed, createdAt: 0, difficulty, variety, mode: 'classic', goal: null });
 }
 
 section('refusals return the same object', () => {
@@ -207,6 +218,7 @@ function invariants(s: GameState, tag: string): void {
   for (const c of s.chronicle) check(CHRONICLE_KINDS.includes(c.kind), `${tag}: chronicle kind ${c.kind}`);
   check(s.ledger.highlights.length <= HIGHLIGHTS_CAP, `${tag}: highlights capped`);
   check(!!s.variety === s.options.variety, `${tag}: variety state present exactly when the option is on`);
+  check(!!s.story === (s.options.mode === 'story') && (s.options.goal !== null) === (s.options.mode === 'free'), `${tag}: mode state agrees with the mode`);
   ledgerChecks(s, tag);
   alertChecks(s, tag);
 }
@@ -436,7 +448,7 @@ function advanceOnly(difficulty: GameState['difficulty']): GameState {
 
 /** A fixed run of orders, independent of the scripted player: routes, dealing, a contract, repaying. */
 function scriptedOrders(): GameState {
-  let s = newGame('g', 'Claes', { seed: 'identity-orders', createdAt: 0, difficulty: 'factor', variety: false });
+  let s = newGame('g', 'Claes', { seed: 'identity-orders', createdAt: 0, difficulty: 'factor', variety: false, mode: 'classic', goal: null });
   const mule = s.units.find(u => u.owner === 'player' && u.kind === 'mule')!.id;
   const company = s.units.find(u => u.owner === 'player' && u.kind === 'company')!.id;
   const orders: GameAction[] = [
@@ -711,10 +723,22 @@ section('alerts: each kind fires, ids are stable, the list is sorted', () => {
   const v2 = structuredClone(s);
   v2.variety!.bans.push({ city: 'cologne', good: 'cloth', until: v2.day + 30 });
   fires('guild-ban', v2);
+  // The Bruges dyeworks with its wool gone has stopped, and says what it needs; fed, it says nothing.
+  const sv = fresh('alerts');
+  const wb = sv.warehouses.find(w => w.owner === 'player' && w.city === 'bruges')!;
+  wb.goods.wool = 0;
+  const starved = fires('workshop-starved', sv).find(a => a.kind === 'workshop-starved')!;
+  check(starved.id === 'workshop-starved:bruges' && starved.action === 'select-city' && starved.level === 'warn', 'a starved workshop: its city, a warning');
+  check(/dyeworks at Bruges has stopped: it needs wool\b/.test(starved.text), `a starved workshop names what it lacks (${starved.text})`);
+  wb.goods.alum = 0;
+  wb.goods.dyes = 0;
+  check(/needs wool, alum, madder and woad/.test(alerts(sv).find(a => a.kind === 'workshop-starved')!.text), 'every missing input is listed');
+  Object.assign(wb.goods, { wool: 20, alum: 10, dyes: 10 });
+  check(!alerts(sv).some(a => a.kind === 'workshop-starved'), 'a fed workshop raises no alert');
 
   const all: AlertKind[] = [
     'credit-over', 'credit-near', 'cash-low', 'loan-due', 'contract-late', 'contract-due', 'contract-weak', 'idle-unit', 'idle-company',
-    'plague-unit', 'warehouse-full', 'sabotaged', 'chapter-card', 'scheme', 'scheme-coming', 'war-near', 'road-closed', 'guild-ban',
+    'plague-unit', 'warehouse-full', 'sabotaged', 'workshop-starved', 'chapter-card', 'scheme', 'scheme-coming', 'war-near', 'road-closed', 'guild-ban',
   ];
   for (const k of all) check(alertKindsSeen.has(k), `alert kind ${k} seen`);
   // Cheap enough for every render: a late, busy game.
@@ -875,6 +899,381 @@ section('migration: a save from before the ledger and variety', () => {
     check(ok, `migrateState survives ${JSON.stringify(junk)}`);
     check(!isCurrentShape(migrateState(junk)), `junk ${JSON.stringify(junk)} is refused`);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Modes (src/sim/modes.ts): Classic is everything above. Story opens one system a chapter; Free play
+// opens everything at once, has no chapters and ends by a chosen goal.
+
+function freshMode(mode: GameMode, seed = 'modes', difficulty: GameState['difficulty'] = 'factor', goal: FreeGoal | null = null, variety = mode === 'free'): GameState {
+  return newGame('g', 'Claes', { seed, createdAt: 0, difficulty, variety, mode, goal });
+}
+
+/** What Story should have open at a state: the systems of every chapter begun so far. */
+function storyDue(s: GameState): SystemId[] {
+  return systemsDueAt(s.chapter.won ? CHAPTERS.length - 1 : s.chapter.index);
+}
+
+function modeChecks(s: GameState, tag: string): void {
+  const mode = s.options.mode;
+  check(MODES.includes(mode), `${tag}: mode ${mode}`);
+  check(!!s.story === (mode === 'story'), `${tag}: story state present exactly in story`);
+  check((s.options.goal !== null) === (mode === 'free'), `${tag}: a goal exactly in free play`);
+  const open = systemsOpen(s);
+  if (mode === 'story') {
+    const due = storyDue(s);
+    for (const id of SYSTEM_IDS) check(open[id] === due.includes(id), `${tag}: ${id} open ${open[id]} at chapter ${s.chapter.index + 1}`);
+    check(s.story!.open.length === new Set(s.story!.open).size, `${tag}: no system opened twice`);
+  } else {
+    check(SYSTEM_IDS.every(id => open[id]), `${tag}: every system open in ${mode}`);
+  }
+  if (mode === 'free') {
+    check(s.chapter.index === 0 && s.chapter.pendingCard === null, `${tag}: free play has no chapters or cards`);
+    check(s.ledger.chapters.every(d => d === null), `${tag}: free play records no chapter days`);
+  }
+}
+
+section('modes: presets state every toggle, and newGame takes them', () => {
+  const keys = Object.keys(MODE_PRESETS.classic).sort();
+  check(keys.length >= 6, 'the presets have their toggles');
+  for (const m of MODES) {
+    const p = MODE_PRESETS[m] as unknown as Record<string, unknown>;
+    check(JSON.stringify(Object.keys(p).sort()) === JSON.stringify(keys), `${m} states the same toggles as classic`);
+    for (const k of keys) check(p[k] !== undefined, `${m} states ${k}`);
+    check(MODE_INFO[m].name.length > 2 && MODE_INFO[m].blurb.length > 20, `${m} has a name and a line`);
+  }
+  check(MODE_PRESETS.classic.variety === false && MODE_PRESETS.story.variety === false && MODE_PRESETS.free.variety === true, 'variety: off, off, on by default');
+  check(MODE_PRESETS.classic.unlocks === false && MODE_PRESETS.story.unlocks === true && MODE_PRESETS.free.unlocks === false, 'only story unlocks by chapter');
+  check(MODE_PRESETS.free.mapByChapter === false && MODE_PRESETS.classic.mapByChapter && MODE_PRESETS.story.mapByChapter, 'only free play opens the map at once');
+  check(MODES.includes(DEFAULT_MODE) && DEFAULT_MODE === 'story', 'story is the default for new players');
+  // Left out, the mode is classic and the game is the one it was.
+  const plain = createInitialState('g', 'Claes', { seed: 'opt', createdAt: 0 });
+  check(plain.options.mode === 'classic' && plain.options.goal === null && plain.story === undefined, 'createInitialState without a mode is classic');
+  const cl = freshMode('classic', 'opt');
+  check(JSON.stringify(cl) === JSON.stringify(fresh('opt')), 'newGame classic is the harness\'s classic game');
+  const st = freshMode('story', 'opt');
+  check(st.options.mode === 'story' && JSON.stringify(st.story!.open) === '["trade"]' && st.options.variety === false, 'story starts with trade open');
+  check(!st.units.some(u => u.owner === 'player' && u.kind === 'company') && !st.contracts.length, 'story starts without the company or its winter quarters');
+  check(st.chronicle.some(c => c.kind === 'chapter' && c.text.startsWith('Open to your house: trade')), 'story announces trade');
+  const fr = freshMode('free', 'opt');
+  check(fr.options.goal?.kind === 'richest' && fr.options.variety === true && fr.variety !== undefined, 'free play: richest and varied fortunes by default');
+  check(freshMode('free', 'opt', 'factor', null, false).variety === undefined, 'free play: varied fortunes can be turned off');
+  check(freshMode('free', 'opt', 'banker', { kind: 'target', worth: 250000 }).options.goal?.kind === 'target' && freshMode('free', 'opt', 'banker').difficulty === 'banker', 'free play: goal and difficulty chosen');
+  check(freshMode('story', 'opt', 'factor', { kind: 'target', worth: 250000 }).options.goal === null, 'a goal is dropped outside free play');
+  // cleanGoal makes whatever a create call sends safe.
+  check(cleanGoal('free', { kind: 'target', worth: 1e9 })?.kind === 'richest', 'an absurd target falls back to richest');
+  check(JSON.stringify(cleanGoal('free', { kind: 'target', worth: 500000 })) === '{"kind":"target","worth":500000}', 'a sensible target is kept');
+  check(cleanGoal('classic', { kind: 'richest' }) === null && cleanGoal('free', 'junk')?.kind === 'richest', 'cleanGoal');
+  check(GOAL_TARGETS.every(t => cleanGoal('free', { kind: 'target', worth: t })?.kind === 'target'), 'every offered target is accepted');
+  check(fr.chronicle[fr.chronicle.length - 1].text === freeIntro(fr.options.goal) && st.chronicle[st.chronicle.length - 1].text.startsWith(CHAPTERS[0].title), 'each mode opens with its own words');
+  for (const s of [cl, st, fr]) modeChecks(s, `fresh ${s.options.mode}`);
+  // The unlock table: every system opens once, in order, and the UI's helpers agree with it.
+  check(SYSTEM_IDS.length === 6 && unlockChapter('trade') === 0, 'six systems, trade from the start');
+  for (const d of SYSTEMS) {
+    check(d.teach.split('. ').length >= 2 && d.teach.length < 600 && d.blurb.length > 20, `${d.id}: teaching text`);
+    check(systemsOpenedAt(d.chapter).includes(d.id) && unlockChapter(d.id) === d.chapter && SYSTEM[d.id] === d, `${d.id}: helpers agree`);
+    check(d.chapter >= 0 && d.chapter <= 4, `${d.id}: opens by the fifth chapter`);
+  }
+  check(unlockChapter('banking') === 3 && lockedText('banking') === 'Banks open in chapter 4, Scales of Gold.', `the bank's refusal: ${lockedText('banking')}`);
+  // Story's objectives use only what is open by their chapter, and keep each chapter's spirit.
+  check(STORY_OBJECTIVES.length === OBJECTIVES.length, 'story has eight chapters of objectives');
+  STORY_OBJECTIVES.forEach((defs, c) => {
+    check(defs.length === 4, `story chapter ${c + 1} has four objectives`);
+    for (const d of defs) for (const n of d.needs ?? []) check(unlockChapter(n) <= c, `story chapter ${c + 1}: "${d.text}" needs ${n}, open in chapter ${unlockChapter(n) + 1}`);
+    check(defs.some(d => d.needs?.some(n => systemsOpenedAt(c).includes(n))) || systemsOpenedAt(c).length === 0 || c === 0, `story chapter ${c + 1} uses a system it opens`);
+  });
+  check(!STORY_OBJECTIVES[0].some(d => d.needs?.includes('arms')), 'story chapter 1 asks for no condotta');
+});
+
+section('story: words that fit what is open', () => {
+  // A war's news speaks of hiring only once companies open (Classic's words are unchanged).
+  const st = freshMode('story', 'words');
+  const war = CHAPTER_WARS[2];
+  startWar(st, war, st.day, st.day + 30);
+  check(!/hiring/.test(st.chronicle.find(c => c.kind === 'war')!.text), 'story: no hiring in the war news before companies open');
+  const cl = freshMode('classic', 'words');
+  startWar(cl, war, cl.day, cl.day + 30);
+  check(/Both sides are hiring\.$/.test(cl.chronicle.find(c => c.kind === 'war')!.text), 'classic: the war news is as it was');
+  const st2 = structuredClone(st);
+  st2.story!.open.push('arms');
+  startWar(st2, { ...war, id: 'w2' }, st2.day, st2.day + 30);
+  check(/Both sides are hiring\.$/.test(st2.chronicle.find(c => c.kind === 'war' && c.text.includes('hiring'))?.text ?? ''), 'story: hiring once companies open');
+  check(chapterText(st, 4).intro !== CHAPTERS[4].intro && chapterText(cl, 4).intro === CHAPTERS[4].intro, 'story has its own words for the fifth chapter');
+});
+
+section('story: every locked order is refused, naming its chapter', () => {
+  const s = freshMode('story', 'locks');
+  const mule = s.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  s.houses.player.cash = 50000;
+  const locked: [SystemId, GameAction][] = [
+    ['works', { type: 'BUILD', city: 'florence', kind: 'workshop' }],
+    ['works', { type: 'BUILD', city: 'ghent', kind: 'workshop' }],
+    ['works', { type: 'BUILD', city: 'bruges', kind: 'shipyard' }],
+    ['credit', { type: 'BORROW', amount: 500 }],
+    ['credit', { type: 'REPAY', amount: 100 }],
+    ['arms', { type: 'RECRUIT', city: 'bruges', troop: 'lance', qty: 5 }],
+    ['arms', { type: 'TAKE_CONTRACT', contractId: 'c0', unitId: mule.id }],
+    ['arms', { type: 'PATROL', unitId: mule.id, on: true }],
+    ['arms', { type: 'BUILD', city: 'bruges', kind: 'barracks' }],
+    ['banking', { type: 'BUILD', city: 'bruges', kind: 'bank' }],
+    ['banking', { type: 'LEND', city: 'bruges', amount: 600 }],
+    ['agents', { type: 'BUY_UNIT', city: 'bruges', kind: 'agent' }],
+    ['agents', { type: 'MISSION', unitId: mule.id, mission: 'court', target: '' }],
+  ];
+  for (const [id, a] of locked) {
+    const why = refusal(s, a) ?? '';
+    const ch = unlockChapter(id);
+    check(why === lockedText(id) && why.includes(`chapter ${ch + 1}, ${CHAPTERS[ch].title}`), `${a.type} refused for ${id}: "${why}"`);
+    check(processAction(s, a) === s, `locked ${a.type} returns the same object`);
+    check(systemFor(s, a) === id, `${a.type} belongs to ${id}`);
+  }
+  for (const id of SYSTEM_IDS) if (id !== 'trade') check(locked.some(([x]) => x === id), `a locked order tried for ${id}`);
+  // Trade is open: the first chapter's orders are legal, and the dyeworks may be enlarged.
+  const legal: GameAction[] = [
+    { type: 'BUY_UNIT', city: 'bruges', kind: 'mule' },
+    { type: 'BUY_UNIT', city: 'bruges', kind: 'cog' },
+    { type: 'BUILD', city: 'ghent', kind: 'agency' },
+    { type: 'BUILD', city: 'bruges', kind: 'workshop' },
+    { type: 'BUY', unitId: mule.id, city: 'bruges', good: 'wool', qty: 5 },
+    { type: 'MOVE', unitId: mule.id, to: 'cologne' },
+    { type: 'GUARDS', unitId: mule.id, on: true },
+  ];
+  for (const a of legal) {
+    check(!refusal(s, a), `story chapter 1 allows ${a.type}: ${refusal(s, a)}`);
+    check(processAction(s, a) !== s, `story chapter 1 ${a.type} is applied`);
+  }
+  // Without the credit line the purse is the cash, and a route will not buy on credit.
+  const poor = freshMode('story', 'locks');
+  check(purse(poor) === poor.houses.player.cash && purse(fresh('locks')) > fresh('locks').houses.player.cash, 'the purse is the cash until credit opens');
+  poor.houses.player.cash = 1000;
+  const rich = fresh('locks');
+  rich.houses.player.cash = 1000;
+  check(/you can find 1000/.test(refusal(poor, { type: 'BUY_UNIT', city: 'bruges', kind: 'cog' }) ?? '') && !refusal(rich, { type: 'BUY_UNIT', city: 'bruges', kind: 'cog' }), 'a round ship is beyond 1,000 in cash without credit, not with it');
+  // A debt run up by upkeep may always be repaid.
+  const owing = freshMode('story', 'locks');
+  owing.houses.player.debt = 300;
+  check(!refusal(owing, { type: 'REPAY', amount: 100 }) && processAction(owing, { type: 'REPAY', amount: 100 }) !== owing, 'a debt can be repaid before credit opens');
+  // Each chapter opens its systems (with a chronicle entry), and they stay open.
+  let t = freshMode('story', 'locks');
+  t.houses.player.cash = 50000;
+  for (let c = 1; c < CHAPTERS.length; c++) {
+    const before = t.chronicle.length;
+    t = structuredClone(t);
+    beginChapter(t, c);
+    modeChecks(t, `story chapter ${c + 1}`);
+    const opened = systemsOpenedAt(c);
+    for (const id of opened) check(t.chronicle.slice(0, t.chronicle.length - before + 1).some(e => e.kind === 'chapter' && e.text.startsWith(`Open to your house: ${SYSTEM[id].name.toLowerCase()}`)), `chapter ${c + 1} announces ${id}`);
+    for (const [id, a] of locked) {
+      const why = refusal(t, a);
+      if (unlockChapter(id) <= c) check(why !== lockedText(id), `chapter ${c + 1}: ${a.type} no longer locked (${why})`);
+      else check(why === lockedText(id), `chapter ${c + 1}: ${a.type} still locked`);
+    }
+    if (c === unlockChapter('arms')) check(t.units.some(u => u.owner === 'player' && u.kind === 'company' && u.at === 'bruges'), 'Astorre\'s company returns when companies open');
+  }
+  check(!refusal(t, { type: 'BORROW', amount: 500 }) && !refusal(t, { type: 'BUILD', city: 'bruges', kind: 'bank' }) && !refusal(t, { type: 'BUY_UNIT', city: 'bruges', kind: 'agent' }), 'with every system open the orders are legal');
+  check(t.units.filter(u => u.owner === 'player' && u.kind === 'company').length === 1, 'the company is given once');
+  // The hostile houses do not scheme in Story until agents open.
+  let q = freshMode('story', 'schemes');
+  q = processAction(q, { type: 'BUILD', city: 'ghent', kind: 'agency' });
+  for (let i = 0; i < 70; i++) q = processAction(q, { type: 'ADVANCE', days: 10 });
+  check(!q.chronicle.some(c => c.kind === 'rival'), 'no schemes against a first-chapter house in story');
+  let k = fresh('schemes');
+  k = processAction(k, { type: 'DISBAND', unitId: k.units.find(u => u.owner === 'player' && u.kind === 'company')!.id });
+  k = processAction(k, { type: 'BUILD', city: 'ghent', kind: 'agency' });
+  for (let i = 0; i < 70; i++) k = processAction(k, { type: 'ADVANCE', days: 10 });
+  check(k.chronicle.some(c => c.kind === 'rival'), 'while classic\'s rivals scheme from the first year');
+});
+
+/** One whole game in a mode, its player wrapped for the mode (scripts/bot-modes.ts). */
+function playMode(mode: GameMode, seed: string, goal: FreeGoal | null, untilDay = END_DAY, everyCheck = true): { s: GameState; schemesBeforeAgents: number; cardsInFree: number; agentsDay: number | null } {
+  let s = freshMode(mode, seed, 'factor', goal);
+  const bot = forMode(mode, botTurn);
+  const log = { tried: 0, accepted: 0 };
+  let schemesBeforeAgents = 0;
+  let cardsInFree = 0;
+  let agentsDay: number | null = null;
+  while (s.status === 'active' && s.day < untilDay) {
+    s = bot(s, log);
+    if (s.chapter.pendingCard !== null) {
+      if (mode === 'free') cardsInFree++;
+      s = processAction(s, { type: 'READ_CHAPTER' });
+    }
+    const was = s.day;
+    s = processAction(s, { type: 'ADVANCE', days: 10 });
+    if (agentsDay === null && systemOpen(s, 'agents')) agentsDay = mode === 'story' ? s.day : 0;
+    if (mode === 'story' && agentsDay === null) schemesBeforeAgents += s.chronicle.filter(c => c.day > was && c.kind === 'rival').length;
+    if (everyCheck) {
+      invariants(s, `${mode} ${seed} ${yearOf(s.day)}`);
+      modeChecks(s, `${mode} ${seed} ${yearOf(s.day)}`);
+    }
+  }
+  return { s, schemesBeforeAgents, cardsInFree, agentsDay };
+}
+
+const STORY_SEEDS = quick ? 0 : 3;
+section(`story: whole games won by the scripted player (${STORY_SEEDS} seeds${quick ? ', and one to every system open' : ''})`, () => {
+  if (quick) {
+    // Quick: as far as every system open, and a year more.
+    const r = playMode('story', 'st-quick', null, dayOf(1467, 1));
+    check(r.s.status === 'active' && SYSTEM_IDS.every(id => systemOpen(r.s, id)), `story quick: every system open by 1467 (chapter ${r.s.chapter.index + 1})`);
+    check(r.schemesBeforeAgents === 0 && r.agentsDay !== null, 'story quick: no schemes before agents');
+    console.log(`     st-quick: chapter ${r.s.chapter.index + 1} in ${yearOf(r.s.day)}, agents from ${r.agentsDay !== null ? yearOf(r.agentsDay) : '-'}`);
+    return;
+  }
+  for (let i = 1; i <= STORY_SEEDS; i++) {
+    const seed = `st${i}`;
+    const t0 = Date.now();
+    const { s, schemesBeforeAgents, agentsDay } = playMode('story', seed, null);
+    check(s.status === 'ended' && s.endReason === 'time' && s.day === END_DAY, `${seed}: story game ends by time (${s.endReason})`);
+    check(s.chapter.won, `${seed}: story game won every chapter (reached ${s.chapter.index + 1})`);
+    check(SYSTEM_IDS.every(id => systemOpen(s, id)) && s.story!.open.join() === SYSTEM_IDS.join(), `${seed}: every system opened, in order (${s.story!.open.join()})`);
+    check(schemesBeforeAgents === 0, `${seed}: no schemes before agents opened (${schemesBeforeAgents})`);
+    const hl = finalReport(s).highlights;
+    check(SYSTEMS.every(d => hl.some(c => c.kind === 'chapter' && c.text.startsWith(`Open to your house: ${d.name.toLowerCase()}`))), `${seed}: every unlock is in the highlights`);
+    for (const d of SYSTEMS) {
+      const e = hl.find(c => c.text.startsWith(`Open to your house: ${d.name.toLowerCase()}`));
+      const begun = d.chapter === 0 ? 0 : s.ledger.chapters[d.chapter - 1];
+      check(e && e.day === begun, `${seed}: ${d.id} opened the day chapter ${d.chapter + 1} began (${e?.day} vs ${begun})`);
+    }
+    const r = finalReport(s);
+    check(r.mode === 'story' && r.goal === null && r.chapters.length === 8 && r.chapters.every(c => c.done), `${seed}: the final report lists eight chapters done`);
+    check(summarySince(s, 0).chaptersDone.length === 8 && summarySince(s, 0).mode === 'story', `${seed}: summary`);
+    console.log(`     ${seed}: won in ${yearOf(s.chapter.wonDay!)}, agents from ${agentsDay !== null ? yearOf(agentsDay) : '-'}, worth ${netWorth(s, 'player').toLocaleString('en-GB')}, ${Date.now() - t0} ms`);
+  }
+});
+
+const FREE_GOALS: FreeGoal[] = [{ kind: 'richest' }, { kind: 'target', worth: 500000 }];
+section(`free play: whole games for each goal${quick ? ' (five years each, quick)' : ''}`, () => {
+  // Every region and system open on day one.
+  const f0 = freshMode('free', 'free-open');
+  for (const id of Object.keys(CITY)) {
+    check(cityOpen(f0, 'player', id), `free play: ${id} open on day one`);
+    if (id !== 'bruges') check(findPath(f0, 'player', 'mule', 'bruges', id) ?? findPath(f0, 'player', 'cog', 'bruges', id), `free play: a way to ${id}`);
+  }
+  check(!refusal(f0, { type: 'BUILD', city: 'trebizond', kind: 'agency' }) && !refusal(f0, { type: 'BUY_UNIT', city: 'bruges', kind: 'agent' }), 'free play: build in Trebizond and hire an agent on day one');
+  check(objectives(f0).length === 1 && objectives(fresh('x')).length === 4, 'free play shows its goal where a chapter shows objectives');
+  const g0 = goalStatus(f0)!;
+  check(g0 && !g0.met && !g0.failed && g0.place >= 1 && g0.place <= 5 && goalStatus(fresh('x')) === null, 'goal status');
+  // The richest house is settled on the last day: before then first place is a lead, not a tick.
+  const lead = structuredClone(f0);
+  lead.houses.player.cash = 1e7;
+  const lo = objectives(lead)[0];
+  check(lo.have === lo.need && lo.provisional === 'leading' && !lead.chapter.won, 'free play: first place before 1484 is shown as leading');
+  lead.chapter.won = true;
+  check(objectives(lead)[0].provisional === undefined, 'free play: once settled it is met');
+  check(!f0.chronicle.some(c => /^Free play/.test(c.text)) && /^Bruges, 1460/.test(freeIntro({ kind: 'richest' })), 'free play intro does not repeat its title');
+  for (const goal of FREE_GOALS) {
+    const seed = `free-${goal.kind}`;
+    const t0 = Date.now();
+    const { s, cardsInFree } = playMode('free', seed, goal, quick ? dayOf(1465, 1) : END_DAY);
+    check(cardsInFree === 0 && s.chapter.pendingCard === null, `${seed}: no chapter cards`);
+    check(!s.chronicle.some(c => / is complete\./.test(c.text)) && !s.ledger.highlights.some(c => / is complete\./.test(c.text)), `${seed}: no chapter completed`);
+    const st = goalStatus(s)!;
+    const r = finalReport(s);
+    check(r.chapters.length === 0 && r.mode === 'free' && r.goal !== null && r.won === st.met, `${seed}: final report has the goal and no chapters`);
+    const sum = summarySince(s, Math.max(0, s.day - 365));
+    check(sum.goal !== null && sum.chapter.title === 'Free play' && sum.chaptersDone.length === 0 && sum.chapter.objectives.length === 1, `${seed}: summary shows the goal`);
+    if (goal.kind === 'target') {
+      const reached = seriesPoints(s).some(p => p.worth >= goal.worth) || netWorth(s, 'player') >= goal.worth;
+      if (st.met) {
+        check(s.chapter.wonDay !== null && s.ledger.highlights.some(c => c.day === s.chapter.wonDay && /goal is met/.test(c.text)), `${seed}: the day the target was reached is chronicled`);
+        const p = seriesPoints(s).filter(x => x.day < s.chapter.wonDay! - 3);
+        check(p.every(x => x.worth < goal.worth), `${seed}: met the first time it was reached`);
+      } else check(!reached || quick, `${seed}: the target was never reached`);
+    }
+    if (!quick) {
+      check(s.status === 'ended' && s.endReason === 'time' && s.day === END_DAY, `${seed}: free game ends by time (${s.endReason})`);
+      if (goal.kind === 'richest') check(st.met === (r.place === 1) && s.ledger.highlights.some(c => c.day === END_DAY && /goal is/.test(c.text)), `${seed}: richest is settled on the last day (place ${r.place}, met ${st.met})`);
+      check(netWorth(s, 'player') > 100000, `${seed}: the house grew`);
+    } else check(s.status === 'active', `${seed}: free game alive in 1465`);
+    console.log(`     ${seed}: ${quick ? `${yearOf(s.day)}, ` : ''}goal ${st.met ? `met${st.metDay !== null ? ` in ${yearOf(st.metDay)}` : ''}` : 'not met'}, place ${r.place}, worth ${netWorth(s, 'player').toLocaleString('en-GB')}, ${s.variety?.fired ?? 0} varied events, ${Date.now() - t0} ms`);
+  }
+  // Bankruptcy still ends free play, and the goal is not met.
+  let b = freshMode('free', 'free-broke', 'factor', { kind: 'target', worth: 250000 });
+  b.houses.player.debt = 1e6;
+  for (let i = 0; i < 20 && b.status === 'active'; i++) b = processAction(b, { type: 'ADVANCE', days: 10 });
+  check(b.status === 'ended' && b.endReason === 'bankrupt' && goalStatus(b)!.failed && !finalReport(b).won, 'free play: bankruptcy ends it, goal failed');
+  // A target met by a gift: won that day, plays on, and is chronicled once.
+  let w = freshMode('free', 'free-gift', 'factor', { kind: 'target', worth: 250000 });
+  w.houses.player.cash = 300000;
+  w = processAction(w, { type: 'ADVANCE', days: 4 });
+  check(w.chapter.won && w.status === 'active' && w.chapter.wonDay === 3, `free play: a target is met on the day (${w.chapter.wonDay})`);
+  w = processAction(w, { type: 'ADVANCE', days: 30 });
+  check(w.chronicle.filter(c => /goal is met/.test(c.text)).length === 1 && w.chapter.wonDay === 3, 'and only once');
+});
+
+section('modes: replay, save round trip and migration', () => {
+  const replay = (mode: GameMode, goal: FreeGoal | null, stopAt: number, roundTripAt: number | null) => {
+    let s = freshMode(mode, `replay-${mode}`, 'factor', goal);
+    const bot = forMode(mode, botTurn);
+    const log = { tried: 0, accepted: 0 };
+    while (s.status === 'active' && s.day < stopAt) {
+      s = bot(s, log);
+      if (s.chapter.pendingCard !== null) s = processAction(s, { type: 'READ_CHAPTER' });
+      s = processAction(s, { type: 'ADVANCE', days: 10 });
+      if (roundTripAt !== null && s.day === roundTripAt) s = migrateState(JSON.parse(JSON.stringify(s))) as GameState;
+    }
+    return JSON.stringify(s);
+  };
+  const days = quick ? 365 * 4 : 365 * 9;
+  for (const [mode, goal] of [['story', null], ['free', { kind: 'target', worth: 250000 }]] as [GameMode, FreeGoal | null][]) {
+    const a = replay(mode, goal, days, null);
+    check(a === replay(mode, goal, days, null), `${mode}: two runs of the same seed are byte-identical`);
+    check(a === replay(mode, goal, days, 730), `${mode}: a game saved and reloaded mid-way carries on identically`);
+    let x = freshMode(mode, 'steps', 'factor', goal);
+    let y = freshMode(mode, 'steps', 'factor', goal);
+    for (let i = 0; i < 200; i++) x = processAction(x, { type: 'ADVANCE', days: 1 });
+    for (let i = 0; i < 20; i++) y = processAction(y, { type: 'ADVANCE', days: 10 });
+    check(JSON.stringify(x) === JSON.stringify(y), `${mode}: ADVANCE 1 x200 equals ADVANCE 10 x20`);
+    check(JSON.stringify(freshMode(mode, 'clean', 'factor', goal)) === JSON.stringify(freshMode(mode, 'clean', 'factor', goal)), `${mode}: newGame is pure`);
+    const s0 = freshMode(mode, 'mut', 'factor', goal);
+    const copy = JSON.stringify(s0);
+    processAction(s0, { type: 'ADVANCE', days: 30 });
+    processAction(s0, { type: 'BORROW', amount: 500 });
+    check(JSON.stringify(s0) === copy, `${mode}: processAction never mutates its input`);
+    const kb = Math.round(JSON.stringify(s0).length / 1024);
+    check(kb < 60, `${mode}: a fresh save is ${kb} KB`);
+  }
+  // A save from before modes is classic, and plays on exactly as the original.
+  let s = fresh('pre-mode');
+  const log = { tried: 0, accepted: 0 };
+  while (s.day < 365 * 2) {
+    s = botTurn(s, log);
+    s = processAction(s, { type: 'ADVANCE', days: 10 });
+  }
+  const old = JSON.parse(JSON.stringify(s));
+  delete old.options.mode;
+  delete old.options.goal;
+  check(!isCurrentShape(old), 'a pre-mode save is not the current shape');
+  const m = migrateState(old) as GameState;
+  check(isCurrentShape(m) && m.options.mode === 'classic' && m.options.goal === null && m.story === undefined, 'a pre-mode save migrates to classic');
+  check(JSON.stringify(m) === JSON.stringify(s), 'and is the classic game it was, field for field');
+  check(old.options.mode === undefined, 'migration does not touch the save it was given');
+  let a = s;
+  let b = m;
+  for (let i = 0; i < 40; i++) {
+    a = processAction(botTurn(a, log), { type: 'ADVANCE', days: 10 });
+    b = processAction(botTurn(b, log), { type: 'ADVANCE', days: 10 });
+  }
+  check(JSON.stringify(a) === JSON.stringify(b), 'a migrated pre-mode save plays on identically');
+  // A story save that lost its open systems gets them back from its chapter; bad modes become classic.
+  const st = freshMode('story', 'lost');
+  beginChapter(st, 3);
+  const lost = JSON.parse(JSON.stringify(st));
+  delete lost.story;
+  const back = migrateState(lost) as GameState;
+  check(back.story && back.story.open.join() === systemsDueAt(3).join(), 'a story save without its open systems is rebuilt');
+  const bogus = JSON.parse(JSON.stringify(fresh('bogus')));
+  bogus.options.mode = 'arcade';
+  bogus.options.goal = { kind: 'richest' };
+  const fixed = migrateState(bogus) as GameState;
+  check(fixed.options.mode === 'classic' && fixed.options.goal === null && isCurrentShape(fixed), 'an unknown mode becomes classic');
+  const freeNoGoal = JSON.parse(JSON.stringify(freshMode('free', 'ng')));
+  freeNoGoal.options.goal = null;
+  check((migrateState(freeNoGoal) as GameState).options.goal?.kind === 'richest', 'a free save without a goal gets the preset one');
+  const classicWithStory = JSON.parse(JSON.stringify(fresh('cws')));
+  classicWithStory.story = { open: ['trade'] };
+  check((migrateState(classicWithStory) as GameState).story === undefined, 'only story keeps story state');
 });
 
 console.log(`\n${assertions.toLocaleString('en-GB')} assertions, ${failures} failed`);

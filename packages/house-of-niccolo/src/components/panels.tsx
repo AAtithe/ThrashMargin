@@ -6,7 +6,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { houseSummary } from '../sim/ai';
 import { buildCost, canRecruit, purse, unitCost } from '../sim/actions';
-import { objectives } from '../sim/chapters';
+import { objectives, type Objective as ObjectiveData } from '../sim/chapters';
+import {
+  SYSTEM, chapterText, goalStatus, lockedText, modeOf, systemFor, systemOpen, systemsOpenedAt, unlockChapter,
+} from '../sim/modes';
 import {
   BUILDING, BUILDING_KINDS, CHAPTERS, CITY, GOOD, GOOD_IDS, HOUSE_COLOUR, HOUSES, POWER_NAMES, REGION_NAMES, TROOP,
   TROOP_KINDS, UNIT, UNIT_KINDS_FOR_SALE, WORKSHOP, shortDate, yearOf,
@@ -16,7 +19,7 @@ import { activeWars } from '../sim/history';
 import { temperaments } from '../sim/variety';
 import { cityOpen, findPath } from '../sim/map';
 import { midPrice, priceAt, spread } from '../sim/market';
-import type { AgentMission, GameAction, GameState, GoodId, HouseId, RouteStop, TradeRoute, Unit } from '../sim/types';
+import type { AgentMission, CityId, GameAction, GameState, GoodId, HouseId, RouteStop, SystemId, TradeRoute, Unit } from '../sim/types';
 import {
   building, cargoTotal, creditLimit, netWorth, strength, troopCount, upkeep, warehouse, warehouseCap,
 } from '../sim/world';
@@ -32,6 +35,19 @@ export interface PanelProps {
 }
 
 const kindLabel = (u: Unit) => UNIT[u.kind].name;
+
+/**
+ * Story: how a control for an order is shown while its system is shut. An order whose system is
+ * open (or needs none) is 'open'; one that opens with the next chapter is shown 'locked', disabled
+ * with the engine's reason as visible text (what comes next is worth seeing); one further off is
+ * 'hidden', so the first chapters stay simple. Outside Story everything is open.
+ */
+export function lockState(s: GameState, a: GameAction): 'open' | 'locked' | 'hidden' {
+  const id = systemFor(s, a);
+  if (!id || systemOpen(s, id)) return 'open';
+  return unlockChapter(id) === s.chapter.index + 1 ? 'locked' : 'hidden';
+}
+const shut = (s: GameState, id: SystemId) => !systemOpen(s, id);
 
 export function whereIs(u: Unit): string {
   if (u.at) return `in ${CITY[u.at].name}`;
@@ -180,9 +196,10 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
             const b = building(s, 'player', cityId, kind);
             const cost = buildCost(s, cityId, kind);
             const a: GameAction = { type: 'BUILD', city: cityId, kind };
-            const name = kind === 'workshop' && c.workshop ? WORKSHOP[c.workshop].name : BUILDING[kind].name;
+            if (lockState(s, a) === 'hidden') return null;
+            const name = kind === 'workshop' && c.workshop ? workshopName(cityId) : BUILDING[kind].name;
             return (
-              <div key={kind} className="hn-card hn-building">
+              <div key={kind} id={`hn-building-${kind}`} className="hn-card hn-building">
                 <div style={{ minWidth: 0 }}>
                   <div className="hn-building-name">
                     <Icon name={kind} size={22} />
@@ -191,10 +208,10 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
                       {b && b.disabledUntil > s.day && <span style={{ color: UI.bad, fontWeight: 'normal' }}> (idle until {shortDate(b.disabledUntil)})</span>}
                     </span>
                   </div>
-                  <div className="hn-building-blurb">{kind === 'workshop' && c.workshop ? workshopLine(c.workshop) : BUILDING[kind].blurb}</div>
+                  <div className="hn-building-blurb">{kind === 'workshop' && c.workshop ? workshopText(cityId) : BUILDING[kind].blurb}</div>
                 </div>
                 {cost !== null && (
-                  <Btn disabledReason={why(a) ?? undefined} disabled={!!why(a)} onClick={() => act(a)}>
+                  <Btn id={`hn-build-${kind}`} disabledReason={why(a) ?? undefined} disabled={!!why(a)} onClick={() => act(a)}>
                     {b ? 'Enlarge' : 'Build'} {d(cost)}
                   </Btn>
                 )}
@@ -210,8 +227,10 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
             {UNIT_KINDS_FOR_SALE.map(kind => {
               const a: GameAction = { type: 'BUY_UNIT', city: cityId, kind };
               if (UNIT[kind].medium === 'sea' && !c.port) return null;
+              // Story: no agent is offered until agents open.
+              if (lockState(s, a) !== 'open') return null;
               return (
-                <Btn key={kind} disabled={!!why(a)} disabledReason={why(a) ?? undefined} onClick={() => act(a)} title={UNIT[kind].blurb}>
+                <Btn key={kind} id={`hn-buy-unit-${kind}`} disabled={!!why(a)} disabledReason={why(a) ?? undefined} onClick={() => act(a)} title={UNIT[kind].blurb}>
                   <Icon name={kind} size={18} />{UNIT[kind].name} {d(unitCost(s, cityId, kind))}
                 </Btn>
               );
@@ -222,7 +241,7 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
 
       {open && <Recruit s={s} act={act} why={why} cityId={cityId} />}
 
-      {offers.length > 0 && (
+      {offers.length > 0 && !shut(s, 'arms') && (
         <Section title="Condotte offered here" icon="condotte">
           {offers.map(k => <p key={k.id} style={{ fontSize: '0.86rem', margin: '0.2rem 0' }}>{k.title}: {d(k.pay)} a day, needs strength {k.minStrength}.</p>)}
           <p style={SOFT}>Take them from a company's panel or the Condotte tab.</p>
@@ -249,6 +268,26 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
   );
 }
 
+/**
+ * A city's workshop as the panels name it. Florence's makes the same cloth as the Flemish dyeworks,
+ * but it is the cloth workshop Story's second chapter asks for and the teaching card names, so it is
+ * called that, with a line of its own.
+ */
+const WORKSHOP_HERE: Partial<Record<CityId, { name: string; lead: string }>> = {
+  florence: { name: 'Cloth workshop', lead: 'Florence\'s wool guild finishes the finest cloth in Italy.' },
+};
+
+export function workshopName(city: CityId): string {
+  const wk = CITY[city].workshop;
+  return WORKSHOP_HERE[city]?.name ?? (wk ? WORKSHOP[wk].name : BUILDING.workshop.name);
+}
+
+function workshopText(city: CityId): string {
+  const wk = CITY[city].workshop!;
+  const lead = WORKSHOP_HERE[city]?.lead;
+  return lead ? `${lead} ${workshopLine(wk)}` : workshopLine(wk);
+}
+
 function workshopLine(kind: keyof typeof WORKSHOP): string {
   const w = WORKSHOP[kind];
   const ins = Object.entries(w.inputs).map(([g, n]) => `${n} ${GOOD[g as GoodId].name.toLowerCase()}`).join(', ');
@@ -259,7 +298,8 @@ function workshopLine(kind: keyof typeof WORKSHOP): string {
 function Recruit({ s, act, why, cityId, unitId }: PanelProps & { cityId: string; unitId?: string }) {
   const [n, setN] = useState(10);
   const avail = TROOP_KINDS.filter(t => canRecruit(s, cityId, t));
-  if (!avail.length) return null;
+  // Story: hiring is not offered until companies open.
+  if (!avail.length || shut(s, 'arms')) return null;
   return (
     <Section title={unitId ? 'Hire into this company' : 'Hire a company'} icon="company">
       <div className="hn-row" style={{ marginBottom: '0.35rem' }}>
@@ -414,6 +454,7 @@ function CompanyBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
       </Section>
       {u.at && <Recruit s={s} act={act} why={why} cityId={u.at} unitId={u.id} />}
       {u.task.kind !== 'contract' && (
+        <div id="hn-company-offers">
         <Section title="Condotte you could take" icon="condotte">
           {offers.length === 0 && <Empty>No prince is hiring in any city open to you.</Empty>}
           {offers.slice(0, 12).map(c => {
@@ -433,6 +474,7 @@ function CompanyBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
             );
           })}
         </Section>
+        </div>
       )}
     </>
   );
@@ -633,20 +675,23 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
   const borrow: GameAction = { type: 'BORROW', amount };
   const repay: GameAction = { type: 'REPAY', amount: Math.min(amount, h.debt) || amount };
   const banks = blds.filter(b => b.kind === 'bank');
+  // Story: the Medici line is not offered until credit opens; a debt run up by upkeep can still be repaid.
+  const creditShut = shut(s, 'credit');
   return (
     <div>
       <Title icon="crest">{h.name}</Title>
       <div className="hn-card" style={{ marginBottom: '0.9rem' }}>
         <Stat label="Cash" icon="ducats" value={d(h.cash)} />
         <Stat label="Owed to the Medici" icon="debt" value={d(h.debt)} tone={h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined} />
-        <Stat label="Credit line" icon="bank" value={d(limit)} />
-        <Stat label="Can spend" icon="gold" value={d(purse(s))} />
+        {!creditShut && <Stat label="Credit line" icon="bank" value={d(limit)} />}
+        {!creditShut && <Stat label="Can spend" icon="gold" value={d(purse(s))} />}
         <Stat label="Net worth" icon="worth" value={d(netWorth(s, 'player'))} />
         <Stat label="Standing" icon="standing" value={`${Math.round(h.standing)} of 100`} />
         <div style={{ marginTop: '0.3rem' }}><Bar have={h.standing} need={100} /></div>
       </div>
       {h.overLimitDays > 0 && <p style={{ ...SOFT, color: UI.bad }}>Over your credit limit for {h.overLimitDays} days. At 91 the Medici call it in and the house is bankrupt.</p>}
 
+      {(!creditShut || h.debt > 0) && (
       <div id="hn-credit">
       <Section title="The Medici line" icon="bank">
         <div className="hn-row hn-btnrow">
@@ -654,9 +699,14 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
           <Btn disabled={!!why(borrow)} disabledReason={why(borrow) ?? undefined} onClick={() => act(borrow)}>Borrow</Btn>
           <Btn disabled={!!why(repay)} disabledReason={why(repay) ?? undefined} onClick={() => act(repay)}>Repay</Btn>
         </div>
-        <p style={SOFT}>Ten in the hundred a year on what you owe. Cash above 2,000 pays the line down by itself.</p>
+        <p style={SOFT}>
+          {creditShut
+            ? 'Upkeep beyond your cash is owed to the Medici at ten in the hundred a year; repay it when you can. Cash above 2,000 pays it down by itself.'
+            : 'Ten in the hundred a year on what you owe. Cash above 2,000 pays the line down by itself.'}
+        </p>
       </Section>
       </div>
+      )}
 
       {banks.length > 0 && (
         <Section title="Lend to princes" icon="standing">
@@ -714,7 +764,7 @@ export function HousePanel({ s, act, why, onSelectUnit, onSelectCity }: PanelPro
           <button key={`${b.city}-${b.kind}`} type="button" className="kit-btn kit-btn--small nr-btn hn-listbtn" onClick={() => onSelectCity(b.city)}>
             <span className="hn-listbtn-main"><Icon name={b.kind} size={20} />{CITY[b.city].name}</span>
             <span className="hn-listbtn-side" style={{ color: b.disabledUntil > s.day ? UI.bad : undefined }}>
-              {b.kind === 'workshop' && CITY[b.city].workshop ? WORKSHOP[CITY[b.city].workshop!].name : BUILDING[b.kind].name} {b.level}
+              {b.kind === 'workshop' && CITY[b.city].workshop ? workshopName(b.city) : BUILDING[b.kind].name} {b.level}
             </span>
           </button>
         ))}
@@ -777,8 +827,13 @@ export function ContractsPanel({ s, onSelectUnit, onSelectCity }: { s: GameState
 // Chapter
 
 export function ChapterPanel({ s }: { s: GameState }) {
-  const ch = CHAPTERS[Math.min(s.chapter.index, CHAPTERS.length - 1)];
+  if (modeOf(s) === 'free') return <GoalPanel s={s} />;
+  const ch = chapterText(s, s.chapter.index);
   const objs = objectives(s);
+  const story = modeOf(s) === 'story';
+  // Story: what the next chapter opens to the house, named before it comes.
+  const next = story && !s.chapter.won ? systemsOpenedAt(s.chapter.index + 1) : [];
+  const openNow = story ? (s.story?.open ?? []) : [];
   return (
     <div>
       <p className="hn-kicker">Chapter {ch.index + 1} of {CHAPTERS.length}</p>
@@ -789,27 +844,108 @@ export function ChapterPanel({ s }: { s: GameState }) {
         <>
           <p style={SOFT}>{ch.intro}</p>
           <div id="hn-objectives">
-          {objs.map(o => (
-            <div key={o.text} className="hn-goal">
-              <div className="hn-goal-line">
-                <span style={{ color: o.have >= o.need ? UI.good : UI.text, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: o.have >= o.need ? 700 : undefined }}>
-                  <Icon name={o.have >= o.need ? 'check' : 'open'} size={16} />{o.text}
-                </span>
-                <span style={{ color: UI.textSoft, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`}</span>
-              </div>
-              <Bar have={o.have} need={o.need} />
-            </div>
-          ))}
+          {objs.map((o, i) => <Objective key={o.text} o={o} hint={story ? STORY_HINTS[ch.index]?.[i] : undefined} />)}
           </div>
           <p style={{ ...SOFT, display: 'flex', gap: '0.4rem', alignItems: 'flex-start' }}><Icon name="ducats" size={18} /><span>Reward: {ch.reward.cash ? `${d(ch.reward.cash)}, ` : ''}{ch.reward.standing} standing{CHAPTERS[ch.index + 1]?.opens.length ? `, and the map opens: ${CHAPTERS[ch.index + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}` : ''}.</span></p>
         </>
       )}
+      {next.length > 0 && (
+        <div className="hn-card hn-next-system" id="hn-next-system">
+          {next.map(id => (
+            <div key={id}>
+              <p className="hn-next-system-head"><Icon name="open" size={16} /><span>Opens next chapter: {SYSTEM[id].name}</span></p>
+              <p style={{ ...SOFT, margin: '0.1rem 0 0.3rem' }}>{SYSTEM[id].blurb}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {story && openNow.length > 0 && (
+        <p style={SOFT}>Open to your house: {openNow.map(id => SYSTEM[id].name.charAt(0).toLowerCase() + SYSTEM[id].name.slice(1)).join('; ')}.</p>
+      )}
       <Section title="The story so far" icon="chronicle">
         {CHAPTERS.slice(0, s.chapter.index).map(c => (
-          <p key={c.index} style={{ fontSize: '0.84rem', margin: '0.3rem 0' }}><span style={{ color: UI.brass, fontWeight: 700 }}>{c.title}.</span> {c.outro}</p>
+          <p key={c.index} style={{ fontSize: '0.84rem', margin: '0.3rem 0' }}><span style={{ color: UI.brass, fontWeight: 700 }}>{c.title}.</span> {chapterText(s, c.index).outro}</p>
         ))}
         {s.chapter.index === 0 && <Empty>It begins in Bruges.</Empty>}
       </Section>
+    </div>
+  );
+}
+
+/**
+ * Story: a line of advice under an objective a new player can stall on, by chapter and objective
+ * (the first chapter's dyeworks stops when its stock runs out, and nothing at the start says it eats).
+ */
+const STORY_HINTS: Partial<Record<number, Partial<Record<number, string>>>> = {
+  0: { 0: 'It stops when its wool, alum and madder run out: buy them into the Bruges warehouse, and sell its cloth.' },
+};
+
+/** Done, for a tick: the figures met, and settled (free play's richest house is only a lead until 1484). */
+export const objectiveDone = (o: ObjectiveData) => o.have >= o.need && !o.provisional;
+
+/** One objective: its line, a tick when met, its figures, and the bar. */
+function Objective({ o, hint }: { o: ObjectiveData; hint?: string }) {
+  const done = objectiveDone(o);
+  return (
+    <div className="hn-goal" data-objective={done ? 'done' : o.provisional ?? 'open'}>
+      <div className="hn-goal-line">
+        <span style={{ color: done ? UI.good : UI.text, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: done ? 700 : undefined }}>
+          <Icon name={done ? 'check' : 'open'} size={16} />{o.text}
+        </span>
+        <span style={{ color: UI.textSoft, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.provisional ?? (o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`)}</span>
+      </div>
+      <Bar have={o.provisional ? Math.min(o.have, o.need * 0.9) : o.have} need={o.need} />
+      {hint && !done && <p className="hn-goal-hint">{hint}</p>}
+    </div>
+  );
+}
+
+const PLACE_WORD = ['first', 'second', 'third', 'fourth', 'fifth'];
+
+/** Free play's page in place of the chapter's: the goal, how the house stands against it, and the five houses. */
+function GoalPanel({ s }: { s: GameState }) {
+  const g = goalStatus(s);
+  const objs = objectives(s);
+  const ranking = (['player', ...HOUSES.map(h => h.id)] as HouseId[])
+    .map(id => ({ id, name: s.houses[id].name, worth: netWorth(s, id) }))
+    .sort((a, b) => b.worth - a.worth);
+  return (
+    <div>
+      <p className="hn-kicker">Free play</p>
+      <Title icon="worth">Your goal</Title>
+      {g && <p style={SOFT}>{g.text}</p>}
+      {g?.met ? (
+        <p style={{ ...SOFT, color: UI.good, fontWeight: 700 }}>
+          The goal is met{g.metDay !== null ? ` (${shortDate(g.metDay)})` : ''}. Play on to 1484 and see how high the house can climb.
+        </p>
+      ) : g?.failed ? (
+        <p style={{ ...SOFT, color: UI.bad, fontWeight: 700 }}>The game is over and the goal was not met.</p>
+      ) : null}
+      <div id="hn-objectives">
+        {objs.map(o => <Objective key={o.text} o={o} />)}
+      </div>
+      {g && (
+        <div className="hn-card" style={{ margin: '0.5rem 0 0.9rem' }}>
+          <Stat label="Your net worth" icon="worth" value={d(g.worth)} />
+          <Stat label={g.goal.kind === 'target' ? 'The goal' : 'The richest rival'} icon="chapter" value={d(g.target)} />
+          <Stat label="Your place" icon="standing" value={`${PLACE_WORD[g.place - 1]} of five`} tone={g.place === 1 ? 'good' : undefined} />
+        </div>
+      )}
+      <Section title="The five houses" icon="rivals">
+        <table className="hn-table">
+          <caption className="kit-sr-only">Net worth today, richest first</caption>
+          <tbody>
+            {ranking.map((r, i) => (
+              <tr key={r.id} style={r.id === 'player' ? { fontWeight: 700 } : undefined}>
+                <td style={{ width: '2rem', color: UI.textSoft }}>{i + 1}.</td>
+                <td><span className="hn-swatch" style={{ background: HOUSE_COLOUR[r.id], display: 'inline-block', marginRight: '0.4rem' }} aria-hidden />{r.name}{r.id === 'player' ? ' (you)' : ''}</td>
+                <td className="num">{d(r.worth)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      <p style={SOFT}>Every part of the house and every region of the map is open. The game runs to 1 January 1484, or until the Medici call in a debt.</p>
     </div>
   );
 }
@@ -821,6 +957,11 @@ export function RivalsPanel({ s }: { s: GameState }) {
   const me = netWorth(s, 'player');
   // Varied fortunes only: each rival's temperament (sim/variety.ts). A faithful game has none.
   const tempers: Partial<Record<HouseId, { name: string; blurb: string }>> = Object.fromEntries(temperaments(s).map(t => [t.id, t]));
+  // Story: the hostile houses scheme only once agents open, and the Medici lend once credit does.
+  const schemes = systemOpen(s, 'agents');
+  const blurb = (id: HouseId, text: string) => (id === 'medici' && !systemOpen(s, 'credit')
+    ? `Tommaso Portinari keeps the Bruges branch, and the Medici lend to everyone. ${lockedText('credit')}`
+    : text);
   return (
     <div>
       <Title icon="rivals">The other houses</Title>
@@ -834,7 +975,7 @@ export function RivalsPanel({ s }: { s: GameState }) {
         return (
           <Section key={def.id} title={h.name}>
             <div className="hn-rival" style={{ borderLeftColor: HOUSE_COLOUR[def.id] }}>
-              <p style={{ ...SOFT, marginTop: 0 }}>{def.blurb}</p>
+              <p style={{ ...SOFT, marginTop: 0 }}>{blurb(def.id, def.blurb)}</p>
               <Stat label="Net worth" icon="worth" value={d(worth)} tone={worth > me ? 'warn' : undefined} />
               <Stat label="Towards you" icon="rivals" value={def.temper === 'hostile' ? 'Hostile' : def.temper === 'rival' ? 'Rival' : 'Friendly'} tone={def.temper === 'hostile' ? 'bad' : undefined} />
               {tempers[def.id] && (
@@ -852,7 +993,15 @@ export function RivalsPanel({ s }: { s: GameState }) {
           </Section>
         );
       })}
-      <p style={SOFT}>Hostile houses scheme against you: raids on your trains, sabotage, slander at court, dumping goods where you sell. An agent on guard at a court, or watching them, foils it.</p>
+      {schemes ? (
+        <p style={SOFT}>Hostile houses scheme against you: raids on your trains, sabotage, slander at court, dumping goods where you sell. An agent on guard at a court, or watching them, foils it.</p>
+      ) : (
+        <p style={SOFT} id="hn-rivals-quiet">
+          St Pol and Doria are watching your house, but will not move against it until agents open
+          (chapter {unlockChapter('agents') + 1}, {CHAPTERS[unlockChapter('agents')].title}). From then on they scheme: raids on your
+          trains, sabotage, slander at court, dumping goods where you sell, and an agent on guard or watching them foils it.
+        </p>
+      )}
     </div>
   );
 }

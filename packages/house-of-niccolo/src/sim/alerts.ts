@@ -5,9 +5,10 @@
  * dismissed. Pass the previous list as `prev` and the cash alarm keeps its level until the purse has
  * moved a few days past the threshold, rather than flipping between warn and urgent day to day.
  */
-import { GOOD, HOUSES, POWER_NAMES, UNIT, formatDate } from './content';
+import { CITY, GOOD, HOUSES, POWER_NAMES, UNIT, WORKSHOP, formatDate } from './content';
 import { activeWars, atWar } from './history';
 import { edgesFrom, findPath, routeKey } from './map';
+import { systemOpen } from './modes';
 import type { CityId, GameState, HouseId } from './types';
 import { closedRoads, saleBanned } from './variety';
 import { cargoTotal, cityName, creditLimit, strength, upkeep, warehouseCap } from './world';
@@ -17,7 +18,7 @@ export type AlertLevel = 'urgent' | 'warn' | 'info';
 export type AlertKind =
   | 'credit-over' | 'credit-near' | 'cash-low' | 'loan-due'
   | 'contract-late' | 'contract-due' | 'contract-weak'
-  | 'idle-unit' | 'idle-company' | 'plague-unit' | 'warehouse-full' | 'sabotaged'
+  | 'idle-unit' | 'idle-company' | 'plague-unit' | 'warehouse-full' | 'sabotaged' | 'workshop-starved'
   | 'chapter-card' | 'scheme' | 'scheme-coming' | 'war-near' | 'road-closed' | 'guild-ban';
 
 /** What the UI might do when the alert is clicked. */
@@ -207,6 +208,29 @@ export function alerts(s: GameState, prev?: readonly Alert[]): Alert[] {
         });
       }
     }
+    // A workshop with too little of an input in its warehouse for a day's work has stopped
+    // (tick.ts, runWorkshops): name what it lacks. Sabotage, plague and a full warehouse have their own.
+    for (const b of s.buildings) {
+      if (b.owner !== 'player' || b.kind !== 'workshop' || b.disabledUntil > s.day) continue;
+      const wk = CITY[b.city].workshop;
+      if (!wk || s.cities[b.city].plagueUntil > s.day) continue;
+      const def = WORKSHOP[wk];
+      if (def.opensWith && !s.fired.includes(def.opensWith)) continue;
+      const goods = s.warehouses.find(w => w.owner === 'player' && w.city === b.city)?.goods ?? {};
+      const cap = warehouseCap(s, 'player', b.city);
+      if (cap > 0 && cargoTotal(goods) >= cap * 0.9) continue;
+      const short = (Object.entries(def.inputs) as [keyof typeof def.inputs, number][])
+        .filter(([g, n]) => (goods[g] ?? 0) < n)
+        .map(([g]) => GOOD[g].name.toLowerCase());
+      if (!short.length) continue;
+      // "wool and alum"; "wool, alum, madder and woad" (a name with its own "and" takes a comma).
+      const last = short[short.length - 1];
+      const list = short.length === 1 ? last : `${short.slice(0, -1).join(', ')}${last.includes(' and ') ? ', ' : ' and '}${last}`;
+      add({
+        id: `workshop-starved:${b.city}`, kind: 'workshop-starved', level: 'warn', city: b.city, action: 'select-city',
+        text: `Your ${def.name.toLowerCase()} at ${cityName(b.city)} has stopped: it needs ${list} in the warehouse there.`,
+      });
+    }
     for (const b of s.buildings) {
       if (b.owner !== 'player' || b.disabledUntil <= s.day) continue;
       add({
@@ -254,7 +278,8 @@ export function alerts(s: GameState, prev?: readonly Alert[]): Alert[] {
       const list = [...near].sort();
       add({
         id: `war-near:${w.id}`, kind: 'war-near', level: 'warn', city: list[0], action: 'select-city',
-        text: `${w.name} has begun near your house at ${list.map(cityName).join(', ')}. Roads there are dangerous; both sides are hiring.`,
+        // Story, before companies open: nothing to hire out, so no word of hiring.
+        text: `${w.name} has begun near your house at ${list.map(cityName).join(', ')}. Roads there are dangerous${systemOpen(s, 'arms') ? '; both sides are hiring' : ''}.`,
       });
     }
 

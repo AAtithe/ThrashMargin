@@ -6,9 +6,10 @@ import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
 import { newGame } from '../../src/sim/state';
+import { MODES, cleanGoal } from '../../src/sim/modes';
 
 import { yearOf } from '../../src/sim/content';
-import type { Difficulty } from '../../src/sim/types';
+import type { Difficulty, GameMode } from '../../src/sim/types';
 
 /**
  * The same `games` table every other game in the portal uses, discriminated by the `game` column.
@@ -43,11 +44,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const difficulty = DIFFICULTIES.includes(req.body?.difficulty) ? (req.body.difficulty as Difficulty) : 'factor';
       // Varied fortunes (sim/variety.ts): off unless asked for, so the faithful game stays the default.
       const variety = req.body?.variety === true;
+      // The way to play (sim/modes.ts). A client that names none gets classic, the game it knows.
+      const mode: GameMode = MODES.includes(req.body?.mode) ? (req.body.mode as GameMode) : 'classic';
+      const goal = cleanGoal(mode, req.body?.goal);
       const newId = uuid();
-      const state = newGame(newId, name, { seed, createdAt: Date.now(), difficulty, variety });
+      const state = newGame(newId, name, { seed, createdAt: Date.now(), difficulty, variety, mode, goal });
       try {
         const created = await createGame(db, {
-          id: newId, ownerId: user.userId, game: GAME_KIND, status: 'active', turn: yearOf(state.day), state, config: { difficulty, variety },
+          id: newId, ownerId: user.userId, game: GAME_KIND, status: 'active', turn: yearOf(state.day), state, config: { difficulty, variety, mode, goal },
         });
         if (!created) return sendGameLimit(res);
         return res.status(201).json({ gameId: newId, state, version: 0 });
@@ -61,6 +65,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       try {
         const { rows } = await db.query(
           `SELECT id, status, turn, state->>'name' AS name,
+                  state->'options'->>'mode' AS mode, state->'options'->'goal' AS goal,
                   EXTRACT(EPOCH FROM updated_at) * 1000 AS saved_at
            FROM games WHERE owner_id = $1 AND game = $2 ORDER BY updated_at DESC LIMIT 50`,
           [user.userId, GAME_KIND],
@@ -71,6 +76,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           turn: Number(r.turn) || 1460,
           status: r.status,
           savedAt: Math.round(parseFloat(r.saved_at)),
+          // The way to play, read from the save itself; a save from before modes is classic.
+          mode: MODES.includes(r.mode) ? (r.mode as GameMode) : 'classic',
+          goal: r.mode === 'free' ? cleanGoal('free', r.goal) : null,
         }));
         return res.json({ saves });
       } catch (err) {

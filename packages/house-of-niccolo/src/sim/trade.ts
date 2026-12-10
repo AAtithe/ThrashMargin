@@ -7,6 +7,7 @@ import { buyCost, cityTrading, sellProceeds, spread } from './market';
 import type { Cargo, CityId, GameState, GoodId, HouseId } from './types';
 import { recordTrade } from './ledger';
 import { saleBanned } from './variety';
+import { systemOpen } from './modes';
 import { addCargo, creditLimit, spend, earn } from './world';
 
 /** Buy up to `qty`, limited by stock, room and (for AI houses) cash. Returns what was bought. */
@@ -22,7 +23,8 @@ export function buyInto(
   if (n <= 0) return 0;
   const h = s.houses[owner];
   // The player may run into credit (spend draws on it); AI houses may not spend what they lack.
-  const purse = owner === 'player' ? h.cash + Math.max(0, creditRoom(s)) : h.cash;
+  // In Story the line is not open until the second chapter: until then the player spends cash only.
+  const purse = owner === 'player' ? h.cash + (systemOpen(s, 'credit') ? Math.max(0, creditRoom(s)) : 0) : h.cash;
   while (n > 0) {
     const cost = buyCost(e, n, sp);
     const unit = cost / n;

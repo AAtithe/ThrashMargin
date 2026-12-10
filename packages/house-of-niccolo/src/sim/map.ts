@@ -4,6 +4,7 @@
  * reaches Timbuktu or a company reaches Cyprus.
  */
 import { CHAPTERS, CITY, ROUTES, UNIT, type RouteDef } from './content';
+import { presetOf } from './modes';
 import type { CityId, GameState, HouseId, UnitKind } from './types';
 
 export const PASSAGE_SLOW = 1.5;
@@ -29,9 +30,13 @@ export function routeKey(a: CityId, b: CityId): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-/** Regions open to a house: AI houses have the run of the map; the player's opens by chapter. */
+/**
+ * Regions open to a house: AI houses have the run of the map; the player's opens by chapter, except
+ * in free play, where it is all open from the start (null, as for the rivals).
+ */
 export function openRegions(state: GameState, owner: HouseId): Set<string> | null {
   if (owner !== 'player') return null;
+  if (!presetOf(state).mapByChapter) return null;
   const open = new Set<string>();
   for (let i = 0; i <= Math.min(state.chapter.index, CHAPTERS.length - 1); i++) {
     for (const r of CHAPTERS[i].opens) open.add(r);

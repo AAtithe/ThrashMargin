@@ -72,6 +72,24 @@
   --map-mule: #8a6a4a;
   --map-mule-shade: #6b5036;
   --map-wake: rgba(235, 248, 250, 0.75);
+  --map-water-shadow: rgba(8, 38, 66, 0.3);
+  --map-unit-shade: rgba(30, 16, 4, 0.26);
+  --map-unit-hi: rgba(255, 250, 232, 0.55);
+  --map-hull-shade: #5a3b20;
+  --map-plank: #9b6d41;
+  --map-castle: #a77a4c;
+  --map-castle-shade: #7f5732;
+  --map-wood: #6b4a2a;
+  --map-oar: #8a6640;
+  --map-horse: #ddd3c1;
+  --map-horse-shade: #b4a690;
+  --map-mane: #6b5a48;
+  --map-cloak: #4a3b2e;
+  --map-steel: #c9ced3;
+  --map-hose: #4c3b2a;
+  --map-tunic: #9a7b52;
+  --map-hat: #5c4128;
+  --map-bale: #efe3c4;
 
   /* The five houses. */
   --map-house-player: #1d5fae;
@@ -142,6 +160,24 @@
   --map-mule: #8b7158;
   --map-mule-shade: #6a5440;
   --map-wake: rgba(150, 200, 215, 0.55);
+  --map-water-shadow: rgba(0, 6, 12, 0.45);
+  --map-unit-shade: rgba(0, 0, 0, 0.3);
+  --map-unit-hi: rgba(255, 238, 205, 0.32);
+  --map-hull-shade: #33231a;
+  --map-plank: #6e5034;
+  --map-castle: #6c5032;
+  --map-castle-shade: #4e3923;
+  --map-wood: #3f2c1b;
+  --map-oar: #6a5034;
+  --map-horse: #a59c8c;
+  --map-horse-shade: #7d7568;
+  --map-mane: #3d342b;
+  --map-cloak: #2f2924;
+  --map-steel: #959ba1;
+  --map-hose: #2c241c;
+  --map-tunic: #6a5539;
+  --map-hat: #3a2a1b;
+  --map-bale: #b9ae96;
 
   --map-house-player: #6fb0ff;
   --map-house-stpol: #f07a70;
@@ -187,37 +223,30 @@
 .map-lane.is-hot {
   stroke: var(--map-danger);
 }
-.map-danger-badge {
-  fill: var(--map-danger-badge);
-  stroke: var(--map-danger);
-  stroke-width: 1.4px;
-}
-.map-danger-badge.is-soft {
-  stroke: var(--map-ink);
-  opacity: 0.85;
-}
-.map-danger-mark {
-  fill: none;
-  stroke: var(--map-danger);
-  stroke-width: 1.5px;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.map-danger-mark.is-soft {
-  stroke: var(--map-ink);
-}
-.map-danger-skull {
-  fill: var(--map-danger);
-}
-.map-danger-skull.is-soft {
-  fill: var(--map-ink);
-}
+/* Danger marks: a red seal for brigands or corsairs about now, a brown one for a road that is merely
+   risky; crossed swords on roads, a skull and bones on sea lanes, in the badge's cream. */
+.map-danger-shadow { fill: var(--map-ribbon-shadow); }
+.map-danger-disc { fill: var(--map-danger); stroke: var(--map-ink); stroke-width: 0.8px; }
+.map-danger-disc.is-soft { fill: var(--map-road-edge); }
+.map-danger-ring { fill: none; stroke: var(--map-danger-badge); stroke-width: 0.7px; opacity: 0.6; }
+.map-danger-blade { fill: none; stroke: var(--map-danger-badge); stroke-width: 1.6px; stroke-linecap: round; }
+.map-danger-guard { fill: none; stroke: var(--map-danger-badge); stroke-width: 1.4px; stroke-linecap: round; }
+.map-danger-skull { fill: var(--map-danger-badge); }
+.map-danger-bone { fill: none; stroke: var(--map-danger-badge); stroke-width: 1.3px; stroke-linecap: round; }
+.map-danger-eye { fill: var(--map-danger); }
+.map-danger-eye.is-soft { fill: var(--map-road-edge); }
 
 /* The selected unit's way ahead, and its trade route. */
 .map-path-edge {
   fill: none;
   stroke: var(--map-path-edge);
   stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-path-head {
+  fill: var(--map-path);
+  stroke: var(--map-path-edge);
+  stroke-width: 1.4px;
   stroke-linejoin: round;
 }
 .map-path {
@@ -325,17 +354,23 @@
 .map-plague-stop-a { stop-color: var(--map-plague-haze); }
 .map-plague-stop-b { stop-color: var(--map-plague-haze); stop-opacity: 0; }
 
-/* The player's banners: agency, bank, workshop. */
-.map-pole { stroke: var(--map-ink); stroke-width: 1px; stroke-linecap: round; }
+/* The player's banners: agency, bank, workshop, on wooden poles with a gold finial. The flag, its
+   shade and its device wave together. */
+.map-pole-edge { stroke: var(--map-ink); stroke-width: 1.8px; stroke-linecap: round; }
+.map-pole { stroke: var(--map-wood); stroke-width: 0.9px; stroke-linecap: round; }
+.map-finial { fill: var(--map-coin); stroke: var(--map-ink); stroke-width: 0.5px; }
 .map-flag {
-  fill: var(--map-house-player);
-  stroke: var(--map-ink);
-  stroke-width: 0.8px;
-  stroke-linejoin: round;
   transform-box: fill-box;
   transform-origin: left center;
   animation: map-wave 2.6s steps(6) infinite;
 }
+.map-flag-cloth {
+  fill: var(--map-house-player);
+  stroke: var(--map-ink);
+  stroke-width: 0.6px;
+  stroke-linejoin: round;
+}
+.map-flag-shade { fill: var(--map-unit-shade); }
 .map-flag-coin { fill: var(--map-coin); stroke: var(--map-ink); stroke-width: 0.5px; }
 .map-flag-mark { fill: none; stroke: var(--map-flag-mark); stroke-width: 1.1px; stroke-linecap: round; }
 
@@ -357,25 +392,90 @@
 .map-label.is-closed text { fill: var(--map-ribbon-closed-ink); font-style: italic; font-weight: 500; }
 .map-label.is-selected .map-ribbon { stroke: var(--map-select); stroke-width: 2px; }
 
-/* Units. */
-.u-ink { stroke: var(--map-ink); stroke-width: 0.9px; stroke-linejoin: round; stroke-linecap: round; }
-.u-thin { stroke: var(--map-ink); stroke-width: 0.6px; stroke-linecap: round; fill: none; }
+/* Units (MapView.tsx, UnitArt): the towns' thin warm ink line, flat shade and highlight. */
+.u-line { stroke: var(--map-ink); stroke-width: 0.6px; stroke-linejoin: round; stroke-linecap: round; }
+.u-shade { fill: var(--map-unit-shade); }
+.u-hi-line { fill: none; stroke: var(--map-unit-hi); stroke-width: 0.8px; stroke-linecap: round; }
+.u-water-shadow { fill: var(--map-water-shadow); }
+/* Zoomed out: the house's colour as a plain disc under the unit (no stroke: ninety of them at once). */
+.u-tag { stroke: none; }
+.u-wake { fill: none; stroke: var(--map-wake); stroke-width: 0.9px; stroke-linecap: round; stroke-dasharray: 3.5px 1.6px; }
+.u-hull { fill: var(--map-hull); }
+.u-hull-shade { fill: var(--map-hull-shade); }
+.u-plank { fill: none; stroke: var(--map-plank); stroke-width: 0.5px; stroke-linecap: round; }
+.u-castle { fill: var(--map-castle); }
+.u-castle-shade { fill: var(--map-castle-shade); }
+.u-rail { fill: none; stroke: var(--map-ink); stroke-width: 0.7px; stroke-linecap: round; }
+.u-wood { fill: var(--map-wood); }
+.u-yard { fill: none; stroke: var(--map-wood); stroke-width: 1px; stroke-linecap: round; }
+.u-mast-line { fill: none; stroke: var(--map-wood); stroke-width: 1.1px; stroke-linecap: round; }
+.u-rig { fill: none; stroke: var(--map-ink); stroke-width: 0.3px; opacity: 0.55; }
+.u-seam { fill: none; stroke: var(--map-unit-shade); stroke-width: 0.5px; }
+.u-stripe { fill: none; stroke-width: 1.2px; stroke-linecap: round; }
+.u-stern { fill: none; stroke: var(--map-hull); stroke-width: 1.3px; stroke-linecap: round; }
+.u-awning { fill: var(--map-cloth); }
+.u-oar { fill: none; stroke: var(--map-oar); stroke-width: 0.7px; stroke-linecap: round; }
+.u-blade { fill: none; stroke: var(--map-oar); stroke-width: 1.3px; stroke-linecap: round; }
 .u-mule { fill: var(--map-mule); }
 .u-mule-shade { fill: var(--map-mule-shade); }
-.u-hull { fill: var(--map-hull); }
-.u-cloth { fill: var(--map-cloth); }
-.u-wake { fill: none; stroke: var(--map-wake); stroke-width: 1px; stroke-linecap: round; }
-.u-face { fill: var(--map-face); }
+.u-leg { fill: none; stroke: var(--map-hose); stroke-width: 0.95px; stroke-linecap: round; }
+.u-tail { fill: none; stroke: var(--map-mane); stroke-width: 0.9px; stroke-linecap: round; }
+.u-mane { fill: none; stroke: var(--map-mane); stroke-width: 1.1px; stroke-linecap: round; }
+.u-rope { fill: none; stroke: var(--map-bale); stroke-width: 0.6px; }
+.u-bale { fill: var(--map-bale); }
+.u-tunic { fill: var(--map-tunic); }
+.u-skin { fill: var(--map-face); }
+.u-hat { fill: var(--map-hat); }
+.u-staff { fill: none; stroke: var(--map-wood); stroke-width: 0.7px; stroke-linecap: round; }
+.u-pike { fill: none; stroke: var(--map-wood); stroke-width: 0.6px; stroke-linecap: round; }
+.u-steel { fill: var(--map-steel); }
+.u-belt { fill: none; stroke: var(--map-hose); stroke-width: 0.6px; }
+.u-pole { fill: none; stroke: var(--map-wood); stroke-width: 0.9px; stroke-linecap: round; }
+.u-finial { fill: var(--map-coin); }
+.u-flag-shade { fill: none; stroke: var(--map-unit-shade); stroke-width: 1.6px; }
+.u-mark { fill: none; stroke: var(--map-flag-mark); stroke-width: 0.8px; stroke-linecap: round; }
+.u-horse { fill: var(--map-horse); }
+.u-horse-shade { fill: var(--map-horse-shade); }
+.u-cloak { fill: var(--map-cloak); }
+.u-badge { fill: var(--map-coin); }
+
+/* The selected unit stands in a gold ring with a dark edge, like a city's. */
+.u-sel-edge { fill: none; stroke: var(--map-path-edge); stroke-width: 3.6px; }
 .u-sel {
   fill: var(--map-select-glow);
   stroke: var(--map-select);
-  stroke-width: 2px;
+  stroke-width: 1.8px;
   transform-box: fill-box;
   transform-origin: center;
   animation: map-pulse 1.6s steps(4) infinite;
 }
-.u-ship { animation: map-bob 3.2s steps(8) infinite; }
-.map-unit--rival { opacity: 0.92; }
+
+/* Life on the road: ships bob and their wakes run, legs step, oars sweep, banners and pennants fly;
+   flags fly in port too, the rest only on a unit on the move (`is-moving`). Posed from the live map's
+   beat (`data-b2`, `data-b4`, `data-b16` on its group, set every 0.2s by useUnitBeat in MapView.tsx),
+   not by CSS animations: three hundred of those cost a slow machine three quarters of its frames even
+   in steps. With motion off or reduced the beat stops and the attributes go, so every part is still. */
+.map-unit:not(.is-moving) .u-wake { display: none; }
+.u-legs-a, .u-legs-b, .u-oars {
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+.u-flag {
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+[data-b16="1"] .u-bob, [data-b16="3"] .u-bob { transform: translateY(0.35px); }
+[data-b16="2"] .u-bob { transform: translateY(0.7px); }
+[data-b4="1"] .is-moving .u-wake { stroke-dashoffset: 1.3px; }
+[data-b4="2"] .is-moving .u-wake { stroke-dashoffset: 2.6px; }
+[data-b4="3"] .is-moving .u-wake { stroke-dashoffset: 3.8px; }
+[data-b2="0"] .is-moving .u-legs-a, [data-b2="1"] .is-moving .u-legs-b { transform: skewX(16deg); }
+[data-b2="1"] .is-moving .u-legs-a, [data-b2="0"] .is-moving .u-legs-b { transform: skewX(-16deg); }
+[data-b4="0"] .is-moving .u-oars { transform: skewX(-18deg); }
+[data-b4="1"] .is-moving .u-oars, [data-b4="3"] .is-moving .u-oars { transform: skewX(-2deg); }
+[data-b4="2"] .is-moving .u-oars { transform: skewX(14deg); }
+[data-b4="1"] .u-flag, [data-b4="3"] .u-flag { transform: skewY(3.5deg) scaleX(0.96); }
+[data-b4="2"] .u-flag { transform: skewY(7deg) scaleX(0.92); }
 
 /* Zoom buttons. */
 .map-zoom {
@@ -407,24 +507,21 @@
   0%, 100% { transform: skewY(0deg) scaleX(1); }
   50% { transform: skewY(7deg) scaleX(0.92); }
 }
-@keyframes map-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(0.7px); }
-}
 @keyframes map-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.55; transform: scale(1.12); }
 }
 @keyframes map-spin { to { transform: rotate(360deg); } }
 
-/* Without motion the long press's ring simply shows for its moment, unmoving. */
+
+/* Without motion the long press's ring simply shows for its moment, unmoving. (Units are stilled by
+   their beat stopping: see above.) */
 @media (prefers-reduced-motion: reduce) {
-  .map-path, .map-flag, .u-ship, .u-sel, .map-plague-ring, .map-press-cue { animation: none; }
+  .map-path, .map-flag, .u-sel, .map-plague-ring, .map-press-cue { animation: none; }
 }
 :root[data-motion="off"] .map-press-cue,
 :root[data-motion="off"] .map-path,
 :root[data-motion="off"] .map-flag,
-:root[data-motion="off"] .u-ship,
 :root[data-motion="off"] .u-sel,
 :root[data-motion="off"] .map-plague-ring {
   animation: none;

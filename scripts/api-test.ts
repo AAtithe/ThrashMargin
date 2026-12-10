@@ -442,6 +442,29 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: camp.body.gameId })).status === 400, 'fireline: a campaign is not copied');
     for (const g of [made, junk, none, copy, camp]) await play('DELETE', 'fireline', A2, g.body.gameId);
   }
+  // The House of Niccolò's way to play travels in the create request, is cleaned on the server, and
+  // the saves list reads it from each save (a save from before modes, with none, lists as classic).
+  {
+    const hn = 'house-of-niccolo';
+    const free = await play('POST', hn, A2, undefined, { name: 'free test', mode: 'free', goal: { kind: 'target', worth: 75000 } });
+    ok(free.status === 201 && free.body.state.options.mode === 'free' && free.body.state.options.goal?.worth === 75000, 'house-of-niccolo: free play and its goal reach the game');
+    const story = await play('POST', hn, A2, undefined, { name: 'story test', mode: 'story', goal: { kind: 'target', worth: 75000 } });
+    ok(story.status === 201 && story.body.state.options.mode === 'story' && story.body.state.options.goal === null, 'house-of-niccolo: story takes no goal');
+    const junk = await play('POST', hn, A2, undefined, { name: 'junk test', mode: 'godmode', goal: { kind: 'target', worth: 5 } });
+    ok(junk.status === 201 && junk.body.state.options.mode === 'classic' && junk.body.state.options.goal === null, 'house-of-niccolo: an unknown mode is classic');
+    const low = await play('POST', hn, A2, undefined, { name: 'low goal', mode: 'free', goal: { kind: 'target', worth: 5 } });
+    ok(low.status === 201 && low.body.state.options.goal?.kind === 'richest', 'house-of-niccolo: a goal out of bounds falls back to the richest house');
+    const old = await play('POST', hn, A2, undefined, { name: 'old test' });
+    const oldState = (await play('GET', hn, A2, old.body.gameId)).body.state;
+    delete oldState.options.mode; delete oldState.options.goal;
+    ok((await play('PUT', hn, A2, old.body.gameId, { state: oldState })).status === 200, 'house-of-niccolo: a save without a mode is stored');
+    const listed = (await play('GET', hn, A2)).body.saves as { id: string; mode?: string; goal?: { kind: string; worth?: number } | null }[];
+    const row = (g: { body: { gameId: string } }) => listed.find(x => x.id === g.body.gameId);
+    ok(row(free)?.mode === 'free' && row(free)?.goal?.worth === 75000, 'house-of-niccolo: the saves list carries free play and its goal');
+    ok(row(story)?.mode === 'story' && row(story)?.goal === null, 'house-of-niccolo: the saves list carries story');
+    ok(row(old)?.mode === 'classic', 'house-of-niccolo: a save from before modes lists as classic');
+    for (const g of [free, story, junk, low, old]) await play('DELETE', hn, A2, g.body.gameId);
+  }
   ok((await play('GET', 'no-such-game', A2)).status === 404, 'play: unknown game 404');
   for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
     ok((await play('GET', k, A2)).status === 404, `play: '${k}' is an unknown game, not a hang or a crash`);
