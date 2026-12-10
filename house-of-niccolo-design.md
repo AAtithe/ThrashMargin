@@ -123,6 +123,85 @@ in Famagusta or Kouklia (`stats.servedIn`, since settled contracts leave the lis
 while it is unmet the island always has a garrison on offer, so the end of the chapter's war cannot
 strand it.
 
+## 6a. Three ways to play
+
+One engine, three modes, chosen when the house is founded (`options.mode`, `src/sim/modes.ts`):
+
+| Mode | Chapters | Systems | Map | Ends |
+|---|---|---|---|---|
+| **Story** (the lobby's default, `DEFAULT_MODE`) | The eight, with Story's objectives | One opens a chapter (below) | Opens by chapter, as Classic | 1484 or bankruptcy; won with all eight chapters |
+| **Classic** | The eight, as §6 | All open from 1460 | Opens by chapter | As Story |
+| **Free play** | None, and no chapter cards | All open from 1460 | All open from 1460 | 1484 or bankruptcy; won by the chosen goal |
+
+**Classic** is the game exactly as it was before modes: with `mode: 'classic'` it replays byte for
+byte (the `IDENTITY` hashes in `scripts/drive.ts` did not move), and every save from before modes
+migrates to it.
+
+**Story** is for a new player: it starts simple and opens one system per chapter, so the player
+meets one idea at a time. Every order for a system not yet open is refused, the same object
+returned, with the chapter it opens in ("Banks open in chapter 4, Scales of Gold."). Each opening
+writes a chronicle entry (kind `chapter`, in the highlights) and the UI shows the system's teaching
+text on a card. The house starts without Astorre's company (he is away south) and without the
+Burgundian winter quarters; when companies open in chapter 3 his company comes back to Bruges, as
+it was in 1460 (eight lances, twenty crossbows). Until the credit line opens the house spends its
+cash only (the purse, and a route's buying, leave the line out), though upkeep beyond the cash
+still draws on the Medici and that debt may always be repaid. Rivals and history behave as in
+Classic, except that the hostile houses do not scheme against the player until agents open: the
+house could not answer them before.
+
+| System (`SystemId`) | Opens | What it covers | Orders it gates |
+|---|---|---|---|
+| `trade` Trade | Ch. 1, Niccolò Rising | Buying and selling, mule trains and ships, trade routes, agencies, the Bruges dyeworks (enlarging it) | (always open) |
+| `works` Workshops and shipyards | Ch. 2, The Spring of the Ram | A workshop in any city with a craft; shipyards | BUILD workshop (a new one), BUILD shipyard (a new one) |
+| `credit` The Medici credit line | Ch. 2 | Borrowing and repaying; spending on the line | BORROW, REPAY (unless the house is in debt) |
+| `arms` Companies and condotte | Ch. 3, Race of Scorpions | Hiring, condotte, patrols, barracks | RECRUIT, TAKE_CONTRACT, PATROL, BUILD barracks |
+| `banking` Banks and loans to princes | Ch. 4, Scales of Gold | Banks and lending | BUILD bank, LEND |
+| `agents` Agents and missions | Ch. 5, The Unicorn Hunt | Agents, missions; the rivals start scheming | BUY_UNIT agent, MISSION |
+
+Chapters 6 to 8 have everything at full strength. Enlarging works the house already owns is never
+gated (`systemFor`), so the dyeworks can go to level 2 in the first chapter.
+
+Story's objectives (`STORY_OBJECTIVES`, `src/sim/chapters.ts`) keep each chapter's title, regions,
+reward and spirit and use only what is open by then (each objective names the systems it needs and
+the harness checks they are open by its chapter). They differ from Classic's in the first two
+chapters; from the third on they are Classic's, whose every system is open in Story by the chapter
+that asks for it (Timbuktu in chapter 4 is reached by a train, since agents open in chapter 5):
+
+| # | Story objectives |
+|---|---|
+| 1 | Bruges dyeworks to level 2; sell 80 cloth; **run a trade route once round**; net worth 6,000 |
+| 2 | Reach Trebizond; sell 100 silk in Italy; **a workshop in Florence**; 14,000 |
+| 3 to 8 | As Classic (§6) |
+
+Story has its own words for the first chapter (no company in it) and the second's ending
+(`chapterText`).
+
+**Free play** opens every system and every region on day one and has no chapter objectives or
+cards. The player chooses how it ends (`options.goal`): `{ kind: 'richest' }`, the richest of the
+five houses by net worth on 1 January 1484 (settled on the last day), or `{ kind: 'target', worth }`,
+a net worth reached (the lobby offers 250,000, 500,000 and 1,000,000, `GOAL_TARGETS`; any figure from
+50,000 to 10 million is accepted): the game is won the day it is reached, chronicled once, and
+plays on to 1484. Varied fortunes are on by default and can be turned off; the difficulty is chosen
+as in the others. Bankruptcy still ends it, the goal unmet. `objectives(s)` gives the goal as one
+objective, so the panel that shows a chapter's can show it; `summarySince` reports chapter title
+'Free play' and the goal; `finalReport` has no chapters and the goal with whether it was met.
+`chapter.won` and `chapter.wonDay` mean "the goal was met" in free play. (A choice of home city was
+considered and left out: the starting stock, the dyeworks and every scripted player are built round
+Bruges.)
+
+State: `options.mode` (`'classic' | 'story' | 'free'`), `options.goal` (null outside free play), and,
+in Story only, `story: { open: SystemId[] }`, the systems open in the order they opened. A classic
+save carries only the two option fields more than before.
+
+The UI reads (all pure): `MODES`, `MODE_INFO`, `DEFAULT_MODE`, `MODE_PRESETS`, `GOAL_TARGETS`,
+`SYSTEMS`/`SYSTEM` (id, name, blurb, chapter, teach, locked, orders), `SYSTEM_IDS`, `systemsOpen(s)`,
+`systemOpen(s, id)`, `unlockChapter(id)`, `systemsOpenedAt(chapter)` (for the chapter card),
+`systemFor(s, action)`, `lockedReason(s, action)` (also given by `refusal`), `chapterText(s, i)`,
+`goalStatus(s)`, `goalText(goal)`, `placeOf(s)`, `cleanGoal(mode, goal)`, `modeOf(s)`. The create
+call: `newGame(id, name, { ..., variety, mode, goal })`; the hooks' `createGame(name, seed,
+difficulty, variety, { mode, goal })` and the API's POST body `{ mode, goal }` (a client that names no
+mode gets classic, the game it knows).
+
 ## 7. Difficulty
 
 | | Starting cash | Credit | Rivals' cash | Schemes | Danger | Household |
@@ -134,10 +213,22 @@ strand it.
 The household is what makes difficulty bite: it grows with the house, so it sets how fast a fortune
 compounds, where the other columns mostly touch the first years. The rivals pay 6% at every level.
 
+Each mode's preset (`MODE_PRESETS`, `src/sim/modes.ts`) states every toggle, so a rule added later
+cannot leak into a mode by omission (the harness asserts every mode names every key):
+
+| | Varied fortunes (default) | Goal (default) | Objectives | Systems by chapter | Map by chapter | Starts with the company |
+|---|---|---|---|---|---|---|
+| Classic | off | none | Classic's | no | yes | yes |
+| Story | off | none | Story's | yes | yes | no (it comes in ch. 3) |
+| Free play | on | richest | none | no | no | yes |
+
+Difficulty applies the same way in every mode. Varied fortunes and free play's goal are the
+player's choice; the rest is what the mode is.
+
 ## 8. Architecture
 
 - `src/sim/`: the pure reducer. `actions.ts` (`refusal` gives the sentence every disabled button
-  shows; `processAction` clones and applies), `tick.ts` (one day: history, chance, drift, movement,
+  shows; `processAction` clones and applies), `modes.ts` (the three ways to play, §6a), `tick.ts` (one day: history, chance, drift, movement,
   routes, workshops, contracts, agents, the rivals, finance, chapters), `market.ts`, `trade.ts`,
   `map.ts` (Dijkstra over the route graph), `contracts.ts`, `history.ts`, `ai.ts`, `chapters.ts`,
   `state.ts`, `world.ts`.
@@ -262,8 +353,17 @@ invariants every ten days (no NaN, positions, holds within capacity, stocks, con
 in agreement, standing and favour in range, the save under 512 KB), each required to win every
 chapter and end by time in 1484; an Apprentice and a Banker game to the end; byte-identical replay,
 and a save reloaded mid-game carrying on identically; one day at a time equal to ten at a time; junk
-saves; every city reachable once the map is open. About 8.8 million assertions in about 4 minutes;
-`npm run check` runs `--quick` (two Factor games, Banker only, about 35 seconds).
+saves; every city reachable once the map is open. The modes (§6a): every mode's preset states every
+toggle; every locked order in Story is refused, the same object returned, with its chapter named,
+and opens (with its chronicle entry) at its chapter and stays open; Story's objectives each need
+only what is open by then; three whole Story games played by the scripted player wrapped for Story
+(`scripts/bot-modes.ts`: a workshop in Florence, a train to Timbuktu) win all eight chapters with
+no scheme before agents; a whole Free play game for each goal to 1484 (the player shown the chapter
+its year would be), with every region and system open from day one and no chapter card; replay,
+a JSON round trip and one day equal to ten for Story and Free play; a pre-mode save migrating to
+classic and playing on identically. About 14.2 million assertions in about 5.5 minutes on this
+machine; `npm run check` runs `--quick` (two Factor games, Banker only, and Story to every system
+open with Free play five years per goal).
 
 **Balance: `npm run ladder:house`** (`scripts/ladder.ts`; not in `npm run check`). Whole games, 1460
 to 1484 or bankruptcy, for three scripted players over many seeds (default 150) in child processes
@@ -276,8 +376,10 @@ the chapter work every plan does alike (the cloth train, Trebizond silk, the Kou
 Gambia gold run, Danzig furs). It reports per player and difficulty the win and bankruptcy rates,
 the year each chapter fell (quartiles), the objectives still unmet at the last look before each
 chapter fell (what held it up), and the final net worth against each rival. Flags: `--seeds`,
-`--bot`, `--difficulty` (comma lists or `all`), `--quick` (12 seeds), `--jobs`, `--prefix`,
-`--json FILE`. A game takes about 15 seconds; 150 seeds for all three players on one difficulty is
+`--bot`, `--difficulty`, `--mode classic|story|free` (comma lists or `all`; default classic, each
+player wrapped for the mode by `scripts/bot-modes.ts`), `--goal richest|N` (free play's; for free play
+it reports how often the goal was met and when, and the final place), `--quick` (12 seeds), `--jobs`,
+`--prefix`, `--json FILE`. A game takes about 15 seconds; 150 seeds for all three players on one difficulty is
 about 28 minutes on four cores, and the banker and captain on Apprentice and Banker about 40. Use it, at 150 seeds, for any change to the economy,
 the chapters or the rivals.
 
@@ -356,3 +458,17 @@ the phone.
   danger seals restyled to match. Very fast in a late game on a four-times-throttled CPU (default
   view, 3 runs each): about 33 to 39 frames a second; zoomed right out (all 93 units drawn), 32 to 37. The
   first draft, with CSS animations on every part, measured 8, which is why the beat exists.
+- **2026-12-10.** Three ways to play on one engine (§6a, §7, §9): `options.mode` and `options.goal`
+  beside `options.variety`, `src/sim/modes.ts`, and Story's `story.open`. Classic is the game as it
+  was, its `IDENTITY` hashes unmoved, and every older save migrates to it. Story opens trade, then
+  works and credit, companies, banks and agents across the first five chapters, refuses a shut
+  system's orders with the chapter that opens it, brings Astorre's company back in chapter 3, keeps
+  the rivals' schemes until agents open, and has its own first two chapters' objectives (a trade
+  route once round for the condotta; a workshop in Florence for the agency). Free play opens the map
+  and every system on day one, has no chapters, and ends by the richest house or a chosen net worth.
+  The scripted players are wrapped for each mode (`scripts/bot-modes.ts`) rather than changed, so
+  Classic's games are as they were; the ladder takes `--mode` and `--goal`. First measurements (two
+  seeds each, Factor, not a balance claim): the default player wins Story by 1479 and the banker by
+  1475, as in Classic; free play to 500,000 is met about 1475 to 1477 by both, and the richest goal
+  is a close race with the Medici. The UI (lobby choice, unlock cards, locked buttons' reasons, free
+  play's goal in the header and reports) is built on this next.

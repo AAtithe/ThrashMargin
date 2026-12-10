@@ -3,7 +3,7 @@ import { isCurrentShape, migrateState, newGame } from '../sim/state';
 import { copied, renamed } from './rename';
 import { processAction } from '../sim/actions';
 import { yearOf } from '../sim/content';
-import type { Difficulty, GameAction, GameState } from '../sim/types';
+import type { Difficulty, GameAction, GameSetup, GameState } from '../sim/types';
 
 const INDEX_KEY = 'hniccolo_saves';
 const stateKey = (id: string) => `hniccolo_save_${id}`;
@@ -90,9 +90,9 @@ export function useGameLocal() {
     };
   }, [flush]);
 
-  const createGame = useCallback((name?: string, seed?: string, difficulty?: Difficulty, variety = false): string => {
+  const createGame = useCallback((name?: string, seed?: string, difficulty?: Difficulty, variety = false, setup?: GameSetup): string => {
     const id = crypto.randomUUID();
-    const fresh = newGame(id, name?.trim() || 'Charetty', { seed, createdAt: Date.now(), difficulty, variety });
+    const fresh = newGame(id, name?.trim() || 'Charetty', { seed, createdAt: Date.now(), difficulty, variety, mode: setup?.mode ?? 'classic', goal: setup?.goal ?? null });
     localStorage.setItem(stateKey(id), JSON.stringify(fresh));
     setSaves(upsertIndex(fresh));
     latestRef.current = fresh;

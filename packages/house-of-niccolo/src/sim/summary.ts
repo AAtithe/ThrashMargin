@@ -5,7 +5,8 @@
 import { CHAPTERS, GOOD, GOOD_IDS, HOUSES } from './content';
 import { objectives, type Objective } from './chapters';
 import { ledgerView, seriesPoints, type RouteRow, type SeriesPoint } from './ledger';
-import type { AiHouseId, Chronicle, ChronicleKind, GameState, GoodId, HouseId } from './types';
+import { chapterText, goalStatus, modeOf, type GoalStatus } from './modes';
+import type { AiHouseId, Chronicle, ChronicleKind, GameMode, GameState, GoodId, HouseId } from './types';
 import { netWorth } from './world';
 
 /** Kinds that always count as notable in a summary, whatever their tone. */
@@ -29,9 +30,16 @@ export interface SinceSummary {
   entries: Chronicle[];
   /** How many entries of each kind were written since (all of them, not only the notable). */
   counts: Partial<Record<ChronicleKind, number>>;
-  /** Chapters completed since, with the day. */
+  /** Chapters completed since, with the day (always empty in free play). */
   chaptersDone: { index: number; title: string; day: number }[];
+  /**
+   * The chapter under way and its objectives. In free play, which has no chapters, the goal stands in
+   * for it: title 'Free play', `won` when the goal is met, and the goal as its one objective.
+   */
   chapter: { index: number; title: string; won: boolean; objectives: Objective[] };
+  mode: GameMode;
+  /** Free play's goal and how it stands; null in the chapter modes. */
+  goal: GoalStatus | null;
 }
 
 /** The last monthly point on or before a day (the first point if none is that early). */
@@ -71,6 +79,7 @@ export function summarySince(s: GameState, fromDay: number, before?: GameState):
     if (d !== null && d > from && d <= s.day) chaptersDone.push({ index: i, title: CHAPTERS[i]?.title ?? `Chapter ${i + 1}`, day: d });
   });
   const idx = Math.min(s.chapter.index, CHAPTERS.length - 1);
+  const free = modeOf(s) === 'free';
   return {
     fromDay: from,
     toDay: s.day,
@@ -82,7 +91,9 @@ export function summarySince(s: GameState, fromDay: number, before?: GameState):
     entries: since.filter(isNotable).slice(0, SUMMARY_ENTRIES),
     counts,
     chaptersDone,
-    chapter: { index: idx, title: CHAPTERS[idx].title, won: s.chapter.won, objectives: objectives(s) },
+    chapter: { index: idx, title: free ? 'Free play' : chapterText(s, idx).title, won: s.chapter.won, objectives: objectives(s) },
+    mode: modeOf(s),
+    goal: goalStatus(s),
   };
 }
 
@@ -94,9 +105,14 @@ export interface FinalReport {
   ranking: { id: HouseId; name: string; worth: number; rank: number; player: boolean }[];
   /** The player's place in the ranking, 1 to 5. */
   place: number;
+  /** The eight chapters and when each was done; empty in free play, which has none. */
   chapters: { index: number; title: string; done: boolean; day: number | null }[];
+  /** All eight chapters won, or (free play) the goal met. */
   won: boolean;
   wonDay: number | null;
+  mode: GameMode;
+  /** Free play's goal and whether it was met; null in the chapter modes. */
+  goal: GoalStatus | null;
   /** Lifetime routes: the three most and up to three least profitable (warehouses included), never overlapping. */
   bestRoutes: RouteRow[];
   worstRoutes: RouteRow[];
@@ -131,7 +147,7 @@ export function finalReport(s: GameState): FinalReport {
     .sort((a, b) => b.qty - a.qty || (a.good < b.good ? -1 : 1));
   let peak: FinalReport['peak'] = null;
   for (const p of view.series) if (!peak || p.worth > peak.worth) peak = { day: p.day, worth: p.worth };
-  const chapters = CHAPTERS.map((c, i) => {
+  const chapters = modeOf(s) === 'free' ? [] : CHAPTERS.map((c, i) => {
     const done = i < s.chapter.index || (i === s.chapter.index && s.chapter.won);
     return { index: i, title: c.title, done, day: s.ledger?.chapters[i] ?? null };
   });
@@ -144,6 +160,8 @@ export function finalReport(s: GameState): FinalReport {
     chapters,
     won: s.chapter.won,
     wonDay: s.chapter.wonDay,
+    mode: modeOf(s),
+    goal: goalStatus(s),
     bestRoutes: life.slice(0, 3),
     // Never the same line in both lists: with four or five routes the worst are what the best left.
     worstRoutes: life.length > 3 ? life.slice(Math.max(3, life.length - 3)).reverse() : [],

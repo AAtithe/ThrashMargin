@@ -177,10 +177,40 @@ export interface Chronicle {
   city?: CityId;
 }
 
+/**
+ * Three ways to play on one engine (modes.ts): 'classic' is the game as it was first built, chapter by
+ * chapter with every system open from the start; 'story' opens one system a chapter so a new player
+ * meets one idea at a time; 'free' opens the whole map and every system on day one, with no chapters,
+ * and ends by a goal the player chose.
+ */
+export type GameMode = 'classic' | 'story' | 'free';
+
+/** How a free play game is won: the richest house on 1 January 1484, or a net worth reached. */
+export type FreeGoal = { kind: 'richest' } | { kind: 'target'; worth: number };
+
+/** The systems Story opens one chapter at a time (modes.ts SYSTEMS). */
+export type SystemId = 'trade' | 'works' | 'credit' | 'arms' | 'banking' | 'agents';
+
+/** Story's own state: present only when `options.mode` is 'story', so other saves are unchanged. */
+export interface StoryState {
+  /** Systems open to the house, in the order they opened. */
+  open: SystemId[];
+}
+
+/** The mode and goal a create call names (the lobby's choice), apart from difficulty and variety. */
+export interface GameSetup {
+  mode: GameMode;
+  goal: FreeGoal | null;
+}
+
 /** Setup options chosen when the game is created. */
 export interface GameOptions {
   /** More random events and rival temperaments (variety.ts). Off is the faithful game. */
   variety: boolean;
+  /** The way to play (modes.ts). Saves from before modes are 'classic'. */
+  mode: GameMode;
+  /** Free play's goal; null in classic and story. */
+  goal: FreeGoal | null;
 }
 
 export type AiHouseId = Exclude<HouseId, 'player'>;
@@ -344,6 +374,8 @@ export interface GameState {
   ledger: Ledger;
   /** Only with options.variety. */
   variety?: VarietyState;
+  /** Only with options.mode 'story': which systems are open. */
+  story?: StoryState;
 }
 
 export type Difficulty = 'apprentice' | 'factor' | 'banker';

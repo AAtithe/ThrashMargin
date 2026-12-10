@@ -13,6 +13,7 @@ import { thinkHouses } from './ai';
 import { checkChapter } from './chapters';
 import { ledgerDay, recordRunning, recordTransfer, recordTrip, recordWorkshop } from './ledger';
 import { runVariety } from './variety';
+import { settleGoal } from './modes';
 import type { GameState, GoodId, Unit } from './types';
 import {
   activeBuilding, addCargo, adjustFavour, book, adjustStanding, cargoTotal, cityName, creditLimit, earn, ensureWarehouse,
@@ -55,6 +56,7 @@ export function advanceDay(s: GameState): void {
   if (s.day >= END_DAY && s.status === 'active') {
     s.status = 'ended';
     s.endReason = 'time';
+    settleGoal(s);
     log(s, 'chapter', 'The first day of 1484. The ledger is closed: see how the house stands.', 'story');
   }
   ledgerDay(s);

@@ -10,6 +10,7 @@ import { priceAt } from './market';
 import { orderMove } from './tick';
 import { sellFrom } from './trade';
 import { temperDef } from './variety';
+import { systemOpen } from './modes';
 import type { CityId, GameState, GoodId, HouseId, RouteStop, TroopKind, Unit } from './types';
 import {
   adjustFavour, adjustStanding, building, cityName, log, makeUnit, nameFor, netWorth, roll, rollInt, spend, strength,
@@ -253,6 +254,8 @@ function scheme(s: GameState, id: Exclude<HouseId, 'player'>): void {
   const gap = temper === 'hostile' ? rollInt(s, 70, 130) : rollInt(s, 140, 240);
   h.nextScheme = s.day + Math.round(gap * def.scheme * tm.scheme);
   if (temper === 'friendly' || h.regard > 60 || s.day < 120) return;
+  // Story: no scheming until the house has agents of its own to answer with.
+  if (!systemOpen(s, 'agents')) return;
 
   const named = h.watchedUntil > s.day || roll(s) < 0.4;
   const by = named ? h.name : 'someone';

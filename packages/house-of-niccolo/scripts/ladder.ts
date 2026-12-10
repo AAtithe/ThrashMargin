@@ -11,9 +11,12 @@
  *   npm run ladder:house                              all three players on Factor, 150 seeds each
  *   npm run ladder:house -- --bot banker,captain --difficulty apprentice,factor,banker --seeds 150
  *   npm run ladder:house -- --quick                   12 seeds, every player, Factor
+ *   npm run ladder:house -- --mode story              the same players in Story (scripts/bot-modes.ts)
+ *   npm run ladder:house -- --mode free --goal 500000 free play, to a net worth (or --goal richest)
  *   flags: --seeds N, --bot default|banker|captain (comma list or all), --difficulty (comma list or
- *          all), --quick, --jobs N (processes; default the core count), --prefix P (seed names),
- *          --json FILE (write every game's record)
+ *          all), --mode classic|story|free (comma list or all; default classic), --goal richest|N
+ *          (free play only; default richest), --quick, --jobs N (processes; default the core count),
+ *          --prefix P (seed names), --json FILE (write every game's record)
  *
  * Win-rate comparisons need 150 or more seeds (CLAUDE.md): at 20 the noise is about ten points.
  */
@@ -23,13 +26,15 @@ import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { processAction } from '../src/sim/actions';
 import { OBJECTIVES, objectives } from '../src/sim/chapters';
+import { MODES, cleanGoal, placeOf } from '../src/sim/modes';
 import { CHAPTERS, END_DAY } from '../src/sim/content';
 import { createInitialState } from '../src/sim/state';
-import type { Difficulty, GameState, HouseId } from '../src/sim/types';
+import type { Difficulty, FreeGoal, GameMode, GameState, HouseId } from '../src/sim/types';
 import { netWorth } from '../src/sim/world';
 import { botTurn, type BotLog } from './bot';
 import { bankerBot } from './bot-banker';
 import { captainBot } from './bot-captain';
+import { forMode } from './bot-modes';
 
 type BotName = 'default' | 'banker' | 'captain';
 const BOTS: Record<BotName, (s: GameState, log: BotLog) => GameState> = {
@@ -46,6 +51,9 @@ const TURN_DAYS = 10;
 interface Job {
   bot: BotName;
   difficulty: Difficulty;
+  mode: GameMode;
+  /** Free play's goal; null in the chapter modes. */
+  goal: FreeGoal | null;
   seed: string;
 }
 
@@ -64,13 +72,15 @@ interface GameRecord extends Job {
    */
   bottleneck: (number[] | null)[];
   worth: Record<HouseId, number>;
+  /** The player's place among the five houses at the end, 1 to 5. */
+  place: number;
   ms: number;
 }
 
 function playOne(job: Job): GameRecord {
   const t0 = Date.now();
-  const bot = BOTS[job.bot];
-  let s = createInitialState('ladder', 'Claes', { seed: job.seed, createdAt: 0, difficulty: job.difficulty });
+  const bot = forMode(job.mode, BOTS[job.bot]);
+  let s = createInitialState('ladder', 'Claes', { seed: job.seed, createdAt: 0, difficulty: job.difficulty, mode: job.mode, goal: job.goal });
   const log: BotLog = { tried: 0, accepted: 0 };
   const n = CHAPTERS.length;
   const doneDay: (number | null)[] = Array(n).fill(null);
@@ -102,7 +112,7 @@ function playOne(job: Job): GameRecord {
   for (const r of RIVALS) worth[r] = netWorth(s, r);
   return {
     ...job, won: s.chapter.won, endReason: s.endReason, endDay: s.day, reached: s.chapter.won ? n : s.chapter.index,
-    doneDay, bottleneck, worth, ms: Date.now() - t0,
+    doneDay, bottleneck, worth, place: placeOf(s), ms: Date.now() - t0,
   };
 }
 
@@ -139,13 +149,19 @@ async function main(): Promise<void> {
   const seeds = Number(arg('--seeds') ?? (quick ? 12 : 150));
   const bots = list(arg('--bot'), BOT_NAMES, BOT_NAMES);
   const diffs = list(arg('--difficulty'), DIFFS, ['factor']);
+  const modes = list(arg('--mode'), MODES, ['classic']);
+  const rawGoal = arg('--goal');
+  const goal = cleanGoal('free', rawGoal && rawGoal !== 'richest' ? { kind: 'target', worth: Number(rawGoal) } : { kind: 'richest' });
+  if (rawGoal && rawGoal !== 'richest' && goal?.kind !== 'target') throw new Error(`--goal: richest or a net worth (got ${rawGoal})`);
   const prefix = arg('--prefix') ?? 'ladder';
   const jobsN = Math.max(1, Number(arg('--jobs') ?? availableParallelism()));
   const jsonOut = arg('--json');
 
   const jobs: Job[] = [];
-  for (let i = 1; i <= seeds; i++) for (const bot of bots) for (const difficulty of diffs) jobs.push({ bot, difficulty, seed: `${prefix}-${i}` });
-  console.log(`House of Niccolò ladder: ${bots.join(', ')} on ${diffs.join(', ')}, ${seeds} seeds each (${jobs.length} games, ${Math.min(jobsN, jobs.length)} processes)`);
+  for (let i = 1; i <= seeds; i++) for (const bot of bots) for (const difficulty of diffs) for (const mode of modes) {
+    jobs.push({ bot, difficulty, mode, goal: mode === 'free' ? goal : null, seed: `${prefix}-${i}` });
+  }
+  console.log(`House of Niccolò ladder: ${bots.join(', ')} on ${diffs.join(', ')}, ${modes.join(', ')}${modes.includes('free') ? ` (free play goal: ${goal?.kind === 'target' ? goal.worth : 'richest'})` : ''}, ${seeds} seeds each (${jobs.length} games, ${Math.min(jobsN, jobs.length)} processes)`);
 
   const t0 = Date.now();
   const results: GameRecord[] = [];
@@ -173,7 +189,11 @@ async function main(): Promise<void> {
   })));
   const wall = (Date.now() - t0) / 1000;
 
-  for (const bot of bots) for (const d of diffs) report(results.filter(r => r.bot === bot && r.difficulty === d), bot, d);
+  for (const bot of bots) for (const d of diffs) for (const m of modes) {
+    const rs = results.filter(r => r.bot === bot && r.difficulty === d && r.mode === m);
+    if (m === 'free') reportFree(rs, bot, d);
+    else report(rs, m === 'classic' ? bot : `${bot} (${m})`, d, m);
+  }
   const cpu = results.reduce((n, r) => n + r.ms, 0) / 1000;
   console.log(`\n${results.length} games in ${wall.toFixed(0)} s wall, ${cpu.toFixed(0)} s of play (${(cpu / results.length).toFixed(1)} s a game)`);
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify(results));
@@ -208,10 +228,13 @@ const SHORT: string[][] = [
   ['3 condotte', '3 workshops', 'strength 400', 'worth 380k'],
   ['5 banks', 'standing 80', 'out-worth 3', 'worth 650k'],
 ];
+/** Story's differ in the first two chapters (src/sim/chapters.ts STORY_OBJECTIVES). */
+const SHORT_STORY: string[][] = [['dyeworks 2', 'cloth 80', 'route once', 'worth 6k'], ['Trebizond', 'silk Italy', 'Florence works', 'worth 14k'], ...SHORT.slice(2)];
 void OBJECTIVES;
 
-function report(rs: GameRecord[], bot: string, diff: string): void {
+function report(rs: GameRecord[], bot: string, diff: string, mode: GameMode = 'classic'): void {
   if (!rs.length) return;
+  const short = mode === 'story' ? SHORT_STORY : SHORT;
   const n = rs.length;
   const won = rs.filter(r => r.won).length;
   const bankrupt = rs.filter(r => r.endReason === 'bankrupt');
@@ -225,9 +248,9 @@ function report(rs: GameRecord[], bot: string, diff: string): void {
     const years = done.map(r => yearAt(r.doneDay[c]!));
     const spans = done.map(r => r.doneDay[c]! - (c === 0 ? 0 : r.doneDay[c - 1] ?? 0));
     const seen = rs.filter(r => r.bottleneck[c]);
-    const counts = SHORT[c].map((_, i) => seen.filter(r => r.bottleneck[c]!.includes(i)).length);
+    const counts = short[c].map((_, i) => seen.filter(r => r.bottleneck[c]!.includes(i)).length);
     const held = counts.map((cnt, i) => [cnt, i] as const).filter(([cnt]) => cnt > 0).sort((a, b) => b[0] - a[0])
-      .map(([cnt, i]) => `${SHORT[c][i]} ${pct(cnt, seen.length)}`).join(', ');
+      .map(([cnt, i]) => `${short[c][i]} ${pct(cnt, seen.length)}`).join(', ');
     const stalled = rs.filter(r => r.reached === c).length;
     console.log(`${pad(String(c + 1), 3)}${pad(CHAPTERS[c].title, 22)}${lpad(pct(done.length, n), 6)}${lpad(yr(quantile(years, 0.25)), 8)}${lpad(yr(quantile(years, 0.5)), 8)}${lpad(yr(quantile(years, 0.75)), 8)}` +
       `${lpad(spans.length ? String(Math.round(quantile(spans, 0.5))) : '-', 6)}   ${held || '-'}${stalled ? `   [${stalled} stalled here]` : ''}`);
@@ -243,4 +266,21 @@ function report(rs: GameRecord[], bot: string, diff: string): void {
   const ms = rs.map(r => r.ms);
   console.log(`a game takes ${(quantile(ms, 0.5) / 1000).toFixed(1)} s (median), ${(Math.max(...ms) / 1000).toFixed(1)} s at most`);
   void END_DAY;
+}
+
+/** Free play has no chapters: how often the goal was met, and when, and where the house finished. */
+function reportFree(rs: GameRecord[], bot: string, diff: string): void {
+  if (!rs.length) return;
+  const n = rs.length;
+  const goal = rs[0].goal;
+  const won = rs.filter(r => r.won);
+  const bankrupt = rs.filter(r => r.endReason === 'bankrupt');
+  console.log(`\n=== ${bot} (free play, goal ${goal?.kind === 'target' ? `a worth of ${goal.worth}` : 'the richest house'}) on ${diff}: ${n} games ===`);
+  const metYears = won.map(r => yearAt(r.doneDay[0] ?? r.endDay));
+  console.log(`goal met ${pct(won.length, n)}${goal?.kind === 'target' && won.length ? ` (q1 ${yr(quantile(metYears, 0.25))}, median ${yr(quantile(metYears, 0.5))}, q3 ${yr(quantile(metYears, 0.75))})` : ''}   bankrupt ${pct(bankrupt.length, n)}`);
+  console.log(`final place: ${[1, 2, 3, 4, 5].map(p => `${p}: ${pct(rs.filter(r => r.place === p).length, n)}`).join(', ')}`);
+  const pw = rs.map(r => r.worth.player);
+  const line = [`player ${k(quantile(pw, 0.5))} (q1 ${k(quantile(pw, 0.25))}, q3 ${k(quantile(pw, 0.75))})`];
+  for (const r of RIVALS) line.push(`${r} ${k(quantile(rs.map(x => x.worth[r]), 0.5))}`);
+  console.log(`final worth (median): ${line.join('; ')}`);
 }

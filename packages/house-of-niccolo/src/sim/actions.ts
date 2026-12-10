@@ -12,6 +12,7 @@ import { recordTransfer } from './ledger';
 import { advanceDay, orderMove } from './tick';
 import { buyInto, sellFrom } from './trade';
 import { banUntil } from './variety';
+import { lockedReason, systemOpen } from './modes';
 import type { BuildingKind, GameAction, GameState, TradeRoute, Unit } from './types';
 import {
   earn, activeBuilding, addCargo, adjustFavour, building, cargoTotal, cityName, creditLimit, ensureWarehouse, log, makeUnit,
@@ -22,9 +23,10 @@ const MAX_ADVANCE = 30;
 /** The smallest loan a prince will take. */
 export const MIN_LOAN = 500;
 
-/** What the player can spend: cash plus what is left on the credit line. */
+/** What the player can spend: cash plus what is left on the credit line (once it is open: Story). */
 export function purse(s: GameState): number {
   const h = s.houses.player;
+  if (!systemOpen(s, 'credit')) return h.cash;
   return h.cash + Math.max(0, creditLimit(s) - h.debt);
 }
 
@@ -58,6 +60,9 @@ export function canRecruit(s: GameState, city: string, troop: keyof typeof TROOP
 
 export function refusal(s: GameState, a: GameAction): string | null {
   if (s.status !== 'active' && a.type !== 'READ_CHAPTER') return 'The ledger is closed.';
+  // Story: a system not yet open refuses its orders, naming the chapter it opens in.
+  const locked = lockedReason(s, a);
+  if (locked) return locked;
   switch (a.type) {
     case 'ADVANCE':
       return null;
