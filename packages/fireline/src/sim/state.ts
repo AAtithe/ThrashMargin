@@ -6,6 +6,7 @@ import { migrateNaval } from './naval';
 import { scaledFor, sharpOn } from './aiScale';
 import { generateMap, idx } from './map';
 import { generateSkirmishMap, randomMapType } from './maps';
+import { toGenerated, validCustom } from './customMap';
 import { seedFromString } from './rng';
 import { CHARACTER_IDS, characterSpec, type CharacterId } from './characters';
 import { startSurvival } from './survival';
@@ -243,6 +244,9 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const commanders = characters && picks.some(c => c !== null) ? picks : null;
   // Survival (2026-12-10; survival.ts): on only when exactly true, two sides, conquest, no Grand War.
   const survival = r.survival === true && sides === 2 && victory === 'conquest' && !grand;
+  // A player-made map (2026-12-10; customMap.ts): two sides, standard size, no Grand War, and only if it
+  // passes every rule a generated map must (validCustom); otherwise dropped, and the seed draws the map.
+  const custom = r.custom !== undefined && sides === 2 && size === 'standard' && !grand ? validCustom(r.custom) : null;
   // High tiers (2026-11-28; hightiers.ts): on only when exactly true, and only with advanced tech.
   // Absent reads as off whatever the base, so every older setup plays exactly as before.
   const highTiers = tech === 'advanced' && r.highTiers === true;
@@ -259,7 +263,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Armour Command (round 11; armour.ts): likewise on only when exactly true, with advanced tech and
   // development lines.
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}) };
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -456,7 +460,9 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   // Round 5: a larger map when the setup asks for one; standard size takes exactly the old path.
   const size = setup?.size ?? 'standard';
   const map =
-    setup && mapType
+    setup?.custom
+      ? toGenerated(setup.custom)
+      : setup && mapType
       ? size !== 'standard'
         ? generateSkirmishMap(rngSeed, mapType, setup.ore, n, size)
         : n > 2

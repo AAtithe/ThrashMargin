@@ -10084,3 +10084,25 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
   --ui-team: #56b4e9;
   --ui-enemy: #ff8a3d;
 }
+
+/* The map editor (2026-12-10; pages/MapEditor.tsx). */
+.fl-editor { width: 100%; max-width: 1120px; margin: 0 auto; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
+.fl-editor-head { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.fl-editor-title { margin: 0; font-size: 22px; letter-spacing: 0.08em; }
+.fl-editor-body { display: grid; grid-template-columns: minmax(0, 512px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) { .fl-editor-body { grid-template-columns: minmax(0, 1fr); } }
+.fl-editor-sheet { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fl-editor-canvas { width: 100%; max-width: 512px; height: auto; aspect-ratio: 1; image-rendering: pixelated; border: 1px solid var(--ui-rule); touch-action: none; cursor: crosshair; }
+.fl-editor-status { margin: 0; font-size: 14px; }
+.fl-editor-good { color: var(--ui-good); }
+.fl-editor-bad { color: var(--ui-bad); }
+.fl-editor-tools { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fl-editor-group { border: 1px solid var(--ui-rule); border-radius: 4px; padding: 8px 10px; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fl-editor-tool-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.fl-camp-btn.fl-editor-tool { min-height: 40px; }
+.fl-camp-btn.fl-editor-tool[aria-checked="true"] { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.fl-editor-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.fl-editor-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fl-editor-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.fl-custom-map { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; align-items: flex-start; }
+.fl-custom-map .fl-map-thumb { width: 192px; height: 192px; max-width: 100%; }

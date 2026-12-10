@@ -442,6 +442,19 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: camp.body.gameId })).status === 400, 'fireline: a campaign is not copied');
     for (const g of [made, junk, none, copy, camp]) await play('DELETE', 'fireline', A2, g.body.gameId);
 
+    // A player-made map (packages/fireline/src/sim/customMap.ts) travels in the setup and is checked again here.
+    {
+      const { fromGenerated, paintTile } = require(path.join(ROOT, 'packages/fireline/src/sim/customMap'));
+      const { generateSkirmishMap } = require(path.join(ROOT, 'packages/fireline/src/sim/maps'));
+      const custom = fromGenerated(generateSkirmishMap(77, 'lakes'), 'API map');
+      const cm = await play('POST', 'fireline', A2, undefined, { name: 'custom map', seed: 'api-c', setup: { map: 'classic', custom } });
+      ok(cm.status === 201 && cm.body.state.tiles === custom.tiles && cm.body.state.setup?.custom?.name === 'API map', 'fireline: a custom map reaches the battle');
+      const broken = paintTile(custom, custom.start.y * 64 + custom.start.x, 'w', null);
+      const cb = await play('POST', 'fireline', A2, undefined, { name: 'broken map', seed: 'api-c', setup: { map: 'classic', custom: broken } });
+      ok(cb.status === 201 && cb.body.state.tiles !== broken.tiles && !cb.body.state.setup?.custom, 'fireline: a custom map that breaks a rule is dropped on the server');
+      for (const g of [cm, cb]) await play('DELETE', 'fireline', A2, g.body.gameId);
+    }
+
     // The daily challenge (packages/fireline/src/sim/daily.ts): the server sets the battle and the score.
     const playQ = (method: string, token: string, query: Record<string, string>, body?: unknown) => call(handlers.play, method, { kind: 'fireline', ...query }, body, token);
     const daily = await play('POST', 'fireline', A2, undefined, { mode: 'daily', seed: 'mine', setup: { credits: 20000 }, difficulty: 'easy' });

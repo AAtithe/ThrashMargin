@@ -2487,6 +2487,18 @@ export const MISSION_STRUCTURE_POWERS: Partial<Record<SupportPower, BuildingKind
 
 // ---- Skirmish setup ---------------------------------------------------------------------------
 
+/** A player-made map as stored in a setup (customMap.ts): 64 by 64 tiles, side 1's yard mirrors side 0's. */
+export interface CustomMapSpec {
+  /** The player's name for it, up to 40 characters. */
+  name: string;
+  /** One tile code per tile ('g' grass, 'd' dirt, 'w' water, 'r' rock, 't' trees), row by row. */
+  tiles: string;
+  /** Ore per tile in base 36, '0' none to 'a' (ten fiftieths: 500, ORE_TILE_MAX). */
+  ore: string;
+  /** Side 0's Command Yard, top-left tile; side 1's is its mirror. */
+  start: { x: number; y: number };
+}
+
 export type MapType = 'classic' | 'river' | 'highlands' | 'lakes' | 'plains' | 'canyon' | 'coast';
 export const MAP_TYPES: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon', 'coast'];
 export const MAP_TYPE_NAMES: Record<MapType, string> = {
@@ -2659,6 +2671,12 @@ export interface SkirmishSetup {
    * score how long the base held. Two sides only, conquest only, never with Grand War. Absent: off.
    */
   survival?: boolean;
+  /**
+   * A player-made map (2026-12-10; customMap.ts, the map editor): standard size, two sides, point
+   * symmetric, and it must pass the generator's own checks (mapProblem) or normaliseSetup drops it and
+   * the battle draws its map from the seed as before. Absent: the generated map.
+   */
+  custom?: CustomMapSpec;
   /**
    * Battlefield events (2026-11-28; events.ts): supply drops, ore strikes and a relief column arrive
    * during the battle at seeded times and places, to be raced for. Absent reads as off.

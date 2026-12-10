@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import MapEditor from './pages/MapEditor';
 import Lobby from './pages/Lobby';
 import HowToPlay from './pages/HowToPlay';
 import GameScreen, { ReplayScreen } from './pages/GameScreen';
@@ -31,6 +32,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/how-to-play" element={<HowToPlay />} />
         <Route path="/game/:id" element={<GameScreen />} />
         <Route path="/replay/:id" element={<ReplayScreen />} />
+        <Route path="/editor" element={<MapEditor />} />
+        <Route path="/editor/:id" element={<MapEditor />} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>,

@@ -55,6 +55,10 @@ import { paintMiniTerrain } from '../game/terrain';
 import { teamsFor } from '../sim/sides';
 import { normaliseSetup } from '../sim/state';
 import CommanderField from './CommanderField';
+import { toGenerated, validCustom } from '../sim/customMap';
+import { asSpec, readMaps } from '../lib/customMaps';
+import { Link } from 'react-router-dom';
+import { SelectField } from '../lib/Kit';
 import { TEAM, UI } from '../theme';
 import { Label } from './ui';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
@@ -201,6 +205,8 @@ export function readStoredSetup(): SkirmishSetup {
       victory: r.victory === 'hold' ? 'hold' : 'conquest',
       // Survival (2026-12-10): kept as the player left it; normaliseSetup drops it off two sides.
       survival: r.survival === true,
+      // The map editor's map (customMap.ts): kept only if it still passes every rule.
+      ...(validCustom(r.custom) ? { custom: validCustom(r.custom)! } : {}),
       research: r.research === 'classic' || r.research === 'lines' ? r.research : DEFAULT_SETUP.research,
       // A setup stored before the merge with main kept the pace as `size` ('quick', 'long', 'epic'
       // read as the pace; 'standard' is ambiguous and reads as the map size, with the default pace).
@@ -392,6 +398,7 @@ export default function SkirmishSetupPanel({
             : `Previews show the real map for this seed: each base in its side's colour, yours blue, ore gold. Every base's share of the map is the same share turned round the centre, so every side starts with ${value.sides === 4 ? 'the same' : 'close to the same'} ground and ore.`}
           {value.sites ? ' Grey diamonds are the neutral sites any side can capture.' : ''}
         </p>
+        <CustomMapField value={value} onPick={custom => set({ custom })} />
       </SetupStep>
 
       <SetupStep n={3} title="Forces" hint="Who takes the field, and with what.">
@@ -882,6 +889,61 @@ function SideLine({ setup }: { setup: SkirmishSetup }) {
  * Pixels per tile in a map preview: 2 for the 64-tile map, 1.5 for 80 and 96, and on the larger
  * maps of round 5 whatever keeps the preview about 144 pixels across.
  */
+/**
+ * The map editor's maps (2026-12-10): a two-sided standard battle can be fought on one of the
+ * player's own maps instead of the seed's. The battlefield chosen above then sets only the look.
+ */
+function CustomMapField({ value, onPick }: { value: SkirmishSetup; onPick: (m: SkirmishSetup['custom']) => void }) {
+  const saved = useMemo(() => readMaps(), []);
+  const eligible = value.sides === 2 && (value.size ?? 'standard') === 'standard' && !value.grand;
+  const current = value.custom;
+  const preview = useMemo(() => (current ? toGenerated(current) : null), [current]);
+  const known = current ? saved.find(m => m.tiles === current.tiles && m.ore === current.ore && m.start.x === current.start.x && m.start.y === current.start.y) : undefined;
+  if (!eligible) {
+    return current ? (
+      <p className="fl-setup-note" data-testid="custom-map-off">
+        Your map "{current.name}" is set aside: it plays only with two sides at standard size.
+      </p>
+    ) : null;
+  }
+  return (
+    <div className="fl-custom-map" data-testid="custom-map">
+      <SelectField
+        label="Your own map"
+        value={current ? known?.id ?? 'current' : ''}
+        onChange={e => {
+          const v = e.target.value;
+          if (!v) onPick(undefined);
+          else if (v !== 'current') {
+            const m = saved.find(x => x.id === v);
+            if (m) onPick(asSpec(m));
+          }
+        }}
+        data-testid="custom-map-pick"
+      >
+        <option value="">None: the battlefield above</option>
+        {current && !known && <option value="current">{current.name}</option>}
+        {saved.map(m => (
+          <option key={m.id} value={m.id}>
+            {m.name}
+          </option>
+        ))}
+      </SelectField>
+      {preview && current && <MapThumb map={preview} sites={[]} label={`${current.name}: your map, preview`} />}
+      <p className="fl-setup-note">
+        {current
+          ? `This battle is fought on "${current.name}". The battlefield type above sets only the look of the ground, and the ore setting does not apply.`
+          : saved.length
+            ? 'Pick one of the maps you made in the editor, or keep the seed\'s.'
+            : 'Paint your own battlefield in the map editor; it appears here once saved.'}{' '}
+        <Link to={known ? `/editor/${known.id}` : '/editor'} data-testid="open-editor">
+          Open the map editor
+        </Link>
+      </p>
+    </div>
+  );
+}
+
 const thumbScale = (w: number): number => (w <= 64 ? 2 : Math.min(1.5, 144 / w));
 
 /** A map drawn small: the terrain, the ore and both Command Yards. Canvas paint, so hex is fine here. */

@@ -1379,6 +1379,12 @@ export function oreBed(s: Pick<GameState, 'seedText' | 'setup' | 'mapType' | 'ma
   // which is the battle's running random stream and moves on with every roll.
   const seed = seedFromString(s.seedText);
   const size = s.setup.size ?? 'standard';
+  // A player-made map (customMap.ts): its own ore, as stored in the setup.
+  if (s.setup.custom) {
+    const list: number[] = [];
+    for (let k = 0; k < s.setup.custom.ore.length; k++) if (s.setup.custom.ore[k] !== '0') list.push(k);
+    return Int32Array.from(list);
+  }
   const key = `${seed}|${s.mapType}|${s.setup.ore}|${s.setup.sides}|${size}`;
   let bed = bedCache.get(key);
   if (!bed) {

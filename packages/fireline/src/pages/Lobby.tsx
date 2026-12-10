@@ -223,7 +223,7 @@ export default function Lobby() {
   }
 
   const latestWon = latest ? Math.min(CAMPAIGN_MISSIONS, Math.max(0, latest.turn)) : 0;
-  const mapLabel = setup.map === 'random' ? 'Random map' : `${MAP_TYPE_NAMES[setup.map]}`;
+  const mapLabel = setup.custom && setup.sides === 2 && (setup.size ?? 'standard') === 'standard' && !setup.grand ? `Your map: ${setup.custom.name}` : setup.map === 'random' ? 'Random map' : `${MAP_TYPE_NAMES[setup.map]}`;
 
   return (
     <div style={page}>
@@ -655,6 +655,11 @@ export default function Lobby() {
                       Customise →
                     </Button>
                   )}
+                  <Link to="/editor" style={{ textDecoration: 'none' }}>
+                    <Button tone="quiet" testId="open-map-editor">
+                      Map editor
+                    </Button>
+                  </Link>
                 </div>
               </div>
               <p className="fl-setup-note">Best with a mouse and keyboard on a laptop or desktop screen.</p>
