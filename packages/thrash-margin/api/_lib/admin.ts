@@ -57,7 +57,8 @@ export async function lockAdmins(c: { query: Pool['query'] }, userId: string): P
 }
 
 export interface AuditEntry {
-  actorId: string;
+  /** Null for something the portal did by itself, such as the monthly letter. */
+  actorId: string | null;
   actorUsername: string;
   /** Null for a change to more than one account, or to a portal setting. */
   targetId: string | null;
@@ -75,7 +76,9 @@ export interface AuditEntry {
     | 'reject_account'
     | 'suspend'
     | 'unsuspend'
-    | 'delete_account';
+    | 'delete_account'
+    | 'send_outreach'
+    | 'set_monthly_email';
   detail?: string;
 }
 

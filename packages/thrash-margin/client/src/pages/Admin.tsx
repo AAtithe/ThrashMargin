@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { getToken, getStoredUser } from '../lib/token';
 import PortalNav from '../components/PortalNav';
+import AdminEmail from '../components/AdminEmail';
 import { GAMES, FEEDBACK_TOPICS } from 'shared/games';
 
 const API = import.meta.env.VITE_API_URL ?? '';
@@ -29,7 +30,8 @@ interface AuditEntry {
   target: string;
   action:
     | 'grant_admin' | 'remove_admin' | 'reset_password' | 'grant_game' | 'revoke_game' | 'set_new_account_games'
-    | 'set_require_approval' | 'approve_account' | 'reject_account' | 'suspend' | 'unsuspend' | 'delete_account';
+    | 'set_require_approval' | 'approve_account' | 'reject_account' | 'suspend' | 'unsuspend' | 'delete_account'
+    | 'send_outreach' | 'set_monthly_email';
   detail: string | null;
 }
 
@@ -63,6 +65,16 @@ function auditSentence(e: AuditEntry): { before: string; target: string | null; 
   if (e.action === 'set_new_account_games') {
     const games = (e.detail ?? '').split(',').filter(Boolean).map(k => GAME_LABEL[k] ?? k);
     return { before: `set new accounts to start with ${games.length ? games.join(', ') : 'no games'}`, target: null, after: '' };
+  }
+  if (e.action === 'send_outreach') {
+    // detail is "template: subject".
+    const subject = (e.detail ?? '').replace(/^[^:]*:\s*/, '');
+    return { before: `emailed ${group ?? e.target} about the games: "${subject}"`, target: null, after: '' };
+  }
+  if (e.action === 'set_monthly_email') {
+    // detail is "on, day N" or "off".
+    const day = /day (\d+)/.exec(e.detail ?? '')?.[1];
+    return { before: day ? `turned on the monthly letter to friends, sent on day ${day}` : 'turned off the monthly letter to friends', target: null, after: '' };
   }
   const note = NOTED.has(e.action) && e.detail ? `: "${e.detail}"` : '';
   return { before: AUDIT_VERBS[e.action] ?? e.action, target: e.target, after: note };
@@ -99,7 +111,7 @@ export default function Admin() {
   const [roleError, setRoleError] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [tempPassword, setTempPassword] = useState<{ username: string; password: string } | null>(null);
-  const [tab, setTab] = useState<'access' | 'feedback' | 'history'>('access');
+  const [tab, setTab] = useState<'access' | 'feedback' | 'email' | 'history'>('access');
   const [newAccountGames, setNewAccountGames] = useState<string[] | null>(null);
   const [defaultsSaved, setDefaultsSaved] = useState(false);
   const [requireApproval, setRequireApproval] = useState<boolean | null>(null);
@@ -389,6 +401,7 @@ export default function Admin() {
           {([
             ['access', 'Users and game access'],
             ['feedback', `Feedback (${openFeedback} open)`],
+            ['email', 'Email friends and family'],
             ['history', 'Access history'],
           ] as const).map(([key, label]) => (
             <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} style={tab === key ? s.tabOn : s.tabOff}>
@@ -580,6 +593,8 @@ export default function Admin() {
             </section>
           </>
         )}
+
+        {tab === 'email' && <AdminEmail onSent={refreshAudit} />}
 
         {tab === 'history' && (
           <section style={s.section}>

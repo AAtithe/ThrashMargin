@@ -155,6 +155,37 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at)`);
   }
 
+  // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
+  // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
+  // page can show who has had which email and nobody gets the same one twice by accident. A contact who
+  // unsubscribes keeps their row (status 'unsubscribed') so they are never re-added and mailed again.
+  if (!(await hasTable(c, 'outreach_contacts'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS outreach_contacts (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        email            VARCHAR(254) NOT NULL,
+        name             VARCHAR(80),
+        status           VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'unsubscribed')),
+        added_by         UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        unsubscribed_at  TIMESTAMPTZ
+      )`);
+    await c.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_outreach_contacts_email ON outreach_contacts (LOWER(email))`);
+  }
+  if (!(await hasTable(c, 'outreach_sends'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS outreach_sends (
+        id           BIGSERIAL PRIMARY KEY,
+        contact_id   UUID NOT NULL REFERENCES outreach_contacts(id) ON DELETE CASCADE,
+        template     VARCHAR(32) NOT NULL,
+        subject      VARCHAR(200) NOT NULL,
+        sent_by      UUID REFERENCES users(id) ON DELETE SET NULL,
+        sent_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        provider_id  VARCHAR(128)
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_outreach_sends_contact ON outreach_sends (contact_id, sent_at)`);
+  }
+
   // Two tables from the original single-game server that nothing reads. Dropped only while they
   // hold nothing of value: player_stats rows were only ever created with every counter at its
   // default, and game_actions was never written by this API. Anything else is left alone.
@@ -186,7 +217,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'outreach_contacts', 'outreach_sends'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {
