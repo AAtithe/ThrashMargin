@@ -130,6 +130,47 @@ CREATE TABLE IF NOT EXISTS portal_settings (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Matches: one game played by several accounts, the server running the rules
+-- (shared/portal/server/matches.ts, multiplayer-scope.md). Apart from `games`, whose every query is
+-- scoped to a single owner. A deleted account's seats empty (user_id NULL) and its matches carry on
+-- for everyone else; the action log keeps the seat, never the account.
+CREATE TABLE IF NOT EXISTS matches (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  game         VARCHAR(16) NOT NULL,                  -- a game key, as games.game
+  status       VARCHAR(16) NOT NULL DEFAULT 'lobby'
+               CONSTRAINT matches_status_check CHECK (status IN ('lobby', 'active', 'finished', 'abandoned')),
+  host_id      UUID REFERENCES users(id) ON DELETE SET NULL,
+  seat_count   SMALLINT NOT NULL,
+  invite_code  VARCHAR(16) UNIQUE,                    -- set only while in the lobby
+  config       JSONB NOT NULL,
+  state        JSONB,                                 -- NULL until the host starts the match
+  version      INTEGER NOT NULL DEFAULT 0,            -- bumped on every change; what waiting players poll
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS match_seats (
+  match_id   UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  seat       SMALLINT NOT NULL,
+  user_id    UUID REFERENCES users(id) ON DELETE SET NULL,  -- NULL: open, or its account was deleted
+  joined_at  TIMESTAMPTZ,
+  PRIMARY KEY (match_id, seat),
+  UNIQUE (match_id, user_id)
+);
+
+-- Every accepted action, in order: the record of the match.
+CREATE TABLE IF NOT EXISTS match_actions (
+  match_id  UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  seq       INTEGER NOT NULL,
+  seat      SMALLINT NOT NULL,
+  action    JSONB NOT NULL,
+  at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (match_id, seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id);
+CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status);
+
 -- player_stats and game_actions, from the original single-game server, were never read by this API
 -- and are no longer created. The API drops them from an existing database while they are empty.
 
@@ -153,6 +194,7 @@ $$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE TRIGGER users_updated_at  BEFORE UPDATE ON users  FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER games_updated_at  BEFORE UPDATE ON games  FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+CREATE OR REPLACE TRIGGER matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
 -- Row-level security, on every table, with no policies.
 --
@@ -171,13 +213,16 @@ ALTER TABLE login_failures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_audit    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rate_events    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE portal_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE matches        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_seats    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_actions  ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings FROM %I', r);
+      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions FROM %I', r);
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
     END IF;
   END LOOP;

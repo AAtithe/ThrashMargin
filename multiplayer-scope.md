@@ -302,3 +302,38 @@ Every working practice in CLAUDE.md carries over, plus:
 - Vercel Hobby's function limit. Multiplayer endpoints must share an existing function or the one
   new one.
 - Cost: modest for kind A (more database writes, no new service). Kind B adds a running service.
+
+---
+
+## 9. Build log
+
+### 2026-12-11: Phase 0, step 1: the match tables and the server library
+
+Built slowly, as asked: the data and the rules of a match, with no endpoint and no screen, so
+nothing a player can reach has changed.
+
+- Three tables, `matches`, `match_seats` and `match_actions`, in `db/schema.sql` and created by the
+  API on first use (`shared/portal/server/schema.ts`), closed to Supabase's Data API like every
+  other table.
+- `shared/portal/server/matches.ts`, copied into every game by `npm run sync-shared`: create a match
+  with an invite code, join, leave a lobby, start, apply one seat's action through the game's own
+  reducer, read a match through the seat's view, list an account's matches, and read the action log
+  once a match is over.
+- Decisions taken in the code, each reversible:
+  - only seated accounts can read or act in a match; a guessed id answers exactly as a missing one;
+  - every function matches on the game key, so one game's handler cannot reach another game's match;
+  - reading a match needs the game's rules, not an optional view, so a handler cannot forget the
+    view and hand every seat the whole state;
+  - the action log is closed until the match ends, because during play it would bypass the view;
+  - a deleted account's seat empties and its match carries on for the others; its moves stay in
+    the log;
+  - leaving a running match is refused until a game decides what happens to the seat (section 7,
+    decision 3);
+  - at most 10 open matches per account per game, joining included.
+- `npm run test:api`: 51 new checks per database pass, using a toy game (seats take turns adding 1
+  to 3; first to 10 ends it). Covers seats, turns, illegal and oversized actions, stale boards,
+  two players joining at once, the same move sent twice at once, polling, the view, replaying the
+  log to the final state, the cap, and account deletion mid-match.
+
+Next step: the endpoint (`api/play/[kind].ts` routes match requests for a game that opts in), then
+Thrash Margin's rules wired to it, still with no screen.

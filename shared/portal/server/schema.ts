@@ -153,6 +153,50 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at)`);
   }
 
+  // Matches between several accounts (matches.ts). Created together: the three only make sense as a set.
+  if (!(await hasTable(c, 'matches'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS matches (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        game         VARCHAR(16) NOT NULL,
+        status       VARCHAR(16) NOT NULL DEFAULT 'lobby'
+                     CONSTRAINT matches_status_check CHECK (status IN ('lobby', 'active', 'finished', 'abandoned')),
+        host_id      UUID REFERENCES users(id) ON DELETE SET NULL,
+        seat_count   SMALLINT NOT NULL,
+        invite_code  VARCHAR(16) UNIQUE,
+        config       JSONB NOT NULL,
+        state        JSONB,
+        version      INTEGER NOT NULL DEFAULT 0,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS match_seats (
+        match_id   UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        seat       SMALLINT NOT NULL,
+        user_id    UUID REFERENCES users(id) ON DELETE SET NULL,
+        joined_at  TIMESTAMPTZ,
+        PRIMARY KEY (match_id, seat),
+        UNIQUE (match_id, user_id)
+      )`);
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS match_actions (
+        match_id  UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        seq       INTEGER NOT NULL,
+        seat      SMALLINT NOT NULL,
+        action    JSONB NOT NULL,
+        at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (match_id, seq)
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id)`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status)`);
+    await c.query(`
+      CREATE OR REPLACE FUNCTION update_updated_at() RETURNS TRIGGER AS $$
+      BEGIN NEW.updated_at = NOW(); RETURN NEW; END;
+      $$ LANGUAGE plpgsql`);
+    await c.query(`CREATE OR REPLACE TRIGGER matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION update_updated_at()`);
+  }
+
   // Two tables from the original single-game server that nothing reads. Dropped only while they
   // hold nothing of value: player_stats rows were only ever created with every counter at its
   // default, and game_actions was never written by this API. Anything else is left alone.
@@ -184,7 +228,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {
