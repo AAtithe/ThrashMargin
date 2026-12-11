@@ -63,7 +63,9 @@ export type UnitTask =
   | { kind: 'none' }
   | { kind: 'contract'; contractId: string }
   | { kind: 'patrol' }
-  | { kind: 'mission'; mission: AgentMission; target: string; city: CityId; daysLeft: number };
+  | { kind: 'mission'; mission: AgentMission; target: string; city: CityId; daysLeft: number }
+  /** Armies (armies.ts): a company riding with one of the house's mule trains. */
+  | { kind: 'escort'; unitId: string };
 
 export type AgentMission = 'court' | 'spy' | 'sabotage' | 'guard';
 
@@ -96,6 +98,76 @@ export interface Unit {
   veterancy: number;
   /** A company's strength when it took its current contract (rout below a third of it). */
   startStrength: number;
+  /** Armies only (armies.ts; absent in Classic): how the company fights, who leads it, what it has done. */
+  stance?: Stance;
+  captain?: Captain;
+  record?: CompanyRecord;
+}
+
+/**
+ * Armies (armies.ts), on in Story and Free play: a company's stance decides how hard it fights and when
+ * its captain falls back from a battle it would likely lose.
+ */
+export type Stance = 'aggressive' | 'steady' | 'defensive';
+export type CaptainTrait = 'bold' | 'wary' | 'shrewd' | 'drillmaster' | 'hunter';
+export interface Captain {
+  name: string;
+  trait: CaptainTrait;
+}
+/** A company's lifetime record. */
+export interface CompanyRecord {
+  won: number;
+  lost: number;
+  withdrawn: number;
+  contracts: number;
+  /** Brigand and corsair bands beaten, on escort or on patrol. */
+  brigands: number;
+  /** Ducats of plunder and bounty. */
+  loot: number;
+}
+
+export interface BattleSide {
+  /** The house, or null for a prince's army, raiders, brigands or corsairs. */
+  house: HouseId | null;
+  name: string;
+  /** Fighting strength on the day, stance and captain included. */
+  strength: number;
+  /** Men before the fight, and men lost. */
+  men: number;
+  lost: number;
+}
+
+/**
+ * What a battle was: a campaign's engagement against a prince's army, a clash between two houses'
+ * companies, a sortie against a garrison, brigands or corsairs beaten off a train under escort, or a
+ * band hunted down by a patrol.
+ */
+export type BattleKind = 'engagement' | 'clash' | 'sortie' | 'escort' | 'hunt';
+
+/** A battle the player's company fought, for the report card, the news and the map. */
+export interface Battle {
+  id: string;
+  day: number;
+  kind: BattleKind;
+  city: CityId;
+  /** Fought on the road between two cities (escort, hunt), or null in a city. */
+  road: [CityId, CityId] | null;
+  /** The player's side. */
+  a: BattleSide;
+  b: BattleSide;
+  result: 'won' | 'lost' | 'withdrew';
+  unitId: string;
+  stance: Stance;
+  /** The chance the player's side had, 0..1. */
+  odds: number;
+  /** Veterancy gained, in points of a hundred. */
+  veterancy: number;
+  loot: number;
+  standing: number;
+  /** "9 of 12 engagements won", or null. */
+  progress: string | null;
+  /** A rank won, a rout, a contract broken or fulfilled. */
+  note: string | null;
 }
 
 export interface Building {
@@ -150,6 +222,10 @@ export interface Contract {
   holder: HouseId | null;
   unitId: string | null;
   status: 'open' | 'taken' | 'done' | 'failed' | 'lapsed';
+  /** Armies: a campaign won by this day pays its bonus and two fifths more. */
+  swiftBy?: number;
+  /** Armies: battles declined in a row; three and the employer ends the contract. */
+  withdrawals?: number;
 }
 
 export interface Loan {
@@ -175,6 +251,8 @@ export interface Chronicle {
   tone: 'info' | 'good' | 'bad' | 'warn' | 'story';
   kind: ChronicleKind;
   city?: CityId;
+  /** Armies: the battle report this entry tells of (GameState.battles). */
+  battle?: string;
 }
 
 /**
@@ -376,6 +454,8 @@ export interface GameState {
   variety?: VarietyState;
   /** Only with options.mode 'story': which systems are open. */
   story?: StoryState;
+  /** Armies only (MODE_PRESETS armies): the player's battles, newest first, capped. */
+  battles?: Battle[];
 }
 
 export type Difficulty = 'apprentice' | 'factor' | 'banker';
@@ -401,4 +481,6 @@ export type GameAction =
   | { type: 'REPAY'; amount: number }
   | { type: 'LEND'; city: CityId; amount: number }
   | { type: 'RENAME_UNIT'; unitId: string; name: string }
+  | { type: 'STANCE'; unitId: string; stance: Stance }
+  | { type: 'ESCORT'; unitId: string; trainId: string | null }
   | { type: 'READ_CHAPTER' };

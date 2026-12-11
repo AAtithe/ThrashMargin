@@ -21,10 +21,11 @@ import positionsJson from '../content/positions.json';
 import lanesJson from '../content/map-lanes.json';
 import { CITIES, CITY, GOOD, ROUTES, UNIT } from '../sim/content';
 import { bestEdge, cityOpen, findPath, routeKey } from '../sim/map';
-import type { GameState, HouseId, Unit } from '../sim/types';
+import type { Battle, GameState, HouseId, Unit } from '../sim/types';
 import { strength } from '../sim/world';
 import { usePace } from '../lib/motion';
 import { Icon } from './icons';
+import { ArmyMapLayer } from './ArmyMapLayer';
 import '../map.css';
 
 type Pt = [number, number];
@@ -159,6 +160,9 @@ export function unitPoint(u: Unit, frac: number): [number, number] {
 export function cityPoint(id: string): [number, number] {
   return POS[id] ?? [0, 0];
 }
+
+/** Where a battle is drawn (ArmyMapLayer): its city, or halfway along the road it was fought on. */
+const battlePoint = (b: Battle): Pt => (b.road ? along(laneOf(b.road[0], b.road[1], 'land'), 0.5) : POS[b.city] ?? [0, 0]);
 
 const linePoints = (pts: Pt[]) => pts.map(p => `${Math.round(p[0] * 10) / 10},${Math.round(p[1] * 10) / 10}`).join(' ');
 const LANE_POINTS: Record<string, string> = {};
@@ -2011,6 +2015,8 @@ export default function MapView({
           })}
           {/* Stacks under the units: a touch screen's larger hit area must not take a unit's tap. */}
           {stacks.map(stackEl)}
+          {/* Armies (Story and Free play): recent battles and the house's condotte. */}
+          <ArmyMapLayer s={s} q={q} place={battlePoint} cityAt={cityPoint} cityR={tierR} />
           {placed.filter(p => !p.under && p.u.owner !== 'player').map(unitEl)}
           {placed.filter(p => !p.under && p.u.owner === 'player').map(unitEl)}
           {/* The selected unit stays in sight over a town, but leaves the town its clicks. */}

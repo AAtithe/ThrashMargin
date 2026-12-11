@@ -27,6 +27,7 @@ import { UI } from '../theme';
 import { Icon } from './icons';
 import { Bar, Btn, Cargo, Empty, GoodName, Qty, SOFT, Section, Stat, Title, d, num } from './ui';
 import type { RouteEditorState } from './GuidedTour';
+import { ArmyBlock, ContractMissions } from './ArmyPanel';
 
 export interface PanelProps {
   s: GameState;
@@ -62,6 +63,7 @@ function taskLabel(s: GameState, u: Unit): string {
     return c ? `${contractSummary(c)} (${c.progress}/${c.needed})` : 'Under contract';
   }
   if (t.kind === 'patrol') return 'Patrolling the roads round its city';
+  if (t.kind === 'escort') return `Escorting ${s.units.find(x => x.id === t.unitId)?.name ?? 'a train'}`;
   if (t.kind === 'mission') {
     const target = t.mission === 'court' || t.mission === 'guard' ? '' : ` against ${s.houses[t.target as HouseId]?.name ?? t.target}`;
     return `${MISSION_NAME[t.mission]}${target}, ${t.daysLeft} days left`;
@@ -436,6 +438,7 @@ function CompanyBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
   const patrolA: GameAction = { type: 'PATROL', unitId: u.id, on: u.task.kind !== 'patrol' };
   return (
     <>
+      <ArmyBlock s={s} act={act} why={why} u={u} />
       <Section title="Company" icon="company">
         <Stat label="Strength" icon="condotte" value={Math.round(strength(u))} />
         <Stat label="Men" value={troopCount(u.troops)} />
@@ -804,7 +807,7 @@ export function ContractsPanel({ s, onSelectUnit, onSelectCity }: { s: GameState
             <span className="hn-listbtn-side">{taskLabel(s, u)}</span>
           </button>
         ))}
-        {mine.map(c => <div key={c.id} style={{ margin: '0.3rem 0' }}><Bar have={c.progress} need={c.needed} /></div>)}
+        <ContractMissions s={s} mine={mine} onSelectUnit={onSelectUnit} onSelectCity={onSelectCity} />
       </Section>
       <Section title={`Offers (${offers.length})`} icon="debt">
         {offers.length === 0 && <Empty>No offers in cities open to you.</Empty>}

@@ -31,6 +31,8 @@ import {
 } from '../sim/modes';
 import type { SystemId } from '../sim/types';
 import { FONT, UI } from '../theme';
+import { BattlePopup } from '../components/BattleReport';
+import { armiesOn } from '../sim/armies';
 
 /** Days per second at each speed. */
 const SPEEDS: readonly { label: string; rate: number; icon: IconName }[] = [
@@ -815,6 +817,8 @@ export default function GameScreen() {
               if (sel) setTab('selected');
             }}
             onOrder={order} />
+          {/* Armies (Story and Free play): the player's newest battle, until put away. */}
+          {armiesOn(s) && <BattlePopup s={s} hidden={modalOpen || !!tourPlan} onShow={selectUnit} />}
           {targeting && (
             <div className="hn-hint">
               {touch ? 'Tap' : 'Click'} a city to send {selectedUnit?.name ?? 'the unit'} there.{touch ? ' ' : ' Escape cancels.'}
