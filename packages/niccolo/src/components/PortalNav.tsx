@@ -6,7 +6,7 @@ interface PortalNavProps {
   variant?: 'header' | 'footer';
 }
 
-/** Chrome for moving between the three games and managing the Thrash Margin account
+/** Chrome for moving between the three games and managing the Race of Scorpions account
  * session — Niccolo itself has no accounts, this just reflects/controls the same
  * tm_token/tm_user localStorage keys the other games' PortalNavs write. */
 export default function PortalNav({ variant = 'header' }: PortalNavProps) {
@@ -27,7 +27,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
           <>
             <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
             <a href="/thrash-margin/" className="portal-nav-link" style={styles.link}>
-              🎮 Thrash Margin
+              🎮 Race of Scorpions
             </a>
           </>
         )}

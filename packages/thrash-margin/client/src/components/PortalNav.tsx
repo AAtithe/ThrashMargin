@@ -75,7 +75,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
           </>
         )}
         <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
-        {/* Base-relative, like the Sign in link below — this is Thrash Margin's own route. */}
+        {/* Base-relative, like the Sign in link below — this is Race of Scorpions' own route. */}
         <a href={`${import.meta.env.BASE_URL}feedback`} className="portal-nav-link" style={styles.link}>
           💬 Feedback
         </a>
@@ -110,7 +110,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
             </button>
           </>
         ) : (
-          // Base-relative, unlike the cross-app links above: this points at Thrash Margin's
+          // Base-relative, unlike the cross-app links above: this points at Race of Scorpions'
           // own login route, so it must resolve under whatever base this app is served from
           // (`/` in local dev, `/thrash-margin/` in the portal build) rather than a hardcoded
           // production path.

@@ -1,4 +1,4 @@
-# DEPLOY.md — Thrash Margin deployment guide
+# DEPLOY.md — Race of Scorpions deployment guide
 
 ## Stack
 

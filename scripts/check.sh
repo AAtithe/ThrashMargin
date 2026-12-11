@@ -19,7 +19,7 @@ node scripts/sync-shared.mjs --check
 step "Typecheck: /api entry points"
 "$TSC" -p tsconfig.api.json
 
-step "Typecheck: Thrash Margin (API, then client)"
+step "Typecheck: Race of Scorpions (API, then client)"
 "$TSC" --noEmit -p packages/thrash-margin/tsconfig.json
 (cd packages/thrash-margin/client && ./node_modules/.bin/tsc --noEmit)
 

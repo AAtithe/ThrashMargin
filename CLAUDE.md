@@ -1,4 +1,4 @@
-# The Thrash Margin portal — working notes
+# The Race of Scorpions portal — working notes
 
 Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
 `packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
@@ -22,7 +22,7 @@ The gate lives at:
 
 | Game | File |
 |---|---|
-| Thrash Margin | `packages/thrash-margin/client/src/pages/Lobby.tsx` |
+| Race of Scorpions | `packages/thrash-margin/client/src/pages/Lobby.tsx` |
 | Banco di Niccolò | `packages/niccolo/src/pages/Lobby.tsx` |
 | Niccolò Rising | `packages/niccolo-rising/src/pages/Lobby.tsx` |
 | The House of Niccolò | `packages/house-of-niccolo/src/pages/Lobby.tsx` |
@@ -193,7 +193,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (`scripts/ladder.ts`: three scripted plans, `bot.ts`, `bot-banker.ts` and `bot-captain.ts`, over 150
   seeds per plan and difficulty; about 40 minutes for 450 games on four cores, so not in check). Use it
   for any balance change; the targets and the last results are in the design doc §7 and §10.
-- **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
+- **Race of Scorpions has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.
 - **Typecheck before trusting any measurement taken mid-refactor.** `tsx` transpiles without
@@ -207,9 +207,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   which runs each game's Vite server itself); `--quick` is what CI runs, and naming games runs only
   those. Every tour driver waits 1.5s on each new step before acting and fails if the step moved:
   a step that completes itself is the bug that hides from a fast script, and it shipped once
-  (Thrash Margin's attack step read as done on arrival because it watched the game log). Each
+  (Race of Scorpions' attack step read as done on arrival because it watched the game log). Each
   driver also checks the save for the real effects of the run, and none of them may pass on timing
-  luck. Thrash Margin's card also carries `data-tour-done` while it pauses after a finished step.
+  luck. Race of Scorpions' card also carries `data-tour-done` while it pauses after a finished step.
 - **A guided tour is only verified by driving it in a browser.** All eight tour cards carry
   `data-tour-target`, naming the element actually being ringed — the resolved one, where a step
   offers several candidates — so a script can walk every step by clicking what the card names

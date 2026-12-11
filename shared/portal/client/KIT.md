@@ -5,7 +5,7 @@ line and screen-reader live region, so hover, press, focus-visible, disabled, 40
 16px phone field text and reduced motion are written once instead of seven times.
 
 `npm run sync-shared` copies both files into each game's client `lib/` folder (beside
-`Loading.tsx`): `src/lib/` in most games, `client/src/lib/` in Thrash Margin. Never edit those
+`Loading.tsx`): `src/lib/` in most games, `client/src/lib/` in Race of Scorpions. Never edit those
 copies; edit the originals here and run `npm run sync-shared`.
 
 ## 1. Import the stylesheet once
@@ -23,7 +23,7 @@ import './styles.css';
 
 The kit has no colours of its own. Add this block to the game's `styles.css`, inside the light
 `:root { ... }` block, next to the `--ui-*` tokens. Swap `--ui-brass` for whatever the game's
-current primary Button uses (Fireline and Thrash Margin: `--ui-accent`; Thrash Margin's ink on it
+current primary Button uses (Fireline and Race of Scorpions: `--ui-accent`; Race of Scorpions' ink on it
 is `--ui-accent-ink`), and copy the font stack, radius and sizes from the game's `buttonBase`.
 
 ```css
@@ -96,7 +96,7 @@ What the kit Button takes: `tone` (`default`, `primary`, `quiet`, `danger`), `si
 
 Keep every `id`, `data-tour-*` attribute and visible label exactly as it was: the tour scripts
 (`scripts/tours/*.cjs`) and `scripts/loading-check.cjs` select on them. A game tone the kit lacks
-(Thrash Margin's `move` and `attack`) stays in the game: pass `className` and a game rule that sets
+(Race of Scorpions' `move` and `attack`) stays in the game: pass `className` and a game rule that sets
 `--kit-btn-face`, `--kit-btn-ink` and `--kit-btn-edge`, the three variables every tone sets.
 
 ## 4. Say why a control is disabled

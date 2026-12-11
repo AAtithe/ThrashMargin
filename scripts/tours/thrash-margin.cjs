@@ -1,5 +1,5 @@
 /**
- * Thrash Margin: the guided turn (any map) and the tutorial map's coach, played in a browser.
+ * Race of Scorpions: the guided turn (any map) and the tutorial map's coach, played in a browser.
  *
  *   npm run tours -- thrash-margin            # full matrix
  *   npm run tours -- thrash-margin --quick    # what CI runs

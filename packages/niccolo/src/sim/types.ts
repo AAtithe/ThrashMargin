@@ -646,7 +646,7 @@ export type AgentPlacement =
  * hostile — whether to plant corrupted news and where, and whether to attempt sabotage this week.
  * Every other house (and every other mechanic) is unaffected; this never touches persistence,
  * networking, or story content. Collected once per week via a decision prompt shown instead of
- * advancing immediately, mirroring Thrash Margin's own same-device hotseat pattern.
+ * advancing immediately, mirroring Race of Scorpions' own same-device hotseat pattern.
  */
 export interface HotseatDecision {
   tradeGoodId: string;

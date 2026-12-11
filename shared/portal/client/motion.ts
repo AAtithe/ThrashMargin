@@ -402,7 +402,7 @@ export function signed(amount: number, format: (n: number) => string = String): 
 /**
  * Shared keyframes and utility classes, injected once as a <style> tag (the CSP allows inline
  * styles, not inline scripts). Keyframe names carry a `tm-motion-` prefix so they can never replace a
- * game's own keyframes (an unprefixed `tm-pulse` once overrode Thrash Margin's). Animation durations read `--tm-motion` (1, 0.4 or 0), so pace
+ * game's own keyframes (an unprefixed `tm-pulse` once overrode Race of Scorpions'). Animation durations read `--tm-motion` (1, 0.4 or 0), so pace
  * changes apply to CSS animations too. Colours are never set here: callers style with tokens.
  *
  *   tm-anim-pop      scale in from 0.85 with a small overshoot

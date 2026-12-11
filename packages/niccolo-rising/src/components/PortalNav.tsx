@@ -27,7 +27,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
           <>
             <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
             <a href="/thrash-margin/" className="portal-nav-link" style={styles.link}>
-              🎮 Thrash Margin
+              🎮 Race of Scorpions
             </a>
           </>
         )}

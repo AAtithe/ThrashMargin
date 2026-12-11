@@ -17,7 +17,7 @@
  * - The run opens, and reaches the closing card. The driver acts only on the control the card names
  *   (`data-tour-target`), so a step pointing at a missing, disabled or covered control is a failure.
  * - **No step completes itself.** When a real step first appears the driver does nothing for 1.5 s
- *   and asserts it is still showing; only then does it act. (Thrash Margin once had a step that was
+ *   and asserts it is still showing; only then does it act. (Race of Scorpions once had a step that was
  *   already "done" when reached and flashed past in 650 ms; fast clicking hid it.) The welcome and
  *   closing cards are manual and exempt. A step the run passes over on purpose because it is
  *   already satisfied must say so in `data-tour-skipped`, and the driver checks the reason against

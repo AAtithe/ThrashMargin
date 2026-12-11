@@ -1,5 +1,5 @@
 /**
- * Thrash Margin — every type the simulation, the API and the client share.
+ * Race of Scorpions — every type the simulation, the API and the client share.
  *
  * Save format version 2. Version 1 (the single-file prototype engine) kept one treasury and one
  * research list on the root of the state, which is why hot seat's second player spent the first

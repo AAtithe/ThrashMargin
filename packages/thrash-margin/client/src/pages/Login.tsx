@@ -14,7 +14,7 @@ function destination(): string {
   return next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/';
 }
 
-/** The game a sign-in is for, so the card names it rather than always saying Thrash Margin. */
+/** The game a sign-in is for, so the card names it rather than always saying Race of Scorpions. */
 const GAME_TITLES: { prefix: string; title: string; subtitle: string }[] = [
   { prefix: '/rising/', title: 'Niccolò Rising', subtitle: 'Bruges · 1460 · in real time' },
   { prefix: '/house/', title: 'The House of Niccolò', subtitle: 'Real-time strategy · Trade · Condotte · 1460 to 1484' },
@@ -91,7 +91,7 @@ export default function Login() {
       <PortalNav variant="header" />
       <div style={s.page}>
         <div style={s.card}>
-        <h1 style={s.title}>{game?.title ?? 'Thrash Margin'}</h1>
+        <h1 style={s.title}>{game?.title ?? 'Race of Scorpions'}</h1>
         <p style={s.subtitle}>{game?.subtitle ?? 'Territory · Economy · Conquest'}</p>
 
         <div style={s.tabs} role="group" aria-label="Sign in or register">

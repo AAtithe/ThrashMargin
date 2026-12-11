@@ -7,7 +7,7 @@
  * the function crashed or ran out of time, and Vercel sent a plain-text error page. Calling
  * `res.json()` on that throws, and every game's catch block then told the player "Network error",
  * which sent anyone investigating after the wrong cause (November 2026: a crashed function reported
- * as a network error on starting a Thrash Margin campaign).
+ * as a network error on starting a Race of Scorpions campaign).
  */
 
 /** The body of an API reply, or null when it is not a JSON object. */

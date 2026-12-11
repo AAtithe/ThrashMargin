@@ -1,4 +1,4 @@
-# Thrash Margin
+# Race of Scorpions
 
 > Every border is a balance sheet.
 

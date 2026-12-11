@@ -112,7 +112,7 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_admin_audit_at ON admin_audit (at DESC)`);
   }
 
-  // Which games an account may play (access.ts in the Thrash Margin API). NULL means every game,
+  // Which games an account may play (access.ts in the Race of Scorpions API). NULL means every game,
   // so every account that existed before this column keeps everything it had.
   if (!(await hasColumn(c, 'users', 'game_access'))) {
     await c.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS game_access JSONB`);

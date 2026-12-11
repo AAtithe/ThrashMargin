@@ -1,5 +1,5 @@
 /**
- * Thrash Margin's visual identity in one place.
+ * Race of Scorpions' visual identity in one place.
  *
  * A war room, after dark or by daylight: charcoal or parchment ground, and one colour per resource
  * so the ledger reads at a glance (brass for gold, field green for food, slate violet for

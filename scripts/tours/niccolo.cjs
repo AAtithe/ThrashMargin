@@ -7,7 +7,7 @@
  * The tour is driven by clicking whatever its card names (`data-tour-target`), never by reading the
  * copy. On every step it checks:
  *   - the step does not complete itself: no action is taken for 1.5s after a real step appears, and
- *     its index must not move (Thrash Margin's attack step once read as done on arrival and the card
+ *     its index must not move (Race of Scorpions' attack step once read as done on arrival and the card
  *     flashed past it). The welcome and closing cards advance on a button and are exempt;
  *   - the target is on screen, enabled (or the card says why not), and is what a click at its centre
  *     actually hits; the ring stays inside the window and the card does not cover the target;

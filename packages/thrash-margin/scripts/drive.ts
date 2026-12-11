@@ -1,5 +1,5 @@
 /**
- * Headless rules harness for Thrash Margin.
+ * Headless rules harness for Race of Scorpions.
  *
  *     npm run drive --workspace=packages/thrash-margin
  *

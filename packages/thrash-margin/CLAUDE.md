@@ -1,4 +1,4 @@
-# CLAUDE.md: Thrash Margin
+# CLAUDE.md: Race of Scorpions
 
 What this game is, how it is built, and the rules for changing it. The rules themselves, and the
 build log, are in `thrash-margin-design.md` at the repo root: read it before changing a rule.

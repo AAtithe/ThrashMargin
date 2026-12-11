@@ -16,7 +16,7 @@ export const SESSION_EXPIRED = 'Your sign-in has expired. Use "Sign out" above, 
 
 /**
  * Cloud persistence for signed-in players, backed by the same Supabase/Postgres `games` table
- * Thrash Margin uses (see packages/niccolo/api/game/*, discriminated by `game = 'niccolo'`).
+ * Race of Scorpions uses (see packages/niccolo/api/game/*, discriminated by `game = 'niccolo'`).
  * The client stays authoritative — the same trust model useGameLocal already has — this hook
  * just mirrors every dispatched action's resulting state to the server so it survives a reload
  * on a different device instead of only in this browser's localStorage.

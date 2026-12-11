@@ -1,5 +1,5 @@
 // Pure graph utilities — no game-specific concepts.
-// Used by both Thrash Margin and Banco di Niccolo.
+// Used by both Race of Scorpions and Banco di Niccolo.
 
 export interface Edge<T = number> {
   from: T;

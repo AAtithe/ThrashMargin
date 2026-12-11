@@ -14,7 +14,7 @@
  * opt-in game is not, so adding one never puts it in front of every existing account.
  */
 export const GAMES = [
-  { key: 'thrash_margin', slug: 'thrash-margin', label: 'Thrash Margin', short: 'TM' },
+  { key: 'thrash_margin', slug: 'thrash-margin', label: 'Race of Scorpions', short: 'RS' },
   { key: 'niccolo', slug: 'niccolo', label: 'Banco di Niccolò', short: 'Niccolò' },
   { key: 'niccolo_rising', slug: 'niccolo-rising', label: 'Niccolò Rising', short: 'Rising' },
   { key: 'tea_race', slug: 'tea-race', label: 'The Tea Race', short: 'Tea Race' },

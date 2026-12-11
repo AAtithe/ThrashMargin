@@ -88,7 +88,7 @@ export default function Lobby() {
         <PortalNav variant="header" />
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div style={{ background: UI.panel, border: `1px solid ${UI.rule}`, borderRadius: 12, padding: '32px 28px', maxWidth: 400, width: '100%', textAlign: 'center' }}>
-            <h1 style={{ fontFamily: FONT.display, fontSize: 32, margin: '0 0 6px', fontWeight: 600 }}>Thrash Margin</h1>
+            <h1 style={{ fontFamily: FONT.display, fontSize: 32, margin: '0 0 6px', fontWeight: 600 }}>Race of Scorpions</h1>
             <Muted style={{ fontSize: 13.5, marginBottom: 20 }}>Sign in to keep your campaigns on your account.</Muted>
             <Button tone="primary" onClick={() => nav('/login?next=/thrash-margin/')}>Sign in or register</Button>
           </div>
@@ -101,7 +101,7 @@ export default function Lobby() {
   // Game access, set per account on the Admin page. Presentational, like the check above: the server
   // refuses every request to a game the account does not have (api/play/[kind].ts).
   if (!hasGameAccess(user, 'thrash_margin')) {
-    return <NoGameAccess title="Thrash Margin" header={<PortalNav variant="header" />} footer={<PortalNav variant="footer" />} />;
+    return <NoGameAccess title="Race of Scorpions" header={<PortalNav variant="header" />} footer={<PortalNav variant="footer" />} />;
   }
 
   return (
@@ -109,7 +109,7 @@ export default function Lobby() {
       <PortalNav variant="header" />
       <header style={{ maxWidth: 1080, margin: '0 auto', padding: '28px 20px 8px', display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 240 }}>
-          <h1 style={{ fontFamily: FONT.display, fontSize: 38, margin: 0, fontWeight: 600, letterSpacing: '-0.01em' }}>Thrash Margin</h1>
+          <h1 style={{ fontFamily: FONT.display, fontSize: 38, margin: 0, fontWeight: 600, letterSpacing: '-0.01em' }}>Race of Scorpions</h1>
           <p style={{ margin: '4px 0 0', color: UI.textSoft, fontSize: 14 }}>Every border is a balance sheet. Take land, feed the army, out-earn your rivals.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5, color: UI.textSoft }}>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the combined portal deployment: a static landing page at "/" plus
-# Niccolo, Niccolò Rising, The House of Niccolò, The Tea Race, Steady Eddie, Fireline and Thrash Margin's client builds under their
+# Niccolo, Niccolò Rising, The House of Niccolò, The Tea Race, Steady Eddie, Fireline and Race of Scorpions' client builds under their
 # own subpaths.
 # The API (packages/thrash-margin/api) is not built here — it's picked up
 # directly by Vercel's function detection via the /api shim files at repo root.
@@ -9,10 +9,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-# The Thrash Margin client has its own lockfile outside the workspaces. `npm ci` installs exactly
+# The Race of Scorpions client has its own lockfile outside the workspaces. `npm ci` installs exactly
 # what the lockfile records and fails if it is out of date, so a deploy cannot pick up different
 # library versions from the last one.
-echo "==> Installing Thrash Margin client dependencies"
+echo "==> Installing Race of Scorpions client dependencies"
 (cd packages/thrash-margin/client && npm ci --no-audit --no-fund)
 
 # Every typecheck and every game's test suite. A failure here stops the build, and a failed build
@@ -41,7 +41,7 @@ npm run build --workspace=packages/founders-ledger -- --base=/founders-ledger/
 echo "==> Building Fireline (base /fireline/)"
 npm run build --workspace=packages/fireline -- --base=/fireline/
 
-echo "==> Building Thrash Margin client (base /thrash-margin/)"
+echo "==> Building Race of Scorpions client (base /thrash-margin/)"
 (cd packages/thrash-margin/client && npm run build -- --base=/thrash-margin/)
 
 echo "==> Assembling dist/"

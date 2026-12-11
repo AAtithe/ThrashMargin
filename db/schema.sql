@@ -50,7 +50,7 @@ DO $$ BEGIN
 END $$;
 
 -- Games
--- `game` discriminates which app owns this row so Thrash Margin, Banco di Niccolo, The Tea Race
+-- `game` discriminates which app owns this row so Race of Scorpions, Banco di Niccolo, The Tea Race
 -- (and any future game) can share one users/games/auth infrastructure instead of standing up a
 -- second database. Existing rows predate this column and default to 'thrash_margin', so no
 -- backfill is needed. There is deliberately no CHECK constraint on the value: adding a game means

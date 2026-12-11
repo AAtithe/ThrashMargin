@@ -438,7 +438,7 @@ function Game({ id }: { id: string | undefined }) {
       <header className="tm-topbar" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 14, padding: '8px 14px', background: UI.panel, borderBottom: `1px solid ${UI.rule}`, flexShrink: 0 }}>
         <button type="button" className="tm-link-btn tm-back" onClick={() => nav('/')} title="Back to the lobby" aria-label="Back to the lobby" style={{ background: 'none', border: 'none', color: UI.textSoft, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, padding: '4px 0', minHeight: phone ? 40 : 32 }}>
           <span style={{ transform: 'rotate(180deg)', display: 'inline-flex' }}><Icon name="next" /></span>
-          <span className="tm-hide-mobile" style={{ fontFamily: FONT.display, fontSize: 16, color: UI.text, fontWeight: 600 }}>Thrash Margin</span>
+          <span className="tm-hide-mobile" style={{ fontFamily: FONT.display, fontSize: 16, color: UI.text, fontWeight: 600 }}>Race of Scorpions</span>
         </button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ width: 10, height: 10, borderRadius: 3, background: fc.fill, border: `1px solid ${fc.edge}` }} />

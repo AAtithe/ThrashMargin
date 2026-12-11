@@ -383,7 +383,7 @@ export default function Lobby() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
               {/* Split, because a finished run and one waiting for your next turn are different
-                  things and this list is read to find the second. Matches the pattern Thrash Margin
+                  things and this list is read to find the second. Matches the pattern Race of Scorpions
                   and Niccolo already use; these two games were the ones still lumping them together. */}
               {([
                 ['In progress', saves.filter(v => v.status === 'active')],

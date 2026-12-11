@@ -397,7 +397,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     const others = (GAMES as { slug: string }[]).filter(o => o.slug !== g.slug);
     ok((await play('GET', others[0].slug, A2, id)).status === 404, `${g.slug}: not visible through another game's endpoint`);
   }
-  // Thrash Margin checks a save before storing it (shared/sim/validate.ts): impossible saves are 400s.
+  // Race of Scorpions checks a save before storing it (shared/sim/validate.ts): impossible saves are 400s.
   {
     const tm = await play('POST', 'thrash-margin', A2, undefined, { name: 'Save check' });
     const tmId = tm.body.gameId as string;
@@ -491,7 +491,7 @@ async function suite(mode: 'fresh' | 'legacy') {
   const D = dave.body.token as string;
   ok((await play('GET', 'tea-race', D)).status === 200, 'access: dave can open The Tea Race');
   const daveTm = await play('GET', 'thrash-margin', D);
-  ok(daveTm.status === 403 && daveTm.body.code === 'no_game_access', 'access: dave is refused Thrash Margin (403)');
+  ok(daveTm.status === 403 && daveTm.body.code === 'no_game_access', 'access: dave is refused Race of Scorpions (403)');
   ok((await play('POST', 'niccolo', D, undefined, { name: 'x' })).status === 403, 'access: dave cannot create a game he does not have');
   ok((await play('GET', 'thrash-margin', A2)).status === 200, 'access: the setting does not change existing accounts');
   ok((await play('GET', 'thrash-margin', undefined)).status === 401, 'access: no token is still 401, not 403');
@@ -504,8 +504,8 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok((await adminApi('PATCH', 'access', T, { id: annId2, game: 'thrash_margin', enabled: 'no' })).status === 400, 'access: enabled must be a boolean');
   ok((await adminApi('PATCH', 'access', T, { id: '00000000-0000-4000-8000-000000000000', game: 'thrash_margin', enabled: false })).status === 404, 'access: unknown account 404');
   const off = await adminApi('PATCH', 'access', T, { id: annId2, game: 'thrash_margin', enabled: false });
-  ok(off.status === 200 && !off.body.games.includes('thrash_margin') && off.body.games.length === allKeys.length - 1, 'access: Thrash Margin turned off for ann, the rest kept');
-  ok((await play('GET', 'thrash-margin', A2)).status === 403, 'access: ann refused Thrash Margin at once, same token');
+  ok(off.status === 200 && !off.body.games.includes('thrash_margin') && off.body.games.length === allKeys.length - 1, 'access: Race of Scorpions turned off for ann, the rest kept');
+  ok((await play('GET', 'thrash-margin', A2)).status === 403, 'access: ann refused Race of Scorpions at once, same token');
   ok((await play('GET', 'tea-race', A2)).status === 200, 'access: ann keeps her other games');
   const annTmSaves = await admin.query(`SELECT COUNT(*)::int AS n FROM games WHERE owner_id = $1 AND game = 'thrash_margin'`, [annId2]);
   ok(annTmSaves.rows[0].n === 1, 'access: turning a game off keeps the saves');

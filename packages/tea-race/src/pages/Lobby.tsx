@@ -548,7 +548,7 @@ export default function Lobby() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
               {/* Split, because a finished game and one waiting for your next turn are different
-                  things and the list is read to find the second. Niccolo and Thrash Margin have both
+                  things and the list is read to find the second. Niccolo and Race of Scorpions have both
                   done this for a while; these two games were the ones still lumping them together. */}
               {([
                 ['In progress', saves.filter(v => v.status === 'active')],

@@ -86,7 +86,7 @@ interface HotseatDecisionModalProps {
 
 /**
  * The hotseat house experiment's weekly decision prompt (Phase 14) — shown instead of advancing
- * immediately when `GameState.hotseatHouseId` names a house, mirroring Thrash Margin's own
+ * immediately when `GameState.hotseatHouseId` names a house, mirroring Race of Scorpions' own
  * same-device "your move" hotseat pattern. Collects the small number of choices
  * `sim/houses.ts` otherwise resolves by `Math.random()` for this one house; every other house is
  * untouched. Plant/sabotage controls only appear for a hostile house — an ally or neutral house

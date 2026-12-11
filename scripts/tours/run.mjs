@@ -77,7 +77,7 @@ for (const game of games) {
   const { dir, port } = GAMES[game];
   const base = `http://localhost:${port}`;
   console.log(`\n==> ${game} (${quick ? 'quick' : 'full'}) on ${base}`);
-  // Thrash Margin's client is its own npm project with its own Vite; the rest use the root's.
+  // Race of Scorpions' client is its own npm project with its own Vite; the rest use the root's.
   const own = path.join(ROOT, dir, 'node_modules/.bin/vite');
   const viteBin = existsSync(own) ? own : path.join(ROOT, 'node_modules/.bin/vite');
   const vite = spawn(viteBin, ['--port', String(port), '--strictPort'], {

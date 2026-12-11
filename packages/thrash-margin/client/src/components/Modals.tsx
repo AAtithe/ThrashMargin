@@ -396,7 +396,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
   ];
   return (
     <Modal onClose={onClose} label="How to play" width={560}>
-      <ModalHeader kicker="Thrash Margin" title="How to play" onClose={onClose} />
+      <ModalHeader kicker="Race of Scorpions" title="How to play" onClose={onClose} />
       <div style={{ padding: 18, display: 'grid', gap: 10 }}>
         {rows.map(([k, v]) => (
           <div key={k} style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 10, fontSize: 12.5 }}>

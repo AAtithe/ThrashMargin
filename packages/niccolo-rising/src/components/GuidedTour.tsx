@@ -349,7 +349,7 @@ interface Props {
    * display. It is a prop rather than the caller unmounting the run because the run's place in
    * the walk lives in this component: unmounting throws away both the captured memory and the
    * step index, and the card comes back at step one, so the run loops and never reaches its last
-   * step. Thrash Margin hit this on its end-of-turn dispatch; here it is the same structure.
+   * step. Race of Scorpions hit this on its end-of-turn dispatch; here it is the same structure.
    */
   hidden?: boolean;
 }

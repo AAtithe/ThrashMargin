@@ -378,7 +378,7 @@ async function checkGame(browser, g) {
       }
     });
   }
-  // Thrash Margin's Research tab, on a game partway through the expanded tree: one choice of
+  // Race of Scorpions' Research tab, on a game partway through the expanded tree: one choice of
   // one taken (so a closed option shows), prerequisites met and unmet, and money to spend.
   if (g.key === 'thrash-margin') {
     const mid = JSON.parse(JSON.stringify(state));
