@@ -572,6 +572,7 @@ function points(){
   p+=PULSE_PTS*new Set((S.pulse||[]).map(x=>weekNo(x.ts))).size;
   p+=DELI_PTS*new Set(deliWeeks().map(x=>weekNo(x.ts))).size;
   p+=MONTH_PTS*(S.monthCloses||[]).length;
+  p+=ideaPoints();
   p+=WTS_PTS*wtsProcs().reduce((a,x)=>a+(x.log||[]).length,0);
   p+=LINE_PTS*lineLog().filter(e=>e.where==='below'&&e.worked).length;
   const sessWeeks=new Set();(S.sessions||[]).forEach(s=>{if(s.status==='done'&&s.takeaway&&!sessWeeks.has(weekNo(s.doneTs))){sessWeeks.add(weekNo(s.doneTs));p+=SESSION_PTS;}});
@@ -1062,9 +1063,67 @@ function journalPatterns(now=Date.now()){
 }
 function decideIdea(id,how,now=Date.now()){
   const e=(S.journal||[]).find(x=>x.id===id);if(!e)return null;
+  if(e.kind==='idea'&&(e.status==='live'||e.status==='done')){if(e.status==='live'&&(how==='parked'||how==='dropped'))return ideaRetire(e.id,how,now);return null;}
+  if(how==='live')return ideaGoLive(e.id,{},now);
   if(how==='acted'){e.status='acted';e.decidedAt=now;return addTodo({text:e.text.length>140?e.text.slice(0,137)+'...':e.text,type:'Start',h:'month',hours:1,source:'jr-'+e.id});}
-  if(how==='parked'||how==='dropped'){e.status=how;e.decidedAt=now;return e;}
+  if(how==='parked'||how==='dropped'){e.status=how;e.decidedAt=now;if(how==='parked')e.reviewedAt=now;return e;}
   return null;
+}
+
+/* ---------- The ideas ledger: one major initiative live at a time, the rest parked and reviewed monthly ----------
+   Ideas are Notes of kind 'idea'. Status: open (to decide), acted (a small action on the list), live (the one
+   major initiative), parked, dropped, done (the live initiative, finished). Finishing scores; parking never does. */
+const IDEA_DONE_PTS=40, IDEA_MIN_LIVE=7*DAY, IDEA_QUARTER=90*DAY, IDEA_REVIEW_EVERY=30*DAY;
+const IDEA_STATUS={acted:'Action',live:'Live',parked:'Parked',dropped:'Dropped',done:'Finished'};
+const IDEA_EFFECT=['Hardly any','Some','Real','Big','Huge'];
+const IDEA_EFFORT=['Days','Weeks','A month','A quarter','A year'];
+const ideasAll=()=>(S.journal||[]).filter(e=>e.kind==='idea');
+const ideaById=id=>ideasAll().find(e=>e.id===id)||null;
+const ideaLive=()=>ideasAll().find(e=>e.status==='live')||null;
+const ideasToDecide=()=>ideasAll().filter(e=>e.status==='open');
+const ideasDone=()=>ideasAll().filter(e=>e.status==='done');
+/* Biggest effect on clients first, then least effort; unscored ideas last. */
+function ideasParked(){return ideasAll().filter(e=>e.status==='parked').sort((a,b)=>(b.effect||0)-(a.effect||0)||(a.effort||9)-(b.effort||9)||a.ts-b.ts);}
+const ideaReviewedAt=e=>Math.max(e.reviewedAt||0,e.decidedAt||0,e.ts||0);
+function ideasReviewDue(now=Date.now()){return ideasParked().filter(e=>now-ideaReviewedAt(e)>=IDEA_REVIEW_EVERY);}
+const ideaStepPrefix=e=>'idl-'+e.id+'-';
+const ideaSteps=e=>S.todos.filter(t=>t.source&&t.source.startsWith(ideaStepPrefix(e)));
+const ideaOpenSteps=e=>ideaSteps(e).filter(t=>!t.done);
+function ideaScore(id,field,n){
+  const e=ideaById(id);if(!e||(field!=='effect'&&field!=='effort'))return null;
+  const v=Math.round(Number(n));if(!(v>=1&&v<=5))return null;e[field]=v;return e;
+}
+function ideaAdd(text,now=Date.now()){return journalAdd(text,'idea',{},now);}
+/* Refused while another initiative is live, unless swap: then the live one is parked first. */
+function ideaGoLive(id,o={},now=Date.now()){
+  const e=ideaById(id);if(!e||e.status==='live'||e.status==='done')return null;
+  const cur=ideaLive();if(cur){if(!o.swap)return null;ideaRetire(cur.id,'parked',now);}
+  e.status='live';e.liveAt=now;e.decidedAt=now;e.reviewedAt=now;
+  const td=S.todos.find(t=>t.source==='jr-'+e.id&&!t.done);if(td)S.todos=S.todos.filter(t=>t!==td);
+  return e;
+}
+/* Off the live slot without finishing: its unfinished steps come off the list, so the list stays honest. */
+function ideaRetire(id,how,now=Date.now()){
+  const e=ideaById(id);if(!e||e.status!=='live'||(how!=='parked'&&how!=='dropped'))return null;
+  const open=new Set(ideaOpenSteps(e));S.todos=S.todos.filter(t=>!open.has(t));
+  e.status=how;e.decidedAt=now;e.reviewedAt=now;e.liveDays=(e.liveDays||0)+Math.max(0,Math.round((now-(e.liveAt||now))/DAY));return e;
+}
+function ideaFinish(id,now=Date.now()){
+  const e=ideaById(id);if(!e||e.status!=='live')return null;
+  const open=new Set(ideaOpenSteps(e));S.todos=S.todos.filter(t=>!open.has(t));
+  e.status='done';e.finishedAt=now;e.decidedAt=now;return e;
+}
+const ideaScores=e=>e.status==='done'&&(e.finishedAt||0)-(e.liveAt||0)>=IDEA_MIN_LIVE;
+function ideaKeepParked(id,now=Date.now()){const e=ideaById(id);if(!e||e.status!=='parked')return null;e.reviewedAt=now;return e;}
+function ideaStep(id,text,now=Date.now()){
+  const e=ideaById(id);if(!e||e.status!=='live')return null;const v=String(text||'').trim().slice(0,140);if(!v)return null;
+  return addTodo({text:v,type:'Start',h:'week',hours:0,source:ideaStepPrefix(e)+uid(),createdAt:now});
+}
+function ideaPoints(){return ideasAll().filter(ideaScores).length*IDEA_DONE_PTS;}
+function ideasSummary(now=Date.now()){
+  const live=ideaLive();
+  return {live:live?{id:live.id,text:live.text,days:Math.floor((now-(live.liveAt||now))/DAY),openSteps:ideaOpenSteps(live).length,overQuarter:now-(live.liveAt||now)>IDEA_QUARTER}:null,
+    toDecide:ideasToDecide().length,parked:ideasParked().length,reviewDue:ideasReviewDue(now).length,done:ideasDone().length};
 }
 
 /* ---------- The daily reminder: the first thing he sees on his first open of the day ---------- */
@@ -1076,7 +1135,7 @@ function dailyReminder(now=Date.now()){
   const rs=receipts();const fact=rs.length?rs[n%rs.length]:'';
   const nudges=[];
   if(!todayOf(S.mornings)&&inWindow(MORNING_HOURS,now))nudges.push('Set today\u2019s one thing before the inbox.');
-  const open=(S.journal||[]).filter(e=>e.kind==='idea'&&e.status==='open').length;if(open)nudges.push(`${plural(open,'idea')} waiting for a decision in Notes.`);
+  const open=(S.journal||[]).filter(e=>e.kind==='idea'&&e.status==='open').length;if(open)nudges.push(`${plural(open,'idea')} waiting for a decision in Ideas.`);
   const ds=deliStatus();if(ds&&weekNo(deliWeeks().slice(-1)[0].ts)!==weekNo(now)&&new Date(now).getDay()===1)nudges.push('Monday: log last week\u2019s deli numbers.');
   if(reviewDue()&&new Date(now).getDay()===5)nudges.push('Friday review is due.');
   return {line,pinned:pinned.length>0,fact,nudges};
@@ -1136,8 +1195,8 @@ function renderTabs(){
   const unplayed=S.calls.filter(c=>S.answers[c.id]==null).length+(S.pendingCall?1:0)+FOUNDING.filter(c=>S.answers[c.id]==null).length;
   const sysWaiting=sysToday().call&&!sysToday().played;
   const oc=offCurrent();const offDue=oc&&dayKey(oc.day)!==dayKey(Date.now())&&oc.day<Date.now();
-  const ideasOpen=(S.journal||[]).filter(e=>e.kind==='idea'&&e.status==='open').length;
-  const badge={journal:ideasOpen?String(ideasOpen):'',today:sysWaiting?'1':'',off:offDue?'due':'',review:reviewDue()?'due':'',coach:openSession()?'1':'',actions:open?String(open):'',calls:unplayed?String(unplayed):''};
+  const IS=ideasSummary();const ideasWaiting=IS.toDecide+IS.reviewDue;
+  const badge={ideas:ideasWaiting?String(ideasWaiting):'',today:sysWaiting?'1':'',off:offDue?'due':'',review:reviewDue()?'due':'',coach:openSession()?'1':'',actions:open?String(open):'',calls:unplayed?String(unplayed):''};
   const mark=n=>n==='due'?'<span class="due" aria-label="due"></span>':n?`<span class="n">${n}</span>`:'';
   const g=groupOf(S.view);
   $('#tabs').innerHTML=GROUPS.map(G=>{const bs=G.pages.map(([k])=>badge[k]).filter(Boolean);const n=bs.includes('due')?'due':bs.length?String(bs.reduce((a,x)=>a+(Number(x)||0),0)):'';
@@ -1149,7 +1208,7 @@ function renderTabs(){
 /* Five sections, each with its pages. The tab bar goes to the page last used in a section. */
 const GROUPS=[
   {k:'today',label:'Today',ico:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',pages:[['today','Today'],['reset','Reset']]},
-  {k:'week',label:'Week',ico:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',pages:[['actions','Actions'],['systems','Systems'],['review','Friday review'],['off','Phone off']]},
+  {k:'week',label:'Week',ico:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',pages:[['actions','Actions'],['ideas','Ideas'],['systems','Systems'],['review','Friday review'],['off','Phone off']]},
   {k:'numbers',label:'Numbers',ico:'<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',pages:[['deli','Deli'],['stats','Stats'],['month','Month']]},
   {k:'coach',label:'Coach',ico:'<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>',pages:[['journal','Notes'],['line','The line'],['coach','Session'],['calls','Play']]},
   {k:'future',label:'Future',ico:'<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',pages:[['future','2030']]}
@@ -1467,7 +1526,10 @@ function nowItems(now=Date.now()){
   const dl=deliWeeks().slice(-1)[0];if(!dl||weekNo(dl.ts)!==wk)push('deli','Deli turnaround','Log this week\u2019s deli numbers','Five numbers: sales, cost of sales, labour, other costs, cash.',{label:'Log them',attr:'data-tab="deli"'});
   const pl=pulseLatest();if(!pl||weekNo(pl.ts)!==wk)push('pulse','Firm pulse','Three numbers for the firm','Cash, fees billed, pipeline. Facts beat the 3am story.',{label:'Log them',attr:'data-tab="stats"'});
   const pil=habits().find(h=>h.id==='pilates');if(pil&&!habitMet(pil.id)&&(wd>=3||wd===0))push('pilates','Non-negotiable',`${pil.name}: not done this week`,'Book it now, or log it if you went.',{label:'I went today',attr:`data-act="habitLog" data-id="${pil.id}"`});
-  const ideas=(S.journal||[]).filter(e=>e.kind==='idea'&&e.status==='open').length;if(ideas)push('ideas','Notes',`${plural(ideas,'idea')} waiting for a decision`,'Act, park or drop.',{label:'Decide',attr:'data-tab="journal"'});
+  const IS=ideasSummary(now);
+  if(IS.toDecide)push('ideas','Ideas',`${plural(IS.toDecide,'idea')} waiting for a decision`,'Score it, then make it live, park it or drop it.',{label:'Decide',attr:'data-tab="ideas"'});
+  if(IS.live&&!IS.live.openSteps)push('idea-step','Live initiative','Give it a next step',`${esc(IS.live.text.length>90?IS.live.text.slice(0,87)+'...':IS.live.text)}. A live initiative with no next step on your list is a wish.`,{label:'Add the step',attr:'data-tab="ideas"'});
+  if(IS.reviewDue)push('idea-review','Ideas ledger',`Review ${plural(IS.reviewDue,'parked idea')}`,'Once a month: keep it parked, make it live or drop it.',{label:'Review',attr:'data-tab="ideas"'});
   if(openSession())push('session','Coach session','Your agenda is ready','Close it after the session with what you are taking away.',{label:'Open it',attr:'data-tab="coach"'});
   const sys=sysToday();if(sys.call&&!sys.played)push('sys','Today\u2019s system call',esc(sys.call.title),'One call a day. Make the world-class one and it is yours.',{label:'Play it',attr:'data-tab="calls"'});
   const call=S.calls.find(c=>S.answers[c.id]==null);if(call||S.pendingCall)push('call','This week\u2019s call',call?call.title:'A new call is ready','A decision under pressure, scored.',{label:'Play it',attr:'data-tab="calls"'});
@@ -1560,21 +1622,22 @@ function vDeli(){
 function vMonth(){
   const key=S.monthView||prevMonthKey();const [y,m]=key.split('-').map(Number);const before=monthOf(new Date(y,m-2,1).getTime());
   const a=monthStats(key),b=monthStats(before);const done=monthClosed(key);
-  const rows=[['Days in charge','active'],['Full days','full'],['Rings closed','rings'],['Actions done','actions'],['Stops done','stops'],['Resets','resets'],['Good things','good'],['Pilates classes','pilates'],['Handovers done','handed']];
+  const IS=ideasSummary();const rows=[['Days in charge','active'],['Full days','full'],['Rings closed','rings'],['Actions done','actions'],['Stops done','stops'],['Resets','resets'],['Good things','good'],['Pilates classes','pilates'],['Handovers done','handed']];
   const hon=Object.entries(S.honourAt||{}).filter(([,ts])=>monthOf(ts)===key).map(([id])=>(HONOURS.find(h=>h.id===id)||{}).name).filter(Boolean);
   return `<section><div class="card"><div class="eyebrow">Monthly close</div><h2>${esc(monthName(key))}</h2>
    <p class="muted">Your own month end: the numbers, what you earned, the letter, your rules, and next month’s focus.</p></div>
   <div class="card"><h3>The month in numbers</h3><div class="tbl-wrap"><table><thead><tr><th></th><th class="num">${esc(monthName(key).split(' ')[0])}</th><th class="num">Month before</th></tr></thead><tbody>
    ${rows.map(([n,k])=>{const d=a[k]-b[k];return `<tr><td>${n}</td><td class="num">${a[k]}${d?` <span class="${d>0?'delta-up':'delta-down'}">${d>0?'+':''}${d}</span>`:''}</td><td class="num">${b[k]}</td></tr>`;}).join('')}
-  </tbody></table></div>${hon.length?`<p class="small">Honours earned: ${hon.map(esc).join(', ')}.</p>`:''}${pulseLine()?`<p class="small">Firm pulse: ${esc(pulseLine())}.</p>`:''}${deliStatus()?`<p class="small">Deli: ${deliStatus().profit>=0?'making':'losing'} ${gbp(Math.abs(deliStatus().profit))} in the last week logged, cash ${gbp(deliStatus().cash)}.</p>`:''}</div>
+  </tbody></table></div>${hon.length?`<p class="small">Honours earned: ${hon.map(esc).join(', ')}.</p>`:''}${pulseLine()?`<p class="small">Firm pulse: ${esc(pulseLine())}.</p>`:''}<p class="small">Ideas ledger: ${IS.live?`live initiative ${IS.live.days} days in`:'nothing live'}, ${IS.parked} parked, ${plural(IS.done,'initiative')} finished.</p>${deliStatus()?`<p class="small">Deli: ${deliStatus().profit>=0?'making':'losing'} ${gbp(Math.abs(deliStatus().profit))} in the last week logged, cash ${gbp(deliStatus().cash)}.</p>`:''}</div>
   ${done?`<div class="card"><p class="delta-up">Closed. Next month’s focus: ${esc(((S.monthCloses||[]).find(x=>x.month===key)||{}).focus||'')}.</p></div>`:`<div class="card"><h3>Close it</h3>
    <div class="row"><button class="btn small ghost" data-goto="letter">Reread my 2030 letter</button></div>
+   ${vIdeaReviewRows(true)}
    <div class="field"><span class="lbl">Your rules</span>${chipRow('mc-rules',['Keep them as they are','Change one now'])}</div>
    <div class="field"><span class="lbl">Next month’s focus</span>${chipRow('mc-focus',MONTH_FOCUS,{other:true})}</div>
    <div class="row"><button class="btn" data-act="monthClose">Close ${esc(monthName(key).split(' ')[0])}</button><span class="small muted">+${MONTH_PTS} points</span></div></div>`}
   </section>`;
 }
-function vMonthCard(){const k=monthDue();if(!k)return '';return `<div class="card call-to"><div class="spread"><div><div class="eyebrow">Month end</div><h3>Close ${esc(monthName(k))}</h3></div><button class="btn small" data-act="monthOpen" data-key="${k}">Close it</button></div><p class="small muted">Five minutes: the month in numbers, your letter, your rules, next month’s focus.</p></div>`;}
+function vMonthCard(){const k=monthDue();if(!k)return '';return `<div class="card call-to"><div class="spread"><div><div class="eyebrow">Month end</div><h3>Close ${esc(monthName(k))}</h3></div><button class="btn small" data-act="monthOpen" data-key="${k}">Close it</button></div><p class="small muted">Five minutes: the month in numbers, your parked ideas, your letter, your rules, next month’s focus.</p></div>`;}
 function vRemindersCard(){
   return `<div class="card" id="reminders"><div class="eyebrow">On your phone</div><h3>Open it like an app, with reminders that work</h3>
    <p class="small">Add it to your home screen: in Safari tap Share, then Add to Home Screen. On Android, open the browser menu and tap Add to Home screen.</p>
@@ -1810,6 +1873,77 @@ function vReminderCard(){
    <div class="row"><button class="btn small" data-act="reminderSeen">Got it</button><span class="small muted">${r.pinned?'From your pinned notes.':'From your rules. Pin any note in Notes to see it here.'}</span></div></div>`;
 }
 let JR={kind:'thought',filter:'all',voice:false,coach:null,asking:false};
+/* ---------- Ideas: the ideas ledger page (Week) ---------- */
+const ideaShort=t=>t.length>140?t.slice(0,137)+'...':t;
+const ideaWhen=ts=>new Date(ts).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+function ideaScoreRows(e){
+  return `<div class="field"><span class="lbl small">Effect on clients</span>${chipRow('ief-'+e.id,IDEA_EFFECT,{act:'idea-effect',selected:e.effect?[IDEA_EFFECT[e.effect-1]]:[]})}</div>
+   <div class="field"><span class="lbl small">Effort to finish</span>${chipRow('ieo-'+e.id,IDEA_EFFORT,{act:'idea-effort',selected:e.effort?[IDEA_EFFORT[e.effort-1]]:[]})}</div>`;
+}
+const ideaScoreLine=e=>e.effect||e.effort?`${e.effect?`Effect: ${IDEA_EFFECT[e.effect-1].toLowerCase()}`:'Effect not scored'} &middot; ${e.effort?`effort: ${IDEA_EFFORT[e.effort-1].toLowerCase()}`:'effort not scored'}`:'Not scored yet';
+function ideaLiveBtn(e){
+  const cur=ideaLive();
+  return cur?`<button class="btn small ghost" data-act="ideaLive" data-id="${e.id}" data-swap="1">Swap it in for the live one</button>`:`<button class="btn small" data-act="ideaLive" data-id="${e.id}">Make it live</button>`;
+}
+/* The monthly review of parked ideas, on the Ideas page and in the month close. */
+function vIdeaReviewRows(inMonth){
+  const due=ideasReviewDue();if(!due.length)return '';
+  return `<div class="field"><span class="lbl">Ideas ledger: ${plural(due.length,'parked idea')} to review</span>
+   <p class="small muted">Biggest effect on clients first. Keep it parked, make it live, or drop it. A parked list nobody reads is a graveyard, not a ledger.</p>
+   ${due.slice(0,inMonth?6:12).map(e=>`<div class="idea"><p>${esc(e.text)}</p><div class="small muted">${ideaScoreLine(e)} &middot; parked ${ideaWhen(e.decidedAt||e.ts)}</div>
+    <div class="row"><button class="btn small ghost" data-act="ideaKeep" data-id="${e.id}">Keep parked</button>${ideaLiveBtn(e)}<button class="btn small ghost" data-act="ideaDrop" data-id="${e.id}">Drop</button></div></div>`).join('')}
+   ${inMonth&&due.length>6?`<div class="row"><button class="btn small ghost" data-tab="ideas">All ${due.length} in Ideas</button></div>`:''}</div>`;
+}
+let IDV={showAll:false};
+function vIdeas(){
+  const IS=ideasSummary();const live=ideaLive();const open=ideasToDecide().slice().reverse();const parked=ideasParked();const done=ideasDone().slice().reverse();
+  const dueIds=new Set(ideasReviewDue().map(e=>e.id));
+  const steps=live?ideaSteps(live):[];const openSteps=steps.filter(t=>!t.done);
+  const shownParked=IDV.showAll?parked:parked.slice(0,8);
+  return `<section>
+  <div class="card"><div class="eyebrow">Ideas ledger</div><h2>One initiative live. The rest parked, not lost.</h2>
+   <p class="muted">Founders are rarely short of ideas. They are short of finished ones. Write every idea down, score it for its effect on clients, run one major initiative at a time, and review what is parked once a month.</p>
+   <div class="mo-grid">
+    <div class="mo"><span class="lab">Live</span><span class="fig ${IS.live&&IS.live.overQuarter?'delta-down':''}">${IS.live?`${IS.live.days}d`:'None'}</span><span class="sub">${IS.live?'days running':'pick one'}</span></div>
+    <div class="mo"><span class="lab">To decide</span><span class="fig">${IS.toDecide}</span><span class="sub">new ideas</span></div>
+    <div class="mo"><span class="lab">Parked</span><span class="fig">${IS.parked}</span><span class="sub">${IS.reviewDue?`${IS.reviewDue} due a review`:'all reviewed'}</span></div>
+    <div class="mo"><span class="lab">Finished</span><span class="fig">${IS.done}</span><span class="sub">the score that counts</span></div>
+   </div>
+   <div class="field"><span class="lbl small">A new idea</span><input type="text" id="idea-new" maxlength="400" placeholder="Write it down before it goes" aria-label="A new idea"></div>
+   <div class="row"><button class="btn small" data-act="ideaAdd">Add to the ledger</button></div></div>
+
+  <div class="card"><div class="eyebrow">The live initiative</div>
+   ${live?`<h3>${esc(live.text)}</h3>
+    <p class="small muted">Live for ${plural(IS.live.days,'day')}, since ${ideaWhen(live.liveAt)}. ${ideaScoreLine(live)}.</p>
+    ${IS.live.overQuarter?`<div class="receipt"><p>Past a quarter. Either the scope is too big or nobody owns it. Cut it to what can finish in the next 30 days, or hand it to someone with a date.</p></div>`:''}
+    <div class="lbl small">Next steps on your list</div>
+    ${openSteps.length?openSteps.map(t=>`<div class="small">${esc(t.text)}</div>`).join(''):'<p class="small delta-down">No next step on your list. A live initiative with no next step is a wish.</p>'}
+    ${steps.length-openSteps.length?`<p class="small muted">${plural(steps.length-openSteps.length,'step')} done.</p>`:''}
+    <div class="field"><input type="text" id="idea-step" maxlength="140" placeholder="The next step, small enough to do this week" aria-label="Next step"></div>
+    <div class="row"><button class="btn small" data-act="ideaStep" data-id="${live.id}">Put it on my list</button></div>
+    <div class="row"><button class="btn small" data-act="ideaFinish" data-id="${live.id}">Finished</button><button class="btn small ghost" data-act="ideaPark" data-id="${live.id}">Park it</button><button class="btn small ghost" data-act="ideaDrop" data-id="${live.id}">Drop it</button></div>
+    <p class="small muted">Finishing scores ${IDEA_DONE_PTS} points once it has been live a week. Parking it scores nothing: the points are for finishing, not for having ideas.</p>`
+   :`<h3>Nothing live</h3><p class="small muted">${parked.length||open.length?'Pick the idea with the biggest effect on clients and make it live. One at a time.':'Add your first idea above.'}</p>`}
+  </div>
+
+  ${open.length?`<div class="card"><div class="eyebrow">To decide</div><h3>${plural(open.length,'idea')} waiting</h3>
+   <p class="small muted">Score it, then decide. Small enough to do in a sitting? Make it an action. Big? Make it live, or park it.</p>
+   ${open.slice(0,8).map(e=>`<div class="idea"><p>${esc(e.text)}</p><div class="small muted">${ideaWhen(e.ts)}</div>${ideaScoreRows(e)}
+    <div class="row">${ideaLiveBtn(e)}<button class="btn small ghost" data-act="jrDecide" data-id="${e.id}" data-how="acted">Small: make it an action</button><button class="btn small ghost" data-act="jrDecide" data-id="${e.id}" data-how="parked">Park</button><button class="btn small ghost" data-act="jrDecide" data-id="${e.id}" data-how="dropped">Drop</button></div></div>`).join('')}</div>`:''}
+
+  ${IS.reviewDue?`<div class="card"><div class="eyebrow">Monthly review</div>${vIdeaReviewRows(false)}</div>`:''}
+
+  <div class="card"><div class="eyebrow">Parked</div><h3>${parked.length?`${plural(parked.length,'idea')}, biggest effect on clients first`:'Nothing parked'}</h3>
+   ${shownParked.map(e=>`<div class="idea"><p>${esc(e.text)}${dueIds.has(e.id)?' <span class="tag">Review due</span>':''}</p><div class="small muted">${ideaScoreLine(e)} &middot; parked ${ideaWhen(e.decidedAt||e.ts)}</div>
+    <details class="own"${IDV.scoring===e.id?' open':''}><summary>Score it</summary>${ideaScoreRows(e)}</details>
+    <div class="row">${ideaLiveBtn(e)}<button class="btn small ghost" data-act="ideaDrop" data-id="${e.id}">Drop</button></div></div>`).join('')}
+   ${parked.length>8?`<div class="row"><button class="btn small ghost" data-act="ideaShowAll">${IDV.showAll?'Show the top eight':`Show all ${parked.length}`}</button></div>`:''}
+  </div>
+
+  ${done.length?`<div class="card"><div class="eyebrow">Finished</div><h3>${plural(done.length,'initiative')} finished</h3>
+   ${done.slice(0,10).map(e=>`<div class="idea"><p>${esc(e.text)}</p><div class="small muted">Finished ${ideaWhen(e.finishedAt)} after ${plural(Math.max(1,Math.round((e.finishedAt-e.liveAt)/DAY)),'day')} live${ideaScores(e)?` &middot; +${IDEA_DONE_PTS} points`:''}</div></div>`).join('')}</div>`:''}
+  </section>`;
+}
 function vJournal(){
   const P=journalPatterns();const list=(S.journal||[]).slice().reverse();
   const F=JR.filter;const shown=list.filter(e=>F==='all'||(F==='voice'?e.voice:F==='pinned'?e.pin:e.kind===F)).slice(0,40);
@@ -1830,11 +1964,11 @@ function vJournal(){
    ${P.lines.length?`<div class="receipt"><div class="eyebrow">What the ledger sees</div>${P.lines.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:''}
    ${AI&&(S.journal||[]).length>=5?`<div class="row"><button class="btn small" data-act="jrCoach"${JR.asking?' disabled':''}>${JR.asking?'Reading your notes':'Ask the coach to read the pattern'}</button></div>`:''}
    ${JR.coach?vJournalCoach(JR.coach):''}</div>
-  ${ideas.length?`<div class="card"><div class="eyebrow">Ideas to decide</div><h3>${plural(ideas.length,'idea')} waiting</h3>
-   ${ideas.slice(0,8).map(e=>`<div class="idea"><p>${esc(e.text)}</p><div class="small muted">${time(e.ts)}</div><div class="row"><button class="btn small" data-act="jrDecide" data-id="${e.id}" data-how="acted">Make it an action</button><button class="btn small ghost" data-act="jrDecide" data-id="${e.id}" data-how="parked">Park</button><button class="btn small ghost" data-act="jrDecide" data-id="${e.id}" data-how="dropped">Drop</button></div></div>`).join('')}</div>`:''}
+  ${ideas.length?`<div class="card"><div class="spread"><div><div class="eyebrow">Ideas to decide</div><h3>${plural(ideas.length,'idea')} waiting</h3></div><button class="btn small" data-tab="ideas">Decide them</button></div>
+   <p class="small muted">Ideas are decided in the ideas ledger: score each for its effect on clients, then make it live, park it or drop it.</p></div>`:''}
   <div class="card"><div class="eyebrow">Everything</div>
    <div class="chips-row" role="group" aria-label="Show">${[['all','All'],['idea','Ideas'],['thought','Thoughts'],['worry','Worries'],['win','Wins'],['note','Notes'],['voice','Voice'],['pinned','Pinned']].map(([k,l])=>`<button type="button" class="pick ${F===k?'sel':''}" data-act="jrFilter" data-k="${k}" aria-pressed="${F===k}">${l}</button>`).join('')}</div>
-   ${shown.length?shown.map(e=>`<div class="entry"><div class="entry-head"><span class="tag ${e.kind}">${kindName(e.kind)}</span>${e.voice?'<span class="tag">Voice</span>':''}${e.status&&e.status!=='open'?`<span class="tag">${e.status==='acted'?'Action':e.status==='parked'?'Parked':'Dropped'}</span>`:''}<span class="small muted">${time(e.ts)}</span></div>
+   ${shown.length?shown.map(e=>`<div class="entry"><div class="entry-head"><span class="tag ${e.kind}">${kindName(e.kind)}</span>${e.voice?'<span class="tag">Voice</span>':''}${e.status&&e.status!=='open'?`<span class="tag">${IDEA_STATUS[e.status]||e.status}</span>`:''}<span class="small muted">${time(e.ts)}</span></div>
      <p>${esc(e.text)}</p>
      <div class="small muted">${themesOf(e.text).map(k=>(THEMES.find(x=>x.k===k)||{}).name).join(' \u00B7 ')}</div>
      <div class="row"><button class="icon-btn ${e.pin?'on':''}" data-act="jrPin" data-id="${e.id}" aria-pressed="${!!e.pin}">${e.pin?'Pinned as a reminder':'Pin as a reminder'}</button><button class="icon-btn" data-act="jrDel" data-id="${e.id}">Delete</button></div></div>`).join(''):'<p class="small muted">Nothing here yet.</p>'}
@@ -2037,7 +2171,7 @@ function announceHonours(){
 function render(){
   renderBoard();renderTabs();
   const rt=byId('resetTop');if(rt)rt.hidden=S.view==='reset';
-  const v={today:vToday,stats:()=>vStats()+`<section>${vMomentum()}${vGameLevel()}</section>`,deli:vDeli,month:vMonth,journal:()=>vJournal()+`<section>${vNoticeCard()}</section>`,systems:vSystems,line:vLine,coach:vCoach,reset:vReset,off:()=>(awayNow()?'':`<section>${vAwayCard()}</section>`)+vOff(),review:vReview,actions:()=>`<section>${vBig3()}${vHabitCard()}</section>`+vActions(),calls:()=>`<section>${vSysCard()}</section>`+vCalls(),future:()=>`<section>${vLetterNudge()}${vWildMonth()}</section>`+vFuture()}[S.view]||vToday;
+  const v={today:vToday,stats:()=>vStats()+`<section>${vMomentum()}${vGameLevel()}</section>`,deli:vDeli,month:vMonth,journal:()=>vJournal()+`<section>${vNoticeCard()}</section>`,systems:vSystems,ideas:vIdeas,line:vLine,coach:vCoach,reset:vReset,off:()=>(awayNow()?'':`<section>${vAwayCard()}</section>`)+vOff(),review:vReview,actions:()=>`<section>${vBig3()}${vHabitCard()}</section>`+vActions(),calls:()=>`<section>${vSysCard()}</section>`+vCalls(),future:()=>`<section>${vLetterNudge()}${vWildMonth()}</section>`+vFuture()}[S.view]||vToday;
   $('#view').innerHTML=v();
   prunePicks();
   announceHonours();
@@ -2223,6 +2357,7 @@ on('click',async e=>{
       case 'reset-rule':if(RD)RD.rule=v;break;
       case 'line-shift':{const o=lineOpen();if(!o)break;lineShift(o.id,v);save();render();toTop();setStatus('Go and do it. Come back and say if it worked.');break;}
       case 'wts-obj':{const id=d.pickGroup.slice(3);S.wts.objective=Object.assign({},S.wts.objective,{[id]:v});if(!S.wts.started)S.wts.started=Date.now();save();render();setStatus('Saved to your strategic objective.');break;}
+      case 'idea-effect':case 'idea-effort':{const id=d.pickGroup.slice(4);const field=d.pact==='idea-effect'?'effect':'effort';const list=field==='effect'?IDEA_EFFECT:IDEA_EFFORT;if(!ideaScore(id,field,list.indexOf(v)+1))break;IDV.scoring=id;delete PICKS[d.pickGroup];save();render();setStatus(field==='effect'?'Effect on clients scored.':'Effort scored.');break;}
       case 'week-type':reviewWeek=v;render();break;
       case 'away-plan':planAway(v);save();render();setStatus('Away logged. Enjoy it: the ledger will not ask about hours.');break;
       case 'habit-add':{const x=HABIT_IDEAS.find(h=>h.name===v);if(!x)break;S.habits=habits().concat({id:'h'+uid(),name:x.name,target:x.target});save();render();setStatus('Added to your non-negotiables.');break;}
@@ -2340,6 +2475,14 @@ on('click',async e=>{
       setStatus(e.kind==='idea'?'Idea saved. Decide it within two weeks: act, park or drop.':e.kind==='worry'?'Out of your head and on paper. Now it is a fact you can sort.':e.kind==='win'?'Win logged. That is evidence.':'Saved.');break;}
     case 'jrSpeak':toggleSpeech('jr-text',b);break;
     case 'jrDecide':{const r=decideIdea(d.id,d.how);if(!r)break;save();render();setStatus(d.how==='acted'?'On your list as a Start.':d.how==='parked'?'Parked. It is still here when you want it.':'Dropped. One less thing to carry.');break;}
+    case 'ideaAdd':{const i=byId('idea-new');const e=ideaAdd(i?i.value:'');if(!e){setStatus('Write the idea first.');break;}save();render();setStatus('In the ledger. Score it, then decide: live, park or drop.');break;}
+    case 'ideaLive':{const swap=d.swap==='1';const cur=ideaLive();const e=ideaGoLive(d.id,{swap});if(!e){setStatus(cur&&!swap?'One initiative live at a time. Finish or park the live one first.':'That idea cannot go live.');break;}save();render();toTop();setStatus(cur&&swap?'Swapped. The old initiative is parked with its open steps off your list. Now give this one a next step.':'Live. Now give it a next step for this week.');break;}
+    case 'ideaStep':{const i=byId('idea-step');const t=ideaStep(d.id,i?i.value:'');if(!t){setStatus('Write the next step first.');break;}save();render();setStatus('On your list for this week.');break;}
+    case 'ideaFinish':{const e=ideaById(d.id);if(!e)break;const live=e.liveAt;if(!ideaFinish(d.id))break;save();render();toTop();setStatus(Date.now()-live>=IDEA_MIN_LIVE?`Finished. +${IDEA_DONE_PTS} points. Now pick the next one from the parked list.`:'Finished. Points come once an initiative has been live a week; this one went quicker. Pick the next one.');break;}
+    case 'ideaPark':{if(!ideaRetire(d.id,'parked'))break;save();render();setStatus('Parked, with its open steps off your list. Nothing is lost.');break;}
+    case 'ideaDrop':{const e=ideaById(d.id);if(!e)break;const r=e.status==='live'?ideaRetire(d.id,'dropped'):decideIdea(d.id,'dropped');if(!r)break;save();render();setStatus('Dropped. One less thing to carry.');break;}
+    case 'ideaKeep':{if(!ideaKeepParked(d.id))break;save();render();setStatus('Kept parked. It comes back for review next month.');break;}
+    case 'ideaShowAll':IDV.showAll=!IDV.showAll;render();break;
     case 'jrPin':{const e=(S.journal||[]).find(x=>x.id===d.id);if(!e)break;e.pin=!e.pin;save();render();setStatus(e.pin?'Pinned. It will come round as your daily reminder.':'Unpinned.');break;}
     case 'jrDel':{S.journal=(S.journal||[]).filter(x=>x.id!==d.id);save();render();setStatus('Deleted.');break;}
     case 'jrCoach':{if(JR.asking)break;JR.asking=true;render();
@@ -2466,6 +2609,7 @@ return {
   LINE_SIGNS, LINE_TRIGGERS, DEFAULT_SHIFTS, LINE_PTS, lineCheck, lineShift, lineResult, lineOpen, linePatterns, lineLines, shiftsFirst,
   WTS_STAGES, WTS_SEED, WTS_OBJECTIVE, WTS_PRINCIPLES, WTS_PTS, wtsAdd, wtsAdvance, wtsStartWriting, wtsMovedThisWeek, wtsStreak, wtsSummary, wtsObjectiveText, nowItems,
   JOURNAL_KINDS, THEMES, themesOf, journalAdd, journalPatterns, decideIdea, dailyReminder, reminderDue,
+  IDEA_DONE_PTS, IDEA_MIN_LIVE, IDEA_QUARTER, IDEA_REVIEW_EVERY, IDEA_EFFECT, IDEA_EFFORT, ideaAdd, ideaScore, ideaGoLive, ideaRetire, ideaFinish, ideaKeepParked, ideaStep, ideaSteps, ideaLive, ideasParked, ideasReviewDue, ideasSummary, ideaPoints,
   BOOKEND_PTS, bookendDays, PULSE, PULSE_PTS, pulseChange, pulseLine, PULL_WHAT, DEFAULT_PEOPLE, logPull, handoverMap, handoverDone,
   MONTH_PTS, monthStats, monthDue, prevMonthKey, closeMonth, DELI_FIELDS, DELI_LEVERS, DELI_PTS, deliCalc, deliStatus, saveDeliWeek, startLever, REMINDERS, icsFor,
   AWAY_PLANS, WEEK_TYPES, awayOn, awayDaysThisWeek, pullsThisWeek, planAway, workedReviews,

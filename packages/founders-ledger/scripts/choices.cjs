@@ -61,7 +61,7 @@ const server = http.createServer((req, res) => {
 });
 
 const PAGES = [
-  ['today', 'today'], ['today', 'reset'], ['week', 'actions'], ['week', 'systems'], ['week', 'review'], ['week', 'off'],
+  ['today', 'today'], ['today', 'reset'], ['week', 'actions'], ['week', 'ideas'], ['week', 'systems'], ['week', 'review'], ['week', 'off'],
   ['numbers', 'deli'], ['numbers', 'stats'], ['numbers', 'month'], ['coach', 'journal'], ['coach', 'line'], ['coach', 'coach'], ['coach', 'calls'], ['future', 'future'],
 ];
 // Steps that are complaints, not confirmations.
@@ -229,6 +229,26 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
   await page.tap('[data-other="ln-shift"]'); await page.fill('#other-ln-shift', 'Ten minutes in the park');
   await page.tap('[data-act=lineOther]'); await wait(1100);
   ok((ledger.line || []).slice(-1)[0].shift === 'Ten minutes in the park' && ledger.shifts.includes('Ten minutes in the park'), 'flow: a shift in his own words is used and kept');
+
+  // The ideas ledger: add, score, one live at a time, a next step, park, finish.
+  await fresh('week', 'ideas');
+  const ideaRows = () => (ledger.journal || []).filter(e => e.kind === 'idea');
+  for (const t of ['A client app', 'A podcast']) { await page.fill('#idea-new', t); await page.tap('[data-act=ideaAdd]'); await wait(200); }
+  await wait(1100);
+  const [app, pod] = ideaRows();
+  ok(app && pod && app.status === 'open' && pod.status === 'open', 'ideas: two ideas added from the page');
+  await chip('ief-' + app.id, 4).tap(); await wait(200);
+  await chip('ieo-' + app.id, 1).tap(); await wait(1100);
+  ok(ideaRows()[0].effect === 5 && ideaRows()[0].effort === 2, 'ideas: scored by tapping, saved at once');
+  await page.tap(`[data-act=ideaLive][data-id="${app.id}"]`); await wait(1100);
+  ok(ideaRows()[0].status === 'live', 'ideas: made live');
+  ok(await page.locator(`[data-act=ideaLive][data-id="${pod.id}"][data-swap="1"]`).count() === 1, 'ideas: with one live, the other offers a swap, not a second live');
+  await page.tap(`[data-act=jrDecide][data-id="${pod.id}"][data-how=parked]`); await wait(300);
+  await page.fill('#idea-step', 'Sketch the three screens'); await page.tap('[data-act=ideaStep]'); await wait(1100);
+  ok(ideaRows()[1].status === 'parked' && ledger.todos.some(t => t.text === 'Sketch the three screens' && t.source.startsWith('idl-' + app.id)), 'ideas: parked, and a next step on the list');
+  await page.tap(`[data-act=ideaFinish][data-id="${app.id}"]`); await wait(1100);
+  ok(ideaRows()[0].status === 'done' && !ledger.todos.some(t => t.text === 'Sketch the three screens'), 'ideas: finished, open steps off the list');
+  ok(/Finished/.test(await status()), 'ideas: finishing is confirmed on screen');
 
   ok(errors.length === 0, 'no page errors: ' + errors.join(' | '));
   console.log(`\n${passed + failures.length} checks, ${failures.length} failed`);

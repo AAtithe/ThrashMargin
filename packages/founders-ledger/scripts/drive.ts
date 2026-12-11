@@ -599,6 +599,70 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
     ok(!/[—–]/.test(JSON.stringify([P.lines, l.JOURNAL_KINDS, l.THEMES.map((x: { name: string }) => x.name)])), 'notes: no dashes');
   }
 
+  // The ideas ledger: one initiative live at a time, parked ideas ranked and reviewed monthly, finishing scores.
+  {
+    const l = createLedger(null);
+    const at = (n: number) => NOW - n * DAY;
+    const a = l.ideaAdd('A client app', at(60));
+    const b = l.ideaAdd('A podcast', at(50));
+    const c = l.ideaAdd('A new office', at(40));
+    const d = l.ideaAdd('Fixed-fee bookkeeping bundle', at(2));
+    ok(l.ideaAdd('  ') === null && l.ideasSummary().toDecide === 4, 'ideas ledger: added as ideas to decide, empty refused');
+    ok(l.ideaScore(a.id, 'effect', 5) && l.ideaScore(a.id, 'effort', 4) && l.ideaScore(b.id, 'effect', 2) && l.ideaScore(c.id, 'effect', 5) && l.ideaScore(c.id, 'effort', 2), 'ideas ledger: scored');
+    ok(l.ideaScore(a.id, 'effect', 6) === null && l.ideaScore(a.id, 'bogus', 3) === null && l.ideaScore('nope', 'effect', 3) === null, 'ideas ledger: scores outside 1 to 5, unknown fields and ids refused');
+    for (const x of [a, b, c]) l.decideIdea(x.id, 'parked', at(45));
+    const ranked = l.ideasParked().map((x: { id: string }) => x.id);
+    ok(ranked[0] === c.id && ranked[1] === a.id && ranked[2] === b.id, 'ideas ledger: parked ranked by effect on clients, then least effort');
+    ok(l.ideasReviewDue().length === 3 && l.ideasSummary().reviewDue === 3, 'ideas ledger: parked over a month ago means a review is due');
+    ok(l.ideaKeepParked(b.id) && l.ideasReviewDue().length === 2 && l.ideaKeepParked(d.id) === null, 'ideas ledger: keep parked clears the review; only parked ideas');
+    ok(l.nowItems().some((x: { k: string }) => x.k === 'idea-review'), 'ideas ledger: Today asks for the monthly review');
+
+    // One live at a time.
+    const live = l.ideaGoLive(c.id, {}, at(20));
+    ok(live && live.status === 'live' && l.ideaLive().id === c.id, 'ideas ledger: an idea goes live');
+    ok(l.ideaGoLive(a.id, {}, at(19)) === null && a.status === 'parked', 'ideas ledger: a second live initiative is refused');
+    ok(l.decideIdea(d.id, 'live') === null && d.status === 'open', 'ideas ledger: refused through decideIdea too');
+    ok(l.nowItems().some((x: { k: string }) => x.k === 'idea-step'), 'ideas ledger: a live initiative with no next step is flagged');
+    const st = l.ideaStep(c.id, 'Shortlist three spaces', at(19));
+    const st2 = l.ideaStep(c.id, 'Book viewings', at(18));
+    ok(st && st.type === 'Start' && st.h === 'week' && l.ideaStep(c.id, ' ') === null && l.ideaStep(a.id, 'x') === null, 'ideas ledger: next steps go on the list, only for the live one');
+    ok(!l.nowItems().some((x: { k: string }) => x.k === 'idea-step'), 'ideas ledger: a next step clears the flag');
+    st.done = true; st.doneAt = at(15);
+
+    // Swap: the live one is parked, its open steps come off the list, done steps stay.
+    const before = l.state.todos.length;
+    const sw = l.ideaGoLive(a.id, { swap: true }, at(14));
+    ok(sw && a.status === 'live' && c.status === 'parked', 'ideas ledger: swap parks the live one');
+    ok(l.state.todos.length === before - 1 && l.state.todos.includes(st) && !l.state.todos.includes(st2), 'ideas ledger: open steps off the list, done steps kept');
+    ok(l.ideasParked().length === 2 && l.ideasSummary().live.id === a.id, 'ideas ledger: still exactly one live');
+
+    // Finishing scores, once it has been live a week. Parking never does.
+    const p0 = l.points();
+    ok(p0 === 10, `ideas ledger: parking and swapping score nothing, only the done step (got ${p0})`);
+    ok(l.ideaFinish(c.id) === null, 'ideas ledger: only the live one can be finished');
+    ok(l.ideaFinish(a.id, at(1)) && a.status === 'done' && l.ideaLive() === null, 'ideas ledger: finished');
+    ok(l.points() === p0 + l.IDEA_DONE_PTS && l.IDEA_DONE_PTS === 40, 'ideas ledger: a finished initiative scores 40');
+    ok(l.ideaGoLive(a.id) === null && l.decideIdea(a.id, 'parked') === null, 'ideas ledger: a finished idea stays finished');
+    const quick = l.ideaGoLive(d.id, {}, at(1));
+    l.ideaFinish(d.id, at(0.5));
+    ok(quick && d.status === 'done' && l.points() === p0 + 40, 'ideas ledger: finished inside a week scores nothing, so it cannot be farmed');
+    const drop = l.ideaGoLive(b.id);
+    ok(drop && l.decideIdea(b.id, 'dropped') && b.status === 'dropped' && l.ideaLive() === null, 'ideas ledger: the live one can be dropped');
+    ok(l.ideasSummary().done === 2, 'ideas ledger: two finished');
+
+    // A small idea made an action and then made live: its small action leaves the list.
+    const e = l.ideaAdd('Weekly client email', at(3));
+    const td = l.decideIdea(e.id, 'acted');
+    ok(td && l.ideaGoLive(e.id) && !l.state.todos.includes(td), 'ideas ledger: going live replaces its small action');
+
+    // Over a quarter is named; saves survive a round trip.
+    const l2 = createLedger(JSON.parse(JSON.stringify(l.state)));
+    ok(l2.ideaLive().id === e.id && l2.ideasParked().length === 1, 'ideas ledger: survives a save round trip');
+    l2.ideaLive().liveAt = NOW - 100 * DAY;
+    ok(l2.ideasSummary().live.overQuarter === true, 'ideas ledger: past a quarter is flagged');
+    ok(!/[—–]/.test(JSON.stringify([l.IDEA_EFFECT, l.IDEA_EFFORT])), 'ideas ledger: no dashes');
+  }
+
   // Work the System: objective, principles, procedures moved one stage a week.
   {
     const l = createLedger(null);
