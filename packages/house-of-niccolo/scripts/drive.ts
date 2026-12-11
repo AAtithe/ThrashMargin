@@ -33,7 +33,8 @@ import {
 import { CHAPTERS, CITY, DIFFICULTY, END_DAY, dayOf, GOOD, UNIT, WORKSHOP, yearOf } from '../src/sim/content';
 import { cityOpen, findPath } from '../src/sim/map';
 import { CASH_URGENT_DAYS, CASH_WARN_DAYS, alerts, cashLevel, dayCount, ducats, type Alert, type AlertKind } from '../src/sim/alerts';
-import { balanceSheet, ledgerView, seriesPoints, SERIES_CAP, SERIES_COLUMNS, transferValue } from '../src/sim/ledger';
+import { balanceSheet, ledgerView, seriesPoints, SALES_CAP, SERIES_CAP, SERIES_COLUMNS, transferValue } from '../src/sim/ledger';
+import { cargoRows, ideasForUnit, marketRows, routeEstimate, routeFromSale } from '../src/sim/trades';
 import { edgesFrom, findPath as pathFor, routeKey } from '../src/sim/map';
 import { createInitialState, isCurrentShape, migrateState, newGame } from '../src/sim/state';
 import { finalReport, summarySince } from '../src/sim/summary';
@@ -820,6 +821,90 @@ section('review fixes: highlights, the workshop line, best and worst, alert word
 });
 
 // ---------------------------------------------------------------------------------------------
+
+section('trade reads: ideas, the cost of a hold, sales that say whether they paid', () => {
+  let s = newGame('g', 'Claes', { seed: 'trade-reads', createdAt: 0, difficulty: 'factor', variety: false, mode: 'story', goal: null });
+  const mule = s.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  const freeze = <T,>(o: T): T => {
+    if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) freeze(v); }
+    return o;
+  };
+  // The reads are pure: they run on a deep-frozen state and give the same answer twice.
+  const frozen = freeze(structuredClone(s));
+  const fm = frozen.units.find(u => u.id === mule.id)!;
+  const ideas = ideasForUnit(frozen, fm, 5);
+  check(JSON.stringify(ideas) === JSON.stringify(ideasForUnit(frozen, fm, 5)), 'trade ideas are the same twice');
+  const rows = marketRows(frozen, 'bruges', 'mule', 24);
+  check(rows.length === Object.keys(frozen.cities.bruges.market).length, 'a market row for every good traded');
+  check(rows.every((r, i) => i === 0 || rows[i - 1].perDay >= r.perDay), 'market rows best opportunity first');
+  check(rows.every(r => !r.best || r.margin > 0), 'a best market always pays more than here');
+  check(ideas.length > 0 && ideas.every(t => t.profit > 0 && t.qty > 0 && t.qty <= UNIT.mule.capacity), `a fresh house has a paying load from Bruges (${ideas.map(t => `${t.good}->${t.to}`).join(', ')})`);
+  check(ideas.every((t, i) => i === 0 || ideas[i - 1].perDay >= t.perDay), 'ideas best a day first');
+  check(cargoRows(frozen, fm).length === 0, 'an empty hold has no cargo rows');
+
+  // Take the best idea by hand: buy, send, sell. The sale records what it cost and what it fetched.
+  const t = ideas[0];
+  const cash0 = s.houses.player.cash;
+  s = processAction(s, { type: 'BUY', unitId: mule.id, city: t.from, good: t.good, qty: t.qty });
+  const paid = cash0 - s.houses.player.cash;
+  check(Math.abs(paid - t.cost) < 0.01, `the idea's cost is what the buy costs (${paid.toFixed(2)} vs ${t.cost.toFixed(2)})`);
+  const b = s.ledger.basis?.[mule.id]?.[t.good];
+  check(!!b && b.q === t.qty && Math.abs(b.c - paid) < 0.01 && b.from === t.from, 'the hold records what its goods cost and where');
+  const cr = cargoRows(s, s.units.find(u => u.id === mule.id)!)[0];
+  check(cr.good === t.good && cr.qty === t.qty && Math.abs(cr.each! * cr.qty - paid) < 0.02, 'cargo rows give what the load cost');
+  s = processAction(s, { type: 'MOVE', unitId: mule.id, to: t.to });
+  for (let i = 0; i < 200 && s.units.find(u => u.id === mule.id)?.at !== t.to; i++) s = processAction(s, { type: 'ADVANCE', days: 1 });
+  const m = s.units.find(u => u.id === mule.id)!;
+  check(m.at === t.to, 'the train arrives');
+  const have = m.cargo[t.good] ?? 0;
+  const cash1 = s.houses.player.cash;
+  s = processAction(s, { type: 'SELL', unitId: mule.id, city: t.to, good: t.good, qty: have });
+  const got = s.houses.player.cash - cash1;
+  const sale = s.ledger.sales![s.ledger.sales!.length - 1];
+  check(sale.n === 1 && sale.unitId === mule.id && sale.city === t.to && sale.good === t.good && sale.qty === have, 'the sale is recorded');
+  check(Math.abs(sale.got - got) < 0.01, 'the sale records what it fetched');
+  check(Math.abs(sale.cost - paid * (have / t.qty)) < 0.02 && !sale.est, `the sale is set against what the goods cost (${sale.cost} for ${have} of ${t.qty})`);
+  check(sale.from === t.from, 'the sale knows where the goods were bought');
+  check(!s.ledger.basis?.[mule.id]?.[t.good]?.q, 'a sold hold has no cost left');
+  if (have === t.qty) check(sale.got - sale.cost > 0, 'the run paid');
+
+  // Make it a route: the estimate is a loop, and setting it is legal.
+  const stops = routeFromSale(s, 'mule', sale.from, sale.city, sale.good)!;
+  check(stops.length === 2 && stops[0].city === t.from && stops[1].city === t.to && stops[1].sell[0].good === t.good, 'the run becomes a two-stop route');
+  const est = routeEstimate(s, 'mule', stops)!;
+  check(!!est && est.days > 0 && est.legs.some(l => l.good === t.good && l.buyAt === t.from && l.sellAt === t.to), 'the route estimate counts the run');
+  check(refusal(s, { type: 'SET_ROUTE', unitId: mule.id, route: { stops, next: 0 } }) === null, 'the suggested route can be set');
+  check(routeEstimate(s, 'mule', stops.slice(0, 1)) === null, 'one stop is no loop');
+
+  // Transfers carry the cost with them; goods made in the works count at their worth there.
+  let w = fresh('trade-basis');
+  const wm = w.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  w = processAction(w, { type: 'BUY', unitId: null, city: 'bruges', good: 'wine', qty: 6 });
+  const wb = w.ledger.basis!['wh:bruges'].wine!;
+  check(wb.q === 6, 'warehouse buys record their cost');
+  w = processAction(w, { type: 'TRANSFER', unitId: wm.id, good: 'wine', qty: 4, dir: 'load' });
+  const ub = w.ledger.basis![wm.id].wine!;
+  check(ub.q === 4 && Math.abs(ub.c - wb.c * 4 / 6) < 0.02 && w.ledger.basis!['wh:bruges'].wine!.q === 2, 'a load carries its share of the cost');
+  const startCloth = w.warehouses.find(x => x.owner === 'player' && x.city === 'bruges')!.goods.cloth ?? 0;
+  if (startCloth > 0) {
+    w = processAction(w, { type: 'TRANSFER', unitId: wm.id, good: 'cloth', qty: Math.min(startCloth, 5), dir: 'load' });
+    const cb = w.ledger.basis![wm.id].cloth!;
+    check(Math.abs(cb.c - transferValue('bruges', 'cloth') * Math.min(startCloth, 5)) < 0.02, 'goods with no purchase price load at their worth where they lie');
+  }
+  // Brigands take a share: the cost shrinks with the hold.
+  const robbed = structuredClone(w);
+  robbed.units.find(u => u.id === wm.id)!.cargo.wine = 2;
+  const r2 = processAction(robbed, { type: 'SELL', unitId: wm.id, city: 'bruges', good: 'wine', qty: 2 });
+  const rs = r2.ledger.sales![r2.ledger.sales!.length - 1];
+  check(rs.qty === 2 && Math.abs(rs.cost - ub.c / 2) < 0.02, `a robbed hold sells against the cost of what is left (${rs.cost} vs ${(ub.c / 2).toFixed(2)})`);
+  // The latest sales are capped.
+  let c = fresh('trade-cap');
+  c = processAction(c, { type: 'BUY', unitId: null, city: 'bruges', good: 'wine', qty: 40 });
+  for (let i = 0; i < 40; i++) c = processAction(c, { type: 'SELL', unitId: null, city: 'bruges', good: 'wine', qty: 1 });
+  check(c.ledger.sales!.length === SALES_CAP && c.ledger.sales![SALES_CAP - 1].n === 40, 'the latest sales are capped and keep counting');
+  // AI houses never touch the record.
+  check(!Object.keys(c.ledger.basis ?? {}).some(k => c.units.some(u => u.id === k && u.owner !== 'player')), 'no rival unit has a cost record');
+});
 
 section('variety refusals return the same object', () => {
   const s = fresh('v-refuse', 'factor', true);

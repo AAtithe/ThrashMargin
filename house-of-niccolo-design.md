@@ -248,6 +248,46 @@ player's choice; the rest is what the mode is.
 - `src/components/panels.tsx`: city (market, building, buying, hiring), unit (cargo, guards,
   warehouse transfers, trade route editor, company and agent orders), house (books by heading,
   credit, loans), condotte, chapter, rivals (with each rival's temperament under Varied fortunes).
+  The trading parts of the city and unit pages are `src/components/TradePanel.tsx` (below, *Trading*).
+- **Trading** (`TradePanel.tsx` over the pure reads of `src/sim/trades.ts` and the cost record in
+  `ledger.ts`). The game is about trade, so an opportunity is seen and taken in two or three presses,
+  and every sale says whether it paid:
+  - *The market* (a city's page). "Deal from" chooses a train or ship standing there first (the
+    warehouse is the other choice), with what it carries of its capacity, its room and what the house
+    can spend over a bar. The lot is stepped (fewer, more) or set to Fill: as many as fit, can be paid
+    for and are on the market; each Buy button names its count and its accessible name and tooltip the
+    cost, and the purchase is confirmed in a line under the bar. The table is sorted by opportunity:
+    each good's buy and sell price here, its stock and what the hold has of it, a "your works" tag on
+    what the house's workshops make, and its best market (`marketRows`): the open city where a load
+    bought here earns most a day on the road once the road's keep (and any sea passage) is paid, with
+    what it pays a load over the price here and how many days off it is. Every market's price is
+    public in this game (there is no stale price to show), so all of it is today's.
+  - *Best loads* (`tradeIdeas`, `ideasForUnit`): for the train or ship dealt from, with room in its
+    hold, the three loads that earn most a day from here (one per good, at least a ducat a day): the
+    good, the city, the days, what the load costs here, fetches there and costs on the road, and the
+    profit. One press ("Buy 24 and send to Calais") sends BUY and MOVE, the existing orders.
+  - *Sell here.* A unit standing in a market with goods it can sell there gets a card above the table
+    with what they fetch here against what they cost, where they would fetch more, and one press to
+    sell it all.
+  - *The hold* (a unit's page): each good aboard with what it cost a load, what it fetches where the
+    unit stands (with the profit), and the best market for it after the road (or what it fetches where
+    it is bound), with Sell here and Send to; an empty hold standing in a city shows the best loads.
+  - *Make this a trade route.* After a run by hand, the unit's page offers the same round trip as a
+    route (`routeFromSale`): buy a full hold where the goods were bought, sell them where they were sold,
+    and carry back the good that pays the way home (`returnLoad`), if one does, with the loop's days and
+    profit at today's prices. The route editor shows the same estimate (`routeEstimate`) for the route
+    or the draft: each good bought and where it is sold, bought, sold, the road, profit a loop and a day.
+  - *Did it pay.* Each sale by hand (off a route) toasts "The Bruges road sold 24 cloth in Calais for
+    673 d: profit 125 d" (`useSaleNews`); a route's sales are not toasted, or a busy house would toast
+    every few seconds. The Ledger tab lists the latest twelve sales with what each fetched, cost and
+    made, and the idle-train alert says what the cargo fetches where it stands against what it cost.
+  - *The cost record* (`ledger.basis`, `ledger.sales`): what the goods of each kind in each of the
+    player's holds cost (by the ledger's route key: a unit's id or `wh:<city>`) and where they were
+    bought; a load or unload carries its share across, goods with no price (made by the works, or
+    aboard before the record began) count at their transfer value as the ledger's lines do, a hold that
+    brigands thinned keeps the cost of what is left, and records of units gone are dropped monthly.
+    The latest 30 sales are kept. Bookkeeping only: nothing the simulation decides reads it, it lives in
+    the ledger (which the `IDENTITY` hashes leave out), and every rule and dice roll is as it was.
 - The player's tools over the sim's pure reads (`alerts.ts`, `ledger.ts`, `summary.ts`):
   `AlertsBar.tsx` (the strip over the map, most urgent first; each alert selects its unit or city or
   opens its page; new urgent ones are announced in a live region), `NewsPanel.tsx` (the News tab:
@@ -308,8 +348,8 @@ player's choice; the rest is what the mode is.
   and Classic, `freeIntro(goal)` in free play.
 - The guided first session (`src/components/GuidedTour.tsx`), offered on the introduction card
   ("Show me the trade") and from the Menu, and remembered per save (`hn_tour_<id>`: done or skipped).
-  Fifteen steps on the live game: the welcome card; open Bruges on the map; choose the train in
-  "Deal from" and buy cloth into it; select the train; Send to, then the dearest market within four
+  Fifteen steps on the live game: the welcome card; open Bruges on the map; buy cloth into the
+  train (choosing it in "Deal from" first only where it is not already named: it is, from the start); select the train; Send to, then the dearest market within four
   days (Calais on a fresh game; `planTour` works it out from the state, so a later start from the Menu
   teaches on whatever train is standing in a city); set the clock running; wait for the arrival and
   sell; plan a route in the route editor (add both cities, buy at one, sell at the other, set it);
@@ -454,7 +494,9 @@ invariants every ten days (no NaN, positions, holds within capacity, stocks, con
 in agreement, standing and favour in range, the save under 512 KB), each required to win every
 chapter and end by time in 1484; an Apprentice and a Banker game to the end; byte-identical replay,
 and a save reloaded mid-game carrying on identically; one day at a time equal to ten at a time; junk
-saves; every city reachable once the map is open. The modes (§6a): every mode's preset states every
+saves; every city reachable once the map is open; the trade reads (`trades.ts`: pure on a
+deep-frozen state, an idea's cost equal to the buy it makes, a run by hand sold against what it cost
+and turned into a route that can be set) and the cost record (transfers, a robbed hold, the cap). The modes (§6a): every mode's preset states every
 toggle; every locked order in Story is refused, the same object returned, with its chapter named,
 and opens (with its chronicle entry) at its chapter and stays open; Story's objectives each need
 only what is open by then; three whole Story games played by the scripted player wrapped for Story
@@ -695,3 +737,21 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   12 to 5. The unchanged save: 49 to 33 at 1440 default, 292 to 230 on a phone zoomed out. Very fast on
   a four-times-throttled CPU, built bundles, six interleaved runs each: default view 48.3 frames a
   second before and 48.4 after, zoomed out 46.8 and 46.9. Nothing in `src/sim/` changed.
+- **2026-12-10.** Trading made to flow (§8, *Trading*). The owner: "trading doesn't also flow easily or make
+  sense, given that the whole point of the game". An audit as a new player on a fresh Story house
+  found that nothing said where a good fetched more (each of 39 cities had to be opened and its price
+  remembered), "Deal from" started on the warehouse, so a first Buy went into the warehouse and not the
+  train, the Buy button gave neither its count nor its cost, no sale said whether it paid (the Ledger
+  showed the train's running total, keep and all), arrival said only "has reached Calais", and a route
+  took eleven presses in an editor of selects. The shortest run from an opened game to a set route,
+  knowing the answer beforehand (Calais), was 25 presses (open the market, compare one city, choose the
+  train, buy ten, select the train, Send to, the city, the clock, the alert, open the market, sell, the
+  Ledger, back, the train, then eleven for the route) and bought ten loads, not a full hold. Now it is
+  six (the city, "Buy 24 and send to Calais", the clock, the arrival alert, "Sell 24 here", "Make this a
+  trade route"), with the profit toasted at the sale and the route carrying wool home as well (about
+  116 d a loop against 27 for cloth alone). New pure reads in `src/sim/trades.ts`; the cost of each
+  hold and the latest sales in the ledger (`basis`, `sales`), written beside each player deal and
+  transfer; no rule changed and the `IDENTITY` hashes did not move. The harness gains a section on
+  the reads and the cost record (purity on a frozen state, the idea's cost equal to the buy's, a run's
+  sale set against its cost, transfers, a robbed hold, the cap). The guided tour is unchanged: it
+  already accepts "Deal from" naming the train, which it now does from the start.
