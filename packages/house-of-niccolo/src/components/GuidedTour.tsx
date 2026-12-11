@@ -338,7 +338,7 @@ function buildSteps(j: Journey): Step[] {
       title: 'Send it to market',
       body: (v, p, t) => {
         if (t?.id === `hn-city-${p.dest}`)
-          return `${click(v)} ${cityName(p.dest)} on the map. ${v.touch ? 'Later, a long press on a city does the same in one go.' : 'Later, right-click a city to do the same in one go.'}`;
+          return `${click(v)} ${cityName(p.dest)} on the map. ${v.touch ? 'Later, tap the train and then a city (or long-press the city) to do it in one go.' : 'Later, right-click a city to do the same in one go: hover first and the map shows the road and the days.'}`;
         if (t?.id === 'hn-sendto') return `Press "Send to", then choose ${cityName(p.dest)} on the map. It is ${p.days} days' walk, and the train finds its own road.`;
         return `${toTrainNote(v, p, t)}The train's orders are on its own panel.`;
       },
@@ -647,6 +647,13 @@ interface Props {
 }
 
 export default function GuidedTour({ view, plan, onEnd, onStep, hidden = false }: Props) {
+  // In full screen only the full-screen element is drawn: the card goes into it, not into <body>.
+  const [portalHost, setPortalHost] = useState<Element | null>(() => document.fullscreenElement);
+  useEffect(() => {
+    const read = () => setPortalHost(document.fullscreenElement);
+    document.addEventListener('fullscreenchange', read);
+    return () => document.removeEventListener('fullscreenchange', read);
+  }, []);
   // The journey, remembered across renders: what the train carried and what it arrived with.
   const journey = useRef<Journey | null>(null);
   if (!journey.current) {
@@ -792,6 +799,6 @@ export default function GuidedTour({ view, plan, onEnd, onStep, hidden = false }
         </div>
       </div>
     </>,
-    document.body,
+    portalHost ?? document.body,
   );
 }

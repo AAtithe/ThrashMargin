@@ -244,7 +244,8 @@ player's choice; the rest is what the mode is.
 - Saves: orders save at once; the clock marks the save dirty and it is written every 15 seconds and
   when the page is hidden (`useGameCloud.ts`), as Fireline does. A full game's save is about 135 KB.
 - `src/components/MapView.tsx`: the painted terrain (`public/terrain.svg`, §8a) with routes, cities
-  and units drawn over it. Wheel or pinch zooms, drag pans, right-click or Send to orders a move.
+  and units drawn over it. Wheel or pinch zooms, drag pans; click selects, right-click orders a move
+  (with a hover preview), and Send to stays as the fallback (§8a, *Controls*).
 - `src/components/panels.tsx`: city (market, building, buying, hiring), unit (cargo, guards,
   warehouse transfers, trade route editor, company and agent orders), house (books by heading,
   credit, loans), condotte, chapter, rivals (with each rival's temperament under Varied fortunes).
@@ -461,6 +462,49 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   selects; pointer capture only once a drag begins. A long press (500ms, cancelled past 8px) on a city
   or its name, with one of your units selected, sends it there, as a right-click does, with a ring on
   the city; the browser's callout and text selection are suppressed on the map.
+- **Controls** (RTS-style, `MapView.tsx` and `GameScreen.tsx`; the list the player sees is
+  `components/Shortcuts.tsx`). *Mouse:* a click selects a unit, a town, or a town's stack (its list's
+  rows select the unit). With one of the house's units selected, a right-click on a town sends it there
+  at once through the sim's own `MOVE`; a right-click on a unit standing in a town (anyone's: a rival
+  company to march on, a ship to sail to) stands for that town; on the town the unit already stands in,
+  the town's page opens instead (its market and warehouse, the obvious thing to do there); on a unit on
+  the road or on open ground it says, beside the pointer, to right-click a town. There is no attack
+  order in the sim, so a company is sent to a rival's town, not at the rival. While one of yours is
+  selected the mouse over a town (or its name, stack or a unit in it) previews the order: a dashed line
+  along the roads it would take (`--map-preview`, over a dark edge) and a tag over the town with the
+  days ("Calais · 3 days", the rest of a leg under way included), and a crosshair; where the sim would
+  refuse (`refusal`: a town not yet open, no way by land or sea, already there), the tag gives the
+  sim's sentence with a red edge (`--map-preview-no`) and the cursor is not-allowed. An order that goes
+  rings the town (the long press's ring, now for every way of ordering) and is announced politely
+  ("The Bruges road sets out for Calais, 3 days."); one refused shows the sim's reason in a toast beside
+  the pointer (`.hn-toast.is-near`), never a silent no. Shift+right-click waypoints are not offered: the
+  sim's `MOVE` has one destination (multi-stop is the trade route, in its editor). *Touch:* tapping one
+  of the house's units arms it: a bar over the map says "Tap a city to send *X* there" with Cancel, and
+  the next tap on a town sends it (another of your units is selected instead; open ground cancels);
+  the long press still works; Send to on the unit's page stays for screen readers and the guided tour,
+  which does not arm on a tap so its Send to step teaches as written. *Keyboard* (never while typing in
+  a field, never with Ctrl, Cmd or Alt, and with a card or the Menu up only that card's Escape): P or
+  Space pause and resume at the last speed; 1 to 5 the speeds, + and − one faster or slower; . and ,
+  the next or previous of the house's units, selected and brought to the middle (Tab is left to focus
+  moving: taking it would trap keyboard users); C or Home bring the selection (or the home agency) to
+  the middle; arrows (only when the focus is the page or the map, so a select's or the worth chart's
+  arrows stay theirs) and W A S D pan; E and Q (or ] and [) zoom; I, B, K, G, R, N, L open Selected,
+  House (the books), Condotte (once open), Chapter or Goal, Rivals, News and Ledger; M the Menu; F full
+  screen; ? or H the shortcuts sheet (a charter like the other cards: a dialog that takes the focus,
+  Escape or Close, the clock held while it is up; also from the Menu's Controls, returning to the Menu).
+  Escape steps back one thing at a time: stop choosing where to send, close a town's list, deselect,
+  then open the Menu. The speed buttons, tabs and Menu carry their keys in `title` and
+  `aria-keyshortcuts`, and from 1700 pixels wide with a mouse the speed buttons show their number.
+- **Full screen** (the Fullscreen API on the game screen's root, `.hn-screen`): a button by the Menu
+  ("Full screen" / "Leave full screen", `aria-pressed`), the F key, and the Menu's Controls. It is not
+  rendered where `document.fullscreenEnabled` is false (an iPhone's Safari), rather than shown dead.
+  The state follows `fullscreenchange`, so leaving by the browser's own Escape un-presses the button,
+  and an Escape arriving just after leaving is ignored so it does not also deselect or open the Menu.
+  In full screen the portal's bar is hidden and the map takes the room (its size, view and culling
+  follow its ResizeObserver); the guided tour's card, otherwise portalled into `<body>`, is portalled
+  into the full-screen element, which is all the browser draws. To fit the button the header sheds a
+  little sooner: the Menu's word below 1480 pixels, and between 901 and 1040 the date in its short form
+  with closer gaps; nothing scrolls sideways at any width.
 - **House colours** are one palette: the map's `--map-house-*` hues, with darker `--hn-*-ink` variants
   where a house's colour is used as text. The player's crest is the player's blue.
 - **Map drawing in two layers** (`MapView.tsx`): the still art (terrain, roads, danger marks, the
@@ -789,3 +833,16 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   the reads and the cost record (purity on a frozen state, the idea's cost equal to the buy's, a run's
   sale set against its cost, transfers, a robbed hold, the cap). The guided tour is unchanged: it
   already accepts "Deal from" naming the train, which it now does from the start.
+- **2026-12-10.** RTS controls and full screen (§8a, *Controls* and *Full screen*), from the owner's
+  "there need to be keyboard shortcuts like P" and "click then Send doesn't make sense in an RTS: click
+  and right-click". Right-click already sent a unit but gave no sign of it; now a hover previews the
+  road and days (or the sim's refusal), an order rings the town and is announced, a refusal is said
+  beside the pointer, a right-click on a unit in a town stands for the town and on the unit's own town
+  opens it, and on a phone a tap on one of your units then a tap on a town sends it (a bar with Cancel).
+  Every order still goes through `MOVE` and `refusal`; nothing in `src/sim/` changed and `IDENTITY` did
+  not move. Keyboard shortcuts with a sheet (? or H, and the Menu), and full screen (F, a header button,
+  the Menu). Checked in Chromium by a throwaway Playwright script (89 checks: a train selected by a
+  click and sent by a right-click to Calais and found bound there in the save, a refusal for a closed
+  town with its reason beside it and the save untouched, every shortcut, a field's typing triggering
+  none, Escape's steps, full screen in and out by key, button and the browser, the map growing to fill
+  it with no sideways scroll, and the phone's tap-tap flow at 375); the guided tour runs unchanged.

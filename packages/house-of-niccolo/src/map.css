@@ -19,6 +19,10 @@
   --map-danger-badge: #f6e7d0;
   --map-path: #f3b23a;
   --map-path-edge: rgba(60, 35, 5, 0.55);
+  /* The way a right-click would send the selected unit, while the mouse is over a town. */
+  --map-preview: #fff4d6;
+  --map-preview-edge: rgba(60, 35, 5, 0.7);
+  --map-preview-no: #9b1f17;
 
   /* Settlements. */
   --map-wall: #f1e2c2;
@@ -119,6 +123,9 @@
   --map-danger-badge: #f1dfbf;
   --map-path: #ffc24d;
   --map-path-edge: rgba(0, 0, 0, 0.6);
+  --map-preview: #ffe8b0;
+  --map-preview-edge: rgba(0, 0, 0, 0.75);
+  --map-preview-no: #ff8f80;
 
   --map-wall: #75705f;
   --map-wall-shade: #5c5749;
@@ -339,7 +346,31 @@
   stroke: var(--map-select);
   stroke-width: 2.2px;
 }
-/* A long press that sent a unit here: a ring in the colour of its path that swells and fades. */
+/* The order preview: the way a right-click would send the selected unit, and the town's tag with
+   the days (or, in red, why it cannot go). */
+.map-preview-edge {
+  fill: none;
+  stroke: var(--map-preview-edge);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-preview {
+  fill: none;
+  stroke: var(--map-preview);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-preview-tag-shadow { fill: var(--map-stack-shadow); }
+.map-preview-tag-face { fill: var(--map-stack-face); stroke: var(--map-stack-edge); stroke-width: 1px; }
+.map-preview-tag.is-no .map-preview-tag-face { stroke: var(--map-preview-no); stroke-width: 2px; }
+.map-preview-tag text {
+  fill: var(--map-stack-ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+/* A unit sent here (a right-click, a long press, a tap or Send to): a ring in the colour of its path
+   that swells and fades. */
 .map-press-cue {
   fill: none;
   stroke: var(--map-path);

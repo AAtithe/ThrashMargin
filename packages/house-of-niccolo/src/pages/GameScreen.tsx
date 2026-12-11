@@ -7,7 +7,8 @@ import { clearToken } from '../lib/portalAuth';
 import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
 import PortalNav from '../components/PortalNav';
-import MapView, { cityPoint, unitPoint, type Selection } from '../components/MapView';
+import MapView, { cityPoint, unitPoint, type ClientPt, type MapControl, type OrderOutcome, type Selection } from '../components/MapView';
+import { ShortcutsSheet } from '../components/Shortcuts';
 import {
   ChapterPanel, CityPanel, ContractsPanel, HousePanel, RivalsPanel, UnitPanel,
 } from '../components/panels';
@@ -27,6 +28,7 @@ import { refusal } from '../sim/actions';
 import { CHAPTERS, CITY, END_YEAR, HOUSES, REGION_NAMES, formatDate, shortDate } from '../sim/content';
 import type { Chronicle, GameAction, GameState } from '../sim/types';
 import { creditLimit, netWorth } from '../sim/world';
+import { findPath } from '../sim/map';
 import {
   MODE_INFO, SYSTEM, chapterText, freeIntro, goalStatus, modeOf, systemOpen, systemsOpenedAt, unlockChapter,
 } from '../sim/modes';
@@ -128,6 +130,54 @@ function useMedia(query: string): boolean {
   return match;
 }
 
+/**
+ * Full screen for the game screen's root (the Fullscreen API). `enabled` is false where the browser
+ * offers none (an iPhone's Safari), and the control is then not shown at all. `on` follows
+ * fullscreenchange, so it stays true to the page when the browser's own Escape leaves full screen;
+ * `leftAt` is when it last did, so that Escape is not also taken as the game's.
+ */
+function useFullscreen(ref: React.RefObject<HTMLElement>) {
+  const enabled = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  const [on, setOn] = useState(false);
+  const leftAt = useRef(0);
+  useEffect(() => {
+    const read = () => {
+      const now = !!document.fullscreenElement && document.fullscreenElement === ref.current;
+      setOn(was => {
+        if (was && !now) leftAt.current = performance.now();
+        return now;
+      });
+    };
+    document.addEventListener('fullscreenchange', read);
+    return () => document.removeEventListener('fullscreenchange', read);
+  }, [ref]);
+  const toggle = useCallback(async (): Promise<string | null> => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (ref.current) await ref.current.requestFullscreen({ navigationUI: 'hide' });
+      return null;
+    } catch {
+      return 'The browser would not go to full screen just now.';
+    }
+  }, [ref]);
+  return { enabled, on, toggle, leftAt };
+}
+
+/** The tabs the letter keys open (the shortcuts sheet, components/Shortcuts.tsx, lists them). */
+const TAB_KEYS: Record<string, Tab> = { i: 'selected', b: 'house', k: 'condotte', g: 'chapter', r: 'rivals', n: 'chronicle', l: 'ledger' };
+const TAB_KEY_OF = Object.fromEntries(Object.entries(TAB_KEYS).map(([k, v]) => [v, k.toUpperCase()])) as Record<Tab, string>;
+
+/** A toast beside a point on the screen (where an order was given), kept inside the window. */
+function nearStyle(at: ClientPt): React.CSSProperties {
+  const w = Math.min(288, window.innerWidth - 16);
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, at.x - 24));
+  const below = at.y + 18 + 72 < window.innerHeight;
+  return below ? { left, top: at.y + 18, maxWidth: w } : { left, top: Math.max(8, at.y - 84), maxWidth: w };
+}
+/** How far an arrow key pans, as a share of the map, and how much a zoom key zooms. */
+const PAN_STEP = 0.15;
+const ZOOM_STEP = 1.25;
+
 export default function GameScreen() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -146,7 +196,14 @@ export default function GameScreen() {
   const [selection, setSelection] = useState<Selection>({ kind: 'city', id: 'bruges' });
   const [tab, setTab] = useState<Tab>('chapter');
   const [targeting, setTargeting] = useState(false);
-  const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
+  /** A word to the player; `at`, a point on the screen to show it beside (an order's refusal, by the pointer). */
+  const [toast, setToast] = useState<{ text: string; n: number; at?: ClientPt } | null>(null);
+  /** The keyboard shortcuts sheet, and whether it was opened from the Menu (closing it goes back there). */
+  const [keysOpen, setKeysOpen] = useState(false);
+  const keysFromMenu = useRef(false);
+  const mapControl = useRef<MapControl | null>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const fs = useFullscreen(screenRef);
   const [focus, setFocus] = useState<{ x: number; y: number; n: number; cover?: number } | null>(null);
   const [introSeen, setIntroSeen] = useState(true);
   const [snap, setSnap] = useState<Snap>('peek');
@@ -363,7 +420,7 @@ export default function GameScreen() {
   }, [s]);
 
   // A teaching card or the goal card waits behind the others and comes up when they are closed.
-  const otherModal = !!s && (s.chapter.pendingCard !== null || s.status !== 'active' || !introSeen || pauseOpen || since !== null);
+  const otherModal = !!s && (s.chapter.pendingCard !== null || s.status !== 'active' || !introSeen || pauseOpen || since !== null || keysOpen);
   const teachUp = !!teachId && !otherModal && !teachRest;
   const goalUp = goalCardDue && !otherModal && !teachUp;
   const modalOpen = otherModal || teachUp || goalUp;
@@ -409,7 +466,7 @@ export default function GameScreen() {
     };
   }, [flush]);
 
-  const showToast = useCallback((text: string) => setToast(t => ({ text, n: (t?.n ?? 0) + 1 })), []);
+  const showToast = useCallback((text: string, at?: ClientPt) => setToast(t => ({ text, n: (t?.n ?? 0) + 1, at })), []);
   // Each sale made by hand says what it fetched against what it cost (TradePanel.tsx).
   useSaleNews(s, showToast);
   useEffect(() => {
@@ -467,12 +524,34 @@ export default function GameScreen() {
   // Stable across ticks (the unit is read when the order is given), so the panel need not redraw for it.
   const selectedUnitRef = useRef(selectedUnit);
   selectedUnitRef.current = selectedUnit;
-  const order = useCallback((city: string) => {
+  /**
+   * Send the selected unit to a city: a right-click, a long press, a tap while choosing, or "Send to".
+   * Through the sim's own MOVE and nothing else; its refusal, if any, is shown beside the pointer
+   * (`at`). On the city the unit already stands in, the city's page opens instead: the obvious thing.
+   */
+  const order = useCallback((city: string, at?: ClientPt): OrderOutcome => {
     const u = selectedUnitRef.current;
-    if (!u || u.owner !== 'player') return;
-    act({ type: 'MOVE', unitId: u.id, to: city });
+    const cur = latest.current;
+    if (!u || !cur || u.owner !== 'player') return 'none';
+    if (u.at === city && u.path.length === 0) {
+      selectCity(city, false);
+      return 'opened';
+    }
+    const a: GameAction = { type: 'MOVE', unitId: u.id, to: city };
+    const no = refusal(cur, a);
+    if (no) {
+      showToast(no, at);
+      setNews(n => ({ text: no, n: n.n + 1 }));
+      return 'refused';
+    }
+    const from = u.at ?? u.to;
+    const p = from ? findPath(cur, 'player', u.kind, from, city) : null;
+    dispatch(a);
     setTargeting(false);
-  }, [act]);
+    const days = p ? Math.max(1, Math.ceil(p.days + (u.at ? 0 : Math.max(0, u.legDays - u.progress)))) : 0;
+    setNews(n => ({ text: `${u.name} sets out for ${CITY[city]?.name ?? city}${days ? `, ${days} day${days === 1 ? '' : 's'}` : ''}.`, n: n.n + 1 }));
+    return 'sent';
+  }, [dispatch, selectCity, showToast]);
 
   const openPause = useCallback(() => {
     setSpeed(sp => {
@@ -486,37 +565,129 @@ export default function GameScreen() {
     setSpeed(speedBeforePause.current || 0);
   }, []);
 
-  // Keys: space pauses, 1 to 5 set the speed, Escape cancels "Send to", or else opens the pause screen.
-  const keyState = useRef({ targeting, blocked: false });
+  /** A page of the panel, as its tab does: on a phone, a lowered sheet rises so the page can be read. */
+  const openTab = useCallback((id: Tab) => {
+    setTab(id);
+    bump('tab');
+    setSnap(sn => (sn === 'peek' ? 'half' : sn));
+  }, [bump]);
+  /** Bring a point of the sheet to the middle of the map. */
+  const centreOn = useCallback((x: number, y: number) => setFocus(f => ({ x, y, n: (f?.n ?? 0) + 1 })), []);
+  const openKeys = useCallback((fromMenu: boolean) => {
+    keysFromMenu.current = fromMenu;
+    if (fromMenu) setPauseOpen(false);
+    else {
+      // The sheet holds the clock as the Menu does, and gives it back as it was.
+      setSpeed(sp => {
+        speedBeforePause.current = sp;
+        return 0;
+      });
+    }
+    setKeysOpen(true);
+  }, []);
+  const closeKeys = useCallback(() => {
+    setKeysOpen(false);
+    if (keysFromMenu.current) setPauseOpen(true);
+    else setSpeed(speedBeforePause.current || 0);
+  }, []);
+  const toggleFullscreen = useCallback(() => {
+    void fs.toggle().then(why => { if (why) showToast(why); });
+  }, [fs, showToast]);
+
+  /**
+   * The keyboard (the list the player sees is components/Shortcuts.tsx: keep the two in step). Never
+   * while typing in a field, and never with Ctrl, Cmd or Alt held (the browser's). With a card or the
+   * Menu up, only Escape, and that is the card's own. Escape steps back one thing at a time: stop
+   * choosing where to send, close a town's list of units, deselect, then open the Menu. Full screen's
+   * own Escape is the browser's: it does not reach here, and one just after leaving is ignored.
+   */
+  const keyState = useRef({ targeting, blocked: false, selection, fsEnabled: false });
   keyState.current = {
     targeting,
+    selection,
+    fsEnabled: fs.enabled,
     // The pause screen opens over a finished game too, once its chronicle is closed.
     blocked: !!s && (s.chapter.pendingCard !== null || (!introSeen && s.status === 'active') || pauseOpen || since !== null
-      || (s.status === 'ended' && finalOpen) || teachUp || goalUp),
+      || (s.status === 'ended' && finalOpen) || teachUp || goalUp || keysOpen),
   };
+  const fsLeftAt = fs.leftAt;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const k = keyState.current;
       if (e.key === 'Escape') {
-        if (e.defaultPrevented) return;
-        if (keyState.current.targeting) setTargeting(false);
-        else if (!keyState.current.blocked) openPause();
+        if (e.defaultPrevented || k.blocked) return;
+        if (performance.now() - fsLeftAt.current < 400) return;
+        if (k.targeting) setTargeting(false);
+        else if (mapControl.current?.closeStack()) { /* the town's list closed */ }
+        else if (k.selection) setSelection(null);
+        else openPause();
         return;
       }
-      if (keyState.current.blocked) return;
-      if (e.key === ' ') {
+      if (k.blocked) return;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      // Arrows belong to whatever has the focus (a select's options, the sheet's handle, the worth
+      // chart) unless that is the page itself or the map.
+      const free = !t || t === document.body || !!t.closest('.hn-map-wrap');
+      const pan = (fx: number, fy: number) => { e.preventDefault(); mapControl.current?.pan(fx, fy); };
+      switch (key) {
+        case 'ArrowLeft': if (free) pan(-PAN_STEP, 0); return;
+        case 'ArrowRight': if (free) pan(PAN_STEP, 0); return;
+        case 'ArrowUp': if (free) pan(0, -PAN_STEP); return;
+        case 'ArrowDown': if (free) pan(0, PAN_STEP); return;
+        case 'a': pan(-PAN_STEP, 0); return;
+        case 'd': pan(PAN_STEP, 0); return;
+        case 'w': pan(0, -PAN_STEP); return;
+        case 's': pan(0, PAN_STEP); return;
+        case 'e': case ']': e.preventDefault(); mapControl.current?.zoom(ZOOM_STEP); return;
+        case 'q': case '[': e.preventDefault(); mapControl.current?.zoom(1 / ZOOM_STEP); return;
+      }
+      if (e.repeat) return;
+      if (key === ' ' || key === 'p') {
         e.preventDefault();
         setSpeed(sp => {
           if (sp > 0) { lastSpeed.current = sp; return 0; }
           return lastSpeed.current || 2;
         });
         bump('speed');
-      } else if (/^[1-5]$/.test(e.key)) chooseSpeed(Number(e.key) - 1);
+      } else if (/^[1-5]$/.test(key)) chooseSpeed(Number(key) - 1);
+      else if (key === '+' || key === '=') {
+        setSpeed(sp => Math.min(SPEEDS.length - 1, sp + 1));
+        bump('speed');
+      } else if (key === '-' || key === '_') {
+        setSpeed(sp => Math.max(0, sp - 1));
+        bump('speed');
+      } else if (key === '.' || key === ',' || key === '>' || key === '<') {
+        // Your units in turn, from the one selected.
+        const cur = latest.current;
+        const mine = cur?.units.filter(u => u.owner === 'player') ?? [];
+        if (!mine.length) return;
+        const sel = k.selection?.kind === 'unit' ? mine.findIndex(u => u.id === k.selection!.id) : -1;
+        const by = key === '.' || key === '>' ? 1 : -1;
+        const next = sel < 0 ? (by > 0 ? 0 : mine.length - 1) : (sel + by + mine.length) % mine.length;
+        selectUnit(mine[next].id);
+      } else if (key === 'c' || key === 'Home') {
+        e.preventDefault();
+        const cur = latest.current;
+        if (!cur) return;
+        const sel = k.selection;
+        const u = sel?.kind === 'unit' ? cur.units.find(x => x.id === sel.id) : undefined;
+        if (u) centreOn(...unitPoint(u, 0));
+        else if (sel?.kind === 'city') centreOn(...cityPoint(sel.id));
+        else centreOn(...cityPoint(cur.buildings.find(b => b.owner === 'player' && b.kind === 'agency')?.city ?? 'bruges'));
+      } else if (TAB_KEYS[key]) {
+        const cur = latest.current;
+        if (TAB_KEYS[key] === 'condotte' && cur && !systemOpen(cur, 'arms')) return;
+        openTab(TAB_KEYS[key]);
+      } else if (key === 'm') openPause();
+      else if (key === 'f') { if (k.fsEnabled) toggleFullscreen(); }
+      else if (key === '?' || key === 'h') openKeys(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openPause, bump, chooseSpeed]);
+  }, [openPause, bump, chooseSpeed, selectUnit, centreOn, openTab, openKeys, toggleFullscreen, fsLeftAt]);
 
   // The tour's step names an element: bring it within reach. On a phone, a control in the panel
   // needs the sheet raised and a city on the map needs it lowered; a city or train the step points
@@ -751,7 +922,7 @@ export default function GameScreen() {
   const saveProblem = error && s ? error : null;
 
   return (
-    <div className="hn-screen" style={{ background: UI.ground, color: UI.text, fontFamily: FONT.body }}>
+    <div className="hn-screen" ref={screenRef} data-fullscreen={fs.on ? '1' : undefined} style={{ background: UI.ground, color: UI.text, fontFamily: FONT.body }}>
       <PortalNav variant="header" sound />
       <header className="hn-head hn-wood">
         <div className="hn-head-group">
@@ -772,15 +943,27 @@ export default function GameScreen() {
         <div className="hn-head-group hn-speed" role="group" aria-label="Speed">
           {SPEEDS.map((sp, i) => (
             <button key={sp.label} id={`hn-speed-${i}`} type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn"
-              aria-pressed={s.status === 'active' && speed === i} onClick={() => chooseSpeed(i)} disabled={s.status !== 'active'} title={`${sp.label} (key ${i + 1})`}>
+              aria-pressed={s.status === 'active' && speed === i} onClick={() => chooseSpeed(i)} disabled={s.status !== 'active'}
+              title={`${sp.label} (key ${i + 1}${i === 0 ? '; P or Space pauses and resumes' : ''})`} aria-keyshortcuts={i === 0 ? `${i + 1} P Space` : String(i + 1)}>
               <Icon name={sp.icon} size={14} /><span className="hn-speed-label">{sp.label}</span>
+              <kbd className="hn-speed-key" aria-hidden>{i + 1}</kbd>
             </button>
           ))}
         </div>
-        <button type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn hn-menu-btn" onClick={openPause}
-          title={touch ? 'Pause and open the menu' : 'Pause and open the menu (Escape)'} aria-label="Menu: pause, save a copy, rename">
-          <Icon name="menu" size={18} /><span className="hn-menu-label">Menu</span>
-        </button>
+        <div className="hn-head-tools">
+          <button type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn hn-menu-btn" onClick={openPause}
+            title={touch ? 'Pause and open the menu' : 'Pause and open the menu (M; ? lists every key)'} aria-label="Menu: pause, save a copy, rename" aria-keyshortcuts="M">
+            <Icon name="menu" size={18} /><span className="hn-menu-label">Menu</span>
+          </button>
+          {/* Full screen, where the browser offers it (not on an iPhone's Safari: no dead control there). */}
+          {fs.enabled && (
+            <Button size="small" className="nr-btn hn-woodbtn hn-full-btn" id="hn-fullscreen" onClick={toggleFullscreen}
+              aria-pressed={fs.on} aria-label={fs.on ? 'Leave full screen' : 'Full screen'} aria-keyshortcuts="F"
+              title={touch ? (fs.on ? 'Leave full screen' : 'Full screen') : `${fs.on ? 'Leave full screen' : 'Full screen'} (F)`}>
+              <Icon name={fs.on ? 'fullscreenexit' : 'fullscreen'} size={18} />
+            </Button>
+          )}
+        </div>
         <div className="hn-head-group hn-head-group--figures">
           {headStat('Cash', dShort(h.cash), 'ducats', h.cash < 0 ? 'bad' : undefined, undefined, d(h.cash))}
           {headStat('Owed', dShort(h.debt), 'debt', h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined, undefined, d(h.debt))}
@@ -816,17 +999,28 @@ export default function GameScreen() {
               setSelection(sel);
               bump('select');
               if (sel) setTab('selected');
+              // On a touch screen, tapping one of your units makes the next tap on a town its order
+              // (the bar says so, with Cancel). Not during the guided session, which teaches Send to.
+              const u = sel?.kind === 'unit' ? latest.current?.units.find(x => x.id === sel.id) : undefined;
+              setTargeting(!!u && u.owner === 'player' && touch && !tourOn);
             }}
-            onOrder={order} />
+            onOrder={order}
+            onCancelTarget={() => setTargeting(false)}
+            onNote={(text, at) => showToast(text, at)}
+            control={mapControl} />
           {targeting && (
-            <div className="hn-hint">
-              {touch ? 'Tap' : 'Click'} a city to send {selectedUnit?.name ?? 'the unit'} there.{touch ? ' ' : ' Escape cancels.'}
+            <div className="hn-hint" data-targeting-bar="">
+              <span>{touch ? 'Tap' : 'Click'} a city to send <strong>{selectedUnit?.name ?? 'the unit'}</strong> there.{touch ? '' : ' Escape cancels.'}</span>
               {touch && <button type="button" className="kit-btn kit-btn--small nr-btn hn-hint-cancel" onClick={() => setTargeting(false)}>Cancel</button>}
             </div>
           )}
           {/* On a phone the hint is about the map: shown only while the unit's own page is the one up. */}
           {!targeting && canOrder && !(sheetLayout && (tab !== 'selected' || snap === 'full')) && (
-            <div className="hn-hint is-quiet">{touch ? 'Long-press' : 'Right-click'} a city to send {selectedUnit!.name} there.</div>
+            <div className="hn-hint is-quiet">
+              {touch
+                ? `Long-press a city to send ${selectedUnit!.name} there.`
+                : `Right-click a city to send ${selectedUnit!.name} there; hover one for the days.`}
+            </div>
           )}
         </div>
         </div>
@@ -835,12 +1029,9 @@ export default function GameScreen() {
           <nav className="hn-tabs" aria-label="Panels">
             {tabs.map(t => (
               <button key={t.id} id={`hn-tab-${t.id}`} type="button" className="kit-btn kit-btn--small hn-tab"
-                aria-pressed={shownTab === t.id} onClick={() => {
-                  setTab(t.id);
-                  bump('tab');
-                  // On a phone a tab chosen with the sheet lowered opens it, so the page can be read.
-                  setSnap(sn => (sn === 'peek' ? 'half' : sn));
-                }}>
+                aria-pressed={shownTab === t.id} aria-keyshortcuts={TAB_KEY_OF[t.id]}
+                title={touch ? undefined : `${t.label} (${TAB_KEY_OF[t.id]})`}
+                onClick={() => openTab(t.id)}>
                 <Icon name={t.icon} size={20} />
                 <span className="hn-tab-label">{t.label}</span>
               </button>
@@ -848,7 +1039,12 @@ export default function GameScreen() {
           </nav>
           <div className="hn-panel hn-parchment" id="hn-sheet-panel" ref={panelRef}>{panel}</div>
         </aside>
-        {toast && <div className="hn-toast" role="status" key={toast.n}><Icon name="seal" size={20} /><span>{toast.text}</span></div>}
+        {toast && (
+          <div className={`hn-toast${toast.at ? ' is-near' : ''}`} role="status" key={toast.n} data-toast=""
+            style={toast.at ? nearStyle(toast.at) : undefined}>
+            <Icon name="seal" size={20} /><span>{toast.text}</span>
+          </div>
+        )}
       </div>
       <LiveRegion message={live.text} nonce={live.n} politeness="assertive" />
       <LiveRegion message={news.text} nonce={news.n} />
@@ -873,12 +1069,12 @@ export default function GameScreen() {
               : `You hold the Charetty agency and dyeworks in Bruges, a mule train, and Astorre's company, idle in the town: Burgundy offers it
               winter quarters, an offer that lapses on 2 March unless you take it. ${mode === 'free' ? 'Every region and every part of the business is open from today. ' : ''}`}
             The world moves in real time: a day a second at Normal.{' '}
-            {touch ? 'The clock buttons at the top pause it and set the speed.' : 'Space pauses; keys 1 to 5 set the speed.'}
+            {touch ? 'The clock buttons at the top pause it and set the speed.' : 'Space or P pauses; keys 1 to 5 set the speed. Press ? for every key.'}
           </p>
           <p>
             {touch
-              ? 'Tap a city to see its market and build. Tap a unit, then long-press a city (or press Send to) to order it there. '
-              : 'Click a city to see its market and build. Click a unit, then right-click a city (or press Send to) to order it there. '}
+              ? 'Tap a city to see its market and build. Tap one of your units, then tap a city to send it there (or long-press the city, or press Send to). '
+              : 'Click a city to see its market and build. Click one of your units, then right-click a city to send it there (hover first to see the days; Send to does the same). '}
             Give a ship or train a trade route and it will run it alone. {mode === 'free'
               ? 'The Goal tab shows how the house stands against your goal and the other four houses.'
               : 'The Chapter tab shows what this chapter asks of you.'}
@@ -941,6 +1137,7 @@ export default function GameScreen() {
           onRename={name => renameGame(name)}
           onFinal={report ? () => { setPauseOpen(false); setFinalOpen(true); } : null}
           onLeave={() => { flush(); navigate('/'); }}
+          controls={{ keys: () => openKeys(true), fullscreen: fs.enabled ? { on: fs.on, toggle: toggleFullscreen } : null, touch }}
           tour={{
             start: () => { setPauseOpen(false); startTour(); },
             why: tourWhy,
@@ -948,6 +1145,8 @@ export default function GameScreen() {
             running: tourOn,
           }} />
       )}
+
+      {keysOpen && <ShortcutsSheet onClose={closeKeys} fullscreen={fs.enabled} />}
 
       {tourOn && tourView && (
         <GuidedTour key={`${s.id}`} view={tourView} plan={tourPlan!} onEnd={endTour} onStep={onTourStep} hidden={modalOpen} />
