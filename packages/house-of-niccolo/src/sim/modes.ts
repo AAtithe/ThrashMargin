@@ -17,6 +17,7 @@
 import { CHAPTERS, END_DAY, HOUSES, formatDate, type ChapterDef } from './content';
 import type { FreeGoal, GameAction, GameMode, GameState, HouseId, SystemId } from './types';
 import { log, makeUnit, netWorth } from './world';
+import { armCompany } from './armies';
 
 // ---------------------------------------------------------------------------------------------
 // The modes and their presets.
@@ -66,6 +67,13 @@ export interface ModePreset {
    * alike, it slows every fortune and leaves the race between them as it was.
    */
   household: number;
+  /**
+   * Armies (armies.ts): battles reported on the map and in the news, a company's stance and its
+   * captain falling back from a hopeless battle, named captains with a trait, ranks and a record,
+   * sorties against garrisons, escorts for mule trains, patrols that hunt brigands, and a swift
+   * bonus for a campaign won early. Off in Classic, which stays the faithful game.
+   */
+  armies: boolean;
 }
 
 /**
@@ -73,9 +81,9 @@ export interface ModePreset {
  * later cannot leak into a mode by omission. Classic is the faithful game.
  */
 export const MODE_PRESETS: Record<GameMode, ModePreset> = {
-  classic: { variety: false, goal: null, objectives: 'classic', unlocks: false, mapByChapter: true, startCompany: true, household: 0 },
-  story: { variety: false, goal: null, objectives: 'story', unlocks: true, mapByChapter: true, startCompany: false, household: 0 },
-  free: { variety: true, goal: { kind: 'richest' }, objectives: 'none', unlocks: false, mapByChapter: false, startCompany: true, household: 0.075 },
+  classic: { variety: false, goal: null, objectives: 'classic', unlocks: false, mapByChapter: true, startCompany: true, household: 0, armies: false },
+  story: { variety: false, goal: null, objectives: 'story', unlocks: true, mapByChapter: true, startCompany: false, household: 0, armies: true },
+  free: { variety: true, goal: { kind: 'richest' }, objectives: 'none', unlocks: false, mapByChapter: false, startCompany: true, household: 0.075, armies: true },
 };
 
 export function modeOf(s: GameState): GameMode {
@@ -148,9 +156,9 @@ export const SYSTEMS: SystemDef[] = [
     id: 'arms', name: 'Companies and condotte', chapter: 2,
     blurb: 'Hire a company troop by troop, serve princes under contract, patrol the roads; barracks.',
     teach: 'Princes at war pay well for a company that arrives on time. Hire lances, crossbowmen and guns where a city offers them, take a condotta from the Condotte page and march to its city by the date: a garrison serves its days, a campaign must win its engagements. '
-      + 'Astorre\'s company is back in your service at Bruges, and an idle company can patrol to keep brigands off the roads near it.',
+      + 'Astorre\'s company is back in your service at Bruges. Set each company\'s stance, let it escort a mule train, or patrol to hunt the brigands on the roads near it.',
     locked: 'Companies and condotte open',
-    orders: ['RECRUIT', 'TAKE_CONTRACT', 'PATROL', 'BUILD (barracks)'],
+    orders: ['RECRUIT', 'TAKE_CONTRACT', 'PATROL', 'STANCE', 'ESCORT', 'BUILD (barracks)'],
   },
   {
     id: 'banking', name: 'Banks and loans to princes', chapter: 3,
@@ -206,6 +214,8 @@ export function systemFor(s: GameState, a: GameAction): SystemId | null {
     case 'RECRUIT':
     case 'TAKE_CONTRACT':
     case 'PATROL':
+    case 'STANCE':
+    case 'ESCORT':
       return 'arms';
     case 'LEND':
       return 'banking';
@@ -258,6 +268,7 @@ export function openSystems(s: GameState, chapter: number): void {
       const company = makeUnit(s, 'player', 'company', 'bruges', 'Astorre\'s company');
       company.troops = { lance: 8, crossbow: 20, handgun: 0, gun: 0 };
       company.veterancy = 0.3;
+      if (presetOf(s).armies) armCompany(s, company);
       log(s, 'fleet', 'Astorre\'s company is back at Bruges and in your service, looking for a prince to pay it.', 'good', 'bruges');
     }
   }

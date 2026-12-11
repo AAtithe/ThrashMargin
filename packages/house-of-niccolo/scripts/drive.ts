@@ -38,11 +38,16 @@ import { cargoRows, ideasForUnit, marketRows, routeEstimate, routeFromSale } fro
 import { edgesFrom, findPath as pathFor, routeKey } from '../src/sim/map';
 import { createInitialState, isCurrentShape, migrateState, newGame } from '../src/sim/state';
 import { finalReport, summarySince } from '../src/sim/summary';
-import type { FreeGoal, GameAction, GameMode, GameState, GoodId, LedgerYear, SystemId } from '../src/sim/types';
+import type { FreeGoal, GameAction, GameMode, GameState, GoodId, LedgerYear, Stance, SystemId } from '../src/sim/types';
 import { TEMPERAMENTS, closedRoads, temperaments } from '../src/sim/variety';
-import { CHRONICLE_KINDS, HIGHLIGHTS_CAP, cargoTotal, creditLimit, log as chronicle, netWorth, strength, upkeep, warehouseCap } from '../src/sim/world';
+import { CHRONICLE_KINDS, HIGHLIGHTS_CAP, cargoTotal, creditLimit, log as chronicle, makeUnit, netWorth, strength, unitById, upkeep, warehouseCap } from '../src/sim/world';
 import { botTurn } from './bot';
 import { forMode } from './bot-modes';
+import { captainBot } from './bot-captain';
+import {
+  BATTLES_CAP, BATTLE_WORTH, RANKS, STANCES, STANCE_IDS, SWIFT_BONUS, TRAITS, TRAIT_IDS, WITHDRAW_LIMIT, battleLine, emptyRecord, nextRank,
+  rankOf, swiftBonus, swiftDays,
+} from '../src/sim/armies';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -1100,6 +1105,8 @@ section('story: every locked order is refused, naming its chapter', () => {
     ['arms', { type: 'TAKE_CONTRACT', contractId: 'c0', unitId: mule.id }],
     ['arms', { type: 'PATROL', unitId: mule.id, on: true }],
     ['arms', { type: 'BUILD', city: 'bruges', kind: 'barracks' }],
+    ['arms', { type: 'STANCE', unitId: mule.id, stance: 'aggressive' }],
+    ['arms', { type: 'ESCORT', unitId: mule.id, trainId: mule.id }],
     ['banking', { type: 'BUILD', city: 'bruges', kind: 'bank' }],
     ['banking', { type: 'LEND', city: 'bruges', amount: 600 }],
     ['agents', { type: 'BUY_UNIT', city: 'bruges', kind: 'agent' }],
@@ -1359,6 +1366,400 @@ section('modes: replay, save round trip and migration', () => {
   const classicWithStory = JSON.parse(JSON.stringify(fresh('cws')));
   classicWithStory.story = { open: ['trade'] };
   check((migrateState(classicWithStory) as GameState).story === undefined, 'only story keeps story state');
+});
+
+// ---------------------------------------------------------------------------------------------
+// Armies (src/sim/armies.ts): on in Story and Free play, off in Classic. Battles reported, stances and
+// retreat, captains, ranks and records, sorties, escorts, patrols' hunts and the swift bonus.
+
+/** A free play house without variety, Duke Charles's war on at Cologne, its company there and well found. */
+function armyState(seed: string): { s: GameState; co: string; war: string } {
+  const s = freshMode('free', seed, 'factor', { kind: 'richest' }, false);
+  const war = startWar(s, CHAPTER_WARS[6], 0, 3000);
+  const co = s.units.find(u => u.owner === 'player' && u.kind === 'company')!;
+  co.troops = { lance: 60, crossbow: 60, handgun: 0, gun: 4 };
+  co.at = 'cologne';
+  s.houses.player.cash = 20000;
+  s.contracts.push({
+    id: 'cx', warId: war.id, employer: 'burgundy', enemy: 'swiss', city: 'cologne', kind: 'campaign', title: 'Test campaign at Cologne',
+    minStrength: 100, pay: 30, bonus: 2000, needed: 15, progress: 0, expires: 400, arriveBy: 60, holder: null, unitId: null, status: 'open',
+  });
+  return { s, co: co.id, war: war.id };
+}
+
+function battleChecks(s: GameState, tag: string): void {
+  const list = s.battles ?? [];
+  check(list.length <= BATTLES_CAP, `${tag}: battles capped (${list.length})`);
+  const ids = new Set<string>();
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    check(!ids.has(b.id), `${tag}: battle id ${b.id} repeated`);
+    ids.add(b.id);
+    if (i) check(list[i - 1].day >= b.day, `${tag}: battles newest first`);
+    check(b.a.house === 'player', `${tag}: ${b.id} is the player's`);
+    check(['won', 'lost', 'withdrew'].includes(b.result) && STANCE_IDS.includes(b.stance), `${tag}: ${b.id} result and stance`);
+    check(b.odds > 0 && b.odds < 1 && Number.isFinite(b.odds), `${tag}: ${b.id} odds ${b.odds}`);
+    for (const x of [b.a, b.b]) {
+      check(Number.isInteger(x.men) && Number.isInteger(x.lost) && x.lost >= 0 && x.lost <= x.men && x.strength >= 0, `${tag}: ${b.id} side ${x.name} ${x.lost}/${x.men}`);
+    }
+    check(b.loot >= 0 && Number.isInteger(b.loot) && b.veterancy >= 0, `${tag}: ${b.id} loot and veterancy`);
+    if (b.result !== 'won') check(b.loot === 0, `${tag}: ${b.id} plunder only from a win`);
+    check(CITY[b.city] && (!b.road || (CITY[b.road[0]] && CITY[b.road[1]])), `${tag}: ${b.id} place`);
+    const line = battleLine(b);
+    check(line.length > 20 && !/undefined|NaN/.test(line), `${tag}: ${b.id} line ${line}`);
+  }
+  for (const c of s.chronicle) if (c.battle) check(/^b\d+$/.test(c.battle) && c.kind === 'contract', `${tag}: chronicle battle link ${c.battle}`);
+  const newest = s.chronicle.find(c => c.battle);
+  if (newest && list.length) check(list.some(b => b.id === newest.battle), `${tag}: the newest battle entry links to a report`);
+  for (const u of s.units) {
+    if (u.kind !== 'company') continue;
+    if (u.record) check(Object.values(u.record).every(n => Number.isFinite(n) && n >= 0), `${tag}: ${u.id} record`);
+    if (u.task.kind === 'escort') {
+      const id = u.task.unitId;
+      const train = s.units.find(x => x.id === id);
+      check(train && u.at === train.at && u.from === train.from && u.to === train.to && u.progress === train.progress, `${tag}: ${u.id} rides with its train`);
+    }
+  }
+}
+
+section('armies: off in Classic, on in Story and Free play; captains, stances and refusals', () => {
+  check(MODE_PRESETS.classic.armies === false && MODE_PRESETS.story.armies === true && MODE_PRESETS.free.armies === true, 'armies: off in classic, on in story and free play');
+  // Classic carries none of it: no captain, stance, record or battles, in a fresh game or a whole one.
+  const cl = fresh('armies-cl');
+  check(cl.battles === undefined && cl.units.every(u => u.captain === undefined && u.stance === undefined && u.record === undefined), 'classic: no army state on a fresh game');
+  for (const f of finals) {
+    check(f.battles === undefined && f.units.every(u => !u.captain && !u.stance && !u.record && u.task.kind !== 'escort'), `classic: no army state after a whole game (${f.rngSeed})`);
+    check(f.contracts.every(c => c.swiftBy === undefined && c.withdrawals === undefined), 'classic: no swift days or withdrawals');
+  }
+  const coCl = cl.units.find(u => u.owner === 'player' && u.kind === 'company')!;
+  const muleCl = cl.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  for (const a of [{ type: 'STANCE', unitId: coCl.id, stance: 'aggressive' }, { type: 'ESCORT', unitId: coCl.id, trainId: muleCl.id }] as GameAction[]) {
+    check(/Classic/.test(refusal(cl, a) ?? ''), `classic refuses ${a.type}: ${refusal(cl, a)}`);
+    check(processAction(cl, a) === cl, `classic ${a.type} returns the same object`);
+  }
+  // Free play: Astorre leads the company from the first day, steady, with an empty record.
+  const fr = freshMode('free', 'armies-fr');
+  const astorre = fr.units.find(u => u.owner === 'player' && u.kind === 'company')!;
+  check(astorre.captain?.name === 'Astorre' && astorre.captain.trait === 'bold' && astorre.stance === 'steady' && JSON.stringify(astorre.record) === JSON.stringify(emptyRecord()), 'free play: Astorre leads the company');
+  // Three years on, every company of every house has a captain, and the rivals' companies good names.
+  let g = fr;
+  const log = { tried: 0, accepted: 0 };
+  const bot = forMode('free', botTurn);
+  while (g.day < 365 * 3 && g.status === 'active') { g = bot(g, log); g = processAction(g, { type: 'ADVANCE', days: 10 }); }
+  const cos = g.units.filter(u => u.kind === 'company');
+  check(cos.length >= 2 && cos.every(u => u.captain && TRAIT_IDS.includes(u.captain.trait) && u.captain.name.length > 2 && u.stance && u.record), `free play: every company has a captain (${cos.length})`);
+  check(cos.filter(u => u.owner !== 'player').every(u => !/^(St|The)'s company$/.test(u.name)), `rivals' companies are named for their houses (${cos.map(u => u.name).join(', ')})`);
+  battleChecks(g, 'free three years');
+  // Story: Astorre comes back with his captain when arms open.
+  const st = freshMode('story', 'armies-st');
+  check(!st.units.some(u => u.owner === 'player' && u.kind === 'company'), 'story: no company at the start');
+  const armsAt = unlockChapter('arms');
+  for (let i = 1; i <= armsAt; i++) beginChapter(st, i);
+  const back = st.units.find(u => u.owner === 'player' && u.kind === 'company');
+  check(back && back.captain?.name === 'Astorre' && back.stance === 'steady', `story: Astorre returns with his company in chapter ${armsAt + 1}`);
+  // Ranks: in order, chevrons rising, rankOf monotone.
+  check(RANKS.length === 5 && RANKS.every((r, i) => !i || (r.from > RANKS[i - 1].from && r.chevrons === RANKS[i - 1].chevrons + 1)), 'ranks rise');
+  let last = 0;
+  for (let v = 0; v <= 1; v += 0.01) { const r = rankOf(v); check(r.from >= last && r.from <= v + 1e-9, `rank at ${v}`); last = r.from; }
+  check(rankOf(0).name === 'Raw' && rankOf(1).name === 'Famed' && nextRank(1) === null && nextRank(0)?.name === 'Blooded', 'rank names');
+  check(STANCE_IDS.every(id => STANCES[id].blurb.length > 30) && TRAIT_IDS.every(id => TRAITS[id].blurb.length > 15), 'stances and traits are described');
+
+  // Refusals return the same object; legal orders change the state.
+  const { s, co } = armyState('armies-orders');
+  const mule = s.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+  const rival = s.units.find(u => u.owner !== 'player')!;
+  const cog = makeUnit(s, 'player', 'cog', 'bruges', 'Test cog');
+  const bad: GameAction[] = [
+    { type: 'STANCE', unitId: co, stance: 'steady' },
+    { type: 'STANCE', unitId: mule.id, stance: 'aggressive' },
+    { type: 'STANCE', unitId: 'nope', stance: 'aggressive' },
+    { type: 'STANCE', unitId: rival.id, stance: 'aggressive' },
+    { type: 'STANCE', unitId: co, stance: 'reckless' as never },
+    { type: 'ESCORT', unitId: co, trainId: mule.id },
+    { type: 'ESCORT', unitId: co, trainId: null },
+    { type: 'ESCORT', unitId: mule.id, trainId: mule.id },
+    { type: 'ESCORT', unitId: co, trainId: rival.id },
+    { type: 'ESCORT', unitId: co, trainId: cog.id },
+    { type: 'ESCORT', unitId: co, trainId: 'nope' },
+  ];
+  for (const a of bad) {
+    check(refusal(s, a), `armies: expected a refusal for ${JSON.stringify(a)}`);
+    check(processAction(s, a) === s, `armies: refused ${JSON.stringify(a)} returns the same object`);
+  }
+  const copy = JSON.stringify(s);
+  const s1 = processAction(s, { type: 'STANCE', unitId: co, stance: 'aggressive' });
+  check(s1 !== s && unitById(s1, co)!.stance === 'aggressive', 'STANCE sets the stance');
+  check(JSON.stringify(s) === copy, 'STANCE does not touch its input');
+  const home = structuredClone(s);
+  unitById(home, co)!.at = 'bruges';
+  const e1 = processAction(home, { type: 'ESCORT', unitId: co, trainId: mule.id });
+  check(e1 !== home && unitById(e1, co)!.task.kind === 'escort', 'ESCORT sets the company riding with the train');
+  check(refusal(e1, { type: 'ESCORT', unitId: co, trainId: mule.id }) !== null && processAction(e1, { type: 'ESCORT', unitId: co, trainId: mule.id }) === e1, 'escorting the same train twice is refused');
+  const e2 = processAction(e1, { type: 'ESCORT', unitId: co, trainId: null });
+  check(e2 !== e1 && unitById(e2, co)!.task.kind === 'none', 'ESCORT null ends it');
+  const e3 = processAction(e1, { type: 'MOVE', unitId: co, to: 'cologne' });
+  check(e3 !== e1 && unitById(e3, co)!.task.kind === 'none', 'a company sent elsewhere stops escorting');
+  const e4 = processAction(e1, { type: 'PATROL', unitId: co, on: true });
+  check(unitById(e4, co)!.task.kind === 'patrol', 'a company set to patrol stops escorting');
+  // A second company may not escort a train that has one.
+  const two = structuredClone(e1);
+  const other = makeUnit(two, 'player', 'company', 'bruges', 'The second company');
+  other.troops.lance = 10;
+  const twice = refusal(two, { type: 'ESCORT', unitId: other.id, trainId: mule.id });
+  check(twice && processAction(two, { type: 'ESCORT', unitId: other.id, trainId: mule.id }) === two, `one escort to a train (${twice})`);
+  // Under contract a company does not escort, but may change its stance.
+  const taken = processAction(s, { type: 'TAKE_CONTRACT', contractId: 'cx', unitId: co });
+  check(taken !== s, 'the test contract can be taken');
+  const takenHome = structuredClone(taken);
+  unitById(takenHome, co)!.at = 'bruges';
+  check(refusal(takenHome, { type: 'ESCORT', unitId: co, trainId: mule.id }), 'a company under contract does not escort');
+  check(processAction(taken, { type: 'STANCE', unitId: co, stance: 'defensive' }) !== taken, 'a company under contract may change its stance');
+  // A new company raised in an armies game has its captain from the day it is raised.
+  const raised = processAction(s, { type: 'RECRUIT', city: 'milan', troop: 'lance', qty: 10 });
+  const fresh2 = raised.units.find(u => u.kind === 'company' && !s.units.some(x => x.id === u.id));
+  check(fresh2 && fresh2.captain && fresh2.captain.name !== 'Astorre' && fresh2.stance === 'steady', 'a raised company has its captain');
+  check(fresh2 && raised.chronicle[0].text.includes(`Captain ${fresh2.captain?.name}`), 'and the chronicle names him');
+});
+
+section('armies: campaigns are fought as battles; stance, retreat and the swift bonus', () => {
+  // Steady, a fair fight: battles, progress, records and reports agree.
+  let won = 0, lost = 0, withdrew = 0, swiftSeen = 0, finished = 0;
+  for (let i = 0; i < 8; i++) {
+    const { s: s0, co } = armyState(`camp${i}`);
+    let s = processAction(s0, { type: 'TAKE_CONTRACT', contractId: 'cx', unitId: co });
+    const c0 = s.contracts.find(c => c.id === 'cx')!;
+    check(c0.swiftBy !== undefined && c0.swiftBy === s.day + swiftDays(c0), `camp${i}: swift day set at taking (${c0.swiftBy})`);
+    const cash0 = s.houses.player.cash;
+    for (let d = 0; d < 300 && s.contracts.find(c => c.id === 'cx')!.status === 'taken'; d++) {
+      const before = s.contracts.find(c => c.id === 'cx')!.progress;
+      const nb = s.battles?.length ?? 0;
+      s = processAction(s, { type: 'ADVANCE', days: 1 });
+      const c = s.contracts.find(x => x.id === 'cx')!;
+      const b = s.battles?.[0];
+      const fought = (s.battles?.length ?? 0) > nb || (nb === BATTLES_CAP && b?.day === s.day);
+      if (fought && b && b.day === s.day && b.kind === 'engagement') {
+        if (b.result === 'won') check(c.progress === before + BATTLE_WORTH || c.status === 'done', `camp${i}: a battle won counts ${BATTLE_WORTH} (${before} to ${c.progress})`);
+        else check(c.progress === before, `camp${i}: a battle lost or declined counts nothing`);
+        won += b.result === 'won' ? 1 : 0; lost += b.result === 'lost' ? 1 : 0; withdrew += b.result === 'withdrew' ? 1 : 0;
+      } else if (c.status === 'taken') check(c.progress === before, `camp${i}: no battle, no progress (${before} to ${c.progress})`);
+      battleChecks(s, `camp${i} day ${s.day}`);
+      invariants(s, `camp${i}`);
+    }
+    const c = s.contracts.find(x => x.id === 'cx')!;
+    const u = unitById(s, co)!;
+    if (c.status === 'done') {
+      finished++;
+      if (s.chronicle.some(e => /two fifths more/.test(e.text))) swiftSeen++;
+      check(u.record!.contracts === 1, `camp${i}: the record counts the condotta`);
+      check(s.houses.player.cash > cash0, `camp${i}: the campaign paid`);
+    }
+    const mine = (s.battles ?? []).filter(b => b.unitId === co).length;
+    check(mine === BATTLES_CAP || u.record!.won + u.record!.lost + u.record!.withdrawn === mine, `camp${i}: the record counts every battle`);
+  }
+  check(won > 10 && lost >= 1 && finished >= 6, `steady campaigns: ${won} won, ${lost} lost, ${withdrew} declined, ${finished} of 8 finished`);
+  console.log(`     steady: ${won} won, ${lost} lost, ${withdrew} declined, ${finished} of 8 finished, ${swiftSeen} swiftly`);
+
+  // Against a hopeless enemy: defensive declines and the employer ends it after three; aggressive fights.
+  const hopeless = (stance: Stance) => {
+    const { s: s0, co, war } = armyState(`hopeless-${stance}`);
+    s0.wars.find(w => w.id === war)!.strength *= 12;
+    let s = processAction(s0, { type: 'TAKE_CONTRACT', contractId: 'cx', unitId: co });
+    if (stance !== 'steady') s = processAction(s, { type: 'STANCE', unitId: co, stance });
+    for (let d = 0; d < 400 && s.contracts.find(c => c.id === 'cx')!.status === 'taken'; d++) s = processAction(s, { type: 'ADVANCE', days: 1 });
+    battleChecks(s, `hopeless ${stance}`);
+    return { s, u: unitById(s, co), c: s.contracts.find(c => c.id === 'cx')!, start: strength(unitById(s0, co)!) };
+  };
+  const def = hopeless('defensive');
+  const declined = (def.s.battles ?? []).filter(b => b.result === 'withdrew');
+  check(def.c.status === 'failed' && declined.length === WITHDRAW_LIMIT && (def.s.battles ?? []).every(b => b.result === 'withdrew'), `defensive against a hopeless enemy declines ${WITHDRAW_LIMIT} times and the contract ends (${def.c.status}, ${declined.length})`);
+  check(def.u && strength(def.u) > 0.9 * def.start, `defensive: the company keeps its men (${def.u ? Math.round(strength(def.u)) : 0} of ${Math.round(def.start)})`);
+  const agg = hopeless('aggressive');
+  const aggB = agg.s.battles ?? [];
+  check(aggB.length > 0 && aggB.every(b => b.result !== 'withdrew') && aggB.some(b => b.result === 'lost'), 'aggressive never declines');
+  check(agg.c.status === 'failed' && (!agg.u || strength(agg.u) < 0.75 * agg.start), `aggressive against a hopeless enemy is cut to pieces (${agg.u ? Math.round(strength(agg.u)) : 0} of ${Math.round(agg.start)})`);
+  // The swift bonus: two fifths more by the day, the plain bonus after it, and never in Classic.
+  const { s: sw } = armyState('swift');
+  const cx = sw.contracts.find(c => c.id === 'cx')!;
+  cx.swiftBy = sw.day + 5;
+  check(swiftBonus(sw, cx).bonus === Math.round(cx.bonus * SWIFT_BONUS) && swiftBonus(sw, cx).swift, 'swift: the bonus and two fifths');
+  cx.swiftBy = sw.day - 1;
+  check(swiftBonus(sw, cx).bonus === cx.bonus && !swiftBonus(sw, cx).swift, 'too late: the plain bonus');
+  const clc = fresh('swift-cl');
+  const c0 = clc.contracts[0];
+  c0.swiftBy = 99999;
+  check(swiftBonus(clc, c0).bonus === c0.bonus && !swiftBonus(clc, c0).swift, 'classic: never a swift bonus');
+});
+
+section('armies: clashes between companies, sorties on garrisons', () => {
+  // A rival's company in the enemy's pay at Cologne: the two fight, and a rout is a battle won.
+  let clashes = 0, routs = 0, fellBack = 0;
+  for (let i = 0; i < 10; i++) {
+    const { s: s0, co, war } = armyState(`clash${i}`);
+    let s = processAction(s0, { type: 'TAKE_CONTRACT', contractId: 'cx', unitId: co });
+    if (i % 2) s = processAction(s, { type: 'STANCE', unitId: co, stance: 'aggressive' });
+    s = structuredClone(s);
+    const rv = Object.keys(s.houses).find(h => h !== 'player')!;
+    const r = makeUnit(s, rv as never, 'company', 'cologne', 'A rival company');
+    r.troops = { lance: 30 + i * 6, crossbow: 40, handgun: 0, gun: 2 };
+    s.contracts.push({
+      id: 'cy', warId: war, employer: 'swiss', enemy: 'burgundy', city: 'cologne', kind: 'campaign', title: 'Rival', minStrength: 50, pay: 20,
+      bonus: 1000, needed: 30, progress: 0, expires: 400, arriveBy: 400, holder: rv as never, unitId: r.id, status: 'taken',
+    });
+    r.task = { kind: 'contract', contractId: 'cy' };
+    const won0 = s.houses.player.stats.battlesWon;
+    for (let d = 0; d < 60 && s.contracts.find(c => c.id === 'cy')!.status === 'taken' && s.contracts.find(c => c.id === 'cx')!.status === 'taken'; d++) {
+      s = processAction(s, { type: 'ADVANCE', days: 1 });
+    }
+    battleChecks(s, `clash${i}`);
+    const cl = (s.battles ?? []).filter(b => b.kind === 'clash');
+    clashes += cl.length;
+    fellBack += cl.filter(b => b.result === 'withdrew' || b.note).length;
+    check(cl.every(b => b.b.house === rv && b.a.house === 'player'), `clash${i}: the player's company is side a, the rival's side b`);
+    if (s.contracts.find(c => c.id === 'cy')!.status === 'failed') {
+      routs++;
+      check(s.houses.player.stats.battlesWon === won0 + 1, `clash${i}: a rout counts a battle won`);
+    }
+  }
+  check(clashes >= 10, `clashes: ${clashes}, routs ${routs}`);
+  console.log(`     clashes: ${clashes}, routs ${routs}, with a note ${fellBack}`);
+
+  // Garrisons: Burgundy's winter quarters at Bruges; now and then a sortie, a defeat costing days.
+  let sorties = 0, lostSorties = 0;
+  for (let i = 0; i < 12; i++) {
+    let s = freshMode('free', `sortie${i}`, 'factor', { kind: 'richest' }, false);
+    const co = s.units.find(u => u.owner === 'player' && u.kind === 'company')!.id;
+    s = processAction(s, { type: 'TAKE_CONTRACT', contractId: 'c0', unitId: co });
+    check(s.contracts.find(c => c.id === 'c0')!.status === 'taken', `sortie${i}: winter quarters taken`);
+    if (i % 3 === 0) s = processAction(s, { type: 'STANCE', unitId: co, stance: 'defensive' });
+    for (let d = 0; d < 120 && s.contracts.find(c => c.id === 'c0')!.status === 'taken'; d++) {
+      const before = s.contracts.find(c => c.id === 'c0')!.progress;
+      const nb = s.battles?.length ?? 0;
+      s = processAction(s, { type: 'ADVANCE', days: 1 });
+      const c = s.contracts.find(x => x.id === 'c0')!;
+      if ((s.battles?.length ?? 0) > nb && s.battles![0].kind === 'sortie') {
+        sorties++;
+        const b = s.battles![0];
+        check(b.result !== 'withdrew', 'a garrison does not fall back');
+        if (b.result === 'lost') {
+          lostSorties++;
+          if (c.status === 'taken') check(c.progress < before + 1, `sortie${i}: a lost sortie costs days (${before} to ${c.progress})`);
+        }
+      }
+    }
+    battleChecks(s, `sortie${i}`);
+  }
+  check(sorties >= 6, `sorties: ${sorties} in twelve garrisons (${lostSorties} lost)`);
+  console.log(`     sorties: ${sorties} in twelve winter quarters, ${lostSorties} lost`);
+});
+
+section('armies: escorts and patrols answer the brigands', () => {
+  // A train on a road made murderous, with and without an escort.
+  const run = (escort: boolean, seed: string) => {
+    const { s: s0, co } = armyState(seed);
+    const mule = s0.units.find(u => u.owner === 'player' && u.kind === 'mule')!;
+    unitById(s0, co)!.at = 'bruges';
+    mule.at = 'bruges';
+    mule.cargo = { cloth: 20 };
+    for (const e of edgesFrom('bruges')) s0.routeDanger[routeKey('bruges', e.to)] = { add: 3, until: 5000 };
+    let s = s0;
+    if (escort) s = processAction(s, { type: 'ESCORT', unitId: co, trainId: mule.id });
+    check(!escort || unitById(s, co)!.task.kind === 'escort', `${seed}: the escort set out`);
+    s = processAction(s, { type: 'SET_ROUTE', unitId: mule.id, route: { next: 0, stops: [
+      { city: 'cologne', buy: [], sell: [], load: [], unload: [] },
+      { city: 'bruges', buy: [], sell: [], load: [], unload: [] },
+    ] } });
+    for (let d = 0; d < 60; d++) {
+      s = processAction(s, { type: 'ADVANCE', days: 1 });
+      battleChecks(s, `${seed} day ${s.day}`);
+      invariants(s, seed);
+    }
+    return { s, mule: unitById(s, mule.id), co: unitById(s, co) };
+  };
+  let fightsAll = 0;
+  for (let i = 0; i < 4; i++) {
+    const e = run(true, `escort${i}`);
+    const fights = (e.s.battles ?? []).filter(b => b.kind === 'escort');
+    fightsAll += fights.length;
+    check(fights.length >= 1, `escort${i}: brigands fall on the escorted train (${fights.length})`);
+    check(fights.every(b => b.road && b.b.house === null), `escort${i}: fought on the road, against brigands`);
+    check(e.co!.record!.brigands === fights.filter(b => b.result === 'won').length || fights.length === BATTLES_CAP, `escort${i}: the record counts bands beaten`);
+    const alone = run(false, `escort${i}`);
+    check(!(alone.s.battles ?? []).length, `escort${i}: alone, no battle is reported`);
+  }
+  check(fightsAll >= 8, `escorts fought ${fightsAll} times`);
+  // A train sold from under its escort leaves the company waiting.
+  const { s: so, co: soCo } = armyState('escort-sold');
+  unitById(so, soCo)!.at = 'bruges';
+  const muleId = so.units.find(u => u.owner === 'player' && u.kind === 'mule')!.id;
+  let sold = processAction(so, { type: 'ESCORT', unitId: soCo, trainId: muleId });
+  sold = processAction(sold, { type: 'DISBAND', unitId: muleId });
+  sold = processAction(sold, { type: 'ADVANCE', days: 1 });
+  check(unitById(sold, soCo)!.task.kind === 'none' && unitById(sold, soCo)!.at === 'bruges', 'an escort without a train waits where it is');
+
+  // Patrols hunt the worst band on the roads out of their city: a bounty, and the road quieter.
+  let hunts = 0, quieter = 0;
+  for (let i = 0; i < 6; i++) {
+    const { s: s0, co } = armyState(`hunt${i}`);
+    unitById(s0, co)!.at = 'milan';
+    let s = processAction(s0, { type: 'PATROL', unitId: co, on: true });
+    check(unitById(s, co)!.task.kind === 'patrol', `hunt${i}: on patrol`);
+    for (let d = 0; d < 200; d++) {
+      const nb = s.battles?.length ?? 0;
+      s = processAction(s, { type: 'ADVANCE', days: 1 });
+      const b = s.battles?.[0];
+      if ((s.battles?.length ?? 0) > nb && b?.kind === 'hunt' && b.result === 'won') {
+        const extra = s.routeDanger[routeKey(b.road![0], b.road![1])];
+        if (!extra || extra.add < 0) quieter++;
+        check(!extra || (extra.add < 0 && extra.until === s.day + 90), `hunt${i}: the road beaten is quieter for ninety days`);
+      }
+    }
+    battleChecks(s, `hunt${i}`);
+    const hs = (s.battles ?? []).filter(b => b.kind === 'hunt');
+    hunts += hs.length;
+    for (const b of hs) check(b.road && b.road[0] === 'milan' && (b.result !== 'won' || b.loot > 0), `hunt${i}: from Milan, a bounty when won`);
+  }
+  check(hunts >= 6 && quieter >= 1, `patrols hunt: ${hunts} hunts, ${quieter} roads quieter`);
+  console.log(`     escorts fought ${fightsAll}; patrols: ${hunts} hunts from Milan, ${quieter} roads quieter`);
+});
+
+section('armies: replay, round trip, and a whole Story game\'s battles', () => {
+  const play = (roundTripAt: number | null) => {
+    const { s: s0, co } = armyState('army-replay');
+    let s = processAction(s0, { type: 'TAKE_CONTRACT', contractId: 'cx', unitId: co });
+    while (s.day < 400) {
+      if (s.day === 30) s = processAction(s, { type: 'STANCE', unitId: co, stance: 'aggressive' });
+      if (s.day === 90) s = processAction(s, { type: 'STANCE', unitId: co, stance: 'defensive' });
+      const u = unitById(s, co);
+      if (u && u.task.kind === 'none' && u.at && u.at !== 'bruges') s = processAction(s, { type: 'MOVE', unitId: co, to: 'bruges' });
+      if (u && u.task.kind === 'none' && u.at === 'bruges') {
+        const m = s.units.find(x => x.owner === 'player' && x.kind === 'mule' && x.at === 'bruges');
+        if (m) s = processAction(s, { type: 'ESCORT', unitId: co, trainId: m.id });
+      }
+      s = processAction(s, { type: 'ADVANCE', days: 5 });
+      if (roundTripAt !== null && s.day === roundTripAt) s = migrateState(JSON.parse(JSON.stringify(s))) as GameState;
+    }
+    return JSON.stringify(s);
+  };
+  const a = play(null);
+  check(a === play(null), 'armies: two runs with stances and escorts are byte-identical');
+  check(a === play(150), 'armies: a game saved and reloaded mid-way carries on identically');
+  check((JSON.parse(a) as GameState).battles!.length > 0, 'armies: the replayed game has battles');
+  // A whole Story game by the captain: battles of several kinds, all well formed, the save in bounds.
+  const bot = forMode('story', captainBot);
+  let s = freshMode('story', 'army-story');
+  const log = { tried: 0, accepted: 0 };
+  const kinds = new Set<string>();
+  while (s.status === 'active' && s.day < (quick ? dayOf(1478, 1) : END_DAY)) {
+    s = bot(s, log);
+    if (s.chapter.pendingCard !== null) s = processAction(s, { type: 'READ_CHAPTER' });
+    s = processAction(s, { type: 'ADVANCE', days: 10 });
+    for (const b of s.battles ?? []) kinds.add(b.kind);
+    if (s.day % 100 === 0) { battleChecks(s, `army-story ${yearOf(s.day)}`); invariants(s, 'army-story'); }
+  }
+  battleChecks(s, 'army-story end');
+  check(kinds.has('engagement') && kinds.size >= 2, `a Story game by the captain fights battles of several kinds (${[...kinds].join(', ')})`);
+  check(JSON.stringify(s).length < 512 * 1024, 'the save with its battles is under 512 KB');
+  console.log(`     army-story: to ${yearOf(s.day)}, chapter ${s.chapter.index + 1}${s.chapter.won ? ' (won)' : ''}, battles of kinds ${[...kinds].join(', ')}`);
 });
 
 console.log(`\n${assertions.toLocaleString('en-GB')} assertions, ${failures} failed`);

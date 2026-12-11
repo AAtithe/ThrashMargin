@@ -84,6 +84,12 @@
   --hn-doria-ink: #7b3d91;
   --hn-vatachino-ink: #22652f;
   --hn-medici-ink: #6e5208;
+  /* Armies (components/BattleReport.tsx, ArmyPanel.tsx): the foe's banner (a prince's army, raiders,
+     brigands) and its name as lettering, and a rank's chevrons, held and still to win. */
+  --hn-foe: #5b4636;
+  --hn-foe-ink: #4f3b2c;
+  --hn-chevron: #a8741c;
+  --hn-chevron-off: #b9a07a;
   /* The net-worth chart's lines (components/WorthChart.tsx). By daylight the house colours themselves;
      by candlelight steps of the same hues that pass the dataviz palette validator against the dark
      parchment (lightness band, colour-blind separation), which the bright -ink tints do not. */
@@ -228,6 +234,10 @@
   --hn-doria-ink: #cf94e6;
   --hn-vatachino-ink: #79d38c;
   --hn-medici-ink: #f2c94c;
+  --hn-foe: #b8a48a;
+  --hn-foe-ink: #d8c4a6;
+  --hn-chevron: #e8c66a;
+  --hn-chevron-off: #6e5a40;
   --hn-chart-player: #5a9be8;
   --hn-chart-stpol: #e06a60;
   --hn-chart-doria: #b77fd0;
@@ -3099,3 +3109,180 @@ button:focus:not(:focus-visible) {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Armies (sim/armies.ts; Story and Free play). The battle report card, its one-line strip for the
+   news, the popup over the map, and a company's captain, rank, stance, escort and battles.
+   --------------------------------------------------------------------------------------------- */
+.hn-battle-card {
+  border: 1px solid var(--ui-rule);
+  border-left: 5px solid var(--ui-rule-strong);
+  border-radius: 5px;
+  background: var(--ui-panel-raised);
+  padding: 0.5rem 0.65rem 0.55rem;
+  margin: 0.25rem 0 0.45rem;
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+.hn-battle-card.is-won { border-left-color: var(--ui-good); }
+.hn-battle-card.is-lost { border-left-color: var(--ui-bad); }
+.hn-battle-card.is-withdrew { border-left-color: var(--ui-warn); }
+.hn-battle-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.hn-battle-kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.hn-battle-result {
+  font-family: var(--hn-font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.hn-battle-result.is-won { color: var(--ui-good); }
+.hn-battle-result.is-lost { color: var(--ui-bad); }
+.hn-battle-result.is-withdrew { color: var(--ui-warn); }
+.hn-battle-where { margin: 0.1rem 0 0.4rem; color: var(--ui-text-soft); }
+.hn-battle-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.4rem;
+  align-items: start;
+}
+.hn-battle-vs {
+  align-self: center;
+  font-style: italic;
+  font-size: 0.78rem;
+  color: var(--ui-text-soft);
+}
+.hn-battle-side {
+  min-width: 0;
+  padding: 0.3rem 0.4rem;
+  border-radius: 4px;
+  background: var(--ui-panel-sunk);
+}
+.hn-battle-side-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.hn-battle-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.hn-battle-banner { flex: none; }
+.hn-battle-pole { stroke: var(--map-wood); stroke-width: 1.6px; fill: none; }
+.hn-battle-flag { stroke: var(--map-ink); stroke-width: 0.8px; }
+.hn-battle-dl {
+  margin: 0.25rem 0 0;
+  display: grid;
+  gap: 0.05rem;
+}
+.hn-battle-dl div { display: flex; justify-content: space-between; gap: 0.4rem; }
+.hn-battle-dl dt { color: var(--ui-text-soft); }
+.hn-battle-dl dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hn-battle-facts {
+  margin: 0.45rem 0 0;
+  padding-left: 1.1rem;
+}
+.hn-battle-facts li { margin: 0.05rem 0; }
+.hn-battle-note { margin: 0.35rem 0 0; font-style: italic; }
+.hn-battle-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--ui-text-soft);
+}
+.hn-battle-strip-score { font-weight: 700; color: var(--ui-text); font-variant-numeric: tabular-nums; }
+.hn-battle-strip-vs { color: var(--ui-text-soft); }
+.hn-battle-strip-text { margin-left: 0.2rem; }
+.hn-battle-strip.is-won .hn-battle-strip-text { color: var(--ui-good); }
+.hn-battle-strip.is-lost .hn-battle-strip-text { color: var(--ui-bad); }
+.hn-battle-strip.is-withdrew .hn-battle-strip-text { color: var(--ui-warn); }
+
+/* The popup: over the map's top left, under the alerts, never wider than the map. */
+.hn-battle-pop {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  z-index: 6;
+  width: min(23rem, calc(100% - 1.2rem));
+  max-height: calc(100% - 1.2rem);
+  overflow-y: auto;
+  padding: 0.45rem 0.55rem 0.55rem;
+  border: 2px solid var(--ui-wood-dark);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px var(--ui-shadow);
+  animation: hn-toast-in 180ms ease-out;
+}
+.hn-battle-pop .hn-battle-card { margin: 0 0 0.4rem; }
+.hn-battle-more { margin: 0 0 0.4rem; font-size: 0.82rem; color: var(--ui-text-soft); }
+.hn-battle-pop-foot { justify-content: flex-end; gap: 0.4rem; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) {
+  .hn-battle-pop { animation: none; }
+}
+:root[data-motion="off"] .hn-battle-pop { animation: none; }
+
+.hn-army-captain {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-bottom: 0.3rem;
+}
+.hn-army-name { font-family: var(--hn-font-display); font-weight: 700; font-size: 1.02rem; }
+.hn-army-trait { font-size: 0.82rem; color: var(--ui-text-soft); line-height: 1.4; }
+.hn-army-trait strong { color: var(--ui-text); }
+.hn-army-rank {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+}
+.hn-army-rank-name { font-size: 0.78rem; font-weight: 700; color: var(--ui-brass); }
+.hn-chevrons path { fill: none; stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
+.hn-chevrons .is-on { stroke: var(--hn-chevron); }
+.hn-chevrons .is-off { stroke: var(--hn-chevron-off); stroke-width: 1.5px; }
+.hn-army-small { font-size: 0.8rem; margin: 0.2rem 0 0.4rem; }
+.hn-army-record {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  color: var(--ui-text-soft);
+}
+.hn-army-record strong { color: var(--ui-text); font-variant-numeric: tabular-nums; }
+.hn-army-stances { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.hn-army-battles { list-style: none; margin: 0; padding: 0; }
+.hn-army-battles li { margin-bottom: 0.3rem; }
+.hn-army-battle-btn.kit-btn {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 5.2rem 1fr;
+  align-items: center;
+  gap: 0.3rem;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+}
+.hn-army-battle-btn .hn-battle-strip { margin: 0; }
+
+.hn-mission-head { display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem; }
+.hn-mission-title { font-weight: 700; }
+.hn-mission-dl { margin: 0; display: grid; gap: 0.05rem; font-size: 0.84rem; }
+.hn-mission-dl div { display: grid; grid-template-columns: 6.6rem 1fr; gap: 0.4rem; }
+.hn-mission-dl dt { color: var(--ui-text-soft); }
+.hn-mission-dl dd { margin: 0; }

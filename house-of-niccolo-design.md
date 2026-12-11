@@ -83,7 +83,66 @@ names a city, a minimum strength, a daily pay (scaled up to double by the compan
 bonus, a deadline to arrive, and either days of service (garrison) or engagements to win (campaign).
 Campaign engagements are fought against the war's strength, and against any rival company in the
 enemy's pay in the same city. A company below a third of the strength it started with routs and the
-contract fails, which costs favour with the employer.
+contract fails, which costs favour with the employer. In Story and Free play the armies rules (§4a)
+turn engagements into reported battles and add stances, captains, escorts and hunts.
+
+## 4a. Armies (Story and Free play)
+
+The owner's note was "Armies should be more fun". The audit (2026-12-10) found five reasons they
+were not. Battles could not be seen: a campaign was a coin flip each day that added an "engagement"
+and a few casualties, with no chronicle entry until the contract ended, and nothing on the map. Once
+a company took a contract the only choices were to abandon it or not. A company's progress was a bare
+veterancy percentage, with no captain, rank or record (`battlesWon` counted only routs of rival
+companies). Companies did almost nothing for trade: a patrol quietly cut a road's danger, while
+brigands robbed mule trains with no army answer. And nothing in a war was worth remembering.
+
+The armies rules (`src/sim/armies.ts`, preset key `armies`: off in Classic, on in Story and Free
+play) answer each of these, and the answers work together:
+
+- **Battles are reported.** Every fight one of the player's companies is in becomes a `Battle`
+  (`GameState.battles`, newest first, the last 30): both sides with their strength, men and losses,
+  the odds, the stance, veterancy gained, plunder or bounty, standing, and the contract's progress.
+  A chronicle entry (kind `contract`) carries its id. The map draws it for four days where it was
+  fought (two banners, the beaten one leaning, crossed swords and dust; a city battle stands to the
+  town's left, a road battle mid-road), a report card opens over the map for the newest one not yet
+  seen (it does not hold the clock), and the News shows each report under its entry.
+- **Campaigns are fought as battles.** A company on station meets the enemy about one day in five and
+  a half (`BATTLE_CHANCE` 0.18), rather than a skirmish every other day. A battle won counts three
+  engagements (`BATTLE_WORTH`), four for an aggressive company; casualties are 1.2% on a win and 4.5%
+  on a loss. Over a contract the pay, the losses, the veterancy and the days to finish come out about
+  as before. Clashes with a rival's company in the enemy's pay are battles too, and so are sorties
+  against a garrison (about once in 45 days on station; a lost sortie costs six days of service).
+- **Stance.** Each company is aggressive, steady (the default) or defensive (`STANCE` order). The
+  stance sets strength in the field (×1.2, ×1, ×0.85), on a garrison's walls (×1.05, ×1, ×1.3),
+  losses (×1.4, ×1, ×0.6), plunder (×1.6, ×1, ×0.6), and when the captain declines a battle (never,
+  odds under 3 in 10, odds under 45 in 100). A battle declined costs a few men and 2 favour with the
+  employer. After three declined in a row (`WITHDRAW_LIMIT`) the employer ends the contract, without
+  the rout. Stance can change under contract.
+- **Captains, ranks and records.** Every company has a named captain with one trait: bold (a tenth
+  stronger), wary (a quarter fewer losses, and no favour lost for declining), shrewd (double
+  plunder), drillmaster (half again the veterancy) or hunter (×1.6 against brigands and hunts twice
+  as often). Astorre leads the house's first company and is bold. A rank follows veterancy: Raw,
+  Blooded (0.1), Seasoned (0.25), Veteran (0.45), Famed (0.7), shown as 0 to 4 chevrons. A record
+  counts battles won, lost and declined, condotte, brigand bands beaten, and plunder. The rivals'
+  companies get captains too, and are named for their houses ("The Doria company").
+- **Escorts and hunts.** A company can escort one of the house's mule trains in the same city
+  (`ESCORT`, ended by `ESCORT` with no train, a move or a patrol; one escort a train; not under
+  contract). It rides with the train and pays the train's passage when it takes ship. Brigands who
+  fall on the train meet a band half again as big, and fight the company: if it wins the train loses
+  nothing and the company takes the band's purse; if it loses the train is robbed as before. A
+  patrolling company now and then (1 day in 25, 1 in 12 for a hunter) hunts the worst band on the
+  roads out of its city: a bounty from the prince, 1 favour, and that road is quieter for 90 days (a
+  negative `routeDanger` entry, or an active surge removed).
+- **Condotte read as missions.** The Condotte page shows each contract as a card (employer, enemy,
+  pay, bonus, progress, the day to be there by) with buttons to show the company or the city; the map
+  flies a pennant at a city where one of the house's companies serves. A campaign won by its
+  `swiftBy` day (set when it is taken: travel plus three days per engagement needed) pays its bonus
+  and two fifths more (`SWIFT_BONUS`).
+
+Classic is untouched: every one of these is a no-op or never called there, and draws no dice, so the
+`IDENTITY` hashes did not move; a Classic save carries no `battles`, captain, stance or record. The
+Company panel's new sections, the battle report and the map layer are in their own files
+(`ArmyPanel.tsx`, `BattleReport.tsx`, `ArmyMapLayer.tsx`) and render nothing outside armies.
 
 ## 5. The rivals
 
@@ -223,11 +282,11 @@ rivals 13.5%.
 Each mode's preset (`MODE_PRESETS`, `src/sim/modes.ts`) states every toggle, so a rule added later
 cannot leak into a mode by omission (the harness asserts every mode names every key):
 
-| | Varied fortunes (default) | Goal (default) | Objectives | Systems by chapter | Map by chapter | Starts with the company | Household on top (`household`, every house) |
-|---|---|---|---|---|---|---|---|
-| Classic | off | none | Classic's | no | yes | yes | none |
-| Story | off | none | Story's | yes | yes | no (it comes in ch. 3) | none |
-| Free play | on | richest | none | no | no | yes | 7.5% of net worth a year |
+| | Varied fortunes (default) | Goal (default) | Objectives | Systems by chapter | Map by chapter | Starts with the company | Household on top (`household`, every house) | Armies (`armies`, §4a) |
+|---|---|---|---|---|---|---|---|---|
+| Classic | off | none | Classic's | no | yes | yes | none | off |
+| Story | off | none | Story's | yes | yes | no (it comes in ch. 3) | none | on |
+| Free play | on | richest | none | no | no | yes | 7.5% of net worth a year | on |
 
 Difficulty applies the same way in every mode. Varied fortunes and free play's goal are the
 player's choice; the rest is what the mode is.
@@ -570,7 +629,16 @@ purse before credit, a worn-down company walked to recruits) win all eight chapt
 no scheme before agents; a whole Free play game for each goal to 1484 (the player shown the chapter
 its year would be), with every region and system open from day one and no chapter card; replay,
 a JSON round trip and one day equal to ten for Story and Free play; a pre-mode save migrating to
-classic and playing on identically. About 14.2 million assertions in about 5.5 minutes on this
+classic and playing on identically. The armies (§4a): off in Classic, where `STANCE` and `ESCORT`
+are refused and no whole game carries a battle, captain or stance; every refusal of the two orders
+returns the same object and each legal one changes the state without touching its input; captains
+for every company, Astorre's return in Story; campaigns fought as battles whose progress, records and
+reports agree; a defensive company against a hopeless enemy declines three times and the contract
+ends with its men kept, an aggressive one is cut to pieces; the swift bonus; clashes and sorties;
+escorted trains under brigands, an escort left without its train, patrols' hunts quietening a road
+for 90 days; replay and a JSON round trip with stance and escort orders; a whole Story game's battles
+well formed (every report checked: ids, order, sides, odds, losses, plunder, place, its chronicle
+link). About 14.7 million assertions in about 6 minutes on this
 machine; `npm run check` runs `--quick` (two Factor games, Banker only, and Story to every system
 open with Free play five years per goal).
 
@@ -699,6 +767,24 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   human who plays better than they do; and the scripted players' fortunes spread narrowly (the
   quartiles are within 5% of the median), so a target's met rate swings from nothing to everything
   over a small change in the economy, where a human's will not.
+- **Balance of the armies in Story (2026-12-10).** The armies rules (§4a) were calibrated so a
+  contract's expected progress, losses and veterancy match the old daily skirmish, then measured with
+  the ladder: 150 seeds a player, Story, Factor (`npm run ladder:house -- --mode story --difficulty
+  factor`). 450 games, every one won, none bankrupt:
+
+  | Player | All eight won (median) | Before the armies | Ch. 3 (the Cypriot condotta) | Ch. 7 (company of 400) | Final worth | Before |
+  |---|---|---|---|---|---|---|
+  | default | 1478.9 | 1479.7 | 1463.5 | 1472.9 | 872k | 829k |
+  | banker | 1474.8 | 1474.9 | 1461.6 | 1470.9 | 1.02M | 1.02M |
+  | captain | 1475.8 | 1476.7 | 1461.6 | 1469.5 | 1.02M | 947k |
+
+  Every chapter is still won by every plan, and no chapter's median moved by more than a year. The
+  plans that soldier finish a little sooner and richer (the captain about a year and 70,000 ducats,
+  the default player 40,000), from plunder and the swift bonus; the banker, which soldiers only where
+  a chapter asks, is unchanged. The Medici finish about 830,000 as before, and the default player is
+  ahead of them in 72% of games (53% before). The scripted players never set a stance or escort a train
+  (the captain's patrols do hunt, as they patrol already), so these figures are about the floor of
+  what the new rules give a player who uses them; the scripts were not changed.
 - **Phones work but the game is built for a mouse.** The map takes the top of a phone screen and the
   panel follows; right-click has the Send to button as its touch equivalent.
 
@@ -846,3 +932,22 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   town with its reason beside it and the save untouched, every shortcut, a field's typing triggering
   none, Escape's steps, full screen in and out by key, button and the browser, the map growing to fill
   it with no sideways scroll, and the phone's tap-tap flow at 375); the guided tour runs unchanged.
+
+- **2026-12-10.** Armies (§4a, §7, §9, §10), after the owner's "Armies should be more fun". A new
+  preset key, `armies` (off in Classic, on in Story and Free play), and `src/sim/armies.ts`: campaigns
+  fought as reported battles (`GameState.battles`, a chronicle link, a mark on the map for four days,
+  a report card over the map and a strip in the News); a stance per company (`STANCE`: aggressive,
+  steady, defensive) setting strength, walls, losses, plunder and when the captain declines a battle,
+  three declined in a row ending the contract; a named captain with a trait, a rank in chevrons from
+  veterancy, and a record; sorties against garrisons; escorts for mule trains (`ESCORT`) that fight the
+  brigands in the drovers' place; patrols that hunt the worst band on their roads for a bounty and a
+  quieter road for 90 days; condotte shown as mission cards with a pennant on the map, and two fifths
+  more bonus for a campaign won by its `swiftBy` day. The rivals' companies, under armies only, are
+  named for their houses (the old name came from the first word of the house's name: "St's company",
+  "The's company"; Classic keeps it, as its hashes include it). One ordering change in the day, under
+  armies only: the escorts are synced after the routes run, so a train that sets out today takes its
+  company with it (the harness caught a company a day behind its train). Classic's `IDENTITY` hashes
+  did not move. The harness gains five armies sections (14.68 million assertions in all). New UI files:
+  `ArmyPanel.tsx`, `BattleReport.tsx`, `ArmyMapLayer.tsx`; small edits to the map, the panels, the
+  News and the game screen; new colour tokens in both modes. Left for later: buying upgrades for a
+  company in cities (pikes, better crossbows), and teaching the scripted players stances and escorts.
