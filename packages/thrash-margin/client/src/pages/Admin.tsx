@@ -31,7 +31,7 @@ interface AuditEntry {
   action:
     | 'grant_admin' | 'remove_admin' | 'reset_password' | 'grant_game' | 'revoke_game' | 'set_new_account_games'
     | 'set_require_approval' | 'approve_account' | 'reject_account' | 'suspend' | 'unsuspend' | 'delete_account'
-    | 'send_outreach';
+    | 'send_outreach' | 'set_monthly_email';
   detail: string | null;
 }
 
@@ -70,6 +70,11 @@ function auditSentence(e: AuditEntry): { before: string; target: string | null; 
     // detail is "template: subject".
     const subject = (e.detail ?? '').replace(/^[^:]*:\s*/, '');
     return { before: `emailed ${group ?? e.target} about the games: "${subject}"`, target: null, after: '' };
+  }
+  if (e.action === 'set_monthly_email') {
+    // detail is "on, day N" or "off".
+    const day = /day (\d+)/.exec(e.detail ?? '')?.[1];
+    return { before: day ? `turned on the monthly letter to friends, sent on day ${day}` : 'turned off the monthly letter to friends', target: null, after: '' };
   }
   const note = NOTED.has(e.action) && e.detail ? `: "${e.detail}"` : '';
   return { before: AUDIT_VERBS[e.action] ?? e.action, target: e.target, after: note };

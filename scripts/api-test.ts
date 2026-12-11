@@ -219,6 +219,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     play: require(path.join(ROOT, 'api/play/[kind]')).default,
     health: require(path.join(ROOT, 'api/health')).default,
     unsubscribe: require(path.join(ROOT, 'api/unsubscribe')).default,
+    outreachMonthly: require(path.join(ROOT, 'api/outreach-monthly')).default,
   };
   const { GAMES } = require(path.join(ROOT, 'packages/thrash-margin/shared/games'));
 
@@ -752,7 +753,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok(o.status === 200 && o.body.sending === false && o.body.portal === 'https://games.test', 'outreach: lists, sending off without settings, portal from PORTAL_URL');
     ok(
       hello?.body.includes('If I have seen you recently, I will have bent your ear off about how much fun I have had making these games') &&
-        hello.body.includes('https://games.test/tea-race/') && hello.body.startsWith('Hi {{name}},'),
+        hello.body.includes('[[game:tea_race]]') && hello.body.includes('[[others:tea_race]]') && hello.body.startsWith('Hi {{name}},'),
       'outreach: the introduction opens as asked, with links to the games',
     );
     ok(
@@ -841,7 +842,13 @@ async function suite(mode: 'fresh' | 'legacy') {
       const unsubLink = `https://games.test/api/unsubscribe?c=${sam.id}&t=`;
       ok(toSam?.text.includes(unsubLink) && toSam.html.includes('unsubscribe here') && toSam.headers['List-Unsubscribe'].startsWith(`<${unsubLink}`) &&
         toSam.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click', 'outreach: unsubscribe link in the text, the HTML and the headers');
-      ok(toSam?.html.includes('<a href="https://games.test/fireline/"') && toSam.html.includes('<ul') && !toSam.html.includes('<script'), 'outreach: HTML version has links and a list');
+      ok(
+        toSam?.html.includes('<a href="https://games.test/tea-race/"') && toSam.html.includes('<a href="https://games.test/fireline/"') &&
+          toSam.html.includes('src="https://games.test/img/email/tea-race.jpg"') && toSam.html.includes('src="https://games.test/img/email/fireline.jpg"') &&
+          !toSam.html.includes('[[') && !toSam.html.includes('<script'),
+        'outreach: HTML version shows the games with their pictures and links',
+      );
+      ok(toSam.text.includes('https://games.test/tea-race/') && !toSam.text.includes('[['), 'outreach: the plain-text version lists the games as links');
       const rows = await admin.query('SELECT template, provider_id FROM outreach_sends ORDER BY provider_id');
       ok(rows.rows.length === 2 && rows.rows.every((r: any) => r.template === 'hello' && r.provider_id.startsWith('em_')), 'outreach: each send recorded with the service\'s id');
       const audit = (await adminApi('GET', 'audit', T)).body.entries.find((e: any) => e.action === 'send_outreach');
@@ -872,6 +879,93 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok((await adminApi('POST', 'outreach-remove', T, { id: sam.id })).status === 400, 'outreach: an unsubscribed friend stays on the list');
       ok((await adminApi('POST', 'outreach-remove', T, { id: jo.id })).status === 200, 'outreach: a friend can be taken off the list');
       ok((await admin.query('SELECT COUNT(*)::int AS n FROM outreach_sends WHERE contact_id = $1', [jo.id])).rows[0].n === 0, 'outreach: their history goes with them');
+
+      // --- The monthly letter (_lib/outreachMonthly.ts, api/outreach-monthly.ts) ---
+      // Ann and Carol are on the list and have had nothing.
+      const month = new Date().toISOString().slice(0, 7);
+      const letterKey = `monthly-${month}`;
+      const ann = (await admin.query("SELECT id FROM outreach_contacts WHERE email = 'ann@x.test'")).rows[0].id as string;
+      const carol = (await admin.query("SELECT id FROM outreach_contacts WHERE email = 'carol@x.test'")).rows[0].id as string;
+      const m0 = (await adminApi('GET', 'outreach', T)).body.monthly;
+      ok(m0?.enabled === false && m0.day === 1 && m0.cron === false && m0.due === 2 && m0.dueLetter === 0 && m0.resting === 0,
+        `monthly: off by default; both friends due their first introduction, not the letter (got ${JSON.stringify(m0)})`);
+
+      const put = (body: unknown, token = T) => adminApi('PUT', 'outreach-monthly', token, body);
+      ok((await put({ enabled: true }, A2)).status === 403, 'monthly: non-admin cannot change it');
+      ok((await put({ day: 0 })).status === 400 && (await put({ day: 29 })).status === 400 && (await put({ day: 2.5 })).status === 400, 'monthly: the day must be 1 to 28');
+      ok((await put({ enabled: 'yes' })).status === 400 && (await put({ note: 'x'.repeat(1201) })).status === 400, 'monthly: bad values refused');
+      const on = await put({ enabled: true, day: 1, note: '  The admin note.  ' });
+      ok(on.status === 200 && on.body.enabled === true && on.body.note === 'The admin note.', 'monthly: switched on, note saved trimmed');
+      const hist = (await adminApi('GET', 'audit', T)).body.entries.find((e: any) => e.action === 'set_monthly_email');
+      ok(hist?.detail === 'on, day 1', 'monthly: switching it on is written to the history');
+
+      // The preview endpoint: the designed email, with pictures, for any draft or for the letter.
+      const pv = await adminApi('POST', 'outreach-preview', T, { subject: 'Hello', body: 'Hi {{name}},\n\n[[feature:fireline]]\n\n[[button:Play|{{portal}}]]', name: 'Sam Patel' });
+      ok(pv.status === 200 && pv.body.html.includes('Hi Sam,') && pv.body.html.includes('/img/email/fireline.jpg') && pv.body.html.includes('Game of the month'),
+        'monthly: preview renders a draft with its game card');
+      ok((await adminApi('POST', 'outreach-preview', A2, { subject: 'x', body: 'y' })).status === 403, 'monthly: non-admin cannot preview');
+      const lp = await adminApi('POST', 'outreach-preview', T, { monthly: true, note: 'Unsaved words.' });
+      ok(lp.status === 200 && lp.body.html.includes('Unsaved words.') && lp.body.html.includes('/img/email/') && /^\w+: /.test(lp.body.subject),
+        'monthly: the letter previews with the note as typed');
+
+      // The cron endpoint refuses anyone without the secret, even with the letter on.
+      const cron = (token?: string) => call(handlers.outreachMonthly, 'GET', {}, undefined, token);
+      delete process.env.CRON_SECRET;
+      ok((await cron('anything')).status === 401 && (await cron()).status === 401, 'monthly: cron refused while CRON_SECRET is unset');
+      process.env.CRON_SECRET = 'cron-test-secret';
+      ok((await cron('cron-test-secreu')).status === 401 && (await cron(T)).status === 401, 'monthly: cron refused with the wrong secret or an admin session');
+      ok((await adminApi('GET', 'outreach', T)).body.monthly.cron === true, 'monthly: the Admin page sees the cron is set up');
+
+      resendCalls.length = 0;
+      const run1 = await cron('cron-test-secret');
+      ok(run1.status === 200 && run1.body.status === 'sent' && run1.body.sent === 2, `monthly: the day's run sends (got ${JSON.stringify(run1.body)})`);
+      const got1 = await admin.query('SELECT contact_id, template, sent_by FROM outreach_sends WHERE contact_id = ANY($1::uuid[])', [[ann, carol]]);
+      ok(got1.rows.length === 2 && got1.rows.every((r: any) => r.template === 'hello' && r.sent_by === null), 'monthly: a friend new to the list gets the first introduction, not the letter');
+      const s1 = (await admin.query("SELECT value FROM portal_settings WHERE key = 'outreach_monthly'")).rows[0].value;
+      ok(s1.lastMonth === month && s1.note === 'The admin note.', 'monthly: the month is marked done, and the note kept because no letter went');
+      const mail1 = resendCalls[0]?.batch?.[0];
+      ok(mail1?.html.includes('/img/email/') && mail1.headers['List-Unsubscribe'], 'monthly: the run sends the designed email with an unsubscribe header');
+      const run2 = await cron('cron-test-secret');
+      ok(run2.status === 200 && run2.body.status === 'skipped' && resendCalls.length === 1, 'monthly: a second run in the month sends nothing');
+      const runAudit = (await adminApi('GET', 'audit', T)).body.entries.find((e: any) => e.action === 'send_outreach' && e.actor === '(monthly letter)');
+      ok(runAudit?.target === '(2 friends)' && String(runAudit.detail).startsWith(letterKey), 'monthly: the run is written to the history');
+
+      // Ann has had every introduction, long ago: she is due the letter. Carol was emailed today: she rests.
+      await admin.query("UPDATE outreach_sends SET sent_at = NOW() - INTERVAL '40 days' WHERE contact_id = $1", [ann]);
+      for (const k of ['start-here', 'niccolo', 'fireline', 'feedback']) {
+        await admin.query("INSERT INTO outreach_sends (contact_id, template, subject, sent_at) VALUES ($1, $2, 's', NOW() - INTERVAL '40 days')", [ann, k]);
+      }
+      const m1 = (await adminApi('GET', 'outreach', T)).body.monthly;
+      ok(m1.nextMonth !== month && m1.due === 1 && m1.dueLetter === 1 && m1.resting === 1, `monthly: Ann due the letter, Carol resting (got ${JSON.stringify(m1)})`);
+      ok((await adminApi('POST', 'outreach-monthly-run', A2)).status === 403, 'monthly: non-admin cannot send it now');
+      resendCalls.length = 0;
+      const now1 = await adminApi('POST', 'outreach-monthly-run', T);
+      ok(now1.status === 200 && now1.body.sent === 1 && now1.body.resting === 1 && now1.body.noteBy === 'admin', `monthly: Send now sends the letter (got ${JSON.stringify(now1.body)})`);
+      const letterMail = resendCalls[0]?.batch?.[0];
+      ok(letterMail?.to?.[0] === 'ann@x.test' && letterMail.html.includes('The admin note.') && letterMail.html.includes('Game of the month') &&
+        (letterMail.html.match(/\/img\/email\//g) ?? []).length === 7, 'monthly: the letter carries the note, the game of the month and every game\'s picture');
+      ok((await admin.query('SELECT template, sent_by FROM outreach_sends WHERE contact_id = $1 AND template = $2', [ann, letterKey])).rows[0]?.sent_by === (await admin.query("SELECT id FROM users WHERE email = 'tom@x.test'")).rows[0].id,
+        'monthly: the letter is recorded under its month, sent by the admin who pressed it');
+      ok((await admin.query("SELECT value FROM portal_settings WHERE key = 'outreach_monthly'")).rows[0].value.note === '', 'monthly: the note is used once');
+
+      // With no note, Claude writes one on the day.
+      await admin.query('DELETE FROM outreach_sends WHERE contact_id = $1 AND template = $2', [ann, letterKey]);
+      process.env.ANTHROPIC_API_KEY = 'sk-test-stub';
+      process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(claudeStub.address() as { port: number }).port}`;
+      claudeReply = () => ({ note: 'Claude wrote this — for the month. [[games]]' });
+      resendCalls.length = 0;
+      const now2 = await adminApi('POST', 'outreach-monthly-run', T);
+      const cMail = resendCalls[0]?.batch?.[0];
+      ok(now2.body.noteBy === 'claude' && cMail?.html.includes('Claude wrote this, for the month.') && !cMail.html.includes('[[games]]'),
+        'monthly: Claude writes the note when there is none, dashes and markers removed');
+      const noted = await adminApi('POST', 'outreach-monthly-note', T, { brief: 'mention the campaign' });
+      ok(noted.status === 200 && noted.body.note.startsWith('Claude wrote this'), 'monthly: Claude drafts a note for the admin to edit');
+      claudeReply = null;
+      delete process.env.ANTHROPIC_API_KEY;
+      delete process.env.ANTHROPIC_BASE_URL;
+      ok((await adminApi('POST', 'outreach-monthly-note', T, {})).status === 503, 'monthly: no note from Claude without a key');
+      await put({ enabled: false });
+      delete process.env.CRON_SECRET;
     } finally {
       globalThis.fetch = realFetch;
       delete process.env.RESEND_API_KEY;

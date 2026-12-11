@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Field, LiveRegion, SelectField } from '../lib/Kit';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Field, LiveRegion, SelectField, Toggle } from '../lib/Kit';
 import { getToken } from '../lib/token';
 
 /**
@@ -29,7 +29,26 @@ interface Template {
   body: string;
 }
 
+interface Monthly {
+  enabled: boolean;
+  day: number;
+  autoWrite: boolean;
+  note: string;
+  lastMonth: string | null;
+  /** CRON_SECRET is set, so Vercel's daily run is allowed in. */
+  cron: boolean;
+  /** 'YYYY-MM-DD' of the next run. */
+  nextRun: string;
+  nextMonth: string;
+  nextMonthName: string;
+  featured: string;
+  due: number;
+  dueLetter: number;
+  resting: number;
+}
+
 interface Outreach {
+  monthly: Monthly;
   sending: boolean;
   writer: boolean;
   from: string | null;
@@ -44,9 +63,9 @@ function headers(): HeadersInit {
   return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function post(resource: string, body: unknown): Promise<{ ok: boolean; data: any }> {
+async function post(resource: string, body: unknown, method: 'POST' | 'PUT' = 'POST'): Promise<{ ok: boolean; data: any }> {
   try {
-    const res = await fetch(`${API}/api/admin/${resource}`, { method: 'POST', headers: headers(), body: JSON.stringify(body) });
+    const res = await fetch(`${API}/api/admin/${resource}`, { method, headers: headers(), body: JSON.stringify(body) });
     return { ok: res.ok, data: await res.json().catch(() => ({})) };
   } catch {
     return { ok: false, data: { message: 'Could not reach the server, try again' } };
@@ -55,6 +74,76 @@ async function post(resource: string, body: unknown): Promise<{ ok: boolean; dat
 
 const firstName = (name: string | null) => (name ?? '').trim().split(/\s+/)[0] || 'there';
 const fmtDay = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtRun = (ymd: string) => new Date(`${ymd}T09:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** 'monthly-2027-01' is "January 2027 letter". */
+const letterLabel = (key: string) => {
+  const m = /^monthly-(\d{4})-(\d{2})$/.exec(key);
+  return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]} letter` : null;
+};
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The email exactly as it arrives: the server renders it (outreach-preview) and it is shown in a
+ * frame with no scripts, at desktop or phone width. Re-rendered half a second after the last edit.
+ */
+function EmailPreview({ request, label }: { request: object | null; label: string }) {
+  const [html, setHtml] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [phone, setPhone] = useState(false);
+  const [height, setHeight] = useState(600);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const seq = useRef(0);
+  const key = JSON.stringify(request);
+
+  useEffect(() => {
+    if (!request) return;
+    const n = ++seq.current;
+    const t = window.setTimeout(async () => {
+      const { ok, data } = await post('outreach-preview', request);
+      if (n !== seq.current) return; // a newer edit has asked since
+      if (!ok) { setError(data.message ?? 'Could not draw the preview'); return; }
+      setError(null);
+      // Links open in a new tab rather than inside the frame.
+      setHtml(String(data.html).replace('<head>', '<head><base target="_blank">'));
+    }, 500);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const measure = () => {
+    const doc = frame.current?.contentDocument;
+    if (doc?.body) setHeight(Math.max(300, doc.documentElement.scrollHeight));
+  };
+
+  return (
+    <div>
+      <div style={st.previewBar}>
+        <h3 style={{ ...st.h3, margin: 0 }}>{label}</h3>
+        <div style={st.row}>
+          <Toggle pressed={phone} onPressedChange={v => { setPhone(v); setHeight(600); }}>Phone width</Toggle>
+        </div>
+      </div>
+      {error && <p style={st.bad}>{error}</p>}
+      <div style={st.frameWrap}>
+        {html === null
+          ? <p style={{ ...st.soft, padding: 20 }}>Drawing the preview…</p>
+          : (
+            <iframe
+              ref={frame}
+              title={label}
+              srcDoc={html}
+              // No scripts. Same origin only so the frame's height can be read; the email has no scripts to run.
+              sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+              onLoad={() => { measure(); window.setTimeout(measure, 400); }}
+              style={{ ...st.frame, width: phone ? 390 : '100%', height }}
+            />
+          )}
+      </div>
+    </div>
+  );
+}
 
 export default function AdminEmail({ onSent }: { onSent: () => void }) {
   const [data, setData] = useState<Outreach | null>(null);
@@ -111,15 +200,17 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
   const template = data?.templates.find(t => t.key === templateKey);
   const edited = !!template && (subject !== template.subject || body !== template.body);
   const active = useMemo(() => (data?.contacts ?? []).filter(c => c.status === 'active'), [data]);
-  const previewName = useMemo(() => {
-    const first = data?.contacts.find(c => chosen.has(c.id));
-    return firstName(first?.name ?? null);
-  }, [data, chosen]);
+  const previewWho = useMemo(() => data?.contacts.find(c => chosen.has(c.id))?.name ?? null, [data, chosen]);
+  const previewName = firstName(previewWho);
+  const previewRequest = useMemo(
+    () => (subject.trim() && body.trim() ? { subject, body, name: previewWho } : null),
+    [subject, body, previewWho],
+  );
 
   if (loadError && !data) return <p style={st.bad}>{loadError}</p>;
   if (!data) return <p style={st.soft}>Loading…</p>;
 
-  const labelOf = (key: string) => data.templates.find(t => t.key === key)?.label.replace(/^\d+\.\s*/, '') ?? key;
+  const labelOf = (key: string) => letterLabel(key) ?? data.templates.find(t => t.key === key)?.label.replace(/^\d+\.\s*/, '') ?? key;
   const nextFor = (c: Contact) => data.sequence.find(k => !c.sent.some(s => s.template === k));
 
   const add = async () => {
@@ -279,8 +370,13 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
         )}
       </section>
 
+      <MonthlyLetter
+        data={data}
+        onChanged={async () => { onSent(); await load(); }}
+      />
+
       <section style={st.section}>
-        <h2 style={st.h2}>Write the email</h2>
+        <h2 style={st.h2}>Write one by hand</h2>
         <SelectField
           label="Email"
           value={templateKey}
@@ -306,6 +402,10 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
         <textarea id="outreach-body" value={body} onChange={e => setBody(e.target.value)} rows={18} style={{ ...st.textarea, fontFamily: 'Georgia, serif', fontSize: 14 }} />
         <p style={st.help}>
           {'{{name}}'} becomes each friend's first name. Lines starting with "- " become a list. Web addresses become links.
+          A line on its own can place a game with its picture: <code style={st.code}>[[game:fireline]]</code> for a card,{' '}
+          <code style={st.code}>[[feature:fireline]]</code> for a large one, <code style={st.code}>[[games]]</code> for all of them,{' '}
+          <code style={st.code}>[[others:fireline]]</code> for all but one, and <code style={st.code}>[[button:Play now|{'{{portal}}'}]]</code>{' '}
+          for a button. Games: tea_race, steady_eddie, thrash_margin, niccolo, niccolo_rising, house_niccolo, fireline.
           An unsubscribe line is added to the foot of every copy.
         </p>
         <div style={st.row}>
@@ -330,12 +430,7 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
           </div>
         )}
 
-        <h3 style={st.h3}>Preview, as {previewName} will see it</h3>
-        <div style={st.preview}>
-          <div style={st.previewSubject}>{subject.replace(/\{\{\s*name\s*\}\}/gi, previewName) || <span style={st.soft}>No subject</span>}</div>
-          <div style={{ whiteSpace: 'pre-wrap' }}>{body.replace(/\{\{\s*name\s*\}\}/gi, previewName)}</div>
-          <div style={st.previewFoot}>You are getting this because Tom added you to the list of friends he tells about his games. If you would rather not hear about them, unsubscribe here.</div>
-        </div>
+        <EmailPreview request={previewRequest} label={`Preview, as ${previewName === 'there' ? 'a friend' : previewName} will see it`} />
       </section>
 
       <section style={st.section}>
@@ -368,6 +463,170 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
   );
 }
 
+/**
+ * The monthly letter: switched on here, sent by Vercel's daily cron on the chosen day
+ * (api/_lib/outreachMonthly.ts). Each subscribed friend gets one email a month: their next
+ * introduction if they have not had them all, otherwise the letter with the game of the month.
+ */
+function MonthlyLetter({ data, onChanged }: { data: Outreach; onChanged: () => Promise<void> }) {
+  const m = data.monthly;
+  const [note, setNote] = useState(m.note);
+  const [brief, setBrief] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+  useEffect(() => setNote(m.note), [m.note]);
+
+  const save = async (patch: Partial<Pick<Monthly, 'enabled' | 'day' | 'autoWrite' | 'note'>>, done?: string) => {
+    setBusy('save');
+    setNotice(null);
+    const { ok, data: d } = await post('outreach-monthly', patch, 'PUT');
+    setBusy(null);
+    if (!ok) { setNotice({ tone: 'bad', text: d.message ?? 'Could not save that' }); return; }
+    if (done) setNotice({ tone: 'good', text: done });
+    await onChanged();
+  };
+
+  const writeNote = async () => {
+    setBusy('write');
+    setNotice(null);
+    const { ok, data: d } = await post('outreach-monthly-note', { brief });
+    setBusy(null);
+    if (!ok) { setNotice({ tone: 'bad', text: d.message ?? 'Claude could not write it' }); return; }
+    setNote(d.note);
+    setNotice({ tone: 'good', text: 'Claude has written a note. Edit it if you like, then save it.' });
+  };
+
+  const sendNow = async () => {
+    const n = m.due;
+    if (!window.confirm(`Send the ${m.nextMonthName} letter now to ${plural(n, 'friend', 'friends')}? It counts as this month's, so nothing more goes on the day.`)) return;
+    setBusy('run');
+    setNotice(null);
+    const { ok, data: d } = await post('outreach-monthly-run', {});
+    setBusy(null);
+    if (!ok) { setNotice({ tone: 'bad', text: d.message ?? 'Could not send it' }); await onChanged(); return; }
+    setNotice({ tone: 'good', text: `Sent to ${plural(d.sent, 'friend', 'friends')}.${d.resting ? ` ${plural(d.resting, 'friend was', 'friends were')} emailed recently and skip this one.` : ''}` });
+    await onChanged();
+  };
+
+  const noteDirty = note.trim() !== m.note.trim();
+  const doneThisMonth = m.lastMonth === thisMonth();
+  const intro = m.due - m.dueLetter;
+  const runReason = !data.sending
+    ? 'Sending is not set up yet (see above)'
+    : doneThisMonth
+      ? `This month's letter has gone. The ${m.nextMonthName} letter goes on ${fmtRun(m.nextRun)}.`
+      : !m.due
+        ? 'Nobody is due one this month'
+        : undefined;
+
+  return (
+    <section style={st.section}>
+      <h2 style={st.h2}>Monthly letter</h2>
+      <p style={st.help}>
+        One email a month to every subscribed friend, sent on its own at 9am UTC on the day you choose. A friend still
+        working through the introductions gets the next of those instead, so a friend added today is walked through
+        them a month at a time. The letter leads with a game of the month, with its picture, and shows the rest below it.
+        Anyone you have emailed in the last 20 days skips that month, so the letter never lands on top of an email you
+        have just sent by hand.
+      </p>
+
+      {!m.cron && (
+        <div style={st.warn}>
+          <strong>The daily run is not set up yet.</strong> Add <code style={st.code}>CRON_SECRET</code> to the Vercel
+          project's environment variables (any long random string) and redeploy. Until then the letter only goes when you
+          press Send this month's now.
+        </div>
+      )}
+
+      <div style={st.monthGrid}>
+        <div>
+          <Toggle pressed={m.enabled} onPressedChange={v => save({ enabled: v }, v ? 'The monthly letter is on.' : 'The monthly letter is off.')} disabled={busy === 'save'}>
+            Send the letter every month
+          </Toggle>
+          <SelectField
+            label="Day of the month"
+            value={m.day}
+            onChange={e => save({ day: Number(e.target.value) })}
+            disabled={busy === 'save'}
+            wrapStyle={{ marginTop: 14, maxWidth: 220 }}
+          >
+            {Array.from({ length: 28 }, (_, i) => i + 1).map(d => <option key={d} value={d}>{d}</option>)}
+          </SelectField>
+          {data.writer && (
+            <div style={{ marginTop: 14 }}>
+              <Toggle pressed={m.autoWrite} onPressedChange={v => save({ autoWrite: v })} disabled={busy === 'save'}>
+                Claude writes the opening on the day
+              </Toggle>
+              <p style={st.help}>When you have not left a note of your own. Off, a short built-in opening is used.</p>
+            </div>
+          )}
+        </div>
+        <div style={st.status}>
+          <div style={st.statusHead}>{m.enabled ? 'On' : 'Off'}</div>
+          {m.enabled
+            ? <p style={st.statusLine}>The {m.nextMonthName} letter goes on {fmtRun(m.nextRun)}.</p>
+            : <p style={st.statusLine}>Nothing goes out on its own.</p>}
+          <p style={st.statusLine}>Game of the month: {m.featured}.</p>
+          <p style={st.statusLine}>
+            {m.due
+              ? `${plural(m.due, 'friend is', 'friends are')} due: ${m.dueLetter} the letter${intro ? `, ${intro} their next introduction` : ''}.`
+              : 'Nobody is due one yet.'}
+            {m.resting ? ` ${plural(m.resting, 'friend', 'friends')} emailed in the last 20 days ${m.resting === 1 ? 'skips' : 'skip'} it.` : ''}
+          </p>
+        </div>
+      </div>
+
+      <label style={{ ...st.label, marginTop: 18 }} htmlFor="monthly-note">Your note for the {m.nextMonthName} letter</label>
+      <textarea
+        id="monthly-note"
+        value={note}
+        onChange={e => setNote(e.target.value)}
+        rows={4}
+        maxLength={1200}
+        placeholder="A line or two in your own words: what you have been building, what to try. Leave it empty and the letter opens with Claude's or a built-in one."
+        style={{ ...st.textarea, fontFamily: 'Georgia, serif', fontSize: 14 }}
+      />
+      <p style={st.help}>Goes at the top of the letter, after "Hi {'{{name}}'},". Used once, then cleared for the next month.</p>
+      <div style={st.row}>
+        <Button tone="primary" onClick={() => save({ note }, note.trim() ? 'Note saved for the next letter.' : 'Note cleared.')} disabled={!noteDirty || busy === 'save'}>
+          Save the note
+        </Button>
+        {noteDirty && <Button tone="quiet" onClick={() => setNote(m.note)}>Undo changes</Button>}
+      </div>
+
+      {data.writer && (
+        <div style={st.writer}>
+          <Field
+            label="Ask Claude for a note"
+            value={brief}
+            onChange={e => setBrief(e.target.value)}
+            maxLength={2000}
+            placeholder="e.g. I have just finished the Fireline campaign, say I would love to know who gets past mission 6"
+            hint="Claude writes a short opening in your voice about this month's game. Nothing is saved until you press Save the note."
+          />
+          <div style={st.row}>
+            <Button onClick={writeNote} disabled={busy === 'write'}>{busy === 'write' ? 'Writing…' : 'Write the note with Claude'}</Button>
+          </div>
+        </div>
+      )}
+
+      {notice && <p style={notice.tone === 'good' ? st.good : st.bad}>{notice.text}</p>}
+      <LiveRegion message={notice?.text ?? ''} />
+
+      <div style={st.row}>
+        <Button tone="quiet" onClick={() => setShowPreview(v => !v)} aria-expanded={showPreview}>
+          {showPreview ? 'Hide the preview' : `Preview the ${m.nextMonthName} letter`}
+        </Button>
+        <Button onClick={sendNow} disabled={!!runReason || busy === 'run'} disabledReason={runReason}>
+          {busy === 'run' ? 'Sending…' : "Send this month's now"}
+        </Button>
+      </div>
+      {showPreview && <EmailPreview request={{ monthly: true, note }} label={`The ${m.nextMonthName} letter, with your note as it stands`} />}
+    </section>
+  );
+}
+
 const st: Record<string, React.CSSProperties> = {
   section: { marginBottom: 36, maxWidth: 860 },
   h2: { fontSize: 15, fontWeight: 700, color: 'var(--portal-softer)', textTransform: 'uppercase', letterSpacing: 0.5, margin: '0 0 12px' },
@@ -390,7 +649,11 @@ const st: Record<string, React.CSSProperties> = {
   warn: { background: 'var(--portal-panel)', border: '1px solid var(--portal-warn)', borderRadius: 8, padding: '12px 14px', fontSize: 13, lineHeight: 1.6, marginBottom: 20, color: 'var(--portal-text)', maxWidth: 860 },
   code: { fontFamily: 'ui-monospace, monospace', fontSize: 12, background: 'var(--portal-ground)', border: '1px solid var(--portal-rule)', borderRadius: 4, padding: '1px 5px' },
   writer: { marginTop: 16, padding: '14px 16px', background: 'var(--portal-panel)', border: '1px solid var(--portal-rule)', borderRadius: 8 },
-  preview: { background: 'var(--portal-panel)', border: '1px solid var(--portal-rule)', borderRadius: 8, padding: '16px 18px', fontFamily: 'Georgia, serif', fontSize: 14, lineHeight: 1.6, color: 'var(--portal-text)' },
-  previewSubject: { fontFamily: 'system-ui, sans-serif', fontWeight: 700, marginBottom: 12, paddingBottom: 10, borderBottom: '1px solid var(--portal-rule)' },
-  previewFoot: { fontFamily: 'system-ui, sans-serif', fontSize: 11.5, color: 'var(--portal-soft)', marginTop: 20 },
+  previewBar: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', margin: '22px 0 4px' },
+  frameWrap: { border: '1px solid var(--portal-rule)', borderRadius: 8, overflow: 'hidden', background: 'var(--portal-panel)', display: 'flex', justifyContent: 'center' },
+  frame: { display: 'block', border: 0, maxWidth: '100%', background: 'var(--portal-panel)' },
+  monthGrid: { display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' },
+  status: { flex: '1 1 280px', background: 'var(--portal-panel)', border: '1px solid var(--portal-rule)', borderRadius: 8, padding: '12px 16px' },
+  statusHead: { fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--portal-softer)', marginBottom: 6 },
+  statusLine: { fontSize: 13, lineHeight: 1.55, color: 'var(--portal-text)', margin: '4px 0' },
 };
