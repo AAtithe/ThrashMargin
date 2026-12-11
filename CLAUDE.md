@@ -80,7 +80,9 @@ unsubscribed or already sent that email, and records every send (`outreach_sends
 history). `api/unsubscribe.ts` is the one public page that touches the database without a session:
 its link is an HMAC of the contact id under `JWT_SECRET`, GET only shows a button, and only POST
 unsubscribes (mail scanners open links). An unsubscribed friend stays on the list so they cannot be
-re-added. Sending needs `RESEND_API_KEY` and `OUTREACH_FROM` (see `packages/thrash-margin/DEPLOY.md`);
+re-added. The tab's Add someone form can send a new person the first email of the
+sequence at once: the server returns the ids it added (`addedIds`) and the page sends through the
+same `outreach-send`, so every rule above still applies. Sending needs `RESEND_API_KEY` and `OUTREACH_FROM` (see `packages/thrash-margin/DEPLOY.md`);
 `npm run test:api` covers it with the email service stubbed.
 
 The emails are designed HTML (`renderEmail`: tables and inline styles, so Outlook and Gmail draw them),

@@ -651,16 +651,17 @@ async function addContacts(req: VercelRequest, res: VercelResponse, callerId: st
   const { contacts, rejected } = parseContacts(list);
   if (contacts.length > 500) return res.status(400).json({ message: 'At most 500 addresses at a time' });
   try {
-    let added = 0;
+    // The ids of the people actually added, so the Admin page can send them the introduction at once.
+    const addedIds: string[] = [];
     for (const c of contacts) {
-      const { rowCount } = await getDb().query(
+      const { rows } = await getDb().query(
         `INSERT INTO outreach_contacts (email, name, added_by) VALUES ($1, $2, $3)
-         ON CONFLICT ((LOWER(email))) DO NOTHING`,
+         ON CONFLICT ((LOWER(email))) DO NOTHING RETURNING id`,
         [c.email, c.name, callerId],
       );
-      added += rowCount ?? 0;
+      if (rows[0]) addedIds.push(rows[0].id);
     }
-    return res.json({ added, existing: contacts.length - added, rejected });
+    return res.json({ added: addedIds.length, addedIds, existing: contacts.length - addedIds.length, rejected });
   } catch (err) {
     console.error('admin outreach add error', err);
     return res.status(500).json({ message: 'Server error' });

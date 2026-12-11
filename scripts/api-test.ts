@@ -764,8 +764,9 @@ async function suite(mode: 'fresh' | 'legacy') {
 
     const added = await adminApi('POST', 'outreach-contacts', T, { list: 'Sam Patel <Sam@Example.test>\njo@x.test, Jo Bloggs\nnot-an-email\nann@x.test; carol@x.test' });
     ok(added.body.added === 4 && added.body.rejected?.length === 1 && added.body.rejected[0] === 'not-an-email', `outreach: pasted list read (got ${JSON.stringify(added.body)})`);
+    ok(Array.isArray(added.body.addedIds) && added.body.addedIds.length === 4 && new Set(added.body.addedIds).size === 4, 'outreach: the new people\'s ids are returned, so their introduction can go at once');
     const again = await adminApi('POST', 'outreach-contacts', T, { list: 'SAM@example.test' });
-    ok(again.body.added === 0 && again.body.existing === 1, 'outreach: an address already on the list, whatever the capitals, is not added twice');
+    ok(again.body.added === 0 && again.body.addedIds.length === 0 && again.body.existing === 1, 'outreach: an address already on the list, whatever the capitals, is not added twice');
     ok((await adminApi('POST', 'outreach-contacts', A2, { list: 'x@y.test' })).status === 403, 'outreach: non-admin cannot add');
     const list = (await adminApi('GET', 'outreach', T)).body.contacts as { id: string; email: string; name: string | null }[];
     const sam = list.find(c => c.email === 'sam@example.test')!;
@@ -838,6 +839,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       const call0 = resendCalls[0];
       const toSam = call0?.batch.find((e: any) => e.to[0] === 'sam@example.test');
       ok(call0?.url === 'https://api.resend.com/emails/batch' && call0.headers.Authorization === 'Bearer re_test' && call0.batch.length === 2, 'outreach: one batch request to the email service');
+      ok(toSam?.text.includes('the list of friends and family he tells about his games'), 'outreach: the footer says why they are getting it');
       ok(toSam?.from === 'Tom Stanley <tom@games.test>' && toSam.text.startsWith('Hi Sam,') && !toSam.text.includes('{{name}}'), 'outreach: each copy greets the friend by first name');
       const unsubLink = `https://games.test/api/unsubscribe?c=${sam.id}&t=`;
       ok(toSam?.text.includes(unsubLink) && toSam.html.includes('unsubscribe here') && toSam.headers['List-Unsubscribe'].startsWith(`<${unsubLink}`) &&

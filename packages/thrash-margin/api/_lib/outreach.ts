@@ -562,7 +562,7 @@ export function renderEmail(o: RenderOptions): RenderedEmail {
   const fill = (s: string) => s.replace(/\{\{\s*name\s*\}\}/gi, firstName(o.name)).replace(/\{\{\s*portal\s*\}\}/gi, o.portal);
   const subject = fill(o.subject).trim();
   const blocks = parseBlocks(fill(o.body).trim());
-  const footerText = `You are getting this because Tom added you to the list of friends he tells about his games. If you would rather not hear about them, unsubscribe here: ${o.unsubscribe}`;
+  const footerText = `You are getting this because Tom added you to the list of friends and family he tells about his games. If you would rather not hear about them, unsubscribe here: ${o.unsubscribe}`;
   const text = `${blocksToText(blocks, o.portal)}\n\n--\n${footerText}\n`;
 
   // The preview line inboxes show under the subject: the first paragraph after the greeting.
@@ -620,7 +620,7 @@ ${blocksToHtml(blocks, o.portal)}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr><td style="padding:22px 30px 0;text-align:center;font-family:${SANS};font-size:12px;line-height:1.6;color:${C.faint}">
 <a href="${escapeHtml(o.portal)}" style="color:${C.soft};font-weight:bold;text-decoration:none">${escapeHtml(host)}</a><br>
-You are getting this because Tom added you to the list of friends he tells about his games.<br>
+You are getting this because Tom added you to the list of friends and family he tells about his games.<br>
 If you would rather not hear about them, <a href="${escapeHtml(o.unsubscribe)}" style="color:${C.faint};text-decoration:underline">unsubscribe here</a>.
 </td></tr>
 </table>

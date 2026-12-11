@@ -3,7 +3,7 @@ import { Button, Field, LiveRegion, SelectField, Toggle } from '../lib/Kit';
 import { getToken } from '../lib/token';
 
 /**
- * The Admin page's Email friends tab: a list of friends' addresses and a sequence of ready-written
+ * The Admin page's Email friends and family tab: a list of friends' and family's addresses and a sequence of ready-written
  * emails about the games to send them. The server does the work (api/_lib/outreach.ts): it fills in
  * each friend's first name, adds the unsubscribe footer, skips anyone who unsubscribed or already had
  * the email, and records every send. This screen only chooses, edits and confirms.
@@ -149,6 +149,10 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
   const [data, setData] = useState<Outreach | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [paste, setPaste] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [sendIntro, setSendIntro] = useState(true);
+  const [addNotice, setAddNotice] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
   const [templateKey, setTemplateKey] = useState('hello');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -213,21 +217,46 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
   const labelOf = (key: string) => letterLabel(key) ?? data.templates.find(t => t.key === key)?.label.replace(/^\d+\.\s*/, '') ?? key;
   const nextFor = (c: Contact) => data.sequence.find(k => !c.sent.some(s => s.template === k));
 
-  const add = async () => {
-    setBusy('add');
-    setNotice(null);
-    const { ok, data: d } = await post('outreach-contacts', { list: paste });
-    setBusy(null);
-    if (!ok) { setNotice({ tone: 'bad', text: d.message ?? 'Could not add them' }); return; }
-    const parts = [`Added ${d.added} ${d.added === 1 ? 'friend' : 'friends'}.`];
-    if (d.existing) parts.push(`${d.existing} already on the list.`);
+  /**
+   * Adds people from `list` (one per line) and, when `sendIntro` is on, sends the newly added ones
+   * the introduction straight away, exactly as written in the sequence (the server personalises it,
+   * adds the unsubscribe footer and records it). Returns whether anything went wrong.
+   */
+  const addPeople = async (list: string, from: 'one' | 'paste'): Promise<boolean> => {
+    setBusy(`add:${from}`);
+    setAddNotice(null);
+    const { ok, data: d } = await post('outreach-contacts', { list });
+    if (!ok) { setBusy(null); setAddNotice({ tone: 'bad', text: d.message ?? 'Could not add them' }); return false; }
+    const addedIds: string[] = d.addedIds ?? [];
+    const parts = [d.added ? `Added ${plural(d.added, 'person', 'people')}.` : 'Nobody new added.'];
+    if (d.existing) parts.push(`${plural(d.existing, 'address was', 'addresses were')} already on the list, so left as ${d.existing === 1 ? 'it was' : 'they were'}.`);
     if (d.rejected?.length) parts.push(`Not an email address: ${d.rejected.join(', ')}.`);
-    setNotice({ tone: d.rejected?.length ? 'bad' : 'good', text: parts.join(' ') });
-    setPaste(d.rejected?.length ? d.rejected.join('\n') : '');
+    let bad = !!d.rejected?.length || (from === 'one' && !d.added);
+    const intro = data.templates.find(t => t.key === data.sequence[0]);
+    if (sendIntro && data.sending && intro && addedIds.length) {
+      const sent = await post('outreach-send', { template: intro.key, subject: intro.subject, body: intro.body, contactIds: addedIds });
+      if (sent.ok) parts.push(`Sent ${addedIds.length === 1 ? 'them' : 'each of them'} the introduction, "${intro.subject}".`);
+      else { bad = true; parts.push(`The introduction did not go: ${sent.data.message ?? 'the email service refused it'}. Send it from below.`); }
+      onSent();
+    }
+    setBusy(null);
+    setAddNotice({ tone: bad ? 'bad' : 'good', text: parts.join(' ') });
+    if (from === 'paste') setPaste(d.rejected?.length ? d.rejected.join('\n') : '');
     const fresh = await load();
     // Newly added friends are due the email on screen, so they join the selection.
     if (fresh) setChosen(prev => new Set([...prev, ...dueFor(fresh, templateKey).filter(id => !data.contacts.some(c => c.id === id))]));
+    return !bad;
   };
+
+  const emailOk = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(newEmail.trim());
+  const addOne = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emailOk) return;
+    const name = newName.replace(/[<>,;]/g, ' ').trim();
+    const done = await addPeople(name ? `${name} <${newEmail.trim()}>` : newEmail.trim(), 'one');
+    if (done) { setNewName(''); setNewEmail(''); }
+  };
+  const introLabel = data.templates.find(t => t.key === data.sequence[0])?.subject ?? 'the introduction';
 
   const remove = async (c: Contact) => {
     if (!window.confirm(`Take ${c.email} off the list? Their send history goes with them.`)) return;
@@ -292,26 +321,67 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
       {data.sending && <p style={st.soft}>Emails go out from {data.from}. Links point at {data.portal}.</p>}
 
       <section style={st.section}>
-        <h2 style={st.h2}>Friends ({active.length} subscribed)</h2>
+        <h2 style={st.h2}>Friends and family ({active.length} subscribed)</h2>
         <p style={st.help}>
-          Paste one friend per line, as <em>Name &lt;email&gt;</em>, <em>Name, email</em> or just the address. The first name is
-          used in the greeting; without one, emails open with "Hi there". Anyone who unsubscribes stays on the list as
+          Add someone you know and they can be sent the emails about the games. Their first name is used in the
+          greeting; without one, emails open with "Hi there". Anyone who unsubscribes stays on the list as
           unsubscribed, so they cannot be emailed again by mistake.
         </p>
-        <label style={st.label} htmlFor="outreach-paste">Add friends</label>
-        <textarea
-          id="outreach-paste"
-          value={paste}
-          onChange={e => setPaste(e.target.value)}
-          rows={4}
-          placeholder={'Sam Patel <sam@example.com>\nJo Bloggs, jo@example.co.uk'}
-          style={st.textarea}
-        />
-        <div style={st.row}>
-          <Button tone="primary" onClick={add} disabled={!paste.trim() || busy === 'add'} disabledReason={!paste.trim() ? 'Paste some addresses first' : undefined}>
-            {busy === 'add' ? 'Adding…' : 'Add to the list'}
-          </Button>
-        </div>
+
+        <form onSubmit={addOne} style={st.addCard}>
+          <h3 style={{ ...st.h3, margin: '0 0 10px' }}>Add someone</h3>
+          <div style={st.addRow}>
+            <Field label="First name, or full name" value={newName} onChange={e => setNewName(e.target.value)} maxLength={80} autoComplete="off" wrapStyle={{ flex: '1 1 200px' }} />
+            <Field
+              label="Email address"
+              type="email"
+              value={newEmail}
+              onChange={e => setNewEmail(e.target.value)}
+              maxLength={254}
+              autoComplete="off"
+              wrapStyle={{ flex: '2 1 260px' }}
+            />
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <Toggle
+              pressed={sendIntro && data.sending}
+              onPressedChange={setSendIntro}
+              disabled={!data.sending}
+              disabledReason={!data.sending ? 'Sending is not set up yet (see above); they can be emailed once it is' : undefined}
+            >
+              Send them the introduction now ("{introLabel}")
+            </Toggle>
+          </div>
+          <div style={st.row}>
+            <Button tone="primary" type="submit" disabled={!emailOk || busy === 'add:one'} disabledReason={!newEmail.trim() ? 'Type an email address first' : !emailOk ? 'That is not a full email address yet' : undefined}>
+              {busy === 'add:one' ? 'Adding…' : sendIntro && data.sending ? 'Add and send the introduction' : 'Add to the list'}
+            </Button>
+          </div>
+          {addNotice && <p style={addNotice.tone === 'good' ? st.good : st.bad}>{addNotice.text}</p>}
+          <LiveRegion message={addNotice?.text ?? ''} />
+        </form>
+
+        <details style={st.details}>
+          <summary style={st.summary}>Add several people at once</summary>
+          <p style={st.help}>
+            One person per line, as <em>Name &lt;email&gt;</em>, <em>Name, email</em> or just the address. The switch above
+            decides whether they are sent the introduction as well.
+          </p>
+          <label style={st.label} htmlFor="outreach-paste">People to add</label>
+          <textarea
+            id="outreach-paste"
+            value={paste}
+            onChange={e => setPaste(e.target.value)}
+            rows={4}
+            placeholder={'Sam Patel <sam@example.com>\nJo Bloggs, jo@example.co.uk'}
+            style={st.textarea}
+          />
+          <div style={st.row}>
+            <Button onClick={() => addPeople(paste, 'paste')} disabled={!paste.trim() || busy === 'add:paste'} disabledReason={!paste.trim() ? 'Paste some addresses first' : undefined}>
+              {busy === 'add:paste' ? 'Adding…' : sendIntro && data.sending ? 'Add them and send the introduction' : 'Add them to the list'}
+            </Button>
+          </div>
+        </details>
 
         {data.contacts.length > 0 && (
           <div style={st.tableWrap}>
@@ -649,6 +719,10 @@ const st: Record<string, React.CSSProperties> = {
   warn: { background: 'var(--portal-panel)', border: '1px solid var(--portal-warn)', borderRadius: 8, padding: '12px 14px', fontSize: 13, lineHeight: 1.6, marginBottom: 20, color: 'var(--portal-text)', maxWidth: 860 },
   code: { fontFamily: 'ui-monospace, monospace', fontSize: 12, background: 'var(--portal-ground)', border: '1px solid var(--portal-rule)', borderRadius: 4, padding: '1px 5px' },
   writer: { marginTop: 16, padding: '14px 16px', background: 'var(--portal-panel)', border: '1px solid var(--portal-rule)', borderRadius: 8 },
+  addCard: { background: 'var(--portal-panel)', border: '1px solid var(--portal-rule)', borderRadius: 8, padding: '14px 16px', margin: '4px 0 14px' },
+  addRow: { display: 'flex', gap: 12, flexWrap: 'wrap' },
+  details: { margin: '4px 0 6px' },
+  summary: { cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--portal-text)', padding: '8px 0', minHeight: 24 },
   previewBar: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', margin: '22px 0 4px' },
   frameWrap: { border: '1px solid var(--portal-rule)', borderRadius: 8, overflow: 'hidden', background: 'var(--portal-panel)', display: 'flex', justifyContent: 'center' },
   frame: { display: 'block', border: 0, maxWidth: '100%', background: 'var(--portal-panel)' },

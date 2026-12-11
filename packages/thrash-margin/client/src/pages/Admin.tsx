@@ -401,7 +401,7 @@ export default function Admin() {
           {([
             ['access', 'Users and game access'],
             ['feedback', `Feedback (${openFeedback} open)`],
-            ['email', 'Email friends'],
+            ['email', 'Email friends and family'],
             ['history', 'Access history'],
           ] as const).map(([key, label]) => (
             <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} style={tab === key ? s.tabOn : s.tabOff}>
