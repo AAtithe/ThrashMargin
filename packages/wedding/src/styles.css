@@ -189,3 +189,14 @@ input.wp-task-t:hover{border-color:var(--line)}
 .wp-row-ctl .wp-link{font-size:13px;color:var(--soft)}
 .wp-table td[data-l="Item"]{min-width:250px}
 @media (max-width:720px){.wp-table td[data-l="Item"]{min-width:0}}
+
+/* Day owners, per head and the marquee tender */
+.wp-tender{margin-bottom:28px}
+.wp-spec-items{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 12px;margin:10px 0}
+.wp-spec-item{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.wp-brief{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;margin-top:8px}
+.wp-compare th,.wp-compare td{text-align:center}
+.wp-compare th:first-child,.wp-compare td:first-child{text-align:left}
+.wp-compare tfoot .wp-cell{max-width:110px}
+.wp-best{font-size:12px;font-weight:600;color:var(--lake)}
+details summary{cursor:pointer;min-height:40px;display:flex;align-items:center}

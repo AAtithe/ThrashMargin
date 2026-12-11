@@ -37,6 +37,23 @@ lines are a marquee in The Long Orchard (left up for Sunday lunch) with toilets,
 bartenders for the Friday party at home. The Lakes ceremony is led by a friend, so the celebrant line is a
 thank-you gift; the legal marriage is the London registry.
 
+## Running a private site
+
+The Lakes days are on the couple's own estate, so there is no venue team and no single venue contract.
+Three features carry what a venue would otherwise provide.
+
+- Who runs each day. Every event has one named person (`events[k].lead`). The Overview flags any day
+  without one. On a private site a day with no owner is how things go wrong.
+- Food and drink per head. Each day has a guest cap (`cap`) and a target per head (`pp`), set on the
+  Budget tab before any caterer quotes. A day is costed on its cap once set, on the invited headcount
+  until then (`foodPerHead`). The per-head figure, against target, is the one to watch every week.
+  The Overview shows Saturday's, and flags a day invited beyond its cap.
+- The marquee tender (`tender`, Suppliers tab). One written specification (collection `spec`, id
+  `marquee`: guests, the items needed from SPEC_ITEMS, up and down days, notes), copied as a plain brief
+  to send every supplier. Any supplier whose role names a marquee joins the comparison; each quote is
+  ticked against the specification. A quote is complete with a figure and no gaps; the lowest complete
+  quote is marked, never the lowest figure with gaps. Done at three complete quotes.
+
 ## How sharing works
 
 - The account that starts a plan owns it. The owner adds others by username (`config.members`), up to
@@ -75,3 +92,4 @@ save and 25 MB per account (counted against the owner).
   landing card (hidden until an admin turns the planner on), harness, API tests, UI audit.
 - 2026-12-11: budget section. £20,000 cap before food and drink, food and drink tracked separately, lines tagged by event, The Long Orchard as the Saturday venue in the events and the plan.
 - 2026-12-11: the estate. No venue hire; the split and the plan now cover a marquee in The Long Orchard, bartenders for Friday at home, a field kitchen for the caterer, event insurance, and a friend as celebrant.
+- 2026-12-11: running a private site. A named owner for each day, a guest cap and food and drink target per head for each day, and the marquee tender: one specification, a copyable brief, quotes compared line by line.

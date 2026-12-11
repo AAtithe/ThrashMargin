@@ -3,8 +3,9 @@ import { Button, Field, SelectField } from '../lib/Kit';
 import { authHeaders } from '../lib/api';
 import { readJson } from '../lib/apiReply';
 import {
-  BUDGET_EVENTS, budgetTotals, DEFAULT_CAP, EVENTS, headcounts, people as countPeople, RSVP, SUPPLIER_STATUS, templateBudgetOps, templateTaskOps, WHO,
-  type BudgetLine, type Collection, type Guest, type Op, type Plan, type Supplier, type Task,
+  BUDGET_EVENTS, budgetTotals, DEFAULT_CAP, EVENTS, foodPerHead, headcounts, people as countPeople, QUOTES_WANTED, RSVP, SPEC_DEFAULT, SPEC_ITEMS,
+  SUPPLIER_STATUS, templateBudgetOps, templateTaskOps, tender, unownedDays, WHO,
+  type BudgetLine, type Collection, type EventDetail, type Guest, type Op, type Plan, type Spec, type Supplier, type Task,
 } from '../../shared/plan';
 import { fmtDate, gbp, newId } from '../util';
 import { ENDPOINT } from '../endpoint';
@@ -15,6 +16,9 @@ export interface Person { username: string; owner: boolean; you: boolean; hasAcc
 const put = (col: Collection, id: string, item: object): Op => ({ op: 'put', col, id, item: item as Record<string, unknown> });
 const del = (col: Collection, id: string): Op => ({ op: 'del', col, id });
 const sorted = <T,>(rec: Record<string, T>) => Object.entries(rec).map(([id, v]) => ({ id, ...v }));
+const NO_DETAIL: EventDetail = { place: '', time: '', date: '', lead: '', cap: 0, pp: 0 };
+const DAY_NAME: Record<string, string> = { reg: 'Registry', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+const listWords = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 /**
  * A text or number input that saves when you leave it or press Enter, not on every key, so a
@@ -69,13 +73,17 @@ export function Overview({ plan, edit, today }: { plan: Plan; edit: Edit; today:
   const all = Object.values(plan.tasks);
   const done = all.filter(t => t.done).length;
   const money = budgetTotals(plan);
+  const food = foodPerHead(plan);
+  const unowned = unownedDays(plan);
+  const tend = tender(plan);
   return (
     <>
       <h2>The four dates</h2>
       <div className="wp-days">
         {EVENTS.map(e => {
-          const d = plan.events[e.key] ?? { place: '', time: '', date: '' };
-          const set = (f: 'place' | 'time' | 'date', v: string) => edit([put('events', e.key, { ...d, [f]: v })]);
+          const d = plan.events[e.key] ?? NO_DETAIL;
+          const set = (f: 'place' | 'time' | 'date' | 'lead', v: string) => edit([put('events', e.key, { ...d, [f]: v })]);
+          const cap = d.cap;
           return (
             <div className="wp-day" key={e.key} data-testid={`event-${e.key}`}>
               <div className="wp-day-date">{fmtDate(d.date || e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div>
@@ -86,9 +94,13 @@ export function Overview({ plan, edit, today }: { plan: Plan; edit: Edit; today:
               <Cell id={`ev-${e.key}-time`} value={d.time} placeholder="For example 2pm" onCommit={v => set('time', v)} />
               <label className="wp-lab" htmlFor={`ev-${e.key}-date`}>Date</label>
               <Cell id={`ev-${e.key}-date`} type="date" value={d.date || e.date} onCommit={v => set('date', v === e.date ? '' : v)} />
+              <label className="wp-lab" htmlFor={`ev-${e.key}-lead`}>Runs the day</label>
+              <Cell id={`ev-${e.key}-lead`} value={d.lead} placeholder="One name" onCommit={v => set('lead', v.trim())} />
+              {!d.lead.trim() && <p className="wp-late wp-small" data-testid={`unowned-${e.key}`}>Nobody is running this day yet.</p>}
               <p className="wp-soft wp-small">
-                {heads[e.key].invited} invited, {heads[e.key].yes} coming{e.note ? `. ${e.note}` : ''}
+                {heads[e.key].invited} invited{cap ? ` of a cap of ${cap}` : ''}, {heads[e.key].yes} coming{e.note ? `. ${e.note}` : ''}
               </p>
+              {cap > 0 && heads[e.key].invited > cap && <p className="wp-late wp-small">Over the guest cap by {heads[e.key].invited - cap}.</p>}
             </div>
           );
         })}
@@ -116,7 +128,19 @@ export function Overview({ plan, edit, today }: { plan: Plan; edit: Edit; today:
           />
           <Meter value={money.capped.act} max={money.cap} label={`Quoted or committed so far: ${gbp(money.capped.act)}`} />
           <p>Food and drink, outside the budget: {money.fd.expected ? gbp(money.fd.expected) : 'not priced yet'}</p>
-          <p>Saturday: {heads.sat.invited} invited, {heads.sat.yes} confirmed</p>
+          <p data-testid="sat-per-head">
+            Saturday food and drink per head:{' '}
+            {food.sat.status === 'unset'
+              ? 'set a guest cap and a target per head on the Budget tab'
+              : <>{gbp(food.sat.perHead)} against a target of {gbp(food.sat.pp)}{food.sat.status === 'over' ? <span className="wp-late"> (over)</span> : null}</>}
+          </p>
+          <p data-testid="owners">
+            {unowned.length ? <><span className="wp-late">No one is running {listWords(unowned.map(k => DAY_NAME[k]))} yet.</span> Put one name against each day above.</> : 'Every day has someone running it.'}
+          </p>
+          <p data-testid="tender-status">
+            Marquee tender: {tend.complete} of {QUOTES_WANTED} complete quotes
+            {tend.quotes.length > tend.complete ? `, ${tend.quotes.length - tend.complete} more with gaps or no figure` : ''}.
+          </p>
           <h3 className="wp-gap">Three decisions that shape everything</h3>
           <p>
             The Saturday headcount sets the marquee in The Long Orchard and what food and drink costs, the
@@ -126,7 +150,7 @@ export function Overview({ plan, edit, today }: { plan: Plan; edit: Edit; today:
           </p>
           <p>
             The London registry is your legal marriage, so the Lakes ceremony is free of register office rules:
-            outdoors, by the water, led by a celebrant or a friend, written how you want.
+            outdoors, by the water, led by your friend, written how you want.
           </p>
         </section>
       </div>
@@ -472,6 +496,8 @@ export function BudgetView({ plan, edit }: { plan: Plan; edit: Edit }) {
         </div>
       </div>
 
+      <PerHead plan={plan} edit={edit} />
+
       <form className="wp-add wp-gap" onSubmit={add}>
         <Field label="Item" value={cat} onChange={e => setCat(e.target.value)} placeholder="For example Fireworks" wrapClassName="wp-grow" id="new-line" />
         <SelectField label="For" value={ev} onChange={e => setEv(e.target.value)} id="new-line-ev">
@@ -503,6 +529,186 @@ export function BudgetView({ plan, edit }: { plan: Plan; edit: Edit }) {
 
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Food and drink per head against target, per day. The guest cap and the target per head are the two
+ * numbers to set before any caterer quotes; the per-head figure is the one to watch every week.
+ */
+function PerHead({ plan, edit }: { plan: Plan; edit: Edit }) {
+  const food = foodPerHead(plan);
+  return (
+    <section className="wp-gap" data-testid="per-head">
+      <h3>Food and drink per head</h3>
+      <p className="wp-soft wp-small">
+        Set a guest cap and a target per head for each day before any caterer quotes. The day is costed on the
+        cap once it is set, on the invited headcount until then. Lines tagged to the whole wedding are left out.
+      </p>
+      <div className="wp-scroll">
+        <table className="wp-table wp-stack">
+          <thead><tr><th>Day</th><th>Guest cap</th><th>Target per head</th><th>Target</th><th>Priced so far</th><th>Per head now</th></tr></thead>
+          <tbody>
+            {EVENTS.map(e => {
+              const d = plan.events[e.key] ?? NO_DETAIL;
+              const f = food[e.key];
+              const set = (patch: Partial<EventDetail>) => edit([put('events', e.key, { ...d, ...patch })]);
+              return (
+                <tr key={e.key} data-testid={`per-head-${e.key}`}>
+                  <td data-l="Day">{DAY_NAME[e.key]}</td>
+                  <td data-l="Guest cap">
+                    <Cell type="number" min={0} step={5} className="wp-num" value={d.cap || ''} placeholder={f.invited ? String(f.invited) : ''} aria-label={`${DAY_NAME[e.key]}: guest cap`} onCommit={v => set({ cap: Number(v) || 0 })} />
+                    {f.overCap && <div className="wp-late wp-small">{f.invited} invited</div>}
+                  </td>
+                  <td data-l="Target per head">
+                    <Cell type="number" min={0} step={5} className="wp-num" value={d.pp || ''} aria-label={`${DAY_NAME[e.key]}: target per head`} onCommit={v => set({ pp: Number(v) || 0 })} />
+                  </td>
+                  <td data-l="Target">{f.target ? gbp(f.target) : '-'}</td>
+                  <td data-l="Priced so far">{f.expected ? gbp(f.expected) : '-'}</td>
+                  <td data-l="Per head now" className={f.status === 'over' ? 'wp-late' : ''}>
+                    {f.basis && f.expected ? `${gbp(f.perHead)}${f.status === 'over' ? `, over by ${gbp(f.perHead - f.pp)}` : ''}` : '-'}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** The marquee brief as plain text, ready to send to every supplier. */
+function briefText(spec: Spec, guests: number): string {
+  const items = SPEC_ITEMS.filter(x => spec.need[x.key]).map(x => `- ${x.label}`);
+  return [
+    'Marquee for a private wedding in The Long Orchard, Lake District, August bank holiday weekend 2027.',
+    `Main event Saturday 28 August 2027${spec.need.sun ? ', with a lunch under the same cover on Sunday 29 August' : ''}.`,
+    `Guests: ${guests || 'to be confirmed'}, seated for dinner, then an evening party.`,
+    `Timing: ${spec.days || 'to be agreed'}.`,
+    'Please quote for:',
+    ...items,
+    spec.notes ? `Notes: ${spec.notes}` : '',
+    'Please itemise the quote against each line above and state anything not included.',
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * The marquee tender: one written specification, every supplier quoting against it, compared line by
+ * line. A free site swaps one venue fee for separate purchases, and the marquee is the largest.
+ */
+function MarqueeTender({ plan, edit }: { plan: Plan; edit: Edit }) {
+  const t = tender(plan);
+  const spec = t.spec;
+  const heads = headcounts(plan);
+  const guests = spec.guests || plan.events.sat?.cap || heads.sat.invited;
+  const [copied, setCopied] = useState('');
+  const setSpec = (patch: Partial<Spec>) => edit([put('spec', 'marquee', { ...spec, ...patch })]);
+  const sup = (id: string) => plan.suppliers[id];
+  const addMarquee = () => edit([put('suppliers', newId('s'), { name: `Marquee supplier ${t.quotes.length + 1}`, role: 'Marquee', st: 'Researching', contact: '', quote: 0, dep: '', notes: '', cov: {} })]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(briefText(spec, guests));
+      setCopied('Copied. Paste it into an email to each supplier.');
+    } catch {
+      setCopied('Could not copy here. Select the brief below and copy it.');
+    }
+  };
+  return (
+    <section className="wp-tender" data-testid="tender">
+      <h2>Marquee tender</h2>
+      <p className="wp-soft">
+        Every supplier quotes against the same written brief, so the quotes compare like for like.{' '}
+        {t.done ? `Done: ${t.complete} complete quotes in. Choose on the full picture, not the lowest figure alone.` : `Not done until ${QUOTES_WANTED} complete quotes are in: ${t.complete} so far.`}
+      </p>
+      <div className="wp-two">
+        <div className="wp-budget-cap" data-testid="spec">
+          <h3>The specification</h3>
+          <label className="wp-lab" htmlFor="spec-guests">Guests</label>
+          <Cell id="spec-guests" type="number" min={0} step={5} value={spec.guests || ''} placeholder={guests ? String(guests) : 'Saturday guest cap'} onCommit={v => setSpec({ guests: Number(v) || 0 })} />
+          <div className="wp-spec-items">
+            {SPEC_ITEMS.map(x => (
+              <label key={x.key} className="wp-spec-item">
+                <input type="checkbox" className="wp-check" checked={!!spec.need[x.key]} onChange={e => setSpec({ need: { ...spec.need, [x.key]: e.target.checked } })} />
+                {x.label}
+              </label>
+            ))}
+          </div>
+          <label className="wp-lab" htmlFor="spec-days">Up and down</label>
+          <Cell id="spec-days" value={spec.days} placeholder={SPEC_DEFAULT.days} onCommit={v => setSpec({ days: v })} />
+          <label className="wp-lab" htmlFor="spec-notes">Anything else for the brief</label>
+          <Notes id="spec-notes" value={spec.notes} onCommit={v => setSpec({ notes: v })} />
+          <div className="wp-gap">
+            <Button onClick={copy} data-testid="copy-brief">Copy the brief</Button>
+            <p className="wp-soft wp-small" aria-live="polite">{copied}</p>
+          </div>
+          <details>
+            <summary className="wp-small">Show the brief</summary>
+            <pre className="wp-brief" data-testid="brief">{briefText(spec, guests)}</pre>
+          </details>
+        </div>
+        <div>
+          <h3>Quotes against the specification</h3>
+          {t.quotes.length === 0 ? (
+            <Empty action={<Button tone="primary" onClick={addMarquee} data-testid="add-marquee">Add a marquee supplier</Button>}>
+              No marquee suppliers yet. Add three, send each the same brief, then tick what each quote includes.
+            </Empty>
+          ) : (
+            <>
+              <div className="wp-scroll">
+                <table className="wp-table wp-compare" data-testid="compare">
+                  <thead>
+                    <tr>
+                      <th>Included</th>
+                      {t.quotes.map(q => <th key={q.id}>{q.name}{q.id === t.best ? <div className="wp-best">Lowest complete</div> : null}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SPEC_ITEMS.filter(x => spec.need[x.key]).map(x => (
+                      <tr key={x.key}>
+                        <td>{x.label}</td>
+                        {t.quotes.map(q => {
+                          const s = sup(q.id);
+                          return (
+                            <td key={q.id}>
+                              <label className="wp-tick">
+                                <input type="checkbox" className="wp-check" checked={!!s.cov[x.key]} aria-label={`${q.name} includes ${x.label}`} onChange={e => edit([put('suppliers', q.id, { ...s, cov: { ...s.cov, [x.key]: e.target.checked } })])} />
+                              </label>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th>Quote</th>
+                      {t.quotes.map(q => (
+                        <th key={q.id}>
+                          <Cell type="number" min={0} step={100} className="wp-num" value={q.quote || ''} aria-label={`${q.name}: quote`} onCommit={v => edit([put('suppliers', q.id, { ...sup(q.id), quote: Number(v) || 0 })])} />
+                        </th>
+                      ))}
+                    </tr>
+                    <tr>
+                      <th>Status</th>
+                      {t.quotes.map(q => (
+                        <td key={q.id} className={q.complete ? '' : 'wp-late'} data-testid="quote-status">
+                          {q.complete ? 'Complete' : !q.quote ? 'No figure yet' : `${q.gaps.length} ${q.gaps.length === 1 ? 'gap' : 'gaps'}`}
+                        </td>
+                      ))}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p className="wp-soft wp-small">
+                A quote with gaps is not cheaper until the missing items are priced. Ask the supplier to add them, then compare.
+              </p>
+              <Button onClick={addMarquee} data-testid="add-marquee">Add a marquee supplier</Button>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function SuppliersView({ plan, edit }: { plan: Plan; edit: Edit }) {
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
@@ -512,20 +718,21 @@ export function SuppliersView({ plan, edit }: { plan: Plan; edit: Edit }) {
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    edit([put('suppliers', newId('s'), { name: name.trim(), role: role.trim(), st: 'Researching', contact: '', quote: 0, dep: '', notes: '' })]);
+    edit([put('suppliers', newId('s'), { name: name.trim(), role: role.trim(), st: 'Researching', contact: '', quote: 0, dep: '', notes: '', cov: {} })]);
     setName('');
     setRole('');
   };
   return (
     <>
-      <h2>Suppliers</h2>
+      <MarqueeTender plan={plan} edit={edit} />
+      <h2 className="wp-gap">Suppliers</h2>
       <form className="wp-add" onSubmit={add}>
         <Field label="Supplier" value={name} onChange={e => setName(e.target.value)} placeholder="Business name" wrapClassName="wp-grow" id="new-supplier" />
-        <Field label="Role" value={role} onChange={e => setRole(e.target.value)} placeholder="Venue, photographer" id="new-supplier-role" />
+        <Field label="Role" value={role} onChange={e => setRole(e.target.value)} placeholder="Marquee, photographer" id="new-supplier-role" />
         <Button type="submit" tone="primary">Add supplier</Button>
       </form>
       {list.length === 0 ? (
-        <Empty>No suppliers yet. Log every venue and supplier you contact here, so quotes, contacts and deposit dates live in one place.</Empty>
+        <Empty>No suppliers yet. Log every supplier you contact here, so quotes, contacts and deposit dates live in one place.</Empty>
       ) : (
         <div className="wp-cards">
           {list.map(s => {

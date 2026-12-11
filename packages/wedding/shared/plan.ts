@@ -14,7 +14,7 @@
 
 export const PLAN_VERSION = 1;
 
-export const COLLECTIONS = ['tasks', 'guests', 'budget', 'suppliers', 'events', 'settings'] as const;
+export const COLLECTIONS = ['tasks', 'guests', 'budget', 'suppliers', 'events', 'settings', 'spec'] as const;
 export type Collection = (typeof COLLECTIONS)[number];
 
 export const WHO = ['Both', 'Tom', 'Angelina'] as const;
@@ -38,8 +38,46 @@ export interface Guest { name: string; side: string; n: number; ev: Record<strin
  * couple's £20,000 is "before food and drink"). `ev` is the event the money is for, or 'all'.
  */
 export interface BudgetLine { cat: string; sup: string; est: number; act: number; paid: number; fd: boolean; ev: string }
-export interface Supplier { name: string; role: string; st: string; contact: string; quote: number; dep: string; notes: string }
-export interface EventDetail { place: string; time: string; date: string }
+/** `cov`: which items of the marquee specification (SPEC_ITEMS) this supplier's quote includes. */
+export interface Supplier { name: string; role: string; st: string; contact: string; quote: number; dep: string; notes: string; cov: Record<string, boolean> }
+/**
+ * An event's details. `lead` is the one person who runs the day: on a private site there is no
+ * venue team, so every day needs a named owner. `cap` is the guest cap for the day and `pp` the food
+ * and drink target per head in pounds; together they set the food and drink budget for that day.
+ */
+export interface EventDetail { place: string; time: string; date: string; lead: string; cap: number; pp: number }
+/**
+ * The marquee specification (collection `spec`, id `marquee`): one written brief every supplier
+ * quotes against, so the quotes compare like for like. `need` is keyed by SPEC_ITEMS.
+ */
+export interface Spec { guests: number; need: Record<string, boolean>; days: string; notes: string }
+
+/** What a marquee quote can include. The tender compares every quote against the ticked ones. */
+export const SPEC_ITEMS: readonly { key: string; label: string; std: boolean }[] = [
+  { key: 'floor', label: 'Flooring throughout', std: true },
+  { key: 'sides', label: 'Wet weather sides', std: true },
+  { key: 'heat', label: 'Heating', std: true },
+  { key: 'light', label: 'Lighting', std: true },
+  { key: 'furn', label: 'Tables and chairs', std: true },
+  { key: 'dance', label: 'Dance floor', std: true },
+  { key: 'bar', label: 'Bar area', std: true },
+  { key: 'sun', label: 'Left up for Sunday lunch', std: true },
+  { key: 'crew', label: 'Set-up and clear-down', std: true },
+  { key: 'loos', label: 'Toilets', std: false },
+  { key: 'power', label: 'Generator or power', std: false },
+];
+const SPEC_KEYS = SPEC_ITEMS.map(x => x.key);
+/** The specification before the couple change it: the standard items ticked, nothing else set. */
+export const SPEC_DEFAULT: Spec = {
+  guests: 0,
+  need: Object.fromEntries(SPEC_ITEMS.map(x => [x.key, x.std])),
+  days: 'Up by Thursday 26 August, down on Monday 30 August',
+  notes: '',
+};
+/** A supplier whose role names a marquee takes part in the tender. */
+export const isMarquee = (s: Supplier): boolean => /marquee|tent|stretch|sailcloth/i.test(s.role) && s.st !== 'Not using';
+/** The tender is not done until this many complete quotes are in. */
+export const QUOTES_WANTED = 3;
 /** `target` is the budget cap before food and drink; 0 means DEFAULT_CAP. */
 export interface Settings { target: number; title: string }
 
@@ -55,6 +93,7 @@ export interface Plan {
   suppliers: Record<string, Supplier>;
   events: Record<string, EventDetail>;
   settings: Record<string, Settings>;
+  spec: Record<string, Spec>;
 }
 
 export type Op =
@@ -62,7 +101,7 @@ export type Op =
   | { op: 'del'; col: Collection; id: string };
 
 export function emptyPlan(): Plan {
-  return { v: PLAN_VERSION, tasks: {}, guests: {}, budget: {}, suppliers: {}, events: {}, settings: {} };
+  return { v: PLAN_VERSION, tasks: {}, guests: {}, budget: {}, suppliers: {}, events: {}, settings: {}, spec: {} };
 }
 
 // Limits, set far above a real wedding (a 400-guest list with every field filled is about 80 KB)
@@ -126,9 +165,14 @@ const num = (v: unknown): number => {
 };
 const pick = <T extends readonly string[]>(v: unknown, list: T): T[number] => (list.includes(v as string) ? (v as T[number]) : list[0]);
 const date = (v: unknown): string => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
+const whole = (v: unknown, max: number): number => Math.min(max, Math.round(num(v)));
+const flags = (v: unknown, keys: readonly string[]): Record<string, boolean> => {
+  const src = isPlain(v) ? v : {};
+  return Object.fromEntries(keys.map(k => [k, src[k] === true]));
+};
 
 /** An item reduced to the fields its list has, each of the right type. */
-export function cleanItem(col: Collection, raw: Record<string, unknown>): Task | Guest | BudgetLine | Supplier | EventDetail | Settings {
+export function cleanItem(col: Collection, raw: Record<string, unknown>): Task | Guest | BudgetLine | Supplier | EventDetail | Settings | Spec {
   switch (col) {
     case 'tasks':
       return { t: str(raw.t, 200), due: date(raw.due), who: pick(raw.who, WHO), done: raw.done === true, notes: str(raw.notes, 600) };
@@ -141,11 +185,13 @@ export function cleanItem(col: Collection, raw: Record<string, unknown>): Task |
     case 'budget':
       return { cat: str(raw.cat, 80), sup: str(raw.sup, 120), est: num(raw.est), act: num(raw.act), paid: num(raw.paid), fd: raw.fd === true, ev: pick(raw.ev, BUDGET_EVENTS) };
     case 'suppliers':
-      return { name: str(raw.name, 120), role: str(raw.role, 80), st: pick(raw.st, SUPPLIER_STATUS), contact: str(raw.contact, 300), quote: num(raw.quote), dep: date(raw.dep), notes: str(raw.notes, 1500) };
+      return { name: str(raw.name, 120), role: str(raw.role, 80), st: pick(raw.st, SUPPLIER_STATUS), contact: str(raw.contact, 300), quote: num(raw.quote), dep: date(raw.dep), notes: str(raw.notes, 1500), cov: flags(raw.cov, SPEC_KEYS) };
     case 'events':
-      return { place: str(raw.place, 160), time: str(raw.time, 60), date: date(raw.date) };
+      return { place: str(raw.place, 160), time: str(raw.time, 60), date: date(raw.date), lead: str(raw.lead, 80), cap: whole(raw.cap, 2000), pp: Math.min(num(raw.pp), 1000) };
     case 'settings':
       return { target: num(raw.target), title: str(raw.title, 80) };
+    case 'spec':
+      return { guests: whole(raw.guests, 2000), need: flags(raw.need, SPEC_KEYS), days: str(raw.days, 160), notes: str(raw.notes, 1500) };
   }
 }
 
@@ -173,10 +219,10 @@ export function inverseOf(plan: Plan, op: Op): Op {
 
 export const PLAN_TEMPLATE: readonly [due: string, title: string, notes: string][] = [
   ['2026-12-20', 'Agree the budget ceiling and who is contributing what', 'Set it before the first quote. Hold back 10 percent as contingency.'],
-  ['2026-12-20', 'Rough guest numbers for each of the four events', 'Saturday sets the marquee size and the catering. London ceremony rooms are small, often 30 to 60.'],
+  ['2026-12-20', 'Set a guest cap and a food and drink cost per head for each day', 'On the Budget tab. Set both before any caterer quotes: the per-head figure is the one to watch every week. Saturday sets the marquee size. London ceremony rooms are small, often 30 to 60.'],
   ['2027-01-08', 'Call London register offices about Friday 13 or Saturday 14 August', 'Ask ceremony room capacity, fees and when that date opens for booking.'],
-  ['2027-01-15', 'Get three marquee quotes for The Long Orchard', 'Cover for Saturday, left up for Sunday lunch. Ask for flooring, lighting, heating, wet weather sides, furniture, and the set-up and clear-down days. August bank holiday stock goes early.'],
-  ['2027-01-31', 'Site visit at The Long Orchard with the marquee suppliers', 'Ground level, vehicle access, power, water, toilets, parking and neighbours. There is no venue team on a private site, so decide who runs each day.'],
+  ['2027-01-15', 'Write the marquee specification, then get three quotes against it', 'On the Suppliers tab. Send every supplier the same brief: guests, flooring, sides, heating, lighting, furniture, Sunday, set-up and clear-down days. August bank holiday stock goes early.'],
+  ['2027-01-31', 'Site visit with the marquee suppliers, and name who runs each day', 'Ground level, vehicle access, power, water, toilets, parking and neighbours. There is no venue team on a private site: put one name against each day on the Overview.'],
   ['2027-02-15', 'Book the marquee and pay the deposit', 'Read the cancellation, weather and damage terms. Check the estate insurance covers a private event of this size, or buy event cover.'],
   ['2027-02-15', 'Book the London registry date', 'Book as soon as the date is open.'],
   ['2027-02-28', 'Ask your friend to lead the Lakes ceremony', 'The legal marriage is in London, so this ceremony needs no registrar. Agree the running order and the words with them early.'],
@@ -296,6 +342,55 @@ export function budgetTotals(plan: Plan) {
     byEvent,
   };
 }
+
+/**
+ * Food and drink against its targets, per day. `basis` is the people the day is costed for: the
+ * guest cap once set, the invited headcount until then. `target` is cap times target per head;
+ * `perHead` the day's food and drink (quote or estimate) over the basis. Lines tagged to the whole
+ * wedding are not in any day. `status`: 'unset' (no target per head or nobody to cost), 'over' or 'ok'.
+ */
+export function foodPerHead(plan: Plan) {
+  const heads = headcounts(plan);
+  const fd = Object.values(plan.budget).filter(x => x.fd);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const out: Record<string, { cap: number; pp: number; invited: number; yes: number; basis: number; target: number; expected: number; perHead: number; overCap: boolean; status: 'unset' | 'over' | 'ok' }> = {};
+  for (const k of EVENT_KEYS) {
+    const d = plan.events[k];
+    const cap = d?.cap ?? 0;
+    const pp = d?.pp ?? 0;
+    const basis = cap || heads[k].invited;
+    const expected = r2(fd.filter(x => x.ev === k).reduce((s, x) => s + (x.act || x.est), 0));
+    const perHead = basis ? r2(expected / basis) : 0;
+    out[k] = {
+      cap, pp, invited: heads[k].invited, yes: heads[k].yes, basis, target: r2(cap * pp), expected, perHead,
+      overCap: cap > 0 && heads[k].invited > cap,
+      status: !pp || !basis ? 'unset' : perHead > pp ? 'over' : 'ok',
+    };
+  }
+  return out;
+}
+
+/**
+ * The marquee tender: every marquee supplier's quote against the one specification. `gaps` are the
+ * items the specification needs that the quote leaves out; a quote is complete with a figure and no
+ * gaps. `best` is the lowest complete quote. Done once QUOTES_WANTED complete quotes are in.
+ */
+export function tender(plan: Plan) {
+  const spec = plan.spec.marquee ?? SPEC_DEFAULT;
+  const needed = SPEC_ITEMS.filter(x => spec.need[x.key]).map(x => x.key);
+  const quotes = Object.entries(plan.suppliers)
+    .filter(([, s]) => isMarquee(s))
+    .map(([id, s]) => {
+      const gaps = needed.filter(k => !s.cov[k]);
+      return { id, name: s.name, quote: s.quote, st: s.st, gaps, complete: s.quote > 0 && gaps.length === 0 };
+    })
+    .sort((a, b) => (a.quote || Infinity) - (b.quote || Infinity) || a.name.localeCompare(b.name));
+  const complete = quotes.filter(q => q.complete);
+  return { spec, needed, quotes, complete: complete.length, best: complete[0]?.id ?? '', done: complete.length >= QUOTES_WANTED };
+}
+
+/** The days nobody has been named to run. */
+export const unownedDays = (plan: Plan): string[] => EVENT_KEYS.filter(k => !plan.events[k]?.lead.trim());
 
 /** Whole days from `today` to `day`, both YYYY-MM-DD, calendar days, no time zone involved. */
 export function daysBetween(today: string, day: string): number {

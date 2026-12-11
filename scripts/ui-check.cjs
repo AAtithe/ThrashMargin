@@ -317,7 +317,7 @@ async function checkGame(browser, g) {
       v: 1,
       tasks: {
         a: { t: 'Agree the budget ceiling', due: '2026-12-20', who: 'Both', done: true, notes: 'Hold back 10 percent.' },
-        b: { t: 'Shortlist Lake District venues', due: '2027-01-15', who: 'Tom', done: false, notes: '' },
+        b: { t: 'Write the marquee specification, then get three quotes against it', due: '2027-01-15', who: 'Tom', done: false, notes: '' },
         c: { t: 'Block-book guest accommodation', due: '2027-02-28', who: 'Angelina', done: false, notes: 'Agree a release date.' },
       },
       guests: {
@@ -325,12 +325,17 @@ async function checkGame(browser, g) {
         g2: { name: 'The Okafors', side: 'Angelina', n: 4, ev: { reg: false, fri: false, sat: true, sun: true }, rsvp: 'Awaiting', diet: '' },
       },
       budget: {
-        'line-00': { cat: 'The Long Orchard: venue hire', sup: 'The Long Orchard', est: 5500, act: 5800, paid: 1500, fd: false, ev: 'sat' },
+        'line-00': { cat: 'The Long Orchard: marquee and flooring', sup: 'Fellside Marquees', est: 6500, act: 6800, paid: 1500, fd: false, ev: 'sat' },
         'line-01': { cat: 'Flowers and styling', sup: '', est: 1500, act: 0, paid: 0, fd: false, ev: 'sat' },
         'line-02': { cat: 'Saturday wedding breakfast', sup: '', est: 9000, act: 0, paid: 0, fd: true, ev: 'sat' },
       },
-      suppliers: { s1: { name: 'Lakeside Hall', role: 'Venue', st: 'Booked', contact: 'Events team', quote: 17500, dep: '2027-02-15', notes: 'Exclusive use Friday to Monday.' } },
-      events: { sat: { place: 'Lakeside Hall', time: '2pm', date: '' } },
+      suppliers: {
+        s1: { name: 'Fellside Marquees', role: 'Marquee', st: 'Quote in', contact: 'Events team', quote: 6800, dep: '2027-02-15', notes: 'Can leave it up for Sunday.', cov: { floor: true, sides: true, heat: true, light: true, furn: true, dance: true, bar: true, sun: true, crew: true } },
+        s2: { name: 'Lakeland Canvas', role: 'Marquee', st: 'Enquired', contact: '', quote: 5900, dep: '', notes: '', cov: { floor: true, sides: true } },
+        s3: { name: 'Orchard Lens', role: 'Photographer', st: 'Researching', contact: '', quote: 0, dep: '', notes: '' },
+      },
+      events: { sat: { place: 'The Long Orchard', time: '2pm', date: '', lead: 'Sam Stanley', cap: 120, pp: 95 }, fri: { place: 'At home', time: '7pm', date: '', lead: '', cap: 0, pp: 40 } },
+      spec: { marquee: { guests: 120, need: { floor: true, sides: true, heat: true, light: true, furn: true, dance: true, bar: true, sun: true, crew: true }, days: 'Up by Thursday 26 August', notes: 'Orchard slopes gently to the east.' } },
       settings: { main: { target: 45000, title: 'Tom and Angelina' } },
     };
     const reply = { plan: { id: 'ui-check-plan', role: 'owner', people: [{ username: 'local-dev', owner: true, you: true, hasAccess: true }, { username: 'partner', owner: false, you: false, hasAccess: false }] }, state: plan, version: 3 };

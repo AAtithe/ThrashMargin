@@ -8,7 +8,7 @@
  *    and a refused change. Both must end showing the same plan, with every edit from both kept.
  */
 import {
-  applyOps, budgetTotals, cleanItem, DEFAULT_CAP, COLLECTIONS, daysBetween, emptyPlan, EVENTS, headcounts, inverseOf, MAX_ITEMS, MAX_OPS,
+  applyOps, budgetTotals, cleanItem, DEFAULT_CAP, foodPerHead, QUOTES_WANTED, SPEC_DEFAULT, tender, unownedDays, COLLECTIONS, daysBetween, emptyPlan, EVENTS, headcounts, inverseOf, MAX_ITEMS, MAX_OPS,
   normalisePlan, parseOps, PLAN_TEMPLATE, templateBudgetOps, templateTaskOps, type Op, type Plan,
 } from '../shared/plan';
 
@@ -164,6 +164,56 @@ const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.strin
   ok(m.fd.est === 5000 && m.fd.expected === 6000 && m.all.expected === 8900.2 && m.all.paid === 600, 'food and drink and the all-in total');
   ok(m.byEvent.sat === 900 && m.byEvent.fri === 2000.2 && m.byEvent.all === 0, 'by event counts capped spend only');
   ok(budgetTotals(emptyPlan()).cap === 20_000, 'no target set means the £20,000 cap');
+}
+
+{
+  // Day owners, food and drink per head, and the marquee tender.
+  ok(same(cleanItem('events', { place: 'Home', lead: '  Sam ', cap: '120.6', pp: 99999 }), { place: 'Home', time: '', date: '', lead: '  Sam ', cap: 121, pp: 1000 }), 'event cap is whole people, target per head capped');
+  ok(same((cleanItem('suppliers', { cov: { floor: true, heat: 'yes', zzz: true } }) as { cov: object }).cov, { floor: true, sides: false, heat: false, light: false, furn: false, dance: false, bar: false, sun: false, crew: false, loos: false, power: false }), 'a quote covers only known spec items, only when ticked');
+  ok(same(cleanItem('spec', { guests: -4, need: { floor: true }, days: 'x' }), { guests: 0, need: { floor: true, sides: false, heat: false, light: false, furn: false, dance: false, bar: false, sun: false, crew: false, loos: false, power: false }, days: 'x', notes: '' }), 'spec cleaned');
+  ok(same(normalisePlan({ events: { sat: { place: 'Old save' } }, suppliers: { s: { name: 'Old' } } }).events.sat, { place: 'Old save', time: '', date: '', lead: '', cap: 0, pp: 0 }), 'an event saved before day owners reads with empty owner, cap and target');
+
+  const e = emptyPlan();
+  ok(same(unownedDays(e), ['reg', 'fri', 'sat', 'sun']), 'every day starts with nobody running it');
+  const owned = applyOps(e, [{ op: 'put', col: 'events', id: 'sat', item: { lead: 'Sam' } }, { op: 'put', col: 'events', id: 'fri', item: { lead: '   ' } }])!;
+  ok(same(unownedDays(owned), ['reg', 'fri', 'sun']), 'a blank name does not count as an owner');
+
+  const fp = normalisePlan({
+    guests: { a: { n: 10, ev: { sat: true }, rsvp: 'Yes' }, b: { n: 5, ev: { sat: true, fri: true } } },
+    events: { sat: { cap: 12, pp: 100 }, fri: { pp: 40 } },
+    budget: {
+      x: { est: 1000, act: 1500, fd: true, ev: 'sat' },
+      y: { est: 100, fd: true, ev: 'fri' },
+      z: { est: 999, fd: true, ev: 'all' },
+      w: { est: 5000, ev: 'sat' },
+    },
+  });
+  const f = foodPerHead(fp);
+  ok(f.sat.basis === 12 && f.sat.target === 1200 && f.sat.expected === 1500 && f.sat.perHead === 125 && f.sat.status === 'over', 'Saturday: costed on the cap, quote beats estimate, over target');
+  ok(f.sat.overCap && f.sat.invited === 15, 'fifteen invited against a cap of twelve is flagged');
+  ok(f.fri.basis === 5 && f.fri.perHead === 20 && f.fri.status === 'ok' && f.fri.target === 0 && !f.fri.overCap, 'Friday: no cap, so costed on the invited headcount');
+  ok(f.sun.status === 'unset' && f.reg.status === 'unset' && f.sun.expected === 0, 'no target per head reads as unset; whole-wedding lines are in no day');
+
+  ok(tender(e).quotes.length === 0 && same(tender(e).spec, SPEC_DEFAULT) && tender(e).needed.length === 9, 'no spec saved: the standard nine items are needed');
+  const all = Object.fromEntries(SPEC_DEFAULT.need ? Object.keys(SPEC_DEFAULT.need).map(k => [k, true]) : []);
+  const tp = normalisePlan({
+    suppliers: {
+      a: { name: 'A', role: 'Marquee', quote: 9000, cov: all },
+      b: { name: 'B', role: 'marquee hire', quote: 6000, cov: { floor: true } },
+      c: { name: 'C', role: 'Stretch tent', quote: 8000, cov: all },
+      d: { name: 'D', role: 'Marquee', quote: 0, cov: all },
+      e: { name: 'E', role: 'Marquee', quote: 100, cov: all, st: 'Not using' },
+      f: { name: 'F', role: 'Photographer', quote: 2000 },
+    },
+  });
+  const t = tender(tp);
+  ok(same(t.quotes.map(q => q.id), ['b', 'c', 'a', 'd']), 'marquee suppliers only, cheapest first, a dropped supplier left out');
+  ok(t.best === 'c' && t.complete === 2 && !t.done, 'the cheapest quote with gaps is not the best; two complete is not done');
+  ok(t.quotes[0].gaps.length === 8 && !t.quotes[3].complete, 'gaps counted; no figure is not complete');
+  const t3 = tender(applyOps(tp, [{ op: 'put', col: 'suppliers', id: 'd', item: { ...tp.suppliers.d, quote: 7000 } }])!);
+  ok(t3.done && t3.complete === QUOTES_WANTED && t3.best === 'd', 'three complete quotes finish the tender');
+  const narrow = applyOps(tp, [{ op: 'put', col: 'spec', id: 'marquee', item: { ...SPEC_DEFAULT, need: { floor: true } } }])!;
+  ok(tender(narrow).best === 'b' && tender(narrow).complete === 3, 'a narrower spec changes which quotes are complete');
 }
 
 // ---------------------------------------------------------------------------------------------
