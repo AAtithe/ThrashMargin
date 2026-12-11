@@ -8,7 +8,7 @@
  *    and a refused change. Both must end showing the same plan, with every edit from both kept.
  */
 import {
-  applyOps, budgetTotals, cleanItem, COLLECTIONS, daysBetween, emptyPlan, EVENTS, headcounts, inverseOf, MAX_ITEMS, MAX_OPS,
+  applyOps, budgetTotals, cleanItem, DEFAULT_CAP, COLLECTIONS, daysBetween, emptyPlan, EVENTS, headcounts, inverseOf, MAX_ITEMS, MAX_OPS,
   normalisePlan, parseOps, PLAN_TEMPLATE, templateBudgetOps, templateTaskOps, type Op, type Plan,
 } from '../shared/plan';
 
@@ -67,7 +67,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.strin
   ok(same(g, { name: 'Ann', side: 'Angelina', n: 20, ev: { reg: false, fri: false, sat: true, sun: false }, rsvp: 'Awaiting', diet: 'Vegan' }), 'guest fields coerced and capped');
   ok((cleanItem('guests', { n: 0 }) as { n: number }).n === 1, 'a guest is at least one person');
   const b = cleanItem('budget', { cat: 'Venue', est: '12000.456', act: -5, paid: 'x' });
-  ok(same(b, { cat: 'Venue', sup: '', est: 12000.46, act: 0, paid: 0 }), 'money is rounded to pence and never negative');
+  ok(same(b, { cat: 'Venue', sup: '', est: 12000.46, act: 0, paid: 0, fd: false, ev: 'all' }), 'money is rounded to pence and never negative');
+  ok(same(cleanItem('budget', { cat: 'Bar', fd: true, ev: 'sat' }), { cat: 'Bar', sup: '', est: 0, act: 0, paid: 0, fd: true, ev: 'sat' }), 'a food and drink line keeps its flag and its day');
+  ok(same(cleanItem('budget', { fd: 'yes', ev: 'mon' }), { cat: '', sup: '', est: 0, act: 0, paid: 0, fd: false, ev: 'all' }), 'a junk flag or day is refused');
   ok((cleanItem('budget', { est: Infinity }) as { est: number }).est === 0, 'infinite money is refused');
   ok((cleanItem('suppliers', { st: 'Booked' }) as { st: string }).st === 'Booked', 'a supplier status is kept');
   ok((cleanItem('suppliers', { st: 'Sacked' }) as { st: string }).st === 'Researching', 'an unknown supplier status falls back');
@@ -120,7 +122,14 @@ const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.strin
   const dues = PLAN_TEMPLATE.map(x => x[0]);
   ok(dues.every((d, i) => i === 0 || dues[i - 1] <= d), 'the template is in date order');
   ok(dues.includes('2027-07-15') && daysBetween('2027-07-15', '2027-08-13') - 1 === 28, 'the last notice day leaves 28 clear days before 13 August');
-  ok(applyOps(emptyPlan(), templateBudgetOps())!.budget['cat-00'].cat === 'Venue hire', 'the budget categories load');
+  const tb = applyOps(emptyPlan(), templateBudgetOps())!;
+  const tl = Object.values(tb.budget);
+  ok(tb.budget['line-00'].cat.includes('Long Orchard') && tb.budget['line-00'].ev === 'sat', 'the split opens with The Long Orchard on the Saturday');
+  ok(tl.filter(l => !l.fd).reduce((a, l) => a + l.est, 0) === DEFAULT_CAP && DEFAULT_CAP === 20_000, 'the split allocates exactly £20,000 before food and drink');
+  ok(tl.some(l => l.fd) && tl.filter(l => l.fd).every(l => l.est === 0), 'food and drink lines load unpriced, outside the cap');
+  ok(EVENTS.find(e => e.key === 'sat')!.place === 'The Long Orchard', 'the big day is at The Long Orchard');
+  const tt = budgetTotals(tb);
+  ok(tt.cap === 20_000 && tt.left === 0 && tt.capped.expected === 20_000 && tt.fd.expected === 0, 'the loaded split leaves nothing unallocated');
 }
 
 {
@@ -137,13 +146,21 @@ const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.strin
       b: { name: 'B', n: 3, ev: { sat: true, reg: true }, rsvp: 'No' },
       c: { name: 'C', n: 1, ev: { reg: true, fri: true }, rsvp: 'Yes' },
     },
-    budget: { x: { est: 1000.1, act: 900, paid: 100 }, y: { est: 2000.2, act: 0, paid: 0 } },
+    budget: {
+      x: { est: 1000.1, act: 900, paid: 100, ev: 'sat' },
+      y: { est: 2000.2, act: 0, paid: 0, ev: 'fri' },
+      z: { est: 5000, act: 6000, paid: 500, fd: true, ev: 'sat' },
+    },
     settings: { main: { target: 2500 } },
   });
   const h = headcounts(p);
   ok(h.sat.invited === 5 && h.sat.yes === 2 && h.reg.invited === 4 && h.reg.yes === 1 && h.fri.invited === 1 && h.sun.yes === 2, 'headcounts count people, not rows');
   const m = budgetTotals(p);
-  ok(m.est === 3000.3 && m.act === 900 && m.paid === 100 && m.target === 2500, 'budget totals');
+  ok(m.cap === 2500 && m.capped.est === 3000.3 && m.capped.act === 900 && m.capped.paid === 100, 'capped totals leave food and drink out');
+  ok(m.capped.expected === 2900.2 && m.left === -400.2, 'expected uses the quote where there is one, the estimate otherwise; over shows as negative');
+  ok(m.fd.est === 5000 && m.fd.expected === 6000 && m.all.expected === 8900.2 && m.all.paid === 600, 'food and drink and the all-in total');
+  ok(m.byEvent.sat === 900 && m.byEvent.fri === 2000.2 && m.byEvent.all === 0, 'by event counts capped spend only');
+  ok(budgetTotals(emptyPlan()).cap === 20_000, 'no target set means the £20,000 cap');
 }
 
 // ---------------------------------------------------------------------------------------------

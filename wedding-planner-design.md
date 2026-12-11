@@ -18,11 +18,21 @@ dates live in `shared/plan.ts` (`EVENTS`); each date can be changed on the Overv
 | Overview | Countdowns, the four events (place, time, date, headcount), the next six open tasks, progress and budget meters |
 | Plan | The checklist: add, tick, rename, re-date, assign to Tom, Angelina or Both, notes; filters by open, overdue, person, done. "Load the recommended plan" adds 35 dated tasks worked back from the events |
 | Guests | One row per household with a number of people, the events each is invited to, reply and dietary needs; counts per event in people, not rows; CSV download |
-| Budget | A target, and lines with estimate, quote or actual and paid; standard categories on request |
+| Budget | A cap before food and drink (£20,000 unless changed), lines with estimate, quote or actual and paid, each tagged to an event; food and drink lines listed separately outside the cap; spend by event |
 | Suppliers | Status from researching to paid, contact, quote, deposit date, notes |
 | Sharing | Who shares the plan, adding the other person by portal username, leaving, the plan's name |
 
 Undo (button or Ctrl or Cmd+Z) reverses the last edits, fifty deep.
+
+## The budget
+
+The cap covers everything except food and drink: £20,000 unless the plan sets another figure. Food and
+drink scales with the final guest numbers and the caterer, so it is tracked beside the cap, not in it,
+and the screen shows it with an all-in total. Each line is tagged to the whole wedding or to one event
+(registry, Friday, Saturday, Sunday). A line's expected cost is its quote or actual once it has one and
+its estimate until then; "left" is the cap less the expected cost of every capped line. The starting
+split puts exactly £20,000 across fifteen lines, The Long Orchard's hire for the Saturday first, with
+£2,000 held as contingency, and loads six unpriced food and drink lines.
 
 ## How sharing works
 
@@ -60,3 +70,4 @@ save and 25 MB per account (counted against the owner).
 
 - 2026-12-11: first version. Package, shared plan model, API with sharing, sync with undo, six sections,
   landing card (hidden until an admin turns the planner on), harness, API tests, UI audit.
+- 2026-12-11: budget section. £20,000 cap before food and drink, food and drink tracked separately, lines tagged by event, The Long Orchard as the Saturday venue in the events and the plan.

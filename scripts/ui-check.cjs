@@ -324,7 +324,11 @@ async function checkGame(browser, g) {
         g1: { name: 'Granny Stanley', side: 'Tom', n: 2, ev: { reg: true, fri: true, sat: true, sun: true }, rsvp: 'Yes', diet: 'No shellfish' },
         g2: { name: 'The Okafors', side: 'Angelina', n: 4, ev: { reg: false, fri: false, sat: true, sun: true }, rsvp: 'Awaiting', diet: '' },
       },
-      budget: { 'cat-00': { cat: 'Venue hire', sup: 'Lakeside Hall', est: 18000, act: 17500, paid: 5000 }, 'cat-01': { cat: 'Flowers', sup: '', est: 2500, act: 0, paid: 0 } },
+      budget: {
+        'line-00': { cat: 'The Long Orchard: venue hire', sup: 'The Long Orchard', est: 5500, act: 5800, paid: 1500, fd: false, ev: 'sat' },
+        'line-01': { cat: 'Flowers and styling', sup: '', est: 1500, act: 0, paid: 0, fd: false, ev: 'sat' },
+        'line-02': { cat: 'Saturday wedding breakfast', sup: '', est: 9000, act: 0, paid: 0, fd: true, ev: 'sat' },
+      },
       suppliers: { s1: { name: 'Lakeside Hall', role: 'Venue', st: 'Booked', contact: 'Events team', quote: 17500, dep: '2027-02-15', notes: 'Exclusive use Friday to Monday.' } },
       events: { sat: { place: 'Lakeside Hall', time: '2pm', date: '' } },
       settings: { main: { target: 45000, title: 'Tom and Angelina' } },

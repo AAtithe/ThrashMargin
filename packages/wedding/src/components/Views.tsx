@@ -3,7 +3,7 @@ import { Button, Field, SelectField } from '../lib/Kit';
 import { authHeaders } from '../lib/api';
 import { readJson } from '../lib/apiReply';
 import {
-  budgetTotals, EVENTS, headcounts, people as countPeople, RSVP, SUPPLIER_STATUS, templateBudgetOps, templateTaskOps, WHO,
+  BUDGET_EVENTS, budgetTotals, DEFAULT_CAP, EVENTS, headcounts, people as countPeople, RSVP, SUPPLIER_STATUS, templateBudgetOps, templateTaskOps, WHO,
   type BudgetLine, type Collection, type Guest, type Op, type Plan, type Supplier, type Task,
 } from '../../shared/plan';
 import { fmtDate, gbp, newId } from '../util';
@@ -110,17 +110,19 @@ export function Overview({ plan, edit, today }: { plan: Plan; edit: Edit; today:
           <h2>Where things stand</h2>
           <Meter value={done} max={all.length || 1} label={`Plan: ${done} of ${all.length} tasks done`} />
           <Meter
-            value={money.est}
-            max={money.target}
-            label={money.target ? `Budget: ${gbp(money.est)} estimated against ${gbp(money.target)}${money.est > money.target ? `, over by ${gbp(money.est - money.target)}` : ''}` : 'Budget: set a target on the Budget tab'}
+            value={money.capped.expected}
+            max={money.cap}
+            label={`Budget before food and drink: ${gbp(money.capped.expected)} of ${gbp(money.cap)}${money.left < 0 ? `, over by ${gbp(-money.left)}` : ''}`}
           />
-          <Meter value={money.act} max={money.target} label={`Quoted or committed: ${gbp(money.act)}`} />
+          <Meter value={money.capped.act} max={money.cap} label={`Quoted or committed so far: ${gbp(money.capped.act)}`} />
+          <p>Food and drink, outside the budget: {money.fd.expected ? gbp(money.fd.expected) : 'not priced yet'}</p>
           <p>Saturday: {heads.sat.invited} invited, {heads.sat.yes} confirmed</p>
           <h3 className="wp-gap">Three decisions that shape everything</h3>
           <p>
-            The Saturday headcount sets the venue, the venue sets the budget, and the bank holiday sets the deadline.
-            August bank holiday weekend in the Lakes is peak season: venues with rooms for a three day takeover and
-            guest beds nearby go 12 to 18 months ahead, so the venue and a room block come first.
+            The Saturday headcount sets what The Long Orchard needs and what food and drink costs, the
+            £20,000 sets everything else, and the bank holiday sets the deadline. August bank holiday weekend in
+            the Lakes is peak season: guest beds near the venue go 12 to 18 months ahead, so confirming The Long
+            Orchard and a room block come first.
           </p>
           <p>
             The London registry is your legal marriage, so the Lakes ceremony is free of register office rules:
@@ -365,70 +367,134 @@ export function GuestsView({ plan, edit }: { plan: Plan; edit: Edit }) {
 
 // ---------------------------------------------------------------------------------------------
 
+const EVENT_LABEL: Record<string, string> = { all: 'Whole wedding', reg: 'Registry', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+
 export function BudgetView({ plan, edit }: { plan: Plan; edit: Edit }) {
   const [cat, setCat] = useState('');
   const [est, setEst] = useState('');
+  const [ev, setEv] = useState('sat');
+  const [fd, setFd] = useState(false);
   const settings = plan.settings.main ?? { target: 0, title: '' };
   const tot = budgetTotals(plan);
   const lines = sorted(plan.budget).sort((a, b) => a.id.localeCompare(b.id));
-  const left = tot.target - Math.max(tot.est, tot.act);
+  const capped = lines.filter(b => !b.fd);
+  const food = lines.filter(b => b.fd);
+  const over = tot.left < 0;
+  const pct = (n: number) => `${Math.min(100, tot.cap ? (n / tot.cap) * 100 : 0)}%`;
 
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (!cat.trim()) return;
-    edit([put('budget', newId('z'), { cat: cat.trim(), sup: '', est: Number(est) || 0, act: 0, paid: 0 })]);
+    edit([put('budget', newId('z'), { cat: cat.trim(), sup: '', est: Number(est) || 0, act: 0, paid: 0, fd, ev })]);
     setCat('');
     setEst('');
   };
 
-  return (
-    <>
-      <h2>Budget</h2>
-      <div className="wp-two">
-        <div>
-          <label className="wp-lab" htmlFor="budget-target">Total budget target (GBP)</label>
-          <Cell id="budget-target" type="number" min={0} step={100} value={settings.target || ''} onCommit={v => edit([put('settings', 'main', { ...settings, target: Number(v) || 0 })])} />
-        </div>
-        <div className="wp-counts wp-counts-tight">
-          <div><b>{gbp(tot.est)}</b>estimated</div>
-          <div><b>{gbp(tot.act)}</b>quoted or committed</div>
-          <div><b>{gbp(tot.paid)}</b>paid</div>
-          <div><b className={tot.target && left < 0 ? 'wp-late' : ''}>{tot.target ? gbp(left) : 'No target'}</b>{tot.target ? 'left against target' : 'set one to track against'}</div>
-        </div>
-      </div>
-      <form className="wp-add wp-gap" onSubmit={add}>
-        <Field label="Category" value={cat} onChange={e => setCat(e.target.value)} placeholder="For example Flowers" wrapClassName="wp-grow" id="new-line" />
-        <Field label="Estimate" type="number" min={0} value={est} onChange={e => setEst(e.target.value)} id="new-line-est" />
-        <Button type="submit" tone="primary">Add line</Button>
-      </form>
-      {lines.length === 0 ? (
-        <Empty action={<Button tone="primary" onClick={() => edit(templateBudgetOps())} data-testid="load-budget">Load the categories</Button>}>
-          No budget lines yet. Load the standard categories for a three day wedding, then fill in estimates.
-        </Empty>
+  const table = (rows: typeof lines, title: string, note: string, sum: { est: number; act: number; paid: number }) => (
+    <section className="wp-gap" data-testid={rows === food ? 'budget-fd' : 'budget-capped'}>
+      <h3>{title}</h3>
+      <p className="wp-soft wp-small">{note}</p>
+      {rows.length === 0 ? (
+        <p className="wp-soft">No lines yet.</p>
       ) : (
         <div className="wp-scroll">
           <table className="wp-table wp-stack">
-            <thead><tr><th>Category</th><th>Supplier</th><th>Estimate</th><th>Quote or actual</th><th>Paid</th><th><span className="wp-sr">Remove</span></th></tr></thead>
+            <thead><tr><th>Item</th><th>For</th><th>Supplier</th><th>Estimate</th><th>Quote or actual</th><th>Paid</th><th><span className="wp-sr">Move or remove</span></th></tr></thead>
             <tbody>
-              {lines.map(b => {
+              {rows.map(b => {
                 const set = (patch: Partial<BudgetLine>) => edit([put('budget', b.id, { ...b, ...patch })]);
                 return (
                   <tr key={b.id} data-testid="budget-line">
-                    <td data-l="Category"><Cell value={b.cat} aria-label="Category" onCommit={v => set({ cat: v })} /></td>
-                    <td data-l="Supplier"><Cell value={b.sup} aria-label="Supplier" onCommit={v => set({ sup: v })} /></td>
+                    <td data-l="Item"><Cell value={b.cat} aria-label="Item" onCommit={v => set({ cat: v })} /></td>
+                    <td data-l="For">
+                      <select className="wp-cell" value={b.ev} aria-label={`${b.cat}: for`} onChange={e => set({ ev: e.target.value })}>
+                        {BUDGET_EVENTS.map(k => <option key={k} value={k}>{EVENT_LABEL[k]}</option>)}
+                      </select>
+                    </td>
+                    <td data-l="Supplier"><Cell value={b.sup} aria-label={`${b.cat}: supplier`} onCommit={v => set({ sup: v })} /></td>
                     {(['est', 'act', 'paid'] as const).map(f => (
                       <td key={f} data-l={f === 'est' ? 'Estimate' : f === 'act' ? 'Quote or actual' : 'Paid'}>
-                        <Cell type="number" min={0} step={10} className="wp-num" value={b[f] || ''} aria-label={`${b.cat} ${f === 'est' ? 'estimate' : f === 'act' ? 'quote or actual' : 'paid'}`} onCommit={v => set({ [f]: Number(v) || 0 })} />
+                        <Cell type="number" min={0} step={10} className="wp-num" value={b[f] || ''} aria-label={`${b.cat}: ${f === 'est' ? 'estimate' : f === 'act' ? 'quote or actual' : 'paid'}`} onCommit={v => set({ [f]: Number(v) || 0 })} />
                       </td>
                     ))}
-                    <td data-l=""><button className="wp-x" aria-label={`Remove ${b.cat}`} onClick={() => edit([del('budget', b.id)])}>&times;</button></td>
+                    <td data-l="" className="wp-row-ctl">
+                      <button className="wp-link wp-small" onClick={() => set({ fd: !b.fd })}>{b.fd ? 'Move into budget' : 'Food and drink'}</button>
+                      <button className="wp-x" aria-label={`Remove ${b.cat}`} onClick={() => edit([del('budget', b.id)])}>&times;</button>
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
-            <tfoot><tr><th>Total</th><th /><th>{gbp(tot.est)}</th><th>{gbp(tot.act)}</th><th>{gbp(tot.paid)}</th><th /></tr></tfoot>
+            <tfoot><tr><th>Total</th><th /><th /><th>{gbp(sum.est)}</th><th>{gbp(sum.act)}</th><th>{gbp(sum.paid)}</th><th /></tr></tfoot>
           </table>
         </div>
+      )}
+    </section>
+  );
+
+  return (
+    <>
+      <h2>Budget</h2>
+      <div className="wp-budget-head" data-testid="budget-head">
+        <div className="wp-budget-cap">
+          <div className="wp-soft wp-small">Budget before food and drink</div>
+          <div className="wp-big">{gbp(tot.cap)}</div>
+          <div className={over ? 'wp-late' : 'wp-soft'} data-testid="budget-left">
+            {over ? `Over by ${gbp(-tot.left)}` : `${gbp(tot.left)} left to allocate`}
+          </div>
+          <label className="wp-lab" htmlFor="budget-target">Change the budget</label>
+          <Cell id="budget-target" type="number" min={0} step={500} value={settings.target || ''} placeholder={String(tot.cap)} onCommit={v => edit([put('settings', 'main', { ...settings, target: Number(v) || 0 })])} />
+        </div>
+        <div>
+          <div className="wp-stack-bar" aria-hidden="true">
+            <i className="wp-seg-paid" style={{ width: pct(tot.capped.paid) }} />
+            <i className="wp-seg-act" style={{ width: pct(Math.max(0, tot.capped.act - tot.capped.paid)) }} />
+            <i className={over ? 'wp-seg-over' : 'wp-seg-est'} style={{ width: pct(Math.max(0, tot.capped.expected - Math.max(tot.capped.act, tot.capped.paid))) }} />
+          </div>
+          <div className="wp-legend wp-small">
+            <span><i className="wp-seg-paid" />Paid {gbp(tot.capped.paid)}</span>
+            <span><i className="wp-seg-act" />Quoted or committed {gbp(tot.capped.act)}</span>
+            <span><i className="wp-seg-est" />Expected in all {gbp(tot.capped.expected)}</span>
+          </div>
+          <div className="wp-by-event">
+            {BUDGET_EVENTS.map(k => (
+              <div key={k} className="wp-ev-row">
+                <span>{EVENT_LABEL[k]}</span>
+                <span className="wp-ev-bar"><i style={{ width: pct(tot.byEvent[k]) }} /></span>
+                <b>{gbp(tot.byEvent[k])}</b>
+              </div>
+            ))}
+          </div>
+          <p className="wp-soft wp-small">
+            Expected uses each line's quote or actual once there is one, and its estimate until then. Food and drink
+            sits outside the budget: {tot.fd.expected ? `${gbp(tot.fd.expected)} so far, ${gbp(tot.all.expected)} all in.` : 'price it once you have numbers and a caterer.'}
+          </p>
+        </div>
+      </div>
+
+      <form className="wp-add wp-gap" onSubmit={add}>
+        <Field label="Item" value={cat} onChange={e => setCat(e.target.value)} placeholder="For example Fireworks" wrapClassName="wp-grow" id="new-line" />
+        <SelectField label="For" value={ev} onChange={e => setEv(e.target.value)} id="new-line-ev">
+          {BUDGET_EVENTS.map(k => <option key={k} value={k}>{EVENT_LABEL[k]}</option>)}
+        </SelectField>
+        <Field label="Estimate" type="number" min={0} value={est} onChange={e => setEst(e.target.value)} id="new-line-est" wrapClassName="wp-narrow" />
+        <SelectField label="Counts as" value={fd ? 'fd' : 'budget'} onChange={e => setFd(e.target.value === 'fd')} id="new-line-fd">
+          <option value="budget">Within the budget</option>
+          <option value="fd">Food and drink</option>
+        </SelectField>
+        <Button type="submit" tone="primary">Add line</Button>
+      </form>
+
+      {lines.length === 0 ? (
+        <Empty action={<Button tone="primary" onClick={() => edit(templateBudgetOps())} data-testid="load-budget">Load the {gbp(DEFAULT_CAP)} split</Button>}>
+          No budget lines yet. Load a starting split of the budget across the weekend, with The Long Orchard as the big
+          day's venue and food and drink kept to one side, then replace each estimate with real quotes.
+        </Empty>
+      ) : (
+        <>
+          {table(capped, `Within the ${gbp(tot.cap)}`, 'Everything but food and drink.', tot.capped)}
+          {table(food, 'Food and drink', 'Outside the budget: it follows the guest numbers and the caterer.', tot.fd)}
+        </>
       )}
     </>
   );

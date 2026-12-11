@@ -25,7 +25,7 @@ export const SUPPLIER_STATUS = ['Researching', 'Enquired', 'Visited', 'Quote in'
 export const EVENTS = [
   { key: 'reg', name: 'Registry wedding', date: '2027-08-13', place: 'London register office', note: 'Target date: confirm with the register office.' },
   { key: 'fri', name: 'Friday night party', date: '2027-08-27', place: 'Lake District', note: '' },
-  { key: 'sat', name: 'The big day', date: '2027-08-28', place: 'Lake District', note: '' },
+  { key: 'sat', name: 'The big day', date: '2027-08-28', place: 'The Long Orchard', note: '' },
   { key: 'sun', name: 'Sunday lunch for everybody', date: '2027-08-29', place: 'Lake District', note: 'Monday 30 August is the bank holiday, so guests can travel home then.' },
 ] as const;
 export type EventKey = (typeof EVENTS)[number]['key'];
@@ -33,10 +33,19 @@ export const EVENT_KEYS: readonly string[] = EVENTS.map(e => e.key);
 
 export interface Task { t: string; due: string; who: string; done: boolean; notes: string }
 export interface Guest { name: string; side: string; n: number; ev: Record<string, boolean>; rsvp: string; diet: string }
-export interface BudgetLine { cat: string; sup: string; est: number; act: number; paid: number }
+/**
+ * A budget line. `fd` marks food and drink, which sits outside the budget cap (DEFAULT_CAP: the
+ * couple's £20,000 is "before food and drink"). `ev` is the event the money is for, or 'all'.
+ */
+export interface BudgetLine { cat: string; sup: string; est: number; act: number; paid: number; fd: boolean; ev: string }
 export interface Supplier { name: string; role: string; st: string; contact: string; quote: number; dep: string; notes: string }
 export interface EventDetail { place: string; time: string; date: string }
+/** `target` is the budget cap before food and drink; 0 means DEFAULT_CAP. */
 export interface Settings { target: number; title: string }
+
+/** The budget before food and drink, until the couple set another figure. */
+export const DEFAULT_CAP = 20_000;
+export const BUDGET_EVENTS: readonly string[] = ['all', ...EVENTS.map(e => e.key)];
 
 export interface Plan {
   v: number;
@@ -130,7 +139,7 @@ export function cleanItem(col: Collection, raw: Record<string, unknown>): Task |
       return { name: str(raw.name, 120), side: pick(raw.side, WHO), n: Math.max(1, Math.min(20, Math.round(num(raw.n)) || 1)), ev, rsvp: pick(raw.rsvp, RSVP), diet: str(raw.diet, 300) };
     }
     case 'budget':
-      return { cat: str(raw.cat, 80), sup: str(raw.sup, 120), est: num(raw.est), act: num(raw.act), paid: num(raw.paid) };
+      return { cat: str(raw.cat, 80), sup: str(raw.sup, 120), est: num(raw.est), act: num(raw.act), paid: num(raw.paid), fd: raw.fd === true, ev: pick(raw.ev, BUDGET_EVENTS) };
     case 'suppliers':
       return { name: str(raw.name, 120), role: str(raw.role, 80), st: pick(raw.st, SUPPLIER_STATUS), contact: str(raw.contact, 300), quote: num(raw.quote), dep: date(raw.dep), notes: str(raw.notes, 1500) };
     case 'events':
@@ -166,9 +175,9 @@ export const PLAN_TEMPLATE: readonly [due: string, title: string, notes: string]
   ['2026-12-20', 'Agree the budget ceiling and who is contributing what', 'Set it before any venue visit. Hold back 10 percent as contingency.'],
   ['2026-12-20', 'Rough guest numbers for each of the four events', 'Saturday drives the venue. London ceremony rooms are small, often 30 to 60.'],
   ['2027-01-08', 'Call London register offices about Friday 13 or Saturday 14 August', 'Ask ceremony room capacity, fees and when that date opens for booking.'],
-  ['2027-01-15', 'Shortlist Lake District venues that can host all three days', 'One venue with rooms for Friday to Sunday means one contract, one team and no transport between events.'],
-  ['2027-01-31', 'Visit the top three venues', 'Ask: exclusive use, rooms on site, Sunday lunch, curfew, wet weather space, bank holiday surcharge, minimum spend.'],
-  ['2027-02-15', 'Book the venue and pay the deposit', 'Read the cancellation, minimum spend and corkage terms before signing.'],
+  ['2027-01-15', 'Check The Long Orchard is free for Saturday 28 August', 'Ask about exclusive use, curfew, wet weather cover and the bank holiday surcharge, and whether Friday and Sunday can be there too: one site for the weekend means one contract and no transport between events.'],
+  ['2027-01-31', 'Visit The Long Orchard together and agree what the hire includes', 'Tables, chairs, cover, toilets, power, parking, set-up and clear-down times, and whether you must use their caterer or bar.'],
+  ['2027-02-15', 'Book The Long Orchard and pay the deposit', 'Read the cancellation, minimum spend and corkage terms before signing.'],
   ['2027-02-15', 'Book the London registry date', 'Book as soon as the date is open.'],
   ['2027-02-28', 'Book a celebrant for the Lakes ceremony', 'The legal marriage is in London, so this ceremony can be personal and outdoors.'],
   ['2027-02-28', 'Block-book guest accommodation near the venue', 'Beds on the August bank holiday sell out early. Agree a release date for unclaimed rooms.'],
@@ -200,10 +209,33 @@ export const PLAN_TEMPLATE: readonly [due: string, title: string, notes: string]
   ['2027-09-30', 'Thank-you notes and supplier reviews', ''],
 ];
 
-export const BUDGET_TEMPLATE: readonly string[] = [
-  'Venue hire', 'Saturday food', 'Drinks', 'Friday party', 'Sunday lunch', 'London registry', 'Celebrant',
-  'Photography', 'Music', 'Flowers', 'Outfits', 'Hair and make-up', 'Rings', 'Stationery',
-  'Guest transport', 'Our accommodation', 'Contingency',
+/**
+ * The starting budget: a split of the £20,000 before food and drink, plus food and drink lines
+ * outside it with no figure, since those follow the guest numbers and the caterer's quote. The split
+ * is a starting point to replace with real quotes, not a price list. Its lines sum to DEFAULT_CAP.
+ */
+export const BUDGET_TEMPLATE: readonly { cat: string; est: number; ev: string; fd?: boolean }[] = [
+  { cat: 'The Long Orchard: venue hire', est: 5500, ev: 'sat' },
+  { cat: 'Friday party venue', est: 1000, ev: 'fri' },
+  { cat: 'Sunday lunch venue', est: 500, ev: 'sun' },
+  { cat: 'London registry: ceremony and certificates', est: 600, ev: 'reg' },
+  { cat: 'Celebrant for the Lakes ceremony', est: 600, ev: 'sat' },
+  { cat: 'Photography', est: 2200, ev: 'sat' },
+  { cat: 'Band or DJ', est: 1800, ev: 'sat' },
+  { cat: 'Flowers and styling', est: 1500, ev: 'sat' },
+  { cat: 'Outfits', est: 1500, ev: 'all' },
+  { cat: 'Hair and make-up', est: 500, ev: 'sat' },
+  { cat: 'Rings', est: 800, ev: 'all' },
+  { cat: 'Stationery and website', est: 300, ev: 'all' },
+  { cat: 'Guest transport', est: 800, ev: 'all' },
+  { cat: 'Our accommodation', est: 400, ev: 'all' },
+  { cat: 'Contingency', est: 2000, ev: 'all' },
+  { cat: 'Saturday wedding breakfast', est: 0, ev: 'sat', fd: true },
+  { cat: 'Saturday drinks: reception, wine, toast and bar', est: 0, ev: 'sat', fd: true },
+  { cat: 'Saturday evening food', est: 0, ev: 'sat', fd: true },
+  { cat: 'Friday party food and drink', est: 0, ev: 'fri', fd: true },
+  { cat: 'Sunday lunch food and drink', est: 0, ev: 'sun', fd: true },
+  { cat: 'London registry celebration meal', est: 0, ev: 'reg', fd: true },
 ];
 
 /** The operations that load the recommended checklist. Fixed ids, so loading twice adds nothing twice. */
@@ -214,8 +246,9 @@ export function templateTaskOps(): Op[] {
 }
 
 export function templateBudgetOps(): Op[] {
-  return BUDGET_TEMPLATE.map((cat, i) => ({
-    op: 'put', col: 'budget', id: `cat-${String(i).padStart(2, '0')}`, item: { cat, sup: '', est: 0, act: 0, paid: 0 },
+  return BUDGET_TEMPLATE.map((b, i) => ({
+    op: 'put', col: 'budget', id: `line-${String(i).padStart(2, '0')}`,
+    item: { cat: b.cat, sup: '', est: b.est, act: 0, paid: 0, fd: b.fd === true, ev: b.ev },
   }));
 }
 
@@ -234,10 +267,34 @@ export function headcounts(plan: Plan): Record<string, { invited: number; yes: n
   return out;
 }
 
-export function budgetTotals(plan: Plan): { est: number; act: number; paid: number; target: number } {
-  const b = Object.values(plan.budget);
-  const sum = (f: 'est' | 'act' | 'paid') => Math.round(b.reduce((s, x) => s + x[f], 0) * 100) / 100;
-  return { est: sum('est'), act: sum('act'), paid: sum('paid'), target: plan.settings.main?.target ?? 0 };
+export interface MoneySums { est: number; act: number; paid: number }
+const sums = (b: BudgetLine[]): MoneySums => {
+  const r = (n: number) => Math.round(n * 100) / 100;
+  return { est: r(b.reduce((s, x) => s + x.est, 0)), act: r(b.reduce((s, x) => s + x.act, 0)), paid: r(b.reduce((s, x) => s + x.paid, 0)) };
+};
+
+/**
+ * The budget as the screens show it. `capped` is everything but food and drink, held against the cap;
+ * `fd` is food and drink, outside it; `all` both. `expected` is the best figure for a line: its quote
+ * or actual once there is one, its estimate until then. `byEvent` is the capped spend per event.
+ */
+export function budgetTotals(plan: Plan) {
+  const lines = Object.values(plan.budget);
+  const capped = lines.filter(x => !x.fd);
+  const fd = lines.filter(x => x.fd);
+  const expected = (b: BudgetLine[]) => Math.round(b.reduce((s, x) => s + (x.act || x.est), 0) * 100) / 100;
+  const cap = plan.settings.main?.target || DEFAULT_CAP;
+  const byEvent: Record<string, number> = {};
+  for (const k of BUDGET_EVENTS) byEvent[k] = expected(capped.filter(x => x.ev === k));
+  return {
+    cap,
+    capped: { ...sums(capped), expected: expected(capped) },
+    fd: { ...sums(fd), expected: expected(fd) },
+    all: { ...sums(lines), expected: expected(lines) },
+    /** Left under the cap on the best figures: negative means over. */
+    left: Math.round((cap - expected(capped)) * 100) / 100,
+    byEvent,
+  };
 }
 
 /** Whole days from `today` to `day`, both YYYY-MM-DD, calendar days, no time zone involved. */
