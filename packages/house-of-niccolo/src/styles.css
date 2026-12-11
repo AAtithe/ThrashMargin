@@ -728,6 +728,15 @@ button:focus:not(:focus-visible) {
 .hn-map svg.hn-targeting {
   cursor: crosshair;
 }
+/* Over a town with one of your units selected: a right-click sends it (or cannot, and says why). */
+.hn-map svg.hn-ordering,
+.hn-map svg.hn-ordering * {
+  cursor: crosshair !important;
+}
+.hn-map svg.hn-order-no,
+.hn-map svg.hn-order-no * {
+  cursor: not-allowed !important;
+}
 /* A carved inner edge round the map, drawn over it without catching the mouse. */
 .hn-map-wrap::after {
   content: "";
@@ -1917,7 +1926,7 @@ button:focus:not(:focus-visible) {
   padding: 0.26rem 0.55rem;
   font-size: 0.78rem;
 }
-@media (min-width: 901px) and (max-width: 1360px) {
+@media (min-width: 901px) and (max-width: 1480px) {
   .hn-menu-label {
     position: absolute;
     width: 1px;
@@ -2743,4 +2752,118 @@ button:focus:not(:focus-visible) {
 }
 :root[data-motion="off"] .hn-showme {
   animation: none;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   RTS controls (2026-12-10): a refusal beside the pointer, the speed buttons' keys, full screen,
+   and the keyboard shortcuts sheet. Colours are the existing tokens, in both modes.
+   --------------------------------------------------------------------------------------------- */
+
+/* An order refused on the map: said beside where it was given, not in the corner. After the phone
+   rules above, so their stretched toast does not apply to it. */
+.hn-toast.is-near {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 40;
+  font-size: 0.84rem;
+  border-left-color: var(--ui-bad);
+  pointer-events: none;
+  animation-name: hn-toast-in;
+}
+
+/* The speed buttons' keys: a small cap after the word, on a wide screen with a mouse only. */
+.hn-speed-key {
+  display: none;
+}
+@media (min-width: 1700px) and (hover: hover) and (pointer: fine) {
+  .hn-speed-key {
+    display: inline-block;
+    min-width: 1.05em;
+    margin-left: 0.1rem;
+    padding: 0 0.22em;
+    border: 1px solid var(--ui-wood-text-soft);
+    border-radius: 3px;
+    font: 600 0.66rem/1.3 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    color: var(--ui-wood-text);
+    text-align: center;
+  }
+}
+
+/* Full screen: the header's button beside the Menu, and in full screen the portal's bar goes, so
+   the map takes the room. */
+.hn-full-btn.kit-btn {
+  flex: none;
+  min-width: 40px;
+  padding: 0.26rem 0.4rem;
+}
+.hn-screen:fullscreen {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.hn-screen:fullscreen > .portal-nav {
+  display: none !important;
+}
+.hn-head-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+/* A narrow desktop: the header's gaps close up a little to make room for the button. */
+@media (min-width: 901px) and (max-width: 1040px) {
+  .hn-head { gap: 0.45rem 0.35rem; }
+  .hn-head-tools { gap: 0.25rem; }
+  /* The date as a phone shows it ("3 Mar 1460"). */
+  .hn-res--date .hn-res-val { min-width: 5.6rem; }
+  .hn-date-long { display: none; }
+  .hn-date-short { display: inline; }
+}
+@media (max-width: 900px) {
+  .hn-head-tools { grid-area: menu; gap: 0.3rem; }
+  .hn-full-btn.kit-btn { padding: 0.2rem 0.35rem; }
+}
+
+/* The keyboard shortcuts sheet. */
+.hn-keys h3 {
+  margin: 1rem 0 0.35rem;
+}
+.hn-keys-list {
+  margin: 0;
+}
+.hn-keys-row {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 11rem) 1fr;
+  gap: 0.2rem 0.8rem;
+  padding: 0.3rem 0;
+  border-top: 1px dotted var(--ui-rule);
+}
+.hn-keys-row dt {
+  font-weight: 600;
+}
+.hn-keys-row dd {
+  margin: 0;
+}
+.hn-keys-or {
+  color: var(--ui-text-soft);
+  font-size: 0.85em;
+}
+.hn-kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--ui-rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--ui-panel-raised);
+  color: var(--ui-text);
+  font: 600 0.82rem/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .hn-keys-row {
+    grid-template-columns: 1fr;
+  }
 }
