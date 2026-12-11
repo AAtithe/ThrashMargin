@@ -73,6 +73,14 @@ const claudeStub = http.createServer((req, res) => {
 });
 
 type Handler = (req: any, res: any) => unknown;
+
+/** Equal as JSON, ignoring key order (Postgres reorders jsonb keys) and undefined fields. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): string =>
+    JSON.stringify(JSON.parse(JSON.stringify(v ?? null)), (_k, x) =>
+      x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x);
+  return norm(a) === norm(b);
+}
 let handlers: Record<string, Handler>;
 
 let failures = 0;
@@ -910,6 +918,89 @@ async function suite(mode: 'fresh' | 'legacy') {
   annHosts = await M.createMatch(mdb, { game: G, hostId: annId, seats: 2, config: {} });
   ok((await M.joinMatch(mdb, { game: G, code: annHosts.inviteCode, userId: carolId })).reason === 'limit', 'matches: joining counts against the cap too');
   await admin.query(`DELETE FROM matches WHERE host_id = $1 AND status = 'lobby'`, [carolId]);
+  }
+
+  // --- Online play through the API: Thrash Margin (api/game/match.ts) -------------------------------------
+  {
+    const sim = require(path.join(ROOT, 'packages/thrash-margin/shared/sim'));
+    const online = (method: string, token: string | undefined, query: Record<string, string>, body?: unknown) =>
+      call(handlers.play, method, { kind: 'thrash-margin', ...query }, body, token);
+    const reg = async (name: string) => {
+      const r = await auth('register', { username: name, email: `${name}@x.test`, password: 'secret11' }, '10.3.3.3');
+      ok(r.status === 201, `online: ${name} registered`);
+      await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [r.body.userId]);
+      return r.body.token as string;
+    };
+    const P = await reg('pia');
+    const Q = await reg('quin');
+    ok((await online('GET', undefined, { op: 'list' })).status === 401, 'online: not signed in, refused');
+    ok((await online('GET', Q, { op: 'list' })).body?.code === 'online_not_open', 'online: an ordinary account is told online play is not open yet');
+    await admin.query(`UPDATE users SET role = 'admin' WHERE username IN ('pia', 'quin')`);
+    await admin.query(`UPDATE users SET game_access = '["tea_race"]'::jsonb WHERE username = 'quin'`);
+    ok((await online('GET', Q, { op: 'list' })).body?.code === 'no_game_access', 'online: game access is checked before anything else');
+    await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'quin'`);
+    ok((await call(handlers.play, 'GET', { kind: 'tea-race', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
+    ok((await online('GET', P, { op: 'nope' })).status === 404, 'online: an unknown request answers 404');
+    ok((await online('POST', T, { op: 'create' }, { config: { mapId: 'tutorial' } })).status === 400, 'online: the tutorial map refused');
+
+    const made = await online('POST', T, { op: 'create' }, {
+      config: { mapId: 'heartlands', diff: 'easy', fogOfWar: true, hotseat: false, campaignScenario: 2, playerBonus: 0.25 },
+      seats: 6, seed: 1,
+    });
+    ok(made.status === 201 && typeof made.body.inviteCode === 'string', 'online: Tom creates a match');
+    const mid = made.body.matchId as string;
+    const row = await admin.query(`SELECT config, seat_count FROM matches WHERE id = $1`, [mid]);
+    const cfg = row.rows[0].config;
+    ok(row.rows[0].seat_count === 2, 'online: always two seats, whatever was asked');
+    ok(cfg.game.hotseat === true && cfg.game.fogOfWar === false && cfg.game.campaignScenario === undefined, 'online: two humans, no fog, no campaign');
+    ok(cfg.game.mapId === 'heartlands' && cfg.game.playerBonus === 0.25, 'online: the host keeps the settings a lobby offers');
+    ok(Number.isInteger(cfg.seed) && cfg.seed !== 1, 'online: the server picks the dice seed, not the host');
+    ok((await online('GET', Q, { op: 'get', match: mid })).status === 404, 'online: an account not seated cannot read the match');
+    const joined = await online('POST', P, { op: 'join' }, { code: made.body.inviteCode.toLowerCase() });
+    ok(joined.status === 200 && joined.body.seat === 1, 'online: pia joins seat 1');
+    ok((await online('POST', Q, { op: 'join' }, { code: made.body.inviteCode })).status === 409, 'online: a third player finds it full');
+    ok((await online('POST', P, { op: 'start', match: mid })).status === 403, 'online: only the host starts');
+    ok((await online('POST', T, { op: 'start', match: mid })).status === 200, 'online: Tom starts');
+
+    let got = await online('GET', T, { op: 'get', match: mid });
+    let local = got.body.match.state;
+    let version = got.body.match.version as number;
+    ok(local.factions[1].human && local.factions[2].human && local.activeFaction === 1, 'online: factions 1 and 2 are human, faction 1 to play');
+    ok(local.name === 'Tom v pia' && local.id === mid, 'online: the board is named for its players and keyed to the match');
+    ok((await online('POST', P, { op: 'act', match: mid }, { action: { type: 'END_TURN' }, version })).status === 422, 'online: seat 1 cannot move in faction 1 turn');
+    ok((await online('POST', T, { op: 'act', match: mid }, { action: { type: 'RECRUIT', nodeId: 0, amount: '3' }, version })).status === 422, 'online: a malformed move refused');
+    ok((await online('POST', T, { op: 'act', match: mid }, { action: { type: 'END_TURN' }, version: version - 1 })).status === 409, 'online: a move on an old board refused');
+    ok((await online('GET', P, { op: 'get', match: mid, since: String(version) })).body.unchanged === true, 'online: polling at the current version answers unchanged');
+
+    // Both seats play the computer's own choices, one move per request, until the match ends or turn
+    // 40. After every move the server's board must equal a local replay of the same moves.
+    const tokens: Record<number, string> = { 1: T, 2: P };
+    let moves = 0, drift = 0;
+    while (local.status === 'active' && local.turn <= 40) {
+      let a = sim.nextAiAction(local);
+      if (!a && local.pendingEvent) {
+        const i = local.pendingEvent.choices.findIndex((_: unknown, k: number) => sim.processAction(local, { type: 'CHOICE', choiceIndex: k }) !== local);
+        a = { type: 'CHOICE', choiceIndex: Math.max(0, i) };
+      }
+      if (!a) a = { type: 'END_TURN' };
+      const r = await online('POST', tokens[local.activeFaction], { op: 'act', match: mid }, { action: a, version });
+      if (r.status !== 200) { ok(false, `online: move ${moves} (${JSON.stringify(a)}) refused: ${r.status} ${r.body?.message}`); break; }
+      local = sim.processAction(local, a);
+      // By content, not text: Postgres stores JSON with its keys reordered. That reordering must
+      // never change what a move does, and this is where it would show.
+      if (sameJson(r.body.state, local) === false) drift++;
+      version = r.body.version;
+      moves++;
+    }
+    ok(moves > 50 && drift === 0, `online: ${moves} moves, the server board matched a local replay after every one (${drift} differed)`);
+    got = await online('GET', P, { op: 'get', match: mid });
+    ok(sameJson(got.body.match.state, local), 'online: what pia reads is the board as played');
+    const log = await online('GET', T, { op: 'log', match: mid });
+    if (local.status === 'active') ok(log.status === 404, 'online: the move log stays closed while the match runs');
+    else ok(log.status === 200 && log.body.log.length === moves, 'online: the finished match log holds every move');
+    const listedT = await online('GET', T, { op: 'list' });
+    ok(listedT.body.matches.some((m: any) => m.id === mid && m.isHost), 'online: listed for the host');
+    await admin.query(`UPDATE users SET role = 'user' WHERE username IN ('pia', 'quin')`);
   }
 
   // --- Account deletion -------------------------------------------------------------------------------

@@ -232,8 +232,8 @@ export type StartResult =
   | { ok: false; reason: 'not_found' | 'not_host' | 'started' | 'seats_open' | 'too_large' };
 
 /**
- * The host starts a full lobby. `build` makes the opening state from the config and the account in
- * each seat (by seat index); it must be pure, so any dice it needs come from a seed in the config.
+ * The host starts a full lobby. `build` makes the opening state from the config, the account in
+ * each seat (by seat index) and the match id; it must be pure, so any dice it needs come from a seed in the config.
  * The invite code is cleared: a running match cannot be joined.
  */
 export async function startMatch(
@@ -242,7 +242,7 @@ export async function startMatch(
     game: string;
     matchId: string;
     userId: string;
-    build: (config: unknown, seats: SeatInfo[]) => unknown;
+    build: (config: unknown, seats: SeatInfo[], matchId: string) => unknown;
   },
 ): Promise<StartResult> {
   if (!isMatchId(p.matchId)) return { ok: false, reason: 'not_found' };
@@ -257,7 +257,7 @@ export async function startMatch(
     if (rows[0].status !== 'lobby') return { ok: false, reason: 'started' };
     const seats = await seatsOf(c, p.matchId);
     if (seats.some(s => !s.userId)) return { ok: false, reason: 'seats_open' };
-    const json = JSON.stringify(p.build(rows[0].config, seats) ?? null);
+    const json = JSON.stringify(p.build(rows[0].config, seats, p.matchId) ?? null);
     if (Buffer.byteLength(json, 'utf8') > MAX_SAVE_BYTES) return { ok: false, reason: 'too_large' };
     const { rows: up } = await c.query(
       `UPDATE matches SET status = 'active', state = $2::jsonb, invite_code = NULL, version = version + 1

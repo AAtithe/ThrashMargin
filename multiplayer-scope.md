@@ -335,5 +335,35 @@ nothing a player can reach has changed.
   two players joining at once, the same move sent twice at once, polling, the view, replaying the
   log to the final state, the cap, and account deletion mid-match.
 
-Next step: the endpoint (`api/play/[kind].ts` routes match requests for a game that opts in), then
-Thrash Margin's rules wired to it, still with no screen.
+### 2026-12-12: Phase 0, step 2: the endpoint, and Thrash Margin's rules behind it
+
+Still no screen. Thrash Margin can now be played online end to end through the API, by admin
+accounts only.
+
+- `shared/portal/server/matchApi.ts` (copied into every game): the HTTP side of a match, as
+  `/api/play/<game>?op=list|get|create|join|start|leave|act|log`. One more module inside the
+  existing `api/play/[kind].ts` function, so the Vercel function count is unchanged. A game offers
+  online play by adding one line to `MATCH_HANDLERS` there.
+- Sign-in, then the account's access to the game, then (for now) admin only. The admin gate comes
+  off when the screen ships; until then nothing on screen offers online play, so nobody else should
+  reach it.
+- Creating and joining share a rate limit: 30 an hour per account.
+- `packages/thrash-margin/api/game/match.ts`: built on the existing hot seat. Seat 0 plays faction
+  1, seat 1 plays faction 2, computer factions play inside END_TURN as before. The server chooses the
+  dice seed, so neither player picks the dice. Always two seats; the tutorial map and the campaign
+  are single-player.
+- Fog of war is forced off in online matches. Both browsers receive the whole board, so fog would
+  only hide the enemy from players who never open the developer tools: a promise the game could
+  not keep. It comes back when the server can send each seat only what it may see.
+- `parseAction` (`shared/sim/validate.ts`): moves now arrive from the network, so the server first
+  checks their shape (whole numbers in range, known names, nothing extra). Legality is still
+  `explain`'s alone. `npm run drive:tm` checks that every move the computer proposes in every
+  whole game passes it unchanged (14,383 assertions, up from 11,915).
+- `npm run test:api` plays a whole online match through the real dispatcher, both seats making the
+  computer's choices one request at a time, and after every move compares the server's board with
+  a local replay. They never differed. That matters more than it looks: Postgres stores JSON with
+  its keys reordered, and if any rule depended on key order the server and the browsers would be
+  playing different games.
+
+Next step: the screen. A lobby panel in Thrash Margin to create, join by code and start; the game
+screen driven by the match instead of a save, polling while it is the other player's turn.
