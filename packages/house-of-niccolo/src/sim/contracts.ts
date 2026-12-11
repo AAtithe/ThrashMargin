@@ -6,7 +6,8 @@
  */
 import { CITIES, CITY, POWER_NAMES, yearOf } from './content';
 import { activeWars, warYearScale } from './history';
-import { cityOpen } from './map';
+import { cityOpen, findPath } from './map';
+import { armiesOn, campaignDay, clash, garrisonDay, swiftBonus, swiftDays } from './armies';
 import type { Contract, GameState, HouseId, Unit } from './types';
 import {
   adjustFavour, adjustStanding, cityName, earn, houseName, log, newId, pick, roll, rollInt, strength, troopCount,
@@ -121,6 +122,12 @@ export function takeContract(s: GameState, c: Contract, u: Unit): void {
   u.task = { kind: 'contract', contractId: c.id };
   u.startStrength = strength(u);
   u.route = null;
+  if (c.kind === 'campaign' && armiesOn(s)) {
+    // Armies: won within a few days of engagements after reaching the field, a swift bonus.
+    const from = u.at ?? u.to;
+    const travel = from ? findPath(s, u.owner, u.kind, from, c.city)?.days ?? 30 : 30;
+    c.swiftBy = s.day + Math.ceil(travel + u.progress) + swiftDays(c);
+  }
   if (u.owner === 'player') {
     log(s, 'contract', `${u.name} signs the condotta: ${c.title}. On station by ${c.arriveBy - s.day} days from now.`, 'info', c.city);
   } else if (roll(s) < 0.5) {
@@ -136,7 +143,10 @@ function served(s: GameState, owner: HouseId, city: string): void {
 function finish(s: GameState, c: Contract, u: Unit): void {
   c.status = 'done';
   u.task = { kind: 'none' };
-  earn(s, u.owner, c.bonus, 'condotte');
+  // Armies: a campaign won by its swift day pays two fifths more (swiftBonus is the bonus otherwise).
+  const { bonus, swift } = swiftBonus(s, c);
+  earn(s, u.owner, bonus, 'condotte');
+  if (u.record) u.record.contracts += 1;
   const h = s.houses[u.owner];
   h.stats.contractsDone += 1;
   served(s, u.owner, c.city);
@@ -144,7 +154,7 @@ function finish(s: GameState, c: Contract, u: Unit): void {
   if (u.owner === 'player') {
     adjustFavour(s, c.employer, c.kind === 'campaign' ? 12 : 6);
     if (c.enemy) adjustFavour(s, c.enemy, -8);
-    log(s, 'contract', `${u.name} has fulfilled the condotta at ${cityName(c.city)}. ${POWER_NAMES[c.employer] ?? c.employer} pays the bonus: ${c.bonus} ducats.`, 'good', c.city);
+    log(s, 'contract', `${u.name} has fulfilled the condotta at ${cityName(c.city)}. ${POWER_NAMES[c.employer] ?? c.employer} pays the bonus: ${bonus} ducats${swift ? ', two fifths more for a campaign won swiftly' : ''}.`, 'good', c.city);
   }
 }
 
@@ -162,7 +172,7 @@ export function failContract(s: GameState, c: Contract, u: Unit | undefined, why
   }
 }
 
-function casualties(s: GameState, u: Unit, frac: number): number {
+export function casualties(s: GameState, u: Unit, frac: number): number {
   let lost = 0;
   for (const k of ['lance', 'crossbow', 'handgun', 'gun'] as const) {
     const exact = u.troops[k] * frac;
@@ -187,6 +197,7 @@ export function contractPay(c: Contract, u: Unit): number {
 export function serveContracts(s: GameState): void {
   const scale = warYearScale(s);
   const wars = activeWars(s);
+  const armies = armiesOn(s);
   for (const u of s.units) {
     if (u.kind !== 'company' || u.task.kind !== 'contract') continue;
     const c = contractById(s, u.task.contractId);
@@ -200,6 +211,11 @@ export function serveContracts(s: GameState): void {
     }
     earn(s, u.owner, contractPay(c, u), 'condotte');
     if (c.kind === 'garrison') {
+      // Armies: now and then a sortie against the walls.
+      if (armies) {
+        garrisonDay(s, u, c);
+        if (c.status !== 'taken') continue;
+      }
       c.progress += 1;
       if (c.progress >= c.needed) finish(s, c, u);
       continue;
@@ -211,6 +227,7 @@ export function serveContracts(s: GameState): void {
       c.status = 'done';
       u.task = { kind: 'none' };
       earn(s, u.owner, part, 'condotte');
+      if (u.record) u.record.contracts += 1;
       s.houses[u.owner].stats.contractsDone += 1;
       served(s, u.owner, c.city);
       adjustStanding(s, u.owner, 2);
@@ -220,17 +237,23 @@ export function serveContracts(s: GameState): void {
       }
       continue;
     }
-    // Half the days bring an engagement.
-    if (roll(s) < 0.5) continue;
-    const mine = strength(u);
-    const enemy = war.strength * scale * (0.55 + roll(s) * 0.5);
-    const win = roll(s) < mine / (mine + enemy * 0.85);
-    if (win) {
-      c.progress += 1;
-      u.veterancy = Math.min(1, u.veterancy + 0.015);
-      casualties(s, u, 0.004);
+    if (armies) {
+      // Armies: a pitched battle now and then, by the company's stance (armies.ts).
+      campaignDay(s, u, c, war, scale);
+      if (c.status !== 'taken') continue;
     } else {
-      casualties(s, u, 0.015);
+      // Half the days bring an engagement.
+      if (roll(s) < 0.5) continue;
+      const mine = strength(u);
+      const enemy = war.strength * scale * (0.55 + roll(s) * 0.5);
+      const win = roll(s) < mine / (mine + enemy * 0.85);
+      if (win) {
+        c.progress += 1;
+        u.veterancy = Math.min(1, u.veterancy + 0.015);
+        casualties(s, u, 0.004);
+      } else {
+        casualties(s, u, 0.015);
+      }
     }
     if (strength(u) < u.startStrength / 3 || troopCount(u.troops) === 0) {
       failContract(s, c, u, `${u.name} was cut to pieces and has broken.`);
@@ -250,7 +273,10 @@ export function serveContracts(s: GameState): void {
         const ca = contractById(s, a.task.contractId);
         const cb = contractById(s, b.task.contractId);
         if (!ca || !cb || !ca.warId || ca.warId !== cb.warId || ca.employer === cb.employer) continue;
-        if (roll(s) < 0.6) battle(s, a, b, ca, cb);
+        if (roll(s) < 0.6) {
+          if (armies) clash(s, a, b, ca, cb);
+          else battle(s, a, b, ca, cb);
+        }
       }
     }
   }
