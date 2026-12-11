@@ -31,8 +31,11 @@ drink scales with the final guest numbers and the caterer, so it is tracked besi
 and the screen shows it with an all-in total. Each line is tagged to the whole wedding or to one event
 (registry, Friday, Saturday, Sunday). A line's expected cost is its quote or actual once it has one and
 its estimate until then; "left" is the cap less the expected cost of every capped line. The starting
-split puts exactly £20,000 across fifteen lines, The Long Orchard's hire for the Saturday first, with
-£2,000 held as contingency, and loads six unpriced food and drink lines.
+split puts exactly £20,000 across fifteen lines with £2,000 held as contingency, and loads six unpriced
+food and drink lines. There is no venue hire: the Lakes days are on the couple's own estate, so the big
+lines are a marquee in The Long Orchard (left up for Sunday lunch) with toilets, power and lighting, and
+bartenders for the Friday party at home. The Lakes ceremony is led by a friend, so the celebrant line is a
+thank-you gift; the legal marriage is the London registry.
 
 ## How sharing works
 
@@ -71,3 +74,4 @@ save and 25 MB per account (counted against the owner).
 - 2026-12-11: first version. Package, shared plan model, API with sharing, sync with undo, six sections,
   landing card (hidden until an admin turns the planner on), harness, API tests, UI audit.
 - 2026-12-11: budget section. £20,000 cap before food and drink, food and drink tracked separately, lines tagged by event, The Long Orchard as the Saturday venue in the events and the plan.
+- 2026-12-11: the estate. No venue hire; the split and the plan now cover a marquee in The Long Orchard, bartenders for Friday at home, a field kitchen for the caterer, event insurance, and a friend as celebrant.

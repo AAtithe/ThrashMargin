@@ -128,6 +128,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.strin
   ok(tl.filter(l => !l.fd).reduce((a, l) => a + l.est, 0) === DEFAULT_CAP && DEFAULT_CAP === 20_000, 'the split allocates exactly £20,000 before food and drink');
   ok(tl.some(l => l.fd) && tl.filter(l => l.fd).every(l => l.est === 0), 'food and drink lines load unpriced, outside the cap');
   ok(EVENTS.find(e => e.key === 'sat')!.place === 'The Long Orchard', 'the big day is at The Long Orchard');
+  ok(!tl.some(l => /venue hire/i.test(l.cat)), 'no venue hire: the Lakes days are on the estate');
+  ok(tl.some(l => l.ev === 'fri' && !l.fd && /bartender/i.test(l.cat)), 'Friday at home carries bartenders inside the cap');
+  ok(tl.filter(l => /celebrant/i.test(l.cat)).every(l => l.est <= 200), 'the celebrant is a friend: a gift, not a fee');
   const tt = budgetTotals(tb);
   ok(tt.cap === 20_000 && tt.left === 0 && tt.capped.expected === 20_000 && tt.fd.expected === 0, 'the loaded split leaves nothing unallocated');
 }

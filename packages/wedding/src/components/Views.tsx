@@ -119,10 +119,10 @@ export function Overview({ plan, edit, today }: { plan: Plan; edit: Edit; today:
           <p>Saturday: {heads.sat.invited} invited, {heads.sat.yes} confirmed</p>
           <h3 className="wp-gap">Three decisions that shape everything</h3>
           <p>
-            The Saturday headcount sets what The Long Orchard needs and what food and drink costs, the
+            The Saturday headcount sets the marquee in The Long Orchard and what food and drink costs, the
             £20,000 sets everything else, and the bank holiday sets the deadline. August bank holiday weekend in
-            the Lakes is peak season: guest beds near the venue go 12 to 18 months ahead, so confirming The Long
-            Orchard and a room block come first.
+            the Lakes is peak season: marquees and guest beds near the estate go 12 to 18 months ahead, so the
+            marquee and a room block come first.
           </p>
           <p>
             The London registry is your legal marriage, so the Lakes ceremony is free of register office rules:
@@ -487,8 +487,9 @@ export function BudgetView({ plan, edit }: { plan: Plan; edit: Edit }) {
 
       {lines.length === 0 ? (
         <Empty action={<Button tone="primary" onClick={() => edit(templateBudgetOps())} data-testid="load-budget">Load the {gbp(DEFAULT_CAP)} split</Button>}>
-          No budget lines yet. Load a starting split of the budget across the weekend, with The Long Orchard as the big
-          day's venue and food and drink kept to one side, then replace each estimate with real quotes.
+          No budget lines yet. Load a starting split of the budget across the weekend: no venue hire, since the Lakes days
+          are on the estate, a marquee in The Long Orchard, bartenders for Friday at home, and food and drink kept to
+          one side. Then replace each estimate with real quotes.
         </Empty>
       ) : (
         <>
