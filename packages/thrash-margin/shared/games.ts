@@ -23,6 +23,8 @@ export const GAMES = [
   { key: 'house_niccolo', slug: 'house-of-niccolo', label: 'The House of Niccolò', short: 'House' },
   // A personal CEO coaching game, not a game for the whole portal: off until an admin turns it on.
   { key: 'founders_ledger', slug: 'founders-ledger', label: "The Founder's Ledger", short: 'Ledger', optIn: true },
+  // A private wedding planner, shared by the couple's accounts: off until an admin turns it on.
+  { key: 'wedding', slug: 'wedding', label: 'Wedding planner', short: 'Wedding', optIn: true },
 ] as const;
 
 export type GameKey = (typeof GAMES)[number]['key'];

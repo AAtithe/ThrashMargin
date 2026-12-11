@@ -1,0 +1,166 @@
+/*
+ * The wedding planner. Colours are tokens: light on :root, dark under [data-theme="dark"], which
+ * theme-init.js sets on <html> before first paint (the portal's shared light/dark choice).
+ * Fonts are system stacks: the portal's CSP serves fonts from 'self' only.
+ * Palette from the Lake District: lake teal leads, fell green supports, heather is the accent.
+ */
+:root{
+  --bg:#FFFFFF; --panel:#F2F6F5; --ink:#1B2326; --soft:#56666A; --line:#D6E0E1; --control-line:#93A3A6;
+  --lake:#1D5560; --lake-ink:#FFFFFF; --fell:#4F6B3A; --heather:#A3346D; --track:#DCE5E5;
+  --sky1:#D7EBEE; --sky2:#F6F2E8; --f1:#A9BDBF; --f2:#7D9A83; --f3:#46623F; --w1:#7FB0B8; --w2:#3F7D88; --sun:#FBE7B5;
+  --display:"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --body:-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  /* The shared loader's names for this palette. */
+  --ui-ground:var(--bg); --ui-accent:var(--lake); --ui-text:var(--ink); --ui-text-soft:var(--soft);
+  --ui-text-faint:var(--soft); --ui-rule:var(--line); --ui-panel-raised:var(--panel); --ui-bad:var(--heather);
+  /* UI kit (lib/kit.css). Aliases, so dark mode follows by itself. */
+  --kit-font:var(--body); --kit-radius:6px; --kit-font-size:15px; --kit-font-size-small:13px;
+  --kit-pad:10px 16px; --kit-pad-small:6px 12px;
+  --kit-text:var(--ink); --kit-text-soft:var(--soft); --kit-text-faint:var(--soft);
+  --kit-surface:var(--bg); --kit-field:var(--bg); --kit-rule:var(--control-line); --kit-rule-strong:var(--control-line);
+  --kit-accent:var(--lake); --kit-on-accent:var(--lake-ink); --kit-danger:var(--heather); --kit-focus:var(--heather);
+}
+:root[data-theme="dark"]{
+  --bg:#0E1719; --panel:#152326; --ink:#E6EEEE; --soft:#9FB1B4; --line:#24363A; --control-line:#5A6F73;
+  --lake:#7CC0C6; --lake-ink:#0B1416; --fell:#8FB07A; --heather:#E27BB0; --track:#24363A;
+  --sky1:#0D1D24; --sky2:#24363F; --f1:#33474D; --f2:#2A4036; --f3:#1C2E22; --w1:#1D3D46; --w2:#10262C; --sun:#E9EEF0;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--body);overflow-x:clip}
+h1,h2,h3{font-family:var(--display);line-height:1.08;margin:0;font-weight:700}
+h1{font-size:clamp(34px,6vw,50px)}
+h2{font-size:clamp(26px,4vw,34px);margin:0 0 14px}
+h3{font-size:21px;margin:0 0 8px}
+p{margin:0 0 12px;max-width:68ch}
+.wp-page{min-height:100vh;display:flex;flex-direction:column}
+.wp-wrap{max-width:1240px;margin:0 auto;padding-left:max(16px,4vw,env(safe-area-inset-left,0px));padding-right:max(16px,4vw,env(safe-area-inset-right,0px))}
+.wp-soft{color:var(--soft)}
+.wp-small{font-size:14px}
+.wp-gap{margin-top:20px}
+.wp-late{color:var(--heather);font-weight:600}
+.wp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* Sign-in and first-run panels */
+.wp-gate{flex:1;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--panel)}
+.wp-gate-card{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:28px;max-width:480px;width:100%;display:grid;gap:12px;justify-items:start}
+.wp-gate-card p{margin:0}
+
+/* Hero */
+/* The text sits in the page flow and sets the height; the landscape fills the box behind it, anchored
+   to the bottom, so on a phone the words never run into the tabs below. */
+.wp-hero{position:relative;background:var(--sky2);min-height:clamp(320px,46vh,440px);display:flex;overflow:hidden}
+.wp-scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+.wp-hero-txt{position:relative;flex:1;padding-top:clamp(18px,4vw,40px);padding-bottom:clamp(110px,14vw,150px)}
+.wp-hero-txt p{margin-top:8px;font-size:17px;max-width:36em}
+.wp-stats{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:14px}
+.wp-stats div{font-size:14px;color:var(--soft);background:color-mix(in srgb,var(--bg) 86%,transparent);padding:8px 12px;border-radius:6px}
+.wp-stats b{display:block;font:700 32px/1 var(--display);color:var(--ink)}
+@media (max-width:600px){
+  .wp-hero-txt p{font-size:16px}
+  .wp-stats{gap:8px}
+  .wp-stats div{flex:1 1 0;font-size:13px;padding:8px 10px}
+  .wp-stats b{font-size:24px}
+}
+
+/* Section tabs and the save bar */
+.wp-tabs{position:sticky;top:0;z-index:5;background:var(--lake);display:flex;overflow-x:auto;padding-inline:max(16px,4vw)}
+.wp-tabs a{flex:none;color:var(--lake-ink);text-decoration:none;padding:12px 16px;min-height:48px;font-weight:600;border-bottom:3px solid transparent}
+.wp-tabs a[aria-current=page]{border-color:var(--lake-ink)}
+.wp-tabs a:focus-visible,.wp-check:focus-visible,.wp-cell:focus-visible,.wp-x:focus-visible,.wp-chip:focus-visible,.wp-link:focus-visible{outline:3px solid var(--heather);outline-offset:2px}
+.wp-bar{border-bottom:1px solid var(--line);background:var(--panel)}
+.wp-bar-in{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:6px;min-height:48px}
+.wp-status{font-size:14px;color:var(--soft)}
+.wp-status-bad{color:var(--heather);font-weight:600}
+.wp-main{flex:1;padding-block:clamp(24px,4vw,44px)}
+
+/* Overview */
+.wp-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}
+.wp-day{background:var(--panel);padding:16px;border-radius:8px}
+.wp-day-date{color:var(--heather);font-weight:600;font-size:14px}
+.wp-day h3{margin:4px 0 6px}
+.wp-day p{margin:8px 0 0}
+.wp-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:32px;margin-top:32px}
+.wp-two:first-child{margin-top:0}
+h2+.wp-two{margin-top:0}
+.wp-meter-row{margin-bottom:14px}
+.wp-meter{height:14px;background:var(--track);border-radius:7px;overflow:hidden;margin-top:6px}
+.wp-meter i{display:block;height:100%;background:var(--fell)}
+.wp-meter i.over{background:var(--heather)}
+
+/* Inputs inside lists */
+.wp-lab{display:block;font-size:13px;color:var(--soft);margin:8px 0 3px}
+.wp-cell{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--control-line);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
+textarea.wp-cell{resize:vertical;min-height:72px}
+.wp-num{max-width:120px}
+/* The box is 24px; the label around it is the 44px tap area. */
+.wp-tick{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:-10px -10px 0;cursor:pointer}
+td .wp-tick{margin:0 -10px}
+.wp-check{width:24px;height:24px;margin:0;accent-color:var(--lake);cursor:pointer}
+.wp-cell::placeholder{color:var(--soft);opacity:1}
+.wp-x{background:transparent;border:0;color:var(--soft);font-size:24px;line-height:1;min-width:44px;min-height:44px;cursor:pointer;border-radius:6px}
+.wp-x:hover{color:var(--heather)}
+.wp-link{background:none;border:0;padding:0;color:var(--lake);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;min-height:44px}
+
+/* Add forms */
+.wp-add{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end;margin-bottom:18px}
+.wp-add .kit-field{flex:0 1 180px}
+.wp-add .wp-grow{flex:1 1 240px}
+.wp-add .wp-narrow{flex:0 1 100px}
+
+/* Tasks */
+.wp-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.wp-chip{font:inherit;font-size:14px;font-weight:500;min-height:44px;padding:6px 14px;border-radius:22px;border:1px solid var(--control-line);background:var(--bg);color:var(--ink);cursor:pointer}
+.wp-chip[aria-pressed=true]{background:var(--lake);border-color:var(--lake);color:var(--lake-ink)}
+.wp-month{margin:24px 0 2px;color:var(--lake)}
+.wp-task{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.wp-task-t{font-weight:600}
+input.wp-task-t{border-color:transparent;padding-inline:4px;margin-left:-5px}
+input.wp-task-t:hover{border-color:var(--line)}
+.wp-notes{margin-top:4px;font-size:14px;color:var(--soft);border-color:transparent;padding-inline:4px;margin-left:-5px;min-height:36px}
+.wp-notes:hover{border-color:var(--line)}
+.wp-task.done .wp-task-t{text-decoration:line-through;color:var(--soft)}
+.wp-task-ctl{display:flex;gap:6px;align-items:center}
+.wp-task-ctl .wp-cell{width:auto}
+@media (max-width:720px){
+  .wp-task{grid-template-columns:32px minmax(0,1fr)}
+  .wp-task-ctl{grid-column:2;flex-wrap:wrap}
+  .wp-task-ctl .wp-cell{flex:1 1 130px}
+}
+
+/* Guests and budget tables */
+.wp-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:20px}
+.wp-counts div{background:var(--panel);padding:12px 14px;border-radius:8px;font-size:14px;color:var(--soft)}
+.wp-counts b{display:block;font:700 30px/1.05 var(--display);color:var(--ink)}
+.wp-counts-tight{margin:0}
+.wp-scroll{overflow-x:auto}
+.wp-table{width:100%;border-collapse:collapse}
+.wp-table th{text-align:left;font-size:13px;color:var(--soft);font-weight:500;padding:6px}
+.wp-table td{padding:5px 6px;border-top:1px solid var(--line);vertical-align:middle}
+.wp-table tfoot th{color:var(--ink);font-weight:700;font-size:15px;border-top:2px solid var(--ink)}
+@media (max-width:720px){
+  .wp-stack thead{display:none}
+  .wp-stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}
+  .wp-stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8.5em}
+  .wp-stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;padding-top:10px;font-size:13px;color:var(--soft)}
+  .wp-stack tfoot tr{display:flex;flex-wrap:wrap;gap:12px}
+  .wp-stack tfoot th{border:0;padding:0}
+}
+
+/* Suppliers */
+.wp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}
+.wp-card{background:var(--panel);padding:14px 16px;border-radius:8px}
+.wp-card-top{display:flex;gap:8px;align-items:center}
+.wp-card-name{font:700 21px var(--display);border-color:transparent;background:transparent;padding-inline:4px;margin-left:-5px}
+.wp-card-name:hover{border-color:var(--line)}
+.wp-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+/* Sharing */
+.wp-people{list-style:none;padding:0;margin:0 0 16px}
+.wp-people li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+
+.wp-empty{padding:28px;text-align:center;background:var(--panel);border-radius:8px}
+.wp-empty p{margin:0 auto 14px;color:var(--soft)}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.wp-table select.wp-cell{min-width:116px}

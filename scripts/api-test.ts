@@ -376,7 +376,13 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok(ledgerOn.status === 200 && ledgerOn.body.games.includes('founders_ledger'), 'access: an opt-in game turned on for ann');
   // Tom too, so "another player cannot load it" below reaches the handler's owner check, not the 403.
   ok((await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'founders_ledger', enabled: true })).status === 200, 'access: and for tom');
-  for (const g of GAMES as { key: string; slug: string; label: string }[]) {
+  // The wedding planner is opt-in as well; it has its own section below, since its plan is shared
+  // between accounts and edited by operations rather than saved whole.
+  ok((await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'wedding', enabled: true })).status === 200, 'access: the planner turned on for ann');
+  ok((await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'wedding', enabled: true })).status === 200, 'access: and for tom');
+  // The games that keep a list of whole saves, which the checks below assume.
+  const SAVE_GAMES = (GAMES as { key: string; slug: string; label: string }[]).filter(g => g.slug !== 'wedding');
+  for (const g of SAVE_GAMES) {
     ok((await play('GET', g.slug, undefined)).status === 401, `${g.slug}: no token, 401`);
     const created = await play('POST', g.slug, A2, undefined, { name: `${g.label} test` });
     ok(created.status === 201 && typeof created.body.gameId === 'string', `${g.slug}: create`);
@@ -394,7 +400,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await play('PUT', g.slug, A2, '00000000-0000-4000-8000-000000000000', { state: loaded.body.state, version: 0 })).status === 404, `${g.slug}: save to a missing game is 404, not success`);
     ok((await play('GET', g.slug, A2, 'not-a-uuid')).status === 404, `${g.slug}: malformed id is 404, not a server error`);
     ok((await play('GET', g.slug, T, id)).status === 404, `${g.slug}: another player cannot load it`);
-    const others = (GAMES as { slug: string }[]).filter(o => o.slug !== g.slug);
+    const others = SAVE_GAMES.filter(o => o.slug !== g.slug);
     ok((await play('GET', others[0].slug, A2, id)).status === 404, `${g.slug}: not visible through another game's endpoint`);
   }
   // Thrash Margin checks a save before storing it (shared/sim/validate.ts): impossible saves are 400s.
@@ -567,7 +573,7 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok(ledgerAll.status === 200, 'opt-in: on for everyone');
   ok((await play('GET', 'founders-ledger', CA)).status === 200 && (await play('GET', 'founders-ledger', T)).status === 200, 'opt-in: on for everyone includes accounts at every game');
   const carolNow = await admin.query(`SELECT game_access FROM users WHERE username = 'carol'`);
-  ok(JSON.stringify(carolNow.rows[0].game_access) === JSON.stringify(allKeys), `opt-in: a NULL account gets the defaults plus the opt-in game (got ${JSON.stringify(carolNow.rows[0].game_access)})`);
+  ok(JSON.stringify(carolNow.rows[0].game_access) === JSON.stringify(allKeys.filter(k => defaultKeys.includes(k) || k === 'founders_ledger')), `opt-in: a NULL account gets the defaults plus the opt-in game (got ${JSON.stringify(carolNow.rows[0].game_access)})`);
   await adminApi('POST', 'access-all', T, { game: 'founders_ledger', enabled: false });
   ok((await play('GET', 'founders-ledger', CA)).status === 403 && (await play('GET', 'tea-race', CA)).status === 200, 'opt-in: off for everyone again, other games kept');
   await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'founders_ledger', enabled: true });
@@ -585,6 +591,91 @@ async function suite(mode: 'fresh' | 'legacy') {
   {
     const opened = await call(handlers.play, 'GET', { kind: 'founders-ledger', open: '1' }, undefined, A2);
     ok(opened.status === 200 && opened.body.saves.length === 1 && opened.body.state?.reviews?.length === 2 && typeof opened.body.version === 'number', 'ledger: ?open=1 returns the ledger in one reply');
+  }
+
+  // --- The wedding planner: one plan shared by two accounts ------------------------------------------
+  {
+    const TOM = T;
+    const wed = (method: string, token: string | undefined, query: Record<string, string> = {}, body?: unknown) =>
+      call(handlers.play, method, { kind: 'wedding', ...query }, body, token);
+    const tasks = (n: number) => Array.from({ length: n }, (_, i) => ({ op: 'put', col: 'tasks', id: `t${i}`, item: { t: `Task ${i}`, due: '2027-01-01' } }));
+    ok((await wed('GET', undefined)).status === 401, 'wedding: no token, 401');
+    ok((await wed('GET', CA)).status === 403, 'wedding: an account without the planner is refused (403)');
+    ok((await wed('GET', A2)).status === 200 && (await wed('GET', A2)).body.plan === null, 'wedding: no plan to begin with');
+    const made = await wed('POST', A2, {}, {});
+    const P = made.body.plan?.id as string;
+    ok(made.status === 201 && made.body.plan.role === 'owner' && made.body.version === 0, 'wedding: ann starts a plan and owns it');
+    ok(made.body.plan.people.length === 1 && made.body.plan.people[0].you === true, 'wedding: ann alone shares it');
+    const again = await wed('POST', A2, {}, {});
+    ok(again.status === 200 && again.body.plan.id === P, 'wedding: a second start returns the same plan');
+    const load = await wed('PATCH', A2, { id: P }, { ops: tasks(35) });
+    ok(load.status === 200 && load.body.version === 1 && Object.keys(load.body.state.tasks).length === 35, 'wedding: edits applied, version 1');
+    ok((await wed('PATCH', A2, { id: P }, { ops: [{ op: 'put', col: 'nope', id: 'x', item: {} }] })).status === 400, 'wedding: a malformed edit is 400');
+    ok((await wed('PATCH', A2, { id: P }, { ops: [] })).status === 400, 'wedding: an empty edit is 400');
+    ok((await wed('PATCH', A2, { id: P }, {})).status === 400, 'wedding: an edit with no ops is 400');
+    ok((await wed('PATCH', A2, { id: 'not-a-uuid' }, { ops: tasks(1) })).status === 404, 'wedding: a malformed id is 404');
+    ok((await wed('PATCH', A2, { id: '00000000-0000-4000-8000-000000000000' }, { ops: tasks(1) })).status === 404, 'wedding: a missing plan is 404');
+    const junk = await wed('PATCH', A2, { id: P }, { ops: [{ op: 'put', col: 'guests', id: 'g', item: { name: '<b>x</b>', n: 'lots', rsvp: 'Maybe', extra: 'x' } }] });
+    ok(junk.status === 200 && JSON.stringify(junk.body.state.guests.g) === JSON.stringify({ name: '<b>x</b>', side: 'Both', n: 1, ev: { reg: false, fri: false, sat: false, sun: false }, rsvp: 'Awaiting', diet: '' }), 'wedding: items are cleaned before storing');
+    ok((await wed('GET', A2, { id: P, since: '2' })).body.unchanged === true, 'wedding: polling an unchanged plan is cheap');
+    ok((await wed('GET', A2, { id: P, since: '1' })).body.version === 2, 'wedding: polling a changed plan returns it');
+
+    // Tom is signed in and has the planner, but is not on Ann's plan: nothing of it reaches him.
+    ok((await wed('GET', TOM)).body.plan === null, 'wedding: another account does not see the plan');
+    ok((await wed('GET', TOM, { id: P })).status === 404, 'wedding: nor by its id');
+    ok((await wed('PATCH', TOM, { id: P }, { ops: [{ op: 'del', col: 'tasks', id: 't0' }] })).status === 404, 'wedding: nor edit it by its id');
+    ok((await wed('POST', TOM, { id: P, member: 'add' }, { username: 'Tom' })).status === 404, 'wedding: nor add himself to it');
+    ok((await wed('DELETE', TOM, { id: P })).status === 403, 'wedding: nor delete it');
+    ok(Object.keys((await wed('GET', A2, { id: P })).body.state.tasks).length === 35, 'wedding: and the plan is untouched');
+
+    // Ann shares it with Tom, by username, in any case.
+    ok((await wed('POST', A2, { id: P, member: 'add' }, { username: 'nobody-here' })).status === 404, 'wedding: an unknown username is 404');
+    ok((await wed('POST', A2, { id: P, member: 'add' }, { username: 'ann' })).status === 409, 'wedding: the owner cannot add herself');
+    ok((await wed('POST', A2, { id: P, member: 'add' }, {})).status === 400, 'wedding: a username is required');
+    const shared = await wed('POST', A2, { id: P, member: 'add' }, { username: 'tom' });
+    ok(shared.status === 200 && shared.body.plan.people.length === 2 && shared.body.plan.people.some((p: any) => p.username === 'Tom' && p.hasAccess), 'wedding: tom added, and shown with access');
+    ok((await wed('POST', A2, { id: P, member: 'add' }, { username: 'Tom' })).status === 409, 'wedding: adding him twice is 409');
+    const tomView = await wed('GET', TOM);
+    ok(tomView.body.plan?.id === P && tomView.body.plan.role === 'member' && Object.keys(tomView.body.state.tasks).length === 35, 'wedding: tom now opens the same plan as a member');
+    ok((await wed('POST', TOM, {}, {})).body.plan.id === P, 'wedding: and starting a plan gives him the shared one, not a second');
+
+    // Both edit at once: every edit from both is kept.
+    const burst = await Promise.all([
+      ...Array.from({ length: 8 }, (_, i) => wed('PATCH', A2, { id: P }, { ops: [{ op: 'put', col: 'guests', id: `a${i}`, item: { name: `Ann's ${i}` } }] })),
+      ...Array.from({ length: 8 }, (_, i) => wed('PATCH', TOM, { id: P }, { ops: [{ op: 'put', col: 'guests', id: `t${i}`, item: { name: `Tom's ${i}` } }] })),
+    ]);
+    const afterBurst = (await wed('GET', A2, { id: P })).body;
+    ok(burst.every(r => r.status === 200) && Object.keys(afterBurst.state.guests).length === 17, `wedding: 16 edits from two accounts at once all kept (got ${Object.keys(afterBurst.state.guests).length} guests, statuses ${burst.map(r => r.status).join(',')})`);
+    ok(afterBurst.version === 2 + 16, 'wedding: one version per edit');
+
+    // What a member may and may not do.
+    ok((await wed('POST', TOM, { id: P, member: 'add' }, { username: 'carol' })).status === 403, 'wedding: a member cannot add people');
+    ok((await wed('POST', TOM, { id: P, member: 'remove' }, { username: 'ann' })).status === 404, 'wedding: nor remove the owner');
+    ok((await wed('DELETE', TOM, { id: P })).status === 403, 'wedding: nor delete the plan');
+    // Access is still checked per request: a member whose access is turned off is refused at once.
+    await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'wedding', enabled: false });
+    ok((await wed('GET', TOM, { id: P })).status === 403, 'wedding: a member without the planner is refused (403)');
+    const lacking = (await wed('GET', A2)).body.plan.people.find((p: any) => p.username === 'Tom');
+    ok(lacking && lacking.hasAccess === false, 'wedding: and the owner is told he needs access');
+    await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'wedding', enabled: true });
+
+    // Leaving, removing, and an account that already has a plan of its own.
+    ok((await wed('POST', TOM, { id: P, member: 'remove' }, { username: 'Tom' })).body.left === true, 'wedding: a member can leave');
+    ok((await wed('GET', TOM)).body.plan === null && (await wed('GET', TOM, { id: P })).status === 404, 'wedding: and then sees nothing of it');
+    const own = await wed('POST', TOM, {}, {});
+    ok(own.status === 201 && own.body.plan.id !== P, 'wedding: tom starts a plan of his own');
+    ok((await wed('POST', A2, { id: P, member: 'add' }, { username: 'Tom' })).status === 409, 'wedding: an account with its own plan cannot be added to another');
+    ok((await wed('DELETE', TOM, { id: own.body.plan.id })).status === 200, 'wedding: he deletes his own plan');
+    ok((await wed('POST', A2, { id: P, member: 'add' }, { username: 'Tom' })).status === 200, 'wedding: and can then be added');
+    const removed = await wed('POST', A2, { id: P, member: 'remove' }, { username: 'Tom' });
+    ok(removed.status === 200 && removed.body.plan.people.length === 1, 'wedding: the owner removes him');
+    ok((await wed('GET', TOM)).body.plan === null, 'wedding: and he sees nothing of it');
+
+    // Size limits.
+    ok((await wed('PATCH', A2, { id: P }, { ops: tasks(201) })).status === 400, 'wedding: more than 200 edits at once refused');
+    const big = await wed('PATCH', A2, { id: P }, { ops: [{ op: 'put', col: 'tasks', id: 'big', item: { t: 'x', notes: 'y'.repeat(5000) } }] });
+    ok(big.status === 400, 'wedding: an oversized item refused');
+    ok(!(await wed('GET', A2, { id: P })).body.state.tasks.big, 'wedding: and not stored');
   }
 
   // --- The ledger's coach (Claude) -------------------------------------------------------------------
@@ -738,7 +829,7 @@ async function suite(mode: 'fresh' | 'legacy') {
   // --- Storage limits ---------------------------------------------------------------------------------
   // The Founder's Ledger keeps one ledger per account, so a second create returns the first (checked
   // in its own section); it takes no names or seed to cut down.
-  for (const g of (GAMES as { slug: string }[]).filter(x => x.slug !== 'founders-ledger')) {
+  for (const g of SAVE_GAMES.filter(x => x.slug !== 'founders-ledger')) {
     const odd = await play('POST', g.slug, A2, undefined, { name: 12345, humanNames: Array(500).fill('x'.repeat(5000)), seed: 'y'.repeat(10000) });
     ok(odd.status === 201, `${g.slug}: odd create body accepted with safe values, not a server error (got ${odd.status})`);
     if (odd.status === 201) {
@@ -777,7 +868,11 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok((await play('PUT', 'tea-race', A2, teaId, { state: teaState })).status === 200, 'saves: accepted again once space is freed');
 
   // Delete last, so the cascade does not matter to the checks above.
-  for (const g of GAMES as { slug: string }[]) {
+  {
+    const mine = await play('GET', 'wedding', A2);
+    ok((await play('DELETE', 'wedding', A2, mine.body.plan.id)).status === 200 && (await play('GET', 'wedding', A2)).body.plan === null, 'wedding: delete');
+  }
+  for (const g of SAVE_GAMES) {
     const list = await play('GET', g.slug, A2);
     for (const s of list.body.saves as { id: string }[]) await play('DELETE', g.slug, A2, s.id);
     ok((await play('GET', g.slug, A2)).body.saves.length === 0, `${g.slug}: delete`);

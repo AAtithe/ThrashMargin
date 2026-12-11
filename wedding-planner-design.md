@@ -1,0 +1,62 @@
+# Wedding planner: design and build log
+
+A private planning tool for one couple, served on the portal's accounts at `/wedding/`. Not a game:
+it is on the portal because the portal already has sign-in, per-account access, a database and a
+deployment, so a planner the couple can both open from their phones costs one package and nothing to run.
+
+## What it plans
+
+A registry wedding in London (target Friday 13 August 2027) and three days in the Lake District over
+the August bank holiday weekend: Friday 27 August party, Saturday 28 August the big day, Sunday
+29 August lunch for everybody. Monday 30 August is the bank holiday. The four events and their
+dates live in `shared/plan.ts` (`EVENTS`); each date can be changed on the Overview.
+
+## Screens
+
+| Section | What it holds |
+|---|---|
+| Overview | Countdowns, the four events (place, time, date, headcount), the next six open tasks, progress and budget meters |
+| Plan | The checklist: add, tick, rename, re-date, assign to Tom, Angelina or Both, notes; filters by open, overdue, person, done. "Load the recommended plan" adds 35 dated tasks worked back from the events |
+| Guests | One row per household with a number of people, the events each is invited to, reply and dietary needs; counts per event in people, not rows; CSV download |
+| Budget | A target, and lines with estimate, quote or actual and paid; standard categories on request |
+| Suppliers | Status from researching to paid, contact, quote, deposit date, notes |
+| Sharing | Who shares the plan, adding the other person by portal username, leaving, the plan's name |
+
+Undo (button or Ctrl or Cmd+Z) reverses the last edits, fifty deep.
+
+## How sharing works
+
+- The account that starts a plan owns it. The owner adds others by username (`config.members`), up to
+  four. An account in a plan cannot start or be added to another: one plan per account.
+- Owner and members read and edit alike. Only the owner adds, removes or deletes; a member may leave.
+- Access to the app is still per account (opt-in, Admin page). A member without it gets 403 like any
+  game, and the Sharing tab tells the owner who still needs it turned on.
+
+## How edits are kept
+
+The browser never sends the whole plan. Each edit is a list of operations on single items (`put` the
+whole item, or `del`), shared by browser and server in `shared/plan.ts`. The server locks the plan's
+row, applies the operations to the stored plan, cleans every item to its fields and types, and returns
+the result. The browser (`src/sync.ts`) shows its edits at once, sends one request at a time, lays any
+unsent edits over each reply, retries when the connection drops, and polls every 15 seconds (and on
+returning to the tab) for the other person's edits. Two people editing different items at the same
+moment both keep their work; the same item edited by both ends with whichever landed last.
+
+Limits: 200 operations per request, 1,500 items per list, 4 KB per item, and the portal's 512 KB per
+save and 25 MB per account (counted against the owner).
+
+## Tests
+
+- `npm run drive --workspace=packages/wedding` (in `npm run check`): every refusal and clean-up rule,
+  reference equality on a no-op, the item cap, undo over 200 random histories, the templates, the
+  sums the screens show, the weekdays of every date, and two simulated browsers editing one plan
+  through bursts, a clash on one item, a dropped connection, a refused change and an expired sign-in.
+- `npm run test:api`: sign-in and access, start and restart, edits and refusals, polling, an outsider
+  unable to read, edit, join or delete by id, sharing by username, sixteen simultaneous edits from two
+  accounts all kept, member limits, access removed mid-plan, leaving, removal, size limits.
+- `npm run check:ui -- wedding`: every section at 375 and 1440 wide, light and dark.
+
+## Build log
+
+- 2026-12-11: first version. Package, shared plan model, API with sharing, sync with undo, six sections,
+  landing card (hidden until an admin turns the planner on), harness, API tests, UI audit.

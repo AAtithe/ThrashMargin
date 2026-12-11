@@ -56,6 +56,8 @@ const GAMES = [
   { key: 'fireline', dir: 'packages/fireline', port: 5406, begin: /Begin the battle/ },
   // No lobby: it opens the account's one ledger directly (as in loading-check's checkLedger).
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5407, ledger: true },
+  // No lobby either: it opens the account's one shared plan, a section per #hash.
+  { key: 'wedding', dir: 'packages/wedding', port: 5410, planner: true },
   // landing/ is static HTML; served by a tiny file server here.
   { key: 'landing', dir: 'landing', port: 5408, landing: true },
 ];
@@ -306,6 +308,34 @@ async function checkGame(browser, g) {
   if (g.landing) {
     for (const [screen, url] of [['home', '/'], ['privacy', '/privacy.html']]) {
       await auditScreen(browser, g, screen, async p => { await serveApi(p); await p.goto(base + url); });
+    }
+    return;
+  }
+  if (g.planner) {
+    // A plan part-way through: every list has rows, so every kind of control is measured.
+    const plan = {
+      v: 1,
+      tasks: {
+        a: { t: 'Agree the budget ceiling', due: '2026-12-20', who: 'Both', done: true, notes: 'Hold back 10 percent.' },
+        b: { t: 'Shortlist Lake District venues', due: '2027-01-15', who: 'Tom', done: false, notes: '' },
+        c: { t: 'Block-book guest accommodation', due: '2027-02-28', who: 'Angelina', done: false, notes: 'Agree a release date.' },
+      },
+      guests: {
+        g1: { name: 'Granny Stanley', side: 'Tom', n: 2, ev: { reg: true, fri: true, sat: true, sun: true }, rsvp: 'Yes', diet: 'No shellfish' },
+        g2: { name: 'The Okafors', side: 'Angelina', n: 4, ev: { reg: false, fri: false, sat: true, sun: true }, rsvp: 'Awaiting', diet: '' },
+      },
+      budget: { 'cat-00': { cat: 'Venue hire', sup: 'Lakeside Hall', est: 18000, act: 17500, paid: 5000 }, 'cat-01': { cat: 'Flowers', sup: '', est: 2500, act: 0, paid: 0 } },
+      suppliers: { s1: { name: 'Lakeside Hall', role: 'Venue', st: 'Booked', contact: 'Events team', quote: 17500, dep: '2027-02-15', notes: 'Exclusive use Friday to Monday.' } },
+      events: { sat: { place: 'Lakeside Hall', time: '2pm', date: '' } },
+      settings: { main: { target: 45000, title: 'Tom and Angelina' } },
+    };
+    const reply = { plan: { id: 'ui-check-plan', role: 'owner', people: [{ username: 'local-dev', owner: true, you: true, hasAccess: true }, { username: 'partner', owner: false, you: false, hasAccess: false }] }, state: plan, version: 3 };
+    for (const screen of ['overview', 'plan', 'guests', 'budget', 'suppliers', 'sharing']) {
+      await auditScreen(browser, g, screen, async p => {
+        await p.route('**/api/**', route => route.fulfill({ status: 200, json: route.request().method() === 'GET' && route.request().url().includes('since=') ? { unchanged: true, version: 3 } : reply }));
+        await p.goto(`${base}/#${screen}`);
+        await p.waitForSelector('[data-testid=sync-status]', { timeout: 15000 });
+      });
     }
     return;
   }
