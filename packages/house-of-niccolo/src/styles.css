@@ -84,6 +84,12 @@
   --hn-doria-ink: #7b3d91;
   --hn-vatachino-ink: #22652f;
   --hn-medici-ink: #6e5208;
+  /* Armies (components/BattleReport.tsx, ArmyPanel.tsx): the foe's banner (a prince's army, raiders,
+     brigands) and its name as lettering, and a rank's chevrons, held and still to win. */
+  --hn-foe: #5b4636;
+  --hn-foe-ink: #4f3b2c;
+  --hn-chevron: #a8741c;
+  --hn-chevron-off: #b9a07a;
   /* The net-worth chart's lines (components/WorthChart.tsx). By daylight the house colours themselves;
      by candlelight steps of the same hues that pass the dataviz palette validator against the dark
      parchment (lightness band, colour-blind separation), which the bright -ink tints do not. */
@@ -228,6 +234,10 @@
   --hn-doria-ink: #cf94e6;
   --hn-vatachino-ink: #79d38c;
   --hn-medici-ink: #f2c94c;
+  --hn-foe: #b8a48a;
+  --hn-foe-ink: #d8c4a6;
+  --hn-chevron: #e8c66a;
+  --hn-chevron-off: #6e5a40;
   --hn-chart-player: #5a9be8;
   --hn-chart-stpol: #e06a60;
   --hn-chart-doria: #b77fd0;
@@ -728,6 +738,15 @@ button:focus:not(:focus-visible) {
 .hn-map svg.hn-targeting {
   cursor: crosshair;
 }
+/* Over a town with one of your units selected: a right-click sends it (or cannot, and says why). */
+.hn-map svg.hn-ordering,
+.hn-map svg.hn-ordering * {
+  cursor: crosshair !important;
+}
+.hn-map svg.hn-order-no,
+.hn-map svg.hn-order-no * {
+  cursor: not-allowed !important;
+}
 /* A carved inner edge round the map, drawn over it without catching the mouse. */
 .hn-map-wrap::after {
   content: "";
@@ -974,6 +993,166 @@ button:focus:not(:focus-visible) {
   padding-left: 0.45rem;
   padding-right: 0.45rem;
 }
+/* Trading (TradePanel.tsx): the deal bar, the best market, loads worth carrying, the hold, routes. */
+.hn-deal-bar {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.55rem;
+}
+.hn-hold-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.1rem 0.8rem;
+  font-size: 0.82rem;
+  color: var(--ui-text-soft);
+}
+.hn-hold-line b {
+  color: var(--ui-text);
+}
+.hn-lot-n {
+  min-width: 7.5rem;
+  text-align: center;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.hn-deal-note {
+  margin: 0;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.82rem;
+  border-left: 3px solid var(--ui-verdigris);
+  background: var(--ui-tint-verdigris);
+  border-radius: 3px;
+}
+.hn-good-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ui-text-soft);
+  margin-left: 1.45rem;
+}
+.hn-good-sub .hn-held {
+  color: var(--ui-text);
+}
+.hn-tag {
+  display: inline-block;
+  margin-left: 0.3rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--ui-brass);
+  border-radius: 3px;
+  background: var(--ui-tint-brass);
+  color: var(--ui-text);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+.hn-best {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.hn-best-sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hn-market td.hn-col-best {
+  font-size: 0.8rem;
+}
+.hn-market th,
+.hn-market td {
+  padding-left: 0.18rem;
+  padding-right: 0.18rem;
+}
+.hn-sellhere,
+.hn-makeroute {
+  border-color: var(--ui-brass);
+  box-shadow: inset 3px 0 0 var(--ui-brass);
+  font-size: 0.84rem;
+}
+.hn-sellhere {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+}
+.hn-soft-line {
+  display: block;
+  color: var(--ui-text-soft);
+  font-size: 0.8rem;
+  margin-top: 0.15rem;
+}
+.hn-ideas {
+  margin: 0 0 0.6rem;
+}
+.hn-ideas-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 700;
+  font-size: 0.86rem;
+  margin: 0.2rem 0 0.35rem;
+}
+.hn-idea {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: start;
+}
+.hn-idea-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 700;
+}
+.hn-idea-days {
+  font-weight: normal;
+  font-size: 0.8rem;
+  color: var(--ui-text-soft);
+}
+.hn-idea-figs {
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.hn-hold-count {
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hn-cargo {
+  font-size: 0.84rem;
+}
+.hn-cargo-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+}
+.hn-cargo-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.hn-cargo-paid {
+  color: var(--ui-text-soft);
+  font-size: 0.8rem;
+}
+.hn-cargo-line {
+  margin-top: 0.15rem;
+}
+.hn-route-est {
+  margin: 0.2rem 0 0.5rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.hn-sale-what {
+  display: block;
+}
+.hn-sale-who {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--ui-text-soft);
+}
+
 .hn-total td {
   border-top: 2px solid var(--ui-rule-strong);
   border-bottom: 3px double var(--ui-rule-strong);
@@ -1213,6 +1392,78 @@ button:focus:not(:focus-visible) {
   font-size: 0.88rem;
   margin-bottom: 0.25rem;
 }
+/* An objective's text, its tick and its info button. */
+.hn-goal-text {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.4rem;
+  min-width: 0;
+}
+
+/* The info button beside an objective (components/InfoTip.tsx) and its bubble. The bubble lies in
+   the flow under the objective's line, the width of the objective, so it can never be wider than the
+   panel or cover another control. No transition of its own: it appears and goes at once. */
+.hn-tip-btn.kit-btn {
+  --kit-btn-face: transparent;
+  --kit-btn-edge: transparent;
+  --kit-btn-ink: var(--ui-brass);
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  background-image: none;
+}
+.hn-tip-i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-family: var(--hn-font-body);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.hn-tip-btn:hover .hn-tip-i,
+.hn-tip-btn[aria-expanded="true"] .hn-tip-i {
+  background: var(--ui-brass);
+  border-color: var(--ui-brass);
+  color: var(--ui-on-accent);
+}
+.hn-tip {
+  display: block;
+  box-sizing: border-box;
+  margin: 0.1rem 0 0.4rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--ui-rule-strong);
+  border-left: 4px solid var(--ui-gold);
+  border-radius: 4px;
+  background: var(--ui-panel-raised);
+  color: var(--ui-text);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+.hn-tip[hidden] {
+  display: none;
+}
+/* Phones: the kit's 40px target, drawn no bigger, so the objective's line keeps its height. */
+@media (max-width: 720px), (pointer: coarse) {
+  .hn-tip-btn.kit-btn {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    margin: -8px -8px;
+  }
+}
+
 /* Story's advice under an objective a new player can stall on. */
 .hn-goal-hint {
   margin: 0.3rem 0 0;
@@ -1917,7 +2168,7 @@ button:focus:not(:focus-visible) {
   padding: 0.26rem 0.55rem;
   font-size: 0.78rem;
 }
-@media (min-width: 901px) and (max-width: 1360px) {
+@media (min-width: 901px) and (max-width: 1480px) {
   .hn-menu-label {
     position: absolute;
     width: 1px;
@@ -2744,3 +2995,294 @@ button:focus:not(:focus-visible) {
 :root[data-motion="off"] .hn-showme {
   animation: none;
 }
+
+/* ---------------------------------------------------------------------------------------------
+   RTS controls (2026-12-10): a refusal beside the pointer, the speed buttons' keys, full screen,
+   and the keyboard shortcuts sheet. Colours are the existing tokens, in both modes.
+   --------------------------------------------------------------------------------------------- */
+
+/* An order refused on the map: said beside where it was given, not in the corner. After the phone
+   rules above, so their stretched toast does not apply to it. */
+.hn-toast.is-near {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 40;
+  font-size: 0.84rem;
+  border-left-color: var(--ui-bad);
+  pointer-events: none;
+  animation-name: hn-toast-in;
+}
+
+/* The speed buttons' keys: a small cap after the word, on a wide screen with a mouse only. */
+.hn-speed-key {
+  display: none;
+}
+@media (min-width: 1700px) and (hover: hover) and (pointer: fine) {
+  .hn-speed-key {
+    display: inline-block;
+    min-width: 1.05em;
+    margin-left: 0.1rem;
+    padding: 0 0.22em;
+    border: 1px solid var(--ui-wood-text-soft);
+    border-radius: 3px;
+    font: 600 0.66rem/1.3 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    color: var(--ui-wood-text);
+    text-align: center;
+  }
+}
+
+/* Full screen: the header's button beside the Menu, and in full screen the portal's bar goes, so
+   the map takes the room. */
+.hn-full-btn.kit-btn {
+  flex: none;
+  min-width: 40px;
+  padding: 0.26rem 0.4rem;
+}
+.hn-screen:fullscreen {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.hn-screen:fullscreen > .portal-nav {
+  display: none !important;
+}
+.hn-head-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+/* A narrow desktop: the header's gaps close up a little to make room for the button. */
+@media (min-width: 901px) and (max-width: 1040px) {
+  .hn-head { gap: 0.45rem 0.35rem; }
+  .hn-head-tools { gap: 0.25rem; }
+  /* The date as a phone shows it ("3 Mar 1460"). */
+  .hn-res--date .hn-res-val { min-width: 5.6rem; }
+  .hn-date-long { display: none; }
+  .hn-date-short { display: inline; }
+}
+@media (max-width: 900px) {
+  .hn-head-tools { grid-area: menu; gap: 0.3rem; }
+  .hn-full-btn.kit-btn { padding: 0.2rem 0.35rem; }
+}
+
+/* The keyboard shortcuts sheet. */
+.hn-keys h3 {
+  margin: 1rem 0 0.35rem;
+}
+.hn-keys-list {
+  margin: 0;
+}
+.hn-keys-row {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 11rem) 1fr;
+  gap: 0.2rem 0.8rem;
+  padding: 0.3rem 0;
+  border-top: 1px dotted var(--ui-rule);
+}
+.hn-keys-row dt {
+  font-weight: 600;
+}
+.hn-keys-row dd {
+  margin: 0;
+}
+.hn-keys-or {
+  color: var(--ui-text-soft);
+  font-size: 0.85em;
+}
+.hn-kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--ui-rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--ui-panel-raised);
+  color: var(--ui-text);
+  font: 600 0.82rem/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .hn-keys-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Armies (sim/armies.ts; Story and Free play). The battle report card, its one-line strip for the
+   news, the popup over the map, and a company's captain, rank, stance, escort and battles.
+   --------------------------------------------------------------------------------------------- */
+.hn-battle-card {
+  border: 1px solid var(--ui-rule);
+  border-left: 5px solid var(--ui-rule-strong);
+  border-radius: 5px;
+  background: var(--ui-panel-raised);
+  padding: 0.5rem 0.65rem 0.55rem;
+  margin: 0.25rem 0 0.45rem;
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+.hn-battle-card.is-won { border-left-color: var(--ui-good); }
+.hn-battle-card.is-lost { border-left-color: var(--ui-bad); }
+.hn-battle-card.is-withdrew { border-left-color: var(--ui-warn); }
+.hn-battle-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.hn-battle-kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.hn-battle-result {
+  font-family: var(--hn-font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.hn-battle-result.is-won { color: var(--ui-good); }
+.hn-battle-result.is-lost { color: var(--ui-bad); }
+.hn-battle-result.is-withdrew { color: var(--ui-warn); }
+.hn-battle-where { margin: 0.1rem 0 0.4rem; color: var(--ui-text-soft); }
+.hn-battle-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.4rem;
+  align-items: start;
+}
+.hn-battle-vs {
+  align-self: center;
+  font-style: italic;
+  font-size: 0.78rem;
+  color: var(--ui-text-soft);
+}
+.hn-battle-side {
+  min-width: 0;
+  padding: 0.3rem 0.4rem;
+  border-radius: 4px;
+  background: var(--ui-panel-sunk);
+}
+.hn-battle-side-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.hn-battle-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.hn-battle-banner { flex: none; }
+.hn-battle-pole { stroke: var(--map-wood); stroke-width: 1.6px; fill: none; }
+.hn-battle-flag { stroke: var(--map-ink); stroke-width: 0.8px; }
+.hn-battle-dl {
+  margin: 0.25rem 0 0;
+  display: grid;
+  gap: 0.05rem;
+}
+.hn-battle-dl div { display: flex; justify-content: space-between; gap: 0.4rem; }
+.hn-battle-dl dt { color: var(--ui-text-soft); }
+.hn-battle-dl dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hn-battle-facts {
+  margin: 0.45rem 0 0;
+  padding-left: 1.1rem;
+}
+.hn-battle-facts li { margin: 0.05rem 0; }
+.hn-battle-note { margin: 0.35rem 0 0; font-style: italic; }
+.hn-battle-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--ui-text-soft);
+}
+.hn-battle-strip-score { font-weight: 700; color: var(--ui-text); font-variant-numeric: tabular-nums; }
+.hn-battle-strip-vs { color: var(--ui-text-soft); }
+.hn-battle-strip-text { margin-left: 0.2rem; }
+.hn-battle-strip.is-won .hn-battle-strip-text { color: var(--ui-good); }
+.hn-battle-strip.is-lost .hn-battle-strip-text { color: var(--ui-bad); }
+.hn-battle-strip.is-withdrew .hn-battle-strip-text { color: var(--ui-warn); }
+
+/* The popup: over the map's top left, under the alerts, never wider than the map. */
+.hn-battle-pop {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  z-index: 6;
+  width: min(23rem, calc(100% - 1.2rem));
+  max-height: calc(100% - 1.2rem);
+  overflow-y: auto;
+  padding: 0.45rem 0.55rem 0.55rem;
+  border: 2px solid var(--ui-wood-dark);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px var(--ui-shadow);
+  animation: hn-toast-in 180ms ease-out;
+}
+.hn-battle-pop .hn-battle-card { margin: 0 0 0.4rem; }
+.hn-battle-more { margin: 0 0 0.4rem; font-size: 0.82rem; color: var(--ui-text-soft); }
+.hn-battle-pop-foot { justify-content: flex-end; gap: 0.4rem; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) {
+  .hn-battle-pop { animation: none; }
+}
+:root[data-motion="off"] .hn-battle-pop { animation: none; }
+
+.hn-army-captain {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-bottom: 0.3rem;
+}
+.hn-army-name { font-family: var(--hn-font-display); font-weight: 700; font-size: 1.02rem; }
+.hn-army-trait { font-size: 0.82rem; color: var(--ui-text-soft); line-height: 1.4; }
+.hn-army-trait strong { color: var(--ui-text); }
+.hn-army-rank {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+}
+.hn-army-rank-name { font-size: 0.78rem; font-weight: 700; color: var(--ui-brass); }
+.hn-chevrons path { fill: none; stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
+.hn-chevrons .is-on { stroke: var(--hn-chevron); }
+.hn-chevrons .is-off { stroke: var(--hn-chevron-off); stroke-width: 1.5px; }
+.hn-army-small { font-size: 0.8rem; margin: 0.2rem 0 0.4rem; }
+.hn-army-record {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  color: var(--ui-text-soft);
+}
+.hn-army-record strong { color: var(--ui-text); font-variant-numeric: tabular-nums; }
+.hn-army-stances { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.hn-army-battles { list-style: none; margin: 0; padding: 0; }
+.hn-army-battles li { margin-bottom: 0.3rem; }
+.hn-army-battle-btn.kit-btn {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 5.2rem 1fr;
+  align-items: center;
+  gap: 0.3rem;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+}
+.hn-army-battle-btn .hn-battle-strip { margin: 0; }
+
+.hn-mission-head { display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem; }
+.hn-mission-title { font-weight: 700; }
+.hn-mission-dl { margin: 0; display: grid; gap: 0.05rem; font-size: 0.84rem; }
+.hn-mission-dl div { display: grid; grid-template-columns: 6.6rem 1fr; gap: 0.4rem; }
+.hn-mission-dl dt { color: var(--ui-text-soft); }
+.hn-mission-dl dd { margin: 0; }

@@ -84,6 +84,30 @@ editing at once both keep their work. Its harness is `npm run drive --workspace=
 `npm run check`): the plan's rules and two simulated browsers editing one plan through dropped
 connections. Its server rules, sharing included, are in `npm run test:api`.
 
+**Email friends (Admin page).** Admins keep a list of friends' addresses (`outreach_contacts`) and
+send them a sequence of ready-written emails about the games (`TEMPLATES` in
+`packages/thrash-margin/api/_lib/outreach.ts`), editable, or rewritten by Claude from a brief. The
+server personalises each copy, appends an unsubscribe footer the admin cannot remove, skips anyone
+unsubscribed or already sent that email, and records every send (`outreach_sends`, plus the access
+history). `api/unsubscribe.ts` is the one public page that touches the database without a session:
+its link is an HMAC of the contact id under `JWT_SECRET`, GET only shows a button, and only POST
+unsubscribes (mail scanners open links). An unsubscribed friend stays on the list so they cannot be
+re-added. The tab's Add someone form can send a new person the first email of the
+sequence at once: the server returns the ids it added (`addedIds`) and the page sends through the
+same `outreach-send`, so every rule above still applies. Sending needs `RESEND_API_KEY` and `OUTREACH_FROM` (see `packages/thrash-margin/DEPLOY.md`);
+`npm run test:api` covers it with the email service stubbed.
+
+The emails are designed HTML (`renderEmail`: tables and inline styles, so Outlook and Gmail draw them),
+built from plain text with block markers on their own lines: `[[game:key]]`, `[[feature:key]]`,
+`[[games]]`, `[[others:key]]` and `[[button:Label|url]]`. Game pictures are JPEGs in `landing/img/email/`
+(not WebP, which Outlook cannot show); replace one when a game's look changes. The Admin page previews
+the real HTML in a sandboxed frame (`outreach-preview`). The **monthly letter**
+(`api/_lib/outreachMonthly.ts`) is sent by a Vercel cron (`vercel.json`, `api/outreach-monthly.ts`,
+refused without `CRON_SECRET`) on the day the admin picks: each friend gets their next introduction, or
+the month's letter with a rotating game of the month, at most once a month, and nobody emailed in the
+last 20 days. It shares the manual send's advisory lock and records each batch as it goes, so a failed
+run is finished the next day.
+
 ### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and

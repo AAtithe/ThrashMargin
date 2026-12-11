@@ -19,6 +19,10 @@
   --map-danger-badge: #f6e7d0;
   --map-path: #f3b23a;
   --map-path-edge: rgba(60, 35, 5, 0.55);
+  /* The way a right-click would send the selected unit, while the mouse is over a town. */
+  --map-preview: #fff4d6;
+  --map-preview-edge: rgba(60, 35, 5, 0.7);
+  --map-preview-no: #9b1f17;
 
   /* Settlements. */
   --map-wall: #f1e2c2;
@@ -104,6 +108,17 @@
   --map-house-doria: #7b3d91;
   --map-house-vatachino: #2c7a3c;
   --map-house-medici: #c99a16;
+
+  /* Armies (components/ArmyMapLayer.tsx): a battle's dust, smoke and steel, the foe's banner, and
+     the pennant over a city where the house serves a condotta. */
+  --map-battle-foe: #5b4636;
+  --map-battle-dust: rgba(150, 118, 72, 0.45);
+  --map-battle-puff: #efe4cc;
+  --map-battle-puff-edge: #8c7a60;
+  --map-battle-blade: #e8ecef;
+  --map-battle-hilt: #6b4a2a;
+  --map-condotta-flag: #a82c22;
+  --map-condotta-x: #f6e7c1;
 }
 
 :root[data-theme="dark"] {
@@ -119,6 +134,9 @@
   --map-danger-badge: #f1dfbf;
   --map-path: #ffc24d;
   --map-path-edge: rgba(0, 0, 0, 0.6);
+  --map-preview: #ffe8b0;
+  --map-preview-edge: rgba(0, 0, 0, 0.75);
+  --map-preview-no: #ff8f80;
 
   --map-wall: #75705f;
   --map-wall-shade: #5c5749;
@@ -197,6 +215,15 @@
   --map-house-doria: #cf94e6;
   --map-house-vatachino: #79d38c;
   --map-house-medici: #f2c94c;
+
+  --map-battle-foe: #b8a48a;
+  --map-battle-dust: rgba(120, 96, 64, 0.5);
+  --map-battle-puff: #9a8f7c;
+  --map-battle-puff-edge: #4a4034;
+  --map-battle-blade: #d6dade;
+  --map-battle-hilt: #8a6a44;
+  --map-condotta-flag: #d0574a;
+  --map-condotta-x: #2b2116;
 }
 
 /* The frame: the sea shows behind the terrain while it loads. */
@@ -339,7 +366,31 @@
   stroke: var(--map-select);
   stroke-width: 2.2px;
 }
-/* A long press that sent a unit here: a ring in the colour of its path that swells and fades. */
+/* The order preview: the way a right-click would send the selected unit, and the town's tag with
+   the days (or, in red, why it cannot go). */
+.map-preview-edge {
+  fill: none;
+  stroke: var(--map-preview-edge);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-preview {
+  fill: none;
+  stroke: var(--map-preview);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-preview-tag-shadow { fill: var(--map-stack-shadow); }
+.map-preview-tag-face { fill: var(--map-stack-face); stroke: var(--map-stack-edge); stroke-width: 1px; }
+.map-preview-tag.is-no .map-preview-tag-face { stroke: var(--map-preview-no); stroke-width: 2px; }
+.map-preview-tag text {
+  fill: var(--map-stack-ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+/* A unit sent here (a right-click, a long press, a tap or Send to): a ring in the colour of its path
+   that swells and fades. */
 .map-press-cue {
   fill: none;
   stroke: var(--map-path);
@@ -556,3 +607,22 @@
 :root[data-motion="off"] .map-plague-ring {
   animation: none;
 }
+
+/* Armies: a recent battle and the house's condotte (components/ArmyMapLayer.tsx). The skirmish moves
+   on the units' beat: two poses of smoke and of the swords. With no beat (motion off or reduced) the
+   first pose stands still. */
+.map-battle-dust { fill: var(--map-battle-dust); }
+.map-battle-puff { fill: var(--map-battle-puff); stroke: var(--map-battle-puff-edge); stroke-width: 0.8px; }
+.map-battle-puff.p-b { opacity: 0; }
+[data-b2="1"] .map-battle-puff.p-a { opacity: 0.25; }
+[data-b2="1"] .map-battle-puff.p-b { opacity: 1; }
+.map-battle-pole { stroke: var(--map-wood); stroke-width: 1.6px; fill: none; stroke-linecap: round; }
+.map-battle-flag { stroke: var(--map-ink); stroke-width: 0.9px; }
+.map-battle-blade { stroke: var(--map-battle-blade); stroke-width: 2px; stroke-linecap: round; fill: none; }
+.map-battle-hilt { stroke: var(--map-battle-hilt); stroke-width: 2.4px; stroke-linecap: round; fill: none; }
+.map-battle-sword { transform-box: fill-box; transform-origin: 50% 100%; }
+[data-b2="1"] .map-battle-sword.s-a { transform: rotate(-14deg); }
+[data-b2="0"] .map-battle-sword.s-b { transform: rotate(14deg); }
+.map-battle.is-withdrew .map-battle-swords { opacity: 0.55; }
+.map-condotta-flag { fill: var(--map-condotta-flag); stroke: var(--map-ink); stroke-width: 0.8px; }
+.map-condotta-x { stroke: var(--map-condotta-x); stroke-width: 1.3px; stroke-linecap: round; fill: none; }
