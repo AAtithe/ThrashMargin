@@ -177,6 +177,9 @@ mission AI once the round-1 opponent work lands.
 - [x] Hero talents in the campaign: two tiers, one pick each.
 - [x] The map editor: mirrored painting, checked against the generator's own rules, maps in the browser.
 - [x] Online play: decided against on this deployment (`fireline-online-play-decision.md`).
+- [x] Grand War: Hard plays sharper, not richer (60 Frontier wars: the player's seat won 28%, was 35%; eliminated 28%, was 17%).
+- [ ] Grand War: Normal against Hard at 150 wars a row (nightly), and seat 3 won none of 43 decided wars.
+- [ ] The desktop tour's step 9 (Infantry tab off screen) flaked once in CI.
 - [ ] Asynchronous duels (a challenge inbox scored like the daily challenge), if wanted.
 - [ ] Custom maps for three and four sides, and saved to the account rather than the browser.
 

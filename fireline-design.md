@@ -4246,3 +4246,14 @@ credits, tech, victory and commanders, and missions keep their own format.
 - *The end-game stall.* That ladder ran 750 battles with heroes and Generals on: 3 reached the cap (0.4%),
   against 4 to 5 in 600 (0.7 to 0.8%) before the Gunship strike change. Fewer, not none; the three seeds are
   81, 68 and 109 of the Normal Ashen rows, for the next look.
+- *Grand War, a sharper Hard* (`aiGrand.ts`; Hard and Brutal rivals weigh a town on every wave, count the
+  leading enemy's towns as nearer, found cities from minute six and every twelve minutes, and keep a
+  900-credit trade reserve; Easy and Normal unchanged). Frontier, Hard rivals against a Normal player seat,
+  60 wars, cap 100 minutes: the player's seat won 28% (was 35%; Normal rivals 38%) and was eliminated in 28%
+  (was 17%). Dominion 38%, time 27%, conquest 7%, median 47 minutes; 2.9 towns held at the end (was 2.5),
+  88.5 trade trips a war (was 45 to 64). The direction is right and elimination moved most, but 60 wars carry
+  about 6 points of noise on a win rate: Normal against Hard at 150 wars a row is still owed, as a nightly
+  run. One flag from the same run: of 43 wars with a real winner, seat 3 won none (seats 0 to 2: 23%, 33%,
+  44%), which wants a look alongside the four-sided seat bias above.
+- *CI note.* The desktop Fireline tour failed once in CI at step 9 ("fl-tab-infantry is off screen") on a
+  commit that touched only `aiGrand.ts`, and passed on the re-run: a timing flake in that step, to watch.
