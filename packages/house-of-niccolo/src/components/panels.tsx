@@ -25,6 +25,7 @@ import {
 } from '../sim/world';
 import { UI } from '../theme';
 import { Icon } from './icons';
+import { TipBubble, TipButton, useTipGroup, useTipId, type TipGroup } from './InfoTip';
 import { Bar, Btn, Cargo, Empty, GoodName, Qty, SOFT, Section, Stat, Title, d, num } from './ui';
 import type { RouteEditorState } from './GuidedTour';
 
@@ -843,9 +844,7 @@ export function ChapterPanel({ s }: { s: GameState }) {
       ) : (
         <>
           <p style={SOFT}>{ch.intro}</p>
-          <div id="hn-objectives">
-          {objs.map((o, i) => <Objective key={o.text} o={o} hint={story ? STORY_HINTS[ch.index]?.[i] : undefined} />)}
-          </div>
+          <ObjectiveList objs={objs} hints={story ? STORY_HINTS[ch.index] : undefined} />
           <p style={{ ...SOFT, display: 'flex', gap: '0.4rem', alignItems: 'flex-start' }}><Icon name="ducats" size={18} /><span>Reward: {ch.reward.cash ? `${d(ch.reward.cash)}, ` : ''}{ch.reward.standing} standing{CHAPTERS[ch.index + 1]?.opens.length ? `, and the map opens: ${CHAPTERS[ch.index + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}` : ''}.</span></p>
         </>
       )}
@@ -883,17 +882,33 @@ const STORY_HINTS: Partial<Record<number, Partial<Record<number, string>>>> = {
 /** Done, for a tick: the figures met, and settled (free play's richest house is only a lead until 1484). */
 export const objectiveDone = (o: ObjectiveData) => o.have >= o.need && !o.provisional;
 
-/** One objective: its line, a tick when met, its figures, and the bar. */
-function Objective({ o, hint }: { o: ObjectiveData; hint?: string }) {
+/**
+ * The chapter's objectives (or free play's goal), each with its tip behind an info button; one tip
+ * open at a time (InfoTip.tsx). `#hn-objectives` is the guided tour's target.
+ */
+function ObjectiveList({ objs, hints }: { objs: ObjectiveData[]; hints?: Partial<Record<number, string>> }) {
+  const tips = useTipGroup();
+  return (
+    <div id="hn-objectives">
+      {objs.map((o, i) => <Objective key={o.text} o={o} hint={hints?.[i]} tips={tips} />)}
+    </div>
+  );
+}
+
+/** One objective: its line, its tip, a tick when met, its figures, and the bar. */
+function Objective({ o, hint, tips }: { o: ObjectiveData; hint?: string; tips: TipGroup }) {
   const done = objectiveDone(o);
+  const tipId = useTipId();
   return (
     <div className="hn-goal" data-objective={done ? 'done' : o.provisional ?? 'open'}>
       <div className="hn-goal-line">
-        <span style={{ color: done ? UI.good : UI.text, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: done ? 700 : undefined }}>
-          <Icon name={done ? 'check' : 'open'} size={16} />{o.text}
+        <span className="hn-goal-text" style={{ color: done ? UI.good : UI.text, fontWeight: done ? 700 : undefined }}>
+          <Icon name={done ? 'check' : 'open'} size={16} /><span>{o.text}</span>
+          {o.tip && <TipButton group={tips} id={tipId} label={`How to: ${o.text}`} />}
         </span>
         <span style={{ color: UI.textSoft, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.provisional ?? (o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`)}</span>
       </div>
+      {o.tip && <TipBubble group={tips} id={tipId}>{o.tip}</TipBubble>}
       <Bar have={o.provisional ? Math.min(o.have, o.need * 0.9) : o.have} need={o.need} />
       {hint && !done && <p className="hn-goal-hint">{hint}</p>}
     </div>
@@ -921,9 +936,7 @@ function GoalPanel({ s }: { s: GameState }) {
       ) : g?.failed ? (
         <p style={{ ...SOFT, color: UI.bad, fontWeight: 700 }}>The game is over and the goal was not met.</p>
       ) : null}
-      <div id="hn-objectives">
-        {objs.map(o => <Objective key={o.text} o={o} />)}
-      </div>
+      <ObjectiveList objs={objs} />
       {g && (
         <div className="hn-card" style={{ margin: '0.5rem 0 0.9rem' }}>
           <Stat label="Your net worth" icon="worth" value={d(g.worth)} />

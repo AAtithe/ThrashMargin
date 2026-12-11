@@ -444,6 +444,27 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
 - **Alerts include a stopped workshop**: one of the house's with too little of an input in its
   warehouse for a day's work warns and names what it lacks ("Your dyeworks at Bruges has stopped: it
   needs wool in the warehouse there."), in every mode (alerts are read from the state, not kept in it).
+- **Objective tips** (`components/InfoTip.tsx`, words in `src/sim/chapters.ts` and `modes.ts`). Every
+  objective of every chapter, in Classic and Story, and free play's goal, has a small "i" button
+  beside its line. Its tip says in a sentence or two what the objective means and how it is done:
+  which panel and button, which city, and what it needs first (what a workshop eats, that every
+  other building needs an agency, where a condotta is taken, how a loan to a prince is made and
+  repaid, what raises standing, what strength is made of). The words sit beside each objective's
+  definition (`ObjDef.tip`, passed through `objectives()`), are static and are not state, so no
+  save or replay changes; each claim was checked against `src/sim/` and the panels' own labels, and
+  Story's first chapters have tips of their own that name nothing not yet open (no Medici line in the
+  first chapter). Story's line of advice under the first chapter's dyeworks stays as it was. The
+  button opens its tip on hover, on keyboard focus and on a tap or click, which pins it; a second
+  press, a press anywhere else, Escape (kept from the pause screen) or tabbing away closes it, and
+  only one is open at a time. It is a `kit-btn` (40-pixel target on phones, drawn no larger), with
+  `aria-expanded`, `aria-controls` and `aria-describedby` on the bubble, which is always in the page
+  and hidden while shut. The bubble lies in the flow under the objective's line at the objective's
+  width, so it cannot clip on a 375-pixel screen, scroll the page sideways or cover another
+  objective's button (an overlay did, in the first build); a hover peek never replaces a pinned tip,
+  and a press on another tip's button switches there on its click, so nothing moves under the
+  pointer between press and release. The pointer can cross from the button to the bubble (a peek
+  closes 200ms after it leaves both). Nothing animates. The pattern would suit the shared UI kit
+  (`shared/portal/client/Kit.tsx`) if another game wants it; it stays in this package for now.
 
 ## 9. Testing
 
@@ -695,3 +716,16 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   12 to 5. The unchanged save: 49 to 33 at 1440 default, 292 to 230 on a phone zoomed out. Very fast on
   a four-times-throttled CPU, built bundles, six interleaved runs each: default view 48.3 frames a
   second before and 48.4 after, zoomed out 46.8 and 46.9. Nothing in `src/sim/` changed.
+- **2026-12-10.** Tips on the objectives (§8a, *Objective tips*). Every objective in Classic and Story
+  (all 32 lines of each) and free play's goal now has an "i" button whose tip explains what it asks
+  and how to do it, checked against the simulation and the panels' labels. `ObjDef` gains an optional
+  `tip`, passed through `objectives()` as `Objective.tip`; free play's come from `GOAL_TIPS` in
+  `modes.ts`. Static words, not state: the harness's `IDENTITY` hashes did not move. Story's first two
+  chapters have tips of their own (no Medici line in the first; Florence's cloth workshop in the
+  second); from the third on Story shares Classic's, each of which names only what that chapter has
+  open. The control opens on hover, focus and tap, closes on Escape, a press elsewhere or a second
+  press, one at a time, with its bubble in the flow under the line. Checked with Playwright at 375 and
+  1440 in light and dark (hover, the pointer crossing into the bubble, click to pin, switching between
+  tips, Escape not opening the pause screen, keyboard focus, tap and tap outside, 40-pixel targets, no
+  sideways scroll), and with the UI check's audit run with a tip open in all three modes at both widths
+  and both themes. Nothing in `src/sim/` changed but the words.

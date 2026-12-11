@@ -353,18 +353,26 @@ export function goalStatus(s: GameState): GoalStatus | null {
   };
 }
 
+/** Free play's goals explained, for the info button beside the goal (chapters.ts tips for the rest). */
+export const GOAL_TIPS = {
+  target: 'Net worth is on the House tab: cash less what you owe the Medici, plus goods, units, buildings and loans to princes at part of their value. '
+    + 'Every region and every part of the house is open from the first day, and every house pays a household on its worth, so it has to keep growing.',
+  richest: 'On 1 January 1484 your net worth must top St Pol, Doria, the Vatachino and the Medici; first place before then shows as leading, not done. '
+    + 'The five houses below are ranked by net worth today, and sabotage idles a rival\'s works for months.',
+} as const;
+
 /** Free play's goal as objectives, for the panel that shows a chapter's in the other modes. */
-export function goalObjectives(s: GameState): { text: string; have: number; need: number; provisional?: string }[] {
+export function goalObjectives(s: GameState): { text: string; have: number; need: number; provisional?: string; tip?: string }[] {
   const goal = s.options?.goal;
   if (!goal) return [];
   if (goal.kind === 'target') {
     const need = goal.worth;
-    return [{ text: `Reach a net worth of ${thousands(need)} ducats`, have: Math.min(netWorth(s, 'player'), need), need }];
+    return [{ text: `Reach a net worth of ${thousands(need)} ducats`, have: Math.min(netWorth(s, 'player'), need), need, tip: GOAL_TIPS.target }];
   }
   // Out-worth the four rivals; met for good only on the last day, so first place before then is a lead.
   const behind = 4 - (placeOf(s) - 1);
   const leading = behind === 4 && !s.chapter.won && s.status === 'active';
-  return [{ text: 'Be the richest of the five houses on 1 January 1484', have: s.chapter.won ? 4 : behind, need: 4, ...(leading ? { provisional: 'leading' } : {}) }];
+  return [{ text: 'Be the richest of the five houses on 1 January 1484', have: s.chapter.won ? 4 : behind, need: 4, ...(leading ? { provisional: 'leading' } : {}), tip: GOAL_TIPS.richest }];
 }
 
 /** Free play, every few days: a target reached wins the game, which plays on to 1484. */

@@ -1213,6 +1213,78 @@ button:focus:not(:focus-visible) {
   font-size: 0.88rem;
   margin-bottom: 0.25rem;
 }
+/* An objective's text, its tick and its info button. */
+.hn-goal-text {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.4rem;
+  min-width: 0;
+}
+
+/* The info button beside an objective (components/InfoTip.tsx) and its bubble. The bubble lies in
+   the flow under the objective's line, the width of the objective, so it can never be wider than the
+   panel or cover another control. No transition of its own: it appears and goes at once. */
+.hn-tip-btn.kit-btn {
+  --kit-btn-face: transparent;
+  --kit-btn-edge: transparent;
+  --kit-btn-ink: var(--ui-brass);
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  background-image: none;
+}
+.hn-tip-i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-family: var(--hn-font-body);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.hn-tip-btn:hover .hn-tip-i,
+.hn-tip-btn[aria-expanded="true"] .hn-tip-i {
+  background: var(--ui-brass);
+  border-color: var(--ui-brass);
+  color: var(--ui-on-accent);
+}
+.hn-tip {
+  display: block;
+  box-sizing: border-box;
+  margin: 0.1rem 0 0.4rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--ui-rule-strong);
+  border-left: 4px solid var(--ui-gold);
+  border-radius: 4px;
+  background: var(--ui-panel-raised);
+  color: var(--ui-text);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+.hn-tip[hidden] {
+  display: none;
+}
+/* Phones: the kit's 40px target, drawn no bigger, so the objective's line keeps its height. */
+@media (max-width: 720px), (pointer: coarse) {
+  .hn-tip-btn.kit-btn {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    margin: -8px -8px;
+  }
+}
+
 /* Story's advice under an objective a new player can stall on. */
 .hn-goal-hint {
   margin: 0.3rem 0 0;
