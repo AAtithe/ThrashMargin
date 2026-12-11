@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const GAMES = {
-  'thrash-margin':  { dir: 'packages/thrash-margin/client', port: 5301 },
+  'race-of-scorpions':  { dir: 'packages/race-of-scorpions/client', port: 5301 },
   'tea-race':       { dir: 'packages/tea-race',             port: 5302 },
   'steady-eddie':   { dir: 'packages/steady-eddie',         port: 5303 },
   'niccolo':        { dir: 'packages/niccolo',              port: 5304 },

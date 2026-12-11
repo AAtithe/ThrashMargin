@@ -2,6 +2,10 @@
   "buildCommand": "bash scripts/build-portal.sh",
   "outputDirectory": "dist",
   "installCommand": "npm ci",
+  "redirects": [
+    { "source": "/thrash-margin", "destination": "/race-of-scorpions/", "permanent": true },
+    { "source": "/thrash-margin/:path*", "destination": "/race-of-scorpions/:path*", "permanent": true }
+  ],
   "rewrites": [
     {
       "source": "/niccolo/(.*)",
@@ -20,8 +24,8 @@
       "destination": "/tea-race/index.html"
     },
     {
-      "source": "/thrash-margin/(.*)",
-      "destination": "/thrash-margin/index.html"
+      "source": "/race-of-scorpions/(.*)",
+      "destination": "/race-of-scorpions/index.html"
     },
     {
       "source": "/steady-eddie/(.*)",

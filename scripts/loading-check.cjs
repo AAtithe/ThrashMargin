@@ -31,7 +31,7 @@ try {
 
 const ROOT = path.resolve(__dirname, '..');
 const GAMES = [
-  { key: 'thrash-margin', dir: 'packages/thrash-margin/client', port: 5173, begin: 'Start campaign', accentVar: '--ui-accent' },
+  { key: 'race-of-scorpions', dir: 'packages/race-of-scorpions/client', port: 5173, begin: 'Start campaign', accentVar: '--ui-accent' },
   { key: 'niccolo', dir: 'packages/niccolo', port: 5174, begin: 'Begin →', accentVar: '--ui-brass' },
   { key: 'tea-race', dir: 'packages/tea-race', port: 5175, begin: /Begin with/, accentVar: '--ui-brass' },
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5176, begin: /Begin with/, accentVar: '--ui-brass' },

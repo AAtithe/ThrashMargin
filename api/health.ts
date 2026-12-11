@@ -1,1 +1,1 @@
-export { default } from '../packages/thrash-margin/api/health';
+export { default } from '../packages/race-of-scorpions/api/health';

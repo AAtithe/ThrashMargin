@@ -53,8 +53,12 @@ export function isGameKey(raw: unknown): raw is string {
   return typeof raw === 'string' && GAME_KEYS.includes(raw);
 }
 
+/** Addresses a game had before it was renamed, so a page loaded before the deploy keeps saving. */
+const FORMER_SLUGS: Record<string, string> = { 'thrash-margin': 'race-of-scorpions' };
+
 export function gameKeyForSlug(slug: string): string | undefined {
-  return GAMES.find(g => g.slug === slug)?.key;
+  const current = Object.prototype.hasOwnProperty.call(FORMER_SLUGS, slug) ? FORMER_SLUGS[slug] : slug;
+  return GAMES.find(g => g.slug === current)?.key;
 }
 
 /** The games this account may play. Throws on a database error: callers answer 503, never "allowed". */

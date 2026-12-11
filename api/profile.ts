@@ -1,1 +1,1 @@
-export { default } from '../packages/thrash-margin/api/profile';
+export { default } from '../packages/race-of-scorpions/api/profile';

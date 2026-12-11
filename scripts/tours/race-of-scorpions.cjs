@@ -1,9 +1,9 @@
 /**
  * Race of Scorpions: the guided turn (any map) and the tutorial map's coach, played in a browser.
  *
- *   npm run tours -- thrash-margin            # full matrix
- *   npm run tours -- thrash-margin --quick    # what CI runs
- *   TOUR_FILTER=heartlands npm run tours -- thrash-margin   # only runs whose label contains it
+ *   npm run tours -- race-of-scorpions            # full matrix
+ *   npm run tours -- race-of-scorpions --quick    # what CI runs
+ *   TOUR_FILTER=heartlands npm run tours -- race-of-scorpions   # only runs whose label contains it
  *
  * The guided turn is driven by clicking whatever its card names (`data-tour-target`), never by
  * reading the copy. On every step it checks:
@@ -26,9 +26,9 @@ const { chromium } = require('playwright');
 const path = require('path');
 
 const BASE = process.env.TOUR_BASE || 'http://localhost:5301';
-const OUT = process.env.TOUR_OUT || path.join(require('os').tmpdir(), 'tours', 'thrash-margin');
+const OUT = process.env.TOUR_OUT || path.join(require('os').tmpdir(), 'tours', 'race-of-scorpions');
 const QUICK = process.env.TOUR_QUICK === '1';
-const SIM = '/@fs' + path.resolve(__dirname, '../../packages/thrash-margin/shared/sim/index.ts');
+const SIM = '/@fs' + path.resolve(__dirname, '../../packages/race-of-scorpions/shared/sim/index.ts');
 const VIEWPORTS = { desktop: { width: 1400, height: 900 }, phone: { width: 390, height: 844 } };
 const MAPS = ['tutorial', 'heartlands', 'narrows', 'crossroads', 'frontier', 'grand_continent', 'random'];
 const MANUAL = new Set([0, 7]); // the welcome card and the closing card advance on a button

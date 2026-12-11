@@ -70,7 +70,7 @@ export default function Lobby() {
             </p>
             <button
               style={{ ...BUTTON, background: UI.panelRaised, borderColor: UI.brass, color: UI.brass }}
-              onClick={() => { window.location.href = '/thrash-margin/login?next=/rising/'; }}
+              onClick={() => { window.location.href = '/race-of-scorpions/login?next=/rising/'; }}
             >
               Sign in / Register →
             </button>

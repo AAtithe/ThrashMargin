@@ -31,7 +31,7 @@ export default function App() {
             <h2>The Founder's Ledger</h2>
             <p className="muted">Sign in to keep your ledger on your account.</p>
             <div>
-              <a className="btn" href="/thrash-margin/login?next=/founders-ledger/">Sign in / Register</a>
+              <a className="btn" href="/race-of-scorpions/login?next=/founders-ledger/">Sign in / Register</a>
             </div>
           </div>
         </main>

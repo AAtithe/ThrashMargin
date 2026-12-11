@@ -1,7 +1,7 @@
 /**
  * Headless rules harness for Race of Scorpions.
  *
- *     npm run drive --workspace=packages/thrash-margin
+ *     npm run drive --workspace=packages/race-of-scorpions
  *
  * Two halves, the same shape as the Tea Race's. Focused rule checks drive `processAction`
  * directly, so each rule is proven rather than hoped for. Then whole AI-vs-AI games on every map

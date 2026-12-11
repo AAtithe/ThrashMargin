@@ -17,7 +17,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = ['auth.ts', 'cors.ts', 'db.ts', 'rateLimit.ts', 'saves.ts', 'schema.ts', 'query.ts'];
 const CLIENT = ['session.ts', 'saveQueue.ts', 'colorScheme.ts', 'apiReply.ts', 'NoGameAccess.tsx', 'Loading.tsx', 'motion.ts', 'Kit.tsx', 'kit.css'];
 const GAMES = [
-  { server: 'packages/thrash-margin/api/_lib', client: 'packages/thrash-margin/client/src/lib', public: 'packages/thrash-margin/client/public' },
+  { server: 'packages/race-of-scorpions/api/_lib', client: 'packages/race-of-scorpions/client/src/lib', public: 'packages/race-of-scorpions/client/public' },
   { server: 'packages/niccolo/api/_lib', client: 'packages/niccolo/src/lib', public: 'packages/niccolo/public' },
   { server: 'packages/niccolo-rising/api/_lib', client: 'packages/niccolo-rising/src/lib', public: 'packages/niccolo-rising/public' },
   { server: 'packages/tea-race/api/_lib', client: 'packages/tea-race/src/lib', public: 'packages/tea-race/public' },

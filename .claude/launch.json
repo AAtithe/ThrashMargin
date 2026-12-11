@@ -2,9 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "thrash-margin",
+      "name": "race-of-scorpions",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:client", "--workspace", "packages/thrash-margin"],
+      "runtimeArgs": ["run", "dev:client", "--workspace", "packages/race-of-scorpions"],
       "port": 5173
     },
     {

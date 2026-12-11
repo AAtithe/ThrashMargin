@@ -17,7 +17,7 @@ const GAME_KIND = 'thrash_margin';
 /**
  * Served at /api/play/<game> through api/play/[kind].ts, which all five games now share.
  *
- * Originally one Vercel function of its own, covering both `/api/play/thrash-margin` (list/create) and `/api/play/thrash-margin?id=:id`
+ * Originally one Vercel function of its own, covering both `/api/play/race-of-scorpions` (list/create) and `/api/play/race-of-scorpions?id=:id`
  * (load/save/delete) as a single function — the two were separate functions until a 4th
  * game's own pair would have pushed the Hobby-plan function count past its 12-function ceiling.
  * A path-based `[[...id]].ts` catch-all doesn't work here — that's a Next.js routing

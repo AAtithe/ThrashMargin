@@ -25,7 +25,7 @@ Proposed repo layout:
 /packages
   /engine          shared: clock, event bus, save system, RNG, node-graph map, pathfinding
   /ui-kit          shared: panels, tables, tooltips, map renderer shell
-  /thrash-margin   existing game
+  /race-of-scorpions   existing game
   /niccolo         this game
     /src
       /sim         economy, credit, information, characters

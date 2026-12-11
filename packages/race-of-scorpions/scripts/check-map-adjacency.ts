@@ -6,7 +6,7 @@
  *
  * Those pairs need an explicit "route connector" (a drawn dashed line + glyph)
  * since the regions won't otherwise touch on screen. Run with:
- *   npx tsx packages/thrash-margin/scripts/check-map-adjacency.ts
+ *   npx tsx packages/race-of-scorpions/scripts/check-map-adjacency.ts
  * Re-run only if a map's node positions or edges change.
  */
 import { MAP_DEFS, DEFAULT_CONFIG, createInitialState } from '../shared/sim';

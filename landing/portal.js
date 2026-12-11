@@ -8,7 +8,7 @@
   // direct: its router opens a save at <path>game/<id>; The Founder's Ledger has one ledger per
   // account and no router, so it opens at its own address.
   var RESUME_GAMES = {
-    thrash_margin: { slug: 'thrash-margin', path: '/thrash-margin/', img: 'thrash-margin', direct: true },
+    thrash_margin: { slug: 'race-of-scorpions', path: '/race-of-scorpions/', img: 'race-of-scorpions', direct: true },
     niccolo: { slug: 'niccolo', path: '/niccolo/', img: 'niccolo', direct: true },
     niccolo_rising: { slug: 'niccolo-rising', path: '/rising/', img: 'niccolo-rising', direct: true },
     house_niccolo: { slug: 'house-of-niccolo', path: '/house/', img: 'house-of-niccolo', direct: true },
@@ -44,7 +44,7 @@
       }
       if (expired()) {
         try { [TOKEN, USER, ACTIVE].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
-        window.location.replace('/thrash-margin/login?next=/');
+        window.location.replace('/race-of-scorpions/login?next=/');
         return;
       }
       try { localStorage.setItem(ACTIVE, String(Date.now())); } catch (e) {}
@@ -128,7 +128,7 @@
         try {
           ['tm_token', 'tm_user', 'tm_last_active', RESUME_KEY].forEach(function (k) { localStorage.removeItem(k); });
         } catch (e) {}
-        window.location.replace('/thrash-margin/login?next=/');
+        window.location.replace('/race-of-scorpions/login?next=/');
       }
       document.getElementById('sign-out').addEventListener('click', signOut);
     })();

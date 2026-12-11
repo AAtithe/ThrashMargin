@@ -21,10 +21,10 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            packages/thrash-margin/client/package-lock.json
+            packages/race-of-scorpions/client/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
-        working-directory: packages/thrash-margin/client
+        working-directory: packages/race-of-scorpions/client
       - run: npm run check
 
   tours:
@@ -39,10 +39,10 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            packages/thrash-margin/client/package-lock.json
+            packages/race-of-scorpions/client/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
-        working-directory: packages/thrash-margin/client
+        working-directory: packages/race-of-scorpions/client
       # Playwright is installed globally rather than added to the repo: only this job needs it, and
       # scripts/tours/run.mjs resolves it from the global install.
       - run: npm install -g playwright@1.63.0 && npx -y playwright@1.63.0 install --with-deps chromium
@@ -69,10 +69,10 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            packages/thrash-margin/client/package-lock.json
+            packages/race-of-scorpions/client/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
-        working-directory: packages/thrash-margin/client
+        working-directory: packages/race-of-scorpions/client
       # Installed globally, as in the tours job; scripts/ui-check.cjs falls back to the global install.
       - run: npm install -g playwright@1.63.0 && npx -y playwright@1.63.0 install --with-deps chromium
       - run: npm run check:ui -- --report ${{ runner.temp }}/ui-check/report.json

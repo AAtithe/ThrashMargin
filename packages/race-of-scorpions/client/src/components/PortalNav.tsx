@@ -112,7 +112,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
         ) : (
           // Base-relative, unlike the cross-app links above: this points at Race of Scorpions'
           // own login route, so it must resolve under whatever base this app is served from
-          // (`/` in local dev, `/thrash-margin/` in the portal build) rather than a hardcoded
+          // (`/` in local dev, `/race-of-scorpions/` in the portal build) rather than a hardcoded
           // production path.
           <a href={`${import.meta.env.BASE_URL}login`} className="portal-nav-link" style={styles.link}>
             Sign in

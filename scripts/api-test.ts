@@ -213,7 +213,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     play: require(path.join(ROOT, 'api/play/[kind]')).default,
     health: require(path.join(ROOT, 'api/health')).default,
   };
-  const { GAMES } = require(path.join(ROOT, 'packages/thrash-margin/shared/games'));
+  const { GAMES } = require(path.join(ROOT, 'packages/race-of-scorpions/shared/games'));
 
   // --- Registration -------------------------------------------------------------------------
   const tom = await auth('register', { username: 'Tom', email: 'tom@x.test', password: 'secret11' });
@@ -242,7 +242,7 @@ async function suite(mode: 'fresh' | 'legacy') {
   // Supabase's pooler drops idle connections. With no 'error' listener on the pool, pg's report of
   // that crashed the whole function instance, and the player saw "Network error" on starting a game.
   {
-    const { getDb } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db'));
+    const { getDb } = require(path.join(ROOT, 'packages/race-of-scorpions/api/_lib/db'));
     const db = getDb();
     const { rows: [{ pid }] } = await db.query('SELECT pg_backend_pid() AS pid');
     await admin.query('SELECT pg_terminate_backend($1)', [pid]);
@@ -319,7 +319,7 @@ async function suite(mode: 'fresh' | 'legacy') {
   await auth('login', { username: 'no-such-user-2', password: 'x' }, '10.8.8.3');
   const unknown = Date.now() - t0;
   ok(unknown > known * 0.5, `login: unknown username not answered faster (unknown ${unknown} ms, known ${known} ms)`);
-  const { networkKey } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/rateLimit'));
+  const { networkKey } = require(path.join(ROOT, 'packages/race-of-scorpions/api/_lib/rateLimit'));
   ok(
     networkKey('2001:0db8:0001:0002:ffff::1') === '2001:db8:1:2::/64' && networkKey('::ffff:10.1.2.3') === '10.1.2.3' && networkKey('203.0.113.7') === '203.0.113.7',
     'limit: network keys (IPv6 /64, IPv4-mapped, IPv4)',
@@ -399,22 +399,22 @@ async function suite(mode: 'fresh' | 'legacy') {
   }
   // Race of Scorpions checks a save before storing it (shared/sim/validate.ts): impossible saves are 400s.
   {
-    const tm = await play('POST', 'thrash-margin', A2, undefined, { name: 'Save check' });
+    const tm = await play('POST', 'race-of-scorpions', A2, undefined, { name: 'Save check' });
     const tmId = tm.body.gameId as string;
-    const st = (await play('GET', 'thrash-margin', A2, tmId)).body.state;
-    const put = (state: unknown) => play('PUT', 'thrash-margin', A2, tmId, { state });
+    const st = (await play('GET', 'race-of-scorpions', A2, tmId)).body.state;
+    const put = (state: unknown) => play('PUT', 'race-of-scorpions', A2, tmId, { state });
     const tamper = (f: (x: any) => void) => { const x = JSON.parse(JSON.stringify(st)); f(x); return x; };
-    ok((await put(st)).status === 200, 'thrash-margin: a real save is accepted');
+    ok((await put(st)).status === 200, 'race-of-scorpions: a real save is accepted');
     const frac = await put(tamper(x => { x.turn = 1.5; }));
-    ok(frac.status === 400 && /turn/.test(frac.body.message), 'thrash-margin: a fractional turn is a 400 with a reason, not a 500');
-    ok((await put(tamper(x => { x.config.playerBonus = 5; }))).status === 400, 'thrash-margin: an impossible setting refused');
-    ok((await put(tamper(x => { x.factions[1].resources.gold = -1; }))).status === 400, 'thrash-margin: negative gold refused');
-    ok((await put(tamper(x => { x.achievements = ['god_mode']; }))).status === 400, 'thrash-margin: an unknown achievement refused');
-    ok((await put(tamper(x => { x.id = '00000000-0000-4000-8000-000000000000'; }))).status === 400, "thrash-margin: another game's save refused");
-    ok((await put({ junk: true })).status === 400, 'thrash-margin: junk refused');
-    const after = await play('GET', 'thrash-margin', A2, tmId);
-    ok(after.body.state.turn === st.turn && after.body.state.config.playerBonus === st.config.playerBonus, 'thrash-margin: refused saves change nothing stored');
-    await play('DELETE', 'thrash-margin', A2, tmId);
+    ok(frac.status === 400 && /turn/.test(frac.body.message), 'race-of-scorpions: a fractional turn is a 400 with a reason, not a 500');
+    ok((await put(tamper(x => { x.config.playerBonus = 5; }))).status === 400, 'race-of-scorpions: an impossible setting refused');
+    ok((await put(tamper(x => { x.factions[1].resources.gold = -1; }))).status === 400, 'race-of-scorpions: negative gold refused');
+    ok((await put(tamper(x => { x.achievements = ['god_mode']; }))).status === 400, 'race-of-scorpions: an unknown achievement refused');
+    ok((await put(tamper(x => { x.id = '00000000-0000-4000-8000-000000000000'; }))).status === 400, "race-of-scorpions: another game's save refused");
+    ok((await put({ junk: true })).status === 400, 'race-of-scorpions: junk refused');
+    const after = await play('GET', 'race-of-scorpions', A2, tmId);
+    ok(after.body.state.turn === st.turn && after.body.state.config.playerBonus === st.config.playerBonus, 'race-of-scorpions: refused saves change nothing stored');
+    await play('DELETE', 'race-of-scorpions', A2, tmId);
   }
   // Fireline's skirmish setup travels in the create request and is validated on the server.
   {
@@ -490,11 +490,11 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok(dave.status === 201 && JSON.stringify(dave.body.games) === '["tea_race"]', 'access: a new account starts with the saved setting');
   const D = dave.body.token as string;
   ok((await play('GET', 'tea-race', D)).status === 200, 'access: dave can open The Tea Race');
-  const daveTm = await play('GET', 'thrash-margin', D);
+  const daveTm = await play('GET', 'race-of-scorpions', D);
   ok(daveTm.status === 403 && daveTm.body.code === 'no_game_access', 'access: dave is refused Race of Scorpions (403)');
   ok((await play('POST', 'niccolo', D, undefined, { name: 'x' })).status === 403, 'access: dave cannot create a game he does not have');
-  ok((await play('GET', 'thrash-margin', A2)).status === 200, 'access: the setting does not change existing accounts');
-  ok((await play('GET', 'thrash-margin', undefined)).status === 401, 'access: no token is still 401, not 403');
+  ok((await play('GET', 'race-of-scorpions', A2)).status === 200, 'access: the setting does not change existing accounts');
+  ok((await play('GET', 'race-of-scorpions', undefined)).status === 401, 'access: no token is still 401, not 403');
   ok(JSON.stringify((await call(handlers.profile, 'GET', {}, undefined, D)).body.games) === '["tea_race"]', 'access: profile reports the account\'s games');
 
   // One account, one game.
@@ -505,14 +505,17 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok((await adminApi('PATCH', 'access', T, { id: '00000000-0000-4000-8000-000000000000', game: 'thrash_margin', enabled: false })).status === 404, 'access: unknown account 404');
   const off = await adminApi('PATCH', 'access', T, { id: annId2, game: 'thrash_margin', enabled: false });
   ok(off.status === 200 && !off.body.games.includes('thrash_margin') && off.body.games.length === allKeys.length - 1, 'access: Race of Scorpions turned off for ann, the rest kept');
-  ok((await play('GET', 'thrash-margin', A2)).status === 403, 'access: ann refused Race of Scorpions at once, same token');
+  ok((await play('GET', 'race-of-scorpions', A2)).status === 403, 'access: ann refused Race of Scorpions at once, same token');
+  ok((await play('GET', 'thrash-margin', A2)).status === 403, 'access: the former address is refused too, not a way round');
   ok((await play('GET', 'tea-race', A2)).status === 200, 'access: ann keeps her other games');
   const annTmSaves = await admin.query(`SELECT COUNT(*)::int AS n FROM games WHERE owner_id = $1 AND game = 'thrash_margin'`, [annId2]);
   ok(annTmSaves.rows[0].n === 1, 'access: turning a game off keeps the saves');
   const on = await adminApi('PATCH', 'access', T, { id: annId2, game: 'thrash_margin', enabled: true });
   ok(on.status === 200 && JSON.stringify(on.body.games) === JSON.stringify(allKeys), 'access: turned back on, in the portal\'s order');
-  const backList = await play('GET', 'thrash-margin', A2);
+  const backList = await play('GET', 'race-of-scorpions', A2);
   ok(backList.status === 200 && backList.body.saves.length === 1, 'access: the save is back when the game is');
+  const former = await play('GET', 'thrash-margin', A2);
+  ok(former.status === 200 && former.body.saves.length === 1, 'rename: the former address /api/play/thrash-margin still reaches the same saves');
 
   // One game, every account.
   const allOff = await adminApi('POST', 'access-all', T, { game: 'niccolo', enabled: false });
@@ -522,7 +525,7 @@ async function suite(mode: 'fresh' | 'legacy') {
   const allOn = await adminApi('POST', 'access-all', T, { game: 'niccolo', enabled: true });
   ok(allOn.status === 200, 'access: Banco di Niccolò on for everyone');
   ok((await play('GET', 'niccolo', A2)).status === 200 && (await play('GET', 'niccolo', D)).status === 200, 'access: on for everyone includes accounts that never had it');
-  ok((await play('GET', 'thrash-margin', D)).status === 403, 'access: on for everyone changes only that game');
+  ok((await play('GET', 'race-of-scorpions', D)).status === 403, 'access: on for everyone changes only that game');
   ok((await adminApi('POST', 'access-all', T, { game: 'niccolo' })).status === 400, 'access: enabled required');
   const listed = await adminApi('GET', 'users', T);
   const daveRow = (listed.body.users as { username: string; games: string[] }[]).find(u => u.username === 'dave');
@@ -816,7 +819,7 @@ async function suite(mode: 'fresh' | 'legacy') {
   // --- Supabase's Data API is shut out -----------------------------------------------------------------
   // Everything above ran as the tables' owner with row-level security on, which proves the API is not
   // blocked by it. This proves the other half: the roles PostgREST uses can neither read nor write.
-  const { SECURED_TABLES } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/schema'));
+  const { SECURED_TABLES } = require(path.join(ROOT, 'packages/race-of-scorpions/api/_lib/schema'));
   const all = await admin.query(
     `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
      WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'`,

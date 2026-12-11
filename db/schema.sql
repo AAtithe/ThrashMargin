@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
   -- Sessions issued before this are refused, so a password change signs out every device.
   password_changed_at  TIMESTAMPTZ,
   -- The games this account may play, as a JSON array of game keys; NULL means every game.
-  -- New accounts copy portal_settings 'new_account_games'. See packages/thrash-margin/api/_lib/access.ts.
+  -- New accounts copy portal_settings 'new_account_games'. See packages/race-of-scorpions/api/_lib/access.ts.
   game_access    JSONB,
   -- 'active' | 'pending' (waiting for an admin's approval) | 'suspended'. Only active accounts can
   -- sign in or use a session (shared/portal/server/auth.ts).
@@ -58,7 +58,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS games (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  game        VARCHAR(16) NOT NULL DEFAULT 'thrash_margin',  -- see GAMES in packages/thrash-margin/shared/games.ts
+  game        VARCHAR(16) NOT NULL DEFAULT 'thrash_margin',  -- see GAMES in packages/race-of-scorpions/shared/games.ts
   mode        VARCHAR(16) NOT NULL DEFAULT 'single',  -- 'single' | 'pvp'
   status      VARCHAR(16) NOT NULL DEFAULT 'active',  -- 'active' | 'victory' | 'defeated'
   turn        INTEGER NOT NULL DEFAULT 1,

@@ -47,7 +47,7 @@ try {
 const ROOT = path.resolve(__dirname, '..');
 // `begin` is the lobby button loading-check presses to make a game (scripts/loading-check.cjs).
 const GAMES = [
-  { key: 'thrash-margin', dir: 'packages/thrash-margin/client', port: 5401, begin: 'Start campaign' },
+  { key: 'race-of-scorpions', dir: 'packages/race-of-scorpions/client', port: 5401, begin: 'Start campaign' },
   { key: 'niccolo', dir: 'packages/niccolo', port: 5402, begin: 'Begin →' },
   { key: 'niccolo-rising', dir: 'packages/niccolo-rising', port: 5403, begin: 'Begin →' },
   { key: 'house-of-niccolo', dir: 'packages/house-of-niccolo', port: 5409, begin: 'Begin →' },
@@ -380,7 +380,7 @@ async function checkGame(browser, g) {
   }
   // Race of Scorpions' Research tab, on a game partway through the expanded tree: one choice of
   // one taken (so a closed option shows), prerequisites met and unmet, and money to spend.
-  if (g.key === 'thrash-margin') {
+  if (g.key === 'race-of-scorpions') {
     const mid = JSON.parse(JSON.stringify(state));
     mid.config.expandedTech = true;
     mid.factions[1].research = ['iron_will', 'siege_craft', 'shock_doctrine', 'trade_routes', 'currency'];

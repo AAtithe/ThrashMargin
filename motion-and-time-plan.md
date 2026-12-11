@@ -34,7 +34,7 @@ the screen then takes a moment to show what happened. Three rules hold everywher
       each wrote a key-aware local version (Banco `motionKit.tsx`, Steady Eddie `usePlayback.ts`,
       Thrash Margin `useBeats.ts`). Consolidating those into one shared helper is a follow-up.
 
-## Thrash Margin (`packages/thrash-margin/client`)
+## Thrash Margin (`packages/race-of-scorpions/client`)
 
 - [x] AI turns replayed: after End Turn, show each AI faction's moves in sequence (faction banner,
       territories changing hands highlighted one by one, battles flashed) instead of a single jump.

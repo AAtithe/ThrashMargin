@@ -1,7 +1,7 @@
 # CLAUDE.md: Race of Scorpions
 
 What this game is, how it is built, and the rules for changing it. The rules themselves, and the
-build log, are in `thrash-margin-design.md` at the repo root: read it before changing a rule.
+build log, are in `race-of-scorpions-design.md` at the repo root: read it before changing a rule.
 
 ## Accounts — no guest path (portal-wide invariant)
 
@@ -47,7 +47,7 @@ troop costs gold to raise and food to keep, and food is the hard ceiling on the 
 | `client/src/game/plan.ts` | Pure helpers: highlights, suggested assault columns, what is undoable. |
 | `client/src/hooks/` | `useGameCloud` (API, debounced saves) and `useGameLocal`, switched by `useGameHybrid`. |
 | `client/src/theme.ts`, `styles.css` | Palette, fonts, the few things inline styles cannot do. |
-| `api/game/index.ts` | List, create, load, save, delete; the `games` table with `game = 'thrash_margin'`. Served at `/api/play/thrash-margin` through the shared `api/play/[kind].ts`. Schema: `db/schema.sql` at the repo root. |
+| `api/game/index.ts` | List, create, load, save, delete; the `games` table with `game = 'thrash_margin'`. Served at `/api/play/race-of-scorpions` through the shared `api/play/[kind].ts`. Schema: `db/schema.sql` at the repo root. |
 
 ## Engine invariants
 

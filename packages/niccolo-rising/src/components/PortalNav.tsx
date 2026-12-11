@@ -26,7 +26,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
         {canSee('thrash_margin') && (
           <>
             <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
-            <a href="/thrash-margin/" className="portal-nav-link" style={styles.link}>
+            <a href="/race-of-scorpions/" className="portal-nav-link" style={styles.link}>
               🎮 Race of Scorpions
             </a>
           </>
@@ -72,7 +72,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
           </>
         )}
         <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
-        <a href="/thrash-margin/feedback" className="portal-nav-link" style={styles.link}>
+        <a href="/race-of-scorpions/feedback" className="portal-nav-link" style={styles.link}>
           💬 Feedback
         </a>
         {/* Absolute, not base-relative: the admin panel only exists as a route inside Thrash
@@ -82,7 +82,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
         {user?.isAdmin && (
           <>
             <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
-            <a href="/thrash-margin/admin" className="portal-nav-link" style={styles.link}>
+            <a href="/race-of-scorpions/admin" className="portal-nav-link" style={styles.link}>
               🛠 Admin
             </a>
           </>
@@ -94,7 +94,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
         {user ? (
           <>
             <span className="portal-nav-user">Signed in as {user.username}</span>
-            <a href="/thrash-margin/profile" className="portal-nav-link" style={styles.link}>
+            <a href="/race-of-scorpions/profile" className="portal-nav-link" style={styles.link}>
               Profile
             </a>
             <button
@@ -108,7 +108,7 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
             </button>
           </>
         ) : (
-          <a href="/thrash-margin/login?next=/rising/" className="portal-nav-link" style={styles.link}>
+          <a href="/race-of-scorpions/login?next=/rising/" className="portal-nav-link" style={styles.link}>
             Sign in
           </a>
         )}

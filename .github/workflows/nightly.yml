@@ -20,8 +20,8 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            packages/thrash-margin/client/package-lock.json
+            packages/race-of-scorpions/client/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
-        working-directory: packages/thrash-margin/client
+        working-directory: packages/race-of-scorpions/client
       - run: npm run check:deep

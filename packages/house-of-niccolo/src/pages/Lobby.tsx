@@ -147,7 +147,7 @@ export default function Lobby() {
               type="button"
               className="kit-btn kit-btn--primary nr-btn"
               style={{ ...LOBBY_BUTTON, width: '100%' }}
-              onClick={() => { window.location.href = '/thrash-margin/login?next=/house/'; }}
+              onClick={() => { window.location.href = '/race-of-scorpions/login?next=/house/'; }}
             >
               Sign in / Register →
             </button>

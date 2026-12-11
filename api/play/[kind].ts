@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import thrashMargin from '../../packages/thrash-margin/api/game/index';
+import raceOfScorpions from '../../packages/race-of-scorpions/api/game/index';
 import niccolo from '../../packages/niccolo/api/game/index';
 import niccoloRising from '../../packages/niccolo-rising/api/game/index';
 import teaRace from '../../packages/tea-race/api/game/index';
@@ -7,23 +7,25 @@ import steadyEddie from '../../packages/steady-eddie/api/game/index';
 import fireline from '../../packages/fireline/api/game/index';
 import foundersLedger from '../../packages/founders-ledger/api/game/index';
 import houseOfNiccolo from '../../packages/house-of-niccolo/api/game/index';
-import { getDb } from '../../packages/thrash-margin/api/_lib/db';
-import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
-import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
-import { queryParam } from '../../packages/thrash-margin/api/_lib/query';
-import { gameKeyForSlug, gamesFor } from '../../packages/thrash-margin/api/_lib/access';
+import { getDb } from '../../packages/race-of-scorpions/api/_lib/db';
+import { requireUser } from '../../packages/race-of-scorpions/api/_lib/auth';
+import { handleCors } from '../../packages/race-of-scorpions/api/_lib/cors';
+import { queryParam } from '../../packages/race-of-scorpions/api/_lib/query';
+import { gameKeyForSlug, gamesFor } from '../../packages/race-of-scorpions/api/_lib/access';
 
 // Every game's saves, as one Vercel function: /api/play/<game>?id=...
 //
 // Each game had its own function until the portal reached 10 of the Hobby plan's 12, with each
 // new game costing one more. They now share this one, so a new game costs none. Same dynamic-file
 // pattern as api/auth/[mode].ts, which is known to route correctly in production (a catch-all
-// [[...x]] does not). The slugs match `slug` in packages/thrash-margin/shared/games.ts.
+// [[...x]] does not). The slugs match `slug` in packages/race-of-scorpions/shared/games.ts.
 //
 // Each handler still does its own auth (getUser, 401 otherwise) and reads its own `game` rows;
 // this only picks which handler runs.
 const HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) => unknown> = {
-  'thrash-margin': thrashMargin,
+  'race-of-scorpions': raceOfScorpions,
+  // The game's address before it was renamed. A tab opened before the deploy still calls it.
+  'thrash-margin': raceOfScorpions,
   niccolo,
   'niccolo-rising': niccoloRising,
   'tea-race': teaRace,
@@ -41,7 +43,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = kind ? gameKeyForSlug(kind) : undefined;
   if (!run || !key) return res.status(404).json({ message: 'Unknown game' });
 
-  // Game access (packages/thrash-margin/api/_lib/access.ts), checked here so it covers every
+  // Game access (packages/race-of-scorpions/api/_lib/access.ts), checked here so it covers every
   // request to every game, whatever the handler does. Signed in first: an unknown caller gets 401
   // exactly as before, and the handler's own sign-in check still runs after this one.
   if (handleCors(req, res)) return;

@@ -6,8 +6,8 @@ A turn-based territory strategy game on the portal: take land, feed the army, ou
 Settlers-style economy against Risk-style conquest, deterministic combat, up to three AI rivals or a
 second player in hot seat.
 
-- **Play:** `/thrash-margin/` on the portal. A signed-in account is required.
-- **Rules and build log:** `thrash-margin-design.md` at the repo root.
+- **Play:** `/race-of-scorpions/` on the portal. A signed-in account is required.
+- **Rules and build log:** `race-of-scorpions-design.md` at the repo root.
 - **Working notes for contributors:** `CLAUDE.md` in this folder.
 
 ## Stack
@@ -21,7 +21,7 @@ the server creates games and stores state.
 ```bash
 npm install                              # repo root
 npm run drive:tm                         # repo root: rules harness, a few seconds
-cd packages/thrash-margin/client && npm install && npm run dev   # http://localhost:5173
+cd packages/race-of-scorpions/client && npm install && npm run dev   # http://localhost:5173
 ```
 
 To see the UI without the API, set the stored user in the browser console (client-side only; it

@@ -1,7 +1,7 @@
 # Thrash Margin: design document
 
 Territory strategy where warfare and economics are one ledger. This document states the rules as
-built, the numbers behind them, and the build log. Code: `packages/thrash-margin/`. Engine:
+built, the numbers behind them, and the build log. Code: `packages/race-of-scorpions/`. Engine:
 `shared/sim/`. Harness: `npm run drive:tm`.
 
 ---

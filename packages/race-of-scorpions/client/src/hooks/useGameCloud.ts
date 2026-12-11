@@ -17,7 +17,7 @@ const RETRY_MAX_MS = 60_000;
 /**
  * Cloud persistence for signed-in players, on the same `games` table the other three games use
  * (discriminated by `game = 'thrash_margin'`, see api/game/index.ts), reached at
- * /api/play/thrash-margin through the shared api/play/[kind].ts. The client stays
+ * /api/play/race-of-scorpions through the shared api/play/[kind].ts. The client stays
  * authoritative, as in every game on the portal; this hook mirrors state to the server.
  *
  * The prototype only saved on End Turn, so a reload mid-turn silently threw away every action
@@ -46,7 +46,7 @@ export function useGameCloud(): GameHook {
 
   const fetchSaves = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/api/play/thrash-margin`, { headers: authHeaders() });
+      const res = await fetch(`${API}/api/play/race-of-scorpions`, { headers: authHeaders() });
       if (res.status === 401) { setError(SESSION_EXPIRED); return; }
       if (!res.ok) return;
       const data = await res.json();
@@ -80,7 +80,7 @@ export function useGameCloud(): GameHook {
     let failed = false;
     const run = (async () => {
       try {
-        const res = await fetch(`${API}/api/play/thrash-margin?id=${encodeURIComponent(s.id)}`, {
+        const res = await fetch(`${API}/api/play/race-of-scorpions?id=${encodeURIComponent(s.id)}`, {
           method: 'PUT',
           headers: authHeaders(),
           body,
@@ -155,7 +155,7 @@ export function useGameCloud(): GameHook {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${API}/api/play/thrash-margin`, {
+      const res = await fetch(`${API}/api/play/race-of-scorpions`, {
         method: 'POST',
         headers: authHeaders(),
         body: JSON.stringify({ config, name, seed: newSeed() }),
@@ -185,7 +185,7 @@ export function useGameCloud(): GameHook {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${API}/api/play/thrash-margin?id=${encodeURIComponent(id)}`, { headers: authHeaders() });
+      const res = await fetch(`${API}/api/play/race-of-scorpions?id=${encodeURIComponent(id)}`, { headers: authHeaders() });
       if (res.status === 401) { setError(SESSION_EXPIRED); return; }
       const data = await readJson(res);
       if (!data) { setError(serverFailure('loading the campaign', res)); return; }
@@ -224,7 +224,7 @@ export function useGameCloud(): GameHook {
 
   const deleteGame = useCallback(async (id: string) => {
     try {
-      await fetch(`${API}/api/play/thrash-margin?id=${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders() });
+      await fetch(`${API}/api/play/race-of-scorpions?id=${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders() });
       setSaves(prev => prev.filter(s => s.id !== id));
     } catch {
       /* ignore */

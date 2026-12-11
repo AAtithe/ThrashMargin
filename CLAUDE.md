@@ -1,7 +1,7 @@
 # The Race of Scorpions portal — working notes
 
 Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
-`packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
+`packages/race-of-scorpions`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
 `packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, and `packages/founders-ledger` (a CEO
 coaching game, opt-in: see below).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
@@ -22,7 +22,7 @@ The gate lives at:
 
 | Game | File |
 |---|---|
-| Race of Scorpions | `packages/thrash-margin/client/src/pages/Lobby.tsx` |
+| Race of Scorpions | `packages/race-of-scorpions/client/src/pages/Lobby.tsx` |
 | Banco di Niccolò | `packages/niccolo/src/pages/Lobby.tsx` |
 | Niccolò Rising | `packages/niccolo-rising/src/pages/Lobby.tsx` |
 | The House of Niccolò | `packages/house-of-niccolo/src/pages/Lobby.tsx` |
@@ -60,7 +60,7 @@ Admins turn games on and off on the Admin page: per account, per game for every 
 `new_account_games`). The value lives in `users.game_access` (NULL means every game, including ones
 added later). `api/play/[kind].ts` refuses any game the account lacks with 403 before the game's own
 handler runs; that is the boundary. The lobbies' `hasGameAccess` check and the welcome page hiding
-cards are presentational, exactly like the sign-in gate. Logic: `packages/thrash-margin/api/_lib/access.ts`.
+cards are presentational, exactly like the sign-in gate. Logic: `packages/race-of-scorpions/api/_lib/access.ts`.
 
 Accounts also carry a `users.status`: `active`, `pending` (registered while the Admin page's "require
 approval" setting was on) or `suspended`. `getUser` refuses any session whose account is not active,
@@ -108,7 +108,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `api/_lib/` and `src/lib/`; never edit a copy. Edit the original, run `npm run sync-shared`, and
   `npm run check` fails while any copy differs. Copies, not imports, because a cross-package import
   once broke production: Vercel left the file out of the deployed function (see PROGRESS.md).
-- **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
+- **Adding a game:** one entry in `packages/race-of-scorpions/shared/games.ts` (feedback, profile and
   admin read it), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
   `scripts/build-portal.sh` and `scripts/check.sh`. No new Vercel function.
 - **Read query values with `queryParam(req, name)`** (`api/_lib/query.ts`), never `req.query`.
@@ -116,7 +116,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   on every request that read it. Route segments (`[kind]`, `[mode]`, `[resource]`) arrive the same
   way. `npm run test:api` throws if any handler reads `req.query`.
 - **Schema changes** go in `db/schema.sql` and, for the live database, in
-  `packages/thrash-margin/api/_lib/schema.ts`, which applies them automatically on first use.
+  `packages/race-of-scorpions/api/_lib/schema.ts`, which applies them automatically on first use.
 - **`npm run drive` before trusting anything.** ~370,000 assertions over 20 seeds in a couple of
   seconds. Use a wide seed set: pathologies in this codebase's history showed up in some seeds and
   not others, and a five-seed run once reported two bugs fixed while they were still there.
@@ -194,7 +194,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   seeds per plan and difficulty; about 40 minutes for 450 games on four cores, so not in check). Use it
   for any balance change; the targets and the last results are in the design doc §7 and §10.
 - **Race of Scorpions has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
-  difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
+  difficulty). Its engine (`packages/race-of-scorpions/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.
 - **Typecheck before trusting any measurement taken mid-refactor.** `tsx` transpiles without
   typechecking, so a half-finished rename makes every game look broken and can cost half a session.

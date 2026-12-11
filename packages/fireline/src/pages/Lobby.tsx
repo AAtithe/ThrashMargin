@@ -192,7 +192,7 @@ export default function Lobby() {
           <Panel style={{ width: 380, textAlign: 'center' }}>
             <h2 style={{ fontFamily: FONT.display, fontSize: '1.4rem', margin: '0 0 0.6rem', letterSpacing: '0.06em' }}>FIRELINE</h2>
             <p style={{ ...bodySmall, margin: '0 0 1.6rem' }}>Sign in to keep your battles on your account.</p>
-            <Button tone="primary" onClick={() => (window.location.href = '/thrash-margin/login?next=/fireline/')}>
+            <Button tone="primary" onClick={() => (window.location.href = '/race-of-scorpions/login?next=/fireline/')}>
               Sign in / Register →
             </Button>
           </Panel>

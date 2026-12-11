@@ -174,7 +174,7 @@ export default function LedgerScreen() {
           error={error}
           actions={
             expired ? (
-              <a className="btn" href="/thrash-margin/login?next=/founders-ledger/">Sign in again</a>
+              <a className="btn" href="/race-of-scorpions/login?next=/founders-ledger/">Sign in again</a>
             ) : (
               <Button tone="primary" onClick={() => setAttempt(a => a + 1)}>Try again</Button>
             )

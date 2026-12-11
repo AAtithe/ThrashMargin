@@ -197,7 +197,7 @@ shim, a `vercel.json` rewrite, a landing-page card, and a link in every other ga
 One prerequisite this fork needed that earlier ones didn't: root `api/` was at 11 functions against
 the Vercel Hobby plan's 12-function ceiling, and a fourth game's own list/item pair would have hit
 13. Fixed by collapsing each existing game's separate `index.ts` + `[id].ts` pair into one optional
-catch-all `[[...id]].ts` function apiece (thrash-margin, niccolo, tea-race first, verified, then
+catch-all `[[...id]].ts` function apiece (race-of-scorpions, niccolo, tea-race first, verified, then
 steady-eddie built the same way from day one) — 11 → 8 → 9 functions, with headroom for a fifth game
 before this needs revisiting.
 

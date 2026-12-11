@@ -5,7 +5,7 @@
 #
 #   npm run check
 #
-# Expects `npm ci` at the repo root and in packages/thrash-margin/client.
+# Expects `npm ci` at the repo root and in packages/race-of-scorpions/client.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -20,8 +20,8 @@ step "Typecheck: /api entry points"
 "$TSC" -p tsconfig.api.json
 
 step "Typecheck: Race of Scorpions (API, then client)"
-"$TSC" --noEmit -p packages/thrash-margin/tsconfig.json
-(cd packages/thrash-margin/client && ./node_modules/.bin/tsc --noEmit)
+"$TSC" --noEmit -p packages/race-of-scorpions/tsconfig.json
+(cd packages/race-of-scorpions/client && ./node_modules/.bin/tsc --noEmit)
 
 step "Typecheck: Banco di Niccolò"
 npm run typecheck --workspace=packages/niccolo --silent
@@ -41,7 +41,7 @@ done
 step "Test: browser save queue"
 "$ROOT_DIR/node_modules/.bin/tsx" scripts/savequeue-test.ts | tail -1
 
-for game in thrash-margin tea-race steady-eddie niccolo niccolo-rising house-of-niccolo founders-ledger fireline; do
+for game in race-of-scorpions tea-race steady-eddie niccolo niccolo-rising house-of-niccolo founders-ledger fireline; do
   step "Test suite: $game"
   # Fireline's suite leaves its heaviest whole-battle sections out unless CHECK_DEEP is set
   # (npm run check:deep, and the nightly CI run): 25 minutes was too long for every push and deploy.

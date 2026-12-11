@@ -3,7 +3,7 @@ version: '3.8'
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: thrash-margin-db
+    container_name: race-of-scorpions-db
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

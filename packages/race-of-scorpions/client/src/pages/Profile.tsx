@@ -84,7 +84,7 @@ export default function Profile() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setDeleteError(data.message ?? 'Could not delete the account'); return; }
       clearToken();
-      window.location.replace('/thrash-margin/login?deleted=1');
+      window.location.replace('/race-of-scorpions/login?deleted=1');
     } catch {
       setDeleteError('Network error, try again');
     } finally {
