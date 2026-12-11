@@ -275,6 +275,43 @@ export interface Ledger {
   chapters: (number | null)[];
   /** The biggest events, oldest first, capped: the final report's chronicle. */
   highlights: Chronicle[];
+  /**
+   * What the goods in each of the player's holds cost, by route key (a unit's id, or `wh:<city>`),
+   * so a sale can say whether it paid. Written by trade.ts and the transfers; absent until the first
+   * deal (and in older saves). Bookkeeping only: nothing the simulation decides reads it.
+   */
+  basis?: Record<string, Partial<Record<GoodId, Basis>>>;
+  /** The player's latest sales, newest last, capped (ledger.ts SALES_CAP), for the toast and the Ledger. */
+  sales?: SaleRecord[];
+}
+
+/** What the loads of one good in one hold cost, and where they were last bought. */
+export interface Basis {
+  /** Loads covered, and what they cost in all (ducats). */
+  q: number;
+  c: number;
+  /** Where they were bought (or loaded), for "make this a route". */
+  from: CityId | null;
+}
+
+/** One sale of the player's: what it fetched against what the goods cost. */
+export interface SaleRecord {
+  /** Counts every sale the house has made since the record began (so the UI can tell a new one). */
+  n: number;
+  day: number;
+  /** The unit that sold, or null when sold from the warehouse. */
+  unitId: string | null;
+  name: string;
+  city: CityId;
+  good: GoodId;
+  qty: number;
+  got: number;
+  cost: number;
+  /** Where the goods were bought, when known. */
+  from: CityId | null;
+  /** Some of the goods had no purchase price (made by the house's works, or aboard before the
+   *  record began): they are counted at their transfer value, so the profit is an estimate. */
+  est?: boolean;
 }
 
 export interface HouseState {

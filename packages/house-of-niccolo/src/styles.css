@@ -974,6 +974,166 @@ button:focus:not(:focus-visible) {
   padding-left: 0.45rem;
   padding-right: 0.45rem;
 }
+/* Trading (TradePanel.tsx): the deal bar, the best market, loads worth carrying, the hold, routes. */
+.hn-deal-bar {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.55rem;
+}
+.hn-hold-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.1rem 0.8rem;
+  font-size: 0.82rem;
+  color: var(--ui-text-soft);
+}
+.hn-hold-line b {
+  color: var(--ui-text);
+}
+.hn-lot-n {
+  min-width: 7.5rem;
+  text-align: center;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.hn-deal-note {
+  margin: 0;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.82rem;
+  border-left: 3px solid var(--ui-verdigris);
+  background: var(--ui-tint-verdigris);
+  border-radius: 3px;
+}
+.hn-good-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ui-text-soft);
+  margin-left: 1.45rem;
+}
+.hn-good-sub .hn-held {
+  color: var(--ui-text);
+}
+.hn-tag {
+  display: inline-block;
+  margin-left: 0.3rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--ui-brass);
+  border-radius: 3px;
+  background: var(--ui-tint-brass);
+  color: var(--ui-text);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+.hn-best {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.hn-best-sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hn-market td.hn-col-best {
+  font-size: 0.8rem;
+}
+.hn-market th,
+.hn-market td {
+  padding-left: 0.18rem;
+  padding-right: 0.18rem;
+}
+.hn-sellhere,
+.hn-makeroute {
+  border-color: var(--ui-brass);
+  box-shadow: inset 3px 0 0 var(--ui-brass);
+  font-size: 0.84rem;
+}
+.hn-sellhere {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+}
+.hn-soft-line {
+  display: block;
+  color: var(--ui-text-soft);
+  font-size: 0.8rem;
+  margin-top: 0.15rem;
+}
+.hn-ideas {
+  margin: 0 0 0.6rem;
+}
+.hn-ideas-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 700;
+  font-size: 0.86rem;
+  margin: 0.2rem 0 0.35rem;
+}
+.hn-idea {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: start;
+}
+.hn-idea-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 700;
+}
+.hn-idea-days {
+  font-weight: normal;
+  font-size: 0.8rem;
+  color: var(--ui-text-soft);
+}
+.hn-idea-figs {
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.hn-hold-count {
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hn-cargo {
+  font-size: 0.84rem;
+}
+.hn-cargo-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+}
+.hn-cargo-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.hn-cargo-paid {
+  color: var(--ui-text-soft);
+  font-size: 0.8rem;
+}
+.hn-cargo-line {
+  margin-top: 0.15rem;
+}
+.hn-route-est {
+  margin: 0.2rem 0 0.5rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.hn-sale-what {
+  display: block;
+}
+.hn-sale-who {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--ui-text-soft);
+}
+
 .hn-total td {
   border-top: 2px solid var(--ui-rule-strong);
   border-bottom: 3px double var(--ui-rule-strong);

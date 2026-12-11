@@ -13,6 +13,7 @@ import {
 } from '../components/panels';
 import { NewsPanel } from '../components/NewsPanel';
 import { LedgerPanel } from '../components/LedgerPanel';
+import { useSaleNews } from '../components/TradePanel';
 import { AlertsBar, LEVEL_LABEL } from '../components/AlertsBar';
 import { FinalChronicle, Modal, PauseScreen, SinceCard } from '../components/Reports';
 import { GoalCard, TeachCard, goalSeen, markGoalSeen, readTaught, writeTaught } from '../components/ModeCards';
@@ -409,6 +410,8 @@ export default function GameScreen() {
   }, [flush]);
 
   const showToast = useCallback((text: string) => setToast(t => ({ text, n: (t?.n ?? 0) + 1 })), []);
+  // Each sale made by hand says what it fetched against what it cost (TradePanel.tsx).
+  useSaleNews(s, showToast);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 4000);

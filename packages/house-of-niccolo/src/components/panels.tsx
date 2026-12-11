@@ -18,16 +18,16 @@ import { contractPay, contractSummary, offersFor } from '../sim/contracts';
 import { activeWars } from '../sim/history';
 import { temperaments } from '../sim/variety';
 import { cityOpen, findPath } from '../sim/map';
-import { midPrice, priceAt, spread } from '../sim/market';
 import type { AgentMission, CityId, GameAction, GameState, GoodId, HouseId, RouteStop, SystemId, TradeRoute, Unit } from '../sim/types';
 import {
-  building, cargoTotal, creditLimit, netWorth, strength, troopCount, upkeep, warehouse, warehouseCap,
+  building, cargoTotal, creditLimit, netWorth, strength, troopCount, upkeep, warehouse,
 } from '../sim/world';
 import { UI } from '../theme';
 import { Icon } from './icons';
 import { TipBubble, TipButton, useTipGroup, useTipId, type TipGroup } from './InfoTip';
 import { Bar, Btn, Cargo, Empty, GoodName, Qty, SOFT, Section, Stat, Title, d, num } from './ui';
 import type { RouteEditorState } from './GuidedTour';
+import { HoldSection, MarketSection, RouteProfit } from './TradePanel';
 
 export interface PanelProps {
   s: GameState;
@@ -89,29 +89,11 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
   const cs = s.cities[cityId];
   const open = cityOpen(s, 'player', cityId);
   const here = s.units.filter(u => u.at === cityId);
-  const mineHere = here.filter(u => u.owner === 'player' && UNIT[u.kind].capacity > 0);
-  const hasAgency = !!building(s, 'player', cityId, 'agency');
-  const [holdId, setHoldId] = useState<string>('');
-  useEffect(() => {
-    if (holdId && !mineHere.some(u => u.id === holdId)) setHoldId('');
-    if (!holdId && !hasAgency && mineHere[0]) setHoldId(mineHere[0].id);
-  }, [cityId, holdId, hasAgency, mineHere]);
-  const unitId = holdId || null;
-  useEffect(() => { onHold?.({ city: cityId, id: holdId }); }, [onHold, cityId, holdId]);
-  useEffect(() => () => onHold?.(null), [onHold]);
-  const hold = unitId ? s.units.find(u => u.id === unitId)?.cargo ?? {} : warehouse(s, 'player', cityId)?.goods ?? {};
-  const [qty, setQty] = useState(10);
-  const sp = spread(s, 'player', cityId);
   const power = cs.power;
   const fav = Math.round(s.favour[power] ?? 0);
   const plague = cs.plagueUntil > s.day;
   const theirs = s.buildings.filter(b => b.city === cityId && b.owner !== 'player');
   const offers = s.contracts.filter(k => k.city === cityId && k.status === 'open');
-  const holds = [
-    ...(hasAgency ? [{ id: '', label: `Warehouse (${cargoTotal(warehouse(s, 'player', cityId)?.goods ?? {})}/${warehouseCap(s, 'player', cityId)})` }] : []),
-    ...mineHere.map(u => ({ id: u.id, label: `${u.name} (${cargoTotal(u.cargo)}/${UNIT[u.kind].capacity})` })),
-  ];
-  const goods = GOOD_IDS.filter(g => cs.market[g]);
 
   return (
     <div>
@@ -128,66 +110,7 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
         </div>
       )}
 
-      <Section title="Market" icon="ducats" right={<span style={{ ...SOFT, margin: 0, whiteSpace: 'nowrap' }}>spread {num(sp * 100, 1)}%</span>}>
-        {holds.length > 0 && open && (
-          <div className="hn-row" style={{ marginBottom: '0.45rem' }}>
-            <label style={{ fontSize: '0.84rem', color: UI.textSoft }} htmlFor="hn-hold">Deal from</label>
-            <select id="hn-hold" className="kit-input hn-select" value={holdId} onChange={e => setHoldId(e.target.value)}>
-              {holds.map(h => <option key={h.id} value={h.id}>{h.label}</option>)}
-            </select>
-            <Qty value={qty} onChange={setQty} label="Quantity to deal" />
-          </div>
-        )}
-        {open && holds.length === 0 && (
-          <p style={SOFT}>To deal here, bring a ship or mule train, or open an agency for a warehouse.</p>
-        )}
-        <div className="hn-table-wrap">
-        <table className="hn-table">
-          <thead>
-            <tr>
-              <th>Good</th>
-              <th className="num">Buy</th>
-              <th className="num">Sell</th>
-              <th className="num">Stock</th>
-              {holds.length > 0 && open && <th className="num">Held</th>}
-              {holds.length > 0 && open && <th />}
-            </tr>
-          </thead>
-          <tbody>
-            {goods.map(g => {
-              const e = cs.market[g]!;
-              const buy = priceAt(e, e.stock) * (1 + sp);
-              const sell = priceAt(e, e.stock) * (1 - sp);
-              const cheap = midPrice(e) < e.base * 0.85;
-              const dear = midPrice(e) > e.base * 1.2;
-              const held = hold[g as GoodId] ?? 0;
-              const buyA: GameAction = { type: 'BUY', unitId, city: cityId, good: g as GoodId, qty };
-              const sellA: GameAction = { type: 'SELL', unitId, city: cityId, good: g as GoodId, qty: Math.min(qty, held) || qty };
-              return (
-                <tr key={g}>
-                  <td style={{ color: cheap ? UI.good : dear ? UI.warn : UI.text, fontWeight: cheap || dear ? 700 : undefined }}><GoodName good={g as GoodId} /></td>
-                  <td className="num">{num(buy)}</td>
-                  <td className="num">{num(sell)}</td>
-                  <td className="num">{Math.floor(e.stock)}</td>
-                  {holds.length > 0 && open && <td className="num">{held}</td>}
-                  {holds.length > 0 && open && (
-                    <td className="hn-deal">
-                      <button type="button" id={`hn-buy-${g}`} className="kit-btn kit-btn--small nr-btn" disabled={!!why(buyA)} title={why(buyA) ?? `Buy ${qty}`}
-                        aria-label={`Buy ${qty} ${GOOD[g as GoodId].name}`} onClick={() => act(buyA)}>Buy</button>{' '}
-                      <button type="button" id={`hn-sell-${g}`} className="kit-btn kit-btn--small nr-btn" disabled={!!why(sellA)} title={why(sellA) ?? `Sell ${sellA.qty}`}
-                        aria-label={`Sell ${GOOD[g as GoodId].name}`} onClick={() => act(sellA)}>Sell</button>
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        </div>
-        <p style={{ ...SOFT, marginTop: '0.35rem' }}>
-          Goods in green are cheap here, in amber dear. Prices move as you deal: buying lifts them, selling drops them, and they drift back by the day.
-        </p>
-      </Section>
+      <MarketSection s={s} act={act} why={why} cityId={cityId} open={open} onHold={onHold} />
 
       {open && (
         <Section title="Your house here" icon="house">
@@ -368,9 +291,7 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
       <Stat label="Upkeep" icon="ducats" value={`${num(upkeep(u), 1)} d a day`} />
       {def.capacity > 0 && (
         <>
-          <Stat label="Hold" icon="spices" value={`${cargoTotal(u.cargo)} of ${def.capacity}`} />
-          <div style={{ margin: '0.15rem 0 0.35rem' }}><Bar have={cargoTotal(u.cargo)} need={def.capacity} /></div>
-          <Stat label="Cargo" value={<Cargo cargo={u.cargo} />} />
+          <HoldSection s={s} act={act} why={why} u={u} />
           {(u.kind === 'mule' || u.kind === 'cog') && (
             <div style={{ margin: '0.5rem 0' }}>
               <Btn onClick={() => act({ type: 'GUARDS', unitId, on: !u.guards })}>
@@ -577,6 +498,7 @@ function RouteEditor({ s, act, why, u, onEditor }: PanelProps & { u: Unit; onEdi
           ))}
         </ol>
       )}
+      {stops.length > 1 && <RouteProfit s={s} u={u} stops={stops} />}
       {editing && (
         <div className="hn-route-edit">
           <div className="hn-row hn-addstop">
