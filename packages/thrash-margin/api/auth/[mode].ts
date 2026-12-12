@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { v4 as uuid } from 'uuid';
 import type { Pool } from 'pg';
 import { getDb } from '../_lib/db';
-import { signToken } from '../_lib/auth';
+import { requireUser, signToken } from '../_lib/auth';
 import { isAdmin } from '../_lib/admin';
 import { gamesFor, newAccountAccess, requiresApproval } from '../_lib/access';
 import { ensureSchema } from '../_lib/schema';
@@ -191,6 +191,24 @@ async function register(req: VercelRequest, res: VercelResponse) {
   }
 }
 
+/**
+ * Renews a "Keep me signed in" session while it is in use, so a player who keeps playing is not sent
+ * to sign in every 30 days: the browser asks once a day (shared/portal/client/session.ts) and gets a
+ * fresh 30-day token. Only for a session that is valid now: requireUser refuses an expired token, a
+ * suspended or pending account, and any token from before a password change, so none of those can
+ * be renewed. A session without the remember claim is never extended: it keeps its 12 hours.
+ */
+async function refresh(req: VercelRequest, res: VercelResponse) {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  if (!user.remember) return res.status(400).json({ message: 'Only a kept session renews' });
+  const db = getDb();
+  const token = signToken({ userId: user.userId, username: user.username, remember: true });
+  const admin = await isAdmin(db, user.userId);
+  const games = await gamesFor(db, user.userId);
+  return res.json({ token, userId: user.userId, username: user.username, isAdmin: admin, games });
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (handleCors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).end();
@@ -198,5 +216,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mode = queryParam(req, 'mode');
   if (mode === 'login') return login(req, res);
   if (mode === 'register') return register(req, res);
+  if (mode === 'refresh') return refresh(req, res);
   return res.status(404).json({ message: 'Not found' });
 }

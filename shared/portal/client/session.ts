@@ -46,7 +46,7 @@ export function hasGameAccess(user: StoredUser | null, gameKey: string): boolean
 const ACTIVE_KEY = 'tm_last_active';
 const IDLE_LIMIT_MS = 60 * 60 * 1000;
 
-function tokenClaims(token: string): { exp?: unknown; rem?: unknown } | null {
+function tokenClaims(token: string): { exp?: unknown; rem?: unknown; iat?: unknown } | null {
   try {
     const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     return JSON.parse(atob(part));
@@ -117,6 +117,40 @@ function checkSession(): void {
 
 // Activity keeps the session alive; returning to an expired one signs out and reloads, so the
 // page re-renders as signed out (the lobbies then show their sign-in panel).
+/**
+ * A "Keep me signed in" session renews itself while it is used, the way AutoAP's does: once it is a
+ * day old the browser trades it for a fresh 30-day one (api/auth/[mode].ts, `refresh`), so somebody
+ * who keeps playing is never sent to sign in. The server renews only a valid kept session, and a
+ * password change, suspension or deleted account still ends it at once. A session without the
+ * remember claim is never renewed and keeps its 12 hours and idle limit.
+ */
+const RENEW_AFTER_MS = 24 * 3600 * 1000;
+let renewing = false;
+async function renewIfDue(): Promise<void> {
+  const token = localStorage.getItem(KEY);
+  if (!token || renewing) return;
+  const c = tokenClaims(token);
+  const issued = Number(c?.iat) * 1000;
+  if (c?.rem !== 1 || !issued || Date.now() - issued < RENEW_AFTER_MS) return;
+  renewing = true;
+  try {
+    const res = await fetch('/api/auth/refresh', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return;
+    const d = await res.json();
+    // Signed out, or signed in as someone else, while the request was out: keep what is there now.
+    if (localStorage.getItem(KEY) !== token || typeof d?.token !== 'string') return;
+    localStorage.setItem(KEY, d.token);
+    const u = JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as StoredUser | null;
+    if (u && u.userId === d.userId) {
+      localStorage.setItem(USER_KEY, JSON.stringify({ ...u, isAdmin: d.isAdmin === true, ...(Array.isArray(d.games) ? { games: d.games } : {}) }));
+    }
+  } catch {
+    /* offline or the server is down: the session is still valid, so try again later */
+  } finally {
+    renewing = false;
+  }
+}
+
 if (typeof window !== 'undefined') {
   let lastWrite = 0;
   const expireNow = () => {
@@ -130,7 +164,9 @@ if (typeof window !== 'undefined') {
     if (now - lastWrite < 30_000) return;
     lastWrite = now;
     localStorage.setItem(ACTIVE_KEY, String(now));
+    void renewIfDue();
   };
+  window.setTimeout(() => { if (localStorage.getItem(KEY) && !sessionExpired()) void renewIfDue(); }, 2000);
   for (const ev of ['pointerdown', 'keydown', 'visibilitychange']) {
     window.addEventListener(ev, touch, { passive: true });
   }

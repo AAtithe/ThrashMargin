@@ -291,6 +291,18 @@ async function suite(mode: 'fresh' | 'legacy') {
   const remForged = jwt.sign({ userId: tom.body.userId, username: 'Tom', rem: 1, iat: now - 13 * 3600 }, 'not-the-secret', { expiresIn: '60d' });
   ok((await play('GET', 'tea-race', remForged)).status === 401, 'remember: a claim added without the secret is refused');
   ok(!(jwt.decode(T) as { rem?: number }).rem, 'remember: off unless asked for');
+  // A kept session renews itself while it is used; nothing else renews.
+  const renew = (tok?: string) => call(handlers.auth, 'POST', { mode: 'refresh' }, {}, tok);
+  const remDayOld = jwt.sign({ userId: tom.body.userId, username: 'Tom', rem: 1, iat: now - 2 * 86400 }, 'api-test-secret', { expiresIn: '60d' });
+  const renewed = await renew(remDayOld);
+  const nc = jwt.decode(renewed.body?.token ?? '') as { iat: number; exp: number; rem?: number } | null;
+  ok(renewed.status === 200 && !!nc && nc.rem === 1 && nc.exp - nc.iat === 30 * 86400 && nc.iat >= now, 'renew: a kept session gets a fresh 30 days');
+  ok(renewed.body?.isAdmin === true && Array.isArray(renewed.body?.games), 'renew: brings the account\'s admin role and games up to date');
+  ok((await play('GET', 'tea-race', renewed.body.token)).status === 200, 'renew: the renewed session works');
+  ok((await renew(T)).status === 400, 'renew: a session without keep-me-signed-in is never extended');
+  ok((await renew(remStale)).status === 401, 'renew: an expired kept session cannot be renewed');
+  ok((await renew(remForged)).status === 401, 'renew: a forged one cannot be renewed');
+  ok((await renew()).status === 401, 'renew: no token, no renewal');
   const cols = await admin.query(
     `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'role'`,
   );
@@ -339,7 +351,10 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok((await adminApi('PATCH', 'users', T, { id: 'not-a-uuid', role: 'admin' })).status === 400, 'admin: malformed id refused');
   ok((await adminApi('POST', 'reset-password', T, { id: tom.body.userId })).status === 400, 'reset: not for your own account');
 
+  const annKept = (await auth('login', { username: 'ann', password: 'secret11', remember: true }, '10.9.9.9')).body.token as string;
+  await new Promise(r => setTimeout(r, 1100)); // tokens carry whole seconds
   const reset = await adminApi('POST', 'reset-password', T, { id: ann.body.userId });
+  ok((await call(handlers.auth, 'POST', { mode: 'refresh' }, {}, annKept)).status === 401, 'renew: a password reset ends a kept session, and it cannot be renewed');
   ok(reset.status === 200 && /^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/.test(reset.body.temporaryPassword), 'reset: returns a temporary password');
   ok((await auth('login', { username: 'ann', password: 'secret11' })).status === 401, 'reset: old password stops working (and lock cleared)');
   const annAgain = await auth('login', { username: 'ann', password: reset.body.temporaryPassword });
