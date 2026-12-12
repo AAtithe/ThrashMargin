@@ -310,21 +310,34 @@ export async function startMatch(
  * clears its reminder; the same turn keeps both, so a player's own moves within a turn do not buy
  * them more time. SET reads the row as it was, so the comparisons see the old key.
  */
-async function stampTurn(c: PoolClient, matchId: string, state: unknown, rules: MatchRules): Promise<void> {
-  if (!rules.turnOf) return;
-  const t = rules.turnOf(state);
-  await c.query(
+/** Whose turn it is after a change, as a client needs it to draw the turn clock. */
+export interface TurnStamp {
+  turnSeat: number | null;
+  turnSince: string | null;
+  serverTime: string;
+}
+
+async function stampTurn(c: PoolClient, matchId: string, state: unknown, rules: MatchRules): Promise<TurnStamp> {
+  const t = rules.turnOf ? rules.turnOf(state) : null;
+  const { rows } = await c.query(
     `UPDATE matches SET
        turn_since = CASE WHEN $3::text IS NULL THEN NULL WHEN turn_key IS DISTINCT FROM $3 THEN NOW() ELSE turn_since END,
        nudged_at  = CASE WHEN turn_key IS DISTINCT FROM $3 THEN NULL ELSE nudged_at END,
        turn_seat = $2, turn_key = $3
-     WHERE id = $1`,
+     WHERE id = $1
+     RETURNING turn_seat, turn_since, NOW() AS server_time`,
     [matchId, t ? t.seat : null, t ? String(t.key).slice(0, 64) : null],
   );
+  const r = rows[0] ?? {};
+  return {
+    turnSeat: r.turn_seat ?? null,
+    turnSince: r.turn_since ? new Date(r.turn_since).toISOString() : null,
+    serverTime: new Date(r.server_time ?? Date.now()).toISOString(),
+  };
 }
 
 export type ActionResult =
-  | { ok: true; version: number; seq: number; status: MatchStatus; state: unknown }
+  | ({ ok: true; version: number; seq: number; status: MatchStatus; state: unknown } & TurnStamp)
   | { ok: false; reason: 'not_found' | 'not_active' | 'illegal' | 'too_large' | 'stale' | 'retired' };
 
 /**
@@ -367,9 +380,9 @@ export async function applyMatchAction(
       `UPDATE matches SET state = $2::jsonb, status = $3, version = version + 1 WHERE id = $1 RETURNING version`,
       [p.matchId, json, status],
     );
-    await stampTurn(c, p.matchId, next, p.rules);
+    const turn = await stampTurn(c, p.matchId, next, p.rules);
     const state = p.rules.view ? p.rules.view(next, row.seat) : next;
-    return { ok: true, version: up[0].version, seq: seqRows[0].seq, status, state };
+    return { ok: true, version: up[0].version, seq: seqRows[0].seq, status, state, ...turn };
   });
 }
 

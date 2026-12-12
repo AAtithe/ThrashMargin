@@ -30,6 +30,7 @@ import { marksFor, orderKind, previewAttack, suggestColumns, undoable } from '..
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import type { GameHook } from '../hooks/types';
 import type { OnlineInfo } from '../hooks/useGameMatch';
+import { MatchBar } from '../lib/MatchBar';
 import { FONT, MAP, UI } from '../theme';
 import ThemeToggle from '../components/ThemeToggle';
 import MotionToggle from '../components/MotionToggle';
@@ -416,6 +417,23 @@ export function GameScreen({ id, game, online = null }: { id: string | undefined
   // Online, the other player's turn: their board, their treasury. A waiting card covers it until the
   // match comes back to this browser's faction (useGameMatch asks the server every few seconds).
   const theirTurn = !!online && !over && me !== online.faction;
+  const matchBar = online ? (
+    <MatchBar
+      status={online.status}
+      mySeat={online.seat}
+      seats={online.seats}
+      turnSeat={online.turnSeat}
+      turnSince={online.turnSince}
+      turnHours={online.turnHours}
+      serverTime={online.serverTime}
+      receivedAt={online.receivedAt}
+      nameOf={seat => online.playerOf(seat + 1) ?? factionName(state, seat + 1)}
+      piece="realm"
+      onHandover={online.handover}
+      onLeave={online.leave}
+      idPrefix="tm"
+    />
+  ) : null;
   const report = state.reports[me];
   const dispatchDue = !needPass && !theirTurn && !over && !state.pendingEvent && seenDispatch !== turnKey && reportHasNews(report);
   // Keys stay blocked from the moment a dispatch is due, even while the replay holds it back.
@@ -499,6 +517,7 @@ export function GameScreen({ id, game, online = null }: { id: string | undefined
           {phone && <MoreMenu saveStatus={game.saveStatus} onLedger={() => setModal('ledger')} onHelp={() => setModal('help')} />}
         </div>
       </header>
+      {matchBar && !theirTurn && <div style={{ padding: '0 14px', borderBottom: `1px solid ${UI.rule}` }}>{matchBar}</div>}
 
       {state.lastEvent && !over && (
         <div style={{ padding: '6px 14px', fontSize: 12, background: UI.panelSunk, borderBottom: `1px solid ${UI.rule}`, color: UI.textSoft, display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -602,7 +621,7 @@ export function GameScreen({ id, game, online = null }: { id: string | undefined
       )}
 
       {needPass && <PassScreen state={state} onReady={() => setReadyFor(turnKey)} />}
-      {theirTurn && online && <WaitingScreen state={state} online={online} onLobby={() => nav('/')} />}
+      {theirTurn && online && <WaitingScreen state={state} online={online} onLobby={() => nav('/')} bar={matchBar} />}
       {!needPass && !theirTurn && !replaying && state.pendingEvent && !over && <EventModal state={state} event={state.pendingEvent} act={act} />}
       {showDispatch && report && <DispatchModal state={state} report={report} onClose={() => dismissDispatch(turnKey)} onPick={nid => { dismissDispatch(turnKey); pick(nid); }} />}
       {endConfirm && !over && (

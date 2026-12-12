@@ -17,6 +17,18 @@ export interface OnlineInfo {
   seats: MatchSeat[];
   isHost: boolean;
   inviteCode: string | null;
+  /** This browser's seat. */
+  seat: number;
+  /** The match's name, its turn clock as the server last gave it, and when that was read. */
+  name: string | null;
+  turnSeat: number | null;
+  turnSince: string | null;
+  turnHours: number | null;
+  serverTime: string;
+  receivedAt: number;
+  /** Leave the match (the computer takes the seat); hand the stalled seat on turn to the computer. */
+  leave: () => Promise<string | null>;
+  handover: (seat: number) => Promise<string | null>;
 }
 
 /**
@@ -36,6 +48,7 @@ export function useGameMatch(matchId: string | undefined): GameHook & { online: 
   const [view, setView] = useState<MatchView<GameState> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [receivedAt, setReceivedAt] = useState(() => Date.now());
   const ref = useRef<GameState | null>(null);
   const version = useRef(0);
   const queue = useRef<GameAction[]>([]);
@@ -43,6 +56,7 @@ export function useGameMatch(matchId: string | undefined): GameHook & { online: 
 
   const take = useCallback((m: MatchView<GameState>) => {
     setView(m);
+    setReceivedAt(Date.now());
     version.current = m.version;
     const s = m.state ? migrateState(m.state) : null;
     ref.current = s;
@@ -77,7 +91,9 @@ export function useGameMatch(matchId: string | undefined): GameHook & { online: 
         }
         queue.current.shift();
         version.current = r.data.version;
-        setView(v => (v ? { ...v, version: r.data.version, status: r.data.status } : v));
+        const { turnSeat, turnSince, serverTime } = r.data;
+        setView(v => (v ? { ...v, version: r.data.version, status: r.data.status, turnSeat, turnSince, serverTime } : v));
+        setReceivedAt(Date.now());
       }
     } finally {
       busy.current = false;
@@ -103,9 +119,13 @@ export function useGameMatch(matchId: string | undefined): GameHook & { online: 
   // Ask whether anything has changed while there is nothing for this browser to do: the lobby, or
   // another captain's turn. Paused while the tab is hidden; a returning tab asks at once.
   const myTurn = !!state && seat !== undefined && isSeatsTurn(state, seat);
-  const waiting = !!view && (view.status === 'lobby' || (view.status === 'active' && !myTurn));
+  const retired = !!view?.seats.find(x => x.seat === view.seat)?.retired;
+  const waiting = !!view && (view.status === 'lobby' || (view.status === 'active' && (!myTurn || retired)));
+  const live = !!view && (view.status === 'lobby' || view.status === 'active');
   useEffect(() => {
-    if (!matchId || !waiting) return;
+    // On your own turn it still asks, ten times less often, in case the turn was taken from you
+    // (handed to the computer after the time limit) while this tab stood open.
+    if (!matchId || !live) return;
     let stopped = false;
     const poll = async () => {
       if (stopped || document.hidden || busy.current) return;
@@ -113,11 +133,26 @@ export function useGameMatch(matchId: string | undefined): GameHook & { online: 
       if (stopped || !r.ok || !r.data.match || queue.current.length) return;
       take(r.data.match);
     };
-    const t = window.setInterval(() => { void poll(); }, POLL_MS);
+    const t = window.setInterval(() => { void poll(); }, waiting ? POLL_MS : POLL_MS * 10);
     const onShow = () => { if (!document.hidden) void poll(); };
     document.addEventListener('visibilitychange', onShow);
     return () => { stopped = true; window.clearInterval(t); document.removeEventListener('visibilitychange', onShow); };
-  }, [matchId, waiting, take]);
+  }, [matchId, live, waiting, take]);
+
+  const leave = useCallback(async () => {
+    if (!matchId) return 'No match.';
+    const r = await api.leave(matchId);
+    if (!r.ok) return r.message;
+    await reload();
+    return null;
+  }, [matchId, reload]);
+
+  const handover = useCallback(async (target: number) => {
+    if (!matchId) return 'No match.';
+    const r = await api.handover(matchId, target);
+    await reload();
+    return r.ok ? null : r.message;
+  }, [matchId, reload]);
 
   const online: OnlineInfo | null = view && matchId ? {
     matchId,
@@ -126,6 +161,15 @@ export function useGameMatch(matchId: string | undefined): GameHook & { online: 
     seats: view.seats,
     isHost: view.seat === 0,
     inviteCode: view.inviteCode,
+    seat: view.seat,
+    name: view.name,
+    turnSeat: view.turnSeat,
+    turnSince: view.turnSince,
+    turnHours: view.turnHours,
+    serverTime: view.serverTime,
+    receivedAt,
+    leave,
+    handover,
   } : null;
 
   return {

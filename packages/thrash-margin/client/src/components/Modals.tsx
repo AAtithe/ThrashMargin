@@ -258,7 +258,7 @@ export function PassScreen({ state, onReady }: { state: GameState; onReady: () =
  * shows their treasury in the bar), and says who is playing. The match is checked every few seconds,
  * so this lifts by itself when they end their turn.
  */
-export function WaitingScreen({ state, online, onLobby }: { state: GameState; online: { playerOf: (f: number) => string | null }; onLobby: () => void }) {
+export function WaitingScreen({ state, online, onLobby, bar }: { state: GameState; online: { playerOf: (f: number) => string | null }; onLobby: () => void; bar?: React.ReactNode }) {
   const fc = FACTION_COLORS[state.activeFaction];
   const who = online.playerOf(state.activeFaction) ?? factionName(state, state.activeFaction);
   return (
@@ -268,6 +268,7 @@ export function WaitingScreen({ state, online, onLobby }: { state: GameState; on
         <Label>Turn {state.turn} · online</Label>
         <h2 role="status" style={{ fontFamily: FONT.display, fontSize: 28, margin: '8px 0 6px' }}>{who} is playing</h2>
         <Muted style={{ fontSize: 13 }}>{factionName(state, state.activeFaction)} has the turn. This screen moves on by itself when they end it; you can leave and come back.</Muted>
+        {bar && <div style={{ marginTop: 14, textAlign: 'left' }}>{bar}</div>}
         <div style={{ marginTop: 20 }}><Button tone="quiet" onClick={onLobby}>Back to the lobby</Button></div>
       </div>
     </div>

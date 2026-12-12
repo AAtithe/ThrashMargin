@@ -16,6 +16,8 @@ export interface MatchSeat {
   seat: number;
   userId: string | null;
   username: string | null;
+  /** Set once the seat is the computer's: its player left, or ran out of time. */
+  retired: 'left' | 'timeout' | null;
 }
 
 export type MatchStatus = 'lobby' | 'active' | 'finished' | 'abandoned';
@@ -36,6 +38,15 @@ export interface MatchView<S> {
   inviteCode: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Set at the start: the game's own name for the board. */
+  name: string | null;
+  /** Hours a player has for one turn; null for no limit. */
+  turnHours: number | null;
+  /** The seat the match waits on, and since when; null when nobody (finished, or the computer's turn). */
+  turnSeat: number | null;
+  turnSince: string | null;
+  /** The server's clock when it answered, so a wrong clock in the browser cannot misreport the time left. */
+  serverTime: string;
 }
 
 export interface MatchSummary {
@@ -46,6 +57,11 @@ export interface MatchSummary {
   players: (string | null)[];
   version: number;
   updatedAt: string;
+  name: string | null;
+  /** The match waits on you. Such matches come first in the list. */
+  yourTurn: boolean;
+  /** Set if your seat is the computer's now. */
+  retired: 'left' | 'timeout' | null;
 }
 
 export type MatchReply<T> =
@@ -89,13 +105,88 @@ export function matchApi<S>(slug: string) {
     /** With `since`, answers { unchanged: true } while the match is still at that version. */
     get: (id: string, since?: number) =>
       call<{ match?: MatchView<S>; unchanged?: true }>(slug, 'GET', { op: 'get', match: id, ...(since !== undefined ? { since: String(since) } : {}) }),
-    create: (config: unknown) => call<{ matchId: string; inviteCode: string }>(slug, 'POST', { op: 'create' }, { config }),
+    /** `turnHours`: one of TURN_LIMITS' hours, or null for no limit. */
+    create: (config: unknown, turnHours: number | null = DEFAULT_TURN_HOURS) =>
+      call<{ matchId: string; inviteCode: string }>(slug, 'POST', { op: 'create' }, { config, turnHours }),
     join: (code: string) => call<{ matchId: string; seat: number }>(slug, 'POST', { op: 'join' }, { code }),
     start: (id: string) => call<{ version: number }>(slug, 'POST', { op: 'start', match: id }),
-    leave: (id: string) => call<{ deleted: boolean }>(slug, 'POST', { op: 'leave', match: id }),
+    /** In the lobby, gives up the seat (the host closes it). Once started, the computer takes the seat. */
+    leave: (id: string) => call<{ deleted: boolean; version?: number; status?: MatchStatus }>(slug, 'POST', { op: 'leave', match: id }),
+    /** Hands the seat on turn to the computer, once its time is up. */
+    handover: (id: string, seat: number) => call<{ version: number; status: MatchStatus }>(slug, 'POST', { op: 'handover', match: id }, { seat }),
     act: (id: string, action: unknown, version: number) =>
-      call<{ version: number; seq: number; status: MatchStatus; state: S }>(slug, 'POST', { op: 'act', match: id }, { action, version }),
+      call<{ version: number; seq: number; status: MatchStatus; state: S } & Pick<MatchView<S>, 'turnSeat' | 'turnSince' | 'serverTime'>>(
+        slug, 'POST', { op: 'act', match: id }, { action, version },
+      ),
   };
+}
+
+/** The turn limits a host may pick (the server refuses any other, meaning no limit). */
+export const TURN_LIMITS: { hours: number | null; label: string }[] = [
+  { hours: 24, label: 'A day' },
+  { hours: 72, label: 'Three days' },
+  { hours: 168, label: 'A week' },
+  { hours: null, label: 'No limit' },
+];
+export const DEFAULT_TURN_HOURS = 72;
+
+/**
+ * "3 days", "5 hours", "20 minutes", "under a minute": a length of time as people say it. Time
+ * waited rounds down; time left (`up`) rounds up, so a fresh day reads "24 hours", not "23".
+ */
+export function spoken(ms: number, up = false): string {
+  const round = up ? Math.ceil : Math.floor;
+  const m = round(Math.max(0, ms) / 60000);
+  if (m < 1) return 'under a minute';
+  if (m < 60) return `${m} minute${m === 1 ? '' : 's'}`;
+  const h = round(m / 60);
+  if (h < 48) return `${h} hour${h === 1 ? '' : 's'}`;
+  return `${round(h / 24)} days`;
+}
+
+export interface TurnClock {
+  /** How long the seat on turn has had it. */
+  waitedMs: number;
+  /** Time left before the seat may be handed over; null with no limit. */
+  leftMs: number | null;
+  /** The limit has passed. */
+  late: boolean;
+}
+
+/**
+ * The clock on the seat the match waits on, measured against the server's time when it answered plus
+ * the time since, so a browser whose clock is wrong still shows the right figure. Null when nobody is
+ * on turn. `receivedAt` is Date.now() when the reply arrived; `now` is Date.now() at drawing time.
+ */
+export function turnClock(
+  m: Pick<MatchView<unknown>, 'turnSince' | 'turnHours' | 'serverTime'>,
+  receivedAt: number,
+  now: number,
+): TurnClock | null {
+  if (!m.turnSince) return null;
+  const serverNow = Date.parse(m.serverTime) + (now - receivedAt);
+  const waitedMs = Math.max(0, serverNow - Date.parse(m.turnSince));
+  if (m.turnHours === null) return { waitedMs, leftMs: null, late: false };
+  const leftMs = m.turnHours * 3600000 - waitedMs;
+  return { waitedMs, leftMs: Math.max(0, leftMs), late: leftMs <= 0 };
+}
+
+/**
+ * How a match list row reads: the match's name (or who it is with), the players, and its state, with
+ * "Your turn" first when the match waits on you. `waitingFor` is the lobby's own phrase for an open
+ * seat ("Waiting for captains"); `piece` is what the computer takes over ("captain").
+ */
+export function describeMatch(m: MatchSummary, me: string, waitingFor: string, piece: string) {
+  const others = m.players.filter((p): p is string => !!p && p !== me);
+  const withLine = others.length ? `With ${others.join(', ')}` : 'Open match';
+  const title = m.name ? m.name : withLine;
+  const people = m.name ? withLine : null;
+  const yourTurn = m.status === 'active' && m.yourTurn && !m.retired;
+  const status = m.status === 'lobby' ? (m.players.some(p => !p) ? waitingFor : 'Ready to start')
+    : m.status === 'active'
+      ? (m.retired ? `Watching: the computer plays your ${piece}` : yourTurn ? 'Your turn' : 'Their turn')
+      : m.status === 'finished' ? 'Finished' : 'Abandoned';
+  return { title, people, status, yourTurn };
 }
 
 /** "ABCD-EFGH": an invite code as shown to people, who read it out to each other. */

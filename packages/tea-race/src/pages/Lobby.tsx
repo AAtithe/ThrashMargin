@@ -24,7 +24,8 @@ import PortalNav from '../components/PortalNav';
 import { Button, ButtonLink, Label, Panel, bodySmall, dataText, labelStyle } from '../components/ui';
 import { Field } from '../lib/Kit';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
-import { matchApi } from '../lib/matchClient';
+import { DEFAULT_TURN_HOURS, matchApi } from '../lib/matchClient';
+import { TurnLimitField } from '../lib/MatchBar';
 import OnlineMatches from '../components/OnlineMatches';
 
 const onlineApi = matchApi('tea-race');
@@ -229,6 +230,7 @@ export default function Lobby() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   /** On this device (hot seat and computer rivals) or online, each captain on their own account. */
   const [where, setWhere] = useState<'here' | 'online'>('here');
+  const [turnHours, setTurnHours] = useState<number | null>(DEFAULT_TURN_HOURS);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const online = where === 'online';
 
@@ -253,7 +255,7 @@ export default function Lobby() {
       if (online) {
         setOnlineError(null);
         // The server chooses the seed, so nobody at the table picks the wind (api/game/match.ts).
-        const r = await onlineApi.create({ players: seats, aiCount: ai, name, rules: mode, difficulty: level, hazards });
+        const r = await onlineApi.create({ players: seats, aiCount: ai, name, rules: mode, difficulty: level, hazards }, turnHours);
         if (!r.ok) { setOnlineError(r.message); return; }
         navigate(`/match/${r.data.matchId}`);
         return;
@@ -391,13 +393,14 @@ export default function Lobby() {
                 Online
               </Button>
             </div>
-            {online && (
+            {online && (<>
               <p data-testid="tr-online-note" style={{ ...bodySmall, fontSize: '0.75rem', margin: 0, color: UI.textFaint }}>
                 Each captain plays from their own account and screen. You get an invite code to send the
                 others; the voyage begins when every seat is taken and you start it. Turns are taken in
                 order, and the game waits for whoever has the turn.
               </p>
-            )}
+              <TurnLimitField id="tr-turn-limit" value={turnHours} onChange={setTurnHours} />
+            </>)}
           </div>
 
           <div style={{ display: 'flex', gap: '1.2rem', flexWrap: 'wrap' }}>

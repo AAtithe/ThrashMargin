@@ -146,7 +146,12 @@ export function matchHandler(spec: MatchSpec) {
         const r = await applyMatchAction(db, {
           game, matchId, userId, action: body.action, expectedVersion: body.version, rules: spec.rules,
         });
-        if (r.ok) return res.json({ version: r.version, seq: r.seq, status: r.status, state: r.state });
+        if (r.ok) {
+          return res.json({
+            version: r.version, seq: r.seq, status: r.status, state: r.state,
+            turnSeat: r.turnSeat, turnSince: r.turnSince, serverTime: r.serverTime,
+          });
+        }
         return refuse(res, r.reason);
       }
       return res.status(404).json({ message: 'Unknown request' });

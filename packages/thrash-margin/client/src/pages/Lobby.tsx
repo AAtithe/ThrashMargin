@@ -14,7 +14,8 @@ import type { SaveMeta } from '../hooks/types';
 import { clearToken, getStoredUser, hasGameAccess } from '../lib/token';
 import NoGameAccess from '../lib/NoGameAccess';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
-import { cleanCode, matchApi, type MatchSummary } from '../lib/matchClient';
+import { DEFAULT_TURN_HOURS, cleanCode, describeMatch, matchApi, type MatchSummary } from '../lib/matchClient';
+import { TurnLimitField } from '../lib/MatchBar';
 import { FONT, MAP, UI } from '../theme';
 
 const SETTINGS_KEY = 'tm_last_settings_v2';
@@ -65,6 +66,7 @@ export default function Lobby() {
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [joinCode, setJoinCode] = useState('');
   const [joining, setJoining] = useState(false);
+  const [turnHours, setTurnHours] = useState<number | null>(DEFAULT_TURN_HOURS);
   const fetchMatches = useCallback(async () => {
     const r = await onlineApi.list();
     // A reply without a list (an old server, a stub) reads as none, never as a crash.
@@ -77,7 +79,7 @@ export default function Lobby() {
   const createOnline = async (cfg: Partial<GameConfig>) => {
     setStarting('new');
     setOnlineError(null);
-    const r = await onlineApi.create(cfg);
+    const r = await onlineApi.create(cfg, turnHours);
     setStarting(null);
     if (!r.ok) { setOnlineError(r.message); return; }
     nav(`/match/${r.data.matchId}`);
@@ -259,7 +261,10 @@ export default function Lobby() {
             </div>
 
             {setup.online && (
-              <div data-testid="tm-online-note"><Muted>Online: you and one other player, each on your own screen, against the computer rivals above. You get an invite code to send them. Fog of war is off online.</Muted></div>
+              <>
+                <div data-testid="tm-online-note"><Muted>Online: you and one other player, each on your own screen, against the computer rivals above. You get an invite code to send them. Fog of war is off online.</Muted></div>
+                <TurnLimitField id="tm-turn-limit" value={turnHours} onChange={setTurnHours} />
+              </>
             )}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <Button tone="quiet" onClick={() => setReview(true)}>Review settings</Button>
@@ -455,17 +460,16 @@ function MapCard({ id, active, diff, onClick }: { id: string; active: boolean; d
 }
 
 function MatchCard({ match, me, onOpen }: { match: MatchSummary; me: string; onOpen: () => void }) {
-  const others = match.players.filter(p => p && p !== me);
-  const status = match.status === 'lobby' ? (match.players.some(p => !p) ? 'Waiting for a player' : 'Ready to start')
-    : match.status === 'active' ? 'In play' : match.status === 'finished' ? 'Finished' : 'Abandoned';
+  const d = describeMatch(match, me, 'Waiting for a player', 'realm');
   return (
-    <div style={{ background: UI.panel, border: `1px solid ${UI.rule}`, borderRadius: 10, padding: 12, display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
+    <div data-testid="tm-match-row" data-your-turn={d.yourTurn ? 'true' : undefined} style={{ background: UI.panel, border: `1px solid ${d.yourTurn ? UI.accent : UI.rule}`, borderRadius: 10, padding: 12, display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {others.length ? `With ${others.join(', ')}` : 'Open match'}
+          {d.title}
         </div>
         <div style={{ fontSize: 11.5, color: UI.textSoft, marginTop: 3 }}>
-          <span style={{ color: match.status === 'active' ? UI.accent : UI.textSoft, fontWeight: 600 }}>{status}</span>
+          {d.people ? `${d.people} · ` : ''}
+          <span style={{ color: d.yourTurn ? UI.accent : UI.textSoft, fontWeight: 600 }}>{d.status}</span>
           {match.isHost ? ' · you host' : ''} · {relTime(Date.parse(match.updatedAt))}
         </div>
       </div>

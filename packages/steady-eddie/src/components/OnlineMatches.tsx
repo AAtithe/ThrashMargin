@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Label, Panel, bodySmall } from './ui';
 import { LoadingRows } from '../lib/Loading';
-import { cleanCode, matchApi, type MatchSummary } from '../lib/matchClient';
+import { cleanCode, describeMatch, matchApi, type MatchSummary } from '../lib/matchClient';
 import { UI } from '../theme';
 
 const api = matchApi('steady-eddie');
@@ -76,24 +76,22 @@ export default function OnlineMatches({ me }: { me: string }) {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
             {matches.map(m => {
-              const others = m.players.filter(p => p && p !== me);
-              const status = m.status === 'lobby'
-                ? (m.players.some(p => !p) ? 'Waiting for hauliers' : 'Ready to start')
-                : m.status === 'active' ? 'In play' : m.status === 'finished' ? 'Finished' : 'Abandoned';
+              const d = describeMatch(m, me, 'Waiting for hauliers', 'haulier');
               return (
                 <button
                   key={m.id}
                   type="button"
                   className="se-save-open"
                   data-testid="se-match-row"
+                  data-your-turn={d.yourTurn ? 'true' : undefined}
                   style={row}
                   onClick={() => navigate(`/match/${m.id}`)}
                 >
                   <span style={{ color: UI.text, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {others.length ? `With ${others.join(', ')}` : 'Open match'}
+                    {d.title}
                   </span>
-                  <span style={{ ...bodySmall, fontSize: '0.75rem', color: m.status === 'active' ? UI.brass : UI.textFaint }}>
-                    {status}{m.isHost ? ' · you host' : ''}
+                  <span style={{ ...bodySmall, fontSize: '0.75rem', color: d.yourTurn ? UI.brass : UI.textFaint, fontWeight: d.yourTurn ? 600 : undefined }}>
+                    {d.people ? `${d.people} · ` : ''}{d.status}{m.isHost ? ' · you host' : ''}
                   </span>
                 </button>
               );

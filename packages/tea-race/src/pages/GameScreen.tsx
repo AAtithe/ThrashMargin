@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useGameHybrid, type GameHook } from '../hooks/useGameHybrid';
 import type { OnlineInfo } from '../hooks/useGameMatch';
+import { MatchBar } from '../lib/MatchBar';
 import { useAiReplay } from '../hooks/useAiReplay';
 import { Counted, TumblingDice } from '../components/Motion';
 import { sourcesFor, planRoute, portName } from '../sim/content';
@@ -394,6 +395,25 @@ export function GameScreen({ id, game, online }: { id: string | undefined; game:
           </Button>
         </div>
       </header>
+      {online && online.status === 'active' && (
+        <div style={{ padding: '0 1rem', borderBottom: `1px solid ${UI.rule}` }}>
+          <MatchBar
+            status={online.status}
+            mySeat={online.seat}
+            seats={online.seats}
+            turnSeat={online.turnSeat}
+            turnSince={online.turnSince}
+            turnHours={online.turnHours}
+            serverTime={online.serverTime}
+            receivedAt={online.receivedAt}
+            nameOf={seat => online.seats.find(x => x.seat === seat)?.username ?? `seat ${seat + 1}`}
+            piece="captain"
+            onHandover={online.handover}
+            onLeave={online.leave}
+            idPrefix="tr"
+          />
+        </div>
+      )}
 
       {/* --- The season ------------------------------------------------------------------- */}
       {season && !over && (
