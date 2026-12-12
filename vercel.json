@@ -39,6 +39,9 @@
   "env": {
     "NODE_ENV": "production"
   },
+  "crons": [
+    { "path": "/api/outreach-monthly", "schedule": "0 9 * * *" }
+  ],
   "headers": [
     {
       "source": "/founders-ledger/assets/(.*)",

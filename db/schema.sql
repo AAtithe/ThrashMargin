@@ -145,6 +145,29 @@ CREATE INDEX IF NOT EXISTS idx_feedback_game   ON feedback(game);
 CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status);
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC);
 
+-- Email to friends about the games (Admin page). See packages/thrash-margin/api/_lib/outreach.ts.
+CREATE TABLE IF NOT EXISTS outreach_contacts (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email            VARCHAR(254) NOT NULL,
+  name             VARCHAR(80),
+  status           VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'unsubscribed')),
+  added_by         UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  unsubscribed_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_outreach_contacts_email ON outreach_contacts (LOWER(email));
+
+CREATE TABLE IF NOT EXISTS outreach_sends (
+  id           BIGSERIAL PRIMARY KEY,
+  contact_id   UUID NOT NULL REFERENCES outreach_contacts(id) ON DELETE CASCADE,
+  template     VARCHAR(32) NOT NULL,
+  subject      VARCHAR(200) NOT NULL,
+  sent_by      UUID REFERENCES users(id) ON DELETE SET NULL,
+  sent_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  provider_id  VARCHAR(128)
+);
+CREATE INDEX IF NOT EXISTS idx_outreach_sends_contact ON outreach_sends (contact_id, sent_at);
+
 -- Auto-update updated_at
 CREATE OR REPLACE FUNCTION update_updated_at()
 RETURNS TRIGGER AS $$
@@ -171,13 +194,15 @@ ALTER TABLE login_failures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_audit    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rate_events    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE portal_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE outreach_contacts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE outreach_sends ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings FROM %I', r);
+      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, outreach_contacts, outreach_sends FROM %I', r);
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
     END IF;
   END LOOP;
