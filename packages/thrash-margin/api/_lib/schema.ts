@@ -213,6 +213,12 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since)`);
   }
 
+  // Turn reminders for online matches (packages/thrash-margin/api/_lib/turnNudges.ts): on unless the
+  // player turns them off on the Profile page or by the reminder's own link.
+  if (!(await hasColumn(c, 'users', 'turn_emails'))) {
+    await c.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS turn_emails BOOLEAN NOT NULL DEFAULT TRUE`);
+  }
+
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
   // page can show who has had which email and nobody gets the same one twice by accident. A contact who

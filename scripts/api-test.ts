@@ -1359,6 +1359,92 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok((await go('GET', P, { op: 'list' })).body.matches.find((x: any) => x.id === nid)?.yourTurn === true, 'turns: pia\'s list says it is her turn');
       await go('POST', P, { op: 'leave', match: nid });
     }
+
+    // Turn reminders (api/_lib/turnNudges.ts), with the email service stubbed.
+    {
+      const N = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/turnNudges'));
+      const mdb = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db')).getDb();
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'tea-race', ...query }, body, token);
+      const realFetch = globalThis.fetch;
+      const mails: any[] = [];
+      let mailStatus = 200;
+      globalThis.fetch = (async (url: any, init?: any) => {
+        if (String(url).startsWith('https://api.resend.com/')) {
+          const batch = JSON.parse(init.body);
+          if (mailStatus === 200) mails.push(...batch);
+          return new Response(JSON.stringify(mailStatus === 200 ? { data: batch.map((_: unknown, i: number) => ({ id: `t_${i}` })) } : { message: 'down' }),
+            { status: mailStatus, headers: { 'content-type': 'application/json' } });
+        }
+        return realFetch(url, init);
+      }) as typeof fetch;
+      const portal = 'https://games.test';
+      const run = (hoursAhead = 0) => N.runTurnNudges(mdb, new Date(Date.now() + hoursAhead * 3600000), portal);
+
+      ok((await run()).status === 'off', 'reminders: nothing is sent until the email service is set up');
+      process.env.RESEND_API_KEY = 're_test';
+      process.env.OUTREACH_FROM = 'Tom Stanley <tom@games.test>';
+
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 2, aiCount: 1, name: 'Nudge' }, turnHours: 72 });
+      const id = c.body.matchId as string;
+      await go('POST', P, { op: 'join' }, { code: c.body.inviteCode });
+      await go('POST', T, { op: 'start', match: id });
+      // Matches left running by earlier sections would be due too; count only this one.
+      await admin.query(`UPDATE matches SET nudged_at = NOW() WHERE status = 'active' AND id <> $1`, [id]);
+      const tomEmail = (await admin.query(`SELECT u.email FROM users u JOIN match_seats s ON s.user_id = u.id WHERE s.match_id = $1 AND s.seat = 0`, [id])).rows[0].email;
+      let r = await run();
+      ok(r.status === 'sent' && r.sent === 0, 'reminders: none for a turn that has just begun');
+      r = await run(13);
+      ok(r.status === 'sent' && r.sent === 1 && mails.length === 1, `reminders: one once the turn has waited 12 hours (${JSON.stringify(r)})`);
+      const m0 = mails[0];
+      ok(m0?.to?.[0] === tomEmail && /^Your turn: /.test(m0.subject), 'reminders: to the player on turn, saying so');
+      ok(String(m0?.html).includes(`${portal}/tea-race/match/${id}`) && String(m0?.text).includes('with pia'), 'reminders: links to the match and names the others');
+      ok(String(m0?.text).includes('about 2 days left'), 'reminders: says how long is left on the limit');
+      ok(String(m0?.headers?.['List-Unsubscribe']).includes('/api/unsubscribe?u='), 'reminders: carry their own unsubscribe link');
+      ok(!String(m0?.text).includes('friends and family'), 'reminders: the footer says why a player gets it, not the friends list');
+      ok((await run(14)).sent === 0 && mails.length === 1, 'reminders: once per turn');
+
+      // A new turn starts a new reminder; Tom leaving hands the turn to pia.
+      await go('POST', T, { op: 'leave', match: id });
+      ok((await admin.query(`SELECT nudged_at FROM matches WHERE id = $1`, [id])).rows[0].nudged_at === null, 'reminders: a new turn clears the reminder');
+      ok((await call(handlers.profile, 'GET', {}, undefined, P)).body.turnEmails === true, 'reminders: on by default, as the profile says');
+      ok((await call(handlers.profile, 'PATCH', {}, { turnEmails: 'no' }, P)).status === 400, 'reminders: the setting must be true or false');
+      ok((await call(handlers.profile, 'PATCH', {}, { turnEmails: false }, P)).status === 200, 'reminders: pia turns them off, no password needed');
+      ok((await call(handlers.profile, 'GET', {}, undefined, P)).body.turnEmails === false, 'reminders: the profile shows them off');
+      ok((await run(13)).sent === 0, 'reminders: none to a player who turned them off');
+      ok((await call(handlers.profile, 'PATCH', {}, { turnEmails: true }, P)).status === 200, 'reminders: pia turns them back on');
+
+      mailStatus = 502;
+      r = await run(13);
+      ok(r.status === 'failed' && (await admin.query(`SELECT nudged_at FROM matches WHERE id = $1`, [id])).rows[0].nudged_at === null, 'reminders: a failed send is undone for the next run');
+      mailStatus = 200;
+      process.env.CRON_SECRET = 'cron-test-secret';
+      await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '13 hours' WHERE id = $1`, [id]);
+      const daily = await call(handlers.outreachMonthly, 'GET', {}, undefined, 'cron-test-secret');
+      ok(daily.status === 200 && daily.body.turns?.status === 'sent' && daily.body.turns?.sent === 1, `reminders: the daily cron sends them (${JSON.stringify(daily.body.turns)})`);
+      delete process.env.CRON_SECRET;
+      const toPia = mails[mails.length - 1];
+      ok(/pia@x\.test/.test(toPia?.to?.[0] ?? ''), 'reminders: pia gets hers');
+
+      // The reminder's own link: GET shows a button, only POST turns them off, and only with the right token.
+      const piaId = (await admin.query(`SELECT id FROM users WHERE username = 'pia'`)).rows[0].id;
+      const tok = N.turnEmailToken(piaId);
+      const unsub = (method: string, q: Record<string, string>) => call(handlers.unsubscribe, method, q);
+      const look = await unsub('GET', { u: piaId, t: tok });
+      ok(look.status === 200 && String(look.body).includes('<form method="post"'), 'reminders: the link shows a page with a button');
+      ok((await admin.query(`SELECT turn_emails FROM users WHERE id = $1`, [piaId])).rows[0].turn_emails === true, 'reminders: opening the link changes nothing');
+      ok((await unsub('POST', { u: piaId, t: tok.slice(0, -1) + (tok.endsWith('A') ? 'B' : 'A') })).status === 400, 'reminders: an altered token refused');
+      ok((await unsub('POST', { c: piaId, t: tok })).status === 400, 'reminders: an account token is not a friend token');
+      ok((await unsub('POST', { u: piaId, t: tok })).status === 200, 'reminders: the button turns them off');
+      ok((await admin.query(`SELECT turn_emails FROM users WHERE id = $1`, [piaId])).rows[0].turn_emails === false, 'reminders: recorded');
+      ok(String((await unsub('GET', { u: piaId, t: tok })).body).includes('already off'), 'reminders: a second visit says so');
+      await admin.query(`UPDATE users SET turn_emails = TRUE WHERE id = $1`, [piaId]);
+      await go('POST', P, { op: 'leave', match: id });
+
+      globalThis.fetch = realFetch;
+      delete process.env.RESEND_API_KEY;
+      delete process.env.OUTREACH_FROM;
+    }
   }
 
   // --- Account deletion -------------------------------------------------------------------------------

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { getToken, getStoredUser, setStoredUser, setToken, clearToken } from '../lib/token';
 import PortalNav from '../components/PortalNav';
 import { GAMES } from 'shared/games';
+import { Toggle } from '../lib/Kit';
 
 const API = import.meta.env.VITE_API_URL ?? '';
 
@@ -15,6 +16,7 @@ interface ProfileData {
   gamesByTitle: Record<string, number>;
   activeGames: number;
   wins: number;
+  turnEmails?: boolean;
 }
 
 function authHeaders(): HeadersInit {
@@ -41,6 +43,8 @@ export default function Profile() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [reminderError, setReminderError] = useState<string | null>(null);
+  const [reminderBusy, setReminderBusy] = useState(false);
 
   const signedIn = !!getToken();
 
@@ -68,6 +72,22 @@ export default function Profile() {
   }, []);
 
   useEffect(() => { if (signedIn) load(); else setLoading(false); }, [signedIn, load]);
+
+  const setTurnEmails = async (on: boolean) => {
+    if (!profile) return;
+    setReminderError(null);
+    setReminderBusy(true);
+    try {
+      const res = await fetch(`${API}/api/profile`, { method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ turnEmails: on }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setReminderError(data.message ?? 'Could not save that'); return; }
+      setProfile({ ...profile, turnEmails: on });
+    } catch {
+      setReminderError('Network error. Try again.');
+    } finally {
+      setReminderBusy(false);
+    }
+  };
 
   const deleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -187,6 +207,17 @@ export default function Profile() {
               {saved && <p style={s.success}>✓ Saved.</p>}
               <button style={s.btn} type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
             </form>
+          </section>
+
+          <section style={s.card}>
+            <h2 style={s.h2}>Emails</h2>
+            <Toggle id="tm-turn-emails" pressed={profile.turnEmails !== false} disabled={reminderBusy} onPressedChange={on => void setTurnEmails(on)}>
+              Email me when it is my turn in an online match
+            </Toggle>
+            <p style={{ color: 'var(--portal-softer)', fontSize: 13, lineHeight: 1.5, margin: '10px 0 0' }}>
+              One email per turn, sent once your turn has waited about 12 hours, to {profile.email}.
+            </p>
+            {reminderError && <p style={s.error}>{reminderError}</p>}
           </section>
 
           <section style={{ ...s.card, borderColor: 'color-mix(in srgb, var(--portal-bad) 45%, var(--portal-rule))' }}>
