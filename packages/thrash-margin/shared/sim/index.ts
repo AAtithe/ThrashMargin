@@ -13,3 +13,4 @@ export * from './victory';
 export * from './validate';
 export { playAiTurn, nextAiAction } from './ai';
 export { processAction } from './turn';
+export { retireTm, turnOfTm } from './online';

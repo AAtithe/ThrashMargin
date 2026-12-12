@@ -11,7 +11,7 @@
  * Math.random behind the sim's back.
  */
 import { createInitialState } from '../src/sim/state';
-import { applyOnline, captainOfSeat, finishedOnline, isSeatsTurn, parseAction } from '../src/sim/online';
+import { applyOnline, retireOnline, turnOfOnline, captainOfSeat, finishedOnline, isSeatsTurn, parseAction } from '../src/sim/online';
 import { nextAiAction } from '../src/sim/ai';
 import { newRace, nextRaceRound, openRace } from '../src/sim/seamanship';
 import { advance, isComplete } from '../src/sim/charters';
@@ -3065,8 +3065,37 @@ function testOnline() {
   }
 }
 
+function testRetire() {
+  // Handing a seat to the computer: off turn it only changes who plays the seat; on turn the computer
+  // plays the turn out and the table moves on to the next human. Pure: the same state and seat give
+  // the same result.
+  for (const seed of ['retire-a', 'retire-b', 'retire-c']) {
+    const s0 = createInitialState(`r-${seed}`, seed, { humanNames: ['ana', 'ben'], aiCount: 1, seed });
+    const t0 = turnOfOnline(s0);
+    check(`retire ${seed}: seat 0 is on turn at the start`, t0?.seat === 0);
+    const off = retireOnline(s0, 1);
+    check(`retire ${seed}: off turn, the seat goes to the computer`, off.captains.find(c => c.id === captainOfSeat(1))?.kind === 'ai');
+    check(`retire ${seed}: off turn, the turn stays where it was`, off.activeIndex === s0.activeIndex && off.phase === s0.phase);
+    check(`retire ${seed}: the table is told`, off.log.length > 0 && /left the table/.test(off.log[off.log.length - 1].text));
+    check(`retire ${seed}: a retired seat cannot move`, applyOnline(off, 1, { type: 'ROLL' }) === off);
+    check(`retire ${seed}: retiring twice changes nothing`, retireOnline(off, 1) === off);
+    check(`retire ${seed}: an unknown seat changes nothing`, retireOnline(s0, 7) === s0);
+    const on = retireOnline(s0, 0);
+    check(`retire ${seed}: on turn, the computer plays it and seat 1 is next`, turnOfOnline(on)?.seat === 1, JSON.stringify(turnOfOnline(on)));
+    check(`retire ${seed}: no handover card is left standing`, on.phase !== 'handover');
+    check(`retire ${seed}: the same seat and state give the same result`, canonical(retireOnline(s0, 0)) === canonical(on));
+    check(`retire ${seed}: a reordered state gives the same result`, canonical(retireOnline(reorderKeys(s0) as GameState, 0)) === canonical(on));
+    const gone = retireOnline(on, 1);
+    // With every human gone the server marks the match abandoned; the state only has to stop waiting on anyone.
+    check(`retire ${seed}: once every human has gone, every seat is the computer's`, gone.captains.every(c => c.kind === 'ai'));
+    check(`retire ${seed}: nobody is waited on after that`, turnOfOnline(gone) === null);
+    check(`retire ${seed}: a seat already handed over cannot be retired again`, retireOnline(gone, 0) === gone);
+  }
+}
+
 function main() {
   testOnline();
+  testRetire();
   testPayoutLadder();
   testCargoRules();
   testSailing();

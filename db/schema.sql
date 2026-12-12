@@ -146,7 +146,13 @@ CREATE TABLE IF NOT EXISTS matches (
   state        JSONB,                                 -- NULL until the host starts the match
   version      INTEGER NOT NULL DEFAULT 0,            -- bumped on every change; what waiting players poll
   created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  name         VARCHAR(60),                           -- the board's name, for lists
+  turn_hours   SMALLINT,                              -- the host's turn limit; NULL for none
+  turn_seat    SMALLINT,                              -- the seat that has the turn; NULL when nobody
+  turn_key     VARCHAR(64),                           -- changes with every new turn (MatchRules.turnOf)
+  turn_since   TIMESTAMPTZ,                           -- when that turn began
+  nudged_at    TIMESTAMPTZ                            -- when that turn's player was last emailed
 );
 
 CREATE TABLE IF NOT EXISTS match_seats (
@@ -154,6 +160,8 @@ CREATE TABLE IF NOT EXISTS match_seats (
   seat       SMALLINT NOT NULL,
   user_id    UUID REFERENCES users(id) ON DELETE SET NULL,  -- NULL: open, or its account was deleted
   joined_at  TIMESTAMPTZ,
+  retired_at TIMESTAMPTZ,                                   -- the seat was handed to the computer
+  retired_why VARCHAR(8),                                   -- 'left' or 'timeout'
   PRIMARY KEY (match_id, seat),
   UNIQUE (match_id, user_id)
 );
@@ -170,6 +178,7 @@ CREATE TABLE IF NOT EXISTS match_actions (
 
 CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id);
 CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status);
+CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since);
 
 -- player_stats and game_actions, from the original single-game server, were never read by this API
 -- and are no longer created. The API drops them from an existing database while they are empty.

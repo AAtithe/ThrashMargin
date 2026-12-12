@@ -13,6 +13,7 @@ import {
   leaveLobby,
   listMatches,
   matchLog,
+  retireSeat,
   startMatch,
   type MatchRules,
   type SeatInfo,
@@ -25,10 +26,14 @@ import {
  *
  *   GET  ?op=list                          the caller's matches in this game
  *   GET  ?op=get&match=<id>[&since=<v>]    one match; { unchanged: true } if still at version v
- *   POST ?op=create   { config, seats }     a new lobby; answers its id and invite code
+ *   POST ?op=create   { config, turnHours } a new lobby; answers its id and invite code. turnHours
+ *                                          is 24, 72 or 168, or null for no turn limit
  *   POST ?op=join     { code }              take a seat by invite code
  *   POST ?op=start&match=<id>               the host starts a full lobby
- *   POST ?op=leave&match=<id>               leave a lobby (the host leaving closes it)
+ *   POST ?op=leave&match=<id>               leave a lobby (the host leaving closes it), or a running
+ *                                          match (your seat is handed to the computer)
+ *   POST ?op=handover&match=<id>  { seat }  hand the seat on turn to the computer, once its turn
+ *                                          has run past the match's turn limit
  *   POST ?op=act&match=<id>  { action, version }   one move
  *   GET  ?op=log&match=<id>                 the moves in order, once the match is over
  */
@@ -58,6 +63,9 @@ const REFUSALS: Record<string, [number, string]> = {
   illegal: [422, 'That move is not allowed now.'],
   stale: [409, 'The board has changed since you last saw it. It has been refreshed.'],
   not_active: [409, 'That match is not being played.'],
+  retired: [409, 'Your seat has been handed to the computer, so you can watch but not move.'],
+  no_limit: [409, 'This match has no turn limit, so nobody can be timed out.'],
+  not_late: [409, 'Their time is not up yet.'],
 };
 
 function refuse(res: VercelResponse, reason: string) {
@@ -106,7 +114,9 @@ export function matchHandler(spec: MatchSpec) {
         if (op === 'create') {
           const prepared = spec.prepare(body);
           if (typeof prepared === 'string') return res.status(400).json({ message: prepared });
-          const r = await createMatch(db, { game, hostId: userId, seats: prepared.seats, config: prepared.config });
+          // Absent means the default, three days; null (sent as such) means no limit.
+          const turnHours = body.turnHours === undefined ? 72 : (body.turnHours as number | null);
+          const r = await createMatch(db, { game, hostId: userId, seats: prepared.seats, config: prepared.config, turnHours });
           return r.ok ? res.status(201).json({ matchId: r.id, inviteCode: r.inviteCode }) : refuse(res, r.reason);
         }
         const code = cleanInviteCode(body.code);
@@ -116,12 +126,19 @@ export function matchHandler(spec: MatchSpec) {
       }
 
       if (op === 'start') {
-        const r = await startMatch(db, { game, matchId, userId, build: spec.build });
+        const r = await startMatch(db, { game, matchId, userId, build: spec.build, rules: spec.rules });
         return r.ok ? res.json({ version: r.version }) : refuse(res, r.reason);
       }
       if (op === 'leave') {
         const r = await leaveLobby(db, { game, matchId, userId });
-        return r.ok ? res.json({ deleted: r.deleted }) : refuse(res, r.reason);
+        if (r.ok) return res.json({ deleted: r.deleted });
+        if (r.reason !== 'started' || !spec.rules.retire) return refuse(res, r.reason);
+        const left = await retireSeat(db, { game, matchId, userId, why: 'left', rules: spec.rules });
+        return left.ok ? res.json({ deleted: false, version: left.version, status: left.status }) : refuse(res, left.reason);
+      }
+      if (op === 'handover') {
+        const r = await retireSeat(db, { game, matchId, userId, why: 'timeout', seat: body.seat, rules: spec.rules });
+        return r.ok ? res.json({ version: r.version, status: r.status }) : refuse(res, r.reason);
       }
       if (op === 'act') {
         const r = await applyMatchAction(db, {

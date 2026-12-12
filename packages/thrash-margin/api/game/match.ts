@@ -1,6 +1,9 @@
 import { randomInt } from 'crypto';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
-import { createInitialState, parseAction, processAction, sanitizeConfig, type GameConfig, type GameState } from '../../shared/sim';
+import {
+  createInitialState, parseAction, processAction, retireTm, sanitizeConfig, turnOfTm,
+  type GameConfig, type GameState,
+} from '../../shared/sim';
 
 /**
  * Thrash Margin online: two accounts, each a human faction, against the computer factions the host
@@ -26,6 +29,7 @@ export const TM_SEATS = 2;
 
 /** The faction a seat plays. */
 export const factionOfSeat = (seat: number) => seat + 1;
+
 
 export const tmMatch: MatchSpec = {
   game: 'thrash_margin',
@@ -63,6 +67,9 @@ export const tmMatch: MatchSpec = {
       return processAction(s, action);
     },
     finished: state => (state as GameState).status !== 'active',
+    turnOf: state => turnOfTm(state as GameState),
+    retire: (state, seat) => retireTm(state as GameState, seat),
+    title: state => (state as GameState).name ?? '',
   },
 };
 

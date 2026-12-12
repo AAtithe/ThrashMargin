@@ -13,7 +13,7 @@ import {
   NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
   CLASSIC_TECHS, EXPANDED_TECHS, FORKS, TECH_BY_ID, annexCost, apFor, apCost, closedBy, effectsOf, foodOf,
   fortificationOf, goldOf, matOf, popOf, recruitCostOf, researchWinBranch, techFor, techsFor, tradeLotsOf,
-  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, checkSave, parseAction, fxList, fxOf, LEADERS, LEADER_BY_ID, WONDERS, WONDER_BY_ID, WONDER_SCORE, scoreOf,
+  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, checkSave, parseAction, retireTm, turnOfTm, fxList, fxOf, LEADERS, LEADER_BY_ID, WONDERS, WONDER_BY_ID, WONDER_SCORE, scoreOf,
   createInitialState, defenceOf, economicTarget, explain, friendlyPath, incomeOf, migrateState, neighboursOf,
   nextAiAction, playAiTurn, presetConfig, processAction, resolveCombat, sanitizeConfig, troopCapOf, troopsToWin,
   type TechDef,
@@ -905,6 +905,37 @@ section('online moves: the shape check refuses what no screen could send');
   for (const r of refused) check(parseAction(r) === null, `refused as an online move: ${JSON.stringify(r)}`);
   const extra = parseAction({ type: 'MOVE', fromId: 1, toId: 2, troops: 3, actionsLeft: 99, __proto__: { x: 1 } });
   check(canonical(extra) === canonical({ type: 'MOVE', fromId: 1, toId: 2, troops: 3 }), 'an online move carries nothing but its own fields');
+}
+
+section('online: whose turn it is, and a seat handed to the computer');
+for (const enemyFactions of [1, 2, 3]) {
+  const s0 = fresh({ hotseat: true, enemyFactions, enemyTerritories: 3 });
+  const tag = `${enemyFactions} rival(s)`;
+  check(canonical(turnOfTm(s0)) === canonical({ seat: 0, key: `${s0.turn}:1` }), `${tag}: seat 0 is on turn at the start`);
+  const off = retireTm(s0, 1);
+  check(!off.factions[2].human && off.activeFaction === 1 && off.actionsLeft === s0.actionsLeft, `${tag}: off turn, faction 2 goes to the computer and nothing else moves`);
+  check(/left the table/.test(off.log[0]?.message ?? ''), `${tag}: the table is told`);
+  check(retireTm(off, 1) === off && retireTm(s0, 5) === s0, `${tag}: a seat already handed over, or no seat at all, changes nothing`);
+  const on = retireTm(s0, 0);
+  check(!on.factions[1].human, `${tag}: on turn, faction 1 goes to the computer`);
+  check(on.status !== 'active' || canonical(turnOfTm(on)) === canonical({ seat: 1, key: `${on.turn}:2` }), `${tag}: on turn, the computer plays it out and seat 1 is next`);
+  check(canonical(retireTm(s0, 0)) === canonical(on), `${tag}: the same state and seat give the same result`);
+  check(canonical(retireTm(JSON.parse(JSON.stringify(s0)), 0)) === canonical(on), `${tag}: a state back from JSON gives the same result`);
+  const gone = retireTm(on, 1);
+  check(turnOfTm(gone) === null, `${tag}: with both humans gone nobody is waited on`);
+  check(retireTm(gone, 1) === gone, `${tag}: a finished or fully handed-over game changes nothing`);
+  // Mid-game, with an event waiting on the seat: the computer answers it rather than leaving it hanging.
+  let s = s0;
+  for (let t = 0; t < 30 && s.status === 'active' && !(s.pendingEvent && s.activeFaction <= 2); t++) {
+    s = playAiTurn({ ...s, factions: { ...s.factions, [s.activeFaction]: { ...s.factions[s.activeFaction], human: false } } });
+    s = { ...s, factions: { ...s.factions, 1: { ...s.factions[1], human: true }, 2: { ...s.factions[2], human: true } } };
+    s = processAction(s, { type: 'END_TURN' });
+  }
+  if (s.status === 'active' && s.pendingEvent) {
+    const seat = s.activeFaction - 1;
+    const r = retireTm(s, seat);
+    check(r.status !== 'active' || r.pendingEvent === null || r.activeFaction !== s.activeFaction, `${tag}: an event waiting on a retired seat is answered`);
+  }
 }
 
 section('whole games: every map at every difficulty, invariants after every turn');

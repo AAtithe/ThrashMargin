@@ -3,7 +3,7 @@ import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
 import { createInitialState } from '../../src/sim/state';
 import { MAX_HAULIERS, MIN_HAULIERS } from '../../src/sim/rules';
-import { applyOnline, finishedOnline } from '../../src/sim/online';
+import { applyOnline, finishedOnline, retireOnline, turnOfOnline } from '../../src/sim/online';
 import type { GameState, Hazards } from '../../src/sim/types';
 import { readDifficulty, readHazards } from './index';
 
@@ -64,6 +64,9 @@ export const steadyEddieMatch: MatchSpec = {
   rules: {
     apply: (state, seat, action) => applyOnline(state as GameState, seat, action),
     finished: state => finishedOnline(state as GameState),
+    turnOf: state => turnOfOnline(state as GameState),
+    retire: (state, seat) => retireOnline(state as GameState, seat),
+    title: state => (state as GameState).name,
   },
 };
 

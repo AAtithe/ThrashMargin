@@ -1091,8 +1091,8 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok(annJoin.ok && annJoin.seat === 1, 'matches: ann joins seat 1');
   const again = await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: annId });
   ok(again.ok && again.seat === 1, 'matches: joining twice keeps the same seat');
-  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build })).reason === 'seats_open', 'matches: cannot start with a seat open');
-  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: annId, build })).reason === 'not_host', 'matches: only the host starts');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build, rules: toyRules })).reason === 'seats_open', 'matches: cannot start with a seat open');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: annId, build, rules: toyRules })).reason === 'not_host', 'matches: only the host starts');
   const left = await M.leaveLobby(mdb, { game: G, matchId: mid, userId: annId });
   ok(left.ok && !left.deleted, 'matches: a guest leaving the lobby frees the seat');
   // Two joining at once: both seated, in different seats.
@@ -1107,9 +1107,9 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok((await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: outsiderId })).reason === 'full', 'matches: a full lobby refuses another player');
   ok((await M.applyMatchAction(mdb, { game: G, matchId: mid, userId: tomId, action: { add: 1 }, rules: toyRules })).reason === 'not_active', 'matches: no actions before the start');
 
-  const started = await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build });
+  const started = await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build, rules: toyRules });
   ok(started.ok, 'matches: host starts a full lobby');
-  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build })).reason === 'started', 'matches: cannot start twice');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build, rules: toyRules })).reason === 'started', 'matches: cannot start twice');
   ok((await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: outsiderId })).reason === 'not_found', 'matches: the invite code dies once the match starts');
   ok((await M.leaveLobby(mdb, { game: G, matchId: mid, userId: carolId })).reason === 'started', 'matches: leaving a running match is not yet a rule');
   seatOf = { [tomId]: 0, [annId]: j1.seat, [carolId]: j2.seat };
@@ -1292,6 +1292,72 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok(off === 0 && refusedMoves === 0, `${slug} online: the server board matched the browser's rules after every move (${off} differed)`);
       ok(handovers > 0 && st.phase !== 'handover', `${slug} online: the handover is taken inside the move (${handovers} times)`);
       ok(sameJson((await go('GET', P, { op: 'get', match: id })).body.match.state, st), `${slug} online: what pia reads is the board as played`);
+    }
+
+    // Turn limits, a stalled seat handed to the computer, leaving a running match, and the list's marks.
+    {
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'tea-race', ...query }, body, token);
+      const limitOf = async (turnHours: unknown) => {
+        const c = await go('POST', T, { op: 'create' }, { config: { players: 2, aiCount: 1, name: 'Clipper' }, ...(turnHours === 'omit' ? {} : { turnHours }) });
+        const row = await admin.query(`SELECT turn_hours FROM matches WHERE id = $1`, [c.body.matchId]);
+        await go('POST', T, { op: 'leave', match: c.body.matchId });
+        return row.rows[0].turn_hours;
+      };
+      ok(await limitOf('omit') === 72, 'turns: three days unless the host says otherwise');
+      ok(await limitOf(24) === 24 && await limitOf(168) === 168, 'turns: a day and a week offered');
+      ok(await limitOf(null) === null, 'turns: no limit offered');
+      ok(await limitOf(5) === null && await limitOf('24') === null && await limitOf(-24) === null, 'turns: anything not offered means no limit');
+
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 2, aiCount: 1, name: 'Clipper' }, turnHours: 24 });
+      const id = c.body.matchId as string;
+      ok((await go('POST', P, { op: 'join' }, { code: c.body.inviteCode })).status === 200, 'turns: pia joins');
+      ok((await go('POST', T, { op: 'start', match: id })).status === 200, 'turns: Tom starts');
+      let m = (await go('GET', P, { op: 'get', match: id })).body.match;
+      ok(m.turnHours === 24 && m.turnSeat === 0 && typeof m.turnSince === 'string' && typeof m.serverTime === 'string', 'turns: the match says whose turn it is, since when, and the server time');
+      ok(m.name === m.state.name && m.name.length > 0, 'turns: the match carries its name');
+      let lT = (await go('GET', T, { op: 'list' })).body.matches.find((x: any) => x.id === id);
+      let lP = (await go('GET', P, { op: 'list' })).body.matches.find((x: any) => x.id === id);
+      ok(lT?.yourTurn === true && lP?.yourTurn === false, 'turns: the list marks whose turn it is');
+      ok(lT?.name === m.name && lT?.retired === null, 'turns: the list shows the name, and no seat handed over');
+      ok((await go('GET', T, { op: 'list' })).body.matches[0].id === id, 'turns: a match waiting on you is listed first');
+
+      ok((await go('POST', P, { op: 'handover', match: id }, { seat: 0 })).body.code === 'not_late', 'turns: a seat cannot be handed over before its time is up');
+      await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '25 hours' WHERE id = $1`, [id]);
+      ok((await go('POST', Q, { op: 'handover', match: id }, { seat: 0 })).status === 404, 'turns: an account not seated cannot hand a seat over');
+      ok((await go('POST', T, { op: 'handover', match: id }, { seat: 0 })).body.code === 'illegal', 'turns: nobody hands over their own seat');
+      ok((await go('POST', P, { op: 'handover', match: id }, { seat: 1 })).body.code === 'illegal', 'turns: only the seat on turn can be handed over');
+      ok((await go('POST', P, { op: 'handover', match: id }, { seat: '0' })).body.code === 'illegal', 'turns: the seat must be a number');
+      const ho = await go('POST', P, { op: 'handover', match: id }, { seat: 0 });
+      ok(ho.status === 200 && ho.body.status === 'active', 'turns: once late, pia hands Tom\'s seat to the computer');
+      m = (await go('GET', T, { op: 'get', match: id })).body.match;
+      ok(m.state.captains[0].kind === 'ai' && m.turnSeat === 1, 'turns: the computer played Tom\'s turn and it is pia\'s');
+      ok(m.seats[0].retired === 'timeout' && m.seats[1].retired === null, 'turns: the seat is marked as timed out');
+      const sinceRow = await admin.query(`SELECT turn_since > NOW() - INTERVAL '1 minute' AS fresh FROM matches WHERE id = $1`, [id]);
+      ok(sinceRow.rows[0].fresh === true, 'turns: the new turn starts a new clock');
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'ROLL' }, version: m.version })).body.code === 'retired', 'turns: Tom can watch but not move');
+      ok((await go('POST', T, { op: 'leave', match: id })).body.code === 'retired', 'turns: nor leave a seat already handed over');
+      const logged = await admin.query(`SELECT seat, action FROM match_actions WHERE match_id = $1 ORDER BY seq DESC LIMIT 1`, [id]);
+      ok(logged.rows[0].seat === 0 && logged.rows[0].action.type === '@retire' && logged.rows[0].action.why === 'timeout', 'turns: the hand-over is in the move log under the seat');
+      lT = (await go('GET', T, { op: 'list' })).body.matches.find((x: any) => x.id === id);
+      ok(lT?.retired === 'timeout' && lT?.yourTurn === false, 'turns: Tom\'s list shows his seat handed over');
+      const pl = await go('POST', P, { op: 'leave', match: id });
+      ok(pl.status === 200 && pl.body.deleted === false && pl.body.status === 'abandoned', 'turns: with the last account gone the match is abandoned');
+      ok((await go('POST', T, { op: 'handover', match: id }, { seat: 1 })).body.code === 'not_active', 'turns: nothing more happens in an abandoned match');
+
+      // No limit: nobody can be timed out, but anyone can still leave; the computer plays their turn and the match goes on.
+      const n = await go('POST', T, { op: 'create' }, { config: { players: 2, aiCount: 1, name: 'Open' }, turnHours: null });
+      const nid = n.body.matchId as string;
+      await go('POST', P, { op: 'join' }, { code: n.body.inviteCode });
+      await go('POST', T, { op: 'start', match: nid });
+      await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '900 hours' WHERE id = $1`, [nid]);
+      ok((await go('POST', P, { op: 'handover', match: nid }, { seat: 0 })).body.code === 'no_limit', 'turns: without a limit nobody is timed out');
+      const tl = await go('POST', T, { op: 'leave', match: nid });
+      ok(tl.status === 200 && tl.body.deleted === false && tl.body.status === 'active', 'turns: Tom leaves on his own turn and the match goes on');
+      m = (await go('GET', P, { op: 'get', match: nid })).body.match;
+      ok(m.seats[0].retired === 'left' && m.state.captains[0].kind === 'ai' && m.turnSeat === 1, 'turns: his captain is the computer\'s and pia is on turn');
+      ok((await go('GET', P, { op: 'list' })).body.matches.find((x: any) => x.id === nid)?.yourTurn === true, 'turns: pia\'s list says it is her turn');
+      await go('POST', P, { op: 'leave', match: nid });
     }
   }
 

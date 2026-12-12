@@ -15,7 +15,9 @@
  * the same state object, which the server reads as a refusal.
  */
 import { processAction } from './actions';
-import type { GameAction, GameState } from './types';
+import { nextAiAction } from './ai';
+import { LOG_LIMIT } from './rules';
+import type { AiProfile, GameAction, GameState, LogEntry } from './types';
 
 /** The captain a seat plays. Humans are seated first, so seat 0 is p1. */
 export const captainOfSeat = (seat: number): string => `p${seat + 1}`;
@@ -121,4 +123,68 @@ export function applyOnline(state: GameState, seat: number, raw: unknown): GameS
   const next = processAction(state, action);
   if (next === state) return state;
   return next.phase === 'handover' ? processAction(next, { type: 'ACKNOWLEDGE_HANDOVER' }) : next;
+}
+
+// ---------------------------------------------------------------------------
+// Whose turn, and handing a seat to the computer
+// ---------------------------------------------------------------------------
+
+/**
+ * The seat the match waits on, and a key that changes with every turn (`turn` counts every
+ * captain's turn, so two turns in a row for the same seat still differ). Null once the game is over,
+ * or while a computer captain has the turn, which never lasts past a move.
+ */
+export function turnOfOnline(state: GameState): { seat: number; key: string } | null {
+  if (state.phase === 'over') return null;
+  const c = state.captains[state.activeIndex];
+  if (!c || c.kind !== 'human') return null;
+  const seat = seatOfCaptain(state, c.id);
+  return seat === null ? null : { seat, key: String(state.turn) };
+}
+
+const PROFILES: AiProfile[] = ['racer', 'speculator', 'financier'];
+
+/**
+ * The seat's captain handed to the computer for the rest of the game: its player left, or ran out of
+ * time. The computer plays exactly as a computer rival does, by the same rules. If it was that
+ * seat's turn, the computer plays the turn out and ends it, and the game moves on to the next
+ * captain with a player, exactly as END_TURN always does. Pure, like everything in sim/: the same
+ * state and seat always give the same result, so a match replays from its log.
+ */
+export function retireOnline(state: GameState, seat: number): GameState {
+  if (state.phase === 'over') return state;
+  const id = captainOfSeat(seat);
+  const i = state.captains.findIndex(c => c.id === id);
+  if (i < 0 || state.captains[i].kind !== 'human') return state;
+  const who = state.captains[i];
+  let s: GameState = {
+    ...state,
+    captains: state.captains.map((c, j) =>
+      j === i ? { ...c, kind: 'ai' as const, aiProfile: c.aiProfile ?? PROFILES[j % PROFILES.length] } : c,
+    ),
+  };
+  const entry: LogEntry = {
+    seq: s.nextLogSeq,
+    turn: s.turn,
+    round: s.round,
+    captainId: who.id,
+    kind: 'event',
+    text: `${who.name} has left the table. The computer plays their captain from here.`,
+  };
+  const log = [...s.log, entry];
+  s = { ...s, nextLogSeq: s.nextLogSeq + 1, log: log.length > LOG_LIMIT ? log.slice(log.length - LOG_LIMIT) : log };
+  if (s.activeIndex !== i) return s;
+
+  // It was their turn: the computer plays it out, as it plays any rival's.
+  if (s.phase === 'handover') s = processAction(s, { type: 'ACKNOWLEDGE_HANDOVER' });
+  if (s.phase === 'roll') s = processAction(s, { type: 'ROLL' });
+  for (let guard = 0; guard < 40; guard++) {
+    const a = nextAiAction(s);
+    if (!a || a.type === 'END_TURN') break;
+    const after = processAction(s, a);
+    if (after === s) break;
+    s = after;
+  }
+  s = processAction(s, { type: 'END_TURN' });
+  return s.phase === 'handover' ? processAction(s, { type: 'ACKNOWLEDGE_HANDOVER' }) : s;
 }

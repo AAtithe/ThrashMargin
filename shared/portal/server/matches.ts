@@ -43,12 +43,32 @@ export interface MatchRules {
   finished?(state: unknown): boolean;
   /** What one seat may see. Omitted: every seat sees the whole state. */
   view?(state: unknown, seat: number): unknown;
+  /**
+   * The seat that must act now, and a key that changes with every new turn (so a second turn in a
+   * row for the same seat still counts as new). Null when no seat is waited on. Omitted: the match
+   * has no turns to time, remind or show in lists.
+   */
+  turnOf?(state: unknown): { seat: number; key: string } | null;
+  /**
+   * The seat's side handed to the computer for the rest of the match: when its player leaves, or runs
+   * out of time. If it was that seat's turn, the computer plays it, and the match moves on to the next
+   * seat that has a player. Returns the same object when it cannot be done. Omitted: seats cannot be
+   * handed over, so a running match cannot be left.
+   */
+  retire?(state: unknown, seat: number): unknown;
+  /** The match's name for lists, from its opening state. */
+  title?(state: unknown): string;
 }
+
+/** Turn limits a host may choose, in hours. Null (no limit) is also allowed. */
+export const TURN_LIMITS = [24, 72, 168] as const;
 
 export interface SeatInfo {
   seat: number;
   userId: string | null;
   username: string | null;
+  /** Set once the seat has been handed to the computer: its player left, or ran out of time. */
+  retired: 'left' | 'timeout' | null;
 }
 
 export interface MatchInfo {
@@ -67,6 +87,14 @@ export interface MatchInfo {
   inviteCode: string | null;
   createdAt: string;
   updatedAt: string;
+  name: string | null;
+  /** The host's turn limit in hours; null for none. */
+  turnHours: number | null;
+  /** The seat that has the turn, and when its turn began (null when nobody is waited on). */
+  turnSeat: number | null;
+  turnSince: string | null;
+  /** The server's clock when this was read, so a browser can count down without trusting its own. */
+  serverTime: string;
 }
 
 /** Seats per match, counting the host. Computer players are the game's business and not seats. */
@@ -118,7 +146,7 @@ async function tx<T>(db: Pool, run: (c: PoolClient) => Promise<T>): Promise<T> {
 async function openMatchCount(c: PoolClient | Pool, game: string, userId: string): Promise<number> {
   const { rows } = await c.query(
     `SELECT COUNT(*)::int AS n FROM match_seats s JOIN matches m ON m.id = s.match_id
-     WHERE s.user_id = $1 AND m.game = $2 AND m.status IN ('lobby', 'active')`,
+     WHERE s.user_id = $1 AND m.game = $2 AND m.status IN ('lobby', 'active') AND s.retired_at IS NULL`,
     [userId, game],
   );
   return rows[0].n;
@@ -133,9 +161,10 @@ export type CreateResult = { ok: true; id: string; inviteCode: string } | { ok: 
 /** A new match in its lobby, with the host in seat 0 and every other seat open. */
 export async function createMatch(
   db: Pool,
-  p: { game: string; hostId: string; seats: number; config: unknown },
+  p: { game: string; hostId: string; seats: number; config: unknown; turnHours?: number | null },
 ): Promise<CreateResult> {
   if (!Number.isInteger(p.seats) || p.seats < MIN_SEATS || p.seats > MAX_SEATS) return { ok: false, reason: 'bad_seats' };
+  const turnHours = (TURN_LIMITS as readonly number[]).includes(p.turnHours as number) ? (p.turnHours as number) : null;
   return tx(db, async c => {
     // Serialises this account's creates, so two at once cannot both pass the limit.
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`match-create:${p.hostId}`]);
@@ -146,9 +175,9 @@ export async function createMatch(
       await c.query('SAVEPOINT code');
       try {
         const { rows } = await c.query(
-          `INSERT INTO matches (game, status, host_id, config, invite_code, seat_count)
-           VALUES ($1, 'lobby', $2, $3::jsonb, $4, $5) RETURNING id`,
-          [p.game, p.hostId, JSON.stringify(p.config ?? null), code, p.seats],
+          `INSERT INTO matches (game, status, host_id, config, invite_code, seat_count, turn_hours)
+           VALUES ($1, 'lobby', $2, $3::jsonb, $4, $5, $6) RETURNING id`,
+          [p.game, p.hostId, JSON.stringify(p.config ?? null), code, p.seats, turnHours],
         );
         await c.query('RELEASE SAVEPOINT code');
         const id = rows[0].id as string;
@@ -204,8 +233,8 @@ export type LeaveResult = { ok: true; deleted: boolean } | { ok: false; reason: 
 
 /**
  * Leaving a lobby. The host leaving closes it (deletes it): a lobby nobody can start is no use.
- * Anyone else frees their seat. Leaving a running match is a rule each game has to decide (who
- * takes the seat over, whether it counts as a loss), so it is refused here until one does.
+ * Anyone else frees their seat. A running match is left with `retireSeat`, which hands the seat to
+ * the computer; this answers 'started' for one.
  */
 export async function leaveLobby(db: Pool, p: { game: string; matchId: string; userId: string }): Promise<LeaveResult> {
   if (!isMatchId(p.matchId)) return { ok: false, reason: 'not_found' };
@@ -243,6 +272,7 @@ export async function startMatch(
     matchId: string;
     userId: string;
     build: (config: unknown, seats: SeatInfo[], matchId: string) => unknown;
+    rules: MatchRules;
   },
 ): Promise<StartResult> {
   if (!isMatchId(p.matchId)) return { ok: false, reason: 'not_found' };
@@ -257,13 +287,16 @@ export async function startMatch(
     if (rows[0].status !== 'lobby') return { ok: false, reason: 'started' };
     const seats = await seatsOf(c, p.matchId);
     if (seats.some(s => !s.userId)) return { ok: false, reason: 'seats_open' };
-    const json = JSON.stringify(p.build(rows[0].config, seats, p.matchId) ?? null);
+    const opening = p.build(rows[0].config, seats, p.matchId);
+    const json = JSON.stringify(opening ?? null);
     if (Buffer.byteLength(json, 'utf8') > MAX_SAVE_BYTES) return { ok: false, reason: 'too_large' };
+    const name = p.rules.title ? String(p.rules.title(opening) ?? '').slice(0, 60) || null : null;
     const { rows: up } = await c.query(
-      `UPDATE matches SET status = 'active', state = $2::jsonb, invite_code = NULL, version = version + 1
+      `UPDATE matches SET status = 'active', state = $2::jsonb, invite_code = NULL, version = version + 1, name = $3
        WHERE id = $1 RETURNING version`,
-      [p.matchId, json],
+      [p.matchId, json, name],
     );
+    await stampTurn(c, p.matchId, opening, p.rules);
     return { ok: true, version: up[0].version };
   });
 }
@@ -272,9 +305,27 @@ export async function startMatch(
 // Playing
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Records whose turn the state says it is. A new turn (a different key) restarts its clock and
+ * clears its reminder; the same turn keeps both, so a player's own moves within a turn do not buy
+ * them more time. SET reads the row as it was, so the comparisons see the old key.
+ */
+async function stampTurn(c: PoolClient, matchId: string, state: unknown, rules: MatchRules): Promise<void> {
+  if (!rules.turnOf) return;
+  const t = rules.turnOf(state);
+  await c.query(
+    `UPDATE matches SET
+       turn_since = CASE WHEN $3::text IS NULL THEN NULL WHEN turn_key IS DISTINCT FROM $3 THEN NOW() ELSE turn_since END,
+       nudged_at  = CASE WHEN turn_key IS DISTINCT FROM $3 THEN NULL ELSE nudged_at END,
+       turn_seat = $2, turn_key = $3
+     WHERE id = $1`,
+    [matchId, t ? t.seat : null, t ? String(t.key).slice(0, 64) : null],
+  );
+}
+
 export type ActionResult =
   | { ok: true; version: number; seq: number; status: MatchStatus; state: unknown }
-  | { ok: false; reason: 'not_found' | 'not_active' | 'illegal' | 'too_large' | 'stale' };
+  | { ok: false; reason: 'not_found' | 'not_active' | 'illegal' | 'too_large' | 'stale' | 'retired' };
 
 /**
  * One seat's action. Runs under a row lock on the match, so actions are applied strictly one after
@@ -292,13 +343,14 @@ export async function applyMatchAction(
   if (Buffer.byteLength(actionJson, 'utf8') > MAX_ACTION_BYTES) return { ok: false, reason: 'too_large' };
   return tx(db, async c => {
     const { rows } = await c.query(
-      `SELECT m.status, m.state, m.version, s.seat FROM matches m JOIN match_seats s ON s.match_id = m.id
+      `SELECT m.status, m.state, m.version, s.seat, s.retired_at FROM matches m JOIN match_seats s ON s.match_id = m.id
        WHERE m.id = $1 AND m.game = $2 AND s.user_id = $3 FOR UPDATE OF m`,
       [p.matchId, p.game, p.userId],
     );
     const row = rows[0];
     if (!row) return { ok: false, reason: 'not_found' };
     if (row.status !== 'active') return { ok: false, reason: 'not_active' };
+    if (row.retired_at) return { ok: false, reason: 'retired' };
     if (Number.isInteger(p.expectedVersion) && p.expectedVersion !== row.version) return { ok: false, reason: 'stale' };
     const next = p.rules.apply(row.state, row.seat, JSON.parse(actionJson));
     if (next === row.state) return { ok: false, reason: 'illegal' };
@@ -315,8 +367,72 @@ export async function applyMatchAction(
       `UPDATE matches SET state = $2::jsonb, status = $3, version = version + 1 WHERE id = $1 RETURNING version`,
       [p.matchId, json, status],
     );
+    await stampTurn(c, p.matchId, next, p.rules);
     const state = p.rules.view ? p.rules.view(next, row.seat) : next;
     return { ok: true, version: up[0].version, seq: seqRows[0].seq, status, state };
+  });
+}
+
+export type RetireResult =
+  | { ok: true; version: number; status: MatchStatus }
+  | { ok: false; reason: 'not_found' | 'not_active' | 'retired' | 'illegal' | 'no_limit' | 'not_late' | 'too_large' };
+
+/**
+ * Hands a seat to the computer for the rest of the match (`rules.retire`), logged as an action like
+ * any move so the record stays complete. Two ways in:
+ *  - 'left': the caller leaves a running match; their own seat is handed over.
+ *  - 'timeout': another seated player hands over the seat whose turn it is, once that turn has run
+ *    past the limit the host chose. Only the seat on turn, only past the limit, never one's own.
+ * The player keeps their place in the list and can still watch, but can no longer move. A match in
+ * which no seat has a player left is abandoned.
+ */
+export async function retireSeat(
+  db: Pool,
+  p: { game: string; matchId: string; userId: string; why: 'left' | 'timeout'; seat?: unknown; rules: MatchRules },
+): Promise<RetireResult> {
+  if (!isMatchId(p.matchId) || !p.rules.retire) return { ok: false, reason: 'not_found' };
+  return tx(db, async c => {
+    const { rows } = await c.query(
+      `SELECT m.status, m.state, m.turn_hours, m.turn_seat, s.seat, s.retired_at,
+              (m.turn_since + make_interval(hours => m.turn_hours::int)) <= NOW() AS late
+       FROM matches m JOIN match_seats s ON s.match_id = m.id
+       WHERE m.id = $1 AND m.game = $2 AND s.user_id = $3 FOR UPDATE OF m`,
+      [p.matchId, p.game, p.userId],
+    );
+    const row = rows[0];
+    if (!row) return { ok: false, reason: 'not_found' };
+    if (row.status !== 'active') return { ok: false, reason: 'not_active' };
+    if (row.retired_at) return { ok: false, reason: 'retired' };
+    let target: number = row.seat;
+    if (p.why === 'timeout') {
+      if (row.turn_hours === null) return { ok: false, reason: 'no_limit' };
+      if (!Number.isInteger(p.seat) || p.seat === row.seat || p.seat !== row.turn_seat) return { ok: false, reason: 'illegal' };
+      if (!row.late) return { ok: false, reason: 'not_late' };
+      target = p.seat as number;
+    }
+    const seatRow = await c.query('SELECT retired_at FROM match_seats WHERE match_id = $1 AND seat = $2', [p.matchId, target]);
+    if (!seatRow.rows[0] || seatRow.rows[0].retired_at) return { ok: false, reason: 'illegal' };
+    const next = p.rules.retire!(row.state, target);
+    if (next === row.state) return { ok: false, reason: 'illegal' };
+    const json = JSON.stringify(next ?? null);
+    if (Buffer.byteLength(json, 'utf8') > MAX_SAVE_BYTES) return { ok: false, reason: 'too_large' };
+    await c.query(
+      `INSERT INTO match_actions (match_id, seq, seat, action)
+       SELECT $1, COALESCE(MAX(seq), 0) + 1, $2, $3::jsonb FROM match_actions WHERE match_id = $1`,
+      [p.matchId, target, JSON.stringify({ type: '@retire', why: p.why })],
+    );
+    await c.query(`UPDATE match_seats SET retired_at = NOW(), retired_why = $3 WHERE match_id = $1 AND seat = $2`, [p.matchId, target, p.why]);
+    const { rows: left } = await c.query(
+      `SELECT COUNT(*)::int AS n FROM match_seats WHERE match_id = $1 AND user_id IS NOT NULL AND retired_at IS NULL`,
+      [p.matchId],
+    );
+    const status: MatchStatus = p.rules.finished?.(next) ? 'finished' : left[0].n === 0 ? 'abandoned' : 'active';
+    const { rows: up } = await c.query(
+      `UPDATE matches SET state = $2::jsonb, status = $3, version = version + 1 WHERE id = $1 RETURNING version`,
+      [p.matchId, json, status],
+    );
+    await stampTurn(c, p.matchId, next, p.rules);
+    return { ok: true, version: up[0].version, status };
   });
 }
 
@@ -326,11 +442,11 @@ export async function applyMatchAction(
 
 async function seatsOf(c: PoolClient | Pool, matchId: string): Promise<SeatInfo[]> {
   const { rows } = await c.query(
-    `SELECT s.seat, s.user_id, u.username FROM match_seats s LEFT JOIN users u ON u.id = s.user_id
+    `SELECT s.seat, s.user_id, u.username, s.retired_why FROM match_seats s LEFT JOIN users u ON u.id = s.user_id
      WHERE s.match_id = $1 ORDER BY s.seat`,
     [matchId],
   );
-  return rows.map(r => ({ seat: r.seat, userId: r.user_id, username: r.username }));
+  return rows.map(r => ({ seat: r.seat, userId: r.user_id, username: r.username, retired: r.retired_why ?? null }));
 }
 
 /**
@@ -345,7 +461,7 @@ export async function getMatch(
 ): Promise<MatchInfo | 'unchanged' | null> {
   if (!isMatchId(p.matchId)) return null;
   const { rows } = await db.query(
-    `SELECT m.*, s.seat FROM matches m JOIN match_seats s ON s.match_id = m.id
+    `SELECT m.*, s.seat, NOW() AS server_time FROM matches m JOIN match_seats s ON s.match_id = m.id
      WHERE m.id = $1 AND m.game = $2 AND s.user_id = $3`,
     [p.matchId, p.game, p.userId],
   );
@@ -365,6 +481,11 @@ export async function getMatch(
     inviteCode: m.status === 'lobby' ? m.invite_code : null,
     createdAt: m.created_at,
     updatedAt: m.updated_at,
+    name: m.name,
+    turnHours: m.turn_hours,
+    turnSeat: m.status === 'active' ? m.turn_seat : null,
+    turnSince: m.status === 'active' && m.turn_since ? new Date(m.turn_since).toISOString() : null,
+    serverTime: new Date(m.server_time).toISOString(),
   };
 }
 
@@ -376,17 +497,22 @@ export interface MatchSummary {
   players: (string | null)[];
   version: number;
   updatedAt: string;
+  name: string | null;
+  /** True when the match is waiting on this account. */
+  yourTurn: boolean;
+  /** Set once this account's own seat was handed to the computer. */
+  retired: 'left' | 'timeout' | null;
 }
 
 /** The matches an account sits in for one game, most recently changed first. No state. */
 export async function listMatches(db: Pool, p: { game: string; userId: string }): Promise<MatchSummary[]> {
   const { rows } = await db.query(
-    `SELECT m.id, m.status, m.host_id, m.version, m.updated_at, s.seat,
+    `SELECT m.id, m.status, m.host_id, m.version, m.updated_at, m.name, m.turn_seat, s.seat, s.retired_why,
             (SELECT json_agg(u.username ORDER BY o.seat) FROM match_seats o LEFT JOIN users u ON u.id = o.user_id
              WHERE o.match_id = m.id) AS players
      FROM matches m JOIN match_seats s ON s.match_id = m.id
      WHERE s.user_id = $1 AND m.game = $2
-     ORDER BY m.updated_at DESC LIMIT 50`,
+     ORDER BY (m.status = 'active' AND m.turn_seat = s.seat AND s.retired_at IS NULL) DESC, m.updated_at DESC LIMIT 50`,
     [p.userId, p.game],
   );
   return rows.map(r => ({
@@ -397,6 +523,9 @@ export async function listMatches(db: Pool, p: { game: string; userId: string })
     players: r.players ?? [],
     version: r.version,
     updatedAt: r.updated_at,
+    name: r.name,
+    yourTurn: r.status === 'active' && r.turn_seat === r.seat && !r.retired_why,
+    retired: r.retired_why ?? null,
   }));
 }
 

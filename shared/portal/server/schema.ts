@@ -197,6 +197,20 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE OR REPLACE TRIGGER matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION update_updated_at()`);
   }
 
+  // Whose turn it is, kept beside the state so lists and reminders never read a whole board; the turn
+  // limit the host chose; and seats handed to the computer (left, or out of time). matches.ts.
+  if (!(await hasColumn(c, 'matches', 'turn_seat'))) {
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS name VARCHAR(60)`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_hours SMALLINT`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_seat SMALLINT`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_key VARCHAR(64)`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_since TIMESTAMPTZ`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`);
+    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS retired_at TIMESTAMPTZ`);
+    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS retired_why VARCHAR(8)`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since)`);
+  }
+
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
   // page can show who has had which email and nobody gets the same one twice by accident. A contact who
