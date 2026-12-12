@@ -61,8 +61,8 @@ const server = http.createServer((req, res) => {
 });
 
 const PAGES = [
-  ['today', 'today'], ['today', 'reset'], ['week', 'actions'], ['week', 'ideas'], ['week', 'systems'], ['week', 'review'], ['week', 'off'],
-  ['numbers', 'deli'], ['numbers', 'stats'], ['numbers', 'month'], ['coach', 'journal'], ['coach', 'line'], ['coach', 'coach'], ['coach', 'calls'], ['future', 'future'],
+  ['today', 'today'], ['today', 'reset'], ['week', 'actions'], ['week', 'systems'], ['week', 'review'], ['week', 'off'],
+  ['numbers', 'deli'], ['numbers', 'stats'], ['numbers', 'month'], ['ideas', 'ideas'], ['coach', 'journal'], ['coach', 'line'], ['coach', 'coach'], ['coach', 'calls'], ['future', 'future'],
 ];
 // Steps that are complaints, not confirmations.
 const COMPLAINT = /^(Pick|Fill|Write|Say|Choose|Add at least|Give)/;
@@ -231,7 +231,7 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
   ok((ledger.line || []).slice(-1)[0].shift === 'Ten minutes in the park' && ledger.shifts.includes('Ten minutes in the park'), 'flow: a shift in his own words is used and kept');
 
   // The ideas ledger: add, score, one live at a time, a next step, park, finish.
-  await fresh('week', 'ideas');
+  await fresh('ideas', 'ideas');
   const ideaRows = () => (ledger.journal || []).filter(e => e.kind === 'idea');
   for (const t of ['A client app', 'A podcast']) { await page.fill('#idea-new', t); await page.tap('[data-act=ideaAdd]'); await wait(200); }
   await wait(1100);

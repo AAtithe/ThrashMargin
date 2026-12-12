@@ -17,7 +17,7 @@ A CEO coaching game for Tom Stanley.
   rather than points), the phone-off day (plan, a brief to send the team, then a return log of what
   waited, what was handled and what stalled, each stall becoming a fix), and fear and reality in the
   Friday review. All three feed the Reset receipts and the momentum card on Today.
-- Also portal-only: the ideas ledger (Week, Ideas). Ideas are captured in Notes or on the page, scored for
+- Also portal-only: the ideas ledger (its own Ideas section in the tab bar). Ideas are captured in Notes or on the page, scored for
   effect on clients and effort, and decided: made live, made a small action, parked or dropped. One
   initiative is live at a time (a second is refused; a swap parks the live one and takes its open steps off
   the list). Parked ideas rank by effect, then least effort, and come up for review after 30 days, on the

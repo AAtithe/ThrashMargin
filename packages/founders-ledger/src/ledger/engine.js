@@ -1205,11 +1205,12 @@ function renderTabs(){
   sub.innerHTML=g.pages.length<2?'':g.pages.map(([k,l])=>`<button data-tab="${k}" aria-current="${S.view===k}">${l}${mark(badge[k])}</button>`).join('');
 }
 
-/* Five sections, each with its pages. The tab bar goes to the page last used in a section. */
+/* Six sections, each with its pages. The tab bar goes to the page last used in a section. */
 const GROUPS=[
   {k:'today',label:'Today',ico:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',pages:[['today','Today'],['reset','Reset']]},
-  {k:'week',label:'Week',ico:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',pages:[['actions','Actions'],['ideas','Ideas'],['systems','Systems'],['review','Friday review'],['off','Phone off']]},
+  {k:'week',label:'Week',ico:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',pages:[['actions','Actions'],['systems','Systems'],['review','Friday review'],['off','Phone off']]},
   {k:'numbers',label:'Numbers',ico:'<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',pages:[['deli','Deli'],['stats','Stats'],['month','Month']]},
+  {k:'ideas',label:'Ideas',ico:'<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg>',pages:[['ideas','Ideas']]},
   {k:'coach',label:'Coach',ico:'<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>',pages:[['journal','Notes'],['line','The line'],['coach','Session'],['calls','Play']]},
   {k:'future',label:'Future',ico:'<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',pages:[['future','2030']]}
 ];
@@ -1873,7 +1874,7 @@ function vReminderCard(){
    <div class="row"><button class="btn small" data-act="reminderSeen">Got it</button><span class="small muted">${r.pinned?'From your pinned notes.':'From your rules. Pin any note in Notes to see it here.'}</span></div></div>`;
 }
 let JR={kind:'thought',filter:'all',voice:false,coach:null,asking:false};
-/* ---------- Ideas: the ideas ledger page (Week) ---------- */
+/* ---------- Ideas: the ideas ledger, its own section in the tab bar ---------- */
 const ideaShort=t=>t.length>140?t.slice(0,137)+'...':t;
 const ideaWhen=ts=>new Date(ts).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
 function ideaScoreRows(e){
