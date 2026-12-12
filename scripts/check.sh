@@ -41,25 +41,72 @@ done
 step "Test: browser save queue"
 "$ROOT_DIR/node_modules/.bin/tsx" scripts/savequeue-test.ts | tail -1
 
-for game in thrash-margin tea-race steady-eddie niccolo niccolo-rising house-of-niccolo founders-ledger wedding fireline; do
-  step "Test suite: $game"
-  # Fireline's suite leaves its heaviest whole-battle sections out unless CHECK_DEEP is set
-  # (npm run check:deep, and the nightly CI run): 25 minutes was too long for every push and deploy.
-  # The House of Niccolò's likewise plays two whole games rather than four, and one difficulty.
-  if [ "$game" = fireline ] && [ -z "${CHECK_DEEP:-}" ]; then
-    npm run drive --workspace="packages/$game" --silent -- --fast | tail -3
-  elif [ "$game" = house-of-niccolo ] && [ -z "${CHECK_DEEP:-}" ]; then
-    npm run drive --workspace="packages/$game" --silent -- --quick | tail -3
-  else
-    npm run drive --workspace="packages/$game" --silent | tail -3
-  fi
+# Every game's test suite, side by side: one at a time, they took 40 minutes of Vercel's 45-minute
+# build on a slow two-core machine (2026-12-12), and the second core sat idle. CHECK_JOBS sets how
+# many run at once (default: the machine's cores, at most 4). Each suite's output is held until it
+# ends and printed whole if it fails; every suite runs even after one fails, and any failure fails
+# the check. Fireline's suite, the longest by far, runs in parts (drive.ts --shard), so the parts
+# share the cores with everything else.
+CORES="$(nproc 2>/dev/null || echo 2)"
+JOBS="${CHECK_JOBS:-$(( CORES < 4 ? CORES : 4 ))}"
+[ "$JOBS" -ge 1 ] 2>/dev/null || JOBS=1
+FIRE_PARTS=$(( JOBS < 2 ? 2 : JOBS ))
+# Fireline's suite leaves its heaviest whole-battle sections out unless CHECK_DEEP is set
+# (npm run check:deep, and the nightly CI run): 25 minutes was too long for every push and deploy.
+# The House of Niccolò's likewise plays two whole games rather than four, and one difficulty.
+FIRE_TIER="--fast"; HOUSE_TIER="--quick"
+if [ -n "${CHECK_DEEP:-}" ]; then FIRE_TIER=""; HOUSE_TIER=""; fi
+
+LOGS="$(mktemp -d)"
+trap 'rm -rf "$LOGS"' EXIT
+NAMES=(); CMDS=(); TAILS=()
+job() { NAMES+=("$1"); TAILS+=("$2"); CMDS+=("$3"); }
+# Longest first, so the short suites fill in round the long ones.
+for k in $(seq 1 "$FIRE_PARTS"); do
+  job "Test suite: fireline, part $k of $FIRE_PARTS" 3 \
+    "npm run drive --workspace=packages/fireline --silent -- $FIRE_TIER --shard $k/$FIRE_PARTS"
+done
+job "Test suite: house-of-niccolo" 3 "npm run drive --workspace=packages/house-of-niccolo --silent -- $HOUSE_TIER"
+job "Test suite: fireline War for the Planet" 3 "npm run drive:planet --workspace=packages/fireline --silent"
+job "Test suite: fireline campaign (progression, the eight missions built and run)" 2 \
+  "npm run campaign-check --workspace=packages/fireline --silent"
+for game in niccolo-rising thrash-margin tea-race niccolo steady-eddie wedding founders-ledger; do
+  job "Test suite: $game" 3 "npm run drive --workspace=packages/$game --silent"
 done
 
-step "Test suite: fireline campaign (progression, the eight missions built and run)"
-npm run campaign-check --workspace=packages/fireline --silent | tail -2
+FAILED=(); declare -A PIDJOB=(); declare -A STARTED=()
+finish() {
+  local pid="$1" code="$2" i="${PIDJOB[$1]}"
+  step "${NAMES[$i]} ($(( SECONDS - STARTED[$1] ))s)"
+  if [ "$code" -eq 0 ]; then
+    tail -n "${TAILS[$i]}" "$LOGS/$i.log"
+  else
+    tail -n 80 "$LOGS/$i.log"
+    echo "FAILED (exit $code): ${NAMES[$i]}"
+    FAILED+=("${NAMES[$i]}")
+  fi
+  unset "PIDJOB[$pid]"
+}
+reap() {
+  local pid code=0
+  wait -n -p pid || code=$?
+  finish "$pid" "$code"
+}
+echo
+echo "==> Running ${#NAMES[@]} test suites, $JOBS at a time"
+for i in "${!NAMES[@]}"; do
+  while [ "${#PIDJOB[@]}" -ge "$JOBS" ]; do reap; done
+  bash -c "${CMDS[$i]}" > "$LOGS/$i.log" 2>&1 &
+  PIDJOB[$!]="$i"; STARTED[$!]="$SECONDS"
+done
+while [ "${#PIDJOB[@]}" -gt 0 ]; do reap; done
 
-step "Test suite: fireline War for the Planet"
-npm run drive:planet --workspace=packages/fireline --silent | tail -3
+if [ "${#FAILED[@]}" -gt 0 ]; then
+  echo
+  echo "==> ${#FAILED[@]} test suite(s) failed:"
+  printf '  %s\n' "${FAILED[@]}"
+  exit 1
+fi
 
 echo
 echo "==> All checks passed"
