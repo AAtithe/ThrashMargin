@@ -2090,6 +2090,19 @@ export const REPAIR_COST_SHARE = 0.4;
  */
 export type Difficulty = 'easy' | 'normal' | 'hard' | 'brutal';
 
+/**
+ * 2026-12-12: the commander's memory of a player (aiMemory.ts), each figure 0 to 1, from their last few
+ * battles: how early and how heavily they dig in, how fast they grow their economy, how much anti-air
+ * they field, and how much of the time their army is out attacking. `battles` is how many it read.
+ */
+export interface FoeProfile {
+  battles: number;
+  turtle: number;
+  greed: number;
+  antiAir: number;
+  aggression: number;
+}
+
 export interface DifficultySpec {
   label: string;
   blurb: string;
@@ -2590,6 +2603,19 @@ export interface SkirmishSetup {
    */
   sharpCommander?: boolean;
   /**
+   * 2026-12-12 (aiPlans.ts): long-game plans. From ten minutes in, each computer seat commits to one of
+   * four hidden plans (Siege, Strangle, Skies, Hammer), reviews it every four minutes and changes it
+   * when it is failing. On only when exactly true: absent on older setups, so they play exactly as
+   * before; DEFAULT_SETUP turns it on.
+   */
+  longPlans?: boolean;
+  /**
+   * 2026-12-12 (aiMemory.ts): what the computer remembers of this player from their earlier battles,
+   * fixed when the battle is created, so a replay is exact. Weighs which plan each seat draws
+   * (aiPlans.ts planWeights). Absent: nothing remembered, every plan equally likely.
+   */
+  foe?: FoeProfile | null;
+  /**
    * Advanced production (2026-11-22, phase 4 of the economy; production.ts): food from Farms feeding
    * Quarters, munitions from a Munitions Works for the heavy guns and aircraft, and the Supply
    * Truck. Needs territory (normaliseSetup turns it off without). Absent: off.
@@ -2773,6 +2799,9 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   armourCommand: true,
   // Round 9: the sharper commander, on for a new skirmish.
   sharpCommander: true,
+  // 2026-12-12: long-game plans, on for a new skirmish (aiPlans.ts).
+  longPlans: true,
+  foe: null,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -2820,6 +2849,9 @@ export const LEGACY_SETUP: SkirmishSetup = {
   infantryCommand: false,
   armourCommand: false,
   sharpCommander: false,
+  // 2026-12-12: long-game plans, off (aiPlans.ts).
+  longPlans: false,
+  foe: null,
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -2868,6 +2900,9 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   armourCommand: true,
   // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
   sharpCommander: false,
+  // 2026-12-12: long-game plans, off (aiPlans.ts).
+  longPlans: false,
+  foe: null,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {

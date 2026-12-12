@@ -109,6 +109,8 @@ import { sections as infantrySections } from './drive-infantry';
 import { sections as armourSections } from './drive-armour';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
+// Long-game plans and the remembered foe (2026-12-12), from scripts/drive-plans.ts.
+import { sections as plansSections } from './drive-plans';
 // Round 9: Brutal, the fifth difficulty (fireline-round9-air.md 3.4), from scripts/drive-brutal.ts.
 import { sections as brutalSections } from './drive-brutal';
 // round6:D. Formations and squads: its import (scripts/drive-formations.ts) goes on the line below.
@@ -2718,7 +2720,7 @@ function missileTests(): void {
 
 function setupTests(): void {
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, sharpCommander: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, sharpCommander: false, longPlans: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
   const junk = normaliseSetup({ map: 'moon' as never, tech: 'x' as never, ore: 'y' as never, credits: 999999 });
   ok(junk.map === DEFAULT_SETUP.map && junk.tech === DEFAULT_SETUP.tech && junk.ore === DEFAULT_SETUP.ore, 'unknown choices fall back to the default');
   ok(junk.credits === SETUP_CREDITS_MAX && normaliseSetup({ credits: 5 }).credits === SETUP_CREDITS_MIN, 'credits are clamped');
@@ -3008,6 +3010,7 @@ if (!CAMPAIGN_ONLY) {
     ...armourSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...plansSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: Brutal, from scripts/drive-brutal.ts.
     ...brutalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
   ];

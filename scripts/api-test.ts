@@ -430,7 +430,16 @@ async function suite(mode: 'fresh' | 'legacy') {
     const none = await play('POST', 'fireline', A2, undefined, { name: 'no setup' });
     ok(none.status === 201 && !none.body.state.setup, 'fireline: no setup (an older client) gives the original game');
     const listed = await play('GET', 'fireline', A2);
-    ok(listed.body.saves.some((s: { id: string; mapType?: string }) => s.id === made.body.gameId && s.mapType === 'river'), 'fireline: the saves list carries the map type');    // Leave the saves as they were: later checks count one save per game.
+    ok(listed.body.saves.some((s: { id: string; mapType?: string }) => s.id === made.body.gameId && s.mapType === 'river'), 'fireline: the saves list carries the map type');
+    // 2026-12-12: a finished battle's habits (habits.ts) come back on its list row, checked; junk does not.
+    type Row = { id: string; habits?: { v: number; turtle: number } };
+    const habits = { v: 1, turtle: 0.7, greed: 0.2, antiAir: 0, aggression: 0.4 };
+    ok((await play('PUT', 'fireline', A2, made.body.gameId, { state: { ...st, habits } })).status === 200, 'fireline: a save with habits is stored');
+    const withHabits = (await play('GET', 'fireline', A2)).body.saves.find((s: Row) => s.id === made.body.gameId) as Row | undefined;
+    ok(withHabits?.habits?.v === 1 && withHabits.habits.turtle === 0.7, "fireline: the saves list carries a finished battle's habits");
+    ok((await play('PUT', 'fireline', A2, made.body.gameId, { state: { ...st, habits: { v: 1, turtle: 'all', greed: 0 } } })).status === 200, 'fireline: a save with junk habits is still stored');
+    const junkHabits = (await play('GET', 'fireline', A2)).body.saves.find((s: Row) => s.id === made.body.gameId) as Row | undefined;
+    ok(junkHabits !== undefined && junkHabits.habits === undefined, 'fireline: junk habits never reach the saves list');    // Leave the saves as they were: later checks count one save per game.
     // A save point: a copy of a skirmish under a new id and name, refused for anything not the caller's own.
     const copy = await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: made.body.gameId, name: 'setup test · T+3:00' });
     const copied = copy.status === 201 ? (await play('GET', 'fireline', A2, copy.body.gameId)).body.state : null;

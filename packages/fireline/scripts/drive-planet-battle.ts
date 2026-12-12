@@ -95,7 +95,10 @@ const preRound6 = (s: GameState): GameState => {
   if (s.units.some(u => u.kind === 'general' || u.squad !== undefined)) throw new Error('a General or a squad member on the field');
   if (s.buildings.some(b => b.kind === HERO_ACADEMY)) throw new Error('a Command Academy on the field');
   if (!s.setup) return { ...s, players };
-  const { factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...setup } = s.setup;
+  const { factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, longPlans, foe, ...setup } = s.setup;
+  // Long-game plans (2026-12-12): off, with no remembered foe, in these setups; the earlier battle exactly.
+  if (longPlans !== undefined && longPlans !== false) throw new Error('setup long-game plans on');
+  if (foe !== undefined && foe !== null) throw new Error('setup remembers a foe');
   // Air Command (round 9): never in a planet battle; off is the earlier battle exactly.
   if (airCommand !== undefined && airCommand !== false) throw new Error('setup Air Command on');
   // Infantry Command (round 10): likewise.

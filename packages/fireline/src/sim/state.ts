@@ -84,7 +84,7 @@ import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
 import { constructionOn, migrateConstruction, prepTicks } from './construction';
-import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, type UpgradeId } from './rules';
+import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, type FoeProfile, type UpgradeId } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
@@ -222,6 +222,10 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // round7:adaptive end.
   // Round 9: the sharper commander, on only when exactly true (absent on an older setup: off).
   const sharpCommander = r.sharpCommander === true;
+  // 2026-12-12: long-game plans (aiPlans.ts), on only when exactly true (absent on an older setup: off).
+  const longPlans = r.longPlans === true;
+  // 2026-12-12: the commander's memory of this player (aiMemory.ts): kept only when well formed.
+  const foe = normaliseFoe(r.foe);
   // Advanced production (2026-11-22): on only when exactly true, and only with territory.
   const production = territory && (typeof r.production === 'boolean' ? r.production : (base.production ?? false));
   // Army upkeep (2026-11-27): on only when exactly true, and only with advanced production.
@@ -251,7 +255,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Armour Command (round 11; armour.ts): likewise on only when exactly true, with advanced tech and
   // development lines.
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
-  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}) };
+  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -259,6 +263,17 @@ export const researchModeOf = (s: GameState): ResearchMode =>
   !s.mission && s.setup && s.setup.tech === 'advanced' && s.setup.research === 'lines' ? 'lines' : 'classic';
 
 /** The pace in force. A mission, a battle without a setup and a save without the field: 'quick'. */
+/** A remembered player profile as saved, or null when absent or malformed (aiMemory.ts). */
+export function normaliseFoe(v: unknown): FoeProfile | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const f = (k: string): number | null => (typeof o[k] === 'number' && Number.isFinite(o[k]) ? Math.max(0, Math.min(1, o[k] as number)) : null);
+  const battles = typeof o.battles === 'number' && Number.isInteger(o.battles) && o.battles > 0 ? Math.min(99, o.battles) : null;
+  const turtle = f('turtle'), greed = f('greed'), antiAir = f('antiAir'), aggression = f('aggression');
+  if (battles === null || turtle === null || greed === null || antiAir === null || aggression === null) return null;
+  return { battles, turtle, greed, antiAir, aggression };
+}
+
 export const paceOf = (s: GameState): GamePace => (!s.mission && s.setup ? s.setup.pace ?? 'quick' : 'quick');
 /** The difficulty's numbers for this battle (difficultyForPace with paceOf). */
 export const difficultyFor = (s: GameState, diff: Difficulty, owner: Owner = 1): DifficultySpec =>

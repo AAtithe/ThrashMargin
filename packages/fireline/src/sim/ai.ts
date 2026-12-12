@@ -3,7 +3,7 @@ import { cityWithRoom, grandOn, isDistrict } from './cities';
 import { creepFocus, navalPlan, navalSpot } from './aiNaval';
 import { isShip } from './naval';
 import { isAir } from './air';
-import { canQueue, doAttack, doCancel, doHarvest, doMove, doPlace, doQueue, doRally, doRepair, doSell, placementProblem } from './commands';
+import { canQueue, doAttack, doCancel, doHarvest, doMove, doPlace, doQueue, doRally, doRepair, doSell, goodsFor, placementProblem } from './commands';
 import { buildingCentre, dist, distToBuilding, doorTile, dockTile, frontDir, nearestPassable, occupancy, onMap, passable, laneRow, tileAt } from './grid';
 import { airPlan, airStructures, vehiclePrice } from './aiAir';
 import { engineeringPlan, expansionSpot } from './aiEngineering';
@@ -37,7 +37,8 @@ import { buildingSpec, buildingSpecOf, factionOf, unitSpec, unitSpecOf } from '.
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { sitesPlan } from './aiSites';
 import { LATE_HEAVY, LATE_TECH, lateGame, lateTechWaiting, tiersPlan } from './aiTiers';
-import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
+import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, fuelHunting, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
+import { hasGoods, industryOn } from './industry';
 import { crewNeed, crewWanted, housed, territoryOn } from './territory';
 import { CREW, hardPlay } from './rules';
 import { isProducer, linkedHubs, servedBy, supplyOn } from './supply';
@@ -67,6 +68,7 @@ import { holdOn } from './victory';
 import { siteCentre } from './sites';
 // Commander characters (2026-11-28; characters.ts): every hook returns its input unchanged when off.
 import { characterMix, characterNews, characterSpec, characterTactics } from './characters';
+import { planMix, planSpec, planStep, planTactics, planTarget } from './aiPlans';
 // Battlefield events (2026-11-28; events.ts): the commander's party for a crate or the beacon.
 import { eventsPlan } from './aiEvents';
 /** Round 9: tiles from the yard within which enemy ground troops count toward holding a wave at home. */
@@ -361,6 +363,8 @@ import { doFormationMove } from './commands';
 
 /** Territory: most Watchtowers built to make room, and the kinds no Watchtower makes room for. */
 const ROOM_TOWERS = 4;
+/** 2026-12-12: how long a structure that found no spot is held out of the plan (three minutes). */
+const NO_SPOT_TICKS = 1800;
 const NOT_FOR_ROOM: BuildingKind[] = ['watchtower', 'wall', 'shipyard', 'fuelwell', 'depot'];
 
 function commander(s: GameState, owner: Owner): void {
@@ -371,9 +375,11 @@ function commander(s: GameState, owner: Owner): void {
   // (aiScale.ts); 'standard' maps unchanged.
   // Commander characters (characters.ts): the side's character adjusts the scaled numbers and its tactics.
   // Round 9: Hard's plan in a skirmish (aiScale.ts sharpPlan): two refineries more, fewer turrets.
-  const d = sharpPlan(s, diff, characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff, owner), mode))), roadSide(owner));
+  // 2026-12-12: the long-game plan taken up, reviewed and changed (aiPlans.ts; nothing with plans off).
+  planStep(s, owner);
+  const d = planSpec(s, owner, sharpPlan(s, diff, characterSpec(s, owner, scaledFor(s, tuned(difficultyFor(s, diff, owner), mode))), roadSide(owner)));
   // round5:B end.
-  const t = characterTactics(s, owner, tacticsFor(s, diff, owner));
+  const t = planTactics(s, owner, characterTactics(s, owner, tacticsFor(s, diff, owner)));
   const mem = s.ai[owner];
   normalise(mem);
   // round7:adaptive begin. A look round and the plan reconsidered, every few seconds (aiAdapt.ts).
@@ -426,7 +432,16 @@ function commander(s: GameState, owner: Owner): void {
   if (ready) {
     const spot = ready === 'wall' ? wallSpot(s, owner, home, enemyHome) : (expansionSpot(s, owner, ready, enemyHome) ?? findSpot(s, owner, ready, home, enemyHome) ?? widerSpot(s, owner, ready, home, enemyHome));
     if (spot) doPlace(s, owner, ready, spot.x, spot.y);
-    else doCancel(s, owner, 'building', ready);
+    else {
+      doCancel(s, owner, 'building', ready);
+      // 2026-12-12: and held out of the plan for a while. The plan is one line, so a structure that
+      // can never stand (a Depot or Watchtower with no legal spot toward its field) was bought,
+      // cancelled and bought again for the rest of the battle, and nothing behind it was ever built:
+      // a commander held 54,000 credits at minute 28 with no Foundry and one Refinery. Under industry
+      // only, where its fields and borders make such a structure: every other battle plays as before
+      // (drive-size.ts holds them to the build before round 6).
+      if (industryOn(s)) mem.noSpot = { ...mem.noSpot, [ready]: s.tick + NO_SPOT_TICKS };
+    }
   } else if (p.queues.building.length === 0 && mine.some(b => b.kind === 'hq' || b.kind === 'fieldyard') && !(adv && pacedResearch(s) && oreLeft(s) <= 0)) {
     // (Paced research, round 6: on a mined-out map no new structure is bought. Credits that can
     // never be earned again go on units for the last push, not on a structure lost late.)
@@ -448,8 +463,13 @@ function commander(s: GameState, owner: Owner): void {
       // the Armour Works after it in the plan, so it never fielded a heavy vehicle.
       const late = lateGame(s, owner);
       if (armed < Math.max(Math.min(d.waveCap, d.firstWave + mem.wave * d.waveGrowth), late ? 0 : foeArmy * 0.9) || (!late && pacedResearch(s) && outmatched(s, owner))) {
-        want = null;
         held = true;
+        // 2026-12-12: with industry, the plan goes on past a held extra to the next structure that is
+        // none. Industry puts a Watchtower or Depot toward a field (an extra) early in the plan, ahead
+        // of the Foundry and the second Refinery, and a commander whose army never reached the wave's
+        // size held it for good: no Foundry, one Refinery and 53,000 credits at minute 28. Without
+        // industry the extras come after the essentials, and nothing changes.
+        want = industryOn(s) ? nextStructure(s, owner, d, noHauler && !canBuildHauler, adv ? diff : null, k => isExtra(s, owner, k, d)) : null;
       }
     }
     // Once the turrets stand (the plan done, or only an extra left), a sandbag screen in front of
@@ -469,6 +489,7 @@ function commander(s: GameState, owner: Owner): void {
       !NOT_FOR_ROOM.includes(want) &&
       countBuildings(s, owner, 'watchtower') < ROOM_TOWERS &&
       unlocked(s, owner, 'watchtower') &&
+      !((mem.noSpot?.watchtower ?? -1) > s.tick) &&
       !findSpot(s, owner, want, home, enemyHome)
     )
       want = 'watchtower';
@@ -605,7 +626,7 @@ function commander(s: GameState, owner: Owner): void {
       // Commander characters: the side's taste (characters.ts); unchanged without one.
       {
         const plain: [UnitKind, number][] = [['rifleman', riflemen], ['rocketeer', 1 - riflemen]];
-        const m = characterMix(s, owner, plain);
+        const m = planMix(s, owner, characterMix(s, owner, plain));
         if (m !== plain) riflemen = m[0][1] / (m[0][1] + m[1][1]);
       }
       // round7:adaptive end.
@@ -631,7 +652,7 @@ function commander(s: GameState, owner: Owner): void {
       // Commander characters: the side's taste (characters.ts); unchanged without one.
       {
         const plain: [UnitKind, number][] = [['tank', tank], ['buggy', buggy], ['artillery', 1 - tank - buggy]];
-        const m = characterMix(s, owner, plain);
+        const m = planMix(s, owner, characterMix(s, owner, plain));
         if (m !== plain) {
           const sum = m.reduce((a, [, w]) => a + w, 0);
           [tank, buggy] = [m[0][1] / sum, m[1][1] / sum];
@@ -965,7 +986,8 @@ function commander(s: GameState, owner: Owner): void {
       mem.waveSize = members.length;
       // round7:adaptive begin. From waveStage; a raid or an expansion hunt aims at what it has seen (aiAdapt.ts).
       // Grand War: with diplomacy, peace can leave a gathered wave no enemy to aim at.
-      const aim = enemy.length ? adaptTarget(s, owner, pickTarget(enemy, foes, waveStage, t.focus, home, s, owner), waveStage) : null;
+      // 2026-12-12: and under a long-game plan, at what the plan goes for (aiPlans.ts; unchanged without one).
+      const aim = enemy.length ? planTarget(s, owner, adaptTarget(s, owner, pickTarget(enemy, foes, waveStage, t.focus, home, s, owner), waveStage), enemy, waveStage) : null;
       // Grand War: every other wave, any wave for which a town is nearer than the enemy, and a wave with
       // no enemy left, takes a town.
       const target = grandWaveTarget(s, owner, waveStage, aim, mem.wave) ?? aim;
@@ -1015,7 +1037,7 @@ function commander(s: GameState, owner: Owner): void {
       }
       // round7:adaptive begin. A raid or an expansion hunt aims at what it has seen (aiAdapt.ts).
       // Grand War: a wave sent for a town keeps to it until its team holds it (aiGrand.ts).
-      const target = grandWaveHeld(s, owner) ?? adaptTarget(s, owner, pickTarget(enemy, foes, centre, t.focus, home, s, owner), centre);
+      const target = grandWaveHeld(s, owner) ?? planTarget(s, owner, adaptTarget(s, owner, pickTarget(enemy, foes, centre, t.focus, home, s, owner), centre), enemy, centre);
       // round7:adaptive end.
       let spread = 0;
       for (const u of core) spread = Math.max(spread, dist(u.x, u.y, centre.x, centre.y));
@@ -1462,6 +1484,9 @@ function isExtra(s: GameState, owner: Owner, kind: BuildingKind, d: DifficultySp
   // Supply lines and territory: pushing out toward a field waits for the army, like the other extras
   // (a commander that expanded first fielded a sixth of its opponent's army at minute 8). A Depot
   // that reconnects something cut off is no extra.
+  // 2026-12-12: except while hunting for fuel (aiEconomy.ts fuelHunting): a side with no Fuel Well
+  // pumping soon has no vehicles to make an army of, so waiting for the army waits for ever.
+  if ((kind === 'watchtower' || kind === 'depot') && fuelHunting(s, owner)) return false;
   if (kind === 'watchtower') return true;
   if (kind === 'depot') return !depotSpot(s, owner);
   // round7:structures: the strategic structures (aiStructures.ts); null for every other kind.
@@ -1485,10 +1510,14 @@ function nextStructure(
   d: DifficultySpec,
   needRefineryForHauler: boolean,
   advanced: Difficulty | null,
+  /** 2026-12-12: kinds the plan passes over (the held extras); the fixed checks before it are unchanged. */
+  skip?: (k: BuildingKind) => boolean,
 ): BuildingKind | null {
   const pw = powerOf(s, owner);
   const headroom = pw.made - pw.used;
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
+  // 2026-12-12: a structure that last found no spot waits its turn out (NO_SPOT_TICKS).
+  const noSpot = (k: BuildingKind) => (s.ai[owner]?.noSpot?.[k] ?? -1) > s.tick;
   // Territory and workforce (2026-11-21): Quarters before a structure whose crew would not be housed.
   const crewShort = (k: BuildingKind) => territoryOn(s) && crewWanted(s, owner) + crewNeed(s, owner, k) > housed(s, owner) && countBuildings(s, owner, 'quarters') < MAX_QUARTERS;
   const powerFor = (k: BuildingKind): BuildingKind => {
@@ -1504,7 +1533,7 @@ function nextStructure(
   // Advanced production (2026-11-26): a Farm first when food is nearly gone. Never without it.
   if (farmUrgent(s, owner) && unlocked(s, owner, 'farm')) return powerFor('farm');
   // Supply lines (2026-11-21): a cut-off producer is reconnected before anything else. Never without them.
-  if (depotSpot(s, owner) && unlocked(s, owner, 'depot')) return powerFor('depot');
+  if (depotSpot(s, owner) && unlocked(s, owner, 'depot') && !noSpot('depot')) return powerFor('depot');
   const t = advanced ? tacticsFor(s, advanced, owner) : null;
   const armourPlan = !!t && pacedResearch(s) && armourThreat(s, owner);
   const plan: [BuildingKind, number][] = t
@@ -1566,6 +1595,8 @@ function nextStructure(
   for (const [k, n] of plan) {
     if (count(k) >= n) continue;
     if (!unlocked(s, owner, k)) continue;
+    if (noSpot(k)) continue;
+    if (skip?.(k)) continue;
     if (roomless && isDistrict(k)) continue;
     return powerFor(k);
   }
@@ -1784,7 +1815,7 @@ function advancedUnits(
     // round7:adaptive begin. The weights answer what it has seen (aiAdapt.ts); unchanged when off.
     // Round 11: Armour Command's weights and kinds (aiArmour.ts; the same array without it).
     const mix = armourMix(s, owner, aiDifficulty(s, owner), vehicles, armourHeavy, infantryHeavy, units);
-    let kind = weighted(s, owner, flakGate(s, owner, aiDifficulty(s, owner), adaptMix(s, owner, characterMix(s, owner, mix), 'vehicle')), roll) ?? 'tank';
+    let kind = weighted(s, owner, flakGate(s, owner, aiDifficulty(s, owner), adaptMix(s, owner, planMix(s, owner, characterMix(s, owner, mix)), 'vehicle')), roll) ?? 'tank';
     // round7:adaptive end.
     // Keep the raiding party up to strength in time for the next raid (not while one is out).
     if (t.raidSize && raidBuggies < t.raidSize && s.tick >= nextRaid - 900 && unlocked(s, owner, 'buggy')) kind = 'buggy';
@@ -1792,7 +1823,10 @@ function advancedUnits(
     if (!upkeepAllows(s, owner, kind)) {
       // nothing: the fuel goes to the machines already in the field
     } else if (canQueue(s, owner, 'vehicle', kind)) doQueue(s, owner, 'vehicle', kind);
-    else if (unlocked(s, owner, kind)) {
+    else if (unlocked(s, owner, kind) && hasGoods(p, goodsFor(s, owner, kind))) {
+      // 2026-12-12: saved for only when credits are what it lacks. Short of fuel or alloys (industry),
+      // saving credits brings it no nearer, and the wait throttled the infantry for as long as the
+      // stock stayed empty, so the credits piled up instead.
       waiting = vehiclePrice(s, owner, kind);
       waitingFor = kind;
     }
@@ -1829,7 +1863,7 @@ function advancedUnits(
       // armies only, so a battle of Meridian alone (every default battle) draws exactly as before.
       if (army === 'meridian' && twoArmies) infantry.push(['sapper', fortified ? 1.5 : armourHeavy ? 1 : 0.6]);
       // round7:adaptive begin. The weights answer what it has seen (aiAdapt.ts); unchanged when off.
-      kind = weighted(s, owner, adaptMix(s, owner, characterMix(s, owner, infantry), 'infantry'));
+      kind = weighted(s, owner, adaptMix(s, owner, planMix(s, owner, characterMix(s, owner, infantry)), 'infantry'));
       // round7:adaptive end.
     }
     kind = kind ?? 'rifleman';

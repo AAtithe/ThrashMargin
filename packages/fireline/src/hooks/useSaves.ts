@@ -12,6 +12,7 @@ import type { Difficulty } from '../sim/rules';
 import { wonBy } from '../sim/sides';
 import { createInitialState, migrateState, type NewGameOptions } from '../sim/state';
 import { packState } from '../sim/pack';
+import { habitsOf, type Habits } from '../sim/habits';
 import type { GameState } from '../sim/types';
 
 /**
@@ -48,6 +49,8 @@ export interface SaveMeta {
   mode?: SideMode;
   /** Round 5: a battle on a larger map. Absent for standard size. */
   size?: 'large' | 'huge' | 'vast' | 'continental';
+  /** A finished skirmish: the player's habits in it, for the commander's memory (habits.ts). */
+  habits?: Habits;
 }
 
 /**
@@ -81,7 +84,14 @@ function metaOf(s: LoadedSave): SaveMeta {
   return { id: s.id, name: s.name, turn: Math.floor(s.tick / 600), status: statusOf(s), savedAt: Date.now(), ...(s.mapType ? { mapType: s.mapType } : {}),
     ...(s.players.length > 2 ? { sides: s.players.length as 3 | 4, mode: s.setup?.mode === 'teams' || s.setup?.mode === 'alone' ? s.setup.mode : ('ffa' as const) } : {}),
     ...(s.setup?.size === 'large' || s.setup?.size === 'huge' || s.setup?.size === 'vast' || s.setup?.size === 'continental' ? { size: s.setup.size } : {}),
+    ...withHabits(s),
   };
+}
+
+/** A finished skirmish's habits as a field to spread, or nothing (habits.ts). */
+function withHabits(s: GameState): { habits?: Habits } {
+  const habits = habitsOf(s);
+  return habits ? { habits } : {};
 }
 
 /** Any kind of save, made current; null if it is none of them (or a war that cannot be trusted). */
@@ -101,7 +111,9 @@ function readIndex(): SaveMeta[] {
 }
 
 /** What is stored for a save: a battle on a vast map with its per-tile fields packed (pack.ts), anything else as it is. */
-const stored = (s: LoadedSave): unknown => (isCampaignSave(s) || isPlanetSave(s) ? s : packState(s));
+// A finished skirmish also carries the player's habits in it (habits.ts), which the saves list reads back
+// for the commander's memory of this player. Nothing in a battle reads them.
+const stored = (s: LoadedSave): unknown => (isCampaignSave(s) || isPlanetSave(s) ? s : { ...(packState(s) as object), ...withHabits(s) });
 
 function writeLocal(s: LoadedSave): void {
   try {

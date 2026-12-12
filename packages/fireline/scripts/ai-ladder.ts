@@ -225,6 +225,10 @@ const FORTIFICATION = args.includes('--fortification');
 const ADAPTIVE = arg('--adaptive', 'off');
 // Round 9: the sharper commander (setup.sharpCommander), on unless `--sharp off` (the commander before round 9).
 const SHARP = arg('--sharp', 'on');
+// Long-game plans (2026-12-12, aiPlans.ts): off unless `--plans on`. Side 0 never plans, so on pits a
+// planning commander (side 1) against one that does not.
+const PLANS = arg('--plans', 'off');
+if (PLANS !== 'on' && PLANS !== 'off') throw new Error(`bad --plans "${PLANS}"`);
 if (ADAPTIVE !== 'on' && ADAPTIVE !== 'off') throw new Error(`bad --adaptive "${ADAPTIVE}"`);
 // round7:adaptive end.
 // Commander characters and battlefield events (2026-11-28): off unless asked for.
@@ -263,6 +267,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     adaptive: ADAPTIVE === 'on',
     // round7:adaptive end
     sharpCommander: SHARP === 'on',
+    longPlans: PLANS === 'on',
     ...(PRODUCTION ? { production: true } : {}),
     ...(UPKEEP ? { upkeep: true } : {}),
     ...(SEASONS ? { seasons: true } : {}),

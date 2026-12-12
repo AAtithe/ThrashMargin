@@ -229,6 +229,10 @@ export function readStoredSetup(): SkirmishSetup {
       // round7:adaptive end.
       // Round 9: the sharper commander. No lobby field; on for every new skirmish.
       sharpCommander: true,
+      // Long-game plans (2026-12-12): no lobby field, on for every new skirmish. The remembered foe is
+      // filled in by the lobby when the battle is created, from the player's past battles.
+      longPlans: true,
+      foe: null,
       // Commander characters and battlefield events (2026-11-28): on unless the player turned them off.
       characters: r.characters !== false,
       events: r.events !== false,

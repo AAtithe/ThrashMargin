@@ -4177,3 +4177,59 @@ and Major are unchanged, and so is Brutal.
 Measured: Marshal against the Brutal commander (side 0, with Brutal's own advantages), default
 skirmish, 300 seeds. Before, 30% wins; the veteran play alone, 35%; with the 2-tick period, 41%.
 Plain Hard is no measure here: Colonel already beat it in all 150 seeds before the change.
+
+### 2026-12-12: Long-game plans, the commander's memory of the player, and the banked credits
+
+Reported: the owner beats Colonel and Marshal every time and the commander has no depth as a battle
+goes on. Three after-action reviews (1v1 against Ashen, 32 to 39 minutes) showed the computer leading
+until about minute 11 and then collapsing: its army peaked at 40,000 to 48,000 by minute 14, its first
+research came at minute 16 and minute 28, it fed units into the owner's defences a few at a time, and
+it ended one battle holding 126,150 unspent credits. The owner changes plan during a battle; the
+computer played one plan from start to finish.
+
+Long-game plans (`aiPlans.ts`, `setup.longPlans`, on for a new skirmish). From minute 10 (scaled by
+the pace) each computer seat commits to one of four plans and reviews it every four minutes:
+
+- Siege: artillery, missile carriers and Bastions, every wave aimed at the defences first.
+- Strangle: fast units, raids of at least four twice as often, every wave aimed at the economy.
+- Skies: the air plan doubled (Helipads, Gunships, Bombers, a Heavy Bomber), research first, bombs on the economy, waves at production.
+- Hammer: heavy armour, larger waves less often, every wave at the Command Yard.
+
+A plan under which the seat's standing (army and structures by price, against the strongest enemy)
+has fallen below 0.8 of where it stood at the last review is dropped for one not yet tried. The draw
+comes from the seed text, a salt, the seat and the count of switches: never the battle's own stream,
+so a replay is exact. Nothing is logged and the lobby shows nothing; the after-action review tells
+the plans in order once the battle is over. Side 0 never plans, autopilot included, so the ladder's
+`--plans on` pits a planning commander against one that does not. Off in missions, planet battles,
+LEGACY_SETUP and every Grand War preset; absent reads as off.
+
+The commander's memory of the player (`habits.ts`). A finished skirmish is saved with the player's
+habits in it (turtle, greed, anti-air, aggression, each 0 to 1), measured from the history and the
+final state. The saves list returns them (`api/game/index.ts` reads `state->'habits'`, checked by
+`normaliseHabits`), and the lobby folds the last six finished battles, newest weighted most, into
+`setup.foe`. The draw weights each plan by 1 plus twice the habit it answers (a turtle meets Siege,
+a fast economy Strangle, no anti-air Skies, an army that never comes home Hammer); no plan ever
+weighs nothing.
+
+The banked credits. A full-economy survey (12 seeds, Colonel, attacks held 30 minutes, credits at
+minute 30) found four causes, each fixed:
+
+- Dry Fuel Wells and a three-tower cap: the expansion stopped. Fuel hunting (`fuelHunting`, `aiEconomy.ts`) lifts the caps (seven Watchtowers, six Depots, reach 60) and halves the field's minimum while no well pumps.
+- A held extra stopped the one-line plan: under industry the plan passes held extras (`nextStructure`'s `skip`).
+- A structure with no legal spot was bought, cancelled and bought again for the rest of the battle: it is held out of the plan for three minutes (`AiMemory.noSpot`, `noSpotHeld` in every queue helper).
+- The Research Lab sat unstaffed from minute 18: one Training Centre trains six Technicians and three Helipads, a Munitions Works and the Lab ask for seven. A Centre more for every six wanted, up to three. And under industry, 6,000 credits in hand reach research whatever the army or the ore.
+
+Mean credits at minute 30 across the four groups of the survey: about 34,500 / 32,700 / 9,400 /
+20,900 before; 700 / 12,900 / 1,500 / 1,700 after. One map whose half is mined out by minute 16
+still banks 28,000: its Fuel Wells have no field left to stand on, so its machines are abandoned and
+only infantry and research remain to spend on.
+
+Two Grand War bugs surfaced on the way, both counting a site under construction as nothing: an
+expansion yard laid a Refinery site every decision while the first was building, and the queue
+helpers laid a Generator site every decision while one was building (`powerSitePending`).
+
+Measured: Marshal (planning) against Brutal (not), full economy at Quick, 150 seeds: 35%, the same
+as with the plans off. Quick battles between computers end at a median of 10 minutes, when the plans
+begin, so the ladder shows only that the plans cost nothing; their effect is in the long battle a
+player makes, which the ladder does not reach. Tests: `scripts/drive-plans.ts`, inside `npm run drive`,
+and the habits on the saves list in `npm run test:api`.

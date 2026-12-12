@@ -8,6 +8,7 @@ import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResu
 import { createInitialState, normaliseSetup } from '../../src/sim/state';
 import { packState } from '../../src/sim/pack';
 import { DEFAULT_SETUP, MAP_TYPES } from '../../src/sim/rules';
+import { normaliseHabits } from '../../src/sim/habits';
 import { campaignSaveStatus, campaignSaveTurn, isCampaignSave, migrateCampaignSave, newCampaignSave } from '../../src/campaign/save';
 import { isPlanetSave, migratePlanetSave, newPlanetSave, PLANET_SAVE_MAX_BYTES, planetSaveStatus, planetSaveTurn, readPreset } from '../../src/planet/save';
 import { LENGTH_PRESETS } from '../../src/planet/rules';
@@ -186,7 +187,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           `SELECT id, status, turn, state->>'name' AS name, state->>'kind' AS kind, state->>'mapType' AS map_type,
                   CASE WHEN jsonb_typeof(state->'players') = 'array' THEN jsonb_array_length(state->'players') END AS sides,
                   state->'setup'->>'mode' AS mode, state->'setup'->>'size' AS size,
-                  state->'planet'->'options'->>'preset' AS preset,
+                  state->'planet'->'options'->>'preset' AS preset, state->'habits' AS habits,
                   EXTRACT(EPOCH FROM updated_at) * 1000 AS saved_at
            FROM games WHERE owner_id = $1 AND game = $2 ORDER BY updated_at DESC LIMIT 50`,
           [user.userId, GAME_KIND],
@@ -206,6 +207,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ...(Number(r.sides) === 3 || Number(r.sides) === 4 ? { sides: Number(r.sides), mode: r.mode === 'teams' || r.mode === 'alone' ? r.mode : 'ffa' } : {}),
           // Round 5: a battle on a larger map says so.
           ...(r.size === 'large' || r.size === 'huge' || r.size === 'vast' ? { size: r.size } : {}),
+          // 2026-12-12: a finished battle's habits, for the commander's memory of this player (habits.ts).
+          ...habitsField(r.habits),
         }));
         return res.json({ saves });
       } catch (err) {
@@ -266,4 +269,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   return res.status(405).end();
+}
+
+/** A stored battle's habits, checked, as a field to spread into its list row; nothing when absent or malformed. */
+function habitsField(raw: unknown): { habits?: ReturnType<typeof normaliseHabits> } {
+  const habits = normaliseHabits(raw);
+  return habits ? { habits } : {};
 }

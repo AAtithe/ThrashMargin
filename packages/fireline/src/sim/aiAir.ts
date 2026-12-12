@@ -1,5 +1,6 @@
-import { extraLine, sharpOn, sharpPlan, veteranPlay } from './aiScale';
-import { refundGoods } from './industry';
+import { extraLine, sharpOn, sharpPlan, veteranPlay, noSpotHeld, powerSitePending } from './aiScale';
+import { planAir, planAirFirst } from './aiPlans';
+import { industryOn, refundGoods } from './industry';
 import { airRoleOf, airRoom, ammoMax, isAir, parkAircraft } from './air';
 import { isShip } from './naval';
 import { OUTMATCH_RESEARCH, outmatched } from './aiStrength';
@@ -126,6 +127,8 @@ interface AirTactics {
  * with 50,000 to 75,000 and are mostly mined out between the 20th and 30th minute.
  */
 const AIR_ORE_FLOOR = 20000;
+/** Credits in hand past which the commander, under industry, researches whatever its army or the ore (2026-12-12). */
+const BANKED_CREDITS = 6000;
 /** Tiles from its haulers or structures within which an enemy aircraft draws one of its Interceptors. */
 const DEFEND_RANGE = 8;
 
@@ -340,10 +343,12 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   const t1: AirTactics = sharpOn(s) ? t0 : { ...t0, ...AIR_BEFORE_ROUND9 };
   // Brutal (round 9, 3.4): with Air Command, its line first (Jet engines, Radar networks, Air superiority).
   // 2026-12-08: and the veteran commander, Colonel and Marshal (aiScale.ts veteranPlay).
-  const brutalAir = veteranPlay(s, owner, diff) && airCommandOn(s);
-  const t: AirTactics = brutalAir
+  // 2026-12-12: and under the Skies plan (aiPlans.ts), at any level.
+  const brutalAir = (veteranPlay(s, owner, diff) || planAirFirst(s, owner)) && airCommandOn(s);
+  // 2026-12-12: Skies doubles the air plan (aiPlans.ts planAir; the same object under any other plan).
+  const t: AirTactics = planAir(s, owner, brutalAir
     ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } }
-    : t1;
+    : t1);
   const p = s.players[owner];
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
@@ -415,6 +420,12 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // research starts without waiting for the army or the aircraft, while the map has ore to pay for
   // it. Short of the price, the commander notes what it is saving for (the hold in ai.ts reads it).
   const paced = pacedResearch(s);
+  // 2026-12-12: credits banked under the industry economy. A commander whose Fuel Wells ran dry loses its
+  // machines to upkeep and its army never reaches strength, so the gates below (army ready, ore on the
+  // map) held its research for the rest of the battle while 20,000 to 120,000 credits piled up: one
+  // owner's three wins ended against 126,150 unspent. Research costs credits alone, so banked credits
+  // go on it whatever the army or the ore. Never without industry, whose battles stay as measured.
+  const banked = industryOn(s) && p.credits >= BANKED_CREDITS;
   // round7:fortification begin. Point Defence while being shelled, once the doctrine is researched.
   if (!crisis && wantsPointDefence(s, owner, diff, ore)) queueStructure(s, owner, 'pointdefence');
   // round7:fortification end.
@@ -423,12 +434,12 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   if (eras) aiChoosePath(s, owner);
   if (paced) {
     delete mem.researchFor;
-    if (!crisis && ore >= PACED_ORE_FLOOR && count('researchlab') < 1 && !p.queues.building.some(q => q.kind === 'researchlab'))
+    if (!crisis && (ore >= PACED_ORE_FLOOR || banked) && count('researchlab') < 1 && !p.queues.building.some(q => q.kind === 'researchlab'))
       if (count('factory') > 0 && count('refinery') >= d.refineries && count('turret') >= 1) queueStructure(s, owner, 'researchlab');
     // 2026-11-25: no new research while outmatched in the field (aiStrength.ts): the credits go on the
     // army. The Fortification line is the exception: it answers shelling, which a side behind needs most.
     // 2026-12-07: nor while a late-game tier structure waits for its price (aiTiers.ts lateTechWaiting).
-    if (!p.research && count('researchlab') > 0 && !crisis && ore >= PACED_ORE_FLOOR && !lateTechWaiting(s, owner)) {
+    if (!p.research && count('researchlab') > 0 && !crisis && (ore >= PACED_ORE_FLOOR || banked) && !lateTechWaiting(s, owner)) {
       // 2026-11-29: not in the late game (aiTiers.ts lateGame): there, falling behind in research is the larger risk.
       // Brutal (round 9, 3.4): research is never paused while behind.
       // 2026-12-08: nor at Colonel and Marshal (aiScale.ts veteranPlay).
@@ -451,7 +462,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   }
   // Round 9: unpaced research saved for (below) is noted afresh each decision, and only past this gate.
   if (!paced && sharpOn(s)) delete mem.researchFor;
-  if (crisis || !armyReady || ore < AIR_ORE_FLOOR) {
+  if (crisis || ((!armyReady || ore < AIR_ORE_FLOOR) && !banked)) {
     strikes(s, owner, t, home, enemy, foes, mine.filter(isAir));
     return;
   }
@@ -888,8 +899,9 @@ export function queueStructure(s: GameState, owner: Owner, kind: BuildingKind): 
   if (p.queues.building.length) return;
   const pw = powerOf(s, owner);
   const want: BuildingKind = pw.made - pw.used + buildingSpec(s, owner, kind).power < 10 ? 'power' : kind;
+  if (want === 'power' && powerSitePending(s, owner)) return;
   if (!unlocked(s, owner, want) || !fund(s, owner, buildingSpec(s, owner, want).cost)) return;
-  if (canQueue(s, owner, 'building', want)) doQueue(s, owner, 'building', want);
+  if (canQueue(s, owner, 'building', want) && !noSpotHeld(s, owner, want)) doQueue(s, owner, 'building', want);
 }
 
 function strikes(

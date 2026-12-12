@@ -186,3 +186,17 @@ export const SURPLUS_FACTORIES = 2;
 export const SURPLUS_BARRACKS = 1;
 export const surplusOn = (s: GameState, credits: number): boolean => !s.mission && mapScale(s) > 1 && credits >= SURPLUS_CREDITS;
 
+
+/**
+ * 2026-12-12: a structure that last finished with no legal spot (ai.ts NO_SPOT_TICKS) is not queued
+ * again until its hold is over, by any part of the commander: the tier plan bought, cancelled and
+ * bought again a Prototype Works for ten minutes, and research never started behind it.
+ */
+export const noSpotHeld = (s: GameState, owner: number, kind: string): boolean => (s.ai[owner]?.noSpot?.[kind as never] ?? -1) > s.tick;
+
+/**
+ * Grand War construction (2026-12-12): a Generator site of this side not yet built. Its power counts for
+ * nothing until it stands, so the queue helpers (aiAir, aiSites, aiTiers) found power short again and laid
+ * a Generator site every decision: five at once in a computer war (drive-grand.ts, cw-1).
+ */
+export const powerSitePending = (s: GameState, owner: number): boolean => (s.grand?.builds ?? []).some(b => b.owner === owner && b.kind === 'power');
