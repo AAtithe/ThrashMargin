@@ -90,6 +90,8 @@ export interface Unit {
   modules?: ModuleId[];
   /** Planet battles: the field army slot this unit stands for. Absent everywhere else. */
   core?: number;
+  /** Island map: a Destroyer the Arsenal launched (sites.ts), counted against ARSENAL_SHIP_CAP. */
+  fromArsenal?: true;
   /** Interceptors only: present while it is up on a scramble from its pad, so it comes home after. */
   scramble?: true;
   /**
@@ -168,6 +170,10 @@ export interface Unit {
   threat?: [number, number, number];
   /** Armour Command (round 11, armour.ts), Pioneers only: anti-tank mines carried, 0 to MINE_LOAD. */
   mines?: number;
+  /** Naval Command (round 12, navalcommand.ts), Minesweepers only: sea mines carried, 0 to SEAMINE_LOAD; absent is a full load. */
+  seaMines?: number;
+  /** Naval Command (round 12, navalcommand.ts), ships only: the tick it was last hit, for damage control. */
+  struck?: number;
   /** High tiers, Rotary Cannons only: shots in the current run, to SPIN_MAX (hightiers.ts). */
   spin?: number;
 }
@@ -309,6 +315,8 @@ export interface Site {
   capture: { by: Owner; progress: number } | null;
   /** Grand War, a town only: its militia's strength. While above nought the town cannot be taken. */
   garrison?: number;
+  /** The Arsenal only (Island map): the tick its holder took it, for the eight-minute hold win. */
+  heldSince?: number;
 }
 
 export interface QueueItem {
@@ -761,6 +769,11 @@ export interface GameState {
   wrecks?: Wreck[];
   /** Armour Command (round 11, armour.ts): Smoke screens hanging: [centre x, centre y, radius, until, side]. */
   smokes?: [number, number, number, number, number][];
+  /**
+   * Naval Command (round 12, navalcommand.ts): sea mines in the water, and an enemy Minesweeper's
+   * progress clearing one (`clear` ticks by side `by`). Absent until one is laid.
+   */
+  seaMines?: SeaMine[];
   // round7:fortification begin.
   /**
    * Counter-battery: firing positions revealed to a side's team until a tick: [x, y, radius, until,
@@ -1125,6 +1138,8 @@ export type GameAction =
   | { type: 'unload'; id: number }
   // Armour Command (round 11, armour.ts): Pioneers lay an anti-tank mine on the tile each stands on.
   | { type: 'layMine'; ids: number[] }
+  // Naval Command (round 12, navalcommand.ts): Minesweepers lay a sea mine on the water tile each is on.
+  | { type: 'laySeaMine'; ids: number[] }
   | { type: 'undeploy'; id: number }
   // round5:C end.
   // round6:D begin. Formations and squads: forming these units up where they stand, as a squad in
@@ -1168,5 +1183,16 @@ export interface Wreck {
   until: number;
   /** Ticks a Pioneer has spent recovering it, and whose. */
   work?: number;
+  by?: Owner;
+}
+
+/** Naval Command (round 12, navalcommand.ts): a sea mine. */
+export interface SeaMine {
+  id: number;
+  owner: Owner;
+  x: number;
+  y: number;
+  /** Ticks an enemy Minesweeper has spent clearing it, and whose. */
+  clear?: number;
   by?: Owner;
 }

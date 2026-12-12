@@ -88,6 +88,10 @@ import { bracing, countStill, infantryCommandOn, infantryStep, infantryTakenMul,
 import { armourCommandOn, armourStep, armourTakenMul, backingOff, breakthroughSpeed, countVehicleStill, gunOnTarget, isVehicle, noteThreat, noteWreck, turnHull, veiled, type ArmourHooks } from './armour';
 import { bailOut } from './transport';
 import { HEAVY_WORKS_KINDS, MINE_DAMAGE, REVERSE_SPEED } from './rules';
+// Naval Command (round 12): sea mines, the Dry Dock, damage control, Wolf packs and Fleet gunnery.
+import { gunneryMul, navalCommandOn, navalCommandStep, noteStruck, wolfpackReload, type NavalHooks } from './navalcommand';
+import { DOCK_KINDS, SEAMINE_DAMAGE } from './rules';
+import { survivors } from './transport';
 import {
   antiAirTakenMulOf,
   buildRateOf,
@@ -355,6 +359,8 @@ export function step(s: GameState): void {
   infantryStep(s);
   // Armour Command (round 11): mines, wrecks, the Armour Works and smoke. A no-op without it.
   if (s.setup?.armourCommand) armourStep(s, armourHooks);
+  // Naval Command (round 12): sea mines, the Dry Docks and damage control. A no-op without it.
+  if (s.setup?.navalCommand) navalCommandStep(s, navalHooks);
   // round7:structures begin. Infantry going into Fortified Bunkers. A no-op without strategic structures.
   bunkersStep(s);
   // round7:structures end.
@@ -567,7 +573,13 @@ function production(s: GameState, ctx: Ctx): void {
         const assembly = buildRateOf(s, owner, cat);
         // The items on the lines this tick, taken before any comes out (the next starts next tick).
         // Armour Command (round 11): the Works-only kinds go to an Armour Works line, never another.
-        const pairs = cat === 'vehicle' && s.setup?.armourCommand && armourCommandOn(s) ? worksPairs(q, lines) : null;
+        // Naval Command (round 12): likewise the Dock-only kinds to a Dry Dock line.
+        const pairs =
+          cat === 'vehicle' && s.setup?.armourCommand && armourCommandOn(s)
+            ? worksPairs(q, lines)
+            : cat === 'naval' && s.setup?.navalCommand && navalCommandOn(s)
+              ? worksPairs(q, lines, DOCK_KINDS, 'drydock')
+              : null;
         const active = pairs ? pairs.map(pr => pr[0]) : q.slice(0, lines.length);
         active.forEach((item, i) => {
           const producer = pairs ? pairs[i][1] : lines[i];
@@ -620,13 +632,13 @@ const nameOf = (s: GameState, owner: Owner, kind: BuildingKind | UnitKind): stri
  * takes the first Works-only item (HEAVY_WORKS_KINDS) and failing that the first other one; every
  * other line the first item that is not Works-only. Each item on one line at most.
  */
-function worksPairs(q: QueueItem[], lines: Building[]): [QueueItem, Building][] {
+function worksPairs(q: QueueItem[], lines: Building[], only: readonly UnitKind[] = HEAVY_WORKS_KINDS, at: BuildingKind = 'armourworks'): [QueueItem, Building][] {
   const used = new Set<number>();
   const out: [QueueItem, Building][] = [];
-  const isWorks = (it: QueueItem) => (HEAVY_WORKS_KINDS as readonly string[]).includes(it.kind);
+  const isWorks = (it: QueueItem) => (only as readonly string[]).includes(it.kind);
   for (const b of lines) {
     let pick = -1;
-    if (b.kind === 'armourworks') {
+    if (b.kind === at) {
       pick = q.findIndex((it, i) => !used.has(i) && isWorks(it));
       if (pick < 0) pick = q.findIndex((_, i) => !used.has(i));
     } else pick = q.findIndex((it, i) => !used.has(i) && !isWorks(it));
@@ -636,6 +648,13 @@ function worksPairs(q: QueueItem[], lines: Building[]): [QueueItem, Building][] 
   }
   return out;
 }
+
+/** Naval Command (round 12): the hooks navalCommandStep calls. A sea mine going off is a hit like any other (hurt). */
+const navalHooks: NavalHooks = {
+  boom: (s, u, m) =>
+    hurt(s, { unit: u }, SEAMINE_DAMAGE, { id: 0, owner: m.owner, weapon: 'seamine', fromX: m.x, fromY: m.y, toX: u.x, toY: u.y, firedAt: s.tick, hitAt: s.tick, target: u.id, damage: SEAMINE_DAMAGE, splash: 0, shooter: 0 }, 0),
+  log: (s, text, tone) => log(s, text, tone),
+};
 
 /** Armour Command (round 11): the hooks armourStep calls. A mine going off is a hit like any other (hurt). */
 const armourHooks: ArmourHooks = {
@@ -1066,6 +1085,13 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
       noteThreat(s, t.unit, p);
     }
   }
+  // Naval Command (round 12): a ship remembers the hit (damage control), and Fleet gunnery's ships hit
+  // the shore harder (1 without it).
+  if (s.setup?.navalCommand) {
+    if (t.unit) noteStruck(s, t.unit);
+    const gun = gunneryMul(s, t.unit, p);
+    if (gun !== 1) raw *= gun;
+  }
   // Countermeasures (research): anti-air does less to the side's aircraft.
   if (armor === 'aircraft' && (p.weapon === 'flak' || p.weapon === 'aamissile')) raw *= antiAirTakenMulOf(s, t.unit!.owner);
   // round7:structures: a structure with an upgrade under way takes more (UPGRADE_DAMAGE_TAKEN).
@@ -1261,6 +1287,11 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // Autoloaders (development lines): ground vehicles.
           const reload = reloadMulOf(s, u);
           if (reload !== 1) u.cooldown = Math.max(1, Math.round(u.cooldown * reload));
+          // Naval Command (round 12): Wolf packs' Submarines.
+          if (s.setup?.navalCommand) {
+            const wolf = wolfpackReload(s, u);
+            if (wolf !== 1) u.cooldown = Math.max(1, Math.round(u.cooldown * wolf));
+          }
           // Army upkeep: unfed soldiers and unfuelled machines reload slower.
           if (shortOfUpkeep(s, u)) u.cooldown = Math.max(1, Math.round(u.cooldown * SHORT_RELOAD));
           // High tiers: a Rotary Cannon's run spins it up, each shot reloading sooner.
@@ -1861,6 +1892,8 @@ function removeDead(s: GameState): void {
         noteWreck(s, u);
         if (u.carried && isVehicle(u)) bailOut(s, u);
       }
+      // Naval Command (round 12): a sunk Landing Craft's riders swim for a beach close by.
+      if (s.setup?.navalCommand && u.carried && isShip(u) && navalCommandOn(s)) survivors(s, u);
       if (u.carried) lostAboard(s, u);
       const size = UNITS[u.kind].category === 'infantry' ? 0 : 1;
       // Army upkeep: a deserter walks away and an abandoned machine stands empty; neither explodes.

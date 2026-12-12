@@ -178,7 +178,7 @@ function setup(ok: Ok): void {
   ok(UPGRADES.heavyassembly.ticks === 900 && UPGRADES.combateng.ticks === 1100 && UPGRADES.hulldown.ticks === 1300, 'and take 900, 1100 and 1300 ticks');
   ok(UPGRADES.heavyassembly.requires.join() === 'researchlab,factory' && UPGRADES.combateng.requires.includes('techcentre'), 'Mk I needs a Research Lab, Mk II a Tech Centre too');
   ok(SKIRMISH_POWERS.smoke === 'armourworks' && POWERS.smoke.cooldown === 1800 && POWERS.smoke.radius === 3, 'the Armour Works grants the Smoke screen, radius 3, three minutes to charge');
-  ok(BUILD_MENU[BUILD_MENU.length - 1] === 'armourworks', 'the Armour Works closes the Structures list');
+  ok(BUILD_MENU[BUILD_MENU.length - 3] === 'armourworks', 'the Armour Works closes the Structures list, before the Dry Dock and the Coastal Gun (round 12)');
   ok(JSON.stringify(VEHICLE_MENU.slice(-4)) === JSON.stringify(['tankdestroyer', 'apc', 'mortar', 'pioneer']), 'the four close the Vehicles list');
   ok(UNITS.tankdestroyer.cost === 1300 && UNITS.tankdestroyer.hp === 420 && UNITS.tankdestroyer.weapon!.damage === 110 && UNITS.tankdestroyer.fixedGun && UNITS.tankdestroyer.ambush, 'the Tank Destroyer: 1300, 420 hp, a 110 shell, fixed gun and ambush');
   ok(UNITS.apc.carries === 4 && UNITS.apc.armor === 'light' && UNITS.mortar.weapon!.kind === 'artillery' && UNITS.mortar.weapon!.minRange === 1.5, 'the APC carries four; the Mortar Carrier fires artillery from 1.5 tiles');

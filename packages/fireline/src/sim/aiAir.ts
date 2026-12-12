@@ -49,6 +49,7 @@ import { roadSide } from './aiOpening';
 import { infantryAiOn, researchList, skyhunterWanted } from './aiInfantry';
 // Round 11: Armour Command's research, loadouts and anti-air (fireline-round11-vehicles.md section 3).
 import { armedAir, armourLoadouts, armourResearch, behindResearch, quietSky } from './aiArmour';
+import { navalResearch } from './aiNavalCommand';
 
 /**
  * The computer commander's air power, anti-air and research (fireline-round4-design.md, workstream
@@ -329,6 +330,16 @@ function danger(cover: { x: number; y: number; r: number; b?: Building }[], x: n
 
 import { characterSpec } from './characters';
 
+/**
+ * The Expanse map (fireline-maps-island-expanse.md): its aircraft fly EXPANSE_AIR_SPEED times as fast
+ * and every march is long, so the commander keeps a larger air arm: a Helipad, half as many Gunships
+ * again, a Bomber and an Interceptor more. The tactics themselves on any other map.
+ */
+export function expanseWing<T extends { helipads: number; gunships: number; bombers: number; interceptorsMax: number }>(s: GameState, t: T): T {
+  if (s.mapType !== 'expanse') return t;
+  return { ...t, helipads: t.helipads + 1, gunships: Math.ceil(t.gunships * 1.5), bombers: t.bombers + 1, interceptorsMax: t.interceptorsMax + 1 };
+}
+
 export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number }, enemy: Building[], foes: Unit[]): void {
   if (s.mission || !techAllowed(s, owner, 'helipad')) return;
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
@@ -340,9 +351,10 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   const t1: AirTactics = sharpOn(s) ? t0 : { ...t0, ...AIR_BEFORE_ROUND9 };
   // Brutal (round 9, 3.4): with Air Command, its line first (Jet engines, Radar networks, Air superiority).
   const brutalAir = diff === 'brutal' && airCommandOn(s);
-  const t: AirTactics = brutalAir
-    ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } }
-    : t1;
+  const t: AirTactics = expanseWing(
+    s,
+    brutalAir ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } } : t1,
+  );
   const p = s.players[owner];
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
@@ -433,7 +445,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
       const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
       // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
       const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;
-      const next = fort ?? (behind ? behindResearch(s, owner, diff) : eras ? eraNext(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))) : nextResearch(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)), true));
+      const next = fort ?? (behind ? behindResearch(s, owner, diff) : eras ? eraNext(s, owner, navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)))) : nextResearch(s, owner, navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))), true));
       const pos = next && UPGRADE_LINE[next];
       if (next && pos && pos.mark === 3) {
         const line = pos.line;
@@ -484,7 +496,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // The research next in the difficulty's order, unpaced (the paced block above has done its own).
   // Round 10: Infantry Command's research and Motorised infantry put in (aiInfantry.ts; the list unchanged without it).
   // Round 11: and Armour Command's marks (aiArmour.ts; the list unchanged without it).
-  const list = lines ? armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.lines)) : t.research.classic;
+  const list = lines ? navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.lines))) : t.research.classic;
   const next = !paced && !saving && !p.research && count('researchlab') > 0 ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
   const researchCost = next ? researchCostOf(s, next, owner) : 0;
   // Round 9: aircraft and research take turns (an aircraft first, then an upgrade for every aircraft standing), so neither
@@ -557,7 +569,7 @@ export function airStructures(s: GameState, owner: Owner): [BuildingKind, number
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
   const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)), roadSide(owner));
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
-  const t = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
+  const t = expanseWing(s, over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff]);
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
   if (count('refinery') === 0 || !mine.some(u => u.kind === 'hauler')) return [];
@@ -634,7 +646,7 @@ function aircraftAndResearchBefore9(s: GameState, owner: Owner, t: AirTactics, v
   // Skipped when paced: the paced block has already done the research.
   if (!v.paced && !saving && !p.research && count('researchlab') > 0) {
     const rd = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
-    const list = v.lines ? armourResearch(s, owner, rd, researchList(s, owner, rd, t.research.lines)) : t.research.classic;
+    const list = v.lines ? navalResearch(s, owner, rd, armourResearch(s, owner, rd, researchList(s, owner, rd, t.research.lines))) : t.research.classic;
     const next = v.eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, v.lines);
     const pos = next && v.lines ? UPGRADE_LINE[next] : undefined;
     if (next && pos && pos.mark === 3) {

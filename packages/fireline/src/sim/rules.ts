@@ -34,7 +34,7 @@ export type Armor = 'infantry' | 'light' | 'heavy' | 'building' | 'aircraft' | '
  * exhaustive tables (DAMAGE_VS, FLIGHT_TICKS, the build tip's weapon names) are complete; nothing
  * fires it until workstream D adds a unit that carries it.
  */
-export type WeaponKind = 'bullet' | 'shell' | 'rocket' | 'artillery' | 'flame' | 'missile' | 'flak' | 'aamissile' | 'bomb' | 'rail' | 'torpedo' | 'cruise' | /* Armour Command (round 11): the anti-tank mine */ 'mine';
+export type WeaponKind = 'bullet' | 'shell' | 'rocket' | 'artillery' | 'flame' | 'missile' | 'flak' | 'aamissile' | 'bomb' | 'rail' | 'torpedo' | 'cruise' | /* Armour Command (round 11): the anti-tank mine */ 'mine' | /* Naval Command (round 12): the sea mine */ 'seamine';
 
 /**
  * How hard each weapon hits each armour class. Riflemen shred infantry and scratch a tank. The
@@ -59,6 +59,8 @@ export const DAMAGE_VS: Record<WeaponKind, Record<Armor, number>> = {
   cruise: { infantry: 0.8, light: 1, heavy: 1, building: 1.15, aircraft: 0, ship: 1 },
   // Armour Command (round 11; armour.ts): an anti-tank mine, set off only by vehicles. Infantry walk over.
   mine: { infantry: 0, light: 1, heavy: 0.8, building: 0, aircraft: 0, ship: 0 },
+  // Naval Command (round 12; navalcommand.ts): a sea mine, set off only by ships.
+  seamine: { infantry: 0, light: 0, heavy: 0, building: 0, aircraft: 0, ship: 1 },
 };
 
 /** Ticks a projectile of each kind spends in the air before it lands. Bullets are instant. */
@@ -77,6 +79,8 @@ export const FLIGHT_TICKS: Record<WeaponKind, number> = {
   cruise: 25,
   // Armour Command (round 11): a mine goes off where it lies.
   mine: 0,
+  // Naval Command (round 12): a sea mine goes off where it lies.
+  seamine: 0,
 };
 
 export interface Weapon {
@@ -182,6 +186,10 @@ export type UnitKind =
   | 'apc'
   | 'mortar'
   | 'pioneer'
+  // Naval Command (round 12, setup.navalCommand; navalcommand.ts): its three ships.
+  | 'frigate'
+  | 'cruiser'
+  | 'minesweeper'
   | HeroKind;
 export type BuildingKind =
   | 'hq'
@@ -247,6 +255,9 @@ export type BuildingKind =
   | 'infantryschool'
   // Armour Command (round 11, setup.armourCommand; armour.ts): the Armour Works.
   | 'armourworks'
+  // Naval Command (round 12, setup.navalCommand; navalcommand.ts): the Dry Dock and the Coastal Gun.
+  | 'drydock'
+  | 'coastalgun'
   ;
 export type Category = 'building' | 'infantry' | 'vehicle' | 'air' | 'naval';
 
@@ -344,6 +355,8 @@ export interface UnitSpec {
   ambush?: true;
   /** Lays and clears anti-tank mines and recovers wrecks (the Pioneer). */
   minelayer?: true;
+  /** Naval Command (round 12; navalcommand.ts): lays and clears sea mines (the Minesweeper). Absent on every other kind. */
+  sweeper?: true;
 }
 
 export interface BuildingSpec {
@@ -1281,6 +1294,50 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     minelayer: true,
     blurb: 'Unarmed combat engineers. Lay anti-tank mines (three a load, restocked at an Armour Works or Repair Bay), clear enemy mines it finds, and recover wrecks for credits.',
   },
+  // ---- Naval Command (round 12, setup.navalCommand; fireline-round12-naval.md section 2.5) ------
+  frigate: {
+    name: 'Frigate',
+    category: 'naval',
+    cost: 1100,
+    buildTicks: 130,
+    hp: 560,
+    armor: 'ship',
+    speed: 0.12,
+    sight: 9,
+    weapon: { kind: 'aamissile', damage: 60, range: 8, cooldown: 30, canHitAir: true, canHitGround: false },
+    requires: ['shipyard'],
+    research: 'drydocks',
+    blurb: 'The fleet\'s air defence: missiles that reach aircraft eight tiles off. Nothing for ships or the shore.',
+  },
+  cruiser: {
+    name: 'Cruiser',
+    category: 'naval',
+    cost: 2400,
+    buildTicks: 240,
+    hp: 1100,
+    armor: 'ship',
+    speed: 0.085,
+    sight: 9,
+    weapon: { kind: 'cruise', damage: 95, range: 13, minRange: 4, cooldown: 90 },
+    requires: ['shipyard', 'drydock'],
+    research: 'navalstrike',
+    blurb: 'Cruise missiles from thirteen tiles out, past the Battleship\'s reach and every coastal defence. Slow to reload, and nothing close. Built at a Dry Dock.',
+  },
+  minesweeper: {
+    name: 'Minesweeper',
+    category: 'naval',
+    cost: 900,
+    buildTicks: 110,
+    hp: 420,
+    armor: 'ship',
+    speed: 0.11,
+    sight: 7,
+    weapon: { kind: 'bullet', damage: 12, range: 4.5, cooldown: 8 },
+    requires: ['shipyard'],
+    research: 'navalstrike',
+    sweeper: true,
+    blurb: 'Lays sea mines (four a load, restocked at a Naval Yard or Dry Dock), finds enemy mines three tiles off and clears them.',
+  },
 };
 
 export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
@@ -1823,6 +1880,34 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     research: 'heavyassembly',
     blurb: 'A second vehicle line, and the only one for the heaviest armour, which it builds faster. Mends vehicles beside it and restocks Pioneers. Grants the Smoke screen with Combat engineering.',
   },
+  // Naval Command (round 12, setup.navalCommand; fireline-round12-naval.md section 2.4).
+  drydock: {
+    name: 'Dry Dock',
+    w: 3,
+    h: 3,
+    cost: 2400,
+    buildTicks: 200,
+    hp: 1400,
+    power: -60,
+    sight: 6,
+    requires: ['shipyard'],
+    research: 'drydocks',
+    blurb: 'A second naval line, and the only one for capital ships, which it builds faster. Built on the shore. Mends ships beside it quickly and restocks Minesweepers. Grants Shore bombardment with Naval strike.',
+  },
+  coastalgun: {
+    name: 'Coastal Gun',
+    w: 2,
+    h: 2,
+    cost: 1300,
+    buildTicks: 140,
+    hp: 1100,
+    power: -30,
+    sight: 9,
+    weapon: { kind: 'shell', damage: 75, range: 9, cooldown: 40 },
+    requires: ['shipyard'],
+    research: 'drydocks',
+    blurb: 'A heavy gun on the shore that out-ranges Destroyers and Cruisers\' gun lines (not the Battleship). Fires half as fast when power is short.',
+  },
 };
 
 /** Structures in the order the build menu offers them. */
@@ -1885,6 +1970,9 @@ export const BUILD_MENU: BuildingKind[] = [
   'infantryschool',
   // Armour Command (round 11): likewise.
   'armourworks',
+  // Naval Command (round 12): likewise.
+  'drydock',
+  'coastalgun',
 ];
 export const INFANTRY_MENU: UnitKind[] = [
   'rifleman',
@@ -1952,7 +2040,9 @@ export const AIR_MENU: UnitKind[] = ['reconplane', 'gunship', 'interceptor', 'ca
   // Air Command (round 9): last, so turning it on moves no item already listed.
   'strikefighter', 'warhawk', 'jammer'];
 /** Ships in the order the Naval tab offers them. */
-export const NAVAL_MENU: UnitKind[] = ['gunboat', 'destroyer', 'landingcraft', 'submarine', 'battleship'];
+export const NAVAL_MENU: UnitKind[] = ['gunboat', 'destroyer', 'landingcraft', 'submarine', 'battleship',
+  // Naval Command (round 12): last, so turning it on moves no item already listed.
+  'frigate', 'minesweeper', 'cruiser'];
 
 /**
  * The original game: six structures (and the Command Yard) and six units. A skirmish set up with
@@ -2012,6 +2102,8 @@ export const ALSO_PRODUCES: Partial<Record<BuildingKind, Category>> = {
   infantryschool: 'infantry',
   // Armour Command (round 11): the Armour Works builds vehicles beside the War Factories, and alone builds the heaviest (HEAVY_WORKS_KINDS).
   armourworks: 'vehicle',
+  // Naval Command (round 12): the Dry Dock builds ships beside the Naval Yards, and alone builds capital ships (DOCK_KINDS).
+  drydock: 'naval',
 };
 
 export const MAX_QUEUE = 5;
@@ -2325,7 +2417,7 @@ export function heroLevelFor(xp: number): number {
   return l;
 }
 
-export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke';
+export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke' | /* Naval Command (round 12) */ 'bombard';
 
 export interface PowerSpec {
   name: string;
@@ -2384,6 +2476,13 @@ export const POWERS: Record<SupportPower, PowerSpec> = {
     cooldown: 1800,
     radius: 3,
   },
+  // Naval Command (round 12): granted by the Dry Dock with Naval strike (syncSkirmishPowers), which only a Naval Command battle offers.
+  bombard: {
+    name: 'Shore bombardment',
+    blurb: 'Your fleet fires eight heavy shells across the area over four seconds, on scouted ground within ten tiles of one of your warships.',
+    cooldown: 2400,
+    radius: 3,
+  },
 };
 
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
@@ -2422,9 +2521,11 @@ export const SKIRMISH_POWERS: Partial<Record<SupportPower, BuildingKind>> = {
   rangers: 'infantryschool',
   // Armour Command (round 11): the Armour Works, which only a battle with setup.armourCommand offers; it also needs Combat engineering (SKIRMISH_POWER_RESEARCH).
   smoke: 'armourworks',
+  // Naval Command (round 12): the Dry Dock, which only a battle with setup.navalCommand offers; it also needs Naval strike.
+  bombard: 'drydock',
 };
 /** Armour Command (round 11): a skirmish power that needs an upgrade as well as its structure (syncSkirmishPowers). */
-export const SKIRMISH_POWER_RESEARCH: Partial<Record<SupportPower, UpgradeId>> = { smoke: 'combateng' };
+export const SKIRMISH_POWER_RESEARCH: Partial<Record<SupportPower, UpgradeId>> = { smoke: 'combateng', /* Naval Command (round 12) */ bombard: 'navalstrike' };
 
 /**
  * The powers a mission with structurePowers grants from its structures: the original three only, so
@@ -2439,8 +2540,13 @@ export const MISSION_STRUCTURE_POWERS: Partial<Record<SupportPower, BuildingKind
 
 // ---- Skirmish setup ---------------------------------------------------------------------------
 
-export type MapType = 'classic' | 'river' | 'highlands' | 'lakes' | 'plains' | 'canyon' | 'coast';
-export const MAP_TYPES: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon', 'coast'];
+export type MapType = 'classic' | 'river' | 'highlands' | 'lakes' | 'plains' | 'canyon' | 'coast' | /* fireline-maps-island-expanse.md */ 'island' | 'expanse';
+export const MAP_TYPES: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon', 'coast', 'island', 'expanse'];
+/**
+ * The map types a 'random' setup draws from: the original seven, so a random battle resolves exactly
+ * as before. Island and Expanse, each with a rule of its own, are chosen by name.
+ */
+export const RANDOM_MAP_TYPES: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon', 'coast'];
 export const MAP_TYPE_NAMES: Record<MapType, string> = {
   classic: 'Classic',
   river: 'River',
@@ -2449,6 +2555,8 @@ export const MAP_TYPE_NAMES: Record<MapType, string> = {
   plains: 'Plains',
   canyon: 'Canyon',
   coast: 'Coast',
+  island: 'Island',
+  expanse: 'Expanse',
 };
 export const MAP_TYPE_BLURBS: Record<MapType, string> = {
   classic: 'Mixed ground: woods, ridges and ponds, with tracks between the bases.',
@@ -2458,6 +2566,8 @@ export const MAP_TYPE_BLURBS: Record<MapType, string> = {
   plains: 'Open country and plenty of ore. Few places to hide.',
   canyon: 'Cliffs split the middle into two or three long corridors.',
   coast: 'A sea between the bases: armies go round it by land, navies fight across it.',
+  island: 'A wide sea with an island in the middle, reached only by sea or air. Its Arsenal pays, builds Destroyers, and wins the battle for whoever holds it eight minutes.',
+  expanse: 'The bases in opposite corners, with walls that make every march long. Aircraft fly faster here.',
 };
 
 export type TechLevel = 'standard' | 'advanced';
@@ -2645,6 +2755,13 @@ export interface SkirmishSetup {
    */
   armourCommand?: boolean;
   /**
+   * Naval Command (round 12, fireline-round12-naval.md section 2; navalcommand.ts): the Naval Command
+   * research line, sea mines, damage control, survivors, the Dry Dock and the Coastal Gun, three new
+   * ships, Shore bombardment, and the Submarine and Battleship gated behind research. Advanced tech
+   * and development lines only. Absent reads as off.
+   */
+  navalCommand?: boolean;
+  /**
    * Grand War (2026-11-28, fireline-grand-war-design.md; grand.ts): cities that grow, independent
    * towns, dominion victory, and in later phases diplomacy and trade. Needs advanced tech, neutral
    * sites and advanced production (normaliseSetup drops it without). Absent: an ordinary skirmish,
@@ -2738,6 +2855,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   infantryCommand: true,
   // Armour Command (round 11): on for a new skirmish; absent on an older setup reads as off.
   armourCommand: true,
+  // Naval Command (round 12): on wherever Armour Command is; absent on an older setup reads as off.
+  navalCommand: true,
   // Round 9: the sharper commander, on for a new skirmish.
   sharpCommander: true,
 };
@@ -2785,6 +2904,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   airCommand: false,
   infantryCommand: false,
   armourCommand: false,
+  navalCommand: false,
   sharpCommander: false,
 };
 /**
@@ -2831,6 +2951,8 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   infantryCommand: true,
   // Armour Command (round 11, fireline-round11-vehicles.md): on in every Grand War preset.
   armourCommand: true,
+  // Naval Command (round 12): on wherever Armour Command is; absent on an older setup reads as off.
+  navalCommand: true,
   // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
   sharpCommander: false,
   grand,
@@ -2909,6 +3031,8 @@ export const MAP_TYPE_BLURBS_SIDES: Record<MapType, string> = {
   plains: 'Open country and plenty of ore. Few places to hide.',
   canyon: 'A ring of cliffs round the centre, cut by wide corridors from every base.',
   coast: 'An inland sea round a central island, crossed by causeways; every shore faces its neighbours.',
+  island: 'An inland sea round a central island with no causeway: its Arsenal is taken by sea or air.',
+  expanse: 'Open country with walls round every base; every march is long. Aircraft fly faster here.',
 };
 /** The number of sides the lobby offers. */
 export const SIDE_COUNTS: (2 | 3 | 4)[] = [2, 3, 4];
@@ -3199,6 +3323,58 @@ export const SMOKE_SEEN = 2;
 /** The APC: its passengers bail out of a wreck with this share of their health. */
 export const APC_BAIL_HP = 0.5;
 
+// ---- Naval Command (round 12, setup.navalCommand; navalcommand.ts, fireline-round12-naval.md section 2) ----
+
+/** Every kind only a battle with Naval Command offers (techAllowed). */
+export const NAVAL_COMMAND_KINDS: readonly (BuildingKind | UnitKind)[] = ['drydock', 'coastalgun', 'frigate', 'cruiser', 'minesweeper'];
+/** The deeper gates on the older ships, in a battle with Naval Command only (researchGateOf). The rest stay open. */
+export const NAVAL_COMMAND_GATES: Partial<Record<UnitKind, UpgradeId>> = {
+  submarine: 'calibration',
+  battleship: 'drydocks',
+};
+/** With Naval Command, the kinds built only at a Dry Dock (state.ts unlocked, tick.ts production). Never a flag on their specs. */
+export const DOCK_KINDS: readonly UnitKind[] = ['battleship', 'cruiser'];
+/** A Dry Dock builds its own kinds in this share of their time. */
+export const DOCK_BUILD = 0.85;
+/** A Dry Dock mends own ships within this many tiles of it, by DOCK_MEND_HP every DOCK_MEND_TICKS. */
+export const DOCK_MEND_RANGE = 3;
+export const DOCK_MEND_HP = 20;
+export const DOCK_MEND_TICKS = 10;
+/** Water tiles round a Coastal Gun's footprint it needs (the Naval Yard and Dry Dock need NAVAL_MIN_SHORE). */
+export const COASTAL_MIN_SHORE = 2;
+/** Sea mines: a Minesweeper's load, a side's most in the water, the damage, how close a ship sets one off. */
+export const SEAMINE_LOAD = 4;
+export const SEAMINE_CAP = 10;
+export const SEAMINE_DAMAGE = 300;
+export const SEAMINE_TRIGGER = 0.6;
+/** Sea mines: an enemy Minesweeper sees them within this many tiles (detectors within DETECTOR_RANGE). */
+export const SEAMINE_SEEN_SWEEPER = 3;
+/** Sea mines: a Minesweeper within SEAMINE_CLEAR_RANGE of a seen enemy mine clears it in SEAMINE_CLEAR_TICKS. */
+export const SEAMINE_CLEAR_RANGE = 1;
+export const SEAMINE_CLEAR_TICKS = 40;
+/** Sea mines: a Minesweeper within this many tiles of its side's Naval Yard or Dry Dock restocks to SEAMINE_LOAD. */
+export const SEAMINE_RESTOCK_RANGE = 2;
+/** Damage control: a ship unhit this many ticks mends DC_HP every DC_TICKS, up to DC_CAP of its health. */
+export const DC_QUIET_TICKS = 150;
+export const DC_HP = 3;
+export const DC_TICKS = 10;
+export const DC_CAP = 0.6;
+/** Survivors: a Landing Craft sunk within this many tiles of land sets its riders ashore with SURVIVOR_HP of their health. */
+export const SURVIVOR_RANGE = 3;
+export const SURVIVOR_HP = 0.5;
+/** Wolf packs: Submarines' reload, and how long a shot gives one away (of STEALTH_REVEAL_TICKS). */
+export const WOLFPACK_RELOAD = 0.75;
+export const WOLFPACK_REVEAL = 0.5;
+/** Fleet gunnery: ships' hits on structures and units ashore, and a tile more sight. */
+export const GUNNERY_SHORE = 1.2;
+export const GUNNERY_SIGHT = 1;
+/** Shore bombardment: shells, damage, splash, ticks over which they land, and the reach from a warship. */
+export const BOMBARD_SHELLS = 8;
+export const BOMBARD_DAMAGE = 90;
+export const BOMBARD_SPLASH = 1.2;
+export const BOMBARD_TICKS = 40;
+export const BOMBARD_REACH = 10;
+
 /** Aircraft places an Airfield serves (a Helipad serves HELIPAD_SLOTS). */
 export const AIRFIELD_SLOTS = 4;
 /** An Airfield's rearming time as a share of a Helipad's. */
@@ -3254,6 +3430,9 @@ export type UpgradeId =
   // Armour Command (round 11, setup.armourCommand; armour.ts). Battles with Armour Command only.
   | 'heavyassembly' | 'combateng' // Mk I, Mk II
   | 'breakthrough' | 'hulldown' // Mk III fork
+  // Naval Command (round 12, setup.navalCommand; navalcommand.ts). Battles with Naval Command only.
+  | 'drydocks' | 'navalstrike' // Mk I, Mk II
+  | 'wolfpacks' | 'gunnery' // Mk III fork
   // The era tree (2026-11-29, setup.eras; eras.ts). Battles with eras only.
   | EraTechId
   ;
@@ -3347,6 +3526,11 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
   combateng: { name: 'Combat engineering', blurb: 'Unlocks the Pioneer (mines and wreck recovery) and the Smoke screen; the Atomic Tank needs it.', cost: 3500, ticks: 1100, requires: ['researchlab', 'factory', 'techcentre'] },
   breakthrough: { name: 'Breakthrough', blurb: 'Your vehicles hit a fifth harder into side and rear arcs, and move 10% faster on an attack-move.', cost: 4500, ticks: 1300, requires: ['researchlab', 'factory', 'techcentre'] },
   hulldown: { name: 'Hull-down', blurb: 'A vehicle that has stood still for three seconds takes a quarter less into its front arc, and sees a tile further.', cost: 4500, ticks: 1300, requires: ['researchlab', 'factory', 'techcentre'] },
+  // Naval Command (round 12, fireline-round12-naval.md section 2.1).
+  drydocks: { name: 'Dry docks', blurb: 'Unlocks the Dry Dock, the Frigate and the Coastal Gun; with Naval Command the Battleship needs it too.', cost: 2500, ticks: 900, requires: ['researchlab', 'shipyard'] },
+  navalstrike: { name: 'Naval strike', blurb: 'Unlocks the Cruiser, the Minesweeper (sea mines) and Shore bombardment.', cost: 3500, ticks: 1100, requires: ['researchlab', 'shipyard', 'techcentre'] },
+  wolfpacks: { name: 'Wolf packs', blurb: 'Submarines reload a quarter faster, and a shot gives one away for half as long.', cost: 4500, ticks: 1300, requires: ['researchlab', 'shipyard', 'techcentre'] },
+  gunnery: { name: 'Fleet gunnery', blurb: 'Ships hit structures and units ashore a fifth harder, and see a tile further.', cost: 4500, ticks: 1300, requires: ['researchlab', 'shipyard', 'techcentre'] },
   // The era tree (2026-11-29, setup.eras; eras.ts). Era I: Research Lab; later eras a Tech Centre too.
   survey: { name: 'Geological survey', blurb: 'Every load of ore pays 10% more.', cost: 1200, ticks: 500, requires: ['researchlab'] },
   gridpower: { name: 'Power grid', blurb: 'Generators put out 15% more power.', cost: 1200, ticks: 500, requires: ['researchlab'] },
@@ -3563,7 +3747,7 @@ export const ERA_PATHS: Record<2 | 3 | 4, [PathId, PathId, PathId]> = {
 // (fireline-round7-fortification.md). A sixth development line, present only in a battle whose setup
 // has `fortification` on (development lines, advanced tech). LineId stays the five lines that War for
 // the Planet researches; BattleLineId adds the sixth for the battle-side readers (linesFor in fortify.ts).
-export type BattleLineId = LineId | 'fortification' | /* Air Command (round 9) */ 'aircommand' | /* Infantry Command (round 10) */ 'infantrycommand' | /* Armour Command (round 11) */ 'armourcommand';
+export type BattleLineId = LineId | 'fortification' | /* Air Command (round 9) */ 'aircommand' | /* Infantry Command (round 10) */ 'infantrycommand' | /* Armour Command (round 11) */ 'armourcommand' | /* Naval Command (round 12) */ 'navalcommand';
 export const FORTIFICATION_LINE: LineSpec = { name: 'Fortification', marks: ['concrete', 'shelters'], fork: ['counterbattery', 'pointdef'] };
 /** Every line a battle may hold, the five and Fortification. */
 /** Air Command (round 9): the line a battle with setup.airCommand adds after the others (linesFor). */
@@ -3572,7 +3756,9 @@ export const AIR_COMMAND_LINE: LineSpec = { name: 'Air Command', marks: ['jeteng
 export const INFANTRY_COMMAND_LINE: LineSpec = { name: 'Infantry Command', marks: ['fieldtraining', 'entrenching'], fork: ['assault', 'holdline'] };
 /** Armour Command (round 11): the line a battle with setup.armourCommand adds after Infantry Command (linesFor). */
 export const ARMOUR_COMMAND_LINE: LineSpec = { name: 'Armour Command', marks: ['heavyassembly', 'combateng'], fork: ['breakthrough', 'hulldown'] };
-export const BATTLE_LINES: Record<BattleLineId, LineSpec> = { ...LINES, fortification: FORTIFICATION_LINE, aircommand: AIR_COMMAND_LINE, infantrycommand: INFANTRY_COMMAND_LINE, armourcommand: ARMOUR_COMMAND_LINE };
+/** Naval Command (round 12): the line a battle with setup.navalCommand adds after Armour Command (linesFor). */
+export const NAVAL_COMMAND_LINE: LineSpec = { name: 'Naval Command', marks: ['drydocks', 'navalstrike'], fork: ['wolfpacks', 'gunnery'] };
+export const BATTLE_LINES: Record<BattleLineId, LineSpec> = { ...LINES, fortification: FORTIFICATION_LINE, aircommand: AIR_COMMAND_LINE, infantrycommand: INFANTRY_COMMAND_LINE, armourcommand: ARMOUR_COMMAND_LINE, navalcommand: NAVAL_COMMAND_LINE };
 /** The Fortification line's upgrades: line and mark, as UPGRADE_LINE gives them for the five. */
 export const FORT_UPGRADE_LINE: Partial<Record<UpgradeId, { line: BattleLineId; mark: 1 | 2 | 3 }>> = {
   concrete: { line: 'fortification', mark: 1 },
@@ -3594,6 +3780,11 @@ export const FORT_UPGRADE_LINE: Partial<Record<UpgradeId, { line: BattleLineId; 
   combateng: { line: 'armourcommand', mark: 2 },
   breakthrough: { line: 'armourcommand', mark: 3 },
   hulldown: { line: 'armourcommand', mark: 3 },
+  // Naval Command (round 12): its line's four.
+  drydocks: { line: 'navalcommand', mark: 1 },
+  navalstrike: { line: 'navalcommand', mark: 2 },
+  wolfpacks: { line: 'navalcommand', mark: 3 },
+  gunnery: { line: 'navalcommand', mark: 3 },
 };
 /** Line and mark of any line upgrade, the five lines' or Fortification's; undefined for Countermeasures. */
 export const upgradeLineOf = (id: UpgradeId): { line: BattleLineId; mark: 1 | 2 | 3 } | undefined => UPGRADE_LINE[id] ?? FORT_UPGRADE_LINE[id];
@@ -3824,9 +4015,10 @@ export const MAX_FIELD_YARDS = 3;
 // round5:D begin. Neutral sites and tier three.
 /** A neutral site's kind (Site in types.ts): Oil Derrick, Field Hospital, Comms Relay. D adds SITES, their numbers. */
 /** Grand War adds the independent town ('town', grand.ts), which is placed by its own rule and is never in SITE_KINDS. */
-export type SiteKind = 'derrick' | 'hospital' | 'relay' | 'town';
+/** The Island map adds the Arsenal ('arsenal', fireline-maps-island-expanse.md), likewise placed by its own rule. */
+export type SiteKind = 'derrick' | 'hospital' | 'relay' | 'town' | 'arsenal';
 /** The neutral sites placed by count per side (SITES_PER_SIDE). */
-export type PlacedSiteKind = Exclude<SiteKind, 'town'>;
+export type PlacedSiteKind = Exclude<SiteKind, 'town' | 'arsenal'>;
 export const SITE_KINDS: PlacedSiteKind[] = ['derrick', 'hospital', 'relay'];
 
 /** A neutral site's look and footprint. Every site is 2 by 2 and blocks the ground under it. */
@@ -3841,7 +4033,26 @@ export const SITES: Record<SiteKind, SiteSpec> = {
   hospital: { name: 'Field Hospital', w: 2, h: 2, blurb: "Heals its holder's infantry within three tiles." },
   relay: { name: 'Comms Relay', w: 2, h: 2, blurb: 'Shows its holder and allies everything within ten tiles.' },
   town: { name: 'Independent Town', w: 3, h: 3, blurb: 'A militia holds it until its strength is broken; then infantry take it. Pays, houses workers and claims ground for its holder, and counts as a city.' },
+  arsenal: {
+    name: 'Arsenal',
+    w: 4,
+    h: 4,
+    blurb: 'The island\'s great works. Infantry take it in 30 seconds. Pays its holder 600 a minute, launches a Destroyer every 90 seconds, and wins the battle for a side that holds it eight minutes without a break.',
+  },
 };
+// fireline-maps-island-expanse.md: the Arsenal, on the Island map only.
+/** Ticks of infantry beside the Arsenal, alone, to take it: 30 seconds. */
+export const ARSENAL_CAPTURE_TICKS = 300;
+/** What the Arsenal pays its holder every DERRICK_TICKS: 600 a minute. */
+export const ARSENAL_INCOME = 50;
+/** The Arsenal launches a Destroyer for its holder this often: 90 seconds. */
+export const ARSENAL_SHIP_TICKS = 900;
+/** Its holder's own Destroyers from the Arsenal at once; it launches no more while this many sail. */
+export const ARSENAL_SHIP_CAP = 4;
+/** Holding the Arsenal this long without a break wins the battle: 8 minutes. */
+export const ARSENAL_HOLD_TICKS = 4800;
+/** The Expanse map: every aircraft flies this much faster (research.ts airSpeedOf); exactly 1 elsewhere. */
+export const EXPANSE_AIR_SPEED = 1.6;
 /** Ticks of one team's infantry beside a site, alone, to take it: 10 seconds. */
 export const SITE_CAPTURE_TICKS = 100;
 /** How close infantry must stand to capture: tiles from the footprint's edge. */
@@ -4254,8 +4465,8 @@ export const CLAIM_RADIUS: Partial<Record<BuildingKind, number>> = { hq: 11, fie
 /** Workers each kind houses. */
 export const HOUSING: Partial<Record<BuildingKind, number>> = { hq: 12, fieldyard: 6, quarters: 8 };
 /** Workers each kind needs to work, and the order crews are assigned in (economy first). */
-export const CREW: Partial<Record<BuildingKind, number>> = { refinery: 3, fuelwell: 2, foundry: 3, barracks: 2, factory: 4, helipad: 2, shipyard: 3, farm: 2, munitions: 3, trainingcentre: 2, /* Infantry Command (round 10) */ infantryschool: 2, /* Armour Command (round 11) */ armourworks: 3 };
-export const CREW_ORDER: BuildingKind[] = ['refinery', 'farm', 'fuelwell', 'trainingcentre', 'foundry', 'factory', 'barracks', 'munitions', 'helipad', 'shipyard', /* Infantry Command (round 10) */ 'infantryschool', /* Armour Command (round 11) */ 'armourworks'];
+export const CREW: Partial<Record<BuildingKind, number>> = { refinery: 3, fuelwell: 2, foundry: 3, barracks: 2, factory: 4, helipad: 2, shipyard: 3, farm: 2, munitions: 3, trainingcentre: 2, /* Infantry Command (round 10) */ infantryschool: 2, /* Armour Command (round 11) */ armourworks: 3, /* Naval Command (round 12) */ drydock: 3 };
+export const CREW_ORDER: BuildingKind[] = ['refinery', 'farm', 'fuelwell', 'trainingcentre', 'foundry', 'factory', 'barracks', 'munitions', 'helipad', 'shipyard', /* Infantry Command (round 10) */ 'infantryschool', /* Armour Command (round 11) */ 'armourworks', /* Naval Command (round 12) */ 'drydock'];
 
 // round7:structures begin. Structure upgrades and strategic structures (fireline-round7-structures.md).
 // ---- Structure upgrades (setup.structureUpgrades) ------------------------------------------------

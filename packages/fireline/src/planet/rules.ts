@@ -123,7 +123,7 @@ export const STARTING_STOCK: Stock = { ore: 20, fuel: 12, alloys: 12, food: 20 }
  * map is not a planet terrain, so no planet battle is fought on one (see the 2026-11-11 merge entry
  * in fireline-design.md). Listed in MAP_TYPES' order, so the planet's draws are unchanged.
  */
-export type PlanetTerrain = Exclude<MapType, 'coast'>;
+export type PlanetTerrain = Exclude<MapType, 'coast' | 'island' | 'expanse'>;
 export const PLANET_TERRAINS: readonly PlanetTerrain[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon'];
 export const isPlanetTerrain = (v: unknown): v is PlanetTerrain => typeof v === 'string' && (PLANET_TERRAINS as readonly string[]).includes(v);
 export const TERRAIN_YIELD: Record<PlanetTerrain, { ore: number; fuel: number; food: number }> = {

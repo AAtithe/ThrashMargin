@@ -85,7 +85,7 @@ function setups(ok: Ok): void {
     ok(JSON.stringify(base.generalPicks) === '[null,null]', `${name} states every seat's doctrine General: none`);
   }
   // round7:structures: the two structure toggles read absent as off, whatever the base (the lobby states them on).
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, sharpCommander: false }), 'an empty setup is still exactly the default, bar the structure toggles (off when absent)');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, navalCommand: false, sharpCommander: false }), 'an empty setup is still exactly the default, bar the structure toggles (off when absent)');
   const n4 = normaliseSetup({ sides: 4 });
   ok(n4.factions!.length === 4 && n4.factions!.every(f => f === 'meridian'), 'four sides: four armies, all Meridian by default');
   ok(n4.generalPicks!.length === 4 && n4.generalPicks!.every(g => g === null), 'four sides: four doctrine picks, all none by default');
@@ -775,7 +775,7 @@ function airWarBothArmies(ok: Ok): void {
 import { coastArena, landNear, seaNear } from './drive-naval';
 import { boardProblem, canRide } from '../src/sim/transport';
 import { canFormation } from '../src/sim/commands';
-import { NAVAL_MENU, AIR_COMMAND_KINDS, INFANTRY_COMMAND_KINDS, ARMOUR_COMMAND_KINDS } from '../src/sim/rules';
+import { NAVAL_MENU, AIR_COMMAND_KINDS, INFANTRY_COMMAND_KINDS, ARMOUR_COMMAND_KINDS, NAVAL_COMMAND_KINDS } from '../src/sim/rules';
 import { isShip } from '../src/sim/naval';
 
 /** The naval war's ships, in the Naval tab's order. */
@@ -789,13 +789,13 @@ const NAVY: UnitKind[] = ['gunboat', 'destroyer', 'landingcraft', 'submarine', '
  */
 function navalWarBothArmies(ok: Ok): void {
   // The catalogue's exact numbers and lists, for both armies.
-  ok(NAVAL_MENU.join() === NAVY.join() && menuOf('meridian', 'naval') === MENUS.naval, "Meridian's Naval list is the catalogue's, in order");
+  ok(NAVAL_MENU.filter(k => !NAVAL_COMMAND_KINDS.includes(k)).join() === NAVY.join() && menuOf('meridian', 'naval') === MENUS.naval, "Meridian's Naval list is the catalogue's, in order");
   for (const f of FACTIONS) {
-    ok(menuOf(f, 'naval').join() === NAVY.join(), `${f}: the Naval list is the five ships, in order, and nothing else`);
+    ok(menuOf(f, 'naval').filter(k => !NAVAL_COMMAND_KINDS.includes(k)).join() === NAVY.join(), `${f}: the Naval list is the five ships, in order, and nothing else`);
     ok(NAVY.every(k => factionAllows(f, k) && unitSpecFor(f, k) === UNITS[k]), `${f}: every ship at the catalogue's exact numbers`);
     ok(factionAllows(f, 'shipyard') && buildingSpecFor(f, 'shipyard') === BUILDINGS.shipyard, `${f}: the Naval Yard at the catalogue's exact numbers`);
     // round7:fortification: the Point Defence emplacement closes the list, after the economy's five.
-    const list = menuOf(f, 'building').filter(k => k !== 'pointdefence' && !AIR_COMMAND_KINDS.includes(k) && !INFANTRY_COMMAND_KINDS.includes(k) && !ARMOUR_COMMAND_KINDS.includes(k)); // Air Command's three, the Infantry School and the Armour Works close it (drive-aircommand.ts, drive-infantry.ts, drive-armour.ts).
+    const list = menuOf(f, 'building').filter(k => k !== 'pointdefence' && !AIR_COMMAND_KINDS.includes(k) && !INFANTRY_COMMAND_KINDS.includes(k) && !ARMOUR_COMMAND_KINDS.includes(k) && !NAVAL_COMMAND_KINDS.includes(k)); // Air Command's three, the Infantry School and the Armour Works close it (drive-aircommand.ts, drive-infantry.ts, drive-armour.ts).
     // Industry's Fuel Well and Foundry (2026-11-21) come after the Academy, so nothing before them moved.
     ok(list.indexOf('fortress') + 1 === list.indexOf('shipyard') && list.indexOf('shipyard') + 1 === list.indexOf('academy') && menuOf(f, 'building').indexOf('pointdefence') === menuOf(f, 'building').indexOf('watchtower') + 1 && list.slice(-15, -2).join() === 'academy,fuelwell,foundry,depot,quarters,watchtower,bunker,supplycache,decoy,intelcentre,farm,munitions,trainingcentre',
       `${f}: the Structures list ends Fortress, Naval Yard, Academy, the economy's five, then round 7's strategic four (${list.slice(-10).join(', ')})`);
