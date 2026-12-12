@@ -4172,3 +4172,14 @@ sunk Landing Craft, and the Shore bombardment support power. With it on the Subm
 calibration and the Battleship for Dry docks. Rules in `src/sim/navalcommand.ts` and the hooks in
 `tick.ts`; tests in `scripts/drive-navalcommand.ts`; numbers and decisions in the build log of
 `fireline-round12-naval.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-12: Naval Command's commander (round 12, section 3)
+
+With Naval Command on, Submarines hunt only ships away from enemy detectors and otherwise hold the sea,
+the fleet waits on station between strikes instead of by its yard, the yard spot is looked for along the
+whole shore near home, and the Battleship comes before a replacement Submarine. Normal and harder
+research Weapon calibration and Dry docks first once a Naval Yard stands, build a Dry Dock, Coastal Guns
+against raiders, Frigates against aircraft, a Minesweeper that lays a field off its yard, a Cruiser on
+Hard, and call Shore bombardment. A ship ordered to water near the beach now goes there rather than to
+the shore (a rule, toggle only). All in `src/sim/aiNavalCommand.ts`; Hard beats Normal 83% and Normal
+beats Easy 100% on the Coast; the build log of `fireline-round12-naval.md` has the rest.

@@ -4,12 +4,14 @@ import { fund, queueStructure } from './aiAir';
 import { canQueue, doAttack, doMove, doQueue, placementProblem } from './commands';
 import { buildingCentre, dist, occupancy } from './grid';
 import { isShip } from './naval';
-import { BUILDINGS, DIFFICULTIES, NAVAL_MIN_SEA, UNITS, hitsGround, type Difficulty, type Owner, type UnitKind } from './rules';
+import { BUILDINGS, DIFFICULTIES, NAVAL_MIN_SEA, UNITS, hitsGround, type BuildingKind, type Difficulty, type Owner, type UnitKind } from './rules';
 import { isEnemy } from './sides';
 import { countBuildings, lineCount, maxHpOf, techAllowed, unlocked } from './state';
 import { canRide, doBoard, doUnload } from './transport';
 import type { Building, GameState, Unit } from './types';
 import { unitSpec, unitSpecOf } from './specs';
+// Naval Command (round 12): the commander's side of it (aiNavalCommand.ts); each the old answer without the toggle.
+import { creepSteps, isGunShip, landingGap, navalAiOn, navalBombard, navalExtras, navalOrder, navalStructure, navalSweeper, ownErrand, seaStation, subPrey, yardReach } from './aiNavalCommand';
 
 /**
  * The computer commander's navy (the naval war, 2026-11-11). Called once a decision from the
@@ -19,6 +21,7 @@ import { unitSpec, unitSpecOf } from './specs';
  *
  *  - A Naval Yard on the shore, once the economy stands. If the shore is beyond building range it
  *    builds Generators toward the sea first (`navalCreep`, read by findSpot in ai.ts), at most three.
+ *  - Naval Command (round 12, aiNavalCommand.ts): every change below is behind the toggle.
  *  - Ships to the difficulty's plan, while credits allow.
  *  - Defence: enemy ships near its shore draw every warship.
  *  - Strikes: a fleet sails at the opponent's Naval Yard, or else the structure nearest the sea; the
@@ -52,8 +55,6 @@ const NAVAL_TACTICS: Record<Difficulty, NavalTactics> = {
 /** How far from home the commander looks for a sea, and how near the opponent's base it must come. */
 const SEA_FROM_HOME = 20;
 const SEA_FROM_ENEMY = 20;
-/** Generators it may build toward the shore before giving up on a Naval Yard. */
-const MAX_CREEP = 3;
 /** A ship this hurt goes home to be mended. */
 const MEND_BELOW = 0.4;
 /** Ticks a landing may spend boarding, and sailing, before it gives up. */
@@ -114,19 +115,21 @@ function findSea(s: GameState, owner: Owner, home: { x: number; y: number }, ene
 }
 
 /**
- * Where the commander puts a Naval Yard: the legal spot nearest its home within 14 tiles of its
- * shore point, or null. For findSpot in ai.ts.
+ * Where the commander puts a Naval Yard (or, with Naval Command, a Dry Dock or Coastal Gun): the legal
+ * spot nearest its home within 14 tiles of its shore point (22 with Naval Command, aiNavalCommand.ts
+ * yardReach), or null. For findSpot in ai.ts.
  */
-export function navalSpot(s: GameState, owner: Owner, home: { x: number; y: number }): { x: number; y: number } | null {
+export function navalSpot(s: GameState, owner: Owner, home: { x: number; y: number }, kind: BuildingKind = 'shipyard'): { x: number; y: number } | null {
   const shore = s.ai[owner].navalShore;
   if (!shore) return null;
   const occ = occupancy(s);
-  const spec = BUILDINGS.shipyard;
+  const spec = BUILDINGS[kind];
+  const reach = yardReach(s);
   const cands: [number, number, number][] = [];
-  for (let y = Math.floor(shore[1]) - 14; y <= shore[1] + 14; y++)
-    for (let x = Math.floor(shore[0]) - 14; x <= shore[0] + 14; x++) cands.push([x, y, dist(x + spec.w / 2, y + spec.h / 2, home.x, home.y)]);
+  for (let y = Math.floor(shore[1]) - reach; y <= shore[1] + reach; y++)
+    for (let x = Math.floor(shore[0]) - reach; x <= shore[0] + reach; x++) cands.push([x, y, dist(x + spec.w / 2, y + spec.h / 2, home.x, home.y)]);
   cands.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
-  for (const [x, y] of cands) if (placementProblem(s, owner, 'shipyard', x, y, occ) === null) return { x, y };
+  for (const [x, y] of cands) if (placementProblem(s, owner, kind, x, y, occ) === null) return { x, y };
   return null;
 }
 
@@ -167,24 +170,26 @@ export function navalPlan(s: GameState, owner: Owner, home: { x: number; y: numb
     if (navalSpot(s, owner, home)) {
       mem.navalCreep = false;
       queueStructure(s, owner, 'shipyard');
-    } else if ((mem.navalCreepSteps ?? 0) < MAX_CREEP) {
+    } else if ((mem.navalCreepSteps ?? 0) < creepSteps(s)) {
       mem.navalCreep = true;
       mem.navalCreepSteps = (mem.navalCreepSteps ?? 0) + 1;
       queueStructure(s, owner, 'power');
     }
   }
   if (!yard) return;
+  const nc = navalAiOn(s);
 
   // 2. Ships, to the plan. Not while paced research holds unit purchases (`hold`, from ai.ts), nor
   // in an economic crisis.
   if (!hold && !crisis && ((p.queues.naval ?? []).length === 0 || ((p.queues.naval ?? []).length < lineCount(s, owner, 'naval') && extraLine(s, p.credits)))) {
-    const plan: [UnitKind, number][] = [
+    const plan: [UnitKind, number][] = navalOrder(s, owner, [
       ['gunboat', t.gunboats],
       ['destroyer', t.destroyers],
       ['landingcraft', t.landingcraft],
       ['submarine', t.submarines],
       ['battleship', t.battleships],
-    ];
+      ...navalExtras(s, owner, diff, foes),
+    ]);
     const want = plan.find(([k, n]) => queued(k) < n && unlocked(s, owner, k));
     if (want && fund(s, owner, unitSpec(s, owner, want[0]).cost) && upkeepAllows(s, owner, want[0]) && canQueue(s, owner, 'naval', want[0])) doQueue(s, owner, 'naval', want[0]);
   }
@@ -198,16 +203,27 @@ export function navalPlan(s: GameState, owner: Owner, home: { x: number; y: numb
   for (const u of warships) {
     if (u.hp < maxHpOf(u) * MEND_BELOW && dist(u.x, u.y, yc.x, yc.y) > 4 && u.order.type !== 'move') doMove(s, owner, [u.id], yc.x, yc.y, false);
   }
-  const fit = warships.filter(u => u.hp >= maxHpOf(u) * MEND_BELOW);
+  // Naval Command: the Minesweeper runs its own errand (navalSweeper).
+  const fit = warships.filter(u => u.hp >= maxHpOf(u) * MEND_BELOW && !ownErrand(s, u));
+  // Naval Command: where the fleet waits between strikes (null without it).
+  const station = nc ? seaStation(s, shore, coastalTarget(s, enemy)) : null;
   // Defence: enemy ships near our shore draw every fit warship.
   const raider = enemyShips.find(f => dist(f.x, f.y, shore.x, shore.y) < 16 || dist(f.x, f.y, yc.x, yc.y) < 16);
   if (raider) {
     const ids = fit.filter(u => u.order.type !== 'attack').map(u => u.id);
     if (ids.length) doMove(s, owner, ids, raider.x, raider.y, true);
   } else {
-    // Submarines hunt the nearest enemy ship.
+    // Submarines hunt the nearest enemy ship. With Naval Command only prey away from enemy detectors,
+    // and with none they hold the sea.
     for (const u of fit) {
-      if (u.kind !== 'submarine' || u.order.type !== 'idle' || !enemyShips.length) continue;
+      if (u.kind !== 'submarine' || u.order.type !== 'idle') continue;
+      if (nc) {
+        const prey = subPrey(s, owner, u, enemyShips);
+        if (prey) doAttack(s, owner, [u.id], prey.id);
+        else if (station && dist(u.x, u.y, station.x, station.y) > 4) doMove(s, owner, [u.id], station.x, station.y, true);
+        continue;
+      }
+      if (!enemyShips.length) continue;
       const prey = enemyShips.reduce((a, b) => (dist(u.x, u.y, a.x, a.y) <= dist(u.x, u.y, b.x, b.y) ? a : b));
       doAttack(s, owner, [u.id], prey.id);
     }
@@ -217,17 +233,31 @@ export function navalPlan(s: GameState, owner: Owner, home: { x: number; y: numb
       const target = coastalTarget(s, enemy);
       if (target) {
         const c = buildingCentre(target);
-        const guns = idle.filter(u => u.kind === 'battleship').map(u => u.id);
-        const rest = idle.filter(u => u.kind !== 'battleship').map(u => u.id);
+        const guns = idle.filter(u => isGunShip(s, u)).map(u => u.id);
+        const rest = idle.filter(u => !isGunShip(s, u)).map(u => u.id);
         if (rest.length) doMove(s, owner, rest, c.x, c.y, true);
         if (guns.length) doAttack(s, owner, guns, target.id);
         mem.nextNavalStrike = s.tick + t.strikeInterval;
       }
+    } else if (station) {
+      // Naval Command: between strikes the fleet holds the sea, not the yard.
+      const far = idle.filter(u => dist(u.x, u.y, station.x, station.y) > 5).map(u => u.id);
+      if (far.length) doMove(s, owner, far, station.x, station.y, true);
     }
   }
 
+  // Naval Command: its structures, the Minesweeper's errand and Shore bombardment (none without it).
+  if (nc) {
+    if (!crisis && !hold && p.queues.building.length === 0) {
+      const k = navalStructure(s, owner, diff, !!raider);
+      if (k) queueStructure(s, owner, k);
+    }
+    navalSweeper(s, owner, yard, shore, station);
+    navalBombard(s, owner, diff, enemy);
+  }
+
   // 4. Landings.
-  if (t.landing) landing(s, owner, t, home, enemy, ships, yard);
+  if (t.landing) landing(s, owner, t, home, enemy, ships, yard, diff);
 }
 
 /**
@@ -260,7 +290,7 @@ function coastalTarget(s: GameState, enemy: Building[], reach = 8): Building | n
  * a raid or a site party), sails at the opponent's refinery nearest the sea (or any coastal
  * structure), sets them down and sends them in. One at a time, every two strike intervals.
  */
-function landing(s: GameState, owner: Owner, t: NavalTactics, home: { x: number; y: number }, enemy: Building[], ships: Unit[], yard: Building): void {
+function landing(s: GameState, owner: Owner, t: NavalTactics, home: { x: number; y: number }, enemy: Building[], ships: Unit[], yard: Building, diff: Difficulty): void {
   const mem = s.ai[owner];
   const lift = mem.landing ?? null;
   if (lift) {
@@ -321,5 +351,5 @@ function landing(s: GameState, owner: Owner, t: NavalTactics, home: { x: number;
   const tc = buildingCentre(target);
   doBoard(s, owner, troops.map(u => u.id), c.id);
   mem.landing = { craft: c.id, ids: troops.map(u => u.id), x: tc.x, y: tc.y, target: target.id, phase: 'board', since: s.tick };
-  mem.nextLanding = s.tick + 2 * t.strikeInterval;
+  mem.nextLanding = s.tick + landingGap(s, diff, t.strikeInterval);
 }

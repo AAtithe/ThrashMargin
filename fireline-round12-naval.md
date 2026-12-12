@@ -266,3 +266,56 @@ on and off, both doctrines, Shore bombardment, saves and junk saves, off-is-abse
 replayed and its save played on, purity) is in `npm run drive` with the whole battle as a deep section.
 Older suites taught the key and the new list positions. The five off-hash battles match the table above
 exactly with the toggle off.
+
+### 2026-12-12: Naval Command's commander (section 3)
+
+Built in `src/sim/aiNavalCommand.ts`, read by `aiNaval.ts` (and the research lists in `aiAir.ts`, the
+spot search in `ai.ts`); every function returns the old answer without the toggle, and the five
+off-hash battles still match the table above exactly.
+
+For every difficulty with the toggle: Submarines hunt only a non-detector ship more than 7 tiles
+(DETECTOR_RANGE) from every enemy detector ship, and with none hold the sea station; the yard spot is
+looked for 22 tiles round the shore point (was 14) with up to six Generators of creep (was three); idle
+warships take station on the water halfway between their shore and the strike target between strikes;
+once a Tech Centre stands the Battleship comes before a replacement Submarine. Hard and Brutal land
+troops every strike interval rather than every other. Normal and harder research the line, build one
+Dry Dock, up to two Coastal Guns while enemy ships are near the shore, a Frigate per two armed enemy
+aircraft in sight (one at most on Normal, two on Hard), one Minesweeper (a field of up to six mines six
+tiles off the yard, enemy mines near the shore swept first, home to restock when empty), a Cruiser on
+Hard that shells with the Battleship, and call Shore bombardment on the enemy defence nearest the fleet.
+
+Decisions from measurement:
+
+- Research order. Placed as planned (Dry docks after Weapon calibration) the line never came at Long:
+  with the era tree the commander takes the first ready item on its list, and Weapon calibration did not
+  come before the battles ended at 14 to 21 minutes, so no side built a Submarine (now gated on it), a
+  Dry Dock or a Battleship (probe, Long, large, Hard, 4 battles). Once a Naval Yard stands, Weapon
+  calibration and Dry docks now lead the list; Naval strike stays after Autoloaders.
+- Ship orders on the coast. The Minesweeper's field was never laid: `doMove` snapped every ground
+  target to the nearest land tile, ships included, so a ship ordered to water within four tiles of the
+  beach sailed to the shore and stopped. With the toggle a ship's slot is now the nearest open water
+  (`commands.ts`, `nearestPassable(..., sea)`). It is a rule, so the player's ships get it too; without
+  the toggle the old behaviour stands. `drive-navalcommand.ts` tests both.
+- Not built: 3.2's "Battleship and Cruiser shell from the edge of range under cover". The capital ships
+  already attack together with the strike fleet; the probe showed nothing to fix there yet.
+
+Probe, Long, large, Hard, 4 battles, toggle on (audit figures with it off in brackets): Naval Yards 8 of
+8 sides at 7.4 minutes (8 at 7.5); Submarines 19 built, 0.42 kills each (89, 0.15); Battleships 5 built,
+0.40 kills each (7, 0.29); warships idle by the yard 3.9% (24.8%), engaged 37.8% (36.0%); 4 sides with a
+Dry Dock, 3 Coastal Guns. Standard, Hard, 6 battles, measured before the two fixes above: idle by the yard 8.1% (47.9%), Destroyer kills per
+built 6.25 (2.10). Battles at these settings end at 14 to 21 minutes, before Naval strike, so the
+Minesweeper, Cruiser and Shore bombardment are proved by the harness, not yet by the probe.
+
+Ladder (`ladder:fire -- --map coast --naval-command`, 150 seeds, the three matches section 4 names;
+section 2's commander against this one):
+
+| Match | Before | After |
+|---|---|---|
+| Hard v Normal | 81% (3 unfinished) | 83% (0) |
+| Normal v Easy | 100% | 100% |
+| Normal v Normal | 59% / 38% (4 unfinished) | 58% / 42% (0 unfinished) |
+
+Every target in section 4 that these settings can reach is met. Not met: a Battleship a side at
+Standard (with the toggle it needs Dry docks and a Dry Dock, which a 14-minute Standard battle does
+not reach), and every Naval Command kind built at Long (Naval strike's three did not come before the
+battles ended). `drive-navalcommand.ts` now has 194 assertions, the commander's choices among them.

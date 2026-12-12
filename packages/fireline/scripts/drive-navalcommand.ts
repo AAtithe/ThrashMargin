@@ -14,6 +14,7 @@ import { dist, occupancy } from '../src/sim/grid';
 import { powerProblem } from '../src/sim/mission';
 import { bombardShip, dockOnly, gunneryMul, gunnerySight, laySeaMineProblem, revealTicks, seaMineSeen, seaMinesLeft, wolfpackReload } from '../src/sim/navalcommand';
 import { stealthSeen } from '../src/sim/sites';
+import { FIELD_FROM_YARD, SUB_SAFE, creepSteps, landingGap, navalAiOn, navalBombard, navalExtras, navalOrder, navalResearch, navalStructure, navalSweeper, seaStation, subPrey, yardReach } from '../src/sim/aiNavalCommand';
 import {
   BATTLE_LINES,
   BOMBARD_REACH,
@@ -52,6 +53,7 @@ import {
   type Owner,
   type SkirmishSetup,
   type UnitKind,
+  type UpgradeId,
 } from '../src/sim/rules';
 import { addBuilding, addUnit, buildTicksFor, createInitialState, migrateState, normaliseSetup, researchGateOf, techAllowed, unlocked, visibility } from '../src/sim/state';
 import type { GameState, Projectile, Unit } from '../src/sim/types';
@@ -509,6 +511,119 @@ function purity(ok: Ok): void {
   ok(processAction(s, { type: 'laySeaMine', ids: [] }) === s, 'a sea mine with no Minesweeper returns the same state');
 }
 
+/** Section 3: the commander's choices, one at a time, on hand-made states. */
+const commander = quiet((ok: Ok) => {
+  const LIST: UpgradeId[] = ['refining', 'calibration', 'plating', 'autoloaders', 'engines'];
+  const off = arena(OFF).s;
+  const { s: on, mid } = arena();
+  ok(!navalAiOn(off) && navalAiOn(on), 'the commander plays it only with the toggle');
+  // Off: everything as it was.
+  ok(navalResearch(off, 0, 'hard', LIST) === LIST && navalExtras(off, 0, 'hard', []).length === 0 && navalStructure(off, 0, 'hard', true) === null, 'off: the research list, the ships and the structures as they were');
+  const plan: [UnitKind, number][] = [['gunboat', 2], ['submarine', 2], ['battleship', 1]];
+  ok(navalOrder(off, 0, plan) === plan, 'off: the plan in its old order');
+  ok(landingGap(off, 'hard', 1500) === 3000 && landingGap(on, 'normal', 1500) === 3000 && landingGap(on, 'hard', 1500) === 1500, 'landings every other strike interval, every one on Hard with the toggle');
+  ok(yardReach(off) === 14 && yardReach(on) === 22 && creepSteps(off) === 3 && creepSteps(on) === 6, 'the yard looked for over 22 tiles and six Generators of creep, with the toggle');
+  // Research: only once a Naval Yard stands, never on Easy.
+  ok(navalResearch(on, 0, 'normal', LIST) === LIST, 'no Naval Yard: the list as it was');
+  const yardAt = spotFor(on, 'shipyard')!;
+  const yard = addBuilding(on, 0, 'shipyard', yardAt.x, yardAt.y, -100);
+  ok(navalResearch(on, 0, 'easy', LIST) === LIST, 'Easy: the list as it was');
+  const n = navalResearch(on, 0, 'normal', LIST);
+  ok(n[0] === 'calibration' && n[1] === 'drydocks' && n.indexOf('navalstrike') === n.indexOf('autoloaders') + 1 && !n.includes('gunnery') && !n.includes('wolfpacks'), 'Normal: Weapon calibration and Dry docks lead, Naval strike after Autoloaders, no doctrine');
+  const h = navalResearch(on, 0, 'hard', LIST);
+  ok(h.indexOf('gunnery') === h.indexOf('navalstrike') + 1, 'Hard: Fleet gunnery after Naval strike');
+  ok(LIST.every(id => h.includes(id)) && h.length === LIST.length + 3 && new Set(h).size === h.length, 'and nothing dropped');
+  // Structures.
+  ok(navalStructure(on, 0, 'normal', true) === null, 'no structure before Dry docks');
+  on.players[0].upgrades = ['drydocks'];
+  ok(navalStructure(on, 0, 'easy', true) === null && navalStructure(on, 0, 'normal', false) === 'drydock', 'Normal: a Dry Dock once Dry docks lands; Easy none');
+  const dockAt = spotFor(on, 'drydock')!;
+  addBuilding(on, 0, 'drydock', dockAt.x, dockAt.y, -100);
+  ok(navalStructure(on, 0, 'normal', false) === null && navalStructure(on, 0, 'normal', true) === 'coastalgun', 'Coastal Guns only while enemy ships are near the shore');
+  const g1 = spotFor(on, 'coastalgun')!;
+  addBuilding(on, 0, 'coastalgun', g1.x, g1.y, -100);
+  const g2 = spotFor(on, 'coastalgun')!;
+  addBuilding(on, 0, 'coastalgun', g2.x, g2.y, -100);
+  ok(navalStructure(on, 0, 'hard', true) === null, 'two at most');
+  // Ships.
+  ok(navalExtras(on, 0, 'normal', []).map(([k, c]) => `${k}${c}`).join() === 'minesweeper1', 'Normal with no enemy aircraft: one Minesweeper');
+  const planes = [post(on, 1, 'gunship', 5, 5), post(on, 1, 'gunship', 6, 5), post(on, 1, 'gunship', 7, 5), post(on, 1, 'reconplane', 8, 5)];
+  ok(navalExtras(on, 0, 'normal', planes).map(([k, c]) => `${k}${c}`).join() === 'frigate1,minesweeper1', 'Normal against three armed aircraft: one Frigate (the unarmed one not counted)');
+  ok(navalExtras(on, 0, 'hard', planes).map(([k, c]) => `${k}${c}`).join() === 'frigate2,minesweeper1,cruiser1', 'Hard: two Frigates, and a Cruiser');
+  on.units = on.units.filter(u => !planes.includes(u));
+  ok(navalOrder(on, 0, plan) === plan, 'no Tech Centre: the plan in its old order');
+  addBuilding(on, 0, 'techcentre', 2, 1, -100);
+  ok(navalOrder(on, 0, plan).map(([k]) => k).join() === 'gunboat,battleship,submarine', 'with one: the Battleship before the Submarine');
+  // Submarines: prey away from detectors.
+  const sub = post(on, 0, 'submarine', mid.x, mid.y);
+  const far = seaNear(on, mid.x + 12, mid.y);
+  const guarded = post(on, 1, 'gunboat', far.x, far.y);
+  const escort = post(on, 1, 'destroyer', far.x + 1, far.y);
+  ok(subPrey(on, 0, sub, [guarded, escort]) === null, 'a Patrol Boat beside a Destroyer: no prey (and the Destroyer never is)');
+  const lone = seaNear(on, mid.x - 10, mid.y);
+  const alone = post(on, 1, 'gunboat', lone.x, lone.y);
+  ok(subPrey(on, 0, sub, [guarded, escort, alone])?.id === alone.id, 'a Patrol Boat alone: the prey');
+  ok(dist(escort.x, escort.y, alone.x, alone.y) > SUB_SAFE, `and it is more than ${SUB_SAFE} tiles from the Destroyer`);
+  on.units = on.units.filter(u => u !== guarded && u !== escort && u !== alone);
+  // The station.
+  const hq = on.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const st = seaStation(on, { x: yard.x + 1.5, y: yard.y + 1.5 }, hq);
+  ok(!!st && water(on, st.x, st.y), `a station on open water between the shores (${st?.x}, ${st?.y})`);
+  ok(seaStation(on, { x: 1, y: 1 }, null) === null, 'no target: no station');
+  // The Minesweeper lays its field.
+  on.players[0].upgrades = ['drydocks', 'navalstrike'];
+  const yc = { x: yard.x + 1.5, y: yard.y + 1.5 };
+  const sw = post(on, 0, 'minesweeper', seaNear(on, yc.x, yc.y).x, seaNear(on, yc.x, yc.y).y);
+  sw.stance = 'guard';
+  let t = on;
+  let laid = 0;
+  for (let i = 0; i < 4000 && laid < 3; i++) {
+    if (i % 20 === 0) navalSweeper(t, 0, t.buildings.find(b => b.id === yard.id)!, yc, st);
+    t = tick(t);
+    laid = (t.seaMines ?? []).filter(m => m.owner === 0).length;
+  }
+  ok(laid >= 3, `the Minesweeper lays a field off its yard (${laid} mines)`);
+  ok((t.seaMines ?? []).every(m => Math.abs(dist(m.x, m.y, yc.x, yc.y) - FIELD_FROM_YARD) <= 1.01), `each ${FIELD_FROM_YARD} tiles off the yard, give or take one`);
+  // Shore bombardment on a defence in reach.
+  const b = arena().s;
+  b.players[0].upgrades = ['drydocks', 'navalstrike'];
+  const bm = seaNear(b, b.mapW / 2, b.mapH / 2);
+  const land = landNear(b, bm.x, bm.y);
+  post(b, 0, 'destroyer', bm.x, bm.y);
+  const turret = addBuilding(b, 1, 'turret', Math.floor(land.x), Math.floor(land.y), -100);
+  b.powers = [{ bombard: 0 } as never, {} as never];
+  ok(!navalBombard(b, 0, 'easy', [turret]), 'Easy never calls it');
+  const n0 = b.projectiles.length;
+  ok(navalBombard(b, 0, 'normal', [turret]) && b.projectiles.length - n0 === BOMBARD_SHELLS, 'Normal: on the enemy defence within reach of its fleet');
+  ok(!navalBombard(b, 0, 'normal', [turret]), 'and not again while it is on cooldown');
+});
+
+/** A ship ordered to water beside the coast sails there: with the toggle its slot is the nearest open water, not the nearest land. */
+const shipOrders = quiet((ok: Ok) => {
+  const run = (setup: Partial<SkirmishSetup>) => {
+    const { s } = arena(setup);
+    // Open water with land two tiles off, and open water from there out to sea.
+    let goal: { x: number; y: number } | null = null;
+    for (let k = 0; k < s.tiles.length && !goal; k++) {
+      if (s.tiles[k] !== 'w') continue;
+      const x = (k % s.mapW) + 0.5;
+      const y = ((k / s.mapW) | 0) + 0.5;
+      const land = landNear(s, x, y);
+      const d = dist(land.x, land.y, x, y);
+      if (d >= 1.9 && d <= 2.1 && y > s.mapH / 2) goal = { x, y };
+    }
+    const start = seaNear(s, goal!.x - 8, goal!.y);
+    const u = post(s, 0, 'destroyer', start.x, start.y);
+    const t = tick(processAction(s, { type: 'move', ids: [u.id], x: goal!.x, y: goal!.y }), 600);
+    const v = unitIn(t, u.id)!;
+    return { goal: goal!, end: v };
+  };
+  const on = run(ON);
+  ok(dist(on.end.x, on.end.y, on.goal.x, on.goal.y) < 0.8, `with Naval Command a Destroyer sent to water two tiles off the beach gets there (${dist(on.end.x, on.end.y, on.goal.x, on.goal.y).toFixed(1)} tiles off)`);
+  const off = run(OFF);
+  ok(dist(off.end.x, off.end.y, off.goal.x, off.goal.y) >= 0.8, 'without it, as before, it stops short at the shore');
+});
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Naval Command: the setup', setup],
   ['Naval Command: research gates', gating],
@@ -518,8 +633,10 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Naval Command: survivors', survivorsSection],
   ['Naval Command: Wolf packs and Fleet gunnery', doctrines],
   ['Naval Command: Shore bombardment', bombard],
+  ['Naval Command: ship orders on the coast', shipOrders],
   ['Naval Command: saves', saves],
   ['Naval Command: off is the old battle', offIsAbsent],
+  ["Naval Command: the commander's choices", commander],
   ['Naval Command: whole computer battles', battles],
   ['Naval Command: purity', purity],
 ];

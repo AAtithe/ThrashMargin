@@ -1582,6 +1582,8 @@ function nextStructure(
 function findSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, enemyHome: Pt): Pt | null {
   // The naval war: a Naval Yard on the shore, and Generators toward it while it is out of reach.
   if (kind === 'shipyard') return navalSpot(s, owner, home);
+  // Naval Command (round 12): the Dry Dock and the Coastal Gun on the same shore.
+  if (kind === 'drydock' || kind === 'coastalgun') return navalSpot(s, owner, home, kind);
   if (kind === 'depot') {
     const fix = depotSpot(s, owner);
     if (fix) return fix;

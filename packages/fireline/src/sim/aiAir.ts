@@ -49,6 +49,7 @@ import { roadSide } from './aiOpening';
 import { infantryAiOn, researchList, skyhunterWanted } from './aiInfantry';
 // Round 11: Armour Command's research, loadouts and anti-air (fireline-round11-vehicles.md section 3).
 import { armedAir, armourLoadouts, armourResearch, behindResearch, quietSky } from './aiArmour';
+import { navalResearch } from './aiNavalCommand';
 
 /**
  * The computer commander's air power, anti-air and research (fireline-round4-design.md, workstream
@@ -433,7 +434,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
       const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
       // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
       const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;
-      const next = fort ?? (behind ? behindResearch(s, owner, diff) : eras ? eraNext(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))) : nextResearch(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)), true));
+      const next = fort ?? (behind ? behindResearch(s, owner, diff) : eras ? eraNext(s, owner, navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)))) : nextResearch(s, owner, navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))), true));
       const pos = next && UPGRADE_LINE[next];
       if (next && pos && pos.mark === 3) {
         const line = pos.line;
@@ -484,7 +485,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // The research next in the difficulty's order, unpaced (the paced block above has done its own).
   // Round 10: Infantry Command's research and Motorised infantry put in (aiInfantry.ts; the list unchanged without it).
   // Round 11: and Armour Command's marks (aiArmour.ts; the list unchanged without it).
-  const list = lines ? armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.lines)) : t.research.classic;
+  const list = lines ? navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.lines))) : t.research.classic;
   const next = !paced && !saving && !p.research && count('researchlab') > 0 ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
   const researchCost = next ? researchCostOf(s, next, owner) : 0;
   // Round 9: aircraft and research take turns (an aircraft first, then an upgrade for every aircraft standing), so neither
@@ -634,7 +635,7 @@ function aircraftAndResearchBefore9(s: GameState, owner: Owner, t: AirTactics, v
   // Skipped when paced: the paced block has already done the research.
   if (!v.paced && !saving && !p.research && count('researchlab') > 0) {
     const rd = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
-    const list = v.lines ? armourResearch(s, owner, rd, researchList(s, owner, rd, t.research.lines)) : t.research.classic;
+    const list = v.lines ? navalResearch(s, owner, rd, armourResearch(s, owner, rd, researchList(s, owner, rd, t.research.lines))) : t.research.classic;
     const next = v.eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, v.lines);
     const pos = next && v.lines ? UPGRADE_LINE[next] : undefined;
     if (next && pos && pos.mark === 3) {
