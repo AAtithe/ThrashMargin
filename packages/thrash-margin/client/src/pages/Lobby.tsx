@@ -67,9 +67,10 @@ export default function Lobby() {
   const [joining, setJoining] = useState(false);
   const fetchMatches = useCallback(async () => {
     const r = await onlineApi.list();
-    if (r.ok) { setMatches(r.data.matches); return; }
+    // A reply without a list (an old server, a stub) reads as none, never as a crash.
+    if (r.ok) { setMatches(Array.isArray(r.data.matches) ? r.data.matches : []); return; }
     setMatches([]);
-    if (r.code === 'online_not_open') setOnlineError('Online play is not open on this portal yet.');
+    setOnlineError(r.message);
   }, []);
   useEffect(() => { if (getStoredUser()) void fetchMatches(); }, [fetchMatches]);
 

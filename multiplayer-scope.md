@@ -367,3 +367,44 @@ accounts only.
 
 Next step: the screen. A lobby panel in Thrash Margin to create, join by code and start; the game
 screen driven by the match instead of a save, polling while it is the other player's turn.
+
+### 2026-12-12: Phase 0, step 3: the screens, The Tea Race and Steady Eddie, and open to everyone
+
+Three games can now be played online from their own screens, by any account that has the game.
+
+- **The admin gate is off.** `api/play/[kind].ts` checks sign-in and the account's access to the
+  game, then hands the request to the game's match handler. `npm run test:api` now checks that an
+  ordinary account can list, create and join.
+- **The shared browser client**, `shared/portal/client/matchClient.ts` (copied into every game as
+  `lib/matchClient.ts`): typed calls for every request, a signed-out answer read as such, and the
+  invite code shown as `ABCD-EFGH` and read back however it is typed.
+- **How a browser plays a match.** Each game has a `useGameMatch` hook that gives the game screen the
+  same interface a saved game does. A move is applied locally at once, with the same rules the
+  server runs, then sent to the server in order with the version it was made on. The server's reply
+  only confirms; if it refuses, the local board is dropped and the server's loaded. While another
+  player has the turn, or the match waits in its lobby, the hook asks every 3 seconds whether
+  anything changed (the "no change" answer carries no board), and stops asking while the tab is
+  hidden.
+- **Thrash Margin**: an Online choice beside Players in the lobby, join by code, a list of the
+  account's matches, the waiting room (`/match/:id`), and the game screen with a waiting screen over
+  the board between turns. No undo online, since an accepted move is the other player's game too.
+- **The Tea Race and Steady Eddie**: `src/sim/online.ts` in each holds the match rules, called by the
+  server (`api/game/match.ts`) and by the browser alike, so the two cannot disagree. Two to six
+  accounts, seated first as p1 to pN, then any computer rivals the host asked for; the server picks
+  the seed. Built on hot seat: only the seat with the turn may move, and the handover card is taken
+  inside the move, since each player has their own screen. Every action has a strict shape check.
+  The lobby gains Where (this device or online) and an Online matches panel; the board stays live
+  while others play, with the turn bar saying whose turn it is. Everything in these two games is
+  public, so nothing needs hiding from a seat.
+- **Tests.** Each game's harness plays four whole online games, every move sent as JSON, checked
+  against the reducer and against a state with its keys reordered (as Postgres returns them), with
+  refusals for every malformed shape and every out-of-turn seat. `npm run test:api` plays both games
+  through the endpoint, three accounts and a computer rival, 160 moves each, comparing the server's
+  board with the browser's rules after every move (1,071 checks). A two-account Playwright drive
+  (scratch, not in the repo) created, joined, started and played three rounds of each game,
+  including a reload mid-turn, as ordinary accounts, with no page errors.
+
+Not done yet: a "your turn" mark in the match list, a match name in the list, a nudge or time limit
+for a player who never moves, and leaving a match once it has started. Next games by the plan in §5:
+Banco di Niccolò needs its hidden information split out first (§4.3); Fireline and Niccolò Rising are
+real time and need the relay of phase 2.

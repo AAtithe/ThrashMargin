@@ -20,9 +20,10 @@ export default function OnlineMatches({ me }: { me: string }) {
 
   const fetchMatches = useCallback(async () => {
     const r = await api.list();
-    if (r.ok) { setMatches(r.data.matches); return; }
+    // A reply without a list (an old server, a stub) reads as none, never as a crash.
+    if (r.ok) { setMatches(Array.isArray(r.data.matches) ? r.data.matches : []); return; }
     setMatches([]);
-    setError(r.code === 'online_not_open' ? 'Online play is not open on this portal yet.' : r.message);
+    setError(r.message);
   }, []);
   useEffect(() => { void fetchMatches(); }, [fetchMatches]);
 

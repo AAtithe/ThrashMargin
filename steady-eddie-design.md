@@ -217,6 +217,16 @@ without one. Do not weaken either half for local development — set `tm_user` i
 
 See `CLAUDE.md` at the repo root, and §4a of `tea-race-design.md` for the full reasoning.
 
+## Build log: online play (2026-12-12)
+
+Steady Eddie can be played online between accounts (see `multiplayer-scope.md`, §9 step 3), forked
+from The Tea Race's online play like the rest of the engine; keep the two in step. The rules a match
+runs are `src/sim/online.ts`: hot seat with the server deciding whose turn it is, the handover card
+taken inside the move, and a strict shape check on every action. Server: `api/game/match.ts`.
+Browser: `hooks/useGameMatch.ts`, `pages/Match.tsx`, `components/OnlineMatches.tsx`, and `GameScreen`
+told which haulier is this browser's. No rule changed. `scripts/drive.ts` gains `testOnline`. The
+lobby's counters now name their buttons for screen readers ("Fewer computer rivals").
+
 ## Build log: time on the board (2026-11-08)
 
 Owner's brief: make the game feel less like clicking away, with small animations. Everything is in

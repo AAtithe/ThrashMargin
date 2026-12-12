@@ -15,7 +15,6 @@ import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
 import { queryParam } from '../../packages/thrash-margin/api/_lib/query';
 import { gameKeyForSlug, gamesFor } from '../../packages/thrash-margin/api/_lib/access';
-import { isAdmin } from '../../packages/thrash-margin/api/_lib/admin';
 
 // Every game's saves, as one Vercel function: /api/play/<game>?id=...
 //
@@ -76,16 +75,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (queryParam(req, 'op') !== undefined) {
     const match = kind && Object.prototype.hasOwnProperty.call(MATCH_HANDLERS, kind) ? MATCH_HANDLERS[kind] : undefined;
     if (!match) return res.status(404).json({ message: 'This game has no online play.' });
-    // Admin accounts only while online play is being built: nothing on screen offers it yet, and it
-    // opens to every account with the game once it does. Fails closed, as the access check does.
-    let admin: boolean;
-    try {
-      admin = await isAdmin(getDb(), user.userId);
-    } catch (err) {
-      console.error('online play admin check failed', err);
-      return res.status(503).json({ message: 'Service temporarily unavailable' });
-    }
-    if (!admin) return res.status(403).json({ message: 'Online play is not open yet.', code: 'online_not_open' });
     return match(req, res);
   }
   return run(req, res);

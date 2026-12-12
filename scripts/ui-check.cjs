@@ -156,6 +156,8 @@ function serveApi(page, { saves = [], state = null } = {}) {
       if (url.pathname.startsWith('/api/profile')) return route.fulfill({ status: 200, json: { username: 'local-dev', isAdmin: false } });
       return route.fulfill({ status: 200, json: {} });
     }
+    // Online play (?op=...): no matches, the state of an account that has never played online.
+    if (url.searchParams.get('op')) return route.fulfill({ status: 200, json: { matches: [] } });
     if (req.method() !== 'GET') return route.fulfill({ status: 200, json: { ok: true, success: true, version: 2 } });
     if (!url.searchParams.get('id')) return route.fulfill({ status: 200, json: { saves } });
     return route.fulfill({ status: 200, json: { state, version: 1 } });

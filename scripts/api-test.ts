@@ -1175,8 +1175,8 @@ async function suite(mode: 'fresh' | 'legacy') {
     const P = await reg('pia');
     const Q = await reg('quin');
     ok((await online('GET', undefined, { op: 'list' })).status === 401, 'online: not signed in, refused');
-    ok((await online('GET', Q, { op: 'list' })).body?.code === 'online_not_open', 'online: an ordinary account is told online play is not open yet');
-    await admin.query(`UPDATE users SET role = 'admin' WHERE username IN ('pia', 'quin')`);
+    const qList = await online('GET', Q, { op: 'list' });
+    ok(qList.status === 200 && Array.isArray(qList.body?.matches), 'online: open to every account with the game, not only admins');
     await admin.query(`UPDATE users SET game_access = '["tea_race"]'::jsonb WHERE username = 'quin'`);
     ok((await online('GET', Q, { op: 'list' })).body?.code === 'no_game_access', 'online: game access is checked before anything else');
     await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'quin'`);
@@ -1293,7 +1293,6 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok(handovers > 0 && st.phase !== 'handover', `${slug} online: the handover is taken inside the move (${handovers} times)`);
       ok(sameJson((await go('GET', P, { op: 'get', match: id })).body.match.state, st), `${slug} online: what pia reads is the board as played`);
     }
-    await admin.query(`UPDATE users SET role = 'user' WHERE username IN ('pia', 'quin')`);
   }
 
   // --- Account deletion -------------------------------------------------------------------------------
