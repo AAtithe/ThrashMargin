@@ -173,13 +173,8 @@ td.wrapc{white-space:normal;min-width:200px}
 @media (prefers-reduced-motion: reduce){.bar i{transition:none}}
 
 /* Portal shell around the engine: page, sign-in panel, save warnings. */
-.fl-page{min-height:100vh;display:flex;flex-direction:column;background:transparent;color:var(--ink);font-family:var(--body)}
-/* The loader sits over the particle field (index.html), so its ground is the body's, not its own. */
+.fl-page{min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font-family:var(--body)}
 .fl-loading{flex:1;display:flex;flex-direction:column}
-.fl-loading>[data-testid]{background:transparent!important}
-.fl-host:not([hidden]){animation:fl-host-in .28s ease-out}
-@keyframes fl-host-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion: reduce){.fl-host:not([hidden]){animation:none}}
 .fl-host{flex:1}
 .fl-gate{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 16px}
 .fl-gate-card{max-width:400px;width:100%;text-align:center}
@@ -365,6 +360,7 @@ nav.tabbar button{display:inline-flex;align-items:center;gap:8px}
 .tag.win{color:var(--good);border-color:var(--good)}
 .idea{border-top:1px solid var(--line);padding:10px 0;display:grid;gap:4px}
 .idea p{margin:0}
+textarea.idea-in{min-height:84px;font-size:16px}
 .bar-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,2fr) auto;gap:10px;align-items:center;padding:4px 0}
 .bar-row .bar>span{display:block;height:100%;background:var(--accent);border-radius:4px}
 .btn.live{border-color:var(--bad);color:var(--bad)}

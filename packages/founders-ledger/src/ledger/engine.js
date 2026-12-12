@@ -1093,7 +1093,7 @@ function ideaScore(id,field,n){
   const e=ideaById(id);if(!e||(field!=='effect'&&field!=='effort'))return null;
   const v=Math.round(Number(n));if(!(v>=1&&v<=5))return null;e[field]=v;return e;
 }
-function ideaAdd(text,now=Date.now()){return journalAdd(text,'idea',{},now);}
+function ideaAdd(text,o={},now=Date.now()){if(typeof o==='number'){now=o;o={};}return journalAdd(text,'idea',{voice:!!(o&&o.voice)},now);}
 /* Refused while another initiative is live, unless swap: then the live one is parked first. */
 function ideaGoLive(id,o={},now=Date.now()){
   const e=ideaById(id);if(!e||e.status==='live'||e.status==='done')return null;
@@ -1895,7 +1895,7 @@ function vIdeaReviewRows(inMonth){
     <div class="row"><button class="btn small ghost" data-act="ideaKeep" data-id="${e.id}">Keep parked</button>${ideaLiveBtn(e)}<button class="btn small ghost" data-act="ideaDrop" data-id="${e.id}">Drop</button></div></div>`).join('')}
    ${inMonth&&due.length>6?`<div class="row"><button class="btn small ghost" data-tab="ideas">All ${due.length} in Ideas</button></div>`:''}</div>`;
 }
-let IDV={showAll:false};
+let IDV={showAll:false,draft:'',stepDraft:'',voice:false};
 function vIdeas(){
   const IS=ideasSummary();const live=ideaLive();const open=ideasToDecide().slice().reverse();const parked=ideasParked();const done=ideasDone().slice().reverse();
   const dueIds=new Set(ideasReviewDue().map(e=>e.id));
@@ -1910,8 +1910,9 @@ function vIdeas(){
     <div class="mo"><span class="lab">Parked</span><span class="fig">${IS.parked}</span><span class="sub">${IS.reviewDue?`${IS.reviewDue} due a review`:'all reviewed'}</span></div>
     <div class="mo"><span class="lab">Finished</span><span class="fig">${IS.done}</span><span class="sub">the score that counts</span></div>
    </div>
-   <div class="field"><span class="lbl small">A new idea</span><input type="text" id="idea-new" maxlength="400" placeholder="Write it down before it goes" aria-label="A new idea"></div>
-   <div class="row"><button class="btn small" data-act="ideaAdd">Add to the ledger</button></div></div>
+   <div class="field"><span class="lbl small">A new idea</span><textarea id="idea-new" class="idea-in" maxlength="400" placeholder="Say it or write it before it goes" aria-label="A new idea">${esc(IDV.draft||'')}</textarea></div>
+   <div class="row"><button class="btn ghost small" data-act="ideaSpeak" data-k="idea-new" id="idea-speak" aria-pressed="false">Speak</button><button class="btn small" data-act="ideaAdd">Add to the ledger</button></div>
+   <p class="small muted">Speak writes it down as you talk. If your phone will not allow it, tap the microphone on the keyboard instead.</p></div>
 
   <div class="card"><div class="eyebrow">The live initiative</div>
    ${live?`<h3>${esc(live.text)}</h3>
@@ -1920,8 +1921,8 @@ function vIdeas(){
     <div class="lbl small">Next steps on your list</div>
     ${openSteps.length?openSteps.map(t=>`<div class="small">${esc(t.text)}</div>`).join(''):'<p class="small delta-down">No next step on your list. A live initiative with no next step is a wish.</p>'}
     ${steps.length-openSteps.length?`<p class="small muted">${plural(steps.length-openSteps.length,'step')} done.</p>`:''}
-    <div class="field"><input type="text" id="idea-step" maxlength="140" placeholder="The next step, small enough to do this week" aria-label="Next step"></div>
-    <div class="row"><button class="btn small" data-act="ideaStep" data-id="${live.id}">Put it on my list</button></div>
+    <div class="field"><input type="text" id="idea-step" maxlength="140" placeholder="The next step, small enough to do this week" aria-label="Next step" value="${esc(IDV.stepDraft||'')}"></div>
+    <div class="row"><button class="btn ghost small" data-act="ideaSpeak" data-k="idea-step" id="idea-step-speak" aria-pressed="false">Speak</button><button class="btn small" data-act="ideaStep" data-id="${live.id}">Put it on my list</button></div>
     <div class="row"><button class="btn small" data-act="ideaFinish" data-id="${live.id}">Finished</button><button class="btn small ghost" data-act="ideaPark" data-id="${live.id}">Park it</button><button class="btn small ghost" data-act="ideaDrop" data-id="${live.id}">Drop it</button></div>
     <p class="small muted">Finishing scores ${IDEA_DONE_PTS} points once it has been live a week. Parking it scores nothing: the points are for finishing, not for having ideas.</p>`
    :`<h3>Nothing live</h3><p class="small muted">${parked.length||open.length?'Pick the idea with the biggest effect on clients and make it live. One at a time.':'Add your first idea above.'}</p>`}
@@ -2170,6 +2171,7 @@ function announceHonours(){
   else setStatus(`Honour earned: ${fresh.map(h=>h.name).join(', ')}.`);
 }
 function render(){
+  {const a=byId('idea-new');if(a)IDV.draft=a.value;const b=byId('idea-step');if(b)IDV.stepDraft=b.value;}
   renderBoard();renderTabs();
   const rt=byId('resetTop');if(rt)rt.hidden=S.view==='reset';
   const v={today:vToday,stats:()=>vStats()+`<section>${vMomentum()}${vGameLevel()}</section>`,deli:vDeli,month:vMonth,journal:()=>vJournal()+`<section>${vNoticeCard()}</section>`,systems:vSystems,ideas:vIdeas,line:vLine,coach:vCoach,reset:vReset,off:()=>(awayNow()?'':`<section>${vAwayCard()}</section>`)+vOff(),review:vReview,actions:()=>`<section>${vBig3()}${vHabitCard()}</section>`+vActions(),calls:()=>`<section>${vSysCard()}</section>`+vCalls(),future:()=>`<section>${vLetterNudge()}${vWildMonth()}</section>`+vFuture()}[S.view]||vToday;
@@ -2280,7 +2282,7 @@ function toggleSpeech(id,btn){
   let rec;try{rec=new R();}catch{if(ta)ta.focus();setStatus('Tap the microphone on your keyboard and talk.');return;}
   const base=ta.value?ta.value.replace(/\s*$/,' '):'';
   rec.lang='en-GB';rec.continuous=true;rec.interimResults=true;
-  rec.onresult=ev=>{let txt='';for(let i=0;i<ev.results.length;i++)txt+=ev.results[i][0].transcript;ta.value=base+txt.trim();if(id==='jr-text'){JR.draft=ta.value;JR.voice=true;}if(id==='rs-talk'&&RD)RD.talkText=ta.value;};
+  rec.onresult=ev=>{let txt='';for(let i=0;i<ev.results.length;i++)txt+=ev.results[i][0].transcript;ta.value=base+txt.trim();if(id==='jr-text'){JR.draft=ta.value;JR.voice=true;}if(id==='idea-new'){IDV.draft=ta.value;IDV.voice=true;}if(id==='idea-step')IDV.stepDraft=ta.value;if(id==='rs-talk'&&RD)RD.talkText=ta.value;};
   const done=()=>{SPEECH=null;const b=byId(btn.id)||btn;b.textContent='Speak';b.setAttribute('aria-pressed','false');b.classList.remove('live');};
   rec.onend=done;
   rec.onerror=ev=>{done();if(ev&&(ev.error==='not-allowed'||ev.error==='service-not-allowed'))setStatus('The microphone is not allowed here. Tap the microphone on your keyboard instead.');};
@@ -2476,9 +2478,10 @@ on('click',async e=>{
       setStatus(e.kind==='idea'?'Idea saved. Decide it within two weeks: act, park or drop.':e.kind==='worry'?'Out of your head and on paper. Now it is a fact you can sort.':e.kind==='win'?'Win logged. That is evidence.':'Saved.');break;}
     case 'jrSpeak':toggleSpeech('jr-text',b);break;
     case 'jrDecide':{const r=decideIdea(d.id,d.how);if(!r)break;save();render();setStatus(d.how==='acted'?'On your list as a Start.':d.how==='parked'?'Parked. It is still here when you want it.':'Dropped. One less thing to carry.');break;}
-    case 'ideaAdd':{const i=byId('idea-new');const e=ideaAdd(i?i.value:'');if(!e){setStatus('Write the idea first.');break;}save();render();setStatus('In the ledger. Score it, then decide: live, park or drop.');break;}
+    case 'ideaSpeak':toggleSpeech(d.k,b);break;
+    case 'ideaAdd':{stopSpeech();const i=byId('idea-new');const e=ideaAdd(i?i.value:'',{voice:IDV.voice});if(!e){setStatus('Say or write the idea first.');break;}IDV.draft='';IDV.voice=false;if(i)i.value='';save();render();setStatus('In the ledger. Score it, then decide: live, park or drop.');break;}
     case 'ideaLive':{const swap=d.swap==='1';const cur=ideaLive();const e=ideaGoLive(d.id,{swap});if(!e){setStatus(cur&&!swap?'One initiative live at a time. Finish or park the live one first.':'That idea cannot go live.');break;}save();render();toTop();setStatus(cur&&swap?'Swapped. The old initiative is parked with its open steps off your list. Now give this one a next step.':'Live. Now give it a next step for this week.');break;}
-    case 'ideaStep':{const i=byId('idea-step');const t=ideaStep(d.id,i?i.value:'');if(!t){setStatus('Write the next step first.');break;}save();render();setStatus('On your list for this week.');break;}
+    case 'ideaStep':{stopSpeech();const i=byId('idea-step');const t=ideaStep(d.id,i?i.value:'');if(!t){setStatus('Say or write the next step first.');break;}IDV.stepDraft='';if(i)i.value='';save();render();setStatus('On your list for this week.');break;}
     case 'ideaFinish':{const e=ideaById(d.id);if(!e)break;const live=e.liveAt;if(!ideaFinish(d.id))break;save();render();toTop();setStatus(Date.now()-live>=IDEA_MIN_LIVE?`Finished. +${IDEA_DONE_PTS} points. Now pick the next one from the parked list.`:'Finished. Points come once an initiative has been live a week; this one went quicker. Pick the next one.');break;}
     case 'ideaPark':{if(!ideaRetire(d.id,'parked'))break;save();render();setStatus('Parked, with its open steps off your list. Nothing is lost.');break;}
     case 'ideaDrop':{const e=ideaById(d.id);if(!e)break;const r=e.status==='live'?ideaRetire(d.id,'dropped'):decideIdea(d.id,'dropped');if(!r)break;save();render();setStatus('Dropped. One less thing to carry.');break;}

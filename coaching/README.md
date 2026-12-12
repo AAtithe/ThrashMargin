@@ -27,8 +27,9 @@ A CEO coaching game for Tom Stanley.
   removed on sign-out with every `tm_cache:` key), so a repeat open shows it at once while the server is
   asked. Changes made before the server answers are held, then sent; a newer ledger from another device
   replaces the device copy; no connection shows the device copy and says so. On a repeat open the coach
-  check no longer holds it up. A CSS particle field in `index.html`, outside `#root`, runs from first paint until the
-  ledger shows (`src/lib/particles.ts`), still under reduced motion. Tested in `scripts/choices.cjs`.
+  check no longer holds it up. The copy survives an idle
+  sign-out (only choosing Sign out deletes it), and the service worker serves the page from the
+  phone, so the app opens without waiting on the network at all. Tested in `scripts/choices.cjs`.
 - The coach (Claude) on the portal: `packages/founders-ledger/api/game/coach.ts`, reached as
   `/api/play/founders-ledger?coach=<task>` behind sign-in and game access. Switched on by setting
   `ANTHROPIC_API_KEY` in the Vercel project's environment variables; without it the game runs on its

@@ -608,6 +608,9 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
     const c = l.ideaAdd('A new office', at(40));
     const d = l.ideaAdd('Fixed-fee bookkeeping bundle', at(2));
     ok(l.ideaAdd('  ') === null && l.ideasSummary().toDecide === 4, 'ideas ledger: added as ideas to decide, empty refused');
+    const spoken = l.ideaAdd('Said out loud', { voice: true }, at(1));
+    ok(spoken.voice === true && d.voice === false, 'ideas ledger: a spoken idea is marked as a voice note');
+    l.state.journal = l.state.journal.filter((e: { id: string }) => e.id !== spoken.id);
     ok(l.ideaScore(a.id, 'effect', 5) && l.ideaScore(a.id, 'effort', 4) && l.ideaScore(b.id, 'effect', 2) && l.ideaScore(c.id, 'effect', 5) && l.ideaScore(c.id, 'effort', 2), 'ideas ledger: scored');
     ok(l.ideaScore(a.id, 'effect', 6) === null && l.ideaScore(a.id, 'bogus', 3) === null && l.ideaScore('nope', 'effect', 3) === null, 'ideas ledger: scores outside 1 to 5, unknown fields and ids refused');
     for (const x of [a, b, c]) l.decideIdea(x.id, 'parked', at(45));

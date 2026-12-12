@@ -7,7 +7,6 @@ import PortalNav from '../components/PortalNav';
 import { Button } from '../lib/Kit';
 import { getStoredUser } from '../lib/portalAuth';
 import { readCache, writeCache, changedAt, type CachedLedger } from '../lib/ledgerCache';
-import { endParticles } from '../lib/particles';
 
 const ENDPOINT = `${API}/api/play/founders-ledger`;
 /**
@@ -224,7 +223,6 @@ export default function LedgerScreen() {
           timer = window.setTimeout(flush, SAVE_PAUSE_MS);
         },
       });
-      endParticles();
     });
     // Leaving mid-pause still sends the last change.
     window.addEventListener('pagehide', flush);

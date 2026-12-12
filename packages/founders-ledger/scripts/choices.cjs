@@ -239,6 +239,7 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
   // The ideas ledger: add, score, one live at a time, a next step, park, finish.
   await fresh('ideas', 'ideas');
   const ideaRows = () => (ledger.journal || []).filter(e => e.kind === 'idea');
+  ok(await page.locator('[data-act=ideaSpeak][data-k=idea-new]').count() === 1, 'ideas: a Speak button for a new idea');
   for (const t of ['A client app', 'A podcast']) { await page.fill('#idea-new', t); await page.tap('[data-act=ideaAdd]'); await wait(200); }
   await wait(1100);
   const [app, pod] = ideaRows();
@@ -249,7 +250,11 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
   await page.tap(`[data-act=ideaLive][data-id="${app.id}"]`); await wait(1100);
   ok(ideaRows()[0].status === 'live', 'ideas: made live');
   ok(await page.locator(`[data-act=ideaLive][data-id="${pod.id}"][data-swap="1"]`).count() === 1, 'ideas: with one live, the other offers a swap, not a second live');
-  await page.tap(`[data-act=jrDecide][data-id="${pod.id}"][data-how=parked]`); await wait(300);
+  ok(await page.locator('[data-act=ideaSpeak][data-k=idea-step]').count() === 1, 'ideas: a Speak button for the next step');
+  await page.fill('#idea-new', 'Half-said thought');
+  await page.tap(`[data-act=jrDecide][data-id="${pod.id}"][data-how=parked]`).catch(() => {}); await wait(300);
+  ok(await page.inputValue('#idea-new') === 'Half-said thought', 'ideas: words in the box survive the page redrawing');
+  await page.fill('#idea-new', '');
   await page.fill('#idea-step', 'Sketch the three screens'); await page.tap('[data-act=ideaStep]'); await wait(1100);
   ok(ideaRows()[1].status === 'parked' && ledger.todos.some(t => t.text === 'Sketch the three screens' && t.source.startsWith('idl-' + app.id)), 'ideas: parked, and a next step on the list');
   await page.tap(`[data-act=ideaFinish][data-id="${app.id}"]`); await wait(1100);
@@ -262,7 +267,6 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
   await fresh('today', 'today');
   await wait(400);
   ok((await cacheKeys()).length === 1, 'open: the ledger is kept on the device after a server open');
-  ok(await page.locator('#fl-particles').count() === 0, 'open: the particle field is gone once the ledger shows');
   let release;
   holdOpen = new Promise(r => { release = r; });
   await page.reload();
@@ -283,6 +287,25 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
   await page.reload(); await page.waitForSelector('#board'); await wait(1200);
   ok(/Offline/.test((await page.textContent('[data-testid=save-note]').catch(() => '')) || ''), 'open: offline shows the device copy and says so');
   failOpen = false;
+  // No network at all: the page comes from the phone (service worker) and the ledger from the device.
+  await page.context().setOffline(true);
+  const offlineOpen = await page.reload({ timeout: 8000 }).then(() => page.waitForSelector('#board', { timeout: 4000 })).then(() => true, () => false);
+  ok(offlineOpen, 'open: with no network at all the app still opens, from the phone');
+  await page.context().setOffline(false);
+  // An idle sign-in ending keeps the copy, so signing back in opens at once.
+  const keep = await page.evaluate(() => ({ t: localStorage.getItem('tm_token'), u: localStorage.getItem('tm_user') }));
+  await page.evaluate(() => {
+    localStorage.setItem('tm_token', 'h.' + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })) + '.s');
+    localStorage.setItem('tm_last_active', String(Date.now() - 2 * 3600 * 1000));
+  });
+  await page.reload(); await wait(800);
+  ok(await page.evaluate(() => !localStorage.getItem('tm_token')) && (await cacheKeys()).length === 1, 'open: an idle sign-out keeps the device copy');
+  await page.evaluate(k => { localStorage.setItem('tm_token', k.t); localStorage.setItem('tm_user', k.u); localStorage.setItem('tm_last_active', String(Date.now())); }, keep);
+  holdOpen = new Promise(() => {});
+  await page.reload();
+  ok(await page.waitForSelector('#board', { timeout: 4000 }).then(() => true, () => false), 'open: signing back in opens at once from the device copy');
+  holdOpen = null;
+  await page.reload(); await page.waitForSelector('#board'); await wait(800);
   // Signing out takes the copy off the device.
   await page.locator('button.portal-nav-btn', { hasText: 'Sign out' }).first().tap(); await wait(800);
   ok((await cacheKeys()).length === 0, 'open: signing out removes the device copy');

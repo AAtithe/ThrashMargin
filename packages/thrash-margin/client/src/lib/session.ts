@@ -89,13 +89,20 @@ function sessionExpired(): boolean {
 }
 
 /** Copies of an account's data kept on the device for speed (the Founder's Ledger's last ledger)
- *  start with this, and go when the session does, so a shared device keeps nothing behind. */
+ *  start with this. They are keyed by account and only ever shown to that account signed in. */
 const CACHE_PREFIX = 'tm_cache:';
 
-export const clearToken = () => {
+/** The session ends (an idle or expired sign-in): the device copies stay, so signing back in as the
+ *  same account opens at once rather than waiting on the server. */
+const endSession = () => {
   localStorage.removeItem(KEY);
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(ACTIVE_KEY);
+};
+
+/** Signing out on purpose: the session and every device copy go, so a shared device keeps nothing. */
+export const clearToken = () => {
+  endSession();
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
@@ -107,7 +114,7 @@ export const clearToken = () => {
 };
 
 function checkSession(): void {
-  if (sessionExpired()) clearToken();
+  if (sessionExpired()) endSession();
 }
 
 // Activity keeps the session alive; returning to an expired one signs out and reloads, so the
@@ -115,7 +122,7 @@ function checkSession(): void {
 if (typeof window !== 'undefined') {
   let lastWrite = 0;
   const expireNow = () => {
-    clearToken();
+    endSession();
     window.location.reload();
   };
   const touch = () => {
