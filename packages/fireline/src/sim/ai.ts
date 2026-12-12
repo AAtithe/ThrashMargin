@@ -64,7 +64,7 @@ import { mapScale } from './aiScale';
 import { hitsAir, hitsGround } from './rules';
 import { upkeepAllows } from './upkeep';
 import { holdOn } from './victory';
-import { siteCentre } from './sites';
+import { arsenalOf, siteCentre } from './sites';
 // Commander characters (2026-11-28; characters.ts): every hook returns its input unchanged when off.
 import { characterMix, characterNews, characterSpec, characterTactics } from './characters';
 // Battlefield events (2026-11-28; events.ts): the commander's party for a crate or the beacon.
@@ -583,6 +583,14 @@ function commander(s: GameState, owner: Owner): void {
   if (adv && !saving && (infantryAiOn(s) || armourAiOn(s)) && p.queues.building.length === 0 && lateWant(s, owner)) {
     const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
     if (!threat) saving = true;
+  }
+  // The Island map (fireline-maps-island-expanse.md): its Arsenal is taken only from the sea, so with a
+  // factory and a refinery up, no Naval Yard yet and an army at home, the commander banks for the yard
+  // (aiNaval.ts) before more troops, unless the enemy is at the gates. No other map has an Arsenal.
+  if (adv && !saving && arsenalOf(s) && techAllowed(s, owner, 'shipyard') && s.ai[owner].navalShore && countBuildings(s, owner, 'factory') > 0 && countBuildings(s, owner, 'refinery') > 0 && countBuildings(s, owner, 'shipyard') === 0) {
+    const armedHome = units.filter(u => unitSpecOf(s, u).weapon && u.kind !== 'hauler' && !isShip(u)).length;
+    const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
+    if (armedHome >= 4 && !threat) saving = true;
   }
   // round6:A begin. Two armies (fireline-round6-design.md): A may change the unit choices from here
   // to "round6:A end" (and the lists in advancedUnits and nextStructure) by the side's army;
@@ -1582,6 +1590,8 @@ function nextStructure(
 function findSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, enemyHome: Pt): Pt | null {
   // The naval war: a Naval Yard on the shore, and Generators toward it while it is out of reach.
   if (kind === 'shipyard') return navalSpot(s, owner, home);
+  // Naval Command (round 12): the Dry Dock and the Coastal Gun on the same shore.
+  if (kind === 'drydock' || kind === 'coastalgun') return navalSpot(s, owner, home, kind);
   if (kind === 'depot') {
     const fix = depotSpot(s, owner);
     if (fix) return fix;

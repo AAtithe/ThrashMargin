@@ -4159,3 +4159,39 @@ forward infantry only made more battles hit:
 After: all twelve sides build Battlefield Command over the six seeds, and no held battle is decided
 before minute 30. Infantry, armour, high tiers and Brutal suites pass; the legacy toggle-off battle
 (scripts/armour-offhash.ts) keeps its hash.
+
+### 2026-12-12: Naval Command (round 12, section 2)
+
+A setup toggle, `setup.navalCommand` (on for a new skirmish and Grand War, off for the legacy setup, old
+saves and every mission; advanced tech with development lines only), adds a Naval Command research line
+(Dry docks, Naval strike, then Wolf packs or Fleet gunnery), the Dry Dock (a second naval line on the
+shore, the only one for the Battleship and the new Cruiser, which it builds faster, mending ships beside
+it), the Coastal Gun, the Frigate (fleet air defence), the Cruiser (cruise missiles at 13 tiles) and the
+Minesweeper (lays, finds and clears sea mines), damage control at sea, survivors swimming ashore from a
+sunk Landing Craft, and the Shore bombardment support power. With it on the Submarine waits for Weapon
+calibration and the Battleship for Dry docks. Rules in `src/sim/navalcommand.ts` and the hooks in
+`tick.ts`; tests in `scripts/drive-navalcommand.ts`; numbers and decisions in the build log of
+`fireline-round12-naval.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-12: Naval Command's commander (round 12, section 3)
+
+With Naval Command on, Submarines hunt only ships away from enemy detectors and otherwise hold the sea,
+the fleet waits on station between strikes instead of by its yard, the yard spot is looked for along the
+whole shore near home, and the Battleship comes before a replacement Submarine. Normal and harder
+research Weapon calibration and Dry docks first once a Naval Yard stands, build a Dry Dock, Coastal Guns
+against raiders, Frigates against aircraft, a Minesweeper that lays a field off its yard, a Cruiser on
+Hard, and call Shore bombardment. A ship ordered to water near the beach now goes there rather than to
+the shore (a rule, toggle only). All in `src/sim/aiNavalCommand.ts`; Hard beats Normal 83% and Normal
+beats Easy 100% on the Coast; the build log of `fireline-round12-naval.md` has the rest.
+
+### 2026-12-12: Two new maps, Island and Expanse
+
+Island: a wide sea between the bases, two narrow land corridors round its ends, and in the middle an
+island no army can walk to. On it stands the Arsenal (4 by 4): infantry take it in 30 seconds; it pays
+600 a minute, launches a Destroyer every 90 seconds and wins the battle for a side that holds it eight
+minutes without a break. Expanse: the bases in opposite corners behind winding walls, and every aircraft
+flies 1.6 times as fast on that map only. Neither is drawn at random, so every random battle resolves as
+before, and the five off-hash battles replay unchanged. The commander banks for an early Naval Yard and
+lands infantry on the Arsenal (taken in 10 of 12 Hard mirror probes); on the Expanse it keeps a larger
+air arm. Ladder on the Island: Hard over Normal 83%, Normal over Easy 77%. `fireline-maps-island-expanse.md`
+has the build log.

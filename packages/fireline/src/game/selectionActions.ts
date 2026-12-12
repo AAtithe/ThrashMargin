@@ -2,6 +2,8 @@ import { deployProblem, undeployProblem } from '../sim/engineering';
 import { unloadProblem } from '../sim/transport';
 // Armour Command (round 11): Pioneers laying mines.
 import { layMineProblem } from '../sim/armour';
+// Naval Command (round 12): Minesweepers laying sea mines.
+import { laySeaMineProblem } from '../sim/navalcommand';
 import { autoProblem, canHome } from '../sim/commands';
 import { canHunt, canScout } from '../sim/autoOrders';
 import { isAir } from '../sim/air';
@@ -135,6 +137,20 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
     problem: (state, sel) => {
       const ids = sel.units.filter(u => UNITS[u.kind].minelayer).map(u => u.id);
       return ids.length ? layMineProblem(state, 0, ids) : null;
+    },
+  },
+  // Naval Command (round 12): the selected Minesweepers lay a sea mine each where they are.
+  {
+    id: 'layseamine',
+    label: 'Lay sea mine',
+    title: 'Each selected Minesweeper with a mine left lays one on the water it is on. Enemy ships that sail over it set it off.',
+    action: (_state, sel) => {
+      const ids = sel.units.filter(u => UNITS[u.kind].sweeper).map(u => u.id);
+      return ids.length ? { type: 'laySeaMine', ids } : null;
+    },
+    problem: (state, sel) => {
+      const ids = sel.units.filter(u => UNITS[u.kind].sweeper).map(u => u.id);
+      return ids.length ? laySeaMineProblem(state, 0, ids) : null;
     },
   },
   // Return to base: aircraft to their Helipad (rearm, repair, park), ships to their Naval Yard (mended there).

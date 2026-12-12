@@ -61,6 +61,9 @@ import { camoHidden, dugIn, infantryCommandOn, suppressed } from '../sim/infantr
 // Armour Command (round 11): ambushes, smoke, mines and wrecks.
 import { ambushHidden, mineSeen, veiled } from '../sim/armour';
 import { drawMine, drawSmoke, drawWreck } from './fx/armour';
+// Naval Command (round 12): sea mines.
+import { seaMineSeen } from '../sim/navalcommand';
+import { drawSeaMine } from './fx/naval';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { drawGeneralAuras } from './art';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
@@ -769,6 +772,14 @@ export class Renderer {
         const y = m.y * TILE;
         if (!inView(x, y) || !mineSeen(cur, m, 0)) continue;
         drawMine(ctx, m, x, y, TILE, TEAM[m.owner].main, t);
+      }
+    // Naval Command (round 12): the sea mines side 0 knows of.
+    if (cur.seaMines)
+      for (const m of cur.seaMines) {
+        const x = m.x * TILE;
+        const y = m.y * TILE;
+        if (!inView(x, y) || !seaMineSeen(cur, m, 0)) continue;
+        drawSeaMine(ctx, m, x, y, TILE, TEAM[m.owner].main, t);
       }
     drawn.sort((a, b) => a.y - b.y);
     aloft.sort((a, b) => a.y - b.y);

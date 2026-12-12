@@ -57,6 +57,13 @@ function infantryCommandNote(setup: SkirmishSetup): string {
   return 'On: an Infantry Command research line. Infantry take cover beside woods, rock and ruins, dig in when they stand still, and are pinned down by machine guns and mortars. Field training brings the Infantry School, the Marksman and the Machine Gun Team; Entrenching tools digging in, the AT Team and the Mortar Team; the third mark a doctrine: Assault (the Shock Trooper) or Hold the line. The Sapper, Vanguard and Sea Commando then wait for the line. The School grants the Rangers.';
 }
 
+/** What the Naval Command field does (round 12, fireline-round12-naval.md; src/sim/navalcommand.ts). */
+function navalCommandNote(setup: SkirmishSetup): string {
+  if (setup.tech !== 'advanced' || setup.research !== 'lines') return 'Advanced tech with development lines only.';
+  if (!setup.navalCommand) return 'Off: ships fight as before.';
+  return 'On: a Naval Command research line. Damaged ships patch themselves up at sea, and Landing Craft riders sunk near a beach swim ashore. Dry docks brings the Dry Dock (a second naval line, the only one for capital ships), the Frigate (anti-air) and the Coastal Gun; Naval strike the Cruiser, the Minesweeper (sea mines) and Shore bombardment; the third mark a doctrine: Wolf packs or Fleet gunnery. The Submarine and the Battleship then wait for research, and the Battleship comes only from a Dry Dock. Plays on maps with open sea.';
+}
+
 /** What the Armour Command field does (round 11, fireline-round11-vehicles.md; src/sim/armour.ts). */
 function armourCommandNote(setup: SkirmishSetup): string {
   if (setup.tech !== 'advanced' || setup.research !== 'lines') return 'Advanced tech with development lines only.';
@@ -78,6 +85,8 @@ export function StructuresSetup({ value, set }: { value: SkirmishSetup; set: (pa
       <Toggle label="Infantry Command" testid="infantrycommand" on={!!value.infantryCommand} disabled={!adv || value.research !== 'lines'} onPick={v => set({ infantryCommand: v })} note={infantryCommandNote(value)} />
       {/* Armour Command (round 11; src/sim/armour.ts). */}
       <Toggle label="Armour Command" testid="armourcommand" on={!!value.armourCommand} disabled={!adv || value.research !== 'lines'} onPick={v => set({ armourCommand: v })} note={armourCommandNote(value)} />
+      {/* Naval Command (round 12; src/sim/navalcommand.ts). */}
+      <Toggle label="Naval Command" testid="navalcommand" on={!!value.navalCommand} disabled={!adv || value.research !== 'lines'} onPick={v => set({ navalCommand: v })} note={navalCommandNote(value)} />
     </>
   );
 }

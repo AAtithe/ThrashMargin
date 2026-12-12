@@ -609,6 +609,7 @@ export default function Lobby() {
                 {setup.tech === 'advanced' && setup.research === 'lines' && <Order k="Air Command">{setup.airCommand ? 'On' : 'Off'}</Order>}
                 {setup.tech === 'advanced' && setup.research === 'lines' && <Order k="Infantry Command">{setup.infantryCommand ? 'On' : 'Off'}</Order>}
                 {setup.tech === 'advanced' && setup.research === 'lines' && <Order k="Armour Command">{setup.armourCommand ? 'On' : 'Off'}</Order>}
+                {setup.tech === 'advanced' && setup.research === 'lines' && <Order k="Naval Command">{setup.navalCommand ? 'On' : 'Off'}</Order>}
                 {setup.industry && setup.supply && setup.territory && <Order k="Production">{setup.production ? 'On' : 'Off'}</Order>}
                 {setup.industry && setup.supply && setup.territory && setup.production && <Order k="Upkeep">{setup.upkeep ? 'On' : 'Off'}</Order>}
                 {setup.industry && setup.supply && setup.territory && setup.production && setup.upkeep && <Order k="Seasons">{setup.seasons ? 'On' : 'Off'}</Order>}

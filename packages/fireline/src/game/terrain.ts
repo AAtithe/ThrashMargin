@@ -118,6 +118,18 @@ export const LOOKS: Record<MapType, Look> = {
   lakes: { ...CLASSIC, beach: 0.08, reeds: 0.8, lilies: 0.3, lush: 0.3 },
   // Sandy shores and fewer reeds: open sea, not still water.
   coast: { ...CLASSIC, beach: 0.42, reeds: 0.12, lilies: 0, lush: 0.24, dry: 0.24 },
+  // The two maps of fireline-maps-island-expanse.md: Island a sunnier coast, Expanse dry open steppe.
+  island: { ...CLASSIC, beach: 0.5, reeds: 0.1, lilies: 0, lush: 0.3, dry: 0.18, tint: [120, 170, 96], tintAlpha: 0.1 },
+  expanse: {
+    ...CLASSIC,
+    tint: [186, 168, 104],
+    tintAlpha: 0.2,
+    dry: 0.42,
+    lush: 0.08,
+    flowers: 0.03,
+    flowerCols: ['#e8c84a', '#f2f0e8'],
+    reeds: 0.05,
+  },
   plains: {
     ...CLASSIC,
     tint: [168, 162, 74],

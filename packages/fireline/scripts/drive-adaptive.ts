@@ -108,7 +108,7 @@ function setupField(ok: Ok): void {
   const keys = Object.keys(normaliseSetup({}));
   // Commander characters and battlefield events (2026-11-28) follow it.
   // Difficulty levels' rank (2026-11-29) comes after high tiers, and the era tree (2026-11-29) last.
-  ok(keys[keys.length - 10] === 'adaptive' && keys.slice(-9).join() === 'characters,events,highTiers,rank,eras,airCommand,infantryCommand,armourCommand,sharpCommander', 'adaptive is the last field before characters and events');
+  ok(keys[keys.length - 11] === 'adaptive' && keys.slice(-10).join() === 'characters,events,highTiers,rank,eras,airCommand,infantryCommand,armourCommand,navalCommand,sharpCommander', 'adaptive is the last field before characters and events');
   // A save from before round 7: its setup has no field, and it loads off.
   const s = newBattle('adapt-old-save', 'hard', { map: 'random' });
   const raw = copy(s);
