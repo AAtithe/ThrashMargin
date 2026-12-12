@@ -35,6 +35,7 @@ import {
   TREATY_MINUTES,
 } from '../sim/rules';
 import { AMBUSH_RANGE, ARC_FRONT, ARC_REAR, REVERSE_SPEED, WRECK_MIN_COST } from '../sim/rules';
+import { BOMBARD_REACH, DC_CAP, DC_QUIET_TICKS, SEAMINE_DAMAGE } from '../sim/rules';
 import { BREACH_RADIUS, DESIGNATE_RADIUS, DISMOUNT_TICKS, MELTDOWN_RADIUS, TIER3_HIGH_AI_TICKS, TIER4_AI_TICKS, TIER5_AI_TICKS } from '../sim/rules';
 import {
   AIR_LOAD_FUEL,
@@ -1090,6 +1091,32 @@ function SitesPanel() {
           The <strong>{UNITS.apc.name}</strong> (four infantry aboard, who bail out if it is destroyed) and the{' '}
           <strong>{UNITS.mortar.name}</strong> are open from the start. The Flame Tank, Missile Carrier, Bastion, Stealth Tank, Railgun
           Tank, Rotary Cannon and Atomic Tank wait for research. Vehicles costing {WRECK_MIN_COST} or more leave a wreck.
+        </li>
+      </ul>
+      {/* Naval Command (round 12; src/sim/navalcommand.ts, fireline-round12-naval.md). */}
+      <h3 style={{ margin: '0.6rem 0 0', fontSize: '0.95rem' }}>Naval Command</h3>
+      <ul style={{ ...bodySmall, margin: 0, paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="howto-navalcommand">
+        <li>
+          With <strong>Naval Command</strong> on (the customise step; advanced tech with development lines, on for a new skirmish),
+          a ship left unhit for {Math.round(DC_QUIET_TICKS / 10)} seconds patches itself up at sea, to {Math.round(DC_CAP * 100)}% of its
+          health, and troops in a Landing Craft sunk near a beach swim ashore with half their health.
+        </li>
+        <li>
+          The Research tab gains a Naval Command line. <strong>Dry docks</strong> opens the <strong>{BUILDINGS.drydock.name}</strong> (a
+          second naval line on the shore, the only one for the Battleship and Cruiser; it mends ships beside it fast), the{' '}
+          <strong>{UNITS.frigate.name}</strong> (the fleet's anti-air) and the <strong>{BUILDINGS.coastalgun.name}</strong>, which
+          out-ranges Destroyers from the shore. <strong>Naval strike</strong> opens the <strong>{UNITS.cruiser.name}</strong> (cruise
+          missiles from {UNITS.cruiser.weapon!.range} tiles), the <strong>{UNITS.minesweeper.name}</strong>, which lays sea mines (Lay sea
+          mine, {SEAMINE_DAMAGE} to an enemy ship) and clears the enemy's, and with a Dry Dock <strong>Shore bombardment</strong> on
+          ground within {BOMBARD_REACH} tiles of one of your warships.
+        </li>
+        <li>
+          The third mark is a choice. <strong>Wolf packs</strong>: Submarines reload a quarter faster and a shot gives one away for half
+          as long. <strong>Fleet gunnery</strong>: ships hit structures and anything ashore a fifth harder, and see a tile further.
+        </li>
+        <li>
+          The Patrol Boat, Destroyer and Landing Craft are open from the start. The Submarine waits for Weapon calibration and the
+          Battleship for Dry docks, built only at a Dry Dock.
         </li>
       </ul>
       {/* Infantry Command (round 10; src/sim/infantry.ts, fireline-round10-infantry.md). */}

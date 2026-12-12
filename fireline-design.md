@@ -4159,3 +4159,16 @@ forward infantry only made more battles hit:
 After: all twelve sides build Battlefield Command over the six seeds, and no held battle is decided
 before minute 30. Infantry, armour, high tiers and Brutal suites pass; the legacy toggle-off battle
 (scripts/armour-offhash.ts) keeps its hash.
+
+### 2026-12-12: Naval Command (round 12, section 2)
+
+A setup toggle, `setup.navalCommand` (on for a new skirmish and Grand War, off for the legacy setup, old
+saves and every mission; advanced tech with development lines only), adds a Naval Command research line
+(Dry docks, Naval strike, then Wolf packs or Fleet gunnery), the Dry Dock (a second naval line on the
+shore, the only one for the Battleship and the new Cruiser, which it builds faster, mending ships beside
+it), the Coastal Gun, the Frigate (fleet air defence), the Cruiser (cruise missiles at 13 tiles) and the
+Minesweeper (lays, finds and clears sea mines), damage control at sea, survivors swimming ashore from a
+sunk Landing Craft, and the Shore bombardment support power. With it on the Submarine waits for Weapon
+calibration and the Battleship for Dry docks. Rules in `src/sim/navalcommand.ts` and the hooks in
+`tick.ts`; tests in `scripts/drive-navalcommand.ts`; numbers and decisions in the build log of
+`fireline-round12-naval.md`. With the toggle off battles replay exactly as before.

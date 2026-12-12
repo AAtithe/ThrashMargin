@@ -4,6 +4,8 @@ import { answerProblem, diplomacyProblem, doAnswer, doDiplomacy } from './grandD
 import { boardProblem, doBoard, doUnload, unloadProblem } from './transport';
 // Armour Command (round 11): laying mines.
 import { doLayMine, layMineProblem } from './armour';
+// Naval Command (round 12): laying sea mines.
+import { doLaySeaMine, laySeaMineProblem } from './navalcommand';
 import { cancelProject, doProject, projectProblem } from './production';
 import {
   canAttack,
@@ -342,6 +344,13 @@ export function processAction(s: GameState, a: GameAction): GameState {
       if (layMineProblem(s, 0, ids(a.ids)) !== null) return s;
       const c = cloneState(s);
       doLayMine(c, 0, ids(a.ids));
+      return c;
+    }
+    // Naval Command (round 12): Minesweepers lay a sea mine where they are.
+    case 'laySeaMine': {
+      if (laySeaMineProblem(s, 0, ids(a.ids)) !== null) return s;
+      const c = cloneState(s);
+      doLaySeaMine(c, 0, ids(a.ids));
       return c;
     }
     default:

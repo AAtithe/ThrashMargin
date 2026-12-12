@@ -82,7 +82,7 @@ import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
 import { constructionOn, migrateConstruction, prepTicks } from './construction';
-import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, type UpgradeId } from './rules';
+import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, DOCK_BUILD, GUNNERY_SIGHT, NAVAL_COMMAND_GATES, NAVAL_COMMAND_KINDS, type UpgradeId } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
@@ -98,11 +98,13 @@ import { migratePlanetLinks, supportHeld } from './planetLinks';
 import { cloneHistory, migrateHistory, newHistory } from './history';
 // round7:review end.
 // round7:fortification. The Fortification line (fireline-round7-fortification.md).
-import { airCommandOn, armourCommandOn, fortificationOn, infantryCommandOn, structureMaxHp } from './fortify';
+import { airCommandOn, armourCommandOn, fortificationOn, infantryCommandOn, navalCommandOn, structureMaxHp } from './fortify';
 // Infantry Command (round 10): its save fields.
 import { migrateInfantry } from './infantry';
 // Armour Command (round 11): its save fields, and the Works-only kinds.
 import { hullDown, migrateArmour, worksOnly } from './armour';
+// Naval Command (round 12): its save fields, the Dock-only kinds and Fleet gunnery's sight.
+import { dockOnly, gunnerySight, migrateNavalCommand } from './navalcommand';
 
 export { startOf };
 // Round 6 groundwork: the per-side specs and perks live in specs.ts (no import cycle); re-exported here.
@@ -247,7 +249,9 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Armour Command (round 11; armour.ts): likewise on only when exactly true, with advanced tech and
   // development lines.
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, sharpCommander, ...(grand ? { grand } : {}) };
+  // Naval Command (round 12; navalcommand.ts): likewise.
+  const navalCommand = tech === 'advanced' && research === 'lines' && r.navalCommand === true;
+  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -334,6 +338,8 @@ export function techAllowed(s: GameState, owner: Owner, kind: BuildingKind | Uni
   if (INFANTRY_COMMAND_KINDS.includes(kind)) return infantryCommandOn(s);
   // Armour Command (round 11): the Armour Works and its four vehicles only in a battle that plays it.
   if (ARMOUR_COMMAND_KINDS.includes(kind)) return armourCommandOn(s);
+  // Naval Command (round 12): the Dry Dock, the Coastal Gun and its three ships only in a battle that plays it.
+  if (NAVAL_COMMAND_KINDS.includes(kind)) return navalCommandOn(s);
   // round7:structures begin. The four strategic structures only with setup.strategicBuildings (advanced tech).
   if (STRATEGIC_BUILDINGS.includes(kind as BuildingKind)) return strategicOn(s);
   // round7:structures end.
@@ -690,6 +696,8 @@ export function cloneState(s: GameState): GameState {
     ...(s.mines ? { mines: s.mines.map(m => ({ ...m })) } : {}),
     ...(s.wrecks ? { wrecks: s.wrecks.map(w => ({ ...w })) } : {}),
     ...(s.smokes ? { smokes: s.smokes.slice() } : {}),
+    // Naval Command (round 12): sea mines, one object deep (their clearing progress changes in place).
+    ...(s.seaMines ? { seaMines: s.seaMines.map(m => ({ ...m })) } : {}),
     // round7:fortification: counter-battery reveals, tuples never edited in place.
     ...(s.reveals ? { reveals: s.reveals.slice() } : {}),
     // round5:D begin. Neutral sites: s.sites copied one object deep, only when present.
@@ -758,6 +766,8 @@ export function unlocked(s: GameState, owner: Owner, kind: BuildingKind | UnitKi
   if (researchMissing(s, owner, kind)) return false;
   // Armour Command (round 11): the heaviest vehicles come only out of an Armour Works.
   if (worksOnly(s, kind) && !hasBuilding(s, owner, 'armourworks')) return false;
+  // Naval Command (round 12): capital ships come only out of a Dry Dock.
+  if (dockOnly(s, kind) && !hasBuilding(s, owner, 'drydock')) return false;
   return kindSpec(s, owner, kind).requires.every(r => hasBuilding(s, owner, r));
 }
 
@@ -775,6 +785,8 @@ export function researchGateOf(s: GameState, kind: BuildingKind | UnitKind): Upg
   if (kind in UNITS && INFANTRY_COMMAND_GATES[kind as UnitKind] && infantryCommandOn(s)) return INFANTRY_COMMAND_GATES[kind as UnitKind]!;
   // Armour Command (round 11): the heavy line waits for research.
   if (kind in UNITS && ARMOUR_COMMAND_GATES[kind as UnitKind] && armourCommandOn(s)) return ARMOUR_COMMAND_GATES[kind as UnitKind]!;
+  // Naval Command (round 12): the Submarine and the Battleship wait for research.
+  if (kind in UNITS && NAVAL_COMMAND_GATES[kind as UnitKind] && navalCommandOn(s)) return NAVAL_COMMAND_GATES[kind as UnitKind]!;
   return null;
 }
 
@@ -844,6 +856,8 @@ export function buildTicksFor(s: GameState, owner: Owner, kind: BuildingKind | U
   if (kind in BUILDINGS && constructionOn(s)) return prepTicks(kindSpec(s, owner, kind).buildTicks);
   // Armour Command (round 11): the Armour Works builds its own kinds faster (they come out of no other line).
   if (worksOnly(s, kind)) return Math.round(kindSpec(s, owner, kind).buildTicks * WORKS_BUILD);
+  // Naval Command (round 12): the Dry Dock builds its own kinds faster.
+  if (dockOnly(s, kind)) return Math.round(kindSpec(s, owner, kind).buildTicks * DOCK_BUILD);
   return kindSpec(s, owner, kind).buildTicks;
 }
 
@@ -925,7 +939,9 @@ export function visibility(s: GameState, owner: Owner): Uint8Array {
   };
   // Armour Command (round 11): a vehicle hull-down sees HULLDOWN_SIGHT further.
   const hull = !!s.setup?.armourCommand;
-  for (const u of s.units) if (u.owner === owner) mark(u.x, u.y, unitSpecOf(s, u).sight + (hull && hullDown(s, u) ? HULLDOWN_SIGHT : 0));
+  // Naval Command (round 12): Fleet gunnery's ships see GUNNERY_SIGHT further.
+  const fleet = !!s.setup?.navalCommand;
+  for (const u of s.units) if (u.owner === owner) mark(u.x, u.y, unitSpecOf(s, u).sight + (hull && hullDown(s, u) ? HULLDOWN_SIGHT : 0) + (fleet && gunnerySight(s, u) ? GUNNERY_SIGHT : 0));
   // Recon sweeps are side 0's, and show their area until they run out.
   if (owner === 0 && s.recon) for (const r of s.recon) if (s.tick < r[3]) mark(r[0], r[1], r[2]);
   // round7:fortification: counter-battery reveals belong to the side that traced the battery.
@@ -1154,6 +1170,9 @@ export function migrateState(raw: unknown): GameState | null {
   // Armour Command (round 11): mines, wrecks, smoke, stillness, passengers and side skirts kept only
   // where they may be; without the toggle its kinds, the Works and the Smoke screen are dropped.
   migrateArmour(out, ARMOUR_COMMAND_KINDS);
+  // Naval Command (round 12): sea mines, Minesweepers' loads and ships' hit stamps kept only where they
+  // may be; without the toggle its kinds, the Dry Dock, the Coastal Gun and Shore bombardment are dropped.
+  migrateNavalCommand(out, NAVAL_COMMAND_KINDS);
   return out;
 }
 

@@ -41,7 +41,7 @@ const JOBS = Math.max(1, Number(arg('--jobs', String(Math.min(4, cpus().length))
 
 type Acc = Record<string, number>;
 /** Naval Command's kinds (round 12, section 2), read only with --naval-command. */
-const NC_KINDS = ['cruiser', 'minesweeper', 'carrier', 'missileboat', 'seadrone'];
+const NC_KINDS = ['frigate', 'cruiser', 'minesweeper'];
 
 function battle(seed: number): { seed: number; result: string; side: Acc[] } {
   const name = `nprobe-${seed}`;
@@ -53,6 +53,7 @@ function battle(seed: number): { seed: number; result: string; side: Acc[] } {
   const side: Acc[] = [{}, {}];
   const add = (o: number, k: string, v = 1) => (side[o][k] = (side[o][k] ?? 0) + v);
   const seen = new Set<number>();
+  const seenMines = new Set<number>();
   const shipKills = new Map<number, { o: number; kind: string; kills: number }>();
   const firstYard: (number | null)[] = [null, null];
   const sailedLoaded = new Set<number>();
@@ -62,6 +63,9 @@ function battle(seed: number): { seed: number; result: string; side: Acc[] } {
   while (s.winner === null && s.tick < end) {
     step(s);
     if (s.tick % 10 === 0) {
+      // Naval Command: sea mines laid, Shore bombardments called (a power just put on its cooldown).
+      for (const m of s.seaMines ?? []) if (m.owner <= 1 && !seenMines.has(m.id)) (seenMines.add(m.id), add(m.owner, 'seaMinesLaid'));
+      for (const o of [0, 1]) if ((s.powers?.[o]?.bombard ?? 0) > R.POWERS.bombard.cooldown - 10) add(o, 'bombards');
       for (const u of s.units) {
         if (seen.has(u.id) || u.owner > 1) continue;
         seen.add(u.id);
@@ -75,7 +79,8 @@ function battle(seed: number): { seed: number; result: string; side: Acc[] } {
       for (const b of s.buildings) {
         if (b.owner > 1 || b.hp <= 0) continue;
         if (b.kind === 'shipyard' && firstYard[b.owner] === null) firstYard[b.owner] = s.tick;
-        if ((b.kind as string) === 'drydock') side[b.owner].built_drydock = 1;
+        if (b.kind === 'drydock') side[b.owner].built_drydock = 1;
+        if (b.kind === 'coastalgun') side[b.owner].built_coastalgun = Math.max(side[b.owner].built_coastalgun ?? 0, s.buildings.filter(c => c.owner === b.owner && c.kind === 'coastalgun' && c.hp > 0).length);
       }
       // Ships: kills so far, and the losses since the last look.
       const alive = new Set<number>();
@@ -134,6 +139,8 @@ function battle(seed: number): { seed: number; result: string; side: Acc[] } {
       add(o, 'navyValue', navy);
     }
   }
+  for (const o of [0, 1]) add(o, 'ncMarks', (s.players[o].upgrades ?? []).filter(id => ['drydocks', 'navalstrike', 'wolfpacks', 'gunnery'].includes(id)).length);
+
   for (const [, h] of shipKills) {
     add(h.o, `kills_${h.kind}`, h.kills);
     add(h.o, 'shipKills', h.kills);
@@ -185,7 +192,7 @@ function report(rows: { seed: number; result: string; side: Acc[] }[]): void {
   console.log(`Battleship firing ${pct(t.bsFiring ?? 0, t.bsSamples ?? 0)} of ${t.bsSamples ?? 0}; Submarines engaged ${pct(t.subEngaged ?? 0, t.subSamples ?? 0)} of ${t.subSamples ?? 0}`);
   console.log(`Landings: ${t.landingSorties ?? 0} craft sailed loaded, ${t.setDown ?? 0} troops set down away from home`);
   console.log(`Navy share of army value (mean over samples): ${pct(t.navyValue ?? 0, t.armyValue ?? 0)}`);
-  if (NAVAL_COMMAND) console.log(`Naval Command kinds: ${NC_KINDS.map(k => `${k} ${t[`built_${k}`] ?? 0}`).join(', ')}, dry docks ${t.built_drydock ?? 0}`);
+  if (NAVAL_COMMAND) console.log(`Naval Command kinds: ${NC_KINDS.map(k => `${k} ${t[`built_${k}`] ?? 0}`).join(', ')}, sides with a Dry Dock ${t.built_drydock ?? 0}, Coastal Guns (most standing, summed) ${t.built_coastalgun ?? 0}, sea mines laid ${t.seaMinesLaid ?? 0}, Shore bombardments ${t.bombards ?? 0}, line marks ${t.ncMarks ?? 0}`);
 }
 
 const one = args.indexOf('--one');

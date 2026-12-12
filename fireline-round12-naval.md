@@ -231,3 +231,38 @@ Off-hash before the round (`npx tsx scripts/naval-offhash.ts`):
 | grand, normal | 12000 | 49e8623b017f5aef |
 
 ## Build log
+
+### 2026-12-12: Naval Command, the rules (section 2)
+
+Built as planned in section 2, with these decisions taken while building:
+
+- The setup key sits after `armourCommand` and before `sharpCommander`; the line is bit 16 of
+  `linesFor`'s table (now 32 entries), so it closes the tree after Armour Command's.
+- The Dry Dock is a production line through `ALSO_PRODUCES.drydock = 'naval'` and the same pairing rule
+  the Armour Works uses (`worksPairs` in `tick.ts`, generalised to take the kinds and the structure): a
+  Dry Dock line takes the first capital ship on the queue, failing that anything; a Naval Yard line the
+  first ship that is not a capital ship. A capital ship with its Dock lost waits on the queue while the
+  Yard builds what is behind it.
+- Sea mines are their own state (`s.seaMines`, `Unit.seaMines`), apart from Armour Command's land
+  mines, so either toggle plays without the other. A mine goes off under the first enemy ship within
+  0.6 tiles in unit order; a Minesweeper never sets one off and clears an enemy mine by staying within a
+  tile of it for 40 ticks. Restocking happens beside a Naval Yard as well as a Dry Dock: the Minesweeper
+  is a Naval Yard ship, and making it sail to a structure the side may not have built would strand it.
+- Damage control reads `Unit.struck`, stamped in `hurt` for ships only with the toggle. A ship never hit
+  carries no stamp and counts as quiet.
+- Survivors use the Landing Craft's own unload search (`setDown`), so `SURVIVOR_RANGE` equals
+  `UNLOAD_RADIUS` (3) and the harness asserts it. Riders with no beach in reach go down as before and
+  count in the side's losses.
+- Shore bombardment fires from the side's nearest armed ship within 10 tiles of the point (an unarmed
+  Landing Craft does not count) as eight artillery shells over 40 ticks inside a radius of 3, drawn from
+  the battle's own dice.
+- Fleet gunnery multiplies in `hurt` only when the shooter is a ship and the target is a structure or a
+  unit that is neither a ship nor an aircraft; its sight bonus is read in `visibility`.
+
+Checks: `scripts/drive-navalcommand.ts` (162 assertions: the setup and all 32 line combinations, gates,
+the Dry Dock's production, routing, timing and mending, the shore rule, the Coastal Gun at eight tiles,
+sea mines laid, set off, ignored by own ships, cleared, capped and restocked, damage control, survivors
+on and off, both doctrines, Shore bombardment, saves and junk saves, off-is-absent, a whole Coast battle
+replayed and its save played on, purity) is in `npm run drive` with the whole battle as a deep section.
+Older suites taught the key and the new list positions. The five off-hash battles match the table above
+exactly with the toggle off.

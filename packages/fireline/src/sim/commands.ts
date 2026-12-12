@@ -224,6 +224,11 @@ export function placementProblem(
     const sea = shoreProblem(s, x, y);
     if (sea) return sea;
   }
+  // Naval Command (round 12): so do the Dry Dock and the Coastal Gun.
+  if (kind === 'drydock' || kind === 'coastalgun') {
+    const sea = shoreProblem(s, x, y, kind);
+    if (sea) return sea;
+  }
   if (opts.anywhere) return null;
   // round7:structures begin. A Supply Cache may also go down beside any of your ground troops, borders or not.
   if (kind === 'supplycache' && cacheNearTroops(s, owner, x, y)) return null;

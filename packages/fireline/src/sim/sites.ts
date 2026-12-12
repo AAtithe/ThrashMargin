@@ -1,4 +1,6 @@
 // Infantry Command (round 10): the Marksman's camouflage.
+// Naval Command (round 12): Wolf packs.
+import { revealTicks } from './navalcommand';
 import { camoHidden } from './infantry';
 // Armour Command (round 11): the Tank Destroyer's ambush and the Smoke screen.
 import { armourHideRange, veiled } from './armour';
@@ -538,7 +540,8 @@ export function stealthSeen(s: GameState, u: Unit, by: Owner): boolean {
     }
   }
   if (!near) return true;
-  if (u.lastShot !== undefined && s.tick - u.lastShot <= STEALTH_REVEAL_TICKS) return true;
+  // Naval Command (round 12): a Wolf packs Submarine is given away for less time (revealTicks).
+  if (u.lastShot !== undefined && s.tick - u.lastShot <= (s.setup?.navalCommand ? revealTicks(s, u) : STEALTH_REVEAL_TICKS)) return true;
   for (const e of s.units) {
     if (e.hp <= 0 || !isAlly(s, e.owner, by)) continue;
     // A detector (the Recon Plane) sees it from much further off.

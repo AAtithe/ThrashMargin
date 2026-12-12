@@ -368,6 +368,10 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
     case 'submarine':
     case 'battleship':
     case 'landingcraft':
+    // Naval Command (round 12).
+    case 'frigate':
+    case 'cruiser':
+    case 'minesweeper':
       drawShip(ctx, kind, team, pose);
       break;
     // round5:C begin. Engineering vehicles (fireline-round5-design.md): its units' cases, appended here.
@@ -1614,7 +1618,7 @@ export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: 
 
 // ---- The naval war (2026-11-11) ----------------------------------------------------------------
 
-type ShipKind = 'gunboat' | 'destroyer' | 'submarine' | 'battleship' | 'landingcraft';
+type ShipKind = 'gunboat' | 'destroyer' | 'submarine' | 'battleship' | 'landingcraft' | /* Naval Command (round 12) */ 'frigate' | 'cruiser' | 'minesweeper';
 
 /** Hull length and beam of each ship, in pixels, nose along +x. */
 const SHIP_SIZE: Record<ShipKind, [number, number]> = {
@@ -1623,6 +1627,10 @@ const SHIP_SIZE: Record<ShipKind, [number, number]> = {
   submarine: [30, 7],
   battleship: [50, 14],
   landingcraft: [30, 13],
+  // Naval Command (round 12).
+  frigate: [30, 8],
+  cruiser: [42, 11],
+  minesweeper: [24, 8],
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -6960,6 +6968,117 @@ function drawShipyard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPos
   }
 }
 
+/**
+ * Naval Command (round 12): the Dry Dock. A drained stone basin with stepped altars down its sides, a
+ * hull on the keel blocks in grey plating with the side's band, a caisson gate at the water's end, and
+ * a travelling crane in the side's colour on rails along the dock's length.
+ */
+function drawDryDock(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    // The basin: stepped altars falling to a dark floor.
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = mix(BS.stone.main, BS.stone.dark, 0.25 + i * 0.2);
+      ctx.fillRect(20 + i * 3, 10 + i * 2, w - 40 - i * 6, h - 22 - i * 2);
+    }
+    ctx.fillStyle = mix(BS.stone.dark, LB.ink, 0.4);
+    ctx.fillRect(29, 16, w - 58, h - 30);
+    if (lod(ctx) >= 1.25) ruled(ctx, 20, 10, w - 20, h - 12, 3, true, BS.joint, 0.3, 1);
+    // Keel blocks and the hull on them.
+    ctx.fillStyle = BS.timber.main;
+    for (let y = 22; y < h - 22; y += 7) ctx.fillRect(w / 2 - 3, y, 6, 2);
+    ctx.save();
+    ctx.translate(w / 2, h / 2 - 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.save();
+    ctx.translate(-3, 3);
+    hullPath(ctx, 54, 20);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = litGrad(ctx, -Math.PI / 2, 14, '#aeb6b5', '#59615f');
+    hullPath(ctx, 54, 20);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-22, -1.2, 36, 2.4);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-22, -1.8, 36, 0.6);
+    ctx.restore();
+    // The caisson gate across the foot, in the side's colour, and the sea beyond it.
+    ctx.fillStyle = BS.water;
+    ctx.fillRect(22, h - 10, w - 44, 6);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(20, h - 13, w - 40, 3.4);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(20, h - 12, w - 40, 0.7);
+    rails(ctx, 12, 8, 12, h - 16, 3);
+    rails(ctx, w - 12, 8, w - 12, h - 16, 3);
+    // The pump house, top right, and its badge.
+    gable(ctx, w - 22, 4.6, 16, 14, 'x', 0.5, team, 'tile', team.stripe, 3);
+    roofBadge(ctx, team, w - 14, 11.6, 2.4);
+  }
+  if (L & LV) {
+    // The travelling crane, running along the dock on its rails.
+    const gy = on ? 18 + (Math.sin(p.t * 0.2) * 0.5 + 0.5) * 44 : 34;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(12, gy + 4, w - 22, 5);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(9, gy, w - 18, 5);
+    ctx.fillStyle = mix(team.main, team.light, 0.5);
+    ctx.fillRect(9, gy, w - 18, 1.2);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(9, gy, w - 18, 5);
+    const slide = on ? (Math.sin(p.t * 0.5) * 0.5 + 0.5) * (w - 40) : (w - 40) / 2;
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(16 + slide, gy - 1, 6, 7);
+    if (p.working) lamp(ctx, 8, h - 20, on, '#7dff8a', p.t, 2);
+    lamp(ctx, w - 8, h - 20, on, '#7dff8a', p.t, 2);
+  }
+}
+
+/** Naval Command (round 12): the Coastal Gun. A concrete casemate on the shore and a long naval gun that turns. */
+function drawCoastalGun(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) {
+    plinth(ctx, 3, 3, w - 6, h - 6);
+    emplacement(ctx, cx, cy, 22);
+    ctx.fillStyle = team.stripe;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      ctx.fillRect(cx + Math.cos(a) * 24 - 0.8, cy + Math.sin(a) * 24 - 0.8, 1.6, 1.6);
+    }
+  }
+  if (L & LV) {
+    const a = p.turret;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(a);
+    const recoil = Math.max(0, 4 - p.sinceShot * 14);
+    gun(ctx, a, team, 6, 26, 4.2, recoil, p.sinceShot < 0.15);
+    turretShadow(ctx, a, GUN_HEAD);
+    ctx.save();
+    ctx.scale(1.5, 1.5);
+    const top = facet(ctx, GUN_HEAD, a, 1.3, team, TURRET_LIFT);
+    ctx.strokeStyle = team.stripe;
+    alpha(ctx, 0.6);
+    ctx.lineWidth = 0.45;
+    poly(ctx, inset(top, 0.6));
+    ctx.stroke();
+    alpha(ctx, 1);
+    insignia(ctx, team, -2.8, 0, 1.7);
+    ctx.restore();
+    ctx.restore();
+    lamp(ctx, w - 8, h - 8, !p.lowPower, '#ff4a3a', p.t, 4, true);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Tier three and the high tiers: the Prototype Works, Battle Command, the Reactor Complex, the
 // Fortress.
@@ -8595,6 +8714,9 @@ const STRUCTURES: Record<BuildingKind, StructureFn> = {
   infantryschool: drawInfantrySchool,
   // Armour Command (round 11).
   armourworks: drawArmourWorks,
+  // Naval Command (round 12).
+  drydock: drawDryDock,
+  coastalgun: drawCoastalGun,
 };
 
 /** A Sandbag Wall's look follows its damage in three bands (whole, knocked about, breached). */
@@ -10222,7 +10344,7 @@ function drawGeneral(ctx: Ctx, team: Team, p: UnitPose) {
 // sonar's pulse are drawn live.
 
 /** Each ship's catalogue number (the 6x family: hulls). */
-const SHIP_NO: Record<ShipKind, string> = { gunboat: '62', landingcraft: '64', submarine: '66', destroyer: '67', battleship: '69' };
+const SHIP_NO: Record<ShipKind, string> = { gunboat: '62', landingcraft: '64', submarine: '66', destroyer: '67', battleship: '69', /* Naval Command (round 12) */ minesweeper: '71', frigate: '73', cruiser: '75' };
 
 /** A hull's plan, nose along +x, clockwise on screen: a trainera's fine bow, or a blunt ramp bow. */
 function hullPlan(kind: ShipKind): Pt[] {
@@ -10640,6 +10762,60 @@ function shipDeck(ctx: Ctx, kind: ShipKind, team: Team, a: number, cargo: number
         ctx.fillRect(-8.0, s * 3.2 - 0.35, 3.2, 0.7);
       }
     }
+  } else if (kind === 'frigate') {
+    // Naval Command (round 12): a slim hull, the bridge forward, and two box launchers abaft it.
+    barbette(ctx, 10, 1.8);
+    deckhouse(ctx, a, 0.2, 6.2, 2.6);
+    deckhouse(ctx, a, 3.6, 2.6, 1.8, true, { main: '#ece6d8', dark: '#8a8476', light: '#ffffff' });
+    insignia(ctx, team, 2.0, 0, 1.15);
+    funnel(ctx, a, team, -2.8, 1.6, 1.3);
+    mast(ctx, 0.8, 2.4);
+    for (const s of [-1, 1]) {
+      gfacet(ctx, box(-9.6, s > 0 ? 0.5 : -3.1, 4.4, 2.6), a, 0.35, LB.gunmetal, 0.12, 0.45);
+      if (fine) {
+        ctx.fillStyle = LB.ink;
+        for (let i = 0; i < 4; i++) ctx.fillRect(-9.1 + i * 1.05, s > 0 ? 1.1 : -2.5, 0.6, 1.4);
+      }
+    }
+    numeral(ctx, no, 12.4, 0, 1.6, team.stripe, Math.PI / 2);
+    // The helicopter pad at the stern.
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.35;
+    circle(ctx, -12.6, 0, 1.9);
+    ctx.stroke();
+  } else if (kind === 'cruiser') {
+    // Naval Command (round 12): a long hull with a gun forward and rows of missile cells.
+    barbette(ctx, 15, 2.6);
+    deckhouse(ctx, a, 2.0, 8.0, 3.6);
+    deckhouse(ctx, a, 6.2, 3.4, 2.6, true, { main: '#ece6d8', dark: '#8a8476', light: '#ffffff' });
+    insignia(ctx, team, 4.0, 0, 1.35);
+    funnel(ctx, a, team, -1.2, 1.9, 1.5);
+    funnel(ctx, a, team, -5.0, 1.9, 1.5);
+    mast(ctx, 3.0, 3.0);
+    for (const x0 of [8.8, -14.6]) {
+      gfacet(ctx, box(x0, -3.2, 5.0, 6.4), a, 0.35, LB.gunmetal, 0.1, 0.45);
+      ctx.fillStyle = fine ? LB.ink : 'rgba(10,12,14,0.6)';
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) ctx.fillRect(x0 + 0.45 + i * 1.15, -2.7 + j * 1.45, 0.75, 1.0);
+    }
+    numeral(ctx, no, 18.6, 0, 2.0, team.stripe, Math.PI / 2);
+    courtLines(ctx, -20.2, -17.0, -3.0, 1.2, 6, team.stripe);
+    courtLines(ctx, -20.2, -17.0, 1.8, 1.2, 6, team.stripe);
+  } else if (kind === 'minesweeper') {
+    // Naval Command (round 12): a small gun forward, the house amidships, mine rails and a davit aft.
+    barbette(ctx, 7.6, 1.5);
+    deckhouse(ctx, a, -1.8, 6.0, 2.4);
+    insignia(ctx, team, 0.8, 0, 1.05);
+    funnel(ctx, a, team, -3.2, 1.3, 1.1);
+    mast(ctx, 1.2, 2.2);
+    numeral(ctx, no, 9.6, 0, 1.6, team.stripe, Math.PI / 2);
+    // The mines waiting on their rails: dark spheres in two rows down the quarterdeck.
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = LB.graphite;
+      ctx.fillRect(-11.4, s * 2.2 - 0.25, 6.6, 0.5);
+      for (let i = 0; i < 3; i++) disc(ctx, -10.4 + i * 2.2, s * 2.2, 0.8, LB.ink, 0.25);
+    }
+    // The sweep's float at the stern, in the stripe.
+    disc(ctx, -11.8, 0, 0.7, team.stripe, 0.2);
   } else {
     barbette(ctx, 17, 3.6);
     barbette(ctx, 10.5, 3.4);
@@ -10673,7 +10849,7 @@ function shipDeck(ctx: Ctx, kind: ShipKind, team: Team, a: number, cargo: number
 }
 
 /** Half the side of each ship's stamp. */
-const SHIP_HALF: Record<ShipKind, number> = { gunboat: 18, landingcraft: 21, submarine: 21, destroyer: 24, battleship: 34 };
+const SHIP_HALF: Record<ShipKind, number> = { gunboat: 18, landingcraft: 21, submarine: 21, destroyer: 24, battleship: 34, /* Naval Command (round 12) */ minesweeper: 18, frigate: 22, cruiser: 29 };
 const SHIP_ANGLES = 64;
 
 /**
@@ -10719,7 +10895,9 @@ function drawShip(ctx: Ctx, kind: ShipKind, team: Team, p: UnitPose) {
     shipTurret(ctx, team, a, 17, 3.6, rel, 10, 3, kick, flash);
     shipTurret(ctx, team, a, 10.5, 3.4, rel, 9, 3, kick, flash);
     shipTurret(ctx, team, a, -16, 3.4, rel, 9, 3, kick, flash);
-  }
+  } else if (kind === 'frigate') shipTurret(ctx, team, a, 10, 1.8, rel, 5, 1, kick * 0.4, false);
+  else if (kind === 'cruiser') shipTurret(ctx, team, a, 15, 2.6, rel, 7, 1, kick * 0.4, false);
+  else if (kind === 'minesweeper') shipTurret(ctx, team, a, 7.6, 1.5, rel, 4, 1, kick, flash);
   hullDamage(ctx, hp, p.t, L * 0.5, B * 0.5, 'live');
   ctx.restore();
 }

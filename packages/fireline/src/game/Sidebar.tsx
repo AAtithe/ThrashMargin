@@ -75,6 +75,21 @@ import {
   SCRAMBLE_RANGE,
   AIR_COMMAND_GATES,
   DIG_TICKS,
+  // Naval Command (round 12).
+  DC_CAP,
+  DC_HP,
+  DC_QUIET_TICKS,
+  DC_TICKS,
+  DOCK_BUILD,
+  DOCK_KINDS,
+  DOCK_MEND_HP,
+  DOCK_MEND_RANGE,
+  DOCK_MEND_TICKS,
+  NAVAL_COMMAND_GATES,
+  SEAMINE_CAP,
+  SEAMINE_DAMAGE,
+  SEAMINE_LOAD,
+  SEAMINE_SEEN_SWEEPER,
   // Armour Command (round 11).
   AMBUSH_RANGE,
   AMBUSH_TICKS,
@@ -263,6 +278,7 @@ const WEAPON_NAME: Record<WeaponKind, string> = {
   torpedo: 'Torpedo',
   cruise: 'Cruise missile',
   mine: 'Anti-tank mine',
+  seamine: 'Sea mine',
 };
 const secs = (ticks: number) => {
   const v = ticks / TICKS_PER_SECOND;
@@ -371,6 +387,8 @@ export function statsOf(
   rows.push(...infantryCommandStatRows(kind));
   // Armour Command (round 11): its vehicles, the Works and the deeper gates.
   rows.push(...armourCommandStatRows(kind));
+  // Naval Command (round 12): its ships, the Dry Dock and Coastal Gun, and the deeper gates.
+  rows.push(...navalCommandStatRows(kind));
   // round7:fortification begin.
   if (kind === 'pointdefence') {
     rows.push({
@@ -380,7 +398,7 @@ export function statsOf(
     rows.push({ label: 'Note', value: 'Never fires at units. Needs the Point Defence doctrine researched (Fortification line).' });
   }
   // round7:fortification end.
-  if (kind === 'barracks' || kind === 'factory' || kind === 'helipad' || kind === 'shipyard' || kind === 'airfield' || kind === 'infantryschool' || kind === 'armourworks')
+  if (kind === 'barracks' || kind === 'factory' || kind === 'helipad' || kind === 'shipyard' || kind === 'airfield' || kind === 'infantryschool' || kind === 'armourworks' || kind === 'drydock')
     rows.push({ label: 'Each one', value: `adds a production line, building alongside the others, and ${MAX_QUEUE} queue places` });
   if (kind === 'researchlab')
     rows.push({
@@ -444,6 +462,20 @@ function armourCommandStatRows(kind: BuildingKind | UnitKind): StatRow[] {
   if (u?.category === 'vehicle' && kind !== 'hauler') rows.push({ label: 'Armour', value: `With Armour Command on, takes ${Math.round(ARC_FRONT * 100)}% from the front and ${Math.round(ARC_REAR * 100)}% from the rear` });
   const older = ARMOUR_COMMAND_GATES[kind as UnitKind];
   if (older) rows.push({ label: 'Research', value: `With Armour Command on, needs ${UPGRADES[older].name} first${HEAVY_WORKS_KINDS.includes(kind as UnitKind) ? ', and an Armour Works to build it' : ''}` });
+  return rows;
+}
+
+/** Naval Command (round 12, fireline-round12-naval.md): the stat rows its kinds add. */
+function navalCommandStatRows(kind: BuildingKind | UnitKind): StatRow[] {
+  const rows: StatRow[] = [];
+  const u = kind in UNITS ? UNITS[kind as UnitKind] : null;
+  if (u?.sweeper) rows.push({ label: 'Sea mines', value: `Lays ${SEAMINE_LOAD} a load (${SEAMINE_CAP} a side in the water), ${SEAMINE_DAMAGE} to an enemy ship that sails over one; finds enemy mines ${SEAMINE_SEEN_SWEEPER} tiles off and clears them` });
+  if (kind === 'drydock')
+    rows.push({ label: 'Builds', value: `Ships, beside the Naval Yard; alone builds the Battleship and the Cruiser, in ${Math.round(DOCK_BUILD * 100)}% of the time. Mends ships within ${DOCK_MEND_RANGE} tiles, ${DOCK_MEND_HP} hp every ${secs(DOCK_MEND_TICKS)}` });
+  if (kind === 'drydock' || kind === 'coastalgun') rows.push({ label: 'Shore', value: 'Must be built on the shore of open sea' });
+  if (u?.category === 'naval') rows.push({ label: 'Damage control', value: `With Naval Command on, unhit for ${secs(DC_QUIET_TICKS)} it mends ${DC_HP} hp every ${secs(DC_TICKS)}, up to ${Math.round(DC_CAP * 100)}% of its health` });
+  const older = NAVAL_COMMAND_GATES[kind as UnitKind];
+  if (older) rows.push({ label: 'Research', value: `With Naval Command on, needs ${UPGRADES[older].name} first${DOCK_KINDS.includes(kind as UnitKind) ? ', and a Dry Dock to build it' : ''}` });
   return rows;
 }
 

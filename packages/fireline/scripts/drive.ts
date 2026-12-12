@@ -107,6 +107,7 @@ import { sections as airCommandSections } from './drive-aircommand';
 import { sections as infantrySections } from './drive-infantry';
 // Armour Command (round 11, fireline-round11-vehicles.md section 2): scripts/drive-armour.ts.
 import { sections as armourSections } from './drive-armour';
+import { sections as navalCommandSections } from './drive-navalcommand';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
 // Round 9: Brutal, the fifth difficulty (fireline-round9-air.md 3.4), from scripts/drive-brutal.ts.
@@ -189,6 +190,7 @@ const DEEP_SECTIONS = new Set([
   'Air Command: whole computer battles',
   'Infantry Command: whole computer battles',
   'Armour Command: whole computer battles',
+  'Naval Command: whole computer battles',
   'Brutal: whole battles against Hard',
   'Brutal: the air plan with Air Command',
   'High tiers: the late game in a held battle',
@@ -2718,7 +2720,7 @@ function missileTests(): void {
 
 function setupTests(): void {
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, sharpCommander: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, navalCommand: false, sharpCommander: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
   const junk = normaliseSetup({ map: 'moon' as never, tech: 'x' as never, ore: 'y' as never, credits: 999999 });
   ok(junk.map === DEFAULT_SETUP.map && junk.tech === DEFAULT_SETUP.tech && junk.ore === DEFAULT_SETUP.ore, 'unknown choices fall back to the default');
   ok(junk.credits === SETUP_CREDITS_MAX && normaliseSetup({ credits: 5 }).credits === SETUP_CREDITS_MIN, 'credits are clamped');
@@ -3006,6 +3008,7 @@ if (!CAMPAIGN_ONLY) {
     ...infantrySections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Armour Command (round 11): its sections, from scripts/drive-armour.ts.
     ...armourSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...navalCommandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: Brutal, from scripts/drive-brutal.ts.

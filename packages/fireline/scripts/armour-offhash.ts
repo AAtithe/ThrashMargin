@@ -10,7 +10,7 @@ import { DEFAULT_SETUP, GRAND_PRESETS, LEGACY_SETUP, type SkirmishSetup } from '
 import type { GameState } from '../src/sim/types';
 
 const hash = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
-const off = (s: SkirmishSetup, extra: Partial<SkirmishSetup> = {}): Partial<SkirmishSetup> => ({ ...s, ...extra, armourCommand: false }) as Partial<SkirmishSetup>;
+const off = (s: SkirmishSetup, extra: Partial<SkirmishSetup> = {}): Partial<SkirmishSetup> => ({ ...s, ...extra, armourCommand: false, navalCommand: false }) as Partial<SkirmishSetup>;
 const runs: [string, Partial<SkirmishSetup>, 'easy' | 'normal' | 'hard'][] = [
   ['default, normal', off(DEFAULT_SETUP, { map: 'plains' }), 'normal'],
   ['default, hard, random', off(DEFAULT_SETUP, { map: 'random' }), 'hard'],
