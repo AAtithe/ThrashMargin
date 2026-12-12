@@ -1,0 +1,10 @@
+{
+  "name": "Wedding planner",
+  "short_name": "Wedding",
+  "description": "A shared plan for the London registry and the Lake District weekend.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#1D5560"
+}

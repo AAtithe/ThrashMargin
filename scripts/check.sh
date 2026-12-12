@@ -32,7 +32,7 @@ npm run typecheck --workspace=packages/niccolo-rising --silent
 step "Typecheck: The House of Niccolò"
 npm run typecheck --workspace=packages/house-of-niccolo --silent
 
-for game in tea-race steady-eddie founders-ledger fireline; do
+for game in tea-race steady-eddie founders-ledger wedding fireline; do
   step "Typecheck: $game (client, then API)"
   "$TSC" --noEmit -p "packages/$game/tsconfig.json"
   "$TSC" --noEmit -p "packages/$game/api/tsconfig.json"
@@ -41,7 +41,7 @@ done
 step "Test: browser save queue"
 "$ROOT_DIR/node_modules/.bin/tsx" scripts/savequeue-test.ts | tail -1
 
-for game in thrash-margin tea-race steady-eddie niccolo niccolo-rising house-of-niccolo founders-ledger fireline; do
+for game in thrash-margin tea-race steady-eddie niccolo niccolo-rising house-of-niccolo founders-ledger wedding fireline; do
   step "Test suite: $game"
   # Fireline's suite leaves its heaviest whole-battle sections out unless CHECK_DEEP is set
   # (npm run check:deep, and the nightly CI run): 25 minutes was too long for every push and deploy.
