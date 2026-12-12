@@ -14,6 +14,7 @@ import { checkChapter } from './chapters';
 import { ledgerDay, recordRunning, recordTransfer, recordTrip, recordWorkshop } from './ledger';
 import { runVariety } from './variety';
 import { presetOf, settleGoal } from './modes';
+import { armiesDay, escortFight, escortOf } from './armies';
 import type { GameState, GoodId, Unit } from './types';
 import {
   activeBuilding, addCargo, adjustFavour, book, adjustStanding, cargoTotal, cityName, creditLimit, earn, ensureWarehouse,
@@ -46,6 +47,9 @@ export function advanceDay(s: GameState): void {
   driftMarkets(s);
   moveUnits(s);
   runRoutes(s);
+  // Armies (Story and Free play): captains, escorts riding with their trains (after the routes, so a
+  // train that sets out today takes its company with it), patrols' hunts.
+  if (presetOf(s).armies) armiesDay(s);
   runWorkshops(s);
   generateContracts(s);
   serveContracts(s);
@@ -123,6 +127,8 @@ function moveUnits(s: GameState): void {
   const lost: string[] = [];
   for (const u of s.units) {
     if (!u.to || !u.from) continue;
+    // Armies: an escort rides with its train (armies.ts syncEscorts), not on its own.
+    if (u.task.kind === 'escort') continue;
     if (u.passage) {
       const fee = u.kind === 'company' ? troopCount(u.troops) * 0.25 : u.kind === 'agent' ? 1 : 3;
       spend(s, u.owner, fee, 'passage');
@@ -181,6 +187,9 @@ function arrival(s: GameState, u: Unit, first: boolean): void {
 function attacked(s: GameState, u: Unit, kind: 'land' | 'sea'): boolean {
   const year = yearOf(s.day);
   const raid = (6 + roll(s) * 22) * (1 + (year - 1460) * 0.03);
+  // Armies: a train under escort is the company's to defend (armies.ts).
+  const esc = presetOf(s).armies ? escortOf(s, u) : undefined;
+  if (esc && escortFight(s, esc, u, kind === 'sea', raid)) return false;
   const def = UNIT[u.kind].defence * (u.guards ? 3 : 1) * (0.5 + roll(s));
   const who = kind === 'sea' ? 'Corsairs' : 'Brigands';
   const where = `between ${cityName(u.from!)} and ${cityName(u.to!)}`;

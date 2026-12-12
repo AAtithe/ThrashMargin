@@ -2,8 +2,9 @@
  * The map: a painted countryside (public/terrain.svg, from scripts/build-map.mjs) with the game drawn
  * over it: dirt roads and dotted sea lanes, settlements by wealth, the house's banners, units.
  * Wheel or pinch to zoom, drag to pan (one finger or two). Click a city or a unit to select it; with
- * one of your units selected, right-click a city, long-press it on a touch screen, or use "Send to"
- * and click one, to order it there.
+ * one of your units selected, right-click a city (or a unit standing in one), long-press it on a touch
+ * screen, or use "Send to" and click one, to order it there. While one of yours is selected, a mouse
+ * over a city previews the way and the days (or why it cannot go), and an order rings the city.
  *
  * Two stacked svgs, the same size, viewBox and view transform. Underneath, `MapArt`: the terrain,
  * roads and lanes, danger marks, the selected unit's trade route and the towns' houses, none of which
@@ -20,11 +21,13 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import positionsJson from '../content/positions.json';
 import lanesJson from '../content/map-lanes.json';
 import { CITIES, CITY, GOOD, ROUTES, UNIT } from '../sim/content';
+import { refusal } from '../sim/actions';
 import { bestEdge, cityOpen, findPath, routeKey } from '../sim/map';
-import type { GameState, HouseId, Unit } from '../sim/types';
+import type { Battle, GameState, HouseId, Unit } from '../sim/types';
 import { strength } from '../sim/world';
 import { usePace } from '../lib/motion';
 import { Icon } from './icons';
+import { ArmyMapLayer } from './ArmyMapLayer';
 import '../map.css';
 
 type Pt = [number, number];
@@ -64,6 +67,24 @@ function groundAt(x: number, y: number): number {
 }
 
 export type Selection = { kind: 'city'; id: string } | { kind: 'unit'; id: string } | null;
+
+/** A point on the screen (client pixels), where an order was given: a refusal is shown beside it. */
+export type ClientPt = { x: number; y: number };
+/**
+ * What came of an order to a city: `sent` (the unit set out), `opened` (it already stands there, so
+ * the city's page opened instead), `refused` (the sim's reason was shown) or `none` (no unit of yours).
+ */
+export type OrderOutcome = 'sent' | 'opened' | 'refused' | 'none';
+
+/** What the keyboard asks of the map (GameScreen's shortcuts). */
+export interface MapControl {
+  /** Pan by a fraction of the map's width and height. */
+  pan: (fx: number, fy: number) => void;
+  /** Zoom about the middle of the map. */
+  zoom: (factor: number) => void;
+  /** Close the open stack's list; false when none was open. */
+  closeStack: () => boolean;
+}
 
 interface View {
   k: number;
@@ -159,6 +180,9 @@ export function unitPoint(u: Unit, frac: number): [number, number] {
 export function cityPoint(id: string): [number, number] {
   return POS[id] ?? [0, 0];
 }
+
+/** Where a battle is drawn (ArmyMapLayer): its city, or halfway along the road it was fought on. */
+const battlePoint = (b: Battle): Pt => (b.road ? along(laneOf(b.road[0], b.road[1], 'land'), 0.5) : POS[b.city] ?? [0, 0]);
 
 const linePoints = (pts: Pt[]) => pts.map(p => `${Math.round(p[0] * 10) / 10},${Math.round(p[1] * 10) / 10}`).join(' ');
 const LANE_POINTS: Record<string, string> = {};
@@ -1258,14 +1282,23 @@ const MapArt = memo(function MapArt({ transform, q, terrain, roads, routeLine, d
 // ---------------------------------------------------------------------------------------------
 
 export default function MapView({
-  s, selection, onSelect, onOrder, targeting, frac, focus,
+  s, selection, onSelect, onOrder, targeting, frac, focus, onCancelTarget, onNote, control,
 }: {
   s: GameState;
   selection: Selection;
   onSelect: (sel: Selection) => void;
-  /** Right-click (or a click while targeting) on a city with one of your units selected. */
-  onOrder: (city: string) => void;
+  /**
+   * Right-click (or a click while targeting, or a long press) on a city with one of your units
+   * selected, with where on the screen it was given. Says what came of it.
+   */
+  onOrder: (city: string, at?: ClientPt) => OrderOutcome;
   targeting: boolean;
+  /** A click on open ground while choosing where to send a unit: stop choosing. */
+  onCancelTarget?: () => void;
+  /** A word beside the pointer: a right-click that orders nothing says why. */
+  onNote?: (text: string, at?: ClientPt) => void;
+  /** Filled with the map's controls for the keyboard. */
+  control?: React.MutableRefObject<MapControl | null>;
   /** Fraction of the current day elapsed, so units glide between ticks. */
   frac: number;
   /** Centre the view here when it changes. */
@@ -1300,17 +1333,19 @@ export default function MapView({
     touch: boolean;
   } | null>(null);
   /** A long press waiting to fire on a city. */
-  const press = useRef<{ timer: ReturnType<typeof setTimeout>; id: number } | null>(null);
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; id: number; at: ClientPt } | null>(null);
   /**
    * Until when clicks are swallowed: the release after a long press raises a click on the city
    * (sometimes after the gesture has been forgotten), which would select it as well as order to it.
    */
   const swallowUntil = useRef(0);
-  /** The city a long press just ordered a unit to, for a moment's ring. */
+  /** The city a unit was just ordered to (by any means), for a moment's ring. */
   const [pressCue, setPressCue] = useState<{ city: string; n: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   /** The city whose stack's list of units is open. */
   const [openStack, setOpenStack] = useState<string | null>(null);
+  /** The city under the mouse while one of your units is selected: its way and days are previewed. */
+  const [hover, setHover] = useState<string | null>(null);
   const coarse = useCoarse();
   // The latest selected unit and order handler, for a long press that fires a render or two later.
   const selectedRef = useRef<Unit | undefined>(undefined);
@@ -1376,6 +1411,31 @@ export default function MapView({
     if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
   }, [zoomAt]);
 
+  // The keyboard's hold on the map (GameScreen): pan, zoom, and close the stack's list.
+  const openStackRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!control) return;
+    control.current = {
+      pan: (fx, fy) => {
+        const r = svgRef.current?.getBoundingClientRect();
+        if (!r) return;
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const [p0x, p0y] = toSheet(cx, cy);
+        const [p1x, p1y] = toSheet(cx - fx * r.width, cy - fy * r.height);
+        setView(v => clampView({ ...v, tx: v.tx + (p1x - p0x), ty: v.ty + (p1y - p0y) }));
+      },
+      zoom: factor => zoomMiddle(factor),
+      closeStack: () => {
+        const city = openStackRef.current;
+        if (!city) return false;
+        setOpenStack(null);
+        (document.getElementById(`hn-stack-${city}`) as unknown as SVGGElement | null)?.focus?.();
+        return true;
+      },
+    };
+    return () => { control.current = null; };
+  }, [control, toSheet, zoomMiddle]);
+
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
@@ -1392,6 +1452,8 @@ export default function MapView({
     press.current = null;
   };
   useEffect(() => cancelPress, []);
+  /** The ring at a city a unit was just sent to. */
+  const cue = (city: string) => setPressCue(c => ({ city, n: (c?.n ?? 0) + 1 }));
   useEffect(() => {
     if (!pressCue) return;
     const t = setTimeout(() => setPressCue(null), 700);
@@ -1424,16 +1486,16 @@ export default function MapView({
       const el = (e.target as Element | null)?.closest?.('[data-city], [data-city-label]');
       const city = el?.getAttribute('data-city') ?? el?.getAttribute('data-city-label');
       if (city && touch) {
+        const at = { x: e.clientX, y: e.clientY };
         const fire = () => {
           press.current = null;
           if (selectedRef.current?.owner !== 'player') return;
           if (drag.current) drag.current.moved = true;
           swallowUntil.current = performance.now() + LONG_PRESS_SWALLOW_MS;
-          onOrderRef.current(city);
-          setPressCue(c => ({ city, n: (c?.n ?? 0) + 1 }));
+          if (onOrderRef.current(city, at) === 'sent') cue(city);
           navigator.vibrate?.(12);
         };
-        press.current = { id: e.pointerId, timer: setTimeout(fire, LONG_PRESS_MS) };
+        press.current = { id: e.pointerId, at, timer: setTimeout(fire, LONG_PRESS_MS) };
       }
     } else if (pointers.current.size === 2) {
       // A second finger: a pinch, about the midpoint of the two.
@@ -1516,6 +1578,9 @@ export default function MapView({
   const selectedUnit = selection?.kind === 'unit' ? s.units.find(x => x.id === selection.id) : undefined;
   selectedRef.current = selectedUnit;
   onOrderRef.current = onOrder;
+  openStackRef.current = openStack;
+  /** One of your units is selected: a right-click (or hover) on a city means "go there". */
+  const ordering = !!selectedUnit && selectedUnit.owner === 'player';
   const playerBuildings = useMemo(() => {
     const m: Record<string, { agency: boolean; bank: boolean; workshop: boolean }> = {};
     for (const b of s.buildings) {
@@ -1620,6 +1685,50 @@ export default function MapView({
     const ang = (Math.atan2(head[1] - from[1], head[0] - from[0]) * 180) / Math.PI;
     return { points: linePoints(pts), head, ang: Math.round(ang) };
   }, [selectedUnit, frac, q, qu]);
+
+  /**
+   * The town a pointer is over, for the order preview: a town, its name, its stack, or a unit
+   * standing in it (which stands for it, as a right-click on it does). Null unless one of yours is selected.
+   */
+  const hoverCity = (el: Element | null): string | null => {
+    if (!ordering) return null;
+    const hit = el?.closest?.('[data-city], [data-city-label], [data-unit-stack], [data-unit]');
+    if (!hit) return null;
+    const c = hit.getAttribute('data-city') ?? hit.getAttribute('data-city-label') ?? hit.getAttribute('data-unit-stack');
+    if (c) return c;
+    const id = hit.getAttribute('data-unit');
+    const x = id ? s.units.find(v => v.id === id) : undefined;
+    return x && x.id !== selectedUnit?.id ? x.at : null;
+  };
+
+  // The order a right-click would give, previewed while the mouse is over a town: the way the unit
+  // would take, and its days, or the sim's reason it cannot go (`refusal`, as the order itself would get).
+  const preview = useMemo(() => {
+    if (!hover || !ordering || !selectedUnit) return null;
+    const v = selectedUnit;
+    const name = CITY[hover]?.name ?? hover;
+    if (v.at === hover && v.path.length === 0) {
+      return { city: hover, text: `${name}: right-click to open it`, why: null, open: true, days: 0, points: null };
+    }
+    const why = refusal(s, { type: 'MOVE', unitId: v.id, to: hover });
+    if (why) return { city: hover, text: why, why, open: false, days: 0, points: null };
+    const origin = v.at ?? v.to;
+    const found = origin ? findPath(s, 'player', v.kind, origin, hover) : null;
+    if (!origin || !found) return null;
+    const pts: Pt[] = [];
+    let days = found.days;
+    if (!v.at && v.from && v.to) {
+      pts.push(...tail(legLane(v), drawnT(v, frac, q, qu)));
+      days += Math.max(0, v.legDays - v.progress);
+    } else pts.push(POS[origin]);
+    let at = origin;
+    for (const c of found.path) {
+      pts.push(...laneOf(at, c, hopKind(v, at, c)).pts.slice(1));
+      at = c;
+    }
+    days = Math.max(1, Math.ceil(days));
+    return { city: hover, text: `${name} · ${days} day${days === 1 ? '' : 's'}`, why: null, open: false, days, points: pts.length > 1 ? linePoints(pts) : null };
+  }, [hover, ordering, selectedUnit, s, frac, q, qu]);
 
   // Its trade route, stop to stop, over the cities between.
   const routeLine = useMemo(() => {
@@ -1764,10 +1873,14 @@ export default function MapView({
     });
   }, [zoomPx, spriteScale, selection, narrow, labScale, box, s0, view.tx, view.ty, crowd]);
 
+  /** Order the selected unit to a city, ringing the city when it sets out. */
+  const orderTo = (city: string, e: React.MouseEvent) => {
+    if (onOrder(city, { x: e.clientX, y: e.clientY }) === 'sent') cue(city);
+  };
   const cityClick = (id: string) => (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!isClick()) return;
-    if (targeting) onOrder(id);
+    if (targeting) orderTo(id, e);
     else onSelect({ kind: 'city', id });
   };
   const cityMenu = (id: string) => (e: React.MouseEvent) => {
@@ -1775,7 +1888,7 @@ export default function MapView({
     e.stopPropagation();
     // A touch screen's long press raises a context menu too; the long press has its own timer.
     if (drag.current?.touch) return;
-    if (selectedUnit && selectedUnit.owner === 'player') onOrder(id);
+    if (ordering) orderTo(id, e);
   };
 
   const unitEl = ({ u: x, x: px, y: py, flip, tilt, inCity, under }: (typeof placed)[number]) => {
@@ -1799,8 +1912,18 @@ export default function MapView({
         onClick={e => {
           e.stopPropagation();
           if (!isClick()) return;
-          if (targeting && x.at) onOrder(x.at);
+          // Choosing where to send a unit, another unit stands for the town it is in; another of
+          // your own is picked instead, as anywhere else.
+          if (targeting && x.at && !(mine && !sel)) orderTo(x.at, e);
           else onSelect({ kind: 'unit', id: x.id });
+        }}
+        onContextMenu={e => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (drag.current?.touch || !ordering || sel) return;
+          // A unit in a town stands for the town: march on it, or sail there. One on the road cannot be met.
+          if (x.at) orderTo(x.at, e);
+          else onNote?.(`${x.name} is on the road: right-click a town to send ${selectedUnit!.name} there.`, { x: e.clientX, y: e.clientY });
         }}
       >
         <title>{`${x.name} (${UNIT[x.kind].name})`}</title>
@@ -1821,9 +1944,12 @@ export default function MapView({
 
   // A city's stack: a click (or Enter or Space) opens the list of everyone there; while choosing where
   // to send a unit, it stands for its city, as a unit standing there does.
-  const stackOpen = (city: string) => {
-    if (targeting) onOrder(city);
-    else setOpenStack(o => (o === city ? null : city));
+  const stackOpen = (city: string, e: React.MouseEvent | React.KeyboardEvent) => {
+    if (targeting) {
+      const r = (e.currentTarget as Element).getBoundingClientRect();
+      const at = 'clientX' in e ? { x: e.clientX, y: e.clientY } : { x: r.left + r.width / 2, y: r.top };
+      if (onOrder(city, at) === 'sent') cue(city);
+    } else setOpenStack(o => (o === city ? null : city));
   };
   const stackEl = (st: Stack) => {
     const n = st.ids.length;
@@ -1847,13 +1973,13 @@ export default function MapView({
         style={{ cursor: 'pointer' }}
         onClick={e => {
           e.stopPropagation();
-          if (isClick()) stackOpen(st.city);
+          if (isClick()) stackOpen(st.city, e);
         }}
         onKeyDown={e => {
           if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
           e.stopPropagation();
-          stackOpen(st.city);
+          stackOpen(st.city, e);
         }}
         onContextMenu={cityMenu(st.city)}
       >
@@ -1961,17 +2087,38 @@ export default function MapView({
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="xMidYMid slice"
-        className={`hn-map-live${dragging ? ' hn-dragging' : targeting ? ' hn-targeting' : ''}`}
+        className={`hn-map-live${dragging ? ' hn-dragging' : targeting ? ' hn-targeting' : ''}${preview && !dragging ? (preview.why ? ' hn-order-no' : ' hn-ordering') : ''}`}
         role="application"
-        aria-label="Map of the known world, 1460. Drag to pan, scroll or pinch to zoom. With a unit selected, right-click or long-press a city to send it there."
+        aria-label="Map of the known world, 1460. Drag to pan, scroll or pinch to zoom. With a unit of yours selected, right-click or long-press a city to send it there. Arrow keys pan, Q and E zoom; press question mark for every key."
+        data-preview={preview ? `${preview.city}:${preview.why ? 'no' : preview.open ? 'open' : preview.days}` : undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
         onPointerCancel={endPointer}
-        onClick={() => { if (isClick() && !targeting) onSelect(null); }}
-        onContextMenu={e => e.preventDefault()}
+        onClick={() => {
+          if (!isClick()) return;
+          if (targeting) onCancelTarget?.();
+          else onSelect(null);
+        }}
+        onContextMenu={e => {
+          e.preventDefault();
+          if (drag.current?.touch || !ordering || !selectedUnit) return;
+          onNote?.(`Right-click a town to send ${selectedUnit.name} there.`, { x: e.clientX, y: e.clientY });
+        }}
+        onPointerOver={e => {
+          if (e.pointerType !== 'mouse') return;
+          const city = hoverCity(e.target as Element | null);
+          setHover(h => (h === city ? h : city));
+        }}
+        onPointerLeave={() => setHover(null)}
       >
         <g transform={transform} ref={beatRef}>
+          {preview?.points && (
+            <g pointerEvents="none" data-route-preview={preview.city}>
+              <polyline points={preview.points} className="map-preview-edge" strokeWidth={6 * u} vectorEffect="non-scaling-stroke" />
+              <polyline points={preview.points} className="map-preview" strokeWidth={2.6 * u} strokeDasharray={`${4 * u} ${5 * u}`} vectorEffect="non-scaling-stroke" />
+            </g>
+          )}
           {pathLine && (
             <>
               <polyline points={pathLine.points} className="map-path-edge" strokeWidth={7 * u} vectorEffect="non-scaling-stroke" />
@@ -2011,6 +2158,8 @@ export default function MapView({
           })}
           {/* Stacks under the units: a touch screen's larger hit area must not take a unit's tap. */}
           {stacks.map(stackEl)}
+          {/* Armies (Story and Free play): recent battles and the house's condotte. */}
+          <ArmyMapLayer s={s} q={q} place={battlePoint} cityAt={cityPoint} cityR={tierR} />
           {placed.filter(p => !p.under && p.u.owner !== 'player').map(unitEl)}
           {placed.filter(p => !p.under && p.u.owner === 'player').map(unitEl)}
           {/* The selected unit stays in sight over a town, but leaves the town its clicks. */}
@@ -2037,6 +2186,20 @@ export default function MapView({
               </g>
             );
           })}
+          {/* The hovered city's tag, over its name: the days there, or why the unit cannot go. */}
+          {preview && !dragging && (() => {
+            const [cx, cy] = POS[preview.city] ?? [0, 0];
+            const r = TIERS[Math.min(5, Math.max(1, CITY[preview.city]?.wealth ?? 1))].r * spriteScale;
+            const tw = Math.min(320, preview.text.length * 6.3 + 18);
+            return (
+              <g className={`map-preview-tag${preview.why ? ' is-no' : ''}`} pointerEvents="none" data-preview-tag={preview.city}
+                transform={`translate(${cx} ${cy}) scale(${sp}) translate(0 ${-(r + 22)})`}>
+                <rect x={-tw / 2 + 1.5} y={-10} width={tw} height={21} rx={4} className="map-preview-tag-shadow" />
+                <rect x={-tw / 2} y={-11.5} width={tw} height={21} rx={4} className="map-preview-tag-face" />
+                <text x={0} y={3.4} textAnchor="middle">{preview.text}</text>
+              </g>
+            );
+          })()}
         </g>
       </svg>
       {stackList}

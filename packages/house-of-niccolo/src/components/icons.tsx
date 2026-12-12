@@ -493,6 +493,16 @@ const ICONS = {
   normal: <path d="M8 5l10 7-10 7z" fill="currentColor" stroke="none" />,
   fast: <path d="M3.5 5.5l8 6.5-8 6.5zM12.5 5.5l8 6.5-8 6.5z" fill="currentColor" stroke="none" />,
   veryfast: <path d="M1.5 6.5l7 5.5-7 5.5zM8.5 6.5l7 5.5-7 5.5zM15.5 6.5l7 5.5-7 5.5z" fill="currentColor" stroke="none" />,
+  /** Full screen: four corners pushed outward; and drawn back in to leave it. */
+  fullscreen: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" strokeWidth={2.2} />,
+  fullscreenexit: <path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" fill="none" stroke="currentColor" strokeWidth={2.2} />,
+  /** The keyboard shortcuts: a key cap. */
+  keys: (
+    <>
+      <rect x="2.5" y="6" width="19" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth={1.8} />
+      <path d="M6 10h1.5M10 10h1.5M14 10h1.5M18 10h.01M7 14h10" stroke="currentColor" strokeWidth={1.8} />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

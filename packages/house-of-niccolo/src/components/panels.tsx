@@ -18,15 +18,17 @@ import { contractPay, contractSummary, offersFor } from '../sim/contracts';
 import { activeWars } from '../sim/history';
 import { temperaments } from '../sim/variety';
 import { cityOpen, findPath } from '../sim/map';
-import { midPrice, priceAt, spread } from '../sim/market';
 import type { AgentMission, CityId, GameAction, GameState, GoodId, HouseId, RouteStop, SystemId, TradeRoute, Unit } from '../sim/types';
 import {
-  building, cargoTotal, creditLimit, netWorth, strength, troopCount, upkeep, warehouse, warehouseCap,
+  building, cargoTotal, creditLimit, netWorth, strength, troopCount, upkeep, warehouse,
 } from '../sim/world';
 import { UI } from '../theme';
 import { Icon } from './icons';
+import { TipBubble, TipButton, useTipGroup, useTipId, type TipGroup } from './InfoTip';
 import { Bar, Btn, Cargo, Empty, GoodName, Qty, SOFT, Section, Stat, Title, d, num } from './ui';
 import type { RouteEditorState } from './GuidedTour';
+import { HoldSection, MarketSection, RouteProfit } from './TradePanel';
+import { ArmyBlock, ContractMissions } from './ArmyPanel';
 
 export interface PanelProps {
   s: GameState;
@@ -62,6 +64,7 @@ function taskLabel(s: GameState, u: Unit): string {
     return c ? `${contractSummary(c)} (${c.progress}/${c.needed})` : 'Under contract';
   }
   if (t.kind === 'patrol') return 'Patrolling the roads round its city';
+  if (t.kind === 'escort') return `Escorting ${s.units.find(x => x.id === t.unitId)?.name ?? 'a train'}`;
   if (t.kind === 'mission') {
     const target = t.mission === 'court' || t.mission === 'guard' ? '' : ` against ${s.houses[t.target as HouseId]?.name ?? t.target}`;
     return `${MISSION_NAME[t.mission]}${target}, ${t.daysLeft} days left`;
@@ -88,29 +91,11 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
   const cs = s.cities[cityId];
   const open = cityOpen(s, 'player', cityId);
   const here = s.units.filter(u => u.at === cityId);
-  const mineHere = here.filter(u => u.owner === 'player' && UNIT[u.kind].capacity > 0);
-  const hasAgency = !!building(s, 'player', cityId, 'agency');
-  const [holdId, setHoldId] = useState<string>('');
-  useEffect(() => {
-    if (holdId && !mineHere.some(u => u.id === holdId)) setHoldId('');
-    if (!holdId && !hasAgency && mineHere[0]) setHoldId(mineHere[0].id);
-  }, [cityId, holdId, hasAgency, mineHere]);
-  const unitId = holdId || null;
-  useEffect(() => { onHold?.({ city: cityId, id: holdId }); }, [onHold, cityId, holdId]);
-  useEffect(() => () => onHold?.(null), [onHold]);
-  const hold = unitId ? s.units.find(u => u.id === unitId)?.cargo ?? {} : warehouse(s, 'player', cityId)?.goods ?? {};
-  const [qty, setQty] = useState(10);
-  const sp = spread(s, 'player', cityId);
   const power = cs.power;
   const fav = Math.round(s.favour[power] ?? 0);
   const plague = cs.plagueUntil > s.day;
   const theirs = s.buildings.filter(b => b.city === cityId && b.owner !== 'player');
   const offers = s.contracts.filter(k => k.city === cityId && k.status === 'open');
-  const holds = [
-    ...(hasAgency ? [{ id: '', label: `Warehouse (${cargoTotal(warehouse(s, 'player', cityId)?.goods ?? {})}/${warehouseCap(s, 'player', cityId)})` }] : []),
-    ...mineHere.map(u => ({ id: u.id, label: `${u.name} (${cargoTotal(u.cargo)}/${UNIT[u.kind].capacity})` })),
-  ];
-  const goods = GOOD_IDS.filter(g => cs.market[g]);
 
   return (
     <div>
@@ -127,66 +112,7 @@ export function CityPanel({ s, act, why, cityId, onSelectUnit, onSendHere, onHol
         </div>
       )}
 
-      <Section title="Market" icon="ducats" right={<span style={{ ...SOFT, margin: 0, whiteSpace: 'nowrap' }}>spread {num(sp * 100, 1)}%</span>}>
-        {holds.length > 0 && open && (
-          <div className="hn-row" style={{ marginBottom: '0.45rem' }}>
-            <label style={{ fontSize: '0.84rem', color: UI.textSoft }} htmlFor="hn-hold">Deal from</label>
-            <select id="hn-hold" className="kit-input hn-select" value={holdId} onChange={e => setHoldId(e.target.value)}>
-              {holds.map(h => <option key={h.id} value={h.id}>{h.label}</option>)}
-            </select>
-            <Qty value={qty} onChange={setQty} label="Quantity to deal" />
-          </div>
-        )}
-        {open && holds.length === 0 && (
-          <p style={SOFT}>To deal here, bring a ship or mule train, or open an agency for a warehouse.</p>
-        )}
-        <div className="hn-table-wrap">
-        <table className="hn-table">
-          <thead>
-            <tr>
-              <th>Good</th>
-              <th className="num">Buy</th>
-              <th className="num">Sell</th>
-              <th className="num">Stock</th>
-              {holds.length > 0 && open && <th className="num">Held</th>}
-              {holds.length > 0 && open && <th />}
-            </tr>
-          </thead>
-          <tbody>
-            {goods.map(g => {
-              const e = cs.market[g]!;
-              const buy = priceAt(e, e.stock) * (1 + sp);
-              const sell = priceAt(e, e.stock) * (1 - sp);
-              const cheap = midPrice(e) < e.base * 0.85;
-              const dear = midPrice(e) > e.base * 1.2;
-              const held = hold[g as GoodId] ?? 0;
-              const buyA: GameAction = { type: 'BUY', unitId, city: cityId, good: g as GoodId, qty };
-              const sellA: GameAction = { type: 'SELL', unitId, city: cityId, good: g as GoodId, qty: Math.min(qty, held) || qty };
-              return (
-                <tr key={g}>
-                  <td style={{ color: cheap ? UI.good : dear ? UI.warn : UI.text, fontWeight: cheap || dear ? 700 : undefined }}><GoodName good={g as GoodId} /></td>
-                  <td className="num">{num(buy)}</td>
-                  <td className="num">{num(sell)}</td>
-                  <td className="num">{Math.floor(e.stock)}</td>
-                  {holds.length > 0 && open && <td className="num">{held}</td>}
-                  {holds.length > 0 && open && (
-                    <td className="hn-deal">
-                      <button type="button" id={`hn-buy-${g}`} className="kit-btn kit-btn--small nr-btn" disabled={!!why(buyA)} title={why(buyA) ?? `Buy ${qty}`}
-                        aria-label={`Buy ${qty} ${GOOD[g as GoodId].name}`} onClick={() => act(buyA)}>Buy</button>{' '}
-                      <button type="button" id={`hn-sell-${g}`} className="kit-btn kit-btn--small nr-btn" disabled={!!why(sellA)} title={why(sellA) ?? `Sell ${sellA.qty}`}
-                        aria-label={`Sell ${GOOD[g as GoodId].name}`} onClick={() => act(sellA)}>Sell</button>
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        </div>
-        <p style={{ ...SOFT, marginTop: '0.35rem' }}>
-          Goods in green are cheap here, in amber dear. Prices move as you deal: buying lifts them, selling drops them, and they drift back by the day.
-        </p>
-      </Section>
+      <MarketSection s={s} act={act} why={why} cityId={cityId} open={open} onHold={onHold} />
 
       {open && (
         <Section title="Your house here" icon="house">
@@ -367,9 +293,7 @@ export function UnitPanel({ s, act, why, unitId, onTarget, targeting, onSelectCi
       <Stat label="Upkeep" icon="ducats" value={`${num(upkeep(u), 1)} d a day`} />
       {def.capacity > 0 && (
         <>
-          <Stat label="Hold" icon="spices" value={`${cargoTotal(u.cargo)} of ${def.capacity}`} />
-          <div style={{ margin: '0.15rem 0 0.35rem' }}><Bar have={cargoTotal(u.cargo)} need={def.capacity} /></div>
-          <Stat label="Cargo" value={<Cargo cargo={u.cargo} />} />
+          <HoldSection s={s} act={act} why={why} u={u} />
           {(u.kind === 'mule' || u.kind === 'cog') && (
             <div style={{ margin: '0.5rem 0' }}>
               <Btn onClick={() => act({ type: 'GUARDS', unitId, on: !u.guards })}>
@@ -436,6 +360,7 @@ function CompanyBlock({ s, act, why, u }: PanelProps & { u: Unit }) {
   const patrolA: GameAction = { type: 'PATROL', unitId: u.id, on: u.task.kind !== 'patrol' };
   return (
     <>
+      <ArmyBlock s={s} act={act} why={why} u={u} />
       <Section title="Company" icon="company">
         <Stat label="Strength" icon="condotte" value={Math.round(strength(u))} />
         <Stat label="Men" value={troopCount(u.troops)} />
@@ -576,6 +501,7 @@ function RouteEditor({ s, act, why, u, onEditor }: PanelProps & { u: Unit; onEdi
           ))}
         </ol>
       )}
+      {stops.length > 1 && <RouteProfit s={s} u={u} stops={stops} />}
       {editing && (
         <div className="hn-route-edit">
           <div className="hn-row hn-addstop">
@@ -804,7 +730,7 @@ export function ContractsPanel({ s, onSelectUnit, onSelectCity }: { s: GameState
             <span className="hn-listbtn-side">{taskLabel(s, u)}</span>
           </button>
         ))}
-        {mine.map(c => <div key={c.id} style={{ margin: '0.3rem 0' }}><Bar have={c.progress} need={c.needed} /></div>)}
+        <ContractMissions s={s} mine={mine} onSelectUnit={onSelectUnit} onSelectCity={onSelectCity} />
       </Section>
       <Section title={`Offers (${offers.length})`} icon="debt">
         {offers.length === 0 && <Empty>No offers in cities open to you.</Empty>}
@@ -843,9 +769,7 @@ export function ChapterPanel({ s }: { s: GameState }) {
       ) : (
         <>
           <p style={SOFT}>{ch.intro}</p>
-          <div id="hn-objectives">
-          {objs.map((o, i) => <Objective key={o.text} o={o} hint={story ? STORY_HINTS[ch.index]?.[i] : undefined} />)}
-          </div>
+          <ObjectiveList objs={objs} hints={story ? STORY_HINTS[ch.index] : undefined} />
           <p style={{ ...SOFT, display: 'flex', gap: '0.4rem', alignItems: 'flex-start' }}><Icon name="ducats" size={18} /><span>Reward: {ch.reward.cash ? `${d(ch.reward.cash)}, ` : ''}{ch.reward.standing} standing{CHAPTERS[ch.index + 1]?.opens.length ? `, and the map opens: ${CHAPTERS[ch.index + 1].opens.map(r => REGION_NAMES[r] ?? r).join(', ')}` : ''}.</span></p>
         </>
       )}
@@ -883,17 +807,33 @@ const STORY_HINTS: Partial<Record<number, Partial<Record<number, string>>>> = {
 /** Done, for a tick: the figures met, and settled (free play's richest house is only a lead until 1484). */
 export const objectiveDone = (o: ObjectiveData) => o.have >= o.need && !o.provisional;
 
-/** One objective: its line, a tick when met, its figures, and the bar. */
-function Objective({ o, hint }: { o: ObjectiveData; hint?: string }) {
+/**
+ * The chapter's objectives (or free play's goal), each with its tip behind an info button; one tip
+ * open at a time (InfoTip.tsx). `#hn-objectives` is the guided tour's target.
+ */
+function ObjectiveList({ objs, hints }: { objs: ObjectiveData[]; hints?: Partial<Record<number, string>> }) {
+  const tips = useTipGroup();
+  return (
+    <div id="hn-objectives">
+      {objs.map((o, i) => <Objective key={o.text} o={o} hint={hints?.[i]} tips={tips} />)}
+    </div>
+  );
+}
+
+/** One objective: its line, its tip, a tick when met, its figures, and the bar. */
+function Objective({ o, hint, tips }: { o: ObjectiveData; hint?: string; tips: TipGroup }) {
   const done = objectiveDone(o);
+  const tipId = useTipId();
   return (
     <div className="hn-goal" data-objective={done ? 'done' : o.provisional ?? 'open'}>
       <div className="hn-goal-line">
-        <span style={{ color: done ? UI.good : UI.text, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: done ? 700 : undefined }}>
-          <Icon name={done ? 'check' : 'open'} size={16} />{o.text}
+        <span className="hn-goal-text" style={{ color: done ? UI.good : UI.text, fontWeight: done ? 700 : undefined }}>
+          <Icon name={done ? 'check' : 'open'} size={16} /><span>{o.text}</span>
+          {o.tip && <TipButton group={tips} id={tipId} label={`How to: ${o.text}`} />}
         </span>
         <span style={{ color: UI.textSoft, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.provisional ?? (o.need === 1 ? (o.have >= 1 ? 'done' : 'not yet') : `${num(o.have)} / ${num(o.need)}`)}</span>
       </div>
+      {o.tip && <TipBubble group={tips} id={tipId}>{o.tip}</TipBubble>}
       <Bar have={o.provisional ? Math.min(o.have, o.need * 0.9) : o.have} need={o.need} />
       {hint && !done && <p className="hn-goal-hint">{hint}</p>}
     </div>
@@ -921,9 +861,7 @@ function GoalPanel({ s }: { s: GameState }) {
       ) : g?.failed ? (
         <p style={{ ...SOFT, color: UI.bad, fontWeight: 700 }}>The game is over and the goal was not met.</p>
       ) : null}
-      <div id="hn-objectives">
-        {objs.map(o => <Objective key={o.text} o={o} />)}
-      </div>
+      <ObjectiveList objs={objs} />
       {g && (
         <div className="hn-card" style={{ margin: '0.5rem 0 0.9rem' }}>
           <Stat label="Your net worth" icon="worth" value={d(g.worth)} />
