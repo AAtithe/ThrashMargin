@@ -21,6 +21,10 @@ import { FONT, UI, money } from '../theme';
 import PortalNav from '../components/PortalNav';
 import { Button, Label, Panel, bodySmall, buttonClass, dataText } from '../components/ui';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
+import { matchApi } from '../lib/matchClient';
+import OnlineMatches from '../components/OnlineMatches';
+
+const onlineApi = matchApi('steady-eddie');
 
 /**
  * Every optional rule, in the order they are offered. One row here is the whole of a switch: the
@@ -126,8 +130,14 @@ export default function Lobby() {
   const [level, setLevel] = useState<Difficulty>(DEFAULT_DIFFICULTY);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  /** On this device (hot seat and computer rivals) or online, each haulier on their own account. */
+  const [where, setWhere] = useState<'here' | 'online'>('here');
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const online = where === 'online';
 
-  const total = humans + ai;
+  // Online, a match always has at least two accounts at the table.
+  const seats = online ? Math.max(2, humans) : humans;
+  const total = seats + ai;
   const tooMany = total > MAX_HAULIERS;
 
   const setHumanCount = (n: number) => {
@@ -143,6 +153,14 @@ export default function Lobby() {
     if (tooMany || busy) return;
     setBusy(true);
     try {
+      if (online) {
+        setOnlineError(null);
+        // The server chooses the seed, so nobody at the table picks the dice (api/game/match.ts).
+        const r = await onlineApi.create({ players: seats, aiCount: ai, name, difficulty: level, hazards });
+        if (!r.ok) { setOnlineError(r.message); return; }
+        navigate(`/match/${r.data.matchId}`);
+        return;
+      }
       const id = await createGame(name, {
         humanNames: humanNames.slice(0, humans),
         aiCount: ai,
@@ -241,18 +259,43 @@ export default function Lobby() {
             />
           </div>
 
+          <div style={field}>
+            <Label>Where</Label>
+            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+              <Button id="se-where-here" tone={online ? 'quiet' : 'primary'} onClick={() => setWhere('here')}>
+                On this device
+              </Button>
+              <Button id="se-where-online" tone={online ? 'primary' : 'quiet'} onClick={() => setWhere('online')}>
+                Online
+              </Button>
+            </div>
+            {online && (
+              <p data-testid="se-online-note" style={{ ...bodySmall, fontSize: '0.75rem', margin: 0, color: UI.textFaint }}>
+                Each haulier plays from their own account and screen. You get an invite code to send the
+                others; the run begins when every seat is taken and you start it. Turns are taken in
+                order, and the game waits for whoever has the turn.
+              </p>
+            )}
+          </div>
+
           <div style={{ display: 'flex', gap: '1.2rem', flexWrap: 'wrap' }}>
             <div style={field}>
-              <Label>Human hauliers</Label>
-              <Counter value={humans} min={1} max={MAX_HAULIERS} onChange={setHumanCount} />
+              <Label>{online ? 'Hauliers online' : 'Human hauliers'}</Label>
+              <Counter
+                label={online ? 'hauliers online' : 'human hauliers'}
+                value={seats}
+                min={online ? 2 : 1}
+                max={MAX_HAULIERS}
+                onChange={setHumanCount}
+              />
             </div>
             <div style={field}>
               <Label>Computer rivals</Label>
-              <Counter value={ai} min={0} max={MAX_HAULIERS - 1} onChange={setAi} />
+              <Counter label="computer rivals" value={ai} min={0} max={MAX_HAULIERS - 1} onChange={setAi} />
             </div>
           </div>
 
-          {humans > 1 && (
+          {!online && humans > 1 && (
             <div style={field}>
               <Label>Who is playing</Label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
@@ -276,6 +319,7 @@ export default function Lobby() {
             </div>
           )}
 
+          {!online && (
           <div style={field}>
             <Label>Seed (optional)</Label>
             <input
@@ -291,6 +335,7 @@ export default function Lobby() {
               the identical season twice.
             </p>
           </div>
+          )}
 
           <div style={field}>
             <Label>How to play</Label>
@@ -366,12 +411,24 @@ export default function Lobby() {
             </p>
           )}
 
+          {onlineError && (
+            <div role="alert" style={{ ...bodySmall, border: `1px solid ${UI.bad}`, color: UI.text, padding: '0.5rem 0.7rem' }}>
+              {onlineError}
+            </div>
+          )}
+
           <div>
-            <Button tone="primary" disabled={tooMany || busy} onClick={begin}>
-              {busy ? <BusyLabel>Casting off…</BusyLabel> : `Begin with ${total} hauliers →`}
+            <Button id="se-begin" tone="primary" disabled={tooMany || busy} onClick={begin}>
+              {busy
+                ? <BusyLabel>{online ? 'Opening the match…' : 'Casting off…'}</BusyLabel>
+                : online
+                  ? `Create an online match for ${total} hauliers →`
+                  : `Begin with ${total} hauliers →`}
             </Button>
           </div>
         </Panel>
+
+        <OnlineMatches me={user.username} />
 
         <Panel title="Your runs" aside={saves.length > 0 ? <Label>{saves.length}</Label> : undefined}>
           {!savesLoaded ? (
@@ -488,11 +545,14 @@ function relTime(ts: number): string {
 }
 
 function Counter({
+  label,
   value,
   min,
   max,
   onChange,
 }: {
+  /** What is being counted, for the buttons' names: "Fewer computer rivals". */
+  label: string;
   value: number;
   min: number;
   max: number;
@@ -500,13 +560,13 @@ function Counter({
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-      <Button tone="quiet" disabled={value <= min} onClick={() => onChange(value - 1)}>
+      <Button tone="quiet" aria-label={`Fewer ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>
         −
       </Button>
       <span style={{ ...dataText, fontSize: '1rem', minWidth: '1.2rem', textAlign: 'center' }}>
         {value}
       </span>
-      <Button tone="quiet" disabled={value >= max} onClick={() => onChange(value + 1)}>
+      <Button tone="quiet" aria-label={`More ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}>
         +
       </Button>
     </div>

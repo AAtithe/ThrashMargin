@@ -41,6 +41,7 @@ troop costs gold to raise and food to keep, and food is the hard ceiling on the 
 | `shared/sim/leaders.ts` | Historical leaders (`factionLeaders`): identity and trait. A trait reaches the numbers through the faction's effect list, `fxOf(faction)`, which production functions require as a branded `FxList`; never pass a bare research list. |
 | `shared/sim/wonders.ts` | Wonders (`enableWonders`): one each in the world, held with the territory. `Territory.wonder` and `FactionState.wonders` must move together; the harness checks they agree after every action. |
 | `shared/sim/validate.ts` | `checkSave`, the server's check on a save before storing it. Never refuse a legitimate save: the harness runs it on every state of every whole game. |
+| `api/game/match.ts` | Online play (two accounts, built on hot seat): the match rules the server runs. Moves pass `parseAction` (validate.ts, shape only) and then `processAction`. Served at `/api/play/thrash-margin?op=...`; see `multiplayer-scope.md` at the repo root. |
 | `scripts/drive.ts` | Headless rules harness (`npm run drive:tm` from the repo root). |
 | `client/src/pages/Game.tsx` | The game screen: board, sidebar tabs, top bar, modals. |
 | `client/src/components/` | MapView, TerritoryPanel, OrdersPanel, RealmPanel, ResearchPanel, LogPanel, Modals, HistoryChart, GuidedTour, ui, Icon. |

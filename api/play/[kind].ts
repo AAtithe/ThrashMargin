@@ -7,6 +7,9 @@ import steadyEddie from '../../packages/steady-eddie/api/game/index';
 import fireline from '../../packages/fireline/api/game/index';
 import foundersLedger from '../../packages/founders-ledger/api/game/index';
 import houseOfNiccolo from '../../packages/house-of-niccolo/api/game/index';
+import thrashMarginMatch from '../../packages/thrash-margin/api/game/match';
+import teaRaceMatch from '../../packages/tea-race/api/game/match';
+import steadyEddieMatch from '../../packages/steady-eddie/api/game/match';
 import { getDb } from '../../packages/thrash-margin/api/_lib/db';
 import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
@@ -31,6 +34,14 @@ const HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) => unkn
   fireline,
   'founders-ledger': foundersLedger,
   'house-of-niccolo': houseOfNiccolo,
+};
+
+// Online play (multiplayer-scope.md): /api/play/<game>?op=..., for the games that offer it. Each is
+// one more module in this same function, never a new Vercel function.
+const MATCH_HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) => unknown> = {
+  'thrash-margin': thrashMarginMatch,
+  'tea-race': teaRaceMatch,
+  'steady-eddie': steadyEddieMatch,
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -60,6 +71,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       message: 'Your account does not have access to this game. Ask an admin if you think it should.',
       code: 'no_game_access',
     });
+  }
+  if (queryParam(req, 'op') !== undefined) {
+    const match = kind && Object.prototype.hasOwnProperty.call(MATCH_HANDLERS, kind) ? MATCH_HANDLERS[kind] : undefined;
+    if (!match) return res.status(404).json({ message: 'This game has no online play.' });
+    return match(req, res);
   }
   return run(req, res);
 }

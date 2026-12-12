@@ -22,6 +22,8 @@ export const LIMITS = {
   // The Founder's Ledger's coach (Claude), per account: a burst ceiling and a daily one.
   coach: { bucket: 'coach', max: 30, windowMinutes: 60 },
   coachDay: { bucket: 'coach-day', max: 120, windowMinutes: 1440 },
+  // Online play (matchApi.ts), per account: creating and joining matches together.
+  match: { bucket: 'match', max: 30, windowMinutes: 60 },
 } satisfies Record<string, Limit>;
 
 export async function isOverLimit(db: Pool, limit: Limit, key: string): Promise<boolean> {

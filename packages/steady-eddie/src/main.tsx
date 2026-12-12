@@ -4,6 +4,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Lobby from './pages/Lobby';
 import Tutorial from './pages/Tutorial';
 import GameScreen from './pages/GameScreen';
+import Match from './pages/Match';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
 import './portal.css';
@@ -23,6 +24,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/" element={<Lobby />} />
         <Route path="/how-to-play" element={<Tutorial />} />
         <Route path="/game/:id" element={<GameScreen />} />
+        <Route path="/match/:id" element={<Match />} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>,

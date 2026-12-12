@@ -1,0 +1,141 @@
+// GENERATED from shared/portal/server/matchApi.ts by scripts/sync-shared.mjs. Do not edit this copy: edit the original,
+// then run `npm run sync-shared`. `npm run check` fails while any copy differs.
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { requireUser } from './auth';
+import { handleCors } from './cors';
+import { getDb } from './db';
+import { queryParam } from './query';
+import { LIMITS, isOverLimit, recordEvent } from './rateLimit';
+import {
+  applyMatchAction,
+  cleanInviteCode,
+  createMatch,
+  getMatch,
+  joinMatch,
+  leaveLobby,
+  listMatches,
+  matchLog,
+  startMatch,
+  type MatchRules,
+  type SeatInfo,
+} from './matches';
+
+/**
+ * The HTTP side of matches.ts, one handler per game that offers online play. Served at
+ * /api/play/<game>?op=... through api/play/[kind].ts, which has already checked sign-in and the
+ * account's access to the game before this runs; this checks sign-in again, as every handler does.
+ *
+ *   GET  ?op=list                          the caller's matches in this game
+ *   GET  ?op=get&match=<id>[&since=<v>]    one match; { unchanged: true } if still at version v
+ *   POST ?op=create   { config, seats }     a new lobby; answers its id and invite code
+ *   POST ?op=join     { code }              take a seat by invite code
+ *   POST ?op=start&match=<id>               the host starts a full lobby
+ *   POST ?op=leave&match=<id>               leave a lobby (the host leaving closes it)
+ *   POST ?op=act&match=<id>  { action, version }   one move
+ *   GET  ?op=log&match=<id>                 the moves in order, once the match is over
+ */
+export interface MatchSpec {
+  /** The game key, as games.game and shared/games.ts. */
+  game: string;
+  rules: MatchRules;
+  /**
+   * From a create request's body: the config to store (cleaned: nothing the lobby could not have
+   * produced) and the number of seats. Anything the game needs chosen once, such as the dice seed,
+   * is chosen here, on the server. A string is a reason to refuse, shown to the player.
+   */
+  prepare(body: Record<string, unknown>): { config: unknown; seats: number } | string;
+  /** The opening state. Pure: everything it needs is in the config prepare returned. */
+  build(config: unknown, seats: SeatInfo[], matchId: string): unknown;
+}
+
+const REFUSALS: Record<string, [number, string]> = {
+  not_found: [404, 'Match not found.'],
+  bad_seats: [400, 'That number of players is not offered.'],
+  limit: [409, 'You are in as many open matches of this game as one account may be. Finish or leave one first.'],
+  full: [409, 'That match is full.'],
+  not_host: [403, 'Only the host can start the match.'],
+  started: [409, 'That match has already started.'],
+  seats_open: [409, 'Every seat must be taken before the match can start.'],
+  too_large: [413, 'That is larger than the portal accepts.'],
+  illegal: [422, 'That move is not allowed now.'],
+  stale: [409, 'The board has changed since you last saw it. It has been refreshed.'],
+  not_active: [409, 'That match is not being played.'],
+};
+
+function refuse(res: VercelResponse, reason: string) {
+  const [status, message] = REFUSALS[reason] ?? [500, 'Server error'];
+  return res.status(status).json({ message, code: reason });
+}
+
+const toInt = (v: string | undefined) => (v !== undefined && /^\d{1,9}$/.test(v) ? Number(v) : undefined);
+
+export function matchHandler(spec: MatchSpec) {
+  return async function handler(req: VercelRequest, res: VercelResponse) {
+    if (handleCors(req, res)) return;
+    const user = await requireUser(req, res);
+    if (!user) return;
+    const db = getDb();
+    const op = queryParam(req, 'op');
+    const matchId = queryParam(req, 'match') ?? '';
+    const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
+    const game = spec.game;
+    const userId = user.userId;
+
+    try {
+      if (req.method === 'GET') {
+        if (op === 'list') return res.json({ matches: await listMatches(db, { game, userId }) });
+        if (op === 'get') {
+          const m = await getMatch(db, { game, matchId, userId, rules: spec.rules, sinceVersion: toInt(queryParam(req, 'since')) });
+          if (m === null) return refuse(res, 'not_found');
+          return res.json(m === 'unchanged' ? { unchanged: true } : { match: m });
+        }
+        if (op === 'log') {
+          const log = await matchLog(db, { game, matchId, userId });
+          return log === null ? refuse(res, 'not_found') : res.json({ log });
+        }
+        return res.status(404).json({ message: 'Unknown request' });
+      }
+
+      if (req.method !== 'POST') return res.status(405).end();
+
+      if (op === 'create' || op === 'join') {
+        // Creating and joining share one limit: both put a row in the database at a stranger's
+        // request (a join is the code holder's request, but codes are guessable in bulk).
+        if (await isOverLimit(db, LIMITS.match, userId)) {
+          return res.status(429).json({ message: 'Too many matches started or joined in the last hour. Try again later.' });
+        }
+        await recordEvent(db, LIMITS.match, userId);
+        if (op === 'create') {
+          const prepared = spec.prepare(body);
+          if (typeof prepared === 'string') return res.status(400).json({ message: prepared });
+          const r = await createMatch(db, { game, hostId: userId, seats: prepared.seats, config: prepared.config });
+          return r.ok ? res.status(201).json({ matchId: r.id, inviteCode: r.inviteCode }) : refuse(res, r.reason);
+        }
+        const code = cleanInviteCode(body.code);
+        if (!code) return refuse(res, 'not_found');
+        const r = await joinMatch(db, { game, code, userId });
+        return r.ok ? res.json({ matchId: r.id, seat: r.seat }) : refuse(res, r.reason);
+      }
+
+      if (op === 'start') {
+        const r = await startMatch(db, { game, matchId, userId, build: spec.build });
+        return r.ok ? res.json({ version: r.version }) : refuse(res, r.reason);
+      }
+      if (op === 'leave') {
+        const r = await leaveLobby(db, { game, matchId, userId });
+        return r.ok ? res.json({ deleted: r.deleted }) : refuse(res, r.reason);
+      }
+      if (op === 'act') {
+        const r = await applyMatchAction(db, {
+          game, matchId, userId, action: body.action, expectedVersion: body.version, rules: spec.rules,
+        });
+        if (r.ok) return res.json({ version: r.version, seq: r.seq, status: r.status, state: r.state });
+        return refuse(res, r.reason);
+      }
+      return res.status(404).json({ message: 'Unknown request' });
+    } catch (err) {
+      console.error(`match ${op} error`, err);
+      return res.status(500).json({ message: 'Server error' });
+    }
+  };
+}

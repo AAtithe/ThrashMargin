@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useGameHybrid } from '../hooks/useGameHybrid';
+import { useGameHybrid, type GameHook } from '../hooks/useGameHybrid';
+import type { OnlineInfo } from '../hooks/useGameMatch';
 import { sourcesFor, planRoute, depotName } from '../sim/content';
 import { SEASON_NAMES, planFastestRoute, roundsLeftInSeason, seasonOf, gameYear } from '../sim/weather';
 import { destinationOf } from '../sim/movement';
@@ -38,10 +39,21 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
 import { clearToken } from '../lib/portalAuth';
 
-export default function GameScreen() {
+/** A saved game (/game/:id), on this account or in this browser. */
+export default function SavedGame() {
   const { id } = useParams();
+  const game = useGameHybrid();
+  return <GameScreen id={id} game={game} online={null} />;
+}
+
+/**
+ * The game screen, for a saved game or an online match (pages/Match.tsx). Online, `online` names the
+ * haulier this browser plays: only that haulier's turn offers orders, and every other haulier's turn
+ * reads as theirs, exactly as a computer haulier's does offline.
+ */
+export function GameScreen({ id, game, online }: { id: string | undefined; game: GameHook; online: OnlineInfo | null }) {
   const navigate = useNavigate();
-  const { state, error, loadGame, dispatch } = useGameHybrid();
+  const { state, error, loadGame, dispatch } = game;
 
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [targetDepot, setTargetDepot] = useState<DepotId | null>(null);
@@ -54,6 +66,10 @@ export default function GameScreen() {
   }, [id]);
 
   const haulier = state?.hauliers[state.activeIndex] ?? null;
+  /** Whether this screen gives the active haulier's orders: a human haulier, and online, this browser's. */
+  const mine = !!haulier && haulier.kind === 'human' && (!online || haulier.id === online.haulierId);
+  /** Whose view the shared panels take: this browser's haulier online, the active haulier offline. */
+  const viewerId = online ? online.haulierId : haulier?.id ?? null;
   const myVehicles = useMemo(
     () => (state && haulier ? state.vehicles.filter(s => s.ownerId === haulier.id) : []),
     [state, haulier],
@@ -108,7 +124,7 @@ export default function GameScreen() {
   const boardRef = useRef<HTMLElement | null>(null);
 
   // Orders slide in once a human haulier has rolled: that is the moment there is something to do.
-  const actKey = state && haulier?.kind === 'human' && state.phase === 'act' ? `${state.turn}` : null;
+  const actKey = state && mine && state.phase === 'act' ? `${state.turn}` : null;
   useEffect(() => {
     if (actKey) openOrders(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -231,7 +247,8 @@ export default function GameScreen() {
   // Hooks live above the `if (!state)` bail-out below; one placed after it renders conditionally,
   // which typechecks, passes the harness, and blanks the screen.
   useEffect(() => {
-    if (tourOffered || !state || !haulier) return;
+    // No guided run online: it would hold the table up while the others wait.
+    if (tourOffered || !state || !haulier || online) return;
     if (haulier.kind !== 'human' || state.phase === 'over' || state.round > 1 || state.turn > 1) return;
     setTourOffered(true);
     if (hasSeenGuidedTour()) return;
@@ -334,7 +351,7 @@ export default function GameScreen() {
   }
 
   const selectedVehicle = state.vehicles.find(s => s.id === selectedVehicleId) ?? null;
-  const isHuman = haulier?.kind === 'human';
+  const isHuman = mine;
   const canAct = state.phase === 'act' && isHuman;
 
   const mustRoll = state.phase === 'roll' && isHuman;
@@ -376,7 +393,7 @@ export default function GameScreen() {
   /** A run the tour could teach from where the fleet stands right now, or null if there isn't one
    *  (nothing affordable or reachable, everything struck, or every vehicle on the road). */
   const tourCandidate: TourPlan | null = (() => {
-    if (!haulier || !isHuman || over) return null;
+    if (!haulier || !isHuman || over || online) return null;
     const parked = myVehicles.find(ve => ve.location) ?? null;
     return parked ? planFirstRun(state, haulier, parked) : null;
   })();
@@ -404,13 +421,21 @@ export default function GameScreen() {
           <span style={{ ...dataText, fontSize: '0.72rem', color: UI.textFaint }}>
             round {state.round}
           </span>
+          {online && (
+            <span data-testid="se-online-tag" style={{ ...dataText, fontSize: '0.66rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: UI.textFaint }}>
+              online
+            </span>
+          )}
         </div>
 
         {haulier && !over && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
               <span style={{ width: 9, height: 9, borderRadius: '50%', background: haulier.colour }} />
-              <span style={{ fontFamily: FONT.display, fontSize: '0.92rem' }}>{haulier.name}</span>
+              <span style={{ fontFamily: FONT.display, fontSize: '0.92rem' }}>
+                {haulier.name}
+                {online && haulier.id === online.haulierId ? ' (you)' : ''}
+              </span>
             </span>
             <span style={{ ...dataText, fontSize: '0.8rem', color: UI.brass, position: 'relative' }}>
               <CountUp value={haulier.cash} format={money} />
@@ -486,7 +511,7 @@ export default function GameScreen() {
           contracts={state.contracts}
           selectedVehicleId={selectedVehicleId}
           plannedRoute={plannedRoute}
-          viewerId={haulier?.id ?? null}
+          viewerId={viewerId}
           season={season}
           showTheft={state.hazards?.theft ?? false}
           focusDepot={focusDepot}
@@ -525,7 +550,7 @@ export default function GameScreen() {
         )}
         {!ordersOpen && (
           <button type="button" className="tr-launcher" style={{ ...launcher, right: 12 }} onClick={() => openOrders(true)}>
-            {haulier?.kind === 'human' ? 'Your fleet and orders' : 'Fleets and log'}
+            {mine ? 'Your fleet and orders' : 'Fleets and log'}
             {awaiting.length > 0 && <span style={{ ...launcherNote, color: UI.warn }}>{awaiting.length} awaiting orders</span>}
           </button>
         )}
@@ -572,7 +597,7 @@ export default function GameScreen() {
           aria-hidden={!ordersOpen}
           aria-label="Your fleet and orders"
         >
-          <PanelHead title={haulier?.kind === 'human' ? 'Your fleet and orders' : 'Fleets and log'} onClose={() => setOrdersOpen(false)} />
+          <PanelHead title={mine ? 'Your fleet and orders' : 'Fleets and log'} onClose={() => setOrdersOpen(false)} />
           <div style={panelBody} className="tr-panel-body">
             {haulier && (
               <>
@@ -619,7 +644,7 @@ export default function GameScreen() {
               </>
             )}
 
-            <RivalFleets state={state} viewerId={haulier?.id ?? null} />
+            <RivalFleets state={state} viewerId={viewerId} />
             <ChronicleLog log={shown?.log ?? state.log} hauliers={state.hauliers} />
           </div>
         </aside>
@@ -706,19 +731,26 @@ export default function GameScreen() {
                 </span>
               </>
             ) : (
-              <span style={{ ...bodySmall, color: UI.textFaint }}>
-                {(frame ? frame.state.hauliers.find(h => h.id === frame.haulierId) : haulier)?.name} is taking
-                their turn…
+              <span data-testid={online ? 'se-waiting' : undefined} style={{ ...bodySmall, color: UI.textFaint }}>
+                {online && !frame && haulier?.kind === 'human'
+                  ? `${haulier.name} has the turn. This screen moves on by itself when they end it; you can leave and come back.`
+                  : `${(frame ? frame.state.hauliers.find(h => h.id === frame.haulierId) : haulier)?.name} is taking their turn…`}
               </span>
             )}
           </div>
       </main>
 
+      {online && error && (
+        <div role="alert" style={onlineAlert}>
+          {error}
+        </div>
+      )}
+
       {/* New log entries, read to a screen reader as they land (the log panel may be put away). */}
       <LogAnnouncer log={shown?.log ?? state.log} />
 
       {/* Notable events pop as cards so the game can be watched rather than read. */}
-      <EventCards log={shown?.log ?? state.log} hauliers={state.hauliers} viewerId={haulier?.id ?? null} />
+      <EventCards log={shown?.log ?? state.log} hauliers={state.hauliers} viewerId={viewerId} />
 
       {/* --- Overlays -------------------------------------------------------------------- */}
       {/* Hidden, not unmounted, while a handover card owns the screen or another hotseat player has
@@ -1003,5 +1035,21 @@ const victoryCard: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: '0.7rem',
+  boxSizing: 'border-box',
+};
+
+/** A refused or unsent online move: shown over the board, since the board has just been reloaded. */
+const onlineAlert: React.CSSProperties = {
+  position: 'fixed',
+  top: 64,
+  left: '50%',
+  transform: 'translateX(-50%)',
+  maxWidth: 'min(560px, calc(100vw - 24px))',
+  background: UI.panel,
+  border: `1px solid ${UI.bad}`,
+  color: UI.text,
+  padding: '0.5rem 0.8rem',
+  fontSize: '0.85rem',
+  zIndex: 45,
   boxSizing: 'border-box',
 };

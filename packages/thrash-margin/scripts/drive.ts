@@ -13,7 +13,7 @@ import {
   NEUTRAL, PLAYER, PRESETS, RULE_TOGGLES, TRADE_LOT, TRADE_LOTS_PER_TURN, TRADE_PRICES,
   CLASSIC_TECHS, EXPANDED_TECHS, FORKS, TECH_BY_ID, annexCost, apFor, apCost, closedBy, effectsOf, foodOf,
   fortificationOf, goldOf, matOf, popOf, recruitCostOf, researchWinBranch, techFor, techsFor, tradeLotsOf,
-  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, checkSave, fxList, fxOf, LEADERS, LEADER_BY_ID, WONDERS, WONDER_BY_ID, WONDER_SCORE, scoreOf,
+  treeProblem, upgradeCost, victoryPath, researchOf, CAMPAIGN_SCENARIOS, checkSave, parseAction, fxList, fxOf, LEADERS, LEADER_BY_ID, WONDERS, WONDER_BY_ID, WONDER_SCORE, scoreOf,
   createInitialState, defenceOf, economicTarget, explain, friendlyPath, incomeOf, migrateState, neighboursOf,
   nextAiAction, playAiTurn, presetConfig, processAction, resolveCombat, sanitizeConfig, troopCapOf, troopsToWin,
   type TechDef,
@@ -855,12 +855,19 @@ function invariants(s: GameState, where: string) {
   assertions++;
 }
 
+/** JSON with keys sorted, so two objects built in a different key order compare equal. */
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
+}
+
 function playGame(cfg: GameConfig, seed: number, maxTurns: number, everyAction: boolean): GameState {
   let s = createInitialState(`g${seed}`, cfg, { seed, createdAt: 1_000_000 });
   while (s.status === 'active' && s.turn <= maxTurns) {
     if (everyAction) {
       // Step the stand-in one action at a time so invariants are checked between actions too.
       for (let a = nextAiAction(s); a; a = nextAiAction(s)) {
+        const sent = parseAction(JSON.parse(JSON.stringify(a)));
+        check(canonical(sent) === canonical(a), `${cfg.mapId}: an online match would accept the move as sent (${JSON.stringify(a)})`);
         const next = processAction(s, a);
         check(next !== s, `${cfg.mapId}: the AI only proposes legal actions`);
         s = next;
@@ -874,6 +881,30 @@ function playGame(cfg: GameConfig, seed: number, maxTurns: number, everyAction: 
     invariants(s, `${cfg.mapId}/${cfg.diff}/${seed} t${s.turn}`);
   }
   return s;
+}
+
+section('online moves: the shape check refuses what no screen could send');
+{
+  const refused: unknown[] = [
+    null, 'END_TURN', [], {}, { type: 'NOPE' },
+    { type: 'ATTACK', fromId: 1, toId: 2, troops: '5' },
+    { type: 'ATTACK', fromId: 1, toId: 2, troops: 2.5 },
+    { type: 'ATTACK', fromId: 1, toId: 2, troops: 0 },
+    { type: 'ATTACK', fromId: -1, toId: 2, troops: 3 },
+    { type: 'ATTACK', fromId: 1, toId: 2, troops: 3, support: [{ fromId: 3, troops: 'x' }] },
+    { type: 'ATTACK', fromId: 1, toId: 2, troops: 3, support: Array(17).fill({ fromId: 3, troops: 1 }) },
+    { type: 'RECRUIT', nodeId: 1, amount: 1e9 },
+    { type: 'BUILD', nodeId: 1, building: 'castle' },
+    { type: 'BUILD', nodeId: 1, building: 'constructor' },
+    { type: 'RESEARCH', techId: '../x' },
+    { type: 'SPY', nodeId: 1, mode: 'steal' },
+    { type: 'TRADE', resource: 'gold', side: 'buy', lots: 1 },
+    { type: 'CHOICE', choiceIndex: 10 },
+    { type: 'CEASEFIRE', faction: 9 },
+  ];
+  for (const r of refused) check(parseAction(r) === null, `refused as an online move: ${JSON.stringify(r)}`);
+  const extra = parseAction({ type: 'MOVE', fromId: 1, toId: 2, troops: 3, actionsLeft: 99, __proto__: { x: 1 } });
+  check(canonical(extra) === canonical({ type: 'MOVE', fromId: 1, toId: 2, troops: 3 }), 'an online move carries nothing but its own fields');
 }
 
 section('whole games: every map at every difficulty, invariants after every turn');

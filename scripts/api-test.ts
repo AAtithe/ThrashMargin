@@ -73,6 +73,14 @@ const claudeStub = http.createServer((req, res) => {
 });
 
 type Handler = (req: any, res: any) => unknown;
+
+/** Equal as JSON, ignoring key order (Postgres reorders jsonb keys) and undefined fields. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): string =>
+    JSON.stringify(JSON.parse(JSON.stringify(v ?? null)), (_k, x) =>
+      x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x);
+  return norm(a) === norm(b);
+}
 let handlers: Record<string, Handler>;
 
 let failures = 0;
@@ -181,6 +189,9 @@ async function resetDatabase(mode: 'fresh' | 'legacy') {
       DROP TABLE admin_audit;
       DROP TABLE rate_events;
       DROP TABLE portal_settings;
+      DROP TABLE match_actions;
+      DROP TABLE match_seats;
+      DROP TABLE matches;
       DROP TABLE outreach_sends;
       DROP TABLE outreach_contacts;
       CREATE TABLE player_stats (user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -1037,6 +1048,253 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok(reset2.status === 200, 'reset: carol reset by admin');
   ok((await call(handlers.profile, 'GET', {}, undefined, changed.body.token)).status === 401, 'reset: signs the player out everywhere');
 
+  // --- Matches (shared/portal/server/matches.ts) -------------------------------------------------------
+  // No endpoint uses these yet, so the library is driven directly, with a toy game standing in for a
+  // real one: seats take turns adding 1 to 3 to a running total, and the match ends at 10 or more.
+  let mid = '';
+  let seatOf: Record<string, number> = {};
+  let annHosts: any;
+  {
+  const M = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/matches'));
+  const { getDb } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db'));
+  const mdb = getDb();
+  type Toy = { turn: number; seats: number; total: number };
+  const toyRules = {
+    apply(st: Toy, seat: number, a: any) {
+      if (seat !== st.turn || !Number.isInteger(a?.add) || a.add < 1 || a.add > 3) return st;
+      return { ...st, total: st.total + a.add, turn: (st.turn + 1) % st.seats };
+    },
+    finished: (st: Toy) => st.total >= 10,
+    view: (st: Toy, seat: number) => ({ ...st, you: seat }),
+  };
+  const build = (_cfg: unknown, seats: { seat: number }[]) => ({ turn: 0, seats: seats.length, total: 0 });
+  const tomId = tom.body.userId as string;
+  const carolId = carolLogin.body.userId as string;
+  const G = 'tea_race';
+
+  ok((await M.createMatch(mdb, { game: G, hostId: tomId, seats: 1, config: {} })).reason === 'bad_seats', 'matches: one seat refused');
+  ok((await M.createMatch(mdb, { game: G, hostId: tomId, seats: 9, config: {} })).reason === 'bad_seats', 'matches: nine seats refused');
+  const made = await M.createMatch(mdb, { game: G, hostId: tomId, seats: 3, config: { seed: 7 } });
+  ok(made.ok && /^[A-HJ-NP-Z2-9]{8}$/.test(made.inviteCode), `matches: created with a readable invite code (${made.inviteCode})`);
+  mid = made.id as string;
+  const tomView = await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, rules: toyRules });
+  ok(tomView?.status === 'lobby' && tomView.seat === 0 && tomView.seats.length === 3 && tomView.state === null, 'matches: host in seat 0 of a lobby, no state yet');
+  ok(tomView?.inviteCode === made.inviteCode, 'matches: the lobby shows its invite code to a seated player');
+  ok((await M.getMatch(mdb, { game: G, matchId: mid, userId: annId, rules: toyRules })) === null, 'matches: an account not seated cannot read it');
+  ok((await M.getMatch(mdb, { game: 'steady_eddie', matchId: mid, userId: tomId, rules: toyRules })) === null, 'matches: another game cannot reach it by id');
+  ok((await M.getMatch(mdb, { game: G, matchId: 'not-a-uuid', userId: tomId, rules: toyRules })) === null, 'matches: a malformed id is simply not found');
+  ok(M.cleanInviteCode(` ${made.inviteCode.slice(0, 4).toLowerCase()}-${made.inviteCode.slice(4)} `) === made.inviteCode, 'matches: an invite code typed loosely is understood');
+  ok(M.cleanInviteCode('ABCD0OIL') === null && M.cleanInviteCode(42) === null, 'matches: a code that cannot be one is refused');
+
+  ok((await M.joinMatch(mdb, { game: 'steady_eddie', code: made.inviteCode, userId: annId })).reason === 'not_found', 'matches: a code only works in its own game');
+  const annJoin = await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: annId });
+  ok(annJoin.ok && annJoin.seat === 1, 'matches: ann joins seat 1');
+  const again = await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: annId });
+  ok(again.ok && again.seat === 1, 'matches: joining twice keeps the same seat');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build })).reason === 'seats_open', 'matches: cannot start with a seat open');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: annId, build })).reason === 'not_host', 'matches: only the host starts');
+  const left = await M.leaveLobby(mdb, { game: G, matchId: mid, userId: annId });
+  ok(left.ok && !left.deleted, 'matches: a guest leaving the lobby frees the seat');
+  // Two joining at once: both seated, in different seats.
+  const [j1, j2] = await Promise.all([
+    M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: annId }),
+    M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: carolId }),
+  ]);
+  ok(j1.ok && j2.ok && j1.seat !== j2.seat && [1, 2].includes(j1.seat) && [1, 2].includes(j2.seat), 'matches: two joining at once get different seats');
+  const outsider = await auth('register', { username: 'mallory', email: 'mallory@x.test', password: 'secret11' }, '10.4.4.4');
+  ok(outsider.status === 201, 'matches: a fourth account registered');
+  const outsiderId = outsider.body.userId as string;
+  ok((await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: outsiderId })).reason === 'full', 'matches: a full lobby refuses another player');
+  ok((await M.applyMatchAction(mdb, { game: G, matchId: mid, userId: tomId, action: { add: 1 }, rules: toyRules })).reason === 'not_active', 'matches: no actions before the start');
+
+  const started = await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build });
+  ok(started.ok, 'matches: host starts a full lobby');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build })).reason === 'started', 'matches: cannot start twice');
+  ok((await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: outsiderId })).reason === 'not_found', 'matches: the invite code dies once the match starts');
+  ok((await M.leaveLobby(mdb, { game: G, matchId: mid, userId: carolId })).reason === 'started', 'matches: leaving a running match is not yet a rule');
+  seatOf = { [tomId]: 0, [annId]: j1.seat, [carolId]: j2.seat };
+  const bySeat = Object.fromEntries(Object.entries(seatOf).map(([u, s]) => [s, u]));
+
+  const act = (userId: string, action: unknown, expectedVersion?: number) =>
+    M.applyMatchAction(mdb, { game: G, matchId: mid, userId, action, expectedVersion, rules: toyRules });
+  ok((await act(bySeat[1], { add: 1 })).reason === 'illegal', 'matches: acting out of turn refused');
+  ok((await act(tomId, { add: 9 })).reason === 'illegal', 'matches: an illegal action refused');
+  ok((await act(tomId, [1])).reason === 'illegal' && (await act(tomId, 'add')).reason === 'illegal', 'matches: an action that is not an object refused');
+  ok((await act(tomId, { add: 1, pad: 'x'.repeat(20_000) })).reason === 'too_large', 'matches: an oversized action refused');
+  ok((await act(outsiderId, { add: 1 })).reason === 'not_found', 'matches: an account not seated cannot act');
+  const before = await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, rules: toyRules });
+  ok((await act(tomId, { add: 2 }, before.version - 1)).reason === 'stale', 'matches: an action on an out-of-date board refused');
+  const first = await act(tomId, { add: 2 }, before.version);
+  ok(first.ok && first.seq === 1 && first.state.total === 2 && first.state.you === 0, 'matches: a legal action applied, logged as 1, seen through the seat view');
+  ok((await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, sinceVersion: first.version, rules: toyRules })) === 'unchanged', 'matches: polling at the current version answers unchanged');
+  const annSees = await M.getMatch(mdb, { game: G, matchId: mid, userId: annId, sinceVersion: before.version, rules: toyRules });
+  ok(annSees !== 'unchanged' && annSees.state.total === 2 && annSees.state.you === seatOf[annId], 'matches: the other players see the move, each through their own view');
+  ok(annSees.inviteCode === null, 'matches: a running match shows no invite code');
+  // The same player firing the same move twice at once: one applies, the other is out of turn.
+  const [r1, r2] = await Promise.all([act(bySeat[1], { add: 3 }), act(bySeat[1], { add: 3 })]);
+  ok([r1, r2].filter(r => r.ok).length === 1, 'matches: two copies of one move at once apply exactly once');
+  ok((await M.matchLog(mdb, { game: G, matchId: mid, userId: tomId })) === null, 'matches: the action log is closed while the match runs');
+  for (const [u, n] of [[bySeat[2], 3], [tomId, 1]] as const) await act(u, { add: n });
+  const end = await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, rules: toyRules });
+  if (end.status !== 'finished') await act(bySeat[end.state.turn], { add: 3 });
+  const done = await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, rules: toyRules });
+  ok(done.status === 'finished' && done.state.total >= 10, 'matches: the match finishes when the rules say so');
+  ok((await act(bySeat[done.state.turn], { add: 1 })).reason === 'not_active', 'matches: no actions after the end');
+  const log = await M.matchLog(mdb, { game: G, matchId: mid, userId: annId });
+  ok(Array.isArray(log) && log.map((l: any) => l.seq).join() === log.map((_: unknown, i: number) => i + 1).join(), 'matches: the log is numbered 1, 2, 3 with no gaps');
+  const replay = log.reduce((st: Toy, l: any) => toyRules.apply(st, l.seat, l.action), build(null, [{ seat: 0 }, { seat: 1 }, { seat: 2 }]));
+  ok(replay.total === done.state.total && replay.turn === done.state.turn, 'matches: replaying the log rebuilds the final state');
+  ok((await M.matchLog(mdb, { game: G, matchId: mid, userId: outsiderId })) === null, 'matches: the log is closed to accounts not seated');
+  const listed = await M.listMatches(mdb, { game: G, userId: annId });
+  ok(listed.length === 1 && listed[0].id === mid && listed[0].players.length === 3 && !listed[0].isHost, 'matches: listed for a seated player with every name');
+  ok((await M.listMatches(mdb, { game: 'steady_eddie', userId: annId })).length === 0, 'matches: listed per game');
+
+  // The host leaving a lobby closes it; the per-game cap on open matches.
+  const short = await M.createMatch(mdb, { game: G, hostId: tomId, seats: 2, config: {} });
+  ok((await M.leaveLobby(mdb, { game: G, matchId: short.id, userId: tomId })).deleted === true, 'matches: the host leaving deletes the lobby');
+  ok((await M.getMatch(mdb, { game: G, matchId: short.id, userId: tomId, rules: toyRules })) === null, 'matches: the closed lobby is gone');
+  for (let i = 0; i < M.MAX_OPEN_MATCHES; i++) await M.createMatch(mdb, { game: G, hostId: carolId, seats: 2, config: {} });
+  ok((await M.createMatch(mdb, { game: G, hostId: carolId, seats: 2, config: {} })).reason === 'limit', `matches: an ${M.MAX_OPEN_MATCHES + 1}th open match in one game refused`);
+  ok((await M.createMatch(mdb, { game: 'steady_eddie', hostId: carolId, seats: 2, config: {} })).ok, 'matches: the cap is per game');
+  annHosts = await M.createMatch(mdb, { game: G, hostId: annId, seats: 2, config: {} });
+  ok((await M.joinMatch(mdb, { game: G, code: annHosts.inviteCode, userId: carolId })).reason === 'limit', 'matches: joining counts against the cap too');
+  await admin.query(`DELETE FROM matches WHERE host_id = $1 AND status = 'lobby'`, [carolId]);
+  }
+
+  // --- Online play through the API: Thrash Margin (api/game/match.ts) -------------------------------------
+  {
+    const sim = require(path.join(ROOT, 'packages/thrash-margin/shared/sim'));
+    const online = (method: string, token: string | undefined, query: Record<string, string>, body?: unknown) =>
+      call(handlers.play, method, { kind: 'thrash-margin', ...query }, body, token);
+    const reg = async (name: string) => {
+      const r = await auth('register', { username: name, email: `${name}@x.test`, password: 'secret11' }, '10.3.3.3');
+      ok(r.status === 201, `online: ${name} registered`);
+      await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [r.body.userId]);
+      return r.body.token as string;
+    };
+    const P = await reg('pia');
+    const Q = await reg('quin');
+    ok((await online('GET', undefined, { op: 'list' })).status === 401, 'online: not signed in, refused');
+    const qList = await online('GET', Q, { op: 'list' });
+    ok(qList.status === 200 && Array.isArray(qList.body?.matches), 'online: open to every account with the game, not only admins');
+    await admin.query(`UPDATE users SET game_access = '["tea_race"]'::jsonb WHERE username = 'quin'`);
+    ok((await online('GET', Q, { op: 'list' })).body?.code === 'no_game_access', 'online: game access is checked before anything else');
+    await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'quin'`);
+    ok((await call(handlers.play, 'GET', { kind: 'fireline', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
+    ok((await online('GET', P, { op: 'nope' })).status === 404, 'online: an unknown request answers 404');
+    ok((await online('POST', T, { op: 'create' }, { config: { mapId: 'tutorial' } })).status === 400, 'online: the tutorial map refused');
+
+    const made = await online('POST', T, { op: 'create' }, {
+      config: { mapId: 'heartlands', diff: 'easy', fogOfWar: true, hotseat: false, campaignScenario: 2, playerBonus: 0.25 },
+      seats: 6, seed: 1,
+    });
+    ok(made.status === 201 && typeof made.body.inviteCode === 'string', 'online: Tom creates a match');
+    const mid = made.body.matchId as string;
+    const row = await admin.query(`SELECT config, seat_count FROM matches WHERE id = $1`, [mid]);
+    const cfg = row.rows[0].config;
+    ok(row.rows[0].seat_count === 2, 'online: always two seats, whatever was asked');
+    ok(cfg.game.hotseat === true && cfg.game.fogOfWar === false && cfg.game.campaignScenario === undefined, 'online: two humans, no fog, no campaign');
+    ok(cfg.game.mapId === 'heartlands' && cfg.game.playerBonus === 0.25, 'online: the host keeps the settings a lobby offers');
+    ok(Number.isInteger(cfg.seed) && cfg.seed !== 1, 'online: the server picks the dice seed, not the host');
+    ok((await online('GET', Q, { op: 'get', match: mid })).status === 404, 'online: an account not seated cannot read the match');
+    const joined = await online('POST', P, { op: 'join' }, { code: made.body.inviteCode.toLowerCase() });
+    ok(joined.status === 200 && joined.body.seat === 1, 'online: pia joins seat 1');
+    ok((await online('POST', Q, { op: 'join' }, { code: made.body.inviteCode })).status === 409, 'online: a third player finds it full');
+    ok((await online('POST', P, { op: 'start', match: mid })).status === 403, 'online: only the host starts');
+    ok((await online('POST', T, { op: 'start', match: mid })).status === 200, 'online: Tom starts');
+
+    let got = await online('GET', T, { op: 'get', match: mid });
+    let local = got.body.match.state;
+    let version = got.body.match.version as number;
+    ok(local.factions[1].human && local.factions[2].human && local.activeFaction === 1, 'online: factions 1 and 2 are human, faction 1 to play');
+    ok(local.name === 'Tom v pia' && local.id === mid, 'online: the board is named for its players and keyed to the match');
+    ok((await online('POST', P, { op: 'act', match: mid }, { action: { type: 'END_TURN' }, version })).status === 422, 'online: seat 1 cannot move in faction 1 turn');
+    ok((await online('POST', T, { op: 'act', match: mid }, { action: { type: 'RECRUIT', nodeId: 0, amount: '3' }, version })).status === 422, 'online: a malformed move refused');
+    ok((await online('POST', T, { op: 'act', match: mid }, { action: { type: 'END_TURN' }, version: version - 1 })).status === 409, 'online: a move on an old board refused');
+    ok((await online('GET', P, { op: 'get', match: mid, since: String(version) })).body.unchanged === true, 'online: polling at the current version answers unchanged');
+
+    // Both seats play the computer's own choices, one move per request, until the match ends or turn
+    // 40. After every move the server's board must equal a local replay of the same moves.
+    const tokens: Record<number, string> = { 1: T, 2: P };
+    let moves = 0, drift = 0;
+    while (local.status === 'active' && local.turn <= 40) {
+      let a = sim.nextAiAction(local);
+      if (!a && local.pendingEvent) {
+        const i = local.pendingEvent.choices.findIndex((_: unknown, k: number) => sim.processAction(local, { type: 'CHOICE', choiceIndex: k }) !== local);
+        a = { type: 'CHOICE', choiceIndex: Math.max(0, i) };
+      }
+      if (!a) a = { type: 'END_TURN' };
+      const r = await online('POST', tokens[local.activeFaction], { op: 'act', match: mid }, { action: a, version });
+      if (r.status !== 200) { ok(false, `online: move ${moves} (${JSON.stringify(a)}) refused: ${r.status} ${r.body?.message}`); break; }
+      local = sim.processAction(local, a);
+      // By content, not text: Postgres stores JSON with its keys reordered. That reordering must
+      // never change what a move does, and this is where it would show.
+      if (sameJson(r.body.state, local) === false) drift++;
+      version = r.body.version;
+      moves++;
+    }
+    ok(moves > 50 && drift === 0, `online: ${moves} moves, the server board matched a local replay after every one (${drift} differed)`);
+    got = await online('GET', P, { op: 'get', match: mid });
+    ok(sameJson(got.body.match.state, local), 'online: what pia reads is the board as played');
+    const log = await online('GET', T, { op: 'log', match: mid });
+    if (local.status === 'active') ok(log.status === 404, 'online: the move log stays closed while the match runs');
+    else ok(log.status === 200 && log.body.log.length === moves, 'online: the finished match log holds every move');
+    const listedT = await online('GET', T, { op: 'list' });
+    ok(listedT.body.matches.some((m: any) => m.id === mid && m.isHost), 'online: listed for the host');
+
+    // The Tea Race and Steady Eddie (src/sim/online.ts in each): three accounts and one computer
+    // seat, the moves chosen by the computer's own chooser for whichever account has the turn.
+    for (const [slug, people] of [['tea-race', 'captains'], ['steady-eddie', 'hauliers']] as const) {
+      const g = require(path.join(ROOT, `packages/${slug}/src/sim/online`));
+      const act = require(path.join(ROOT, `packages/${slug}/src/sim/actions`));
+      const ai = require(path.join(ROOT, `packages/${slug}/src/sim/ai`));
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: slug, ...query }, body, token);
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 1 } })).status === 400, `${slug} online: one player refused`);
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 4, aiCount: 3 } })).status === 400, `${slug} online: more captains than the table seats refused`);
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 3, aiCount: 1, name: 'Online test', difficulty: 'hard', seed: 'mine', hazards: { weather: true, bogus: true } } });
+      ok(c.status === 201, `${slug} online: Tom creates a three-seat match`);
+      const id = c.body.matchId as string;
+      const cfg = (await admin.query(`SELECT config, seat_count FROM matches WHERE id = $1`, [id])).rows[0];
+      ok(cfg.seat_count === 3 && cfg.config.aiCount === 1 && cfg.config.difficulty === 'hard', `${slug} online: seats and settings kept`);
+      ok(cfg.config.seed !== 'mine' && cfg.config.hazards.bogus === undefined && cfg.config.hazards.weather === true, `${slug} online: the server picks the seed and drops unknown rules`);
+      ok((await go('POST', P, { op: 'join' }, { code: c.body.inviteCode })).status === 200, `${slug} online: pia joins`);
+      ok((await go('POST', T, { op: 'start', match: id })).status === 409, `${slug} online: cannot start with a seat open`);
+      ok((await go('POST', Q, { op: 'join' }, { code: c.body.inviteCode })).status === 200, `${slug} online: quin joins`);
+      ok((await go('POST', T, { op: 'start', match: id })).status === 200, `${slug} online: Tom starts`);
+      const first = await go('GET', Q, { op: 'get', match: id });
+      let st = first.body.match.state;
+      let ver = first.body.match.version as number;
+      ok(st[people].length === 4 && st[people].slice(0, 3).map((x: any) => x.name).join() === 'Tom,pia,quin' && st[people][3].kind === 'ai',
+        `${slug} online: three accounts seated first, then the computer`);
+      ok((await go('POST', P, { op: 'act', match: id }, { action: { type: 'ROLL' }, version: ver })).status === 422, `${slug} online: out of turn refused`);
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'ACKNOWLEDGE_HANDOVER' }, version: ver })).status === 422, `${slug} online: the handover is not a move`);
+      const seatTok = [T, P, Q];
+      let n = 0, off = 0, refusedMoves = 0, handovers = 0;
+      while (st.phase !== 'over' && n < 160) {
+        const seat = Number(st[people][st.activeIndex].id.slice(1)) - 1;
+        let a: any = { type: 'ROLL' };
+        if (st.phase !== 'roll') {
+          const asAi = { ...st, [people]: st[people].map((x: any, i: number) => (i === st.activeIndex ? { ...x, kind: 'ai' } : x)) };
+          a = ai.nextAiAction(asAi) ?? { type: 'END_TURN' };
+          if (g.applyOnline(st, seat, a) === st) a = { type: 'END_TURN' };
+        }
+        const r = await go('POST', seatTok[seat], { op: 'act', match: id }, { action: a, version: ver });
+        if (r.status !== 200) { refusedMoves++; ok(false, `${slug} online: move ${n} ${JSON.stringify(a)} refused: ${r.status} ${r.body?.message}`); break; }
+        const next = g.applyOnline(st, seat, a);
+        if (act.processAction(st, a).phase === 'handover') handovers++;
+        if (!sameJson(r.body.state, next)) off++;
+        st = r.body.state;
+        ver = r.body.version;
+        n++;
+      }
+      ok(n >= 160 || st.phase === 'over', `${slug} online: ${n} moves played through the API`);
+      ok(off === 0 && refusedMoves === 0, `${slug} online: the server board matched the browser's rules after every move (${off} differed)`);
+      ok(handovers > 0 && st.phase !== 'handover', `${slug} online: the handover is taken inside the move (${handovers} times)`);
+      ok(sameJson((await go('GET', P, { op: 'get', match: id })).body.match.state, st), `${slug} online: what pia reads is the board as played`);
+    }
+  }
+
   // --- Account deletion -------------------------------------------------------------------------------
   const tomSelf = await call(handlers.profile, 'DELETE', {}, { password: 'secret11' }, T);
   ok(tomSelf.status === 409, 'delete: the only admin cannot delete their account');
@@ -1053,6 +1311,10 @@ async function suite(mode: 'fresh' | 'legacy') {
   const fbKept = await admin.query(`SELECT COUNT(*)::int AS n FROM feedback WHERE user_id IS NULL`);
   ok(fbKept.rows[0].n > 0, 'delete: feedback kept without the name');
   ok((await auth('login', { username: 'ann', password: reset.body.temporaryPassword })).status === 401, 'delete: cannot sign in again');
+  const annSeat = await admin.query(`SELECT user_id FROM match_seats WHERE match_id = $1 AND seat = $2`, [mid, seatOf[annId]]);
+  ok(annSeat.rows[0] && annSeat.rows[0].user_id === null, 'delete: the account match seat is emptied, the match kept for the others');
+  ok((await admin.query(`SELECT 1 FROM match_actions WHERE match_id = $1 AND seat = $2`, [mid, seatOf[annId]])).rowCount! > 0, 'delete: its moves stay in the match log');
+  ok((await admin.query(`SELECT 1 FROM matches WHERE id = $1`, [annHosts.id])).rows[0] !== undefined, 'delete: a lobby it hosted is kept, host emptied');
 
   // --- Supabase's Data API is shut out -----------------------------------------------------------------
   // Everything above ran as the tables' owner with row-level security on, which proves the API is not

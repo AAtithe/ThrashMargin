@@ -132,6 +132,15 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `api/_lib/` and `src/lib/`; never edit a copy. Edit the original, run `npm run sync-shared`, and
   `npm run check` fails while any copy differs. Copies, not imports, because a cross-package import
   once broke production: Vercel left the file out of the deployed function (see PROGRESS.md).
+- **Online play** (`multiplayer-scope.md`): matches between accounts, with the server running the
+  game's own reducer, never trusting a state from a browser. Tables `matches`, `match_seats`,
+  `match_actions`; logic in `shared/portal/server/matches.ts` and `matchApi.ts`. A game offers it with
+  a `MatchSpec` and one line in `MATCH_HANDLERS` in `api/play/[kind].ts`. Reading a match always takes
+  the game's rules, so a seat's view cannot be skipped by mistake. Open to every account with the
+  game. Thrash Margin (`api/game/match.ts`), The Tea Race and Steady Eddie (rules in each one's
+  `src/sim/online.ts`, run by the server and the browser alike). In the browser, `useGameMatch`
+  gives the game screen the same interface a save does, at `/match/:id`; the client is
+  `shared/portal/client/matchClient.ts`.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
   admin read it), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
   `scripts/build-portal.sh` and `scripts/check.sh`. No new Vercel function.
