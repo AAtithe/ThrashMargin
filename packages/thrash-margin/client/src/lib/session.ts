@@ -88,10 +88,22 @@ function sessionExpired(): boolean {
   }
 }
 
+/** Copies of an account's data kept on the device for speed (the Founder's Ledger's last ledger)
+ *  start with this, and go when the session does, so a shared device keeps nothing behind. */
+const CACHE_PREFIX = 'tm_cache:';
+
 export const clearToken = () => {
   localStorage.removeItem(KEY);
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(ACTIVE_KEY);
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k);
+    }
+  } catch {
+    /* storage blocked: nothing was cached either */
+  }
 };
 
 function checkSession(): void {

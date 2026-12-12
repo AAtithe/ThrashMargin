@@ -56,6 +56,8 @@ const GAMES = [
   { key: 'fireline', dir: 'packages/fireline', port: 5406, begin: /Begin the battle/ },
   // No lobby: it opens the account's one ledger directly (as in loading-check's checkLedger).
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5407, ledger: true },
+  // No lobby either: it opens the account's one shared plan, a section per #hash.
+  { key: 'wedding', dir: 'packages/wedding', port: 5410, planner: true },
   // landing/ is static HTML; served by a tiny file server here.
   { key: 'landing', dir: 'landing', port: 5408, landing: true },
 ];
@@ -306,6 +308,51 @@ async function checkGame(browser, g) {
   if (g.landing) {
     for (const [screen, url] of [['home', '/'], ['privacy', '/privacy.html']]) {
       await auditScreen(browser, g, screen, async p => { await serveApi(p); await p.goto(base + url); });
+    }
+    return;
+  }
+  if (g.planner) {
+    // A plan part-way through: every list has rows, so every kind of control is measured.
+    const plan = {
+      v: 1,
+      tasks: {
+        a: { t: 'Agree the budget ceiling', due: '2026-12-20', who: 'Both', done: true, notes: 'Hold back 10 percent.' },
+        b: { t: 'Write the marquee specification, then get three quotes against it', due: '2027-01-15', who: 'Tom', done: false, notes: '' },
+        c: { t: 'Block-book guest accommodation', due: '2027-02-28', who: 'Angelina', done: false, notes: 'Agree a release date.' },
+      },
+      guests: {
+        g1: { name: 'Granny Stanley', side: 'Tom', n: 2, ev: { reg: true, fri: true, sat: true, sun: true }, rsvp: 'Yes', diet: 'No shellfish' },
+        g2: { name: 'The Okafors', side: 'Angelina', n: 4, ev: { reg: false, fri: false, sat: true, sun: true }, rsvp: 'Awaiting', diet: '' },
+      },
+      budget: {
+        'line-00': { cat: 'The Long Orchard: marquee and flooring', sup: 'Fellside Marquees', est: 6500, act: 6800, paid: 1500, fd: false, ev: 'sat' },
+        'line-01': { cat: 'Flowers and styling', sup: '', est: 1500, act: 0, paid: 0, fd: false, ev: 'sat' },
+        'line-02': { cat: 'Saturday wedding breakfast', sup: '', est: 9000, act: 0, paid: 0, fd: true, ev: 'sat' },
+      },
+      suppliers: {
+        s1: { name: 'Fellside Marquees', role: 'Marquee', st: 'Quote in', contact: 'Events team', quote: 6800, dep: '2027-02-15', notes: 'Can leave it up for Sunday.', cov: { floor: true, sides: true, heat: true, light: true, furn: true, dance: true, bar: true, sun: true, crew: true } },
+        s2: { name: 'Lakeland Canvas', role: 'Marquee', st: 'Enquired', contact: '', quote: 5900, dep: '', notes: '', cov: { floor: true, sides: true } },
+        s3: { name: 'Orchard Lens', role: 'Photographer', st: 'Researching', contact: '', quote: 0, dep: '', notes: '' },
+      },
+      events: { sat: { place: 'The Long Orchard', time: '2pm', date: '', lead: 'Sam Stanley', cap: 120, pp: 95 }, fri: { place: 'At home', time: '7pm', date: '', lead: '', cap: 0, pp: 40 } },
+      spec: { marquee: { guests: 120, need: { floor: true, sides: true, heat: true, light: true, furn: true, dance: true, bar: true, sun: true, crew: true }, days: 'Up by Thursday 26 August', notes: 'Orchard slopes gently to the east.' } },
+      settings: { main: { target: 45000, title: 'Tom and Angelina' } },
+      gifts: {
+        w1: { item: 'Honeymoon in Japan', where: 'https://example.com/fund', price: 4000, qty: 1, pri: 'Top of the list', fund: true, notes: '' },
+        w2: { item: 'Cast iron casserole', where: 'John Lewis', price: 250, qty: 1, pri: 'Would love', fund: false, notes: '' },
+      },
+      received: {
+        r1: { from: 'Granny Stanley', what: 'Money', kind: 'Money', value: 3000, rel: 'Grandparent', date: '2027-08-01', gid: 'w1', thanked: false },
+        r2: { from: 'The Okafors', what: 'Cast iron casserole', kind: 'Gift', value: 250, rel: 'Other', date: '2027-08-28', gid: 'w2', thanked: true },
+      },
+    };
+    const reply = { plan: { id: 'ui-check-plan', role: 'owner', people: [{ username: 'local-dev', owner: true, you: true, hasAccess: true }, { username: 'partner', owner: false, you: false, hasAccess: false }] }, state: plan, version: 3 };
+    for (const screen of ['overview', 'plan', 'guests', 'budget', 'suppliers', 'gifts', 'sharing']) {
+      await auditScreen(browser, g, screen, async p => {
+        await p.route('**/api/**', route => route.fulfill({ status: 200, json: route.request().method() === 'GET' && route.request().url().includes('since=') ? { unchanged: true, version: 3 } : reply }));
+        await p.goto(`${base}/#${screen}`);
+        await p.waitForSelector('[data-testid=sync-status]', { timeout: 15000 });
+      });
     }
     return;
   }

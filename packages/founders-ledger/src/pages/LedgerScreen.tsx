@@ -5,6 +5,9 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { createSaver, SAVE_MESSAGES } from '../lib/saveQueue';
 import PortalNav from '../components/PortalNav';
 import { Button } from '../lib/Kit';
+import { getStoredUser } from '../lib/portalAuth';
+import { readCache, writeCache, changedAt, type CachedLedger } from '../lib/ledgerCache';
+import { endParticles } from '../lib/particles';
 
 const ENDPOINT = `${API}/api/play/founders-ledger`;
 /**
@@ -96,25 +99,56 @@ async function openLedger(): Promise<Opened> {
 
 export default function LedgerScreen() {
   const host = useRef<HTMLDivElement>(null);
+  const userId = getStoredUser()?.userId;
+  /** What the ledger was mounted with: the server's copy, or this device's while the server answers. */
   const opened = useRef<Opened | null>(null);
+  /**
+   * The save path. `synced` is false while a ledger mounted from the device's copy waits for the
+   * server: changes made then are kept (on the device and in `current`) but not sent, because the
+   * version to send them against is not known yet. Reconciling decides what happens to them.
+   */
+  const sync = useRef({ synced: false, edited: false, current: null as unknown, latest: null as unknown, discard: false });
+  const saverRef = useRef<ReturnType<typeof createSaver> | null>(null);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [mountKey, setMountKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    setPhase('loading');
     setError(null);
+    // On a device that has opened the ledger before, show that copy at once.
+    const cached = attempt === 0 ? readCache(userId) : null;
+    if (cached) {
+      opened.current = { id: cached.id, state: cached.state, ai: cached.ai };
+      sync.current = { synced: false, edited: false, current: cached.state, latest: null, discard: false };
+      setPhase('ready');
+    } else {
+      setPhase('loading');
+    }
     openLedger()
       .then(o => {
         if (cancelled) return;
-        opened.current = o;
-        setPhase('ready');
+        writeCache(userId, { id: o.id, state: (o.state ?? {}) as Record<string, unknown>, ai: o.ai });
+        if (!cached) {
+          opened.current = o;
+          sync.current = { synced: true, edited: false, current: o.state, latest: null, discard: false };
+          setPhase('ready');
+          return;
+        }
+        reconcile(o, cached);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof Error && err.message ? err.message : 'Could not reach the server. Check the connection and try again.');
+        const msg = err instanceof Error && err.message ? err.message : 'Could not reach the server. Check the connection and try again.';
+        // Showing the device's copy: stay on it unless the sign-in has gone. Changes stay on this
+        // device and go up on the next open that reaches the server.
+        if (cached && msg !== SIGN_IN_AGAIN) {
+          setSaveNote('Offline: showing the ledger saved on this device. Changes are kept here and sent the next time it opens with a connection.');
+          return;
+        }
+        setError(msg);
         setPhase('error');
       });
     return () => {
@@ -122,35 +156,75 @@ export default function LedgerScreen() {
     };
   }, [attempt]);
 
+  /** The server answered after the device's copy was mounted. The newer of the two wins. */
+  function reconcile(o: Opened, cached: CachedLedger) {
+    const s = sync.current;
+    const server = changedAt(o.state);
+    const local = Math.max(changedAt(cached.state), changedAt(s.current));
+    if (server > changedAt(cached.state)) {
+      // Another device saved since this copy was written: open the server's ledger.
+      const lost = s.edited;
+      s.discard = true;
+      opened.current = o;
+      sync.current = { synced: true, edited: false, current: o.state, latest: null, discard: false };
+      setMountKey(k => k + 1);
+      if (lost) setSaveNote('Your ledger had changed on another device, so it opened that version. The change you made here in the last moment was not kept.');
+      return;
+    }
+    // The same ledger, or this device's is newer (changes that never reached the server): carry on,
+    // and send this device's copy if it is ahead.
+    opened.current = { ...o, state: s.current, ai: opened.current?.ai ?? o.ai };
+    s.synced = true;
+    saverRef.current?.reset(o.id, o.version);
+    if (local > server) {
+      s.latest = s.latest ?? s.current;
+      flushNow();
+    }
+  }
+
+  const flushNow = () => {
+    const s = sync.current;
+    const o = opened.current;
+    if (s.latest === null || !o) return;
+    s.current = s.latest;
+    writeCache(userId, { id: o.id, state: s.latest as Record<string, unknown>, ai: o.ai });
+    if (s.synced) {
+      saverRef.current?.save(o.id, s.latest);
+      s.latest = null;
+    } else {
+      s.edited = true;
+    }
+  };
+
   useEffect(() => {
     const el = host.current;
     const o = opened.current;
     if (phase !== 'ready' || !el || !o) return;
 
     const saver = createSaver(ENDPOINT, authHeaders, outcome => setSaveNote(outcome === 'saved' ? null : SAVE_MESSAGES[outcome]));
-    saver.reset(o.id, o.version);
-    let latest: unknown = null;
+    if (sync.current.synced) saver.reset(o.id, o.version);
+    saverRef.current = saver;
     let timer: number | undefined;
     const flush = () => {
       window.clearTimeout(timer);
-      if (latest === null) return;
-      saver.save(o.id, latest);
-      latest = null;
+      if (sync.current.discard) return;
+      flushNow();
     };
     let unmount = () => {};
     let gone = false;
     void loadEngine().then(({ mountLedger }) => {
       if (gone) return;
       unmount = mountLedger(el, {
-      initial: o.state,
-      ai: o.ai,
-      coach: askCoach,
-      onChange: state => {
-        latest = state;
-        window.clearTimeout(timer);
-        timer = window.setTimeout(flush, SAVE_PAUSE_MS);
-      },
+        initial: o.state,
+        ai: o.ai,
+        coach: askCoach,
+        onChange: state => {
+          sync.current.latest = state;
+          window.clearTimeout(timer);
+          timer = window.setTimeout(flush, SAVE_PAUSE_MS);
+        },
       });
+      endParticles();
     });
     // Leaving mid-pause still sends the last change.
     window.addEventListener('pagehide', flush);
@@ -159,14 +233,16 @@ export default function LedgerScreen() {
       window.removeEventListener('pagehide', flush);
       flush();
       unmount();
+      if (saverRef.current === saver) saverRef.current = null;
     };
-  }, [phase]);
+  }, [phase, mountKey]);
 
   const expired = error === SIGN_IN_AGAIN;
   return (
     <div className="fl-page">
       <PortalNav />
       {phase !== 'ready' && (
+        <div className="fl-loading">
         <LoadingScreen
           motif="ledger"
           caption="Opening your ledger"
@@ -180,6 +256,7 @@ export default function LedgerScreen() {
             )
           }
         />
+        </div>
       )}
       {saveNote && (
         <div className="fl-save-note" role="alert" data-testid="save-note">
