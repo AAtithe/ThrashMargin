@@ -253,15 +253,40 @@ export function PassScreen({ state, onReady }: { state: GameState; onReady: () =
   );
 }
 
+/**
+ * Online, the other player's turn. Covers the board, which is theirs to look at while they play (it
+ * shows their treasury in the bar), and says who is playing. The match is checked every few seconds,
+ * so this lifts by itself when they end their turn.
+ */
+export function WaitingScreen({ state, online, onLobby }: { state: GameState; online: { playerOf: (f: number) => string | null }; onLobby: () => void }) {
+  const fc = FACTION_COLORS[state.activeFaction];
+  const who = online.playerOf(state.activeFaction) ?? factionName(state, state.activeFaction);
+  return (
+    <div data-testid="tm-waiting" style={{ position: 'fixed', inset: 0, zIndex: 400, background: UI.ground, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div className="tm-anim-pop" style={{ textAlign: 'center', maxWidth: 400 }}>
+        <div style={{ width: 54, height: 54, borderRadius: 12, margin: '0 auto 16px', background: fc.fill, border: `2px solid ${fc.edge}` }} />
+        <Label>Turn {state.turn} · online</Label>
+        <h2 role="status" style={{ fontFamily: FONT.display, fontSize: 28, margin: '8px 0 6px' }}>{who} is playing</h2>
+        <Muted style={{ fontSize: 13 }}>{factionName(state, state.activeFaction)} has the turn. This screen moves on by itself when they end it; you can leave and come back.</Muted>
+        <div style={{ marginTop: 20 }}><Button tone="quiet" onClick={onLobby}>Back to the lobby</Button></div>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // End of the game
 // ---------------------------------------------------------------------------
 
-export function VictoryScreen({ state, onLobby, onNext, onRematch, onClose }: { state: GameState; onLobby: () => void; onNext?: () => void; onRematch?: () => void; onClose: () => void }) {
-  const won = state.status === 'victory';
+/**
+ * `viewer`: whose result this is. Faction 1 on one screen; online, the faction of the seat looking,
+ * because there "a human won" is not the same as "you won".
+ */
+export function VictoryScreen({ state, onLobby, onNext, onRematch, onClose, viewer }: { state: GameState; onLobby: () => void; onNext?: () => void; onRematch?: () => void; onClose: () => void; viewer?: number }) {
   const winner = state.winner;
+  const won = viewer === undefined ? state.status === 'victory' : winner === viewer;
   const how = state.victoryType === 'economic' ? 'an economic victory' : state.victoryType === 'research' ? `mastery of ${state.researchBranch} research` : 'conquest';
-  const me = state.factions[1];
+  const me = state.factions[viewer ?? 1];
   const earned = state.achievements.map(id => ACHIEVEMENT_BY_ID[id]).filter(Boolean);
   const nextAct = state.config.campaignScenario !== undefined ? CAMPAIGN_SCENARIOS[state.config.campaignScenario + 1] : undefined;
   return (
@@ -278,7 +303,7 @@ export function VictoryScreen({ state, onLobby, onNext, onRematch, onClose }: { 
             ['Battles won', me.stats.battlesWon],
             ['Captures', me.stats.captures],
             ['Troops lost', me.stats.troopsLost],
-            ['Score', scoreOf(state, 1)],
+            ['Score', scoreOf(state, viewer ?? 1)],
           ].map(([l, v]) => (
             <div key={l as string} style={{ background: UI.panelRaised, borderRadius: 8, padding: 10, border: `1px solid ${UI.rule}` }}>
               <div style={{ fontSize: 10.5, color: UI.textFaint }}>{l}</div>

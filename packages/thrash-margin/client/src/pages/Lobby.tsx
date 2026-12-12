@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ACHIEVEMENTS, LEADERS, LEADER_BY_ID, CAMPAIGN_SCENARIOS, DEFAULT_CONFIG, DIFFICULTY, FACTION_COLORS, MAP_BY_ID, MAP_DEFS, PRESETS,
@@ -14,12 +14,17 @@ import type { SaveMeta } from '../hooks/types';
 import { clearToken, getStoredUser, hasGameAccess } from '../lib/token';
 import NoGameAccess from '../lib/NoGameAccess';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
+import { cleanCode, matchApi, type MatchSummary } from '../lib/matchClient';
 import { FONT, MAP, UI } from '../theme';
 
 const SETTINGS_KEY = 'tm_last_settings_v2';
 
+const onlineApi = matchApi('thrash-margin');
+
 interface Setup {
   name: string;
+  /** Two accounts, each on their own screen, instead of one player or a shared hot seat. */
+  online?: boolean;
   mapId: string;
   diff: Difficulty;
   overrides: Partial<GameConfig>;
@@ -55,6 +60,38 @@ export default function Lobby() {
 
   const config = useMemo(() => presetConfig(setup.diff, { mapId: setup.mapId, ...setup.overrides }), [setup]);
 
+  // Online matches: the account's list, a code typed to join one, and any refusal to show.
+  const [matches, setMatches] = useState<MatchSummary[] | null>(null);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [joinCode, setJoinCode] = useState('');
+  const [joining, setJoining] = useState(false);
+  const fetchMatches = useCallback(async () => {
+    const r = await onlineApi.list();
+    if (r.ok) { setMatches(r.data.matches); return; }
+    setMatches([]);
+    if (r.code === 'online_not_open') setOnlineError('Online play is not open on this portal yet.');
+  }, []);
+  useEffect(() => { if (getStoredUser()) void fetchMatches(); }, [fetchMatches]);
+
+  const createOnline = async (cfg: Partial<GameConfig>) => {
+    setStarting('new');
+    setOnlineError(null);
+    const r = await onlineApi.create(cfg);
+    setStarting(null);
+    if (!r.ok) { setOnlineError(r.message); return; }
+    nav(`/match/${r.data.matchId}`);
+  };
+  const join = async () => {
+    const code = cleanCode(joinCode);
+    if (!code) { setOnlineError('An invite code is eight letters and numbers, like ABCD-2345.'); return; }
+    setJoining(true);
+    setOnlineError(null);
+    const r = await onlineApi.join(code);
+    setJoining(false);
+    if (!r.ok) { setOnlineError(r.status === 404 ? 'No open match has that code. Check it with the host; a code stops working once the match starts.' : r.message); return; }
+    nav(`/match/${r.data.matchId}`);
+  };
+
   const start = async (cfg: Partial<GameConfig>, name?: string, key = 'new') => {
     setStarting(key);
     const id = await createGame(cfg, name);
@@ -64,6 +101,7 @@ export default function Lobby() {
 
   const startNew = () => {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ mapId: setup.mapId, diff: setup.diff, overrides: setup.overrides })); } catch { /* ignore */ }
+    if (setup.online) { void createOnline(config); return; }
     void start(config, setup.name.trim() || undefined);
   };
 
@@ -207,8 +245,8 @@ export default function Lobby() {
               </label>
               <Segment label="Rivals" value={config.enemyFactions} options={Array.from({ length: MAP_BY_ID[setup.mapId].maxRivals }, (_, i) => [i + 1, String(i + 1)] as [number, string])}
                 onChange={v => setSetup(s => ({ ...s, overrides: { ...s.overrides, enemyFactions: v } }))} />
-              <Segment label="Players" value={config.hotseat ? 2 : 1} options={[[1, 'Solo'], [2, 'Hot seat']]}
-                onChange={v => setSetup(s => ({ ...s, overrides: { ...s.overrides, hotseat: v === 2 } }))} />
+              <Segment label="Players" value={setup.online ? 3 : config.hotseat ? 2 : 1} options={[[1, 'Solo'], [2, 'Hot seat'], [3, 'Online']]}
+                onChange={v => setSetup(s => ({ ...s, online: v === 3, overrides: { ...s.overrides, hotseat: v === 2 } }))} />
             </div>
 
             <div>
@@ -219,10 +257,35 @@ export default function Lobby() {
               {advanced && <Advanced config={config} onChange={patch => setSetup(s => ({ ...s, overrides: { ...s.overrides, ...patch } }))} onReset={() => setSetup(s => ({ ...s, overrides: {} }))} />}
             </div>
 
+            {setup.online && (
+              <div data-testid="tm-online-note"><Muted>Online: you and one other player, each on your own screen, against the computer rivals above. You get an invite code to send them. Fog of war is off online.</Muted></div>
+            )}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <Button tone="quiet" onClick={() => setReview(true)}>Review settings</Button>
-              <Button tone="primary" icon="next" onClick={startNew} disabled={loading}>{loading && starting === 'new' ? <BusyLabel>Starting…</BusyLabel> : 'Start campaign'}</Button>
+              <Button id="tm-start-new" tone="primary" icon="next" onClick={startNew} disabled={loading || starting !== null}>{starting === 'new' ? <BusyLabel>Starting…</BusyLabel> : setup.online ? 'Create online match' : 'Start campaign'}</Button>
             </div>
+          </div>
+        </Section>
+
+        <Section title="Online matches">
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <label style={{ display: 'grid', gap: 4, flex: '0 1 220px' }}>
+                <Label>Join a match</Label>
+                <input id="tm-join-code" value={joinCode} maxLength={12} placeholder="ABCD-2345" autoComplete="off" spellCheck={false}
+                  onChange={e => setJoinCode(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void join(); }}
+                  className="kit-input" style={{ padding: '8px 10px', fontFamily: FONT.data, letterSpacing: '0.06em', textTransform: 'uppercase' }} />
+              </label>
+              <Button id="tm-join" onClick={() => void join()} disabled={joining || !joinCode.trim()}>{joining ? <BusyLabel>Joining…</BusyLabel> : 'Join'}</Button>
+              <Muted style={{ flex: '1 1 220px' }}>To start one, choose Online under Players above.</Muted>
+            </div>
+            {onlineError && <div role="alert" style={{ background: UI.dangerBg, border: `1px solid ${UI.bad}`, color: UI.dangerText, padding: '8px 12px', borderRadius: 8, fontSize: 13 }}>{onlineError}</div>}
+            {matches === null && <LoadingRows rows={1} label="Loading your online matches" />}
+            {matches && matches.length > 0 && (
+              <div className="tm-lobby-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: 10 }}>
+                {matches.map(m => <MatchCard key={m.id} match={m} me={user.username} onOpen={() => nav(`/match/${m.id}`)} />)}
+              </div>
+            )}
           </div>
         </Section>
 
@@ -387,6 +450,26 @@ function MapCard({ id, active, diff, onClick }: { id: string; active: boolean; d
         <div style={{ fontSize: 11.5, color: UI.textSoft, marginTop: 3, lineHeight: 1.4 }}>{def.desc}</div>
       </div>
     </button>
+  );
+}
+
+function MatchCard({ match, me, onOpen }: { match: MatchSummary; me: string; onOpen: () => void }) {
+  const others = match.players.filter(p => p && p !== me);
+  const status = match.status === 'lobby' ? (match.players.some(p => !p) ? 'Waiting for a player' : 'Ready to start')
+    : match.status === 'active' ? 'In play' : match.status === 'finished' ? 'Finished' : 'Abandoned';
+  return (
+    <div style={{ background: UI.panel, border: `1px solid ${UI.rule}`, borderRadius: 10, padding: 12, display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {others.length ? `With ${others.join(', ')}` : 'Open match'}
+        </div>
+        <div style={{ fontSize: 11.5, color: UI.textSoft, marginTop: 3 }}>
+          <span style={{ color: match.status === 'active' ? UI.accent : UI.textSoft, fontWeight: 600 }}>{status}</span>
+          {match.isHost ? ' · you host' : ''} · {relTime(Date.parse(match.updatedAt))}
+        </div>
+      </div>
+      <Button small tone="primary" onClick={onOpen}>Open</Button>
+    </div>
   );
 }
 

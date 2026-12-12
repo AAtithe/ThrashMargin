@@ -17,7 +17,7 @@ import LogPanel from '../components/LogPanel';
 import MapView, { type MapFx, type MapMarks } from '../components/MapView';
 import ReplayBanner from '../components/ReplayBanner';
 import {
-  Coach, DispatchModal, EndTurnConfirm, EventModal, HelpModal, LedgerModal, PassScreen, VictoryScreen, reportHasNews,
+  Coach, DispatchModal, EndTurnConfirm, EventModal, HelpModal, LedgerModal, PassScreen, VictoryScreen, WaitingScreen, reportHasNews,
 } from '../components/Modals';
 import { AttackOrders, MoveOrders } from '../components/OrdersPanel';
 import RealmPanel from '../components/RealmPanel';
@@ -28,6 +28,8 @@ import { battleOutcome, boardAt, deriveBeats, type Beat } from '../game/replay';
 import { paced, signed, useCountUp, useFloats, usePace, useSkipOnInput, useSteps } from '../lib/motion';
 import { marksFor, orderKind, previewAttack, suggestColumns, undoable } from '../game/plan';
 import { useGameHybrid } from '../hooks/useGameHybrid';
+import type { GameHook } from '../hooks/types';
+import type { OnlineInfo } from '../hooks/useGameMatch';
 import { FONT, MAP, UI } from '../theme';
 import ThemeToggle from '../components/ThemeToggle';
 import MotionToggle from '../components/MotionToggle';
@@ -43,8 +45,9 @@ type FloatKind = 'gold' | 'food' | 'mat' | 'influence' | 'pop';
 /** An End turn being replayed on screen: the board before, the board after, and the beats between. */
 interface Replay { id: number; before: GameState; after: GameState; beats: Beat[] }
 
-/** Whether a hot-seat hand-over screen is due before the board may be shown. */
-function passNeeded(state: GameState, readyFor: string | null): boolean {
+/** Whether a hot-seat hand-over screen is due before the board may be shown. Never online: each player has their own screen. */
+function passNeeded(state: GameState, readyFor: string | null, online: boolean): boolean {
+  if (online) return false;
   const hotseat = state.config.hotseat && Object.values(state.factions).filter(x => x.human && !x.eliminated).length > 1;
   const me = state.activeFaction;
   return hotseat && state.status === 'active' && readyFor !== `${state.turn}-${me}` && (state.turn > 1 || me !== 1);
@@ -87,12 +90,21 @@ function endTurnCosts(state: GameState): { starve: number; unspent: number } {
  */
 export default function GameRoute() {
   const { id } = useParams<{ id: string }>();
-  return <Game key={id} id={id} />;
+  return <SavedGame key={id} id={id} />;
 }
 
-function Game({ id }: { id: string | undefined }) {
-  const nav = useNavigate();
+function SavedGame({ id }: { id: string | undefined }) {
   const game = useGameHybrid();
+  return <GameScreen id={id} game={game} />;
+}
+
+/**
+ * The game screen, for a saved game or an online match (pages/Match.tsx). Online, `online` names
+ * the faction this browser plays: the screen shows a waiting card on the other player's turn, and
+ * leaves out what only makes sense on one screen (undo, the hand-over, the guided turn, rematch).
+ */
+export function GameScreen({ id, game, online = null }: { id: string | undefined; game: GameHook; online?: OnlineInfo | null }) {
+  const nav = useNavigate();
   const { state, loadGame } = game;
 
   const [selected, setSelected] = useState<number | null>(null);
@@ -198,13 +210,13 @@ function Game({ id }: { id: string | undefined }) {
   // browser sees one. Every hook lives above the early return further down; one placed after it
   // renders conditionally, which typechecks and then blanks the screen.
   useEffect(() => {
-    if (tourOffered || !state) return;
+    if (tourOffered || !state || online) return;
     if (state.status !== 'active' || state.turn > 1) return;
     setTourOffered(true);
     if (hasSeenGuidedTour()) return;
     const plan = planFirstTurn(state);
     if (plan) setTourPlan(plan);
-  }, [state, tourOffered]);
+  }, [state, tourOffered, online]);
 
   const visible = useMemo(() => (state ? visibleTo(state, state.activeFaction) : new Set<number>()), [state]);
 
@@ -216,7 +228,7 @@ function Game({ id }: { id: string | undefined }) {
     const before = state;
     const next = game.dispatch(action);
     if (!next) { setToast(why ?? 'That cannot be done right now.'); return; }
-    if (action.type !== 'END_TURN' && undoable(action, before, next)) setUndoStack(s => [...s, before].slice(-20));
+    if (!online && action.type !== 'END_TURN' && undoable(action, before, next)) setUndoStack(s => [...s, before].slice(-20));
     else setUndoStack([]);
     if (action.type === 'ATTACK' || action.type === 'MOVE' || action.type === 'ANNEX') {
       setTarget(null);
@@ -260,7 +272,7 @@ function Game({ id }: { id: string | undefined }) {
       if (o.attackerLoss) fx.floats.push({ node: o.captured ? action.toId : action.fromId, text: signed(-o.attackerLoss), tone: 'bad', dx: o.captured && o.defenderLoss ? 12 : 0 });
       setBattle(fx);
     }
-  }, [state, game, selected, clear, floatOn]);
+  }, [state, game, selected, clear, floatOn, online]);
 
   const undo = useCallback(() => {
     if (!undoStack.length || state?.status !== 'active') return;
@@ -349,7 +361,7 @@ function Game({ id }: { id: string | undefined }) {
   // `useSteps` reports the beat on screen (0 … count-1, then count when done); everything below
   // reads `beat.index` as beats *revealed*, so beat i on screen is i + 1 revealed.
   const durations = useMemo(() => replay?.beats.map(b => b.ms) ?? [], [replay]);
-  const replayLive = !!replay && !!state && state === replay.after && !passNeeded(state, readyFor);
+  const replayLive = !!replay && !!state && state === replay.after && !passNeeded(state, readyFor, !!online);
   const steps = useSteps(replayLive && replay ? replay.id : null, durations);
   const beat = { index: steps.playing ? steps.index + 1 : durations.length, playing: steps.playing, skip: steps.skip };
   useSkipOnInput(beat.playing, beat.skip);
@@ -400,11 +412,14 @@ function Game({ id }: { id: string | undefined }) {
   const over = state.status !== 'active';
   const hotseat = state.config.hotseat && Object.values(state.factions).filter(x => x.human && !x.eliminated).length > 1;
   const turnKey = `${state.turn}-${me}`;
-  const needPass = hotseat && !over && readyFor !== turnKey && (state.turn > 1 || me !== 1);
+  const needPass = !online && hotseat && !over && readyFor !== turnKey && (state.turn > 1 || me !== 1);
+  // Online, the other player's turn: their board, their treasury. A waiting card covers it until the
+  // match comes back to this browser's faction (useGameMatch asks the server every few seconds).
+  const theirTurn = !!online && !over && me !== online.faction;
   const report = state.reports[me];
-  const dispatchDue = !needPass && !over && !state.pendingEvent && seenDispatch !== turnKey && reportHasNews(report);
+  const dispatchDue = !needPass && !theirTurn && !over && !state.pendingEvent && seenDispatch !== turnKey && reportHasNews(report);
   // Keys stay blocked from the moment a dispatch is due, even while the replay holds it back.
-  keysBlocked.current = needPass || dispatchDue || over || !!endConfirm;
+  keysBlocked.current = needPass || theirTurn || dispatchDue || over || !!endConfirm;
   // The replay plays first; whatever interrupts the board (dispatch, decision, the end) follows it.
   const replaying = replayingNow;
   const showDispatch = dispatchDue && !replaying;
@@ -427,7 +442,7 @@ function Game({ id }: { id: string | undefined }) {
   const phone = layout === 'sheet';
   const tabs = ([['command', sel ? 'Orders' : 'Overview'], ['realm', 'Realm'], ...(state.config.enableTechTree ? [['research', 'Research']] : []), ['log', 'Chronicle']] as Array<[Tab, string]>);
   /** A first turn the run could teach from the board as it stands, or null if there isn't one. */
-  const tourCandidate: TourPlan | null = tourPlan ? null : planFirstTurn(state);
+  const tourCandidate: TourPlan | null = tourPlan || online ? null : planFirstTurn(state);
 
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: UI.ground, overflow: 'hidden' }}>
@@ -443,7 +458,7 @@ function Game({ id }: { id: string | undefined }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ width: 10, height: 10, borderRadius: 3, background: fc.fill, border: `1px solid ${fc.edge}` }} />
           <span key={state.turn} className={pace === 'off' ? undefined : 'tm-anim-pop'} style={{ fontSize: 13, fontWeight: 600, display: 'inline-block', whiteSpace: 'nowrap' }}>Turn {state.turn}</span>
-          {hotseat && <span className="tm-hide-mobile" style={{ fontSize: 12, color: UI.textSoft }}>{factionName(state, me)}</span>}
+          {hotseat && <span className="tm-hide-mobile" style={{ fontSize: 12, color: UI.textSoft }}>{factionName(state, me)}{online && me === online.faction ? ' (you)' : ''}</span>}
         </div>
         {!phone && <ApPips key={me} left={state.actionsLeft} max={unlimited ? 0 : Math.max(state.actionsLeft, state.config.apPerTurn)} unlimited={unlimited} animate={pace !== 'off'} />}
         <div className="tm-chips" key={pace === 'off' ? undefined : `chips-${me}`} style={{ display: 'flex', alignItems: 'center', gap: 14, overflowX: 'auto', flex: 1, minWidth: 0 }}>
@@ -474,7 +489,7 @@ function Game({ id }: { id: string | undefined }) {
               <span className="tm-hide-mobile">Guided turn</span>
             </Button>
           )}
-          <IconButton icon="undo" label={undoStack.length ? 'Undo (Z)' : 'Nothing to undo'} onClick={undo} disabled={!undoStack.length || over} />
+          {!online && <IconButton icon="undo" label={undoStack.length ? 'Undo (Z)' : 'Nothing to undo'} onClick={undo} disabled={!undoStack.length || over} />}
           {over && endHidden && <Button tone="quiet" onClick={() => setEndHidden(false)}>Results</Button>}
           <Button id="tm-end-turn" tone="primary" icon="next" onClick={endTurn} disabled={over || !!state.pendingEvent}
             title={state.pendingEvent ? `Answer "${state.pendingEvent.title}" first` : 'End your turn (E)'} ariaLabel={phone ? 'End turn' : undefined}>
@@ -587,14 +602,17 @@ function Game({ id }: { id: string | undefined }) {
       )}
 
       {needPass && <PassScreen state={state} onReady={() => setReadyFor(turnKey)} />}
-      {!needPass && !replaying && state.pendingEvent && !over && <EventModal state={state} event={state.pendingEvent} act={act} />}
+      {theirTurn && online && <WaitingScreen state={state} online={online} onLobby={() => nav('/')} />}
+      {!needPass && !theirTurn && !replaying && state.pendingEvent && !over && <EventModal state={state} event={state.pendingEvent} act={act} />}
       {showDispatch && report && <DispatchModal state={state} report={report} onClose={() => dismissDispatch(turnKey)} onPick={nid => { dismissDispatch(turnKey); pick(nid); }} />}
       {endConfirm && !over && (
         <EndTurnConfirm starve={endConfirm.starve} unspent={endConfirm.unspent} quietAp={quietAp}
           onQuietAp={v => { setQuietAp(v); try { localStorage.setItem(QUIET_AP_KEY, v ? '1' : '0'); } catch { /* not remembered */ } }}
           onEnd={endTurnNow} onBack={() => setEndConfirm(null)} />
       )}
-      {over && !endHidden && !replaying && <VictoryScreen state={state} onLobby={() => nav('/')} onNext={nextAct} onRematch={() => void rematch()} onClose={() => setEndHidden(true)} />}
+      {over && !endHidden && !replaying && (online
+        ? <VictoryScreen state={state} viewer={online.faction} onLobby={() => nav('/')} onClose={() => setEndHidden(true)} />
+        : <VictoryScreen state={state} onLobby={() => nav('/')} onNext={nextAct} onRematch={() => void rematch()} onClose={() => setEndHidden(true)} />)}
       {modal === 'ledger' && <LedgerModal state={state} onClose={() => setModal(null)} onPick={nid => pick(nid)} />}
       {modal === 'help' && <HelpModal onClose={() => setModal(null)} />}
     </div>
