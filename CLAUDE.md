@@ -132,6 +132,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   The Vercel build runs it first and does not deploy on failure; GitHub Actions runs it on every
   push (`.github/workflows/ci.yml`). It runs Fireline's suite with `--fast`, which leaves out the
   heaviest whole-battle sections (`DEEP_SECTIONS` in `packages/fireline/scripts/drive.ts`).
+  The test suites run side by side, one per core (`CHECK_JOBS` overrides), with Fireline's split
+  into parts by `drive.ts --shard k/n`: run one after another they took 40 of Vercel's 45 build
+  minutes on its two-core machine, and a deploy ran out of time. A suite's output is printed when it
+  ends, whole if it fails.
   **`npm run check:deep`** runs everything, and CI runs it every night (`nightly.yml`); run it
   yourself before pushing any change to the AI, the balance or a battle rule.
 - **`npm run test:api` after touching anything under `api/`.** The server code against a real

@@ -10,6 +10,8 @@ import { setAutopilotAi } from '../src/sim/ai';
  *   npm run drive -- --near-check every target search by map cell (Grand War G0) is compared with the full scan
  *   npm run drive -- --fast       leaves out the heaviest whole-battle sections (DEEP_SECTIONS): what
  *                                 npm run check runs on every push and deploy; npm run check:deep runs all
+ *   npm run drive -- --shard 2/4  only the second of four parts, every section in exactly one part:
+ *                                 scripts/check.sh runs the parts side by side, one per core
  *
  * The campaign sections build their own test missions inline (the real mission list belongs to
  * the campaign layer) and cover every ability, stealth, every power, every objective and trigger
@@ -185,6 +187,99 @@ const SEEDS = seedArg >= 0 ? Number(args[seedArg + 1]) : 20;
  * also has quick checks that stay in the fast tier; what moves out is the long-battle evidence.
  */
 const FAST = args.includes('--fast');
+/**
+ * `--shard k/n` (2026-12-12): runs only the k-th of n parts (k from 1), so `scripts/check.sh` can run the
+ * parts side by side, one per core. Vercel's build machine has two cores and ran the whole suite on
+ * one; on a slow machine it took 31 of the build's 45 minutes and a deploy ran out of time. Every
+ * section belongs to exactly one part: the heavy ones (HEAVY, seconds on one core) are dealt out
+ * longest first to the lightest part, the rest by a hash of their name. HEAVY only balances the parts;
+ * a section missing from it, or a wrong figure, still runs, in some part.
+ */
+const shardArg = args.indexOf('--shard');
+const SHARD = shardArg >= 0 ? parseShard(args[shardArg + 1]) : null;
+function parseShard(v: string | undefined): { k: number; n: number } {
+  const m = /^(\d+)\/(\d+)$/.exec(v ?? '');
+  const k = m ? Number(m[1]) : 0;
+  const n = m ? Number(m[2]) : 0;
+  if (!m || n < 1 || k < 1 || k > n) {
+    console.error(`--shard wants k/n with 1 <= k <= n, not "${v}"`);
+    process.exit(2);
+  }
+  return { k, n };
+}
+const HEAVY: Record<string, number> = {
+  // Seconds on one core, measured 2026-12-12 (sections of 4s or more under --fast).
+  // The whole battles after every section (determinism, the seeds, every map type): an estimate.
+  Battles: 150,
+  'Grand War: construction, whole computer battles': 53,
+  'Two armies: whole battles, Ashen against Meridian from each seat': 28,
+  'Variety: a computer battle': 22,
+  'Adaptive commander: side 0 fields one category': 21,
+  'Sharper commander: whole battles': 20,
+  'Engineering: battles': 19,
+  'Air war: a battle': 18,
+  'High tiers: the commander climbs': 16,
+  'Bigger battles: maps of three and four sides': 16,
+  'Territory: whole computer battles': 16,
+  'Industry: whole computer battles': 16,
+  'Air power: battles': 15,
+  'Adaptive commander: whole battles and the log': 15,
+  'Vast maps: ravines and ruined cities': 14,
+  'Adaptive commander: approach lanes and timing': 14,
+  'Merge: the naval war for both armies': 14,
+  'Size: tick cap': 14,
+  'Grand War G0: saves as tables': 13,
+  'Adaptive commander: replay, saves and junk memory': 12,
+  'Grand War G1: the start': 12,
+  'Bigger battles: replay and saves': 12,
+  'Adaptive commander: the scripted openings keep to their plans': 12,
+  'Larger maps: surplus production': 11,
+  'Adaptive commander: off is off': 11,
+  'Naval war: the Coast map': 11,
+  'Neutral sites: placement': 10,
+  'Structures: off is the battle as before': 9,
+  'Seasons: a battle into the lean season, replayed through a save': 9,
+  'Heroes in free play: saves, replays and missions': 9,
+  'Brutal: a hold holds': 9,
+  'Formations: the computer forms up on advanced tech only': 9,
+  'Supply lines: whole computer battles': 8,
+  'Structures: replays and saves': 8,
+  'Generals: saves, missions and replays': 8,
+  'Grand War audit: the findings of 2026-11-29': 8,
+  'Difficulty levels: in a battle': 7,
+  'Eras: a short computer battle': 7,
+  'Grand War G1: cities': 6,
+  'Continental: maps of every type and side count': 6,
+  'Round 6 groundwork: saves from before round 6, and missions': 5,
+  'Air war: the computer': 5,
+  'Review: replay': 5,
+  'Production: replays and saves': 5,
+  'Brutal: setups, saves and replay': 5,
+  'Engineering: the computer': 4,
+  'Territory: replays and saves': 4,
+  'Review: samples every 30 seconds, matching the battle recomputed': 4,
+  'Island and Expanse: the maps': 4,
+};
+const heavyPart = new Map<string, number>();
+if (SHARD) {
+  const load = new Array<number>(SHARD.n).fill(0);
+  for (const [name, w] of Object.entries(HEAVY).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+    const i = load.indexOf(Math.min(...load));
+    heavyPart.set(name, i);
+    load[i] += w;
+  }
+}
+/** Whether this run plays the section `name`: always, unless `--shard` gives it to another part. */
+function mine(name: string): boolean {
+  if (!SHARD) return true;
+  let part = heavyPart.get(name);
+  if (part === undefined) {
+    let h = 2166136261;
+    for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619) >>> 0;
+    part = h % SHARD.n;
+  }
+  return part === SHARD.k - 1;
+}
 if (args.includes('--near-check')) setNearCheck(true);
 const DEEP_SECTIONS = new Set([
   'Variety: whole computer battles',
@@ -2919,20 +3014,22 @@ const sections: [string, () => void][] = [
   ...act2Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
 ];
 if (!CAMPAIGN_ONLY) {
-  console.log('Orders and rejections');
-  orders();
-  console.log('Veterancy');
-  veterancy();
-  console.log('Waypoint queues');
-  waypoints();
-  console.log('Stances');
-  stances();
-  console.log('Survivors');
-  survivors();
-  console.log('Older saves');
-  legacySaves();
-  console.log('Sides');
-  sideTests();
+  if (mine('Orders, veterancy, waypoints, stances, survivors, older saves, sides')) {
+    console.log('Orders and rejections');
+    orders();
+    console.log('Veterancy');
+    veterancy();
+    console.log('Waypoint queues');
+    waypoints();
+    console.log('Stances');
+    stances();
+    console.log('Survivors');
+    survivors();
+    console.log('Older saves');
+    legacySaves();
+    console.log('Sides');
+    sideTests();
+  }
   const freeplay: [string, () => void][] = [
     ['New tech: stats, menus and requirements', newTech],
     ['Standard tech and mission tech lists', standardTech],
@@ -3032,6 +3129,7 @@ if (!CAMPAIGN_ONLY) {
       skipped++;
       continue;
     }
+    if (!mine(name)) continue;
     const t0 = Date.now();
     console.log(name);
     fn();
@@ -3039,81 +3137,89 @@ if (!CAMPAIGN_ONLY) {
   }
 }
 for (const [name, fn] of sections) {
+  if (!mine(name)) continue;
+  const t0 = Date.now();
   console.log(name);
   fn();
+  if (Date.now() - t0 > 2000) console.log(`  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
 }
 if (CAMPAIGN_ONLY) {
   console.log(`\n${assertions} assertions, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)}s`);
   process.exit(failures ? 1 : 0);
 }
 
-console.log('Determinism');
-{
-  const a = battle('replay', 'normal');
-  const b = battle('replay', 'normal');
-  ok(JSON.stringify(a) === JSON.stringify(b), 'the same seed plays out byte-identically');
-}
+// The whole battles: one part under --shard.
+if (mine('Battles')) {
+  const t0 = Date.now();
+  console.log('Determinism');
+  {
+    const a = battle('replay', 'normal');
+    const b = battle('replay', 'normal');
+    ok(JSON.stringify(a) === JSON.stringify(b), 'the same seed plays out byte-identically');
+  }
 
-const runs: { seed: string; difficulty: Difficulty; winner: number | null; tick: number }[] = [];
-const plan: [Difficulty, number][] = [
-  ['normal', SEEDS],
-  ['easy', Math.max(2, Math.round(SEEDS / 5))],
-  ['hard', Math.max(2, Math.round(SEEDS / 5))],
-];
-for (const [difficulty, count] of plan) {
-  console.log(`Battles: ${count} on ${difficulty}`);
-  for (let i = 1; i <= count; i++) {
-    const seed = `${difficulty}-${i}`;
-    const s = battle(seed, difficulty);
-    runs.push({ seed, difficulty, winner: s.winner, tick: s.tick });
-    for (const u of s.units) {
-      if (u.vet === 1) seen.veterans++;
-      if (u.vet === 2) seen.elites++;
+  const runs: { seed: string; difficulty: Difficulty; winner: number | null; tick: number }[] = [];
+  const plan: [Difficulty, number][] = [
+    ['normal', SEEDS],
+    ['easy', Math.max(2, Math.round(SEEDS / 5))],
+    ['hard', Math.max(2, Math.round(SEEDS / 5))],
+  ];
+  for (const [difficulty, count] of plan) {
+    console.log(`Battles: ${count} on ${difficulty}`);
+    for (let i = 1; i <= count; i++) {
+      const seed = `${difficulty}-${i}`;
+      const s = battle(seed, difficulty);
+      runs.push({ seed, difficulty, winner: s.winner, tick: s.tick });
+      for (const u of s.units) {
+        if (u.vet === 1) seen.veterans++;
+        if (u.vet === 2) seen.elites++;
+      }
+      ok(s.players[0].stats.harvested > 0 && s.players[1].stats.harvested > 0, `${seed}: both sides harvested ore`);
+      ok(s.players[0].stats.killed + s.players[1].stats.killed > 0, `${seed}: there was fighting`);
     }
-    ok(s.players[0].stats.harvested > 0 && s.players[1].stats.harvested > 0, `${seed}: both sides harvested ore`);
-    ok(s.players[0].stats.killed + s.players[1].stats.killed > 0, `${seed}: there was fighting`);
   }
-}
-const finished = runs.filter(r => r.winner !== null);
-ok(finished.length >= Math.ceil(runs.length * 0.85), `at least 85% of battles finish (${finished.length}/${runs.length})`);
-const minutes = finished.map(r => r.tick / 600);
-const avg = minutes.reduce((a, b) => a + b, 0) / Math.max(1, minutes.length);
-const wins0 = finished.filter(r => r.winner === 0).length;
-console.log(
-  `  ${finished.length}/${runs.length} battles finished, average ${avg.toFixed(1)} game minutes; side 0 won ${wins0}, side 1 won ${finished.length - wins0}`,
-);
+  const finished = runs.filter(r => r.winner !== null);
+  ok(finished.length >= Math.ceil(runs.length * 0.85), `at least 85% of battles finish (${finished.length}/${runs.length})`);
+  const minutes = finished.map(r => r.tick / 600);
+  const avg = minutes.reduce((a, b) => a + b, 0) / Math.max(1, minutes.length);
+  const wins0 = finished.filter(r => r.winner === 0).length;
+  console.log(
+    `  ${finished.length}/${runs.length} battles finished, average ${avg.toFixed(1)} game minutes; side 0 won ${wins0}, side 1 won ${finished.length - wins0}`,
+  );
 
-// Every map type, advanced tech, computer against computer: both commanders build the new tech,
-// so every battle runs the new rules, maps and powers.
-const mapRuns: { seed: string; map: MapType; winner: number | null; tick: number }[] = [];
-const perMap = Math.max(2, Math.round(SEEDS / 10));
-console.log(`Battles: ${perMap} on each map type, advanced tech`);
-for (const map of MAP_TYPES) {
-  for (let i = 1; i <= perMap; i++) {
-    const seed = `map-${map}-${i}`;
-    const s = battle(seed, 'normal', { map, tech: 'advanced' });
-    ok(s.mapType === map && s.setup?.tech === 'advanced', `${seed}: played on its map type`);
-    mapRuns.push({ seed, map, winner: s.winner, tick: s.tick });
-    ok(s.players[0].stats.harvested > 0 && s.players[1].stats.harvested > 0, `${seed}: both sides harvested ore`);
-    ok(s.players[0].stats.killed + s.players[1].stats.killed > 0, `${seed}: there was fighting`);
-  }
-}
-{
-  const done = mapRuns.filter(r => r.winner !== null);
-  ok(done.length >= Math.ceil(mapRuns.length * 0.85), `at least 85% of map-type battles finish (${done.length}/${mapRuns.length})`);
-  const avgM = done.reduce((a, r) => a + r.tick / 600, 0) / Math.max(1, done.length);
-  const w0 = done.filter(r => r.winner === 0).length;
-  console.log(`  ${done.length}/${mapRuns.length} finished, average ${avgM.toFixed(1)} game minutes; side 0 won ${w0}, side 1 won ${done.length - w0}`);
+  // Every map type, advanced tech, computer against computer: both commanders build the new tech,
+  // so every battle runs the new rules, maps and powers.
+  const mapRuns: { seed: string; map: MapType; winner: number | null; tick: number }[] = [];
+  const perMap = Math.max(2, Math.round(SEEDS / 10));
+  console.log(`Battles: ${perMap} on each map type, advanced tech`);
   for (const map of MAP_TYPES) {
-    const rs = mapRuns.filter(r => r.map === map);
-    console.log(`    ${map}: ${rs.map(r => (r.winner === null ? 'unfinished' : `side ${r.winner} in ${Math.round(r.tick / 600)} min`)).join(', ')}`);
+    for (let i = 1; i <= perMap; i++) {
+      const seed = `map-${map}-${i}`;
+      const s = battle(seed, 'normal', { map, tech: 'advanced' });
+      ok(s.mapType === map && s.setup?.tech === 'advanced', `${seed}: played on its map type`);
+      mapRuns.push({ seed, map, winner: s.winner, tick: s.tick });
+      ok(s.players[0].stats.harvested > 0 && s.players[1].stats.harvested > 0, `${seed}: both sides harvested ore`);
+      ok(s.players[0].stats.killed + s.players[1].stats.killed > 0, `${seed}: there was fighting`);
+    }
   }
+  {
+    const done = mapRuns.filter(r => r.winner !== null);
+    ok(done.length >= Math.ceil(mapRuns.length * 0.85), `at least 85% of map-type battles finish (${done.length}/${mapRuns.length})`);
+    const avgM = done.reduce((a, r) => a + r.tick / 600, 0) / Math.max(1, done.length);
+    const w0 = done.filter(r => r.winner === 0).length;
+    console.log(`  ${done.length}/${mapRuns.length} finished, average ${avgM.toFixed(1)} game minutes; side 0 won ${w0}, side 1 won ${done.length - w0}`);
+    for (const map of MAP_TYPES) {
+      const rs = mapRuns.filter(r => r.map === map);
+      console.log(`    ${map}: ${rs.map(r => (r.winner === null ? 'unfinished' : `side ${r.winner} in ${Math.round(r.tick / 600)} min`)).join(', ')}`);
+    }
+  }
+
+  console.log(`  units standing at the end with rank: ${seen.veterans} veterans, ${seen.elites} elites; at least ${seen.survivors} survivors walked out of fallen structures`);
+  ok(seen.veterans + seen.elites > 0, 'units earn rank in real battles');
+  ok(seen.survivors > 0, 'crews walk out of fallen structures in real battles');
+  console.log(`  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
 }
 
-console.log(`  units standing at the end with rank: ${seen.veterans} veterans, ${seen.elites} elites; at least ${seen.survivors} survivors walked out of fallen structures`);
-ok(seen.veterans + seen.elites > 0, 'units earn rank in real battles');
-ok(seen.survivors > 0, 'crews walk out of fallen structures in real battles');
-
-console.log(`\n${assertions} assertions, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)}s${skipped ? ` (fast: ${skipped} whole-battle sections left to npm run check:deep)` : ''}`);
+console.log(`\n${SHARD ? `part ${SHARD.k} of ${SHARD.n}: ` : ''}${assertions} assertions, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)}s${skipped ? ` (fast: ${skipped} whole-battle sections left to npm run check:deep)` : ''}`);
 if (failures) process.exit(1);
 console.log('All checks passed');
