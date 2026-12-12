@@ -200,3 +200,10 @@ input.wp-task-t:hover{border-color:var(--line)}
 .wp-compare tfoot .wp-cell{max-width:110px}
 .wp-best{font-size:12px;font-weight:600;color:var(--lake)}
 details summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
+
+/* Gifts */
+.wp-gift-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:8px 0 8px}
+.wp-gift-stats>div{background:var(--panel);border-radius:8px;padding:12px 14px;font-size:15px}
+.wp-gift-stats b{display:block;font:700 30px/1.1 var(--display);color:var(--ink)}
+.wp-done-row td{color:var(--soft)}
+.wp-open-link{display:inline-flex;align-items:center;min-height:44px}

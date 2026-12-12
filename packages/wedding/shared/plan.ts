@@ -14,7 +14,7 @@
 
 export const PLAN_VERSION = 1;
 
-export const COLLECTIONS = ['tasks', 'guests', 'budget', 'suppliers', 'events', 'settings', 'spec'] as const;
+export const COLLECTIONS = ['tasks', 'guests', 'budget', 'suppliers', 'events', 'settings', 'spec', 'gifts', 'received'] as const;
 export type Collection = (typeof COLLECTIONS)[number];
 
 export const WHO = ['Both', 'Tom', 'Angelina'] as const;
@@ -51,6 +51,29 @@ export interface EventDetail { place: string; time: string; date: string; lead: 
  * quotes against, so the quotes compare like for like. `need` is keyed by SPEC_ITEMS.
  */
 export interface Spec { guests: number; need: Record<string, boolean>; days: string; notes: string }
+
+/**
+ * A wish on the gift list. A cash fund (`fund`, for example the honeymoon) has a target in `price`
+ * and no quantity. What has arrived is never typed here: it is counted from `received` (Received.gid),
+ * so the list and the log cannot disagree.
+ */
+export interface Gift { item: string; where: string; price: number; qty: number; pri: string; fund: boolean; notes: string }
+/**
+ * A gift that has arrived. `gid` links it to a wish (or ''). For money, `rel` is the giver's
+ * relationship to the couple, which sets the inheritance tax wedding gift exemption (MARRIAGE_GIFT_LIMIT).
+ */
+export interface Received { from: string; what: string; kind: string; value: number; rel: string; date: string; gid: string; thanked: boolean }
+export const GIFT_PRIORITY = ['Would love', 'Top of the list', 'Nice to have'] as const;
+export const GIFT_KIND = ['Gift', 'Money'] as const;
+export const GIVER_REL = ['Other', 'Parent', 'Grandparent', 'One of the couple'] as const;
+/**
+ * The inheritance tax exemption for gifts in consideration of marriage (IHTA 1984 s.22), per giver
+ * per marriage. It covers gifts made on or shortly before the marriage and conditional on it, so a gift
+ * made after the legal ceremony (here the London registry) does not normally qualify. The giver's other
+ * reliefs (the £3,000 annual exemption, normal expenditure out of income) are theirs to weigh; above
+ * them, a gift is a potentially exempt transfer.
+ */
+export const MARRIAGE_GIFT_LIMIT: Record<string, number> = { Parent: 5000, Grandparent: 2500, 'One of the couple': 2500, Other: 1000 };
 
 /** What a marquee quote can include. The tender compares every quote against the ticked ones. */
 export const SPEC_ITEMS: readonly { key: string; label: string; std: boolean }[] = [
@@ -94,6 +117,8 @@ export interface Plan {
   events: Record<string, EventDetail>;
   settings: Record<string, Settings>;
   spec: Record<string, Spec>;
+  gifts: Record<string, Gift>;
+  received: Record<string, Received>;
 }
 
 export type Op =
@@ -101,7 +126,7 @@ export type Op =
   | { op: 'del'; col: Collection; id: string };
 
 export function emptyPlan(): Plan {
-  return { v: PLAN_VERSION, tasks: {}, guests: {}, budget: {}, suppliers: {}, events: {}, settings: {}, spec: {} };
+  return { v: PLAN_VERSION, tasks: {}, guests: {}, budget: {}, suppliers: {}, events: {}, settings: {}, spec: {}, gifts: {}, received: {} };
 }
 
 // Limits, set far above a real wedding (a 400-guest list with every field filled is about 80 KB)
@@ -172,7 +197,7 @@ const flags = (v: unknown, keys: readonly string[]): Record<string, boolean> => 
 };
 
 /** An item reduced to the fields its list has, each of the right type. */
-export function cleanItem(col: Collection, raw: Record<string, unknown>): Task | Guest | BudgetLine | Supplier | EventDetail | Settings | Spec {
+export function cleanItem(col: Collection, raw: Record<string, unknown>): Task | Guest | BudgetLine | Supplier | EventDetail | Settings | Spec | Gift | Received {
   switch (col) {
     case 'tasks':
       return { t: str(raw.t, 200), due: date(raw.due), who: pick(raw.who, WHO), done: raw.done === true, notes: str(raw.notes, 600) };
@@ -192,6 +217,13 @@ export function cleanItem(col: Collection, raw: Record<string, unknown>): Task |
       return { target: num(raw.target), title: str(raw.title, 80) };
     case 'spec':
       return { guests: whole(raw.guests, 2000), need: flags(raw.need, SPEC_KEYS), days: str(raw.days, 160), notes: str(raw.notes, 1500) };
+    case 'gifts':
+      return { item: str(raw.item, 120), where: str(raw.where, 300), price: num(raw.price), qty: Math.max(1, whole(raw.qty, 50)), pri: pick(raw.pri, GIFT_PRIORITY), fund: raw.fund === true, notes: str(raw.notes, 300) };
+    case 'received':
+      return {
+        from: str(raw.from, 120), what: str(raw.what, 160), kind: pick(raw.kind, GIFT_KIND), value: num(raw.value), rel: pick(raw.rel, GIVER_REL),
+        date: date(raw.date), gid: isId(raw.gid) ? raw.gid : '', thanked: raw.thanked === true,
+      };
   }
 }
 
@@ -237,7 +269,7 @@ export const PLAN_TEMPLATE: readonly [due: string, title: string, notes: string]
   ['2027-04-15', 'Book florist', ''],
   ['2027-04-30', 'Book hair and make-up', 'Trial in June.'],
   ['2027-04-30', 'Book guest transport', 'Coaches from stays and from Windermere or Oxenholme stations. Lakes roads are slow on bank holiday weekends.'],
-  ['2027-04-30', 'Wedding website: schedule, travel, rooms, RSVP', ''],
+  ['2027-04-30', 'Wedding website: schedule, travel, rooms, RSVP, gift list', 'Copy the gift list from the Gifts tab. Put it on the website, not the invitation.'],
   ['2027-05-15', 'Give notice of marriage at your local register office', 'Both of you, in person, by appointment, in the district where you have lived for at least 7 days. Bring passport and proof of address. Notice must be at least 28 clear days before the ceremony and lasts 12 months.'],
   ['2027-05-31', 'Send invitations, RSVP by 9 July', ''],
   ['2027-06-15', 'Menu tasting for Saturday and Sunday', ''],
@@ -252,7 +284,7 @@ export const PLAN_TEMPLATE: readonly [due: string, title: string, notes: string]
   ['2027-08-27', 'Friday night party', ''],
   ['2027-08-28', 'The big day', ''],
   ['2027-08-29', 'Sunday lunch for everybody', ''],
-  ['2027-09-30', 'Thank-you notes and supplier reviews', ''],
+  ['2027-09-30', 'Thank-you notes and supplier reviews', 'Log every gift on the Gifts tab the day it arrives, and the notes are a list to work through, not a memory test.'],
 ];
 
 /**
@@ -387,6 +419,54 @@ export function tender(plan: Plan) {
     .sort((a, b) => (a.quote || Infinity) - (b.quote || Infinity) || a.name.localeCompare(b.name));
   const complete = quotes.filter(q => q.complete);
   return { spec, needed, quotes, complete: complete.length, best: complete[0]?.id ?? '', done: complete.length >= QUOTES_WANTED };
+}
+
+/** The date of the legal marriage: the London registry, as the couple set it or as planned. */
+export const marriageDate = (plan: Plan): string => plan.events.reg?.date || EVENTS[0].date;
+
+/**
+ * The gift list and the log as the Gifts tab shows them. Each wish counts the gifts linked to it (a
+ * fund sums their value). `givers` checks money gifts against the wedding gift exemption: grouped by
+ * giver name (case and spaces ignored), totalled where made on or before the marriage date, and
+ * flagged 'over' the limit, 'after' (some given after the marriage), or 'undated'.
+ */
+export function giftSummary(plan: Plan) {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const rec = Object.entries(plan.received).map(([id, x]) => ({ id, ...x }));
+  const wishes = Object.entries(plan.gifts).map(([id, g]) => {
+    const linked = rec.filter(x => x.gid === id);
+    const got = g.fund ? r2(linked.reduce((s, x) => s + x.value, 0)) : linked.length;
+    const want = g.fund ? g.price : g.qty;
+    return { id, ...g, got, done: want > 0 && got >= want };
+  });
+  const wed = marriageDate(plan);
+  const byGiver = new Map<string, typeof rec>();
+  for (const x of rec.filter(x => x.kind === 'Money')) {
+    const k = x.from.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!k) continue;
+    byGiver.set(k, [...(byGiver.get(k) ?? []), x]);
+  }
+  const givers = [...byGiver.values()].map(xs => {
+    const rel = xs.find(x => x.rel !== 'Other')?.rel ?? 'Other';
+    const limit = MARRIAGE_GIFT_LIMIT[rel];
+    const before = r2(xs.filter(x => x.date && x.date <= wed).reduce((s, x) => s + x.value, 0));
+    const after = r2(xs.filter(x => x.date > wed).reduce((s, x) => s + x.value, 0));
+    const undated = r2(xs.filter(x => !x.date).reduce((s, x) => s + x.value, 0));
+    const flags: ('over' | 'after' | 'undated')[] = [];
+    if (before > limit) flags.push('over');
+    if (after > 0) flags.push('after');
+    if (undated > 0) flags.push('undated');
+    return { name: xs[0].from.trim(), rel, limit, total: r2(before + after + undated), before, after, undated, flags };
+  }).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+  return {
+    wishes,
+    listValue: r2(wishes.reduce((s, w) => s + (w.fund ? w.price : w.price * w.qty), 0)),
+    received: rec.length,
+    money: r2(rec.filter(x => x.kind === 'Money').reduce((s, x) => s + x.value, 0)),
+    toThank: rec.filter(x => !x.thanked).length,
+    givers,
+    marriage: wed,
+  };
 }
 
 /** The days nobody has been named to run. */

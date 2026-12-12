@@ -337,9 +337,17 @@ async function checkGame(browser, g) {
       events: { sat: { place: 'The Long Orchard', time: '2pm', date: '', lead: 'Sam Stanley', cap: 120, pp: 95 }, fri: { place: 'At home', time: '7pm', date: '', lead: '', cap: 0, pp: 40 } },
       spec: { marquee: { guests: 120, need: { floor: true, sides: true, heat: true, light: true, furn: true, dance: true, bar: true, sun: true, crew: true }, days: 'Up by Thursday 26 August', notes: 'Orchard slopes gently to the east.' } },
       settings: { main: { target: 45000, title: 'Tom and Angelina' } },
+      gifts: {
+        w1: { item: 'Honeymoon in Japan', where: 'https://example.com/fund', price: 4000, qty: 1, pri: 'Top of the list', fund: true, notes: '' },
+        w2: { item: 'Cast iron casserole', where: 'John Lewis', price: 250, qty: 1, pri: 'Would love', fund: false, notes: '' },
+      },
+      received: {
+        r1: { from: 'Granny Stanley', what: 'Money', kind: 'Money', value: 3000, rel: 'Grandparent', date: '2027-08-01', gid: 'w1', thanked: false },
+        r2: { from: 'The Okafors', what: 'Cast iron casserole', kind: 'Gift', value: 250, rel: 'Other', date: '2027-08-28', gid: 'w2', thanked: true },
+      },
     };
     const reply = { plan: { id: 'ui-check-plan', role: 'owner', people: [{ username: 'local-dev', owner: true, you: true, hasAccess: true }, { username: 'partner', owner: false, you: false, hasAccess: false }] }, state: plan, version: 3 };
-    for (const screen of ['overview', 'plan', 'guests', 'budget', 'suppliers', 'sharing']) {
+    for (const screen of ['overview', 'plan', 'guests', 'budget', 'suppliers', 'gifts', 'sharing']) {
       await auditScreen(browser, g, screen, async p => {
         await p.route('**/api/**', route => route.fulfill({ status: 200, json: route.request().method() === 'GET' && route.request().url().includes('since=') ? { unchanged: true, version: 3 } : reply }));
         await p.goto(`${base}/#${screen}`);

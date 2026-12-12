@@ -8,7 +8,7 @@
  *    and a refused change. Both must end showing the same plan, with every edit from both kept.
  */
 import {
-  applyOps, budgetTotals, cleanItem, DEFAULT_CAP, foodPerHead, QUOTES_WANTED, SPEC_DEFAULT, tender, unownedDays, COLLECTIONS, daysBetween, emptyPlan, EVENTS, headcounts, inverseOf, MAX_ITEMS, MAX_OPS,
+  applyOps, budgetTotals, cleanItem, DEFAULT_CAP, giftSummary, marriageDate, foodPerHead, QUOTES_WANTED, SPEC_DEFAULT, tender, unownedDays, COLLECTIONS, daysBetween, emptyPlan, EVENTS, headcounts, inverseOf, MAX_ITEMS, MAX_OPS,
   normalisePlan, parseOps, PLAN_TEMPLATE, templateBudgetOps, templateTaskOps, type Op, type Plan,
 } from '../shared/plan';
 
@@ -214,6 +214,40 @@ const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.strin
   ok(t3.done && t3.complete === QUOTES_WANTED && t3.best === 'd', 'three complete quotes finish the tender');
   const narrow = applyOps(tp, [{ op: 'put', col: 'spec', id: 'marquee', item: { ...SPEC_DEFAULT, need: { floor: true } } }])!;
   ok(tender(narrow).best === 'b' && tender(narrow).complete === 3, 'a narrower spec changes which quotes are complete');
+}
+
+{
+  // The gift list, the log, and money gifts against the wedding gift exemption.
+  ok(same(cleanItem('gifts', { item: 'Pan', qty: 0, pri: 'zzz', fund: 'yes' }), { item: 'Pan', where: '', price: 0, qty: 1, pri: 'Would love', fund: false, notes: '' }), 'a wish: at least one, a known priority, fund only when true');
+  ok(same(cleanItem('received', { from: 'Ann', kind: 'Cash', rel: 'Aunt', gid: 'bad id!', thanked: 1 }), { from: 'Ann', what: '', kind: 'Gift', value: 0, rel: 'Other', date: '', gid: '', thanked: false }), 'a gift: unknown kind, relationship and link refused');
+  ok(marriageDate(emptyPlan()) === '2027-08-13', 'the legal marriage is the registry date');
+  const gp = normalisePlan({
+    gifts: {
+      pan: { item: 'Pan', price: 80, qty: 2 },
+      moon: { item: 'Honeymoon', price: 3000, fund: true },
+    },
+    received: {
+      a: { from: 'Ann', what: 'Pan', gid: 'pan', thanked: true },
+      b: { from: 'Bob', what: 'Pan', gid: 'pan' },
+      c: { from: '  mum ', kind: 'Money', value: 4000, rel: 'Parent', date: '2027-08-01', gid: 'moon' },
+      d: { from: 'Mum', kind: 'Money', value: 1500, rel: 'Parent', date: '2027-08-13', gid: 'moon' },
+      e: { from: 'Uncle Jim', kind: 'Money', value: 500, date: '2027-08-28' },
+      f: { from: 'Gran', kind: 'Money', value: 2000, rel: 'Grandparent' },
+      g: { from: 'Pat', kind: 'Money', value: 800, date: '2027-08-10', thanked: true },
+    },
+  });
+  const gs = giftSummary(gp);
+  const pan = gs.wishes.find(w => w.id === 'pan')!, moon = gs.wishes.find(w => w.id === 'moon')!;
+  ok(pan.got === 2 && pan.done && moon.got === 5500 && moon.done, 'arrivals are counted from the log: two pans, £5,500 to the fund');
+  ok(gs.listValue === 3160 && gs.received === 7 && gs.money === 8800 && gs.toThank === 5, 'list value, received, money and thank-yous to write');
+  const giver = (n: string) => gs.givers.find(g => g.name.toLowerCase() === n)!;
+  ok(gs.givers.length === 4 && giver('mum').total === 5500 && giver('mum').before === 5500, 'one giver however their name is spaced or cased; the wedding day itself counts as on the marriage');
+  ok(same(giver('mum').flags, ['over']) && giver('mum').limit === 5000, 'a parent over £5,000 before the marriage is flagged');
+  ok(same(giver('uncle jim').flags, ['after']) && giver('uncle jim').limit === 1000, 'money at the Lakes, after the registry, is flagged even under the limit');
+  ok(same(giver('gran').flags, ['undated']) && giver('gran').limit === 2500, 'money with no date is flagged');
+  ok(same(giver('pat').flags, []), 'within the limit and before the marriage: nothing to look at');
+  const moved = applyOps(gp, [{ op: 'put', col: 'events', id: 'reg', item: { date: '2027-08-30' } }])!;
+  ok(same(giftSummary(moved).givers.find(g => g.name === 'Uncle Jim')!.flags, []), 'moving the legal marriage moves the test');
 }
 
 // ---------------------------------------------------------------------------------------------

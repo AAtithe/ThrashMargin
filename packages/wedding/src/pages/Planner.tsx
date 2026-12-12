@@ -6,6 +6,7 @@ import { Button } from '../lib/Kit';
 import PortalNav from '../components/PortalNav';
 import Landscape from '../components/Landscape';
 import { BudgetView, GuestsView, Overview, PlanView, SharingView, SuppliersView, type Person } from '../components/Views';
+import { GiftsView } from '../components/Gifts';
 import { PlanSync } from '../sync';
 import { daysBetween, EVENTS, type Op } from '../../shared/plan';
 import { todayLocal } from '../util';
@@ -45,6 +46,7 @@ const VIEWS = [
   { key: 'guests', label: 'Guests' },
   { key: 'budget', label: 'Budget' },
   { key: 'suppliers', label: 'Suppliers' },
+  { key: 'gifts', label: 'Gifts' },
   { key: 'sharing', label: 'Sharing' },
 ] as const;
 type ViewKey = (typeof VIEWS)[number]['key'];
@@ -220,6 +222,7 @@ function PlannerScreen({ opened, onLeft }: { opened: Opened; onLeft: () => void 
           {view === 'guests' && <GuestsView plan={plan} edit={edit} />}
           {view === 'budget' && <BudgetView plan={plan} edit={edit} />}
           {view === 'suppliers' && <SuppliersView plan={plan} edit={edit} />}
+          {view === 'gifts' && <GiftsView plan={plan} edit={edit} />}
           {view === 'sharing' && (
             <SharingView plan={plan} edit={edit} planId={opened.id} role={opened.role} people={people} setPeople={setPeople} onLeft={onLeft} />
           )}

@@ -54,6 +54,23 @@ Three features carry what a venue would otherwise provide.
   ticked against the specification. A quote is complete with a figure and no gaps; the lowest complete
   quote is marked, never the lowest figure with gaps. Done at three complete quotes.
 
+## Gifts
+
+The Gifts tab is the couple's side of a gift list: the list itself (`gifts`), a log of what arrives
+(`received`) and the thank-you notes owed. A wish is an item with a quantity or a fund with a target;
+what has arrived is counted from the log (`Received.gid`), never typed twice, so the list and the log
+cannot disagree. The list copies as plain text for the wedding website, leaving out what has arrived.
+
+There is no guest-facing page where guests claim gifts: that needs a page anyone can open without an
+account, which the portal's first invariant forbids. Guests see the list on the wedding website.
+
+Money gifts are checked against the inheritance tax exemption for gifts in consideration of marriage
+(IHTA 1984 s.22: £5,000 from a parent, £2,500 from a grandparent or from one of the couple to the other,
+£1,000 from anyone else, per giver per marriage), grouped by giver (`giftSummary`). The legal marriage is
+the London registry (`marriageDate`), so money given at the Lakes weekend comes after it and is flagged:
+a gift after the marriage does not normally qualify. Over the limit, after the date, and undated gifts
+are flagged. It is a record to share with the giver, whose exemption it is, not advice.
+
 ## How sharing works
 
 - The account that starts a plan owns it. The owner adds others by username (`config.members`), up to
@@ -93,3 +110,4 @@ save and 25 MB per account (counted against the owner).
 - 2026-12-11: budget section. £20,000 cap before food and drink, food and drink tracked separately, lines tagged by event, The Long Orchard as the Saturday venue in the events and the plan.
 - 2026-12-11: the estate. No venue hire; the split and the plan now cover a marquee in The Long Orchard, bartenders for Friday at home, a field kitchen for the caterer, event insurance, and a friend as celebrant.
 - 2026-12-11: running a private site. A named owner for each day, a guest cap and food and drink target per head for each day, and the marquee tender: one specification, a copyable brief, quotes compared line by line.
+- 2026-12-12: gifts. A gift list with funds, a log of gifts received linked to it, thank-you tracking, a copyable list for the website, and money gifts checked against the wedding gift exemption with the registry as the marriage date.

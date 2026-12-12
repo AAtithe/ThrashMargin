@@ -3,19 +3,19 @@ import { Button, Field, SelectField } from '../lib/Kit';
 import { authHeaders } from '../lib/api';
 import { readJson } from '../lib/apiReply';
 import {
-  BUDGET_EVENTS, budgetTotals, DEFAULT_CAP, EVENTS, foodPerHead, headcounts, people as countPeople, QUOTES_WANTED, RSVP, SPEC_DEFAULT, SPEC_ITEMS,
+  BUDGET_EVENTS, budgetTotals, DEFAULT_CAP, EVENTS, foodPerHead, giftSummary, headcounts, people as countPeople, QUOTES_WANTED, RSVP, SPEC_DEFAULT, SPEC_ITEMS,
   SUPPLIER_STATUS, templateBudgetOps, templateTaskOps, tender, unownedDays, WHO,
   type BudgetLine, type Collection, type EventDetail, type Guest, type Op, type Plan, type Spec, type Supplier, type Task,
 } from '../../shared/plan';
 import { fmtDate, gbp, newId } from '../util';
 import { ENDPOINT } from '../endpoint';
 
-type Edit = (ops: Op[]) => boolean;
+export type Edit = (ops: Op[]) => boolean;
 export interface Person { username: string; owner: boolean; you: boolean; hasAccess: boolean }
 
-const put = (col: Collection, id: string, item: object): Op => ({ op: 'put', col, id, item: item as Record<string, unknown> });
-const del = (col: Collection, id: string): Op => ({ op: 'del', col, id });
-const sorted = <T,>(rec: Record<string, T>) => Object.entries(rec).map(([id, v]) => ({ id, ...v }));
+export const put = (col: Collection, id: string, item: object): Op => ({ op: 'put', col, id, item: item as Record<string, unknown> });
+export const del = (col: Collection, id: string): Op => ({ op: 'del', col, id });
+export const sorted = <T,>(rec: Record<string, T>) => Object.entries(rec).map(([id, v]) => ({ id, ...v }));
 const NO_DETAIL: EventDetail = { place: '', time: '', date: '', lead: '', cap: 0, pp: 0 };
 const DAY_NAME: Record<string, string> = { reg: 'Registry', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const listWords = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -24,7 +24,7 @@ const listWords = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0
  * A text or number input that saves when you leave it or press Enter, not on every key, so a
  * partner's edits arriving meanwhile never move the text under your cursor.
  */
-function Cell({ value, onCommit, ...rest }: { value: string | number; onCommit: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+export function Cell({ value, onCommit, ...rest }: { value: string | number; onCommit: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
   const [draft, setDraft] = useState(String(value ?? ''));
   const focused = useRef(false);
   useEffect(() => {
@@ -56,7 +56,7 @@ function Cell({ value, onCommit, ...rest }: { value: string | number; onCommit: 
   );
 }
 
-function Empty({ children, action }: { children: string; action?: React.ReactNode }) {
+export function Empty({ children, action }: { children: string; action?: React.ReactNode }) {
   return (
     <div className="wp-empty">
       <p>{children}</p>
@@ -76,6 +76,7 @@ export function Overview({ plan, edit, today }: { plan: Plan; edit: Edit; today:
   const food = foodPerHead(plan);
   const unowned = unownedDays(plan);
   const tend = tender(plan);
+  const gifts = giftSummary(plan);
   return (
     <>
       <h2>The four dates</h2>
@@ -136,6 +137,9 @@ export function Overview({ plan, edit, today }: { plan: Plan; edit: Edit; today:
           </p>
           <p data-testid="owners">
             {unowned.length ? <><span className="wp-late">No one is running {listWords(unowned.map(k => DAY_NAME[k]))} yet.</span> Put one name against each day above.</> : 'Every day has someone running it.'}
+          </p>
+          <p data-testid="gift-status">
+            Gifts: {gifts.received} received{gifts.toThank ? <>, <span className="wp-late">{gifts.toThank} thank-you {gifts.toThank === 1 ? 'note' : 'notes'} to write</span></> : gifts.received ? ', every one thanked' : ''}.
           </p>
           <p data-testid="tender-status">
             Marquee tender: {tend.complete} of {QUOTES_WANTED} complete quotes
