@@ -569,6 +569,11 @@ handover card taken inside the move, and a strict shape check on every action. T
 `components/OnlineMatches.tsx`, with `GameScreen` told which captain is this browser's. No rule
 changed: a two-human game offline plays exactly as before. `scripts/drive.ts` gains `testOnline`.
 
+Turn limits, the computer taking a seat and turn reminders (`multiplayer-scope.md`, §9 step 4):
+`retireOnline(state, seat)` makes a seat's captain a computer one, logs it, and if it was that seat's
+turn plays the turn out with the game's own AI and ends it; `turnOfOnline` names the seat waited on.
+Both pure, tested by `testRetire` in `scripts/drive.ts`. The game screen shows the shared `MatchBar`.
+
 ### Session 19 (2026-11-08) — time on the board: small animations
 
 The owner asked for "time elements so you feel it less like you have to just click away". All of it

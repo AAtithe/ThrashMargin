@@ -58,7 +58,7 @@
    | `OUTREACH_FROM`     | The sender, on that verified domain: `Tom Stanley <tom@yourdomain.co.uk>`. |
    | `OUTREACH_REPLY_TO` | Optional: where replies go, if not the sender address. |
    | `PORTAL_URL`        | The public address links and pictures in emails point at, e.g. `https://games.yourdomain.co.uk`. Set it if you use the monthly letter: the daily run has no Admin page to take the address from, and the game pictures (`landing/img/email/*.jpg`) only load from a public address. |
-   | `CRON_SECRET`       | Turns on the monthly letter's daily run (`api/outreach-monthly.ts`, scheduled in `vercel.json` at 09:00 UTC). Any long random string: `openssl rand -base64 32`. Vercel sends it with each scheduled call; without it the endpoint refuses every call and the letter goes only when an admin presses Send this month's now. |
+   | `CRON_SECRET`       | Turns on the monthly letter's daily run (`api/outreach-monthly.ts`, scheduled in `vercel.json` at 09:00 UTC). Any long random string: `openssl rand -base64 32`. Vercel sends it with each scheduled call; without it the endpoint refuses every call and the letter goes only when an admin presses Send this month's now. The same daily run sends online matches' turn reminders (`api/_lib/turnNudges.ts`), which need this and the two email settings above; without them no reminder is sent. |
    | `OUTREACH_MASTHEAD` | Optional: the name across the top of every email. Defaults to `Tom's Games`. |
    | `ANTHROPIC_API_KEY` | Already set if the Founder's Ledger coach is on; also turns on "Write with Claude" for these emails and the monthly letter's opening note. |
 

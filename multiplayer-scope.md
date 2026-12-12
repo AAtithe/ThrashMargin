@@ -405,6 +405,54 @@ Three games can now be played online from their own screens, by any account that
   including a reload mid-turn, as ordinary accounts, with no page errors.
 
 Not done yet: a "your turn" mark in the match list, a match name in the list, a nudge or time limit
-for a player who never moves, and leaving a match once it has started. Next games by the plan in §5:
-Banco di Niccolò needs its hidden information split out first (§4.3); Fireline and Niccolò Rising are
-real time and need the relay of phase 2.
+for a player who never moves, and leaving a match once it has started (all four done in step 4).
+
+### 2026-12-12: Phase 0, step 4: turn limits, the computer taking a seat, leaving, and turn reminders
+
+A match no longer depends on every player coming back.
+
+- **Whose turn, since when.** `matches` gains `name`, `turn_hours`, `turn_seat`, `turn_key`,
+  `turn_since` and `nudged_at`; `match_seats` gains `retired_at` and `retired_why`. A game's
+  `MatchRules` gives `turnOf(state)` (the seat waited on and a key for the turn) and `title(state)`;
+  `stampTurn` in `matches.ts` restarts the clock and clears the reminder only when the key changes,
+  so moves within a turn do not reset it. An act reply carries the new clock.
+- **Turn limit.** The host picks a day, three days (the default), a week or none when creating the
+  match; anything else is stored as none. Past the limit, any other seated player may hand the
+  stalled seat to the computer (`op=handover`, body `{ seat }`): refused before the time is up
+  (`not_late`), with no limit (`no_limit`), for one's own seat or a seat not on turn (`illegal`).
+- **The computer takes a seat.** `MatchRules.retire(state, seat)` in each game: `retireOnline` in
+  The Tea Race and Steady Eddie (`src/sim/online.ts`), `retireTm` in Thrash Margin
+  (`shared/sim/online.ts`). The seat's piece becomes a computer one, the table is told in the log
+  (and, in Thrash Margin, in the other player's dispatch), and if it was that seat's turn the
+  computer plays it out and ends it. Pure, like the rest of each engine. The server logs it as an
+  `@retire` move under that seat and marks the seat; a retired account can still read the match but
+  cannot move (`retired`). With no seated account left the match is abandoned; in Thrash Margin,
+  with both humans gone, the game's own victory check ends it as finished.
+- **Leaving a running match.** `op=leave` after the start does the same with why `left`.
+- **The list.** `listMatches` gives each match's name, `yourTurn` (such matches first) and whether
+  the account's seat was taken; `describeMatch` in `matchClient.ts` words a row, so the three games
+  agree: "Your turn", "Their turn", "Watching: the computer plays your captain".
+- **The screens.** A shared `MatchBar` (`shared/portal/client/MatchBar.tsx`) under each online game's
+  header, and on Thrash Margin's waiting card: whose turn and for how long, the time left (rounded up),
+  the hand-over button once late, and Leave match; both actions confirm in place. Times are measured
+  against the server's clock, not the browser's. The lobbies offer the limit (`TurnLimitField`).
+  The screens now also poll every 30 seconds during the player's own turn, so a tab left open learns
+  that its seat was handed over.
+- **Turn reminders.** `packages/thrash-margin/api/_lib/turnNudges.ts`, run by the existing daily cron
+  (`api/outreach-monthly.ts`, 09:00 UTC; no new function): one email per turn to a player whose turn
+  has waited 12 hours, never to an inactive account, a retired seat, or anyone who turned reminders
+  off (`users.turn_emails`: the Profile page's Emails toggle, or the email's own link, which
+  `api/unsubscribe.ts` serves under `?u=` with its own HMAC, GET showing a button and only POST
+  acting). Each batch is claimed and committed before sending, under a lock a second run skips, and
+  the claims are undone if the email service refuses. Needs `RESEND_API_KEY`, `OUTREACH_FROM` and
+  `CRON_SECRET`, as the monthly letter does.
+- **Tests.** Harness sections in all three games (on turn and off, twice, an unknown seat, replay,
+  a reordered state, all humans gone, an event waiting on the seat). `npm run test:api` adds the
+  limits offered, every hand-over refusal, a hand-over after backdating the clock, the move log
+  entry, leaving on one's own turn, the list's marks and order, abandonment, and the reminders with
+  the email service stubbed (1,183 checks). A Playwright drive (scratch) of all three games: pick a
+  limit, play, backdate the clock, hand over from the other screen, see the retired player told,
+  check both lists, leave; 34, 34 and 26 checks, no page errors.
+
+Next games by the plan in §5: Banco di Niccolò needs its hidden information split out first (§4.3);
+Fireline and Niccolò Rising are real time and need the relay of phase 2.

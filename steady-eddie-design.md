@@ -227,6 +227,11 @@ Browser: `hooks/useGameMatch.ts`, `pages/Match.tsx`, `components/OnlineMatches.t
 told which haulier is this browser's. No rule changed. `scripts/drive.ts` gains `testOnline`. The
 lobby's counters now name their buttons for screen readers ("Fewer computer rivals").
 
+Turn limits, the computer taking a seat and turn reminders (`multiplayer-scope.md`, §9 step 4):
+`retireOnline(state, seat)` makes a seat's haulier a computer one, logs it, and if it was that seat's
+turn plays the turn out with the game's own AI and ends it; `turnOfOnline` names the seat waited on.
+Both pure, tested by `testRetire` in `scripts/drive.ts`. The game screen shows the shared `MatchBar`.
+
 ## Build log: time on the board (2026-11-08)
 
 Owner's brief: make the game feel less like clicking away, with small animations. Everything is in
