@@ -173,7 +173,13 @@ td.wrapc{white-space:normal;min-width:200px}
 @media (prefers-reduced-motion: reduce){.bar i{transition:none}}
 
 /* Portal shell around the engine: page, sign-in panel, save warnings. */
-.fl-page{min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font-family:var(--body)}
+.fl-page{min-height:100vh;display:flex;flex-direction:column;background:transparent;color:var(--ink);font-family:var(--body)}
+/* The loader sits over the particle field (index.html), so its ground is the body's, not its own. */
+.fl-loading{flex:1;display:flex;flex-direction:column}
+.fl-loading>[data-testid]{background:transparent!important}
+.fl-host:not([hidden]){animation:fl-host-in .28s ease-out}
+@keyframes fl-host-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.fl-host:not([hidden]){animation:none}}
 .fl-host{flex:1}
 .fl-gate{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 16px}
 .fl-gate-card{max-width:400px;width:100%;text-align:center}

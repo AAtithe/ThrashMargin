@@ -31,6 +31,8 @@ const headersFor = p => headerRules.filter(r => new RegExp('^' + r.source.replac
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 let ledger = null;
+let holdOpen = null;
+let failOpen = false;
 let version = 0;
 const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const server = http.createServer((req, res) => {
@@ -39,8 +41,10 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/api/play/founders-ledger') {
     let body = '';
     req.on('data', c => (body += c));
-    req.on('end', () => {
+    req.on('end', async () => {
       res.setHeader('Content-Type', 'application/json');
+      // The opening section holds or fails the ledger's request to test opening from the device.
+      if (u.searchParams.get('open') === '1') { if (failOpen) { res.statusCode = 500; return res.end('{}'); } if (holdOpen) await holdOpen; }
       const id = u.searchParams.get('id');
       const coach = u.searchParams.get('coach');
       if (coach === 'status') return res.end(JSON.stringify({ ai: false }));
@@ -100,6 +104,8 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
   // A fresh ledger for each page, so one page's taps cannot hide another's problem.
   const fresh = async (group, view) => {
     ledger = Object.assign(JSON.parse(JSON.stringify(snapshot)), { view, lastPage: { [group]: view }, reminderDay: '2026-11-18' });
+    // Each page starts from the server's ledger, not the device's copy of the last page.
+    await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tm_cache:')).forEach(k => localStorage.removeItem(k)));
     version++;
     await page.reload();
     await page.waitForSelector('#board');
@@ -249,6 +255,37 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
   await page.tap(`[data-act=ideaFinish][data-id="${app.id}"]`); await wait(1100);
   ok(ideaRows()[0].status === 'done' && !ledger.todos.some(t => t.text === 'Sketch the three screens'), 'ideas: finished, open steps off the list');
   ok(/Finished/.test(await status()), 'ideas: finishing is confirmed on screen');
+
+  // Opening: the device's copy at once, then the server's answer decides.
+  const cacheKeys = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tm_cache:')));
+  const currentTab = () => page.getAttribute('#tabs [aria-current="true"]', 'data-tab');
+  await fresh('today', 'today');
+  await wait(400);
+  ok((await cacheKeys()).length === 1, 'open: the ledger is kept on the device after a server open');
+  ok(await page.locator('#fl-particles').count() === 0, 'open: the particle field is gone once the ledger shows');
+  let release;
+  holdOpen = new Promise(r => { release = r; });
+  await page.reload();
+  const shown = await page.waitForSelector('#board', { timeout: 4000 }).then(() => true, () => false);
+  ok(shown, 'open: the ledger shows from the device while the server has not answered');
+  const v0 = version;
+  await page.tap('#tabs [data-tab="ideas"]'); await wait(1100);
+  ok(version === v0, 'open: a change before the server answers is held, not sent blind');
+  release(); holdOpen = null; await wait(1500);
+  ok(version === v0 + 1 && ledger.view === 'ideas', 'open: the held change is sent once the server answers');
+  // Another device saved since: the server's ledger opens.
+  ledger = Object.assign(JSON.parse(JSON.stringify(ledger)), { view: 'future', lastPage: { future: 'future' }, updatedAt: ledger.updatedAt + 60000 });
+  version++;
+  await page.reload(); await page.waitForSelector('#board'); await wait(1500);
+  ok(await currentTab() === 'future', 'open: a newer ledger from another device replaces the device copy');
+  // No connection: the device's copy, said plainly.
+  failOpen = true;
+  await page.reload(); await page.waitForSelector('#board'); await wait(1200);
+  ok(/Offline/.test((await page.textContent('[data-testid=save-note]').catch(() => '')) || ''), 'open: offline shows the device copy and says so');
+  failOpen = false;
+  // Signing out takes the copy off the device.
+  await page.locator('button.portal-nav-btn', { hasText: 'Sign out' }).first().tap(); await wait(800);
+  ok((await cacheKeys()).length === 0, 'open: signing out removes the device copy');
 
   ok(errors.length === 0, 'no page errors: ' + errors.join(' | '));
   console.log(`\n${passed + failures.length} checks, ${failures.length} failed`);
