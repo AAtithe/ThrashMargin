@@ -6,6 +6,8 @@ import { citiesFullProblem, cityCounts, cityLevel, citiesOf, districtCap, distri
 import { constructionOn, sitesOf } from '../sim/construction';
 import { SIDE_NAMES as POWER_NAMES } from '../sim/rules';
 import { enemiesOf, isAlly } from '../sim/sides';
+import { arsenalHeld, arsenalOf } from '../sim/sites';
+import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
 import { foodStore, munitionsStore, productionOn, projectProblem } from '../sim/production';
@@ -733,6 +735,7 @@ export function BuildPanel({
       {industryOn(state) && <IndustryGauge state={state} />}
       {/* Hold victory (2026-11-27): the race to hold the neutral sites. */}
       {holdOn(state) && <HoldGauge state={state} />}
+      {arsenalOf(state) && <ArsenalGauge state={state} />}
       {/* round7:structures: every enemy's research and production, while an Intelligence Centre of yours works. */}
       <IntelPanel state={state} />
       {/* Grand War (fireline-grand-war-design.md): cities and the dominion race, offers waiting, and the war's panel. */}
@@ -2187,6 +2190,43 @@ function HoldGauge({ state }: { state: GameState }) {
         <span>
           Enemy <span className="fl-d-goods-n" data-testid="hold-theirs">{theirs}</span>/{target} ({lead === null ? 0 : teamSites(state, lead)} sites)
         </span>
+      </span>
+    </div>
+  );
+}
+
+/** The Island map's Arsenal (fireline-maps-island-expanse.md): who holds it, how long, and any capture under way. */
+function ArsenalGauge({ state }: { state: GameState }) {
+  const a = arsenalOf(state)!;
+  const clock = (ticks: number) => {
+    const sec = Math.max(0, Math.ceil(ticks / 10));
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  };
+  const ours = a.owner !== null && isAlly(state, 0, a.owner);
+  const holder = a.owner === null ? 'Nobody holds it' : ours ? 'We hold it' : 'The enemy holds it';
+  const left = a.owner === null ? null : clock(ARSENAL_HOLD_TICKS - arsenalHeld(state));
+  const taking = a.capture ? `${isAlly(state, 0, a.capture.by) ? 'We are' : 'The enemy is'} taking it: ${clock(ARSENAL_CAPTURE_TICKS * (1 - a.capture.progress))} left` : null;
+  return (
+    <div
+      className="fl-d-gauge"
+      data-testid="arsenal"
+      title="The Arsenal stands on the island in the middle of the sea. Infantry beside it take it in thirty seconds; it pays its holder 600 a minute, launches a Destroyer every ninety seconds, and wins the battle for a side that holds it eight minutes without a break."
+    >
+      <span className="fl-d-gauge-label">Arsenal</span>
+      <span className="fl-d-goods">
+        <span>
+          {holder}
+          {left !== null && (
+            <>
+              {': '}
+              <span className="fl-d-goods-n" data-testid="arsenal-left">
+                {left}
+              </span>
+              {ours ? ' to victory' : ' to defeat'}
+            </>
+          )}
+        </span>
+        {taking && <span data-testid="arsenal-taking">{taking}</span>}
       </span>
     </div>
   );

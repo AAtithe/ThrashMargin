@@ -2540,8 +2540,13 @@ export const MISSION_STRUCTURE_POWERS: Partial<Record<SupportPower, BuildingKind
 
 // ---- Skirmish setup ---------------------------------------------------------------------------
 
-export type MapType = 'classic' | 'river' | 'highlands' | 'lakes' | 'plains' | 'canyon' | 'coast';
-export const MAP_TYPES: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon', 'coast'];
+export type MapType = 'classic' | 'river' | 'highlands' | 'lakes' | 'plains' | 'canyon' | 'coast' | /* fireline-maps-island-expanse.md */ 'island' | 'expanse';
+export const MAP_TYPES: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon', 'coast', 'island', 'expanse'];
+/**
+ * The map types a 'random' setup draws from: the original seven, so a random battle resolves exactly
+ * as before. Island and Expanse, each with a rule of its own, are chosen by name.
+ */
+export const RANDOM_MAP_TYPES: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon', 'coast'];
 export const MAP_TYPE_NAMES: Record<MapType, string> = {
   classic: 'Classic',
   river: 'River',
@@ -2550,6 +2555,8 @@ export const MAP_TYPE_NAMES: Record<MapType, string> = {
   plains: 'Plains',
   canyon: 'Canyon',
   coast: 'Coast',
+  island: 'Island',
+  expanse: 'Expanse',
 };
 export const MAP_TYPE_BLURBS: Record<MapType, string> = {
   classic: 'Mixed ground: woods, ridges and ponds, with tracks between the bases.',
@@ -2559,6 +2566,8 @@ export const MAP_TYPE_BLURBS: Record<MapType, string> = {
   plains: 'Open country and plenty of ore. Few places to hide.',
   canyon: 'Cliffs split the middle into two or three long corridors.',
   coast: 'A sea between the bases: armies go round it by land, navies fight across it.',
+  island: 'A wide sea with an island in the middle, reached only by sea or air. Its Arsenal pays, builds Destroyers, and wins the battle for whoever holds it eight minutes.',
+  expanse: 'The bases in opposite corners, with walls that make every march long. Aircraft fly faster here.',
 };
 
 export type TechLevel = 'standard' | 'advanced';
@@ -3022,6 +3031,8 @@ export const MAP_TYPE_BLURBS_SIDES: Record<MapType, string> = {
   plains: 'Open country and plenty of ore. Few places to hide.',
   canyon: 'A ring of cliffs round the centre, cut by wide corridors from every base.',
   coast: 'An inland sea round a central island, crossed by causeways; every shore faces its neighbours.',
+  island: 'An inland sea round a central island with no causeway: its Arsenal is taken by sea or air.',
+  expanse: 'Open country with walls round every base; every march is long. Aircraft fly faster here.',
 };
 /** The number of sides the lobby offers. */
 export const SIDE_COUNTS: (2 | 3 | 4)[] = [2, 3, 4];
@@ -4004,9 +4015,10 @@ export const MAX_FIELD_YARDS = 3;
 // round5:D begin. Neutral sites and tier three.
 /** A neutral site's kind (Site in types.ts): Oil Derrick, Field Hospital, Comms Relay. D adds SITES, their numbers. */
 /** Grand War adds the independent town ('town', grand.ts), which is placed by its own rule and is never in SITE_KINDS. */
-export type SiteKind = 'derrick' | 'hospital' | 'relay' | 'town';
+/** The Island map adds the Arsenal ('arsenal', fireline-maps-island-expanse.md), likewise placed by its own rule. */
+export type SiteKind = 'derrick' | 'hospital' | 'relay' | 'town' | 'arsenal';
 /** The neutral sites placed by count per side (SITES_PER_SIDE). */
-export type PlacedSiteKind = Exclude<SiteKind, 'town'>;
+export type PlacedSiteKind = Exclude<SiteKind, 'town' | 'arsenal'>;
 export const SITE_KINDS: PlacedSiteKind[] = ['derrick', 'hospital', 'relay'];
 
 /** A neutral site's look and footprint. Every site is 2 by 2 and blocks the ground under it. */
@@ -4021,7 +4033,26 @@ export const SITES: Record<SiteKind, SiteSpec> = {
   hospital: { name: 'Field Hospital', w: 2, h: 2, blurb: "Heals its holder's infantry within three tiles." },
   relay: { name: 'Comms Relay', w: 2, h: 2, blurb: 'Shows its holder and allies everything within ten tiles.' },
   town: { name: 'Independent Town', w: 3, h: 3, blurb: 'A militia holds it until its strength is broken; then infantry take it. Pays, houses workers and claims ground for its holder, and counts as a city.' },
+  arsenal: {
+    name: 'Arsenal',
+    w: 4,
+    h: 4,
+    blurb: 'The island\'s great works. Infantry take it in 30 seconds. Pays its holder 600 a minute, launches a Destroyer every 90 seconds, and wins the battle for a side that holds it eight minutes without a break.',
+  },
 };
+// fireline-maps-island-expanse.md: the Arsenal, on the Island map only.
+/** Ticks of infantry beside the Arsenal, alone, to take it: 30 seconds. */
+export const ARSENAL_CAPTURE_TICKS = 300;
+/** What the Arsenal pays its holder every DERRICK_TICKS: 600 a minute. */
+export const ARSENAL_INCOME = 50;
+/** The Arsenal launches a Destroyer for its holder this often: 90 seconds. */
+export const ARSENAL_SHIP_TICKS = 900;
+/** Its holder's own Destroyers from the Arsenal at once; it launches no more while this many sail. */
+export const ARSENAL_SHIP_CAP = 4;
+/** Holding the Arsenal this long without a break wins the battle: 8 minutes. */
+export const ARSENAL_HOLD_TICKS = 4800;
+/** The Expanse map: every aircraft flies this much faster (research.ts airSpeedOf); exactly 1 elsewhere. */
+export const EXPANSE_AIR_SPEED = 1.6;
 /** Ticks of one team's infantry beside a site, alone, to take it: 10 seconds. */
 export const SITE_CAPTURE_TICKS = 100;
 /** How close infantry must stand to capture: tiles from the footprint's edge. */

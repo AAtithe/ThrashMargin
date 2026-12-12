@@ -4183,3 +4183,15 @@ against raiders, Frigates against aircraft, a Minesweeper that lays a field off 
 Hard, and call Shore bombardment. A ship ordered to water near the beach now goes there rather than to
 the shore (a rule, toggle only). All in `src/sim/aiNavalCommand.ts`; Hard beats Normal 83% and Normal
 beats Easy 100% on the Coast; the build log of `fireline-round12-naval.md` has the rest.
+
+### 2026-12-12: Two new maps, Island and Expanse
+
+Island: a wide sea between the bases, two narrow land corridors round its ends, and in the middle an
+island no army can walk to. On it stands the Arsenal (4 by 4): infantry take it in 30 seconds; it pays
+600 a minute, launches a Destroyer every 90 seconds and wins the battle for a side that holds it eight
+minutes without a break. Expanse: the bases in opposite corners behind winding walls, and every aircraft
+flies 1.6 times as fast on that map only. Neither is drawn at random, so every random battle resolves as
+before, and the five off-hash battles replay unchanged. The commander banks for an early Naval Yard and
+lands infantry on the Arsenal (taken in 10 of 12 Hard mirror probes); on the Expanse it keeps a larger
+air arm. Ladder on the Island: Hard over Normal 83%, Normal over Easy 77%. `fireline-maps-island-expanse.md`
+has the build log.

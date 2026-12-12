@@ -160,6 +160,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   a game size on a larger map, far longer); use it for any balance or AI change; `-- --opening-card normal,hard` is the scripted-opening test, three fixed openings against the fixed and the adaptive commander (`src/sim/aiOpening.ts`, test only). Fireline is real time: it
   saves every 15 seconds of play rather than per action, and
   its guided tour runs on the live battle (see `fireline-design.md` §5).
+- **Fireline's Island and Expanse maps** (`fireline-maps-island-expanse.md`) are chosen by name and never
+  drawn at random (`RANDOM_MAP_TYPES` keeps the original seven, so every random battle resolves as before).
+  The Island's central island is ringed by sea and off every road (`centralIsland`, `maps.ts`, exempted by
+  `mapProblem`, `sidesProblem` and the sites' connection check); its Arsenal is a 4 by 4 site placed by its
+  own rule (`placeArsenal`, `sites.ts`), never in `SITE_KINDS`. The Expanse's faster aircraft live in
+  `airSpeedOf` only and are exactly 1 on every other map. Tested in `scripts/drive-islandmaps.ts` (inside
+  `npm run drive`); `scripts/map-probe.ts` shows what the commanders do on either map.
 - **Fireline's vast maps** (256 to 320 tiles, `'vast'` in `MAP_SIZES`) are the only size with ravines
   (`'v'`, bridged by `'b'`) and ruined cities (`'x'` ruins, `'p'` streets), laid by `src/sim/hazards.ts`
   through each generator's symmetric brush; standard, large and huge stay exactly as balanced. A new

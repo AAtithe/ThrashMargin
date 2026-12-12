@@ -4,12 +4,18 @@ import { revealTicks } from './navalcommand';
 import { camoHidden } from './infantry';
 // Armour Command (round 11): the Tank Destroyer's ambush and the Smoke screen.
 import { armourHideRange, veiled } from './armour';
-import { buildingCentre, dist, distToBuilding } from './grid';
+import { buildingCentre, dist, distToBuilding, nearestPassable, occupancy } from './grid';
+import { centralIsland } from './maps';
 import { eraMul } from './eras';
 import { isWalkable } from './map';
 import { isDetected } from './mission';
 import { next } from './rng';
 import {
+  ARSENAL_CAPTURE_TICKS,
+  ARSENAL_HOLD_TICKS,
+  ARSENAL_INCOME,
+  ARSENAL_SHIP_CAP,
+  ARSENAL_SHIP_TICKS,
   DERRICK_INCOME,
   DERRICK_TICKS,
   HOSPITAL_HEAL,
@@ -34,7 +40,7 @@ import {
   type SkirmishSetup,
 } from './rules';
 import { isAlly, isEnemy, isSide, sidesOf, teamOf } from './sides';
-import { isStructure, log, maxHpOf } from './state';
+import { addUnit, isStructure, log, maxHpOf } from './state';
 import type { GameState, Site, Unit } from './types';
 
 /**
@@ -230,9 +236,24 @@ function connected(m: SiteMap, spots: SiteSpot[]): boolean {
   const seen = reachable(m, spots);
   const closed = new Uint8Array(m.w * m.h);
   for (const st of m.starts) for (let ty = st.y; ty < st.y + 3; ty++) for (let tx = st.x; tx < st.x + 3; tx++) closed[ty * W + tx] = 1;
-  for (const p of spots) for (let ty = p.y; ty < p.y + 2; ty++) for (let tx = p.x; tx < p.x + 2; tx++) closed[ty * W + tx] = 1;
-  for (let k = 0; k < m.tiles.length; k++) if (!closed[k] && isWalkable(m.tiles[k]) && !seen[k]) return false;
+  for (const p of spots) for (let ty = p.y; ty < p.y + SITES[p.kind].h; ty++) for (let tx = p.x; tx < p.x + SITES[p.kind].w; tx++) closed[ty * W + tx] = 1;
+  // The Island map's central island is reached by sea or air, never on foot (fireline-maps-island-expanse.md).
+  const isle = islandOf(m);
+  for (let k = 0; k < m.tiles.length; k++) if (!closed[k] && isWalkable(m.tiles[k]) && !seen[k] && !isle?.[k]) return false;
   return true;
+}
+
+/** The central island's tiles on a map that has one (the Island map), from the map's own ground; null otherwise. */
+export function islandOf(m: SiteMap): Uint8Array | null {
+  const W = m.w;
+  const c = Math.floor(W / 2) * W + Math.floor(W / 2);
+  if (!isWalkable(m.tiles[c])) return null;
+  const reach = reachable(m, []);
+  // The yards are closed in that flood; they are reachable ground all the same.
+  for (const st of m.starts) for (let ty = st.y; ty < st.y + 3; ty++) for (let tx = st.x; tx < st.x + 3; tx++) reach[ty * W + tx] = 1;
+  if (reach[c]) return null;
+  const isle = centralIsland(m.tiles, W, reach);
+  return isle === 'bad' ? null : isle;
 }
 
 /**
@@ -314,6 +335,44 @@ export function placeSites(s: GameState): void {
   s.sites = spots.map(p => ({ id: s.nextId++, kind: p.kind, x: p.x, y: p.y, owner: null, capture: null }));
 }
 
+/**
+ * The Arsenal's top-left tile on an Island map: the 4 by 4 footprint centred on the map's middle, which
+ * is fixed by every turn of the map's symmetry. Null on any other map, or when the middle is no island.
+ */
+export function arsenalSpot(map: SiteMap, mapType: string | undefined): { x: number; y: number } | null {
+  if (mapType !== 'island') return null;
+  const isle = islandOf(map);
+  if (!isle) return null;
+  const x = Math.floor(map.w / 2) - 2;
+  const y = Math.floor(map.h / 2) - 2;
+  // The footprint and a ring round it on the island, so infantry can stand beside it.
+  for (let ty = y - 1; ty <= y + 4; ty++) for (let tx = x - 1; tx <= x + 4; tx++) if (!isle[ty * map.w + tx]) return null;
+  return { x, y };
+}
+
+/**
+ * Puts the Arsenal on a new Island battle (never a mission, a planet battle or a Grand War), whatever
+ * setup.sites says: it is the map's objective. Called by createInitialState after placeSites.
+ */
+export function placeArsenal(s: GameState): void {
+  if (s.mission || s.planet || s.setup?.grand || !s.starts) return;
+  const at = arsenalSpot({ w: s.mapW, h: s.mapH, tiles: s.tiles, ore: s.ore, starts: s.starts }, s.mapType);
+  if (!at) return;
+  (s.sites ??= []).push({ id: s.nextId++, kind: 'arsenal', x: at.x, y: at.y, owner: null, capture: null });
+}
+
+/** Ticks to capture a site of this kind. */
+const captureTicks = (kind: SiteKind) => (kind === 'arsenal' ? ARSENAL_CAPTURE_TICKS : SITE_CAPTURE_TICKS);
+
+/** The battle's Arsenal, if it has one. */
+export const arsenalOf = (s: GameState): Site | null => s.sites?.find(x => x.kind === 'arsenal') ?? null;
+
+/** Ticks the Arsenal's holder has held it without a break; 0 while it is neutral. */
+export function arsenalHeld(s: GameState): number {
+  const a = arsenalOf(s);
+  return a && a.owner !== null && a.heldSince !== undefined ? Math.max(0, s.tick - a.heldSince) : 0;
+}
+
 /** The point of a site's footprint nearest (px, py), as a distance. */
 export function siteDist(px: number, py: number, site: { kind: SiteKind; x: number; y: number }): number {
   const spec = SITES[site.kind];
@@ -359,8 +418,15 @@ export function relaysOf(s: GameState, owner: Owner): { x: number; y: number }[]
  * every walkable tile still reachable from every yard.
  */
 export function sitesProblem(s: GameState): string | null {
-  const sites = s.sites ?? [];
+  const all = s.sites ?? [];
+  const arsenals = all.filter(x => x.kind === 'arsenal');
+  const sites = all.filter(x => x.kind !== 'arsenal');
   const setup = s.setup;
+  if (s.starts) {
+    const want = s.mission || s.planet || setup?.grand ? null : arsenalSpot({ w: s.mapW, h: s.mapH, tiles: s.tiles, ore: s.ore, starts: s.starts }, s.mapType);
+    if (want ? arsenals.length !== 1 || arsenals[0].x !== want.x || arsenals[0].y !== want.y : arsenals.length) return want ? 'the Arsenal is not at the middle of the island' : 'an Arsenal off the Island map';
+    if (s.mapType === 'island' && !want && !s.mission && !s.planet && !setup?.grand) return 'an Island map with no Arsenal';
+  }
   if (!setup || !setup.sites) return sites.length ? 'sites in a battle set up without them' : null;
   if (s.mission) return 'sites in a mission';
   const starts = s.starts;
@@ -397,7 +463,7 @@ export function sitesProblem(s: GameState): string | null {
     const slack = n === 3 ? 2 * NUDGE + 1 : 0;
     if (!sites.some(o => o.kind === site.kind && Math.abs(o.x - tx) <= slack && Math.abs(o.y - ty) <= slack)) return `${site.kind} at ${site.x},${site.y} has no turned copy`;
   }
-  if (!connected(m, sites)) return 'a site closes off ground';
+  if (!connected(m, all)) return 'a site closes off ground';
   return null;
 }
 
@@ -413,7 +479,9 @@ export function migrateSites(raw: unknown, s: GameState): Site[] | null {
     const v = r as Partial<Site>;
     // Grand War: an independent town, kept only in a Grand War battle.
     const town = v.kind === 'town' && !!s.setup?.grand;
-    if (typeof v.kind !== 'string' || (!town && !SITE_KINDS.includes(v.kind as PlacedSiteKind))) continue;
+    // The Island map's Arsenal, kept only on that map.
+    const arsenal = v.kind === 'arsenal' && s.mapType === 'island';
+    if (typeof v.kind !== 'string' || (!town && !arsenal && !SITE_KINDS.includes(v.kind as PlacedSiteKind))) continue;
     const spec = SITES[v.kind as SiteKind];
     if (!Number.isInteger(v.id) || v.id! <= 0 || taken.has(v.id!) || (Number.isInteger(s.nextId) && v.id! >= s.nextId)) continue;
     if (!Number.isInteger(v.x) || !Number.isInteger(v.y) || v.x! < 0 || v.y! < 0 || v.x! + spec.w > s.mapW || v.y! + spec.h > s.mapH) continue;
@@ -421,11 +489,13 @@ export function migrateSites(raw: unknown, s: GameState): Site[] | null {
     let capture: Site['capture'] = null;
     const c = v.capture as Partial<NonNullable<Site['capture']>> | null | undefined;
     if (c && typeof c === 'object' && isSide(s, c.by) && Number.isFinite(c.progress) && c.progress! > 0) {
-      capture = { by: c.by as Owner, progress: Math.min(1, Math.round(c.progress! * SITE_CAPTURE_TICKS) / SITE_CAPTURE_TICKS) };
+      const T = captureTicks(v.kind as SiteKind);
+      capture = { by: c.by as Owner, progress: Math.min(1, Math.round(c.progress! * T) / T) };
     }
     taken.add(v.id!);
     const site: Site = { id: v.id!, kind: v.kind as SiteKind, x: v.x!, y: v.y!, owner, capture };
     if (town) site.garrison = Number.isFinite(v.garrison) ? Math.max(0, Math.round(v.garrison!)) : 0;
+    if (arsenal && owner !== null) site.heldSince = Number.isInteger(v.heldSince) && v.heldSince! >= 0 && v.heldSince! <= s.tick ? v.heldSince! : s.tick;
     out.push(site);
   }
   return out.length ? out : null;
@@ -448,7 +518,6 @@ const SITE_NAME = (k: SiteKind) => SITES[k].name;
 const A_SITE = (k: SiteKind) => `${/^[AEIOU]/.test(SITES[k].name) ? 'an' : 'a'} ${SITES[k].name}`;
 
 function captureStep(s: GameState): void {
-  const T = SITE_CAPTURE_TICKS;
   // Infantry by tile, once: the sites are few and the infantry many.
   const infantry = s.units.filter(u => u.hp > 0 && UNITS[u.kind].category === 'infantry');
   // A side out of the battle (no structure left) loses its sites to no one: they go neutral.
@@ -471,6 +540,7 @@ function captureStep(s: GameState): void {
     const garrisoned = site.kind === 'town' && (site.garrison ?? 0) > 0;
     // Grand War diplomacy: a site held by a power at peace with the capturer is not taken from it.
     const capturers = garrisoned ? [] : [...present.entries()].filter(([team, side]) => team !== holder && (owner === null || isEnemy(s, owner, side)));
+    const T = captureTicks(site.kind);
     const steps = cap ? Math.round(cap.progress * T) : 0;
     const wind = () => (steps > 1 ? { by: cap!.by, progress: (steps - 1) / T } : null);
     if (capturers.length === 1 && !defended) {
@@ -491,11 +561,18 @@ function captureStep(s: GameState): void {
     }
     // Two teams or more at it (or the holder standing guard against one): paused.
     if (owner === site.owner && cap === site.capture) return site;
-    return { ...site, owner, capture: cap };
+    const out: Site = { ...site, owner, capture: cap };
+    // The Arsenal's hold clock starts afresh with every change of holder.
+    if (site.kind === 'arsenal' && owner !== site.owner) {
+      if (owner === null) delete out.heldSince;
+      else out.heldSince = s.tick;
+    }
+    return out;
   });
 }
 
 function effectsStep(s: GameState): void {
+  arsenalStep(s);
   const pay = s.tick % DERRICK_TICKS === 0;
   const heal = s.tick % HOSPITAL_TICKS === 0;
   if (!pay && !heal) return;
@@ -516,6 +593,38 @@ function effectsStep(s: GameState): void {
       }
     }
   }
+}
+
+/**
+ * The Arsenal (Island map): pays its holder ARSENAL_INCOME every DERRICK_TICKS, launches a Destroyer
+ * for it every ARSENAL_SHIP_TICKS of holding (while fewer than ARSENAL_SHIP_CAP of its own sail), and
+ * wins the battle for a holder that keeps it ARSENAL_HOLD_TICKS without a break. Conquest still wins
+ * outright (checkVictory runs after this).
+ */
+function arsenalStep(s: GameState): void {
+  const a = arsenalOf(s);
+  if (!a || a.owner === null || s.winner !== null) return;
+  const owner = a.owner;
+  if (s.tick % DERRICK_TICKS === 0) s.players[owner].credits += ARSENAL_INCOME;
+  const held = arsenalHeld(s);
+  if (held > 0 && held % ARSENAL_SHIP_TICKS === 0 && s.units.filter(u => u.hp > 0 && u.owner === owner && u.fromArsenal).length < ARSENAL_SHIP_CAP) {
+    const c = spotCentre(a);
+    const k = nearestPassable(s, occupancy(s), c.x, c.y, Math.ceil(s.mapW / 4), true);
+    if (k >= 0) {
+      const u = addUnit(s, owner, 'destroyer', (k % s.mapW) + 0.5, Math.floor(k / s.mapW) + 0.5);
+      u.fromArsenal = true;
+      if (owner === 0) log(s, 'The Arsenal has launched a Destroyer.', 'good');
+    }
+  }
+  const warn = ARSENAL_HOLD_TICKS - 600;
+  if (held === warn) {
+    const ours = isAlly(s, owner, 0);
+    log(s, ours ? 'One minute more holding the Arsenal wins the battle.' : 'The enemy wins in one minute unless the Arsenal is retaken.', ours ? 'good' : 'bad');
+  }
+  if (held < ARSENAL_HOLD_TICKS) return;
+  // The winner is the lowest side of the winning team: side 0 for a victory, as checkVictory does.
+  s.winner = isAlly(s, 0, owner) ? 0 : owner;
+  log(s, s.winner === 0 ? 'Victory. The Arsenal is ours, held eight minutes.' : 'Defeat. The enemy has held the Arsenal eight minutes.', s.winner === 0 ? 'good' : 'bad');
 }
 
 // ---------------------------------------------------------------------------------------------

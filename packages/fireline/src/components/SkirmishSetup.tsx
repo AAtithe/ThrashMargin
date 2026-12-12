@@ -1,4 +1,4 @@
-import { siteSpots, type SiteSpot } from '../sim/sites';
+import { arsenalSpot, siteSpots, type SiteSpot } from '../sim/sites';
 import { HOLD_POINTS_PER_SITE } from '../sim/victory';
 import { SITE_ART } from '../game/art';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -17,6 +17,7 @@ import {
   MAP_TYPE_BLURBS_SIDES,
   MAP_TYPE_NAMES,
   MAP_TYPES,
+  RANDOM_MAP_TYPES,
   POWERS,
   LONE_SIDE_CREDITS,
   MAP_SIZE_BLURBS,
@@ -343,7 +344,12 @@ export default function SkirmishSetupPanel({
   // The battle places sites from its own seed (rngSeed), which is this same number.
   const siteMarks = useMemo(() => {
     const out = {} as Record<MapType, SiteSpot[]>;
-    for (const t of MAP_TYPES) out[t] = value.sites ? siteSpots(maps[t], { size: value.size ?? 'standard' }, seed) : [];
+    for (const t of MAP_TYPES) {
+      out[t] = value.sites ? siteSpots(maps[t], { size: value.size ?? 'standard' }, seed) : [];
+      // The Island map's Arsenal stands whether or not sites are on.
+      const a = arsenalSpot(maps[t], t);
+      if (a) out[t] = [...out[t], { kind: 'arsenal', ...a }];
+    }
     return out;
   }, [maps, seed, value.sites, value.size]);
   const drawn = randomMapType(seed);
@@ -377,7 +383,7 @@ export default function SkirmishSetupPanel({
                 </span>
                 <span className="fl-map-name">{t === 'random' ? 'Random' : MAP_TYPE_NAMES[t]}</span>
                 <span className="fl-map-blurb">
-                  {t === 'random' ? `Any of the ${COUNT_WORDS[MAP_TYPES.length] ?? MAP_TYPES.length}, chosen by the seed. This one draws ${MAP_TYPE_NAMES[drawn]}.` : value.sides > 2 ? MAP_TYPE_BLURBS_SIDES[t] : MAP_TYPE_BLURBS[t]}
+                  {t === 'random' ? `Any of the first ${COUNT_WORDS[RANDOM_MAP_TYPES.length] ?? RANDOM_MAP_TYPES.length}, chosen by the seed. This one draws ${MAP_TYPE_NAMES[drawn]}.` : value.sides > 2 ? MAP_TYPE_BLURBS_SIDES[t] : MAP_TYPE_BLURBS[t]}
                 </span>
               </button>
             );
@@ -901,7 +907,7 @@ function MapThumb({ map, label, sites }: { map: GeneratedMap; label: string; sit
     for (const p of sites) {
       const cx = (p.x + SITES[p.kind].w / 2) * S;
       const cy = (p.y + SITES[p.kind].h / 2) * S;
-      const r = Math.max(2.5, S * 1.4);
+      const r = Math.max(2.5, S * 1.4) * (p.kind === 'arsenal' ? 1.8 : 1);
       ctx.beginPath();
       ctx.moveTo(cx, cy - r);
       ctx.lineTo(cx + r, cy);

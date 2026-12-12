@@ -40,7 +40,7 @@ import { sections as navalSections } from './drive-naval';
 import { canQueue, placementProblem } from '../src/sim/commands';
 import { dist, distToBuilding, occupancy, passable } from '../src/sim/grid';
 import { generateMap, isWalkable, START_0, START_1 } from '../src/sim/map';
-import { generateSkirmishMap, mapProblem, oreFields, randomMapType, secondRoute, shortestWalk } from '../src/sim/maps';
+import { centralIsland, generateSkirmishMap, mapProblem, oreFields, randomMapType, secondRoute, shortestWalk } from '../src/sim/maps';
 import { seedFromString } from '../src/sim/rng';
 // round4:B. Bigger battles: its import (scripts/drive-sides.ts) goes on the line below.
 import { sections as sidesSections } from './drive-sides';
@@ -52,6 +52,7 @@ import {
   INFANTRY_MENU,
   LEGACY_SETUP,
   MAP_TYPES,
+  RANDOM_MAP_TYPES,
   MEDIC_HEAL,
   MEDIC_HEAL_TICKS,
   MISSILE_DAMAGE,
@@ -108,6 +109,8 @@ import { sections as infantrySections } from './drive-infantry';
 // Armour Command (round 11, fireline-round11-vehicles.md section 2): scripts/drive-armour.ts.
 import { sections as armourSections } from './drive-armour';
 import { sections as navalCommandSections } from './drive-navalcommand';
+// The Island and Expanse maps (fireline-maps-island-expanse.md): scripts/drive-islandmaps.ts.
+import { sections as islandMapsSections } from './drive-islandmaps';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
 // Round 9: Brutal, the fifth difficulty (fireline-round9-air.md 3.4), from scripts/drive-brutal.ts.
@@ -191,6 +194,7 @@ const DEEP_SECTIONS = new Set([
   'Infantry Command: whole computer battles',
   'Armour Command: whole computer battles',
   'Naval Command: whole computer battles',
+  'Island and Expanse: whole computer battles',
   'Brutal: whole battles against Hard',
   'Brutal: the air plan with Air Command',
   'High tiers: the late game in a held battle',
@@ -2750,7 +2754,9 @@ function setupTests(): void {
     const t = randomMapType(seedFromString(`r${i}`));
     counts.set(t, (counts.get(t) ?? 0) + 1);
   }
-  ok(MAP_TYPES.every(t => (counts.get(t) ?? 0) >= 120), `every type comes up often (${MAP_TYPES.map(t => counts.get(t) ?? 0).join(', ')} in 1200)`);
+  // The Island and the Expanse (fireline-maps-island-expanse.md) are chosen, never drawn.
+  ok(RANDOM_MAP_TYPES.every(t => (counts.get(t) ?? 0) >= 120), `every drawn type comes up often (${RANDOM_MAP_TYPES.map(t => counts.get(t) ?? 0).join(', ')} in 1200)`);
+  ok(MAP_TYPES.every(t => RANDOM_MAP_TYPES.includes(t) || !counts.has(t)), 'the Island and the Expanse are never drawn at random');
 
   // Ore settings.
   const total = (o: OreLevel) => generateSkirmishMap(seedFromString('ore'), 'plains', o).ore.reduce((a, b) => a + b, 0);
@@ -2808,7 +2814,8 @@ function mapTests(): void {
       const [s0, s1] = m.starts;
       ok(s0.y >= MAP_H / 2 && s1.y + 3 <= MAP_H / 2, `${label}: side 0 starts in the bottom half, side 1 in the top`);
       ok(s1.x === MAP_W - 3 - s0.x && s1.y === MAP_H - 3 - s0.y, `${label}: the starts mirror each other`);
-      xs.add(s0.x);
+      // The Expanse's base keeps to its corner, moving a little both ways: count whole positions there.
+      xs.add(type === 'expanse' ? s0.x * 1000 + s0.y : s0.x);
       const a = (s0.y + 1) * MAP_W + s0.x + 1;
       const b = (s1.y + 1) * MAP_W + s1.x + 1;
       const walk = shortestWalk(m.tiles, a, b);
@@ -2831,8 +2838,11 @@ function mapTests(): void {
           q.push(n);
         }
       }
+      // The Island map's central island is off every road by design, ringed by sea (centralIsland).
+      const isle = centralIsland(m.tiles, MAP_W, reach);
+      ok(isle !== 'bad' && (type === 'island') === (isle !== null), `${label}: an island ringed by sea on the Island map only`);
       let stray = 0;
-      for (let k = 0; k < N; k++) if (isWalkable(m.tiles[k]) && !reach[k]) stray++;
+      for (let k = 0; k < N; k++) if (isWalkable(m.tiles[k]) && !reach[k] && !(isle && isle !== 'bad' && isle[k])) stray++;
       ok(stray === 0, `${label}: all walkable ground reachable (${stray} stray tiles)`);
       // Ore: four to eight fields, one near each base, one contested between them.
       const fields = oreFields(m.ore).filter(f => f.length >= 5);
@@ -2882,7 +2892,7 @@ function mapTests(): void {
       }
       invariants(st, `${type} base ${i}`);
     }
-    ok(xs.size >= Math.min(8, per / 3), `${type}: the bases' position varies with the seed (${xs.size} different x positions)`);
+    ok(xs.size >= Math.min(8, per / 3), `${type}: the bases' position varies with the seed (${xs.size} different ${type === 'expanse' ? '' : 'x '}positions)`);
     console.log(`  ${type}: ${per} maps, ${problems} problems, ore fields ${fieldsMin}-${fieldsMax}, ${xs.size} base positions`);
   }
 }
@@ -3009,6 +3019,7 @@ if (!CAMPAIGN_ONLY) {
     // Armour Command (round 11): its sections, from scripts/drive-armour.ts.
     ...armourSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...navalCommandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...islandMapsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: Brutal, from scripts/drive-brutal.ts.

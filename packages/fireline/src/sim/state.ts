@@ -77,7 +77,7 @@ import { frontDir, inwardDiagonal, isAlly, normaliseTeams, sidesOf, startOf, tea
 import type { AiMemory, AiMode, Building, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionAllows, factionOf, isFaction, kindSpec, perksFor, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
-import { migrateSites, placeSites, relaysOf } from './sites';
+import { migrateSites, placeArsenal, placeSites, relaysOf } from './sites';
 import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
@@ -511,6 +511,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     // when setup.sites is on, filling s.sites. Nothing else here changes.
     if (setup.sites) placeSites(s);
     // round5:D end.
+    // fireline-maps-island-expanse.md: the Island map's Arsenal, whatever setup.sites says.
+    placeArsenal(s);
     // round6:C begin. Generals: the doctrine Generals' perks (perks for side 0, sidePerks for the rest).
     if (setup.generals || setup.generalPicks?.some(g => g)) applyDoctrines(s, setup);
     // round6:C end.
@@ -1033,6 +1035,7 @@ export function migrateState(raw: unknown): GameState | null {
     }
     if (u.maxHp !== undefined && !(Number.isFinite(u.maxHp) && u.maxHp > 0)) delete out.maxHp;
     if (u.core !== undefined && !(Number.isInteger(u.core) && u.core >= 0)) delete out.core;
+    if (u.fromArsenal !== undefined && u.fromArsenal !== true) delete out.fromArsenal;
     return out;
   });
   // Sides: saves from before 3 and 4 sides have two players, no teams and a 64 by 64 map.

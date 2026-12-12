@@ -330,6 +330,16 @@ function danger(cover: { x: number; y: number; r: number; b?: Building }[], x: n
 
 import { characterSpec } from './characters';
 
+/**
+ * The Expanse map (fireline-maps-island-expanse.md): its aircraft fly EXPANSE_AIR_SPEED times as fast
+ * and every march is long, so the commander keeps a larger air arm: a Helipad, half as many Gunships
+ * again, a Bomber and an Interceptor more. The tactics themselves on any other map.
+ */
+export function expanseWing<T extends { helipads: number; gunships: number; bombers: number; interceptorsMax: number }>(s: GameState, t: T): T {
+  if (s.mapType !== 'expanse') return t;
+  return { ...t, helipads: t.helipads + 1, gunships: Math.ceil(t.gunships * 1.5), bombers: t.bombers + 1, interceptorsMax: t.interceptorsMax + 1 };
+}
+
 export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number }, enemy: Building[], foes: Unit[]): void {
   if (s.mission || !techAllowed(s, owner, 'helipad')) return;
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
@@ -341,9 +351,10 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   const t1: AirTactics = sharpOn(s) ? t0 : { ...t0, ...AIR_BEFORE_ROUND9 };
   // Brutal (round 9, 3.4): with Air Command, its line first (Jet engines, Radar networks, Air superiority).
   const brutalAir = diff === 'brutal' && airCommandOn(s);
-  const t: AirTactics = brutalAir
-    ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } }
-    : t1;
+  const t: AirTactics = expanseWing(
+    s,
+    brutalAir ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } } : t1,
+  );
   const p = s.players[owner];
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
@@ -558,7 +569,7 @@ export function airStructures(s: GameState, owner: Owner): [BuildingKind, number
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
   const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)), roadSide(owner));
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
-  const t = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
+  const t = expanseWing(s, over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff]);
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
   if (count('refinery') === 0 || !mine.some(u => u.kind === 'hauler')) return [];

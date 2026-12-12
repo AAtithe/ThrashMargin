@@ -2,7 +2,7 @@ import type { BuildingKind, Owner, UnitKind } from '../sim/rules';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import type { SiteKind } from '../sim/rules';
 import type { Building, GameState } from '../sim/types';
-import { BUILDINGS, SUPPLY_LINK_RANGE } from '../sim/rules';
+import { BUILDINGS, SITES as SITE_SPECS, SUPPLY_LINK_RANGE } from '../sim/rules';
 import { townGarrisonMax } from '../sim/grand';
 import { ART, TEAM } from '../theme';
 
@@ -1244,9 +1244,9 @@ function stealthRipple(ctx: Ctx, ang: number, t: number) {
  * capturing side's colour.
  */
 export function drawSite(ctx: Ctx, kind: SiteKind, owner: Owner | null, x: number, y: number, t: number, capture: { by: Owner; progress: number } | null, militia: number | null = null): void {
-  // Grand War: a town is 3 by 3; every other site 2 by 2.
-  const w = (kind === 'town' ? 3 : 2) * TILE;
-  const h = (kind === 'town' ? 3 : 2) * TILE;
+  // Grand War: a town is 3 by 3; the Island map's Arsenal 4 by 4; every other site 2 by 2.
+  const w = SITE_SPECS[kind].w * TILE;
+  const h = SITE_SPECS[kind].h * TILE;
   const flag = owner === null ? { main: SITE_ART.neutral, dark: SITE_ART.neutralDark, light: SITE_ART.neutralLight } : TEAM[owner];
   baseAlpha = ctx.globalAlpha;
   ctx.save();
@@ -1534,7 +1534,68 @@ function siteTown(ctx: Ctx, w: number, h: number, t: number, held: boolean, L: n
   if (L & LV) lamp(ctx, w - 14, 30, held, '#ffd36a', t, 3, true);
 }
 
-const SITES: Record<SiteKind, SiteFn> = { derrick: siteDerrick, hospital: siteHospital, relay: siteRelay, town: siteTown };
+/**
+ * The Island map's Arsenal (fireline-maps-island-expanse.md): two long works halls under tiled
+ * gables, their chimneys, a slipway down to the sea with a hull on it, and a crane over the yard.
+ */
+function siteArsenal(ctx: Ctx, w: number, h: number, t: number, held: boolean, L: number) {
+  if (L & ST) {
+    // The slipway, along the bottom edge, and the hull building on it.
+    ctx.fillStyle = 'rgba(30,24,16,0.45)';
+    ctx.fillRect(14, h - 30, w - 28, 18);
+    ctx.fillStyle = BS.stone.dark;
+    for (let x = 18; x < w - 16; x += 8) ctx.fillRect(x, h - 29, 2, 16);
+    ctx.fillStyle = BS.iron.dark;
+    ctx.beginPath();
+    ctx.moveTo(26, h - 26);
+    ctx.lineTo(w - 36, h - 26);
+    ctx.lineTo(w - 22, h - 21);
+    ctx.lineTo(w - 36, h - 16);
+    ctx.lineTo(26, h - 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    // The two halls.
+    gable(ctx, 12, 12, w / 2 - 16, 50, 'y', 0.5, BS.tile, 'tile', null, 4);
+    gable(ctx, w / 2 + 4, 12, w / 2 - 16, 50, 'y', 0.5, BS.tile, 'tile', null, 4);
+    chimney(ctx, 22, 16, 4, BS.stone, 6);
+    chimney(ctx, w - 22, 16, 4, BS.stone, 6);
+    // The yard between the halls and the slipway: stacked crates and shells.
+    crate(ctx, 16, 70, 8, '#9c8458');
+    crate(ctx, 26, 72, 6, '#8a744b');
+    crate(ctx, w - 26, 70, 8, '#9c8458');
+    ctx.fillStyle = BS.iron.dark;
+    for (let i = 0; i < 4; i++) {
+      circle(ctx, w / 2 - 9 + i * 6, 76, 2.2);
+      ctx.fill();
+    }
+  }
+  if (L & LV) {
+    // The crane: a jib that swings over the slipway while the works are held.
+    const cx = w / 2;
+    const cy = h - 40;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(held ? Math.sin(t * 0.5) * 0.6 : 0.3);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(-4, 2, 44, 4);
+    ctx.fillStyle = '#c99a2a';
+    ctx.fillRect(-6, -2.5, 46, 5);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(-6, -2.5, 46, 5);
+    ctx.restore();
+    ctx.fillStyle = BS.iron.dark;
+    circle(ctx, cx, cy, 4);
+    ctx.fill();
+    lamp(ctx, 14, h - 34, held, '#ffd36a', t, 3, true);
+    lamp(ctx, w - 14, h - 34, held, '#ffd36a', t, 3, true);
+  }
+}
+
+const SITES: Record<SiteKind, SiteFn> = { derrick: siteDerrick, hospital: siteHospital, relay: siteRelay, town: siteTown, arsenal: siteArsenal };
 
 /**
  * The renderer's one call before the structures: every site side 0 has seen (any tile of it
@@ -1544,7 +1605,7 @@ const SITES: Record<SiteKind, SiteFn> = { derrick: siteDerrick, hospital: siteHo
 export function drawSiteLayer(ctx: Ctx, s: GameState, explored: string, vis: Uint8Array, rt: number, t: number): void {
   for (const site of s.sites ?? []) {
     let seen = false;
-    for (let y = site.y; y < site.y + 2 && !seen; y++) for (let x = site.x; x < site.x + 2; x++) if (explored.charCodeAt(y * s.mapW + x) === 49) seen = true;
+    for (let y = site.y; y < site.y + SITE_SPECS[site.kind].h && !seen; y++) for (let x = site.x; x < site.x + SITE_SPECS[site.kind].w; x++) if (explored.charCodeAt(y * s.mapW + x) === 49) seen = true;
     if (!seen) continue;
     // Grand War: a town shows what is left of its militia.
     const militia = site.kind === 'town' ? (site.garrison ?? 0) / Math.max(1, townGarrisonMax(s)) : null;

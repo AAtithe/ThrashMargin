@@ -5,7 +5,8 @@ import { canQueue, doAttack, doMove, doQueue, placementProblem } from './command
 import { buildingCentre, dist, occupancy } from './grid';
 import { isShip } from './naval';
 import { BUILDINGS, DIFFICULTIES, NAVAL_MIN_SEA, UNITS, hitsGround, type BuildingKind, type Difficulty, type Owner, type UnitKind } from './rules';
-import { isEnemy } from './sides';
+import { isAlly, isEnemy } from './sides';
+import { arsenalOf, siteCentre } from './sites';
 import { countBuildings, lineCount, maxHpOf, techAllowed, unlocked } from './state';
 import { canRide, doBoard, doUnload } from './transport';
 import type { Building, GameState, Unit } from './types';
@@ -163,7 +164,10 @@ export function navalPlan(s: GameState, owner: Owner, home: { x: number; y: numb
   // funding would take back the last troops a broke side is training), only the fleet is fought.
   const crisis = count('refinery') === 0 || !mine.some(u => u.kind === 'hauler');
   // 1. The Naval Yard, once the economy stands; Generators toward the shore if it is out of reach.
-  const based = count('factory') > 0 && count('refinery') >= Math.min(2, d.refineries);
+  // The Island map (fireline-maps-island-expanse.md): the Arsenal is taken only from the sea, so the
+  // yard goes down as soon as one refinery stands.
+  const isle = !!arsenalOf(s);
+  const based = count('factory') > 0 && count('refinery') >= (isle ? 1 : Math.min(2, d.refineries));
   const yard = s.buildings.find(b => b.owner === owner && b.kind === 'shipyard' && b.hp > 0) ?? null;
   const building = p.queues.building.some(q => q.kind === 'shipyard');
   if (!yard && based && !crisis && !building && p.queues.building.length === 0) {
@@ -183,6 +187,8 @@ export function navalPlan(s: GameState, owner: Owner, home: { x: number; y: numb
   // in an economic crisis.
   if (!hold && !crisis && ((p.queues.naval ?? []).length === 0 || ((p.queues.naval ?? []).length < lineCount(s, owner, 'naval') && extraLine(s, p.credits)))) {
     const plan: [UnitKind, number][] = navalOrder(s, owner, [
+      // The Island map: a Landing Craft before anything, and a second gunboat's worth of escort.
+      ...(isle ? ([['landingcraft', Math.max(1, t.landingcraft)]] as [UnitKind, number][]) : []),
       ['gunboat', t.gunboats],
       ['destroyer', t.destroyers],
       ['landingcraft', t.landingcraft],
@@ -257,7 +263,7 @@ export function navalPlan(s: GameState, owner: Owner, home: { x: number; y: numb
   }
 
   // 4. Landings.
-  if (t.landing) landing(s, owner, t, home, enemy, ships, yard, diff);
+  if (t.landing || isle) landing(s, owner, { ...t, landing: Math.max(4, t.landing) }, home, enemy, ships, yard, diff);
 }
 
 /**
@@ -312,9 +318,12 @@ function landing(s: GameState, owner: Owner, t: NavalTactics, home: { x: number;
     }
     if (aboard === 0) {
       const out = s.units.filter(u => lift.ids.includes(u.id) && u.owner === owner).map(u => u.id);
-      const tgt = s.buildings.find(b => b.id === lift.target && b.hp > 0);
+      // A target below nought is the Island's Arsenal (a site, not a structure): the troops march
+      // onto it, fighting what they meet, and stand there to take and hold it.
+      const tgt = lift.target > 0 ? s.buildings.find(b => b.id === lift.target && b.hp > 0) : undefined;
       if (out.length) {
         if (tgt) doAttack(s, owner, out, tgt.id);
+        else if (lift.target < 0) doMove(s, owner, out, lift.x, lift.y, true);
         else doMove(s, owner, out, lift.x, lift.y, true);
       }
       const yc = buildingCentre(yard);
@@ -334,8 +343,13 @@ function landing(s: GameState, owner: Owner, t: NavalTactics, home: { x: number;
   const cap = UNITS[c.kind].carries ?? 0;
   const troops: Unit[] = [];
   let used = 0;
+  // The Island map (fireline-maps-island-expanse.md): while its Arsenal is not our team's, the
+  // landing goes there, with infantry only, since only infantry take a site.
+  const arsenal = arsenalOf(s);
+  const forArsenal = !!arsenal && (arsenal.owner === null || !isAlly(s, owner, arsenal.owner));
   const pool = s.units
     .filter(u => u.owner === owner && canRide(u, c) && unitSpecOf(s, u).weapon && hitsGround(unitSpecOf(s, u).weapon!) && u.order.type === 'idle' && !busy.has(u.id) && dist(u.x, u.y, home.x, home.y) < 16)
+    .filter(u => !forArsenal || UNITS[u.kind].category === 'infantry')
     .sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y) || a.id - b.id);
   for (const u of pool) {
     const slots = UNITS[u.kind].category === 'vehicle' ? 2 : 1;
@@ -344,6 +358,13 @@ function landing(s: GameState, owner: Owner, t: NavalTactics, home: { x: number;
     used += slots;
   }
   if (used < Math.min(4, t.landing)) return;
+  if (forArsenal) {
+    const ac = siteCentre(arsenal!);
+    doBoard(s, owner, troops.map(u => u.id), c.id);
+    mem.landing = { craft: c.id, ids: troops.map(u => u.id), x: ac.x, y: ac.y, target: -arsenal!.id, phase: 'board', since: s.tick };
+    mem.nextLanding = s.tick + landingGap(s, diff, t.strikeInterval);
+    return;
+  }
   const refineries = enemy.filter(b => b.kind === 'refinery');
   // A refinery the troops can walk to from a beach; else any structure they can.
   const target = (refineries.length ? coastalTarget(s, refineries, 14) : null) ?? coastalTarget(s, enemy, 14);

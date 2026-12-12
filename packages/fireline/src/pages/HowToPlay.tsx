@@ -653,7 +653,10 @@ export default function HowToPlay() {
         </Section>
         <Section title="Naval">
           <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: UI.textSoft, lineHeight: 1.5 }}>
-            Advanced tech, on a map with open sea (the Coast map has one between the bases). Build a Naval Yard on the shore and
+            Advanced tech, on a map with open sea (the Coast and Island maps have one between the bases). On the Island map
+            the sea surrounds the Arsenal, which no army can walk to: infantry set down by a Landing Craft or a Troop Carrier take it
+            in thirty seconds, and it then pays 600 credits a minute, launches a Destroyer every ninety seconds, and wins the battle
+            for a side that holds it eight minutes without a break. Build a Naval Yard on the shore and
             its ships sail open water only. Patrol Boats are fast and their machine guns reach aircraft too; Destroyers carry the
             deck gun and the sonar that finds Submarines seven tiles off; Submarines are unseen until close, or until they fire, and
             their torpedoes hit ships alone; the Battleship shells the shore from eleven tiles out. Anything that hits the ground

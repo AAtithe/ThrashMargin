@@ -90,6 +90,8 @@ export interface Unit {
   modules?: ModuleId[];
   /** Planet battles: the field army slot this unit stands for. Absent everywhere else. */
   core?: number;
+  /** Island map: a Destroyer the Arsenal launched (sites.ts), counted against ARSENAL_SHIP_CAP. */
+  fromArsenal?: true;
   /** Interceptors only: present while it is up on a scramble from its pad, so it comes home after. */
   scramble?: true;
   /**
@@ -313,6 +315,8 @@ export interface Site {
   capture: { by: Owner; progress: number } | null;
   /** Grand War, a town only: its militia's strength. While above nought the town cannot be taken. */
   garrison?: number;
+  /** The Arsenal only (Island map): the tick its holder took it, for the eight-minute hold win. */
+  heldSince?: number;
 }
 
 export interface QueueItem {
