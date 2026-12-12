@@ -1180,7 +1180,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     await admin.query(`UPDATE users SET game_access = '["tea_race"]'::jsonb WHERE username = 'quin'`);
     ok((await online('GET', Q, { op: 'list' })).body?.code === 'no_game_access', 'online: game access is checked before anything else');
     await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'quin'`);
-    ok((await call(handlers.play, 'GET', { kind: 'tea-race', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
+    ok((await call(handlers.play, 'GET', { kind: 'fireline', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
     ok((await online('GET', P, { op: 'nope' })).status === 404, 'online: an unknown request answers 404');
     ok((await online('POST', T, { op: 'create' }, { config: { mapId: 'tutorial' } })).status === 400, 'online: the tutorial map refused');
 
@@ -1241,6 +1241,58 @@ async function suite(mode: 'fresh' | 'legacy') {
     else ok(log.status === 200 && log.body.log.length === moves, 'online: the finished match log holds every move');
     const listedT = await online('GET', T, { op: 'list' });
     ok(listedT.body.matches.some((m: any) => m.id === mid && m.isHost), 'online: listed for the host');
+
+    // The Tea Race and Steady Eddie (src/sim/online.ts in each): three accounts and one computer
+    // seat, the moves chosen by the computer's own chooser for whichever account has the turn.
+    for (const [slug, people] of [['tea-race', 'captains'], ['steady-eddie', 'hauliers']] as const) {
+      const g = require(path.join(ROOT, `packages/${slug}/src/sim/online`));
+      const act = require(path.join(ROOT, `packages/${slug}/src/sim/actions`));
+      const ai = require(path.join(ROOT, `packages/${slug}/src/sim/ai`));
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: slug, ...query }, body, token);
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 1 } })).status === 400, `${slug} online: one player refused`);
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 4, aiCount: 3 } })).status === 400, `${slug} online: more captains than the table seats refused`);
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 3, aiCount: 1, name: 'Online test', difficulty: 'hard', seed: 'mine', hazards: { weather: true, bogus: true } } });
+      ok(c.status === 201, `${slug} online: Tom creates a three-seat match`);
+      const id = c.body.matchId as string;
+      const cfg = (await admin.query(`SELECT config, seat_count FROM matches WHERE id = $1`, [id])).rows[0];
+      ok(cfg.seat_count === 3 && cfg.config.aiCount === 1 && cfg.config.difficulty === 'hard', `${slug} online: seats and settings kept`);
+      ok(cfg.config.seed !== 'mine' && cfg.config.hazards.bogus === undefined && cfg.config.hazards.weather === true, `${slug} online: the server picks the seed and drops unknown rules`);
+      ok((await go('POST', P, { op: 'join' }, { code: c.body.inviteCode })).status === 200, `${slug} online: pia joins`);
+      ok((await go('POST', T, { op: 'start', match: id })).status === 409, `${slug} online: cannot start with a seat open`);
+      ok((await go('POST', Q, { op: 'join' }, { code: c.body.inviteCode })).status === 200, `${slug} online: quin joins`);
+      ok((await go('POST', T, { op: 'start', match: id })).status === 200, `${slug} online: Tom starts`);
+      const first = await go('GET', Q, { op: 'get', match: id });
+      let st = first.body.match.state;
+      let ver = first.body.match.version as number;
+      ok(st[people].length === 4 && st[people].slice(0, 3).map((x: any) => x.name).join() === 'Tom,pia,quin' && st[people][3].kind === 'ai',
+        `${slug} online: three accounts seated first, then the computer`);
+      ok((await go('POST', P, { op: 'act', match: id }, { action: { type: 'ROLL' }, version: ver })).status === 422, `${slug} online: out of turn refused`);
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'ACKNOWLEDGE_HANDOVER' }, version: ver })).status === 422, `${slug} online: the handover is not a move`);
+      const seatTok = [T, P, Q];
+      let n = 0, off = 0, refusedMoves = 0, handovers = 0;
+      while (st.phase !== 'over' && n < 160) {
+        const seat = Number(st[people][st.activeIndex].id.slice(1)) - 1;
+        let a: any = { type: 'ROLL' };
+        if (st.phase !== 'roll') {
+          const asAi = { ...st, [people]: st[people].map((x: any, i: number) => (i === st.activeIndex ? { ...x, kind: 'ai' } : x)) };
+          a = ai.nextAiAction(asAi) ?? { type: 'END_TURN' };
+          if (g.applyOnline(st, seat, a) === st) a = { type: 'END_TURN' };
+        }
+        const r = await go('POST', seatTok[seat], { op: 'act', match: id }, { action: a, version: ver });
+        if (r.status !== 200) { refusedMoves++; ok(false, `${slug} online: move ${n} ${JSON.stringify(a)} refused: ${r.status} ${r.body?.message}`); break; }
+        const next = g.applyOnline(st, seat, a);
+        if (act.processAction(st, a).phase === 'handover') handovers++;
+        if (!sameJson(r.body.state, next)) off++;
+        st = r.body.state;
+        ver = r.body.version;
+        n++;
+      }
+      ok(n >= 160 || st.phase === 'over', `${slug} online: ${n} moves played through the API`);
+      ok(off === 0 && refusedMoves === 0, `${slug} online: the server board matched the browser's rules after every move (${off} differed)`);
+      ok(handovers > 0 && st.phase !== 'handover', `${slug} online: the handover is taken inside the move (${handovers} times)`);
+      ok(sameJson((await go('GET', P, { op: 'get', match: id })).body.match.state, st), `${slug} online: what pia reads is the board as played`);
+    }
     await admin.query(`UPDATE users SET role = 'user' WHERE username IN ('pia', 'quin')`);
   }
 

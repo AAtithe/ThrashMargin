@@ -11,6 +11,8 @@
  * Math.random behind the sim's back.
  */
 import { createInitialState } from '../src/sim/state';
+import { applyOnline, captainOfSeat, finishedOnline, isSeatsTurn, parseAction } from '../src/sim/online';
+import { nextAiAction } from '../src/sim/ai';
 import { newRace, nextRaceRound, openRace } from '../src/sim/seamanship';
 import { advance, isComplete } from '../src/sim/charters';
 import { FIRST_SKILL_LEVEL, LEVEL_XP, SKILL_EFFECT, XP_CATCH_UP, XP_FOR, levelFor, xpEarned, type SkillId } from '../src/sim/career';
@@ -109,7 +111,7 @@ import {
   STOCK_CEILING,
   STOCK_FLOOR,
 } from '../src/sim/stocks';
-import type { Contract, Encounter, GameState, Letter, PortId, Ship, WorldEventKind } from '../src/sim/types';
+import type { Contract, Encounter, GameState, Letter, PortId, Ship, WorldEventKind, GameAction } from '../src/sim/types';
 
 // ---------------------------------------------------------------------------
 // Tiny assertion harness
@@ -2970,7 +2972,101 @@ function testProgression() {
   check(`${label}: without careers the eras follow the calendar`, !levelDriven(calendar.rampPlan, calendar.rules) && calendar.hazards?.weather === true);
 }
 
+// ---------------------------------------------------------------------------
+// Online play (src/sim/online.ts): what the server runs for a match
+// ---------------------------------------------------------------------------
+
+/** Rebuilds every object with its keys reversed: the order Postgres jsonb hands a state back in is
+ *  not the order it was written in, and a move must not depend on it. */
+function reorderKeys(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(reorderKeys);
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v as object).reverse()) out[k] = reorderKeys((v as Record<string, unknown>)[k]);
+    return out;
+  }
+  return v;
+}
+
+/** Same content, whatever the key order. */
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.keys(x).sort().map(k => [k, (x as Record<string, unknown>)[k]]))
+      : x,
+  );
+}
+
+function testOnline() {
+  // Refusals, on a fresh three-seat table with one computer captain.
+  const fresh = createInitialState('online-x', 'Online', { humanNames: ['ana', 'ben', 'cy'], aiCount: 1, seed: 'online-x' });
+  check('online: seat 0 plays p1', captainOfSeat(0) === 'p1' && isSeatsTurn(fresh, 0) && !isSeatsTurn(fresh, 1));
+  check('online: a seat out of turn is refused (same object)', applyOnline(fresh, 1, { type: 'ROLL' }) === fresh);
+  check('online: the handover is not a move', applyOnline(fresh, 0, { type: 'ACKNOWLEDGE_HANDOVER' }) === fresh);
+  for (const junk of [null, 1, 'ROLL', [], {}, { type: 'NOPE' }, { type: 'ROLL', extra: 1 },
+    { type: 'BUY_STOCK', stock: 'none' }, { type: 'BUY_STOCK', stock: 'eastern', lots: 0 }, { type: 'BUY_STOCK', stock: 'eastern', lots: 1.5 },
+    { type: 'BUY_CARGO', shipId: 's1' }, { type: 'BUY_CARGO', shipId: 's1', good: 'a b' }, { type: 'SET_INSURANCE', shipId: 's1', insured: 'yes' },
+    { type: 'SAIL_TO', shipId: 's1', destination: 'x', via: 'x' }, { type: 'SAIL_TO', shipId: 's1', destination: 'x', via: Array(33).fill('x') }]) {
+    check(`online: the shape check refuses ${JSON.stringify(junk)?.slice(0, 60)}`, parseAction(junk) === null && applyOnline(fresh, 0, junk) === fresh);
+  }
+
+  // Whole games: every human seat's moves chosen by the computer's own chooser and sent as JSON, as
+  // a browser would. Each must pass the shape check unchanged, be accepted, give exactly what the
+  // reducer gives, never leave a handover card standing, and give the same result from a state
+  // whose keys came back in another order.
+  for (const seed of ['online-a', 'online-b', 'online-c', 'online-d']) {
+    let s = createInitialState(`g-${seed}`, seed, { humanNames: ['ana', 'ben'], aiCount: seed === 'online-d' ? 0 : 2, seed });
+    let moves = 0;
+    let handovers = 0;
+    let mismatches = 0;
+    let refused = 0;
+    let shapeChanged = 0;
+    let wrongSeatAccepted = 0;
+    for (let guard = 0; guard < 6000 && !finishedOnline(s); guard++) {
+      const active = s.captains[s.activeIndex];
+      const seat = Number(active.id.slice(1)) - 1;
+      check(`online ${seed}: only human captains are ever on turn between moves`, active.kind === 'human');
+      let action: GameAction | null;
+      if (s.phase === 'roll') action = { type: 'ROLL' };
+      else {
+        const asAi = { ...s, captains: s.captains.map((c, i) => (i === s.activeIndex ? { ...c, kind: 'ai' as const } : c)) };
+        action = nextAiAction(asAi) ?? { type: 'END_TURN' };
+      }
+      const sent = JSON.parse(JSON.stringify(action));
+      if (canonical(parseAction(sent)) !== canonical(action)) shapeChanged++;
+      if (applyOnline(s, (seat + 1) % 2, sent) !== s) wrongSeatAccepted++;
+      const direct = processAction(s, action);
+      const next = applyOnline(s, seat, sent);
+      const fromDb = applyOnline(reorderKeys(s) as GameState, seat, sent);
+      if (next === s) {
+        refused++;
+        // The chooser proposed something the reducer refuses; a browser would not send it. End the turn.
+        const end = applyOnline(s, seat, { type: s.phase === 'roll' ? 'ROLL' : 'END_TURN' });
+        if (end === s) break;
+        s = end;
+        continue;
+      }
+      if (direct.phase === 'handover') handovers++;
+      const expected = direct.phase === 'handover' ? processAction(direct, { type: 'ACKNOWLEDGE_HANDOVER' }) : direct;
+      if (canonical(next) !== canonical(expected) || canonical(fromDb) !== canonical(next)) mismatches++;
+      if (next.phase === 'handover') mismatches++;
+      s = next;
+      moves++;
+    }
+    check(`online ${seed}: the game finishes`, finishedOnline(s), `round ${s.round}, phase ${s.phase}`);
+    check(`online ${seed}: moves are accepted`, moves > 100, `${moves} moves`);
+    equal(`online ${seed}: every move passes the shape check unchanged`, shapeChanged, 0);
+    equal(`online ${seed}: no move is accepted from the wrong seat`, wrongSeatAccepted, 0);
+    equal(`online ${seed}: the move, the reducer and a reordered state agree`, mismatches, 0);
+    check(`online ${seed}: the handover is taken inside the move`, handovers > 0, `${handovers}`);
+    check(`online ${seed}: refusals stay rare`, refused < moves / 10, `${refused} of ${moves}`);
+    const finished = applyOnline(s, 0, { type: 'END_TURN' });
+    check(`online ${seed}: nothing moves once it is over`, finished === s);
+  }
+}
+
 function main() {
+  testOnline();
   testPayoutLadder();
   testCargoRules();
   testSailing();

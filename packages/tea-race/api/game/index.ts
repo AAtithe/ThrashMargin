@@ -52,19 +52,19 @@ const HAZARD_KEYS = [
   'letters',
 ] as const;
 
-function readRules(raw: unknown): 'classic' | 'voyage' | undefined {
+export function readRules(raw: unknown): 'classic' | 'voyage' | undefined {
   return typeof raw === 'string' && (RULESETS as readonly string[]).includes(raw)
     ? (raw as 'classic' | 'voyage')
     : undefined;
 }
 
-function readDifficulty(raw: unknown): 'gentle' | 'steady' | 'hard' | undefined {
+export function readDifficulty(raw: unknown): 'gentle' | 'steady' | 'hard' | undefined {
   return typeof raw === 'string' && (DIFFICULTIES as readonly string[]).includes(raw)
     ? (raw as 'gentle' | 'steady' | 'hard')
     : undefined;
 }
 
-function readHazards(
+export function readHazards(
   raw: unknown,
 ): ({ weather: boolean; piracy: boolean } & Record<string, boolean>) | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
