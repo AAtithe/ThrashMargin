@@ -42,6 +42,7 @@ import {
 } from './warehouse';
 import { resolveSecretExpiry, useSecret } from './secrets';
 import type { GameState, GameAction, GradeId, HotseatDecision, PriceCauseNote, Vessel } from './types';
+import { openStream, seedFromString, type Rand } from './rng';
 
 function tickVessel(v: Vessel): Vessel {
   if (!v.destination || v.weeksRemaining <= 0) return v;
@@ -314,11 +315,11 @@ function sellGood(
   };
 }
 
-function advanceWeek(rawState: GameState, hotseatDecision?: HotseatDecision): GameState {
+function advanceWeek(rawState: GameState, rand: Rand, hotseatDecision?: HotseatDecision): GameState {
   const state = autoContinuePlannedRoutes(rawState);
   const week = advanceWeekCounter(state.week);
-  const exchangeRates = driftExchangeRates(state.exchangeRates);
-  const maturity = resolveMaturingObligations(state, week, exchangeRates);
+  const exchangeRates = driftExchangeRates(state.exchangeRates, rand);
+  const maturity = resolveMaturingObligations(state, week, exchangeRates, rand);
   // Chapter 0: an apprentice doesn't owe the household's wages — that's Marian's problem until
   // Claes is formally made her factor. Wages and loyalty drift are suspended until then.
   const upkeep = state.flags.chapter0_complete
@@ -359,9 +360,9 @@ function advanceWeek(rawState: GameState, hotseatDecision?: HotseatDecision): Ga
       : undefined;
   // Named intermediates (Phase 16), not a single chained expression — deriveMarketCauses (below)
   // needs to compare each stage against the last to explain which force actually moved a price.
-  const afterBackgroundFlows = applyBackgroundFlows(maturity.scarcity);
+  const afterBackgroundFlows = applyBackgroundFlows(maturity.scarcity, rand);
   const afterDrift = driftScarcity(afterBackgroundFlows);
-  const houseFootprint = applyHouseTradeFootprint(afterDrift, manualTrade);
+  const houseFootprint = applyHouseTradeFootprint(afterDrift, rand, manualTrade);
   // Free-play rivals trade last in the scarcity chain (Phase 27), so they act on the market the
   // background flows, drift and house footprints have already produced — the same market the player
   // will read this week. Their trades are threaded through each rival in turn inside
@@ -369,7 +370,7 @@ function advanceWeek(rawState: GameState, hotseatDecision?: HotseatDecision): Ga
   // An agent inside a rival feeds it a lie *before* it trades this week (Phase 29), so the rival
   // acts on the corrupted books rather than being handed them after the fact — which would make the
   // whole feature a week late and invisible.
-  const rivalPlants = resolveWeeklyRivalPlants(state, week);
+  const rivalPlants = resolveWeeklyRivalPlants(state, week, rand);
   const freeplayResolution = resolveFreeplayWeek(
     { ...state, scarcity: houseFootprint.scarcity, aiTraders: rivalPlants.aiTraders },
     week,
@@ -377,11 +378,11 @@ function advanceWeek(rawState: GameState, hotseatDecision?: HotseatDecision): Ga
   const scarcity = freeplayResolution.scarcity;
   // Market events resolve before news is generated, so this week's reports quote the prices the
   // demand layer has actually produced rather than last week's.
-  const marketEventResolution = resolveWeeklyMarketEvents(state.marketEvents, week);
+  const marketEventResolution = resolveWeeklyMarketEvents(state.marketEvents, week, rand);
   const houseRelations = driftHouseRelations(state.houseRelations, state.flags);
   const secretsAfterExpiry = resolveSecretExpiry(state.secrets, week);
-  const secrets = resolveWeeklyAgentIntelligence(state.agents, secretsAfterExpiry, week);
-  const evidence = resolveWeeklyAgentEvidence(state.agents, state.evidence ?? [], week);
+  const secrets = resolveWeeklyAgentIntelligence(state.agents, secretsAfterExpiry, week, rand);
+  const evidence = resolveWeeklyAgentEvidence(state.agents, state.evidence ?? [], week, rand);
   // `fleetResolution.vessels` rather than `maturity.vessels`: a hull laid up this week has had its
   // class cleared, and every later stage must see that rather than a stale copy.
   const laidUpApplied = maturity.vessels.map(v => {
@@ -398,15 +399,17 @@ function advanceWeek(rawState: GameState, hotseatDecision?: HotseatDecision): Ga
     state.insurance ?? [],
     ROUTES,
     week,
+    rand,
     escortedVesselIds(convoyResolution.convoy),
   );
   const tickedVessels = risk.vessels.map(tickVessel);
   const insurance = clearArrivedInsurance(risk.insurance, tickedVessels);
-  const sabotage = resolveHouseSabotage(tickedVessels, week, manualSabotage);
+  const sabotage = resolveHouseSabotage(tickedVessels, week, rand, manualSabotage);
   const estate = resolveWeeklyEstate(state.estate);
   const expeditionResolution = resolveWeeklyExpedition(
     { ...state, cash: warehouseResolution.cash + risk.cashDelta, vessels: sabotage.vessels, characters: upkeep.characters },
     week,
+    rand,
   );
 
   const scarcityCauses = deriveMarketCauses(
@@ -427,7 +430,7 @@ function advanceWeek(rawState: GameState, hotseatDecision?: HotseatDecision): Ga
     marketCauses,
     marketEventResolution.events,
   );
-  const newNews = corruptNews(rawNews, state.agents, HOME_CITY, manualPlant);
+  const newNews = corruptNews(rawNews, state.agents, HOME_CITY, rand, manualPlant);
   const { arrived, stillPending } = resolveArrivals([...state.pendingNews, ...newNews], week);
   const knownPrices = { ...state.knownPrices };
   for (const item of arrived) knownPrices[item.cityId] = item;
@@ -529,7 +532,20 @@ function investCourier(state: GameState, cityId: string): GameState {
   };
 }
 
+/**
+ * Applies one action. Every roll inside it comes from one stream opened on `state.rngSeed`
+ * (rng.ts), and the stream's end position becomes the new state's seed, so the same state and
+ * action always give the same result. An action that changes nothing returns the same object, with
+ * the seed untouched. A save from before the seed existed takes one from its game id.
+ */
 export function processAction(state: GameState, action: GameAction): GameState {
+  const stream = openStream(state.rngSeed ?? seedFromString(state.id));
+  const next = applyAction(state, action, stream.rand);
+  if (next === state || stream.drawn() === 0) return next;
+  return { ...next, rngSeed: stream.seed() };
+}
+
+function applyAction(state: GameState, action: GameAction, rand: Rand): GameState {
   if (state.insolvent) return state;
   // chapter1_complete through chapter7_complete no longer freeze play — each is a mid-campaign
   // flag the next chapter's own events trigger on (design doc §12, "Phase 9 onward: one chapter
@@ -555,7 +571,7 @@ export function processAction(state: GameState, action: GameAction): GameState {
 
   switch (action.type) {
     case 'ADVANCE_WEEK':
-      return advanceWeek(state, action.hotseatDecision);
+      return advanceWeek(state, rand, action.hotseatDecision);
     case 'DISPATCH_VESSEL':
       return dispatchVessel(state, action.vesselId, action.destinationId, action.insure, action.plannedRoute);
     case 'CONTINUE_PLANNED_ROUTE':
@@ -573,11 +589,11 @@ export function processAction(state: GameState, action: GameAction): GameState {
     case 'INVEST_COURIER':
       return investCourier(state, action.cityId);
     case 'WRITE_BILL':
-      return writeBill(state, action.cityId, action.florins, action.termWeeks);
+      return writeBill(state, action.cityId, action.florins, action.termWeeks, rand);
     case 'TAKE_DEPOSIT':
-      return takeDeposit(state, action.florins, action.termWeeks);
+      return takeDeposit(state, action.florins, action.termWeeks, rand);
     case 'WRITE_LOAN':
-      return writeLoan(state, action.kind, action.florins, action.termWeeks);
+      return writeLoan(state, action.kind, action.florins, action.termWeeks, rand);
     case 'DISCOUNT_OBLIGATION':
       return discountObligation(state, action.obligationId);
     case 'ASSIGN_CHARACTER':
@@ -587,7 +603,7 @@ export function processAction(state: GameState, action: GameAction): GameState {
     case 'USE_SECRET':
       return useSecret(state, action.secretId);
     case 'PLACE_AGENT':
-      return placeAgent(state, action.placement, action.name);
+      return placeAgent(state, action.placement, rand, action.name);
     case 'USE_DIVINING':
       return useDivining(state, action.purpose);
     case 'FORM_CONVOY':

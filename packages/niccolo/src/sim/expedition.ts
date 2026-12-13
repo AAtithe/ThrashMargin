@@ -1,5 +1,6 @@
 import { activeCharacters } from './characters';
 import type { ExpeditionHealthEvent, ExpeditionHealthStatus, ExpeditionState, GameState, Vessel } from './types';
+import { randomId, type Rand } from './rng';
 
 /**
  * Chapter 4's disease clock (design doc §9: "the Gambia voyage: river navigation, disease
@@ -63,7 +64,7 @@ export interface ExpeditionResolution {
  * vessel (or the only qualifying one, if the previously-tracked vessel already left) is no longer
  * in the zone: a live clock, not a history (`lastExpeditionEvent` is the history).
  */
-export function resolveWeeklyExpedition(state: GameState, week: number): ExpeditionResolution {
+export function resolveWeeklyExpedition(state: GameState, week: number, rand: Rand): ExpeditionResolution {
   const noChange: ExpeditionResolution = {
     expedition: null,
     cash: state.cash,
@@ -85,7 +86,7 @@ export function resolveWeeklyExpedition(state: GameState, week: number): Expedit
     Math.min(CHANCE_CAP, BASE_CHANCE_PER_WEEK + weeksUpriver * ESCALATION_PER_WEEK_UPRIVER) *
     (tobieAboard(state.characters, candidate.id) ? TOBIE_ABOARD_RISK_MULTIPLIER : 1);
 
-  if (Math.random() >= chance) {
+  if (rand() >= chance) {
     return {
       expedition: { vesselId: candidate.id, weeksUpriver, healthStatus: priorHealth },
       cash: state.cash,

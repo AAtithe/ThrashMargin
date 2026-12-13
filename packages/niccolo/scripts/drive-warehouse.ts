@@ -305,22 +305,22 @@ console.log('\n5. The exploit the spec asks to be re-checked: buy, store, sell l
   // The first version of this comparison was confounded and reported the feature as useless: it
   // dumped in week 0 and metered across 24 weeks, so the metered branch alone paid 24 weeks of
   // wages, retainer and rent — a cost gap far larger than the price effect being measured. Both
-  // branches now live the same 24 weeks and sell the same 16 units, and `Math.random` is pinned so
-  // the two see identical drift rather than being compared across different dice.
+  // branches now live the same 24 weeks and sell the same 16 units, from the same dice seed, so the
+  // two see the same weekly rolls rather than being compared across different dice. (It used to pin
+  // Math.random at 0.5, which also silenced demand events; the engine no longer reads Math.random, so
+  // it is run over several seeds instead, and must hold on every one.)
   const stock = 16;
   const WEEKS = 24;
-  const real = Math.random;
   let dumped = 0, metered = 0, meterEnd: GameState | null = null;
-  try {
-    Math.random = () => 0.5; // above NEW_EVENT_CHANCE_PER_WEEK, so no demand events muddy it
-
-    let dump = act(seed(), { type: 'LEASE_WAREHOUSE', cityId: HOME });
+  const losses: string[] = [];
+  for (const rngSeed of [1, 2, 3, 4, 5]) {
+    let dump = act({ ...seed(), rngSeed }, { type: 'LEASE_WAREHOUSE', cityId: HOME });
     dump = act(dump, { type: 'BUY_GOOD', vesselId: SHIP, goodId: 'cloth', quantity: stock });
     dump = act(dump, { type: 'SELL_GOOD', vesselId: SHIP, goodId: 'cloth', quantity: stock });
     for (let w = 0; w < WEEKS; w++) dump = act(dump, { type: 'ADVANCE_WEEK' });
     dumped = dump.cash;
 
-    let meter = act(seed(), { type: 'LEASE_WAREHOUSE', cityId: HOME });
+    let meter = act({ ...seed(), rngSeed }, { type: 'LEASE_WAREHOUSE', cityId: HOME });
     meter = act(meter, { type: 'BUY_GOOD', vesselId: SHIP, goodId: 'cloth', quantity: stock });
     meter = act(meter, { type: 'STORE_GOOD', vesselId: SHIP, goodId: 'cloth', quantity: stock });
     for (let i = 0; i < 4; i++) {
@@ -330,10 +330,11 @@ console.log('\n5. The exploit the spec asks to be re-checked: buy, store, sell l
     }
     metered = meter.cash;
     meterEnd = meter;
-  } finally { Math.random = real; }
+    if (!(metered > dumped)) losses.push(`seed ${rngSeed}: metered ${Math.round(metered)} vs dumped ${Math.round(dumped)}`);
+  }
 
-  check('metering a sale over weeks beats dumping the same stock at once',
-    metered > dumped, `metered ${Math.round(metered)} vs dumped ${Math.round(dumped)}`);
+  check('metering a sale over weeks beats dumping the same stock at once, on every seed',
+    losses.length === 0, losses.join('; '));
   check('the shed is emptied by the end of it', warehouseUsed(warehouseAt(meterEnd!, HOME)!) === 0);
 }
 

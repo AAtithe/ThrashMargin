@@ -3,6 +3,7 @@ import { applyConscienceCost, CONSCIENCE_COST_PRINCE_LOAN, negotiateDiscount } f
 import { toFlorins } from './currency';
 import { adjustScarcity, priceAt } from './market';
 import type { ActiveMarketEvent, ExchangeRates, GameState, MarketScarcity, Obligation, Vessel } from './types';
+import { randomId, type Rand } from './rng';
 
 export const MIN_TERM_WEEKS = 2;
 export const MAX_TERM_WEEKS = 26;
@@ -22,10 +23,8 @@ export const MEDICI_FAVOR_DISCOUNT = 0.15;
 /** Forced liquidation during insolvency sells cargo at this fraction of local market price. */
 export const LIQUIDATION_HAIRCUT = 0.7;
 
-let nextObligationSeq = 0;
-function obligationId(): string {
-  nextObligationSeq += 1;
-  return `ob_${nextObligationSeq}_${Math.random().toString(36).slice(2, 8)}`;
+function obligationId(rand: Rand): string {
+  return randomId(rand, 'ob');
 }
 
 function assertTerm(termWeeks: number) {
@@ -39,7 +38,7 @@ function assertFlorins(florins: number) {
 }
 
 /** Borrow now via a bill of exchange, repayable at `cityId` in that city's currency. */
-export function writeBill(state: GameState, cityId: string, florins: number, termWeeks: number): GameState {
+export function writeBill(state: GameState, cityId: string, florins: number, termWeeks: number, rand: Rand): GameState {
   assertFlorins(florins);
   assertTerm(termWeeks);
   const city = findCity(cityId);
@@ -53,7 +52,7 @@ export function writeBill(state: GameState, cityId: string, florins: number, ter
   const amount = principal * (1 + spread * termWeeks);
 
   const obligation: Obligation = {
-    id: obligationId(),
+    id: obligationId(rand),
     kind: 'bill_payable',
     direction: 'payable',
     currency,
@@ -72,13 +71,13 @@ export function writeBill(state: GameState, cityId: string, florins: number, ter
 }
 
 /** A merchant deposits with the bank now; the bank owes principal plus a fixed discretion payment back at term. */
-export function takeDeposit(state: GameState, florins: number, termWeeks: number): GameState {
+export function takeDeposit(state: GameState, florins: number, termWeeks: number, rand: Rand): GameState {
   assertFlorins(florins);
   assertTerm(termWeeks);
 
   const rate = DEPOSIT_RATE_PER_WEEK * (1 - negotiateDiscount(state.characters, HOME_CITY));
   const obligation: Obligation = {
-    id: obligationId(),
+    id: obligationId(rand),
     kind: 'deposit',
     direction: 'payable',
     currency: 'florin',
@@ -97,7 +96,7 @@ export function takeDeposit(state: GameState, florins: number, termWeeks: number
 }
 
 /** Lend out now; merchant loans are secured on cargo (safe, lower margin), prince loans pay more but may default. */
-export function writeLoan(state: GameState, kind: 'merchant' | 'prince', florins: number, termWeeks: number): GameState {
+export function writeLoan(state: GameState, kind: 'merchant' | 'prince', florins: number, termWeeks: number, rand: Rand): GameState {
   assertFlorins(florins);
   assertTerm(termWeeks);
   if (florins > state.cash) throw new Error(`Not enough cash (need ${florins}, have ${Math.round(state.cash)})`);
@@ -105,7 +104,7 @@ export function writeLoan(state: GameState, kind: 'merchant' | 'prince', florins
   const baseRate = kind === 'prince' ? LOAN_PRINCE_RATE_PER_WEEK : LOAN_MERCHANT_RATE_PER_WEEK;
   const rate = baseRate * (1 - negotiateDiscount(state.characters, HOME_CITY));
   const obligation: Obligation = {
-    id: obligationId(),
+    id: obligationId(rand),
     kind: kind === 'prince' ? 'loan_prince' : 'loan_merchant',
     direction: 'receivable',
     currency: 'florin',
@@ -200,6 +199,7 @@ export function resolveMaturingObligations(
   state: GameState,
   week: number,
   exchangeRates: ExchangeRates,
+  rand: Rand,
 ): MaturityResolution {
   let cash = state.cash;
   let vessels = state.vessels;
@@ -214,7 +214,7 @@ export function resolveMaturingObligations(
   const payables = matured.filter(o => o.direction === 'payable');
 
   for (const o of receivables) {
-    const defaulted = o.kind === 'loan_prince' && Math.random() < LOAN_PRINCE_DEFAULT_CHANCE;
+    const defaulted = o.kind === 'loan_prince' && rand() < LOAN_PRINCE_DEFAULT_CHANCE;
     if (!defaulted) cash += toFlorins(o.amount, o.currency, exchangeRates);
     obligations.push({ ...o, settled: true, defaulted });
   }

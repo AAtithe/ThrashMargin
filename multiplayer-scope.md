@@ -456,3 +456,18 @@ A match no longer depends on every player coming back.
 
 Next games by the plan in §5: Banco di Niccolò needs its hidden information split out first (§4.3);
 Fireline and Niccolò Rising are real time and need the relay of phase 2.
+
+### 2026-12-13: Phase 3, step 1: Banco di Niccolò's dice come from the save
+
+The first half of §4.3. Banco's engine called `Math.random` in about 25 places across nine files and
+kept three module-level id counters, so the same week could not be run twice with the same result,
+which a server checking a browser's week needs. Now `processAction` opens one seeded stream per action
+on `GameState.rngSeed` (`packages/niccolo/src/sim/rng.ts`), passes its `rand` to every function that
+rolls, and stores where the stream ended; ids come from the same stream. No probability changed.
+`scripts/drive-replay.ts` proves it (source scan, byte-identical replay of campaign and free play,
+a mid-game JSON resume, old saves without a seed). All eight Banco suites pass (533 checks), and its
+guided tour passes in the browser.
+
+Still to do before Banco can go online: the engine throws on an illegal order where the server needs
+the same state back (the other online games' rule), and the hot-seat house becomes a human house per
+account, with the week advancing once every human has submitted (§4.3's second half).

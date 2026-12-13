@@ -16,6 +16,7 @@ import type {
   Secret,
   Vessel,
 } from './types';
+import { randomId, type Rand } from './rng';
 
 /** A hotseat player's manual choice for their one house's weekly trade nudge (Phase 14),
  * replacing that house's own random good/direction pick — every other house still rolls. */
@@ -95,7 +96,7 @@ export interface HouseTradeFootprintResult {
   trades: HouseTradeNote[];
 }
 
-export function applyHouseTradeFootprint(scarcity: MarketScarcity, manual?: ManualTradeChoice): HouseTradeFootprintResult {
+export function applyHouseTradeFootprint(scarcity: MarketScarcity, rand: Rand, manual?: ManualTradeChoice): HouseTradeFootprintResult {
   let next = scarcity;
   const trades: HouseTradeNote[] = [];
   for (const house of HOUSES) {
@@ -109,8 +110,8 @@ export function applyHouseTradeFootprint(scarcity: MarketScarcity, manual?: Manu
       goodId = manual.goodId;
       direction = manual.direction;
     } else {
-      goodId = goodIds[Math.floor(Math.random() * goodIds.length)];
-      direction = Math.random() < 0.5 ? 1 : -1;
+      goodId = goodIds[Math.floor(rand() * goodIds.length)];
+      direction = rand() < 0.5 ? 1 : -1;
     }
     next = adjustScarcity(next, house.homeCity, goodId, direction * HOUSE_TRADE_UNITS);
     trades.push({ houseId: house.id, houseName: house.name, cityId: house.homeCity, goodId, direction });
@@ -126,13 +127,11 @@ export function agentPlacementCost(existingAgents: Agent[]): number {
   return AGENT_BASE_COST * (existingAgents.length + 1);
 }
 
-let nextAgentSeq = 0;
-function agentId(): string {
-  nextAgentSeq += 1;
-  return `agent_${nextAgentSeq}_${Math.random().toString(36).slice(2, 8)}`;
+function agentId(rand: Rand): string {
+  return randomId(rand, 'agent');
 }
 
-export function placeAgent(state: GameState, placement: AgentPlacement, name?: string): GameState {
+export function placeAgent(state: GameState, placement: AgentPlacement, rand: Rand, name?: string): GameState {
   if (placement.type === 'city' && !findCity(placement.cityId)) {
     throw new Error(`No such city: ${placement.cityId}`);
   }
@@ -154,7 +153,7 @@ export function placeAgent(state: GameState, placement: AgentPlacement, name?: s
   if (cost > state.cash) throw new Error(`Not enough cash (need ${cost}, have ${Math.round(state.cash)})`);
 
   const agent: Agent = {
-    id: agentId(),
+    id: agentId(rand),
     name: name?.trim() || 'An unnamed agent',
     placement,
     placedWeek: state.week,
@@ -184,6 +183,7 @@ export function corruptNews(
   news: NewsItem[],
   agents: Agent[],
   homeCityId: string,
+  rand: Rand,
   manual?: ManualPlantChoice,
 ): NewsItem[] {
   const hostile = HOUSES.filter(h => h.disposition === 'hostile');
@@ -196,7 +196,7 @@ export function corruptNews(
     if (item.cityId === homeCityId) return item;
     if (cityIsShielded(agents, item.cityId)) return item;
     const manualHit = !!manual && manual.targetCityId === item.cityId;
-    const aiHit = aiHostile.some(() => Math.random() < PLANT_CHANCE_PER_HOSTILE_HOUSE);
+    const aiHit = aiHostile.some(() => rand() < PLANT_CHANCE_PER_HOSTILE_HOUSE);
     const targeted = manualHit || aiHit;
     if (!targeted) return item;
 
@@ -210,7 +210,7 @@ export function corruptNews(
     const causes: PriceCauseNote[] = [];
     for (const [goodId, price] of Object.entries(item.prices)) {
       const distortion =
-        PLANT_PRICE_DISTORTION_MIN + Math.random() * (PLANT_PRICE_DISTORTION_MAX - PLANT_PRICE_DISTORTION_MIN);
+        PLANT_PRICE_DISTORTION_MIN + rand() * (PLANT_PRICE_DISTORTION_MAX - PLANT_PRICE_DISTORTION_MIN);
       const distorted = Math.max(1, Math.round(price * distortion));
       prices[goodId] = distorted;
       causes.push({ goodId, kind: 'unknown_flows', direction: distorted >= price ? 1 : -1 });
@@ -228,13 +228,14 @@ export function resolveWeeklyAgentIntelligence(
   agents: Agent[],
   secrets: Secret[],
   week: number,
+  rand: Rand,
 ): Secret[] {
   let next = secrets;
   for (const house of HOUSES) {
     if (!house.insiderSecret) continue;
     if (agentsInHouse(agents, house.id).length === 0) continue;
     if (next.some(s => s.id === house.insiderSecret!.id)) continue;
-    if (Math.random() < AGENT_SECRET_CHANCE_PER_WEEK) {
+    if (rand() < AGENT_SECRET_CHANCE_PER_WEEK) {
       next = addSecret(next, week, house.insiderSecret);
     }
   }
@@ -258,6 +259,7 @@ export function resolveWeeklyAgentEvidence(
   agents: Agent[],
   evidence: EvidenceItem[],
   week: number,
+  rand: Rand,
 ): EvidenceItem[] {
   let next = evidence;
   for (const house of HOUSES) {
@@ -266,7 +268,7 @@ export function resolveWeeklyAgentEvidence(
     const held = new Set(next.map(e => e.id));
     const lead = house.backerLeads.find(l => !held.has(l.id));
     if (!lead) continue;
-    if (Math.random() < AGENT_BACKER_LEAD_CHANCE_PER_WEEK) {
+    if (rand() < AGENT_BACKER_LEAD_CHANCE_PER_WEEK) {
       next = addEvidence(next, week, lead);
     }
   }
@@ -297,6 +299,7 @@ export interface SabotageResolution {
 export function resolveHouseSabotage(
   vessels: Vessel[],
   week: number,
+  rand: Rand,
   manual?: ManualSabotageChoice,
 ): SabotageResolution {
   const hostileHouses = HOUSES.filter(h => h.disposition === 'hostile');
@@ -309,12 +312,12 @@ export function resolveHouseSabotage(
   if (!target) return { vessels, sabotaged: false };
   const targetHouse = hostileHomes.get(target.location)!;
   const attempts =
-    manual && manual.houseId === targetHouse.id ? manual.attempt : Math.random() < SABOTAGE_CHANCE_PER_WEEK;
+    manual && manual.houseId === targetHouse.id ? manual.attempt : rand() < SABOTAGE_CHANCE_PER_WEEK;
   if (!attempts) return { vessels, sabotaged: false };
 
   const goodIds = Object.keys(target.cargo).filter(id => (target.cargo[id] ?? 0) > 0);
   if (goodIds.length === 0) return { vessels, sabotaged: false };
-  const goodId = goodIds[Math.floor(Math.random() * goodIds.length)];
+  const goodId = goodIds[Math.floor(rand() * goodIds.length)];
   const held = target.cargo[goodId];
   const lost = Math.max(1, Math.floor(held * SABOTAGE_LOSS_FRACTION));
   const house = targetHouse;

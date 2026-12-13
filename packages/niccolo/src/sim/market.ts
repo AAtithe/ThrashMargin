@@ -1,6 +1,7 @@
 import { CITIES, findCity } from './content';
 import { demandFactor } from './marketEvents';
 import type { ActiveMarketEvent, AiTradeNote, HouseTradeNote, MarketScarcity, PriceCauseKind, PriceCauseNote } from './types';
+import { randomId, type Rand } from './rng';
 
 /** How sharply one unit traded moves the local price. */
 /** How far one traded unit moves a city-good's scarcity multiplier. Exported since Phase 27 so
@@ -147,12 +148,12 @@ const BACKGROUND_FLOW_MAX = 0.08;
  * prices except the player's own trades, so without this a report would always still be true
  * by the time it arrived.
  */
-export function applyBackgroundFlows(scarcity: MarketScarcity): MarketScarcity {
+export function applyBackgroundFlows(scarcity: MarketScarcity, rand: Rand): MarketScarcity {
   const next: MarketScarcity = {};
   for (const cityId of Object.keys(scarcity)) {
     next[cityId] = {};
     for (const goodId of Object.keys(scarcity[cityId])) {
-      const delta = (Math.random() * 2 - 1) * BACKGROUND_FLOW_MAX;
+      const delta = (rand() * 2 - 1) * BACKGROUND_FLOW_MAX;
       next[cityId][goodId] = clamp(scarcity[cityId][goodId] + delta, SCARCITY_MIN, SCARCITY_MAX);
     }
   }

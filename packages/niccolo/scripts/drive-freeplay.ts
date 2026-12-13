@@ -30,16 +30,12 @@ function check(label: string, cond: boolean, detail?: string) {
   else { fail++; console.log(`  FAIL ${label}${detail ? ` — ${detail}` : ''}`); }
 }
 
-/** A deterministic LCG standing in for Math.random, so a claim about *which* opponent wins is a
- * claim about the model and not about the dice. */
+/** A deterministic LCG, for the market moves this file makes outside processAction (which takes its
+ * dice from the game's own seed), so a claim about *which* opponent wins is a claim about the model
+ * and not about the dice. */
 function seededRandom(seed: number): () => number {
   let x = seed >>> 0;
   return () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 4294967296; };
-}
-function withSeed<T>(seed: number, fn: () => T): T {
-  const real = Math.random;
-  Math.random = seededRandom(seed);
-  try { return fn(); } finally { Math.random = real; }
 }
 
 function freeplay(rivals: 0 | 1 | 2 | 3 = 2): GameState {
@@ -105,12 +101,12 @@ console.log('\n2. Rivals exist, are seated apart, and actually trade');
       && t.remembered[t.vessels[0].location] !== undefined));
 
   // They must really trade when the clock runs, not merely exist.
-  const traded = withSeed(7, () => {
-    let s = freeplay(2);
+  const traded = (() => {
+    let s: GameState = { ...freeplay(2), rngSeed: 7 };
     let notes = 0;
     for (let i = 0; i < 60; i++) { s = processAction(s, { type: 'ADVANCE_WEEK' }); notes += (s.lastAiNotes ?? []).length; }
     return { s, notes };
-  });
+  })();
   check('rivals trade over sixty weeks', traded.notes > 20, `${traded.notes} trades`);
   check('and compound their capital',
     traded.s.aiTraders!.some(t => aiNetWorth(t, traded.s.scarcity, traded.s.marketEvents) > 700),
@@ -352,7 +348,8 @@ console.log('\n6. The difficulty model, re-measured after the Phase 27 rewiring'
   // alone. `tsconfig.scripts.json` exists so that cannot happen again.
   type Profile = { reportLagWeeks: number; startingCash: number; vesselTypeId: string; warehouseCapacity: number };
   const runTrader = (profile: Profile, seed: number): number =>
-    withSeed(seed, () => {
+    (() => {
+      const rand = seededRandom(seed);
       const base = freeplay(0);
       let t = seedHomeKnowledge(
         createAiTrader({ ...profile, id: 't', name: 'T', homeCity: 'bruges' }),
@@ -360,12 +357,12 @@ console.log('\n6. The difficulty model, re-measured after the Phase 27 rewiring'
       );
       let scarcity = base.scarcity;
       for (let w = 1; w <= 80; w++) {
-        scarcity = driftScarcity(applyBackgroundFlows(scarcity));
+        scarcity = driftScarcity(applyBackgroundFlows(scarcity, rand));
         const r = resolveAiWeek(t, scarcity, w, base.marketEvents);
         t = r.trader; scarcity = r.scarcity;
       }
       return aiNetWorth(t, scarcity, base.marketEvents);
-    });
+    })();
 
   // CLAIM 1 — fresher information alone wins. Identical capital and hull; only the lag differs.
   // This is the design's central claim and the whole justification for an information-only
@@ -661,15 +658,9 @@ console.log('\n6b. Planting false news on a rival — §6\'s last deferred verb'
       ? { ...t, remembered: { ...t.remembered, london: { week: 0, prices: { cloth: 100, wool: 50 } } } }
       : t),
   };
-  const real = Math.random;
-  let landed: ReturnType<typeof resolveWeeklyRivalPlants> | null = null;
-  let missed: ReturnType<typeof resolveWeeklyRivalPlants> | null = null;
-  try {
-    Math.random = () => 0.01; // below the chance, and picks the first candidate city
-    landed = resolveWeeklyRivalPlants(withAgent, 12);
-    Math.random = () => 0.99; // above the chance
-    missed = resolveWeeklyRivalPlants(withAgent, 12);
-  } finally { Math.random = real; }
+  // 0.01: below the chance, and picks the first candidate city. 0.99: above the chance.
+  const landed: ReturnType<typeof resolveWeeklyRivalPlants> | null = resolveWeeklyRivalPlants(withAgent, 12, () => 0.01);
+  const missed: ReturnType<typeof resolveWeeklyRivalPlants> | null = resolveWeeklyRivalPlants(withAgent, 12, () => 0.99);
 
   check('a landed plant is reported', !!landed!.plant, JSON.stringify(landed!.plant));
   check('and names the rival, the city and the agent',
@@ -687,7 +678,7 @@ console.log('\n6b. Planting false news on a rival — §6\'s last deferred verb'
   check('a missed roll changes nothing at all',
     !missed!.plant && JSON.stringify(missed!.aiTraders) === JSON.stringify(withAgent.aiTraders));
   check('and no agent means no plant, ever',
-    !resolveWeeklyRivalPlants(base, 12).plant);
+    !resolveWeeklyRivalPlants(base, 12, () => 0.01).plant);
 
   // The port the rival is *standing in* is never lied to it about — it would see the truth out of
   // its own window. Deliberately the current port rather than the home port: once the hull sails on,
@@ -702,10 +693,7 @@ console.log('\n6b. Planting false news on a rival — §6\'s last deferred verb'
       ? { ...t, vessels: [{ ...t.vessels[0], location: 'london' }] }
       : t),
   };
-  const realRng = Math.random;
-  let moved: ReturnType<typeof resolveWeeklyRivalPlants> | null = null;
-  try { Math.random = () => 0.01; moved = resolveWeeklyRivalPlants(sailedOn, 12); }
-  finally { Math.random = realRng; }
+  const moved: ReturnType<typeof resolveWeeklyRivalPlants> | null = resolveWeeklyRivalPlants(sailedOn, 12, () => 0.01);
   const movedBefore = sailedOn.aiTraders!.find(t => t.id === rivalId)!.remembered;
   const movedAfter = moved!.aiTraders.find(t => t.id === rivalId)!.remembered;
   const movedCity = Object.keys(movedAfter).find(c => JSON.stringify(movedAfter[c]) !== JSON.stringify(movedBefore[c]));

@@ -169,11 +169,11 @@ console.log('\n4. An embargo closes trade without making anything free');
 console.log('\n5. Weekly cycling, narration, and save compatibility');
 // ---------------------------------------------------------------------------
 {
-  const real = Math.random;
-  try {
-    Math.random = () => 0.01; // always below NEW_EVENT_CHANCE_PER_WEEK
+  {
+    const low = () => 0.01; // always below NEW_EVENT_CHANCE_PER_WEEK
+    const high = () => 0.99; // above it
     let events: ActiveMarketEvent[] = [];
-    for (let w = 1; w <= 20; w++) events = resolveWeeklyMarketEvents(events, w).events;
+    for (let w = 1; w <= 20; w++) events = resolveWeeklyMarketEvents(events, w, low).events;
     check(`never exceeds ${MAX_CONCURRENT_EVENTS} concurrent events`, events.length <= MAX_CONCURRENT_EVENTS, `${events.length}`);
     check('no two events share the same city+good target',
       new Set(events.map(e => `${e.cityId}:${e.goodId ?? '*'}`)).size === events.length);
@@ -183,19 +183,17 @@ console.log('\n5. Weekly cycling, narration, and save compatibility');
       events.map(e => e.headline).join(' | ').slice(0, 160));
 
     // Starting one produces a demand_shift note; ending one produces the opposite direction.
-    const started = resolveWeeklyMarketEvents([], 1);
+    const started = resolveWeeklyMarketEvents([], 1, low);
     if (started.started.length > 0) {
       const e = started.started[0];
       const notes = started.causes[e.cityId] ?? [];
       check('a started event is narrated as demand_shift', notes.length > 0 && notes.every(n => n.kind === 'demand_shift'));
       check('a whole-city event names every good, leaving no unexplained row',
         e.goodId !== null || notes.length > 1, `${notes.length} notes for a ${e.goodId === null ? 'city' : 'good'} event`);
-      // Suppress new spawns for this call: with the roll forced low, a fresh event starts every
+      // Suppress new spawns for this call (the high roll): with the roll forced low, a fresh event starts every
       // week and would both keep the list non-empty and add its own notes at the same city, which
       // is what made an earlier version of these two checks read the wrong numbers.
-      Math.random = () => 0.99;
-      const expiring = resolveWeeklyMarketEvents([{ ...e, endsWeek: 2 }], 2);
-      Math.random = () => 0.01;
+      const expiring = resolveWeeklyMarketEvents([{ ...e, endsWeek: 2 }], 2, high);
       check('an expired event is retired', !expiring.events.some(x => x.id === e.id) && expiring.ended.length === 1,
         `kept=${expiring.events.length} ended=${expiring.ended.length}`);
       check('and nothing else was started in its place', expiring.started.length === 0);
@@ -207,9 +205,8 @@ console.log('\n5. Weekly cycling, narration, and save compatibility');
       check('a started event is narrated as demand_shift', false, 'no event started with a forced roll');
     }
 
-    Math.random = () => 0.99; // above the chance
-    check('nothing starts when the roll misses', resolveWeeklyMarketEvents([], 5).started.length === 0);
-  } finally { Math.random = real; }
+    check('nothing starts when the roll misses', resolveWeeklyMarketEvents([], 5, high).started.length === 0);
+  }
 
   // Save compat: a save from before the field.
   const legacy = seed();

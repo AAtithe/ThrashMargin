@@ -96,13 +96,17 @@ the month's letter with a rotating game of the month, at most once a month, and 
 last 20 days. It shares the manual send's advisory lock and records each batch as it goes, so a failed
 run is finished the next day.
 
-### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
+### 2. `packages/tea-race/src/sim/`, `packages/niccolo/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
 `createdAt` is passed in by the caller. Niccolò Rising runs in real time, so every one of its
 actions carries its own `at` timestamp and the reducer never reads a clock either. This is what
 makes a game replay byte-identically and what makes `scripts/drive.ts` a real test rather than a
-smoke test.
+smoke test. Banco di Niccolò joined in December 2026: `processAction` opens one stream on
+`rngSeed` per action (`src/sim/rng.ts`) and passes its `rand` to whatever rolls;
+`scripts/drive-replay.ts` scans for `Math.random`, clocks and module-level `let`, and proves replay.
+Banco still throws on an illegal order rather than returning the same object; that changes before it
+goes online.
 
 An **illegal action returns the same state object** (reference equality). The AI loop uses that to
 detect a rejected move and the save hooks use it to skip a pointless write.

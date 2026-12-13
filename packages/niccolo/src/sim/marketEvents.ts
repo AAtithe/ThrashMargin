@@ -1,6 +1,7 @@
 import templateData from '../content/marketEvents/events.json';
 import { CITIES, findCity, findGood, marketGoodsAt } from './content';
 import type { ActiveMarketEvent, MarketEventKind, PriceCauseNote } from './types';
+import { randomId, type Rand } from './rng';
 
 /**
  * Cycling market events (Phase 23) — which cities want which goods, changing over the campaign.
@@ -84,10 +85,8 @@ function fill(template: string, cityId: string, goodId: string | null): string {
     .replace(/\{good\}/g, goodId ? findGood(goodId)?.name ?? goodId : 'everything');
 }
 
-let nextSeq = 0;
-function instanceId(): string {
-  nextSeq += 1;
-  return `me_${nextSeq}_${Math.random().toString(36).slice(2, 7)}`;
+function instanceId(rand: Rand): string {
+  return randomId(rand, 'me');
 }
 
 /** Cities that trade anything at all — the only places an event can land. */
@@ -101,9 +100,9 @@ function eligibleCities(template: MarketEventTemplate): string[] {
   }).map(c => c.id);
 }
 
-function pick<T>(items: T[]): T | null {
+function pick<T>(items: T[], rand: Rand): T | null {
   if (items.length === 0) return null;
-  return items[Math.floor(Math.random() * items.length)];
+  return items[Math.floor(rand() * items.length)];
 }
 
 /** Build one event from a template at a legal place, or null if nowhere is legal/free. */
@@ -111,6 +110,7 @@ function instantiate(
   template: MarketEventTemplate,
   week: number,
   running: ActiveMarketEvent[],
+  rand: Rand,
 ): ActiveMarketEvent | null {
   const taken = new Set(running.map(e => `${e.cityId}:${e.goodId ?? '*'}`));
   const cities = eligibleCities(template).filter(cityId =>
@@ -118,7 +118,7 @@ function instantiate(
     // already has a whole-city one running — the multipliers would compound into nonsense.
     !taken.has(`${cityId}:*`) && !running.some(e => e.cityId === cityId && template.scope === 'city'),
   );
-  const cityId = pick(cities);
+  const cityId = pick(cities, rand);
   if (!cityId) return null;
 
   let goodId: string | null = null;
@@ -126,14 +126,14 @@ function instantiate(
     const candidates = marketGoodsAt(cityId).filter(
       g => (!template.goodIds || template.goodIds.includes(g)) && !taken.has(`${cityId}:${g}`),
     );
-    goodId = pick(candidates);
+    goodId = pick(candidates, rand);
     if (!goodId) return null;
   }
 
   const [minWeeks, maxWeeks] = template.durationWeeks;
-  const duration = minWeeks + Math.floor(Math.random() * (maxWeeks - minWeeks + 1));
+  const duration = minWeeks + Math.floor(rand() * (maxWeeks - minWeeks + 1));
   return {
-    id: instanceId(),
+    id: instanceId(rand),
     templateId: template.id,
     kind: template.kind,
     cityId,
@@ -167,15 +167,16 @@ export interface MarketEventResolution {
 export function resolveWeeklyMarketEvents(
   events: ActiveMarketEvent[] | undefined,
   week: number,
+  rand: Rand,
 ): MarketEventResolution {
   const running = events ?? [];
   const ended = running.filter(e => week >= e.endsWeek);
   let kept = running.filter(e => week < e.endsWeek);
 
   const started: ActiveMarketEvent[] = [];
-  if (kept.length < MAX_CONCURRENT_EVENTS && Math.random() < NEW_EVENT_CHANCE_PER_WEEK) {
-    const template = pick(TEMPLATES);
-    const fresh = template ? instantiate(template, week, kept) : null;
+  if (kept.length < MAX_CONCURRENT_EVENTS && rand() < NEW_EVENT_CHANCE_PER_WEEK) {
+    const template = pick(TEMPLATES, rand);
+    const fresh = template ? instantiate(template, week, kept, rand) : null;
     if (fresh) {
       kept = [...kept, fresh];
       started.push(fresh);

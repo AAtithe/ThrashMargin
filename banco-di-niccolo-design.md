@@ -492,6 +492,8 @@ Phase 9 onward: one chapter content pack per phase, adding systems as chapters d
 
 Rule for every phase: content in JSON, logic in code, and the owner must be able to open the game and play the new slice unaided.
 
+> **Seeded dice, 2026-12-13:** `sim/` no longer calls `Math.random` (the first step of online play, `multiplayer-scope.md` §4.3). Every roll comes from a stream `processAction` opens on the new `GameState.rngSeed` (`sim/rng.ts`, mulberry32, as in The Tea Race), passed as `rand` to each function that rolls, and the stream's end position is the next state's seed; an action that rolls nothing leaves it alone. The three id makers (obligations, agents, market events) now draw from the same stream instead of module-level counters, so the engine keeps no state between calls. A new game's seed comes from its id unless one is given; a save from before the field takes one from its id on its first roll. No probability changed, only where the numbers come from, so a game plays the same but is now repeatable: `scripts/drive-replay.ts` (in `npm run drive`) scans the source for clocks, `Math.random` and module state, and plays campaign and free-play games twice from one seed, and from a JSON save resumed mid-way, requiring identical results. The tests that used to pin `Math.random` now pass a `rand`; the metering-beats-dumping check now holds on five seeds rather than one pinned roll. Earlier notes in this document that mention forcing `Math.random` describe how those features were verified at the time.
+
 ---
 
 ## 13. CONTENT AUTHORING NOTES FOR CLAUDE CODE
