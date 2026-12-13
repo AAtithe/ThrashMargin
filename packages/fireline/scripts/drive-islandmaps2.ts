@@ -8,6 +8,7 @@
 import { processAction } from '../src/sim/actions';
 import { launchAirStrike, deckOf, fuelMaxOf } from '../src/sim/air';
 import { setAutopilotAi } from '../src/sim/ai';
+import { carrierPlan } from '../src/sim/aiFerry';
 import { generateSkirmishMap, mapProblem, sidesProblem } from '../src/sim/maps';
 import { isWalkable } from '../src/sim/map';
 import {
@@ -339,8 +340,38 @@ function battles(ok: Ok): void {
     // The Expanse, twice as wide with every attack landed by air into a defended base, runs past the hour
     // between equals (the build log): only the Island is asked for a result.
     if (map === 'island') ok(decided >= seeds - 1, `${map}: battles decided within an hour (${decided} of ${seeds})`);
-    if (map === 'island') ok(carriers >= 1, `island: a carrier goes to sea (${carriers} of ${seeds})`);
+    // Island battles are decided in about twenty minutes, before most commanders can afford a carrier (3600
+    // after a Naval Yard and a Tech Centre); its use is checked on its own (carrierUse).
+    if (map === 'island') console.log(`  island: a carrier went to sea in ${carriers} of ${seeds} battles`);
   }
+}
+
+/** The commander's carrier (aiFerry.ts carrierPlan): strike aircraft parked full go to its deck, and it keeps station at sea. */
+function carrierUse(ok: Ok): void {
+  let s = arena({ map: 'island' }, 'isle2-cuse');
+  const hq = s.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const foe = s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const pad = addBuilding(s, 1, 'helipad', hq.x + 4, hq.y);
+  const pad2 = addBuilding(s, 1, 'helipad', hq.x - 4, hq.y);
+  let sea = -1;
+  for (let y = Math.floor(s.mapH / 2) - 6; y > 0 && sea < 0; y--) if (s.tiles[y * s.mapW + Math.floor(s.mapW / 2) + 8] === 'w' && s.tiles[(y - 1) * s.mapW + Math.floor(s.mapW / 2) + 8] === 'w') sea = y;
+  const ship = addUnit(s, 1, 'aircraftcarrier', Math.floor(s.mapW / 2) + 8.5, sea + 0.5);
+  ship.order = { type: 'idle' };
+  const g = [addUnit(s, 1, 'gunship', pad.x + 0.5, pad.y + 1), addUnit(s, 1, 'gunship', pad.x + 1.5, pad.y + 1), addUnit(s, 1, 'bomber', pad2.x + 0.5, pad2.y + 1)];
+  g[0].pad = g[1].pad = pad.id;
+  g[2].pad = pad2.id;
+  for (const u of g) u.order = { type: 'rearm', pad: u.pad! };
+  s = tick(s, 60);
+  ok(g.every(u => unit(s, u.id)!.parked), 'three strike aircraft parked full at home');
+  carrierPlan(s, 1, { x: hq.x + 1.5, y: hq.y + 1.5 }, { x: foe.x + 1.5, y: foe.y + 1.5 }, 'hard');
+  ok(g.every(u => unit(s, u.id)!.deck === ship.id), 'the commander bases them on its carrier');
+  ok(unit(s, ship.id)!.order.type === 'move', 'and sails it to its station');
+  s = tick(s, 900);
+  const c = unit(s, ship.id)!;
+  ok(g.filter(u => unit(s, u.id)?.parked && Math.hypot(unit(s, u.id)!.x - c.x, unit(s, u.id)!.y - c.y) < 2).length === 3, 'they land on its deck at sea');
+  const easy = arena({ map: 'island' }, 'isle2-cuse-e');
+  carrierPlan(easy, 1, { x: 10, y: 10 }, { x: 50, y: 50 }, 'easy');
+  ok(!easy.players[1].queues.naval?.length, 'Easy never takes a carrier');
 }
 
 export const sections: [string, (ok: Ok) => void][] = [
@@ -352,5 +383,6 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Island and Expanse two: the Sonic Jets', quiet(strike)],
   ['Island and Expanse two: the Warhawk', warhawk],
   ['Island and Expanse two: saves', quiet(saves)],
+  ['Island and Expanse two: the commander\'s carrier', quiet(carrierUse)],
   ['Island and Expanse two: whole computer battles', battles],
 ];
