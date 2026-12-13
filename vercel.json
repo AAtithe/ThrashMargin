@@ -34,6 +34,10 @@
     {
       "source": "/fireline/(.*)",
       "destination": "/fireline/index.html"
+    },
+    {
+      "source": "/wedding/(.*)",
+      "destination": "/wedding/index.html"
     }
   ],
   "env": {

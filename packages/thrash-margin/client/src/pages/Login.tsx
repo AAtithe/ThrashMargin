@@ -23,6 +23,7 @@ const GAME_TITLES: { prefix: string; title: string; subtitle: string }[] = [
   { prefix: '/steady-eddie/', title: 'Steady Eddie', subtitle: 'Haulage · Loads · First to the depot' },
   { prefix: '/founders-ledger/', title: "The Founder's Ledger", subtitle: 'CEO coaching · Profit · Space' },
   { prefix: '/fireline/', title: 'Fireline', subtitle: 'Real-time strategy · Build · Harvest · Conquer' },
+  { prefix: '/wedding/', title: 'Wedding planner', subtitle: 'London · The Lake District · August 2027' },
 ];
 
 export default function Login() {

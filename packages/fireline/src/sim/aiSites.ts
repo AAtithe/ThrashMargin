@@ -1,3 +1,4 @@
+import { noSpotHeld, powerSitePending } from './aiScale';
 import { canQueue, doAttack, doMove, doQueue } from './commands';
 import { refundGoods } from './industry';
 import { dist, occupancy, passable, tileAt } from './grid';
@@ -280,8 +281,9 @@ function queueStructure(s: GameState, owner: Owner, kind: BuildingKind): void {
   if (p.queues.building.length) return;
   const pw = powerOf(s, owner);
   const want: BuildingKind = pw.made - pw.used + buildingSpec(s, owner, kind).power < 10 ? 'power' : kind;
+  if (want === 'power' && powerSitePending(s, owner)) return;
   if (!unlocked(s, owner, want) || !fund(s, owner, buildingSpec(s, owner, want).cost)) return;
-  if (canQueue(s, owner, 'building', want)) doQueue(s, owner, 'building', want);
+  if (canQueue(s, owner, 'building', want) && !noSpotHeld(s, owner, want)) doQueue(s, owner, 'building', want);
 }
 
 /**

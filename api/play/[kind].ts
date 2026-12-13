@@ -10,6 +10,7 @@ import houseOfNiccolo from '../../packages/house-of-niccolo/api/game/index';
 import thrashMarginMatch from '../../packages/thrash-margin/api/game/match';
 import teaRaceMatch from '../../packages/tea-race/api/game/match';
 import steadyEddieMatch from '../../packages/steady-eddie/api/game/match';
+import wedding from '../../packages/wedding/api/game/index';
 import { getDb } from '../../packages/thrash-margin/api/_lib/db';
 import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
@@ -34,6 +35,7 @@ const HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) => unkn
   fireline,
   'founders-ledger': foundersLedger,
   'house-of-niccolo': houseOfNiccolo,
+  wedding,
 };
 
 // Online play (multiplayer-scope.md): /api/play/<game>?op=..., for the games that offer it. Each is

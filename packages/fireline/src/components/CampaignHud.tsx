@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { abilityCooldown, abilityProblem, heroUnit } from '../sim/mission';
 import { maxHpOf, perksFor } from '../sim/state';
-import { airCommandOn, armourCommandOn, infantryCommandOn } from '../sim/fortify';
+import { airCommandOn, armourCommandOn, infantryCommandOn, navalCommandOn } from '../sim/fortify';
 import {
   BUILDINGS,
   HERO_ABILITY,
@@ -29,7 +29,7 @@ import { HeroPortrait } from './CampaignArt';
 
 /** Keys that select heroes 1 to 4, in hero-bar order. */
 export const HERO_KEYS = ['z', 'x', 'c', 'v'] as const;
-export const POWER_ORDER: SupportPower[] = ['recon', 'barrage', 'reinforce', 'paradrop', 'irondome', 'cruise', 'missile', /* Air Command */ 'airstrike', /* Infantry Command */ 'rangers', /* Armour Command */ 'smoke'];
+export const POWER_ORDER: SupportPower[] = ['recon', 'barrage', 'reinforce', 'paradrop', 'irondome', 'cruise', 'missile', /* Air Command */ 'airstrike', /* Infantry Command */ 'rangers', /* Armour Command */ 'smoke', /* Naval Command */ 'bombard'];
 
 export type Targeting = { kind: 'ability'; heroId: number; hero: HeroKind } | { kind: 'power'; power: SupportPower } | null;
 
@@ -389,6 +389,7 @@ export const POWER_SHORT: Record<SupportPower, string> = {
   airstrike: 'Strike',
   rangers: 'Rangers',
   smoke: 'Smoke',
+  bombard: 'Bombard',
 };
 
 /** The support-power buttons' wrapper: the console's Support drawer, or bare in a phone's strip. */
@@ -485,8 +486,10 @@ export function SkirmishPowerBar({
   const foot = infantryCommandOn(s);
   // Armour Command (round 11): likewise the Smoke screen (its Armour Works exists nowhere else).
   const armour = armourCommandOn(s);
+  // Naval Command (round 12): likewise Shore bombardment (its Dry Dock exists nowhere else).
+  const naval = navalCommandOn(s);
   const list = (Object.entries(SKIRMISH_POWERS) as [SupportPower, BuildingKind][]).filter(
-    ([p]) => (p !== 'airstrike' || air) && (p !== 'rangers' || foot) && (p !== 'smoke' || armour) && (!compact || p in MISSION_STRUCTURE_POWERS || mine[p] !== undefined),
+    ([p]) => (p !== 'airstrike' || air) && (p !== 'rangers' || foot) && (p !== 'smoke' || armour) && (p !== 'bombard' || naval) && (!compact || p in MISSION_STRUCTURE_POWERS || mine[p] !== undefined),
   );
   return (
     <PowerGroup compact={compact} testid="skirmish-power-bar" many={list.length > 4}>

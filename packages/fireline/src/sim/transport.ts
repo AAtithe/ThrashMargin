@@ -1,7 +1,7 @@
 import { isAir, padSpot } from './air';
 import { doMove } from './commands';
 import { dist, nearestPassable, occupancy } from './grid';
-import { BOARD_RANGE, RIDE_SLOTS, UNITS, UNLOAD_RADIUS, type Owner } from './rules';
+import { BOARD_RANGE, RIDE_SLOTS, SURVIVOR_HP, UNITS, UNLOAD_RADIUS, type Owner } from './rules';
 import { log } from './state';
 import type { GameState, Unit } from './types';
 import { unitSpecOf } from './specs';
@@ -176,6 +176,20 @@ export function bailOut(s: GameState, c: Unit): void {
   const before = c.carried.length;
   setDown(s, c);
   if (c.owner === 0 && (c.carried?.length ?? 0) < before) log(s, `${before - (c.carried?.length ?? 0)} bailed out of the burning ${unitSpecOf(s, c).name}.`, 'bad');
+}
+
+/**
+ * Naval Command (round 12): a ship sunk. Its riders swim for the land within UNLOAD_RADIUS (the
+ * Survivors rule's SURVIVOR_RANGE) with SURVIVOR_HP of their health; any with no beach close by are
+ * lost with it.
+ */
+export function survivors(s: GameState, c: Unit): void {
+  if (!c.carried?.length) return;
+  for (const r of c.carried) r.hp = Math.max(1, Math.round(r.hp * SURVIVOR_HP));
+  const before = c.carried.length;
+  setDown(s, c);
+  const saved = before - (c.carried?.length ?? 0);
+  if (c.owner === 0 && saved > 0) log(s, `${saved} swam ashore from the sinking ${unitSpecOf(s, c).name}.`, 'bad');
 }
 
 /** A carrier going down: everyone aboard is lost with it (counted in the side's losses). */

@@ -143,6 +143,18 @@ export const extraLine = (s: GameState, credits: number, reserve = EXTRA_LINE_RE
 export const sharpOn = (s: GameState): boolean => !s.mission && !s.planet && (s.setup?.sharpCommander === true || s.difficulty === 'brutal');
 
 /**
+ * 2026-12-08: the veteran commander. Brutal's play without Brutal's advantages, for the top two ranks
+ * that play Hard (Colonel and Marshal, VETERAN_RANK and above): waves measured against the defence they
+ * face, fire on the weakest enemy in reach, two prongs on a larger map, research never paused while
+ * behind, and the Air strike. Built for the player who wins at those ranks by turtling, out-earning and
+ * out-teching Hard's clockwork waves. A computer side only (side 0 is the player), never a mission or
+ * a planet battle; at Brutal it is true exactly as `diff === 'brutal'` was.
+ */
+export const VETERAN_RANK = 7;
+export const veteranPlay = (s: GameState, owner: number, diff: Difficulty): boolean =>
+  diff === 'brutal' || (owner !== 0 && !s.mission && !s.planet && (s.setup?.rank ?? 0) >= VETERAN_RANK);
+
+/**
  * Round 9: Hard's build plan in a skirmish. The audit found twelve defensive structures standing on a
  * large map and the second War Factory idle four fifths of the time for want of income, so Hard builds
  * HARD_TURRET_SHARE of its turrets (one on a standard map, three on a large one) and HARD_EXTRA_REFINERIES
@@ -174,3 +186,17 @@ export const SURPLUS_FACTORIES = 2;
 export const SURPLUS_BARRACKS = 1;
 export const surplusOn = (s: GameState, credits: number): boolean => !s.mission && mapScale(s) > 1 && credits >= SURPLUS_CREDITS;
 
+
+/**
+ * 2026-12-12: a structure that last finished with no legal spot (ai.ts NO_SPOT_TICKS) is not queued
+ * again until its hold is over, by any part of the commander: the tier plan bought, cancelled and
+ * bought again a Prototype Works for ten minutes, and research never started behind it.
+ */
+export const noSpotHeld = (s: GameState, owner: number, kind: string): boolean => (s.ai[owner]?.noSpot?.[kind as never] ?? -1) > s.tick;
+
+/**
+ * Grand War construction (2026-12-12): a Generator site of this side not yet built. Its power counts for
+ * nothing until it stands, so the queue helpers (aiAir, aiSites, aiTiers) found power short again and laid
+ * a Generator site every decision: five at once in a computer war (drive-grand.ts, cw-1).
+ */
+export const powerSitePending = (s: GameState, owner: number): boolean => (s.grand?.builds ?? []).some(b => b.owner === owner && b.kind === 'power');

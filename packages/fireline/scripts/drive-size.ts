@@ -97,13 +97,17 @@ const strip = (k: string, v: unknown) =>
             (k === 'adaptive' && v === false) ||
             // Round 9: the sharper commander off is the earlier battle exactly.
             (k === 'sharpCommander' && v === false) ||
+            // Long-game plans (2026-12-12): off, with no remembered foe, is the earlier battle exactly.
+            (k === 'longPlans' && v === false) || (k === 'foe' && v === null) ||
             // Commander characters and battlefield events (2026-11-28): off is the earlier battle exactly.
             ((k === 'characters' || k === 'events') && v === false) ||
             // High tiers (2026-11-28): off is the earlier battle exactly.
             (k === 'highTiers' && v === false) ||
             (k === 'eras' && v === false) ||
-            // Air Command (round 9), Infantry Command (round 10) and Armour Command (round 11): off is the earlier battle exactly.
-            ((k === 'airCommand' || k === 'infantryCommand' || k === 'armourCommand') && v === false) ||
+            // Computer focus (2026-12-06): low is the earlier commander exactly.
+            (k === 'computerFocus' && v === 'low') ||
+            // Air Command (round 9), Infantry Command (round 10), Armour Command (round 11) and Naval Command (round 12): off is the earlier battle exactly.
+            ((k === 'airCommand' || k === 'infantryCommand' || k === 'armourCommand' || k === 'navalCommand') && v === false) ||
             // Victory (2026-11-27): conquest is the earlier battle exactly.
             (k === 'victory' && v === 'conquest') ||
             // Army upkeep (2026-11-27): off is the earlier battle exactly.
@@ -207,14 +211,14 @@ function rulesAndPresets(ok: Ok): void {
   const keys = Object.keys(normaliseSetup({}));
   // The armies' round 6 (fireline-round6-design.md, section 10) puts its four fields after the pace,
   // and industry (2026-11-21) follows them.
-  ok(JSON.stringify(keys.slice(keys.indexOf('pace'))) === JSON.stringify(['pace', 'factions', 'heroes', 'generals', 'generalPicks', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'structureUpgrades', 'strategicBuildings', 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand', 'infantryCommand', 'armourCommand', 'sharpCommander']), "pace is the last field of a normalised setup before round 6's four, the economy's six and round 7's");
+  ok(JSON.stringify(keys.slice(keys.indexOf('pace'))) === JSON.stringify(['pace', 'factions', 'heroes', 'generals', 'generalPicks', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'structureUpgrades', 'strategicBuildings', 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand', 'infantryCommand', 'armourCommand', 'navalCommand', 'sharpCommander', 'longPlans', 'foe']), "pace is the last field of a normalised setup before round 6's four, the economy's six and round 7's");
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
     const pk = Object.keys(preset);
     ok(JSON.stringify(pk) === JSON.stringify(keys), `${name} states every setup field, in order, pace last`);
     for (const k of keys) ok((preset as unknown as Record<string, unknown>)[k] !== undefined, `${name}.${k} is stated`);
   }
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, sharpCommander: false }), 'an empty setup normalises to the default, Quick included, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, navalCommand: false, sharpCommander: false, longPlans: false }), 'an empty setup normalises to the default, Quick included, bar the structure toggles, characters and events');
   ok(normaliseSetup({ pace: 'junk' as never }).pace === DEFAULT_SETUP.pace, 'a junk pace takes the base\'s');
   ok(normaliseSetup({ pace: 'junk' as never }, { ...LEGACY_SETUP, pace: 'epic' }).pace === 'epic', 'a junk pace takes the base\'s, whatever the base says');
   ok(normaliseSetup({ pace: 7 as never }).pace === 'quick' && normaliseSetup({ pace: null as never }).pace === 'quick', 'a pace that is not a string reads Quick');
@@ -383,10 +387,11 @@ const PRE_ROUND6: Record<string, string> = {
 const KINDS: Record<string, Partial<SkirmishSetup> | undefined> = {
   nosetup: undefined,
   // round7:adaptive: each states the adaptive commander off, as every battle was before round 7.
-  lines: { map: 'random', tech: 'advanced', research: 'lines', adaptive: false },
-  classic: { map: 'random', tech: 'advanced', research: 'classic', adaptive: false },
-  standard: { map: 'random', tech: 'standard', adaptive: false },
-  three: { map: 'random', tech: 'advanced', research: 'lines', sides: 3, adaptive: false },
+  // 2026-12-06: and the computer focus low, the commander's choice of enemy before that day.
+  lines: { map: 'random', tech: 'advanced', research: 'lines', adaptive: false, computerFocus: 'low' },
+  classic: { map: 'random', tech: 'advanced', research: 'classic', adaptive: false, computerFocus: 'low' },
+  standard: { map: 'random', tech: 'standard', adaptive: false, computerFocus: 'low' },
+  three: { map: 'random', tech: 'advanced', research: 'lines', sides: 3, adaptive: false, computerFocus: 'low' },
 };
 /** A battle as the pre-round-6 constants were made: autopiloted, side 0 at the default difficulty. */
 const hashBattle = (seed: string, d: Difficulty, setup: Partial<SkirmishSetup> | undefined): GameState =>

@@ -1,4 +1,4 @@
-import { siteSpots, type SiteSpot } from '../sim/sites';
+import { arsenalSpot, siteSpots, type SiteSpot } from '../sim/sites';
 import { HOLD_POINTS_PER_SITE } from '../sim/victory';
 import { SITE_ART } from '../game/art';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -17,6 +17,7 @@ import {
   MAP_TYPE_BLURBS_SIDES,
   MAP_TYPE_NAMES,
   MAP_TYPES,
+  RANDOM_MAP_TYPES,
   POWERS,
   LONE_SIDE_CREDITS,
   MAP_SIZE_BLURBS,
@@ -47,6 +48,9 @@ import {
   type ResearchMode,
   type SideMode,
   type SkirmishSetup,
+  type ComputerFocus,
+  COMPUTER_FOCUS_ORDER,
+  COMPUTER_FOCUS_TEXT,
   type SupportPower,
   type TechLevel,
   type UnitKind,
@@ -196,7 +200,8 @@ export function readStoredSetup(): SkirmishSetup {
       credits: SETUP_CREDIT_CHOICES.includes(r.credits as number) ? (r.credits as number) : DEFAULT_SETUP.credits,
       ore: r.ore === 'poor' || r.ore === 'normal' || r.ore === 'rich' ? r.ore : DEFAULT_SETUP.ore,
       sides,
-      mode: (r.sides === 3 || r.sides === 4) && r.mode === 'teams' ? 'teams' : 'ffa',
+      mode: (r.sides === 3 || r.sides === 4) && (r.mode === 'teams' || r.mode === 'alone') ? r.mode : 'ffa',
+      computerFocus: COMPUTER_FOCUS_ORDER.includes(r.computerFocus as ComputerFocus) ? (r.computerFocus as ComputerFocus) : 'normal',
       victory: r.victory === 'hold' ? 'hold' : 'conquest',
       research: r.research === 'classic' || r.research === 'lines' ? r.research : DEFAULT_SETUP.research,
       // A setup stored before the merge with main kept the pace as `size` ('quick', 'long', 'epic'
@@ -225,6 +230,10 @@ export function readStoredSetup(): SkirmishSetup {
       // round7:adaptive end.
       // Round 9: the sharper commander. No lobby field; on for every new skirmish.
       sharpCommander: true,
+      // Long-game plans (2026-12-12): no lobby field, on for every new skirmish. The remembered foe is
+      // filled in by the lobby when the battle is created, from the player's past battles.
+      longPlans: true,
+      foe: null,
       // Commander characters and battlefield events (2026-11-28): on unless the player turned them off.
       characters: r.characters !== false,
       events: r.events !== false,
@@ -236,6 +245,8 @@ export function readStoredSetup(): SkirmishSetup {
       infantryCommand: r.infantryCommand !== false,
       // Armour Command (round 11): on unless the player turned it off.
       armourCommand: r.armourCommand !== false,
+      // Naval Command (round 12): likewise.
+      navalCommand: r.navalCommand !== false,
       // The era tree (2026-11-29): the player's choice when stored, else its pace card's (on at Long and Epic).
       eras: typeof r.eras === 'boolean' ? r.eras : GAME_PACES[GAME_PACE_ORDER.includes(r.pace as GamePace) ? (r.pace as GamePace) : LOBBY_DEFAULT_PACE].preset.eras,
       production: r.industry === true && r.supply === true && r.territory === true && r.production === true,
@@ -341,7 +352,12 @@ export default function SkirmishSetupPanel({
   // The battle places sites from its own seed (rngSeed), which is this same number.
   const siteMarks = useMemo(() => {
     const out = {} as Record<MapType, SiteSpot[]>;
-    for (const t of MAP_TYPES) out[t] = value.sites ? siteSpots(maps[t], { size: value.size ?? 'standard' }, seed) : [];
+    for (const t of MAP_TYPES) {
+      out[t] = value.sites ? siteSpots(maps[t], { size: value.size ?? 'standard' }, seed) : [];
+      // The Island map's Arsenal stands whether or not sites are on.
+      const a = arsenalSpot(maps[t], t);
+      if (a) out[t] = [...out[t], { kind: 'arsenal', ...a }];
+    }
     return out;
   }, [maps, seed, value.sites, value.size]);
   const drawn = randomMapType(seed);
@@ -375,7 +391,7 @@ export default function SkirmishSetupPanel({
                 </span>
                 <span className="fl-map-name">{t === 'random' ? 'Random' : MAP_TYPE_NAMES[t]}</span>
                 <span className="fl-map-blurb">
-                  {t === 'random' ? `Any of the ${COUNT_WORDS[MAP_TYPES.length] ?? MAP_TYPES.length}, chosen by the seed. This one draws ${MAP_TYPE_NAMES[drawn]}.` : value.sides > 2 ? MAP_TYPE_BLURBS_SIDES[t] : MAP_TYPE_BLURBS[t]}
+                  {t === 'random' ? `Any of the first ${COUNT_WORDS[RANDOM_MAP_TYPES.length] ?? RANDOM_MAP_TYPES.length}, chosen by the seed. This one draws ${MAP_TYPE_NAMES[drawn]}.` : value.sides > 2 ? MAP_TYPE_BLURBS_SIDES[t] : MAP_TYPE_BLURBS[t]}
                 </span>
               </button>
             );
@@ -406,13 +422,26 @@ export default function SkirmishSetupPanel({
             <div className="fl-setup-field">
               <Label>Mode</Label>
               <div className="fl-seg" role="radiogroup" aria-label="Mode">
-                {(['ffa', 'teams'] as SideMode[]).map(m => (
+                {(['ffa', 'teams', 'alone'] as SideMode[]).map(m => (
                   <button key={m} type="button" role="radio" aria-checked={value.mode === m} data-testid={`mode-${m}`} onClick={() => set({ mode: m })}>
-                    {m === 'ffa' ? 'Free for all' : 'Teams'}
+                    {MODE_NAMES[m]}
                   </button>
                 ))}
               </div>
               <p className="fl-setup-note">{MODE_TEXT[value.sides === 4 ? 4 : 3][value.mode]}</p>
+            </div>
+          )}
+          {value.sides > 2 && value.mode === 'ffa' && (
+            <div className="fl-setup-field">
+              <Label>Computer focus</Label>
+              <div className="fl-seg" role="radiogroup" aria-label="Computer focus">
+                {COMPUTER_FOCUS_ORDER.map(f => (
+                  <button key={f} type="button" role="radio" aria-checked={value.computerFocus === f} data-testid={`focus-${f}`} onClick={() => set({ computerFocus: f })}>
+                    {COMPUTER_FOCUS_TEXT[f].name}
+                  </button>
+                ))}
+              </div>
+              <p className="fl-setup-note">{COMPUTER_FOCUS_TEXT[value.computerFocus].text}</p>
             </div>
           )}
         </div>
@@ -593,6 +622,8 @@ export default function SkirmishSetupPanel({
             <p className="fl-setup-note">
               {value.sides === 3 && value.mode === 'teams'
                 ? `Every side starts with the same, except the ${SIDE_NAMES[1]}, alone against two, which starts with ${LONE_SIDE_CREDITS} times as much.`
+                : value.sides > 2 && value.mode === 'alone'
+                ? `Every computer starts with the same. You, alone against ${value.sides - 1}, start with ${LONE_SIDE_CREDITS} times as much.`
                 : value.sides === 2
                   ? 'Both sides start with the same.'
                   : 'Every side starts with the same.'}
@@ -828,14 +859,18 @@ function MapSizeField({ value, onPick }: { value: SkirmishSetup; onPick: (size: 
   );
 }
 
+const MODE_NAMES: Record<SideMode, string> = { ffa: 'Free for all', teams: 'Teams', alone: 'All against you' };
+
 const MODE_TEXT: Record<3 | 4, Record<SideMode, string>> = {
   3: {
     ffa: 'Every side for itself. You win when every other side is out.',
     teams: 'Two against one: you and an ally against a commander with more starting credits.',
+    alone: 'Both computers on one team against you. They never fight each other and they help each other when you attack.',
   },
   4: {
     ffa: 'Every side for itself. You win when every other side is out.',
     teams: 'Two against two: you and the ally beside you against the two across the map.',
+    alone: 'All three computers on one team against you. They never fight each other and they help each other when you attack.',
   },
 };
 
@@ -856,6 +891,12 @@ function SideLine({ setup }: { setup: SkirmishSetup }) {
     return (
       <p className="fl-setup-note fl-side-line" data-testid="side-line">
         Every side for itself: {join(sidesList)}.
+      </p>
+    );
+  if (setup.mode === 'alone')
+    return (
+      <p className="fl-setup-note fl-side-line" data-testid="side-line">
+        You alone against {join(sidesList.slice(1))}.
       </p>
     );
   const ours = sidesList.filter(o => teams[o] === teams[0]);
@@ -899,7 +940,7 @@ function MapThumb({ map, label, sites }: { map: GeneratedMap; label: string; sit
     for (const p of sites) {
       const cx = (p.x + SITES[p.kind].w / 2) * S;
       const cy = (p.y + SITES[p.kind].h / 2) * S;
-      const r = Math.max(2.5, S * 1.4);
+      const r = Math.max(2.5, S * 1.4) * (p.kind === 'arsenal' ? 1.8 : 1);
       ctx.beginPath();
       ctx.moveTo(cx, cy - r);
       ctx.lineTo(cx + r, cy);

@@ -3,7 +3,8 @@
 Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
 `packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
 `packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, and `packages/founders-ledger` (a CEO
-coaching game, opt-in: see below).
+coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
+`packages/wedding`, a wedding planner shared by two accounts (opt-in; `wedding-planner-design.md`).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
 build log; read the relevant one before changing a game's rules.
 
@@ -30,6 +31,7 @@ The gate lives at:
 | The Tea Race | `packages/tea-race/src/pages/Lobby.tsx` |
 | Fireline | `packages/fireline/src/pages/Lobby.tsx` |
 | The Founder's Ledger | `packages/founders-ledger/src/App.tsx` |
+| Wedding planner | `packages/wedding/src/App.tsx` |
 
 **Where the gate is, and is not, enforced.** Be precise about this, because the two halves are
 easy to confuse and only one of them is a security boundary:
@@ -68,9 +70,19 @@ on every request, so suspension takes effect at once; suspending also stamps `pa
 so reinstating does not revive an old session. Admin actions on accounts (approve, reject, suspend,
 delete) never target the caller or an admin, and every one is written to the access history.
 
-A game marked `optIn` in `shared/games.ts` (The Founder's Ledger) is the exception to "NULL means every
+A game marked `optIn` in `shared/games.ts` (The Founder's Ledger, the wedding planner) is the exception to "NULL means every
 game": no account has it until an admin turns it on, so adding one never shows it to every account.
 Its landing card is `hidden` in the HTML for the same reason. `npm run test:api` covers the rules.
+
+**The wedding planner is the one shared save.** Every other row in `games` is read and written only
+by its `owner_id`. A plan's row also lists `config.members` (user ids the owner added by username), and
+every query in `packages/wedding/api/game/index.ts` names the caller in its WHERE clause as owner or
+member: there is no path to a plan by its id alone. Only the owner adds or removes people or deletes the
+plan. Members still need the app turned on (403 before the handler, as for any game). Edits are
+operations on single items applied under a row lock (`PATCH`), never whole-plan saves, so two people
+editing at once both keep their work. Its harness is `npm run drive --workspace=packages/wedding` (in
+`npm run check`): the plan's rules and two simulated browsers editing one plan through dropped
+connections. Its server rules, sharing included, are in `npm run test:api`.
 
 **Email friends (Admin page).** Admins keep a list of friends' addresses (`outreach_contacts`) and
 send them a sequence of ready-written emails about the games (`TEMPLATES` in
@@ -124,6 +136,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   The Vercel build runs it first and does not deploy on failure; GitHub Actions runs it on every
   push (`.github/workflows/ci.yml`). It runs Fireline's suite with `--fast`, which leaves out the
   heaviest whole-battle sections (`DEEP_SECTIONS` in `packages/fireline/scripts/drive.ts`).
+  The test suites run side by side, one per core (`CHECK_JOBS` overrides), with Fireline's split
+  into parts by `drive.ts --shard k/n`: run one after another they took 40 of Vercel's 45 build
+  minutes on its two-core machine, and a deploy ran out of time. A suite's output is printed when it
+  ends, whole if it fails.
   **`npm run check:deep`** runs everything, and CI runs it every night (`nightly.yml`); run it
   yourself before pushing any change to the AI, the balance or a battle rule.
 - **`npm run test:api` after touching anything under `api/`.** The server code against a real
@@ -177,6 +193,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   a game size on a larger map, far longer); use it for any balance or AI change; `-- --opening-card normal,hard` is the scripted-opening test, three fixed openings against the fixed and the adaptive commander (`src/sim/aiOpening.ts`, test only). Fireline is real time: it
   saves every 15 seconds of play rather than per action, and
   its guided tour runs on the live battle (see `fireline-design.md` §5).
+- **Fireline's Island and Expanse maps** (`fireline-maps-island-expanse.md`) are chosen by name and never
+  drawn at random (`RANDOM_MAP_TYPES` keeps the original seven, so every random battle resolves as before).
+  The Island's central island is ringed by sea and off every road (`centralIsland`, `maps.ts`, exempted by
+  `mapProblem`, `sidesProblem` and the sites' connection check); its Arsenal is a 4 by 4 site placed by its
+  own rule (`placeArsenal`, `sites.ts`), never in `SITE_KINDS`. The Expanse's faster aircraft live in
+  `airSpeedOf` only and are exactly 1 on every other map. Tested in `scripts/drive-islandmaps.ts` (inside
+  `npm run drive`); `scripts/map-probe.ts` shows what the commanders do on either map.
 - **Fireline's vast maps** (256 to 320 tiles, `'vast'` in `MAP_SIZES`) are the only size with ravines
   (`'v'`, bridged by `'b'`) and ruined cities (`'x'` ruins, `'p'` streets), laid by `src/sim/hazards.ts`
   through each generator's symmetric brush; standard, large and huge stay exactly as balanced. A new

@@ -211,10 +211,14 @@ function expansion(s: GameState, owner: Owner, home: Pt, units: Unit[], foes: Un
 function expansionWants(s: GameState, owner: Owner, yard: Building): BuildingKind | null {
   let refinery = false;
   let turret = false;
-  for (const b of s.buildings) {
-    if (b.owner !== owner || b === yard) continue;
-    const c = buildingCentre(b);
-    if (distToBuilding(c.x, c.y, yard) > EXPANSION_REACH) continue;
+  // Grand War: a site laid and not yet built counts too (s.grand.builds). Counting only what stood, the
+  // yard laid a Refinery site every decision while the first was still being built: three at once in
+  // a computer war (drive-grand.ts, cw-1).
+  const near = [...s.buildings.filter(b => b !== yard), ...(s.grand?.builds ?? [])];
+  for (const b of near) {
+    if (b.owner !== owner) continue;
+    const spec = BUILDINGS[b.kind];
+    if (distToBuilding(b.x + spec.w / 2, b.y + spec.h / 2, yard) > EXPANSION_REACH) continue;
     if (b.kind === 'refinery') refinery = true;
     if (b.kind === 'turret') turret = true;
   }

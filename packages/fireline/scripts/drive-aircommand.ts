@@ -134,7 +134,7 @@ function setup(ok: Ok): void {
   const back = migrateState(raw)!;
   ok(back && back.setup!.airCommand === false && !airCommandOn(back), 'an older save loads with it off');
   // The new items close every list, so no older item moves or loses its hotkey.
-  ok(JSON.stringify(BUILD_MENU.slice(-5, -2)) === JSON.stringify(['airfield', 'radarstation', 'samsite']), 'the three structures close the Structures list, before the Infantry School and the Armour Works');
+  ok(JSON.stringify(BUILD_MENU.slice(-7, -4)) === JSON.stringify(['airfield', 'radarstation', 'samsite']), "the three structures close the Structures list, before the Infantry School, the Armour Works and Naval Command's two");
   ok(VEHICLE_MENU[VEHICLE_MENU.length - 5] === 'mobilesam', "the Mobile SAM closes the Vehicles list, before Armour Command's four");
   ok(JSON.stringify(AIR_MENU.slice(-3)) === JSON.stringify(['strikefighter', 'warhawk', 'jammer']), 'the three aircraft close the Air list');
   ok(researchProblem(fresh(OFF), 0, 'jetengines') === 'Not in this battle', 'Air Command research is refused without the toggle');

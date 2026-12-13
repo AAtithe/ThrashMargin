@@ -174,6 +174,9 @@ if (INFANTRY_COMMAND && args.includes('--map') === false) throw new Error('--inf
 // Round 11: --armour-command turns Armour Command on (setup.armourCommand; off without the flag, as an older setup reads).
 const ARMOUR_COMMAND = args.includes('--armour-command');
 if (ARMOUR_COMMAND && args.includes('--map') === false) throw new Error('--armour-command needs a skirmish setup: give --map');
+// Round 12: --naval-command turns Naval Command on (setup.navalCommand; off without the flag, as an older setup reads).
+const NAVAL_COMMAND = args.includes('--naval-command');
+if (NAVAL_COMMAND && args.includes('--map') === false) throw new Error('--naval-command needs a skirmish setup: give --map');
 const GENERALS = args.includes('--generals');
 const SIZE = arg('--size', 'standard') as MapSize;
 if (!MAP_SIZES.includes(SIZE)) throw new Error(`bad size "${SIZE}"`);
@@ -225,6 +228,10 @@ const FORTIFICATION = args.includes('--fortification');
 const ADAPTIVE = arg('--adaptive', 'off');
 // Round 9: the sharper commander (setup.sharpCommander), on unless `--sharp off` (the commander before round 9).
 const SHARP = arg('--sharp', 'on');
+// Long-game plans (2026-12-12, aiPlans.ts): off unless `--plans on`. Side 0 never plans, so on pits a
+// planning commander (side 1) against one that does not.
+const PLANS = arg('--plans', 'off');
+if (PLANS !== 'on' && PLANS !== 'off') throw new Error(`bad --plans "${PLANS}"`);
 if (ADAPTIVE !== 'on' && ADAPTIVE !== 'off') throw new Error(`bad --adaptive "${ADAPTIVE}"`);
 // round7:adaptive end.
 // Commander characters and battlefield events (2026-11-28): off unless asked for.
@@ -263,6 +270,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     adaptive: ADAPTIVE === 'on',
     // round7:adaptive end
     sharpCommander: SHARP === 'on',
+    longPlans: PLANS === 'on',
     ...(PRODUCTION ? { production: true } : {}),
     ...(UPKEEP ? { upkeep: true } : {}),
     ...(SEASONS ? { seasons: true } : {}),
@@ -276,6 +284,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     ...(AIR_COMMAND ? { airCommand: true } : {}),
     ...(INFANTRY_COMMAND ? { infantryCommand: true } : {}),
     ...(ARMOUR_COMMAND ? { armourCommand: true } : {}),
+    ...(NAVAL_COMMAND ? { navalCommand: true } : {}),
   };
 }
 const AIS = { new: null, prev: prevAi, old: baselineAi } as const;
@@ -474,7 +483,7 @@ if (workerAt >= 0) {
   const matches = matchesFromArgs();
   const total = matches.length * SEEDS;
   console.log(`Fireline AI ladder: ${matches.length} matches x ${SEEDS} seeds = ${total} battles, ${JOBS} jobs, cap ${CAP} ticks`);
-  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}, sharp commander ${SHARP}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}${ERAS_ON ? ', eras on' : ''}${AIR_COMMAND ? ', Air Command on' : ''}${INFANTRY_COMMAND ? ', Infantry Command on' : ''}${ARMOUR_COMMAND ? ', Armour Command on' : ''}`);
+  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}, sharp commander ${SHARP}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}${ERAS_ON ? ', eras on' : ''}${AIR_COMMAND ? ', Air Command on' : ''}${INFANTRY_COMMAND ? ', Infantry Command on' : ''}${ARMOUR_COMMAND ? ', Armour Command on' : ''}${NAVAL_COMMAND ? ', Naval Command on' : ''}`);
   const started = Date.now();
   const results: Result[] = [];
   const script = fileURLToPath(import.meta.url);
@@ -519,6 +528,7 @@ if (workerAt >= 0) {
           ...(AIR_COMMAND ? ['--air-command'] : []),
           ...(INFANTRY_COMMAND ? ['--infantry-command'] : []),
           ...(ARMOUR_COMMAND ? ['--armour-command'] : []),
+          ...(NAVAL_COMMAND ? ['--naval-command'] : []),
         ],
         { stdio: ['ignore', 'pipe', 'inherit'] },
       );

@@ -56,13 +56,15 @@ export const wonBy = (s: GameState, owner: Owner): boolean => s.winner !== null 
 export const defaultTeams = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
 /**
- * The teams for a battle of n sides played as 'ffa' (every side for itself) or 'teams'. Two sides
- * are always [0, 1]. Teams with three sides: side 0 and side 2 against side 1, [0, 1, 0]. Teams with
- * four sides: side 0 and side 2 against side 1 and side 3, [0, 1, 0, 1]. Workstream B's setup
+ * The teams for a battle of n sides played as 'ffa' (every side for itself), 'teams' or 'alone'. Two
+ * sides are always [0, 1]. Teams with three sides: side 0 and side 2 against side 1, [0, 1, 0]. Teams
+ * with four sides: side 0 and side 2 against side 1 and side 3, [0, 1, 0, 1]. Alone (2026-12-06): every
+ * computer on one team against the player, [0, 1, 1] or [0, 1, 1, 1]. Workstream B's setup
  * (fireline-round4-design.md) builds a battle's teams with this and nothing else.
  */
-export function teamsFor(n: number, mode: 'ffa' | 'teams'): number[] {
+export function teamsFor(n: number, mode: 'ffa' | 'teams' | 'alone'): number[] {
   if (n <= 2 || mode === 'ffa') return defaultTeams(Math.max(2, n));
+  if (mode === 'alone') return Array.from({ length: n }, (_, i) => (i === 0 ? 0 : 1));
   return Array.from({ length: n }, (_, i) => i % 2);
 }
 

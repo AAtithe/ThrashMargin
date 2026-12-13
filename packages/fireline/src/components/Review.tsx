@@ -16,6 +16,7 @@ import type { DecodedHistory, HistoryEvent } from '../sim/history';
 import { clockOf, kindName, plural, reviewOf, type Finding, type Review } from '../sim/review';
 import { TICKS_PER_SECOND, type Owner } from '../sim/rules';
 import { CHARACTERS, characterOf } from '../sim/characters';
+import { planStory } from '../sim/aiPlans';
 import type { GameState } from '../sim/types';
 import { TEAM, UI } from '../theme';
 
@@ -102,6 +103,17 @@ export function ReviewScreen({ s, onClose }: { s: GameState; onClose: () => void
                 return (
                   <p key={o} className="fl-rv-headline" data-testid={`review-character-${o}`}>
                     {p.name}: a {CHARACTERS[c].name} commander. {CHARACTERS[c].answer}
+                  </p>
+                );
+              })}
+            {/* Long-game plans (src/sim/aiPlans.ts): hidden during the battle, told once it is over. */}
+            {s.winner !== null &&
+              s.players.map((p, o) => {
+                const story = planStory(s, o as Owner);
+                if (!story) return null;
+                return (
+                  <p key={o} className="fl-rv-headline" data-testid={`review-plan-${o}`}>
+                    {p.name}: {story}
                   </p>
                 );
               })}
