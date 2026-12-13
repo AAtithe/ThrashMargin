@@ -100,8 +100,8 @@ const slots = (u: Unit): number => (UNITS[u.kind].category === 'vehicle' ? 2 : 1
 /** Transports to keep, by difficulty: Heavy Lifters and Black Hawks on the Expanse, Black Hawks on the Island (its Landing Craft come from the naval plan). */
 const WANT: Record<'island' | 'expanse', Record<Difficulty, [number, number]>> = {
   expanse: { easy: [1, 0], normal: [2, 1], hard: [3, 2], brutal: [4, 2] },
-  // No Heavy Lifter on the Island: its Landing Craft take vehicles, and a Lifter's whole Helipad is wanted for the strike aircraft a carrier takes forward.
-  island: { easy: [0, 0], normal: [0, 1], hard: [0, 1], brutal: [0, 2] },
+  // The Island keeps a Heavy Lifter from Hard: without one (Landing Craft alone) two Hard battles in three ran past the hour.
+  island: { easy: [0, 0], normal: [0, 1], hard: [1, 1], brutal: [1, 2] },
 };
 
 /**
