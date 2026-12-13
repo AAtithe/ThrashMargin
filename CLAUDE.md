@@ -1,8 +1,10 @@
 # The Thrash Margin portal — working notes
 
-Seven games served from one deployment, one Postgres/Supabase instance, and one account system:
-`packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/steady-eddie`,
-`packages/tea-race`, `packages/fireline`, and `packages/founders-ledger` (a CEO coaching game, opt-in: see below).
+Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
+`packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
+`packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, and `packages/founders-ledger` (a CEO
+coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
+`packages/wedding`, a wedding planner shared by two accounts (opt-in; `wedding-planner-design.md`).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
 build log; read the relevant one before changing a game's rules.
 
@@ -12,7 +14,7 @@ build log; read the relevant one before changing a game's rules.
 
 ### 1. Every game requires a signed-in account. There is no guest path.
 
-All seven lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
+All eight lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
 demo, or "try it without an account" route back in**, and do not relax the gate to make local
 development or testing easier. A guest path existed once and was deliberately removed
 (`7c0e0a0`); it is not an oversight and it is not a TODO.
@@ -24,10 +26,12 @@ The gate lives at:
 | Thrash Margin | `packages/thrash-margin/client/src/pages/Lobby.tsx` |
 | Banco di Niccolò | `packages/niccolo/src/pages/Lobby.tsx` |
 | Niccolò Rising | `packages/niccolo-rising/src/pages/Lobby.tsx` |
+| The House of Niccolò | `packages/house-of-niccolo/src/pages/Lobby.tsx` |
 | Steady Eddie | `packages/steady-eddie/src/pages/Lobby.tsx` |
 | The Tea Race | `packages/tea-race/src/pages/Lobby.tsx` |
 | Fireline | `packages/fireline/src/pages/Lobby.tsx` |
 | The Founder's Ledger | `packages/founders-ledger/src/App.tsx` |
+| Wedding planner | `packages/wedding/src/App.tsx` |
 
 **Where the gate is, and is not, enforced.** Be precise about this, because the two halves are
 easy to confuse and only one of them is a security boundary:
@@ -66,11 +70,45 @@ on every request, so suspension takes effect at once; suspending also stamps `pa
 so reinstating does not revive an old session. Admin actions on accounts (approve, reject, suspend,
 delete) never target the caller or an admin, and every one is written to the access history.
 
-A game marked `optIn` in `shared/games.ts` (The Founder's Ledger) is the exception to "NULL means every
+A game marked `optIn` in `shared/games.ts` (The Founder's Ledger, the wedding planner) is the exception to "NULL means every
 game": no account has it until an admin turns it on, so adding one never shows it to every account.
 Its landing card is `hidden` in the HTML for the same reason. `npm run test:api` covers the rules.
 
-### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/` and `packages/fireline/src/sim/` are pure
+**The wedding planner is the one shared save.** Every other row in `games` is read and written only
+by its `owner_id`. A plan's row also lists `config.members` (user ids the owner added by username), and
+every query in `packages/wedding/api/game/index.ts` names the caller in its WHERE clause as owner or
+member: there is no path to a plan by its id alone. Only the owner adds or removes people or deletes the
+plan. Members still need the app turned on (403 before the handler, as for any game). Edits are
+operations on single items applied under a row lock (`PATCH`), never whole-plan saves, so two people
+editing at once both keep their work. Its harness is `npm run drive --workspace=packages/wedding` (in
+`npm run check`): the plan's rules and two simulated browsers editing one plan through dropped
+connections. Its server rules, sharing included, are in `npm run test:api`.
+
+**Email friends (Admin page).** Admins keep a list of friends' addresses (`outreach_contacts`) and
+send them a sequence of ready-written emails about the games (`TEMPLATES` in
+`packages/thrash-margin/api/_lib/outreach.ts`), editable, or rewritten by Claude from a brief. The
+server personalises each copy, appends an unsubscribe footer the admin cannot remove, skips anyone
+unsubscribed or already sent that email, and records every send (`outreach_sends`, plus the access
+history). `api/unsubscribe.ts` is the one public page that touches the database without a session:
+its link is an HMAC of the contact id under `JWT_SECRET`, GET only shows a button, and only POST
+unsubscribes (mail scanners open links). An unsubscribed friend stays on the list so they cannot be
+re-added. The tab's Add someone form can send a new person the first email of the
+sequence at once: the server returns the ids it added (`addedIds`) and the page sends through the
+same `outreach-send`, so every rule above still applies. Sending needs `RESEND_API_KEY` and `OUTREACH_FROM` (see `packages/thrash-margin/DEPLOY.md`);
+`npm run test:api` covers it with the email service stubbed.
+
+The emails are designed HTML (`renderEmail`: tables and inline styles, so Outlook and Gmail draw them),
+built from plain text with block markers on their own lines: `[[game:key]]`, `[[feature:key]]`,
+`[[games]]`, `[[others:key]]` and `[[button:Label|url]]`. Game pictures are JPEGs in `landing/img/email/`
+(not WebP, which Outlook cannot show); replace one when a game's look changes. The Admin page previews
+the real HTML in a sandboxed frame (`outreach-preview`). The **monthly letter**
+(`api/_lib/outreachMonthly.ts`) is sent by a Vercel cron (`vercel.json`, `api/outreach-monthly.ts`,
+refused without `CRON_SECRET`) on the day the admin picks: each friend gets their next introduction, or
+the month's letter with a rotating game of the month, at most once a month, and nobody emailed in the
+last 20 days. It shares the manual send's advisory lock and records each batch as it goes, so a failed
+run is finished the next day.
+
+### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
 `createdAt` is passed in by the caller. Niccolò Rising runs in real time, so every one of its
@@ -94,6 +132,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   The Vercel build runs it first and does not deploy on failure; GitHub Actions runs it on every
   push (`.github/workflows/ci.yml`). It runs Fireline's suite with `--fast`, which leaves out the
   heaviest whole-battle sections (`DEEP_SECTIONS` in `packages/fireline/scripts/drive.ts`).
+  The test suites run side by side, one per core (`CHECK_JOBS` overrides), with Fireline's split
+  into parts by `drive.ts --shard k/n`: run one after another they took 40 of Vercel's 45 build
+  minutes on its two-core machine, and a deploy ran out of time. A suite's output is printed when it
+  ends, whole if it fails.
   **`npm run check:deep`** runs everything, and CI runs it every night (`nightly.yml`); run it
   yourself before pushing any change to the AI, the balance or a battle rule.
 - **`npm run test:api` after touching anything under `api/`.** The server code against a real
@@ -134,6 +176,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   a game size on a larger map, far longer); use it for any balance or AI change; `-- --opening-card normal,hard` is the scripted-opening test, three fixed openings against the fixed and the adaptive commander (`src/sim/aiOpening.ts`, test only). Fireline is real time: it
   saves every 15 seconds of play rather than per action, and
   its guided tour runs on the live battle (see `fireline-design.md` §5).
+- **Fireline's Island and Expanse maps** (`fireline-maps-island-expanse.md`) are chosen by name and never
+  drawn at random (`RANDOM_MAP_TYPES` keeps the original seven, so every random battle resolves as before).
+  The Island's central island is ringed by sea and off every road (`centralIsland`, `maps.ts`, exempted by
+  `mapProblem`, `sidesProblem` and the sites' connection check); its Arsenal is a 4 by 4 site placed by its
+  own rule (`placeArsenal`, `sites.ts`), never in `SITE_KINDS`. The Expanse's faster aircraft live in
+  `airSpeedOf` only and are exactly 1 on every other map. Tested in `scripts/drive-islandmaps.ts` (inside
+  `npm run drive`); `scripts/map-probe.ts` shows what the commanders do on either map.
 - **Fireline's vast maps** (256 to 320 tiles, `'vast'` in `MAP_SIZES`) are the only size with ravines
   (`'v'`, bridged by `'b'`) and ruined cities (`'x'` ruins, `'p'` streets), laid by `src/sim/hazards.ts`
   through each generator's symmetric brush; standard, large and huge stay exactly as balanced. A new
@@ -176,6 +225,21 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   48 KB strategic budget, the save migrating to itself), exact replay, junk saves and the v1 fixture.
   Run it after touching anything under `src/planet/`; balance changes need `ladder:planet` at its default seed
   counts (Short 150, Long 50, Very long 50 per difficulty; about 2 minutes), and `-- --prefix holdout` as well.
+- **The House of Niccolò's harness: `npm run drive:house`** (`packages/house-of-niccolo/scripts/drive.ts`;
+  about 14 million assertions in about 6 minutes; Classic, Story and Free play). Four whole games to 1484 played by the scripted
+  player (`scripts/bot.ts`), each required to win all eight chapters without bankruptcy, with invariants
+  every ten days; Apprentice and Banker games; byte-identical replay and a mid-game JSON round trip;
+  34 refusals returning the same object; a purity scan. `npm run check` runs it with `--quick` (two
+  games). Real time like Fireline: the clock sends `ADVANCE {days}`, orders save at once and the clock
+  every 15 seconds. Its guided first session (`src/components/GuidedTour.tsx`, offered on the intro card
+  and from the Menu) holds the clock except while the train travels; `npm run tours -- house-of-niccolo`
+  drives it (`scripts/tours/house-of-niccolo.cjs`, design doc §8 and §9). Run the full harness
+  after any change to the economy, the rivals or a chapter's objectives. `IDENTITY` in `drive.ts` holds
+  hashes of the faithful game (Varied fortunes off): any rule change moves them, so re-record them
+  deliberately and say so in the commit. Balance is measured by `npm run ladder:house`
+  (`scripts/ladder.ts`: three scripted plans, `bot.ts`, `bot-banker.ts` and `bot-captain.ts`, over 150
+  seeds per plan and difficulty; about 40 minutes for 450 games on four cores, so not in check). Use it
+  for any balance change; the targets and the last results are in the design doc §7 and §10.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.
@@ -193,7 +257,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (Thrash Margin's attack step read as done on arrival because it watched the game log). Each
   driver also checks the save for the real effects of the run, and none of them may pass on timing
   luck. Thrash Margin's card also carries `data-tour-done` while it pauses after a finished step.
-- **A guided tour is only verified by driving it in a browser.** All seven tour cards carry
+- **A guided tour is only verified by driving it in a browser.** All eight tour cards carry
   `data-tour-target`, naming the element actually being ringed — the resolved one, where a step
   offers several candidates — so a script can walk every step by clicking what the card names
   rather than guessing from the copy. Niccolò Rising's card also carries `data-tour-manual`, for

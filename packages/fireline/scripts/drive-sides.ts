@@ -26,6 +26,8 @@ import {
 import { alliesOf, enemiesOf, frontDir, isAlly, isEnemy, teamsFor, wonBy } from '../src/sim/sides';
 import { addUnit, createInitialState, isStructure, maxHpOf, migrateState, normaliseSetup } from '../src/sim/state';
 import type { GameState } from '../src/sim/types';
+import { arsenalHeld, arsenalOf } from '../src/sim/sites';
+import { ARSENAL_HOLD_TICKS } from '../src/sim/rules';
 
 type Ok = (cond: unknown, what: string) => void;
 
@@ -402,11 +404,17 @@ function battleTests(ok: Ok): void {
       runs.push({ label, winner: s.winner, tick: s.tick });
       for (let o = 0; o < sides; o++) ok(s.players[o].stats.harvested > 0, `${label}: side ${o} harvested ore`);
       // Shots are sampled every 40 ticks, so a short battle shows few: count what fell as well.
-      // (2026-12-06: with the computers aiming at the player, a free-for-all can end in ten minutes.)
+      // (2026-12-06: with the computers aiming at the player, a free-for-all can end in ten minutes.
+      // The Expanse's walls make every march long, so its battles fight later within the same cap.)
       const killed = s.players.reduce((n, p) => n + p.stats.killed, 0);
       ok(shots > 15 && killed >= 10, `${label}: there was fighting (${shots} shots seen, ${killed} destroyed)`);
       ok(allyShots === 0, `${label}: no shot at an ally (${allyShots} of ${shots})`);
-      if (s.winner !== null) {
+      // The Island's Arsenal held eight minutes wins without a conquest (fireline-maps-island-expanse.md).
+      const held = s.winner !== null && s.log.some(l => /Arsenal is ours, held|held the Arsenal eight minutes/.test(l.text));
+      if (held) {
+        const a = arsenalOf(s);
+        ok(!!a && a.owner !== null && isAlly(s, a.owner, s.winner!) && arsenalHeld(s) >= ARSENAL_HOLD_TICKS, `${label}: won on the Arsenal, held by the winner's team eight minutes`);
+      } else if (s.winner !== null) {
         const up = s.players.map((_, o) => o).filter(o => standing(s, o));
         if (s.winner === 0) {
           ok(up.every(o => isAlly(s, 0, o as Owner)), `${label}: a victory leaves only side 0's team with structures`);

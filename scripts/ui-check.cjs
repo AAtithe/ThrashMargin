@@ -50,11 +50,14 @@ const GAMES = [
   { key: 'thrash-margin', dir: 'packages/thrash-margin/client', port: 5401, begin: 'Start campaign' },
   { key: 'niccolo', dir: 'packages/niccolo', port: 5402, begin: 'Begin →' },
   { key: 'niccolo-rising', dir: 'packages/niccolo-rising', port: 5403, begin: 'Begin →' },
+  { key: 'house-of-niccolo', dir: 'packages/house-of-niccolo', port: 5409, begin: 'Begin →' },
   { key: 'tea-race', dir: 'packages/tea-race', port: 5404, begin: /Begin with/ },
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5405, begin: /Begin with/ },
   { key: 'fireline', dir: 'packages/fireline', port: 5406, begin: /Begin the battle/ },
   // No lobby: it opens the account's one ledger directly (as in loading-check's checkLedger).
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5407, ledger: true },
+  // No lobby either: it opens the account's one shared plan, a section per #hash.
+  { key: 'wedding', dir: 'packages/wedding', port: 5410, planner: true },
   // landing/ is static HTML; served by a tiny file server here.
   { key: 'landing', dir: 'landing', port: 5408, landing: true },
 ];
@@ -308,6 +311,51 @@ async function checkGame(browser, g) {
     }
     return;
   }
+  if (g.planner) {
+    // A plan part-way through: every list has rows, so every kind of control is measured.
+    const plan = {
+      v: 1,
+      tasks: {
+        a: { t: 'Agree the budget ceiling', due: '2026-12-20', who: 'Both', done: true, notes: 'Hold back 10 percent.' },
+        b: { t: 'Write the marquee specification, then get three quotes against it', due: '2027-01-15', who: 'Tom', done: false, notes: '' },
+        c: { t: 'Block-book guest accommodation', due: '2027-02-28', who: 'Angelina', done: false, notes: 'Agree a release date.' },
+      },
+      guests: {
+        g1: { name: 'Granny Stanley', side: 'Tom', n: 2, ev: { reg: true, fri: true, sat: true, sun: true }, rsvp: 'Yes', diet: 'No shellfish' },
+        g2: { name: 'The Okafors', side: 'Angelina', n: 4, ev: { reg: false, fri: false, sat: true, sun: true }, rsvp: 'Awaiting', diet: '' },
+      },
+      budget: {
+        'line-00': { cat: 'The Long Orchard: marquee and flooring', sup: 'Fellside Marquees', est: 6500, act: 6800, paid: 1500, fd: false, ev: 'sat' },
+        'line-01': { cat: 'Flowers and styling', sup: '', est: 1500, act: 0, paid: 0, fd: false, ev: 'sat' },
+        'line-02': { cat: 'Saturday wedding breakfast', sup: '', est: 9000, act: 0, paid: 0, fd: true, ev: 'sat' },
+      },
+      suppliers: {
+        s1: { name: 'Fellside Marquees', role: 'Marquee', st: 'Quote in', contact: 'Events team', quote: 6800, dep: '2027-02-15', notes: 'Can leave it up for Sunday.', cov: { floor: true, sides: true, heat: true, light: true, furn: true, dance: true, bar: true, sun: true, crew: true } },
+        s2: { name: 'Lakeland Canvas', role: 'Marquee', st: 'Enquired', contact: '', quote: 5900, dep: '', notes: '', cov: { floor: true, sides: true } },
+        s3: { name: 'Orchard Lens', role: 'Photographer', st: 'Researching', contact: '', quote: 0, dep: '', notes: '' },
+      },
+      events: { sat: { place: 'The Long Orchard', time: '2pm', date: '', lead: 'Sam Stanley', cap: 120, pp: 95 }, fri: { place: 'At home', time: '7pm', date: '', lead: '', cap: 0, pp: 40 } },
+      spec: { marquee: { guests: 120, need: { floor: true, sides: true, heat: true, light: true, furn: true, dance: true, bar: true, sun: true, crew: true }, days: 'Up by Thursday 26 August', notes: 'Orchard slopes gently to the east.' } },
+      settings: { main: { target: 45000, title: 'Tom and Angelina' } },
+      gifts: {
+        w1: { item: 'Honeymoon in Japan', where: 'https://example.com/fund', price: 4000, qty: 1, pri: 'Top of the list', fund: true, notes: '' },
+        w2: { item: 'Cast iron casserole', where: 'John Lewis', price: 250, qty: 1, pri: 'Would love', fund: false, notes: '' },
+      },
+      received: {
+        r1: { from: 'Granny Stanley', what: 'Money', kind: 'Money', value: 3000, rel: 'Grandparent', date: '2027-08-01', gid: 'w1', thanked: false },
+        r2: { from: 'The Okafors', what: 'Cast iron casserole', kind: 'Gift', value: 250, rel: 'Other', date: '2027-08-28', gid: 'w2', thanked: true },
+      },
+    };
+    const reply = { plan: { id: 'ui-check-plan', role: 'owner', people: [{ username: 'local-dev', owner: true, you: true, hasAccess: true }, { username: 'partner', owner: false, you: false, hasAccess: false }] }, state: plan, version: 3 };
+    for (const screen of ['overview', 'plan', 'guests', 'budget', 'suppliers', 'gifts', 'sharing']) {
+      await auditScreen(browser, g, screen, async p => {
+        await p.route('**/api/**', route => route.fulfill({ status: 200, json: route.request().method() === 'GET' && route.request().url().includes('since=') ? { unchanged: true, version: 3 } : reply }));
+        await p.goto(`${base}/#${screen}`);
+        await p.waitForSelector('[data-testid=sync-status]', { timeout: 15000 });
+      });
+    }
+    return;
+  }
   if (g.ledger) {
     // A null state is how the engine starts a fresh ledger, as on an account's first visit.
     const LEDGER_ID = 'ui-check-ledger';
@@ -338,12 +386,45 @@ async function checkGame(browser, g) {
   // sits under the tour's dimming backdrop, a separate layer the ancestor chain cannot see.
   await auditScreen(browser, g, 'tour', async p => {
     await openGame(p);
+    // A game that offers its tour rather than starting it (The House of Niccolò's introduction card): accept.
+    await p.waitForFunction(() => document.querySelector('[data-tour-step], [data-tour-offer]'), null, { timeout: 3000 }).catch(() => {});
+    const offer = p.locator('[data-tour-offer]').first();
+    if (!(await p.locator('[data-tour-step]').count()) && (await offer.count())) await offer.click();
     return (await markTourCard(p)) || SKIP;
   });
   await auditScreen(browser, g, 'game', async p => {
     await openGame(p);
     await dismissTours(p);
   });
+  // The House of Niccolò: the Menu (the pause screen) and the House tab, after the clock has run a
+  // few weeks, so the sitting's summary shows changes in cash and worth and the books have entries
+  // (both coloured by tone: the light-mode red and green once read under AA there). The phone's
+  // bottom sheet is raised first, since its lowered page is hidden.
+  if (g.key === 'house-of-niccolo') {
+    const runClock = async p => {
+      await openGame(p);
+      await dismissTours(p);
+      // The introduction card offers the tour rather than starting it: decline it, as a player would.
+      await p.getByRole('button', { name: 'Open the books' }).click({ timeout: 5000 }).catch(() => {});
+      await p.locator('#hn-speed-4').click({ timeout: 5000 });
+      await wait(3000);
+      await p.locator('#hn-speed-0').click({ timeout: 5000 });
+    };
+    await auditScreen(browser, g, 'menu', async p => {
+      await runClock(p);
+      await p.locator('.hn-menu-btn').click({ timeout: 5000 });
+      await p.locator('#hn-copy-name').waitFor({ timeout: 5000 });
+      return '.hn-modal-back';
+    });
+    await auditScreen(browser, g, 'house', async p => {
+      await runClock(p);
+      await p.locator('#hn-tab-house').click({ timeout: 5000 });
+      const handle = p.locator('.hn-sheet-handle');
+      if (await handle.isVisible().catch(() => false)) {
+        for (let i = 0; i < 3 && (await p.locator('.hn-side').getAttribute('data-snap')) !== 'full'; i++) { await handle.click(); await wait(400); }
+      }
+    });
+  }
   // Thrash Margin's Research tab, on a game partway through the expanded tree: one choice of
   // one taken (so a closed option shows), prerequisites met and unmet, and money to spend.
   if (g.key === 'thrash-margin') {

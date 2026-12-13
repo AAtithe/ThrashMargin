@@ -1,6 +1,6 @@
 import { distToTarget, nearestPassable, targetPoint, type Target } from './grid';
 import { canRide, slotsOf } from './transport';
-import { BUILDINGS, NAVAL_MIN_SEA, SHIPYARD_MEND_HP, SHIPYARD_MEND_RANGE, SHIPYARD_MEND_TICKS, UNITS } from './rules';
+import { BUILDINGS, COASTAL_MIN_SHORE, NAVAL_MIN_SEA, SHIPYARD_MEND_HP, SHIPYARD_MEND_RANGE, SHIPYARD_MEND_TICKS, UNITS, type BuildingKind } from './rules';
 import { maxHpOf } from './state';
 import type { Building, GameState, Unit } from './types';
 
@@ -27,8 +27,11 @@ export const NAVAL_MIN_SHORE = 3;
  * tiles in the ring round the footprint, and floods from them until NAVAL_MIN_SEA tiles of water
  * are found (no further), so a pond is refused and the check stays cheap.
  */
-export function shoreProblem(s: GameState, x: number, y: number): string | null {
-  const spec = BUILDINGS.shipyard;
+export function shoreProblem(s: GameState, x: number, y: number, kind: BuildingKind = 'shipyard'): string | null {
+  // Naval Command (round 12): the Dry Dock takes the Naval Yard's rule over its own footprint, the
+  // Coastal Gun over its smaller one with COASTAL_MIN_SHORE.
+  const spec = BUILDINGS[kind];
+  const minShore = kind === 'coastalgun' ? COASTAL_MIN_SHORE : NAVAL_MIN_SHORE;
   const W = s.mapW;
   const H = s.mapH;
   const water = (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < W && ty < H && s.tiles.charCodeAt(ty * W + tx) === 119;
@@ -38,7 +41,7 @@ export function shoreProblem(s: GameState, x: number, y: number): string | null 
       const inside = tx >= x && tx < x + spec.w && ty >= y && ty < y + spec.h;
       if (!inside && water(tx, ty)) ring.push(ty * W + tx);
     }
-  if (ring.length < NAVAL_MIN_SHORE) return 'Must be built on the shore';
+  if (ring.length < minShore) return 'Must be built on the shore';
   const seen = new Set<number>(ring);
   const stack = ring.slice();
   while (stack.length && seen.size < NAVAL_MIN_SEA) {

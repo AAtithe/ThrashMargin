@@ -36,6 +36,8 @@ const GAMES = [
   { key: 'tea-race', dir: 'packages/tea-race', port: 5175, begin: /Begin with/, accentVar: '--ui-brass' },
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5176, begin: /Begin with/, accentVar: '--ui-brass' },
   { key: 'niccolo-rising', dir: 'packages/niccolo-rising', port: 5177, begin: 'Begin →', accentVar: '--ui-brass' },
+  // The guided first session is offered on the introduction card the game opens on, not started unasked.
+  { key: 'house-of-niccolo', dir: 'packages/house-of-niccolo', port: 5181, begin: 'Begin →', accentVar: '--ui-brass', tourSel: '[data-tour-offer]' },
   { key: 'fireline', dir: 'packages/fireline', port: 5178, begin: /Begin the battle/, accentVar: '--ui-accent' },
   // No lobby or Begin: it opens the account's one ledger directly, so checkLedger runs it.
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5179, ledger: true },
@@ -128,7 +130,7 @@ async function checkGame(browser, g) {
   await p.waitForURL(/\/game\//, { timeout: 15000 });
   const id = p.url().split('/game/')[1].split(/[?#]/)[0];
   if (g.key === 'niccolo') await p.getByRole('button', { name: 'Get to work' }).click({ timeout: 5000 }).catch(() => {});
-  const tourSel = g.key === 'niccolo' ? 'button:has-text("Skip"), button:has-text("Explore on my own")' : '[data-tour-target], [data-tour-manual]';
+  const tourSel = g.tourSel ?? (g.key === 'niccolo' ? 'button:has-text("Skip"), button:has-text("Explore on my own")' : '[data-tour-target], [data-tour-manual]');
   if (g.tour !== false) ok(g.key, 'guided tour still offered once the game opens', await p.locator(tourSel).first().waitFor({ timeout: 5000 }).then(() => true, () => false));
   else await p.locator('[data-testid=battlefield]').waitFor({ timeout: 10000 }).catch(() => {});
   const state = await p.evaluate(id => {

@@ -274,10 +274,45 @@ export function findRoute(s: GameState, occ: Int32Array, start: number, goal: nu
   return { path: tilePath(s, occ, start, goal, sea), leg: false };
 }
 
+/**
+ * Searches that found no step at all, remembered while the ground and the structures stay exactly as
+ * they were (2026-12-06). A hauler whose nearest ore lies beyond water or a wall asks for the same
+ * route every tick and gets nothing; on the largest maps each of those searches runs to the expansion
+ * limit, and in Grand War a few such haulers took two thirds of every tick. The answer depends only on
+ * the tiles, the structures (occ), the start, the goal and the limit, so a remembered nothing is the
+ * answer the search would give: no battle plays differently, it only stops paying for it again.
+ */
+const noRoute = { tiles: '', copy: new Int32Array(0), limit: 0, keys: new Set<number>() };
+/** Whether the remembered failures were found on exactly this ground, these structures and this limit. */
+function sameGround(s: GameState, occ: Int32Array, limit: number): boolean {
+  const c = noRoute;
+  if (c.tiles !== s.tiles || c.limit !== limit || c.copy.length !== occ.length) return false;
+  // Compared in full, not by reference: callers mark tiles taken in their own grid as they go (commands.ts).
+  for (let k = 0; k < occ.length; k++) if (c.copy[k] !== occ[k]) return false;
+  return true;
+}
+
 function tilePath(s: GameState, occ: Int32Array, start: number, goal: number, sea = false): number[] {
   if (start === goal) return [];
   const MAP_W = s.mapW;
   const total = MAP_W * s.mapH;
+  const limit = pathExpandLimitFor(s.setup?.size ?? 'standard', total);
+  const key = (start * total + goal) * 2 + (sea ? 1 : 0);
+  if (noRoute.keys.has(key) && sameGround(s, occ, limit)) return [];
+  const path = searchPath(s, occ, start, goal, sea, MAP_W, total);
+  if (!path.length) {
+    if (!sameGround(s, occ, limit)) {
+      noRoute.tiles = s.tiles;
+      noRoute.limit = limit;
+      noRoute.copy = new Int32Array(occ);
+      noRoute.keys = new Set();
+    }
+    noRoute.keys.add(key);
+  }
+  return path;
+}
+
+function searchPath(s: GameState, occ: Int32Array, start: number, goal: number, sea: boolean, MAP_W: number, total: number): number[] {
   scratchFor(total);
   const run = search;
   const gx = goal % MAP_W;

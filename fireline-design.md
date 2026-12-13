@@ -4120,6 +4120,82 @@ Tested by `npm run test:api` (a copy carries its own id and name and the battle;
 battle, a junk id and a campaign are refused) and in Chromium: Ctrl+S, the clock holding, a copy
 keeping its moment while the original plays on and is saved on the switch, light, dark and 375px.
 
+### 2026-12-06: Failed route searches remembered (the deep suite's two-hour run)
+
+`npm run check:deep` stopped finishing inside two hours after round 11. Nothing hung: the Grand War
+battle sections had grown, G2's from a few minutes to 18.5. A profile of a Grand War battle put 65% of
+the time in `tilePath`, 97% of that from `harvestStep`. A hauler whose nearest ore lies beyond water,
+trees or a wall gets an empty route, gives the tile up, picks the same tile again next tick and searches
+again: on a huge map each of those searches runs to the expansion limit. The fault is old (it shows with
+every round 9 to 11 toggle off too); Infantry and Armour Command, on in every Grand War preset, only
+changed which battles hit it and for how long.
+
+`tilePath` (grid.ts) now remembers a search that found no step at all, keyed by start, goal and sea,
+for as long as the tiles, the structures and the expansion limit are exactly as they were (the grid is
+compared in full before a remembered failure is used, because callers mark tiles taken in their own
+grid as they go). The answer is the one the search would give, so no battle plays differently: three
+battles (Grand War with every toggle on, Grand War with them off, a large skirmish) end with the same
+state hash before and after. A 20-minute Grand War battle went from 132 to 50 seconds (minutes 15 to
+20: 69 to 15), one with the toggles off from 34 to 19; skirmish at standard and large is unchanged.
+
+### 2026-12-06: The held battle after round 10's targets (two commander fixes)
+
+With the route searches fixed, `check:deep` finished and failed one section: High tiers, the late game in
+a held battle (side 0 had neither Battlefield Command nor a heavy vehicle by minute 35). Bisected to PR 87
+(round 10's targets). Over six held seeds, PR 86 built Battlefield Command on all twelve sides; main
+missed it on three and lost a side before minute 30 on two. Two old commander faults, which PR 87's
+forward infantry only made more battles hit:
+
+- **Defending a structure in the enemy's half.** A structure hit sent every free unit within 22 tiles
+  of home to it. Side 0's refinery stood 44 tiles out, beside the enemy's assembly area; the whole home
+  reserve marched into the massed enemy and was lost. With Infantry or Armour Command, a hit on a
+  structure nearer the enemy's yard than ours now draws no defenders (ai.ts, the threat block).
+- **Never saving for Battlefield Command.** The late game saved for a tier structure only once it was
+  queued, and `queueStructure` queues only what can be paid for whole, so the 4,000-credit Battlefield
+  Command could wait for good while research and units took every credit. `lateWant` (aiTiers.ts)
+  names the next tier structure the side cannot yet afford; with Infantry or Armour Command, ai.ts saves
+  for it unless the enemy is at the gates.
+
+After: all twelve sides build Battlefield Command over the six seeds, and no held battle is decided
+before minute 30. Infantry, armour, high tiers and Brutal suites pass; the legacy toggle-off battle
+(scripts/armour-offhash.ts) keeps its hash.
+
+### 2026-12-12: Naval Command (round 12, section 2)
+
+A setup toggle, `setup.navalCommand` (on for a new skirmish and Grand War, off for the legacy setup, old
+saves and every mission; advanced tech with development lines only), adds a Naval Command research line
+(Dry docks, Naval strike, then Wolf packs or Fleet gunnery), the Dry Dock (a second naval line on the
+shore, the only one for the Battleship and the new Cruiser, which it builds faster, mending ships beside
+it), the Coastal Gun, the Frigate (fleet air defence), the Cruiser (cruise missiles at 13 tiles) and the
+Minesweeper (lays, finds and clears sea mines), damage control at sea, survivors swimming ashore from a
+sunk Landing Craft, and the Shore bombardment support power. With it on the Submarine waits for Weapon
+calibration and the Battleship for Dry docks. Rules in `src/sim/navalcommand.ts` and the hooks in
+`tick.ts`; tests in `scripts/drive-navalcommand.ts`; numbers and decisions in the build log of
+`fireline-round12-naval.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-12: Naval Command's commander (round 12, section 3)
+
+With Naval Command on, Submarines hunt only ships away from enemy detectors and otherwise hold the sea,
+the fleet waits on station between strikes instead of by its yard, the yard spot is looked for along the
+whole shore near home, and the Battleship comes before a replacement Submarine. Normal and harder
+research Weapon calibration and Dry docks first once a Naval Yard stands, build a Dry Dock, Coastal Guns
+against raiders, Frigates against aircraft, a Minesweeper that lays a field off its yard, a Cruiser on
+Hard, and call Shore bombardment. A ship ordered to water near the beach now goes there rather than to
+the shore (a rule, toggle only). All in `src/sim/aiNavalCommand.ts`; Hard beats Normal 83% and Normal
+beats Easy 100% on the Coast; the build log of `fireline-round12-naval.md` has the rest.
+
+### 2026-12-12: Two new maps, Island and Expanse
+
+Island: a wide sea between the bases, two narrow land corridors round its ends, and in the middle an
+island no army can walk to. On it stands the Arsenal (4 by 4): infantry take it in 30 seconds; it pays
+600 a minute, launches a Destroyer every 90 seconds and wins the battle for a side that holds it eight
+minutes without a break. Expanse: the bases in opposite corners behind winding walls, and every aircraft
+flies 1.6 times as fast on that map only. Neither is drawn at random, so every random battle resolves as
+before, and the five off-hash battles replay unchanged. The commander banks for an early Naval Yard and
+lands infantry on the Arsenal (taken in 10 of 12 Hard mirror probes); on the Expanse it keeps a larger
+air arm. Ladder on the Island: Hard over Normal 83%, Normal over Easy 77%. `fireline-maps-island-expanse.md`
+has the build log.
+
 ### 2026-12-06: Computers aim at the player; All against you; Computer focus
 
 Reported: in a battle of three or four sides the computers spent more time attacking each other than

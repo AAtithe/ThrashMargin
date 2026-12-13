@@ -56,7 +56,7 @@ import type { HeroKind } from './rules';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { generalQueueable } from './generals';
 // round7:fortification. The Fortification line (fireline-round7-fortification.md).
-import { structureMaxHp } from './fortify';
+import { navalCommandOn, structureMaxHp } from './fortify';
 // round7:structures begin.
 import { bunkerSold, cacheNearTroops, doCancelUpgrade, isOutpost, noCrew, strategicQueueProblem } from './structures';
 // round7:structures end.
@@ -222,6 +222,11 @@ export function placementProblem(
   // The naval war: a Naval Yard stands on the shore of open sea.
   if (kind === 'shipyard') {
     const sea = shoreProblem(s, x, y);
+    if (sea) return sea;
+  }
+  // Naval Command (round 12): so do the Dry Dock and the Coastal Gun.
+  if (kind === 'drydock' || kind === 'coastalgun') {
+    const sea = shoreProblem(s, x, y, kind);
     if (sea) return sea;
   }
   if (opts.anywhere) return null;
@@ -419,7 +424,9 @@ export function doMove(s: GameState, owner: Owner, ids: number[], x: number, y: 
     let tx = x + ox;
     let ty = y + oy;
     // Aircraft go to their slot whatever the ground there; air.ts keeps them on the map.
-    const k = isAir(u) ? -1 : nearestPassable(s, occ, tx, ty, 4);
+    // Naval Command (round 12): a ship's slot is the nearest open water, not the nearest land (which
+    // sent a ship ordered to water near the coast onto the beach). Without the toggle, as before.
+    const k = isAir(u) ? -1 : nearestPassable(s, occ, tx, ty, 4, isShip(u) && navalCommandOn(s));
     if (k >= 0 && (Math.floor(tx) !== k % MAP_W || Math.floor(ty) !== ((k / MAP_W) | 0))) {
       tx = (k % MAP_W) + 0.5;
       ty = ((k / MAP_W) | 0) + 0.5;

@@ -17,6 +17,18 @@ A CEO coaching game for Tom Stanley.
   rather than points), the phone-off day (plan, a brief to send the team, then a return log of what
   waited, what was handled and what stalled, each stall becoming a fix), and fear and reality in the
   Friday review. All three feed the Reset receipts and the momentum card on Today.
+- Also portal-only: the ideas ledger (its own Ideas section in the tab bar). Ideas are captured in Notes or on the page, scored for
+  effect on clients and effort, and decided: made live, made a small action, parked or dropped. One
+  initiative is live at a time (a second is refused; a swap parks the live one and takes its open steps off
+  the list). Parked ideas rank by effect, then least effort, and come up for review after 30 days, on the
+  page and in the month close. Finishing the live initiative scores 40 once it has been live a week;
+  parking scores nothing. Rules in `packages/founders-ledger/scripts/drive.ts`, the page in `scripts/choices.cjs`.
+- Opening (portal): the last ledger is kept on the device (`src/lib/ledgerCache.ts`, keyed by account,
+  removed on sign-out with every `tm_cache:` key), so a repeat open shows it at once while the server is
+  asked. Changes made before the server answers are held, then sent; a newer ledger from another device
+  replaces the device copy; no connection shows the device copy and says so. On a repeat open the coach
+  check no longer holds it up. A CSS particle field in `index.html`, outside `#root`, runs from first paint until the
+  ledger shows (`src/lib/particles.ts`), still under reduced motion. Tested in `scripts/choices.cjs`.
 - The coach (Claude) on the portal: `packages/founders-ledger/api/game/coach.ts`, reached as
   `/api/play/founders-ledger?coach=<task>` behind sign-in and game access. Switched on by setting
   `ANTHROPIC_API_KEY` in the Vercel project's environment variables; without it the game runs on its

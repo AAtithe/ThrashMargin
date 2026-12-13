@@ -71,6 +71,9 @@ import { newHistory } from './history';
 import { launchAirStrike } from './air';
 // Infantry Command (round 10): the Rangers.
 import { rangerKinds } from './infantry';
+// Naval Command (round 12): Shore bombardment.
+import { bombardShip } from './navalcommand';
+import { BOMBARD_DAMAGE, BOMBARD_REACH, BOMBARD_SHELLS, BOMBARD_SPLASH, BOMBARD_TICKS } from './rules';
 import { upgradeNewUnit } from './research';
 // round7:review end.
 
@@ -502,6 +505,11 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
   if (power === 'airstrike' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Air strike needs ground you have scouted';
   // Armour Command (round 11): the Smoke screen goes down on ground the side has scouted.
   if (power === 'smoke' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Smoke screen needs ground you have scouted';
+  // Naval Command (round 12): Shore bombardment on scouted ground within reach of one of the side's warships.
+  if (power === 'bombard') {
+    if (owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'Shore bombardment needs ground you have scouted';
+    if (!bombardShip(s, owner, x, y)) return `Shore bombardment needs a warship within ${BOMBARD_REACH} tiles`;
+  }
   return null;
 }
 
@@ -796,6 +804,42 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     s.effects.push({ id: s.nextId++, kind: 'smoke', x, y, at: s.tick, size: r });
     if (owner === 0) say('Smoke screen laid.');
     else if (isEnemy(s, 0, owner) && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] === '1') log(s, 'The enemy has laid smoke.', 'info');
+    return;
+  }
+  if (power === 'bombard') {
+    // Naval Command (round 12): the nearest warship's guns, eight shells over BOMBARD_TICKS (navalcommand.ts).
+    const r = POWERS.bombard.radius;
+    const from = bombardShip(s, owner, x, y) ?? { x, y };
+    const gap = Math.max(1, Math.round(BOMBARD_TICKS / BOMBARD_SHELLS));
+    for (let i = 0; i < BOMBARD_SHELLS; i++) {
+      let dx = 0;
+      let dy = 0;
+      for (let tries = 0; tries < 8; tries++) {
+        dx = draw(s) * 2 - 1;
+        dy = draw(s) * 2 - 1;
+        if (dx * dx + dy * dy <= 1) break;
+      }
+      const toX = Math.max(0, Math.min(s.mapW - 0.01, x + dx * r));
+      const toY = Math.max(0, Math.min(s.mapH - 0.01, y + dy * r));
+      s.projectiles.push({
+        id: s.nextId++,
+        owner,
+        weapon: 'artillery',
+        fromX: from.x,
+        fromY: from.y,
+        toX,
+        toY,
+        firedAt: s.tick,
+        hitAt: s.tick + FLIGHT_TICKS.artillery + i * gap,
+        target: 0,
+        damage: BOMBARD_DAMAGE,
+        splash: BOMBARD_SPLASH,
+        shooter: 0,
+      });
+    }
+    s.effects.push({ id: s.nextId++, kind: 'barrage', x, y, at: s.tick, size: r });
+    if (owner === 0) say('Shore bombardment on its way.');
+    else if (isEnemy(s, 0, owner) && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] === '1') log(s, 'Enemy ships are shelling the shore.', 'bad');
     return;
   }
   if (power === 'irondome') {

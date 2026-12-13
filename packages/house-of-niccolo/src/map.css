@@ -1,0 +1,628 @@
+/*
+ * The map's own palette and classes (MapView.tsx). The countryside itself is public/terrain.svg,
+ * painted by scripts/build-map.mjs; everything drawn over it (roads, sea lanes, settlements, banners,
+ * units) takes its colours from here, one block by day and one at dusk, chosen by <html data-theme>
+ * exactly as styles.css chooses the rest of the game's palette. Nothing here reads a token from
+ * styles.css or theme.ts, so the map can be restyled on its own.
+ */
+:root {
+  --map-sea: #2b6890;
+  --map-ink: #2b2116;
+  --map-shadow: rgba(30, 40, 10, 0.32);
+
+  /* Roads and sea lanes. */
+  --map-road-edge: #6e5032;
+  --map-road: #d9bd86;
+  --map-lane: rgba(240, 250, 252, 0.85);
+  --map-danger: #b3261e;
+  --map-danger-soft: rgba(179, 38, 30, 0.55);
+  --map-danger-badge: #f6e7d0;
+  --map-path: #f3b23a;
+  --map-path-edge: rgba(60, 35, 5, 0.55);
+  /* The way a right-click would send the selected unit, while the mouse is over a town. */
+  --map-preview: #fff4d6;
+  --map-preview-edge: rgba(60, 35, 5, 0.7);
+  --map-preview-no: #9b1f17;
+
+  /* Settlements. */
+  --map-wall: #f1e2c2;
+  --map-wall-shade: #d5c09a;
+  --map-roof: #b8452c;
+  --map-roof-shade: #8d3221;
+  --map-roof2: #8a5a35;
+  --map-roof2-shade: #6a4226;
+  --map-roof3: #5d6e7c;
+  --map-roof3-shade: #46535e;
+  --map-stone: #cdbfa5;
+  --map-stone-shade: #a89880;
+  --map-stone-dark: #7c6e5c;
+  --map-spire: #4f7b86;
+  --map-spire-shade: #3a5e67;
+  --map-door: #5a3d26;
+  --map-win: #4a3624;
+  --map-glow: rgba(255, 196, 92, 0);
+  --map-quay: #b9ab92;
+  --map-hull: #7a5230;
+  --map-cloth: #f3ead6;
+  --map-tree: #4d8a34;
+  --map-tree-hi: #78b14b;
+  --map-hay: #d9b44f;
+  --map-face: #e9c9a0;
+  --map-coin: #f2cc55;
+  --map-flag-mark: #fbf6ea;
+
+  /* A city not yet open to the house. */
+  --map-closed-wall: #d9d4ca;
+  --map-closed-roof: #9b928a;
+  --map-closed-roof-shade: #7d756e;
+  --map-closed-stone: #bdb7ad;
+
+  /* Banners. */
+  --map-ribbon: #f6ecd2;
+  --map-ribbon-edge: #8c6b3e;
+  --map-ribbon-tail: #dcc79c;
+  --map-ribbon-ink: #2e2213;
+  --map-ribbon-closed: #e4e0d6;
+  --map-ribbon-closed-ink: #4d4740;
+  --map-ribbon-shadow: rgba(40, 25, 5, 0.28);
+
+  /* A city's stack of folded units: a small parchment badge with a pip per house and a count. */
+  --map-stack-face: #f8eed6;
+  --map-stack-edge: #7a5a30;
+  --map-stack-ink: #2e2213;
+  --map-stack-shadow: rgba(40, 25, 5, 0.32);
+  --map-stack-pip-edge: #2b2116;
+
+  /* Selection, plague. */
+  --map-select: #f0a92a;
+  --map-select-glow: rgba(240, 169, 42, 0.22);
+  --map-plague: #8fb02a;
+  --map-plague-haze: rgba(150, 190, 40, 0.5);
+
+  /* Units. */
+  --map-mule: #8a6a4a;
+  --map-mule-shade: #6b5036;
+  --map-wake: rgba(235, 248, 250, 0.75);
+  --map-water-shadow: rgba(8, 38, 66, 0.3);
+  --map-unit-shade: rgba(30, 16, 4, 0.26);
+  --map-unit-hi: rgba(255, 250, 232, 0.55);
+  --map-hull-shade: #5a3b20;
+  --map-plank: #9b6d41;
+  --map-castle: #a77a4c;
+  --map-castle-shade: #7f5732;
+  --map-wood: #6b4a2a;
+  --map-oar: #8a6640;
+  --map-horse: #ddd3c1;
+  --map-horse-shade: #b4a690;
+  --map-mane: #6b5a48;
+  --map-cloak: #4a3b2e;
+  --map-steel: #c9ced3;
+  --map-hose: #4c3b2a;
+  --map-tunic: #9a7b52;
+  --map-hat: #5c4128;
+  --map-bale: #efe3c4;
+
+  /* The five houses. */
+  --map-house-player: #1d5fae;
+  --map-house-stpol: #b0302a;
+  --map-house-doria: #7b3d91;
+  --map-house-vatachino: #2c7a3c;
+  --map-house-medici: #c99a16;
+
+  /* Armies (components/ArmyMapLayer.tsx): a battle's dust, smoke and steel, the foe's banner, and
+     the pennant over a city where the house serves a condotta. */
+  --map-battle-foe: #5b4636;
+  --map-battle-dust: rgba(150, 118, 72, 0.45);
+  --map-battle-puff: #efe4cc;
+  --map-battle-puff-edge: #8c7a60;
+  --map-battle-blade: #e8ecef;
+  --map-battle-hilt: #6b4a2a;
+  --map-condotta-flag: #a82c22;
+  --map-condotta-x: #f6e7c1;
+}
+
+:root[data-theme="dark"] {
+  --map-sea: #0b2232;
+  --map-ink: #0a0f14;
+  --map-shadow: rgba(0, 0, 0, 0.45);
+
+  --map-road-edge: #2a2119;
+  --map-road: #8f7650;
+  --map-lane: rgba(150, 200, 215, 0.75);
+  --map-danger: #e0503f;
+  --map-danger-soft: rgba(224, 80, 63, 0.7);
+  --map-danger-badge: #f1dfbf;
+  --map-path: #ffc24d;
+  --map-path-edge: rgba(0, 0, 0, 0.6);
+  --map-preview: #ffe8b0;
+  --map-preview-edge: rgba(0, 0, 0, 0.75);
+  --map-preview-no: #ff8f80;
+
+  --map-wall: #75705f;
+  --map-wall-shade: #5c5749;
+  --map-roof: #6b3027;
+  --map-roof-shade: #4f231c;
+  --map-roof2: #5a4029;
+  --map-roof2-shade: #45301f;
+  --map-roof3: #3f4a55;
+  --map-roof3-shade: #303942;
+  --map-stone: #6d6b66;
+  --map-stone-shade: #55534f;
+  --map-stone-dark: #3c3a37;
+  --map-spire: #3b5a63;
+  --map-spire-shade: #2c444b;
+  --map-door: #2a1d12;
+  --map-win: #ffcf6e;
+  --map-glow: rgba(255, 190, 80, 0.35);
+  --map-quay: #5f5a50;
+  --map-hull: #4a3420;
+  --map-cloth: #b9b2a2;
+  --map-tree: #1f3f29;
+  --map-tree-hi: #2f5638;
+  --map-hay: #6d5c2f;
+  --map-face: #a88d6e;
+  --map-coin: #e8bf45;
+  --map-flag-mark: #f4ecd8;
+
+  --map-closed-wall: #4d4d4c;
+  --map-closed-roof: #3d3c3c;
+  --map-closed-roof-shade: #313031;
+  --map-closed-stone: #4a4a49;
+
+  --map-ribbon: #2b2418;
+  --map-ribbon-edge: #b08a4e;
+  --map-ribbon-tail: #4a3b24;
+  --map-ribbon-ink: #f6e6c0;
+  --map-ribbon-closed: #2a2a2a;
+  --map-ribbon-closed-ink: #c9c4ba;
+  --map-ribbon-shadow: rgba(0, 0, 0, 0.5);
+
+  --map-stack-face: #2f2719;
+  --map-stack-edge: #c59a55;
+  --map-stack-ink: #f6e6c0;
+  --map-stack-shadow: rgba(0, 0, 0, 0.55);
+  --map-stack-pip-edge: #0a0f14;
+
+  --map-select: #ffc24d;
+  --map-select-glow: rgba(255, 194, 77, 0.2);
+  --map-plague: #c4dc5a;
+  --map-plague-haze: rgba(170, 210, 60, 0.42);
+
+  --map-mule: #8b7158;
+  --map-mule-shade: #6a5440;
+  --map-wake: rgba(150, 200, 215, 0.55);
+  --map-water-shadow: rgba(0, 6, 12, 0.45);
+  --map-unit-shade: rgba(0, 0, 0, 0.3);
+  --map-unit-hi: rgba(255, 238, 205, 0.32);
+  --map-hull-shade: #33231a;
+  --map-plank: #6e5034;
+  --map-castle: #6c5032;
+  --map-castle-shade: #4e3923;
+  --map-wood: #3f2c1b;
+  --map-oar: #6a5034;
+  --map-horse: #a59c8c;
+  --map-horse-shade: #7d7568;
+  --map-mane: #3d342b;
+  --map-cloak: #2f2924;
+  --map-steel: #959ba1;
+  --map-hose: #2c241c;
+  --map-tunic: #6a5539;
+  --map-hat: #3a2a1b;
+  --map-bale: #b9ae96;
+
+  --map-house-player: #6fb0ff;
+  --map-house-stpol: #f07a70;
+  --map-house-doria: #cf94e6;
+  --map-house-vatachino: #79d38c;
+  --map-house-medici: #f2c94c;
+
+  --map-battle-foe: #b8a48a;
+  --map-battle-dust: rgba(120, 96, 64, 0.5);
+  --map-battle-puff: #9a8f7c;
+  --map-battle-puff-edge: #4a4034;
+  --map-battle-blade: #d6dade;
+  --map-battle-hilt: #8a6a44;
+  --map-condotta-flag: #d0574a;
+  --map-condotta-x: #2b2116;
+}
+
+/* The frame: the sea shows behind the terrain while it loads. */
+.hn-map.map-root {
+  background: var(--map-sea);
+}
+.map-root .map-terrain {
+  pointer-events: none;
+}
+
+/* Roads: a dirt track with a darker edge. Sea lanes: a dotted line. */
+.map-road-edge {
+  fill: none;
+  stroke: var(--map-road-edge);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
+}
+.map-road {
+  fill: none;
+  stroke: var(--map-road);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-lane {
+  fill: none;
+  stroke: var(--map-lane);
+  stroke-linecap: round;
+}
+.map-road-edge.is-hot {
+  stroke: var(--map-danger);
+  opacity: 0.9;
+}
+.map-road.is-hot {
+  stroke: var(--map-danger-soft);
+}
+.map-lane.is-hot {
+  stroke: var(--map-danger);
+}
+/* Danger marks: a red seal for brigands or corsairs about now, a brown one for a road that is merely
+   risky; crossed swords on roads, a skull and bones on sea lanes, in the badge's cream. */
+.map-danger-shadow { fill: var(--map-ribbon-shadow); }
+.map-danger-disc { fill: var(--map-danger); stroke: var(--map-ink); stroke-width: 0.8px; }
+.map-danger-disc.is-soft { fill: var(--map-road-edge); }
+.map-danger-ring { fill: none; stroke: var(--map-danger-badge); stroke-width: 0.7px; opacity: 0.6; }
+.map-danger-blade { fill: none; stroke: var(--map-danger-badge); stroke-width: 1.6px; stroke-linecap: round; }
+.map-danger-guard { fill: none; stroke: var(--map-danger-badge); stroke-width: 1.4px; stroke-linecap: round; }
+.map-danger-skull { fill: var(--map-danger-badge); }
+.map-danger-bone { fill: none; stroke: var(--map-danger-badge); stroke-width: 1.3px; stroke-linecap: round; }
+.map-danger-eye { fill: var(--map-danger); }
+.map-danger-eye.is-soft { fill: var(--map-road-edge); }
+
+/* The selected unit's way ahead, and its trade route. */
+.map-path-edge {
+  fill: none;
+  stroke: var(--map-path-edge);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-path-head {
+  fill: var(--map-path);
+  stroke: var(--map-path-edge);
+  stroke-width: 1.4px;
+  stroke-linejoin: round;
+}
+.map-path {
+  fill: none;
+  stroke: var(--map-path);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: map-march 1.2s steps(6) infinite;
+}
+.map-loop {
+  fill: none;
+  stroke: var(--map-house-player);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.95;
+}
+.map-loop-edge {
+  fill: none;
+  stroke: var(--map-ribbon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+
+/* Settlements. */
+.m-shadow { fill: var(--map-shadow); }
+.m-line { stroke: var(--map-ink); stroke-width: 0.55px; stroke-linejoin: round; }
+.m-wall { fill: var(--map-wall); }
+.m-wall-shade { fill: var(--map-wall-shade); }
+.m-roof { fill: var(--map-roof); }
+.m-roof-shade { fill: var(--map-roof-shade); }
+.m-roof2 { fill: var(--map-roof2); }
+.m-roof2-shade { fill: var(--map-roof2-shade); }
+.m-roof3 { fill: var(--map-roof3); }
+.m-roof3-shade { fill: var(--map-roof3-shade); }
+.m-stone { fill: var(--map-stone); }
+.m-stone-shade { fill: var(--map-stone-shade); }
+.m-wallring { fill: none; stroke: var(--map-stone-dark); stroke-width: 3.6px; stroke-linecap: round; }
+.m-wallring-top { fill: none; stroke: var(--map-stone); stroke-width: 2.4px; stroke-linecap: round; }
+.m-crenel { fill: none; stroke: var(--map-stone); stroke-width: 1.3px; stroke-dasharray: 1.1px 1px; }
+.m-spire { fill: var(--map-spire); }
+.m-spire-shade { fill: var(--map-spire-shade); }
+.m-door { fill: var(--map-door); }
+.m-win { fill: var(--map-win); }
+.m-glow { fill: var(--map-glow); }
+.m-quay { fill: var(--map-quay); stroke: var(--map-ink); stroke-width: 0.5px; }
+.m-hull { fill: var(--map-hull); stroke: var(--map-ink); stroke-width: 0.5px; }
+.m-cloth { fill: var(--map-cloth); stroke: var(--map-ink); stroke-width: 0.45px; }
+.m-mast { stroke: var(--map-ink); stroke-width: 0.7px; }
+.m-tree { fill: var(--map-tree); }
+.m-tree-hi { fill: var(--map-tree-hi); }
+.m-hay { fill: var(--map-hay); }
+
+.map-city--closed {
+  --map-wall: var(--map-closed-wall);
+  --map-wall-shade: var(--map-closed-stone);
+  --map-roof: var(--map-closed-roof);
+  --map-roof-shade: var(--map-closed-roof-shade);
+  --map-roof2: var(--map-closed-roof);
+  --map-roof2-shade: var(--map-closed-roof-shade);
+  --map-roof3: var(--map-closed-roof);
+  --map-roof3-shade: var(--map-closed-roof-shade);
+  --map-stone: var(--map-closed-stone);
+  --map-spire: var(--map-closed-roof);
+  --map-spire-shade: var(--map-closed-roof-shade);
+  --map-win: var(--map-closed-roof-shade);
+  --map-glow: transparent;
+  --map-tree: var(--map-closed-roof);
+  --map-tree-hi: var(--map-closed-stone);
+}
+.map-city--closed .map-sprite {
+  opacity: 0.72;
+}
+
+.map-select-ring {
+  fill: var(--map-select-glow);
+  stroke: var(--map-select);
+  stroke-width: 2.2px;
+}
+/* The order preview: the way a right-click would send the selected unit, and the town's tag with
+   the days (or, in red, why it cannot go). */
+.map-preview-edge {
+  fill: none;
+  stroke: var(--map-preview-edge);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-preview {
+  fill: none;
+  stroke: var(--map-preview);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-preview-tag-shadow { fill: var(--map-stack-shadow); }
+.map-preview-tag-face { fill: var(--map-stack-face); stroke: var(--map-stack-edge); stroke-width: 1px; }
+.map-preview-tag.is-no .map-preview-tag-face { stroke: var(--map-preview-no); stroke-width: 2px; }
+.map-preview-tag text {
+  fill: var(--map-stack-ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+/* A unit sent here (a right-click, a long press, a tap or Send to): a ring in the colour of its path
+   that swells and fades. */
+.map-press-cue {
+  fill: none;
+  stroke: var(--map-path);
+  stroke-width: 3.5px;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: map-press 650ms ease-out forwards;
+}
+@keyframes map-press {
+  from { opacity: 1; transform: scale(0.7); }
+  to { opacity: 0; transform: scale(1.5); }
+}
+.map-plague-haze {
+  fill: url(#hnm-plague);
+}
+.map-plague-ring {
+  fill: none;
+  stroke: var(--map-plague);
+  stroke-width: 1.6px;
+  stroke-dasharray: 3px 3px;
+  animation: map-spin 14s steps(70) infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.map-plague-stop-a { stop-color: var(--map-plague-haze); }
+.map-plague-stop-b { stop-color: var(--map-plague-haze); stop-opacity: 0; }
+
+/* The player's banners: agency, bank, workshop, on wooden poles with a gold finial. The flag, its
+   shade and its device wave together. */
+.map-pole-edge { stroke: var(--map-ink); stroke-width: 1.8px; stroke-linecap: round; }
+.map-pole { stroke: var(--map-wood); stroke-width: 0.9px; stroke-linecap: round; }
+.map-finial { fill: var(--map-coin); stroke: var(--map-ink); stroke-width: 0.5px; }
+.map-flag {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: map-wave 2.6s steps(6) infinite;
+}
+.map-flag-cloth {
+  fill: var(--map-house-player);
+  stroke: var(--map-ink);
+  stroke-width: 0.6px;
+  stroke-linejoin: round;
+}
+.map-flag-shade { fill: var(--map-unit-shade); }
+.map-flag-coin { fill: var(--map-coin); stroke: var(--map-ink); stroke-width: 0.5px; }
+.map-flag-mark { fill: none; stroke: var(--map-flag-mark); stroke-width: 1.1px; stroke-linecap: round; }
+
+/* Banners with city names. */
+.map-label { cursor: pointer; }
+.map-ribbon { fill: var(--map-ribbon); stroke: var(--map-ribbon-edge); stroke-width: 1px; }
+.map-ribbon-tail { fill: var(--map-ribbon-tail); stroke: var(--map-ribbon-edge); stroke-width: 1px; stroke-linejoin: round; }
+.map-ribbon-shadow { fill: var(--map-ribbon-shadow); }
+.map-label text {
+  fill: var(--map-ribbon-ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+.map-label.is-closed .map-ribbon { fill: var(--map-ribbon-closed); }
+.map-label.is-closed .map-ribbon-tail { fill: var(--map-ribbon-closed); }
+.map-label.is-closed text { fill: var(--map-ribbon-closed-ink); font-style: italic; font-weight: 500; }
+.map-label.is-selected .map-ribbon { stroke: var(--map-select); stroke-width: 2px; }
+
+/* Units (MapView.tsx, UnitArt): the towns' thin warm ink line, flat shade and highlight. */
+.u-line { stroke: var(--map-ink); stroke-width: 0.6px; stroke-linejoin: round; stroke-linecap: round; }
+.u-shade { fill: var(--map-unit-shade); }
+.u-hi-line { fill: none; stroke: var(--map-unit-hi); stroke-width: 0.8px; stroke-linecap: round; }
+.u-water-shadow { fill: var(--map-water-shadow); }
+/* Zoomed out: the house's colour as a plain disc under the unit (no stroke: ninety of them at once). */
+.u-tag { stroke: none; }
+.u-wake { fill: none; stroke: var(--map-wake); stroke-width: 0.9px; stroke-linecap: round; stroke-dasharray: 3.5px 1.6px; }
+.u-hull { fill: var(--map-hull); }
+.u-hull-shade { fill: var(--map-hull-shade); }
+.u-plank { fill: none; stroke: var(--map-plank); stroke-width: 0.5px; stroke-linecap: round; }
+.u-castle { fill: var(--map-castle); }
+.u-castle-shade { fill: var(--map-castle-shade); }
+.u-rail { fill: none; stroke: var(--map-ink); stroke-width: 0.7px; stroke-linecap: round; }
+.u-wood { fill: var(--map-wood); }
+.u-yard { fill: none; stroke: var(--map-wood); stroke-width: 1px; stroke-linecap: round; }
+.u-mast-line { fill: none; stroke: var(--map-wood); stroke-width: 1.1px; stroke-linecap: round; }
+.u-rig { fill: none; stroke: var(--map-ink); stroke-width: 0.3px; opacity: 0.55; }
+.u-seam { fill: none; stroke: var(--map-unit-shade); stroke-width: 0.5px; }
+.u-stripe { fill: none; stroke-width: 1.2px; stroke-linecap: round; }
+.u-stern { fill: none; stroke: var(--map-hull); stroke-width: 1.3px; stroke-linecap: round; }
+.u-awning { fill: var(--map-cloth); }
+.u-oar { fill: none; stroke: var(--map-oar); stroke-width: 0.7px; stroke-linecap: round; }
+.u-blade { fill: none; stroke: var(--map-oar); stroke-width: 1.3px; stroke-linecap: round; }
+.u-mule { fill: var(--map-mule); }
+.u-mule-shade { fill: var(--map-mule-shade); }
+.u-leg { fill: none; stroke: var(--map-hose); stroke-width: 0.95px; stroke-linecap: round; }
+.u-tail { fill: none; stroke: var(--map-mane); stroke-width: 0.9px; stroke-linecap: round; }
+.u-mane { fill: none; stroke: var(--map-mane); stroke-width: 1.1px; stroke-linecap: round; }
+.u-rope { fill: none; stroke: var(--map-bale); stroke-width: 0.6px; }
+.u-bale { fill: var(--map-bale); }
+.u-tunic { fill: var(--map-tunic); }
+.u-skin { fill: var(--map-face); }
+.u-hat { fill: var(--map-hat); }
+.u-staff { fill: none; stroke: var(--map-wood); stroke-width: 0.7px; stroke-linecap: round; }
+.u-pike { fill: none; stroke: var(--map-wood); stroke-width: 0.6px; stroke-linecap: round; }
+.u-steel { fill: var(--map-steel); }
+.u-belt { fill: none; stroke: var(--map-hose); stroke-width: 0.6px; }
+.u-pole { fill: none; stroke: var(--map-wood); stroke-width: 0.9px; stroke-linecap: round; }
+.u-finial { fill: var(--map-coin); }
+.u-flag-shade { fill: none; stroke: var(--map-unit-shade); stroke-width: 1.6px; }
+.u-mark { fill: none; stroke: var(--map-flag-mark); stroke-width: 0.8px; stroke-linecap: round; }
+.u-horse { fill: var(--map-horse); }
+.u-horse-shade { fill: var(--map-horse-shade); }
+.u-cloak { fill: var(--map-cloak); }
+.u-badge { fill: var(--map-coin); }
+
+/* A city's stack (MapView.tsx, layoutCrowds): the units folded away there, as one badge that opens
+   their list. Its gold ring shows for keyboard focus and while the list is open; nothing on it moves. */
+.map-stack { outline: none; }
+.map-stack-face { fill: var(--map-stack-face); stroke: var(--map-stack-edge); stroke-width: 1.2px; }
+.map-stack-shadow { fill: var(--map-stack-shadow); }
+.map-stack-pip { stroke: var(--map-stack-pip-edge); stroke-width: 0.9px; }
+.map-stack-count {
+  fill: var(--map-stack-ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+.map-stack-focus { fill: none; stroke: var(--map-select); stroke-width: 2.4px; visibility: hidden; }
+.map-stack:focus-visible .map-stack-focus,
+.map-stack[aria-expanded="true"] .map-stack-focus { visibility: visible; }
+.map-stack:hover .map-stack-face { stroke: var(--map-select); }
+
+/* The selected unit stands in a gold ring with a dark edge, like a city's. */
+.u-sel-edge { fill: none; stroke: var(--map-path-edge); stroke-width: 3.6px; }
+.u-sel {
+  fill: var(--map-select-glow);
+  stroke: var(--map-select);
+  stroke-width: 1.8px;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: map-pulse 1.6s steps(4) infinite;
+}
+
+/* Life on the road: ships bob and their wakes run, legs step, oars sweep, banners and pennants fly;
+   flags fly in port too, the rest only on a unit on the move (`is-moving`). Posed from the live map's
+   beat (`data-b2`, `data-b4`, `data-b16` on its group, set every 0.2s by useUnitBeat in MapView.tsx),
+   not by CSS animations: three hundred of those cost a slow machine three quarters of its frames even
+   in steps. With motion off or reduced the beat stops and the attributes go, so every part is still. */
+.map-unit:not(.is-moving) .u-wake { display: none; }
+.u-legs-a, .u-legs-b, .u-oars {
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+.u-flag {
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+[data-b16="1"] .u-bob, [data-b16="3"] .u-bob { transform: translateY(0.35px); }
+[data-b16="2"] .u-bob { transform: translateY(0.7px); }
+[data-b4="1"] .is-moving .u-wake { stroke-dashoffset: 1.3px; }
+[data-b4="2"] .is-moving .u-wake { stroke-dashoffset: 2.6px; }
+[data-b4="3"] .is-moving .u-wake { stroke-dashoffset: 3.8px; }
+[data-b2="0"] .is-moving .u-legs-a, [data-b2="1"] .is-moving .u-legs-b { transform: skewX(16deg); }
+[data-b2="1"] .is-moving .u-legs-a, [data-b2="0"] .is-moving .u-legs-b { transform: skewX(-16deg); }
+[data-b4="0"] .is-moving .u-oars { transform: skewX(-18deg); }
+[data-b4="1"] .is-moving .u-oars, [data-b4="3"] .is-moving .u-oars { transform: skewX(-2deg); }
+[data-b4="2"] .is-moving .u-oars { transform: skewX(14deg); }
+[data-b4="1"] .u-flag, [data-b4="3"] .u-flag { transform: skewY(3.5deg) scaleX(0.96); }
+[data-b4="2"] .u-flag { transform: skewY(7deg) scaleX(0.92); }
+
+/* Zoom buttons. */
+.map-zoom {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  z-index: 2;
+}
+.map-zoom .kit-btn {
+  min-width: 2.2rem;
+  justify-content: center;
+}
+@media (max-width: 1100px), (pointer: coarse) {
+  .map-zoom .kit-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+/* A little life, which stops for anyone who asked for stillness. The endless ones move in steps of
+   about a fifth of a second (steps() applies between each pair of keyframes), not every frame: each
+   step repaints the whole live map layer, and with a late game's ships and banners smooth motion
+   cost a slow phone most of its frames (MapView.tsx; measured with the clock at Very fast). */
+@keyframes map-march { to { stroke-dashoffset: -32; } }
+@keyframes map-wave {
+  0%, 100% { transform: skewY(0deg) scaleX(1); }
+  50% { transform: skewY(7deg) scaleX(0.92); }
+}
+@keyframes map-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(1.12); }
+}
+@keyframes map-spin { to { transform: rotate(360deg); } }
+
+
+/* Without motion the long press's ring simply shows for its moment, unmoving. (Units are stilled by
+   their beat stopping: see above.) */
+@media (prefers-reduced-motion: reduce) {
+  .map-path, .map-flag, .u-sel, .map-plague-ring, .map-press-cue { animation: none; }
+}
+:root[data-motion="off"] .map-press-cue,
+:root[data-motion="off"] .map-path,
+:root[data-motion="off"] .map-flag,
+:root[data-motion="off"] .u-sel,
+:root[data-motion="off"] .map-plague-ring {
+  animation: none;
+}
+
+/* Armies: a recent battle and the house's condotte (components/ArmyMapLayer.tsx). The skirmish moves
+   on the units' beat: two poses of smoke and of the swords. With no beat (motion off or reduced) the
+   first pose stands still. */
+.map-battle-dust { fill: var(--map-battle-dust); }
+.map-battle-puff { fill: var(--map-battle-puff); stroke: var(--map-battle-puff-edge); stroke-width: 0.8px; }
+.map-battle-puff.p-b { opacity: 0; }
+[data-b2="1"] .map-battle-puff.p-a { opacity: 0.25; }
+[data-b2="1"] .map-battle-puff.p-b { opacity: 1; }
+.map-battle-pole { stroke: var(--map-wood); stroke-width: 1.6px; fill: none; stroke-linecap: round; }
+.map-battle-flag { stroke: var(--map-ink); stroke-width: 0.9px; }
+.map-battle-blade { stroke: var(--map-battle-blade); stroke-width: 2px; stroke-linecap: round; fill: none; }
+.map-battle-hilt { stroke: var(--map-battle-hilt); stroke-width: 2.4px; stroke-linecap: round; fill: none; }
+.map-battle-sword { transform-box: fill-box; transform-origin: 50% 100%; }
+[data-b2="1"] .map-battle-sword.s-a { transform: rotate(-14deg); }
+[data-b2="0"] .map-battle-sword.s-b { transform: rotate(14deg); }
+.map-battle.is-withdrew .map-battle-swords { opacity: 0.55; }
+.map-condotta-flag { fill: var(--map-condotta-flag); stroke: var(--map-ink); stroke-width: 0.8px; }
+.map-condotta-x { stroke: var(--map-condotta-x); stroke-width: 1.3px; stroke-linecap: round; fill: none; }

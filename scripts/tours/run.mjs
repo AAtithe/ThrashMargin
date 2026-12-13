@@ -6,6 +6,7 @@
  *   npm run tours -- --quick           # a reduced matrix per game (what CI runs)
  *   npm run tours -- tea-race niccolo  # just those games
  *   npm run tours -- fireline-grand    # Grand War's guided first battle (Frontier)
+ *   npm run tours -- house-of-niccolo  # The House of Niccolò's guided first session
  *
  * War for the Planet's guided first turn (fireline-planet.cjs) was retired with new wars on
  * 2026-11-28: Grand War replaced the mode, so no war can be begun to play it (fireline-grand-war-design.md).
@@ -41,6 +42,7 @@ const GAMES = {
   'fireline':       { dir: 'packages/fireline',             port: 5306 },
   'fireline-touch': { dir: 'packages/fireline',             port: 5307 },
   'fireline-grand': { dir: 'packages/fireline',             port: 5308 },
+  'house-of-niccolo': { dir: 'packages/house-of-niccolo',   port: 5309 },
 };
 
 const args = process.argv.slice(2);

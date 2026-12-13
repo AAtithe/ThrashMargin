@@ -36,7 +36,7 @@ import type { AiMemory, AiMode, Building, GameState, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionOf, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { sitesPlan } from './aiSites';
-import { LATE_HEAVY, LATE_TECH, lateGame, lateTechWaiting, tiersPlan } from './aiTiers';
+import { LATE_HEAVY, LATE_TECH, lateWant, lateGame, lateTechWaiting, tiersPlan } from './aiTiers';
 import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, fuelHunting, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
 import { hasGoods, industryOn } from './industry';
 import { crewNeed, crewWanted, housed, territoryOn } from './territory';
@@ -65,7 +65,7 @@ import { mapScale } from './aiScale';
 import { hitsAir, hitsGround } from './rules';
 import { upkeepAllows } from './upkeep';
 import { holdOn } from './victory';
-import { siteCentre } from './sites';
+import { arsenalOf, siteCentre } from './sites';
 // Commander characters (2026-11-28; characters.ts): every hook returns its input unchanged when off.
 import { characterMix, characterNews, characterSpec, characterTactics } from './characters';
 import { planMix, planSpec, planStep, planTactics, planTarget } from './aiPlans';
@@ -607,6 +607,20 @@ function commander(s: GameState, owner: Owner): void {
     const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
     if (!threat) saving = true;
   }
+  // Round 10 and 11 follow-up (aiTiers.ts lateWant): with Infantry or Armour Command, the next tier
+  // structure is saved for before it can be queued, unless the enemy is at the gates.
+  if (adv && !saving && (infantryAiOn(s) || armourAiOn(s)) && p.queues.building.length === 0 && lateWant(s, owner)) {
+    const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
+    if (!threat) saving = true;
+  }
+  // The Island map (fireline-maps-island-expanse.md): its Arsenal is taken only from the sea, so with a
+  // factory and a refinery up, no Naval Yard yet and an army at home, the commander banks for the yard
+  // (aiNaval.ts) before more troops, unless the enemy is at the gates. No other map has an Arsenal.
+  if (adv && !saving && arsenalOf(s) && techAllowed(s, owner, 'shipyard') && s.ai[owner].navalShore && countBuildings(s, owner, 'factory') > 0 && countBuildings(s, owner, 'refinery') > 0 && countBuildings(s, owner, 'shipyard') === 0) {
+    const armedHome = units.filter(u => unitSpecOf(s, u).weapon && u.kind !== 'hauler' && !isShip(u)).length;
+    const threat = foes.some(u => unitSpecOf(s, u).weapon && dist(u.x, u.y, home.x, home.y) < PACED_HOLD_RADIUS);
+    if (armedHome >= 4 && !threat) saving = true;
+  }
   // round6:A begin. Two armies (fireline-round6-design.md): A may change the unit choices from here
   // to "round6:A end" (and the lists in advancedUnits and nextStructure) by the side's army;
   // Meridian's choices stay exactly as they are.
@@ -797,6 +811,12 @@ function commander(s: GameState, owner: Owner): void {
     for (const f of foeArmed) if (!isAir(f) && dist(f.x, f.y, home.x, home.y) < THREAT_REACH) worth += UNITS[f.kind].cost;
     held = worth >= t.threatWorth;
   }
+  // Round 10 and 11 follow-up (2026-12-06): with Infantry or Armour Command, a structure hit in the
+  // enemy's half of the map (nearer its yard than ours) draws no defenders from home. A forward refinery
+  // beside the enemy's assembly area came under fire, the whole home reserve marched to it, into the
+  // massed enemy, and was lost before any wave was due (drive-hightiers, the held battle). Defenders
+  // still answer anything in our own half, and every threat as before without the toggles.
+  if (threat && (infantryAiOn(s) || armourAiOn(s)) && dist(threat.x, threat.y, enemyHome.x, enemyHome.y) < dist(threat.x, threat.y, home.x, home.y)) threat = null;
   if (threat) {
     const defenders = reserve.filter(u => free(u) && dist(u.x, u.y, home.x, home.y) < 22).map(u => u.id);
     // A wave still gathering at home turns round to help.
@@ -1612,6 +1632,8 @@ function nextStructure(
 function findSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, enemyHome: Pt): Pt | null {
   // The naval war: a Naval Yard on the shore, and Generators toward it while it is out of reach.
   if (kind === 'shipyard') return navalSpot(s, owner, home);
+  // Naval Command (round 12): the Dry Dock and the Coastal Gun on the same shore.
+  if (kind === 'drydock' || kind === 'coastalgun') return navalSpot(s, owner, home, kind);
   if (kind === 'depot') {
     const fix = depotSpot(s, owner);
     if (fix) return fix;

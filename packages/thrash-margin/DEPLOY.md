@@ -50,6 +50,18 @@
    | `JWT_SECRET`     | Run `openssl rand -base64 32` to generate  |
    | `CORS_ORIGIN`    | Leave unset. The pages and API share one origin, so no other site is allowed to call the API. Set it only to let a local dev server on another port call a deployed API. |
 
+   Optional, for the Admin page's **Email friends** tab (`api/_lib/outreach.ts`). Without them the tab still keeps the friends list and drafts emails, and says sending is not set up:
+
+   | Key                 | Value |
+   |---------------------|-------|
+   | `RESEND_API_KEY`    | From [resend.com](https://resend.com), after verifying the sending domain there (Domains → Add, then the DNS records it gives you). |
+   | `OUTREACH_FROM`     | The sender, on that verified domain: `Tom Stanley <tom@yourdomain.co.uk>`. |
+   | `OUTREACH_REPLY_TO` | Optional: where replies go, if not the sender address. |
+   | `PORTAL_URL`        | The public address links and pictures in emails point at, e.g. `https://games.yourdomain.co.uk`. Set it if you use the monthly letter: the daily run has no Admin page to take the address from, and the game pictures (`landing/img/email/*.jpg`) only load from a public address. |
+   | `CRON_SECRET`       | Turns on the monthly letter's daily run (`api/outreach-monthly.ts`, scheduled in `vercel.json` at 09:00 UTC). Any long random string: `openssl rand -base64 32`. Vercel sends it with each scheduled call; without it the endpoint refuses every call and the letter goes only when an admin presses Send this month's now. |
+   | `OUTREACH_MASTHEAD` | Optional: the name across the top of every email. Defaults to `Tom's Games`. |
+   | `ANTHROPIC_API_KEY` | Already set if the Founder's Ledger coach is on; also turns on "Write with Claude" for these emails and the monthly letter's opening note. |
+
 5. Deploy — Vercel runs `scripts/build-portal.sh` (builds Niccolo and this client under their own subpaths, assembles the landing page) and deploys the root-level `api/` functions automatically.
 
 ---
@@ -87,4 +99,11 @@ On first run, `vercel dev` will ask you to link to your Vercel project.
 DATABASE_URL=postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:6543/postgres
 JWT_SECRET=<32+ char random string>
 CORS_ORIGIN=https://your-domain.vercel.app
+# Optional: Admin page, Email friends
+RESEND_API_KEY=re_...
+OUTREACH_FROM=Tom Stanley <tom@yourdomain.co.uk>
+OUTREACH_REPLY_TO=
+PORTAL_URL=https://games.yourdomain.co.uk
+CRON_SECRET=<32+ char random string>
+OUTREACH_MASTHEAD=
 ```
