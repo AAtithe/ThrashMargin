@@ -47,8 +47,8 @@ on the other maps plays exactly as before.
 
 | Kind | Id | Role | Cost | HP | Speed | Carries | Needs | Notes |
 |---|---|---|---|---|---|---|---|---|
-| Heavy Lifter | `lifter` | transport plane | 2400 | 760 | 0.14 | 8 places: a vehicle or tank takes 2, an infantryman 1 | Helipad, War Factory, Research Lab | Unarmed. Takes a whole Helipad. Board it from the ground; Unload sets them down wherever it lands. |
-| Black Hawk | `blackhawk` | assault helicopter | 1500 | 480 | 0.21 | 8 infantry | Helipad, Barracks, Research Lab | Door guns (bullet, ground and air) that fire at whatever is in reach while it flies or hovers; never chases. |
+| Heavy Lifter | `lifter` | transport plane | 2400 | 760 | 0.14 | 8 places: a vehicle or tank takes 2, an infantryman 1 | Helipad, War Factory | Unarmed. Takes a whole Helipad. Board it from the ground; Unload sets them down wherever it lands. |
+| Black Hawk | `blackhawk` | assault helicopter | 1500 | 480 | 0.21 | 8 infantry | Helipad, Barracks | Door guns (bullet, ground and air) that fire at whatever is in reach while it flies or hovers; never chases. |
 | Aircraft Carrier | `aircraftcarrier` | ship | 3600 | 1900 | 0.07 | 4 aircraft on deck | Naval Yard, Tech Centre | Close-in flak. Aircraft based on it refuel, rearm and are mended as on a Helipad. Not the Heavy Bomber, Heavy Lifter or Stratos. |
 
 Aircraft are sent to a carrier by right-clicking it (the order `rebase`): they fly to it, land and belong
@@ -73,18 +73,52 @@ unchanged.
 
 ## 6. The commander
 
-- **Expanse:** with no ground route, the commander airlifts. It builds Heavy Lifters and Black Hawks,
-  gathers a wave at home, loads it, flies it to a landing ground on the enemy plateau outside the
-  defences' reach, sets it down and attacks; Black Hawks also take the neutral sites in the middle.
-- **Island:** its Landing Craft land waves on the enemy coast, not only on the Arsenal. On Normal and
-  above it builds a carrier, bases aircraft on it and sails it with the fleet, and sends strikes only at
-  targets inside fuel reach of a place to refuel.
+All of it in `src/sim/aiFerry.ts`, which returns at once off the Island and the Expanse.
+
+- **The ferry, both maps:** every transport the commander has (Heavy Lifters, Black Hawks, Troop Carriers,
+  Landing Craft) is a ferry. Troops idle at home, or standing at their own shore or wall under an order
+  they cannot walk to (a wave sent at the enemy), are loaded where they stand; the whole lift sets out
+  together once most transports are home and the troops fill most of them (or after three minutes with a
+  load for one); each sets its load down on the far ground near the structure the fewest guns cover,
+  out of reach of its defences, and comes home. Troops set down fight on there, sent at the nearest enemy
+  structure on their ground whenever idle. It buys Heavy Lifters and Black Hawks by difficulty (Expanse:
+  Easy one Lifter, Hard three Lifters and two Black Hawks; Island: Black Hawks from Normal, its Landing
+  Craft from the naval plan) and a Helipad when one lacks room.
+- **Island, carriers:** on Normal and harder, one Aircraft Carrier once a Naval Yard and a Tech Centre
+  stand; Gunships and Bombers parked full at home are based on it, and it keeps station in open sea 55%
+  of the way to the enemy. Strikes, support sorties and bomb runs go only where a place to land lies
+  within 42% of a full tank (`inFuelReach`): never a flight that turns back half way.
 
 ## 7. Checks
 
-- `scripts/drive-islandmaps.ts`: every Island and Expanse map at every size and side count is split (no
+- `scripts/drive-islandmaps2.ts` (inside `npm run drive`): every Island and Expanse map at every size and side count is split (no
   base reaches another on foot), legal, and has each base's fields; Expanse sizes; boarding vehicles into a
   Heavy Lifter, flying and unloading; the Black Hawk's guns; rebasing to a carrier, refuelling, rearming,
   and losing the deck with the ship; fuel burnt, the turn for home, a fall when dry, no fuel off the
   Island and none for the Stratos; the sonic jets' pass; whole computer battles on both maps that finish.
 - The off-hash battles of round 12 replay unchanged (every other map).
+
+## Build log
+
+### 2026-12-13: rules, units, fuel, Sonic Jets, the stronger Warhawk, and the ferrying commander
+
+- Maps: every Island and Expanse draft at standard to continental, two to four sides, passes the split
+  rules; the Expanse needed its wall's wobble read inside its table (it read past the end, giving NaN and
+  gaps exactly where the diagonal is longest). Neutral sites and the Arsenal flood from every base on a
+  split map (`splitMap`, `sites.ts`), so they place as before; ground no base reaches keeps no ore.
+- Every other map plays exactly as before: the round 12 off-hash battles give the same five hashes on
+  main and on this branch (7e0e8fdcaecafa81, d2c1818f35654241, 23bc78fd9b7bcfae, 4043fd711b6e1802,
+  a4399a66000cf71b).
+- The Warhawk: 680 hp, speed 0.115, 100 damage every 20 ticks at 5.5, ten loads at 14 ticks: about 1000 a
+  sortie against 450 before (the owner: not strong enough).
+- The Heavy Lifter and Black Hawk need only a Helipad and a War Factory or Barracks: on the Expanse they are
+  the army's only way across, and behind a Research Lab the first attack came twelve minutes late (the
+  commander had sold its Lab by then in one probe and never bought a Lifter).
+- The commander, Hard against Hard at the standard pace, 4 seeds each (`scripts/map-probe.ts`, which now
+  reports troops ferried, trips and losses): on the Island every battle is decided in 16 to 21 minutes
+  (Arsenal or conquest), the side that wins ferrying 10 to 32 troops in 3 to 10 trips. On the Expanse
+  both sides ferry (7 to 14 trips, 20 to 64 troops an hour) and fight on each other's plateau, but no battle
+  ended inside an hour: twice as wide and every attack landed by air into a defended base. That is the
+  map's character now, and the harness asks for ferrying, not a result, on it.
+- Seat 0 (the harness's autopilot) loses the Island far more often than seat 1, as it did on every map
+  before this round (round one's log); not investigated here.

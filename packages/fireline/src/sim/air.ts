@@ -1015,6 +1015,32 @@ export function migrateAir(s: GameState): void {
       Number.isFinite(a.since);
     return ok ? m : { ...m, airlift: null };
   });
+  // Round two: a commander's ferries and the troops it set down, kept only when well formed.
+  s.ai = s.ai.map(m => {
+    if (m.ferries === undefined && m.landed === undefined && m.ferryAt === undefined) return m;
+    const out = { ...m };
+    if (m.ferries !== undefined) {
+      const ok = Array.isArray(m.ferries)
+        ? m.ferries.filter(
+            t =>
+              !!t &&
+              typeof t === 'object' &&
+              Number.isInteger(t.craft) &&
+              Array.isArray(t.ids) &&
+              t.ids.every(Number.isInteger) &&
+              Number.isFinite(t.x) &&
+              Number.isFinite(t.y) &&
+              Number.isInteger(t.target) &&
+              (t.phase === 'meet' || t.phase === 'board' || t.phase === 'go') &&
+              Number.isFinite(t.since),
+          )
+        : [];
+      out.ferries = ok;
+    }
+    if (m.landed !== undefined) out.landed = Array.isArray(m.landed) ? m.landed.filter(Number.isInteger) : [];
+    if (out.ferryAt !== undefined && !Number.isFinite(out.ferryAt)) delete out.ferryAt;
+    return out;
+  });
   for (const u of s.units) {
     if (!UNITS[u.kind]) continue;
     if (isAir(u)) {

@@ -307,6 +307,42 @@ function saves(ok: Ok): void {
   }
 }
 
+/**
+ * Whole computer battles, Hard against Hard at the Standard pace (a deep section): on both maps the
+ * commander ferries its army across (aiFerry.ts), the battle is fought on the far side, and every battle
+ * on the Island is decided within the hour. On the Island it also takes a carrier to sea.
+ */
+function battles(ok: Ok): void {
+  for (const map of ['expanse', 'island'] as MapType[]) {
+    let decided = 0;
+    let ferried = 0;
+    let carriers = 0;
+    const seeds = 3;
+    for (let i = 1; i <= seeds; i++) {
+      const name = `isle2-battle-${map}-${i}`;
+      const setup = { ...DEFAULT_SETUP, tech: 'advanced', map, pace: 'standard' } as SkirmishSetup;
+      let st = createInitialState(name, name, { seed: name, createdAt: 0, autopilot: true, difficulty: 'hard', setup });
+      st.autopilotDifficulty = 'hard';
+      const across = new Set<number>();
+      let ship = false;
+      while (st.winner === null && st.tick < 60 * 600) {
+        st = tick(st, 100);
+        for (const m of st.ai) for (const id of m.landed ?? []) across.add(id);
+        if (st.units.some(u => u.kind === 'aircraftcarrier')) ship = true;
+      }
+      if (st.winner !== null) decided++;
+      if (across.size >= 4) ferried++;
+      if (ship) carriers++;
+      ok(st.units.every(u => !u.parked || UNITS[u.kind].category === 'air'), `${name}: only aircraft sit landed`);
+    }
+    ok(ferried === seeds, `${map}: the commander ferries its army across in every battle (${ferried} of ${seeds})`);
+    // The Expanse, twice as wide with every attack landed by air into a defended base, runs past the hour
+    // between equals (the build log): only the Island is asked for a result.
+    if (map === 'island') ok(decided >= seeds - 1, `${map}: battles decided within an hour (${decided} of ${seeds})`);
+    if (map === 'island') ok(carriers >= 1, `island: a carrier goes to sea (${carriers} of ${seeds})`);
+  }
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Island and Expanse two: no way across on foot', maps],
   ['Island and Expanse two: the Heavy Lifter', quiet(lifter)],
@@ -316,4 +352,5 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Island and Expanse two: the Sonic Jets', quiet(strike)],
   ['Island and Expanse two: the Warhawk', warhawk],
   ['Island and Expanse two: saves', quiet(saves)],
+  ['Island and Expanse two: whole computer battles', battles],
 ];

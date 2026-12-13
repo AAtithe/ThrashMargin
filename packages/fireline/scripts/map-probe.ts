@@ -26,7 +26,7 @@ const MAP = arg('--map', 'island');
 const MINUTES = Number(arg('--minutes', '45'));
 const JOBS = Math.max(1, Number(arg('--jobs', String(Math.min(4, cpus().length)))));
 
-type Out = { seed: number; winner: number | null; holder: number | null; landings: number[]; yards: (number | null)[]; how: string; minutes: number; firstTaken: number | null; changes: number; ships: number; air: number[]; airKills: number[] };
+type Out = { seed: number; winner: number | null; holder: number | null; landings: number[]; ferried: number[]; trips: number[]; lost: number[]; yards: (number | null)[]; how: string; minutes: number; firstTaken: number | null; changes: number; ships: number; air: number[]; airKills: number[] };
 
 function battle(seed: number): Out {
   const name = `mprobe-${seed}`;
@@ -45,6 +45,11 @@ function battle(seed: number): Out {
   const landings = [0, 0];
   const yards: (number | null)[] = [null, null];
   const lastLift: (number | null)[] = [null, null];
+  // Round two (aiFerry.ts): troops set down across, trips flown, and units lost, per side.
+  const ferried = [0, 0];
+  const trips = [0, 0];
+  const across = [new Set<number>(), new Set<number>()];
+  const tripSeen = [new Set<string>(), new Set<string>()];
   const end = MINUTES * 600;
   while (s.winner === null && s.tick < end) {
     step(s);
@@ -58,6 +63,11 @@ function battle(seed: number): Out {
       const l = s.ai[o].landing;
       if (l && l.craft !== lastLift[o]) landings[o]++;
       lastLift[o] = l ? l.craft : null;
+      for (const id of s.ai[o].landed ?? []) if (!across[o].has(id)) (across[o].add(id), ferried[o]++);
+      for (const t of s.ai[o].ferries ?? []) {
+        const key = `${t.craft}/${t.since}`;
+        if (t.phase === 'go' && !tripSeen[o].has(key)) (tripSeen[o].add(key), trips[o]++);
+      }
       if (yards[o] === null && s.buildings.some(b => b.owner === o && b.kind === 'shipyard' && b.hp > 0)) yards[o] = Math.round(s.tick / 60) / 10;
     }
     if (s.tick % 10 === 0)
@@ -72,7 +82,8 @@ function battle(seed: number): Out {
   for (const v of airIds.values()) if (v.o <= 1) airKills[v.o] += v.kills;
   const log = s.log.map(l => l.text).join(' ');
   const how = s.winner === null ? 'unfinished' : /Arsenal/.test(log) && /(Victory|Defeat)\. (The Arsenal|The enemy has held)/.test(log) ? 'arsenal' : 'conquest';
-  return { seed, winner: s.winner, holder, landings, yards, how, minutes: Math.round(s.tick / 60) / 10, firstTaken: firstTaken === null ? null : Math.round(firstTaken / 60) / 10, changes, ships, air, airKills };
+  const lost = [0, 1].map(o => s.players[o].stats.lost ?? 0);
+  return { seed, winner: s.winner, holder, landings, ferried, trips, lost, yards, how, minutes: Math.round(s.tick / 60) / 10, firstTaken: firstTaken === null ? null : Math.round(firstTaken / 60) / 10, changes, ships, air, airKills };
 }
 
 if (process.argv.includes('--child')) {

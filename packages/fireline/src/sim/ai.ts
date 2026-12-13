@@ -1,6 +1,7 @@
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
 import { cityWithRoom, grandOn, isDistrict } from './cities';
 import { creepFocus, navalPlan, navalSpot } from './aiNaval';
+import { carrierPlan, ferryPlan } from './aiFerry';
 import { isShip } from './naval';
 import { isAir } from './air';
 import { canQueue, doAttack, doCancel, doHarvest, doMove, doPlace, doQueue, doRally, doRepair, doSell, goodsFor, placementProblem } from './commands';
@@ -687,6 +688,10 @@ function commander(s: GameState, owner: Owner): void {
   airPlan(s, owner, home, enemy, foes);
   // The naval war: the navy, on a map with a sea both bases border (aiNaval.ts).
   navalPlan(s, owner, home, enemy, foes, pacedHold);
+  // Island and Expanse, round two: with no way across on foot, the army is ferried (aiFerry.ts). A no-op on every other map.
+  ferryPlan(s, owner, home, enemy, foes, aiDifficulty(s, owner), new Set([...mem.raidIds, ...(mem.siteParties ?? []).flatMap(q => q.ids)]));
+  // Round two, the Island: an Aircraft Carrier that takes the strike aircraft within fuel reach of the far shore (aiFerry.ts).
+  carrierPlan(s, owner, home, enemyHome, aiDifficulty(s, owner));
 
   // round5:C begin. Engineering vehicles (fireline-round5-design.md): one call into aiEngineering.ts
   // goes on the line below this comment, and nothing else in this function changes.
@@ -1176,6 +1181,8 @@ function keptBack(s: GameState, u: Unit): boolean {
   // round6:C begin. Generals: true for the field General, which its own plan keeps behind the wave.
   if (u.kind === 'general') return true;
   // round6:C end.
+  // Round two: an armed transport (the Black Hawk) is the ferry's (aiFerry.ts), never a wave's.
+  if (UNITS[u.kind].category === 'air' && UNITS[u.kind].carries) return true;
   return false;
 }
 

@@ -182,7 +182,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `mapProblem`, `sidesProblem` and the sites' connection check); its Arsenal is a 4 by 4 site placed by its
   own rule (`placeArsenal`, `sites.ts`), never in `SITE_KINDS`. The Expanse's faster aircraft live in
   `airSpeedOf` only and are exactly 1 on every other map. Tested in `scripts/drive-islandmaps.ts` (inside
-  `npm run drive`); `scripts/map-probe.ts` shows what the commanders do on either map.
+  `npm run drive`); `scripts/map-probe.ts` shows what the commanders do on either map. Round two
+  (`fireline-maps-island-expanse-2.md`) makes both split maps (`GeneratedMap.split`: no base walks to
+  another, which `mapProblem`/`sidesProblem` then require) and the Expanse twice as wide below vast
+  (`mapTilesOf`); adds the Heavy Lifter, Black Hawk and Aircraft Carrier (`u.deck`, the `rebase` order),
+  fuel on the Island only (`fuelOn`, `fuelMaxOf` in `air.ts`; never set elsewhere, so other saves and
+  replays are unchanged), and Sonic Jets for the Air strike. The commander ferries its army on those two
+  maps only (`aiFerry.ts`). Tested in `scripts/drive-islandmaps2.ts`.
 - **Fireline's vast maps** (256 to 320 tiles, `'vast'` in `MAP_SIZES`) are the only size with ravines
   (`'v'`, bridged by `'b'`) and ruined cities (`'x'` ruins, `'p'` streets), laid by `src/sim/hazards.ts`
   through each generator's symmetric brush; standard, large and huge stay exactly as balanced. A new

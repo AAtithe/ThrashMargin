@@ -1361,7 +1361,8 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     armor: 'aircraft',
     speed: 0.14,
     sight: 7,
-    requires: ['helipad', 'factory', 'researchlab'],
+    // Only a Helipad and a War Factory: on the Expanse it is the army's only way across, so it comes early.
+    requires: ['helipad', 'factory'],
     airRole: 'transport',
     blurb: 'Transport plane for four vehicles or tanks, or eight infantry (a vehicle takes two places). Right-click it with units to board; Unload sets them down wherever it lands. Unarmed; takes a whole Helipad.',
     carries: 8,
@@ -1377,7 +1378,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     speed: 0.21,
     sight: 8,
     weapon: { kind: 'bullet', damage: 14, range: 4.5, cooldown: 6, canHitAir: true },
-    requires: ['helipad', 'barracks', 'researchlab'],
+    requires: ['helipad', 'barracks'],
     airRole: 'transport',
     blurb: 'Assault helicopter for eight infantry, with door guns that fire at anything in reach as it flies, ground or air. Right-click it with infantry to board; Unload sets them down where it hovers.',
     carries: 8,
@@ -2661,8 +2662,8 @@ export const MAP_TYPE_BLURBS: Record<MapType, string> = {
   plains: 'Open country and plenty of ore. Few places to hide.',
   canyon: 'Cliffs split the middle into two or three long corridors.',
   coast: 'A sea between the bases: armies go round it by land, navies fight across it.',
-  island: 'A wide sea with an island in the middle, reached only by sea or air. Its Arsenal pays, builds Destroyers, and wins the battle for whoever holds it eight minutes.',
-  expanse: 'The bases in opposite corners, with walls that make every march long. Aircraft fly faster here.',
+  island: 'A sea from edge to edge: no army walks to the enemy, and aircraft need fuel, so carriers matter. The Arsenal on the island pays, builds Destroyers, and wins for whoever holds it eight minutes.',
+  expanse: 'Twice as wide, every base on a walled plateau of its own: armies cross only by air, in Heavy Lifters and Black Hawks. Aircraft fly faster here.',
 };
 
 export type TechLevel = 'standard' | 'advanced';
@@ -3192,8 +3193,8 @@ export const MAP_TYPE_BLURBS_SIDES: Record<MapType, string> = {
   plains: 'Open country and plenty of ore. Few places to hide.',
   canyon: 'A ring of cliffs round the centre, cut by wide corridors from every base.',
   coast: 'An inland sea round a central island, crossed by causeways; every shore faces its neighbours.',
-  island: 'An inland sea round a central island with no causeway: its Arsenal is taken by sea or air.',
-  expanse: 'Open country with walls round every base; every march is long. Aircraft fly faster here.',
+  island: 'An inland sea round a central island, with a channel between every pair of neighbours: everything goes by sea or air.',
+  expanse: 'Twice as wide, every base on a walled plateau of its own: armies cross only by air. Aircraft fly faster here.',
 };
 /** The number of sides the lobby offers. */
 export const SIDE_COUNTS: (2 | 3 | 4)[] = [2, 3, 4];
@@ -3327,6 +3328,8 @@ export const RIDE_SLOTS: Record<'infantry' | 'vehicle', number> = { infantry: 1,
 export const COUNTERMEASURES_DAMAGE = 0.75;
 /** Helipad places an aircraft takes (HELIPAD_SLOTS each): one, but the Heavy Bomber takes a whole pad. */
 export const AIR_SLOTS: Partial<Record<UnitKind, number>> = { heavybomber: 2, /* round two */ lifter: 2 };
+/** Island and Expanse, round two (fireline-maps-island-expanse-2.md): its kinds, appended to the Air and Naval lists. */
+export const ROUND_TWO_KINDS: readonly UnitKind[] = ['lifter', 'blackhawk', 'aircraftcarrier', 'sonicjet'];
 export const airSlotsOf = (kind: UnitKind): number => AIR_SLOTS[kind] ?? 1;
 /** Tiles from a Troop Carrier within which infantry ordered aboard climb in. */
 export const BOARD_RANGE = 2.3;

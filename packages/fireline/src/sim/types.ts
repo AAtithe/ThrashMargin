@@ -554,6 +554,15 @@ export interface AiMemory {
    */
   airlift?: { carrier: number; ids: number[]; x: number; y: number; target: number; phase: 'board' | 'fly'; since: number } | null;
   /**
+   * Island and Expanse, round two (aiFerry.ts): trips under way on a map with no way across on foot. Each
+   * transport, the troops it takes, where it sets them down and what they attack, the step and when it began.
+   */
+  ferries?: { craft: number; ids: number[]; x: number; y: number; target: number; phase: 'meet' | 'board' | 'go'; since: number }[];
+  /** Round two: troops a ferry has set down across the water or the walls, still in the fight there. */
+  landed?: number[];
+  /** Round two: the tick the last lift set out. */
+  ferryAt?: number;
+  /**
    * A defending mission enemy's garrison: its armed units at its first decision. It trains only to
    * replace losses up to this, never beyond (scripted reinforcements do not raise it).
    */
