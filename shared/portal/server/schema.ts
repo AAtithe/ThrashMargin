@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 /**
@@ -10,12 +11,38 @@ import type { Pool, PoolClient } from 'pg';
  *
  * Runs under an advisory lock, so two server instances starting together cannot race each other's
  * CREATE TABLE (Postgres can fail one of two concurrent CREATE TABLE IF NOT EXISTS).
+ *
+ * A database already set up by this exact code is recognised with one read and no lock: the last
+ * full run leaves a mark (a hash of the setup code) in portal_settings. Without that, every cold
+ * start ran about 25 catalogue queries inside one database-wide lock, and each game's copy of this
+ * file ran them again. Several cold instances at once (the welcome page opening every game) queued
+ * on the lock past the 8-second query limit, and players were told the service was unavailable
+ * (December 2026). Any change to the setup code changes the hash, so the next start runs it in full.
  */
 let ready: Promise<void> | null = null;
 
+const MARK_KEY = 'schema_mark';
+let markCache: string | null = null;
+function schemaMark(): string {
+  if (!markCache) markCache = createHash('sha256').update(apply.toString()).update(secureTables.toString()).digest('hex').slice(0, 32);
+  return markCache;
+}
+
+/** True when the last full setup was this code's, so nothing needs checking. Any failure reads as no. */
+async function isCurrent(db: Pool): Promise<boolean> {
+  try {
+    const { rows } = await db.query('SELECT value FROM portal_settings WHERE key = $1', [MARK_KEY]);
+    return rows[0]?.value === schemaMark();
+  } catch {
+    return false; // no portal_settings yet (a new database): the full setup creates it
+  }
+}
+
 export function ensureSchema(db: Pool): Promise<void> {
   if (!ready) {
-    ready = migrate(db).catch(err => {
+    ready = (async () => {
+      if (!(await isCurrent(db))) await migrate(db);
+    })().catch(err => {
       ready = null; // retried on the next request rather than cached as failed
       throw err;
     });
@@ -30,7 +57,16 @@ async function migrate(db: Pool): Promise<void> {
   try {
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock($1)', [LOCK_KEY]);
-    await apply(c);
+    const secured = await apply(c);
+    // Marked only when everything, the Data API lockdown included, went through: a failed lockdown
+    // keeps being retried, and logged, on every cold start.
+    if (secured) {
+      await c.query(
+        `INSERT INTO portal_settings (key, value, updated_at) VALUES ($1, to_jsonb($2::text), NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [MARK_KEY, schemaMark()],
+      );
+    }
     await c.query('COMMIT');
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});
@@ -56,7 +92,7 @@ async function hasTable(c: PoolClient, table: string): Promise<boolean> {
 
 // Each step is checked before it runs because ALTER TABLE takes a table lock even when
 // IF NOT EXISTS makes it a no-op.
-async function apply(c: PoolClient): Promise<void> {
+async function apply(c: PoolClient): Promise<boolean> {
   if (!(await hasColumn(c, 'users', 'role'))) {
     await c.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(16) NOT NULL DEFAULT 'user'`);
     await c.query(`
@@ -199,7 +235,7 @@ async function apply(c: PoolClient): Promise<void> {
     if (!rowCount) await c.query('DROP TABLE game_actions');
   }
 
-  await secureTables(c);
+  return secureTables(c);
 }
 
 /**
@@ -218,7 +254,7 @@ async function apply(c: PoolClient): Promise<void> {
 export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'outreach_contacts', 'outreach_sends'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
-async function secureTables(c: PoolClient): Promise<void> {
+async function secureTables(c: PoolClient): Promise<boolean> {
   await c.query('SAVEPOINT secure_tables');
   try {
     const { rows: tables } = await c.query(
@@ -249,8 +285,10 @@ async function secureTables(c: PoolClient): Promise<void> {
       await c.query(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA ${c.escapeIdentifier(schema)} FROM ${role}`);
     }
     await c.query('RELEASE SAVEPOINT secure_tables');
+    return true;
   } catch (err) {
     await c.query('ROLLBACK TO SAVEPOINT secure_tables');
     console.error('SECURITY: could not enable row-level security on the portal tables', err);
+    return false;
   }
 }

@@ -2,11 +2,19 @@ import { getStoredUser, hasGameAccess } from './lib/portalAuth';
 import NoGameAccess from './lib/NoGameAccess';
 import PortalNav from './components/PortalNav';
 import Planner from './pages/Planner';
+import { useEffect } from 'react';
+import { endParticles } from './particles';
 
 const GAME_KEY = 'wedding';
 
 export default function App() {
   const user = getStoredUser();
+  const gated = !user || !hasGameAccess(user, GAME_KEY);
+  // The sign-in and no-access panels are the whole page: nothing is loading, so the particles go.
+  // Before the early returns below: a hook after them would only run on some renders.
+  useEffect(() => {
+    if (gated) endParticles();
+  }, [gated]);
 
   /**
    * Everything on the portal requires a real account. **There is no guest path, and none is to be

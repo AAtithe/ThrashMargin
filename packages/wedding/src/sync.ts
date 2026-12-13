@@ -12,6 +12,13 @@ import { applyOps, inverseOf, normalisePlan, type Op, type Plan } from '../share
  * to it). A put carries the whole item, so sending one twice after a dropped connection is harmless.
  *
  * Undo keeps the inverse of each edit (the item as it was before), so undoing is just another edit.
+ *
+ * Opening from the device: a plan shown from the copy kept on this device starts `pending`. Edits
+ * are applied and queued but nothing is sent, because the server's version is not known yet. When
+ * the server answers, `resolve` makes its plan the base and lays the queued edits on top: each is a
+ * whole item, so it lands cleanly on a plan the partner changed meanwhile. The copy kept on the
+ * device (`persisted`) is the server's plan plus the edits not yet sent, so a reload or a lost
+ * connection keeps them too.
  */
 export type SyncStatus = 'saved' | 'saving' | 'offline' | 'expired' | 'denied' | 'gone' | 'refused';
 
@@ -24,6 +31,8 @@ export const STATUS_TEXT: Record<SyncStatus, string> = {
   gone: 'This plan no longer exists or is no longer shared with you.',
   refused: '',
 };
+
+const OPENING_FROM_DEVICE = 'Shown from this device while the latest plan loads.';
 
 const POLL_MS = 15_000;
 const UNDO_DEPTH = 50;
@@ -50,6 +59,7 @@ export class PlanSync {
   private retryTimer: number | undefined;
   private pollTimer: number | undefined;
   private retryDelay = 2000;
+  private pending: boolean;
 
   constructor(
     private endpoint: string,
@@ -58,11 +68,40 @@ export class PlanSync {
     initial: unknown,
     version: number,
     private onPeople?: (people: unknown) => void,
+    opts: { pending?: boolean; ops?: Op[] } = {},
   ) {
     this.base = normalisePlan(initial);
     this.version = version;
-    this.view = this.base;
+    this.pending = !!opts.pending;
+    this.queued = Array.isArray(opts.ops) ? [...opts.ops] : [];
+    this.view = this.queued.length ? applyOps(this.base, this.queued) ?? this.base : this.base;
+    if (this.pending) {
+      this.message = this.queued.length ? 'Shown from this device. Your unsaved changes go up once the latest plan arrives.' : OPENING_FROM_DEVICE;
+    } else if (this.queued.length) {
+      this.status = 'saving';
+      this.message = STATUS_TEXT.saving;
+    }
     this.snapshot = this.makeSnapshot();
+  }
+
+  /** What to keep on the device: the server's plan, its version, and the edits not yet saved. */
+  persisted() {
+    return { state: this.base, version: this.version, ops: [...this.inflight, ...this.queued] };
+  }
+
+  /** The server answered an open that showed the device's copy: its plan becomes the base. */
+  resolve(state: unknown, version: number) {
+    this.pending = false;
+    this.base = normalisePlan(state);
+    this.version = version;
+    this.rebuild();
+    this.set(this.queued.length ? 'saving' : 'saved');
+    void this.pump();
+  }
+
+  /** The open could not reach the server: the device's copy stays on screen, and says so. */
+  openFailed(status: 'offline' | 'expired' | 'denied' | 'gone', message?: string) {
+    this.set(status, message);
   }
 
   subscribe = (fn: () => void) => {
@@ -112,6 +151,7 @@ export class PlanSync {
     }
     this.queued.push(...ops);
     this.view = next;
+    if (this.pending && this.status === 'saved') this.set('saving', 'Kept on this device; it is saved once the latest plan arrives.');
     this.emit();
     void this.pump();
     return true;
@@ -128,11 +168,13 @@ export class PlanSync {
   }
 
   private kick = () => {
+    if (this.pending) return;
     window.clearTimeout(this.retryTimer);
     void this.pump();
   };
 
   private async pump(): Promise<void> {
+    if (this.pending) return;
     if (this.inflight.length || !this.queued.length || this.halted()) return;
     this.inflight = this.queued.splice(0, 200);
     this.set('saving');
@@ -185,7 +227,7 @@ export class PlanSync {
 
   /** Fetches the plan if the partner changed it. Skipped while this tab has edits on the way. */
   async poll(): Promise<void> {
-    if (this.halted() || this.inflight.length || this.queued.length) return;
+    if (this.pending || this.halted() || this.inflight.length || this.queued.length) return;
     try {
       const res = await fetch(`${this.endpoint}?id=${encodeURIComponent(this.id)}&since=${this.version}`, { headers: this.headers() });
       if (res.status === 401) return this.halt('expired');

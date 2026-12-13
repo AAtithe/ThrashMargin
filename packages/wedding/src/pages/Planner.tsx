@@ -10,6 +10,9 @@ import { GiftsView } from '../components/Gifts';
 import { PlanSync } from '../sync';
 import { daysBetween, EVENTS, type Op } from '../../shared/plan';
 import { todayLocal } from '../util';
+import { getStoredUser } from '../lib/portalAuth';
+import { clearPlanCache, readPlanCache, writePlanCache } from '../planCache';
+import { endParticles } from '../particles';
 
 import { ENDPOINT } from '../endpoint';
 
@@ -19,9 +22,67 @@ interface Opened {
   people: Person[];
   state: unknown;
   version: number;
+  /** Shown from the copy kept on this device while the server is asked; these edits were not yet saved. */
+  fromDevice?: boolean;
+  ops?: Op[];
 }
 
+/** What the server said to an open that is already showing the device's copy. */
+type Answer = { kind: 'ok'; o: Opened } | { kind: 'offline'; message: string };
+
 class SignInExpired extends Error {}
+/** A refusal that asking again will not change (signed out, no access): never retried. */
+class Refused extends Error {}
+
+const CANNOT_REACH = 'Could not reach the server. Check the connection and try again.';
+const BUSY = 'The server is slow to answer just now. Nothing is lost; try again in a moment.';
+const OFFLINE_COPY =
+  'Cannot reach the server, so this is the plan saved on this device. Changes are kept here and sent when the connection returns.';
+
+const sleep = (ms: number) => new Promise(r => window.setTimeout(r, ms));
+
+async function fetchPlan(): Promise<Opened | null> {
+  let res: Response;
+  try {
+    res = await fetch(ENDPOINT, { headers: authHeaders() });
+  } catch {
+    throw new Error(CANNOT_REACH);
+  }
+  if (res.ok) return asOpened(await readJson(res));
+  if (res.status === 401) throw new Refused(SIGN_IN_AGAIN);
+  const body = await readJson(res);
+  if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+    throw new Refused(body?.message ?? serverFailure('opening your plan', res));
+  }
+  // 5xx: a cold server or a busy database (503), worth asking again. Never shown as "unavailable".
+  throw new Error(res.status === 503 || res.status === 504 ? BUSY : serverFailure('opening your plan', res));
+}
+
+/**
+ * Opens the plan, asking again when the server is slow or unreachable. With nothing on screen it
+ * tries four times over about seven seconds before showing an error. With the device's copy on
+ * screen it keeps trying (5 seconds, doubling to 30) until it gets through, and says once that it
+ * is showing the copy.
+ */
+async function openPlan(cancelled: () => boolean, patient: boolean, onFirstFailure: (message: string) => void): Promise<Opened | null> {
+  const waits = [800, 2000, 4000];
+  for (let i = 0; ; i++) {
+    try {
+      return await fetchPlan();
+    } catch (err) {
+      if (err instanceof Refused || cancelled()) throw err;
+      if (patient) {
+        if (i === 0) onFirstFailure(err instanceof Error ? err.message : CANNOT_REACH);
+        await sleep(Math.min(5000 * 2 ** i, 30_000));
+      } else if (i < waits.length) {
+        await sleep(waits[i]);
+      } else {
+        throw err;
+      }
+      if (cancelled()) throw err;
+    }
+  }
+}
 
 async function fail(res: Response, action: string): Promise<never> {
   if (res.status === 401) throw new SignInExpired(SIGN_IN_AGAIN);
@@ -57,35 +118,63 @@ function viewFromHash(): ViewKey {
 }
 
 export default function Planner() {
+  const userId = getStoredUser()?.userId;
   const [phase, setPhase] = useState<'loading' | 'none' | 'ready' | 'error'>('loading');
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    setPhase('loading');
     setError(null);
-    (async () => {
-      const res = await fetch(ENDPOINT, { headers: authHeaders() });
-      if (!res.ok) return fail(res, 'opening your plan');
-      return asOpened(await readJson(res));
-    })()
+    setAnswer(null);
+    // On a device that has opened the plan before, show that copy at once (the Founder's Ledger's
+    // pattern). The server's plan then replaces it, with any edits made meanwhile laid on top.
+    const cached = readPlanCache(userId);
+    if (cached) {
+      setOpened({ ...cached, people: cached.people as Person[], fromDevice: true });
+      setPhase('ready');
+    } else {
+      setPhase('loading');
+    }
+    openPlan(() => cancelled, !!cached, message => {
+      if (!cancelled) setAnswer({ kind: 'offline', message: message === BUSY ? message : OFFLINE_COPY });
+    })
       .then(o => {
         if (cancelled) return;
-        setOpened(o);
-        setPhase(o ? 'ready' : 'none');
+        if (!o) {
+          clearPlanCache(userId);
+          setOpened(null);
+          setPhase('none');
+        } else if (cached && cached.id === o.id) {
+          setAnswer({ kind: 'ok', o });
+          setOpened(prev => (prev ? { ...prev, role: o.role, people: o.people } : o));
+        } else {
+          setOpened(o);
+          setPhase('ready');
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof Error && err.message ? err.message : 'Could not reach the server. Check the connection and try again.');
+        const message = err instanceof Error && err.message ? err.message : CANNOT_REACH;
+        // Refused (signed out, access removed, plan gone): the device's copy goes too, except on an
+        // expired sign-in, where the same account will be back.
+        if (message !== SIGN_IN_AGAIN) clearPlanCache(userId);
+        setOpened(null);
+        setError(message);
         setPhase('error');
       });
     return () => {
       cancelled = true;
     };
-  }, [attempt]);
+  }, [attempt, userId]);
+
+  // Nothing is loading on the start or error screens, so the particle field goes.
+  useEffect(() => {
+    if (phase === 'none' || phase === 'error') endParticles();
+  }, [phase]);
 
   const create = async () => {
     setCreating(true);
@@ -110,6 +199,7 @@ export default function Planner() {
     <div className="wp-page">
       <PortalNav />
       {(phase === 'loading' || phase === 'error') && (
+        <div className="wp-loading">
         <LoadingScreen
           motif="ledger"
           caption="Opening your plan"
@@ -123,6 +213,7 @@ export default function Planner() {
             )
           }
         />
+        </div>
       )}
       {phase === 'none' && (
         <main className="wp-gate">
@@ -141,18 +232,61 @@ export default function Planner() {
           </div>
         </main>
       )}
-      {phase === 'ready' && opened && <PlannerScreen key={opened.id} opened={opened} onLeft={() => setAttempt(a => a + 1)} />}
+      {phase === 'ready' && opened && (
+        <PlannerScreen key={opened.id} opened={opened} answer={answer} userId={userId} onLeft={() => {
+            clearPlanCache(userId);
+            setAttempt(a => a + 1);
+          }}
+        />
+      )}
       <PortalNav variant="footer" />
     </div>
   );
 }
 
-function PlannerScreen({ opened, onLeft }: { opened: Opened; onLeft: () => void }) {
+function PlannerScreen({
+  opened,
+  answer,
+  userId,
+  onLeft,
+}: {
+  opened: Opened;
+  answer: Answer | null;
+  userId: string | undefined;
+  onLeft: () => void;
+}) {
   const [people, setPeople] = useState<Person[]>(opened.people);
   const [sync] = useState(
-    () => new PlanSync(ENDPOINT, opened.id, authHeaders, opened.state, opened.version, p => Array.isArray(p) && setPeople(p as Person[])),
+    () =>
+      new PlanSync(ENDPOINT, opened.id, authHeaders, opened.state, opened.version, p => Array.isArray(p) && setPeople(p as Person[]), {
+        pending: !!opened.fromDevice,
+        ops: opened.ops,
+      }),
   );
   useEffect(() => sync.start(), [sync]);
+  useEffect(() => endParticles(), []);
+
+  // The server answered an open that showed the device's copy.
+  useEffect(() => {
+    if (!opened.fromDevice || !answer) return;
+    if (answer.kind === 'ok') {
+      sync.resolve(answer.o.state, answer.o.version);
+      setPeople(answer.o.people);
+    } else {
+      sync.openFailed('offline', answer.message);
+    }
+  }, [answer, opened.fromDevice, sync]);
+
+  // Keep the device's copy current: the server's plan as last received, plus edits not yet saved.
+  const role = opened.role;
+  useEffect(() => {
+    const keep = () => writePlanCache(userId, { id: opened.id, role, people, ...sync.persisted() });
+    keep();
+    const off = sync.subscribe(keep);
+    return () => {
+      off();
+    };
+  }, [sync, userId, opened.id, role, people]);
   const snap = useSyncExternalStore(sync.subscribe, sync.getSnapshot);
   const plan = snap.plan;
   const [view, setView] = useState<ViewKey>(viewFromHash);

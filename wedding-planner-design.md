@@ -89,6 +89,25 @@ unsent edits over each reply, retries when the connection drops, and polls every
 returning to the tab) for the other person's edits. Two people editing different items at the same
 moment both keep their work; the same item edited by both ends with whichever landed last.
 
+## Opening
+
+The last plan this device saw is kept on it (`src/planCache.ts`, `tm_cache:wedding:<account>`, removed
+on sign-out with every other `tm_cache:` key): the server's plan as last received, its version, and the
+edits not yet saved. A repeat open shows it at once and asks the server. Edits made before the server
+answers are held, not sent; when it answers, its plan becomes the base and the held edits go on top,
+each a whole item, so they land cleanly on a plan the partner changed meanwhile. Without a connection
+the copy stays on screen, says so, and the open keeps asking (5 seconds, doubling to 30). A first open
+with nothing on the device asks four times over about seven seconds before showing an error, and a
+busy server is described as slow, never as "unavailable". A CSS particle field in `index.html`, outside
+`#root`, runs from first paint until the plan shows (`src/particles.ts`), as in the Founder's Ledger.
+
+The slow, "unavailable" opens of December 2026 were the server: every cold instance ran the portal's
+whole database setup (about 25 catalogue queries) under one database-wide lock, and the planner ran it
+twice per request (the portal's copy, then its own). Several cold instances at once queued on the lock
+past the 8-second query limit and answered 503. The setup now leaves a mark (a hash of its own code) in
+`portal_settings`, and a database carrying the current mark costs one read and no lock
+(`shared/portal/server/schema.ts`).
+
 Limits: 200 operations per request, 1,500 items per list, 4 KB per item, and the portal's 512 KB per
 save and 25 MB per account (counted against the owner).
 
@@ -102,6 +121,10 @@ save and 25 MB per account (counted against the owner).
   unable to read, edit, join or delete by id, sharing by username, sixteen simultaneous edits from two
   accounts all kept, member limits, access removed mid-plan, leaving, removal, size limits.
 - `npm run check:ui -- wedding`: every section at 375 and 1440 wide, light and dark.
+- `npm run opening --workspace=packages/wedding`: opening in Chromium with the API intercepted. A busy
+  server asked again, the device's copy shown at once, an edit held and then sent, an unsaved edit
+  surviving a reload, offline and recovery, another plan replacing the copy, the particle field. Needs
+  Playwright, so not in `npm run check`.
 
 ## Build log
 
@@ -111,3 +134,6 @@ save and 25 MB per account (counted against the owner).
 - 2026-12-11: the estate. No venue hire; the split and the plan now cover a marquee in The Long Orchard, bartenders for Friday at home, a field kitchen for the caterer, event insurance, and a friend as celebrant.
 - 2026-12-11: running a private site. A named owner for each day, a guest cap and food and drink target per head for each day, and the marquee tender: one specification, a copyable brief, quotes compared line by line.
 - 2026-12-12: gifts. A gift list with funds, a log of gifts received linked to it, thank-you tracking, a copyable list for the website, and money gifts checked against the wedding gift exemption with the registry as the marriage date.
+- 2026-12-13: opening. Fixed the "Service temporarily unavailable" opens at the server (the portal's
+  database setup now costs one read once done), and the planner now opens from the device's copy while
+  the server answers, retries a busy server quietly, and shows a particle field while it loads.

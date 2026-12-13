@@ -296,6 +296,35 @@ async function suite(mode: 'fresh' | 'legacy') {
   );
   ok(cols.rowCount === 1, 'schema: role column present on public.users');
 
+  // A database already set up by this code is recognised with one read and no lock (schema.ts). Many
+  // cold instances each running the full setup under one lock once queued past the query limit and
+  // answered 503 to every game (December 2026).
+  {
+    const mark = (await admin.query("SELECT value FROM portal_settings WHERE key = 'schema_mark'")).rows[0]?.value;
+    ok(typeof mark === 'string' && mark.length === 32, 'schema: a completed setup leaves its mark');
+    const schemaPath = path.join(ROOT, 'packages/wedding/api/_lib/schema');
+    const fresh = () => {
+      delete require.cache[require.resolve(schemaPath)];
+      return require(schemaPath).ensureSchema as (db: any) => Promise<void>;
+    };
+    const { getDb } = require(path.join(ROOT, 'packages/wedding/api/_lib/db'));
+    const db = getDb();
+    const seen: string[] = [];
+    const spy = { query: (...a: any[]) => (seen.push(String(a[0])), db.query(...a)), connect: async () => {
+      const c = await db.connect();
+      const q = c.query.bind(c);
+      c.query = (...a: any[]) => (seen.push(String(a[0])), q(...a));
+      return c;
+    } };
+    await fresh()(spy);
+    ok(seen.length === 1 && !seen.some(q => /advisory/.test(q)), `schema: a marked database costs one read, no lock (${seen.length} queries)`);
+    await admin.query("UPDATE portal_settings SET value = to_jsonb('stale'::text) WHERE key = 'schema_mark'");
+    seen.length = 0;
+    await fresh()(spy);
+    ok(seen.some(q => /advisory/.test(q)), 'schema: a different mark runs the full setup');
+    ok((await admin.query("SELECT value FROM portal_settings WHERE key = 'schema_mark'")).rows[0].value === mark, 'schema: the full setup writes the current mark back');
+  }
+
   // --- Sign-in attempt limit ------------------------------------------------------------------
   for (let i = 0; i < 10; i++) await auth('login', { username: 'ann', password: 'wrong' });
   const locked = await auth('login', { username: 'ann', password: 'secret11' });

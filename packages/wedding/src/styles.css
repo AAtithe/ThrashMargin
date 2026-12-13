@@ -207,3 +207,7 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
 .wp-gift-stats b{display:block;font:700 30px/1.1 var(--display);color:var(--ink)}
 .wp-done-row td{color:var(--soft)}
 .wp-open-link{display:inline-flex;align-items:center;min-height:44px}
+
+/* The loader sits over the particle field (index.html), so its ground is the page's, not its own. */
+.wp-loading{flex:1;display:flex;flex-direction:column}
+.wp-loading>[data-testid]{background:transparent!important}

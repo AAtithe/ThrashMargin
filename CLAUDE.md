@@ -80,7 +80,8 @@ every query in `packages/wedding/api/game/index.ts` names the caller in its WHER
 member: there is no path to a plan by its id alone. Only the owner adds or removes people or deletes the
 plan. Members still need the app turned on (403 before the handler, as for any game). Edits are
 operations on single items applied under a row lock (`PATCH`), never whole-plan saves, so two people
-editing at once both keep their work. Its harness is `npm run drive --workspace=packages/wedding` (in
+editing at once both keep their work. A repeat open shows the plan kept on the device at once (`src/planCache.ts`,
+removed on sign-out); `npm run opening --workspace=packages/wedding` drives it in Chromium. Its harness is `npm run drive --workspace=packages/wedding` (in
 `npm run check`): the plan's rules and two simulated browsers editing one plan through dropped
 connections. Its server rules, sharing included, are in `npm run test:api`.
 
@@ -156,7 +157,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   on every request that read it. Route segments (`[kind]`, `[mode]`, `[resource]`) arrive the same
   way. `npm run test:api` throws if any handler reads `req.query`.
 - **Schema changes** go in `db/schema.sql` and, for the live database, in
-  `packages/thrash-margin/api/_lib/schema.ts`, which applies them automatically on first use.
+  `shared/portal/server/schema.ts` (then `npm run sync-shared`), which applies them automatically on first use.
+  A database already set up by the same code is recognised by a hash of the setup code kept in
+  `portal_settings` (`schema_mark`), costing one read and no lock; any change to the setup code changes
+  the hash, so the next cold start runs it in full. Without that, cold starts queued on its lock past the
+  query limit and every game answered 503.
 - **`npm run drive` before trusting anything.** ~370,000 assertions over 20 seeds in a couple of
   seconds. Use a wide seed set: pathologies in this codebase's history showed up in some seeds and
   not others, and a five-seed run once reported two bugs fixed while they were still there.
