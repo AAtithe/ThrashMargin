@@ -49,10 +49,12 @@ import {
   type GrandPreset,
   type Owner,
   type UnitKind,
+  COMPUTER_FOCUS_TEXT,
 } from '../sim/rules';
 import { ART, FONT, UI } from '../theme';
-import { scaledForSetup } from '../sim/aiScale';
+import { VETERAN_RANK, scaledForSetup } from '../sim/aiScale';
 import { CHARACTER_IDS, characterAdjust } from '../sim/characters';
+import { foeFromHabits } from '../sim/habits';
 
 /** The campaign's shape, counted from the mission lists so the lobby's copy cannot go stale again. */
 const CAMPAIGN_MISSIONS = MISSIONS.length;
@@ -152,7 +154,10 @@ export default function Lobby() {
     if (busy) return;
     setBusy(true);
     try {
-      const id = await create(name.trim() || 'Operation Fireline', { seed: seedText, difficulty: RANKS[level].play, setup: { ...setup, rank: level } });
+      // The commander remembers this player's last few finished battles (habits.ts): it weights which
+      // long-game plan it opens with. Never shown, so the player cannot tell what is coming.
+      const foe = foeFromHabits(allSaves.filter(s => s.status !== 'active').map(s => s.habits));
+      const id = await create(name.trim() || 'Operation Fireline', { seed: seedText, difficulty: RANKS[level].play, setup: { ...setup, rank: level, foe } });
       if (id) navigate(`/game/${id}`);
     } finally {
       setBusy(false);
@@ -515,7 +520,7 @@ export default function Lobby() {
                         </span>
                       </span>
                       <span className="fl-level-facts">
-                        {DIFFICULTIES[rank.play].label} play. Waves of {spec.firstWave}, growing to {spec.waveCap}, every ~{minutes(spec.attackInterval)} min.{' '}
+                        {r >= VETERAN_RANK && rank.play === 'hard' ? 'Veteran' : DIFFICULTIES[rank.play].label} play. Waves of {spec.firstWave}, growing to {spec.waveCap}, every ~{minutes(spec.attackInterval)} min.{' '}
                         Income ×{rank.income}
                         {rank.startCredits !== 1 ? `, starting credits ×${rank.startCredits}` : ''}
                         {rank.play === 'brutal'
@@ -588,7 +593,8 @@ export default function Lobby() {
                 <Order k="Game size">{GAME_PACES[setup.pace].name}</Order>
                 <Order k="Enemy">{RANKS[level].name}</Order>
                 <Order k="Map">{mapLabel}</Order>
-                <Order k="Sides">{setup.sides === 2 ? '1 against 1' : setup.mode === 'teams' ? (setup.sides === 4 ? '2 against 2' : '2 against 1') : `${setup.sides}, free for all`}</Order>
+                <Order k="Sides">{setup.sides === 2 ? '1 against 1' : setup.mode === 'teams' ? (setup.sides === 4 ? '2 against 2' : '2 against 1') : setup.mode === 'alone' ? `You against ${setup.sides - 1}` : `${setup.sides}, free for all`}</Order>
+                {setup.sides > 2 && setup.mode === 'ffa' && <Order k="Computer focus">{COMPUTER_FOCUS_TEXT[setup.computerFocus].name}</Order>}
                 <Order k="Tech">{TECH_TEXT[setup.tech].name}</Order>
                 {setup.tech === 'advanced' && <Order k="Research">{RESEARCH_TEXT[setup.research].name}</Order>}
                 <Order k="Credits">{setup.credits.toLocaleString('en-GB')}</Order>
@@ -920,11 +926,11 @@ const sizeOfSave = (s: SaveMeta): string | null => {
   return z === 'large' ? 'Large map' : z === 'huge' ? 'Huge map' : z === 'vast' ? 'Vast map' : z === 'continental' ? 'Continental map' : null;
 };
 
-/** "3 sides, free for all", "2 against 2" or "2 against 1" for a battle of more than two sides; null for two. */
+/** "3 sides, free for all", "2 against 2", "2 against 1" or "You against 3" for a battle of more than two sides; null for two. */
 const sidesOfSave = (s: SaveMeta): string | null => {
   const n = (s as SaveMeta & { sides?: unknown }).sides;
   if (n !== 3 && n !== 4) return null;
-  return s.mode === 'teams' ? (n === 4 ? '2 against 2' : '2 against 1') : `${n} sides, free for all`;
+  return s.mode === 'teams' ? (n === 4 ? '2 against 2' : '2 against 1') : s.mode === 'alone' ? `You against ${n - 1}` : `${n} sides, free for all`;
 };
 
 const page: CSSProperties = { minHeight: '100vh', display: 'flex', flexDirection: 'column', background: UI.ground, color: UI.text, fontFamily: FONT.body };

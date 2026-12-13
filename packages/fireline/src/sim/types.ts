@@ -478,6 +478,16 @@ export interface LogEntry {
 
 /** What the computer side remembers between decisions. Lives in state so replays stay exact. */
 export interface AiMemory {
+  /**
+   * 2026-12-12: structures that finished with no legal spot to stand on, held out of the build plan
+   * until the tick given. Absent: none. Replaced, never changed in place.
+   */
+  noSpot?: Partial<Record<BuildingKind, number>>;
+  /**
+   * 2026-12-12 (aiPlans.ts): the long-game plan, since when (the last review), the standing then,
+   * the plans tried and how many times it has changed. Absent: none yet. Replaced, never changed in place.
+   */
+  plan?: { id: 'siege' | 'strangle' | 'skies' | 'hammer'; since: number; base: number; tried: ('siege' | 'strangle' | 'skies' | 'hammer')[]; switches: number };
   /** Grand War (aiGrand.ts): the town the wave out now is taking. Absent: none. */
   grandTown?: number;
   nextAttack: number;

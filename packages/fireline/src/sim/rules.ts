@@ -2182,6 +2182,19 @@ export const REPAIR_COST_SHARE = 0.4;
  */
 export type Difficulty = 'easy' | 'normal' | 'hard' | 'brutal';
 
+/**
+ * 2026-12-12: the commander's memory of a player (aiMemory.ts), each figure 0 to 1, from their last few
+ * battles: how early and how heavily they dig in, how fast they grow their economy, how much anti-air
+ * they field, and how much of the time their army is out attacking. `battles` is how many it read.
+ */
+export interface FoeProfile {
+  battles: number;
+  turtle: number;
+  greed: number;
+  antiAir: number;
+  aggression: number;
+}
+
 export interface DifficultySpec {
   label: string;
   blurb: string;
@@ -2309,6 +2322,8 @@ export interface RankSpec {
   buildRate: number;
   /** Its first attack and the time between waves, as a multiple (under 1 is sooner). */
   attackMul: number;
+  /** 2026-12-08: ticks between its decisions, in place of its play's (absent: the play's). */
+  period?: number;
   blurb: string;
 }
 
@@ -2321,8 +2336,8 @@ export const RANKS: Record<Rank, RankSpec> = {
   6: { name: 'Major', play: 'hard', income: 1.25, startCredits: 1, buildRate: 1, attackMul: 1, blurb: 'Hard as it has always been: quick decisions, early pressure, refineries paying a quarter more.' },
   // 2026-11-30: softened from income 1.5 and starting credits 1.5. Measured, it was the largest step of
   // the eight: a Hard reference never won, and battles ended a third sooner than at Major.
-  7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, blurb: 'Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
-  8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, blurb: 'Hard play with the biggest purse: nearly double your income, double the starting credits, faster building and relentless waves.' },
+  7: { name: 'Colonel', play: 'hard', income: 1.4, startCredits: 1, buildRate: 1.15, attackMul: 0.9, period: 2, blurb: 'The veteran commander: it thinks three times as fast, sizes each wave to beat your defences, raids your haulers and never stops researching. Earns two fifths more than you, builds faster and comes sooner. For players who win at Major.' },
+  8: { name: 'Marshal', play: 'hard', income: 1.8, startCredits: 2, buildRate: 1.3, attackMul: 0.85, period: 2, blurb: 'The veteran commander with the biggest purse: waves sized to beat your defences, hauler raids, research that never stops, nearly double your income, double the starting credits and faster building.' },
   // Round 9 (fireline-round9-air.md 3.4): the Brutal commander, with exactly BRUTAL's advantages.
   9: { name: 'Brutal', play: 'brutal', income: BRUTAL.income, startCredits: BRUTAL.startCredits, buildRate: BRUTAL.buildRate, attackMul: 1, blurb: 'A setting you are not expected to win. The sharpest commander there is, deciding every tick: research never paused, waves sized to beat your defence, fire focused on your weakest exposed units, damaged units pulled back to repair, attacks from several sides on a large map and the whole air war. Its open advantages, and there are no others: income ×2, production and research in three quarters of the time, double the starting credits, and it knows where your base is from the start.' },
 };
@@ -2333,8 +2348,9 @@ export const RANK_OF: Record<Difficulty, Rank> = { easy: 2, normal: 4, hard: 6, 
 /** A rank's numbers applied to a difficulty spec's attack timing (the same object when the multiple is 1). */
 export function rankTiming(spec: DifficultySpec, rank: Rank | null | undefined): DifficultySpec {
   const mul = rank ? RANKS[rank].attackMul : 1;
-  if (mul === 1) return spec;
-  return { ...spec, firstAttack: Math.round(spec.firstAttack * mul), attackInterval: Math.round(spec.attackInterval * mul) };
+  const period = rank ? RANKS[rank].period : undefined;
+  if (mul === 1 && period === undefined) return spec;
+  return { ...spec, firstAttack: Math.round(spec.firstAttack * mul), attackInterval: Math.round(spec.attackInterval * mul), ...(period ? { period } : {}) };
 }
 
 /**
@@ -2582,8 +2598,17 @@ export interface SkirmishSetup {
   ore: OreLevel;
   /** How many sides fight: side 0 (the player) and one, two or three computer commanders. */
   sides: 2 | 3 | 4;
-  /** 'ffa': every side for itself. 'teams': two teams (see teamsFor in sides.ts). Always 'ffa' with 2 sides. */
+  /**
+   * 'ffa': every side for itself. 'teams': two teams. 'alone' (2026-12-06): every computer on one
+   * team against the player. See teamsFor in sides.ts. Always 'ffa' with 2 sides.
+   */
   mode: SideMode;
+  /**
+   * 2026-12-06: how much the computers aim their attacks at the player when they have several enemies
+   * (aiSides.ts chooseEnemy; COMPUTER_FOCUS). 'low' is the commander before that date exactly, which
+   * spent most of a free-for-all on the other computers. Absent or junk: 'normal'.
+   */
+  computerFocus: ComputerFocus;
   /** 'classic': the five flat upgrades. 'lines': development lines, doctrines and loadouts. Advanced tech only. */
   research: ResearchMode;
   /**
@@ -2687,6 +2712,19 @@ export interface SkirmishSetup {
    * absent on older setups, so they play exactly as before; DEFAULT_SETUP turns it on.
    */
   sharpCommander?: boolean;
+  /**
+   * 2026-12-12 (aiPlans.ts): long-game plans. From ten minutes in, each computer seat commits to one of
+   * four hidden plans (Siege, Strangle, Skies, Hammer), reviews it every four minutes and changes it
+   * when it is failing. On only when exactly true: absent on older setups, so they play exactly as
+   * before; DEFAULT_SETUP turns it on.
+   */
+  longPlans?: boolean;
+  /**
+   * 2026-12-12 (aiMemory.ts): what the computer remembers of this player from their earlier battles,
+   * fixed when the battle is created, so a replay is exact. Weighs which plan each seat draws
+   * (aiPlans.ts planWeights). Absent: nothing remembered, every plan equally likely.
+   */
+  foe?: FoeProfile | null;
   /**
    * Advanced production (2026-11-22, phase 4 of the economy; production.ts): food from Farms feeding
    * Quarters, munitions from a Munitions Works for the heavy guns and aircraft, and the Supply
@@ -2805,7 +2843,27 @@ export const GRAND_PRESET_BLURBS: Record<GrandPreset, string> = {
   epic: 'Four powers on a Continental map. Four hours or more, decided on cities held at eight.',
 };
 
-export type SideMode = 'ffa' | 'teams';
+export type SideMode = 'ffa' | 'teams' | 'alone';
+
+export type ComputerFocus = 'low' | 'normal' | 'high';
+export const COMPUTER_FOCUS_ORDER: ComputerFocus[] = ['low', 'normal', 'high'];
+/**
+ * What each setting does in chooseEnemy (aiSides.ts): `pull`, how much nearer the player counts to a
+ * computer; `crowd`, how much farther an enemy counts for each other computer already aiming at it.
+ * Measured over 16 seeds of each (side 0 under the autopilot), the share of computer waves aimed at
+ * the player: low 5% with three sides, 28% with four (fair shares 50% and 33%); normal 49% and 50%;
+ * high in the build log (fireline-design.md, 2026-12-06).
+ */
+export const COMPUTER_FOCUS: Record<ComputerFocus, { pull: number; crowd: number }> = {
+  low: { pull: 1, crowd: 1 },
+  normal: { pull: 0.7, crowd: 1.35 },
+  high: { pull: 0.5, crowd: 1.1 },
+};
+export const COMPUTER_FOCUS_TEXT: Record<ComputerFocus, { name: string; text: string }> = {
+  low: { name: 'Low', text: 'The computers pick whichever enemy is nearest and weakest, so they often fight each other.' },
+  normal: { name: 'Normal', text: 'You are the computers\' main target, but they do not all come for you at once.' },
+  high: { name: 'High', text: 'The computers come for you first and mostly leave each other alone.' },
+};
 
 /** What the lobby offers a new skirmish by default. */
 export const DEFAULT_SETUP: SkirmishSetup = {
@@ -2815,6 +2873,7 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   ore: 'normal',
   sides: 2,
   mode: 'ffa',
+  computerFocus: 'normal',
   size: 'standard',
   sites: false,
   victory: 'conquest',
@@ -2859,6 +2918,9 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   navalCommand: true,
   // Round 9: the sharper commander, on for a new skirmish.
   sharpCommander: true,
+  // 2026-12-12: long-game plans, on for a new skirmish (aiPlans.ts).
+  longPlans: true,
+  foe: null,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -2871,6 +2933,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   ore: 'normal',
   sides: 2,
   mode: 'ffa',
+  computerFocus: 'normal',
   size: 'standard',
   sites: false,
   victory: 'conquest',
@@ -2906,6 +2969,9 @@ export const LEGACY_SETUP: SkirmishSetup = {
   armourCommand: false,
   navalCommand: false,
   sharpCommander: false,
+  // 2026-12-12: long-game plans, off (aiPlans.ts).
+  longPlans: false,
+  foe: null,
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -2919,6 +2985,7 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   ore: 'normal',
   sides,
   mode: 'ffa',
+  computerFocus: 'normal',
   size,
   sites: true,
   victory: 'conquest',
@@ -2955,6 +3022,9 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   navalCommand: true,
   // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
   sharpCommander: false,
+  // 2026-12-12: long-game plans, off (aiPlans.ts).
+  longPlans: false,
+  foe: null,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {

@@ -100,6 +100,8 @@ export function buildPlanetBattle(setup: BattleSetup, ids: { id: string; name: s
       ore: setup.ore,
       sides: n as 2 | 3 | 4,
       mode: n > 2 ? 'teams' : 'ffa',
+      // 2026-12-06: the commander's choice of enemy as War for the Planet built it.
+      computerFocus: 'low',
       research: 'lines',
       pace: 'quick',
       size: battleMapSizeOf(setup),

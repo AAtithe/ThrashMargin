@@ -64,6 +64,8 @@ import {
   type Owner,
   type ResearchMode,
   type SideMode,
+  type ComputerFocus,
+  COMPUTER_FOCUS_ORDER,
   type SkirmishSetup,
   type SupportPower,
   type UnitKind,
@@ -82,7 +84,7 @@ import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
 import { constructionOn, migrateConstruction, prepTicks } from './construction';
-import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, DOCK_BUILD, GUNNERY_SIGHT, NAVAL_COMMAND_GATES, NAVAL_COMMAND_KINDS, type UpgradeId } from './rules';
+import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, DOCK_BUILD, GUNNERY_SIGHT, NAVAL_COMMAND_GATES, NAVAL_COMMAND_KINDS, type FoeProfile, type UpgradeId } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
@@ -163,7 +165,9 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Sides and mode: anything but 2, 3 or 4 sides falls back to the base's; anything but 'ffa' or
   // 'teams' is 'ffa'; two sides are always 'ffa'.
   const sides = r.sides === 2 || r.sides === 3 || r.sides === 4 ? r.sides : base.sides === 3 || base.sides === 4 ? base.sides : 2;
-  const mode: SideMode = sides > 2 && r.mode === 'teams' ? 'teams' : 'ffa';
+  const mode: SideMode = sides > 2 && (r.mode === 'teams' || r.mode === 'alone') ? r.mode : 'ffa';
+  // 2026-12-06: how much the computers aim at the player. Absent (every setup saved before then) or junk: 'normal'.
+  const computerFocus: ComputerFocus = COMPUTER_FOCUS_ORDER.includes(r.computerFocus as ComputerFocus) ? (r.computerFocus as ComputerFocus) : 'normal';
   // Research mode (round 5b): standard tech is always 'classic'.
   const research: ResearchMode = tech === 'standard' ? 'classic' : r.research === 'classic' || r.research === 'lines' ? r.research : base.research;
   // Game pace (round 6; the cards call it game size): anything not a pace takes the base's. Kept on
@@ -220,6 +224,10 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // round7:adaptive end.
   // Round 9: the sharper commander, on only when exactly true (absent on an older setup: off).
   const sharpCommander = r.sharpCommander === true;
+  // 2026-12-12: long-game plans (aiPlans.ts), on only when exactly true (absent on an older setup: off).
+  const longPlans = r.longPlans === true;
+  // 2026-12-12: the commander's memory of this player (aiMemory.ts): kept only when well formed.
+  const foe = normaliseFoe(r.foe);
   // Advanced production (2026-11-22): on only when exactly true, and only with territory.
   const production = territory && (typeof r.production === 'boolean' ? r.production : (base.production ?? false));
   // Army upkeep (2026-11-27): on only when exactly true, and only with advanced production.
@@ -251,7 +259,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
   // Naval Command (round 12; navalcommand.ts): likewise.
   const navalCommand = tech === 'advanced' && research === 'lines' && r.navalCommand === true;
-  return { map, tech, credits, ore, sides, mode, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, ...(grand ? { grand } : {}) };
+  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -259,6 +267,17 @@ export const researchModeOf = (s: GameState): ResearchMode =>
   !s.mission && s.setup && s.setup.tech === 'advanced' && s.setup.research === 'lines' ? 'lines' : 'classic';
 
 /** The pace in force. A mission, a battle without a setup and a save without the field: 'quick'. */
+/** A remembered player profile as saved, or null when absent or malformed (aiMemory.ts). */
+export function normaliseFoe(v: unknown): FoeProfile | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const f = (k: string): number | null => (typeof o[k] === 'number' && Number.isFinite(o[k]) ? Math.max(0, Math.min(1, o[k] as number)) : null);
+  const battles = typeof o.battles === 'number' && Number.isInteger(o.battles) && o.battles > 0 ? Math.min(99, o.battles) : null;
+  const turtle = f('turtle'), greed = f('greed'), antiAir = f('antiAir'), aggression = f('aggression');
+  if (battles === null || turtle === null || greed === null || antiAir === null || aggression === null) return null;
+  return { battles, turtle, greed, antiAir, aggression };
+}
+
 export const paceOf = (s: GameState): GamePace => (!s.mission && s.setup ? s.setup.pace ?? 'quick' : 'quick');
 /** The difficulty's numbers for this battle (difficultyForPace with paceOf). */
 export const difficultyFor = (s: GameState, diff: Difficulty, owner: Owner = 1): DifficultySpec =>

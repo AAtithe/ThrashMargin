@@ -67,6 +67,20 @@ function setupTests(ok: Ok): void {
   ok(teamsFor(4, 'ffa').join() === '0,1,2,3', 'teamsFor: four sides free for all, each its own team');
   ok(teamsFor(3, 'teams').join() === '0,1,0', 'teamsFor: three sides as teams, sides 0 and 2 against side 1');
   ok(teamsFor(4, 'teams').join() === '0,1,0,1', 'teamsFor: four sides as teams, 0 and 2 against 1 and 3');
+  // 2026-12-06: all against you, and how much the computers aim at the player.
+  ok(teamsFor(2, 'alone').join() === '0,1', 'teamsFor: two sides all against you are [0, 1]');
+  ok(teamsFor(3, 'alone').join() === '0,1,1' && teamsFor(4, 'alone').join() === '0,1,1,1', 'teamsFor: all against you puts every computer on one team');
+  for (const n of [3, 4] as const) ok(normaliseSetup({ sides: n, mode: 'alone' }).mode === 'alone', `normaliseSetup keeps all against you with ${n} sides`);
+  ok(normaliseSetup({ sides: 2, mode: 'alone' }).mode === 'ffa', 'normaliseSetup: two sides all against you read as free for all');
+  ok(DEFAULT_SETUP.computerFocus === 'normal' && LEGACY_SETUP.computerFocus === 'normal', 'the default and legacy setups state computer focus Normal');
+  ok(normaliseSetup({ sides: 3 }).computerFocus === 'normal', 'computer focus left out (every setup saved before it) reads as Normal');
+  for (const junk of ['Low', 'max', 1, null, {}]) ok(normaliseSetup({ sides: 3, computerFocus: junk as never }).computerFocus === 'normal', `computer focus ${JSON.stringify(junk)} reads as Normal`);
+  for (const f of ['low', 'normal', 'high'] as const) ok(normaliseSetup({ sides: 4, computerFocus: f }).computerFocus === f, `computer focus ${f} is kept`);
+  const lone = createInitialState('alone', 'alone', { seed: 'alone', createdAt: 0, setup: { map: 'plains', tech: 'standard', credits: 3000, ore: 'normal', sides: 4, mode: 'alone' } });
+  ok(JSON.stringify(lone.teams) === '[0,1,1,1]', 'all against you, four sides: teams [0, 1, 1, 1]');
+  ok(enemiesOf(lone, 0).join() === '1,2,3' && ([1, 2, 3] as Owner[]).every(o => enemiesOf(lone, o).join() === '0'), 'all against you: the computers fight only the player');
+  ok(lone.players[0].credits > lone.players[1].credits && lone.players[1].credits === lone.players[3].credits, 'all against you: the player, alone against a team, starts with more credits');
+  ok(([1, 2, 3] as Owner[]).every(o => chooseEnemy(copy(lone), o) === 0), 'all against you: every computer aims at the player');
 
   // A battle of each kind, as created.
   for (const [n, mode] of [[3, 'ffa'], [3, 'teams'], [4, 'ffa'], [4, 'teams']] as [3 | 4, SideMode][]) {
@@ -184,7 +198,9 @@ function commanderTests(ok: Ok): void {
     ok(f !== null && neighbours[o].includes(f), `four sides: side ${o} first aims at a neighbour (${f})`);
     ok(s.ai[o].focus === f && s.ai[o].focusUntil === s.tick + FOCUS_TICKS, `four sides: side ${o} remembers its choice for ${FOCUS_TICKS} ticks`);
   }
-  ok(new Set(first).size === 4, `four sides: on a symmetric map no side is everyone's first choice (${first.join(', ')})`);
+  // Since PLAYER_PULL (2026-12-06) the player may be two computers' first choice, never all three's.
+  const onPlayer = first.slice(1).filter(f => f === 0).length;
+  ok(new Set(first).size >= 3 && onPlayer >= 1 && onPlayer < 3, `four sides: on a symmetric map no side is everyone's first choice, and the player is some computer's (${first.join(', ')})`);
   // Sticky while the focus stands, even when another enemy looks better.
   const sticky = copy(s);
   sticky.units = sticky.units.filter(u => u.owner !== first[0] && u.owner !== 0);
@@ -207,6 +223,47 @@ function commanderTests(ok: Ok): void {
   const none = copy(alone);
   none.buildings = none.buildings.filter(b => b.owner === 0);
   ok(chooseEnemy(none, 0) === null, 'no enemy standing: null');
+
+  // 2026-12-06: the player is the computers' main opponent (PLAYER_PULL), without every computer
+  // piling onto one side (CROWD). On the three-sided maps the two computers sit as near each other
+  // as the player, and before PLAYER_PULL they aimed at each other from the first wave.
+  for (const map of ['plains', 'canyon', 'lakes'] as const) {
+    const three = newBattle(`ai-player-${map}`, 3, 'ffa', map, 'standard', false);
+    ok(chooseEnemy(three, 1) === 0, `three sides, ${map}: the first computer to choose aims at the player`);
+    const four = newBattle(`ai-player4-${map}`, 4, 'ffa', map, 'standard', false);
+    const picks = ([1, 2, 3] as Owner[]).map(o => chooseEnemy(four, o));
+    ok(picks.includes(0) && !picks.every(f => f === 0), `four sides, ${map}: some computers aim at the player, not all (${picks.join(', ')})`);
+  }
+  // The settings. Low is the commander before 2026-12-06: on the three-sided maps the two computers
+  // aim at each other first. High: both aim at the player, and in four sides more of them than Normal.
+  for (const map of ['plains', 'canyon', 'lakes'] as const) {
+    const at = (focus: 'low' | 'normal' | 'high', n: 3 | 4): (Owner | null)[] => {
+      const b = createInitialState(`focus-${map}`, 'f', { seed: `focus-${map}`, createdAt: 0, setup: { map, tech: 'standard', credits: 3000, ore: 'normal', sides: n, mode: 'ffa', computerFocus: focus } });
+      return (n === 3 ? [1, 2] : [1, 2, 3] as Owner[]).map(o => chooseEnemy(b, o as Owner));
+    };
+    ok(at('low', 3).join() === '2,1', `computer focus Low, three sides, ${map}: the computers aim at each other, as before 2026-12-06 (${at('low', 3).join()})`);
+    ok(at('high', 3).every(f => f === 0), `computer focus High, three sides, ${map}: both computers aim at the player (${at('high', 3).join()})`);
+    const onPlayer = (f: 'low' | 'normal' | 'high') => at(f, 4).filter(x => x === 0).length;
+    ok(onPlayer('low') <= onPlayer('normal') && onPlayer('normal') <= onPlayer('high'), `computer focus, four sides, ${map}: Low, Normal, High put no fewer computers on the player in turn (${onPlayer('low')}, ${onPlayer('normal')}, ${onPlayer('high')})`);
+  }
+  // Crowding: with the other computer already on the player and the pull cancelled out by distance,
+  // the second computer goes for the side nobody is aiming at.
+  const crowd = newBattle('ai-crowd', 3, 'ffa', 'plains', 'standard', false);
+  crowd.ai[1].focus = 0;
+  crowd.ai[1].focusUntil = crowd.tick + FOCUS_TICKS;
+  const alone2 = copy(crowd);
+  delete alone2.ai[1].focus;
+  const freeChoice = chooseEnemy(alone2, 2);
+  const crowdedChoice = chooseEnemy(crowd, 2);
+  ok(freeChoice === 0 && crowdedChoice === 1, `three sides: a computer aims at the player alone (${freeChoice}), at the other computer when that one is already on the player (${crowdedChoice})`);
+  // The autopilot in side 0's seat chooses as it always did: no pull, no crowding.
+  const auto = newBattle('ai-auto', 3, 'ffa', 'plains', 'standard', false);
+  auto.ai[1].focus = 2;
+  auto.ai[2].focus = 1;
+  const autoA = chooseEnemy(copy(auto), 0);
+  delete auto.ai[1].focus;
+  delete auto.ai[2].focus;
+  ok(chooseEnemy(auto, 0) === autoA, "side 0's own choice ignores what the computers aim at");
 
   // Teams: never an ally; an ally's focus is preferred.
   const t = newBattle('ai-teams', 4, 'teams', 'plains', 'standard', false);
@@ -346,8 +403,11 @@ function battleTests(ok: Ok): void {
       const label = `${sides} sides ${mode === 'ffa' ? 'free for all' : 'teams'}, ${map}, ${tech}`;
       runs.push({ label, winner: s.winner, tick: s.tick });
       for (let o = 0; o < sides; o++) ok(s.players[o].stats.harvested > 0, `${label}: side ${o} harvested ore`);
-      // The Expanse's walls make every march long, so its battles fight later within the same cap.
-      ok(shots > (map === 'expanse' ? 20 : 50), `${label}: there was fighting (${shots} shots seen)`);
+      // Shots are sampled every 40 ticks, so a short battle shows few: count what fell as well.
+      // (2026-12-06: with the computers aiming at the player, a free-for-all can end in ten minutes.
+      // The Expanse's walls make every march long, so its battles fight later within the same cap.)
+      const killed = s.players.reduce((n, p) => n + p.stats.killed, 0);
+      ok(shots > 15 && killed >= 10, `${label}: there was fighting (${shots} shots seen, ${killed} destroyed)`);
       ok(allyShots === 0, `${label}: no shot at an ally (${allyShots} of ${shots})`);
       // The Island's Arsenal held eight minutes wins without a conquest (fireline-maps-island-expanse.md).
       const held = s.winner !== null && s.log.some(l => /Arsenal is ours, held|held the Arsenal eight minutes/.test(l.text));
