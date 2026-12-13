@@ -190,6 +190,11 @@ export type UnitKind =
   | 'frigate'
   | 'cruiser'
   | 'minesweeper'
+  // Island and Expanse, round two (fireline-maps-island-expanse-2.md): the airlift, the carrier and the sonic jet.
+  | 'lifter'
+  | 'blackhawk'
+  | 'aircraftcarrier'
+  | 'sonicjet'
   | HeroKind;
 export type BuildingKind =
   | 'hq'
@@ -308,6 +313,12 @@ export interface UnitSpec {
   detector?: true;
   /** Air war: infantry it can carry (the Troop Carrier). Absent on the rest. */
   carries?: number;
+  /** Round two: an aircraft that carries vehicles as well as infantry (the Heavy Lifter). Absent on the rest. */
+  carriesVehicles?: true;
+  /** Round two: aircraft places on its deck (the Aircraft Carrier), where they refuel, rearm and are mended. Absent on the rest. */
+  deck?: number;
+  /** Round two: flown only by a support power, never trained (the Sonic Jet). Absent on the rest. */
+  powerOnly?: true;
   // High tiers (2026-11-28; hightiers.ts). Each absent on every other kind.
   /** The tier it belongs to (3, 4 or 5), for the build panel and How to play. */
   tier?: 3 | 4 | 5;
@@ -1117,15 +1128,18 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     category: 'air',
     cost: 1800,
     buildTicks: 180,
-    hp: 480,
+    // 2026-12-13: stronger (the owner: not strong enough). Was 480 hp, speed 0.1, 75 damage every 28 ticks at
+    // range 5, six loads rearmed at 18 ticks each: 450 a sortie against a Gunship's 304, for 400 more credits and a
+    // research. Now 680 hp, a little faster, 100 every 20 at range 5.5, ten loads at 14: 1000 a sortie.
+    hp: 680,
     armor: 'aircraft',
-    speed: 0.1,
-    sight: 7,
-    weapon: { kind: 'rocket', damage: 75, range: 5, cooldown: 28, canHitAir: false },
+    speed: 0.115,
+    sight: 8,
+    weapon: { kind: 'rocket', damage: 100, range: 5.5, cooldown: 20, canHitAir: false },
     requires: ['helipad'],
     research: 'radar',
     airRole: 'strafe',
-    blurb: 'Heavy attack helicopter. Anti-armour missiles that wreck vehicles and barely scratch infantry. Tougher and slower than a Gunship.',
+    blurb: 'Heavy attack helicopter. Ten anti-armour missiles that wreck vehicles and structures and barely scratch infantry. Far tougher than a Gunship, and outranges most flak.',
   },
   jammer: {
     name: 'Jammer',
@@ -1337,7 +1351,68 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     research: 'navalstrike',
     sweeper: true,
     blurb: 'Lays sea mines (four a load, restocked at a Naval Yard or Dry Dock), finds enemy mines three tiles off and clears them.',
+  },  // ---- Island and Expanse, round two (fireline-maps-island-expanse-2.md) -----------------------
+  lifter: {
+    name: 'Heavy Lifter',
+    category: 'air',
+    cost: 2400,
+    buildTicks: 240,
+    hp: 760,
+    armor: 'aircraft',
+    speed: 0.14,
+    sight: 7,
+    requires: ['helipad', 'factory', 'researchlab'],
+    airRole: 'transport',
+    blurb: 'Transport plane for four vehicles or tanks, or eight infantry (a vehicle takes two places). Right-click it with units to board; Unload sets them down wherever it lands. Unarmed; takes a whole Helipad.',
+    carries: 8,
+    carriesVehicles: true,
   },
+  blackhawk: {
+    name: 'Black Hawk',
+    category: 'air',
+    cost: 1500,
+    buildTicks: 160,
+    hp: 480,
+    armor: 'aircraft',
+    speed: 0.21,
+    sight: 8,
+    weapon: { kind: 'bullet', damage: 14, range: 4.5, cooldown: 6, canHitAir: true },
+    requires: ['helipad', 'barracks', 'researchlab'],
+    airRole: 'transport',
+    blurb: 'Assault helicopter for eight infantry, with door guns that fire at anything in reach as it flies, ground or air. Right-click it with infantry to board; Unload sets them down where it hovers.',
+    carries: 8,
+  },
+  aircraftcarrier: {
+    name: 'Aircraft Carrier',
+    category: 'naval',
+    cost: 3600,
+    buildTicks: 320,
+    hp: 1900,
+    armor: 'ship',
+    speed: 0.07,
+    sight: 10,
+    weapon: { kind: 'flak', damage: 22, range: 6, cooldown: 8, canHitAir: true, canHitGround: false },
+    requires: ['shipyard', 'techcentre'],
+    blurb: 'A floating airfield for four aircraft: they refuel, rearm and are mended on deck. Right-click it with aircraft to base them there. Close-in flak only; aircraft on deck go down with it.',
+    deck: 4,
+  },
+  sonicjet: {
+    name: 'Sonic Jet',
+    category: 'air',
+    cost: 0,
+    buildTicks: 1,
+    hp: 300,
+    armor: 'aircraft',
+    speed: 1.6,
+    sight: 6,
+    weapon: { kind: 'bomb', damage: 220, range: 4, cooldown: 2, splash: 1.6, canHitAir: false },
+    requires: ['airfield'],
+    airRole: 'strafe',
+    jet: true,
+    powerOnly: true,
+    blurb: 'The Air strike: supersonic jets that cross the map in seconds, drop guided bombs on the strike point and are gone.',
+  },
+
 };
 
 export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
@@ -2038,11 +2113,15 @@ export const AIR_MENU: UnitKind[] = ['reconplane', 'gunship', 'interceptor', 'ca
   // High tiers (2026-11-28): the drone section and the high-altitude planes, last.
   'scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber',
   // Air Command (round 9): last, so turning it on moves no item already listed.
-  'strikefighter', 'warhawk', 'jammer'];
+  'strikefighter', 'warhawk', 'jammer',
+  // Round two (fireline-maps-island-expanse-2.md): the airlift, last.
+  'lifter', 'blackhawk'];
 /** Ships in the order the Naval tab offers them. */
 export const NAVAL_MENU: UnitKind[] = ['gunboat', 'destroyer', 'landingcraft', 'submarine', 'battleship',
   // Naval Command (round 12): last, so turning it on moves no item already listed.
-  'frigate', 'minesweeper', 'cruiser'];
+  'frigate', 'minesweeper', 'cruiser',
+  // Round two (fireline-maps-island-expanse-2.md): last, so it moves no item already listed.
+  'aircraftcarrier'];
 
 /**
  * The original game: six structures (and the Command Yard) and six units. A skirmish set up with
@@ -2474,7 +2553,7 @@ export const POWERS: Record<SupportPower, PowerSpec> = {
   // Air Command (round 9): granted by the Airfield (SKIRMISH_POWERS), which only an Air Command battle offers.
   airstrike: {
     name: 'Air strike',
-    blurb: 'Two fighters come in from your edge of the map, make one strafing pass over ground you have scouted and leave. Anti-air on the way can shoot them down.',
+    blurb: 'Three supersonic jets cross the map in seconds from your edge, drop six guided bombs on ground you have scouted and are gone before most anti-air can turn.',
     cooldown: 2400,
     radius: 3,
   },
@@ -3062,8 +3141,20 @@ export const MAP_TILES_MAX = 448;
 export const MAP_TILES_MAX_BALANCED = 160;
 /** Whether a size carries ravines and ruined cities (the generators' hazards pass). Vast only: the other sizes stay exactly as balanced. */
 export const sizeHasHazards = (size: MapSize | undefined): boolean => size === 'vast' || size === 'continental';
+/**
+ * Expanse, round two (fireline-maps-island-expanse-2.md): an Expanse map is this many times as wide and
+ * tall as other maps of its size, at the sizes that leave room for it under MAP_TILES_MAX (standard,
+ * large, huge). Vast and continental already sit at that limit and keep their width.
+ */
+export const EXPANSE_SCALE = 2;
+const EXPANSE_SCALED: readonly MapSize[] = ['standard', 'large', 'huge'];
+/** A map's width and height in tiles, by size, side count and map type (the Expanse is wider, EXPANSE_SCALE). */
+export const mapTilesOf = (size: MapSize, sides: 2 | 3 | 4, type?: MapType | 'random'): number =>
+  MAP_SIZE_TILES[size][sides] * (type === 'expanse' && EXPANSE_SCALED.includes(size) ? EXPANSE_SCALE : 1);
+/** Every width a skirmish map of this many sides may have: the sizes', and the Expanse's wider ones. */
+export const mapWidthsFor = (sides: 2 | 3 | 4): number[] => MAP_SIZES.flatMap(z => [mapTilesOf(z, sides), mapTilesOf(z, sides, 'expanse')]);
 /** A setup's map width and height in tiles. Setups from before round 5 have no size: 'standard'. */
-export const mapTilesFor = (setup: Pick<SkirmishSetup, 'sides' | 'size'>): number => MAP_SIZE_TILES[setup.size ?? 'standard'][setup.sides];
+export const mapTilesFor = (setup: Pick<SkirmishSetup, 'sides' | 'size'> & { map?: MapType | 'random' }): number => mapTilesOf(setup.size ?? 'standard', setup.sides, setup.map);
 /** What the lobby says about each size: roughly how long a battle against the computer runs (measured, round 5 build log). */
 export const MAP_SIZE_BLURBS: Record<MapSize, string> = {
   standard: 'The original size. Battles run about 20 minutes.',
@@ -3176,7 +3267,7 @@ export const AIR_AMMO: Partial<Record<UnitKind, number>> = { gunship: 8, bomber:
   // Air Command (round 9): the Strike Fighter's loads (rockets and missiles alike), the Warhawk's
   // missiles, and the Jammer's fuel (a load every FUEL_TICKS, as the Recon Plane's).
   strikefighter: 8,
-  warhawk: 6,
+  warhawk: 10,
   jammer: 16,
 };
 /** Ticks on its Helipad to put back one load (Air frames shortens it). */
@@ -3189,7 +3280,7 @@ export const REARM_TICKS: Partial<Record<UnitKind, number>> = { gunship: 12, bom
   stratos: 12,
   shadowbomber: 26,
   strikefighter: 12,
-  warhawk: 18,
+  warhawk: 14,
   jammer: 10,
 };
 /** Ticks between bombs in a run: with the Bomber's speed, a bomb about every 0.9 tiles. */
@@ -3235,7 +3326,7 @@ export const RIDE_SLOTS: Record<'infantry' | 'vehicle', number> = { infantry: 1,
 /** Countermeasures (research): what anti-air weapons do to this side's aircraft. */
 export const COUNTERMEASURES_DAMAGE = 0.75;
 /** Helipad places an aircraft takes (HELIPAD_SLOTS each): one, but the Heavy Bomber takes a whole pad. */
-export const AIR_SLOTS: Partial<Record<UnitKind, number>> = { heavybomber: 2 };
+export const AIR_SLOTS: Partial<Record<UnitKind, number>> = { heavybomber: 2, /* round two */ lifter: 2 };
 export const airSlotsOf = (kind: UnitKind): number => AIR_SLOTS[kind] ?? 1;
 /** Tiles from a Troop Carrier within which infantry ordered aboard climb in. */
 export const BOARD_RANGE = 2.3;
@@ -3463,14 +3554,32 @@ export const JAM_DAMAGE = 0.6;
 export const AIR_SUPERIORITY_DAMAGE = 1.2;
 export const AIR_SUPERIORITY_KINDS: readonly UnitKind[] = ['strikefighter', 'interceptor'];
 /** The Air strike: the fighters that fly it, and the loads each carries on the pass. */
-export const AIR_STRIKE_KIND: UnitKind = 'strikefighter';
-export const AIR_STRIKE_PLANES = 2;
-export const AIR_STRIKE_LOADS = 5;
-/** The Air strike: ticks between a fighter's rockets on its pass, and what each does against its rockets' own damage. */
-export const AIR_STRIKE_GAP = 6;
-export const AIR_STRIKE_DAMAGE = 1.5;
-/** The Air strike: the two fighters fly this far apart, side by side. */
-export const AIR_STRIKE_SPREAD = 1.2;
+// Round two (2026-12-13, the owner: slow and pointless): Sonic Jets, not two Strike Fighters. It was two
+// fighters at a Strike Fighter's speed (0.3 a tick, so half a minute across a large map) firing five rockets
+// each, 36 x 1.5 at most per rocket and a third of that at infantry. Now three jets at 1.6 a tick (a standard map in
+// four seconds), each dropping two 220 bombs with splash on the strike point.
+export const AIR_STRIKE_KIND: UnitKind = 'sonicjet';
+export const AIR_STRIKE_PLANES = 3;
+export const AIR_STRIKE_LOADS = 2;
+/** The Air strike: ticks between a jet's bombs on its pass, and what each does against its bombs' own damage. */
+export const AIR_STRIKE_GAP = 2;
+export const AIR_STRIKE_DAMAGE = 1;
+/** The Air strike: the jets fly this far apart, side by side. */
+export const AIR_STRIKE_SPREAD = 1.4;
+// ---- Island and Expanse, round two (fireline-maps-island-expanse-2.md): fuel on the Island ----------------
+/**
+ * An aircraft's tank on the Island, in tiles flown, as a share of the map's width. Bases there stand about
+ * 0.8 of the width apart, so out and back an aircraft reaches a little past the island but never the far
+ * shore: striking the enemy base takes a carrier, or a pad, further forward.
+ */
+export const ISLAND_FUEL_RANGE = 0.95;
+/** Hovering burns this share of its speed in fuel every tick (flying burns the distance flown). */
+export const FUEL_HOVER_BURN = 0.5;
+/** Ticks landed to fill an empty tank. */
+export const FUEL_REFUEL_TICKS = 40;
+/** Tiles of fuel kept in hand when an aircraft turns for the nearest place to land. */
+export const FUEL_TURN_MARGIN = 3;
+
 /** Tiles round a Troop Carrier within which it sets its infantry down; nowhere to stand within it, it cannot unload. */
 export const UNLOAD_RADIUS = 3;
 

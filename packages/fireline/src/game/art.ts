@@ -363,6 +363,12 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
     case 'heavybomber':
       drawHeavyBomber(ctx, team, pose);
       break;
+    // Island and Expanse, round two.
+    case 'blackhawk':
+    case 'lifter':
+    case 'sonicjet':
+      drawAircraft(ctx, kind, team, pose);
+      break;
     case 'gunboat':
     case 'destroyer':
     case 'submarine':
@@ -372,6 +378,8 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
     case 'frigate':
     case 'cruiser':
     case 'minesweeper':
+    // Round two.
+    case 'aircraftcarrier':
       drawShip(ctx, kind, team, pose);
       break;
     // round5:C begin. Engineering vehicles (fireline-round5-design.md): its units' cases, appended here.
@@ -1679,7 +1687,7 @@ export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: 
 
 // ---- The naval war (2026-11-11) ----------------------------------------------------------------
 
-type ShipKind = 'gunboat' | 'destroyer' | 'submarine' | 'battleship' | 'landingcraft' | /* Naval Command (round 12) */ 'frigate' | 'cruiser' | 'minesweeper';
+type ShipKind = 'gunboat' | 'destroyer' | 'submarine' | 'battleship' | 'landingcraft' | /* Naval Command (round 12) */ 'frigate' | 'cruiser' | 'minesweeper' | /* round two */ 'aircraftcarrier';
 
 /** Hull length and beam of each ship, in pixels, nose along +x. */
 const SHIP_SIZE: Record<ShipKind, [number, number]> = {
@@ -1692,6 +1700,8 @@ const SHIP_SIZE: Record<ShipKind, [number, number]> = {
   frigate: [30, 8],
   cruiser: [42, 11],
   minesweeper: [24, 8],
+  // Island and Expanse, round two: the flat-top, longest of all.
+  aircraftcarrier: [56, 16],
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -10405,7 +10415,7 @@ function drawGeneral(ctx: Ctx, team: Team, p: UnitPose) {
 // sonar's pulse are drawn live.
 
 /** Each ship's catalogue number (the 6x family: hulls). */
-const SHIP_NO: Record<ShipKind, string> = { gunboat: '62', landingcraft: '64', submarine: '66', destroyer: '67', battleship: '69', /* Naval Command (round 12) */ minesweeper: '71', frigate: '73', cruiser: '75' };
+const SHIP_NO: Record<ShipKind, string> = { gunboat: '62', landingcraft: '64', submarine: '66', destroyer: '67', battleship: '69', /* Naval Command (round 12) */ minesweeper: '71', frigate: '73', cruiser: '75', /* round two */ aircraftcarrier: '79' };
 
 /** A hull's plan, nose along +x, clockwise on screen: a trainera's fine bow, or a blunt ramp bow. */
 function hullPlan(kind: ShipKind): Pt[] {
@@ -10861,6 +10871,28 @@ function shipDeck(ctx: Ctx, kind: ShipKind, team: Team, a: number, cargo: number
     numeral(ctx, no, 18.6, 0, 2.0, team.stripe, Math.PI / 2);
     courtLines(ctx, -20.2, -17.0, -3.0, 1.2, 6, team.stripe);
     courtLines(ctx, -20.2, -17.0, 1.8, 1.2, 6, team.stripe);
+  } else if (kind === 'aircraftcarrier') {
+    // Round two: a flight deck of graphite end to end, its centreline dashed in bone, landing spots ringed
+    // in the stripe, the island to starboard with the side's funnel band, and a flak mount at each corner.
+    gfacet(ctx, box(-L / 2 + 1.4, -B / 2 + 1.1, L - 4.2, B - 2.2), a, 0.3, { main: '#3a3f44', dark: '#1e2124', light: '#5a6066' }, 0.1, 0.4);
+    ctx.fillStyle = LB.bone;
+    for (let i = 0; i < 9; i++) ctx.fillRect(-L / 2 + 3 + i * 5, -0.2, 2.6, 0.4);
+    for (let i = 0; i < 4; i++) {
+      ctx.strokeStyle = team.stripe;
+      ctx.lineWidth = 0.4;
+      circle(ctx, 14 - i * 9, -2.2, 1.6);
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(0, B / 2 - 3.2);
+    deckhouse(ctx, a, 2, 9, 3.2);
+    deckhouse(ctx, a, 2.6, 4, 2.2, true, { main: '#ece6d8', dark: '#8a8476', light: '#ffffff' });
+    funnel(ctx, a, team, 0.4, 1.8, 1.4);
+    mast(ctx, 4.2, 2.4);
+    ctx.restore();
+    insignia(ctx, team, -14, 3.6, 1.2);
+    numeral(ctx, no, L / 2 - 5, 0, 2.4, team.stripe, Math.PI / 2);
+    for (const [x, y] of [[L / 2 - 6, -B / 2 + 2], [L / 2 - 6, B / 2 - 2], [-L / 2 + 4, -B / 2 + 2], [-L / 2 + 4, B / 2 - 2]]) disc(ctx, x, y, 1.2, LB.ink, 0.25);
   } else if (kind === 'minesweeper') {
     // Naval Command (round 12): a small gun forward, the house amidships, mine rails and a davit aft.
     barbette(ctx, 7.6, 1.5);
@@ -10910,7 +10942,7 @@ function shipDeck(ctx: Ctx, kind: ShipKind, team: Team, a: number, cargo: number
 }
 
 /** Half the side of each ship's stamp. */
-const SHIP_HALF: Record<ShipKind, number> = { gunboat: 18, landingcraft: 21, submarine: 21, destroyer: 24, battleship: 34, /* Naval Command (round 12) */ minesweeper: 18, frigate: 22, cruiser: 29 };
+const SHIP_HALF: Record<ShipKind, number> = { gunboat: 18, landingcraft: 21, submarine: 21, destroyer: 24, battleship: 34, /* Naval Command (round 12) */ minesweeper: 18, frigate: 22, cruiser: 29, /* round two */ aircraftcarrier: 38 };
 const SHIP_ANGLES = 64;
 
 /**
@@ -10959,6 +10991,8 @@ function drawShip(ctx: Ctx, kind: ShipKind, team: Team, p: UnitPose) {
   } else if (kind === 'frigate') shipTurret(ctx, team, a, 10, 1.8, rel, 5, 1, kick * 0.4, false);
   else if (kind === 'cruiser') shipTurret(ctx, team, a, 15, 2.6, rel, 7, 1, kick * 0.4, false);
   else if (kind === 'minesweeper') shipTurret(ctx, team, a, 7.6, 1.5, rel, 4, 1, kick, flash);
+  // Round two: the carrier's forward flak mount.
+  else if (kind === 'aircraftcarrier') shipTurret(ctx, team, a, L / 2 - 6, 1.4, rel, 4, 2, kick, flash);
   hullDamage(ctx, hp, p.t, L * 0.5, B * 0.5, 'live');
   ctx.restore();
 }
@@ -11011,7 +11045,11 @@ type AirKind =
   | 'firebrand'
   | 'heavybomber'
   | 'shadowbomber'
-  | 'stratos';
+  | 'stratos'
+  // Round two.
+  | 'blackhawk'
+  | 'lifter'
+  | 'sonicjet';
 type AirPart = 'body' | 'live';
 
 /** Positive shoelace: the winding `inset` and `gfacet` expect. */
@@ -11389,6 +11427,80 @@ const PLANS: Record<AirKind, Plan> = {
       [-14.2, 1.2],
     ]),
   },
+  // Island and Expanse, round two: the Black Hawk (the Gunship's frame, larger), the Heavy Lifter (the Heavy
+  // Bomber's wing on a wide-bodied hull) and the Sonic Jet (the Strike Fighter's, smaller).
+  blackhawk: {
+    s: 1.18,
+    wings: [cw(chamfer(-2.5, -9.5, 5, 19, 1.2))],
+    tails: [
+      cw([
+        [-19.2, -1.3],
+        [-21.8, -5.4],
+        [-19.8, -5.4],
+        [-16.8, -1.3],
+      ]),
+    ],
+    fus: cw([
+      [-6, -3.6],
+      [4, -4.6],
+      [9.6, -3.2],
+      [12, 0],
+      [9.6, 3.2],
+      [4, 4.6],
+      [-6, 3.6],
+      [-9, 0],
+    ]),
+    extra: [cw(chamfer(-20, -1.3, 13, 2.6, 0.8))],
+    rotors: [[0, 16]],
+  },  lifter: {
+    s: 1.45,
+    wings: pair([
+      [3.2, -2.8],
+      [-1.6, -20],
+      [-7.2, -20],
+      [-6.6, -2.8],
+    ]),
+    tails: pair([
+      [-13, -1.6],
+      [-16.4, -7],
+      [-18.8, -7],
+      [-17.4, -1.6],
+    ]),
+    fus: cw([
+      [-19.4, -3.06],
+      [-17, -4.42],
+      [8, -5.95],
+      [14, -4.42],
+      [16.4, 0.0],
+      [14, 4.42],
+      [8, 5.95],
+      [-17, 4.42],
+      [-19.4, 3.06],
+    ]),
+  },  sonicjet: {
+    s: 0.9,
+    wings: pair([
+      [3, -2.2],
+      [-6, -13],
+      [-9.5, -13],
+      [-6.6, -2.2],
+    ]),
+    tails: pair([
+      [-9, -1.8],
+      [-14, -6],
+      [-15.4, -6],
+      [-13.4, -1.8],
+    ]),
+    fus: cw([
+      [-13.4, -2.2],
+      [3, -2.7],
+      [10, -2],
+      [15.4, 0],
+      [10, 2],
+      [3, 2.7],
+      [-13.4, 2.2],
+    ]),
+  },
 };
 
 /** Catalogue numbers: 8x rotorcraft and drones, 9x fixed wing. */
@@ -11409,6 +11521,10 @@ const AIR_NO: Record<AirKind, string> = {
   heavybomber: '97',
   shadowbomber: '98',
   stratos: '99',
+  // Round two.
+  blackhawk: '87',
+  lifter: '89',
+  sonicjet: '9S',
 };
 
 /** Half the side of each aircraft's stamp. */
@@ -11429,6 +11545,10 @@ const AIR_HALF: Record<AirKind, number> = {
   heavybomber: 34,
   shadowbomber: 26,
   stratos: 26,
+  // Round two.
+  blackhawk: 30,
+  lifter: 38,
+  sonicjet: 19,
 };
 
 /** A wing or tail plane in the side's colour, held a shade down, lit per facing. */
@@ -11740,11 +11860,11 @@ function planform(ctx: Ctx, kind: AirKind, team: Team, a: number, fine: boolean,
 /** Each aircraft's airframe (part 'body', stamped) and its moving parts (part 'live'). */
 type AirFn = (ctx: Ctx, team: Team, p: UnitPose, a: number, part: AirPart) => void;
 
-function gunshipArt(kind: 'gunship' | 'kestrel'): AirFn {
+function gunshipArt(kind: 'gunship' | 'kestrel' | 'blackhawk'): AirFn {
   return (ctx, team, p, a, part) => {
     const fine = lod(ctx) >= FINE;
     const firing = p.firing ?? p.sinceShot < 0.15;
-    const blades = kind === 'kestrel' ? 2 : 3;
+    const blades = kind === 'kestrel' ? 2 : kind === 'blackhawk' ? 4 : 3;
     if (part === 'live') {
       rotor(ctx, team, -20.2, 2.4, 2.8, 2, -p.t * 60);
       if (firing && p.sinceShot < 0.1) for (const s of [-1, 1]) cutFlash(ctx, 4.6, s * 8.4, 3);
@@ -11979,13 +12099,13 @@ const reconArt: AirFn = (ctx, team, p, a, part) => {
   numeral(ctx, AIR_NO.reconplane, -6.4, 0, 1.6, team.stripe, Math.PI / 2);
 };
 
-function jetArt(kind: 'interceptor' | 'strikefighter' | 'jammer' | 'pathfinder'): AirFn {
+function jetArt(kind: 'interceptor' | 'strikefighter' | 'jammer' | 'pathfinder' | 'sonicjet'): AirFn {
   return (ctx, team, p, a, part) => {
     const fine = lod(ctx) >= FINE;
     const firing = p.firing ?? p.sinceShot < 0.15;
     const P = PLANS[kind];
     const tail = P.fus.reduce((m, q) => Math.min(m, q[0]), 0);
-    const twin = kind === 'strikefighter' || kind === 'pathfinder';
+    const twin = kind === 'strikefighter' || kind === 'pathfinder' || kind === 'sonicjet';
     if (part === 'live') {
       if (p.moving) {
         if (twin) for (const s of [-1, 1]) burner(ctx, tail, s * 1.3, 0.9, 6, p.t + s);
@@ -12095,10 +12215,10 @@ function jetArt(kind: 'interceptor' | 'strikefighter' | 'jammer' | 'pathfinder')
   };
 }
 
-function bomberArt(kind: 'bomber' | 'firebrand' | 'heavybomber'): AirFn {
+function bomberArt(kind: 'bomber' | 'firebrand' | 'heavybomber' | 'lifter'): AirFn {
   return (ctx, team, p, a, part) => {
     const fine = lod(ctx) >= FINE;
-    const heavy = kind === 'heavybomber';
+    const heavy = kind === 'heavybomber' || kind === 'lifter';
     const engines: [number, number][] = heavy
       ? [
           [1.6, 6.5],
@@ -12327,6 +12447,10 @@ const AIR_ART: Record<AirKind, AirFn> = {
   heavybomber: bomberArt('heavybomber'),
   shadowbomber: shadowArt,
   stratos: stratosArt,
+  // Round two.
+  blackhawk: gunshipArt('blackhawk'),
+  lifter: bomberArt('lifter'),
+  sonicjet: jetArt('sonicjet'),
 };
 const AIR_ANGLES = 64;
 

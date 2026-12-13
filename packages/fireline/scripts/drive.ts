@@ -113,6 +113,8 @@ import { sections as armourSections } from './drive-armour';
 import { sections as navalCommandSections } from './drive-navalcommand';
 // The Island and Expanse maps (fireline-maps-island-expanse.md): scripts/drive-islandmaps.ts.
 import { sections as islandMapsSections } from './drive-islandmaps';
+// Island and Expanse, round two (fireline-maps-island-expanse-2.md): no way across on foot, the airlift, the carrier, fuel, the Sonic Jets.
+import { sections as islandMaps2Sections } from './drive-islandmaps2';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
 // Long-game plans and the remembered foe (2026-12-12), from scripts/drive-plans.ts.
@@ -3119,6 +3121,7 @@ if (!CAMPAIGN_ONLY) {
     ...armourSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...navalCommandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...islandMapsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...islandMaps2Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...plansSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

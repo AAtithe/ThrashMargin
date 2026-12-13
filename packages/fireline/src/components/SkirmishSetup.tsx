@@ -22,7 +22,7 @@ import {
   LONE_SIDE_CREDITS,
   MAP_SIZE_BLURBS,
   MAP_SIZE_NAMES,
-  MAP_SIZE_TILES,
+  mapTilesOf,
   MAP_SIZES,
   SETUP_CREDIT_CHOICES,
   SIDE_COUNTS,
@@ -841,7 +841,8 @@ export function SetupStep({ n, title, hint, children }: { n: number; title: stri
 /** Round 5: the map's size, each with its tiles for this many sides and how long a battle runs. */
 function MapSizeField({ value, onPick }: { value: SkirmishSetup; onPick: (size: MapSize) => void }) {
   const size = value.size ?? 'standard';
-  const tiles = MAP_SIZE_TILES[size][value.sides];
+  // Round two: the Expanse is drawn wider than other maps of its size (EXPANSE_SCALE).
+  const tiles = mapTilesOf(size, value.sides, value.map);
   return (
     <div className="fl-setup-field">
       <Label>Map size</Label>

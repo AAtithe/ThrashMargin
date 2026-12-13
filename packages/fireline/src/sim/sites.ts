@@ -188,7 +188,7 @@ function inShare0(m: SiteMap, cx: number, cy: number): boolean {
 }
 
 /** Every tile reachable on foot from side 0's yard, with the yards and these footprints closed. */
-function reachable(m: SiteMap, spots: SiteSpot[]): Uint8Array {
+function reachable(m: SiteMap, spots: SiteSpot[], everyBase = false): Uint8Array {
   const W = m.w;
   const H = m.h;
   const closed = new Uint8Array(W * H);
@@ -198,16 +198,17 @@ function reachable(m: SiteMap, spots: SiteSpot[]): Uint8Array {
   for (const st of m.starts) close(st.x, st.y, 3, 3);
   for (const p of spots) close(p.x, p.y, SITES[p.kind].w, SITES[p.kind].h);
   const seen = new Uint8Array(W * H);
-  const st = m.starts[0];
   const queue: number[] = [];
-  for (let ty = st.y - 1; ty <= st.y + 3; ty++)
-    for (let tx = st.x - 1; tx <= st.x + 3; tx++) {
-      if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
-      const k = ty * W + tx;
-      if (closed[k] || seen[k] || !isWalkable(m.tiles[k])) continue;
-      seen[k] = 1;
-      queue.push(k);
-    }
+  // Split maps (round two): from every base, each on ground of its own; otherwise from side 0's, as always.
+  for (const st of everyBase ? m.starts : [m.starts[0]])
+    for (let ty = st.y - 1; ty <= st.y + 3; ty++)
+      for (let tx = st.x - 1; tx <= st.x + 3; tx++) {
+        if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+        const k = ty * W + tx;
+        if (closed[k] || seen[k] || !isWalkable(m.tiles[k])) continue;
+        seen[k] = 1;
+        queue.push(k);
+      }
   for (let head = 0; head < queue.length; head++) {
     const k = queue[head];
     const x = k % W;
@@ -233,10 +234,18 @@ function reachable(m: SiteMap, spots: SiteSpot[]): Uint8Array {
 /** True when the sites close off no walkable ground and every site has open ground beside it. */
 function connected(m: SiteMap, spots: SiteSpot[]): boolean {
   const W = m.w;
-  const seen = reachable(m, spots);
+  const split = splitMap(m);
+  const seen = reachable(m, spots, split);
   const closed = new Uint8Array(m.w * m.h);
   for (const st of m.starts) for (let ty = st.y; ty < st.y + 3; ty++) for (let tx = st.x; tx < st.x + 3; tx++) closed[ty * W + tx] = 1;
   for (const p of spots) for (let ty = p.y; ty < p.y + SITES[p.kind].h; ty++) for (let tx = p.x; tx < p.x + SITES[p.kind].w; tx++) closed[ty * W + tx] = 1;
+  // A split map (round two): ground no base walks to is the map's own (an island, an upland reached by
+  // air); the sites may close off none of what the bases walk to without them.
+  if (split) {
+    const before = reachable(m, [], true);
+    for (let k = 0; k < m.tiles.length; k++) if (!closed[k] && before[k] && !seen[k]) return false;
+    return true;
+  }
   // The Island map's central island is reached by sea or air, never on foot (fireline-maps-island-expanse.md).
   const isle = islandOf(m);
   for (let k = 0; k < m.tiles.length; k++) if (!closed[k] && isWalkable(m.tiles[k]) && !seen[k] && !isle?.[k]) return false;
@@ -244,15 +253,31 @@ function connected(m: SiteMap, spots: SiteSpot[]): boolean {
 }
 
 /** The central island's tiles on a map that has one (the Island map), from the map's own ground; null otherwise. */
+/**
+ * Whether no base walks to another on this map (round two's Island and Expanse): side 0's ground, without
+ * any site, misses another base's yard.
+ */
+export function splitMap(m: SiteMap): boolean {
+  if (m.starts.length < 2) return false;
+  const reach = reachable(m, []);
+  const W = m.w;
+  return m.starts.slice(1).some(st => {
+    for (let ty = st.y - 1; ty <= st.y + 3; ty++)
+      for (let tx = st.x - 1; tx <= st.x + 3; tx++) if (tx >= 0 && ty >= 0 && tx < W && ty < m.h && reach[ty * W + tx]) return false;
+    return true;
+  });
+}
+
 export function islandOf(m: SiteMap): Uint8Array | null {
   const W = m.w;
   const c = Math.floor(W / 2) * W + Math.floor(W / 2);
   if (!isWalkable(m.tiles[c])) return null;
-  const reach = reachable(m, []);
+  const split = splitMap(m);
+  const reach = reachable(m, [], split);
   // The yards are closed in that flood; they are reachable ground all the same.
   for (const st of m.starts) for (let ty = st.y; ty < st.y + 3; ty++) for (let tx = st.x; tx < st.x + 3; tx++) reach[ty * W + tx] = 1;
   if (reach[c]) return null;
-  const isle = centralIsland(m.tiles, W, reach);
+  const isle = centralIsland(m.tiles, W, reach, split);
   return isle === 'bad' ? null : isle;
 }
 

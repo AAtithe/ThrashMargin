@@ -20,6 +20,11 @@ import {
   UNITS,
   VET_DAMAGE,
   airSlotsOf,
+  FUEL_HOVER_BURN,
+  FUEL_REFUEL_TICKS,
+  FUEL_TURN_MARGIN,
+  ISLAND_FUEL_RANGE,
+  isAirKind,
   hitsAir,
   hitsGround,
   hitsNaval,
@@ -40,7 +45,7 @@ import { unitSpecOf } from './specs';
 // Air Command (round 9): Airfields beside Helipads, the second weapon, Air superiority, radar cover and the Air strike.
 import { airSuperiorityMul, isPadKind, onSortie, padFits, padSlotsOf, radarContacts, radarCovers } from './aircommand';
 import { AIRFIELD_MEND, AIRFIELD_REARM, AIR_STRIKE_DAMAGE, AIR_STRIKE_GAP, AIR_STRIKE_KIND, AIR_STRIKE_LOADS, AIR_STRIKE_PLANES, AIR_STRIKE_SPREAD, POWERS } from './rules';
-import { addUnit } from './state';
+import { addUnit, log } from './state';
 
 /**
  * Aircraft (fireline-round4-design.md, workstream A): Gunships and Bombers. They fly in straight
@@ -106,9 +111,21 @@ export function padLoad(s: GameState, padId: number, except = 0): number {
  * with room (which it then belongs to), else 0 (it waits).
  */
 export function homePad(s: GameState, u: Unit): number {
+  // Round two: an aircraft based on a carrier goes home to its deck (pad 0; rearm reads u.deck).
+  if (deckOf(s, u)) return 0;
+  if (u.deck) delete u.deck;
   if (u.pad) {
     const own = s.buildings.find(b => b.id === u.pad);
     if (isPad(s, own, u.owner)) return own.id;
+  }
+  // Round two: with fuel to think of (the Island), the nearest place to land, carriers included.
+  if (fuelOn(s)) {
+    const base = nearestBase(s, u);
+    if (base?.deck) {
+      u.deck = base.deck;
+      u.pad = 0;
+      return 0;
+    }
   }
   let best: Building | null = null;
   let bestD = Infinity;
@@ -223,8 +240,58 @@ export function weaponAt(s: GameState, u: Unit, t: Target): Weapon | null {
   return null;
 }
 
-/** One tick of one aircraft, on a state the reducer has already cloned. */
+/**
+ * One tick of one aircraft, on a state the reducer has already cloned. Round two wraps the flying in the
+ * carrier's deck (its aircraft go down with it) and, on the Island, fuel: burnt by the distance flown
+ * (FUEL_HOVER_BURN of its speed while it hovers), topped up landed, and watched so it turns for the nearest
+ * place to land before it cannot reach one. Dry, it falls.
+ */
 export function updateAircraft(s: GameState, u: Unit, h: AirHooks): void {
+  if (u.parked && u.deck && !deckOf(s, u)) {
+    downed(s, u, 'went down with its carrier');
+    return;
+  }
+  const fmax = fuelMaxOf(s, u);
+  const x0 = u.x;
+  const y0 = u.y;
+  flight(s, u, h);
+  if (u.parked && u.order.type !== 'rearm') delete u.parked;
+  if (!fmax || u.hp <= 0) return;
+  if (u.fuel === undefined) u.fuel = fmax;
+  if (u.parked) return;
+  const moved = dist(x0, y0, u.x, u.y);
+  u.fuel = Math.max(0, u.fuel - Math.max(moved, unitSpecOf(s, u).speed * FUEL_HOVER_BURN));
+  if (u.fuel <= 0) {
+    downed(s, u, 'ran out of fuel and went down');
+    return;
+  }
+  // Every fifth tick, airborne and not already on its way down: can it still reach a place to land?
+  if (u.order.type === 'rearm' || u.bombRun || (s.tick + u.id) % 5 !== 0) return;
+  const base = nearestBase(s, u);
+  if (!base) return;
+  const sp = unitSpecOf(s, u).speed * airSpeedOf(s, u.owner);
+  if (u.fuel > dist(u.x, u.y, base.x, base.y) + FUEL_TURN_MARGIN + sp * 6) return;
+  if (base.deck) {
+    u.deck = base.deck;
+    u.pad = 0;
+  } else {
+    delete u.deck;
+    u.pad = base.pad!;
+  }
+  // Home to refuel and stay, as Return to base does: sent out again, it would only turn back again.
+  u.queue = [];
+  goRearm(s, u);
+  if (u.owner === 0 && (s.tick + u.id) % 50 === 0) log(s, `${unitSpecOf(s, u).name} turning back to refuel.`);
+}
+
+/** An aircraft lost (fuel, or its carrier sunk): it falls where it is. */
+function downed(s: GameState, u: Unit, how: string): void {
+  u.hp = 0;
+  if (u.owner === 0) log(s, `${unitSpecOf(s, u).name} ${how}.`, 'bad');
+}
+
+/** The flying itself: everything an aircraft did in a tick before round two. */
+function flight(s: GameState, u: Unit, h: AirHooks): void {
   const spec = unitSpecOf(s, u);
   const role = airRoleOf(u);
   const max = ammoMax(u);
@@ -477,6 +544,19 @@ function dropBomb(s: GameState, u: Unit, w: Weapon): void {
 function rearm(s: GameState, u: Unit, h: AirHooks, max: number): void {
   const o = u.order;
   if (o.type !== 'rearm') return;
+  // Round two: home is a carrier's deck, which moves; the aircraft follows it down and sits on it.
+  const deck = deckOf(s, u);
+  if (deck) {
+    const spot = deckSpot(s, deck, u);
+    if (!fly(s, u, spot.x, spot.y)) {
+      u.engage = 0;
+      delete u.parked;
+      return;
+    }
+    u.parked = true;
+    service(s, u, h, max, false);
+    return;
+  }
   let pad = s.buildings.find(b => b.id === o.pad);
   if (!isPad(s, pad, u.owner) || u.pad !== o.pad) {
     // The pad has gone (or was never ours): another with room, or wait where we are.
@@ -490,12 +570,22 @@ function rearm(s: GameState, u: Unit, h: AirHooks, max: number): void {
   const spot = padSpot(s, pad, u);
   if (!fly(s, u, spot.x, spot.y)) {
     u.engage = 0;
+    if (u.parked) delete u.parked;
     return;
   }
+  // Round two: landed is worth remembering only where fuel counts (the Island).
+  if (fuelOn(s)) u.parked = true;
+  service(s, u, h, max, pad.kind === 'airfield');
+}
+
+/**
+ * Landed on its pad or deck: the crew patch it up, refuel it (the Island) and rearm it; full, it runs its
+ * queue or stays parked, a Gunship guarding and an Interceptor ready to scramble.
+ */
+function service(s: GameState, u: Unit, h: AirHooks, max: number, field: boolean): void {
   // Landed: the pad's crew patch it up while it sits there, alongside the rearming.
   const hpMax = maxHpOf(u);
   // Air Command: an Airfield mends twice as fast and rearms in 70% of the time.
-  const field = pad.kind === 'airfield';
   if (u.hp < hpMax && (s.tick + u.id) % HELIPAD_MEND_TICKS === 0) {
     u.hp = Math.min(hpMax, u.hp + (field ? HELIPAD_MEND_HP * AIRFIELD_MEND : HELIPAD_MEND_HP));
     if (Math.floor(s.tick / HELIPAD_MEND_TICKS) % 2 === 0) s.effects.push({ id: s.nextId++, kind: 'repair', x: u.x, y: u.y, at: s.tick, size: 0 });
@@ -508,6 +598,13 @@ function rearm(s: GameState, u: Unit, h: AirHooks, max: number): void {
       const slow = (industryOn(s) && !burnLoadFuel(s.players[u.owner])) || !loadMunition(s, u.owner) ? 2 : 1;
       u.cooldown = Math.max(1, Math.round((REARM_TICKS[u.kind] ?? 20) * (field ? rearmMulOf(s, u.owner) * AIRFIELD_REARM : rearmMulOf(s, u.owner)))) * slow;
     }
+    return;
+  }
+  // Round two (the Island): refuelled before it goes anywhere.
+  const fmax = fuelMaxOf(s, u);
+  if (fmax && (u.fuel ?? fmax) < fmax) {
+    u.fuel = Math.min(fmax, (u.fuel ?? 0) + fmax / FUEL_REFUEL_TICKS);
+    u.engage = 0;
     return;
   }
   // Full: on with the queue, or stay parked; a parked Gunship guards the ground in reach of its pad,
@@ -584,6 +681,19 @@ function carrierStep(s: GameState, u: Unit, h: AirHooks, max: number): void {
   }
   u.tx = u.fx;
   u.ty = u.fy;
+  // Round two: the Black Hawk's door guns fire at whatever is in reach as it goes, never turning it aside.
+  const w = unitSpecOf(s, u).weapon;
+  if (w && u.stance !== 'hold' && u.cooldown === 0) {
+    const found = h.acquire(u.owner, u.x, u.y, w.range, w);
+    const t = found ? h.lookup(found) : null;
+    if (t && canHit(w, t) && distToTarget(u.x, u.y, t) <= w.range) {
+      const tp = targetPoint(t);
+      aimAt(u, tp.x, tp.y);
+      u.engage = found;
+      h.fire(u.owner, u.x, u.y, w, t, u.id, vetMul(u) * airDamageMulOf(s, u.owner));
+      u.cooldown = w.cooldown;
+    }
+  }
 }
 
 /**
@@ -746,6 +856,113 @@ function sortieStep(s: GameState, u: Unit, h: AirHooks): void {
   if (passed && atEdge) u.sortie = [px, py, 1];
 }
 
+// ---- Round two (fireline-maps-island-expanse-2.md): carriers and fuel -------------------------------
+
+/** Whether aircraft carry fuel in this battle: an Island skirmish, never a mission or a planet battle. */
+export const fuelOn = (s: GameState): boolean => s.mapType === 'island' && !s.mission && !s.planet;
+
+/** This aircraft's full tank in tiles, or 0 when it carries none (off the Island, the Stratos, an Air strike jet). */
+export function fuelMaxOf(s: GameState, u: Unit): number {
+  if (!fuelOn(s) || u.sortie || !isAirKind(u.kind) || UNITS[u.kind].untouchable || UNITS[u.kind].powerOnly) return 0;
+  return ISLAND_FUEL_RANGE * s.mapW;
+}
+
+/** Whether an aircraft of this kind may base on a carrier's deck: one place, never the Stratos or an Air strike jet. */
+export const canDeck = (kind: UnitKind): boolean => isAirKind(kind) && airSlotsOf(kind) === 1 && !UNITS[kind].untouchable && !UNITS[kind].powerOnly;
+
+/** This aircraft's carrier, while it stands and is its side's; else null. */
+export function deckOf(s: GameState, u: Unit): Unit | null {
+  if (!u.deck) return null;
+  const c = s.units.find(v => v.id === u.deck);
+  return c && c.hp > 0 && c.owner === u.owner && UNITS[c.kind].deck ? c : null;
+}
+
+/** Places on this carrier's deck taken, leaving out `except`. */
+export function deckLoad(s: GameState, carrier: number, except = 0): number {
+  let n = 0;
+  for (const v of s.units) if (v.deck === carrier && v.id !== except && v.hp > 0 && isAir(v)) n++;
+  return n;
+}
+
+/** Where this aircraft sits on its carrier: in a row along the deck, by its place among the deck's aircraft. */
+export function deckSpot(s: GameState, c: Unit, u: Unit): { x: number; y: number } {
+  let place = 0;
+  for (const v of s.units) if (v.deck === c.id && v.id < u.id && v.hp > 0 && isAir(v)) place++;
+  const along = 0.9 - place * 0.6;
+  return { x: c.x + c.fx * along, y: c.y + c.fy * along };
+}
+
+/**
+ * The nearest place this aircraft may land and refuel: its side's Helipads and Airfields with room for it
+ * (its own counts whether or not it is full), and carriers with room on deck when it may use one.
+ */
+export function nearestBase(s: GameState, u: Unit): { x: number; y: number; pad?: number; deck?: number } | null {
+  let best: { x: number; y: number; pad?: number; deck?: number } | null = null;
+  let bestD = Infinity;
+  for (const b of s.buildings) {
+    if (!isPad(s, b, u.owner) || !padFits(b, u.kind)) continue;
+    if (b.id !== u.pad && padLoad(s, b.id, u.id) + airSlotsOf(u.kind) > padSlotsOf(b)) continue;
+    const c = buildingCentre(b);
+    const d = dist(u.x, u.y, c.x, c.y);
+    if (d < bestD) {
+      bestD = d;
+      best = { x: c.x, y: c.y, pad: b.id };
+    }
+  }
+  if (canDeck(u.kind))
+    for (const c of s.units) {
+      const room = UNITS[c.kind].deck;
+      if (!room || c.owner !== u.owner || c.hp <= 0) continue;
+      if (c.id !== u.deck && deckLoad(s, c.id, u.id) + 1 > room) continue;
+      const d = dist(u.x, u.y, c.x, c.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { x: c.x, y: c.y, deck: c.id };
+      }
+    }
+  return best;
+}
+
+/** Why these aircraft cannot be sent to that carrier or pad now, or null if (some of) they can. */
+export function rebaseProblem(s: GameState, owner: Owner, ids: number[], target: number): string | null {
+  const flyers = s.units.filter(u => ids.includes(u.id) && u.owner === owner && u.hp > 0 && isAir(u) && !u.sortie);
+  if (!flyers.length) return 'No aircraft selected';
+  const c = s.units.find(v => v.id === target && v.owner === owner && v.hp > 0 && UNITS[v.kind].deck);
+  if (c) {
+    const room = UNITS[c.kind].deck! - deckLoad(s, c.id);
+    const fit = flyers.filter(u => canDeck(u.kind) && u.deck !== c.id);
+    if (!fit.length) return 'None of these can land on a carrier';
+    if (room <= 0) return `The ${unitSpecOf(s, c).name} is full`;
+    return null;
+  }
+  const b = s.buildings.find(x => x.id === target);
+  if (!isPad(s, b, owner)) return 'Not a carrier or a Helipad of yours';
+  if (!flyers.some(u => padFits(b, u.kind) && padLoad(s, b.id, u.id) + airSlotsOf(u.kind) <= padSlotsOf(b))) return 'No room there';
+  return null;
+}
+
+/** Sends the aircraft among `ids` to base on the carrier or pad `target`, as many as fit, to land and stay. */
+export function doRebase(s: GameState, owner: Owner, ids: number[], target: number): void {
+  const c = s.units.find(v => v.id === target && v.owner === owner && v.hp > 0 && UNITS[v.kind].deck);
+  const b = c ? undefined : s.buildings.find(x => x.id === target);
+  for (const u of s.units) {
+    if (!ids.includes(u.id) || u.owner !== owner || u.hp <= 0 || !isAir(u) || u.sortie || u.bombRun) continue;
+    if (c) {
+      if (!canDeck(u.kind) || (u.deck !== c.id && deckLoad(s, c.id, u.id) + 1 > UNITS[c.kind].deck!)) continue;
+      u.deck = c.id;
+      u.pad = 0;
+    } else if (b && isPad(s, b, owner)) {
+      if (!padFits(b, u.kind) || padLoad(s, b.id, u.id) + airSlotsOf(u.kind) > padSlotsOf(b)) continue;
+      delete u.deck;
+      u.pad = b.id;
+    } else continue;
+    u.queue = [];
+    u.path = [];
+    u.pathGoal = -1;
+    goRearm(s, u);
+  }
+}
+
 /**
  * A save from before air power: every player gets an empty air queue, research fields are checked,
  * and any aircraft's ammunition and pad are made sane. Works on the copy migrateState builds (its
@@ -813,14 +1030,37 @@ export function migrateAir(s: GameState): void {
         if (ok) u.pad = 0;
         else delete u.sortie;
       }
-      // A Troop Carrier's passengers: kept if they are infantry that may ride, up to its room.
+      // A Troop Carrier's passengers: kept if they are infantry that may ride, up to its room (round two:
+      // vehicles too in a Heavy Lifter, two places each).
       if (u.carried !== undefined) {
         const cap = UNITS[u.kind].carries ?? 0;
+        const vehicles = !!UNITS[u.kind].carriesVehicles;
+        const rides = (r: Unit) => {
+          const sp = UNITS[r.kind];
+          if (!sp || sp.hero || r.kind === 'general') return false;
+          return sp.category === 'infantry' || (vehicles && sp.category === 'vehicle' && r.kind !== 'hauler' && !sp.deploysTo);
+        };
+        let room = cap;
         const ok = Array.isArray(u.carried)
-          ? u.carried.filter(r => r && typeof r === 'object' && UNITS[r.kind]?.category === 'infantry' && !UNITS[r.kind].hero && r.kind !== 'general' && Number.isFinite(r.hp) && r.hp > 0 && Number.isInteger(r.id)).slice(0, cap)
+          ? u.carried.filter(r => {
+              if (!(r && typeof r === 'object' && rides(r) && Number.isFinite(r.hp) && r.hp > 0 && Number.isInteger(r.id))) return false;
+              const need = UNITS[r.kind].category === 'vehicle' ? 2 : 1;
+              if (need > room) return false;
+              room -= need;
+              return true;
+            })
           : [];
         if (ok.length) u.carried = ok.map(r => ({ ...r, order: { type: 'idle' }, path: [], queue: [], engage: 0 }));
         else delete u.carried;
+      }
+      // Round two: a carrier to base on, landed, and fuel (the Island), each kept only when sane.
+      if (u.deck !== undefined && (!Number.isInteger(u.deck) || u.deck <= 0 || !canDeck(u.kind))) delete u.deck;
+      if (u.deck) u.pad = 0;
+      if (u.parked !== undefined && u.parked !== true) delete u.parked;
+      if (u.fuel !== undefined) {
+        const fmax = fuelMaxOf(s, u);
+        if (!fmax || !Number.isFinite(u.fuel)) delete u.fuel;
+        else u.fuel = Math.max(0, Math.min(fmax, u.fuel));
       }
       if (u.drop !== undefined && (u.drop !== true || !u.carried)) delete u.drop;
       delete u.boarding;
@@ -835,6 +1075,10 @@ export function migrateAir(s: GameState): void {
       if (u.boarding !== undefined && (!Number.isInteger(u.boarding) || (cat !== 'infantry' && cat !== 'vehicle'))) delete u.boarding;
       delete u.ammo;
       delete u.pad;
+      // Round two: aircraft only.
+      delete u.deck;
+      delete u.parked;
+      delete u.fuel;
       delete u.bombRun;
       delete u.scramble;
       delete u.sortie;

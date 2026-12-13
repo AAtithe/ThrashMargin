@@ -15,6 +15,11 @@ export interface GeneratedMap {
   ore: number[];
   /** Top-left tile of each side's Command Yard, one per side. */
   starts: { x: number; y: number }[];
+  /**
+   * A split map (fireline-maps-island-expanse-2.md: the Island and the Expanse): every base stands on
+   * ground of its own and no army walks from one to another. The checks then require exactly that.
+   */
+  split?: true;
 }
 
 export const idx = (x: number, y: number) => y * MAP_W + x;
