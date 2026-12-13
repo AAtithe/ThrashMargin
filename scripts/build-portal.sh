@@ -15,10 +15,27 @@ cd "$ROOT_DIR"
 echo "==> Installing Thrash Margin client dependencies"
 (cd packages/thrash-margin/client && npm ci --no-audit --no-fund)
 
-# Every typecheck and every game's test suite. A failure here stops the build, and a failed build
-# is never deployed: Vercel keeps serving the last good version.
-echo "==> Running checks"
-bash scripts/check.sh
+# Every typecheck, always. A failure stops the build, and a failed build is never deployed: Vercel
+# keeps serving the last good version.
+#
+# The game test suites take about 40 of Vercel's 45 build minutes on its two-core machine, and a
+# preview deploy timed out (2026-12-13). GitHub Actions already runs them on every push
+# (.github/workflows/ci.yml), so the deploy build only repeats them where nothing else guards:
+#   - Preview builds (VERCEL_ENV=preview) skip them. Read the branch's CI result before trusting a
+#     preview.
+#   - Production builds run them, unless DEPLOY_TESTS_GATED_BY_CI=1 is set in the Vercel project.
+#     Set it only once main refuses any change whose GitHub tests have not passed (a ruleset on
+#     main requiring "Typecheck and game test suites"); from then on production builds take
+#     minutes too, and are still never untested.
+#   - Anywhere else (a local run) runs them.
+if [ "${VERCEL_ENV:-}" = "preview" ] || \
+   { [ "${VERCEL_ENV:-}" = "production" ] && [ "${DEPLOY_TESTS_GATED_BY_CI:-}" = "1" ]; }; then
+  echo "==> Running typechecks (test suites run in GitHub Actions; VERCEL_ENV=${VERCEL_ENV})"
+  bash scripts/check.sh --no-suites
+else
+  echo "==> Running checks"
+  bash scripts/check.sh
+fi
 
 echo "==> Building Niccolo (base /niccolo/)"
 npm run build --workspace=packages/niccolo -- --base=/niccolo/

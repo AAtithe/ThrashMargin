@@ -4,12 +4,24 @@
 # so a failure stops the deploy) and on every push to GitHub (.github/workflows/ci.yml).
 #
 #   npm run check
+#   bash scripts/check.sh --no-suites   # typechecks and the save-queue test only (the deploy build)
+#
+# Preview deploys run it with --no-suites: the test suites take about 45 minutes of machine time
+# and ran past Vercel's 45-minute build limit (2026-12-13). GitHub Actions runs them on every push
+# (.github/workflows/ci.yml). scripts/build-portal.sh says when a production build skips them.
 #
 # Expects `npm ci` at the repo root and in packages/thrash-margin/client.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 TSC="$ROOT_DIR/node_modules/.bin/tsc"
+SUITES=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-suites) SUITES=0 ;;
+    *) echo "check.sh: unknown option $arg" >&2; exit 2 ;;
+  esac
+done
 
 step() { echo; echo "==> $*"; }
 
@@ -40,6 +52,12 @@ done
 
 step "Test: browser save queue"
 "$ROOT_DIR/node_modules/.bin/tsx" scripts/savequeue-test.ts | tail -1
+
+if [ "$SUITES" -eq 0 ]; then
+  echo
+  echo "==> Typechecks passed (test suites skipped: --no-suites; GitHub Actions runs them)"
+  exit 0
+fi
 
 # Every game's test suite, side by side: one at a time, they took 40 minutes of Vercel's 45-minute
 # build on a slow two-core machine (2026-12-12), and the second core sat idle. CHECK_JOBS sets how

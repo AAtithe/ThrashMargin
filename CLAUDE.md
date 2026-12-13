@@ -129,8 +129,12 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
 ## Working practices that have earned their place
 
 - **`npm run check` before pushing.** Every typecheck and every game's test suite in one command.
-  The Vercel build runs it first and does not deploy on failure; GitHub Actions runs it on every
-  push (`.github/workflows/ci.yml`). It runs Fireline's suite with `--fast`, which leaves out the
+  GitHub Actions runs it on every push (`.github/workflows/ci.yml`). The Vercel build runs only its
+  typechecks for a preview (`check.sh --no-suites`): the suites alone took about 40 of Vercel's 45
+  build minutes and a preview timed out. Production builds still run the whole check unless the
+  Vercel project sets `DEPLOY_TESTS_GATED_BY_CI=1`, which is only for once main refuses changes whose
+  GitHub tests have not passed (`scripts/build-portal.sh`). So a preview can be live before its tests
+  finish: read the branch's CI result before trusting one. It runs Fireline's suite with `--fast`, which leaves out the
   heaviest whole-battle sections (`DEEP_SECTIONS` in `packages/fireline/scripts/drive.ts`).
   The test suites run side by side, one per core (`CHECK_JOBS` overrides), with Fireline's split
   into parts by `drive.ts --shard k/n`: run one after another they took 40 of Vercel's 45 build
