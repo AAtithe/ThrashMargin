@@ -138,7 +138,7 @@ function setup(ok: Ok): void {
   ok(JSON.stringify(BUILD_MENU.slice(-7, -4)) === JSON.stringify(['airfield', 'radarstation', 'samsite']), "the three structures close the Structures list, before the Infantry School, the Armour Works and Naval Command's two");
   ok(VEHICLE_MENU[VEHICLE_MENU.length - 5] === 'mobilesam', "the Mobile SAM closes the Vehicles list, before Armour Command's four");
   // Round two (fireline-maps-island-expanse-2.md) appends its airlift after them.
-  ok(JSON.stringify(AIR_MENU.slice(-5, -2)) === JSON.stringify(['strikefighter', 'warhawk', 'jammer']) && JSON.stringify(AIR_MENU.slice(-2)) === JSON.stringify(['lifter', 'blackhawk']), 'the three aircraft follow the older ones, and round two\'s airlift closes the Air list');
+  ok(JSON.stringify(AIR_MENU.slice(-6, -3)) === JSON.stringify(['strikefighter', 'warhawk', 'jammer']) && JSON.stringify(AIR_MENU.slice(-3)) === JSON.stringify(['lifter', 'blackhawk', 'sonicjet']), 'the three aircraft follow the older ones, and round two\'s airlift closes the Air list');
   ok(researchProblem(fresh(OFF), 0, 'jetengines') === 'Not in this battle', 'Air Command research is refused without the toggle');
 }
 

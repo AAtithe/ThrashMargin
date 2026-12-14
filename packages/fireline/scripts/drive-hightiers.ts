@@ -105,7 +105,7 @@ function setup(ok: Ok): void {
   ok(JSON.stringify(BUILD_MENU.slice(-9, -7)) === JSON.stringify(['battlecommand', 'reactor']), 'the two structures close the Structures list, before the three Air Command ones, the Infantry School and the Armour Works');
   ok(JSON.stringify(VEHICLE_MENU.slice(-9, -5)) === JSON.stringify(['outrider', 'mechinf', 'rotarygun', 'atomictank']), "the four vehicles close the Vehicles list, before the Mobile SAM and Armour Command's four");
   ok(JSON.stringify(AIR_MENU.slice(0, 6)) === JSON.stringify(['reconplane', 'gunship', 'interceptor', 'carrier', 'bomber', 'heavybomber']), 'the Air list keeps its first six');
-  ok(JSON.stringify(AIR_MENU.slice(-10, -5)) === JSON.stringify(['scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber']), 'the drone section and high planes close it, before the three Air Command ones (and round two\'s two)');
+  ok(JSON.stringify(AIR_MENU.slice(-11, -6)) === JSON.stringify(['scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber']), 'the drone section and high planes close it, before the three Air Command ones (and round two\'s three)');
   ok(JSON.stringify(INFANTRY_MENU.slice(-7, -5)) === JSON.stringify(['vanguard', 'seacommando']), 'the Vanguard and Sea Commando close the Infantry list, before the five Infantry Command ones');
   for (const k of HIGH_TIER_KINDS) {
     const spec = k in BUILDINGS ? BUILDINGS[k as BuildingKind] : UNITS[k as UnitKind];

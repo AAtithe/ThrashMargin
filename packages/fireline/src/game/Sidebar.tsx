@@ -983,7 +983,8 @@ export function BuildButton({
     if (preview.get() === kind) preview.set(null);
   }, [kind]);
   // High tiers: Battlefield Command and the Reactor Complex wait for finished research too.
-  const short = kind in BUILDINGS ? researchShort(state, 0, kind as BuildingKind) : 0;
+  // 2026-12-14: the Sonic Jet likewise, at level 8 research.
+  const short = kind in BUILDINGS ? researchShort(state, 0, kind as BuildingKind) : Math.max(0, (UNITS[kind as UnitKind]?.researchNeeded ?? 0) - (state.players[0]?.upgrades?.length ?? 0));
   const researchWords = short > 0 ? `${short} more upgrade${short === 1 ? '' : 's'} researched` : null;
   const needsWords = missing.length
     ? `Needs ${missing.map(r => BUILDINGS[r].name).join(', ')}${researchWords ? ` and ${researchWords}` : ''}`

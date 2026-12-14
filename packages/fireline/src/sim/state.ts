@@ -783,6 +783,8 @@ export function countBuildings(s: GameState, owner: Owner, kind: BuildingKind): 
 export function unlocked(s: GameState, owner: Owner, kind: BuildingKind | UnitKind): boolean {
   // High tiers: Battlefield Command and the Reactor Complex also need finished research.
   if (kind in BUILDINGS && researchShort(s, owner, kind as BuildingKind) > 0) return false;
+  // 2026-12-14: a unit at a research level (the Sonic Jet: eight upgrades finished).
+  if (kind in UNITS && (UNITS[kind as UnitKind].researchNeeded ?? 0) > (s.players[owner]?.upgrades?.length ?? 0)) return false;
   // Air Command (round 9): a kind gated behind one upgrade (Point Defence, and Air Command's).
   if (researchMissing(s, owner, kind)) return false;
   // Armour Command (round 11): the heaviest vehicles come only out of an Armour Works.

@@ -1076,7 +1076,8 @@ function SitesPanel() {
         <li>
           With it on the Bomber waits for Air frames, the Heavy Bomber for Avionics and the Interceptor for Jet engines. An Airfield
           grants the <strong>Air strike</strong>: three Sonic Jets cross the map from your edge in seconds, drop six guided bombs on a
-          point you have scouted and are gone.
+          point you have scouted and are gone. The <strong>{UNITS.sonicjet.name}</strong> is also built at a Helipad (with a Research
+          Lab) once you reach level {UNITS.sonicjet.researchNeeded} research: that many upgrades finished, so with development lines.
         </li>
       </ul>
       {/* Armour Command (round 11; src/sim/armour.ts, fireline-round11-vehicles.md). */}

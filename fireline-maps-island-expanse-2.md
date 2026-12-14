@@ -122,3 +122,12 @@ All of it in `src/sim/aiFerry.ts`, which returns at once off the Island and the 
   map's character now, and the harness asks for ferrying, not a result, on it.
 - Seat 0 (the harness's autopilot) loses the Island far more often than seat 1, as it did on every map
   before this round (round one's log); not investigated here.
+
+### 2026-12-14: the Sonic Jet, buildable at level 8 research
+
+The owner asked for the Sonic Jet to be buildable "at level 8 research". Fireline counts research the way
+the high tiers' structures already do (`researchNeeded`, Battlefield Command at 3, the Reactor Complex at
+5): upgrades finished. The Sonic Jet now needs eight, a Helipad and a Research Lab (no Air Command, so any
+advanced battle can reach it); 3200 credits, four 220 bombs with splash, rearmed at 22 ticks a load. A
+classic battle offers six upgrades, so it is a development-lines unit in practice. The Air strike flies the
+same jets. The build panel says how many upgrades are still to go.

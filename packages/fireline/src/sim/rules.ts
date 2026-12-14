@@ -317,8 +317,10 @@ export interface UnitSpec {
   carriesVehicles?: true;
   /** Round two: aircraft places on its deck (the Aircraft Carrier), where they refuel, rearm and are mended. Absent on the rest. */
   deck?: number;
-  /** Round two: flown only by a support power, never trained (the Sonic Jet). Absent on the rest. */
+  /** Round two: flown only by a support power, never trained. Absent on every kind today. */
   powerOnly?: true;
+  /** Upgrades this side must have finished researching before it may train this: its research level (the Sonic Jet, 8). Absent on the rest. */
+  researchNeeded?: number;
   // High tiers (2026-11-28; hightiers.ts). Each absent on every other kind.
   /** The tier it belongs to (3, 4 or 5), for the build panel and How to play. */
   tier?: 3 | 4 | 5;
@@ -1400,18 +1402,20 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
   sonicjet: {
     name: 'Sonic Jet',
     category: 'air',
-    cost: 0,
-    buildTicks: 1,
+    // 2026-12-14 (the owner): buildable at level 8 research, eight upgrades finished (researchNeeded, as the
+    // high tiers' structures count them). Based on a Helipad like any aircraft, so it needs no Air Command;
+    // the Air strike flies the same jets.
+    cost: 3200,
+    buildTicks: 280,
     hp: 300,
     armor: 'aircraft',
     speed: 1.6,
     sight: 6,
     weapon: { kind: 'bomb', damage: 220, range: 4, cooldown: 2, splash: 1.6, canHitAir: false },
-    requires: ['airfield'],
+    requires: ['helipad', 'researchlab'],
     airRole: 'strafe',
-    jet: true,
-    powerOnly: true,
-    blurb: 'The Air strike: supersonic jets that cross the map in seconds, drop guided bombs on the strike point and are gone.',
+    researchNeeded: 8,
+    blurb: 'Supersonic bomber, buildable at level 8 research (eight upgrades finished). Crosses the map in seconds and drops four guided bombs, 220 each with splash. Also what the Air strike flies.',
   },
 
 };
@@ -2116,7 +2120,9 @@ export const AIR_MENU: UnitKind[] = ['reconplane', 'gunship', 'interceptor', 'ca
   // Air Command (round 9): last, so turning it on moves no item already listed.
   'strikefighter', 'warhawk', 'jammer',
   // Round two (fireline-maps-island-expanse-2.md): the airlift, last.
-  'lifter', 'blackhawk'];
+  'lifter', 'blackhawk',
+  // 2026-12-14: the Sonic Jet, at level 8 research.
+  'sonicjet'];
 /** Ships in the order the Naval tab offers them. */
 export const NAVAL_MENU: UnitKind[] = ['gunboat', 'destroyer', 'landingcraft', 'submarine', 'battleship',
   // Naval Command (round 12): last, so turning it on moves no item already listed.
@@ -3269,6 +3275,8 @@ export const AIR_AMMO: Partial<Record<UnitKind, number>> = { gunship: 8, bomber:
   // missiles, and the Jammer's fuel (a load every FUEL_TICKS, as the Recon Plane's).
   strikefighter: 8,
   warhawk: 10,
+  // The Sonic Jet (2026-12-14): four bombs when built; the Air strike sets its own (AIR_STRIKE_LOADS).
+  sonicjet: 4,
   jammer: 16,
 };
 /** Ticks on its Helipad to put back one load (Air frames shortens it). */
@@ -3282,6 +3290,7 @@ export const REARM_TICKS: Partial<Record<UnitKind, number>> = { gunship: 12, bom
   shadowbomber: 26,
   strikefighter: 12,
   warhawk: 14,
+  sonicjet: 22,
   jammer: 10,
 };
 /** Ticks between bombs in a run: with the Bomber's speed, a bomb about every 0.9 tiles. */

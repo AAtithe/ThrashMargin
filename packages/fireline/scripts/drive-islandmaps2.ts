@@ -290,7 +290,17 @@ function strike(ok: Ok): void {
   ok(arrived >= 0 && arrived < 60, `over the target within six seconds of the call (${arrived} ticks)`);
   ok(left < hp0 * 0.6, `the bombs land hard (${left} of ${hp0} left)`);
   ok(!s.units.some(u => u.kind === 'sonicjet'), 'and the jets have gone');
-  ok(processAction(s, { type: 'queue', category: 'air', kind: 'sonicjet' } as never) === s, 'a Sonic Jet is never trained');
+  // Built at level 8 research: eight upgrades finished, with a Helipad and a Research Lab.
+  const b = arena({ map: 'plains', research: 'lines' }, 'isle2-sjbuild');
+  const hq = b.buildings.find(x => x.owner === 0 && x.kind === 'hq')!;
+  addBuilding(b, 0, 'helipad', hq.x + 4, hq.y);
+  addBuilding(b, 0, 'researchlab', hq.x - 4, hq.y);
+  b.players[0].credits = 10000;
+  b.players[0].upgrades = ['refining', 'refining2', 'plating', 'plating2', 'engines', 'engines2', 'calibration'];
+  ok(processAction(b, { type: 'queue', category: 'air', kind: 'sonicjet' } as never) === b, 'seven upgrades: no Sonic Jet');
+  b.players[0].upgrades = [...b.players[0].upgrades, 'autoloaders'];
+  const q = processAction(b, { type: 'queue', category: 'air', kind: 'sonicjet' } as never);
+  ok(q !== b && q.players[0].queues.air.some(i => i.kind === 'sonicjet'), 'eight: it is queued at the Helipad');
 }
 
 function warhawk(ok: Ok): void {
