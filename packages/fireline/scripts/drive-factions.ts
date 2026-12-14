@@ -306,7 +306,7 @@ function overlayAndMenus(ok: Ok): void {
   ok(UNITS.sapper.requires.includes('barracks') && UNITS.sapper.category === 'infantry', 'the Sapper: infantry, from the Barracks');
   // Menus per army.
   // Merged with the air war: its four aircraft on both armies' lists, then Ashen's own two.
-  ok(menuOf('ashen', 'air').filter(k => !UNITS[k as keyof typeof UNITS]?.tier && !AIR_COMMAND_KINDS.includes(k)).join() === 'reconplane,interceptor,carrier,heavybomber,kestrel,firebrand', "Ashen's Air list: the air war's four, then Kestrel, Firebrand (high tiers and Air Command aside)");
+  ok(menuOf('ashen', 'air').filter(k => !UNITS[k as keyof typeof UNITS]?.tier && !AIR_COMMAND_KINDS.includes(k) && !ROUND_TWO_KINDS.includes(k as never)).join() === 'reconplane,interceptor,carrier,heavybomber,kestrel,firebrand', "Ashen's Air list: the air war's four, then Kestrel, Firebrand (high tiers and Air Command aside)");
   const today = (l: readonly (BuildingKind | UnitKind)[]) => l.filter(k => !RECRUITS.includes(k));
   const recruits = (l: readonly (BuildingKind | UnitKind)[]) => l.filter(k => RECRUITS.includes(k)).sort((a, b) => (a === 'general' ? 0 : 1) - (b === 'general' ? 0 : 1));
   ok(menuOf('ashen', 'vehicle').join() === [...today(VEHICLE_MENU), 'raider', ...recruits(VEHICLE_MENU)].join(), "Ashen's Vehicles: today's, then the Raider Bike, then the Ace");
@@ -775,7 +775,7 @@ function airWarBothArmies(ok: Ok): void {
 import { coastArena, landNear, seaNear } from './drive-naval';
 import { boardProblem, canRide } from '../src/sim/transport';
 import { canFormation } from '../src/sim/commands';
-import { NAVAL_MENU, AIR_COMMAND_KINDS, INFANTRY_COMMAND_KINDS, ARMOUR_COMMAND_KINDS, NAVAL_COMMAND_KINDS } from '../src/sim/rules';
+import { NAVAL_MENU, AIR_COMMAND_KINDS, INFANTRY_COMMAND_KINDS, ARMOUR_COMMAND_KINDS, NAVAL_COMMAND_KINDS, ROUND_TWO_KINDS } from '../src/sim/rules';
 import { isShip } from '../src/sim/naval';
 
 /** The naval war's ships, in the Naval tab's order. */
@@ -789,9 +789,9 @@ const NAVY: UnitKind[] = ['gunboat', 'destroyer', 'landingcraft', 'submarine', '
  */
 function navalWarBothArmies(ok: Ok): void {
   // The catalogue's exact numbers and lists, for both armies.
-  ok(NAVAL_MENU.filter(k => !NAVAL_COMMAND_KINDS.includes(k)).join() === NAVY.join() && menuOf('meridian', 'naval') === MENUS.naval, "Meridian's Naval list is the catalogue's, in order");
+  ok(NAVAL_MENU.filter(k => !NAVAL_COMMAND_KINDS.includes(k) && !ROUND_TWO_KINDS.includes(k)).join() === NAVY.join() && menuOf('meridian', 'naval') === MENUS.naval, "Meridian's Naval list is the catalogue's, in order");
   for (const f of FACTIONS) {
-    ok(menuOf(f, 'naval').filter(k => !NAVAL_COMMAND_KINDS.includes(k)).join() === NAVY.join(), `${f}: the Naval list is the five ships, in order, and nothing else`);
+    ok(menuOf(f, 'naval').filter(k => !NAVAL_COMMAND_KINDS.includes(k) && !ROUND_TWO_KINDS.includes(k as never)).join() === NAVY.join(), `${f}: the Naval list is the five ships, in order, and nothing else`);
     ok(NAVY.every(k => factionAllows(f, k) && unitSpecFor(f, k) === UNITS[k]), `${f}: every ship at the catalogue's exact numbers`);
     ok(factionAllows(f, 'shipyard') && buildingSpecFor(f, 'shipyard') === BUILDINGS.shipyard, `${f}: the Naval Yard at the catalogue's exact numbers`);
     // round7:fortification: the Point Defence emplacement closes the list, after the economy's five.

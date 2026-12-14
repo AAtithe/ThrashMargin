@@ -116,6 +116,12 @@ export interface Unit {
   drop?: true;
   /** Infantry only: the Troop Carrier it is walking to, to climb in when it is close. */
   boarding?: number;
+  /** Round two (fireline-maps-island-expanse-2.md), aircraft only: the Aircraft Carrier it is based on, by unit id, in place of a pad. */
+  deck?: number;
+  /** Round two, aircraft only: sitting landed on its deck, or on its pad where fuel counts (the Island). */
+  parked?: true;
+  /** Round two, aircraft only, on the Island: fuel left, in tiles of flight. */
+  fuel?: number;
   // round7:structures begin.
   /** Infantry only: the Fortified Bunker it is walking to, to go in when it is close. */
   entering?: number;
@@ -547,6 +553,15 @@ export interface AiMemory {
    * them down and what they then attack, the step ('board', 'fly') and when that step began.
    */
   airlift?: { carrier: number; ids: number[]; x: number; y: number; target: number; phase: 'board' | 'fly'; since: number } | null;
+  /**
+   * Island and Expanse, round two (aiFerry.ts): trips under way on a map with no way across on foot. Each
+   * transport, the troops it takes, where it sets them down and what they attack, the step and when it began.
+   */
+  ferries?: { craft: number; ids: number[]; x: number; y: number; target: number; phase: 'meet' | 'board' | 'go'; since: number }[];
+  /** Round two: troops a ferry has set down across the water or the walls, still in the fight there. */
+  landed?: number[];
+  /** Round two: the tick the last lift set out. */
+  ferryAt?: number;
   /**
    * A defending mission enemy's garrison: its armed units at its first decision. It trains only to
    * replace losses up to this, never beyond (scripted reinforcements do not raise it).
@@ -1145,6 +1160,8 @@ export type GameAction =
   | { type: 'deploy'; id: number }
   // Air war: infantry walk to a Troop Carrier and climb in; a Troop Carrier sets its infantry down.
   | { type: 'board'; ids: number[]; carrier: number }
+  /** Round two: base these aircraft on an Aircraft Carrier, or back on a Helipad or Airfield, by id. */
+  | { type: 'rebase'; ids: number[]; target: number }
   | { type: 'unload'; id: number }
   // Armour Command (round 11, armour.ts): Pioneers lay an anti-tank mine on the tile each stands on.
   | { type: 'layMine'; ids: number[] }

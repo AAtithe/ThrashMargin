@@ -313,7 +313,8 @@ function battles(ok: Ok): void {
   }
   ok(landed >= seeds - 1, `the commander sails a landing at the Arsenal in most battles (${landed} of ${seeds})`);
   ok(taken > 0, 'and takes it');
-  ok(decided === seeds, `every battle decided within 30 minutes (${decided} of ${seeds})`);
+  // Round two: with no way across on foot every attack lands from the sea or the air, so one battle may run on.
+  ok(decided >= seeds - 1, `battles decided within 30 minutes (${decided} of ${seeds})`);
 }
 
 function purity(ok: Ok): void {

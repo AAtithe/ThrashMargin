@@ -43,7 +43,8 @@ export function canRide(u: Unit, carrier?: Unit): boolean {
   if (spec.hero || u.kind === 'general') return false;
   if (spec.category === 'infantry') return true;
   if (spec.category !== 'vehicle' || u.kind === 'hauler' || spec.deploysTo) return false;
-  return !carrier || UNITS[carrier.kind].category === 'naval';
+  // Round two: the Heavy Lifter takes vehicles too, by air.
+  return !carrier || UNITS[carrier.kind].category === 'naval' || !!UNITS[carrier.kind].carriesVehicles;
 }
 /** Whether this one fits in the room left aboard. */
 const fits = (c: Unit, u: Unit) => aboard(c) + slotsOf(u) <= capacityOf(c);
@@ -70,7 +71,7 @@ export function boardProblem(s: GameState, owner: Owner, ids: number[], carrier:
   const c = carrierOf(s, owner, carrier);
   if (!c) return 'No such Troop Carrier';
   const riders = s.units.filter(u => ids.includes(u.id) && u.owner === owner && u.hp > 0 && canRide(u, c));
-  if (!riders.length) return UNITS[c.kind].category === 'naval' ? 'Only infantry and vehicles can board' : 'Only infantry can board';
+  if (!riders.length) return UNITS[c.kind].category === 'naval' || UNITS[c.kind].carriesVehicles ? 'Only infantry and vehicles can board' : 'Only infantry can board';
   if (!riders.some(u => fits(c, u))) return `The ${unitSpecOf(s, c).name} is full`;
   return null;
 }

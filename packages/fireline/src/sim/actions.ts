@@ -2,6 +2,8 @@ import { doRoute, doUnroute, routeProblem, unrouteProblem } from './grandTrade';
 import { cancelSiteProblem, doCancelSite } from './construction';
 import { answerProblem, diplomacyProblem, doAnswer, doDiplomacy } from './grandDiplomacy';
 import { boardProblem, doBoard, doUnload, unloadProblem } from './transport';
+// Round two: aircraft based on a carrier.
+import { doRebase, rebaseProblem } from './air';
 // Armour Command (round 11): laying mines.
 import { doLayMine, layMineProblem } from './armour';
 // Naval Command (round 12): laying sea mines.
@@ -299,6 +301,13 @@ export function processAction(s: GameState, a: GameAction): GameState {
       if (!Number.isInteger(a.carrier) || boardProblem(s, 0, ids(a.ids), a.carrier) !== null) return s;
       const c = cloneState(s);
       doBoard(c, 0, ids(a.ids), a.carrier);
+      return c;
+    }
+    // Round two: basing aircraft on a carrier's deck, or back on a pad.
+    case 'rebase': {
+      if (!Number.isInteger(a.target) || rebaseProblem(s, 0, ids(a.ids), a.target) !== null) return s;
+      const c = cloneState(s);
+      doRebase(c, 0, ids(a.ids), a.target);
       return c;
     }
     case 'unload': {
