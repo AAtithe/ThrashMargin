@@ -7,7 +7,7 @@
  * in this repo; this follows it. Run with `npm run drive --workspace niccolo`.
  */
 import { createInitialState } from '../src/sim/state';
-import { processAction } from '../src/sim/actions';
+import { processAction, tryAction } from '../src/sim/actions';
 import { priceAt, driftScarcity } from '../src/sim/market';
 import {
   demandFactor, eventsAffecting, tradeBlockedAt, resolveWeeklyMarketEvents,
@@ -148,16 +148,12 @@ console.log('\n4. An embargo closes trade without making anything free');
   check('and only for its own good', !tradeBlockedAt(events, 'bruges', 'wool'));
   check('the price is untouched, not zero', priceAt(s.scarcity, 'bruges', 'cloth', events) === priceAt(s.scarcity, 'bruges', 'cloth'));
 
-  let threw = '';
-  try { processAction(s, { type: 'BUY_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: 1 }); }
-  catch (e) { threw = (e as Error).message; }
+  let threw = tryAction(s, { type: 'BUY_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: 1 }).refusal ?? '';
   check('buying is refused', threw.includes('closed'), threw);
   check('and the refusal explains itself with the event\'s own words', threw.includes('guild'), threw);
 
   const laden: GameState = { ...s, vessels: s.vessels.map(v => v.id === 'ship_1' ? { ...v, cargo: { cloth: 2 } } : v) };
-  threw = '';
-  try { processAction(laden, { type: 'SELL_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: 1 }); }
-  catch (e) { threw = (e as Error).message; }
+  threw = tryAction(laden, { type: 'SELL_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: 1 }).refusal ?? '';
   check('selling is refused too', threw.includes('closed'), threw);
 
   // A good the embargo does not touch still trades normally.

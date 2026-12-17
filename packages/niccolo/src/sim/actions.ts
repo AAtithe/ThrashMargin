@@ -43,6 +43,7 @@ import {
 import { resolveSecretExpiry, useSecret } from './secrets';
 import type { GameState, GameAction, GradeId, HotseatDecision, PriceCauseNote, Vessel } from './types';
 import { openStream, seedFromString, type Rand } from './rng';
+import { Refusal } from './refusal';
 
 function tickVessel(v: Vessel): Vessel {
   if (!v.destination || v.weeksRemaining <= 0) return v;
@@ -61,37 +62,37 @@ function dispatchVessel(
   plannedRoute?: string[],
 ): GameState {
   const vessel = state.vessels.find(v => v.id === vesselId);
-  if (!vessel) throw new Error(`No such vessel: ${vesselId}`);
-  if (vessel.destination) throw new Error(`${vessel.name} is already under way`);
+  if (!vessel) throw new Refusal(`No such vessel: ${vesselId}`);
+  if (vessel.destination) throw new Refusal(`${vessel.name} is already under way`);
   // A mothballed hull stays put until the house can pay for her again (Phase 30). This is the half
   // of laying up that makes it a real cost — without it, being unable to pay upkeep was a saving.
   if (vessel.laidUp) {
-    throw new Error(`${vessel.name} is laid up for want of upkeep and cannot sail`);
+    throw new Refusal(`${vessel.name} is laid up for want of upkeep and cannot sail`);
   }
 
   // Exile (Chapter 7): Flanders is closed to the house until the ban lifts. Checked here rather
   // than in the UI alone so it holds for a queued journey's own auto-continued legs too.
   if (cityBarred(state.flags, destinationId)) {
-    throw new Error(`${findCity(destinationId)?.name ?? destinationId} is closed to the house while the ban stands`);
+    throw new Refusal(`${findCity(destinationId)?.name ?? destinationId} is closed to the house while the ban stands`);
   }
 
   const landOnly = vessel.kind === 'courier';
   const route = findRoute(vessel.location, destinationId);
-  if (!route) throw new Error(`No route from ${vessel.location} to ${destinationId}`);
+  if (!route) throw new Refusal(`No route from ${vessel.location} to ${destinationId}`);
   if (landOnly && route.type !== 'land') {
-    throw new Error(`${vessel.name} cannot travel by sea`);
+    throw new Refusal(`${vessel.name} cannot travel by sea`);
   }
 
   let cash = state.cash;
   let insurance = state.insurance ?? [];
   if (insure) {
     if (!canInsureAt(vessel.location)) {
-      throw new Error('Insurance is only underwritten at Bruges, Venice, or Genoa');
+      throw new Refusal('Insurance is only underwritten at Bruges, Venice, or Genoa');
     }
     const quote = quoteInsurance(state, vessel, route, destinationId);
-    if (quote.coverage <= 0) throw new Error(`${vessel.name} is carrying no cargo to insure`);
+    if (quote.coverage <= 0) throw new Refusal(`${vessel.name} is carrying no cargo to insure`);
     if (quote.premium > cash) {
-      throw new Error(`Not enough cash for the premium (need ${quote.premium}, have ${Math.round(cash)})`);
+      throw new Refusal(`Not enough cash for the premium (need ${quote.premium}, have ${Math.round(cash)})`);
     }
     cash -= quote.premium;
     insurance = [
@@ -155,13 +156,13 @@ function dispatchVessel(
  * chosen one. */
 function continuePlannedRoute(state: GameState, vesselId: string, insure?: boolean): GameState {
   const vessel = state.vessels.find(v => v.id === vesselId);
-  if (!vessel) throw new Error(`No such vessel: ${vesselId}`);
+  if (!vessel) throw new Refusal(`No such vessel: ${vesselId}`);
   if (!vessel.plannedRoute || vessel.plannedRoute.length === 0) {
-    throw new Error(`${vessel.name} has no planned route to continue`);
+    throw new Refusal(`${vessel.name} has no planned route to continue`);
   }
   const [nextRouteId, ...remaining] = vessel.plannedRoute;
   const route = findRouteById(nextRouteId);
-  if (!route) throw new Error(`Unknown route: ${nextRouteId}`);
+  if (!route) throw new Refusal(`Unknown route: ${nextRouteId}`);
   const destinationId = otherEndOfRoute(route, vessel.location);
   return dispatchVessel(state, vesselId, destinationId, insure, remaining);
 }
@@ -223,26 +224,26 @@ function buyGood(
   quantity: number,
   grade: GradeId = 'common',
 ): GameState {
-  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Quantity must be a positive whole number');
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Refusal('Quantity must be a positive whole number');
 
   const vessel = state.vessels.find(v => v.id === vesselId);
-  if (!vessel) throw new Error(`No such vessel: ${vesselId}`);
-  if (vessel.destination) throw new Error(`${vessel.name} is under way and cannot trade`);
-  if (vessel.capacity <= 0) throw new Error(`${vessel.name} has no cargo hold`);
+  if (!vessel) throw new Refusal(`No such vessel: ${vesselId}`);
+  if (vessel.destination) throw new Refusal(`${vessel.name} is under way and cannot trade`);
+  if (vessel.capacity <= 0) throw new Refusal(`${vessel.name} has no cargo hold`);
 
   const city = findCity(vessel.location);
   const blocked = tradeBlockedAt(state.marketEvents, vessel.location, goodId);
-  if (blocked) throw new Error(`That trade is closed at ${city?.name ?? vessel.location}: ${blocked.headline}`);
+  if (blocked) throw new Refusal(`That trade is closed at ${city?.name ?? vessel.location}: ${blocked.headline}`);
   const price = priceAt(state.scarcity, vessel.location, goodId, state.marketEvents);
-  if (price === null) throw new Error(`${city?.name ?? vessel.location} has no market for that good`);
+  if (price === null) throw new Refusal(`${city?.name ?? vessel.location} has no market for that good`);
 
   const spaceLeft = vessel.capacity - cargoTotal(vessel.cargo);
-  if (quantity > spaceLeft) throw new Error(`Only ${spaceLeft} unit${spaceLeft === 1 ? '' : 's'} of cargo space left`);
+  if (quantity > spaceLeft) throw new Refusal(`Only ${spaceLeft} unit${spaceLeft === 1 ? '' : 's'} of cargo space left`);
 
   // Quality grades (pilot: cloth/silk, `sim/grades.ts`) charge a flat premium on top of the same
   // market price every other buyer pays — a real cost, not a discount, so grade is never "free."
   const cost = price * quantity * gradeBuyMultiplier(grade) * (1 - tradeBonus(state.characters, vesselId));
-  if (cost > state.cash) throw new Error(`Not enough cash (need ${Math.round(cost)}, have ${Math.round(state.cash)})`);
+  if (cost > state.cash) throw new Refusal(`Not enough cash (need ${Math.round(cost)}, have ${Math.round(state.cash)})`);
 
   // Deliberately does NOT call adjustScarcity: an earlier version raised the local price on every
   // purchase, priced at a single pre-trade snapshot for the whole quantity — buying up a port's
@@ -275,18 +276,18 @@ function sellGood(
   quantity: number,
   grade: GradeId = 'common',
 ): GameState {
-  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Quantity must be a positive whole number');
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Refusal('Quantity must be a positive whole number');
 
   const vessel = state.vessels.find(v => v.id === vesselId);
-  if (!vessel) throw new Error(`No such vessel: ${vesselId}`);
-  if (vessel.destination) throw new Error(`${vessel.name} is under way and cannot trade`);
+  if (!vessel) throw new Refusal(`No such vessel: ${vesselId}`);
+  if (vessel.destination) throw new Refusal(`${vessel.name} is under way and cannot trade`);
 
   const held = gradeHeld(vessel.cargo, vessel.cargoGrades, goodId, grade);
-  if (quantity > held) throw new Error(`${vessel.name} is not carrying that much of that grade`);
+  if (quantity > held) throw new Refusal(`${vessel.name} is not carrying that much of that grade`);
 
   const city = findCity(vessel.location);
   const blockedSale = tradeBlockedAt(state.marketEvents, vessel.location, goodId);
-  if (blockedSale) throw new Error(`That trade is closed at ${city?.name ?? vessel.location}: ${blockedSale.headline}`);
+  if (blockedSale) throw new Refusal(`That trade is closed at ${city?.name ?? vessel.location}: ${blockedSale.headline}`);
 
   // The market impact is applied *across* the quantity rather than after it (Phase 26): each unit
   // sells at the price standing when it goes out and pushes the next one down. Before this, the
@@ -294,7 +295,7 @@ function sellGood(
   // splitting a sale in two a penalty — see `sellProceeds` for the full account, and for why the
   // warehousing feature was worthless without this fix.
   const sale = sellProceeds(state.scarcity, vessel.location, goodId, quantity, state.marketEvents);
-  if (sale === null) throw new Error(`${city?.name ?? vessel.location} has no market for that good`);
+  if (sale === null) throw new Refusal(`${city?.name ?? vessel.location} has no market for that good`);
 
   const qualityMarket = city?.market?.[goodId]?.qualityMarket ?? false;
   const revenue = sale.revenue * gradeSellMultiplier(grade, qualityMarket) * (1 + tradeBonus(state.characters, vesselId));
@@ -514,13 +515,13 @@ function advanceWeek(rawState: GameState, rand: Rand, hotseatDecision?: HotseatD
 }
 
 function investCourier(state: GameState, cityId: string): GameState {
-  if (cityId === HOME_CITY) throw new Error(`${findCity(HOME_CITY)?.name ?? HOME_CITY} is home: reports are already instant`);
+  if (cityId === HOME_CITY) throw new Refusal(`${findCity(HOME_CITY)?.name ?? HOME_CITY} is home: reports are already instant`);
   if (!canInvestFurther(cityId, state.courierInvestment)) {
-    throw new Error(`The courier line to ${findCity(cityId)?.name ?? cityId} is already as fast as it can be`);
+    throw new Refusal(`The courier line to ${findCity(cityId)?.name ?? cityId} is already as fast as it can be`);
   }
 
   const cost = courierInvestmentCost(cityId, state.courierInvestment);
-  if (cost > state.cash) throw new Error(`Not enough cash (need ${cost}, have ${Math.round(state.cash)})`);
+  if (cost > state.cash) throw new Refusal(`Not enough cash (need ${cost}, have ${Math.round(state.cash)})`);
 
   return {
     ...state,
@@ -533,16 +534,34 @@ function investCourier(state: GameState, cityId: string): GameState {
 }
 
 /**
- * Applies one action. Every roll inside it comes from one stream opened on `state.rngSeed`
- * (rng.ts), and the stream's end position becomes the new state's seed, so the same state and
- * action always give the same result. An action that changes nothing returns the same object, with
- * the seed untouched. A save from before the seed existed takes one from its game id.
+ * Applies one action, or refuses it. Every roll inside it comes from one stream opened on
+ * `state.rngSeed` (rng.ts), and the stream's end position becomes the new state's seed, so the same
+ * state and action always give the same result. A save from before the seed existed takes one from
+ * its game id.
+ *
+ * A refused order (refusal.ts) gives back the state it was given, the same object, with `refusal`
+ * saying why in the sentence the screen shows. An order that is allowed but changes nothing gives
+ * back the same object with no reason. Any other error is a bug and is thrown, never swallowed.
+ */
+export function tryAction(state: GameState, action: GameAction): { state: GameState; refusal: string | null } {
+  const stream = openStream(state.rngSeed ?? seedFromString(state.id));
+  let next: GameState;
+  try {
+    next = applyAction(state, action, stream.rand);
+  } catch (e) {
+    if (e instanceof Refusal) return { state, refusal: e.message };
+    throw e;
+  }
+  if (next === state || stream.drawn() === 0) return { state: next, refusal: null };
+  return { state: { ...next, rngSeed: stream.seed() }, refusal: null };
+}
+
+/**
+ * The reducer: the next state, or the same object when the order is refused or changes nothing
+ * (the rule every game's engine on the portal follows). `tryAction` when the reason is wanted.
  */
 export function processAction(state: GameState, action: GameAction): GameState {
-  const stream = openStream(state.rngSeed ?? seedFromString(state.id));
-  const next = applyAction(state, action, stream.rand);
-  if (next === state || stream.drawn() === 0) return next;
-  return { ...next, rngSeed: stream.seed() };
+  return tryAction(state, action).state;
 }
 
 function applyAction(state: GameState, action: GameAction, rand: Rand): GameState {

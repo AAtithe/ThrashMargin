@@ -3,7 +3,7 @@
  * and the Burgundy shock. Run with `npm run drive --workspace niccolo`.
  */
 import { createInitialState } from '../src/sim/state';
-import { processAction } from '../src/sim/actions';
+import { processAction, tryAction } from '../src/sim/actions';
 import { EVENTS, ROUTES, findRoute, findEvent, marketGoodsAt } from '../src/sim/content';
 import { priceAt } from '../src/sim/market';
 import { currentChapterNumber, CHAPTER_TITLES } from '../src/sim/objectives';
@@ -144,9 +144,7 @@ console.log('\n2. Exile actually closes Flanders');
   check('and not for anywhere else', !cityBarred(s.flags, 'venice') && !cityBarred(s.flags, 'danzig'));
 
   const atCalais = teleport(s, 'calais');
-  let threw = '';
-  try { processAction(atCalais, { type: 'DISPATCH_VESSEL', vesselId: 'ship_1', destinationId: 'bruges' }); }
-  catch (e) { threw = (e as Error).message; }
+  const threw = tryAction(atCalais, { type: 'DISPATCH_VESSEL', vesselId: 'ship_1', destinationId: 'bruges' }).refusal ?? '';
   check('dispatching into Bruges is refused while banned', threw.includes('closed to the house'), threw);
 
   const lifted: GameState = { ...atCalais, flags: { ...atCalais.flags, [EXILE_FLAG]: false } };

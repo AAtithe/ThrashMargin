@@ -9,7 +9,7 @@
  * below is the one that matters.
  */
 import { createInitialState } from '../src/sim/state';
-import { processAction } from '../src/sim/actions';
+import { processAction, tryAction } from '../src/sim/actions';
 import { EVENTS, findRoute } from '../src/sim/content';
 import {
   RESALE_FRACTION, SHIPYARD_CITY_IDS, VESSEL_TYPES, buyVessel, findVesselType,
@@ -31,7 +31,13 @@ function seed(cash = 4000): GameState {
   const base = createInitialState('drv28', 'Fleet', { skipPrologue: true });
   return { ...base, cash, firedEvents: EVENTS.map(e => e.id), pendingEvents: [] };
 }
-const act = (s: GameState, a: GameAction) => processAction(s, a);
+/** Plays an order and raises its refusal, if any, as an error, so `threw` can read the reason. The
+ * engine itself no longer throws: it returns the same state with the reason (`tryAction`). */
+const act = (s: GameState, a: GameAction): GameState => {
+  const r = tryAction(s, a);
+  if (r.refusal) throw new Error(r.refusal);
+  return r.state;
+};
 const SHIP = 'ship_1';
 
 // ---------------------------------------------------------------------------

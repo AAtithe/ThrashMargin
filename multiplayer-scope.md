@@ -471,3 +471,16 @@ guided tour passes in the browser.
 Still to do before Banco can go online: the engine throws on an illegal order where the server needs
 the same state back (the other online games' rule), and the hot-seat house becomes a human house per
 account, with the week advancing once every human has submitted (§4.3's second half).
+
+### 2026-12-17: Phase 3, step 2: a refused Banco order gives the state back
+
+Banco's 104 refusals now throw a `Refusal` (`packages/niccolo/src/sim/refusal.ts`) that
+`processAction` turns into the same object back, so a server can judge a Banco move exactly as it
+judges the other three games': by reference. `tryAction` returns the reason too; the save hooks use
+it, so players see the same sentences. Anything thrown that is not a `Refusal` is a bug and still
+surfaces. `scripts/drive-refusals.ts` covers every order type and the malformed values a hostile
+client could send. Nine Banco suites (803 checks) and its guided tour pass.
+
+Next for Banco: online houses (§4.3's second half). Each account runs a house, the week advances once
+every human has submitted, and each house sees only what it should of the others. That needs the
+match platform to take a move from every seat in the same turn, which it does not do yet.

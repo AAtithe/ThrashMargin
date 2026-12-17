@@ -4,6 +4,7 @@ import { cityBarred } from './marketEvents';
 import { inConvoy } from './convoy';
 import vesselTypeData from '../content/vesselTypes.json';
 import type { GameState, Vessel, VesselKind } from './types';
+import { Refusal } from './refusal';
 
 /**
  * Fleet growth (`freeplay-and-trading-design.md` Part 4, built as Phase 28 — the last unbuilt part
@@ -127,17 +128,17 @@ function vesselIdFor(kind: VesselKind, seq: number): string {
 
 export function buyVessel(state: GameState, typeId: string, name?: string): GameState {
   const type = findVesselType(typeId);
-  if (!type) throw new Error(`No such vessel class: ${typeId}`);
+  if (!type) throw new Refusal(`No such vessel class: ${typeId}`);
 
   // Bought where the house is standing. Any docked vessel counts as the house being present, which
   // is the same test `MarketPanel` and the warehouse use — a yard needs somebody there to sign.
   const at = state.vessels.find(v => !v.destination && isShipyard(v.location));
-  if (!at) throw new Error('The house has nobody at a shipyard (Bruges, Venice or Genoa)');
+  if (!at) throw new Refusal('The house has nobody at a shipyard (Bruges, Venice or Genoa)');
   if (cityBarred(state.flags, at.location)) {
-    throw new Error(`${findCity(at.location)?.name ?? at.location} is closed to the house while the ban stands`);
+    throw new Refusal(`${findCity(at.location)?.name ?? at.location} is closed to the house while the ban stands`);
   }
   if (type.cost > state.cash) {
-    throw new Error(`Not enough cash (need ${type.cost}, have ${Math.round(state.cash)})`);
+    throw new Refusal(`Not enough cash (need ${type.cost}, have ${Math.round(state.cash)})`);
   }
 
   const seq = nextVesselSeq(state);
@@ -179,21 +180,21 @@ export function buyVessel(state: GameState, typeId: string, name?: string): Game
  */
 export function sellVessel(state: GameState, vesselId: string): GameState {
   const vessel = state.vessels.find(v => v.id === vesselId);
-  if (!vessel) throw new Error(`No such vessel: ${vesselId}`);
-  if (vessel.destination) throw new Error(`${vessel.name} is under way and cannot be sold`);
+  if (!vessel) throw new Refusal(`No such vessel: ${vesselId}`);
+  if (vessel.destination) throw new Refusal(`${vessel.name} is under way and cannot be sold`);
   if (!isShipyard(vessel.location)) {
-    throw new Error(`${vessel.name} must be at Bruges, Venice or Genoa to be sold`);
+    throw new Refusal(`${vessel.name} must be at Bruges, Venice or Genoa to be sold`);
   }
-  if (cargoTotal(vessel.cargo) > 0) throw new Error(`${vessel.name} is still carrying cargo`);
-  if (inConvoy(state.convoy, vesselId)) throw new Error(`${vessel.name} is sailing in the convoy`);
+  if (cargoTotal(vessel.cargo) > 0) throw new Refusal(`${vessel.name} is still carrying cargo`);
+  if (inConvoy(state.convoy, vesselId)) throw new Refusal(`${vessel.name} is sailing in the convoy`);
   if ((state.insurance ?? []).some(i => i.vesselId === vesselId)) {
-    throw new Error(`${vessel.name} has a policy running on it`);
+    throw new Refusal(`${vessel.name} has a policy running on it`);
   }
   if (state.expedition && state.expedition.vesselId === vesselId) {
-    throw new Error(`${vessel.name} is carrying the expedition`);
+    throw new Refusal(`${vessel.name} is carrying the expedition`);
   }
   if (vessel.capacity > 0 && state.vessels.filter(v => v.capacity > 0).length <= 1) {
-    throw new Error('The house cannot sell its only hull. There would be no way left to trade');
+    throw new Refusal('The house cannot sell its only hull. There would be no way left to trade');
   }
 
   return {

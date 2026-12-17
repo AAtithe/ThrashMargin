@@ -4,6 +4,7 @@ import { toFlorins } from './currency';
 import { adjustScarcity, priceAt } from './market';
 import type { ActiveMarketEvent, ExchangeRates, GameState, MarketScarcity, Obligation, Vessel } from './types';
 import { randomId, type Rand } from './rng';
+import { Refusal } from './refusal';
 
 export const MIN_TERM_WEEKS = 2;
 export const MAX_TERM_WEEKS = 26;
@@ -29,12 +30,12 @@ function obligationId(rand: Rand): string {
 
 function assertTerm(termWeeks: number) {
   if (!Number.isInteger(termWeeks) || termWeeks < MIN_TERM_WEEKS || termWeeks > MAX_TERM_WEEKS) {
-    throw new Error(`Term must be a whole number of weeks between ${MIN_TERM_WEEKS} and ${MAX_TERM_WEEKS}`);
+    throw new Refusal(`Term must be a whole number of weeks between ${MIN_TERM_WEEKS} and ${MAX_TERM_WEEKS}`);
   }
 }
 
 function assertFlorins(florins: number) {
-  if (!Number.isFinite(florins) || florins <= 0) throw new Error('Amount must be a positive number of florins');
+  if (!Number.isFinite(florins) || florins <= 0) throw new Refusal('Amount must be a positive number of florins');
 }
 
 /** Borrow now via a bill of exchange, repayable at `cityId` in that city's currency. */
@@ -42,7 +43,7 @@ export function writeBill(state: GameState, cityId: string, florins: number, ter
   assertFlorins(florins);
   assertTerm(termWeeks);
   const city = findCity(cityId);
-  if (!city) throw new Error(`No such city: ${cityId}`);
+  if (!city) throw new Refusal(`No such city: ${cityId}`);
 
   const currency = city.currency;
   const rate = state.exchangeRates[currency];
@@ -99,7 +100,7 @@ export function takeDeposit(state: GameState, florins: number, termWeeks: number
 export function writeLoan(state: GameState, kind: 'merchant' | 'prince', florins: number, termWeeks: number, rand: Rand): GameState {
   assertFlorins(florins);
   assertTerm(termWeeks);
-  if (florins > state.cash) throw new Error(`Not enough cash (need ${florins}, have ${Math.round(state.cash)})`);
+  if (florins > state.cash) throw new Refusal(`Not enough cash (need ${florins}, have ${Math.round(state.cash)})`);
 
   const baseRate = kind === 'prince' ? LOAN_PRINCE_RATE_PER_WEEK : LOAN_MERCHANT_RATE_PER_WEEK;
   const rate = baseRate * (1 - negotiateDiscount(state.characters, HOME_CITY));
@@ -129,11 +130,11 @@ export function writeLoan(state: GameState, kind: 'merchant' | 'prince', florins
 /** Sell a not-yet-matured receivable for cash now, at a present-value haircut. */
 export function discountObligation(state: GameState, id: string): GameState {
   const obligation = state.obligations.find(o => o.id === id);
-  if (!obligation) throw new Error('No such obligation');
-  if (obligation.direction !== 'receivable') throw new Error('Only a receivable can be discounted');
-  if (obligation.settled) throw new Error('Already settled');
+  if (!obligation) throw new Refusal('No such obligation');
+  if (obligation.direction !== 'receivable') throw new Refusal('Only a receivable can be discounted');
+  if (obligation.settled) throw new Refusal('Already settled');
   const weeksLeft = obligation.matureWeek - state.week;
-  if (weeksLeft <= 0) throw new Error('Already due. It will settle on the next advance');
+  if (weeksLeft <= 0) throw new Refusal('Already due. It will settle on the next advance');
 
   const presentValue = obligation.amount / (1 + DISCOUNT_RATE_PER_WEEK * weeksLeft);
   const florinsNow = Math.round(toFlorins(presentValue, obligation.currency, state.exchangeRates));

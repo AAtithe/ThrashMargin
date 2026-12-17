@@ -17,6 +17,7 @@ import type {
   Vessel,
 } from './types';
 import { randomId, type Rand } from './rng';
+import { Refusal } from './refusal';
 
 /** A hotseat player's manual choice for their one house's weekly trade nudge (Phase 14),
  * replacing that house's own random good/direction pick — every other house still rolls. */
@@ -133,24 +134,24 @@ function agentId(rand: Rand): string {
 
 export function placeAgent(state: GameState, placement: AgentPlacement, rand: Rand, name?: string): GameState {
   if (placement.type === 'city' && !findCity(placement.cityId)) {
-    throw new Error(`No such city: ${placement.cityId}`);
+    throw new Refusal(`No such city: ${placement.cityId}`);
   }
   if (placement.type === 'house' && !findHouse(placement.houseId)) {
-    throw new Error(`No such house: ${placement.houseId}`);
+    throw new Refusal(`No such house: ${placement.houseId}`);
   }
   // A rival placement (Phase 29) is validated against the rivals actually in this game, not against
   // content — rivals exist only in free play, and an agent bought against a trader that is not
   // there would be money spent on something that could never act.
   if (placement.type === 'rival') {
     if (!(state.aiTraders ?? []).some(t => t.id === placement.traderId)) {
-      throw new Error('There is no such rival house in this game');
+      throw new Refusal('There is no such rival house in this game');
     }
     if (state.agents.some(a => a.placement.type === 'rival' && a.placement.traderId === placement.traderId)) {
-      throw new Error('The house already has somebody inside that company');
+      throw new Refusal('The house already has somebody inside that company');
     }
   }
   const cost = agentPlacementCost(state.agents);
-  if (cost > state.cash) throw new Error(`Not enough cash (need ${cost}, have ${Math.round(state.cash)})`);
+  if (cost > state.cash) throw new Refusal(`Not enough cash (need ${cost}, have ${Math.round(state.cash)})`);
 
   const agent: Agent = {
     id: agentId(rand),

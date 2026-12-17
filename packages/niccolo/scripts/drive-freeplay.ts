@@ -9,7 +9,7 @@
  * through `sellProceeds` — both of which it previously bypassed.
  */
 import { createInitialState } from '../src/sim/state';
-import { processAction } from '../src/sim/actions';
+import { processAction, tryAction } from '../src/sim/actions';
 import { applyBackgroundFlows, deriveMarketCauses, driftScarcity, priceAt, sellProceeds } from '../src/sim/market';
 import { AI_PROFILES, aiNetWorth, createAiTrader, refreshAiKnowledge, resolveAiWeek, seedHomeKnowledge } from '../src/sim/aiTrader';
 import {
@@ -643,12 +643,12 @@ console.log('\n6b. Planting false news on a rival — §6\'s last deferred verb'
     processAction({ ...base, cash: 900 }, { type: 'PLACE_AGENT', placement: { type: 'rival', traderId: rivalId }, name: 'A clerk' })
       .agents.some(a => a.placement.type === 'rival'));
   check('but not inside a rival that is not in this game',
-    (() => { try { processAction({ ...base, cash: 900 }, { type: 'PLACE_AGENT', placement: { type: 'rival', traderId: 'rival_nowhere' } }); return false; } catch (e) { return /no such rival/i.test((e as Error).message); } })());
+    /no such rival/i.test(tryAction({ ...base, cash: 900 }, { type: 'PLACE_AGENT', placement: { type: 'rival', traderId: 'rival_nowhere' } }).refusal ?? ''));
   const once = processAction({ ...base, cash: 900 }, { type: 'PLACE_AGENT', placement: { type: 'rival', traderId: rivalId } });
   check('and never twice inside the same one',
-    (() => { try { processAction({ ...once, cash: 900 }, { type: 'PLACE_AGENT', placement: { type: 'rival', traderId: rivalId } }); return false; } catch (e) { return /already has somebody/i.test((e as Error).message); } })());
+    /already has somebody/i.test(tryAction({ ...once, cash: 900 }, { type: 'PLACE_AGENT', placement: { type: 'rival', traderId: rivalId } }).refusal ?? ''));
   check('a campaign has no rivals to place against',
-    (() => { try { processAction({ ...createInitialState('c', 'C', { skipPrologue: true }), cash: 900, pendingEvents: [] }, { type: 'PLACE_AGENT', placement: { type: 'rival', traderId: 'rival_venice' } }); return false; } catch { return true; } })());
+    tryAction({ ...createInitialState('c', 'C', { skipPrologue: true }), cash: 900, pendingEvents: [] }, { type: 'PLACE_AGENT', placement: { type: 'rival', traderId: 'rival_venice' } }).refusal !== null);
 
   // The lie itself. Forced to land, and forced to miss, rather than hoping the dice cooperate.
   const withAgent: GameState = {

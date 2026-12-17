@@ -117,8 +117,10 @@ makes a game replay byte-identically and what makes `scripts/drive.ts` a real te
 smoke test. Banco di Niccolò joined in December 2026: `processAction` opens one stream on
 `rngSeed` per action (`src/sim/rng.ts`) and passes its `rand` to whatever rolls;
 `scripts/drive-replay.ts` scans for `Math.random`, clocks and module-level `let`, and proves replay.
-Banco still throws on an illegal order rather than returning the same object; that changes before it
-goes online.
+Banco's handlers refuse an order by throwing a `Refusal` (`src/sim/refusal.ts`), which
+`processAction` turns into the same object back; `tryAction` also gives the reason for the screen.
+Never refuse with a plain `Error` there: `scripts/drive-refusals.ts` fails on one, and anything that
+is not a `Refusal` is treated as a bug and thrown.
 
 An **illegal action returns the same state object** (reference equality). The AI loop uses that to
 detect a rejected move and the save hooks use it to skip a pointless write.

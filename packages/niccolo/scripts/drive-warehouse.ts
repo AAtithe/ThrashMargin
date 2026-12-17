@@ -10,7 +10,7 @@
  * effects rather than guessing where they land.
  */
 import { createInitialState } from '../src/sim/state';
-import { processAction } from '../src/sim/actions';
+import { tryAction } from '../src/sim/actions';
 import { priceAt } from '../src/sim/market';
 import { gradeBreakdown, gradeHeld } from '../src/sim/grades';
 import {
@@ -38,8 +38,12 @@ function seed(cash = 4000): GameState {
   const base = createInitialState('drv26', 'Storage', { skipPrologue: true });
   return { ...base, cash, firedEvents: EVENTS.map(e => e.id), pendingEvents: [] };
 }
+/** Plays an order and raises its refusal, if any, as an error, so `threw` can read the reason. The
+ * engine itself no longer throws: it returns the same state with the reason (`tryAction`). */
 function act(state: GameState, action: GameAction): GameState {
-  return processAction(state, action);
+  const r = tryAction(state, action);
+  if (r.refusal) throw new Error(r.refusal);
+  return r.state;
 }
 const HOME = 'bruges';
 const SHIP = 'ship_1';

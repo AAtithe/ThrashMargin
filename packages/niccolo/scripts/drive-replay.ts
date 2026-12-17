@@ -44,7 +44,7 @@ console.log('\n1. The engine source');
 /**
  * A scripted player: answers every pending event with its first choice, writes a loan and places an
  * agent early (both draw ids from the dice), and otherwise advances the week. Anything the engine
- * refuses (it throws on an illegal order) is skipped, the same way every time.
+ * refuses comes back unchanged, the same way every time.
  */
 function play(start: GameState, weeks: number, onWeek?: (s: GameState, w: number) => GameState): GameState {
   let s = start;
@@ -54,11 +54,14 @@ function play(start: GameState, weeks: number, onWeek?: (s: GameState, w: number
   ];
   for (let w = 0; w < weeks && !s.insolvent; w++) {
     for (let guard = 0; guard < 10 && s.pendingEvents.length > 0; guard++) {
-      try { s = processAction(s, { type: 'RESOLVE_EVENT', eventId: s.pendingEvents[0], choiceIndex: 0 }); }
-      catch { break; }
+      const answered = processAction(s, { type: 'RESOLVE_EVENT', eventId: s.pendingEvents[0], choiceIndex: 0 });
+      if (answered === s) break;
+      s = answered;
     }
-    if (s.week === 2) for (const a of extras) { try { s = processAction(s, a); } catch { /* refused: skipped */ } }
-    try { s = processAction(s, { type: 'ADVANCE_WEEK' }); } catch { break; }
+    if (s.week === 2) for (const a of extras) s = processAction(s, a); // a refused order changes nothing
+    const advanced = processAction(s, { type: 'ADVANCE_WEEK' });
+    if (advanced === s) break;
+    s = advanced;
     if (onWeek) s = onWeek(s, w);
   }
   return s;
