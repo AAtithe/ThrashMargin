@@ -5,13 +5,15 @@ import { renderEmail, sendBatch, sendingConfigured, type OutgoingEmail } from '.
 
 /**
  * Turn reminders for online matches: one email to a player whose turn has waited NUDGE_AFTER_HOURS,
- * once per turn (matches.nudged_at, cleared whenever the turn moves on: matches.ts, stampTurn). Run
+ * once per turn. Kept per seat (match_seats.nudged_key, the turn key it was last emailed about), so
+ * in a game played in rounds every seat still to send its orders gets one, and none is sent again
+ * until the key changes with the next turn (matches.ts, stampTurn). Run
  * by the daily cron beside the monthly letter (api/outreach-monthly.ts), so it costs no Vercel
  * function of its own; a turn that starts just after the run waits up to a day for its reminder.
  *
  * Never sent to an account that is not active, has no address, has turned reminders off on the
  * Profile page or by the email's own link (users.turn_emails), or whose seat the computer has taken.
- * Each match is claimed (nudged_at set, and committed) before the send, under a lock a second run
+ * Each seat is claimed (nudged_key set, and committed) before the send, under a lock a second run
  * skips, so two runs at once cannot mail anyone twice; if the email service refuses the batch the
  * claims are undone and the next run tries again.
  */
@@ -117,23 +119,26 @@ export async function runTurnNudges(db: Pool, now: Date, portal: string, send = 
         // Claim a batch (committed at once, so no row stays locked while the email service answers).
         const { rows } = await c.query(
           `WITH due AS (
-             SELECT m.id, u.id AS user_id, u.username, u.email
+             SELECT m.id, m.game, m.name, m.turn_hours, m.turn_since, m.turn_key, s.seat,
+                    u.id AS user_id, u.username, u.email
              FROM matches m
-             JOIN match_seats s ON s.match_id = m.id AND s.seat = m.turn_seat
+             JOIN match_seats s ON s.match_id = m.id AND s.seat = ANY(m.turn_seats)
              JOIN users u ON u.id = s.user_id
-             WHERE m.status = 'active' AND m.nudged_at IS NULL AND m.turn_since IS NOT NULL
+             WHERE m.status = 'active' AND m.turn_key IS NOT NULL AND m.turn_since IS NOT NULL
+               AND s.nudged_key IS DISTINCT FROM m.turn_key
                AND m.turn_since <= $1::timestamptz - make_interval(hours => $2)
                AND s.retired_at IS NULL AND u.status = 'active' AND u.turn_emails AND u.email <> ''
              ORDER BY m.turn_since
              LIMIT $3
-             FOR UPDATE OF m SKIP LOCKED
+             FOR UPDATE OF s SKIP LOCKED
            )
-           UPDATE matches m SET nudged_at = $1 FROM due WHERE m.id = due.id
-           RETURNING m.id, m.game, m.name, m.turn_hours, m.turn_since, due.user_id, due.username, due.email`,
+           UPDATE match_seats s SET nudged_key = due.turn_key FROM due
+           WHERE s.match_id = due.id AND s.seat = due.seat
+           RETURNING due.*`,
           [now.toISOString(), NUDGE_AFTER_HOURS, BATCH],
         );
         if (!rows.length) break;
-        const ids = rows.map(r => r.id);
+        const ids = [...new Set(rows.map(r => r.id))];
         const { rows: seated } = await c.query(
           `SELECT s.match_id, u.username FROM match_seats s JOIN users u ON u.id = s.user_id
            WHERE s.match_id = ANY($1::uuid[]) ORDER BY s.seat`,
@@ -153,8 +158,14 @@ export async function runTurnNudges(db: Pool, now: Date, portal: string, send = 
         try {
           await send(emails);
         } catch (err) {
-          // Undo the claims the turn has not already moved past, so the next run tries again.
-          await c.query(`UPDATE matches SET nudged_at = NULL WHERE id = ANY($1::uuid[]) AND nudged_at = $2`, [ids, now.toISOString()]);
+          // Undo these claims, so the next run tries again. Only where the seat still holds the key
+          // claimed: a seat whose turn has since moved on and been claimed again is left alone.
+          for (const r of rows) {
+            await c.query(
+              `UPDATE match_seats SET nudged_key = NULL WHERE match_id = $1 AND seat = $2 AND nudged_key = $3`,
+              [r.id, r.seat, r.turn_key],
+            );
+          }
           return { status: 'failed', sent, message: err instanceof Error ? err.message : String(err) };
         }
         sent += emails.length;

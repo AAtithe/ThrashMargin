@@ -211,6 +211,21 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since)`);
   }
 
+  // A turn that waits on several seats at once (a game played in rounds, such as Banco's week):
+  // matches.turn_seats lists them; turn_seat stays as the first, for anything that reads one. Reminders
+  // move from the match to the seat (match_seats.nudged_key: the turn key that seat was last emailed
+  // about), so each waiting player gets one per round. A running match's current state is carried
+  // over, so nobody is emailed twice for the turn they were already reminded of.
+  if (!(await hasColumn(c, 'matches', 'turn_seats'))) {
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_seats SMALLINT[] NOT NULL DEFAULT '{}'`);
+    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS nudged_key VARCHAR(64)`);
+    await c.query(`UPDATE matches SET turn_seats = ARRAY[turn_seat] WHERE turn_seat IS NOT NULL`);
+    await c.query(
+      `UPDATE match_seats s SET nudged_key = m.turn_key FROM matches m
+       WHERE s.match_id = m.id AND s.seat = m.turn_seat AND m.nudged_at IS NOT NULL`,
+    );
+  }
+
   // Turn reminders for online matches (packages/thrash-margin/api/_lib/turnNudges.ts): on unless the
   // player turns them off on the Profile page or by the reminder's own link.
   if (!(await hasColumn(c, 'users', 'turn_emails'))) {

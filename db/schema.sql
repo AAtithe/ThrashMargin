@@ -151,10 +151,11 @@ CREATE TABLE IF NOT EXISTS matches (
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   name         VARCHAR(60),                           -- the board's name, for lists
   turn_hours   SMALLINT,                              -- the host's turn limit; NULL for none
-  turn_seat    SMALLINT,                              -- the seat that has the turn; NULL when nobody
+  turn_seat    SMALLINT,                              -- the first seat waited on; NULL when nobody
+  turn_seats   SMALLINT[] NOT NULL DEFAULT '{}',      -- every seat waited on (several in a game played in rounds)
   turn_key     VARCHAR(64),                           -- changes with every new turn (MatchRules.turnOf)
   turn_since   TIMESTAMPTZ,                           -- when that turn began
-  nudged_at    TIMESTAMPTZ                            -- when that turn's player was last emailed
+  nudged_at    TIMESTAMPTZ                            -- no longer used: reminders are per seat (match_seats.nudged_key)
 );
 
 CREATE TABLE IF NOT EXISTS match_seats (
@@ -164,6 +165,7 @@ CREATE TABLE IF NOT EXISTS match_seats (
   joined_at  TIMESTAMPTZ,
   retired_at TIMESTAMPTZ,                                   -- the seat was handed to the computer
   retired_why VARCHAR(8),                                   -- 'left' or 'timeout'
+  nudged_key VARCHAR(64),                                   -- the turn key this seat was last emailed about
   PRIMARY KEY (match_id, seat),
   UNIQUE (match_id, user_id)
 );

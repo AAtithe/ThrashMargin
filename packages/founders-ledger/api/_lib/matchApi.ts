@@ -149,7 +149,7 @@ export function matchHandler(spec: MatchSpec) {
         if (r.ok) {
           return res.json({
             version: r.version, seq: r.seq, status: r.status, state: r.state,
-            turnSeat: r.turnSeat, turnSince: r.turnSince, serverTime: r.serverTime,
+            turnSeat: r.turnSeat, turnSeats: r.turnSeats, turnSince: r.turnSince, serverTime: r.serverTime,
           });
         }
         return refuse(res, r.reason);

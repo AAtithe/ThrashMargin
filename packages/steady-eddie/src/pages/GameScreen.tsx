@@ -472,6 +472,7 @@ export function GameScreen({ id, game, online }: { id: string | undefined; game:
             mySeat={online.seat}
             seats={online.seats}
             turnSeat={online.turnSeat}
+            turnSeats={online.turnSeats}
             turnSince={online.turnSince}
             turnHours={online.turnHours}
             serverTime={online.serverTime}

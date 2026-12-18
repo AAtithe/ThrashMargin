@@ -44,6 +44,8 @@ export interface MatchView<S> {
   turnHours: number | null;
   /** The seat the match waits on, and since when; null when nobody (finished, or the computer's turn). */
   turnSeat: number | null;
+  /** Every seat waited on: several at once in a game played in rounds. `turnSeat` is the first. */
+  turnSeats: number[];
   turnSince: string | null;
   /** The server's clock when it answered, so a wrong clock in the browser cannot misreport the time left. */
   serverTime: string;
@@ -115,7 +117,7 @@ export function matchApi<S>(slug: string) {
     /** Hands the seat on turn to the computer, once its time is up. */
     handover: (id: string, seat: number) => call<{ version: number; status: MatchStatus }>(slug, 'POST', { op: 'handover', match: id }, { seat }),
     act: (id: string, action: unknown, version: number) =>
-      call<{ version: number; seq: number; status: MatchStatus; state: S } & Pick<MatchView<S>, 'turnSeat' | 'turnSince' | 'serverTime'>>(
+      call<{ version: number; seq: number; status: MatchStatus; state: S } & Pick<MatchView<S>, 'turnSeat' | 'turnSeats' | 'turnSince' | 'serverTime'>>(
         slug, 'POST', { op: 'act', match: id }, { action, version },
       ),
   };

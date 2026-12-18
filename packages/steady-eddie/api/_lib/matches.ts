@@ -46,11 +46,16 @@ export interface MatchRules {
   /** What one seat may see. Omitted: every seat sees the whole state. */
   view?(state: unknown, seat: number): unknown;
   /**
-   * The seat that must act now, and a key that changes with every new turn (so a second turn in a
-   * row for the same seat still counts as new). Null when no seat is waited on. Omitted: the match
-   * has no turns to time, remind or show in lists.
+   * Who must act now, and a key that changes with every new turn (so a second turn in a row for the
+   * same seat still counts as new). Null when no seat is waited on. Omitted: the match has no turns
+   * to time, remind or show in lists.
+   *
+   * `{ seat }` for a game played in turn, one seat at a time. `{ seats }` for a game whose seats all
+   * act in the same round (Banco's week): every seat still to send its orders, in any order. A seat
+   * leaves the list once it has sent them; the key stays the round's, so the clock runs on for the
+   * others. The round's clock, reminders and hand-over then work per seat.
    */
-  turnOf?(state: unknown): { seat: number; key: string } | null;
+  turnOf?(state: unknown): { seat: number; key: string } | { seats: number[]; key: string } | null;
   /**
    * The seat's side handed to the computer for the rest of the match: when its player leaves, or runs
    * out of time. If it was that seat's turn, the computer plays it, and the match moves on to the next
@@ -92,8 +97,12 @@ export interface MatchInfo {
   name: string | null;
   /** The host's turn limit in hours; null for none. */
   turnHours: number | null;
-  /** The seat that has the turn, and when its turn began (null when nobody is waited on). */
+  /**
+   * The seats the match waits on (several at once in a game played in rounds), and when the turn
+   * began. `turnSeat` is the first of them, for screens that show one; null when nobody is waited on.
+   */
   turnSeat: number | null;
+  turnSeats: number[];
   turnSince: string | null;
   /** The server's clock when this was read, so a browser can count down without trusting its own. */
   serverTime: string;
@@ -308,31 +317,47 @@ export async function startMatch(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Records whose turn the state says it is. A new turn (a different key) restarts its clock and
- * clears its reminder; the same turn keeps both, so a player's own moves within a turn do not buy
- * them more time. SET reads the row as it was, so the comparisons see the old key.
+ * Records whose turn the state says it is. A new turn (a different key) restarts its clock; the same
+ * turn keeps it, so a player's own moves within a turn do not buy them more time, and a seat that has
+ * sent its orders in a round does not restart the others'. Reminders are per seat and per key
+ * (match_seats.nudged_key, turnNudges.ts), so a new key needs no clearing here. SET reads the row as
+ * it was, so the comparison sees the old key.
  */
 /** Whose turn it is after a change, as a client needs it to draw the turn clock. */
 export interface TurnStamp {
   turnSeat: number | null;
+  turnSeats: number[];
   turnSince: string | null;
   serverTime: string;
 }
 
+/**
+ * The seats `turnOf` names, as a sorted list of distinct whole numbers; anything else a game's rule
+ * might return is dropped, so a bad rule cannot put junk in the table.
+ */
+export function waitingSeats(t: ReturnType<NonNullable<MatchRules['turnOf']>>): number[] {
+  if (!t) return [];
+  const raw = 'seats' in t ? t.seats : [t.seat];
+  return [...new Set(raw.filter(x => Number.isInteger(x) && x >= 0 && x < 100))].sort((a, b) => a - b);
+}
+
 async function stampTurn(c: PoolClient, matchId: string, state: unknown, rules: MatchRules): Promise<TurnStamp> {
   const t = rules.turnOf ? rules.turnOf(state) : null;
+  const seats = waitingSeats(t);
+  const key = t && seats.length ? String(t.key).slice(0, 64) : null;
   const { rows } = await c.query(
     `UPDATE matches SET
        turn_since = CASE WHEN $3::text IS NULL THEN NULL WHEN turn_key IS DISTINCT FROM $3 THEN NOW() ELSE turn_since END,
-       nudged_at  = CASE WHEN turn_key IS DISTINCT FROM $3 THEN NULL ELSE nudged_at END,
-       turn_seat = $2, turn_key = $3
+       turn_seat = ($2::smallint[])[1], turn_seats = $2::smallint[], turn_key = $3
      WHERE id = $1
-     RETURNING turn_seat, turn_since, NOW() AS server_time`,
-    [matchId, t ? t.seat : null, t ? String(t.key).slice(0, 64) : null],
+     RETURNING turn_seats, turn_since, NOW() AS server_time`,
+    [matchId, seats, key],
   );
   const r = rows[0] ?? {};
+  const turnSeats: number[] = r.turn_seats ?? [];
   return {
-    turnSeat: r.turn_seat ?? null,
+    turnSeat: turnSeats[0] ?? null,
+    turnSeats,
     turnSince: r.turn_since ? new Date(r.turn_since).toISOString() : null,
     serverTime: new Date(r.server_time ?? Date.now()).toISOString(),
   };
@@ -408,7 +433,7 @@ export async function retireSeat(
   if (!isMatchId(p.matchId) || !p.rules.retire) return { ok: false, reason: 'not_found' };
   return tx(db, async c => {
     const { rows } = await c.query(
-      `SELECT m.status, m.state, m.turn_hours, m.turn_seat, s.seat, s.retired_at,
+      `SELECT m.status, m.state, m.turn_hours, m.turn_seats, s.seat, s.retired_at,
               (m.turn_since + make_interval(hours => m.turn_hours::int)) <= NOW() AS late
        FROM matches m JOIN match_seats s ON s.match_id = m.id
        WHERE m.id = $1 AND m.game = $2 AND s.user_id = $3 FOR UPDATE OF m`,
@@ -421,7 +446,9 @@ export async function retireSeat(
     let target: number = row.seat;
     if (p.why === 'timeout') {
       if (row.turn_hours === null) return { ok: false, reason: 'no_limit' };
-      if (!Number.isInteger(p.seat) || p.seat === row.seat || p.seat !== row.turn_seat) return { ok: false, reason: 'illegal' };
+      // Only a seat the match is waiting on, and never one's own.
+      const waiting: number[] = row.turn_seats ?? [];
+      if (!Number.isInteger(p.seat) || p.seat === row.seat || !waiting.includes(p.seat as number)) return { ok: false, reason: 'illegal' };
       if (!row.late) return { ok: false, reason: 'not_late' };
       target = p.seat as number;
     }
@@ -498,7 +525,8 @@ export async function getMatch(
     updatedAt: m.updated_at,
     name: m.name,
     turnHours: m.turn_hours,
-    turnSeat: m.status === 'active' ? m.turn_seat : null,
+    turnSeat: m.status === 'active' ? (m.turn_seats ?? [])[0] ?? null : null,
+    turnSeats: m.status === 'active' ? m.turn_seats ?? [] : [],
     turnSince: m.status === 'active' && m.turn_since ? new Date(m.turn_since).toISOString() : null,
     serverTime: new Date(m.server_time).toISOString(),
   };
@@ -522,12 +550,13 @@ export interface MatchSummary {
 /** The matches an account sits in for one game, most recently changed first. No state. */
 export async function listMatches(db: Pool, p: { game: string; userId: string }): Promise<MatchSummary[]> {
   const { rows } = await db.query(
-    `SELECT m.id, m.status, m.host_id, m.version, m.updated_at, m.name, m.turn_seat, s.seat, s.retired_why,
+    `SELECT m.id, m.status, m.host_id, m.version, m.updated_at, m.name, s.seat, s.retired_why,
+            (m.status = 'active' AND s.seat = ANY(m.turn_seats) AND s.retired_at IS NULL) AS your_turn,
             (SELECT json_agg(u.username ORDER BY o.seat) FROM match_seats o LEFT JOIN users u ON u.id = o.user_id
              WHERE o.match_id = m.id) AS players
      FROM matches m JOIN match_seats s ON s.match_id = m.id
      WHERE s.user_id = $1 AND m.game = $2
-     ORDER BY (m.status = 'active' AND m.turn_seat = s.seat AND s.retired_at IS NULL) DESC, m.updated_at DESC LIMIT 50`,
+     ORDER BY (m.status = 'active' AND s.seat = ANY(m.turn_seats) AND s.retired_at IS NULL) DESC, m.updated_at DESC LIMIT 50`,
     [p.userId, p.game],
   );
   return rows.map(r => ({
@@ -539,7 +568,7 @@ export async function listMatches(db: Pool, p: { game: string; userId: string })
     version: r.version,
     updatedAt: r.updated_at,
     name: r.name,
-    yourTurn: r.status === 'active' && r.turn_seat === r.seat && !r.retired_why,
+    yourTurn: r.your_turn === true,
     retired: r.retired_why ?? null,
   }));
 }

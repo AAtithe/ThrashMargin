@@ -166,7 +166,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   player may hand the stalled seat to the computer, and anyone may leave a running match (each game's
   `retire` rule, in its pure engine). The shared `MatchBar` shows the clock and both controls. Turn
   reminders (`api/_lib/turnNudges.ts`) ride on the daily cron in `api/outreach-monthly.ts`, one per
-  turn after 12 hours, off by the Profile toggle or the email's `?u=` unsubscribe link.
+  seat per turn after 12 hours (`match_seats.nudged_key`), off by the Profile toggle or the email's
+  `?u=` unsubscribe link. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
+  per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
   admin read it), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
   `scripts/build-portal.sh` and `scripts/check.sh`. No new Vercel function.

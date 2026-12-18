@@ -484,3 +484,30 @@ client could send. Nine Banco suites (803 checks) and its guided tour pass.
 Next for Banco: online houses (§4.3's second half). Each account runs a house, the week advances once
 every human has submitted, and each house sees only what it should of the others. That needs the
 match platform to take a move from every seat in the same turn, which it does not do yet.
+
+### 2026-12-18: Phase 3, step 3: a turn that waits on several seats at once
+
+The platform half of Banco's online houses. A game's `MatchRules.turnOf` may now return
+`{ seats, key }`: every seat still to send its orders for the round. `matches.turn_seats` stores them
+(`turn_seat` stays as the first, for anything that reads one), and a seat leaves the list once it has
+sent; the key is the round's, so the clock runs on for the others and restarts only with a new round.
+
+- **Lists**: "Your turn" for every seat still waited on, and only those.
+- **Reminders** move from the match to the seat (`match_seats.nudged_key`, the turn key that seat was
+  last emailed about), so in a round every player still to send gets one, once, and one who has
+  sent gets none. The upgrade carries a running match over: its waiting seat is listed, and a
+  player already reminded is marked as such, so nobody is emailed twice for the same turn.
+- **Hand-over**: past the limit, any seat still waited on (never one's own, never one that has sent)
+  may be handed to the computer.
+- **The bar** (`MatchBar`, `turnSeats`) names everyone still to play and offers a hand-over button for
+  each late one; with one seat it reads as before. The three online games pass the list through.
+- **Tests**: `npm run test:api` plays a made-up three-seat game in rounds through the real match code
+  (hidden orders seen as "sent", sending twice refused, a round resolving, reminders to exactly the
+  seats still to send and only once, a failed send undone for every seat, a late seat handed over
+  while one that has sent cannot be). Keeping only the first waiting seat fails it 8 ways a pass. The
+  Tea Race and Thrash Margin two-player browser drives, rerun, caught one real bug: the hand-over
+  confirm did not appear for seat 0. Fixed; both pass (34 and 26 checks). `check:ui` passes.
+
+Next: Banco's online houses themselves. Its engine has one house played by the player and a hot-seat
+second house; that becomes one house per account, its week advancing once every house has sent its
+orders, with each house seeing only its own books and what its agents learn of the others.

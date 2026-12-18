@@ -22,6 +22,7 @@ export interface OnlineInfo {
   seat: number;
   /** The match's turn clock as the server last gave it, and when that was read. */
   turnSeat: number | null;
+  turnSeats: number[];
   turnSince: string | null;
   turnHours: number | null;
   serverTime: string;
@@ -95,8 +96,8 @@ export function useGameMatch(matchId: string | undefined): GameHook & { online: 
         }
         queue.current.shift();
         version.current = r.data.version;
-        const { turnSeat, turnSince, serverTime } = r.data;
-        setView(v => (v ? { ...v, version: r.data.version, status: r.data.status, turnSeat, turnSince, serverTime } : v));
+        const { turnSeat, turnSeats, turnSince, serverTime } = r.data;
+        setView(v => (v ? { ...v, version: r.data.version, status: r.data.status, turnSeat, turnSeats: turnSeats ?? [], turnSince, serverTime } : v));
         setReceivedAt(Date.now());
       }
     } finally {
@@ -169,6 +170,7 @@ export function useGameMatch(matchId: string | undefined): GameHook & { online: 
     playerOf: (f: number) => view.seats[f - 1]?.username ?? null,
     seat: view.seat,
     turnSeat: view.turnSeat,
+    turnSeats: view.turnSeats ?? (view.turnSeat === null ? [] : [view.turnSeat]),
     turnSince: view.turnSince,
     turnHours: view.turnHours,
     serverTime: view.serverTime,

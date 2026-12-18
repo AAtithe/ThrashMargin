@@ -1263,6 +1263,103 @@ async function suite(mode: 'fresh' | 'legacy') {
   annHosts = await M.createMatch(mdb, { game: G, hostId: annId, seats: 2, config: {} });
   ok((await M.joinMatch(mdb, { game: G, code: annHosts.inviteCode, userId: carolId })).reason === 'limit', 'matches: joining counts against the cap too');
   await admin.query(`DELETE FROM matches WHERE host_id = $1 AND status = 'lobby'`, [carolId]);
+
+  // --- A game played in rounds: every seat sends its orders for the same round, in any order -------
+  // (Banco's week, multiplayer-scope.md §4.3). A made-up game: each seat sends a number once a round;
+  // when every seat has, the round resolves. turnOf names every seat still to send.
+  {
+    type Round = { round: number; sent: (number | null)[]; ai: boolean[]; total: number };
+    const resolve = (st: Round): Round => (st.sent.every(x => x !== null)
+      ? { round: st.round + 1, sent: st.sent.map(() => null), ai: st.ai, total: st.total + st.sent.reduce((a: number, b) => a + (b ?? 0), 0) }
+      : st);
+    const roundRules = {
+      apply(st: Round, seat: number, a: any) {
+        if (st.ai[seat] || st.sent[seat] !== null || !Number.isInteger(a?.add) || a.add < 1 || a.add > 3) return st;
+        return resolve({ ...st, sent: st.sent.map((x, i) => (i === seat ? a.add : x)) });
+      },
+      finished: (st: Round) => st.total >= 100,
+      // A seat's own orders are its own; of the others it sees only that they have sent.
+      view: (st: Round, seat: number) => ({ ...st, sent: st.sent.map((x, i) => (i === seat ? x : x === null ? null : 'sent')) }),
+      turnOf: (st: Round) => ({ seats: st.sent.map((x, i) => (x === null && !st.ai[i] ? i : -1)).filter(i => i >= 0), key: `r${st.round}` }),
+      retire(st: Round, seat: number) {
+        if (st.ai[seat]) return st;
+        return resolve({ ...st, ai: st.ai.map((x, i) => x || i === seat), sent: st.sent.map((x, i) => (i === seat && x === null ? 1 : x)) });
+      },
+      title: () => 'Rounds',
+    };
+    const RG = 'tea_race';
+    const made = await M.createMatch(mdb, { game: RG, hostId: tomId, seats: 3, config: {}, turnHours: 24 });
+    ok(made.ok, 'rounds: a three-seat match is created');
+    const rid = made.id as string;
+    await M.joinMatch(mdb, { game: RG, code: made.inviteCode, userId: annId });
+    await M.joinMatch(mdb, { game: RG, code: made.inviteCode, userId: carolId });
+    const buildRound = (_c: unknown, seats: unknown[]) => ({ round: 1, sent: seats.map(() => null), ai: seats.map(() => false), total: 0 });
+    ok((await M.startMatch(mdb, { game: RG, matchId: rid, userId: tomId, build: buildRound, rules: roundRules })).ok, 'rounds: started');
+    const get = (userId: string) => M.getMatch(mdb, { game: RG, matchId: rid, userId, rules: roundRules });
+    const listed = async (userId: string) => (await M.listMatches(mdb, { game: RG, userId })).find((x: any) => x.id === rid);
+    const act = (userId: string, add: number) => M.applyMatchAction(mdb, { game: RG, matchId: rid, userId, action: { add }, rules: roundRules });
+    const seatOfR: Record<string, number> = {};
+    for (const s2 of (await get(tomId)).seats) seatOfR[s2.userId] = s2.seat;
+    const [sTom, sAnn, sCarol] = [seatOfR[tomId], seatOfR[annId], seatOfR[carolId]];
+
+    let m = await get(tomId);
+    ok(JSON.stringify(m.turnSeats) === '[0,1,2]' && m.turnSeat === 0, `rounds: every seat is waited on at the start (${JSON.stringify(m.turnSeats)})`);
+    ok((await listed(tomId))?.yourTurn && (await listed(annId))?.yourTurn && (await listed(carolId))?.yourTurn, 'rounds: every list says it is their turn');
+    const since1 = m.turnSince;
+
+    const r1 = await act(annId, 2);
+    ok(r1.ok && JSON.stringify(r1.turnSeats) === JSON.stringify([sTom, sCarol].sort()), `rounds: ann sends and drops off the list (${JSON.stringify(r1.ok && r1.turnSeats)})`);
+    ok(r1.ok && r1.turnSince === since1, 'rounds: the others\' clock runs on: the round has not changed');
+    ok((await listed(annId))?.yourTurn === false && (await listed(tomId))?.yourTurn === true, 'rounds: ann\'s list says waiting; Tom\'s still says his turn');
+    ok((await act(annId, 3)).reason === 'illegal', 'rounds: ann cannot send twice in a round');
+    m = await get(tomId);
+    ok(m.state.sent[sAnn] === 'sent' && m.state.sent[sTom] === null, 'rounds: Tom sees that ann has sent, not what');
+    ok((await get(annId)).state.sent[sAnn] === 2, 'rounds: ann sees her own orders');
+
+    await act(tomId, 1);
+    const r3 = await act(carolId, 3);
+    m = await get(carolId);
+    ok(r3.ok && m.state.round === 2 && m.state.total === 6, `rounds: with the last orders in, the round resolves (round ${m.state.round}, total ${m.state.total})`);
+    ok(JSON.stringify(m.turnSeats) === '[0,1,2]', 'rounds: a new round waits on everyone again');
+    const sinceRow = await admin.query(`SELECT turn_key FROM matches WHERE id = $1`, [rid]);
+    ok(sinceRow.rows[0].turn_key === 'r2', 'rounds: the new round has its own key, so a new clock');
+
+    // Reminders go to every seat still to send, once a round, and not to one that has sent.
+    await act(annId, 1);
+    await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '13 hours' WHERE id = $1`, [rid]);
+    process.env.RESEND_API_KEY = 're_test';
+    process.env.OUTREACH_FROM = 'Tom Stanley <tom@games.test>';
+    const N = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/turnNudges'));
+    const sent: any[] = [];
+    const stubSend = async (emails: any[]) => { sent.push(...emails); return emails.map(() => 'x'); };
+    await N.runTurnNudges(mdb, new Date(), 'https://games.test', stubSend);
+    const ours = () => sent.filter(e => String(e.html).includes(rid));
+    const emailOf = async (uid: string) => (await admin.query(`SELECT email FROM users WHERE id = $1`, [uid])).rows[0].email;
+    const to = ours().map(e => e.to).sort();
+    ok(JSON.stringify(to) === JSON.stringify([await emailOf(tomId), await emailOf(carolId)].sort()), `rounds: a reminder to each seat still to send, none to ann (${to.join(',')})`);
+    await N.runTurnNudges(mdb, new Date(), 'https://games.test', stubSend);
+    ok(ours().length === 2, 'rounds: and only once a round');
+    const failing = async () => { throw new Error('down'); };
+    await admin.query(`UPDATE match_seats SET nudged_key = NULL WHERE match_id = $1`, [rid]);
+    const failed = await N.runTurnNudges(mdb, new Date(), 'https://games.test', failing);
+    const keys = await admin.query(`SELECT seat, nudged_key FROM match_seats WHERE match_id = $1 ORDER BY seat`, [rid]);
+    ok(failed.status === 'failed' && keys.rows.every((r: any) => r.nudged_key === null), 'rounds: a failed send is undone for every seat it claimed');
+    delete process.env.RESEND_API_KEY;
+    delete process.env.OUTREACH_FROM;
+
+    // Past the limit, a seat still waited on may be handed to the computer; one that has sent may not.
+    await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '25 hours' WHERE id = $1`, [rid]);
+    ok((await M.retireSeat(mdb, { game: RG, matchId: rid, userId: tomId, why: 'timeout', seat: sAnn, rules: roundRules })).reason === 'illegal',
+      'rounds: a seat that has sent its orders cannot be timed out');
+    const ho = await M.retireSeat(mdb, { game: RG, matchId: rid, userId: tomId, why: 'timeout', seat: sCarol, rules: roundRules });
+    m = await get(tomId);
+    ok(ho.ok && m.seats[sCarol].retired === 'timeout' && JSON.stringify(m.turnSeats) === `[${sTom}]`,
+      `rounds: Tom hands carol's late seat over; the computer sends for it and only Tom is left (${JSON.stringify(m.turnSeats)})`);
+    await act(tomId, 2);
+    m = await get(tomId);
+    ok(m.state.round === 3 && JSON.stringify(m.turnSeats) === JSON.stringify([sTom, sAnn].sort()), 'rounds: the round resolves, and the next waits only on the two players left');
+    await admin.query(`DELETE FROM matches WHERE id = $1`, [rid]);
+  }
   }
 
   // --- Online play through the API: Thrash Margin (api/game/match.ts) -------------------------------------
@@ -1494,7 +1591,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       await go('POST', P, { op: 'join' }, { code: c.body.inviteCode });
       await go('POST', T, { op: 'start', match: id });
       // Matches left running by earlier sections would be due too; count only this one.
-      await admin.query(`UPDATE matches SET nudged_at = NOW() WHERE status = 'active' AND id <> $1`, [id]);
+      await admin.query(`UPDATE match_seats s SET nudged_key = m.turn_key FROM matches m WHERE s.match_id = m.id AND m.status = 'active' AND m.id <> $1`, [id]);
       const tomEmail = (await admin.query(`SELECT u.email FROM users u JOIN match_seats s ON s.user_id = u.id WHERE s.match_id = $1 AND s.seat = 0`, [id])).rows[0].email;
       let r = await run();
       ok(r.status === 'sent' && r.sent === 0, 'reminders: none for a turn that has just begun');
@@ -1510,7 +1607,8 @@ async function suite(mode: 'fresh' | 'legacy') {
 
       // A new turn starts a new reminder; Tom leaving hands the turn to pia.
       await go('POST', T, { op: 'leave', match: id });
-      ok((await admin.query(`SELECT nudged_at FROM matches WHERE id = $1`, [id])).rows[0].nudged_at === null, 'reminders: a new turn clears the reminder');
+      const owed = `SELECT (s.nudged_key IS DISTINCT FROM m.turn_key) AS owed FROM matches m JOIN match_seats s ON s.match_id = m.id AND s.seat = m.turn_seat WHERE m.id = $1`;
+      ok((await admin.query(owed, [id])).rows[0]?.owed === true, 'reminders: a new turn is owed its own reminder');
       ok((await call(handlers.profile, 'GET', {}, undefined, P)).body.turnEmails === true, 'reminders: on by default, as the profile says');
       ok((await call(handlers.profile, 'PATCH', {}, { turnEmails: 'no' }, P)).status === 400, 'reminders: the setting must be true or false');
       ok((await call(handlers.profile, 'PATCH', {}, { turnEmails: false }, P)).status === 200, 'reminders: pia turns them off, no password needed');
@@ -1520,7 +1618,7 @@ async function suite(mode: 'fresh' | 'legacy') {
 
       mailStatus = 502;
       r = await run(13);
-      ok(r.status === 'failed' && (await admin.query(`SELECT nudged_at FROM matches WHERE id = $1`, [id])).rows[0].nudged_at === null, 'reminders: a failed send is undone for the next run');
+      ok(r.status === 'failed' && (await admin.query(owed, [id])).rows[0]?.owed === true, 'reminders: a failed send is undone for the next run');
       mailStatus = 200;
       process.env.CRON_SECRET = 'cron-test-secret';
       await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '13 hours' WHERE id = $1`, [id]);

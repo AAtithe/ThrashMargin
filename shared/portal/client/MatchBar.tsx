@@ -16,6 +16,8 @@ export interface MatchBarProps {
   mySeat: number;
   seats: MatchSeat[];
   turnSeat: number | null;
+  /** Every seat waited on, in a game whose seats act in the same round. Omitted: just `turnSeat`. */
+  turnSeats?: number[];
   turnSince: string | null;
   turnHours: number | null;
   serverTime: string;
@@ -34,7 +36,8 @@ export interface MatchBarProps {
 
 export function MatchBar(p: MatchBarProps) {
   const [now, setNow] = useState(() => Date.now());
-  const [asking, setAsking] = useState<'leave' | 'handover' | null>(null);
+  /** 'leave', or the seat about to be handed to the computer. */
+  const [asking, setAsking] = useState<'leave' | number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,30 +46,38 @@ export function MatchBar(p: MatchBarProps) {
     const t = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(t);
   }, []);
-  useEffect(() => { setNow(Date.now()); setAsking(null); }, [p.turnSeat, p.turnSince]);
+  const waitingKey = (p.turnSeats ?? [p.turnSeat]).join(',');
+  useEffect(() => { setNow(Date.now()); setAsking(null); }, [waitingKey, p.turnSince]);
 
   if (p.status !== 'active') return null;
   const mine = p.seats.find(s => s.seat === p.mySeat);
   const clock = turnClock(p, p.receivedAt, now);
-  const onTurn = p.turnSeat;
-  const theirName = onTurn !== null ? p.nameOf(onTurn) : '';
+  // Who the match waits on: one seat in a game played in turn, every seat still to send its orders in
+  // one played in rounds.
+  const waiting = p.turnSeats ?? (p.turnSeat === null ? [] : [p.turnSeat]);
+  const mineWaiting = waiting.includes(p.mySeat);
+  const others = waiting.filter(x => x !== p.mySeat);
+  const otherNames = listNames(others.map(p.nameOf));
 
   let line: string;
   if (mine?.retired) {
     line = mine.retired === 'timeout'
       ? `Your time ran out and the computer plays your ${p.piece} now. You can watch the rest of the match.`
       : `You left, and the computer plays your ${p.piece} now. You can watch the rest of the match.`;
-  } else if (onTurn === null || !clock) {
+  } else if (waiting.length === 0 || !clock) {
     line = 'The computer is playing.';
-  } else if (onTurn === p.mySeat) {
+  } else if (mineWaiting) {
     line = clock.leftMs === null ? 'Your turn. There is no time limit.' : `Your turn. You have ${spoken(clock.leftMs, true)} left.`;
+    if (others.length) line += ` ${cap(otherNames)} ${others.length === 1 ? 'has' : 'have'} still to play too.`;
   } else {
     const limit = clock.leftMs === null ? ''
       : clock.late ? ' Their time is up.' : ` ${cap(spoken(clock.leftMs, true))} left on their turn.`;
-    line = `Waiting on ${theirName} for ${spoken(clock.waitedMs)}.${limit}`;
+    line = `Waiting on ${otherNames} for ${spoken(clock.waitedMs)}.${limit}`;
   }
 
-  const canHandOver = !mine?.retired && onTurn !== null && onTurn !== p.mySeat && !!clock?.late;
+  // Once the time is up, any other seat still waited on may be handed over, one button each.
+  const lateSeats = !mine?.retired && clock?.late ? others : [];
+  const askingName = typeof asking === 'number' ? p.nameOf(asking) : '';
   const run = async (what: () => Promise<string | null>) => {
     setBusy(true);
     setError(null);
@@ -82,29 +93,37 @@ export function MatchBar(p: MatchBarProps) {
       style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.4rem 0.75rem', fontSize: '0.85rem', color: 'var(--kit-text-soft)', margin: '0.35rem 0' }}
     >
       <span data-testid={`${p.idPrefix}-turn-clock`} role="status" style={{ flex: '1 1 16rem' }}>{line}</span>
-      {asking === null && canHandOver && (
-        <Button size="small" tone="danger" data-testid={`${p.idPrefix}-handover`} disabled={busy} onClick={() => setAsking('handover')}>
-          Hand {theirName}'s seat to the computer
+      {asking === null && lateSeats.map(seat => (
+        <Button
+          key={seat}
+          size="small"
+          tone="danger"
+          data-testid={`${p.idPrefix}-handover`}
+          data-seat={seat}
+          disabled={busy}
+          onClick={() => setAsking(seat)}
+        >
+          Hand {p.nameOf(seat)}'s seat to the computer
         </Button>
-      )}
+      ))}
       {asking === null && !mine?.retired && (
         <Button size="small" tone="quiet" data-testid={`${p.idPrefix}-leave`} disabled={busy} onClick={() => setAsking('leave')}>
           Leave match
         </Button>
       )}
-      {asking && (
+      {asking !== null && (
         <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.4rem', flex: '1 1 100%' }}>
           <span style={{ color: 'var(--kit-text)' }}>
             {asking === 'leave'
               ? `Leave for good? The computer plays your ${p.piece} for the rest of the match, and you cannot take it back.`
-              : `Hand ${theirName}'s ${p.piece} to the computer for the rest of the match? They cannot take it back.`}
+              : `Hand ${askingName}'s ${p.piece} to the computer for the rest of the match? They cannot take it back.`}
           </span>
           <Button
             size="small"
             tone="danger"
-            data-testid={`${p.idPrefix}-${asking}-confirm`}
+            data-testid={`${p.idPrefix}-${asking === 'leave' ? 'leave' : 'handover'}-confirm`}
             disabled={busy}
-            onClick={() => void run(asking === 'leave' ? p.onLeave : () => p.onHandover(onTurn!))}
+            onClick={() => void run(asking === 'leave' ? p.onLeave : () => p.onHandover(asking))}
           >
             {asking === 'leave' ? 'Leave' : 'Hand over'}
           </Button>
@@ -119,6 +138,12 @@ export function MatchBar(p: MatchBarProps) {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "ana", "ana and ben", "ana, ben and cy". */
+export function listNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
 
 /**
  * The host's choice of turn limit, for a lobby's "create an online match" form. Past the limit, any
