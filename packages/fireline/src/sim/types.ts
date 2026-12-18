@@ -338,6 +338,8 @@ export interface QueueItem {
   fuel?: number;
   /** Advanced production: food paid for an infantryman; refunded with it. Absent: 0. */
   food?: number;
+  /** Production chains: parts paid for a vehicle, ship or aircraft; refunded with it. Absent: 0. */
+  parts?: number;
 }
 
 export interface PlayerState {
@@ -390,6 +392,10 @@ export interface PlayerState {
   /** Advanced production (setup.production): food and munitions in store. Absent on every other battle. */
   food?: number;
   munitions?: number;
+  /** Production chains (setup.chains): rubber, rations and parts in store. Absent on every other battle. */
+  rubber?: number;
+  rations?: number;
+  parts?: number;
   /** Army upkeep (upkeep.ts): minutes in a row this side could not feed or fuel its army. Absent: paid in full. */
   upkeepShort?: import('./upkeep').UpkeepShort;
   /** Advanced production: Industry projects finished, and the one under way (paid for). Absent: none. */

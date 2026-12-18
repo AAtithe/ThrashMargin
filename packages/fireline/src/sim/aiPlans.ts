@@ -251,7 +251,7 @@ export function planAir<T extends PlanAir>(s: GameState, owner: Owner, t: T): T 
 export const planAirFirst = (s: GameState, owner: Owner): boolean => planOf(s, owner) === 'skies';
 
 const DEFENCES = new Set<BuildingKind>((Object.keys(BUILDINGS) as BuildingKind[]).filter(k => !!BUILDINGS[k].weapon));
-const ECONOMY = new Set<BuildingKind>(['refinery', 'fuelwell', 'foundry', 'farm', 'depot', 'quarters', 'munitions', 'power']);
+const ECONOMY = new Set<BuildingKind>(['refinery', 'fuelwell', 'foundry', 'farm', 'depot', 'quarters', 'munitions', 'power', /* Production chains */ 'plantation', 'synthrubber', 'kitchen', 'assembly']);
 const PRODUCTION = new Set<BuildingKind>(['factory', 'barracks', 'airfield', 'helipad', 'shipyard', 'armourworks', 'protoworks']);
 
 /**

@@ -86,6 +86,13 @@ function seasonsNote(setup: SkirmishSetup): string {
   return 'On: a 20-minute year. Twelve growing minutes, when Farms yield half as much again, then eight lean ones at a quarter, when food above half the store rots. All year, credits above 5,000 lose 2% of the excess a minute. Fill the stores in the growing season.';
 }
 
+/** What the Production chains field says. */
+function chainsNote(setup: SkirmishSetup): string {
+  if (!setup.industry || !setup.supply || !setup.territory || !setup.production) return 'Needs Advanced production on.';
+  if (!setup.chains) return 'Off: vehicles are paid in credits and alloys, and soldiers eat food.';
+  return 'On: Rubber Plantations tap rubber on land your Farms also want, or a Synthetic Rubber Plant makes it from fuel. An Assembly Plant turns alloys and rubber into parts, and every vehicle, ship and aircraft is paid partly in parts. A Field Kitchen cooks food into half as many rations again, which soldiers eat first.';
+}
+
 /** What the Army upkeep field says. */
 function upkeepNote(setup: SkirmishSetup): string {
   if (!setup.industry || !setup.supply || !setup.territory || !setup.production) return 'Needs Advanced production on.';
@@ -252,6 +259,7 @@ export function readStoredSetup(): SkirmishSetup {
       production: r.industry === true && r.supply === true && r.territory === true && r.production === true,
       upkeep: r.industry === true && r.supply === true && r.territory === true && r.production === true && r.upkeep === true,
       seasons: r.industry === true && r.supply === true && r.territory === true && r.production === true && r.upkeep === true && r.seasons === true,
+      chains: r.industry === true && r.supply === true && r.territory === true && r.production === true && r.chains === true,
     };
   } catch {
     return FIRST_SETUP;
@@ -770,6 +778,26 @@ export default function SkirmishSetupPanel({
               ))}
             </div>
             <p className="fl-setup-note">{productionNote(value)}</p>
+          </div>
+          {/* Production chains (2026-12-18): needs advanced production (src/sim/chains.ts). */}
+          <div className="fl-setup-field" data-testid="chains-field">
+            <Label>Production chains</Label>
+            <div className="fl-seg" role="radiogroup" aria-label="Production chains">
+              {[false, true].map(on => (
+                <button
+                  key={on ? 'on' : 'off'}
+                  type="button"
+                  role="radio"
+                  aria-checked={!!(value.industry && value.supply && value.territory && value.production) && !!value.chains === on}
+                  disabled={!(value.industry && value.supply && value.territory && value.production) && on}
+                  data-testid={`chains-${on ? 'on' : 'off'}`}
+                  onClick={() => set({ chains: on })}
+                >
+                  {on ? 'On' : 'Off'}
+                </button>
+              ))}
+            </div>
+            <p className="fl-setup-note">{chainsNote(value)}</p>
           </div>
           {/* Army upkeep (2026-11-27): needs advanced production (src/sim/upkeep.ts). */}
           <div className="fl-setup-field" data-testid="upkeep-field">

@@ -38,7 +38,7 @@ import { buildingSpec, buildingSpecOf, factionOf, unitSpec, unitSpecOf } from '.
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { sitesPlan } from './aiSites';
 import { LATE_HEAVY, LATE_TECH, lateWant, lateGame, lateTechWaiting, tiersPlan } from './aiTiers';
-import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, fuelHunting, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
+import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, fuelHunting, industryPlanFor, chainsPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
 import { hasGoods, industryOn } from './industry';
 import { crewNeed, crewWanted, housed, territoryOn } from './territory';
 import { CREW, hardPlay } from './rules';
@@ -1573,6 +1573,8 @@ function nextStructure(
         // Industry (2026-11-21): the chain right after the first factory; nothing without industry.
         ...industryPlanFor(s, owner),
         ['refinery', d.refineries],
+        // Production chains (2026-12-18): rubber and parts once the Refineries stand; nothing without them.
+        ...chainsPlanFor(s, owner),
         ['turret', 1],
         ['uplink', 1],
         // 2026-11-29: against a turtle, the adaptive commander out-grows it (aiAdapt.ts adaptGreed; 0 off).
@@ -1609,6 +1611,8 @@ function nextStructure(
         // Industry (2026-11-21): the chain right after the first factory; nothing without industry.
         ...industryPlanFor(s, owner),
         ['refinery', d.refineries],
+        // Production chains (2026-12-18): rubber and parts once the Refineries stand; nothing without them.
+        ...chainsPlanFor(s, owner),
         ['turret', 1],
         ['uplink', 1],
         ['turret', d.turrets],

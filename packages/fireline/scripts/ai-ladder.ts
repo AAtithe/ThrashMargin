@@ -37,6 +37,7 @@
  *   tsx scripts/ai-ladder.ts ... --territory --production   and advanced production (needs --territory)
  *   tsx scripts/ai-ladder.ts ... --production --upkeep       and army upkeep (2026-11-27; needs --production)
  *   tsx scripts/ai-ladder.ts ... --upkeep --seasons          and seasons and spoilage (needs --upkeep)
+ *   tsx scripts/ai-ladder.ts ... --production --chains       and production chains (2026-12-18; needs --production)
  *   tsx scripts/ai-ladder.ts ... --characters --events       commander characters and battlefield events (2026-11-28)
  *   tsx scripts/ai-ladder.ts ... --sites --hold              neutral sites, and hold victory (needs --sites)
  *   tsx scripts/ai-ladder.ts --map random --high-tiers       high tiers (2026-11-28): tier three's additions, tiers four and five
@@ -212,6 +213,8 @@ if ((UPGRADES7 || STRATEGIC7) && LEGACY) throw new Error('--structure-upgrades a
 const PRODUCTION = args.includes('--production');
 if (PRODUCTION && !TERRITORY) throw new Error('--production needs --territory');
 /** Army upkeep (2026-11-27): needs advanced production. */
+const CHAINS = args.includes('--chains');
+if (CHAINS && !PRODUCTION) throw new Error('--chains needs --production');
 const UPKEEP = args.includes('--upkeep');
 if (UPKEEP && !PRODUCTION) throw new Error('--upkeep needs --production');
 /** Seasons and spoilage (2026-11-27): needs army upkeep. */
@@ -273,6 +276,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     longPlans: PLANS === 'on',
     ...(PRODUCTION ? { production: true } : {}),
     ...(UPKEEP ? { upkeep: true } : {}),
+    ...(CHAINS ? { chains: true } : {}),
     ...(SEASONS ? { seasons: true } : {}),
     ...(SITES_ON ? { sites: true } : {}),
     ...(HOLD ? { victory: 'hold' as const } : {}),

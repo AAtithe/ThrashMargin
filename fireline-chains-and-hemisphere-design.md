@@ -1,6 +1,6 @@
 # Fireline: larger skirmish maps and deeper production chains
 
-Status: proposal, 2026-12-18. Nothing here is built yet. Two independent workstreams, each behind its
+Status: production chains phases C1 to C3 built 2026-12-18, with a first commander plan and screen (see the build log at the end). Hemisphere is still a proposal. Two independent workstreams, each behind its
 own setting, each able to ship without the other.
 
 ---
@@ -89,7 +89,7 @@ fallback that is a real trade-off.
 |---|---|---|---|
 | Rubber Plantation | Grass or forest tiles inside your territory; slower in the lean season | Rubber | Land: it competes with Farms for the same ground and is raided like one |
 | Synthetic Rubber Plant | Fuel | Rubber, at about a third of the plantation's rate per crew | The fallback: a side short of land pays in fuel instead, which upkeep also wants |
-| Kitchen | Food and a little fuel | Rations, two for every food | Efficiency against fragility: rations feed twice as far, but lose the Kitchen and the army goes back to raw food at half value |
+| Field Kitchen | 4 food and 1 fuel | 6 rations | Efficiency against fragility: rations stretch food by half again, but lose the Kitchen and the army goes back to raw food, one for one |
 | Assembly Plant | Alloys and rubber | Parts | The join point: the first structure that needs two raw chains working at once |
 
 (The Factory already exists and trains vehicles, so the new parts building is the Assembly Plant.)
@@ -161,3 +161,57 @@ which structure is short of what. A chain the player cannot read is a chain that
 Chains first. It is self-contained, it adds play to every map size including the ones most people
 use, and it does not need the H0 measurements. Hemisphere is the bigger engineering risk and should
 start with H0 only, so the decision to go beyond 448 tiles is made on numbers rather than on hope.
+
+---
+
+## Build log
+
+### 2026-12-18: C1 to C3, a first commander plan, the screen
+
+Built behind `setup.chains`, which needs advanced production and is off in every preset (DEFAULT,
+LEGACY and the three Grand War presets state `chains: false`).
+
+- `src/sim/chains.ts`: `chainsOn`, the three stores, `startChains`, `chainsStep` and `chainWorking`
+  (the screen's working light). Pure: no clock, no dice; structures run on the tick count offset by id.
+- Four structures in `rules.ts`, appended last to the build list and the crew order so no older
+  battle's menu or crews move. Numbers: Plantation 500 credits, one rubber every 30 ticks (20 a
+  minute), following the Farms' season and food techs, no power; Synthetic Rubber Plant 900, one rubber
+  from 3 fuel every 30 ticks; Field Kitchen 600, 4 food and 1 fuel into 6 rations every 60 ticks;
+  Assembly Plant 1,100, 4 alloys and 3 rubber into 6 parts every 60 ticks. Opening stock: 30 rubber,
+  no rations, 60 parts.
+- Prices (`industry.ts goodsPart`): 10% of a vehicle's, ship's or aircraft's price in parts at 10
+  credits each, out of its 30% alloy share. The whole price is unchanged; the harness checks every kind.
+- Upkeep (`upkeep.ts`): soldiers eat rations first, then food, one for one. Changed from the proposal's
+  "two rations per food, half value without": raw food still feeds as before, so losing the Kitchen
+  costs efficiency, never the army. Training still costs food.
+- Saves: rubber, rations and parts on the player and parts on a queue item are kept only with chains
+  on, as whole numbers of at least nought (`migrateIndustry`).
+- Commander (`aiEconomy.ts chainsPlanFor`, placed in `ai.ts` after the Refineries): a Plantation, an
+  Assembly Plant, a Synthetic Plant from minute 10 if two Plantations do not stand, a second Plantation,
+  a second Assembly Plant from minute 15, a Kitchen once eight soldiers eat. First placed straight after
+  the Foundry: the 1,600 credits of chain then went in ahead of the second Refinery, and on seed
+  `chain-c` both sides stalled on infantry for 40 minutes with no vehicle built (32 without chains).
+  After the Refineries the same seed builds 31.
+- Screen: stock gauges for rubber, rations and parts, parts on the build card and in the "Need more"
+  notes, a lobby field under Advanced production, a How to Play entry, art for the four structures.
+- Harness: `scripts/drive-chains.ts` inside `npm run drive` (setup and presets, each producer, power
+  and crews, store limits, upkeep with and without chains, prices for every kind, refusal returning the
+  same state, refunds, saves and junk saves, four whole computer battles, byte-identical replay through
+  a save, and `chains: false` playing exactly as a setup without the flag). `ladder:fire` takes `--chains`.
+
+Verified: `npm run drive` in four shards passes everything except "Larger maps: maps at large and
+huge", whose 100 Expanse failures ("96 tiles square", "symmetric") fail identically on the commit before
+this work, so they predate it. `drive:planet`, `campaign:fire` and `check:ui fireline` pass. Older
+checks that pin positions at the end of the build menu, the setup's field order and the pinned replay
+hashes were updated as earlier toggles did: the four structures close the menu, `chains` follows
+`seasons`, and `chains: false` is left out of the pre-round-6 hashes.
+
+Not built yet, in order:
+
+1. Balance. `npm run ladder:fire -- --industry --supply --territory --production --chains` at 150
+   seeds per difficulty, against the same without `--chains`. Until then the numbers above are
+   starting points.
+2. Repairs at a Repair Bay costing parts.
+3. Supply lines for the new producers (`PRODUCERS` in `supply.ts`) and the Supply Truck carrying their goods.
+4. Era-tree mods for rubber, rations and parts; Grand War convoys carrying rubber and parts.
+5. The economy panel and a compact resource bar for phones (C5), and a tour step.
