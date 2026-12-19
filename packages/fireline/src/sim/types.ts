@@ -238,6 +238,8 @@ export interface TradeRoute {
   /** Arrivals so far, and credits they paid the owner. */
   trips: number;
   paid: number;
+  /** Production chains: the good it carries home each trip, for half the credits. Absent: credits only. */
+  cargo?: import('./rules').Cargo;
 }
 
 export type GrandTemper = 'expansionist' | 'mercantile' | 'defensive';
@@ -1142,6 +1144,7 @@ export type GameAction =
   /** Grand War trade (grandTrade.ts): open a route between two cities, or close one. */
   | { type: 'route'; from: number; to: number }
   | { type: 'unroute'; id: number }
+  | { type: 'cargo'; id: number; cargo: import('./rules').Cargo | null }
   | { type: 'cancelSite'; id: number }
   /** Grand War diplomacy: answer a computer power's offer. */
   | { type: 'answer'; offer: number; accept: boolean }

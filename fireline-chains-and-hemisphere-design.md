@@ -208,7 +208,7 @@ hashes were updated as earlier toggles did: the four structures close the menu, 
 
 Not built yet, in order:
 
-1. Era-tree mods for rubber, rations and parts; Grand War convoys carrying rubber and parts.
+1. Era-tree mods for rubber, rations and parts.
 2. The economy panel and a compact resource bar for phones (C5), and a tour step.
 
 ### 2026-12-19: the ladder, with and without chains
@@ -304,3 +304,42 @@ battle lengths are where the first chains run left them, all within the noise. R
 share of the parts a side spends, and the commander already keeps its producers inside its supply, so
 neither rule bites it. The stall against a commander that never builds the chain is unchanged too; the
 out-of-parts warning is the answer to that for players, and the ladder cannot measure a warning.
+
+### 2026-12-19: Grand War trade carries rubber, rations and parts
+
+In a Grand War with production chains, any trade route may carry a cargo: rubber, rations or parts. A
+trip with cargo pays its owner half its credits (`CARGO_CREDIT_SHARE`) and one of the good for every
+`CARGO_TILES` of the route (rubber 6, rations 5, parts 12), as a home route already pays food by length;
+the partner's share and the food are unchanged; goods stop at the store's cap, and a store already over
+it is never cut. So a power short of land for Plantations, or without an Assembly Plant, can sign a
+trade pact and import what its chain lacks: the diplomatic answer the proposal asked for. The cargo is
+an action (`cargo`, refused with the same state without chains, for no route, a junk good or the cargo
+already set), kept in saves only with chains on.
+
+The commander (`aiGrand.ts grandCargoPlan`, once a minute): its route with the biggest load carries
+parts while parts are under three times `PARTS_LOW`, else rubber while no supplied Plantation or
+Synthetic Plant feeds it and rubber is under four Assembly cycles; every route goes back to credits
+once nothing is short. One route carries cargo at a time.
+
+The Trade tab shows each trip's value with its goods and a "Carries" picker under each route, on its
+own line so the table keeps its width on a phone (checked at 375 and 1000 pixels, light and dark).
+Grand War presets still state `chains: false`, so every Grand War plays as before unless the player
+opts in: the Grand War setup has a "Production chains" switch (off by default, marked as not yet
+balanced for a Grand War) that adds `chains: true` to the chosen preset. Without it the feature could
+not be reached at all.
+
+A first look, two Frontier wars per setting at Normal, played by the computer (not a ladder):
+
+| Seed | Chains | Winner, minute | Fighting vehicles built | Convoy trips | Chain built | Cargo used |
+|---|---|---|---|---|---|---|
+| g1 | off | side 0, 28 | 149 | 14 | | |
+| g1 | on | side 1, 27 | 101 | 21 | 3 Assembly Plants, 5 rubber sources | side 2: parts |
+| g2 | off | side 1, 89 | 563 | 197 | | |
+| g2 | on | side 1, 90 | 344 | 270 | 2 Assembly Plants, 6 rubber sources | all three: parts |
+
+Every power builds the chain and the commanders do trade for parts. But the wars build about 35% fewer
+vehicles with chains on, where the skirmish ladder showed no such drop; most powers ended with parts to
+spare, so the cost is more likely credits spent on the chain's structures across several cities than
+parts themselves. Two seeds is an anecdote: `scripts/grand-ladder.ts` needs a chains option and a run
+before the switch loses its warning. Tested in
+`drive-grand.ts` ("G3: cargo with production chains"); the trade tests beside it pass unchanged.

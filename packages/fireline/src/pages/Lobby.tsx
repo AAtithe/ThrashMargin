@@ -137,13 +137,15 @@ export default function Lobby() {
   const [grandPreset, setGrandPreset] = useState<GrandPreset>('frontier');
   const [grandLevel, setGrandLevel] = useState<Difficulty>(DEFAULT_DIFFICULTY);
   const [grandName, setGrandName] = useState('');
+  // Production chains (2026-12-19): opt-in for a Grand War; the presets keep them off.
+  const [grandChains, setGrandChains] = useState(false);
   // Its own busy flag: one shared with the battle's Begin put a busy ring on both buttons.
   const [grandBusy, setGrandBusy] = useState(false);
   const beginGrand = async () => {
     if (grandBusy || busy) return;
     setGrandBusy(true);
     try {
-      const id = await create(grandName.trim() || 'The Grand War', { seed: freshSeed(), difficulty: grandLevel, setup: GRAND_PRESETS[grandPreset] });
+      const id = await create(grandName.trim() || 'The Grand War', { seed: freshSeed(), difficulty: grandLevel, setup: grandChains ? { ...GRAND_PRESETS[grandPreset], chains: true } : GRAND_PRESETS[grandPreset] });
       if (id) navigate(`/game/${id}`);
     } finally {
       setGrandBusy(false);
@@ -423,8 +425,24 @@ export default function Lobby() {
                 <Order k="Towns">Independent until their militia is broken</Order>
                 <Order k="Diplomacy">Ceasefires, trade pacts and alliances, each for a term</Order>
                 <Order k="Trade">Convoys between cities, paid on arrival</Order>
+                <Order k="Chains">{grandChains ? 'On: rubber, rations and parts, and cargo on trade routes' : 'Off'}</Order>
                 <Order k="Victory">Conquest, or dominion over the cities</Order>
               </ul>
+              <div className="fl-setup-field" data-testid="grand-chains-field">
+                <Label>Production chains</Label>
+                <div className="fl-seg" role="radiogroup" aria-label="Production chains">
+                  {[false, true].map(on => (
+                    <button key={on ? 'on' : 'off'} type="button" role="radio" aria-checked={grandChains === on} data-testid={`grand-chains-${on ? 'on' : 'off'}`} onClick={() => setGrandChains(on)}>
+                      {on ? 'On' : 'Off'}
+                    </button>
+                  ))}
+                </div>
+                <p className="fl-setup-note">
+                  {grandChains
+                    ? 'On: Plantations, Kitchens and Assembly Plants; vehicles are paid partly in parts, and a trade route can carry rubber, rations or parts home. New, and not yet balanced for a Grand War.'
+                    : 'Off: the Grand War as it was balanced.'}
+                </p>
+              </div>
               <div className="fl-deploy">
                 <Field
                   label={<Label>Name this war</Label>}

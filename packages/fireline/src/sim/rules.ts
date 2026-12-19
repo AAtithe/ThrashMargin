@@ -4982,6 +4982,16 @@ export const TRADE_MIN = 20;
 export const TRADE_MAX = 220;
 /** A convoy is at a city within this many tiles of its centre. */
 export const TRADE_REACH = 5;
+/**
+ * Grand War trade with production chains (2026-12-19): a route may carry a cargo of rubber, rations or
+ * parts. A trip with cargo pays its owner CARGO_CREDIT_SHARE of its credits and one of the good for
+ * every CARGO_TILES of the route (as food is paid on a home route); the partner's share is unchanged.
+ * A side short of land, or of an Assembly Plant, can import what its chain lacks.
+ */
+export type Cargo = 'rubber' | 'rations' | 'parts';
+export const CARGOES: Cargo[] = ['rubber', 'rations', 'parts'];
+export const CARGO_TILES: Record<Cargo, number> = { rubber: 6, rations: 5, parts: 12 };
+export const CARGO_CREDIT_SHARE = 0.5;
 /** A lost convoy is replaced after this long, if its side can pay. */
 export const CONVOY_RESPAWN = 600;
 

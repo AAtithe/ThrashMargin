@@ -11,8 +11,10 @@
  */
 import { citiesOf, grandOn, townCentre, townsOf } from './cities';
 import { canSpareSettlers } from './grand';
-import { doRoute, endOf, routeCap, routeProblem, routesOf, tripValue } from './grandTrade';
-import { ROUTE_COST } from './rules';
+import { cargoProblem, doCargo, doRoute, endOf, routeCap, routeProblem, routesOf, tripValue } from './grandTrade';
+import { chainsOn } from './chains';
+import { supplied } from './supply';
+import { ASSEMBLY_RUBBER, PARTS_LOW, ROUTE_COST, type Cargo } from './rules';
 import { sidesOf, stanceOf } from './sides';
 import { dist } from './grid';
 import { isAlly, isEnemy } from './sides';
@@ -78,6 +80,8 @@ const ROUTE_SPARE = 1500;
  */
 export function grandTradePlan(s: GameState, owner: Owner): void {
   if (!grandOn(s) || !s.setup!.grand!.trade || s.tick % 600 >= 30) return;
+  // Production chains: what its routes carry, before it looks for a new one.
+  grandCargoPlan(s, owner);
   if (routesOf(s, owner).length >= routeCap(s, owner) || s.players[owner].credits < ROUTE_COST + ROUTE_SPARE) return;
   const mine = [...citiesOf(s, owner).map(b => b.id), ...townsOf(s).filter(t => t.owner === owner).map(t => t.id)];
   const ends: number[] = [...mine];
@@ -101,3 +105,37 @@ export function grandTradePlan(s: GameState, owner: Owner): void {
 export function grandHasPrey(s: GameState, owner: Owner): boolean {
   return grandOn(s) && townsOf(s).some(t => t.owner === null || isEnemy(s, owner, t.owner));
 }
+
+/**
+ * Production chains in a Grand War (2026-12-19): once a minute the commander has its best route carry
+ * home what its chain lacks most (parts while they run short; else rubber while no supplied Plantation
+ * or Synthetic Plant feeds it), and every route back to credits alone once nothing is short. One route
+ * carries cargo at a time: the rest keep paying in full.
+ */
+function grandCargoPlan(s: GameState, owner: Owner): void {
+  if (!chainsOn(s)) return;
+  const routes = routesOf(s, owner);
+  if (!routes.length) return;
+  const p = s.players[owner];
+  const rubberFed = s.buildings.some(b => b.owner === owner && b.hp > 0 && (b.kind === 'plantation' || b.kind === 'synthrubber') && supplied(s, b));
+  const want: Cargo | null = (p.parts ?? 0) < PARTS_LOW * CARGO_PARTS_SHORT ? 'parts' : !rubberFed && (p.rubber ?? 0) < ASSEMBLY_RUBBER * CARGO_RUBBER_SHORT ? 'rubber' : null;
+  let carrier: number | null = null;
+  if (want) {
+    let best = 0;
+    for (const r of routes) {
+      const g = tripValue(s, { ...r, cargo: want }).goods;
+      if (g > best) {
+        best = g;
+        carrier = r.id;
+      }
+    }
+  }
+  for (const r of routes) {
+    const cargo = r.id === carrier ? want : null;
+    if (cargoProblem(s, owner, r.id, cargo) === null) doCargo(s, r.id, cargo);
+  }
+}
+/** Parts below this many times PARTS_LOW: the commander imports parts. */
+const CARGO_PARTS_SHORT = 3;
+/** Rubber below this many Assembly Plant cycles, with no supplied source: it imports rubber. */
+const CARGO_RUBBER_SHORT = 4;
