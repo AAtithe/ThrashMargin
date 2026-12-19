@@ -163,7 +163,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   a `MatchSpec` and one line in `MATCH_HANDLERS` in `api/play/[kind].ts`. Reading a match always takes
   the game's rules, so a seat's view cannot be skipped by mistake. Open to every account with the
   game. Thrash Margin (`api/game/match.ts`), The Tea Race and Steady Eddie (rules in each one's
-  `src/sim/online.ts`, run by the server and the browser alike). In the browser, `useGameMatch`
+  `src/sim/online.ts`, run by the server and the browser alike), and Banco di Niccolò on the server
+  only so far (`packages/niccolo/src/sim/online.ts`: one free-play world, a house per account, played
+  in rounds; no screen yet). In the browser, `useGameMatch`
   gives the game screen the same interface a save does, at `/match/:id`; the client is
   `shared/portal/client/matchClient.ts`. A match has a turn limit the host picks; past it, another
   player may hand the stalled seat to the computer, and anyone may leave a running match (each game's

@@ -1561,6 +1561,97 @@ async function suite(mode: 'fresh' | 'legacy') {
       await go('POST', P, { op: 'leave', match: nid });
     }
 
+    // Banco di Niccolò online (packages/niccolo/api/game/match.ts, rules in src/sim/online.ts): three
+    // accounts, each a house in one free-play world, every house giving its week before it turns.
+    {
+      const B = require(path.join(ROOT, 'packages/niccolo/src/sim/online'));
+      const { botOrders } = require(path.join(ROOT, 'packages/niccolo/scripts/bot'));
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'niccolo', ...query }, body, token);
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 1 } })).status === 400, 'banco online: one house refused');
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 5 } })).status === 400, 'banco online: five houses refused');
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 3, rivals: 1, goal: 'bogus', name: 'Flanders', seed: 1 }, turnHours: 24 });
+      ok(c.status === 201, 'banco online: Tom creates a three-house match');
+      const id = c.body.matchId as string;
+      const row = (await admin.query(`SELECT config, seat_count FROM matches WHERE id = $1`, [id])).rows[0];
+      ok(row.seat_count === 3 && row.config.rivals === 1 && row.config.goal === 'target' && row.config.name === 'Flanders',
+        'banco online: seats and settings kept; an unknown goal reads as the default');
+      ok(Number.isInteger(row.config.seed) && row.config.seed !== 1, 'banco online: the server picks the world\'s seed');
+      await go('POST', P, { op: 'join' }, { code: c.body.inviteCode });
+      await go('POST', Q, { op: 'join' }, { code: c.body.inviteCode });
+      ok((await go('POST', T, { op: 'start', match: id })).status === 200, 'banco online: Tom starts');
+
+      const tokenOf: Record<string, string> = { Tom: T, pia: P, quin: Q };
+      let m = (await go('GET', P, { op: 'get', match: id })).body.match;
+      const byUser = (seat: number) => tokenOf[m.seats[seat].username];
+      ok(m.name === 'Flanders' && JSON.stringify(m.turnSeats) === '[0,1,2]', 'banco online: named, and every house waited on at once');
+      const v = m.state;
+      ok(v.kind === 'banco-online-view' && v.house.name === 'pia' && v.table.length === 3 && !('houses' in v),
+        'banco online: pia reads her own house and a table of the others');
+      const text = JSON.stringify(v);
+      ok(!text.includes(`${id}-${(v.seat + 1) % 3}`) && !text.includes(`${id}-${(v.seat + 2) % 3}`), 'banco online: never another house\'s books');
+      for (const tok of [T, P, Q]) {
+        ok((await go('GET', tok, { op: 'list' })).body.matches.find((x: any) => x.id === id)?.yourTurn === true, 'banco online: every list says it is their turn');
+      }
+
+      // Six weeks, each house's orders chosen by the scripted player from what its own seat is shown,
+      // sent as orders through the endpoint, beside a local copy of the rules fed the same messages.
+      const stateOf = async () => (await admin.query(`SELECT state FROM matches WHERE id = $1`, [id])).rows[0].state;
+      let local = await stateOf();
+      let off = 0;
+      let sent = 0;
+      let refused = 0;
+      for (let week = 0; week < 6; week++) {
+        for (let seat = 0; seat < 3; seat++) {
+          const tok = byUser(seat);
+          const mine = (await go('GET', tok, { op: 'get', match: id })).body.match.state;
+          if (!sameJson(mine, B.viewBanco(local, seat))) off++;
+          const msgs: unknown[] = [];
+          botOrders(mine.house, (_h: unknown, a: unknown) => { msgs.push(a); const r = B.tryBanco(local, seat, a); return r.match.houses[seat]; });
+          // The bot chose against its own view; play the same messages through the endpoint and locally.
+          for (const a of [...msgs, { type: 'END_WEEK' }]) {
+            const before = local;
+            local = B.applyBanco(local, seat, JSON.parse(JSON.stringify(a)));
+            const r = await go('POST', tok, { op: 'act', match: id }, { action: a });
+            if (local === before) { if (r.status !== 422) off++; refused++; continue; }
+            sent++;
+            if (r.status !== 200 || !sameJson(r.body.state, B.viewBanco(local, seat))) off++;
+          }
+        }
+      }
+      m = (await go('GET', T, { op: 'get', match: id })).body.match;
+      ok(m.state.house.week === 6 && sent > 30, `banco online: six weeks played through the endpoint (${sent} orders, ${refused} refused)`);
+      ok(off === 0, `banco online: every seat's reply matched the rules run locally (${off} differed)`);
+      ok(sameJson(await stateOf(), local), 'banco online: the server\'s match is the local one, byte for byte in content');
+
+      // Refusals: a week already in, the week's own advance, and a shape no screen sends.
+      const sT = m.seat;
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'END_WEEK' } })).status === 200, 'banco online: Tom ends his week');
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'DISMISS_COUNSEL' } })).status === 422, 'banco online: nothing more from Tom this week');
+      ok((await go('POST', P, { op: 'act', match: id }, { action: { type: 'ADVANCE_WEEK' } })).status === 422, 'banco online: no seat can advance the week itself');
+      ok((await go('POST', P, { op: 'act', match: id }, { action: { type: 'BUY_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: '5' } })).status === 422, 'banco online: a malformed order refused');
+      m = (await go('GET', P, { op: 'get', match: id })).body.match;
+      ok(!m.turnSeats.includes(sT) && m.turnSeats.length === 2, 'banco online: Tom drops off the waiting list');
+      ok((await go('GET', T, { op: 'list' })).body.matches.find((x: any) => x.id === id)?.yourTurn === false, 'banco online: and his list says so');
+
+      // Quin ends his week; pia stalls past the day and Tom hands her house to the steward.
+      const seatOfQ = m.seats.find((s2: any) => s2.username === 'quin').seat;
+      const seatOfP = m.seats.find((s2: any) => s2.username === 'pia').seat;
+      await go('POST', Q, { op: 'act', match: id }, { action: { type: 'END_WEEK' } });
+      await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '25 hours' WHERE id = $1`, [id]);
+      ok((await go('POST', T, { op: 'handover', match: id }, { seat: seatOfQ })).body.code === 'illegal', 'banco online: a house whose week is in cannot be timed out');
+      const ho = await go('POST', T, { op: 'handover', match: id }, { seat: seatOfP });
+      m = (await go('GET', T, { op: 'get', match: id })).body.match;
+      ok(ho.status === 200 && m.state.house.week === 7 && m.seats[seatOfP].retired === 'timeout',
+        'banco online: pia\'s house goes to the steward, and the week turns');
+      ok(m.state.table[seatOfP].computer === true && !m.turnSeats.includes(seatOfP), 'banco online: the steward is never waited on');
+      const lq = await go('POST', Q, { op: 'leave', match: id });
+      m = (await go('GET', T, { op: 'get', match: id })).body.match;
+      ok(lq.status === 200 && JSON.stringify(m.turnSeats) === `[${sT}]`, 'banco online: quin leaves; only Tom is waited on');
+      ok((await go('GET', T, { op: 'log', match: id })).status === 404, 'banco online: the log stays closed while the match runs');
+      await go('POST', T, { op: 'leave', match: id });
+    }
+
     // Turn reminders (api/_lib/turnNudges.ts), with the email service stubbed.
     {
       const N = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/turnNudges'));

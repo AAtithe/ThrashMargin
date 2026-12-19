@@ -10,6 +10,7 @@ import houseOfNiccolo from '../../packages/house-of-niccolo/api/game/index';
 import thrashMarginMatch from '../../packages/thrash-margin/api/game/match';
 import teaRaceMatch from '../../packages/tea-race/api/game/match';
 import steadyEddieMatch from '../../packages/steady-eddie/api/game/match';
+import bancoMatch from '../../packages/niccolo/api/game/match';
 import wedding from '../../packages/wedding/api/game/index';
 import { getDb } from '../../packages/thrash-margin/api/_lib/db';
 import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
@@ -44,6 +45,7 @@ const MATCH_HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) =
   'thrash-margin': thrashMarginMatch,
   'tea-race': teaRaceMatch,
   'steady-eddie': steadyEddieMatch,
+  niccolo: bancoMatch,
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {

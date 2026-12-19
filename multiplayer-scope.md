@@ -578,3 +578,24 @@ the JSON text after a save without changing anything in the game.
 Next: the server's `MatchSpec` for Banco (create with names, rivals and goal; build; the rules
 above), `npm run test:api` through the endpoint, then the browser: the lobby's online choice, the
 match list, and the game screen played from a view with "End my week" and the shared `MatchBar`.
+
+### 2026-12-19: Phase 3, step 6: Banco online on the server
+
+`packages/niccolo/api/game/match.ts` is Banco's `MatchSpec`, one line in `MATCH_HANDLERS`
+(`api/play/[kind].ts`), served at `/api/play/niccolo?op=...` like the other three. Create takes two to
+four houses, the computer rivals (0 to 3, default 2), free play's goal (an unknown goal reads as
+"first to the target") and a name; the server picks the world's seed. Build is `createBancoMatch` with
+the seated accounts' names; the rules are step 5's, with the seat's view always applied. No new
+Vercel function and no schema change: the round form of `turnOf` (step 3) carries the rest.
+
+`npm run test:api` plays a three-account match through the endpoint for six weeks: each house's
+orders are chosen by the scripted player from what its own seat is shown, sent one by one, and every
+reply is compared with the same rules run locally (none differed; the stored match equals the local
+one). It checks the refusals (a week already in, the week's advance, a malformed order), that each
+seat reads only its own house, the lists, a late house handed to the steward (and one whose week is
+in refused), a player leaving, and the log closed while the match runs (1,379 checks). Serving each
+seat the whole match instead of its view fails it.
+
+Next: the screens. Banco's lobby offers Online beside its single-player modes, the match list, the
+waiting room, and the game screen played from the seat's own house with "End my week", the table of
+houses, and the shared `MatchBar`.

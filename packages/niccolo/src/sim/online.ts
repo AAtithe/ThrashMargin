@@ -38,6 +38,8 @@ export const MIN_HOUSES = 2;
 export interface BancoMatch {
   kind: 'banco-online';
   version: 1;
+  /** The match's name, for lists. */
+  name: string;
   /** The world's dice: the weekly advance and nothing else. Never shown to a seat. */
   rngSeed: number;
   /** One house per seat, all in one world (the same week, rates, market events and rivals). */
@@ -64,6 +66,8 @@ export interface Standing {
 export interface BancoSetup {
   /** The match's id: each house's id and dice are derived from it. */
   id: string;
+  /** The match's name, for lists. */
+  name?: string;
   /** The world's starting seed, chosen by the server. */
   seed: number;
   /** One name per house, in seat order (the accounts' names). */
@@ -86,6 +90,7 @@ export function createBancoMatch(setup: BancoSetup): BancoMatch | null {
   return {
     kind: 'banco-online',
     version: 1,
+    name: (setup.name ?? '').trim().slice(0, 60) || 'Online season',
     rngSeed: setup.seed | 0,
     houses,
     market: start.scarcity,
