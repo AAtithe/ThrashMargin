@@ -38,6 +38,10 @@
     {
       "source": "/wedding/(.*)",
       "destination": "/wedding/index.html"
+    },
+    {
+      "source": "/mahjong/(.*)",
+      "destination": "/mahjong/index.html"
     }
   ],
   "env": {

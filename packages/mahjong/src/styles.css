@@ -1,0 +1,256 @@
+/*
+ * Mahjong's look: a jade felt table in a lacquered room. The palette is one set of variables per
+ * mode; theme.ts hands out var(--…) references and no component writes a hex colour of its own.
+ * `data-theme` on <html> is set before first paint by theme-init.js (lib/colorScheme.ts).
+ */
+:root {
+  --ui-ground: #f3ede1;
+  --ui-panel: #fbf7ef;
+  --ui-panel-raised: #ece3d2;
+  --ui-rule: #dbcfb9;
+  --ui-rule-strong: #b6a688;
+  --ui-text: #241d17;
+  --ui-text-soft: #574b3e;
+  --ui-text-faint: #6b5e4e;
+  --ui-accent: #9a2a22;
+  --ui-accent-soft: rgba(154, 42, 34, 0.1);
+  --ui-gold: #8a6212;
+  --ui-gold-soft: rgba(176, 128, 30, 0.16);
+  --ui-jade: #1d6b4f;
+  --ui-jade-soft: rgba(29, 107, 79, 0.1);
+  --ui-good: #2f6b2c;
+  --ui-bad: #a3302a;
+  --ui-scrim: rgba(28, 20, 14, 0.5);
+  --ui-shadow: rgba(50, 30, 10, 0.22);
+  --ui-hover-wash: rgba(36, 29, 23, 0.07);
+  --ui-press-wash: rgba(36, 29, 23, 0.14);
+
+  /* The table. */
+  --felt-a: #155e44;
+  --felt-b: #0c3f2d;
+  --felt-edge: #6b3a1e;
+  --felt-edge-light: #8d5330;
+  --felt-text: #f4efe2;
+  --felt-soft: #cfe5d8;
+  --felt-line: rgba(255, 255, 255, 0.16);
+  --felt-glow: #f3c552;
+  --felt-chip: rgba(0, 0, 0, 0.22);
+  --compass-a: #5e321a;
+
+  /* Tiles: ivory faces, jade backs. */
+  --tile-face-a: #fffdf6;
+  --tile-face-b: #efe7d2;
+  --tile-edge: #d8ccb0;
+  --tile-side: #c9bb98;
+  --tile-back-a: #2f8f68;
+  --tile-back-b: #19654a;
+  --tile-back-rim: #0f4733;
+  --tile-ink: #1c2a4a;
+  --tile-red: #b8302a;
+  --tile-green: #1d7a4c;
+  --tile-blue: #1f4e94;
+  --tile-gold: #c08a1c;
+  --tile-pink: #c2457a;
+  --tile-purple: #6d3fa0;
+  --tile-index: #6b5e4e;
+  --tile-select: #e0a826;
+  --tile-shine: #ffffff;
+  --tile-shadow: #000000;
+
+  --kit-font: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --kit-radius: 8px;
+  --kit-font-size: 0.86rem;
+  --kit-font-size-small: 0.76rem;
+  --kit-pad: 0.45rem 0.9rem;
+  --kit-pad-small: 0.25rem 0.6rem;
+  --kit-text: var(--ui-text);
+  --kit-text-soft: var(--ui-text-soft);
+  --kit-text-faint: var(--ui-text-faint);
+  --kit-surface: var(--ui-panel-raised);
+  --kit-field: var(--ui-panel);
+  --kit-rule: var(--ui-rule-strong);
+  --kit-rule-strong: var(--ui-rule-strong);
+  --kit-accent: var(--ui-accent);
+  --kit-on-accent: #fff8ee;
+  --kit-danger: var(--ui-bad);
+  --kit-hover: var(--ui-hover-wash);
+  --kit-press: var(--ui-press-wash);
+}
+
+:root[data-theme="dark"] {
+  --ui-ground: #12100e;
+  --ui-panel: #1c1916;
+  --ui-panel-raised: #26221d;
+  --ui-rule: #39332b;
+  --ui-rule-strong: #5a5044;
+  --ui-text: #f1e9dc;
+  --ui-text-soft: #c4b8a6;
+  --ui-text-faint: #a89b88;
+  --ui-accent: #e0675a;
+  --ui-accent-soft: rgba(224, 103, 90, 0.14);
+  --ui-gold: #e3b552;
+  --ui-gold-soft: rgba(227, 181, 82, 0.14);
+  --ui-jade: #5cc49a;
+  --ui-jade-soft: rgba(92, 196, 154, 0.12);
+  --ui-good: #7bc77a;
+  --ui-bad: #ef7a6f;
+  --ui-scrim: rgba(0, 0, 0, 0.62);
+  --ui-shadow: rgba(0, 0, 0, 0.5);
+  --ui-hover-wash: rgba(255, 255, 255, 0.07);
+  --ui-press-wash: rgba(255, 255, 255, 0.13);
+
+  --felt-a: #0f4a36;
+  --felt-b: #072a1f;
+  --felt-edge: #3d2213;
+  --felt-edge-light: #5a321d;
+  --felt-text: #f4efe2;
+  --felt-soft: #b9d6c6;
+  --felt-line: rgba(255, 255, 255, 0.12);
+  --felt-glow: #f3c552;
+  --felt-chip: rgba(0, 0, 0, 0.3);
+  --compass-a: #4a2a17;
+
+  --tile-face-a: #f8f3e6;
+  --tile-face-b: #e2d8bf;
+  --tile-edge: #b9ab8a;
+  --tile-side: #a8996f;
+  --tile-back-a: #2a7d5c;
+  --tile-back-b: #145239;
+  --tile-back-rim: #0a3324;
+  --tile-index: #5d5142;
+
+  --kit-on-accent: #1a0f0c;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--ui-ground);
+  color: var(--ui-text);
+  font-family: var(--kit-font);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--ui-accent); }
+
+/* ---- Tiles ---------------------------------------------------------------------------------- */
+.mj-tile {
+  position: relative;
+  display: inline-block;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  line-height: 0;
+  flex: none;
+  transition: transform 160ms ease, filter 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+button.mj-tile { cursor: pointer; }
+button.mj-tile:hover { transform: translateY(-4px); }
+button.mj-tile:focus-visible { outline: 3px solid var(--tile-select); outline-offset: 2px; border-radius: 8px; }
+.mj-tile.is-selected { transform: translateY(-12px); }
+button.mj-tile.is-selected:hover { transform: translateY(-12px); }
+.mj-tile.is-suggested svg { filter: drop-shadow(0 0 5px var(--felt-glow)) drop-shadow(0 0 2px var(--felt-glow)); }
+.mj-tile.is-latest svg { filter: drop-shadow(0 0 4px var(--felt-glow)); }
+.mj-tile.is-dim { filter: saturate(0.55) brightness(0.86); }
+.mj-tile.is-new { animation: mj-draw 420ms cubic-bezier(.2,.8,.2,1) both; }
+.mj-tile.is-dropped { animation: mj-drop 360ms cubic-bezier(.2,.8,.2,1) both; }
+@keyframes mj-draw { from { transform: translateY(-28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes mj-drop { from { transform: scale(1.5); opacity: 0; } to { transform: none; opacity: 1; } }
+:root[data-motion="off"] .mj-tile, :root[data-motion="off"] .mj-tile.is-new, :root[data-motion="off"] .mj-tile.is-dropped { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mj-tile, .mj-tile.is-new, .mj-tile.is-dropped { animation: none; transition: none; }
+}
+
+/* ---- The table ------------------------------------------------------------------------------ */
+.mj-felt {
+  /* The solid colour is the gradient's lightest point, so contrast is measured against the worst case. */
+  background-color: var(--felt-a);
+  background-image:
+    radial-gradient(ellipse at 50% 40%, rgba(255,255,255,0.04), transparent 60%),
+    radial-gradient(ellipse at center, var(--felt-a) 0%, var(--felt-b) 100%);
+  border: 10px solid var(--felt-edge);
+  box-shadow: inset 0 0 0 2px var(--felt-edge-light), inset 0 0 60px rgba(0,0,0,0.35), 0 12px 30px var(--ui-shadow);
+  border-radius: 22px;
+  color: var(--felt-text);
+}
+.mj-table {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.9fr) minmax(0, 3fr) minmax(110px, 0.9fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "top top top" "left centre right";
+  gap: 10px;
+  padding: 14px;
+}
+.mj-seat-top { grid-area: top; }
+.mj-seat-left { grid-area: left; }
+.mj-seat-right { grid-area: right; }
+.mj-centre { grid-area: centre; min-width: 0; }
+.mj-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 16px;
+  align-items: start;
+}
+.mj-hand-row { display: flex; align-items: flex-end; gap: 3px; flex-wrap: nowrap; }
+.mj-hand-gap { width: 14px; flex: none; }
+.mj-ponds {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-rows: auto auto auto;
+  grid-template-areas: ". p2 ." "p3 compass p1" ". p0 .";
+  gap: 8px;
+  align-items: center;
+  justify-items: center;
+}
+.mj-pond { display: flex; flex-wrap: wrap; gap: 2px; align-content: flex-start; }
+.mj-pond-0 { grid-area: p0; }
+.mj-pond-1 { grid-area: p1; }
+.mj-pond-2 { grid-area: p2; }
+.mj-pond-3 { grid-area: p3; }
+.mj-compass {
+  grid-area: compass;
+  background-color: var(--compass-a);
+  background-image: radial-gradient(circle at 50% 35%, var(--compass-a), var(--felt-edge));
+  box-shadow: inset 0 0 0 2px var(--felt-line), 0 6px 16px var(--felt-chip);
+}
+.mj-pulse { animation: mj-pulse 1.4s ease-in-out infinite; }
+@keyframes mj-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(243,197,82,0.0); } 50% { box-shadow: 0 0 0 5px rgba(243,197,82,0.35); } }
+:root[data-motion="off"] .mj-pulse { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mj-pulse { animation: none; } }
+
+.mj-modal-in { animation: mj-pop 260ms cubic-bezier(.2,.8,.2,1) both; }
+@keyframes mj-pop { from { transform: translateY(14px) scale(0.98); opacity: 0; } to { transform: none; opacity: 1; } }
+:root[data-motion="off"] .mj-modal-in { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mj-modal-in { animation: none; } }
+
+.mj-card {
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-rule);
+  border-radius: 14px;
+  box-shadow: 0 2px 10px var(--ui-shadow);
+}
+
+.mj-learn { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 820px) { .mj-learn { grid-template-columns: minmax(0, 1fr); } }
+
+/* Phones and narrow windows: opponents compact, the coach under the table, the hand in two rows. */
+@media (max-width: 980px) {
+  .mj-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .mj-table {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto;
+    grid-template-areas: "left top right" "centre centre centre";
+    padding: 8px;
+    gap: 6px;
+  }
+  .mj-felt { border-width: 6px; border-radius: 14px; }
+  .mj-hand-row { flex-wrap: wrap; justify-content: center; row-gap: 8px; }
+  .mj-hand-gap { width: 6px; }
+  .mj-hide-narrow { display: none !important; }
+}
+@media (min-width: 721px) {
+  .mj-only-narrow { display: none !important; }
+}

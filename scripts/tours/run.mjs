@@ -43,6 +43,7 @@ const GAMES = {
   'fireline-touch': { dir: 'packages/fireline',             port: 5307 },
   'fireline-grand': { dir: 'packages/fireline',             port: 5308 },
   'house-of-niccolo': { dir: 'packages/house-of-niccolo',   port: 5309 },
+  'mahjong':        { dir: 'packages/mahjong',              port: 5310 },
 };
 
 const args = process.argv.slice(2);

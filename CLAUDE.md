@@ -1,9 +1,9 @@
 # The Thrash Margin portal — working notes
 
-Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
+Nine games served from one deployment, one Postgres/Supabase instance, and one account system:
 `packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
-`packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, and `packages/founders-ledger` (a CEO
-coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
+`packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, `packages/mahjong`, and
+`packages/founders-ledger` (a CEO coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
 `packages/wedding`, a wedding planner shared by two accounts (opt-in; `wedding-planner-design.md`).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
 build log; read the relevant one before changing a game's rules.
@@ -14,7 +14,7 @@ build log; read the relevant one before changing a game's rules.
 
 ### 1. Every game requires a signed-in account. There is no guest path.
 
-All eight lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
+All nine lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
 demo, or "try it without an account" route back in**, and do not relax the gate to make local
 development or testing easier. A guest path existed once and was deliberately removed
 (`7c0e0a0`); it is not an oversight and it is not a TODO.
@@ -30,6 +30,7 @@ The gate lives at:
 | Steady Eddie | `packages/steady-eddie/src/pages/Lobby.tsx` |
 | The Tea Race | `packages/tea-race/src/pages/Lobby.tsx` |
 | Fireline | `packages/fireline/src/pages/Lobby.tsx` |
+| Mahjong | `packages/mahjong/src/pages/Lobby.tsx` (and `src/pages/Learn.tsx`) |
 | The Founder's Ledger | `packages/founders-ledger/src/App.tsx` |
 | Wedding planner | `packages/wedding/src/App.tsx` |
 
@@ -250,6 +251,15 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (`scripts/ladder.ts`: three scripted plans, `bot.ts`, `bot-banker.ts` and `bot-captain.ts`, over 150
   seeds per plan and difficulty; about 40 minutes for 450 games on four cores, so not in check). Use it
   for any balance change; the targets and the last results are in the design doc §7 and §10.
+- **Mahjong's harness: `npm run drive:mahjong`** (`packages/mahjong/scripts/drive.ts`, in `npm run check`;
+  about 430,000 assertions in about 25 seconds). Hand reading, scoring against the faan table, presets,
+  a purity scan, whole four-computer games over five configurations with invariants after every action
+  (every tile accounted for, hand sizes, points conserved), illegal actions returning the same object,
+  byte-identical replay and a mid-game JSON round trip; `-- --seeds N` widens it. Its engine
+  (`packages/mahjong/src/sim/`) is pure like the others. The client saves on the player's own moves and at
+  each hand's end only: the computer players are a pure function of the state, so a reload replays them.
+  Its lessons check every answer with the engine; its guided first hand is driven by
+  `npm run tours -- mahjong`. Design and build log: `mahjong-design.md`.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.
@@ -267,7 +277,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (Thrash Margin's attack step read as done on arrival because it watched the game log). Each
   driver also checks the save for the real effects of the run, and none of them may pass on timing
   luck. Thrash Margin's card also carries `data-tour-done` while it pauses after a finished step.
-- **A guided tour is only verified by driving it in a browser.** All eight tour cards carry
+- **A guided tour is only verified by driving it in a browser.** All nine tour cards carry
   `data-tour-target`, naming the element actually being ringed — the resolved one, where a step
   offers several candidates — so a script can walk every step by clicking what the card names
   rather than guessing from the copy. Niccolò Rising's card also carries `data-tour-manual`, for
