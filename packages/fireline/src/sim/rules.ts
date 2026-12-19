@@ -5036,3 +5036,5 @@ export const START_PARTS = 60;
  */
 export const PARTS_SHARE = 0.1;
 export const PARTS_VALUE = 10;
+/** Below this many parts the player is warned and told what to build (chains.ts partsAdvice): about one vehicle's worth. */
+export const PARTS_LOW = 10;

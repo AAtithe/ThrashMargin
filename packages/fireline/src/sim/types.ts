@@ -396,6 +396,8 @@ export interface PlayerState {
   rubber?: number;
   rations?: number;
   parts?: number;
+  /** Production chains: the player has been told parts ran out and has not yet heard they are back. Absent: not short. */
+  partsShort?: true;
   /** Army upkeep (upkeep.ts): minutes in a row this side could not feed or fuel its army. Absent: paid in full. */
   upkeepShort?: import('./upkeep').UpkeepShort;
   /** Advanced production: Industry projects finished, and the one under way (paid for). Absent: none. */

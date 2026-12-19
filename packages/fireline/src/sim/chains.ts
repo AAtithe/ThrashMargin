@@ -41,10 +41,12 @@ import {
   START_RUBBER,
   SYNTH_FUEL,
   SYNTH_TICKS,
+  PARTS_LOW,
   type BuildingKind,
   type Owner,
 } from './rules';
 import { farmBeat } from './seasons';
+import { unstaffed } from './territory';
 import type { Building, GameState } from './types';
 
 /** True in a skirmish with advanced production and production chains on. */
@@ -129,3 +131,49 @@ export function chainWorking(s: GameState, b: Building): boolean {
   if (b.kind === 'assembly') return (p.alloys ?? 0) >= ASSEMBLY_ALLOYS && (p.rubber ?? 0) >= ASSEMBLY_RUBBER && (p.parts ?? 0) + ASSEMBLY_PARTS <= partsStore(s, b.owner);
   return false;
 }
+
+/**
+ * Why this side has run out of parts, and what to build: the first missing link of the chain, as a
+ * sentence the player can act on. Null while parts are not short (PARTS_LOW) or without chains.
+ */
+export function partsAdvice(s: GameState, owner: Owner): string | null {
+  if (!chainsOn(s)) return null;
+  const p = s.players[owner];
+  if (!p || (p.parts ?? 0) >= PARTS_LOW) return null;
+  const own = (kinds: BuildingKind[]) => s.buildings.filter(b => b.owner === owner && b.hp > 0 && kinds.includes(b.kind));
+  const head = 'Out of parts: vehicles, ships and aircraft need them.';
+  const plants = own(['assembly']);
+  if (!plants.length) return own(['foundry']).length ? `${head} Build an Assembly Plant.` : `${head} Build a Foundry, then an Assembly Plant.`;
+  const idle = new Set(unstaffed(s, owner).map(b => b.id));
+  if (plants.every(b => idle.has(b.id))) return `${head} Your Assembly Plant has no crew: build Quarters.`;
+  if ((p.rubber ?? 0) < ASSEMBLY_RUBBER) {
+    const sources = own(['plantation', 'synthrubber']).filter(b => !idle.has(b.id));
+    if (!sources.length) return `${head} Your Assembly Plant has no rubber: build a Rubber Plantation, or a Synthetic Rubber Plant where there is no room.`;
+    return `${head} Rubber is coming in too slowly: build another Rubber Plantation or a Synthetic Rubber Plant.`;
+  }
+  if ((p.alloys ?? 0) < ASSEMBLY_ALLOYS) return `${head} Your Assembly Plant has no alloys: build a Foundry, or another one.`;
+  return `${head} Your Assembly Plant cannot keep up: build a second one.`;
+}
+
+/**
+ * The player hears once when parts run out, told what to build (partsAdvice), and once when they are
+ * back to PARTS_RECOVERED. Side 0 only; checked every PARTS_CHECK_TICKS. A no-op without chains.
+ */
+export function partsWarnStep(s: GameState, say: (s: GameState, text: string, tone: 'info' | 'good' | 'bad') => void): void {
+  if (!chainsOn(s) || s.tick % PARTS_CHECK_TICKS !== 0) return;
+  const p = s.players[0];
+  if (!p) return;
+  if (!p.partsShort) {
+    const advice = partsAdvice(s, 0);
+    if (!advice) return;
+    p.partsShort = true;
+    say(s, advice, 'bad');
+  } else if ((p.parts ?? 0) >= PARTS_RECOVERED) {
+    delete p.partsShort;
+    say(s, 'Parts are coming in again.', 'good');
+  }
+}
+/** How often the parts warning is checked, in ticks (a second). */
+const PARTS_CHECK_TICKS = 10;
+/** Parts at which a shortage is over: twice the warning level, so the message does not flicker. */
+const PARTS_RECOVERED = PARTS_LOW * 2;

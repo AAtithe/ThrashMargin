@@ -11,7 +11,7 @@ import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
 import { foodStore, munitionsStore, productionOn, projectProblem } from '../sim/production';
-import { chainsOn, partsStore, rationsStore, rubberStore } from '../sim/chains';
+import { chainsOn, partsAdvice, partsStore, rationsStore, rubberStore } from '../sim/chains';
 import { goodsFor } from '../sim/commands';
 import { alloyStore, fuelStore, hasGoods, industryOn } from '../sim/industry';
 import {
@@ -1475,7 +1475,11 @@ export function BuildTipFooter({
     if (goods.alloys > (p.alloys ?? 0)) notes.push(`Need ${goods.alloys - (p.alloys ?? 0)} more alloys: a Foundry smelts them.`);
     if (goods.fuel > (p.fuel ?? 0)) notes.push(`Need ${goods.fuel - (p.fuel ?? 0)} more fuel: a Fuel Well pumps it.`);
     if ((goods.food ?? 0) > (p.food ?? 0)) notes.push(`Need ${(goods.food ?? 0) - (p.food ?? 0)} more food: a Farm grows it.`);
-    if ((goods.parts ?? 0) > (p.parts ?? 0)) notes.push(`Need ${(goods.parts ?? 0) - (p.parts ?? 0)} more parts: an Assembly Plant makes them from alloys and rubber.`);
+    if ((goods.parts ?? 0) > (p.parts ?? 0)) {
+      // Production chains: what to build, when the chain is what is missing (chains.ts partsAdvice).
+      const advice = partsAdvice(state, 0)?.replace(/^Out of parts: [^.]*\. /, '');
+      notes.push(`Need ${(goods.parts ?? 0) - (p.parts ?? 0)} more parts. ${advice ?? 'An Assembly Plant makes them from alloys and rubber.'}`);
+    }
   }
   if (lowPower) notes.push('Power is low: everything builds at half speed.');
   // Round 8: what buying it leaves, credits and (for a structure) power.
@@ -2276,6 +2280,11 @@ function IndustryGauge({ state }: { state: GameState }) {
         {seasonsOn(state) && (
           <span className="fl-d-gauge-state" data-cut={seasonAt(state.tick) === 'lean' ? '1' : '0'} data-testid="season" title="Seasons: Farms yield half as much again in the growing season and a quarter in the lean one, when food above half the store rots.">
             {seasonAt(state.tick)} {Math.ceil(seasonLeft(state.tick) / 600)}m
+          </span>
+        )}
+        {chainsOn(state) && partsAdvice(state, 0) && (
+          <span className="fl-d-gauge-state" data-cut="1" data-testid="parts-short" title={partsAdvice(state, 0) ?? ''}>
+            out of parts
           </span>
         )}
         {!!short?.fuel && (

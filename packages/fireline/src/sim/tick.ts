@@ -2,7 +2,7 @@ import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
 import { labWorking, productionOn, productionStep, spendMunition, truckStep } from './production';
-import { chainsStep } from './chains';
+import { chainsStep, partsWarnStep } from './chains';
 import { SHORT_RELOAD, shortOfUpkeep, upkeepStep } from './upkeep';
 import { eventsStep } from './events';
 import { seasonsStep } from './seasons';
@@ -400,6 +400,8 @@ export function step(s: GameState): void {
   productionStep(s, ctx.power, idleCrews);
   // Production chains (2026-12-18): Plantations, Synthetic Rubber Plants, Kitchens and Assembly Plants. A no-op without them.
   chainsStep(s, ctx.power, idleCrews);
+  // Production chains: the player hears when parts run out, and what to build. A no-op without them.
+  partsWarnStep(s, log);
   truckStep(s);
   // Army upkeep (2026-11-27): on the minute, every army eats and burns fuel. A no-op without it.
   upkeepStep(s, log);

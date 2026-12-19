@@ -23,6 +23,7 @@ import {
   KITCHEN_RATIONS,
   KITCHEN_TICKS,
   LEGACY_SETUP,
+  PARTS_LOW,
   PARTS_SHARE,
   PARTS_STORE_BASE,
   PARTS_STORE_PER_PLANT,
@@ -41,7 +42,7 @@ import {
   type UnitKind,
 } from '../src/sim/rules';
 import { addBuilding, addUnit, createInitialState, fullCostFor, migrateState, normaliseSetup, techAllowed } from '../src/sim/state';
-import { CHAIN_BUILDINGS, chainsOn, chainsStep, partsStore, plantationBeat, rubberStore } from '../src/sim/chains';
+import { CHAIN_BUILDINGS, chainsOn, chainsStep, partsAdvice, partsStore, partsWarnStep, plantationBeat, rubberStore } from '../src/sim/chains';
 import { creditsPart } from '../src/sim/industry';
 import { goodsFor } from '../src/sim/commands';
 import { INFANTRY_UPKEEP, UPKEEP_TICKS, upkeepStep } from '../src/sim/upkeep';
@@ -315,12 +316,81 @@ function saves(ok: Ok): void {
   ok(m.players[0].rubber === 0 && m.players[1].parts === 0 && m.players[0].rations === 7, 'junk rubber, rations and parts load as whole numbers of at least nought');
 }
 
+
+function partsWarning(ok: Ok): void {
+  const { s, at } = arena('warn');
+  const p = s.players[0];
+  const said: { text: string; tone: string }[] = [];
+  const say = (_s: GameState, text: string, tone: string) => said.push({ text, tone });
+  const check = () => {
+    s.tick = Math.ceil((s.tick + 1) / 10) * 10;
+    partsWarnStep(s, say);
+  };
+  ok(partsAdvice(s, 0) === null, 'with the opening parts, no warning');
+  check();
+  ok(said.length === 0, 'and nothing said');
+  // No Assembly Plant, no Foundry: build both.
+  s.buildings = s.buildings.filter(b => b.owner !== 0 || !['foundry', 'assembly'].includes(b.kind));
+  p.parts = PARTS_LOW - 1;
+  ok(/Build a Foundry, then an Assembly Plant/.test(partsAdvice(s, 0) ?? ''), 'no Foundry: build a Foundry, then an Assembly Plant');
+  check();
+  ok(said.length === 1 && said[0].tone === 'bad' && said[0].text === partsAdvice(s, 0) && p.partsShort === true, 'the player hears it once, as bad news');
+  check();
+  check();
+  ok(said.length === 1, 'and not again while still short');
+  const f = at(6, -2);
+  addBuilding(s, 0, 'foundry', f.x, f.y);
+  ok(/Build an Assembly Plant\.$/.test(partsAdvice(s, 0) ?? ''), 'a Foundry standing: build an Assembly Plant');
+  const a = at(-6, 4);
+  const plant = addBuilding(s, 0, 'assembly', a.x, a.y);
+  p.rubber = 0;
+  p.alloys = 100;
+  ok(/no rubber: build a Rubber Plantation, or a Synthetic Rubber Plant/.test(partsAdvice(s, 0) ?? ''), 'a plant without rubber: build a Plantation or a Synthetic Plant');
+  const g = at(-6, -4);
+  addBuilding(s, 0, 'plantation', g.x, g.y);
+  ok(/Rubber is coming in too slowly/.test(partsAdvice(s, 0) ?? ''), 'a Plantation standing but rubber still short: more rubber');
+  p.rubber = 100;
+  p.alloys = 0;
+  ok(/no alloys: build a Foundry/.test(partsAdvice(s, 0) ?? ''), 'rubber but no alloys: a Foundry');
+  p.alloys = 100;
+  ok(/cannot keep up: build a second one/.test(partsAdvice(s, 0) ?? ''), 'everything in store but parts still short: a second plant');
+  // Without its crew the plant is the problem, whatever is in store.
+  s.buildings = s.buildings.filter(b => b.owner !== 0 || !['hq', 'quarters', 'fieldyard'].includes(b.kind) || b.id === plant.id);
+  ok(/no crew: build Quarters/.test(partsAdvice(s, 0) ?? ''), 'a plant without its crew: build Quarters');
+  // Back above twice the warning level: the all-clear, once.
+  p.parts = PARTS_LOW;
+  check();
+  ok(said.length === 1 && p.partsShort === true, 'at the warning level itself, still short: no all-clear yet');
+  p.parts = PARTS_LOW * 2;
+  check();
+  ok(said.length === 2 && said[1].tone === 'good' && !('partsShort' in p), 'back to twice the warning level: the all-clear, once');
+  check();
+  ok(said.length === 2, 'and nothing more');
+  // The computer's sides are never warned; a battle without chains never is.
+  s.players[1].parts = 0;
+  check();
+  ok(said.length === 2 && !s.players[1].partsShort, 'side 1 short of parts: nothing said, nothing stored');
+  const off = fresh(PROD, 'warn');
+  off.players[0].parts = 0;
+  off.tick = 10;
+  partsWarnStep(off, say);
+  ok(said.length === 2 && partsAdvice(off, 0) === null, 'without chains: no warning');
+  // Saves keep the flag with chains on, and drop it (and junk) otherwise.
+  p.parts = 0;
+  p.partsShort = true;
+  ok(migrateState(copy(s))!.players[0].partsShort === true, 'a save keeps the warning given');
+  const junk = copy(s) as unknown as { players: Record<string, unknown>[] };
+  junk.players[0].partsShort = 'yes';
+  ok(!('partsShort' in migrateState(junk)!.players[0]), 'a junk flag is dropped');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Chains: the setup', setup],
   ['Chains: rubber, tapped and synthetic', rubber],
   ['Chains: the Kitchen, rations and upkeep', kitchenAndRations],
   ['Chains: the Assembly Plant and parts', parts],
   ['Chains: prices in parts', prices],
+  ['Chains: the out-of-parts warning', partsWarning],
   ['Chains: queueing, refunds and saves', queueing],
   ['Chains: whole computer battles', battles],
   ['Chains: replays and saves', saves],

@@ -239,3 +239,16 @@ then cannot buy a vehicle; it does not lose quickly, it turtles behind infantry 
 battle runs to the cap. That is the case to watch with human players: someone who ignores the chain
 can stall a battle rather than lose it. Candidates if play shows it: a clearer prompt when parts run
 out, or credits-only vehicles at a premium so the chain is an advantage rather than a gate.
+
+### 2026-12-19: the out-of-parts warning
+
+The ladder showed that a side which never builds the chain stalls rather than loses. First answer: tell
+the player. Below `PARTS_LOW` (10, about one vehicle) `partsAdvice` (`chains.ts`) names the first missing
+link of the chain, in this order: no Foundry; no Assembly Plant; the plant without its crew (build
+Quarters); no rubber source; rubber too slow; no alloys; the plant simply not keeping up (build a second).
+`partsWarnStep` says it once in the message log as bad news, side 0 only, checked every second; it says
+"Parts are coming in again" once parts reach twice the warning level, so it never flickers. The flag
+(`partsShort`) is kept in saves only with chains on. The Industry gauge shows "out of parts" while short,
+and the build card's "Need more parts" note carries the same advice as visible text, since a phone shows
+no tooltip. Tested in `drive-chains.ts` ("the out-of-parts warning", 11 checks). The fallback price
+(vehicles for credits alone at a premium) waits on play showing the warning is not enough.

@@ -1233,10 +1233,10 @@ function migrateIndustry(out: GameState): void {
   const prod = productionOn(out);
   out.players = out.players.map(p => {
     if (!p || typeof p !== 'object') return p;
-    const { food, munitions, projects, project, upkeepShort, rubber, rations, parts, ...rest } = p;
+    const { food, munitions, projects, project, upkeepShort, rubber, rations, parts, partsShort, ...rest } = p;
     if (!prod) return rest as PlayerState;
     // Production chains (2026-12-18): rubber, rations and parts, kept only with chains on.
-    const chained = out.setup?.chains === true ? { rubber: clean(rubber), rations: clean(rations), parts: clean(parts) } : {};
+    const chained = out.setup?.chains === true ? { rubber: clean(rubber), rations: clean(rations), parts: clean(parts), ...(partsShort === true ? { partsShort: true as const } : {}) } : {};
     // Army upkeep (2026-11-27): the minutes short, kept only with upkeep on and when well formed.
     const sh = upkeepShort as { food?: unknown; fuel?: unknown } | undefined;
     const shortKept =
