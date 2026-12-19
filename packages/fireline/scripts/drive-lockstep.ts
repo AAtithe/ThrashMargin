@@ -356,9 +356,9 @@ function recon(ok: Ok): void {
   const yard0 = s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
   const at = { x: yard0.x + 1, y: yard0.y + 1 };
   const k = Math.floor(at.y) * s.mapW + Math.floor(at.x);
-  ok(s.exploredBy![1][k] === '0', 'recon: side 1 has not seen side 0\'s yard');
+  ok(s.exploredBy![1]![k] === '0', 'recon: side 1 has not seen side 0\'s yard');
   const swept = processAction(s, { type: 'power', power: 'recon', x: at.x, y: at.y }, 1);
-  ok(swept !== s && swept.recon?.[0]?.[4] === 1 && swept.exploredBy![1][k] === '1', 'recon: side 1\'s sweep shows side 1 the ground, and carries its side');
+  ok(swept !== s && swept.recon?.[0]?.[4] === 1 && swept.exploredBy![1]![k] === '1', 'recon: side 1\'s sweep shows side 1 the ground, and carries its side');
   ok(swept.explored === s.explored, 'recon: and shows side 0 nothing');
   ok(swept.log.some(e => e.to === 1 && /Recon sweep/.test(e.text)) && !swept.log.some(e => e.to === undefined && /Recon sweep under way/.test(e.text)), 'recon: side 1 is told, side 0 is not');
   const v = seatView(swept, 1);
