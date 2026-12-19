@@ -15,17 +15,20 @@ import type { GameAction, GameState } from '../src/sim/types';
 
 const marketCities = new Set(CITIES.filter(c => c.market && Object.keys(c.market).length).map(c => c.id));
 
-function act(s: GameState, a: GameAction): GameState {
-  return tryAction(s, a).state;
-}
+type Send = (s: GameState, a: GameAction) => GameState;
+const direct: Send = (s, a) => tryAction(s, a).state;
 
 /** One week of orders, then the advance. */
 export function botWeek(start: GameState): GameState {
-  return act(botOrders(start), { type: 'ADVANCE_WEEK' });
+  return direct(botOrders(start), { type: 'ADVANCE_WEEK' });
 }
 
-/** One week of orders, without the advance (online play advances every house together). */
-export function botOrders(start: GameState): GameState {
+/**
+ * One week of orders, without the advance (online play advances every house together). `send`
+ * delivers each order: by default straight to the engine; online tests send it as a match message.
+ */
+export function botOrders(start: GameState, send: Send = direct): GameState {
+  const act = send;
   let s = start;
   for (let guard = 0; guard < 10 && s.pendingEvents.length > 0; guard++) {
     const before = s;

@@ -540,3 +540,41 @@ rival. All eleven Banco suites pass.
 Next: `src/sim/online.ts` for Banco, the match state (one world, one house per seat), the orders a
 seat may send, sending the week, `turnOf` returning every house still to send, what each seat may
 see of the others, and a house handed to the computer; then the server's `MatchSpec` and the screens.
+
+### 2026-12-19: Phase 3, step 5: Banco's online rules
+
+`packages/niccolo/src/sim/online.ts`, pure, for the server and the browser alike. Nothing is served yet.
+
+- **A match** is one free-play world with one house per account, two to four of them (four keeps a
+  long match well inside the portal's 512 KB: a four-house match measured 205 KB at week 89), plus
+  the computer rivals the host asks for and free play's goal. Each house has its own id, name and
+  dice; the world has its own dice, used only to turn the week.
+- **Orders**: every single-player order except the week's advance, checked for shape and rebuilt from
+  its known fields (`parseBancoOrder`), then run on that house through the single-player engine, so
+  a refusal gives the same reason as offline. `END_WEEK` ends a house's week.
+- **The week turns** when the last house still playing ends it: sales pooled into the one market,
+  `advanceWeekForHouses` once, and every house leaves holding the very same world objects. The order
+  in which houses send makes no difference to the result.
+- **Who is waited on** (`turnOfBanco`): every house still playing that has not ended its week, keyed
+  by the week, in the platform's round form from step 3.
+- **What a seat sees** (`viewBanco`): its own house whole (with its own dice, which draw only its own
+  orders, as in a single-player save); of the others, name, net worth, whether out, whether their week
+  is in. Never another house's books, agents or news, and never the world's dice.
+- **A house handed over** (`retireBanco`) is kept by a steward who sells what its ships carry, brings
+  empty ships home and starts nothing new; it never holds the table up. A bankrupt house sits the
+  week out, as offline.
+- **The end** (`judge`): free play's goal across every house and rival together; a house that is out
+  ranks below every house still trading. With no player left, the match ends as it stands.
+
+`scripts/drive-online.ts` (71 checks, in `npm run drive`) covers setup, 20 shapes no screen sends,
+orders touching only their own house, the week's waiting and turning, whole three-house matches sent
+as JSON messages (repeatable, independent of the order seats send in, resumable from a save), what a
+seat sees, the steward, bankruptcy and all three goals. Two mutations (keep waiting on a house whose
+week is in; give a seat every house) fail it 11 and 3 ways. Found on the way: an early version
+ranked a bankrupt house first in "last house solvent" on its remaining net worth; fixed. Matches are
+compared in canonical form (sorted keys), because a field set to `undefined` changes its position in
+the JSON text after a save without changing anything in the game.
+
+Next: the server's `MatchSpec` for Banco (create with names, rivals and goal; build; the rules
+above), `npm run test:api` through the endpoint, then the browser: the lobby's online choice, the
+match list, and the game screen played from a view with "End my week" and the shared `MatchBar`.
