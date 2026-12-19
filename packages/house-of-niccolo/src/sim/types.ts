@@ -253,6 +253,8 @@ export interface Chronicle {
   city?: CityId;
   /** Armies: the battle report this entry tells of (GameState.battles). */
   battle?: string;
+  /** Online: the house a person plays that this entry is for (tell, world.ts). Absent: the player's. */
+  to?: HouseId;
 }
 
 /**
@@ -451,6 +453,13 @@ export interface ChapterState {
   wonDay: number | null;
 }
 
+/** Online: one person's own copy of what the player alone has (GameState.personal). */
+export interface PersonalState {
+  favour: Record<PowerId, number>;
+  loans: Loan[];
+  battles?: Battle[];
+}
+
 export interface GameState {
   version: 1;
   id: string;
@@ -468,6 +477,20 @@ export interface GameState {
   /** Extra danger on a route (key from routeKey) from events, and until when. */
   routeDanger: Record<string, { add: number; until: number }>;
   houses: Record<HouseId, HouseState>;
+  /**
+   * Online (multiplayer-scope.md §4.6): the rival houses people play, beside the player's. The computer
+   * neither thinks nor schemes for them, and the player's money rules (credit, debt, household,
+   * interest, ruin) apply to each. Set only at creation, in free play. Absent: every rival is the computer's.
+   */
+  people?: AiHouseId[];
+  /** Online: houses of people that the Medici have broken up (ruined); they play no further part. */
+  ruined?: AiHouseId[];
+  /**
+   * Online: what the player alone has in a game against the computer, kept for each other house a person
+   * plays: its favour with the powers, its loans to princes and its battle reports (online.ts swaps them
+   * in while that house's order is applied). The ledger and the story stay the player's.
+   */
+  personal?: Partial<Record<AiHouseId, PersonalState>>;
   units: Unit[];
   buildings: Building[];
   warehouses: Warehouse[];

@@ -951,3 +951,8 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   `ArmyPanel.tsx`, `BattleReport.tsx`, `ArmyMapLayer.tsx`; small edits to the map, the panels, the
   News and the game screen; new colour tokens in both modes. Left for later: buying upgrades for a
   company in cities (pikes, better crossbows), and teaching the scripted players stances and escorts.
+- **2026-12-21.** Online, step 1: a free-play game can seat people in rival houses (`people`). The
+  computer stands aside for them, an order for their house is applied through a swap with 'player'
+  (`src/sim/online.ts`), their favour, loans and battles are their own (`personal`), and the money rules
+  (debt, credit line, household, interest, ruin, loans) apply to each. The faithful game's `IDENTITY`
+  hashes are unchanged. See `multiplayer-scope.md` §9, phase 6 step 1.

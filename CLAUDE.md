@@ -191,7 +191,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the link in `src/online/lockstepClient.ts`; side 1 sees the battle mirrored (`src/sim/seatView.ts`, held
   by the harness to give the same battle for every order), so the screen's side-0 code serves both seats.
   A message for one side is `tell(s, owner, ...)` / `alarmTo`, never `if (owner === 0) log(...)`: online
-  the other person hears theirs (marked `to`), and against the computer it is exactly the old log. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  the other person hears theirs (marked `to`), and against the computer it is exactly the old log. The House of
+  Niccolò's online foundation is `src/sim/online.ts`: people in rival seats (`people`, free play), orders
+  for their house through a swap with 'player' (`processActionFor`, `houseView`), their own favour,
+  loans and battles in `personal`, and the money rules per person (`houseMoney`); not yet on the clock or
+  the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

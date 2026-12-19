@@ -1,10 +1,10 @@
 import { CITIES, DIFFICULTY, HOUSES } from './content';
 import { newEntry } from './market';
 import { seedFromString } from './rng';
-import type { CityState, Difficulty, FreeGoal, GameMode, GameState, HouseId, HouseState, GoodId } from './types';
+import type { AiHouseId, CityState, Difficulty, FreeGoal, GameMode, GameState, HouseId, HouseState, GoodId } from './types';
 import { MODES, MODE_PRESETS, chapterText, cleanGoal, freeIntro, openSystems, systemsDueAt } from './modes';
 import { makeUnit } from './world';
-import { planRoute } from './ai';
+import { AI_HOUSES, planRoute } from './ai';
 import { emptyLedger, snapshot } from './ledger';
 import { initVariety } from './variety';
 import { armCompany } from './armies';
@@ -37,6 +37,11 @@ export interface NewGameOptions {
   mode?: GameMode;
   /** Free play's goal; ignored in the other modes. Left out in free play, the preset's (richest). */
   goal?: FreeGoal | null;
+  /**
+   * Online (online.ts): the rival houses people play. Free play only; each a rival house, at most once.
+   * Left out: every rival is the computer's, and the game is exactly as it was.
+   */
+  people?: AiHouseId[];
 }
 
 export function createInitialState(id: string, name: string, opts: NewGameOptions): GameState {
@@ -145,6 +150,16 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   // Variety draws its temperaments last, so a faithful game's dice are untouched.
   if (s.options.variety) initVariety(s);
   snapshot(s);
+  // Online: people in rival seats, after everything else so the dice above are as in any free game.
+  const people = mode === 'free' && Array.isArray(opts.people)
+    ? AI_HOUSES.filter(h => opts.people!.includes(h))
+    : [];
+  if (people.length) {
+    s.people = people;
+    s.personal = {};
+    // Each starts with the favour the player starts with, and no loans.
+    for (const h of people) s.personal[h] = { favour: { ...s.favour }, loans: [] };
+  }
   return s;
 }
 

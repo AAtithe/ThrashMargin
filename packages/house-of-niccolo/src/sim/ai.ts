@@ -20,6 +20,8 @@ export const AI_HOUSES: Exclude<HouseId, 'player'>[] = ['stpol', 'doria', 'vatac
 
 export function thinkHouses(s: GameState): void {
   for (const id of AI_HOUSES) {
+    // Online: a house a person plays (or one ruined) is nobody's to think for.
+    if (s.people?.includes(id) || s.ruined?.includes(id)) continue;
     const h = s.houses[id];
     if (s.day >= h.nextThink) {
       h.nextThink = s.day + 7;

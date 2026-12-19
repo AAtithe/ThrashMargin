@@ -961,3 +961,39 @@ against two.
   back to the defeat; 10 of 10 on four runs) and the one-on-one drive again (13 of 13).
 
 Still to come in phase 5: deploying the relay (decision 5).
+
+### 2026-12-21: Phase 6, step 1: The House of Niccolò, people in rival houses' seats
+
+The engine's foundation for §4.6: a free-play game where people play rival houses beside the player.
+
+- **Found first**: the rivals already use the same units, warehouses, buildings and purses as the player,
+  but about 160 places treat 'player' as special: the order rules, the Medici credit line, household and
+  interest, favour with the powers, loans to princes, the ledger, chapters, the rivals' schemes, alerts.
+- **Seats** (`src/sim/state.ts`, `people` in free play only): the rival houses people play. The computer
+  neither thinks nor schemes for them (`thinkHouses`).
+- **Orders through a swap** (`src/sim/online.ts`): an order for a person's house is applied to the game
+  with that house and 'player' swapped (`swapHouses`, exact values and keys only, so 'medici' as a word
+  elsewhere is safe) and swapped back: all forty-odd order rules serve every seat unchanged, as Fireline's
+  `seatView` does. `houseView` is that person's game, with their own favour, loans and battles
+  (`personal`), no ledger, and only their chronicle entries. Nothing a person does reaches the player's
+  records: the harness requires it of every order tried. The clock is nobody's to move by order.
+- **Money per house**: debt instead of a negative purse, the household, the Medici line's interest,
+  paydown and reckoning (`houseMoney`, `creditLimit(s, owner)`) run for every person, the player first so
+  a game without people runs exactly as before. A person ruined by the Medici loses their house (`ruin`)
+  and the game goes on; the player's ruin still ends it. Loans to princes are repaid to each person's
+  own book (`loansDue`).
+- **Messages per house** (`tell`, `world.ts`): arrivals, raids, robberies, agents' missions and the
+  Medici's letters reach the person whose house it is, marked `to`.
+- **Unchanged without people**: the harness's recorded fingerprints of whole faithful games
+  (`IDENTITY`) still match.
+- **Tests** (`scripts/drive-online.ts`, inside `npm run drive:house`; 29 checks): seats and every way
+  they are refused; the computer standing aside; 23 orders for St Pol (21 taken) giving the same game as
+  on its view and never touching the player's records; borrowing on St Pol's own credit line; messages
+  marked and shown to the right house; debt instead of a negative purse; ruin; the view; a loan to a
+  prince made, repaid and counted to St Pol alone. Breaking the isolation, or letting the computer think
+  for a person's house, fails it.
+
+Still to come for §4.6, in order: the rivals' schemes against people other than the player (today they
+target only the player, as their relations, regard and spies are kept towards the player); per-house
+alerts and the ledger; the shared day clock in lockstep through the relay, with the agreed rule for
+speed and pause; the portal's match record; the screens.
