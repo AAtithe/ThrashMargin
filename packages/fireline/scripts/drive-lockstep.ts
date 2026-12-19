@@ -16,6 +16,9 @@ import { BUILDINGS, type BuildingKind, type Owner } from '../src/sim/rules';
 import { computerSides, playedByPerson } from '../src/sim/sides';
 import { countBuildings, createInitialState, exploredOf, migrateState, readyStructure } from '../src/sim/state';
 import type { GameAction, GameState } from '../src/sim/types';
+import { seatView } from '../src/sim/seatView';
+import { BUILDINGS as ALL_BUILDINGS, UNITS as ALL_UNITS, type Category } from '../src/sim/rules';
+import { categoryOf } from '../src/sim/state';
 import { applyOnline, cleanChoices, finishedOnline, newOnline, onlineSetup, openingBattle, retireOnline, type FireOnline } from '../src/sim/online';
 
 type Ok = (cond: unknown, what: string) => void;
@@ -274,7 +277,67 @@ function onlineRecord(ok: Ok): void {
   ok(conceded.winner === 0, 'online record: conceding hands the battle to the other');
 }
 
+/** The view's comparison: everything but side 0's own messages, which the view leaves out. */
+const quiet = (s: GameState): string => stateHash({ ...s, log: [], alarms: {} });
+
+/**
+ * Every order a person on side 1 might give at this moment: the scripted person's, and a spread of
+ * others (moves, attacks, stops, stances, every kind queued and cancelled, sells, repairs, rallies).
+ */
+function candidateOrders(s: GameState, side: Owner): GameAction[] {
+  const out: GameAction[] = personOrders(s, side);
+  const mine = s.units.filter(u => u.owner === side);
+  const theirs = s.buildings.filter(b => b.owner !== side);
+  const own = s.buildings.filter(b => b.owner === side);
+  for (const u of mine.slice(0, 6)) {
+    out.push({ type: 'move', ids: [u.id], x: u.x + 3, y: u.y - 2 }, { type: 'stop', ids: [u.id] }, { type: 'stance', ids: [u.id], stance: 'hold' });
+    if (theirs[0]) out.push({ type: 'attack', ids: [u.id], target: theirs[0].id });
+  }
+  for (const k of [...Object.keys(ALL_BUILDINGS), ...Object.keys(ALL_UNITS)]) {
+    const category = categoryOf(k as never) as Category;
+    out.push({ type: 'queue', category, kind: k as never }, { type: 'cancel', category, kind: k as never });
+  }
+  for (const b of [...own, ...theirs].slice(0, 8)) {
+    out.push({ type: 'sell', id: b.id }, { type: 'repair', id: b.id }, { type: 'rally', id: b.id, x: b.x - 2, y: b.y + 3 });
+  }
+  return out;
+}
+
+function views(ok: Ok): void {
+  const a = playA('mirror', 1800);
+  const back = seatView(seatView(a.end, 1), 1);
+  ok(quiet(back) === quiet(a.end), 'seat view: swapped twice is the battle again');
+  ok(seatView(a.end, 0) === a.end, 'seat view: side 0 sees the battle itself');
+  const v = seatView(a.end, 1);
+  ok(v.players[0].credits === a.end.players[1].credits && v.explored === a.end.exploredBy![1] && v.units.filter(u => u.owner === 0).length === a.end.units.filter(u => u.owner === 1).length,
+    'seat view: side 1 sees its own purse, ground and army as side 0\'s');
+  // The rule that matters: an order on the view as side 0 is the same order as side 1 in the battle.
+  let tried = 0;
+  let legal = 0;
+  let wrong: string | null = null;
+  let s = a.start;
+  for (const [t] of a.hashes) {
+    if (t === 0 || t % 300 !== 0) continue;
+    s = advanceTo(a.start, a.log, t).state;
+    const view = seatView(s, 1);
+    for (const action of candidateOrders(s, 1)) {
+      const real = processAction(s, action, 1);
+      const onView = processAction(view, action, 0);
+      tried++;
+      if ((real === s) !== (onView === view)) {
+        wrong ??= `tick ${t}: ${JSON.stringify(action)} is ${real === s ? 'refused' : 'taken'} in the battle but not on the view`;
+        continue;
+      }
+      if (real === s) continue;
+      legal++;
+      if (quiet(seatView(real, 1)) !== quiet(onView)) wrong ??= `tick ${t}: ${JSON.stringify(action)} gives another battle on the view`;
+    }
+  }
+  ok(wrong === null && legal > 50, `seat view: ${tried} orders (${legal} legal) give the same battle on side 1's view as in the battle${wrong ? `; first wrong: ${wrong}` : ''}`);
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
+  ['Seat view: side 1 sees the battle as its own', views],
   ['Online record: the match the server keeps', onlineRecord],
   ['Online seats: who plays which side', seats],
   ['Online seats: orders name their side', orders],

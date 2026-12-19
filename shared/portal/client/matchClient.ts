@@ -114,6 +114,8 @@ export function matchApi<S>(slug: string) {
     leave: (id: string) => call<{ deleted: boolean; version?: number; status?: MatchStatus }>(slug, 'POST', { op: 'leave', match: id }),
     /** Hands the seat on turn to the computer, once its time is up. */
     handover: (id: string, seat: number) => call<{ version: number; status: MatchStatus }>(slug, 'POST', { op: 'handover', match: id }, { seat }),
+    /** A game played in lockstep (Fireline): this seat's ticket to the relay, and where the relay is. */
+    ticket: (id: string) => call<{ ticket: string; url: string; seat: number; expires: number }>(slug, 'POST', { op: 'ticket', match: id }),
     /** `version`: the board this move was made on, refused if it has moved since. Omitted in a game played
      * in rounds, where other houses' orders move the match while this one gives its own. */
     act: (id: string, action: unknown, version?: number) =>

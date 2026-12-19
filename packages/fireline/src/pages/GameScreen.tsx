@@ -38,6 +38,8 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { easeOut, paced, usePace } from '../lib/motion';
 import { clearToken, getStoredUser } from '../lib/portalAuth';
 import { processAction } from '../sim/actions';
+import { seatView } from '../sim/seatView';
+import type { LockstepLink } from '../online/lockstepClient';
 import { placementProblem } from '../sim/commands';
 import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
@@ -175,6 +177,18 @@ function GameScreenFor() {
   return <Battle initial={state} save={saves.save} saveError={saves.error} lastSaved={saves.lastSaved} cloud={saves.cloud} files={files} />;
 }
 
+/**
+ * An online battle (multiplayer-scope.md §4.5, src/pages/OnlineBattle.tsx): the battle comes from the
+ * relay through `link`, shown from this seat's side (seatView: side 1 sees it mirrored, as side 0). The
+ * clock is the relay's, so there is no pause, speed, saving or guided tour; an order goes to the relay
+ * and is applied when it comes back stamped, in this browser and the other alike.
+ */
+export interface OnlineBattle {
+  link: LockstepLink;
+  /** The status line in place of the clock controls: who is waiting, catching up, a desync. */
+  status: ReactNode;
+}
+
 /** What a campaign battle adds to the screen: where "back" goes, and the debrief at the end. */
 export interface CampaignBattle {
   leaveLabel: string;
@@ -199,6 +213,7 @@ export function Battle({
   cloud,
   campaign,
   files,
+  online,
 }: {
   initial: GameState;
   save: (s: GameState) => void;
@@ -208,7 +223,13 @@ export function Battle({
   campaign?: CampaignBattle;
   /** A skirmish's saves, for the Save and load panel's copy and open; a campaign or war battle has none. */
   files?: BattleFiles;
+  /** An online battle: the relay's link and this seat's status line. `initial` is already this seat's view. */
+  online?: OnlineBattle;
 }) {
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
+  /** When the online battle last moved a tick, for drawing between ticks. */
+  const lastStep = useRef(0);
   const navigate = useNavigate();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -303,7 +324,7 @@ export function Battle({
   // in this browser; the Tour button reopens it at any time. Bumping `tourRun` remounts it, so a
   // reopened run always starts on the welcome card.
   // The tour teaches a skirmish base; a campaign battle never opens it.
-  const [tourOpen, setTourOpen] = useState(() => !initial.mission && !initial.planet && !hasSeenGuidedTour(!!initial.setup?.grand) && initial.tick < 600 && initial.winner === null);
+  const [tourOpen, setTourOpen] = useState(() => !online && !initial.mission && !initial.planet && !hasSeenGuidedTour(!!initial.setup?.grand) && initial.tick < 600 && initial.winner === null);
   const [tourRun, setTourRun] = useState(0);
   // On a phone the bar row is one line with a Heroes button; the hero cards open in a drawer over the map.
   const [heroDrawer, setHeroDrawer] = useState(false);
@@ -454,7 +475,14 @@ export function Battle({
         }
         return false;
       }
-      cur.current = next;
+      // Online: the order goes to the relay and comes back stamped; nothing is applied here before then.
+      const link = onlineRef.current?.link;
+      if (link) {
+        if (!link.order(a)) {
+          showToast('Not connected: the order was not sent');
+          return false;
+        }
+      } else cur.current = next;
       if (a.type === 'queue' || a.type === 'cancel' || a.type === 'research' || a.type === 'cancelResearch') sound.play('queue');
       else if (a.type === 'place') sound.play('place');
       else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power' || a.type === 'auto')
@@ -1142,7 +1170,7 @@ export function Battle({
       // Ctrl+S (Cmd+S on a Mac): save now, never the browser's Save Page.
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        saveNow();
+        if (!onlineRef.current) saveNow();
         return;
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -1291,7 +1319,8 @@ export function Battle({
             },
           });
       } else if (k === 'p' && !e.ctrlKey && !e.metaKey) {
-        setPaused(p => !p);
+        // Online, the clock is shared: nobody pauses it alone.
+        if (!onlineRef.current) setPaused(p => !p);
       } else if (e.key === ' ') {
         // Space never presses a focused button here; it jumps to the latest combat alert.
         e.preventDefault();
@@ -1422,7 +1451,17 @@ export function Battle({
         }
 
         let alpha = 1;
-        if (!pausedRef.current && cur.current.winner === null && !cur.current.mission?.result) {
+        const live = onlineRef.current?.link;
+        if (live) {
+          // Online: as far as the relay allows, shown from this seat's side; drawn between ticks by time.
+          if (live.pump()) {
+            prev.current = cur.current;
+            cur.current = seatView(live.state, live.seat);
+            lastStep.current = now;
+            refresh();
+          }
+          alpha = live.catchingUp ? 1 : Math.min(1, (now - lastStep.current) / TICK_MS);
+        } else if (!pausedRef.current && cur.current.winner === null && !cur.current.mission?.result) {
           acc.current += dt * speedRef.current;
           let n = 0;
           while (acc.current >= TICK_MS && n < 4) {
@@ -1534,7 +1573,8 @@ export function Battle({
     const hide = () => {
       if (document.visibilityState === 'hidden') {
         doSave();
-        setPaused(true);
+        // Online, the battle goes on without this tab: the relay's clock is not ours to stop.
+        if (!onlineRef.current) setPaused(true);
       }
     };
     document.addEventListener('visibilitychange', hide);
@@ -1654,7 +1694,7 @@ export function Battle({
     </div>
   );
   // The tour teaches a skirmish base; a campaign or planet battle has no Tour button.
-  const tourButton = mission || s.planet ? null : (
+  const tourButton = mission || s.planet || online ? null : (
     <button
       type="button"
       className="fl-d-btn"
@@ -1800,21 +1840,29 @@ export function Battle({
         <span style={{ flex: 1 }} />
         {layout.compact ? (
           <>
-            {saveError && <span className="fl-d-save" data-state="error">Not saving</span>}
-            {pauseButton}
+            {online ? online.status : saveError && <span className="fl-d-save" data-state="error">Not saving</span>}
+            {!online && pauseButton}
             {menuButton}
           </>
         ) : (
           <>
-            <div className="fl-d-group" role="group" aria-label="Saving">
-              {saveStatus}
-              {saveButton}
-            </div>
-            <div className="fl-d-group" role="group" aria-label="Battle clock">
-              <span className="fl-d-group-label" aria-hidden="true">Speed</span>
-              {speedButtons}
-              {pauseButton}
-            </div>
+            {online ? (
+              <div className="fl-d-group" role="group" aria-label="Online battle">
+                {online.status}
+              </div>
+            ) : (
+              <>
+                <div className="fl-d-group" role="group" aria-label="Saving">
+                  {saveStatus}
+                  {saveButton}
+                </div>
+                <div className="fl-d-group" role="group" aria-label="Battle clock">
+                  <span className="fl-d-group-label" aria-hidden="true">Speed</span>
+                  {speedButtons}
+                  {pauseButton}
+                </div>
+              </>
+            )}
             <div className="fl-d-group" role="group" aria-label="Sound">
               {soundControls}
             </div>
@@ -1857,11 +1905,13 @@ export function Battle({
             {/* The full row (a touch screen 1100px wide or more) already holds these. */}
             {layout.compact && (
               <>
-                {saveStatus}
-                <div style={menuRow}>
-                  <span style={menuLabel}>Speed</span>
-                  {speedButtons}
-                </div>
+                {!online && saveStatus}
+                {!online && (
+                  <div style={menuRow}>
+                    <span style={menuLabel}>Speed</span>
+                    {speedButtons}
+                  </div>
+                )}
                 <div style={menuRow}>
                   <span style={menuLabel}>Sound</span>
                   {soundControls}

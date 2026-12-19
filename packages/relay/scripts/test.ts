@@ -11,6 +11,9 @@ import { advanceTo, CHECK_EVERY, ORDER_DELAY as FIRE_DELAY, stateHash, type Lock
 import { createInitialState } from '../../fireline/src/sim/state';
 import type { GameState } from '../../fireline/src/sim/types';
 import { personOrders } from '../../fireline/scripts/drive-lockstep';
+import { LockstepLink } from '../../fireline/src/online/lockstepClient';
+import { seatView } from '../../fireline/src/sim/seatView';
+import { processAction } from '../../fireline/src/sim/actions';
 import { MAX_ORDERS_PER_SECOND, ORDER_DELAY, Room } from '../src/room';
 import { startRelay } from '../src/server';
 import { readTicket, signTicket, type Ticket } from '../src/ticket';
@@ -289,11 +292,90 @@ async function battles(): Promise<void> {
   }
 }
 
+/**
+ * The browser's own client (packages/fireline/src/online/lockstepClient.ts) against the real relay: two
+ * links, each pumped on a timer as the screen pumps it, each person's orders given on its own seat's view
+ * (seatView, side 1's mirrored) as the screen gives them, side 1's connection cut mid-battle and the link
+ * finding its own way back with a fresh ticket. Every checkpoint both reach must match.
+ */
+async function links(): Promise<void> {
+  const relay = await startRelay({ secret: SECRET, port: 0, tickMs: 3 });
+  let tickets = 0;
+  try {
+    const start = createInitialState('relay-links', 'Online', { createdAt: 0, seed: 'links', setup: { sides: 2 }, humans: [1] });
+    const hashes: Map<number, string>[] = [new Map(), new Map()];
+    const ended: number[] = [];
+    const made = [0, 1].map(seat => {
+      const link: LockstepLink = new LockstepLink({
+        start,
+        seat,
+        WebSocketImpl: WebSocket,
+        maxTicksPerPump: 40,
+        getTicket: async () => {
+          tickets++;
+          return { ticket: signTicket(SECRET, { m: 'links', s: seat, n: 2, u: `p${seat}`, e: Date.now() + 60_000 }), url: `ws://127.0.0.1:${relay.port()}` };
+        },
+        onCheckpoint: (t, h) => hashes[seat].set(t, h),
+        onEnd: w => ended.push(w),
+      });
+      return link;
+    });
+    let given = [0, 0];
+    let refusedOnView = 0;
+    let sent = 0;
+    const timer = setInterval(() => {
+      for (const link of made) {
+        link.pump();
+        const t = link.state.tick;
+        if (t % 20 === 0 && t >= given[link.seat] && link.status === 'playing' && !link.catchingUp) {
+          given[link.seat] = t + 1;
+          // As the screen does: the order is asked of the seat's own view, as side 0, then sent.
+          const view = seatView(link.state, link.seat);
+          for (const action of personOrders(link.state, link.seat as 0 | 1)) {
+            if (processAction(view, action, 0) === view) refusedOnView++;
+            else if (link.order(action)) sent++;
+          }
+        }
+      }
+    }, 2);
+    const until = async (cond: () => boolean, ms: number) => {
+      const end = Date.now() + ms;
+      while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 10));
+      return cond();
+    };
+    ok(await until(() => made.every(l => l.status === 'playing'), 5000), 'link: both browsers connect and play');
+    await until(() => made[1].state.tick >= 600, 30_000);
+    (made[1] as any).ws.close();
+    ok(await until(() => made[1].status === 'connecting' || made[0].status === 'waiting', 3000), 'link: side 1\'s connection cut, the battle waits');
+    ok(await until(() => made.every(l => l.status === 'playing'), 10_000), 'link: side 1 comes back on its own, with a fresh ticket');
+    ok(await until(() => made.every(l => l.state.tick >= 1400), 60_000), 'link: both reach tick 1,400');
+    clearInterval(timer);
+    let same = 0;
+    let first = -1;
+    for (const [t, h] of hashes[0]) {
+      const other = hashes[1].get(t);
+      if (other === undefined) continue;
+      if (other === h) same++;
+      else if (first < 0) first = t;
+    }
+    ok(first < 0 && same >= 25, `link: every checkpoint both reached matches (${same}${first >= 0 ? `, first apart at ${first}` : ''})`);
+    ok(sent > 30 && relay.rooms.get('links')!.log.some(o => o.side === 1) && relay.rooms.get('links')!.log.some(o => o.side === 0), `link: both people's orders went through the relay (${sent} sent, ${refusedOnView} refused on the view first)`);
+    ok(made[1].state.buildings.filter(b => b.owner === 1).length > 2, 'link: side 1, playing on its mirrored view, built a base');
+    ok(tickets >= 3 && relay.rooms.get('links')!.desyncAt === null, 'link: a fresh ticket for the way back, and no desync');
+    for (const l of made) l.close();
+    ok(made.every(l => l.status === 'closed'), 'link: closed when the screen leaves');
+    void ended;
+  } finally {
+    await relay.close();
+  }
+}
+
 (async () => {
   tickets();
   room();
   await network();
   await battles();
+  await links();
   console.log(`relay: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => {

@@ -862,3 +862,39 @@ join and start a battle, and each seat gets its ticket to the relay.
 Still to come: the screen (opening a battle from the record, playing through the relay with the guided
 tour and speed controls off, reporting the end), the lobby's online panel, and deploying the relay once
 decision 5 is made.
+
+### 2026-12-20: Phase 5, step 4: Fireline online on the screen
+
+Two accounts can now play a Fireline battle against each other from the lobby, end to end, wherever a
+relay runs. Production still answers "not open yet" until the relay is deployed (decision 5).
+
+- **Side 1 sees the battle as its own** (`src/sim/seatView.ts`): Fireline's screen assumes "you" are
+  side 0 in about 145 places. Rather than teach each a seat, the second player is shown the battle
+  with sides 0 and 1 swapped (units, structures, purses, explored ground, powers, mines, sites, the
+  review's history and more). Orders never name a side, so an order given on the view is side 1's order
+  in the real battle. The harness holds the view to that: 1,552 orders at six moments of a battle, each
+  applied to the battle as side 1 and to the view as side 0, must be taken or refused alike and give the
+  same battle (207 were legal). Breaking one swap on purpose fails it. The view's log is empty: side 0's
+  messages are not side 1's (a gap, said here).
+- **The browser's link** (`src/online/lockstepClient.ts`, no React, so the relay's tests run it under
+  Node): opens the relay with a ticket from the portal and opens it again with a fresh one whenever the
+  connection drops; advances the battle towards the relay's frame a bounded number of ticks at a time,
+  so a replay after joining never freezes the page; sends fingerprints; reports the winner once.
+- **The screen** (`GameScreen.tsx`, an `online` prop): the clock is the relay's, so no pause, speed,
+  saving or guided tour; an order goes to the relay and is applied when it comes back stamped; the top bar
+  shows whom you face, waiting, catching up or a desync, and Concede. `src/pages/OnlineBattle.tsx` at
+  `/online/:id`: the lobby with the code and Start for the host, the battle, and the result. While the
+  battle runs it watches the match, so the other player conceding ends it at once. The lobby gains
+  section 05, Online battles: open one on a chosen map, join by code, and the list.
+- **Tests**: the seat view in Fireline's harness (above); the relay's tests now play the browser's own
+  link against the real relay, each person's orders asked of their own seat's view first, side 1's
+  connection cut at tick 600 and the link finding its own way back: every checkpoint matches, no desync
+  (65 checks). A two-browser drive with the relay, the API and Fireline's dev server running locally:
+  Ana opens a battle on the River map, Ben joins by code, Ana starts, both screens play through the relay
+  with no pause or save, both queue a Generator and each pays from their own purse, ten seconds on there
+  is no desync, Ben concedes and Ana is shown victory and Ben defeat (11 checks, no page errors).
+  Fireline's `check:ui` (32) and guided tour pass.
+
+Known gaps, for later: side 1 gets none of side 0's battle messages; the top bar still names a
+difficulty ("Normal"), which means nothing against a person; the support bar lists the Recon sweep,
+which online battles refuse. Still to come in phase 5: deploying the relay (decision 5), then 2v2.

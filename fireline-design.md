@@ -4318,3 +4318,10 @@ giving orders for its own side (`processAction(state, action, side)`) and keepin
 `src/sim/lockstep.ts` applies orders stamped with the tick they take effect and fingerprints the battle
 (`stateHash`); `scripts/drive-lockstep.ts` proves two peers fed the same orders in different ways stay
 identical. Without `humans` nothing changes. Not yet on the screen: see `multiplayer-scope.md` §9.
+
+### 2026-12-20: Online battles on the screen (multiplayer-scope.md §4.5, phase 5 step 4)
+
+Lobby section 05, Online battles, opens a one-on-one battle and joins one by code; `/online/:id` plays it
+through the relay. The second player sees the battle mirrored (`src/sim/seatView.ts`), so the whole screen
+works unchanged for either seat. Online there is no pause, speed, saving or guided tour, and leaving
+concedes. Not open in production until the relay is deployed.
