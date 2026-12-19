@@ -120,7 +120,10 @@ smoke test. Banco di Niccolò joined in December 2026: `processAction` opens one
 Banco's handlers refuse an order by throwing a `Refusal` (`src/sim/refusal.ts`), which
 `processAction` turns into the same object back; `tryAction` also gives the reason for the screen.
 Never refuse with a plain `Error` there: `scripts/drive-refusals.ts` fails on one, and anything that
-is not a `Refusal` is treated as a bug and thrown.
+is not a `Refusal` is treated as a bug and thrown. Banco's week runs through `advanceWeekForHouses` (one house
+in single-player, every seat's house online); `scripts/drive-golden.ts` holds fingerprints of whole
+games from `scripts/bot.ts`, so any engine change that alters play fails it until re-recorded with
+`--record`, deliberately, and said so in the commit.
 
 An **illegal action returns the same state object** (reference equality). The AI loop uses that to
 detect a rejected move and the save hooks use it to skip a pointless write.

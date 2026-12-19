@@ -511,3 +511,32 @@ sent; the key is the round's, so the clock runs on for the others and restarts o
 Next: Banco's online houses themselves. Its engine has one house played by the player and a hot-seat
 second house; that becomes one house per account, its week advancing once every house has sent its
 orders, with each house seeing only its own books and what its agents learn of the others.
+
+### 2026-12-19: Phase 3, step 4: Banco's week split into the shared world and each house
+
+Banco kept one house per game, with the player's books at the top of the state beside the market, and
+its weekly advance moved both in one interleaved pass. `advanceWeekForHouses` (in
+`packages/niccolo/src/sim/actions.ts`) now advances any number of houses sharing one world, in four
+stages: the calendar and exchange rates (world); each house's dues, wages, escorts, fleet and sheds;
+the market, which pools every house's forced sales (`mergeScarcity`), then flows and drifts, takes
+the noble houses' trade, takes each house's agents' lies to the rivals in seat order, lets the rivals
+trade, and starts and ends market events (world); then each house's intelligence, voyages, sabotage,
+estate, expedition and news. Single-player is one house through the same function.
+
+**Decided here:** a house's trades during the week move only its own copy of the market; the copies
+are pooled when the week closes. Within a week each house sees the market as it opened plus its own
+trades, which is what simultaneous orders mean, and two houses selling the same good move its price
+twice as far as one.
+
+**Proof that nothing changed for one player:** `scripts/drive-golden.ts` holds fingerprints of five
+whole games (332 weeks: 129 voyages, 90 loans and bills, 20 agent plants in rivals, 15 voyage losses,
+a bankruptcy), recorded on the engine before the split and played by a new scripted player
+(`scripts/bot.ts`). All 38 match after it; one extra roll anywhere in the week breaks all five games.
+`scripts/drive-houses.ts` tests the shared path: one house through it equals the single-player week,
+three houses leave every week in one world over 40 weeks, a house's orders never reach another's
+purse, fleet, books or agents, the pooling arithmetic and bounds, and two houses' agents inside one
+rival. All eleven Banco suites pass.
+
+Next: `src/sim/online.ts` for Banco, the match state (one world, one house per seat), the orders a
+seat may send, sending the week, `turnOf` returning every house still to send, what each seat may
+see of the others, and a house handed to the computer; then the server's `MatchSpec` and the screens.

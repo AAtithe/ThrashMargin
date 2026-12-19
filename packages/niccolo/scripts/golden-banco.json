@@ -1,0 +1,50 @@
+{
+  "campaign from the prologue": [
+    "10:1e7b3f4a3cf6ea8bbe7d",
+    "20:3abba11499ec270cc545",
+    "30:605975ff7943f07578c5",
+    "40:4a238b37e6b6ca7d772c",
+    "50:6aa88e35cd8cf70d7f3c",
+    "60:13c4617bc3f5e3144c11",
+    "70:37320a8fd8d26ae60f53",
+    "80:460833aa9d2e64759066",
+    "end 80:460833aa9d2e64759066"
+  ],
+  "campaign, prologue skipped": [
+    "10:7bffc693df88cbc2d568",
+    "20:15a3e5f7c23d2a41efe1",
+    "30:69abce7a97e7652c4aa4",
+    "40:a5ce77166911a829300b",
+    "50:e6d1db38575311368927",
+    "60:efd9d3a7bf4ed633c88a",
+    "70:27869d7e2164774c6d40",
+    "80:e8e1922a692e9dfe8dbb",
+    "end 80:e8e1922a692e9dfe8dbb"
+  ],
+  "free play, three rivals, target": [
+    "10:43bc40882d22d586429b",
+    "20:41d19ce3b7d7144172b9",
+    "30:76fffa3de64c2ba1a759",
+    "40:2de432f8901ef26a0116",
+    "50:82cf57924d5746af65fd",
+    "60:174345c376e721d8816f",
+    "70:cc4b7b69a36a8f949ea4",
+    "80:24b723241250fe84c737",
+    "end 80:24b723241250fe84c737"
+  ],
+  "free play, one rival, survivor": [
+    "10:53b3bc6e2bb371dc7454",
+    "20:992b3fc0848b1a21a84e",
+    "30:d3fff9019acc4435d2e0",
+    "40:81993a4a62be82dc9343",
+    "50:0c50ba31a5aef5663b29",
+    "60:412a4ce09f124b557187",
+    "70:e4717d8b1f8e0b05f511",
+    "80:7b8c37b676ee66f3a331",
+    "end 80:7b8c37b676ee66f3a331"
+  ],
+  "free play, short of money": [
+    "10:3ac52c006d118ce03160",
+    "end 12:82251add2a0f0072b124"
+  ]
+}

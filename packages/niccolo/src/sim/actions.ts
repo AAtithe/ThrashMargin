@@ -28,7 +28,9 @@ import {
 } from './houses';
 import { canInsureAt, clearArrivedInsurance, quoteInsurance, resolveVoyageRisk } from './insurance';
 import { addGrade, gradeBuyMultiplier, gradeHeld, gradeSellMultiplier, reconcileVesselCargoGrades, removeGrade } from './grades';
-import { adjustScarcity, applyBackgroundFlows, cargoTotal, deriveMarketCauses, driftScarcity, priceAt, sellProceeds } from './market';
+import {
+  SCARCITY_MAX, SCARCITY_MIN, adjustScarcity, applyBackgroundFlows, cargoTotal, deriveMarketCauses, driftScarcity, priceAt, sellProceeds,
+} from './market';
 import { cityBarred, resolveWeeklyMarketEvents, tradeBlockedAt } from './marketEvents';
 import { canInvestFurther, courierInvestmentCost, generateNews, resolveArrivals } from './news';
 import { checkFreeplayWin, resolveFreeplayWeek, resolveWeeklyRivalPlants } from './freeplay';
@@ -41,7 +43,7 @@ import {
   withdrawGood,
 } from './warehouse';
 import { resolveSecretExpiry, useSecret } from './secrets';
-import type { GameState, GameAction, GradeId, HotseatDecision, PriceCauseNote, Vessel } from './types';
+import type { GameState, GameAction, GradeId, HotseatDecision, MarketScarcity, PriceCauseNote, Vessel } from './types';
 import { openStream, seedFromString, type Rand } from './rng';
 import { Refusal } from './refusal';
 
@@ -317,36 +319,58 @@ function sellGood(
 }
 
 function advanceWeek(rawState: GameState, rand: Rand, hotseatDecision?: HotseatDecision): GameState {
-  const state = autoContinuePlannedRoutes(rawState);
-  const week = advanceWeekCounter(state.week);
-  const exchangeRates = driftExchangeRates(state.exchangeRates, rand);
-  const maturity = resolveMaturingObligations(state, week, exchangeRates, rand);
-  // Chapter 0: an apprentice doesn't owe the household's wages — that's Marian's problem until
-  // Claes is formally made her factor. Wages and loyalty drift are suspended until then.
-  const upkeep = state.flags.chapter0_complete
-    ? resolveWeeklyUpkeep({ ...state, cash: maturity.cash })
-    : { cash: maturity.cash, characters: state.characters };
-  const condottaResolution = resolveWeeklyCondotta({ ...state, cash: upkeep.cash });
-  // A hired escort draws its weekly pay here, alongside the household's own wages and the condotta's
-  // retainer — and lapses if it can't be met, rather than accruing a debt the ladder never sees.
-  const convoyResolution = resolveWeeklyConvoy({ ...state, cash: condottaResolution.cash });
-  // Warehouse rent (Phase 26) is drawn here, in the same run of weekly commitments as the
-  // household's wages, the condotta's retainer and the escort's pay — storage is an ongoing cost or
-  // it is not a decision. Unpaid rent lapses the lease rather than accruing hidden arrears; see
-  // `resolveWeeklyWarehouses` for why, and for why the fullest shed is paid first.
-  // `week` (the new one), not `state.week`: a lapse is reported by the same "did this happen this
-  // week" test every other `last*Event` uses, and stamping the old week would make it invisible.
-  // Prices for the distress sale are deliberately last week's — the landlord's agent sold when the
-  // rent came due, before this week's drift and demand shifts resolve further down.
-  // Per-vessel upkeep (Phase 28), drawn in the same run of weekly commitments as the wages, the
-  // retainer, the escort and the warehouse rent. A hull that cannot be paid for is laid up rather
-  // than repossessed — see `resolveWeeklyFleet` for why losing the hull would be the wrong
-  // consequence, and why it is only ever one hull a week.
-  const fleetResolution = resolveWeeklyFleet({ ...state, cash: convoyResolution.cash }, week);
-  const warehouseResolution = resolveWeeklyWarehouses({ ...state, cash: fleetResolution.cash, week });
-  // A hotseat house's own weekly decision (Phase 14) replaces that one house's dice at each of the
-  // three points below — every other house still rolls, exactly as before.
-  const hotseatHouseId = state.hotseatHouseId ?? null;
+  return advanceWeekForHouses([rawState], rand, hotseatDecision)[0];
+}
+
+/**
+ * One week for one or more houses sharing one world: the same exchange rates, markets, market
+ * events and computer rivals, each house with its own purse, fleet, books, agents and news. A
+ * single-player game is one house. Online play (multiplayer-scope.md §4.3) passes every house at the
+ * table, with the market already carrying everyone's trades for the week (see `mergeScarcity`).
+ *
+ * The week runs in stages, so the world is moved once however many houses there are:
+ *   1. world:  the calendar turns and exchange rates drift;
+ *   2. houses: obligations fall due (a forced sale moves the market), wages, the condotta, escorts,
+ *              the fleet and the sheds;
+ *   3. world:  the houses' forced sales are pooled into the market, which then flows, drifts and
+ *              takes the noble houses' trade; each house's agents inside a rival feed it their lies,
+ *              in seat order; the rivals trade; market events start and end;
+ *   4. houses: intelligence, evidence, voyage risk, sabotage, the estate, the expedition, the week's
+ *              news, which reads the market as stage 3 left it, and the chapter triggers.
+ * Every house passed in must share one world: the same week, market, rates, market events and rivals
+ * (the first house's are the ones read). The caller guarantees it; the online harness checks it.
+ * With one house the rolls are drawn in exactly the order the single-player week always drew them,
+ * so a single-player game is unchanged: scripts/drive-golden.ts holds fingerprints of whole games
+ * recorded before the split, and they must still match.
+ */
+export function advanceWeekForHouses(rawHouses: GameState[], rand: Rand, hotseatDecision?: HotseatDecision): GameState[] {
+  if (rawHouses.length === 0) return rawHouses;
+  const houses = rawHouses.map(autoContinuePlannedRoutes);
+  const base = houses[0];
+
+  // --- Stage 1: the world's calendar and money ----------------------------------------------------
+  const week = advanceWeekCounter(base.week);
+  const exchangeRates = driftExchangeRates(base.exchangeRates, rand);
+
+  // --- Stage 2: each house's dues ----------------------------------------------------------------
+  const early = houses.map(state => {
+    const maturity = resolveMaturingObligations(state, week, exchangeRates, rand);
+    // Chapter 0: an apprentice doesn't owe the household's wages — that's Marian's problem until
+    // Claes is formally made her factor. Wages and loyalty drift are suspended until then.
+    const upkeep = state.flags.chapter0_complete
+      ? resolveWeeklyUpkeep({ ...state, cash: maturity.cash })
+      : { cash: maturity.cash, characters: state.characters };
+    const condottaResolution = resolveWeeklyCondotta({ ...state, cash: upkeep.cash });
+    // A hired escort draws its weekly pay here, alongside the household's own wages and the condotta's
+    // retainer — and lapses if it can't be met, rather than accruing a debt the ladder never sees.
+    const convoyResolution = resolveWeeklyConvoy({ ...state, cash: condottaResolution.cash });
+    const fleetResolution = resolveWeeklyFleet({ ...state, cash: convoyResolution.cash }, week);
+    const warehouseResolution = resolveWeeklyWarehouses({ ...state, cash: fleetResolution.cash, week });
+    return { state, maturity, upkeep, condottaResolution, convoyResolution, fleetResolution, warehouseResolution };
+  });
+
+  // --- Stage 3: the shared market and the rivals -------------------------------------------------
+  const hotseatHouseId = base.hotseatHouseId ?? null;
   const manualTrade =
     hotseatHouseId && hotseatDecision
       ? { houseId: hotseatHouseId, goodId: hotseatDecision.tradeGoodId, direction: hotseatDecision.tradeDirection }
@@ -359,62 +383,33 @@ function advanceWeek(rawState: GameState, rand: Rand, hotseatDecision?: HotseatD
     hotseatHouseId && hotseatDecision
       ? { houseId: hotseatHouseId, attempt: hotseatDecision.attemptSabotage }
       : undefined;
+  // A forced sale in stage 2 moved only its own house's copy of the market; pool them. One house's
+  // copy is taken as it is, so a single-player week is not touched by the pooling arithmetic.
+  const afterDues = early.length === 1
+    ? early[0].maturity.scarcity
+    : mergeScarcity(base.scarcity, early.map(e => e.maturity.scarcity));
   // Named intermediates (Phase 16), not a single chained expression — deriveMarketCauses (below)
   // needs to compare each stage against the last to explain which force actually moved a price.
-  const afterBackgroundFlows = applyBackgroundFlows(maturity.scarcity, rand);
+  const afterBackgroundFlows = applyBackgroundFlows(afterDues, rand);
   const afterDrift = driftScarcity(afterBackgroundFlows);
   const houseFootprint = applyHouseTradeFootprint(afterDrift, rand, manualTrade);
   // Free-play rivals trade last in the scarcity chain (Phase 27), so they act on the market the
-  // background flows, drift and house footprints have already produced — the same market the player
-  // will read this week. Their trades are threaded through each rival in turn inside
-  // `resolveFreeplayWeek`, and returns the input untouched in a campaign, where there are none.
-  // An agent inside a rival feeds it a lie *before* it trades this week (Phase 29), so the rival
-  // acts on the corrupted books rather than being handed them after the fact — which would make the
-  // whole feature a week late and invisible.
-  const rivalPlants = resolveWeeklyRivalPlants(state, week, rand);
-  const freeplayResolution = resolveFreeplayWeek(
-    { ...state, scarcity: houseFootprint.scarcity, aiTraders: rivalPlants.aiTraders },
-    week,
-  );
+  // background flows, drift and house footprints have already produced. An agent inside a rival feeds
+  // it a lie *before* it trades this week (Phase 29); with several houses, each house's agents act in
+  // seat order on the rivals as the house before left them.
+  let aiTraders = base.aiTraders;
+  const plants = houses.map(state => {
+    const r = resolveWeeklyRivalPlants({ ...state, aiTraders }, week, rand);
+    aiTraders = r.aiTraders;
+    return r.plant;
+  });
+  const freeplayResolution = resolveFreeplayWeek({ ...base, scarcity: houseFootprint.scarcity, aiTraders }, week);
   const scarcity = freeplayResolution.scarcity;
   // Market events resolve before news is generated, so this week's reports quote the prices the
   // demand layer has actually produced rather than last week's.
-  const marketEventResolution = resolveWeeklyMarketEvents(state.marketEvents, week, rand);
-  const houseRelations = driftHouseRelations(state.houseRelations, state.flags);
-  const secretsAfterExpiry = resolveSecretExpiry(state.secrets, week);
-  const secrets = resolveWeeklyAgentIntelligence(state.agents, secretsAfterExpiry, week, rand);
-  const evidence = resolveWeeklyAgentEvidence(state.agents, state.evidence ?? [], week, rand);
-  // `fleetResolution.vessels` rather than `maturity.vessels`: a hull laid up this week has had its
-  // class cleared, and every later stage must see that rather than a stale copy.
-  const laidUpApplied = maturity.vessels.map(v => {
-    const after = fleetResolution.vessels.find(f => f.id === v.id);
-    if (!after) return v;
-    // `laidUp` as well as `typeId`: the flag is now what lay-up actually changes, and threading only
-    // the class would have left every later stage this week seeing a hull still in service.
-    return after.typeId !== v.typeId || !!after.laidUp !== !!v.laidUp
-      ? { ...v, typeId: after.typeId, laidUp: after.laidUp }
-      : v;
-  });
-  const risk = resolveVoyageRisk(
-    laidUpApplied,
-    state.insurance ?? [],
-    ROUTES,
-    week,
-    rand,
-    escortedVesselIds(convoyResolution.convoy),
-  );
-  const tickedVessels = risk.vessels.map(tickVessel);
-  const insurance = clearArrivedInsurance(risk.insurance, tickedVessels);
-  const sabotage = resolveHouseSabotage(tickedVessels, week, rand, manualSabotage);
-  const estate = resolveWeeklyEstate(state.estate);
-  const expeditionResolution = resolveWeeklyExpedition(
-    { ...state, cash: warehouseResolution.cash + risk.cashDelta, vessels: sabotage.vessels, characters: upkeep.characters },
-    week,
-    rand,
-  );
-
+  const marketEventResolution = resolveWeeklyMarketEvents(base.marketEvents, week, rand);
   const scarcityCauses = deriveMarketCauses(
-    maturity.scarcity, afterBackgroundFlows, afterDrift, scarcity, houseFootprint.trades,
+    afterDues, afterBackgroundFlows, afterDrift, scarcity, houseFootprint.trades,
     freeplayResolution.notes,
   );
   // Demand shifts are the one price move `deriveMarketCauses` structurally cannot see (it compares
@@ -423,95 +418,127 @@ function advanceWeek(rawState: GameState, rand: Rand, hotseatDecision?: HotseatD
   for (const [cityId, notes] of Object.entries(marketEventResolution.causes)) {
     marketCauses[cityId] = [...(marketCauses[cityId] ?? []), ...notes];
   }
-  const rawNews = generateNews(
-    scarcity,
-    week,
-    state.courierInvestment,
-    upkeep.characters,
-    marketCauses,
-    marketEventResolution.events,
-  );
-  const newNews = corruptNews(rawNews, state.agents, HOME_CITY, rand, manualPlant);
-  const { arrived, stillPending } = resolveArrivals([...state.pendingNews, ...newNews], week);
-  const knownPrices = { ...state.knownPrices };
-  for (const item of arrived) knownPrices[item.cityId] = item;
 
-  // Every engine-side flag this week sets, collected before being applied, so all of them get a
-  // `flagWeeks` timestamp from the one place that knows how to record one (see `withFlagsSet`) —
-  // relative `weeksAfterFlag` deadlines are only as trustworthy as the dating behind them.
-  const engineFlags: string[] = [];
-  if (condottaResolution.condottaJustCompleted) engineFlags.push('condotta_naples_complete');
-  if (sabotage.sabotaged) engineFlags.push('doria_sabotage_occurred');
-  if (expeditionResolution.crisisReached) engineFlags.push('expedition_crisis');
-  // A masked house is unmasked the moment the dossier is complete, whichever route completed it
-  // (a placed agent's lead this very week, or a chapter event's earlier grant) — read against the
-  // post-agent `evidence` above, not `state.evidence`, or an agent's final lead would sit unread
-  // for a week.
-  engineFlags.push(...resolveUnmasking({ ...state, evidence }));
-  // The parentage reading is re-derived every week and its flag re-set, so Chapter 8's own content
-  // can branch on it without the resolution needing to be hard-coded anywhere. Setting it early and
-  // often is harmless — flags are permanent, and a dossier only ever grows, so the highest band the
-  // player has ever reached is the one that stays set.
-  engineFlags.push(readParentage({ ...state, evidence }).flag);
-  const { flags, flagWeeks } = withFlagsSet(state.flags, state.flagWeeks, week, engineFlags);
+  // --- Stage 4: each house's week ----------------------------------------------------------------
+  return early.map(({ state, maturity, upkeep, condottaResolution, convoyResolution, fleetResolution, warehouseResolution }, i) => {
+    const houseRelations = driftHouseRelations(state.houseRelations, state.flags);
+    const secretsAfterExpiry = resolveSecretExpiry(state.secrets, week);
+    const secrets = resolveWeeklyAgentIntelligence(state.agents, secretsAfterExpiry, week, rand);
+    const evidence = resolveWeeklyAgentEvidence(state.agents, state.evidence ?? [], week, rand);
+    // `fleetResolution.vessels` rather than `maturity.vessels`: a hull laid up this week has had its
+    // class cleared, and every later stage must see that rather than a stale copy.
+    const laidUpApplied = maturity.vessels.map(v => {
+      const after = fleetResolution.vessels.find(f => f.id === v.id);
+      if (!after) return v;
+      // `laidUp` as well as `typeId`: the flag is now what lay-up actually changes, and threading only
+      // the class would have left every later stage this week seeing a hull still in service.
+      return after.typeId !== v.typeId || !!after.laidUp !== !!v.laidUp
+        ? { ...v, typeId: after.typeId, laidUp: after.laidUp }
+        : v;
+    });
+    const risk = resolveVoyageRisk(
+      laidUpApplied,
+      state.insurance ?? [],
+      ROUTES,
+      week,
+      rand,
+      escortedVesselIds(convoyResolution.convoy),
+    );
+    const tickedVessels = risk.vessels.map(tickVessel);
+    const insurance = clearArrivedInsurance(risk.insurance, tickedVessels);
+    const sabotage = resolveHouseSabotage(tickedVessels, week, rand, manualSabotage);
+    const estate = resolveWeeklyEstate(state.estate);
+    const expeditionResolution = resolveWeeklyExpedition(
+      { ...state, cash: warehouseResolution.cash + risk.cashDelta, vessels: sabotage.vessels, characters: upkeep.characters },
+      week,
+      rand,
+    );
 
-  // Storm/piracy loss, sabotage, and forced liquidation (maturity.vessels, above) each just remove
-  // `n` units of some good with no idea grades (`sim/grades.ts`) exist — this is the one place all
-  // three have already run, so it's the one place a pilot good's cargoGrades needs clamping back
-  // down to what `cargo` actually still holds, rather than patching all three files individually.
-  const vessels = sabotage.vessels.map(reconcileVesselCargoGrades);
+    const rawNews = generateNews(
+      scarcity,
+      week,
+      state.courierInvestment,
+      upkeep.characters,
+      marketCauses,
+      marketEventResolution.events,
+    );
+    const newNews = corruptNews(rawNews, state.agents, HOME_CITY, rand, manualPlant);
+    const { arrived, stillPending } = resolveArrivals([...state.pendingNews, ...newNews], week);
+    const knownPrices = { ...state.knownPrices };
+    for (const item of arrived) knownPrices[item.cityId] = item;
 
-  // Free play has no scripted layer at all (Phase 27), so the trigger check is skipped rather than
-  // suppressed. This is load-bearing and was nearly missed: a free-play game is created with
-  // `chapter0_complete` set — that flag is what unlocks wages, warehousing and the other standing
-  // systems — and Chapter 1's opening event triggers on exactly that flag. Without this branch the
-  // sandbox would open with Marian handing Claes a dyeworks contract.
-  const resolved: GameState = {
-    ...state,
-    week,
-    cash: expeditionResolution.cash,
-    conscience: expeditionResolution.conscience,
-    vessels,
-    obligations: maturity.obligations,
-    insolvent: state.insolvent || maturity.insolvent,
-    characters: upkeep.characters,
-    condotta: condottaResolution.condotta,
-    flags,
-    flagWeeks,
-    exchangeRates,
-    scarcity,
-    houseRelations,
-    secrets,
-    evidence,
-    pendingNews: stillPending,
-    knownPrices,
-    lastMarketCauses: marketCauses,
-    estate,
-    marketEvents: marketEventResolution.events,
-    convoy: convoyResolution.convoy,
-    escortLapsed: convoyResolution.escortLapsed,
-    warehouses: warehouseResolution.warehouses,
-    lastWarehouseLapses: warehouseResolution.lapses,
-    vesselLaidUp: fleetResolution.laidUp,
-    aiTraders: freeplayResolution.aiTraders,
-    lastAiNotes: freeplayResolution.notes,
-    lastRivalPlant: rivalPlants.plant ?? state.lastRivalPlant ?? null,
-    insurance,
-    lastVoyageEvent: risk.event ?? state.lastVoyageEvent,
-    lastSabotageEvent: sabotage.event ?? state.lastSabotageEvent ?? null,
-    expedition: expeditionResolution.expedition,
-    lastExpeditionEvent: expeditionResolution.event ?? state.lastExpeditionEvent ?? null,
-  };
-  if (resolved.mode === 'freeplay') {
-    // The sandbox's own "ending": recorded once and never cleared, and deliberately not a freeze —
-    // see `checkFreeplayWin` for why taking the board away the week a rival crosses the line would
-    // be the wrong call in a mode with no story to conclude.
-    if (resolved.freeplayWonWeek === undefined && checkFreeplayWin(resolved).winners.length > 0) {
-      return { ...resolved, freeplayWonWeek: week };
+    const engineFlags: string[] = [];
+    if (condottaResolution.condottaJustCompleted) engineFlags.push('condotta_naples_complete');
+    if (sabotage.sabotaged) engineFlags.push('doria_sabotage_occurred');
+    if (expeditionResolution.crisisReached) engineFlags.push('expedition_crisis');
+    engineFlags.push(...resolveUnmasking({ ...state, evidence }));
+    engineFlags.push(readParentage({ ...state, evidence }).flag);
+    const { flags, flagWeeks } = withFlagsSet(state.flags, state.flagWeeks, week, engineFlags);
+
+    const vessels = sabotage.vessels.map(reconcileVesselCargoGrades);
+
+    const resolved: GameState = {
+      ...state,
+      week,
+      cash: expeditionResolution.cash,
+      conscience: expeditionResolution.conscience,
+      vessels,
+      obligations: maturity.obligations,
+      insolvent: state.insolvent || maturity.insolvent,
+      characters: upkeep.characters,
+      condotta: condottaResolution.condotta,
+      flags,
+      flagWeeks,
+      exchangeRates,
+      scarcity,
+      houseRelations,
+      secrets,
+      evidence,
+      pendingNews: stillPending,
+      knownPrices,
+      lastMarketCauses: marketCauses,
+      estate,
+      marketEvents: marketEventResolution.events,
+      convoy: convoyResolution.convoy,
+      escortLapsed: convoyResolution.escortLapsed,
+      warehouses: warehouseResolution.warehouses,
+      lastWarehouseLapses: warehouseResolution.lapses,
+      vesselLaidUp: fleetResolution.laidUp,
+      aiTraders: freeplayResolution.aiTraders,
+      lastAiNotes: freeplayResolution.notes,
+      lastRivalPlant: plants[i] ?? state.lastRivalPlant ?? null,
+      insurance,
+      lastVoyageEvent: risk.event ?? state.lastVoyageEvent,
+      lastSabotageEvent: sabotage.event ?? state.lastSabotageEvent ?? null,
+      expedition: expeditionResolution.expedition,
+      lastExpeditionEvent: expeditionResolution.event ?? state.lastExpeditionEvent ?? null,
+    };
+    if (resolved.mode === 'freeplay') {
+      if (resolved.freeplayWonWeek === undefined && checkFreeplayWin(resolved).winners.length > 0) {
+        return { ...resolved, freeplayWonWeek: week };
+      }
+      return resolved;
     }
-    return resolved;
+    return checkTriggers(resolved);
+  });
+}
+
+/**
+ * The market after several houses each moved their own copy of it: the shared market plus every
+ * house's change, clamped to the market's bounds. A good no house touched comes out exactly as it was.
+ */
+export function mergeScarcity(base: MarketScarcity, copies: MarketScarcity[]): MarketScarcity {
+  const out: MarketScarcity = {};
+  for (const cityId of Object.keys(base)) {
+    out[cityId] = {};
+    for (const goodId of Object.keys(base[cityId])) {
+      const b = base[cityId][goodId];
+      let delta = 0;
+      for (const c of copies) delta += (c[cityId]?.[goodId] ?? b) - b;
+      out[cityId][goodId] = delta === 0 ? b : Math.min(SCARCITY_MAX, Math.max(SCARCITY_MIN, b + delta));
+    }
   }
-  return checkTriggers(resolved);
+  return out;
 }
 
 function investCourier(state: GameState, cityId: string): GameState {
