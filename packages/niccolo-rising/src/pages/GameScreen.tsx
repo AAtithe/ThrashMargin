@@ -81,7 +81,7 @@ const TICK_MS = 60_000;
 
 export default function GameScreen() {
   const { id } = useParams<{ id: string }>();
-  const { state, error, loadGame, dispatch } = useGameHybrid();
+  const { state, error, loadGame, dispatch, listRivals, duelRival } = useGameHybrid();
   const navigate = useNavigate();
   const [tickNow, setNow] = useState(() => Date.now());
   const [place, setPlace] = useState<PlaceId>('home');
@@ -191,7 +191,11 @@ export default function GameScreen() {
     );
   }
 
-  const props: PlaceProps = { s: view, now, act, why };
+  // Duels against other players' characters: only for a character kept by the server, signed in.
+  const rivals = view.keptByServer && listRivals && duelRival
+    ? { list: () => listRivals(view.id), duel: (rivalId: string) => duelRival(view.id, rivalId) }
+    : undefined;
+  const props: PlaceProps = { s: view, now, act, why, rivals };
   const Current = PLACES.find(p => p.id === place)!.Panel;
   const st = view.status;
   /** A first hour the run could teach from where the character stands, or null if there isn't one. */

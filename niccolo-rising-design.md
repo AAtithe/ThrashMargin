@@ -200,13 +200,22 @@ be revisited before any player-versus-player feature ships (see §6).
   resolve fights, otherwise a client could forge both. That is a different trust model from every
   other game in the portal and is a phase of its own. Its first piece is built (December 2026): a
   character kept by the server (`keptByServer`, chosen at creation; every action through
-  `?act=1` at the server's time; see the build log). Duels between such characters come next.
+  `?act=1` at the server's time; see the build log), and duels between such characters
+  (`duelPlayer`, December 2026). Still deferred: taking a beaten player's purse, and a shared market.
 - **A player market.** Torn's item market is between players; here the Waterhalle is an NPC market.
 - **Stocks.** Banco di Niccolò already is the stock game.
 
 ---
 
 ## 7. Build log
+
+### Duels between players' characters, 2026-12-20
+
+Two accounts' kept characters can now fight (`duelPlayer` in `sim/actions.ts`, served by
+`?rivals=1` and `?duel=<id>`, shown as Rivals in the Duels place). Same fight, energy and Infirmary as
+a street duel, both characters brought to the server's time first; only a character free in Bruges
+can be attacked; the winner gains standing and experience, the loser goes to the Infirmary, and no
+purse changes hands. See `multiplayer-scope.md` §9 for the tests.
 
 ### A character kept by the server, 2026-12-20
 

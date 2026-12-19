@@ -13,7 +13,7 @@
  *   npm run drive --workspace=packages/niccolo-rising            # 20 seeds
  *   SEEDS=150 npm run drive --workspace=packages/niccolo-rising  # wider
  */
-import { advance, processAction, whyIllegal } from '../src/sim/actions';
+import { advance, duelPlayer, processAction, whyIllegal } from '../src/sim/actions';
 import {
   CONFIG,
   COURSES,
@@ -169,6 +169,65 @@ function checkKeptByServer() {
   for (const j of junk) check(parseKeptAction(j, NOW) === null, `kept: refused ${JSON.stringify(j)?.slice(0, 60)}`);
   const proto = parseKeptAction(JSON.parse('{"type":"BRIBE","__proto__":{"groats":1}}'), NOW) as Record<string, unknown> | null;
   check(!!proto && proto.groats === undefined, 'kept: nothing rides in on the prototype');
+}
+
+/**
+ * Duels between two accounts' characters (`duelPlayer`): the server's half of PvP, pure like the rest.
+ */
+function checkPlayerDuels() {
+  const T0 = Date.UTC(2026, 0, 5, 9);
+  const freeze = <T>(v: T): T => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v as object)) freeze((v as Record<string, unknown>)[k]); } return v; };
+  const kept = (id: string, name: string, strength: number) => {
+    const c = createInitialState(id, name, { createdAt: T0, keptByServer: true });
+    return { ...c, battle: { strength, defence: strength, speed: strength, dexterity: strength } };
+  };
+  let won = 0;
+  for (let i = 0; i < 40; i++) {
+    const att = freeze(kept(`att-${i}`, 'Claes', 400));
+    const def = freeze(kept(`def-${i}`, 'Felix', 10));
+    const r = duelPlayer(att, def, T0 + 60_000);
+    check(r.refusal === null, `pvp ${i}: a strong character can attack a weak one (${r.refusal})`);
+    check(r.attacker !== att && r.defender !== def, `pvp ${i}: both characters change`);
+    check(r.attacker.bars.energy.cur === att.bars.energy.cur - CONFIG.duel.energyCost, `pvp ${i}: the attacker pays the energy`);
+    check(r.attacker.lastFight?.opponentId === `player:${def.id}` && r.attacker.lastFight?.opponentName === 'Felix', `pvp ${i}: the fight is recorded against the other character`);
+    if (r.attacker.lastFight?.outcome === 'won') {
+      won++;
+      check(r.defender.status.kind === 'infirmary' && r.defender.bars.health.cur === 1, `pvp ${i}: the beaten defender goes to the Infirmary`);
+      check(r.attacker.standing === att.standing + def.level && r.attacker.xp > att.xp, `pvp ${i}: the winner gains standing and experience`);
+      check(r.attacker.groats === att.groats && r.defender.groats === def.groats, `pvp ${i}: no groats change hands`);
+      check(r.defender.log.some(l => /came at you/.test(l.text)), `pvp ${i}: the defender's log says what happened`);
+    }
+    check(JSON.stringify(duelPlayer(att, def, T0 + 60_000)) === JSON.stringify(r), `pvp ${i}: the same characters and time give the same duel`);
+    check(r.attacker.clock === T0 + 60_000 && r.defender.clock === T0 + 60_000, `pvp ${i}: both are brought to the server's time`);
+  }
+  check(won >= 38, `pvp: forty to one in stats wins nearly every time (${won}/40)`);
+  const weakWins = Array.from({ length: 40 }, (_, i) => duelPlayer(kept(`w-${i}`, 'Weak', 10), kept(`s-${i}`, 'Strong', 400), T0).attacker.lastFight?.outcome).filter(o => o === 'won').length;
+  check(weakWins <= 2, `pvp: and the weak one nearly always loses (${weakWins}/40)`);
+  const lost = duelPlayer(kept('lw', 'Weak', 10), kept('ls', 'Strong', 400), T0);
+  if (lost.attacker.lastFight?.outcome === 'lost') {
+    check(lost.attacker.status.kind === 'infirmary' && lost.defender.status.kind === 'free', 'pvp: a beaten attacker goes to the Infirmary, the defender stays free');
+    check(lost.defender.standing > 0 && lost.defender.log.some(l => /saw them off/.test(l.text)), 'pvp: a defender who wins gains standing and is told');
+  }
+
+  // Refusals: the same objects back, with a reason.
+  const A = freeze(kept('ra', 'Ann', 50));
+  const B = freeze(kept('rb', 'Ben', 50));
+  const refused = (label: string, x: GameState, y: GameState) => {
+    const r = duelPlayer(x, y, T0 + 1000);
+    check(r.attacker === x && r.defender === y && typeof r.refusal === 'string' && r.refusal.length > 3, `pvp refused: ${label} (${r.refusal})`);
+  };
+  refused('a character fighting itself', A, A);
+  refused('an ordinary character attacking', freeze({ ...A, keptByServer: undefined }), B);
+  refused('an ordinary character attacked', A, freeze({ ...B, keptByServer: undefined }));
+  refused('no energy', freeze({ ...A, bars: { ...A.bars, energy: { ...A.bars.energy, cur: 0 } } }), B);
+  refused('the attacker in the Infirmary', freeze({ ...A, status: { kind: 'infirmary', since: T0, until: T0 + 3_600_000, reason: 'x' } }), B);
+  refused('the defender in the Infirmary', A, freeze({ ...B, status: { kind: 'infirmary', since: T0, until: T0 + 3_600_000, reason: 'x' } }));
+  refused('the defender in the Steen', A, freeze({ ...B, status: { kind: 'steen', since: T0, until: T0 + 3_600_000, reason: 'x' } }));
+  refused('the defender abroad', A, freeze({ ...B, status: { kind: 'abroad', city: 'geneva' } }));
+  refused('the defender on the road', A, freeze({ ...B, status: { kind: 'travelling', to: 'geneva', departs: T0, arrives: T0 + 9e9 } }));
+  // A defender whose Infirmary stay ended before the duel's time is free again by then.
+  const healed = duelPlayer(A, freeze({ ...B, status: { kind: 'infirmary', since: T0 - 9e6, until: T0 - 1, reason: 'x' } }), T0 + 1000);
+  check(healed.refusal === null, `pvp: a defender out of the Infirmary by now can be fought (${healed.refusal})`);
 }
 
 /** Every id a mission names must exist, and the chain must be one unbroken line from the first. */
@@ -470,6 +529,7 @@ const report: Record<string, { day: number; level: number[]; stats: number[]; gr
 const missionDays: Record<string, Record<string, number[]>> = {};
 checkMissionContent();
 checkKeptByServer();
+checkPlayerDuels();
 
 const started = Date.now();
 for (const rhythm of RHYTHMS) {

@@ -665,3 +665,35 @@ waits for a deliberate re-recording of the fingerprints.
 
 Next: duels between kept characters. Other players' kept characters appear as opponents, the server
 resolves the duel against both stored characters at its own time, and both see the result.
+
+### 2026-12-20: Phase 4, step 2: duels between players' characters
+
+Niccolò Rising's first player-against-player feature, asynchronous as §4.4 planned: no live
+connection, no waiting for the other player.
+
+- **The rules** (`duelPlayer`, `src/sim/actions.ts`, pure): the same fight as against a street
+  opponent (`simulateDuel`, the attacker's dice, 25 energy), with both characters first brought up to
+  the server's time. Only a character free in Bruges can be attacked (not in the Infirmary or the
+  Steen, on the road or abroad), only between two kept characters, never one's own. The winner gains
+  standing and experience as for a street opponent of that level; a beaten defender spends an hour in
+  the Infirmary, a beaten attacker the time a street beating costs. **No groats change hands**: taking
+  each other's purse is a griefing question left for a later, deliberate decision. Both logs say what
+  happened.
+- **The server** (`packages/niccolo-rising/api/game/index.ts`): `GET ?id=...&rivals=1` lists other
+  accounts' kept characters (active accounts only, nearest in level first) with name, level, player
+  and whereabouts, never stats or purse. `POST ?id=...&duel=<their id>` locks both rows in id order
+  (two duels at once cannot deadlock), runs the duel at the database's clock and stores both; a
+  refusal answers 422 with its reason.
+- **The screen**: the Duels place shows a Rivals panel for a kept character, each rival's whereabouts,
+  and a Fight button that says why when it cannot be pressed; the last fight names the other player's
+  character. The defender reads it in their own Chronicle.
+- **Tests**: Rising's harness (outcomes over forty fights each way, both characters' results, no
+  purse moving, repeatability, nine refusals on deep-frozen characters, a defender healed by the
+  duel's time); `npm run test:api` (the list's privacy, a fight stored for both, the beaten defender
+  unattackable and shown so, one's own, ordinary characters, another account, a junk id; listing
+  one's own characters fails it); a two-account browser drive (listed, fought, won, the defender in the
+  Infirmary on both sides, the defender's Chronicle; 10 checks, no page errors). `check:ui` and the
+  guided tour pass.
+
+Next for Niccolò Rising, by §4.4: a shared market and houses between players, after duels. Phase 5
+(the live connection, then Fireline one-on-one) is the other remaining track.

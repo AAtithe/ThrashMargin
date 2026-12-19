@@ -58,7 +58,10 @@ export interface LogEntry {
 }
 
 export interface FightReport {
+  /** A street opponent's id, or `player:<character id>` for another account's character. */
   opponentId: string;
+  /** Set for another account's character, whose name is not in the content files. */
+  opponentName?: string;
   at: number;
   outcome: 'won' | 'lost' | 'stalemate';
   lines: string[];

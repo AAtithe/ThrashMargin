@@ -6,7 +6,7 @@ import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
 import { createInitialState, migrateState } from '../../src/sim/state';
-import { processAction, whyIllegal } from '../../src/sim/actions';
+import { duelPlayer, processAction, whyIllegal } from '../../src/sim/actions';
 import { parseKeptAction } from '../../src/sim/serverKept';
 import { MAX_SAVE_BYTES } from '../_lib/saves';
 
@@ -88,6 +88,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(405).end();
   }
+
+  if (req.method === 'GET' && queryParam(req, 'rivals') === '1') return rivals(res, db, id, user.userId);
+  const duelTarget = queryParam(req, 'duel');
+  if (req.method === 'POST' && duelTarget !== undefined) return duel(res, db, id, duelTarget, user.userId);
 
   if (req.method === 'GET') {
     try {
@@ -189,6 +193,91 @@ async function act(req: VercelRequest, res: VercelResponse, db: ReturnType<typeo
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});
     console.error('act niccolo-rising error', err);
+    return res.status(500).json({ message: 'Server error' });
+  } finally {
+    c.release();
+  }
+}
+
+/**
+ * Other accounts' characters kept by the server, for a kept character to duel: name, level, owner and
+ * where they are (free in Bruges, in the Infirmary or the Steen until a time, on the road, abroad), as
+ * stored. Never their stats, purse or anything else. Nearest in level first. An account that is not
+ * active is never listed.
+ */
+async function rivals(res: VercelResponse, db: ReturnType<typeof getDb>, id: string, userId: string) {
+  try {
+    const { rows: me } = await db.query(
+      `SELECT turn, (state->>'keptByServer') = 'true' AS kept FROM games WHERE id = $1 AND owner_id = $2 AND game = $3`,
+      [id, userId, GAME_KIND],
+    );
+    if (!me[0]) return res.status(404).json({ message: 'Character not found' });
+    if (!me[0].kept) return res.status(409).json({ message: 'Only a character kept by the server can duel other players.', code: 'not_kept' });
+    const { rows } = await db.query(
+      `SELECT g.id, g.state->>'name' AS name, g.turn AS level, u.username AS owner,
+              g.state->'status'->>'kind' AS kind, g.state->'status'->>'until' AS until, g.state->'status'->>'arrives' AS arrives
+       FROM games g JOIN users u ON u.id = g.owner_id
+       WHERE g.game = $1 AND g.owner_id <> $2 AND (g.state->>'keptByServer') = 'true' AND u.status = 'active'
+       ORDER BY ABS(g.turn - $3), g.updated_at DESC LIMIT 30`,
+      [GAME_KIND, userId, me[0].turn],
+    );
+    return res.json({
+      rivals: rows.map(r => ({
+        id: r.id,
+        name: r.name ?? 'A stranger',
+        level: Number(r.level) || 1,
+        owner: r.owner,
+        status: r.kind ?? 'free',
+        until: r.until ? Number(r.until) : r.arrives ? Number(r.arrives) : null,
+      })),
+    });
+  } catch (err) {
+    console.error('rivals niccolo-rising error', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+}
+
+/**
+ * A duel between this account's kept character and another account's: both rows locked (in id
+ * order, so two duels at once cannot deadlock), both brought to the database's clock, the fight run
+ * by `duelPlayer`, and both results stored. A refusal answers 422 with its reason and this character.
+ */
+async function duel(res: VercelResponse, db: ReturnType<typeof getDb>, id: string, targetId: string, userId: string) {
+  if (!isGameId(targetId)) return res.status(404).json({ message: 'No such character.' });
+  const c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    const { rows } = await c.query(
+      `SELECT g.id, g.owner_id, g.state, g.version, u.status AS owner_status, NOW() AS now
+       FROM games g JOIN users u ON u.id = g.owner_id
+       WHERE g.id = ANY($1::uuid[]) AND g.game = $2 ORDER BY g.id FOR UPDATE OF g`,
+      [[id, targetId], GAME_KIND],
+    );
+    const mine = rows.find(r => r.id === id && r.owner_id === userId);
+    const theirs = rows.find(r => r.id === targetId && r.id !== id);
+    if (!mine) { await c.query('ROLLBACK'); return res.status(404).json({ message: 'Character not found' }); }
+    if (!theirs || theirs.owner_status !== 'active') { await c.query('ROLLBACK'); return res.status(404).json({ message: 'No such character.' }); }
+    if (theirs.owner_id === userId) {
+      await c.query('ROLLBACK');
+      return res.status(422).json({ message: 'You cannot fight your own characters.', code: 'illegal', state: mine.state, version: mine.version });
+    }
+    const now = new Date(rows[0].now).getTime();
+    const r = duelPlayer(migrateState(mine.state), migrateState(theirs.state), now);
+    if (r.refusal) {
+      await c.query('ROLLBACK');
+      return res.status(422).json({ message: r.refusal, code: 'illegal', state: mine.state, version: mine.version });
+    }
+    const save = (gameId: string, st: typeof r.attacker) => c.query(
+      `UPDATE games SET state = $2::jsonb, turn = $3, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING version`,
+      [gameId, JSON.stringify(st), Number.isFinite(st.level) ? st.level : 1],
+    );
+    const up = await save(id, r.attacker);
+    await save(targetId, r.defender);
+    await c.query('COMMIT');
+    return res.json({ state: r.attacker, version: up.rows[0].version });
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    console.error('duel niccolo-rising error', err);
     return res.status(500).json({ message: 'Server error' });
   } finally {
     c.release();

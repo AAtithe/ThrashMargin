@@ -1403,6 +1403,39 @@ async function suite(mode: 'fresh' | 'legacy') {
     const after = (await rise('GET', A2, { id: kid })).body;
     const accepted = both.filter(r => r.status === 200).length;
     ok(after.version === 1 + accepted && after.state.battle.speed > k0.battle.speed, `rising kept: two at once are applied in turn (${accepted} accepted, version ${after.version})`);
+    // Duels between two accounts' kept characters (duelPlayer, multiplayer-scope.md §4.4).
+    const tomKept = await rise('POST', T, {}, { name: 'Tomas', keptByServer: true });
+    const tid = tomKept.body.gameId as string;
+    const second = await rise('POST', A2, {}, { name: 'Second', keptByServer: true });
+    const sid = second.body.gameId as string;
+    // Ann's first character is made far stronger, straight in the database, so the fight is not a coin toss.
+    await admin.query(`UPDATE games SET state = jsonb_set(state, '{battle}', '{"strength":900,"defence":900,"speed":900,"dexterity":900}') WHERE id = $1`, [kid]);
+    const rv = await rise('GET', A2, { id: kid, rivals: '1' });
+    const names = (rv.body.rivals ?? []).map((x: any) => x.id);
+    ok(rv.status === 200 && names.includes(tid), 'rising duels: another account\'s kept character is listed');
+    ok(!names.includes(sid) && !names.includes(pid) && !names.includes(kid), 'rising duels: never one\'s own, nor an ordinary character');
+    const tRow = rv.body.rivals.find((x: any) => x.id === tid);
+    ok(tRow.name === 'Tomas' && tRow.status === 'free' && !('battle' in tRow) && !('groats' in tRow), 'rising duels: a rival shows name, level, owner and where they are, never stats or purse');
+    ok((await rise('GET', A2, { id: pid, rivals: '1' })).body.code === 'not_kept', 'rising duels: an ordinary character has no rivals');
+
+    const tBefore = (await admin.query(`SELECT version, state FROM games WHERE id = $1`, [tid])).rows[0];
+    const fight = await rise('POST', A2, { id: kid, duel: tid });
+    ok(fight.status === 200 && fight.body.state.lastFight?.opponentName === 'Tomas', 'rising duels: Ann\'s character fights Tom\'s');
+    ok(fight.body.state.lastFight?.outcome === 'won', `rising duels: and, far stronger, wins (${fight.body.state.lastFight?.outcome})`);
+    const tAfter = (await admin.query(`SELECT version, state FROM games WHERE id = $1`, [tid])).rows[0];
+    ok(tAfter.version === tBefore.version + 1 && tAfter.state.status.kind === 'infirmary', 'rising duels: Tom\'s character is stored beaten, in the Infirmary');
+    ok(tAfter.state.groats === tBefore.state.groats, 'rising duels: and keeps his groats');
+    ok((await rise('GET', T, { id: tid })).body.state.log.some((l: any) => /came at you/.test(l.text)), 'rising duels: Tom reads what happened');
+    const again = await rise('POST', A2, { id: kid, duel: tid });
+    ok(again.status === 422 && /Infirmary/.test(again.body.message), 'rising duels: a character in the Infirmary cannot be fought again');
+    ok((await rise('GET', A2, { id: kid, rivals: '1' })).body.rivals.find((x: any) => x.id === tid)?.status === 'infirmary', 'rising duels: and the list says so');
+    ok((await rise('POST', A2, { id: sid, duel: kid })).body.message === 'You cannot fight your own characters.', 'rising duels: not one\'s own characters');
+    ok((await rise('POST', A2, { id: kid, duel: pid })).status === 422, 'rising duels: not an ordinary character');
+    ok((await rise('POST', A2, { id: pid, duel: tid })).status === 422, 'rising duels: nor from an ordinary one');
+    ok((await rise('POST', T, { id: kid, duel: tid })).status === 404, 'rising duels: nobody can fight with another account\'s character');
+    ok((await rise('POST', A2, { id: kid, duel: 'not-an-id' })).status === 404, 'rising duels: a junk target is not found');
+    await rise('DELETE', T, { id: tid });
+    await rise('DELETE', A2, { id: sid });
     await rise('DELETE', A2, { id: kid });
     await rise('DELETE', A2, { id: pid });
   }

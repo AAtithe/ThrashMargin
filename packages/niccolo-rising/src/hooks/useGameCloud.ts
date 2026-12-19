@@ -5,6 +5,7 @@ import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { GameAction, GameState } from '../sim/types';
 import type { SaveMeta } from './useGameLocal';
+import type { Rival } from './useGameHybrid';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
 
 /** See Steady Eddie's useGameCloud for why an expired token is reported rather than cleared. */
@@ -194,5 +195,39 @@ export function useGameCloud() {
     }
   }, []);
 
-  return { state, error, savesLoaded, saves, createGame, loadGame, dispatch, deleteGame };
+  /** Other accounts' kept characters this kept character could duel (api/game/index.ts, rivals=1). */
+  const listRivals = useCallback(async (gameId: string): Promise<Rival[] | string> => {
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&rivals=1`, { headers: authHeaders() });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (!res.ok || !data) return data?.message ?? serverFailure('listing rivals', res);
+      return Array.isArray(data.rivals) ? data.rivals : [];
+    } catch {
+      return 'Network error: could not list the other players.';
+    }
+  }, []);
+
+  /**
+   * A duel with another account's kept character, run by the server against both stored characters
+   * at its own time. Any of this character's actions still on their way go first. The server's
+   * character, as the fight left it, replaces this one either way.
+   */
+  const duelRival = useCallback(async (gameId: string, rivalId: string): Promise<string | null> => {
+    while (sending.current || sendQueue.current.length) await new Promise(r => window.setTimeout(r, 50));
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&duel=${encodeURIComponent(rivalId)}`, {
+        method: 'POST', headers: authHeaders(),
+      });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (data?.state) setState(migrateState(data.state));
+      if (!res.ok || !data) return data?.message ?? serverFailure('fighting that duel', res);
+      return null;
+    } catch {
+      return 'Network error: the duel was not fought.';
+    }
+  }, []);
+
+  return { state, error, savesLoaded, saves, createGame, loadGame, dispatch, deleteGame, listRivals, duelRival };
 }

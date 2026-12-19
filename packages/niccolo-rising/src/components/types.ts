@@ -1,4 +1,5 @@
 import type { GameAction, GameState } from '../sim/types';
+import type { Rival } from '../hooks/useGameHybrid';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -13,4 +14,9 @@ export interface PlaceProps {
   act: (v: Verb, origin?: string) => void;
   /** Why a verb would be refused right now, or null. Drives disabled buttons and their tooltips. */
   why: (v: Verb) => string | null;
+  /** Duels against other players' kept characters, when this character is kept by the server. */
+  rivals?: {
+    list: () => Promise<Rival[] | string>;
+    duel: (rivalId: string) => Promise<string | null>;
+  };
 }

@@ -166,8 +166,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `src/sim/online.ts`, run by the server and the browser alike), and Banco di Niccolò (`packages/niccolo/src/sim/online.ts`: one free-play world, a house per
   account, played in rounds; `hooks/useBancoMatch.ts` plays the game screen from the seat's house). Niccolò
   Rising's characters can be kept by the server (`keptByServer`, set only at creation): every action
-  goes through `?act=1` at the server's own time and the browser never writes the save; the base for
-  duels between accounts. `?op=` always goes to a match handler, so a game's own extra requests use
+  goes through `?act=1` at the server's own time and the browser never writes the save. Two
+  accounts' kept characters duel through `?rivals=1` and `?duel=<id>` (`duelPlayer`, both rows locked
+  in id order, no purse changes hands). `?op=` always goes to a match handler, so a game's own extra requests use
   another parameter. In the browser, `useGameMatch`
   gives the game screen the same interface a save does, at `/match/:id`; the client is
   `shared/portal/client/matchClient.ts`. A match has a turn limit the host picks; past it, another

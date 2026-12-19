@@ -671,6 +671,95 @@ export function whyIllegal(s: GameState, a: GameAction): string | null {
   }
 }
 
+/**
+ * A duel between two accounts' characters, both kept by the server (`keptByServer`): the server
+ * passes both stored characters and its own time, and stores both results. Pure, like every verb.
+ *
+ * The same fight as against a street opponent (`simulateDuel`, the attacker's dice, 25 energy), with
+ * both characters first brought up to `at`, so the defender fights with the health it has now. Only a
+ * character that is free in Bruges can be attacked: not in the Infirmary or the Steen, not on the road
+ * or abroad. The winner gains standing and experience as against a street opponent of that level; a
+ * beaten defender spends an hour in the Infirmary (shortened by the same perks as ever), a beaten
+ * attacker the time a street beating costs. No groats change hands. Both logs say what happened.
+ *
+ * Refused (same objects back, with the reason) for the attacker's own reasons (not free, too little
+ * energy) or the defender's (not there to fight), and for a character fighting itself.
+ */
+export function duelPlayer(
+  attacker: GameState,
+  defender: GameState,
+  now: number,
+): { attacker: GameState; defender: GameState; refusal: string | null } {
+  const at = Math.max(now, attacker.clock, defender.clock);
+  const a = clone(attacker);
+  const d = clone(defender);
+  advanceDraft(a, at);
+  advanceDraft(d, at);
+  try {
+    if (attacker.id === defender.id) reject('You cannot fight yourself.');
+    if (!attacker.keptByServer || !defender.keptByServer) reject('Only characters kept by the server can duel each other.');
+    needFree(a, 'fight');
+    const st = d.status;
+    if (st.kind !== 'free') {
+      const where = st.kind === 'infirmary' ? 'in the Infirmary' : st.kind === 'steen' ? 'in the Steen' : st.kind === 'travelling' ? 'on the road' : 'abroad';
+      reject(`${d.name} is ${where} and cannot be fought.`);
+    }
+    spend(a, 'energy', CONFIG.duel.energyCost, at);
+  } catch (e) {
+    if (e instanceof Illegal) return { attacker, defender, refusal: e.message };
+    throw e;
+  }
+  const fighter = (x: GameState) => {
+    const weapon = x.equipped.weapon ? ITEM[x.equipped.weapon] : null;
+    const armour = x.equipped.armour ? ITEM[x.equipped.armour] : null;
+    return {
+      name: x.name,
+      stats: x.battle,
+      hp: x.bars.health.cur,
+      weapon: weapon?.damage ?? 1,
+      accuracy: weapon?.accuracy ?? 0,
+      armour: armour?.armour ?? 0,
+    };
+  };
+  const result = simulateDuel(a.rngSeed, fighter(a), fighter(d), CONFIG.duel.maxRounds);
+  a.rngSeed = result.seed;
+  a.lastFight = { opponentId: `player:${d.id}`, opponentName: d.name, at, outcome: result.outcome, lines: result.lines.slice(-40) };
+  const xp = 4 * d.level;
+  if (result.outcome === 'won') {
+    setHealth(a, result.playerHp, at);
+    a.standing += d.level;
+    a.counters.duelsWon++;
+    log(a, at, `You beat ${d.name} in ${result.rounds} rounds.`, 'good');
+    award(a, at, 'first_duel');
+    gainXp(a, xp, at);
+    setHealth(d, 1, at);
+    const mins = infirmaryMinutes(d, CONFIG.duel.opponentRecoveryMinutes);
+    d.status = { kind: 'infirmary', since: at, until: at + mins * MINUTE, reason: `beaten by ${a.name}` };
+    d.counters.duelsLost++;
+    log(d, at, `${a.name} came at you in the street and beat you. ${mins} minutes in the Infirmary.`, 'bad');
+  } else if (result.outcome === 'lost') {
+    setHealth(a, 1, at);
+    const mins = infirmaryMinutes(a, 15 + d.level * 5);
+    a.status = { kind: 'infirmary', since: at, until: at + mins * MINUTE, reason: `beaten by ${d.name}` };
+    a.counters.duelsLost++;
+    log(a, at, `${d.name} beats you senseless. ${mins} minutes in the Infirmary.`, 'bad');
+    setHealth(d, result.opponentHp, at);
+    d.standing += a.level;
+    d.counters.duelsWon++;
+    log(d, at, `${a.name} came at you in the street, and you saw them off.`, 'good');
+  } else {
+    setHealth(a, result.playerHp, at);
+    setHealth(d, result.opponentHp, at);
+    log(a, at, `You and ${d.name} fight to a standstill.`);
+    log(d, at, `${a.name} came at you in the street; you fought to a standstill.`);
+  }
+  moneyHonours(a, at);
+  moneyHonours(d, at);
+  a.clock = at;
+  d.clock = at;
+  return { attacker: a, defender: d, refusal: null };
+}
+
 export function processAction(s: GameState, a: GameAction): GameState {
   const at = Math.max(a.at, s.clock);
   const d = clone(s);
