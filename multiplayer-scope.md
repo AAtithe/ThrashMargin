@@ -599,3 +599,31 @@ seat the whole match instead of its view fails it.
 Next: the screens. Banco's lobby offers Online beside its single-player modes, the match list, the
 waiting room, and the game screen played from the seat's own house with "End my week", the table of
 houses, and the shared `MatchBar`.
+
+### 2026-12-19: Phase 3, step 7: Banco online in the browser
+
+Banco di Niccolò can now be played online. Free play gains a Where choice in the lobby (on this
+device, or online with friends: two to four houses and a turn limit), an Online matches panel (join
+by code; your matches, those waiting on your week first), the waiting room at `/match/:id`, and the
+ordinary game screen played from your own house.
+
+- `hooks/useBancoMatch.ts` gives the game screen the interface a save does, with this seat's house as
+  the state. An order runs at once through the single-player engine on that house, exactly as the
+  server will run it (the view carries the house's own dice, so even a new loan's id matches), then
+  goes to the server; a refusal shows the engine's own reason. Orders carry no version: in a round
+  game other houses' orders move the match while this one gives its own, so the shared client's
+  `act` now takes the version as optional.
+- The game screen's `online` mode: "Advance one week" becomes "End my week" (sending any orders still
+  on their way first), then "Your week is in"; under the header, `components/OnlineStrip.tsx` holds the
+  shared `MatchBar`, a row per house (net worth, week in or still giving orders, kept by a steward,
+  out), whom the week waits on, and the final standings once decided. Nothing deletes an online game
+  (Leave match hands the house over) and there is no guided tour online.
+- A Playwright drive with two accounts (scratch, not in the repo): Online chosen and explained, the
+  invite code, joining with it typed loosely, Start held until every house is taken, both moved onto
+  the game, the clock naming the other house still to play, a cloth purchase shown at once and kept
+  after a reload, one week in and the other house's table showing it, the last week in turning the
+  week for both screens by themselves, and the list's "Your turn": 19 checks, no page errors.
+  `check:ui`, `check:loading` and the guided tour pass for Banco.
+
+What is still to do for Banco online: nothing for play. A computer house for an empty seat at the
+start (as the Tea Race's computer captains) is not offered; the rivals fill that role.

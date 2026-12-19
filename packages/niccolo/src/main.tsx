@@ -5,6 +5,7 @@ import Lobby from './pages/Lobby';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
 import GameRoute from './pages/GameRoute';
+import MatchRoute from './pages/MatchRoute';
 import './portal.css';
 import './lib/kit.css';
 import './styles.css';
@@ -23,6 +24,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         {/* The game screen's code is fetched only when a campaign is opened (it carries the 385 KB
             world chart and the chapter content, which the lobby needs none of), alongside the save. */}
         <Route path="/game/:id" element={<GameRoute />} />
+        {/* An online match: its waiting room, then the same game screen played from this seat's house. */}
+        <Route path="/match/:id" element={<MatchRoute />} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>
