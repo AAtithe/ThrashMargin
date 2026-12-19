@@ -1,3 +1,8 @@
+import { remapKey } from '../lib/keymap';
+import KeyBindingsPanel from '../components/KeyBindingsPanel';
+import { canReplay, replayStart, replayStep, type ReplayLog } from '../sim/replay';
+import { createInitialState } from '../sim/state';
+import { survivalScore, survivalTime } from '../sim/survival';
 import { boardProblem, canRide } from '../sim/transport';
 // round7:structures.
 import { canGarrison, garrisonProblem } from '../sim/structures';
@@ -10,6 +15,7 @@ import { HERO_KEYS, HeroBar, HeroesButton, heroName, ObjectivesPanel, PowerBar, 
 import GuidedTour, { hasSeenGuidedTour } from '../components/GuidedTour';
 import FullscreenToggle from '../components/FullscreenToggle';
 import MotionToggle from '../components/MotionToggle';
+import SidesToggle from '../components/SidesToggle';
 import ThemeToggle from '../components/ThemeToggle';
 import { AIR_LIFT, TILE } from '../game/art';
 import { useLayout } from '../game/layout';
@@ -28,7 +34,7 @@ import { keyedList, nextStop, openKinds, standingKey, type Group, type Kind } fr
 import { QUICK_KEYS, clearFresh, markFresh, noteIncome, noteScouting, pins } from '../game/buildStores';
 import { airRoom, rebaseProblem } from '../sim/air';
 import { researchProblem } from '../sim/research';
-import { sound } from '../game/sound';
+import { MUSIC_LABEL, MUSIC_LEVELS, sound } from '../game/sound';
 import { statusOf, useSaves } from '../hooks/useSaves';
 import SaveLoadPanel, { type BattleFiles } from '../components/SaveLoadPanel';
 import CampaignFlow from './Campaign';
@@ -175,6 +181,58 @@ function GameScreenFor() {
   return <Battle initial={state} save={saves.save} saveError={saves.error} lastSaved={saves.lastSaved} cloud={saves.cloud} files={files} />;
 }
 
+/**
+ * Battle replays (replay.ts): /replay/:id loads the save, starts its battle again from the log and
+ * plays it in the battle screen with no orders taken and nothing saved.
+ */
+export function ReplayScreen() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const user = getStoredUser();
+  const saves = useSaves();
+  const [state, setState] = useState<GameState | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const { load } = saves;
+  useEffect(() => {
+    if (!user) {
+      navigate('/', { replace: true });
+      return;
+    }
+    if (!id) return;
+    let live = true;
+    load(id).then(s => {
+      if (!live) return;
+      if (!s || !('players' in s)) setFailed('The battle could not be loaded.');
+      else if (!canReplay(s as GameState)) setFailed('This battle has no replay: it was started before replays, or its recording ran past the size limit.');
+      else setState(s as GameState);
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, load]);
+  const start = useMemo(() => {
+    if (!state?.replay) return null;
+    const st = replayStart(state.replay);
+    return createInitialState(st.id, st.name, st.opts);
+  }, [state]);
+  if (!state || !start) {
+    return (
+      <LoadingScreen
+        motif="territories"
+        caption="Loading the recording…"
+        error={failed}
+        actions={
+          <Link to="/" className="fl-chrome-btn" style={{ ...chromeBtn, textDecoration: 'none' }}>
+            Back to the lobby
+          </Link>
+        }
+      />
+    );
+  }
+  return <Battle initial={start} save={() => {}} saveError={null} lastSaved={null} cloud={saves.cloud} replay={{ log: state.replay!, endTick: state.tick, id: state.id }} />;
+}
+
 /** What a campaign battle adds to the screen: where "back" goes, and the debrief at the end. */
 export interface CampaignBattle {
   leaveLabel: string;
@@ -199,8 +257,11 @@ export function Battle({
   cloud,
   campaign,
   files,
+  replay,
 }: {
   initial: GameState;
+  /** Battle replays (replay.ts): watch this log, from `initial` (its start). No orders, no saves. */
+  replay?: { log: ReplayLog; endTick: number; id: string };
   save: (s: GameState) => void;
   saveError: string | null;
   lastSaved: number | null;
@@ -220,6 +281,8 @@ export function Battle({
   if (!renderer.current) renderer.current = new Renderer(initial.tiles, undefined, initial.mapW, initial.mapH);
   // The ground's painter is a worker that lives as long as the battle screen: let it go on leaving.
   useEffect(() => () => renderer.current?.dispose(), []);
+  // The music bed plays only while a battle screen is open.
+  useEffect(() => () => sound.stopMusic(), []);
   // Open on the Command Yard; in a mission with no base, on the middle of our units.
   const hq = initial.buildings.find(b => b.owner === 0 && b.kind === 'hq');
   const ours = initial.units.filter(u => u.owner === 0);
@@ -303,7 +366,7 @@ export function Battle({
   // in this browser; the Tour button reopens it at any time. Bumping `tourRun` remounts it, so a
   // reopened run always starts on the welcome card.
   // The tour teaches a skirmish base; a campaign battle never opens it.
-  const [tourOpen, setTourOpen] = useState(() => !initial.mission && !initial.planet && !hasSeenGuidedTour(!!initial.setup?.grand) && initial.tick < 600 && initial.winner === null);
+  const [tourOpen, setTourOpen] = useState(() => !replay && !initial.mission && !initial.planet && !hasSeenGuidedTour(!!initial.setup?.grand) && initial.tick < 600 && initial.winner === null);
   const [tourRun, setTourRun] = useState(0);
   // On a phone the bar row is one line with a Heroes button; the hero cards open in a drawer over the map.
   const [heroDrawer, setHeroDrawer] = useState(false);
@@ -427,8 +490,12 @@ export function Battle({
     unlockSeen.current = { id: st.id, key, kinds, open };
   });
 
+  // Battle replays: where in the log the watched battle is.
+  const replayAt = useRef(0);
   const dispatch = useCallback(
     (a: GameAction): boolean => {
+      // A replay takes no orders: the recording gives them.
+      if (replay) return false;
       const next = processAction(cur.current, a);
       if (next === cur.current) {
         if (a.type === 'queue' || a.type === 'place') sound.play('denied');
@@ -466,6 +533,7 @@ export function Battle({
   );
 
   const doSave = useCallback(() => {
+    if (replay) return;
     if (savedState.current === cur.current) return;
     savedState.current = cur.current;
     save(cur.current);
@@ -475,6 +543,7 @@ export function Battle({
   // moment. The saving flag clears when the save reports back (lastSaved or saveError changes).
   const savingSince = useRef(0);
   const saveNow = useCallback(() => {
+    if (replay) return;
     savedState.current = cur.current;
     savingSince.current = Date.now();
     setSaving(true);
@@ -1164,7 +1233,8 @@ export function Battle({
       if (saveOpenRef.current) return;
       keys.current.add(e.key);
       const ov = overlay.current;
-      const k = e.key.toLowerCase();
+      // Rebindable keys (lib/keymap.ts): a key the player moved a command to reads as its default.
+      const k = remapKey(e.key.toLowerCase());
       if (e.code === 'Backquote' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // ` opens and closes the build window.
         e.preventDefault();
@@ -1436,19 +1506,32 @@ export function Battle({
         }
 
         let alpha = 1;
-        if (!pausedRef.current && cur.current.winner === null && !cur.current.mission?.result) {
+        if (!pausedRef.current && cur.current.winner === null && !cur.current.mission?.result && !(replay && cur.current.tick >= replay.endTick)) {
           acc.current += dt * speedRef.current;
           let n = 0;
-          while (acc.current >= TICK_MS && n < 4) {
+          // A replay may run at up to sixteen ticks a frame (its fastest speeds).
+          while (acc.current >= TICK_MS && n < (replay ? 16 : 4)) {
             prev.current = cur.current;
-            cur.current = processAction(cur.current, { type: 'tick' });
+            if (replay) {
+              const c = replayStep(replay.log, { s: cur.current, i: replayAt.current }, processAction);
+              cur.current = c.s;
+              replayAt.current = c.i;
+              if (c.s.tick >= replay.endTick) break;
+            } else cur.current = processAction(cur.current, { type: 'tick' });
             acc.current -= TICK_MS;
             n++;
           }
-          if (n === 4) acc.current = 0;
+          if (n === (replay ? 16 : 4)) acc.current = 0;
           alpha = acc.current / TICK_MS;
         } else {
           prev.current = cur.current;
+        }
+        // The music bed (game/sound.ts): heat from the shots in flight; calm while paused or over.
+        if (sound.unlocked && sound.prefs.music > 0) {
+          const st = cur.current;
+          const live = !pausedRef.current && st.winner === null && !st.mission?.result;
+          if (live) sound.startMusic();
+          sound.musicStep(live ? Math.min(1, st.projectiles.length / 24) : 0, now / 1000);
         }
         const ctx = canvas.getContext('2d');
         if (ctx) renderer.current!.draw(ctx, cur.current, prev.current, alpha, c, overlay.current, now, dpr);
@@ -1665,6 +1748,20 @@ export function Battle({
         onChange={e => changeSound({ volume: Number(e.target.value) })}
         style={rangeStyle}
       />
+      {/* The music bed (2026-12-10): Off, Low, Full, under the volume above. */}
+      <button
+        type="button"
+        className="fl-d-btn"
+        style={big ?? undefined}
+        data-testid="music-button"
+        title="Music: off, low or full"
+        onClick={() => {
+          const i = MUSIC_LEVELS.findIndex(v => Math.abs(v - soundPrefs.music) < 0.01);
+          changeSound({ music: MUSIC_LEVELS[(i + 1) % MUSIC_LEVELS.length] });
+        }}
+      >
+        {MUSIC_LABEL(soundPrefs.music)}
+      </button>
     </div>
   );
   // The tour teaches a skirmish base; a campaign or planet battle has no Tour button.
@@ -1845,6 +1942,7 @@ export function Battle({
             ) : (
               <div className="fl-d-group fl-d-view" role="group" aria-label="Display">
                 <MotionToggle style={viewBtn} />
+                <SidesToggle style={viewBtn} />
                 <ThemeToggle style={viewBtn} />
                 <FullscreenToggle style={viewBtn} />
               </div>
@@ -1886,6 +1984,7 @@ export function Battle({
               <span style={menuLabel}>Display</span>
               <ThemeToggle style={sheetViewBtn} />
               <MotionToggle style={sheetViewBtn} />
+              <SidesToggle style={sheetViewBtn} />
               <FullscreenToggle style={sheetViewBtn} />
             </div>
             <div style={menuRow}>
@@ -2283,6 +2382,7 @@ export function Battle({
                   </button>
                 </header>
                 <Controls campaign={!!mission} touch={layout.touch} />
+                {!layout.touch && <KeyBindingsPanel />}
               </div>
             </div>
           )}
@@ -2292,7 +2392,18 @@ export function Battle({
               ? mission.result
                 ? campaign.renderEnd(s)
                 : null
-              : s.winner !== null && <EndCard state={s} onLobby={() => navigate('/')} />}
+              : s.winner !== null && <EndCard state={s} onLobby={() => navigate('/')} onReplay={!replay && canReplay(s) ? () => navigate(`/replay/${s.id}`) : undefined} />}
+          {replay && (
+            <div className="fl-replay-banner" role="status" data-testid="replay-banner">
+              <span>
+                Replay · {battleTime(s.tick)} of {battleTime(replay.endTick)}
+                {s.tick >= replay.endTick && s.winner === null ? ' · end of the recording' : ''}
+              </span>
+              <button type="button" className="fl-d-btn" onClick={() => navigate(`/game/${replay.id}`)}>
+                Leave the replay
+              </button>
+            </div>
+          )}
         </div>
 
         {tourOpen && (
@@ -2597,7 +2708,7 @@ function rowShare(t: number, i: number): number {
   return easeOut(Math.max(0, Math.min(1, (t - i * END_ROW_STAGGER) / (1 - 4 * END_ROW_STAGGER))));
 }
 
-function EndCard({ state, onLobby }: { state: GameState; onLobby: () => void }) {
+function EndCard({ state, onLobby, onReplay }: { state: GameState; onLobby: () => void; onReplay?: () => void }) {
   const t = useEndProgress();
   const won = wonBy(state, 0);
   const secs = Math.floor(state.tick / TICKS_PER_SECOND);
@@ -2633,11 +2744,18 @@ function EndCard({ state, onLobby }: { state: GameState; onLobby: () => void }) 
           <p className="fl-d-end-eyebrow">
             {state.name} · {difficultyLabel(state)}
           </p>
-          <h2 className="fl-d-end-title">{won ? 'VICTORY' : 'DEFEAT'}</h2>
+          <h2 className="fl-d-end-title">{state.survival ? 'THE LINE HAS FALLEN' : won ? 'VICTORY' : 'DEFEAT'}</h2>
+          {state.survival ? (
+            <p className="fl-d-end-sub" data-testid="survival-result">
+              Held {survivalTime(state.survival.endedAt ?? state.tick)} and broke {state.survival.held} of {state.survival.wave} wave{state.survival.wave === 1 ? '' : 's'}. Score{' '}
+              {survivalScore(state).toLocaleString('en-GB')}.
+            </p>
+          ) : (
           <p className="fl-d-end-sub">
             {won ? (two ? 'The Ashen Combine has been driven from the field' : 'Every enemy has been driven from the field') : 'Your last structure has fallen'} after{' '}
             {spokenDuration(secs)}.
           </p>
+          )}
           {line && (
             <p className="fl-d-end-team" data-testid="winning-team">
               {line}
@@ -2709,6 +2827,11 @@ function EndCard({ state, onLobby }: { state: GameState; onLobby: () => void }) 
           {/* round7:review begin. The after-action review. */}
           <ReviewButton s={state} />
           {/* round7:review end. */}
+          {onReplay && (
+            <button type="button" className="fl-d-btn" onClick={onReplay} data-testid="watch-replay">
+              Watch the replay
+            </button>
+          )}
           <button type="button" className="fl-d-btn fl-d-primary" onClick={onLobby} autoFocus>
             Back to the lobby
           </button>

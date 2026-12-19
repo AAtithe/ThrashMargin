@@ -1,5 +1,8 @@
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
+import { hasTalent } from './mission';
+import { TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
+import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
 import { labWorking, productionOn, productionStep, spendMunition, truckStep } from './production';
 import { SHORT_RELOAD, shortOfUpkeep, upkeepStep } from './upkeep';
@@ -324,7 +327,7 @@ export function step(s: GameState): void {
   // 2026-12-08: a rank may set its own period (Colonel and Marshal decide every 2 ticks, rules.ts RANKS).
   const r = rankOf(s);
   const d = r && RANKS[r].period ? { period: RANKS[r].period! } : DIFFICULTIES[s.difficulty];
-  for (const o of computerSides(s)) if (s.tick % d.period === (o === 1 ? 0 : Math.floor((d.period * (o === 2 ? 1 : 3)) / 4))) runAi(s, o);
+  for (const o of computerSides(s)) if (!(s.survival && o === 1) && s.tick % d.period === (o === 1 ? 0 : Math.floor((d.period * (o === 2 ? 1 : 3)) / 4))) runAi(s, o);
   if (s.autopilot && s.tick % DIFFICULTIES[s.autopilotDifficulty ?? s.difficulty].period === Math.floor(DIFFICULTIES[s.autopilotDifficulty ?? s.difficulty].period / 2)) runAi(s, 0);
   // The AI may have placed a structure or ordered units; refresh what it could have changed.
   ctx.occ = occupancy(s);
@@ -454,6 +457,8 @@ export function step(s: GameState): void {
     });
     // Hold victory (2026-11-27): the sites score on the minute, and a team at the target wins.
     if (s.winner === null) holdStep(s, log);
+    // Survival (survival.ts): the waves. A no-op without it.
+    if (s.winner === null) survivalStep(s, log);
     if (s.winner === null) checkVictory(s);
   }
   // round7:review begin. The after-action review: the history's sample and events (a no-op without s.history).
@@ -483,6 +488,11 @@ function heroes(s: GameState, ctx: Ctx): void {
     const h = u.hero;
     if (!h || u.hp <= 0) continue;
     if (h.abilityCd > 0) h.abilityCd--;
+    // Hero talents: field repairs, a little health back every second (rules.ts TALENT_REGEN_PER_SECOND).
+    if (h.talents && s.tick % TICKS_PER_SECOND === 0 && hasTalent(u, 'regen')) {
+      const max = maxHpOf(u);
+      if (u.hp < max) u.hp = Math.min(max, u.hp + Math.max(1, Math.round(max * TALENT_REGEN_PER_SECOND)));
+    }
     const a = h.active;
     if (a?.kind === 'overdrive' && s.tick >= a.until) delete h.active;
     else if (a?.kind === 'capture') {
@@ -1940,6 +1950,8 @@ function removeDead(s: GameState): void {
  */
 function checkVictory(s: GameState): void {
   if (s.planet && planetVictory(s, s.planet)) return;
+  // Survival: never won, lost when the last structure falls (survival.ts).
+  if (s.survival && survivalVictory(s, log)) return;
   const has: boolean[] = s.players.map(() => false);
   // round7:structures: an outpost (a Supply Cache or a Decoy) keeps no side in the battle.
   for (const b of s.buildings) if (isStructure(b) && !isOutpost(b)) has[b.owner] = true;

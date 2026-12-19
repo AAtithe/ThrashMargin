@@ -97,19 +97,26 @@ const MAX_VOICES = 24;
 export interface SoundPrefs {
   muted: boolean;
   volume: number;
+  /** The music bed's level (2026-12-10): 0 off, else a share of the volume. Absent in older prefs: MUSIC_LEVELS[1]. */
+  music: number;
 }
+
+/** The Music button's steps: Off, Low, Full. */
+export const MUSIC_LEVELS = [0, 0.35, 0.7] as const;
+export const MUSIC_LABEL = (v: number): string => (v <= 0 ? 'Music off' : v < 0.5 ? 'Music low' : 'Music full');
 
 export function loadPrefs(): SoundPrefs {
   try {
     const raw = localStorage.getItem(PREF_KEY);
     if (raw) {
       const p = JSON.parse(raw);
-      return { muted: !!p.muted, volume: Math.max(0, Math.min(1, Number(p.volume) || 0)) };
+      const music = Number(p.music);
+      return { muted: !!p.muted, volume: Math.max(0, Math.min(1, Number(p.volume) || 0)), music: Number.isFinite(music) ? Math.max(0, Math.min(1, music)) : MUSIC_LEVELS[1] };
     }
   } catch {
     /* blocked storage: defaults */
   }
-  return { muted: false, volume: 0.6 };
+  return { muted: false, volume: 0.6, music: MUSIC_LEVELS[1] };
 }
 
 function savePrefs(p: SoundPrefs) {
@@ -171,6 +178,93 @@ export class SoundEngine {
     this.prefs = { ...this.prefs, ...p };
     savePrefs(this.prefs);
     this.applyVolume();
+    if (this.bed) this.bed.level.gain.setTargetAtTime(this.prefs.music * 0.22, this.ctx!.currentTime, 0.3);
+    if (this.prefs.music <= 0) this.stopMusic();
+  }
+
+  // ---- The music bed (2026-12-10) ----------------------------------------------------------------
+  // A generated drone on a slow minor progression, with a low pulse that rises as the fighting does.
+  // No audio files. Under the master gain, so mute and volume apply; its own level (prefs.music) and
+  // off switch. Started by the battle screen, stopped when it closes; `musicIntensity` is fed from
+  // what the battle is doing (shots in flight, alerts), smoothed here.
+  private bed: { level: GainNode; filter: BiquadFilterNode; pulse: GainNode; voices: OscillatorNode[]; lfo: OscillatorNode; chord: number; at: number } | null = null;
+  private intensity = 0;
+
+  /** Starts the bed if audio is unlocked and music is on. Safe to call every frame. */
+  startMusic(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || this.bed || this.prefs.music <= 0) return;
+    const level = ctx.createGain();
+    level.gain.value = 0;
+    level.gain.setTargetAtTime(this.prefs.music * 0.22, ctx.currentTime, 1.5);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 420;
+    filter.Q.value = 0.7;
+    filter.connect(level);
+    level.connect(this.master);
+    const voices: OscillatorNode[] = [];
+    for (let i = 0; i < 4; i++) {
+      const o = ctx.createOscillator();
+      o.type = i === 0 ? 'sawtooth' : 'triangle';
+      const g = ctx.createGain();
+      g.gain.value = i === 0 ? 0.18 : 0.3;
+      o.connect(g);
+      g.connect(filter);
+      o.detune.value = (i - 1.5) * 4;
+      o.start();
+      voices.push(o);
+    }
+    // The pulse: a low sine, its gain beaten by a square LFO at about 92 beats a minute.
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.value = 49;
+    const pulse = ctx.createGain();
+    pulse.gain.value = 0;
+    const beat = ctx.createGain();
+    beat.gain.value = 0.5;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.value = 92 / 60;
+    lfo.connect(beat.gain);
+    thump.connect(beat);
+    beat.connect(pulse);
+    pulse.connect(level);
+    thump.start();
+    lfo.start();
+    voices.push(thump);
+    this.bed = { level, filter, pulse, voices, lfo, chord: -1, at: 0 };
+    this.musicStep(0);
+  }
+
+  stopMusic(): void {
+    const b = this.bed;
+    if (!b || !this.ctx) return;
+    this.bed = null;
+    const t = this.ctx.currentTime;
+    b.level.gain.setTargetAtTime(0, t, 0.4);
+    for (const o of [...b.voices, b.lfo]) o.stop(t + 2);
+    setTimeout(() => b.level.disconnect(), 2200);
+  }
+
+  /** Feeds how hot the battle is (0 calm to 1 heavy fighting); call about once a frame with the time in seconds. */
+  musicStep(heat: number, nowSec = this.ctx?.currentTime ?? 0): void {
+    const b = this.bed;
+    const ctx = this.ctx;
+    if (!b || !ctx) return;
+    // Rises quickly, settles slowly.
+    const h = Math.max(0, Math.min(1, heat));
+    this.intensity = h > this.intensity ? this.intensity + (h - this.intensity) * 0.08 : this.intensity + (h - this.intensity) * 0.01;
+    const t = ctx.currentTime;
+    b.filter.frequency.setTargetAtTime(420 + this.intensity * 1300, t, 0.6);
+    b.pulse.gain.setTargetAtTime(this.intensity * 0.55, t, 0.5);
+    // A new chord every 9.6 seconds (eight beats at 50 a minute): i, VI, III, VII in A minor.
+    if (b.chord < 0 || nowSec - b.at >= 9.6) {
+      b.chord = (b.chord + 1) % PROGRESSION.length;
+      b.at = nowSec;
+      const notes = PROGRESSION[b.chord];
+      for (let i = 0; i < 4; i++) b.voices[i].frequency.setTargetAtTime(notes[i], t, 1.2);
+    }
   }
 
   private applyVolume() {
@@ -432,6 +526,14 @@ export class SoundEngine {
 }
 
 /** One engine for the page: the build menu, the battlefield and the top bar all share it. */
+/** The music bed's chords, in hertz (low A minor: Am, F, C, G), root doubled an octave down. */
+const PROGRESSION: number[][] = [
+  [55, 110, 130.81, 164.81],
+  [43.65, 87.31, 110, 130.81],
+  [65.41, 130.81, 164.81, 196],
+  [49, 98, 123.47, 146.83],
+];
+
 export const sound = new SoundEngine();
 
 if (import.meta.env.DEV) (window as unknown as { __firelineSound?: SoundEngine }).__firelineSound = sound;

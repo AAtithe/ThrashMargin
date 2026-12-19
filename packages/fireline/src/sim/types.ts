@@ -188,6 +188,8 @@ export interface Unit {
 export interface HeroState {
   level: number;
   xp: number;
+  /** Hero talents (rules.ts HERO_TALENTS): 'a', 'b' or '-' per tier. Absent: none, as before. */
+  talents?: string;
   /** Ticks until the ability can be used again; 0 means ready. */
   abilityCd: number;
   /**
@@ -827,6 +829,13 @@ export interface GameState {
   // ---- Battlefield events (2026-11-28; events.ts). Absent unless setup.events is on. ----------
   events?: import('./events').BattleEvents;
 
+  // ---- Survival (2026-12-10; survival.ts). Absent unless setup.survival is on. ----------------
+  survival?: import('./survival').SurvivalState;
+  /** Replays (2026-12-10; replay.ts): the start and the orders. Absent unless the battle was created to record. */
+  replay?: import('./replay').ReplayLog;
+  /** The daily challenge (daily.ts): the UTC day this battle is the challenge for. Set by the server. */
+  daily?: string;
+
   // ---- War for the Planet (optional: absent on every skirmish and mission) -----------------
   /** A battle generated from the planet war (fireline-planet-design.md, section 14). */
   planet?: PlanetBattle;
@@ -1106,7 +1115,7 @@ export interface MissionContext {
   createdAt: number;
   perks: Perks;
   /** Heroes brought into this mission and their carried-over xp. Wounded heroes start at half health. */
-  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean }>>;
+  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean; /** Hero talents (rules.ts), 'a'/'b'/'-' per tier. */ talents?: string }>>;
   /** Tech the campaign has unlocked so far, added to the mission's own list. */
   extraTech: (BuildingKind | UnitKind)[];
   extraPowers: SupportPower[];

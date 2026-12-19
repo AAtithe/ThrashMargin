@@ -1,3 +1,4 @@
+import { DAILY_DIFFICULTY, dailyDay, dailyName, dailySeed, dailySetup } from '../sim/daily';
 import type { MapType, SideMode } from '../sim/rules';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API, authHeaders } from '../lib/api';
@@ -28,6 +29,24 @@ export const SESSION_EXPIRED =
   'Your sign-in has expired. Use "Sign out" above, then sign in again to reach your saved battles.';
 
 const ENDPOINT = `${API}/api/play/fireline`;
+
+/** The daily challenge's table, as the server sends it (api/game/index.ts). */
+export interface DailyResults {
+  day: string;
+  map: string;
+  entries: number;
+  top: { username: string; score: number; held: number; ticks: number; you: boolean }[];
+  mine: { score: number; held: number; ticks: number } | null;
+}
+/** The daily table as the server sent it, or null when it is not one (an older server, a proxy's page). */
+function asDailyResults(raw: unknown): DailyResults | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<DailyResults>;
+  if (typeof r.day !== 'string' || !Array.isArray(r.top)) return null;
+  const top = r.top.filter(t => t && typeof t.username === 'string' && Number.isFinite(t.score));
+  const mine = r.mine && Number.isFinite(r.mine.score) ? r.mine : null;
+  return { day: r.day, map: typeof r.map === 'string' ? r.map : '', entries: Number.isFinite(r.entries) ? (r.entries as number) : top.length, top, mine };
+}
 const INDEX_KEY = 'fireline_saves';
 const stateKey = (id: string) => `fireline_save_${id}`;
 
@@ -187,7 +206,7 @@ export function useSaves() {
     async (name: string, opts: Omit<NewGameOptions, 'createdAt'>): Promise<string | null> => {
       setError(null);
       if (!cloud) {
-        const s = createInitialState(localId(), name || 'Battle', { ...opts, createdAt: Date.now() });
+        const s = createInitialState(localId(), name || 'Battle', { ...opts, createdAt: Date.now(), record: true });
         writeLocal(s);
         return s.id;
       }
@@ -215,6 +234,55 @@ export function useSaves() {
         return data.gameId as string;
       } catch {
         setError('Network error: the battle could not be started.');
+        return null;
+      }
+    },
+    [cloud],
+  );
+
+  /** Starts an attempt at today's daily challenge (src/sim/daily.ts). Resolves to its id, or null with `error` set. */
+  const createDaily = useCallback(async (): Promise<string | null> => {
+    setError(null);
+    if (!cloud) {
+      // Offline: the same battle in this browser; only the server keeps the results table.
+      const day = dailyDay(Date.now());
+      const s = createInitialState(localId(), dailyName(day), { seed: dailySeed(day), difficulty: DAILY_DIFFICULTY, createdAt: Date.now(), setup: dailySetup(day), record: true });
+      s.daily = day;
+      writeLocal(s);
+      return s.id;
+    }
+    try {
+      const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ mode: 'daily' }) });
+      if (res.status === 401) {
+        setExpired(true);
+        setError(SESSION_EXPIRED);
+        return null;
+      }
+      const data = await readJson(res);
+      if (!data) {
+        setError(serverFailure("starting today's challenge", res));
+        return null;
+      }
+      if (!res.ok) {
+        setError(data.message ?? "Could not start today's challenge.");
+        return null;
+      }
+      return data.gameId as string;
+    } catch {
+      setError("Network error: today's challenge could not be started.");
+      return null;
+    }
+  }, [cloud]);
+
+  /** The daily challenge's results table for a day (today by default). Null offline or on any failure. */
+  const dailyResults = useCallback(
+    async (day?: string): Promise<DailyResults | null> => {
+      if (!cloud) return null;
+      try {
+        const res = await fetch(`${ENDPOINT}?daily=${encodeURIComponent(day ?? 'today')}`, { headers: authHeaders() });
+        if (!res.ok) return null;
+        return asDailyResults(await readJson(res));
+      } catch {
         return null;
       }
     },
@@ -461,5 +529,5 @@ export function useSaves() {
     [cloud],
   );
 
-  return { cloud, saves, savesLoaded, error, expired, lastSaved, create, createCampaign, createPlanet, load, save, copy, remove, refresh };
+  return { cloud, saves, savesLoaded, error, expired, lastSaved, create, createCampaign, createPlanet, createDaily, dailyResults, load, save, copy, remove, refresh };
 }

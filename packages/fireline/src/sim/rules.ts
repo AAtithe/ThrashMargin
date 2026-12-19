@@ -2507,6 +2507,54 @@ export const HERO_COOLDOWN_PER_LEVEL = 0.06;
 /** Xp a hero earns for a kill: a unit is worth its cost / 20 (min 5), a structure 40. */
 export const HERO_XP_STRUCTURE = 40;
 
+/**
+ * Hero talents (2026-12-10): at level 3 and again at level 5 a campaign hero takes one of two talents,
+ * chosen between missions (campaign/progression.ts chooseTalent) and carried in the save. Each talent is
+ * one of four plain effects, named for the hero. A hero with no talents plays exactly as before.
+ */
+export type TalentEffect = 'hp' | 'cooldown' | 'damage' | 'regen';
+export interface TalentSpec {
+  name: string;
+  blurb: string;
+  effect: TalentEffect;
+}
+/** The level each tier opens at: tier 0 at level 3, tier 1 at level 5. */
+export const TALENT_LEVELS = [3, 5] as const;
+export const TALENT_HP_MUL = 1.15;
+export const TALENT_DAMAGE_MUL = 1.15;
+export const TALENT_COOLDOWN_MUL = 0.8;
+/** Field repairs: this share of full health back every second, out of combat or in it. */
+export const TALENT_REGEN_PER_SECOND = 0.005;
+const T = (name: string, effect: TalentEffect, blurb: string): TalentSpec => ({ name, effect, blurb });
+export const HERO_TALENTS: Record<HeroKind, [[TalentSpec, TalentSpec], [TalentSpec, TalentSpec]]> = {
+  spy: [
+    [T('Iron nerve', 'hp', '15% more health.'), T('Quick study', 'cooldown', 'Infiltrate is ready again 20% sooner.')],
+    [T('Sharpshooter', 'damage', '15% more damage.'), T('Field kit', 'regen', 'Recovers 0.5% of full health a second.')],
+  ],
+  commando: [
+    [T('Hardened', 'hp', '15% more health.'), T('Short fuse', 'cooldown', 'Demolition charges ready again 20% sooner.')],
+    [T('Close quarters', 'damage', '15% more damage.'), T('Second wind', 'regen', 'Recovers 0.5% of full health a second.')],
+  ],
+  engineer: [
+    [T('Plated vest', 'hp', '15% more health.'), T('Efficient', 'cooldown', 'Capture is ready again 20% sooner.')],
+    [T('Overcharged tools', 'damage', '15% more damage.'), T('Self-repair', 'regen', 'Recovers 0.5% of full health a second.')],
+  ],
+  ace: [
+    [T('Reinforced hull', 'hp', '15% more health.'), T('Hot engine', 'cooldown', 'Overdrive is ready again 20% sooner.')],
+    [T('Gunnery', 'damage', '15% more damage.'), T('Field repairs', 'regen', 'Recovers 0.5% of full health a second.')],
+  ],
+};
+/** The talents a hero holds, as the string carried on its unit ('a', 'b' or '-' per tier). */
+export function talentEffects(kind: HeroKind, talents: string | undefined): TalentEffect[] {
+  if (!talents) return [];
+  const out: TalentEffect[] = [];
+  for (let tier = 0; tier < 2; tier++) {
+    const c = talents[tier];
+    if (c === 'a' || c === 'b') out.push(HERO_TALENTS[kind][tier][c === 'a' ? 0 : 1].effect);
+  }
+  return out;
+}
+
 export function heroLevelFor(xp: number): number {
   let l = 1;
   while (l < HERO_MAX_LEVEL && xp >= HERO_LEVEL_XP[l]) l++;
@@ -2635,6 +2683,18 @@ export const MISSION_STRUCTURE_POWERS: Partial<Record<SupportPower, BuildingKind
 };
 
 // ---- Skirmish setup ---------------------------------------------------------------------------
+
+/** A player-made map as stored in a setup (customMap.ts): 64 by 64 tiles, side 1's yard mirrors side 0's. */
+export interface CustomMapSpec {
+  /** The player's name for it, up to 40 characters. */
+  name: string;
+  /** One tile code per tile ('g' grass, 'd' dirt, 'w' water, 'r' rock, 't' trees), row by row. */
+  tiles: string;
+  /** Ore per tile in base 36, '0' none to 'a' (ten fiftieths: 500, ORE_TILE_MAX). */
+  ore: string;
+  /** Side 0's Command Yard, top-left tile; side 1's is its mirror. */
+  start: { x: number; y: number };
+}
 
 export type MapType = 'classic' | 'river' | 'highlands' | 'lakes' | 'plains' | 'canyon' | 'coast' | /* fireline-maps-island-expanse.md */ 'island' | 'expanse';
 export const MAP_TYPES: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon', 'coast', 'island', 'expanse'];
@@ -2828,6 +2888,23 @@ export interface SkirmishSetup {
    * (Steady, Striker, Bulwark, Hunter, Builder), drawn from the seed text. Absent reads as off.
    */
   characters?: boolean;
+  /**
+   * Chosen commanders (2026-12-10; characters.ts): one entry per seat, a character id or null for one
+   * drawn from the seed as before. Kept only with characters on, and only when some seat is chosen;
+   * absent, every seat draws its character exactly as before. Side 0's entry is ignored (the player).
+   */
+  commanders?: (import('./characters').CharacterId | null)[];
+  /**
+   * Survival (2026-12-10; survival.ts): no enemy base, endless growing waves from the map's edges, the
+   * score how long the base held. Two sides only, conquest only, never with Grand War. Absent: off.
+   */
+  survival?: boolean;
+  /**
+   * A player-made map (2026-12-10; customMap.ts, the map editor): standard size, two sides, point
+   * symmetric, and it must pass the generator's own checks (mapProblem) or normaliseSetup drops it and
+   * the battle draws its map from the seed as before. Absent: the generated map.
+   */
+  custom?: CustomMapSpec;
   /**
    * Battlefield events (2026-11-28; events.ts): supply drops, ore strikes and a relief column arrive
    * during the battle at seeded times and places, to be raced for. Absent reads as off.

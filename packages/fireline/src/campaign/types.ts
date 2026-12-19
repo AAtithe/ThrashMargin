@@ -38,6 +38,8 @@ export interface HeroRecord {
   xp: number;
   /** Fell in the last mission: starts the next at half health. */
   wounded: boolean;
+  /** Hero talents (2026-12-10; rules.ts HERO_TALENTS): the pick at each tier, 'a' or 'b'. Absent: none chosen. */
+  talents?: ('a' | 'b' | null)[];
 }
 
 export interface MissionRecord {
