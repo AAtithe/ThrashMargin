@@ -800,3 +800,34 @@ each other only orders, and the harness that proves two browsers stay in step.
 
 Still to come in phase 5: the relay (§3.4, decision 5 in §7: Render or a managed service), the screen
 playing through `advanceTo` with the guided tour and speed controls off, reconnecting, and the lobby.
+
+### 2026-12-20: Phase 5, step 2: the relay, built and tested, not deployed
+
+The relay from §3.4: a small WebSocket service (`packages/relay`, Node with the `ws` package, about
+350 lines) that carries a lockstep battle's orders. Not deployed: where it runs is decision 5 in §7.
+
+- **Who may connect**: the relay holds no database and never sees a session. The portal, which does,
+  will sign a seat ticket with `RELAY_SECRET` (`src/ticket.ts`: one seat of one match, five minutes);
+  the relay checks the signature and the expiry and trusts nothing else. Origins are limited to the
+  portal's (`RELAY_ORIGINS`).
+- **The clock is the relay's**: ten ticks a second, running only while every seat is connected. Each
+  order is stamped three ticks ahead of the relay's clock (`ORDER_DELAY`, checked equal to Fireline's)
+  and sent to every seat at once, so it reaches every browser before the frame that reaches its tick.
+  So no order is ever late, and arrival order between browsers cannot matter. **Decided here**, against
+  step 1's design where each browser stamped its own: one clock removes the late-order case entirely.
+- **What it keeps**: every order of the battle, so a browser that drops out, or opens the battle on
+  another device, replays from the start. Fingerprints at checkpoints: two seats differing stops the
+  clock and tells everyone (a desync). It judges no order beyond shape, size (4 KB) and rate (40 a
+  second); every browser's reducer refuses an illegal order alike.
+- **Tests** (`npm test --workspace=packages/relay`, in `npm run check`; 54 checks, stable over three
+  runs): tickets forged, re-signed, expired and malformed; a room on its own (the clock waiting, stamping,
+  every refusal, rejoining to the whole log, a seat opened twice, a desync, the end); the service over
+  real sockets (a refused ticket, the clock stopping when a seat drops, an order heard before its frame,
+  a page from another origin refused); and two Fireline battles of 1,500 ticks played through it, each
+  browser running the game's own simulation and both people's orders given by Fireline's scripted
+  person, one side dropping out at tick 700 and coming back as a new browser: every shared checkpoint
+  matches and the relay sees no desync.
+
+Still to come: the portal's side (Fireline as an online game, so a match signs tickets), the screen
+playing through the relay with the guided tour and speed controls off, the lobby, and deploying the
+relay once decision 5 is made.

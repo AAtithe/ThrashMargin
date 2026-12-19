@@ -38,6 +38,9 @@ for game in tea-race steady-eddie founders-ledger wedding fireline; do
   "$TSC" --noEmit -p "packages/$game/api/tsconfig.json"
 done
 
+step "Typecheck: the relay (online battles' orders)"
+npm run typecheck --workspace=packages/relay --silent
+
 step "Test: browser save queue"
 "$ROOT_DIR/node_modules/.bin/tsx" scripts/savequeue-test.ts | tail -1
 
@@ -73,6 +76,8 @@ job "Test suite: fireline campaign (progression, the eight missions built and ru
 for game in niccolo-rising thrash-margin tea-race niccolo steady-eddie wedding founders-ledger; do
   job "Test suite: $game" 3 "npm run drive --workspace=packages/$game --silent"
 done
+# The relay over real sockets on this machine, two Fireline battles played through it included.
+job "Test suite: relay" 1 "npm run test --workspace=packages/relay --silent"
 
 FAILED=(); declare -A PIDJOB=(); declare -A STARTED=()
 finish() {

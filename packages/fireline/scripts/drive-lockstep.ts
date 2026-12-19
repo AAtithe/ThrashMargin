@@ -19,7 +19,7 @@ import type { GameAction, GameState } from '../src/sim/types';
 
 type Ok = (cond: unknown, what: string) => void;
 
-const battle = (seed: string, humans?: Owner[], sides = 2): GameState =>
+const battle = (seed: string, humans?: Owner[], sides: 2 | 3 | 4 = 2): GameState =>
   createInitialState(`lock-${seed}`, 'Online', { createdAt: 0, seed, setup: { sides, mode: 'ffa' }, ...(humans ? { humans } : {}) });
 
 const tick = (s: GameState, n: number): GameState => {
@@ -30,7 +30,7 @@ const tick = (s: GameState, n: number): GameState => {
 const PLAN: BuildingKind[] = ['power', 'refinery', 'barracks', 'power', 'factory', 'refinery', 'power'];
 
 /** A scripted person: builds a base by PLAN, trains riflemen and tanks, and sends them at the enemy's yard. */
-function personOrders(s: GameState, side: Owner): GameAction[] {
+export function personOrders(s: GameState, side: Owner): GameAction[] {
   const out: GameAction[] = [];
   const hq = s.buildings.find(b => b.owner === side && b.kind === 'hq');
   if (!hq) return out;

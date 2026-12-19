@@ -1,0 +1,297 @@
+/**
+ * The relay's tests (npm test in packages/relay, inside `npm run check`):
+ *  1. seat tickets: signed, refused when tampered, under another secret, expired or malformed;
+ *  2. a room on its own: the clock, stamping, broadcasting, refusals, rejoining, desync, the end;
+ *  3. the real service over real sockets: hello, waiting, frames, orders, a refused ticket, a closed seat;
+ *  4. two Fireline battles played through it: two peers, each running the game's own simulation from what
+ *     the relay sends, both people's orders given by Fireline's scripted person, and every checkpoint's
+ *     hash compared, including a peer that drops out and comes back.
+ */
+import { advanceTo, CHECK_EVERY, ORDER_DELAY as FIRE_DELAY, stateHash, type LockOrder } from '../../fireline/src/sim/lockstep';
+import { createInitialState } from '../../fireline/src/sim/state';
+import type { GameState } from '../../fireline/src/sim/types';
+import { personOrders } from '../../fireline/scripts/drive-lockstep';
+import { MAX_ORDERS_PER_SECOND, ORDER_DELAY, Room } from '../src/room';
+import { startRelay } from '../src/server';
+import { readTicket, signTicket, type Ticket } from '../src/ticket';
+
+let passed = 0;
+let failed = 0;
+const ok = (cond: unknown, what: string) => {
+  if (cond) passed++;
+  else {
+    failed++;
+    console.log(`FAIL ${what}`);
+  }
+};
+
+const SECRET = 'a-test-secret-that-is-long-enough-for-the-relay';
+const T0 = 1_800_000_000_000;
+const ticket = (over: Partial<Ticket> = {}) => signTicket(SECRET, { m: 'match-1', s: 0, n: 2, u: 'ann', e: T0 + 60_000, ...over });
+
+function tickets(): void {
+  const t = readTicket(SECRET, ticket(), T0);
+  ok(!('refused' in t) && t.m === 'match-1' && t.s === 0 && t.n === 2, 'ticket: a signed ticket is read');
+  const raw = ticket();
+  const [body, sig] = raw.split('.');
+  const forged = Buffer.from(JSON.stringify({ m: 'match-1', s: 1, n: 2, u: 'ann', e: T0 + 60_000 })).toString('base64url');
+  ok('refused' in readTicket(SECRET, `${forged}.${sig}`, T0), 'ticket: a seat changed after signing is refused');
+  ok('refused' in readTicket('another-secret-entirely-of-some-length', raw, T0), 'ticket: one signed under another secret is refused');
+  ok('refused' in readTicket(SECRET, ticket(), T0 + 61_000), 'ticket: an expired one is refused');
+  ok('refused' in readTicket('', raw, T0), 'ticket: a relay without a secret refuses everything');
+  for (const [what, bad] of [
+    ['a seat past the seats', { s: 2 }],
+    ['one seat', { n: 1 }],
+    ['five seats', { n: 5 }],
+    ['no match', { m: '' }],
+  ] as const)
+    ok('refused' in readTicket(SECRET, ticket(bad as Partial<Ticket>), T0), `ticket: ${what} is refused`);
+  for (const junk of [undefined, 42, '', 'nodot', `${body}.`, '.x', 'x'.repeat(3000)]) ok('refused' in readTicket(SECRET, junk, T0), `ticket: junk refused (${String(junk).slice(0, 12)})`);
+  ok(ORDER_DELAY === FIRE_DELAY, 'the relay stamps orders exactly as far ahead as Fireline expects');
+}
+
+function room(): void {
+  const r = new Room('m', 2, T0);
+  const a: any[] = [];
+  const b: any[] = [];
+  const sa = (m: object) => a.push(m);
+  const sb = (m: object) => b.push(m);
+  r.join(0, sa);
+  ok(a[0].t === 'welcome' && a[0].seat === 0 && a[0].upTo === 0 && a.at(-1).t === 'wait' && a.at(-1).missing.join() === '1', 'room: the first seat is welcomed and told who is missing');
+  r.advance();
+  ok(r.tick === 0, 'room: the clock waits for every seat');
+  ok(r.order(0, { type: 'move', ids: [1], x: 2, y: 3 }, T0) === null && r.log[0].tick === ORDER_DELAY && r.log[0].side === 0 && r.log[0].seq === 0, 'room: an order given while waiting is stamped ahead of the clock');
+  r.join(1, sb);
+  ok(b[0].t === 'welcome' && b[0].orders.length === 1 && a.at(-1).t === 'go' && b.at(-1).t === 'go', 'room: the second seat gets the log, and both are told to go');
+  r.advance();
+  r.advance();
+  ok(r.tick === 2 && a.filter(m => m.t === 'frame').length === 2 && b.at(-1).upTo === 2, 'room: each tick of the clock is a frame to every seat');
+  r.order(1, { type: 'stop', ids: [5] }, T0);
+  const ord = a.findIndex(m => m.t === 'order' && m.order.side === 1);
+  ok(ord >= 0 && a[ord].order.tick === 2 + ORDER_DELAY && b.some(m => m.t === 'order' && m.order.side === 1), 'room: an order goes to every seat at once, stamped from the clock');
+  ok(r.order(0, { type: 'tick', n: 50 }, T0) !== null, 'room: nobody orders the clock');
+  ok(r.order(0, 'move', T0) !== null && r.order(0, { kind: 'x' }, T0) !== null && r.order(0, [1], T0) !== null, 'room: anything not shaped like an order is dropped');
+  ok(r.order(0, { type: 'move', pad: 'x'.repeat(5000) }, T0) !== null, 'room: an order too large is dropped');
+  const before = r.log.length;
+  let dropped = 0;
+  for (let i = 0; i < MAX_ORDERS_PER_SECOND + 5; i++) if (r.order(1, { type: 'stop', ids: [i] }, T0 + 5000)) dropped++;
+  ok(dropped === 5 && r.log.length === before + MAX_ORDERS_PER_SECOND, `room: at most ${MAX_ORDERS_PER_SECOND} orders a second from one seat`);
+  ok(r.order(1, { type: 'stop', ids: [1] }, T0 + 6000) === null, 'room: and the next second it takes them again');
+  // A seat drops out: the clock stops; it comes back with the whole log.
+  r.leave(1, sb, T0);
+  const t = r.tick;
+  r.advance();
+  ok(r.tick === t && a.at(-1).t === 'wait', 'room: a seat leaving stops the clock, and the other is told');
+  const b2: any[] = [];
+  r.join(1, m => b2.push(m));
+  ok(b2[0].t === 'welcome' && b2[0].orders.length === r.log.length && b2[0].nextSeq === r.log.filter(o => o.side === 1).length, 'room: coming back, it gets every order and its own next number');
+  r.leave(1, sb, T0);
+  ok(r.running, 'room: a stale connection closing does not free the seat');
+  const b3: any[] = [];
+  r.join(1, m => b3.push(m));
+  ok(b2.at(-1).t === 'gone', 'room: a seat opened twice closes the first');
+  // Fingerprints.
+  r.hash(0, 1, 'aaaa');
+  r.hash(1, 1, 'aaaa');
+  ok(r.desyncAt === null, 'room: matching fingerprints pass');
+  r.hash(0, 2, 'aaaa');
+  r.hash(1, 2, 'bbbb');
+  ok(r.desyncAt === 2 && a.some(m => m.t === 'desync' && m.tick === 2) && !r.running, 'room: a mismatch is a desync, everyone is told, and the clock stops');
+  r.hash(0, 999, 'cccc');
+  ok(r.desyncAt === 2, 'room: a fingerprint for a tick not yet reached is ignored');
+  const e = new Room('e', 2, T0);
+  e.join(0, () => {});
+  e.join(1, () => {});
+  e.end('Victory for side 0');
+  ok(!e.running && e.ended === 'Victory for side 0' && e.order(0, { type: 'stop' }, T0) !== null, 'room: once over, the clock stops and orders are refused');
+}
+
+/** A browser, in the test: a WebSocket and the messages it has received. */
+async function client(port: number, tk: string, origin?: string) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`, origin ? ({ headers: { origin } } as never) : undefined);
+  const got: any[] = [];
+  const waiters: { pred: (m: any) => boolean; done: (m: any) => void }[] = [];
+  let closed = false;
+  ws.onmessage = ev => {
+    const m = JSON.parse(String(ev.data));
+    got.push(m);
+    for (const w of waiters.slice()) if (w.pred(m)) {
+      waiters.splice(waiters.indexOf(w), 1);
+      w.done(m);
+    }
+  };
+  ws.onclose = () => {
+    closed = true;
+  };
+  await new Promise<void>((res, rej) => {
+    ws.onopen = () => res();
+    ws.onerror = () => rej(new Error('no connection'));
+  }).catch(() => {});
+  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'hello', ticket: tk }));
+  return {
+    ws,
+    got,
+    get closed() {
+      return closed;
+    },
+    send: (m: object) => ws.send(JSON.stringify(m)),
+    when: (pred: (m: any) => boolean, ms = 3000) =>
+      new Promise<any>((done, fail) => {
+        const seen = got.find(pred);
+        if (seen) return done(seen);
+        const timer = setTimeout(() => fail(new Error('timed out')), ms);
+        waiters.push({ pred, done: m => (clearTimeout(timer), done(m)) });
+      }),
+  };
+}
+
+async function network(): Promise<void> {
+  const relay = await startRelay({ secret: SECRET, port: 0, tickMs: 10 });
+  const port = relay.port();
+  try {
+    const health = await fetch(`http://127.0.0.1:${port}/health`);
+    ok(health.status === 200, 'service: a health check answers');
+    const exp = Date.now() + 60_000;
+    const a = await client(port, signTicket(SECRET, { m: 'net', s: 0, n: 2, u: 'ann', e: exp }));
+    const w = await a.when(m => m.t === 'wait');
+    ok(w.missing.join() === '1' && a.got[0].t === 'welcome', 'service: Ann is welcomed and waits for the other seat');
+    const bad = await client(port, signTicket('the-wrong-secret-entirely-and-long-enough', { m: 'net', s: 1, n: 2, u: 'eve', e: exp }));
+    const refused = await bad.when(m => m.t === 'refused');
+    ok(/not signed/.test(refused.reason), 'service: a ticket not signed by the portal is refused');
+    const b = await client(port, signTicket(SECRET, { m: 'net', s: 1, n: 2, u: 'ben', e: exp }));
+    await b.when(m => m.t === 'go');
+    const f = await a.when(m => m.t === 'frame' && m.upTo >= 5);
+    ok(f.upTo >= 5, 'service: with both in, the clock runs');
+    b.send({ t: 'order', action: { type: 'stop', ids: [9] } });
+    const o = await a.when(m => m.t === 'order' && m.order.side === 1);
+    const frameIdx = a.got.findIndex(m => m.t === 'frame' && m.upTo > o.order.tick);
+    const orderIdx = a.got.indexOf(o);
+    ok(orderIdx >= 0 && (frameIdx < 0 || orderIdx < frameIdx), 'service: Ann hears Ben\'s order before the frame that reaches its tick');
+    b.send({ t: 'order', action: { type: 'tick', n: 9 } });
+    ok((await b.when(m => m.t === 'dropped')).reason === 'Nobody orders the clock', 'service: an order for the clock comes back dropped');
+    b.ws.close();
+    await a.when(m => m.t === 'wait' && m.missing.join() === '1');
+    const stopped = a.got.filter(m => m.t === 'frame').length;
+    await new Promise(r => setTimeout(r, 80));
+    ok(a.got.filter(m => m.t === 'frame').length === stopped, 'service: Ben gone, the clock stops');
+    const b2 = await client(port, signTicket(SECRET, { m: 'net', s: 1, n: 2, u: 'ben', e: exp }));
+    const wb = await b2.when(m => m.t === 'welcome');
+    ok(wb.orders.length === 1 && wb.nextSeq === 1, 'service: Ben comes back to the whole log');
+    const first = await client(port, 'garbage');
+    ok((await first.when(m => m.t === 'refused')).reason === 'Not a ticket', 'service: garbage is refused');
+    a.ws.close();
+    b2.ws.close();
+    // Origins: only the portal's.
+    const strict = await startRelay({ secret: SECRET, port: 0, origins: ['https://portal.example'] });
+    try {
+      const stranger = await client(strict.port(), ticket(), 'https://elsewhere.example');
+      await new Promise(r => setTimeout(r, 100));
+      ok(stranger.ws.readyState !== stranger.ws.OPEN, 'service: a page from another origin cannot connect');
+    } finally {
+      await strict.close();
+    }
+  } finally {
+    await relay.close();
+  }
+}
+
+/**
+ * One peer of a Fireline battle through the relay: it advances its own copy of the battle to each frame,
+ * applying the orders the relay sent; at every 20 ticks it gives its person's orders, and at every
+ * checkpoint it sends its fingerprint and keeps it.
+ */
+class Peer {
+  state: GameState;
+  orders: LockOrder[] = [];
+  hashes = new Map<number, string>();
+  given = 0;
+  constructor(
+    start: GameState,
+    readonly side: 0 | 1,
+    readonly c: Awaited<ReturnType<typeof client>>,
+  ) {
+    this.state = start;
+  }
+  take(m: any): void {
+    if (m.t === 'welcome') this.orders.push(...m.orders);
+    if (m.t === 'order') this.orders.push(m.order);
+    if (m.t !== 'frame' && m.t !== 'welcome' && m.t !== 'go') return;
+    const upTo = m.upTo as number;
+    while (this.state.tick < upTo && this.state.winner === null) {
+      const t = this.state.tick;
+      if (t % 20 === 0 && t >= this.given) {
+        this.given = t + 1;
+        for (const action of personOrders(this.state, this.side)) this.c.send({ t: 'order', action });
+      }
+      const next = Math.min(upTo, (Math.floor(t / CHECK_EVERY) + 1) * CHECK_EVERY, Math.floor(t / 20) * 20 + 20);
+      this.state = advanceTo(this.state, this.orders.filter(o => o.tick >= t), next).state;
+      if (this.state.tick % CHECK_EVERY === 0) {
+        const h = stateHash(this.state);
+        this.hashes.set(this.state.tick, h);
+        this.c.send({ t: 'hash', tick: this.state.tick, hash: h });
+      }
+    }
+  }
+}
+
+async function battles(): Promise<void> {
+  const relay = await startRelay({ secret: SECRET, port: 0, tickMs: 2 });
+  try {
+    for (const seed of ['harbour', 'ridge']) {
+      const start = createInitialState(`relay-${seed}`, 'Online', { createdAt: 0, seed, setup: { sides: 2 }, humans: [1] });
+      const exp = Date.now() + 120_000;
+      const peers: Peer[] = [];
+      for (const side of [0, 1] as const) {
+        const c = await client(relay.port(), signTicket(SECRET, { m: `fire-${seed}`, s: side, n: 2, u: `p${side}`, e: exp }));
+        const p = new Peer(start, side, c);
+        for (const m of c.got) p.take(m);
+        c.ws.addEventListener('message', ev => p.take(JSON.parse(String(ev.data))));
+        peers.push(p);
+      }
+      const TO = 1500;
+      await peers[1].c.when(m => m.t === 'frame' && m.upTo >= 700, 30_000);
+      // Side 1 drops out mid-battle and comes back as a new browser: it replays from the start.
+      peers[1].c.ws.close();
+      await peers[0].c.when(m => m.t === 'wait', 5000);
+      const back = await client(relay.port(), signTicket(SECRET, { m: `fire-${seed}`, s: 1, n: 2, u: 'p1', e: exp }));
+      const again = new Peer(start, 1, back);
+      again.given = Infinity; // Its person picks up from where the battle is.
+      for (const m of back.got) again.take(m);
+      back.ws.addEventListener('message', ev => {
+        again.take(JSON.parse(String(ev.data)));
+        if (again.given === Infinity && again.state.tick > 0) again.given = again.state.tick + 1;
+      });
+      await peers[0].c.when(m => m.t === 'frame' && m.upTo >= TO, 60_000);
+      await new Promise(r => setTimeout(r, 50));
+      const a = peers[0];
+      let same = 0;
+      let first = -1;
+      for (const [t, h] of a.hashes) {
+        const other = again.hashes.get(t) ?? peers[1].hashes.get(t);
+        if (other === undefined) continue;
+        if (other === h) same++;
+        else if (first < 0) first = t;
+      }
+      ok(first < 0 && same >= 25, `battle ${seed}: both peers match at every shared checkpoint (${same}${first >= 0 ? `, first apart at ${first}` : ''})`);
+      ok(a.orders.some(o => o.side === 1 && (o.action as any).type === 'place') && a.orders.some(o => o.side === 0 && (o.action as any).type === 'place'), `battle ${seed}: both people built through the relay`);
+      ok(!a.c.got.some(m => m.t === 'desync') && relay.rooms.get(`fire-${seed}`)!.desyncAt === null, `battle ${seed}: the relay saw no desync`);
+      ok(again.hashes.size > 0 && [...again.hashes].every(([t, h]) => a.hashes.get(t) === undefined || a.hashes.get(t) === h), `battle ${seed}: the peer that came back replayed into the same battle`);
+      a.c.ws.close();
+      back.ws.close();
+    }
+  } finally {
+    await relay.close();
+  }
+}
+
+(async () => {
+  tickets();
+  room();
+  await network();
+  await battles();
+  console.log(`relay: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})().catch(e => {
+  console.error(e);
+  process.exit(1);
+});

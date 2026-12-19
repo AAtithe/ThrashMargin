@@ -182,7 +182,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `?u=` unsubscribe link. Fireline is real time, so it goes by lockstep instead (`src/sim/lockstep.ts`):
   sides a person plays (`humans`), orders that name their side (`processAction(s, a, side)`), stamped with
   the tick they take effect, and `stateHash` compared between peers; `scripts/drive-lockstep.ts` is the
-  desync harness. Not yet on the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  desync harness. The relay that carries the orders is `packages/relay` (no database: it trusts only a
+  seat ticket signed with `RELAY_SECRET`; its README has the rules), tested in `npm run check` and not
+  deployed yet. Not yet on the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

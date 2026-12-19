@@ -1,0 +1,156 @@
+/**
+ * One match's room: the relay's whole job, without the network, so it can be tested on its own.
+ *
+ * The relay keeps the battle's clock and stamps every order, so no order can ever arrive late:
+ *  - The clock runs only while every seat is connected, at TICK_MS a tick. Each tick it sends every seat
+ *    `{ t: 'frame', upTo }`: the battle may now advance to `upTo`, every order before it being final.
+ *  - An order from a seat is stamped `{ tick: clock + ORDER_DELAY, side: seat, seq }`, kept in the log and
+ *    sent at once to every seat, before the frame that reaches its tick (one connection keeps its order).
+ *  - A seat that joins, or comes back, is sent the whole log, and replays the battle from its start.
+ *  - Each seat sends `{ t: 'hash', tick, hash }` at checkpoints; when two seats disagree about one tick the
+ *    room tells everyone (`desync`) and stops the clock. A desync is a bug; nothing smooths it over.
+ *
+ * The relay never runs the game and never judges an order: every browser runs the same reducer, which
+ * refuses an illegal order identically everywhere. It only checks an order's shape and size.
+ */
+
+/** Must equal ORDER_DELAY in packages/fireline/src/sim/lockstep.ts (scripts/test.ts checks it). */
+export const ORDER_DELAY = 3;
+/** One tick of a Fireline battle: ten a second. */
+export const TICK_MS = 100;
+/** The largest order the relay carries, as JSON. */
+export const MAX_ORDER_BYTES = 4096;
+/** Orders a seat may give in one second; past it the rest are dropped and the seat is told. */
+export const MAX_ORDERS_PER_SECOND = 40;
+/** The longest battle the relay keeps: two hours of ticks, then the room ends it. */
+export const MAX_TICKS = 2 * 60 * 60 * 10;
+
+export interface Order {
+  tick: number;
+  side: number;
+  seq: number;
+  action: unknown;
+}
+
+/** Something the room sends to one seat's connection. */
+export type Send = (msg: object) => void;
+
+export class Room {
+  readonly id: string;
+  readonly seats: number;
+  tick = 0;
+  log: Order[] = [];
+  desyncAt: number | null = null;
+  ended: string | null = null;
+  /** The connection now holding each seat, if any. */
+  private conns: (Send | null)[];
+  private seq: number[];
+  private hashes = new Map<number, Map<number, string>>();
+  private sent: { second: number; count: number }[];
+  /** When the room last had nobody in it, for the server to clear idle rooms. */
+  emptySince: number | null;
+
+  constructor(id: string, seats: number, now: number) {
+    this.id = id;
+    this.seats = seats;
+    this.conns = Array(seats).fill(null);
+    this.seq = Array(seats).fill(0);
+    this.sent = Array.from({ length: seats }, () => ({ second: 0, count: 0 }));
+    this.emptySince = now;
+  }
+
+  get running(): boolean {
+    return this.ended === null && this.desyncAt === null && this.conns.every(c => c !== null);
+  }
+
+  /** Seats with nobody connected. */
+  missing(): number[] {
+    return this.conns.flatMap((c, i) => (c ? [] : [i]));
+  }
+
+  /**
+   * A connection takes its seat (a second connection for one seat replaces the first, which is told).
+   * It is sent the whole log and where the clock stands; everyone hears who is still missing.
+   */
+  join(seat: number, send: Send): void {
+    const old = this.conns[seat];
+    if (old) old({ t: 'gone', reason: 'This seat was opened somewhere else' });
+    this.conns[seat] = send;
+    this.emptySince = null;
+    send({ t: 'welcome', seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended });
+    this.tellWaiting();
+  }
+
+  /** A connection closed. Only the connection holding the seat frees it. */
+  leave(seat: number, send: Send, now: number): void {
+    if (this.conns[seat] !== send) return;
+    this.conns[seat] = null;
+    if (this.conns.every(c => c === null)) this.emptySince = now;
+    this.tellWaiting();
+  }
+
+  private tellWaiting(): void {
+    const missing = this.missing();
+    this.broadcast(missing.length ? { t: 'wait', missing } : { t: 'go', upTo: this.tick });
+  }
+
+  private broadcast(msg: object): void {
+    for (const c of this.conns) if (c) c(msg);
+  }
+
+  /** An order from a seat: shape and rate checked, stamped, kept and sent to everyone. Null when taken. */
+  order(seat: number, action: unknown, now: number): string | null {
+    if (this.ended !== null) return 'The battle is over';
+    if (!action || typeof action !== 'object' || Array.isArray(action) || typeof (action as { type?: unknown }).type !== 'string') return 'Not an order';
+    if ((action as { type: string }).type === 'tick') return 'Nobody orders the clock';
+    if (JSON.stringify(action).length > MAX_ORDER_BYTES) return 'The order is too large';
+    const second = Math.floor(now / 1000);
+    const r = this.sent[seat];
+    if (r.second !== second) {
+      r.second = second;
+      r.count = 0;
+    }
+    if (++r.count > MAX_ORDERS_PER_SECOND) return 'Too many orders at once';
+    const o: Order = { tick: this.tick + ORDER_DELAY, side: seat, seq: this.seq[seat]++, action };
+    this.log.push(o);
+    this.broadcast({ t: 'order', order: o });
+    return null;
+  }
+
+  /** A seat's fingerprint of the battle at a tick. Two seats disagreeing is a desync: everyone is told, and the clock stops. */
+  hash(seat: number, tick: unknown, hash: unknown): void {
+    if (!Number.isInteger(tick) || (tick as number) < 0 || (tick as number) > this.tick || typeof hash !== 'string' || hash.length > 64) return;
+    const t = tick as number;
+    let at = this.hashes.get(t);
+    if (!at) {
+      at = new Map();
+      this.hashes.set(t, at);
+    }
+    at.set(seat, hash);
+    if (this.desyncAt === null && new Set(at.values()).size > 1) {
+      this.desyncAt = t;
+      this.broadcast({ t: 'desync', tick: t, hashes: Object.fromEntries(at) });
+    }
+    // Once every seat has reported a tick, it is settled and forgotten.
+    if (at.size === this.seats) this.hashes.delete(t);
+    for (const k of this.hashes.keys()) if (k < this.tick - 600) this.hashes.delete(k);
+  }
+
+  /** A seat says the battle is over (it was won): the clock stops for everyone. */
+  end(reason: string): void {
+    if (this.ended !== null) return;
+    this.ended = reason.slice(0, 200);
+    this.broadcast({ t: 'ended', reason: this.ended, upTo: this.tick });
+  }
+
+  /** One tick of the clock, while every seat is here: everyone may advance to the new tick. */
+  advance(): void {
+    if (!this.running) return;
+    if (this.tick >= MAX_TICKS) {
+      this.end('The battle reached the relay\'s two-hour limit');
+      return;
+    }
+    this.tick++;
+    this.broadcast({ t: 'frame', upTo: this.tick });
+  }
+}

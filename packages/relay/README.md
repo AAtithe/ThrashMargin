@@ -1,0 +1,45 @@
+# The relay
+
+Carries a lockstep battle's orders between the browsers playing it (`multiplayer-scope.md` §3.4 and
+§4.5). It runs no game and holds no database: every browser runs Fireline's own simulation
+(`packages/fireline/src/sim/lockstep.ts`), and the relay keeps the clock, stamps each order with the
+tick it takes effect, keeps the battle's orders so a browser that drops out can replay, and compares the
+browsers' fingerprints of the battle.
+
+It is not deployed yet. Where it runs is decision 5 in `multiplayer-scope.md` §7.
+
+## Running it
+
+```
+RELAY_SECRET=<at least 32 characters> RELAY_ORIGINS=https://<the portal's origin> npm start --workspace=packages/relay
+```
+
+- `RELAY_SECRET`: shared with the portal, which signs the seat tickets (`src/ticket.ts`). The relay
+  refuses to start without one. Never the same value as `JWT_SECRET`.
+- `RELAY_ORIGINS`: the origins whose pages may connect, comma-separated. Leave it unset only in
+  development.
+- `PORT`: where to listen (default 8787). `GET /health` answers `ok <rooms>`.
+
+On Render: a Web Service, Node, build command `npm ci`, start command
+`npm start --workspace=packages/relay`, health check path `/health`, one instance (rooms live in
+memory, so a second instance would split a battle's two players). The portal's CSP must allow
+`connect-src wss://<the relay's host>`.
+
+## The rules it keeps
+
+- A browser's first message is `{ t: 'hello', ticket }`; nothing else is read before it, and a
+  connection that has not said hello in ten seconds is closed.
+- A ticket names one seat of one match and expires in five minutes. It is the portal's word that the
+  account holds that seat: the relay never sees a session.
+- The clock runs at ten ticks a second only while every seat is connected.
+- An order is stamped three ticks ahead of the clock and sent to every seat at once, so it always
+  arrives before the frame that reaches its tick. No order is late, and none is judged: every browser's
+  reducer refuses an illegal one alike. The relay checks only shape, size (4 KB) and rate (40 a second).
+- Two seats' fingerprints differing at a tick is a desync: everyone is told and the clock stops.
+- Rooms nobody has been in for 30 minutes are cleared; a battle stops at two hours.
+
+## Tests
+
+`npm test --workspace=packages/relay` (inside `npm run check`): tickets, a room on its own, the
+service over real sockets, and two Fireline battles played through it by scripted people, one side
+dropping out and coming back, every checkpoint's fingerprint compared.
