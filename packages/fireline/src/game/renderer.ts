@@ -1,3 +1,4 @@
+import { fuelMaxOf } from '../sim/air';
 import { dockTile } from '../sim/grid';
 import { centreOf, cutOff, isProducer, linkedHubs, supplyOn } from '../sim/supply';
 import { SUPPLY_LINK_RANGE, SUPPLY_SERVE_RANGE } from '../sim/rules';
@@ -61,6 +62,9 @@ import { camoHidden, dugIn, infantryCommandOn, suppressed } from '../sim/infantr
 // Armour Command (round 11): ambushes, smoke, mines and wrecks.
 import { ambushHidden, mineSeen, veiled } from '../sim/armour';
 import { drawMine, drawSmoke, drawWreck } from './fx/armour';
+// Naval Command (round 12): sea mines.
+import { seaMineSeen } from '../sim/navalcommand';
+import { drawSeaMine } from './fx/naval';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { drawGeneralAuras } from './art';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
@@ -769,6 +773,14 @@ export class Renderer {
         const y = m.y * TILE;
         if (!inView(x, y) || !mineSeen(cur, m, 0)) continue;
         drawMine(ctx, m, x, y, TILE, TEAM[m.owner].main, t);
+      }
+    // Naval Command (round 12): the sea mines side 0 knows of.
+    if (cur.seaMines)
+      for (const m of cur.seaMines) {
+        const x = m.x * TILE;
+        const y = m.y * TILE;
+        if (!inView(x, y) || !seaMineSeen(cur, m, 0)) continue;
+        drawSeaMine(ctx, m, x, y, TILE, TEAM[m.owner].main, t);
       }
     drawn.sort((a, b) => a.y - b.y);
     aloft.sort((a, b) => a.y - b.y);
@@ -1581,6 +1593,17 @@ export class Renderer {
         ctx.fillRect(x - 14, top + 4, 28, 2.5);
         ctx.fillStyle = '#e8d27a';
         ctx.fillRect(x - 14, top + 4, 28 * share, 2.5);
+      }
+      // Island and Expanse, round two: fuel on the Island, under the ammunition, turning red below a third.
+      // Always shown for side 0's aircraft there, so a long flight's margin can be read without selecting it.
+      if (u.owner === 0 && u.fuel !== undefined) {
+        const tank = fuelMaxOf(cur, u) || 1;
+        const share = Math.max(0, Math.min(1, u.fuel / tank));
+        const row = AIR_AMMO[u.kind] && ov.selected.has(u.id) ? top + 7.5 : top + 4;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(x - 14, row, 28, 2.5);
+        ctx.fillStyle = share < 0.34 ? '#e2553f' : '#7fc8e8';
+        ctx.fillRect(x - 14, row, 28 * share, 2.5);
       }
       const vet = u.vet ?? 0;
       if (vet > 0) chevrons(ctx, x + 16, top + 2, Math.min(2, vet));

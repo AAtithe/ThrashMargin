@@ -2,7 +2,7 @@ import type { BuildingKind, Owner, UnitKind } from '../sim/rules';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import type { SiteKind } from '../sim/rules';
 import type { Building, GameState } from '../sim/types';
-import { BUILDINGS, SUPPLY_LINK_RANGE } from '../sim/rules';
+import { BUILDINGS, SITES as SITE_SPECS, SUPPLY_LINK_RANGE } from '../sim/rules';
 import { townGarrisonMax } from '../sim/grand';
 import { ART, TEAM } from '../theme';
 
@@ -363,11 +363,23 @@ export function drawUnit(ctx: Ctx, kind: UnitKind, owner: Owner, x: number, y: n
     case 'heavybomber':
       drawHeavyBomber(ctx, team, pose);
       break;
+    // Island and Expanse, round two.
+    case 'blackhawk':
+    case 'lifter':
+    case 'sonicjet':
+      drawAircraft(ctx, kind, team, pose);
+      break;
     case 'gunboat':
     case 'destroyer':
     case 'submarine':
     case 'battleship':
     case 'landingcraft':
+    // Naval Command (round 12).
+    case 'frigate':
+    case 'cruiser':
+    case 'minesweeper':
+    // Round two.
+    case 'aircraftcarrier':
       drawShip(ctx, kind, team, pose);
       break;
     // round5:C begin. Engineering vehicles (fireline-round5-design.md): its units' cases, appended here.
@@ -1240,9 +1252,9 @@ function stealthRipple(ctx: Ctx, ang: number, t: number) {
  * capturing side's colour.
  */
 export function drawSite(ctx: Ctx, kind: SiteKind, owner: Owner | null, x: number, y: number, t: number, capture: { by: Owner; progress: number } | null, militia: number | null = null): void {
-  // Grand War: a town is 3 by 3; every other site 2 by 2.
-  const w = (kind === 'town' ? 3 : 2) * TILE;
-  const h = (kind === 'town' ? 3 : 2) * TILE;
+  // Grand War: a town is 3 by 3; the Island map's Arsenal 4 by 4; every other site 2 by 2.
+  const w = SITE_SPECS[kind].w * TILE;
+  const h = SITE_SPECS[kind].h * TILE;
   const flag = owner === null ? { main: SITE_ART.neutral, dark: SITE_ART.neutralDark, light: SITE_ART.neutralLight } : TEAM[owner];
   baseAlpha = ctx.globalAlpha;
   ctx.save();
@@ -1530,7 +1542,68 @@ function siteTown(ctx: Ctx, w: number, h: number, t: number, held: boolean, L: n
   if (L & LV) lamp(ctx, w - 14, 30, held, '#ffd36a', t, 3, true);
 }
 
-const SITES: Record<SiteKind, SiteFn> = { derrick: siteDerrick, hospital: siteHospital, relay: siteRelay, town: siteTown };
+/**
+ * The Island map's Arsenal (fireline-maps-island-expanse.md): two long works halls under tiled
+ * gables, their chimneys, a slipway down to the sea with a hull on it, and a crane over the yard.
+ */
+function siteArsenal(ctx: Ctx, w: number, h: number, t: number, held: boolean, L: number) {
+  if (L & ST) {
+    // The slipway, along the bottom edge, and the hull building on it.
+    ctx.fillStyle = 'rgba(30,24,16,0.45)';
+    ctx.fillRect(14, h - 30, w - 28, 18);
+    ctx.fillStyle = BS.stone.dark;
+    for (let x = 18; x < w - 16; x += 8) ctx.fillRect(x, h - 29, 2, 16);
+    ctx.fillStyle = BS.iron.dark;
+    ctx.beginPath();
+    ctx.moveTo(26, h - 26);
+    ctx.lineTo(w - 36, h - 26);
+    ctx.lineTo(w - 22, h - 21);
+    ctx.lineTo(w - 36, h - 16);
+    ctx.lineTo(26, h - 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    // The two halls.
+    gable(ctx, 12, 12, w / 2 - 16, 50, 'y', 0.5, BS.tile, 'tile', null, 4);
+    gable(ctx, w / 2 + 4, 12, w / 2 - 16, 50, 'y', 0.5, BS.tile, 'tile', null, 4);
+    chimney(ctx, 22, 16, 4, BS.stone, 6);
+    chimney(ctx, w - 22, 16, 4, BS.stone, 6);
+    // The yard between the halls and the slipway: stacked crates and shells.
+    crate(ctx, 16, 70, 8, '#9c8458');
+    crate(ctx, 26, 72, 6, '#8a744b');
+    crate(ctx, w - 26, 70, 8, '#9c8458');
+    ctx.fillStyle = BS.iron.dark;
+    for (let i = 0; i < 4; i++) {
+      circle(ctx, w / 2 - 9 + i * 6, 76, 2.2);
+      ctx.fill();
+    }
+  }
+  if (L & LV) {
+    // The crane: a jib that swings over the slipway while the works are held.
+    const cx = w / 2;
+    const cy = h - 40;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(held ? Math.sin(t * 0.5) * 0.6 : 0.3);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(-4, 2, 44, 4);
+    ctx.fillStyle = '#c99a2a';
+    ctx.fillRect(-6, -2.5, 46, 5);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(-6, -2.5, 46, 5);
+    ctx.restore();
+    ctx.fillStyle = BS.iron.dark;
+    circle(ctx, cx, cy, 4);
+    ctx.fill();
+    lamp(ctx, 14, h - 34, held, '#ffd36a', t, 3, true);
+    lamp(ctx, w - 14, h - 34, held, '#ffd36a', t, 3, true);
+  }
+}
+
+const SITES: Record<SiteKind, SiteFn> = { derrick: siteDerrick, hospital: siteHospital, relay: siteRelay, town: siteTown, arsenal: siteArsenal };
 
 /**
  * The renderer's one call before the structures: every site side 0 has seen (any tile of it
@@ -1540,7 +1613,7 @@ const SITES: Record<SiteKind, SiteFn> = { derrick: siteDerrick, hospital: siteHo
 export function drawSiteLayer(ctx: Ctx, s: GameState, explored: string, vis: Uint8Array, rt: number, t: number): void {
   for (const site of s.sites ?? []) {
     let seen = false;
-    for (let y = site.y; y < site.y + 2 && !seen; y++) for (let x = site.x; x < site.x + 2; x++) if (explored.charCodeAt(y * s.mapW + x) === 49) seen = true;
+    for (let y = site.y; y < site.y + SITE_SPECS[site.kind].h && !seen; y++) for (let x = site.x; x < site.x + SITE_SPECS[site.kind].w; x++) if (explored.charCodeAt(y * s.mapW + x) === 49) seen = true;
     if (!seen) continue;
     // Grand War: a town shows what is left of its militia.
     const militia = site.kind === 'town' ? (site.garrison ?? 0) / Math.max(1, townGarrisonMax(s)) : null;
@@ -1614,7 +1687,7 @@ export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: 
 
 // ---- The naval war (2026-11-11) ----------------------------------------------------------------
 
-type ShipKind = 'gunboat' | 'destroyer' | 'submarine' | 'battleship' | 'landingcraft';
+type ShipKind = 'gunboat' | 'destroyer' | 'submarine' | 'battleship' | 'landingcraft' | /* Naval Command (round 12) */ 'frigate' | 'cruiser' | 'minesweeper' | /* round two */ 'aircraftcarrier';
 
 /** Hull length and beam of each ship, in pixels, nose along +x. */
 const SHIP_SIZE: Record<ShipKind, [number, number]> = {
@@ -1623,6 +1696,12 @@ const SHIP_SIZE: Record<ShipKind, [number, number]> = {
   submarine: [30, 7],
   battleship: [50, 14],
   landingcraft: [30, 13],
+  // Naval Command (round 12).
+  frigate: [30, 8],
+  cruiser: [42, 11],
+  minesweeper: [24, 8],
+  // Island and Expanse, round two: the flat-top, longest of all.
+  aircraftcarrier: [56, 16],
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -6960,6 +7039,117 @@ function drawShipyard(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPos
   }
 }
 
+/**
+ * Naval Command (round 12): the Dry Dock. A drained stone basin with stepped altars down its sides, a
+ * hull on the keel blocks in grey plating with the side's band, a caisson gate at the water's end, and
+ * a travelling crane in the side's colour on rails along the dock's length.
+ */
+function drawDryDock(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const on = !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    // The basin: stepped altars falling to a dark floor.
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = mix(BS.stone.main, BS.stone.dark, 0.25 + i * 0.2);
+      ctx.fillRect(20 + i * 3, 10 + i * 2, w - 40 - i * 6, h - 22 - i * 2);
+    }
+    ctx.fillStyle = mix(BS.stone.dark, LB.ink, 0.4);
+    ctx.fillRect(29, 16, w - 58, h - 30);
+    if (lod(ctx) >= 1.25) ruled(ctx, 20, 10, w - 20, h - 12, 3, true, BS.joint, 0.3, 1);
+    // Keel blocks and the hull on them.
+    ctx.fillStyle = BS.timber.main;
+    for (let y = 22; y < h - 22; y += 7) ctx.fillRect(w / 2 - 3, y, 6, 2);
+    ctx.save();
+    ctx.translate(w / 2, h / 2 - 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.save();
+    ctx.translate(-3, 3);
+    hullPath(ctx, 54, 20);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = litGrad(ctx, -Math.PI / 2, 14, '#aeb6b5', '#59615f');
+    hullPath(ctx, 54, 20);
+    ctx.fill();
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = team.main;
+    ctx.fillRect(-22, -1.2, 36, 2.4);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(-22, -1.8, 36, 0.6);
+    ctx.restore();
+    // The caisson gate across the foot, in the side's colour, and the sea beyond it.
+    ctx.fillStyle = BS.water;
+    ctx.fillRect(22, h - 10, w - 44, 6);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(20, h - 13, w - 40, 3.4);
+    ctx.fillStyle = team.stripe;
+    ctx.fillRect(20, h - 12, w - 40, 0.7);
+    rails(ctx, 12, 8, 12, h - 16, 3);
+    rails(ctx, w - 12, 8, w - 12, h - 16, 3);
+    // The pump house, top right, and its badge.
+    gable(ctx, w - 22, 4.6, 16, 14, 'x', 0.5, team, 'tile', team.stripe, 3);
+    roofBadge(ctx, team, w - 14, 11.6, 2.4);
+  }
+  if (L & LV) {
+    // The travelling crane, running along the dock on its rails.
+    const gy = on ? 18 + (Math.sin(p.t * 0.2) * 0.5 + 0.5) * 44 : 34;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(12, gy + 4, w - 22, 5);
+    ctx.fillStyle = team.main;
+    ctx.fillRect(9, gy, w - 18, 5);
+    ctx.fillStyle = mix(team.main, team.light, 0.5);
+    ctx.fillRect(9, gy, w - 18, 1.2);
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(9, gy, w - 18, 5);
+    const slide = on ? (Math.sin(p.t * 0.5) * 0.5 + 0.5) * (w - 40) : (w - 40) / 2;
+    ctx.fillStyle = LB.signal;
+    ctx.fillRect(16 + slide, gy - 1, 6, 7);
+    if (p.working) lamp(ctx, 8, h - 20, on, '#7dff8a', p.t, 2);
+    lamp(ctx, w - 8, h - 20, on, '#7dff8a', p.t, 2);
+  }
+}
+
+/** Naval Command (round 12): the Coastal Gun. A concrete casemate on the shore and a long naval gun that turns. */
+function drawCoastalGun(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const cx = w / 2;
+  const cy = h / 2;
+  if (L & ST) {
+    plinth(ctx, 3, 3, w - 6, h - 6);
+    emplacement(ctx, cx, cy, 22);
+    ctx.fillStyle = team.stripe;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      ctx.fillRect(cx + Math.cos(a) * 24 - 0.8, cy + Math.sin(a) * 24 - 0.8, 1.6, 1.6);
+    }
+  }
+  if (L & LV) {
+    const a = p.turret;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(a);
+    const recoil = Math.max(0, 4 - p.sinceShot * 14);
+    gun(ctx, a, team, 6, 26, 4.2, recoil, p.sinceShot < 0.15);
+    turretShadow(ctx, a, GUN_HEAD);
+    ctx.save();
+    ctx.scale(1.5, 1.5);
+    const top = facet(ctx, GUN_HEAD, a, 1.3, team, TURRET_LIFT);
+    ctx.strokeStyle = team.stripe;
+    alpha(ctx, 0.6);
+    ctx.lineWidth = 0.45;
+    poly(ctx, inset(top, 0.6));
+    ctx.stroke();
+    alpha(ctx, 1);
+    insignia(ctx, team, -2.8, 0, 1.7);
+    ctx.restore();
+    ctx.restore();
+    lamp(ctx, w - 8, h - 8, !p.lowPower, '#ff4a3a', p.t, 4, true);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Tier three and the high tiers: the Prototype Works, Battle Command, the Reactor Complex, the
 // Fortress.
@@ -8595,6 +8785,9 @@ const STRUCTURES: Record<BuildingKind, StructureFn> = {
   infantryschool: drawInfantrySchool,
   // Armour Command (round 11).
   armourworks: drawArmourWorks,
+  // Naval Command (round 12).
+  drydock: drawDryDock,
+  coastalgun: drawCoastalGun,
 };
 
 /** A Sandbag Wall's look follows its damage in three bands (whole, knocked about, breached). */
@@ -10222,7 +10415,7 @@ function drawGeneral(ctx: Ctx, team: Team, p: UnitPose) {
 // sonar's pulse are drawn live.
 
 /** Each ship's catalogue number (the 6x family: hulls). */
-const SHIP_NO: Record<ShipKind, string> = { gunboat: '62', landingcraft: '64', submarine: '66', destroyer: '67', battleship: '69' };
+const SHIP_NO: Record<ShipKind, string> = { gunboat: '62', landingcraft: '64', submarine: '66', destroyer: '67', battleship: '69', /* Naval Command (round 12) */ minesweeper: '71', frigate: '73', cruiser: '75', /* round two */ aircraftcarrier: '79' };
 
 /** A hull's plan, nose along +x, clockwise on screen: a trainera's fine bow, or a blunt ramp bow. */
 function hullPlan(kind: ShipKind): Pt[] {
@@ -10640,6 +10833,82 @@ function shipDeck(ctx: Ctx, kind: ShipKind, team: Team, a: number, cargo: number
         ctx.fillRect(-8.0, s * 3.2 - 0.35, 3.2, 0.7);
       }
     }
+  } else if (kind === 'frigate') {
+    // Naval Command (round 12): a slim hull, the bridge forward, and two box launchers abaft it.
+    barbette(ctx, 10, 1.8);
+    deckhouse(ctx, a, 0.2, 6.2, 2.6);
+    deckhouse(ctx, a, 3.6, 2.6, 1.8, true, { main: '#ece6d8', dark: '#8a8476', light: '#ffffff' });
+    insignia(ctx, team, 2.0, 0, 1.15);
+    funnel(ctx, a, team, -2.8, 1.6, 1.3);
+    mast(ctx, 0.8, 2.4);
+    for (const s of [-1, 1]) {
+      gfacet(ctx, box(-9.6, s > 0 ? 0.5 : -3.1, 4.4, 2.6), a, 0.35, LB.gunmetal, 0.12, 0.45);
+      if (fine) {
+        ctx.fillStyle = LB.ink;
+        for (let i = 0; i < 4; i++) ctx.fillRect(-9.1 + i * 1.05, s > 0 ? 1.1 : -2.5, 0.6, 1.4);
+      }
+    }
+    numeral(ctx, no, 12.4, 0, 1.6, team.stripe, Math.PI / 2);
+    // The helicopter pad at the stern.
+    ctx.strokeStyle = team.stripe;
+    ctx.lineWidth = 0.35;
+    circle(ctx, -12.6, 0, 1.9);
+    ctx.stroke();
+  } else if (kind === 'cruiser') {
+    // Naval Command (round 12): a long hull with a gun forward and rows of missile cells.
+    barbette(ctx, 15, 2.6);
+    deckhouse(ctx, a, 2.0, 8.0, 3.6);
+    deckhouse(ctx, a, 6.2, 3.4, 2.6, true, { main: '#ece6d8', dark: '#8a8476', light: '#ffffff' });
+    insignia(ctx, team, 4.0, 0, 1.35);
+    funnel(ctx, a, team, -1.2, 1.9, 1.5);
+    funnel(ctx, a, team, -5.0, 1.9, 1.5);
+    mast(ctx, 3.0, 3.0);
+    for (const x0 of [8.8, -14.6]) {
+      gfacet(ctx, box(x0, -3.2, 5.0, 6.4), a, 0.35, LB.gunmetal, 0.1, 0.45);
+      ctx.fillStyle = fine ? LB.ink : 'rgba(10,12,14,0.6)';
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) ctx.fillRect(x0 + 0.45 + i * 1.15, -2.7 + j * 1.45, 0.75, 1.0);
+    }
+    numeral(ctx, no, 18.6, 0, 2.0, team.stripe, Math.PI / 2);
+    courtLines(ctx, -20.2, -17.0, -3.0, 1.2, 6, team.stripe);
+    courtLines(ctx, -20.2, -17.0, 1.8, 1.2, 6, team.stripe);
+  } else if (kind === 'aircraftcarrier') {
+    // Round two: a flight deck of graphite end to end, its centreline dashed in bone, landing spots ringed
+    // in the stripe, the island to starboard with the side's funnel band, and a flak mount at each corner.
+    gfacet(ctx, box(-L / 2 + 1.4, -B / 2 + 1.1, L - 4.2, B - 2.2), a, 0.3, { main: '#3a3f44', dark: '#1e2124', light: '#5a6066' }, 0.1, 0.4);
+    ctx.fillStyle = LB.bone;
+    for (let i = 0; i < 9; i++) ctx.fillRect(-L / 2 + 3 + i * 5, -0.2, 2.6, 0.4);
+    for (let i = 0; i < 4; i++) {
+      ctx.strokeStyle = team.stripe;
+      ctx.lineWidth = 0.4;
+      circle(ctx, 14 - i * 9, -2.2, 1.6);
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(0, B / 2 - 3.2);
+    deckhouse(ctx, a, 2, 9, 3.2);
+    deckhouse(ctx, a, 2.6, 4, 2.2, true, { main: '#ece6d8', dark: '#8a8476', light: '#ffffff' });
+    funnel(ctx, a, team, 0.4, 1.8, 1.4);
+    mast(ctx, 4.2, 2.4);
+    ctx.restore();
+    insignia(ctx, team, -14, 3.6, 1.2);
+    numeral(ctx, no, L / 2 - 5, 0, 2.4, team.stripe, Math.PI / 2);
+    for (const [x, y] of [[L / 2 - 6, -B / 2 + 2], [L / 2 - 6, B / 2 - 2], [-L / 2 + 4, -B / 2 + 2], [-L / 2 + 4, B / 2 - 2]]) disc(ctx, x, y, 1.2, LB.ink, 0.25);
+  } else if (kind === 'minesweeper') {
+    // Naval Command (round 12): a small gun forward, the house amidships, mine rails and a davit aft.
+    barbette(ctx, 7.6, 1.5);
+    deckhouse(ctx, a, -1.8, 6.0, 2.4);
+    insignia(ctx, team, 0.8, 0, 1.05);
+    funnel(ctx, a, team, -3.2, 1.3, 1.1);
+    mast(ctx, 1.2, 2.2);
+    numeral(ctx, no, 9.6, 0, 1.6, team.stripe, Math.PI / 2);
+    // The mines waiting on their rails: dark spheres in two rows down the quarterdeck.
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = LB.graphite;
+      ctx.fillRect(-11.4, s * 2.2 - 0.25, 6.6, 0.5);
+      for (let i = 0; i < 3; i++) disc(ctx, -10.4 + i * 2.2, s * 2.2, 0.8, LB.ink, 0.25);
+    }
+    // The sweep's float at the stern, in the stripe.
+    disc(ctx, -11.8, 0, 0.7, team.stripe, 0.2);
   } else {
     barbette(ctx, 17, 3.6);
     barbette(ctx, 10.5, 3.4);
@@ -10673,7 +10942,7 @@ function shipDeck(ctx: Ctx, kind: ShipKind, team: Team, a: number, cargo: number
 }
 
 /** Half the side of each ship's stamp. */
-const SHIP_HALF: Record<ShipKind, number> = { gunboat: 18, landingcraft: 21, submarine: 21, destroyer: 24, battleship: 34 };
+const SHIP_HALF: Record<ShipKind, number> = { gunboat: 18, landingcraft: 21, submarine: 21, destroyer: 24, battleship: 34, /* Naval Command (round 12) */ minesweeper: 18, frigate: 22, cruiser: 29, /* round two */ aircraftcarrier: 38 };
 const SHIP_ANGLES = 64;
 
 /**
@@ -10719,7 +10988,11 @@ function drawShip(ctx: Ctx, kind: ShipKind, team: Team, p: UnitPose) {
     shipTurret(ctx, team, a, 17, 3.6, rel, 10, 3, kick, flash);
     shipTurret(ctx, team, a, 10.5, 3.4, rel, 9, 3, kick, flash);
     shipTurret(ctx, team, a, -16, 3.4, rel, 9, 3, kick, flash);
-  }
+  } else if (kind === 'frigate') shipTurret(ctx, team, a, 10, 1.8, rel, 5, 1, kick * 0.4, false);
+  else if (kind === 'cruiser') shipTurret(ctx, team, a, 15, 2.6, rel, 7, 1, kick * 0.4, false);
+  else if (kind === 'minesweeper') shipTurret(ctx, team, a, 7.6, 1.5, rel, 4, 1, kick, flash);
+  // Round two: the carrier's forward flak mount.
+  else if (kind === 'aircraftcarrier') shipTurret(ctx, team, a, L / 2 - 6, 1.4, rel, 4, 2, kick, flash);
   hullDamage(ctx, hp, p.t, L * 0.5, B * 0.5, 'live');
   ctx.restore();
 }
@@ -10772,7 +11045,11 @@ type AirKind =
   | 'firebrand'
   | 'heavybomber'
   | 'shadowbomber'
-  | 'stratos';
+  | 'stratos'
+  // Round two.
+  | 'blackhawk'
+  | 'lifter'
+  | 'sonicjet';
 type AirPart = 'body' | 'live';
 
 /** Positive shoelace: the winding `inset` and `gfacet` expect. */
@@ -11150,6 +11427,80 @@ const PLANS: Record<AirKind, Plan> = {
       [-14.2, 1.2],
     ]),
   },
+  // Island and Expanse, round two: the Black Hawk (the Gunship's frame, larger), the Heavy Lifter (the Heavy
+  // Bomber's wing on a wide-bodied hull) and the Sonic Jet (the Strike Fighter's, smaller).
+  blackhawk: {
+    s: 1.18,
+    wings: [cw(chamfer(-2.5, -9.5, 5, 19, 1.2))],
+    tails: [
+      cw([
+        [-19.2, -1.3],
+        [-21.8, -5.4],
+        [-19.8, -5.4],
+        [-16.8, -1.3],
+      ]),
+    ],
+    fus: cw([
+      [-6, -3.6],
+      [4, -4.6],
+      [9.6, -3.2],
+      [12, 0],
+      [9.6, 3.2],
+      [4, 4.6],
+      [-6, 3.6],
+      [-9, 0],
+    ]),
+    extra: [cw(chamfer(-20, -1.3, 13, 2.6, 0.8))],
+    rotors: [[0, 16]],
+  },  lifter: {
+    s: 1.45,
+    wings: pair([
+      [3.2, -2.8],
+      [-1.6, -20],
+      [-7.2, -20],
+      [-6.6, -2.8],
+    ]),
+    tails: pair([
+      [-13, -1.6],
+      [-16.4, -7],
+      [-18.8, -7],
+      [-17.4, -1.6],
+    ]),
+    fus: cw([
+      [-19.4, -3.06],
+      [-17, -4.42],
+      [8, -5.95],
+      [14, -4.42],
+      [16.4, 0.0],
+      [14, 4.42],
+      [8, 5.95],
+      [-17, 4.42],
+      [-19.4, 3.06],
+    ]),
+  },  sonicjet: {
+    s: 0.9,
+    wings: pair([
+      [3, -2.2],
+      [-6, -13],
+      [-9.5, -13],
+      [-6.6, -2.2],
+    ]),
+    tails: pair([
+      [-9, -1.8],
+      [-14, -6],
+      [-15.4, -6],
+      [-13.4, -1.8],
+    ]),
+    fus: cw([
+      [-13.4, -2.2],
+      [3, -2.7],
+      [10, -2],
+      [15.4, 0],
+      [10, 2],
+      [3, 2.7],
+      [-13.4, 2.2],
+    ]),
+  },
 };
 
 /** Catalogue numbers: 8x rotorcraft and drones, 9x fixed wing. */
@@ -11170,6 +11521,10 @@ const AIR_NO: Record<AirKind, string> = {
   heavybomber: '97',
   shadowbomber: '98',
   stratos: '99',
+  // Round two.
+  blackhawk: '87',
+  lifter: '89',
+  sonicjet: '9S',
 };
 
 /** Half the side of each aircraft's stamp. */
@@ -11190,6 +11545,10 @@ const AIR_HALF: Record<AirKind, number> = {
   heavybomber: 34,
   shadowbomber: 26,
   stratos: 26,
+  // Round two.
+  blackhawk: 30,
+  lifter: 38,
+  sonicjet: 19,
 };
 
 /** A wing or tail plane in the side's colour, held a shade down, lit per facing. */
@@ -11501,11 +11860,11 @@ function planform(ctx: Ctx, kind: AirKind, team: Team, a: number, fine: boolean,
 /** Each aircraft's airframe (part 'body', stamped) and its moving parts (part 'live'). */
 type AirFn = (ctx: Ctx, team: Team, p: UnitPose, a: number, part: AirPart) => void;
 
-function gunshipArt(kind: 'gunship' | 'kestrel'): AirFn {
+function gunshipArt(kind: 'gunship' | 'kestrel' | 'blackhawk'): AirFn {
   return (ctx, team, p, a, part) => {
     const fine = lod(ctx) >= FINE;
     const firing = p.firing ?? p.sinceShot < 0.15;
-    const blades = kind === 'kestrel' ? 2 : 3;
+    const blades = kind === 'kestrel' ? 2 : kind === 'blackhawk' ? 4 : 3;
     if (part === 'live') {
       rotor(ctx, team, -20.2, 2.4, 2.8, 2, -p.t * 60);
       if (firing && p.sinceShot < 0.1) for (const s of [-1, 1]) cutFlash(ctx, 4.6, s * 8.4, 3);
@@ -11740,13 +12099,13 @@ const reconArt: AirFn = (ctx, team, p, a, part) => {
   numeral(ctx, AIR_NO.reconplane, -6.4, 0, 1.6, team.stripe, Math.PI / 2);
 };
 
-function jetArt(kind: 'interceptor' | 'strikefighter' | 'jammer' | 'pathfinder'): AirFn {
+function jetArt(kind: 'interceptor' | 'strikefighter' | 'jammer' | 'pathfinder' | 'sonicjet'): AirFn {
   return (ctx, team, p, a, part) => {
     const fine = lod(ctx) >= FINE;
     const firing = p.firing ?? p.sinceShot < 0.15;
     const P = PLANS[kind];
     const tail = P.fus.reduce((m, q) => Math.min(m, q[0]), 0);
-    const twin = kind === 'strikefighter' || kind === 'pathfinder';
+    const twin = kind === 'strikefighter' || kind === 'pathfinder' || kind === 'sonicjet';
     if (part === 'live') {
       if (p.moving) {
         if (twin) for (const s of [-1, 1]) burner(ctx, tail, s * 1.3, 0.9, 6, p.t + s);
@@ -11856,10 +12215,10 @@ function jetArt(kind: 'interceptor' | 'strikefighter' | 'jammer' | 'pathfinder')
   };
 }
 
-function bomberArt(kind: 'bomber' | 'firebrand' | 'heavybomber'): AirFn {
+function bomberArt(kind: 'bomber' | 'firebrand' | 'heavybomber' | 'lifter'): AirFn {
   return (ctx, team, p, a, part) => {
     const fine = lod(ctx) >= FINE;
-    const heavy = kind === 'heavybomber';
+    const heavy = kind === 'heavybomber' || kind === 'lifter';
     const engines: [number, number][] = heavy
       ? [
           [1.6, 6.5],
@@ -12088,6 +12447,10 @@ const AIR_ART: Record<AirKind, AirFn> = {
   heavybomber: bomberArt('heavybomber'),
   shadowbomber: shadowArt,
   stratos: stratosArt,
+  // Round two.
+  blackhawk: gunshipArt('blackhawk'),
+  lifter: bomberArt('lifter'),
+  sonicjet: jetArt('sonicjet'),
 };
 const AIR_ANGLES = 64;
 

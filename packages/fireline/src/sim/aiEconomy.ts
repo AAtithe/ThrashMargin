@@ -10,11 +10,11 @@
  */
 import { canQueue, doQueue, doSell, placementProblem } from './commands';
 import { doProject, productionOn, projectProblem } from './production';
-import { FARM_TICKS, FOOD_TICKS, PROJECTS, QUARTERS_FOOD, type ProjectId } from './rules';
+import { FARM_TICKS, FOOD_TICKS, PROJECTS, QUARTERS_FOOD, TECHNICIANS_PER_CENTRE, type ProjectId } from './rules';
 import { upkeepDue, upkeepOn } from './upkeep';
 import { dist, occupancy } from './grid';
 import { centreOf, cutOff, linkedHubs, supplyOn } from './supply';
-import { NO_OWNER, territoryGrid, territoryOn } from './territory';
+import { NO_OWNER, techNeed, territoryGrid, territoryOn } from './territory';
 import { industryOn, wellDry } from './industry';
 import { countBuildings, isStructure } from './state';
 import { MUNITION_UNITS, UNITS, type UnitKind, CLAIM_RADIUS, FUEL_WELL_MIN_ORE, FUEL_WELL_REACH, SUPPLY_LINK_RANGE, SUPPLY_SERVE_RANGE, type BuildingKind, type Owner } from './rules';
@@ -80,6 +80,8 @@ export function wellFocus(s: GameState, owner: Owner, home: Pt): Pt | null {
   let best: Pt | null = null;
   let bestScore = -Infinity;
   const r = FUEL_WELL_REACH;
+  // 2026-12-12: hunting for fuel (fuelHunting), a field of half the usual richness will do.
+  const hunt = fuelHunting(s, owner);
   for (let k = 0; k < s.ore.length; k++) {
     if (s.ore[k] <= 0) continue;
     const x = k % s.mapW;
@@ -90,7 +92,7 @@ export function wellFocus(s: GameState, owner: Owner, home: Pt): Pt | null {
     let n = 0;
     for (let ty = Math.max(0, y - r); ty <= Math.min(s.mapH - 1, y + r); ty++)
       for (let tx = Math.max(0, x - r); tx <= Math.min(s.mapW - 1, x + r); tx++) n += s.ore[tx + ty * s.mapW];
-    if (n < FUEL_WELL_MIN_ORE * 2) continue;
+    if (n < FUEL_WELL_MIN_ORE * (hunt ? 1 : 2)) continue;
     const score = n / WELL_ORE_PER_TILE - dist(home.x, home.y, x + 0.5, y + 0.5);
     if (score <= bestScore) continue;
     bestScore = score;
@@ -118,6 +120,16 @@ export function economyPlan(s: GameState, owner: Owner): void {
  * Centre comes when something it serves is wanted (productionPlanFor).
  */
 const centreFirst = (_s: GameState): [BuildingKind, number][] => [];
+
+/** The most Training Centres the commander keeps (2026-12-12). */
+const MAX_TRAINING_CENTRES = 3;
+
+/** Technicians this side's standing structures ask for (territory.ts techNeed). */
+function techCrewWanted(s: GameState, owner: Owner): number {
+  let n = 0;
+  for (const b of s.buildings) if (b.owner === owner && b.hp > 0) n += techNeed(s, b.kind);
+  return n;
+}
 
 /** Stranded goods (in credits) that make a Supply Truck worth its price. */
 const TRUCK_WORTH = 700;
@@ -147,9 +159,14 @@ function productionPlanFor(s: GameState, owner: Owner): [BuildingKind, number][]
   // A Training Centre once something needing Technicians is wanted or stands (Munitions Works,
   // Helipad, Research Lab), or once the commander is ready for Industry projects.
   const techWanted = users || s.buildings.some(b => b.owner === owner && (b.kind === 'helipad' || b.kind === 'researchlab')) || s.tick >= PROJECT_FROM;
+  // 2026-12-12: a Training Centre more whenever its Technicians run short. One trains six; a Munitions
+  // Works, three Helipads and the Research Lab ask for seven, and the Lab, last in the crew order, sat
+  // idle from minute 18 to the end with 35,000 credits in hand. Counted from the structures standing
+  // (techNeed), so nothing changes while one Centre is enough.
+  const techs = Math.min(MAX_TRAINING_CENTRES, Math.max(1, Math.ceil(techCrewWanted(s, owner) / TECHNICIANS_PER_CENTRE)));
   return [
     ['farm', farms],
-    ['trainingcentre', techWanted ? 1 : 0],
+    ['trainingcentre', techWanted ? techs : 0],
     ['munitions', users ? 1 : 0],
   ];
 }
@@ -262,6 +279,22 @@ export function unclaimedOre(s: GameState, owner: Owner, home: Pt): Pt | null {
 /** Most Watchtowers the computer builds, and how far from home it looks for a field to push toward. */
 const MAX_TOWERS = 3;
 const MAX_EXPANSION_DEPOTS = 3;
+/**
+ * 2026-12-12: a commander with no Fuel Well left pumping hunts for a field. Its machines burn fuel
+ * every minute, so a side without a well soon has no vehicles at all and banks every credit it earns:
+ * in twelve full-economy battles the computer went without fuel for 11 to 19 of the 22 minutes after
+ * minute 8, stopped at MAX_TOWERS with rich fields 20 to 35 tiles away, and held 10,000 to 49,000
+ * credits. Hunting, it may build up to HUNT_TOWERS and HUNT_DEPOTS, and steps toward a field more than
+ * one claim away (each Watchtower or Depot goes as near the field as it may, so they chain).
+ */
+const HUNT_TOWERS = 7;
+const HUNT_DEPOTS = 6;
+const HUNT_REACH = 60;
+
+/** No Fuel Well of this side's still has ore in reach: its fuel has stopped, or is about to. */
+export function fuelHunting(s: GameState, owner: Owner): boolean {
+  return industryOn(s) && !s.buildings.some(b => b.owner === owner && b.kind === 'fuelwell' && b.hp > 0 && !wellDry(s, b));
+}
 const EXPAND_REACH = 40;
 /** A field more than this far beyond its own nearest claim or hub is too far to push toward in one step. */
 const EXPAND_STEP = 10;
@@ -276,6 +309,9 @@ export function expansionTarget(s: GameState, owner: Owner, home: Pt): Pt | null
   if (!supplyOn(s)) return null;
   const grid = territoryOn(s) ? territoryGrid(s) : null;
   const r = FUEL_WELL_REACH;
+  // 2026-12-12: hunting for fuel (fuelHunting), a poorer field and a longer reach will do.
+  const hunt = fuelHunting(s, owner);
+  const reach = hunt ? HUNT_REACH : EXPAND_REACH;
   let best: Pt | null = null;
   let bestD = Infinity;
   for (let k = 0; k < s.ore.length; k++) {
@@ -284,11 +320,11 @@ export function expansionTarget(s: GameState, owner: Owner, home: Pt): Pt | null
     const x = k % s.mapW;
     const y = (k / s.mapW) | 0;
     const d = dist(home.x, home.y, x + 0.5, y + 0.5);
-    if (d >= bestD || d > EXPAND_REACH) continue;
+    if (d >= bestD || d > reach) continue;
     let n = 0;
     for (let ty = Math.max(0, y - r); ty <= Math.min(s.mapH - 1, y + r); ty++)
       for (let tx = Math.max(0, x - r); tx <= Math.min(s.mapW - 1, x + r); tx++) n += s.ore[tx + ty * s.mapW];
-    if (n < FUEL_WELL_MIN_ORE * 2) continue;
+    if (n < FUEL_WELL_MIN_ORE * (hunt ? 1 : 2)) continue;
     bestD = d;
     best = { x: x + 0.5, y: y + 0.5 };
   }
@@ -304,12 +340,14 @@ export function expansionStep(s: GameState, owner: Owner, home: Pt): 'watchtower
   if (territoryOn(s) && territoryGrid(s)[k] !== owner) {
     // One step only: the field must lie within a Watchtower's claim of ground it can already build on.
     const claims = s.buildings.filter(b => b.owner === owner && b.hp > 0 && CLAIM_RADIUS[b.kind]).map(b => ({ c: centreOf(b), r: CLAIM_RADIUS[b.kind]! }));
-    if (!claims.some(({ c, r }) => dist(c.x, c.y, target.x, target.y) <= r + EXPAND_STEP)) return null;
-    return countOwn(s, owner, 'watchtower') < MAX_TOWERS ? 'watchtower' : null;
+    const hunt = fuelHunting(s, owner);
+    if (!hunt && !claims.some(({ c, r }) => dist(c.x, c.y, target.x, target.y) <= r + EXPAND_STEP)) return null;
+    return countOwn(s, owner, 'watchtower') < (hunt ? HUNT_TOWERS : MAX_TOWERS) ? 'watchtower' : null;
   }
   if (!hubs.some(h => (h.x - target.x) ** 2 + (h.y - target.y) ** 2 <= (SUPPLY_SERVE_RANGE + 1) ** 2)) {
-    if (!hubs.some(h => dist(h.x, h.y, target.x, target.y) <= SUPPLY_LINK_RANGE + SUPPLY_SERVE_RANGE)) return null;
-    return countOwn(s, owner, 'depot') < MAX_EXPANSION_DEPOTS ? 'depot' : null;
+    const hunt = fuelHunting(s, owner);
+    if (!hunt && !hubs.some(h => dist(h.x, h.y, target.x, target.y) <= SUPPLY_LINK_RANGE + SUPPLY_SERVE_RANGE)) return null;
+    return countOwn(s, owner, 'depot') < (hunt ? HUNT_DEPOTS : MAX_EXPANSION_DEPOTS) ? 'depot' : null;
   }
   return null;
 }

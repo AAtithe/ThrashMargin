@@ -90,6 +90,8 @@ export interface Unit {
   modules?: ModuleId[];
   /** Planet battles: the field army slot this unit stands for. Absent everywhere else. */
   core?: number;
+  /** Island map: a Destroyer the Arsenal launched (sites.ts), counted against ARSENAL_SHIP_CAP. */
+  fromArsenal?: true;
   /** Interceptors only: present while it is up on a scramble from its pad, so it comes home after. */
   scramble?: true;
   /**
@@ -114,6 +116,12 @@ export interface Unit {
   drop?: true;
   /** Infantry only: the Troop Carrier it is walking to, to climb in when it is close. */
   boarding?: number;
+  /** Round two (fireline-maps-island-expanse-2.md), aircraft only: the Aircraft Carrier it is based on, by unit id, in place of a pad. */
+  deck?: number;
+  /** Round two, aircraft only: sitting landed on its deck, or on its pad where fuel counts (the Island). */
+  parked?: true;
+  /** Round two, aircraft only, on the Island: fuel left, in tiles of flight. */
+  fuel?: number;
   // round7:structures begin.
   /** Infantry only: the Fortified Bunker it is walking to, to go in when it is close. */
   entering?: number;
@@ -168,6 +176,10 @@ export interface Unit {
   threat?: [number, number, number];
   /** Armour Command (round 11, armour.ts), Pioneers only: anti-tank mines carried, 0 to MINE_LOAD. */
   mines?: number;
+  /** Naval Command (round 12, navalcommand.ts), Minesweepers only: sea mines carried, 0 to SEAMINE_LOAD; absent is a full load. */
+  seaMines?: number;
+  /** Naval Command (round 12, navalcommand.ts), ships only: the tick it was last hit, for damage control. */
+  struck?: number;
   /** High tiers, Rotary Cannons only: shots in the current run, to SPIN_MAX (hightiers.ts). */
   spin?: number;
 }
@@ -311,6 +323,8 @@ export interface Site {
   capture: { by: Owner; progress: number } | null;
   /** Grand War, a town only: its militia's strength. While above nought the town cannot be taken. */
   garrison?: number;
+  /** The Arsenal only (Island map): the tick its holder took it, for the eight-minute hold win. */
+  heldSince?: number;
 }
 
 export interface QueueItem {
@@ -472,6 +486,16 @@ export interface LogEntry {
 
 /** What the computer side remembers between decisions. Lives in state so replays stay exact. */
 export interface AiMemory {
+  /**
+   * 2026-12-12: structures that finished with no legal spot to stand on, held out of the build plan
+   * until the tick given. Absent: none. Replaced, never changed in place.
+   */
+  noSpot?: Partial<Record<BuildingKind, number>>;
+  /**
+   * 2026-12-12 (aiPlans.ts): the long-game plan, since when (the last review), the standing then,
+   * the plans tried and how many times it has changed. Absent: none yet. Replaced, never changed in place.
+   */
+  plan?: { id: 'siege' | 'strangle' | 'skies' | 'hammer'; since: number; base: number; tried: ('siege' | 'strangle' | 'skies' | 'hammer')[]; switches: number };
   /** Grand War (aiGrand.ts): the town the wave out now is taking. Absent: none. */
   grandTown?: number;
   nextAttack: number;
@@ -531,6 +555,15 @@ export interface AiMemory {
    * them down and what they then attack, the step ('board', 'fly') and when that step began.
    */
   airlift?: { carrier: number; ids: number[]; x: number; y: number; target: number; phase: 'board' | 'fly'; since: number } | null;
+  /**
+   * Island and Expanse, round two (aiFerry.ts): trips under way on a map with no way across on foot. Each
+   * transport, the troops it takes, where it sets them down and what they attack, the step and when it began.
+   */
+  ferries?: { craft: number; ids: number[]; x: number; y: number; target: number; phase: 'meet' | 'board' | 'go'; since: number }[];
+  /** Round two: troops a ferry has set down across the water or the walls, still in the fight there. */
+  landed?: number[];
+  /** Round two: the tick the last lift set out. */
+  ferryAt?: number;
   /**
    * A defending mission enemy's garrison: its armed units at its first decision. It trains only to
    * replace losses up to this, never beyond (scripted reinforcements do not raise it).
@@ -763,6 +796,11 @@ export interface GameState {
   wrecks?: Wreck[];
   /** Armour Command (round 11, armour.ts): Smoke screens hanging: [centre x, centre y, radius, until, side]. */
   smokes?: [number, number, number, number, number][];
+  /**
+   * Naval Command (round 12, navalcommand.ts): sea mines in the water, and an enemy Minesweeper's
+   * progress clearing one (`clear` ticks by side `by`). Absent until one is laid.
+   */
+  seaMines?: SeaMine[];
   // round7:fortification begin.
   /**
    * Counter-battery: firing positions revealed to a side's team until a tick: [x, y, radius, until,
@@ -1131,9 +1169,13 @@ export type GameAction =
   | { type: 'deploy'; id: number }
   // Air war: infantry walk to a Troop Carrier and climb in; a Troop Carrier sets its infantry down.
   | { type: 'board'; ids: number[]; carrier: number }
+  /** Round two: base these aircraft on an Aircraft Carrier, or back on a Helipad or Airfield, by id. */
+  | { type: 'rebase'; ids: number[]; target: number }
   | { type: 'unload'; id: number }
   // Armour Command (round 11, armour.ts): Pioneers lay an anti-tank mine on the tile each stands on.
   | { type: 'layMine'; ids: number[] }
+  // Naval Command (round 12, navalcommand.ts): Minesweepers lay a sea mine on the water tile each is on.
+  | { type: 'laySeaMine'; ids: number[] }
   | { type: 'undeploy'; id: number }
   // round5:C end.
   // round6:D begin. Formations and squads: forming these units up where they stand, as a squad in
@@ -1177,5 +1219,16 @@ export interface Wreck {
   until: number;
   /** Ticks a Pioneer has spent recovering it, and whose. */
   work?: number;
+  by?: Owner;
+}
+
+/** Naval Command (round 12, navalcommand.ts): a sea mine. */
+export interface SeaMine {
+  id: number;
+  owner: Owner;
+  x: number;
+  y: number;
+  /** Ticks an enemy Minesweeper has spent clearing it, and whose. */
+  clear?: number;
   by?: Owner;
 }

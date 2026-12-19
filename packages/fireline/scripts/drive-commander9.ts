@@ -97,8 +97,8 @@ function battles(ok: Ok): void {
   for (const [seed, d] of [['c9-hard-1', 'hard'], ['c9-hard-2', 'hard'], ['c9-normal-1', 'normal']] as [string, Difficulty][]) {
     // The battles round 9 measured: Infantry Command (round 10) changes how they go, and its own whole
     // battles are drive-infantry.ts's (its commander is the round's section 3). Armour Command (round 11)
-    // likewise; its whole battles are drive-armour.ts's.
-    const s = play(battle(seed, d, { ...DEFAULT_SETUP, infantryCommand: false, armourCommand: false }), 36000);
+    // likewise; its whole battles are drive-armour.ts's. Naval Command (round 12) likewise.
+    const s = play(battle(seed, d, { ...DEFAULT_SETUP, infantryCommand: false, armourCommand: false, navalCommand: false }), 36000);
     ok(s.winner !== null, `${seed}: ${d} against ${d} at Quick finishes (${s.winner === null ? 'unfinished' : `side ${s.winner} at ${(s.tick / 600).toFixed(1)} min`})`);
     const ups = s.players.reduce((a, p) => a + (p.upgrades ?? []).length, 0);
     const flown = s.ai.reduce((a, m) => a + (m.airStrikes ?? 0) + (m.airSorties ?? 0), 0);

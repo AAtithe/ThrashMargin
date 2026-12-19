@@ -1,6 +1,7 @@
-# Runs every check on every push and pull request. Vercel also runs the fast checks (scripts/check.sh)
-# before each deploy and refuses to deploy on failure; this adds the server tests, which need a
-# database.
+# Runs every check on every push and pull request. This is where the game test suites are guarded:
+# Vercel runs only the typechecks for a preview deploy, since the suites alone ran past its 45-minute
+# build limit (scripts/build-portal.sh says when production skips them too). This also adds the
+# server tests, which need a database, and the browser checks.
 name: CI
 
 on:

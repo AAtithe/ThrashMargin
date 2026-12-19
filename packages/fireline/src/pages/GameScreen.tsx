@@ -32,7 +32,7 @@ import QuickBar from '../game/QuickBar';
 import { buildingSpecFor, factionOf as armyOf, unitSpecFor } from '../sim/specs';
 import { keyedList, nextStop, openKinds, standingKey, type Group, type Kind } from '../game/buildPlan';
 import { QUICK_KEYS, clearFresh, markFresh, noteIncome, noteScouting, pins } from '../game/buildStores';
-import { airRoom } from '../sim/air';
+import { airRoom, rebaseProblem } from '../sim/air';
 import { researchProblem } from '../sim/research';
 import { MUSIC_LABEL, MUSIC_LEVELS, sound } from '../game/sound';
 import { statusOf, useSaves } from '../hooks/useSaves';
@@ -794,6 +794,20 @@ export function Battle({
         }
       }
       // round7:structures end.
+      // Round two: aircraft on one of our own Aircraft Carriers (or a Helipad or Airfield): they base there.
+      const padTarget = targetBuilding && targetBuilding.owner === 0 && (targetBuilding.kind === 'helipad' || targetBuilding.kind === 'airfield') ? targetBuilding : null;
+      const deckTarget = targetUnit && targetUnit.owner === 0 && UNITS[targetUnit.kind].deck ? targetUnit : null;
+      if (deckTarget || padTarget) {
+        const flyers = mine.filter(u => UNITS[u.kind].category === 'air').map(u => u.id);
+        if (flyers.length) {
+          const where = (deckTarget ?? padTarget)!.id;
+          const rest = mine.filter(u => UNITS[u.kind].category !== 'air').map(u => u.id);
+          if (dispatch({ type: 'rebase', ids: flyers, target: where })) ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+          else showToast(rebaseProblem(s, 0, flyers, where) ?? 'Cannot land there');
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          return;
+        }
+      }
       // Infantry on one of our own Troop Carriers: they walk to it and climb in; anything else moves there.
       if (targetUnit && targetUnit.owner === 0 && UNITS[targetUnit.kind].carries) {
         const riders = mine.filter(u => canRide(u, targetUnit)).map(u => u.id);

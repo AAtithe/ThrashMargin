@@ -10,6 +10,8 @@ import { setAutopilotAi } from '../src/sim/ai';
  *   npm run drive -- --near-check every target search by map cell (Grand War G0) is compared with the full scan
  *   npm run drive -- --fast       leaves out the heaviest whole-battle sections (DEEP_SECTIONS): what
  *                                 npm run check runs on every push and deploy; npm run check:deep runs all
+ *   npm run drive -- --shard 2/4  only the second of four parts, every section in exactly one part:
+ *                                 scripts/check.sh runs the parts side by side, one per core
  *
  * The campaign sections build their own test missions inline (the real mission list belongs to
  * the campaign layer) and cover every ability, stealth, every power, every objective and trigger
@@ -40,7 +42,7 @@ import { sections as navalSections } from './drive-naval';
 import { canQueue, placementProblem } from '../src/sim/commands';
 import { dist, distToBuilding, occupancy, passable } from '../src/sim/grid';
 import { generateMap, isWalkable, START_0, START_1 } from '../src/sim/map';
-import { generateSkirmishMap, mapProblem, oreFields, randomMapType, secondRoute, shortestWalk } from '../src/sim/maps';
+import { splitType, centralIsland, generateSkirmishMap, mapProblem, oreFields, randomMapType, secondRoute, shortestWalk } from '../src/sim/maps';
 import { seedFromString } from '../src/sim/rng';
 // round4:B. Bigger battles: its import (scripts/drive-sides.ts) goes on the line below.
 import { sections as sidesSections } from './drive-sides';
@@ -52,6 +54,7 @@ import {
   INFANTRY_MENU,
   LEGACY_SETUP,
   MAP_TYPES,
+  RANDOM_MAP_TYPES,
   MEDIC_HEAL,
   MEDIC_HEAL_TICKS,
   MISSILE_DAMAGE,
@@ -115,8 +118,15 @@ import { sections as airCommandSections } from './drive-aircommand';
 import { sections as infantrySections } from './drive-infantry';
 // Armour Command (round 11, fireline-round11-vehicles.md section 2): scripts/drive-armour.ts.
 import { sections as armourSections } from './drive-armour';
+import { sections as navalCommandSections } from './drive-navalcommand';
+// The Island and Expanse maps (fireline-maps-island-expanse.md): scripts/drive-islandmaps.ts.
+import { sections as islandMapsSections } from './drive-islandmaps';
+// Island and Expanse, round two (fireline-maps-island-expanse-2.md): no way across on foot, the airlift, the carrier, fuel, the Sonic Jets.
+import { sections as islandMaps2Sections } from './drive-islandmaps2';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
+// Long-game plans and the remembered foe (2026-12-12), from scripts/drive-plans.ts.
+import { sections as plansSections } from './drive-plans';
 // Round 9: Brutal, the fifth difficulty (fireline-round9-air.md 3.4), from scripts/drive-brutal.ts.
 import { sections as brutalSections } from './drive-brutal';
 // round6:D. Formations and squads: its import (scripts/drive-formations.ts) goes on the line below.
@@ -189,6 +199,99 @@ const SEEDS = seedArg >= 0 ? Number(args[seedArg + 1]) : 20;
  * also has quick checks that stay in the fast tier; what moves out is the long-battle evidence.
  */
 const FAST = args.includes('--fast');
+/**
+ * `--shard k/n` (2026-12-12): runs only the k-th of n parts (k from 1), so `scripts/check.sh` can run the
+ * parts side by side, one per core. Vercel's build machine has two cores and ran the whole suite on
+ * one; on a slow machine it took 31 of the build's 45 minutes and a deploy ran out of time. Every
+ * section belongs to exactly one part: the heavy ones (HEAVY, seconds on one core) are dealt out
+ * longest first to the lightest part, the rest by a hash of their name. HEAVY only balances the parts;
+ * a section missing from it, or a wrong figure, still runs, in some part.
+ */
+const shardArg = args.indexOf('--shard');
+const SHARD = shardArg >= 0 ? parseShard(args[shardArg + 1]) : null;
+function parseShard(v: string | undefined): { k: number; n: number } {
+  const m = /^(\d+)\/(\d+)$/.exec(v ?? '');
+  const k = m ? Number(m[1]) : 0;
+  const n = m ? Number(m[2]) : 0;
+  if (!m || n < 1 || k < 1 || k > n) {
+    console.error(`--shard wants k/n with 1 <= k <= n, not "${v}"`);
+    process.exit(2);
+  }
+  return { k, n };
+}
+const HEAVY: Record<string, number> = {
+  // Seconds on one core, measured 2026-12-12 (sections of 4s or more under --fast).
+  // The whole battles after every section (determinism, the seeds, every map type): an estimate.
+  Battles: 150,
+  'Grand War: construction, whole computer battles': 53,
+  'Two armies: whole battles, Ashen against Meridian from each seat': 28,
+  'Variety: a computer battle': 22,
+  'Adaptive commander: side 0 fields one category': 21,
+  'Sharper commander: whole battles': 20,
+  'Engineering: battles': 19,
+  'Air war: a battle': 18,
+  'High tiers: the commander climbs': 16,
+  'Bigger battles: maps of three and four sides': 16,
+  'Territory: whole computer battles': 16,
+  'Industry: whole computer battles': 16,
+  'Air power: battles': 15,
+  'Adaptive commander: whole battles and the log': 15,
+  'Vast maps: ravines and ruined cities': 14,
+  'Adaptive commander: approach lanes and timing': 14,
+  'Merge: the naval war for both armies': 14,
+  'Size: tick cap': 14,
+  'Grand War G0: saves as tables': 13,
+  'Adaptive commander: replay, saves and junk memory': 12,
+  'Grand War G1: the start': 12,
+  'Bigger battles: replay and saves': 12,
+  'Adaptive commander: the scripted openings keep to their plans': 12,
+  'Larger maps: surplus production': 11,
+  'Adaptive commander: off is off': 11,
+  'Naval war: the Coast map': 11,
+  'Neutral sites: placement': 10,
+  'Structures: off is the battle as before': 9,
+  'Seasons: a battle into the lean season, replayed through a save': 9,
+  'Heroes in free play: saves, replays and missions': 9,
+  'Brutal: a hold holds': 9,
+  'Formations: the computer forms up on advanced tech only': 9,
+  'Supply lines: whole computer battles': 8,
+  'Structures: replays and saves': 8,
+  'Generals: saves, missions and replays': 8,
+  'Grand War audit: the findings of 2026-11-29': 8,
+  'Difficulty levels: in a battle': 7,
+  'Eras: a short computer battle': 7,
+  'Grand War G1: cities': 6,
+  'Continental: maps of every type and side count': 6,
+  'Round 6 groundwork: saves from before round 6, and missions': 5,
+  'Air war: the computer': 5,
+  'Review: replay': 5,
+  'Production: replays and saves': 5,
+  'Brutal: setups, saves and replay': 5,
+  'Engineering: the computer': 4,
+  'Territory: replays and saves': 4,
+  'Review: samples every 30 seconds, matching the battle recomputed': 4,
+  'Island and Expanse: the maps': 4,
+};
+const heavyPart = new Map<string, number>();
+if (SHARD) {
+  const load = new Array<number>(SHARD.n).fill(0);
+  for (const [name, w] of Object.entries(HEAVY).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+    const i = load.indexOf(Math.min(...load));
+    heavyPart.set(name, i);
+    load[i] += w;
+  }
+}
+/** Whether this run plays the section `name`: always, unless `--shard` gives it to another part. */
+function mine(name: string): boolean {
+  if (!SHARD) return true;
+  let part = heavyPart.get(name);
+  if (part === undefined) {
+    let h = 2166136261;
+    for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619) >>> 0;
+    part = h % SHARD.n;
+  }
+  return part === SHARD.k - 1;
+}
 if (args.includes('--near-check')) setNearCheck(true);
 const DEEP_SECTIONS = new Set([
   'Variety: whole computer battles',
@@ -197,6 +300,9 @@ const DEEP_SECTIONS = new Set([
   'Air Command: whole computer battles',
   'Infantry Command: whole computer battles',
   'Armour Command: whole computer battles',
+  'Naval Command: whole computer battles',
+  'Island and Expanse: whole computer battles',
+  'Island and Expanse two: whole computer battles',
   'Brutal: whole battles against Hard',
   'Brutal: the air plan with Air Command',
   'High tiers: the late game in a held battle',
@@ -241,8 +347,8 @@ function invariants(s: GameState, label: string): void {
     ok(!ids.has(u.id), `${label}: unit id ${u.id} unique`);
     ids.add(u.id);
     ok(u.hp > 0 && u.hp <= maxHpOf(u), `${label}: unit ${u.id} hp in range (${u.hp})`);
-    ok(u.x >= 0 && u.y >= 0 && u.x < MAP_W && u.y < MAP_H, `${label}: unit ${u.id} on the map`);
-    const k = Math.floor(u.y) * MAP_W + Math.floor(u.x);
+    ok(u.x >= 0 && u.y >= 0 && u.x < s.mapW && u.y < s.mapH, `${label}: unit ${u.id} on the map`);
+    const k = Math.floor(u.y) * s.mapW + Math.floor(u.x);
     // Aircraft fly over water, rock and structures (round 4, workstream A).
     // Aircraft anywhere; ships on open water (the naval war); everything else on walkable ground.
     const cat = UNITS[u.kind].category;
@@ -255,7 +361,7 @@ function invariants(s: GameState, label: string): void {
   }
   const occ = occupancy(s);
   for (const u of s.units) {
-    const k = Math.floor(u.y) * MAP_W + Math.floor(u.x);
+    const k = Math.floor(u.y) * s.mapW + Math.floor(u.x);
     ok(occ[k] === 0 || UNITS[u.kind].category === 'air', `${label}: unit ${u.id} (${u.kind}) not inside a structure`);
   }
   for (const b of s.buildings) {
@@ -269,13 +375,13 @@ function invariants(s: GameState, label: string): void {
     ok(p.queues.infantry.length <= 5 && p.queues.vehicle.length <= 5 && (p.queues.air?.length ?? 0) <= 5, `${label}: queues capped`);
   }
   ok(s.ore.every(o => o >= 0 && o <= 500), `${label}: ore in range`);
-  ok(s.explored.length === MAP_W * MAP_H, `${label}: explored map intact`);
+  ok(s.explored.length === s.mapW * s.mapH, `${label}: explored map intact`);
   ok(ids.size < s.nextId, `${label}: ids below nextId`);
 }
 
 /** Point symmetry: tile k and its partner are the same terrain with the same ore. */
 function symmetric(s: GameState): boolean {
-  const n = MAP_W * MAP_H;
+  const n = s.mapW * s.mapH;
   for (let k = 0; k < n; k++) if (s.tiles[k] !== s.tiles[n - 1 - k] || s.ore[k] !== s.ore[n - 1 - k]) return false;
   return true;
 }
@@ -2726,7 +2832,7 @@ function missileTests(): void {
 
 function setupTests(): void {
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, sharpCommander: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, navalCommand: false, sharpCommander: false, longPlans: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
   const junk = normaliseSetup({ map: 'moon' as never, tech: 'x' as never, ore: 'y' as never, credits: 999999 });
   ok(junk.map === DEFAULT_SETUP.map && junk.tech === DEFAULT_SETUP.tech && junk.ore === DEFAULT_SETUP.ore, 'unknown choices fall back to the default');
   ok(junk.credits === SETUP_CREDITS_MAX && normaliseSetup({ credits: 5 }).credits === SETUP_CREDITS_MIN, 'credits are clamped');
@@ -2756,7 +2862,9 @@ function setupTests(): void {
     const t = randomMapType(seedFromString(`r${i}`));
     counts.set(t, (counts.get(t) ?? 0) + 1);
   }
-  ok(MAP_TYPES.every(t => (counts.get(t) ?? 0) >= 120), `every type comes up often (${MAP_TYPES.map(t => counts.get(t) ?? 0).join(', ')} in 1200)`);
+  // The Island and the Expanse (fireline-maps-island-expanse.md) are chosen, never drawn.
+  ok(RANDOM_MAP_TYPES.every(t => (counts.get(t) ?? 0) >= 120), `every drawn type comes up often (${RANDOM_MAP_TYPES.map(t => counts.get(t) ?? 0).join(', ')} in 1200)`);
+  ok(MAP_TYPES.every(t => RANDOM_MAP_TYPES.includes(t) || !counts.has(t)), 'the Island and the Expanse are never drawn at random');
 
   // Ore settings.
   const total = (o: OreLevel) => generateSkirmishMap(seedFromString('ore'), 'plains', o).ore.reduce((a, b) => a + b, 0);
@@ -2799,7 +2907,10 @@ function mapTests(): void {
     let fieldsMin = 99;
     let fieldsMax = 0;
     let problems = 0;
-    for (let i = 0; i < per; i++) {
+    // Round two: the Island and the Expanse are split maps, with their own rules (drive-islandmaps2.ts);
+    // the joined maps' checks below are for the rest. Their bases are still built on, below.
+    const joined = !splitType(type);
+    for (let i = 0; joined && i < per; i++) {
       const ore = ores[i % 3];
       const seed = `${type}-map-${i}`;
       const m = generateSkirmishMap(seedFromString(seed), type, ore);
@@ -2814,7 +2925,8 @@ function mapTests(): void {
       const [s0, s1] = m.starts;
       ok(s0.y >= MAP_H / 2 && s1.y + 3 <= MAP_H / 2, `${label}: side 0 starts in the bottom half, side 1 in the top`);
       ok(s1.x === MAP_W - 3 - s0.x && s1.y === MAP_H - 3 - s0.y, `${label}: the starts mirror each other`);
-      xs.add(s0.x);
+      // The Expanse's base keeps to its corner, moving a little both ways: count whole positions there.
+      xs.add(type === 'expanse' ? s0.x * 1000 + s0.y : s0.x);
       const a = (s0.y + 1) * MAP_W + s0.x + 1;
       const b = (s1.y + 1) * MAP_W + s1.x + 1;
       const walk = shortestWalk(m.tiles, a, b);
@@ -2837,8 +2949,11 @@ function mapTests(): void {
           q.push(n);
         }
       }
+      // The Island map's central island is off every road by design, ringed by sea (centralIsland).
+      const isle = centralIsland(m.tiles, MAP_W, reach);
+      ok(isle !== 'bad' && (type === 'island') === (isle !== null), `${label}: an island ringed by sea on the Island map only`);
       let stray = 0;
-      for (let k = 0; k < N; k++) if (isWalkable(m.tiles[k]) && !reach[k]) stray++;
+      for (let k = 0; k < N; k++) if (isWalkable(m.tiles[k]) && !reach[k] && !(isle && isle !== 'bad' && isle[k])) stray++;
       ok(stray === 0, `${label}: all walkable ground reachable (${stray} stray tiles)`);
       // Ore: four to eight fields, one near each base, one contested between them.
       const fields = oreFields(m.ore).filter(f => f.length >= 5);
@@ -2888,7 +3003,7 @@ function mapTests(): void {
       }
       invariants(st, `${type} base ${i}`);
     }
-    ok(xs.size >= Math.min(8, per / 3), `${type}: the bases' position varies with the seed (${xs.size} different x positions)`);
+    ok(!joined || xs.size >= Math.min(8, per / 3), `${type}: the bases' position varies with the seed (${xs.size} different ${type === 'expanse' ? '' : 'x '}positions)`);
     console.log(`  ${type}: ${per} maps, ${problems} problems, ore fields ${fieldsMin}-${fieldsMax}, ${xs.size} base positions`);
   }
 }
@@ -2915,20 +3030,22 @@ const sections: [string, () => void][] = [
   ...act2Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
 ];
 if (!CAMPAIGN_ONLY) {
-  console.log('Orders and rejections');
-  orders();
-  console.log('Veterancy');
-  veterancy();
-  console.log('Waypoint queues');
-  waypoints();
-  console.log('Stances');
-  stances();
-  console.log('Survivors');
-  survivors();
-  console.log('Older saves');
-  legacySaves();
-  console.log('Sides');
-  sideTests();
+  if (mine('Orders, veterancy, waypoints, stances, survivors, older saves, sides')) {
+    console.log('Orders and rejections');
+    orders();
+    console.log('Veterancy');
+    veterancy();
+    console.log('Waypoint queues');
+    waypoints();
+    console.log('Stances');
+    stances();
+    console.log('Survivors');
+    survivors();
+    console.log('Older saves');
+    legacySaves();
+    console.log('Sides');
+    sideTests();
+  }
   const freeplay: [string, () => void][] = [
     ['New tech: stats, menus and requirements', newTech],
     ['Standard tech and mission tech lists', standardTech],
@@ -3020,8 +3137,12 @@ if (!CAMPAIGN_ONLY) {
     ...infantrySections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Armour Command (round 11): its sections, from scripts/drive-armour.ts.
     ...armourSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...navalCommandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...islandMapsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...islandMaps2Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...plansSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: Brutal, from scripts/drive-brutal.ts.
     ...brutalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
   ];
@@ -3032,6 +3153,7 @@ if (!CAMPAIGN_ONLY) {
       skipped++;
       continue;
     }
+    if (!mine(name)) continue;
     const t0 = Date.now();
     console.log(name);
     fn();
@@ -3039,81 +3161,89 @@ if (!CAMPAIGN_ONLY) {
   }
 }
 for (const [name, fn] of sections) {
+  if (!mine(name)) continue;
+  const t0 = Date.now();
   console.log(name);
   fn();
+  if (Date.now() - t0 > 2000) console.log(`  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
 }
 if (CAMPAIGN_ONLY) {
   console.log(`\n${assertions} assertions, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)}s`);
   process.exit(failures ? 1 : 0);
 }
 
-console.log('Determinism');
-{
-  const a = battle('replay', 'normal');
-  const b = battle('replay', 'normal');
-  ok(JSON.stringify(a) === JSON.stringify(b), 'the same seed plays out byte-identically');
-}
+// The whole battles: one part under --shard.
+if (mine('Battles')) {
+  const t0 = Date.now();
+  console.log('Determinism');
+  {
+    const a = battle('replay', 'normal');
+    const b = battle('replay', 'normal');
+    ok(JSON.stringify(a) === JSON.stringify(b), 'the same seed plays out byte-identically');
+  }
 
-const runs: { seed: string; difficulty: Difficulty; winner: number | null; tick: number }[] = [];
-const plan: [Difficulty, number][] = [
-  ['normal', SEEDS],
-  ['easy', Math.max(2, Math.round(SEEDS / 5))],
-  ['hard', Math.max(2, Math.round(SEEDS / 5))],
-];
-for (const [difficulty, count] of plan) {
-  console.log(`Battles: ${count} on ${difficulty}`);
-  for (let i = 1; i <= count; i++) {
-    const seed = `${difficulty}-${i}`;
-    const s = battle(seed, difficulty);
-    runs.push({ seed, difficulty, winner: s.winner, tick: s.tick });
-    for (const u of s.units) {
-      if (u.vet === 1) seen.veterans++;
-      if (u.vet === 2) seen.elites++;
+  const runs: { seed: string; difficulty: Difficulty; winner: number | null; tick: number }[] = [];
+  const plan: [Difficulty, number][] = [
+    ['normal', SEEDS],
+    ['easy', Math.max(2, Math.round(SEEDS / 5))],
+    ['hard', Math.max(2, Math.round(SEEDS / 5))],
+  ];
+  for (const [difficulty, count] of plan) {
+    console.log(`Battles: ${count} on ${difficulty}`);
+    for (let i = 1; i <= count; i++) {
+      const seed = `${difficulty}-${i}`;
+      const s = battle(seed, difficulty);
+      runs.push({ seed, difficulty, winner: s.winner, tick: s.tick });
+      for (const u of s.units) {
+        if (u.vet === 1) seen.veterans++;
+        if (u.vet === 2) seen.elites++;
+      }
+      ok(s.players[0].stats.harvested > 0 && s.players[1].stats.harvested > 0, `${seed}: both sides harvested ore`);
+      ok(s.players[0].stats.killed + s.players[1].stats.killed > 0, `${seed}: there was fighting`);
     }
-    ok(s.players[0].stats.harvested > 0 && s.players[1].stats.harvested > 0, `${seed}: both sides harvested ore`);
-    ok(s.players[0].stats.killed + s.players[1].stats.killed > 0, `${seed}: there was fighting`);
   }
-}
-const finished = runs.filter(r => r.winner !== null);
-ok(finished.length >= Math.ceil(runs.length * 0.85), `at least 85% of battles finish (${finished.length}/${runs.length})`);
-const minutes = finished.map(r => r.tick / 600);
-const avg = minutes.reduce((a, b) => a + b, 0) / Math.max(1, minutes.length);
-const wins0 = finished.filter(r => r.winner === 0).length;
-console.log(
-  `  ${finished.length}/${runs.length} battles finished, average ${avg.toFixed(1)} game minutes; side 0 won ${wins0}, side 1 won ${finished.length - wins0}`,
-);
+  const finished = runs.filter(r => r.winner !== null);
+  ok(finished.length >= Math.ceil(runs.length * 0.85), `at least 85% of battles finish (${finished.length}/${runs.length})`);
+  const minutes = finished.map(r => r.tick / 600);
+  const avg = minutes.reduce((a, b) => a + b, 0) / Math.max(1, minutes.length);
+  const wins0 = finished.filter(r => r.winner === 0).length;
+  console.log(
+    `  ${finished.length}/${runs.length} battles finished, average ${avg.toFixed(1)} game minutes; side 0 won ${wins0}, side 1 won ${finished.length - wins0}`,
+  );
 
-// Every map type, advanced tech, computer against computer: both commanders build the new tech,
-// so every battle runs the new rules, maps and powers.
-const mapRuns: { seed: string; map: MapType; winner: number | null; tick: number }[] = [];
-const perMap = Math.max(2, Math.round(SEEDS / 10));
-console.log(`Battles: ${perMap} on each map type, advanced tech`);
-for (const map of MAP_TYPES) {
-  for (let i = 1; i <= perMap; i++) {
-    const seed = `map-${map}-${i}`;
-    const s = battle(seed, 'normal', { map, tech: 'advanced' });
-    ok(s.mapType === map && s.setup?.tech === 'advanced', `${seed}: played on its map type`);
-    mapRuns.push({ seed, map, winner: s.winner, tick: s.tick });
-    ok(s.players[0].stats.harvested > 0 && s.players[1].stats.harvested > 0, `${seed}: both sides harvested ore`);
-    ok(s.players[0].stats.killed + s.players[1].stats.killed > 0, `${seed}: there was fighting`);
-  }
-}
-{
-  const done = mapRuns.filter(r => r.winner !== null);
-  ok(done.length >= Math.ceil(mapRuns.length * 0.85), `at least 85% of map-type battles finish (${done.length}/${mapRuns.length})`);
-  const avgM = done.reduce((a, r) => a + r.tick / 600, 0) / Math.max(1, done.length);
-  const w0 = done.filter(r => r.winner === 0).length;
-  console.log(`  ${done.length}/${mapRuns.length} finished, average ${avgM.toFixed(1)} game minutes; side 0 won ${w0}, side 1 won ${done.length - w0}`);
+  // Every map type, advanced tech, computer against computer: both commanders build the new tech,
+  // so every battle runs the new rules, maps and powers.
+  const mapRuns: { seed: string; map: MapType; winner: number | null; tick: number }[] = [];
+  const perMap = Math.max(2, Math.round(SEEDS / 10));
+  console.log(`Battles: ${perMap} on each map type, advanced tech`);
   for (const map of MAP_TYPES) {
-    const rs = mapRuns.filter(r => r.map === map);
-    console.log(`    ${map}: ${rs.map(r => (r.winner === null ? 'unfinished' : `side ${r.winner} in ${Math.round(r.tick / 600)} min`)).join(', ')}`);
+    for (let i = 1; i <= perMap; i++) {
+      const seed = `map-${map}-${i}`;
+      const s = battle(seed, 'normal', { map, tech: 'advanced' });
+      ok(s.mapType === map && s.setup?.tech === 'advanced', `${seed}: played on its map type`);
+      mapRuns.push({ seed, map, winner: s.winner, tick: s.tick });
+      ok(s.players[0].stats.harvested > 0 && s.players[1].stats.harvested > 0, `${seed}: both sides harvested ore`);
+      ok(s.players[0].stats.killed + s.players[1].stats.killed > 0, `${seed}: there was fighting`);
+    }
   }
+  {
+    const done = mapRuns.filter(r => r.winner !== null);
+    ok(done.length >= Math.ceil(mapRuns.length * 0.85), `at least 85% of map-type battles finish (${done.length}/${mapRuns.length})`);
+    const avgM = done.reduce((a, r) => a + r.tick / 600, 0) / Math.max(1, done.length);
+    const w0 = done.filter(r => r.winner === 0).length;
+    console.log(`  ${done.length}/${mapRuns.length} finished, average ${avgM.toFixed(1)} game minutes; side 0 won ${w0}, side 1 won ${done.length - w0}`);
+    for (const map of MAP_TYPES) {
+      const rs = mapRuns.filter(r => r.map === map);
+      console.log(`    ${map}: ${rs.map(r => (r.winner === null ? 'unfinished' : `side ${r.winner} in ${Math.round(r.tick / 600)} min`)).join(', ')}`);
+    }
+  }
+
+  console.log(`  units standing at the end with rank: ${seen.veterans} veterans, ${seen.elites} elites; at least ${seen.survivors} survivors walked out of fallen structures`);
+  ok(seen.veterans + seen.elites > 0, 'units earn rank in real battles');
+  ok(seen.survivors > 0, 'crews walk out of fallen structures in real battles');
+  console.log(`  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
 }
 
-console.log(`  units standing at the end with rank: ${seen.veterans} veterans, ${seen.elites} elites; at least ${seen.survivors} survivors walked out of fallen structures`);
-ok(seen.veterans + seen.elites > 0, 'units earn rank in real battles');
-ok(seen.survivors > 0, 'crews walk out of fallen structures in real battles');
-
-console.log(`\n${assertions} assertions, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)}s${skipped ? ` (fast: ${skipped} whole-battle sections left to npm run check:deep)` : ''}`);
+console.log(`\n${SHARD ? `part ${SHARD.k} of ${SHARD.n}: ` : ''}${assertions} assertions, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)}s${skipped ? ` (fast: ${skipped} whole-battle sections left to npm run check:deep)` : ''}`);
 if (failures) process.exit(1);
 console.log('All checks passed');

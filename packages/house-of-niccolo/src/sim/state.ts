@@ -7,6 +7,7 @@ import { makeUnit } from './world';
 import { planRoute } from './ai';
 import { emptyLedger, snapshot } from './ledger';
 import { initVariety } from './variety';
+import { armCompany } from './armies';
 import type { Chronicle } from './types';
 
 function stats(): HouseState['stats'] {
@@ -109,6 +110,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     const company = makeUnit(s, 'player', 'company', 'bruges', 'Astorre\'s company');
     company.troops = { lance: 8, crossbow: 20, handgun: 0, gun: 0 };
     company.veterancy = 0.3;
+    // Armies: Astorre leads it (no dice drawn: a classic game's are untouched, and armies are off there).
+    if (preset.armies) armCompany(s, company);
   }
   houses.player.stats.visited.push('bruges');
   if (preset.startCompany) {

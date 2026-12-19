@@ -1,7 +1,7 @@
 import { isWalkable, type GeneratedMap } from './map';
 import { seedFromString, stream } from './rng';
 import type { GameState } from './types';
-import { MAP_SIZE_FOR, MAP_SIZE_TILES, MAP_SIZES, MAP_TILES_MAX_BALANCED, MAP_TYPES, MAP_W, ORE_LEVELS, ORE_SPREAD_AMOUNT, ORE_TILE_MAX, sizeHasHazards, type MapSize, type MapType, type OreLevel } from './rules';
+import { MAP_SIZE_FOR, MAP_SIZE_TILES, MAP_SIZES, MAP_TILES_MAX_BALANCED, mapTilesOf, mapWidthsFor, MAP_TYPES, MAP_W, RANDOM_MAP_TYPES, ORE_LEVELS, ORE_SPREAD_AMOUNT, ORE_TILE_MAX, sizeHasHazards, type MapSize, type MapType, type OreLevel } from './rules';
 import { carveTile, layRavines, layRuins, settleBridges, type HazardBrush, type HazardCounts } from './hazards';
 
 /**
@@ -46,6 +46,21 @@ export const VAST_HAZARDS_SIDES: Record<3 | 4, HazardCounts> = {
 };
 /** Ground ore may be laid on: grass, dirt and woods (cleared for it). Never water, rock, a ravine, ruins, a street or a bridge. */
 const oreGround = (c: string) => c === 'g' || c === 'd' || c === 't';
+/** Island: the central island's radius in tiles on the standard map (scaled with the map). */
+export const ISLAND_RADIUS = 5.5;
+/**
+ * Expanse: how far from the centre, across the diagonal, its two walls stand (standard map; scaled). Round
+ * two: the outer wall is closed from edge to edge, so each base's plateau is its own (it was 22, with gaps).
+ */
+export const EXPANSE_WALLS: [number, number] = [19, 9];
+/**
+ * Split maps (fireline-maps-island-expanse-2.md): ground that belongs to no base is kept only as a real
+ * body of ground, at least this many tiles on the standard map (scaled by the map's area); smaller
+ * pockets become rock.
+ */
+export const NEUTRAL_MIN_GROUND = 30;
+/** Whether a map type is drawn split, every base on ground of its own (round two). */
+export const splitType = (type: MapType): boolean => type === 'island' || type === 'expanse';
 /** Radius kept clear and buildable round each Command Yard. */
 const CLEARING = 8.5;
 const ATTEMPTS = 24;
@@ -54,7 +69,7 @@ const ATTEMPTS = 24;
 export function randomMapType(seed: number): MapType {
   const r = stream((seed ^ 0x5bd1e995) >>> 0);
   r.float();
-  return MAP_TYPES[Math.floor(r.float() * MAP_TYPES.length)];
+  return RANDOM_MAP_TYPES[Math.floor(r.float() * RANDOM_MAP_TYPES.length)];
 }
 
 export function generateSkirmishMap(seed: number, type: MapType, ore: OreLevel = 'normal', sides: 2 | 3 | 4 = 2, size: MapSize = 'standard'): GeneratedMap {
@@ -92,10 +107,12 @@ export function draftSkirmishMap(seed: number, type: MapType, oreLevel: OreLevel
   const rng = stream(seed);
   // The map's own size. Standard: MAP_W by MAP_H, and every scaled number below is exactly the
   // original (k = 1). Large and huge: the same layout stretched by k, with more of everything.
-  const W = MAP_SIZE_TILES[size][2];
+  // Round two: an Expanse is wider than other maps of its size (EXPANSE_SCALE).
+  const W = mapTilesOf(size, 2, type);
   const H = W;
   const NN = W * H;
   const ks = W / MAP_W;
+  const split = splitType(type);
   const big = size !== 'standard';
   /** A length on the standard map, scaled to this one (unchanged on standard). */
   const sc = (v: number) => v * ks;
@@ -174,8 +191,10 @@ export function draftSkirmishMap(seed: number, type: MapType, oreLevel: OreLevel
   };
 
   // 2. Where the bases go: side 0 low on the map, its x drawn from the seed; side 1 is its mirror.
-  const sx = rng.int(si(5), W - si(8));
-  const sy = H - rng.int(si(9), si(11));
+  // Expanse: the bottom-left corner, as far from the rival as the map allows. Every other type draws
+  // exactly as before.
+  const sx = type === 'expanse' ? rng.int(si(5), si(8)) : rng.int(si(5), W - si(8));
+  const sy = type === 'expanse' ? H - rng.int(si(8), si(11)) : H - rng.int(si(9), si(11));
   const start0 = { x: sx, y: sy };
   const start1 = { x: W - 1 - (sx + 2), y: H - 1 - (sy + 2) };
   const b0: Pt = { x: sx + 1.5, y: sy + 1.5 };
@@ -211,6 +230,9 @@ export function draftSkirmishMap(seed: number, type: MapType, oreLevel: OreLevel
   // 3. The type's own features.
   const contested: Pt[] = [];
   let extraFields = 0;
+  /** Split maps: the Island's sea reaches this far toward side 0 (rows below it are the coast); the Expanse's plateau starts this far across the diagonal. */
+  let seaEdge = 0;
+  let plateau = 0;
   /** A wobbling dirt track three tiles wide (and its mirror), through whatever is in the way. */
   const carve = (ax: number, ay: number, bx: number, by: number) => {
     const steps = Math.max(1, Math.round(Math.max(Math.abs(bx - ax), Math.abs(by - ay))));
@@ -363,6 +385,73 @@ export function draftSkirmishMap(seed: number, type: MapType, oreLevel: OreLevel
       { x: CX + perp.x * reach, y: CY + perp.y * reach },
       { x: CX - perp.x * reach, y: CY - perp.y * reach },
     );
+  } else if (type === 'island') {
+    // Island (fireline-maps-island-expanse.md): a wide sea across the middle, the land corridors round
+    // its ends long and narrow, and in the middle of the sea an island no army can walk to, where
+    // the Arsenal stands (sites.ts). Painted like the Coast's sea on the bottom half (the brush
+    // mirrors it), with a harbour bay toward each base.
+    const shore = wobble(7);
+    const ends = wobble(6);
+    const halfW = sc(10);
+    const corridor = si(8);
+    for (let y = Math.floor(CY); y < CY + halfW + 3; y++)
+      for (let x = 0; x < W; x++) {
+        const depth = halfW + shore(x) * 1.4;
+        const end = corridor + ends(y) * 1.2;
+        const off = y + 0.5 - CY;
+        const taper = off > depth - 3 ? (off - (depth - 3)) * 1.2 : 0;
+        // Round two: the sea runs from edge to edge, so each shore is its own coast (split).
+        const across = split || (x + 0.5 >= end + taper && x + 0.5 <= W - end - taper);
+        const shoreline = split || (x + 0.5 >= end + taper - 1 && x + 0.5 <= W - end - taper + 1);
+        if (off < depth && across) paint(x, y, 'w');
+        else if (off < depth + 1 && shoreline && t[idx(x, y)] !== 'w') paint(x, y, 'd');
+      }
+    const hx = split ? Math.max(6, Math.min(W - 6, b0.x)) : Math.max(corridor + 6, Math.min(W - corridor - 6, b0.x));
+    disc(hx, CY + halfW + sc(1.5), sc(3.2), 'w', 0.6);
+    // The island: open ground round the centre, a beach on its rim, ISLAND_RADIUS across.
+    disc(CX, CY, sc(ISLAND_RADIUS) + 1, 'w');
+    disc(CX, CY, sc(ISLAND_RADIUS), 'd', 0.5);
+    disc(CX, CY, sc(ISLAND_RADIUS) - 1.2, 'g');
+    // Round two: no shared ground, so no contested field; each coast has another field of its own instead.
+    extraFields = 1;
+    seaEdge = CY + halfW + 2;
+  } else if (type === 'expanse') {
+    // Expanse (fireline-maps-island-expanse.md): the bases in opposite corners, and rock walls across
+    // the diagonal between them that make the ground routes wind. Measured across the diagonal
+    // (`across`, negative on side 0's side) and along it (`along`, 0 on the line between the bases):
+    // an outer wall with two gaps near its middle, then an inner wall open only at its two ends, so
+    // an army walks out to a flank and back. The brush gives side 1 the mirror.
+    const wob = wobble(8);
+    const outer = sc(EXPANSE_WALLS[0]);
+    const inner = sc(EXPANSE_WALLS[1]);
+    const gapAt = sc(6);
+    const innerSpan = sc(26);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const dx = x + 0.5 - CX;
+        const dy = y + 0.5 - CY;
+        const across = (dx - dy) / Math.SQRT2;
+        const along = (dx + dy) / Math.SQRT2;
+        if (across >= 0) continue;
+        // Round two: read inside the wobble's table (along + W ran past its end, where it read NaN and
+        // left gaps in the wall wherever the diagonal is longest).
+        const w = (split ? wob(Math.max(0, Math.min(W - 1, along * 0.7 + W / 2))) : wob(along + W)) * 1.2;
+        // Round two: the outer wall closed from edge to edge (split), and thicker, so no army crosses it.
+        if (split ? Math.abs(across + outer + w) < 1.6 : Math.abs(across + outer + w) < 1.2 && Math.abs(Math.abs(along) - gapAt) > 2) paint(x, y, 'r');
+        if (Math.abs(across + inner + w * 0.6) < 1.2 && Math.abs(along) < innerSpan) paint(x, y, 'r');
+      }
+    if (split) {
+      // The neutral upland between the plateaus: crags and tarns, reached only by air (the brush mirrors them).
+      const crags = Math.round(4 * ks * ks);
+      for (let i = 0; i < crags; i++) {
+        const a = (rng.float() * 2 - 1) * W * 0.6;
+        const c = -rng.float() * (outer - 4);
+        const p = { x: CX + (a + c) / Math.SQRT2, y: CY + (a - c) / Math.SQRT2 };
+        disc(p.x, p.y, 1 + rng.float() * 1.8, rng.float() < 0.65 ? 'r' : 'w', 0.8);
+      }
+      extraFields = 1;
+      plateau = -outer - 2.5;
+    } else contested.push({ x: CX, y: CY });
   } else if (type === 'plains') {
     extraFields = 1;
     const off = rng.float() < 0.5 ? 0 : rng.int(si(8), si(12));
@@ -436,6 +525,11 @@ export function draftSkirmishMap(seed: number, type: MapType, oreLevel: OreLevel
   /** Whether a field of radius r fits at c: clear of the bases' ground, other fields and its own mirror, mostly on land. */
   const fits = (c: Pt, r: number, nearBase = false) => {
     if (c.x < r + 1 || c.y < r + 1 || c.x > W - r - 1 || c.y > H - r - 1) return false;
+    // Island: no ore on the island, which no Hauler can reach.
+    if (type === 'island' && dist(c, { x: CX, y: CY }) < sc(ISLAND_RADIUS) + r + 2) return false;
+    // Split maps: every field on side 0's own ground (the brush gives side 1 the mirror), where its Haulers walk.
+    if (split && type === 'island' && c.y - r < seaEdge + 1.5) return false;
+    if (split && type === 'expanse' && (c.x - CX - (c.y - CY)) / Math.SQRT2 + r > plateau) return false;
     const minBase = nearBase ? CLEARING + r - 0.5 : CLEARING + r + 3;
     if (dist(c, b0) < minBase || dist(c, b1) < minBase) return false;
     const m = { x: W - c.x, y: H - c.y };
@@ -457,7 +551,7 @@ export function draftSkirmishMap(seed: number, type: MapType, oreLevel: OreLevel
   // one either side, each as far from both bases.
   const bisector = (k: number): Pt => ({ x: CX + perp.x * k, y: CY + perp.y * k });
   const middles = [...contested, ...[0, 3, -3, 6, -6, 9, -9, 12, -12].map(v => bisector(sc(v)))];
-  for (const r of [3.5, 2.5]) {
+  for (const r of split ? [] : [3.5, 2.5]) {
     const c = middles.find(p => fits(p, r));
     if (c) {
       field(c, r, 1.1);
@@ -523,13 +617,45 @@ export function draftSkirmishMap(seed: number, type: MapType, oreLevel: OreLevel
   // the checks then refuse.)
   const reach = flood(t, idx(Math.floor(b0.x), Math.floor(b0.y)), undefined, W);
   const reach1 = flood(t, idx(Math.floor(b1.x), Math.floor(b1.y)), undefined, W);
+  // Island: the island itself stays, reached by sea or air.
+  const isle = type === 'island' ? flood(t, idx(Math.floor(CX), Math.floor(CY)), undefined, W) : null;
+  // Split maps: every real body of ground no base reaches stays too (keepNeutral), without ore.
+  const neutral = split ? keepNeutral(t, W, [reach, reach1], NEUTRAL_MIN_GROUND * ks * ks) : null;
   for (let k = 0; k < NN; k++) {
-    if (!reach[k] && !reach1[k] && isWalkable(t[k])) {
+    if (!reach[k] && !reach1[k] && !(isle && isle[k]) && !(neutral && neutral[k]) && isWalkable(t[k])) {
       t[k] = 'r';
       ore[k] = 0;
     }
+    if (split && !reach[k] && !reach1[k]) ore[k] = 0;
   }
-  return { w: W, h: H, tiles: t.join(''), ore, starts: [start0, start1] };
+  return { w: W, h: H, tiles: t.join(''), ore, starts: [start0, start1], ...(split ? { split: true as const } : {}) };
+}
+
+/**
+ * The walkable ground at a map's centre that the bases cannot walk to, if there is any: null for none,
+ * the island's tiles when it is one body of ground wholly ringed by open water, 'bad' when it is not
+ * (touching rock or the map's edge), or when any other walkable ground is out of reach.
+ */
+export function centralIsland(tiles: string, W: number, reach: Uint8Array, split = false): Uint8Array | null | 'bad' {
+  const c = Math.floor(W / 2) * W + Math.floor(W / 2);
+  // Round two: on a split map other ground off every base's road is the map's own (splitProblem rules
+  // it), so only the body at the centre is asked about.
+  if (!isWalkable(tiles[c]) || reach[c]) {
+    if (!split) for (let k = 0; k < W * W; k++) if (isWalkable(tiles[k]) && !reach[k]) return 'bad';
+    return null;
+  }
+  const isle = flood(tiles, c, undefined, W);
+  for (let k = 0; k < W * W; k++) {
+    if (!isle[k]) {
+      if (!split && isWalkable(tiles[k]) && !reach[k]) return 'bad';
+      continue;
+    }
+    const x = k % W;
+    const y = (k / W) | 0;
+    if (x === 0 || y === 0 || x === W - 1 || y === W - 1) return 'bad';
+    for (const n of [k - 1, k + 1, k - W, k + W]) if (!isle[n] && tiles[n] !== 'w') return 'bad';
+  }
+  return isle;
 }
 
 /** Terrain noise thresholds by type: below `water` is water, a band `ridge` wide is rock, above `trees` is woods. */
@@ -542,9 +668,30 @@ const TERRAIN: Record<MapType, { water: number; ridge: number; trees: number }> 
   canyon: { water: -0.8, ridge: 0.04, trees: 0.64 },
   // The sea is drawn by the type itself; the noise adds few ponds.
   coast: { water: -0.9, ridge: 0.03, trees: 0.68 },
+  island: { water: -0.9, ridge: 0.03, trees: 0.7 },
+  // Expanse: open country; the walls are drawn by the type itself.
+  expanse: { water: -0.85, ridge: 0.02, trees: 0.72 },
 };
 
 const dist = (a: Pt, b: Pt) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+
+/**
+ * Split maps: the walkable ground none of `reaches` covers that forms bodies of at least `min` tiles, as a
+ * mask (four ways, as units walk). Smaller pockets are left out, for the caller to turn to rock.
+ */
+function keepNeutral(t: string[], W: number, reaches: Uint8Array[], min: number): Uint8Array {
+  const keep = new Uint8Array(W * W);
+  const seen = new Uint8Array(W * W);
+  for (let k = 0; k < W * W; k++) {
+    if (seen[k] || !isWalkable(t[k]) || reaches.some(r => r[k])) continue;
+    const body = flood(t, k, undefined, W);
+    const list: number[] = [];
+    for (let j = 0; j < W * W; j++) if (body[j]) list.push(j);
+    for (const j of list) seen[j] = 1;
+    if (list.length >= min) for (const j of list) keep[j] = 1;
+  }
+  return keep;
+}
 
 /** Walkable tiles reachable from `from`, four ways (units never cut corners, so this is what they can walk). */
 function flood(t: string[] | string, from: number, blocked?: Uint8Array, W = MAP_W): Uint8Array {
@@ -687,7 +834,7 @@ export function mapProblem(m: GeneratedMap): string | null {
   if (m.starts.length > 2) return sidesProblem(m);
   // Two sides: 64 tiles square (standard) or one of the larger sizes, MAP_SIZE_TILES.
   const W = m.w;
-  if (m.h !== W || !MAP_SIZES.some(z => MAP_SIZE_TILES[z][2] === W)) return 'wrong size';
+  if (m.h !== W || !mapWidthsFor(2).includes(W)) return 'wrong size';
   const big = W !== MAP_W;
   const idx = (x: number, y: number) => y * W + x;
   const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < W;
@@ -707,9 +854,14 @@ export function mapProblem(m: GeneratedMap): string | null {
   for (const st of m.starts) if (baseGround(m, st) < MIN_BASE_GROUND) return 'too little buildable ground by a base';
   const a = idx(s0.x + 1, s0.y + 1);
   const reach = flood(m.tiles, a, undefined, W);
+  if (m.split) return splitProblem(m, [reach, flood(m.tiles, idx(s1.x + 1, s1.y + 1), undefined, W)]);
   if (!reach[idx(s1.x + 1, s1.y + 1)]) return 'bases not connected';
+  // An island at the centre that no army can walk to (the Island map) is the one ground allowed
+  // out of reach on foot: it must be ringed by water, so a Landing Craft can reach it.
+  const isle = centralIsland(m.tiles, W, reach);
+  if (isle === 'bad') return 'unreachable ground off the centre, or an island not ringed by sea';
   for (let k = 0; k < (W * W); k++) {
-    if (isWalkable(m.tiles[k]) && !reach[k]) return 'unreachable ground';
+    if (isWalkable(m.tiles[k]) && !reach[k] && !(isle && isle[k])) return 'unreachable ground';
     if (m.ore[k] > 0 && !isWalkable(m.tiles[k])) return 'ore on unwalkable ground';
   }
   const fields = oreFields(m.ore, W).filter(f => f.length >= 5);
@@ -722,6 +874,46 @@ export function mapProblem(m: GeneratedMap): string | null {
   if (centres.filter(p => dist(p, c0) < dist(p, c1) - 3).length < 2) return 'no expansion';
   if (!centres.some(p => Math.abs(dist(p, c0) - dist(p, c1)) < 3)) return 'no contested ore field';
   if (!secondRoute(m).length) return 'only one route between the bases';
+  return null;
+}
+
+/**
+ * The rules for a split map (fireline-maps-island-expanse-2.md), of any side count, given each base's
+ * ground (`reaches`, one flood per base, in seat order): no base walks to another; ground no base
+ * reaches is only real bodies of ground (NEUTRAL_MIN_GROUND, scaled) and holds no ore; every base has a
+ * field near it and at least one more on its own ground.
+ */
+function splitProblem(m: GeneratedMap, reaches: Uint8Array[]): string | null {
+  const W = m.w;
+  const n = m.starts.length;
+  const tileOf = (st: { x: number; y: number }) => (st.y + 1) * W + st.x + 1;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j && reaches[i][tileOf(m.starts[j])]) return 'a split map with a way across on foot';
+  const base = (W / (n === 2 ? MAP_W : MAP_SIZE_FOR[n as 3 | 4])) ** 2;
+  const seen = new Uint8Array(W * W);
+  for (let k = 0; k < W * W; k++) {
+    const own = reaches.some(r => r[k]);
+    if (m.ore[k] > 0 && (!isWalkable(m.tiles[k]) || !own)) return 'ore off every base\'s ground';
+    if (own || seen[k] || !isWalkable(m.tiles[k])) continue;
+    const body = flood(m.tiles, k, undefined, W);
+    let size = 0;
+    for (let j = 0; j < W * W; j++) if (body[j]) {
+      seen[j] = 1;
+      size++;
+    }
+    if (size < NEUTRAL_MIN_GROUND * base) return 'a pocket of ground no base reaches';
+  }
+  const fields = oreFields(m.ore, W).filter(f => f.length >= 5);
+  for (let i = 0; i < n; i++) {
+    const st = m.starts[i];
+    const c = { x: st.x + 1.5, y: st.y + 1.5 };
+    const mine = fields.filter(f => reaches[i][f[0]]);
+    if (!mine.some(f => dist(fieldCentre(f, W), c) < HOME_FIELD_RANGE)) return 'no ore field near a base';
+    if (mine.length < 2) return 'no expansion on a base\'s own ground';
+  }
+  const most = n === 2
+    ? W > VAST_TILES_WIDEST ? MAX_ORE_FIELDS_CONTINENTAL : W > MAP_TILES_MAX_BALANCED ? MAX_ORE_FIELDS_VAST : W !== MAP_W ? MAX_ORE_FIELDS_LARGE : MAX_ORE_FIELDS
+    : W > MAP_TILES_MAX_BALANCED ? 16 * n + 2 : 10 * n + 2;
+  if (fields.length > most) return `${fields.length} ore fields`;
   return null;
 }
 
@@ -792,10 +984,12 @@ function generateSidesMap(seed: number, type: MapType, oreLevel: OreLevel, n: 3 
 
 /** One attempt at a map of three or four sides, before the checks. Exported for the harness. */
 export function draftSidesMap(seed: number, type: MapType, oreLevel: OreLevel, n: 3 | 4, size: MapSize = 'standard'): GeneratedMap {
-  const S = MAP_SIZE_TILES[size][n];
+  // Round two: an Expanse is wider than other maps of its size (EXPANSE_SCALE).
+  const S = mapTilesOf(size, n, type);
   // Round 5: larger maps stretch the same wedge by ks (1 on standard, where every number below is
   // exactly the original) and add fields; see the build log.
   const ks = S / MAP_SIZE_FOR[n];
+  const split = splitType(type);
   const big = size !== 'standard';
   const sc = (v: number) => v * ks;
   const si = (v: number) => Math.round(v * ks);
@@ -1018,6 +1212,55 @@ export function draftSidesMap(seed: number, type: MapType, oreLevel: OreLevel, n
         const wob = shore(Math.max(0, e.along + S / 2)) * 1.2;
         if (r >= inner + wob * 0.4 && r <= outer + wob) paint(x, y, 'w');
       }
+  } else if (type === 'island') {
+    // fireline-maps-island-expanse.md: coast's inland sea with no causeway, so the central island
+    // and its Arsenal are reached only by sea or air.
+    const inner = sc(ISLAND_RADIUS);
+    const outer = d - CLEARING - (n === 4 ? 6 : 4);
+    const shore = wobble(6);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const r = radius(x, y);
+        const e = fromEdge(x, y);
+        const wob = shore(Math.max(0, e.along + S / 2)) * 1.2;
+        if (r <= outer + wob) paint(x, y, r <= inner ? (r > inner - 1 ? 'd' : 'g') : 'w');
+        // Round two: a channel down the edge between neighbours, from the inland sea to the map's edge,
+        // so every side holds a peninsula of its own (split).
+        else if (split && e.along > 0 && e.off < 2.8 + wob * 0.3) paint(x, y, 'w');
+        else if (split && e.along > 0 && e.off < 3.8 + wob * 0.3 && t[at(x, y)] !== 'w') paint(x, y, 'd');
+      }
+  } else if (type === 'expanse') {
+    // Walls round the middle and across the way from each base to it, open only near the edges
+    // between wedges: every march to the centre goes the long way round.
+    const ring = d * 0.38;
+    const wall = d * 0.62;
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const r = radius(x, y);
+        const e = fromEdge(x, y);
+        // Round two (split): the walls closed, and a wall down each edge between neighbours from the
+        // outer wall to the map's edge, so every base stands on a plateau of its own.
+        if (split) {
+          if (e.along > 0 && e.off < 1.6 && r > wall - 1.5) paint(x, y, 'r');
+          if (!inWedge0(n, { dx: x + 0.5 - C, dy: y + 0.5 - C })) continue;
+          if (Math.abs(r - ring) < 1.1 || Math.abs(r - wall) < 1.6) paint(x, y, 'r');
+          continue;
+        }
+        if (e.off < 3.5) continue;
+        if (!inWedge0(n, { dx: x + 0.5 - C, dy: y + 0.5 - C })) continue;
+        if (Math.abs(r - ring) < 1.1 || Math.abs(r - wall) < 1.1) paint(x, y, 'r');
+      }
+    if (split) {
+      // The neutral upland between the walls: crags and tarns, reached only by air.
+      const crags = Math.round(3 * ks * ks);
+      for (let i = 0; i < crags; i++) {
+        const u = rng.float();
+        const out = ring + 2 + rng.float() * (wall - ring - 4);
+        const v = { dx: axis.dx * (1 - u) + edge.dx * u, dy: axis.dy * (1 - u) + edge.dy * u };
+        const m = Math.sqrt(v.dx * v.dx + v.dy * v.dy) || 1;
+        disc(C + (v.dx / m) * out, C + (v.dy / m) * out, 1 + rng.float() * 1.5, rng.float() < 0.65 ? 'r' : 'w', 0.8);
+      }
+    }
   } else if (type === 'canyon') {
     // A ring of cliffs between the bases and the centre, cut only by the tracks, made wide.
     const inner = sc(7 + rng.float() * 2);
@@ -1029,9 +1272,11 @@ export function draftSidesMap(seed: number, type: MapType, oreLevel: OreLevel, n
       }
     half = 2;
   }
-  // Tracks: to the centre and to each neighbour (the mirror gives the other).
-  carve(b0.x, b0.y, C, C, half, 0.4);
-  carve(b0.x, b0.y, cross.x, cross.y, half);
+  // Tracks: to the centre and to each neighbour (the mirror gives the other). The Island has no
+  // causeway to its centre and the Expanse no straight road.
+  if (type !== 'island' && type !== 'expanse') carve(b0.x, b0.y, C, C, half, 0.4);
+  // Round two: a split map has no road to a neighbour either.
+  if (!split) carve(b0.x, b0.y, cross.x, cross.y, half);
   if (type === 'canyon') carve(cross.x, cross.y, C + edge.dx * 4, C + edge.dy * 4, half);
   // 3b. Vast maps: the ravines, bridging every track they cross.
   if (hazards) layRavines(brush, size === 'continental' ? CONTINENTAL_HAZARDS_SIDES : VAST_HAZARDS_SIDES[n]);
@@ -1056,11 +1301,19 @@ export function draftSidesMap(seed: number, type: MapType, oreLevel: OreLevel, n
         ore[k] = ore[mirror(x, y)] = Math.max(60, Math.min(ORE_TILE_MAX, amount));
       }
   };
-  field({ x: C, y: C }, 3.5, 1.1);
+  // The Island's centre is the Arsenal's, out of every Hauler's reach.
+  if (type !== 'island' && !split) field({ x: C, y: C }, 3.5, 1.1);
   field(home, 3.5, 1);
   const out = rN + 7;
-  field({ x: C + edge.dx * out, y: C + edge.dy * out }, 3, 0.95);
-  if (big) {
+  if (!split) field({ x: C + edge.dx * out, y: C + edge.dy * out }, 3, 0.95);
+  else {
+    // Round two (split): no shared ground for a border field, so two more fields on the base's own
+    // ground instead: behind it, and beside it toward the edge (the mirror makes each a pair).
+    field(n === 4 ? { x: b0.x + axis.dx * 11, y: b0.y + axis.dy * 11 } : { x: b0.x + 12, y: b0.y + 2 }, 3, 0.95);
+    const side = { x: b0.x - axis.dx * 3 + axis.dy * edgeSide * 12, y: b0.y - axis.dy * 3 - axis.dx * edgeSide * 12 };
+    field(side, 3, 0.95);
+  }
+  if (big && !split) {
     // Larger maps: a second home field behind the base, an expansion half way to the centre, and
     // a second field on each border further out. The turn copies them to every side.
     // Behind: four sides, toward the map's corner; three sides, beside the base (the mirror makes it a pair).
@@ -1130,14 +1383,22 @@ export function draftSidesMap(seed: number, type: MapType, oreLevel: OreLevel, n
   // 7b. Vast maps: a bridge left with no ravine beside it, here or by the turn's rounding, is dirt.
   if (hazards) settleBridges(T, S);
 
-  // 8. Anything a unit cannot reach from side 0's base becomes rock, and loses its ore.
+  // 8. Anything a unit cannot reach from side 0's base becomes rock, and loses its ore; but the
+  // Island's central island stays.
   const reach = floodOf(T, S, at(starts[0].x + 1, starts[0].y + 1));
-  for (let k = 0; k < NN; k++)
-    if (!reach[k] && isWalkable(T[k])) {
+  const isle = type === 'island' ? floodOf(T, S, at(Math.floor(C), Math.floor(C))) : null;
+  // Round two (split): each base's own ground, and every real body of ground none reaches, kept without ore.
+  const reaches = split ? starts.map(st => floodOf(T, S, at(st.x + 1, st.y + 1))) : [reach];
+  const neutral = split ? keepNeutral(T, S, reaches, NEUTRAL_MIN_GROUND * ks * ks) : null;
+  for (let k = 0; k < NN; k++) {
+    const own = reaches.some(r => r[k]);
+    if (!own && !isle?.[k] && !neutral?.[k] && isWalkable(T[k])) {
       T[k] = 'r';
       O[k] = 0;
     }
-  return { w: S, h: S, tiles: T.join(''), ore: O, starts };
+    if (split && !own) O[k] = 0;
+  }
+  return { w: S, h: S, tiles: T.join(''), ore: O, starts, ...(split ? { split: true as const } : {}) };
 }
 
 /** Walkable tiles reachable from `from` on a map `w` tiles square, four ways. */
@@ -1308,7 +1569,7 @@ export function sidesProblem(m: GeneratedMap): string | null {
   const n = m.starts.length;
   if (n !== 3 && n !== 4) return 'wrong number of sides';
   const S = m.w;
-  if (!MAP_SIZES.some(z => MAP_SIZE_TILES[z][n] === S) || m.h !== S || m.tiles.length !== S * S || m.ore.length !== S * S) return 'wrong size';
+  if (!mapWidthsFor(n).includes(S) || m.h !== S || m.tiles.length !== S * S || m.ore.length !== S * S) return 'wrong size';
   const big = S !== MAP_SIZE_FOR[n];
   const at = (x: number, y: number) => y * S + x;
   if (n === 4) {
@@ -1336,9 +1597,21 @@ export function sidesProblem(m: GeneratedMap): string | null {
         if (!isWalkable(m.tiles[k]) || m.ore[k] > 0) return 'yard not on clear ground';
       }
   const reach = floodOf(m.tiles, S, at(st0.x + 1, st0.y + 1));
+  if (m.split) {
+    const own = splitProblem(m, m.starts.map(st => floodOf(m.tiles, S, at(st.x + 1, st.y + 1))));
+    if (own) return own;
+    const fair = sidesFairness(m);
+    if (fair.ground.some(g => g < MIN_BASE_GROUND)) return 'too little buildable ground by a base';
+    if (spreadOf(fair.ground) > SIDES_TOLERANCE) return 'buildable ground differs between sites';
+    if (spreadOf(fair.homeOre) > SIDES_TOLERANCE) return 'home ore differs between sites';
+    return null;
+  }
   for (const st of m.starts) if (!reach[at(st.x + 1, st.y + 1)]) return 'bases not connected';
+  // The Island map's central island, ringed by water, is the one ground off every road.
+  const isle = centralIsland(m.tiles, S, reach);
+  if (isle === 'bad') return 'unreachable ground';
   for (let k = 0; k < S * S; k++) {
-    if (isWalkable(m.tiles[k]) && !reach[k]) return 'unreachable ground';
+    if (isWalkable(m.tiles[k]) && !reach[k] && !isle?.[k]) return 'unreachable ground';
     if (m.ore[k] > 0 && !isWalkable(m.tiles[k])) return 'ore on unwalkable ground';
   }
   const fields = fieldsOf(m.ore, S).filter(f => f.size >= 5);

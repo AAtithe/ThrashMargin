@@ -83,7 +83,66 @@ names a city, a minimum strength, a daily pay (scaled up to double by the compan
 bonus, a deadline to arrive, and either days of service (garrison) or engagements to win (campaign).
 Campaign engagements are fought against the war's strength, and against any rival company in the
 enemy's pay in the same city. A company below a third of the strength it started with routs and the
-contract fails, which costs favour with the employer.
+contract fails, which costs favour with the employer. In Story and Free play the armies rules (§4a)
+turn engagements into reported battles and add stances, captains, escorts and hunts.
+
+## 4a. Armies (Story and Free play)
+
+The owner's note was "Armies should be more fun". The audit (2026-12-10) found five reasons they
+were not. Battles could not be seen: a campaign was a coin flip each day that added an "engagement"
+and a few casualties, with no chronicle entry until the contract ended, and nothing on the map. Once
+a company took a contract the only choices were to abandon it or not. A company's progress was a bare
+veterancy percentage, with no captain, rank or record (`battlesWon` counted only routs of rival
+companies). Companies did almost nothing for trade: a patrol quietly cut a road's danger, while
+brigands robbed mule trains with no army answer. And nothing in a war was worth remembering.
+
+The armies rules (`src/sim/armies.ts`, preset key `armies`: off in Classic, on in Story and Free
+play) answer each of these, and the answers work together:
+
+- **Battles are reported.** Every fight one of the player's companies is in becomes a `Battle`
+  (`GameState.battles`, newest first, the last 30): both sides with their strength, men and losses,
+  the odds, the stance, veterancy gained, plunder or bounty, standing, and the contract's progress.
+  A chronicle entry (kind `contract`) carries its id. The map draws it for four days where it was
+  fought (two banners, the beaten one leaning, crossed swords and dust; a city battle stands to the
+  town's left, a road battle mid-road), a report card opens over the map for the newest one not yet
+  seen (it does not hold the clock), and the News shows each report under its entry.
+- **Campaigns are fought as battles.** A company on station meets the enemy about one day in five and
+  a half (`BATTLE_CHANCE` 0.18), rather than a skirmish every other day. A battle won counts three
+  engagements (`BATTLE_WORTH`), four for an aggressive company; casualties are 1.2% on a win and 4.5%
+  on a loss. Over a contract the pay, the losses, the veterancy and the days to finish come out about
+  as before. Clashes with a rival's company in the enemy's pay are battles too, and so are sorties
+  against a garrison (about once in 45 days on station; a lost sortie costs six days of service).
+- **Stance.** Each company is aggressive, steady (the default) or defensive (`STANCE` order). The
+  stance sets strength in the field (×1.2, ×1, ×0.85), on a garrison's walls (×1.05, ×1, ×1.3),
+  losses (×1.4, ×1, ×0.6), plunder (×1.6, ×1, ×0.6), and when the captain declines a battle (never,
+  odds under 3 in 10, odds under 45 in 100). A battle declined costs a few men and 2 favour with the
+  employer. After three declined in a row (`WITHDRAW_LIMIT`) the employer ends the contract, without
+  the rout. Stance can change under contract.
+- **Captains, ranks and records.** Every company has a named captain with one trait: bold (a tenth
+  stronger), wary (a quarter fewer losses, and no favour lost for declining), shrewd (double
+  plunder), drillmaster (half again the veterancy) or hunter (×1.6 against brigands and hunts twice
+  as often). Astorre leads the house's first company and is bold. A rank follows veterancy: Raw,
+  Blooded (0.1), Seasoned (0.25), Veteran (0.45), Famed (0.7), shown as 0 to 4 chevrons. A record
+  counts battles won, lost and declined, condotte, brigand bands beaten, and plunder. The rivals'
+  companies get captains too, and are named for their houses ("The Doria company").
+- **Escorts and hunts.** A company can escort one of the house's mule trains in the same city
+  (`ESCORT`, ended by `ESCORT` with no train, a move or a patrol; one escort a train; not under
+  contract). It rides with the train and pays the train's passage when it takes ship. Brigands who
+  fall on the train meet a band half again as big, and fight the company: if it wins the train loses
+  nothing and the company takes the band's purse; if it loses the train is robbed as before. A
+  patrolling company now and then (1 day in 25, 1 in 12 for a hunter) hunts the worst band on the
+  roads out of its city: a bounty from the prince, 1 favour, and that road is quieter for 90 days (a
+  negative `routeDanger` entry, or an active surge removed).
+- **Condotte read as missions.** The Condotte page shows each contract as a card (employer, enemy,
+  pay, bonus, progress, the day to be there by) with buttons to show the company or the city; the map
+  flies a pennant at a city where one of the house's companies serves. A campaign won by its
+  `swiftBy` day (set when it is taken: travel plus three days per engagement needed) pays its bonus
+  and two fifths more (`SWIFT_BONUS`).
+
+Classic is untouched: every one of these is a no-op or never called there, and draws no dice, so the
+`IDENTITY` hashes did not move; a Classic save carries no `battles`, captain, stance or record. The
+Company panel's new sections, the battle report and the map layer are in their own files
+(`ArmyPanel.tsx`, `BattleReport.tsx`, `ArmyMapLayer.tsx`) and render nothing outside armies.
 
 ## 5. The rivals
 
@@ -223,11 +282,11 @@ rivals 13.5%.
 Each mode's preset (`MODE_PRESETS`, `src/sim/modes.ts`) states every toggle, so a rule added later
 cannot leak into a mode by omission (the harness asserts every mode names every key):
 
-| | Varied fortunes (default) | Goal (default) | Objectives | Systems by chapter | Map by chapter | Starts with the company | Household on top (`household`, every house) |
-|---|---|---|---|---|---|---|---|
-| Classic | off | none | Classic's | no | yes | yes | none |
-| Story | off | none | Story's | yes | yes | no (it comes in ch. 3) | none |
-| Free play | on | richest | none | no | no | yes | 7.5% of net worth a year |
+| | Varied fortunes (default) | Goal (default) | Objectives | Systems by chapter | Map by chapter | Starts with the company | Household on top (`household`, every house) | Armies (`armies`, §4a) |
+|---|---|---|---|---|---|---|---|---|
+| Classic | off | none | Classic's | no | yes | yes | none | off |
+| Story | off | none | Story's | yes | yes | no (it comes in ch. 3) | none | on |
+| Free play | on | richest | none | no | no | yes | 7.5% of net worth a year | on |
 
 Difficulty applies the same way in every mode. Varied fortunes and free play's goal are the
 player's choice; the rest is what the mode is.
@@ -244,10 +303,51 @@ player's choice; the rest is what the mode is.
 - Saves: orders save at once; the clock marks the save dirty and it is written every 15 seconds and
   when the page is hidden (`useGameCloud.ts`), as Fireline does. A full game's save is about 135 KB.
 - `src/components/MapView.tsx`: the painted terrain (`public/terrain.svg`, §8a) with routes, cities
-  and units drawn over it. Wheel or pinch zooms, drag pans, right-click or Send to orders a move.
+  and units drawn over it. Wheel or pinch zooms, drag pans; click selects, right-click orders a move
+  (with a hover preview), and Send to stays as the fallback (§8a, *Controls*).
 - `src/components/panels.tsx`: city (market, building, buying, hiring), unit (cargo, guards,
   warehouse transfers, trade route editor, company and agent orders), house (books by heading,
   credit, loans), condotte, chapter, rivals (with each rival's temperament under Varied fortunes).
+  The trading parts of the city and unit pages are `src/components/TradePanel.tsx` (below, *Trading*).
+- **Trading** (`TradePanel.tsx` over the pure reads of `src/sim/trades.ts` and the cost record in
+  `ledger.ts`). The game is about trade, so an opportunity is seen and taken in two or three presses,
+  and every sale says whether it paid:
+  - *The market* (a city's page). "Deal from" chooses a train or ship standing there first (the
+    warehouse is the other choice), with what it carries of its capacity, its room and what the house
+    can spend over a bar. The lot is stepped (fewer, more) or set to Fill: as many as fit, can be paid
+    for and are on the market; each Buy button names its count and its accessible name and tooltip the
+    cost, and the purchase is confirmed in a line under the bar. The table is sorted by opportunity:
+    each good's buy and sell price here, its stock and what the hold has of it, a "your works" tag on
+    what the house's workshops make, and its best market (`marketRows`): the open city where a load
+    bought here earns most a day on the road once the road's keep (and any sea passage) is paid, with
+    what it pays a load over the price here and how many days off it is. Every market's price is
+    public in this game (there is no stale price to show), so all of it is today's.
+  - *Best loads* (`tradeIdeas`, `ideasForUnit`): for the train or ship dealt from, with room in its
+    hold, the three loads that earn most a day from here (one per good, at least a ducat a day): the
+    good, the city, the days, what the load costs here, fetches there and costs on the road, and the
+    profit. One press ("Buy 24 and send to Calais") sends BUY and MOVE, the existing orders.
+  - *Sell here.* A unit standing in a market with goods it can sell there gets a card above the table
+    with what they fetch here against what they cost, where they would fetch more, and one press to
+    sell it all.
+  - *The hold* (a unit's page): each good aboard with what it cost a load, what it fetches where the
+    unit stands (with the profit), and the best market for it after the road (or what it fetches where
+    it is bound), with Sell here and Send to; an empty hold standing in a city shows the best loads.
+  - *Make this a trade route.* After a run by hand, the unit's page offers the same round trip as a
+    route (`routeFromSale`): buy a full hold where the goods were bought, sell them where they were sold,
+    and carry back the good that pays the way home (`returnLoad`), if one does, with the loop's days and
+    profit at today's prices. The route editor shows the same estimate (`routeEstimate`) for the route
+    or the draft: each good bought and where it is sold, bought, sold, the road, profit a loop and a day.
+  - *Did it pay.* Each sale by hand (off a route) toasts "The Bruges road sold 24 cloth in Calais for
+    673 d: profit 125 d" (`useSaleNews`); a route's sales are not toasted, or a busy house would toast
+    every few seconds. The Ledger tab lists the latest twelve sales with what each fetched, cost and
+    made, and the idle-train alert says what the cargo fetches where it stands against what it cost.
+  - *The cost record* (`ledger.basis`, `ledger.sales`): what the goods of each kind in each of the
+    player's holds cost (by the ledger's route key: a unit's id or `wh:<city>`) and where they were
+    bought; a load or unload carries its share across, goods with no price (made by the works, or
+    aboard before the record began) count at their transfer value as the ledger's lines do, a hold that
+    brigands thinned keeps the cost of what is left, and records of units gone are dropped monthly.
+    The latest 30 sales are kept. Bookkeeping only: nothing the simulation decides reads it, it lives in
+    the ledger (which the `IDENTITY` hashes leave out), and every rule and dice roll is as it was.
 - The player's tools over the sim's pure reads (`alerts.ts`, `ledger.ts`, `summary.ts`):
   `AlertsBar.tsx` (the strip over the map, most urgent first; each alert selects its unit or city or
   opens its page; new urgent ones are announced in a live region), `NewsPanel.tsx` (the News tab:
@@ -308,8 +408,8 @@ player's choice; the rest is what the mode is.
   and Classic, `freeIntro(goal)` in free play.
 - The guided first session (`src/components/GuidedTour.tsx`), offered on the introduction card
   ("Show me the trade") and from the Menu, and remembered per save (`hn_tour_<id>`: done or skipped).
-  Fifteen steps on the live game: the welcome card; open Bruges on the map; choose the train in
-  "Deal from" and buy cloth into it; select the train; Send to, then the dearest market within four
+  Fifteen steps on the live game: the welcome card; open Bruges on the map; buy cloth into the
+  train (choosing it in "Deal from" first only where it is not already named: it is, from the start); select the train; Send to, then the dearest market within four
   days (Calais on a fresh game; `planTour` works it out from the state, so a later start from the Menu
   teaches on whatever train is standing in a city); set the clock running; wait for the arrival and
   sell; plan a route in the route editor (add both cities, buy at one, sell at the other, set it);
@@ -421,6 +521,49 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
   selects; pointer capture only once a drag begins. A long press (500ms, cancelled past 8px) on a city
   or its name, with one of your units selected, sends it there, as a right-click does, with a ring on
   the city; the browser's callout and text selection are suppressed on the map.
+- **Controls** (RTS-style, `MapView.tsx` and `GameScreen.tsx`; the list the player sees is
+  `components/Shortcuts.tsx`). *Mouse:* a click selects a unit, a town, or a town's stack (its list's
+  rows select the unit). With one of the house's units selected, a right-click on a town sends it there
+  at once through the sim's own `MOVE`; a right-click on a unit standing in a town (anyone's: a rival
+  company to march on, a ship to sail to) stands for that town; on the town the unit already stands in,
+  the town's page opens instead (its market and warehouse, the obvious thing to do there); on a unit on
+  the road or on open ground it says, beside the pointer, to right-click a town. There is no attack
+  order in the sim, so a company is sent to a rival's town, not at the rival. While one of yours is
+  selected the mouse over a town (or its name, stack or a unit in it) previews the order: a dashed line
+  along the roads it would take (`--map-preview`, over a dark edge) and a tag over the town with the
+  days ("Calais · 3 days", the rest of a leg under way included), and a crosshair; where the sim would
+  refuse (`refusal`: a town not yet open, no way by land or sea, already there), the tag gives the
+  sim's sentence with a red edge (`--map-preview-no`) and the cursor is not-allowed. An order that goes
+  rings the town (the long press's ring, now for every way of ordering) and is announced politely
+  ("The Bruges road sets out for Calais, 3 days."); one refused shows the sim's reason in a toast beside
+  the pointer (`.hn-toast.is-near`), never a silent no. Shift+right-click waypoints are not offered: the
+  sim's `MOVE` has one destination (multi-stop is the trade route, in its editor). *Touch:* tapping one
+  of the house's units arms it: a bar over the map says "Tap a city to send *X* there" with Cancel, and
+  the next tap on a town sends it (another of your units is selected instead; open ground cancels);
+  the long press still works; Send to on the unit's page stays for screen readers and the guided tour,
+  which does not arm on a tap so its Send to step teaches as written. *Keyboard* (never while typing in
+  a field, never with Ctrl, Cmd or Alt, and with a card or the Menu up only that card's Escape): P or
+  Space pause and resume at the last speed; 1 to 5 the speeds, + and − one faster or slower; . and ,
+  the next or previous of the house's units, selected and brought to the middle (Tab is left to focus
+  moving: taking it would trap keyboard users); C or Home bring the selection (or the home agency) to
+  the middle; arrows (only when the focus is the page or the map, so a select's or the worth chart's
+  arrows stay theirs) and W A S D pan; E and Q (or ] and [) zoom; I, B, K, G, R, N, L open Selected,
+  House (the books), Condotte (once open), Chapter or Goal, Rivals, News and Ledger; M the Menu; F full
+  screen; ? or H the shortcuts sheet (a charter like the other cards: a dialog that takes the focus,
+  Escape or Close, the clock held while it is up; also from the Menu's Controls, returning to the Menu).
+  Escape steps back one thing at a time: stop choosing where to send, close a town's list, deselect,
+  then open the Menu. The speed buttons, tabs and Menu carry their keys in `title` and
+  `aria-keyshortcuts`, and from 1700 pixels wide with a mouse the speed buttons show their number.
+- **Full screen** (the Fullscreen API on the game screen's root, `.hn-screen`): a button by the Menu
+  ("Full screen" / "Leave full screen", `aria-pressed`), the F key, and the Menu's Controls. It is not
+  rendered where `document.fullscreenEnabled` is false (an iPhone's Safari), rather than shown dead.
+  The state follows `fullscreenchange`, so leaving by the browser's own Escape un-presses the button,
+  and an Escape arriving just after leaving is ignored so it does not also deselect or open the Menu.
+  In full screen the portal's bar is hidden and the map takes the room (its size, view and culling
+  follow its ResizeObserver); the guided tour's card, otherwise portalled into `<body>`, is portalled
+  into the full-screen element, which is all the browser draws. To fit the button the header sheds a
+  little sooner: the Menu's word below 1480 pixels, and between 901 and 1040 the date in its short form
+  with closer gaps; nothing scrolls sideways at any width.
 - **House colours** are one palette: the map's `--map-house-*` hues, with darker `--hn-*-ink` variants
   where a house's colour is used as text. The player's crest is the player's blue.
 - **Map drawing in two layers** (`MapView.tsx`): the still art (terrain, roads, danger marks, the
@@ -444,6 +587,27 @@ Inspired by the warm, busy countryside of the classic settlement-building games,
 - **Alerts include a stopped workshop**: one of the house's with too little of an input in its
   warehouse for a day's work warns and names what it lacks ("Your dyeworks at Bruges has stopped: it
   needs wool in the warehouse there."), in every mode (alerts are read from the state, not kept in it).
+- **Objective tips** (`components/InfoTip.tsx`, words in `src/sim/chapters.ts` and `modes.ts`). Every
+  objective of every chapter, in Classic and Story, and free play's goal, has a small "i" button
+  beside its line. Its tip says in a sentence or two what the objective means and how it is done:
+  which panel and button, which city, and what it needs first (what a workshop eats, that every
+  other building needs an agency, where a condotta is taken, how a loan to a prince is made and
+  repaid, what raises standing, what strength is made of). The words sit beside each objective's
+  definition (`ObjDef.tip`, passed through `objectives()`), are static and are not state, so no
+  save or replay changes; each claim was checked against `src/sim/` and the panels' own labels, and
+  Story's first chapters have tips of their own that name nothing not yet open (no Medici line in the
+  first chapter). Story's line of advice under the first chapter's dyeworks stays as it was. The
+  button opens its tip on hover, on keyboard focus and on a tap or click, which pins it; a second
+  press, a press anywhere else, Escape (kept from the pause screen) or tabbing away closes it, and
+  only one is open at a time. It is a `kit-btn` (40-pixel target on phones, drawn no larger), with
+  `aria-expanded`, `aria-controls` and `aria-describedby` on the bubble, which is always in the page
+  and hidden while shut. The bubble lies in the flow under the objective's line at the objective's
+  width, so it cannot clip on a 375-pixel screen, scroll the page sideways or cover another
+  objective's button (an overlay did, in the first build); a hover peek never replaces a pinned tip,
+  and a press on another tip's button switches there on its click, so nothing moves under the
+  pointer between press and release. The pointer can cross from the button to the bubble (a peek
+  closes 200ms after it leaves both). Nothing animates. The pattern would suit the shared UI kit
+  (`shared/portal/client/Kit.tsx`) if another game wants it; it stays in this package for now.
 
 ## 9. Testing
 
@@ -454,7 +618,9 @@ invariants every ten days (no NaN, positions, holds within capacity, stocks, con
 in agreement, standing and favour in range, the save under 512 KB), each required to win every
 chapter and end by time in 1484; an Apprentice and a Banker game to the end; byte-identical replay,
 and a save reloaded mid-game carrying on identically; one day at a time equal to ten at a time; junk
-saves; every city reachable once the map is open. The modes (§6a): every mode's preset states every
+saves; every city reachable once the map is open; the trade reads (`trades.ts`: pure on a
+deep-frozen state, an idea's cost equal to the buy it makes, a run by hand sold against what it cost
+and turned into a route that can be set) and the cost record (transfers, a robbed hold, the cap). The modes (§6a): every mode's preset states every
 toggle; every locked order in Story is refused, the same object returned, with its chapter named,
 and opens (with its chronicle entry) at its chapter and stays open; Story's objectives each need
 only what is open by then; three whole Story games played by the scripted player wrapped for Story
@@ -463,7 +629,16 @@ purse before credit, a worn-down company walked to recruits) win all eight chapt
 no scheme before agents; a whole Free play game for each goal to 1484 (the player shown the chapter
 its year would be), with every region and system open from day one and no chapter card; replay,
 a JSON round trip and one day equal to ten for Story and Free play; a pre-mode save migrating to
-classic and playing on identically. About 14.2 million assertions in about 5.5 minutes on this
+classic and playing on identically. The armies (§4a): off in Classic, where `STANCE` and `ESCORT`
+are refused and no whole game carries a battle, captain or stance; every refusal of the two orders
+returns the same object and each legal one changes the state without touching its input; captains
+for every company, Astorre's return in Story; campaigns fought as battles whose progress, records and
+reports agree; a defensive company against a hopeless enemy declines three times and the contract
+ends with its men kept, an aggressive one is cut to pieces; the swift bonus; clashes and sorties;
+escorted trains under brigands, an escort left without its train, patrols' hunts quietening a road
+for 90 days; replay and a JSON round trip with stance and escort orders; a whole Story game's battles
+well formed (every report checked: ids, order, sides, odds, losses, plunder, place, its chronicle
+link). About 14.7 million assertions in about 6 minutes on this
 machine; `npm run check` runs `--quick` (two Factor games, Banker only, and Story to every system
 open with Free play five years per goal).
 
@@ -592,6 +767,24 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   human who plays better than they do; and the scripted players' fortunes spread narrowly (the
   quartiles are within 5% of the median), so a target's met rate swings from nothing to everything
   over a small change in the economy, where a human's will not.
+- **Balance of the armies in Story (2026-12-10).** The armies rules (§4a) were calibrated so a
+  contract's expected progress, losses and veterancy match the old daily skirmish, then measured with
+  the ladder: 150 seeds a player, Story, Factor (`npm run ladder:house -- --mode story --difficulty
+  factor`). 450 games, every one won, none bankrupt:
+
+  | Player | All eight won (median) | Before the armies | Ch. 3 (the Cypriot condotta) | Ch. 7 (company of 400) | Final worth | Before |
+  |---|---|---|---|---|---|---|
+  | default | 1478.9 | 1479.7 | 1463.5 | 1472.9 | 872k | 829k |
+  | banker | 1474.8 | 1474.9 | 1461.6 | 1470.9 | 1.02M | 1.02M |
+  | captain | 1475.8 | 1476.7 | 1461.6 | 1469.5 | 1.02M | 947k |
+
+  Every chapter is still won by every plan, and no chapter's median moved by more than a year. The
+  plans that soldier finish a little sooner and richer (the captain about a year and 70,000 ducats,
+  the default player 40,000), from plunder and the swift bonus; the banker, which soldiers only where
+  a chapter asks, is unchanged. The Medici finish about 830,000 as before, and the default player is
+  ahead of them in 72% of games (53% before). The scripted players never set a stance or escort a train
+  (the captain's patrols do hunt, as they patrol already), so these figures are about the floor of
+  what the new rules give a player who uses them; the scripts were not changed.
 - **Phones work but the game is built for a mouse.** The map takes the top of a phone screen and the
   panel follows; right-click has the Send to button as its touch equivalent.
 
@@ -695,3 +888,66 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   12 to 5. The unchanged save: 49 to 33 at 1440 default, 292 to 230 on a phone zoomed out. Very fast on
   a four-times-throttled CPU, built bundles, six interleaved runs each: default view 48.3 frames a
   second before and 48.4 after, zoomed out 46.8 and 46.9. Nothing in `src/sim/` changed.
+- **2026-12-10.** Tips on the objectives (§8a, *Objective tips*). Every objective in Classic and Story
+  (all 32 lines of each) and free play's goal now has an "i" button whose tip explains what it asks
+  and how to do it, checked against the simulation and the panels' labels. `ObjDef` gains an optional
+  `tip`, passed through `objectives()` as `Objective.tip`; free play's come from `GOAL_TIPS` in
+  `modes.ts`. Static words, not state: the harness's `IDENTITY` hashes did not move. Story's first two
+  chapters have tips of their own (no Medici line in the first; Florence's cloth workshop in the
+  second); from the third on Story shares Classic's, each of which names only what that chapter has
+  open. The control opens on hover, focus and tap, closes on Escape, a press elsewhere or a second
+  press, one at a time, with its bubble in the flow under the line. Checked with Playwright at 375 and
+  1440 in light and dark (hover, the pointer crossing into the bubble, click to pin, switching between
+  tips, Escape not opening the pause screen, keyboard focus, tap and tap outside, 40-pixel targets, no
+  sideways scroll), and with the UI check's audit run with a tip open in all three modes at both widths
+  and both themes. Nothing in `src/sim/` changed but the words.
+- **2026-12-10.** Trading made to flow (§8, *Trading*). The owner: "trading doesn't also flow easily or make
+  sense, given that the whole point of the game". An audit as a new player on a fresh Story house
+  found that nothing said where a good fetched more (each of 39 cities had to be opened and its price
+  remembered), "Deal from" started on the warehouse, so a first Buy went into the warehouse and not the
+  train, the Buy button gave neither its count nor its cost, no sale said whether it paid (the Ledger
+  showed the train's running total, keep and all), arrival said only "has reached Calais", and a route
+  took eleven presses in an editor of selects. The shortest run from an opened game to a set route,
+  knowing the answer beforehand (Calais), was 25 presses (open the market, compare one city, choose the
+  train, buy ten, select the train, Send to, the city, the clock, the alert, open the market, sell, the
+  Ledger, back, the train, then eleven for the route) and bought ten loads, not a full hold. Now it is
+  six (the city, "Buy 24 and send to Calais", the clock, the arrival alert, "Sell 24 here", "Make this a
+  trade route"), with the profit toasted at the sale and the route carrying wool home as well (about
+  116 d a loop against 27 for cloth alone). New pure reads in `src/sim/trades.ts`; the cost of each
+  hold and the latest sales in the ledger (`basis`, `sales`), written beside each player deal and
+  transfer; no rule changed and the `IDENTITY` hashes did not move. The harness gains a section on
+  the reads and the cost record (purity on a frozen state, the idea's cost equal to the buy's, a run's
+  sale set against its cost, transfers, a robbed hold, the cap). The guided tour is unchanged: it
+  already accepts "Deal from" naming the train, which it now does from the start.
+- **2026-12-10.** RTS controls and full screen (§8a, *Controls* and *Full screen*), from the owner's
+  "there need to be keyboard shortcuts like P" and "click then Send doesn't make sense in an RTS: click
+  and right-click". Right-click already sent a unit but gave no sign of it; now a hover previews the
+  road and days (or the sim's refusal), an order rings the town and is announced, a refusal is said
+  beside the pointer, a right-click on a unit in a town stands for the town and on the unit's own town
+  opens it, and on a phone a tap on one of your units then a tap on a town sends it (a bar with Cancel).
+  Every order still goes through `MOVE` and `refusal`; nothing in `src/sim/` changed and `IDENTITY` did
+  not move. Keyboard shortcuts with a sheet (? or H, and the Menu), and full screen (F, a header button,
+  the Menu). Checked in Chromium by a throwaway Playwright script (89 checks: a train selected by a
+  click and sent by a right-click to Calais and found bound there in the save, a refusal for a closed
+  town with its reason beside it and the save untouched, every shortcut, a field's typing triggering
+  none, Escape's steps, full screen in and out by key, button and the browser, the map growing to fill
+  it with no sideways scroll, and the phone's tap-tap flow at 375); the guided tour runs unchanged.
+
+- **2026-12-10.** Armies (§4a, §7, §9, §10), after the owner's "Armies should be more fun". A new
+  preset key, `armies` (off in Classic, on in Story and Free play), and `src/sim/armies.ts`: campaigns
+  fought as reported battles (`GameState.battles`, a chronicle link, a mark on the map for four days,
+  a report card over the map and a strip in the News); a stance per company (`STANCE`: aggressive,
+  steady, defensive) setting strength, walls, losses, plunder and when the captain declines a battle,
+  three declined in a row ending the contract; a named captain with a trait, a rank in chevrons from
+  veterancy, and a record; sorties against garrisons; escorts for mule trains (`ESCORT`) that fight the
+  brigands in the drovers' place; patrols that hunt the worst band on their roads for a bounty and a
+  quieter road for 90 days; condotte shown as mission cards with a pennant on the map, and two fifths
+  more bonus for a campaign won by its `swiftBy` day. The rivals' companies, under armies only, are
+  named for their houses (the old name came from the first word of the house's name: "St's company",
+  "The's company"; Classic keeps it, as its hashes include it). One ordering change in the day, under
+  armies only: the escorts are synced after the routes run, so a train that sets out today takes its
+  company with it (the harness caught a company a day behind its train). Classic's `IDENTITY` hashes
+  did not move. The harness gains five armies sections (14.68 million assertions in all). New UI files:
+  `ArmyPanel.tsx`, `BattleReport.tsx`, `ArmyMapLayer.tsx`; small edits to the map, the panels, the
+  News and the game screen; new colour tokens in both modes. Left for later: buying upgrades for a
+  company in cities (pikes, better crossbows), and teaching the scripted players stances and escorts.

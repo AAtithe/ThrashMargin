@@ -7,6 +7,8 @@ import steadyEddie from '../../packages/steady-eddie/api/game/index';
 import fireline from '../../packages/fireline/api/game/index';
 import foundersLedger from '../../packages/founders-ledger/api/game/index';
 import houseOfNiccolo from '../../packages/house-of-niccolo/api/game/index';
+import wedding from '../../packages/wedding/api/game/index';
+import mahjong from '../../packages/mahjong/api/game/index';
 import { getDb } from '../../packages/thrash-margin/api/_lib/db';
 import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
@@ -31,6 +33,8 @@ const HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) => unkn
   fireline,
   'founders-ledger': foundersLedger,
   'house-of-niccolo': houseOfNiccolo,
+  wedding,
+  mahjong,
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {

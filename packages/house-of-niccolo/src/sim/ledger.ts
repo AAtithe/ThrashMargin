@@ -9,7 +9,7 @@
  */
 import { CHAPTERS, CITY, GOOD_IDS, GOOD_VALUE, HOUSES, TROOP, TROOP_KINDS, UNIT, WORKSHOP, dateOf, yearOf } from './content';
 import type {
-  AiHouseId, Cargo, CityId, GameState, GoodId, HouseId, Ledger, LedgerLine, LedgerYear, Unit, UnitKind,
+  AiHouseId, Basis, Cargo, CityId, GameState, GoodId, HouseId, Ledger, LedgerLine, LedgerYear, SaleRecord, Unit, UnitKind,
 } from './types';
 import { buildingValue, cityName, netWorth } from './world';
 
@@ -100,13 +100,21 @@ function lifetimeLine(s: GameState, key: string, city: CityId): Ledger['lifetime
   return line;
 }
 
-/** Book one deal of the player's. `value` is the ducats paid (buy) or received (sell). */
+/**
+ * Book one deal of the player's. `value` is the ducats paid (buy) or received (sell). Called after
+ * the goods have moved; with `good`, the hold's cost record is kept too.
+ */
 export function recordTrade(
   s: GameState, owner: HouseId, city: CityId, side: 'buy' | 'sell', qty: number, value: number, unitId: string | null,
+  good?: GoodId,
 ): void {
   if (owner !== 'player' || !s.ledger) return;
   rollLedger(s);
   const key = routeKeyOf(unitId, city);
+  if (good) {
+    if (side === 'buy') noteBuy(s, key, city, good, qty, value);
+    else noteSale(s, key, unitId, city, good, qty, value);
+  }
   const lines = [
     (s.ledger.current.routes[key] ??= emptyLine()),
     (s.ledger.current.cities[city] ??= emptyLine()),
@@ -116,6 +124,102 @@ export function recordTrade(
     if (side === 'buy') { ln.bought += value; ln.qtyBought += qty; } else { ln.sold += value; ln.qtySold += qty; }
   }
   if (side === 'buy') { life.bought = r2(life.bought + value); life.qtyBought += qty; } else { life.sold = r2(life.sold + value); life.qtySold += qty; }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the goods in each hold cost, so a sale can say whether it paid. Pure bookkeeping: written
+// beside every player deal and transfer, read only by the UI.
+
+/** How many of the player's latest sales are kept. */
+export const SALES_CAP = 30;
+
+/** The hold a route key names: a unit's cargo or the warehouse's goods (empty if neither exists). */
+function holdOf(s: GameState, key: string): Cargo {
+  if (key.startsWith('wh:')) return s.warehouses.find(w => w.owner === 'player' && w.city === key.slice(3))?.goods ?? {};
+  return s.units.find(u => u.id === key)?.cargo ?? {};
+}
+
+/** The basis of one good in one hold, trimmed to what is actually held (brigands, workshops). */
+function basisOf(s: GameState, key: string, good: GoodId, held: number): Basis {
+  const all = (s.ledger.basis ??= {});
+  const hold = (all[key] ??= {});
+  const b = (hold[good] ??= { q: 0, c: 0, from: null });
+  if (b.q > held) {
+    b.c = held > 0 ? r2(b.c * (held / b.q)) : 0;
+    b.q = Math.max(0, held);
+  }
+  return b;
+}
+
+/** Take `qty` loads out of a basis: what they cost, valuing any not covered at `fallback` each. */
+function takeBasis(b: Basis, qty: number, fallback: number): { cost: number; est: boolean } {
+  const covered = Math.min(qty, b.q);
+  let cost = b.q > 0 ? (b.c * covered) / b.q : 0;
+  b.c = r2(Math.max(0, b.c - cost));
+  b.q -= covered;
+  if (b.q <= 0) b.c = 0;
+  cost += (qty - covered) * fallback;
+  return { cost, est: qty > covered };
+}
+
+function addBasis(b: Basis, qty: number, cost: number, from: CityId | null): void {
+  b.q += qty;
+  b.c = r2(b.c + cost);
+  if (from) b.from = from;
+}
+
+/** Book what goods bought into a hold cost (after they are aboard: `held` counts them). */
+function noteBuy(s: GameState, key: string, city: CityId, good: GoodId, qty: number, cost: number): void {
+  const held = holdOf(s, key)[good] ?? 0;
+  addBasis(basisOf(s, key, good, Math.max(0, held - qty)), qty, cost, city);
+}
+
+/** Book a sale against what the goods cost, and keep it in the latest sales. */
+function noteSale(s: GameState, key: string, unitId: string | null, city: CityId, good: GoodId, qty: number, got: number): void {
+  const held = holdOf(s, key)[good] ?? 0;
+  const b = basisOf(s, key, good, held + qty);
+  const from = b.from;
+  const { cost, est } = takeBasis(b, qty, transferValue(city, good));
+  const sales = (s.ledger.sales ??= []);
+  const last = sales[sales.length - 1];
+  const u = unitId ? s.units.find(x => x.id === unitId) : undefined;
+  const rec: SaleRecord = {
+    n: (last?.n ?? 0) + 1, day: s.day, unitId, name: u?.name ?? `Warehouse at ${cityName(city)}`, city, good, qty,
+    got: r2(got), cost: r2(cost), from,
+  };
+  if (est) rec.est = true;
+  sales.push(rec);
+  if (sales.length > SALES_CAP) sales.splice(0, sales.length - SALES_CAP);
+}
+
+/** Goods moved between a unit and the warehouse where it stands carry their cost with them. */
+function moveBasis(s: GameState, from: string, to: string, city: CityId, good: GoodId, qty: number): void {
+  const fromHeld = holdOf(s, from)[good] ?? 0;
+  const toHeld = holdOf(s, to)[good] ?? 0;
+  const src = basisOf(s, from, good, fromHeld + qty);
+  const origin = src.from ?? city;
+  const { cost } = takeBasis(src, qty, transferValue(city, good));
+  addBasis(basisOf(s, to, good, Math.max(0, toHeld - qty)), qty, cost, origin);
+}
+
+/** Drop the cost records of units the house no longer has, and of empty holds (monthly). */
+function pruneBasis(s: GameState): void {
+  const all = s.ledger.basis;
+  if (!all) return;
+  for (const key of Object.keys(all)) {
+    const hold = all[key];
+    for (const g of Object.keys(hold) as GoodId[]) if (!(hold[g]!.q > 0)) delete hold[g];
+    const gone = !key.startsWith('wh:') && !s.units.some(u => u.id === key);
+    if (gone || !Object.keys(hold).length) delete all[key];
+  }
+}
+
+/** What the goods of one kind in a hold cost a load, on average, or null when not known. */
+export function costPerLoad(s: GameState, key: string, good: GoodId): { each: number; from: CityId | null } | null {
+  const b = s.ledger?.basis?.[key]?.[good];
+  const held = holdOf(s, key)[good] ?? 0;
+  if (!b || b.q <= 0 || held <= 0) return null;
+  return { each: b.c / b.q, from: b.from };
 }
 
 /**
@@ -155,6 +259,8 @@ export function recordTransfer(
   const value = transferValue(city, good) * qty;
   if (dir === 'load') bookTransfer(s, wh, unitId, city, value);
   else bookTransfer(s, unitId, wh, city, value);
+  if (dir === 'load') moveBasis(s, wh, unitId, city, good, qty);
+  else moveBasis(s, unitId, wh, city, good, qty);
 }
 
 /**
@@ -285,7 +391,10 @@ export function snapshot(s: GameState): void {
 export function ledgerDay(s: GameState): void {
   if (!s.ledger) return;
   rollLedger(s);
-  if (dateOf(s.day).dom === 1) snapshot(s);
+  if (dateOf(s.day).dom === 1) {
+    snapshot(s);
+    pruneBasis(s);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -124,7 +124,8 @@ function placement(ok: Ok): void {
         ok(s.sites!.every(x => x.owner === null && x.capture === null), `${label}: every site starts neutral`);
         // The preview's helper gives the battle's sites, from the map and the battle's seed.
         const spots = siteSpots({ w: s.mapW, h: s.mapH, tiles: s.tiles, ore: s.ore, starts: s.starts! }, s.setup!, s.rngSeed);
-        ok(JSON.stringify(spots) === JSON.stringify(s.sites!.map(x => ({ kind: x.kind, x: x.x, y: x.y }))), `${label}: siteSpots agrees with the battle`);
+        // The Island's Arsenal is placed by its own rule (placeArsenal), not by siteSpots.
+        ok(JSON.stringify(spots) === JSON.stringify(s.sites!.filter(x => x.kind !== 'arsenal').map(x => ({ kind: x.kind, x: x.x, y: x.y }))), `${label}: siteSpots agrees with the battle`);
         // Placing sites changes nothing else: map, ore, the battle's stream, the yards and units (but for ids).
         const off = createInitialState(seed, seed, { seed, createdAt: 0, setup: { ...setup, sites: false } });
         const strip = (list: { id: number }[]) => JSON.stringify(list.map(({ id: _id, ...rest }) => rest));
@@ -133,7 +134,7 @@ function placement(ok: Ok): void {
           `${label}: the map, ore and stream are the same with sites`,
         );
         ok(strip(off.units) === strip(s.units) && strip(off.buildings) === strip(s.buildings), `${label}: the yards and riflemen are the same with sites`);
-        ok(off.sites === undefined, `${label}: sites off: none`);
+        ok(map === 'island' ? off.sites?.length === 1 && off.sites[0].kind === 'arsenal' : off.sites === undefined, `${label}: sites off: none (the Island's Arsenal alone)`);
         // Nobody starts inside a site, and a site is never on a yard.
         const occ = occupancy(s);
         ok(s.units.every(u => !s.sites!.some(x => occ[Math.floor(u.y) * s.mapW + Math.floor(u.x)] === x.id)), `${label}: no unit stands on a site`);

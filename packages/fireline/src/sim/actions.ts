@@ -2,8 +2,12 @@ import { doRoute, doUnroute, routeProblem, unrouteProblem } from './grandTrade';
 import { cancelSiteProblem, doCancelSite } from './construction';
 import { answerProblem, diplomacyProblem, doAnswer, doDiplomacy } from './grandDiplomacy';
 import { boardProblem, doBoard, doUnload, unloadProblem } from './transport';
+// Round two: aircraft based on a carrier.
+import { doRebase, rebaseProblem } from './air';
 // Armour Command (round 11): laying mines.
 import { doLayMine, layMineProblem } from './armour';
+// Naval Command (round 12): laying sea mines.
+import { doLaySeaMine, laySeaMineProblem } from './navalcommand';
 import { cancelProject, doProject, projectProblem } from './production';
 import {
   canAttack,
@@ -305,6 +309,13 @@ function applyAction(s: GameState, a: GameAction): GameState {
       doBoard(c, 0, ids(a.ids), a.carrier);
       return c;
     }
+    // Round two: basing aircraft on a carrier's deck, or back on a pad.
+    case 'rebase': {
+      if (!Number.isInteger(a.target) || rebaseProblem(s, 0, ids(a.ids), a.target) !== null) return s;
+      const c = cloneState(s);
+      doRebase(c, 0, ids(a.ids), a.target);
+      return c;
+    }
     case 'unload': {
       if (!Number.isInteger(a.id) || unloadProblem(s, 0, a.id) !== null) return s;
       const c = cloneState(s);
@@ -348,6 +359,13 @@ function applyAction(s: GameState, a: GameAction): GameState {
       if (layMineProblem(s, 0, ids(a.ids)) !== null) return s;
       const c = cloneState(s);
       doLayMine(c, 0, ids(a.ids));
+      return c;
+    }
+    // Naval Command (round 12): Minesweepers lay a sea mine where they are.
+    case 'laySeaMine': {
+      if (laySeaMineProblem(s, 0, ids(a.ids)) !== null) return s;
+      const c = cloneState(s);
+      doLaySeaMine(c, 0, ids(a.ids));
       return c;
     }
     default:

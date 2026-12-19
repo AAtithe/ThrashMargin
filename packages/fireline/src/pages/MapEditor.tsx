@@ -16,7 +16,7 @@ import { paintMiniTerrain } from '../game/terrain';
 import { CUSTOM_NAME_MAX, ORE_STEP, ORE_STEPS, blankMap, cleanMapName, customProblem, fromGenerated, mirrorStart, oreAmount, paintTiles, type CustomTile } from '../sim/customMap';
 import { generateSkirmishMap } from '../sim/maps';
 import { seedFromString } from '../sim/rng';
-import { MAP_H, MAP_TYPES, MAP_TYPE_NAMES, MAP_W, type CustomMapSpec, type MapType } from '../sim/rules';
+import { MAP_H, RANDOM_MAP_TYPES, MAP_TYPE_NAMES, MAP_W, type CustomMapSpec, type MapType } from '../sim/rules';
 import { FONT, TEAM, UI } from '../theme';
 
 type Tool = CustomTile | 'ore' | 'clear' | 'yard';
@@ -286,7 +286,7 @@ export default function MapEditor() {
               <legend className="fl-small">Start again</legend>
               <div className="fl-editor-row">
                 <SelectField label="Country" value={drawType} onChange={e => setDrawType(e.target.value as MapType)}>
-                  {MAP_TYPES.map(t => (
+                  {RANDOM_MAP_TYPES.map(t => (
                     <option key={t} value={t}>
                       {MAP_TYPE_NAMES[t]}
                     </option>

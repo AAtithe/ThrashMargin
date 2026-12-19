@@ -179,7 +179,7 @@ export function SinceCard({ sum, onClose }: { sum: SinceSummary; onClose: () => 
  * The pause screen, which is also the game's menu: this session's summary, Resume, Save a copy,
  * Rename the house, the final chronicle once the game is over, and the way back to the lobby.
  */
-export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLeave, tour }: {
+export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLeave, tour, controls }: {
   s: GameState;
   sum: SinceSummary;
   onResume: () => void;
@@ -189,6 +189,8 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
   onLeave: () => void;
   /** The guided first session: start it (or why it cannot start now), and whether it was finished on this save. */
   tour?: { start: () => void; why: string | null; done: boolean; running: boolean };
+  /** The keyboard shortcuts sheet, and full screen where the browser offers it (null where it does not). */
+  controls?: { keys: () => void; fullscreen: { on: boolean; toggle: () => void } | null; touch: boolean };
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
@@ -262,6 +264,27 @@ export function PauseScreen({ s, sum, onResume, onCopy, onRename, onFinal, onLea
               </Button>
             </div>
           )}
+        </>
+      )}
+      {controls && (
+        <>
+          <h3>Controls</h3>
+          <p className="hn-soft" style={{ marginTop: 0 }}>
+            {controls.touch
+              ? 'Tap one of your units, then tap a town to send it there (or long-press the town).'
+              : 'Click one of your units, then right-click a town to send it there. Press ? for every key.'}
+          </p>
+          <div className="hn-row hn-btnrow" style={{ gap: '0.5rem', marginBottom: '0.8rem' }}>
+            <Button size="small" className="nr-btn" id="hn-menu-keys" onClick={controls.keys}>
+              <Icon name="keys" size={16} />Keyboard shortcuts
+            </Button>
+            {controls.fullscreen && (
+              <Button size="small" className="nr-btn" id="hn-menu-fullscreen" aria-pressed={controls.fullscreen.on} onClick={controls.fullscreen.toggle}>
+                <Icon name={controls.fullscreen.on ? 'fullscreenexit' : 'fullscreen'} size={16} />
+                {controls.fullscreen.on ? 'Leave full screen' : 'Full screen'}
+              </Button>
+            )}
+          </div>
         </>
       )}
       <div className="hn-row hn-btnrow" style={{ gap: '0.5rem' }}>

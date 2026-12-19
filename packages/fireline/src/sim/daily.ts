@@ -12,7 +12,7 @@
  * Pure: the caller passes the time; nothing here reads a clock.
  */
 import { seedFromString } from './rng';
-import { DEFAULT_SETUP, MAP_TYPES, type Difficulty, type SkirmishSetup } from './rules';
+import { DEFAULT_SETUP, RANDOM_MAP_TYPES, type Difficulty, type SkirmishSetup } from './rules';
 import { normaliseSetup } from './state';
 import type { GameState } from './types';
 
@@ -38,7 +38,8 @@ export const dailySeed = (day: string): string => `daily-${day}`;
 export function dailySetup(day: string): SkirmishSetup {
   const h = seedFromString(`daily-map-${day}`);
   // Coast needs ships to reach some of it; survival's waves come by land, so it is left out.
-  const maps = MAP_TYPES.filter(m => m !== 'coast');
+  // The original seven (RANDOM_MAP_TYPES): Island and Expanse each carry a rule of their own.
+  const maps = RANDOM_MAP_TYPES.filter(m => m !== 'coast');
   return normaliseSetup({
     ...DEFAULT_SETUP,
     map: maps[h % maps.length],

@@ -4160,6 +4160,156 @@ After: all twelve sides build Battlefield Command over the six seeds, and no hel
 before minute 30. Infantry, armour, high tiers and Brutal suites pass; the legacy toggle-off battle
 (scripts/armour-offhash.ts) keeps its hash.
 
+### 2026-12-12: Naval Command (round 12, section 2)
+
+A setup toggle, `setup.navalCommand` (on for a new skirmish and Grand War, off for the legacy setup, old
+saves and every mission; advanced tech with development lines only), adds a Naval Command research line
+(Dry docks, Naval strike, then Wolf packs or Fleet gunnery), the Dry Dock (a second naval line on the
+shore, the only one for the Battleship and the new Cruiser, which it builds faster, mending ships beside
+it), the Coastal Gun, the Frigate (fleet air defence), the Cruiser (cruise missiles at 13 tiles) and the
+Minesweeper (lays, finds and clears sea mines), damage control at sea, survivors swimming ashore from a
+sunk Landing Craft, and the Shore bombardment support power. With it on the Submarine waits for Weapon
+calibration and the Battleship for Dry docks. Rules in `src/sim/navalcommand.ts` and the hooks in
+`tick.ts`; tests in `scripts/drive-navalcommand.ts`; numbers and decisions in the build log of
+`fireline-round12-naval.md`. With the toggle off battles replay exactly as before.
+
+### 2026-12-12: Naval Command's commander (round 12, section 3)
+
+With Naval Command on, Submarines hunt only ships away from enemy detectors and otherwise hold the sea,
+the fleet waits on station between strikes instead of by its yard, the yard spot is looked for along the
+whole shore near home, and the Battleship comes before a replacement Submarine. Normal and harder
+research Weapon calibration and Dry docks first once a Naval Yard stands, build a Dry Dock, Coastal Guns
+against raiders, Frigates against aircraft, a Minesweeper that lays a field off its yard, a Cruiser on
+Hard, and call Shore bombardment. A ship ordered to water near the beach now goes there rather than to
+the shore (a rule, toggle only). All in `src/sim/aiNavalCommand.ts`; Hard beats Normal 83% and Normal
+beats Easy 100% on the Coast; the build log of `fireline-round12-naval.md` has the rest.
+
+### 2026-12-12: Two new maps, Island and Expanse
+
+Island: a wide sea between the bases, two narrow land corridors round its ends, and in the middle an
+island no army can walk to. On it stands the Arsenal (4 by 4): infantry take it in 30 seconds; it pays
+600 a minute, launches a Destroyer every 90 seconds and wins the battle for a side that holds it eight
+minutes without a break. Expanse: the bases in opposite corners behind winding walls, and every aircraft
+flies 1.6 times as fast on that map only. Neither is drawn at random, so every random battle resolves as
+before, and the five off-hash battles replay unchanged. The commander banks for an early Naval Yard and
+lands infantry on the Arsenal (taken in 10 of 12 Hard mirror probes); on the Expanse it keeps a larger
+air arm. Ladder on the Island: Hard over Normal 83%, Normal over Easy 77%. `fireline-maps-island-expanse.md`
+has the build log.
+
+### 2026-12-06: Computers aim at the player; All against you; Computer focus
+
+Reported: in a battle of three or four sides the computers spent more time attacking each other than
+the player. Measured with side 0 under the autopilot, 16 seeds each: the computers' waves were aimed
+at the player 5% of the time with three sides (fair share 50%) and 28% with four (fair share 33%).
+Cause: `chooseEnemy` (`aiSides.ts`) weighed only walking distance and strength. On the three-sided
+maps the two computers sit as near each other as the player, so they picked each other on the first
+wave, and the strength term (a weaker enemy counts as nearer) kept them locked together as they wore
+each other down.
+
+Two terms, computer sides only (the autopilot in side 0's seat, and every two-sided battle, choose
+as before): a pull, by which the player counts nearer, and crowding, by which an enemy counts farther
+for each other computer rival already aiming at it. The pull alone behaved like a cliff: from 0.9
+down every computer in a four-sided battle piled onto the player, who was out in six to eight
+battles of eight. The crowding spreads the waves out again.
+
+`setup.computerFocus` chooses the pair (`COMPUTER_FOCUS`, `rules.ts`), shown in the lobby for a free
+for all of three or four sides. Share of computer waves at the player, three sides and four:
+
+| Setting | Pull | Crowding | Three sides | Four sides |
+|---|---|---|---|---|
+| Low (the commander before this date) | 1 | 1 | 5% | 28% |
+| Normal | 0.7 | 1.35 | 49% | 50% |
+| High | 0.5 | 1.1 | 97% | 68% |
+
+A setup without the field (every save before this date) reads as Normal, so existing battles get the
+fix; Low keeps the old commander reachable. Grand War presets state Normal.
+
+New mode, All against you (`mode: 'alone'`, `teamsFor` gives `[0, 1, 1]` or `[0, 1, 1, 1]`): every
+computer on one team against the player. They never fight each other and help each other through
+`alliedPlan`. The player, alone against a team, gets `LONE_SIDE_CREDITS` (2.25 times the credits) by
+the existing rule. Even so the autopilot lost 15 of 16 at both sizes: it is the hard mode, and the
+difficulty setting still applies. Grand War diplomacy stays free for all only.
+
+Tested in `scripts/drive-sides.ts`: the teams, normalising the mode and the setting (absent and junk
+read as Normal), every computer aiming at the player in All against you, Low reproducing the old
+choice on the three-sided maps, Low, Normal and High putting no fewer computers on the player in turn,
+and crowding sending the second computer elsewhere.
+
+### 2026-12-08: The veteran commander at Colonel and Marshal
+
+Reported: the owner wins at Colonel and Marshal by turtling and then pushing, by out-earning the
+computer and by out-teching it. Both ranks played Hard's commander with a bigger purse: waves on a
+clock into the defences, research paused while behind, no hauler raids worth the name.
+
+The veteran commander (`veteranPlay`, `aiScale.ts`; `VETERAN_RANK` 7) gives both ranks Brutal's play
+without Brutal's advantages: waves measured against the defence they face (go at 1.4 times its worth,
+wait below 0.9), fire on the weakest enemy in reach, two prongs on a larger map, research never paused
+while behind, Brutal's tactics table (hauler raids of four from minute four, eight haulers, four
+refineries late, shorter patience, quicker reinforcements), Brutal's air plan with Air Command and the
+Air strike. A rank may now set its own decision period (`RankSpec.period`): Colonel and Marshal decide
+every 2 ticks instead of Hard's 6. A computer side only, never a mission or a planet battle; Captain
+and Major are unchanged, and so is Brutal.
+
+Measured: Marshal against the Brutal commander (side 0, with Brutal's own advantages), default
+skirmish, 300 seeds. Before, 30% wins; the veteran play alone, 35%; with the 2-tick period, 41%.
+Plain Hard is no measure here: Colonel already beat it in all 150 seeds before the change.
+
+### 2026-12-12: Long-game plans, the commander's memory of the player, and the banked credits
+
+Reported: the owner beats Colonel and Marshal every time and the commander has no depth as a battle
+goes on. Three after-action reviews (1v1 against Ashen, 32 to 39 minutes) showed the computer leading
+until about minute 11 and then collapsing: its army peaked at 40,000 to 48,000 by minute 14, its first
+research came at minute 16 and minute 28, it fed units into the owner's defences a few at a time, and
+it ended one battle holding 126,150 unspent credits. The owner changes plan during a battle; the
+computer played one plan from start to finish.
+
+Long-game plans (`aiPlans.ts`, `setup.longPlans`, on for a new skirmish). From minute 10 (scaled by
+the pace) each computer seat commits to one of four plans and reviews it every four minutes:
+
+- Siege: artillery, missile carriers and Bastions, every wave aimed at the defences first.
+- Strangle: fast units, raids of at least four twice as often, every wave aimed at the economy.
+- Skies: the air plan doubled (Helipads, Gunships, Bombers, a Heavy Bomber), research first, bombs on the economy, waves at production.
+- Hammer: heavy armour, larger waves less often, every wave at the Command Yard.
+
+A plan under which the seat's standing (army and structures by price, against the strongest enemy)
+has fallen below 0.8 of where it stood at the last review is dropped for one not yet tried. The draw
+comes from the seed text, a salt, the seat and the count of switches: never the battle's own stream,
+so a replay is exact. Nothing is logged and the lobby shows nothing; the after-action review tells
+the plans in order once the battle is over. Side 0 never plans, autopilot included, so the ladder's
+`--plans on` pits a planning commander against one that does not. Off in missions, planet battles,
+LEGACY_SETUP and every Grand War preset; absent reads as off.
+
+The commander's memory of the player (`habits.ts`). A finished skirmish is saved with the player's
+habits in it (turtle, greed, anti-air, aggression, each 0 to 1), measured from the history and the
+final state. The saves list returns them (`api/game/index.ts` reads `state->'habits'`, checked by
+`normaliseHabits`), and the lobby folds the last six finished battles, newest weighted most, into
+`setup.foe`. The draw weights each plan by 1 plus twice the habit it answers (a turtle meets Siege,
+a fast economy Strangle, no anti-air Skies, an army that never comes home Hammer); no plan ever
+weighs nothing.
+
+The banked credits. A full-economy survey (12 seeds, Colonel, attacks held 30 minutes, credits at
+minute 30) found four causes, each fixed:
+
+- Dry Fuel Wells and a three-tower cap: the expansion stopped. Fuel hunting (`fuelHunting`, `aiEconomy.ts`) lifts the caps (seven Watchtowers, six Depots, reach 60) and halves the field's minimum while no well pumps.
+- A held extra stopped the one-line plan: under industry the plan passes held extras (`nextStructure`'s `skip`).
+- A structure with no legal spot was bought, cancelled and bought again for the rest of the battle: it is held out of the plan for three minutes (`AiMemory.noSpot`, `noSpotHeld` in every queue helper).
+- The Research Lab sat unstaffed from minute 18: one Training Centre trains six Technicians and three Helipads, a Munitions Works and the Lab ask for seven. A Centre more for every six wanted, up to three. And under industry, 6,000 credits in hand reach research whatever the army or the ore.
+
+Mean credits at minute 30 across the four groups of the survey: about 34,500 / 32,700 / 9,400 /
+20,900 before; 700 / 12,900 / 1,500 / 1,700 after. One map whose half is mined out by minute 16
+still banks 28,000: its Fuel Wells have no field left to stand on, so its machines are abandoned and
+only infantry and research remain to spend on.
+
+Two Grand War bugs surfaced on the way, both counting a site under construction as nothing: an
+expansion yard laid a Refinery site every decision while the first was building, and the queue
+helpers laid a Generator site every decision while one was building (`powerSitePending`).
+
+Measured: Marshal (planning) against Brutal (not), full economy at Quick, 150 seeds: 35%, the same
+as with the plans off. Quick battles between computers end at a median of 10 minutes, when the plans
+begin, so the ladder shows only that the plans cost nothing; their effect is in the long battle a
+player makes, which the ladder does not reach. Tests: `scripts/drive-plans.ts`, inside `npm run drive`,
+and the habits on the saves list in `npm run test:api`.
+
 ### 2026-12-10: Reasons to come back (commanders, survival, replays, the daily challenge), polish, and the map editor
 
 Built in one round from a ranked list: close the open balance items, give players a reason to return,

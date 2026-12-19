@@ -12,7 +12,8 @@ import { recordTransfer } from './ledger';
 import { advanceDay, orderMove } from './tick';
 import { buyInto, sellFrom } from './trade';
 import { banUntil } from './variety';
-import { lockedReason, systemOpen } from './modes';
+import { lockedReason, presetOf, systemOpen } from './modes';
+import { STANCES, armCompany, escortRefusal } from './armies';
 import type { BuildingKind, GameAction, GameState, TradeRoute, Unit } from './types';
 import {
   earn, activeBuilding, addCargo, adjustFavour, building, cargoTotal, cityName, creditLimit, ensureWarehouse, log, makeUnit,
@@ -249,6 +250,20 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (a.mission === 'sabotage' && !theirs.some(b => b.disabledUntil <= s.day)) return 'Their works here are already idle.';
       return null;
     }
+    case 'STANCE': {
+      if (!presetOf(s).armies) return 'Stances are not part of the Classic game.';
+      const u = playerUnit(s, a.unitId);
+      if (typeof u === 'string') return u;
+      if (u.kind !== 'company') return 'Only a company takes a stance.';
+      if (!STANCES[a.stance]) return 'No such stance.';
+      return (u.stance ?? 'steady') === a.stance ? `${u.name} is already ${STANCES[a.stance].name.toLowerCase()}.` : null;
+    }
+    case 'ESCORT': {
+      if (!presetOf(s).armies) return 'Escorts are not part of the Classic game.';
+      const u = playerUnit(s, a.unitId);
+      if (typeof u === 'string') return u;
+      return escortRefusal(s, u, a.trainId);
+    }
     case 'BORROW': {
       if (!(a.amount > 0)) return 'Give an amount.';
       const room = creditLimit(s) - s.houses.player.debt;
@@ -306,7 +321,7 @@ export function processAction(state: GameState, action: GameAction): GameState {
     case 'MOVE': {
       const u = unitById(s, action.unitId)!;
       u.route = null;
-      if (u.task.kind === 'mission' || u.task.kind === 'patrol') u.task = { kind: 'none' };
+      if (u.task.kind === 'mission' || u.task.kind === 'patrol' || u.task.kind === 'escort') u.task = { kind: 'none' };
       orderMove(s, u, action.to);
       return s;
     }
@@ -371,7 +386,11 @@ export function processAction(state: GameState, action: GameAction): GameState {
       let u = action.unitId ? unitById(s, action.unitId)! : undefined;
       if (!u) {
         u = makeUnit(s, 'player', 'company', action.city, nameFor(s, 'player', 'company'));
-        log(s, 'fleet', `${u.name} is raised at ${cityName(action.city)}.`, 'good', action.city);
+        if (presetOf(s).armies) {
+          // Armies: every company has a captain, named with a trait, from the day it is raised.
+          armCompany(s, u);
+          log(s, 'fleet', `${u.name} is raised at ${cityName(action.city)}, under Captain ${u.captain!.name}.`, 'good', action.city);
+        } else log(s, 'fleet', `${u.name} is raised at ${cityName(action.city)}.`, 'good', action.city);
       }
       const before = troopCount(u.troops);
       u.troops[action.troop] += action.qty;
@@ -439,6 +458,22 @@ export function processAction(state: GameState, action: GameAction): GameState {
       if (action.mission === 'court') spend(s, 'player', 150, 'agents');
       u.task = { kind: 'mission', mission: action.mission, target: action.target, city: u.at!, daysLeft: days };
       u.path = [];
+      return s;
+    }
+    case 'STANCE': {
+      unitById(s, action.unitId)!.stance = action.stance;
+      return s;
+    }
+    case 'ESCORT': {
+      const u = unitById(s, action.unitId)!;
+      if (action.trainId === null) {
+        u.task = { kind: 'none' };
+        return s;
+      }
+      const t = unitById(s, action.trainId)!;
+      u.task = { kind: 'escort', unitId: t.id };
+      u.path = [];
+      log(s, 'fleet', `${u.name} rides with ${t.name}. Brigands who fall on the train will meet the company.`, 'info', u.at!);
       return s;
     }
     case 'BORROW':

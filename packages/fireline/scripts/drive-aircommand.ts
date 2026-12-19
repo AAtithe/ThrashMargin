@@ -17,6 +17,7 @@ import {
   AIR_COMMAND_GATES,
   AIR_COMMAND_KINDS,
   AIR_MENU,
+  AIR_STRIKE_KIND,
   AIR_STRIKE_LOADS,
   AIR_STRIKE_PLANES,
   AIR_SUPERIORITY_DAMAGE,
@@ -134,9 +135,10 @@ function setup(ok: Ok): void {
   const back = migrateState(raw)!;
   ok(back && back.setup!.airCommand === false && !airCommandOn(back), 'an older save loads with it off');
   // The new items close every list, so no older item moves or loses its hotkey.
-  ok(JSON.stringify(BUILD_MENU.slice(-5, -2)) === JSON.stringify(['airfield', 'radarstation', 'samsite']), 'the three structures close the Structures list, before the Infantry School and the Armour Works');
+  ok(JSON.stringify(BUILD_MENU.slice(-7, -4)) === JSON.stringify(['airfield', 'radarstation', 'samsite']), "the three structures close the Structures list, before the Infantry School, the Armour Works and Naval Command's two");
   ok(VEHICLE_MENU[VEHICLE_MENU.length - 5] === 'mobilesam', "the Mobile SAM closes the Vehicles list, before Armour Command's four");
-  ok(JSON.stringify(AIR_MENU.slice(-3)) === JSON.stringify(['strikefighter', 'warhawk', 'jammer']), 'the three aircraft close the Air list');
+  // Round two (fireline-maps-island-expanse-2.md) appends its airlift after them.
+  ok(JSON.stringify(AIR_MENU.slice(-5, -2)) === JSON.stringify(['strikefighter', 'warhawk', 'jammer']) && JSON.stringify(AIR_MENU.slice(-2)) === JSON.stringify(['lifter', 'blackhawk']), 'the three aircraft follow the older ones, and round two\'s airlift closes the Air list');
   ok(researchProblem(fresh(OFF), 0, 'jetengines') === 'Not in this battle', 'Air Command research is refused without the toggle');
 }
 
@@ -460,8 +462,9 @@ const airStrike = quiet((ok: Ok) => {
   };
   const after = run();
   const planes = after.units.filter(u => u.sortie);
-  ok(planes.length === AIR_STRIKE_PLANES && planes.every(u => u.kind === 'strikefighter' && u.ammo === AIR_STRIKE_LOADS && u.pad === 0), `two Strike Fighters on a strike run, ${AIR_STRIKE_LOADS} rockets each`);
-  ok(planes.every(u => u.x <= 1 || u.y <= 1 || u.x >= after.mapW - 1 || u.y >= after.mapH - 1), 'they come in from a map edge (the one nearest the base)');
+  // Round two: Sonic Jets, three abreast, so the outer ones start up to their spread off the edge.
+  ok(planes.length === AIR_STRIKE_PLANES && planes.every(u => u.kind === AIR_STRIKE_KIND && u.ammo === AIR_STRIKE_LOADS && u.pad === 0), `${AIR_STRIKE_PLANES} Sonic Jets on a strike run, ${AIR_STRIKE_LOADS} bombs each`);
+  ok(planes.every(u => u.x <= 2 || u.y <= 2 || u.x >= after.mapW - 2 || u.y >= after.mapH - 2), 'they come in from a map edge (the one nearest the base)');
   ok((after.powers![0].airstrike ?? 0) === POWERS.airstrike.cooldown, 'the power goes back on its cooldown');
   ok(airCount(after, 0) === 0, 'they take no aircraft place');
   ok(!canAttack(after, 0, [planes[0].id], tank.id), 'and take no orders');
@@ -497,7 +500,7 @@ const airStrike = quiet((ok: Ok) => {
     w = tick(w, 1);
     shot = ids.some(id => {
       const u = unitIn(w, id);
-      return !u || u.hp < UNITS.strikefighter.hp;
+      return !u || u.hp < UNITS[AIR_STRIKE_KIND].hp;
     });
   }
   ok(shot, 'anti-air shoots at the strike fighters');
@@ -543,7 +546,7 @@ const saves = quiet((ok: Ok) => {
   const junk = JSON.parse(JSON.stringify(y));
   const jets = junk.units.filter((u: Unit) => u.sortie);
   jets[0].sortie = ['x', 2, 7];
-  jets[1].sortie = 'junk';
+  for (const j of jets.slice(1)) j.sortie = 'junk';
   const tank = addUnit(junk, 1, 'tank', 10, 10);
   (tank as unknown as { sortie: unknown }).sortie = [1, 2, 0];
   const fixed = migrateState(junk)!;

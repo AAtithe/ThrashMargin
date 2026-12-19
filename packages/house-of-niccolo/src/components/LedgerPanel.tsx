@@ -12,6 +12,7 @@ import { UI } from '../theme';
 import { Icon, hasIcon } from './icons';
 import { Empty, SOFT, Section, Stat, Title, d, num } from './ui';
 import { WorthChart, worthPoints } from './WorthChart';
+import { RecentSales } from './TradePanel';
 
 type Period = 'current' | 'last' | 'lifetime';
 
@@ -89,6 +90,8 @@ export function LedgerPanel({ s, onSelectUnit, onSelectCity }: { s: GameState; o
         })()}
         <p style={SOFT}>Figures in ducats. Goods still in a hold count as bought until they are sold.</p>
       </Section>
+
+      <RecentSales s={s} onSelectUnit={onSelectUnit} />
 
       <Section title="By city" icon="city">
         {cities === null ? <Empty>City figures are kept for this year and last; choose one above.</Empty>

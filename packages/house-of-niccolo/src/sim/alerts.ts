@@ -9,7 +9,9 @@ import { CITY, GOOD, HOUSES, POWER_NAMES, UNIT, WORKSHOP, formatDate } from './c
 import { activeWars, atWar } from './history';
 import { edgesFrom, findPath, routeKey } from './map';
 import { systemOpen } from './modes';
-import type { CityId, GameState, HouseId } from './types';
+import type { CityId, GameState, GoodId, HouseId, Unit } from './types';
+import { cityTrading, sellProceeds, spread } from './market';
+import { costPerLoad } from './ledger';
 import { closedRoads, saleBanned } from './variety';
 import { cargoTotal, cityName, creditLimit, strength, upkeep, warehouseCap } from './world';
 
@@ -58,6 +60,29 @@ function hash(text: string): string {
 }
 
 const isTrader = (k: string) => k === 'mule' || k === 'cog' || k === 'galley';
+
+/**
+ * ": they fetch 286 d here, against 226 d paid", when everything aboard sells where the unit stands
+ * (and the cost is known), so the alert says at once whether the run paid; otherwise nothing.
+ */
+function worthHere(s: GameState, u: Unit): string {
+  const at = u.at!;
+  if (!cityTrading(s, at)) return '';
+  let got = 0;
+  let paid = 0;
+  let known = true;
+  for (const g of Object.keys(u.cargo) as GoodId[]) {
+    const n = u.cargo[g] ?? 0;
+    if (n <= 0) continue;
+    const e = s.cities[at].market[g];
+    if (!e || saleBanned(s, at, g)) return '';
+    got += sellProceeds(e, n, spread(s, 'player', at));
+    const c = costPerLoad(s, u.id, g);
+    if (c) paid += c.each * n;
+    else known = false;
+  }
+  return known ? `: ${got >= 1 ? 'they fetch' : 'worth'} ${ducats(got)} here, against ${ducats(paid)} paid` : `: they fetch ${ducats(got)} here`;
+}
 
 /** Ducats as the rest of the game writes them: whole, with thousands separators, and a `d`. */
 export function ducats(n: number): string {
@@ -184,7 +209,7 @@ export function alerts(s: GameState, prev?: readonly Alert[]): Alert[] {
         add({
           id: `idle-unit:${u.id}`, kind: 'idle-unit', level: 'info', unitId: u.id, city: u.at, action: 'select-unit',
           text: aboard
-            ? `${u.name} stands at ${cityName(u.at)} with ${aboard} load${aboard === 1 ? '' : 's'} aboard. Sell here, or send it where they fetch more.`
+            ? `${u.name} stands at ${cityName(u.at)} with ${aboard} load${aboard === 1 ? '' : 's'} aboard${worthHere(s, u)}. Sell here, or send it where they fetch more.`
             : `${u.name} sits idle at ${cityName(u.at)} with an empty hold. Give it a route.`,
         });
       } else if (u.kind === 'company') {

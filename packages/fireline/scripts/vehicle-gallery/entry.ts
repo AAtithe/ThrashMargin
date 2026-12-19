@@ -32,8 +32,8 @@ const params = new URLSearchParams(location.search);
 const SET = params.get('set') ?? 'vehicles';
 const SETS: Record<string, UnitKind[]> = {
   air: ['scoutdrone', 'strikedrone', 'reconplane', 'interceptor', 'strikefighter', 'kestrel', 'gunship', 'warhawk', 'jammer',
-    'bomber', 'firebrand', 'heavybomber', 'shadowbomber', 'stratos', 'pathfinder', 'carrier'],
-  ships: ['gunboat', 'landingcraft', 'submarine', 'destroyer', 'battleship'],
+    'bomber', 'firebrand', 'heavybomber', 'shadowbomber', 'stratos', 'pathfinder', 'carrier', /* round two */ 'blackhawk', 'lifter', 'sonicjet'],
+  ships: ['gunboat', 'landingcraft', 'submarine', 'destroyer', 'battleship', 'frigate', 'cruiser', 'minesweeper', /* round two */ 'aircraftcarrier'],
   infantry: ['rifleman', 'rocketeer', 'grenadier', 'medic', 'skyhunter', 'sapper', 'engineer', 'spy', 'commando',
     'seacommando', 'vanguard', 'general'],
 };

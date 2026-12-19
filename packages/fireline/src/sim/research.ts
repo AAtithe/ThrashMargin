@@ -5,6 +5,7 @@ import {
   ASSEMBLY_RATE,
   AUTOLOADER_RELOAD,
   AVIONICS_SPEED,
+  EXPANSE_AIR_SPEED,
   CALIBRATION_DAMAGE,
   COMPOSITE_KINDS,
   COMPOSITE_TAKEN,
@@ -267,8 +268,14 @@ export const kindDamageMulOf = (s: GameState, owner: Owner, kind: WeaponKind): n
   HEAT_KINDS.includes(kind) && hasUpgrade(s, owner, 'heat') ? HEAT_DAMAGE : 1;
 /** Multiplier on every splash radius this side fires (High-explosive fill). */
 export const splashMulOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'highexplosive') ? HE_SPLASH : 1);
-/** Multiplier on this side's aircraft's speed (Avionics). */
-export const airSpeedOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'avionics') ? AVIONICS_SPEED : 1);
+/**
+ * Multiplier on this side's aircraft's speed: Avionics, and the Expanse map's EXPANSE_AIR_SPEED
+ * (fireline-maps-island-expanse.md), which is exactly 1 on every other map.
+ */
+export const airSpeedOf = (s: GameState, owner: Owner): number => {
+  const m = hasUpgrade(s, owner, 'avionics') ? AVIONICS_SPEED : 1;
+  return s.mapType === 'expanse' && !s.mission ? m * EXPANSE_AIR_SPEED : m;
+};
 /** Multiplier on this side's aircraft weapons (Heavy munitions). */
 export const airDamageMulOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'munitions') ? MUNITIONS_DAMAGE : 1);
 /** True when every vehicle of this side repairs out of combat as an elite unit does (Field workshops). */

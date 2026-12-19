@@ -1,7 +1,7 @@
 import { isAir, padSpot } from './air';
 import { doMove } from './commands';
 import { dist, nearestPassable, occupancy } from './grid';
-import { BOARD_RANGE, RIDE_SLOTS, UNITS, UNLOAD_RADIUS, type Owner } from './rules';
+import { BOARD_RANGE, RIDE_SLOTS, SURVIVOR_HP, UNITS, UNLOAD_RADIUS, type Owner } from './rules';
 import { log } from './state';
 import type { GameState, Unit } from './types';
 import { unitSpecOf } from './specs';
@@ -43,7 +43,8 @@ export function canRide(u: Unit, carrier?: Unit): boolean {
   if (spec.hero || u.kind === 'general') return false;
   if (spec.category === 'infantry') return true;
   if (spec.category !== 'vehicle' || u.kind === 'hauler' || spec.deploysTo) return false;
-  return !carrier || UNITS[carrier.kind].category === 'naval';
+  // Round two: the Heavy Lifter takes vehicles too, by air.
+  return !carrier || UNITS[carrier.kind].category === 'naval' || !!UNITS[carrier.kind].carriesVehicles;
 }
 /** Whether this one fits in the room left aboard. */
 const fits = (c: Unit, u: Unit) => aboard(c) + slotsOf(u) <= capacityOf(c);
@@ -70,7 +71,7 @@ export function boardProblem(s: GameState, owner: Owner, ids: number[], carrier:
   const c = carrierOf(s, owner, carrier);
   if (!c) return 'No such Troop Carrier';
   const riders = s.units.filter(u => ids.includes(u.id) && u.owner === owner && u.hp > 0 && canRide(u, c));
-  if (!riders.length) return UNITS[c.kind].category === 'naval' ? 'Only infantry and vehicles can board' : 'Only infantry can board';
+  if (!riders.length) return UNITS[c.kind].category === 'naval' || UNITS[c.kind].carriesVehicles ? 'Only infantry and vehicles can board' : 'Only infantry can board';
   if (!riders.some(u => fits(c, u))) return `The ${unitSpecOf(s, c).name} is full`;
   return null;
 }
@@ -176,6 +177,20 @@ export function bailOut(s: GameState, c: Unit): void {
   const before = c.carried.length;
   setDown(s, c);
   if (c.owner === 0 && (c.carried?.length ?? 0) < before) log(s, `${before - (c.carried?.length ?? 0)} bailed out of the burning ${unitSpecOf(s, c).name}.`, 'bad');
+}
+
+/**
+ * Naval Command (round 12): a ship sunk. Its riders swim for the land within UNLOAD_RADIUS (the
+ * Survivors rule's SURVIVOR_RANGE) with SURVIVOR_HP of their health; any with no beach close by are
+ * lost with it.
+ */
+export function survivors(s: GameState, c: Unit): void {
+  if (!c.carried?.length) return;
+  for (const r of c.carried) r.hp = Math.max(1, Math.round(r.hp * SURVIVOR_HP));
+  const before = c.carried.length;
+  setDown(s, c);
+  const saved = before - (c.carried?.length ?? 0);
+  if (c.owner === 0 && saved > 0) log(s, `${saved} swam ashore from the sinking ${unitSpecOf(s, c).name}.`, 'bad');
 }
 
 /** A carrier going down: everyone aboard is lost with it (counted in the side's losses). */

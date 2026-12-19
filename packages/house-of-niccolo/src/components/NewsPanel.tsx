@@ -11,6 +11,7 @@ import type { ChronicleKind, GameState } from '../sim/types';
 import { UI } from '../theme';
 import { Icon, type IconName } from './icons';
 import { Empty, Title } from './ui';
+import { BattleStrip } from './BattleReport';
 
 export type NewsGroup = 'trade' | 'rivals' | 'money' | 'wars' | 'events' | 'story';
 
@@ -41,6 +42,7 @@ export function NewsPanel({ s, onSelectCity }: { s: GameState; onSelectCity: (id
     for (const e of s.chronicle) c[newsGroupOf(e.kind)] += 1;
     return c;
   }, [s.chronicle]);
+  const battles = useMemo(() => new Map((s.battles ?? []).map(b => [b.id, b])), [s.battles]);
   const entries = shown.length ? s.chronicle.filter(e => shown.includes(newsGroupOf(e.kind))) : s.chronicle;
   const flip = (g: NewsGroup) => setShown(cur => (cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g]));
 
@@ -69,6 +71,7 @@ export function NewsPanel({ s, onSelectCity }: { s: GameState; onSelectCity: (id
               <span className="hn-entry-date">{shortDate(c.day)}</span>
               <span>
                 <span style={{ color: toneColour(c.tone) }}>{c.text}</span>
+                {c.battle && battles.get(c.battle) && <BattleStrip b={battles.get(c.battle)!} />}
                 {city && <span className="hn-entry-city"><Icon name="city" size={14} />{CITY[city].name}</span>}
               </span>
             </>

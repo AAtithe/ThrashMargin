@@ -17,6 +17,7 @@
 import { CHAPTERS, END_DAY, HOUSES, formatDate, type ChapterDef } from './content';
 import type { FreeGoal, GameAction, GameMode, GameState, HouseId, SystemId } from './types';
 import { log, makeUnit, netWorth } from './world';
+import { armCompany } from './armies';
 
 // ---------------------------------------------------------------------------------------------
 // The modes and their presets.
@@ -66,6 +67,13 @@ export interface ModePreset {
    * alike, it slows every fortune and leaves the race between them as it was.
    */
   household: number;
+  /**
+   * Armies (armies.ts): battles reported on the map and in the news, a company's stance and its
+   * captain falling back from a hopeless battle, named captains with a trait, ranks and a record,
+   * sorties against garrisons, escorts for mule trains, patrols that hunt brigands, and a swift
+   * bonus for a campaign won early. Off in Classic, which stays the faithful game.
+   */
+  armies: boolean;
 }
 
 /**
@@ -73,9 +81,9 @@ export interface ModePreset {
  * later cannot leak into a mode by omission. Classic is the faithful game.
  */
 export const MODE_PRESETS: Record<GameMode, ModePreset> = {
-  classic: { variety: false, goal: null, objectives: 'classic', unlocks: false, mapByChapter: true, startCompany: true, household: 0 },
-  story: { variety: false, goal: null, objectives: 'story', unlocks: true, mapByChapter: true, startCompany: false, household: 0 },
-  free: { variety: true, goal: { kind: 'richest' }, objectives: 'none', unlocks: false, mapByChapter: false, startCompany: true, household: 0.075 },
+  classic: { variety: false, goal: null, objectives: 'classic', unlocks: false, mapByChapter: true, startCompany: true, household: 0, armies: false },
+  story: { variety: false, goal: null, objectives: 'story', unlocks: true, mapByChapter: true, startCompany: false, household: 0, armies: true },
+  free: { variety: true, goal: { kind: 'richest' }, objectives: 'none', unlocks: false, mapByChapter: false, startCompany: true, household: 0.075, armies: true },
 };
 
 export function modeOf(s: GameState): GameMode {
@@ -148,9 +156,9 @@ export const SYSTEMS: SystemDef[] = [
     id: 'arms', name: 'Companies and condotte', chapter: 2,
     blurb: 'Hire a company troop by troop, serve princes under contract, patrol the roads; barracks.',
     teach: 'Princes at war pay well for a company that arrives on time. Hire lances, crossbowmen and guns where a city offers them, take a condotta from the Condotte page and march to its city by the date: a garrison serves its days, a campaign must win its engagements. '
-      + 'Astorre\'s company is back in your service at Bruges, and an idle company can patrol to keep brigands off the roads near it.',
+      + 'Astorre\'s company is back in your service at Bruges. Set each company\'s stance, let it escort a mule train, or patrol to hunt the brigands on the roads near it.',
     locked: 'Companies and condotte open',
-    orders: ['RECRUIT', 'TAKE_CONTRACT', 'PATROL', 'BUILD (barracks)'],
+    orders: ['RECRUIT', 'TAKE_CONTRACT', 'PATROL', 'STANCE', 'ESCORT', 'BUILD (barracks)'],
   },
   {
     id: 'banking', name: 'Banks and loans to princes', chapter: 3,
@@ -206,6 +214,8 @@ export function systemFor(s: GameState, a: GameAction): SystemId | null {
     case 'RECRUIT':
     case 'TAKE_CONTRACT':
     case 'PATROL':
+    case 'STANCE':
+    case 'ESCORT':
       return 'arms';
     case 'LEND':
       return 'banking';
@@ -258,6 +268,7 @@ export function openSystems(s: GameState, chapter: number): void {
       const company = makeUnit(s, 'player', 'company', 'bruges', 'Astorre\'s company');
       company.troops = { lance: 8, crossbow: 20, handgun: 0, gun: 0 };
       company.veterancy = 0.3;
+      if (presetOf(s).armies) armCompany(s, company);
       log(s, 'fleet', 'Astorre\'s company is back at Bruges and in your service, looking for a prince to pay it.', 'good', 'bruges');
     }
   }
@@ -353,18 +364,26 @@ export function goalStatus(s: GameState): GoalStatus | null {
   };
 }
 
+/** Free play's goals explained, for the info button beside the goal (chapters.ts tips for the rest). */
+export const GOAL_TIPS = {
+  target: 'Net worth is on the House tab: cash less what you owe the Medici, plus goods, units, buildings and loans to princes at part of their value. '
+    + 'Every region and every part of the house is open from the first day, and every house pays a household on its worth, so it has to keep growing.',
+  richest: 'On 1 January 1484 your net worth must top St Pol, Doria, the Vatachino and the Medici; first place before then shows as leading, not done. '
+    + 'The five houses below are ranked by net worth today, and sabotage idles a rival\'s works for months.',
+} as const;
+
 /** Free play's goal as objectives, for the panel that shows a chapter's in the other modes. */
-export function goalObjectives(s: GameState): { text: string; have: number; need: number; provisional?: string }[] {
+export function goalObjectives(s: GameState): { text: string; have: number; need: number; provisional?: string; tip?: string }[] {
   const goal = s.options?.goal;
   if (!goal) return [];
   if (goal.kind === 'target') {
     const need = goal.worth;
-    return [{ text: `Reach a net worth of ${thousands(need)} ducats`, have: Math.min(netWorth(s, 'player'), need), need }];
+    return [{ text: `Reach a net worth of ${thousands(need)} ducats`, have: Math.min(netWorth(s, 'player'), need), need, tip: GOAL_TIPS.target }];
   }
   // Out-worth the four rivals; met for good only on the last day, so first place before then is a lead.
   const behind = 4 - (placeOf(s) - 1);
   const leading = behind === 4 && !s.chapter.won && s.status === 'active';
-  return [{ text: 'Be the richest of the five houses on 1 January 1484', have: s.chapter.won ? 4 : behind, need: 4, ...(leading ? { provisional: 'leading' } : {}) }];
+  return [{ text: 'Be the richest of the five houses on 1 January 1484', have: s.chapter.won ? 4 : behind, need: 4, ...(leading ? { provisional: 'leading' } : {}), tip: GOAL_TIPS.richest }];
 }
 
 /** Free play, every few days: a target reached wins the game, which plays on to 1484. */

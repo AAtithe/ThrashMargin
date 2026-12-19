@@ -37,7 +37,7 @@ export function buyInto(
   spend(s, owner, cost, 'purchases');
   addCargo(into, good, n);
   h.stats.tradeProfit -= cost;
-  recordTrade(s, owner, city, 'buy', n, cost, unitId);
+  recordTrade(s, owner, city, 'buy', n, cost, unitId, good);
   return n;
 }
 
@@ -67,7 +67,7 @@ export function sellFrom(
   const region = ITALY.includes(city) ? 'italy' : CITY[city].region;
   const bucket = (h.stats.soldIn[region] ??= {});
   bucket[good] = (bucket[good] ?? 0) + n;
-  recordTrade(s, owner, city, 'sell', n, got, unitId);
+  recordTrade(s, owner, city, 'sell', n, got, unitId, good);
   return got;
 }
 

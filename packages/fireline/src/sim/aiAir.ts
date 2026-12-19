@@ -1,9 +1,10 @@
-import { extraLine, sharpOn, sharpPlan } from './aiScale';
-import { refundGoods } from './industry';
+import { extraLine, sharpOn, sharpPlan, veteranPlay, noSpotHeld, powerSitePending } from './aiScale';
+import { planAir, planAirFirst } from './aiPlans';
+import { industryOn, refundGoods } from './industry';
 import { airRoleOf, airRoom, ammoMax, isAir, parkAircraft } from './air';
 import { isShip } from './naval';
 import { OUTMATCH_RESEARCH, outmatched } from './aiStrength';
-import { lateGame } from './aiTiers';
+import { lateGame, lateTechWaiting } from './aiTiers';
 import { canQueue, doAttack, doMove, doQueue, doSell } from './commands';
 import { canRide, doBoard, doUnload, isStill } from './transport';
 import { buildingCentre, dist, distToBuilding } from './grid';
@@ -49,6 +50,7 @@ import { roadSide } from './aiOpening';
 import { infantryAiOn, researchList, skyhunterWanted } from './aiInfantry';
 // Round 11: Armour Command's research, loadouts and anti-air (fireline-round11-vehicles.md section 3).
 import { armedAir, armourLoadouts, armourResearch, behindResearch, quietSky } from './aiArmour';
+import { navalResearch } from './aiNavalCommand';
 
 /**
  * The computer commander's air power, anti-air and research (fireline-round4-design.md, workstream
@@ -126,6 +128,8 @@ interface AirTactics {
  * with 50,000 to 75,000 and are mostly mined out between the 20th and 30th minute.
  */
 const AIR_ORE_FLOOR = 20000;
+/** Credits in hand past which the commander, under industry, researches whatever its army or the ore (2026-12-12). */
+const BANKED_CREDITS = 6000;
 /** Tiles from its haulers or structures within which an enemy aircraft draws one of its Interceptors. */
 const DEFEND_RANGE = 8;
 
@@ -310,7 +314,7 @@ function airKindFor(s: GameState, owner: Owner, role: AirRole, heavy = false): U
 }
 
 /** The structures and anti-air units that count as anti-air cover, and how far each reaches. */
-function coverOf(s: GameState, enemy: Building[], foes: Unit[]): { x: number; y: number; r: number; b?: Building }[] {
+export function coverOf(s: GameState, enemy: Building[], foes: Unit[]): { x: number; y: number; r: number; b?: Building }[] {
   const out: { x: number; y: number; r: number; b?: Building }[] = [];
   for (const b of enemy) if (b.kind === 'flakcannon') out.push({ x: b.x + 0.5, y: b.y + 0.5, r: (buildingSpecOf(s, b).weapon?.range ?? 7) + 1, b });
   for (const u of foes) {
@@ -321,13 +325,24 @@ function coverOf(s: GameState, enemy: Building[], foes: Unit[]): { x: number; y:
 }
 
 /** How many anti-air guns cover the point (x, y). */
-function danger(cover: { x: number; y: number; r: number; b?: Building }[], x: number, y: number): number {
+export function danger(cover: { x: number; y: number; r: number; b?: Building }[], x: number, y: number): number {
   let n = 0;
   for (const c of cover) if ((c.b ? distToBuilding(x, y, c.b) : dist(x, y, c.x, c.y)) <= c.r) n++;
   return n;
 }
 
 import { characterSpec } from './characters';
+import { ferryCraft, inFuelReach } from './aiFerry';
+
+/**
+ * The Expanse map (fireline-maps-island-expanse.md): its aircraft fly EXPANSE_AIR_SPEED times as fast
+ * and every march is long, so the commander keeps a larger air arm: a Helipad, half as many Gunships
+ * again, a Bomber and an Interceptor more. The tactics themselves on any other map.
+ */
+export function expanseWing<T extends { helipads: number; gunships: number; bombers: number; interceptorsMax: number }>(s: GameState, t: T): T {
+  if (s.mapType !== 'expanse') return t;
+  return { ...t, helipads: t.helipads + 1, gunships: Math.ceil(t.gunships * 1.5), bombers: t.bombers + 1, interceptorsMax: t.interceptorsMax + 1 };
+}
 
 /** Whether the side has no armed unit left on the ground (or at sea): its aircraft are all it can fight with. */
 function lastForce(s: GameState, owner: Owner): boolean {
@@ -361,10 +376,18 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // Round 9's sharper air play is for skirmishes only (aiScale.ts sharpOn); a War for the Planet battle flies as before.
   const t1: AirTactics = sharpOn(s) ? t0 : { ...t0, ...AIR_BEFORE_ROUND9 };
   // Brutal (round 9, 3.4): with Air Command, its line first (Jet engines, Radar networks, Air superiority).
-  const brutalAir = diff === 'brutal' && airCommandOn(s);
-  const t: AirTactics = brutalAir
-    ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } }
-    : t1;
+  // 2026-12-08: and the veteran commander, Colonel and Marshal (aiScale.ts veteranPlay).
+  // 2026-12-12: and under the Skies plan (aiPlans.ts), at any level.
+  const brutalAir = (veteranPlay(s, owner, diff) || planAirFirst(s, owner)) && airCommandOn(s);
+  // 2026-12-12: Skies doubles the air plan (aiPlans.ts planAir; the same object under any other plan).
+  const t: AirTactics = planAir(
+    s,
+    owner,
+    expanseWing(
+      s,
+      brutalAir ? { ...t1, research: { classic: t1.research.classic, lines: [...BRUTAL_AIR_FIRST, ...t1.research.lines], paced: [...BRUTAL_AIR_FIRST, ...t1.research.paced] } } : t1,
+    ),
+  );
   const p = s.players[owner];
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
@@ -436,6 +459,12 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // research starts without waiting for the army or the aircraft, while the map has ore to pay for
   // it. Short of the price, the commander notes what it is saving for (the hold in ai.ts reads it).
   const paced = pacedResearch(s);
+  // 2026-12-12: credits banked under the industry economy. A commander whose Fuel Wells ran dry loses its
+  // machines to upkeep and its army never reaches strength, so the gates below (army ready, ore on the
+  // map) held its research for the rest of the battle while 20,000 to 120,000 credits piled up: one
+  // owner's three wins ended against 126,150 unspent. Research costs credits alone, so banked credits
+  // go on it whatever the army or the ore. Never without industry, whose battles stay as measured.
+  const banked = industryOn(s) && p.credits >= BANKED_CREDITS;
   // round7:fortification begin. Point Defence while being shelled, once the doctrine is researched.
   if (!crisis && wantsPointDefence(s, owner, diff, ore)) queueStructure(s, owner, 'pointdefence');
   // round7:fortification end.
@@ -444,18 +473,20 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   if (eras) aiChoosePath(s, owner);
   if (paced) {
     delete mem.researchFor;
-    if (!crisis && ore >= PACED_ORE_FLOOR && count('researchlab') < 1 && !p.queues.building.some(q => q.kind === 'researchlab'))
+    if (!crisis && (ore >= PACED_ORE_FLOOR || banked) && count('researchlab') < 1 && !p.queues.building.some(q => q.kind === 'researchlab'))
       if (count('factory') > 0 && count('refinery') >= d.refineries && count('turret') >= 1) queueStructure(s, owner, 'researchlab');
     // 2026-11-25: no new research while outmatched in the field (aiStrength.ts): the credits go on the
     // army. The Fortification line is the exception: it answers shelling, which a side behind needs most.
-    if (!p.research && count('researchlab') > 0 && !crisis && ore >= PACED_ORE_FLOOR) {
+    // 2026-12-07: nor while a late-game tier structure waits for its price (aiTiers.ts lateTechWaiting).
+    if (!p.research && count('researchlab') > 0 && !crisis && (ore >= PACED_ORE_FLOOR || banked) && !lateTechWaiting(s, owner)) {
       // 2026-11-29: not in the late game (aiTiers.ts lateGame): there, falling behind in research is the larger risk.
       // Brutal (round 9, 3.4): research is never paused while behind.
-      const behind = diff !== 'brutal' && outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
+      // 2026-12-08: nor at Colonel and Marshal (aiScale.ts veteranPlay).
+      const behind = !veteranPlay(s, owner, diff) && outmatched(s, owner, OUTMATCH_RESEARCH) && !lateGame(s, owner);
       const fort0 = /* round7:fortification */ fortificationNext(s, owner, diff);
       // The era tree: a Fortification mark its era does not yet allow waits, and the list skips such marks.
       const fort = fort0 && (!eras || researchReady(s, owner, fort0)) ? fort0 : null;
-      const next = fort ?? (behind ? behindResearch(s, owner, diff) : eras ? eraNext(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))) : nextResearch(s, owner, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)), true));
+      const next = fort ?? (behind ? behindResearch(s, owner, diff) : eras ? eraNext(s, owner, navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced)))) : nextResearch(s, owner, navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.paced))), true));
       const pos = next && UPGRADE_LINE[next];
       if (next && pos && pos.mark === 3) {
         const line = pos.line;
@@ -470,7 +501,7 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   }
   // Round 9: unpaced research saved for (below) is noted afresh each decision, and only past this gate.
   if (!paced && sharpOn(s)) delete mem.researchFor;
-  if (crisis || !armyReady || ore < AIR_ORE_FLOOR) {
+  if (crisis || ((!armyReady || ore < AIR_ORE_FLOOR) && !banked)) {
     strikes(s, owner, t, home, enemy, foes, mine.filter(isAir));
     return;
   }
@@ -506,8 +537,8 @@ export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number
   // The research next in the difficulty's order, unpaced (the paced block above has done its own).
   // Round 10: Infantry Command's research and Motorised infantry put in (aiInfantry.ts; the list unchanged without it).
   // Round 11: and Armour Command's marks (aiArmour.ts; the list unchanged without it).
-  const list = lines ? armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.lines)) : t.research.classic;
-  const next = !paced && !saving && !p.research && count('researchlab') > 0 ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
+  const list = lines ? navalResearch(s, owner, diff, armourResearch(s, owner, diff, researchList(s, owner, diff, t.research.lines))) : t.research.classic;
+  const next = !paced && !saving && !p.research && count('researchlab') > 0 && !lateTechWaiting(s, owner) ? (eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, lines)) : undefined;
   const researchCost = next ? researchCostOf(s, next, owner) : 0;
   // Round 9: aircraft and research take turns (an aircraft first, then an upgrade for every aircraft standing), so neither
   // starves the other: an aircraft wanted used to block research for good, and the other way round.
@@ -579,7 +610,7 @@ export function airStructures(s: GameState, owner: Owner): [BuildingKind, number
   const diff: Difficulty = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
   const d = sharpPlan(s, diff, characterSpec(s, owner, difficultyFor(s, diff, owner)), roadSide(owner));
   const over = AIR_FACTION_TACTICS[factionOf(s, owner)][diff];
-  const t = over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff];
+  const t = expanseWing(s, over ? { ...AIR_TACTICS[diff], ...over } : AIR_TACTICS[diff]);
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   const mine = s.units.filter(u => u.owner === owner);
   if (count('refinery') === 0 || !mine.some(u => u.kind === 'hauler')) return [];
@@ -654,9 +685,9 @@ function aircraftAndResearchBefore9(s: GameState, owner: Owner, t: AirTactics, v
   }
   // 4. Research, in the difficulty's order, once the Helipads stand and the aircraft are on their way.
   // Skipped when paced: the paced block has already done the research.
-  if (!v.paced && !saving && !p.research && count('researchlab') > 0) {
+  if (!v.paced && !saving && !p.research && count('researchlab') > 0 && !lateTechWaiting(s, owner)) {
     const rd = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
-    const list = v.lines ? armourResearch(s, owner, rd, researchList(s, owner, rd, t.research.lines)) : t.research.classic;
+    const list = v.lines ? navalResearch(s, owner, rd, armourResearch(s, owner, rd, researchList(s, owner, rd, t.research.lines))) : t.research.classic;
     const next = v.eras ? eraNext(s, owner, list) : nextResearch(s, owner, list, v.lines);
     const pos = next && v.lines ? UPGRADE_LINE[next] : undefined;
     if (next && pos && pos.mark === 3) {
@@ -907,8 +938,9 @@ export function queueStructure(s: GameState, owner: Owner, kind: BuildingKind): 
   if (p.queues.building.length) return;
   const pw = powerOf(s, owner);
   const want: BuildingKind = pw.made - pw.used + buildingSpec(s, owner, kind).power < 10 ? 'power' : kind;
+  if (want === 'power' && powerSitePending(s, owner)) return;
   if (!unlocked(s, owner, want) || !fund(s, owner, buildingSpec(s, owner, want).cost)) return;
-  if (canQueue(s, owner, 'building', want)) doQueue(s, owner, 'building', want);
+  if (canQueue(s, owner, 'building', want) && !noSpotHeld(s, owner, want)) doQueue(s, owner, 'building', want);
 }
 
 function strikes(
@@ -938,6 +970,8 @@ function strikes(
     for (const f of targets) {
       const risk = danger(cover, f.x, f.y);
       if (risk > 1) continue;
+      // Round two (the Island): only what it can reach and get back from on its fuel.
+      if (!inFuelReach(s, owner, f.x, f.y)) continue;
       const score = dist(from.x, from.y, f.x, f.y) + risk * 12 + (f.kind === 'hauler' ? 0 : 4);
       if (score < bestScore) {
         bestScore = score;
@@ -951,7 +985,9 @@ function strikes(
   // Where the wave on the attack is, and where the base is under attack (a structure hit lately, or
   // enemy ground troops near the yard), as the commander's own defence reads it.
   const sorties = t.support ? supportPoints(s, owner, home, foes, cover) : { wave: null, base: null };
-  const support = sorties.base ?? sorties.wave;
+  const support0 = sorties.base ?? sorties.wave;
+  // Round two (the Island): a sortie only where its fuel brings it home.
+  const support = support0 && inFuelReach(s, owner, support0.x, support0.y) ? support0 : null;
   // A Gunship out on a strike whose target has gone (now idle): on to the next, or home.
   for (const id of out) {
     const u = alive.get(id)!;
@@ -968,7 +1004,9 @@ function strikes(
         doMove(s, owner, [u.id], support.x, support.y, true);
     }
   // Anything else idle goes home to its pad; a Recon Plane circling keeps circling until its fuel says.
-  for (const u of craft) if (u.order.type === 'idle' && airRoleOf(u) !== 'scout') parkAircraft(s, u);
+  // Round two: not a transport on a ferry (aiFerry.ts), which hovers where it loads.
+  const ferrying = ferryCraft(s, owner);
+  for (const u of craft) if (u.order.type === 'idle' && airRoleOf(u) !== 'scout' && !ferrying.has(u.id)) parkAircraft(s, u);
   out = out.filter(id => !parked(alive.get(id)!));
 
   // Each kind on its own timer where the difficulty has one (round 9), else the shared one. A Gunship
@@ -1022,6 +1060,8 @@ function strikes(
     let bestScore = -Infinity;
     for (const b of enemy) {
       const c = buildingCentre(b);
+      // Round two (the Island): never a run it cannot fly home from.
+      if (!inFuelReach(s, owner, c.x, c.y)) continue;
       let near = 0;
       // round7:structures: with strategic structures on, a cluster counts by what it looks like it is
       // worth too, so a Decoy passing for a Tech Centre draws the bombers (apparentSpecOf).
@@ -1163,7 +1203,8 @@ function airlift(s: GameState, owner: Owner, t: AirTactics, home: { x: number; y
   }
   // A new one: a parked carrier, enough idle infantry at home, a target, and the strike timer.
   if (s.tick < (mem.nextAirlift ?? 0) || !enemy.length) return;
-  const c = craft.find(u => airRoleOf(u) === 'transport' && u.order.type === 'rearm' && !u.carried?.length && isStill(s, u));
+  const ferrying = ferryCraft(s, owner);
+  const c = craft.find(u => airRoleOf(u) === 'transport' && u.order.type === 'rearm' && !u.carried?.length && isStill(s, u) && !ferrying.has(u.id));
   if (!c) return;
   const busy = new Set([...(mem.waveIds ?? []), ...(mem.raidIds ?? []), ...(mem.siteParties ?? []).flatMap(p => p.ids)]);
   // Round 9 (3.1): riders this carrier can take (canRide with the carrier: infantry only aloft). Without

@@ -102,10 +102,10 @@ function setup(ok: Ok): void {
   const back = migrateState(raw)!;
   ok(back && back.setup!.highTiers === false && !highTiersOn(back), 'an older save loads with them off');
   // The new items close every list, so no older item moves or loses its hotkey.
-  ok(JSON.stringify(BUILD_MENU.slice(-7, -5)) === JSON.stringify(['battlecommand', 'reactor']), 'the two structures close the Structures list, before the three Air Command ones, the Infantry School and the Armour Works');
+  ok(JSON.stringify(BUILD_MENU.slice(-9, -7)) === JSON.stringify(['battlecommand', 'reactor']), 'the two structures close the Structures list, before the three Air Command ones, the Infantry School and the Armour Works');
   ok(JSON.stringify(VEHICLE_MENU.slice(-9, -5)) === JSON.stringify(['outrider', 'mechinf', 'rotarygun', 'atomictank']), "the four vehicles close the Vehicles list, before the Mobile SAM and Armour Command's four");
   ok(JSON.stringify(AIR_MENU.slice(0, 6)) === JSON.stringify(['reconplane', 'gunship', 'interceptor', 'carrier', 'bomber', 'heavybomber']), 'the Air list keeps its first six');
-  ok(JSON.stringify(AIR_MENU.slice(-8, -3)) === JSON.stringify(['scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber']), 'the drone section and high planes close it, before the three Air Command ones');
+  ok(JSON.stringify(AIR_MENU.slice(-10, -5)) === JSON.stringify(['scoutdrone', 'strikedrone', 'pathfinder', 'stratos', 'shadowbomber']), 'the drone section and high planes close it, before the three Air Command ones (and round two\'s two)');
   ok(JSON.stringify(INFANTRY_MENU.slice(-7, -5)) === JSON.stringify(['vanguard', 'seacommando']), 'the Vanguard and Sea Commando close the Infantry list, before the five Infantry Command ones');
   for (const k of HIGH_TIER_KINDS) {
     const spec = k in BUILDINGS ? BUILDINGS[k as BuildingKind] : UNITS[k as UnitKind];
@@ -437,7 +437,12 @@ function lateGameBattle(ok: Ok): void {
   const seen: Set<string>[] = [new Set(), new Set()];
   while (s.winner === null && s.tick < 21000) {
     s = tick(s, 50);
-    if (s.tick < HOLD) for (const m of s.ai) m.nextAttack = Math.max(m.nextAttack, HOLD);
+    // The hold: a nextAttack well past the commander's own clock (ai.ts `holding`), so the counter-punch
+    // and Brutal's measured wave keep it too; holding it at HOLD alone stopped reading as a hold within an
+    // interval of the end, and side 1's counter-punch took side 0's base at minute 28 (2026-12-07).
+    // Due at HOLD once the hold ends.
+    if (s.tick < HOLD) for (const m of s.ai) m.nextAttack = Math.max(m.nextAttack, s.tick + HOLD);
+    else if (s.tick - 50 < HOLD) for (const m of s.ai) m.nextAttack = HOLD;
     for (const b of s.buildings) if (b.owner < 2) seen[b.owner].add(b.kind);
     for (const u of s.units) if (u.owner < 2) seen[u.owner].add(u.kind);
   }

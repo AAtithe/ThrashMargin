@@ -8,6 +8,11 @@ import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { isAdmin, lockAdmins, recordAudit } from '../_lib/admin';
 import { countsByGame, GAMES_BY_TITLE_SQL, GAME_KEYS } from '../../shared/games';
+import {
+  draftFor, featuredGame, monthName, monthOf, parseContacts, portalUrl, renderEmail, sendBatch, SendError, sendingConfigured,
+  SEQUENCE_KEYS, TEMPLATES, TEMPLATE_KEYS, unsubscribeUrl, writeMonthlyNote, writeWithClaude, writerConfigured,
+} from '../_lib/outreach';
+import { getMonthlySettings, letterFor, nextRunDate, portalStats, runMonthly, saveMonthlySettings, whoIsDue } from '../_lib/outreachMonthly';
 import { isGameKey, isOptIn, NEW_ACCOUNT_GAMES, newAccountAccess, parseGameList, REQUIRE_APPROVAL, requiresApproval, resolveAccess } from '../_lib/access';
 
 // Combines what were two separate functions (users.ts, feedback.ts) into one, dispatching on
@@ -15,8 +20,8 @@ import { isGameKey, isOptIn, NEW_ACCOUNT_GAMES, newAccountAccess, parseGameList,
 // functions, and the portal's three games plus this admin surface were pushing past it.
 // URLs are unchanged: /api/admin/users and /api/admin/feedback still resolve here, alongside
 // /api/admin/reset-password, /api/admin/audit, /api/admin/access, /api/admin/access-all and
-// /api/admin/settings, /api/admin/status, /api/admin/approve, /api/admin/reject and
-// /api/admin/delete-account.
+// /api/admin/settings, /api/admin/status, /api/admin/approve, /api/admin/reject,
+// /api/admin/delete-account and the Email friends tab's /api/admin/outreach* (see _lib/outreach.ts).
 
 const ROLES = ['user', 'admin'] as const;
 
@@ -578,6 +583,317 @@ async function updateFeedback(req: VercelRequest, res: VercelResponse) {
   }
 }
 
+/* ---------- Email friends (Admin page, Email friends tab; _lib/outreach.ts) ---------- */
+
+const MAX_SUBJECT = 200;
+const MAX_BODY = 20_000;
+
+// GET /api/admin/outreach — the friends list with what each has been sent, the email sequence with
+// its drafts, and whether sending and Claude are set up.
+async function getOutreach(req: VercelRequest, res: VercelResponse) {
+  try {
+    const db = getDb();
+    const { rows: contacts } = await db.query(
+      `SELECT c.id, c.email, c.name, c.status, c.created_at, c.unsubscribed_at,
+              COALESCE(json_agg(json_build_object('template', s.template, 'sentAt', s.sent_at) ORDER BY s.sent_at)
+                       FILTER (WHERE s.id IS NOT NULL), '[]') AS sent
+       FROM outreach_contacts c LEFT JOIN outreach_sends s ON s.contact_id = c.id
+       GROUP BY c.id ORDER BY c.created_at DESC, c.email`,
+    );
+    const portal = portalUrl(req);
+    const now = new Date();
+    const monthly = await getMonthlySettings(db);
+    // The next letter's month: this one until its run has finished, then the next.
+    const nextMonth = monthly.lastMonth === monthOf(now) ? monthOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))) : monthOf(now);
+    const { due, resting } = await whoIsDue(db, nextMonth, now);
+    return res.json({
+      monthly: {
+        ...monthly,
+        cron: !!process.env.CRON_SECRET,
+        nextRun: nextRunDate(monthly, now),
+        nextMonth,
+        nextMonthName: monthName(nextMonth),
+        featured: featuredGame(nextMonth).label,
+        due: due.length,
+        dueLetter: due.filter(d => d.template.startsWith('monthly-')).length,
+        resting,
+      },
+      sending: sendingConfigured(),
+      writer: writerConfigured(),
+      from: sendingConfigured() ? process.env.OUTREACH_FROM : null,
+      portal,
+      sequence: SEQUENCE_KEYS,
+      templates: TEMPLATES.map(t => ({ key: t.key, label: t.label, purpose: t.purpose, ...draftFor(t.key, portal)! })),
+      contacts: contacts.map(r => ({
+        id: r.id,
+        email: r.email,
+        name: r.name,
+        status: r.status,
+        addedAt: new Date(r.created_at).getTime(),
+        unsubscribedAt: r.unsubscribed_at ? new Date(r.unsubscribed_at).getTime() : null,
+        sent: (r.sent as { template: string; sentAt: string }[]).map(x => ({ template: x.template, sentAt: new Date(x.sentAt).getTime() })),
+      })),
+    });
+  } catch (err) {
+    console.error('admin outreach list error', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+}
+
+// POST /api/admin/outreach-contacts { list } — adds friends from pasted text, one per line.
+// An address already on the list is left as it is: in particular, a friend who unsubscribed stays
+// unsubscribed and cannot be put back by adding them again.
+async function addContacts(req: VercelRequest, res: VercelResponse, callerId: string) {
+  const list = req.body?.list;
+  if (typeof list !== 'string' || !list.trim() || list.length > 50_000) {
+    return res.status(400).json({ message: 'Paste one or more email addresses' });
+  }
+  const { contacts, rejected } = parseContacts(list);
+  if (contacts.length > 500) return res.status(400).json({ message: 'At most 500 addresses at a time' });
+  try {
+    // The ids of the people actually added, so the Admin page can send them the introduction at once.
+    const addedIds: string[] = [];
+    for (const c of contacts) {
+      const { rows } = await getDb().query(
+        `INSERT INTO outreach_contacts (email, name, added_by) VALUES ($1, $2, $3)
+         ON CONFLICT ((LOWER(email))) DO NOTHING RETURNING id`,
+        [c.email, c.name, callerId],
+      );
+      if (rows[0]) addedIds.push(rows[0].id);
+    }
+    return res.json({ added: addedIds.length, addedIds, existing: contacts.length - addedIds.length, rejected });
+  } catch (err) {
+    console.error('admin outreach add error', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+}
+
+// POST /api/admin/outreach-remove { id } — takes a friend off the list, with their send history.
+// Not for a friend who unsubscribed: their row is what stops them being added and mailed again.
+async function removeContact(req: VercelRequest, res: VercelResponse) {
+  const { id } = req.body ?? {};
+  if (typeof id !== 'string' || !UUID_RE.test(id)) return res.status(400).json({ message: 'id required' });
+  try {
+    const { rows } = await getDb().query('SELECT status FROM outreach_contacts WHERE id = $1', [id]);
+    if (!rows[0]) return res.status(404).json({ message: 'Not on the list' });
+    if (rows[0].status === 'unsubscribed') {
+      return res.status(400).json({ message: 'They unsubscribed, so they stay on the list as unsubscribed. That is what stops them being emailed again.' });
+    }
+    await getDb().query('DELETE FROM outreach_contacts WHERE id = $1', [id]);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('admin outreach remove error', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+}
+
+// POST /api/admin/outreach-draft { template, brief?, subject?, body? } — with no brief and no draft,
+// the built-in draft; otherwise Claude writes one from the brief and the current draft.
+async function draftEmail(req: VercelRequest, res: VercelResponse) {
+  const { template, brief, subject, body } = req.body ?? {};
+  if (typeof template !== 'string' || !TEMPLATE_KEYS.includes(template)) return res.status(400).json({ message: 'Unknown email' });
+  const portal = portalUrl(req);
+  const base = draftFor(template, portal)!;
+  if (req.body?.ai !== true) return res.json(base);
+  if (!writerConfigured()) return res.status(503).json({ message: 'Writing with Claude is not set up: add ANTHROPIC_API_KEY.', code: 'writer_off' });
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+  try {
+    const out = await writeWithClaude(portal, str(brief, 2000).trim(), {
+      subject: str(subject, MAX_SUBJECT) || base.subject,
+      body: str(body, MAX_BODY) || base.body,
+    });
+    if (!out) return res.status(502).json({ message: 'Claude did not return a usable email. Try again, or edit the draft yourself.' });
+    return res.json(out);
+  } catch (err) {
+    console.error('admin outreach draft error', err);
+    return res.status(502).json({ message: 'Could not reach Claude. Try again, or edit the draft yourself.' });
+  }
+}
+
+// POST /api/admin/outreach-send { template, subject, body, contactIds, test? }
+//
+// test: true sends one copy to the admin's own account address, unrecorded, to see it in an inbox.
+// Otherwise sends to the chosen friends who are still subscribed and, for an email in the sequence,
+// have not had it before; anyone skipped is listed with the reason. Up to 100 at a time, through one
+// request to the email service. The whole send runs under a lock with the recording, so a double
+// click cannot email anyone twice, and a send the service refuses records nothing.
+async function sendOutreach(req: VercelRequest, res: VercelResponse, callerId: string) {
+  const { template, subject, body, contactIds, test } = req.body ?? {};
+  if (typeof template !== 'string' || !TEMPLATE_KEYS.includes(template)) return res.status(400).json({ message: 'Unknown email' });
+  if (typeof subject !== 'string' || !subject.trim() || subject.length > MAX_SUBJECT) return res.status(400).json({ message: 'Write a subject line' });
+  if (typeof body !== 'string' || !body.trim() || body.length > MAX_BODY) return res.status(400).json({ message: 'Write the email first' });
+  if (!sendingConfigured()) {
+    return res.status(503).json({ message: 'Sending is not set up: add RESEND_API_KEY and OUTREACH_FROM in Vercel.', code: 'sending_off' });
+  }
+  const portal = portalUrl(req);
+
+  if (test === true) {
+    try {
+      const { rows } = await getDb().query('SELECT username, email FROM users WHERE id = $1', [callerId]);
+      if (!rows[0]?.email) return res.status(400).json({ message: 'Your account has no email address to send a test to.' });
+      const preview = `${portal}/api/unsubscribe?preview=1`;
+      const email = renderEmail({ subject: `[Test] ${subject}`, body, name: rows[0].username, unsubscribe: preview, portal, kicker: kickerFor(req.body?.kicker) });
+      await sendBatch([{ ...email, to: rows[0].email, unsubscribe: preview }]);
+      return res.json({ sent: 1, to: rows[0].email, skipped: [] });
+    } catch (err) {
+      if (err instanceof SendError) return res.status(502).json({ message: `The email service refused it: ${err.message}` });
+      console.error('admin outreach test send error', err);
+      return res.status(502).json({ message: 'Could not send the test email' });
+    }
+  }
+
+  if (!Array.isArray(contactIds) || !contactIds.length || !contactIds.every(id => typeof id === 'string' && UUID_RE.test(id))) {
+    return res.status(400).json({ message: 'Choose who to send it to' });
+  }
+  if (contactIds.length > 100) return res.status(400).json({ message: 'At most 100 friends at a time' });
+
+  try {
+    const outcome = await inTransaction(async c => {
+      await c.query('SELECT pg_advisory_xact_lock($1)', [74_210_077]); // one send at a time, portal-wide
+      const { rows } = await c.query(
+        `SELECT c.id, c.email, c.name, c.status,
+                EXISTS (SELECT 1 FROM outreach_sends s WHERE s.contact_id = c.id AND s.template = $2) AS had_it
+         FROM outreach_contacts c WHERE c.id = ANY($1::uuid[])`,
+        [contactIds, template],
+      );
+      const skipped: { email: string; reason: string }[] = [];
+      const go = rows.filter(r => {
+        if (r.status !== 'active') { skipped.push({ email: r.email, reason: 'unsubscribed' }); return false; }
+        if (r.had_it && template !== 'custom') { skipped.push({ email: r.email, reason: 'already had this email' }); return false; }
+        return true;
+      });
+      if (!go.length) return { sent: 0, skipped };
+      const emails = go.map(r => {
+        const unsubscribe = unsubscribeUrl(portal, r.id);
+        return { ...renderEmail({ subject, body, name: r.name, unsubscribe, portal }), to: r.email, unsubscribe };
+      });
+      const ids = await sendBatch(emails);
+      const storedSubject = subject.trim().slice(0, MAX_SUBJECT);
+      for (let i = 0; i < go.length; i++) {
+        await c.query(
+          'INSERT INTO outreach_sends (contact_id, template, subject, sent_by, provider_id) VALUES ($1, $2, $3, $4, $5)',
+          [go[i].id, template, storedSubject, callerId, ids[i] || null],
+        );
+      }
+      await recordAudit(c, {
+        actorId: callerId,
+        actorUsername: await actorName(c, callerId),
+        targetId: null,
+        targetUsername: go.length === 1 ? `(1 friend)` : `(${go.length} friends)`,
+        action: 'send_outreach',
+        detail: `${template}: ${storedSubject}`.slice(0, 300),
+      });
+      return { sent: go.length, skipped };
+    });
+    return res.json(outcome);
+  } catch (err) {
+    if (err instanceof SendError) return res.status(502).json({ message: `The email service refused it, so nothing was sent: ${err.message}` });
+    console.error('admin outreach send error', err);
+    return res.status(500).json({ message: 'Server error. Nothing was recorded as sent.' });
+  }
+}
+
+/** The small line beside the masthead in a test or preview. */
+const kickerFor = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 40) : undefined);
+
+// POST /api/admin/outreach-preview { subject, body, name?, kicker? } or { monthly: true, note? }
+// — the email exactly as it will arrive, as HTML, for the Admin page to show in a frame.
+async function previewEmail(req: VercelRequest, res: VercelResponse) {
+  const portal = portalUrl(req);
+  const name = typeof req.body?.name === 'string' ? req.body.name.slice(0, 80) : null;
+  const unsubscribe = `${portal}/api/unsubscribe?preview=1`;
+  try {
+    if (req.body?.monthly === true) {
+      const db = getDb();
+      const s = await getMonthlySettings(db);
+      const now = new Date();
+      const month = s.lastMonth === monthOf(now) ? monthOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))) : monthOf(now);
+      const note = typeof req.body?.note === 'string' ? req.body.note.slice(0, 1200) : null;
+      const letter = letterFor(portal, month, s, await portalStats(db), note);
+      const email = renderEmail({ ...letter, name, unsubscribe, portal, kicker: `${monthName(month)} ${month.slice(0, 4)}` });
+      return res.json({ subject: email.subject, html: email.html });
+    }
+    const { subject, body } = req.body ?? {};
+    if (typeof subject !== 'string' || typeof body !== 'string' || subject.length > MAX_SUBJECT || body.length > MAX_BODY) {
+      return res.status(400).json({ message: 'subject and body required' });
+    }
+    const email = renderEmail({ subject, body, name, unsubscribe, portal, kicker: kickerFor(req.body?.kicker) });
+    return res.json({ subject: email.subject, html: email.html });
+  } catch (err) {
+    console.error('admin outreach preview error', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+}
+
+// PUT /api/admin/outreach-monthly { enabled?, day?, autoWrite?, note? } — the monthly letter's settings.
+async function updateMonthly(req: VercelRequest, res: VercelResponse, callerId: string) {
+  const b = req.body ?? {};
+  if (b.enabled !== undefined && typeof b.enabled !== 'boolean') return res.status(400).json({ message: 'enabled must be true or false' });
+  if (b.autoWrite !== undefined && typeof b.autoWrite !== 'boolean') return res.status(400).json({ message: 'autoWrite must be true or false' });
+  if (b.day !== undefined && !(Number.isInteger(b.day) && b.day >= 1 && b.day <= 28)) return res.status(400).json({ message: 'day must be 1 to 28' });
+  if (b.note !== undefined && (typeof b.note !== 'string' || b.note.length > 1200)) return res.status(400).json({ message: 'The note is too long' });
+  try {
+    const out = await inTransaction(async c => {
+      const s = await getMonthlySettings(c);
+      const next = {
+        ...s,
+        ...(b.enabled !== undefined ? { enabled: b.enabled } : {}),
+        ...(b.day !== undefined ? { day: b.day } : {}),
+        ...(b.autoWrite !== undefined ? { autoWrite: b.autoWrite } : {}),
+        ...(b.note !== undefined ? { note: b.note.trim() } : {}),
+      };
+      await saveMonthlySettings(c, next);
+      if (next.enabled !== s.enabled || next.day !== s.day) {
+        await recordAudit(c, {
+          actorId: callerId, actorUsername: await actorName(c, callerId), targetId: null, targetUsername: '(friends list)',
+          action: 'set_monthly_email', detail: next.enabled ? `on, day ${next.day}` : 'off',
+        });
+      }
+      return next;
+    });
+    return res.json(out);
+  } catch (err) {
+    console.error('admin outreach monthly settings error', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+}
+
+// POST /api/admin/outreach-monthly-note { brief? } — Claude writes an opening note for the next
+// letter, for the admin to read, edit and save. Nothing is saved here.
+async function monthlyNote(req: VercelRequest, res: VercelResponse) {
+  if (!writerConfigured()) return res.status(503).json({ message: 'Writing with Claude is not set up: add ANTHROPIC_API_KEY.', code: 'writer_off' });
+  try {
+    const db = getDb();
+    const s = await getMonthlySettings(db);
+    const now = new Date();
+    const month = s.lastMonth === monthOf(now) ? monthOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))) : monthOf(now);
+    const brief = typeof req.body?.brief === 'string' ? req.body.brief.slice(0, 2000) : '';
+    const note = await writeMonthlyNote(portalUrl(req), month, await portalStats(db), brief);
+    if (!note) return res.status(502).json({ message: 'Claude did not return a usable note. Try again, or write your own.' });
+    return res.json({ note });
+  } catch (err) {
+    console.error('admin outreach monthly note error', err);
+    return res.status(502).json({ message: 'Could not reach Claude. Try again, or write your own.' });
+  }
+}
+
+// POST /api/admin/outreach-monthly-run — sends this month's letter now, instead of waiting for the
+// day. The same rules as the cron's run (one email per friend per month, nobody emailed recently),
+// and it counts as this month's run, so the cron does not send again.
+async function runMonthlyNow(req: VercelRequest, res: VercelResponse, callerId: string) {
+  try {
+    const db = getDb();
+    const { rows } = await db.query('SELECT username FROM users WHERE id = $1', [callerId]);
+    const outcome = await runMonthly(db, new Date(), portalUrl(req), { force: true, actorId: callerId, actorName: rows[0]?.username ?? '(unknown)' });
+    if (outcome.status === 'skipped') return res.status(409).json({ message: `Nothing sent: ${outcome.reason}.`, ...outcome });
+    if (outcome.status === 'failed') return res.status(502).json({ message: `The email service refused part of it (${outcome.error}). ${outcome.sent} sent; the rest go at the next run.`, ...outcome });
+    return res.json(outcome);
+  } catch (err) {
+    console.error('admin outreach monthly run error', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (handleCors(req, res)) return;
 
@@ -599,6 +915,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (resource === 'approve' && req.method === 'POST') return approveAccount(req, res, user.userId);
   if (resource === 'reject' && req.method === 'POST') return rejectAccount(req, res, user.userId);
   if (resource === 'delete-account' && req.method === 'POST') return deleteAccount(req, res, user.userId);
+  if (resource === 'outreach' && req.method === 'GET') return getOutreach(req, res);
+  if (resource === 'outreach-contacts' && req.method === 'POST') return addContacts(req, res, user.userId);
+  if (resource === 'outreach-remove' && req.method === 'POST') return removeContact(req, res);
+  if (resource === 'outreach-draft' && req.method === 'POST') return draftEmail(req, res);
+  if (resource === 'outreach-send' && req.method === 'POST') return sendOutreach(req, res, user.userId);
+  if (resource === 'outreach-preview' && req.method === 'POST') return previewEmail(req, res);
+  if (resource === 'outreach-monthly' && req.method === 'PUT') return updateMonthly(req, res, user.userId);
+  if (resource === 'outreach-monthly-note' && req.method === 'POST') return monthlyNote(req, res);
+  if (resource === 'outreach-monthly-run' && req.method === 'POST') return runMonthlyNow(req, res, user.userId);
   if (resource === 'feedback' && req.method === 'GET') return listFeedback(res);
   if (resource === 'feedback' && req.method === 'PATCH') return updateFeedback(req, res);
 

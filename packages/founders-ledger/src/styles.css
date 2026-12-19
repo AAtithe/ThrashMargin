@@ -173,7 +173,13 @@ td.wrapc{white-space:normal;min-width:200px}
 @media (prefers-reduced-motion: reduce){.bar i{transition:none}}
 
 /* Portal shell around the engine: page, sign-in panel, save warnings. */
-.fl-page{min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font-family:var(--body)}
+.fl-page{min-height:100vh;display:flex;flex-direction:column;background:transparent;color:var(--ink);font-family:var(--body)}
+/* The loader sits over the particle field (index.html), so its ground is the body's, not its own. */
+.fl-loading{flex:1;display:flex;flex-direction:column}
+.fl-loading>[data-testid]{background:transparent!important}
+.fl-host:not([hidden]){animation:fl-host-in .28s ease-out}
+@keyframes fl-host-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.fl-host:not([hidden]){animation:none}}
 .fl-host{flex:1}
 .fl-gate{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 16px}
 .fl-gate-card{max-width:400px;width:100%;text-align:center}
@@ -317,7 +323,7 @@ nav.tabbar button{display:inline-flex;align-items:center;gap:8px}
 .subtabs button[aria-current="true"] .n{color:inherit}
 @media (max-width:720px){
   nav.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);border-bottom:0;
-    display:grid;grid-template-columns:repeat(5,1fr);gap:0;padding:4px max(4px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px))}
+    display:grid;grid-template-columns:repeat(6,1fr);gap:0;padding:4px max(4px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px))}
   nav.tabbar button{flex-direction:column;gap:2px;padding:6px 2px;min-height:52px;border-bottom:0;border-top:3px solid transparent;margin:0;font-size:11px;justify-content:center}
   nav.tabbar button[aria-current="true"]{border-top-color:var(--accent);border-bottom-color:transparent;color:var(--accent)}
   nav.tabbar .tab-ico svg{width:22px;height:22px}

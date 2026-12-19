@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CUSTOM_NAME_MAX, blankMap, customProblem, customShape, fromGenerated, mirrorOf, mirrorStart, oreAmount, paintTile, paintTiles, toGenerated, validCustom } from '../src/sim/customMap';
 import { generateSkirmishMap, oreBed } from '../src/sim/maps';
-import { DEFAULT_SETUP, MAP_TYPES, MAP_W, type CustomMapSpec, type SkirmishSetup } from '../src/sim/rules';
+import { DEFAULT_SETUP, RANDOM_MAP_TYPES as MAP_TYPES, MAP_W, type CustomMapSpec, type SkirmishSetup } from '../src/sim/rules';
 import { createInitialState, migrateState, normaliseSetup } from '../src/sim/state';
 import { step } from '../src/sim/tick';
 import type { GameState } from '../src/sim/types';
