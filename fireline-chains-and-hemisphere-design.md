@@ -208,10 +208,34 @@ hashes were updated as earlier toggles did: the four structures close the menu, 
 
 Not built yet, in order:
 
-1. Balance. `npm run ladder:fire -- --industry --supply --territory --production --chains` at 150
-   seeds per difficulty, against the same without `--chains`. Until then the numbers above are
-   starting points.
-2. Repairs at a Repair Bay costing parts.
-3. Supply lines for the new producers (`PRODUCERS` in `supply.ts`) and the Supply Truck carrying their goods.
-4. Era-tree mods for rubber, rations and parts; Grand War convoys carrying rubber and parts.
-5. The economy panel and a compact resource bar for phones (C5), and a tour step.
+1. Repairs at a Repair Bay costing parts.
+2. Supply lines for the new producers (`PRODUCERS` in `supply.ts`) and the Supply Truck carrying their goods.
+3. Era-tree mods for rubber, rations and parts; Grand War convoys carrying rubber and parts.
+4. The economy panel and a compact resource bar for phones (C5), and a tour step.
+
+### 2026-12-19: the ladder, with and without chains
+
+`npm run ladder:fire -- --map random --industry --supply --territory --production [--chains]`, the
+standard card, 150 seeds a match, 1,650 battles each. The first chains run gave results identical to
+the baseline battle for battle: `--chains` was never passed to the ladder's worker processes, the same
+mistake the file records for `--high-tiers` and `--air-command`. Fixed, and rerun.
+
+| Measure | Without chains | With chains |
+|---|---|---|
+| Hard beats Normal, both seats | 85.7% (82-90) | 85.7% (82-90) |
+| Normal beats Easy, both seats | 96.7% (95-99) | 97.0% (95-99) |
+| Normal mirror, side 0 / side 1 / unfinished | 76 / 72 / 2 | 73 / 75 / 2 |
+| Hard v Normal, median minutes | 23.1 | 20.9 |
+| Normal v Easy, median minutes | 17.9 | 16.0 |
+| Unfinished, the four new-against-new matches | 4 of 600 | 2 of 600 |
+
+Read: the difficulty ladder and the seat balance are unchanged within the noise, and battles between
+current commanders run no longer. The chain does not cripple the commander that knows it.
+
+Against the frozen previous commander (`prev`, which predates chains and never builds an Assembly
+Plant), unfinished battles rise sharply: New Normal against Prev Normal 92 to 153 of 300, New Hard
+against Prev Normal 64 to 84 of 150. A side that never builds the chain spends its opening 60 parts and
+then cannot buy a vehicle; it does not lose quickly, it turtles behind infantry and turrets and the
+battle runs to the cap. That is the case to watch with human players: someone who ignores the chain
+can stall a battle rather than lose it. Candidates if play shows it: a clearer prompt when parts run
+out, or credits-only vehicles at a premium so the chain is an advantage rather than a gate.
