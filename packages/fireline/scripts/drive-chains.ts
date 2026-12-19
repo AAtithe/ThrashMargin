@@ -24,6 +24,8 @@ import {
   KITCHEN_TICKS,
   LEGACY_SETUP,
   PARTS_LOW,
+  REPAIR_PARTS_SHARE,
+  REPAIR_WEAR_SCALE,
   PARTS_SHARE,
   PARTS_STORE_BASE,
   PARTS_STORE_PER_PLANT,
@@ -41,8 +43,10 @@ import {
   type SkirmishSetup,
   type UnitKind,
 } from '../src/sim/rules';
-import { addBuilding, addUnit, createInitialState, fullCostFor, migrateState, normaliseSetup, techAllowed } from '../src/sim/state';
-import { CHAIN_BUILDINGS, chainsOn, chainsStep, partsAdvice, partsStore, partsWarnStep, plantationBeat, rubberStore } from '../src/sim/chains';
+import { addBuilding, addUnit, createInitialState, fullCostFor, maxHpOf, migrateState, normaliseSetup, techAllowed } from '../src/sim/state';
+import { CHAIN_BUILDINGS, chainsOn, chainsStep, partsAdvice, partsStore, partsWarnStep, payRepairParts, plantationBeat, rubberStore } from '../src/sim/chains';
+import { menderStep } from '../src/sim/engineering';
+
 import { creditsPart } from '../src/sim/industry';
 import { goodsFor } from '../src/sim/commands';
 import { INFANTRY_UPKEEP, UPKEEP_TICKS, upkeepStep } from '../src/sim/upkeep';
@@ -384,6 +388,86 @@ function partsWarning(ok: Ok): void {
   ok(!('partsShort' in migrateState(junk)!.players[0]), 'a junk flag is dropped');
 }
 
+
+const repairs = quiet((ok: Ok): void => {
+  // The rule itself: a full repair costs REPAIR_PARTS_SHARE of the vehicle's parts price, in whole parts.
+  const { s, at } = arena('repair');
+  const p = s.players[0];
+  const tank = addUnit(s, 0, 'tank', 10.5, 10.5);
+  const max = maxHpOf(tank);
+  const price = (UNITS.tank.cost * PARTS_SHARE) / PARTS_VALUE;
+  p.parts = 100;
+  delete p.repairWear;
+  let mended = 0;
+  while (mended < max) {
+    const step = Math.min(7, max - mended);
+    if (!payRepairParts(s, tank, step, max)) ok(false, 'a mend refused with parts in store');
+    mended += step;
+  }
+  const spent = 100 - p.parts;
+  const owed = (p.repairWear ?? 0) / REPAIR_WEAR_SCALE;
+  ok(Math.abs(spent + owed - price * REPAIR_PARTS_SHARE) < 0.05, `a full repair of a tank costs ${price * REPAIR_PARTS_SHARE} parts (${spent} taken, ${owed.toFixed(2)} building up)`);
+  ok(Number.isInteger(p.parts) && (p.repairWear ?? 0) < REPAIR_WEAR_SCALE, 'parts stay whole; the part in progress stays under one');
+  p.parts = 0;
+  const before = JSON.stringify(p);
+  ok(!payRepairParts(s, tank, 7, max) && JSON.stringify(p) === before, 'no part in store: no mend, and nothing taken');
+  const hauler = addUnit(s, 0, 'hauler', 12.5, 10.5);
+  ok(payRepairParts(s, hauler, 50, maxHpOf(hauler)) && p.parts === 0, 'the Ore Hauler, paid in credits alone, mends free even with no parts');
+  const off = fresh(PROD, 'repair');
+  const ot = addUnit(off, 0, 'tank', 10.5, 10.5);
+  ok(payRepairParts(off, ot, 7, maxHpOf(ot)) && !('parts' in off.players[0]), 'without chains every mend is free, as before');
+
+  // The Repair Bay in a running battle: mends with parts, stops without, and takes no credits then.
+  const bay = at(4, 4);
+  const b = addBuilding(s, 0, 'repairbay', bay.x, bay.y);
+  const v = addUnit(s, 0, 'tank', b.x + 1, b.y + 2.6);
+  s.units = s.units.filter(u => u.owner !== 1);
+  v.hp = Math.round(maxHpOf(v) / 2);
+  p.parts = 50;
+  p.credits = 10000;
+  let t = processAction(s, { type: 'tick', n: 100 });
+  const tv = t.units.find(u => u.id === v.id)!;
+  const paid = (50 - t.players[0].parts!) * REPAIR_WEAR_SCALE + (t.players[0].repairWear ?? 0);
+  ok(tv.hp > v.hp && paid > 0, `the Repair Bay mends and charges parts (${v.hp} to ${Math.round(tv.hp)} health, ${(paid / REPAIR_WEAR_SCALE).toFixed(2)} parts)`);
+  const dry = copy(s);
+  dry.players[0].parts = 0;
+  const credits = dry.players[0].credits;
+  t = processAction(dry, { type: 'tick', n: 100 });
+  const dv = t.units.find(u => u.id === v.id)!;
+  ok(dv.hp === v.hp, 'with no parts the Repair Bay mends nothing');
+  ok(t.players[0].credits >= credits, 'and takes no credits for it');
+
+  // The Repair Truck: the mobile mend, paid the same way.
+  const r = fresh(ALL, 'truck');
+  const truck = addUnit(r, 0, 'repairtruck', 20.5, 20.5);
+  const hurt = addUnit(r, 0, 'tank', 21.5, 20.5);
+  hurt.hp = Math.round(maxHpOf(hurt) / 2);
+  truck.stance = 'hold';
+  r.players[0].parts = 30;
+  const h0 = hurt.hp;
+  for (let i = 0; i < 400; i++) {
+    r.tick++;
+    menderStep(r, truck);
+  }
+  ok(hurt.hp > h0 && r.players[0].parts! < 30, `the Repair Truck mends in the field and takes parts (${h0} to ${Math.round(hurt.hp)}, ${30 - r.players[0].parts!} parts)`);
+  r.players[0].parts = 0;
+  hurt.hp = h0;
+  for (let i = 0; i < 400; i++) {
+    r.tick++;
+    menderStep(r, truck);
+  }
+  ok(hurt.hp === h0, 'with no parts the Repair Truck mends nothing');
+
+  // Saves keep the part in progress with chains on, bounded and whole; junk is dropped.
+  s.players[0].repairWear = 640;
+  ok(migrateState(copy(s))!.players[0].repairWear === 640, 'a save keeps the part in progress');
+  const junk = copy(s) as unknown as { players: Record<string, unknown>[] };
+  junk.players[0].repairWear = 'lots';
+  ok(!('repairWear' in migrateState(junk)!.players[0]), 'junk is dropped');
+  junk.players[0].repairWear = 1e9;
+  ok(migrateState(junk)!.players[0].repairWear! < 2 * REPAIR_WEAR_SCALE, 'and an absurd one is bounded');
+});
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Chains: the setup', setup],
   ['Chains: rubber, tapped and synthetic', rubber],
@@ -391,6 +475,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Chains: the Assembly Plant and parts', parts],
   ['Chains: prices in parts', prices],
   ['Chains: the out-of-parts warning', partsWarning],
+  ['Chains: repairs paid in parts', repairs],
   ['Chains: queueing, refunds and saves', queueing],
   ['Chains: whole computer battles', battles],
   ['Chains: replays and saves', saves],

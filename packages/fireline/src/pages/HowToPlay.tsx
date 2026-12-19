@@ -2,7 +2,7 @@ import { CHARACTER_IDS, CHARACTERS } from '../sim/characters';
 import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
-import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_TICKS, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
+import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
 import PortalNav from '../components/PortalNav';
@@ -897,7 +897,9 @@ function ProductionPanel() {
           every vehicle, ship and aircraft is paid {Math.round(PARTS_SHARE * 100)}% of its price in parts, out of its alloy share, so the
           whole price is the same. A <strong>{BUILDINGS.kitchen.name}</strong> cooks {KITCHEN_FOOD} food and {KITCHEN_FUEL} fuel into{' '}
           {KITCHEN_RATIONS} rations; with upkeep, soldiers eat rations before food, so a Kitchen stretches every Farm by half again. Lose the
-          Kitchen and they eat food as before. Lose the rubber and the factories stop.
+          Kitchen and they eat food as before. Lose the rubber and the factories stop. Mending costs parts too: the Repair Bay, the
+          Repair Truck and the Armour Works take {Math.round(REPAIR_PARTS_SHARE * 100)}% of a vehicle's parts price for a full repair, as they
+          mend, and with no parts in store they mend nothing.
         </li>
       </ul>
     </Section>

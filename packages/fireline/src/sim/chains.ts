@@ -42,12 +42,18 @@ import {
   SYNTH_FUEL,
   SYNTH_TICKS,
   PARTS_LOW,
+  PARTS_SHARE,
+  PARTS_VALUE,
+  REPAIR_PARTS_SHARE,
+  REPAIR_WEAR_SCALE,
+  UNITS,
   type BuildingKind,
   type Owner,
 } from './rules';
 import { farmBeat } from './seasons';
 import { unstaffed } from './territory';
-import type { Building, GameState } from './types';
+import { paysInGoods } from './industry';
+import type { Building, GameState, Unit } from './types';
 
 /** True in a skirmish with advanced production and production chains on. */
 export const chainsOn = (s: GameState): boolean => productionOn(s) && s.setup?.chains === true;
@@ -177,3 +183,26 @@ export function partsWarnStep(s: GameState, say: (s: GameState, text: string, to
 const PARTS_CHECK_TICKS = 10;
 /** Parts at which a shortage is over: twice the warning level, so the message does not flicker. */
 const PARTS_RECOVERED = PARTS_LOW * 2;
+
+/**
+ * Mending `amount` of a vehicle whose full health is `max`: with chains on, pays for it in parts
+ * (REPAIR_PARTS_SHARE of the vehicle's parts price for a full repair) and returns true, or returns
+ * false, taking nothing, when the side has no part in store: the mend does not happen. Kinds paid in
+ * credits alone (the Ore Hauler and the trucks) mend free. Always true without chains.
+ */
+export function payRepairParts(s: GameState, u: Unit, amount: number, max: number): boolean {
+  if (!chainsOn(s) || !paysInGoods(u.kind) || amount <= 0 || max <= 0) return true;
+  const p = s.players[u.owner];
+  if (!p || (p.parts ?? 0) < 1) return false;
+  const price = (UNITS[u.kind].cost * PARTS_SHARE) / PARTS_VALUE;
+  let wear = (p.repairWear ?? 0) + Math.round(((amount / max) * price * REPAIR_PARTS_SHARE * REPAIR_WEAR_SCALE));
+  while (wear >= REPAIR_WEAR_SCALE && (p.parts ?? 0) >= 1) {
+    wear -= REPAIR_WEAR_SCALE;
+    p.parts = (p.parts ?? 0) - 1;
+  }
+  // Out of parts with a part still owed: the debt waits for the next part (wear stays under twice the scale).
+  wear = Math.min(wear, 2 * REPAIR_WEAR_SCALE - 1);
+  if (wear > 0) p.repairWear = wear;
+  else delete p.repairWear;
+  return true;
+}

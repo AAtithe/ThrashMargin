@@ -2,7 +2,7 @@ import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
 import { labWorking, productionOn, productionStep, spendMunition, truckStep } from './production';
-import { chainsStep, partsWarnStep } from './chains';
+import { chainsStep, partsWarnStep, payRepairParts } from './chains';
 import { SHORT_RELOAD, shortOfUpkeep, upkeepStep } from './upkeep';
 import { eventsStep } from './events';
 import { seasonsStep } from './seasons';
@@ -1713,6 +1713,8 @@ function repairBay(s: GameState, ctx: Ctx, b: Building): void {
     const amount = Math.min(REPAIR_BAY_HP, max - v.hp);
     const cost = (amount * unitSpecOf(s, v).cost * REPAIR_COST_SHARE) / max;
     if (p.credits < cost) continue;
+    // Production chains: the mend is paid in parts as well; none in store, no mend (chains.ts).
+    if (!payRepairParts(s, v, amount, max)) continue;
     p.credits = Math.round((p.credits - cost) * 100) / 100;
     v.hp += amount;
     if (Math.floor(s.tick / period) % 4 === 0) s.effects.push({ id: s.nextId++, kind: 'repair', x: v.x, y: v.y, at: s.tick, size: 0 });

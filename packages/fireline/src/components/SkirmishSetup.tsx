@@ -90,7 +90,7 @@ function seasonsNote(setup: SkirmishSetup): string {
 function chainsNote(setup: SkirmishSetup): string {
   if (!setup.industry || !setup.supply || !setup.territory || !setup.production) return 'Needs Advanced production on.';
   if (!setup.chains) return 'Off: vehicles are paid in credits and alloys, and soldiers eat food.';
-  return 'On: Rubber Plantations tap rubber on land your Farms also want, or a Synthetic Rubber Plant makes it from fuel. An Assembly Plant turns alloys and rubber into parts, and every vehicle, ship and aircraft is paid partly in parts. A Field Kitchen cooks food into half as many rations again, which soldiers eat first.';
+  return 'On: Rubber Plantations tap rubber on land your Farms also want, or a Synthetic Rubber Plant makes it from fuel. An Assembly Plant turns alloys and rubber into parts, and every vehicle, ship and aircraft is paid partly in parts. A Field Kitchen cooks food into half as many rations again, which soldiers eat first. Repairs cost parts too, at the Repair Bay, from a Repair Truck and at the Armour Works.';
 }
 
 /** What the Army upkeep field says. */

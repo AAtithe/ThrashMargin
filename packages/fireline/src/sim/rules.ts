@@ -5038,3 +5038,11 @@ export const PARTS_SHARE = 0.1;
 export const PARTS_VALUE = 10;
 /** Below this many parts the player is warned and told what to build (chains.ts partsAdvice): about one vehicle's worth. */
 export const PARTS_LOW = 10;
+/**
+ * Mending a vehicle with chains on (Repair Bay, Repair Truck, Armour Works): a full repair costs this
+ * share of the vehicle's parts price, charged as it mends. The fraction builds up in REPAIR_WEAR_SCALE
+ * units on the side (PlayerState.repairWear) and a whole part is taken each time it fills, so parts stay
+ * whole numbers and saves replay exactly. Nothing mends while the side has no part in store.
+ */
+export const REPAIR_PARTS_SHARE = 0.5;
+export const REPAIR_WEAR_SCALE = 1000;

@@ -85,7 +85,7 @@ import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
 import { constructionOn, migrateConstruction, prepTicks } from './construction';
-import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, DOCK_BUILD, GUNNERY_SIGHT, NAVAL_COMMAND_GATES, NAVAL_COMMAND_KINDS, type FoeProfile, type UpgradeId } from './rules';
+import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, DOCK_BUILD, GUNNERY_SIGHT, NAVAL_COMMAND_GATES, NAVAL_COMMAND_KINDS, REPAIR_WEAR_SCALE, type FoeProfile, type UpgradeId } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
@@ -1233,10 +1233,10 @@ function migrateIndustry(out: GameState): void {
   const prod = productionOn(out);
   out.players = out.players.map(p => {
     if (!p || typeof p !== 'object') return p;
-    const { food, munitions, projects, project, upkeepShort, rubber, rations, parts, partsShort, ...rest } = p;
+    const { food, munitions, projects, project, upkeepShort, rubber, rations, parts, partsShort, repairWear, ...rest } = p;
     if (!prod) return rest as PlayerState;
     // Production chains (2026-12-18): rubber, rations and parts, kept only with chains on.
-    const chained = out.setup?.chains === true ? { rubber: clean(rubber), rations: clean(rations), parts: clean(parts), ...(partsShort === true ? { partsShort: true as const } : {}) } : {};
+    const chained = out.setup?.chains === true ? { rubber: clean(rubber), rations: clean(rations), parts: clean(parts), ...(partsShort === true ? { partsShort: true as const } : {}), ...(clean(repairWear) > 0 ? { repairWear: Math.min(clean(repairWear), 2 * REPAIR_WEAR_SCALE - 1) } : {}) } : {};
     // Army upkeep (2026-11-27): the minutes short, kept only with upkeep on and when well formed.
     const sh = upkeepShort as { food?: unknown; fuel?: unknown } | undefined;
     const shortKept =

@@ -208,10 +208,9 @@ hashes were updated as earlier toggles did: the four structures close the menu, 
 
 Not built yet, in order:
 
-1. Repairs at a Repair Bay costing parts.
-2. Supply lines for the new producers (`PRODUCERS` in `supply.ts`) and the Supply Truck carrying their goods.
-3. Era-tree mods for rubber, rations and parts; Grand War convoys carrying rubber and parts.
-4. The economy panel and a compact resource bar for phones (C5), and a tour step.
+1. Supply lines for the new producers (`PRODUCERS` in `supply.ts`) and the Supply Truck carrying their goods.
+2. Era-tree mods for rubber, rations and parts; Grand War convoys carrying rubber and parts.
+3. The economy panel and a compact resource bar for phones (C5), and a tour step.
 
 ### 2026-12-19: the ladder, with and without chains
 
@@ -252,3 +251,17 @@ Quarters); no rubber source; rubber too slow; no alloys; the plant simply not ke
 and the build card's "Need more parts" note carries the same advice as visible text, since a phone shows
 no tooltip. Tested in `drive-chains.ts` ("the out-of-parts warning", 11 checks). The fallback price
 (vehicles for credits alone at a premium) waits on play showing the warning is not enough.
+
+### 2026-12-19: repairs paid in parts
+
+With chains on, the three places that mend vehicles charge parts as they mend: the Repair Bay (on top of
+its credits), the Repair Truck and the Armour Works (both free before). A full repair costs
+`REPAIR_PARTS_SHARE` (half) of the vehicle's parts price: four parts for a Battle Tank. Parts are whole
+numbers in a save, so `payRepairParts` (`chains.ts`) builds the fraction up in `PlayerState.repairWear`
+(thousandths of a part) and takes a whole part each time it fills; saves and replays stay exact. With no
+part in store nothing mends, and the Repair Bay then takes no credits either. Kinds paid in credits
+alone (the Ore Hauler and the trucks) mend free. Ships at the Naval Yard and Dry Dock, damage control at
+sea, Field workshops and elite self-repair stay free: passive, and slow. Tested in `drive-chains.ts`
+("repairs paid in parts", 13 checks); `drive-armour`, `drive-engineering` and `drive-size` (the pinned
+replay hashes) pass unchanged, so battles without chains are untouched. Not re-laddered: repairs are a
+small share of parts spent, but the next ladder run should include it.
