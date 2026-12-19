@@ -14,7 +14,9 @@ It is not deployed yet. Where it runs is decision 5 in `multiplayer-scope.md` §
 RELAY_SECRET=<at least 32 characters> RELAY_ORIGINS=https://<the portal's origin> npm start --workspace=packages/relay
 ```
 
-- `RELAY_SECRET`: shared with the portal, which signs the seat tickets (`src/ticket.ts`). The relay
+- `RELAY_SECRET`: shared with the portal, which signs the seat tickets (`src/ticket.ts`; the portal's
+  signer is `shared/portal/server/relayTicket.ts`, and the tests check the two agree). The portal also
+  needs `RELAY_URL` (`packages/thrash-margin/DEPLOY.md`). The relay
   refuses to start without one. Never the same value as `JWT_SECRET`.
 - `RELAY_ORIGINS`: the origins whose pages may connect, comma-separated. Leave it unset only in
   development.

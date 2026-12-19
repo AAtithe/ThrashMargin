@@ -14,6 +14,7 @@ import { personOrders } from '../../fireline/scripts/drive-lockstep';
 import { MAX_ORDERS_PER_SECOND, ORDER_DELAY, Room } from '../src/room';
 import { startRelay } from '../src/server';
 import { readTicket, signTicket, type Ticket } from '../src/ticket';
+import { signRelayTicket } from '../../../shared/portal/server/relayTicket';
 
 let passed = 0;
 let failed = 0;
@@ -47,6 +48,10 @@ function tickets(): void {
   ] as const)
     ok('refused' in readTicket(SECRET, ticket(bad as Partial<Ticket>), T0), `ticket: ${what} is refused`);
   for (const junk of [undefined, 42, '', 'nodot', `${body}.`, '.x', 'x'.repeat(3000)]) ok('refused' in readTicket(SECRET, junk, T0), `ticket: junk refused (${String(junk).slice(0, 12)})`);
+  const t0: Ticket = { m: 'match-9', s: 1, n: 2, u: 'ben', e: T0 + 60_000 };
+  ok(signRelayTicket(SECRET, t0) === signTicket(SECRET, t0), 'ticket: the portal signs exactly as the relay does (shared/portal/server/relayTicket.ts)');
+  const fromPortal = readTicket(SECRET, signRelayTicket(SECRET, t0), T0);
+  ok(!('refused' in fromPortal) && fromPortal.s === 1, 'ticket: and the relay reads the portal\'s ticket');
   ok(ORDER_DELAY === FIRE_DELAY, 'the relay stamps orders exactly as far ahead as Fireline expects');
 }
 

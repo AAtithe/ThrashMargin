@@ -831,3 +831,34 @@ The relay from §3.4: a small WebSocket service (`packages/relay`, Node with the
 Still to come: the portal's side (Fireline as an online game, so a match signs tickets), the screen
 playing through the relay with the guided tour and speed controls off, the lobby, and deploying the
 relay once decision 5 is made.
+
+### 2026-12-20: Phase 5, step 3: Fireline as an online game on the portal
+
+The portal's side of an online battle: Fireline joins the match platform, so two accounts can open,
+join and start a battle, and each seat gets its ticket to the relay.
+
+- **The record, not the battle** (`src/sim/online.ts`, pure): the server never runs Fireline. A match
+  keeps a small record (under 4 KB): the battle's name, its setup and a seed chosen on the server, each
+  player's name, and how it ended. `openingBattle` builds the same battle from the record in every
+  browser (id, seed, setup, time 0, side 1 a person). The setup is cleaned to what a one-on-one battle
+  may choose (map, ore, credits); always two sides, a standard map, no rank, no Grand War.
+- **How it ends, decided here**: the server cannot see the battle, so each browser reports the winner
+  its own simulation reached. Two reports that agree settle it. Leaving or conceding loses at once.
+  Two that differ end it **disputed**, with no winner credited: either the relay missed a desync or a
+  browser was tampered with, and in neither case does the server know who won.
+- **Tickets** (`shared/portal/server/relayTicket.ts`, `op=ticket` in `matchApi.ts` for a spec with
+  `relay: true`): only a seat holder of a running match, not handed to the computer, gets one; it is
+  signed with `RELAY_SECRET` and comes with `RELAY_URL`. Without both set, the answer is 503, "online
+  battles are not open yet", which is where production stands until the relay is deployed. No schema
+  change and no new Vercel function: Fireline is one more line in `MATCH_HANDLERS`.
+- **Tests**: Fireline's harness (the record: choices cleaned, the opening battle identical from a copy,
+  every refusal, agreement, dispute, leaving after reporting, conceding); `npm run test:api` (three
+  players refused, the setup cleaned on the server, the record small, both browsers' opening battle the
+  same, no ticket without the relay set up, in the lobby, to an account without a seat, after the end,
+  or for a game not played through the relay; each seat's ticket read by the relay's own reader;
+  agreement, dispute and leaving through the endpoint; 1,579 checks); the relay's tests check the
+  portal's signer produces exactly the relay's tickets.
+
+Still to come: the screen (opening a battle from the record, playing through the relay with the guided
+tour and speed controls off, reporting the end), the lobby's online panel, and deploying the relay once
+decision 5 is made.

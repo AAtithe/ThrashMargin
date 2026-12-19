@@ -5,6 +5,7 @@ import { requireUser } from './auth';
 import { handleCors } from './cors';
 import { getDb } from './db';
 import { queryParam } from './query';
+import { RELAY_TICKET_LIFE_MS, relaySecret, signRelayTicket } from './relayTicket';
 import { LIMITS, isOverLimit, recordEvent } from './rateLimit';
 import {
   applyMatchAction,
@@ -38,6 +39,8 @@ import {
  *                                          has run past the match's turn limit
  *   POST ?op=act&match=<id>  { action, version }   one move
  *   GET  ?op=log&match=<id>                 the moves in order, once the match is over
+ *   POST ?op=ticket&match=<id>              a game played in lockstep (spec.relay): a seat ticket for
+ *                                          the relay, and where the relay is (see relayTicket.ts)
  */
 export interface MatchSpec {
   /** The game key, as games.game and shared/games.ts. */
@@ -51,6 +54,11 @@ export interface MatchSpec {
   prepare(body: Record<string, unknown>): { config: unknown; seats: number } | string;
   /** The opening state. Pure: everything it needs is in the config prepare returned. */
   build(config: unknown, seats: SeatInfo[], matchId: string): unknown;
+  /**
+   * A real-time game played in lockstep through the relay (Fireline): the server keeps only the match's
+   * record, and `op=ticket` hands each seat a signed ticket to the relay while the match runs.
+   */
+  relay?: boolean;
 }
 
 const REFUSALS: Record<string, [number, string]> = {
@@ -66,6 +74,7 @@ const REFUSALS: Record<string, [number, string]> = {
   stale: [409, 'The board has changed since you last saw it. It has been refreshed.'],
   not_active: [409, 'That match is not being played.'],
   retired: [409, 'Your seat has been handed to the computer, so you can watch but not move.'],
+  no_relay: [503, 'Online battles are not open yet: the relay that carries them is not set up.'],
   no_limit: [409, 'This match has no turn limit, so nobody can be timed out.'],
   not_late: [409, 'Their time is not up yet.'],
 };
@@ -141,6 +150,20 @@ export function matchHandler(spec: MatchSpec) {
       if (op === 'handover') {
         const r = await retireSeat(db, { game, matchId, userId, why: 'timeout', seat: body.seat, rules: spec.rules });
         return r.ok ? res.json({ version: r.version, status: r.status }) : refuse(res, r.reason);
+      }
+      if (op === 'ticket') {
+        if (!spec.relay) return res.status(404).json({ message: 'Unknown request' });
+        const secret = relaySecret();
+        const url = process.env.RELAY_URL ?? '';
+        if (!secret || !/^wss?:\/\//.test(url)) return refuse(res, 'no_relay');
+        // Read as the caller: only a seat holder gets anything back.
+        const m = await getMatch(db, { game, matchId, userId, rules: spec.rules });
+        if (m === null || m === 'unchanged') return refuse(res, 'not_found');
+        if (m.status !== 'active') return refuse(res, 'not_active');
+        if (m.seats[m.seat]?.retired) return refuse(res, 'retired');
+        const expires = Date.now() + RELAY_TICKET_LIFE_MS;
+        const ticket = signRelayTicket(secret, { m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires });
+        return res.json({ ticket, url, seat: m.seat, expires });
       }
       if (op === 'act') {
         const r = await applyMatchAction(db, {

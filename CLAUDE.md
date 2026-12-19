@@ -184,7 +184,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the tick they take effect, and `stateHash` compared between peers; `scripts/drive-lockstep.ts` is the
   desync harness. The relay that carries the orders is `packages/relay` (no database: it trusts only a
   seat ticket signed with `RELAY_SECRET`; its README has the rules), tested in `npm run check` and not
-  deployed yet. Not yet on the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  deployed yet. On the portal Fireline is a match like the others (`api/game/match.ts`, a spec with
+  `relay: true`), but the server keeps only a record (`src/sim/online.ts`: setup, seed, each browser's
+  report of the winner) and hands out tickets (`op=ticket`, 503 until `RELAY_SECRET` and `RELAY_URL` are
+  set). Not yet on the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

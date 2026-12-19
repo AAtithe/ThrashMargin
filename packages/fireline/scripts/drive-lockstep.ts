@@ -16,6 +16,7 @@ import { BUILDINGS, type BuildingKind, type Owner } from '../src/sim/rules';
 import { computerSides, playedByPerson } from '../src/sim/sides';
 import { countBuildings, createInitialState, exploredOf, migrateState, readyStructure } from '../src/sim/state';
 import type { GameAction, GameState } from '../src/sim/types';
+import { applyOnline, cleanChoices, finishedOnline, newOnline, onlineSetup, openingBattle, retireOnline, type FireOnline } from '../src/sim/online';
 
 type Ok = (cond: unknown, what: string) => void;
 
@@ -245,7 +246,36 @@ function rules(ok: Ok): void {
   ok(stateHash(s) === stateHash(JSON.parse(JSON.stringify(s))) && stateHash(s) !== stateHash(tick(s, 1)), 'lockstep: the hash ignores how a state was built, and sees a tick');
 }
 
+function onlineRecord(ok: Ok): void {
+  const c = cleanChoices({ map: 'moon', ore: 'rich', credits: 123456, sides: 4, rank: 9 });
+  ok(c.map === 'random' && c.ore === 'rich' && c.credits === 20000 && !('sides' in c), 'online record: choices cleaned to map, ore and credits');
+  const setup = onlineSetup({ map: 'island', ore: 'normal', credits: 5000 });
+  ok(setup.sides === 2 && setup.size === 'standard' && setup.map === 'island' && !setup.rank && !setup.grand, 'online record: always two sides, standard size, no rank, no Grand War');
+  const o = newOnline('Border', 'seed-1', setup, ['ann', 'ben']);
+  const b = openingBattle(o, 'm1');
+  ok(JSON.stringify(b) === JSON.stringify(openingBattle(JSON.parse(JSON.stringify(o)), 'm1')) && JSON.stringify(b.humans) === '[1]', 'online record: the opening battle is the same from a copy of the record');
+  ok(stateHash(openingBattle(o, 'm2')) !== stateHash(b), 'online record: another match, another battle');
+  const same = (x: unknown, what: string) => ok(x === o, `online record: refused: ${what}`);
+  same(applyOnline(o, 0, { type: 'report', winner: 2 }), 'a winner who is no seat');
+  same(applyOnline(o, 2, { type: 'concede' }), 'a seat the match lacks');
+  same(applyOnline(o, 0, { type: 'shout' }), 'an unknown action');
+  same(applyOnline(o, 0, null), 'nothing');
+  const one = applyOnline(o, 0, { type: 'report', winner: 1 }) as FireOnline;
+  ok(one.status === 'playing' && one.reports[0] === 1 && !finishedOnline(one), 'online record: one report waits for the other');
+  ok(applyOnline(one, 0, { type: 'report', winner: 0 }) === one, 'online record: a report cannot be changed');
+  const both = applyOnline(one, 1, { type: 'report', winner: 1 }) as FireOnline;
+  ok(both.status === 'over' && both.winner === 1 && finishedOnline(both), 'online record: two reports that agree settle it');
+  ok(applyOnline(both, 0, { type: 'concede' }) === both, 'online record: nothing after the end');
+  const split = applyOnline(applyOnline(o, 0, { type: 'report', winner: 0 }), 1, { type: 'report', winner: 1 }) as FireOnline;
+  ok(split.status === 'disputed' && split.winner === null && finishedOnline(split), 'online record: two that differ end it disputed, with no winner');
+  const left = retireOnline(one, 0) as FireOnline;
+  ok(left.status === 'over' && left.winner === 1 && left.gone[0], 'online record: leaving is conceding, even after reporting');
+  const conceded = applyOnline(o, 1, { type: 'concede' }) as FireOnline;
+  ok(conceded.winner === 0, 'online record: conceding hands the battle to the other');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
+  ['Online record: the match the server keeps', onlineRecord],
   ['Online seats: who plays which side', seats],
   ['Online seats: orders name their side', orders],
   ['Online seats: the computer stays out', computerStaysOut],

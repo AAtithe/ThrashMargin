@@ -1579,7 +1579,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     await admin.query(`UPDATE users SET game_access = '["tea_race"]'::jsonb WHERE username = 'quin'`);
     ok((await online('GET', Q, { op: 'list' })).body?.code === 'no_game_access', 'online: game access is checked before anything else');
     await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'quin'`);
-    ok((await call(handlers.play, 'GET', { kind: 'fireline', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
+    ok((await call(handlers.play, 'GET', { kind: 'house-of-niccolo', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
     ok((await online('GET', P, { op: 'nope' })).status === 404, 'online: an unknown request answers 404');
     ok((await online('POST', T, { op: 'create' }, { config: { mapId: 'tutorial' } })).status === 400, 'online: the tutorial map refused');
 
@@ -1856,6 +1856,76 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok(lq.status === 200 && JSON.stringify(m.turnSeats) === `[${sT}]`, 'banco online: quin leaves; only Tom is waited on');
       ok((await go('GET', T, { op: 'log', match: id })).status === 404, 'banco online: the log stays closed while the match runs');
       await go('POST', T, { op: 'leave', match: id });
+    }
+
+    // Fireline online (packages/fireline/api/game/match.ts, rules in src/sim/online.ts): one on one in
+    // lockstep through the relay. The server keeps the record and signs each seat's ticket to the relay.
+    {
+      const { readTicket } = require(path.join(ROOT, 'packages/relay/src/ticket'));
+      const FO = require(path.join(ROOT, 'packages/fireline/src/sim/online'));
+      const F1 = await reg('fia');
+      const F2 = await reg('fen');
+      // A third account from another address: the registration limit is five an hour from one.
+      const f3 = await auth('register', { username: 'fitz', email: 'fitz@x.test', password: 'secret11' }, '10.7.7.7');
+      await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [f3.body.userId]);
+      const F3 = f3.body.token as string;
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'fireline', ...query }, body, token);
+      ok((await go('POST', F1, { op: 'create' }, { config: { players: 3 } })).status === 400, 'fireline online: three players refused');
+      const c = await go('POST', F1, { op: 'create' }, { config: { name: 'Border', map: 'moon', credits: 999999, ore: 'rich' } });
+      ok(c.status === 201, 'fireline online: Fia opens a battle');
+      const id = c.body.matchId as string;
+      ok((await go('POST', F1, { op: 'ticket', match: id })).body.code === 'no_relay', 'fireline online: without the relay set up, no ticket (503)');
+      process.env.RELAY_SECRET = 'relay-test-secret-that-is-long-enough-to-use';
+      process.env.RELAY_URL = 'wss://relay.test';
+      ok((await go('POST', F1, { op: 'ticket', match: id })).body.code === 'not_active', 'fireline online: no ticket while the battle waits in its lobby');
+      await go('POST', F2, { op: 'join' }, { code: c.body.inviteCode });
+      ok((await go('POST', F1, { op: 'start', match: id })).status === 200, 'fireline online: Fen joins and Fia starts');
+      let m = (await go('GET', F2, { op: 'get', match: id })).body.match;
+      const st = m.state;
+      ok(st.kind === 'fireline-online' && st.status === 'playing' && st.names.join() === 'fia,fen' && typeof st.seed === 'string' && st.seed.length > 8,
+        'fireline online: the record names both and carries a seed chosen by the server');
+      ok(st.setup.sides === 2 && st.setup.size === 'standard' && st.setup.map === 'random' && st.setup.credits === 20000 && st.setup.ore === 'rich' && !st.setup.rank,
+        'fireline online: the setup is cleaned (an unknown map is random, credits clamped, two sides, standard size, no rank)');
+      ok(JSON.stringify(st).length < 4000, 'fireline online: the server keeps a small record, never the battle');
+      const b1 = FO.openingBattle(st, id);
+      ok(JSON.stringify(b1.humans) === '[1]' && b1.tick === 0 && JSON.stringify(b1) === JSON.stringify(FO.openingBattle(m.state, id)),
+        'fireline online: both browsers open the same battle from the record, side 1 a person');
+      const t1 = await go('POST', F1, { op: 'ticket', match: id });
+      const t2 = await go('POST', F2, { op: 'ticket', match: id });
+      const r1 = readTicket(process.env.RELAY_SECRET, t1.body.ticket, Date.now());
+      const r2 = readTicket(process.env.RELAY_SECRET, t2.body.ticket, Date.now());
+      ok(t1.status === 200 && t1.body.url === 'wss://relay.test' && r1.m === id && r1.s === 0 && r1.n === 2, 'fireline online: Fia\'s ticket is for seat 0, and the relay reads it');
+      ok(r2.s === 1 && r2.m === id, 'fireline online: Fen\'s is for seat 1');
+      ok('refused' in readTicket('another-secret-of-the-same-sort-of-length', t1.body.ticket, Date.now()), 'fireline online: the ticket is no good under another secret');
+      ok('refused' in readTicket(process.env.RELAY_SECRET, t1.body.ticket, Date.now() + 6 * 60 * 1000), 'fireline online: nor after five minutes');
+      ok((await go('POST', F3, { op: 'ticket', match: id })).status === 404, 'fireline online: an account without a seat gets nothing');
+      ok((await call(handlers.play, 'POST', { kind: 'tea-race', op: 'ticket', match: id }, undefined, F1)).status === 404, 'fireline online: a game not played through the relay offers no tickets');
+      // How it ends: both reports agree.
+      ok((await go('POST', F1, { op: 'act', match: id }, { action: { type: 'report', winner: 5 }, version: m.version })).body.code === 'illegal', 'fireline online: a winner who is not a seat is refused');
+      const a1 = await go('POST', F1, { op: 'act', match: id }, { action: { type: 'report', winner: 1 }, version: m.version });
+      ok(a1.status === 200 && a1.body.status === 'active' && a1.body.state.status === 'playing', 'fireline online: one report waits for the other');
+      ok((await go('POST', F1, { op: 'act', match: id }, { action: { type: 'report', winner: 0 }, version: a1.body.version })).body.code === 'illegal', 'fireline online: and cannot be changed');
+      const a2 = await go('POST', F2, { op: 'act', match: id }, { action: { type: 'report', winner: 1 }, version: a1.body.version });
+      ok(a2.status === 200 && a2.body.status === 'finished' && a2.body.state.winner === 1, 'fireline online: both say Fen won, and the battle is hers');
+      ok((await go('POST', F1, { op: 'ticket', match: id })).body.code === 'not_active', 'fireline online: no tickets once it is over');
+      // Reports that differ: disputed, nobody credited.
+      const d = await go('POST', F1, { op: 'create' }, { config: {} });
+      await go('POST', F2, { op: 'join' }, { code: d.body.inviteCode });
+      await go('POST', F1, { op: 'start', match: d.body.matchId });
+      m = (await go('GET', F1, { op: 'get', match: d.body.matchId })).body.match;
+      const d1 = await go('POST', F1, { op: 'act', match: d.body.matchId }, { action: { type: 'report', winner: 0 }, version: m.version });
+      const d2 = await go('POST', F2, { op: 'act', match: d.body.matchId }, { action: { type: 'report', winner: 1 }, version: d1.body.version });
+      ok(d2.body.status === 'finished' && d2.body.state.status === 'disputed' && d2.body.state.winner === null, 'fireline online: reports that differ end it disputed, with no winner');
+      // Leaving is conceding.
+      const l = await go('POST', F1, { op: 'create' }, { config: {} });
+      await go('POST', F2, { op: 'join' }, { code: l.body.inviteCode });
+      await go('POST', F1, { op: 'start', match: l.body.matchId });
+      const left = await go('POST', F2, { op: 'leave', match: l.body.matchId });
+      m = (await go('GET', F1, { op: 'get', match: l.body.matchId })).body.match;
+      ok(left.status === 200 && m.status === 'finished' && m.state.winner === 0 && m.state.gone[1] === true, 'fireline online: Fen leaves, and the battle is Fia\'s');
+      delete process.env.RELAY_SECRET;
+      delete process.env.RELAY_URL;
     }
 
     // Turn reminders (api/_lib/turnNudges.ts), with the email service stubbed.
