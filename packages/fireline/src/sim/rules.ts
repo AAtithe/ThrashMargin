@@ -5046,3 +5046,12 @@ export const PARTS_LOW = 10;
  */
 export const REPAIR_PARTS_SHARE = 0.5;
 export const REPAIR_WEAR_SCALE = 1000;
+/**
+ * Supply lines with chains (2026-12-19): a cut-off Rubber Plantation taps into its own store, up to
+ * PLANTATION_HOLD, then stops (as a Fuel Well does); the other three chain structures stop while cut
+ * off (as a Foundry does). A Supply Truck carries up to TRUCK_RUBBER from a cut-off Plantation.
+ */
+export const PLANTATION_HOLD = 40;
+export const TRUCK_RUBBER = 40;
+/** What the Supply Truck counts a rubber as worth, in credits, choosing which stranded site to fetch from. */
+export const RUBBER_TRUCK_VALUE = 10;

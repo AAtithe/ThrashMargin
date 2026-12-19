@@ -2347,12 +2347,12 @@ function IndustryGauge({ state }: { state: GameState }) {
 function SupplyNote({ state, building }: { state: GameState; building: Building }) {
   const ok = supplied(state, building);
   const held = Math.floor(building.held ?? 0);
-  const what = building.kind === 'refinery' ? 'credits' : building.kind === 'fuelwell' ? 'fuel' : '';
+  const what = building.kind === 'refinery' ? 'credits' : building.kind === 'fuelwell' ? 'fuel' : building.kind === 'plantation' ? 'rubber' : '';
   const text = ok
     ? held > 0
       ? `Supplied. Sending home the ${held} ${what} it held.`
       : 'Supplied: linked to your yards.'
-    : building.kind === 'foundry'
+    : building.kind === 'foundry' || building.kind === 'synthrubber' || building.kind === 'kitchen' || building.kind === 'assembly'
       ? 'Cut off: idle until a Depot links it to a yard.'
       : `Cut off: holding ${held} ${what} on site. A Depot within ${SUPPLY_SERVE_RANGE} tiles, linked to a yard, brings it home; lose this structure and it is lost.`;
   return (

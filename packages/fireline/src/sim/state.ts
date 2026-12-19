@@ -1261,7 +1261,9 @@ function migrateIndustry(out: GameState): void {
     const { truck, ...rest } = u;
     const t = truck as Unit['truck'];
     const ok = prod && u.kind === 'supplytruck' && !!t && typeof t === 'object' && [t.site, t.hub, t.credits, t.fuel, t.x, t.y].every(Number.isFinite);
-    return ok ? ({ ...rest, truck: { site: t!.site, hub: t!.hub, credits: clean(t!.credits), fuel: clean(t!.fuel), x: t!.x, y: t!.y } } as Unit) : (rest as Unit);
+    // Production chains: rubber aboard, kept only with chains on.
+    const rubber = ok && out.setup?.chains === true && clean(t!.rubber) > 0 ? { rubber: clean(t!.rubber) } : {};
+    return ok ? ({ ...rest, truck: { site: t!.site, hub: t!.hub, credits: clean(t!.credits), fuel: clean(t!.fuel), x: t!.x, y: t!.y, ...rubber } } as Unit) : (rest as Unit);
   });
   // Supply lines: goods held on site, kept only with supply lines on, on a Refinery or Fuel Well.
   const supply = supplyOn(out);
@@ -1274,7 +1276,9 @@ function migrateIndustry(out: GameState): void {
     if (!('held' in b)) return b;
     const { held, ...rest } = b;
     const n = clean(held);
-    return supply && n > 0 && (b.kind === 'refinery' || b.kind === 'fuelwell') && isProducer(b.kind) ? { ...rest, held: n } : (rest as Building);
+    // Production chains: a cut-off Plantation's rubber too, with chains on.
+    const holds = b.kind === 'refinery' || b.kind === 'fuelwell' || (b.kind === 'plantation' && out.setup?.chains === true);
+    return supply && n > 0 && holds && isProducer(b.kind) ? { ...rest, held: n } : (rest as Building);
   });
 }
 

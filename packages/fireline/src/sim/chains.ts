@@ -42,6 +42,7 @@ import {
   SYNTH_FUEL,
   SYNTH_TICKS,
   PARTS_LOW,
+  PLANTATION_HOLD,
   PARTS_SHARE,
   PARTS_VALUE,
   REPAIR_PARTS_SHARE,
@@ -53,6 +54,7 @@ import {
 import { farmBeat } from './seasons';
 import { unstaffed } from './territory';
 import { paysInGoods } from './industry';
+import { supplied } from './supply';
 import type { Building, GameState, Unit } from './types';
 
 /** True in a skirmish with advanced production and production chains on. */
@@ -95,7 +97,7 @@ export function plantationBeat(s: GameState, owner: Owner): number {
  * marks the sides short of power (a powered structure then runs at half speed); `idle` holds
  * structures without a crew.
  */
-export function chainsStep(s: GameState, low: ArrayLike<boolean>, idle: ReadonlySet<number>): void {
+export function chainsStep(s: GameState, low: ArrayLike<boolean>, idle: ReadonlySet<number>, cut: ReadonlySet<number> = NO_CUT): void {
   if (!chainsOn(s)) return;
   for (const b of s.buildings) {
     if (b.hp <= 0 || idle.has(b.id) || !CHAIN_BUILDINGS.includes(b.kind)) continue;
@@ -105,6 +107,11 @@ export function chainsStep(s: GameState, low: ArrayLike<boolean>, idle: Readonly
     const beat =
       (b.kind === 'plantation' ? plantationBeat(s, b.owner) : b.kind === 'synthrubber' ? SYNTH_TICKS : b.kind === 'kitchen' ? KITCHEN_TICKS : ASSEMBLY_TICKS) * slow;
     if ((s.tick + b.id) % beat !== 0) continue;
+    // Supply lines (supply.ts): a cut-off Plantation taps into its own store; the others stop.
+    if (cut.has(b.id)) {
+      if (b.kind === 'plantation' && (b.held ?? 0) < PLANTATION_HOLD) b.held = (b.held ?? 0) + 1;
+      continue;
+    }
     if (b.kind === 'plantation') {
       if ((p.rubber ?? 0) < rubberStore(s, b.owner)) p.rubber = (p.rubber ?? 0) + 1;
     } else if (b.kind === 'synthrubber') {
@@ -131,6 +138,7 @@ export function chainsStep(s: GameState, low: ArrayLike<boolean>, idle: Readonly
 export function chainWorking(s: GameState, b: Building): boolean {
   const p = s.players[b.owner];
   if (!p || b.hp <= 0) return false;
+  if (!supplied(s, b)) return b.kind === 'plantation' && (b.held ?? 0) < PLANTATION_HOLD;
   if (b.kind === 'plantation') return (p.rubber ?? 0) < rubberStore(s, b.owner);
   if (b.kind === 'synthrubber') return (p.fuel ?? 0) >= SYNTH_FUEL && (p.rubber ?? 0) < rubberStore(s, b.owner);
   if (b.kind === 'kitchen') return (p.food ?? 0) >= KITCHEN_FOOD && (p.fuel ?? 0) >= KITCHEN_FUEL && (p.rations ?? 0) + KITCHEN_RATIONS <= rationsStore(s, b.owner);
@@ -152,8 +160,11 @@ export function partsAdvice(s: GameState, owner: Owner): string | null {
   if (!plants.length) return own(['foundry']).length ? `${head} Build an Assembly Plant.` : `${head} Build a Foundry, then an Assembly Plant.`;
   const idle = new Set(unstaffed(s, owner).map(b => b.id));
   if (plants.every(b => idle.has(b.id))) return `${head} Your Assembly Plant has no crew: build Quarters.`;
+  if (plants.every(b => !supplied(s, b))) return `${head} Your Assembly Plant is cut off from your yards: build a Depot to link it.`;
   if ((p.rubber ?? 0) < ASSEMBLY_RUBBER) {
-    const sources = own(['plantation', 'synthrubber']).filter(b => !idle.has(b.id));
+    const working = own(['plantation', 'synthrubber']).filter(b => !idle.has(b.id));
+    const sources = working.filter(b => supplied(s, b));
+    if (working.length && !sources.length) return `${head} Your rubber is cut off from your yards: build a Depot to link it, or send a Supply Truck.`;
     if (!sources.length) return `${head} Your Assembly Plant has no rubber: build a Rubber Plantation, or a Synthetic Rubber Plant where there is no room.`;
     return `${head} Rubber is coming in too slowly: build another Rubber Plantation or a Synthetic Rubber Plant.`;
   }
@@ -206,3 +217,5 @@ export function payRepairParts(s: GameState, u: Unit, amount: number, max: numbe
   else delete p.repairWear;
   return true;
 }
+
+const NO_CUT: ReadonlySet<number> = new Set();

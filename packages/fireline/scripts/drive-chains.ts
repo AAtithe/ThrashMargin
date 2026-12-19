@@ -24,6 +24,10 @@ import {
   KITCHEN_TICKS,
   LEGACY_SETUP,
   PARTS_LOW,
+  PLANTATION_HOLD,
+  SUPPLY_FLOW_GOODS,
+  SUPPLY_TICKS,
+  TRUCK_RUBBER,
   REPAIR_PARTS_SHARE,
   REPAIR_WEAR_SCALE,
   PARTS_SHARE,
@@ -46,6 +50,8 @@ import {
 import { addBuilding, addUnit, createInitialState, fullCostFor, maxHpOf, migrateState, normaliseSetup, techAllowed } from '../src/sim/state';
 import { CHAIN_BUILDINGS, chainsOn, chainsStep, partsAdvice, partsStore, partsWarnStep, payRepairParts, plantationBeat, rubberStore } from '../src/sim/chains';
 import { menderStep } from '../src/sim/engineering';
+import { cutOff, isProducer, supplied, supplyStep } from '../src/sim/supply';
+import { chainWorking } from '../src/sim/chains';
 
 import { creditsPart } from '../src/sim/industry';
 import { goodsFor } from '../src/sim/commands';
@@ -82,10 +88,10 @@ function arena(seed = 'chains', setup: Partial<SkirmishSetup> = ALL) {
 }
 
 /** Runs chainsStep for n ticks. */
-function run(s: GameState, n: number, low: ArrayLike<boolean> = NO_LOW, idle: ReadonlySet<number> = NONE): void {
+function run(s: GameState, n: number, low: ArrayLike<boolean> = NO_LOW, idle: ReadonlySet<number> = NONE, cut: ReadonlySet<number> = NONE): void {
   for (let i = 0; i < n; i++) {
     s.tick++;
-    chainsStep(s, low, idle);
+    chainsStep(s, low, idle, cut);
   }
 }
 
@@ -345,12 +351,12 @@ function partsWarning(ok: Ok): void {
   const f = at(6, -2);
   addBuilding(s, 0, 'foundry', f.x, f.y);
   ok(/Build an Assembly Plant\.$/.test(partsAdvice(s, 0) ?? ''), 'a Foundry standing: build an Assembly Plant');
-  const a = at(-6, 4);
+  const a = at(-4, 2);
   const plant = addBuilding(s, 0, 'assembly', a.x, a.y);
   p.rubber = 0;
   p.alloys = 100;
   ok(/no rubber: build a Rubber Plantation, or a Synthetic Rubber Plant/.test(partsAdvice(s, 0) ?? ''), 'a plant without rubber: build a Plantation or a Synthetic Plant');
-  const g = at(-6, -4);
+  const g = at(-4, -4);
   addBuilding(s, 0, 'plantation', g.x, g.y);
   ok(/Rubber is coming in too slowly/.test(partsAdvice(s, 0) ?? ''), 'a Plantation standing but rubber still short: more rubber');
   p.rubber = 100;
@@ -468,6 +474,101 @@ const repairs = quiet((ok: Ok): void => {
   ok(migrateState(junk)!.players[0].repairWear! < 2 * REPAIR_WEAR_SCALE, 'and an absurd one is bounded');
 });
 
+
+const supplyLines = quiet((ok: Ok): void => {
+  const { s, at } = arena('supply');
+  const p = s.players[0];
+  ok(CHAIN_BUILDINGS.every(isProducer), 'the four are producers: they need supply to deliver');
+  const near = (kind: (typeof CHAIN_BUILDINGS)[number], dy: number) => {
+    const c = at(-4, dy);
+    return addBuilding(s, 0, kind, c.x, c.y);
+  };
+  const far = (kind: (typeof CHAIN_BUILDINGS)[number], dy: number) => {
+    const c = at(26, dy);
+    return addBuilding(s, 0, kind, c.x, c.y);
+  };
+  const home = near('plantation', 2);
+  const out = far('plantation', 0);
+  ok(supplied(s, home) && !supplied(s, out), 'a Plantation by the yard is supplied; one far out is cut off');
+  const cut = new Set(cutOff(s, 0).map(b => b.id));
+  ok(cut.has(out.id) && !cut.has(home.id), 'cutOff lists the far one only');
+  p.rubber = 0;
+  run(s, PLANTATION_TICKS * 10, NO_LOW, NONE, cut);
+  ok(p.rubber === 10 && out.held === 10, `cut off, a Plantation taps into its own store (${out.held} held), the supplied one into the side's (${p.rubber})`);
+  run(s, PLANTATION_TICKS * (PLANTATION_HOLD + 10), NO_LOW, NONE, cut);
+  ok(out.held === PLANTATION_HOLD, `and stops when its store is full (${PLANTATION_HOLD})`);
+  ok(!chainWorking(s, out), 'full and cut off, it shows as idle');
+  // The three that work on the side's goods stop while cut off.
+  const sr = far('synthrubber', -6);
+  const k = far('kitchen', 6);
+  const a = far('assembly', 10);
+  const cut2 = new Set(cutOff(s, 0).map(b => b.id));
+  ok([sr, k, a].every(b => cut2.has(b.id)), 'the far Synthetic Plant, Kitchen and Assembly Plant are cut off');
+  s.buildings = s.buildings.filter(b => b.id !== home.id);
+  Object.assign(p, { rubber: 50, fuel: 100, food: 50, alloys: 100, rations: 0, parts: 0 });
+  const before = JSON.stringify([p.rubber, p.fuel, p.food, p.alloys, p.rations, p.parts]);
+  run(s, 600, NO_LOW, NONE, cut2);
+  ok(JSON.stringify([p.rubber, p.fuel, p.food, p.alloys, p.rations, p.parts]) === before, 'cut off, they make nothing and take nothing');
+  ok(![sr, k, a].some(b => chainWorking(s, b)), 'and show as idle');
+  run(s, 600, NO_LOW, NONE, NONE);
+  ok((p.parts ?? 0) > 0 && (p.rations ?? 0) > 0, 'linked again, they work');
+  // Linked again, the held rubber flows home at the supply rate.
+  const d = at(18, 0);
+  addBuilding(s, 0, 'depot', d.x, d.y);
+  const d2 = at(8, 0);
+  addBuilding(s, 0, 'depot', d2.x, d2.y);
+  ok(supplied(s, out), 'Depots link the far Plantation to the yard');
+  p.rubber = 0;
+  s.tick = Math.ceil(s.tick / SUPPLY_TICKS) * SUPPLY_TICKS;
+  supplyStep(s);
+  ok(p.rubber === SUPPLY_FLOW_GOODS && out.held === PLANTATION_HOLD - SUPPLY_FLOW_GOODS, `its held rubber flows home, ${SUPPLY_FLOW_GOODS} at a time`);
+  // A save keeps a Plantation's held rubber with chains on.
+  ok(migrateState(copy(s))!.buildings.find(b => b.id === out.id)!.held === out.held, 'a save keeps the rubber held on site');
+
+  // The Supply Truck fetches stranded rubber.
+  const t = arena('truckrub');
+  const tp = t.at(26, 0);
+  const plant = addBuilding(t.s, 0, 'plantation', tp.x, tp.y);
+  ok(!supplied(t.s, plant), 'a far Plantation, cut off');
+  plant.held = TRUCK_RUBBER;
+  const t0 = t.at(4, 4);
+  const tr = addUnit(t.s, 0, 'supplytruck', t0.x + 0.5, t0.y + 0.5);
+  t.s.players[0].rubber = 0;
+  let x = t.s;
+  let loaded = false;
+  for (let i = 0; i < 600 && (x.players[0].rubber ?? 0) < TRUCK_RUBBER; i++) {
+    x = processAction(x, { type: 'tick', n: 10 });
+    const u = x.units.find(v => v.id === tr.id);
+    if (u?.truck?.rubber) {
+      loaded = true;
+      if (i % 50 === 0) ok(migrateState(copy(x))!.units.find(v => v.id === tr.id)!.truck!.rubber === u.truck.rubber, 'a save keeps the rubber aboard');
+    }
+  }
+  ok(loaded, 'an idle Supply Truck drives to the cut-off Plantation and loads its rubber');
+  ok((x.players[0].rubber ?? 0) >= TRUCK_RUBBER, `and brings it home (${x.players[0].rubber} rubber)`);
+  ok((x.buildings.find(b => b.id === plant.id)!.held ?? 0) < TRUCK_RUBBER, 'the Plantation holds only what it has tapped since');
+
+  // What the player is told.
+  const w = arena('cutadvice');
+  const wp = w.s.players[0];
+  const fa = w.at(26, 0);
+  addBuilding(w.s, 0, 'assembly', fa.x, fa.y);
+  wp.parts = 0;
+  ok(/Assembly Plant is cut off from your yards: build a Depot/.test(partsAdvice(w.s, 0) ?? ''), 'a cut-off Assembly Plant: build a Depot');
+  const na = w.at(-4, 2);
+  addBuilding(w.s, 0, 'assembly', na.x, na.y);
+  const fp = w.at(26, 8);
+  addBuilding(w.s, 0, 'plantation', fp.x, fp.y);
+  wp.rubber = 0;
+  ok(/rubber is cut off from your yards/.test(partsAdvice(w.s, 0) ?? ''), 'rubber only from a cut-off Plantation: link it or send a truck');
+
+  // Without chains a save drops a Plantation's held rubber (it cannot stand there anyway) and a truck's rubber.
+  const off = copy(x);
+  off.setup = { ...off.setup!, chains: false };
+  const m = migrateState(off)!;
+  ok(m.units.every(u => !u.truck?.rubber), 'without chains a truck carries no rubber in a save');
+});
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Chains: the setup', setup],
   ['Chains: rubber, tapped and synthetic', rubber],
@@ -476,6 +577,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Chains: prices in parts', prices],
   ['Chains: the out-of-parts warning', partsWarning],
   ['Chains: repairs paid in parts', repairs],
+  ['Chains: supply lines', supplyLines],
   ['Chains: queueing, refunds and saves', queueing],
   ['Chains: whole computer battles', battles],
   ['Chains: replays and saves', saves],

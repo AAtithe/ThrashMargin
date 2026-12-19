@@ -11,7 +11,7 @@
 import { canQueue, doQueue, doSell, placementProblem } from './commands';
 import { doProject, productionOn, projectProblem } from './production';
 import { chainsOn } from './chains';
-import { FARM_TICKS, FOOD_TICKS, PROJECTS, QUARTERS_FOOD, TECHNICIANS_PER_CENTRE, type ProjectId } from './rules';
+import { FARM_TICKS, FOOD_TICKS, PROJECTS, RUBBER_TRUCK_VALUE, QUARTERS_FOOD, TECHNICIANS_PER_CENTRE, type ProjectId } from './rules';
 import { upkeepDue, upkeepOn } from './upkeep';
 import { dist, occupancy } from './grid';
 import { centreOf, cutOff, linkedHubs, supplyOn } from './supply';
@@ -109,7 +109,7 @@ export function economyPlan(s: GameState, owner: Owner): void {
   if (dry) doSell(s, owner, dry.id);
   // Advanced production: a Supply Truck once a cut-off site holds goods worth fetching and none is out.
   if (productionOn(s)) {
-    const stranded = cutOff(s, owner).reduce((a, b) => a + (b.held ?? 0) * (b.kind === 'fuelwell' ? 10 : 1), 0);
+    const stranded = cutOff(s, owner).reduce((a, b) => a + (b.held ?? 0) * (b.kind === 'fuelwell' ? 10 : b.kind === 'plantation' ? RUBBER_TRUCK_VALUE : 1), 0);
     const trucks = s.units.filter(u => u.owner === owner && u.kind === 'supplytruck').length + s.players[owner].queues.vehicle.filter(q => q.kind === 'supplytruck').length;
     if (stranded >= TRUCK_WORTH && trucks === 0 && canQueue(s, owner, 'vehicle', 'supplytruck')) doQueue(s, owner, 'vehicle', 'supplytruck');
     projectPlan(s, owner);

@@ -384,10 +384,11 @@ export function step(s: GameState): void {
   // Industry (2026-11-21): Fuel Wells pump and Foundries smelt. A no-op without setup.industry.
   // Supply lines (2026-11-21): producers cut off from every yard work for their own site, and what
   // they hold flows home once they are linked again. No-ops without setup.supply.
+  const cutSites = supplyOn(s) ? new Set(sidesOf(s).flatMap(o => cutOff(s, o).map(b => b.id))) : undefined;
   industryStep(
     s,
     ctx.power,
-    supplyOn(s) ? new Set(sidesOf(s).flatMap(o => cutOff(s, o).map(b => b.id))) : undefined,
+    cutSites,
     // Territory and workforce (2026-11-21): a structure without its crew stops. A no-op without it.
     territoryOn(s) ? new Set(sidesOf(s).flatMap(o => unstaffed(s, o).map(b => b.id))) : undefined,
   );
@@ -399,7 +400,7 @@ export function step(s: GameState): void {
   const idleCrews: ReadonlySet<number> = productionOn(s) ? new Set(sidesOf(s).flatMap(o => unstaffed(s, o).map(b => b.id))) : new Set();
   productionStep(s, ctx.power, idleCrews);
   // Production chains (2026-12-18): Plantations, Synthetic Rubber Plants, Kitchens and Assembly Plants. A no-op without them.
-  chainsStep(s, ctx.power, idleCrews);
+  chainsStep(s, ctx.power, idleCrews, cutSites);
   // Production chains: the player hears when parts run out, and what to build. A no-op without them.
   partsWarnStep(s, log);
   truckStep(s);

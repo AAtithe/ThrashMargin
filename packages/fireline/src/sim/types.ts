@@ -156,7 +156,7 @@ export interface Unit {
    * from (0 once loaded), `hub` the one it is taking the load to, `credits` and `fuel` what it carries,
    * `x`, `y` where it was sent (an order to anywhere else means the player took over).
    */
-  truck?: { site: number; hub: number; credits: number; fuel: number; x: number; y: number };
+  truck?: { site: number; hub: number; credits: number; fuel: number; x: number; y: number; /** Production chains: rubber from a cut-off Plantation. Absent: none. */ rubber?: number };
   /** Grand War (grandTrade.ts): a Supply Truck running a trade route, and which way it is going (0 out, 1 home). */
   convoy?: { route: number; leg: 0 | 1 };
   /**

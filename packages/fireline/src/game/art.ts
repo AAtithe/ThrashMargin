@@ -1737,7 +1737,7 @@ export function drawSupplyLines(ctx: Ctx, hubs: Building[], t: number): void {
 
 /** A cut-off producer's badge: an amber pill reading CUT, with what it holds on site. */
 export function drawCutBadge(ctx: Ctx, cx: number, top: number, held: number, kind: BuildingKind, t: number): void {
-  drawBadge(ctx, cx, top, held > 0 ? `CUT ${Math.floor(held)}${kind === 'fuelwell' ? ' fuel' : kind === 'refinery' ? ' cr' : ''}` : 'CUT', t);
+  drawBadge(ctx, cx, top, held > 0 ? `CUT ${Math.floor(held)}${kind === 'fuelwell' ? ' fuel' : kind === 'refinery' ? ' cr' : kind === 'plantation' ? ' rub' : ''}` : 'CUT', t);
 }
 
 /** An amber warning pill over a structure (CUT, NO CREW). */

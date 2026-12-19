@@ -208,9 +208,8 @@ hashes were updated as earlier toggles did: the four structures close the menu, 
 
 Not built yet, in order:
 
-1. Supply lines for the new producers (`PRODUCERS` in `supply.ts`) and the Supply Truck carrying their goods.
-2. Era-tree mods for rubber, rations and parts; Grand War convoys carrying rubber and parts.
-3. The economy panel and a compact resource bar for phones (C5), and a tour step.
+1. Era-tree mods for rubber, rations and parts; Grand War convoys carrying rubber and parts.
+2. The economy panel and a compact resource bar for phones (C5), and a tour step.
 
 ### 2026-12-19: the ladder, with and without chains
 
@@ -265,3 +264,21 @@ sea, Field workshops and elite self-repair stay free: passive, and slow. Tested 
 ("repairs paid in parts", 13 checks); `drive-armour`, `drive-engineering` and `drive-size` (the pinned
 replay hashes) pass unchanged, so battles without chains are untouched. Not re-laddered: repairs are a
 small share of parts spent, but the next ladder run should include it.
+
+### 2026-12-19: chain structures on supply lines
+
+The four chain structures join `PRODUCERS` (`supply.ts`), so with supply lines they deliver only within
+reach of a linked yard or Depot, as Refineries, Fuel Wells and Foundries do. They follow the two
+existing patterns. The Rubber Plantation, which draws from the land, is the Fuel Well: cut off, it taps
+into its own store up to `PLANTATION_HOLD` (40) and then stops; linked again, the rubber flows home at
+the supply rate; lost, it is lost; and the Supply Truck fetches it (`TRUCK_RUBBER`, 40 a load, valued at
+10 credits a rubber when the truck chooses where to go). The Synthetic Rubber Plant, Field Kitchen and
+Assembly Plant, which work on the side's stores, are the Foundry: cut off, they stop. The map shows the
+CUT badge (with the rubber held), the structure's panel says what is wrong, the build preview shows the
+supply reach, and the out-of-parts warning now names a cut-off Assembly Plant ("build a Depot") and
+rubber stranded at a cut-off Plantation ("build a Depot to link it, or send a Supply Truck"). The
+commander already places producers inside its supply (`ai.ts`) and sends a truck for stranded goods, so
+it needed no change beyond valuing rubber. The truck's load gains an optional `rubber`, set only when it
+carries some, so a production battle without chains saves exactly as before. Tested in `drive-chains.ts`
+("supply lines", 20 checks; 97 in the file); `drive-production`, `drive-industry`, `drive-territory`,
+`drive-upkeep` and `drive-size` (pinned hashes) pass unchanged.
