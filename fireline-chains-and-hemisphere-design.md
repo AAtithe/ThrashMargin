@@ -282,3 +282,25 @@ it needed no change beyond valuing rubber. The truck's load gains an optional `r
 carries some, so a production battle without chains saves exactly as before. Tested in `drive-chains.ts`
 ("supply lines", 20 checks; 97 in the file); `drive-production`, `drive-industry`, `drive-territory`,
 `drive-upkeep` and `drive-size` (pinned hashes) pass unchanged.
+
+### 2026-12-19: the ladder again, with repairs in parts and supply lines
+
+The same card as before (`--map random --industry --supply --territory --production --chains`, 150 seeds
+a match, 1,650 battles), after repairs began to cost parts and the chain structures joined supply lines.
+The battles differ from the first chains run, so the new rules were in play.
+
+| Measure | Without chains | Chains (18 Dec) | Chains with repairs and supply |
+|---|---|---|---|
+| Hard beats Normal, both seats | 85.7% (82-90) | 85.7% (82-90) | 86.7% (83-91) |
+| Normal beats Easy, both seats | 96.7% (95-99) | 97.0% (95-99) | 97.3% (96-99) |
+| Normal mirror, side 0 / side 1 / unfinished | 76 / 72 / 2 | 73 / 75 / 2 | 75 / 74 / 1 |
+| Hard v Normal, median minutes | 23.1 | 20.9 | 21.3 |
+| Normal v Easy, median minutes | 17.9 | 16.0 | 15.5 |
+| Unfinished, the four new-against-new matches | 4 of 600 | 2 of 600 | 3 of 600 |
+| New Normal v Prev Normal, unfinished | 92 of 300 | 153 of 300 | 150 of 300 |
+
+Read: no measurable change from either addition. The difficulty ladder, the seat balance and the
+battle lengths are where the first chains run left them, all within the noise. Repairs are a small
+share of the parts a side spends, and the commander already keeps its producers inside its supply, so
+neither rule bites it. The stall against a commander that never builds the chain is unchanged too; the
+out-of-parts warning is the answer to that for players, and the ladder cannot measure a warning.
