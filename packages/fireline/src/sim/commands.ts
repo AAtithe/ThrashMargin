@@ -5,7 +5,7 @@ import { constructionOn, laySite } from './construction';
 import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
-import { isEnemy } from './sides';
+import { isEnemy, playedByPerson } from './sides';
 import { airRoom, canHit, canSendHome, isAir, jetRoom, sendHome } from './air';
 import { canHunt, canScout, endAuto, mapUnscouted, startAuto, type AutoMode } from './autoOrders';
 import { isShip, launchTile, shoreProblem } from './naval';
@@ -698,15 +698,16 @@ export function canStop(s: GameState, owner: Owner, ids: number[]): boolean {
 }
 
 /**
- * Why a standing order (autoOrders.ts) cannot be given to these units, or null. Side 0 only: scouting
- * aims at its explored map, and hunting at the structures it has found.
+ * Why a standing order (autoOrders.ts) cannot be given to these units, or null. Only a side a person
+ * plays (side 0, and online each side in `humans`): scouting aims at its explored map, and hunting at
+ * the structures it has found.
  */
 export function autoProblem(s: GameState, owner: Owner, ids: number[], mode: AutoMode): string | null {
-  if (owner !== 0) return 'Only your own side takes standing orders.';
+  if (!playedByPerson(s, owner)) return 'Only your own side takes standing orders.';
   const units = ownUnits(s, owner, ids);
   if (mode === 'scout') {
     if (!units.some(canScout)) return 'Only recon aircraft scout: the Recon Plane, Scout Drone and Pathfinder.';
-    if (!mapUnscouted(s)) return 'The whole map is already scouted.';
+    if (!mapUnscouted(s, owner)) return 'The whole map is already scouted.';
     return null;
   }
   if (mode === 'hunt') return units.some(u => canHunt(s, u)) ? null : 'None of these can attack structures.';

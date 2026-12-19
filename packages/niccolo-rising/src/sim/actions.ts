@@ -671,6 +671,221 @@ export function whyIllegal(s: GameState, a: GameAction): string | null {
   }
 }
 
+/**
+ * A duel between two accounts' characters, both kept by the server (`keptByServer`): the server
+ * passes both stored characters and its own time, and stores both results. Pure, like every verb.
+ *
+ * The same fight as against a street opponent (`simulateDuel`, the attacker's dice, 25 energy), with
+ * both characters first brought up to `at`, so the defender fights with the health it has now. Only a
+ * character that is free in Bruges can be attacked: not in the Infirmary or the Steen, not on the road
+ * or abroad. The winner gains standing and experience as against a street opponent of that level; a
+ * beaten defender spends an hour in the Infirmary (shortened by the same perks as ever), a beaten
+ * attacker the time a street beating costs. No groats change hands. Both logs say what happened.
+ *
+ * Refused (same objects back, with the reason) for the attacker's own reasons (not free, too little
+ * energy) or the defender's (not there to fight), and for a character fighting itself.
+ */
+export function duelPlayer(
+  attacker: GameState,
+  defender: GameState,
+  now: number,
+): { attacker: GameState; defender: GameState; refusal: string | null } {
+  const at = Math.max(now, attacker.clock, defender.clock);
+  const a = clone(attacker);
+  const d = clone(defender);
+  advanceDraft(a, at);
+  advanceDraft(d, at);
+  try {
+    if (attacker.id === defender.id) reject('You cannot fight yourself.');
+    if (!attacker.keptByServer || !defender.keptByServer) reject('Only characters kept by the server can duel each other.');
+    if (attacker.house && defender.house && attacker.house.id === defender.house.id) reject(`${defender.name} is of your own house.`);
+    needFree(a, 'fight');
+    const st = d.status;
+    if (st.kind !== 'free') {
+      const where = st.kind === 'infirmary' ? 'in the Infirmary' : st.kind === 'steen' ? 'in the Steen' : st.kind === 'travelling' ? 'on the road' : 'abroad';
+      reject(`${d.name} is ${where} and cannot be fought.`);
+    }
+    spend(a, 'energy', CONFIG.duel.energyCost, at);
+  } catch (e) {
+    if (e instanceof Illegal) return { attacker, defender, refusal: e.message };
+    throw e;
+  }
+  const fighter = (x: GameState) => {
+    const weapon = x.equipped.weapon ? ITEM[x.equipped.weapon] : null;
+    const armour = x.equipped.armour ? ITEM[x.equipped.armour] : null;
+    return {
+      name: x.name,
+      stats: x.battle,
+      hp: x.bars.health.cur,
+      weapon: weapon?.damage ?? 1,
+      accuracy: weapon?.accuracy ?? 0,
+      armour: armour?.armour ?? 0,
+    };
+  };
+  const result = simulateDuel(a.rngSeed, fighter(a), fighter(d), CONFIG.duel.maxRounds);
+  a.rngSeed = result.seed;
+  a.lastFight = { opponentId: `player:${d.id}`, opponentName: d.name, at, outcome: result.outcome, lines: result.lines.slice(-40) };
+  const xp = 4 * d.level;
+  if (result.outcome === 'won') {
+    setHealth(a, result.playerHp, at);
+    a.standing += d.level;
+    a.counters.duelsWon++;
+    log(a, at, `You beat ${d.name} in ${result.rounds} rounds.`, 'good');
+    award(a, at, 'first_duel');
+    gainXp(a, xp, at);
+    setHealth(d, 1, at);
+    const mins = infirmaryMinutes(d, CONFIG.duel.opponentRecoveryMinutes);
+    d.status = { kind: 'infirmary', since: at, until: at + mins * MINUTE, reason: `beaten by ${a.name}` };
+    d.counters.duelsLost++;
+    log(d, at, `${a.name} came at you in the street and beat you. ${mins} minutes in the Infirmary.`, 'bad');
+  } else if (result.outcome === 'lost') {
+    setHealth(a, 1, at);
+    const mins = infirmaryMinutes(a, 15 + d.level * 5);
+    a.status = { kind: 'infirmary', since: at, until: at + mins * MINUTE, reason: `beaten by ${d.name}` };
+    a.counters.duelsLost++;
+    log(a, at, `${d.name} beats you senseless. ${mins} minutes in the Infirmary.`, 'bad');
+    setHealth(d, result.opponentHp, at);
+    d.standing += a.level;
+    d.counters.duelsWon++;
+    log(d, at, `${a.name} came at you in the street, and you saw them off.`, 'good');
+  } else {
+    setHealth(a, result.playerHp, at);
+    setHealth(d, result.opponentHp, at);
+    log(a, at, `You and ${d.name} fight to a standstill.`);
+    log(d, at, `${a.name} came at you in the street; you fought to a standstill.`);
+  }
+  moneyHonours(a, at);
+  moneyHonours(d, at);
+  a.clock = at;
+  d.clock = at;
+  return { attacker: a, defender: d, refusal: null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The market between players (characters kept by the server only)
+// ---------------------------------------------------------------------------------------------
+
+/** The most a lot may be priced at, a unit. Far above anything the Waterhalle sells. */
+export const MAX_STALL_PRICE = 1_000_000;
+
+type Pair = { state: GameState; refusal: string | null };
+
+function trade<T>(s: GameState, now: number, f: (d: GameState, at: number) => T): { state: GameState; refusal: string | null; out?: T } {
+  const at = Math.max(now, s.clock);
+  const d = clone(s);
+  advanceDraft(d, at);
+  try {
+    if (!s.keptByServer) reject('Only a character kept by the server can trade with other players.');
+    const out = f(d, at);
+    moneyHonours(d, at);
+    d.clock = at;
+    return { state: d, refusal: null, out };
+  } catch (e) {
+    if (e instanceof Illegal) return { state: s, refusal: e.message };
+    throw e;
+  }
+}
+
+/**
+ * Puts a lot of an item up for sale to other players at the Waterhalle: the items leave the character
+ * at once and stand in the stall (the server records the lot) until sold or taken back, so nothing can
+ * be sold twice. Only in Bruges and free, as for selling to the Waterhalle itself; equipped kit must be
+ * taken off first, as ever.
+ */
+export function listItem(s: GameState, itemId: string, qty: number, price: number, now: number): Pair {
+  return trade(s, now, (d, at) => {
+    qtyOk(qty);
+    needFree(d, 'trade');
+    const item = ITEM[itemId] ?? reject('No such item.');
+    if (!Number.isInteger(price) || price < 1 || price > MAX_STALL_PRICE) reject('Price each lot at a whole number of groats.');
+    if ((d.inventory[item.id] ?? 0) < qty) reject('You do not have that many.');
+    d.inventory[item.id] -= qty;
+    if (d.inventory[item.id] === 0) delete d.inventory[item.id];
+    log(d, at, `Put ${qty} × ${item.name} up at the Waterhalle for ${price.toLocaleString('en-GB')} gr each.`);
+  });
+}
+
+/** Takes an unsold lot back from the stall into the character's own keeping. */
+export function unlistItem(s: GameState, itemId: string, qty: number, now: number): Pair {
+  return trade(s, now, (d, at) => {
+    qtyOk(qty);
+    const item = ITEM[itemId] ?? reject('No such item.');
+    d.inventory[item.id] = (d.inventory[item.id] ?? 0) + qty;
+    log(d, at, `Took ${qty} × ${item.name} back from your stall.`);
+  });
+}
+
+/**
+ * Buys from another player's stall: the buyer must be free in Bruges and able to pay; the seller is
+ * paid at once, wherever they are, and told. The items already left the seller when the lot went up.
+ */
+export function buyListed(
+  buyer: GameState,
+  seller: GameState,
+  itemId: string,
+  qty: number,
+  price: number,
+  now: number,
+): { buyer: GameState; seller: GameState; refusal: string | null } {
+  if (buyer.id === seller.id) return { buyer, seller, refusal: 'That is your own stall.' };
+  if (!seller.keptByServer) return { buyer, seller, refusal: 'That stall is not open.' };
+  const item = ITEM[itemId];
+  const cost = price * qty;
+  const b = trade(buyer, now, (d, at) => {
+    qtyOk(qty);
+    needFree(d, 'shop');
+    if (!item) reject('No such item.');
+    if (d.groats < cost) reject('Not enough groats.');
+    d.groats -= cost;
+    d.inventory[item.id] = (d.inventory[item.id] ?? 0) + qty;
+    log(d, at, `Bought ${qty} × ${item.name} from ${seller.name} for ${cost.toLocaleString('en-GB')} gr.`);
+  });
+  if (b.refusal) return { buyer, seller, refusal: b.refusal };
+  const sl = trade(seller, b.state.clock, (d, at) => {
+    d.groats += cost;
+    log(d, at, `${buyer.name} bought ${qty} × ${item!.name} from your stall for ${cost.toLocaleString('en-GB')} gr.`, 'good');
+  });
+  if (sl.refusal) return { buyer, seller, refusal: sl.refusal };
+  return { buyer: b.state, seller: sl.state, refusal: null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Houses between players (characters kept by the server only)
+// ---------------------------------------------------------------------------------------------
+
+/** What founding a house costs. */
+export const HOUSE_FOUNDING_COST = 500;
+
+/** Founds a players' house: the character must be in no house, free in Bruges, and pay the cost. */
+export function foundHouse(s: GameState, house: { id: string; name: string }, now: number): Pair {
+  return trade(s, now, (d, at) => {
+    if (d.house) reject(`You are already of ${d.house.name}.`);
+    needFree(d, 'found a house');
+    if (d.groats < HOUSE_FOUNDING_COST) reject(`Founding a house costs ${HOUSE_FOUNDING_COST.toLocaleString('en-GB')} gr.`);
+    d.groats -= HOUSE_FOUNDING_COST;
+    d.house = { id: house.id, name: house.name };
+    log(d, at, `You found the house of ${house.name}, for ${HOUSE_FOUNDING_COST.toLocaleString('en-GB')} gr.`, 'good');
+  });
+}
+
+/** Joins a players' house: the character must be in no house. */
+export function joinHouse(s: GameState, house: { id: string; name: string }, now: number): Pair {
+  return trade(s, now, (d, at) => {
+    if (d.house) reject(`You are already of ${d.house.name}.`);
+    d.house = { id: house.id, name: house.name };
+    log(d, at, `You join the house of ${house.name}.`, 'good');
+  });
+}
+
+/** Leaves the character's house, of its own will or turned out by its head. */
+export function leaveHouse(s: GameState, now: number, turnedOut = false): Pair {
+  return trade(s, now, (d, at) => {
+    if (!d.house) reject('You are of no house.');
+    log(d, at, turnedOut ? `You are turned out of ${d.house.name}.` : `You leave ${d.house.name}.`, turnedOut ? 'bad' : 'neutral');
+    d.house = null;
+  });
+}
+
 export function processAction(s: GameState, a: GameAction): GameState {
   const at = Math.max(a.at, s.clock);
   const d = clone(s);

@@ -198,13 +198,52 @@ be revisited before any player-versus-player feature ships (see §6).
 
 - **Multiplayer.** Duels against other accounts' characters need the server to own time and
   resolve fights, otherwise a client could forge both. That is a different trust model from every
-  other game in the portal and is a phase of its own.
-- **A player market.** Torn's item market is between players; here the Waterhalle is an NPC market.
+  other game in the portal and is a phase of its own. Its first piece is built (December 2026): a
+  character kept by the server (`keptByServer`, chosen at creation; every action through
+  `?act=1` at the server's time; see the build log), and duels between such characters
+  (`duelPlayer`, December 2026), a market between them at the Waterhalle (`rising_listings`), and
+  houses between players (`rising_houses`). Still deferred: taking a beaten player's purse, and a
+  house's shared purse.
+- **A player market.** Torn's item market is between players; here the Waterhalle is an NPC market,
+  and since December 2026 also holds lots from players' kept characters (see the build log).
 - **Stocks.** Banco di Niccolò already is the stock game.
 
 ---
 
 ## 7. Build log
+
+### Houses between players, 2026-12-20
+
+Kept characters found a house for 500 groats (`foundHouse`), join one by its invite code
+(`joinHouse`), and leave or are turned out by its head (`leaveHouse`). At most ten members; a house's
+standing is its members' added together; housemates cannot duel. A head who leaves hands the house to
+the member there longest, and the last one out closes it. Rows in `rising_houses` and
+`rising_house_members`; shown as the Houses place, for kept characters only. See
+`multiplayer-scope.md` §9.
+
+### The market between players, 2026-12-20
+
+Kept characters put lots up at the Waterhalle at their own price (`listItem`: the items leave them for
+the stall), take them down (`unlistItem`), and buy from each other (`buyListed`: the seller is paid
+at once). Stalls are rows in `rising_listings`, at most ten a character. No fee, and never from one's
+own characters. Shown as "From other players" in the Waterhalle. See `multiplayer-scope.md` §9.
+
+### Duels between players' characters, 2026-12-20
+
+Two accounts' kept characters can now fight (`duelPlayer` in `sim/actions.ts`, served by
+`?rivals=1` and `?duel=<id>`, shown as Rivals in the Duels place). Same fight, energy and Infirmary as
+a street duel, both characters brought to the server's time first; only a character free in Bruges
+can be attacked; the winner gains standing and experience, the loser goes to the Infirmary, and no
+purse changes hands. See `multiplayer-scope.md` §9 for the tests.
+
+### A character kept by the server, 2026-12-20
+
+The first step of duels between accounts (`multiplayer-scope.md` §4.4 and §9). A character created
+with "Kept by the server" is never saved by its browser: every action goes to the server, which
+stamps its own time, runs `processAction`, and stores the result; a refusal comes back with
+`whyIllegal`'s reason. The flag can only be set at creation, so no edited save can become one.
+`src/sim/serverKept.ts` checks an action's shape and replaces its time. An ordinary character is
+unchanged. Section 4's note on the client-authoritative model still describes ordinary characters.
 
 ### The guided first hour, 2026-11-08
 

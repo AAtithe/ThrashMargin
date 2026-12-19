@@ -1,5 +1,6 @@
 import { findCity } from './content';
 import type { Character, CharacterAssignment, GameState, Vessel } from './types';
+import { Refusal } from './refusal';
 
 export const STARTING_CONSCIENCE = 100;
 
@@ -58,14 +59,14 @@ export function assignCharacter(
   assignment: CharacterAssignment,
 ): GameState {
   const character = state.characters.find(c => c.id === characterId);
-  if (!character) throw new Error(`No such character: ${characterId}`);
-  if (character.status !== 'active') throw new Error(`${character.name} is no longer with the company`);
+  if (!character) throw new Refusal(`No such character: ${characterId}`);
+  if (character.status !== 'active') throw new Refusal(`${character.name} is no longer with the company`);
 
   if (assignment.type === 'aboard' && !state.vessels.find(v => v.id === assignment.vesselId)) {
-    throw new Error(`No such vessel: ${assignment.vesselId}`);
+    throw new Refusal(`No such vessel: ${assignment.vesselId}`);
   }
   if ((assignment.type === 'negotiate' || assignment.type === 'investigate') && !findCity(assignment.cityId)) {
-    throw new Error(`No such city: ${assignment.cityId}`);
+    throw new Refusal(`No such city: ${assignment.cityId}`);
   }
 
   return {

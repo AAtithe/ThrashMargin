@@ -46,7 +46,7 @@ import {
   type UnitKind,
 } from './rules';
 import { computerSides, isAlly, isEnemy, sidesOf, startOf } from './sides';
-import { addBuilding, addUnit, isStructure, log, newAiMemory, setupOf, updateExplored } from './state';
+import { addBuilding, addUnit, exploredOf, isStructure, log, newAiMemory, setupOf, updateExplored } from './state';
 // round6:B. Heroes in free play: the revive cooldown for a skirmish hero that falls.
 import { HERO_REVIVE_TICKS, TICKS_PER_SECOND } from './rules';
 // round7:planet begin
@@ -491,23 +491,28 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
   if (cd === undefined) return `${POWERS[power].name} is not available`;
   if (cd > 0) return `${POWERS[power].name} is not ready`;
   if (!Number.isFinite(x) || !Number.isFinite(y) || !onMap(s, Math.floor(x), Math.floor(y))) return 'Choose a point on the map';
+  // Ground this side has not scouted: never for a computer side, which sees the whole map (exploredOf null).
+  const seenBy = exploredOf(s, owner);
+  const unscouted = (k: number): boolean => seenBy !== null && seenBy[k] !== '1';
+  // Online battles: the Recon sweep shows what side 0 sees (s.recon), so it waits for per-side sweeps.
+  if (power === 'recon' && s.humans?.length) return 'The Recon sweep is not in online battles yet';
   if (power === 'paradrop' || /* Infantry Command (round 10) */ power === 'rangers') {
     // Paratroopers (and the Rangers) land on open ground the side has scouted (the computer sees the
     // whole map), never on top of the enemy's base.
     const tx = Math.floor(x);
     const ty = Math.floor(y);
-    if (owner === 0 && s.explored[tileAt(s, tx, ty)] !== '1') return power === 'rangers' ? 'The Rangers need ground you have scouted' : 'Paratroopers need ground you have scouted';
+    if (unscouted(tileAt(s, tx, ty))) return power === 'rangers' ? 'The Rangers need ground you have scouted' : 'Paratroopers need ground you have scouted';
     if (!passable(s, occupancy(s), tx, ty)) return 'Choose open ground for the drop';
     if (s.buildings.some(b => b.hp > 0 && isEnemy(s, owner, b.owner) && isStructure(b) && distToBuilding(x, y, b) <= PARADROP_CLEARANCE))
       return 'Too close to enemy structures for a drop';
   }
   // Air Command (round 9): the Air strike flies over ground the side has scouted (the computer sees the whole map).
-  if (power === 'airstrike' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Air strike needs ground you have scouted';
+  if (power === 'airstrike' && unscouted(tileAt(s, Math.floor(x), Math.floor(y)))) return 'The Air strike needs ground you have scouted';
   // Armour Command (round 11): the Smoke screen goes down on ground the side has scouted.
-  if (power === 'smoke' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Smoke screen needs ground you have scouted';
+  if (power === 'smoke' && unscouted(tileAt(s, Math.floor(x), Math.floor(y)))) return 'The Smoke screen needs ground you have scouted';
   // Naval Command (round 12): Shore bombardment on scouted ground within reach of one of the side's warships.
   if (power === 'bombard') {
-    if (owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'Shore bombardment needs ground you have scouted';
+    if (unscouted(tileAt(s, Math.floor(x), Math.floor(y)))) return 'Shore bombardment needs ground you have scouted';
     if (!bombardShip(s, owner, x, y)) return `Shore bombardment needs a warship within ${BOMBARD_REACH} tiles`;
   }
   return null;
@@ -624,6 +629,7 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     }
     case 'uplink':
       if (owner === 0) s.explored = '1'.repeat(s.mapW * s.mapH);
+      else if (exploredOf(s, owner) !== null) s.exploredBy = s.exploredBy!.map((e, o) => (o === owner ? '1'.repeat(s.mapW * s.mapH) : e));
       say('The Spy tapped the enemy Uplink: the whole map is revealed.');
       break;
     case 'factory':

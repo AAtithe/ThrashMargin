@@ -7,6 +7,8 @@ export interface NewGameOptions {
   seed?: string;
   /** Supplied by the caller: the sim never reads a clock. */
   createdAt: number;
+  /** A character kept by the server (GameState.keptByServer). Only the server passes it. */
+  keptByServer?: boolean;
 }
 
 /**
@@ -19,6 +21,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   const s: GameState = {
     rules: 'rising-1',
     id,
+    ...(opts.keptByServer ? { keptByServer: true } : {}),
     name,
     createdAt: at,
     rngSeed,

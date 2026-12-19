@@ -1,0 +1,802 @@
+# Multiplayer with live players: scope
+
+Status: scoping only. Nothing here is built. Written 2026-12-10 against `main` at the time of writing.
+
+The question: what it takes to let signed-in accounts play the portal's games against, or alongside,
+other live players, and in what order to do it.
+
+---
+
+## 1. The short answer
+
+"Make all eight games multiplayer" is not one project. It is one shared platform plus four different
+kinds of multiplayer, because the eight games run on four different clocks:
+
+| Kind | Games | What "live" means | Where the game runs |
+|---|---|---|---|
+| A. Turn-based | Thrash Margin, The Tea Race, Steady Eddie, Banco di Niccolò | Players take turns; each sees the other's move within a second of it being made | On the server, one action at a time |
+| B. Real-time battle | Fireline, The House of Niccolò | Everyone plays at once on a running clock | In every player's browser, kept in step by exchanging orders (lockstep) |
+| C. Persistent world | Niccolò Rising | Characters share one world; duels, markets, houses | On the server, which owns the clock |
+| D. Cohort | The Founder's Ledger | Not a contest. A group works the same scenario and compares decisions | Each browser, with a shared results board |
+
+Kind A fits today's hosting almost unchanged and four games are already half-way there because they
+have same-device hot seat. Kind B needs a new piece of infrastructure (a persistent connection), which
+the current Vercel setup cannot provide. Kind C is a trust-model change the Rising design doc already
+flagged. Kind D is a product decision more than an engineering one.
+
+Recommendation: build the platform once, pilot on Thrash Margin, then roll kind A across the other
+three turn-based games before touching kinds B and C. Rough size for the whole programme: 20 to 30
+engineering weeks. Kind A alone, all four games: 7 to 10 weeks.
+
+---
+
+## 2. What the codebase gives us today
+
+Facts established by reading the code, because the plan depends on them.
+
+1. Every game is client-authoritative. The browser runs the simulation and PUTs the whole state as a
+   JSON blob (`shared/portal/server/saves.ts`). The server never runs a rule. It checks the save's
+   size and version and stores it. Fine for one player; unusable for two, because either browser
+   could write any state it likes.
+2. Saves are owned by one account. `games.owner_id` is a single user; every query filters on it.
+   There is no notion of a second account touching a game.
+3. Optimistic concurrency already exists. Each save carries a version and a stale one gets 409. That
+   is the right primitive for turn-based play and carries straight over.
+4. `games.mode` already exists with the comment `'single' | 'pvp'`. Every row is `'single'`. Someone
+   anticipated this; nothing uses it.
+5. Same-device hot seat exists in four games: Thrash Margin (`hotseat` in its config), The Tea Race
+   and Steady Eddie (human captains or hauliers, with a handover card), and Banco di Niccolò (one
+   "hotseat house" a human controls). The rules for more than one human seat, whose turn it is, and
+   what each human may do are therefore already written and tested. Online play in these games is
+   mostly a change of where the action comes from, not of the rules.
+6. The simulations are pure and deterministic in seven of eight games: no `Math.random`, no clock,
+   dice from a seeded `rng.ts`, an illegal action returns the same object. That is what makes
+   server-side play and lockstep possible at all. The exception is Banco di Niccolò, whose sim still
+   calls `Math.random()` (`expedition.ts`, `credit.ts`, `freeplay.ts`). It must be moved to a seeded
+   RNG before it can go online, and doing so changes its outcomes, so its harness results must be
+   re-recorded deliberately.
+7. The server can already run a game's rules. Thrash Margin's API imports its `shared/sim` to build
+   and check saves. The PROGRESS.md history of a cross-package import breaking production applies: a
+   game's server code may only import from inside its own package (or a `sync-shared` copy).
+8. Hosting is Vercel serverless on the Hobby plan, with all game saves behind one function
+   (`api/play/[kind].ts`) to stay under the 12-function limit. Serverless functions cannot hold a
+   WebSocket open, so there is no push channel to a browser today.
+9. The Content-Security-Policy in `vercel.json` has `connect-src 'self'`. Any realtime service on
+   another host (Supabase Realtime, a relay on Render, Ably) is blocked until that line is widened.
+10. Auth is the portal's own JWT (`JWT_SECRET`), not Supabase Auth. Supabase Realtime's access
+    control expects Supabase-signed tokens, so using it needs either a token exchange or a relay that
+    verifies our JWT itself.
+
+---
+
+## 3. The shared platform (build once, in `shared/portal/`)
+
+Same pattern as saves and auth: originals in `shared/portal/`, copied into each game by
+`npm run sync-shared`.
+
+### 3.1 Data
+
+New tables in `db/schema.sql` and `packages/thrash-margin/api/_lib/schema.ts`:
+
+- `matches`: id, game key, status (`lobby`, `active`, `finished`, `abandoned`), ruleset and config,
+  the authoritative state, version, seed, created and updated times, the turn clock settings.
+- `match_seats`: match id, seat index, user id (NULL for a computer seat), joined at, last seen,
+  status (`invited`, `joined`, `left`, `replaced_by_ai`).
+- `match_actions`: an append-only log. Match id, sequence number, seat, action JSON, applied at.
+  The log is the source of truth; the state is a cache of replaying it. This gives replays, dispute
+  resolution and a bug report for free, and it is the same idea Fireline's long-campaign doc listed
+  as a wanted feature.
+- `match_invites`: invite code, match id, expiry, created by.
+
+Keep these apart from `games`. Multiplayer state is not owned by one account, and reusing `games`
+would mean loosening the `owner_id` filter that every single-player query relies on.
+
+### 3.2 Endpoints
+
+All behind `requireUser` and the game-access check, inside the existing `api/play/[kind].ts`
+dispatcher or one new function `api/match/[action].ts` (one function, so the Hobby limit holds):
+
+- create a match (host picks config, seats, computer opponents);
+- join by invite code; leave; list my matches;
+- `POST action`: the heart of it. Load the match, check the caller holds the seat whose turn it is,
+  run the game's own reducer (`step(state, action)`), reject if it returns the same object (the
+  existing illegal-move signal), append to the log, save with the version check, return the new
+  state;
+- `GET state?since=version`: fetch the current view.
+
+### 3.3 Rules the platform must hold
+
+These follow directly from the invariants in CLAUDE.md:
+
+- No guest seats. Every human seat is a signed-in, active account. A suspended account's seat stops
+  acting at once, because `getUser` already refuses it on every request.
+- Game access applies to every seat. An invite to a game the invitee's account lacks is refused
+  with 403, the same as opening it.
+- The server checks seat ownership on every action. The client never says which seat it is; the
+  server derives it from the JWT.
+- Deleting an account must not delete other players' matches. Its seats pass to a computer player.
+- Rate limits per account on actions and on match creation, using the existing `rate_events`.
+- Size limits: the per-account 25 MB storage cap does not map cleanly onto shared state. Count a
+  match against its host, and cap active matches per account.
+
+### 3.4 Live updates (the push channel)
+
+Turn-based play works on polling alone, but "live" means the other player's move appears without a
+refresh. Three options:
+
+| Option | For | Against |
+|---|---|---|
+| Supabase Realtime (Broadcast or Postgres changes) | Already in the stack, no new vendor, cheap | Needs a token exchange from our JWT to a Supabase-signed one, plus row policies; CSP change |
+| A small WebSocket relay on Render or Fly (Node, around 200 lines) | Verifies our own JWT directly; we control it; also serves kind B | A second service to deploy, monitor and pay for (low, single digits per month to start) |
+| A managed service (Ably, Pusher, PartyKit, Cloudflare Durable Objects) | No servers to run | New vendor, new data processor for GDPR, per-message pricing |
+
+Recommendation: start kind A with short polling (every 2 to 3 seconds while a match is open and it
+is not your turn). It ships the pilot with zero new infrastructure and proves the platform. Add the
+relay on Render when kind B starts, and switch kind A's notifications onto it then. Doing the relay
+first would put the riskiest new piece of infrastructure in front of the easiest game.
+
+---
+
+## 4. Game by game
+
+### 4.1 Thrash Margin (kind A, the pilot)
+
+Pure `step(state, action)`, already imported by the server, hot seat with multiple human factions,
+AI factions that play between human turns. Online play: each human faction is a seat; ending a turn
+runs the AI factions server-side until the next human's turn.
+
+Work: wire the reducer behind the action endpoint, a lobby panel for create and join, a waiting
+state ("Waiting for Alex"), turn timers with an AI takeover for a player who walks away.
+
+Hidden information: Thrash Margin has `fogOfWar`. If the server sends the whole state, the other
+player can read it in the browser's developer tools. Decide whether to redact per seat. For a private
+portal among colleagues, shipping without redaction and saying so is defensible; for anything wider
+it is not.
+
+Size: 2 to 3 weeks on top of the platform.
+
+### 4.2 The Tea Race and Steady Eddie (kind A)
+
+Steady Eddie is a fork of The Tea Race, so the work is done once and copied. Both already have human
+captains or hauliers and a handover card, which online play replaces with "Waiting for…". The Tea
+Race's design doc records that turn order is worth more than difficulty; online play makes that a
+fairness issue between real people, so the seating order should be drawn from the match seed and
+shown.
+
+The sabotage window (buying shares off the leader) is the one place where two players may want to
+act at once. Keep it turn-ordered, as the rules already are.
+
+Size: 2 weeks for the first, 1 for the second.
+
+### 4.3 Banco di Niccolò (kind A, with a prerequisite)
+
+First, replace every `Math.random()` in `src/sim/` with the seeded RNG and bring the sim under the
+same purity rule as the others. This is worth doing even if multiplayer never ships: it makes Banco
+replayable and testable like the rest.
+
+Then the existing "hotseat house" becomes "a human house": each human runs a house; the weekly
+advance waits until every human has submitted their week (simultaneous turns, not sequential, since
+a week is one shared step). The `HotseatDecision` attached to `ADVANCE_WEEK` is already the right
+shape: collect one per human seat, then advance.
+
+Size: 1 to 2 weeks for the RNG work, 2 to 3 for online houses.
+
+### 4.4 Niccolò Rising (kind C)
+
+The design doc (§6, phase 7) already says it: duels against other accounts need the server to own
+time and resolve fights. Its sim is pure and `advance(state, now)` takes the time as an argument, so
+the change is that the server supplies `now`, not the browser.
+
+Scope it as asynchronous first, the way Torn is: attack another character, the server resolves the
+duel against both saved states, both players see the result. Shared market and houses come after.
+No live connection needed for the first release.
+
+Size: 3 to 5 weeks.
+
+### 4.5 Fireline (kind B)
+
+Real time at 10 ticks a second, up to four sides, up to about 700 units in Grand War, fog of war,
+saves every 15 seconds. Running it on the server would mean a long-lived process per battle doing
+the full simulation; that is not serverless and it is expensive.
+
+The standard answer for a deterministic RTS is lockstep: every browser runs the same simulation; the
+only thing sent is each player's orders, stamped with the tick they take effect (two or three ticks
+ahead, so 200 to 300 ms of input delay, which is normal for the genre). The relay forwards orders and
+holds the log. Every few seconds each browser sends a hash of its state; a mismatch is a desync and
+is a bug.
+
+Fireline is well placed for this: deterministic `step`, byte-identical replays already tested, seats
+and teams already modelled for three- and four-sided battles. The work that remains:
+
+- an orders log; today the UI mutates state directly in places, and every player input must become
+  a serialisable command applied at a given tick;
+- the relay (section 3.4);
+- a desync harness in `scripts/`: two simulations fed the same orders with different delays must
+  hash identically at every checkpoint;
+- reconnect: a player who drops reloads from the last checkpoint and replays the log;
+- the guided tour and the speed controls must be off in online battles (no one may pause or speed
+  up a shared clock alone).
+
+Known limit: in lockstep every browser holds the whole state, so fog of war can be read from the
+developer tools. Accept it for a private portal or do not ship competitive Fireline.
+
+Start with 1v1 skirmish on standard maps, then 2v2. Leave Grand War and the campaign single-player.
+
+Size: 6 to 9 weeks, most of it the orders log and the desync testing.
+
+### 4.6 The House of Niccolò (kind B, simpler)
+
+Real time on a day clock (`ADVANCE {days}`), four rival houses. Online play: humans replace rival
+houses. The clock is shared, so speed and pause need an agreed rule (slowest player sets the speed;
+any player can pause, with a limit). Orders already save at once, so it is closer to lockstep than
+Fireline: orders stamped with the day they apply.
+
+Size: 3 to 4 weeks once Fireline's relay exists.
+
+### 4.7 The Founder's Ledger (kind D)
+
+A single-player CEO coaching engine (`src/ledger/engine.js`, with an optional Claude coach). Head-to-
+head play does not fit its purpose. What does fit: a cohort mode, where a group (a leadership team,
+a training cohort) runs the same scenario seed and, after each stage, sees how the group decided and
+what it cost, without names unless each person opts in.
+
+This is a product decision for the owner before it is an engineering one. Size, once decided: 2 to 3
+weeks.
+
+---
+
+## 5. Order of work
+
+| Phase | Content | Size | Depends on |
+|---|---|---|---|
+| 0 | Decisions in section 7. Platform: tables, invite and lobby endpoints, action endpoint, polling client in `shared/portal/client/`, `test:api` coverage | 3 to 4 weeks | none |
+| 1 | Thrash Margin online, two humans plus AI factions, polling | 2 to 3 weeks | 0 |
+| 2 | The Tea Race, then Steady Eddie | 3 weeks | 1 |
+| 3 | Banco di Niccolò: seeded RNG, then online houses | 3 to 5 weeks | 1 |
+| 4 | Niccolò Rising: server clock, asynchronous duels | 3 to 5 weeks | 0 |
+| 5 | Relay service; move kind A notifications onto it; Fireline 1v1 lockstep | 6 to 9 weeks | 0 |
+| 6 | The House of Niccolò online houses | 3 to 4 weeks | 5 |
+| 7 | The Founder's Ledger cohort mode | 2 to 3 weeks | decision |
+
+Phases 3, 4 and 5 can run in parallel once phase 1 has proved the platform.
+
+## 6. Testing
+
+Every working practice in CLAUDE.md carries over, plus:
+
+- `npm run test:api`: matches, seats, invites, seat ownership on every action, game access for every
+  seat, suspension mid-match, account deletion mid-match, version conflicts from two players acting
+  at once.
+- Each game's `drive` harness gains a two-seat run: two scripted players through the server's action
+  path, asserting the server's state equals a local replay of the action log.
+- Fireline: the desync harness above, over the usual wide seed set, in `npm run check`.
+- A browser test with two contexts (two signed-in accounts) playing a short match end to end, in the
+  style of `npm run tours`.
+
+## 7. Decisions needed before any build
+
+1. Who may play whom. Today game access is per account and admin-controlled. Multiplayer can only
+   pair accounts that both hold the game. Is that enough, or do matches stay within groups?
+2. Hidden information. Accept that fog of war can be read by a determined player (private portal),
+   or pay for per-seat redaction in kind A and keep competitive Fireline off the table.
+3. Abandonment. How long before an absent player's seat goes to the computer, and does that count as
+   a loss.
+4. The three Dunnett games and the two after Ocean Trader. Their design docs mark them private, and
+   Banco's says never to be distributed or hosted publicly. Inviting more players widens who sees
+   them. Keep them limited to admin-approved accounts, as now, or leave them out of multiplayer.
+5. Hosting for phase 5: the relay on Render (recommended) or a managed service, which then needs to
+   go on the firm's processor list.
+6. The Founder's Ledger: cohort mode wanted or not.
+
+---
+
+## 8. Risks
+
+- Scope creep across eight games at once. The platform will be designed wrong in some way until a
+  real game has used it. That is why one game pilots before the others start.
+- Turn-based matches stall when one player stops coming back. Without turn timers and a takeover
+  rule, the feature produces a list of dead matches.
+- Lockstep desyncs are the hardest bugs in this codebase's future: one floating-point or iteration-
+  order difference and two players see different battles. The existing determinism discipline is
+  the defence; the desync harness is what enforces it.
+- Vercel Hobby's function limit. Multiplayer endpoints must share an existing function or the one
+  new one.
+- Cost: modest for kind A (more database writes, no new service). Kind B adds a running service.
+
+---
+
+## 9. Build log
+
+### 2026-12-11: Phase 0, step 1: the match tables and the server library
+
+Built slowly, as asked: the data and the rules of a match, with no endpoint and no screen, so
+nothing a player can reach has changed.
+
+- Three tables, `matches`, `match_seats` and `match_actions`, in `db/schema.sql` and created by the
+  API on first use (`shared/portal/server/schema.ts`), closed to Supabase's Data API like every
+  other table.
+- `shared/portal/server/matches.ts`, copied into every game by `npm run sync-shared`: create a match
+  with an invite code, join, leave a lobby, start, apply one seat's action through the game's own
+  reducer, read a match through the seat's view, list an account's matches, and read the action log
+  once a match is over.
+- Decisions taken in the code, each reversible:
+  - only seated accounts can read or act in a match; a guessed id answers exactly as a missing one;
+  - every function matches on the game key, so one game's handler cannot reach another game's match;
+  - reading a match needs the game's rules, not an optional view, so a handler cannot forget the
+    view and hand every seat the whole state;
+  - the action log is closed until the match ends, because during play it would bypass the view;
+  - a deleted account's seat empties and its match carries on for the others; its moves stay in
+    the log;
+  - leaving a running match is refused until a game decides what happens to the seat (section 7,
+    decision 3);
+  - at most 10 open matches per account per game, joining included.
+- `npm run test:api`: 51 new checks per database pass, using a toy game (seats take turns adding 1
+  to 3; first to 10 ends it). Covers seats, turns, illegal and oversized actions, stale boards,
+  two players joining at once, the same move sent twice at once, polling, the view, replaying the
+  log to the final state, the cap, and account deletion mid-match.
+
+### 2026-12-12: Phase 0, step 2: the endpoint, and Thrash Margin's rules behind it
+
+Still no screen. Thrash Margin can now be played online end to end through the API, by admin
+accounts only.
+
+- `shared/portal/server/matchApi.ts` (copied into every game): the HTTP side of a match, as
+  `/api/play/<game>?op=list|get|create|join|start|leave|act|log`. One more module inside the
+  existing `api/play/[kind].ts` function, so the Vercel function count is unchanged. A game offers
+  online play by adding one line to `MATCH_HANDLERS` there.
+- Sign-in, then the account's access to the game, then (for now) admin only. The admin gate comes
+  off when the screen ships; until then nothing on screen offers online play, so nobody else should
+  reach it.
+- Creating and joining share a rate limit: 30 an hour per account.
+- `packages/thrash-margin/api/game/match.ts`: built on the existing hot seat. Seat 0 plays faction
+  1, seat 1 plays faction 2, computer factions play inside END_TURN as before. The server chooses the
+  dice seed, so neither player picks the dice. Always two seats; the tutorial map and the campaign
+  are single-player.
+- Fog of war is forced off in online matches. Both browsers receive the whole board, so fog would
+  only hide the enemy from players who never open the developer tools: a promise the game could
+  not keep. It comes back when the server can send each seat only what it may see.
+- `parseAction` (`shared/sim/validate.ts`): moves now arrive from the network, so the server first
+  checks their shape (whole numbers in range, known names, nothing extra). Legality is still
+  `explain`'s alone. `npm run drive:tm` checks that every move the computer proposes in every
+  whole game passes it unchanged (14,383 assertions, up from 11,915).
+- `npm run test:api` plays a whole online match through the real dispatcher, both seats making the
+  computer's choices one request at a time, and after every move compares the server's board with
+  a local replay. They never differed. That matters more than it looks: Postgres stores JSON with
+  its keys reordered, and if any rule depended on key order the server and the browsers would be
+  playing different games.
+
+Next step: the screen. A lobby panel in Thrash Margin to create, join by code and start; the game
+screen driven by the match instead of a save, polling while it is the other player's turn.
+
+### 2026-12-12: Phase 0, step 3: the screens, The Tea Race and Steady Eddie, and open to everyone
+
+Three games can now be played online from their own screens, by any account that has the game.
+
+- **The admin gate is off.** `api/play/[kind].ts` checks sign-in and the account's access to the
+  game, then hands the request to the game's match handler. `npm run test:api` now checks that an
+  ordinary account can list, create and join.
+- **The shared browser client**, `shared/portal/client/matchClient.ts` (copied into every game as
+  `lib/matchClient.ts`): typed calls for every request, a signed-out answer read as such, and the
+  invite code shown as `ABCD-EFGH` and read back however it is typed.
+- **How a browser plays a match.** Each game has a `useGameMatch` hook that gives the game screen the
+  same interface a saved game does. A move is applied locally at once, with the same rules the
+  server runs, then sent to the server in order with the version it was made on. The server's reply
+  only confirms; if it refuses, the local board is dropped and the server's loaded. While another
+  player has the turn, or the match waits in its lobby, the hook asks every 3 seconds whether
+  anything changed (the "no change" answer carries no board), and stops asking while the tab is
+  hidden.
+- **Thrash Margin**: an Online choice beside Players in the lobby, join by code, a list of the
+  account's matches, the waiting room (`/match/:id`), and the game screen with a waiting screen over
+  the board between turns. No undo online, since an accepted move is the other player's game too.
+- **The Tea Race and Steady Eddie**: `src/sim/online.ts` in each holds the match rules, called by the
+  server (`api/game/match.ts`) and by the browser alike, so the two cannot disagree. Two to six
+  accounts, seated first as p1 to pN, then any computer rivals the host asked for; the server picks
+  the seed. Built on hot seat: only the seat with the turn may move, and the handover card is taken
+  inside the move, since each player has their own screen. Every action has a strict shape check.
+  The lobby gains Where (this device or online) and an Online matches panel; the board stays live
+  while others play, with the turn bar saying whose turn it is. Everything in these two games is
+  public, so nothing needs hiding from a seat.
+- **Tests.** Each game's harness plays four whole online games, every move sent as JSON, checked
+  against the reducer and against a state with its keys reordered (as Postgres returns them), with
+  refusals for every malformed shape and every out-of-turn seat. `npm run test:api` plays both games
+  through the endpoint, three accounts and a computer rival, 160 moves each, comparing the server's
+  board with the browser's rules after every move (1,071 checks). A two-account Playwright drive
+  (scratch, not in the repo) created, joined, started and played three rounds of each game,
+  including a reload mid-turn, as ordinary accounts, with no page errors.
+
+Not done yet: a "your turn" mark in the match list, a match name in the list, a nudge or time limit
+for a player who never moves, and leaving a match once it has started (all four done in step 4).
+
+### 2026-12-12: Phase 0, step 4: turn limits, the computer taking a seat, leaving, and turn reminders
+
+A match no longer depends on every player coming back.
+
+- **Whose turn, since when.** `matches` gains `name`, `turn_hours`, `turn_seat`, `turn_key`,
+  `turn_since` and `nudged_at`; `match_seats` gains `retired_at` and `retired_why`. A game's
+  `MatchRules` gives `turnOf(state)` (the seat waited on and a key for the turn) and `title(state)`;
+  `stampTurn` in `matches.ts` restarts the clock and clears the reminder only when the key changes,
+  so moves within a turn do not reset it. An act reply carries the new clock.
+- **Turn limit.** The host picks a day, three days (the default), a week or none when creating the
+  match; anything else is stored as none. Past the limit, any other seated player may hand the
+  stalled seat to the computer (`op=handover`, body `{ seat }`): refused before the time is up
+  (`not_late`), with no limit (`no_limit`), for one's own seat or a seat not on turn (`illegal`).
+- **The computer takes a seat.** `MatchRules.retire(state, seat)` in each game: `retireOnline` in
+  The Tea Race and Steady Eddie (`src/sim/online.ts`), `retireTm` in Thrash Margin
+  (`shared/sim/online.ts`). The seat's piece becomes a computer one, the table is told in the log
+  (and, in Thrash Margin, in the other player's dispatch), and if it was that seat's turn the
+  computer plays it out and ends it. Pure, like the rest of each engine. The server logs it as an
+  `@retire` move under that seat and marks the seat; a retired account can still read the match but
+  cannot move (`retired`). With no seated account left the match is abandoned; in Thrash Margin,
+  with both humans gone, the game's own victory check ends it as finished.
+- **Leaving a running match.** `op=leave` after the start does the same with why `left`.
+- **The list.** `listMatches` gives each match's name, `yourTurn` (such matches first) and whether
+  the account's seat was taken; `describeMatch` in `matchClient.ts` words a row, so the three games
+  agree: "Your turn", "Their turn", "Watching: the computer plays your captain".
+- **The screens.** A shared `MatchBar` (`shared/portal/client/MatchBar.tsx`) under each online game's
+  header, and on Thrash Margin's waiting card: whose turn and for how long, the time left (rounded up),
+  the hand-over button once late, and Leave match; both actions confirm in place. Times are measured
+  against the server's clock, not the browser's. The lobbies offer the limit (`TurnLimitField`).
+  The screens now also poll every 30 seconds during the player's own turn, so a tab left open learns
+  that its seat was handed over.
+- **Turn reminders.** `packages/thrash-margin/api/_lib/turnNudges.ts`, run by the existing daily cron
+  (`api/outreach-monthly.ts`, 09:00 UTC; no new function): one email per turn to a player whose turn
+  has waited 12 hours, never to an inactive account, a retired seat, or anyone who turned reminders
+  off (`users.turn_emails`: the Profile page's Emails toggle, or the email's own link, which
+  `api/unsubscribe.ts` serves under `?u=` with its own HMAC, GET showing a button and only POST
+  acting). Each batch is claimed and committed before sending, under a lock a second run skips, and
+  the claims are undone if the email service refuses. Needs `RESEND_API_KEY`, `OUTREACH_FROM` and
+  `CRON_SECRET`, as the monthly letter does.
+- **Tests.** Harness sections in all three games (on turn and off, twice, an unknown seat, replay,
+  a reordered state, all humans gone, an event waiting on the seat). `npm run test:api` adds the
+  limits offered, every hand-over refusal, a hand-over after backdating the clock, the move log
+  entry, leaving on one's own turn, the list's marks and order, abandonment, and the reminders with
+  the email service stubbed (1,183 checks). A Playwright drive (scratch) of all three games: pick a
+  limit, play, backdate the clock, hand over from the other screen, see the retired player told,
+  check both lists, leave; 34, 34 and 26 checks, no page errors.
+
+Next games by the plan in §5: Banco di Niccolò needs its hidden information split out first (§4.3);
+Fireline and Niccolò Rising are real time and need the relay of phase 2.
+
+### 2026-12-13: Phase 3, step 1: Banco di Niccolò's dice come from the save
+
+The first half of §4.3. Banco's engine called `Math.random` in about 25 places across nine files and
+kept three module-level id counters, so the same week could not be run twice with the same result,
+which a server checking a browser's week needs. Now `processAction` opens one seeded stream per action
+on `GameState.rngSeed` (`packages/niccolo/src/sim/rng.ts`), passes its `rand` to every function that
+rolls, and stores where the stream ended; ids come from the same stream. No probability changed.
+`scripts/drive-replay.ts` proves it (source scan, byte-identical replay of campaign and free play,
+a mid-game JSON resume, old saves without a seed). All eight Banco suites pass (533 checks), and its
+guided tour passes in the browser.
+
+Still to do before Banco can go online: the engine throws on an illegal order where the server needs
+the same state back (the other online games' rule), and the hot-seat house becomes a human house per
+account, with the week advancing once every human has submitted (§4.3's second half).
+
+### 2026-12-17: Phase 3, step 2: a refused Banco order gives the state back
+
+Banco's 104 refusals now throw a `Refusal` (`packages/niccolo/src/sim/refusal.ts`) that
+`processAction` turns into the same object back, so a server can judge a Banco move exactly as it
+judges the other three games': by reference. `tryAction` returns the reason too; the save hooks use
+it, so players see the same sentences. Anything thrown that is not a `Refusal` is a bug and still
+surfaces. `scripts/drive-refusals.ts` covers every order type and the malformed values a hostile
+client could send. Nine Banco suites (803 checks) and its guided tour pass.
+
+Next for Banco: online houses (§4.3's second half). Each account runs a house, the week advances once
+every human has submitted, and each house sees only what it should of the others. That needs the
+match platform to take a move from every seat in the same turn, which it does not do yet.
+
+### 2026-12-18: Phase 3, step 3: a turn that waits on several seats at once
+
+The platform half of Banco's online houses. A game's `MatchRules.turnOf` may now return
+`{ seats, key }`: every seat still to send its orders for the round. `matches.turn_seats` stores them
+(`turn_seat` stays as the first, for anything that reads one), and a seat leaves the list once it has
+sent; the key is the round's, so the clock runs on for the others and restarts only with a new round.
+
+- **Lists**: "Your turn" for every seat still waited on, and only those.
+- **Reminders** move from the match to the seat (`match_seats.nudged_key`, the turn key that seat was
+  last emailed about), so in a round every player still to send gets one, once, and one who has
+  sent gets none. The upgrade carries a running match over: its waiting seat is listed, and a
+  player already reminded is marked as such, so nobody is emailed twice for the same turn.
+- **Hand-over**: past the limit, any seat still waited on (never one's own, never one that has sent)
+  may be handed to the computer.
+- **The bar** (`MatchBar`, `turnSeats`) names everyone still to play and offers a hand-over button for
+  each late one; with one seat it reads as before. The three online games pass the list through.
+- **Tests**: `npm run test:api` plays a made-up three-seat game in rounds through the real match code
+  (hidden orders seen as "sent", sending twice refused, a round resolving, reminders to exactly the
+  seats still to send and only once, a failed send undone for every seat, a late seat handed over
+  while one that has sent cannot be). Keeping only the first waiting seat fails it 8 ways a pass. The
+  Tea Race and Thrash Margin two-player browser drives, rerun, caught one real bug: the hand-over
+  confirm did not appear for seat 0. Fixed; both pass (34 and 26 checks). `check:ui` passes.
+
+Next: Banco's online houses themselves. Its engine has one house played by the player and a hot-seat
+second house; that becomes one house per account, its week advancing once every house has sent its
+orders, with each house seeing only its own books and what its agents learn of the others.
+
+### 2026-12-19: Phase 3, step 4: Banco's week split into the shared world and each house
+
+Banco kept one house per game, with the player's books at the top of the state beside the market, and
+its weekly advance moved both in one interleaved pass. `advanceWeekForHouses` (in
+`packages/niccolo/src/sim/actions.ts`) now advances any number of houses sharing one world, in four
+stages: the calendar and exchange rates (world); each house's dues, wages, escorts, fleet and sheds;
+the market, which pools every house's forced sales (`mergeScarcity`), then flows and drifts, takes
+the noble houses' trade, takes each house's agents' lies to the rivals in seat order, lets the rivals
+trade, and starts and ends market events (world); then each house's intelligence, voyages, sabotage,
+estate, expedition and news. Single-player is one house through the same function.
+
+**Decided here:** a house's trades during the week move only its own copy of the market; the copies
+are pooled when the week closes. Within a week each house sees the market as it opened plus its own
+trades, which is what simultaneous orders mean, and two houses selling the same good move its price
+twice as far as one.
+
+**Proof that nothing changed for one player:** `scripts/drive-golden.ts` holds fingerprints of five
+whole games (332 weeks: 129 voyages, 90 loans and bills, 20 agent plants in rivals, 15 voyage losses,
+a bankruptcy), recorded on the engine before the split and played by a new scripted player
+(`scripts/bot.ts`). All 38 match after it; one extra roll anywhere in the week breaks all five games.
+`scripts/drive-houses.ts` tests the shared path: one house through it equals the single-player week,
+three houses leave every week in one world over 40 weeks, a house's orders never reach another's
+purse, fleet, books or agents, the pooling arithmetic and bounds, and two houses' agents inside one
+rival. All eleven Banco suites pass.
+
+Next: `src/sim/online.ts` for Banco, the match state (one world, one house per seat), the orders a
+seat may send, sending the week, `turnOf` returning every house still to send, what each seat may
+see of the others, and a house handed to the computer; then the server's `MatchSpec` and the screens.
+
+### 2026-12-19: Phase 3, step 5: Banco's online rules
+
+`packages/niccolo/src/sim/online.ts`, pure, for the server and the browser alike. Nothing is served yet.
+
+- **A match** is one free-play world with one house per account, two to four of them (four keeps a
+  long match well inside the portal's 512 KB: a four-house match measured 205 KB at week 89), plus
+  the computer rivals the host asks for and free play's goal. Each house has its own id, name and
+  dice; the world has its own dice, used only to turn the week.
+- **Orders**: every single-player order except the week's advance, checked for shape and rebuilt from
+  its known fields (`parseBancoOrder`), then run on that house through the single-player engine, so
+  a refusal gives the same reason as offline. `END_WEEK` ends a house's week.
+- **The week turns** when the last house still playing ends it: sales pooled into the one market,
+  `advanceWeekForHouses` once, and every house leaves holding the very same world objects. The order
+  in which houses send makes no difference to the result.
+- **Who is waited on** (`turnOfBanco`): every house still playing that has not ended its week, keyed
+  by the week, in the platform's round form from step 3.
+- **What a seat sees** (`viewBanco`): its own house whole (with its own dice, which draw only its own
+  orders, as in a single-player save); of the others, name, net worth, whether out, whether their week
+  is in. Never another house's books, agents or news, and never the world's dice.
+- **A house handed over** (`retireBanco`) is kept by a steward who sells what its ships carry, brings
+  empty ships home and starts nothing new; it never holds the table up. A bankrupt house sits the
+  week out, as offline.
+- **The end** (`judge`): free play's goal across every house and rival together; a house that is out
+  ranks below every house still trading. With no player left, the match ends as it stands.
+
+`scripts/drive-online.ts` (71 checks, in `npm run drive`) covers setup, 20 shapes no screen sends,
+orders touching only their own house, the week's waiting and turning, whole three-house matches sent
+as JSON messages (repeatable, independent of the order seats send in, resumable from a save), what a
+seat sees, the steward, bankruptcy and all three goals. Two mutations (keep waiting on a house whose
+week is in; give a seat every house) fail it 11 and 3 ways. Found on the way: an early version
+ranked a bankrupt house first in "last house solvent" on its remaining net worth; fixed. Matches are
+compared in canonical form (sorted keys), because a field set to `undefined` changes its position in
+the JSON text after a save without changing anything in the game.
+
+Next: the server's `MatchSpec` for Banco (create with names, rivals and goal; build; the rules
+above), `npm run test:api` through the endpoint, then the browser: the lobby's online choice, the
+match list, and the game screen played from a view with "End my week" and the shared `MatchBar`.
+
+### 2026-12-19: Phase 3, step 6: Banco online on the server
+
+`packages/niccolo/api/game/match.ts` is Banco's `MatchSpec`, one line in `MATCH_HANDLERS`
+(`api/play/[kind].ts`), served at `/api/play/niccolo?op=...` like the other three. Create takes two to
+four houses, the computer rivals (0 to 3, default 2), free play's goal (an unknown goal reads as
+"first to the target") and a name; the server picks the world's seed. Build is `createBancoMatch` with
+the seated accounts' names; the rules are step 5's, with the seat's view always applied. No new
+Vercel function and no schema change: the round form of `turnOf` (step 3) carries the rest.
+
+`npm run test:api` plays a three-account match through the endpoint for six weeks: each house's
+orders are chosen by the scripted player from what its own seat is shown, sent one by one, and every
+reply is compared with the same rules run locally (none differed; the stored match equals the local
+one). It checks the refusals (a week already in, the week's advance, a malformed order), that each
+seat reads only its own house, the lists, a late house handed to the steward (and one whose week is
+in refused), a player leaving, and the log closed while the match runs (1,379 checks). Serving each
+seat the whole match instead of its view fails it.
+
+Next: the screens. Banco's lobby offers Online beside its single-player modes, the match list, the
+waiting room, and the game screen played from the seat's own house with "End my week", the table of
+houses, and the shared `MatchBar`.
+
+### 2026-12-19: Phase 3, step 7: Banco online in the browser
+
+Banco di Niccolò can now be played online. Free play gains a Where choice in the lobby (on this
+device, or online with friends: two to four houses and a turn limit), an Online matches panel (join
+by code; your matches, those waiting on your week first), the waiting room at `/match/:id`, and the
+ordinary game screen played from your own house.
+
+- `hooks/useBancoMatch.ts` gives the game screen the interface a save does, with this seat's house as
+  the state. An order runs at once through the single-player engine on that house, exactly as the
+  server will run it (the view carries the house's own dice, so even a new loan's id matches), then
+  goes to the server; a refusal shows the engine's own reason. Orders carry no version: in a round
+  game other houses' orders move the match while this one gives its own, so the shared client's
+  `act` now takes the version as optional.
+- The game screen's `online` mode: "Advance one week" becomes "End my week" (sending any orders still
+  on their way first), then "Your week is in"; under the header, `components/OnlineStrip.tsx` holds the
+  shared `MatchBar`, a row per house (net worth, week in or still giving orders, kept by a steward,
+  out), whom the week waits on, and the final standings once decided. Nothing deletes an online game
+  (Leave match hands the house over) and there is no guided tour online.
+- A Playwright drive with two accounts (scratch, not in the repo): Online chosen and explained, the
+  invite code, joining with it typed loosely, Start held until every house is taken, both moved onto
+  the game, the clock naming the other house still to play, a cloth purchase shown at once and kept
+  after a reload, one week in and the other house's table showing it, the last week in turning the
+  week for both screens by themselves, and the list's "Your turn": 19 checks, no page errors.
+  `check:ui`, `check:loading` and the guided tour pass for Banco.
+
+What is still to do for Banco online: nothing for play. A computer house for an empty seat at the
+start (as the Tea Race's computer captains) is not offered; the rivals fill that role.
+
+### 2026-12-20: Phase 4, step 1: a Niccolò Rising character kept by the server
+
+Duels between accounts (§4.4) cannot rest on characters a browser saves: a player could edit their
+own save, or wind their clock on. So the first piece is a character the server keeps.
+
+- **Chosen at creation** in the lobby ("Kept by the server", signed-in players only) and never
+  afterwards: `GameState.keptByServer` is set only by the server when it creates the character, and
+  a browser's whole-save write that carries the flag is refused, so an edited save can never become a
+  kept one.
+- **Every action goes through the server**: `POST /api/play/niccolo-rising?id=...&act=1` (not `op`,
+  which the dispatcher sends to match handlers). The action is checked for shape and rebuilt from
+  its known fields (`src/sim/serverKept.ts`), stamped with the database's clock in place of whatever
+  the browser claimed, run by the game's own reducer under a row lock (two at once are applied one
+  after the other), and stored. A refusal answers 422 with the reducer's reason (`whyIllegal`) and
+  the character as kept. A whole-save write to a kept character is refused (409).
+- **The browser** (`hooks/useGameCloud.ts`) shows each action at once with the same reducer, sends
+  them in order, and once nothing is left to send takes the server's character, so the server's clock
+  counts. Ticks stay in the browser: every action brings the character up to its own time on the
+  server anyway. An ordinary character saves exactly as before.
+- **Tests**: Rising's harness checks the flag and the shape check (10.4 million checks);
+  `npm run test:api` checks creation and the list, both refused writes, the server's time beating a
+  browser claiming thirty days ahead, refusals with their reason, other accounts and the signed-out,
+  and two actions at once (1,413 checks). A browser drive created a kept character, trained once,
+  saw the server keep it with no save written from the browser, and the lobby mark it. Rising's
+  `check:ui`, `check:loading` and guided tour pass.
+
+**Found on the way, Banco:** Postgres's `jsonb` keeps object keys in its own order (shortest first),
+and Banco's week hands its rolls out by walking the market's keys, so a copy of a match kept in a
+browser's insertion order turns a different week from the server's. Play is unaffected: the server
+always reloads the match, so it is consistent with itself, and a browser never turns the week. The
+API test's local copy now takes Postgres's key order after every message (it had failed on one run in
+four), and the Banco hook takes the server's house after each order. Making Banco's rolls
+independent of key order would be the root fix; it changes every single-player game's dice, so it
+waits for a deliberate re-recording of the fingerprints.
+
+Next: duels between kept characters. Other players' kept characters appear as opponents, the server
+resolves the duel against both stored characters at its own time, and both see the result.
+
+### 2026-12-20: Phase 4, step 2: duels between players' characters
+
+Niccolò Rising's first player-against-player feature, asynchronous as §4.4 planned: no live
+connection, no waiting for the other player.
+
+- **The rules** (`duelPlayer`, `src/sim/actions.ts`, pure): the same fight as against a street
+  opponent (`simulateDuel`, the attacker's dice, 25 energy), with both characters first brought up to
+  the server's time. Only a character free in Bruges can be attacked (not in the Infirmary or the
+  Steen, on the road or abroad), only between two kept characters, never one's own. The winner gains
+  standing and experience as for a street opponent of that level; a beaten defender spends an hour in
+  the Infirmary, a beaten attacker the time a street beating costs. **No groats change hands**: taking
+  each other's purse is a griefing question left for a later, deliberate decision. Both logs say what
+  happened.
+- **The server** (`packages/niccolo-rising/api/game/index.ts`): `GET ?id=...&rivals=1` lists other
+  accounts' kept characters (active accounts only, nearest in level first) with name, level, player
+  and whereabouts, never stats or purse. `POST ?id=...&duel=<their id>` locks both rows in id order
+  (two duels at once cannot deadlock), runs the duel at the database's clock and stores both; a
+  refusal answers 422 with its reason.
+- **The screen**: the Duels place shows a Rivals panel for a kept character, each rival's whereabouts,
+  and a Fight button that says why when it cannot be pressed; the last fight names the other player's
+  character. The defender reads it in their own Chronicle.
+- **Tests**: Rising's harness (outcomes over forty fights each way, both characters' results, no
+  purse moving, repeatability, nine refusals on deep-frozen characters, a defender healed by the
+  duel's time); `npm run test:api` (the list's privacy, a fight stored for both, the beaten defender
+  unattackable and shown so, one's own, ordinary characters, another account, a junk id; listing
+  one's own characters fails it); a two-account browser drive (listed, fought, won, the defender in the
+  Infirmary on both sides, the defender's Chronicle; 10 checks, no page errors). `check:ui` and the
+  guided tour pass.
+
+Next for Niccolò Rising, by §4.4: a shared market and houses between players, after duels. Phase 5
+(the live connection, then Fireline one-on-one) is the other remaining track.
+
+### 2026-12-20: Phase 4, step 3: Niccolò Rising's market between players
+
+Kept characters can now trade with each other at the Waterhalle, Torn's item market in this game's
+terms.
+
+- **The rules** (`listItem`, `unlistItem`, `buyListed` in `src/sim/actions.ts`, pure): putting a lot up
+  needs a kept character free in Bruges, the items held, and a whole price of 1 to 1,000,000 groats
+  each; the items leave the character at once and stand in the stall, so nothing is sold twice. A
+  buyer must be free in Bruges and able to pay; the seller is paid at once wherever they are, and
+  told. A lot taken down comes back whole. **Decided here:** no fee, and never a purchase from one's
+  own characters (it would let a player pass goods and groats between their characters).
+- **The server**: a new table, `rising_listings` (row-level security on; a deleted character takes its
+  lots with it), and four requests on Rising's endpoint: `GET ?market=1` (every lot from active
+  accounts, cheapest first, with the seller's name), `POST ?stall=1` (at most 10 lots a character),
+  `POST ?unstall=<lot>`, `POST ?purchase=<lot>` (the lot locked first, then both characters in id
+  order, as duels lock them, so no two requests deadlock).
+- **The screen**: the Waterhalle gains a "From other players" panel for a kept character: lots on
+  offer with Buy one, your own stalls with Take down, and a form to put up something carried.
+- **Tests**: Rising's harness (the stall holding goods, groats conserved buyer to seller, repeatability,
+  twelve refusals on frozen characters); `npm run test:api` (listing and its refusals, what each side
+  sees, a purchase paid both ways and told, the lot shrinking, one's own characters, another's lot,
+  two buyers racing for the last one and exactly one getting it, no goods made or lost, the ten-lot
+  limit, a deleted character's lots going; 1,483 checks); a two-account browser drive (put up from the
+  screen, bought from the other, both paid in the database, taken down; 9 checks, no page errors).
+  Rising's `check:ui` and guided tour pass.
+
+Next for Niccolò Rising, by §4.4: houses between players (Torn's factions). Then the other remaining
+track: phase 5, the live connection, and Fireline one-on-one.
+
+### 2026-12-20: Phase 4, step 4: Niccolò Rising's houses between players
+
+Kept characters can now band together in houses, Torn's factions in this game's terms.
+
+- **The rules** (`foundHouse`, `joinHouse`, `leaveHouse` in `src/sim/actions.ts`, pure; the character
+  carries `house: { id, name }`): founding costs 500 groats and needs a kept character free in Bruges
+  and in no house; joining needs the same, without the cost; leaving, or being turned out, is told in
+  the character's log. `duelPlayer` refuses a housemate. **Decided here:** at most ten members, a house
+  joined only by its invite code (eight letters and numbers, shown only to members), and a house's
+  standing is its members' standing added together. No shared purse: it would be the first money held
+  by no character, and needs its own rules for who spends it.
+- **The server**: two tables, `rising_houses` (name unique whatever its case) and
+  `rising_house_members` (one row a character, so one house at a time), row-level security on both;
+  five requests on Rising's endpoint: `GET ?houses=1` (the fifty strongest houses, and your own in full),
+  `POST ?found=1`, `?join=1` (the house row locked first, so two joiners cannot both take the tenth
+  place), `?quit=1` and `?expel=<id>` (the head only). A head who leaves hands the house to the member
+  there longest; the last one out closes it. Deleting a character only cascades its membership, so
+  reading or founding first settles what that leaves (`settleHouses`): an empty house is closed and its
+  name freed, a headless one passes on as above. `?rivals=1` marks housemates.
+- **The screen**: a Houses place, shown only to kept characters: your house with its code and
+  members (Turn out for the head, Leave with a confirmation), forms to found or join, and the ranking.
+  In Duels, a housemate's Fight is disabled with the reason given.
+- **Tests**: Rising's harness (founding paid, joining, leaving and being turned out, the housemate
+  refusal, refusals on frozen characters); `npm run test:api` (the not-kept refusal, a short or taken
+  name, one house at a time, the code and who sees it, a loosely typed code, standing added together,
+  housemates refused a duel, only the head turns out, the ten-member limit, a head leaving, the last
+  one out, a deleted head and a deleted last member; 1,531 checks); a two-account browser drive (found
+  from the screen and paid, joined by code, both members and the ranking shown, the housemate's Fight
+  disabled with its reason, the founder leaving and the other becoming head; 10 checks, no page errors).
+  Rising's `check:ui` and guided tour pass.
+
+  Correction to step 3: its race for the last lot used a second account whose sign-in had expired by
+  that point of the test, so the "loser" was turned away by a 401, not by the sale. The race now uses a
+  fresh account and also checks that the other buyer was refused by the sale itself. It passes.
+
+Niccolò Rising's part of §4.4 is now built except taking a beaten player's purse, left out on purpose.
+The remaining track: phase 5, the live connection, and Fireline one-on-one.
+
+### 2026-12-20: Phase 5, step 1: Fireline's battle in lockstep, without the relay
+
+The first piece of §4.5 that needs no new service: a Fireline battle two people can play by sending
+each other only orders, and the harness that proves two browsers stay in step.
+
+- **Found first**: §4.5 expected the orders log to be most of the work ("today the UI mutates state
+  directly in places"). It no longer does: the game screen changes the battle only through
+  `processAction`, once for an order and once for a tick. What was missing was a side for each order.
+- **Seats** (`src/sim/state.ts`, `sides.ts`): a battle created with `humans` (sides other than 0, only
+  with a setup, never under the autopilot) is played by people on those sides. `computerSides` leaves
+  them out, so the commander gives them no orders; a rank's or Brutal's terms (credits, income, build
+  speed) are the computer's and never theirs; each keeps its own explored map (`exploredBy`, read with
+  `exploredOf`), so standing orders and the support powers that need scouted ground work by the side's
+  own map. A save whose seats are unsound loses them whole, and the computer plays those sides again.
+  Without `humans` every rule reads exactly as before.
+- **Orders name their side**: `processAction(state, action, side)`. Side 0 is the default; another side
+  is obeyed only when a person plays it, and never runs the clock. Two exceptions, said here: the Recon
+  sweep is refused in online battles (its picture is side 0's alone), and Grand War's offers are
+  answered by side 0 only (Grand War stays single-player, §4.5).
+- **Lockstep** (`src/sim/lockstep.ts`, pure): an order travels as `{ tick, side, seq, action }`, stamped
+  `ORDER_DELAY` (3) ticks ahead. `advanceTo` applies a tick's orders before it steps, by side then the
+  sender's count, so arrival order never matters; an order for a tick already past is late and dropped by
+  every peer alike. `stateHash` fingerprints the whole battle with its keys sorted, so a battle read
+  back from a save hashes as the one in memory; peers compare it every `CHECK_EVERY` (50) ticks.
+- **Tests** (`scripts/drive-lockstep.ts`, inside `npm run drive:fire`; 60 checks): who plays which side
+  and every way seats are refused or dropped from a save; orders refused for the other side, a side the
+  battle lacks, the clock and the computer's side; the computer leaving a person's side alone for 1,500
+  ticks while it builds on the same map without one; the order of orders and late orders. The desync
+  harness: three battles of 3,000 ticks between two scripted people who build, train and attack. A second
+  peer gets the same orders shuffled and advances in uneven stretches; a third joins from a save at tick
+  2,000 and replays the rest. All match at every one of the 61 checkpoints, refuse the same orders, and
+  leaving out one order gives a different battle.
+
+Still to come in phase 5: the relay (§3.4, decision 5 in §7: Render or a managed service), the screen
+playing through `advanceTo` with the guided tour and speed controls off, reconnecting, and the lobby.

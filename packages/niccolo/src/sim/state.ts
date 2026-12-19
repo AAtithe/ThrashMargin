@@ -8,6 +8,7 @@ import { generateNews, resolveArrivals } from './news';
 import { FREEPLAY_START_CASH, createRivals } from './freeplay';
 import type { FreeplayGoal, RivalCount } from './freeplay';
 import type { GameState } from './types';
+import { seedFromString } from './rng';
 
 /** Starting stake: small and dangerous, as the design pillar demands — the stake Chapter 0's own
  * finale hands Claes once he's formally made the house's factor, and what a skip-prologue
@@ -67,6 +68,8 @@ export interface CreateInitialStateOptions {
   rivals?: RivalCount;
   /** Which of the three win conditions a free-play game plays to (Phase 30). Default `'target'`. */
   freeplayGoal?: FreeplayGoal;
+  /** The dice's starting seed. Defaults to one taken from the game id, so a new id gives new dice. */
+  seed?: number;
 }
 
 export function createInitialState(id: string, name?: string, options?: CreateInitialStateOptions): GameState {
@@ -91,6 +94,7 @@ export function createInitialState(id: string, name?: string, options?: CreateIn
 
   const state: GameState = {
     id,
+    rngSeed: options?.seed ?? seedFromString(id),
     name,
     week: 0,
     cash: skipPrologue ? STARTING_CASH : 0,

@@ -23,6 +23,7 @@ import Work from '../components/places/Work';
 import Schooling from '../components/places/Schooling';
 import Travel from '../components/places/Travel';
 import Waterhalle from '../components/places/Waterhalle';
+import Houses from '../components/places/Houses';
 import Lodging from '../components/places/Lodging';
 import Duels from '../components/places/Duels';
 import Bank from '../components/places/Bank';
@@ -46,6 +47,8 @@ const PLACES = [
   { id: 'market', name: 'Waterhalle', Panel: Waterhalle },
   { id: 'lodging', name: 'Lodging', Panel: Lodging },
   { id: 'bank', name: 'Bank', Panel: Bank },
+  // Houses between players: only for a character kept by the server (see the nav below).
+  { id: 'houses', name: 'Houses', Panel: Houses },
 ] as const;
 
 type PlaceId = (typeof PLACES)[number]['id'];
@@ -81,7 +84,10 @@ const TICK_MS = 60_000;
 
 export default function GameScreen() {
   const { id } = useParams<{ id: string }>();
-  const { state, error, loadGame, dispatch } = useGameHybrid();
+  const {
+    state, error, loadGame, dispatch, listRivals, duelRival, listLots, putUpLot, takeDownLot, buyLot,
+    listHouses, foundHouse, joinHouse, quitHouse, expelMember,
+  } = useGameHybrid();
   const navigate = useNavigate();
   const [tickNow, setNow] = useState(() => Date.now());
   const [place, setPlace] = useState<PlaceId>('home');
@@ -191,7 +197,28 @@ export default function GameScreen() {
     );
   }
 
-  const props: PlaceProps = { s: view, now, act, why };
+  // Duels against other players' characters: only for a character kept by the server, signed in.
+  const rivals = view.keptByServer && listRivals && duelRival
+    ? { list: () => listRivals(view.id), duel: (rivalId: string) => duelRival(view.id, rivalId) }
+    : undefined;
+  const market = view.keptByServer && listLots && putUpLot && takeDownLot && buyLot
+    ? {
+        list: () => listLots(view.id),
+        putUp: (itemId: string, qty: number, price: number) => putUpLot(view.id, itemId, qty, price),
+        takeDown: (lotId: string) => takeDownLot(view.id, lotId),
+        buy: (lotId: string, qty: number) => buyLot(view.id, lotId, qty),
+      }
+    : undefined;
+  const houses = view.keptByServer && listHouses && foundHouse && joinHouse && quitHouse && expelMember
+    ? {
+        list: () => listHouses(view.id),
+        found: (name: string) => foundHouse(view.id, name),
+        join: (code: string) => joinHouse(view.id, code),
+        quit: () => quitHouse(view.id),
+        expel: (memberId: string) => expelMember(view.id, memberId),
+      }
+    : undefined;
+  const props: PlaceProps = { s: view, now, act, why, rivals, market, houses };
   const Current = PLACES.find(p => p.id === place)!.Panel;
   const st = view.status;
   /** A first hour the run could teach from where the character stands, or null if there isn't one. */
@@ -216,7 +243,7 @@ export default function GameScreen() {
               <ThemeToggle style={TOGGLE} />
             </div>
             <div className="nr-places">
-              {PLACES.map(p => (
+              {PLACES.filter(p => p.id !== 'houses' || view.keptByServer).map(p => (
                 <Button key={p.id} id={`nr-place-${p.id}`} tone={p.id === place ? 'primary' : 'quiet'} current={p.id === place} onClick={() => setPlace(p.id)}>
                   {p.name}
                 </Button>

@@ -36,6 +36,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(16) NOT NULL DEFAULT 'us
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS game_access JSONB;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'active';
+-- Online match turn reminders (packages/thrash-margin/api/_lib/turnNudges.ts); off from the Profile page or the email's link.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS turn_emails BOOLEAN NOT NULL DEFAULT TRUE;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                  WHERE conname = 'users_status_check' AND conrelid = 'users'::regclass) THEN
@@ -130,6 +132,87 @@ CREATE TABLE IF NOT EXISTS portal_settings (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Matches: one game played by several accounts, the server running the rules
+-- (shared/portal/server/matches.ts, multiplayer-scope.md). Apart from `games`, whose every query is
+-- scoped to a single owner. A deleted account's seats empty (user_id NULL) and its matches carry on
+-- for everyone else; the action log keeps the seat, never the account.
+CREATE TABLE IF NOT EXISTS matches (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  game         VARCHAR(16) NOT NULL,                  -- a game key, as games.game
+  status       VARCHAR(16) NOT NULL DEFAULT 'lobby'
+               CONSTRAINT matches_status_check CHECK (status IN ('lobby', 'active', 'finished', 'abandoned')),
+  host_id      UUID REFERENCES users(id) ON DELETE SET NULL,
+  seat_count   SMALLINT NOT NULL,
+  invite_code  VARCHAR(16) UNIQUE,                    -- set only while in the lobby
+  config       JSONB NOT NULL,
+  state        JSONB,                                 -- NULL until the host starts the match
+  version      INTEGER NOT NULL DEFAULT 0,            -- bumped on every change; what waiting players poll
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  name         VARCHAR(60),                           -- the board's name, for lists
+  turn_hours   SMALLINT,                              -- the host's turn limit; NULL for none
+  turn_seat    SMALLINT,                              -- the first seat waited on; NULL when nobody
+  turn_seats   SMALLINT[] NOT NULL DEFAULT '{}',      -- every seat waited on (several in a game played in rounds)
+  turn_key     VARCHAR(64),                           -- changes with every new turn (MatchRules.turnOf)
+  turn_since   TIMESTAMPTZ,                           -- when that turn began
+  nudged_at    TIMESTAMPTZ                            -- no longer used: reminders are per seat (match_seats.nudged_key)
+);
+
+CREATE TABLE IF NOT EXISTS match_seats (
+  match_id   UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  seat       SMALLINT NOT NULL,
+  user_id    UUID REFERENCES users(id) ON DELETE SET NULL,  -- NULL: open, or its account was deleted
+  joined_at  TIMESTAMPTZ,
+  retired_at TIMESTAMPTZ,                                   -- the seat was handed to the computer
+  retired_why VARCHAR(8),                                   -- 'left' or 'timeout'
+  nudged_key VARCHAR(64),                                   -- the turn key this seat was last emailed about
+  PRIMARY KEY (match_id, seat),
+  UNIQUE (match_id, user_id)
+);
+
+-- Every accepted action, in order: the record of the match.
+CREATE TABLE IF NOT EXISTS match_actions (
+  match_id  UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  seq       INTEGER NOT NULL,
+  seat      SMALLINT NOT NULL,
+  action    JSONB NOT NULL,
+  at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (match_id, seq)
+);
+
+-- Niccolò Rising's market between players: one row per lot a kept character has put up. The items
+-- have already left the character (packages/niccolo-rising/src/sim/actions.ts, listItem).
+CREATE TABLE IF NOT EXISTS rising_listings (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  seller_id  UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  item_id    VARCHAR(32) NOT NULL,
+  qty        INTEGER NOT NULL CHECK (qty > 0),
+  price      INTEGER NOT NULL CHECK (price > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_rising_listings_item ON rising_listings (item_id, price);
+CREATE INDEX IF NOT EXISTS idx_rising_listings_seller ON rising_listings (seller_id);
+
+-- Niccolò Rising's houses between players: a house, and which kept characters belong to it (one each).
+CREATE TABLE IF NOT EXISTS rising_houses (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name        VARCHAR(40) NOT NULL,
+  invite_code VARCHAR(16) NOT NULL UNIQUE,
+  head_id     UUID REFERENCES games(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rising_houses_name ON rising_houses (LOWER(name));
+CREATE TABLE IF NOT EXISTS rising_house_members (
+  game_id   UUID PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  house_id  UUID NOT NULL REFERENCES rising_houses(id) ON DELETE CASCADE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_rising_house_members_house ON rising_house_members (house_id);
+
+CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id);
+CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status);
+CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since);
+
 -- player_stats and game_actions, from the original single-game server, were never read by this API
 -- and are no longer created. The API drops them from an existing database while they are empty.
 
@@ -176,6 +259,7 @@ $$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE TRIGGER users_updated_at  BEFORE UPDATE ON users  FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER games_updated_at  BEFORE UPDATE ON games  FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+CREATE OR REPLACE TRIGGER matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
 -- Row-level security, on every table, with no policies.
 --
@@ -194,15 +278,21 @@ ALTER TABLE login_failures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_audit    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rate_events    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE portal_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE matches        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_seats    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_actions  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_sends ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rising_listings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rising_houses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rising_house_members ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, outreach_contacts, outreach_sends FROM %I', r);
+      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions, outreach_contacts, outreach_sends FROM %I', r);
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
     END IF;
   END LOOP;

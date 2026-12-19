@@ -5,6 +5,7 @@ import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { GameAction, GameState } from '../sim/types';
 import type { SaveMeta } from './useGameLocal';
+import type { HouseBoard, Lot, Rival } from './useGameHybrid';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
 
 /** See Steady Eddie's useGameCloud for why an expired token is reported rather than cleared. */
@@ -15,8 +16,16 @@ const ENDPOINT = `${API}/api/play/niccolo-rising`;
 
 /**
  * Cloud persistence for signed-in players, in the shared `games` table (`game = 'niccolo_rising'`).
- * The client is authoritative and mirrors each accepted action's state to the server. A rejected
- * action, or a TICK that changed nothing, returns the same object and is never written.
+ * For an ordinary character the client is authoritative and mirrors each accepted action's state to
+ * the server. A rejected action, or a TICK that changed nothing, returns the same object and is never
+ * written.
+ *
+ * A character kept by the server (GameState.keptByServer) is never saved from here. Each action is
+ * shown at once with the same reducer and the browser's clock, then sent on its own, in order, to
+ * `act=1`, where the server runs it at its own time; once nothing is left to send, the screen takes
+ * the server's character, so the server's clock is the one that counts. A refusal shows the
+ * reducer's own reason and the server's character. TICKs stay here: they only move bars and timers,
+ * which every action brings up to date on the server anyway.
  */
 export function useGameCloud() {
   const [state, setState] = useState<GameState | null>(null);
@@ -25,6 +34,8 @@ export function useGameCloud() {
   // until then, so an empty list is never mistaken for "you have no saved games".
   const [savesLoaded, setSavesLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sendQueue = useRef<GameAction[]>([]);
+  const sending = useRef(false);
 
   // Saves go through one queue: one request in flight, always the latest state, carrying the
   // version the game was loaded at, so another tab's newer progress is never overwritten
@@ -64,10 +75,10 @@ export function useGameCloud() {
   }, [fetchSaves]);
 
   const createGame = useCallback(
-    async (name?: string, seed?: string): Promise<string | null> => {
+    async (name?: string, seed?: string, keptByServer = false): Promise<string | null> => {
       setError(null);
       try {
-        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, seed }) });
+        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, seed, keptByServer }) });
         if (res.status === 401) {
           setError(SESSION_EXPIRED);
           return null;
@@ -116,6 +127,42 @@ export function useGameCloud() {
     }
   }, []);
 
+  /** Sends a kept character's actions one at a time; see the comment at the top. */
+  const pump = useCallback(async (gameId: string) => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      while (sendQueue.current.length) {
+        const action = sendQueue.current[0];
+        let res: Response;
+        try {
+          res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&act=1`, {
+            method: 'POST', headers: authHeaders(), body: JSON.stringify({ action }),
+          });
+        } catch {
+          sendQueue.current = [];
+          setError('Network error: your last action was not sent. The character shows the last one the server has.');
+          await loadGame(gameId);
+          return;
+        }
+        if (res.status === 401) { sendQueue.current = []; setError(SESSION_EXPIRED); return; }
+        const data = await readJson(res);
+        if (!res.ok || !data) {
+          sendQueue.current = [];
+          setError(data?.message ?? serverFailure('sending that action', res));
+          if (data?.state) setState(migrateState(data.state));
+          else await loadGame(gameId);
+          return;
+        }
+        sendQueue.current.shift();
+        // Take the server's character once nothing else is on its way, so the server's clock counts.
+        if (!sendQueue.current.length) setState(migrateState(data.state));
+      }
+    } finally {
+      sending.current = false;
+    }
+  }, [loadGame]);
+
   const dispatch = useCallback((action: GameAction) => {
     setState(prev => {
       if (!prev) return prev;
@@ -127,10 +174,17 @@ export function useGameCloud() {
         return prev;
       }
       if (next === prev) return prev;
+      if (prev.keptByServer) {
+        if (action.type !== 'TICK') {
+          sendQueue.current.push(action);
+          void pump(prev.id);
+        }
+        return next;
+      }
       saver.current?.save(next.id, next);
       return next;
     });
-  }, []);
+  }, [pump]);
 
   const deleteGame = useCallback(async (gameId: string) => {
     try {
@@ -141,5 +195,97 @@ export function useGameCloud() {
     }
   }, []);
 
-  return { state, error, savesLoaded, saves, createGame, loadGame, dispatch, deleteGame };
+  /** Other accounts' kept characters this kept character could duel (api/game/index.ts, rivals=1). */
+  const listRivals = useCallback(async (gameId: string): Promise<Rival[] | string> => {
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&rivals=1`, { headers: authHeaders() });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (!res.ok || !data) return data?.message ?? serverFailure('listing rivals', res);
+      return Array.isArray(data.rivals) ? data.rivals : [];
+    } catch {
+      return 'Network error: could not list the other players.';
+    }
+  }, []);
+
+  /**
+   * A duel with another account's kept character, run by the server against both stored characters
+   * at its own time. Any of this character's actions still on their way go first. The server's
+   * character, as the fight left it, replaces this one either way.
+   */
+  const duelRival = useCallback(async (gameId: string, rivalId: string): Promise<string | null> => {
+    while (sending.current || sendQueue.current.length) await new Promise(r => window.setTimeout(r, 50));
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&duel=${encodeURIComponent(rivalId)}`, {
+        method: 'POST', headers: authHeaders(),
+      });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (data?.state) setState(migrateState(data.state));
+      if (!res.ok || !data) return data?.message ?? serverFailure('fighting that duel', res);
+      return null;
+    } catch {
+      return 'Network error: the duel was not fought.';
+    }
+  }, []);
+
+  /**
+   * One market request (api/game/index.ts): any actions still on their way go first, and the
+   * character the server answers with, changed or not, replaces this one.
+   */
+  const marketCall = useCallback(async (gameId: string, query: string, body?: unknown): Promise<string | null> => {
+    while (sending.current || sendQueue.current.length) await new Promise(r => window.setTimeout(r, 50));
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&${query}`, {
+        method: 'POST', headers: authHeaders(), ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (data?.state) setState(migrateState(data.state));
+      if (!res.ok || !data) return data?.message ?? serverFailure('trading at the Waterhalle', res);
+      return null;
+    } catch {
+      return 'Network error: nothing was traded.';
+    }
+  }, []);
+
+  const listLots = useCallback(async (gameId: string): Promise<Lot[] | string> => {
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&market=1`, { headers: authHeaders() });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (!res.ok || !data) return data?.message ?? serverFailure('reading the market', res);
+      return Array.isArray(data.listings) ? data.listings : [];
+    } catch {
+      return 'Network error: could not read the market.';
+    }
+  }, []);
+  const putUpLot = useCallback((gameId: string, itemId: string, qty: number, price: number) =>
+    marketCall(gameId, 'stall=1', { itemId, qty, price }), [marketCall]);
+  const takeDownLot = useCallback((gameId: string, lotId: string) =>
+    marketCall(gameId, `unstall=${encodeURIComponent(lotId)}`), [marketCall]);
+  const buyLot = useCallback((gameId: string, lotId: string, qty: number) =>
+    marketCall(gameId, `purchase=${encodeURIComponent(lotId)}`, { qty }), [marketCall]);
+
+  const listHouses = useCallback(async (gameId: string): Promise<HouseBoard | string> => {
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&houses=1`, { headers: authHeaders() });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (!res.ok || !data) return data?.message ?? serverFailure('reading the houses', res);
+      return { houses: Array.isArray(data.houses) ? data.houses : [], house: data.house ?? null };
+    } catch {
+      return 'Network error: could not read the houses.';
+    }
+  }, []);
+  const foundHouse = useCallback((gameId: string, name: string) => marketCall(gameId, 'found=1', { name }), [marketCall]);
+  const joinHouse = useCallback((gameId: string, code: string) => marketCall(gameId, 'join=1', { code }), [marketCall]);
+  const quitHouse = useCallback((gameId: string) => marketCall(gameId, 'quit=1'), [marketCall]);
+  const expelMember = useCallback((gameId: string, memberId: string) =>
+    marketCall(gameId, `expel=${encodeURIComponent(memberId)}`), [marketCall]);
+
+  return {
+    state, error, savesLoaded, saves, createGame, loadGame, dispatch, deleteGame, listRivals, duelRival,
+    listLots, putUpLot, takeDownLot, buyLot, listHouses, foundHouse, joinHouse, quitHouse, expelMember,
+  };
 }

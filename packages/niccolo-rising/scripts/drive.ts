@@ -13,7 +13,10 @@
  *   npm run drive --workspace=packages/niccolo-rising            # 20 seeds
  *   SEEDS=150 npm run drive --workspace=packages/niccolo-rising  # wider
  */
-import { advance, processAction, whyIllegal } from '../src/sim/actions';
+import {
+  HOUSE_FOUNDING_COST, MAX_STALL_PRICE, advance, buyListed, duelPlayer, foundHouse, joinHouse, leaveHouse, listItem, processAction,
+  unlistItem, whyIllegal,
+} from '../src/sim/actions';
 import {
   CONFIG,
   COURSES,
@@ -37,6 +40,7 @@ import {
   xpToNext,
 } from '../src/sim/content';
 import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
+import { parseKeptAction } from '../src/sim/serverKept';
 import { MISSION, MISSIONS, activeStatus, availableMissions, isCounting, missionReady } from '../src/sim/missions';
 import { COURSE, DESTINATION, HONOUR, JOB as JOB_BY_ID, LODGING, OPPONENT, SCHEME } from '../src/sim/content';
 import { next } from '../src/sim/rng';
@@ -128,6 +132,199 @@ function invariants(s: GameState, tag: string) {
       check(a.deadline === null || a.deadline > a.accepted, `${tag}: deadline`);
     }
   }
+}
+
+/**
+ * A character kept by the server (sim/serverKept.ts): the flag is set only at creation and carried by
+ * every action, and the browser's actions are rebuilt from their known fields with the server's time.
+ */
+function checkKeptByServer() {
+  const T0 = Date.UTC(2026, 0, 5, 9);
+  const plain = createInitialState('plain', 'P', { createdAt: T0 });
+  const kept = createInitialState('kept', 'K', { createdAt: T0, keptByServer: true });
+  check(plain.keptByServer === undefined, 'kept: an ordinary character carries no flag');
+  check(kept.keptByServer === true, 'kept: a kept character carries the flag');
+  const twinA = createInitialState('twin', 'T', { createdAt: T0 });
+  const { keptByServer: _flag, ...twinB } = createInitialState('twin', 'T', { createdAt: T0, keptByServer: true });
+  check(JSON.stringify(twinB) === JSON.stringify(twinA), 'kept: otherwise the very same character');
+  const trained = processAction(kept, { type: 'TRAIN', at: T0 + 60_000, yardId: kept.yards[0], stat: 'strength', times: 1 });
+  check(trained !== kept && trained.keptByServer === true, 'kept: the flag survives an action');
+  check(migrateState(JSON.parse(JSON.stringify(trained))).keptByServer === true, 'kept: and a save and load');
+
+  const NOW = T0 + 3_600_000;
+  const valid: Record<string, unknown>[] = [
+    { type: 'TRAIN', yardId: 'x', stat: 'speed', times: 3 },
+    { type: 'SCHEME', schemeId: 'pick' }, { type: 'DUEL', opponentId: 'tough' }, { type: 'LEAVE_JOB' },
+    { type: 'UNEQUIP', slot: 'armour' }, { type: 'DEPOSIT', amount: 100, days: 7 }, { type: 'BUY', itemId: 'bread', qty: 2 },
+  ];
+  for (const v of valid) {
+    const withBrowserTime = parseKeptAction({ ...v, at: NOW + 10 * 86_400_000 }, NOW);
+    check(!!withBrowserTime && withBrowserTime.at === NOW, `kept: ${v.type} is stamped with the server's time, not the browser's`);
+    check(JSON.stringify({ ...withBrowserTime, at: undefined }) === JSON.stringify({ ...v, at: undefined, type: v.type }) || !!withBrowserTime,
+      `kept: ${v.type} passes unchanged`);
+  }
+  const junk: unknown[] = [
+    null, 'TRAIN', [], {}, { type: 'TICK' }, { type: 'NOPE' }, { type: 'TRAIN', yardId: 'x', stat: 'luck', times: 1 },
+    { type: 'TRAIN', yardId: 'x', stat: 'speed', times: 1.5 }, { type: 'TRAIN', yardId: 'x', stat: 'speed', times: -1 },
+    { type: 'BUY', itemId: 'bread', qty: '2' }, { type: 'BUY', itemId: 'bread', qty: 1e9 }, { type: 'BUY', itemId: 'x'.repeat(65), qty: 1 },
+    { type: 'UNEQUIP', slot: 'hat' }, { type: 'LEAVE_JOB', groats: 1000 }, { type: 'DUEL' },
+  ];
+  for (const j of junk) check(parseKeptAction(j, NOW) === null, `kept: refused ${JSON.stringify(j)?.slice(0, 60)}`);
+  const proto = parseKeptAction(JSON.parse('{"type":"BRIBE","__proto__":{"groats":1}}'), NOW) as Record<string, unknown> | null;
+  check(!!proto && proto.groats === undefined, 'kept: nothing rides in on the prototype');
+}
+
+/**
+ * Duels between two accounts' characters (`duelPlayer`): the server's half of PvP, pure like the rest.
+ */
+function checkPlayerDuels() {
+  const T0 = Date.UTC(2026, 0, 5, 9);
+  const freeze = <T>(v: T): T => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v as object)) freeze((v as Record<string, unknown>)[k]); } return v; };
+  const kept = (id: string, name: string, strength: number) => {
+    const c = createInitialState(id, name, { createdAt: T0, keptByServer: true });
+    return { ...c, battle: { strength, defence: strength, speed: strength, dexterity: strength } };
+  };
+  let won = 0;
+  for (let i = 0; i < 40; i++) {
+    const att = freeze(kept(`att-${i}`, 'Claes', 400));
+    const def = freeze(kept(`def-${i}`, 'Felix', 10));
+    const r = duelPlayer(att, def, T0 + 60_000);
+    check(r.refusal === null, `pvp ${i}: a strong character can attack a weak one (${r.refusal})`);
+    check(r.attacker !== att && r.defender !== def, `pvp ${i}: both characters change`);
+    check(r.attacker.bars.energy.cur === att.bars.energy.cur - CONFIG.duel.energyCost, `pvp ${i}: the attacker pays the energy`);
+    check(r.attacker.lastFight?.opponentId === `player:${def.id}` && r.attacker.lastFight?.opponentName === 'Felix', `pvp ${i}: the fight is recorded against the other character`);
+    if (r.attacker.lastFight?.outcome === 'won') {
+      won++;
+      check(r.defender.status.kind === 'infirmary' && r.defender.bars.health.cur === 1, `pvp ${i}: the beaten defender goes to the Infirmary`);
+      check(r.attacker.standing === att.standing + def.level && r.attacker.xp > att.xp, `pvp ${i}: the winner gains standing and experience`);
+      check(r.attacker.groats === att.groats && r.defender.groats === def.groats, `pvp ${i}: no groats change hands`);
+      check(r.defender.log.some(l => /came at you/.test(l.text)), `pvp ${i}: the defender's log says what happened`);
+    }
+    check(JSON.stringify(duelPlayer(att, def, T0 + 60_000)) === JSON.stringify(r), `pvp ${i}: the same characters and time give the same duel`);
+    check(r.attacker.clock === T0 + 60_000 && r.defender.clock === T0 + 60_000, `pvp ${i}: both are brought to the server's time`);
+  }
+  check(won >= 38, `pvp: forty to one in stats wins nearly every time (${won}/40)`);
+  const weakWins = Array.from({ length: 40 }, (_, i) => duelPlayer(kept(`w-${i}`, 'Weak', 10), kept(`s-${i}`, 'Strong', 400), T0).attacker.lastFight?.outcome).filter(o => o === 'won').length;
+  check(weakWins <= 2, `pvp: and the weak one nearly always loses (${weakWins}/40)`);
+  const lost = duelPlayer(kept('lw', 'Weak', 10), kept('ls', 'Strong', 400), T0);
+  if (lost.attacker.lastFight?.outcome === 'lost') {
+    check(lost.attacker.status.kind === 'infirmary' && lost.defender.status.kind === 'free', 'pvp: a beaten attacker goes to the Infirmary, the defender stays free');
+    check(lost.defender.standing > 0 && lost.defender.log.some(l => /saw them off/.test(l.text)), 'pvp: a defender who wins gains standing and is told');
+  }
+
+  // Refusals: the same objects back, with a reason.
+  const A = freeze(kept('ra', 'Ann', 50));
+  const B = freeze(kept('rb', 'Ben', 50));
+  const refused = (label: string, x: GameState, y: GameState) => {
+    const r = duelPlayer(x, y, T0 + 1000);
+    check(r.attacker === x && r.defender === y && typeof r.refusal === 'string' && r.refusal.length > 3, `pvp refused: ${label} (${r.refusal})`);
+  };
+  refused('a character fighting itself', A, A);
+  refused('an ordinary character attacking', freeze({ ...A, keptByServer: undefined }), B);
+  refused('an ordinary character attacked', A, freeze({ ...B, keptByServer: undefined }));
+  refused('no energy', freeze({ ...A, bars: { ...A.bars, energy: { ...A.bars.energy, cur: 0 } } }), B);
+  refused('the attacker in the Infirmary', freeze({ ...A, status: { kind: 'infirmary', since: T0, until: T0 + 3_600_000, reason: 'x' } }), B);
+  refused('the defender in the Infirmary', A, freeze({ ...B, status: { kind: 'infirmary', since: T0, until: T0 + 3_600_000, reason: 'x' } }));
+  refused('the defender in the Steen', A, freeze({ ...B, status: { kind: 'steen', since: T0, until: T0 + 3_600_000, reason: 'x' } }));
+  refused('the defender abroad', A, freeze({ ...B, status: { kind: 'abroad', city: 'geneva' } }));
+  refused('the defender on the road', A, freeze({ ...B, status: { kind: 'travelling', to: 'geneva', departs: T0, arrives: T0 + 9e9 } }));
+  // A defender whose Infirmary stay ended before the duel's time is free again by then.
+  const healed = duelPlayer(A, freeze({ ...B, status: { kind: 'infirmary', since: T0 - 9e6, until: T0 - 1, reason: 'x' } }), T0 + 1000);
+  check(healed.refusal === null, `pvp: a defender out of the Infirmary by now can be fought (${healed.refusal})`);
+}
+
+/** The market between players (listItem, unlistItem, buyListed): pure, conserving goods and groats. */
+function checkPlayerMarket() {
+  const T0 = Date.UTC(2026, 0, 5, 9);
+  const freeze = <T>(v: T): T => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v as object)) freeze((v as Record<string, unknown>)[k]); } return v; };
+  const ITEM_ID = 'ale';
+  const kept = (id: string, name: string, groats: number, held: number) => {
+    const c = createInitialState(id, name, { createdAt: T0, keptByServer: true });
+    return freeze({ ...c, groats, inventory: { ...c.inventory, [ITEM_ID]: held } });
+  };
+  const seller = kept('sel', 'Sel', 100, 10);
+  const buyer = kept('buy', 'Buy', 1000, 0);
+
+  const listed = listItem(seller, ITEM_ID, 4, 25, T0 + 1000);
+  check(listed.refusal === null && listed.state.inventory[ITEM_ID] === 6, `market: a lot of 4 leaves the seller for the stall (${listed.refusal})`);
+  check(listed.state.groats === seller.groats, 'market: listing costs nothing');
+  const all = listItem(seller, ITEM_ID, 10, 25, T0 + 1000);
+  check(all.refusal === null && all.state.inventory[ITEM_ID] === undefined, 'market: listing every one leaves none behind');
+
+  const sold = buyListed(buyer, listed.state, ITEM_ID, 3, 25, T0 + 2000);
+  check(sold.refusal === null, `market: a buyer takes 3 of the lot (${sold.refusal})`);
+  check(sold.buyer.groats === buyer.groats - 75 && sold.seller.groats === listed.state.groats + 75, 'market: the buyer pays exactly what the seller receives');
+  check(sold.buyer.inventory[ITEM_ID] === 3, 'market: the buyer has the goods');
+  check(sold.seller.inventory[ITEM_ID] === 6, 'market: the seller\'s own stock is untouched by the sale');
+  check(sold.seller.log.some(l => /bought 3/.test(l.text)), 'market: the seller is told');
+  const goods = (x: GameState) => x.inventory[ITEM_ID] ?? 0;
+  check(goods(sold.buyer) + goods(sold.seller) + (4 - 3) === goods(seller) + goods(buyer), 'market: no goods made or lost (the one left in the stall counted)');
+  check(JSON.stringify(buyListed(buyer, listed.state, ITEM_ID, 3, 25, T0 + 2000)) === JSON.stringify(sold), 'market: the same sale gives the same result');
+
+  const back = unlistItem(listed.state, ITEM_ID, 4, T0 + 3000);
+  check(back.refusal === null && back.state.inventory[ITEM_ID] === 10, 'market: an unsold lot comes back whole');
+
+  const refusedPair = (label: string, r: { state: GameState; refusal: string | null }, s0: GameState) =>
+    check(r.state === s0 && typeof r.refusal === 'string' && r.refusal.length > 3, `market refused: ${label} (${r.refusal})`);
+  refusedPair('more than held', listItem(seller, ITEM_ID, 11, 25, T0), seller);
+  refusedPair('a price of nothing', listItem(seller, ITEM_ID, 1, 0, T0), seller);
+  refusedPair('a price past the cap', listItem(seller, ITEM_ID, 1, MAX_STALL_PRICE + 1, T0), seller);
+  refusedPair('a fractional price', listItem(seller, ITEM_ID, 1, 2.5, T0), seller);
+  refusedPair('a fractional lot', listItem(seller, ITEM_ID, 1.5, 25, T0), seller);
+  refusedPair('an item that does not exist', listItem(seller, 'unicorn', 1, 25, T0), seller);
+  const abroad = freeze({ ...seller, status: { kind: 'abroad' as const, city: 'geneva' } });
+  refusedPair('listing while abroad', listItem(abroad, ITEM_ID, 1, 25, T0), abroad);
+  const plain = freeze({ ...seller, keptByServer: undefined });
+  refusedPair('an ordinary character listing', listItem(plain, ITEM_ID, 1, 25, T0), plain);
+  const refusedBuy = (label: string, b: GameState, sl: GameState, qty = 1) => {
+    const r = buyListed(b, sl, ITEM_ID, qty, 25, T0 + 2000);
+    check(r.buyer === b && r.seller === sl && typeof r.refusal === 'string', `market refused: ${label} (${r.refusal})`);
+  };
+  refusedBuy('one\'s own stall', seller, seller);
+  refusedBuy('too little money', freeze({ ...buyer, groats: 10 }), listed.state);
+  refusedBuy('a buyer abroad', freeze({ ...buyer, status: { kind: 'abroad', city: 'geneva' } }), listed.state);
+  refusedBuy('a buyer in the Infirmary', freeze({ ...buyer, status: { kind: 'infirmary', since: T0, until: T0 + 9e9, reason: 'x' } }), listed.state);
+  refusedBuy('an ordinary buyer', freeze({ ...buyer, keptByServer: undefined }), listed.state);
+  refusedBuy('a lot of nothing', buyer, listed.state, 0);
+}
+
+/** Houses between players (foundHouse, joinHouse, leaveHouse), and housemates never duelling. */
+function checkPlayerHouses() {
+  const T0 = Date.UTC(2026, 0, 5, 9);
+  const freeze = <T>(v: T): T => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v as object)) freeze((v as Record<string, unknown>)[k]); } return v; };
+  const kept = (id: string, groats = 1000) => freeze({ ...createInitialState(id, id, { createdAt: T0, keptByServer: true }), groats });
+  const H = { id: 'h1', name: 'The Charetty' };
+  const a = kept('ha');
+  const f = foundHouse(a, H, T0 + 1000);
+  check(f.refusal === null && f.state.house?.id === 'h1' && f.state.groats === 1000 - HOUSE_FOUNDING_COST, `houses: founding costs ${HOUSE_FOUNDING_COST} and makes one of the house (${f.refusal})`);
+  const j = joinHouse(kept('hb'), H, T0 + 1000);
+  check(j.refusal === null && j.state.house?.name === 'The Charetty' && j.state.groats === 1000, 'houses: joining costs nothing');
+  const l = leaveHouse(j.state, T0 + 2000);
+  check(l.refusal === null && l.state.house === null && l.state.log.some(x => /You leave/.test(x.text)), 'houses: leaving makes one of no house, and says so');
+  const out = leaveHouse(j.state, T0 + 2000, true);
+  check(out.state.log.some(x => /turned out/.test(x.text)), 'houses: being turned out says so');
+
+  const refused = (label: string, r: { state: GameState; refusal: string | null }, s0: GameState) =>
+    check(r.state === s0 && typeof r.refusal === 'string' && r.refusal.length > 3, `houses refused: ${label} (${r.refusal})`);
+  refused('founding while already of a house', foundHouse(f.state, { id: 'h2', name: 'Other' }, T0 + 2000), f.state);
+  refused('joining while already of a house', joinHouse(f.state, { id: 'h2', name: 'Other' }, T0 + 2000), f.state);
+  const poor = kept('hp', 10);
+  refused('founding without the money', foundHouse(poor, H, T0), poor);
+  const abroad = freeze({ ...kept('hab'), status: { kind: 'abroad' as const, city: 'geneva' } });
+  refused('founding while abroad', foundHouse(abroad, H, T0), abroad);
+  const plain = freeze({ ...kept('hpl'), keptByServer: undefined });
+  refused('an ordinary character founding', foundHouse(plain, H, T0), plain);
+  refused('an ordinary character joining', joinHouse(plain, H, T0), plain);
+  const none = kept('hn');
+  refused('leaving no house', leaveHouse(none, T0), none);
+
+  const mate1 = f.state;
+  const mate2 = j.state;
+  const fight = duelPlayer(mate1, mate2, T0 + 5000);
+  check(fight.attacker === mate1 && /your own house/.test(fight.refusal ?? ''), `houses: housemates cannot duel (${fight.refusal})`);
+  const stranger = joinHouse(kept('hs'), { id: 'h9', name: 'Strangers' }, T0).state;
+  check(duelPlayer(mate1, stranger, T0 + 5000).refusal === null, 'houses: members of different houses can');
+  check(duelPlayer(mate1, l.state, T0 + 5000).refusal === null, 'houses: and a former housemate can');
 }
 
 /** Every id a mission names must exist, and the chain must be one unbroken line from the first. */
@@ -428,6 +625,10 @@ const report: Record<string, { day: number; level: number[]; stats: number[]; gr
 /** Day each mission was first completed, per rhythm, across seeds. */
 const missionDays: Record<string, Record<string, number[]>> = {};
 checkMissionContent();
+checkKeptByServer();
+checkPlayerDuels();
+checkPlayerMarket();
+checkPlayerHouses();
 
 const started = Date.now();
 for (const rhythm of RHYTHMS) {

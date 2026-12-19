@@ -733,6 +733,17 @@ export interface GameState {
   ai: AiMemory[];
   /** When true the computer also plays side 0. Used by the test harness only. */
   autopilot: boolean;
+  /**
+   * Online battles (multiplayer-scope.md §4.5, lockstep): the sides other than 0 that a person plays.
+   * The computer gives no orders for them, and each keeps its own explored map in `exploredBy`. Set only
+   * at creation (NewGameOptions.humans). Absent: the computer plays every side but 0, as always.
+   */
+  humans?: Owner[];
+  /**
+   * The explored map of each side in `humans`, indexed by Owner, kept exactly as `explored` is for side
+   * 0 (read both through exploredOf in state.ts). The array is replaced whole, never edited in place.
+   */
+  exploredBy?: (string | null)[];
   nextId: number;
   /**
    * Who won, once the battle is over. With teams, the lowest-numbered side of the winning team

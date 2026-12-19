@@ -153,6 +153,124 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at)`);
   }
 
+  // Matches between several accounts (matches.ts). Created together: the three only make sense as a set.
+  if (!(await hasTable(c, 'matches'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS matches (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        game         VARCHAR(16) NOT NULL,
+        status       VARCHAR(16) NOT NULL DEFAULT 'lobby'
+                     CONSTRAINT matches_status_check CHECK (status IN ('lobby', 'active', 'finished', 'abandoned')),
+        host_id      UUID REFERENCES users(id) ON DELETE SET NULL,
+        seat_count   SMALLINT NOT NULL,
+        invite_code  VARCHAR(16) UNIQUE,
+        config       JSONB NOT NULL,
+        state        JSONB,
+        version      INTEGER NOT NULL DEFAULT 0,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS match_seats (
+        match_id   UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        seat       SMALLINT NOT NULL,
+        user_id    UUID REFERENCES users(id) ON DELETE SET NULL,
+        joined_at  TIMESTAMPTZ,
+        PRIMARY KEY (match_id, seat),
+        UNIQUE (match_id, user_id)
+      )`);
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS match_actions (
+        match_id  UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        seq       INTEGER NOT NULL,
+        seat      SMALLINT NOT NULL,
+        action    JSONB NOT NULL,
+        at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (match_id, seq)
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id)`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status)`);
+    await c.query(`
+      CREATE OR REPLACE FUNCTION update_updated_at() RETURNS TRIGGER AS $$
+      BEGIN NEW.updated_at = NOW(); RETURN NEW; END;
+      $$ LANGUAGE plpgsql`);
+    await c.query(`CREATE OR REPLACE TRIGGER matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION update_updated_at()`);
+  }
+
+  // Whose turn it is, kept beside the state so lists and reminders never read a whole board; the turn
+  // limit the host chose; and seats handed to the computer (left, or out of time). matches.ts.
+  if (!(await hasColumn(c, 'matches', 'turn_seat'))) {
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS name VARCHAR(60)`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_hours SMALLINT`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_seat SMALLINT`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_key VARCHAR(64)`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_since TIMESTAMPTZ`);
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`);
+    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS retired_at TIMESTAMPTZ`);
+    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS retired_why VARCHAR(8)`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since)`);
+  }
+
+  // A turn that waits on several seats at once (a game played in rounds, such as Banco's week):
+  // matches.turn_seats lists them; turn_seat stays as the first, for anything that reads one. Reminders
+  // move from the match to the seat (match_seats.nudged_key: the turn key that seat was last emailed
+  // about), so each waiting player gets one per round. A running match's current state is carried
+  // over, so nobody is emailed twice for the turn they were already reminded of.
+  if (!(await hasColumn(c, 'matches', 'turn_seats'))) {
+    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_seats SMALLINT[] NOT NULL DEFAULT '{}'`);
+    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS nudged_key VARCHAR(64)`);
+    await c.query(`UPDATE matches SET turn_seats = ARRAY[turn_seat] WHERE turn_seat IS NOT NULL`);
+    await c.query(
+      `UPDATE match_seats s SET nudged_key = m.turn_key FROM matches m
+       WHERE s.match_id = m.id AND s.seat = m.turn_seat AND m.nudged_at IS NOT NULL`,
+    );
+  }
+
+  // Turn reminders for online matches (packages/thrash-margin/api/_lib/turnNudges.ts): on unless the
+  // player turns them off on the Profile page or by the reminder's own link.
+  if (!(await hasColumn(c, 'users', 'turn_emails'))) {
+    await c.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS turn_emails BOOLEAN NOT NULL DEFAULT TRUE`);
+  }
+
+  // Niccolò Rising's market between players (packages/niccolo-rising/api/game/index.ts): one row per
+  // lot a kept character has put up. The items have already left the character; deleting the
+  // character takes its lots with it.
+  if (!(await hasTable(c, 'rising_listings'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS rising_listings (
+        id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        seller_id  UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+        item_id    VARCHAR(32) NOT NULL,
+        qty        INTEGER NOT NULL CHECK (qty > 0),
+        price      INTEGER NOT NULL CHECK (price > 0),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_listings_item ON rising_listings (item_id, price)`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_listings_seller ON rising_listings (seller_id)`);
+  }
+
+  // Niccolò Rising's houses between players: a house, and which kept characters belong to it (one house
+  // each). A character's own state carries its house too (GameState.house), so the duel rule can read
+  // it; the API changes both in one transaction.
+  if (!(await hasTable(c, 'rising_houses'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS rising_houses (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name        VARCHAR(40) NOT NULL,
+        invite_code VARCHAR(16) NOT NULL UNIQUE,
+        head_id     UUID REFERENCES games(id) ON DELETE SET NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_rising_houses_name ON rising_houses (LOWER(name))`);
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS rising_house_members (
+        game_id   UUID PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+        house_id  UUID NOT NULL REFERENCES rising_houses(id) ON DELETE CASCADE,
+        joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_house_members_house ON rising_house_members (house_id)`);
+  }
+
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
   // page can show who has had which email and nobody gets the same one twice by accident. A contact who
@@ -215,7 +333,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'outreach_contacts', 'outreach_sends'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'outreach_contacts', 'outreach_sends', 'rising_listings', 'rising_houses', 'rising_house_members'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {

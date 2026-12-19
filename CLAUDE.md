@@ -109,13 +109,22 @@ the month's letter with a rotating game of the month, at most once a month, and 
 last 20 days. It shares the manual send's advisory lock and records each batch as it goes, so a failed
 run is finished the next day.
 
-### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
+### 2. `packages/tea-race/src/sim/`, `packages/niccolo/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
 `createdAt` is passed in by the caller. Niccolò Rising runs in real time, so every one of its
 actions carries its own `at` timestamp and the reducer never reads a clock either. This is what
 makes a game replay byte-identically and what makes `scripts/drive.ts` a real test rather than a
-smoke test.
+smoke test. Banco di Niccolò joined in December 2026: `processAction` opens one stream on
+`rngSeed` per action (`src/sim/rng.ts`) and passes its `rand` to whatever rolls;
+`scripts/drive-replay.ts` scans for `Math.random`, clocks and module-level `let`, and proves replay.
+Banco's handlers refuse an order by throwing a `Refusal` (`src/sim/refusal.ts`), which
+`processAction` turns into the same object back; `tryAction` also gives the reason for the screen.
+Never refuse with a plain `Error` there: `scripts/drive-refusals.ts` fails on one, and anything that
+is not a `Refusal` is treated as a bug and thrown. Banco's week runs through `advanceWeekForHouses` (one house
+in single-player, every seat's house online); `scripts/drive-golden.ts` holds fingerprints of whole
+games from `scripts/bot.ts`, so any engine change that alters play fails it until re-recorded with
+`--record`, deliberately, and said so in the commit.
 
 An **illegal action returns the same state object** (reference equality). The AI loop uses that to
 detect a rejected move and the save hooks use it to skip a pointless write.
@@ -153,6 +162,34 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `api/_lib/` and `src/lib/`; never edit a copy. Edit the original, run `npm run sync-shared`, and
   `npm run check` fails while any copy differs. Copies, not imports, because a cross-package import
   once broke production: Vercel left the file out of the deployed function (see PROGRESS.md).
+- **Online play** (`multiplayer-scope.md`): matches between accounts, with the server running the
+  game's own reducer, never trusting a state from a browser. Tables `matches`, `match_seats`,
+  `match_actions`; logic in `shared/portal/server/matches.ts` and `matchApi.ts`. A game offers it with
+  a `MatchSpec` and one line in `MATCH_HANDLERS` in `api/play/[kind].ts`. Reading a match always takes
+  the game's rules, so a seat's view cannot be skipped by mistake. Open to every account with the
+  game. Thrash Margin (`api/game/match.ts`), The Tea Race and Steady Eddie (rules in each one's
+  `src/sim/online.ts`, run by the server and the browser alike), and Banco di Niccolò (`packages/niccolo/src/sim/online.ts`: one free-play world, a house per
+  account, played in rounds; `hooks/useBancoMatch.ts` plays the game screen from the seat's house). Niccolò
+  Rising's characters can be kept by the server (`keptByServer`, set only at creation): every action
+  goes through `?act=1` at the server's own time and the browser never writes the save. Two
+  accounts' kept characters duel through `?rivals=1` and `?duel=<id>` (`duelPlayer`, both rows locked
+  in id order, no purse changes hands), trade at the Waterhalle through `rising_listings` (`?market=1`,
+  `?stall=1`, `?unstall=`, `?purchase=`; a lot's items leave the seller until sold or taken down), and
+  band together in houses (`rising_houses`, `rising_house_members`: `?houses=1`, `?found=1`, `?join=1` by
+  invite code, `?quit=1`, `?expel=`; ten members at most, housemates cannot duel). `?op=` always goes to a match handler, so a game's own extra requests use
+  another parameter. In the browser, `useGameMatch`
+  gives the game screen the same interface a save does, at `/match/:id`; the client is
+  `shared/portal/client/matchClient.ts`. A match has a turn limit the host picks; past it, another
+  player may hand the stalled seat to the computer, and anyone may leave a running match (each game's
+  `retire` rule, in its pure engine). The shared `MatchBar` shows the clock and both controls. Turn
+  reminders (`api/_lib/turnNudges.ts`) ride on the daily cron in `api/outreach-monthly.ts`, one per
+  seat per turn after 12 hours (`match_seats.nudged_key`), off by the Profile toggle or the email's
+  `?u=` unsubscribe link. Fireline is real time, so it goes by lockstep instead (`src/sim/lockstep.ts`):
+  sides a person plays (`humans`), orders that name their side (`processAction(s, a, side)`), stamped with
+  the tick they take effect, and `stateHash` compared between peers; `scripts/drive-lockstep.ts` is the
+  desync harness. Not yet on the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
+  per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
   admin read it), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
   `scripts/build-portal.sh` and `scripts/check.sh`. No new Vercel function.

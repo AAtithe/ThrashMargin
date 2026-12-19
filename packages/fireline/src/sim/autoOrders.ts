@@ -14,15 +14,16 @@
  * The order is Unit.auto, with the goal last given in Unit.autoGoal (a tile for a scout, a structure
  * id for a hunter). Any other order from the player ends it: a move, an attack on something else,
  * anything that replaces the order this module gave; Stop and Return to base end it explicitly
- * (commands.ts). Side 0 only, since explored ground is side 0's.
+ * (commands.ts). Only a side a person plays (side 0, and online each side in `humans`), each by its
+ * own explored map.
  *
  * Pure like the rest of sim/: no clock, no dice. Ties go to the lowest tile index or id.
  */
 import { ammoMax, isAir, parkAircraft } from './air';
 import { buildingCentre, dist } from './grid';
-import { BUILDINGS, UNITS, hitsGround } from './rules';
-import { isEnemy } from './sides';
-import { log } from './state';
+import { BUILDINGS, UNITS, hitsGround, type Owner } from './rules';
+import { isEnemy, playedByPerson } from './sides';
+import { exploredOf, log } from './state';
 import { unitSpecOf } from './specs';
 import type { Building, GameState, Unit } from './types';
 
@@ -41,8 +42,8 @@ export function canHunt(s: GameState, u: Unit): boolean {
   return !!w && hitsGround(w);
 }
 
-/** True while some tile of the map is still unexplored. */
-export const mapUnscouted = (s: GameState): boolean => s.explored.indexOf('0') >= 0;
+/** True while some tile of the map is still unexplored by this side (side 0 when none is named). */
+export const mapUnscouted = (s: GameState, owner: Owner = 0): boolean => (exploredOf(s, owner) ?? '').indexOf('0') >= 0;
 
 /** Gives the standing order to every unit named that can take it. Works in place on a cloned state. */
 export function startAuto(s: GameState, units: Unit[], mode: AutoMode): void {
@@ -89,7 +90,7 @@ function ready(u: Unit): boolean {
  */
 function scoutGoal(s: GameState, u: Unit, taken: number[]): number {
   const W = s.mapW;
-  const e = s.explored;
+  const e = exploredOf(s, u.owner) ?? '';
   const near = Math.max(1, unitSpecOf(s, u).sight - 1);
   let best = -1;
   let bestD = Infinity;
@@ -109,10 +110,10 @@ function scoutGoal(s: GameState, u: Unit, taken: number[]): number {
   return best >= 0 ? best : fallback;
 }
 
-/** An enemy structure side 0 has found: any tile of its footprint explored (what the map draws). */
-function found(s: GameState, b: Building): boolean {
+/** An enemy structure this explored map has found: any tile of its footprint explored (what the map draws). */
+function found(s: GameState, e: string, b: Building): boolean {
   const spec = BUILDINGS[b.kind];
-  for (let y = b.y; y < b.y + spec.h; y++) for (let x = b.x; x < b.x + spec.w; x++) if (s.explored.charCodeAt(y * s.mapW + x) === 49) return true;
+  for (let y = b.y; y < b.y + spec.h; y++) for (let x = b.x; x < b.x + spec.w; x++) if (e.charCodeAt(y * s.mapW + x) === 49) return true;
   return false;
 }
 
@@ -137,31 +138,35 @@ export function autoStep(s: GameState): void {
   let any = false;
   for (const u of s.units) if (u.auto) any = true;
   if (!any) return;
-  let targets: Building[] | null = null;
-  const taken: number[] = [];
-  for (const u of s.units) if (u.auto === 'scout' && u.autoGoal !== undefined && u.order.type === 'move') taken.push(u.autoGoal);
+  // Per side: in an online battle each side a person plays keeps its own (side 0's alone otherwise).
+  const targets: (Building[] | undefined)[] = [];
+  const taken: number[][] = [];
+  for (const u of s.units) if (u.auto === 'scout' && u.autoGoal !== undefined && u.order.type === 'move') (taken[u.owner] ??= []).push(u.autoGoal);
   let scouted = false;
   for (const u of s.units) {
     if (!u.auto || u.hp <= 0) continue;
-    if (u.owner !== 0 || overridden(s, u)) {
+    if (!playedByPerson(s, u.owner) || overridden(s, u)) {
       endAuto(u);
       continue;
     }
     if (!ready(u)) continue;
     if (u.auto === 'scout') {
-      const k = scoutGoal(s, u, taken);
+      const mine = (taken[u.owner] ??= []);
+      const k = scoutGoal(s, u, mine);
       if (k < 0) {
         endAuto(u);
         parkAircraft(s, u);
-        scouted = true;
+        if (u.owner === 0) scouted = true;
         continue;
       }
       u.autoGoal = k;
-      taken.push(k);
+      mine.push(k);
       u.order = { type: 'move', x: (k % s.mapW) + 0.5, y: ((k / s.mapW) | 0) + 0.5 };
     } else {
-      if (!targets) targets = s.buildings.filter(b => b.hp > 0 && isEnemy(s, 0, b.owner) && !BUILDINGS[b.kind].wall && found(s, b));
-      const id = huntGoal(u, targets);
+      const o = u.owner;
+      const e = exploredOf(s, o) ?? '';
+      const list = (targets[o] ??= s.buildings.filter(b => b.hp > 0 && isEnemy(s, o, b.owner) && !BUILDINGS[b.kind].wall && found(s, e, b)));
+      const id = huntGoal(u, list);
       if (!id) {
         // Nothing found yet: wait, and look again next pass.
         delete u.autoGoal;

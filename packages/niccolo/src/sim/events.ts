@@ -4,6 +4,7 @@ import { addEvidence } from './dossier';
 import { addSecret } from './secrets';
 import { startCondotta } from './condotta';
 import type { EventTrigger, GameState } from './types';
+import { Refusal } from './refusal';
 
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
@@ -121,12 +122,12 @@ export function checkTriggers(state: GameState): GameState {
 /** Only the front of the queue can be resolved — one scripted scene at a time. */
 export function resolveEvent(state: GameState, eventId: string, choiceIndex: number): GameState {
   if (state.pendingEvents[0] !== eventId) {
-    throw new Error(`${eventId} is not the event currently awaiting a decision`);
+    throw new Refusal(`${eventId} is not the event currently awaiting a decision`);
   }
   const event = findEvent(eventId);
-  if (!event) throw new Error(`No such event: ${eventId}`);
+  if (!event) throw new Refusal(`No such event: ${eventId}`);
   const choice = event.choices[choiceIndex];
-  if (!choice) throw new Error(`${event.title} has no such choice`);
+  if (!choice) throw new Refusal(`${event.title} has no such choice`);
 
   let next: GameState = {
     ...state,

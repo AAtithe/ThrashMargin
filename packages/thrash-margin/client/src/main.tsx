@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Game from './pages/Game';
 import Lobby from './pages/Lobby';
+import Match from './pages/Match';
 import Login from './pages/Login';
 import Feedback from './pages/Feedback';
 import Profile from './pages/Profile';
@@ -26,6 +27,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/"         element={<Lobby />} />
         <Route path="/login"    element={<Login />} />
         <Route path="/game/:id" element={<Game />} />
+        <Route path="/match/:id" element={<Match />} />
         <Route path="/feedback" element={<Feedback />} />
         <Route path="/profile"  element={<Profile />} />
         {/* No nav link anywhere — admin access is gated server-side by username, not by

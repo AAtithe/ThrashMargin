@@ -1,4 +1,5 @@
 import type { EventEffects, GameState, Secret } from './types';
+import { Refusal } from './refusal';
 
 type SecretSpec = NonNullable<EventEffects['secret']>;
 
@@ -21,9 +22,9 @@ export function addSecret(secrets: Secret[], week: number, spec: SecretSpec): Se
 /** Exploit or sell a held secret for cash — the same mechanical move, since no named buyers exist yet (Phase 8). */
 export function useSecret(state: GameState, secretId: string): GameState {
   const secret = state.secrets.find(s => s.id === secretId);
-  if (!secret) throw new Error('No such secret');
-  if (secret.used) throw new Error(`${secret.name} has already been used`);
-  if (secret.expired) throw new Error(`${secret.name} is no longer worth anything. The moment passed`);
+  if (!secret) throw new Refusal('No such secret');
+  if (secret.used) throw new Refusal(`${secret.name} has already been used`);
+  if (secret.expired) throw new Refusal(`${secret.name} is no longer worth anything. The moment passed`);
 
   return {
     ...state,
