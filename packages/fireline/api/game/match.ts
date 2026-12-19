@@ -4,7 +4,8 @@ import { cleanName } from '../_lib/saves';
 import { applyOnline, cleanChoices, finishedOnline, newOnline, onlineSetup, retireOnline, titleOnline } from '../../src/sim/online';
 
 /**
- * Fireline online: one on one, played in lockstep in the two browsers and carried by the relay
+ * Fireline online: two to four commanders (one on one, three or four for themselves, or two against two),
+ * played in lockstep in the two browsers and carried by the relay
  * (packages/relay). Served at /api/play/fireline?op=... (see _lib/matchApi.ts for the requests).
  *
  * The server never runs the battle. It keeps the match's record (src/sim/online.ts): the setup and the
@@ -17,13 +18,14 @@ export const firelineMatch: MatchSpec = {
 
   prepare(body) {
     const c = (body.config ?? {}) as Record<string, unknown>;
-    if (c.players !== undefined && c.players !== 2) return 'Online battles are one on one.';
+    if (c.players !== undefined && c.players !== 2 && c.players !== 3 && c.players !== 4) return 'Online battles are for two, three or four commanders.';
+    const choices = cleanChoices(c);
     const config = {
       name: cleanName(c.name, 'Online battle'),
       seed: randomBytes(9).toString('base64url'),
-      choices: cleanChoices(c),
+      choices,
     };
-    return { config, seats: 2 };
+    return { config, seats: choices.players };
   },
 
   build(config, seats) {

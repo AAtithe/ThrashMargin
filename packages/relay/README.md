@@ -38,6 +38,8 @@ memory, so a second instance would split a battle's two players). The portal's C
   arrives before the frame that reaches its tick. No order is late, and none is judged: every browser's
   reducer refuses an illegal one alike. The relay checks only shape, size (4 KB) and rate (40 a second).
 - Two seats' fingerprints differing at a tick is a desync: everyone is told and the clock stops.
+- A player who surrenders sends the surrender as an order, then `{ t: 'leave' }`: the relay stops waiting
+  for that seat and refuses it ever after. A seat that merely drops still stops the clock until it is back.
 - Rooms nobody has been in for 30 minutes are cleared; a battle stops at two hours.
 
 ## Tests

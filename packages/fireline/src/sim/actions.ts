@@ -36,6 +36,8 @@ import {
   doSell,
   doStance,
   doStop,
+  doSurrender,
+  surrenderProblem,
 } from './commands';
 import { deployProblem, doDeploy, doUndeploy, undeployProblem } from './engineering';
 import { abilityProblem, doAbility, doPower, powerProblem } from './mission';
@@ -359,6 +361,13 @@ export function processAction(s: GameState, a: GameAction, side: Owner = 0): Gam
       if (laySeaMineProblem(s, side, ids(a.ids)) !== null) return s;
       const c = cloneState(s);
       doLaySeaMine(c, side, ids(a.ids));
+      return c;
+    }
+    // Online battles: giving up, applied at one tick in every browser (lockstep), so all agree on it.
+    case 'surrender': {
+      if (surrenderProblem(s, side) !== null) return s;
+      const c = cloneState(s);
+      doSurrender(c, side);
       return c;
     }
     default:

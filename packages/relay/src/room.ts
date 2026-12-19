@@ -44,6 +44,8 @@ export class Room {
   ended: string | null = null;
   /** The connection now holding each seat, if any. */
   private conns: (Send | null)[];
+  /** Seats whose player has left the battle for good (surrendered): the clock no longer waits for them. */
+  departed: boolean[];
   private seq: number[];
   private hashes = new Map<number, Map<number, string>>();
   private sent: { second: number; count: number }[];
@@ -54,30 +56,50 @@ export class Room {
     this.id = id;
     this.seats = seats;
     this.conns = Array(seats).fill(null);
+    this.departed = Array(seats).fill(false);
     this.seq = Array(seats).fill(0);
     this.sent = Array.from({ length: seats }, () => ({ second: 0, count: 0 }));
     this.emptySince = now;
   }
 
   get running(): boolean {
-    return this.ended === null && this.desyncAt === null && this.conns.every(c => c !== null);
+    return (
+      this.ended === null && this.desyncAt === null && this.departed.some(d => !d) && this.conns.every((c, i) => c !== null || this.departed[i])
+    );
   }
 
   /** Seats with nobody connected. */
   missing(): number[] {
-    return this.conns.flatMap((c, i) => (c ? [] : [i]));
+    return this.conns.flatMap((c, i) => (c || this.departed[i] ? [] : [i]));
   }
 
   /**
    * A connection takes its seat (a second connection for one seat replaces the first, which is told).
    * It is sent the whole log and where the clock stands; everyone hears who is still missing.
    */
-  join(seat: number, send: Send): void {
+  join(seat: number, send: Send): boolean {
+    if (this.departed[seat]) {
+      send({ t: 'refused', reason: 'You have left this battle' });
+      return false;
+    }
     const old = this.conns[seat];
     if (old) old({ t: 'gone', reason: 'This seat was opened somewhere else' });
     this.conns[seat] = send;
     this.emptySince = null;
     send({ t: 'welcome', seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended });
+    this.tellWaiting();
+    return true;
+  }
+
+  /**
+   * A player leaves the battle for good, after surrendering in it (their surrender order is already in
+   * the log, sent on this same connection first). The clock runs on without them; they cannot come back.
+   */
+  depart(seat: number, send: Send, now: number): void {
+    if (this.conns[seat] !== send) return;
+    this.departed[seat] = true;
+    this.conns[seat] = null;
+    if (this.conns.every(c => c === null)) this.emptySince = now;
     this.tellWaiting();
   }
 
@@ -117,7 +139,7 @@ export class Room {
     return null;
   }
 
-  /** A seat's fingerprint of the battle at a tick. Two seats disagreeing is a desync: everyone is told, and the clock stops. */
+  /** A seat's fingerprint of the battle at a tick (a departed seat's no longer count). Two seats disagreeing is a desync: everyone is told, and the clock stops. */
   hash(seat: number, tick: unknown, hash: unknown): void {
     if (!Number.isInteger(tick) || (tick as number) < 0 || (tick as number) > this.tick || typeof hash !== 'string' || hash.length > 64) return;
     const t = tick as number;
@@ -132,7 +154,7 @@ export class Room {
       this.broadcast({ t: 'desync', tick: t, hashes: Object.fromEntries(at) });
     }
     // Once every seat has reported a tick, it is settled and forgotten.
-    if (at.size === this.seats) this.hashes.delete(t);
+    if (at.size >= this.departed.filter(d => !d).length) this.hashes.delete(t);
     for (const k of this.hashes.keys()) if (k < this.tick - 600) this.hashes.delete(k);
   }
 

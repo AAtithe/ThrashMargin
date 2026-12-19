@@ -1163,6 +1163,8 @@ export type GameAction =
   | { type: 'layMine'; ids: number[] }
   // Naval Command (round 12, navalcommand.ts): Minesweepers lay a sea mine on the water tile each is on.
   | { type: 'laySeaMine'; ids: number[] }
+  /** Online battles: a person gives up. Every structure and unit of their side falls at once (commands.ts). */
+  | { type: 'surrender' }
   | { type: 'undeploy'; id: number }
   // round5:C end.
   // round6:D begin. Formations and squads: forming these units up where they stand, as a squad in

@@ -8,7 +8,7 @@
  *
  * Messages are JSON text. A browser opens a connection and sends `{ t: 'hello', ticket }` first; nothing
  * else is read before it. Then `{ t: 'order', action }`, `{ t: 'hash', tick, hash }` and
- * `{ t: 'over', reason }`. The room (room.ts) says what comes back.
+ * `{ t: 'over', reason }` and `{ t: 'leave' }` (gone for good, after surrendering). The room (room.ts) says what comes back.
  */
 import { createServer, type Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -87,7 +87,10 @@ export function startRelay(opts: RelayOptions): Promise<Relay> {
         clearTimeout(hello);
         room = r;
         seat = t.s;
-        room.join(seat, send);
+        if (!room.join(seat, send)) {
+          room = null;
+          ws.close(4001, 'Left');
+        }
         return;
       }
       if (msg.t === 'order') {
@@ -95,6 +98,11 @@ export function startRelay(opts: RelayOptions): Promise<Relay> {
         if (why) send({ t: 'dropped', reason: why });
       } else if (msg.t === 'hash') room.hash(seat, msg.tick, msg.hash);
       else if (msg.t === 'over') room.end(typeof msg.reason === 'string' ? msg.reason : 'The battle is over');
+      else if (msg.t === 'leave') {
+        room.depart(seat, send, now());
+        room = null;
+        ws.close(1000, 'Left');
+      }
     });
     ws.on('close', () => {
       clearTimeout(hello);

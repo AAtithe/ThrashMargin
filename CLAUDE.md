@@ -186,7 +186,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   seat ticket signed with `RELAY_SECRET`; its README has the rules), tested in `npm run check` and not
   deployed yet. On the portal Fireline is a match like the others (`api/game/match.ts`, a spec with
   `relay: true`), but the server keeps only a record (`src/sim/online.ts`: setup, seed, each browser's
-  report of the winner) and hands out tickets (`op=ticket`, 503 until `RELAY_SECRET` and `RELAY_URL` are
+  report of the winner; two to four seats, teams on the record) and hands out tickets (`op=ticket`, 503 until `RELAY_SECRET` and `RELAY_URL` are
   set). The screen is `src/pages/OnlineBattle.tsx` (`/online/:id`) with `GameScreen`'s `online` prop and
   the link in `src/online/lockstepClient.ts`; side 1 sees the battle mirrored (`src/sim/seatView.ts`, held
   by the harness to give the same battle for every order), so the screen's side-0 code serves both seats.

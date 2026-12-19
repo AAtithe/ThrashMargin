@@ -5,7 +5,7 @@ import { LoadingScreen } from '../lib/Loading';
 import { matchApi, showCode, POLL_MS, type MatchView } from '../lib/matchClient';
 import { getStoredUser } from '../lib/portalAuth';
 import { LockstepLink } from '../online/lockstepClient';
-import { openingBattle, type FireOnline } from '../sim/online';
+import { openingBattle, wonOnline, type FireOnline } from '../sim/online';
 import { seatView } from '../sim/seatView';
 import { FONT, UI } from '../theme';
 import { Battle } from './GameScreen';
@@ -73,7 +73,7 @@ export default function OnlineBattle() {
     );
   }
 
-  if (match.status === 'active' && match.state && match.state.status === 'playing') {
+  if (match.status === 'active' && match.state && match.state.status === 'playing' && !match.state.gone?.[match.seat]) {
     return <Playing key={match.id} match={match} onSettled={() => void read()} />;
   }
 
@@ -129,12 +129,16 @@ export default function OnlineBattle() {
         ) : (
           <>
             <p style={TEXT} data-testid="fl-online-result">
-              {o?.status === 'disputed'
+              {o?.status === 'playing' && o.gone?.[match.seat]
+                ? 'You surrendered. The battle goes on without you: the result shows here once it is over.'
+                : o?.status === 'disputed'
                 ? 'The two battles disagreed about who won, so neither of you is credited.'
-                : o?.winner === match.seat
-                  ? 'Victory. The battle is yours.'
+                : o && wonOnline(o, match.seat)
+                  ? o.names.length > 2 && o.teams.filter(t => t === o.teams[match.seat]).length > 1
+                    ? `Victory. You and ${winnersOf(o, match.seat)} hold the field.`
+                    : 'Victory. The battle is yours.'
                   : o?.winner !== null && o?.winner !== undefined
-                    ? `Defeat. ${o.names[o.winner] ?? 'The other commander'} won.`
+                    ? `Defeat. ${winnersOf(o, -1)} won.`
                     : 'The battle is over.'}
             </p>
           </>
@@ -162,6 +166,7 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
   const view = useMemo(() => seatView(start, seat), [start, seat]);
   const [, setTick] = useState(0);
   const [link, setLink] = useState<LockstepLink | null>(null);
+  const [surrendered, setSurrendered] = useState(false);
   const reported = useRef(false);
   const versionRef = useRef(match.version);
   // The page re-renders with every tick; the latest callback is read through a ref.
@@ -181,15 +186,21 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
       onEnd: winner => {
         if (reported.current) return;
         reported.current = true;
-        // This browser's result; the portal settles it with the other's report.
-        void api.act(match.id, { type: 'report', winner }, versionRef.current).then(r => {
-          if (!r.ok && r.code === 'stale') {
-            // The other report came first: read the new version and send again.
-            void api.get(match.id).then(g => {
-              if (g.ok && g.data.match) void api.act(match.id, { type: 'report', winner }, g.data.match.version).then(() => settled.current());
+        // This browser's result; the portal settles it with the others'. Sent without a version: a report
+        // does not depend on the board, and the others' reports and departures move the version at the
+        // same moment (a version once lost that race and the report was never made). Tried again on a
+        // network failure, a few times.
+        const send = (tries: number): void => {
+          // Already settled (the other side left, which ends a battle of two at once): nothing to report.
+          void api.get(match.id).then(g => {
+            if (g.ok && g.data.match && (g.data.match.status !== 'active' || g.data.match.state?.status !== 'playing')) return settled.current();
+            void api.act(match.id, { type: 'report', winner }).then(r => {
+              if (r.ok || r.code === 'not_active') settled.current();
+              else if (r.status === 0 && tries > 1) window.setTimeout(() => send(tries - 1), 2000);
             });
-          }
-        });
+          });
+        };
+        send(5);
       },
     });
     setLink(l);
@@ -208,17 +219,21 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
     return () => window.clearInterval(t);
   }, [match.id]);
   if (!link) return <LoadingScreen motif="territories" caption="Connecting to the battle…" error={null} />;
+  // Surrender in the battle first (every browser applies it at one tick), then leave the match.
   const leave = async () => {
-    link.close();
+    if (!link.surrender()) link.close();
+    setSurrendered(true);
     await api.leave(match.id);
     onSettled();
   };
 
-  const them = record.names[1 - seat] ?? 'the other commander';
+  const them = facing(record, seat) || 'the others';
   const status = (
     <span style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.8rem', color: UI.textSoft }} data-testid="fl-online-status" data-status={link.status}>
       <span>
-        {link.status === 'refused'
+        {surrendered
+          ? 'You have surrendered.'
+          : link.status === 'refused'
           ? link.reason
           : link.status === 'desync'
             ? 'The two battles have gone out of step: it cannot go on.'
@@ -230,12 +245,31 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
                   ? 'Catching up\u2026'
                   : `Online against ${them}`}
       </span>
-      <Button tone="quiet" data-testid="fl-online-concede" onClick={() => void leave()}>
-        Concede
-      </Button>
+      {!surrendered && (
+        <Button tone="quiet" data-testid="fl-online-concede" onClick={() => void leave()}>
+          Surrender
+        </Button>
+      )}
     </span>
   );
   return <Battle initial={view} save={() => {}} saveError={null} lastSaved={null} cloud={false} online={{ link, status }} />;
+}
+
+/** The names on the winning team, but this seat's (and/or): "Ben", "Ben and Cleo". */
+function winnersOf(o: FireOnline, me: number): string {
+  if (o.winner === null) return 'Nobody';
+  const team = (o.teams ?? [0, 1])[o.winner];
+  const names = o.names.filter((_, i) => i !== me && (o.teams ?? [0, 1])[i] === team);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? 'The other side';
+}
+
+/** Everyone else in the battle, by team: "ben", "ben and cleo", "cleo (with ben) against dan and eve". */
+function facing(o: FireOnline, me: number): string {
+  const teams = o.teams ?? [0, 1];
+  const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] ?? '');
+  const mates = o.names.filter((_, i) => i !== me && teams[i] === teams[me]);
+  const foes = o.names.filter((_, i) => teams[i] !== teams[me]);
+  return mates.length ? `${list(foes)}, with ${list(mates)}` : list(foes);
 }
 
 const PAGE: CSSProperties = { minHeight: '100vh', display: 'grid', placeItems: 'center', background: UI.ground, color: UI.text, fontFamily: FONT.body, padding: '1rem' };

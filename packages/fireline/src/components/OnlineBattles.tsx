@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, SelectField } from '../lib/Kit';
+import { Button, SelectField, Toggle } from '../lib/Kit';
 import { LoadingRows } from '../lib/Loading';
 import { cleanCode, matchApi, type MatchSummary } from '../lib/matchClient';
 import { MAP_TYPES } from '../sim/rules';
@@ -29,6 +29,8 @@ export default function OnlineBattles() {
   const navigate = useNavigate();
   const [matches, setMatches] = useState<MatchSummary[] | null>(null);
   const [map, setMap] = useState('random');
+  const [players, setPlayers] = useState(2);
+  const [teams, setTeams] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export default function OnlineBattles() {
     setBusy(true);
     setError(null);
     // A real-time battle has no turns to time: no turn limit.
-    const r = await api.create({ players: 2, map, name: 'Online battle' }, null);
+    const r = await api.create({ players, mode: players === 4 && teams ? 'teams' : 'ffa', map, name: players === 4 && teams ? 'Two against two' : 'Online battle' }, null);
     setBusy(false);
     if (!r.ok) return setError(r.message);
     navigate(`/online/${r.data.matchId}`);
@@ -69,7 +71,7 @@ export default function OnlineBattles() {
   return (
     <div data-testid="fl-online" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
       <p style={{ margin: 0, color: UI.textSoft, fontSize: '0.9rem', lineHeight: 1.5 }}>
-        One on one against another commander, in real time. Neither of you can pause or change the speed, and leaving a battle concedes it.
+        Against other commanders, in real time: one on one, three or four each for themselves, or two against two. Nobody can pause or change the speed, and leaving a battle surrenders it.
       </p>
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <SelectField id="fl-online-map" label="Map" value={map} onChange={e => setMap(e.target.value)}>
@@ -79,6 +81,16 @@ export default function OnlineBattles() {
             </option>
           ))}
         </SelectField>
+        <SelectField id="fl-online-players" label="Commanders" value={String(players)} onChange={e => setPlayers(Number(e.target.value))}>
+          <option value="2">Two</option>
+          <option value="3">Three</option>
+          <option value="4">Four</option>
+        </SelectField>
+        {players === 4 && (
+          <Toggle id="fl-online-teams" pressed={teams} onPressedChange={setTeams}>
+            Two against two
+          </Toggle>
+        )}
         <Button tone="primary" id="fl-online-open" disabled={busy} onClick={() => void open()}>
           Open a battle
         </Button>

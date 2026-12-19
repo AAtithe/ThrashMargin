@@ -4332,3 +4332,9 @@ A battle's messages are now addressed to a side (`tell`, `alarmTo` in `state.ts`
 before, and an online battle's second player hears its own. The Recon sweep carries its side and works
 online. Against the computer every battle replays byte for byte as before (twelve whole battles
 compared). See `multiplayer-scope.md` §9, phase 5 step 5.
+
+### 2026-12-20: Online battles for two, three or four
+
+Online battles now take up to four commanders, each for themselves or two against two. Every seat sees
+the battle as side 0 (`seatView`), and surrendering is an order inside the battle, so it falls at the same
+tick in every browser. See `multiplayer-scope.md` §9, phase 5 step 6.

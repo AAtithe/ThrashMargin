@@ -922,3 +922,42 @@ which online battles refuse. Still to come in phase 5: deploying the relay (deci
   his Generator is ready): 13 of 13.
 
 Still to come in phase 5: deploying the relay (decision 5), then 2v2.
+
+### 2026-12-20: Phase 5, step 6: two against two, and three or four for themselves
+
+Online Fireline now takes two, three or four commanders: one on one, each for themselves, or two
+against two.
+
+- **Every seat sees itself as side 0** (`seatView`): the view now swaps side 0 with any seat and leaves
+  every other side where it is, teams included. The harness checks every seat of a two-against-two
+  battle (about 1,600 orders each) and a seat of a three-sided one. An attack on every other side's
+  Command Yard was added to the orders tried, after a deliberate break of the team swap was caught by
+  the direct check but not by the order-by-order one; both catch it now.
+- **Surrender is an order in the battle** (`{ type: 'surrender' }`, `commands.ts`): every structure and
+  unit of the side falls at one tick in every browser; the side's team-mates play on. The browser sends
+  it to the relay, then `{ t: 'leave' }` on the same connection: the relay stops waiting for that seat
+  and never lets it back (`Room.depart`).
+- **The record** (`online.ts`): seats 2 to 4, the battle's teams kept on it. One on one, leaving still
+  hands the other the win at once. With more, the battle goes on in the browsers and every seat still in
+  must report the same winner; differing reports are disputed; everyone gone, nobody won. `wonOnline`
+  says whether a seat's team won. Reports are now sent **without a version**: in testing, four
+  browsers' departures and reports moved the version at once and one report was lost on a retry
+  against a version that had moved again. A report does not depend on the board, and a browser now asks
+  first whether the match is still being played.
+- **The screens**: the lobby chooses two, three or four commanders and, with four, two against two. The
+  top bar says whom you face and with whom; Concede is now Surrender; a player who has surrendered sees
+  that the battle goes on without them, and the result when it ends.
+- **Found in the browser, not by any harness**: a React hook added after the battle page's early return
+  (the repo's own warning, "load the page after adding a React hook"). Typecheck and every harness
+  passed; the page failed to render. Moved above the return.
+- **Tests**: Fireline's harness (four people in step through a shuffled peer at every checkpoint; every
+  seat's view; surrender one on one and in teams; the record with three and four seats; 115 checks in
+  the lockstep sections); the relay's (a seat leaving for good, the clock running on, no coming back;
+  four browsers' links through the real relay with one surrendering mid-battle, the other three matching
+  at every shared checkpoint; 76 checks); `npm run test:api` (four seats, teams on the record, the fourth
+  seat's ticket, one leaving without ending it, the three still in settling it; 1,591 checks); a
+  four-browser drive (four join, all four play, each told their team-mate, each pays from their own purse,
+  Cleo surrenders and the others play on, Ana surrenders and Ben and Dan are shown victory, Cleo comes
+  back to the defeat; 10 of 10 on four runs) and the one-on-one drive again (13 of 13).
+
+Still to come in phase 5: deploying the relay (decision 5).

@@ -107,6 +107,30 @@ function room(): void {
   ok(r.desyncAt === 2 && a.some(m => m.t === 'desync' && m.tick === 2) && !r.running, 'room: a mismatch is a desync, everyone is told, and the clock stops');
   r.hash(0, 999, 'cccc');
   ok(r.desyncAt === 2, 'room: a fingerprint for a tick not yet reached is ignored');
+  // Leaving for good (after surrendering): the clock no longer waits, and there is no coming back.
+  const f = new Room('f', 3, T0);
+  const fa: any[] = [];
+  const fc: any[] = [];
+  const sendA = (m: object) => fa.push(m);
+  const sendB = () => {};
+  const sendC = (m: object) => fc.push(m);
+  f.join(0, sendA);
+  f.join(1, sendB);
+  f.join(2, sendC);
+  f.advance();
+  ok(f.tick === 1, 'room: three seats in, the clock runs');
+  f.order(1, { type: 'surrender' }, T0);
+  f.depart(1, sendB, T0);
+  f.advance();
+  ok(f.tick === 2 && f.running && fa.some(m => m.t === 'go'), 'room: seat 1 surrenders and leaves; the clock runs on for the other two');
+  ok(fa.some(m => m.t === 'order' && m.order.side === 1 && m.order.action.type === 'surrender'), 'room: the others heard the surrender before the seat left');
+  const back: any[] = [];
+  ok(!f.join(1, m => back.push(m)) && back[0]?.t === 'refused', 'room: a seat that left cannot come back');
+  f.leave(2, sendC, T0);
+  f.advance();
+  ok(f.tick === 2 && fa.at(-1).t === 'wait' && fa.at(-1).missing.join() === '2', 'room: a seat dropping (not leaving) still stops the clock');
+  f.depart(0, sendA, T0);
+  ok(!f.running, 'room: with everyone gone or departed, nothing runs');
   const e = new Room('e', 2, T0);
   e.join(0, () => {});
   e.join(1, () => {});
@@ -370,12 +394,68 @@ async function links(): Promise<void> {
   }
 }
 
+/**
+ * Two against two through the real relay: four browsers' links, each person's orders asked of their own
+ * seat's view, one surrendering mid-battle and leaving for good; the other three play on in step, and all
+ * three agree on the end.
+ */
+async function four(): Promise<void> {
+  const relay = await startRelay({ secret: SECRET, port: 0, tickMs: 3 });
+  try {
+    const start = createInitialState('relay-four', 'Online', { createdAt: 0, seed: 'four', setup: { sides: 4, mode: 'teams' }, humans: [1, 2, 3] });
+    const hashes: Map<number, string>[] = [0, 1, 2, 3].map(() => new Map());
+    const links = [0, 1, 2, 3].map(seat => new LockstepLink({
+      start, seat, WebSocketImpl: WebSocket, maxTicksPerPump: 40,
+      getTicket: async () => ({ ticket: signTicket(SECRET, { m: 'four', s: seat, n: 4, u: `p${seat}`, e: Date.now() + 60_000 }), url: `ws://127.0.0.1:${relay.port()}` }),
+      onCheckpoint: (t, h) => hashes[seat].set(t, h),
+    }));
+    const given = [0, 0, 0, 0];
+    const timer = setInterval(() => {
+      for (const link of links) {
+        if (link.status === 'closed') continue;
+        link.pump();
+        const t = link.state.tick;
+        if (t % 20 === 0 && t >= given[link.seat] && link.status === 'playing' && !link.catchingUp) {
+          given[link.seat] = t + 1;
+          const view = seatView(link.state, link.seat);
+          for (const action of personOrders(link.state, link.seat as 0 | 1)) if (processAction(view, action, 0) !== view) link.order(action);
+        }
+      }
+    }, 2);
+    const until = async (cond: () => boolean, ms: number) => {
+      const end = Date.now() + ms;
+      while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 10));
+      return cond();
+    };
+    ok(await until(() => links.every(l => l.status === 'playing'), 5000), 'four: all four browsers connect and play');
+    await until(() => links[2].state.tick >= 500, 30_000);
+    ok(links[2].surrender() && links[2].status === 'closed', 'four: seat 2 surrenders and leaves');
+    const t0 = links[0].state.tick;
+    ok(await until(() => links.filter((_, i) => i !== 2).every(l => l.state.tick >= t0 + 400), 30_000), 'four: the other three play on without it');
+    ok(links[0].state.buildings.every(b => b.owner !== 2) && links[0].state.winner === null, 'four: seat 2\'s side has fallen in the battle, and the battle goes on');
+    clearInterval(timer);
+    let same = 0;
+    let first = -1;
+    for (const [t, h] of hashes[0]) for (const k of [1, 3]) {
+      const o = hashes[k].get(t);
+      if (o === undefined) continue;
+      if (o === h) same++;
+      else if (first < 0) first = t;
+    }
+    ok(first < 0 && same > 20 && relay.rooms.get('four')!.desyncAt === null, `four: every checkpoint the three share matches (${same}), no desync`);
+    for (const l of links) l.close();
+  } finally {
+    await relay.close();
+  }
+}
+
 (async () => {
   tickets();
   room();
   await network();
   await battles();
   await links();
+  await four();
   console.log(`relay: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => {

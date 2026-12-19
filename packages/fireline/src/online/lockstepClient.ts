@@ -192,6 +192,18 @@ export class LockstepLink {
     return true;
   }
 
+  /**
+   * Gives up and leaves for good: the surrender goes to the relay as an order (so every browser applies it
+   * at one tick), then the relay is told this seat has left, on the same connection, so it arrives after.
+   * False when the link cannot carry it now.
+   */
+  surrender(): boolean {
+    if (!this.order({ type: 'surrender' })) return false;
+    this.send({ t: 'leave' });
+    this.close();
+    return true;
+  }
+
   close(): void {
     this.closedByUs = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);

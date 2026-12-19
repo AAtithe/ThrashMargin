@@ -5,7 +5,7 @@ import { constructionOn, laySite } from './construction';
 import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
-import { isEnemy, playedByPerson } from './sides';
+import { isEnemy, peopleOf, playedByPerson } from './sides';
 import { airRoom, canHit, canSendHome, isAir, jetRoom, sendHome } from './air';
 import { canHunt, canScout, endAuto, mapUnscouted, startAuto, type AutoMode } from './autoOrders';
 import { isShip, launchTile, shoreProblem } from './naval';
@@ -53,6 +53,7 @@ import { highTierQueueable } from './hightiers';
 // round6:B. Heroes in free play: recruit limits (fireline-round6-design.md).
 import { heroesInPlay, heroRecruitProblem } from './heroes';
 import type { HeroKind } from './rules';
+import { SIDE_NAMES } from './rules';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { generalQueueable } from './generals';
 // round7:fortification. The Fortification line (fireline-round7-fortification.md).
@@ -755,3 +756,20 @@ export function doHarvest(s: GameState, owner: Owner, ids: number[], tile?: numb
 }
 
 export { buildTicksOf };
+
+/**
+ * Why this side cannot surrender, or null. Only a side a person plays, while it still stands: the battle
+ * itself decides when a side falls, so giving up is the same thing done at once.
+ */
+export function surrenderProblem(s: GameState, owner: Owner): string | null {
+  if (!playedByPerson(s, owner)) return 'Only a person gives up';
+  if (!s.buildings.some(b => b.owner === owner && b.hp > 0) && !s.units.some(u => u.owner === owner && u.hp > 0)) return 'That side has already fallen';
+  return null;
+}
+
+/** Every structure and unit of the side falls; the next tick clears them and decides the battle. */
+export function doSurrender(s: GameState, owner: Owner): void {
+  for (const b of s.buildings) if (b.owner === owner) b.hp = 0;
+  for (const u of s.units) if (u.owner === owner) u.hp = 0;
+  for (const p of peopleOf(s)) tell(s, p, p === owner ? 'You have surrendered.' : `${SIDE_NAMES[owner]} has surrendered.`, p === owner ? 'bad' : isEnemy(s, p, owner) ? 'good' : 'bad');
+}

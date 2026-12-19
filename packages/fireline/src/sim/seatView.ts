@@ -9,7 +9,7 @@
  * real battle. `scripts/drive-lockstep.ts` holds the view to that: every order the scripted person gives,
  * applied to the real battle for side 1 and to the view for side 0, must give the same battle.
  *
- * Two sides only (online battles are one on one). The view is for looking and for asking the rules; it
+ * Any seat of two to four sides: that seat and side 0 change places, every other side stays put. The view is for looking and for asking the rules; it
  * is never stepped and never saved. Each seat sees only its own messages: side 1's are those marked
  * `to: 1` (tell, state.ts).
  *
@@ -18,25 +18,40 @@
 import type { Owner } from './rules';
 import type { GameState } from './types';
 
-const sw = (o: number): Owner => (o === 0 ? 1 : o === 1 ? 0 : o) as Owner;
-/** A per-side array with sides 0 and 1 swapped. */
-const pair = <T>(a: T[] | undefined): T[] | undefined => (a && a.length >= 2 ? [a[1], a[0], ...a.slice(2)] : a);
-/** Tuples carrying a side at index k, that side swapped. */
-const tuples = <T extends number[]>(list: T[] | undefined, k: number): T[] | undefined =>
-  list?.map(t => {
-    const c = t.slice() as T;
-    c[k] = sw(c[k]);
-    return c;
-  });
-
 export function seatView(s: GameState, seat: number): GameState {
-  // Side 0 sees the battle itself, less the messages meant for the other person (`to`, tell in state.ts).
-  if (seat === 0 || s.players.length !== 2) return s.log.some(e => e.to !== undefined) ? { ...s, log: s.log.filter(e => e.to === undefined) } : s;
+  // Side 0 sees the battle itself, less the messages meant for the other people (`to`, tell in state.ts).
+  if (seat === 0 || seat >= s.players.length) return s.log.some(e => e.to !== undefined) ? { ...s, log: s.log.filter(e => e.to === undefined) } : s;
+  /** Sides 0 and `seat` change places; every other side stays where it is. */
+  const sw = (o: number): Owner => (o === 0 ? seat : o === seat ? 0 : o) as Owner;
+  /** A per-side array with sides 0 and `seat` swapped. */
+  const pair = <T>(a: T[] | undefined): T[] | undefined => {
+    if (!a || a.length <= seat) return a;
+    const c = a.slice();
+    c[0] = a[seat];
+    c[seat] = a[0];
+    return c;
+  };
+  /** Tuples carrying a side at index k, that side swapped. */
+  const tuples = <T extends number[]>(list: T[] | undefined, k: number): T[] | undefined =>
+    list?.map(t => {
+      const c = t.slice() as T;
+      c[k] = sw(c[k]);
+      return c;
+    });
   const unit = <U extends { owner: Owner }>(u: U): U => ({ ...u, owner: sw(u.owner) });
+  // The people in the view: everyone who plays, renumbered; side 0 always is one, so it is never listed.
+  const people = (s.humans?.length ? [0, ...s.humans] : [0]).map(sw).filter(o => o !== 0).sort((a, b) => a - b) as Owner[];
+  const exploredBy = s.exploredBy ? pair(s.exploredBy)!.slice() : undefined;
+  if (exploredBy) {
+    exploredBy[seat] = s.explored;
+    exploredBy[0] = null;
+  }
   const v: GameState = {
     ...s,
-    explored: s.exploredBy?.[1] ?? s.explored,
-    exploredBy: [null, s.explored],
+    explored: s.exploredBy?.[seat] ?? s.explored,
+    ...(exploredBy ? { exploredBy } : {}),
+    humans: people,
+    teams: pair(s.teams)!,
     units: s.units.map(unit),
     buildings: s.buildings.map(b => ({
       ...unit(b),
@@ -47,8 +62,8 @@ export function seatView(s: GameState, seat: number): GameState {
     projectiles: s.projectiles.map(unit),
     ai: pair(s.ai)!,
     winner: s.winner === null ? null : sw(s.winner),
-    // Side 1's own messages, as side 0's are shown: without the mark.
-    log: s.log.filter(e => e.to === 1).map(e => ({ tick: e.tick, text: e.text, tone: e.tone })),
+    // This seat's own messages, as side 0's are shown: without the mark.
+    log: s.log.filter(e => e.to === seat).map(e => ({ tick: e.tick, text: e.text, tone: e.tone })),
     alarms: {},
   };
   if (s.setup) {
@@ -77,9 +92,9 @@ export function seatView(s: GameState, seat: number): GameState {
   if (s.sites) v.sites = s.sites.map(x => ({ ...x, owner: x.owner === null ? null : sw(x.owner), capture: x.capture ? { ...x.capture, by: sw(x.capture.by) } : null }));
   if (s.perks !== undefined || s.sidePerks) {
     const sidePerks = { ...(s.sidePerks ?? {}) };
-    v.perks = sidePerks[1];
-    if (s.perks) sidePerks[1] = s.perks;
-    else delete sidePerks[1];
+    v.perks = sidePerks[seat as Owner];
+    if (s.perks) sidePerks[seat as Owner] = s.perks;
+    else delete sidePerks[seat as Owner];
     v.sidePerks = sidePerks;
   }
   if (s.history) {

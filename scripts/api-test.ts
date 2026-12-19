@@ -1871,7 +1871,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       const F3 = f3.body.token as string;
       const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
         call(handlers.play, method, { kind: 'fireline', ...query }, body, token);
-      ok((await go('POST', F1, { op: 'create' }, { config: { players: 3 } })).status === 400, 'fireline online: three players refused');
+      ok((await go('POST', F1, { op: 'create' }, { config: { players: 1 } })).status === 400, 'fireline online: one player refused');
       const c = await go('POST', F1, { op: 'create' }, { config: { name: 'Border', map: 'moon', credits: 999999, ore: 'rich' } });
       ok(c.status === 201, 'fireline online: Fia opens a battle');
       const id = c.body.matchId as string;
@@ -1924,6 +1924,23 @@ async function suite(mode: 'fresh' | 'legacy') {
       const left = await go('POST', F2, { op: 'leave', match: l.body.matchId });
       m = (await go('GET', F1, { op: 'get', match: l.body.matchId })).body.match;
       ok(left.status === 200 && m.status === 'finished' && m.state.winner === 0 && m.state.gone[1] === true, 'fireline online: Fen leaves, and the battle is Fia\'s');
+      // Two against two: four seats, teams on the record, a seat leaving does not end it.
+      ok((await go('POST', F1, { op: 'create' }, { config: { players: 5 } })).status === 400, 'fireline online: five refused');
+      const q = await go('POST', F1, { op: 'create' }, { config: { players: 4, mode: 'teams' } });
+      for (const t of [F2, F3, P]) await go('POST', t, { op: 'join' }, { code: q.body.inviteCode });
+      ok((await go('POST', F1, { op: 'start', match: q.body.matchId })).status === 200, 'fireline online: four join, and the battle starts');
+      m = (await go('GET', F3, { op: 'get', match: q.body.matchId })).body.match;
+      ok(m.seats.length === 4 && JSON.stringify(m.state.teams) === '[0,1,0,1]' && m.state.setup.sides === 4 && m.state.setup.mode === 'teams',
+        'fireline online: four seats, two against two, on the record');
+      const qt = await go('POST', P, { op: 'ticket', match: q.body.matchId });
+      ok(readTicket(process.env.RELAY_SECRET, qt.body.ticket, Date.now()).n === 4 && readTicket(process.env.RELAY_SECRET, qt.body.ticket, Date.now()).s === 3, 'fireline online: the fourth seat\'s ticket names seat 3 of 4');
+      await go('POST', F3, { op: 'leave', match: q.body.matchId });
+      m = (await go('GET', F1, { op: 'get', match: q.body.matchId })).body.match;
+      ok(m.status === 'active' && m.state.gone[2] === true, 'fireline online: with four, one leaving lets the battle go on');
+      let v = m.version;
+      for (const t of [F1, F2, P]) v = (await go('POST', t, { op: 'act', match: q.body.matchId }, { action: { type: 'report', winner: 1 }, version: v })).body.version ?? v;
+      m = (await go('GET', F1, { op: 'get', match: q.body.matchId })).body.match;
+      ok(m.status === 'finished' && m.state.winner === 1, 'fireline online: the three still in agree, and the match is settled');
       delete process.env.RELAY_SECRET;
       delete process.env.RELAY_URL;
     }

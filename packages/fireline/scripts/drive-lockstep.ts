@@ -13,18 +13,18 @@ import { CHECK_EVERY, ORDER_DELAY, advanceTo, orderOrders, stateHash, type LockO
 import { canPlace, canQueue } from '../src/sim/commands';
 import { stream, seedFromString } from '../src/sim/rng';
 import { BUILDINGS, type BuildingKind, type Owner } from '../src/sim/rules';
-import { computerSides, playedByPerson } from '../src/sim/sides';
+import { computerSides, isEnemy, playedByPerson } from '../src/sim/sides';
 import { countBuildings, createInitialState, exploredOf, migrateState, readyStructure } from '../src/sim/state';
 import type { GameAction, GameState } from '../src/sim/types';
 import { seatView } from '../src/sim/seatView';
 import { BUILDINGS as ALL_BUILDINGS, UNITS as ALL_UNITS, type Category } from '../src/sim/rules';
 import { categoryOf } from '../src/sim/state';
-import { applyOnline, cleanChoices, finishedOnline, newOnline, onlineSetup, openingBattle, retireOnline, type FireOnline } from '../src/sim/online';
+import { applyOnline, cleanChoices, finishedOnline, newOnline, onlineSetup, openingBattle, retireOnline, wonOnline, type FireOnline } from '../src/sim/online';
 
 type Ok = (cond: unknown, what: string) => void;
 
-const battle = (seed: string, humans?: Owner[], sides: 2 | 3 | 4 = 2): GameState =>
-  createInitialState(`lock-${seed}`, 'Online', { createdAt: 0, seed, setup: { sides, mode: 'ffa' }, ...(humans ? { humans } : {}) });
+const battle = (seed: string, humans?: Owner[], sides: 2 | 3 | 4 = 2, mode: 'ffa' | 'teams' = 'ffa'): GameState =>
+  createInitialState(`lock-${seed}`, 'Online', { createdAt: 0, seed, setup: { sides, mode }, ...(humans ? { humans } : {}) });
 
 const tick = (s: GameState, n: number): GameState => {
   for (; n > 0; n -= 600) s = processAction(s, { type: 'tick', n: Math.min(n, 600) });
@@ -65,7 +65,7 @@ export function personOrders(s: GameState, side: Owner): GameAction[] {
   if (s.players[side].queues.infantry.length < 2 && canQueue(s, side, 'infantry', 'rifleman')) out.push({ type: 'queue', category: 'infantry', kind: 'rifleman' });
   if (s.players[side].queues.vehicle.length < 1 && canQueue(s, side, 'vehicle', 'tank')) out.push({ type: 'queue', category: 'vehicle', kind: 'tank' });
   if (s.tick >= 1200 && s.tick % 400 === 0) {
-    const foe = s.buildings.find(b => b.owner !== side && b.kind === 'hq') ?? s.buildings.find(b => b.owner !== side);
+    const foe = s.buildings.find(b => isEnemy(s, side, b.owner) && b.kind === 'hq') ?? s.buildings.find(b => isEnemy(s, side, b.owner));
     const army = s.units.filter(u => u.owner === side && u.hp > 0 && (u.kind === 'rifleman' || u.kind === 'tank')).map(u => u.id);
     if (foe && army.length) out.push({ type: 'move', ids: army, x: foe.x + 1, y: foe.y + 1, attackMove: true });
   }
@@ -82,12 +82,13 @@ interface Played {
 }
 
 /** Peer A: plays `ticks` ticks one at a time, both people giving orders every 20 ticks from what A sees. */
-function playA(seed: string, ticks: number): Played {
-  const start = battle(seed, [1]);
+function playA(seed: string, ticks: number, sides: 2 | 3 | 4 = 2, mode: 'ffa' | 'teams' = 'ffa'): Played {
+  const people = [0, 1, 2, 3].slice(0, sides) as Owner[];
+  const start = battle(seed, people.slice(1), sides, mode);
   const log: LockOrder[] = [];
   const hashes = new Map<number, string>();
   const saves = new Map<number, string>();
-  const seq: number[] = [0, 0];
+  const seq: number[] = [0, 0, 0, 0];
   let s = start;
   let refused = 0;
   let pending: LockOrder[] = [];
@@ -95,7 +96,7 @@ function playA(seed: string, ticks: number): Played {
     if (s.tick % CHECK_EVERY === 0) hashes.set(s.tick, stateHash(s));
     if (s.tick % 1000 === 0) saves.set(s.tick, JSON.stringify(s));
     if (s.tick % 20 === 0)
-      for (const side of [0, 1] as Owner[])
+      for (const side of people)
         for (const action of personOrders(s, side)) {
           const o: LockOrder = { tick: s.tick + ORDER_DELAY, side, seq: seq[side]++, action };
           log.push(o);
@@ -251,7 +252,7 @@ function rules(ok: Ok): void {
 function onlineRecord(ok: Ok): void {
   const c = cleanChoices({ map: 'moon', ore: 'rich', credits: 123456, sides: 4, rank: 9 });
   ok(c.map === 'random' && c.ore === 'rich' && c.credits === 20000 && !('sides' in c), 'online record: choices cleaned to map, ore and credits');
-  const setup = onlineSetup({ map: 'island', ore: 'normal', credits: 5000 });
+  const setup = onlineSetup({ map: 'island', ore: 'normal', credits: 5000, players: 2, mode: 'ffa' });
   ok(setup.sides === 2 && setup.size === 'standard' && setup.map === 'island' && !setup.rank && !setup.grand, 'online record: always two sides, standard size, no rank, no Grand War');
   const o = newOnline('Border', 'seed-1', setup, ['ann', 'ben']);
   const b = openingBattle(o, 'm1');
@@ -292,6 +293,10 @@ function candidateOrders(s: GameState, side: Owner): GameAction[] {
     out.push({ type: 'move', ids: [u.id], x: u.x + 3, y: u.y - 2 }, { type: 'stop', ids: [u.id] }, { type: 'stance', ids: [u.id], stance: 'hold' });
     if (theirs[0]) out.push({ type: 'attack', ids: [u.id], target: theirs[0].id });
   }
+  // An attack on every other side's Command Yard: refused on an ally's, taken on an enemy's, so the
+  // view must have the teams right.
+  for (const yard of s.buildings.filter(b => b.kind === 'hq' && b.owner !== side))
+    for (const u of mine.slice(0, 2)) out.push({ type: 'attack', ids: [u.id], target: yard.id });
   for (const k of [...Object.keys(ALL_BUILDINGS), ...Object.keys(ALL_UNITS)]) {
     const category = categoryOf(k as never) as Category;
     out.push({ type: 'queue', category, kind: k as never }, { type: 'cancel', category, kind: k as never });
@@ -300,6 +305,41 @@ function candidateOrders(s: GameState, side: Owner): GameAction[] {
     out.push({ type: 'sell', id: b.id }, { type: 'repair', id: b.id }, { type: 'rally', id: b.id, x: b.x - 2, y: b.y + 3 });
   }
   return out;
+}
+
+/** Every order on seat `seat`'s view as side 0 against the battle as that seat: the same battle, the same words. */
+function mirrorCheck(ok: Ok, a: Played, seat: Owner, label: string): void {
+  // The rule that matters: an order on the view as side 0 is the same order as side 1 in the battle.
+  let tried = 0;
+  let legal = 0;
+  let messages = 0;
+  let wrong: string | null = null;
+  let s = a.start;
+  for (const [t] of a.hashes) {
+    if (t === 0 || t % 300 !== 0) continue;
+    s = advanceTo(a.start, a.log, t).state;
+    const view = seatView(s, seat);
+    for (const action of candidateOrders(s, seat)) {
+      const real = processAction(s, action, seat);
+      const onView = processAction(view, action, 0);
+      tried++;
+      if ((real === s) !== (onView === view)) {
+        wrong ??= `tick ${t}: ${JSON.stringify(action)} is ${real === s ? 'refused' : 'taken'} in the battle but not on the view`;
+        continue;
+      }
+      if (real === s) continue;
+      legal++;
+      if (quiet(seatView(real, seat)) !== quiet(onView)) wrong ??= `tick ${t}: ${JSON.stringify(action)} gives another battle on the view`;
+      // And its message, if it has one, reaches side 1 in the same words as it reaches side 0 on the view.
+      // A new message is a new last entry (the list is capped at 40, so its length may not grow).
+      const lastOf = (x: GameState) => x.log[x.log.length - 1];
+      const said = lastOf(onView) !== lastOf(view) ? lastOf(onView).text : null;
+      const heard = lastOf(real) !== lastOf(s) ? lastOf(real) : null;
+      if (said !== (heard && heard.to === seat ? heard.text : null)) wrong ??= `tick ${t}: ${JSON.stringify(action)} says "${said}" on the view but "${heard?.text}" to side ${seat}`;
+      if (said) messages++;
+    }
+  }
+  ok(wrong === null && legal > 50, `${label}: ${tried} orders (${legal} legal, ${messages} with a message) give the same battle and the same words on side ${seat}'s view as in the battle${wrong ? `; first wrong: ${wrong}` : ''}`);
 }
 
 function views(ok: Ok): void {
@@ -317,37 +357,7 @@ function views(ok: Ok): void {
   const v = seatView(a.end, 1);
   ok(v.players[0].credits === a.end.players[1].credits && v.explored === a.end.exploredBy![1] && v.units.filter(u => u.owner === 0).length === a.end.units.filter(u => u.owner === 1).length,
     'seat view: side 1 sees its own purse, ground and army as side 0\'s');
-  // The rule that matters: an order on the view as side 0 is the same order as side 1 in the battle.
-  let tried = 0;
-  let legal = 0;
-  let messages = 0;
-  let wrong: string | null = null;
-  let s = a.start;
-  for (const [t] of a.hashes) {
-    if (t === 0 || t % 300 !== 0) continue;
-    s = advanceTo(a.start, a.log, t).state;
-    const view = seatView(s, 1);
-    for (const action of candidateOrders(s, 1)) {
-      const real = processAction(s, action, 1);
-      const onView = processAction(view, action, 0);
-      tried++;
-      if ((real === s) !== (onView === view)) {
-        wrong ??= `tick ${t}: ${JSON.stringify(action)} is ${real === s ? 'refused' : 'taken'} in the battle but not on the view`;
-        continue;
-      }
-      if (real === s) continue;
-      legal++;
-      if (quiet(seatView(real, 1)) !== quiet(onView)) wrong ??= `tick ${t}: ${JSON.stringify(action)} gives another battle on the view`;
-      // And its message, if it has one, reaches side 1 in the same words as it reaches side 0 on the view.
-      // A new message is a new last entry (the list is capped at 40, so its length may not grow).
-      const lastOf = (x: GameState) => x.log[x.log.length - 1];
-      const said = lastOf(onView) !== lastOf(view) ? lastOf(onView).text : null;
-      const heard = lastOf(real) !== lastOf(s) ? lastOf(real) : null;
-      if (said !== (heard && heard.to === 1 ? heard.text : null)) wrong ??= `tick ${t}: ${JSON.stringify(action)} says "${said}" on the view but "${heard?.text}" to side 1`;
-      if (said) messages++;
-    }
-  }
-  ok(wrong === null && legal > 50, `seat view: ${tried} orders (${legal} legal, ${messages} with a message) give the same battle and the same words on side 1's view as in the battle${wrong ? `; first wrong: ${wrong}` : ''}`);
+  mirrorCheck(ok, a, 1, 'seat view');
 }
 
 function recon(ok: Ok): void {
@@ -365,7 +375,71 @@ function recon(ok: Ok): void {
   ok(v.recon?.[0]?.length === 4 && seatView(v, 1).recon?.[0]?.[4] === 1, 'recon: on side 1\'s view the sweep is its own (no side), and swaps back');
 }
 
+function moreSides(ok: Ok): void {
+  // Two against two, every side a person: in step, and every seat's view the battle as that seat.
+  const a = playA('four', 1800, 4, 'teams');
+  ok(JSON.stringify(a.start.humans) === '[1,2,3]' && JSON.stringify(a.start.teams) === '[0,1,0,1]', 'more sides: two against two, four people, sides 0 and 2 against 1 and 3');
+  ok([0, 1, 2, 3].every(o => a.log.some(x => x.side === o && x.action.type === 'place')), 'more sides: all four people built');
+  const b = playB(a.start, a.log, a.end.tick, 'four');
+  let first = -1;
+  for (const [t, h] of a.hashes) if (b.hashes.get(t) !== h && first < 0) first = t;
+  ok(first < 0 && a.hashes.size > 30, `more sides: a peer fed the orders shuffled matches at all ${a.hashes.size} checkpoints${first >= 0 ? ` (first apart at ${first})` : ''}`);
+  for (const seat of [1, 2, 3] as Owner[]) {
+    ok(quiet(seatView(seatView(a.end, seat), seat)) === quiet(a.end), `more sides: seat ${seat}'s view swapped twice is the battle again`);
+    const v = seatView(a.end, seat);
+    ok(v.teams[0] === a.end.teams[seat] && v.teams[seat] === a.end.teams[0] && v.players[0].credits === a.end.players[seat].credits && v.explored === a.end.exploredBy![seat],
+      `more sides: seat ${seat} sees its own purse, ground and team as side 0's`);
+    mirrorCheck(ok, a, seat, `two against two, seat ${seat}`);
+  }
+  // Three for themselves.
+  const c = playA('three', 1200, 3, 'ffa');
+  ok(JSON.stringify(c.start.teams) === '[0,1,2]', 'more sides: three, each for themselves');
+  mirrorCheck(ok, c, 2, 'three sides, seat 2');
+}
+
+function surrender(ok: Ok): void {
+  const s = battle('give', [1]);
+  const gave = processAction(s, { type: 'surrender' }, 1);
+  ok(gave !== s && gave.log.some(e => e.to === 1 && e.text === 'You have surrendered.') && gave.log.some(e => e.to === undefined && /has surrendered/.test(e.text)), 'surrender: side 1 gives up, and both are told');
+  const after = tick(gave, 2);
+  ok(after.winner === 0 && !after.buildings.some(b => b.owner === 1) && !after.units.some(u => u.owner === 1), 'surrender: its side falls at once, and side 0 has won');
+  ok(processAction(after, { type: 'surrender' }, 0) === after, 'surrender: nothing after the end');
+  const plain = battle('give');
+  ok(processAction(plain, { type: 'surrender' }, 1) === plain, 'surrender: the computer\'s side cannot be made to give up');
+  // Two against two: one falls, the battle goes on; both of a team, it is over.
+  const t = battle('give4', [1, 2, 3], 4, 'teams');
+  const one = tick(processAction(t, { type: 'surrender' }, 2), 2);
+  ok(one.winner === null && !one.buildings.some(b => b.owner === 2), 'surrender: in two against two, one giving up leaves the battle to go on');
+  ok(processAction(one, { type: 'surrender' }, 2) === one, 'surrender: a side that has fallen cannot give up again');
+  const both = tick(processAction(one, { type: 'surrender' }, 0), 2);
+  ok(both.winner === 1, 'surrender: when both of a team have given up, the other team has won (side 1, its lowest)');
+}
+
+function recordMore(ok: Ok): void {
+  const setup = onlineSetup({ map: 'random', ore: 'normal', credits: 5000, players: 4, mode: 'teams' });
+  ok(setup.sides === 4 && setup.mode === 'teams', 'online record: four players, two against two');
+  ok(cleanChoices({ players: 3, mode: 'teams' }).mode === 'ffa' && cleanChoices({ players: 9 }).players === 2, 'online record: teams only with four; a count not offered is two');
+  const o = newOnline('Melee', 'seed-4', setup, ['ann', 'ben', 'cleo', 'dan']);
+  ok(JSON.stringify(o.teams) === '[0,1,0,1]' && JSON.stringify(openingBattle(o, 'm4').humans) === '[1,2,3]', 'online record: teams kept, and the opening battle has three other people');
+  // Cleo leaves: the battle goes on; the other three must agree.
+  let r = applyOnline(o, 2, { type: 'concede' }) as FireOnline;
+  ok(r.status === 'playing' && r.gone[2], 'online record: with four, one leaving does not end it');
+  r = applyOnline(r, 0, { type: 'report', winner: 1 }) as FireOnline;
+  r = applyOnline(r, 1, { type: 'report', winner: 1 }) as FireOnline;
+  ok(r.status === 'playing', 'online record: it waits for every seat still in');
+  ok(applyOnline(r, 2, { type: 'report', winner: 1 }) === r, 'online record: a seat that left reports nothing');
+  r = applyOnline(r, 3, { type: 'report', winner: 1 }) as FireOnline;
+  ok(r.status === 'over' && r.winner === 1 && wonOnline(r, 3) && wonOnline(r, 1) && !wonOnline(r, 0) && !wonOnline(r, 2), 'online record: all three agree; Ben and Dan won, Ann and Cleo lost');
+  const split = [0, 1, 2, 3].reduce((x: FireOnline, i) => applyOnline(x, i, { type: 'report', winner: i % 2 }) as FireOnline, o);
+  ok(split.status === 'disputed', 'online record: four reports that differ are disputed');
+  const empty = [0, 1, 2, 3].reduce((x: FireOnline, i) => applyOnline(x, i, { type: 'concede' }) as FireOnline, o);
+  ok(empty.status === 'over' && empty.winner === null, 'online record: everyone gone, nobody won');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
+  ['Online: more than two sides', moreSides],
+  ['Online: surrender', surrender],
+  ['Online record: three and four seats', recordMore],
   ['Online: the Recon sweep per side', recon],
   ['Seat view: side 1 sees the battle as its own', views],
   ['Online record: the match the server keeps', onlineRecord],
