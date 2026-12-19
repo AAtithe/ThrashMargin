@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { PoolClient } from 'pg';
 import { v4 as uuid } from 'uuid';
 import { getDb } from '../_lib/db';
 import { requireUser } from '../_lib/auth';
@@ -6,7 +7,7 @@ import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
 import { createInitialState, migrateState } from '../../src/sim/state';
-import { duelPlayer, processAction, whyIllegal } from '../../src/sim/actions';
+import { buyListed, duelPlayer, listItem, processAction, unlistItem, whyIllegal } from '../../src/sim/actions';
 import { parseKeptAction } from '../../src/sim/serverKept';
 import { MAX_SAVE_BYTES } from '../_lib/saves';
 
@@ -90,6 +91,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (req.method === 'GET' && queryParam(req, 'rivals') === '1') return rivals(res, db, id, user.userId);
+  if (req.method === 'GET' && queryParam(req, 'market') === '1') return market(res, db, id, user.userId);
+  if (req.method === 'POST' && queryParam(req, 'stall') === '1') return stall(req, res, db, id, user.userId);
+  const unstallId = queryParam(req, 'unstall');
+  if (req.method === 'POST' && unstallId !== undefined) return unstall(res, db, id, unstallId, user.userId);
+  const purchaseId = queryParam(req, 'purchase');
+  if (req.method === 'POST' && purchaseId !== undefined) return purchase(req, res, db, id, purchaseId, user.userId);
   const duelTarget = queryParam(req, 'duel');
   if (req.method === 'POST' && duelTarget !== undefined) return duel(res, db, id, duelTarget, user.userId);
 
@@ -282,4 +289,145 @@ async function duel(res: VercelResponse, db: ReturnType<typeof getDb>, id: strin
   } finally {
     c.release();
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The market between players: lots kept characters have put up (rising_listings)
+// ---------------------------------------------------------------------------------------------
+
+/** Lots one kept character may have up at once. */
+const MAX_STALLS = 10;
+
+type Db = ReturnType<typeof getDb>;
+
+/** Runs `f` in a transaction on one client, rolling back on anything thrown. */
+async function inTx<T>(db: Db, f: (c: PoolClient) => Promise<T>): Promise<T> {
+  const c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    const out = await f(c);
+    await c.query('COMMIT');
+    return out;
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    c.release();
+  }
+}
+
+/** Thrown inside a transaction to roll it back and answer with a status. */
+class Answer { constructor(public status: number, public body: Record<string, unknown>) {} }
+
+async function send(res: VercelResponse, label: string, f: () => Promise<Record<string, unknown>>) {
+  try {
+    return res.json(await f());
+  } catch (err) {
+    if (err instanceof Answer) return res.status(err.status).json(err.body);
+    console.error(`${label} niccolo-rising error`, err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+}
+
+const saveChar = (c: PoolClient, gameId: string, st: { level: number }) => c.query(
+  `UPDATE games SET state = $2::jsonb, turn = $3, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING version`,
+  [gameId, JSON.stringify(st), Number.isFinite(st.level) ? st.level : 1],
+);
+
+/**
+ * Every lot up at the Waterhalle from active accounts' kept characters, cheapest first for each
+ * item, with this character's own marked: item, quantity, price each and the seller's name.
+ */
+async function market(res: VercelResponse, db: Db, id: string, userId: string) {
+  return send(res, 'market', async () => {
+    const { rows: me } = await db.query(
+      `SELECT (state->>'keptByServer') = 'true' AS kept FROM games WHERE id = $1 AND owner_id = $2 AND game = $3`,
+      [id, userId, GAME_KIND],
+    );
+    if (!me[0]) throw new Answer(404, { message: 'Character not found' });
+    if (!me[0].kept) throw new Answer(409, { message: 'Only a character kept by the server can trade with other players.', code: 'not_kept' });
+    const { rows } = await db.query(
+      `SELECT l.id, l.item_id, l.qty, l.price, l.seller_id, g.state->>'name' AS seller
+       FROM rising_listings l JOIN games g ON g.id = l.seller_id JOIN users u ON u.id = g.owner_id
+       WHERE u.status = 'active' ORDER BY l.item_id, l.price, l.created_at LIMIT 300`,
+    );
+    return {
+      listings: rows.map(r => ({
+        id: r.id, itemId: r.item_id, qty: r.qty, price: r.price, seller: r.seller ?? 'A stranger', mine: r.seller_id === id,
+      })),
+    };
+  });
+}
+
+/** Puts a lot up: the character gives up the items (listItem) and the lot is recorded, together. */
+async function stall(req: VercelRequest, res: VercelResponse, db: Db, id: string, userId: string) {
+  const { itemId, qty, price } = req.body ?? {};
+  return send(res, 'stall', () => inTx(db, async c => {
+    const { rows } = await c.query(
+      `SELECT state, NOW() AS now FROM games WHERE id = $1 AND owner_id = $2 AND game = $3 FOR UPDATE`,
+      [id, userId, GAME_KIND],
+    );
+    if (!rows[0]) throw new Answer(404, { message: 'Character not found' });
+    const { rows: n } = await c.query(`SELECT COUNT(*)::int AS n FROM rising_listings WHERE seller_id = $1`, [id]);
+    if (n[0].n >= MAX_STALLS) throw new Answer(409, { message: `You may have ${MAX_STALLS} lots up at once. Take one down first.`, code: 'limit' });
+    if (typeof itemId !== 'string' || itemId.length > 32) throw new Answer(422, { message: 'No such item.', code: 'illegal' });
+    const r = listItem(migrateState(rows[0].state), itemId, qty, price, new Date(rows[0].now).getTime());
+    if (r.refusal) throw new Answer(422, { message: r.refusal, code: 'illegal', state: rows[0].state });
+    const up = await saveChar(c, id, r.state);
+    await c.query(`INSERT INTO rising_listings (seller_id, item_id, qty, price) VALUES ($1, $2, $3, $4)`, [id, itemId, qty, price]);
+    return { state: r.state, version: up.rows[0].version };
+  }));
+}
+
+/** Takes one of this character's own lots back: the items come home (unlistItem) and the lot goes. */
+async function unstall(res: VercelResponse, db: Db, id: string, listingId: string, userId: string) {
+  if (!isGameId(listingId)) return res.status(404).json({ message: 'No such lot.' });
+  return send(res, 'unstall', () => inTx(db, async c => {
+    const { rows: lot } = await c.query(`SELECT item_id, qty, seller_id FROM rising_listings WHERE id = $1 FOR UPDATE`, [listingId]);
+    if (!lot[0] || lot[0].seller_id !== id) throw new Answer(404, { message: 'No such lot.' });
+    const { rows } = await c.query(
+      `SELECT state, NOW() AS now FROM games WHERE id = $1 AND owner_id = $2 AND game = $3 FOR UPDATE`,
+      [id, userId, GAME_KIND],
+    );
+    if (!rows[0]) throw new Answer(404, { message: 'No such lot.' });
+    const r = unlistItem(migrateState(rows[0].state), lot[0].item_id, lot[0].qty, new Date(rows[0].now).getTime());
+    if (r.refusal) throw new Answer(422, { message: r.refusal, code: 'illegal', state: rows[0].state });
+    const up = await saveChar(c, id, r.state);
+    await c.query(`DELETE FROM rising_listings WHERE id = $1`, [listingId]);
+    return { state: r.state, version: up.rows[0].version };
+  }));
+}
+
+/**
+ * Buys from another account's lot: the lot is locked first, then both characters in id order (as a
+ * duel locks them), so no two requests can deadlock; the sale (buyListed) is applied to both, and
+ * the lot shrinks or goes. Never from one's own characters, so goods and groats cannot be passed
+ * between one player's characters through the market.
+ */
+async function purchase(req: VercelRequest, res: VercelResponse, db: Db, id: string, listingId: string, userId: string) {
+  if (!isGameId(listingId)) return res.status(404).json({ message: 'No such lot.' });
+  const qty = req.body?.qty;
+  return send(res, 'purchase', () => inTx(db, async c => {
+    const { rows: lot } = await c.query(`SELECT item_id, qty, price, seller_id FROM rising_listings WHERE id = $1 FOR UPDATE`, [listingId]);
+    if (!lot[0]) throw new Answer(404, { message: 'That lot has gone.', code: 'gone' });
+    if (!Number.isInteger(qty) || qty < 1 || qty > lot[0].qty) throw new Answer(422, { message: `There are ${lot[0].qty} in that lot.`, code: 'illegal' });
+    const { rows } = await c.query(
+      `SELECT g.id, g.owner_id, g.state, u.status AS owner_status, NOW() AS now
+       FROM games g JOIN users u ON u.id = g.owner_id
+       WHERE g.id = ANY($1::uuid[]) AND g.game = $2 ORDER BY g.id FOR UPDATE OF g`,
+      [[id, lot[0].seller_id], GAME_KIND],
+    );
+    const buyer = rows.find(r => r.id === id && r.owner_id === userId);
+    const seller = rows.find(r => r.id === lot[0].seller_id);
+    if (!buyer) throw new Answer(404, { message: 'Character not found' });
+    if (!seller || seller.owner_status !== 'active') throw new Answer(404, { message: 'That lot has gone.', code: 'gone' });
+    if (seller.owner_id === userId) throw new Answer(422, { message: 'That stall is one of your own characters\'.', code: 'illegal', state: buyer.state });
+    const r = buyListed(migrateState(buyer.state), migrateState(seller.state), lot[0].item_id, qty, lot[0].price, new Date(rows[0].now).getTime());
+    if (r.refusal) throw new Answer(422, { message: r.refusal, code: 'illegal', state: buyer.state });
+    const up = await saveChar(c, id, r.buyer);
+    await saveChar(c, seller.id, r.seller);
+    if (qty === lot[0].qty) await c.query(`DELETE FROM rising_listings WHERE id = $1`, [listingId]);
+    else await c.query(`UPDATE rising_listings SET qty = qty - $2 WHERE id = $1`, [listingId, qty]);
+    return { state: r.buyer, version: up.rows[0].version };
+  }));
 }

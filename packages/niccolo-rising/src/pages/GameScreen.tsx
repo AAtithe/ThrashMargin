@@ -81,7 +81,7 @@ const TICK_MS = 60_000;
 
 export default function GameScreen() {
   const { id } = useParams<{ id: string }>();
-  const { state, error, loadGame, dispatch, listRivals, duelRival } = useGameHybrid();
+  const { state, error, loadGame, dispatch, listRivals, duelRival, listLots, putUpLot, takeDownLot, buyLot } = useGameHybrid();
   const navigate = useNavigate();
   const [tickNow, setNow] = useState(() => Date.now());
   const [place, setPlace] = useState<PlaceId>('home');
@@ -195,7 +195,15 @@ export default function GameScreen() {
   const rivals = view.keptByServer && listRivals && duelRival
     ? { list: () => listRivals(view.id), duel: (rivalId: string) => duelRival(view.id, rivalId) }
     : undefined;
-  const props: PlaceProps = { s: view, now, act, why, rivals };
+  const market = view.keptByServer && listLots && putUpLot && takeDownLot && buyLot
+    ? {
+        list: () => listLots(view.id),
+        putUp: (itemId: string, qty: number, price: number) => putUpLot(view.id, itemId, qty, price),
+        takeDown: (lotId: string) => takeDownLot(view.id, lotId),
+        buy: (lotId: string, qty: number) => buyLot(view.id, lotId, qty),
+      }
+    : undefined;
+  const props: PlaceProps = { s: view, now, act, why, rivals, market };
   const Current = PLACES.find(p => p.id === place)!.Panel;
   const st = view.status;
   /** A first hour the run could teach from where the character stands, or null if there isn't one. */

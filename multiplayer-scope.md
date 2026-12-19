@@ -697,3 +697,32 @@ connection, no waiting for the other player.
 
 Next for Niccolò Rising, by §4.4: a shared market and houses between players, after duels. Phase 5
 (the live connection, then Fireline one-on-one) is the other remaining track.
+
+### 2026-12-20: Phase 4, step 3: Niccolò Rising's market between players
+
+Kept characters can now trade with each other at the Waterhalle, Torn's item market in this game's
+terms.
+
+- **The rules** (`listItem`, `unlistItem`, `buyListed` in `src/sim/actions.ts`, pure): putting a lot up
+  needs a kept character free in Bruges, the items held, and a whole price of 1 to 1,000,000 groats
+  each; the items leave the character at once and stand in the stall, so nothing is sold twice. A
+  buyer must be free in Bruges and able to pay; the seller is paid at once wherever they are, and
+  told. A lot taken down comes back whole. **Decided here:** no fee, and never a purchase from one's
+  own characters (it would let a player pass goods and groats between their characters).
+- **The server**: a new table, `rising_listings` (row-level security on; a deleted character takes its
+  lots with it), and four requests on Rising's endpoint: `GET ?market=1` (every lot from active
+  accounts, cheapest first, with the seller's name), `POST ?stall=1` (at most 10 lots a character),
+  `POST ?unstall=<lot>`, `POST ?purchase=<lot>` (the lot locked first, then both characters in id
+  order, as duels lock them, so no two requests deadlock).
+- **The screen**: the Waterhalle gains a "From other players" panel for a kept character: lots on
+  offer with Buy one, your own stalls with Take down, and a form to put up something carried.
+- **Tests**: Rising's harness (the stall holding goods, groats conserved buyer to seller, repeatability,
+  twelve refusals on frozen characters); `npm run test:api` (listing and its refusals, what each side
+  sees, a purchase paid both ways and told, the lot shrinking, one's own characters, another's lot,
+  two buyers racing for the last one and exactly one getting it, no goods made or lost, the ten-lot
+  limit, a deleted character's lots going; 1,483 checks); a two-account browser drive (put up from the
+  screen, bought from the other, both paid in the database, taken down; 9 checks, no page errors).
+  Rising's `check:ui` and guided tour pass.
+
+Next for Niccolò Rising, by §4.4: houses between players (Torn's factions). Then the other remaining
+track: phase 5, the live connection, and Fireline one-on-one.

@@ -168,7 +168,8 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Rising's characters can be kept by the server (`keptByServer`, set only at creation): every action
   goes through `?act=1` at the server's own time and the browser never writes the save. Two
   accounts' kept characters duel through `?rivals=1` and `?duel=<id>` (`duelPlayer`, both rows locked
-  in id order, no purse changes hands). `?op=` always goes to a match handler, so a game's own extra requests use
+  in id order, no purse changes hands), and trade at the Waterhalle through `rising_listings` (`?market=1`,
+  `?stall=1`, `?unstall=`, `?purchase=`; a lot's items leave the seller until sold or taken down). `?op=` always goes to a match handler, so a game's own extra requests use
   another parameter. In the browser, `useGameMatch`
   gives the game screen the same interface a save does, at `/match/:id`; the client is
   `shared/portal/client/matchClient.ts`. A match has a turn limit the host picks; past it, another

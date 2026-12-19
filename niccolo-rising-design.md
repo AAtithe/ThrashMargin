@@ -201,13 +201,22 @@ be revisited before any player-versus-player feature ships (see §6).
   other game in the portal and is a phase of its own. Its first piece is built (December 2026): a
   character kept by the server (`keptByServer`, chosen at creation; every action through
   `?act=1` at the server's time; see the build log), and duels between such characters
-  (`duelPlayer`, December 2026). Still deferred: taking a beaten player's purse, and a shared market.
-- **A player market.** Torn's item market is between players; here the Waterhalle is an NPC market.
+  (`duelPlayer`, December 2026), and a market between them at the Waterhalle (`rising_listings`).
+  Still deferred: taking a beaten player's purse, and houses between players.
+- **A player market.** Torn's item market is between players; here the Waterhalle is an NPC market,
+  and since December 2026 also holds lots from players' kept characters (see the build log).
 - **Stocks.** Banco di Niccolò already is the stock game.
 
 ---
 
 ## 7. Build log
+
+### The market between players, 2026-12-20
+
+Kept characters put lots up at the Waterhalle at their own price (`listItem`: the items leave them for
+the stall), take them down (`unlistItem`), and buy from each other (`buyListed`: the seller is paid
+at once). Stalls are rows in `rising_listings`, at most ten a character. No fee, and never from one's
+own characters. Shown as "From other players" in the Waterhalle. See `multiplayer-scope.md` §9.
 
 ### Duels between players' characters, 2026-12-20
 

@@ -21,6 +21,23 @@ export interface GameHook {
   listRivals?: (gameId: string) => Promise<Rival[] | string>;
   /** Duel one of them; answers an error message, or null when the fight happened (cloud only). */
   duelRival?: (gameId: string, rivalId: string) => Promise<string | null>;
+  /** The market between players (cloud only). Each change answers an error message, or null. */
+  listLots?: (gameId: string) => Promise<Lot[] | string>;
+  putUpLot?: (gameId: string, itemId: string, qty: number, price: number) => Promise<string | null>;
+  takeDownLot?: (gameId: string, lotId: string) => Promise<string | null>;
+  buyLot?: (gameId: string, lotId: string, qty: number) => Promise<string | null>;
+}
+
+/** A lot up at the Waterhalle from a player's kept character. */
+export interface Lot {
+  id: string;
+  itemId: string;
+  qty: number;
+  /** Groats each. */
+  price: number;
+  seller: string;
+  /** Put up by this character. */
+  mine: boolean;
 }
 
 /** Another account's character kept by the server, as the server lists it: never its stats. */

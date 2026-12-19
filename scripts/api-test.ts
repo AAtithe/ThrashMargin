@@ -1436,6 +1436,62 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await rise('POST', A2, { id: kid, duel: 'not-an-id' })).status === 404, 'rising duels: a junk target is not found');
     await rise('DELETE', T, { id: tid });
     await rise('DELETE', A2, { id: sid });
+    // The market between players (listItem, unlistItem, buyListed; rising_listings).
+    const trader = await rise('POST', T, {}, { name: 'Trader', keptByServer: true });
+    const trid = trader.body.gameId as string;
+    const mine2 = await rise('POST', A2, {}, { name: 'Mine2', keptByServer: true });
+    const m2id = mine2.body.gameId as string;
+    const give = (gid: string, groats: number, ale: number) => admin.query(
+      `UPDATE games SET state = jsonb_set(jsonb_set(state, '{groats}', to_jsonb($2::int)), '{inventory,ale}', to_jsonb($3::int)) WHERE id = $1`, [gid, groats, ale]);
+    await give(kid, 100, 5);
+    await give(trid, 500, 0);
+    await give(m2id, 500, 0);
+    // Ann's first character is in good health after the duel; make sure it is free to trade.
+    await admin.query(`UPDATE games SET state = jsonb_set(state, '{status}', '{"kind":"free"}') WHERE id = ANY($1::uuid[])`, [[kid, trid, m2id]]);
+    ok((await rise('GET', A2, { id: pid, market: '1' })).body.code === 'not_kept', 'rising market: an ordinary character cannot trade with players');
+    const st1 = await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 3, price: 20 });
+    ok(st1.status === 200 && st1.body.state.inventory.ale === 2, 'rising market: Ann puts 3 ale up at 20 each, and they leave her');
+    ok((await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 9, price: 20 })).status === 422, 'rising market: not more than she holds');
+    ok((await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 1, price: 0 })).status === 422, 'rising market: not for nothing');
+    ok((await rise('POST', A2, { id: kid, stall: '1' }, { itemId: { x: 1 }, qty: 1, price: 5 })).status === 422, 'rising market: not a junk item');
+    const seen = (await rise('GET', T, { id: trid, market: '1' })).body.listings;
+    const lot = seen.find((l: any) => l.itemId === 'ale' && l.seller === 'Kept');
+    ok(lot && lot.qty === 3 && lot.price === 20 && lot.mine === false, 'rising market: Tom\'s character sees the lot, with the seller\'s name');
+    ok((await rise('GET', A2, { id: kid, market: '1' })).body.listings.find((l: any) => l.id === lot.id)?.mine === true, 'rising market: Ann sees it as her own');
+
+    const bought = await rise('POST', T, { id: trid, purchase: lot.id }, { qty: 2 });
+    ok(bought.status === 200 && bought.body.state.inventory.ale === 2 && bought.body.state.groats === 460, 'rising market: Tom buys 2 for 40');
+    const annNow = (await rise('GET', A2, { id: kid })).body.state;
+    ok(annNow.groats === 140 && annNow.log.some((l: any) => /bought 2/.test(l.text)), 'rising market: Ann is paid 40 at once, and told');
+    ok((await admin.query(`SELECT qty FROM rising_listings WHERE id = $1`, [lot.id])).rows[0].qty === 1, 'rising market: one is left in the lot');
+    ok((await rise('POST', T, { id: trid, purchase: lot.id }, { qty: 5 })).status === 422, 'rising market: not more than the lot holds');
+    ok((await rise('POST', A2, { id: m2id, purchase: lot.id }, { qty: 1 })).status === 422, 'rising market: never from one\'s own character');
+    ok((await rise('POST', T, { id: trid, unstall: lot.id })).status === 404, 'rising market: nobody else can take a lot down');
+    // Two buyers at once for the last one: exactly one gets it.
+    await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'carol'`);
+    const other = await rise('POST', C1, {}, { name: 'Quick', keptByServer: true });
+    await give(other.body.gameId, 500, 0);
+    const race = await Promise.all([
+      rise('POST', T, { id: trid, purchase: lot.id }, { qty: 1 }),
+      rise('POST', C1, { id: other.body.gameId, purchase: lot.id }, { qty: 1 }),
+    ]);
+    ok(race.filter(r => r.status === 200).length === 1, `rising market: two buyers for the last one, exactly one gets it (${race.map(r => r.status).join(',')})`);
+    ok((await admin.query(`SELECT 1 FROM rising_listings WHERE id = $1`, [lot.id])).rowCount === 0, 'rising market: and the empty lot is gone');
+    const sold = (await admin.query(`SELECT SUM((state->'inventory'->>'ale')::int) AS n FROM games WHERE id = ANY($1::uuid[])`, [[kid, trid, other.body.gameId]])).rows[0].n;
+    ok(Number(sold) === 5, `rising market: no ale made or lost across the three characters (${sold} of 5)`);
+
+    // Taking a lot down brings it home; ten lots at once is the limit.
+    const st2 = await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 2, price: 30 });
+    const lot2 = (await admin.query(`SELECT id FROM rising_listings WHERE seller_id = $1`, [kid])).rows[0].id;
+    const down = await rise('POST', A2, { id: kid, unstall: lot2 });
+    ok(st2.status === 200 && down.status === 200 && down.body.state.inventory.ale === 2, 'rising market: a lot taken down comes home whole');
+    for (let i = 0; i < 10; i++) await admin.query(`INSERT INTO rising_listings (seller_id, item_id, qty, price) VALUES ($1, 'ale', 1, 5)`, [kid]);
+    ok((await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 1, price: 5 })).body.code === 'limit', 'rising market: ten lots at once is the limit');
+    await rise('DELETE', A2, { id: kid });
+    ok((await admin.query(`SELECT COUNT(*)::int AS n FROM rising_listings WHERE seller_id = $1`, [kid])).rows[0].n === 0, 'rising market: a deleted character\'s lots go with it');
+    await rise('DELETE', T, { id: trid });
+    await rise('DELETE', A2, { id: m2id });
+    await rise('DELETE', C1, { id: other.body.gameId });
     await rise('DELETE', A2, { id: kid });
     await rise('DELETE', A2, { id: pid });
   }

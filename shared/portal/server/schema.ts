@@ -232,6 +232,23 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS turn_emails BOOLEAN NOT NULL DEFAULT TRUE`);
   }
 
+  // Niccolò Rising's market between players (packages/niccolo-rising/api/game/index.ts): one row per
+  // lot a kept character has put up. The items have already left the character; deleting the
+  // character takes its lots with it.
+  if (!(await hasTable(c, 'rising_listings'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS rising_listings (
+        id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        seller_id  UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+        item_id    VARCHAR(32) NOT NULL,
+        qty        INTEGER NOT NULL CHECK (qty > 0),
+        price      INTEGER NOT NULL CHECK (price > 0),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_listings_item ON rising_listings (item_id, price)`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_listings_seller ON rising_listings (seller_id)`);
+  }
+
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
   // page can show who has had which email and nobody gets the same one twice by accident. A contact who
@@ -294,7 +311,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'outreach_contacts', 'outreach_sends'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'outreach_contacts', 'outreach_sends', 'rising_listings'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {

@@ -760,6 +760,94 @@ export function duelPlayer(
   return { attacker: a, defender: d, refusal: null };
 }
 
+// ---------------------------------------------------------------------------------------------
+// The market between players (characters kept by the server only)
+// ---------------------------------------------------------------------------------------------
+
+/** The most a lot may be priced at, a unit. Far above anything the Waterhalle sells. */
+export const MAX_STALL_PRICE = 1_000_000;
+
+type Pair = { state: GameState; refusal: string | null };
+
+function trade<T>(s: GameState, now: number, f: (d: GameState, at: number) => T): { state: GameState; refusal: string | null; out?: T } {
+  const at = Math.max(now, s.clock);
+  const d = clone(s);
+  advanceDraft(d, at);
+  try {
+    if (!s.keptByServer) reject('Only a character kept by the server can trade with other players.');
+    const out = f(d, at);
+    moneyHonours(d, at);
+    d.clock = at;
+    return { state: d, refusal: null, out };
+  } catch (e) {
+    if (e instanceof Illegal) return { state: s, refusal: e.message };
+    throw e;
+  }
+}
+
+/**
+ * Puts a lot of an item up for sale to other players at the Waterhalle: the items leave the character
+ * at once and stand in the stall (the server records the lot) until sold or taken back, so nothing can
+ * be sold twice. Only in Bruges and free, as for selling to the Waterhalle itself; equipped kit must be
+ * taken off first, as ever.
+ */
+export function listItem(s: GameState, itemId: string, qty: number, price: number, now: number): Pair {
+  return trade(s, now, (d, at) => {
+    qtyOk(qty);
+    needFree(d, 'trade');
+    const item = ITEM[itemId] ?? reject('No such item.');
+    if (!Number.isInteger(price) || price < 1 || price > MAX_STALL_PRICE) reject('Price each lot at a whole number of groats.');
+    if ((d.inventory[item.id] ?? 0) < qty) reject('You do not have that many.');
+    d.inventory[item.id] -= qty;
+    if (d.inventory[item.id] === 0) delete d.inventory[item.id];
+    log(d, at, `Put ${qty} × ${item.name} up at the Waterhalle for ${price.toLocaleString('en-GB')} gr each.`);
+  });
+}
+
+/** Takes an unsold lot back from the stall into the character's own keeping. */
+export function unlistItem(s: GameState, itemId: string, qty: number, now: number): Pair {
+  return trade(s, now, (d, at) => {
+    qtyOk(qty);
+    const item = ITEM[itemId] ?? reject('No such item.');
+    d.inventory[item.id] = (d.inventory[item.id] ?? 0) + qty;
+    log(d, at, `Took ${qty} × ${item.name} back from your stall.`);
+  });
+}
+
+/**
+ * Buys from another player's stall: the buyer must be free in Bruges and able to pay; the seller is
+ * paid at once, wherever they are, and told. The items already left the seller when the lot went up.
+ */
+export function buyListed(
+  buyer: GameState,
+  seller: GameState,
+  itemId: string,
+  qty: number,
+  price: number,
+  now: number,
+): { buyer: GameState; seller: GameState; refusal: string | null } {
+  if (buyer.id === seller.id) return { buyer, seller, refusal: 'That is your own stall.' };
+  if (!seller.keptByServer) return { buyer, seller, refusal: 'That stall is not open.' };
+  const item = ITEM[itemId];
+  const cost = price * qty;
+  const b = trade(buyer, now, (d, at) => {
+    qtyOk(qty);
+    needFree(d, 'shop');
+    if (!item) reject('No such item.');
+    if (d.groats < cost) reject('Not enough groats.');
+    d.groats -= cost;
+    d.inventory[item.id] = (d.inventory[item.id] ?? 0) + qty;
+    log(d, at, `Bought ${qty} × ${item.name} from ${seller.name} for ${cost.toLocaleString('en-GB')} gr.`);
+  });
+  if (b.refusal) return { buyer, seller, refusal: b.refusal };
+  const sl = trade(seller, b.state.clock, (d, at) => {
+    d.groats += cost;
+    log(d, at, `${buyer.name} bought ${qty} × ${item!.name} from your stall for ${cost.toLocaleString('en-GB')} gr.`, 'good');
+  });
+  if (sl.refusal) return { buyer, seller, refusal: sl.refusal };
+  return { buyer: b.state, seller: sl.state, refusal: null };
+}
+
 export function processAction(s: GameState, a: GameAction): GameState {
   const at = Math.max(a.at, s.clock);
   const d = clone(s);

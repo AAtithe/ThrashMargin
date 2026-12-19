@@ -5,7 +5,7 @@ import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { GameAction, GameState } from '../sim/types';
 import type { SaveMeta } from './useGameLocal';
-import type { Rival } from './useGameHybrid';
+import type { Lot, Rival } from './useGameHybrid';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
 
 /** See Steady Eddie's useGameCloud for why an expired token is reported rather than cleared. */
@@ -229,5 +229,46 @@ export function useGameCloud() {
     }
   }, []);
 
-  return { state, error, savesLoaded, saves, createGame, loadGame, dispatch, deleteGame, listRivals, duelRival };
+  /**
+   * One market request (api/game/index.ts): any actions still on their way go first, and the
+   * character the server answers with, changed or not, replaces this one.
+   */
+  const marketCall = useCallback(async (gameId: string, query: string, body?: unknown): Promise<string | null> => {
+    while (sending.current || sendQueue.current.length) await new Promise(r => window.setTimeout(r, 50));
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&${query}`, {
+        method: 'POST', headers: authHeaders(), ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (data?.state) setState(migrateState(data.state));
+      if (!res.ok || !data) return data?.message ?? serverFailure('trading at the Waterhalle', res);
+      return null;
+    } catch {
+      return 'Network error: nothing was traded.';
+    }
+  }, []);
+
+  const listLots = useCallback(async (gameId: string): Promise<Lot[] | string> => {
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&market=1`, { headers: authHeaders() });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (!res.ok || !data) return data?.message ?? serverFailure('reading the market', res);
+      return Array.isArray(data.listings) ? data.listings : [];
+    } catch {
+      return 'Network error: could not read the market.';
+    }
+  }, []);
+  const putUpLot = useCallback((gameId: string, itemId: string, qty: number, price: number) =>
+    marketCall(gameId, 'stall=1', { itemId, qty, price }), [marketCall]);
+  const takeDownLot = useCallback((gameId: string, lotId: string) =>
+    marketCall(gameId, `unstall=${encodeURIComponent(lotId)}`), [marketCall]);
+  const buyLot = useCallback((gameId: string, lotId: string, qty: number) =>
+    marketCall(gameId, `purchase=${encodeURIComponent(lotId)}`, { qty }), [marketCall]);
+
+  return {
+    state, error, savesLoaded, saves, createGame, loadGame, dispatch, deleteGame, listRivals, duelRival,
+    listLots, putUpLot, takeDownLot, buyLot,
+  };
 }

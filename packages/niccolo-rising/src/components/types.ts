@@ -1,5 +1,5 @@
 import type { GameAction, GameState } from '../sim/types';
-import type { Rival } from '../hooks/useGameHybrid';
+import type { Lot, Rival } from '../hooks/useGameHybrid';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -18,5 +18,12 @@ export interface PlaceProps {
   rivals?: {
     list: () => Promise<Rival[] | string>;
     duel: (rivalId: string) => Promise<string | null>;
+  };
+  /** The market between players, when this character is kept by the server. */
+  market?: {
+    list: () => Promise<Lot[] | string>;
+    putUp: (itemId: string, qty: number, price: number) => Promise<string | null>;
+    takeDown: (lotId: string) => Promise<string | null>;
+    buy: (lotId: string, qty: number) => Promise<string | null>;
   };
 }

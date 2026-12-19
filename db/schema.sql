@@ -180,6 +180,19 @@ CREATE TABLE IF NOT EXISTS match_actions (
   PRIMARY KEY (match_id, seq)
 );
 
+-- Niccolò Rising's market between players: one row per lot a kept character has put up. The items
+-- have already left the character (packages/niccolo-rising/src/sim/actions.ts, listItem).
+CREATE TABLE IF NOT EXISTS rising_listings (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  seller_id  UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  item_id    VARCHAR(32) NOT NULL,
+  qty        INTEGER NOT NULL CHECK (qty > 0),
+  price      INTEGER NOT NULL CHECK (price > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_rising_listings_item ON rising_listings (item_id, price);
+CREATE INDEX IF NOT EXISTS idx_rising_listings_seller ON rising_listings (seller_id);
+
 CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id);
 CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status);
 CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since);
@@ -254,6 +267,7 @@ ALTER TABLE match_seats    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE match_actions  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_sends ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rising_listings ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;

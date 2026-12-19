@@ -13,7 +13,7 @@
  *   npm run drive --workspace=packages/niccolo-rising            # 20 seeds
  *   SEEDS=150 npm run drive --workspace=packages/niccolo-rising  # wider
  */
-import { advance, duelPlayer, processAction, whyIllegal } from '../src/sim/actions';
+import { MAX_STALL_PRICE, advance, buyListed, duelPlayer, listItem, processAction, unlistItem, whyIllegal } from '../src/sim/actions';
 import {
   CONFIG,
   COURSES,
@@ -228,6 +228,61 @@ function checkPlayerDuels() {
   // A defender whose Infirmary stay ended before the duel's time is free again by then.
   const healed = duelPlayer(A, freeze({ ...B, status: { kind: 'infirmary', since: T0 - 9e6, until: T0 - 1, reason: 'x' } }), T0 + 1000);
   check(healed.refusal === null, `pvp: a defender out of the Infirmary by now can be fought (${healed.refusal})`);
+}
+
+/** The market between players (listItem, unlistItem, buyListed): pure, conserving goods and groats. */
+function checkPlayerMarket() {
+  const T0 = Date.UTC(2026, 0, 5, 9);
+  const freeze = <T>(v: T): T => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v as object)) freeze((v as Record<string, unknown>)[k]); } return v; };
+  const ITEM_ID = 'ale';
+  const kept = (id: string, name: string, groats: number, held: number) => {
+    const c = createInitialState(id, name, { createdAt: T0, keptByServer: true });
+    return freeze({ ...c, groats, inventory: { ...c.inventory, [ITEM_ID]: held } });
+  };
+  const seller = kept('sel', 'Sel', 100, 10);
+  const buyer = kept('buy', 'Buy', 1000, 0);
+
+  const listed = listItem(seller, ITEM_ID, 4, 25, T0 + 1000);
+  check(listed.refusal === null && listed.state.inventory[ITEM_ID] === 6, `market: a lot of 4 leaves the seller for the stall (${listed.refusal})`);
+  check(listed.state.groats === seller.groats, 'market: listing costs nothing');
+  const all = listItem(seller, ITEM_ID, 10, 25, T0 + 1000);
+  check(all.refusal === null && all.state.inventory[ITEM_ID] === undefined, 'market: listing every one leaves none behind');
+
+  const sold = buyListed(buyer, listed.state, ITEM_ID, 3, 25, T0 + 2000);
+  check(sold.refusal === null, `market: a buyer takes 3 of the lot (${sold.refusal})`);
+  check(sold.buyer.groats === buyer.groats - 75 && sold.seller.groats === listed.state.groats + 75, 'market: the buyer pays exactly what the seller receives');
+  check(sold.buyer.inventory[ITEM_ID] === 3, 'market: the buyer has the goods');
+  check(sold.seller.inventory[ITEM_ID] === 6, 'market: the seller\'s own stock is untouched by the sale');
+  check(sold.seller.log.some(l => /bought 3/.test(l.text)), 'market: the seller is told');
+  const goods = (x: GameState) => x.inventory[ITEM_ID] ?? 0;
+  check(goods(sold.buyer) + goods(sold.seller) + (4 - 3) === goods(seller) + goods(buyer), 'market: no goods made or lost (the one left in the stall counted)');
+  check(JSON.stringify(buyListed(buyer, listed.state, ITEM_ID, 3, 25, T0 + 2000)) === JSON.stringify(sold), 'market: the same sale gives the same result');
+
+  const back = unlistItem(listed.state, ITEM_ID, 4, T0 + 3000);
+  check(back.refusal === null && back.state.inventory[ITEM_ID] === 10, 'market: an unsold lot comes back whole');
+
+  const refusedPair = (label: string, r: { state: GameState; refusal: string | null }, s0: GameState) =>
+    check(r.state === s0 && typeof r.refusal === 'string' && r.refusal.length > 3, `market refused: ${label} (${r.refusal})`);
+  refusedPair('more than held', listItem(seller, ITEM_ID, 11, 25, T0), seller);
+  refusedPair('a price of nothing', listItem(seller, ITEM_ID, 1, 0, T0), seller);
+  refusedPair('a price past the cap', listItem(seller, ITEM_ID, 1, MAX_STALL_PRICE + 1, T0), seller);
+  refusedPair('a fractional price', listItem(seller, ITEM_ID, 1, 2.5, T0), seller);
+  refusedPair('a fractional lot', listItem(seller, ITEM_ID, 1.5, 25, T0), seller);
+  refusedPair('an item that does not exist', listItem(seller, 'unicorn', 1, 25, T0), seller);
+  const abroad = freeze({ ...seller, status: { kind: 'abroad' as const, city: 'geneva' } });
+  refusedPair('listing while abroad', listItem(abroad, ITEM_ID, 1, 25, T0), abroad);
+  const plain = freeze({ ...seller, keptByServer: undefined });
+  refusedPair('an ordinary character listing', listItem(plain, ITEM_ID, 1, 25, T0), plain);
+  const refusedBuy = (label: string, b: GameState, sl: GameState, qty = 1) => {
+    const r = buyListed(b, sl, ITEM_ID, qty, 25, T0 + 2000);
+    check(r.buyer === b && r.seller === sl && typeof r.refusal === 'string', `market refused: ${label} (${r.refusal})`);
+  };
+  refusedBuy('one\'s own stall', seller, seller);
+  refusedBuy('too little money', freeze({ ...buyer, groats: 10 }), listed.state);
+  refusedBuy('a buyer abroad', freeze({ ...buyer, status: { kind: 'abroad', city: 'geneva' } }), listed.state);
+  refusedBuy('a buyer in the Infirmary', freeze({ ...buyer, status: { kind: 'infirmary', since: T0, until: T0 + 9e9, reason: 'x' } }), listed.state);
+  refusedBuy('an ordinary buyer', freeze({ ...buyer, keptByServer: undefined }), listed.state);
+  refusedBuy('a lot of nothing', buyer, listed.state, 0);
 }
 
 /** Every id a mission names must exist, and the chain must be one unbroken line from the first. */
@@ -530,6 +585,7 @@ const missionDays: Record<string, Record<string, number[]>> = {};
 checkMissionContent();
 checkKeptByServer();
 checkPlayerDuels();
+checkPlayerMarket();
 
 const started = Date.now();
 for (const rhythm of RHYTHMS) {
