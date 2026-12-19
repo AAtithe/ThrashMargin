@@ -4309,3 +4309,12 @@ as with the plans off. Quick battles between computers end at a median of 10 min
 begin, so the ladder shows only that the plans cost nothing; their effect is in the long battle a
 player makes, which the ladder does not reach. Tests: `scripts/drive-plans.ts`, inside `npm run drive`,
 and the habits on the saves list in `npm run test:api`.
+
+### 2026-12-20: Online seats and lockstep (multiplayer-scope.md §4.5, phase 5 step 1)
+
+A battle can now be played by people on more than one side (`humans`, set at creation with a setup), each
+giving orders for its own side (`processAction(state, action, side)`) and keeping its own explored map
+(`exploredBy`). The computer plays only the sides nobody does, and a rank's terms stay the computer's.
+`src/sim/lockstep.ts` applies orders stamped with the tick they take effect and fingerprints the battle
+(`stateHash`); `scripts/drive-lockstep.ts` proves two peers fed the same orders in different ways stay
+identical. Without `humans` nothing changes. Not yet on the screen: see `multiplayer-scope.md` §9.

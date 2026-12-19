@@ -764,3 +764,39 @@ Kept characters can now band together in houses, Torn's factions in this game's 
 
 Niccolò Rising's part of §4.4 is now built except taking a beaten player's purse, left out on purpose.
 The remaining track: phase 5, the live connection, and Fireline one-on-one.
+
+### 2026-12-20: Phase 5, step 1: Fireline's battle in lockstep, without the relay
+
+The first piece of §4.5 that needs no new service: a Fireline battle two people can play by sending
+each other only orders, and the harness that proves two browsers stay in step.
+
+- **Found first**: §4.5 expected the orders log to be most of the work ("today the UI mutates state
+  directly in places"). It no longer does: the game screen changes the battle only through
+  `processAction`, once for an order and once for a tick. What was missing was a side for each order.
+- **Seats** (`src/sim/state.ts`, `sides.ts`): a battle created with `humans` (sides other than 0, only
+  with a setup, never under the autopilot) is played by people on those sides. `computerSides` leaves
+  them out, so the commander gives them no orders; a rank's or Brutal's terms (credits, income, build
+  speed) are the computer's and never theirs; each keeps its own explored map (`exploredBy`, read with
+  `exploredOf`), so standing orders and the support powers that need scouted ground work by the side's
+  own map. A save whose seats are unsound loses them whole, and the computer plays those sides again.
+  Without `humans` every rule reads exactly as before.
+- **Orders name their side**: `processAction(state, action, side)`. Side 0 is the default; another side
+  is obeyed only when a person plays it, and never runs the clock. Two exceptions, said here: the Recon
+  sweep is refused in online battles (its picture is side 0's alone), and Grand War's offers are
+  answered by side 0 only (Grand War stays single-player, §4.5).
+- **Lockstep** (`src/sim/lockstep.ts`, pure): an order travels as `{ tick, side, seq, action }`, stamped
+  `ORDER_DELAY` (3) ticks ahead. `advanceTo` applies a tick's orders before it steps, by side then the
+  sender's count, so arrival order never matters; an order for a tick already past is late and dropped by
+  every peer alike. `stateHash` fingerprints the whole battle with its keys sorted, so a battle read
+  back from a save hashes as the one in memory; peers compare it every `CHECK_EVERY` (50) ticks.
+- **Tests** (`scripts/drive-lockstep.ts`, inside `npm run drive:fire`; 60 checks): who plays which side
+  and every way seats are refused or dropped from a save; orders refused for the other side, a side the
+  battle lacks, the clock and the computer's side; the computer leaving a person's side alone for 1,500
+  ticks while it builds on the same map without one; the order of orders and late orders. The desync
+  harness: three battles of 3,000 ticks between two scripted people who build, train and attack. A second
+  peer gets the same orders shuffled and advances in uneven stretches; a third joins from a save at tick
+  2,000 and replays the rest. All match at every one of the 61 checkpoints, refuse the same orders, and
+  leaving out one order gives a different battle.
+
+Still to come in phase 5: the relay (§3.4, decision 5 in §7: Render or a managed service), the screen
+playing through `advanceTo` with the guided tour and speed controls off, reconnecting, and the lobby.
