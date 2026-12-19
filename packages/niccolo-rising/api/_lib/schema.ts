@@ -251,6 +251,28 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_listings_seller ON rising_listings (seller_id)`);
   }
 
+  // Niccolò Rising's houses between players: a house, and which kept characters belong to it (one house
+  // each). A character's own state carries its house too (GameState.house), so the duel rule can read
+  // it; the API changes both in one transaction.
+  if (!(await hasTable(c, 'rising_houses'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS rising_houses (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name        VARCHAR(40) NOT NULL,
+        invite_code VARCHAR(16) NOT NULL UNIQUE,
+        head_id     UUID REFERENCES games(id) ON DELETE SET NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_rising_houses_name ON rising_houses (LOWER(name))`);
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS rising_house_members (
+        game_id   UUID PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+        house_id  UUID NOT NULL REFERENCES rising_houses(id) ON DELETE CASCADE,
+        joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_house_members_house ON rising_house_members (house_id)`);
+  }
+
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
   // page can show who has had which email and nobody gets the same one twice by accident. A contact who
@@ -313,7 +335,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'outreach_contacts', 'outreach_sends', 'rising_listings'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'outreach_contacts', 'outreach_sends', 'rising_listings', 'rising_houses', 'rising_house_members'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {

@@ -5,7 +5,7 @@ import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { GameAction, GameState } from '../sim/types';
 import type { SaveMeta } from './useGameLocal';
-import type { Lot, Rival } from './useGameHybrid';
+import type { HouseBoard, Lot, Rival } from './useGameHybrid';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
 
 /** See Steady Eddie's useGameCloud for why an expired token is reported rather than cleared. */
@@ -267,8 +267,25 @@ export function useGameCloud() {
   const buyLot = useCallback((gameId: string, lotId: string, qty: number) =>
     marketCall(gameId, `purchase=${encodeURIComponent(lotId)}`, { qty }), [marketCall]);
 
+  const listHouses = useCallback(async (gameId: string): Promise<HouseBoard | string> => {
+    try {
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&houses=1`, { headers: authHeaders() });
+      if (res.status === 401) return SESSION_EXPIRED;
+      const data = await readJson(res);
+      if (!res.ok || !data) return data?.message ?? serverFailure('reading the houses', res);
+      return { houses: Array.isArray(data.houses) ? data.houses : [], house: data.house ?? null };
+    } catch {
+      return 'Network error: could not read the houses.';
+    }
+  }, []);
+  const foundHouse = useCallback((gameId: string, name: string) => marketCall(gameId, 'found=1', { name }), [marketCall]);
+  const joinHouse = useCallback((gameId: string, code: string) => marketCall(gameId, 'join=1', { code }), [marketCall]);
+  const quitHouse = useCallback((gameId: string) => marketCall(gameId, 'quit=1'), [marketCall]);
+  const expelMember = useCallback((gameId: string, memberId: string) =>
+    marketCall(gameId, `expel=${encodeURIComponent(memberId)}`), [marketCall]);
+
   return {
     state, error, savesLoaded, saves, createGame, loadGame, dispatch, deleteGame, listRivals, duelRival,
-    listLots, putUpLot, takeDownLot, buyLot,
+    listLots, putUpLot, takeDownLot, buyLot, listHouses, foundHouse, joinHouse, quitHouse, expelMember,
   };
 }

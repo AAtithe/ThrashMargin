@@ -13,7 +13,10 @@
  *   npm run drive --workspace=packages/niccolo-rising            # 20 seeds
  *   SEEDS=150 npm run drive --workspace=packages/niccolo-rising  # wider
  */
-import { MAX_STALL_PRICE, advance, buyListed, duelPlayer, listItem, processAction, unlistItem, whyIllegal } from '../src/sim/actions';
+import {
+  HOUSE_FOUNDING_COST, MAX_STALL_PRICE, advance, buyListed, duelPlayer, foundHouse, joinHouse, leaveHouse, listItem, processAction,
+  unlistItem, whyIllegal,
+} from '../src/sim/actions';
 import {
   CONFIG,
   COURSES,
@@ -283,6 +286,45 @@ function checkPlayerMarket() {
   refusedBuy('a buyer in the Infirmary', freeze({ ...buyer, status: { kind: 'infirmary', since: T0, until: T0 + 9e9, reason: 'x' } }), listed.state);
   refusedBuy('an ordinary buyer', freeze({ ...buyer, keptByServer: undefined }), listed.state);
   refusedBuy('a lot of nothing', buyer, listed.state, 0);
+}
+
+/** Houses between players (foundHouse, joinHouse, leaveHouse), and housemates never duelling. */
+function checkPlayerHouses() {
+  const T0 = Date.UTC(2026, 0, 5, 9);
+  const freeze = <T>(v: T): T => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v as object)) freeze((v as Record<string, unknown>)[k]); } return v; };
+  const kept = (id: string, groats = 1000) => freeze({ ...createInitialState(id, id, { createdAt: T0, keptByServer: true }), groats });
+  const H = { id: 'h1', name: 'The Charetty' };
+  const a = kept('ha');
+  const f = foundHouse(a, H, T0 + 1000);
+  check(f.refusal === null && f.state.house?.id === 'h1' && f.state.groats === 1000 - HOUSE_FOUNDING_COST, `houses: founding costs ${HOUSE_FOUNDING_COST} and makes one of the house (${f.refusal})`);
+  const j = joinHouse(kept('hb'), H, T0 + 1000);
+  check(j.refusal === null && j.state.house?.name === 'The Charetty' && j.state.groats === 1000, 'houses: joining costs nothing');
+  const l = leaveHouse(j.state, T0 + 2000);
+  check(l.refusal === null && l.state.house === null && l.state.log.some(x => /You leave/.test(x.text)), 'houses: leaving makes one of no house, and says so');
+  const out = leaveHouse(j.state, T0 + 2000, true);
+  check(out.state.log.some(x => /turned out/.test(x.text)), 'houses: being turned out says so');
+
+  const refused = (label: string, r: { state: GameState; refusal: string | null }, s0: GameState) =>
+    check(r.state === s0 && typeof r.refusal === 'string' && r.refusal.length > 3, `houses refused: ${label} (${r.refusal})`);
+  refused('founding while already of a house', foundHouse(f.state, { id: 'h2', name: 'Other' }, T0 + 2000), f.state);
+  refused('joining while already of a house', joinHouse(f.state, { id: 'h2', name: 'Other' }, T0 + 2000), f.state);
+  const poor = kept('hp', 10);
+  refused('founding without the money', foundHouse(poor, H, T0), poor);
+  const abroad = freeze({ ...kept('hab'), status: { kind: 'abroad' as const, city: 'geneva' } });
+  refused('founding while abroad', foundHouse(abroad, H, T0), abroad);
+  const plain = freeze({ ...kept('hpl'), keptByServer: undefined });
+  refused('an ordinary character founding', foundHouse(plain, H, T0), plain);
+  refused('an ordinary character joining', joinHouse(plain, H, T0), plain);
+  const none = kept('hn');
+  refused('leaving no house', leaveHouse(none, T0), none);
+
+  const mate1 = f.state;
+  const mate2 = j.state;
+  const fight = duelPlayer(mate1, mate2, T0 + 5000);
+  check(fight.attacker === mate1 && /your own house/.test(fight.refusal ?? ''), `houses: housemates cannot duel (${fight.refusal})`);
+  const stranger = joinHouse(kept('hs'), { id: 'h9', name: 'Strangers' }, T0).state;
+  check(duelPlayer(mate1, stranger, T0 + 5000).refusal === null, 'houses: members of different houses can');
+  check(duelPlayer(mate1, l.state, T0 + 5000).refusal === null, 'houses: and a former housemate can');
 }
 
 /** Every id a mission names must exist, and the chain must be one unbroken line from the first. */
@@ -586,6 +628,7 @@ checkMissionContent();
 checkKeptByServer();
 checkPlayerDuels();
 checkPlayerMarket();
+checkPlayerHouses();
 
 const started = Date.now();
 for (const rhythm of RHYTHMS) {

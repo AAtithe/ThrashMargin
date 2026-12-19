@@ -698,6 +698,7 @@ export function duelPlayer(
   try {
     if (attacker.id === defender.id) reject('You cannot fight yourself.');
     if (!attacker.keptByServer || !defender.keptByServer) reject('Only characters kept by the server can duel each other.');
+    if (attacker.house && defender.house && attacker.house.id === defender.house.id) reject(`${defender.name} is of your own house.`);
     needFree(a, 'fight');
     const st = d.status;
     if (st.kind !== 'free') {
@@ -846,6 +847,43 @@ export function buyListed(
   });
   if (sl.refusal) return { buyer, seller, refusal: sl.refusal };
   return { buyer: b.state, seller: sl.state, refusal: null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Houses between players (characters kept by the server only)
+// ---------------------------------------------------------------------------------------------
+
+/** What founding a house costs. */
+export const HOUSE_FOUNDING_COST = 500;
+
+/** Founds a players' house: the character must be in no house, free in Bruges, and pay the cost. */
+export function foundHouse(s: GameState, house: { id: string; name: string }, now: number): Pair {
+  return trade(s, now, (d, at) => {
+    if (d.house) reject(`You are already of ${d.house.name}.`);
+    needFree(d, 'found a house');
+    if (d.groats < HOUSE_FOUNDING_COST) reject(`Founding a house costs ${HOUSE_FOUNDING_COST.toLocaleString('en-GB')} gr.`);
+    d.groats -= HOUSE_FOUNDING_COST;
+    d.house = { id: house.id, name: house.name };
+    log(d, at, `You found the house of ${house.name}, for ${HOUSE_FOUNDING_COST.toLocaleString('en-GB')} gr.`, 'good');
+  });
+}
+
+/** Joins a players' house: the character must be in no house. */
+export function joinHouse(s: GameState, house: { id: string; name: string }, now: number): Pair {
+  return trade(s, now, (d, at) => {
+    if (d.house) reject(`You are already of ${d.house.name}.`);
+    d.house = { id: house.id, name: house.name };
+    log(d, at, `You join the house of ${house.name}.`, 'good');
+  });
+}
+
+/** Leaves the character's house, of its own will or turned out by its head. */
+export function leaveHouse(s: GameState, now: number, turnedOut = false): Pair {
+  return trade(s, now, (d, at) => {
+    if (!d.house) reject('You are of no house.');
+    log(d, at, turnedOut ? `You are turned out of ${d.house.name}.` : `You leave ${d.house.name}.`, turnedOut ? 'bad' : 'neutral');
+    d.house = null;
+  });
 }
 
 export function processAction(s: GameState, a: GameAction): GameState {

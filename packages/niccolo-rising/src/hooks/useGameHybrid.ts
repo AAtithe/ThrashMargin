@@ -26,6 +26,24 @@ export interface GameHook {
   putUpLot?: (gameId: string, itemId: string, qty: number, price: number) => Promise<string | null>;
   takeDownLot?: (gameId: string, lotId: string) => Promise<string | null>;
   buyLot?: (gameId: string, lotId: string, qty: number) => Promise<string | null>;
+  /** Houses between players (cloud only). Each change answers an error message, or null. */
+  listHouses?: (gameId: string) => Promise<HouseBoard | string>;
+  foundHouse?: (gameId: string, name: string) => Promise<string | null>;
+  joinHouse?: (gameId: string, code: string) => Promise<string | null>;
+  quitHouse?: (gameId: string) => Promise<string | null>;
+  expelMember?: (gameId: string, memberId: string) => Promise<string | null>;
+}
+
+/** The houses, strongest first, and this character's own in full (code, members) if it has one. */
+export interface HouseBoard {
+  houses: { id: string; name: string; members: number; standing: number }[];
+  house: {
+    id: string;
+    name: string;
+    inviteCode: string;
+    isHead: boolean;
+    members: { id: string; name: string; level: number; standing: number; owner: string; head: boolean; you: boolean }[];
+  } | null;
 }
 
 /** A lot up at the Waterhalle from a player's kept character. */
@@ -49,6 +67,8 @@ export interface Rival {
   status: 'free' | 'infirmary' | 'steen' | 'travelling' | 'abroad';
   /** When an Infirmary or Steen stay ends, or a journey arrives; null otherwise. */
   until: number | null;
+  /** Of this character's own house: housemates cannot duel. */
+  housemate?: boolean;
 }
 
 export function useGameHybrid(): GameHook {

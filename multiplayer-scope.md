@@ -726,3 +726,41 @@ terms.
 
 Next for Niccolò Rising, by §4.4: houses between players (Torn's factions). Then the other remaining
 track: phase 5, the live connection, and Fireline one-on-one.
+
+### 2026-12-20: Phase 4, step 4: Niccolò Rising's houses between players
+
+Kept characters can now band together in houses, Torn's factions in this game's terms.
+
+- **The rules** (`foundHouse`, `joinHouse`, `leaveHouse` in `src/sim/actions.ts`, pure; the character
+  carries `house: { id, name }`): founding costs 500 groats and needs a kept character free in Bruges
+  and in no house; joining needs the same, without the cost; leaving, or being turned out, is told in
+  the character's log. `duelPlayer` refuses a housemate. **Decided here:** at most ten members, a house
+  joined only by its invite code (eight letters and numbers, shown only to members), and a house's
+  standing is its members' standing added together. No shared purse: it would be the first money held
+  by no character, and needs its own rules for who spends it.
+- **The server**: two tables, `rising_houses` (name unique whatever its case) and
+  `rising_house_members` (one row a character, so one house at a time), row-level security on both;
+  five requests on Rising's endpoint: `GET ?houses=1` (the fifty strongest houses, and your own in full),
+  `POST ?found=1`, `?join=1` (the house row locked first, so two joiners cannot both take the tenth
+  place), `?quit=1` and `?expel=<id>` (the head only). A head who leaves hands the house to the member
+  there longest; the last one out closes it. Deleting a character only cascades its membership, so
+  reading or founding first settles what that leaves (`settleHouses`): an empty house is closed and its
+  name freed, a headless one passes on as above. `?rivals=1` marks housemates.
+- **The screen**: a Houses place, shown only to kept characters: your house with its code and
+  members (Turn out for the head, Leave with a confirmation), forms to found or join, and the ranking.
+  In Duels, a housemate's Fight is disabled with the reason given.
+- **Tests**: Rising's harness (founding paid, joining, leaving and being turned out, the housemate
+  refusal, refusals on frozen characters); `npm run test:api` (the not-kept refusal, a short or taken
+  name, one house at a time, the code and who sees it, a loosely typed code, standing added together,
+  housemates refused a duel, only the head turns out, the ten-member limit, a head leaving, the last
+  one out, a deleted head and a deleted last member; 1,531 checks); a two-account browser drive (found
+  from the screen and paid, joined by code, both members and the ranking shown, the housemate's Fight
+  disabled with its reason, the founder leaving and the other becoming head; 10 checks, no page errors).
+  Rising's `check:ui` and guided tour pass.
+
+  Correction to step 3: its race for the last lot used a second account whose sign-in had expired by
+  that point of the test, so the "loser" was turned away by a 401, not by the sale. The race now uses a
+  fresh account and also checks that the other buyer was refused by the sale itself. It passes.
+
+Niccolò Rising's part of §4.4 is now built except taking a beaten player's purse, left out on purpose.
+The remaining track: phase 5, the live connection, and Fireline one-on-one.

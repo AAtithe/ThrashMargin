@@ -193,6 +193,22 @@ CREATE TABLE IF NOT EXISTS rising_listings (
 CREATE INDEX IF NOT EXISTS idx_rising_listings_item ON rising_listings (item_id, price);
 CREATE INDEX IF NOT EXISTS idx_rising_listings_seller ON rising_listings (seller_id);
 
+-- Niccolò Rising's houses between players: a house, and which kept characters belong to it (one each).
+CREATE TABLE IF NOT EXISTS rising_houses (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name        VARCHAR(40) NOT NULL,
+  invite_code VARCHAR(16) NOT NULL UNIQUE,
+  head_id     UUID REFERENCES games(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rising_houses_name ON rising_houses (LOWER(name));
+CREATE TABLE IF NOT EXISTS rising_house_members (
+  game_id   UUID PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  house_id  UUID NOT NULL REFERENCES rising_houses(id) ON DELETE CASCADE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_rising_house_members_house ON rising_house_members (house_id);
+
 CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id);
 CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status);
 CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since);
@@ -268,6 +284,8 @@ ALTER TABLE match_actions  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_sends ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rising_listings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rising_houses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rising_house_members ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;

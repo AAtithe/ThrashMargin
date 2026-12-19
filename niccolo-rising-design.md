@@ -201,8 +201,9 @@ be revisited before any player-versus-player feature ships (see §6).
   other game in the portal and is a phase of its own. Its first piece is built (December 2026): a
   character kept by the server (`keptByServer`, chosen at creation; every action through
   `?act=1` at the server's time; see the build log), and duels between such characters
-  (`duelPlayer`, December 2026), and a market between them at the Waterhalle (`rising_listings`).
-  Still deferred: taking a beaten player's purse, and houses between players.
+  (`duelPlayer`, December 2026), a market between them at the Waterhalle (`rising_listings`), and
+  houses between players (`rising_houses`). Still deferred: taking a beaten player's purse, and a
+  house's shared purse.
 - **A player market.** Torn's item market is between players; here the Waterhalle is an NPC market,
   and since December 2026 also holds lots from players' kept characters (see the build log).
 - **Stocks.** Banco di Niccolò already is the stock game.
@@ -210,6 +211,15 @@ be revisited before any player-versus-player feature ships (see §6).
 ---
 
 ## 7. Build log
+
+### Houses between players, 2026-12-20
+
+Kept characters found a house for 500 groats (`foundHouse`), join one by its invite code
+(`joinHouse`), and leave or are turned out by its head (`leaveHouse`). At most ten members; a house's
+standing is its members' added together; housemates cannot duel. A head who leaves hands the house to
+the member there longest, and the last one out closes it. Rows in `rising_houses` and
+`rising_house_members`; shown as the Houses place, for kept characters only. See
+`multiplayer-scope.md` §9.
 
 ### The market between players, 2026-12-20
 

@@ -116,7 +116,7 @@ function Rivals({ p }: { p: PlaceProps }) {
       )}
       {(list ?? []).map(r => {
         const w = whereabouts(r, now);
-        const reason = mineReason ?? (w.free ? null : `${r.name} is ${w.text.split(',')[0]}.`);
+        const reason = mineReason ?? (r.housemate ? `${r.name} is of your own house.` : w.free ? null : `${r.name} is ${w.text.split(',')[0]}.`);
         return (
           <Row key={r.id} style={{ alignItems: 'flex-start' }}>
             <div style={{ flex: 1 }} data-testid="nr-rival">

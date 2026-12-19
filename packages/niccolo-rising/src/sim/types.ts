@@ -79,6 +79,11 @@ export interface GameState {
    * ordinary character, saved by its own browser as before.
    */
   keptByServer?: boolean;
+  /**
+   * The players' house this kept character belongs to (`rising_houses`), and its name, as the server
+   * last set them. Housemates cannot duel each other. Absent: in no house.
+   */
+  house?: { id: string; name: string } | null;
   name: string;
   createdAt: number;
   rngSeed: number;

@@ -1468,14 +1468,20 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await rise('POST', A2, { id: m2id, purchase: lot.id }, { qty: 1 })).status === 422, 'rising market: never from one\'s own character');
     ok((await rise('POST', T, { id: trid, unstall: lot.id })).status === 404, 'rising market: nobody else can take a lot down');
     // Two buyers at once for the last one: exactly one gets it.
-    await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'carol'`);
-    const other = await rise('POST', C1, {}, { name: 'Quick', keptByServer: true });
+    // A third account, registered here so its session is fresh (carol's from earlier has expired).
+    const rhea = await auth('register', { username: 'rhea', email: 'rhea@x.test', password: 'secret11' }, '10.6.6.6');
+    ok(rhea.status === 201, 'rising market: a third account registered');
+    await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [rhea.body.userId]);
+    const R1 = rhea.body.token as string;
+    const other = await rise('POST', R1, {}, { name: 'Quick', keptByServer: true });
+    ok(other.status === 201, 'rising market: and its kept character made');
     await give(other.body.gameId, 500, 0);
     const race = await Promise.all([
       rise('POST', T, { id: trid, purchase: lot.id }, { qty: 1 }),
-      rise('POST', C1, { id: other.body.gameId, purchase: lot.id }, { qty: 1 }),
+      rise('POST', R1, { id: other.body.gameId, purchase: lot.id }, { qty: 1 }),
     ]);
     ok(race.filter(r => r.status === 200).length === 1, `rising market: two buyers for the last one, exactly one gets it (${race.map(r => r.status).join(',')})`);
+    ok(race.every(r => r.status === 200 || r.status === 404 || r.status === 422), 'rising market: and the other was turned away by the sale, not by its sign-in');
     ok((await admin.query(`SELECT 1 FROM rising_listings WHERE id = $1`, [lot.id])).rowCount === 0, 'rising market: and the empty lot is gone');
     const sold = (await admin.query(`SELECT SUM((state->'inventory'->>'ale')::int) AS n FROM games WHERE id = ANY($1::uuid[])`, [[kid, trid, other.body.gameId]])).rows[0].n;
     ok(Number(sold) === 5, `rising market: no ale made or lost across the three characters (${sold} of 5)`);
@@ -1491,7 +1497,65 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await admin.query(`SELECT COUNT(*)::int AS n FROM rising_listings WHERE seller_id = $1`, [kid])).rows[0].n === 0, 'rising market: a deleted character\'s lots go with it');
     await rise('DELETE', T, { id: trid });
     await rise('DELETE', A2, { id: m2id });
-    await rise('DELETE', C1, { id: other.body.gameId });
+    await rise('DELETE', R1, { id: other.body.gameId });
+
+    // Houses between players (foundHouse, joinHouse, leaveHouse; rising_houses, rising_house_members).
+    const hA = (await rise('POST', A2, {}, { name: 'Hanna', keptByServer: true })).body.gameId as string;
+    const hT = (await rise('POST', T, {}, { name: 'Hugo', keptByServer: true })).body.gameId as string;
+    const hC = (await rise('POST', R1, {}, { name: 'Hild', keptByServer: true })).body.gameId as string;
+    await admin.query(`UPDATE games SET state = jsonb_set(jsonb_set(state, '{groats}', '2000'), '{standing}', '7') WHERE id = ANY($1::uuid[])`, [[hA, hT, hC]]);
+    ok((await rise('GET', A2, { id: pid, houses: '1' })).body.code === 'not_kept', 'rising houses: an ordinary character belongs to none');
+    ok((await rise('POST', A2, { id: hA, found: '1' }, { name: 'Ch' })).status === 422, 'rising houses: a name of two letters refused');
+    const fh = await rise('POST', A2, { id: hA, found: '1' }, { name: 'The Charetty' });
+    ok(fh.status === 200 && fh.body.state.house?.name === 'The Charetty' && fh.body.state.groats === 1500, 'rising houses: Ann founds the Charetty for 500');
+    ok((await rise('POST', T, { id: hT, found: '1' }, { name: 'the charetty' })).body.code === 'taken', 'rising houses: a name taken, whatever its case');
+    ok((await rise('POST', A2, { id: hA, found: '1' }, { name: 'Second' })).status === 422, 'rising houses: one house at a time');
+    let view = (await rise('GET', A2, { id: hA, houses: '1' })).body;
+    const code = view.house?.inviteCode as string;
+    ok(view.house?.isHead === true && typeof code === 'string' && code.length === 8, 'rising houses: Ann is its head and holds its code');
+    ok(view.houses.some((h: any) => h.name === 'The Charetty' && h.members === 1 && h.standing === 7), 'rising houses: listed, with its standing');
+    ok((await rise('GET', T, { id: hT, houses: '1' })).body.house === null, 'rising houses: Tom is of no house, and sees no code');
+    const jh = await rise('POST', T, { id: hT, join: '1' }, { code: code.toLowerCase().slice(0, 4) + '-' + code.slice(4) });
+    ok(jh.status === 200 && jh.body.state.house?.name === 'The Charetty', 'rising houses: Tom joins with the code, typed loosely');
+    ok((await rise('POST', T, { id: hT, join: '1' }, { code: 'ZZZZZZZZ' })).status === 404, 'rising houses: a code that is no house\'s');
+    view = (await rise('GET', T, { id: hT, houses: '1' })).body;
+    ok(view.house?.members.length === 2 && view.houses.find((h: any) => h.name === 'The Charetty')?.standing === 14, 'rising houses: two members, standing added together');
+    const mateFight = await rise('POST', A2, { id: hA, duel: hT });
+    ok(mateFight.status === 422 && /own house/.test(mateFight.body.message), 'rising houses: housemates cannot duel');
+    ok((await rise('POST', T, { id: hT, expel: hA })).body.code === 'not_head', 'rising houses: only the head turns members out');
+    const cj = await rise('POST', R1, { id: hC, join: '1' }, { code });
+    ok(cj.status === 200, 'rising houses: Hild joins too');
+    for (let i = 0; i < 7; i++) {
+      const extra = (await rise('POST', A2, {}, { name: `Extra${i}`, keptByServer: true })).body.gameId;
+      await admin.query(`INSERT INTO rising_house_members (game_id, house_id) VALUES ($1, $2)`, [extra, view.house.id]);
+    }
+    const late = (await rise('POST', A2, {}, { name: 'Late', keptByServer: true })).body.gameId;
+    ok((await rise('POST', A2, { id: late, join: '1' }, { code })).body.code === 'full', 'rising houses: ten members at most');
+    const ex = await rise('POST', A2, { id: hA, expel: hC });
+    const hildNow = (await rise('GET', R1, { id: hC })).body.state;
+    ok(ex.status === 200 && hildNow.house === null && hildNow.log.some((l: any) => /turned out/.test(l.text)), 'rising houses: Ann turns Hild out, and Hild is told');
+    const qh = await rise('POST', A2, { id: hA, quit: '1' });
+    view = (await rise('GET', T, { id: hT, houses: '1' })).body;
+    ok(qh.status === 200 && qh.body.state.house === null && view.house?.isHead === true, 'rising houses: the head leaves, and the member there longest takes the house');
+    await admin.query(`DELETE FROM rising_house_members WHERE house_id = $1 AND game_id <> $2`, [view.house.id, hT]);
+    await rise('POST', T, { id: hT, quit: '1' });
+    ok((await admin.query(`SELECT 1 FROM rising_houses WHERE id = $1`, [view.house.id])).rowCount === 0, 'rising houses: the last one out closes the house');
+    ok((await rise('POST', T, { id: hT, quit: '1' })).status === 422, 'rising houses: nobody leaves a house they are not in');
+    // A deleted character: its house passes on if it was head, and closes if it was the last one in.
+    const bh = await rise('POST', A2, { id: hA, found: '1' }, { name: 'Burgundy' });
+    await rise('POST', T, { id: hT, join: '1' }, { code: (await rise('GET', A2, { id: hA, houses: '1' })).body.house?.inviteCode });
+    await rise('DELETE', A2, { id: hA });
+    view = (await rise('GET', T, { id: hT, houses: '1' })).body;
+    ok(bh.status === 200 && view.house?.name === 'Burgundy' && view.house.isHead === true && view.house.members.length === 1,
+      'rising houses: a deleted head\'s house passes to the member there longest');
+    await rise('DELETE', T, { id: hT });
+    const refound = await rise('POST', R1, { id: hC, found: '1' }, { name: 'burgundy' });
+    ok(refound.status === 200 && (await admin.query(`SELECT COUNT(*)::int AS n FROM rising_houses WHERE LOWER(name) = 'burgundy'`)).rows[0].n === 1,
+      'rising houses: a house emptied by deletion closes, and its name is free again');
+    await admin.query(`DELETE FROM games WHERE game = 'niccolo_rising' AND state->>'name' LIKE 'Extra%' OR state->>'name' = 'Late'`);
+    await rise('DELETE', A2, { id: hA });
+    await rise('DELETE', T, { id: hT });
+    await rise('DELETE', R1, { id: hC });
     await rise('DELETE', A2, { id: kid });
     await rise('DELETE', A2, { id: pid });
   }

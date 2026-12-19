@@ -7,7 +7,10 @@ import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
 import { createInitialState, migrateState } from '../../src/sim/state';
-import { buyListed, duelPlayer, listItem, processAction, unlistItem, whyIllegal } from '../../src/sim/actions';
+import {
+  buyListed, duelPlayer, foundHouse, joinHouse, leaveHouse, listItem, processAction, unlistItem, whyIllegal,
+} from '../../src/sim/actions';
+import { randomInt } from 'crypto';
 import { parseKeptAction } from '../../src/sim/serverKept';
 import { MAX_SAVE_BYTES } from '../_lib/saves';
 
@@ -92,6 +95,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method === 'GET' && queryParam(req, 'rivals') === '1') return rivals(res, db, id, user.userId);
   if (req.method === 'GET' && queryParam(req, 'market') === '1') return market(res, db, id, user.userId);
+  if (req.method === 'GET' && queryParam(req, 'houses') === '1') return houses(res, db, id, user.userId);
+  if (req.method === 'POST' && queryParam(req, 'found') === '1') return found(req, res, db, id, user.userId);
+  if (req.method === 'POST' && queryParam(req, 'join') === '1') return join(req, res, db, id, user.userId);
+  if (req.method === 'POST' && queryParam(req, 'quit') === '1') return quit(res, db, id, user.userId);
+  const expelId = queryParam(req, 'expel');
+  if (req.method === 'POST' && expelId !== undefined) return expel(res, db, id, expelId, user.userId);
   if (req.method === 'POST' && queryParam(req, 'stall') === '1') return stall(req, res, db, id, user.userId);
   const unstallId = queryParam(req, 'unstall');
   if (req.method === 'POST' && unstallId !== undefined) return unstall(res, db, id, unstallId, user.userId);
@@ -215,14 +224,15 @@ async function act(req: VercelRequest, res: VercelResponse, db: ReturnType<typeo
 async function rivals(res: VercelResponse, db: ReturnType<typeof getDb>, id: string, userId: string) {
   try {
     const { rows: me } = await db.query(
-      `SELECT turn, (state->>'keptByServer') = 'true' AS kept FROM games WHERE id = $1 AND owner_id = $2 AND game = $3`,
+      `SELECT turn, (state->>'keptByServer') = 'true' AS kept, state->'house'->>'id' AS house_id FROM games WHERE id = $1 AND owner_id = $2 AND game = $3`,
       [id, userId, GAME_KIND],
     );
     if (!me[0]) return res.status(404).json({ message: 'Character not found' });
     if (!me[0].kept) return res.status(409).json({ message: 'Only a character kept by the server can duel other players.', code: 'not_kept' });
     const { rows } = await db.query(
       `SELECT g.id, g.state->>'name' AS name, g.turn AS level, u.username AS owner,
-              g.state->'status'->>'kind' AS kind, g.state->'status'->>'until' AS until, g.state->'status'->>'arrives' AS arrives
+              g.state->'status'->>'kind' AS kind, g.state->'status'->>'until' AS until, g.state->'status'->>'arrives' AS arrives,
+              g.state->'house'->>'id' AS house_id
        FROM games g JOIN users u ON u.id = g.owner_id
        WHERE g.game = $1 AND g.owner_id <> $2 AND (g.state->>'keptByServer') = 'true' AND u.status = 'active'
        ORDER BY ABS(g.turn - $3), g.updated_at DESC LIMIT 30`,
@@ -236,6 +246,7 @@ async function rivals(res: VercelResponse, db: ReturnType<typeof getDb>, id: str
         owner: r.owner,
         status: r.kind ?? 'free',
         until: r.until ? Number(r.until) : r.arrives ? Number(r.arrives) : null,
+        housemate: !!me[0].house_id && r.house_id === me[0].house_id,
       })),
     });
   } catch (err) {
@@ -429,5 +440,166 @@ async function purchase(req: VercelRequest, res: VercelResponse, db: Db, id: str
     if (qty === lot[0].qty) await c.query(`DELETE FROM rising_listings WHERE id = $1`, [listingId]);
     else await c.query(`UPDATE rising_listings SET qty = qty - $2 WHERE id = $1`, [listingId, qty]);
     return { state: r.buyer, version: up.rows[0].version };
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Houses between players: rising_houses and rising_house_members, with GameState.house kept in step
+// ---------------------------------------------------------------------------------------------
+
+/** Members one house may have. */
+const MAX_HOUSE_MEMBERS = 10;
+/** The same alphabet and length as a match's invite code (no I, L, O, 0 or 1), so people read it alike. */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const newHouseCode = () => Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+
+/** This account's kept character, locked, or an Answer. */
+async function lockMine(c: PoolClient, id: string, userId: string) {
+  const { rows } = await c.query(
+    `SELECT state, NOW() AS now FROM games WHERE id = $1 AND owner_id = $2 AND game = $3 FOR UPDATE`,
+    [id, userId, GAME_KIND],
+  );
+  if (!rows[0]) throw new Answer(404, { message: 'Character not found' });
+  return { state: migrateState(rows[0].state), now: new Date(rows[0].now).getTime(), raw: rows[0].state };
+}
+
+/**
+ * Mends what deleting a character leaves behind (the database cannot, as a delete only cascades): a
+ * house with no members left is closed, so its name is free again, and a house whose head was deleted
+ * passes to the member there longest. Run before houses are read or founded.
+ */
+async function settleHouses(q: Pick<Db, 'query'> | PoolClient) {
+  await q.query(`DELETE FROM rising_houses h WHERE NOT EXISTS (SELECT 1 FROM rising_house_members m WHERE m.house_id = h.id)`);
+  await q.query(
+    `UPDATE rising_houses h SET head_id = (SELECT m.game_id FROM rising_house_members m WHERE m.house_id = h.id ORDER BY m.joined_at LIMIT 1)
+     WHERE h.head_id IS NULL`,
+  );
+}
+
+/**
+ * The houses, strongest first (a house's standing is its members' standing added together), with
+ * this character's own house in full: its members, its head, and its invite code to pass on.
+ */
+async function houses(res: VercelResponse, db: Db, id: string, userId: string) {
+  return send(res, 'houses', async () => {
+    const { rows: me } = await db.query(
+      `SELECT (state->>'keptByServer') = 'true' AS kept FROM games WHERE id = $1 AND owner_id = $2 AND game = $3`,
+      [id, userId, GAME_KIND],
+    );
+    if (!me[0]) throw new Answer(404, { message: 'Character not found' });
+    if (!me[0].kept) throw new Answer(409, { message: 'Only a character kept by the server can belong to a house.', code: 'not_kept' });
+    await settleHouses(db);
+    const { rows } = await db.query(
+      `SELECT h.id, h.name, COUNT(m.game_id)::int AS members, COALESCE(SUM((g.state->>'standing')::int), 0)::int AS standing
+       FROM rising_houses h JOIN rising_house_members m ON m.house_id = h.id JOIN games g ON g.id = m.game_id
+       GROUP BY h.id ORDER BY standing DESC, h.name LIMIT 50`,
+    );
+    const { rows: mine } = await db.query(
+      `SELECT h.id, h.name, h.invite_code, h.head_id FROM rising_house_members m JOIN rising_houses h ON h.id = m.house_id WHERE m.game_id = $1`,
+      [id],
+    );
+    let house: Record<string, unknown> | null = null;
+    if (mine[0]) {
+      const { rows: members } = await db.query(
+        `SELECT g.id, g.state->>'name' AS name, g.turn AS level, (g.state->>'standing')::int AS standing, u.username AS owner
+         FROM rising_house_members m JOIN games g ON g.id = m.game_id JOIN users u ON u.id = g.owner_id
+         WHERE m.house_id = $1 ORDER BY m.joined_at`,
+        [mine[0].id],
+      );
+      house = {
+        id: mine[0].id, name: mine[0].name, inviteCode: mine[0].invite_code, isHead: mine[0].head_id === id,
+        members: members.map(m => ({ id: m.id, name: m.name, level: Number(m.level) || 1, standing: m.standing ?? 0, owner: m.owner, head: m.id === mine[0].head_id, you: m.id === id })),
+      };
+    }
+    return { houses: rows, house };
+  });
+}
+
+/** Founds a house: a free name, the cost paid (foundHouse), and the founder its first member and head. */
+async function found(req: VercelRequest, res: VercelResponse, db: Db, id: string, userId: string) {
+  const name = cleanName(req.body?.name, '').slice(0, 40);
+  if (name.length < 3) return res.status(422).json({ message: 'A house needs a name of at least three letters.', code: 'illegal' });
+  return send(res, 'found', () => inTx(db, async c => {
+    const mine = await lockMine(c, id, userId);
+    await settleHouses(c);
+    const { rows: taken } = await c.query(`SELECT 1 FROM rising_houses WHERE LOWER(name) = LOWER($1)`, [name]);
+    if (taken[0]) throw new Answer(409, { message: 'There is already a house of that name.', code: 'taken' });
+    const { rows: made } = await c.query(
+      `INSERT INTO rising_houses (name, invite_code, head_id) VALUES ($1, $2, $3) RETURNING id`, [name, newHouseCode(), id],
+    );
+    const r = foundHouse(mine.state, { id: made[0].id, name }, mine.now);
+    if (r.refusal) throw new Answer(422, { message: r.refusal, code: 'illegal', state: mine.raw });
+    await c.query(`INSERT INTO rising_house_members (game_id, house_id) VALUES ($1, $2)`, [id, made[0].id]);
+    const up = await saveChar(c, id, r.state);
+    return { state: r.state, version: up.rows[0].version };
+  }));
+}
+
+/** Joins a house by its invite code, if it has room. */
+async function join(req: VercelRequest, res: VercelResponse, db: Db, id: string, userId: string) {
+  const code = String(req.body?.code ?? '').replace(/[\s-]/g, '').toUpperCase();
+  if (!/^[A-Z2-9]{8}$/.test(code)) return res.status(422).json({ message: 'A house\'s code is eight letters and numbers.', code: 'illegal' });
+  return send(res, 'join', () => inTx(db, async c => {
+    const { rows: h } = await c.query(`SELECT id, name FROM rising_houses WHERE invite_code = $1 FOR UPDATE`, [code]);
+    if (!h[0]) throw new Answer(404, { message: 'No house has that code.', code: 'not_found' });
+    const { rows: n } = await c.query(`SELECT COUNT(*)::int AS n FROM rising_house_members WHERE house_id = $1`, [h[0].id]);
+    if (n[0].n >= MAX_HOUSE_MEMBERS) throw new Answer(409, { message: `${h[0].name} has ${MAX_HOUSE_MEMBERS} members already.`, code: 'full' });
+    const mine = await lockMine(c, id, userId);
+    const r = joinHouse(mine.state, { id: h[0].id, name: h[0].name }, mine.now);
+    if (r.refusal) throw new Answer(422, { message: r.refusal, code: 'illegal', state: mine.raw });
+    await c.query(`INSERT INTO rising_house_members (game_id, house_id) VALUES ($1, $2)`, [id, h[0].id]);
+    const up = await saveChar(c, id, r.state);
+    return { state: r.state, version: up.rows[0].version };
+  }));
+}
+
+/**
+ * Leaves this character's house. If it was the head, the member there longest takes the house; if it
+ * was the last, the house closes.
+ */
+async function quit(res: VercelResponse, db: Db, id: string, userId: string) {
+  return send(res, 'quit', () => inTx(db, async c => {
+    const { rows: m } = await c.query(
+      `SELECT h.id, h.head_id FROM rising_house_members m JOIN rising_houses h ON h.id = m.house_id WHERE m.game_id = $1 FOR UPDATE OF h`,
+      [id],
+    );
+    const mine = await lockMine(c, id, userId);
+    const r = leaveHouse(mine.state, mine.now);
+    if (r.refusal) throw new Answer(422, { message: r.refusal, code: 'illegal', state: mine.raw });
+    if (m[0]) {
+      await c.query(`DELETE FROM rising_house_members WHERE game_id = $1`, [id]);
+      const { rows: next } = await c.query(
+        `SELECT game_id FROM rising_house_members WHERE house_id = $1 ORDER BY joined_at LIMIT 1`, [m[0].id],
+      );
+      if (!next[0]) await c.query(`DELETE FROM rising_houses WHERE id = $1`, [m[0].id]);
+      else if (m[0].head_id === id) await c.query(`UPDATE rising_houses SET head_id = $2 WHERE id = $1`, [m[0].id, next[0].game_id]);
+    }
+    const up = await saveChar(c, id, r.state);
+    return { state: r.state, version: up.rows[0].version };
+  }));
+}
+
+/** The head turns a member out of the house (never itself: it leaves with quit). */
+async function expel(res: VercelResponse, db: Db, id: string, targetId: string, userId: string) {
+  if (!isGameId(targetId)) return res.status(404).json({ message: 'No such member.' });
+  return send(res, 'expel', () => inTx(db, async c => {
+    const { rows: h } = await c.query(
+      `SELECT h.id, h.head_id FROM rising_house_members m JOIN rising_houses h ON h.id = m.house_id
+       JOIN games g ON g.id = m.game_id WHERE m.game_id = $1 AND g.owner_id = $2 FOR UPDATE OF h`,
+      [id, userId],
+    );
+    if (!h[0] || h[0].head_id !== id) throw new Answer(403, { message: 'Only the head of a house can turn a member out.', code: 'not_head' });
+    if (targetId === id) throw new Answer(422, { message: 'To leave your own house, leave it.', code: 'illegal' });
+    const { rows: t } = await c.query(
+      `SELECT g.state, NOW() AS now FROM rising_house_members m JOIN games g ON g.id = m.game_id
+       WHERE m.game_id = $1 AND m.house_id = $2 FOR UPDATE OF g`,
+      [targetId, h[0].id],
+    );
+    if (!t[0]) throw new Answer(404, { message: 'No such member.' });
+    const r = leaveHouse(migrateState(t[0].state), new Date(t[0].now).getTime(), true);
+    if (r.refusal) throw new Answer(422, { message: r.refusal, code: 'illegal' });
+    await c.query(`DELETE FROM rising_house_members WHERE game_id = $1`, [targetId]);
+    await saveChar(c, targetId, r.state);
+    return { ok: true };
   }));
 }
