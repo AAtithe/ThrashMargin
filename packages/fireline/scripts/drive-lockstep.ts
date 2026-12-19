@@ -185,7 +185,6 @@ function orders(ok: Ok): void {
   const plain = battle('orders');
   const theirsPlain = plain.units.find(u => u.owner === 1)!;
   ok(processAction(plain, { type: 'move', ids: [theirsPlain.id], x: theirsPlain.x + 2, y: theirsPlain.y }, 1) === plain, 'orders: in a battle against the computer nobody orders its side');
-  ok(processAction(s, { type: 'power', power: 'recon', x: 10, y: 10 }, 1) === s, 'orders: the Recon sweep is not online yet');
   // Standing orders work by a side's own explored map.
   ok(processAction(s, { type: 'auto', ids: [mine.id], mode: 'hunt' }, 1) !== s, 'orders: side 1 takes standing orders');
   ok(processAction(plain, { type: 'auto', ids: [theirsPlain.id], mode: 'hunt' }, 1) === plain, 'orders: the computer\'s side never does');
@@ -307,13 +306,21 @@ function views(ok: Ok): void {
   const a = playA('mirror', 1800);
   const back = seatView(seatView(a.end, 1), 1);
   ok(quiet(back) === quiet(a.end), 'seat view: swapped twice is the battle again');
-  ok(seatView(a.end, 0) === a.end, 'seat view: side 0 sees the battle itself');
+  const v0 = seatView(a.end, 0);
+  ok(v0.units === a.end.units && v0.log.every(e => e.to === undefined), 'seat view: side 0 sees the battle itself, without the other\'s messages');
+  const told = a.end.log.filter(e => e.to === 1);
+  ok(told.length > 0 && seatView(a.end, 1).log.length === told.length && seatView(a.end, 1).log.every(e => e.to === undefined),
+    `seat view: side 1 hears its own messages (${told.length}, e.g. "${told[0]?.text}"), and only those`);
+  // Without people on other sides, nobody is told anything new: no message carries a side.
+  const offline = tick(battle('offline-log'), 1500);
+  ok(offline.log.every(e => e.to === undefined), 'messages: a battle against the computer marks no message for another side');
   const v = seatView(a.end, 1);
   ok(v.players[0].credits === a.end.players[1].credits && v.explored === a.end.exploredBy![1] && v.units.filter(u => u.owner === 0).length === a.end.units.filter(u => u.owner === 1).length,
     'seat view: side 1 sees its own purse, ground and army as side 0\'s');
   // The rule that matters: an order on the view as side 0 is the same order as side 1 in the battle.
   let tried = 0;
   let legal = 0;
+  let messages = 0;
   let wrong: string | null = null;
   let s = a.start;
   for (const [t] of a.hashes) {
@@ -331,12 +338,35 @@ function views(ok: Ok): void {
       if (real === s) continue;
       legal++;
       if (quiet(seatView(real, 1)) !== quiet(onView)) wrong ??= `tick ${t}: ${JSON.stringify(action)} gives another battle on the view`;
+      // And its message, if it has one, reaches side 1 in the same words as it reaches side 0 on the view.
+      // A new message is a new last entry (the list is capped at 40, so its length may not grow).
+      const lastOf = (x: GameState) => x.log[x.log.length - 1];
+      const said = lastOf(onView) !== lastOf(view) ? lastOf(onView).text : null;
+      const heard = lastOf(real) !== lastOf(s) ? lastOf(real) : null;
+      if (said !== (heard && heard.to === 1 ? heard.text : null)) wrong ??= `tick ${t}: ${JSON.stringify(action)} says "${said}" on the view but "${heard?.text}" to side 1`;
+      if (said) messages++;
     }
   }
-  ok(wrong === null && legal > 50, `seat view: ${tried} orders (${legal} legal) give the same battle on side 1's view as in the battle${wrong ? `; first wrong: ${wrong}` : ''}`);
+  ok(wrong === null && legal > 50, `seat view: ${tried} orders (${legal} legal, ${messages} with a message) give the same battle and the same words on side 1's view as in the battle${wrong ? `; first wrong: ${wrong}` : ''}`);
+}
+
+function recon(ok: Ok): void {
+  let s = tick(battle('recon', [1]), 20);
+  s = { ...s, powers: [{}, { recon: 0 }] };
+  const yard0 = s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const at = { x: yard0.x + 1, y: yard0.y + 1 };
+  const k = Math.floor(at.y) * s.mapW + Math.floor(at.x);
+  ok(s.exploredBy![1][k] === '0', 'recon: side 1 has not seen side 0\'s yard');
+  const swept = processAction(s, { type: 'power', power: 'recon', x: at.x, y: at.y }, 1);
+  ok(swept !== s && swept.recon?.[0]?.[4] === 1 && swept.exploredBy![1][k] === '1', 'recon: side 1\'s sweep shows side 1 the ground, and carries its side');
+  ok(swept.explored === s.explored, 'recon: and shows side 0 nothing');
+  ok(swept.log.some(e => e.to === 1 && /Recon sweep/.test(e.text)) && !swept.log.some(e => e.to === undefined && /Recon sweep under way/.test(e.text)), 'recon: side 1 is told, side 0 is not');
+  const v = seatView(swept, 1);
+  ok(v.recon?.[0]?.length === 4 && seatView(v, 1).recon?.[0]?.[4] === 1, 'recon: on side 1\'s view the sweep is its own (no side), and swaps back');
 }
 
 export const sections: [string, (ok: Ok) => void][] = [
+  ['Online: the Recon sweep per side', recon],
   ['Seat view: side 1 sees the battle as its own', views],
   ['Online record: the match the server keeps', onlineRecord],
   ['Online seats: who plays which side', seats],

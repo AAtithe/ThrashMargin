@@ -4325,3 +4325,10 @@ Lobby section 05, Online battles, opens a one-on-one battle and joins one by cod
 through the relay. The second player sees the battle mirrored (`src/sim/seatView.ts`), so the whole screen
 works unchanged for either seat. Online there is no pause, speed, saving or guided tour, and leaving
 concedes. Not open in production until the relay is deployed.
+
+### 2026-12-20: Messages per side, and the Recon sweep online
+
+A battle's messages are now addressed to a side (`tell`, `alarmTo` in `state.ts`): side 0's log is as
+before, and an online battle's second player hears its own. The Recon sweep carries its side and works
+online. Against the computer every battle replays byte for byte as before (twelve whole battles
+compared). See `multiplayer-scope.md` §9, phase 5 step 5.

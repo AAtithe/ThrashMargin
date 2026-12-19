@@ -51,6 +51,7 @@ import { unitSpecOf } from './specs';
 import { canAdvance, eraMul, eraOf, eraOfUpgrade, eraTechsDone, erasOn, isEraTech, isPath, pathAt } from './eras';
 import { ERAS, ERA_ADVANCE, ERA_PATHS, ERA_TECHS, PATHS, type PathId } from './rules';
 import type { GameState, PlayerState, Unit } from './types';
+import { tell } from './state';
 
 /**
  * Research (fireline-round4-design.md, workstream A). A side with a Research Lab researches one
@@ -168,7 +169,7 @@ export function doResearch(s: GameState, owner: Owner, id: UpgradeId): void {
   p.credits -= cost;
   // The era tree records the price paid, so a path chosen meanwhile cannot change the refund.
   p.research = erasOn(s) ? { id, progress: 0, paid: cost } : { id, progress: 0 };
-  if (owner === 0) log(s, `Researching ${UPGRADES[id].name}.`);
+  tell(s, owner, `Researching ${UPGRADES[id].name}.`);
 }
 
 export function canCancelResearch(s: GameState, owner: Owner): boolean {
@@ -181,7 +182,7 @@ export function doCancelResearch(s: GameState, owner: Owner): void {
   const r = p.research!;
   p.credits += r.paid ?? researchCostOf(s, r.id, owner);
   p.research = null;
-  if (owner === 0) log(s, `${UPGRADES[r.id].name} cancelled.`);
+  tell(s, owner, `${UPGRADES[r.id].name} cancelled.`);
 }
 
 /** One tick of research for one side. `lowPower` halves the rate. */
@@ -203,7 +204,7 @@ export function researchStep(s: GameState, owner: Owner, lowPower: boolean): voi
   // Health upgrades reach every unit the side already has, keeping the damage each has taken.
   for (const u of s.units) if (u.owner === owner && u.hp > 0) raiseHealth(u, hpMulFor(s, r.id, u));
   if (raise) raiseStructures(s, raise);
-  if (owner === 0) log(s, `${UPGRADES[r.id].name} researched.`, 'good');
+  tell(s, owner, `${UPGRADES[r.id].name} researched.`, 'good');
 }
 
 /** What one upgrade does to this unit's full health (1 for none), by its side's spec. */
@@ -320,7 +321,7 @@ export function doctrineProblem(s: GameState, owner: Owner, line: /* round7:fort
 export function doDoctrine(s: GameState, owner: Owner, line: /* round7:fortification */ BattleLineId, branch: UpgradeId): void {
   const p = s.players[owner];
   p.doctrines = { ...(p.doctrines ?? {}), [line]: branch };
-  if (owner === 0) log(s, `${/* round7:fortification */ BATTLE_LINES[line].name} doctrine: ${UPGRADES[branch].name}.`);
+  tell(s, owner, `${/* round7:fortification */ BATTLE_LINES[line].name} doctrine: ${UPGRADES[branch].name}.`);
 }
 
 type ResearchFields = Pick<PlayerState, 'upgrades' | 'research' | 'doctrines'>;
@@ -396,7 +397,7 @@ export function doPath(s: GameState, owner: Owner, path: PathId): void {
   const raise = PATHS[path].mods.structureHp ? structureHealths(s, owner) : null;
   p.paths = [...(p.paths ?? []), path];
   if (raise) raiseStructures(s, raise);
-  if (owner === 0) log(s, `${ERAS[PATHS[path].era].name} era: ${PATHS[path].name}.`, 'good');
+  tell(s, owner, `${ERAS[PATHS[path].era].name} era: ${PATHS[path].name}.`, 'good');
 }
 
 /** Every standing structure of this side with its full health now, before a change to it. */

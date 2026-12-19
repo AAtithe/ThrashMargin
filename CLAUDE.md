@@ -189,7 +189,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   report of the winner) and hands out tickets (`op=ticket`, 503 until `RELAY_SECRET` and `RELAY_URL` are
   set). The screen is `src/pages/OnlineBattle.tsx` (`/online/:id`) with `GameScreen`'s `online` prop and
   the link in `src/online/lockstepClient.ts`; side 1 sees the battle mirrored (`src/sim/seatView.ts`, held
-  by the harness to give the same battle for every order), so the screen's side-0 code serves both seats. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  by the harness to give the same battle for every order), so the screen's side-0 code serves both seats.
+  A message for one side is `tell(s, owner, ...)` / `alarmTo`, never `if (owner === 0) log(...)`: online
+  the other person hears theirs (marked `to`), and against the computer it is exactly the old log. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

@@ -1824,8 +1824,8 @@ export function Battle({
           <div className="fl-d-ident">
             <span className="fl-d-mark">FIRELINE</span>
             {!layout.compact && (
-              <span className="fl-d-op" title={`${s.name} · ${difficultyLabel(s)}`}>
-                {s.name} · {difficultyLabel(s)}
+              <span className="fl-d-op" title={`${s.name} · ${online ? "One on one" : difficultyLabel(s)}`}>
+                {s.name} · {online ? "One on one" : difficultyLabel(s)}
               </span>
             )}
           </div>
@@ -1899,7 +1899,7 @@ export function Battle({
             data-testid="menu"
           >
             <div style={{ fontSize: '0.85rem', color: UI.textSoft }}>
-              {s.name} · {difficultyLabel(s)}
+              {s.name} · {online ? "One on one" : difficultyLabel(s)}
             </div>
             <SideNames state={s} />
             {/* The full row (a touch screen 1100px wide or more) already holds these. */}

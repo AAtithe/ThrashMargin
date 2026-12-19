@@ -42,6 +42,7 @@ import {
 import { isAlly, isEnemy, isSide, sidesOf, teamOf } from './sides';
 import { addUnit, isStructure, log, maxHpOf } from './state';
 import type { GameState, Site, Unit } from './types';
+import { tell } from './state';
 
 /**
  * Neutral sites and stealth (fireline-round5-design.md, workstream D). Pure: no Math.random, no
@@ -613,7 +614,7 @@ function arsenalStep(s: GameState): void {
     if (k >= 0) {
       const u = addUnit(s, owner, 'destroyer', (k % s.mapW) + 0.5, Math.floor(k / s.mapW) + 0.5);
       u.fromArsenal = true;
-      if (owner === 0) log(s, 'The Arsenal has launched a Destroyer.', 'good');
+      tell(s, owner, 'The Arsenal has launched a Destroyer.', 'good');
     }
   }
   const warn = ARSENAL_HOLD_TICKS - 600;
@@ -664,7 +665,7 @@ export function stealthSeen(s: GameState, u: Unit, by: Owner): boolean {
     if (Math.abs(c.x - u.x) > r + 2 || Math.abs(c.y - u.y) > r + 2) continue;
     if (distToBuilding(u.x, u.y, b) <= r) return true;
   }
-  if (isAlly(s, by, 0) && s.recon) for (const a of s.recon) if (s.tick < a[3] && dist(a[0], a[1], u.x, u.y) <= a[2]) return true;
+  if (s.recon) for (const a of s.recon) if (isAlly(s, by, (a[4] ?? 0) as Owner) && s.tick < a[3] && dist(a[0], a[1], u.x, u.y) <= a[2]) return true;
   return false;
 }
 

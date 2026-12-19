@@ -55,6 +55,7 @@ import { isAlly, isEnemy, isSide, sidesOf, teamOf } from './sides';
 import { buildingSpec, buildingSpecOf } from './specs';
 import { log, maxHpOf, powerOf, techAllowed } from './state';
 import type { Building, GameState, Unit } from './types';
+import { tell } from './state';
 
 /** The structures that exist only with strategic structures on. */
 export const STRATEGIC_BUILDINGS: BuildingKind[] = ['bunker', 'supplycache', 'intelcentre', 'decoy'];
@@ -110,7 +111,7 @@ export function doUpgrade(s: GameState, owner: Owner, id: number): void {
   p.credits -= price.credits;
   if (price.alloys) p.alloys = (p.alloys ?? 0) - price.alloys;
   b.upgrade = { progress: 0, credits: price.credits, ...(price.alloys ? { alloys: price.alloys } : {}) };
-  if (owner === 0) log(s, `${buildingSpec(s, owner, b.kind).name}: upgrade to ${nextLevelOf(b)!.name} begun.`);
+  tell(s, owner, `${buildingSpec(s, owner, b.kind).name}: upgrade to ${nextLevelOf(b)!.name} begun.`);
 }
 
 export function cancelUpgradeProblem(s: GameState, owner: Owner, id: number): string | null {
@@ -128,7 +129,7 @@ export function doCancelUpgrade(s: GameState, owner: Owner, id: number): void {
   p.credits += u.credits;
   if (u.alloys) p.alloys = (p.alloys ?? 0) + u.alloys;
   delete b.upgrade;
-  if (owner === 0) log(s, `${buildingSpec(s, owner, b.kind).name}: upgrade cancelled.`);
+  tell(s, owner, `${buildingSpec(s, owner, b.kind).name}: upgrade cancelled.`);
 }
 
 /** Ticks of work the upgrade under way needs in all. */
@@ -162,7 +163,7 @@ function upgradeStep(s: GameState, power: boolean[]): void {
     b.hp = Math.min(after, b.hp + Math.max(0, after - before));
     const c = buildingCentre(b);
     s.effects.push({ id: s.nextId++, kind: 'levelup', x: c.x, y: c.y, at: s.tick, size: 1 });
-    if (b.owner === 0) log(s, `${buildingSpec(s, b.owner, b.kind).name} upgraded: ${lv.name}.`, 'good');
+    tell(s, b.owner, `${buildingSpec(s, b.owner, b.kind).name} upgraded: ${lv.name}.`, 'good');
   }
 }
 
@@ -296,7 +297,7 @@ export function bunkersFallen(s: GameState, fallen: Building[], occ: Int32Array)
     const n = b.garrison.length;
     const out = setOut(s, b, BUNKER_BAIL_HP, occ);
     if (out < n) s.players[b.owner].stats.lost += n - out;
-    if (b.owner === 0) log(s, `Bunker lost: ${out} of its garrison got out.`, 'bad');
+    tell(s, b.owner, `Bunker lost: ${out} of its garrison got out.`, 'bad');
   }
 }
 
@@ -424,8 +425,9 @@ function cacheStep(s: GameState): void {
         b.repairing = false;
         const c = buildingCentre(b);
         s.effects.push({ id: s.nextId++, kind: 'captured', x: c.x, y: c.y, at: s.tick, size: 1 });
-        if (by === 0) log(s, 'Supply Cache taken.', 'good');
-        else if (before === 0) log(s, 'We have lost a Supply Cache.', 'bad');
+        tell(s, by, 'Supply Cache taken.', 'good');
+        // Each side hears its own half.
+        tell(s, before, 'We have lost a Supply Cache.', 'bad');
       } else b.capture = { by: b.capture ? b.capture.by : side, progress: (steps + 1) / T };
     } else if (capturers.length === 0 && b.capture) {
       if (steps > 1) b.capture = { by: b.capture.by, progress: (steps - 1) / T };

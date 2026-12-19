@@ -35,6 +35,7 @@ import { foodStore } from './production';
 import { sidesOf, stanceOf } from './sides';
 import { addUnit, log } from './state';
 import type { GameState, TradeRoute, Unit } from './types';
+import { tell } from './state';
 
 type Pt = { x: number; y: number };
 
@@ -93,7 +94,7 @@ export function doRoute(s: GameState, owner: Owner, from: number, to: number): T
   const r: TradeRoute = { id: s.nextId++, owner, from, to, convoy: 0, wait: 0, trips: 0, paid: 0 };
   s.grand = { ...s.grand!, routes: [...s.grand!.routes!, r] };
   launch(s, r);
-  if (owner === 0) log(s, `A trade route is open: ${tripValue(s, r).credits} credits a trip.`, 'good');
+  tell(s, owner, `A trade route is open: ${tripValue(s, r).credits} credits a trip.`, 'good');
   return r;
 }
 
@@ -144,7 +145,7 @@ export function tradeStep(s: GameState): void {
     const b = endOf(s, r.to);
     if (!a || a.owner !== r.owner || !b || !partners(s, r.owner, b.owner)) {
       doUnroute(s, r.id);
-      if (r.owner === 0) log(s, 'A trade route has closed: one of its cities is lost, or the partner no longer trades with us.', 'bad');
+      tell(s, r.owner, 'A trade route has closed: one of its cities is lost, or the partner no longer trades with us.', 'bad');
       continue;
     }
     const u = r.convoy ? units.get(r.convoy) : undefined;
@@ -152,7 +153,7 @@ export function tradeStep(s: GameState): void {
       if (r.convoy) {
         r = { ...r, convoy: 0, wait: s.tick + CONVOY_RESPAWN };
         setRoute(s, r);
-        if (r.owner === 0) log(s, 'A convoy has been lost.', 'bad');
+        tell(s, r.owner, 'A convoy has been lost.', 'bad');
       }
       if (s.tick >= r.wait && s.players[r.owner].credits >= CONVOY_COST) {
         s.players[r.owner].credits -= CONVOY_COST;

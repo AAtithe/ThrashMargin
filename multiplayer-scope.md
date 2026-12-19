@@ -898,3 +898,27 @@ relay runs. Production still answers "not open yet" until the relay is deployed 
 Known gaps, for later: side 1 gets none of side 0's battle messages; the top bar still names a
 difficulty ("Normal"), which means nothing against a person; the support bar lists the Recon sweep,
 which online battles refuse. Still to come in phase 5: deploying the relay (decision 5), then 2v2.
+
+### 2026-12-20: Phase 5, step 5: the three gaps closed
+
+- **Each side hears its own messages.** The battle's messages were written for side 0 alone: some 60
+  places in `src/sim/` read "if this is side 0, log it". Those a skirmish can reach now say
+  `tell(s, owner, ...)` (and `alarmTo`, `state.ts`; Grand War's diplomacy and the Generals', season and
+  upkeep messages, none of them in an online battle, keep their own): side 0's log as always, and in an online battle a message marked `to` for the
+  other person; for a computer side, nothing, exactly as before. Messages about another side (an enemy's
+  structure destroyed, an enemy's missile) go to every other person by `peopleOf` and `warnOthers`. A
+  capture now tells both halves, the taker and the loser, where only one could be side 0 before.
+  `seatView` shows each seat its own and no one else's.
+- **The Recon sweep works online.** A sweep now carries its side (side 0's still carry none, so saves
+  and replays are unchanged), shows only that side the ground, and is drawn only on its own side's
+  screen. The online refusal is gone.
+- **"One on one"** in the top bar in place of a difficulty.
+- **Tests**: the seat view's check now also requires each order's message to reach side 1 in the same
+  words it reaches side 0 on the view (1,552 orders, 207 legal, 32 with a message); side 1 heard 23 of
+  its own messages in one battle and none of side 0's; a battle against the computer marks no message;
+  the Recon sweep per side (5 checks). **Offline identity**: twelve whole computer battles of 6,000 ticks
+  (two, three and four sides, teams, the Island, events and sites, naval) hash byte for byte the same
+  before and after, messages included. The two-browser drive adds two checks (the label, and Ben told
+  his Generator is ready): 13 of 13.
+
+Still to come in phase 5: deploying the relay (decision 5), then 2v2.

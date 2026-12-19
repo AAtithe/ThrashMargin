@@ -474,6 +474,8 @@ export interface LogEntry {
   tick: number;
   text: string;
   tone: 'info' | 'good' | 'bad';
+  /** Online battles: the side a person plays that this message is for (tell, state.ts). Absent: side 0's. */
+  to?: Owner;
 }
 
 /** What the computer side remembers between decisions. Lives in state so replays stay exact. */
@@ -771,8 +773,8 @@ export interface GameState {
   allowed?: (BuildingKind | UnitKind)[] | null;
   /** Power cut for each side until this tick (spy on a generator), one entry per side. */
   blackoutUntil?: number[];
-  /** Tiles revealed to side 0 by a recon sweep until a tick: [centre x, centre y, radius, until]. */
-  recon?: [number, number, number, number][];
+  /** Tiles revealed by a recon sweep until a tick: [centre x, centre y, radius, until], and in an online battle [..., side] for a side other than 0. */
+  recon?: ([number, number, number, number] | [number, number, number, number, number])[];
   /**
    * Iron Domes standing: [centre x, centre y, radius, until, side, shots left]. Each brings down the
    * enemy shells, missiles and bombs falling inside it (support.ts). Absent until one is raised.

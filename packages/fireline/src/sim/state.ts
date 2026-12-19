@@ -980,8 +980,8 @@ export function visibility(s: GameState, owner: Owner): Uint8Array {
   // Naval Command (round 12): Fleet gunnery's ships see GUNNERY_SIGHT further.
   const fleet = !!s.setup?.navalCommand;
   for (const u of s.units) if (u.owner === owner) mark(u.x, u.y, unitSpecOf(s, u).sight + (hull && hullDown(s, u) ? HULLDOWN_SIGHT : 0) + (fleet && gunnerySight(s, u) ? GUNNERY_SIGHT : 0));
-  // Recon sweeps are side 0's, and show their area until they run out.
-  if (owner === 0 && s.recon) for (const r of s.recon) if (s.tick < r[3]) mark(r[0], r[1], r[2]);
+  // Recon sweeps show their area to the side that called them until they run out (side 0's carry no side).
+  if (s.recon) for (const r of s.recon) if ((r[4] ?? 0) === owner && s.tick < r[3]) mark(r[0], r[1], r[2]);
   // round7:fortification: counter-battery reveals belong to the side that traced the battery.
   if (s.reveals) for (const r of s.reveals) if (r[4] === owner && s.tick < r[3]) mark(r[0], r[1], r[2]);
   for (const b of s.buildings)
@@ -1055,6 +1055,29 @@ export function exploredOf(s: GameState, owner: Owner): string | null {
 export function log(s: GameState, text: string, tone: 'info' | 'good' | 'bad' = 'info'): void {
   s.log.push({ tick: s.tick, text, tone });
   if (s.log.length > 40) s.log.splice(0, s.log.length - 40);
+}
+
+/**
+ * A message for one side: side 0's log as always, and in an online battle the log of another side a
+ * person plays, marked `to` (seatView shows each seat only its own). Nobody reads a computer side's
+ * messages, so for one it is nothing, exactly as the `if (owner === 0) log(...)` it replaces.
+ */
+export function tell(s: GameState, owner: Owner, text: string, tone: 'info' | 'good' | 'bad' = 'info'): void {
+  if (owner === 0) return log(s, text, tone);
+  if (!s.humans?.includes(owner)) return;
+  s.log.push({ tick: s.tick, text, tone, to: owner });
+  if (s.log.length > 40) s.log.splice(0, s.log.length - 40);
+}
+
+/** `alarm` for one side, as `tell` is `log` for one side; another side's keys are its own. */
+export function alarmTo(s: GameState, owner: Owner, key: string, text: string, gap: number, tone: 'info' | 'good' | 'bad' = 'bad'): void {
+  if (owner === 0) return alarm(s, key, text, gap, tone);
+  if (!s.humans?.includes(owner)) return;
+  const k = `${owner}:${key}`;
+  const last = s.alarms[k] ?? -Infinity;
+  if (s.tick - last < gap) return;
+  s.alarms[k] = s.tick;
+  tell(s, owner, text, tone);
 }
 
 /** Logs at most once per `gap` ticks for a given key. */

@@ -10,7 +10,8 @@
  * applied to the real battle for side 1 and to the view for side 0, must give the same battle.
  *
  * Two sides only (online battles are one on one). The view is for looking and for asking the rules; it
- * is never stepped and never saved. Side 0's own messages are not side 1's, so the view has an empty log.
+ * is never stepped and never saved. Each seat sees only its own messages: side 1's are those marked
+ * `to: 1` (tell, state.ts).
  *
  * Pure: a copy, the state passed in untouched.
  */
@@ -29,7 +30,8 @@ const tuples = <T extends number[]>(list: T[] | undefined, k: number): T[] | und
   });
 
 export function seatView(s: GameState, seat: number): GameState {
-  if (seat === 0 || s.players.length !== 2) return s;
+  // Side 0 sees the battle itself, less the messages meant for the other person (`to`, tell in state.ts).
+  if (seat === 0 || s.players.length !== 2) return s.log.some(e => e.to !== undefined) ? { ...s, log: s.log.filter(e => e.to === undefined) } : s;
   const unit = <U extends { owner: Owner }>(u: U): U => ({ ...u, owner: sw(u.owner) });
   const v: GameState = {
     ...s,
@@ -45,7 +47,8 @@ export function seatView(s: GameState, seat: number): GameState {
     projectiles: s.projectiles.map(unit),
     ai: pair(s.ai)!,
     winner: s.winner === null ? null : sw(s.winner),
-    log: [],
+    // Side 1's own messages, as side 0's are shown: without the mark.
+    log: s.log.filter(e => e.to === 1).map(e => ({ tick: e.tick, text: e.text, tone: e.tone })),
     alarms: {},
   };
   if (s.setup) {
@@ -59,8 +62,12 @@ export function seatView(s: GameState, seat: number): GameState {
   if (s.powers) v.powers = pair(s.powers);
   if (s.blackoutUntil) v.blackoutUntil = pair(s.blackoutUntil);
   if (s.holdScore) v.holdScore = pair(s.holdScore);
-  // The Recon sweep's picture is side 0's alone (and refused online): side 1 sees none of it.
-  if (s.recon) v.recon = [];
+  // Recon sweeps: side 0's carry no side, another's carry it; swapped like every other side.
+  if (s.recon)
+    v.recon = s.recon.map(r => {
+      const side = sw(r[4] ?? 0);
+      return side === 0 ? [r[0], r[1], r[2], r[3]] : [r[0], r[1], r[2], r[3], side];
+    });
   if (s.domes) v.domes = tuples(s.domes, 4);
   if (s.smokes) v.smokes = tuples(s.smokes, 4);
   if (s.reveals) v.reveals = tuples(s.reveals, 4);

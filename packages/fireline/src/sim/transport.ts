@@ -7,6 +7,7 @@ import type { GameState, Unit } from './types';
 import { unitSpecOf } from './specs';
 // Armour Command (round 11): passengers bailing out of an APC.
 import { bailHp } from './armour';
+import { tell } from './state';
 
 /**
  * Troop Carriers (the air war, 2026-11-10). Advanced tech only, like every aircraft.
@@ -134,7 +135,7 @@ function setDown(s: GameState, c: Unit): boolean {
   if (left.length) c.carried = left;
   else delete c.carried;
   if (!left.length && c.drop) delete c.drop;
-  if (c.owner === 0) log(s, `${out.length} infantry set down.`, 'info');
+  tell(s, c.owner, `${out.length} infantry set down.`, 'info');
   return true;
 }
 
@@ -197,6 +198,6 @@ export function lostAboard(s: GameState, c: Unit): void {
   const n = c.carried?.length ?? 0;
   if (!n) return;
   s.players[c.owner].stats.lost += n;
-  if (c.owner === 0) log(s, `${unitSpecOf(s, c).name} lost with ${c.carried!.length} aboard.`, 'bad');
+  tell(s, c.owner, `${unitSpecOf(s, c).name} lost with ${c.carried!.length} aboard.`, 'bad');
   delete c.carried;
 }
