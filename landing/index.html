@@ -35,6 +35,7 @@
         --fl-tag: #1d5a47; --fl-rule: #b9d3c6; --fl-a: #f4f8f5; --fl-b: #e6efe9; --fl-edge: #cfe0d6; --fl-hover: #7fae96;
         --wd-tag: #1d5560; --wd-rule: #b7d2d6; --wd-a: #f3f8f8; --wd-b: #e3eef0; --wd-edge: #cadfe2; --wd-hover: #6fa6ae;
         --fire-tag: #1f6e7a; --fire-rule: #b5d4d8; --fire-a: #f2f7f6; --fire-b: #e3ecea; --fire-edge: #c6d8d6; --fire-hover: #6aa6ae;
+        --mj-tag: #9a2a22; --mj-rule: #e3c3bd; --mj-a: #fdf7f2; --mj-b: #f4ebe1; --mj-edge: #e6d6c8; --mj-hover: #c99a8c;
       }
       :root[data-theme="dark"] {
         color-scheme: dark;
@@ -63,6 +64,7 @@
         --fl-tag: #5db291; --fl-rule: #1e3a2f; --fl-a: #0f1814; --fl-b: #0b120f; --fl-edge: #1f2f28; --fl-hover: #2f5a48;
         --wd-tag: #7cc0c6; --wd-rule: #1f3a3f; --wd-a: #0f191b; --wd-b: #0b1315; --wd-edge: #1f3034; --wd-hover: #2f5a60;
         --fire-tag: #6cc3cf; --fire-rule: #1d3c40; --fire-a: #0c1516; --fire-b: #081011; --fire-edge: #1a2c2e; --fire-hover: #2f6268;
+        --mj-tag: #e78a7e; --mj-rule: #4a2420; --mj-a: #170f0d; --mj-b: #100a09; --mj-edge: #2f1d1a; --mj-hover: #6a3a33;
       }
       * {
         box-sizing: border-box;
@@ -305,6 +307,9 @@
       .card.wedding .tag { color: var(--wd-tag); border-color: var(--wd-rule); }
       .card.wedding { background: linear-gradient(160deg, var(--wd-a) 0%, var(--wd-b) 100%); border-color: var(--wd-edge); }
       .card.wedding:hover { border-color: var(--wd-hover); }
+      .card.mahjong .tag { color: var(--mj-tag); border-color: var(--mj-rule); }
+      .card.mahjong { background: linear-gradient(160deg, var(--mj-a) 0%, var(--mj-b) 100%); border-color: var(--mj-edge); }
+      .card.mahjong:hover { border-color: var(--mj-hover); }
       .card.fireline .tag { color: var(--fire-tag); border-color: var(--fire-rule); }
       .card.fireline { background: linear-gradient(160deg, var(--fire-a) 0%, var(--fire-b) 100%); border-color: var(--fire-edge); }
       .card.fireline:hover { border-color: var(--fire-hover); }
@@ -478,6 +483,15 @@
           <p>
             Build a base, harvest ore, keep the power on and send tanks, rocketeers and artillery against
             the Ashen Combine. Command and conquer, in real time.
+          </p>
+        </a>
+        <a class="card mahjong" data-game="mahjong" href="/mahjong/">
+          <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/mahjong-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/mahjong-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+          <span class="tag">Tile game</span>
+          <h2>Mahjong</h2>
+          <p>
+            Hong Kong mahjong against three computer players, with seven short lessons and a coach
+            who explains every discard, claim and score. Never played? Start here.
           </p>
         </a>
       </div>

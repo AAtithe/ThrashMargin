@@ -465,6 +465,27 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: camp.body.gameId })).status === 400, 'fireline: a campaign is not copied');
     for (const g of [made, junk, none, copy, camp]) await play('DELETE', 'fireline', A2, g.body.gameId);
   }
+  // Mahjong's settings travel in the create request and are read key by key on the server: junk
+  // falls back to the defaults, and a save is listed, stored, refused to another account and deleted.
+  {
+    const made = await play('POST', 'mahjong', A2, undefined, { name: 'api table', seed: 'api', settings: { difficulty: 'hard', length: 'quick', minFaan: 3, flowers: false } });
+    const st = made.body.state;
+    ok(made.status === 201 && st.settings.difficulty === 'hard' && st.settings.minFaan === 3 && st.settings.flowers === false && st.settings.length === 'quick', 'mahjong: settings reach the game');
+    ok(st.players.length === 4 && st.players[0].hand.length === 14 && st.wall.length === 136 - 14 - 39, 'mahjong: a hand is dealt (dealer 14, others 13, no bonus tiles)');
+    const junk = await play('POST', 'mahjong', A2, undefined, { name: 'junk table', settings: { difficulty: 'godlike', minFaan: 99, flowers: 'yes', length: ['x'], extra: 1 } });
+    const js = junk.body.state.settings;
+    ok(junk.status === 201 && js.difficulty === 'normal' && js.minFaan === 0 && js.flowers === true && js.length === 'east' && !('extra' in js), 'mahjong: junk settings fall back to the defaults');
+    const listed = await play('GET', 'mahjong', A2);
+    ok(listed.body.saves.some((r: { id: string; name: string }) => r.id === made.body.gameId && r.name === 'api table'), 'mahjong: the saves list carries the game');
+    const saved = await play('PUT', 'mahjong', A2, made.body.gameId, { state: { ...st, phase: 'gameOver' }, version: 0 });
+    ok(saved.status === 200, 'mahjong: a save is stored');
+    const status = (await play('GET', 'mahjong', A2)).body.saves.find((r: { id: string }) => r.id === made.body.gameId)?.status;
+    ok(status === 'victory', `mahjong: a finished game lists as finished (got ${status})`);
+    ok((await play('GET', 'mahjong', T, made.body.gameId)).status === 404, "mahjong: another account's game is not found");
+    ok((await play('PUT', 'mahjong', A2, made.body.gameId, {})).status === 400, 'mahjong: a save without state is refused');
+    for (const g of [made, junk]) await play('DELETE', 'mahjong', A2, g.body.gameId);
+    ok((await play('GET', 'mahjong', A2, made.body.gameId)).status === 404, 'mahjong: a deleted game is gone');
+  }
   // The House of Niccolò's way to play travels in the create request, is cleaned on the server, and
   // the saves list reads it from each save (a save from before modes, with none, lists as classic).
   {

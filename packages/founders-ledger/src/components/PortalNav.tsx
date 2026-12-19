@@ -84,6 +84,14 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
             </a>
           </>
         )}
+        {canSee('mahjong') && (
+          <>
+            <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
+            <a href="/mahjong/" className="portal-nav-link" style={styles.link}>
+              🀄 Mahjong
+            </a>
+          </>
+        )}
         <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
         <a href="/thrash-margin/feedback" className="portal-nav-link" style={styles.link}>
           💬 Feedback

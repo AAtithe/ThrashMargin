@@ -15,6 +15,7 @@
     tea_race: { slug: 'tea-race', path: '/tea-race/', img: 'tea-race', direct: true },
     steady_eddie: { slug: 'steady-eddie', path: '/steady-eddie/', img: 'steady-eddie', direct: true },
     fireline: { slug: 'fireline', path: '/fireline/', img: 'fireline', direct: true },
+    mahjong: { slug: 'mahjong', path: '/mahjong/', img: 'mahjong', direct: true },
     founders_ledger: { slug: 'founders-ledger', path: '/founders-ledger/', img: 'founders-ledger', direct: false },
   };
   var RESUME_KEY = 'tm_portal_resume';
