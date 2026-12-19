@@ -157,8 +157,13 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   if (people.length) {
     s.people = people;
     s.personal = {};
-    // Each starts with the favour the player starts with, and no loans.
-    for (const h of people) s.personal[h] = { favour: { ...s.favour }, loans: [] };
+    // Each starts with the favour the player starts with, no loans, and its own relations.
+    for (const h of people) {
+      // Every other house regards them as it regards any newcomer (by its temper), and nobody is watched.
+      const rel: Record<string, { regard: number; watchedUntil: number }> = {};
+      for (const x of ['player', ...AI_HOUSES] as HouseId[]) if (x !== h) rel[x] = { regard: x === 'player' ? 50 : s.houses[x].regard, watchedUntil: 0 };
+      s.personal[h] = { favour: { ...s.favour }, loans: [], rel };
+    }
   }
   return s;
 }

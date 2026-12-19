@@ -17,6 +17,7 @@ import { presetOf, settleGoal } from './modes';
 import { armiesDay, escortFight, escortOf } from './armies';
 import type { AiHouseId, GameState, GoodId, HouseId, Unit } from './types';
 import { isPerson, personHouses, tell } from './world';
+import { relation } from './seat';
 import {
   activeBuilding, addCargo, adjustFavour, book, adjustStanding, cargoTotal, cityName, creditLimit, earn, ensureWarehouse,
   houseName, log, netWorth, roll, spend, troopCount, upkeep, warehouse, warehouseCap,
@@ -345,7 +346,7 @@ function runAgents(s: GameState): void {
       const target = s.houses[t.target as keyof typeof s.houses];
       if (!target) continue;
       if (roll(s) < 0.85) {
-        target.watchedUntil = s.day + 120;
+        relation(s, u.owner, t.target as HouseId).watchedUntil = s.day + 120;
         h.stats.missionsDone += 1;
         tell(s, u.owner, 'agent', `${u.name} has bought a clerk in ${target.name}'s counting house. You will see their books for four months.`, 'good', t.city);
       } else {
@@ -357,15 +358,17 @@ function runAgents(s: GameState): void {
       const theirs = s.buildings
         .filter(b => b.owner === t.target && b.city === t.city && b.disabledUntil <= s.day)
         .sort((a, b) => rank(b.kind) - rank(a.kind));
-      const chance = 0.5 + (target.watchedUntil > s.day ? 0.15 : 0);
+      const chance = 0.5 + (relation(s, u.owner, t.target as HouseId).watchedUntil > s.day ? 0.15 : 0);
       if (theirs.length && roll(s) < chance) {
         theirs[0].disabledUntil = s.day + 75;
         h.stats.sabotaged += 1;
         h.stats.missionsDone += 1;
-        target.regard = Math.max(0, target.regard - 8);
+        const r8 = relation(s, u.owner, t.target as HouseId);
+        r8.regard = Math.max(0, r8.regard - 8);
         tell(s, u.owner, 'agent', `${u.name} arranged a fire in ${target.name}'s ${theirs[0].kind} at ${cityName(t.city)}. It will be idle for months.`, 'good', t.city);
       } else {
-        target.regard = Math.max(0, target.regard - 12);
+        const r12 = relation(s, u.owner, t.target as HouseId);
+        r12.regard = Math.max(0, r12.regard - 12);
         if (roll(s) < 0.4) {
           gone.push(u.id);
           adjustStanding(s, u.owner, -2);

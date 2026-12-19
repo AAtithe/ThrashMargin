@@ -458,6 +458,17 @@ export interface PersonalState {
   favour: Record<PowerId, number>;
   loans: Loan[];
   battles?: Battle[];
+  /**
+   * This person's relations with every other house, as the player's are kept on HouseState: what that
+   * house thinks of them (regard, which its schemes read) and until when their spies watch it.
+   */
+  rel: Partial<Record<HouseId, Relation>>;
+}
+
+/** One house's standing with one person: its regard for them, and their spies on it. */
+export interface Relation {
+  regard: number;
+  watchedUntil: number;
 }
 
 export interface GameState {

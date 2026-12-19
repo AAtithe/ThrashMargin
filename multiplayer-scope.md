@@ -997,3 +997,28 @@ Still to come for §4.6, in order: the rivals' schemes against people other than
 target only the player, as their relations, regard and spies are kept towards the player); per-house
 alerts and the ledger; the shared day clock in lockstep through the relay, with the agreed rule for
 speed and pause; the portal's match record; the screens.
+
+### 2026-12-21: Phase 6, step 2: each person's relations, and the rivals scheme against everyone
+
+- **A leak found in step 1, closed**: what a rival thinks of the player (`regard`) and the player's
+  spies on it (`watchedUntil`) are kept once, on the rival's own record. Step 1 left them shared, so a
+  person's spy on Doria set the player's spy relation with Doria, and a person's sabotage soured Doria
+  against the player. Each person now has their own relations with every house (`personal.rel`), and the
+  agents' missions read and write the sender's (`relation`, `seat.ts`); the player's and the computer's
+  stay on the house record as before.
+- **One way in and out** (`src/sim/seat.ts`): `enterHouse` gives a person's view (that house as
+  'player', their favour, loans, battles and relations in place of the player's), `leaveHouse` folds what
+  happened there back and restores the player's records exactly. Orders (`processActionFor`) and schemes
+  both go through it.
+- **Schemes against every person**: when a rival's scheme falls due in a game with people, the dice pick
+  one of the people (only then, so a game without people draws exactly as before), and the scheme runs in
+  that person's view: it reads their regard and their spies, strikes their house, and tells them.
+- **Tests** (`scripts/drive-online.ts`; 39 checks in all): St Pol's spy watches Doria for St Pol alone and
+  St Pol is told; one scheme forced until the dice pick St Pol, then the player's favour, standing,
+  relations and chronicle all checked untouched; three years of play with two people, schemes reaching
+  them; a game without people replaying exactly. Breaking either the person target or the per-person
+  relation fails them. The faithful game's `IDENTITY` hashes are unchanged, and step 1's full harness and
+  `check:deep` passed before this step began.
+
+Still to come for §4.6: per-house alerts and the ledger; the shared day clock in lockstep through the
+relay, with the agreed rule for speed and pause; the portal's match record; the screens.

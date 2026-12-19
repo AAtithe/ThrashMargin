@@ -194,8 +194,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the other person hears theirs (marked `to`), and against the computer it is exactly the old log. The House of
   Niccolò's online foundation is `src/sim/online.ts`: people in rival seats (`people`, free play), orders
   for their house through a swap with 'player' (`processActionFor`, `houseView`), their own favour,
-  loans and battles in `personal`, and the money rules per person (`houseMoney`); not yet on the clock or
-  the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  loans, battles and relations with every house in `personal`, and the money rules per person
+  (`houseMoney`). Anything run for a person goes through `enterHouse`/`leaveHouse` (`src/sim/seat.ts`), so
+  it never touches the player's records; a rival's scheme picks a person by the dice only when people play.
+  Not yet on the clock or the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

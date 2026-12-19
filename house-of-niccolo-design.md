@@ -956,3 +956,7 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   (`src/sim/online.ts`), their favour, loans and battles are their own (`personal`), and the money rules
   (debt, credit line, household, interest, ruin, loans) apply to each. The faithful game's `IDENTITY`
   hashes are unchanged. See `multiplayer-scope.md` §9, phase 6 step 1.
+- **2026-12-21.** Online, step 2: each person keeps their own relations with every house (regard, spies;
+  `personal.rel`), the agents' missions use the sender's, and a rival's scheme in a game with people
+  falls on one of them by the dice and runs in their view (`src/sim/seat.ts`), never touching the
+  player's records. `IDENTITY` unchanged. See `multiplayer-scope.md` §9, phase 6 step 2.

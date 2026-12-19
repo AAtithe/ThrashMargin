@@ -11,12 +11,19 @@ import { orderMove } from './tick';
 import { sellFrom } from './trade';
 import { temperDef } from './variety';
 import { presetOf, systemOpen } from './modes';
-import type { CityId, GameState, GoodId, HouseId, RouteStop, TroopKind, Unit } from './types';
+import type { AiHouseId, CityId, GameState, GoodId, HouseId, RouteStop, TroopKind, Unit } from './types';
+import { enterHouse, leaveHouse } from './seat';
 import {
-  adjustFavour, adjustStanding, building, cityName, log, makeUnit, nameFor, netWorth, roll, rollInt, spend, strength,
+  adjustFavour, adjustStanding, building, cityName, log, makeUnit, nameFor, netWorth, personHouses, roll, rollInt, spend, strength,
 } from './world';
 
 export const AI_HOUSES: Exclude<HouseId, 'player'>[] = ['stpol', 'doria', 'vatachino', 'medici'];
+
+/** Puts `next` in the place of `s`, the object the day is being run on. */
+function replaceState(s: GameState, next: GameState): void {
+  for (const k of Object.keys(s)) if (!(k in next)) delete (s as unknown as Record<string, unknown>)[k];
+  Object.assign(s, next);
+}
 
 export function thinkHouses(s: GameState): void {
   for (const id of AI_HOUSES) {
@@ -28,7 +35,18 @@ export function thinkHouses(s: GameState): void {
       think(s, id);
     }
     if (s.day >= h.nextScheme) {
-      scheme(s, id);
+      // Online: the scheme is against one of the people, drawn by the dice (only online, so a game
+      // without people draws exactly as before), and run in that person's view so it reads their
+      // relations and strikes their house, never the player's records.
+      const targets = s.people?.length ? personHouses(s).filter(p => !s.ruined?.includes(p as AiHouseId)) : null;
+      const target = targets ? targets[Math.min(targets.length - 1, Math.floor(roll(s) * targets.length))] : 'player';
+      if (target === 'player') scheme(s, id);
+      else {
+        const v = enterHouse(s, target as AiHouseId);
+        const told = v.chronicle.length;
+        scheme(v, id);
+        replaceState(s, leaveHouse(s, target as AiHouseId, v, told));
+      }
     }
   }
 }

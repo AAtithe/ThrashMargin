@@ -10,7 +10,7 @@ import { processAction } from '../src/sim/actions';
 import { houseView, personalOf, processActionFor, swapHouses } from '../src/sim/online';
 import { createInitialState } from '../src/sim/state';
 import type { AiHouseId, GameAction, GameState, HouseId } from '../src/sim/types';
-import { creditLimit } from '../src/sim/world';
+import { creditLimit, makeUnit } from '../src/sim/world';
 
 type Check = (ok: unknown, what: string) => void;
 
@@ -146,6 +146,56 @@ function loans(check: Check): void {
   check(later.houses.stpol.stats.loansRepaid === (repaid ? 1 : 0) && later.houses.player.stats.loansRepaid === 0, 'loans: the repayment is counted to St Pol');
 }
 
+function agents(check: Check): void {
+  // St Pol's agent spies on Doria and sets a fire: St Pol's own relations change, never the player's.
+  let s = game('agents', ['stpol']);
+  s = structuredClone(s);
+  const spy = makeUnit(s, 'stpol', 'agent', 'genoa' as never, 'A spy');
+  spy.task = { kind: 'mission', mission: 'spy', target: 'doria', city: 'genoa' as never, daysLeft: 1 } as never;
+  const playerWatched = s.houses.doria.watchedUntil;
+  const playerRegard = s.houses.doria.regard;
+  let after = s;
+  // Spying succeeds on most days' dice; try a few seeds of the day until it does.
+  for (let i = 0; i < 6 && personalOf(after, 'stpol').rel.doria!.watchedUntil <= after.day; i++) {
+    const t = structuredClone(s);
+    t.rngSeed = (s.rngSeed + i * 7919) >>> 0;
+    after = processAction(t, { type: 'ADVANCE', days: 1 });
+  }
+  check(personalOf(after, 'stpol').rel.doria!.watchedUntil > after.day, 'agents: St Pol\'s spy watches Doria for St Pol');
+  check(after.houses.doria.watchedUntil === playerWatched && after.houses.doria.regard === playerRegard, 'agents: and the player\'s spies and Doria\'s regard for the player are untouched');
+  check(after.chronicle.some(e => e.to === 'stpol' && /bought a clerk/.test(e.text)) && !after.chronicle.some(e => !e.to && /bought a clerk/.test(e.text)), 'agents: St Pol is told, the player is not');
+}
+
+function schemes(check: Check): void {
+  // Over three years, with St Pol and Doria played by people, the other rivals scheme against them too.
+  const long = advance(game('schemes', ['stpol', 'doria']), 3 * 365);
+  const at = (h: HouseId) => long.chronicle.filter(e => e.kind === 'rival' && e.to === h).length;
+  check(at('stpol') + at('doria') > 0, `schemes: over three years the rivals scheme against the people (St Pol ${at('stpol')}, Doria ${at('doria')}, the player ${long.chronicle.filter(e => e.kind === 'rival' && !e.to).length})`);
+  // One scheme forced: the Vatachino, sore with everyone, scheme today. Find a day whose dice pick St Pol.
+  const base = advance(game('scheme1', ['stpol']), 200);
+  let hit: GameState | null = null;
+  let tried = 0;
+  for (let i = 0; i < 60 && !hit; i++) {
+    const t = structuredClone(base);
+    t.rngSeed = (base.rngSeed + i * 104729) >>> 0;
+    t.houses.vatachino.nextScheme = t.day + 1;
+    t.houses.vatachino.regard = 0;
+    t.personal!.stpol!.rel.vatachino = { regard: 0, watchedUntil: 0 };
+    const n = processAction(t, { type: 'ADVANCE', days: 1 });
+    tried++;
+    if (n.chronicle.some(e => e.to === 'stpol' && e.kind === 'rival' && e.day === n.day)) hit = n;
+    else continue;
+    const before = t;
+    check(JSON.stringify(n.favour) === JSON.stringify(before.favour) && n.houses.player.standing === before.houses.player.standing, 'schemes: a scheme against St Pol leaves the player\'s favour and standing alone');
+    check(n.houses.vatachino.regard === before.houses.vatachino.regard && n.houses.vatachino.watchedUntil === before.houses.vatachino.watchedUntil, 'schemes: and the Vatachino\'s regard for the player');
+    check(!n.chronicle.some(e => !e.to && e.kind === 'rival' && e.day === n.day), 'schemes: the player hears nothing of it');
+    check(n.houses.vatachino.nextScheme > n.day, 'schemes: and the Vatachino wait for their next');
+  }
+  check(hit !== null, `schemes: within ${tried} days\' dice a scheme lands on St Pol`);
+  // Without people the same seed gives the same game: no extra dice are drawn.
+  check(JSON.stringify(advance(game('schemes-plain'), 400)) === JSON.stringify(advance(game('schemes-plain'), 400)), 'schemes: without people, the same seed gives the same game');
+}
+
 export const onlineSections: [string, (check: Check) => void][] = [
   ['online: people in rival seats', seats],
   ['online: the computer stands aside', computerStandsAside],
@@ -153,4 +203,6 @@ export const onlineSections: [string, (check: Check) => void][] = [
   ['online: chronicle, debt and ruin per house', chronicle],
   ['online: the house view', views],
   ['online: a person\'s loans are their own', loans],
+  ['online: a person\'s agents set their own relations', agents],
+  ['online: the rivals scheme against every person', schemes],
 ];
