@@ -12,7 +12,8 @@ export interface GameHook {
   saves: SaveMeta[];
   /** False until the first saves list has answered (always true for the local hook). */
   savesLoaded: boolean;
-  createGame: (name?: string, seed?: string) => string | null | Promise<string | null>;
+  /** `keptByServer`: a character kept by the server (cloud only; the local hook ignores it). */
+  createGame: (name?: string, seed?: string, keptByServer?: boolean) => string | null | Promise<string | null>;
   loadGame: (gameId: string) => void | Promise<void>;
   dispatch: (action: GameAction) => void;
   deleteGame: (gameId: string) => void | Promise<void>;

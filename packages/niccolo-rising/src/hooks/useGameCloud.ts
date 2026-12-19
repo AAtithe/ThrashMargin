@@ -15,8 +15,16 @@ const ENDPOINT = `${API}/api/play/niccolo-rising`;
 
 /**
  * Cloud persistence for signed-in players, in the shared `games` table (`game = 'niccolo_rising'`).
- * The client is authoritative and mirrors each accepted action's state to the server. A rejected
- * action, or a TICK that changed nothing, returns the same object and is never written.
+ * For an ordinary character the client is authoritative and mirrors each accepted action's state to
+ * the server. A rejected action, or a TICK that changed nothing, returns the same object and is never
+ * written.
+ *
+ * A character kept by the server (GameState.keptByServer) is never saved from here. Each action is
+ * shown at once with the same reducer and the browser's clock, then sent on its own, in order, to
+ * `act=1`, where the server runs it at its own time; once nothing is left to send, the screen takes
+ * the server's character, so the server's clock is the one that counts. A refusal shows the
+ * reducer's own reason and the server's character. TICKs stay here: they only move bars and timers,
+ * which every action brings up to date on the server anyway.
  */
 export function useGameCloud() {
   const [state, setState] = useState<GameState | null>(null);
@@ -25,6 +33,8 @@ export function useGameCloud() {
   // until then, so an empty list is never mistaken for "you have no saved games".
   const [savesLoaded, setSavesLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sendQueue = useRef<GameAction[]>([]);
+  const sending = useRef(false);
 
   // Saves go through one queue: one request in flight, always the latest state, carrying the
   // version the game was loaded at, so another tab's newer progress is never overwritten
@@ -64,10 +74,10 @@ export function useGameCloud() {
   }, [fetchSaves]);
 
   const createGame = useCallback(
-    async (name?: string, seed?: string): Promise<string | null> => {
+    async (name?: string, seed?: string, keptByServer = false): Promise<string | null> => {
       setError(null);
       try {
-        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, seed }) });
+        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, seed, keptByServer }) });
         if (res.status === 401) {
           setError(SESSION_EXPIRED);
           return null;
@@ -116,6 +126,42 @@ export function useGameCloud() {
     }
   }, []);
 
+  /** Sends a kept character's actions one at a time; see the comment at the top. */
+  const pump = useCallback(async (gameId: string) => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      while (sendQueue.current.length) {
+        const action = sendQueue.current[0];
+        let res: Response;
+        try {
+          res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}&act=1`, {
+            method: 'POST', headers: authHeaders(), body: JSON.stringify({ action }),
+          });
+        } catch {
+          sendQueue.current = [];
+          setError('Network error: your last action was not sent. The character shows the last one the server has.');
+          await loadGame(gameId);
+          return;
+        }
+        if (res.status === 401) { sendQueue.current = []; setError(SESSION_EXPIRED); return; }
+        const data = await readJson(res);
+        if (!res.ok || !data) {
+          sendQueue.current = [];
+          setError(data?.message ?? serverFailure('sending that action', res));
+          if (data?.state) setState(migrateState(data.state));
+          else await loadGame(gameId);
+          return;
+        }
+        sendQueue.current.shift();
+        // Take the server's character once nothing else is on its way, so the server's clock counts.
+        if (!sendQueue.current.length) setState(migrateState(data.state));
+      }
+    } finally {
+      sending.current = false;
+    }
+  }, [loadGame]);
+
   const dispatch = useCallback((action: GameAction) => {
     setState(prev => {
       if (!prev) return prev;
@@ -127,10 +173,17 @@ export function useGameCloud() {
         return prev;
       }
       if (next === prev) return prev;
+      if (prev.keptByServer) {
+        if (action.type !== 'TICK') {
+          sendQueue.current.push(action);
+          void pump(prev.id);
+        }
+        return next;
+      }
       saver.current?.save(next.id, next);
       return next;
     });
-  }, []);
+  }, [pump]);
 
   const deleteGame = useCallback(async (gameId: string) => {
     try {

@@ -198,13 +198,24 @@ be revisited before any player-versus-player feature ships (see §6).
 
 - **Multiplayer.** Duels against other accounts' characters need the server to own time and
   resolve fights, otherwise a client could forge both. That is a different trust model from every
-  other game in the portal and is a phase of its own.
+  other game in the portal and is a phase of its own. Its first piece is built (December 2026): a
+  character kept by the server (`keptByServer`, chosen at creation; every action through
+  `?act=1` at the server's time; see the build log). Duels between such characters come next.
 - **A player market.** Torn's item market is between players; here the Waterhalle is an NPC market.
 - **Stocks.** Banco di Niccolò already is the stock game.
 
 ---
 
 ## 7. Build log
+
+### A character kept by the server, 2026-12-20
+
+The first step of duels between accounts (`multiplayer-scope.md` §4.4 and §9). A character created
+with "Kept by the server" is never saved by its browser: every action goes to the server, which
+stamps its own time, runs `processAction`, and stores the result; a refusal comes back with
+`whyIllegal`'s reason. The flag can only be set at creation, so no edited save can become one.
+`src/sim/serverKept.ts` checks an action's shape and replaces its time. An ordinary character is
+unchanged. Section 4's note on the client-authoritative model still describes ordinary characters.
 
 ### The guided first hour, 2026-11-08
 

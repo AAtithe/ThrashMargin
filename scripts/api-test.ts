@@ -1362,6 +1362,51 @@ async function suite(mode: 'fresh' | 'legacy') {
   }
   }
 
+  // --- Niccolò Rising: a character kept by the server (multiplayer-scope.md §4.4) -----------------------------
+  {
+    const rise = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+      call(handlers.play, method, { kind: 'niccolo-rising', ...query }, body, token);
+    const made = await rise('POST', A2, {}, { name: 'Kept', keptByServer: true });
+    ok(made.status === 201 && made.body.state.keptByServer === true, 'rising kept: created kept by the server');
+    const kid = made.body.gameId as string;
+    const plainMade = await rise('POST', A2, {}, { name: 'Plain' });
+    ok(plainMade.status === 201 && plainMade.body.state.keptByServer === undefined, 'rising kept: an ordinary character is not');
+    const pid = plainMade.body.gameId as string;
+    const listed = (await rise('GET', A2, {})).body.saves;
+    ok(listed.find((x: any) => x.id === kid)?.keptByServer === true && listed.find((x: any) => x.id === pid)?.keptByServer === false, 'rising kept: the list says which is which');
+
+    // A browser can never write a kept character, nor make one of its own save.
+    const k0 = made.body.state;
+    ok((await rise('PUT', A2, { id: kid }, { state: { ...k0, groats: 999999, keptByServer: undefined }, version: 0 })).status === 409, 'rising kept: a whole-save write to a kept character refused');
+    ok((await rise('PUT', A2, { id: pid }, { state: { ...plainMade.body.state, keptByServer: true }, version: 0 })).status === 400, 'rising kept: a browser cannot turn its own save into a kept one');
+    ok((await rise('PUT', A2, { id: pid }, { state: { ...plainMade.body.state, groats: 7 }, version: 0 })).status === 200, 'rising kept: an ordinary character still saves as before');
+    ok((await rise('POST', A2, { id: pid, act: '1' }, { action: { type: 'BRIBE' } })).body.code === 'not_kept', 'rising kept: an ordinary character has no act');
+
+    // Actions run at the server's time, whatever time the browser claims.
+    const before = Date.now();
+    const yard = k0.yards[0];
+    const far = before + 30 * 86_400_000;
+    const r1 = await rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TRAIN', at: far, yardId: yard, stat: 'strength', times: 1 } });
+    ok(r1.status === 200 && r1.body.state.battle.strength > k0.battle.strength, 'rising kept: a training session runs');
+    ok(r1.body.state.clock >= before && r1.body.state.clock <= Date.now() + 1000, 'rising kept: at the server\'s time, not the thirty days ahead the browser claimed');
+    ok(r1.body.version === 1, 'rising kept: the stored version moves on');
+    const stored = (await rise('GET', A2, { id: kid })).body;
+    ok(stored.state.battle.strength === r1.body.state.battle.strength && stored.version === 1, 'rising kept: and it is what the server keeps');
+    const refused = await rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TRAVEL', to: 'nowhere' } });
+    ok(refused.status === 422 && typeof refused.body.message === 'string' && refused.body.state?.id === kid, 'rising kept: a refused action gives the reason and the character as kept');
+    ok((await rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TICK' } })).status === 422, 'rising kept: no ticks are taken');
+    ok((await rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TRAIN', yardId: yard, stat: 'luck', times: 1 } })).status === 422, 'rising kept: a malformed action refused');
+    ok((await rise('POST', T, { id: kid, act: '1' }, { action: { type: 'BRIBE' } })).status === 404, 'rising kept: another account cannot act for it');
+    ok((await rise('POST', undefined as unknown as string, { id: kid, act: '1' }, { action: { type: 'BRIBE' } })).status === 401, 'rising kept: nor can anyone signed out');
+    // Two actions at once are applied one after the other, never over each other.
+    const both = await Promise.all([0, 1].map(() => rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TRAIN', yardId: yard, stat: 'speed', times: 1 } })));
+    const after = (await rise('GET', A2, { id: kid })).body;
+    const accepted = both.filter(r => r.status === 200).length;
+    ok(after.version === 1 + accepted && after.state.battle.speed > k0.battle.speed, `rising kept: two at once are applied in turn (${accepted} accepted, version ${after.version})`);
+    await rise('DELETE', A2, { id: kid });
+    await rise('DELETE', A2, { id: pid });
+  }
+
   // --- Online play through the API: Thrash Margin (api/game/match.ts) -------------------------------------
   {
     const sim = require(path.join(ROOT, 'packages/thrash-margin/shared/sim'));
@@ -1596,6 +1641,13 @@ async function suite(mode: 'fresh' | 'legacy') {
 
       // Six weeks, each house's orders chosen by the scripted player from what its own seat is shown,
       // sent as orders through the endpoint, beside a local copy of the rules fed the same messages.
+      // The local copy is put into Postgres's own key order after every message, as the server's is
+      // when it reloads the match: Banco's week hands its rolls out by walking the market's keys, so
+      // a copy kept in insertion order would turn a different week (see multiplayer-scope.md §9).
+      const jsonbOrder = (v: any): any => Array.isArray(v) ? v.map(jsonbOrder) : v && typeof v === 'object'
+        ? Object.fromEntries(Object.keys(v).filter(k => v[k] !== undefined)
+          .sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0)).map(k => [k, jsonbOrder(v[k])]))
+        : v;
       const stateOf = async () => (await admin.query(`SELECT state FROM matches WHERE id = $1`, [id])).rows[0].state;
       let local = await stateOf();
       let off = 0;
@@ -1611,9 +1663,10 @@ async function suite(mode: 'fresh' | 'legacy') {
           // The bot chose against its own view; play the same messages through the endpoint and locally.
           for (const a of [...msgs, { type: 'END_WEEK' }]) {
             const before = local;
-            local = B.applyBanco(local, seat, JSON.parse(JSON.stringify(a)));
+            const applied = B.applyBanco(local, seat, JSON.parse(JSON.stringify(a)));
             const r = await go('POST', tok, { op: 'act', match: id }, { action: a });
-            if (local === before) { if (r.status !== 422) off++; refused++; continue; }
+            if (applied === before) { if (r.status !== 422) off++; refused++; continue; }
+            local = jsonbOrder(applied);
             sent++;
             if (r.status !== 200 || !sameJson(r.body.state, B.viewBanco(local, seat))) off++;
           }

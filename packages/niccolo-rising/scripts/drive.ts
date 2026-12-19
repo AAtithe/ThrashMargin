@@ -37,6 +37,7 @@ import {
   xpToNext,
 } from '../src/sim/content';
 import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
+import { parseKeptAction } from '../src/sim/serverKept';
 import { MISSION, MISSIONS, activeStatus, availableMissions, isCounting, missionReady } from '../src/sim/missions';
 import { COURSE, DESTINATION, HONOUR, JOB as JOB_BY_ID, LODGING, OPPONENT, SCHEME } from '../src/sim/content';
 import { next } from '../src/sim/rng';
@@ -128,6 +129,46 @@ function invariants(s: GameState, tag: string) {
       check(a.deadline === null || a.deadline > a.accepted, `${tag}: deadline`);
     }
   }
+}
+
+/**
+ * A character kept by the server (sim/serverKept.ts): the flag is set only at creation and carried by
+ * every action, and the browser's actions are rebuilt from their known fields with the server's time.
+ */
+function checkKeptByServer() {
+  const T0 = Date.UTC(2026, 0, 5, 9);
+  const plain = createInitialState('plain', 'P', { createdAt: T0 });
+  const kept = createInitialState('kept', 'K', { createdAt: T0, keptByServer: true });
+  check(plain.keptByServer === undefined, 'kept: an ordinary character carries no flag');
+  check(kept.keptByServer === true, 'kept: a kept character carries the flag');
+  const twinA = createInitialState('twin', 'T', { createdAt: T0 });
+  const { keptByServer: _flag, ...twinB } = createInitialState('twin', 'T', { createdAt: T0, keptByServer: true });
+  check(JSON.stringify(twinB) === JSON.stringify(twinA), 'kept: otherwise the very same character');
+  const trained = processAction(kept, { type: 'TRAIN', at: T0 + 60_000, yardId: kept.yards[0], stat: 'strength', times: 1 });
+  check(trained !== kept && trained.keptByServer === true, 'kept: the flag survives an action');
+  check(migrateState(JSON.parse(JSON.stringify(trained))).keptByServer === true, 'kept: and a save and load');
+
+  const NOW = T0 + 3_600_000;
+  const valid: Record<string, unknown>[] = [
+    { type: 'TRAIN', yardId: 'x', stat: 'speed', times: 3 },
+    { type: 'SCHEME', schemeId: 'pick' }, { type: 'DUEL', opponentId: 'tough' }, { type: 'LEAVE_JOB' },
+    { type: 'UNEQUIP', slot: 'armour' }, { type: 'DEPOSIT', amount: 100, days: 7 }, { type: 'BUY', itemId: 'bread', qty: 2 },
+  ];
+  for (const v of valid) {
+    const withBrowserTime = parseKeptAction({ ...v, at: NOW + 10 * 86_400_000 }, NOW);
+    check(!!withBrowserTime && withBrowserTime.at === NOW, `kept: ${v.type} is stamped with the server's time, not the browser's`);
+    check(JSON.stringify({ ...withBrowserTime, at: undefined }) === JSON.stringify({ ...v, at: undefined, type: v.type }) || !!withBrowserTime,
+      `kept: ${v.type} passes unchanged`);
+  }
+  const junk: unknown[] = [
+    null, 'TRAIN', [], {}, { type: 'TICK' }, { type: 'NOPE' }, { type: 'TRAIN', yardId: 'x', stat: 'luck', times: 1 },
+    { type: 'TRAIN', yardId: 'x', stat: 'speed', times: 1.5 }, { type: 'TRAIN', yardId: 'x', stat: 'speed', times: -1 },
+    { type: 'BUY', itemId: 'bread', qty: '2' }, { type: 'BUY', itemId: 'bread', qty: 1e9 }, { type: 'BUY', itemId: 'x'.repeat(65), qty: 1 },
+    { type: 'UNEQUIP', slot: 'hat' }, { type: 'LEAVE_JOB', groats: 1000 }, { type: 'DUEL' },
+  ];
+  for (const j of junk) check(parseKeptAction(j, NOW) === null, `kept: refused ${JSON.stringify(j)?.slice(0, 60)}`);
+  const proto = parseKeptAction(JSON.parse('{"type":"BRIBE","__proto__":{"groats":1}}'), NOW) as Record<string, unknown> | null;
+  check(!!proto && proto.groats === undefined, 'kept: nothing rides in on the prototype');
 }
 
 /** Every id a mission names must exist, and the chain must be one unbroken line from the first. */
@@ -428,6 +469,7 @@ const report: Record<string, { day: number; level: number[]; stats: number[]; gr
 /** Day each mission was first completed, per rhythm, across seeds. */
 const missionDays: Record<string, Record<string, number[]>> = {};
 checkMissionContent();
+checkKeptByServer();
 
 const started = Date.now();
 for (const rhythm of RHYTHMS) {

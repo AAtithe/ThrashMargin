@@ -5,7 +5,10 @@ import { requireUser } from '../_lib/auth';
 import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
-import { createInitialState } from '../../src/sim/state';
+import { createInitialState, migrateState } from '../../src/sim/state';
+import { processAction, whyIllegal } from '../../src/sim/actions';
+import { parseKeptAction } from '../../src/sim/serverKept';
+import { MAX_SAVE_BYTES } from '../_lib/saves';
 
 /**
  * The same `games` table every other game in the portal uses, discriminated by the `game` column.
@@ -20,6 +23,13 @@ const GAME_KIND = 'niccolo_rising';
  *
  * Every route calls requireUser first and refuses the request without a verified session. That is the portal's real
  * sign-in boundary (CLAUDE.md, invariant 1) and must never be made optional.
+ *
+ * A character kept by the server (GameState.keptByServer, chosen at creation) is the exception to the
+ * portal's usual trust model, where a browser saves its own game: its save is never written by a
+ * browser (PUT refused), and every action goes through `POST ?id=...&act=1`, which stamps the
+ * server's own time, runs the game's reducer under a row lock, and stores the result. That is what
+ * lets two players' characters meet in a duel with neither side's state written by a browser
+ * (multiplayer-scope.md §4.4). An ordinary character works exactly as before.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (handleCors(req, res)) return;
@@ -36,10 +46,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === 'POST') {
       const name = cleanName(req.body?.name, 'Claes');
       const seed = typeof req.body?.seed === 'string' ? req.body.seed.slice(0, 64) : undefined;
+      const keptByServer = req.body?.keptByServer === true;
       const newId = uuid();
-      // The server's clock, not the client's, starts the character. The client is authoritative
-      // after this (see the design doc, section 4), but creation at least starts honest.
-      const state = createInitialState(newId, name, { seed, createdAt: Date.now() });
+      // The server's clock, not the client's, starts the character. An ordinary character's browser
+      // is authoritative after this (see the design doc, section 4); a kept one's never is.
+      const state = createInitialState(newId, name, { seed, createdAt: Date.now(), keptByServer });
       try {
         const created = await createGame(db, {
           id: newId, ownerId: user.userId, game: GAME_KIND, status: 'active', turn: state.level, state, config: {},
@@ -55,7 +66,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === 'GET') {
       try {
         const { rows } = await db.query(
-          `SELECT id, status, turn, state->>'name' AS name,
+          `SELECT id, status, turn, state->>'name' AS name, (state->>'keptByServer') = 'true' AS kept,
                   EXTRACT(EPOCH FROM updated_at) * 1000 AS saved_at
            FROM games WHERE owner_id = $1 AND game = $2 ORDER BY updated_at DESC LIMIT 50`,
           [user.userId, GAME_KIND],
@@ -66,6 +77,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           turn: Number(r.turn) || 1,
           status: r.status,
           savedAt: Math.round(parseFloat(r.saved_at)),
+          keptByServer: r.kept === true,
         }));
         return res.json({ saves });
       } catch (err) {
@@ -91,10 +103,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
+  // `act=1`, not `op=act`: the portal's dispatcher sends every `op` request to a game's match handler.
+  if (req.method === 'POST' && queryParam(req, 'act') === '1') return act(req, res, db, id, user.userId);
+
   if (req.method === 'PUT') {
     const { state } = req.body ?? {};
     if (!state || typeof state !== 'object') return res.status(400).json({ message: 'state required' });
+    // Only the server makes a kept character, at creation; a browser cannot turn its own save into one.
+    if (state.keptByServer !== undefined) return res.status(400).json({ message: 'A character is kept by the server only from its creation.' });
     try {
+      const { rows: stored } = await db.query(
+        `SELECT (state->>'keptByServer') = 'true' AS kept FROM games WHERE id = $1 AND owner_id = $2 AND game = $3`,
+        [id, user.userId, GAME_KIND],
+      );
+      if (stored[0]?.kept) return res.status(409).json({ message: 'This character is kept by the server: its actions go through the server, not a save.', code: 'kept_by_server' });
       // A character has no end state: it is always active. `turn` carries the level for the list.
       const level = Number.isFinite(state.level) ? Number(state.level) : 1;
       const result = await saveState(db, {
@@ -119,4 +141,56 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   return res.status(405).end();
+}
+
+/**
+ * One action for a character kept by the server: the browser's action, rebuilt from its known fields
+ * with the server's time in place of the browser's, run by the game's own reducer under a row lock
+ * (so two tabs sending at once are applied one after the other). A refused action answers 422 with
+ * the reducer's own reason, and the stored character, so the browser can show what the server has.
+ */
+async function act(req: VercelRequest, res: VercelResponse, db: ReturnType<typeof getDb>, id: string, userId: string) {
+  const c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    const { rows } = await c.query(
+      `SELECT state, version, NOW() AS now FROM games WHERE id = $1 AND owner_id = $2 AND game = $3 FOR UPDATE`,
+      [id, userId, GAME_KIND],
+    );
+    if (!rows[0]) { await c.query('ROLLBACK'); return res.status(404).json({ message: 'Character not found' }); }
+    const state = migrateState(rows[0].state);
+    if (!state.keptByServer) {
+      await c.query('ROLLBACK');
+      return res.status(409).json({ message: 'This character is saved by its browser, not kept by the server.', code: 'not_kept' });
+    }
+    const now = new Date(rows[0].now).getTime();
+    const action = parseKeptAction(req.body?.action, now);
+    if (!action) {
+      await c.query('ROLLBACK');
+      return res.status(422).json({ message: 'That action is not one the game knows.', code: 'illegal', state, version: rows[0].version });
+    }
+    const next = processAction(state, action);
+    if (next === state) {
+      await c.query('ROLLBACK');
+      return res.status(422).json({ message: whyIllegal(state, action) ?? 'That is not possible now.', code: 'illegal', state, version: rows[0].version });
+    }
+    const json = JSON.stringify(next);
+    if (Buffer.byteLength(json, 'utf8') > MAX_SAVE_BYTES) {
+      await c.query('ROLLBACK');
+      return res.status(413).json({ message: 'That is larger than the portal accepts.', code: 'too_large' });
+    }
+    const level = Number.isFinite(next.level) ? Number(next.level) : 1;
+    const { rows: up } = await c.query(
+      `UPDATE games SET state = $2::jsonb, turn = $3, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING version`,
+      [id, json, level],
+    );
+    await c.query('COMMIT');
+    return res.json({ state: next, version: up[0].version });
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    console.error('act niccolo-rising error', err);
+    return res.status(500).json({ message: 'Server error' });
+  } finally {
+    c.release();
+  }
 }

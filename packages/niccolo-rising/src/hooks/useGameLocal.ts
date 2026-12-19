@@ -13,6 +13,8 @@ export interface SaveMeta {
   turn: number;
   status: 'active';
   savedAt: number;
+  /** A character kept by the server (cloud saves only). */
+  keptByServer?: boolean;
 }
 
 function readIndex(): SaveMeta[] {

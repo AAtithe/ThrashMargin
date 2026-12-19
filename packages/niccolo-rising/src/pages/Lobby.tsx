@@ -7,7 +7,8 @@ import NoGameAccess from '../lib/NoGameAccess';
 import PortalNav from '../components/PortalNav';
 import type { SaveMeta } from '../hooks/useGameLocal';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
-import { Button as KitButton } from '../lib/Kit';
+import { Button as KitButton, Toggle } from '../lib/Kit';
+import { getToken } from '../lib/portalAuth';
 
 const PAGE: React.CSSProperties = { minHeight: '100vh', display: 'flex', flexDirection: 'column', background: UI.ground, color: UI.text, fontFamily: FONT.body };
 const CONTENT: React.CSSProperties = { maxWidth: 640, margin: '0 auto', padding: '2rem 1.5rem', flex: 1, width: '100%', boxSizing: 'border-box' };
@@ -38,10 +39,14 @@ export default function Lobby() {
   const [name, setName] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // Kept by the server: what duels against other players' characters will need. Only a character
+  // saved to an account can be; a browser-only one cannot.
+  const [kept, setKept] = useState(false);
+  const canKeep = !!getToken();
 
   const handleNew = async () => {
     setStarting(true);
-    const id = await Promise.resolve(createGame(name.trim() || undefined));
+    const id = await Promise.resolve(createGame(name.trim() || undefined, undefined, canKeep && kept));
     setStarting(false);
     if (id) nav(`/game/${id}`);
   };
@@ -116,6 +121,18 @@ export default function Lobby() {
             {starting ? <BusyLabel>Beginning…</BusyLabel> : 'Begin →'}
           </KitButton>
         </form>
+        {canKeep && (
+          <div style={{ margin: '-1.2rem 0 2rem' }}>
+            <Toggle id="nr-kept" pressed={kept} onPressedChange={setKept}>
+              Kept by the server
+            </Toggle>
+            <p style={{ fontSize: '0.75rem', color: UI.textSoft, margin: '0.35rem 0 0' }}>
+              Every action goes through the server, timed by its clock, so nobody can wind the clock on or edit the
+              character. That is what duels against other players' characters will need. It needs a connection to play,
+              and it cannot be changed later.
+            </p>
+          </div>
+        )}
 
         <h2 style={{ ...LABEL, fontWeight: 'normal' }}>Your characters</h2>
         {!savesLoaded && <LoadingRows rows={2} label="Loading your characters" />}
@@ -153,7 +170,9 @@ function SaveCard({ save, confirming, onConfirm, onCancel, onContinue, onDelete 
     <div style={{ ...CARD, flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 8rem', minWidth: 0 }}>
         <div style={{ color: UI.brass, fontSize: '0.95rem', fontFamily: FONT.display, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{save.name}</div>
-        <div style={{ fontSize: '0.75rem', color: UI.textSoft, marginTop: 2 }}>Level {save.turn} · {relTime(save.savedAt)}</div>
+        <div style={{ fontSize: '0.75rem', color: UI.textSoft, marginTop: 2 }}>
+          Level {save.turn} · {relTime(save.savedAt)}{save.keptByServer ? ' · kept by the server' : ''}
+        </div>
       </div>
       <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
         {confirming ? (

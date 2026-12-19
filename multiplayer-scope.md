@@ -627,3 +627,41 @@ ordinary game screen played from your own house.
 
 What is still to do for Banco online: nothing for play. A computer house for an empty seat at the
 start (as the Tea Race's computer captains) is not offered; the rivals fill that role.
+
+### 2026-12-20: Phase 4, step 1: a Niccolò Rising character kept by the server
+
+Duels between accounts (§4.4) cannot rest on characters a browser saves: a player could edit their
+own save, or wind their clock on. So the first piece is a character the server keeps.
+
+- **Chosen at creation** in the lobby ("Kept by the server", signed-in players only) and never
+  afterwards: `GameState.keptByServer` is set only by the server when it creates the character, and
+  a browser's whole-save write that carries the flag is refused, so an edited save can never become a
+  kept one.
+- **Every action goes through the server**: `POST /api/play/niccolo-rising?id=...&act=1` (not `op`,
+  which the dispatcher sends to match handlers). The action is checked for shape and rebuilt from
+  its known fields (`src/sim/serverKept.ts`), stamped with the database's clock in place of whatever
+  the browser claimed, run by the game's own reducer under a row lock (two at once are applied one
+  after the other), and stored. A refusal answers 422 with the reducer's reason (`whyIllegal`) and
+  the character as kept. A whole-save write to a kept character is refused (409).
+- **The browser** (`hooks/useGameCloud.ts`) shows each action at once with the same reducer, sends
+  them in order, and once nothing is left to send takes the server's character, so the server's clock
+  counts. Ticks stay in the browser: every action brings the character up to its own time on the
+  server anyway. An ordinary character saves exactly as before.
+- **Tests**: Rising's harness checks the flag and the shape check (10.4 million checks);
+  `npm run test:api` checks creation and the list, both refused writes, the server's time beating a
+  browser claiming thirty days ahead, refusals with their reason, other accounts and the signed-out,
+  and two actions at once (1,413 checks). A browser drive created a kept character, trained once,
+  saw the server keep it with no save written from the browser, and the lobby mark it. Rising's
+  `check:ui`, `check:loading` and guided tour pass.
+
+**Found on the way, Banco:** Postgres's `jsonb` keeps object keys in its own order (shortest first),
+and Banco's week hands its rolls out by walking the market's keys, so a copy of a match kept in a
+browser's insertion order turns a different week from the server's. Play is unaffected: the server
+always reloads the match, so it is consistent with itself, and a browser never turns the week. The
+API test's local copy now takes Postgres's key order after every message (it had failed on one run in
+four), and the Banco hook takes the server's house after each order. Making Banco's rolls
+independent of key order would be the root fix; it changes every single-player game's dice, so it
+waits for a deliberate re-recording of the fingerprints.
+
+Next: duels between kept characters. Other players' kept characters appear as opponents, the server
+resolves the duel against both stored characters at its own time, and both see the result.

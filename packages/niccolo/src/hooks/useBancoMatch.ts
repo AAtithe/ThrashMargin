@@ -93,6 +93,13 @@ export function useBancoMatch(matchId: string | undefined): GameHook & { online:
         }
         queue.current.shift();
         version.current = r.data.version;
+        // Once nothing else is on its way, take the house as the server has it. The two agree on
+        // every order; this keeps them agreeing even if some rule ever turned on the order of an
+        // object's keys, which Postgres does not keep.
+        if (!queue.current.length && r.data.state?.house) {
+          ref.current = r.data.state.house;
+          setHouse(r.data.state.house);
+        }
       }
     } finally {
       busy.current = false;

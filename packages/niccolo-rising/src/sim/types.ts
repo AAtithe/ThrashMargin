@@ -68,6 +68,14 @@ export interface GameState {
   /** Schema discriminator, checked by the local save loader. */
   rules: 'rising-1';
   id: string;
+  /**
+   * Kept by the server: every action goes through it, stamped with the server's own time, and the
+   * browser can never write the save (api/game/index.ts, act=1). Set only by the server, at
+   * creation, so a character saved by its browser can never become one. What duels against other
+   * players' characters need: neither side's state is anything a browser wrote. Absent: the
+   * ordinary character, saved by its own browser as before.
+   */
+  keptByServer?: boolean;
   name: string;
   createdAt: number;
   rngSeed: number;
