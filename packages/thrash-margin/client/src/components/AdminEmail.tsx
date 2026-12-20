@@ -475,7 +475,7 @@ export default function AdminEmail({ onSent }: { onSent: () => void }) {
           A line on its own can place a game with its picture: <code style={st.code}>[[game:fireline]]</code> for a card,{' '}
           <code style={st.code}>[[feature:fireline]]</code> for a large one, <code style={st.code}>[[games]]</code> for all of them,{' '}
           <code style={st.code}>[[others:fireline]]</code> for all but one, and <code style={st.code}>[[button:Play now|{'{{portal}}'}]]</code>{' '}
-          for a button. Games: tea_race, steady_eddie, thrash_margin, niccolo, niccolo_rising, house_niccolo, fireline.
+          for a button. Games: tea_race, steady_eddie, thrash_margin, niccolo, house_niccolo, fireline.
           An unsubscribe line is added to the foot of every copy.
         </p>
         <div style={st.row}>

@@ -19,7 +19,6 @@ const CLIENT = ['session.ts', 'saveQueue.ts', 'colorScheme.ts', 'apiReply.ts', '
 const GAMES = [
   { server: 'packages/thrash-margin/api/_lib', client: 'packages/thrash-margin/client/src/lib', public: 'packages/thrash-margin/client/public' },
   { server: 'packages/niccolo/api/_lib', client: 'packages/niccolo/src/lib', public: 'packages/niccolo/public' },
-  { server: 'packages/niccolo-rising/api/_lib', client: 'packages/niccolo-rising/src/lib', public: 'packages/niccolo-rising/public' },
   { server: 'packages/tea-race/api/_lib', client: 'packages/tea-race/src/lib', public: 'packages/tea-race/public' },
   { server: 'packages/steady-eddie/api/_lib', client: 'packages/steady-eddie/src/lib', public: 'packages/steady-eddie/public' },
   { server: 'packages/fireline/api/_lib', client: 'packages/fireline/src/lib', public: 'packages/fireline/public' },

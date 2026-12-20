@@ -10,7 +10,6 @@
   var RESUME_GAMES = {
     thrash_margin: { slug: 'thrash-margin', path: '/thrash-margin/', img: 'thrash-margin', direct: true },
     niccolo: { slug: 'niccolo', path: '/niccolo/', img: 'niccolo', direct: true },
-    niccolo_rising: { slug: 'niccolo-rising', path: '/rising/', img: 'niccolo-rising', direct: true },
     house_niccolo: { slug: 'house-of-niccolo', path: '/house/', img: 'house-of-niccolo', direct: true },
     tea_race: { slug: 'tea-race', path: '/tea-race/', img: 'tea-race', direct: true },
     steady_eddie: { slug: 'steady-eddie', path: '/steady-eddie/', img: 'steady-eddie', direct: true },
@@ -24,7 +23,8 @@
   var part = document.currentScript && document.currentScript.getAttribute('data-part');
   if (part === 'session') {
     // Sign-in is required for the whole portal. This runs before anything renders: no valid
-    // session, straight to the sign-in page, which returns here afterwards. The same rules as the
+    // session, straight to the Race of Scorpions page (landing/race-of-scorpions/), which sends
+    // the visitor on to the sign-in page, which returns here afterwards. The same rules as the
     // games' session helper (shared/portal/client/session.ts): 12 hours from sign-in, 60 minutes
     // idle, and a session from before those limits counts as expired.
     (function () {
@@ -45,7 +45,8 @@
       }
       if (expired()) {
         try { [TOKEN, USER, ACTIVE].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
-        window.location.replace('/thrash-margin/login?next=/');
+        // Signed out: the suite's public front page, whose buttons lead to the sign-in page.
+        window.location.replace('/race-of-scorpions/');
         return;
       }
       try { localStorage.setItem(ACTIVE, String(Date.now())); } catch (e) {}

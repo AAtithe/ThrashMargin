@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Race of Scorpions</title>
+    <meta name="description" content="Race of Scorpions: strategy, trade and racing games under one account. Build an economy, run a merchant house, race clippers home, command an army, learn mahjong." />
+    <meta property="og:title" content="Race of Scorpions" />
+    <meta property="og:description" content="Strategy, trade and racing games under one account. Every game saves to your account, on any device." />
+    <meta property="og:image" content="/img/email/house-of-niccolo.jpg" />
+    <!--
+      The suite's public front page. The one page a signed-out visitor sees: the welcome page (/)
+      sends anyone without a session here (portal.js), and every button on this page leads to the
+      sign-in page. Nothing here opens a game, reads a save or calls the API: the sign-in gate and
+      the server's 401 are unchanged (CLAUDE.md, invariant 1). Static HTML and one external script
+      (page.js), because the Content-Security-Policy forbids inline scripts (vercel.json).
+    -->
+    <script src="/theme-init.js"></script>
+    <style>
+      :root {
+        color-scheme: light;
+        --ground: #f5f1e8;
+        --ground-2: #ece5d6;
+        --band: #1b1712;
+        --band-text: #efe6d2;
+        --band-soft: #b9ac91;
+        --text: #2b2822;
+        --heading: #17140f;
+        --soft: #6a6252;
+        --rule: #d9d0bd;
+        --card: #fffdf8;
+        --card-edge: #ddd3bf;
+        --card-hover: #a8946a;
+        --accent: #9a4a14;
+        --accent-strong: #7d3a0c;
+        --accent-text: #fff8ee;
+        --accent-soft: #f3e2cf;
+        --ghost-edge: #b9a98a;
+        --mark: #9a4a14;
+        --mark-band: #e2a35c;
+        --focus: #2f5fb3;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --ground: #0d0c0a;
+        --ground-2: #14120f;
+        --band: #050504;
+        --band-text: #efe6d2;
+        --band-soft: #a2967e;
+        --text: #d9d3c6;
+        --heading: #f6f1e6;
+        --soft: #9a917f;
+        --rule: #2a2620;
+        --card: #16140f;
+        --card-edge: #2c2820;
+        --card-hover: #6a5a3a;
+        --accent: #e2a35c;
+        --accent-strong: #f0b673;
+        --accent-text: #1a1209;
+        --accent-soft: #2a1e10;
+        --ghost-edge: #5a4f3c;
+        --mark: #e2a35c;
+        --mark-band: #e2a35c;
+        --focus: #7fb0ff;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: var(--ground);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        line-height: 1.55;
+      }
+      a { color: inherit; }
+      a:focus-visible, button:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 3px;
+      }
+      .wrap { width: 100%; max-width: 1080px; margin: 0 auto; padding: 0 1.5rem; }
+
+      /* Top bar */
+      header.bar {
+        background: var(--band);
+        color: var(--band-text);
+      }
+      header.bar .wrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        min-height: 64px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        text-decoration: none;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        font-size: 0.92rem;
+        min-height: 44px;
+      }
+      .brand svg { width: 28px; height: 28px; color: var(--mark-band); flex: none; }
+      .bar-links { display: flex; align-items: center; gap: 0.5rem; }
+      .bar-links a, .bar-links button {
+        font: inherit;
+        font-size: 0.88rem;
+        color: var(--band-text);
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        padding: 0.5rem 0.8rem;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .bar-links a:hover, .bar-links button:hover { border-color: var(--band-soft); }
+      .bar-links .theme { color: var(--band-soft); }
+
+      /* Hero */
+      .hero {
+        background: var(--band);
+        color: var(--band-text);
+        padding: 3.5rem 0 4.5rem;
+        border-bottom: 1px solid var(--rule);
+      }
+      .hero .wrap {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 3rem;
+        align-items: center;
+      }
+      .eyebrow {
+        display: inline-block;
+        font-size: 0.78rem;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--mark-band);
+        margin: 0 0 1rem;
+      }
+      .hero h1 {
+        font-family: Georgia, "Times New Roman", serif;
+        font-weight: 400;
+        font-size: clamp(2.3rem, 5.4vw, 3.9rem);
+        line-height: 1.05;
+        letter-spacing: -0.01em;
+        margin: 0 0 1.2rem;
+        color: #fbf6ea;
+      }
+      .hero p.lede {
+        font-size: 1.12rem;
+        color: var(--band-text);
+        max-width: 34rem;
+        margin: 0 0 2rem;
+      }
+      .ctas { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 48px;
+        padding: 0.7rem 1.4rem;
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 1rem;
+        text-decoration: none;
+        border: 1px solid transparent;
+        transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+      }
+      .btn.primary { background: #e2a35c; color: #1a1209; }
+      .btn.primary:hover { background: #f0b673; }
+      .btn.ghost { color: var(--band-text); border-color: #6a5d45; }
+      .btn.ghost:hover { border-color: var(--band-text); }
+      .hero .note { margin: 1.1rem 0 0; font-size: 0.88rem; color: var(--band-soft); }
+      .hero-mark {
+        justify-self: center;
+        width: 100%;
+        max-width: 360px;
+        color: #e2a35c;
+      }
+      .hero-mark svg { width: 100%; height: auto; display: block; }
+
+      /* Stats strip */
+      .strip { background: var(--ground-2); border-bottom: 1px solid var(--rule); }
+      .strip .wrap {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 1rem;
+        padding-top: 1.6rem;
+        padding-bottom: 1.6rem;
+      }
+      .stat strong {
+        display: block;
+        font-family: Georgia, "Times New Roman", serif;
+        font-weight: 400;
+        font-size: 1.9rem;
+        color: var(--heading);
+        line-height: 1.1;
+      }
+      .stat span { font-size: 0.9rem; color: var(--soft); }
+
+      /* Sections */
+      section.block { padding: 4rem 0; }
+      section.block + section.block { border-top: 1px solid var(--rule); }
+      .block h2 {
+        font-family: Georgia, "Times New Roman", serif;
+        font-weight: 400;
+        font-size: clamp(1.7rem, 3.4vw, 2.3rem);
+        color: var(--heading);
+        margin: 0 0 0.6rem;
+        line-height: 1.15;
+      }
+      .block .intro { color: var(--soft); max-width: 40rem; margin: 0 0 2.4rem; font-size: 1.04rem; }
+
+      /* Games */
+      .games {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 1.4rem;
+      }
+      article.game {
+        background: var(--card);
+        border: 1px solid var(--card-edge);
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        transition: border-color 0.15s ease, transform 0.15s ease;
+      }
+      article.game:hover { border-color: var(--card-hover); transform: translateY(-2px); }
+      .game .shot {
+        display: block;
+        aspect-ratio: 16 / 10;
+        background: var(--ground-2);
+        border-bottom: 1px solid var(--card-edge);
+        overflow: hidden;
+      }
+      .game .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+      .shot-dark { display: none !important; }
+      :root[data-theme="dark"] .shot-light { display: none !important; }
+      :root[data-theme="dark"] .shot-dark { display: block !important; }
+      .game .body { padding: 1.2rem 1.3rem 1.4rem; display: flex; flex-direction: column; gap: 0.45rem; flex: 1; }
+      .game .tag {
+        align-self: flex-start;
+        font-size: 0.72rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--accent);
+        background: var(--accent-soft);
+        border-radius: 999px;
+        padding: 0.2rem 0.6rem;
+      }
+      .game h3 { margin: 0.2rem 0 0; font-size: 1.22rem; color: var(--heading); }
+      .game p { margin: 0; color: var(--soft); font-size: 0.96rem; }
+
+      /* Pillars */
+      .pillars {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 2rem;
+      }
+      .pillar h3 { margin: 0 0 0.4rem; font-size: 1.08rem; color: var(--heading); }
+      .pillar p { margin: 0; color: var(--soft); }
+      .pillar .num {
+        display: block;
+        font-family: Georgia, "Times New Roman", serif;
+        color: var(--accent);
+        font-size: 1.1rem;
+        margin-bottom: 0.5rem;
+      }
+
+      /* Closing call */
+      .closing {
+        background: var(--band);
+        color: var(--band-text);
+        text-align: center;
+        padding: 4rem 0;
+      }
+      .closing h2 {
+        font-family: Georgia, "Times New Roman", serif;
+        font-weight: 400;
+        font-size: clamp(1.8rem, 3.6vw, 2.5rem);
+        color: #fbf6ea;
+        margin: 0 0 0.8rem;
+      }
+      .closing p { color: var(--band-text); margin: 0 auto 2rem; max-width: 34rem; }
+      .closing .ctas { justify-content: center; }
+
+      footer {
+        padding: 2rem 0 2.5rem;
+        color: var(--soft);
+        font-size: 0.88rem;
+      }
+      footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
+      footer a { color: var(--soft); min-height: 44px; display: inline-flex; align-items: center; }
+
+      @media (max-width: 860px) {
+        .hero .wrap { grid-template-columns: 1fr; gap: 2rem; }
+        .hero-mark { max-width: 200px; order: -1; justify-self: start; }
+        .strip .wrap { grid-template-columns: repeat(2, 1fr); }
+        .pillars { grid-template-columns: 1fr; gap: 1.6rem; }
+      }
+      @media (max-width: 520px) {
+        .wrap { padding: 0 1rem; }
+        .hero { padding: 2.2rem 0 3rem; }
+        .hero-mark { max-width: 140px; }
+        .bar-links .theme { display: none; }
+        .games { grid-template-columns: 1fr; }
+        section.block { padding: 3rem 0; }
+        .btn { width: 100%; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        article.game, .btn { transition: none; }
+        article.game:hover { transform: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap">
+        <a class="brand" href="/race-of-scorpions/" aria-label="Race of Scorpions, home">
+          <svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 46c-6 0-10-4-10-10s5-10 12-10h14c6 0 10-4 10-10 0-4-2-7-5-8" />
+            <path d="M41 8l-5 2 3 4" />
+            <circle cx="24" cy="46" r="5" />
+            <path d="M28 50l6 6M20 51l-3 6M30 44l8 2" />
+          </svg>
+          Race of Scorpions
+        </a>
+        <nav class="bar-links" aria-label="Account">
+          <button class="theme" id="theme-toggle" type="button">Dark mode</button>
+          <a href="/thrash-margin/login?next=/" data-signed-in-href="/" data-signed-in-text="Your games">Sign in</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="wrap">
+          <div>
+            <span class="eyebrow">Strategy, trade and racing</span>
+            <h1>Games for people who like to run things.</h1>
+            <p class="lede">
+              Race of Scorpions is a collection of strategy games where the numbers decide the outcome.
+              Build an economy before you build an army, read a balance sheet before you lend, and get
+              the cargo home before the price drops. One account, every game, saved wherever you play.
+            </p>
+            <div class="ctas">
+              <a class="btn primary" href="/thrash-margin/login?next=/&amp;mode=register" data-signed-in-href="/" data-signed-in-text="Open your games">Create an account</a>
+              <a class="btn ghost" href="/thrash-margin/login?next=/" data-signed-in-hide>Sign in</a>
+            </div>
+            <p class="note">Accounts are free. New accounts may wait for an admin to approve them.</p>
+          </div>
+          <div class="hero-mark" aria-hidden="true">
+            <svg viewBox="0 0 240 240" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="120" cy="120" r="112" stroke-width="1.5" opacity="0.35" />
+              <circle cx="120" cy="120" r="92" stroke-width="1" opacity="0.2" stroke-dasharray="2 6" />
+              <!-- tail -->
+              <path d="M92 150c-18 0-30-12-30-30s14-30 34-30h38c18 0 30-12 30-30 0-12-6-20-16-24" stroke-width="10" />
+              <path d="M148 36l-14 6 8 12" stroke-width="8" />
+              <!-- body -->
+              <ellipse cx="104" cy="164" rx="22" ry="16" stroke-width="8" />
+              <!-- claws -->
+              <path d="M84 176l-16 18m0 0l-10-4m10 4l2 10" stroke-width="6" />
+              <path d="M124 176l16 18m0 0l10-4m-10 4l-2 10" stroke-width="6" />
+              <!-- legs -->
+              <path d="M92 152l-14-10M116 152l14-10M90 170l-18 2M118 170l18 2" stroke-width="4" opacity="0.8" />
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <section class="strip" aria-label="At a glance">
+        <div class="wrap">
+          <div class="stat"><strong>7</strong><span>games, one sign-in</span></div>
+          <div class="stat"><strong>1460 to today</strong><span>Bruges to the M25</span></div>
+          <div class="stat"><strong>Every save</strong><span>kept on your account</span></div>
+          <div class="stat"><strong>Phone or desk</strong><span>light and dark, any screen</span></div>
+        </div>
+      </section>
+
+      <section class="block" id="games" aria-labelledby="games-title">
+        <div class="wrap">
+          <h2 id="games-title">The games</h2>
+          <p class="intro">
+            Each one is a full game in its own right, with a guided first session, a computer opponent
+            that plays to win, and a save you can pick up on another device.
+          </p>
+          <div class="games">
+            <article class="game">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/thrash-margin-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/thrash-margin-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <span class="tag">Territory strategy</span>
+                <h3>Thrash Margin</h3>
+                <p>Settlers-style building meets Risk-style conquest. Every soldier costs gold to raise and food to keep, so you cannot win the war without winning the economy first.</p>
+              </div>
+            </article>
+            <article class="game">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/house-of-niccolo-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/house-of-niccolo-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <span class="tag">Real-time strategy</span>
+                <h3>The House of Niccolò</h3>
+                <p>Bruges to Timbuktu, 1460 to 1484. Run ships, mule trains, workshops, banks and a company of soldiers across eight chapters in real time.</p>
+              </div>
+            </article>
+            <article class="game">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/niccolo-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/niccolo-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <span class="tag">Trading and banking</span>
+                <h3>Banco di Niccolò</h3>
+                <p>Trade, credit and intelligence across fifteenth-century Europe and the Levant. A loan that looks generous can sink you a season later.</p>
+              </div>
+            </article>
+            <article class="game">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/fireline-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/fireline-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <span class="tag">Real-time strategy</span>
+                <h3>Fireline</h3>
+                <p>Build a base, harvest ore, keep the power on and send tanks, rocketeers and artillery against the Ashen Combine. A full campaign, skirmishes and a Grand War.</p>
+              </div>
+            </article>
+            <article class="game">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/tea-race-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/tea-race-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <span class="tag">Clipper racing</span>
+                <h3>The Tea Race</h3>
+                <p>Race rival captains to land a cargo first. Only the first two ships home are paid, so every choice of route and risk counts.</p>
+              </div>
+            </article>
+            <article class="game">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/steady-eddie-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/steady-eddie-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <span class="tag">UK haulage</span>
+                <h3>Steady Eddie</h3>
+                <p>Race rival hauliers to land a load first: tomatoes to a depot in Kent, a flatpack run to Warrington. The Tea Race, on the motorway.</p>
+              </div>
+            </article>
+            <article class="game">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/mahjong-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/mahjong-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <span class="tag">Tile game</span>
+                <h3>Mahjong</h3>
+                <p>Hong Kong mahjong against three computer players, with seven short lessons and a coach who explains every discard, claim and score. Never played? Start here.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="why-title">
+        <div class="wrap">
+          <h2 id="why-title">Why these games</h2>
+          <p class="intro">Built by someone who has run real businesses, for people who enjoy the decisions more than the spectacle.</p>
+          <div class="pillars">
+            <div class="pillar">
+              <span class="num">01</span>
+              <h3>The economy is the game</h3>
+              <p>Cash, credit, margin and timing decide who wins. Spend ahead of your income and the game will tell you about it, usually a season later.</p>
+            </div>
+            <div class="pillar">
+              <span class="num">02</span>
+              <h3>Taught, not thrown in</h3>
+              <p>Every game opens with a guided first session that plays the real thing with you. Mahjong goes further, with lessons and a coach that explains each move.</p>
+            </div>
+            <div class="pillar">
+              <span class="num">03</span>
+              <h3>Fair and repeatable</h3>
+              <p>Every game runs on a seeded, deterministic engine. The computer cannot cheat, a replay comes out the same, and thousands of test games check the rules before anything ships.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="closing" aria-labelledby="join-title">
+        <div class="wrap">
+          <h2 id="join-title">Pick a game. Keep your place.</h2>
+          <p>Create an account once and every game saves to it. Start on a laptop, carry on from a phone.</p>
+          <div class="ctas">
+            <a class="btn primary" href="/thrash-margin/login?next=/&amp;mode=register" data-signed-in-href="/" data-signed-in-text="Open your games">Create an account</a>
+            <a class="btn ghost" href="/thrash-margin/login?next=/" data-signed-in-hide>Sign in</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>Race of Scorpions</span>
+        <a href="/privacy.html">Privacy notice</a>
+      </div>
+    </footer>
+    <script src="/race-of-scorpions/page.js"></script>
+  </body>
+</html>

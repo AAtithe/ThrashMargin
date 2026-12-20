@@ -59,12 +59,6 @@ export const PUBLIC_GAMES = [
     pitch: 'A trading game across fifteenth-century Europe and the Levant. Buy and sell, lend and borrow, and pay for news before your rivals hear it. A loan that looks generous can sink you a season later, which is truer to life than I expected.',
   },
   {
-    key: 'niccolo_rising', label: 'Niccolò Rising', path: '/rising/', image: 'niccolo-rising', tag: 'Real-time RPG',
-    line: 'Bruges, 1460. Train, scheme, study and trade in real time as a young dyeworks apprentice.',
-    short: 'Rise from apprentice in Bruges, in real time.',
-    pitch: 'Bruges, 1460. You start as a dyeworks apprentice, and the clock keeps running while you train, scheme, study and trade your way up. A game to dip into for a few minutes at a time, and come back to.',
-  },
-  {
     key: 'house_niccolo', label: 'The House of Niccolò', path: '/house/', image: 'house-of-niccolo', tag: 'Real-time strategy',
     line: 'run ships, mule trains, workshops and banks from Bruges to Timbuktu, 1460 to 1484, across eight chapters.',
     short: 'Run a merchant empire from Bruges to Timbuktu.',
@@ -153,15 +147,13 @@ Tom`,
   {
     key: 'niccolo',
     label: '3. The Niccolò games',
-    purpose: 'A closer look at the three games set in fifteenth-century Bruges.',
+    purpose: 'A closer look at the two games set in fifteenth-century Bruges.',
     subject: 'Bruges, 1460',
     body: () => `Hi {{name}},
 
-Three of the games share one world: a merchant house in Bruges in 1460, trading wool, alum, spices and credit across Europe and the Levant. They are the ones I have spent the most evenings on.
+Two of the games share one world: a merchant house in Bruges in 1460, trading wool, alum, spices and credit across Europe and the Levant. They are the ones I have spent the most evenings on.
 
 [[game:niccolo]]
-
-[[game:niccolo_rising]]
 
 [[game:house_niccolo]]
 

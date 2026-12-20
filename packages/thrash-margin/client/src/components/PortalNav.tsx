@@ -50,14 +50,6 @@ export default function PortalNav({ variant = 'header' }: PortalNavProps) {
             </a>
           </>
         )}
-        {canSee('niccolo_rising') && (
-          <>
-            <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
-            <a href="/rising/" className="portal-nav-link" style={styles.link}>
-              🗡 Niccolò Rising
-            </a>
-          </>
-        )}
         {canSee('house_niccolo') && (
           <>
             <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>

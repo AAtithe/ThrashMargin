@@ -1,7 +1,10 @@
 # The Thrash Margin portal — working notes
 
-Nine games served from one deployment, one Postgres/Supabase instance, and one account system:
-`packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
+The suite is marketed as **Race of Scorpions** (`landing/race-of-scorpions/`, below); Thrash Margin is
+one of its games and the repository's name.
+
+Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
+`packages/thrash-margin`, `packages/niccolo`, `packages/house-of-niccolo`,
 `packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, `packages/mahjong`, and
 `packages/founders-ledger` (a CEO coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
 `packages/wedding`, a wedding planner shared by two accounts (opt-in; `wedding-planner-design.md`).
@@ -14,7 +17,7 @@ build log; read the relevant one before changing a game's rules.
 
 ### 1. Every game requires a signed-in account. There is no guest path.
 
-All nine lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
+All eight lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
 demo, or "try it without an account" route back in**, and do not relax the gate to make local
 development or testing easier. A guest path existed once and was deliberately removed
 (`7c0e0a0`); it is not an oversight and it is not a TODO.
@@ -25,7 +28,6 @@ The gate lives at:
 |---|---|
 | Thrash Margin | `packages/thrash-margin/client/src/pages/Lobby.tsx` |
 | Banco di Niccolò | `packages/niccolo/src/pages/Lobby.tsx` |
-| Niccolò Rising | `packages/niccolo-rising/src/pages/Lobby.tsx` |
 | The House of Niccolò | `packages/house-of-niccolo/src/pages/Lobby.tsx` |
 | Steady Eddie | `packages/steady-eddie/src/pages/Lobby.tsx` |
 | The Tea Race | `packages/tea-race/src/pages/Lobby.tsx` |
@@ -55,6 +57,19 @@ localStorage.setItem('tm_user', JSON.stringify({ userId: 'local-dev', username: 
 
 Use that for local UI checks. Never change the gate, add an env-var escape hatch, or stub
 `getUser` to make a test pass.
+
+**The Race of Scorpions page is the one public page about the games.** `landing/race-of-scorpions/`
+(served at `/race-of-scorpions/`) is static marketing: the welcome page (`/`) sends any visitor
+without a session there (`landing/portal.js`), and its buttons lead to the sign-in page
+(`?mode=register` opens the register tab). It shows the public games only (never an opt-in one),
+opens no game, reads no save and calls no API. Keep it that way: it is not a guest path. Its
+`page.js` swaps the buttons for "Open your games" when a session is present, presentationally.
+
+**Niccolò Rising is retired** (2026-12-20). The real-time RPG's package, build, route, nav links,
+card, emails and harnesses were removed; `/rising/` redirects to `/`. Its `games` rows were left in
+the database untouched and no endpoint serves them. It is no longer a key in `shared/games.ts`, so
+`resolveAccess` drops it from any stored `game_access`. The design doc stays for the record; the
+code is in git history before that date.
 
 ### Game access is per account, and enforced in `api/play/[kind].ts`
 
@@ -109,11 +124,11 @@ the month's letter with a rotating game of the month, at most once a month, and 
 last 20 days. It shares the manual send's advisory lock and records each batch as it goes, so a failed
 run is finished the next day.
 
-### 2. `packages/tea-race/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
+### 2. `packages/tea-race/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
-`createdAt` is passed in by the caller. Niccolò Rising runs in real time, so every one of its
-actions carries its own `at` timestamp and the reducer never reads a clock either. This is what
+`createdAt` is passed in by the caller. The real-time games never read a clock either: the
+caller passes elapsed time in as an action. This is what
 makes a game replay byte-identically and what makes `scripts/drive.ts` a real test rather than a
 smoke test.
 
@@ -277,11 +292,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (Thrash Margin's attack step read as done on arrival because it watched the game log). Each
   driver also checks the save for the real effects of the run, and none of them may pass on timing
   luck. Thrash Margin's card also carries `data-tour-done` while it pauses after a finished step.
-- **A guided tour is only verified by driving it in a browser.** All nine tour cards carry
+- **A guided tour is only verified by driving it in a browser.** Every tour card carries
   `data-tour-target`, naming the element actually being ringed — the resolved one, where a step
   offers several candidates — so a script can walk every step by clicking what the card names
-  rather than guessing from the copy. Niccolò Rising's card also carries `data-tour-manual`, for
-  its one step that is read rather than acted on. Five classes of bug show up there and nowhere
+  rather than guessing from the copy. Five classes of bug show up there and nowhere
   else: a step whose predicate reads true before the run begins, a step that can un-complete
   itself, a spotlight measured while a smooth scroll is still moving the target, a step pointing
   at a control the game has disabled until some other thing is done first, and a target that is
