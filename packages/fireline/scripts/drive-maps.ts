@@ -23,6 +23,7 @@ import {
   ORE_SPREAD_TICKS,
   UNITS,
   mapTilesFor,
+  mapTilesOf,
   pathBudgetFor,
   pathExpandLimitFor,
   exploreTicksFor,
@@ -138,11 +139,14 @@ function mapTests(ok: Ok): void {
   }
   for (const size of ['large', 'huge'] as const)
     for (const n of [2, 3, 4] as const) {
-      const S = MAP_SIZE_TILES[size][n];
       let fields = 0;
       let problems = 0;
       let worst = { ground: 0, ore: 0, walk: 0 };
       for (const type of MAP_TYPES) {
+        // The Expanse is EXPANSE_SCALE times as wide as the size's other maps (round two), so each
+        // type is measured against its own width, never the size's.
+        const S = mapTilesOf(size, n, type);
+        ok(type === 'expanse' ? S === 2 * MAP_SIZE_TILES[size][n] : S === MAP_SIZE_TILES[size][n], `${size}, ${n} sides, ${type}: ${S} tiles across`);
         for (let i = 0; i < PER; i++) {
           const seed = seedFromString(`${size}-${n}-${type}-${i}`);
           const m = generateSkirmishMap(seed, type, i % 3 === 0 ? 'rich' : i % 3 === 1 ? 'poor' : 'normal', n, size);
