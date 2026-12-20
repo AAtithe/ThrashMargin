@@ -1579,7 +1579,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     await admin.query(`UPDATE users SET game_access = '["tea_race"]'::jsonb WHERE username = 'quin'`);
     ok((await online('GET', Q, { op: 'list' })).body?.code === 'no_game_access', 'online: game access is checked before anything else');
     await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'quin'`);
-    ok((await call(handlers.play, 'GET', { kind: 'house-of-niccolo', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
+    ok((await call(handlers.play, 'GET', { kind: 'niccolo-rising', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
     ok((await online('GET', P, { op: 'nope' })).status === 404, 'online: an unknown request answers 404');
     ok((await online('POST', T, { op: 'create' }, { config: { mapId: 'tutorial' } })).status === 400, 'online: the tutorial map refused');
 
@@ -1941,6 +1941,38 @@ async function suite(mode: 'fresh' | 'legacy') {
       for (const t of [F1, F2, P]) v = (await go('POST', t, { op: 'act', match: q.body.matchId }, { action: { type: 'report', winner: 1 }, version: v })).body.version ?? v;
       m = (await go('GET', F1, { op: 'get', match: q.body.matchId })).body.match;
       ok(m.status === 'finished' && m.state.winner === 1, 'fireline online: the three still in agree, and the match is settled');
+      delete process.env.RELAY_SECRET;
+      delete process.env.RELAY_URL;
+    }
+
+    // The House of Niccolò online (packages/house-of-niccolo/api/game/match.ts, record in
+    // src/sim/onlineMatch.ts): played in lockstep through the relay at the House's pace.
+    {
+      const { readTicket } = require(path.join(ROOT, 'packages/relay/src/ticket'));
+      const HO = require(path.join(ROOT, 'packages/house-of-niccolo/src/sim/onlineMatch'));
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'house-of-niccolo', ...query }, body, token);
+      ok((await go('POST', P, { op: 'create' }, { config: { players: 5 } })).status === 400, 'house online: five merchants refused');
+      const c = await go('POST', P, { op: 'create' }, { config: { players: 3, name: 'Three houses' } });
+      ok(c.status === 201, 'house online: pia opens a game for three');
+      for (const t of [Q, T]) await go('POST', t, { op: 'join' }, { code: c.body.inviteCode });
+      ok((await go('POST', P, { op: 'start', match: c.body.matchId })).status === 200, 'house online: quin and tom join, and it starts');
+      const m = (await go('GET', T, { op: 'get', match: c.body.matchId })).body.match;
+      const st = m.state;
+      ok(st.kind === 'house-online' && JSON.stringify(st.people) === '["stpol","doria"]' && st.names.length === 3 && st.seed.length > 8 && JSON.stringify(st).length < 2000,
+        'house online: a small record, St Pol and Doria seated, a seed chosen by the server');
+      const g = HO.openingHouseGame(st, m.id);
+      ok(JSON.stringify(g.people) === '["stpol","doria"]' && g.options.mode === 'free' && JSON.stringify(g) === JSON.stringify(HO.openingHouseGame(JSON.parse(JSON.stringify(st)), m.id)),
+        'house online: every browser opens the same free-play game, St Pol and Doria played by people');
+      ok((await go('POST', T, { op: 'ticket', match: c.body.matchId })).body.code === 'no_relay', 'house online: no ticket until the relay is set up');
+      process.env.RELAY_SECRET = 'relay-test-secret-that-is-long-enough-to-use';
+      process.env.RELAY_URL = 'wss://relay.test';
+      const tk = readTicket(process.env.RELAY_SECRET, (await go('POST', T, { op: 'ticket', match: c.body.matchId })).body.ticket, Date.now());
+      ok(tk.s === 2 && tk.n === 3 && tk.r === 1000, 'house online: tom\'s ticket is for seat 2 of 3, at the House\'s pace (a day a second)');
+      let v = m.version;
+      for (const t of [P, Q, T]) v = (await go('POST', t, { op: 'act', match: c.body.matchId }, { action: { type: 'report', winner: 1 } })).body.version ?? v;
+      const done = (await go('GET', P, { op: 'get', match: c.body.matchId })).body.match;
+      ok(done.status === 'finished' && done.state.winner === 1, 'house online: all three report quin\'s house the richest, and it is settled');
       delete process.env.RELAY_SECRET;
       delete process.env.RELAY_URL;
     }

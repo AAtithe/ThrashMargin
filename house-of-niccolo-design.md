@@ -964,3 +964,7 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   effect and applied in one order by every browser (`src/sim/lockstep.ts`); nobody's order moves the
   clock. The relay runs it at the House's pace, the slowest pace any player asks for, with three pauses of
   up to a minute each. See `multiplayer-scope.md` §9, phase 6 step 3.
+- **2026-12-21.** Online, step 4: on the portal. The server keeps a small record of a game between two to
+  four people (`src/sim/onlineMatch.ts`) and hands out tickets to the relay at the House's pace; every
+  browser opens the same free-play game from it. At the first day of 1484 the person's house worth the
+  most has won. See `multiplayer-scope.md` §9, phase 6 step 4.

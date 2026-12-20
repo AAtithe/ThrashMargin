@@ -59,6 +59,8 @@ export interface MatchSpec {
    * record, and `op=ticket` hands each seat a signed ticket to the relay while the match runs.
    */
   relay?: boolean;
+  /** With `relay`: the game's pace on the relay's clock, ms a tick (the House's a day). Absent: the relay's own. */
+  relayPace?: number;
 }
 
 const REFUSALS: Record<string, [number, string]> = {
@@ -162,7 +164,7 @@ export function matchHandler(spec: MatchSpec) {
         if (m.status !== 'active') return refuse(res, 'not_active');
         if (m.seats[m.seat]?.retired) return refuse(res, 'retired');
         const expires = Date.now() + RELAY_TICKET_LIFE_MS;
-        const ticket = signRelayTicket(secret, { m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires });
+        const ticket = signRelayTicket(secret, { m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires, ...(spec.relayPace ? { r: spec.relayPace } : {}) });
         return res.json({ ticket, url, seat: m.seat, expires });
       }
       if (op === 'act') {

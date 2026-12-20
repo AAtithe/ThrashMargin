@@ -14,6 +14,7 @@ import { creditLimit, makeUnit } from '../src/sim/world';
 import { advanceTo, CHECK_EVERY, ORDER_DELAY, stateHash, type HouseOrder } from '../src/sim/lockstep';
 import { migrateState } from '../src/sim/state';
 import { botTurn } from './bot';
+import { applyHouseOnline, houseWinner, newHouseOnline, openingHouseGame, seatHouses, type HouseOnline } from '../src/sim/onlineMatch';
 
 type Check = (ok: unknown, what: string) => void;
 
@@ -289,6 +290,31 @@ function desync(check: Check): void {
   check(late.report.late === 1, 'lockstep: an order for a day already past is late');
 }
 
+function record(check: Check): void {
+  check(seatHouses(2).join() === 'player,stpol' && seatHouses(4).join() === 'player,stpol,doria,vatachino', 'record: seats play the player\'s house, then St Pol, Doria and the Vatachino');
+  const o = newHouseOnline('Fortunes', 'seed-r', ['ann', 'ben', 'cleo']);
+  const g = openingHouseGame(o, 'm1');
+  check(JSON.stringify(g.people) === '["stpol","doria"]' && g.options.mode === 'free' && g.options.variety === true, 'record: the opening game is free play with variety, St Pol and Doria played by people');
+  check(JSON.stringify(g) === JSON.stringify(openingHouseGame(JSON.parse(JSON.stringify(o)), 'm1')), 'record: the same from a copy of the record');
+  // The winner: the richest of the people's houses when the game ends, or the one left.
+  check(houseWinner(g, o) === null, 'record: no winner while the game runs');
+  const ended = { ...g, status: 'ended' as const, endReason: 'time' as const, houses: { ...g.houses, doria: { ...g.houses.doria, cash: 9_999_999 } } };
+  check(houseWinner(ended, o) === 2, 'record: at the end, the richest of the people\'s houses (Doria, seat 2) has won');
+  const lastOne = { ...g, ruined: ['stpol', 'doria'] as AiHouseId[] };
+  check(houseWinner(lastOne, o) === 0, 'record: the one house of a person left standing has won');
+  const same = (x: unknown, what: string) => check(x === o, `record: refused: ${what}`);
+  same(applyHouseOnline(o, 0, { type: 'report', winner: 3 }), 'a winner who is no seat');
+  same(applyHouseOnline(o, 3, { type: 'concede' }), 'a seat the game lacks');
+  let r = applyHouseOnline(o, 1, { type: 'concede' }) as HouseOnline;
+  check(r.status === 'playing' && r.gone[1], 'record: with three, one leaving does not end it');
+  r = applyHouseOnline(applyHouseOnline(r, 0, { type: 'report', winner: 2 }), 2, { type: 'report', winner: 2 }) as HouseOnline;
+  check(r.status === 'over' && r.winner === 2, 'record: the two still in agree, and it is settled');
+  const two = newHouseOnline('Two', 's', ['ann', 'ben']);
+  check((applyHouseOnline(two, 0, { type: 'concede' }) as HouseOnline).winner === 1, 'record: with two, one leaving hands the other the win');
+  const split = applyHouseOnline(applyHouseOnline(two, 0, { type: 'report', winner: 0 }), 1, { type: 'report', winner: 1 }) as HouseOnline;
+  check(split.status === 'disputed', 'record: reports that differ are disputed');
+}
+
 export const onlineSections: [string, (check: Check) => void][] = [
   ['online: people in rival seats', seats],
   ['online: the computer stands aside', computerStandsAside],
@@ -299,4 +325,5 @@ export const onlineSections: [string, (check: Check) => void][] = [
   ['online: a person\'s agents set their own relations', agents],
   ['online: the rivals scheme against every person', schemes],
   ['online: lockstep, in step through shuffled orders and a late join', desync],
+  ['online: the portal\'s record of a game', record],
 ];

@@ -1046,3 +1046,28 @@ relay, with the agreed rule for speed and pause; the portal's match record; the 
 
 Still to come for §4.6: per-house alerts and the ledger; the portal's match record and tickets for the
 House; the screens (the clock controls send `speed`, `pause` and `resume`).
+
+### 2026-12-21: Phase 6, step 4: The House of Niccolò on the portal
+
+- **The record** (`packages/house-of-niccolo/src/sim/onlineMatch.ts`, pure): the server keeps a small
+  record (under 2 KB): name, a seed chosen on the server, the rival house each seat after the first
+  plays (St Pol, Doria, the Vatachino, in that order; seat 0 the player's house), the names, and each
+  browser's report. `openingHouseGame` is the same free-play game in every browser (variety on, the
+  richest-house goal, the people seated). **Decided here, how a game ends**: at the first day of 1484,
+  or when only one person's house is left, the person's house worth the most has won (`houseWinner`;
+  the player's ruin ends it for all, the best of the rest winning). Reports settle it as in Fireline:
+  all still in must agree, differing ones are disputed, and with two a leaver hands the other the win.
+- **The server** (`api/game/match.ts`, one line in `MATCH_HANDLERS`): two to four seats; `relayPace`
+  1000 on the spec, so each seat's ticket carries the House's pace (a day a second at normal speed, the
+  relay's slowest-wins rule on top). Tickets 503 until the relay is set up, as for Fireline.
+- **Tests**: the House harness (seats to houses, the opening game identical from a copy of the record,
+  the winner at the end and as the last house standing, every refusal, three seats with one leaving,
+  two with one leaving, a dispute; 12 checks); `npm run test:api` (five refused, three joining and
+  starting, the small record, the opening game every browser builds, no ticket before the relay is set
+  up, the third seat's ticket at the House's pace and read by the relay's own reader, three reports
+  settling it; 1,607 checks in all).
+
+Found and **not yet solved**: an online House game runs for hours (24 years at a day a second is about
+two and a half), longer than the relay keeps an idle room (30 minutes) or a battle (two hours). A game
+played over several sittings needs checkpoints kept on the portal, from which the relay's room can be
+opened again. That is the next step, then per-house alerts and the ledger, then the screens.
