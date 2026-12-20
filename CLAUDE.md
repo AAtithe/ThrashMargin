@@ -201,7 +201,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   slowest any player asks for, with limited pauses). On the portal it is a match with `relay: true` and
   `relayPace: 1000` (`api/game/match.ts`, record in `src/sim/onlineMatch.ts`), and save points
   (`match_checkpoints`, `op=checkpoint`: kept only when every seat still in sent the same fingerprint, the
-  portal recomputing it with the game's own `stateHash`; tickets then carry `t0`). Not yet on the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  portal recomputing it with the game's own `stateHash`; tickets then carry `t0`). Each person keeps their
+  own accounts book (`ledgerOf` in `ledger.ts`; every record function takes the owner's book). Not yet on
+  the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

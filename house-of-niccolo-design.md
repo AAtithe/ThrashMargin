@@ -972,3 +972,6 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   has sent the same fingerprint for it (checked with the game's own `stateHash`), and a fresh relay room
   starts from it, so a game can be played over several sittings. See `multiplayer-scope.md` §9, phase 6
   step 5.
+- **2026-12-21.** Online, step 6: each person keeps their own accounts book (`ledgerOf`), written by the
+  same rules as the player's, and reads their own alerts through their view. `IDENTITY` unchanged. See
+  `multiplayer-scope.md` §9, phase 6 step 6.

@@ -59,7 +59,8 @@ export function enterHouse(s: GameState, house: AiHouseId): GameState {
   v.favour = structuredClone(own.favour);
   v.loans = structuredClone(own.loans);
   if (own.battles || v.battles) v.battles = structuredClone(own.battles ?? []);
-  v.ledger = null as unknown as GameState['ledger'];
+  // Their own accounts book (none on a game from before it was kept).
+  v.ledger = (own.ledger ? structuredClone(own.ledger) : null) as GameState['ledger'];
   for (const x of HOUSE_IDS) {
     if (x === house) continue;
     const r = own.rel?.[x];
@@ -100,6 +101,9 @@ export function leaveHouse(s: GameState, house: AiHouseId, after: GameState, tol
     people: s.people,
     ...(s.ruined ? { ruined: back.ruined } : {}),
     chronicle: [...said, ...s.chronicle].slice(0, CHRONICLE_CAP),
-    personal: { ...(s.personal ?? {}), [house]: { favour: after.favour, loans: after.loans, ...(after.battles ? { battles: after.battles } : {}), rel } },
+    personal: {
+      ...(s.personal ?? {}),
+      [house]: { favour: after.favour, loans: after.loans, ...(after.battles ? { battles: after.battles } : {}), rel, ...(after.ledger ? { ledger: after.ledger } : {}) },
+    },
   };
 }

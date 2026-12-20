@@ -162,7 +162,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
       // Every other house regards them as it regards any newcomer (by its temper), and nobody is watched.
       const rel: Record<string, { regard: number; watchedUntil: number }> = {};
       for (const x of ['player', ...AI_HOUSES] as HouseId[]) if (x !== h) rel[x] = { regard: x === 'player' ? 50 : s.houses[x].regard, watchedUntil: 0 };
-      s.personal[h] = { favour: { ...s.favour }, loans: [], rel };
+      s.personal[h] = { favour: { ...s.favour }, loans: [], rel, ledger: emptyLedger(s.day) };
+      snapshot(s, h);
     }
   }
   return s;

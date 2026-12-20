@@ -10,7 +10,9 @@ import { processAction } from '../src/sim/actions';
 import { houseView, personalOf, processActionFor, swapHouses } from '../src/sim/online';
 import { createInitialState } from '../src/sim/state';
 import type { AiHouseId, GameAction, GameState, HouseId } from '../src/sim/types';
-import { creditLimit, makeUnit } from '../src/sim/world';
+import { creditLimit, makeUnit, netWorth } from '../src/sim/world';
+import { ledgerView } from '../src/sim/ledger';
+import { alerts } from '../src/sim/alerts';
 import { advanceTo, CHECK_EVERY, ORDER_DELAY, stateHash, type HouseOrder } from '../src/sim/lockstep';
 import { migrateState } from '../src/sim/state';
 import { botTurn } from './bot';
@@ -130,7 +132,8 @@ function views(check: Check): void {
   const v = houseView(s, 'doria');
   check(v.houses.player.name === s.houses.doria.name && v.houses.doria.name === s.houses.player.name && v.units.filter(u => u.owner === 'player').length === s.units.filter(u => u.owner === 'doria').length,
     'views: Doria sees its own house as the player\'s, and the player\'s as a rival');
-  check(JSON.stringify(v.favour) === JSON.stringify(personalOf(s, 'doria').favour) && v.ledger === null && v.personal === undefined, 'views: with its own favour, no ledger, and nobody else\'s records');
+  check(JSON.stringify(v.favour) === JSON.stringify(personalOf(s, 'doria').favour) && v.ledger !== null && v.ledger.series === personalOf(s, 'doria').ledger!.series && v.ledger.series !== s.ledger.series && v.personal === undefined,
+    'views: with its own favour, its own accounts book, and nobody else\'s records');
   check(JSON.stringify(v.people) === '["doria","stpol"]' || JSON.stringify(v.people?.slice().sort()) === '["doria","stpol"]', 'views: the other people (the player and St Pol) are still people on the view');
 }
 
@@ -315,6 +318,26 @@ function record(check: Check): void {
   check(split.status === 'disputed', 'record: reports that differ are disputed');
 }
 
+function books(check: Check): void {
+  // A year of play by the scripted player for the player's house and St Pol: each keeps its own book.
+  const a = playA('books', 365, ['stpol']);
+  const s = a.end;
+  const led = personalOf(s, 'stpol').ledger!;
+  const stpolUnits = new Set(s.units.filter(u => u.owner === 'stpol').map(u => u.id));
+  const playerUnits = new Set(s.units.filter(u => u.owner === 'player').map(u => u.id));
+  check(Object.keys(led.lifetime).length > 0 && led.series.split(';').length >= 12, `books: St Pol's own book has its routes and a year of months (${Object.keys(led.lifetime).length} lines, ${led.series.split(';').length} points)`);
+  check(!Object.keys(s.ledger.lifetime).some(k => stpolUnits.has(k)), 'books: none of St Pol\'s ships or trains is in the player\'s book');
+  check(!Object.keys(led.lifetime).some(k => playerUnits.has(k)), 'books: and none of the player\'s in St Pol\'s');
+  const view = ledgerView(houseView(s, 'stpol'));
+  check(view.balance.worth === netWorth(s, 'stpol') && view.balance.cash === Math.round(s.houses.stpol.cash), 'books: St Pol\'s accounts page shows its own worth and purse');
+  check(ledgerView(s).balance.worth === netWorth(s, 'player'), 'books: and the player\'s, the player\'s');
+  // Alerts read the house's own view: St Pol, deep in debt, is warned; the player, untouched, is not.
+  const broke = { ...s, houses: { ...s.houses, stpol: { ...s.houses.stpol, cash: 0, debt: creditLimit(s, 'stpol') * 2 } } };
+  const mine = alerts(houseView(broke, 'stpol'));
+  const theirs = alerts(houseView(broke, 'player'));
+  check(mine.length > theirs.length || mine.some(x => !theirs.some(y => y.id === x.id)), `alerts: St Pol over its line is warned (${mine.map(x => x.kind).join(', ')}), the player is not told St Pol's troubles`);
+}
+
 export const onlineSections: [string, (check: Check) => void][] = [
   ['online: people in rival seats', seats],
   ['online: the computer stands aside', computerStandsAside],
@@ -326,4 +349,5 @@ export const onlineSections: [string, (check: Check) => void][] = [
   ['online: the rivals scheme against every person', schemes],
   ['online: lockstep, in step through shuffled orders and a late join', desync],
   ['online: the portal\'s record of a game', record],
+  ['online: each person keeps their own accounts book and alerts', books],
 ];

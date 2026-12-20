@@ -1103,3 +1103,25 @@ online game should instead go on without the player's house is a rule to decide 
 
 Still to come for §4.6: per-house alerts and the ledger, then the screens (with the clock controls and
 save points every game month).
+
+### 2026-12-21: Phase 6, step 6: each person's own accounts book and alerts
+
+- **Books per person** (`ledger.ts`, `ledgerOf`): the accounts book (routes, cities, lifetime lines, the
+  cost of goods in each hold, the latest sales, the monthly balance-sheet series) was the player's alone,
+  and another person's orders ran with none. Each person now keeps their own (`personal.ledger`), written
+  by the same rules: every record function takes the owner's book, the cost-of-goods lookup names the
+  owner's warehouse rather than the player's, the monthly series puts the player's house in the column a
+  person's view shows for it, and `ledgerDay` keeps every person's book. Their view (`enterHouse`)
+  carries their book, so the accounts page and the hold costs read theirs. Against the computer only the
+  player's book exists and is kept exactly as before: the `IDENTITY` hashes did not move.
+- **Alerts per person** need no new code: `alerts(houseView(s, house))` reads the person's own purse,
+  credit, units and book through the view.
+- **Tests** (`scripts/drive-online.ts`, 65 checks in the online sections): a year of play by the scripted
+  player for the player's house and St Pol: St Pol's book has its own routes and twelve months; no unit
+  of either house in the other's book; St Pol's accounts page shows its own worth and purse; St Pol over
+  its line is warned (over credit, cash low, an idle unit) and the player is told nothing of it. Making
+  every person share the player's book fails them.
+
+Still to come for §4.6: the screens (the clock controls, save points every game month, the accounts
+page and alerts from the person's view), and the open rule: whether the player's ruin ends an online
+game for everyone (as today) or only breaks up the player's house.

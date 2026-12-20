@@ -134,7 +134,7 @@ function moveUnits(s: GameState): void {
     if (u.passage) {
       const fee = u.kind === 'company' ? troopCount(u.troops) * 0.25 : u.kind === 'agent' ? 1 : 3;
       spend(s, u.owner, fee, 'passage');
-      if (u.owner === 'player') recordRunning(s, u, fee);
+      if (isPerson(s, u.owner)) recordRunning(s, u, fee);
     }
     // Brigands and corsairs: only goods are worth taking.
     if (u.kind === 'mule' || u.kind === 'cog' || u.kind === 'galley') {
@@ -233,7 +233,7 @@ function runRoutes(s: GameState): void {
     if (u.at === stop.city) {
       doStop(s, u, stop);
       r.next = (r.next + 1) % r.stops.length;
-      if (r.next === 0 && u.owner === 'player') recordTrip(s, u);
+      if (r.next === 0 && isPerson(s, u.owner)) recordTrip(s, u);
     }
     const target = r.stops[r.next % r.stops.length].city;
     if (u.at !== target && !orderMove(s, u, target)) {
@@ -390,7 +390,7 @@ function runFinance(s: GameState): void {
   // Upkeep.
   for (const u of s.units) {
     spend(s, u.owner, upkeep(u), u.kind === 'company' ? 'company keep' : 'upkeep');
-    if (u.owner === 'player' && UNIT[u.kind].capacity > 0) recordRunning(s, u, upkeep(u));
+    if (isPerson(s, u.owner) && UNIT[u.kind].capacity > 0) recordRunning(s, u, upkeep(u));
   }
   // Plague thins any company in a closed city.
   for (const u of s.units) {
