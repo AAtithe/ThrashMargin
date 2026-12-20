@@ -228,7 +228,7 @@ function resolveDeclaration(state: GameState): GameState {
     return log(
       s,
       'victory',
-      `${captain.name} carries the company: ${captain.shares} shares, ${money(
+      `${captain.name === 'You' ? 'You carry' : `${captain.name} carries`} the company: ${captain.shares} shares, ${money(
         captain.cash,
       )} in hand and ${ships} ship${ships === 1 ? '' : 's'} still afloat.`,
       captain.id,
