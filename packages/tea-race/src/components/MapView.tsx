@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CHART, FONT } from '../theme';
+import { CHART, FONT, UI, money } from '../theme';
 import { sourcesFor, LEGS, PORTS, PORT_BY_ID, planRoute } from '../sim/content';
-import {
-  CHART as BACKDROP,
-  PORT_POINTS,
-  VB_HEIGHT,
-  VB_WIDTH,
-  WORLD_COPIES,
-  unwrapRun,
-  wrapDx,
-  wrapPanX,
-} from '../sim/geography';
+import { PORT_POINTS, VB_HEIGHT, VB_WIDTH, unwrapRun, wrapDx, wrapPanX } from '../sim/geography';
+import MapStyles from './map/MapStyles';
+import WaveLayer from './map/WaveLayer';
+import { Land, LandDefs, SeaBands } from './map/LandLayer';
+import PortFort from './map/PortFort';
+import ShipSprite from './map/ShipSprite';
+import PortTooltip from './map/PortTooltip';
+import Landmarks from './map/Landmarks';
+import { CloudLayer, Grain, Gulls, SeaLife, Vignette } from './map/Ambient';
+import { useBakedChart } from './map/bake';
+import { KIT, LANDC, SEA } from './map/tokens';
 import { destinationOf } from '../sim/movement';
 import { planFastestRoute, stormRating, windFor, type Season } from '../sim/weather';
 import { easeInOut, paced, usePace, useSkipOnInput, useTween } from '../lib/motion';
@@ -41,7 +42,29 @@ interface MapViewProps {
   focusPort?: PortId | null;
   /** Screen pixels covered by panels floating over the chart, so fitting and panning avoid them. */
   inset?: { left: number; right: number; bottom: number };
+  /** Clicking a ship's sprite on the chart (never fired by the end of a drag). */
+  onShipClick?: (shipId: string) => void;
+  /**
+   * The visible chart rectangle in chart units, for a minimap: `x` wrapped into 0..worldW. Called
+   * when the pan, zoom or pane size changes, at most every 60ms, not every animation frame.
+   */
+  onViewChange?: (rect: ViewRect) => void;
+  /** Centre the chart on a point in chart units whenever `nonce` changes (animated unless motion is off). */
+  jumpTo?: { x: number; y: number; nonce: number } | null;
 }
+
+export interface ViewRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  worldW: number;
+  worldH: number;
+}
+
+/** Names on the chart follow the light or dark mode: the HUD's ink, on a halo of its ground. */
+const INK = UI.text;
+const HALO = UI.ground;
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 7;
@@ -52,6 +75,10 @@ const DRAG_THRESHOLD = 5;
  * drawn at well under one pixel per unit. Below this they are lifted; zoomed in they grow normally.
  */
 const MIN_LABEL_PX = 12;
+/** Port names are authored at 10.5 units; this keeps them at MIN_LABEL_PX at least. */
+const MIN_PX_PER_UNIT = MIN_LABEL_PX / 10.5;
+/** And at most this many pixels per unit when zoomed in (a ship's 30 units, about 54px). */
+const MAX_PX_PER_UNIT = 1.8;
 
 const LABEL_OFFSET: Record<string, [number, number]> = {
   n: [0, -14],
@@ -80,12 +107,19 @@ export default function MapView({
   errandPorts = [],
   focusPort = null,
   inset,
+  onShipClick,
+  onViewChange,
+  jumpTo = null,
 }: MapViewProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [view, setView] = useState({ zoom: 1, panX: 0, panY: 0 });
   const [hoveredPort, setHoveredPort] = useState<PortId | null>(null);
+  const [hoveredShip, setHoveredShip] = useState<string | null>(null);
+  const baked = useBakedChart();
   const [dragging, setDragging] = useState(false);
+  const pace = usePace();
+  const animate = pace !== 'off';
 
   /**
    * The chart fills its pane. Its height always shows the whole sheet from pole to pole; its width
@@ -112,7 +146,11 @@ export default function MapView({
   const insetR = scale > 0 ? (inset?.right ?? 0) / scale : 0;
   const insetB = scale > 0 ? (inset?.bottom ?? 0) / scale : 0;
   /** How much to enlarge marks and names so they never drop below a readable size on screen. */
-  const lift = scale > 0 ? Math.max(1, MIN_LABEL_PX / (13 * scale * view.zoom)) : 1;
+  // Marks, names and ships hold a screen size between MIN_PX_PER_UNIT and MAX_PX_PER_UNIT pixels per
+  // design unit: lifted when the chart is drawn small, and capped when zoomed right in, so a ship
+  // never swells to fill the screen and a name never shrinks past reading.
+  const lift =
+    scale > 0 ? Math.min(MAX_PX_PER_UNIT, Math.max(MIN_PX_PER_UNIT, scale * view.zoom)) / (scale * view.zoom) : 1;
 
   const colourOf = useMemo(
     () => Object.fromEntries(captains.map(c => [c.id, c.colour])),
@@ -204,6 +242,8 @@ export default function MapView({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (jumpRaf.current !== null) cancelAnimationFrame(jumpRaf.current);
+      jumpRaf.current = null;
       const { scale: sc, zoomAt: z } = live.current;
       // A momentarily zero-sized pane (it happens behind a modal) would make this NaN, and once NaN
       // is in the view state nothing recovers it.
@@ -234,6 +274,128 @@ export default function MapView({
   }, []);
 
   /**
+   * Arrows and WASD pan while the chart itself has focus (it is a tab stop with a visible ring).
+   * Deliberately local, not global: the HUD binds its own keys on the window, and none of these.
+   */
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || scale <= 0) return;
+    const step = (vbWidth - insetL - insetR) * 0.18;
+    const stepY = (VB_HEIGHT - insetB) * 0.18;
+    let dx = 0, dy = 0;
+    switch (e.key) {
+      case 'ArrowLeft': case 'a': case 'A': dx = step; break;
+      case 'ArrowRight': case 'd': case 'D': dx = -step; break;
+      case 'ArrowUp': case 'w': case 'W': dy = stepY; break;
+      case 'ArrowDown': case 's': case 'S': dy = -stepY; break;
+      default: return;
+    }
+    e.preventDefault();
+    cancelJump();
+    setView(prev => ({
+      zoom: prev.zoom,
+      panX: wrapPanX(prev.panX + dx, prev.zoom),
+      panY: clampPanY(prev.panY + dy, prev.zoom),
+    }));
+  };
+
+  /** The jump in flight, if any; any hand on the chart (drag, wheel, keys) cancels it. */
+  const jumpRaf = useRef<number | null>(null);
+  const cancelJump = () => {
+    if (jumpRaf.current !== null) cancelAnimationFrame(jumpRaf.current);
+    jumpRaf.current = null;
+  };
+  useEffect(() => cancelJump, []);
+
+  // Jump: centre on a chart point whenever the nonce changes, the short way round the wrap.
+  const lastNonce = useRef<number | null>(null);
+  useEffect(() => {
+    if (!jumpTo || scale <= 0 || jumpTo.nonce === lastNonce.current) return;
+    lastNonce.current = jumpTo.nonce;
+    if (!Number.isFinite(jumpTo.x) || !Number.isFinite(jumpTo.y)) return;
+    cancelJump();
+    const from = viewRef.current;
+    const to = centreOn(((jumpTo.x % VB_WIDTH) + VB_WIDTH) % VB_WIDTH, jumpTo.y, from.zoom);
+    const span = VB_WIDTH * from.zoom;
+    let dPan = to.panX - from.panX;
+    if (dPan > span / 2) dPan -= span;
+    if (dPan < -span / 2) dPan += span;
+    const dur = paced(520, pace);
+    if (dur <= 0) {
+      setView(to);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = easeInOut(Math.min(1, (now - t0) / dur));
+      setView({
+        zoom: from.zoom,
+        panX: wrapPanX(from.panX + dPan * k, from.zoom),
+        panY: clampPanY(from.panY + (to.panY - from.panY) * k, from.zoom),
+      });
+      jumpRaf.current = k < 1 ? requestAnimationFrame(step) : null;
+    };
+    jumpRaf.current = requestAnimationFrame(step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTo?.nonce, scale]);
+
+  // Report the visible rectangle, throttled to one call per 60ms with the latest value.
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const viewCb = useRef(onViewChange);
+  viewCb.current = onViewChange;
+  const viewTimer = useRef<number | null>(null);
+  const rectNow = (): ViewRect => {
+    const v = viewRef.current;
+    const x = -v.panX / v.zoom;
+    return {
+      x: ((x % VB_WIDTH) + VB_WIDTH) % VB_WIDTH,
+      y: -v.panY / v.zoom,
+      w: vbWidth / v.zoom,
+      h: VB_HEIGHT / v.zoom,
+      worldW: VB_WIDTH,
+      worldH: VB_HEIGHT,
+    };
+  };
+  const rectFn = useRef(rectNow);
+  rectFn.current = rectNow;
+  useEffect(() => {
+    if (!viewCb.current || scale <= 0 || viewTimer.current !== null) return;
+    viewTimer.current = window.setTimeout(() => {
+      viewTimer.current = null;
+      viewCb.current?.(rectFn.current());
+    }, 60);
+  }, [view, vbWidth, scale]);
+  useEffect(() => () => {
+    if (viewTimer.current !== null) window.clearTimeout(viewTimer.current);
+  }, []);
+
+  /**
+   * Floating money: when a captain's cash changes between renders, "+£240" or "−£52" rises over
+   * their ship in port (or their first ship). Read from the props alone, so the sim knows nothing
+   * of it; nothing floats on the first render, nor with motion off.
+   */
+  const prevCash = useRef<Record<string, number> | null>(null);
+  const floatSeq = useRef(0);
+  const floatTimers = useRef<number[]>([]);
+  const [floats, setFloats] = useState<{ id: number; captainId: string; amount: number }[]>([]);
+  useEffect(() => {
+    const prev = prevCash.current;
+    prevCash.current = Object.fromEntries(captains.map(c => [c.id, c.cash]));
+    if (!prev) return;
+    const life = paced(1700, pace);
+    if (life <= 0) return;
+    const added = captains
+      .filter(c => prev[c.id] !== undefined && c.cash !== prev[c.id])
+      .map(c => ({ id: ++floatSeq.current, captainId: c.id, amount: c.cash - prev[c.id] }));
+    if (!added.length) return;
+    setFloats(list => [...list, ...added].slice(-8));
+    const ids = new Set(added.map(f => f.id));
+    floatTimers.current.push(window.setTimeout(() => setFloats(list => list.filter(f => !ids.has(f.id))), life + 80));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [captains]);
+  useEffect(() => () => floatTimers.current.forEach(t => window.clearTimeout(t)), []);
+
+  /**
    * Drag to pan, pinch to zoom. The pane only captures the pointer once it has moved past a few
    * pixels, so a tap on a port still reaches the port; a click that ends a drag is swallowed so
    * letting go over a port does not also lay a course to it.
@@ -243,6 +405,7 @@ export default function MapView({
   const pinch = useRef<number | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    cancelJump();
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1) travelled.current = 0;
     if (pointers.current.size === 2) {
@@ -345,53 +508,125 @@ export default function MapView({
     [season, showPiracy],
   );
 
-  const routePath = useMemo(() => {
+  /** The course being plotted: the line, and a flag at each port after the first with the
+   * distance run to it. */
+  const route = useMemo(() => {
     if (!plannedRoute || plannedRoute.length < 2) return null;
-    const pts = unwrapRun(plannedRoute.map(id => PORT_POINTS[id]).filter(Boolean));
-    return pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
+    const ids = plannedRoute.filter(id => PORT_POINTS[id]);
+    const pts = unwrapRun(ids.map(id => PORT_POINTS[id]));
+    let run = 0;
+    const flags = pts.map((p, i) => {
+      if (i > 0) {
+        const a = ids[i - 1], b = ids[i];
+        const leg = LEGS.find(l => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+        run += leg ? leg.distance : 0;
+      }
+      return { x: p.x, y: p.y, id: ids[i], run, last: i === pts.length - 1 };
+    });
+    return { d: pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(''), flags };
   }, [plannedRoute]);
 
-  /** One full copy of the world's in-map content, offset east or west. */
+  /**
+   * Ships sharing a quay fan out along it instead of stacking on one spot (every fleet starts in the
+   * same port). Display only: her true position, and the sailing tween, are unchanged.
+   */
+  const berths = useMemo(() => {
+    const out: Record<string, { index: number; count: number }> = {};
+    const byPort: Record<string, string[]> = {};
+    for (const s of ships) if (s.location) (byPort[s.location] ??= []).push(s.id);
+    for (const ids of Object.values(byPort)) ids.forEach((id, i) => (out[id] = { index: i, count: ids.length }));
+    return out;
+  }, [ships]);
+  /** The selected ship is drawn last, so her ring and sails sit over any neighbour's. */
+  const drawOrder = useMemo(
+    () => [...ships.filter(s => s.id !== selectedShipId), ...ships.filter(s => s.id === selectedShipId)],
+    [ships, selectedShipId],
+  );
+
+  /** Where a captain's money floats from: their ship in port, else their first ship. */
+  const floatAnchor = (captainId: string): { x: number; y: number } | null => {
+    const mine = ships.filter(s => s.ownerId === captainId);
+    const ship = mine.find(s => s.location) ?? mine[0];
+    const pos = ship ? shipPosition(ship) : null;
+    return pos ? { x: pos.x, y: pos.y } : null;
+  };
+
+  /** The legs worth numbering right now: from the selected ship, along the plotted course, and
+   * out of the port under the pointer. Every other lane stays a faint line. */
+  const activeLegs = useMemo(() => {
+    const set = new Set<string>();
+    const touching = (port: PortId) => {
+      for (const l of LEGS) if (l.a === port || l.b === port) set.add(`${l.a}-${l.b}`);
+    };
+    const sel = ships.find(s => s.id === selectedShipId);
+    if (sel?.location) touching(sel.location);
+    else if (sel?.voyage) {
+      const a = sel.voyage.legFrom, b = sel.voyage.route[0];
+      for (const l of LEGS) if ((l.a === a && l.b === b) || (l.a === b && l.b === a)) set.add(`${l.a}-${l.b}`);
+    }
+    if (hoveredPort) touching(hoveredPort);
+    if (plannedRoute)
+      for (let i = 1; i < plannedRoute.length; i++) {
+        const a = plannedRoute[i - 1], b = plannedRoute[i];
+        for (const l of LEGS) if ((l.a === a && l.b === b) || (l.a === b && l.b === a)) set.add(`${l.a}-${l.b}`);
+      }
+    return set;
+  }, [ships, selectedShipId, hoveredPort, plannedRoute]);
+
+  /** Quays with ships at them get gulls (a few at most, the home port first). */
+  const busyPorts = useMemo(() => {
+    const out: PortId[] = [];
+    const home = PORTS.find(p => p.home)?.id;
+    if (home) out.push(home);
+    for (const s of ships) if (s.location && !out.includes(s.location)) out.push(s.location);
+    return out.slice(0, 4);
+  }, [ships]);
+
+  /** One full copy of the world's in-map content (the coasts are drawn beneath, for every copy). */
   const worldCopy = (offset: number) => (
     <g key={offset} transform={`translate(${offset} 0)`}>
-      {/* A faint engraved swell, so the sea reads as water rather than a flat fill. */}
-      <rect x={0} y={0} width={VB_WIDTH} height={VB_HEIGHT} fill="url(#tr-swell)" pointerEvents="none" />
-      {BACKDROP.graticule.map((d, i) => (
-        <path key={`g${i}`} d={d} stroke={CHART.graticule} strokeWidth={0.7} fill="none" />
-      ))}
-      <path d={BACKDROP.equator} stroke={CHART.equator} strokeWidth={1.1} fill="none" strokeDasharray="10 6" />
-
-      {BACKDROP.land.map((d, i) => (
-        <path key={`l${i}`} d={d} fill={CHART.land} stroke={CHART.coast} strokeWidth={1.1} strokeLinejoin="round" />
-      ))}
-
+      <Landmarks lift={lift} animate={animate} />
+      {animate && (
+        <g className="tr-map-life">
+          <SeaLife lift={lift} />
+        </g>
+      )}
       {drawnLegs.map(leg =>
         // A wrapping leg is drawn from each end, so whichever edge the viewport is looking at has
         // the line running off it.
         (leg.wraps ? [0, leg.x2 > leg.x1 ? -VB_WIDTH : VB_WIDTH] : [0]).map(shift => (
           <g key={`${leg.key}:${shift}`} transform={shift ? `translate(${shift} 0)` : undefined}>
+            {/* Lanes are faint until they matter: brighter, and numbered, only for the legs the
+                selected ship can take, the course being plotted and the port under the pointer. */}
             <line
               x1={leg.x1}
               y1={leg.y1}
               x2={leg.x2}
               y2={leg.y2}
-              stroke={leg.piracy > 0 ? CHART.piracy : CHART.route}
-              strokeWidth={leg.piracy > 0 ? 1.6 : 1.3}
-              strokeDasharray={leg.piracy > 0 ? '2 4' : '5 5'}
-              opacity={leg.piracy > 0 ? 0.85 : 0.75}
+              stroke={leg.piracy > 0 ? KIT.loss : SEA.foam}
+              strokeWidth={(activeLegs.has(leg.key) ? 1.2 : 0.8) * lift}
+              strokeDasharray={leg.piracy > 0 ? `${2 * lift} ${4 * lift}` : `${4 * lift} ${6 * lift}`}
+              strokeLinecap="round"
+              opacity={activeLegs.has(leg.key) ? 0.85 : leg.piracy > 0 ? 0.45 : 0.28}
             />
-            <text
+            {activeLegs.has(leg.key) && <text
               x={(leg.x1 + leg.x2) / 2}
               y={(leg.y1 + leg.y2) / 2 - 6}
-              fill={CHART.distance}
+              fill={SEA.foam}
               fontFamily={FONT.data}
               fontSize={9 * Math.min(lift, 1.3)}
               textAnchor="middle"
               dominantBaseline="middle"
               pointerEvents="none"
+              opacity={0.95}
+              fontWeight={700}
+              paintOrder="stroke"
+              stroke={SEA.deep}
+              strokeWidth={2.4 * Math.min(lift, 1.3)}
+              strokeOpacity={0.6}
             >
               {leg.distance}
-            </text>
+            </text>}
             <WindMark leg={leg} lift={lift} />
             {/* This season's worst weather, a third of the way along; the worst pirate waters two
                 thirds along, clear of the wind chevron and the distance at the midpoint. */}
@@ -401,11 +636,11 @@ export default function MapView({
             {leg.piracy >= 2 && (
               <BlackFlag x={leg.x1 + ((leg.x2 - leg.x1) * 2) / 3} y={leg.y1 + ((leg.y2 - leg.y1) * 2) / 3} lift={lift} />
             )}
-            {leg.piracy > 0 && (
+            {leg.piracy > 0 && activeLegs.has(leg.key) && (
               <text
                 x={(leg.x1 + leg.x2) / 2}
                 y={(leg.y1 + leg.y2) / 2 + 12}
-                fill={CHART.piracy}
+                fill={KIT.loss}
                 fontFamily={FONT.data}
                 fontSize={9}
                 textAnchor="middle"
@@ -419,57 +654,84 @@ export default function MapView({
         )),
       )}
 
-      {routePath && (
-        <path
-          d={routePath}
-          stroke={CHART.routeLive}
-          strokeWidth={3}
-          fill="none"
-          strokeLinecap="round"
-          pointerEvents="none"
-        />
+      {route && (
+        <g pointerEvents="none">
+          {/* The plotted course: a soft underlay and marching ants along it. */}
+          <path d={route.d} stroke={KIT.woodDark} strokeWidth={6 * lift} fill="none" strokeLinecap="round" strokeLinejoin="round" opacity={0.35} />
+          <path
+            d={route.d}
+            stroke={KIT.brassBright}
+            strokeWidth={2.6 * lift}
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={`${9 * lift} ${7 * lift}`}
+            className={animate ? 'tr-map-ants tr-map-anim' : undefined}
+          />
+          {route.flags.slice(1).map((f, i) => (
+            <g key={`${f.id}:${i}`} transform={`translate(${f.x} ${f.y}) scale(${lift})`}>
+              <line x1={3} y1={0} x2={3} y2={-22} stroke={KIT.woodDark} strokeWidth={1.2} />
+              <path
+                d="M3 -22 L19 -18.5 L3 -15 Z"
+                fill={f.last ? KIT.seal : KIT.brassBright}
+                stroke={KIT.woodDark}
+                strokeWidth={0.6}
+                className={animate ? 'tr-map-flutter tr-map-anim' : undefined}
+                style={animate ? { transformOrigin: '0% 50%' } : undefined}
+              />
+              {f.run > 0 && (
+                <text
+                  x={22}
+                  y={-17}
+                  fill={INK}
+                  fontFamily={FONT.data}
+                  fontSize={9}
+                  fontWeight={700}
+                  paintOrder="stroke"
+                  stroke={HALO}
+                  strokeWidth={2.6}
+                  strokeLinejoin="round"
+                  dominantBaseline="middle"
+                >
+                  {f.run}
+                </text>
+              )}
+            </g>
+          ))}
+        </g>
       )}
 
-      {PORTS.map(port => {
+      {PORTS.map((port, idx) => {
         const p = PORT_POINTS[port.id];
         const onContract = contractPorts.has(port.id);
-        const fill = port.home ? CHART.portHome : onContract ? CHART.portContract : CHART.port;
-        const [ox, oy] = LABEL_OFFSET[port.labelSide] ?? LABEL_OFFSET.e;
+        // A ship berths to the north-east of the quay, so a name that would sit over her (north)
+        // steps aside to the west while she is in.
+        const berthed = ships.some(s => s.location === port.id);
+        const side = berthed && port.labelSide === 'n' ? 'w' : port.labelSide;
+        const [ox, oy] = LABEL_OFFSET[side] ?? LABEL_OFFSET.e;
         const dx = ox * lift, dy = oy * lift;
         return (
           <g key={port.id} data-port-id={port.id}>
-            {onContract && (
-              /* pointerEvents="none" is load-bearing: this ring is wider than the port's own mark,
-                 so without it a click landing on the ring's stroke hits decoration and silently
-                 does nothing. Same trap the port labels sit in. */
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r={9 * lift}
-                fill="none"
-                stroke={CHART.portContract}
-                strokeWidth={1.4}
-                opacity={0.8}
-                pointerEvents="none"
+            {/* pointerEvents="none" is load-bearing: the fort and its contract ring are wider than
+                the old mark, so without it a click landing on decoration silently does nothing. */}
+            <g transform={`translate(${p.x} ${p.y}) scale(${lift})`} pointerEvents="none">
+              <PortFort
+                kind={port.home ? 'home' : onContract ? 'contract' : 'plain'}
+                hovered={hoveredPort === port.id}
+                animate={animate}
+                phase={(idx * 0.37) % 1.5}
               />
-            )}
-            <circle
-              cx={p.x}
-              cy={p.y}
-              r={(hoveredPort === port.id ? 6 : 4) * lift}
-              fill={fill}
-              pointerEvents="none"
-            />
+            </g>
             {/* The click target: invisible and larger than the mark, so a finger can find it. */}
             <circle
               cx={p.x}
-              cy={p.y}
-              r={Math.max(9 * lift, 14 / (scale * view.zoom || 1))}
+              cy={p.y - 3 * lift}
+              r={Math.max(10 * lift, 14 / (scale * view.zoom || 1))}
               fill="transparent"
               style={{ cursor: 'pointer' }}
               data-port-hit={port.id}
               onPointerEnter={() => setHoveredPort(port.id)}
-              onPointerLeave={() => setHoveredPort(null)}
+              onPointerLeave={() => setHoveredPort(h => (h === port.id ? null : h))}
               onClick={e => {
                 e.stopPropagation();
                 onPortClick(port.id);
@@ -478,83 +740,184 @@ export default function MapView({
             <text
               x={p.x + dx}
               y={p.y + dy}
-              fill={CHART.label}
+              fill={INK}
               fontFamily={FONT.body}
-              fontSize={13 * lift}
-              textAnchor={LABEL_ANCHOR[port.labelSide] ?? 'start'}
+              fontSize={10.5 * lift}
+              fontWeight={port.home || onContract ? 700 : 600}
+              letterSpacing="0.12em"
+              textAnchor={LABEL_ANCHOR[side] ?? 'start'}
               paintOrder="stroke"
-              stroke={CHART.labelHalo}
-              strokeWidth={3 * lift}
+              stroke={HALO}
+              strokeWidth={2.6 * lift}
+              strokeOpacity={0.62}
               strokeLinejoin="round"
               /* Always-on labels near clickable marks must not eat their clicks. */
               pointerEvents="none"
             >
-              {port.name}
+              {port.name.toUpperCase()}
             </text>
           </g>
         );
       })}
+
+      {animate && (
+        <g className="tr-map-life">
+          <Gulls ports={busyPorts} lift={lift} />
+        </g>
+      )}
 
       {race && <RaceMarks race={race} lift={lift} />}
       {errandPorts.map(id => (
         <AdmiraltyPennant key={id} port={id} lift={lift} />
       ))}
 
-      {ships.map(ship => (
+      {drawOrder.map(ship => (
         <ShipMarker
           key={ship.id}
           ship={ship}
+          berth={berths[ship.id]?.index ?? 0}
+          crowded={(berths[ship.id]?.count ?? 1) > 1}
           colour={colourOf[ship.ownerId] ?? CHART.port}
           selected={ship.id === selectedShipId}
+          hovered={ship.id === hoveredShip}
           captainName={nameOf[ship.ownerId] ?? ''}
           isRival={ship.ownerId !== viewerId}
           racing={race?.runners.has(ship.id) ?? false}
           season={season}
           lift={lift}
+          animate={animate}
+          onClick={onShipClick}
+          onHover={setHoveredShip}
         />
       ))}
+
+      {floats.map(f => {
+        const at = floatAnchor(f.captainId);
+        if (!at) return null;
+        const gain = f.amount > 0;
+        // Over her masts, unless that is off the top of the pane (the home port sits high on the
+        // sheet): then under her keel.
+        const fy = (view.panY + (at.y - 50 * lift) * view.zoom) * scale > 0 ? at.y - 26 * lift : at.y + 34 * lift;
+        return (
+          <g key={f.id} transform={`translate(${at.x} ${fy}) scale(${lift})`} pointerEvents="none">
+            <g className="tr-map-float tr-map-anim">
+              <text
+                textAnchor="middle"
+                fontFamily={FONT.display}
+                fontSize={15}
+                fontWeight={700}
+                fill={gain ? KIT.gain : KIT.loss}
+                paintOrder="stroke"
+                stroke={HALO}
+                strokeWidth={3.4}
+                strokeLinejoin="round"
+              >
+                {(gain ? '+' : '\u2212') + money(Math.abs(f.amount))}
+              </text>
+            </g>
+          </g>
+        );
+      })}
     </g>
   );
+
+  /** The hover card's place in pane pixels: the copy of the port nearest the middle of the pane. */
+  const tip = (() => {
+    if (!hoveredPort || scale <= 0 || dragging) return null;
+    const p = PORT_POINTS[hoveredPort];
+    if (!p) return null;
+    const mid = vbWidth / 2;
+    let sx = view.panX + p.x * view.zoom;
+    const span = VB_WIDTH * view.zoom;
+    while (sx - mid > span / 2) sx -= span;
+    while (mid - sx > span / 2) sx += span;
+    return { x: sx * scale, y: (view.panY + p.y * view.zoom) * scale };
+  })();
+
+  const offsetsKey = copies.join(',');
 
   return (
     <div
       ref={wrapRef}
       className="tr-chart"
-      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: CHART.sea, touchAction: 'none', cursor: dragging ? 'grabbing' : 'grab' }}
+      tabIndex={0}
+      role="region"
+      aria-label="World chart. With the chart focused, arrow keys or W A S D pan, plus and minus zoom, 0 fits."
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+        background: `radial-gradient(ellipse 80% 70% at 50% 45%, ${SEA.mid}, ${SEA.deep})`,
+        touchAction: 'none',
+        cursor: dragging ? 'grabbing' : 'grab',
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onKeyDown={onKeyDown}
       onClickCapture={e => {
         if (travelled.current > DRAG_THRESHOLD) e.stopPropagation();
       }}
     >
+      <MapStyles />
+      <WaveLayer panX={view.panX} panY={view.panY} zoom={view.zoom} scale={scale} />
       <svg
         ref={svgRef}
         viewBox={`0 0 ${vbWidth.toFixed(2)} ${VB_HEIGHT}`}
         preserveAspectRatio="xMinYMin meet"
-        style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none' }}
+        style={{ position: 'relative', display: 'block', width: '100%', height: '100%', userSelect: 'none' }}
         role="img"
         aria-label="World chart of trading ports and sea routes"
       >
         <defs>
-          <pattern id="tr-swell" width={36} height={22} patternUnits="userSpaceOnUse">
-            <path d="M2 8 q4 -3 8 0 t8 0" fill="none" stroke={CHART.graticule} strokeWidth={0.8} opacity={0.75} />
-            <path d="M20 19 q4 -3 8 0 t8 0" fill="none" stroke={CHART.graticule} strokeWidth={0.8} opacity={0.5} />
-          </pattern>
+          <LandDefs />
+          <radialGradient id="tr-ship-shadow">
+            <stop offset="0" stopColor="var(--tr-wood-edge, #3a2210)" stopOpacity={0.45} />
+            <stop offset="0.6" stopColor="var(--tr-wood-edge, #3a2210)" stopOpacity={0.22} />
+            <stop offset="1" stopColor="var(--tr-wood-edge, #3a2210)" stopOpacity={0} />
+          </radialGradient>
+          <radialGradient id="tr-trail">
+            <stop offset="0" stopColor="var(--tr-sea-foam, #eef8f1)" stopOpacity={0.9} />
+            <stop offset="1" stopColor="var(--tr-sea-foam, #eef8f1)" stopOpacity={0} />
+          </radialGradient>
         </defs>
-        {/* Outside the transformed group on purpose: inside it, it would pan away. */}
-        <rect x={0} y={0} width={vbWidth} height={VB_HEIGHT} fill={CHART.sea} />
 
         <g transform={`translate(${view.panX} ${view.panY}) scale(${view.zoom})`}>
+          <SeaBands offsets={offsetsKey} under={baked?.under ?? null} />
+          <Land offsets={offsetsKey} relief={baked?.relief ?? null} />
           {copies.map(worldCopy)}
         </g>
 
         {/* Fixed to the pane, not the world: a compass rose and the chart's cartouche, kept clear
             of the panels and of the controls along the bottom edge. */}
         <CompassRose x={insetL + 58} y={VB_HEIGHT - insetB - 70} />
-        {vbWidth - insetL - insetR > 700 && <Cartouche x={(insetL + vbWidth - insetR) / 2 - 106} y={14} />}
+        {/* Bottom left beside the rose: at the top it sat over the home waters, where the fleets start. */}
+        {vbWidth - insetL - insetR > 700 && <Cartouche x={insetL + 112} y={VB_HEIGHT - insetB - 70} />}
       </svg>
+
+      {/* Over the chart, under the panels: cloud shadows drifting a little slower than the pan,
+          and the sheet's paper grain. Neither takes a pointer. */}
+      <CloudLayer panPx={view.panX * scale} width={size.w} />
+      <Vignette />
+      <Grain url={baked?.grain ?? null} dark={typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'} />
+
+      {tip && hoveredPort && (
+        <PortTooltip
+          portId={hoveredPort}
+          x={tip.x}
+          y={tip.y}
+          minX={inset?.left ?? 0}
+          maxX={size.w - (inset?.right ?? 0)}
+          paneH={size.h - (inset?.bottom ?? 0)}
+          contracts={contracts}
+          ships={ships}
+          captains={captains}
+          season={season}
+          showPiracy={showPiracy}
+        />
+      )}
 
       <div className="tr-zoom" style={{ ...zoomControls, right: 10 + (inset?.right ?? 0), bottom: 10 + (inset?.bottom ?? 0) }}>
         <button style={zoomButton} onClick={() => zoomBy(1.4)} aria-label="Zoom in (+)" title="Zoom in (+)">
@@ -611,7 +974,7 @@ function WindMark({
       <path
         d={`M${-size} ${-size * 0.72} L${size} 0 L${-size} ${size * 0.72}`}
         fill="none"
-        stroke={CHART.windFair}
+        stroke={KIT.brassBright}
         strokeWidth={1.5}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -639,10 +1002,23 @@ function ShipMarker({
   racing,
   season,
   lift = 1,
+  hovered = false,
+  animate = true,
+  onClick,
+  onHover,
+  berth = 0,
+  crowded = false,
 }: {
   ship: Ship;
+  /** Her place among the ships at the same quay (0 nearest), and whether she has neighbours. */
+  berth?: number;
+  crowded?: boolean;
   colour: string;
   selected: boolean;
+  hovered?: boolean;
+  animate?: boolean;
+  onClick?: (shipId: string) => void;
+  onHover?: (shipId: string | null) => void;
   captainName: string;
   isRival: boolean;
   racing: boolean;
@@ -693,7 +1069,20 @@ function ShipMarker({
   // she is never drawn one frame at the destination first.
   const { t, playing: underWay, skip } = useTween(sail ? sail.id : null, sail ? sail.baseMs : 0);
   useSkipOnInput(underWay, skip);
-  const at = underWay && sail ? pointAlong(sail.pts, easeInOut(t)) : null;
+  const eased = easeInOut(t);
+  const at = underWay && sail ? pointAlong(sail.pts, eased) : null;
+  // The hop: she lifts a little off the water over each stretch between ports and settles at the
+  // next, like a counter moved across a board. Her shadow stays on the water.
+  const hop = at ? Math.min(5, (at.segLen * 0.04) / Math.max(lift, 0.01)) * Math.sin(Math.PI * at.segT) : 0;
+  // A soft trail fading behind her, sampled back along the same eased course.
+  const trail =
+    at && sail
+      ? Array.from({ length: 13 }, (_, i) => (eased - i * 0.03 > 0 ? pointAlong(sail.pts, Math.max(0, eased - i * 0.03)) : null)).filter(
+          (p): p is NonNullable<typeof p> => p !== null,
+        )
+      : [];
+  // A splash when a passage ends at a quay (keyed by the passage, so it plays once).
+  const splashKey = !underWay && sail && ship.location && animate ? sail.id : null;
 
   useEffect(() => {
     if (at) last.current = { x: at.x, y: at.y };
@@ -703,11 +1092,22 @@ function ShipMarker({
   const { x, y, heading, wake } = at ? { ...pos, x: at.x, y: at.y, heading: at.heading, wake: null } : pos;
 
   const dest = destinationOf(ship);
-  const laden = ship.hold.length > 0;
-  const size = selected ? 15 : 12;
+  const moving = underWay || ship.voyage != null;
+  // Side-on sprite: she faces east or west by her heading (90 is due east); in port, east.
+  const facing: 'e' | 'w' = Math.sin((heading * Math.PI) / 180) < -0.05 ? 'w' : 'e';
+  const phase = (hashOf(ship.id) % 1000) / 1000 * 3.4;
+  const clickable = Boolean(onClick);
+  // In port she is nudged further off the quay as the port's mark grows with `lift`, and fanned
+  // out along it by her berth.
+  const bx = ship.location ? 13 * (lift - 1) + berth * 10 * lift : 0;
+  const by = ship.location ? -13 * (lift - 1) - berth * 7 * lift : 0;
+  const berthTransform = bx || by || lift !== 1 ? `translate(${bx} ${by}) scale(${lift})` : undefined;
+  // Names on a crowded quay only for the ship in hand or under the pointer; at sea, always.
+  const showName = !ship.location || selected || hovered;
+  void crowded;
 
   return (
-    <g pointerEvents="none">
+    <g pointerEvents="none" data-ship-id={ship.id}>
       {/* Where she has come from on this leg, so a rival's direction is readable at a glance. */}
       {wake && (
         <line
@@ -716,11 +1116,26 @@ function ShipMarker({
           x2={x}
           y2={y}
           stroke={colour}
-          strokeWidth={selected ? 2.4 : 1.6}
-          strokeDasharray="3 4"
-          opacity={0.55}
+          strokeWidth={(selected ? 2 : 1.3) * lift}
+          strokeDasharray={`${3 * lift} ${4 * lift}`}
+          strokeLinecap="round"
+          opacity={0.5}
         />
       )}
+      {trail.length > 1 &&
+        trail.slice(1).map((p, i) => (
+          <line
+            key={i}
+            x1={trail[i].x}
+            y1={trail[i].y}
+            x2={p.x}
+            y2={p.y}
+            stroke={SEA.foam}
+            strokeWidth={(3.6 - i * 0.24) * lift}
+            strokeLinecap="round"
+            opacity={0.85 * (1 - i / trail.length)}
+          />
+        ))}
       <g
         style={{
           transform: `translate(${x}px, ${y}px)`,
@@ -729,62 +1144,36 @@ function ShipMarker({
       >
       {/* Enlarged about her own centre; a ship in port is also nudged further off the quay, since
           the port's mark has grown with her. */}
-      <g transform={lift !== 1 ? `translate(${ship.location ? 13 * (lift - 1) : 0} ${ship.location ? -13 * (lift - 1) : 0}) scale(${lift})` : undefined}>
-      <g transform={`rotate(${heading})`}>
-        {selected && (
-          <circle cx={0} cy={0} r={size + 7} fill="none" stroke={colour} strokeWidth={2} opacity={0.9} />
-        )}
-        {/* A dark keel under the hull so a pale colour still reads on pale sea. */}
-        <path d={hullPath(size)} fill={CHART.labelHalo} opacity={0.85} transform="translate(0 1.5)" />
-        {/* A clipper seen from aloft: a long fine hull, pointed bow, and her yards braced across. */}
-        <path
-          d={hullPath(size)}
-          fill={colour}
-          fillOpacity={laden ? 1 : 0.55}
-          stroke={CHART.port}
-          strokeWidth={0.9}
-          strokeLinejoin="round"
+      <g transform={berthTransform}>
+        <ShipSprite
+          colour={colour}
+          facing={facing}
+          selected={selected}
+          hovered={hovered}
+          moving={moving}
+          cargo={ship.hold.map(lot => lot.good)}
+          racing={racing}
+          damaged={Boolean(ship.damaged)}
+          animate={animate}
+          phase={phase}
+          hop={hop}
         />
-        {[-0.42, 0.02, 0.44].map((f, i) => {
-          const half = size * (0.62 - Math.abs(f) * 0.28);
-          const broken = ship.damaged && i === 0;
-          return (
-            <path
-              key={f}
-              d={`M${-half} ${size * f} Q0 ${size * f - size * 0.22} ${half} ${size * f}`}
-              fill="none"
-              stroke={broken ? CHART.damage : CHART.labelHalo}
-              strokeWidth={broken ? 1.4 : 2.1}
-              strokeLinecap="round"
-              strokeDasharray={broken ? '2 2' : undefined}
-              opacity={0.95}
-            />
-          );
-        })}
-        {/* Cargo pips along her centreline: how full she is, without needing a panel. */}
-        {laden &&
-          ship.hold.map((lot, i) => (
-            <rect
-              key={i}
-              x={-1.4}
-              y={size * 0.62 - i * 3.2}
-              width={2.8}
-              height={2.4}
-              fill={racing && lot.good === 'tea' ? CHART.tea : CHART.port}
-              opacity={0.9}
-            />
-          ))}
-        {racing && (
-          <path d={`M0 ${-size * 0.2} l${size * 0.75} ${-size * 0.35} l${-size * 0.75} ${-size * 0.2} Z`} fill={CHART.tea} stroke={CHART.port} strokeWidth={0.5} />
+        {splashKey !== null && (
+          <g key={splashKey} pointerEvents="none">
+            <ellipse cx={0} cy={3.6} rx={12} ry={3.4} fill="none" stroke={SEA.foam} strokeWidth={1.2} className="tr-map-splash tr-map-anim" />
+            <ellipse cx={0} cy={3.6} rx={7} ry={2} fill="none" stroke={SEA.foam} strokeWidth={0.9} className="tr-map-splash tr-map-anim" style={{ animationDelay: '120ms' }} />
+            {[-6, -2, 3, 7].map((dx, i) => (
+              <circle key={i} cx={dx} cy={1 - (i % 2) * 1.5} r={0.8} fill={SEA.foam} className="tr-map-drop tr-map-anim" style={{ animationDelay: `${i * 40}ms` }} />
+            ))}
+          </g>
         )}
-      </g>
-      {/* Renown, as stars over a ship that has earned it. Unrotated, so they always read upright. */}
+      {/* Renown, as stars over a ship that has earned it. */}
       {(ship.renown ?? 0) >= RENOWN_SMART &&
         Array.from({ length: (ship.renown ?? 0) >= RENOWN_FAMOUS ? 2 : 1 }, (_, i) => (
           <path
             key={i}
             d="M0 -3.2 L0.9 -1 L3.2 -1 L1.4 0.4 L2 2.7 L0 1.4 L-2 2.7 L-1.4 0.4 L-3.2 -1 L-0.9 -1 Z"
-            transform={`translate(${-size * 0.9 - i * 6.5} ${-size * 0.9})`}
+            transform={`translate(${-12 - i * 6.5} -16)`}
             fill={CHART.tea}
             stroke={CHART.port}
             strokeWidth={0.4}
@@ -792,27 +1181,60 @@ function ShipMarker({
         ))}
       {ship.damaged && (
         <path
-          d={`M${size * 0.7} ${-size * 0.9} l5 5 m0 -5 l-5 5`}
+          d="M12 -16 l5 5 m0 -5 l-5 5"
           stroke={CHART.damage}
           strokeWidth={1.8}
           strokeLinecap="round"
         />
       )}
-      <text
-        x={0}
-        y={size + 13}
-        fill={colour}
-        fontFamily={FONT.data}
-        fontSize={10}
-        textAnchor="middle"
-        paintOrder="stroke"
-        stroke={CHART.labelHalo}
-        strokeWidth={3}
-        strokeLinejoin="round"
-        opacity={isRival ? 0.95 : 0.75}
-      >
-        {isRival ? captainName : ship.name}
-      </text>
+      {showName && (() => {
+        // A small pennant in her captain's colour beside a name in the chart's own ink: the colour
+        // identifies, the ink reads, in either mode.
+        const text = isRival ? captainName : ship.name;
+        const ly = ship.location ? -27 : 17;
+        const half = text.length * 2.75;
+        return (
+          <g>
+            <path d={`M${-half - 6} ${ly - 6.4} l4.6 2.2 l-4.6 2.2 Z`} fill={colour} stroke="var(--tr-wood-edge, #3a2210)" strokeWidth={0.4} />
+            <text
+              x={1.5}
+              y={ly}
+              fill={INK}
+              fontFamily={FONT.body}
+              fontSize={9}
+              fontWeight={selected ? 700 : 600}
+              letterSpacing="0.04em"
+              textAnchor="middle"
+              paintOrder="stroke"
+              stroke={HALO}
+              strokeWidth={2.6}
+              strokeOpacity={0.7}
+              strokeLinejoin="round"
+            >
+              {text}
+            </text>
+          </g>
+        );
+      })()}
+      {/* The click target: the whole sprite, only when the chart takes ship clicks. */}
+      {clickable && (
+        <rect
+          x={-14}
+          y={-24}
+          width={32}
+          height={30}
+          fill="transparent"
+          pointerEvents="all"
+          style={{ cursor: 'pointer' }}
+          data-ship-hit={ship.id}
+          onPointerEnter={() => onHover?.(ship.id)}
+          onPointerLeave={() => onHover?.(null)}
+          onClick={e => {
+            e.stopPropagation();
+            onClick?.(ship.id);
+          }}
+        />
+      )}
       </g>
       </g>
       <title>
@@ -822,6 +1244,13 @@ function ShipMarker({
       </title>
     </g>
   );
+}
+
+/** A small stable hash, so each ship bobs out of step with the rest. */
+function hashOf(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
 }
 
 type Pt = { x: number; y: number };
@@ -892,7 +1321,7 @@ function pathLength(pts: Pt[]): number {
 }
 
 /** The point a fraction `t` of the way along a polyline, and the heading of that stretch. */
-function pointAlong(pts: Pt[], t: number): Pt & { heading: number } {
+function pointAlong(pts: Pt[], t: number): Pt & { heading: number; segT: number; segLen: number } {
   const total = pathLength(pts);
   let left = total * Math.min(1, Math.max(0, t));
   for (let i = 1; i < pts.length; i++) {
@@ -906,12 +1335,14 @@ function pointAlong(pts: Pt[], t: number): Pt & { heading: number } {
         x: a.x + (b.x - a.x) * f,
         y: a.y + (b.y - a.y) * f,
         heading: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 90,
+        segT: f,
+        segLen: seg,
       };
     }
     left -= seg;
   }
   const end = pts[pts.length - 1];
-  return { ...end, heading: 0 };
+  return { ...end, heading: 0, segT: 1, segLen: 0 };
 }
 
 /** Where a ship is drawn, which way she heads, and the start of her leg for the wake. */
@@ -945,10 +1376,6 @@ function shipPosition(
   }
   return { x, y, heading, wake };
 }
-
-/** A clipper hull from above, bow up: fine entry, full quarters, a square transom. */
-const hullPath = (s: number) =>
-  `M0 ${-s} C${s * 0.42} ${-s * 0.55} ${s * 0.48} ${s * 0.35} ${s * 0.3} ${s * 0.86} L${-s * 0.3} ${s * 0.86} C${-s * 0.48} ${s * 0.35} ${-s * 0.42} ${-s * 0.55} 0 ${-s} Z`;
 
 /**
  * The race on the chart: a tea chest at each port the new season comes down to, and a chequered
@@ -1030,7 +1457,7 @@ function AdmiraltyPennant({ port, lift = 1 }: { port: PortId; lift?: number }) {
   );
 }
 
-/** An eight-point compass rose, engraved in the chart's own coast colour. */
+/** An eight-point compass rose in brass on a dark wooden boss. */
 function CompassRose({ x, y }: { x: number; y: number }) {
   const r = 36;
   const point = (angle: number, long: boolean) => {
@@ -1038,37 +1465,53 @@ function CompassRose({ x, y }: { x: number; y: number }) {
     const w = long ? 7 : 5;
     return (
       <g key={angle} transform={`rotate(${angle})`}>
-        <path d={`M0 ${-len} L${w} 0 L0 0 Z`} fill={CHART.coast} opacity={0.85} />
-        <path d={`M0 ${-len} L${-w} 0 L0 0 Z`} fill={CHART.land} stroke={CHART.coast} strokeWidth={0.7} />
+        <path d={`M0 ${-len} L${w} 0 L0 0 Z`} fill={KIT.brass} />
+        <path d={`M0 ${-len} L${-w} 0 L0 0 Z`} fill={KIT.brassBright} stroke={KIT.woodDark} strokeWidth={0.6} />
       </g>
     );
   };
   return (
-    <g transform={`translate(${x} ${y})`} pointerEvents="none" opacity={0.9}>
-      <circle r={r * 0.78} fill="none" stroke={CHART.coast} strokeWidth={0.8} />
-      <circle r={r * 0.7} fill="none" stroke={CHART.coast} strokeWidth={0.4} strokeDasharray="1.5 2.5" />
+    <g transform={`translate(${x} ${y})`} pointerEvents="none">
+      <circle r={r * 0.86} fill={KIT.woodDark} opacity={0.55} />
+      <circle r={r * 0.8} fill="none" stroke={KIT.brass} strokeWidth={2} />
+      <circle r={r * 0.7} fill="none" stroke={KIT.rope} strokeWidth={0.6} strokeDasharray="1.5 2.5" />
       {[45, 135, 225, 315].map(a => point(a, false))}
       {[0, 90, 180, 270].map(a => point(a, true))}
-      <circle r={3} fill={CHART.coast} />
-      <text y={-r - 6} textAnchor="middle" fontFamily={FONT.body} fontSize={13} fontWeight={700} fill={CHART.label}>
+      <circle r={3.2} fill={KIT.seal} stroke={KIT.woodDark} strokeWidth={0.6} />
+      <text
+        y={-r - 6}
+        textAnchor="middle"
+        fontFamily={FONT.display}
+        fontSize={14}
+        fontWeight={700}
+        fill={KIT.brassBright}
+        paintOrder="stroke"
+        stroke={KIT.woodDark}
+        strokeWidth={3}
+      >
         N
       </text>
     </g>
   );
 }
 
-/** The chart's title block, after the cartouches on Admiralty sheets. */
+/** The chart's title block: a carved board with a brass rim and a wax seal, after the cartouches on
+ * old sheets. */
 function Cartouche({ x, y }: { x: number; y: number }) {
   return (
     <g transform={`translate(${x} ${y})`} pointerEvents="none">
-      <rect x={0} y={0} width={212} height={54} fill={CHART.land} stroke={CHART.coast} strokeWidth={1.2} opacity={0.92} />
-      <rect x={4} y={4} width={204} height={46} fill="none" stroke={CHART.coast} strokeWidth={0.5} />
-      <text x={106} y={24} textAnchor="middle" fontFamily={FONT.display} fontSize={15} fill={CHART.label} letterSpacing="0.06em">
+      <rect x={0} y={2} width={212} height={54} rx={6} fill={KIT.woodDark} opacity={0.35} />
+      <rect x={0} y={0} width={212} height={54} rx={6} fill={LANDC.sand} stroke={KIT.woodDark} strokeWidth={2} />
+      <rect x={4} y={4} width={204} height={46} rx={4} fill="none" stroke={KIT.brass} strokeWidth={1.2} />
+      <path d="M10 27 h18 M184 27 h18" stroke={KIT.rope} strokeWidth={1.4} strokeDasharray="3 2" />
+      <text x={106} y={24} textAnchor="middle" fontFamily={FONT.display} fontSize={15} fill={INK} letterSpacing="0.06em">
         THE TEA RACE
       </text>
-      <text x={106} y={40} textAnchor="middle" fontFamily={FONT.body} fontSize={10} fontStyle="italic" fill={CHART.distance}>
+      <text x={106} y={40} textAnchor="middle" fontFamily={FONT.body} fontSize={10} fontStyle="italic" fill={INK} opacity={0.8}>
         A chart of the clipper routes, 1860s
       </text>
+      <circle cx={200} cy={48} r={8} fill={KIT.seal} stroke={KIT.woodDark} strokeWidth={0.8} />
+      <path d="M196 48 h8 M200 44 v8" stroke={KIT.brassBright} strokeWidth={1} opacity={0.8} />
     </g>
   );
 }
@@ -1082,19 +1525,18 @@ const zoomControls: React.CSSProperties = {
   gap: 6,
 };
 
-/* Driven by the chart palette, not hardcoded — these sit on the sea, so they have to change with
-   it. A dark-chart button over the pale printed board would be a black box in the ocean. */
+/* Brass-rimmed buttons on the HUD's own panel colours, which carry the AA contrast in both modes. */
 const zoomButton: React.CSSProperties = {
   width: 44,
   height: 44,
-  border: `1px solid ${CHART.coast}`,
-  background: CHART.sea,
-  // The label ink, not the coastline: the coast colour on the sea is a line colour, too faint for
-  // the symbols (about 3.2:1 on the printed chart).
-  color: CHART.label,
+  border: `2px solid ${KIT.brass}`,
+  outline: `1px solid ${KIT.woodDark}`,
+  background: UI.panelRaised,
+  color: UI.text,
   fontFamily: FONT.data,
   fontSize: '1.1rem',
   lineHeight: 1,
   cursor: 'pointer',
-  borderRadius: 2,
+  borderRadius: 6,
+  boxShadow: `0 2px 6px ${UI.shadow}`,
 };

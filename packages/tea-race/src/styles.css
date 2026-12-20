@@ -38,8 +38,12 @@
   --ui-press: rgba(60, 45, 20, 0.14);
 
   /* UI kit (lib/kit.css). Every line is a --ui-* reference, so the dark block below needs none. */
-  --kit-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --kit-radius: 2px;
+  /* Two voices only: a refined book serif for names and headings, a humanist sans for everything a
+     player reads at a glance, figures tabular. System fonts only (the CSP allows no font hosts). */
+  --tr-font-display: "Iowan Old Style", "Charter", "Bitstream Charter", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --tr-font-ui: "Seravek", "Avenir Next", "Segoe UI Variable Text", "Segoe UI", Inter, "Noto Sans", Ubuntu, Cantarell, system-ui, sans-serif;
+  --kit-font: var(--tr-font-ui);
+  --kit-radius: 8px;
   --kit-font-size: 0.82rem;
   --kit-font-size-small: 0.74rem;
   --kit-pad: 0.35rem 0.65rem;
@@ -56,6 +60,69 @@
   --kit-danger: var(--ui-bad);
   --kit-hover: var(--ui-hover);
   --kit-press: var(--ui-press);
+
+  /*
+   * The Command Deck (tea-race-command-deck-design.md): a golden-age-of-sail chart table. theme.ts
+   * hands these out as HUD.*. Light mode is the table in sunlight. --tr-hud-text, -soft, -accent,
+   * --tr-gain and --tr-loss all clear WCAG AA (4.5:1) on --tr-hud-panel and --tr-hud-slot;
+   * --tr-on-wood clears it on both wood stops, --tr-on-seal on both seal stops, and --tr-wood-edge
+   * on both brass stops (the plate and the hotkey badge).
+   */
+  --tr-sea-deep: #1d5878;
+  --tr-sea-mid: #2c86a6;
+  --tr-sea-shallow: #5cc6c2;
+  --tr-sea-foam: #eef8f1;
+  --tr-sand: #e9d39e;
+  --tr-jungle: #4d8038;
+  --tr-jungle-dark: #2c5424;
+  --tr-wood: #8a5a32;
+  --tr-wood-dark: #5c381b;
+  --tr-wood-edge: #3a2210;
+  --tr-wood-grain: rgba(42, 22, 8, 0.16);
+  --tr-wood-shine: rgba(255, 236, 200, 0.22);
+  --tr-brass: #c8963a;
+  --tr-brass-bright: #e8c574;
+  --tr-rope: #c9a86a;
+  --tr-rope-dark: #8c6c38;
+  --tr-seal: #b3302a;
+  --tr-seal-dark: #6e1712;
+  --tr-hud-panel: #f8f1e0;
+  --tr-hud-slot: #efe3c6;
+  --tr-hud-text: #2b1c0e;
+  --tr-hud-text-soft: #5c4630;
+  --tr-hud-accent: #7a4b0c;
+  --tr-on-wood: #fff6e2;
+  --tr-on-seal: #fff4dc;
+  --tr-gain: #2c6527;
+  --tr-loss: #a12d27;
+  --tr-select: #f2c94c;
+  --tr-select-glow: rgba(242, 201, 76, 0.45);
+  --tr-gain-glow: rgba(44, 101, 39, 0.35);
+  --tr-loss-glow: rgba(161, 45, 39, 0.35);
+  --tr-float-halo: rgba(255, 248, 230, 0.92);
+  --tr-hud-shadow: rgba(40, 22, 8, 0.35);
+  /* The portraits' sky and canvas. */
+  --tr-sky: #cde8ea;
+  --tr-sky-high: #f4ead0;
+  --tr-sail: #fbf4e2;
+  --tr-sail-shade: #ddcca6;
+  /* Round two: the premium layer. Cards, hairlines, layered shadows, lacquered buttons, coins. */
+  --tr-card: #f8f1e0;
+  --tr-card-raised: #fffaf0;
+  --tr-hairline: #d3b97f;
+  --tr-hairline-soft: rgba(160, 120, 50, 0.22);
+  --tr-btn-top: #925f33;
+  --tr-btn-bottom: #6f4420;
+  --tr-chip: #e9cf8f;
+  --tr-coin: #e3b44a;
+  --tr-coin-dark: #9a6a12;
+  --tr-specular: rgba(255, 255, 255, 0.55);
+  --tr-specular-soft: rgba(255, 255, 255, 0.7);
+  --tr-shadow-contact: rgba(60, 36, 12, 0.18);
+  --tr-shadow-ambient: rgba(60, 36, 12, 0.22);
+  --tr-bevel-dark: rgba(30, 15, 4, 0.35);
+  --tr-seal-glow: rgba(200, 52, 42, 0.45);
+  --tr-quiet-rule: rgba(110, 80, 40, 0.28);
 }
 :root[data-theme="dark"] {
   --ui-ground: #0d1419;
@@ -83,11 +150,69 @@
   --ui-bad-rule: rgba(208, 114, 123, 0.4);
   --ui-hover: rgba(230, 221, 201, 0.07);
   --ui-press: rgba(230, 221, 201, 0.14);
+
+  /* The Command Deck by lantern light. */
+  --tr-sea-deep: #0a1c2b;
+  --tr-sea-mid: #12394f;
+  --tr-sea-shallow: #1f6b74;
+  --tr-sea-foam: #a8d2cc;
+  --tr-sand: #8a744d;
+  --tr-jungle: #2f5a2e;
+  --tr-jungle-dark: #19381c;
+  --tr-wood: #5a3a1f;
+  --tr-wood-dark: #2e1a0b;
+  --tr-wood-edge: #140a03;
+  --tr-wood-grain: rgba(0, 0, 0, 0.28);
+  --tr-wood-shine: rgba(255, 210, 140, 0.14);
+  --tr-brass: #c9953f;
+  --tr-brass-bright: #f0cc78;
+  --tr-rope: #8f7448;
+  --tr-rope-dark: #4f3d22;
+  --tr-seal: #b83a2f;
+  --tr-seal-dark: #6a1a13;
+  --tr-hud-panel: #231910;
+  --tr-hud-slot: #170f08;
+  --tr-hud-text: #f2e3c4;
+  --tr-hud-text-soft: #c9b08a;
+  --tr-hud-accent: #e8b860;
+  --tr-on-wood: #f8eacb;
+  --tr-on-seal: #fff1d6;
+  --tr-gain: #93c977;
+  --tr-loss: #ec8a7c;
+  --tr-select: #ffd866;
+  --tr-select-glow: rgba(255, 216, 102, 0.4);
+  --tr-gain-glow: rgba(147, 201, 119, 0.35);
+  --tr-loss-glow: rgba(236, 138, 124, 0.35);
+  --tr-float-halo: rgba(12, 7, 2, 0.88);
+  --tr-hud-shadow: rgba(0, 0, 0, 0.6);
+  --tr-sky: #1b2c3c;
+  --tr-sky-high: #3a2e22;
+  --tr-sail: #dccdaa;
+  --tr-sail-shade: #a6957a;
+  --tr-card: #231910;
+  --tr-card-raised: #2c2016;
+  --tr-hairline: #6e5532;
+  --tr-hairline-soft: rgba(240, 204, 120, 0.14);
+  --tr-btn-top: #704a28;
+  --tr-btn-bottom: #3b2311;
+  --tr-chip: #d9b56a;
+  --tr-coin: #f0c35a;
+  --tr-coin-dark: #8a5d0e;
+  --tr-specular: rgba(255, 236, 200, 0.22);
+  --tr-specular-soft: rgba(255, 230, 180, 0.08);
+  --tr-shadow-contact: rgba(0, 0, 0, 0.45);
+  --tr-shadow-ambient: rgba(0, 0, 0, 0.5);
+  --tr-bevel-dark: rgba(0, 0, 0, 0.45);
+  --tr-seal-glow: rgba(255, 120, 90, 0.4);
+  --tr-quiet-rule: rgba(240, 204, 120, 0.2);
 }
 
 body {
   background: var(--ui-ground);
   color: var(--ui-text);
+  font-family: var(--tr-font-ui);
+  /* Figures line up in every column and counter. */
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 * {
@@ -190,8 +315,11 @@ button:focus:not(:focus-visible) {
   display: flex;
   flex-direction: column;
   background: var(--ui-ground);
-  border: 1px solid var(--ui-rule-strong);
-  box-shadow: 0 14px 40px var(--ui-shadow);
+  /* A soft card: a fine brass hairline, a 12px corner, a tight contact shadow and a wide ambient one. */
+  border: 1px solid var(--tr-hairline);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px var(--tr-shadow-contact), 0 18px 44px -12px var(--tr-shadow-ambient);
   visibility: hidden;
   transition: transform 0.25s ease, visibility 0s linear 0.25s;
 }
@@ -216,6 +344,7 @@ button:focus:not(:focus-visible) {
     width: auto;
     height: 58%;
     border-width: 1px 0 0;
+    border-radius: 14px 14px 0 0;
     transform: translateY(calc(100% + 20px));
   }
   .tr-launcher { font-size: 0.8rem !important; padding: 0.35rem 0.55rem !important; }
@@ -277,4 +406,549 @@ button:focus:not(:focus-visible) {
 }
 .tr-drift {
   animation: tr-drift 5s ease-in-out infinite;
+}
+
+
+/* ==========================================================================================
+ * The Command Deck HUD (tea-race-command-deck-design.md), round two: restraint.
+ *
+ *   - Carved wood only on the outer rails (.tr-hud-rail, and the header and command deck, which
+ *     wear .tr-hud-frame). Rivets on the rails' corners only.
+ *   - Everything inside is a soft parchment card: a fine brass hairline, 12px corners, a tight
+ *     contact shadow under a wide ambient one.
+ *   - Two type voices: --tr-font-display (names, headings) and --tr-font-ui (controls and figures,
+ *     tabular). No monospace in the HUD.
+ *
+ * Contrast-audit note (scripts/ui-check/audit.cjs measures text against every gradient stop in its
+ * ancestors' background-image): text sits on solid faces or on gradients whose every stop clears
+ * AA. The wood, grain and rivets of a rail are painted on its ::before, masked to the border ring;
+ * the seal's highlight and glow are pseudo-elements below its text (isolation: isolate).
+ *
+ * Motion: every duration reads --tm-motion (1, 0.4 or 0, set by lib/motion.ts on <html
+ * data-motion>); every animation stops outright under data-motion="off" and prefers-reduced-motion.
+ * ========================================================================================== */
+
+/* ---- Type ---------------------------------------------------------------------------------- */
+
+.tr-display { font-family: var(--tr-font-display); font-weight: 600; letter-spacing: 0.005em; }
+.tr-ui { font-family: var(--tr-font-ui); }
+.tr-num { font-family: var(--tr-font-ui); font-variant-numeric: tabular-nums lining-nums; }
+/* A small tracked label above a figure or a section ("MONEY", "ORDERS"). */
+.tr-eyebrow {
+  font-family: var(--tr-font-ui);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tr-hud-text-soft);
+}
+
+/* ---- Cards (the default .tr-hud-frame) ----------------------------------------------------- */
+
+.tr-hud-frame,
+.tr-hud-card {
+  --tr-frame: 0px;
+  position: relative;
+  border: 1px solid var(--tr-hairline);
+  border-radius: 12px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font-family: var(--tr-font-ui);
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    0 1px 2px var(--tr-shadow-contact),
+    0 16px 36px -12px var(--tr-shadow-ambient);
+}
+/* Historically "rope edging": now a card with a second, softer hairline just inside the first. */
+.tr-hud-frame--rope {
+  box-shadow:
+    inset 0 0 0 3px var(--tr-card),
+    inset 0 0 0 4px var(--tr-hairline-soft),
+    0 1px 2px var(--tr-shadow-contact),
+    0 16px 36px -12px var(--tr-shadow-ambient);
+}
+
+/* ---- Rails: the carved wood around the screen's edges -------------------------------------- */
+
+.tr-hud-rail,
+.tr-hud-frame.tr-header,
+.tr-hud-frame.tr-command-deck {
+  --tr-frame: 5px;
+  position: relative;
+  border: var(--tr-frame) solid transparent;
+  background-color: var(--tr-card);
+  background-clip: padding-box;
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline),
+    inset 0 1px 0 1px var(--tr-specular-soft),
+    0 0 0 1px var(--tr-wood-edge),
+    0 6px 22px -6px var(--tr-shadow-ambient);
+}
+.tr-hud-rail::before,
+.tr-hud-frame.tr-header::before,
+.tr-hud-frame.tr-command-deck::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--tr-frame));
+  padding: var(--tr-frame);
+  border-radius: inherit;
+  pointer-events: none;
+  /* Brass rivets at the four corners, a varnish highlight, a whisper of grain, and the wood. */
+  background:
+    radial-gradient(circle at 45% 40%, var(--tr-brass-bright) 0 0.9px, var(--tr-brass) 1.7px, var(--tr-wood-edge) 2.2px, transparent 2.6px) left 0 top 0 / 10px 10px no-repeat,
+    radial-gradient(circle at 45% 40%, var(--tr-brass-bright) 0 0.9px, var(--tr-brass) 1.7px, var(--tr-wood-edge) 2.2px, transparent 2.6px) right 0 top 0 / 10px 10px no-repeat,
+    radial-gradient(circle at 45% 40%, var(--tr-brass-bright) 0 0.9px, var(--tr-brass) 1.7px, var(--tr-wood-edge) 2.2px, transparent 2.6px) left 0 bottom 0 / 10px 10px no-repeat,
+    radial-gradient(circle at 45% 40%, var(--tr-brass-bright) 0 0.9px, var(--tr-brass) 1.7px, var(--tr-wood-edge) 2.2px, transparent 2.6px) right 0 bottom 0 / 10px 10px no-repeat,
+    linear-gradient(180deg, var(--tr-wood-shine), transparent 60%),
+    repeating-linear-gradient(92deg, transparent 0 9px, var(--tr-wood-grain) 9px 9.6px, transparent 9.6px 23px),
+    linear-gradient(180deg, var(--tr-wood), var(--tr-wood-dark));
+  -webkit-mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(white 0 0) content-box exclude, linear-gradient(white 0 0);
+}
+
+/* ---- Brass name plate ---------------------------------------------------------------------- */
+
+.tr-hud-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.18rem 0.75rem;
+  border: 1px solid var(--tr-coin-dark);
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--tr-brass-bright), var(--tr-brass) 60%, var(--tr-brass-bright));
+  background-color: var(--tr-brass);
+  color: var(--tr-wood-edge);
+  font-family: var(--tr-font-ui);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 var(--tr-specular);
+  box-shadow: inset 0 1px 0 var(--tr-specular), 0 1px 2px var(--tr-shadow-contact);
+  white-space: nowrap;
+}
+
+/* ---- Counters (the resource bar) ----------------------------------------------------------- */
+
+/*
+ * <span class="tr-hud-counter">
+ *   <span class="tr-hud-counter__icon"><IconCoin /></span>
+ *   <span class="tr-hud-counter__label">Money</span>
+ *   <span class="tr-hud-counter__value tr-num">£1,240</span>
+ * </span>
+ * The icon is optional; without it the label sits over the value alone.
+ */
+.tr-hud-counter {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, auto);
+  grid-template-rows: auto auto;
+  column-gap: 0.5rem;
+  align-items: center;
+  padding: 0.24rem 0.85rem 0.28rem 0.32rem;
+  border: 1px solid var(--tr-brass);
+  border-radius: 12px;
+  background-color: var(--tr-hud-slot);
+  color: var(--tr-hud-text);
+  font-family: var(--tr-font-ui);
+  white-space: nowrap;
+  min-width: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline-soft),
+    inset 0 1px 3px var(--tr-shadow-contact),
+    0 1px 0 var(--tr-specular-soft);
+}
+.tr-hud-counter:not(:has(.tr-hud-counter__icon)) { padding-left: 0.85rem; grid-template-columns: minmax(0, auto); }
+.tr-hud-counter__icon {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--tr-coin-dark);
+  background: radial-gradient(circle at 38% 32%, var(--tr-brass-bright), var(--tr-brass) 70%);
+  color: var(--tr-wood-edge);
+  box-shadow: inset 0 1px 0 var(--tr-specular), 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-hud-counter__label {
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--tr-hud-text-soft);
+  line-height: 1.1;
+}
+.tr-hud-counter__value {
+  font-size: 1.02rem;
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--tr-hud-text);
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tr-hud-counter__value small { font-size: 0.72em; font-weight: 500; color: var(--tr-hud-text-soft); }
+
+/*
+ * A bridge for MapView's zoom buttons, drawn inline, until they adopt the card classes above.
+ */
+.tr-zoom > button {
+  border-radius: 10px !important;
+  border-color: var(--tr-hairline) !important;
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px var(--tr-shadow-contact), 0 10px 22px -10px var(--tr-shadow-ambient) !important;
+}
+
+/* ---- Command-card buttons ------------------------------------------------------------------ */
+
+/* Lacquered wood with a lit top edge and an inner bevel. Put an icon (Icon* in Art.tsx) above the
+   label, and the hotkey in a child <span class="tr-hud-key">. */
+.tr-hud-btn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.35rem 0.4rem;
+  border: 1px solid var(--tr-wood-edge);
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--tr-btn-top), var(--tr-btn-bottom));
+  background-color: var(--tr-btn-bottom);
+  color: var(--tr-on-wood);
+  font: 600 0.74rem/1.15 var(--tr-font-ui);
+  letter-spacing: 0.01em;
+  text-align: center;
+  text-shadow: 0 -1px 0 var(--tr-bevel-dark);
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular),
+    inset 0 0 0 1px var(--tr-wood-shine),
+    inset 0 -2px 0 var(--tr-bevel-dark),
+    0 1px 1px var(--tr-shadow-contact),
+    0 5px 12px -4px var(--tr-shadow-ambient);
+  transition:
+    transform calc(160ms * var(--tm-motion, 1)) cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow calc(160ms * var(--tm-motion, 1)) ease,
+    filter calc(160ms * var(--tm-motion, 1)) ease;
+}
+.tr-hud-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(-1px);
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular),
+    inset 0 0 0 1px var(--tr-wood-shine),
+    inset 0 -2px 0 var(--tr-bevel-dark),
+    0 0 0 3px var(--tr-select-glow),
+    0 8px 16px -6px var(--tr-shadow-ambient);
+}
+.tr-hud-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.97);
+  filter: brightness(0.97);
+  box-shadow: inset 0 2px 5px var(--tr-bevel-dark), 0 0 0 transparent;
+  transition-duration: calc(60ms * var(--tm-motion, 1));
+}
+.tr-hud-btn[aria-pressed="true"] {
+  border-color: var(--tr-brass-bright);
+  box-shadow: inset 0 2px 5px var(--tr-bevel-dark), 0 0 0 2px var(--tr-select);
+}
+.tr-hud-btn:focus-visible,
+.tr-hud-primary:focus-visible {
+  outline: 2px solid var(--tr-select);
+  outline-offset: 3px;
+}
+/* Disabled reads as quiet, not broken: a flat parchment tile with a soft rule, its text soft. */
+.tr-hud-btn:disabled,
+.tr-hud-btn[aria-disabled="true"] {
+  cursor: default;
+  background: none;
+  background-color: var(--tr-hud-slot);
+  border-color: var(--tr-quiet-rule);
+  color: var(--tr-hud-text-soft);
+  text-shadow: none;
+  opacity: 1;
+  filter: none;
+  box-shadow: inset 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-hud-btn svg,
+.tr-hud-btn .tr-hud-icon {
+  display: block;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 -1px 0 var(--tr-bevel-dark));
+}
+.tr-hud-btn:disabled svg,
+.tr-hud-btn[aria-disabled="true"] svg { filter: none; opacity: 0.7; }
+/* The hotkey: a small engraved brass chip in the top-left corner. */
+.tr-hud-key {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--tr-brass-bright), var(--tr-chip));
+  background-color: var(--tr-chip);
+  color: var(--tr-wood-edge);
+  font: 700 0.56rem/15px var(--tr-font-ui);
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-shadow: 0 1px 0 var(--tr-specular);
+  box-shadow: inset 0 1px 1px var(--tr-bevel-dark), 0 1px 0 var(--tr-wood-shine);
+  pointer-events: none;
+}
+.tr-hud-btn:disabled .tr-hud-key,
+.tr-hud-btn[aria-disabled="true"] .tr-hud-key {
+  background: none;
+  background-color: transparent;
+  border: 1px solid var(--tr-quiet-rule);
+  color: var(--tr-hud-text-soft);
+  line-height: 13px;
+  text-shadow: none;
+  box-shadow: none;
+}
+
+/* ---- The end-turn seal: the hero ----------------------------------------------------------- */
+
+.tr-hud-primary {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: 96px;
+  min-height: 56px;
+  padding: 0.55rem 1.3rem;
+  border: 2px solid var(--tr-brass);
+  border-radius: 16px;
+  background: radial-gradient(130% 150% at 50% 0%, var(--tr-seal) 0%, var(--tr-seal) 42%, var(--tr-seal-dark) 100%);
+  background-color: var(--tr-seal-dark);
+  color: var(--tr-on-seal);
+  font: 700 1.02rem/1.2 var(--tr-font-display);
+  letter-spacing: 0.02em;
+  /* Embossed: a dark edge above the letters, a lit one below. */
+  text-shadow: 0 -1px 0 var(--tr-bevel-dark), 0 1px 0 var(--tr-specular-soft);
+  cursor: pointer;
+  box-shadow:
+    inset 0 0 0 1px var(--tr-brass-bright),
+    inset 0 -5px 12px var(--tr-bevel-dark),
+    0 0 0 1px var(--tr-wood-edge),
+    0 2px 2px var(--tr-shadow-contact),
+    0 12px 26px -8px var(--tr-shadow-ambient);
+  transition:
+    transform calc(180ms * var(--tm-motion, 1)) cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow calc(180ms * var(--tm-motion, 1)) ease,
+    filter calc(180ms * var(--tm-motion, 1)) ease;
+}
+/* The specular highlight on the wax, under the letters: a soft sheen, no hard edge. */
+.tr-hud-primary::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px 4% 45% 4%;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 70% 100% at 50% 0%, var(--tr-specular), transparent 75%);
+  opacity: 0.8;
+  pointer-events: none;
+}
+/* The glow it breathes when ready (see --ready). */
+.tr-hud-primary::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 0 var(--tr-seal-glow);
+  opacity: 0;
+  pointer-events: none;
+}
+.tr-hud-primary:hover:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(-1px);
+  filter: brightness(1.06) saturate(1.05);
+  border-color: var(--tr-brass-bright);
+}
+.tr-hud-primary:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.97);
+  transition-duration: calc(70ms * var(--tm-motion, 1));
+  box-shadow:
+    inset 0 0 0 1px var(--tr-brass-bright),
+    inset 0 3px 10px var(--tr-bevel-dark),
+    0 0 0 1px var(--tr-wood-edge),
+    0 1px 1px var(--tr-shadow-contact);
+}
+.tr-hud-primary:disabled,
+.tr-hud-primary[aria-disabled="true"] {
+  cursor: default;
+  filter: saturate(0.3);
+  opacity: 0.6;
+}
+.tr-hud-primary--ready::after {
+  animation: tr-seal-breathe calc(2800ms * var(--tm-motion, 1)) ease-in-out infinite;
+}
+@keyframes tr-seal-breathe {
+  0%, 100% { opacity: 0.25; box-shadow: 0 0 0 0 var(--tr-seal-glow); }
+  50% { opacity: 1; box-shadow: 0 0 22px 5px var(--tr-seal-glow); }
+}
+
+/* ---- Cargo slots --------------------------------------------------------------------------- */
+
+.tr-hud-slot {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 8px;
+  background-color: var(--tr-hud-slot);
+  color: var(--tr-hud-text-soft);
+  font-size: 0.66rem;
+  box-shadow: inset 0 1px 3px var(--tr-shadow-contact);
+}
+.tr-hud-slot[data-filled] {
+  border-color: var(--tr-brass);
+  background-color: var(--tr-card-raised);
+  color: var(--tr-hud-text);
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-hud-slot[data-filled] > svg {
+  animation: tr-slot-in calc(340ms * var(--tm-motion, 1)) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes tr-slot-in {
+  from { opacity: 0; transform: scale(0.6) translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---- Micro-interactions -------------------------------------------------------------------- */
+
+/* A number that just changed: a short swell, tinted gain or loss (replayClass from lib/motion.ts). */
+.tr-hud-pulse-gain,
+.tr-hud-pulse-loss {
+  animation-duration: calc(720ms * var(--tm-motion, 1));
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.tr-hud-pulse-gain { animation-name: tr-hud-pulse-gain; }
+.tr-hud-pulse-loss { animation-name: tr-hud-pulse-loss; }
+@keyframes tr-hud-pulse-gain {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.06); box-shadow: 0 0 0 3px var(--tr-gain-glow); }
+  100% { transform: scale(1); }
+}
+@keyframes tr-hud-pulse-loss {
+  0% { transform: translateX(0); }
+  20% { transform: translateX(-3px); box-shadow: 0 0 0 3px var(--tr-loss-glow); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  100% { transform: translateX(0); }
+}
+
+/* A figure rolling in from below when it changes (replayClass on the value's span). */
+.tr-num-roll {
+  display: inline-block;
+  animation: tr-num-roll calc(460ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes tr-num-roll {
+  0% { opacity: 0; transform: translateY(0.55em); filter: blur(1px); }
+  60% { opacity: 1; filter: none; }
+  100% { opacity: 1; transform: none; }
+}
+
+/* A card or popover arriving: fade in while rising 6px. */
+.tr-card-enter {
+  animation: tr-card-enter calc(380ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes tr-card-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Coin burst (Art.tsx's <CoinBurst />): a few coins thrown up and out from a point. Each coin
+   reads --dx, --dy, --spin and --delay from its inline style. */
+.tr-coin-burst {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.tr-coin {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--tr-coin-dark);
+  background: radial-gradient(circle at 35% 30%, var(--tr-brass-bright), var(--tr-coin) 55%, var(--tr-coin-dark));
+  box-shadow: 0 1px 1px var(--tr-shadow-contact);
+  opacity: 0;
+  animation: tr-coin-fly calc(900ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.7, 0.3, 1) var(--delay, 0ms) both;
+}
+@keyframes tr-coin-fly {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.5) rotateY(0); }
+  15% { opacity: 1; }
+  55% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1) rotateY(var(--spin)); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * 1.15), calc(var(--dy) + 22px)) scale(0.8) rotateY(calc(var(--spin) * 2)); }
+}
+
+/* Floating text on the chart ("+£240" at the port). Position its left/top at the point it rises
+   from; it centres itself. Colour it inline or with --gain / --loss. */
+.tr-float-text {
+  position: absolute;
+  pointer-events: none;
+  white-space: nowrap;
+  font: 700 0.95rem/1 var(--tr-font-ui);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--tr-hud-text);
+  text-shadow: 0 0 2px var(--tr-float-halo), 0 0 6px var(--tr-float-halo), 0 0 12px var(--tr-float-halo);
+  transform: translate(-50%, 0);
+  animation: tr-float-rise calc(1500ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.tr-float-text--gain { color: var(--tr-gain); }
+.tr-float-text--loss { color: var(--tr-loss); }
+@keyframes tr-float-rise {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.85); }
+  14% { opacity: 1; transform: translate(-50%, 0) scale(1.06); }
+  24% { transform: translate(-50%, -3px) scale(1); }
+  72% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -32px) scale(1); }
+}
+
+/* An SVG selection ring under a ship: give the circle stroke-dasharray and this class to make the
+   dashes march. Colour it with stroke="var(--tr-select)". */
+.tr-select-ring {
+  animation: tr-select-march calc(3000ms * var(--tm-motion, 1)) linear infinite;
+}
+@keyframes tr-select-march {
+  to { stroke-dashoffset: -40; }
+}
+
+/* ---- Motion off ---------------------------------------------------------------------------- */
+
+:root[data-motion="off"] .tr-hud-pulse-gain,
+:root[data-motion="off"] .tr-hud-pulse-loss,
+:root[data-motion="off"] .tr-hud-primary--ready::after,
+:root[data-motion="off"] .tr-hud-slot[data-filled] > svg,
+:root[data-motion="off"] .tr-num-roll,
+:root[data-motion="off"] .tr-card-enter,
+:root[data-motion="off"] .tr-select-ring,
+:root[data-motion="off"] .tr-drift {
+  animation: none !important;
+}
+:root[data-motion="off"] .tr-float-text,
+:root[data-motion="off"] .tr-coin-burst { display: none; }
+:root[data-motion="off"] .tr-hud-btn,
+:root[data-motion="off"] .tr-hud-primary {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-float-text,
+  .tr-coin-burst { display: none; }
+  .tr-hud-btn:hover:not(:disabled),
+  .tr-hud-btn:active:not(:disabled),
+  .tr-hud-primary:hover:not(:disabled),
+  .tr-hud-primary:active:not(:disabled) { transform: none; }
 }

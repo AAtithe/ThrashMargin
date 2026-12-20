@@ -3,11 +3,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { useAiReplay } from '../hooks/useAiReplay';
 import { Counted, TumblingDice } from '../components/Motion';
-import { sourcesFor, planRoute, portName } from '../sim/content';
-import { SEASON_NAMES, planFastestRoute, roundsLeftInSeason, seasonOf, voyageYear } from '../sim/weather';
+import { sourcesFor, planRoute, portName, PORT_BY_ID } from '../sim/content';
+import { planFastestRoute, seasonOf, windForShip } from '../sim/weather';
 import { destinationOf } from '../sim/movement';
-import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH } from '../sim/rules';
-import { FONT, UI, money } from '../theme';
+import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH, slotsOf } from '../sim/rules';
+import { FONT, HUD, UI, money } from '../theme';
 import MapView from '../components/MapView';
 import ContractBoard from '../components/ContractBoard';
 import FleetPanel from '../components/FleetPanel';
@@ -42,6 +42,15 @@ import { RACE_FINISH, TEA_RACE_PORTS, openRace, raceLots } from '../sim/seamansh
 import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
 import { clearToken } from '../lib/portalAuth';
+import { PORT_POINTS } from '../sim/geography';
+import ResourceBar from '../components/hud/ResourceBar';
+import Minimap, { type ViewRect } from '../components/hud/Minimap';
+import CommandDeck, { type Command } from '../components/hud/CommandDeck';
+import AlertFeed from '../components/hud/AlertFeed';
+import KeySheet from '../components/hud/KeySheet';
+import { useHotkeys, type HotkeyGate, type HotkeyHandlers } from '../components/hud/useHotkeys';
+import { shipPoint } from '../components/hud/geo';
+import { useDeckHeight } from '../components/hud/useDeckHeight';
 
 export default function GameScreen() {
   const { id } = useParams();
@@ -127,16 +136,22 @@ export default function GameScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actKey]);
 
-  // Esc puts the panels away.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setExchangeOpen(false);
-      setOrdersOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  /**
+   * The HUD (resource bar, minimap, command deck, alert feed). Its state lives here, above the early
+   * return like every hook. `viewRect` is the part of the chart on screen, reported by the chart;
+   * `jumpTo` asks the chart to centre on a point (the nonce makes a repeat jump to the same point
+   * count). Esc, which used to be bound here alone, is now one of the HUD's hotkeys.
+   */
+  const [viewRect, setViewRect] = useState<ViewRect | null>(null);
+  const [jumpTo, setJumpTo] = useState<{ x: number; y: number; nonce: number } | null>(null);
+  const jump = (x: number, y: number) => setJumpTo(prev => ({ x, y, nonce: (prev?.nonce ?? 0) + 1 }));
+  const [minimapOpen, setMinimapOpen] = useState(false); // phones only; always shown on a wide screen
+  const [alertsOpen, setAlertsOpen] = useState(() => window.innerWidth >= 1200);
+  const [keySheetOpen, setKeySheetOpen] = useState(false);
+  const hud = useRef<{ handlers: HotkeyHandlers; gate: HotkeyGate }>({ handlers: {}, gate: { blocked: true, myTurn: false } });
+  useHotkeys(hud);
+  // Re-measured when the deck can have changed shape: loaded, phone or not.
+  const deckHeight = useDeckHeight(`${!!state}|${layout.sheet}`);
   // Never carry a half-pressed confirmation into somebody else's turn.
   useEffect(() => {
     setConfirmingEnd(false);
@@ -316,76 +331,235 @@ export default function GameScreen() {
       }
     : null;
 
+  // --- The HUD's commands -------------------------------------------------------------------
+  // Every one calls what the panels already call: the same dispatch, the same selection setters,
+  // or a click on the panel's own button, so the rules and the tour see exactly what they did.
+  const phone = layout.sheet;
+  const selectShip = (shipId: string) => {
+    // As the fleet panel's own onSelect does.
+    setSelectedShipId(shipId);
+    setTargetPort(null);
+  };
+  const cycleShip = (dir: 1 | -1) => {
+    if (myShips.length === 0) return;
+    const i = myShips.findIndex(sh => sh.id === selectedShipId);
+    selectShip(myShips[(i + dir + myShips.length) % myShips.length].id);
+  };
+  const centreOn = (shipId: string | null) => {
+    const sh = shipId ? state.ships.find(x => x.id === shipId) : null;
+    const p = sh ? shipPoint(sh) : null;
+    if (p) jump(p.x, p.y);
+  };
+  /** Opens Fleet and orders and puts focus on one of its controls, once the panel has slid in. */
+  const revealInOrders = (find: () => HTMLElement | null, click = false) => {
+    openOrders(true);
+    window.setTimeout(() => {
+      const el = find();
+      if (!el) return;
+      el.scrollIntoView({ block: 'center', behavior: 'auto' });
+      if (click && el instanceof HTMLButtonElement && !el.disabled) el.click();
+      else el.focus();
+    }, ordersOpen ? 0 : 300);
+  };
+  const roll = () => {
+    if (mustRoll) dispatch({ type: 'ROLL' });
+  };
+  const endTurn = () => {
+    // One extra click, never a block: waiting in port for cash or a better card is a real move, so
+    // the warning must be dismissible by simply repeating yourself.
+    if ((awaiting.length > 0 || offers.length > 0) && !confirmingEnd) {
+      setConfirmingEnd(true);
+      return;
+    }
+    setConfirmingEnd(false);
+    setOrdersOpen(false);
+    replay.arm(state);
+    dispatch({ type: 'END_TURN' });
+  };
+
+  const notYours = !isHuman ? `${captain?.name ?? 'Another captain'} is at the helm` : over ? 'The voyage is over' : null;
+  const docked = selectedShip?.location ?? null;
+  const slots = selectedShip ? slotsOf(selectedShip.shipClass) : 0;
+  const landable = selectedShip && docked
+    ? state.contracts.filter(c => c.destination === docked && c.fills.length < 2 && selectedShip.hold.some(l => l.good === c.good))
+    : [];
+  const quaySale = (state.hazards?.quaysideSales ?? false) && !!docked && (selectedShip?.hold.length ?? 0) > 0;
+  const needsShip = !selectedShip ? 'Choose a ship first' : null;
+  const actReason = notYours ?? (mustRoll ? 'Roll for the wind first' : !canAct ? 'Not now' : null);
+  const castReason =
+    actReason ?? needsShip ?? (!docked ? 'She is at sea' : !targetPort || targetPort === docked ? 'Choose a port on the chart' : !planRoute(docked, targetPort) ? 'No sea route there' : null);
+  const loadReason =
+    actReason ?? needsShip ?? (!docked ? 'She is at sea' : selectedShip!.hold.length >= slots ? 'Her hold is full' : (PORT_BY_ID[docked]?.supplies.length ?? 0) === 0 ? 'Nothing to load here' : null);
+  const sellReason =
+    actReason ?? needsShip ?? (!docked ? 'She is at sea' : selectedShip!.hold.length === 0 ? 'Her hold is empty' : landable.length === 0 && !quaySale ? 'No buyer for her cargo here' : null);
+
+  const commands: Command[] = [
+    {
+      id: 'cmd-roll',
+      icon: 'roll',
+      label: 'Roll',
+      hotkey: 'R',
+      onClick: roll,
+      disabled: !mustRoll,
+      reason: notYours ?? (state.phase === 'act' ? 'Rolled this turn' : 'Not now'),
+    },
+    {
+      id: 'cmd-cast-off',
+      icon: 'castOff',
+      label: targetPort && docked && targetPort !== docked ? `Cast off: ${portName(targetPort)}` : 'Cast off',
+      onClick: () => revealInOrders(() => document.getElementById('cast-off-button'), true),
+      disabled: !!castReason,
+      reason: castReason ?? undefined,
+      phone: true,
+    },
+    {
+      id: 'cmd-load',
+      icon: 'load',
+      label: 'Load',
+      onClick: () => revealInOrders(() => document.querySelector<HTMLElement>('[id^="load-cargo-"]:not([disabled])') ?? document.querySelector<HTMLElement>('[id^="load-cargo-"]')),
+      disabled: !!loadReason,
+      reason: loadReason ?? undefined,
+      phone: true,
+    },
+    {
+      id: 'cmd-sell',
+      icon: 'sell',
+      label: landable.length > 0 ? 'Land' : 'Sell',
+      onClick: () => revealInOrders(() => document.querySelector<HTMLElement>('[id^="land-contract-"]:not([disabled])') ?? document.querySelector<HTMLElement>('[id^="land-contract-"]') ?? document.getElementById('orders-port-panel')),
+      disabled: !!sellReason,
+      reason: sellReason ?? undefined,
+      phone: true,
+    },
+    {
+      id: 'cmd-centre',
+      icon: 'centre',
+      label: 'Centre',
+      hotkey: 'C',
+      onClick: () => centreOn(selectedShipId),
+      disabled: !selectedShip,
+      reason: 'Choose a ship first',
+    },
+    {
+      id: 'cmd-next-ship',
+      icon: 'nextShip',
+      label: 'Next ship',
+      hotkey: 'Tab',
+      onClick: () => cycleShip(1),
+      disabled: myShips.length < 2,
+      reason: myShips.length === 0 ? 'No ships' : 'Only one ship',
+    },
+    { id: 'cmd-exchange',
+      icon: 'exchange', label: exchangeOpen ? 'Close exch.' : 'Exchange', hotkey: 'E', onClick: () => openExchange(!exchangeOpen) },
+    { id: 'cmd-fleet',
+      icon: 'fleet', label: ordersOpen ? 'Close fleet' : 'Fleet', hotkey: 'F', onClick: () => openOrders(!ordersOpen) },
+  ];
+
+  hud.current = {
+    gate: { blocked: state.phase === 'handover' || over || keySheetOpen, myTurn: isHuman && !over && !replay.frame },
+    handlers: {
+      roll,
+      endOrRoll: () => (mustRoll ? roll() : canAct ? endTurn() : undefined),
+      nextShip: cycleShip,
+      selectShip: i => myShips[i] && selectShip(myShips[i].id),
+      centre: () => centreOn(selectedShipId),
+      exchange: () => openExchange(!exchangeOpen),
+      fleet: () => openOrders(!ordersOpen),
+      escape: () => {
+        if (exchangeOpen || ordersOpen) {
+          setExchangeOpen(false);
+          setOrdersOpen(false);
+        } else {
+          // The selection itself always holds one of your ships; Esc drops the course being drawn.
+          setTargetPort(null);
+          setFocusedContract(null);
+        }
+      },
+      keySheet: () => setKeySheetOpen(o => !o),
+    },
+  };
+
+  /** The wind on the selected ship's leg, and roughly where it blows from, for the bar's compass. */
+  const wind = (() => {
+    const w = season && selectedShip ? windForShip(selectedShip, season) : null;
+    if (!w) return null;
+    const from =
+      w.band === 'trades' ? 'E'
+      : w.band === 'westerlies' || w.band === 'forties' ? 'W'
+      : w.band === 'monsoon' ? (season === 'summer' || season === 'spring' ? 'SW' : 'NE')
+      : undefined; // the doldrums and the horse latitudes: no steady wind to point
+    return { from, label: w.label };
+  })();
+  const minimap = (
+    <Minimap
+      ships={view.ships}
+      captains={view.captains}
+      selectedShipId={selectedShipId}
+      viewerId={captain?.id ?? null}
+      view={viewRect}
+      onJump={jump}
+      width={200}
+    />
+  );
+  const jumpToPort = (port: PortId) => {
+    const p = PORT_POINTS[port];
+    if (p) jump(p.x, p.y);
+  };
+
+  const turnNote = canAct && (confirmingEnd || awaiting.length > 0 || offers.length > 0) ? (
+    <span style={{ color: UI.warn }}>
+      {offers.length > 0 && <>{offers.map(o => `${o.headline}: unanswered, it lapses when you end the turn`).join('. ')}. </>}
+      {awaiting.length > 0 &&
+        awaiting.map(w => `${w.shipName} lies at ${w.portName} with ${w.pointsUnspent} pts unspent: ${w.hint}`).join('. ') + '.'}
+    </span>
+  ) : null;
+
   return (
     <div style={page}>
-      {/* --- Header ------------------------------------------------------------------- */}
-      <header style={header} className="tr-header">
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.7rem', flexWrap: 'wrap', minWidth: 0 }}>
-          <span style={{ fontFamily: FONT.display, fontSize: '1rem', color: UI.text }}>
-            {state.name}
-          </span>
-          <span style={{ ...dataText, fontSize: '0.72rem', color: UI.textFaint }}>
-            round {state.round}
-          </span>
-        </div>
-
-        {captain && !over && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-              <span style={{ width: 9, height: 9, borderRadius: '50%', background: captain.colour }} />
-              <span style={{ fontFamily: FONT.display, fontSize: '0.92rem' }}>{captain.name}</span>
-            </span>
-            <span style={{ ...dataText, fontSize: '0.8rem', color: UI.brass }}>
-              <Counted key={captain.id} value={captain.cash} format={money} float />
-            </span>
-            <span style={{ ...dataText, fontSize: '0.8rem', color: UI.verdigris }}>
-              {state.rules === 'voyage' ? (
-                <>
-                  worth <Counted key={captain.id} value={assetValue(state, captain)} format={money} />
-                </>
-              ) : (
-                <>
-                  <Counted key={captain.id} value={captain.shares} /> share{captain.shares === 1 ? '' : 's'}
-                </>
-              )}
-            </span>
-          </div>
-        )}
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          {/* Dressed as the quiet Buttons beside them, so the header's controls are one size. */}
-          <MotionToggle className="kit-btn kit-btn--quiet" style={{ whiteSpace: 'nowrap' }} />
-          <ThemeToggle className="kit-btn kit-btn--quiet" style={{ whiteSpace: 'nowrap' }} />
-          {/* Offered whenever a run can actually be planned from where the fleet stands, not only
-              on turn one: a player who skipped the tour, or who came back to a half-played game,
-              should still be able to ask for it. */}
-          {tourCandidate && !tourPlan && (
-            <Button tone="quiet" onClick={() => setTourPlan(tourCandidate)}>
-              Guided run
+      {/* --- Resource bar (was the header) -------------------------------------------------- */}
+      {/* The season, which had its own banner row, is one of the bar's figures now; its hint (green
+          chevrons are fair wind, crossed swords piratical waters) is the figure's title. */}
+      <ResourceBar
+        state={state}
+        captain={captain}
+        shipsOwned={myShips.length}
+        season={over ? null : season}
+        wind={wind}
+        over={over}
+        phone={phone}
+        menuExtras={
+          <>
+            <Button tone="quiet" onClick={() => setMinimapOpen(o => !o)} aria-pressed={minimapOpen}>
+              {minimapOpen ? 'Hide the minimap' : 'Show the minimap'}
             </Button>
-          )}
-          <Button tone="quiet" onClick={() => navigate('/')}>
-            Lobby
-          </Button>
-        </div>
-      </header>
-
-      {/* --- The season ------------------------------------------------------------------- */}
-      {season && !over && (
-        <div style={seasonBanner}>
-          <span style={{ color: UI.verdigris, fontFamily: FONT.display, fontSize: '0.9rem' }}>
-            {SEASON_NAMES[season]}
-          </span>
-          <span style={{ ...dataText, fontSize: '0.72rem', color: UI.textFaint }}>
-            year {voyageYear(state.round)} · turns in {roundsLeftInSeason(state.round)} round
-            {roundsLeftInSeason(state.round) === 1 ? '' : 's'}
-          </span>
-          <span className="tr-hide-phone" style={{ ...bodySmall, fontSize: '0.76rem' }}>
-            Green chevrons on the chart point the way the wind is fair. Crossed swords mark piratical
-            waters.
-          </span>
-        </div>
-      )}
+            <Button tone="quiet" onClick={() => setAlertsOpen(o => !o)} aria-pressed={alertsOpen}>
+              {alertsOpen ? 'Hide the alerts' : 'Show the alerts'}
+            </Button>
+          </>
+        }
+        controls={
+          <>
+            {/* Dressed as the quiet Buttons beside them, so the bar's controls are one size. */}
+            <MotionToggle className="kit-btn kit-btn--quiet" style={{ whiteSpace: 'nowrap' }} />
+            <ThemeToggle className="kit-btn kit-btn--quiet" style={{ whiteSpace: 'nowrap' }} />
+            {/* Offered whenever a run can actually be planned from where the fleet stands, not only
+                on turn one: a player who skipped the tour, or who came back to a half-played game,
+                should still be able to ask for it. */}
+            {tourCandidate && !tourPlan && (
+              <Button tone="quiet" onClick={() => setTourPlan(tourCandidate)}>
+                Guided run
+              </Button>
+            )}
+            {!phone && (
+              <Button tone="quiet" onClick={() => setKeySheetOpen(true)} title="Keys (?)" aria-label="Keys">
+                ?
+              </Button>
+            )}
+            <Button tone="quiet" onClick={() => navigate('/')}>
+              Lobby
+            </Button>
+          </>
+        }
+      />
 
       {/* --- The era, when the game ramps up over time ----------------------------------- */}
       {!over && <EraBanner state={state} />}
@@ -414,7 +588,7 @@ export default function GameScreen() {
         {/* The chart and everything floating over it. On a phone the turn bar is docked below this
             box rather than floating in it, so the bottom sheets rise from above the bar: the open
             sheet, the turn's button and the chart left between them never cover one another. */}
-        <div ref={boardRef} style={chartArea}>
+        <div ref={boardRef} style={chartArea} data-hud-owns-tab>
         <MapView
           ships={view.ships}
           captains={view.captains}
@@ -433,7 +607,50 @@ export default function GameScreen() {
             setFocusedContract(null);
             if (canAct) openOrders(true);
           }}
+          onShipClick={shipId => {
+            // Only your own ships take orders; a rival's sprite is for looking at.
+            if (myShips.some(sh => sh.id === shipId)) selectShip(shipId);
+          }}
+          onViewChange={setViewRect}
+          jumpTo={jumpTo}
         />
+
+        {/* The alert feed down the left of the chart, under the exchange's launcher. On a phone it
+            is opened from the menu and sits over the top of the chart. */}
+        {!over && (!phone || alertsOpen) && !(phone && (exchangeOpen || ordersOpen)) && (
+          <AlertFeed
+            log={view.log}
+            captains={view.captains}
+            round={view.round}
+            open={alertsOpen}
+            onToggle={setAlertsOpen}
+            onJump={port => {
+              jumpToPort(port);
+              if (phone) setAlertsOpen(false);
+            }}
+            style={{
+              position: 'absolute',
+              zIndex: 23,
+              left: insetPx.left + 12,
+              top: phone ? 64 : exchangeOpen ? 12 : 72,
+              ...(phone ? { right: 12, width: 'auto' } : null),
+            }}
+          />
+        )}
+        {/* On a phone the minimap is opened from the menu, over the top of the chart. */}
+        {phone && minimapOpen && !(exchangeOpen || ordersOpen) && (
+          <div style={{ position: 'absolute', zIndex: 25, left: 12, bottom: 12 }}>
+            <Minimap
+              ships={view.ships}
+              captains={view.captains}
+              selectedShipId={selectedShipId}
+              viewerId={captain?.id ?? null}
+              view={viewRect}
+              onJump={jump}
+              width={Math.max(140, Math.min(200, window.innerWidth - 175))}
+            />
+          </div>
+        )}
 
         {/* What the rest of the table did while you waited, at the top of your own turn. */}
         {isHuman && captain && !over && (
@@ -484,13 +701,13 @@ export default function GameScreen() {
 
         {/* With a panel away, the button that brings it back waits at its edge of the chart. */}
         {!exchangeOpen && (
-          <button type="button" className="tr-launcher" style={{ ...launcher, left: 12 }} onClick={() => openExchange(true)}>
+          <button type="button" className="tr-launcher tr-hud-card" style={{ ...launcher, left: 12 }} onClick={() => openExchange(true)}>
             The exchange
             <span style={launcherNote}>{state.rules === 'voyage' ? 'prices' : `${state.contracts.filter(c => c.fills.length < 2).length} commissions`}</span>
           </button>
         )}
         {!ordersOpen && (
-          <button type="button" className="tr-launcher" style={{ ...launcher, right: 12 }} onClick={() => openOrders(true)}>
+          <button type="button" className="tr-launcher tr-hud-card" style={{ ...launcher, right: 12 }} onClick={() => openOrders(true)}>
             {captain?.kind === 'human' ? 'Your fleet and orders' : 'Fleets and log'}
             {awaiting.length > 0 && <span style={{ ...launcherNote, color: UI.warn }}>{awaiting.length} awaiting orders</span>}
           </button>
@@ -574,6 +791,7 @@ export default function GameScreen() {
               {/* Keyed by ship and berth, so a new port's business arrives with a short rise. */}
               <div
                 key={`${selectedShip?.id ?? 'none'}@${selectedShip?.location ?? 'sea'}`}
+                id="orders-port-panel"
                 className="tm-anim-rise"
               >
               <PortPanel
@@ -632,105 +850,77 @@ export default function GameScreen() {
 
         </div>
 
-          <div
-            style={
-              layout.sheet
-                ? turnBarDocked
-                : {
-                    ...turnBar,
-                    left: `calc(${insetPx.left}px + 12px)`,
-                    right: `calc(${insetPx.right}px + 66px)`,
-                    bottom: insetPx.bottom + 12,
-                  }
-            }
-            className="tr-turnbar"
-          >
-            {over ? (
-              <span style={{ ...bodySmall, color: UI.brass }}>
-                {/* Free play closes with a reckoning, not a company changing hands. */}
-                {winner
-                  ? state.rules === 'voyage'
-                    ? `The season closes. ${winner.name} finishes richest.`
-                    : `${winner.name} carried the company.`
-                  : 'The voyage is over.'}
-              </span>
-            ) : mustRoll ? (
-              <>
-                <Button id="roll-button" tone="primary" onClick={() => dispatch({ type: 'ROLL' })}>
-                  Take the wind: roll for {myShips.length === 1 ? 'her' : 'the fleet'}
-                </Button>
-                <span className="tr-hide-phone" style={{ ...bodySmall, fontSize: '0.78rem', color: UI.textFaint }}>
-                  2d6 per ship. Ships already at sea sail on the moment you roll
-                  {state.hazards?.pressSail ? ', and may then be driven for one more die' : ''}.
+        {/* The command deck along the foot of the board, under the chart rather than over it, so the
+            chart and its panels end above it and need no inset for it. Its primary action is the
+            turn bar's own control: the roll and end-turn buttons keep their ids (the guided run
+            rings them, and its driver clicks them) and live on exactly one element each, here. */}
+        <CommandDeck
+          ship={selectedShip && selectedShip.ownerId === captain?.id ? selectedShip : null}
+          colour={captain?.colour ?? UI.text}
+          points={selectedShip && state.phase === 'act' ? state.sailPoints[selectedShip.id] ?? 0 : null}
+          // On a phone the confirmation (End it anyway, Wait) takes the row's room from the orders, so
+          // the deck stays one row and never rises into the guided run's card.
+          commands={phone && confirmingEnd ? [] : commands}
+          phone={phone}
+          minimap={phone ? undefined : minimap}
+          note={turnNote}
+          primary={
+            over ? (
+                <span style={{ ...bodySmall, color: UI.brass }}>
+                  {/* Free play closes with a reckoning, not a company changing hands. */}
+                  {winner
+                    ? state.rules === 'voyage'
+                      ? `The season closes. ${winner.name} finishes richest.`
+                      : `${winner.name} carried the company.`
+                    : 'The voyage is over.'}
                 </span>
-              </>
-            ) : canAct ? (
-              <>
-                <Button
-                  id="end-turn-button"
-                  tone={confirmingEnd ? 'primary' : undefined}
-                  onClick={() => {
-                    // One extra click, never a block: waiting in port for cash or a better card is
-                    // a real move, so the warning must be dismissible by simply repeating yourself.
-                    if ((awaiting.length > 0 || offers.length > 0) && !confirmingEnd) {
-                      setConfirmingEnd(true);
-                      return;
-                    }
-                    setConfirmingEnd(false);
-                    setOrdersOpen(false);
-                    replay.arm(state);
-                    dispatch({ type: 'END_TURN' });
-                  }}
-                >
-                  {confirmingEnd ? 'End it anyway' : 'End the turn'}
-                </Button>
-                {confirmingEnd && (
-                  <Button tone="quiet" onClick={() => setConfirmingEnd(false)}>
-                    Wait, give her orders
-                  </Button>
-                )}
-                <span
-                  className="tr-turn-note"
-                  style={{
-                    ...bodySmall,
-                    fontSize: '0.78rem',
-                    color: awaiting.length > 0 || offers.length > 0 ? UI.warn : UI.textFaint,
-                  }}
-                >
-                  {offers.length > 0 && (
-                    <>
-                      {offers.map(o => `${o.headline}: unanswered, it lapses when you end the turn`).join('. ')}.{' '}
-                    </>
+              ) : mustRoll ? (
+                // The HUD's own primary control (a wax seal in a brass bezel), not a kit Button: the
+                // kit's classes would fight its look. Keyboard focus and disabled states are in
+                // styles.css with the rest of the HUD.
+                <button type="button" id="roll-button" className="tr-hud-primary tr-hud-primary--ready" onClick={roll} title="Roll for the wind (R or Space)" aria-keyshortcuts="R Space">
+                  {phone ? 'Take the wind' : `Take the wind: roll for ${myShips.length === 1 ? 'her' : 'the fleet'}`}
+                </button>
+              ) : canAct ? (
+                <>
+                  <button
+                    type="button"
+                    id="end-turn-button"
+                    className={`tr-hud-primary${awaiting.length === 0 && offers.length === 0 ? ' tr-hud-primary--ready' : ''}`}
+                    onClick={endTurn}
+                    title="End the turn (Space)"
+                    aria-keyshortcuts="Space"
+                  >
+                    {confirmingEnd ? 'End it anyway' : 'End the turn'}
+                  </button>
+                  {confirmingEnd && (
+                    <Button tone="quiet" onClick={() => setConfirmingEnd(false)}>
+                      {phone ? 'Wait' : 'Wait, give her orders'}
+                    </Button>
                   )}
-                  {awaiting.length > 0
-                    ? awaiting
-                        .map(
-                          w =>
-                            `${w.shipName} lies at ${w.portName} with ${w.pointsUnspent} pts unspent: ${w.hint}`,
-                        )
-                        .join('. ') + '.'
-                    : selectedShip?.location
-                      ? `${selectedShip.name} lies at ${portName(selectedShip.location)}.`
-                      : selectedShip && destinationOf(selectedShip)
-                        ? `${selectedShip.name} is at sea.`
-                        : 'Give your ships their orders.'}
+                </>
+              ) : (
+                <span style={{ ...bodySmall, color: UI.textFaint }}>
+                  {captain?.name} is taking their turn…
                 </span>
-              </>
-            ) : (
-              <span style={{ ...bodySmall, color: UI.textFaint }}>
-                {captain?.name} is taking their turn…
-              </span>
-            )}
-          </div>
+              )
+          }
+        />
       </main>
 
-      {/* Notable events pop as cards so the game can be watched rather than read. */}
-      <EventCards
-        log={view.log}
-        captains={view.captains}
-        viewerId={captain?.id ?? null}
-        inGazette={isHuman && captain && !over ? new Set(frontPage(state, captain).map(st => st.seq)) : undefined}
-      />
+      {/* Notable events pop as cards so the game can be watched rather than read.
+          Their stack is fixed to the window's foot at an offset styles.css sets for the old floating
+          turn bar (72px, 84px on a phone). The command deck is taller and docked, so the stack is
+          lifted by the difference: a zero-size transformed box becomes the stack's containing block,
+          placed that much higher. Zero size, so it covers and blocks nothing. */}
+      <div style={{ position: 'fixed', left: 0, width: 0, height: 0, bottom: Math.max(0, deckHeight - (phone ? 84 : 72)), transform: 'translateZ(0)', zIndex: 30 }}>
+        <EventCards
+          log={view.log}
+          captains={view.captains}
+          viewerId={captain?.id ?? null}
+          inGazette={isHuman && captain && !over ? new Set(frontPage(state, captain).map(st => st.seq)) : undefined}
+        />
+      </div>
 
       {/* --- Overlays -------------------------------------------------------------------- */}
       {/* Kept mounted through the hot-seat handover (`hidden`), never unmounted: remounting threw
@@ -755,6 +945,8 @@ export default function GameScreen() {
           onFinish={() => setTourPlan(null)}
         />
       )}
+
+      {keySheetOpen && <KeySheet onClose={() => setKeySheetOpen(false)} />}
 
       {state.phase === 'handover' && captain && (
         <HandoverCard
@@ -851,27 +1043,6 @@ const page: React.CSSProperties = {
   fontFamily: FONT.body,
 };
 
-const header: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '0.8rem',
-  flexWrap: 'wrap',
-  padding: '0.6rem 1rem',
-  borderBottom: `1px solid ${UI.rule}`,
-  background: UI.panel,
-};
-
-const seasonBanner: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'baseline',
-  gap: '0.7rem',
-  flexWrap: 'wrap',
-  padding: '0.4rem 1rem',
-  borderBottom: `1px solid ${UI.rule}`,
-  background: UI.tintVerdigris,
-};
-
 const declarationBanner: React.CSSProperties = {
   padding: '0.5rem 1rem',
   borderBottom: `1px solid ${UI.rule}`,
@@ -882,8 +1053,8 @@ const declarationBanner: React.CSSProperties = {
 };
 
 /**
- * The board: the chart filling everything below the banners, with the panels, the launchers and
- * the turn bar floating over it. `overflow: clip` rather than `hidden`, so that a scrollIntoView
+ * The board: the chart filling everything below the banners, with the panels and the launchers
+ * floating over it and the command deck docked along its foot. `overflow: clip` rather than `hidden`, so that a scrollIntoView
  * from the guided run (aimed at a control inside a closed, off-screen panel) cannot scroll the
  * board sideways the way it can scroll an `overflow: hidden` box.
  */
@@ -912,43 +1083,6 @@ const panelBody: React.CSSProperties = {
   flexDirection: 'column',
   gap: '0.7rem',
   padding: '0.7rem',
-};
-
-const turnBar: React.CSSProperties = {
-  position: 'absolute',
-  // Above the event cards (30), below the panels (40): the turn's one button must never be covered.
-  zIndex: 32,
-  margin: '0 auto',
-  maxWidth: 760,
-  boxSizing: 'border-box',
-  display: 'flex',
-  alignItems: 'center',
-  gap: '0.8rem',
-  flexWrap: 'wrap',
-  border: `1px solid ${UI.ruleStrong}`,
-  background: UI.panel,
-  padding: '0.55rem 0.75rem',
-  boxShadow: `0 6px 20px ${UI.shadow}`,
-  transition: 'left 0.25s ease, right 0.25s ease, bottom 0.25s ease',
-};
-
-/**
- * The turn bar on a phone: a strip along the foot of the screen, under the chart and under any open
- * sheet, never floating over either. Within thumb reach, and the chart above it is all chart.
- */
-const turnBarDocked: React.CSSProperties = {
-  position: 'relative',
-  zIndex: 41,
-  flex: '0 0 auto',
-  boxSizing: 'border-box',
-  display: 'flex',
-  alignItems: 'center',
-  flexWrap: 'wrap',
-  gap: '0.3rem 0.6rem',
-  borderTop: `1px solid ${UI.ruleStrong}`,
-  background: UI.panel,
-  padding: '0.45rem 0.75rem calc(0.45rem + env(safe-area-inset-bottom, 0px))',
-  boxShadow: `0 -4px 14px ${UI.shadow}`,
 };
 
 /**
@@ -995,23 +1129,21 @@ const launcher: React.CSSProperties = {
   flexDirection: 'column',
   alignItems: 'flex-start',
   gap: 1,
-  padding: '0.45rem 0.75rem',
-  background: UI.panel,
-  border: `1px solid ${UI.ruleStrong}`,
-  boxShadow: `0 4px 14px ${UI.shadow}`,
-  color: UI.text,
-  fontFamily: FONT.display,
-  fontSize: '0.92rem',
+  padding: '0.45rem 0.8rem',
+  // Face, border, radius and shadow come from .tr-hud-card (styles.css), like the HUD's other cards.
+  fontFamily: FONT.ui,
+  fontSize: '0.9rem',
+  fontWeight: 600,
   cursor: 'pointer',
-  borderRadius: 2,
 };
 
 const launcherNote: React.CSSProperties = {
-  fontFamily: FONT.data,
-  fontSize: '0.62rem',
-  letterSpacing: '0.08em',
+  fontFamily: FONT.ui,
+  fontSize: '0.6rem',
+  fontWeight: 600,
+  letterSpacing: '0.12em',
   textTransform: 'uppercase',
-  color: UI.textFaint,
+  color: HUD.hudTextSoft,
 };
 
 /** A panel's title strip, with the button that puts it away. */

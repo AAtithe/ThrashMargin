@@ -131,10 +131,83 @@ export const UI = {
   badRule: 'var(--ui-bad-rule)',
 } as const;
 
+/**
+ * The Command Deck HUD (tea-race-command-deck-design.md): a golden-age-of-sail chart table, carved
+ * wood and brass around a parchment face. Values, light and dark, are in styles.css. HUD text goes
+ * in hudText / hudTextSoft / hudAccent / gain / loss on hudPanel or hudSlot; onWood on wood; onSeal
+ * on seal; woodEdge on brass. Those pairs are checked to WCAG AA in both modes.
+ */
+export const HUD = {
+  seaDeep: 'var(--tr-sea-deep)',
+  seaMid: 'var(--tr-sea-mid)',
+  seaShallow: 'var(--tr-sea-shallow)',
+  seaFoam: 'var(--tr-sea-foam)',
+  sand: 'var(--tr-sand)',
+  jungle: 'var(--tr-jungle)',
+  jungleDark: 'var(--tr-jungle-dark)',
+  wood: 'var(--tr-wood)',
+  woodDark: 'var(--tr-wood-dark)',
+  woodEdge: 'var(--tr-wood-edge)',
+  woodGrain: 'var(--tr-wood-grain)',
+  woodShine: 'var(--tr-wood-shine)',
+  brass: 'var(--tr-brass)',
+  brassBright: 'var(--tr-brass-bright)',
+  rope: 'var(--tr-rope)',
+  ropeDark: 'var(--tr-rope-dark)',
+  seal: 'var(--tr-seal)',
+  sealDark: 'var(--tr-seal-dark)',
+  hudPanel: 'var(--tr-hud-panel)',
+  hudSlot: 'var(--tr-hud-slot)',
+  hudText: 'var(--tr-hud-text)',
+  hudTextSoft: 'var(--tr-hud-text-soft)',
+  hudAccent: 'var(--tr-hud-accent)',
+  onWood: 'var(--tr-on-wood)',
+  onSeal: 'var(--tr-on-seal)',
+  gain: 'var(--tr-gain)',
+  loss: 'var(--tr-loss)',
+  select: 'var(--tr-select)',
+  selectGlow: 'var(--tr-select-glow)',
+  gainGlow: 'var(--tr-gain-glow)',
+  lossGlow: 'var(--tr-loss-glow)',
+  floatHalo: 'var(--tr-float-halo)',
+  hudShadow: 'var(--tr-hud-shadow)',
+  sky: 'var(--tr-sky)',
+  skyHigh: 'var(--tr-sky-high)',
+  sail: 'var(--tr-sail)',
+  sailShade: 'var(--tr-sail-shade)',
+  card: 'var(--tr-card)',
+  cardRaised: 'var(--tr-card-raised)',
+  hairline: 'var(--tr-hairline)',
+  hairlineSoft: 'var(--tr-hairline-soft)',
+  btnTop: 'var(--tr-btn-top)',
+  btnBottom: 'var(--tr-btn-bottom)',
+  chip: 'var(--tr-chip)',
+  coin: 'var(--tr-coin)',
+  coinDark: 'var(--tr-coin-dark)',
+  specular: 'var(--tr-specular)',
+  shadowContact: 'var(--tr-shadow-contact)',
+  shadowAmbient: 'var(--tr-shadow-ambient)',
+  quietRule: 'var(--tr-quiet-rule)',
+  sealGlow: 'var(--tr-seal-glow)',
+  fontDisplay: 'var(--tr-font-display)',
+  fontUi: 'var(--tr-font-ui)',
+} as const;
+
+/*
+ * Two voices (round two of the Command Deck): a refined book serif for names and headings, and a
+ * humanist sans for everything read at a glance, figures tabular (styles.css sets tabular-nums on
+ * the body). `body` and `data` are kept as names and now point at the sans, so no screen keeps a
+ * third voice; nothing in the HUD is monospace any more. The same stacks are --tr-font-display and
+ * --tr-font-ui in styles.css.
+ */
+const DISPLAY_STACK = '"Iowan Old Style", "Charter", "Bitstream Charter", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
+const UI_STACK = '"Seravek", "Avenir Next", "Segoe UI Variable Text", "Segoe UI", Inter, "Noto Sans", Ubuntu, Cantarell, system-ui, sans-serif';
+
 export const FONT = {
-  display: '"Superclarendon", "Rockwell", "Bookman Old Style", Georgia, serif',
-  body: '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif',
-  data: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace',
+  display: DISPLAY_STACK,
+  ui: UI_STACK,
+  body: UI_STACK,
+  data: UI_STACK,
 } as const;
 
 export const money = (n: number) => `£${n.toLocaleString('en-GB')}`;
