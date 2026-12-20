@@ -1340,7 +1340,7 @@ export default function GameScreen() {
             </>
           )}
 
-          <RivalFleets state={seenView ?? view} viewerId={captain?.id ?? null} />
+          <RivalFleets state={seenView ?? view} viewerId={captain?.id ?? null} allShips={seenView ? view.ships : undefined} />
           <ChronicleLog log={seenLog ?? view.log} captains={view.captains} />
           </div>
         </aside>

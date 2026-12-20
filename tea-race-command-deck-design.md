@@ -271,3 +271,38 @@ Still open:
 - [ ] Retire `NewsBanner.tsx` and `EraBanner.tsx` (no longer rendered).
 - [ ] Landing page and email pictures still show the old screen (G-42).
 - [ ] Phase 3 rules, staged in the full race's later eras (design bible section 8).
+
+### Session 2, round 5 results
+
+- H: fog of the sea in the rules engine (`sim/fog.ts`), staged from era II in the high seas and full
+  presets; AI reads rivals only through it; 138 new harness checks, existing 492,067 unchanged;
+  fog lengthens full games by about 6 rounds over 150 seeds, win split within noise. Server keeps
+  the toggle; `npm run test:api` 995 passed.
+- A: sea-fog veil; unseen rivals not drawn; one name per crowded quay with a "+N" list; top inset;
+  rivals fly a plain triangle.
+- B: fog across the minimap, feed, chronicle, Gazette and replay; Fog chip; saved groups on
+  Ctrl+Shift+1-3 (Ctrl+1-3 belongs to the browser); phone More sheet; replay no longer repeats.
+- G: landing and email pictures replaced with the Command Deck.
+- Lead: "You carry the company" in the sim's victory log; NewsBanner retired; the rival fleets
+  panel says "out of sight" rather than "no ships" under fog.
+
+Verification: drive 492,205 passed; tours 32 runs, 0 problems; check:ui 32/32; check:loading 27/27.
+
+- [x] Ctrl+1-3 saved groups (as Ctrl+Shift+1-3); phone More.
+- [x] Replay: grouped line and "now" narration no longer repeat.
+- [x] Berthed ships covering each other's names; phone top inset.
+- [x] Rival ships fly a plain triangle.
+- [x] The sim's victory log grammar.
+- [x] Landing and email pictures (G-42).
+- [x] Phase 3: fog of the sea.
+
+Still open:
+- [ ] Ships at sea sailing close together still overlap each other's names (Cape Town and Bombay
+      in the landing picture); retake the pictures once fixed.
+- [ ] Fog memory: last-seen ghosts, unvisited ports at half strength, "prices as of round N"
+      (needs `sightings` / `visited` stored per captain in the sim).
+- [ ] Fog: the rival intel card is not fog-aware on the HUD side; replay summarises unseen moves
+      one by one rather than "3 moves unseen".
+- [ ] Owner decision: fog sight of 6 sail points hides about 90% of rival ships at any moment.
+- [ ] Phase 3: contested quays, escorts and privateers, port upgrades (extend `hazards.agents`).
+- [ ] Lobby presets as picture cards; collapsible panel sections.

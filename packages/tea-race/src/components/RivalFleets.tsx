@@ -17,17 +17,24 @@ import type { GameState } from '../sim/types';
 export default function RivalFleets({
   state,
   viewerId,
+  allShips,
 }: {
   state: GameState;
   viewerId: string | null;
+  /**
+   * Under fog of the sea `state` holds only the ships in sight; this is every ship, so a captain
+   * whose fleet is out of sight reads "out of sight", not "no ships". Absent: nothing is hidden.
+   */
+  allShips?: GameState['ships'];
 }) {
   const rivals = state.captains.filter(c => c.id !== viewerId);
 
   return (
-    <Panel title="The other captains" aside={<Label>everything is public</Label>}>
+    <Panel title="The other captains" aside={<Label>{allShips ? 'what you can see' : 'everything is public'}</Label>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
         {rivals.map(captain => {
           const ships = state.ships.filter(s => s.ownerId === captain.id);
+          const unseen = allShips ? allShips.filter(s => s.ownerId === captain.id).length - ships.length : 0;
           return (
             <div key={captain.id} style={{ ...tile, boxShadow: 'none', padding: '0.5rem 0.6rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
@@ -39,8 +46,13 @@ export default function RivalFleets({
                 <span style={{ ...meta, color: UI.verdigris }}>{captain.shares} sh</span>
               </div>
 
+              {unseen > 0 && (
+                <span style={{ ...meta, paddingLeft: '1.6rem' }}>
+                  {unseen} ship{unseen === 1 ? '' : 's'} out of sight
+                </span>
+              )}
               {ships.length === 0 ? (
-                <span style={{ ...meta, paddingLeft: '1.6rem' }}>no ships</span>
+                unseen > 0 ? null : <span style={{ ...meta, paddingLeft: '1.6rem' }}>no ships</span>
               ) : (
                 ships.map(ship => {
                   const dest = destinationOf(ship);
