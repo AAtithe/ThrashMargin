@@ -68,6 +68,13 @@ echo "==> Assembling dist/"
 rm -rf dist
 mkdir -p dist/niccolo dist/house dist/tea-race dist/steady-eddie dist/founders-ledger dist/wedding dist/mahjong dist/fireline dist/thrash-margin
 cp -r landing/. dist/
+# Link previews need absolute addresses: the Race of Scorpions page's og:image and og:url are
+# written relative in the source and made absolute here when PORTAL_URL is set (DEPLOY.md).
+if [ -n "${PORTAL_URL:-}" ]; then
+  base="${PORTAL_URL%/}"
+  sed -i -e "s|property=\"og:image\" content=\"/|property=\"og:image\" content=\"$base/|" \
+         -e "s|property=\"og:url\" content=\"/|property=\"og:url\" content=\"$base/|" dist/race-of-scorpions/index.html
+fi
 cp -r packages/niccolo/dist/. dist/niccolo/
 cp -r packages/house-of-niccolo/dist/. dist/house/
 cp -r packages/tea-race/dist/. dist/tea-race/
