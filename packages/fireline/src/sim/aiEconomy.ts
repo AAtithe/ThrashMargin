@@ -10,7 +10,8 @@
  */
 import { canQueue, doQueue, doSell, placementProblem } from './commands';
 import { doProject, productionOn, projectProblem } from './production';
-import { FARM_TICKS, FOOD_TICKS, PROJECTS, QUARTERS_FOOD, TECHNICIANS_PER_CENTRE, type ProjectId } from './rules';
+import { chainsOn } from './chains';
+import { FARM_TICKS, FOOD_TICKS, PROJECTS, RUBBER_TRUCK_VALUE, QUARTERS_FOOD, TECHNICIANS_PER_CENTRE, type ProjectId } from './rules';
 import { upkeepDue, upkeepOn } from './upkeep';
 import { dist, occupancy } from './grid';
 import { centreOf, cutOff, linkedHubs, supplyOn } from './supply';
@@ -108,7 +109,7 @@ export function economyPlan(s: GameState, owner: Owner): void {
   if (dry) doSell(s, owner, dry.id);
   // Advanced production: a Supply Truck once a cut-off site holds goods worth fetching and none is out.
   if (productionOn(s)) {
-    const stranded = cutOff(s, owner).reduce((a, b) => a + (b.held ?? 0) * (b.kind === 'fuelwell' ? 10 : 1), 0);
+    const stranded = cutOff(s, owner).reduce((a, b) => a + (b.held ?? 0) * (b.kind === 'fuelwell' ? 10 : b.kind === 'plantation' ? RUBBER_TRUCK_VALUE : 1), 0);
     const trucks = s.units.filter(u => u.owner === owner && u.kind === 'supplytruck').length + s.players[owner].queues.vehicle.filter(q => q.kind === 'supplytruck').length;
     if (stranded >= TRUCK_WORTH && trucks === 0 && canQueue(s, owner, 'vehicle', 'supplytruck')) doQueue(s, owner, 'vehicle', 'supplytruck');
     projectPlan(s, owner);
@@ -170,6 +171,37 @@ function productionPlanFor(s: GameState, owner: Owner): [BuildingKind, number][]
     ['munitions', users ? 1 : 0],
   ];
 }
+
+/**
+ * Production chains (2026-12-18, chains.ts): every vehicle, ship and aircraft needs parts. The plan
+ * puts these after the Refineries (ai.ts): the opening parts cover the first vehicles, and 1,600
+ * credits of chain ahead of the second Refinery left whole battles stalled on infantry. Two Plantations; a Synthetic
+ * Rubber Plant as well once the Plantations are slow to stand (no room for them, or lost); a second
+ * Assembly Plant in the long game; a Field Kitchen once the soldiers eat every minute.
+ */
+export function chainsPlanFor(s: GameState, owner: Owner): [BuildingKind, number][] {
+  if (!chainsOn(s)) return [];
+  const plantations = countOwn(s, owner, 'plantation');
+  const synth = (plantations < 2 && s.tick >= CHAIN_SYNTH_FROM) || countOwn(s, owner, 'synthrubber') > 0 ? 1 : 0;
+  const soldiers = upkeepOn(s) ? upkeepDue(s, owner).soldiers : 0;
+  // A rubber source first: an Assembly Plant with no rubber coming in only ties up its crew.
+  return [
+    ['plantation', 1],
+    ['assembly', 1],
+    ['synthrubber', synth],
+    ['plantation', CHAIN_PLANTATIONS],
+    ['assembly', s.tick >= CHAIN_SECOND_PLANT ? 2 : 1],
+    ['kitchen', soldiers >= CHAIN_KITCHEN_SOLDIERS ? 1 : 0],
+  ];
+}
+/** Production chains: Plantations the computer keeps. */
+const CHAIN_PLANTATIONS = 2;
+/** Production chains: from this tick (minute 10) without two Plantations standing, a Synthetic Rubber Plant too. */
+const CHAIN_SYNTH_FROM = 6000;
+/** Production chains: a second Assembly Plant from this tick (minute 15). */
+const CHAIN_SECOND_PLANT = 9000;
+/** Production chains with upkeep: a Field Kitchen once this many soldiers eat. */
+const CHAIN_KITCHEN_SOLDIERS = 8;
 
 /** Industry projects in the order the computer takes them, and the credits it keeps back first. */
 const PROJECT_PLAN: ProjectId[] = ['prefab', 'deepwells', 'blastfurnace', 'mechanised', 'shellcasting', 'relays'];

@@ -211,6 +211,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   a game size on a larger map, far longer); use it for any balance or AI change; `-- --opening-card normal,hard` is the scripted-opening test, three fixed openings against the fixed and the adaptive commander (`src/sim/aiOpening.ts`, test only). Fireline is real time: it
   saves every 15 seconds of play rather than per action, and
   its guided tour runs on the live battle (see `fireline-design.md` §5).
+- **Fireline's production chains** (`setup.chains`, `fireline-chains-and-hemisphere-design.md`): rubber
+  (Plantation, Synthetic Rubber Plant), rations (Field Kitchen) and parts (Assembly Plant), on top of
+  advanced production. Logic in `src/sim/chains.ts`; off, every reader returns what it did before, so
+  older battles replay unchanged. Parts come out of the alloy share, so a price's whole is unchanged.
+  The commander's chain goes after its Refineries (`chainsPlanFor`, placed in `ai.ts`): ahead of them it
+  starved whole battles of vehicles. Tested in `scripts/drive-chains.ts` (inside `npm run drive`);
+  `npm run ladder:fire -- ... --production --chains` for its balance.
 - **Fireline's Island and Expanse maps** (`fireline-maps-island-expanse.md`) are chosen by name and never
   drawn at random (`RANDOM_MAP_TYPES` keeps the original seven, so every random battle resolves as before).
   The Island's central island is ringed by sea and off every road (`centralIsland`, `maps.ts`, exempted by

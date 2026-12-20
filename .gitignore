@@ -24,3 +24,6 @@ packages/fireline/.shots/
 
 # Agent worktrees (local only)
 .claude/worktrees/
+
+# TypeScript incremental build caches
+*.tsbuildinfo

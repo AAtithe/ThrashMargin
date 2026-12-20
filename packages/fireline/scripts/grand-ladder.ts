@@ -8,6 +8,13 @@
  *   tsx scripts/grand-ladder.ts --cap 120                        stop each war at minute 120 (default: the
  *                                                                preset's time limit plus ten, or 180)
  *   tsx scripts/grand-ladder.ts --prefix holdout                 a different seed set
+ *   tsx scripts/grand-ladder.ts --out wars.jsonl --resume        every war is appended to the file as it ends;
+ *                                                                with --resume, wars already in it are kept and
+ *                                                                not played again (a 150-war run takes hours,
+ *                                                                and one lost to a restart lost them all)
+ *   tsx scripts/grand-ladder.ts --chains                         production chains on (2026-12-19; the presets
+ *                                                                have them off). Workers are forked with the
+ *                                                                same arguments, so they play with them too.
  *   tsx scripts/grand-ladder.ts --diff hard --player normal      the rivals at Hard, side 0 (the player's
  *                                                                seat, under the autopilot) at Normal: the
  *                                                                difficulty order is side 0's win rate falling
@@ -19,10 +26,12 @@
  * spread, and the means of the rest. CLAUDE.md: win-rate comparisons need 150+ seeds.
  */
 import { fork } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { processAction } from '../src/sim/actions';
 import { townsOf } from '../src/sim/cities';
-import { GRAND_PRESETS, type Difficulty, type GrandPreset } from '../src/sim/rules';
+import { GRAND_PRESETS, UNITS, type Difficulty, type GrandPreset, type UnitKind } from '../src/sim/rules';
+/** Vehicles that do not fight: left out of the vehicles count. */
+const NOT_FIGHTING: UnitKind[] = ['hauler', 'supplytruck', 'basetruck'];
 import { createInitialState } from '../src/sim/state';
 import { isAlly, sidesOf } from '../src/sim/sides';
 import type { GameState } from '../src/sim/types';
@@ -43,6 +52,10 @@ const limit = GRAND_PRESETS[PRESET].grand!.timeLimit;
 const CAP = Number(arg('cap', String(limit ? limit + 10 : 180)));
 /** Every war as a JSON line, when given. */
 const OUT = args.includes('--out') ? arg('out', 'grand-ladder.jsonl') : null;
+/** Production chains on (2026-12-19): the preset with `chains: true`. */
+const CHAINS = args.includes('--chains');
+/** With --out: keep the wars already in the file and play only the rest. */
+const RESUME = args.includes('--resume');
 
 export interface WarResult {
   seed: string;
@@ -58,10 +71,16 @@ export interface WarResult {
   founded: number;
   towns: number;
   trips: number;
+  /** Fighting vehicles built in the war, every side (2026-12-19): not the Ore Hauler or the trucks. */
+  vehicles: number;
+  /** Production chains: routes carrying cargo at the end of the war (0 without chains). */
+  cargoRoutes: number;
 }
 
 export function playWar(preset: GrandPreset, diff: Difficulty, seed: string, capMinutes: number, player: Difficulty = diff): WarResult {
-  let s: GameState = createInitialState(`gl-${seed}`, seed, { seed, difficulty: diff, createdAt: 0, autopilot: true, setup: GRAND_PRESETS[preset] });
+  let s: GameState = createInitialState(`gl-${seed}`, seed, { seed, difficulty: diff, createdAt: 0, autopilot: true, setup: CHAINS ? { ...GRAND_PRESETS[preset], chains: true } : GRAND_PRESETS[preset] });
+  const seen = new Set<number>();
+  let vehicles = 0;
   if (player !== diff) s = { ...s, autopilotDifficulty: player };
   let treaties = 0;
   let wars = 0;
@@ -71,6 +90,11 @@ export function playWar(preset: GrandPreset, diff: Difficulty, seed: string, cap
   while (s.winner === null && s.tick < capMinutes * 600) {
     const before = s.tick;
     s = processAction(s, { type: 'tick', n: 50 });
+    for (const u of s.units)
+      if (!seen.has(u.id)) {
+        seen.add(u.id);
+        if (UNITS[u.kind].category === 'vehicle' && !NOT_FIGHTING.includes(u.kind)) vehicles++;
+      }
     const now = s.grand?.stance ?? '';
     for (let k = 0; k < now.length; k++) {
       if (now[k] === stance[k]) continue;
@@ -98,9 +122,12 @@ export function playWar(preset: GrandPreset, diff: Difficulty, seed: string, cap
     founded: s.buildings.filter(b => b.kind === 'fieldyard' && b.pop !== undefined).length,
     towns: townsOf(s).filter(t => t.owner !== null).length,
     trips: (s.grand?.routes ?? []).reduce((n, r) => n + r.trips, 0),
+    vehicles,
+    cargoRoutes: (s.grand?.routes ?? []).filter(r => r.cargo).length,
   };
 }
 
+const seedNo = (seed: string): number => Number(seed.slice(seed.lastIndexOf('-') + 1));
 const pct = (n: number, d: number): string => `${d ? Math.round((100 * n) / d) : 0}%`;
 const quart = (xs: number[], q: number): number => {
   const v = xs.slice().sort((a, b) => a - b);
@@ -112,7 +139,7 @@ function report(rs: WarResult[]): void {
   const by = (e: WarResult['end']) => rs.filter(r => r.end === e).length;
   const mean = (f: (r: WarResult) => number) => (rs.reduce((a, r) => a + f(r), 0) / Math.max(1, n)).toFixed(1);
   const mins = rs.map(r => r.minute);
-  console.log(`\nGrand War ladder: ${PRESET}, rivals ${DIFF}, side 0 ${PLAYER}, ${n} wars (prefix ${PREFIX}), cap ${CAP} min`);
+  console.log(`\nGrand War ladder: ${PRESET}, rivals ${DIFF}, side 0 ${PLAYER}, ${n} wars (prefix ${PREFIX}), cap ${CAP} min${CHAINS ? ', production chains on' : ''}`);
   console.log(`  ended by dominion ${pct(by('dominion'), n)}, time ${pct(by('time'), n)}, conquest ${pct(by('conquest'), n)}, side 0 eliminated ${pct(by('eliminated'), n)}, unfinished ${pct(by('unfinished'), n)}`);
   console.log(`  length (min): median ${quart(mins, 0.5)}, quartiles ${quart(mins, 0.25)} to ${quart(mins, 0.75)}`);
   console.log(`  side 0 (the player's seat) won ${pct(rs.filter(r => r.winner === 0).length, n)}`);
@@ -122,8 +149,10 @@ function report(rs: WarResult[]): void {
   const seats = [0, 1, 2, 3].map(o => decided.reduce((a, r) => a + (r.winners.includes(o) ? 1 / r.winners.length : 0), 0));
   const shared = decided.filter(r => r.winners.length > 1).length;
   console.log(`  won by seat, of ${decided.length} wars with a real winner (${shared} by an alliance, shared): ${seats.map((c, o) => `${o}: ${pct(c, decided.length)}`).join(', ')}`);
-  if (OUT) writeFileSync(OUT, rs.map(r => JSON.stringify(r)).join('\n') + '\n');
-  console.log(`  per war: ${mean(r => r.treaties)} treaties signed, ${mean(r => r.wars)} wars declared or resumed (${mean(r => r.breaches)} breaches), ${mean(r => r.founded)} cities founded, ${mean(r => r.towns)} towns held at the end, ${mean(r => r.trips)} trade trips`);
+  if (OUT) writeFileSync(OUT, rs.slice().sort((a, b) => seedNo(a.seed) - seedNo(b.seed)).map(r => JSON.stringify(r)).join('\n') + '\n');
+  console.log(`  per war: ${mean(r => r.treaties)} treaties signed, ${mean(r => r.wars)} wars declared or resumed (${mean(r => r.breaches)} breaches), ${mean(r => r.founded)} cities founded, ${mean(r => r.towns)} towns held at the end, ${mean(r => r.trips)} trade trips, ${mean(r => r.vehicles)} fighting vehicles built, ${mean(r => r.cargoRoutes)} routes carrying cargo at the end`);
+  const v = rs.map(r => r.vehicles);
+  console.log(`  fighting vehicles built per war: median ${quart(v, 0.5)}, quartiles ${quart(v, 0.25)} to ${quart(v, 0.75)}`);
 }
 
 if (process.env.GRAND_LADDER_CHILD) {
@@ -131,10 +160,24 @@ if (process.env.GRAND_LADDER_CHILD) {
   for (const seed of seeds) process.send!(playWar(PRESET, DIFF, seed, CAP, PLAYER));
   process.exit(0);
 } else if (process.argv[1]?.endsWith('grand-ladder.ts')) {
-  const seeds = Array.from({ length: SEEDS }, (_, i) => `${PREFIX}-${i + 1}`);
+  const all = Array.from({ length: SEEDS }, (_, i) => `${PREFIX}-${i + 1}`);
+  // Resume: the wars already written are kept; a file from another run's seeds is refused, not mixed in.
+  const kept: WarResult[] =
+    RESUME && OUT && existsSync(OUT)
+      ? readFileSync(OUT, 'utf8')
+          .split('\n')
+          .filter(l => l.trim())
+          .map(l => JSON.parse(l) as WarResult)
+          .filter(r => all.includes(r.seed))
+      : [];
+  if (OUT && !RESUME) writeFileSync(OUT, '');
+  const done = new Set(kept.map(r => r.seed));
+  const seeds = all.filter(sd => !done.has(sd));
+  if (kept.length) console.log(`  resuming: ${kept.length} wars already played, ${seeds.length} to go`);
   const chunks: string[][] = Array.from({ length: JOBS }, () => []);
   seeds.forEach((sd, i) => chunks[i % JOBS].push(sd));
-  const results: WarResult[] = [];
+  const results: WarResult[] = [...kept];
+  if (!seeds.length) report(results);
   const t0 = Date.now();
   let live = 0;
   for (const chunk of chunks) {
@@ -143,6 +186,7 @@ if (process.env.GRAND_LADDER_CHILD) {
     const child = fork(process.argv[1], args, { env: { ...process.env, GRAND_LADDER_CHILD: JSON.stringify(chunk) }, execArgv: process.execArgv });
     child.on('message', m => {
       results.push(m as WarResult);
+      if (OUT) appendFileSync(OUT, JSON.stringify(m) + '\n');
       if (results.length % 10 === 0) console.log(`  ${results.length}/${SEEDS} wars, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
     });
     child.on('exit', () => {

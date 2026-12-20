@@ -142,7 +142,9 @@ const RESET_CAP=6;
    Reinforcement that points somewhere, not reassurance: each one is a direction he can act on. */
 const DEFAULT_SHIFTS=['Pilates or a walk outside','Two minutes of slow breathing','Write it out in Notes','Name the feeling out loud','Check the facts: firm pulse and deli numbers','Do one small thing I control','Three things I appreciate right now','Ask: what can I learn from this?','Call Sam or someone I trust','Phone off for an hour','Reread my 2030 letter','An early night'];
 const DEFAULT_PEOPLE=['My operations lead','My finance manager','A client manager','The deli manager'];
-const DEFAULT_HABITS=[{id:'pilates',name:'Pilates class',target:1}];
+const DEFAULT_HABITS=[{id:'pilates',name:'Pilates class',target:1},{id:'run',name:'A run, any distance',target:5}];
+/* Habits the ledger has already offered. A default added later is put on an existing ledger once, so removing it keeps it gone. */
+const SEEDED_BEFORE_RUN=['pilates'];
 const DEFAULT_RULES=['Profit is a good thing.','Taking time off is vital.','My systems run on profit and space, not on working all the time.','I am enough, and I can trace it in this ledger.','I control the next move, not the outcome.'];
 const RULE_IDEAS=['The firm does not need me to check my email to be safe.','Quiet is space, not danger.','When I am away, the team decides.','A fear is not a fact until the numbers say so.','Rest is part of the job, not a reward for finishing it.'];
 const rules=()=>(Array.isArray(S.rules)&&S.rules.length?S.rules:DEFAULT_RULES);
@@ -519,11 +521,16 @@ const hoursChip=h=>{const n=Number(h)||0;const opts=PICK.hours.map(x=>parseInt(x
 const wc=s=>(String(s||'').trim().match(/\S+/g)||[]).length;
 
 const blankFuture=()=>({game:'',gameWords:'',targetHours:45,daysOff:30,income:0,hourly:200,letter:'',pillars:Object.fromEntries(PILLARS.map(([k])=>[k,{now:5,ten:''}]))});
-const blank=()=>({v:2,baseline:null,baselineTs:0,todos:[],reviews:[],notes:[],answers:{},calls:[],pendingCall:false,wildMonth:null,wildLog:[],future:blankFuture(),letterQ:{answers:{},step:0},letterDraft:'',letterReads:[],letterCoach:null,practiceRuns:[],resets:[],rules:DEFAULT_RULES.slice(),coachNotes:[],habits:DEFAULT_HABITS.map(h=>({...h})),habitLog:[],sessions:[],away:[],mornings:[],evenings:[],pulse:[],people:DEFAULT_PEOPLE.slice(),handovers:[],monthCloses:[],honourAt:{},journal:[],reminderDay:'',wts:{objective:{},principles:[],procs:[],started:0},line:[],shifts:DEFAULT_SHIFTS.slice(),deli:{weeks:[],targets:{cogs:32,labour:30}},offDays:[],sysLog:[],deck:{drawn:[],redraws:2},view:'today',callId:null,updatedAt:0});
+const blank=()=>({v:2,baseline:null,baselineTs:0,todos:[],reviews:[],notes:[],answers:{},calls:[],pendingCall:false,wildMonth:null,wildLog:[],future:blankFuture(),letterQ:{answers:{},step:0},letterDraft:'',letterReads:[],letterCoach:null,practiceRuns:[],resets:[],rules:DEFAULT_RULES.slice(),coachNotes:[],habits:DEFAULT_HABITS.map(h=>({...h})),habitSeeds:DEFAULT_HABITS.map(h=>h.id),habitLog:[],sessions:[],away:[],mornings:[],evenings:[],pulse:[],people:DEFAULT_PEOPLE.slice(),handovers:[],monthCloses:[],honourAt:{},journal:[],reminderDay:'',wts:{objective:{},principles:[],procs:[],started:0},line:[],shifts:DEFAULT_SHIFTS.slice(),deli:{weeks:[],targets:{cogs:32,labour:30}},offDays:[],sysLog:[],deck:{drawn:[],redraws:2},view:'today',callId:null,updatedAt:0});
 
+function seedHabits(s,seen){
+  const hs=Array.isArray(s.habits)?s.habits.slice():[];
+  DEFAULT_HABITS.forEach(h=>{if(!seen.includes(h.id)&&!hs.some(x=>x.id===h.id))hs.push({...h});});
+  s.habits=hs;s.habitSeeds=[...new Set(seen.concat(DEFAULT_HABITS.map(h=>h.id)))];
+}
 function migrate(o){
   if(!o)return blank();
-  if(o.v===2){const b=blank();const s=Object.assign(b,o);s.future=Object.assign(blankFuture(),o.future||{});s.future.pillars=Object.assign(blankFuture().pillars,(o.future||{}).pillars||{});return s;}
+  if(o.v===2){const b=blank();const s=Object.assign(b,o);s.future=Object.assign(blankFuture(),o.future||{});s.future.pillars=Object.assign(blankFuture().pillars,(o.future||{}).pillars||{});seedHabits(s,Array.isArray(o.habitSeeds)?o.habitSeeds:SEEDED_BEFORE_RUN);return s;}
   const s=blank();const now=Date.now();
   if(o.audit&&o.auditDone){s.baseline=Object.assign({},o.audit);s.baselineTs=o.updatedAt||now;}
   s.todos=(o.todos||[]).map(t=>({id:t.id,text:t.text,type:t.type||'Start',h:t.h||'week',hours:t.source&&HOURS_BY_SOURCE[t.source]!=null?HOURS_BY_SOURCE[t.source]:1,done:!!t.done,doneAt:t.done?now:null,star:!!t.star,source:t.source||null,createdAt:now}));
@@ -748,6 +755,15 @@ function habitWeeks(id){const by={};(S.habitLog||[]).filter(l=>l.id===id).forEac
 /* Weeks in a row the target was met, counting this week only once it is met. */
 function habitStreak(h,now=Date.now()){const by=habitWeeks(h.id);let w=weekNo(now);if((by[w]||0)<h.target)w--;let n=0;while((by[w]||0)>=h.target){n++;w--;}return n;}
 function habitMet(h){const by=habitWeeks(h.id);return Object.values(by).filter(c=>c>=h.target).length;}
+/* Where a habit stands this week. Weeks run Monday to Sunday; left counts today. */
+function habitPace(h,now=Date.now()){
+  const n=habitCount(h.id,now);const wd=new Date(now).getDay();const left=wd===0?1:8-wd;
+  const logged=(S.habitLog||[]).some(l=>l.id===h.id&&dayKey(l.ts)===dayKey(now));
+  const need=Math.max(0,h.target-n);
+  return {n,target:h.target,left,need,today:logged,met:need===0,tight:need>0&&need>=left-(logged?0:1),out:need>left-(logged?1:0)};
+}
+const RUN_PROMPTS=['Ten minutes counts. Shoes on, out the door.','A short one still counts. The habit is the point, not the distance.','Run before the inbox. The day is easier after.','One lap of the block is a run. Log it.','You are building the founder who still runs in 2030.'];
+const runPrompt=(now=Date.now())=>RUN_PROMPTS[Math.floor(dayStart(now)/DAY)%RUN_PROMPTS.length];
 
 /* ---------- Coaching sessions: an agenda built from the ledger, and what he brings back ---------- */
 const SESSION_WHEN=['Today','Tomorrow','This week','Next week'];
@@ -889,6 +905,9 @@ const HONOURS=[
   {id:'pil1',name:'Showed up',desc:'Your first Pilates class',goal:1,v:()=>(S.habitLog||[]).filter(l=>l.id==='pilates').length},
   {id:'pil4',name:'Rhythm',desc:'Pilates four weeks running',goal:4,v:()=>{const h=habits().find(x=>x.id==='pilates');return h?habitBest(h):0;}},
   {id:'pil12',name:'Non-negotiable',desc:'Pilates twelve weeks running',goal:12,v:()=>{const h=habits().find(x=>x.id==='pilates');return h?habitBest(h):0;}},
+  {id:'run1',name:'Out the door',desc:'Your first run logged',goal:1,v:()=>(S.habitLog||[]).filter(l=>l.id==='run').length},
+  {id:'run5',name:'Five in a week',desc:'Your run target met in a week',goal:1,v:()=>{const h=habits().find(x=>x.id==='run');return h?Math.min(1,habitMet(h)):0;}},
+  {id:'run4',name:'A runner now',desc:'Your run target met four weeks running',goal:4,v:()=>{const h=habits().find(x=>x.id==='run');return h?habitBest(h):0;}},
   {id:'good10',name:'Noticer',desc:'Ten good things logged',goal:10,v:()=>(S.notes||[]).filter(n=>n.kind==='good').length},
   {id:'good50',name:'An eye for it',desc:'Fifty good things logged',goal:50,v:()=>(S.notes||[]).filter(n=>n.kind==='good').length},
   {id:'stop1',name:'Off the plate',desc:'Your first Stop action done',goal:1,v:()=>S.todos.filter(t=>t.done&&t.type==='Stop').length},
@@ -924,6 +943,8 @@ const REMINDERS=[
   {id:'am',name:'Morning, 7:40 weekdays',on:true,rule:'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',h:7,m:40,title:'Founder’s Ledger: set the day'},
   {id:'pm',name:'Evening, 18:00 weekdays',on:true,rule:'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',h:18,m:0,title:'Founder’s Ledger: close the day'},
   {id:'review',name:'Friday review, 15:00',on:true,rule:'FREQ=WEEKLY;BYDAY=FR',h:15,m:0,title:'Founder’s Ledger: Friday review'},
+  {id:'run',name:'Run, 7:00 weekdays',on:true,rule:'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',h:7,m:0,title:'Run today, even a short one. Then log it.'},
+  {id:'run-wknd',name:'Run catch-up, Saturday 8:30',on:true,rule:'FREQ=WEEKLY;BYDAY=SA',h:8,m:30,title:'Short of five runs this week? Go now, any distance.'},
   {id:'pilates',name:'Book Pilates, Thursday 12:00',on:true,rule:'FREQ=WEEKLY;BYDAY=TH',h:12,m:0,title:'Book this week’s Pilates class'},
   {id:'deli',name:'Deli numbers, Monday 9:00',on:true,rule:'FREQ=WEEKLY;BYDAY=MO',h:9,m:0,title:'Deli numbers: sales, margin, labour, cash'},
   {id:'wts',name:'Systems hour, Tuesday 7:30',on:true,rule:'FREQ=WEEKLY;BYDAY=TU',h:7,m:30,title:'Work the System: move one procedure forward'},
@@ -1138,6 +1159,7 @@ function dailyReminder(now=Date.now()){
   const open=(S.journal||[]).filter(e=>e.kind==='idea'&&e.status==='open').length;if(open)nudges.push(`${plural(open,'idea')} waiting for a decision in Ideas.`);
   const ds=deliStatus();if(ds&&weekNo(deliWeeks().slice(-1)[0].ts)!==weekNo(now)&&new Date(now).getDay()===1)nudges.push('Monday: log last week\u2019s deli numbers.');
   if(reviewDue()&&new Date(now).getDay()===5)nudges.push('Friday review is due.');
+  const run=habits().find(h=>h.id==='run');if(run){const p=habitPace(run,now);if(!p.met&&!p.today)nudges.push(`Run: ${p.n} of ${p.target} this week, ${plural(p.left,'day')} left. ${runPrompt(now)}`);}
   return {line,pinned:pinned.length>0,fact,nudges};
 }
 const reminderDue=(now=Date.now())=>S.reminderDay!==dayKey(now);
@@ -1501,6 +1523,7 @@ function vStats(){
   <div class="card"><div class="eyebrow">Your numbers</div><div class="mo-grid">
    ${tile('Days in charge',ds.current,`best ${ds.best}${ds.rest?` &middot; ${ds.rest} rest banked`:''}`)}
    ${tile('Full days',ds.fullDays,`all three rings &middot; ${ds.activeDays} active days`)}
+   ${(()=>{const r=habits().find(x=>x.id==='run');if(!r)return '';const p=habitPace(r);return tile('Runs this week',`${p.n} of ${p.target}`,`${habitStreak(r)} wk${habitStreak(r)===1?'':'s'} running &middot; best ${habitBest(r)}`);})()}
    ${pil?tile('Pilates',`${habitStreak(pil)} wk${habitStreak(pil)===1?'':'s'}`,`running &middot; best ${habitBest(pil)}`):''}
    ${tile('Honours',`${earned.length}/${hs.length}`,'earned')}
   </div></div>
@@ -1523,10 +1546,14 @@ function nowItems(now=Date.now()){
   const lo=lineOpen();if(lo)push('line','Below the line',lo.shift?'Back above the line?':'Pick a shift',lo.shift?`You chose: ${lo.shift}.`:'You named it. Now choose one thing that brings you back.',{label:lo.shift?'Check in':'Pick one',attr:'data-tab="line"'});
   if(reviewDue()&&(wd===5||wd===6||wd===0||S.reviews.length===0))push('review','Friday review','Close your own week. Ten minutes.','It keeps the streak alive and unlocks next week\u2019s call.',{label:'Start the review',attr:'data-tab="review"'});
   const md=monthDue(now);if(md)push('month','Month end',`Close ${monthName(md)}`,'Five minutes: the month in numbers, your letter, your rules, next month\u2019s focus.',{label:'Close it',attr:`data-act="monthOpen" data-key="${md}"`});
+  habits().filter(h=>h.target>=2).forEach(h=>{const p=habitPace(h,now);if(p.met||p.today)return;
+    const title=p.out?`${h.name}: ${p.n} of ${p.target}, the target is out of reach this week`:`${h.name}: ${p.n} of ${p.target} this week, ${p.need} more to go`;
+    const body=p.out?'Do one today anyway. The streak is gone, the habit is not.':p.tight?`${plural(p.left,'day')} left and ${p.need} to do. Every day counts from here. ${h.id==='run'?runPrompt(now):''}`.trim():(h.id==='run'?runPrompt(now):'Do it today and log it.');
+    push('habit-'+h.id,'Non-negotiable',title,body,{label:'Did it today',attr:`data-act="habitLog" data-id="${h.id}"`});});
   if(!wtsMovedThisWeek(now))push('wts','Work the System',wtsProcs().length?'Move one procedure forward this week':'Start working the system','One system a week, written down and handed over. That is the whole method.',{label:'Open Systems',attr:'data-tab="systems"'});
   const dl=deliWeeks().slice(-1)[0];if(!dl||weekNo(dl.ts)!==wk)push('deli','Deli turnaround','Log this week\u2019s deli numbers','Five numbers: sales, cost of sales, labour, other costs, cash.',{label:'Log them',attr:'data-tab="deli"'});
   const pl=pulseLatest();if(!pl||weekNo(pl.ts)!==wk)push('pulse','Firm pulse','Three numbers for the firm','Cash, fees billed, pipeline. Facts beat the 3am story.',{label:'Log them',attr:'data-tab="stats"'});
-  const pil=habits().find(h=>h.id==='pilates');if(pil&&!habitMet(pil.id)&&(wd>=3||wd===0))push('pilates','Non-negotiable',`${pil.name}: not done this week`,'Book it now, or log it if you went.',{label:'I went today',attr:`data-act="habitLog" data-id="${pil.id}"`});
+  const pil=habits().find(h=>h.id==='pilates');if(pil&&habitCount(pil.id,now)<pil.target&&(wd>=3||wd===0))push('pilates','Non-negotiable',`${pil.name}: not done this week`,'Book it now, or log it if you went.',{label:'I went today',attr:`data-act="habitLog" data-id="${pil.id}"`});
   const IS=ideasSummary(now);
   if(IS.toDecide)push('ideas','Ideas',`${plural(IS.toDecide,'idea')} waiting for a decision`,'Score it, then make it live, park it or drop it.',{label:'Decide',attr:'data-tab="ideas"'});
   if(IS.live&&!IS.live.openSteps)push('idea-step','Live initiative','Give it a next step',`${esc(IS.live.text.length>90?IS.live.text.slice(0,87)+'...':IS.live.text)}. A live initiative with no next step on your list is a wish.`,{label:'Add the step',attr:'data-tab="ideas"'});
@@ -1650,9 +1677,9 @@ function vHabitCard(){
   if(!habits().length)return '';
   const day=new Date().getDay();const late=day===0||day>=4;
   return `<div class="card"><div class="eyebrow">Non-negotiables this week</div>
-   ${habits().map(h=>{const n=habitCount(h.id);const met=n>=h.target;const st=habitStreak(h);const today=(S.habitLog||[]).some(l=>l.id===h.id&&dayKey(l.ts)===dayKey(Date.now()));
-     return `<div class="habit"><div><div class="lbl">${esc(h.name)}</div><div class="small ${met?'delta-up':late?'delta-down':'muted'}">${n} of ${h.target} this week${met?' &middot; done':late?' &middot; the week ends Sunday, book it now':''}${st>=2?` &middot; ${st} weeks running`:''}</div></div>
-     ${today?`<button class="btn small ghost" data-act="habitUndo" data-id="${h.id}">Undo today</button>`:`<button class="btn small" data-act="habitLog" data-id="${h.id}">Did it today</button>`}</div>`;}).join('')}
+   ${habits().map(h=>{const n=habitCount(h.id);const met=n>=h.target;const st=habitStreak(h);const yk=dayKey(dayStart(Date.now())-12*3600000);const yday=!(S.habitLog||[]).some(l=>l.id===h.id&&dayKey(l.ts)===yk);const today=(S.habitLog||[]).some(l=>l.id===h.id&&dayKey(l.ts)===dayKey(Date.now()));
+     return `<div class="habit"><div><div class="lbl">${esc(h.name)}</div><div class="small ${met?'delta-up':late?'delta-down':'muted'}">${n} of ${h.target} this week${met?' &middot; done':h.target>=2?` &middot; ${h.target-n} to go by Sunday`:late?' &middot; the week ends Sunday, book it now':''}${st>=2?` &middot; ${st} weeks running`:''}</div></div>
+     <div class="row">${today?`<button class="btn small ghost" data-act="habitUndo" data-id="${h.id}">Undo today</button>`:`<button class="btn small" data-act="habitLog" data-id="${h.id}">Did it today</button>`}${yday&&!met?`<button class="btn small ghost" data-act="habitLog" data-id="${h.id}" data-day="yesterday">Did it yesterday</button>`:''}</div></div>`;}).join('')}
    <p class="small muted">${HABIT_PTS} points for every week you hit the target. These keep the founder working, so they come before the inbox.</p></div>`;
 }
 function vSessionCard(){
@@ -2123,7 +2150,7 @@ function vFuture(){
    <p class="muted">You build clients a budget before the year starts so every week can be judged against it. This is the budget for your life. Everything else in the ledger is measured against what you write here.</p></div>
 
   <div class="card" id="habits"><div class="eyebrow">Your non-negotiables</div><h3>What you do every week, whatever the firm is doing</h3>
-   ${habits().map((h,i)=>`<div class="note"><span class="kd">${h.target} a week</span><span>${esc(h.name)} <button class="icon-btn" data-act="habitTarget" data-i="${i}">${h.target>=3?'Back to once':'Once more a week'}</button> <button class="icon-btn" data-act="habitDel" data-i="${i}">Remove</button></span></div>`).join('')||'<p class="empty">None yet.</p>'}
+   ${habits().map((h,i)=>`<div class="note"><span class="kd">${h.target} a week</span><span>${esc(h.name)} ${h.target<7?`<button class="icon-btn" data-act="habitTarget" data-i="${i}" data-dir="1">Once more a week</button>`:''} ${h.target>1?`<button class="icon-btn" data-act="habitTarget" data-i="${i}" data-dir="-1">Once less</button>`:''} <button class="icon-btn" data-act="habitDel" data-i="${i}">Remove</button></span></div>`).join('')||'<p class="empty">None yet.</p>'}
    ${HABIT_IDEAS.filter(x=>!habits().some(h=>h.name===x.name)).length?`<div class="lbl small">Add one</div>${chipRow('habit-idea',HABIT_IDEAS.filter(x=>!habits().some(h=>h.name===x.name)).map(x=>x.name),{act:'habit-add'})}`:''}
    <details class="own"><summary>In my own words</summary><div class="row" style="flex-wrap:nowrap"><input type="text" id="habit-own" placeholder="Something you do every week" aria-label="Your own non-negotiable"><button class="btn small" data-act="habitOwn">Add</button></div></details></div>
 
@@ -2523,10 +2550,10 @@ on('click',async e=>{
     case 'awayDates':{const f=byId('away-from'),to=byId('away-to');const a=f&&f.value?new Date(f.value+'T12:00').getTime():0,b=to&&to.value?new Date(to.value+'T12:00').getTime():0;
       if(!a||!b||b<a){setStatus('Pick a first and last day, the last on or after the first.');break;}
       const from=dayStart(a),last=dayStart(b);S.away=(S.away||[]).filter(x=>!(x.from<=last&&x.to>=from)).concat({id:'a'+uid(),from,to:last,pulls:[]});save();render();setStatus('Away logged.');break;}
-    case 'habitLog':{S.habitLog=(S.habitLog||[]).concat({id:d.id,ts:Date.now()}).slice(-2000);const h=habits().find(x=>x.id===d.id);save();render();
+    case 'habitLog':{const ts=d.day==='yesterday'?dayStart(Date.now())-12*3600000:Date.now();if((S.habitLog||[]).some(l=>l.id===d.id&&dayKey(l.ts)===dayKey(ts)))break;S.habitLog=(S.habitLog||[]).concat({id:d.id,ts}).slice(-2000);const h=habits().find(x=>x.id===d.id);save();render();
       if(h){const n=habitCount(h.id);setStatus(n===h.target?`${h.name}: week done. +${HABIT_PTS} points.`:`${h.name} logged.`);}break;}
     case 'habitUndo':{const k=dayKey(Date.now());const log=(S.habitLog||[]).slice();for(let i=log.length-1;i>=0;i--){if(log[i].id===d.id&&dayKey(log[i].ts)===k){log.splice(i,1);break;}}S.habitLog=log;save();render();break;}
-    case 'habitTarget':{const i=Number(d.i);const hs=habits().map(h=>({...h}));if(hs[i]){hs[i].target=hs[i].target>=3?1:hs[i].target+1;S.habits=hs;save();render();}break;}
+    case 'habitTarget':{const i=Number(d.i);const hs=habits().map(h=>({...h}));if(hs[i]){hs[i].target=Math.min(7,Math.max(1,hs[i].target+(Number(d.dir)<0?-1:1)));S.habits=hs;save();render();}break;}
     case 'habitDel':{const i=Number(d.i);S.habits=habits().filter((_,k)=>k!==i);save();render();break;}
     case 'habitOwn':{const i=byId('habit-own');const v=i?i.value.trim().slice(0,80):'';if(!v)break;S.habits=habits().concat({id:'h'+uid(),name:v,target:1});save();render();setStatus('Added to your non-negotiables.');break;}
     case 'sessionBuild':{
@@ -2615,7 +2642,7 @@ return {
   MONTH_PTS, monthStats, monthDue, prevMonthKey, closeMonth, DELI_FIELDS, DELI_LEVERS, DELI_PTS, deliCalc, deliStatus, saveDeliWeek, startLever, REMINDERS, icsFor,
   AWAY_PLANS, WEEK_TYPES, awayOn, awayDaysThisWeek, pullsThisWeek, planAway, workedReviews,
   RINGS, FULL_DAY_PTS, REST_MAX, dayRings, dayStreak, weeklyRings, honours, habitBest,
-  DEFAULT_HABITS, HABIT_IDEAS, HABIT_PTS, habitCount, habitStreak, habitMet, sessionBrief, agendaText, SESSION_PTS,
+  DEFAULT_HABITS, HABIT_IDEAS, HABIT_PTS, habitCount, habitStreak, habitMet, habitPace, runPrompt, RUN_PROMPTS, sessionBrief, agendaText, SESSION_PTS,
   RESET_CAP, RESET_PTS, LOUD, SORT, MOVES, FIX, PRESSURE,
   sysToday, sysRhythm, sysMastered, sysProgress, playSys, offCurrent, offTotals, offRecent, planOff, logOff, offBrief, fearGap,
   DEFAULT_RULES, RULE_IDEAS, talkLoud, receipts, SYSTEM, OFF, OFF_PTS, FEARS, OUTCOMES, askCoach, dealCall, validPressure, levels, practice, letterChecks, ceoIndex, reviewDue, addTodo, deltaFor,

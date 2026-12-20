@@ -2,6 +2,7 @@ import { CHARACTER_IDS, CHARACTERS } from '../sim/characters';
 import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
+import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
 import PortalNav from '../components/PortalNav';
@@ -886,6 +887,21 @@ function ProductionPanel() {
           quarter, when {Math.round(LEAN_ROT * 100)}% of the food above half the store rots each minute. All year, credits above{' '}
           {HOARD_FREE.toLocaleString('en-GB')} lose {Math.round(HOARD_DECAY * 100)}% of the excess a minute. The gauge shows the season and the
           minutes left. Fill the stores while the harvest is good, and strike before the lean season starves you.
+        </li>
+        <li>
+          <strong>Production chains</strong> (a further lobby option, with advanced production): a{' '}
+          <strong>{BUILDINGS.plantation.name}</strong> taps {perMin(1, PLANTATION_TICKS)} rubber a minute from ground your Farms also want, and
+          slows with the season as they do. A <strong>{BUILDINGS.synthrubber.name}</strong> makes a rubber from {SYNTH_FUEL} fuel every{' '}
+          {SYNTH_TICKS / TICKS_PER_SECOND} seconds instead: dearer, but it needs no land. An <strong>{BUILDINGS.assembly.name}</strong> turns{' '}
+          {ASSEMBLY_ALLOYS} alloys and {ASSEMBLY_RUBBER} rubber into {ASSEMBLY_PARTS} parts every {ASSEMBLY_TICKS / TICKS_PER_SECOND} seconds, and
+          every vehicle, ship and aircraft is paid {Math.round(PARTS_SHARE * 100)}% of its price in parts, out of its alloy share, so the
+          whole price is the same. A <strong>{BUILDINGS.kitchen.name}</strong> cooks {KITCHEN_FOOD} food and {KITCHEN_FUEL} fuel into{' '}
+          {KITCHEN_RATIONS} rations; with upkeep, soldiers eat rations before food, so a Kitchen stretches every Farm by half again. Lose the
+          Kitchen and they eat food as before. Lose the rubber and the factories stop. Mending costs parts too: the Repair Bay, the
+          Repair Truck and the Armour Works take {Math.round(REPAIR_PARTS_SHARE * 100)}% of a vehicle's parts price for a full repair, as they
+          mend, and with no parts in store they mend nothing. With supply lines, all four need a link to your yards like any producer:
+          a cut-off Plantation taps into its own store, up to {PLANTATION_HOLD}, for a Depot link or a Supply Truck to bring home, and the
+          other three stand idle until linked.
         </li>
       </ul>
     </Section>

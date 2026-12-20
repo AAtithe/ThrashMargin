@@ -6,6 +6,11 @@
  *  - Saves as tables (src/sim/pack.ts, `packRows`): units, structures and the adaptive commanders'
  *    memory, exact both ways, malformed tables refused, older packed saves still loading.
  */
+import { grandTradePlan } from '../src/sim/aiGrand';
+import { partsStore } from '../src/sim/chains';
+import { CARGO_CREDIT_SHARE, CARGO_TILES, PARTS_LOW } from '../src/sim/rules';
+import { migrateState as migrateCargo } from '../src/sim/state';
+import { cargoProblem } from '../src/sim/grandTrade';
 import { processAction } from '../src/sim/actions';
 import { allCities, citiesFullProblem, cityLevel, citiesOf, districtCap, districtsOf, grandOn, isDistrict, townCentre, townsOf } from '../src/sim/cities';
 import { canQueue, placementProblem } from '../src/sim/commands';
@@ -652,6 +657,80 @@ function twoCities(seed: string): { s: GameState; a: Building; b: Building } | n
   return null;
 }
 
+
+/** Production chains (2026-12-19): a route's cargo of rubber, rations or parts. */
+function cargoTests(ok: Ok): void {
+  const two = twoCities('cargo-a');
+  ok(two !== null, 'staged: side 0 has two cities far apart');
+  if (!two) return;
+  const { a, b } = two;
+  const plain = processAction(two.s, { type: 'route', from: a.id, to: b.id });
+  const r0 = routesOf(plain, 0)[0];
+  ok(cargoProblem(plain, 0, r0.id, 'parts') === 'Cargo needs production chains' && processAction(plain, { type: 'cargo', id: r0.id, cargo: 'parts' }) === plain, 'without chains no route carries cargo: refused, the same state');
+  // The same war with chains on.
+  const s = copy(plain);
+  s.setup = { ...s.setup!, chains: true };
+  for (const p of s.players) Object.assign(p, { rubber: 0, rations: 0, parts: 0 });
+  const r = routesOf(s, 0)[0];
+  ok(processAction(s, { type: 'cargo', id: 999999, cargo: 'parts' }) === s, 'no such route: refused');
+  ok(processAction(s, { type: 'cargo', id: r.id, cargo: 'gold' as never }) === s, 'a cargo that is no good: refused');
+  ok(processAction(s, { type: 'cargo', id: r.id, cargo: null }) === s, 'credits only, already: refused');
+  const full = tripValue(s, r);
+  const c = processAction(s, { type: 'cargo', id: r.id, cargo: 'parts' });
+  const rc = routesOf(c, 0)[0];
+  ok(rc.cargo === 'parts' && !routesOf(s, 0)[0].cargo, 'set: the route carries parts, its input untouched');
+  ok(processAction(c, { type: 'cargo', id: r.id, cargo: 'parts' }) === c, 'parts again: refused');
+  const v = tripValue(c, rc);
+  const d = Math.round(Math.hypot(endOf(c, rc.from)!.at.x - endOf(c, rc.to)!.at.x, endOf(c, rc.from)!.at.y - endOf(c, rc.to)!.at.y));
+  ok(v.credits === Math.round(full.credits * CARGO_CREDIT_SHARE) && v.goods === Math.floor(d / CARGO_TILES.parts) && v.goods > 0, `a trip with parts pays ${v.credits} credits (half of ${full.credits}) and ${v.goods} parts`);
+  ok(v.food === full.food, 'and its food as before');
+  // Driven: the parts arrive, trip after trip, and credits are paid at the cargo rate.
+  let run = c;
+  for (let i = 0; i < 160 && routesOf(run, 0)[0].trips < 3; i++) run = tick(run, 50);
+  const rr = routesOf(run, 0)[0];
+  ok(rr.trips >= 2, `the convoy shuttles: ${rr.trips} trips`);
+  ok(rr.paid === rr.trips * v.credits, `conservation: ${rr.paid} credits for ${rr.trips} trips of ${v.credits}`);
+  ok((run.players[0].parts ?? 0) >= Math.min(partsStore(run, 0), rr.trips * v.goods) - 1, `the parts arrive (${run.players[0].parts} after ${rr.trips} trips of ${v.goods})`);
+  // The store's cap: a full store takes no more, and a store over its cap is never cut.
+  const capped = copy(run);
+  const cap = partsStore(capped, 0);
+  capped.players[0].parts = cap + 50;
+  let cr = capped;
+  const t0 = routesOf(cr, 0)[0].trips;
+  for (let i = 0; i < 160 && routesOf(cr, 0)[0].trips < t0 + 1; i++) cr = tick(cr, 50);
+  ok(cr.players[0].parts! >= cap + 50 - 1 && cr.players[0].parts! <= cap + 50, 'a store over its cap gains nothing and loses nothing');
+  // Back to credits only.
+  const back = processAction(c, { type: 'cargo', id: r.id, cargo: null });
+  ok(!('cargo' in routesOf(back, 0)[0]) && tripValue(back, routesOf(back, 0)[0]).credits === full.credits, 'credits only again: the full credits');
+  // Saves.
+  ok(migrateCargo(copy(c))!.grand!.routes![0].cargo === 'parts', 'a save keeps the cargo');
+  const off = copy(c);
+  off.setup = { ...off.setup!, chains: false };
+  ok(!('cargo' in migrateCargo(off)!.grand!.routes![0]), 'without chains a save drops it');
+  const junk = copy(c) as unknown as { grand: { routes: Record<string, unknown>[] } };
+  junk.grand.routes[0].cargo = 'gold';
+  ok(!('cargo' in migrateCargo(junk as never)!.grand!.routes![0]), 'a junk cargo is dropped');
+  // The commander: imports parts while they run short, and goes back to credits once they do not.
+  const ai = copy(c);
+  doCargoReset(ai);
+  ai.players[0].parts = PARTS_LOW;
+  ai.tick = Math.ceil(ai.tick / 600) * 600;
+  grandTradePlan(ai, 0);
+  ok(routesOf(ai, 0)[0].cargo === 'parts', 'the commander, short of parts, has its route carry parts');
+  ai.players[0].parts = partsStore(ai, 0);
+  ai.players[0].rubber = 500;
+  ai.tick += 600;
+  grandTradePlan(ai, 0);
+  ok(!routesOf(ai, 0)[0].cargo, 'nothing short: back to credits only');
+  ai.players[0].rubber = 0;
+  ai.tick += 600;
+  grandTradePlan(ai, 0);
+  ok(routesOf(ai, 0)[0].cargo === 'rubber', 'short of rubber with no Plantation: it imports rubber');
+}
+const doCargoReset = (s: GameState): void => {
+  s.grand = { ...s.grand!, routes: s.grand!.routes!.map(({ cargo: _c, ...r }) => r) };
+};
+
 function tradeTests(ok: Ok): void {
   const two = twoCities('trade-a');
   ok(two !== null, 'staged: side 0 has two cities far apart');
@@ -1049,6 +1128,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Grand War G2: saves', diploSaveTests],
   ['Grand War G2: whole computer battles', diploWholeGames],
   ['Grand War G3: routes and convoys', tradeTests],
+  ['Grand War G3: cargo with production chains', cargoTests],
   ['Grand War G3: saves', tradeSaveTests],
   ['Grand War G3: whole computer battles', tradeWholeGames],
   ['Grand War audit: the findings of 2026-11-29', auditTests],

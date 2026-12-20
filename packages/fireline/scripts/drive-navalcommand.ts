@@ -152,7 +152,7 @@ function setup(ok: Ok): void {
   ok(UPGRADES.drydocks.ticks === 900 && UPGRADES.navalstrike.ticks === 1100 && UPGRADES.wolfpacks.ticks === 1300 && UPGRADES.gunnery.ticks === 1300, 'and 900, 1100 and 1300 ticks');
   ok(UPGRADES.drydocks.requires.includes('shipyard') && UPGRADES.navalstrike.requires.includes('techcentre'), 'Dry docks wants a Naval Yard; Naval strike a Tech Centre as well');
   // Its lists: appended, so nothing already listed moves.
-  ok(BUILD_MENU.slice(-2).join() === 'drydock,coastalgun', 'the Dry Dock and the Coastal Gun close the Structures list');
+  ok(BUILD_MENU.slice(-6, -4).join() === 'drydock,coastalgun', 'the Dry Dock and the Coastal Gun close the Structures list, before production chains\' four');
   // Round two appends the Aircraft Carrier after them.
   ok(NAVAL_MENU.slice(-4, -1).join() === 'frigate,minesweeper,cruiser' && NAVAL_MENU[NAVAL_MENU.length - 1] === 'aircraftcarrier', 'the Frigate, the Minesweeper and the Cruiser follow the older ships, and the Aircraft Carrier closes the Naval list');
   ok(NAVAL_MENU.slice(0, 5).join() === 'gunboat,destroyer,landingcraft,submarine,battleship', "the five older ships keep their places");
