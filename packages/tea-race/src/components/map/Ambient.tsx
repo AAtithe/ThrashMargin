@@ -95,10 +95,11 @@ export const SeaLife = memo(SeaLifeImpl);
  * Composited by the browser; nothing is repainted as they drift.
  */
 const CLOUDS = [
-  { x: 0.08, y: 0.18, w: 420, h: 190 },
-  { x: 0.46, y: 0.62, w: 520, h: 220 },
-  { x: 0.78, y: 0.28, w: 360, h: 170 },
-  { x: 1.12, y: 0.75, w: 460, h: 200 },
+  { x: 0.08, y: 0.18, w: 440, h: 200 },
+  { x: 0.46, y: 0.62, w: 540, h: 230 },
+  { x: 0.78, y: 0.28, w: 380, h: 180 },
+  { x: 1.12, y: 0.75, w: 480, h: 210 },
+  { x: 0.3, y: 0.05, w: 300, h: 140 },
 ];
 
 function CloudLayerImpl({ panPx, width }: { panPx: number; width: number }) {
@@ -121,7 +122,9 @@ function CloudLayerImpl({ panPx, width }: { panPx: number; width: number }) {
                   width: c.w,
                   height: c.h,
                   borderRadius: '50%',
-                  background: 'radial-gradient(closest-side, var(--tr-cloud-shadow, rgba(10, 25, 40, 0.16)), transparent)',
+                  // A held core before the falloff, so the shadow has a body and not just a smudge.
+                  background:
+                    'radial-gradient(closest-side, var(--tr-cloud-shadow, rgba(10, 25, 40, 0.2)), var(--tr-cloud-shadow, rgba(10, 25, 40, 0.2)) 32%, transparent)',
                 }}
               />
             )),

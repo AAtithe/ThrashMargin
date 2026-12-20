@@ -2,7 +2,7 @@
  * The whole world at a glance: land, ports, every ship as a dot in her captain's colour, and the
  * part of the chart on screen as a box. Click or tap anywhere to send the chart there.
  */
-import { useMemo, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { useMemo, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { CHART as BACKDROP, PORT_POINTS, VB_HEIGHT, VB_WIDTH } from '../../sim/geography';
 import { UI, HUD } from '../../theme';
 import type { Captain, Ship } from '../../sim/types';
@@ -49,12 +49,25 @@ export default function Minimap({ ships, captains, selectedShipId, viewerId, vie
     if (x + w > ww) boxes.push({ x: 0, y, w: x + w - ww, h });
   }
 
-  const jumpFrom = (e: MouseEvent<SVGSVGElement>) => {
+  const toWorld = (e: MouseEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    onJump(((e.clientX - r.left) / r.width) * VB_WIDTH, ((e.clientY - r.top) / r.height) * VB_HEIGHT);
+    return { x: ((e.clientX - r.left) / r.width) * VB_WIDTH, y: ((e.clientY - r.top) / r.height) * VB_HEIGHT };
   };
+  const jumpFrom = (e: MouseEvent<SVGSVGElement>) => {
+    const p = toWorld(e);
+    onJump(p.x, p.y);
+  };
+  // Where the pointer last rested over the map: Enter or Space jumps there, else to the selected ship.
+  const hover = useRef<{ x: number; y: number } | null>(null);
+  const selected = ships.find(s => s.id === selectedShipId) ?? null;
   // Arrow keys nudge the view by a tenth of the world, for anyone not using a pointer.
   const onKey = (e: KeyboardEvent<SVGSVGElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const p = hover.current ?? (selected ? shipPoint(selected) : null);
+      if (p) onJump(p.x, p.y);
+      return;
+    }
     if (!view) return;
     const cx = view.x + view.w / 2, cy = view.y + view.h / 2;
     const step = VB_WIDTH / 10;
@@ -70,13 +83,15 @@ export default function Minimap({ ships, captains, selectedShipId, viewerId, vie
       className="tr-hud-minimap"
       role="button"
       tabIndex={0}
-      aria-label="Minimap: click to move the chart there"
+      aria-label="Minimap: click to move the chart there. Arrow keys move the view; Enter centres on the selected ship"
       viewBox={`0 0 ${VB_WIDTH} ${VB_HEIGHT}`}
       width={width}
       height={height}
       onClick={jumpFrom}
+      onMouseMove={e => (hover.current = toWorld(e))}
+      onMouseLeave={() => (hover.current = null)}
       onKeyDown={onKey}
-      style={{ display: 'block', cursor: 'crosshair', background: HUD.seaDeep, border: `2px solid ${HUD.brass}`, borderRadius: 3, flex: '0 0 auto', ...style }}
+      style={{ display: 'block', cursor: 'crosshair', background: HUD.seaDeep, flex: '0 0 auto', ...style }}
     >
       <g fill={HUD.sand} stroke="none">
         {BACKDROP.land.map((d, i) => (
@@ -95,12 +110,16 @@ export default function Minimap({ ships, captains, selectedShipId, viewerId, vie
           cy={p.y}
           r={s.id === selectedShipId ? 22 : 15}
           fill={colourOf[s.ownerId] ?? UI.text}
-          stroke={s.id === selectedShipId ? HUD.select : HUD.woodEdge}
+          stroke={s.id === selectedShipId ? HUD.select : HUD.selectEdge}
           strokeWidth={s.id === selectedShipId ? 8 : 4}
         />
       ))}
       {boxes.map((b, i) => (
-        <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke={HUD.select} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        // Two-tone, like every mark on the sea: a dark keyline under the bright face.
+        <g key={i} fill="none" vectorEffect="non-scaling-stroke">
+          <rect x={b.x} y={b.y} width={b.w} height={b.h} stroke={HUD.selectEdge} strokeWidth={3.5} vectorEffect="non-scaling-stroke" />
+          <rect x={b.x} y={b.y} width={b.w} height={b.h} stroke={HUD.select} strokeWidth={1.75} vectorEffect="non-scaling-stroke" />
+        </g>
       ))}
     </svg>
   );

@@ -2,37 +2,40 @@ import { memo, useMemo } from 'react';
 import { PORT_BY_ID } from '../../sim/content';
 import { CHART as BACKDROP, PORT_POINTS } from '../../sim/geography';
 import type { PortId } from '../../sim/types';
-import { KIT, LANDC, SEA } from './tokens';
+import { KIT, LANDC, LINE, SEA } from './tokens';
 
 /**
  * Little illustrated landmarks at the signature ports, so the chart reads as a place and not a
  * diagram: a lighthouse at Liverpool, the clock tower at London, pagodas at Foochow and Shanghai,
- * palms in the tropics, Table Mountain over the Cape, domes in Bombay and Calcutta.
+ * Table Mountain over the Cape and the Sugarloaf at Rio, a dome at Bombay and a dome over bathing
+ * ghats at Calcutta, a merchant hong at Shanghai, and in the tropics palms that differ by place: a
+ * harbour fort and its light at Havana, a Dutch gabled warehouse at Batavia, a clock-lighthouse at
+ * Colombo, a dhow drawn up on the beach at Zanzibar.
  *
- * Original drawings, one line weight throughout (0.7, the same as the forts and the ships), lit
+ * Original drawings, one line weight throughout (`LINE`, shared with the forts and the ships), lit
  * from the top left like the land. Each is drawn standing on its origin, about 16 units tall;
  * `AT` places it beside its port, away from the port's name.
  */
-const INK = 'var(--tr-wood-edge, #3a2210)';
-const LW = 0.7;
-const SAIL = 'var(--tr-sail, #fbf4e2)';
-const SHADE = 'var(--tr-sail-shade, #ddcca6)';
+const INK = LINE.ink;
+const LW = LINE.w;
+const SAIL = KIT.sail;
+const SHADE = KIT.sailShade;
 
-type Kind = 'lighthouse' | 'clock' | 'pagoda' | 'palms' | 'table' | 'dome';
+type Kind = 'lighthouse' | 'clock' | 'pagoda' | 'hong' | 'havana' | 'batavia' | 'colombo' | 'zanzibar' | 'table' | 'sugarloaf' | 'dome' | 'ghats';
 
 const AT: [PortId, Kind][] = [
   ['liverpool', 'lighthouse'],
   ['london', 'clock'],
   ['foochow', 'pagoda'],
-  ['shanghai', 'pagoda'],
-  ['havana', 'palms'],
-  ['batavia', 'palms'],
-  ['colombo', 'palms'],
-  ['zanzibar', 'palms'],
+  ['shanghai', 'hong'],
+  ['havana', 'havana'],
+  ['batavia', 'batavia'],
+  ['colombo', 'colombo'],
+  ['zanzibar', 'zanzibar'],
   ['cape_town', 'table'],
   ['bombay', 'dome'],
-  ['calcutta', 'dome'],
-  ['rio', 'table'],
+  ['calcutta', 'ghats'],
+  ['rio', 'sugarloaf'],
 ];
 
 /** Where the port's name sits, as a direction to keep clear of. */
@@ -153,16 +156,6 @@ function Palm({ x, h, lean }: { x: number; h: number; lean: number }) {
   );
 }
 
-function Palms() {
-  return (
-    <g>
-      <ellipse cx={0} cy={0.2} rx={6.5} ry={1.4} fill={LANDC.sand} stroke={INK} strokeWidth={0.4} />
-      <Palm x={-2.2} h={11} lean={-2.5} />
-      <Palm x={2} h={13.5} lean={2.2} />
-    </g>
-  );
-}
-
 function Table({ animate }: { animate: boolean }) {
   return (
     <g>
@@ -201,14 +194,137 @@ function Dome() {
   );
 }
 
+/** Shanghai: a merchant hong, two storeys under a sweeping tiled roof, with a flagstaff. */
+function Hong() {
+  const roof = (y: number, w: number) => `M${-w} ${y} Q${-w * 0.6} ${y - 0.5} ${-w * 0.55} ${y - 2.4} L${w * 0.55} ${y - 2.4} Q${w * 0.6} ${y - 0.5} ${w} ${y} Z`;
+  return (
+    <g>
+      <rect x={-6} y={-5} width={12} height={5} fill={SAIL} stroke={INK} strokeWidth={LW} />
+      <rect x={2} y={-5} width={4} height={5} fill={SHADE} opacity={0.7} />
+      {[-4.2, -1.4, 1.4, 4.2].map(x => <rect key={x} x={x - 0.6} y={-3.6} width={1.2} height={1.8} fill={KIT.woodDark} />)}
+      <path d={roof(-5, 7.4)} fill={LANDC.jungleDark} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <rect x={-4} y={-10.6} width={8} height={3.4} fill={SAIL} stroke={INK} strokeWidth={LW} />
+      <path d={roof(-10.6, 5.6)} fill={LANDC.jungleDark} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <line x1={6.6} y1={-5} x2={6.6} y2={-16} stroke={INK} strokeWidth={LINE.pole} />
+      <path d="M6.6 -16 L10.6 -15 L6.6 -14 Z" fill={KIT.seal} stroke={INK} strokeWidth={0.4} />
+    </g>
+  );
+}
+
+/** Havana: El Morro's harbour fort with its light, beside a palm. */
+function Havana({ animate }: { animate: boolean }) {
+  return (
+    <g>
+      <Palm x={-6.5} h={11.5} lean={-2.2} />
+      <path d="M-3 0 L-3 -5 L7 -5 L7 0 Z" fill={KIT.rope} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <path d="M-3 -5 v-1.2 h1.6 v1.2 h1.6 v-1.2 h1.6 v1.2 h1.6 v-1.2 h1.6 v1.2 h1.6 v-1.2 h1.6 v1.2" fill="none" stroke={INK} strokeWidth={LW} />
+      <path d="M4 -5 L7 -5 L7 0 L4 0 Z" fill={KIT.woodDark} opacity={0.22} />
+      <path d="M3 -5 L3.6 -13 L5.6 -13 L6.2 -5 Z" fill={SAIL} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <circle cx={4.6} cy={-14.6} r={3.8} fill={KIT.brassBright} opacity={0.32} className={animate ? 'tr-map-pulse tr-map-anim' : undefined} />
+      <rect x={3.5} y={-15.4} width={2.2} height={2.4} fill={KIT.brassBright} stroke={INK} strokeWidth={LW} />
+      <path d="M3.2 -15.4 L4.6 -17 L6 -15.4 Z" fill={KIT.seal} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+    </g>
+  );
+}
+
+/** Batavia: a Dutch warehouse with a stepped gable, and a palm. */
+function Batavia() {
+  return (
+    <g>
+      <path d="M-5 0 L-5 -7 L-3.8 -7 L-3.8 -9 L-2.4 -9 L-2.4 -11 L0.4 -11 L0.4 -9 L1.8 -9 L1.8 -7 L3 -7 L3 0 Z" fill={SAIL} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <path d="M0.4 -11 L0.4 -9 L1.8 -9 L1.8 -7 L3 -7 L3 0 L0.4 0 Z" fill={SHADE} opacity={0.7} />
+      <path d="M-2.4 0 L-2.4 -2.6 Q-1 -3.8 0.4 -2.6 L0.4 0" fill={KIT.woodDark} />
+      <rect x={-1.6} y={-7.4} width={1.4} height={1.6} fill={KIT.woodDark} />
+      <path d="M-5.6 -6.6 L3.6 -6.6" stroke={KIT.seal} strokeWidth={0.9} />
+      <Palm x={6} h={12} lean={2} />
+    </g>
+  );
+}
+
+/** Colombo: a clock-lighthouse among palms. */
+function Colombo({ animate }: { animate: boolean }) {
+  return (
+    <g>
+      <Palm x={-5} h={10} lean={-2.4} />
+      <circle cx={1} cy={-16.4} r={4} fill={KIT.brassBright} opacity={0.3} className={animate ? 'tr-map-pulse tr-map-anim' : undefined} />
+      <rect x={-1.2} y={-13.5} width={4.4} height={13.5} fill={SAIL} stroke={INK} strokeWidth={LW} />
+      <rect x={1.6} y={-13.5} width={1.6} height={13.5} fill={SHADE} opacity={0.7} />
+      <circle cx={1} cy={-10.4} r={1.4} fill={SAIL} stroke={INK} strokeWidth={0.45} />
+      <path d="M1 -10.4 V-11.4 M1 -10.4 H1.7" stroke={INK} strokeWidth={0.35} />
+      <rect x={-0.4} y={-17} width={2.8} height={3.5} fill={KIT.brassBright} stroke={INK} strokeWidth={LW} />
+      <path d="M-0.9 -17 L1 -19 L2.9 -17 Z" fill={KIT.woodDark} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <Palm x={6.4} h={12.5} lean={2.2} />
+    </g>
+  );
+}
+
+/** Zanzibar: a dhow drawn up on the beach under the palms. */
+function Zanzibar() {
+  return (
+    <g>
+      <ellipse cx={0} cy={0.2} rx={8} ry={1.4} fill={LANDC.sand} stroke={INK} strokeWidth={0.4} />
+      <Palm x={-4.5} h={12} lean={-2.4} />
+      <Palm x={-0.8} h={14} lean={1.6} />
+      <path d="M1.2 -1.6 L9.8 -2.6 L8.4 0 L2.6 0 Z" fill={KIT.wood} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <line x1={5.2} y1={-1.8} x2={4.4} y2={-9.8} stroke={INK} strokeWidth={LINE.spar} />
+      <path d="M1.6 -6.6 L8.8 -11 Q7.2 -5.6 5.1 -2.4 Z" fill={SAIL} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <path d="M5.1 -2.4 Q7.2 -5.6 8.8 -11 L6.4 -8.4 Z" fill={SHADE} opacity={0.8} />
+    </g>
+  );
+}
+
+/** Rio: the Sugarloaf, a steep dome of rock over the bay, with a ribbon of cloud. */
+function Sugarloaf({ animate }: { animate: boolean }) {
+  return (
+    <g>
+      <path d="M-11 0 Q-9 -3 -6.5 -4 Q-5 -4.4 -4 -3.2 L-1.8 0 Z" fill={LANDC.jungle} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <path d="M-4 0 Q-3.6 -10 0.6 -14.4 Q4.4 -15.6 5.8 -10.6 Q7 -5 9.5 0 Z" fill={LANDC.jungle} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <path d="M2.4 -14.6 Q4.6 -15.2 5.8 -10.6 Q7 -5 9.5 0 L4.2 0 Q4.6 -7 2.4 -14.6 Z" fill={LANDC.jungleDark} opacity={0.8} />
+      <path d="M-3 -1.5 Q-2.4 -9.6 0.6 -13.2" fill="none" stroke={LANDC.sand} strokeWidth={0.6} opacity={0.55} />
+      {/* The cable car's line from the lesser hill to the summit. */}
+      <path d="M-6.4 -4 L0.8 -14.2" stroke={INK} strokeWidth={0.3} opacity={0.6} />
+      <path
+        d="M-6 -8 q1.4 -2 3.6 -1.2 q1.6 -1.8 3.6 -0.6 q1.8 -0.8 2.6 0.9 Z"
+        fill={SEA.foam}
+        stroke={INK}
+        strokeWidth={0.4}
+        opacity={0.9}
+        className={animate ? 'tr-map-cloth tr-map-anim' : undefined}
+      />
+    </g>
+  );
+}
+
+/** Calcutta: the dome over bathing ghats, steps going down to the river. */
+function Ghats() {
+  return (
+    <g>
+      <g transform="translate(0 -2.4) scale(0.86)">
+        <Dome />
+      </g>
+      {[0, 1, 2].map(i => (
+        <path key={i} d={`M${-7 - i * 0.6} ${-2.4 + i * 0.9} H${7 + i * 0.6}`} stroke={INK} strokeWidth={0.5} />
+      ))}
+      <path d="M-8.2 0 H8.2 L7.4 -2.4 H-7.4 Z" fill={KIT.rope} stroke={INK} strokeWidth={LW} strokeLinejoin="round" />
+      <path d="M-7.6 -1.6 H7.6 M-7.9 -0.8 H7.9" stroke={INK} strokeWidth={0.35} opacity={0.7} />
+    </g>
+  );
+}
+
 function Glyph({ kind, animate }: { kind: Kind; animate: boolean }) {
   switch (kind) {
     case 'lighthouse': return <Lighthouse animate={animate} />;
     case 'clock': return <Clock />;
     case 'pagoda': return <Pagoda />;
-    case 'palms': return <Palms />;
+    case 'hong': return <Hong />;
+    case 'havana': return <Havana animate={animate} />;
+    case 'batavia': return <Batavia />;
+    case 'colombo': return <Colombo animate={animate} />;
+    case 'zanzibar': return <Zanzibar />;
     case 'table': return <Table animate={animate} />;
+    case 'sugarloaf': return <Sugarloaf animate={animate} />;
     case 'dome': return <Dome />;
+    case 'ghats': return <Ghats />;
   }
 }
 
@@ -225,6 +341,8 @@ function LandmarksImpl({ lift, animate }: { lift: number; animate: boolean }) {
         if (!p || !at) return null;
         return (
           <g key={id} transform={`translate(${p.x + at[0] * l} ${p.y + at[1] * l}) scale(${s})`}>
+            {/* By lantern light a soft pale ground behind each, so the drawing lifts off the dark land. */}
+            <ellipse className="tr-map-lm-glow" cx={0} cy={-7} rx={11} ry={11} fill="url(#tr-lm-glow)" />
             {/* A soft contact shadow so each sits on the ground rather than floating over it. */}
             <ellipse cx={1.5} cy={0.4} rx={6} ry={1.5} fill={INK} opacity={0.22} />
             <Glyph kind={kind} animate={animate} />

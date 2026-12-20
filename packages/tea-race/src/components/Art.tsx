@@ -62,9 +62,12 @@ export function Die({
 // ---------------------------------------------------------------------------
 
 /**
- * A ship side-on, by hull class: the clipper long and lofty, the barque deep and square, the
- * Indiaman with a row of gunports. Her owner's colour is the hull; a damaged ship has lost her
- * fore-topmast and flies a broken stump.
+ * A ship side-on, by hull class, in the same rig and line language as `ShipPortrait`: one `RIGS`
+ * entry per class drives both (mast heights, square tiers per mast, a gaff mizzen for the barque, the
+ * Indiaman's raised stern and gunport band). Canvas `--tr-sail` with `--tr-sail-shade` on the leeward
+ * edge, hull `--tr-wood-dark`, ink `--tr-wood-edge`. Her owner's colour is the band along the hull,
+ * the swallow-tail at the main truck and the ensign; `pennant` (gold in the tea race) flies at the
+ * fore truck. A damaged ship has lost her fore-topmast and shows a broken stump. Bow to the right.
  */
 export function ShipProfile({
   shipClass = 'clipper',
@@ -78,106 +81,108 @@ export function ShipProfile({
   colour: string;
   width?: number;
   damaged?: boolean;
-  /** A small flag at the mainmast head — gold for a ship in the tea race. */
+  /** A small flag at the fore truck — gold for a ship in the tea race. */
   pennant?: string;
   /** Degrees of heel, for a ship being driven. */
   heel?: number;
 }) {
-  const barque = shipClass === 'barque';
-  const indiaman = shipClass === 'indiaman';
+  const cls: ShipClassId = shipClass === 'barque' || shipClass === 'indiaman' ? shipClass : 'clipper';
+  const rig = RIGS[cls];
   const deck = 31;
-  // Mizzen, main, fore — the bow is to the right. A barque is shorter-sparred and fuller in the
-  // sail; an Indiaman sits between the two.
-  const scale = barque ? 0.84 : indiaman ? 0.9 : 1;
-  const masts = [
-    { x: 25, h: 21 * scale },
-    { x: 42, h: 26 * scale },
-    { x: 58, h: 24 * scale },
-  ];
-  const sailWidth = barque ? 15 : 13;
+  const k = 0.52; // RIGS heights are drawn for the 100-unit portrait
+  // Fore, main, mizzen: RIGS order. Side-on, the fore is at the bow (right).
+  const masts = [57, 40, 23].map((x, i) => ({ x, h: rig.heights[i] * k, tiers: rig.tiers[i] }));
+  const course = rig.course * 0.66;
+  const sternTop = rig.indiaman ? deck - 5 : deck - 2;
+  const keelY = deck + rig.depth * 0.6;
+  const ink = HUD.woodEdge;
 
-  /** Square sails up a mast: course, topsail, topgallant, royal, narrowing aloft. */
-  const squares = (x: number, h: number, key: string) => {
-    const tiers = h > 20 ? 4 : 3;
-    const out: ReactNode[] = [];
+  const sails: ReactNode[] = [];
+  masts.forEach((m, mi) => {
+    const broken = damaged && mi === 0;
+    const h = broken ? m.h * 0.5 : m.h;
+    if (m.tiers === 0) {
+      // Gaff mizzen, set abaft the mast.
+      const top = deck - h + 3;
+      sails.push(
+        <path key={`g${mi}`} d={`M${m.x - 0.6} ${deck - 2.5} L${m.x - 0.6} ${top} L${m.x - 11} ${top + 3} Q${m.x - 12} ${deck - 9} ${m.x - 13.5} ${deck - 3} Z`} fill={HUD.sail} stroke={ink} strokeWidth={0.6} />,
+        <path key={`gs${mi}`} d={`M${m.x - 0.8} ${top + 0.6} L${m.x - 3} ${top + 1.2} L${m.x - 3} ${deck - 2.8} L${m.x - 0.8} ${deck - 2.6} Z`} fill={HUD.sailShade} />,
+      );
+      return;
+    }
+    const tiers = broken ? Math.max(1, m.tiers - 2) : m.tiers;
     const span = h - 3;
+    const tierH = (broken ? m.h - 3 : span) / m.tiers;
     for (let t = 0; t < tiers; t++) {
-      const yBottom = deck - 2.5 - (span / tiers) * t;
-      const yTop = yBottom - (span / tiers) + 0.9;
-      const wBottom = sailWidth * (1 - t * 0.17);
-      const wTop = sailWidth * (1 - (t + 1) * 0.17) + 1;
-      out.push(
-        <path
-          key={`${key}-${t}`}
-          d={`M${x - wTop / 2} ${yTop} L${x + wTop / 2} ${yTop} Q${x + wBottom / 2 + 0.8} ${(yTop + yBottom) / 2} ${x + wBottom / 2} ${yBottom} L${x - wBottom / 2} ${yBottom} Q${x - wBottom / 2 + 0.8} ${(yTop + yBottom) / 2} ${x - wTop / 2} ${yTop} Z`}
-          fill={UI.panel}
-          stroke="currentColor"
-          strokeWidth={0.6}
-        />,
+      const yb = deck - 2.5 - tierH * t;
+      const yt = yb - tierH + 0.9;
+      const wb = course * (1 - t * 0.16);
+      const wt = course * (1 - (t + 1) * 0.16) + 1;
+      sails.push(
+        <g key={`${mi}-${t}`}>
+          <path
+            d={`M${m.x - wt / 2} ${yt} L${m.x + wt / 2} ${yt} Q${m.x + wb / 2 + 0.9} ${(yt + yb) / 2} ${m.x + wb / 2} ${yb} Q${m.x} ${yb + 1.4} ${m.x - wb / 2} ${yb} Q${m.x - wb / 2 + 0.9} ${(yt + yb) / 2} ${m.x - wt / 2} ${yt} Z`}
+            fill={HUD.sail}
+            stroke={ink}
+            strokeWidth={0.6}
+          />
+          <path d={`M${m.x + wt / 2 - 1.8} ${yt + 0.3} L${m.x + wt / 2} ${yt} Q${m.x + wb / 2 + 0.9} ${(yt + yb) / 2} ${m.x + wb / 2} ${yb} L${m.x + wb / 2 - 2.2} ${yb + 0.3} Z`} fill={HUD.sailShade} />
+          <line x1={m.x - wt / 2 - 0.4} y1={yt} x2={m.x + wt / 2 + 0.4} y2={yt} stroke={ink} strokeWidth={0.7} />
+        </g>,
       );
     }
-    return out;
-  };
+  });
 
-  const fore = masts[2];
-  const foreHeight = damaged ? fore.h * 0.5 : fore.h;
+  const fore = masts[0];
+  const main = masts[1];
+  const mizzen = masts[2];
+  const foreH = damaged ? fore.h * 0.5 : fore.h;
+  const hull = `M5 ${sternTop} L9 ${sternTop} Q40 ${deck + 1.6} 72 ${deck - 2} Q68 ${keelY - 1} 58 ${keelY} L17 ${keelY} Q8 ${keelY - 2} 6 ${deck} Z`;
 
   return (
-    <svg
-      width={width}
-      height={width * 0.62}
-      viewBox="0 0 80 50"
-      style={{ display: 'block', color: UI.textSoft, overflow: 'visible', flex: '0 0 auto' }}
-      aria-hidden="true"
-    >
-      <path d="M0 43 Q10 40 20 43 T40 43 T60 43 T80 43" fill="none" stroke={UI.verdigris} strokeWidth={0.9} opacity={0.7} />
-      <path d="M4 47 Q14 44 24 47 T44 47 T64 47 T84 47" fill="none" stroke={UI.verdigris} strokeWidth={0.7} opacity={0.4} />
+    <svg width={width} height={width * 0.62} viewBox="0 0 80 50" style={{ display: 'block', overflow: 'visible', flex: '0 0 auto' }} aria-hidden="true">
+      <path d="M0 43 Q10 40 20 43 T40 43 T60 43 T80 43" fill="none" stroke={HUD.seaMid} strokeWidth={1} opacity={0.8} />
+      <path d="M4 47 Q14 44 24 47 T44 47 T64 47 T84 47" fill="none" stroke={HUD.seaShallow} strokeWidth={0.8} opacity={0.7} />
       <g transform={`rotate(${heel} 40 40)`}>
-        {/* Bowsprit, stays and jib, to the fore topmast head. */}
-        <line x1={68} y1={deck} x2={79} y2={deck - 6} stroke="currentColor" strokeWidth={1} />
-        <path
-          d={`M${fore.x + 1} ${deck - foreHeight + 2} L78 ${deck - 5.5} L${fore.x + 3} ${deck - 3} Z`}
-          fill={UI.panel}
-          stroke="currentColor"
-          strokeWidth={0.6}
-        />
-        {/* Spanker abaft the mizzen. */}
-        <path
-          d={`M${masts[0].x - 1} ${deck - 3} L${masts[0].x - 1} ${deck - masts[0].h + 5} L${masts[0].x - 11} ${deck - masts[0].h + 9} L${masts[0].x - 13} ${deck - 3} Z`}
-          fill={UI.panel}
-          stroke="currentColor"
-          strokeWidth={0.6}
-        />
-        {masts.map((m, i) => {
-          const broken = damaged && i === 2;
-          const h = broken ? foreHeight : m.h;
-          return (
-            <g key={m.x}>
-              <line x1={m.x} y1={deck} x2={m.x} y2={deck - h - 1} stroke="currentColor" strokeWidth={1.1} />
-              {squares(m.x, h, `m${i}`)}
-              {broken && <path d={`M${m.x} ${deck - h - 1} l3.5 -2.5 l-1 -2`} stroke={UI.bad} strokeWidth={1.2} fill="none" />}
-            </g>
-          );
-        })}
-        {pennant && (
-          <path d={`M${masts[1].x} ${deck - masts[1].h - 1} l9 2 l-9 2.4 Z`} fill={pennant} stroke="currentColor" strokeWidth={0.3} />
+        {/* Bowsprit, forestay and jibs to the fore topmast head. */}
+        <line x1={70} y1={deck - 1.6} x2={79} y2={deck - 7} stroke={HUD.woodDark} strokeWidth={1.2} strokeLinecap="round" />
+        <line x1={79} y1={deck - 7} x2={fore.x} y2={deck - foreH} stroke={ink} strokeWidth={0.35} />
+        <path d={`M${fore.x + 1} ${deck - foreH + 3} L78 ${deck - 6.5} L${fore.x + 4} ${deck - 3} Z`} fill={HUD.sail} stroke={ink} strokeWidth={0.6} />
+        {cls === 'clipper' && !damaged && (
+          <path d={`M${fore.x + 1} ${deck - foreH + 1} L79 ${deck - 7.4} L${fore.x + 7} ${deck - foreH + 9} Z`} fill={HUD.sailShade} stroke={ink} strokeWidth={0.5} />
         )}
-        {/* Hull: a fine entry, a long run, a counter stern. A barque is fuller and deeper. */}
-        <path
-          d={
-            barque
-              ? `M7 ${deck - 1} L71 ${deck} Q70 ${deck + 9} 60 ${deck + 10} L15 ${deck + 10} Q8 ${deck + 8} 7 ${deck - 1} Z`
-              : `M6 ${deck - 2} L72 ${deck - 1} Q68 ${deck + 8} 56 ${deck + 9} L16 ${deck + 9} Q9 ${deck + 7} 6 ${deck - 2} Z`
-          }
-          fill={colour}
-          stroke="currentColor"
-          strokeWidth={0.9}
-        />
-        <path d={`M8 ${deck + 1.6} L70 ${deck + 2.2}`} stroke={UI.panel} strokeWidth={0.9} opacity={0.85} />
-        {indiaman &&
-          [17, 25, 33, 41, 49, 57].map(x => (
-            <rect key={x} x={x} y={deck + 3.6} width={3} height={2.4} fill={UI.text} opacity={0.85} />
-          ))}
+        {/* Spanker abaft a square-rigged mizzen. */}
+        {mizzen.tiers > 0 && (
+          <path d={`M${mizzen.x - 1} ${deck - 3} L${mizzen.x - 1} ${deck - mizzen.h * 0.55} L${mizzen.x - 11} ${deck - mizzen.h * 0.45} L${mizzen.x - 13} ${deck - 3.4} Z`} fill={HUD.sail} stroke={ink} strokeWidth={0.6} />
+        )}
+        {masts.map((m, i) => {
+          const h = damaged && i === 0 ? foreH : m.h;
+          return <line key={m.x} x1={m.x} y1={deck} x2={m.x} y2={deck - h - 1} stroke={HUD.woodDark} strokeWidth={1.2} strokeLinecap="round" />;
+        })}
+        {sails}
+        {damaged && <path d={`M${fore.x} ${deck - foreH - 1} l3 -2.4 l-0.8 -2`} stroke={UI.bad} strokeWidth={1.2} fill="none" strokeLinecap="round" />}
+        {/* Swallow-tail at the main truck in her owner's colour; a racing pennant at the fore. */}
+        <path d={`M${main.x} ${deck - main.h - 1} l9 1.4 l-3 2 l3 2 l-9 1.4 Z`} fill={colour} stroke={ink} strokeWidth={0.5} />
+        {pennant && !damaged && <path d={`M${fore.x} ${deck - fore.h - 1} l7 1.8 l-7 1.8 Z`} fill={pennant} stroke={ink} strokeWidth={0.35} />}
+        {/* Hull, the owner's band, a brass strake. */}
+        <path d={hull} fill={HUD.woodDark} stroke={ink} strokeWidth={0.8} strokeLinejoin="round" />
+        <path d={`M8 ${sternTop + 2.6} Q40 ${deck + 4.4} 70 ${deck + 0.4}`} fill="none" stroke={colour} strokeWidth={2.4} />
+        <path d={`M10 ${sternTop + 5} Q40 ${deck + 6.8} 66 ${deck + 3}`} fill="none" stroke={HUD.brass} strokeWidth={0.6} />
+        {rig.indiaman && (
+          <g>
+            <path d={`M12 ${sternTop + 7.4} Q40 ${deck + 8.6} 64 ${deck + 5}`} fill="none" stroke={HUD.brassBright} strokeWidth={2.4} />
+            {[18, 26, 34, 42, 50, 58].map(x => (
+              <rect key={x} x={x - 1.2} y={deck + 6.6 - (x > 40 ? (x - 40) * 0.06 : 0)} width={2.4} height={2} fill={ink} />
+            ))}
+            {[0, 1].map(i => (
+              <rect key={i} x={6.2} y={sternTop + 1.2 + i * 2.4} width={2.2} height={1.5} fill={HUD.brassBright} stroke={ink} strokeWidth={0.3} />
+            ))}
+          </g>
+        )}
+        {/* Ensign at the stern. */}
+        <line x1={6.5} y1={sternTop} x2={4.5} y2={sternTop - 7} stroke={ink} strokeWidth={0.6} />
+        <path d={`M4.5 ${sternTop - 7} l-4 0.7 l0.3 3 l4 -0.7 Z`} fill={colour} stroke={ink} strokeWidth={0.4} />
+        <path d={`M72 ${keelY - 2} q4 2 8 1`} fill="none" stroke={HUD.seaFoam} strokeWidth={1} strokeLinecap="round" />
       </g>
     </svg>
   );
@@ -689,6 +694,7 @@ const GOOD_GLYPHS: Record<string, (fill: string, ink: string) => ReactNode> = {
       <path d="M4 8 L20 8 L20 18 L4 18 Z" fill={f} stroke={k} />
       <path d="M4 11.5 H20 M4 14.5 H20" stroke={k} strokeWidth={0.7} />
       <path d="M20 8 q2.5 5 0 10" fill="none" stroke={k} />
+      <path d="M5.6 8 V18" stroke={k} strokeWidth={0.6} strokeDasharray="1 1" />
     </>
   ),
   // A tea chest with a leaf painted on.
@@ -733,13 +739,16 @@ const GOOD_GLYPHS: Record<string, (fill: string, ink: string) => ReactNode> = {
   ),
   // A fleece.
   wool: (f, k) => (
-    <path d="M6 17 q-3 -2 -1 -5 q-1 -4 3 -4 q1 -3 4 -2 q3 -2 5 1 q4 0 3 4 q3 2 0 5 q0 3 -4 2 q-2 2 -5 0 q-3 1 -5 -1 Z" fill={f} stroke={k} />
+    <>
+      <path d="M6 17 q-3 -2 -1 -5 q-1 -4 3 -4 q1 -3 4 -2 q3 -2 5 1 q4 0 3 4 q3 2 0 5 q0 3 -4 2 q-2 2 -5 0 q-3 1 -5 -1 Z" fill={f} stroke={k} />
+      <path d="M8.5 12.5 q1.5 -1.6 3 0 M12.5 15.5 q1.5 -1.6 3 0" fill="none" stroke={k} strokeWidth={0.8} />
+    </>
   ),
   // A coffee bean.
   coffee: (f, k) => (
     <>
       <ellipse cx={12} cy={12} rx={6} ry={8} transform="rotate(30 12 12)" fill={f} stroke={k} />
-      <path d="M9 6.5 q5 5.5 6 11" fill="none" stroke={k} />
+      <path d="M9 6.5 q5 5.5 6 11" fill="none" stroke={k} strokeWidth={1.6} />
     </>
   ),
   // A sugarloaf in its paper.
@@ -778,7 +787,10 @@ const GOOD_GLYPHS: Record<string, (fill: string, ink: string) => ReactNode> = {
   ),
   // A stretched hide.
   hides: (f, k) => (
-    <path d="M8 4 L16 4 Q17 7 20 7 Q18 12 20 17 Q17 17 16 20 L8 20 Q7 17 4 17 Q6 12 4 7 Q7 7 8 4 Z" fill={f} stroke={k} strokeLinejoin="round" />
+    <>
+      <path d="M8 4 L16 4 Q17 7 20 7 Q18 12 20 17 Q17 17 16 20 L8 20 Q7 17 4 17 Q6 12 4 7 Q7 7 8 4 Z" fill={f} stroke={k} strokeLinejoin="round" />
+      <path d="M9 7 H15 Q15.6 9 17.4 9.4 Q16 12 17.4 14.6 Q15.6 15 15 17 H9 Q8.4 15 6.6 14.6 Q8 12 6.6 9.4 Q8.4 9 9 7 Z" fill="none" stroke={k} strokeWidth={0.6} strokeDasharray="1 1.1" />
+    </>
   ),
   // A tusk.
   ivory: (f, k) => <path d="M5 20 Q4 9 17 4 Q20 4 19 6 Q10 10 9 20 Z" fill={f} stroke={k} strokeLinejoin="round" />,
@@ -809,6 +821,7 @@ const GOOD_GLYPHS: Record<string, (fill: string, ink: string) => ReactNode> = {
     <>
       <path d="M9 4 H15 V6 Q20 9 18 16 Q17 20 12 21 Q7 20 6 16 Q4 9 9 6 Z" fill={f} stroke={k} strokeLinejoin="round" />
       <path d="M7 11 Q12 13.5 17 11 M9 15 q3 -2 6 0" fill="none" stroke={k} strokeWidth={0.7} />
+      <circle cx={12} cy={16.6} r={1.1} fill="none" stroke={k} strokeWidth={0.6} opacity={0.8} />
     </>
   ),
   // A bottle.
@@ -836,6 +849,7 @@ export function GoodIcon({ good, size = 24 }: { good: string; size?: number }) {
   const info = GOOD_BY_ID[good];
   const fill = info?.colour ?? HUD.rope;
   const glyph = GOOD_GLYPHS[good] ?? CRATE;
+  const ink = goodInk(info?.colour);
   return (
     <svg
       width={size}
@@ -844,13 +858,36 @@ export function GoodIcon({ good, size = 24 }: { good: string; size?: number }) {
       role="img"
       aria-label={info?.name ?? good}
       style={{ display: 'inline-block', verticalAlign: 'middle', flex: '0 0 auto', overflow: 'visible' }}
-      strokeWidth={1.3}
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {glyph(fill, HUD.hudText)}
+      {/* The rim: the whole glyph in the HUD text colour, drawn wider underneath, so the silhouette
+          clears 3:1 against --tr-hud-slot and --tr-hud-panel in both modes whatever the fill. */}
+      <g strokeWidth={3.1}>{glyph(HUD.hudText, HUD.hudText)}</g>
+      {/* The glyph, its inner lines in an ink chosen against its own fill (goodInk). */}
+      <g strokeWidth={1.3}>{glyph(fill, ink)}</g>
     </svg>
   );
+}
+
+/** Relative luminance of a #rrggbb content colour, or null for anything else (a token). */
+function luminance(hex: string | undefined): number | null {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex ?? '');
+  if (!m) return null;
+  const c = [0, 2, 4]
+    .map(i => parseInt(m[1].slice(i, i + 2), 16) / 255)
+    .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+/**
+ * The ink for a good's inner lines, chosen against the good's own fill, which is the same in both
+ * modes: --tr-wood-edge (dark in both modes) on a light fill, --tr-on-wood (light in both modes) on a
+ * dark one. All nineteen clear 3:1 in both modes (lowest: tobacco 3.3, hides 3.7, rum 3.9).
+ */
+export function goodInk(fill: string | undefined): string {
+  const l = luminance(fill);
+  return l !== null && l < 0.19 ? HUD.onWood : HUD.woodEdge;
 }
 
 // ---------------------------------------------------------------------------
@@ -900,7 +937,7 @@ export function WaxSeal({ size = 32, letter }: { size?: number; letter?: string 
           textAnchor="middle"
           dominantBaseline="central"
           fill={HUD.onSeal}
-          style={{ font: '700 11px "Superclarendon", "Rockwell", Georgia, serif' }}
+          style={{ font: '700 11px var(--tr-font-display)' }}
         >
           {ch}
         </text>
@@ -1210,5 +1247,156 @@ export function CoinBurst({ count = 7, spread = 34, style, className }: { count?
     <span className={className ? `tr-coin-burst ${className}` : 'tr-coin-burst'} style={style} aria-hidden="true">
       {coins}
     </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Goods on the quay
+// ---------------------------------------------------------------------------
+
+/** How a good travels: what its stack on a quay is built from. */
+export type Packaging = 'chest' | 'crate' | 'bale' | 'sack' | 'cask' | 'logs';
+
+const PACKAGING: Record<string, Packaging> = {
+  tea: 'chest',
+  opium: 'chest',
+  porcelain: 'crate',
+  ivory: 'crate',
+  indigo: 'crate',
+  silk: 'bale',
+  cloth: 'bale',
+  cotton: 'bale',
+  wool: 'bale',
+  jute: 'bale',
+  tobacco: 'bale',
+  hides: 'bale',
+  spices: 'sack',
+  coffee: 'sack',
+  sugar: 'sack',
+  guano: 'sack',
+  rum: 'cask',
+  wine: 'cask',
+  timber: 'logs',
+};
+
+export const packagingOf = (good: string): Packaging => PACKAGING[good] ?? 'crate';
+
+/** `a` blended toward `b`, both tokens or content colours. Used as a style value, never an attribute. */
+const tint = (a: string, b: string, pct: number) => `color-mix(in srgb, ${a} ${pct}%, ${b})`;
+
+/** One package standing on (x, y), bottom-left corner, 10 wide, lit from the top left. */
+function packageAt(kind: Packaging, x: number, y: number, fill: string, key: string): ReactNode {
+  const ink = HUD.woodEdge;
+  const side = { fill: tint(fill, HUD.woodEdge, 70) };
+  const top = { fill: tint(fill, HUD.sail, 62) };
+  const face = { fill };
+  const sw = 0.55;
+  const d = 2.4; // oblique depth
+  switch (kind) {
+    case 'chest':
+    case 'crate': {
+      const h = 8;
+      return (
+        <g key={key} stroke={ink} strokeWidth={sw} strokeLinejoin="round">
+          <path d={`M${x} ${y - h} l${d} ${-d * 0.6} h10 l${-d} ${d * 0.6} Z`} style={top} />
+          <path d={`M${x + 10} ${y} v${-h} l${d} ${-d * 0.6} v${h} Z`} style={side} />
+          <rect x={x} y={y - h} width={10} height={h} style={face} />
+          {kind === 'crate' ? (
+            <path d={`M${x + 0.6} ${y - 0.6} L${x + 9.4} ${y - h + 0.6} M${x} ${y - h / 2} h10`} strokeWidth={0.4} fill="none" />
+          ) : (
+            <path d={`M${x} ${y - h + 2.2} h10 M${x + 1.4} ${y - h} v${h} M${x + 8.6} ${y - h} v${h}`} strokeWidth={0.4} fill="none" />
+          )}
+        </g>
+      );
+    }
+    case 'bale': {
+      const h = 7.6;
+      return (
+        <g key={key} stroke={ink} strokeWidth={sw} strokeLinejoin="round">
+          <path d={`M${x + 1} ${y - h} q-0.4 -1.6 ${d} ${-d * 0.6} h8 q${d - 0.6} 0.2 ${-d + 1.4} ${d * 0.6} Z`} style={top} />
+          <path d={`M${x + 9.6} ${y - 0.4} q1.6 -${h / 2} 0 ${-h} l${d - 0.8} ${-d * 0.6} q1.2 ${h / 2} 0 ${h} Z`} style={side} />
+          <rect x={x} y={y - h} width={10} height={h} rx={2.2} style={face} />
+          <path d={`M${x + 3.3} ${y - h} v${h} M${x + 6.7} ${y - h} v${h}`} stroke={tint(fill, HUD.woodEdge, 45)} strokeWidth={0.7} fill="none" />
+        </g>
+      );
+    }
+    case 'sack': {
+      const h = 6.4;
+      return (
+        <g key={key} stroke={ink} strokeWidth={sw} strokeLinejoin="round">
+          <path
+            d={`M${x + 0.4} ${y - 0.4} Q${x - 0.6} ${y - h / 2} ${x + 1.2} ${y - h} Q${x + 5} ${y - h - 1.6} ${x + 9} ${y - h} Q${x + 11.2} ${y - h / 2} ${x + 9.8} ${y - 0.3} Q${x + 5} ${y + 0.8} ${x + 0.4} ${y - 0.4} Z`}
+            style={face}
+          />
+          <path d={`M${x + 1.6} ${y - h + 0.8} Q${x + 5} ${y - h - 0.6} ${x + 8.4} ${y - h + 0.8}`} stroke={HUD.sail} strokeOpacity={0.55} strokeWidth={0.9} fill="none" />
+          <path d={`M${x + 8.8} ${y - h + 0.4} l1.6 -1.2 M${x + 9.4} ${y - h + 0.9} l1.8 -0.4`} strokeWidth={0.5} fill="none" />
+        </g>
+      );
+    }
+    case 'cask': {
+      const r = 4.6;
+      const cx = x + 5;
+      const cy = y - r;
+      return (
+        <g key={key} stroke={ink} strokeWidth={sw}>
+          <circle cx={cx} cy={cy} r={r} style={face} />
+          <circle cx={cx} cy={cy} r={r - 1.3} fill="none" stroke={tint(fill, HUD.woodEdge, 45)} strokeWidth={0.7} />
+          <path d={`M${cx - 2.4} ${cy - 2.6} q-1 1.4 -0.6 3`} stroke={HUD.sail} strokeOpacity={0.6} strokeWidth={0.7} fill="none" />
+          <circle cx={cx} cy={cy} r={0.6} fill={ink} stroke="none" />
+        </g>
+      );
+    }
+    case 'logs': {
+      const r = 4.4;
+      const cx = x + 5;
+      const cy = y - r;
+      return (
+        <g key={key} stroke={ink} strokeWidth={sw}>
+          <circle cx={cx} cy={cy} r={r} style={face} />
+          <circle cx={cx} cy={cy} r={2.6} fill="none" strokeWidth={0.4} />
+          <circle cx={cx} cy={cy} r={1.1} fill="none" strokeWidth={0.4} />
+        </g>
+      );
+    }
+  }
+}
+
+/**
+ * A warehouse stack of one good, drawn to stand on (x, y) inside an existing <svg>: tea in chests,
+ * cotton in strapped bales, spices in sacks, rum in casks, timber in log ends. `level` 1 to 3 is how
+ * full the stack is (the harbour scene reads it from the price band: a cheap quay is a full one).
+ * The front package carries a cream shipping label with the good's own glyph from GoodIcon, so a
+ * stack reads as the same good as the icon everywhere else. Decorative: label the scene, not this.
+ */
+export function GoodStack({ good, level, x = 0, y = 0, scale = 1 }: { good: string; level: 1 | 2 | 3; x?: number; y?: number; scale?: number }) {
+  const info = GOOD_BY_ID[good];
+  const fill = info?.colour ?? HUD.rope;
+  const kind = packagingOf(good);
+  const rows = level === 3 ? [3, 3, 2] : level === 2 ? [3, 2] : [2];
+  const round = kind === 'cask' || kind === 'logs';
+  const unitH = kind === 'sack' ? 6.2 : round ? (kind === 'cask' ? 8.4 : 7.6) : kind === 'bale' ? 7.6 : 8;
+  const step = 10.4;
+  const parts: ReactNode[] = [];
+  rows.forEach((count, row) => {
+    // Round goods nest into the hollows of the row below; square ones sit square, slightly set back.
+    const width = count * step;
+    const x0 = -width / 2 + (round ? 0 : row * 0.9);
+    const y0 = -row * (round ? unitH - 0.9 : unitH);
+    for (let i = 0; i < count; i++) parts.push(packageAt(kind, x0 + i * step, y0, fill, `${row}-${i}`));
+  });
+  const glyph = GOOD_GLYPHS[good] ?? CRATE;
+  const frontX = -rows[0] * step / 2 + Math.floor(rows[0] / 2) * step;
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale})`} aria-hidden="true">
+      <ellipse cx={1.2} cy={0.6} rx={rows[0] * 5.6 + 2} ry={2.1} fill={HUD.shadowAmbient} />
+      {parts}
+      {/* The shipping label: cream card, the good's glyph, a stencilled rule. */}
+      <g transform={`translate(${frontX + 1.6} ${-unitH + (round ? 1.1 : 1.6)})`}>
+        <rect width={6.8} height={round ? 6.2 : 5.2} rx={0.8} fill={HUD.sail} stroke={HUD.woodEdge} strokeWidth={0.35} />
+        <g transform={`translate(0.5 ${round ? 0.2 : -0.3}) scale(0.24)`} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+          {glyph(fill, HUD.woodEdge)}
+        </g>
+      </g>
+    </g>
   );
 }

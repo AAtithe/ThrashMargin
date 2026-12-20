@@ -1,33 +1,87 @@
-import { KIT, SEA } from './tokens';
+import { KIT, LINE, MARK, SEA } from './tokens';
 
 /**
  * A port as a small harbour fort: a bastion wall with crenels, a round tower, a quay, and a pennant
  * that flutters. Drawn about its own origin (the port's point); the caller scales it by `lift`.
  * The pennant flies west of the pole, clear of a ship berthed at the north-east of the quay.
  *
- *   home      the larger keep with two towers and the house flag (seal red)
- *   contract  a commission names it: brass pennant and a slow brass glow under the walls
- *   plain     a pale pennant
+ * Its flag says what the port means to the viewer this turn (bible 4.13), by priority:
+ *
+ *   target     the port being plotted to: seal-red flag, a solid brass ring, a little larger
+ *   struck     a strike shuts it: a grey flag at half mast and a bar across the gate
+ *   race       a tea-race port: the tea flag
+ *   landable   a commission the selected ship can land here now: brass flag, solid ring, crate badge
+ *   contract   a commission names it: brass flag and a slow brass glow under the walls
+ *   errand     the viewer carries Admiralty dispatches for it: the blue pennant
+ *   home       the larger keep with two towers and the house flag (seal red)
+ *   plain      a pale pennant
+ *
+ * Anything that applies but does not win the flag becomes a badge on the walls (a tea chest, a
+ * crate, a blue pennant, an agent's brass plaque), so nothing is lost.
  */
+export interface FortFlags {
+  contract?: boolean;
+  landable?: boolean;
+  race?: boolean;
+  errand?: boolean;
+  agent?: boolean;
+  struck?: boolean;
+  target?: boolean;
+}
+
+export type FortState = 'target' | 'struck' | 'race' | 'landable' | 'contract' | 'errand' | 'home' | 'plain';
+
+export function fortState(home: boolean, f: FortFlags): FortState {
+  if (f.target) return 'target';
+  if (f.struck) return 'struck';
+  if (f.race) return 'race';
+  if (f.landable) return 'landable';
+  if (f.contract) return 'contract';
+  if (f.errand) return 'errand';
+  return home ? 'home' : 'plain';
+}
+
+const INK = LINE.ink;
+
 export default function PortFort({
   kind,
   hovered,
   animate,
   phase,
+  flags = {},
 }: {
   kind: 'home' | 'contract' | 'plain';
   hovered: boolean;
   animate: boolean;
   /** Seconds of animation delay, so the pennants of a coast do not flutter in step. */
   phase: number;
+  flags?: FortFlags;
 }) {
-  const flag = kind === 'home' ? KIT.seal : kind === 'contract' ? KIT.brassBright : SEA.foam;
   const big = kind === 'home';
-  const s = (big ? 1.2 : 1) * (hovered ? 1.25 : 1);
+  const f: FortFlags = { ...flags, contract: flags.contract || kind === 'contract' };
+  const state = fortState(big, f);
+  const flag =
+    state === 'target' ? KIT.seal
+    : state === 'struck' ? MARK.struck
+    : state === 'race' ? MARK.tea
+    : state === 'landable' || state === 'contract' ? KIT.brassBright
+    : state === 'errand' ? MARK.errand
+    : state === 'home' ? KIT.seal
+    : SEA.foam;
+  const s = (big ? 1.2 : 1) * (hovered ? 1.25 : state === 'target' ? 1.15 : 1);
+  // Struck: the flag hangs at half mast.
+  const flagY = state === 'struck' ? -15.5 : -20;
+  const ring = state === 'target' || state === 'landable' ? 'solid' : f.contract ? 'glow' : null;
   return (
-    <g transform={`scale(${s})`}>
-      {kind === 'contract' && (
+    <g transform={`scale(${s})`} data-fort-state={state}>
+      {ring === 'glow' && (
         <circle r={10} fill="none" stroke={KIT.brassBright} strokeWidth={2.2} className={animate ? 'tr-map-pulse tr-map-anim' : undefined} opacity={0.7} />
+      )}
+      {ring === 'solid' && (
+        <>
+          <circle r={10.5} fill="none" stroke={MARK.selectEdge} strokeWidth={3.2} opacity={0.75} />
+          <circle r={10.5} fill="none" stroke={KIT.brassBright} strokeWidth={1.8} />
+        </>
       )}
       {/* The quay, a stone apron in the water. */}
       <ellipse cx={0} cy={3.2} rx={8.5} ry={2.6} fill={KIT.woodDark} opacity={0.45} />
@@ -35,34 +89,64 @@ export default function PortFort({
       <path
         d="M-6.5 3 L-6.5 -2.5 L-5 -2.5 L-5 -4 L-3.4 -4 L-3.4 -2.5 L-1.4 -2.5 L-1.4 -4 L0.4 -4 L0.4 -2.5 L2.4 -2.5 L2.4 -4 L4 -4 L4 -2.5 L6.5 -2.5 L6.5 3 Z"
         fill={KIT.rope}
-        stroke={KIT.woodDark}
-        strokeWidth={0.8}
+        stroke={INK}
+        strokeWidth={LINE.w}
         strokeLinejoin="round"
       />
+      {/* Shade on the wall's east face (light from the top left). */}
+      <path d="M4 -2.5 L6.5 -2.5 L6.5 3 L4 3 Z" fill={KIT.woodDark} opacity={0.22} />
       {/* Gate. */}
       <path d="M-1.2 3 L-1.2 0.6 Q0 -0.8 1.2 0.6 L1.2 3 Z" fill={KIT.woodDark} />
+      {f.struck && <path d="M-2.4 0.4 L2.4 2.8 M2.4 0.4 L-2.4 2.8" stroke={KIT.seal} strokeWidth={0.9} strokeLinecap="round" data-fort-struck="" />}
       {/* Tower, and a second one on the home port's keep. */}
-      <rect x={-6.8} y={-8} width={4.2} height={8} fill={KIT.rope} stroke={KIT.woodDark} strokeWidth={0.8} />
-      <path d="M-7.4 -8 L-2 -8 L-4.7 -11 Z" fill={KIT.seal} stroke={KIT.woodDark} strokeWidth={0.6} strokeLinejoin="round" />
+      <rect x={-6.8} y={-8} width={4.2} height={8} fill={KIT.rope} stroke={INK} strokeWidth={LINE.w} />
+      <rect x={-4} y={-8} width={1.4} height={8} fill={KIT.woodDark} opacity={0.2} />
+      <path d="M-7.4 -8 L-2 -8 L-4.7 -11 Z" fill={KIT.seal} stroke={INK} strokeWidth={LINE.w} strokeLinejoin="round" />
       {big && (
         <>
-          <rect x={3} y={-7} width={4} height={7} fill={KIT.rope} stroke={KIT.woodDark} strokeWidth={0.8} />
-          <path d="M2.4 -7 L7.6 -7 L5 -9.8 Z" fill={KIT.seal} stroke={KIT.woodDark} strokeWidth={0.6} strokeLinejoin="round" />
+          <rect x={3} y={-7} width={4} height={7} fill={KIT.rope} stroke={INK} strokeWidth={LINE.w} />
+          <path d="M2.4 -7 L7.6 -7 L5 -9.8 Z" fill={KIT.seal} stroke={INK} strokeWidth={LINE.w} strokeLinejoin="round" />
         </>
       )}
       {/* Flagpole and pennant. */}
-      <line x1={-4.7} y1={-11} x2={-4.7} y2={-20} stroke={KIT.woodDark} strokeWidth={0.9} />
-      <g transform="translate(-4.7 -20)">
+      <line x1={-4.7} y1={-11} x2={-4.7} y2={-20} stroke={INK} strokeWidth={LINE.pole} />
+      <g transform={`translate(-4.7 ${flagY})`}>
+        {/* Two tones on any flag that flies over water: a dark keyline round a light face. */}
         <path
-          d={big ? 'M0 0 L-11 1.4 L-9 3.2 L-11 5 L0 5.4 Z' : 'M0 0 L-10 2.2 L0 4.4 Z'}
+          d={big && state === 'home' ? 'M0 0 L-11 1.4 L-9 3.2 L-11 5 L0 5.4 Z' : 'M0 0 L-10 2.2 L0 4.4 Z'}
           fill={flag}
-          stroke={KIT.woodDark}
-          strokeWidth={0.5}
+          stroke={INK}
+          strokeWidth={LINE.w}
           strokeLinejoin="round"
-          className={animate ? 'tr-map-flutter tr-map-anim' : undefined}
-          style={animate ? { animationDelay: `${-phase}s` } : undefined}
+          className={animate && state !== 'struck' ? 'tr-map-flutter tr-map-anim' : undefined}
+          style={animate && state !== 'struck' ? { animationDelay: `${-phase}s` } : undefined}
         />
       </g>
+      {/* Badges for meanings that did not win the flag. */}
+      {f.race && state !== 'race' && (
+        <g transform="translate(-10.6 -1.2)" data-fort-badge="race">
+          <rect x={-2} y={-1.7} width={4} height={3.4} rx={0.4} fill={MARK.tea} stroke={INK} strokeWidth={LINE.w} />
+          <path d="M-2 -0.5 H2 M0 -1.7 V1.7" stroke={INK} strokeWidth={0.4} />
+        </g>
+      )}
+      {f.landable && (
+        <g transform="translate(9.2 0.6)" data-fort-badge="landable">
+          <rect x={-2.1} y={-1.8} width={4.2} height={3.6} rx={0.5} fill={KIT.brassBright} stroke={INK} strokeWidth={LINE.w} />
+          <path d="M-2.1 -0.6 H2.1 M-2.1 0.6 H2.1" stroke={INK} strokeWidth={0.35} />
+        </g>
+      )}
+      {f.errand && state !== 'errand' && (
+        <g data-fort-badge="errand">
+          <line x1={5.4} y1={-2.5} x2={5.4} y2={-10} stroke={INK} strokeWidth={LINE.pole * 0.8} />
+          <path d="M5.4 -10 L10.4 -8.8 L5.4 -7.6 Z" fill={MARK.errand} stroke={INK} strokeWidth={0.45} strokeLinejoin="round" />
+        </g>
+      )}
+      {f.agent && (
+        <g transform="translate(3.6 0.4)" data-fort-badge="agent">
+          <rect x={-1.6} y={-1.6} width={3.2} height={3.2} rx={0.5} fill={KIT.brass} stroke={INK} strokeWidth={0.45} />
+          <path d="M-0.85 1 L0 -1 L0.85 1 M-0.5 0.25 H0.5" fill="none" stroke={INK} strokeWidth={0.45} strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      )}
     </g>
   );
 }

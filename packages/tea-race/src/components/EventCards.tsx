@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { FONT, UI } from '../theme';
+import { FONT, HUD, UI } from '../theme';
 import { Vignette, type VignetteKind } from './Art';
+import { CARD_CLASS, MarkClose, cardInk } from './ui';
 import type { Captain, LogEntry, LogKind } from '../sim/types';
 
 /**
@@ -153,23 +154,21 @@ export default function EventCards({
           <button
             key={entry.seq}
             type="button"
-            className="tm-anim-rise"
+            className={`${CARD_CLASS} tr-card-enter`}
             onClick={() => dismiss(entry.seq)}
             title="Dismiss"
-            style={{ ...card, borderColor: look.colour }}
+            style={card}
           >
-            <Vignette kind={look.art} colour={look.colour} size={40} style={vignetteFrame} />
-            <span style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', minWidth: 0 }}>
-              <span style={{ ...heading, color: look.colour }}>
-                {look.title}
-                {captain && (
-                  <span style={{ color: UI.textFaint, fontWeight: 400 }}>
-                    {' '}
-                    · {mine ? 'you' : captain.name}
-                  </span>
-                )}
-              </span>
+            {/* The card's tone: a short rule down its left edge (loss, gain or news). */}
+            <span aria-hidden="true" style={{ ...toneRule, background: look.colour }} />
+            <Vignette kind={look.art} colour={look.colour} size={44} style={vignetteFrame} />
+            <span style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', minWidth: 0, flex: 1 }}>
+              {captain && <span style={eyebrow}>{mine ? 'you' : captain.name}</span>}
+              <span style={{ ...heading, color: look.colour }}>{look.title}</span>
               <span style={body}>{entry.text}</span>
+            </span>
+            <span aria-hidden="true" style={closeMark}>
+              <MarkClose size={12} />
             </span>
           </button>
         );
@@ -198,58 +197,82 @@ const stack: React.CSSProperties = {
   width: 'min(320px, calc(100vw - 1.8rem))',
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.4rem',
+  gap: '0.45rem',
   zIndex: 30,
+  ...cardInk,
 };
 
 const card: React.CSSProperties = {
+  position: 'relative',
   display: 'flex',
-  gap: '0.6rem',
+  flexDirection: 'row',
+  gap: '0.65rem',
   alignItems: 'flex-start',
   textAlign: 'left',
-  border: '1px solid',
-  borderLeftWidth: 4,
-  borderRadius: 2,
-  background: UI.panelRaised,
-  padding: '0.6rem 0.7rem',
+  padding: '0.65rem 0.7rem 0.65rem 0.95rem',
   cursor: 'pointer',
   font: 'inherit',
   width: '100%',
   boxSizing: 'border-box',
-  boxShadow: `0 6px 18px ${UI.shadow}`,
+  background: HUD.cardRaised,
 };
 
-const vignetteFrame: React.CSSProperties = {
-  border: `1px solid ${UI.rule}`,
-  background: UI.panel,
+const toneRule: React.CSSProperties = {
+  position: 'absolute',
+  left: 5,
+  top: 10,
+  bottom: 10,
+  width: 3,
   borderRadius: 2,
 };
 
-const heading: React.CSSProperties = {
-  fontFamily: FONT.data,
+const vignetteFrame: React.CSSProperties = {
+  border: `1px solid ${HUD.hairlineSoft}`,
+  background: HUD.card,
+  borderRadius: 10,
+  boxShadow: `inset 0 1px 2px ${HUD.shadowContact}`,
+};
+
+const eyebrow: React.CSSProperties = {
+  fontFamily: FONT.ui,
   fontSize: '0.62rem',
-  letterSpacing: '0.14em',
-  textTransform: 'uppercase',
   fontWeight: 600,
+  letterSpacing: '0.12em',
+  textTransform: 'uppercase',
+  color: UI.textFaint,
+};
+
+const heading: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontSize: '0.98rem',
+  fontWeight: 600,
+  lineHeight: 1.2,
 };
 
 const body: React.CSSProperties = {
-  fontFamily: FONT.body,
-  fontSize: '0.82rem',
+  fontFamily: FONT.ui,
+  fontSize: '0.8rem',
   lineHeight: 1.4,
   color: UI.text,
 };
 
+const closeMark: React.CSSProperties = {
+  flex: '0 0 auto',
+  color: UI.textFaint,
+  marginTop: 2,
+};
+
 const clearAll: React.CSSProperties = {
   alignSelf: 'flex-start',
-  background: 'transparent',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  color: UI.textFaint,
-  fontFamily: FONT.data,
-  fontSize: '0.62rem',
-  letterSpacing: '0.1em',
-  textTransform: 'uppercase',
-  padding: '0.2rem 0.5rem',
+  background: HUD.card,
+  border: `1px solid ${HUD.hairline}`,
+  borderRadius: 999,
+  color: UI.textSoft,
+  fontFamily: FONT.ui,
+  fontSize: '0.74rem',
+  fontWeight: 600,
+  minHeight: 40,
+  padding: '0 0.9rem',
   cursor: 'pointer',
+  boxShadow: `0 1px 2px ${HUD.shadowContact}, 0 8px 18px -8px ${HUD.shadowAmbient}`,
 };

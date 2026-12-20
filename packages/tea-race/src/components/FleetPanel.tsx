@@ -4,7 +4,7 @@ import { GOOD_BY_ID, portName } from '../sim/content';
 import { SHIP_CLASSES, slotsOf } from '../sim/rules';
 import { destinationOf, pointsToDestination } from '../sim/movement';
 import { FONT, UI, money } from '../theme';
-import { Label, Panel, Pill, bodySmall, dataText } from './ui';
+import { Label, Panel, Pill, bodySmall, dataText, tile, tileChosen } from './ui';
 import { TumblingDice } from './Motion';
 import { Die, RenownStars, ShipProfile, TeaChest } from './Art';
 import { RENOWN_FAMOUS, RENOWN_SMART, renownSpeed, renownTitle } from '../sim/rules';
@@ -70,11 +70,8 @@ export default function FleetPanel({
               type="button"
               id={`ship-button-${ship.id}`}
               onClick={() => onSelect(ship.id)}
-              style={{
-                ...row,
-                borderColor: selected ? captain.colour : UI.rule,
-                background: selected ? UI.panelRaised : 'transparent',
-              }}
+              aria-pressed={selected}
+              style={{ ...row, ...(selected ? tileChosen : tile) }}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
                 <ShipProfile
@@ -85,10 +82,10 @@ export default function FleetPanel({
                   pennant={racing ? UI.brass : undefined}
                 />
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontFamily: FONT.display, fontSize: '0.9rem', color: UI.text }}>
+                  <span style={{ fontFamily: FONT.display, fontSize: '0.98rem', fontWeight: 600, color: UI.text }}>
                     {ship.name}
                     {ship.damaged && (
-                      <span style={{ ...dataText, fontSize: '0.62rem', color: UI.bad, marginLeft: '0.35rem' }}>DAMAGED</span>
+                      <span style={damagedTag}>damaged</span>
                     )}
                   </span>
                   {rolled && roll && (
@@ -193,11 +190,26 @@ const row: React.CSSProperties = {
   flexDirection: 'column',
   gap: '0.25rem',
   textAlign: 'left',
-  border: '1px solid',
-  borderRadius: 2,
-  padding: '0.45rem 0.55rem',
+  padding: '0.55rem 0.65rem',
+  color: 'inherit',
   cursor: 'pointer',
   font: 'inherit',
   width: '100%',
   boxSizing: 'border-box',
+};
+
+/** A small rounded tag on a damaged ship's name, in the loss ink on a faint loss wash. */
+const damagedTag: React.CSSProperties = {
+  ...dataText,
+  fontSize: '0.66rem',
+  fontWeight: 600,
+  letterSpacing: '0.06em',
+  textTransform: 'uppercase',
+  color: UI.bad,
+  background: UI.tintBad,
+  border: `1px solid ${UI.badRule}`,
+  borderRadius: 999,
+  padding: '0.05rem 0.4rem',
+  marginLeft: '0.4rem',
+  verticalAlign: 'middle',
 };

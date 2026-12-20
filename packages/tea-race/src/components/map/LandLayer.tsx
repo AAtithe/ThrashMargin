@@ -36,10 +36,6 @@ function SeaBandsImpl({ offsets, under }: { offsets: string; under: string | nul
     <g pointerEvents="none" fill="none" strokeLinejoin="round" strokeLinecap="round">
       {xs.map(x => (
         <g key={x} transform={`translate(${x} 0)`}>
-          {BACKDROP.graticule.map((d, i) => (
-            <path key={`g${i}`} d={d} stroke={SEA.foam} strokeWidth={0.5} opacity={0.08} />
-          ))}
-          <path d={BACKDROP.equator} stroke={SEA.foam} strokeWidth={0.8} strokeDasharray="2 7" opacity={0.18} />
           {under ? (
             <image href={under} x={0} y={0} width={VB_WIDTH} height={VB_HEIGHT} preserveAspectRatio="none" />
           ) : (
@@ -48,6 +44,11 @@ function SeaBandsImpl({ offsets, under }: { offsets: string; under: string | nul
               <use href={use} stroke={SEA.shallow} strokeWidth={6} opacity={0.6} />
             </>
           )}
+          {/* The graticule over the baked depths, so the deep band does not swallow it. */}
+          {BACKDROP.graticule.map((d, i) => (
+            <path key={`g${i}`} d={d} stroke={SEA.foam} strokeWidth={0.5} opacity={0.08} />
+          ))}
+          <path d={BACKDROP.equator} stroke={SEA.foam} strokeWidth={0.8} strokeDasharray="2 7" opacity={0.18} />
           {/* The one crisp line: surf breaking on the shore, with a faint wash beyond it. */}
           <use href={use} stroke={SEA.foam} strokeWidth={3.2} opacity={0.22} />
           <use href={use} stroke={SEA.foam} strokeWidth={1.1} opacity={0.85} />

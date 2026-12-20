@@ -6,18 +6,140 @@
  *
  * Presentation only. Every figure is read from the state; every control is handed in.
  */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Counted } from '../Motion';
 import { replayClass } from '../../lib/motion';
 import { FONT, UI, money, HUD } from '../../theme';
-import { MAX_SHIPS } from '../../sim/rules';
+import { DECLARATION_TURNS, MAX_SHIPS, SHARE_MAJORITY, VICTORY_CASH } from '../../sim/rules';
+import { IconDeclare } from './HudIcons';
 import { SEASON_NAMES, roundsLeftInSeason, voyageYear, type Season } from '../../sim/weather';
-import { currentEra } from '../../sim/eras';
+import { readStage, type StageReading } from './stage';
 import { assetValue } from '../../sim/actions';
 import type { Captain, GameState } from '../../sim/types';
 import { CoinBurst, CompassWind, IconCoin, IconCompass, IconShare, IconShip, WaxSeal } from './HudArt';
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+/** The seasons in turn, so the Season counter's value rises each time one turns (and pulses). */
+const SEASON_ORDER = Object.keys(SEASON_NAMES) as Season[];
+
+/**
+ * The Stage counter: the era's numeral and name over a slim brass meter of the whole ramp. It is a
+ * button: hover, focus-and-Enter or a tap opens a small card with what the next stage brings (the
+ * line the old strip under the bar used to print), Escape or a click elsewhere closes it. The card is
+ * fixed-positioned from the button's box, because the figures' row clips anything that overhangs it.
+ */
+function StageCounter({ stage }: { stage: StageReading }) {
+  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [box, setBox] = useState<{ left: number; top: number } | null>(null);
+  const btn = useRef<HTMLButtonElement | null>(null);
+  const card = useRef<HTMLDivElement | null>(null);
+  const valueRef = useRef<HTMLSpanElement | null>(null);
+  const prev = useRef(stage.era);
+  const popId = useId();
+  useEffect(() => {
+    if (prev.current !== stage.era) replayClass(btn.current, stage.era > prev.current ? 'tr-hud-pulse-gain' : 'tr-hud-pulse-loss');
+    if (prev.current !== stage.era) replayClass(valueRef.current, 'tr-num-roll');
+    prev.current = stage.era;
+  }, [stage.era]);
+  const place = () => {
+    const r = btn.current?.getBoundingClientRect();
+    if (!r) return;
+    const w = Math.min(300, window.innerWidth - 16);
+    setBox({ left: Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)), top: r.bottom + 8 });
+  };
+  const show = (pin: boolean) => {
+    place();
+    setOpen(true);
+    if (pin) setPinned(true);
+  };
+  const hide = () => {
+    setOpen(false);
+    setPinned(false);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!btn.current?.contains(t) && !card.current?.contains(t)) hide();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        hide();
+        btn.current?.focus();
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', hide);
+    };
+  }, [open]);
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        className="tr-hud-counter tr-hud-counter--button tr-hide-phone"
+        aria-expanded={open}
+        aria-controls={open ? popId : undefined}
+        aria-label={`${stage.eyebrow}: ${stage.name}. What comes next`}
+        onClick={() => (open && pinned ? hide() : show(true))}
+        onMouseEnter={() => !open && show(false)}
+        onMouseLeave={() => !pinned && setOpen(false)}
+        onBlur={e => {
+          if (!card.current?.contains(e.relatedTarget as Node)) hide();
+        }}
+      >
+        <span className="tr-hud-counter__label">
+          Stage {stage.era}/{stage.of}
+        </span>
+        <span ref={valueRef} className="tr-hud-counter__value tr-num">
+          {ROMAN[stage.era] ?? stage.era} {stage.name}
+        </span>
+        <span className="tr-stage-meter" aria-hidden="true">
+          <span className="tr-stage-meter__fill" style={{ width: `${stage.progress * 100}%` }} />
+          {stage.marks.slice(1).map(m => (
+            <span key={m.era} className="tr-stage-meter__mark" data-reached={m.reached ? '' : undefined} style={{ left: `${m.at * 100}%` }} />
+          ))}
+        </span>
+      </button>
+      {open && box && (
+        <div ref={card} id={popId} role="tooltip" className="tr-hud-card tr-card-enter tr-stage-pop" style={{ left: box.left, top: box.top }}>
+          <StageDetail stage={stage} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The stage's eyebrow, name, the next stage's hint and the track of every stage. */
+export function StageDetail({ stage }: { stage: StageReading }) {
+  return (
+    <>
+      <span className="tr-eyebrow">{stage.eyebrow}</span>
+      <span style={{ fontFamily: FONT.display, fontSize: '1rem', fontWeight: 600, color: hudText }}>{stage.name}</span>
+      <span style={{ fontFamily: FONT.ui, fontSize: '0.78rem', lineHeight: 1.4, color: hudSoft }}>{stage.hint}</span>
+      <span className="tr-stage-track" aria-hidden="true">
+        <span className="tr-stage-track__line" />
+        <span className="tr-stage-track__fill" style={{ width: `${stage.progress * 100}%` }} />
+        {stage.marks.map(m => (
+          <span key={m.era} className="tr-stage-track__dot" data-reached={m.reached ? '' : undefined} style={{ left: `${m.at * 100}%` }} title={m.title} />
+        ))}
+      </span>
+      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 4, fontFamily: FONT.ui, fontSize: '0.6rem', color: hudSoft }}>
+        {stage.marks.map(m => (
+          <span key={m.era} style={{ fontWeight: m.era === stage.era ? 700 : 500, color: m.era === stage.era ? hudText : undefined }}>
+            {ROMAN[m.era] ?? m.era}
+          </span>
+        ))}
+      </span>
+    </>
+  );
+}
 
 /**
  * A figure in the bar (`.tr-hud-counter`: brass medallion, small-caps label, large tabular value).
@@ -66,13 +188,20 @@ export interface ResourceBarProps {
 export default function ResourceBar({ state, captain, shipsOwned, season, wind, over, controls, menuExtras, phone }: ResourceBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  // Close the menu on any click outside it, or Escape.
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const sheetId = useId();
+  // Close the menu on any click outside it, or Escape. Escape and choosing an item hand focus back
+  // to Menu (a click elsewhere leaves it where the click put it).
   useEffect(() => {
     if (!menuOpen) return;
     const onDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuBtnRef.current?.focus();
+    };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
     return () => {
@@ -84,8 +213,7 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
     if (!phone) setMenuOpen(false);
   }, [phone]);
 
-  const era = state.rampPlan ? currentEra(state) : null;
-  const eraNum = state.era ?? era?.era ?? 1;
+  const stage = readStage(state);
 
   return (
     <header className="tr-header tr-hud-frame tr-hud-rail" style={bar} aria-label="Resources">
@@ -131,7 +259,7 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
             <small>/{MAX_SHIPS}</small>
           </Stat>
           {season && (
-            <Stat label="Season" value={0} className="tr-hide-phone" icon={wind ? <CompassWind size={24} direction={wind.from} /> : <IconCompass size={18} />} title={`Year ${voyageYear(state.round)}. The season turns in ${roundsLeftInSeason(state.round)} round${roundsLeftInSeason(state.round) === 1 ? '' : 's'}. Green chevrons on the chart point the way the wind is fair; crossed swords mark piratical waters.`}>
+            <Stat label="Season" value={voyageYear(state.round) * 4 + SEASON_ORDER.indexOf(season)} className="tr-hide-phone" icon={wind ? <CompassWind size={24} direction={wind.from} /> : <IconCompass size={18} />} title={`Year ${voyageYear(state.round)}. The season turns in ${roundsLeftInSeason(state.round)} round${roundsLeftInSeason(state.round) === 1 ? '' : 's'}. Green chevrons on the chart point the way the wind is fair; crossed swords mark piratical waters.`}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                 {SEASON_NAMES[season]}
                 <small>
@@ -140,28 +268,62 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
               </span>
             </Stat>
           )}
-          {era && (
-            <Stat label="Stage" value={eraNum} className="tr-hide-phone" title={era.blurb}>
-              {ROMAN[eraNum] ?? eraNum} {era.name}
-            </Stat>
-          )}
+          {stage && <StageCounter stage={stage} />}
+          {state.declaration && (() => {
+            const who = state.captains.find(c => c.id === state.declaration!.captainId)?.name ?? 'A captain';
+            const left = state.declaration.turnsRemaining;
+            return (
+              <Stat
+                label={who === 'You' ? 'Your claim' : 'Rival claim'}
+                value={-left}
+                className="tr-hide-phone tr-hud-counter--claim"
+                icon={<IconDeclare size={18} />}
+                title={`${who} has claimed the company: ${left} of ${DECLARATION_TURNS} turns left. At the close they must still hold ${SHARE_MAJORITY} shares, ${money(VICTORY_CASH)} and a ship. The alert feed carries the details.`}
+              >
+                {left}
+                <small> turn{left === 1 ? '' : 's'}</small>
+              </Stat>
+            );
+          })()}
         </div>
       )}
 
       {phone ? (
         <div ref={menuRef} style={{ position: 'relative', flex: '0 0 auto' }}>
+          {/* A plain disclosure, not an ARIA menu: its items are ordinary buttons reached with Tab
+              (G-28), so it promises no arrow-key menu contract it does not keep. */}
           <button
+            ref={menuBtnRef}
             type="button"
             className="tr-hud-btn"
             style={menuBtn}
             aria-expanded={menuOpen}
-            aria-haspopup="true"
+            aria-controls={menuOpen ? sheetId : undefined}
             onClick={() => setMenuOpen(o => !o)}
           >
             Menu
           </button>
           {menuOpen && (
-            <div style={menuSheet} className="tr-hud-frame tr-card-enter" role="menu" onClick={e => { if ((e.target as HTMLElement).closest('button')) window.setTimeout(() => setMenuOpen(false), 0); }}>
+            <div
+              id={sheetId}
+              style={menuSheet}
+              className="tr-hud-frame tr-card-enter"
+              role="group"
+              aria-label="Menu"
+              onClick={e => {
+                if ((e.target as HTMLElement).closest('button'))
+                  window.setTimeout(() => {
+                    setMenuOpen(false);
+                    menuBtnRef.current?.focus();
+                  }, 0);
+              }}
+            >
+              {/* A phone has no room for the Stage counter in the bar, so the stage leads the menu. */}
+              {stage && !over && (
+                <div className="tr-stage-menu">
+                  <StageDetail stage={stage} />
+                </div>
+              )}
               {menuExtras}
               {controls}
             </div>

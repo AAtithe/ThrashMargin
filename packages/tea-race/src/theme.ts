@@ -12,6 +12,8 @@
  * shipping notice is exactly what a commission card is.
  */
 
+import { CAPTAIN_COLOURS } from './sim/rules';
+
 export type ChartStyleName = 'engraver' | 'printed';
 
 export interface ChartPalette {
@@ -191,7 +193,42 @@ export const HUD = {
   sealGlow: 'var(--tr-seal-glow)',
   fontDisplay: 'var(--tr-font-display)',
   fontUi: 'var(--tr-font-ui)',
+  // Round four (tea-race-element-design.md 2.3): two-tone marks on the sea, the chart's own colours
+  // in both modes (they replace CHART), 
+  selectEdge: 'var(--tr-select-edge)',
+  labelHalo: 'var(--tr-label-halo)',
+  tea: 'var(--tr-tea)',
+  teaInk: 'var(--tr-tea-ink)',
+  race: 'var(--tr-race)',
+  damage: 'var(--tr-damage)',
+  storm: 'var(--tr-storm)',
+  stormInk: 'var(--tr-storm-ink)',
+  lightning: 'var(--tr-lightning)',
+  pirate: 'var(--tr-pirate)',
+  pirateBone: 'var(--tr-pirate-bone)',
+  pirateLane: 'var(--tr-pirate-lane)',
+  wind: 'var(--tr-wind)',
+  calm: 'var(--tr-calm)',
+  errand: 'var(--tr-errand)',
+  rivalRing: 'var(--tr-rival-ring)',
+  seaAbyss: 'var(--tr-sea-abyss)',
+  seaFog: 'var(--tr-sea-fog)',
+  reliefLight: 'var(--tr-relief-light)',
+  reliefShade: 'var(--tr-relief-shade)',
+  landShadow: 'var(--tr-land-shadow)',
 } as const;
+
+/**
+ * A captain's colour as TEXT (tea-race-element-design.md 2.5). The seat colours are identity fills,
+ * written into the save; as text on a light card they fall to 2.1 to 3.7:1. A name is coloured with
+ * its seat's ink token instead (AA in both modes); a colour that is not a seat colour gets the HUD's
+ * own text colour. Never colour a name with the raw hex.
+ */
+const SEAT_HEX = CAPTAIN_COLOURS.map(c => c.toLowerCase());
+export function captainInk(colour: string | null | undefined): string {
+  const i = colour ? SEAT_HEX.indexOf(colour.toLowerCase()) : -1;
+  return i >= 0 ? `var(--tr-cap-ink-${i + 1})` : HUD.hudText;
+}
 
 /*
  * Two voices (round two of the Command Deck): a refined book serif for names and headings, and a

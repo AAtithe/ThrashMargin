@@ -3,16 +3,31 @@ import { GOOD_BY_ID, LEGS, PORT_BY_ID } from '../../sim/content';
 import { piracyRating } from '../../sim/hazards';
 import { windFor, type Season } from '../../sim/weather';
 import type { Captain, Contract, PortId, Ship } from '../../sim/types';
-import { FONT, UI, money } from '../../theme';
-import { KIT } from './tokens';
+import { money } from '../../theme';
+import { GoodIcon } from '../Art';
+import { SwordsIcon } from './glyphs';
 
-const W = 248;
+const W = 260;
+
+/** The card's own palette: the standard parchment card (bible 4.15, 2.7, 2.8). */
+const C = {
+  face: 'var(--tr-card, #f8f1e0)',
+  hairline: 'var(--tr-hairline, #d3b97f)',
+  hairSoft: 'var(--tr-hairline-soft, rgba(160,120,50,.22))',
+  text: 'var(--tr-hud-text, #2b1c0e)',
+  soft: 'var(--tr-hud-text-soft, #5c4630)',
+  accent: 'var(--tr-hud-accent, #7a4b0c)',
+  bad: 'var(--tr-loss, #a12d27)',
+  display: 'var(--tr-font-display, Georgia, serif)',
+  ui: 'var(--tr-font-ui, system-ui, sans-serif)',
+};
 
 /**
- * The card that opens over a port while the pointer rests on it: what the port sells and wants,
- * the commissions that name it, who is berthed there, the fair winds out of it this season and the
- * worst pirate water on its doorstep. Everything here is already public on the board; the card only
- * gathers it in one place, the way a strategy game's hover card does.
+ * The card that opens over a port while the pointer rests on it (or it holds keyboard focus, or a
+ * finger presses and holds it): what the port sells and wants, the commissions that name it, who
+ * is berthed there, the fair winds out of it this season and the worst pirate water on its
+ * doorstep. Everything here is already public on the board; the card only gathers it in one place,
+ * the way a strategy game's hover card does.
  *
  * Positioned in pane pixels by the caller and kept inside the pane. Pointer events pass through it,
  * so it can never block the click it is describing.
@@ -29,6 +44,11 @@ export default function PortTooltip({
   captains,
   season,
   showPiracy,
+  struck = false,
+  agent = false,
+  errand = false,
+  race = false,
+  id,
 }: {
   portId: PortId;
   x: number;
@@ -42,15 +62,25 @@ export default function PortTooltip({
   captains: Captain[];
   season: Season | null;
   showPiracy: boolean;
+  /** A strike shuts the port. */
+  struck?: boolean;
+  /** The viewer keeps an agent here. */
+  agent?: boolean;
+  /** The viewer carries Admiralty dispatches for it. */
+  errand?: boolean;
+  /** A tea-race port. */
+  race?: boolean;
+  /** DOM id, so a focused port proxy can point at the card with aria-describedby. */
+  id?: string;
 }) {
   const port = PORT_BY_ID[portId];
   if (!port) return null;
-  const name = (id: PortId) => PORT_BY_ID[id]?.name ?? id;
+  const name = (pid: PortId) => PORT_BY_ID[pid]?.name ?? pid;
   const goodName = (g: string) => GOOD_BY_ID[g]?.name ?? g;
 
   const wanted = contracts.filter(c => c.destination === portId && c.fills.length < 2);
   const berthed = ships.filter(s => s.location === portId);
-  const captainName = (id: string) => captains.find(c => c.id === id)?.name.replace('Capt. ', '') ?? '';
+  const captainName = (cid: string) => captains.find(c => c.id === cid)?.name.replace('Capt. ', '') ?? '';
 
   const neighbours = LEGS.filter(l => l.a === portId || l.b === portId).map(l => (l.a === portId ? l.b : l.a));
   const fair = season ? neighbours.filter(n => windFor(portId, n, season).modifier > 0) : [];
@@ -58,59 +88,122 @@ export default function PortTooltip({
 
   // Right of the port unless that would leave the pane; above it unless too near the top.
   const left = x + 18 + W > maxX - 8 ? Math.max(minX + 8, x - 18 - W) : Math.max(minX + 8, x + 18);
-  const top = Math.min(Math.max(8, y - 24), Math.max(8, paneH - 220));
+  const top = Math.min(Math.max(8, y - 24), Math.max(8, paneH - 260));
+  const region = port.region.replace(/_/g, ' ');
+  const notes = [port.home ? 'home port' : '', race ? 'tea race port' : '', agent ? 'your agent' : '', errand ? 'your dispatches' : '']
+    .filter(Boolean)
+    .join(' \u00b7 ');
 
   return (
-    <div className="tr-map-tip tr-map-anim" role="tooltip" style={{ ...card, left, top }}>
+    <div className="tr-map-tip tr-map-anim" role="tooltip" id={id} data-port-card={portId} style={{ ...card, left, top }}>
       <div style={head}>
-        <span style={{ fontFamily: FONT.display, fontSize: '0.95rem', color: UI.text }}>{port.name}</span>
-        <span style={{ fontSize: '0.7rem', color: UI.textSoft }}>{port.region.charAt(0).toUpperCase() + port.region.slice(1)}{port.home ? ' · home port' : ''}</span>
+        <span style={{ fontFamily: C.display, fontSize: '0.95rem', fontWeight: 600, color: C.text, lineHeight: 1.2 }}>{port.name}</span>
+        <span style={eyebrowText}>
+          {region}
+          {notes ? ` \u00b7 ${notes}` : ''}
+        </span>
       </div>
+      {struck && <div style={{ fontSize: '0.74rem', color: C.bad, fontWeight: 600 }}>Shut by a strike: nothing loads or lands here.</div>}
       {port.supplies.length > 0 && (
         <Row label="Sells">
-          {port.supplies.map(g => `${goodName(g)} ${money(GOOD_BY_ID[g]?.basePrice ?? 0)}`).join(', ')}
+          <Goods>
+            {port.supplies.map(g => (
+              <Good key={g} good={g}>
+                {goodName(g)} <span style={{ color: C.soft }}>{money(GOOD_BY_ID[g]?.basePrice ?? 0)}</span>
+              </Good>
+            ))}
+          </Goods>
         </Row>
       )}
-      {port.demands.length > 0 && <Row label="Wants">{port.demands.map(goodName).join(', ')}</Row>}
+      {port.demands.length > 0 && (
+        <Row label="Wants">
+          <Goods>
+            {port.demands.map(g => (
+              <Good key={g} good={g}>
+                {goodName(g)}
+              </Good>
+            ))}
+          </Goods>
+        </Row>
+      )}
       {wanted.length > 0 && (
         <Row label="Commissions">
-          {wanted.map(c => `${goodName(c.good)} for ${money(c.price)}${c.fills.length ? ' (one landed)' : ''}`).join('; ')}
+          <Goods>
+            {wanted.map(c => (
+              <Good key={c.id ?? `${c.good}-${c.price}`} good={c.good}>
+                {goodName(c.good)} for <strong style={{ color: C.accent, fontWeight: 650 }}>{money(c.price)}</strong>
+                {c.fills.length ? ' (one landed)' : ''}
+              </Good>
+            ))}
+          </Goods>
         </Row>
       )}
       <Row label="Berths">
         {berthed.length ? berthed.map(s => `${s.name} (${captainName(s.ownerId)})`).join(', ') : 'none taken'}
       </Row>
       {season && <Row label="Fair winds">{fair.length ? fair.map(name).join(', ') : 'none out of here this season'}</Row>}
-      {piracy > 0 && <Row label="Pirates">{'\u2694'.repeat(Math.min(3, piracy))} on the way out</Row>}
+      {piracy > 0 && (
+        <Row label="Pirates">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: C.bad }} aria-label={`piracy rating ${piracy}`}>
+            {Array.from({ length: Math.min(3, piracy) }, (_, i) => (
+              <SwordsIcon key={i} size={14} />
+            ))}
+          </span>{' '}
+          on the way out
+        </Row>
+      )}
     </div>
   );
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div style={{ display: 'flex', gap: 8, fontSize: '0.74rem', lineHeight: 1.35 }}>
-      <span style={{ flex: '0 0 74px', color: UI.textSoft, fontFamily: FONT.data, fontSize: '0.66rem', textTransform: 'uppercase', letterSpacing: '0.04em', paddingTop: 1 }}>
-        {label}
-      </span>
-      <span style={{ color: UI.text }}>{children}</span>
+    <div style={{ display: 'flex', gap: 8, fontSize: '0.74rem', lineHeight: 1.4, alignItems: 'baseline' }}>
+      <span style={{ ...eyebrowText, flex: '0 0 78px' }}>{label}</span>
+      <span style={{ color: C.text, minWidth: 0 }}>{children}</span>
     </div>
   );
 }
 
+function Goods({ children }: { children: ReactNode }) {
+  return <span style={{ display: 'flex', flexWrap: 'wrap', columnGap: 8, rowGap: 2 }}>{children}</span>;
+}
+
+function Good({ good, children }: { good: string; children: ReactNode }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}>
+      <span style={{ display: 'inline-flex', alignSelf: 'center' }}>
+        <GoodIcon good={good} size={16} />
+      </span>
+      <span>{children}</span>
+    </span>
+  );
+}
+
+const eyebrowText: CSSProperties = {
+  color: C.soft,
+  fontFamily: C.ui,
+  fontSize: '0.62rem',
+  fontWeight: 650,
+  textTransform: 'uppercase',
+  letterSpacing: '0.12em',
+};
+
 const card: CSSProperties = {
   position: 'absolute',
   width: W,
-  padding: '8px 10px 9px',
-  background: UI.panelRaised,
-  color: UI.text,
-  border: `2px solid ${KIT.brass}`,
-  outline: `1px solid ${KIT.woodDark}`,
-  borderRadius: 4,
-  boxShadow: `0 6px 18px ${UI.shadow}`,
-  fontFamily: FONT.body,
+  padding: '10px 12px 11px',
+  background: C.face,
+  color: C.text,
+  border: `1px solid ${C.hairline}`,
+  borderRadius: 12,
+  boxShadow:
+    'inset 0 1px 0 var(--tr-specular-soft, rgba(255,255,255,.7)), 0 1px 2px var(--tr-shadow-contact, rgba(60,36,12,.18)), 0 16px 36px -12px var(--tr-shadow-ambient, rgba(60,36,12,.22))',
+  fontFamily: C.ui,
+  fontVariantNumeric: 'tabular-nums lining-nums',
   display: 'flex',
   flexDirection: 'column',
-  gap: 4,
+  gap: 6,
   pointerEvents: 'none',
   zIndex: 5,
 };
@@ -118,7 +211,8 @@ const card: CSSProperties = {
 const head: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  borderBottom: `1px solid ${KIT.rope}`,
-  paddingBottom: 4,
-  marginBottom: 2,
+  gap: 2,
+  borderBottom: `1px solid ${C.hairSoft}`,
+  paddingBottom: 6,
+  marginBottom: 1,
 };

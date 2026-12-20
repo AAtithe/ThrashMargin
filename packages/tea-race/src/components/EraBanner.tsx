@@ -53,11 +53,11 @@ export default function EraBanner({ state }: { state: GameState }) {
   return (
     <div style={bar}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap', minWidth: 0 }}>
-        <span style={{ fontFamily: FONT.data, fontSize: '0.62rem', letterSpacing: '0.14em', color: UI.textFaint, textTransform: 'uppercase' }}>
+        <span style={{ fontFamily: FONT.ui, fontSize: '0.62rem', fontWeight: 600, letterSpacing: '0.12em', color: UI.textFaint, textTransform: 'uppercase' }}>
           {byLevel ? `Stage ${shown.era} of ${schedule.length}` : `Era ${roman(shown.era)}`}
         </span>
-        <span style={{ fontFamily: FONT.display, fontSize: '0.9rem', color: UI.brass }}>{shown.name}</span>
-        <span className="tr-hide-phone" style={{ fontFamily: FONT.body, fontSize: '0.76rem', color: UI.textSoft }}>
+        <span style={{ fontFamily: FONT.display, fontSize: '0.95rem', fontWeight: 600, color: UI.brass }}>{shown.name}</span>
+        <span className="tr-hide-phone" style={{ fontFamily: FONT.ui, fontSize: '0.76rem', color: UI.textSoft }}>
           {coming
             ? byLevel
               ? `Reach level ${coming.level} to open ${coming.name.toLowerCase()}${brings.length ? `: ${brings.join(', ')}` : ''}.`
@@ -66,8 +66,8 @@ export default function EraBanner({ state }: { state: GameState }) {
         </span>
       </div>
       <div className="tr-era-track" style={{ position: 'relative', height: 18, flex: '1 1 220px', minWidth: 160 }} aria-hidden="true">
-        <div style={{ position: 'absolute', left: 0, right: 0, top: 8, height: 2, background: UI.rule }} />
-        <div style={{ position: 'absolute', left: 0, width: now, top: 8, height: 2, background: UI.brass }} />
+        <div style={{ position: 'absolute', left: 0, right: 0, top: 7, height: 4, borderRadius: 2, background: UI.rule }} />
+        <div style={{ position: 'absolute', left: 0, width: now, top: 7, height: 4, borderRadius: 2, background: UI.brass }} />
         {schedule.map(e => (
           <span
             key={e.era}
@@ -99,7 +99,10 @@ const bar: React.CSSProperties = {
   alignItems: 'center',
   gap: '0.9rem',
   flexWrap: 'wrap',
-  padding: '0.4rem 1rem',
-  borderBottom: `1px solid ${UI.rule}`,
-  background: UI.tintBrass,
+  margin: '6px 10px 0',
+  padding: '0.45rem 1rem',
+  border: '1px solid var(--tr-hairline)',
+  borderRadius: 12,
+  background: 'var(--tr-card)',
+  boxShadow: '0 1px 2px var(--tr-shadow-contact), 0 8px 18px -10px var(--tr-shadow-ambient)',
 };

@@ -2,7 +2,8 @@ import { sourcesFor, GOOD_BY_ID, distanceBetween, portName } from '../sim/conten
 import { CONTRACT_LIFE_ROUNDS } from '../sim/rules';
 import { payoutFor } from '../sim/contracts';
 import { FONT, UI, money } from '../theme';
-import { Empty, Label, Panel, bodySmall, dataText } from './ui';
+import { Empty, Label, Panel, bodySmall, dataText, tile, tileChosen } from './ui';
+import { GoodIcon } from './Art';
 import type { Captain, Contract, Ship } from '../sim/types';
 
 interface Props {
@@ -72,17 +73,18 @@ export default function ContractBoard({
               type="button"
               id={`contract-card-${contract.id}`}
               onClick={() => onFocus(contract)}
-              style={{
-                ...cardStyle,
-                borderColor: focused ? UI.brass : UI.rule,
-                background: focused ? UI.panelRaised : 'transparent',
-              }}
+              aria-pressed={focused}
+              style={{ ...cardStyle, ...(focused ? tileChosen : tile) }}
             >
-              <span style={{ ...swatch, background: good?.colour ?? UI.textFaint }} />
-              <span style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0 }}>
-                <span style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span style={iconWell}>
+                <GoodIcon good={contract.good} size={24} />
+              </span>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0, flex: 1 }}>
+                <span style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <span style={goodName}>{good?.name ?? contract.good}</span>
-                  <span style={{ ...dataText, color: UI.textSoft }}>{money(contract.price)} a lot</span>
+                  <span style={{ ...dataText, color: UI.textSoft }}>
+                    <strong style={{ color: UI.text, fontWeight: 650 }}>{money(contract.price)}</strong> a lot
+                  </span>
                 </span>
 
                 <span style={{ ...bodySmall, color: UI.textSoft }}>
@@ -136,6 +138,7 @@ export default function ContractBoard({
                           ...rung,
                           color: fill ? UI.textFaint : rank === 1 ? UI.brass : UI.verdigris,
                           textDecoration: fill ? 'line-through' : 'none',
+                          background: fill ? 'transparent' : rank === 1 ? UI.tintBrass : UI.tintVerdigris,
                         }}
                       >
                         {rank === 1 ? '1st' : '2nd'} ×{multiplier} {money(contract.price * multiplier)}
@@ -168,30 +171,49 @@ const cardStyle: React.CSSProperties = {
   gap: '0.6rem',
   alignItems: 'stretch',
   textAlign: 'left',
-  border: '1px solid',
-  borderRadius: 2,
-  padding: '0.5rem 0.6rem',
+  padding: '0.6rem 0.7rem',
+  color: 'inherit',
   cursor: 'pointer',
   font: 'inherit',
   width: '100%',
   boxSizing: 'border-box',
 };
 
-const swatch: React.CSSProperties = { width: 3, flex: '0 0 3px', borderRadius: 1 };
+/** The good's glyph in a small sunk well at the card's head. */
+const iconWell: React.CSSProperties = {
+  flex: '0 0 auto',
+  alignSelf: 'flex-start',
+  display: 'grid',
+  placeItems: 'center',
+  width: 34,
+  height: 34,
+  borderRadius: 9,
+  background: 'var(--tr-hud-slot)',
+  boxShadow: 'inset 0 1px 3px var(--tr-shadow-contact)',
+};
 
 const goodName: React.CSSProperties = {
   fontFamily: FONT.display,
-  fontSize: '0.95rem',
+  fontSize: '1rem',
+  fontWeight: 600,
   color: UI.text,
 };
 
 const ladder: React.CSSProperties = {
   display: 'flex',
-  flexDirection: 'column',
-  gap: '0.05rem',
-  fontFamily: FONT.data,
-  fontSize: '0.68rem',
-  fontVariantNumeric: 'tabular-nums',
+  flexWrap: 'wrap',
+  gap: '0.25rem',
+  fontFamily: FONT.ui,
+  fontSize: '0.72rem',
+  fontWeight: 500,
+  fontVariantNumeric: 'tabular-nums lining-nums',
 };
 
-const rung: React.CSSProperties = { whiteSpace: 'nowrap' };
+/** One rung of the payout ladder, a small rounded plate. */
+const rung: React.CSSProperties = {
+  whiteSpace: 'nowrap',
+  fontWeight: 600,
+  border: `1px solid ${UI.rule}`,
+  borderRadius: 999,
+  padding: '0.08rem 0.5rem',
+};

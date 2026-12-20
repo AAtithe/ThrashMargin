@@ -1,9 +1,9 @@
 import { distanceBetween } from '../sim/content';
 import { TEA_RACE_PREMIUM, TEA_RACE_PURSE } from '../sim/rules';
 import { RACE_FINISH, TEA_RACE_PORTS, nextRaceRound, openRace, raceLots } from '../sim/seamanship';
-import { FONT, UI, money } from '../theme';
-import { TeaChest, Vignette } from './Art';
-import { Label, Panel, bodySmall, dataText } from './ui';
+import { FONT, HUD, UI, money } from '../theme';
+import { CaptainBanner, TeaChest, Vignette } from './Art';
+import { Label, Panel, bodySmall, dataText, labelStyle, captainInk } from './ui';
 import type { GameState, Ship } from '../sim/types';
 
 /** How far a ship still has to run to London, by the shortest line. */
@@ -45,7 +45,7 @@ export default function TeaRacePanel({ state, viewerId }: { state: GameState; vi
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
         <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'flex-start' }}>
-          <Vignette kind="teaRace" size={46} colour={UI.brass} style={{ border: `1px solid ${UI.rule}`, background: UI.panel }} />
+          <Vignette kind="teaRace" size={46} colour={UI.brass} style={{ border: `1px solid ${HUD.hairlineSoft}`, background: HUD.cardRaised, borderRadius: 10 }} />
           <p style={{ ...bodySmall, margin: 0, fontSize: '0.76rem', lineHeight: 1.4 }}>
             {race ? (
               <>
@@ -73,7 +73,7 @@ export default function TeaRacePanel({ state, viewerId }: { state: GameState; vi
         {race &&
           runners.map(r => (
             <span key={r.ship.id} style={{ ...dataText, fontSize: '0.68rem', display: 'flex', alignItems: 'center', gap: '0.35rem', color: UI.textSoft }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: colourOf[r.ship.ownerId], flex: '0 0 auto' }} />
+              <CaptainBanner colour={colourOf[r.ship.ownerId]} size={14} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 {r.ship.name} ({nameOf[r.ship.ownerId]}) {r.lots}
                 <TeaChest size={11} />
@@ -83,14 +83,14 @@ export default function TeaRacePanel({ state, viewerId }: { state: GameState; vi
           ))}
 
         {last && last.placings.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', borderTop: `1px solid ${UI.rule}`, paddingTop: '0.4rem' }}>
-            <span style={{ ...dataText, fontSize: '0.6rem', letterSpacing: '0.14em', color: UI.textFaint, textTransform: 'uppercase' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.4rem' }}>
+            <span style={{ ...labelStyle, color: UI.textFaint, textTransform: 'uppercase' }}>
               Year {last.year}{last.closed ? ', finished' : ''}
             </span>
             {last.placings.map(p => (
-              <span key={p.rank} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontFamily: FONT.body }}>
+              <span key={p.rank} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontFamily: FONT.ui }}>
                 <Medal rank={p.rank} />
-                <span style={{ color: colourOf[p.captainId] }}>{p.shipName}</span>
+                <span style={{ color: captainInk(colourOf[p.captainId]), fontFamily: FONT.display, fontWeight: 600 }}>{p.shipName}</span>
                 <span style={{ color: UI.textFaint }}>({nameOf[p.captainId]}), round {p.round}</span>
                 <span style={{ ...dataText, marginLeft: 'auto', color: UI.brass, fontSize: '0.7rem' }}>{money(p.paid)}</span>
               </span>
@@ -114,7 +114,7 @@ function Medal({ rank }: { rank: 1 | 2 }) {
     <svg width={16} height={18} viewBox="0 0 16 18" aria-label={rank === 1 ? 'first' : 'second'}>
       <path d="M4 10 L2 18 L5.5 16 L8 18 L7 10 Z M12 10 L14 18 L10.5 16 L8 18 L9 10 Z" fill={UI.ensign} opacity={0.8} />
       <circle cx={8} cy={7} r={6} fill={fill} />
-      <text x={8} y={9.6} textAnchor="middle" fontSize={7.5} fontFamily={FONT.data} fill={UI.panel} fontWeight={700}>
+      <text x={8} y={9.6} textAnchor="middle" fontSize={7.5} fontFamily={FONT.ui} fill={UI.panel} fontWeight={700}>
         {rank}
       </text>
     </svg>
@@ -141,7 +141,7 @@ function Course({
   const placed: { x: number; lane: number }[] = [];
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Tea race course">
-      <rect x={0} y={0} width={W} height={H} fill={UI.tintVerdigris} />
+      <rect x={0.5} y={0.5} width={W - 1} height={H - 1} rx={8} fill={UI.tintVerdigris} stroke={HUD.hairlineSoft} />
       {[0, 1, 2].map(i => (
         <path
           key={i}
@@ -157,10 +157,10 @@ function Course({
       {[0.25, 0.5, 0.75].map(f => (
         <line key={f} x1={x0 + (x1 - x0) * f} y1={27} x2={x0 + (x1 - x0) * f} y2={33} stroke={UI.ruleStrong} strokeWidth={0.8} />
       ))}
-      <text x={x0} y={48} fontSize={8} fontFamily={FONT.data} fill={UI.textFaint} textAnchor="middle">
+      <text x={x0} y={48} fontSize={8} fontFamily={FONT.ui} fill={UI.textFaint} textAnchor="middle">
         CHINA
       </text>
-      <text x={x1} y={48} fontSize={8} fontFamily={FONT.data} fill={UI.textFaint} textAnchor="middle">
+      <text x={x1} y={48} fontSize={8} fontFamily={FONT.ui} fill={UI.textFaint} textAnchor="middle">
         LONDON
       </text>
       {/* The finishing flag. */}
@@ -170,7 +170,7 @@ function Course({
       <rect x={x1 + 8} y={8} width={4} height={4} fill={UI.panel} />
       <rect x={x1 + 4} y={12} width={4} height={4} fill={UI.panel} />
       {placings > 0 && (
-        <text x={x1 - 4} y={22} fontSize={7} fontFamily={FONT.data} fill={UI.brass} textAnchor="end">
+        <text x={x1 - 4} y={22} fontSize={7} fontFamily={FONT.ui} fill={UI.brass} textAnchor="end">
           {placings === 1 ? '1st home' : '2 home'}
         </text>
       )}

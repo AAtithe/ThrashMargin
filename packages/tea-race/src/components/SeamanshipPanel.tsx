@@ -3,9 +3,9 @@ import { destinationOf, pointsToDestination } from '../sim/movement';
 import { DAMAGE_SPEED_PENALTY, REPAIR_PRICE, slotsOf } from '../sim/rules';
 import { canCrackOn, openRace, raceLots, sparRisk } from '../sim/seamanship';
 import { careerOn, hasSkill } from '../sim/career';
-import { FONT, UI, money } from '../theme';
+import { FONT, HUD, UI, money } from '../theme';
 import { Die, ShipProfile, Vignette } from './Art';
-import { Button, Label, Panel, bodySmall, dataText } from './ui';
+import { Button, Label, Panel, bodySmall, dataText, tile } from './ui';
 import type { Captain, Encounter, GameAction, GameState, Ship } from '../sim/types';
 
 interface Props {
@@ -79,7 +79,7 @@ export default function SeamanshipPanel({ state, captain, ships, dispatch, enabl
                   pennant={racing ? UI.brass : undefined}
                 />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0, flex: 1 }}>
-                  <span style={{ fontFamily: FONT.display, fontSize: '0.86rem' }}>{ship.name}</span>
+                  <span style={{ fontFamily: FONT.display, fontSize: '0.92rem', fontWeight: 600 }}>{ship.name}</span>
                   <span style={{ ...bodySmall, fontSize: '0.74rem' }}>
                     {ship.voyage
                       ? `${pointsToDestination(ship)} pts to ${dest ? portName(dest) : 'port'}`
@@ -95,7 +95,7 @@ export default function SeamanshipPanel({ state, captain, ships, dispatch, enabl
                       onClick={() => dispatch({ type: 'CRACK_ON', shipId: ship.id })}
                       disabled={!enabled}
                       title={`Throw one more die and add it to her run. On ${risk === 1 ? 'a 1' : `${risk} or less`} she carries away a spar instead: nothing gained, and ${DAMAGE_SPEED_PENALTY} points slower every roll until repaired.`}
-                      style={{ alignSelf: 'flex-start', padding: '0.25rem 0.55rem' }}
+                      style={{ alignSelf: 'flex-start', padding: '0.3rem 0.75rem' }}
                     >
                       Crack on: +1d6, {risk === 1 ? '1 in 6' : `${risk} in 6`} to lose a spar
                     </Button>
@@ -109,7 +109,7 @@ export default function SeamanshipPanel({ state, captain, ships, dispatch, enabl
           <div key={`hurt-${ship.id}`} style={{ ...driveRow, borderColor: UI.badRule }}>
             <Vignette kind="repair" size={36} colour={UI.bad} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', flex: 1 }}>
-              <span style={{ fontFamily: FONT.display, fontSize: '0.86rem' }}>{ship.name} is damaged</span>
+              <span style={{ fontFamily: FONT.display, fontSize: '0.92rem', fontWeight: 600 }}>{ship.name} is damaged</span>
               <span style={{ ...bodySmall, fontSize: '0.74rem' }}>
                 {DAMAGE_SPEED_PENALTY} points slower every roll, and cannot be driven.
                 {ship.location ? '' : ' She can be made good at any quay.'}
@@ -119,7 +119,7 @@ export default function SeamanshipPanel({ state, captain, ships, dispatch, enabl
                   onClick={() => dispatch({ type: 'REPAIR_SHIP', shipId: ship.id })}
                   disabled={!enabled || captain.cash < REPAIR_PRICE}
                   disabledReason={enabled && captain.cash < REPAIR_PRICE ? `Needs ${money(REPAIR_PRICE)}` : ''}
-                  style={{ alignSelf: 'flex-start', padding: '0.25rem 0.55rem' }}
+                  style={{ alignSelf: 'flex-start', padding: '0.3rem 0.75rem' }}
                 >
                   Make her good at {portName(ship.location)} ({money(REPAIR_PRICE)})
                 </Button>
@@ -160,15 +160,15 @@ function EncounterCard({
   };
   return (
     <div style={encounterCard}>
-      <Vignette kind={enc.kind} size={52} colour={UI.verdigris} style={{ border: `1px solid ${UI.rule}`, background: UI.panel }} />
+      <Vignette kind={enc.kind} size={52} colour={UI.verdigris} style={{ border: `1px solid ${HUD.hairlineSoft}`, background: HUD.cardRaised, borderRadius: 10 }} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0 }}>
-        <span style={{ fontFamily: FONT.display, fontSize: '0.88rem', color: UI.verdigris }}>{enc.headline}</span>
+        <span style={{ fontFamily: FONT.display, fontSize: '0.95rem', fontWeight: 600, color: UI.verdigris }}>{enc.headline}</span>
         <span style={{ ...bodySmall, fontSize: '0.76rem', lineHeight: 1.4 }}>{enc.detail}</span>
         <span style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-          <Button tone="primary" onClick={() => onAnswer(true)} disabled={!enabled || blocked !== null} title={blocked ?? undefined} style={{ padding: '0.25rem 0.55rem' }}>
+          <Button tone="primary" onClick={() => onAnswer(true)} disabled={!enabled || blocked !== null} title={blocked ?? undefined} style={{ padding: '0.3rem 0.75rem' }}>
             {accept[enc.kind]}
           </Button>
-          <Button tone="quiet" onClick={() => onAnswer(false)} disabled={!enabled} style={{ padding: '0.25rem 0.55rem' }}>
+          <Button tone="quiet" onClick={() => onAnswer(false)} disabled={!enabled} style={{ padding: '0.3rem 0.75rem' }}>
             Hold her course
           </Button>
         </span>
@@ -182,18 +182,17 @@ const driveRow: React.CSSProperties = {
   display: 'flex',
   gap: '0.6rem',
   alignItems: 'center',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  padding: '0.4rem 0.5rem',
+  ...tile,
+  padding: '0.5rem 0.6rem',
 };
 
 const encounterCard: React.CSSProperties = {
   display: 'flex',
-  gap: '0.6rem',
+  gap: '0.65rem',
   alignItems: 'flex-start',
-  border: `1px solid ${UI.verdigris}`,
-  borderLeftWidth: 4,
-  borderRadius: 2,
-  background: UI.tintVerdigris,
-  padding: '0.55rem 0.6rem',
+  ...tile,
+  borderColor: UI.verdigris,
+  borderLeftWidth: 3,
+  backgroundImage: `linear-gradient(${UI.tintVerdigris}, ${UI.tintVerdigris})`,
+  padding: '0.6rem 0.7rem',
 };

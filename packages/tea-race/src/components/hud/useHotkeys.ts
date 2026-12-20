@@ -19,7 +19,12 @@ export interface HotkeyHandlers {
   fleet?: () => void;
   escape?: () => void;
   keySheet?: () => void;
+  /** Orders on the command card, by its own handler (which refuses while the order is disabled). */
+  order?: (key: OrderKey) => void;
 }
+
+/** The command card's order keys (tea-race-element-design.md 5.10). */
+export type OrderKey = 'o' | 'l' | 's' | 'i' | 'k' | 'p' | 'b' | 'v';
 
 export interface HotkeyGate {
   /** A modal or handover card is up: nothing fires. */
@@ -28,16 +33,26 @@ export interface HotkeyGate {
   myTurn: boolean;
 }
 
-export const HOTKEYS: { keys: string; what: string }[] = [
-  { keys: 'R', what: 'Roll for the wind' },
-  { keys: 'Space', what: 'Roll, or end the turn once rolled' },
-  { keys: 'Tab', what: 'Next ship (Shift+Tab: previous)' },
-  { keys: '1 2 3', what: 'Select your first, second or third ship' },
-  { keys: 'C', what: 'Centre the chart on the selected ship' },
-  { keys: 'E', what: 'Open or close the exchange' },
-  { keys: 'F', what: 'Open or close your fleet and orders' },
-  { keys: 'Esc', what: 'Close the panels, then clear the course being drawn' },
-  { keys: '?', what: 'Show or hide this sheet' },
+export const HOTKEYS: { keys: string; what: string; group: 'Turn' | 'Orders' | 'Ships' | 'View' | 'Panels' }[] = [
+  { group: 'Turn', keys: 'R', what: 'Roll for the wind' },
+  { group: 'Turn', keys: 'Space', what: 'Roll, or end the turn once rolled' },
+  { group: 'Orders', keys: 'O', what: 'Cast off for the port chosen on the chart' },
+  { group: 'Orders', keys: 'L', what: 'Load: pick a good (loads at once if only one is offered)' },
+  { group: 'Orders', keys: 'S', what: 'Sell: land her cargo on a commission, or sell at the quay' },
+  { group: 'Orders', keys: 'I', what: 'Insure her, or close the policy (when the game has underwriters)' },
+  { group: 'Orders', keys: 'K', what: 'Crack on for an extra die (when the rule is on)' },
+  { group: 'Orders', keys: 'P', what: 'Repair a damaged ship at the quay' },
+  { group: 'Orders', keys: 'B', what: 'Buy a ship' },
+  { group: 'Orders', keys: 'V', what: 'Plot a voyage of several ports' },
+  { group: 'Ships', keys: '] [', what: 'Next ship, previous ship (Tab too, when nothing has focus)' },
+  { group: 'Ships', keys: '1 2 3', what: 'Select your first, second or third ship' },
+  { group: 'Ships', keys: 'Shift+click', what: 'Add a ship to the selection or drop her; drag a box on the chart to select several' },
+  { group: 'View', keys: 'C', what: 'Centre the chart on the selected ship' },
+  { group: 'View', keys: 'W A S D', what: 'Pan the chart while it has focus (arrows too)' },
+  { group: 'Panels', keys: 'E', what: 'Open or close the exchange' },
+  { group: 'Panels', keys: 'F', what: 'Open or close your fleet and orders' },
+  { group: 'Panels', keys: 'Esc', what: 'Close the panels, then the group, then clear the course' },
+  { group: 'Panels', keys: '?', what: 'Show or hide this sheet' },
 ];
 
 function typing(el: Element | null): boolean {
@@ -53,12 +68,12 @@ function inDialog(el: Element | null): boolean {
 }
 
 /**
- * Tab picks the next ship only while the screen itself holds focus: the page, or the chart (marked
- * `data-hud-owns-tab`) outside its panels and buttons. Anywhere else Tab moves focus as usual.
+ * Tab picks the next ship only while nothing has focus (the page itself). The chart's ports and ships
+ * are keyboard focus targets, so taking Tab there would trap keyboard users; `]` and `[` are the
+ * always-on next and previous ship keys.
  */
 function ownsTab(el: Element | null): boolean {
-  if (!el || el === document.body || el === document.documentElement) return true;
-  return !!el.closest('[data-hud-owns-tab]') && !el.closest('.tr-panel, button, a, [role="button"]');
+  return !el || el === document.body || el === document.documentElement;
 }
 
 /** A modal anywhere on the page, focused or not. */
@@ -108,6 +123,12 @@ export function useHotkeys(ref: MutableRefObject<{ handlers: HotkeyHandlers; gat
           if (!ownsTab(active)) return;
           if (h.nextShip) { h.nextShip(e.shiftKey ? -1 : 1); e.preventDefault(); }
           return;
+        case ']':
+          if (h.nextShip) { h.nextShip(1); e.preventDefault(); }
+          return;
+        case '[':
+          if (h.nextShip) { h.nextShip(-1); e.preventDefault(); }
+          return;
         case '1':
         case '2':
         case '3':
@@ -121,6 +142,18 @@ export function useHotkeys(ref: MutableRefObject<{ handlers: HotkeyHandlers; gat
           return;
         case 'f':
           h.fleet?.();
+          return;
+        // The chart takes W A S D to pan while it has focus and prevents the default, so S sells
+        // only when the chart is not focused (defaultPrevented is checked first, above).
+        case 'o':
+        case 'l':
+        case 's':
+        case 'i':
+        case 'k':
+        case 'p':
+        case 'b':
+        case 'v':
+          if (g.myTurn && h.order) { h.order(k); e.preventDefault(); }
           return;
       }
     };

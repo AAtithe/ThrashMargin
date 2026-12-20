@@ -12,10 +12,10 @@ import {
   type Branch,
   type Skill,
 } from '../sim/career';
-import { FONT, UI } from '../theme';
+import { FONT, HUD, UI } from '../theme';
 import { levelDriven, nextEraOf } from '../sim/eras';
 import { RULE_LABELS } from './EraBanner';
-import { Label, Panel, bodySmall, dataText } from './ui';
+import { Label, Panel, bodySmall, dataText, labelStyle, progressFill, progressTrack } from './ui';
 import type { Captain, GameAction, GameState } from '../sim/types';
 
 /**
@@ -49,7 +49,7 @@ export default function CareerPanel({
         <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'center' }}>
           <LevelBadge level={level} colour={captain.colour} glowing={points > 0} />
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-            <span style={{ fontFamily: FONT.display, fontSize: '0.9rem', color: UI.text }}>
+            <span style={{ fontFamily: FONT.display, fontSize: '0.98rem', fontWeight: 600, color: UI.text }}>
               {captain.name}, {rankName(level)}
             </span>
             <span style={track} role="progressbar" aria-valuemin={0} aria-valuemax={span} aria-valuenow={into}>
@@ -65,7 +65,7 @@ export default function CareerPanel({
 
         {opens && opensList.length > 0 && (
           <div style={teaser}>
-            <span style={{ ...dataText, fontSize: '0.58rem', letterSpacing: '0.14em', color: UI.brass, textTransform: 'uppercase' }}>
+            <span style={{ ...labelStyle, color: UI.brass, textTransform: 'uppercase' }}>
               Level {opens.level} opens {opens.name.toLowerCase()}
             </span>
             <span style={{ ...bodySmall, fontSize: '0.74rem' }}>{opensList.join(', ')}.</span>
@@ -82,7 +82,7 @@ export default function CareerPanel({
         <div style={tree}>
           {branches.map(branch => (
             <div key={branch} style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0, minWidth: 0 }}>
-              <span style={{ ...dataText, fontSize: '0.58rem', letterSpacing: '0.14em', color: UI.textFaint, textAlign: 'center', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
+              <span style={{ ...labelStyle, color: UI.textFaint, textAlign: 'center', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
                 {BRANCH_NAMES[branch]}
               </span>
               {SKILLS.filter(s => s.branch === branch).map((skill, i) => (
@@ -142,15 +142,15 @@ function SkillNode({
       style={{
         ...node,
         borderColor: learned ? UI.brass : learnable ? UI.verdigris : UI.rule,
-        background: learned ? UI.tintBrass : learnable ? UI.tintVerdigris : 'transparent',
+        background: learned ? UI.tintBrass : learnable ? UI.tintVerdigris : HUD.cardRaised,
         cursor: learnable ? 'pointer' : 'default',
         opacity: learned || learnable ? 1 : 0.62,
       }}
     >
       <SkillGlyph id={skill.id} colour={learned ? UI.brass : learnable ? UI.verdigris : UI.textFaint} />
-      <span style={{ fontFamily: FONT.display, fontSize: '0.72rem', color: UI.text, lineHeight: 1.15 }}>{skill.name}</span>
-      <span style={{ fontFamily: FONT.body, fontSize: '0.64rem', color: UI.textSoft, lineHeight: 1.3 }}>{skill.blurb}</span>
-      {learnable && <span style={{ ...dataText, fontSize: '0.58rem', color: UI.verdigris, letterSpacing: '0.1em' }}>LEARN</span>}
+      <span style={{ fontFamily: FONT.display, fontSize: '0.76rem', fontWeight: 600, color: UI.text, lineHeight: 1.15 }}>{skill.name}</span>
+      <span style={{ fontFamily: FONT.ui, fontSize: '0.64rem', color: UI.textSoft, lineHeight: 1.3 }}>{skill.blurb}</span>
+      {learnable && <span style={{ ...labelStyle, color: UI.verdigris }}>Learn</span>}
     </button>
   );
 }
@@ -176,7 +176,9 @@ export function LevelBadge({ level, colour, glowing = false, size = 54 }: { leve
         );
       })}
       <circle cx={27} cy={27} r={18} fill="none" stroke={UI.textSoft} strokeWidth={2.6} />
-      <circle cx={27} cy={27} r={11} fill={colour} stroke={UI.text} strokeWidth={1} />
+      {/* The hub: parchment ringed in the captain's colour, so the figure is always ink on card. */}
+      <circle cx={27} cy={27} r={11.5} fill={HUD.cardRaised} stroke={colour} strokeWidth={3} />
+      <circle cx={27} cy={27} r={13.2} fill="none" stroke={HUD.woodEdge} strokeWidth={0.6} opacity={0.6} />
       <text x={27} y={31} textAnchor="middle" fontFamily={FONT.display} fontSize={12} fontWeight={700} fill={UI.text}>
         {level}
       </text>
@@ -207,43 +209,37 @@ function SkillGlyph({ id, colour }: { id: Skill['id']; colour: string }) {
 const teaser: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.15rem',
+  gap: '0.2rem',
   border: `1px dashed ${UI.brass}`,
+  borderRadius: 10,
   background: UI.tintBrass,
-  padding: '0.4rem 0.55rem',
+  padding: '0.5rem 0.65rem',
 };
 
 const tree: React.CSSProperties = {
   display: 'grid',
   gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-  gap: '0.4rem',
+  gap: '0.45rem',
 };
 
 const node: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.15rem',
+  gap: '0.2rem',
   textAlign: 'center',
   border: '1px solid',
-  borderRadius: 3,
-  padding: '0.35rem 0.3rem',
+  borderRadius: 10,
+  padding: '0.45rem 0.35rem',
   font: 'inherit',
+  color: 'inherit',
   minHeight: 92,
   boxSizing: 'border-box',
+  boxShadow: `0 1px 2px ${HUD.shadowContact}`,
 };
 
-const track: React.CSSProperties = {
-  display: 'block',
-  height: 7,
-  background: UI.panelRaised,
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 4,
-  overflow: 'hidden',
-};
+const track: React.CSSProperties = progressTrack;
 
 const fill: React.CSSProperties = {
-  display: 'block',
-  height: '100%',
-  background: UI.brass,
+  ...progressFill,
   transition: 'width 500ms ease',
 };

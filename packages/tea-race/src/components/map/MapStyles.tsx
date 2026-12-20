@@ -5,7 +5,9 @@
  * (waves, bobbing, pennants) keep their own speed at quick pace; one-shots (the floating money)
  * scale with `--tm-motion` like the shared motion classes.
  */
-const CSS = `
+import { CHART_TOKEN_DEFAULTS } from './tokens';
+
+const CSS = CHART_TOKEN_DEFAULTS + `
 @keyframes tr-map-waves{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--tr-wave-dx,90px),0,0)}}
 .tr-map-waves{animation:tr-map-waves 48s linear infinite;will-change:transform}
 .tr-map-waves.tr-map-waves-b{animation-duration:31s;animation-direction:reverse}
@@ -43,11 +45,39 @@ const CSS = `
 .tr-map-splash{animation:tr-map-splash calc(900ms * var(--tm-motion,1)) ease-out both;transform-box:fill-box;transform-origin:center}
 @keyframes tr-map-drop{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-5px)}}
 .tr-map-drop{animation:tr-map-drop calc(600ms * var(--tm-motion,1)) ease-out both}
+@keyframes tr-map-storm{from{transform:translate(calc(-1 * var(--tr-sdx,0px)),calc(-1 * var(--tr-sdy,0px)))}to{transform:translate(var(--tr-sdx,0px),var(--tr-sdy,0px))}}
+.tr-map-storm{animation:tr-map-storm 21s ease-in-out infinite alternate}
+@keyframes tr-map-rain{to{stroke-dashoffset:-10.8}}
+.tr-map-rain{animation:tr-map-rain .8s linear infinite}
+@keyframes tr-map-flash{0%,90%{opacity:0}91%{opacity:1}92.5%{opacity:.15}94%{opacity:.9}97%,100%{opacity:0}}
+.tr-map-flash{animation:tr-map-flash 11s linear infinite;opacity:0}
+@keyframes tr-map-pring{0%{opacity:.95;transform:scale(.35)}100%{opacity:0;transform:scale(2.3)}}
+.tr-map-pring{animation:tr-map-pring calc(1100ms * var(--tm-motion,1)) ease-out both;transform-box:fill-box;transform-origin:center;opacity:.85}
+@keyframes tr-map-coin{0%{opacity:0;transform:translate(0,0) scale(.6)}15%{opacity:1}55%{opacity:1;transform:translate(calc(var(--tr-cx) * .7),var(--tr-cy)) scale(1)}100%{opacity:0;transform:translate(var(--tr-cx),calc(var(--tr-cy) * .3)) scale(.9)}}
+.tr-map-coin{animation:tr-map-coin calc(1100ms * var(--tm-motion,1)) ease-out both}
+@keyframes tr-map-crate{0%{opacity:0;transform:translateY(8px)}25%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
+.tr-map-crate{animation:tr-map-crate calc(1100ms * var(--tm-motion,1)) ease-out both}
+@keyframes tr-map-ppop{0%{opacity:0;transform:scale(.4)}20%{opacity:1;transform:scale(1.15)}35%{transform:scale(1)}80%{opacity:1}100%{opacity:0}}
+.tr-map-ppop{animation:tr-map-ppop calc(1200ms * var(--tm-motion,1)) ease-out both;transform-box:fill-box;transform-origin:50% 100%}
+.tr-map-lm-glow{opacity:0}
+:root[data-theme="dark"] .tr-map-lm-glow{opacity:1}
+.tr-map-zoom-btn{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--tr-hairline,rgba(60,40,20,.25));border-radius:10px;background:var(--tr-card,var(--ui-panel-raised,#fbf6ea));color:var(--tr-hud-text,var(--ui-text,#2a1d10));font-family:var(--tr-font-ui,inherit);font-size:1.1rem;line-height:1;cursor:pointer;box-shadow:inset 0 1px 0 var(--tr-specular-soft,rgba(255,255,255,.5)),0 1px 2px var(--tr-shadow-contact,rgba(0,0,0,.2)),0 10px 22px -10px var(--tr-shadow-ambient,rgba(0,0,0,.35));transition:transform .12s ease,box-shadow .12s ease}
+.tr-map-zoom-btn:hover{transform:translateY(-1px);border-color:var(--tr-brass,#b8893a)}
+.tr-map-zoom-btn:active{transform:translateY(1px)}
+.tr-map-zoom-btn:focus-visible{outline:3px solid var(--tr-select,#f2c94c);outline-offset:2px}
+.tr-map-zoom-btn svg{display:block}
+.tr-map-zoom-btn:disabled{cursor:default;transform:none;color:var(--tr-hud-text-soft,#5c4630);box-shadow:inset 0 1px 0 var(--tr-specular-soft,rgba(255,255,255,.5))}
+.tr-map-zoom-btn:disabled svg{opacity:.4}
+.tr-map-zoom-btn:disabled:hover{border-color:var(--tr-hairline,rgba(60,40,20,.25))}
+.tr-map-marquee{position:absolute;left:0;top:0;width:0;height:0;display:none;pointer-events:none;z-index:4;border:1.5px dashed var(--tr-select,#f2c94c);outline:1px solid var(--tr-select-edge,#3a2210);outline-offset:0;box-shadow:inset 0 0 0 1px var(--tr-select-edge,#3a2210);background:color-mix(in srgb,var(--tr-select-glow,rgba(242,201,76,.45)) 55%,transparent);border-radius:2px}
+.tr-map-marquee[data-on]{display:block}
+.tr-map-tip-pinned{pointer-events:none}
+.tr-map-focus{outline:none}
 .tr-chart:focus{outline:none}
-.tr-chart:focus-visible{outline:3px solid var(--tr-select,#7fe3c4);outline-offset:-3px}
+.tr-chart:focus-visible{outline:3px solid var(--tr-select,#f2c94c);outline-offset:-3px}
 :root[data-motion="off"] .tr-map-anim{animation:none!important}
-:root[data-motion="off"] .tr-map-float,:root[data-motion="off"] .tr-map-life{display:none}
-@media (prefers-reduced-motion: reduce){.tr-map-anim{animation:none!important}.tr-map-float,.tr-map-life{display:none}}
+:root[data-motion="off"] .tr-map-float,:root[data-motion="off"] .tr-map-life,:root[data-motion="off"] .tr-map-flash{display:none}
+@media (prefers-reduced-motion: reduce){.tr-map-anim{animation:none!important}.tr-map-float,.tr-map-life,.tr-map-flash{display:none}.tr-map-zoom-btn{transition:none}}
 `;
 
 export default function MapStyles() {

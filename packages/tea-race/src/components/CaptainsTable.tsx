@@ -1,7 +1,7 @@
 import { SHARE_MAJORITY, VICTORY_CASH } from '../sim/rules';
-import { FONT, UI, money } from '../theme';
-import { Label, Panel } from './ui';
-import { TeaChest } from './Art';
+import { FONT, HUD, UI, money } from '../theme';
+import { Label, Panel, captainInk } from './ui';
+import { CaptainBanner, TeaChest } from './Art';
 import { Counted } from './Motion';
 import { careerOn, levelFor } from '../sim/career';
 import { assetValue } from '../sim/actions';
@@ -42,12 +42,13 @@ export default function CaptainsTable({ state }: { state: GameState }) {
             const isActive = captain.id === active.id;
             const isDeclarer = state.declaration?.captainId === captain.id;
             return (
-              <tr key={captain.id} style={isActive ? { background: UI.panelRaised } : undefined}>
+              <tr key={captain.id} style={isActive ? activeRow : undefined}>
                 <td style={{ ...td, textAlign: 'left' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span style={{ ...dot, background: captain.colour }} />
-                    <span style={{ color: isActive ? UI.text : UI.textSoft }}>
-                      {captain.name}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    <CaptainBanner colour={captain.colour} size={16} />
+                    <span style={{ ...nameStyle, color: captainInk(captain.colour), fontWeight: isActive ? 700 : 600 }}>
+                      {/* "Capt." is every row's title; the table has room only for the name. */}
+                      <span title={captain.name}>{captain.name.replace(/^Capt\. /, '')}</span>
                       {captain.kind === 'ai' ? '' : ' ·'}
                     </span>
                     {isDeclarer && <span style={{ color: UI.warn, fontSize: '0.7rem' }}>claimed</span>}
@@ -95,7 +96,7 @@ export default function CaptainsTable({ state }: { state: GameState }) {
           })}
         </tbody>
       </table>
-      <p style={{ fontFamily: FONT.data, fontSize: '0.66rem', color: UI.textFaint, margin: 0 }}>
+      <p style={{ fontFamily: FONT.ui, fontSize: '0.7rem', lineHeight: 1.4, color: UI.textFaint, margin: 0 }}>
         A dot after a name marks a human captain.{' '}
         {freePlay
           ? 'Worth counts cash, cargo, hulls and holdings, less anything owed.'
@@ -108,34 +109,37 @@ export default function CaptainsTable({ state }: { state: GameState }) {
 
 const table: React.CSSProperties = {
   width: '100%',
-  borderCollapse: 'collapse',
-  fontFamily: FONT.data,
-  fontSize: '0.74rem',
-  fontVariantNumeric: 'tabular-nums',
+  borderCollapse: 'separate',
+  borderSpacing: 0,
+  fontFamily: FONT.ui,
+  fontSize: '0.76rem',
+  fontWeight: 500,
+  fontVariantNumeric: 'tabular-nums lining-nums',
 };
 
 // Tight on purpose: the table lives in the narrow left column, and with the career column added
 // five columns at the old padding ran past the panel's edge.
 const th: React.CSSProperties = {
   textAlign: 'right',
-  fontWeight: 400,
-  fontSize: '0.58rem',
-  letterSpacing: '0.06em',
+  fontWeight: 600,
+  fontSize: '0.6rem',
+  letterSpacing: '0.12em',
   textTransform: 'uppercase',
   color: UI.textFaint,
-  padding: '0 0.15rem 0.3rem',
-  borderBottom: `1px solid ${UI.rule}`,
+  padding: '0 0.12rem 0.35rem',
+  borderBottom: `1px solid ${HUD.hairline}`,
 };
 
 const td: React.CSSProperties = {
   textAlign: 'right',
-  padding: '0.28rem 0.15rem',
+  padding: '0.32rem 0.12rem',
+  borderBottom: `1px solid ${HUD.quietRule}`,
 };
 
-const dot: React.CSSProperties = {
-  width: 8,
-  height: 8,
-  borderRadius: '50%',
-  display: 'inline-block',
-  flex: '0 0 8px',
+/** The captain whose turn it is: a raised parchment band. */
+const activeRow: React.CSSProperties = { background: HUD.cardRaised };
+
+const nameStyle: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontSize: '0.84rem',
 };

@@ -80,9 +80,9 @@ The living chart (agent A, `MapView.tsx` only)
 - [x] Ships as clipper sprites under sail, heeled to the wind, bobbing, with a wake when moving.
 - [x] RTS selection: click a ship on the chart selects it (ring under the hull), hover highlight.
 - [x] Course plotting shows flag waypoints and a dashed animated line, labelled in sail points.
-- [ ] Route flags in turns rather than sail points (needs the ship's speed passed to the chart).
-- [ ] Port hover card reachable from the keyboard (ports are not focusable yet).
-- [ ] Ship name labels collide with port names at a crowded home port.
+- [x] Route flags in turns rather than sail points (needs the ship's speed passed to the chart).
+- [x] Port hover card reachable from the keyboard (ports are not focusable yet).
+- [x] Ship name labels collide with port names at a crowded home port.
 - [x] Floating text where money moves: "+£240" at the port, red for pirates and storms.
 - [x] Props for the HUD: `onShipClick`, `onViewChange` (visible chart rectangle) and `jumpTo`.
 - [x] Keyboard pan (arrows, WASD) and zoom (+, -) when the chart has focus.
@@ -107,15 +107,15 @@ Verification (lead)
 
 ### Phase 2: more to do between rolls (presentation and input, no rules)
 
-- [ ] Drag-select (box) your ships; shift-click adds to selection; group orders apply to each.
-- [ ] Queue orders: plot a multi-port route and the ship follows it across turns (client-side
+- [x] Drag-select (box) your ships; shift-click adds to selection; group orders apply to each.
+- [x] Queue orders: plot a multi-port route and the ship follows it across turns (client-side
       intent, issued as the same legal actions each turn; nothing new in the sim).
-- [ ] Rival intel on hover: their cargo, likely destination, the commissions they can land.
-- [ ] Port screens as a scene: quay illustration, warehouse stacks per good, harbour master.
-- [ ] Sound pack (bells, rigging, coins, storm), off by default, its own toggle.
-- [ ] Animated weather layer: storm cells drifting, rain, lightning flashes on severe storms.
-- [ ] Rival turns replayed as RTS action: their ships move, sell, and the feed narrates.
-- [ ] Victory and defeat screens as full scenes.
+- [x] Rival intel on hover: their cargo, likely destination, the commissions they can land.
+- [x] Port screens as a scene: quay illustration, warehouse stacks per good, harbour master (seven regional quays, `port/`).
+- [x] Sound pack (bells, rigging, coins, storm), off by default, its own toggle.
+- [x] Animated weather layer: storm cells drifting, rain, lightning flashes on severe storms.
+- [x] Rival turns replayed as RTS action: their ships move, sell, and the feed narrates.
+- [x] Victory and defeat screens as full scenes.
 
 ### Phase 3: rules that make it play more like an RTS (each behind a toggle)
 
@@ -148,10 +148,10 @@ The chart (agent A)
 - [x] Illustrated landmarks at signature ports (lighthouse, pagoda, palms, Table Mountain, dome).
 - [x] Lanes quiet by default; distances only on the selected ship's legs, the route and hover.
 - [x] Refined labels; berthed ships no longer cover port names.
-- [ ] Ships at sea can still sit over a port name; port names clip at the chart's left and right edges.
-- [ ] Floating money text and the ship name overlap at a crowded home port.
-- [ ] Dark-mode relief is flatter than light; cloud shadows and the passage trail are faint.
-- [ ] Add `--tr-cloud-shadow` and `--tr-vignette` to both blocks of `styles.css` (chart runs on fallbacks).
+- [x] Ships at sea can still sit over a port name; port names clip at the chart's left and right edges.
+- [x] Floating money text and the ship name overlap at a crowded home port.
+- [x] Dark-mode relief is flatter than light; cloud shadows and the passage trail are faint.
+- [x] Add `--tr-cloud-shadow` and `--tr-vignette` to both blocks of `styles.css` (chart runs on fallbacks).
 - [x] Ambient life: gulls, a whale spout, dolphins, drifting cloud shadows (parallax).
 - [x] Sailing as a hop: arc, fading trail, splash on arrival.
 - [x] Crisper illustrated clipper with a water shadow; size capped at high zoom.
@@ -164,10 +164,10 @@ The chrome (agent C)
 - [x] The end-turn seal as the hero control.
 - [x] Coin burst, counter roll, card entrance; all under the motion rules.
 - [x] A matching icon set for the command card and the resource bar.
-- [ ] Guided-tour card restyled to the new cards (`GuidedTour.tsx`; unowned this round).
-- [ ] Fold the old stage strip into the resource bar (it duplicates the stage counter).
-- [~] Remove the `!important` bridges in `styles.css` (header and launcher bridges gone; zoom buttons remain).
-- [ ] Event cards: `.tr-event-stack` should clear the deck itself, then drop the lifting wrapper in `GameScreen.tsx`; the new position is unchecked.
+- [x] Guided-tour card restyled to the new cards (`GuidedTour.tsx`; unowned this round).
+- [x] Fold the old stage strip into the resource bar (it duplicates the stage counter).
+- [x] Remove the `!important` bridges in `styles.css` (header and launcher bridges gone; zoom buttons remain).
+- [x] Event cards: `.tr-event-stack` should clear the deck itself, then drop the lifting wrapper in `GameScreen.tsx`; the new position is unchecked.
 - [ ] Log entries carry no port field, so the alert feed finds ports by name in the text.
 
 ### Session 1, verification
@@ -215,3 +215,56 @@ contrast, one sprite per class, hover card, fort states, landmarks, deep water) 
 marquee; B closes the HUD gaps (feed grouping, phone seal, a command card that acts, replay
 state, accessibility items) and builds group orders; F restyles every old panel and the lobby
 into the card language (G-10); D finishes port scenes, goods icon contrast, matched ship art.
+
+Round 4 progress: D finished port scenes (seven regional quays, goods stacks, harbour master,
+berthed ships), goods icons at 3:1 in both modes, one rig language for portrait and profile, the
+wax seal in the display serif. Lead fixed verb agreement for plural goods in the harbour master's
+lines. F restyled every old panel, the event cards, handover card, Gazette, news line and lobby
+into the card language (G-10, G-01, G-31, G-35, G-17); the lobby's sign-in gate and access check
+are unchanged (diff checked by the lead).
+- [x] Captains table: confirm the LVL column is not clipped at 300px (an earlier shot showed it cut).
+- [ ] Lobby presets as picture cards; collapsible panel sections (design 5.14).
+- [ ] Harbour scenes: dark-mode depth; the bubble covers Table Mountain at narrow widths; rivals
+      at the quay.
+
+### Session 2, round 4 results and verification
+
+- A (chart): every colour a mode-aware token (no light hex on dark water); 3:1 keylines under the
+  selection ring, pirate lanes and wind; one sprite per ship class; the port card as the standard
+  card, on touch by press-and-hold; fort states (target, struck, race, land-now, commission,
+  errand, agent); distinct landmarks; a deep-water band; one line weight; the marquee and group
+  rings; labels clear of the zoom buttons and compass, widths measured.
+- B (screen): grouped alert lines; phone seal never wraps; a command card that acts (Cast off,
+  Load, Sell, Insure, Crack on, Repair, Buy a ship, More) with hotkeys O L S I K P B V; stable
+  buttons; a waiting seal during rival turns; the accessibility items; news and declaration folded
+  into an "In force" block; group selection and group orders.
+- F (panels): every old panel, the event cards, handover card, Gazette and lobby in the card
+  language; captain ink at AA; banners for captains; drawn icons for text glyphs.
+- D (ports): harbour scenes; goods icons at 3:1 in both modes; matched ship art.
+
+Lead integration fixes:
+- `--tr-struck` token; struck ports passed to the chart.
+- The tour driver's game-over match had been widened to "carry the company", which the Counting
+  House also says ("To carry the company you need..."), so every run read as game over. Tightened
+  to the exact headings.
+- React warned on every chosen tile (the `border` shorthand with a `borderColor` override); the
+  tile and goods chip now use longhands.
+- Lost roll during the rivals' replay: the click skips the replay in the capture phase, the seal's
+  label redraws at once, and a click aimed at the removed inner span never reached onClick. The
+  seal's children are now transparent to the pointer.
+- The restyled tour card is taller and, on a phone, came down over the end-turn seal; the card's
+  placement now treats the command deck's top as the floor for targets above it.
+
+Verification: `npx tsx scripts/drive.ts` 492,067 checks passed (identical to baseline); tours
+(tea-race, 32 runs) 0 problems; check:ui tea-race 32/32; check:loading tea-race 27/27.
+
+Still open:
+- [ ] Ctrl+1-3 saved groups; phone "More" lives in the Menu only.
+- [ ] Replay: the grouped line and the "now" narration can repeat each other.
+- [ ] Berthed ships can cover each other's names; on a phone the top ship name can sit under the
+      fleet launcher (the chart has no top inset).
+- [ ] Rival ships still fly the swallow-tail (bible 4.16 asks for a plain triangle).
+- [ ] The sim's log reads "You carries the company" (rules code, untouched).
+- [ ] Retire `NewsBanner.tsx` and `EraBanner.tsx` (no longer rendered).
+- [ ] Landing page and email pictures still show the old screen (G-42).
+- [ ] Phase 3 rules, staged in the full race's later eras (design bible section 8).

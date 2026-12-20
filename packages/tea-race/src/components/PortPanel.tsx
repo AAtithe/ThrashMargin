@@ -10,6 +10,7 @@ import { planFastestRoute, routeTurns, windFor, type Season } from '../sim/weath
 import { insurancePremium, piracyRating, routeRisk } from '../sim/hazards';
 import { Button, Empty, Label, Panel, bodySmall, dataText } from './ui';
 import type { GoodId, Captain, Contract, GameAction, PortId, Ship } from '../sim/types';
+import HarbourScene, { PortSceneToggle, usePortSceneOpen } from './port/HarbourScene';
 
 interface Props {
   ship: Ship | null;
@@ -40,6 +41,11 @@ interface Props {
    */
   priceFor: (port: PortId, good: GoodId) => number;
   paysFor: (port: PortId, good: GoodId) => number;
+  /**
+   * The viewer's ships, for the harbour scene to draw the ones berthed at this port. Optional: without
+   * it the scene draws only the selected ship.
+   */
+  berthed?: Ship[];
 }
 
 /**
@@ -64,6 +70,7 @@ export default function PortPanel({
   fleetSize = 1,
   priceFor,
   paysFor,
+  berthed,
 }: Props) {
   const port = ship?.location ? PORT_BY_ID[ship.location] : null;
   const mine = agentsOn && port ? (captain.agents ?? []).includes(port.id) : false;
@@ -114,6 +121,9 @@ export default function PortPanel({
       routeRisk(ship.location, course.path, season),
     );
   }, [ship, course, piracyOn, season]);
+
+  // The harbour scene's open state; a hook, so it is called before any early return below.
+  const [sceneOpen, toggleScene] = usePortSceneOpen();
 
   if (!ship) {
     return (
@@ -168,7 +178,30 @@ export default function PortPanel({
   }
 
   return (
-    <Panel title="Orders" aside={<Label>{`${ship.name} · ${port?.name ?? ''}`}</Label>}>
+    <Panel
+      title="Orders"
+      aside={
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <Label>{`${ship.name} · ${port?.name ?? ''}`}</Label>
+          {port && <PortSceneToggle open={sceneOpen} onToggle={toggleScene} controls="port-harbour-scene" />}
+        </span>
+      }
+    >
+      {/* --- The harbour, as a scene. Presentation only: no action and no tour target lives in it. */}
+      {port && sceneOpen && (
+        <HarbourScene
+          id="port-harbour-scene"
+          port={port}
+          ship={ship}
+          berthed={berthed ?? [ship]}
+          colour={captain.colour}
+          contracts={contracts}
+          priceFor={priceFor}
+          season={season}
+          piracyOn={piracyOn}
+        />
+      )}
+
       {/* --- Land a cargo ------------------------------------------------------------- */}
       {landable.length > 0 && (
         <div style={block}>

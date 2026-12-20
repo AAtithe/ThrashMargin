@@ -3,11 +3,14 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { useAiReplay } from '../hooks/useAiReplay';
 import { Counted, TumblingDice } from '../components/Motion';
-import { sourcesFor, planRoute, portName, PORT_BY_ID } from '../sim/content';
+import { sourcesFor, planRoute, portName, goodName, PORT_BY_ID, PORTS } from '../sim/content';
 import { planFastestRoute, seasonOf, windForShip } from '../sim/weather';
 import { destinationOf } from '../sim/movement';
-import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH, slotsOf } from '../sim/rules';
-import { FONT, HUD, UI, money } from '../theme';
+import { DEFAULT_SHIP_CLASS, MAX_SHIPS, REPAIR_PRICE, SHIP_CLASSES, slotsOf, type ShipClassId } from '../sim/rules';
+import { processAction } from '../sim/actions';
+import { portStruck } from '../sim/events';
+import { canCrackOn } from '../sim/seamanship';
+import { FONT, HUD, UI, captainInk, money } from '../theme';
 import MapView from '../components/MapView';
 import ContractBoard from '../components/ContractBoard';
 import FleetPanel from '../components/FleetPanel';
@@ -16,18 +19,16 @@ import CountingHouse from '../components/CountingHouse';
 import PortLedger from '../components/PortLedger';
 import RivalFleets from '../components/RivalFleets';
 import EventCards from '../components/EventCards';
-import NewsBanner from '../components/NewsBanner';
 import MarketBoard from '../components/MarketBoard';
 import { livePrice, sellsFor } from '../sim/voyage';
-import { assetValue } from '../sim/actions';
 import { ladingPrice, saleProceeds } from '../sim/pricing';
 import { offersAwaiting, shipsAwaitingOrders } from '../sim/attention';
 import CaptainsTable from '../components/CaptainsTable';
 import ChronicleLog from '../components/ChronicleLog';
 import HandoverCard from '../components/HandoverCard';
-import { Button, bodySmall, dataText } from '../components/ui';
+import { Button, bodySmall } from '../components/ui';
 import GuidedTour, { hasSeenGuidedTour, planFirstRun, type TourPlan } from '../components/GuidedTour';
-import type { Contract, GameState, GoodId, PortId } from '../sim/types';
+import type { Contract, GameAction, GameState, GoodId, PortId, Ship } from '../sim/types';
 import ThemeToggle from '../components/ThemeToggle';
 import MotionToggle from '../components/MotionToggle';
 import TeaRacePanel from '../components/TeaRacePanel';
@@ -35,9 +36,7 @@ import SeamanshipPanel from '../components/SeamanshipPanel';
 import ChartersPanel from '../components/ChartersPanel';
 import ShippingGazette, { frontPage } from '../components/ShippingGazette';
 import CareerPanel from '../components/CareerPanel';
-import EraBanner from '../components/EraBanner';
 import LettersPanel from '../components/LettersPanel';
-import { TeaChest, Vignette } from '../components/Art';
 import { RACE_FINISH, TEA_RACE_PORTS, openRace, raceLots } from '../sim/seamanship';
 import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
@@ -46,11 +45,19 @@ import { PORT_POINTS } from '../sim/geography';
 import ResourceBar from '../components/hud/ResourceBar';
 import Minimap, { type ViewRect } from '../components/hud/Minimap';
 import CommandDeck, { type Command } from '../components/hud/CommandDeck';
-import AlertFeed from '../components/hud/AlertFeed';
+import AlertFeed, { type HudNote } from '../components/hud/AlertFeed';
+import CommandPopover from '../components/hud/CommandPopover';
 import KeySheet from '../components/hud/KeySheet';
-import { useHotkeys, type HotkeyGate, type HotkeyHandlers } from '../components/hud/useHotkeys';
+import { useHotkeys, type HotkeyGate, type HotkeyHandlers, type OrderKey } from '../components/hud/useHotkeys';
 import { shipPoint } from '../components/hud/geo';
 import { useDeckHeight } from '../components/hud/useDeckHeight';
+import { useBoardEvents } from '../components/hud/useBoardEvents';
+import { pathThrough, useStandingOrders } from '../components/hud/standingOrders';
+import { IconBuyShip, IconClose, IconCrackOn, IconInsure, IconPlot, IconRepair } from '../components/hud/HudIcons';
+import { GoodIcon } from '../components/hud/HudArt';
+import EndScene from '../components/scenes/EndScene';
+import SoundToggle from '../audio/SoundToggle';
+import { play } from '../audio/sound';
 
 export default function GameScreen() {
   const { id } = useParams();
@@ -237,6 +244,106 @@ export default function GameScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tourTarget, tourMoment]);
 
+  /**
+   * Round three of the HUD. Above the early return like every hook.
+   *
+   * What just happened on the board (the rivals' replay included): a pulse for the chart, the
+   * alert feed's fresh lines, and a sound cue (audio/sound.ts; off unless the player turns it on).
+   */
+  const boardView = replay.frame?.state ?? state;
+  const boardEvents = useBoardEvents({
+    log: boardView?.log ?? null,
+    ships: boardView?.ships ?? [],
+    captains: boardView?.captains ?? [],
+    action: replay.frame?.action ?? null,
+    viewerId: captain?.kind === 'human' ? captain.id : null,
+  });
+  // The ship's bell at the top of each of a human captain's turns.
+  const bellKey = state && captain?.kind === 'human' && state.phase === 'roll' ? `${state.id}|${state.turn}` : null;
+  useEffect(() => {
+    if (bellKey) play('bell');
+  }, [bellKey]);
+
+  /**
+   * Standing orders (components/hud/standingOrders.ts): a voyage of several ports plotted for one
+   * ship, kept in this browser. `plotting` is the plan being drawn: while it is set, a port clicked
+   * on the chart is added to it rather than chosen as the next port.
+   */
+  const standing = useStandingOrders(id);
+  const [plotting, setPlotting] = useState<{ shipId: string; ports: PortId[] } | null>(null);
+  const fleetSig = state ? state.ships.map(sh => `${sh.id}@${sh.location ?? '-'}`).join(',') : '';
+  useEffect(() => {
+    if (state) standing.reconcile(state.ships);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fleetSig]);
+  // Each turn she lies at a port with orders, her next port is offered pre-selected. Never issued:
+  // the player still presses Cast off.
+  const selShip = state?.ships.find(sh => sh.id === selectedShipId) ?? null;
+  const nextLeg = selShip ? standing.orders[selShip.id]?.[0] ?? null : null;
+  const offerKey =
+    state && captain?.kind === 'human' && selShip?.location && selShip.ownerId === captain.id && nextLeg && nextLeg !== selShip.location && !plotting && (state.phase === 'roll' || state.phase === 'act')
+      ? `${selShip.id}|${selShip.location}|${state.turn}|${state.phase}|${nextLeg}`
+      : null;
+  useEffect(() => {
+    if (!offerKey || !nextLeg) return;
+    setTargetPort(nextLeg);
+    setFocusedContract(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offerKey]);
+  // Plotting belongs to one ship and one seat: a new turn or another selection ends it.
+  useEffect(() => {
+    setPlotting(p => (p && p.shipId !== selectedShipId ? null : p));
+  }, [selectedShipId]);
+  useEffect(() => {
+    setPlotting(null);
+  }, [state?.activeIndex]);
+
+  /**
+   * Round four. Group selection (phase 2, tea-race-element-design.md 7.1): `group` holds every
+   * selected ship once two or more are selected (the first is `selectedShipId`, whose card and
+   * course the screen shows); empty means a single selection, exactly as before. Shift-click on a
+   * ship adds or drops her; the chart's marquee selects the viewer's ships inside it. Whether Shift
+   * was held is read from the press itself, so the chart needs no new click signature.
+   */
+  const [group, setGroup] = useState<string[]>([]);
+  const shiftHeld = useRef(false);
+  // Cleared every render below (the state is the truth once React has caught up); see selectionNow.
+  const selNow = useRef<string[] | null>(null);
+  selNow.current = null;
+  useEffect(() => {
+    const onDown = (e: PointerEvent | MouseEvent) => {
+      shiftHeld.current = e.shiftKey;
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('click', onDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('click', onDown, true);
+    };
+  }, []);
+  // A group belongs to one seat; a ship sold or lost drops out of it.
+  const mySig = myShips.map(sh => sh.id).join(',');
+  useEffect(() => {
+    setGroup(g => {
+      const kept = g.filter(gid => myShips.some(sh => sh.id === gid));
+      return kept.length > 1 ? (kept.length === g.length ? g : kept) : [];
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mySig]);
+  useEffect(() => {
+    setGroup([]);
+  }, [state?.activeIndex]);
+  /** What the HUD itself has to say this turn (a group order's summary), shown atop the alerts. */
+  const [notes, setNotes] = useState<HudNote[]>([]);
+  useEffect(() => {
+    setNotes([]);
+  }, [state?.turn]);
+  /** The command card's popovers: the goods picker for Load, the sale picker, the ship classes. */
+  const [picker, setPicker] = useState<'load' | 'sell' | 'buy' | null>(null);
+  useEffect(() => {
+    setPicker(null);
+  }, [state?.turn, state?.phase, selectedShipId]);
+
   if (!state) {
     return (
       <LoadingScreen
@@ -274,8 +381,23 @@ export default function GameScreen() {
   const over = state.phase === 'over';
   const season = (state.hazards?.weather ?? false) ? seasonOf(state.round) : null;
 
-  /** The course drawn on the chart: what the selected ship is running, or what she's being sent on. */
+  /** Where a voyage plotted from here starts: her berth, or the end of the passage she is on. */
+  const plotFrom: PortId | null = selectedShip
+    ? selectedShip.location ?? (selectedShip.voyage ? selectedShip.voyage.route[selectedShip.voyage.route.length - 1] ?? null : null)
+    : null;
+  const shipOrders = selectedShip ? standing.orders[selectedShip.id] ?? null : null;
+  /** The course drawn on the chart: what the selected ship is running, or what she's being sent on,
+   *  continued through her standing orders (or the plan being drawn). */
   const plannedRoute: PortId[] | null = (() => {
+    if (plotting && selectedShip && plotFrom) return pathThrough(plotFrom, plotting.ports) ?? [plotFrom];
+    const base = baseRoute();
+    if (!shipOrders || !selectedShip) return base;
+    const end = base ? base[base.length - 1] : plotFrom;
+    if (!end) return base;
+    const rest = pathThrough(end, shipOrders);
+    return rest ? [...(base ?? [end]), ...rest.slice(1)] : base;
+  })();
+  function baseRoute(): PortId[] | null {
     if (!selectedShip) return null;
     if (selectedShip.voyage) return [selectedShip.voyage.legFrom, ...selectedShip.voyage.route];
     if (selectedShip.location && targetPort && targetPort !== selectedShip.location) {
@@ -299,7 +421,7 @@ export default function GameScreen() {
       return route ? [from, ...route.path] : null;
     }
     return null;
-  })();
+  }
 
   const winner = state.winnerId ? state.captains.find(c => c.id === state.winnerId) : null;
 
@@ -319,6 +441,13 @@ export default function GameScreen() {
         right: ordersOpen ? layout.ordersWidth + 20 : 0,
         bottom: 0,
       };
+  /**
+   * What the chart keeps clear when it centres and keeps things in view: the panels (insetPx), plus
+   * on a wide screen the alert feed down the left (and the exchange launcher above it) while it is
+   * open, so port names never settle under them. The feed is 250px wide at 12px from the edge.
+   */
+  const feedShown = !over && !layout.sheet && alertsOpen;
+  const mapInset = feedShown ? { ...insetPx, left: insetPx.left + 12 + 250 + 8 } : insetPx;
   const focusPort = targetPort ?? selectedShip?.location ?? myShips.find(sh => sh.location)?.location ?? null;
 
   // The race, if one is running. Plain values, not a hook — this is below the early return.
@@ -336,9 +465,50 @@ export default function GameScreen() {
   // or a click on the panel's own button, so the rules and the tour see exactly what they did.
   const phone = layout.sheet;
   const selectShip = (shipId: string) => {
-    // As the fleet panel's own onSelect does.
+    // As the fleet panel's own onSelect does. A plain selection ends any group.
     setSelectedShipId(shipId);
     setTargetPort(null);
+    setGroup([]);
+    selNow.current = [shipId];
+  };
+  /**
+   * The selection as it stands right now, kept in step synchronously so two presses inside one
+   * render (a fast Shift-click, then another) build on each other rather than on a stale render.
+   */
+  const selectionNow = (): string[] => selNow.current ?? (group.length > 1 ? group : selectedShipId ? [selectedShipId] : []);
+  const applySelection = (next: string[]) => {
+    selNow.current = next;
+    if (next.length === 0) return;
+    if (next.length === 1) {
+      setGroup([]);
+      if (next[0] !== selectedShipId) {
+        setSelectedShipId(next[0]);
+        setTargetPort(null);
+      }
+      return;
+    }
+    setGroup(next);
+    if (!next.includes(selectedShipId ?? '')) setSelectedShipId(next[0]);
+  };
+  /** Shift-click: add one of your ships to the selection, or drop her from it. */
+  const toggleInGroup = (shipId: string) => {
+    const base = selectionNow();
+    applySelection(base.includes(shipId) ? base.filter(x => x !== shipId) : [...base, shipId]);
+  };
+  /**
+   * The chart's marquee: the viewer's ships inside it, added to the selection (Ctrl or Cmd held, or a
+   * Shift-click on one ship, which the chart reports as a one-ship additive box) or replacing it. A
+   * Shift-click on a ship already selected drops her, as an RTS does.
+   */
+  const boxSelect = (ids: string[], additive: boolean) => {
+    const mine = ids.filter(x => myShips.some(sh => sh.id === x));
+    if (mine.length === 0) return;
+    if (additive && mine.length === 1) {
+      toggleInGroup(mine[0]);
+      return;
+    }
+    const base = additive ? selectionNow() : [];
+    applySelection([...new Set([...base, ...mine])]);
   };
   const cycleShip = (dir: 1 | -1) => {
     if (myShips.length === 0) return;
@@ -380,56 +550,246 @@ export default function GameScreen() {
   const notYours = !isHuman ? `${captain?.name ?? 'Another captain'} is at the helm` : over ? 'The voyage is over' : null;
   const docked = selectedShip?.location ?? null;
   const slots = selectedShip ? slotsOf(selectedShip.shipClass) : 0;
-  const landable = selectedShip && docked
-    ? state.contracts.filter(c => c.destination === docked && c.fills.length < 2 && selectedShip.hold.some(l => l.good === c.good))
-    : [];
-  const quaySale = (state.hazards?.quaysideSales ?? false) && !!docked && (selectedShip?.hold.length ?? 0) > 0;
   const needsShip = !selectedShip ? 'Choose a ship first' : null;
   const actReason = notYours ?? (mustRoll ? 'Roll for the wind first' : !canAct ? 'Not now' : null);
-  const castReason =
-    actReason ?? needsShip ?? (!docked ? 'She is at sea' : !targetPort || targetPort === docked ? 'Choose a port on the chart' : !planRoute(docked, targetPort) ? 'No sea route there' : null);
-  const loadReason =
-    actReason ?? needsShip ?? (!docked ? 'She is at sea' : selectedShip!.hold.length >= slots ? 'Her hold is full' : (PORT_BY_ID[docked]?.supplies.length ?? 0) === 0 ? 'Nothing to load here' : null);
-  const sellReason =
-    actReason ?? needsShip ?? (!docked ? 'She is at sea' : selectedShip!.hold.length === 0 ? 'Her hold is empty' : landable.length === 0 && !quaySale ? 'No buyer for her cargo here' : null);
+  const actShort = !isHuman ? 'Rivals' : over ? 'Over' : mustRoll ? 'Roll first' : !canAct ? 'Not now' : null;
 
+  /**
+   * The selection the orders go to: the group when two or more ships are selected, else the one ship.
+   * Only the viewer's own ships are ever in it.
+   */
+  const selection: Ship[] = group.length > 1
+    ? group.map(gid => myShips.find(sh => sh.id === gid)).filter((sh): sh is Ship => !!sh)
+    : selectedShip && selectedShip.ownerId === captain?.id ? [selectedShip] : [];
+  const grouped = selection.length > 1;
+
+  /** Whether the rules would take an action now: an illegal action returns the very same state. */
+  const legal = (action: GameAction) => processAction(state, action) !== state;
+  /** What an action would move the active captain's cash by (a sale's takings, a lading's price). */
+  const cashDelta = (action: GameAction) => {
+    const next = processAction(state, action);
+    if (next === state || !captain) return null;
+    return (next.captains.find(c => c.id === captain.id)?.cash ?? captain.cash) - captain.cash;
+  };
+  const note = (text: string, tone?: HudNote['tone']) => setNotes(n => [{ id: Date.now() + n.length, text, tone }, ...n].slice(0, 3));
+
+  /**
+   * Issue one order per ship, in ship order, through the same dispatch the panels use. Each is tried
+   * against the state the earlier ones leave (the reducer is pure), so a ship the rules refuse is
+   * skipped rather than dispatched, and the feed gets one line saying what was done and skipped.
+   */
+  const runEach = (verb: string, items: { ship: Ship; action: GameAction | null; why?: string }[]) => {
+    let s: GameState = state;
+    const done: string[] = [];
+    const skipped: string[] = [];
+    for (const it of items) {
+      const next = it.action ? processAction(s, it.action) : s;
+      if (!it.action || next === s) {
+        skipped.push(`${it.ship.name}${it.why ? ` (${it.why})` : ''}`);
+        continue;
+      }
+      dispatch(it.action);
+      s = next;
+      done.push(it.ship.name);
+    }
+    if (items.length > 1 || skipped.length) {
+      const parts = [done.length ? `${verb}: ${done.join(', ')}.` : `${verb}: no ship could.`];
+      if (skipped.length) parts.push(`Skipped ${skipped.join(', ')}.`);
+      note(parts.join(' '), done.length === 0 ? 'loss' : skipped.length ? 'warn' : undefined);
+    }
+  };
+
+  /** The course a ship would be given to `to`: fastest this season under weather, else shortest. */
+  const courseFor = (sh: Ship, to: PortId) => {
+    if (!sh.location || sh.location === to) return null;
+    const route = season ? planFastestRoute(sh.location, to, season, sh.fittings?.copper) : planRoute(sh.location, to);
+    return route ?? planRoute(sh.location, to);
+  };
+
+  // --- Cast off: SAIL_TO for the port chosen on the chart, exactly as the panel's Cast off sends it.
+  const castAction = (sh: Ship): GameAction | null => {
+    const c = targetPort ? courseFor(sh, targetPort) : null;
+    return c && targetPort ? { type: 'SAIL_TO', shipId: sh.id, destination: targetPort, via: c.path } : null;
+  };
+  const castReason = grouped
+    ? actReason ?? (!targetPort ? 'Choose a port on the chart' : selection.some(sh => { const a = castAction(sh); return a && legal(a); }) ? null : 'None of them can sail there')
+    : actReason ?? needsShip ?? (!docked ? 'She is at sea' : !targetPort || targetPort === docked ? 'Choose a port on the chart' : !courseFor(selectedShip!, targetPort) ? 'No sea route there' : !legal(castAction(selectedShip!)!) ? 'She cannot sail there now' : null);
+  const castShort = actShort ?? (grouped ? (!targetPort ? 'Pick a port' : 'Can\u2019t sail') : !selectedShip ? 'No ship' : !docked ? 'At sea' : !targetPort || targetPort === docked ? 'Pick a port' : 'No route');
+  const castOff = () => {
+    if (castReason || !targetPort) return;
+    if (grouped) runEach(`Cast off for ${portName(targetPort)}`, selection.map(sh => ({ ship: sh, action: castAction(sh), why: !sh.location ? 'at sea' : sh.location === targetPort ? 'already there' : 'no route' })));
+    else {
+      const a = castAction(selectedShip!);
+      if (a) dispatch(a);
+    }
+    // As the panel's own Cast off does (onClearTarget).
+    setTargetPort(null);
+  };
+
+  // --- Load: BUY_CARGO, as the panel's load buttons send it. One lot per press (per ship in a group).
+  const loadGoods: GoodId[] = [...new Set(selection.flatMap(sh => (sh.location ? PORT_BY_ID[sh.location]?.supplies ?? [] : [])))];
+  const loadOptions = loadGoods.map(good => {
+    const ships = selection.filter(sh => sh.location && PORT_BY_ID[sh.location]?.supplies.includes(good));
+    const ok = ships.filter(sh => legal({ type: 'BUY_CARGO', shipId: sh.id, good }));
+    const first = ships[0];
+    const price = first?.location ? priceFor(first.location, good) : 0;
+    const wanted = state.contracts.some(c => c.good === good && c.fills.length < 2);
+    const why = ok.length ? null : ships.every(sh => sh.hold.length >= slotsOf(sh.shipClass)) ? 'Hold full' : (captain?.cash ?? 0) < price ? `Needs ${money(price)}` : 'Not loading here';
+    return { good, ships, ok, price, wanted, why };
+  });
+  const loadable = loadOptions.filter(o => o.ok.length > 0);
+  const loadReason = actReason ?? (selection.length === 0 ? 'Choose a ship first'
+    : grouped ? (loadable.length ? null : selection.every(sh => !sh.location) ? 'They are all at sea' : 'Nothing any of them can load')
+    : !docked ? 'She is at sea' : selectedShip!.hold.length >= slots ? 'Her hold is full' : (PORT_BY_ID[docked]?.supplies.length ?? 0) === 0 ? 'Nothing to load here' : loadable.length === 0 ? 'Not enough money' : null);
+  const loadShort = actShort ?? (selection.length === 0 ? 'No ship' : !grouped && !docked ? 'At sea' : !grouped && selectedShip!.hold.length >= slots ? 'Hold full' : 'Nothing');
+  const loadGood = (good: GoodId) => {
+    const opt = loadOptions.find(o => o.good === good);
+    if (!opt) return;
+    if (grouped) runEach(`Loaded ${goodName(good)}`, selection.map(sh => ({ ship: sh, action: opt.ships.includes(sh) ? { type: 'BUY_CARGO', shipId: sh.id, good } : null, why: !sh.location ? 'at sea' : opt.ships.includes(sh) ? (sh.hold.length >= slotsOf(sh.shipClass) ? 'hold full' : 'cannot pay') : 'not sold there' })));
+    else dispatch({ type: 'BUY_CARGO', shipId: selectedShip!.id, good });
+  };
+  const load = () => {
+    if (loadReason) return;
+    // One good on offer, one ship: it loads at once, as its own button would. Otherwise, choose.
+    if (!grouped && loadable.length === 1 && loadOptions.length === 1) loadGood(loadable[0].good);
+    else setPicker(p => (p === 'load' ? null : 'load'));
+  };
+
+  // --- Sell: DELIVER a commission (the panel's Land buttons), or SELL_CARGO at the quay.
+  type SaleOption = { key: string; label: string; action: GameAction; takings: number | null; land: boolean };
+  const salesFor = (sh: Ship): SaleOption[] => {
+    if (!sh.location) return [];
+    const out: SaleOption[] = [];
+    for (const c of state.contracts) {
+      if (c.destination !== sh.location || c.fills.length >= 2 || !sh.hold.some(l => l.good === c.good)) continue;
+      const action: GameAction = { type: 'DELIVER', shipId: sh.id, contractId: c.id };
+      if (!legal(action)) continue;
+      const units = sh.hold.filter(l => l.good === c.good).length;
+      out.push({ key: `land-${c.id}`, label: `Land ${units} \u00d7 ${goodName(c.good)} on the commission`, action, takings: cashDelta(action), land: true });
+    }
+    if (state.hazards?.quaysideSales) {
+      for (const good of [...new Set(sh.hold.map(l => l.good))]) {
+        const action: GameAction = { type: 'SELL_CARGO', shipId: sh.id, good };
+        if (!legal(action)) continue;
+        const units = sh.hold.filter(l => l.good === good).length;
+        out.push({ key: `sell-${good}`, label: `Sell ${units} \u00d7 ${goodName(good)} at the quay`, action, takings: cashDelta(action), land: false });
+      }
+    }
+    return out;
+  };
+  const sales = !grouped && selectedShip ? salesFor(selectedShip) : [];
+  const groupLandings = grouped ? selection.map(sh => ({ ship: sh, best: salesFor(sh).filter(o => o.land).sort((x, y) => (y.takings ?? 0) - (x.takings ?? 0))[0] ?? null })) : [];
+  const landsHere = !grouped && sales.some(o => o.land);
+  const sellReason = actReason ?? (selection.length === 0 ? 'Choose a ship first'
+    : grouped ? (groupLandings.some(g => g.best) ? null : 'No commission any of them can land')
+    : !docked ? 'She is at sea' : selectedShip!.hold.length === 0 ? 'Her hold is empty' : sales.length === 0 ? 'No buyer for her cargo here' : null);
+  const sellShort = actShort ?? (selection.length === 0 ? 'No ship' : !grouped && !docked ? 'At sea' : !grouped && selectedShip!.hold.length === 0 ? 'Hold empty' : 'No buyer');
+  const sell = () => {
+    if (sellReason) return;
+    if (grouped) runEach('Landed', groupLandings.map(g => ({ ship: g.ship, action: g.best?.action ?? null, why: !g.ship.location ? 'at sea' : 'nothing to land' })));
+    else if (sales.length === 1) dispatch(sales[0].action);
+    else setPicker(p => (p === 'sell' ? null : 'sell'));
+  };
+
+  // --- The design orders, offered only where the game has the rule.
+  const hz = state.hazards;
+  const insureOn = !!hz?.piracy;
+  const anyUninsured = selection.some(sh => !sh.insured);
+  const insureReason = notYours ?? (!canAct && !mustRoll ? 'Not now' : !canAct ? 'Roll for the wind first' : selection.length === 0 ? 'Choose a ship first' : null);
+  const insure = () => {
+    if (insureReason) return;
+    const insured = grouped ? anyUninsured : !selectedShip!.insured;
+    runEach(insured ? 'Insured' : 'Policy closed', selection.map(sh => ({ ship: sh, action: (sh.insured ?? false) === insured ? null : { type: 'SET_INSURANCE', shipId: sh.id, insured }, why: insured ? 'already insured' : 'not insured' })));
+  };
+
+  const crackOn = !!hz?.pressSail;
+  const crackReason = actReason ?? (grouped ? 'One ship at a time' : needsShip ?? (state.crackedOn?.[selectedShip!.id] !== undefined ? 'Driven this turn already' : selectedShip!.damaged ? 'She is damaged' : !canCrackOn(state, selectedShip!) ? 'She cannot be driven now' : null));
+  const doCrackOn = () => !crackReason && dispatch({ type: 'CRACK_ON', shipId: selectedShip!.id });
+
+  const repairOn = !!(hz?.pressSail || hz?.encounters);
+  const repairReason = actReason ?? (grouped ? 'One ship at a time' : needsShip ?? (!selectedShip!.damaged ? 'She is sound' : !docked ? 'She is at sea' : !legal({ type: 'REPAIR_SHIP', shipId: selectedShip!.id }) ? (portStruck(state, docked) ? 'The port is struck' : `Needs ${money(REPAIR_PRICE)}`) : null));
+  const doRepair = () => !repairReason && dispatch({ type: 'REPAIR_SHIP', shipId: selectedShip!.id });
+
+  const classesOn = !!hz?.shipClasses;
+  const hulls = (classesOn ? (Object.keys(SHIP_CLASSES) as ShipClassId[]) : [DEFAULT_SHIP_CLASS]).map(id => ({ id, hull: SHIP_CLASSES[id], ok: legal({ type: 'BUY_SHIP', shipClass: id }) }));
+  const cheapest = Math.min(...hulls.map(h => h.hull.price));
+  const buyReason = actReason ?? (myShips.length >= MAX_SHIPS ? `Fleet full at ${MAX_SHIPS} ships` : !hulls.some(h => h.ok) ? `Needs ${money(cheapest)}` : null);
+  const buyShip = () => {
+    if (buyReason) return;
+    if (hulls.length === 1) dispatch({ type: 'BUY_SHIP', shipClass: hulls[0].id });
+    else setPicker(p => (p === 'buy' ? null : 'buy'));
+  };
+
+  /** Start drawing a plan for the selected ship, or finish the one being drawn (an empty plan clears). */
+  const togglePlot = () => {
+    if (plotting) {
+      standing.setPlan(plotting.shipId, plotting.ports.length ? plotting.ports : null);
+      setPlotting(null);
+      // Offer the first leg at once, as each later turn will.
+      const first = plotting.ports[0];
+      const sh = state.ships.find(x => x.id === plotting.shipId);
+      if (first && sh?.location && first !== sh.location) setTargetPort(first);
+      return;
+    }
+    if (!selectedShip) return;
+    setPlotting({ shipId: selectedShip.id, ports: [] });
+    setFocusedContract(null);
+  };
+  const cancelOrders = () => {
+    if (plotting) setPlotting(null);
+    else if (selectedShip) {
+      standing.setPlan(selectedShip.id, null);
+      setTargetPort(null);
+    }
+  };
+  const plotDisabled = !plotting && (!selectedShip || selectedShip.ownerId !== captain?.id || !isHuman || over || !plotFrom || grouped);
+
+  const cmdRoll: Command = {
+    id: 'cmd-roll',
+    icon: 'roll',
+    label: 'Roll',
+    hotkey: 'R',
+    onClick: roll,
+    disabled: !mustRoll || !!replay.frame,
+    reason: replay.frame ? 'Watching the rivals' : notYours ?? (state.phase === 'act' ? 'Rolled this turn' : 'Not now'),
+  };
+  const cmdCast: Command = {
+    id: 'cmd-cast-off',
+    icon: 'castOff',
+    label: targetPort && !castReason ? `Cast off: ${portName(targetPort)}` : 'Cast off',
+    hotkey: 'O',
+    onClick: castOff,
+    disabled: !!castReason,
+    reason: castReason ?? undefined,
+    short: castShort,
+    phone: true,
+  };
+  const cmdLoad: Command = { id: 'cmd-load', icon: 'load', label: 'Load', hotkey: 'L', onClick: load, disabled: !!loadReason, reason: loadReason ?? undefined, short: loadShort, pressed: picker === 'load' ? true : undefined, phone: true };
+  const cmdSell: Command = { id: 'cmd-sell', icon: 'sell', label: grouped || landsHere ? 'Land' : 'Sell', hotkey: 'S', onClick: sell, disabled: !!sellReason, reason: sellReason ?? undefined, short: sellShort, pressed: picker === 'sell' ? true : undefined, phone: true };
+  const cmdPlot: Command = {
+    id: 'cmd-plot',
+    iconNode: <IconPlot size={20} />,
+    label: plotting ? `Done (${plotting.ports.length})` : shipOrders ? 'Re-plot' : 'Plot voyage',
+    hotkey: 'V',
+    onClick: () => togglePlot(),
+    disabled: plotDisabled,
+    reason: notYours ?? (grouped ? 'One ship at a time' : needsShip ?? 'Not now'),
+  };
+  const cmdInsure: Command | null = insureOn
+    ? { id: 'cmd-insure', iconNode: <IconInsure size={20} />, label: grouped ? (anyUninsured ? 'Insure all' : 'Close policies') : selectedShip?.insured ? 'Insured' : 'Insure', hotkey: 'I', onClick: insure, disabled: !!insureReason, reason: insureReason ?? undefined, pressed: !grouped && selectedShip ? !!selectedShip.insured : undefined }
+    : null;
+  const more: Command[] = [
+    ...(insureOn ? [cmdPlot] : []),
+    ...(crackOn ? [{ id: 'cmd-crack-on', iconNode: <IconCrackOn size={20} />, label: 'Crack on', hotkey: 'K', onClick: doCrackOn, disabled: !!crackReason, reason: crackReason ?? undefined }] : []),
+    ...(repairOn ? [{ id: 'cmd-repair', iconNode: <IconRepair size={20} />, label: 'Repair', hotkey: 'P', onClick: doRepair, disabled: !!repairReason, reason: repairReason ?? undefined }] : []),
+    { id: 'cmd-buy-ship', iconNode: <IconBuyShip size={20} />, label: 'Buy a ship', hotkey: 'B', onClick: buyShip, disabled: !!buyReason, reason: buyReason ?? undefined, pressed: picker === 'buy' ? true : undefined },
+  ];
   const commands: Command[] = [
-    {
-      id: 'cmd-roll',
-      icon: 'roll',
-      label: 'Roll',
-      hotkey: 'R',
-      onClick: roll,
-      disabled: !mustRoll,
-      reason: notYours ?? (state.phase === 'act' ? 'Rolled this turn' : 'Not now'),
-    },
-    {
-      id: 'cmd-cast-off',
-      icon: 'castOff',
-      label: targetPort && docked && targetPort !== docked ? `Cast off: ${portName(targetPort)}` : 'Cast off',
-      onClick: () => revealInOrders(() => document.getElementById('cast-off-button'), true),
-      disabled: !!castReason,
-      reason: castReason ?? undefined,
-      phone: true,
-    },
-    {
-      id: 'cmd-load',
-      icon: 'load',
-      label: 'Load',
-      onClick: () => revealInOrders(() => document.querySelector<HTMLElement>('[id^="load-cargo-"]:not([disabled])') ?? document.querySelector<HTMLElement>('[id^="load-cargo-"]')),
-      disabled: !!loadReason,
-      reason: loadReason ?? undefined,
-      phone: true,
-    },
-    {
-      id: 'cmd-sell',
-      icon: 'sell',
-      label: landable.length > 0 ? 'Land' : 'Sell',
-      onClick: () => revealInOrders(() => document.querySelector<HTMLElement>('[id^="land-contract-"]:not([disabled])') ?? document.querySelector<HTMLElement>('[id^="land-contract-"]') ?? document.getElementById('orders-port-panel')),
-      disabled: !!sellReason,
-      reason: sellReason ?? undefined,
-      phone: true,
-    },
+    cmdRoll,
+    cmdCast,
+    cmdLoad,
+    cmdSell,
+    cmdInsure ?? cmdPlot,
     {
       id: 'cmd-centre',
       icon: 'centre',
@@ -443,7 +803,7 @@ export default function GameScreen() {
       id: 'cmd-next-ship',
       icon: 'nextShip',
       label: 'Next ship',
-      hotkey: 'Tab',
+      hotkey: ']',
       onClick: () => cycleShip(1),
       disabled: myShips.length < 2,
       reason: myShips.length === 0 ? 'No ships' : 'Only one ship',
@@ -453,6 +813,16 @@ export default function GameScreen() {
     { id: 'cmd-fleet',
       icon: 'fleet', label: ordersOpen ? 'Close fleet' : 'Fleet', hotkey: 'F', onClick: () => openOrders(!ordersOpen) },
   ];
+  const byKey: Record<OrderKey, Command | null> = {
+    o: cmdCast,
+    l: cmdLoad,
+    s: cmdSell,
+    i: cmdInsure,
+    v: cmdPlot,
+    k: more.find(c => c.id === 'cmd-crack-on') ?? null,
+    p: more.find(c => c.id === 'cmd-repair') ?? null,
+    b: more.find(c => c.id === 'cmd-buy-ship') ?? null,
+  };
 
   hud.current = {
     gate: { blocked: state.phase === 'handover' || over || keySheetOpen, myTurn: isHuman && !over && !replay.frame },
@@ -464,10 +834,21 @@ export default function GameScreen() {
       centre: () => centreOn(selectedShipId),
       exchange: () => openExchange(!exchangeOpen),
       fleet: () => openOrders(!ordersOpen),
+      order: k => {
+        const c = byKey[k];
+        if (c && !c.disabled) c.onClick();
+      },
       escape: () => {
-        if (exchangeOpen || ordersOpen) {
+        if (picker) {
+          setPicker(null);
+        } else if (plotting) {
+          setPlotting(null);
+        } else if (exchangeOpen || ordersOpen) {
           setExchangeOpen(false);
           setOrdersOpen(false);
+        } else if (group.length > 1) {
+          // A group falls back to its first ship.
+          setGroup([]);
         } else {
           // The selection itself always holds one of your ships; Esc drops the course being drawn.
           setTargetPort(null);
@@ -506,7 +887,7 @@ export default function GameScreen() {
   };
 
   const turnNote = canAct && (confirmingEnd || awaiting.length > 0 || offers.length > 0) ? (
-    <span style={{ color: UI.warn }}>
+    <span id="tr-turn-note" style={{ color: UI.warn }}>
       {offers.length > 0 && <>{offers.map(o => `${o.headline}: unanswered, it lapses when you end the turn`).join('. ')}. </>}
       {awaiting.length > 0 &&
         awaiting.map(w => `${w.shipName} lies at ${w.portName} with ${w.pointsUnspent} pts unspent: ${w.hint}`).join('. ') + '.'}
@@ -514,7 +895,7 @@ export default function GameScreen() {
   ) : null;
 
   return (
-    <div style={page}>
+    <div style={{ ...page, ['--tr-deck-h' as string]: `${deckHeight}px` }}>
       {/* --- Resource bar (was the header) -------------------------------------------------- */}
       {/* The season, which had its own banner row, is one of the bar's figures now; its hint (green
           chevrons are fair wind, crossed swords piratical waters) is the figure's title. */}
@@ -533,13 +914,37 @@ export default function GameScreen() {
             </Button>
             <Button tone="quiet" onClick={() => setAlertsOpen(o => !o)} aria-pressed={alertsOpen}>
               {alertsOpen ? 'Hide the alerts' : 'Show the alerts'}
+              {!alertsOpen && (state.events?.length ?? 0) + (state.declaration ? 1 : 0) > 0 ? ` (${(state.events?.length ?? 0) + (state.declaration ? 1 : 0)} in force)` : ''}
             </Button>
+            {/* The deck's one row keeps Cast off, Load and Sell; the card's other orders live here. */}
+            {phone && !over && isHuman && (
+              <div className="tr-menu-orders" role="group" aria-label="Orders">
+                <span className="tr-eyebrow">Orders</span>
+                {[cmdInsure, ...more.filter(c => c.id !== 'cmd-plot')].filter((c): c is Command => !!c).map(c => (
+                  <Button key={c.id} tone="quiet" disabled={!!c.disabled} disabledReason={c.disabled ? c.reason ?? '' : ''} onClick={c.onClick} aria-pressed={c.pressed}>
+                    {c.label}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {/* The deck's one row has no room for Plot voyage on a phone, so it lives here. */}
+            {isHuman && !over && selectedShip?.ownerId === captain?.id && plotFrom && !plotting && (
+              <Button tone="quiet" onClick={togglePlot}>
+                {shipOrders ? `Re-plot ${selectedShip!.name}'s voyage` : `Plot ${selectedShip!.name}'s voyage`}
+              </Button>
+            )}
+            {shipOrders && !plotting && (
+              <Button tone="quiet" onClick={cancelOrders}>
+                Cancel standing orders
+              </Button>
+            )}
           </>
         }
         controls={
           <>
             {/* Dressed as the quiet Buttons beside them, so the bar's controls are one size. */}
             <MotionToggle className="kit-btn kit-btn--quiet" style={{ whiteSpace: 'nowrap' }} />
+            <SoundToggle className="kit-btn kit-btn--quiet" style={{ whiteSpace: 'nowrap' }} />
             <ThemeToggle className="kit-btn kit-btn--quiet" style={{ whiteSpace: 'nowrap' }} />
             {/* Offered whenever a run can actually be planned from where the fleet stands, not only
                 on turn one: a player who skipped the tour, or who came back to a half-played game,
@@ -561,23 +966,11 @@ export default function GameScreen() {
         }
       />
 
-      {/* --- The era, when the game ramps up over time ----------------------------------- */}
-      {!over && <EraBanner state={state} />}
+      {/* The era, when the game ramps up over time, is the resource bar's Stage counter (its
+          popover says what the next stage brings); the strip that repeated it here is gone. */}
 
-      {/* --- Declaration clock ----------------------------------------------------------- */}
-      {/* --- The news ---------------------------------------------------------------------- */}
-      {!over && <NewsBanner events={state.events ?? []} round={state.round} />}
-
-      {state.declaration && !over && (
-        <div style={declarationBanner} role="status">
-          <strong style={{ color: UI.warn }}>
-            {state.captains.find(c => c.id === state.declaration!.captainId)?.name} has claimed the
-            company.
-          </strong>{' '}
-          {state.declaration.turnsRemaining} of {DECLARATION_TURNS} turns left. At the close they
-          must still hold {SHARE_MAJORITY} shares, {money(VICTORY_CASH)} and a ship.
-        </div>
-      )}
+      {/* The news line and the declaration banner, which each cost the chart a strip of height, are
+          the alert feed's "In force" head now (and the claim is also a counter in the bar). */}
 
       {/* --- Board -------------------------------------------------------------------- */}
       {/* The chart is the board and fills it. The exchange floats in from the left and the fleet
@@ -588,29 +981,42 @@ export default function GameScreen() {
         {/* The chart and everything floating over it. On a phone the turn bar is docked below this
             box rather than floating in it, so the bottom sheets rise from above the bar: the open
             sheet, the turn's button and the chart left between them never cover one another. */}
-        <div ref={boardRef} style={chartArea} data-hud-owns-tab>
+        <div ref={boardRef} style={chartArea}>
         <MapView
+          struckPorts={PORTS.filter(p => portStruck(state, p.id)).map(p => p.id)}
           ships={view.ships}
           captains={view.captains}
           contracts={view.contracts}
           selectedShipId={selectedShipId}
           plannedRoute={plannedRoute}
+          shipPoints={selectedShip && state.phase === 'act' && selectedShip.ownerId === captain?.id ? state.sailPoints[selectedShip.id] ?? 0 : null}
+          pulse={boardEvents.pulse}
           viewerId={captain?.id ?? null}
           season={season}
           showPiracy={state.hazards?.piracy ?? false}
           race={chartRace}
           errandPorts={isHuman && captain ? (captain.errands ?? []).map(e => e.port) : []}
           focusPort={focusPort}
-          inset={insetPx}
+          inset={mapInset}
           onPortClick={portId => {
+            if (plotting) {
+              // Drawing standing orders: the port joins the plan (twice in a row means nothing).
+              setPlotting(p => (p && p.ports[p.ports.length - 1] !== portId && !(p.ports.length === 0 && portId === plotFrom) ? { ...p, ports: [...p.ports, portId] } : p));
+              return;
+            }
             setTargetPort(portId);
             setFocusedContract(null);
             if (canAct) openOrders(true);
           }}
           onShipClick={shipId => {
-            // Only your own ships take orders; a rival's sprite is for looking at.
-            if (myShips.some(sh => sh.id === shipId)) selectShip(shipId);
+            // Only your own ships take orders; a rival's sprite is for looking at. Shift adds her to
+            // the selection (or drops her), as an RTS does.
+            if (!myShips.some(sh => sh.id === shipId)) return;
+            if (shiftHeld.current) toggleInGroup(shipId);
+            else selectShip(shipId);
           }}
+          onBoxSelect={boxSelect}
+          selectedShipIds={selection.map(sh => sh.id)}
           onViewChange={setViewRect}
           jumpTo={jumpTo}
         />
@@ -624,6 +1030,11 @@ export default function GameScreen() {
             round={view.round}
             open={alertsOpen}
             onToggle={setAlertsOpen}
+            fresh={boardEvents.fresh}
+            events={over ? [] : state.events ?? []}
+            declaration={over ? null : state.declaration}
+            notes={notes}
+            live={replay.frame && replayCaptain ? { key: replay.index, text: replay.frame.text, colour: replayCaptain.colour, who: replayCaptain.name } : null}
             onJump={port => {
               jumpToPort(port);
               if (phone) setAlertsOpen(false);
@@ -674,8 +1085,9 @@ export default function GameScreen() {
             them back. Skip (or any key or click) shows the result at once. */}
         {replay.frame && replayCaptain && (
           <div className="tr-gazette" style={{ ...replaySlot, left: insetPx.left + 12, right: insetPx.right + 12 }}>
-            <div style={{ ...replayBar, borderLeftColor: replayCaptain.colour }} role="status" aria-live="polite" data-replay-bar>
-              <span style={{ width: 9, height: 9, borderRadius: '50%', background: replayCaptain.colour, flex: '0 0 auto' }} />
+            <div className="tr-hud-card tr-replay-bar" style={{ ['--tr-replay-colour' as string]: replayCaptain.colour }} role="status" aria-live="polite" data-replay-bar>
+              <span className="tr-replay-bar__dot" style={{ background: replayCaptain.colour }} aria-hidden="true" />
+              <span className="tr-replay-bar__who" style={{ color: captainInk(replayCaptain.colour) }}>{replayCaptain.name}</span>
               {replay.frame.action.type === 'ROLL' && (
                 <span key={`dice-${replay.index}`} style={{ display: 'inline-flex', gap: '0.2rem', alignItems: 'center' }}>
                   {view.ships
@@ -686,16 +1098,44 @@ export default function GameScreen() {
                     ))}
                 </span>
               )}
-              <span key={replay.index} className="tm-anim-rise" style={{ ...bodySmall, fontSize: '0.8rem', flex: '1 1 16rem', minWidth: 0 }}>
+              <span key={replay.index} className="tm-anim-rise" style={{ fontFamily: FONT.body, fontSize: '0.8rem', lineHeight: 1.35, color: HUD.hudText, flex: '1 1 16rem', minWidth: 0 }}>
                 {replay.frame.text}
               </span>
-              <span style={{ ...dataText, fontSize: '0.66rem', color: UI.textFaint }}>
+              <span className="tr-replay-bar__count">
                 {replay.index + 1}/{replay.count}
               </span>
               <Button tone="quiet" onClick={replay.skip} title="Show the result now (or press any key)">
                 Skip
               </Button>
+              <span className="tr-replay-bar__progress" aria-hidden="true" style={{ width: `${((replay.index + 1) / Math.max(1, replay.count)) * 100}%` }} />
             </div>
+          </div>
+        )}
+
+        {/* Drawing standing orders: what is plotted so far, and the way out. */}
+        {plotting && selectedShip && (
+          <div className="tr-hud-card tr-card-enter tr-plot-banner" role="status" aria-live="polite">
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: '1 1 14rem', minWidth: 0 }}>
+              <span className="tr-eyebrow">Plotting {selectedShip.name}'s voyage</span>
+              <span style={{ fontFamily: FONT.body, fontSize: '0.8rem', color: HUD.hudText }}>
+                {plotting.ports.length === 0
+                  ? 'Click ports on the chart in the order she should call.'
+                  : [plotFrom, ...plotting.ports].filter(Boolean).map(p => portName(p as PortId)).join(' → ')}
+              </span>
+            </span>
+            <span style={{ display: 'flex', gap: '0.4rem' }}>
+              {plotting.ports.length > 0 && (
+                <Button tone="quiet" onClick={() => setPlotting(p => (p ? { ...p, ports: p.ports.slice(0, -1) } : p))}>
+                  Undo
+                </Button>
+              )}
+              <Button tone="quiet" onClick={cancelOrders}>
+                Cancel
+              </Button>
+              <Button tone="primary" className="tr-seal-btn" onClick={togglePlot}>
+                {plotting.ports.length ? 'Set orders' : 'Close'}
+              </Button>
+            </span>
           </div>
         )}
 
@@ -783,6 +1223,7 @@ export default function GameScreen() {
                 onSelect={shipId => {
                   setSelectedShipId(shipId);
                   setTargetPort(null);
+                  setGroup([]);
                 }}
               />
 
@@ -814,6 +1255,7 @@ export default function GameScreen() {
                 }
                 season={season}
                 piracyOn={state.hazards?.piracy ?? false}
+                berthed={selectedShip?.location ? myShips.filter(sh => sh.location === selectedShip.location) : undefined}
               />
               </div>
 
@@ -856,13 +1298,26 @@ export default function GameScreen() {
             rings them, and its driver clicks them) and live on exactly one element each, here. */}
         <CommandDeck
           ship={selectedShip && selectedShip.ownerId === captain?.id ? selectedShip : null}
+          group={grouped ? selection : undefined}
           colour={captain?.colour ?? UI.text}
           points={selectedShip && state.phase === 'act' ? state.sailPoints[selectedShip.id] ?? 0 : null}
           // On a phone the confirmation (End it anyway, Wait) takes the row's room from the orders, so
           // the deck stays one row and never rises into the guided run's card.
           commands={phone && confirmingEnd ? [] : commands}
+          more={more}
           phone={phone}
           minimap={phone ? undefined : minimap}
+          orders={
+            shipOrders && !plotting ? (
+              <span className="tr-orders-line" title="Standing orders: her next port is offered each turn she lies in port">
+                <IconPlot size={14} />
+                <span className="tr-orders-line__route">Orders: {shipOrders.map(p => portName(p)).join(' → ')}</span>
+                <button type="button" className="tr-icon-btn tr-orders-cancel" onClick={cancelOrders} aria-label="Cancel standing orders" title="Cancel standing orders">
+                  <IconClose size={12} />
+                </button>
+              </span>
+            ) : undefined
+          }
           note={turnNote}
           primary={
             over ? (
@@ -876,22 +1331,40 @@ export default function GameScreen() {
                 </span>
               ) : mustRoll ? (
                 // The HUD's own primary control (a wax seal in a brass bezel), not a kit Button: the
-                // kit's classes would fight its look. Keyboard focus and disabled states are in
-                // styles.css with the rest of the HUD.
-                <button type="button" id="roll-button" className="tr-hud-primary tr-hud-primary--ready" onClick={roll} title="Roll for the wind (R or Space)" aria-keyshortcuts="R Space">
-                  {phone ? 'Take the wind' : `Take the wind: roll for ${myShips.length === 1 ? 'her' : 'the fleet'}`}
+                // kit's classes would fight its look. While the rivals' turns replay it waits (no
+                // breath, "Rivals sailing"); a press still skips the replay and rolls, as it always did,
+                // and keeps the id the guided run and its driver click.
+                <button
+                  type="button"
+                  id="roll-button"
+                  className={`tr-hud-primary${replay.frame ? ' tr-hud-primary--waiting' : ' tr-hud-primary--ready'}`}
+                  onClick={roll}
+                  title={replay.frame ? 'The rivals are sailing: press to skip to your roll (R or Space)' : 'Roll for the wind (R or Space)'}
+                  aria-keyshortcuts="R Space"
+                >
+                  {replay.frame ? (
+                    <span className="tr-seal-stack">
+                      <span>{phone ? 'Rivals…' : 'Rivals sailing…'}</span>
+                      <small>{phone ? 'Skip' : 'Skip to your roll'}</small>
+                    </span>
+                  ) : phone ? (
+                    'Roll'
+                  ) : (
+                    `Take the wind: roll for ${myShips.length === 1 ? 'her' : 'the fleet'}`
+                  )}
                 </button>
               ) : canAct ? (
                 <>
                   <button
                     type="button"
                     id="end-turn-button"
-                    className={`tr-hud-primary${awaiting.length === 0 && offers.length === 0 ? ' tr-hud-primary--ready' : ''}`}
+                    className={`tr-hud-primary${awaiting.length === 0 && offers.length === 0 ? ' tr-hud-primary--ready' : ''}${confirmingEnd ? ' tr-hud-primary--confirm' : ''}`}
                     onClick={endTurn}
                     title="End the turn (Space)"
                     aria-keyshortcuts="Space"
+                    aria-describedby={turnNote ? 'tr-turn-note' : undefined}
                   >
-                    {confirmingEnd ? 'End it anyway' : 'End the turn'}
+                    {confirmingEnd ? 'End it anyway' : phone ? 'End turn' : 'End the turn'}
                   </button>
                   {confirmingEnd && (
                     <Button tone="quiet" onClick={() => setConfirmingEnd(false)}>
@@ -906,21 +1379,63 @@ export default function GameScreen() {
               )
           }
         />
+        {picker === 'load' && (
+          <CommandPopover anchorId="cmd-load" title={grouped ? `Load each of ${selection.length} ships` : `Load ${selectedShip?.name ?? ''}`} onClose={() => setPicker(null)}>
+            <div className="tr-pick-list">
+              {loadOptions.map(o => (
+                <button key={o.good} type="button" className="tr-pick" aria-disabled={o.ok.length === 0 || undefined} onClick={() => o.ok.length > 0 && loadGood(o.good)}>
+                  <GoodIcon good={o.good} size={22} />
+                  <span className="tr-pick__name">
+                    {goodName(o.good)}
+                    {o.wanted && <span className="tr-pick__star" title="A face-up commission wants it"> ★</span>}
+                    {grouped && <small> · {o.ok.length} of {selection.length} ships</small>}
+                  </span>
+                  <span className="tr-pick__value">{o.why && o.ok.length === 0 ? o.why : money(o.price)}</span>
+                </button>
+              ))}
+            </div>
+            <p className="tr-pick-note">One lot a press{grouped ? ' for each ship' : ''}; the card stays open to load more. Prices as the quay asks them.</p>
+          </CommandPopover>
+        )}
+        {picker === 'sell' && !grouped && (
+          <CommandPopover anchorId="cmd-sell" title={`${selectedShip?.name ?? ''}: land or sell`} onClose={() => setPicker(null)}>
+            <div className="tr-pick-list">
+              {sales.map(o => (
+                <button key={o.key} type="button" className="tr-pick" onClick={() => dispatch(o.action)}>
+                  <span className="tr-pick__name">{o.label}</span>
+                  {o.takings !== null && <span className="tr-pick__value" style={{ color: HUD.gain }}>+{money(o.takings)}</span>}
+                </button>
+              ))}
+            </div>
+          </CommandPopover>
+        )}
+        {picker === 'buy' && (
+          <CommandPopover anchorId={phone ? 'cmd-load' : 'cmd-buy-ship'} title="Buy a ship" onClose={() => setPicker(null)}>
+            <div className="tr-pick-list">
+              {hulls.map(h => (
+                <button key={h.id} type="button" className="tr-pick" aria-disabled={!h.ok || undefined} onClick={() => { if (h.ok) { dispatch({ type: 'BUY_SHIP', shipClass: h.id }); setPicker(null); } }}>
+                  <span className="tr-pick__name">
+                    {h.hull.name}
+                    <small> · {h.hull.slots} slots{h.hull.speed !== 0 ? `, ${h.hull.speed} speed` : ''}</small>
+                  </span>
+                  <span className="tr-pick__value">{h.ok ? money(h.hull.price) : `Needs ${money(h.hull.price)}`}</span>
+                </button>
+              ))}
+            </div>
+            <p className="tr-pick-note">She fits out at the home port.</p>
+          </CommandPopover>
+        )}
       </main>
 
-      {/* Notable events pop as cards so the game can be watched rather than read.
-          Their stack is fixed to the window's foot at an offset styles.css sets for the old floating
-          turn bar (72px, 84px on a phone). The command deck is taller and docked, so the stack is
-          lifted by the difference: a zero-size transformed box becomes the stack's containing block,
-          placed that much higher. Zero size, so it covers and blocks nothing. */}
-      <div style={{ position: 'fixed', left: 0, width: 0, height: 0, bottom: Math.max(0, deckHeight - (phone ? 84 : 72)), transform: 'translateZ(0)', zIndex: 30 }}>
-        <EventCards
-          log={view.log}
-          captains={view.captains}
-          viewerId={captain?.id ?? null}
-          inGazette={isHuman && captain && !over ? new Set(frontPage(state, captain).map(st => st.seq)) : undefined}
-        />
-      </div>
+      {/* Notable events pop as cards so the game can be watched rather than read. Their stack is
+          fixed to the window's foot and clears the command deck by itself: styles.css offsets it by
+          --tr-deck-h, which the root above sets from the deck's measured height. */}
+      <EventCards
+        log={view.log}
+        captains={view.captains}
+        viewerId={captain?.id ?? null}
+        inGazette={isHuman && captain && !over ? new Set(frontPage(state, captain).map(st => st.seq)) : undefined}
+      />
 
       {/* --- Overlays -------------------------------------------------------------------- */}
       {/* Kept mounted through the hot-seat handover (`hidden`), never unmounted: remounting threw
@@ -956,69 +1471,10 @@ export default function GameScreen() {
         />
       )}
 
-      {over && winner && (
-        <div style={backdrop}>
-          <div style={{ ...victoryCard, borderColor: winner.colour }}>
-            <Vignette kind={state.rules === 'voyage' ? 'deliver' : 'victory'} size={64} colour={winner.colour} />
-            <span style={{ ...dataText, fontSize: '0.62rem', letterSpacing: '0.2em', color: UI.textFaint }}>
-              ROUND {state.round}
-            </span>
-            <h2 style={{ fontFamily: FONT.display, fontSize: '1.9rem', margin: 0, color: winner.colour }}>
-              {state.rules === 'voyage'
-                ? `${winner.name} finishes richest`
-                : `${winner.name} carries the company`}
-            </h2>
-            <p style={{ ...bodySmall, margin: 0 }}>
-              {state.rules === 'voyage' ? (
-                <>
-                  Worth {money(assetValue(state, winner))} at the close: {money(winner.cash)} in
-                  hand, {state.ships.filter(s => s.ownerId === winner.id).length} ship
-                  {state.ships.filter(s => s.ownerId === winner.id).length === 1 ? '' : 's'} and
-                  whatever was still in the holds.
-                </>
-              ) : (
-                <>
-                  {winner.shares} shares, {money(winner.cash)} in hand and{' '}
-                  {state.ships.filter(s => s.ownerId === winner.id).length} ship
-                  {state.ships.filter(s => s.ownerId === winner.id).length === 1 ? '' : 's'} still
-                  afloat.
-                </>
-              )}
-            </p>
-            {/* The final standings, so the close reads as the end of a race rather than one name. */}
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: FONT.data, fontSize: '0.72rem' }}>
-              <tbody>
-                {[...state.captains]
-                  .sort((a, b) =>
-                    a.id === winner.id ? -1 : b.id === winner.id ? 1 : assetValue(state, b) - assetValue(state, a),
-                  )
-                  .map((c, i) => (
-                    <tr key={c.id} style={{ borderTop: `1px solid ${UI.rule}` }}>
-                      <td style={{ padding: '0.3rem 0.2rem', color: UI.textFaint }}>{i + 1}</td>
-                      <td style={{ padding: '0.3rem 0.2rem', color: c.colour, fontFamily: FONT.body, fontSize: '0.82rem' }}>{c.name}</td>
-                      {state.rules !== 'voyage' && (
-                        <td style={{ padding: '0.3rem 0.2rem', textAlign: 'right', color: UI.textSoft }}>{c.shares} sh</td>
-                      )}
-                      <td style={{ padding: '0.3rem 0.2rem', textAlign: 'right', color: UI.textSoft }}>
-                        worth {money(assetValue(state, c))}
-                      </td>
-                      {state.hazards?.teaRace && state.rules !== 'voyage' && (
-                        <td style={{ padding: '0.3rem 0.2rem', textAlign: 'right', color: UI.brass, whiteSpace: 'nowrap' }}>
-                          <TeaChest size={11} /> {c.teaRaceWins ?? 0}/{c.teaRaceSeconds ?? 0}
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <Button tone="primary" onClick={() => navigate('/')}>
-                Back to the lobby
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* The close as a full scene: sunrise and the fleet for a human captain's win, fog and a lone
+          ship for a computer captain's (components/scenes/EndScene.tsx). Same words, standings and
+          button as the card it replaced. */}
+      {over && winner && <EndScene state={state} winner={winner} onLobby={() => navigate('/')} />}
     </div>
   );
 }
@@ -1041,15 +1497,6 @@ const page: React.CSSProperties = {
   background: UI.ground,
   color: UI.text,
   fontFamily: FONT.body,
-};
-
-const declarationBanner: React.CSSProperties = {
-  padding: '0.5rem 1rem',
-  borderBottom: `1px solid ${UI.rule}`,
-  background: UI.tintWarn,
-  fontFamily: FONT.body,
-  fontSize: '0.82rem',
-  color: UI.textSoft,
 };
 
 /**
@@ -1095,21 +1542,9 @@ const replaySlot: React.CSSProperties = {
   zIndex: 33,
   margin: '0 auto',
   maxWidth: 620,
-  boxShadow: `0 6px 20px ${UI.shadow}`,
   transition: 'left 0.25s ease, right 0.25s ease',
 };
 
-const replayBar: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '0.6rem',
-  flexWrap: 'wrap',
-  border: `1px solid ${UI.ruleStrong}`,
-  borderLeftWidth: 3,
-  background: UI.panel,
-  backgroundImage: `linear-gradient(${UI.tintBrass}, ${UI.tintBrass})`,
-  padding: '0.45rem 0.75rem',
-};
 
 const gazetteSlot: React.CSSProperties = {
   position: 'absolute',
@@ -1146,20 +1581,13 @@ const launcherNote: React.CSSProperties = {
   color: HUD.hudTextSoft,
 };
 
-/** A panel's title strip, with the button that puts it away. */
+/** A panel's title strip, with the button that puts it away (the standard card's head, 5.12). */
 function PanelHead({ title, onClose }: { title: string; onClose: () => void }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.5rem 0.6rem 0.5rem 0.8rem', borderBottom: `1px solid ${UI.rule}`, flexShrink: 0 }}>
-      <span style={{ fontFamily: FONT.display, fontSize: '0.95rem', color: UI.text }}>{title}</span>
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={`Close ${title.toLowerCase()} (Esc)`}
-        title="Close (Esc)"
-        className="tr-icon-btn"
-        style={{ background: 'none', border: `1px solid ${UI.rule}`, borderRadius: 2, color: UI.textSoft, cursor: 'pointer', fontFamily: FONT.data, fontSize: '0.8rem', width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-      >
-        ✕
+    <div className="tr-panel-head">
+      <span className="tr-panel-head__title">{title}</span>
+      <button type="button" onClick={onClose} aria-label={`Close ${title.toLowerCase()} (Esc)`} title="Close (Esc)" className="tr-close-btn">
+        <IconClose size={16} />
       </button>
     </div>
   );
@@ -1191,27 +1619,3 @@ function usePanelLayout() {
   }, []);
   return layout;
 }
-
-const backdrop: React.CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-  background: UI.cover,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: '1.5rem',
-  zIndex: 50,
-};
-
-const victoryCard: React.CSSProperties = {
-  background: UI.panel,
-  border: '2px solid',
-  borderRadius: 3,
-  padding: '1.6rem 1.8rem',
-  maxWidth: 480,
-  width: '100%',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '0.7rem',
-  boxSizing: 'border-box',
-};

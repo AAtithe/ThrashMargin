@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CHART, FONT, UI, money } from '../theme';
+import { FONT, UI, money } from '../theme';
 import { sourcesFor, LEGS, PORTS, PORT_BY_ID, planRoute } from '../sim/content';
 import { PORT_POINTS, VB_HEIGHT, VB_WIDTH, unwrapRun, wrapDx, wrapPanX } from '../sim/geography';
 import MapStyles from './map/MapStyles';
@@ -11,12 +11,17 @@ import PortTooltip from './map/PortTooltip';
 import Landmarks from './map/Landmarks';
 import { CloudLayer, Grain, Gulls, SeaLife, Vignette } from './map/Ambient';
 import { useBakedChart } from './map/bake';
-import { KIT, LANDC, SEA } from './map/tokens';
+import { StormCell, WeatherDefs } from './map/Weather';
+import Pulse, { type PulseKind } from './map/Pulse';
+import ShipIntel, { intelSummary, landable } from './map/ShipIntel';
+import { Swords, ZoomGlyph } from './map/glyphs';
+import { edgeShift, layoutLabels, shipCentre, shipNameBox, spriteBox, type ShipObstacle } from './map/labels';
+import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { destinationOf } from '../sim/movement';
 import { planFastestRoute, stormRating, windFor, type Season } from '../sim/weather';
 import { easeInOut, paced, usePace, useSkipOnInput, useTween } from '../lib/motion';
 import { piracyRating } from '../sim/hazards';
-import { RENOWN_FAMOUS, RENOWN_SMART } from '../sim/rules';
+import { RENOWN_FAMOUS, RENOWN_SMART, SHIP_CLASSES, DEFAULT_SHIP_CLASS, slotsOf } from '../sim/rules';
 import type { Captain, Contract, PortId, Ship } from '../sim/types';
 
 interface MapViewProps {
@@ -51,6 +56,33 @@ interface MapViewProps {
   onViewChange?: (rect: ViewRect) => void;
   /** Centre the chart on a point in chart units whenever `nonce` changes (animated unless motion is off). */
   jumpTo?: { x: number; y: number; nonce: number } | null;
+  /**
+   * The selected ship's sail points per turn. When given, each flag on the plotted course is
+   * labelled with the turn she reaches it ("T1", "T2"); the sail points stay in its tooltip.
+   */
+  shipPoints?: number | null;
+  /**
+   * A short burst at a port (a ring, a splash, coins, crates, a flash or crossed swords), played
+   * whenever `nonce` changes: the HUD drives it while rivals' turns replay.
+   */
+  pulse?: { portId: string; kind: PulseKind; colour?: string; nonce: number } | null;
+  /**
+   * Box selection: Shift and drag on the chart (or press and hold, then drag, on touch) draws a
+   * brass marquee; on release this is called with the ids of every ship whose sprite centre lies
+   * inside it (anyone's: the caller keeps the viewer's own). `additive` is true when Ctrl or Cmd
+   * was also held, and for a Shift-click on a single ship (then `shipIds` is that one ship). A
+   * plain drag still pans. Without this prop Shift-drag pans like any drag.
+   */
+  onBoxSelect?: (shipIds: string[], additive: boolean) => void;
+  /** Further ships in hand (a group): each wears the selection ring, as `selectedShipId` does. */
+  selectedShipIds?: string[];
+  /** Ports a strike has shut this turn (`portStruck` in sim/events.ts): the fort flies at half mast. */
+  struckPorts?: PortId[];
+  /**
+   * Ports where the viewer keeps an agent. When omitted, read from the viewer's captain
+   * (`captain.agents`).
+   */
+  agentPorts?: PortId[];
 }
 
 export interface ViewRect {
@@ -62,9 +94,13 @@ export interface ViewRect {
   worldH: number;
 }
 
-/** Names on the chart follow the light or dark mode: the HUD's ink, on a halo of its ground. */
+/** Names on the chart follow the light or dark mode: the HUD's ink, on its own halo token. */
 const INK = UI.text;
-const HALO = UI.ground;
+const HALO = MARK.labelHalo;
+/** Ship colour when a captain is unknown. */
+const NO_COLOUR = 'var(--tr-hud-text-soft, #5c4630)';
+/** How long a finger must rest before a press becomes a hold (port card, or the start of a box). */
+const LONG_PRESS_MS = 420;
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 7;
@@ -80,14 +116,6 @@ const MIN_PX_PER_UNIT = MIN_LABEL_PX / 10.5;
 /** And at most this many pixels per unit when zoomed in (a ship's 30 units, about 54px). */
 const MAX_PX_PER_UNIT = 1.8;
 
-const LABEL_OFFSET: Record<string, [number, number]> = {
-  n: [0, -14],
-  s: [0, 20],
-  e: [12, 5],
-  w: [-12, 5],
-};
-type Anchor = 'start' | 'middle' | 'end';
-const LABEL_ANCHOR: Record<string, Anchor> = { n: 'middle', s: 'middle', e: 'start', w: 'end' };
 
 /** Vertical pan is clamped so the sheet's top and bottom edges never scroll into view. */
 const clampPanY = (panY: number, zoom: number) =>
@@ -110,12 +138,25 @@ export default function MapView({
   onShipClick,
   onViewChange,
   jumpTo = null,
+  shipPoints = null,
+  pulse = null,
+  onBoxSelect,
+  selectedShipIds,
+  struckPorts,
+  agentPorts,
 }: MapViewProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [view, setView] = useState({ zoom: 1, panX: 0, panY: 0 });
   const [hoveredPort, setHoveredPort] = useState<PortId | null>(null);
   const [hoveredShip, setHoveredShip] = useState<string | null>(null);
+  /** The port or ship holding keyboard focus ('port:<id>' or 'ship:<id>'), for its ring. */
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  /** A port or ship whose card a finger pinned with a press and hold (touch has no hover). */
+  const [pinnedPort, setPinnedPort] = useState<PortId | null>(null);
+  const [pinnedShip, setPinnedShip] = useState<string | null>(null);
+  /** The marquee drawn by a box selection: moved directly, so a drag never re-renders the chart. */
+  const marqueeRef = useRef<HTMLDivElement | null>(null);
   const baked = useBakedChart();
   const [dragging, setDragging] = useState(false);
   const pace = usePace();
@@ -172,6 +213,30 @@ export default function MapView({
     }
     return set;
   }, [contracts]);
+
+  /** Every ship in hand: the selected one and any group. */
+  const selectedKey = [selectedShipId ?? '', ...(selectedShipIds ?? [])].join(',');
+  const selectedSet = useMemo(() => new Set(selectedKey.split(',').filter(Boolean)), [selectedKey]);
+
+  /**
+   * What each port means to the viewer this turn, for its fort's flag and badges (map/PortFort.tsx):
+   * the port being plotted to, ports a strike has shut, tea-race ports, ports where the selected
+   * ship could land a commission now, Admiralty dispatches, and the viewer's agents.
+   */
+  const fortInfo = useMemo(() => {
+    const sel = selectedShipId ? ships.find(s => s.id === selectedShipId) : undefined;
+    const landNow = new Set<PortId>();
+    if (sel && sel.ownerId === viewerId) for (const c of landable(sel, contracts)) landNow.add(c.destination);
+    const viewer = captains.find(c => c.id === viewerId);
+    return {
+      target: plannedRoute && plannedRoute.length > 1 ? plannedRoute[plannedRoute.length - 1] : null,
+      landNow,
+      struck: new Set<PortId>(struckPorts ?? []),
+      race: new Set<PortId>(race ? [...race.ports, race.finish] : []),
+      errand: new Set<PortId>(errandPorts),
+      agent: new Set<PortId>(agentPorts ?? viewer?.agents ?? []),
+    };
+  }, [selectedShipId, ships, viewerId, contracts, captains, plannedRoute, struckPorts, race, errandPorts, agentPorts]);
 
   /** Pan so a chart point sits mid-way across the part of the pane no panel covers. */
   const centreOn = (x: number, y: number | null, zoom: number) => {
@@ -279,6 +344,26 @@ export default function MapView({
    */
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || scale <= 0) return;
+    // Enter on the chart itself steps onto the port nearest the middle; Tab then walks the ports.
+    if (e.key === 'Enter' && e.target === e.currentTarget) {
+      const wrap = wrapRef.current;
+      if (!wrap) return;
+      const r = wrap.getBoundingClientRect();
+      const cx = r.left + (inset?.left ?? 0) + (r.width - (inset?.left ?? 0) - (inset?.right ?? 0)) / 2;
+      const cy = r.top + (r.height - (inset?.bottom ?? 0)) / 2;
+      let best: SVGElement | null = null;
+      let bestD = Infinity;
+      wrap.querySelectorAll<SVGElement>('[data-port-focus]').forEach(el => {
+        const b = el.getBoundingClientRect();
+        const d = Math.hypot(b.left + b.width / 2 - cx, b.top + b.height / 2 - cy);
+        if (d < bestD) { bestD = d; best = el; }
+      });
+      if (best) {
+        e.preventDefault();
+        (best as SVGElement).focus({ preventScroll: true });
+      }
+      return;
+    }
     const step = (vbWidth - insetL - insetR) * 0.18;
     const stepY = (VB_HEIGHT - insetB) * 0.18;
     let dx = 0, dy = 0;
@@ -396,6 +481,25 @@ export default function MapView({
   useEffect(() => () => floatTimers.current.forEach(t => window.clearTimeout(t)), []);
 
   /**
+   * Port pulses for the rivals' replayed turns: each new `pulse.nonce` adds one burst at its port,
+   * removed when it has played. With motion off it is still shown, still, for a moment.
+   */
+  const [pulses, setPulses] = useState<{ portId: string; kind: PulseKind; colour?: string; nonce: number }[]>([]);
+  const lastPulse = useRef<number | null>(null);
+  const pulseTimers = useRef<number[]>([]);
+  useEffect(() => {
+    if (!pulse || pulse.nonce === lastPulse.current) return;
+    lastPulse.current = pulse.nonce;
+    if (!PORT_POINTS[pulse.portId as PortId]) return;
+    const item = { ...pulse };
+    setPulses(list => [...list.filter(x => x.nonce !== item.nonce), item].slice(-6));
+    const life = Math.max(900, paced(1300, pace));
+    pulseTimers.current.push(window.setTimeout(() => setPulses(list => list.filter(x => x.nonce !== item.nonce)), life));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pulse?.nonce]);
+  useEffect(() => () => pulseTimers.current.forEach(t => window.clearTimeout(t)), []);
+
+  /**
    * Drag to pan, pinch to zoom. The pane only captures the pointer once it has moved past a few
    * pixels, so a tap on a port still reaches the port; a click that ends a drag is swallowed so
    * letting go over a port does not also lay a course to it.
@@ -403,12 +507,102 @@ export default function MapView({
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const travelled = useRef(0);
   const pinch = useRef<number | null>(null);
+  /**
+   * A box selection in progress: armed by Shift on a mouse press, or by a press held still for
+   * LONG_PRESS_MS on touch. While armed the pointer draws the marquee instead of panning.
+   */
+  const box = useRef<{ x0: number; y0: number; x1: number; y1: number; armed: boolean; additive: boolean } | null>(null);
+  const holdTimer = useRef<number | null>(null);
+  /** What a held press started on, for the card it pins when the finger lifts without moving. */
+  const holdOn = useRef<{ port: PortId | null; ship: string | null }>({ port: null, ship: null });
+  /** Set when a hold has done its work, so the click that follows it is swallowed. */
+  const swallowClick = useRef(false);
+  const clearHold = () => {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  };
+  useEffect(() => clearHold, []);
+
+  const drawMarquee = () => {
+    const el = marqueeRef.current;
+    const b = box.current;
+    const wrap = wrapRef.current;
+    if (!el || !wrap) return;
+    if (!b || !b.armed || travelled.current <= DRAG_THRESHOLD) {
+      el.removeAttribute('data-on');
+      return;
+    }
+    const r = wrap.getBoundingClientRect();
+    const x = Math.min(b.x0, b.x1) - r.left;
+    const y = Math.min(b.y0, b.y1) - r.top;
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    el.style.width = `${Math.abs(b.x1 - b.x0)}px`;
+    el.style.height = `${Math.abs(b.y1 - b.y0)}px`;
+    el.setAttribute('data-on', '');
+  };
+
+  /** Ships whose sprite centre lies inside a rectangle given in client pixels, any world copy. */
+  const shipsInBox = (x0: number, y0: number, x1: number, y1: number): string[] => {
+    const wrap = wrapRef.current;
+    if (!wrap || scale <= 0) return [];
+    const r = wrap.getBoundingClientRect();
+    const [lx, hx] = [Math.min(x0, x1) - r.left, Math.max(x0, x1) - r.left];
+    const [ly, hy] = [Math.min(y0, y1) - r.top, Math.max(y0, y1) - r.top];
+    const out: string[] = [];
+    for (const ship of ships) {
+      const c = shipCentre(ship, berths[ship.id]?.index ?? 0, lift);
+      if (!c) continue;
+      const py = (view.panY + (c.y - 9 * lift) * view.zoom) * scale;
+      const hit = copies.some(o => {
+        const px = (view.panX + (c.x + 2 * lift + o) * view.zoom) * scale;
+        return px >= lx && px <= hx && py >= ly && py <= hy;
+      });
+      if (hit) out.push(ship.id);
+    }
+    return out;
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     cancelJump();
+    swallowClick.current = false;
+    if (pinnedPort) setPinnedPort(null);
+    if (pinnedShip) setPinnedShip(null);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 1) travelled.current = 0;
+    if (pointers.current.size === 1) {
+      travelled.current = 0;
+      box.current = null;
+      clearHold();
+      const t = e.target as Element | null;
+      holdOn.current = {
+        port: (t?.getAttribute?.('data-port-hit') as PortId | null) ?? null,
+        ship: t?.getAttribute?.('data-ship-hit') ?? null,
+      };
+      if (e.pointerType === 'mouse') {
+        if (e.shiftKey && onBoxSelect) {
+          box.current = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, armed: true, additive: e.ctrlKey || e.metaKey };
+        }
+      } else {
+        // Touch: a press held still becomes a hold, which pins a card or starts a box.
+        const at = { x: e.clientX, y: e.clientY };
+        holdTimer.current = window.setTimeout(() => {
+          holdTimer.current = null;
+          if (pointers.current.size !== 1 || travelled.current > DRAG_THRESHOLD) return;
+          box.current = { x0: at.x, y0: at.y, x1: at.x, y1: at.y, armed: true, additive: false };
+          swallowClick.current = true;
+          const { port, ship } = holdOn.current;
+          // A hold on a port or ship shows its card at once; a drag from here becomes a box.
+          if (port) setPinnedPort(port);
+          else if (ship) setPinnedShip(ship);
+        }, LONG_PRESS_MS);
+      }
+    }
     if (pointers.current.size === 2) {
+      clearHold();
+      if (box.current) {
+        box.current = null;
+        drawMarquee();
+      }
       const [a, b] = [...pointers.current.values()];
       pinch.current = Math.hypot(a.x - b.x, a.y - b.y);
     }
@@ -428,7 +622,21 @@ export default function MapView({
     }
     const dx = e.clientX - prevPt.x, dy = e.clientY - prevPt.y;
     travelled.current += Math.abs(dx) + Math.abs(dy);
+    const b = box.current;
+    if (b && b.armed) {
+      // Drawing the marquee: the chart stays put, and nothing re-renders while the box grows.
+      b.x1 = e.clientX;
+      b.y1 = e.clientY;
+      if (travelled.current > DRAG_THRESHOLD && !wrapRef.current?.hasPointerCapture(e.pointerId)) wrapRef.current?.setPointerCapture(e.pointerId);
+      if (travelled.current > DRAG_THRESHOLD && (pinnedPort || pinnedShip)) {
+        setPinnedPort(null);
+        setPinnedShip(null);
+      }
+      drawMarquee();
+      return;
+    }
     if (travelled.current <= DRAG_THRESHOLD) return;
+    clearHold();
     if (!wrapRef.current?.hasPointerCapture(e.pointerId)) wrapRef.current?.setPointerCapture(e.pointerId);
     if (!dragging) setDragging(true);
     setView(prev => ({
@@ -439,6 +647,16 @@ export default function MapView({
   };
   const onPointerUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
+    clearHold();
+    const b = box.current;
+    if (b && b.armed && pointers.current.size === 0) {
+      box.current = null;
+      drawMarquee();
+      if (travelled.current > DRAG_THRESHOLD && e.type !== 'pointercancel') {
+        swallowClick.current = true;
+        onBoxSelect?.(shipsInBox(b.x0, b.y0, b.x1, b.y1), b.additive);
+      }
+    }
     if (pointers.current.size < 2) pinch.current = null;
     if (pointers.current.size === 0) setDragging(false);
   };
@@ -508,6 +726,34 @@ export default function MapView({
     [season, showPiracy],
   );
 
+  /**
+   * Where the storm cells sit. One per stormy leg at most, the worst weather first, on a stretch of
+   * the lane clear of every port and of the other cells: in winter every short North Sea leg is
+   * stormy, and a cloud on each would bury the home port. Display only.
+   */
+  const stormSpots = useMemo(() => {
+    const out = new Map<string, { x: number; y: number }>();
+    const placed: { x: number; y: number }[] = [];
+    const legs = drawnLegs.filter(l => l.storm >= 3).sort((a, b) => b.storm - a.storm);
+    for (const leg of legs) {
+      for (const t of [1 / 3, 1 / 2, 2 / 3, 1 / 4, 3 / 4]) {
+        const x = leg.x1 + (leg.x2 - leg.x1) * t;
+        const y = leg.y1 + (leg.y2 - leg.y1) * t;
+        const near = (a: { x: number; y: number }, r: number) => {
+          let dx = Math.abs(a.x - x) % VB_WIDTH;
+          if (dx > VB_WIDTH / 2) dx = VB_WIDTH - dx;
+          return Math.hypot(dx, a.y - y) < r;
+        };
+        if (PORTS.some(p => near(PORT_POINTS[p.id], 40))) continue;
+        if (placed.some(c => near(c, 120))) continue;
+        out.set(leg.key, { x, y });
+        placed.push({ x, y });
+        break;
+      }
+    }
+    return out;
+  }, [drawnLegs]);
+
   /** The course being plotted: the line, and a flag at each port after the first with the
    * distance run to it. */
   const route = useMemo(() => {
@@ -537,18 +783,59 @@ export default function MapView({
     for (const ids of Object.values(byPort)) ids.forEach((id, i) => (out[id] = { index: i, count: ids.length }));
     return out;
   }, [ships]);
+  /** The turn a ship making `shipPoints` a turn reaches a point `run` sail points along, if known. */
+  const turnOf = (run: number): number | null =>
+    shipPoints && shipPoints > 0 && run > 0 ? Math.ceil(run / shipPoints) : null;
+
+  /**
+   * Where every port's name goes this render, clear of the ships (map/labels.ts), and which ships'
+   * own names fade because they lie on a port's name anyway.
+   */
+  const labels = useMemo(() => {
+    const obstacles: ShipObstacle[] = [];
+    for (const s of ships) {
+      const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+      if (!c) continue;
+      const keep = selectedSet.has(s.id) || s.id === hoveredShip;
+      const named = !s.location || keep;
+      const text = s.ownerId !== viewerId ? nameOf[s.ownerId] ?? '' : s.name;
+      obstacles.push({ id: s.id, sprite: spriteBox(c, lift), name: named ? shipNameBox(c, text, Boolean(s.location), lift) : null, keep });
+    }
+    return layoutLabels(obstacles, lift);
+  }, [ships, berths, lift, selectedSet, hoveredShip, viewerId, nameOf]);
+
   /** The selected ship is drawn last, so her ring and sails sit over any neighbour's. */
   const drawOrder = useMemo(
-    () => [...ships.filter(s => s.id !== selectedShipId), ...ships.filter(s => s.id === selectedShipId)],
-    [ships, selectedShipId],
+    () => [
+      ...ships.filter(s => !selectedSet.has(s.id)),
+      ...ships.filter(s => selectedSet.has(s.id) && s.id !== selectedShipId),
+      ...ships.filter(s => s.id === selectedShipId),
+    ],
+    [ships, selectedShipId, selectedSet],
   );
 
-  /** Where a captain's money floats from: their ship in port, else their first ship. */
-  const floatAnchor = (captainId: string): { x: number; y: number } | null => {
+  /**
+   * Where a captain's money floats from: over their ship in port (else their first ship), lifted
+   * clear of the whole berth stack at that quay (every mast, and any name drawn over one), so it
+   * never lands on a ship's name. `bottom` is the stack's keel line, for when the top is off-pane.
+   */
+  const floatAnchor = (captainId: string): { x: number; y: number; bottom: number; key: string } | null => {
     const mine = ships.filter(s => s.ownerId === captainId);
     const ship = mine.find(s => s.location) ?? mine[0];
-    const pos = ship ? shipPosition(ship) : null;
-    return pos ? { x: pos.x, y: pos.y } : null;
+    if (!ship) return null;
+    const own = shipCentre(ship, berths[ship.id]?.index ?? 0, lift);
+    if (!own) return null;
+    const stack = ship.location ? ships.filter(s => s.location === ship.location) : [ship];
+    let top = own.y - 25 * lift;
+    let bottom = own.y + 6 * lift;
+    for (const s of stack) {
+      const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+      if (!c) continue;
+      const named = selectedSet.has(s.id) || s.id === hoveredShip;
+      top = Math.min(top, c.y - (named && s.location ? 36 : 25) * lift);
+      bottom = Math.max(bottom, c.y + (s.location ? 6 : 20) * lift);
+    }
+    return { x: own.x, y: top - 4 * lift, bottom, key: ship.location ?? ship.id };
   };
 
   /** The legs worth numbering right now: from the selected ship, along the plotted course, and
@@ -603,11 +890,12 @@ export default function MapView({
               y1={leg.y1}
               x2={leg.x2}
               y2={leg.y2}
-              stroke={leg.piracy > 0 ? KIT.loss : SEA.foam}
+              stroke={leg.piracy > 0 ? MARK.pirateLane : SEA.foam}
               strokeWidth={(activeLegs.has(leg.key) ? 1.2 : 0.8) * lift}
               strokeDasharray={leg.piracy > 0 ? `${2 * lift} ${4 * lift}` : `${4 * lift} ${6 * lift}`}
               strokeLinecap="round"
-              opacity={activeLegs.has(leg.key) ? 0.85 : leg.piracy > 0 ? 0.45 : 0.28}
+              opacity={activeLegs.has(leg.key) ? 0.9 : leg.piracy > 0 ? 0.6 : 0.28}
+              data-lane={leg.piracy > 0 ? 'pirate' : 'plain'}
             />
             {activeLegs.has(leg.key) && <text
               x={(leg.x1 + leg.x2) / 2}
@@ -618,38 +906,54 @@ export default function MapView({
               textAnchor="middle"
               dominantBaseline="middle"
               pointerEvents="none"
-              opacity={0.95}
               fontWeight={700}
+              style={{ fontVariantNumeric: 'tabular-nums' }}
               paintOrder="stroke"
-              stroke={SEA.deep}
-              strokeWidth={2.4 * Math.min(lift, 1.3)}
-              strokeOpacity={0.6}
+              stroke={MARK.selectEdge}
+              strokeWidth={2.6 * Math.min(lift, 1.3)}
+              strokeOpacity={0.85}
+              strokeLinejoin="round"
             >
               {leg.distance}
             </text>}
-            <WindMark leg={leg} lift={lift} />
+            <WindMark leg={leg} lift={lift} active={activeLegs.has(leg.key)} />
             {/* This season's worst weather, a third of the way along; the worst pirate waters two
                 thirds along, clear of the wind chevron and the distance at the midpoint. */}
-            {leg.storm >= 3 && (
-              <StormCloud x={leg.x1 + (leg.x2 - leg.x1) / 3} y={leg.y1 + (leg.y2 - leg.y1) / 3} severe={leg.storm >= 4} lift={lift} />
-            )}
+            {leg.storm >= 3 && stormSpots.has(leg.key) && (() => {
+              // A storm cell drifting along the lane, with rain and, on the worst water, lightning.
+              const len = Math.hypot(leg.x2 - leg.x1, leg.y2 - leg.y1) || 1;
+              const at = stormSpots.get(leg.key)!;
+              return (
+                <StormCell
+                  x={at.x}
+                  y={at.y}
+                  ux={(leg.x2 - leg.x1) / len}
+                  uy={(leg.y2 - leg.y1) / len}
+                  severe={leg.storm >= 4}
+                  lift={lift}
+                  seed={hashOf(leg.key) % 1000}
+                />
+              );
+            })()}
             {leg.piracy >= 2 && (
               <BlackFlag x={leg.x1 + ((leg.x2 - leg.x1) * 2) / 3} y={leg.y1 + ((leg.y2 - leg.y1) * 2) / 3} lift={lift} />
             )}
-            {leg.piracy > 0 && activeLegs.has(leg.key) && (
-              <text
-                x={(leg.x1 + leg.x2) / 2}
-                y={(leg.y1 + leg.y2) / 2 + 12}
-                fill={KIT.loss}
-                fontFamily={FONT.data}
-                fontSize={9}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                pointerEvents="none"
-              >
-                {'\u2694'.repeat(Math.min(3, leg.piracy))}
-              </text>
-            )}
+            {leg.piracy > 0 && activeLegs.has(leg.key) && (() => {
+              // Crossed swords under the lane's midpoint, one per point of piracy: drawn, not a font glyph.
+              const n = Math.min(3, leg.piracy);
+              const k = Math.min(lift, 1.3);
+              const cx = (leg.x1 + leg.x2) / 2;
+              const cy = (leg.y1 + leg.y2) / 2 + 12 * k;
+              return (
+                <g pointerEvents="none" data-lane-swords={n}>
+                  {Array.from({ length: n }, (_, i) => (
+                    <g key={i} transform={`translate(${cx + (i - (n - 1) / 2) * 10 * k} ${cy})`}>
+                      <Swords size={8 * k} colour={MARK.pirateBone} keyline={MARK.pirate} />
+                    </g>
+                  ))}
+                </g>
+              );
+            })()}
           </g>
         )),
       )}
@@ -679,10 +983,12 @@ export default function MapView({
                 className={animate ? 'tr-map-flutter tr-map-anim' : undefined}
                 style={animate ? { transformOrigin: '0% 50%' } : undefined}
               />
+              <title>{`${PORT_BY_ID[f.id]?.name ?? f.id}: ${f.run} sail points${turnOf(f.run) ? `, turn ${turnOf(f.run)}` : ''}`}</title>
               {f.run > 0 && (
                 <text
                   x={22}
                   y={-17}
+                  aria-label={`${f.run} sail points${turnOf(f.run) ? `, reached on turn ${turnOf(f.run)}` : ''}`}
                   fill={INK}
                   fontFamily={FONT.data}
                   fontSize={9}
@@ -693,7 +999,7 @@ export default function MapView({
                   strokeLinejoin="round"
                   dominantBaseline="middle"
                 >
-                  {f.run}
+                  {turnOf(f.run) ? `T${turnOf(f.run)}` : f.run}
                 </text>
               )}
             </g>
@@ -704,12 +1010,6 @@ export default function MapView({
       {PORTS.map((port, idx) => {
         const p = PORT_POINTS[port.id];
         const onContract = contractPorts.has(port.id);
-        // A ship berths to the north-east of the quay, so a name that would sit over her (north)
-        // steps aside to the west while she is in.
-        const berthed = ships.some(s => s.location === port.id);
-        const side = berthed && port.labelSide === 'n' ? 'w' : port.labelSide;
-        const [ox, oy] = LABEL_OFFSET[side] ?? LABEL_OFFSET.e;
-        const dx = ox * lift, dy = oy * lift;
         return (
           <g key={port.id} data-port-id={port.id}>
             {/* pointerEvents="none" is load-bearing: the fort and its contract ring are wider than
@@ -717,7 +1017,16 @@ export default function MapView({
             <g transform={`translate(${p.x} ${p.y}) scale(${lift})`} pointerEvents="none">
               <PortFort
                 kind={port.home ? 'home' : onContract ? 'contract' : 'plain'}
-                hovered={hoveredPort === port.id}
+                flags={{
+                  contract: onContract,
+                  landable: fortInfo.landNow.has(port.id),
+                  race: fortInfo.race.has(port.id),
+                  errand: fortInfo.errand.has(port.id),
+                  agent: fortInfo.agent.has(port.id),
+                  struck: fortInfo.struck.has(port.id),
+                  target: fortInfo.target === port.id,
+                }}
+                hovered={hoveredPort === port.id || pinnedPort === port.id}
                 animate={animate}
                 phase={(idx * 0.37) % 1.5}
               />
@@ -730,32 +1039,13 @@ export default function MapView({
               fill="transparent"
               style={{ cursor: 'pointer' }}
               data-port-hit={port.id}
-              onPointerEnter={() => setHoveredPort(port.id)}
-              onPointerLeave={() => setHoveredPort(h => (h === port.id ? null : h))}
+              onPointerEnter={e => { if (e.pointerType === 'mouse') setHoveredPort(port.id); }}
+              onPointerLeave={e => { if (e.pointerType === 'mouse') setHoveredPort(h => (h === port.id ? null : h)); }}
               onClick={e => {
                 e.stopPropagation();
                 onPortClick(port.id);
               }}
             />
-            <text
-              x={p.x + dx}
-              y={p.y + dy}
-              fill={INK}
-              fontFamily={FONT.body}
-              fontSize={10.5 * lift}
-              fontWeight={port.home || onContract ? 700 : 600}
-              letterSpacing="0.12em"
-              textAnchor={LABEL_ANCHOR[side] ?? 'start'}
-              paintOrder="stroke"
-              stroke={HALO}
-              strokeWidth={2.6 * lift}
-              strokeOpacity={0.62}
-              strokeLinejoin="round"
-              /* Always-on labels near clickable marks must not eat their clicks. */
-              pointerEvents="none"
-            >
-              {port.name.toUpperCase()}
-            </text>
           </g>
         );
       })}
@@ -766,10 +1056,9 @@ export default function MapView({
         </g>
       )}
 
-      {race && <RaceMarks race={race} lift={lift} />}
-      {errandPorts.map(id => (
-        <AdmiraltyPennant key={id} port={id} lift={lift} />
-      ))}
+      {/* Race ports and Admiralty dispatches are flown by the forts themselves; London keeps its
+          chequered finish flag as the one separate mark. */}
+      {race && <FinishFlag port={race.finish} lift={lift} />}
 
       {drawOrder.map(ship => (
         <ShipMarker
@@ -777,8 +1066,8 @@ export default function MapView({
           ship={ship}
           berth={berths[ship.id]?.index ?? 0}
           crowded={(berths[ship.id]?.count ?? 1) > 1}
-          colour={colourOf[ship.ownerId] ?? CHART.port}
-          selected={ship.id === selectedShipId}
+          colour={colourOf[ship.ownerId] ?? NO_COLOUR}
+          selected={selectedSet.has(ship.id)}
           hovered={ship.id === hoveredShip}
           captainName={nameOf[ship.ownerId] ?? ''}
           isRival={ship.ownerId !== viewerId}
@@ -787,44 +1076,281 @@ export default function MapView({
           lift={lift}
           animate={animate}
           onClick={onShipClick}
+          onShiftClick={onBoxSelect ? (id: string) => onBoxSelect([id], true) : undefined}
           onHover={setHoveredShip}
+          fadeName={labels.fadedShipNames.has(ship.id)}
         />
       ))}
 
-      {floats.map(f => {
+      {/* Port names, over the ships so no sprite can hide one, placed clear of them where there is
+          room (map/labels.ts), and kept inside the visible stretch of the pane: a name that would
+          run off the left or right edge, or under a side panel, slides back in, and a port off
+          the visible stretch has no name drawn rather than half of one. */}
+      <g pointerEvents="none">
+        {PORTS.map(port => {
+          const p = PORT_POINTS[port.id];
+          const lab = labels.ports[port.id];
+          if (!lab) return null;
+          const zs = scale * view.zoom || 1;
+          const left = (insetL - view.panX) / view.zoom - offset;
+          const right = (vbWidth - insetR - view.panX) / view.zoom - offset;
+          let sx = edgeShift(p.x, lab.box, left, right, 6 / zs);
+          if (sx === null) return null;
+          // The zoom buttons sit over the bottom-right corner: a name level with them slides left
+          // of them rather than running underneath (on a phone they are a row along the foot).
+          // The compass and cartouche (bottom left) likewise: a name there steps clear to whichever
+          // side is nearer, staying inside the pane.
+          const ly0 = (view.panY + (p.y + lab.box.y0) * view.zoom) * scale;
+          const ly1 = (view.panY + (p.y + lab.box.y1) * view.zoom) * scale;
+          const toPx = (x: number) => (view.panX + (x + offset) * view.zoom) * scale;
+          for (const r of chromeRects()) {
+            if (!(ly1 > r.top && ly0 < r.bottom)) continue;
+            const a = toPx(p.x + lab.box.x0 + sx);
+            const b = toPx(p.x + lab.box.x1 + sx);
+            if (!(b > r.left - 6 && a < r.right + 6)) continue;
+            const moveLeft = b - (r.left - 6);
+            const moveRight = r.right + 6 - a;
+            const paneL = inset?.left ?? 0;
+            const canRight = b + moveRight < size.w - (inset?.right ?? 0) - 6;
+            const canLeft = a - moveLeft > paneL + 6;
+            const px = canLeft && (!canRight || moveLeft <= moveRight) ? -moveLeft : canRight ? moveRight : 0;
+            sx += px / zs;
+          }
+          const strong = port.home || contractPorts.has(port.id);
+          return (
+            <text
+              key={port.id}
+              data-port-label={port.id}
+              x={p.x + lab.dx + sx}
+              y={p.y + lab.dy}
+              fill={INK}
+              fontFamily={FONT.body}
+              fontSize={10.5 * lift}
+              fontWeight={strong ? 700 : 600}
+              letterSpacing="0.12em"
+              textAnchor={lab.anchor}
+              paintOrder="stroke"
+              stroke={HALO}
+              strokeWidth={2.8 * lift}
+              strokeLinejoin="round"
+              textDecoration={fortInfo.target === port.id ? 'underline' : undefined}
+            >
+              {lab.text}
+            </text>
+          );
+        })}
+      </g>
+
+      {pulses.map(pu => {
+        const p = PORT_POINTS[pu.portId as PortId];
+        if (!p) return null;
+        return (
+          <g key={pu.nonce} transform={`translate(${p.x} ${p.y - 3 * lift}) scale(${lift})`} data-map-pulse={pu.kind}>
+            <Pulse kind={pu.kind} colour={pu.colour} />
+          </g>
+        );
+      })}
+
+      {(() => {
+        // Several floats at one quay stack upwards, each a line higher and a beat later.
+        const seen: Record<string, number> = {};
+        return floats.map(f => {
         const at = floatAnchor(f.captainId);
         if (!at) return null;
+        const k = (seen[at.key] = (seen[at.key] ?? -1) + 1);
         const gain = f.amount > 0;
-        // Over her masts, unless that is off the top of the pane (the home port sits high on the
-        // sheet): then under her keel.
-        const fy = (view.panY + (at.y - 50 * lift) * view.zoom) * scale > 0 ? at.y - 26 * lift : at.y + 34 * lift;
+        // Over the stack's masts, unless that is off the top of the pane (the home port sits high
+        // on the sheet): then under the keels.
+        // The figure rises about 26 units as it fades, so below the keels it starts low enough that
+        // its rise ends short of them (and of a name under a ship at sea).
+        const above = (view.panY + (at.y - (40 + k * 17) * lift) * view.zoom) * scale > 4;
+        const fy = above ? at.y - k * 17 * lift : at.bottom + (44 + k * 17) * lift;
         return (
           <g key={f.id} transform={`translate(${at.x} ${fy}) scale(${lift})`} pointerEvents="none">
-            <g className="tr-map-float tr-map-anim">
+            <g className="tr-map-float tr-map-anim" style={k ? { animationDelay: `${k * 140}ms` } : undefined}>
               <text
                 textAnchor="middle"
-                fontFamily={FONT.display}
-                fontSize={15}
+                fontFamily={FONT.ui}
+                fontSize={14}
                 fontWeight={700}
+                style={{ fontVariantNumeric: 'tabular-nums lining-nums' }}
                 fill={gain ? KIT.gain : KIT.loss}
                 paintOrder="stroke"
                 stroke={HALO}
-                strokeWidth={3.4}
+                strokeWidth={3.6}
                 strokeLinejoin="round"
+                data-map-float={gain ? 'gain' : 'loss'}
               >
                 {(gain ? '+' : '\u2212') + money(Math.abs(f.amount))}
               </text>
             </g>
           </g>
         );
-      })}
+        });
+      })()}
     </g>
   );
 
+  /** Pane furniture names must keep clear of: the zoom buttons, and the compass rose with the cartouche. */
+  const chromeRects = () => {
+    const out = [zoomRect()];
+    if (scale > 0) {
+      const phone = size.w < 640;
+      const roseD = phone ? 36 : 48;
+      const left = (inset?.left ?? 0) + 10;
+      const bottom = size.h - (inset?.bottom ?? 0) - 12;
+      const withCartouche = size.w - (inset?.left ?? 0) - (inset?.right ?? 0) > 620;
+      out.push({ left, right: left + 16 + roseD + (withCartouche ? 14 + 236 : 4), top: bottom - 20 - roseD - 18, bottom });
+    }
+    return out;
+  };
+
+  /** The zoom buttons' box in pane pixels (a column of three, or a row on a narrow screen). */
+  const zoomRect = () => {
+    const row = typeof window !== 'undefined' && window.innerWidth <= 720;
+    const w = row ? 44 * 3 + 12 : 44;
+    const h = row ? 44 : 44 * 3 + 12;
+    const right = size.w - 10 - (inset?.right ?? 0);
+    const bottom = size.h - 10 - (inset?.bottom ?? 0);
+    return { left: right - w, right, top: bottom - h, bottom };
+  };
+
+  /** The world copy (offset in chart units) in which a point sits nearest the middle of the pane. */
+  const nearestCopy = (x: number): number => {
+    const mid = (insetL + vbWidth - insetR) / 2;
+    let best = 0;
+    let bestD = Infinity;
+    for (const o of copies) {
+      const d = Math.abs(view.panX + (x + o) * view.zoom - mid);
+      if (d < bestD) { bestD = d; best = o; }
+    }
+    return best;
+  };
+
+  /** A point given keyboard focus off the visible stretch of the pane is brought into the open. */
+  const reveal = (x: number, y: number) =>
+    setView(prev => {
+      const mid = (insetL + vbWidth - insetR) / 2;
+      let sx = prev.panX + x * prev.zoom;
+      const span = VB_WIDTH * prev.zoom;
+      while (sx - mid > span / 2) sx -= span;
+      while (mid - sx > span / 2) sx += span;
+      const sy = prev.panY + y * prev.zoom;
+      const margin = 40 / (scale || 1);
+      if (sx > insetL + margin && sx < vbWidth - insetR - margin && sy > margin && sy < VB_HEIGHT - insetB - margin) return prev;
+      return centreOn(x, y, prev.zoom);
+    });
+
+  /**
+   * The keyboard's way onto the chart: one focusable target per port and per ship, in the copy of
+   * the world nearest the middle, ordered left to right as the eye reads the pane. They take no
+   * pointer (the drawn marks keep the mouse); focus shows the same card hover does, Enter or Space
+   * does what a click does, and arrow keys still pan, since they bubble to the chart.
+   */
+  const focusLayer = (() => {
+    if (scale <= 0) return null;
+    const zs = scale * view.zoom || 1;
+    const items: { key: string; x: number; y: number; r: number; label: string; act: () => void; enter: () => void }[] = [];
+    for (const port of PORTS) {
+      const p = PORT_POINTS[port.id];
+      const o = nearestCopy(p.x);
+      const contract = contractPorts.has(port.id);
+      items.push({
+        key: `port:${port.id}`,
+        x: p.x + o,
+        y: p.y - 3 * lift,
+        r: Math.max(10 * lift, 14 / zs),
+        label: `${port.name}${port.home ? ', home port' : ''}${contract ? ', on a commission' : ''}${
+          fortInfo.landNow.has(port.id) ? ', your ship can land a commission here' : ''
+        }${fortInfo.race.has(port.id) ? ', a tea race port' : ''}${fortInfo.struck.has(port.id) ? ', shut by a strike' : ''}${
+          fortInfo.errand.has(port.id) ? ', your dispatches are for here' : ''
+        }${fortInfo.agent.has(port.id) ? ', your agent is here' : ''}. Press Enter to plot a course here.`,
+        act: () => onPortClick(port.id),
+        enter: () => { setHoveredPort(port.id); reveal(p.x, p.y); },
+      });
+    }
+    for (const ship of ships) {
+      const c = shipCentre(ship, berths[ship.id]?.index ?? 0, lift);
+      if (!c) continue;
+      const o = nearestCopy(c.x);
+      const mine = ship.ownerId === viewerId;
+      const captain = captains.find(k => k.id === ship.ownerId);
+      items.push({
+        key: `ship:${ship.id}`,
+        x: c.x + o,
+        y: c.y - 8 * lift,
+        r: 14 * lift,
+        label: mine
+          ? `${ship.name}, your ${classWord(ship)}, ${ship.hold.length} of ${slotsOf(ship.shipClass)} slots full. Press Enter to select her.`
+          : intelSummary(ship, captain, contracts),
+        act: () => onShipClick?.(ship.id),
+        enter: () => { setHoveredShip(ship.id); reveal(c.x, c.y); },
+      });
+    }
+    items.sort((a, b) => a.x - b.x || a.y - b.y);
+    return (
+      <g data-map-focus-layer="">
+        {items.map(it => {
+          const kind = it.key.slice(0, 4);
+          const id = it.key.slice(5);
+          return (
+            <g key={it.key}>
+              {focusKey === it.key && (
+                <g pointerEvents="none" data-focus-ring="">
+                  <circle cx={it.x} cy={it.y} r={it.r + 3 * lift} fill="none" stroke={MARK.selectEdge} strokeWidth={4 * lift} opacity={0.85} />
+                  <circle cx={it.x} cy={it.y} r={it.r + 3 * lift} fill="none" stroke={KIT.select} strokeWidth={2.2 * lift} />
+                </g>
+              )}
+              <circle
+                className="tr-map-focus"
+                cx={it.x}
+                cy={it.y}
+                r={it.r}
+                fill="transparent"
+                pointerEvents="none"
+                tabIndex={0}
+                role="button"
+                aria-label={it.label}
+                aria-describedby={kind === 'port' && focusKey === it.key ? 'tr-map-port-card' : undefined}
+                {...(kind === 'port' ? { 'data-port-focus': id } : { 'data-ship-focus': id })}
+                onFocus={() => { setFocusKey(it.key); it.enter(); }}
+                onBlur={() => {
+                  setFocusKey(k => (k === it.key ? null : k));
+                  if (kind === 'port') setHoveredPort(h => (h === id ? null : h));
+                  else setHoveredShip(h => (h === id ? null : h));
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    it.act();
+                  }
+                }}
+              />
+            </g>
+          );
+        })}
+      </g>
+    );
+  })();
+
+  /** Rival intel: the card over a rival's ship under the pointer or holding focus, in pane pixels. */
+  const intel = (() => {
+    const shown = hoveredShip ?? pinnedShip;
+    if (!shown || scale <= 0 || dragging) return null;
+    const ship = ships.find(s => s.id === shown);
+    if (!ship || ship.ownerId === viewerId) return null;
+    const c = shipCentre(ship, berths[ship.id]?.index ?? 0, lift);
+    if (!c) return null;
+    const o = nearestCopy(c.x);
+    return { ship, x: (view.panX + (c.x + o) * view.zoom) * scale, y: (view.panY + (c.y - 10 * lift) * view.zoom) * scale };
+  })();
+
   /** The hover card's place in pane pixels: the copy of the port nearest the middle of the pane. */
+  const shownPort = hoveredPort ?? pinnedPort;
   const tip = (() => {
-    if (!hoveredPort || scale <= 0 || dragging) return null;
-    const p = PORT_POINTS[hoveredPort];
+    if (!shownPort || scale <= 0 || dragging) return null;
+    const p = PORT_POINTS[shownPort];
     if (!p) return null;
     const mid = vbWidth / 2;
     let sx = view.panX + p.x * view.zoom;
@@ -842,7 +1368,7 @@ export default function MapView({
       className="tr-chart"
       tabIndex={0}
       role="region"
-      aria-label="World chart. With the chart focused, arrow keys or W A S D pan, plus and minus zoom, 0 fits."
+      aria-label="World chart. With the chart focused, arrow keys or W A S D pan, plus and minus zoom, 0 fits, and Enter steps onto the ports; then Tab moves between ports and ships and Enter chooses."
       style={{
         position: 'relative',
         width: '100%',
@@ -858,7 +1384,10 @@ export default function MapView({
       onPointerCancel={onPointerUp}
       onKeyDown={onKeyDown}
       onClickCapture={e => {
-        if (travelled.current > DRAG_THRESHOLD) e.stopPropagation();
+        if (travelled.current > DRAG_THRESHOLD || swallowClick.current) {
+          e.stopPropagation();
+          swallowClick.current = false;
+        }
       }}
     >
       <MapStyles />
@@ -868,11 +1397,17 @@ export default function MapView({
         viewBox={`0 0 ${vbWidth.toFixed(2)} ${VB_HEIGHT}`}
         preserveAspectRatio="xMinYMin meet"
         style={{ position: 'relative', display: 'block', width: '100%', height: '100%', userSelect: 'none' }}
-        role="img"
+        role="group"
         aria-label="World chart of trading ports and sea routes"
       >
         <defs>
           <LandDefs />
+          <WeatherDefs />
+          {/* The pale ground behind each landmark in dark mode (map/Landmarks.tsx). */}
+          <radialGradient id="tr-lm-glow">
+            <stop offset="0" stopColor="var(--tr-sail, #fbf4e2)" stopOpacity={0.34} />
+            <stop offset="1" stopColor="var(--tr-sail, #fbf4e2)" stopOpacity={0} />
+          </radialGradient>
           <radialGradient id="tr-ship-shadow">
             <stop offset="0" stopColor="var(--tr-wood-edge, #3a2210)" stopOpacity={0.45} />
             <stop offset="0.6" stopColor="var(--tr-wood-edge, #3a2210)" stopOpacity={0.22} />
@@ -888,13 +1423,27 @@ export default function MapView({
           <SeaBands offsets={offsetsKey} under={baked?.under ?? null} />
           <Land offsets={offsetsKey} relief={baked?.relief ?? null} />
           {copies.map(worldCopy)}
+          {focusLayer}
         </g>
 
         {/* Fixed to the pane, not the world: a compass rose and the chart's cartouche, kept clear
             of the panels and of the controls along the bottom edge. */}
-        <CompassRose x={insetL + 58} y={VB_HEIGHT - insetB - 70} />
-        {/* Bottom left beside the rose: at the top it sat over the home waters, where the fleets start. */}
-        {vbWidth - insetL - insetR > 700 && <Cartouche x={insetL + 112} y={VB_HEIGHT - insetB - 70} />}
+        {scale > 0 && (() => {
+          // Both are designed in screen pixels (k converts), so the cartouche's words never shrink
+          // below reading size on a small pane: the rose is 48px across on a desk, 36 on a phone.
+          const k = 1 / scale;
+          const phone = size.w < 640;
+          const roseD = phone ? 36 : 48;
+          const cx = insetL + (16 + roseD / 2) * k;
+          const cy = VB_HEIGHT - insetB - (20 + roseD / 2) * k;
+          return (
+            <>
+              <CompassRose x={cx} y={cy} k={(roseD / 72) * k} />
+              {/* Bottom left beside the rose: at the top it sat over the home waters, where the fleets start. */}
+              {size.w - (inset?.left ?? 0) - (inset?.right ?? 0) > 620 && <Cartouche x={cx + (roseD / 2 + 14) * k} y={cy} k={k} />}
+            </>
+          );
+        })()}
       </svg>
 
       {/* Over the chart, under the panels: cloud shadows drifting a little slower than the pan,
@@ -903,9 +1452,14 @@ export default function MapView({
       <Vignette />
       <Grain url={baked?.grain ?? null} dark={typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'} />
 
-      {tip && hoveredPort && (
+      {tip && shownPort && (
         <PortTooltip
-          portId={hoveredPort}
+          id="tr-map-port-card"
+          portId={shownPort}
+          struck={fortInfo.struck.has(shownPort)}
+          agent={fortInfo.agent.has(shownPort)}
+          errand={fortInfo.errand.has(shownPort)}
+          race={fortInfo.race.has(shownPort)}
           x={tip.x}
           y={tip.y}
           minX={inset?.left ?? 0}
@@ -919,35 +1473,56 @@ export default function MapView({
         />
       )}
 
+      {intel && !tip && (
+        <ShipIntel
+          ship={intel.ship}
+          captain={captains.find(c => c.id === intel.ship.ownerId)}
+          contracts={contracts}
+          x={intel.x}
+          y={intel.y}
+          minX={inset?.left ?? 0}
+          maxX={size.w - (inset?.right ?? 0)}
+          paneH={size.h - (inset?.bottom ?? 0)}
+        />
+      )}
+
+      {/* The box selection's marquee (Shift and drag, or hold and drag on touch). */}
+      <div ref={marqueeRef} className="tr-map-marquee" aria-hidden="true" data-map-marquee="" />
+
       <div className="tr-zoom" style={{ ...zoomControls, right: 10 + (inset?.right ?? 0), bottom: 10 + (inset?.bottom ?? 0) }}>
-        <button style={zoomButton} onClick={() => zoomBy(1.4)} aria-label="Zoom in (+)" title="Zoom in (+)">
-          +
+        <button type="button" className="tr-map-zoom-btn" onClick={() => zoomBy(1.4)} aria-label="Zoom in (+)" title="Zoom in (+)" disabled={view.zoom >= ZOOM_MAX - 1e-6}>
+          <ZoomGlyph kind="in" />
         </button>
-        <button style={zoomButton} onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out (-)" title="Zoom out (-)">
-          −
+        <button type="button" className="tr-map-zoom-btn" onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out (-)" title="Zoom out (-)" disabled={view.zoom <= ZOOM_MIN + 1e-6}>
+          <ZoomGlyph kind="out" />
         </button>
-        <button
-          style={{ ...zoomButton, fontSize: '0.6rem' }}
-          onClick={fit}
-          aria-label="Fit the whole chart (0)"
-          title="Fit the whole chart (0)"
-        >
-          fit
+        <button type="button" className="tr-map-zoom-btn tr-map-zoom-btn--small" onClick={fit} aria-label="Fit the whole chart (0)" title="Fit the whole chart (0)">
+          <ZoomGlyph kind="fit" />
         </button>
       </div>
     </div>
   );
 }
 
+/** Her class as a word in a sentence: "clipper", "barque", "Indiaman". */
+function classWord(ship: Ship): string {
+  const n = SHIP_CLASSES[ship.shipClass ?? DEFAULT_SHIP_CLASS]?.name ?? 'ship';
+  return n === 'Indiaman' ? n : n.toLowerCase();
+}
+
 /**
  * The wind mark on a leg: a chevron pointing the way the wind is fair, sized by how hard it blows.
- * A leg with no fair direction gets a small open circle instead — calm is information too.
+ * A leg with no fair direction gets a small open circle instead — calm is information too. Both are
+ * two-tone (a dark keyline under a light face) so they read on light shallows and the night sea,
+ * and quieter on lanes not in play.
  */
 function WindMark({
   leg,
   lift = 1,
+  active = false,
 }: {
   lift?: number;
+  active?: boolean;
   leg: {
     x1: number; y1: number; x2: number; y2: number;
     fairWay: 'forward' | 'back' | null; strength: number; windLabel: string; becalmed: boolean;
@@ -955,31 +1530,29 @@ function WindMark({
 }) {
   const mx = (leg.x1 + leg.x2) / 2;
   const my = (leg.y1 + leg.y2) / 2;
+  const k = Math.min(lift, 1.6);
+  const opacity = active ? 0.95 : 0.6;
 
   if (!leg.fairWay) {
     if (!leg.becalmed) return null;
     return (
-      <circle cx={mx} cy={my} r={2.6 * Math.min(lift, 1.6)} fill="none" stroke={CHART.windFoul} strokeWidth={1} opacity={0.75} pointerEvents="none">
+      <g pointerEvents="none" opacity={opacity} data-wind="calm">
+        <circle cx={mx} cy={my} r={2.6 * k} fill="none" stroke={MARK.selectEdge} strokeWidth={2.4} opacity={0.75} />
+        <circle cx={mx} cy={my} r={2.6 * k} fill="none" stroke={MARK.calm} strokeWidth={1.2} />
         <title>{leg.windLabel}</title>
-      </circle>
+      </g>
     );
   }
 
   const sign = leg.fairWay === 'forward' ? 1 : -1;
   const angle = (Math.atan2((leg.y2 - leg.y1) * sign, (leg.x2 - leg.x1) * sign) * 180) / Math.PI;
-  const size = (3 + leg.strength * 0.9) * Math.min(lift, 1.6);
+  const size = (3 + leg.strength * 0.9) * k;
+  const d = `M${-size} ${-size * 0.72} L${size} 0 L${-size} ${size * 0.72}`;
 
   return (
-    <g transform={`translate(${mx} ${my}) rotate(${angle})`} pointerEvents="none">
-      <path
-        d={`M${-size} ${-size * 0.72} L${size} 0 L${-size} ${size * 0.72}`}
-        fill="none"
-        stroke={KIT.brassBright}
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        opacity={0.9}
-      />
+    <g transform={`translate(${mx} ${my}) rotate(${angle})`} pointerEvents="none" opacity={opacity} data-wind="fair">
+      <path d={d} fill="none" stroke={MARK.selectEdge} strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" opacity={0.8} />
+      <path d={d} fill="none" stroke={MARK.wind} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" />
       <title>{leg.windLabel}</title>
     </g>
   );
@@ -1005,11 +1578,17 @@ function ShipMarker({
   hovered = false,
   animate = true,
   onClick,
+  onShiftClick,
   onHover,
   berth = 0,
   crowded = false,
+  fadeName = false,
 }: {
   ship: Ship;
+  /** A Shift-click on her (box selection's add-one), when the chart offers it. */
+  onShiftClick?: (shipId: string) => void;
+  /** Her name lies on a port's name: draw it faint so the port reads. */
+  fadeName?: boolean;
   /** Her place among the ships at the same quay (0 nearest), and whether she has neighbours. */
   berth?: number;
   crowded?: boolean;
@@ -1029,13 +1608,9 @@ function ShipMarker({
   // Positioned at her true place, so a move glides but a zoom (which changes `lift`) does not.
   const pos = shipPosition(ship);
   const pace = usePace();
-  // Where she was drawn last time, so a move can glide rather than jump. Skipped on the first draw
-  // and on a Pacific crossing, where the chart wraps and a glide would sweep across the whole world.
-  // This straight CSS glide is what motion "off" keeps, unchanged; at full and quick pace the
-  // sailing below replaces it.
+  // Where she was drawn last time, the start of her next passage. With Motion off she jumps
+  // straight to her new place (no glide), exactly as under prefers-reduced-motion.
   const last = useRef<{ x: number; y: number } | null>(null);
-  const glide =
-    pace === 'off' && pos !== null && last.current !== null && Math.abs(pos.x - last.current.x) < VB_WIDTH / 3;
 
   // Sailing: when her position changes she follows the route port by port from where she was last
   // drawn, rather than cutting straight across land to the new spot. Display only — the reducer
@@ -1077,7 +1652,7 @@ function ShipMarker({
   // A soft trail fading behind her, sampled back along the same eased course.
   const trail =
     at && sail
-      ? Array.from({ length: 13 }, (_, i) => (eased - i * 0.03 > 0 ? pointAlong(sail.pts, Math.max(0, eased - i * 0.03)) : null)).filter(
+      ? Array.from({ length: 18 }, (_, i) => (eased - i * 0.028 > 0 ? pointAlong(sail.pts, Math.max(0, eased - i * 0.028)) : null)).filter(
           (p): p is NonNullable<typeof p> => p !== null,
         )
       : [];
@@ -1122,6 +1697,21 @@ function ShipMarker({
           opacity={0.5}
         />
       )}
+      {/* The passage trail: a darker wake under a foam line, so it reads on light and dark water. */}
+      {trail.length > 1 &&
+        trail.slice(1).map((p, i) => (
+          <line
+            key={`u${i}`}
+            x1={trail[i].x}
+            y1={trail[i].y}
+            x2={p.x}
+            y2={p.y}
+            stroke={SEA.deep}
+            strokeWidth={(5.6 - i * 0.26) * lift}
+            strokeLinecap="round"
+            opacity={0.32 * (1 - i / trail.length)}
+          />
+        ))}
       {trail.length > 1 &&
         trail.slice(1).map((p, i) => (
           <line
@@ -1131,17 +1721,12 @@ function ShipMarker({
             x2={p.x}
             y2={p.y}
             stroke={SEA.foam}
-            strokeWidth={(3.6 - i * 0.24) * lift}
+            strokeWidth={(3.8 - i * 0.19) * lift}
             strokeLinecap="round"
-            opacity={0.85 * (1 - i / trail.length)}
+            opacity={0.95 * (1 - i / trail.length)}
           />
         ))}
-      <g
-        style={{
-          transform: `translate(${x}px, ${y}px)`,
-          transition: glide ? 'transform 700ms cubic-bezier(0.33, 0, 0.2, 1)' : 'none',
-        }}
-      >
+      <g style={{ transform: `translate(${x}px, ${y}px)` }}>
       {/* Enlarged about her own centre; a ship in port is also nudged further off the quay, since
           the port's mark has grown with her. */}
       <g transform={berthTransform}>
@@ -1157,6 +1742,10 @@ function ShipMarker({
           animate={animate}
           phase={phase}
           hop={hop}
+          shipClass={ship.shipClass}
+          guns={Boolean(ship.fittings?.guns)}
+          copper={Boolean(ship.fittings?.copper)}
+          rival={isRival}
         />
         {splashKey !== null && (
           <g key={splashKey} pointerEvents="none">
@@ -1174,18 +1763,18 @@ function ShipMarker({
             key={i}
             d="M0 -3.2 L0.9 -1 L3.2 -1 L1.4 0.4 L2 2.7 L0 1.4 L-2 2.7 L-1.4 0.4 L-3.2 -1 L-0.9 -1 Z"
             transform={`translate(${-12 - i * 6.5} -16)`}
-            fill={CHART.tea}
-            stroke={CHART.port}
-            strokeWidth={0.4}
+            fill={MARK.tea}
+            stroke={MARK.selectEdge}
+            strokeWidth={0.7}
+            strokeLinejoin="round"
+            data-renown=""
           />
         ))}
       {ship.damaged && (
-        <path
-          d="M12 -16 l5 5 m0 -5 l-5 5"
-          stroke={CHART.damage}
-          strokeWidth={1.8}
-          strokeLinecap="round"
-        />
+        <g data-damage="">
+          <path d="M12 -16 l5 5 m0 -5 l-5 5" stroke={MARK.selectEdge} strokeWidth={3} strokeLinecap="round" opacity={0.8} />
+          <path d="M12 -16 l5 5 m0 -5 l-5 5" stroke={MARK.damage} strokeWidth={1.7} strokeLinecap="round" />
+        </g>
       )}
       {showName && (() => {
         // A small pennant in her captain's colour beside a name in the chart's own ink: the colour
@@ -1194,8 +1783,8 @@ function ShipMarker({
         const ly = ship.location ? -27 : 17;
         const half = text.length * 2.75;
         return (
-          <g>
-            <path d={`M${-half - 6} ${ly - 6.4} l4.6 2.2 l-4.6 2.2 Z`} fill={colour} stroke="var(--tr-wood-edge, #3a2210)" strokeWidth={0.4} />
+          <g opacity={fadeName ? 0.28 : 1} style={{ transition: 'opacity 200ms' }}>
+            <path d={`M${-half - 6} ${ly - 6.4} l4.6 2.2 l-4.6 2.2 Z`} fill={colour} stroke={LINE.ink} strokeWidth={LINE.w} strokeLinejoin="round" />
             <text
               x={1.5}
               y={ly}
@@ -1207,8 +1796,7 @@ function ShipMarker({
               textAnchor="middle"
               paintOrder="stroke"
               stroke={HALO}
-              strokeWidth={2.6}
-              strokeOpacity={0.7}
+              strokeWidth={2.8}
               strokeLinejoin="round"
             >
               {text}
@@ -1231,15 +1819,16 @@ function ShipMarker({
           onPointerLeave={() => onHover?.(null)}
           onClick={e => {
             e.stopPropagation();
-            onClick?.(ship.id);
+            if (e.shiftKey && onShiftClick) onShiftClick(ship.id);
+            else onClick?.(ship.id);
           }}
         />
       )}
       </g>
       </g>
       <title>
-        {`${ship.name}, ${captainName}. ${
-          ship.hold.length ? `${ship.hold.length} of 3 slots full` : 'running light'
+        {`${ship.name}, ${captainName}'s ${classWord(ship)}. ${
+          ship.hold.length ? `${ship.hold.length} of ${slotsOf(ship.shipClass)} slots full` : 'running light'
         }${dest ? `, bound for ${PORT_BY_ID[dest]?.name ?? dest}` : ', in port'}`}
       </title>
     </g>
@@ -1378,87 +1967,40 @@ function shipPosition(
 }
 
 /**
- * The race on the chart: a tea chest at each port the new season comes down to, and a chequered
- * flag over London. Only while a race is running, so the chart is not carrying furniture for a
- * contest that is not on.
+ * London's chequered finish flag while the Great Tea Race is running. The race ports themselves fly
+ * the tea flag on their forts (map/PortFort.tsx), so this is the race's one separate mark.
  */
-function RaceMarks({ race, lift = 1 }: { race: { ports: PortId[]; finish: PortId }; lift?: number }) {
-  const finish = PORT_POINTS[race.finish];
+function FinishFlag({ port, lift = 1 }: { port: PortId; lift?: number }) {
+  const p = PORT_POINTS[port];
+  if (!p) return null;
   return (
-    <g pointerEvents="none">
-      {race.ports.map(id => {
-        const p = PORT_POINTS[id];
-        if (!p) return null;
-        return (
-          <g key={id} transform={`translate(${p.x} ${p.y}) scale(${lift}) translate(-19 -8)`}>
-            <rect x={0} y={0} width={9} height={7.5} fill={CHART.labelHalo} stroke={CHART.tea} strokeWidth={1.2} />
-            <path d="M0 2.6 H9 M4.5 0 V7.5" stroke={CHART.tea} strokeWidth={0.7} />
-            <title>New-season tea is loading here</title>
-          </g>
-        );
-      })}
-      {finish && (
-        <g transform={`translate(${finish.x} ${finish.y}) scale(${lift}) translate(-4 -30)`}>
-          <line x1={0} y1={0} x2={0} y2={24} stroke={CHART.port} strokeWidth={1.4} />
-          <rect x={0} y={0} width={14} height={9} fill={CHART.labelHalo} stroke={CHART.port} strokeWidth={0.8} />
-          {[0, 1, 2, 3].map(i => (
-            <rect key={i} x={(i % 2) * 7 + (i > 1 ? 3.5 : 0)} y={i > 1 ? 4.5 : 0} width={3.5} height={4.5} fill={CHART.tea} />
-          ))}
-          <title>The tea race finishes in London</title>
-        </g>
-      )}
+    <g transform={`translate(${p.x} ${p.y}) scale(${lift}) translate(5 -30)`} pointerEvents="none" data-finish-flag="">
+      <line x1={0} y1={0} x2={0} y2={22} stroke={LINE.ink} strokeWidth={LINE.pole} />
+      <rect x={0} y={0} width={13} height={8.4} fill={MARK.race} stroke={LINE.ink} strokeWidth={LINE.w} />
+      {[0, 1, 2, 3, 4, 5].map(i => (
+        <rect key={i} x={(i % 3) * 4.33} y={Math.floor(i / 3) * 4.2} width={4.33} height={4.2} fill={(i + Math.floor(i / 3)) % 2 ? 'none' : LINE.ink} />
+      ))}
+      <rect x={0} y={0} width={13} height={8.4} fill="none" stroke={LINE.ink} strokeWidth={LINE.w} />
+      <title>The tea race finishes in London</title>
     </g>
   );
 }
 
-/** A storm cloud with rain, over a leg that is dangerous this season. Gently drifts. */
-function StormCloud({ x, y, severe, lift = 1 }: { x: number; y: number; severe: boolean; lift?: number }) {
-  // Lifted like the wind marks, and capped the same way, so a small chart still shows the weather.
-  return (
-    <g transform={`translate(${x} ${y}) scale(${Math.min(lift, 1.6)}) translate(0 -10)`} pointerEvents="none" opacity={0.85}>
-      <g className="tr-drift">
-        <path
-          d="M-11 2 Q-12 -4 -6 -4 Q-4 -10 2 -8 Q8 -11 10 -4 Q15 -3 13 2 Z"
-          fill={CHART.labelHalo}
-          stroke={CHART.coast}
-          strokeWidth={0.9}
-        />
-        <path d="M-6 5 l-2 4 M0 5 l-2 4 M6 5 l-2 4" stroke={CHART.windFoul} strokeWidth={1} strokeLinecap="round" />
-        {severe && <path d="M2 4 L-1 9 L2 9 L0 14" fill="none" stroke={CHART.windFoul} strokeWidth={1.2} strokeLinejoin="round" />}
-      </g>
-      <title>{severe ? 'The worst weather of the season' : 'Stormy this season'}</title>
-    </g>
-  );
-}
-
-/** The black flag, over the most piratical waters on the chart. */
+/** The black flag, over the most piratical waters on the chart: a skull over crossed bones. */
 function BlackFlag({ x, y, lift = 1 }: { x: number; y: number; lift?: number }) {
   return (
-    <g transform={`translate(${x} ${y}) scale(${Math.min(lift, 1.6)}) translate(0 -14)`} pointerEvents="none">
-      <line x1={0} y1={0} x2={0} y2={14} stroke={CHART.port} strokeWidth={1} />
-      <path d="M0 0 H10 L8.5 3.5 L10 7 H0 Z" fill={CHART.port} />
-      <circle cx={4.6} cy={2.8} r={1.3} fill={CHART.labelHalo} />
-      <path d="M2.8 5.4 L6.4 6.2 M6.4 5.4 L2.8 6.2" stroke={CHART.labelHalo} strokeWidth={0.6} />
+    <g transform={`translate(${x} ${y}) scale(${Math.min(lift, 1.6)}) translate(0 -14)`} pointerEvents="none" data-black-flag="">
+      <line x1={0} y1={0} x2={0} y2={14} stroke={LINE.ink} strokeWidth={LINE.pole} />
+      <path d="M0 0 H10 L8.5 3.5 L10 7 H0 Z" fill={MARK.pirate} stroke={MARK.pirateBone} strokeWidth={0.4} strokeLinejoin="round" />
+      <circle cx={4.6} cy={2.6} r={1.3} fill={MARK.pirateBone} />
+      <path d="M2.8 5.4 L6.4 6.2 M6.4 5.4 L2.8 6.2" stroke={MARK.pirateBone} strokeWidth={0.6} strokeLinecap="round" />
       <title>Notorious pirate waters</title>
     </g>
   );
 }
 
-/** A blue Admiralty pennant over a port the viewer carries dispatches for. */
-function AdmiraltyPennant({ port, lift = 1 }: { port: PortId; lift?: number }) {
-  const p = PORT_POINTS[port];
-  if (!p) return null;
-  return (
-    <g transform={`translate(${p.x} ${p.y}) scale(${lift}) translate(6 -26)`} pointerEvents="none">
-      <line x1={0} y1={0} x2={0} y2={20} stroke={CHART.port} strokeWidth={1.2} />
-      <path d="M0 0 L14 3.5 L0 7 Z" fill={CHART.portContract} stroke={CHART.port} strokeWidth={0.5} />
-      <title>Your Admiralty dispatches are for here</title>
-    </g>
-  );
-}
-
-/** An eight-point compass rose in brass on a dark wooden boss. */
-function CompassRose({ x, y }: { x: number; y: number }) {
+/** An eight-point compass rose in brass on a dark wooden boss; `k` converts its 72-unit design. */
+function CompassRose({ x, y, k = 1 }: { x: number; y: number; k?: number }) {
   const r = 36;
   const point = (angle: number, long: boolean) => {
     const len = long ? r : r * 0.55;
@@ -1466,28 +2008,31 @@ function CompassRose({ x, y }: { x: number; y: number }) {
     return (
       <g key={angle} transform={`rotate(${angle})`}>
         <path d={`M0 ${-len} L${w} 0 L0 0 Z`} fill={KIT.brass} />
-        <path d={`M0 ${-len} L${-w} 0 L0 0 Z`} fill={KIT.brassBright} stroke={KIT.woodDark} strokeWidth={0.6} />
+        <path d={`M0 ${-len} L${-w} 0 L0 0 Z`} fill={KIT.brassBright} stroke={LINE.ink} strokeWidth={0.8} />
       </g>
     );
   };
   return (
-    <g transform={`translate(${x} ${y})`} pointerEvents="none">
-      <circle r={r * 0.86} fill={KIT.woodDark} opacity={0.55} />
-      <circle r={r * 0.8} fill="none" stroke={KIT.brass} strokeWidth={2} />
-      <circle r={r * 0.7} fill="none" stroke={KIT.rope} strokeWidth={0.6} strokeDasharray="1.5 2.5" />
+    <g transform={`translate(${x} ${y}) scale(${k})`} pointerEvents="none" data-compass-rose="">
+      <circle r={r * 0.9} fill={KIT.woodDark} opacity={0.6} />
+      <circle r={r * 0.8} fill="none" stroke={KIT.brass} strokeWidth={2.4} />
+      <circle r={r * 0.7} fill="none" stroke={KIT.rope} strokeWidth={0.8} strokeDasharray="1.5 2.5" />
       {[45, 135, 225, 315].map(a => point(a, false))}
       {[0, 90, 180, 270].map(a => point(a, true))}
-      <circle r={3.2} fill={KIT.seal} stroke={KIT.woodDark} strokeWidth={0.6} />
+      <circle r={4} fill={KIT.seal} stroke={LINE.ink} strokeWidth={0.8} />
+      {/* North: a red point over the brass one. */}
+      <path d={`M0 ${-r} L-3.4 -10 L3.4 -10 Z`} fill={KIT.seal} stroke={LINE.ink} strokeWidth={0.8} strokeLinejoin="round" />
       <text
-        y={-r - 6}
+        y={-r - 7}
         textAnchor="middle"
         fontFamily={FONT.display}
-        fontSize={14}
+        fontSize={17}
         fontWeight={700}
         fill={KIT.brassBright}
         paintOrder="stroke"
-        stroke={KIT.woodDark}
-        strokeWidth={3}
+        stroke={LINE.ink}
+        strokeWidth={3.4}
+        strokeLinejoin="round"
       >
         N
       </text>
@@ -1495,23 +2040,39 @@ function CompassRose({ x, y }: { x: number; y: number }) {
   );
 }
 
-/** The chart's title block: a carved board with a brass rim and a wax seal, after the cartouches on
- * old sheets. */
-function Cartouche({ x, y }: { x: number; y: number }) {
+/**
+ * The chart's title cartouche: a parchment scroll with a brass hairline, after the cartouches on old
+ * sheets, and the wax seal at its right end clear of the words. Designed in screen pixels (`k`
+ * converts to chart units), so its subtitle stays at 11px on any pane; `x` is its left end and `y`
+ * its middle.
+ */
+function Cartouche({ x, y, k = 1 }: { x: number; y: number; k?: number }) {
+  const w = 232;
+  const h = 46;
+  const curl = 9;
+  // The scroll: a card with rolled ends.
+  const body = `M${curl} ${-h / 2} H${w - curl} Q${w} ${-h / 2} ${w} ${-h / 2 + curl} V${h / 2 - curl} Q${w} ${h / 2} ${w - curl} ${h / 2} H${curl} Q0 ${h / 2} 0 ${h / 2 - curl} V${-h / 2 + curl} Q0 ${-h / 2} ${curl} ${-h / 2} Z`;
+  const tx = (w - 30) / 2 + 4;
   return (
-    <g transform={`translate(${x} ${y})`} pointerEvents="none">
-      <rect x={0} y={2} width={212} height={54} rx={6} fill={KIT.woodDark} opacity={0.35} />
-      <rect x={0} y={0} width={212} height={54} rx={6} fill={LANDC.sand} stroke={KIT.woodDark} strokeWidth={2} />
-      <rect x={4} y={4} width={204} height={46} rx={4} fill="none" stroke={KIT.brass} strokeWidth={1.2} />
-      <path d="M10 27 h18 M184 27 h18" stroke={KIT.rope} strokeWidth={1.4} strokeDasharray="3 2" />
-      <text x={106} y={24} textAnchor="middle" fontFamily={FONT.display} fontSize={15} fill={INK} letterSpacing="0.06em">
+    <g transform={`translate(${x} ${y}) scale(${k})`} pointerEvents="none" data-cartouche="">
+      <path d={body} transform="translate(0 2)" fill={LINE.ink} opacity={0.28} />
+      <path d={body} fill="var(--tr-card, #f8f1e0)" stroke="var(--tr-hairline, #d3b97f)" strokeWidth={1} />
+      {/* Rolled ends, lit from the top left. */}
+      <path d={`M${curl} ${-h / 2} Q0 ${-h / 2} 0 ${-h / 2 + curl} V${h / 2 - curl} Q0 ${h / 2} ${curl} ${h / 2} Q${curl + 4} 0 ${curl} ${-h / 2} Z`} fill="var(--tr-card-raised, #fffaf0)" stroke="var(--tr-hairline, #d3b97f)" strokeWidth={1} />
+      <path d={`M${w - curl} ${-h / 2} Q${w} ${-h / 2} ${w} ${-h / 2 + curl} V${h / 2 - curl} Q${w} ${h / 2} ${w - curl} ${h / 2} Q${w - curl - 4} 0 ${w - curl} ${-h / 2} Z`} fill="var(--tr-hud-slot, #efe3c6)" stroke="var(--tr-hairline, #d3b97f)" strokeWidth={1} />
+      <rect x={curl + 6} y={-h / 2 + 4} width={w - 2 * curl - 12} height={h - 8} rx={3} fill="none" stroke="var(--tr-hairline-soft, rgba(160,120,50,.22))" strokeWidth={1} />
+      <text x={tx} y={-3} textAnchor="middle" fontFamily={FONT.display} fontSize={14} fontWeight={600} fill="var(--tr-hud-text, #2b1c0e)" letterSpacing="0.1em">
         THE TEA RACE
       </text>
-      <text x={106} y={40} textAnchor="middle" fontFamily={FONT.body} fontSize={10} fontStyle="italic" fill={INK} opacity={0.8}>
+      <text x={tx} y={13} textAnchor="middle" fontFamily={FONT.display} fontSize={11.5} fontStyle="italic" fill="var(--tr-hud-text-soft, #5c4630)">
         A chart of the clipper routes, 1860s
       </text>
-      <circle cx={200} cy={48} r={8} fill={KIT.seal} stroke={KIT.woodDark} strokeWidth={0.8} />
-      <path d="M196 48 h8 M200 44 v8" stroke={KIT.brassBright} strokeWidth={1} opacity={0.8} />
+      {/* The wax seal at the right end, clear of the words. */}
+      <g transform={`translate(${w - curl - 12} 0)`}>
+        <path d="M0 -10 Q4 -9.6 6.4 -7 Q10 -5.4 9.6 -1 Q10.6 3.6 7 6.4 Q4.6 10 0 9.6 Q-4.4 10.4 -7 6.6 Q-10.4 3.8 -9.6 -0.6 Q-10.2 -5.2 -6.6 -7.4 Q-4.2 -10.2 0 -10 Z" fill={KIT.seal} stroke="var(--tr-seal-dark, #6e1712)" strokeWidth={1} />
+        <circle r={5.6} fill="none" stroke="var(--tr-seal-dark, #6e1712)" strokeWidth={0.9} opacity={0.8} />
+        <path d="M-3 -2.6 Q0 -4.6 3 -2.6 M0 -3.6 V3.6 M-2.6 3 H2.6" fill="none" stroke="var(--tr-on-seal, #fff4dc)" strokeWidth={1} strokeLinecap="round" opacity={0.85} />
+      </g>
     </g>
   );
 }
@@ -1525,18 +2086,5 @@ const zoomControls: React.CSSProperties = {
   gap: 6,
 };
 
-/* Brass-rimmed buttons on the HUD's own panel colours, which carry the AA contrast in both modes. */
-const zoomButton: React.CSSProperties = {
-  width: 44,
-  height: 44,
-  border: `2px solid ${KIT.brass}`,
-  outline: `1px solid ${KIT.woodDark}`,
-  background: UI.panelRaised,
-  color: UI.text,
-  fontFamily: FONT.data,
-  fontSize: '1.1rem',
-  lineHeight: 1,
-  cursor: 'pointer',
-  borderRadius: 6,
-  boxShadow: `0 2px 6px ${UI.shadow}`,
-};
+/* The zoom buttons themselves are styled by `.tr-map-zoom-btn` in map/MapStyles.tsx, on the HUD's
+   card tokens, which carry the AA contrast in both modes. */

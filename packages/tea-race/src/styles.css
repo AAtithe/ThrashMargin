@@ -123,6 +123,64 @@
   --tr-bevel-dark: rgba(30, 15, 4, 0.35);
   --tr-seal-glow: rgba(200, 52, 42, 0.45);
   --tr-quiet-rule: rgba(110, 80, 40, 0.28);
+  /* Round three. The chart's drifting cloud shadows and its edge vignette (MapView reads these). */
+  --tr-cloud-shadow: rgba(18, 46, 64, 0.16);
+  --tr-vignette: rgba(30, 22, 10, 0.22);
+  /* Dark mode warms the chrome with lantern light; by day there is none. */
+  --tr-lantern: rgba(255, 210, 130, 0);
+  --tr-lantern-soft: rgba(255, 210, 130, 0);
+  /* The guided run's dimming around its spotlight. */
+  --tr-tour-scrim: rgba(28, 20, 10, 0.58);
+  /* The closing scenes: sunrise for a win, fog for a loss. */
+  --tr-dawn-top: #7fb5cf;
+  --tr-dawn-mid: #f2c99a;
+  --tr-dawn-low: #f7a868;
+  --tr-sun: #fff1c4;
+  --tr-sun-glow: rgba(255, 226, 150, 0.42);
+  --tr-dawn-cloud: rgba(255, 236, 214, 0.85);
+  --tr-scene-silhouette: #3c3a3c;
+  --tr-scene-shadow: rgba(10, 30, 45, 0.3);
+  --tr-fog-top: #c9cdc9;
+  --tr-fog-low: #e4e3dc;
+  --tr-fog: rgba(244, 243, 237, 0.92);
+  --tr-fog-sea-top: #98a6a6;
+  --tr-fog-sea-low: #6c7b7d;
+  /* Round four (tea-race-element-design.md 2.3 and 2.5). Two-tone marks on the sea: a dark keyline
+     under every coloured mark on the water, so it clears 3:1 on at least one tone on every band. */
+  --tr-select-edge: #3a2210;
+  --tr-label-halo: rgba(248, 241, 224, 0.86);
+  /* The chart's own colours, which replace the fixed CHART palette in both modes. */
+  --tr-tea: #f3c35a;
+  --tr-tea-ink: #7a4b0c;
+  --tr-race: #f3c35a;
+  --tr-struck: #8b8f93;
+  --tr-damage: #b3261e;
+  --tr-storm: #eef2f4;
+  --tr-storm-ink: #3d4a57;
+  --tr-storm-cell: #1c2632;
+  --tr-lightning: #fff6c8;
+  --tr-pirate: #1e1410;
+  --tr-pirate-bone: #efe3c6;
+  --tr-pirate-lane: #4a0f0b;
+  --tr-wind: #e8c574;
+  --tr-calm: #a12d27;
+  --tr-errand: #2f6fb8;
+  --tr-rival-ring: #fff6e2;
+  /* The deep-water band (far ocean) under the mid sea, and fog of the sea (phase 3). The scenes'
+     --tr-fog above already names the closing scene's fog, so the sea's veil is --tr-sea-fog. */
+  --tr-sea-abyss: #154866;
+  --tr-sea-fog: rgba(196, 214, 222, 0.55);
+  /* The bake's relief: north-west shore light, south-east shade, the land's shadow on the water. */
+  --tr-relief-light: rgba(255, 248, 220, 0.35);
+  --tr-relief-shade: rgba(20, 40, 10, 0.3);
+  --tr-land-shadow: rgba(10, 30, 40, 0.28);
+  /* Captain colours as text (theme.ts captainInk): AA on the card in each mode. */
+  --tr-cap-ink-1: #7f5310;
+  --tr-cap-ink-2: #2b675f;
+  --tr-cap-ink-3: #a0323b;
+  --tr-cap-ink-4: #4a5296;
+  --tr-cap-ink-5: #56601c;
+  --tr-cap-ink-6: #7e4672;
 }
 :root[data-theme="dark"] {
   --ui-ground: #0d1419;
@@ -200,11 +258,59 @@
   --tr-coin-dark: #8a5d0e;
   --tr-specular: rgba(255, 236, 200, 0.22);
   --tr-specular-soft: rgba(255, 230, 180, 0.08);
-  --tr-shadow-contact: rgba(0, 0, 0, 0.45);
-  --tr-shadow-ambient: rgba(0, 0, 0, 0.5);
+  --tr-shadow-contact: rgba(0, 0, 0, 0.55);
+  --tr-shadow-ambient: rgba(0, 0, 0, 0.66);
   --tr-bevel-dark: rgba(0, 0, 0, 0.45);
   --tr-seal-glow: rgba(255, 120, 90, 0.4);
   --tr-quiet-rule: rgba(240, 204, 120, 0.2);
+  --tr-cloud-shadow: rgba(0, 4, 10, 0.32);
+  --tr-vignette: rgba(0, 0, 0, 0.5);
+  /* Lantern light: a warm glow on the rails' inner edge and under the cards. */
+  --tr-lantern: rgba(255, 176, 84, 0.22);
+  --tr-lantern-soft: rgba(255, 176, 84, 0.09);
+  --tr-tour-scrim: rgba(4, 7, 10, 0.74);
+  --tr-dawn-top: #1d2c48;
+  --tr-dawn-mid: #7a4a4a;
+  --tr-dawn-low: #d98a4e;
+  --tr-sun: #ffd98a;
+  --tr-sun-glow: rgba(255, 190, 110, 0.32);
+  --tr-dawn-cloud: rgba(120, 80, 84, 0.8);
+  --tr-scene-silhouette: #0e0f14;
+  --tr-scene-shadow: rgba(0, 0, 0, 0.45);
+  --tr-fog-top: #232a30;
+  --tr-fog-low: #3a4146;
+  --tr-fog: rgba(110, 120, 124, 0.55);
+  --tr-fog-sea-top: #1c2529;
+  --tr-fog-sea-low: #0d1316;
+  --tr-select-edge: #0a0602;
+  --tr-label-halo: rgba(10, 16, 22, 0.86);
+  --tr-tea: #e0ae55;
+  --tr-tea-ink: #e8b860;
+  --tr-race: #e0ae55;
+  --tr-struck: #7d858c;
+  --tr-damage: #ff8f80;
+  --tr-storm: #8fa0ad;
+  --tr-storm-ink: #0b1620;
+  --tr-storm-cell: #04080c;
+  --tr-lightning: #fff2b0;
+  --tr-pirate: #120a06;
+  --tr-pirate-bone: #efe3c6;
+  --tr-pirate-lane: #ff9a8a;
+  --tr-wind: #f0cc78;
+  --tr-calm: #ec8a7c;
+  --tr-errand: #8fb6ea;
+  --tr-rival-ring: #f2e3c4;
+  --tr-sea-abyss: #06131e;
+  --tr-sea-fog: rgba(4, 10, 16, 0.62);
+  --tr-relief-light: rgba(255, 214, 150, 0.16);
+  --tr-relief-shade: rgba(0, 0, 0, 0.5);
+  --tr-land-shadow: rgba(0, 0, 0, 0.55);
+  --tr-cap-ink-1: #d9a05b;
+  --tr-cap-ink-2: #6fa8a0;
+  --tr-cap-ink-3: #d77a83;
+  --tr-cap-ink-4: #8d94c4;
+  --tr-cap-ink-5: #a8b06a;
+  --tr-cap-ink-6: #c08fb4;
 }
 
 body {
@@ -295,12 +401,9 @@ button:focus:not(:focus-visible) {
   }
 }
 
-/* Event cards stack above the floating turn bar rather than over it. */
-.tr-event-stack { bottom: calc(0.9rem + 72px); }
-@media (max-width: 720px) {
-  /* On a phone the turn bar is docked along the foot of the screen (GameScreen's turnBarDocked). */
-  .tr-event-stack { bottom: calc(0.9rem + 84px); }
-}
+/* Event cards stack above the command deck: --tr-deck-h is the deck's measured height, set on the
+   game screen's root by GameScreen (useDeckHeight). The fallback is for a screen with no deck. */
+.tr-event-stack { bottom: calc(0.9rem + var(--tr-deck-h, 72px)); }
 
 /*
  * The panels over the chart (GameScreen's usePanelLayout holds the same widths). They slide in from
@@ -366,7 +469,6 @@ button:focus:not(:focus-visible) {
     line-clamp: 2;
     overflow: hidden;
   }
-  .tr-era-track { flex: 1 1 90px !important; min-width: 90px !important; }
   .tr-header { padding: 0.4rem 0.7rem !important; gap: 0.4rem !important; }
   .tr-header button { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; }
 }
@@ -589,15 +691,6 @@ button:focus:not(:focus-visible) {
   text-overflow: ellipsis;
 }
 .tr-hud-counter__value small { font-size: 0.72em; font-weight: 500; color: var(--tr-hud-text-soft); }
-
-/*
- * A bridge for MapView's zoom buttons, drawn inline, until they adopt the card classes above.
- */
-.tr-zoom > button {
-  border-radius: 10px !important;
-  border-color: var(--tr-hairline) !important;
-  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px var(--tr-shadow-contact), 0 10px 22px -10px var(--tr-shadow-ambient) !important;
-}
 
 /* ---- Command-card buttons ------------------------------------------------------------------ */
 
@@ -894,29 +987,6 @@ button:focus:not(:focus-visible) {
   100% { opacity: 0; transform: translate(calc(var(--dx) * 1.15), calc(var(--dy) + 22px)) scale(0.8) rotateY(calc(var(--spin) * 2)); }
 }
 
-/* Floating text on the chart ("+£240" at the port). Position its left/top at the point it rises
-   from; it centres itself. Colour it inline or with --gain / --loss. */
-.tr-float-text {
-  position: absolute;
-  pointer-events: none;
-  white-space: nowrap;
-  font: 700 0.95rem/1 var(--tr-font-ui);
-  font-variant-numeric: tabular-nums lining-nums;
-  color: var(--tr-hud-text);
-  text-shadow: 0 0 2px var(--tr-float-halo), 0 0 6px var(--tr-float-halo), 0 0 12px var(--tr-float-halo);
-  transform: translate(-50%, 0);
-  animation: tr-float-rise calc(1500ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.tr-float-text--gain { color: var(--tr-gain); }
-.tr-float-text--loss { color: var(--tr-loss); }
-@keyframes tr-float-rise {
-  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.85); }
-  14% { opacity: 1; transform: translate(-50%, 0) scale(1.06); }
-  24% { transform: translate(-50%, -3px) scale(1); }
-  72% { opacity: 1; }
-  100% { opacity: 0; transform: translate(-50%, -32px) scale(1); }
-}
-
 /* An SVG selection ring under a ship: give the circle stroke-dasharray and this class to make the
    dashes march. Colour it with stroke="var(--tr-select)". */
 .tr-select-ring {
@@ -938,17 +1008,936 @@ button:focus:not(:focus-visible) {
 :root[data-motion="off"] .tr-drift {
   animation: none !important;
 }
-:root[data-motion="off"] .tr-float-text,
 :root[data-motion="off"] .tr-coin-burst { display: none; }
 :root[data-motion="off"] .tr-hud-btn,
 :root[data-motion="off"] .tr-hud-primary {
   transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .tr-float-text,
   .tr-coin-burst { display: none; }
   .tr-hud-btn:hover:not(:disabled),
   .tr-hud-btn:active:not(:disabled),
   .tr-hud-primary:hover:not(:disabled),
   .tr-hud-primary:active:not(:disabled) { transform: none; }
+}
+
+/* ==========================================================================================
+ * Round three (tea-race-command-deck-design.md).
+ * ========================================================================================== */
+
+/* ---- The Stage counter: a button with a slim meter, and its popover ------------------------ */
+
+button.tr-hud-counter--button {
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  grid-template-rows: auto auto auto;
+  row-gap: 0;
+  padding-bottom: 0.34rem;
+  transition: border-color calc(140ms * var(--tm-motion, 1)) ease, box-shadow calc(140ms * var(--tm-motion, 1)) ease;
+}
+button.tr-hud-counter--button:hover,
+button.tr-hud-counter--button[aria-expanded="true"] {
+  border-color: var(--tr-brass-bright);
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline-soft),
+    inset 0 1px 3px var(--tr-shadow-contact),
+    0 0 0 3px var(--tr-select-glow);
+}
+button.tr-hud-counter--button:focus-visible {
+  outline: 2px solid var(--tr-select);
+  outline-offset: 2px;
+}
+.tr-stage-meter {
+  position: relative;
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--tr-quiet-rule);
+  overflow: visible;
+}
+.tr-stage-meter__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--tr-brass), var(--tr-brass-bright));
+  box-shadow: 0 0 4px var(--tr-select-glow);
+}
+.tr-stage-meter__mark {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 8px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--tr-hud-text-soft);
+  opacity: 0.55;
+}
+.tr-stage-meter__mark[data-reached] { background: var(--tr-brass); opacity: 1; }
+
+.tr-stage-pop {
+  position: fixed;
+  z-index: 70;
+  width: min(300px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.7rem 0.85rem 0.6rem;
+  background-color: var(--tr-card-raised);
+}
+/* A little brass arrow up to the counter. */
+.tr-stage-pop::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: calc(50% - 6px);
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--tr-card-raised);
+  border-left: 1px solid var(--tr-hairline);
+  border-top: 1px solid var(--tr-hairline);
+}
+.tr-stage-track {
+  position: relative;
+  display: block;
+  height: 14px;
+  margin: 0.35rem 6px 0;
+}
+.tr-stage-track__line,
+.tr-stage-track__fill {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  height: 2px;
+  border-radius: 1px;
+}
+.tr-stage-track__line { right: 0; background: var(--tr-quiet-rule); }
+.tr-stage-track__fill { background: var(--tr-brass); }
+.tr-stage-track__dot {
+  position: absolute;
+  top: 1px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--tr-quiet-rule);
+  background: var(--tr-card-raised);
+}
+.tr-stage-track__dot[data-reached] {
+  border-color: var(--tr-coin-dark);
+  background: radial-gradient(circle at 38% 32%, var(--tr-brass-bright), var(--tr-brass) 70%);
+}
+.tr-stage-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0.6rem 0.55rem;
+  margin-bottom: 0.2rem;
+  border-radius: 9px;
+  background-color: var(--tr-hud-slot);
+  border: 1px solid var(--tr-hairline-soft);
+}
+
+/* ---- The alert feed narrating the rivals' turns -------------------------------------------- */
+
+.tr-alert-live {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.3rem 0.45rem;
+  border-left: 3px solid var(--tr-brass);
+  border-radius: 6px;
+  background-color: var(--tr-hud-slot);
+  box-shadow: inset 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-alert-new {
+  border-radius: 4px;
+  animation: tr-alert-flash calc(1400ms * var(--tm-motion, 1)) ease-out both;
+}
+@keyframes tr-alert-flash {
+  0% { opacity: 0; transform: translateX(-8px); background-color: var(--tr-select-glow); }
+  18% { opacity: 1; transform: none; }
+  100% { background-color: transparent; }
+}
+:root[data-motion="off"] .tr-alert-new,
+:root[data-motion="off"] .tr-alert-live { animation: none !important; }
+
+/* ---- The command card's grid: four columns, five for a ninth order on a wide screen --------- */
+.tr-cmd-grid { grid-template-columns: repeat(4, minmax(88px, 1fr)); }
+.tr-cmd-grid[data-wide] { grid-template-columns: repeat(5, minmax(84px, 1fr)); }
+@media (max-width: 1240px) {
+  .tr-cmd-grid[data-wide] { grid-template-columns: repeat(4, minmax(84px, 1fr)); }
+}
+
+/* ---- Standing orders ----------------------------------------------------------------------- */
+.tr-orders-line {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  margin-top: 2px;
+  font: 600 0.66rem/1.2 var(--tr-font-ui);
+  color: var(--tr-hud-accent);
+}
+.tr-orders-line__route {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tr-plot-banner {
+  position: absolute;
+  z-index: 34;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  margin: 0 auto;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  padding: 0.5rem 0.7rem;
+}
+
+/* ---- Dark mode: lantern light on the chrome ------------------------------------------------ */
+/* The rails get a warm inner glow along their parchment edge and the cards a faint warm underlight,
+   as if a lantern hung over the chart table. --tr-lantern is fully transparent by day. */
+:root[data-theme="dark"] .tr-hud-rail,
+:root[data-theme="dark"] .tr-hud-frame.tr-header,
+:root[data-theme="dark"] .tr-hud-frame.tr-command-deck {
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline),
+    inset 0 1px 0 1px var(--tr-specular-soft),
+    inset 0 0 18px var(--tr-lantern-soft),
+    0 0 0 1px var(--tr-wood-edge),
+    0 0 0 2px var(--tr-lantern-soft),
+    0 10px 30px -6px var(--tr-shadow-ambient);
+}
+:root[data-theme="dark"] .tr-hud-frame:not(.tr-header):not(.tr-command-deck),
+:root[data-theme="dark"] .tr-hud-card,
+:root[data-theme="dark"] .tr-panel {
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    inset 0 0 0 1px var(--tr-lantern-soft),
+    0 1px 2px var(--tr-shadow-contact),
+    0 0 26px -6px var(--tr-lantern),
+    0 22px 48px -12px var(--tr-shadow-ambient);
+}
+:root[data-theme="dark"] .tr-hud-counter {
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline-soft),
+    inset 0 1px 3px var(--tr-shadow-contact),
+    0 0 12px -4px var(--tr-lantern);
+}
+
+/* ---- The guided run's card (GuidedTour.tsx) ------------------------------------------------- */
+
+.tr-tour-card {
+  background-color: var(--tr-card-raised);
+  border-color: var(--tr-hairline);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    inset 0 0 0 4px var(--tr-card-raised),
+    inset 0 0 0 5px var(--tr-hairline-soft),
+    0 2px 3px var(--tr-shadow-contact),
+    0 24px 56px -14px var(--tr-shadow-ambient);
+}
+:root[data-theme="dark"] .tr-tour-card {
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    inset 0 0 0 4px var(--tr-card-raised),
+    inset 0 0 0 5px var(--tr-hairline-soft),
+    0 2px 3px var(--tr-shadow-contact),
+    0 0 34px -8px var(--tr-lantern),
+    0 24px 56px -14px var(--tr-shadow-ambient);
+}
+/* The step line: "Guided run: 3 of 9" on the left, the pips on the right. */
+.tr-tour-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.tr-tour-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.tr-tour-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  border: 1px solid var(--tr-brass);
+  background: transparent;
+  transition: width calc(200ms * var(--tm-motion, 1)) ease, background-color calc(200ms * var(--tm-motion, 1)) ease;
+}
+.tr-tour-pip[data-state="done"] { background: var(--tr-brass); }
+.tr-tour-pip[data-state="now"] {
+  width: 16px;
+  background: linear-gradient(90deg, var(--tr-brass), var(--tr-brass-bright));
+  border-color: var(--tr-coin-dark);
+}
+/* The card's primary button as a small wax seal: the end-turn button's look, a size down. */
+.kit-btn.tr-seal-btn {
+  border: 1px solid var(--tr-brass);
+  border-radius: 10px;
+  background: radial-gradient(130% 150% at 50% 0%, var(--tr-seal) 0%, var(--tr-seal) 45%, var(--tr-seal-dark) 100%);
+  background-color: var(--tr-seal-dark);
+  color: var(--tr-on-seal);
+  font-family: var(--tr-font-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 0 -1px 0 var(--tr-bevel-dark);
+  box-shadow:
+    inset 0 0 0 1px var(--tr-brass-bright),
+    inset 0 -3px 7px var(--tr-bevel-dark),
+    0 1px 2px var(--tr-shadow-contact),
+    0 6px 14px -6px var(--tr-seal-glow);
+}
+.kit-btn.tr-seal-btn:hover:not(:disabled) {
+  background: radial-gradient(130% 150% at 50% 0%, var(--tr-seal) 0%, var(--tr-seal) 45%, var(--tr-seal-dark) 100%);
+  filter: brightness(1.07);
+  border-color: var(--tr-brass-bright);
+}
+.kit-btn.tr-seal-btn:active:not(:disabled) {
+  filter: brightness(0.96);
+  box-shadow: inset 0 0 0 1px var(--tr-brass-bright), inset 0 2px 6px var(--tr-bevel-dark);
+}
+/* Its secondary buttons: parchment with a brass hairline. */
+.kit-btn.tr-tour-plain {
+  background-color: var(--tr-card);
+  border-color: var(--tr-hairline);
+  color: var(--tr-hud-text);
+  border-radius: 10px;
+}
+.kit-btn.tr-tour-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--tr-hud-text-soft);
+  text-decoration: underline;
+  text-decoration-color: var(--tr-hairline);
+  text-underline-offset: 3px;
+}
+/* The ring around the control being taught: brass, with a soft lit edge. */
+.tr-tour-ring {
+  border: 2px solid var(--tr-brass-bright);
+  border-radius: 12px;
+}
+:root[data-motion="off"] .tr-tour-pip { transition: none; }
+
+/* ---- The closing scenes (components/scenes/EndScene.tsx) ------------------------------------ */
+
+.tr-scene-sun { animation: tr-scene-rise calc(2600ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes tr-scene-rise {
+  from { transform: translateY(26px); opacity: 0.6; }
+  to { transform: none; opacity: 1; }
+}
+.tr-scene-rays {
+  opacity: 0.55;
+  animation: tr-scene-turn calc(90s * var(--tm-motion, 1)) linear infinite;
+}
+@keyframes tr-scene-turn { to { transform: rotate(360deg); } }
+.tr-scene-bob { animation: tr-scene-bob calc(3600ms * var(--tm-motion, 1)) ease-in-out infinite; }
+@keyframes tr-scene-bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(1.6px) rotate(-0.8deg); }
+}
+.tr-scene-pennant {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: tr-scene-flutter calc(1400ms * var(--tm-motion, 1)) ease-in-out infinite;
+}
+@keyframes tr-scene-flutter {
+  0%, 100% { transform: skewY(0deg) scaleX(1); }
+  50% { transform: skewY(-3deg) scaleX(0.96); }
+}
+.tr-scene-glitter { animation: tr-scene-glint calc(2200ms * var(--tm-motion, 1)) ease-in-out infinite; }
+@keyframes tr-scene-glint {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+.tr-scene-fog--far { animation: tr-scene-drift calc(36s * var(--tm-motion, 1)) ease-in-out infinite alternate; }
+.tr-scene-fog--near { animation: tr-scene-drift calc(22s * var(--tm-motion, 1)) ease-in-out infinite alternate-reverse; }
+@keyframes tr-scene-drift {
+  from { transform: translateX(-40px); }
+  to { transform: translateX(40px); }
+}
+:root[data-motion="off"] .tr-scene-sun,
+:root[data-motion="off"] .tr-scene-rays,
+:root[data-motion="off"] .tr-scene-bob,
+:root[data-motion="off"] .tr-scene-pennant,
+:root[data-motion="off"] .tr-scene-glitter,
+:root[data-motion="off"] .tr-scene-fog { animation: none !important; }
+/* A disabled order's hotkey does nothing, and its chip crowded the reason line: hide it. */
+.tr-hud-btn:disabled .tr-hud-key,
+.tr-hud-btn[aria-disabled="true"] .tr-hud-key { display: none; }
+
+/* ==========================================================================================
+ * Round four (tea-race-element-design.md 2.7, 2.8, 5.x).
+ * ========================================================================================== */
+
+.tr-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- The standard card, for any panel (bible 2.7 and 2.8) -----------------------------------
+ *
+ * <section class="tr-card">                       a parchment card, radius 12, elevation 1
+ *   <header class="tr-card__head">
+ *     <h3 class="tr-card__title">Commissions</h3>   display S
+ *     <span class="tr-card__aside tr-eyebrow">5 open</span>
+ *   </header>
+ *   <div class="tr-section">...</div>               a block inside, with a quiet rule above
+ *   <table class="tr-table">...</table>             tabular rows with quiet rules
+ * </section>
+ *
+ * .tr-card--raised for a card lifted above another (hover cards, popovers); .tr-card--sunk for a
+ * slot-like well; .tr-card--loss / --gain / --news for a 3px left rule in that tone.
+ */
+.tr-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--tr-hairline);
+  border-radius: 12px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font-family: var(--tr-font-ui);
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    0 1px 2px var(--tr-shadow-contact),
+    0 16px 36px -12px var(--tr-shadow-ambient);
+}
+.tr-panel-body .tr-card {
+  /* Inside a panel the cards sit on the panel's own face: a lighter shadow, no ambient drop. */
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-card--raised { background-color: var(--tr-card-raised); }
+.tr-card--sunk {
+  background-color: var(--tr-hud-slot);
+  border-color: var(--tr-quiet-rule);
+  box-shadow: inset 0 1px 3px var(--tr-shadow-contact);
+}
+.tr-card--loss { border-left: 3px solid var(--tr-loss); }
+.tr-card--gain { border-left: 3px solid var(--tr-gain); }
+.tr-card--news { border-left: 3px solid var(--tr-hud-accent); }
+.tr-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--tr-hairline-soft);
+}
+.tr-card__title {
+  margin: 0;
+  font-family: var(--tr-font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--tr-hud-text);
+}
+.tr-card__aside { text-align: right; }
+.tr-card p,
+.tr-card__body {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--tr-hud-text-soft);
+}
+.tr-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--tr-quiet-rule);
+}
+.tr-section:first-child { padding-top: 0; border-top: 0; }
+.tr-section__label {
+  font-family: var(--tr-font-ui);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tr-hud-text-soft);
+}
+.tr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--tr-font-ui);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--tr-hud-text);
+}
+.tr-table th {
+  padding: 0.25rem 0.4rem;
+  text-align: left;
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tr-hud-text-soft);
+}
+.tr-table td { padding: 0.3rem 0.4rem; border-top: 1px solid var(--tr-quiet-rule); }
+.tr-table td.tr-num, .tr-table th.tr-num { text-align: right; }
+.tr-table tr[data-lead] td { background-color: var(--ui-tint-brass); }
+
+/* ---- Panels: the shell's face and head ------------------------------------------------------ */
+.tr-panel { background-color: var(--tr-card); }
+.tr-panel .tr-panel-body { background-color: var(--tr-hud-slot); }
+.tr-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  padding: 0.45rem 0.5rem 0.45rem 0.85rem;
+  background-color: var(--tr-card);
+  border-bottom: 1px solid var(--tr-hairline);
+  box-shadow: 0 1px 0 var(--tr-hairline-soft);
+}
+.tr-panel-head__title {
+  font-family: var(--tr-font-display);
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--tr-hud-text);
+}
+.tr-close-btn,
+.tr-pop-close {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 8px;
+  background-color: var(--tr-card-raised);
+  color: var(--tr-hud-text-soft);
+  cursor: pointer;
+  transition: color calc(120ms * var(--tm-motion, 1)) ease, border-color calc(120ms * var(--tm-motion, 1)) ease, background-color calc(120ms * var(--tm-motion, 1)) ease;
+}
+.tr-pop-close { width: 32px; height: 32px; }
+.tr-close-btn:hover,
+.tr-pop-close:hover { color: var(--tr-hud-text); border-color: var(--tr-hairline); background-color: var(--tr-hud-slot); }
+.tr-close-btn:focus-visible,
+.tr-pop-close:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+@media (max-width: 720px), (pointer: coarse) {
+  .tr-pop-close { width: 40px; height: 40px; }
+}
+
+/* ---- The replay bar (rival turns, bible 5.20) ----------------------------------------------- */
+.tr-replay-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.6rem;
+  padding: 0.5rem 0.7rem 0.6rem 0.85rem;
+  overflow: hidden;
+  border-left: 3px solid var(--tr-replay-colour, var(--tr-brass));
+  background-color: var(--tr-card-raised);
+}
+.tr-replay-bar__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 1px var(--tr-select-edge);
+}
+.tr-replay-bar__who {
+  font-family: var(--tr-font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tr-replay-bar__count {
+  font: 600 0.68rem/1 var(--tr-font-ui);
+  color: var(--tr-hud-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.tr-replay-bar__progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--tr-brass), var(--tr-brass-bright));
+  transition: width calc(300ms * var(--tm-motion, 1)) ease;
+}
+
+/* ---- Minimap: a card frame round the sea ---------------------------------------------------- */
+.tr-hud-minimap {
+  border: 1px solid var(--tr-hairline);
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px var(--tr-card), 0 0 0 3px var(--tr-brass), 0 2px 6px var(--tr-shadow-contact);
+}
+.tr-hud-minimap:focus-visible { outline: 2px solid var(--tr-select); outline-offset: 4px; }
+
+/* ---- Command buttons: one shape in every state (G-25) --------------------------------------- */
+.tr-hud-btn.tr-cmd {
+  display: grid;
+  grid-template-rows: 22px auto auto;
+  align-content: center;
+  justify-items: center;
+  row-gap: 1px;
+  width: 100%;
+  min-width: 0;
+  height: 58px;
+  min-height: 58px;
+  padding: 0.2rem 0.35rem;
+  font-size: 0.78rem;
+  overflow: hidden;
+}
+.tr-cmd__icon { display: grid; place-items: center; height: 22px; }
+.tr-cmd__label {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.15;
+}
+.tr-cmd__reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  font: 500 0.64rem/1.12 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+  text-shadow: none;
+}
+/* Disabled: the icon stays, at 14px, so the reason fits under the label without the grid jumping. */
+.tr-hud-btn.tr-cmd[aria-disabled="true"] { grid-template-rows: 15px auto auto; }
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__icon { height: 15px; }
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__icon svg { width: 14px; height: 14px; }
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__label { font-size: 0.74rem; }
+.tr-hud-btn.tr-cmd[aria-pressed="true"] { color: var(--tr-on-wood); }
+.tr-hud-btn.tr-cmd[aria-pressed="true"][aria-disabled="true"] { color: var(--tr-hud-text-soft); }
+/* Compact (phone): the short reason at 12px, never truncated mid-word; a tap gives the whole one. */
+.tr-hud-btn.tr-cmd--compact {
+  height: 60px;
+  min-height: 60px;
+  padding: 0.15rem 0.2rem;
+  font-size: 0.76rem;
+}
+.tr-hud-btn.tr-cmd--compact .tr-cmd__reason {
+  font-size: 0.75rem;
+  line-height: 1.1;
+  font-weight: 600;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.tr-hud-btn.tr-cmd--compact[aria-disabled="true"] { grid-template-rows: 13px auto auto; }
+.tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon { height: 13px; }
+.tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon svg { width: 12px; height: 12px; }
+.tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__label { font-size: 0.7rem; }
+/* The grid: five columns once a tenth slot (More) is in play. */
+.tr-cmd-grid[data-wide] { grid-template-columns: repeat(5, minmax(76px, 1fr)); }
+@media (max-width: 1240px) {
+  .tr-cmd-grid[data-wide] { grid-template-columns: repeat(5, minmax(68px, 1fr)); }
+}
+/* A tapped disabled order's reason, above the deck. */
+.tr-cmd-explain {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  bottom: calc(100% + 8px);
+  z-index: 50;
+  width: fit-content;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 0.5rem 0.75rem;
+  font: 500 0.82rem/1.35 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+  background-color: var(--tr-card-raised);
+}
+
+/* ---- Command popovers: More, the Load and Sell pickers, the ship classes -------------------- */
+.tr-cmd-pop {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.6rem 0.65rem;
+  background-color: var(--tr-card-raised);
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+}
+.tr-cmd-pop::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: calc(var(--tr-pop-arrow, 50%) - 6px);
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--tr-card-raised);
+  border-right: 1px solid var(--tr-hairline);
+  border-bottom: 1px solid var(--tr-hairline);
+}
+.tr-cmd-pop__head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.tr-cmd-more-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.tr-pick-list { display: flex; flex-direction: column; gap: 4px; }
+.tr-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 40px;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--tr-hairline);
+  border-radius: 9px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font: 600 0.82rem/1.2 var(--tr-font-ui);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 1px var(--tr-shadow-contact);
+  transition: transform calc(140ms * var(--tm-motion, 1)) ease, box-shadow calc(140ms * var(--tm-motion, 1)) ease, border-color calc(140ms * var(--tm-motion, 1)) ease;
+}
+.tr-pick:hover:not([aria-disabled="true"]) {
+  border-color: var(--tr-brass);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 0 0 3px var(--tr-select-glow);
+}
+.tr-pick:active:not([aria-disabled="true"]) { transform: scale(0.98); }
+.tr-pick:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+.tr-pick[aria-disabled="true"] {
+  cursor: default;
+  background-color: var(--tr-hud-slot);
+  border-color: var(--tr-quiet-rule);
+  color: var(--tr-hud-text-soft);
+  box-shadow: inset 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-pick__name { flex: 1 1 auto; min-width: 0; }
+.tr-pick__name small { font-weight: 500; color: var(--tr-hud-text-soft); }
+.tr-pick__star { color: var(--tr-hud-accent); }
+.tr-pick__value { flex: 0 0 auto; font-variant-numeric: tabular-nums; color: var(--tr-hud-accent); }
+.tr-pick[aria-disabled="true"] .tr-pick__value { color: var(--tr-hud-text-soft); font-weight: 500; }
+.tr-pick-note { margin: 0; font: 400 0.72rem/1.35 var(--tr-font-ui); color: var(--tr-hud-text-soft); }
+
+/* ---- The phone menu's orders ---------------------------------------------------------------- */
+.tr-menu-orders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.4rem 0 0.5rem;
+  border-bottom: 1px solid var(--tr-quiet-rule);
+  margin-bottom: 0.2rem;
+}
+.tr-menu-orders > *,
+.tr-menu-orders .kit-btn { width: 100%; }
+
+/* ---- Group selection: the stacked portraits ------------------------------------------------- */
+.tr-group-stack { display: inline-flex; align-items: center; flex: 0 0 auto; padding-right: 2px; }
+.tr-group-stack__ship {
+  position: relative;
+  display: inline-block;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--tr-card), 0 2px 5px var(--tr-shadow-contact);
+}
+.tr-group-badge {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--tr-select);
+  color: var(--tr-select-edge);
+  box-shadow: 0 0 0 1px var(--tr-select-edge);
+  font: 700 0.7rem/18px var(--tr-font-ui);
+  text-align: center;
+}
+
+/* ---- The end-turn seal: states and the phone (G-12, G-36, G-43) ----------------------------- */
+.tr-seal-stack { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.tr-seal-stack small { font: 600 0.66rem/1.2 var(--tr-font-ui); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.92; }
+/* Waiting while the rivals sail: quieter wax, no breath. A press still skips and rolls. */
+/*
+ * The seal's label changes under the press: during the rivals' replay a click skips the replay in
+ * the capture phase (useSkipOnInput), React redraws the label at once, and a click aimed at a
+ * removed inner span never reaches the button's onClick. With its children transparent to the
+ * pointer, the click always targets the button itself, which survives the redraw.
+ */
+.tr-hud-primary > * { pointer-events: none; }
+.tr-hud-primary--waiting {
+  filter: saturate(0.55) brightness(0.92);
+  border-color: var(--tr-rope);
+}
+.tr-hud-primary--confirm { border-color: var(--tr-brass-bright); }
+/* Motion off (or reduced motion): "ready" still shows, as a still glow ring rather than a breath. */
+:root[data-motion="off"] .tr-hud-primary--ready::after {
+  opacity: 0.6;
+  box-shadow: 0 0 0 3px var(--tr-seal-glow), 0 0 14px 3px var(--tr-seal-glow);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-hud-primary--ready::after {
+    opacity: 0.6;
+    box-shadow: 0 0 0 3px var(--tr-seal-glow), 0 0 14px 3px var(--tr-seal-glow);
+  }
+}
+/* On a phone the seal is at most 124px wide and two words; it never wraps to three lines. */
+.tr-command-deck--phone .tr-hud-primary {
+  min-width: 84px;
+  max-width: 124px;
+  min-height: 56px;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.98rem;
+  line-height: 1.12;
+}
+
+/* ---- The alert feed (G-14, G-15, G-41, and "In force", G-06) -------------------------------- */
+.tr-alert-feed {
+  width: 250px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem 0.5rem 0.5rem;
+  max-height: 45%;
+  overflow-y: auto;
+}
+.tr-alert-fold {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 8px;
+  background: none;
+  color: var(--tr-hud-text-soft);
+  cursor: pointer;
+}
+.tr-alert-chip { min-height: 40px; padding: 0 0.8rem; font-size: 0.8rem; }
+.tr-alert-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  width: 100%;
+  min-height: 32px;
+  padding: 0.25rem 0.35rem;
+  border: 0;
+  border-left: 2px solid var(--tr-quiet-rule);
+  border-radius: 0 6px 6px 0;
+  background: none;
+  font: 400 0.74rem/1.3 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+  text-align: left;
+  cursor: pointer;
+}
+button.tr-alert-item:hover { background-color: var(--ui-hover); border-left-color: var(--tr-brass); }
+button.tr-alert-item:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 1px; }
+.tr-alert-item--static { cursor: default; }
+.tr-alert-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--tr-select-edge);
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .tr-alert-item, .tr-inforce__chip { min-height: 40px; }
+  .tr-alert-item { align-items: center; }
+  .tr-alert-fold { width: 40px; height: 40px; }
+}
+.tr-alert-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  background-color: var(--tr-hud-slot);
+  border: 1px solid var(--tr-hairline-soft);
+  font: 600 0.74rem/1.3 var(--tr-font-ui);
+}
+.tr-inforce {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.35rem 0.4rem 0.4rem;
+  border-radius: 8px;
+  background-color: var(--tr-hud-slot);
+  border: 1px solid var(--tr-hairline-soft);
+}
+.tr-inforce__claim {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+  font: 400 0.72rem/1.35 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+}
+.tr-inforce__claim strong { color: var(--tr-seal); }
+:root[data-theme="dark"] .tr-inforce__claim strong { color: var(--tr-loss); }
+.tr-inforce__chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.tr-inforce__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 28px;
+  padding: 0.15rem 0.3rem 0.15rem 0.4rem;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 14px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font: 600 0.72rem/1.2 var(--tr-font-ui);
+}
+button.tr-inforce__chip { cursor: pointer; }
+button.tr-inforce__chip:hover { border-color: var(--tr-brass); }
+.tr-inforce__left {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 9px;
+  border: 1.5px solid var(--tr-brass);
+  color: var(--tr-hud-text-soft);
+  font: 700 0.64rem/1 var(--tr-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- The claim counter in the bar: seal red ------------------------------------------------- */
+.tr-hud-counter--claim { border-color: var(--tr-seal); }
+.tr-hud-counter--claim .tr-hud-counter__icon {
+  background: radial-gradient(circle at 38% 32%, var(--tr-seal), var(--tr-seal-dark) 75%);
+  border-color: var(--tr-seal-dark);
+  color: var(--tr-on-seal);
+}
+
+/* ---- Standing orders: the cancel button (40px on touch from .tr-icon-btn) ------------------- */
+.tr-orders-cancel {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 6px;
+  background: none;
+  color: var(--tr-hud-text-soft);
+  cursor: pointer;
 }

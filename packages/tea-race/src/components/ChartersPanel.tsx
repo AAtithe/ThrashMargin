@@ -1,7 +1,8 @@
 import { charterText, chartersOn } from '../sim/charters';
 import { regionName } from '../sim/content';
-import { FONT, UI, money } from '../theme';
-import { Label, Panel, bodySmall, dataText } from './ui';
+import { FONT, HUD, UI, money } from '../theme';
+import { Label, Panel, bodySmall, dataText, labelStyle, progressFill, progressTrack, tile } from './ui';
+import { CaptainBanner } from './Art';
 import type { Captain, Charter, GameState } from '../sim/types';
 
 /**
@@ -17,13 +18,13 @@ export default function ChartersPanel({ state, captain }: { state: GameState; ca
         {(captain.charters ?? []).map(c => (
           <CharterCard key={c.id} charter={c} colour={captain.colour} />
         ))}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', borderTop: `1px solid ${UI.rule}`, paddingTop: '0.4rem' }}>
-          <span style={{ ...dataText, fontSize: '0.6rem', letterSpacing: '0.14em', color: UI.textFaint, textTransform: 'uppercase' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.4rem' }}>
+          <span style={{ ...labelStyle, color: UI.textFaint, textTransform: 'uppercase' }}>
             What their owners want
           </span>
           {rivals.map(r => (
             <span key={r.id} style={{ ...bodySmall, fontSize: '0.72rem', display: 'flex', gap: '0.35rem', alignItems: 'baseline' }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: r.colour, flex: '0 0 auto', alignSelf: 'center' }} />
+              <span style={{ alignSelf: 'center', display: 'inline-flex' }}><CaptainBanner colour={r.colour} size={14} /></span>
               <span style={{ color: UI.textSoft }}>
                 {(r.charters ?? []).map(c => `${charterText(c).toLowerCase()} (${c.progress}/${c.target})`).join('; ') || 'nothing in hand'}
               </span>
@@ -42,7 +43,7 @@ function CharterCard({ charter: c, colour }: { charter: Charter; colour: string 
       <Seal colour={colour} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', flex: 1, minWidth: 0 }}>
         <span style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'baseline' }}>
-          <span style={{ fontFamily: FONT.display, fontSize: '0.84rem', color: UI.text }}>{charterText(c)}</span>
+          <span style={{ fontFamily: FONT.display, fontSize: '0.88rem', fontWeight: 600, color: UI.text }}>{charterText(c)}</span>
           <span style={{ ...dataText, fontSize: '0.7rem', color: UI.brass, whiteSpace: 'nowrap' }}>{money(c.reward)}</span>
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -67,37 +68,26 @@ function CharterCard({ charter: c, colour }: { charter: Charter; colour: string 
 function Seal({ colour }: { colour: string }) {
   return (
     <svg width={34} height={38} viewBox="0 0 34 38" style={{ flex: '0 0 auto' }} aria-hidden="true">
-      <rect x={1} y={1} width={26} height={32} fill={UI.panel} stroke={UI.ruleStrong} strokeWidth={1} />
+      <rect x={1} y={1} width={26} height={32} rx={2} fill={HUD.cardRaised} stroke={HUD.hairline} strokeWidth={1} />
       <path d="M5 8 H23 M5 12 H23 M5 16 H19 M5 20 H21" stroke={UI.textFaint} strokeWidth={0.8} />
-      <circle cx={24} cy={28} r={8} fill={colour} stroke={UI.text} strokeWidth={0.6} />
-      <circle cx={24} cy={28} r={5} fill="none" stroke={UI.panel} strokeWidth={0.8} opacity={0.8} />
-      <path d="M21.5 28 l2 2 l3.5 -4" fill="none" stroke={UI.panel} strokeWidth={1} />
+      <circle cx={24} cy={28} r={8} fill={colour} stroke={HUD.woodEdge} strokeWidth={0.8} />
+      <circle cx={24} cy={28} r={5} fill="none" stroke={HUD.sail} strokeWidth={0.8} opacity={0.8} />
+      <path d="M21.5 28 l2 2 l3.5 -4" fill="none" stroke={HUD.woodEdge} strokeWidth={1.2} />
     </svg>
   );
 }
 
 const card: React.CSSProperties = {
   display: 'flex',
-  gap: '0.55rem',
+  gap: '0.6rem',
   alignItems: 'flex-start',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  padding: '0.45rem 0.5rem',
+  ...tile,
+  padding: '0.55rem 0.65rem',
 };
 
-const track: React.CSSProperties = {
-  flex: 1,
-  height: 6,
-  background: UI.panelRaised,
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 3,
-  overflow: 'hidden',
-  display: 'block',
-};
+const track: React.CSSProperties = { ...progressTrack, flex: 1, height: 6 };
 
 const fill: React.CSSProperties = {
-  display: 'block',
-  height: '100%',
-  background: UI.brass,
+  ...progressFill,
   transition: 'width 400ms ease',
 };

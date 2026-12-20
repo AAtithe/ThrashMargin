@@ -2,28 +2,54 @@
  * The alert feed: the latest lines of the chronicle as a short stack down the left of the chart, the
  * way an RTS lists "unit under attack" and "construction complete". An item that names a port is a
  * button that sends the chart there. Folds to a single chip.
+ *
+ * Round four (tea-race-element-design.md 5.4 and 5.6):
+ *   - "In force" at its head: the declaration standing and the world events (strikes, embargoes,
+ *     gluts, shortages, bounties) as drawn chips, replacing the news line and the declaration banner
+ *     that each cost the chart a strip of height (G-06).
+ *   - One line per action, not per lot: a ship loading three lots reads "loads 3 Cloth at Liverpool"
+ *     (G-14).
+ *   - Notes from the HUD itself (a group order's summary) at the top, until the next turn.
+ *   - Only new lines are announced, through a separate visually hidden live region; the list is not
+ *     live, so a re-render during the replay never re-reads it (G-41).
+ *   - Items, the fold button and the folded chip are 40px tall on touch (G-15).
  */
-import { type CSSProperties } from 'react';
-import { FONT, UI, HUD } from '../../theme';
-import type { Captain, LogEntry, LogKind, PortId } from '../../sim/types';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { FONT, UI, HUD, money } from '../../theme';
+import { goodName, portName } from '../../sim/content';
+import { BOUNTY_PER_UNIT, GLUT_FACTOR, SHORTAGE_FACTOR } from '../../sim/events';
+import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH } from '../../sim/rules';
+import type { Captain, GameState, LogEntry, LogKind, PortId, WorldEvent } from '../../sim/types';
 import { portInText } from './geo';
+import { IconBounty, IconDeclare, IconEmbargo, IconFold, IconGlut, IconShortage, IconStrike } from './HudIcons';
 
 const TONE: Partial<Record<LogKind, string>> = {
   deliver: HUD.gain,
   storm: HUD.loss,
   piracy: HUD.loss,
   missed: HUD.loss,
+  wages: HUD.loss,
   lapse: UI.warn,
   declare: UI.warn,
   victory: UI.brass,
   teaRace: UI.brass,
+  renown: UI.brass,
   arrive: UI.verdigris,
   share: UI.verdigris,
   ship: UI.verdigris,
+  season: HUD.hudAccent,
+  era: HUD.hudAccent,
 };
 
 /** Kinds that are routine noise in a feed meant for what changed. */
 const QUIET: Set<LogKind> = new Set(['roll']);
+
+/** A line the HUD writes itself (not the sim's log), e.g. what a group order did and skipped. */
+export interface HudNote {
+  id: number;
+  text: string;
+  tone?: 'gain' | 'loss' | 'warn';
+}
 
 export interface AlertFeedProps {
   log: LogEntry[];
@@ -34,50 +60,209 @@ export interface AlertFeedProps {
   onJump: (port: PortId) => void;
   style?: CSSProperties;
   limit?: number;
+  /** Entries the latest step wrote: they arrive with a brief brass flash. */
+  fresh?: Set<number>;
+  /** While the rivals' turns replay: the step being shown, narrated at the head of the feed. */
+  live?: { key: string | number; text: string; colour: string; who: string } | null;
+  /** What stands in force: the world events and a declaration. */
+  events?: WorldEvent[];
+  declaration?: GameState['declaration'];
+  notes?: HudNote[];
 }
 
-export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6 }: AlertFeedProps) {
-  const recent = log.filter(e => !QUIET.has(e.kind) && e.round >= round - 1).slice(-limit).reverse();
+/** One line of the feed: a log entry, or several of one action folded together. */
+interface Line {
+  key: number;
+  seqs: number[];
+  kind: LogKind;
+  captainId: string | null;
+  text: string;
+  port: PortId | null;
+}
+
+const BUY = /^(.+?) loads (.+?) at (.+?) for £([\d,]+)/;
+
+/**
+ * Fold a turn's loading into one line per ship and port: "Cutty Sark loads 3 Cloth at Liverpool
+ * (£156)", or "loads 2 Cloth, 1 Tea" when the goods differ. Reads the sim's own sentence; a line that
+ * does not match is left as it is.
+ */
+export function groupLines(entries: LogEntry[]): Line[] {
+  const out: Line[] = [];
+  const buys = new Map<string, { line: Line; goods: Map<string, number>; total: number; ship: string; at: string }>();
+  for (const e of entries) {
+    const m = e.kind === 'buy' ? BUY.exec(e.text) : null;
+    if (m) {
+      const [, ship, good, at, price] = m;
+      const k = `${e.turn}|${e.captainId}|${ship}|${at}`;
+      const g = buys.get(k);
+      if (g) {
+        g.goods.set(good, (g.goods.get(good) ?? 0) + 1);
+        g.total += Number(price.replace(/,/g, ''));
+        g.line.seqs.push(e.seq);
+        g.line.key = e.seq;
+        continue;
+      }
+      const line: Line = { key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portInText(at) };
+      buys.set(k, { line, goods: new Map([[good, 1]]), total: Number(price.replace(/,/g, '')), ship, at });
+      out.push(line);
+      continue;
+    }
+    out.push({ key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portInText(e.text) });
+  }
+  for (const g of buys.values()) {
+    if (g.line.seqs.length < 2) continue;
+    const goods = [...g.goods.entries()].map(([good, n]) => `${n} ${good}`).join(', ');
+    g.line.text = `${g.ship} loads ${goods} at ${g.at} (${money(g.total)} in all).`;
+  }
+  return out;
+}
+
+const EVENT_LOOK: Record<WorldEvent['kind'], { icon: (p: { size?: number }) => ReactNode; tone: string }> = {
+  strike: { icon: IconStrike, tone: HUD.loss },
+  embargo: { icon: IconEmbargo, tone: HUD.loss },
+  glut: { icon: IconGlut, tone: UI.warn },
+  shortage: { icon: IconShortage, tone: HUD.gain },
+  bounty: { icon: IconBounty, tone: HUD.gain },
+};
+
+/** The consequence, stated as a rule rather than as prose: this is read mid-decision. */
+function effect(e: WorldEvent): string {
+  switch (e.kind) {
+    case 'strike':
+      return `${portName(e.port!)} shut`;
+    case 'embargo':
+      return `No ${goodName(e.good!)} loaded`;
+    case 'glut':
+      return `${goodName(e.good!)} ×${GLUT_FACTOR}`;
+    case 'shortage':
+      return `${goodName(e.good!)} ×${SHORTAGE_FACTOR}`;
+    case 'bounty':
+      return `${goodName(e.good!)} +£${BOUNTY_PER_UNIT}`;
+  }
+}
+
+export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [] }: AlertFeedProps) {
+  const lines = useMemo(() => {
+    const recent = log.filter(e => !QUIET.has(e.kind) && e.round >= round - 1);
+    return groupLines(recent).slice(-limit).reverse();
+  }, [log, round, limit]);
   const colourOf = (id: string | null) => captains.find(c => c.id === id)?.colour ?? UI.textFaint;
+  const inForce = events.length + (declaration ? 1 : 0);
+
+  // What the screen reader hears: only the lines a step has just written, said once.
+  const [said, setSaid] = useState('');
+  const lastFresh = useRef<Set<number> | undefined>(undefined);
+  useEffect(() => {
+    if (!fresh || fresh === lastFresh.current || fresh.size === 0) return;
+    lastFresh.current = fresh;
+    const news = groupLines(log.filter(e => fresh.has(e.seq) && !QUIET.has(e.kind)));
+    if (news.length) setSaid(news.map(l => l.text).join(' '));
+  }, [fresh, log]);
+  const liveRegion = (
+    <span className="tr-visually-hidden" aria-live="polite" aria-atomic="true">
+      {said}
+    </span>
+  );
 
   if (!open) {
     return (
-      <button type="button" className="tr-hud-btn" style={{ ...chip, ...style }} onClick={() => onToggle(true)} aria-expanded={false} id="cmd-alerts-open">
-        Alerts{recent.length > 0 ? ` (${recent.length})` : ''}
-      </button>
+      <>
+        {liveRegion}
+        <button type="button" className="tr-hud-btn tr-alert-chip" style={style} onClick={() => onToggle(true)} aria-expanded={false} id="cmd-alerts-open">
+          {live ? `${live.who}'s turn` : `Alerts${lines.length > 0 ? ` (${lines.length})` : ''}${inForce ? ` · ${inForce} in force` : ''}`}
+        </button>
+      </>
     );
   }
 
+  const declarer = declaration ? captains.find(c => c.id === declaration.captainId) : null;
+
   return (
-    <section className="tr-hud-frame tr-card-enter" style={{ ...feed, ...style }} aria-label="Alerts">
+    <section className="tr-hud-frame tr-card-enter tr-alert-feed" style={style} aria-label="Alerts">
+      {liveRegion}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
-        <span style={{ fontFamily: FONT.ui, fontSize: '0.6rem', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', color: soft }}>
-          Alerts · round {round}
-        </span>
-        <button type="button" className="tr-icon-btn" onClick={() => onToggle(false)} aria-label="Fold the alerts" aria-expanded style={foldBtn}>
-          –
+        <span className="tr-eyebrow">Alerts · round {round}</span>
+        <button type="button" className="tr-icon-btn tr-alert-fold" onClick={() => onToggle(false)} aria-label="Fold the alerts" aria-expanded>
+          <IconFold size={14} />
         </button>
       </div>
-      {recent.length === 0 ? (
-        <span style={{ fontFamily: FONT.body, fontSize: '0.76rem', color: soft }}>Quiet seas.</span>
-      ) : (
-        <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 3 }} aria-live="polite">
-          {recent.map(e => {
-            const port = portInText(e.text);
-            const body = (
-              <>
-                <span style={{ width: 7, height: 7, borderRadius: '50%', background: colourOf(e.captainId), flex: '0 0 auto', marginTop: 5 }} />
-                <span style={{ flex: 1, minWidth: 0, color: TONE[e.kind] ?? text }}>{e.text}</span>
-              </>
-            );
-            return (
-              <li key={e.seq}>
-                {port ? (
-                  <button type="button" style={item} onClick={() => onJump(port)} title="Show on the chart">
+
+      {inForce > 0 && (
+        <div className="tr-inforce" aria-label="In force">
+          <span className="tr-eyebrow">In force</span>
+          {declaration && (
+            <div className="tr-inforce__claim" role="note">
+              <span style={{ color: HUD.seal, display: 'inline-flex' }}><IconDeclare size={16} /></span>
+              <span>
+                <strong>{declarer?.name ?? 'A captain'} has claimed the company.</strong> {declaration.turnsRemaining} of {DECLARATION_TURNS} turns left; at the close they must still hold {SHARE_MAJORITY} shares, {money(VICTORY_CASH)} and a ship.
+              </span>
+            </div>
+          )}
+          {events.length > 0 && (
+            <div className="tr-inforce__chips">
+              {events.map(e => {
+                const look = EVENT_LOOK[e.kind];
+                const left = e.until - round + 1;
+                const Icon = look.icon;
+                const body = (
+                  <>
+                    <span style={{ color: look.tone, display: 'inline-flex' }}><Icon size={14} /></span>
+                    <span>{effect(e)}</span>
+                    <span className="tr-inforce__left" aria-label={`${left} ${left === 1 ? 'round' : 'rounds'} left`}>{left}</span>
+                  </>
+                );
+                return e.port ? (
+                  <button key={e.id} type="button" className="tr-inforce__chip" title={`${e.detail} (${left} ${left === 1 ? 'round' : 'rounds'} left). Show on the chart.`} onClick={() => onJump(e.port!)}>
                     {body}
                   </button>
                 ) : (
-                  <div style={{ ...item, cursor: 'default' }}>{body}</div>
+                  <span key={e.id} className="tr-inforce__chip" title={`${e.detail} (${left} ${left === 1 ? 'round' : 'rounds'} left)`}>
+                    {body}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {notes.length > 0 && (
+        <ul className="tr-alert-notes">
+          {notes.map(n => (
+            <li key={n.id} style={{ color: n.tone === 'loss' ? HUD.loss : n.tone === 'gain' ? HUD.gain : n.tone === 'warn' ? UI.warn : text }}>
+              {n.text}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* The step's own line, unless the log already printed the same words just below. */}
+      {live && !lines.some(l => l.text === live.text) && (
+        <div key={live.key} className="tr-alert-live tr-card-enter" style={{ borderLeftColor: live.colour }}>
+          <span className="tr-eyebrow">{live.who} · now</span>
+          <span style={{ fontFamily: FONT.body, fontSize: '0.76rem', lineHeight: 1.3, color: text }}>{live.text}</span>
+        </div>
+      )}
+      {lines.length === 0 ? (
+        <span style={{ fontFamily: FONT.body, fontSize: '0.76rem', color: soft }}>Quiet seas.</span>
+      ) : (
+        <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {lines.map(l => {
+            const body = (
+              <>
+                <span className="tr-alert-dot" style={{ background: colourOf(l.captainId) }} />
+                <span style={{ flex: 1, minWidth: 0, color: TONE[l.kind] ?? text }}>{l.text}</span>
+              </>
+            );
+            return (
+              <li key={l.key} className={l.seqs.some(s => fresh?.has(s)) ? 'tr-alert-new' : undefined}>
+                {l.port ? (
+                  <button type="button" className="tr-alert-item" onClick={() => onJump(l.port!)} title="Show on the chart">
+                    {body}
+                  </button>
+                ) : (
+                  <div className="tr-alert-item tr-alert-item--static">{body}</div>
                 )}
               </li>
             );
@@ -90,49 +275,3 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
 
 const text = HUD.hudText;
 const soft = HUD.hudTextSoft;
-
-const feed: CSSProperties = {
-  width: 250,
-  boxSizing: 'border-box',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '0.3rem',
-  padding: '0.45rem 0.5rem',
-  color: text,
-  maxHeight: '45%',
-  overflowY: 'auto',
-};
-
-const item: CSSProperties = {
-  display: 'flex',
-  gap: '0.4rem',
-  width: '100%',
-  textAlign: 'left',
-  background: 'none',
-  border: 'none',
-  borderLeft: `2px solid ${UI.rule}`,
-  padding: '0.15rem 0.3rem',
-  fontFamily: FONT.body,
-  fontSize: '0.74rem',
-  lineHeight: 1.3,
-  color: text,
-  cursor: 'pointer',
-};
-
-const chip: CSSProperties = {
-  minHeight: 36,
-  padding: '0 0.7rem',
-  fontSize: '0.8rem',
-  cursor: 'pointer',
-};
-
-const foldBtn: CSSProperties = {
-  background: 'none',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  color: soft,
-  cursor: 'pointer',
-  width: 26,
-  height: 26,
-  fontFamily: FONT.data,
-};

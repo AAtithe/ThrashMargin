@@ -19,9 +19,9 @@ import {
 } from '../sim/rules';
 import type { Hazards } from '../sim/types';
 import { VOYAGE_ROUNDS } from '../sim/voyage';
-import { FONT, UI, money } from '../theme';
+import { FONT, HUD, UI, money } from '../theme';
 import PortalNav from '../components/PortalNav';
-import { Button, ButtonLink, Label, Panel, bodySmall, dataText, labelStyle } from '../components/ui';
+import { Button, ButtonLink, Label, MarkClose, Panel, bodySmall, cardTitle, dataText, labelStyle, tile } from '../components/ui';
 import { Field } from '../lib/Kit';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 
@@ -277,7 +277,7 @@ export default function Lobby() {
         <PortalNav />
         <main style={{ ...content, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
           <Panel style={{ width: 380, textAlign: 'center' }}>
-            <h2 style={{ ...dataText, fontSize: '1.3rem', margin: '0 0 0.6rem' }}>The Tea Race</h2>
+            <h2 style={{ ...cardTitle, fontSize: '1.4rem', margin: '0 0 0.6rem' }}>The Tea Race</h2>
             <p style={{ ...bodySmall, color: UI.textSoft, margin: '0 0 1.6rem', lineHeight: 1.5 }}>
               Sign in to keep your campaigns on your account.
             </p>
@@ -304,8 +304,10 @@ export default function Lobby() {
       <PortalNav />
       <main style={content}>
         <header style={{ marginBottom: '2rem' }}>
-          <Hero />
-          <p style={{ ...eyebrow, marginTop: '1rem' }}>After Ocean Trader, Clipper Games, 1988</p>
+          <div style={heroFrame}>
+            <Hero />
+          </div>
+          <p style={{ ...eyebrow, marginTop: '1.2rem' }}>After Ocean Trader, Clipper Games, 1988</p>
           <h1 style={title}>The Tea Race</h1>
           {/* Kept honest: a commission names the buyer and the price, never a source port — that
               stopped being true when cards lost their source, and this paragraph still claimed it. */}
@@ -328,7 +330,7 @@ export default function Lobby() {
           </div>
         )}
 
-        <Panel title="A new voyage" style={{ marginBottom: '1.5rem' }}>
+        <Panel large title="A new voyage" style={{ marginBottom: '1.5rem' }}>
           <div style={field}>
             <Label>Which game</Label>
             <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
@@ -538,7 +540,7 @@ export default function Lobby() {
           </div>
         </Panel>
 
-        <Panel title="Your voyages" aside={saves.length > 0 ? <Label>{saves.length}</Label> : undefined}>
+        <Panel large title="Your voyages" aside={saves.length > 0 ? <Label>{saves.length}</Label> : undefined}>
           {!savesLoaded ? (
             <LoadingRows rows={2} label="Loading your voyages" />
           ) : saves.length === 0 ? (
@@ -608,7 +610,7 @@ export default function Lobby() {
                               aria-label={`Delete ${save.name}`}
                               onClick={() => setConfirmDelete(save.id)}
                             >
-                              ✕
+                              <MarkClose size={14} />
                             </button>
                           )}
                         </div>
@@ -668,7 +670,7 @@ function Counter({
   );
 }
 
-const counterBtn: React.CSSProperties = { minWidth: 32, fontFamily: FONT.data };
+const counterBtn: React.CSSProperties = { minWidth: 40, minHeight: 40, fontFamily: FONT.ui, fontSize: '1rem' };
 
 const page: React.CSSProperties = {
   minHeight: '100vh',
@@ -676,7 +678,7 @@ const page: React.CSSProperties = {
   flexDirection: 'column',
   background: UI.ground,
   color: UI.text,
-  fontFamily: FONT.body,
+  fontFamily: FONT.ui,
 };
 
 const content: React.CSSProperties = {
@@ -688,10 +690,19 @@ const content: React.CSSProperties = {
   boxSizing: 'border-box',
 };
 
+/** The hero painting, set in a rounded brass-edged frame like a plate in a ship's log. */
+const heroFrame: React.CSSProperties = {
+  borderRadius: 14,
+  overflow: 'hidden',
+  border: `1px solid ${HUD.hairline}`,
+  boxShadow: `inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px ${HUD.shadowContact}, 0 18px 40px -16px ${HUD.shadowAmbient}`,
+};
+
 const eyebrow: React.CSSProperties = {
-  fontFamily: FONT.data,
-  fontSize: '0.62rem',
-  letterSpacing: '0.2em',
+  fontFamily: FONT.ui,
+  fontSize: '0.64rem',
+  fontWeight: 600,
+  letterSpacing: '0.14em',
   textTransform: 'uppercase',
   color: UI.brass,
   margin: '0 0 0.5rem',
@@ -699,7 +710,9 @@ const eyebrow: React.CSSProperties = {
 
 const title: React.CSSProperties = {
   fontFamily: FONT.display,
-  fontSize: '2.6rem',
+  fontSize: '2.7rem',
+  fontWeight: 600,
+  letterSpacing: '0.005em',
   lineHeight: 1.05,
   margin: '0 0 0.7rem',
   color: UI.text,
@@ -716,8 +729,7 @@ const saveRow: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: '0.4rem',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
+  ...tile,
   // Tighter than it was: one line rather than a two-line block with two full-size buttons.
   padding: '0.15rem 0.3rem 0.15rem 0.5rem',
 };
@@ -732,16 +744,18 @@ const saveOpen: React.CSSProperties = {
   minWidth: 0,
   background: 'transparent',
   border: 'none',
-  padding: '0.45rem 0.4rem',
+  padding: '0.55rem 0.4rem',
   margin: '0 0 0 -0.4rem',
-  borderRadius: 2,
+  minHeight: 40,
+  borderRadius: 8,
   cursor: 'pointer',
   textAlign: 'left',
 };
 
 const saveName: React.CSSProperties = {
   fontFamily: FONT.display,
-  fontSize: '0.92rem',
+  fontSize: '0.98rem',
+  fontWeight: 600,
   color: UI.text,
   whiteSpace: 'nowrap',
   overflow: 'hidden',
@@ -750,10 +764,10 @@ const saveName: React.CSSProperties = {
 };
 
 const saveMeta: React.CSSProperties = {
-  fontFamily: FONT.data,
-  fontSize: '0.66rem',
+  fontFamily: FONT.ui,
+  fontSize: '0.74rem',
   color: UI.textFaint,
-  letterSpacing: '0.04em',
+  fontVariantNumeric: 'tabular-nums lining-nums',
 };
 
 const saveDelete: React.CSSProperties = {
@@ -762,12 +776,12 @@ const saveDelete: React.CSSProperties = {
   color: UI.textFaint,
   fontSize: '0.8rem',
   lineHeight: 1,
-  width: 32,
-  height: 32,
+  width: 40,
+  height: 40,
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  borderRadius: 2,
+  borderRadius: 8,
   cursor: 'pointer',
   flex: '0 0 auto',
 };
@@ -776,7 +790,7 @@ const checkRow: React.CSSProperties = {
   display: 'flex',
   gap: '0.45rem',
   alignItems: 'flex-start',
-  fontFamily: FONT.body,
+  fontFamily: FONT.ui,
   fontSize: '0.82rem',
   lineHeight: 1.4,
   color: UI.textSoft,
@@ -791,7 +805,7 @@ const errorBanner: React.CSSProperties = {
   padding: '0.6rem 0.8rem',
   marginBottom: '1.2rem',
   fontSize: '0.85rem',
-  borderRadius: 2,
+  borderRadius: 10,
 };
 
 const sectionHead: React.CSSProperties = {
@@ -802,9 +816,11 @@ const sectionHead: React.CSSProperties = {
   background: 'transparent',
   border: 'none',
   borderBottom: `1px solid ${UI.rule}`,
+  minHeight: 40,
   padding: '0.35rem 0.1rem',
-  fontFamily: FONT.data,
+  fontFamily: FONT.ui,
   fontSize: '0.66rem',
+  fontWeight: 600,
   letterSpacing: '0.12em',
   textTransform: 'uppercase',
   cursor: 'pointer',

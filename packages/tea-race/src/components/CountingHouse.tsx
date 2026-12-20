@@ -23,7 +23,7 @@ import { COMPANIES, STOCK_IDS, standing } from '../sim/stocks';
 import { assetValue } from '../sim/actions';
 import { insurancePremium } from '../sim/hazards';
 import { FONT, UI, money } from '../theme';
-import { Button, Label, Panel, bodySmall, dataText } from './ui';
+import { Button, Label, MarkCheck, MarkTrend, Panel, bodySmall, dataText, tile } from './ui';
 import { Counted } from './Motion';
 import type { Captain, GameAction, GameState, Ship } from '../sim/types';
 import type { ShipClassId } from '../sim/rules';
@@ -145,7 +145,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
           the only route to the company, so the endgame is untouched. */}
       {stocksOn && (
         <div style={ledger}>
-          <span style={{ color: UI.textFaint, letterSpacing: '0.12em', fontSize: '0.6rem' }}>
+          <span style={{ color: UI.textFaint, letterSpacing: '0.12em', fontSize: '0.62rem', fontWeight: 600, textTransform: 'uppercase' }}>
             THE SHIPPING EXCHANGE
           </span>
           {STOCK_IDS.map(id => {
@@ -170,7 +170,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                   }}
                 >
                   {money(price)}
-                  {trend === 'high' ? ' ▲' : trend === 'low' ? ' ▼' : ''}
+                  {trend === 'high' ? <> <MarkTrend dir="up" size={10} title="above its base" /></> : trend === 'low' ? <> <MarkTrend dir="down" size={10} title="below its base" /></> : ''}
                 </span>
                 <span style={{ color: UI.textFaint, minWidth: '3.5rem' }}>
                   {held > 0 ? `${held} held` : 'none'}
@@ -372,7 +372,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
       )}
 
       {!freePlay && canDeclare && (
-        <div style={{ borderTop: `1px solid ${UI.rule}`, paddingTop: '0.55rem' }}>
+        <div style={{ borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.55rem' }}>
           <Button tone="primary" disabled={!enabled} onClick={() => dispatch({ type: 'DECLARE' })}>
             Declare a majority
           </Button>
@@ -390,7 +390,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
 
       {/* --- Fitting out ------------------------------------------------------------------ */}
       {(state.hazards?.weather || state.hazards?.piracy) && (
-        <div style={{ borderTop: `1px solid ${UI.rule}`, paddingTop: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+        <div style={{ borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
           <Label>Fitting out</Label>
           {ships.length === 0 ? (
             <p style={{ ...bodySmall, margin: 0, color: UI.textFaint }}>No ships.</p>
@@ -413,7 +413,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                         title="Coppered hulls foul less: a point of speed always, and less ground lost to heavy weather."
                         onClick={() => dispatch({ type: 'BUY_FITTING', shipId: ship.id, fitting: 'copper' })}
                       >
-                        {ship.fittings?.copper ? '✓ Coppered' : `Copper (${money(FITTING_PRICES.copper)})`}
+                        {ship.fittings?.copper ? <><MarkCheck /> Coppered</> : `Copper (${money(FITTING_PRICES.copper)})`}
                       </Button>
                     )}
                     {state.hazards?.piracy && (
@@ -424,7 +424,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                           title="Guns halve the chance of being troubled, and talk most boarders down to a ransom."
                           onClick={() => dispatch({ type: 'BUY_FITTING', shipId: ship.id, fitting: 'guns' })}
                         >
-                          {ship.fittings?.guns ? '✓ Armed' : `Guns (${money(FITTING_PRICES.guns)})`}
+                          {ship.fittings?.guns ? <><MarkCheck /> Armed</> : `Guns (${money(FITTING_PRICES.guns)})`}
                         </Button>
                         <Button
                           tone={ship.insured ? 'default' : 'quiet'}
@@ -444,7 +444,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                             dispatch({ type: 'SET_INSURANCE', shipId: ship.id, insured: !ship.insured })
                           }
                         >
-                          {ship.insured ? '✓ Insured' : 'Insure her'}
+                          {ship.insured ? <><MarkCheck /> Insured</> : 'Insure her'}
                           {holdValue > 0 && (
                             <span style={{ color: UI.textFaint }}>
                               {' '}
@@ -473,10 +473,10 @@ const ledger: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: '0.2rem',
-  padding: '0.4rem 0.55rem',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  fontFamily: FONT.data,
-  fontSize: '0.7rem',
+  padding: '0.55rem 0.7rem',
+  ...tile,
+  fontFamily: FONT.ui,
+  fontSize: '0.76rem',
+  fontVariantNumeric: 'tabular-nums lining-nums',
   color: UI.textSoft,
 };

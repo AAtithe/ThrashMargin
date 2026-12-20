@@ -75,6 +75,49 @@ function blurredLand(ctx: CanvasRenderingContext2D, land: Path2D, colour: string
   ctx.restore();
 }
 
+/**
+ * The deep-water band: the far ocean (the Southern Ocean, the mid-Pacific, the heart of the
+ * Atlantic) darkened towards `--tr-sea-abyss`, so open water has a third depth beyond the shallows
+ * and the mid blue. Everything more than about `reach` units from any coast, feathered by `feather`.
+ * Painted small (it is soft) and scaled up.
+ */
+function deepBand(ctx: CanvasRenderingContext2D, land: Path2D, colour: string, reach: number, feather: number, alpha: number) {
+  const kk = 0.12;
+  const w = Math.ceil(VB_WIDTH * kk);
+  const h = Math.ceil(VB_HEIGHT * kk);
+  // The near-land mask: the land dilated by `reach` (a wide stroke round it), then blurred.
+  const [mask, m] = canvas(w, h);
+  m.fillStyle = '#000';
+  m.strokeStyle = '#000';
+  m.lineJoin = 'round';
+  m.lineWidth = reach * 2;
+  for (const ox of COPIES) {
+    m.setTransform(kk, 0, 0, kk, ox * kk, 0);
+    m.fill(land);
+    m.stroke(land);
+  }
+  const [soft, sc] = canvas(w, h);
+  sc.shadowColor = '#000';
+  sc.shadowBlur = feather * kk;
+  sc.shadowOffsetX = OFF;
+  sc.setTransform(1, 0, 0, 1, -OFF, 0);
+  sc.drawImage(mask, 0, 0);
+  sc.drawImage(mask, 0, 0);
+  // The band: everything, minus the near-land mask.
+  const [band, b] = canvas(w, h);
+  b.fillStyle = colour;
+  b.fillRect(0, 0, w, h);
+  b.globalCompositeOperation = 'destination-out';
+  b.drawImage(soft, 0, 0);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = alpha;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(band, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.restore();
+}
+
 /** Blur an existing canvas onto `ctx` as a shadow in `colour`. */
 function blurredImage(ctx: CanvasRenderingContext2D, src: HTMLCanvasElement, colour: string, blur: number, alpha: number) {
   ctx.save();
@@ -140,19 +183,46 @@ export async function bake(k = 0.8): Promise<Baked> {
   const seaMid = token('--tr-sea-mid', '#2c86a6');
   const shallow = token('--tr-sea-shallow', '#5cc6c2');
   const jungleDark = token('--tr-jungle-dark', '#2c5424');
+  const foam = token('--tr-sea-foam', '#e9f4ef');
+  const abyss = token('--tr-sea-abyss', dark ? '#06131e' : '#154866');
+  const landShadow = token('--tr-land-shadow', dark ? 'rgba(0,0,0,.55)' : 'rgba(10,30,40,.28)');
+  const reliefLight = token('--tr-relief-light', dark ? 'rgba(255,214,150,.16)' : 'rgba(255,248,220,.35)');
+  const reliefShade = token('--tr-relief-shade', dark ? 'rgba(0,0,0,.50)' : 'rgba(20,40,10,.30)');
 
   // Under the land.
   const [under, u] = canvas(w, h);
+  // Far from every coast the ocean deepens (the Southern Ocean, the mid-Pacific).
+  deepBand(u, land, abyss, 62, 46, dark ? 0.55 : 0.6);
   blurredLand(u, land, seaMid, 70, dark ? 0.55 : 0.6);
   blurredLand(u, land, shallow, 26, dark ? 0.9 : 0.75);
   blurredLand(u, land, shallow, 9, dark ? 1 : 0.9);
-  blurredLand(u, land, dark ? 'rgba(0,4,10,1)' : 'rgba(10,30,45,1)', 7, dark ? 0.6 : 0.42, 3.5, 4.5);
+  // By lantern light the shallows need a luminous edge of their own, or the coast sinks into the
+  // night sea: a tight foam-tinted glow just off the shore.
+  if (dark) {
+    blurredLand(u, land, shallow, 4, 0.9);
+    blurredLand(u, land, foam, 3.5, 0.28);
+  }
+  // The land's drop shadow on the water, to the south-east (light from the top left). The token
+  // carries its own alpha; the bake applies it at full strength.
+  blurredLand(u, land, landShadow, 7, 1, 3.5, 4.5);
+  if (!dark) blurredLand(u, land, landShadow, 7, 0.55, 3.5, 4.5);
 
   // Over the land.
   const [relief, r] = canvas(w, h);
-  blurredLand(r, land, jungleDark, 46, dark ? 0.5 : 0.55);
-  blurredImage(r, rim(land, w, h, -5, -5), dark ? 'rgba(255,225,170,1)' : 'rgba(255,248,222,1)', 7, dark ? 0.22 : 0.5);
-  blurredImage(r, rim(land, w, h, 5, 5), dark ? 'rgba(0,0,0,1)' : 'rgba(30,40,12,1)', 8, dark ? 0.55 : 0.42);
+  blurredLand(r, land, jungleDark, 46, dark ? 0.62 : 0.55);
+  // Light from the top left: a highlight on north-west shores, a shade on south-east ones. Dark mode
+  // reads the same relief by moonlight, cooler and stronger, or the land goes flat.
+  blurredImage(r, rim(land, w, h, -5, -5), dark ? 'rgba(196,218,255,1)' : 'rgba(255,248,222,1)', 7, dark ? 0.42 : 0.5);
+  blurredImage(r, rim(land, w, h, 5, 5), dark ? 'rgba(0,0,0,1)' : 'rgba(30,40,12,1)', 8, dark ? 0.78 : 0.42);
+  blurredImage(r, rim(land, w, h, 9, 9), reliefShade, 12, 1);
+  if (dark) {
+    // A moonlit rim: a fine bright edge along the north-west coasts, and the lamp's warm catch on
+    // the same shores (--tr-relief-light).
+    blurredImage(r, rim(land, w, h, -1.6, -1.6), 'rgba(214,230,255,1)', 1.6, 0.55);
+    blurredImage(r, rim(land, w, h, -3, -3), reliefLight, 3, 1);
+    // And a broad, faint inland lift so the interiors are not a single flat olive.
+    blurredImage(r, rim(land, w, h, -14, -14), 'rgba(170,200,160,1)', 18, 0.16);
+  }
 
   const [underUrl, reliefUrl, grainUrl] = await Promise.all([toUrl(under), toUrl(relief), toUrl(grainTile(dark))]);
   return { under: underUrl, relief: reliefUrl, grain: grainUrl };
