@@ -568,7 +568,12 @@ function useTargetRect(targetId: string | null, stepIndex: number): DOMRect | nu
         return;
       }
       const raw = el.getBoundingClientRect();
-      if (!scrolledOnce && (raw.top < 0 || raw.bottom > window.innerHeight)) {
+      // Partly hidden counts as well as off the window: inside a scrolling panel (the phone's fleet
+      // sheet) the target could sit half under the panel's edge, and the card, placed against the
+      // visible sliver, then came down over the hidden part of it.
+      const seen = visibleRectOf(el);
+      const clipped = !seen || seen.height < raw.height - 2 || seen.width < raw.width - 2;
+      if (!scrolledOnce && (raw.top < 0 || raw.bottom > window.innerHeight || clipped)) {
         // Instant, never smooth. A smooth scroll leaves the element moving for a few hundred
         // milliseconds after it is measured, and the ring visibly lands in the wrong place and
         // then slides onto the control — measured drift of up to 275px on the steps that scroll.
