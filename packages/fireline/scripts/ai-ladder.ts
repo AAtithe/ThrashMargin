@@ -37,6 +37,7 @@
  *   tsx scripts/ai-ladder.ts ... --territory --production   and advanced production (needs --territory)
  *   tsx scripts/ai-ladder.ts ... --production --upkeep       and army upkeep (2026-11-27; needs --production)
  *   tsx scripts/ai-ladder.ts ... --upkeep --seasons          and seasons and spoilage (needs --upkeep)
+ *   tsx scripts/ai-ladder.ts ... --production --chains       and production chains (2026-12-18; needs --production)
  *   tsx scripts/ai-ladder.ts ... --characters --events       commander characters and battlefield events (2026-11-28)
  *   tsx scripts/ai-ladder.ts ... --sites --hold              neutral sites, and hold victory (needs --sites)
  *   tsx scripts/ai-ladder.ts --map random --high-tiers       high tiers (2026-11-28): tier three's additions, tiers four and five
@@ -212,6 +213,8 @@ if ((UPGRADES7 || STRATEGIC7) && LEGACY) throw new Error('--structure-upgrades a
 const PRODUCTION = args.includes('--production');
 if (PRODUCTION && !TERRITORY) throw new Error('--production needs --territory');
 /** Army upkeep (2026-11-27): needs advanced production. */
+const CHAINS = args.includes('--chains');
+if (CHAINS && !PRODUCTION) throw new Error('--chains needs --production');
 const UPKEEP = args.includes('--upkeep');
 if (UPKEEP && !PRODUCTION) throw new Error('--upkeep needs --production');
 /** Seasons and spoilage (2026-11-27): needs army upkeep. */
@@ -273,6 +276,7 @@ function setupFor(seed: number): Partial<SkirmishSetup> | undefined {
     longPlans: PLANS === 'on',
     ...(PRODUCTION ? { production: true } : {}),
     ...(UPKEEP ? { upkeep: true } : {}),
+    ...(CHAINS ? { chains: true } : {}),
     ...(SEASONS ? { seasons: true } : {}),
     ...(SITES_ON ? { sites: true } : {}),
     ...(HOLD ? { victory: 'hold' as const } : {}),
@@ -483,7 +487,7 @@ if (workerAt >= 0) {
   const matches = matchesFromArgs();
   const total = matches.length * SEEDS;
   console.log(`Fireline AI ladder: ${matches.length} matches x ${SEEDS} seeds = ${total} battles, ${JOBS} jobs, cap ${CAP} ticks`);
-  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}, sharp commander ${SHARP}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}${ERAS_ON ? ', eras on' : ''}${AIR_COMMAND ? ', Air Command on' : ''}${INFANTRY_COMMAND ? ', Infantry Command on' : ''}${ARMOUR_COMMAND ? ', Armour Command on' : ''}${NAVAL_COMMAND ? ', Naval Command on' : ''}`);
+  console.log(LEGACY ? 'Setup: none (the original game)' : `Setup: map ${MAP}, tech ${TECH}, ${CREDITS} credits, ${ORE} ore, research ${RESEARCH}, pace ${PACE}, ${SIZE} size${HEROES ? ', heroes on' : ''}${GENERALS ? ', Generals on' : ''}${INDUSTRY ? ', industry on' : ''}${SUPPLY ? ', supply lines on' : ''}${TERRITORY ? ', territory on' : ''}${PRODUCTION ? ', advanced production on' : ''}${UPKEEP ? ', army upkeep on' : ''}${SEASONS ? ', seasons on' : ''}${CHAINS ? ', production chains on' : ''}${SITES_ON ? ', sites on' : ''}${HOLD ? ', hold victory' : ''}${UPGRADES7 ? ', structure upgrades on' : ''}${STRATEGIC7 ? ', strategic structures on' : ''}, adaptive ${ADAPTIVE}, sharp commander ${SHARP}${CHARACTERS ? ', characters on' : ''}${EVENTS ? ', events on' : ''}${HIGH_TIERS ? ', high tiers on' : ''}${HOLD_TICKS ? `, attacks held to ${HOLD_TICKS / 600} min` : ''}${RANK ? `, rank ${RANK} (${RANKS[RANK as Rank].name})` : ''}${ERAS_ON ? ', eras on' : ''}${AIR_COMMAND ? ', Air Command on' : ''}${INFANTRY_COMMAND ? ', Infantry Command on' : ''}${ARMOUR_COMMAND ? ', Armour Command on' : ''}${NAVAL_COMMAND ? ', Naval Command on' : ''}`);
   const started = Date.now();
   const results: Result[] = [];
   const script = fileURLToPath(import.meta.url);
@@ -514,6 +518,8 @@ if (workerAt >= 0) {
           ...(PRODUCTION ? ['--production'] : []),
           ...(UPKEEP ? ['--upkeep'] : []),
           ...(SEASONS ? ['--seasons'] : []),
+          // 2026-12-19: the first --chains ladder left this out, and its workers played without chains.
+          ...(CHAINS ? ['--chains'] : []),
           ...(SITES_ON ? ['--sites'] : []),
           ...(HOLD ? ['--hold'] : []),
           ...(CHARACTERS ? ['--characters'] : []),

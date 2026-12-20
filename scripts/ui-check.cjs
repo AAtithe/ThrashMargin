@@ -308,7 +308,7 @@ async function auditScreen(browser, g, screen, open) {
 async function checkGame(browser, g) {
   const base = `http://localhost:${g.port}`;
   if (g.landing) {
-    for (const [screen, url] of [['home', '/'], ['privacy', '/privacy.html'], ['race-of-scorpions', '/race-of-scorpions/']]) {
+    for (const [screen, url] of [['home', '/'], ['privacy', '/privacy.html'], ['three-stag-race', '/three-stag-race/']]) {
       await auditScreen(browser, g, screen, async p => { await serveApi(p); await p.goto(base + url); });
     }
     return;

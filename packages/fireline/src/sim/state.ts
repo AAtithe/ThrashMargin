@@ -2,6 +2,7 @@ import { eraCostMul, eraMul } from './eras';
 import { unpackState } from './pack';
 import { migrateAir } from './air';
 import { productionOn, startProduction } from './production';
+import { CHAIN_BUILDINGS, chainCostMul, chainsOn, startChains } from './chains';
 import { migrateNaval } from './naval';
 import { scaledFor, sharpOn } from './aiScale';
 import { generateMap, idx } from './map';
@@ -87,7 +88,7 @@ import { migrateGrand, startGrand } from './grand';
 import { migrateDiplomacy } from './grandDiplomacy';
 import { migrateTrade, startTrade } from './grandTrade';
 import { constructionOn, migrateConstruction, prepTicks } from './construction';
-import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, DOCK_BUILD, GUNNERY_SIGHT, NAVAL_COMMAND_GATES, NAVAL_COMMAND_KINDS, type FoeProfile, type UpgradeId } from './rules';
+import { AIR_COMMAND_GATES, AIR_COMMAND_KINDS, ARMOUR_COMMAND_GATES, ARMOUR_COMMAND_KINDS, HULLDOWN_SIGHT, INFANTRY_COMMAND_GATES, INFANTRY_COMMAND_KINDS, HIGH_TIER_KINDS, PROJECTS, RELAY_RADIUS, SKIRMISH_POWER_RESEARCH, WORKS_BUILD, DOCK_BUILD, GUNNERY_SIGHT, NAVAL_COMMAND_GATES, NAVAL_COMMAND_KINDS, REPAIR_WEAR_SCALE, type FoeProfile, type UpgradeId } from './rules';
 import { INDUSTRY_BUILDINGS, creditsPart, industryOn, startIndustry } from './industry';
 import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
@@ -244,6 +245,8 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const upkeep = production && (typeof r.upkeep === 'boolean' ? r.upkeep : (base.upkeep ?? false));
   // Seasons and spoilage (2026-11-27): on only when exactly true, and only with army upkeep.
   const seasons = upkeep && (typeof r.seasons === 'boolean' ? r.seasons : (base.seasons ?? false));
+  // Production chains (2026-12-18): on only when exactly true, and only with advanced production.
+  const chains = production && (typeof r.chains === 'boolean' ? r.chains : (base.chains ?? false));
   // Grand War (fireline-grand-war-design.md): kept only with advanced tech, sites and advanced production.
   const grand = tech === 'advanced' && sites && production ? normaliseGrand(r.grand) : null;
   // Commander characters and battlefield events (2026-11-28; characters.ts, events.ts): on only when
@@ -280,7 +283,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
   // Naval Command (round 12; navalcommand.ts): likewise.
   const navalCommand = tech === 'advanced' && research === 'lines' && r.navalCommand === true;
-  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
+  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -389,6 +392,8 @@ export function techAllowed(s: GameState, owner: Owner, kind: BuildingKind | Uni
   // round7:structures end.
   // Advanced production (2026-11-22): the Farm, the Munitions Works and the Supply Truck only with setup.production.
   if (kind === 'farm' || kind === 'munitions' || kind === 'supplytruck' || kind === 'trainingcentre') return productionOn(s);
+  // Production chains (2026-12-18): the Plantation, Synthetic Rubber Plant, Kitchen and Assembly Plant only with setup.chains.
+  if (CHAIN_BUILDINGS.includes(kind as BuildingKind)) return chainsOn(s);
   // High tiers (2026-11-28): tiers three's additions, four and five only with setup.highTiers (advanced tech).
   if (HIGH_TIER_KINDS.includes(kind)) return highTiersOn(s);
   if (s.mission) return owner === 0 || STANDARD_TECH.includes(kind);
@@ -574,6 +579,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     startIndustry(s);
     // Advanced production (2026-11-22): every side's opening food and munitions.
     startProduction(s);
+    // Production chains (2026-12-18): every side's opening rubber, rations and parts.
+    startChains(s);
     // The first attack on the commander's own clock (openingClock: later on a larger map, on its
     // character's clock with characters).
     s.ai.forEach((mem, o) => {
@@ -902,7 +909,8 @@ export function fullCostFor(s: GameState, owner: Owner, kind: BuildingKind | Uni
   // round6:C begin. Generals: a doctrine's price on some kinds alone (new optional Perks fields), folded into mul.
   const doctrine = s.players[owner]?.general ? doctrineCostMul(s, owner, kind) : 1;
   // The era tree (eras.ts): unit, infantry and structure prices; exactly 1 without it.
-  const mul = (perks ? perks.costMul : 1) * doctrine * eraCostMul(s, owner, kind);
+  // Production chains in a Grand War (chains.ts): the chain's structures cheaper; exactly 1 elsewhere.
+  const mul = (perks ? perks.costMul : 1) * doctrine * eraCostMul(s, owner, kind) * chainCostMul(s, kind);
   // round6:C end.
   return mul === 1 ? base : Math.round(base * mul);
 }
@@ -1317,12 +1325,14 @@ function migrateIndustry(out: GameState): void {
       for (const cat of Object.keys(q) as (keyof typeof q)[])
         if (Array.isArray(q[cat]))
           q[cat] = q[cat].map(it => {
-            if (!it || typeof it !== 'object' || (!('alloys' in it) && !('fuel' in it) && !('food' in it))) return it;
-            const { alloys: a, fuel: f, food: fd, ...item } = it;
+            if (!it || typeof it !== 'object' || (!('alloys' in it) && !('fuel' in it) && !('food' in it) && !('parts' in it))) return it;
+            const { alloys: a, fuel: f, food: fd, parts: pt, ...item } = it;
             if (on && clean(a)) (item as QueueItem).alloys = clean(a);
             if (on && clean(f)) (item as QueueItem).fuel = clean(f);
             // Advanced production's food on an infantryman (read directly: the setup says whether it is on).
             if (on && out.setup?.production === true && out.setup.territory === true && out.setup.supply === true && clean(fd)) (item as QueueItem).food = clean(fd);
+            // Production chains' parts on a vehicle, ship or aircraft (likewise read directly).
+            if (on && out.setup?.production === true && out.setup.territory === true && out.setup.supply === true && out.setup.chains === true && clean(pt)) (item as QueueItem).parts = clean(pt);
             return item as QueueItem;
           });
     if (!on) return rest as PlayerState;
@@ -1332,8 +1342,10 @@ function migrateIndustry(out: GameState): void {
   const prod = productionOn(out);
   out.players = out.players.map(p => {
     if (!p || typeof p !== 'object') return p;
-    const { food, munitions, projects, project, upkeepShort, ...rest } = p;
+    const { food, munitions, projects, project, upkeepShort, rubber, rations, parts, partsShort, repairWear, ...rest } = p;
     if (!prod) return rest as PlayerState;
+    // Production chains (2026-12-18): rubber, rations and parts, kept only with chains on.
+    const chained = out.setup?.chains === true ? { rubber: clean(rubber), rations: clean(rations), parts: clean(parts), ...(partsShort === true ? { partsShort: true as const } : {}), ...(clean(repairWear) > 0 ? { repairWear: Math.min(clean(repairWear), 2 * REPAIR_WEAR_SCALE - 1) } : {}) } : {};
     // Army upkeep (2026-11-27): the minutes short, kept only with upkeep on and when well formed.
     const sh = upkeepShort as { food?: unknown; fuel?: unknown } | undefined;
     const shortKept =
@@ -1347,6 +1359,7 @@ function migrateIndustry(out: GameState): void {
       ...rest,
       food: clean(food),
       munitions: clean(munitions),
+      ...chained,
       ...(done.length ? { projects: done } : {}),
       ...(running ? { project: running } : {}),
       ...shortKept,
@@ -1357,7 +1370,9 @@ function migrateIndustry(out: GameState): void {
     const { truck, ...rest } = u;
     const t = truck as Unit['truck'];
     const ok = prod && u.kind === 'supplytruck' && !!t && typeof t === 'object' && [t.site, t.hub, t.credits, t.fuel, t.x, t.y].every(Number.isFinite);
-    return ok ? ({ ...rest, truck: { site: t!.site, hub: t!.hub, credits: clean(t!.credits), fuel: clean(t!.fuel), x: t!.x, y: t!.y } } as Unit) : (rest as Unit);
+    // Production chains: rubber aboard, kept only with chains on.
+    const rubber = ok && out.setup?.chains === true && clean(t!.rubber) > 0 ? { rubber: clean(t!.rubber) } : {};
+    return ok ? ({ ...rest, truck: { site: t!.site, hub: t!.hub, credits: clean(t!.credits), fuel: clean(t!.fuel), x: t!.x, y: t!.y, ...rubber } } as Unit) : (rest as Unit);
   });
   // Supply lines: goods held on site, kept only with supply lines on, on a Refinery or Fuel Well.
   const supply = supplyOn(out);
@@ -1370,7 +1385,9 @@ function migrateIndustry(out: GameState): void {
     if (!('held' in b)) return b;
     const { held, ...rest } = b;
     const n = clean(held);
-    return supply && n > 0 && (b.kind === 'refinery' || b.kind === 'fuelwell') && isProducer(b.kind) ? { ...rest, held: n } : (rest as Building);
+    // Production chains: a cut-off Plantation's rubber too, with chains on.
+    const holds = b.kind === 'refinery' || b.kind === 'fuelwell' || (b.kind === 'plantation' && out.setup?.chains === true);
+    return supply && n > 0 && holds && isProducer(b.kind) ? { ...rest, held: n } : (rest as Building);
   });
 }
 

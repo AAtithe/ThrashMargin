@@ -15,6 +15,10 @@
  * A side may run as many routes as it holds cities and towns.
  */
 import {
+  CARGO_CREDIT_SHARE,
+  CARGO_TILES,
+  CARGOES,
+  type Cargo,
   CONVOY_COST,
   CONVOY_RESPAWN,
   ROUTE_COST,
@@ -32,6 +36,7 @@ import { centreOf, citiesOf, grandOn, isCity, townCentre, townsHeld, townsOf } f
 import { doMove } from './commands';
 import { dist, nearestPassable, occupancy } from './grid';
 import { foodStore } from './production';
+import { chainsOn, partsStore, rationsStore, rubberStore } from './chains';
 import { sidesOf, stanceOf } from './sides';
 import { addUnit, log } from './state';
 import type { GameState, TradeRoute, Unit } from './types';
@@ -59,15 +64,51 @@ export const routesOf = (s: GameState, owner: Owner): TradeRoute[] => (s.grand?.
 /** True for a partner a side may trade with: a trade pact or an alliance. */
 const partners = (s: GameState, a: Owner, b: Owner): boolean => a === b || stanceOf(s, a, b) === 'p' || stanceOf(s, a, b) === 'a';
 
-/** What one arrival pays: the owner's credits and food, and the partner's credits (0 on a home route). */
-export function tripValue(s: GameState, r: Pick<TradeRoute, 'owner' | 'from' | 'to'>): { credits: number; food: number; partner: number } {
+/**
+ * What one arrival pays: the owner's credits and food, the partner's credits (0 on a home route), and,
+ * with production chains and a cargo, `goods` of that cargo for CARGO_CREDIT_SHARE of the credits.
+ */
+export function tripValue(s: GameState, r: Pick<TradeRoute, 'owner' | 'from' | 'to'> & { cargo?: Cargo }): { credits: number; food: number; partner: number; goods: number } {
   const a = endOf(s, r.from);
   const b = endOf(s, r.to);
-  if (!a || !b) return { credits: 0, food: 0, partner: 0 };
+  if (!a || !b) return { credits: 0, food: 0, partner: 0, goods: 0 };
   const d = Math.min(TRADE_MAX, Math.round(dist(a.at.x, a.at.y, b.at.x, b.at.y)));
   const len = 1 + (TRADE_LENGTH_BONUS * d) / 100;
-  if (b.owner === r.owner) return { credits: Math.round(TRADE_HOME_RATE * d * len), food: Math.floor(d / TRADE_FOOD_TILES), partner: 0 };
-  return { credits: Math.round(TRADE_FOREIGN_RATE * d * len), food: 0, partner: Math.round(TRADE_PARTNER_RATE * d * len) };
+  const v =
+    b.owner === r.owner
+      ? { credits: Math.round(TRADE_HOME_RATE * d * len), food: Math.floor(d / TRADE_FOOD_TILES), partner: 0, goods: 0 }
+      : { credits: Math.round(TRADE_FOREIGN_RATE * d * len), food: 0, partner: Math.round(TRADE_PARTNER_RATE * d * len), goods: 0 };
+  // Production chains: a cargo takes half the owner's credits and brings goods by the route's length.
+  if (r.cargo && chainsOn(s)) return { ...v, credits: Math.round(v.credits * CARGO_CREDIT_SHARE), goods: Math.floor(d / CARGO_TILES[r.cargo]) };
+  return v;
+}
+
+/** How much of a cargo this side may hold: the good's store. */
+export function cargoStore(s: GameState, owner: Owner, c: Cargo): number {
+  return c === 'rubber' ? rubberStore(s, owner) : c === 'rations' ? rationsStore(s, owner) : partsStore(s, owner);
+}
+
+/** Why this side may not set this route's cargo now (null for credits only), or null. */
+export function cargoProblem(s: GameState, owner: Owner, id: unknown, cargo: unknown): string | null {
+  if (!tradeOn(s)) return 'No trade in this battle';
+  if (!chainsOn(s)) return 'Cargo needs production chains';
+  const r = routesOf(s, owner).find(x => x.id === id);
+  if (!r) return 'No such route';
+  if (cargo !== null && !CARGOES.includes(cargo as Cargo)) return 'Rubber, rations or parts';
+  if ((r.cargo ?? null) === cargo) return 'It carries that already';
+  return null;
+}
+
+/** Sets a route's cargo (cargoProblem was null); null for credits only. */
+export function doCargo(s: GameState, id: number, cargo: Cargo | null): void {
+  s.grand = {
+    ...s.grand!,
+    routes: s.grand!.routes!.map(x => {
+      if (x.id !== id) return x;
+      const { cargo: _c, ...rest } = x;
+      return cargo ? { ...rest, cargo } : rest;
+    }),
+  };
 }
 
 /** Why this side may not open a route between these two ends now, or null. */
@@ -170,6 +211,12 @@ export function tradeStep(s: GameState): void {
         p.credits += v.credits;
         if (v.food && p.food !== undefined) p.food = Math.min(foodStore(s, r.owner), p.food + v.food);
         if (v.partner && b.owner !== r.owner) s.players[b.owner].credits += v.partner;
+        // Production chains: the cargo, up to the good's store.
+        if (v.goods && r.cargo) {
+          const have = p[r.cargo] ?? 0;
+          const cap = cargoStore(s, r.owner, r.cargo);
+          if (have < cap) p[r.cargo] = Math.min(cap, have + v.goods);
+        }
         setRoute(s, { ...r, trips: r.trips + 1, paid: r.paid + v.credits });
         u.convoy = { route: r.id, leg: 1 };
       } else u.convoy = { route: r.id, leg: 0 };
@@ -203,6 +250,12 @@ export function migrateTrade(s: GameState): void {
           if (ok) ids.add(r.id);
           return ok;
         })
+          // Production chains: a cargo kept only with chains on and when it names a good.
+          .map(r => {
+            if (!('cargo' in r)) return r;
+            const { cargo, ...rest } = r;
+            return chainsOn(s) && CARGOES.includes(cargo as Cargo) ? { ...rest, cargo } : rest;
+          })
       : [];
     s.grand = { ...g, routes };
   }

@@ -1,4 +1,4 @@
-// The Race of Scorpions page's one script. External because the Content-Security-Policy forbids
+// The Three Stag Race page's one script. External because the Content-Security-Policy forbids
 // inline scripts (vercel.json).
 //
 // Four jobs, all presentational:
@@ -135,7 +135,7 @@
   // --- 3. Pass it on --------------------------------------------------------------------------
   var share = document.getElementById('share');
   if (share) {
-    var url = window.location.origin + '/race-of-scorpions/';
+    var url = window.location.origin + '/three-stag-race/';
     var subject = 'Some games I think you would enjoy';
     var body = 'I have been playing these and thought of you. They are free, play in the browser, and every one has a guided first game. Start with The Tea Race.\n\n' + url;
     document.getElementById('email-link').href = 'mailto:?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);

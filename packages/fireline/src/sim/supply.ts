@@ -5,7 +5,7 @@
  * - Roots: a side's Command Yard and Field Yards. Hubs: the roots and its Depots.
  * - Two hubs of a side link when their centres are within SUPPLY_LINK_RANGE. A hub is linked when
  *   a chain of links reaches it from a root.
- * - A producer (Refinery, Fuel Well, Foundry) is supplied when its centre is within
+ * - A producer (Refinery, Fuel Well, Foundry; with chains, the four chain structures) is supplied when its centre is within
  *   SUPPLY_SERVE_RANGE of a linked hub.
  * - Cut off, a Refinery keeps what its haulers unload on site (up to REFINERY_HOLD; then they wait),
  *   a Fuel Well keeps what it pumps (up to WELL_HOLD; then it stops), and a Foundry stops. Supplied
@@ -34,7 +34,8 @@ export const supplyOn = (s: GameState): boolean => industryOn(s) && s.setup?.sup
 const HUBS: BuildingKind[] = ['hq', 'fieldyard', 'depot'];
 const ROOTS: BuildingKind[] = ['hq', 'fieldyard'];
 /** The structures that need supply to deliver. */
-export const PRODUCERS: BuildingKind[] = ['refinery', 'fuelwell', 'foundry'];
+/** Production chains (2026-12-19): the four chain structures too; they exist only with chains on. */
+export const PRODUCERS: BuildingKind[] = ['refinery', 'fuelwell', 'foundry', 'plantation', 'synthrubber', 'kitchen', 'assembly'];
 export const isProducer = (k: BuildingKind): boolean => PRODUCERS.includes(k);
 export const isHub = (k: BuildingKind): boolean => HUBS.includes(k);
 
@@ -99,6 +100,8 @@ export function supplyStep(s: GameState): void {
     const flow = Math.min(b.held, b.kind === 'refinery' ? SUPPLY_FLOW_CREDITS : SUPPLY_FLOW_GOODS);
     if (b.kind === 'refinery') p.credits += flow;
     else if (b.kind === 'fuelwell') p.fuel = (p.fuel ?? 0) + flow;
+    // Production chains: a Plantation's stranded rubber.
+    else if (b.kind === 'plantation') p.rubber = (p.rubber ?? 0) + flow;
     b.held -= flow;
     if (b.held <= 0) delete b.held;
   }

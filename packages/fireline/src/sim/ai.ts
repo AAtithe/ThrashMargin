@@ -1,4 +1,5 @@
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
+import { CHAIN_BUILDINGS } from './chains';
 import { cityWithRoom, grandOn, isDistrict } from './cities';
 import { creepFocus, navalPlan, navalSpot } from './aiNaval';
 import { carrierPlan, ferryPlan } from './aiFerry';
@@ -38,11 +39,11 @@ import { buildingSpec, buildingSpecOf, factionOf, unitSpec, unitSpecOf } from '.
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { sitesPlan } from './aiSites';
 import { LATE_HEAVY, LATE_TECH, lateWant, lateGame, lateTechWaiting, tiersPlan } from './aiTiers';
-import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, fuelHunting, industryPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
+import { MAX_QUARTERS, farmUrgent, depotSpot, depotToward, economyPlan, expansionTarget, fuelHunting, industryPlanFor, chainsPlanFor, unclaimedOre, wellFocus } from './aiEconomy';
 import { hasGoods, industryOn } from './industry';
 import { crewNeed, crewWanted, housed, territoryOn } from './territory';
 import { CREW, hardPlay } from './rules';
-import { isProducer, linkedHubs, servedBy, supplyOn } from './supply';
+import { isProducer, linkedHubs, servedBy, serveRangeOf, supplyOn } from './supply';
 // round6:B. Heroes in free play (fireline-round6-design.md, workstream B).
 import { heroesNeedTechCentre, heroKeptBack, heroPlan } from './aiHeroes';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
@@ -1573,6 +1574,8 @@ function nextStructure(
         // Industry (2026-11-21): the chain right after the first factory; nothing without industry.
         ...industryPlanFor(s, owner),
         ['refinery', d.refineries],
+        // Production chains (2026-12-18): rubber and parts once the Refineries stand; nothing without them.
+        ...chainsPlanFor(s, owner),
         ['turret', 1],
         ['uplink', 1],
         // 2026-11-29: against a turtle, the adaptive commander out-grows it (aiAdapt.ts adaptGreed; 0 off).
@@ -1609,6 +1612,8 @@ function nextStructure(
         // Industry (2026-11-21): the chain right after the first factory; nothing without industry.
         ...industryPlanFor(s, owner),
         ['refinery', d.refineries],
+        // Production chains (2026-12-18): rubber and parts once the Refineries stand; nothing without them.
+        ...chainsPlanFor(s, owner),
         ['turret', 1],
         ['uplink', 1],
         ['turret', d.turrets],
@@ -1646,6 +1651,23 @@ function findSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, enem
     if (fix) return fix;
     const target = expansionTarget(s, owner, home);
     return target ? depotToward(s, owner, target) : null;
+  }
+  // Production chains (2026-12-20): a chain structure must stand in a linked hub's supply, and by
+  // minute 12 of a Grand War the ground round the Command Yard is full while the side's other cities
+  // (Field Yards, hubs too) and Depots have room. So each linked hub is tried, nearest home first. The
+  // chain's four only, so every structure of a battle without chains is placed exactly as before.
+  if (CHAIN_BUILDINGS.includes(kind) && supplyOn(s)) {
+    const hubs = linkedHubs(s, owner)
+      .map(b => buildingCentre(b))
+      .sort((a, b) => dist(a.x, a.y, home.x, home.y) - dist(b.x, b.y, home.x, home.y) || a.x - b.x || a.y - b.y);
+    for (const h of hubs) {
+      const spot = findSpotNear(s, owner, kind, h);
+      if (spot) return spot;
+    }
+    // None with a clear ring and lane round it (the supplied ground round a crowded yard has none, and a
+    // Grand War seat bought and cancelled its Assembly Plant every minute for half an hour): any legal,
+    // supplied spot, nearest a hub. None of the four trains units, so none needs the lane below.
+    return chainSpot(s, owner, kind, hubs);
   }
   // round7:structures begin. The strategic structures each have their own place (aiStructures.ts).
   const r7 = strategicFocus(s, owner, kind, home, enemyHome);
@@ -1715,6 +1737,33 @@ function widerSpot(s: GameState, owner: Owner, kind: BuildingKind, home: Pt, ene
     const y = Math.max(1, Math.min(s.mapH - 2, f.y));
     const spot = findSpotNear(s, owner, kind, { x, y });
     if (spot) return spot;
+  }
+  return null;
+}
+
+/**
+ * Production chains (2026-12-20): the legal spot for a chain structure in a hub's supply, nearest one of
+ * these hub centres (in order), without findSpotNear's clear ring. Null when there is none.
+ */
+function chainSpot(s: GameState, owner: Owner, kind: BuildingKind, hubs: Pt[]): Pt | null {
+  const spec = buildingSpec(s, owner, kind);
+  const occ = occupancy(s);
+  const linked = linkedHubs(s, owner);
+  const range = serveRangeOf(s, owner);
+  for (const h of hubs) {
+    const r = Math.ceil(range) + 1;
+    let best: Pt | null = null;
+    let bestD = Infinity;
+    for (let y = Math.floor(h.y) - r; y <= Math.floor(h.y) + r; y++)
+      for (let x = Math.floor(h.x) - r; x <= Math.floor(h.x) + r; x++) {
+        if (!onMap(s, x, y)) continue;
+        const c = { x: x + spec.w / 2, y: y + spec.h / 2 };
+        const d = (c.x - h.x) ** 2 + (c.y - h.y) ** 2;
+        if (d >= bestD || !servedBy(linked, c, range) || placementProblem(s, owner, kind, x, y, occ)) continue;
+        best = { x, y };
+        bestD = d;
+      }
+    if (best) return best;
   }
   return null;
 }

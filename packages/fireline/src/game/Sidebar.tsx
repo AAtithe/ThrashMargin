@@ -12,6 +12,7 @@ import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
 import { foodStore, munitionsStore, productionOn, projectProblem } from '../sim/production';
+import { chainsOn, partsAdvice, partsStore, rationsStore, rubberStore } from '../sim/chains';
 import { goodsFor } from '../sim/commands';
 import { alloyStore, fuelStore, hasGoods, industryOn } from '../sim/industry';
 import {
@@ -1074,6 +1075,7 @@ export function BuildButton({
               {goods.alloys > 0 && <span className="fl-build-goods" data-good="alloys" title="Alloys">{` ${goods.alloys}A`}</span>}
               {goods.fuel > 0 && <span className="fl-build-goods" data-good="fuel" title="Fuel">{` ${goods.fuel}F`}</span>}
               {(goods.food ?? 0) > 0 && <span className="fl-build-goods" data-good="food" title="Food">{` ${goods.food} food`}</span>}
+              {(goods.parts ?? 0) > 0 && <span className="fl-build-goods" data-good="parts" title="Parts">{` ${goods.parts}P`}</span>}
               {wait && (
                 <span className="fl-build-wait" data-testid={`wait-${kind}`}>
                   {' '}
@@ -1475,6 +1477,11 @@ export function BuildTipFooter({
     if (goods.alloys > (p.alloys ?? 0)) notes.push(`Need ${goods.alloys - (p.alloys ?? 0)} more alloys: a Foundry smelts them.`);
     if (goods.fuel > (p.fuel ?? 0)) notes.push(`Need ${goods.fuel - (p.fuel ?? 0)} more fuel: a Fuel Well pumps it.`);
     if ((goods.food ?? 0) > (p.food ?? 0)) notes.push(`Need ${(goods.food ?? 0) - (p.food ?? 0)} more food: a Farm grows it.`);
+    if ((goods.parts ?? 0) > (p.parts ?? 0)) {
+      // Production chains: what to build, when the chain is what is missing (chains.ts partsAdvice).
+      const advice = partsAdvice(state, 0)?.replace(/^Out of parts: [^.]*\. /, '');
+      notes.push(`Need ${(goods.parts ?? 0) - (p.parts ?? 0)} more parts. ${advice ?? 'An Assembly Plant makes them from alloys and rubber.'}`);
+    }
   }
   if (lowPower) notes.push('Power is low: everything builds at half speed.');
   // Round 8: what buying it leaves, credits and (for a structure) power.
@@ -2114,8 +2121,8 @@ function Bar({ frac }: { frac: number }) {
 
 
 /** ", and 24 alloys and 14 fuel" for a price paid partly in goods; empty otherwise. */
-function goodsWords(g: { alloys: number; fuel: number; food?: number }): string {
-  const parts = [g.alloys ? `${g.alloys} alloys` : '', g.fuel ? `${g.fuel} fuel` : '', g.food ? `${g.food} food` : ''].filter(Boolean);
+function goodsWords(g: { alloys: number; fuel: number; food?: number; parts?: number }): string {
+  const parts = [g.alloys ? `${g.alloys} alloys` : '', g.fuel ? `${g.fuel} fuel` : '', g.food ? `${g.food} food` : '', g.parts ? `${g.parts} parts` : ''].filter(Boolean);
   return parts.length ? ` and ${parts.join(' and ')}` : '';
 }
 
@@ -2296,6 +2303,11 @@ function IndustryGauge({ state }: { state: GameState }) {
             {seasonAt(state.tick)} {Math.ceil(seasonLeft(state.tick) / 600)}m
           </span>
         )}
+        {chainsOn(state) && partsAdvice(state, 0) && (
+          <span className="fl-d-gauge-state" data-cut="1" data-testid="parts-short" title={partsAdvice(state, 0) ?? ''}>
+            out of parts
+          </span>
+        )}
         {!!short?.fuel && (
           <span className="fl-d-gauge-state" data-cut="1" data-testid="upkeep-dry">
             army out of fuel
@@ -2324,6 +2336,19 @@ function IndustryGauge({ state }: { state: GameState }) {
             </span>
           </>
         )}
+        {chainsOn(state) && (
+          <>
+            <span title="Rubber: Plantations tap it, a Synthetic Rubber Plant makes it from fuel. Assembly Plants turn it into parts.">
+              Rubber <span className="fl-d-goods-n" data-testid="rubber">{Math.floor(p.rubber ?? 0)}</span>/{rubberStore(state, 0)}
+            </span>
+            <span title="Rations: a Field Kitchen cooks them from food. Soldiers eat rations before food.">
+              Rations <span className="fl-d-goods-n" data-testid="rations">{Math.floor(p.rations ?? 0)}</span>/{rationsStore(state, 0)}
+            </span>
+            <span title="Parts: an Assembly Plant makes them from alloys and rubber. Vehicles, ships and aircraft are paid partly in parts.">
+              Parts <span className="fl-d-goods-n" data-testid="parts">{Math.floor(p.parts ?? 0)}</span>/{partsStore(state, 0)}
+            </span>
+          </>
+        )}
         {productionOn(state) && (
           <span title="Technicians: wanted by your Foundries, Munitions Works, Helipads and Research Labs, against those your Training Centres train.">
             Technicians <span className="fl-d-goods-n" data-testid="technicians">{technicians(state, 0).wanted}</span>/{technicians(state, 0).have}
@@ -2343,12 +2368,12 @@ function IndustryGauge({ state }: { state: GameState }) {
 function SupplyNote({ state, building }: { state: GameState; building: Building }) {
   const ok = supplied(state, building);
   const held = Math.floor(building.held ?? 0);
-  const what = building.kind === 'refinery' ? 'credits' : building.kind === 'fuelwell' ? 'fuel' : '';
+  const what = building.kind === 'refinery' ? 'credits' : building.kind === 'fuelwell' ? 'fuel' : building.kind === 'plantation' ? 'rubber' : '';
   const text = ok
     ? held > 0
       ? `Supplied. Sending home the ${held} ${what} it held.`
       : 'Supplied: linked to your yards.'
-    : building.kind === 'foundry'
+    : building.kind === 'foundry' || building.kind === 'synthrubber' || building.kind === 'kitchen' || building.kind === 'assembly'
       ? 'Cut off: idle until a Depot links it to a yard.'
       : `Cut off: holding ${held} ${what} on site. A Depot within ${SUPPLY_SERVE_RANGE} tiles, linked to a yard, brings it home; lose this structure and it is lost.`;
   return (

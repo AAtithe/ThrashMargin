@@ -1,3 +1,4 @@
+import { chainsOn, chainWorking } from '../sim/chains';
 import { fuelMaxOf } from '../sim/air';
 import { dockTile } from '../sim/grid';
 import { centreOf, cutOff, isProducer, linkedHubs, supplyOn } from '../sim/supply';
@@ -1748,6 +1749,8 @@ export class Renderer {
         if (!p) continue;
         if (b.kind === 'fuelwell' && !wellDry(s, b) && (p.fuel ?? 0) < fuelStore(s, b.owner)) set.add(b.id);
         if (b.kind === 'farm' || b.kind === 'munitions') set.add(b.id);
+        // Production chains: each runs while it has what it needs (chains.ts).
+        if (chainsOn(s) && chainWorking(s, b)) set.add(b.id);
         if (b.kind === 'trainingcentre' && p.project) set.add(b.id);
         if (b.kind === 'foundry' && p.credits >= FOUNDRY_CREDITS + FOUNDRY_RESERVE && (p.fuel ?? 0) >= FOUNDRY_FUEL && (p.alloys ?? 0) + FOUNDRY_ALLOYS <= alloyStore(s, b.owner)) set.add(b.id);
       }

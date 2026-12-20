@@ -362,7 +362,7 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
   // Non-negotiables: Pilates once a week, counted by weeks met, never by extra logging.
   {
     const l = createLedger(null);
-    ok(l.state.habits.length === 1 && l.state.habits[0].id === 'pilates' && l.state.habits[0].target === 1, 'habits: Pilates once a week from the start');
+    ok(l.state.habits[0].id === 'pilates' && l.state.habits[0].target === 1, 'habits: Pilates once a week from the start');
     const WK = 7 * 86_400_000; const now = Date.now();
     l.state.habitLog = [{ id: 'pilates', ts: now - 2 * WK }, { id: 'pilates', ts: now - WK }, { id: 'pilates', ts: now }, { id: 'pilates', ts: now }];
     ok(l.habitCount('pilates') === 2, 'habits: two classes logged this week');
@@ -373,6 +373,42 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
     ok(l.habitStreak(l.state.habits[0]) === 1, 'habits: this week does not break the streak before it ends');
     l.state.habitLog = [{ id: 'pilates', ts: now - 3 * WK }];
     ok(l.habitStreak(l.state.habits[0]) === 0, 'habits: a missed week breaks the streak');
+  }
+
+  // Running: five a week, any distance. Put on existing ledgers once; removing it keeps it gone.
+  {
+    const l = createLedger(null);
+    const run = l.state.habits.find((h: { id: string }) => h.id === 'run');
+    ok(run && run.target === 5, 'run: five a week on a new ledger');
+    const old = createLedger({ v: 2, habits: [{ id: 'pilates', name: 'Pilates class', target: 1 }], habitLog: [] });
+    ok(old.state.habits.some((h: { id: string }) => h.id === 'run') && old.state.habitSeeds.includes('run'), 'run: added once to a ledger made before it');
+    const gone = createLedger({ v: 2, habits: [{ id: 'pilates', name: 'Pilates class', target: 1 }], habitSeeds: ['pilates', 'run'], habitLog: [] });
+    ok(!gone.state.habits.some((h: { id: string }) => h.id === 'run'), 'run: a removed run habit is not put back');
+    const kept = createLedger(JSON.parse(JSON.stringify(old.state)));
+    ok(kept.state.habits.filter((h: { id: string }) => h.id === 'run').length === 1, 'run: reopening does not add it twice');
+
+    const D = 86_400_000;
+    // Wednesday 16 December 2026, noon: Monday to Wednesday is three days in, five days left counting today.
+    const wed = new Date(2026, 11, 16, 12).getTime();
+    const r = l.state.habits.find((h: { id: string }) => h.id === 'run');
+    l.state.habitLog = [{ id: 'run', ts: wed - 2 * D }];
+    let p = l.habitPace(r, wed);
+    ok(p.n === 1 && p.left === 5 && p.need === 4 && !p.met && !p.out && p.tight, `run: pace on a Wednesday (${JSON.stringify(p)})`);
+    ok(l.nowItems(wed).some((x: { k: string }) => x.k === 'habit-run'), 'run: Today prompts a run not yet done');
+    ok(l.dailyReminder(wed).nudges.some((x: string) => x.startsWith('Run: 1 of 5')), 'run: the daily reminder names the count');
+    l.state.habitLog.push({ id: 'run', ts: wed });
+    ok(!l.nowItems(wed).some((x: { k: string }) => x.k === 'habit-run'), 'run: no prompt once today is logged');
+    // Sunday 20 December with two runs: three short, one day left, out of reach.
+    const sun = new Date(2026, 11, 20, 9).getTime();
+    p = l.habitPace(r, sun);
+    ok(p.left === 1 && p.n === 2 && p.out, 'run: Sunday says when the week is out of reach');
+    ok(/out of reach/.test(l.nowItems(sun).find((x: { k: string }) => x.k === 'habit-run').title), 'run: and says so plainly');
+    l.state.habitLog = [0, 1, 2, 3, 4].map(i => ({ id: 'run', ts: new Date(2026, 11, 14 + i, 7).getTime() }));
+    ok(l.habitPace(r, sun).met && l.habitStreak(r, sun) === 1, 'run: five in the week meets it');
+    ok(l.honours().find((h: { id: string }) => h.id === 'run5'), 'run: an honour for five in a week exists');
+    const ics = l.icsFor(['run', 'run-wknd']);
+    ok((ics.match(/BEGIN:VEVENT/g) || []).length === 2 && ics.includes('BYDAY=MO,TU,WE,TH,FR') && ics.includes('BYDAY=SA'), 'run: weekday and Saturday reminders');
+    ok(!/[\u2014\u2013]/.test(l.RUN_PROMPTS.join(' ') + ics), 'run: no dashes in the prompts');
   }
 
   // The daily game: rings, the day streak, rest days banked, honours.
@@ -553,9 +589,16 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
     ok(s.run === 3 && s.cashUp === 1000 && s.cashPositive, `deli: profit run and cash going up (run ${s.run}, cash ${s.cashUp})`);
     ok(l.points() === 4 * l.DELI_PTS, 'deli: scores per week logged');
     ok(l.honours().find((h: { id: string }) => h.id === 'deli1').earned && !l.honours().find((h: { id: string }) => h.id === 'deli4').earned, 'deli: first week earned, four in profit not yet');
-    const lv = l.startLever('price');
-    ok(lv && lv.source === 'deli-price' && l.startLever('price') === lv && l.startLever('nope') === null, 'deli: a lever goes on the list once');
-    ok(l.DELI_LEVERS.length >= 8 && l.DELI_LEVERS.some((x: { id: string }) => x.id === 'cashflow'), 'deli: the turnaround levers include cash');
+    const lv = l.startLever('bgl-taste');
+    ok(lv && lv.source === 'deli-bgl-taste' && l.startLever('bgl-taste') === lv && l.startLever('nope') === null, 'deli: a lever goes on the list once');
+    ok(lv.text.startsWith('Deli, better bagels:'), `deli: the list names the pillar (${lv.text})`);
+    // Two things fix the deli: marketing and better bagels. Nothing else.
+    ok(l.DELI_PILLARS.map((x: { k: string }) => x.k).join() === 'marketing,bagels', 'deli: two pillars, marketing and better bagels');
+    ok(l.DELI_LEVERS.every((x: { p: string }) => x.p === 'marketing' || x.p === 'bagels'), 'deli: every lever is marketing or bagels');
+    ok(l.DELI_PILLARS.every((P: { k: string }) => l.DELI_LEVERS.filter((x: { p: string }) => x.p === P.k).length >= 4), 'deli: at least four moves under each');
+    ok(!l.DELI_LEVERS.some((x: { name: string }) => /rota|labour|waste|stock|supplier|price review|cash flow|hmrc|opening hours/i.test(x.name)), 'deli: no cost or cash levers');
+    const pressure = JSON.stringify(l.PRESSURE.filter((p: { k: string }) => p.k === 'deli'));
+    ok(!/13-week|stock to a week|one lever that moves profit/i.test(pressure) && /bagel/i.test(pressure) && /marketing/i.test(pressure), 'deli: the coaching cards point at marketing and bagels');
     ok(l.sessionBrief().lines.some((x: string) => x.startsWith('Deli: making')), 'deli: the numbers go to the coach agenda');
     ok(l.receipts().some((r: string) => r.includes('in profit 3 weeks')), 'deli: a profit run is a receipt');
     const copy = JSON.stringify([l.MOVES.deli, l.FIX.deli, l.PRESSURE.filter((p: { k: string }) => p.k === 'deli')]);

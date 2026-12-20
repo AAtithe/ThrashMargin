@@ -1,7 +1,12 @@
 # The Thrash Margin portal — working notes
 
-The suite is marketed as **Race of Scorpions** (`landing/race-of-scorpions/`, below); Thrash Margin is
-one of its games and the repository's name.
+The suite is marketed as **Three Stag Race** (`landing/three-stag-race/`, below); Thrash Margin is
+one of its games and the repository's name. The name is a nod to the three stags of the Stanley coat of
+arms and to three siblings: the owner, a brother and a sister. No crest is shown, by the owner's
+choice: the name alone, in spaced capitals. The look is black on white (or white on black), after the
+calm of The White Company, with the games' screenshots as the only colour. It was briefly "Race of
+Scorpions" (2026-12-20); that name, the title of a Dunnett novel, still belongs to the Niccolò games'
+chapter of that name and nowhere else.
 
 Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
 `packages/thrash-margin`, `packages/niccolo`, `packages/house-of-niccolo`,
@@ -58,8 +63,8 @@ localStorage.setItem('tm_user', JSON.stringify({ userId: 'local-dev', username: 
 Use that for local UI checks. Never change the gate, add an env-var escape hatch, or stub
 `getUser` to make a test pass.
 
-**The Race of Scorpions page is the one public page about the games.** `landing/race-of-scorpions/`
-(served at `/race-of-scorpions/`) is static marketing: the welcome page (`/`) sends any visitor
+**The Three Stag Race page is the one public page about the games.** `landing/three-stag-race/`
+(served at `/three-stag-race/`; the old `/race-of-scorpions/` redirects there, `vercel.json`) is static marketing: the welcome page (`/`) sends any visitor
 without a session there (`landing/portal.js`), and its buttons lead to the sign-in page
 (`?mode=register` opens the register tab). It shows the public games only (never an opt-in one),
 opens no game, reads no save and calls no API. Keep it that way: it is not a guest path. Its
@@ -220,8 +225,18 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
-  admin read it), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
+  admin read it), one in `GAMES` in `shared/portal/client/PortalNav.tsx` (the bar), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
   `scripts/build-portal.sh` and `scripts/check.sh`. No new Vercel function.
+- **One look from the public page to every lobby: the Three Stag Race bar.** `PortalNav.tsx`,
+  `ThemeToggle.tsx`, `MotionToggle.tsx` and `portal.css` live once in `shared/portal/client/` and are
+  copied into every game (`src/lib/`, and `src/portal.css`) and into `landing/` by `npm run sync-shared`.
+  Each game's `components/PortalNav.tsx` is a one-line re-export (The House of Niccolò adds its sound
+  switch through `extra`). The welcome page and the Three Stag Race page draw the same bar from
+  `/portal.css` with the same markup. Its colours are `--ts-*` (black and white, a fine rule; the game
+  you are in is underlined): never repaint `--portal-link` or `--portal-btn-rule` for the bar,
+  because games' own header buttons use them. The welcome page and
+  the sign-in page use the public page's palette too. Nine hand-kept copies of the bar had drifted
+  apart before this (2026-12-20).
 - **Read query values with `queryParam(req, name)`** (`api/_lib/query.ts`), never `req.query`.
   Vercel builds `req.query` with Node's deprecated `url.parse`, which logged a DeprecationWarning
   on every request that read it. Route segments (`[kind]`, `[mode]`, `[resource]`) arrive the same
@@ -247,6 +262,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   a game size on a larger map, far longer); use it for any balance or AI change; `-- --opening-card normal,hard` is the scripted-opening test, three fixed openings against the fixed and the adaptive commander (`src/sim/aiOpening.ts`, test only). Fireline is real time: it
   saves every 15 seconds of play rather than per action, and
   its guided tour runs on the live battle (see `fireline-design.md` §5).
+- **Fireline's production chains** (`setup.chains`, `fireline-chains-and-hemisphere-design.md`): rubber
+  (Plantation, Synthetic Rubber Plant), rations (Field Kitchen) and parts (Assembly Plant), on top of
+  advanced production. Logic in `src/sim/chains.ts`; off, every reader returns what it did before, so
+  older battles replay unchanged. Parts come out of the alloy share, so a price's whole is unchanged.
+  The commander's chain goes after its Refineries (`chainsPlanFor`, placed in `ai.ts`): ahead of them it
+  starved whole battles of vehicles. Tested in `scripts/drive-chains.ts` (inside `npm run drive`);
+  `npm run ladder:fire -- ... --production --chains` for its balance.
 - **Fireline's Island and Expanse maps** (`fireline-maps-island-expanse.md`) are chosen by name and never
   drawn at random (`RANDOM_MAP_TYPES` keeps the original seven, so every random battle resolves as before).
   The Island's central island is ringed by sea and off every road (`centralIsland`, `maps.ts`, exempted by
@@ -362,7 +384,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   after every hook), so an interrupted run keeps its own place.
 - **Light and dark mode: colours are CSS variables.** Each game's `theme.ts` hands out
   `var(--…)` strings; the values, one block per mode, are in that game's `styles.css` (portal
-  chrome in `portal.css`, identical in every package). `lib/colorScheme.ts` stores the choice under
+  chrome in `portal.css`, generated from `shared/portal/client/` into every package). `lib/colorScheme.ts` stores the choice under
   `tm_theme`, shared by all five games and the landing page, and `theme-init.js` (an external file,
   because the CSP forbids inline scripts) applies it before first paint. Both live in
   `shared/portal/client/` and are copied out by `npm run sync-shared`. A new colour is a token in both blocks, never a hex literal in a component, and never

@@ -41,6 +41,8 @@ import {
   UNITS,
   WELL_HOLD,
   INFANTRY_FOOD,
+  PARTS_SHARE,
+  PARTS_VALUE,
   BLAST_FURNACE_ALLOYS,
   DEEP_WELLS_BEAT,
   type ProjectId,
@@ -82,7 +84,10 @@ export function creditsPart(s: GameState, kind: BuildingKind | UnitKind, full: n
 export function goodsPart(s: GameState, kind: BuildingKind | UnitKind, full: number): Goods {
   if (!industryOn(s)) return { alloys: 0, fuel: 0 };
   const sh = shares(kind);
-  const g: Goods = { alloys: Math.round((full * sh.alloy) / ALLOY_VALUE), fuel: Math.round((full * sh.fuel) / FUEL_VALUE) };
+  // Production chains (2026-12-18): PARTS_SHARE of the price in parts, out of the alloy share, so the whole is the same.
+  const parts = chainsFlag(s) && sh.alloy > 0 ? Math.min(sh.alloy, PARTS_SHARE) : 0;
+  const g: Goods = { alloys: Math.round((full * (sh.alloy - parts)) / ALLOY_VALUE), fuel: Math.round((full * sh.fuel) / FUEL_VALUE) };
+  if (parts) g.parts = Math.round((full * parts) / PARTS_VALUE);
   // Advanced production (2026-11-26): soldiers eat. Infantry cost food on top of their credits, so
   // an army of riflemen needs Farms as tanks need Foundries (fireline-design.md).
   if (productionFlag(s) && eats(kind)) g.food = INFANTRY_FOOD;
@@ -90,13 +95,15 @@ export function goodsPart(s: GameState, kind: BuildingKind | UnitKind, full: num
 }
 
 /** What a price asks for beyond credits. */
-export type Goods = { alloys: number; fuel: number; food?: number };
+export type Goods = { alloys: number; fuel: number; food?: number; parts?: number };
 
 /** True when the side holds these goods. */
-export const hasGoods = (p: PlayerState, g: Goods): boolean => (p.alloys ?? 0) >= g.alloys && (p.fuel ?? 0) >= g.fuel && (p.food ?? 0) >= (g.food ?? 0);
+export const hasGoods = (p: PlayerState, g: Goods): boolean => (p.alloys ?? 0) >= g.alloys && (p.fuel ?? 0) >= g.fuel && (p.food ?? 0) >= (g.food ?? 0) && (p.parts ?? 0) >= (g.parts ?? 0);
 
 /** Advanced production is on (read directly: production.ts imports modules that import this one). */
 const productionFlag = (s: GameState): boolean => industryOn(s) && s.setup?.supply === true && s.setup.territory === true && s.setup.production === true;
+/** Production chains are on (read directly, as productionFlag: chains.ts imports production.ts). */
+const chainsFlag = (s: GameState): boolean => productionFlag(s) && s.setup?.chains === true;
 /** Infantry that eat: every infantry kind bar the heroes and the General. */
 const eats = (kind: BuildingKind | UnitKind): boolean =>
   kind in UNITS && UNITS[kind as UnitKind].category === 'infantry' && !UNITS[kind as UnitKind].hero && kind !== 'general';
@@ -115,6 +122,10 @@ export function payGoods(p: PlayerState, item: QueueItem, g: Goods): void {
     p.fuel = (p.fuel ?? 0) - g.fuel;
     item.fuel = g.fuel;
   }
+  if (g.parts) {
+    p.parts = (p.parts ?? 0) - g.parts;
+    item.parts = g.parts;
+  }
 }
 
 /** Gives back the goods a queue item was paid with (a cancel, or the computer taking it back). Stores may run over for a moment; that is fine. */
@@ -122,6 +133,7 @@ export function refundGoods(p: PlayerState, item: QueueItem): void {
   if (item.alloys) p.alloys = (p.alloys ?? 0) + item.alloys;
   if (item.fuel) p.fuel = (p.fuel ?? 0) + item.fuel;
   if (item.food) p.food = (p.food ?? 0) + item.food;
+  if (item.parts) p.parts = (p.parts ?? 0) + item.parts;
 }
 
 const countOwn = (s: GameState, owner: Owner, kind: BuildingKind): number => {

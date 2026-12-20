@@ -1,4 +1,5 @@
 import { foundCity, foundingProblem, grandOn } from './grand';
+import { payRepairParts } from './chains';
 import { cityName } from './cities';
 import { placementProblem } from './commands';
 import { dist } from './grid';
@@ -55,7 +56,8 @@ export function menderStep(s: GameState, u: Unit): void {
         best = v;
       }
     }
-    if (best) {
+    // Production chains: the mend is paid in parts; none in store, no mend (chains.ts).
+    if (best && payRepairParts(s, best, Math.min(REPAIR_TRUCK_HP, maxHpOf(best) - best.hp), maxHpOf(best))) {
       best.hp = Math.min(maxHpOf(best), best.hp + REPAIR_TRUCK_HP);
       // The spark on the mended vehicle, every other mend (enough to see it working).
       if (Math.floor(s.tick / REPAIR_TRUCK_TICKS) % 2 === 0) s.effects.push({ id: s.nextId++, kind: 'repair', x: best.x, y: best.y, at: s.tick, size: 0 });

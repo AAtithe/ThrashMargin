@@ -96,9 +96,13 @@ export function upkeepStep(s: GameState, say: (s: GameState, text: string, tone:
     const owner = p.owner;
     const due = upkeepDue(s, owner);
     const short = p.upkeepShort ?? { food: 0, fuel: 0 };
-    const foodPaid = Math.min(due.food, Math.max(0, Math.floor(p.food ?? 0)));
+    // Production chains (2026-12-18, chains.ts): rations first, one for one, then food. Read directly:
+    // chains.ts imports seasons.ts, which imports this module. Without chains, exactly the old sums.
+    const rationsPaid = s.setup?.chains === true ? Math.min(due.food, Math.max(0, Math.floor(p.rations ?? 0))) : 0;
+    if (rationsPaid) p.rations = (p.rations ?? 0) - rationsPaid;
+    const foodPaid = rationsPaid + Math.min(due.food - rationsPaid, Math.max(0, Math.floor(p.food ?? 0)));
     const fuelPaid = Math.min(due.fuel, Math.max(0, Math.floor(p.fuel ?? 0)));
-    p.food = (p.food ?? 0) - foodPaid;
+    p.food = (p.food ?? 0) - (foodPaid - rationsPaid);
     p.fuel = (p.fuel ?? 0) - fuelPaid;
     const em = eraMul(s, owner, 'upkeep');
     const unfed = Math.ceil((due.food - foodPaid) / (INFANTRY_UPKEEP * em));

@@ -1595,6 +1595,13 @@ kbd {
 .fl-seg button:hover {
   border-color: var(--ui-rule-strong);
 }
+/* On a phone every segmented choice is a thumb's size (40px), as the kit's controls are. The battle
+   setup's sat at 31px unnoticed inside a collapsed step; the Grand War's chains switch showed it. */
+@media (max-width: 720px), (pointer: coarse) {
+  .fl-seg button {
+    min-height: 40px;
+  }
+}
 .fl-seg button[aria-checked="true"] {
   border-color: var(--ui-accent);
   background: var(--ui-accent);
@@ -9523,6 +9530,29 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* Grand War trade with production chains: a route's cargo picker, on its own line under the route so
+   the table keeps its width on a phone. The route's row above loses its rule so the two read as one. */
+.fl-grand-table tr[data-cargo-row] > th,
+.fl-grand-table tr[data-cargo-row] > td {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.fl-grand-table .fl-grand-cargo-row > td {
+  text-align: left;
+}
+.fl-grand-table .fl-grand-cargo {
+  margin: 0;
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+}
+.fl-grand-table .fl-grand-cargo .kit-select {
+  width: auto;
+  min-width: 10rem;
 }
 
 /* ---- The build rail and its pop-outs (desktop, 2026-11-28) ---------------------------------------
