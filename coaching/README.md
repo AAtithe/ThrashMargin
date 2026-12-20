@@ -39,3 +39,10 @@ A CEO coaching game for Tom Stanley.
   hour and 120 a day per account. Words that suggest a crisis get a support card (Samaritans, GP,
   999) with no coaching and no model call. Covered by `npm run drive:fl` (prompts, checks, backstop)
   and `npm run test:api` (the whole path, against a local stand-in for the API).
+- Also portal-only: running as a non-negotiable, five a week at any distance (`run` in `DEFAULT_HABITS`).
+  An existing ledger gets it once (`habitSeeds` records which defaults it has been offered, so a removed
+  one stays removed). Today prompts a run on any day it is not yet logged and the week is not met, with
+  the count and the days left, and says plainly when the week is out of reach; the daily reminder names
+  the count. "Did it yesterday" catches a run logged a day late. Phone reminders: weekdays 7:00 and a
+  Saturday 8:30 catch-up, in the calendar file. Targets go up and down one at a time, 1 to 7. Honours:
+  Out the door, Five in a week, A runner now. Rules in `scripts/drive.ts`.

@@ -362,7 +362,7 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
   // Non-negotiables: Pilates once a week, counted by weeks met, never by extra logging.
   {
     const l = createLedger(null);
-    ok(l.state.habits.length === 1 && l.state.habits[0].id === 'pilates' && l.state.habits[0].target === 1, 'habits: Pilates once a week from the start');
+    ok(l.state.habits[0].id === 'pilates' && l.state.habits[0].target === 1, 'habits: Pilates once a week from the start');
     const WK = 7 * 86_400_000; const now = Date.now();
     l.state.habitLog = [{ id: 'pilates', ts: now - 2 * WK }, { id: 'pilates', ts: now - WK }, { id: 'pilates', ts: now }, { id: 'pilates', ts: now }];
     ok(l.habitCount('pilates') === 2, 'habits: two classes logged this week');
@@ -373,6 +373,42 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
     ok(l.habitStreak(l.state.habits[0]) === 1, 'habits: this week does not break the streak before it ends');
     l.state.habitLog = [{ id: 'pilates', ts: now - 3 * WK }];
     ok(l.habitStreak(l.state.habits[0]) === 0, 'habits: a missed week breaks the streak');
+  }
+
+  // Running: five a week, any distance. Put on existing ledgers once; removing it keeps it gone.
+  {
+    const l = createLedger(null);
+    const run = l.state.habits.find((h: { id: string }) => h.id === 'run');
+    ok(run && run.target === 5, 'run: five a week on a new ledger');
+    const old = createLedger({ v: 2, habits: [{ id: 'pilates', name: 'Pilates class', target: 1 }], habitLog: [] });
+    ok(old.state.habits.some((h: { id: string }) => h.id === 'run') && old.state.habitSeeds.includes('run'), 'run: added once to a ledger made before it');
+    const gone = createLedger({ v: 2, habits: [{ id: 'pilates', name: 'Pilates class', target: 1 }], habitSeeds: ['pilates', 'run'], habitLog: [] });
+    ok(!gone.state.habits.some((h: { id: string }) => h.id === 'run'), 'run: a removed run habit is not put back');
+    const kept = createLedger(JSON.parse(JSON.stringify(old.state)));
+    ok(kept.state.habits.filter((h: { id: string }) => h.id === 'run').length === 1, 'run: reopening does not add it twice');
+
+    const D = 86_400_000;
+    // Wednesday 16 December 2026, noon: Monday to Wednesday is three days in, five days left counting today.
+    const wed = new Date(2026, 11, 16, 12).getTime();
+    const r = l.state.habits.find((h: { id: string }) => h.id === 'run');
+    l.state.habitLog = [{ id: 'run', ts: wed - 2 * D }];
+    let p = l.habitPace(r, wed);
+    ok(p.n === 1 && p.left === 5 && p.need === 4 && !p.met && !p.out && p.tight, `run: pace on a Wednesday (${JSON.stringify(p)})`);
+    ok(l.nowItems(wed).some((x: { k: string }) => x.k === 'habit-run'), 'run: Today prompts a run not yet done');
+    ok(l.dailyReminder(wed).nudges.some((x: string) => x.startsWith('Run: 1 of 5')), 'run: the daily reminder names the count');
+    l.state.habitLog.push({ id: 'run', ts: wed });
+    ok(!l.nowItems(wed).some((x: { k: string }) => x.k === 'habit-run'), 'run: no prompt once today is logged');
+    // Sunday 20 December with two runs: three short, one day left, out of reach.
+    const sun = new Date(2026, 11, 20, 9).getTime();
+    p = l.habitPace(r, sun);
+    ok(p.left === 1 && p.n === 2 && p.out, 'run: Sunday says when the week is out of reach');
+    ok(/out of reach/.test(l.nowItems(sun).find((x: { k: string }) => x.k === 'habit-run').title), 'run: and says so plainly');
+    l.state.habitLog = [0, 1, 2, 3, 4].map(i => ({ id: 'run', ts: new Date(2026, 11, 14 + i, 7).getTime() }));
+    ok(l.habitPace(r, sun).met && l.habitStreak(r, sun) === 1, 'run: five in the week meets it');
+    ok(l.honours().find((h: { id: string }) => h.id === 'run5'), 'run: an honour for five in a week exists');
+    const ics = l.icsFor(['run', 'run-wknd']);
+    ok((ics.match(/BEGIN:VEVENT/g) || []).length === 2 && ics.includes('BYDAY=MO,TU,WE,TH,FR') && ics.includes('BYDAY=SA'), 'run: weekday and Saturday reminders');
+    ok(!/[\u2014\u2013]/.test(l.RUN_PROMPTS.join(' ') + ics), 'run: no dashes in the prompts');
   }
 
   // The daily game: rings, the day streak, rest days banked, honours.
