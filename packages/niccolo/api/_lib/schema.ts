@@ -266,6 +266,42 @@ async function apply(c: PoolClient): Promise<void> {
       )`);
     await c.query(`CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC)`);
   }
+  // The Founder's Ledger cohorts (2026-12-20; packages/founders-ledger/api/game/cohort.ts): a group plays
+  // the same set of judgement calls and, once each has answered a call, sees how the group decided.
+  // Answers cascade from membership, so leaving or being removed takes a person's answers with them.
+  if (!(await hasTable(c, 'ledger_cohorts'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS ledger_cohorts (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        owner_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        VARCHAR(60) NOT NULL,
+        deck        VARCHAR(16) NOT NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+  }
+  if (!(await hasTable(c, 'ledger_cohort_members'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS ledger_cohort_members (
+        cohort_id   UUID NOT NULL REFERENCES ledger_cohorts(id) ON DELETE CASCADE,
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        show_name   BOOLEAN NOT NULL DEFAULT FALSE,
+        joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (cohort_id, user_id)
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_ledger_cohort_members_user ON ledger_cohort_members (user_id)`);
+  }
+  if (!(await hasTable(c, 'ledger_cohort_answers'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS ledger_cohort_answers (
+        cohort_id   UUID NOT NULL,
+        user_id     UUID NOT NULL,
+        card_id     VARCHAR(32) NOT NULL,
+        pick        SMALLINT NOT NULL,
+        answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (cohort_id, user_id, card_id),
+        FOREIGN KEY (cohort_id, user_id) REFERENCES ledger_cohort_members(cohort_id, user_id) ON DELETE CASCADE
+      )`);
+  }
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
   // page can show who has had which email and nobody gets the same one twice by accident. A contact who
@@ -328,7 +364,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'match_checkpoints', 'outreach_contacts', 'outreach_sends', 'fireline_daily'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'match_checkpoints', 'outreach_contacts', 'outreach_sends', 'fireline_daily', 'ledger_cohorts', 'ledger_cohort_members', 'ledger_cohort_answers'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {

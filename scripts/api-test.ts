@@ -195,6 +195,9 @@ async function resetDatabase(mode: 'fresh' | 'legacy') {
       DROP TABLE matches;
       DROP TABLE outreach_sends;
       DROP TABLE outreach_contacts;
+      DROP TABLE ledger_cohort_answers;
+      DROP TABLE ledger_cohort_members;
+      DROP TABLE ledger_cohorts;
       CREATE TABLE player_stats (user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         games_played INTEGER NOT NULL DEFAULT 0, games_won INTEGER NOT NULL DEFAULT 0,
         games_lost INTEGER NOT NULL DEFAULT 0, avg_turns NUMERIC(6,2));
@@ -772,6 +775,117 @@ async function suite(mode: 'fresh' | 'legacy') {
     const big = await wed('PATCH', A2, { id: P }, { ops: [{ op: 'put', col: 'tasks', id: 'big', item: { t: 'x', notes: 'y'.repeat(5000) } }] });
     ok(big.status === 400, 'wedding: an oversized item refused');
     ok(!(await wed('GET', A2, { id: P })).body.state.tasks.big, 'wedding: and not stored');
+  }
+
+  // --- The ledger's cohorts: a group plays the same calls (packages/founders-ledger/api/game/cohort.ts) ---
+  {
+    const co = (method: string, op: string, token: string | undefined, query: Record<string, string> = {}, body?: unknown) =>
+      call(handlers.play, method, { kind: 'founders-ledger', cohort: op, ...query }, body, token);
+    const idOf = async (name: string) => (await admin.query('SELECT id FROM users WHERE username = $1', [name])).rows[0].id as string;
+    const TOM = T;
+    // Turned off for everyone above, then back on for ann alone: tom needs it again here.
+    await adminApi('PATCH', 'access', T, { id: await idOf('Tom'), game: 'founders_ledger', enabled: true });
+    ok((await co('GET', 'list', undefined)).status === 401, 'cohort: signed out is refused (401)');
+    ok((await co('GET', 'list', CA)).status === 403, 'cohort: an account without the game is refused (403)');
+    const empty = await co('GET', 'list', A2);
+    ok(empty.status === 200 && empty.body.cohorts.length === 0 && empty.body.decks.length === 4, 'cohort: none to begin with, four sets on offer');
+    ok((await co('POST', 'create', A2, {}, { name: '', deck: 'founding' })).status === 400, 'cohort: a name is required');
+    ok((await co('POST', 'create', A2, {}, { name: 'x'.repeat(61), deck: 'founding' })).status === 400, 'cohort: a name over 60 characters refused');
+    ok((await co('POST', 'create', A2, {}, { name: 'Leaders', deck: 'nope' })).status === 400, 'cohort: an unknown set refused');
+    ok((await co('GET', 'create', A2)).status === 405, 'cohort: create is POST only');
+    const made = await co('POST', 'create', A2, {}, { name: '  Leadership   team ', deck: 'founding' });
+    ok(made.status === 201 && typeof made.body.id === 'string', 'cohort: ann starts one');
+    const C = made.body.id as string;
+    const annView = await co('GET', 'view', A2, { id: C });
+    ok(annView.status === 200 && annView.body.cohort.name === 'Leadership team' && annView.body.cohort.role === 'owner' && annView.body.cohort.size === 1, 'cohort: she owns it, its name tidied, and is its only member');
+    ok(annView.body.cohort.people?.length === 1 && annView.body.cohort.people[0].you === true, 'cohort: the owner sees who is in it');
+
+    // An id alone reveals nothing.
+    ok((await co('GET', 'view', TOM, { id: C })).status === 404, 'cohort: another account cannot open it by its id');
+    ok((await co('POST', 'answer', TOM, { id: C }, { card: 'inbox', pick: 2 })).status === 404, 'cohort: nor answer in it');
+    ok((await co('POST', 'add', TOM, { id: C }, { username: 'Tom' })).status === 404, 'cohort: nor add himself');
+    ok((await co('POST', 'delete', TOM, { id: C })).status === 404, 'cohort: nor delete it');
+    ok((await co('GET', 'view', A2, { id: 'not-a-uuid' })).status === 404, 'cohort: a malformed id is 404');
+    ok((await co('GET', 'list', TOM)).body.cohorts.length === 0, 'cohort: and it is not on his list');
+
+    // The owner adds people by username.
+    ok((await co('POST', 'add', A2, { id: C }, { username: 'nobody-here' })).status === 404, 'cohort: an unknown username is 404');
+    ok((await co('POST', 'add', A2, { id: C }, {})).status === 400, 'cohort: a username is required');
+    ok((await co('POST', 'add', A2, { id: C }, { username: 'ann' })).status === 409, 'cohort: the owner is already in it');
+    const added = await co('POST', 'add', A2, { id: C }, { username: 'Tom' });
+    ok(added.status === 200 && added.body.cohort.size === 2, 'cohort: tom added');
+    ok((await co('POST', 'add', A2, { id: C }, { username: 'TOM' })).status === 409, 'cohort: adding him twice is 409');
+    const carolAdded = await co('POST', 'add', A2, { id: C }, { username: 'carol' });
+    const carolRow = carolAdded.body.cohort.people.find((p: any) => p.username === 'carol');
+    ok(carolAdded.status === 200 && carolRow && carolRow.hasAccess === false, 'cohort: carol added, and the owner is told she lacks the game');
+    ok((await co('GET', 'view', CA, { id: C })).status === 403, 'cohort: and carol is refused until it is turned on (403)');
+    await adminApi('PATCH', 'access', T, { id: await idOf('carol'), game: 'founders_ledger', enabled: true });
+    const tomList = await co('GET', 'list', TOM);
+    ok(tomList.body.cohorts.length === 1 && tomList.body.cohorts[0].role === 'member' && tomList.body.cohorts[0].ownerName === 'ann' && tomList.body.cohorts[0].calls === 10, 'cohort: tom sees it on his list, as a member, ten calls');
+    const tomView = await co('GET', 'view', TOM, { id: C });
+    ok(tomView.status === 200 && tomView.body.cohort.people === undefined && tomView.body.cohort.size === 3, 'cohort: a member sees the count, not the list of people');
+    ok((await co('POST', 'add', TOM, { id: C }, { username: 'dave' })).status === 403, 'cohort: a member cannot add people');
+    ok((await co('POST', 'remove', TOM, { id: C }, { username: 'ann' })).status === 403, 'cohort: nor remove anyone');
+    ok((await co('POST', 'delete', TOM, { id: C })).status === 403, 'cohort: nor delete it');
+
+    // Answers: checked, final, and the group's results only once three have answered.
+    ok((await co('POST', 'answer', A2, { id: C }, { card: 's-ops1', pick: 0 })).status === 400, 'cohort: a call from another set refused');
+    ok((await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: 3 })).status === 400, 'cohort: an option past the last refused');
+    ok((await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: '1' })).status === 400, 'cohort: an option must be a number');
+    ok((await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: -1 })).status === 400, 'cohort: a negative option refused');
+    ok((await co('GET', 'answer', A2, { id: C })).status === 405, 'cohort: answer is POST only');
+    const a1 = await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: 2 });
+    ok(a1.status === 200 && a1.body.cohort.answers.inbox === 2, 'cohort: ann answers the first call');
+    ok(a1.body.cohort.results.inbox.answered === 1 && a1.body.cohort.results.inbox.waiting === 2 && !a1.body.cohort.results.inbox.counts, 'cohort: alone, she sees only that two more answers are needed');
+    const again = await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: 0 });
+    ok(again.status === 409 && again.body.cohort.answers.inbox === 2, 'cohort: an answer is final; a second is refused and the first stands');
+    ok(!tomView.body.cohort.results.inbox, 'cohort: before answering, tom sees nothing of the call');
+    const t1 = await co('POST', 'answer', TOM, { id: C }, { card: 'inbox', pick: 0 });
+    ok(t1.status === 200 && t1.body.cohort.results.inbox.waiting === 1 && !t1.body.cohort.results.inbox.counts, 'cohort: two answers still hide the split');
+    ok(!(await co('GET', 'view', CA, { id: C })).body.cohort.results.inbox, 'cohort: carol, not yet answered, sees no results');
+    const c1 = await co('POST', 'answer', CA, { id: C }, { card: 'inbox', pick: 2 });
+    const r = c1.body.cohort.results.inbox;
+    ok(c1.status === 200 && r.answered === 3 && JSON.stringify(r.counts) === '[1,0,2]', `cohort: at three, the split shows (got ${JSON.stringify(r)})`);
+    ok(JSON.stringify(r.names) === '[[],[],[]]', 'cohort: and no names, since nobody chose to show theirs');
+    ok(JSON.stringify((await co('GET', 'view', A2, { id: C })).body.cohort.results.inbox.counts) === '[1,0,2]', 'cohort: ann now sees the same split');
+    ok(!(await co('GET', 'view', A2, { id: C })).body.cohort.results.knock, 'cohort: and nothing of a call she has not answered');
+    // Names: only for those who opt in, and "You" for the caller.
+    ok((await co('POST', 'name', TOM, { id: C }, { show: 'yes' })).status === 400, 'cohort: show must be true or false');
+    const shown = await co('POST', 'name', TOM, { id: C }, { show: true });
+    ok(shown.status === 200 && shown.body.cohort.showName === true && JSON.stringify(shown.body.cohort.results.inbox.names) === '[["You"],[],[]]', 'cohort: tom shows his name and sees himself as You');
+    const annSees = (await co('GET', 'view', A2, { id: C })).body.cohort.results.inbox.names;
+    ok(JSON.stringify(annSees) === '[["Tom"],[],[]]', `cohort: ann sees tom's name beside his choice, and nobody else's (got ${JSON.stringify(annSees)})`);
+    ok((await co('POST', 'name', TOM, { id: C }, { show: false })).body.cohort.results.inbox.names[0].length === 0, 'cohort: and he can hide it again');
+    const people = (await co('GET', 'view', A2, { id: C })).body.cohort.people;
+    ok(people.find((p: any) => p.username === 'Tom').answered === 1, 'cohort: the owner sees how far each person has got');
+
+    // Leaving and removal take a person's answers with them.
+    ok((await co('POST', 'leave', A2, { id: C })).status === 409, 'cohort: the owner cannot leave (she deletes it instead)');
+    ok((await co('POST', 'leave', CA, { id: C })).status === 200, 'cohort: carol leaves');
+    const afterLeave = (await co('GET', 'view', A2, { id: C })).body.cohort;
+    ok(afterLeave.size === 2 && afterLeave.results.inbox.answered === 2 && !afterLeave.results.inbox.counts, 'cohort: her answer goes with her, and the call drops back under three');
+    ok((await co('GET', 'view', CA, { id: C })).status === 404, 'cohort: and she sees nothing of it');
+    ok((await admin.query('SELECT COUNT(*)::int AS n FROM ledger_cohort_answers WHERE user_id = $1', [await idOf('carol')])).rows[0].n === 0, 'cohort: none of her answers are kept');
+    ok((await co('POST', 'remove', A2, { id: C }, { username: 'ann' })).status === 409, 'cohort: the owner cannot remove herself');
+    ok((await co('POST', 'remove', A2, { id: C }, { username: 'carol' })).status === 404, 'cohort: removing someone not in it is 404');
+    const removed = await co('POST', 'remove', A2, { id: C }, { username: 'Tom' });
+    ok(removed.status === 200 && removed.body.cohort.size === 1, 'cohort: the owner removes tom');
+    ok((await co('GET', 'list', TOM)).body.cohorts.length === 0, 'cohort: and it leaves his list');
+
+    // Limits: ten cohorts an owner.
+    const more = [];
+    for (let i = 0; i < 9; i++) more.push((await co('POST', 'create', A2, {}, { name: `Group ${i}`, deck: 'ops' })).status);
+    ok(more.every(s => s === 201), 'cohort: ten cohorts allowed');
+    ok((await co('POST', 'create', A2, {}, { name: 'One more', deck: 'sales' })).status === 409, 'cohort: an eleventh refused');
+    const mine = (await co('GET', 'list', A2)).body.cohorts as { id: string; calls: number }[];
+    ok(mine.length === 10 && mine.some(c => c.calls === 12), 'cohort: all ten listed, the operations set at twelve calls');
+    for (const m of mine.filter(c => c.id !== C)) await co('POST', 'delete', A2, { id: m.id });
+    // Deleting takes the members and answers with it.
+    ok((await co('POST', 'delete', A2, { id: C })).status === 200, 'cohort: the owner deletes it');
+    ok((await co('GET', 'view', A2, { id: C })).status === 404, 'cohort: and it is gone');
+    const left = await admin.query('SELECT (SELECT COUNT(*) FROM ledger_cohorts)::int + (SELECT COUNT(*) FROM ledger_cohort_members)::int + (SELECT COUNT(*) FROM ledger_cohort_answers)::int AS n');
+    ok(left.rows[0].n === 0, 'cohort: no cohort, member or answer row is left behind');
+    await adminApi('PATCH', 'access', T, { id: await idOf('carol'), game: 'founders_ledger', enabled: false });
   }
 
   // --- The ledger's coach (Claude) -------------------------------------------------------------------

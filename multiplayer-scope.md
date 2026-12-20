@@ -243,6 +243,9 @@ what it cost, without names unless each person opts in.
 This is a product decision for the owner before it is an engineering one. Size, once decided: 2 to 3
 weeks.
 
+Decided and built on 2026-12-21 (see the build log): the owner asked for it. The engine has no staged
+scenarios, so the unit is the judgement call: everyone answers the same set of calls, then sees the split.
+
 ---
 
 ## 5. Order of work
@@ -286,7 +289,7 @@ Every working practice in CLAUDE.md carries over, plus:
    them. Keep them limited to admin-approved accounts, as now, or leave them out of multiplayer.
 5. Hosting for phase 5: the relay on Render (recommended) or a managed service, which then needs to
    go on the firm's processor list.
-6. The Founder's Ledger: cohort mode wanted or not.
+6. The Founder's Ledger: cohort mode wanted or not. Decided 2026-12-21: wanted, and built.
 
 ---
 
@@ -1155,3 +1158,45 @@ Still to come for §4.6: the screens.
 - **Schema**: the save-point table (`match_checkpoints`) now has its own creation block, so a database
   that already has the match tables gets it too.
 
+### 2026-12-21: Merged with main again, and Fireline's large Expanse maps
+
+Main's production chains, the Three Stag Race look and two Founder's Ledger changes merged in. Two
+conflicts: the shared-code list (main's portal bar files and this branch's match client, both kept) and
+DEPLOY.md (main's page name, this branch's turn reminders). The 100 deep-check failures in "Larger maps:
+maps at large and huge" were the test, not the maps: it measured every map type at the size's width,
+and the Expanse has been twice as wide since round two. It now reads `mapTilesOf` per type and asserts
+the doubling.
+
+### 2026-12-21: Phase 7: The Founder's Ledger cohorts
+
+A cohort is a group (a leadership team, a training group) working through the same set of judgement
+calls. The owner names it, picks the set (the founding ten, operations, sales or six everyday calls)
+and adds people by username, as the wedding planner shares a plan. Everyone answers on their own; once
+you have answered a call you see how the group split across the three options, who chose to be named,
+and the group's average cost on the four practice meters beside your own.
+
+The rules, all on the server (`packages/founders-ledger/api/game/cohort.ts`, `?cohort=<op>` on the
+game's endpoint, so no new Vercel function):
+
+- Every query names the caller as a member. No path to a cohort, its people or answers by id alone.
+- An answer is final: the first stands, so nobody looks at the group and then changes their mind.
+- A call's results show only to someone who has answered it, and only once three people have
+  (`COHORT_MIN_ANSWERS`): with two, each could work out the other's choice.
+- Names only for people who switch on "Show my name". Only the owner sees who is in the cohort.
+- Only the owner adds, removes or deletes; a member may leave. Leaving or removal deletes that
+  person's answers (the answers table cascades from membership).
+- Limits: 40 people a cohort, 10 cohorts an owner, names up to 60 characters.
+
+Three tables (`ledger_cohorts`, `ledger_cohort_members`, `ledger_cohort_answers`), in `db/schema.sql`
+and `schema.ts`, row-level security on and the Data API roles revoked like every other.
+
+The server checks answers against `src/ledger/cohortDecks.ts` (each set's card ids and option counts),
+not against the engine: the engine is a plain JavaScript browser module, and importing it into a Vercel
+function risked the kind of production failure the shared-code copies exist to avoid. `npm run drive:fl`
+fails if that list and the engine disagree (proved by changing one option count).
+
+Tests: `npm run test:api` (63 checks, run twice: every refusal, finality, the three-answer threshold, names,
+leaving, removal, limits, and nothing left behind on delete; on a fresh and an older database), the
+drive's drift and cost checks, `npm run check:ui` now visits the cohort list and an answered cohort,
+and a three-browser drive (19 checks: start, add, answer, the hidden split at one and two, the split
+and names at three, a phone in dark mode without sideways scroll, leave, delete).

@@ -105,6 +105,14 @@ editing at once both keep their work. Its harness is `npm run drive --workspace=
 `npm run check`): the plan's rules and two simulated browsers editing one plan through dropped
 connections. Its server rules, sharing included, are in `npm run test:api`.
 
+**The Founder's Ledger's cohorts** are the other shared data. A cohort (`ledger_cohorts`) lists its
+people in `ledger_cohort_members`, and every query in `packages/founders-ledger/api/game/cohort.ts`
+names the caller as a member: no path by id alone. Answers are final, a call's results show only once
+`COHORT_MIN_ANSWERS` (three) have answered, and names only for people who opt in. Answers cascade from
+membership, so leaving or removal deletes them. The server checks answers against
+`src/ledger/cohortDecks.ts`, never by importing the engine (a browser module); `npm run drive:fl` fails if
+the two disagree, so a card added to the engine must be added there too.
+
 **Email friends (Admin page).** Admins keep a list of friends' addresses (`outreach_contacts`) and
 send them a sequence of ready-written emails about the games (`TEMPLATES` in
 `packages/thrash-margin/api/_lib/outreach.ts`), editable, or rewritten by Claude from a brief. The

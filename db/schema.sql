@@ -210,12 +210,40 @@ CREATE TABLE IF NOT EXISTS fireline_daily (
   PRIMARY KEY (user_id, day)
 );
 
+-- The Founder's Ledger cohorts (packages/founders-ledger/api/game/cohort.ts): a group plays the same set
+-- of judgement calls and, once each has answered a call, sees how the group decided. Every query names
+-- the caller as a member. An answer is final; leaving or being removed deletes that person's answers.
+CREATE TABLE IF NOT EXISTS ledger_cohorts (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name        VARCHAR(60) NOT NULL,
+  deck        VARCHAR(16) NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS ledger_cohort_members (
+  cohort_id   UUID NOT NULL REFERENCES ledger_cohorts(id) ON DELETE CASCADE,
+  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  show_name   BOOLEAN NOT NULL DEFAULT FALSE,
+  joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (cohort_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS ledger_cohort_answers (
+  cohort_id   UUID NOT NULL,
+  user_id     UUID NOT NULL,
+  card_id     VARCHAR(32) NOT NULL,
+  pick        SMALLINT NOT NULL,
+  answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (cohort_id, user_id, card_id),
+  FOREIGN KEY (cohort_id, user_id) REFERENCES ledger_cohort_members(cohort_id, user_id) ON DELETE CASCADE
+);
+
 -- player_stats and game_actions, from the original single-game server, were never read by this API
 -- and are no longer created. The API drops them from an existing database while they are empty.
 
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at);
 CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC);
+CREATE INDEX IF NOT EXISTS idx_ledger_cohort_members_user ON ledger_cohort_members (user_id);
 CREATE INDEX IF NOT EXISTS idx_login_failures_key_at ON login_failures (username_key, at);
 CREATE INDEX IF NOT EXISTS idx_login_failures_address_at ON login_failures (address, at);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_at ON admin_audit (at DESC);
@@ -283,13 +311,16 @@ ALTER TABLE outreach_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_sends ENABLE ROW LEVEL SECURITY;
 ALTER TABLE match_checkpoints ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fireline_daily ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ledger_cohorts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ledger_cohort_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ledger_cohort_answers ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions, match_checkpoints, outreach_contacts, outreach_sends, fireline_daily FROM %I', r);
+      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions, match_checkpoints, outreach_contacts, outreach_sends, fireline_daily, ledger_cohorts, ledger_cohort_members, ledger_cohort_answers FROM %I', r);
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
     END IF;
   END LOOP;

@@ -263,6 +263,11 @@ export default function LedgerScreen() {
           {saveNote}
         </div>
       )}
+      {phase === 'ready' && (
+        <nav className="fl-cohort-link" aria-label="Cohorts">
+          <a href="?cohorts">Cohorts: play the calls with your team</a>
+        </nav>
+      )}
       <div ref={host} className="fl-host" hidden={phase !== 'ready'} />
       <PortalNav variant="footer" />
     </div>

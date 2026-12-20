@@ -50,3 +50,10 @@ A CEO coaching game for Tom Stanley.
   bring them back (`DELI_PILLARS`; every lever in `DELI_LEVERS` names one). No cost, rota, stock or cash
   levers; the weekly numbers are the scoreboard. The deli coaching cards point at the same two. The
   deli's own back end (WilliamsStanleyCo/thedeliswebsite, the Plan screen) carries the same rule.
+- Cohorts (portal only): a group plays the same set of calls (the founding ten, operations, sales or six
+  everyday calls) and, once each has answered a call, sees how the group split and the average cost on
+  the practice meters. The owner adds people by username. Answers are final; a call's results show only
+  once three have answered; names only for those who choose. Reached from the link above the ledger
+  (`?cohorts`). Server rules in `packages/founders-ledger/api/game/cohort.ts`, the sets' ids in
+  `src/ledger/cohortDecks.ts` (checked against the engine by `scripts/drive.ts`), the screen in
+  `src/pages/CohortScreen.tsx`. Covered by `npm run test:api`.
