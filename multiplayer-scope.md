@@ -1071,3 +1071,35 @@ Found and **not yet solved**: an online House game runs for hours (24 years at a
 two and a half), longer than the relay keeps an idle room (30 minutes) or a battle (two hours). A game
 played over several sittings needs checkpoints kept on the portal, from which the relay's room can be
 opened again. That is the next step, then per-house alerts and the ledger, then the screens.
+
+### 2026-12-21: Phase 6, step 5: save points, for a game over several sittings
+
+- **The table** `match_checkpoints` (`db/schema.sql` and `schema.ts`, row-level security on, data-API
+  roles revoked): per match the agreed save point (tick, fingerprint, state), each seat's latest claim,
+  and a state awaiting agreement.
+- **Agreement, never trust** (`saveCheckpoint`, `shared/portal/server/matches.ts`; `op=checkpoint` for a
+  spec with `checkpoints`): each seat sends its fingerprint of the game at a tick; any seat may send the
+  state too. The portal computes the fingerprint of an uploaded state itself, with the game's own
+  `stateHash` (`checkpoints.hashOf` on the spec; for the House, `isCurrentShape` first), and refuses one
+  that is not the game it claims. A state becomes the save point only when **every seat still in** has
+  claimed that same tick and fingerprint. A forged game with its own true fingerprint is held but never
+  kept, since the honest seats claim another; an older claim never takes a save point back. At most
+  512 KB (a House game is about 52 KB).
+- **Resuming**: a seat's ticket carries the save point's tick (`t0`), and a fresh relay room starts its
+  clock there, so every stamp follows on from it; the browsers load the save point (`GET op=checkpoint`)
+  and play on. What was played after the last save point and before everyone left is lost: the browsers
+  will send a save point every game month or so (the screen step), so a sitting loses at most that.
+- **Tests**: `npm run test:api` (none at first; a state not matching its fingerprint refused; a forged
+  game held, not kept; waiting for the others; a seat disagreeing; agreement making day 30 the save
+  point; read back the same game; nothing for an account without a seat; an older claim refused; over
+  512 KB refused; the next ticket's `t0`; no save points for Fireline; and the second pass, a database
+  from before the table, set up by the API itself; 1,633 checks); the relay's tests (a room opened at a
+  save point stamping from it; a ticket's start, and one out of range; the House resumed through the real
+  relay from a weekly save point, the two browsers agreeing again; 101 checks).
+
+Also noted: a free-play House left wholly alone goes bankrupt in about a year and a half, and today the
+player's ruin ends the game for everyone (`houseWinner` then crowns the richest of the rest). Whether an
+online game should instead go on without the player's house is a rule to decide before the screens.
+
+Still to come for §4.6: per-house alerts and the ledger, then the screens (with the clock controls and
+save points every game month).

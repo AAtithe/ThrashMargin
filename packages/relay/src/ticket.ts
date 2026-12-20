@@ -23,6 +23,8 @@ export interface Ticket {
   e: number;
   /** The game's pace, milliseconds a tick (20 to 10,000). Absent: the relay's own, a tenth of a second. */
   r?: number;
+  /** The tick a fresh room's clock starts at: the match's agreed save point (the portal's). Absent: 0. */
+  t0?: number;
 }
 
 /** How long a ticket is good for: long enough to connect, short enough that a leaked one is soon useless. */
@@ -59,5 +61,6 @@ export function readTicket(secret: string, raw: unknown, now: number): Ticket | 
   if (typeof t.u !== 'string' || typeof t.e !== 'number') return { refused: 'Not a ticket' };
   if (t.e <= now) return { refused: 'The ticket has expired' };
   if (t.r !== undefined && (!Number.isInteger(t.r) || t.r < 20 || t.r > 10_000)) return { refused: 'The ticket names no pace' };
+  if (t.t0 !== undefined && (!Number.isInteger(t.t0) || t.t0 < 0 || t.t0 > 10_000_000)) return { refused: 'The ticket names no start' };
   return t as Ticket;
 }

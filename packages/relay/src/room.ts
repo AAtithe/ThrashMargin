@@ -66,8 +66,10 @@ export class Room {
   pausesLeft: number[];
   private nextAt = 0;
 
-  constructor(id: string, seats: number, now: number, baseMs = TICK_MS) {
+  constructor(id: string, seats: number, now: number, baseMs = TICK_MS, startTick = 0) {
     this.id = id;
+    // A game resumed from a save point: the clock (and so every order's stamp) starts there.
+    this.tick = startTick;
     this.seats = seats;
     this.baseMs = baseMs;
     this.prefs = Array(seats).fill(baseMs);

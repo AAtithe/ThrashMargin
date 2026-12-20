@@ -22,6 +22,8 @@ export interface RelayTicket {
   e: number;
   /** The game's pace, milliseconds a tick (20 to 10,000). Absent: the relay's own, a tenth of a second. */
   r?: number;
+  /** The tick a fresh room's clock starts at: the match's agreed save point. Absent: 0. */
+  t0?: number;
 }
 
 export const RELAY_TICKET_LIFE_MS = 5 * 60 * 1000;

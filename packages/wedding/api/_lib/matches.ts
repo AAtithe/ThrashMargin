@@ -592,3 +592,80 @@ export async function matchLog(
   const { rows } = await db.query('SELECT seq, seat, action, at FROM match_actions WHERE match_id = $1 ORDER BY seq', [p.matchId]);
   return rows;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Save points of a game played in lockstep through the relay (op=checkpoint)
+// ---------------------------------------------------------------------------------------------
+
+/** The largest saved state the portal keeps for one match. */
+export const MAX_CHECKPOINT_BYTES = 512 * 1024;
+
+export type CheckpointResult =
+  | { ok: true; tick: number }
+  | { ok: false; reason: 'not_found' | 'not_active' | 'retired' | 'too_large' | 'mismatch' | 'illegal' };
+
+/**
+ * A seat's word on the game at a tick: its fingerprint, and (from any seat) the state itself. The state is
+ * kept only when the portal's own fingerprint of it (`hashOf`, the game's stateHash) is the one claimed,
+ * and it becomes the save point only when every seat still in has claimed that same tick and fingerprint.
+ * So no one browser can plant a game the others did not play.
+ */
+export async function saveCheckpoint(
+  db: Pool,
+  p: { game: string; matchId: string; userId: string; tick: unknown; hash: unknown; state?: unknown; hashOf: (state: unknown) => string | null },
+): Promise<CheckpointResult> {
+  if (!isMatchId(p.matchId)) return { ok: false, reason: 'not_found' };
+  if (!Number.isInteger(p.tick) || (p.tick as number) < 0 || typeof p.hash !== 'string' || p.hash.length > 64) return { ok: false, reason: 'illegal' };
+  const tick = p.tick as number;
+  const hash = p.hash;
+  if (p.state !== undefined) {
+    if (JSON.stringify(p.state).length > MAX_CHECKPOINT_BYTES) return { ok: false, reason: 'too_large' };
+    if (p.hashOf(p.state) !== hash) return { ok: false, reason: 'mismatch' };
+  }
+  return tx(db, async c => {
+    const { rows: m } = await c.query(`SELECT status FROM matches WHERE id = $1 AND game = $2 FOR UPDATE`, [p.matchId, p.game]);
+    if (!m[0]) return { ok: false, reason: 'not_found' } as const;
+    const { rows: seats } = await c.query(`SELECT seat, user_id, retired_at FROM match_seats WHERE match_id = $1 ORDER BY seat`, [p.matchId]);
+    const mine = seats.find(x => x.user_id === p.userId);
+    if (!mine) return { ok: false, reason: 'not_found' } as const;
+    if (m[0].status !== 'active') return { ok: false, reason: 'not_active' } as const;
+    if (mine.retired_at) return { ok: false, reason: 'retired' } as const;
+    await c.query(`INSERT INTO match_checkpoints (match_id) VALUES ($1) ON CONFLICT (match_id) DO NOTHING`, [p.matchId]);
+    const { rows: cp } = await c.query(`SELECT tick, claims, pending FROM match_checkpoints WHERE match_id = $1 FOR UPDATE`, [p.matchId]);
+    const claims: Record<string, [number, string]> = cp[0].claims ?? {};
+    let pending: { tick: number; hash: string; state: unknown } | null = cp[0].pending;
+    let committed: number = cp[0].tick;
+    if (tick > committed) {
+      claims[String(mine.seat)] = [tick, hash];
+      if (p.state !== undefined && (!pending || tick >= pending.tick)) pending = { tick, hash, state: p.state };
+    }
+    const active = seats.filter(x => !x.retired_at).map(x => String(x.seat));
+    const agreed = pending && pending.tick > committed && active.every(s => claims[s]?.[0] === pending!.tick && claims[s]?.[1] === pending!.hash);
+    if (agreed && pending) {
+      committed = pending.tick;
+      await c.query(
+        `UPDATE match_checkpoints SET tick = $2, hash = $3, state = $4, claims = $5, pending = NULL, updated_at = NOW() WHERE match_id = $1`,
+        [p.matchId, pending.tick, pending.hash, JSON.stringify(pending.state), JSON.stringify(claims)],
+      );
+    } else {
+      await c.query(`UPDATE match_checkpoints SET claims = $2, pending = $3, updated_at = NOW() WHERE match_id = $1`, [
+        p.matchId, JSON.stringify(claims), pending ? JSON.stringify(pending) : null,
+      ]);
+    }
+    return { ok: true, tick: committed } as const;
+  });
+}
+
+/** The match's save point, for a seat holder: the tick, fingerprint and state, or tick 0 and none. */
+export async function readCheckpoint(
+  db: Pool, p: { game: string; matchId: string; userId: string },
+): Promise<{ tick: number; hash: string | null; state: unknown } | null> {
+  if (!isMatchId(p.matchId)) return null;
+  const { rows } = await db.query(
+    `SELECT c.tick, c.hash, c.state FROM matches m JOIN match_seats s ON s.match_id = m.id AND s.user_id = $3
+     LEFT JOIN match_checkpoints c ON c.match_id = m.id WHERE m.id = $1 AND m.game = $2`,
+    [p.matchId, p.game, p.userId],
+  );
+  if (!rows[0]) return null;
+  return { tick: rows[0].tick ?? 0, hash: rows[0].hash ?? null, state: rows[0].state ?? null };
+}

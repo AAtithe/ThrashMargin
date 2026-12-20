@@ -190,6 +190,18 @@ async function apply(c: PoolClient): Promise<void> {
         at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (match_id, seq)
       )`);
+    // Save points of a game played in lockstep through the relay (matchApi.ts, op=checkpoint): the
+    // latest state every seat still in agreed on, each seat's claim, and a state awaiting agreement.
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS match_checkpoints (
+        match_id   UUID PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+        tick       INTEGER NOT NULL DEFAULT 0,
+        hash       TEXT,
+        state      JSONB,
+        claims     JSONB NOT NULL DEFAULT '{}'::jsonb,
+        pending    JSONB,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
     await c.query(`CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id)`);
     await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status)`);
     await c.query(`
@@ -335,7 +347,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'outreach_contacts', 'outreach_sends', 'rising_listings', 'rising_houses', 'rising_house_members'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'outreach_contacts', 'outreach_sends', 'rising_listings', 'rising_houses', 'rising_house_members', 'match_checkpoints'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {

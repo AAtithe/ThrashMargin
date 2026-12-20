@@ -14,7 +14,9 @@ import {
   leaveLobby,
   listMatches,
   matchLog,
+  readCheckpoint,
   retireSeat,
+  saveCheckpoint,
   startMatch,
   type MatchRules,
   type SeatInfo,
@@ -39,6 +41,9 @@ import {
  *   GET  ?op=log&match=<id>                 the moves in order, once the match is over
  *   POST ?op=ticket&match=<id>              a game played in lockstep (spec.relay): a seat ticket for
  *                                          the relay, and where the relay is (see relayTicket.ts)
+ *   POST ?op=checkpoint&match=<id> { tick, hash, state? }   a seat's word on the game at a tick
+ *                                          (spec.checkpoints; matches.ts saveCheckpoint)
+ *   GET  ?op=checkpoint&match=<id>          the agreed save point: { tick, hash, state }
  */
 export interface MatchSpec {
   /** The game key, as games.game and shared/games.ts. */
@@ -59,6 +64,12 @@ export interface MatchSpec {
   relay?: boolean;
   /** With `relay`: the game's pace on the relay's clock, ms a tick (the House's a day). Absent: the relay's own. */
   relayPace?: number;
+  /**
+   * With `relay`: save points for a game longer than one sitting (op=checkpoint). `hashOf` is the game's
+   * own fingerprint (its lockstep stateHash), so the portal checks an uploaded state itself; null for
+   * anything that is not the game. Tickets then start the relay's clock at the save point's tick.
+   */
+  checkpoints?: { hashOf: (state: unknown) => string | null };
 }
 
 const REFUSALS: Record<string, [number, string]> = {
@@ -74,6 +85,7 @@ const REFUSALS: Record<string, [number, string]> = {
   stale: [409, 'The board has changed since you last saw it. It has been refreshed.'],
   not_active: [409, 'That match is not being played.'],
   retired: [409, 'Your seat has been handed to the computer, so you can watch but not move.'],
+  mismatch: [422, 'That state is not the game its fingerprint says.'],
   no_relay: [503, 'Online battles are not open yet: the relay that carries them is not set up.'],
   no_limit: [409, 'This match has no turn limit, so nobody can be timed out.'],
   not_late: [409, 'Their time is not up yet.'],
@@ -105,6 +117,11 @@ export function matchHandler(spec: MatchSpec) {
           const m = await getMatch(db, { game, matchId, userId, rules: spec.rules, sinceVersion: toInt(queryParam(req, 'since')) });
           if (m === null) return refuse(res, 'not_found');
           return res.json(m === 'unchanged' ? { unchanged: true } : { match: m });
+        }
+        if (op === 'checkpoint') {
+          if (!spec.checkpoints) return res.status(404).json({ message: 'Unknown request' });
+          const cp = await readCheckpoint(db, { game, matchId, userId });
+          return cp === null ? refuse(res, 'not_found') : res.json(cp);
         }
         if (op === 'log') {
           const log = await matchLog(db, { game, matchId, userId });
@@ -162,8 +179,17 @@ export function matchHandler(spec: MatchSpec) {
         if (m.status !== 'active') return refuse(res, 'not_active');
         if (m.seats[m.seat]?.retired) return refuse(res, 'retired');
         const expires = Date.now() + RELAY_TICKET_LIFE_MS;
-        const ticket = signRelayTicket(secret, { m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires, ...(spec.relayPace ? { r: spec.relayPace } : {}) });
+        // A game with save points starts a fresh relay room at the agreed save point.
+        const t0 = spec.checkpoints ? ((await readCheckpoint(db, { game, matchId, userId }))?.tick ?? 0) : 0;
+        const ticket = signRelayTicket(secret, {
+          m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires, ...(spec.relayPace ? { r: spec.relayPace } : {}), ...(t0 ? { t0 } : {}),
+        });
         return res.json({ ticket, url, seat: m.seat, expires });
+      }
+      if (op === 'checkpoint') {
+        if (!spec.checkpoints) return res.status(404).json({ message: 'Unknown request' });
+        const r = await saveCheckpoint(db, { game, matchId, userId, tick: body.tick, hash: body.hash, state: body.state, hashOf: spec.checkpoints.hashOf });
+        return r.ok ? res.json({ tick: r.tick }) : refuse(res, r.reason);
       }
       if (op === 'act') {
         const r = await applyMatchAction(db, {

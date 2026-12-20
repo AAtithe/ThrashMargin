@@ -173,6 +173,13 @@ function room(): void {
   c.pause(1, T0 + 100_000);
   c.resume();
   ok(c.pausesLeft[1] === 0 && c.pause(1, T0 + 100_001) !== null && c.pause(0, T0 + 100_001) === null, `pause: ${MAX_PAUSES} each and no more; the other seat still has its own`);
+  // A game resumed from a save point: the room's clock starts there, and so does every stamp.
+  const sp = new Room('sp', 2, T0, 1000, 500);
+  const sps: any[] = [];
+  sp.join(0, m => sps.push(m));
+  sp.join(1, () => {});
+  sp.order(0, { type: 'stop' }, T0);
+  ok(sps[0].upTo === 500 && sp.log[0].tick === 500 + ORDER_DELAY, 'resume: a room opened at a save point starts its clock there, and stamps from it');
   const e = new Room('e', 2, T0);
   e.join(0, () => {});
   e.join(1, () => {});
@@ -256,6 +263,11 @@ async function network(): Promise<void> {
     paced.ws.close();
     const tooFast = await client(port, signTicket(SECRET, { m: 'fast', s: 0, n: 2, u: 'ann', e: exp, r: 5 }));
     ok((await tooFast.when(m => m.t === 'refused')).reason === 'The ticket names no pace', 'service: a pace out of range is refused');
+    const resumed = await client(port, signTicket(SECRET, { m: 'resumed', s: 0, n: 2, u: 'ann', e: exp, t0: 365 }));
+    ok((await resumed.when(m => m.t === 'welcome')).upTo === 365, 'service: a ticket\'s start opens a fresh room at the save point');
+    resumed.ws.close();
+    const badStart = await client(port, signTicket(SECRET, { m: 'bad', s: 0, n: 2, u: 'ann', e: exp, t0: -4 }));
+    ok((await badStart.when(m => m.t === 'refused')).reason === 'The ticket names no start', 'service: a start out of range is refused');
     const first = await client(port, 'garbage');
     ok((await first.when(m => m.t === 'refused')).reason === 'Not a ticket', 'service: garbage is refused');
     a.ws.close();
@@ -543,6 +555,50 @@ async function house(): Promise<void> {
     ok(room.baseMs === 20 && room.log.some(o => o.side === 1) && room.log.some(o => o.side === 0), `house: both houses' orders went through the relay at the House's pace (${room.log.length} orders)`);
     ok(first < 0 && same > 20, `house: the two browsers' games match at every shared week (${same}${first >= 0 ? `, first apart on day ${first}` : ''})`);
     for (const p of peers) p.c.ws.close();
+    // Resumed another day: everyone left, the room is gone; two browsers start again from a save point
+    // (the game on a weekly checkpoint), in a fresh room whose clock starts there. They must agree again.
+    const saveDay = [...peers[0].hashes.keys()].filter(d => d <= start.day + 140).pop()!;
+    let saved = peers[0].state;
+    {
+      // Rebuild the saved game: replay peer 0's orders to the save day.
+      saved = houseAdvance(start, peers[0].orders, saveDay).state;
+    }
+    ok(houseHash(saved) === peers[0].hashes.get(saveDay), `house: the save point on day ${saveDay} is the game both played`);
+    const resumed = await Promise.all([0, 1].map(async seat => {
+      const c = await client(relay.port(), signTicket(SECRET, { m: 'house-again', s: seat, n: 2, u: `h${seat}`, e: Date.now() + 60_000, r: 20, t0: saveDay - start.day }));
+      const peer = { c, state: saved, orders: [] as HouseOrder[], hashes: new Map<number, string>(), upTo: 0 };
+      const take = (m: any) => {
+        if (m.t === 'welcome') for (const o of m.orders) peer.orders.push({ day: start.day + o.tick, house: houses[o.side], seq: o.seq, action: o.action });
+        if (m.t === 'order') peer.orders.push({ day: start.day + m.order.tick, house: houses[m.order.side], seq: m.order.seq, action: m.order.action });
+        if (m.t === 'frame' || m.t === 'go' || m.t === 'welcome') peer.upTo = Math.max(peer.upTo, m.upTo);
+        while (peer.state.day < start.day + peer.upTo) {
+          const d = peer.state.day;
+          if ((d - start.day) % 10 === 0) {
+            const log = { tried: 0, accepted: 0, orders: [] as HouseAction[] };
+            botTurn(houseView(peer.state, houses[seat]), log);
+            for (const action of log.orders) if (action.type !== 'ADVANCE' && action.type !== 'READ_CHAPTER') c.send({ t: 'order', action });
+          }
+          peer.state = houseAdvance(peer.state, peer.orders.filter(o => o.day >= d), d + 1).state;
+          if ((peer.state.day - start.day) % 7 === 0) peer.hashes.set(peer.state.day, houseHash(peer.state));
+        }
+      };
+      for (const m of c.got) take(m);
+      c.ws.addEventListener('message', ev => take(JSON.parse(String(ev.data))));
+      return peer;
+    }));
+    await resumed[0].c.when(m => m.t === 'frame' && m.upTo >= saveDay - start.day + 100, 60_000);
+    await new Promise(r => setTimeout(r, 100));
+    let again = 0;
+    let apart = -1;
+    for (const [d, h] of resumed[0].hashes) {
+      const o = resumed[1].hashes.get(d);
+      if (o === undefined) continue;
+      if (o === h) again++;
+      else if (apart < 0) apart = d;
+    }
+    ok(resumed[0].hashes.size > 0 && [...resumed[0].hashes.keys()].every(d => d > saveDay) && apart < 0 && again > 10,
+      `house: resumed from the save point in a fresh room, the two games agree again (${again} weeks${apart >= 0 ? `, apart on day ${apart}` : ''})`);
+    for (const p of resumed) p.c.ws.close();
   } finally {
     await relay.close();
   }

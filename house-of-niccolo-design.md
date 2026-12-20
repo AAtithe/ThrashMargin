@@ -968,3 +968,7 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   four people (`src/sim/onlineMatch.ts`) and hands out tickets to the relay at the House's pace; every
   browser opens the same free-play game from it. At the first day of 1484 the person's house worth the
   most has won. See `multiplayer-scope.md` §9, phase 6 step 4.
+- **2026-12-21.** Online, step 5: save points. The portal keeps a game's state once every player still in
+  has sent the same fingerprint for it (checked with the game's own `stateHash`), and a fresh relay room
+  starts from it, so a game can be played over several sittings. See `multiplayer-scope.md` §9, phase 6
+  step 5.

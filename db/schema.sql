@@ -180,6 +180,19 @@ CREATE TABLE IF NOT EXISTS match_actions (
   PRIMARY KEY (match_id, seq)
 );
 
+-- Save points of a game played in lockstep through the relay (shared/portal/server/matchApi.ts,
+-- op=checkpoint): the latest state every seat still in agreed on, each seat's claim [tick, hash], and a
+-- state uploaded and awaiting agreement.
+CREATE TABLE IF NOT EXISTS match_checkpoints (
+  match_id   UUID PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+  tick       INTEGER NOT NULL DEFAULT 0,
+  hash       TEXT,
+  state      JSONB,
+  claims     JSONB NOT NULL DEFAULT '{}'::jsonb,
+  pending    JSONB,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Niccolò Rising's market between players: one row per lot a kept character has put up. The items
 -- have already left the character (packages/niccolo-rising/src/sim/actions.ts, listItem).
 CREATE TABLE IF NOT EXISTS rising_listings (
@@ -286,13 +299,14 @@ ALTER TABLE outreach_sends ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rising_listings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rising_houses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rising_house_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_checkpoints ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions, outreach_contacts, outreach_sends FROM %I', r);
+      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions, match_checkpoints, outreach_contacts, outreach_sends, rising_listings, rising_houses, rising_house_members FROM %I', r);
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
     END IF;
   END LOOP;

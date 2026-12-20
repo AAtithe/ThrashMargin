@@ -2,6 +2,8 @@ import { randomBytes } from 'crypto';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
 import { applyHouseOnline, finishedHouseOnline, newHouseOnline, retireHouseOnline, titleHouseOnline } from '../../src/sim/onlineMatch';
+import { stateHash } from '../../src/sim/lockstep';
+import { isCurrentShape } from '../../src/sim/state';
 
 /**
  * The House of Niccolò online: two to four people, the player's house and up to three rival houses,
@@ -16,6 +18,9 @@ export const houseMatch: MatchSpec = {
   game: 'house_niccolo',
   relay: true,
   relayPace: 1000,
+  // A game runs for hours, longer than the relay keeps an idle room: save points on the portal, checked
+  // by the game's own fingerprint, from which a fresh room starts again.
+  checkpoints: { hashOf: state => (isCurrentShape(state) ? stateHash(state) : null) },
 
   prepare(body) {
     const c = (body.config ?? {}) as Record<string, unknown>;

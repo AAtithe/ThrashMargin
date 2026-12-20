@@ -189,6 +189,7 @@ async function resetDatabase(mode: 'fresh' | 'legacy') {
       DROP TABLE admin_audit;
       DROP TABLE rate_events;
       DROP TABLE portal_settings;
+      DROP TABLE match_checkpoints;
       DROP TABLE match_actions;
       DROP TABLE match_seats;
       DROP TABLE matches;
@@ -1969,6 +1970,32 @@ async function suite(mode: 'fresh' | 'legacy') {
       process.env.RELAY_URL = 'wss://relay.test';
       const tk = readTicket(process.env.RELAY_SECRET, (await go('POST', T, { op: 'ticket', match: c.body.matchId })).body.ticket, Date.now());
       ok(tk.s === 2 && tk.n === 3 && tk.r === 1000, 'house online: tom\'s ticket is for seat 2 of 3, at the House\'s pace (a day a second)');
+      // Save points: a game runs for hours, so the portal keeps the state every seat agreed on.
+      {
+        const LK = require(path.join(ROOT, 'packages/house-of-niccolo/src/sim/lockstep'));
+        const { processAction: houseAct } = require(path.join(ROOT, 'packages/house-of-niccolo/src/sim/actions'));
+        const id = c.body.matchId;
+        const empty = (await go('GET', P, { op: 'checkpoint', match: id })).body;
+        ok(empty.tick === 0 && empty.state === null, 'house checkpoints: none yet');
+        const day30 = houseAct(g, { type: 'ADVANCE', days: 30 });
+        const h30 = LK.stateHash(day30);
+        const forged = { ...day30, houses: { ...day30.houses, player: { ...day30.houses.player, cash: 999999 } } };
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 30, hash: h30, state: forged })).body.code === 'mismatch', 'house checkpoints: a state that is not the game its fingerprint says is refused');
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 30, hash: LK.stateHash(forged), state: forged })).body.tick === 0, 'house checkpoints: a forged game with its own fingerprint is held, not kept');
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 30, hash: h30, state: day30 })).body.tick === 0, 'house checkpoints: pia sends the game; it waits for the others');
+        ok((await go('POST', Q, { op: 'checkpoint', match: id }, { tick: 30, hash: h30 })).body.tick === 0, 'house checkpoints: quin agrees; still waiting for tom');
+        ok((await go('POST', T, { op: 'checkpoint', match: id }, { tick: 30, hash: 'deadbeef' })).body.tick === 0, 'house checkpoints: tom\'s game differs, so nothing is kept');
+        ok((await go('POST', T, { op: 'checkpoint', match: id }, { tick: 30, hash: h30 })).body.tick === 30, 'house checkpoints: tom agrees, and day 30 is the save point');
+        const cp = (await go('GET', Q, { op: 'checkpoint', match: id })).body;
+        ok(cp.tick === 30 && cp.hash === h30 && LK.stateHash(cp.state) === h30, 'house checkpoints: read back, it is the same game');
+        ok((await go('GET', A2, { op: 'checkpoint', match: id })).status === 404, 'house checkpoints: an account without a seat sees nothing');
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 20, hash: h30 })).body.tick === 30, 'house checkpoints: an older claim cannot take it back');
+        const big = { ...day30, junk: 'x'.repeat(600 * 1024) };
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 40, hash: 'x', state: big })).status === 413, 'house checkpoints: a state over 512 KB is refused');
+        const tk30 = readTicket(process.env.RELAY_SECRET, (await go('POST', Q, { op: 'ticket', match: id })).body.ticket, Date.now());
+        ok(tk30.t0 === 30, 'house checkpoints: the next ticket starts the relay\'s clock at the save point');
+        ok((await call(handlers.play, 'GET', { kind: 'fireline', op: 'checkpoint', match: id }, undefined, P)).status === 404, 'house checkpoints: a game without save points offers none');
+      }
       let v = m.version;
       for (const t of [P, Q, T]) v = (await go('POST', t, { op: 'act', match: c.body.matchId }, { action: { type: 'report', winner: 1 } })).body.version ?? v;
       const done = (await go('GET', P, { op: 'get', match: c.body.matchId })).body.match;

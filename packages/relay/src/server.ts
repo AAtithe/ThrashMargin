@@ -80,7 +80,7 @@ export function startRelay(opts: RelayOptions): Promise<Relay> {
         if ('refused' in t) return refuse(t.refused);
         let r = rooms.get(t.m);
         if (!r) {
-          r = new Room(t.m, t.n, now(), t.r ?? opts.tickMs ?? TICK_MS);
+          r = new Room(t.m, t.n, now(), t.r ?? opts.tickMs ?? TICK_MS, t.t0 ?? 0);
           rooms.set(t.m, r);
         }
         if (r.seats !== t.n) return refuse('The ticket does not match the room');
