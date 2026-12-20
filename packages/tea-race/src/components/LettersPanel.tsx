@@ -37,7 +37,7 @@ export default function LettersPanel({
   const quiet = !letter && errands.length === 0 && wagers.length === 0 && !captain.patron && records.length === 0;
 
   return (
-    <Panel title="The post" aside={<Label>{letter ? 'a letter for you' : 'letters and wagers'}</Label>}>
+    <Panel collapseId="letters" title="The post" aside={<Label>{letter ? 'a letter for you' : 'letters and wagers'}</Label>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
         {letter && (
           <LetterCard

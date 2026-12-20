@@ -21,7 +21,7 @@ import { BOUNTY_PER_UNIT, GLUT_FACTOR, SHORTAGE_FACTOR } from '../../sim/events'
 import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH } from '../../sim/rules';
 import type { Captain, GameState, LogEntry, LogKind, PortId, WorldEvent } from '../../sim/types';
 import { portInText } from './geo';
-import { IconBounty, IconDeclare, IconEmbargo, IconFold, IconGlut, IconShortage, IconStrike } from './HudIcons';
+import { IconBounty, IconContested, IconDeclare, IconEmbargo, IconFold, IconGlut, IconShortage, IconStrike } from './HudIcons';
 
 const TONE: Partial<Record<LogKind, string>> = {
   deliver: HUD.gain,
@@ -70,6 +70,12 @@ export interface AlertFeedProps {
   notes?: HudNote[];
   /** Fog of the sea is in force: said once under "In force", in a line. */
   fog?: boolean;
+  /** Contested quays are in force: a chip and a line under "In force", and the berth lines marked. */
+  contested?: boolean;
+  /** The viewer, so a berth lost to a rival reads as a loss and one won as a gain. */
+  viewerId?: string | null;
+  /** The ships on the board, to tell whose ship a bid put out. */
+  ships?: { id: string; ownerId: string }[];
 }
 
 /** One line of the feed: a log entry, or several of one action folded together. */
@@ -80,6 +86,11 @@ interface Line {
   captainId: string | null;
   text: string;
   port: PortId | null;
+  /**
+   * A contested-quay line (sim/quays.ts writes them as 'arrive' with facts): 'roads' for a ship
+   * anchoring off a full quay, 'bid' for a berth taken by a bid (`displaced` names the ship put out).
+   */
+  quay?: { kind: 'roads' | 'bid'; displaced?: string };
 }
 
 const BUY = /^(.+?) loads (.+?) at (.+?) for £([\d,]+)/;
@@ -110,7 +121,9 @@ export function groupLines(entries: LogEntry[]): Line[] {
       out.push(line);
       continue;
     }
-    out.push({ key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portInText(e.text) });
+    const d = e.data;
+    const quay: Line['quay'] = d?.displaced !== undefined ? { kind: 'bid', displaced: String(d.displaced) } : d?.roads ? { kind: 'roads' } : undefined;
+    out.push({ key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portInText(e.text), ...(quay ? { quay } : {}) });
   }
   for (const g of buys.values()) {
     if (g.line.seqs.length < 2) continue;
@@ -144,13 +157,20 @@ function effect(e: WorldEvent): string {
   }
 }
 
-export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], fog = false }: AlertFeedProps) {
+export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], fog = false, contested = false, viewerId = null, ships = [] }: AlertFeedProps) {
   const lines = useMemo(() => {
     const recent = log.filter(e => !QUIET.has(e.kind) && e.round >= round - 1);
     return groupLines(recent).slice(-limit).reverse();
   }, [log, round, limit]);
   const colourOf = (id: string | null) => captains.find(c => c.id === id)?.colour ?? UI.textFaint;
-  const inForce = events.length + (declaration ? 1 : 0) + (fog ? 1 : 0);
+  const inForce = events.length + (declaration ? 1 : 0) + (fog ? 1 : 0) + (contested ? 1 : 0);
+  // A berth taken from the viewer is a loss to her; one she took, a gain; anyone else's, a warning.
+  const quayTone = (l: Line): string | undefined => {
+    if (!l.quay) return undefined;
+    if (l.quay.kind === 'roads') return l.captainId === viewerId ? HUD.loss : undefined;
+    if (l.captainId === viewerId) return HUD.gain;
+    return ships.find(sh => sh.id === l.quay!.displaced)?.ownerId === viewerId ? HUD.loss : UI.warn;
+  };
   /**
    * The replay's step, matched to the feed by meaning rather than by wording: the narration is the
    * sim's own sentence for the step (useAiReplay's narrate), so the latest entry with those words is
@@ -220,6 +240,12 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
               <span>You see rival ships only near your own ships, agents and home port.</span>
             </div>
           )}
+          {contested && (
+            <div className="tr-inforce__fog tr-inforce__quays" role="note">
+              <span className="tr-fog-chip"><IconContested size={14} />Quays</span>
+              <span>Berths are few: a ship off a full quay waits in the roads, or bids (H) to put out one lying idle.</span>
+            </div>
+          )}
           {events.length > 0 && (
             <div className="tr-inforce__chips">
               {events.map(e => {
@@ -273,8 +299,13 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
             const body = (
               <>
                 <span className="tr-alert-dot" style={{ background: colourOf(l.captainId) }} />
-                <span style={{ flex: 1, minWidth: 0, color: TONE[l.kind] ?? text }}>
+                <span style={{ flex: 1, minWidth: 0, color: quayTone(l) ?? TONE[l.kind] ?? text }}>
                   {l.key === liveLine && <span className="tr-alert-now">Now</span>}
+                  {l.quay && (
+                    <span className="tr-alert-quay" aria-label={l.quay.kind === 'bid' ? 'Berth contested: ' : 'Quay full: '}>
+                      <IconContested size={13} />
+                    </span>
+                  )}
                   {l.text}
                 </span>
               </>

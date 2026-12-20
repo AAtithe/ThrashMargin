@@ -13,7 +13,18 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { activeCaptain, createInitialState, migrateState } from '../src/sim/state';
-import { fogOn, seesShip, sightDistance, visibleShipIds, withinSight } from '../src/sim/fog';
+import { SIGHTINGS_CAP, fogOn, lastSightings, portMemory, rememberSea, seesShip, sightDistance, visibleShipIds, withinSight } from '../src/sim/fog';
+import {
+  GREAT_PORTS,
+  berthPrice,
+  berthTarget,
+  berthedAt,
+  berthsAt,
+  bidRefusal,
+  contestedOn,
+  quayFull,
+  recentlyTraded,
+} from '../src/sim/quays';
 import { newRace, nextRaceRound, openRace } from '../src/sim/seamanship';
 import { advance, isComplete } from '../src/sim/charters';
 import { FIRST_SKILL_LEVEL, LEVEL_XP, SKILL_EFFECT, XP_CATCH_UP, XP_FOR, levelFor, xpEarned, type SkillId } from '../src/sim/career';
@@ -3117,7 +3128,8 @@ function auditFairness(s: GameState, t: FogTally) {
 
 function testFog() {
   const label = 'fog';
-  const full = { ...PRESETS.full.hazards } as Hazards;
+  // Contested quays pinned off, so this section measures the fog alone and its numbers stay put.
+  const full = { ...PRESETS.full.hazards, contested: false } as Hazards;
   const fogOff = { ...full, fog: false };
   const { fog: _absent, ...noKey } = full;
   const fullGame = (seed: string, hazards: Hazards, difficulty?: 'gentle' | 'steady' | 'hard') =>
@@ -3354,7 +3366,7 @@ function fogLadder(seeds: number) {
       for (let n = 0; n < seeds; n++) {
         const seed = `fog-ladder-${n}`;
         let g = createInitialState(`t-${seed}`, seed, {
-          humanNames: [], aiCount: 4, seed, hazards: { ...PRESETS[preset].hazards, fog },
+          humanNames: [], aiCount: 4, seed, hazards: { ...PRESETS[preset].hazards, fog, contested: false },
         });
         let leader: string | null = null;
         for (let i = 0; i < 4000 && g.phase !== 'over'; i++) {
@@ -3383,7 +3395,550 @@ function fogLadder(seeds: number) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Fog memory (session 21): sightings and ports visited
+// ---------------------------------------------------------------------------
+
+const memoryOf = (s: GameState) => s.captains.map(c => ({ id: c.id, sightings: c.sightings, visited: c.visited }));
+const hasMemoryField = (s: GameState) => s.captains.some(c => 'sightings' in c || 'visited' in c);
+
+function testFogMemory() {
+  const label = 'fog memory';
+  const full = { ...PRESETS.full.hazards, contested: false } as Hazards;
+  const fogOff = { ...full, fog: false };
+  const fullGame = (seed: string, hazards: Hazards, difficulty?: 'gentle' | 'steady' | 'hard') =>
+    createInitialState(`t-fogm-${seed}`, 'FogM', { humanNames: [], aiCount: 4, seed, hazards, difficulty });
+
+  // --- Fog off, or not yet arrived: no field is ever written ------------------------------------
+  {
+    let wrote = 0;
+    let states = 0;
+    for (const [name, hz] of [['full', fogOff], ['high seas', { ...PRESETS.highSeas.hazards, fog: false }]] as const) {
+      let g = createInitialState(`t-fogm-off-${name}`, 'Off', { humanNames: [], aiCount: 4, seed: `off-${name}`, hazards: hz as Hazards });
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
+        g = runAiTurn(g, st => { states++; if (hasMemoryField(st)) wrote++; });
+        states++;
+        if (hasMemoryField(g)) wrote++;
+      }
+      check(`${label}: a ${name} game without fog ran to a winner`, g.phase === 'over');
+    }
+    equal(`${label}: with the fog off no captain ever carries sightings or visited (${states} states)`, wrote, 0);
+    let g = fullGame('staged', full);
+    let before = 0;
+    while (g.phase !== 'over' && !fogOn(g)) {
+      g = runAiTurn(g, st => { if (!fogOn(st) && hasMemoryField(st)) before++; });
+    }
+    equal(`${label}: nothing is written before the fog's era arrives`, before, 0);
+    check(`${label}: the readers are empty with the fog off`,
+      lastSightings(fullGame('x', fogOff), 'p1').length === 0 && portMemory(fullGame('x', fogOff), 'p1', HOME_PORT) === null);
+  }
+
+  // --- By hand -----------------------------------------------------------------------------------
+  {
+    let g = createInitialState('t-fogm-h', 'H', { humanNames: ['A', 'B'], aiCount: 0, seed: 'fogmh', hazards: { ...PRESETS.board.hazards, fog: true } });
+    const ports = PORTS.map(p => p.id).filter(p => p !== HOME_PORT);
+    const near = (() => {
+      for (const a of ports) for (const b of ports) if (a !== b && distanceBetween(a, b) <= FOG_SIGHT && distanceBetween(a, b) >= 3) return [a, b];
+      return null;
+    })()!;
+    const far = ports.find(p => distanceBetween(near[0], p) > FOG_SIGHT * 3)!;
+    const good = PORT_BY_ID[near[1]].supplies[0] ?? GOODS[0].id;
+    g = place(place(g, 's1', near[0]), 's2', near[1], [{ good, paid: 30, boughtAt: near[1], boughtOnTurn: 0 }]);
+    check(`${label}: no memory before any action`, !hasMemoryField(g) && lastSightings(g, 'p1').length === 0);
+    g = processAction(g, { type: 'ROLL' });
+    const rec = g.captains[0].sightings?.s2;
+    check(`${label}: a rival in sight is noted`, !!rec && rec.location === near[1] && rec.round === g.round);
+    check(`${label}: with what she carried`, !!rec && rec.hold.length === 1 && rec.hold[0] === good);
+    check(`${label}: and the other captain notes her too`, g.captains[1].sightings?.s1?.location === near[0]);
+    equal(`${label}: a ship in sight is no ghost`, lastSightings(g, 'p1').length, 0);
+    const pm = portMemory(g, 'p1', near[0]);
+    check(`${label}: the port she lies at is remembered this round`, pm?.round === g.round);
+    check(`${label}: with the quay's prices`, !!pm && PORT_BY_ID[near[0]].supplies.every(gd => pm.prices[gd] === livePrice(g, near[0], gd)));
+    equal(`${label}: a port never visited has no memory`, portMemory(g, 'p1', far), null);
+    check(`${label}: portMemory hands out a copy`, (() => { const m = portMemory(g, 'p1', near[0])!; m.prices.x = 1; return portMemory(g, 'p1', near[0])!.prices.x === undefined; })());
+    // She sails off out of sight, laden with something new: the memory holds the old sighting.
+    const gone = { ...place(g, 's2', far, []), round: g.round + 3 };
+    const after = processAction(gone, { type: 'END_TURN' });
+    const ghosts = lastSightings(after, 'p1');
+    check(`${label}: once out of sight she is a ghost where last seen`, ghosts.length === 1 && ghosts[0].shipId === 's2' && ghosts[0].location === near[1]);
+    check(`${label}: with the round and the cargo she had then`, ghosts[0]?.round === g.round && ghosts[0]?.hold[0] === good);
+    check(`${label}: and whose she is`, ghosts[0]?.ownerId === 'p2');
+    check(`${label}: an unseen ship's record does not move`, canonical(after.captains[0].sightings?.s2) === canonical(rec));
+    // At sea, in sight: where she was bound is noted.
+    const leg = LEGS.find(l => l.a === near[0] || l.b === near[0])!;
+    const other = leg.a === near[0] ? leg.b : leg.a;
+    const atSea: GameState = {
+      ...after,
+      ships: after.ships.map(sh => sh.id === 's2'
+        ? { ...sh, location: null, voyage: { route: [near[0]], legFrom: other, legDistance: leg.distance, legRemaining: 1 } }
+        : sh),
+    };
+    const seen = rememberSea(atSea);
+    const r2 = seen.captains[0].sightings?.s2;
+    check(`${label}: at sea, her leg and where she is bound`, r2?.location === null && r2?.bound === near[0] && r2?.legTo === near[0] && r2?.legFrom === other && r2?.legMade === leg.distance - 1);
+    check(`${label}: rememberSea returns the same state when nothing is new`, rememberSea(seen) === seen);
+    const noFog = { ...seen, hazards: { ...seen.hazards!, fog: false } };
+    check(`${label}: and writes nothing with the fog off`, rememberSea(noFog) === noFog);
+    equal(`${label}: the readers ignore stored memory when the fog is off`, lastSightings(noFog, 'p1').length + (portMemory(noFog, 'p1', near[0]) === null ? 0 : 1), 0);
+    // A sold ship is forgotten (the sale is public).
+    const sold = { ...seen, ships: seen.ships.filter(sh => sh.id !== 's2') };
+    const pruned = rememberSea(sold);
+    check(`${label}: a ship no longer at the table is forgotten`, !pruned.captains[0].sightings?.s2);
+    // An illegal action returns the same object: memory is never written on a refusal.
+    check(`${label}: a refused action is still the same object`, processAction(seen, { type: 'SAIL_TO', shipId: 's2', destination: HOME_PORT }) === seen);
+  }
+
+  // --- Whole fog games: invariants on every state -------------------------------------------------
+  const SEEDS = [
+    'albatross', 'monsoon', 'doldrums', 'trade-wind', 'squall',
+    'roaring-forties', 'horse-latitudes', 'sargasso', 'agulhas', 'kuroshio',
+    'westerlies', 'harmattan', 'sirocco', 'levanter', 'mistral',
+    'willy-willy', 'chinook', 'bora', 'khamsin', 'pampero',
+  ];
+  const levels = ['steady', 'gentle', 'hard'] as const;
+  let states = 0, stale = 0, movedUnseen = 0, ghostVisible = 0, ghostMissing = 0, portWrong = 0, overCap = 0, foreign = 0;
+  let ghostStates = 0, records = 0, aiUsed = 0, decisions = 0, finished = 0;
+  let maxSave = 0, maxMemory = 0, maxRecords = 0;
+  const audit = (prev: GameState | null, st: GameState) => {
+    if (!fogOn(st)) return;
+    states++;
+    const size = JSON.stringify(st).length;
+    if (size > maxSave) maxSave = size;
+    const mem = JSON.stringify(memoryOf(st)).length;
+    if (mem > maxMemory) maxMemory = mem;
+    for (const c of st.captains) {
+      const seen = visibleShipIds(st, c.id)!;
+      const sightings = c.sightings ?? {};
+      const n = Object.keys(sightings).length;
+      records += n;
+      if (n > maxRecords) maxRecords = n;
+      if (n > SIGHTINGS_CAP) overCap++;
+      for (const [id, rec] of Object.entries(sightings)) {
+        const ship = st.ships.find(sh => sh.id === id);
+        if (!ship || ship.ownerId === c.id) { foreign++; continue; }
+        if (seen.has(id)) {
+          if (rec.round !== st.round || rec.location !== ship.location || rec.hold.join() !== ship.hold.map(l => l.good).join()) stale++;
+        } else if (prev && fogOn(prev)) {
+          const before = prev.captains.find(x => x.id === c.id)?.sightings?.[id];
+          if (canonical(before) !== canonical(rec)) movedUnseen++;
+        }
+      }
+      for (const ship of st.ships) {
+        if (ship.ownerId === c.id) continue;
+        if (seen.has(ship.id) && !sightings[ship.id]) ghostMissing++;
+      }
+      const ghosts = lastSightings(st, c.id);
+      if (ghosts.length) ghostStates++;
+      for (const gh of ghosts) if (seen.has(gh.shipId)) ghostVisible++;
+      for (const ship of st.ships) {
+        if (ship.ownerId !== c.id || ship.location === null) continue;
+        const pm = portMemory(st, c.id, ship.location);
+        if (!pm || pm.round !== st.round) portWrong++;
+      }
+    }
+    // The computer captain does not read her memory (she plays on present sight alone).
+    const me = activeCaptain(st);
+    if (st.phase === 'act' && me.kind === 'ai' && states % 7 === 0) {
+      decisions++;
+      const forgetful = { ...st, captains: st.captains.map(({ sightings: _s, visited: _v, ...rest }) => rest) };
+      if (JSON.stringify(nextAiAction(st)) !== JSON.stringify(nextAiAction(forgetful as GameState))) aiUsed++;
+    }
+  };
+  SEEDS.forEach((seed, n) => {
+    let g = fullGame(`whole-${seed}`, full, levels[n % levels.length]);
+    let prev: GameState | null = null;
+    for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
+      g = runAiTurn(g, st => { audit(prev, st); prev = st; });
+      audit(prev, g);
+      prev = g;
+    }
+    if (g.phase === 'over') finished++;
+  });
+  console.log(
+    `\nFog memory: ${SEEDS.length} whole games, ${states} states under fog, ${records} sightings held, ` +
+    `${ghostStates} captain-states with a ghost; largest save ${maxSave} bytes, memory at most ${maxMemory} bytes, ` +
+    `at most ${maxRecords} sightings a captain`,
+  );
+  equal(`${label}: every fog game reaches a winner`, finished, SEEDS.length);
+  check(`${label}: rivals were remembered after leaving sight`, ghostStates > 1000, `${ghostStates}`);
+  equal(`${label}: a rival in sight is always on record`, ghostMissing, 0);
+  equal(`${label}: a rival in sight is recorded as she is now`, stale, 0);
+  equal(`${label}: a rival out of sight keeps her record unchanged`, movedUnseen, 0);
+  equal(`${label}: lastSightings never names a ship in sight`, ghostVisible, 0);
+  equal(`${label}: records are only of rival ships at the table`, foreign, 0);
+  equal(`${label}: the cap is never passed`, overCap, 0);
+  equal(`${label}: every port her ships lie at reads as this round`, portWrong, 0);
+  check(`${label}: the AI was sampled`, decisions > 300, `${decisions}`);
+  equal(`${label}: the computer captains' decisions do not read memory`, aiUsed, 0);
+  check(`${label}: the save stays well inside the portal's 512 KB`, maxSave < 512 * 1024 / 2, `${maxSave} bytes`);
+  check(`${label}: memory is small`, maxMemory < 16 * 1024, `${maxMemory} bytes`);
+
+  // --- Round trip, replay, old saves ---------------------------------------------------------------
+  {
+    let g = fullGame('trip', full);
+    for (let i = 0; i < 3000 && g.phase !== 'over' && g.round < 40; i++) g = runAiTurn(g);
+    check(`${label}: a game with memory to carry`, fogOn(g) && hasMemoryField(g));
+    const back = migrateState(JSON.parse(JSON.stringify(g)))!;
+    check(`${label}: memory survives a JSON round trip`, canonical(memoryOf(back)) === canonical(memoryOf(g)));
+    check(`${label}: and the readers agree after it`, g.captains.every(c =>
+      canonical(lastSightings(g, c.id)) === canonical(lastSightings(back, c.id)) &&
+      PORTS.every(p => canonical(portMemory(g, c.id, p.id)) === canonical(portMemory(back, c.id, p.id)))));
+    let a = g;
+    let b = back;
+    for (let i = 0; i < 200 && a.phase !== 'over'; i++) { a = runAiTurn(a); b = runAiTurn(b); }
+    check(`${label}: and plays on identically`, canonical(a) === canonical(b));
+    // A save from before memory existed: fog on, no fields.
+    const old = { ...g, captains: g.captains.map(({ sightings: _s, visited: _v, ...rest }) => rest) } as GameState;
+    const loaded = migrateState(JSON.parse(JSON.stringify(old)))!;
+    check(`${label}: an older fog save loads with empty memory`, loaded.captains.every(c => lastSightings(loaded, c.id).length === 0 && portMemory(loaded, c.id, HOME_PORT) === null));
+    let o = runAiTurn(loaded);
+    check(`${label}: and starts remembering at its next turn`, hasMemoryField(o));
+    for (let i = 0; i < 3000 && o.phase !== 'over'; i++) o = runAiTurn(o);
+    check(`${label}: and plays to a winner`, o.phase === 'over');
+    const run = () => {
+      let r = fullGame('mreplay', full);
+      for (let i = 0; i < 3000 && r.phase !== 'over'; i++) r = runAiTurn(r);
+      return JSON.stringify(r);
+    };
+    const first = run();
+    check(`${label}: a fog game with memory replays byte-identically`, first === run());
+    console.log(`  fog memory: a whole fog game's final save is ${first.length} bytes`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Contested quays (session 21)
+// ---------------------------------------------------------------------------
+
+function patchShip(s: GameState, id: string, patch: Partial<Ship>): GameState {
+  return { ...s, ships: s.ships.map(sh => (sh.id === id ? { ...sh, ...patch } : sh)) };
+}
+const without = (sh: Ship, ...keys: (keyof Ship)[]): Ship => {
+  const out = { ...sh } as Record<string, unknown>;
+  for (const k of keys) delete out[k];
+  return out as unknown as Ship;
+};
+const totalCash = (s: GameState) => s.captains.reduce((n, c) => n + c.cash, 0);
+const quayFields = (s: GameState) => s.ships.some(sh => 'roads' in sh || 'berthedTurn' in sh || 'lastTradedTurn' in sh);
+
+interface QuayTally {
+  states: number; overCap: number; roadsAtSea: number; tradedInRoads: number; displacedRecent: number;
+  displacedOwn: number; bidMoney: number; bids: number; roadsArrivals: number; berthings: number;
+  seaFields: number; refusedRoads: number;
+}
+const newQuayTally = (): QuayTally => ({
+  states: 0, overCap: 0, roadsAtSea: 0, tradedInRoads: 0, displacedRecent: 0, displacedOwn: 0, bidMoney: 0,
+  bids: 0, roadsArrivals: 0, berthings: 0, seaFields: 0, refusedRoads: 0,
+});
+
+function auditQuays(prev: GameState, st: GameState, action: GameAction | null, t: QuayTally) {
+  if (!contestedOn(st)) return;
+  t.states++;
+  for (const p of PORTS) {
+    const cap = berthsAt(p.id);
+    const now = berthedAt(st, p.id).length;
+    // Over the count only when the rule found her there (never by an arrival, a berthing or a bid).
+    if (now > cap && now > berthedAt(prev, p.id).length) t.overCap++;
+  }
+  for (const sh of st.ships) {
+    if (sh.roads && sh.location === null) t.roadsAtSea++;
+    if (sh.location === null && (sh.roads !== undefined || sh.berthedTurn !== undefined)) t.seaFields++;
+  }
+  if (action && 'shipId' in action && ['BUY_CARGO', 'DELIVER', 'SELL_CARGO', 'REPAIR_SHIP', 'BUY_FITTING'].includes(action.type)) {
+    const before = prev.ships.find(sh => sh.id === action.shipId);
+    if (before?.roads) t.tradedInRoads++;
+  }
+  if (action?.type === 'BID_BERTH') {
+    t.bids++;
+    const e = [...st.log].reverse().find(x => x.data?.displaced !== undefined);
+    const victim = prev.ships.find(sh => sh.id === e?.data?.displaced);
+    const bidder = prev.ships.find(sh => sh.id === action.shipId)!;
+    if (!victim || recentlyTraded(prev, victim)) t.displacedRecent++;
+    if (victim && victim.ownerId === bidder.ownerId) t.displacedOwn++;
+    const me = bidder.ownerId;
+    const paid = prev.captains.find(c => c.id === me)!.cash - st.captains.find(c => c.id === me)!.cash;
+    const others = st.captains.every(c => c.id === me || c.cash === prev.captains.find(x => x.id === c.id)!.cash);
+    if (paid !== action.amount || totalCash(prev) - totalCash(st) !== action.amount || !others) t.bidMoney++;
+  }
+  const fresh = st.log.filter(e => e.seq >= prev.nextLogSeq);
+  t.roadsArrivals += fresh.filter(e => e.data?.roads === 1).length;
+  t.berthings += fresh.filter(e => e.data?.berthed === 1).length;
+}
+
+function testContested() {
+  const label = 'contested quays';
+  check(`${label}: the 1988 board keeps it off`, PRESETS.board.hazards.contested === false);
+  check(`${label}: the merchant's game has it`, PRESETS.merchant.hazards.contested === true);
+  check(`${label}: the high seas leaves it out`, PRESETS.highSeas.hazards.contested === false);
+  check(`${label}: the full race has it`, PRESETS.full.hazards.contested === true);
+  check(`${label}: it arrives with the race on the calendar (round 31)`, ERAS.find(e => e.brings.includes('contested'))?.from === 31);
+  check(`${label}: and at level 4 on the level schedule`, LEVEL_ERAS.find(e => e.brings.includes('contested'))?.level === 4);
+  check(`${label}: in exactly one era of each schedule`,
+    ERAS.filter(e => e.brings.includes('contested')).length === 1 && LEVEL_ERAS.filter(e => e.brings.includes('contested')).length === 1);
+  equal(`${label}: three berths at London`, berthsAt('london'), 3);
+  equal(`${label}: three at Shanghai`, berthsAt('shanghai'), 3);
+  equal(`${label}: two at Foochow`, berthsAt('foochow'), 2);
+  equal(`${label}: no limit at the home port`, berthsAt(HOME_PORT), Infinity);
+  check(`${label}: every great port is a real port`, GREAT_PORTS.every(p => !!PORT_BY_ID[p]));
+
+  // --- By hand: three captains, one ship each, at a two-berth port -------------------------------
+  const P = 'foochow';
+  const Q = LEGS.find(l => (l.a === P || l.b === P))!;
+  const nextTo = Q.a === P ? Q.b : Q.a;
+  const base = { ...createInitialState('t-cq-h', 'CQ', { humanNames: ['A', 'B', 'C'], aiCount: 0, seed: 'cqh', hazards: { ...PRESETS.board.hazards, contested: true } }), turn: 20 };
+  check(`${label}: on when the rules have it`, contestedOn(base));
+  const turn = base.turn;
+  let g: GameState = patchShip(patchShip(base, 's1', { location: P, berthedTurn: turn }), 's2', { location: P, berthedTurn: turn });
+  g = patchShip(g, 's3', { location: nextTo });
+  g = { ...g, activeIndex: 2, phase: 'act', sailPoints: { s3: 60 } };
+  const good = PORT_BY_ID[P].supplies[0];
+  check(`${label}: the quay is full with two berthed`, quayFull(g, P));
+  g = processAction(g, { type: 'SAIL_TO', shipId: 's3', destination: P });
+  const s3 = shipOf(g, 's3');
+  check(`${label}: a ship arriving at a full quay anchors in the roads`, s3.location === P && s3.roads === true);
+  check(`${label}: and the log says so`, g.log.some(e => e.data?.roads === 1 && e.data?.shipId === 's3'));
+  equal(`${label}: the harbour price with one waiting is £35`, berthPrice(g, P), 35);
+  equal(`${label}: two waiting, £45`, berthPrice(patchShip(g, 's1', { roads: true }), P), 45);
+  const roadsState = setCash(g, 'p3', 500);
+  const contract = roadsState.contracts[0];
+  const laden = patchShip({ ...roadsState, contracts: roadsState.contracts.map((c, i) => (i === 0 ? { ...c, destination: P } : c)) }, 's3', {
+    hold: [{ good: contract.good, paid: 20, boughtAt: HOME_PORT, boughtOnTurn: 0 }], damaged: true,
+  });
+  const refusals: [string, GameState, GameAction][] = [
+    ['load in the roads', laden, { type: 'BUY_CARGO', shipId: 's3', good }],
+    ['land in the roads', laden, { type: 'DELIVER', shipId: 's3', contractId: contract.id }],
+    ['sell off in the roads', { ...laden, hazards: { ...laden.hazards!, quaysideSales: true } }, { type: 'SELL_CARGO', shipId: 's3', good: contract.good }],
+    ['repair in the roads', laden, { type: 'REPAIR_SHIP', shipId: 's3' }],
+    ['fit out in the roads', laden, { type: 'BUY_FITTING', shipId: 's3', fitting: 'copper' }],
+    ['bid under the harbour price', laden, { type: 'BID_BERTH', shipId: 's3', amount: 34 }],
+    ['bid a fraction', laden, { type: 'BID_BERTH', shipId: 's3', amount: 35.5 }],
+    ['bid more than she has', setCash(laden, 'p3', 30), { type: 'BID_BERTH', shipId: 's3', amount: 35 }],
+    ['bid for a rival ship', laden, { type: 'BID_BERTH', shipId: 's1', amount: 35 }],
+    ['bid from a berth', { ...laden, activeIndex: 0 }, { type: 'BID_BERTH', shipId: 's1', amount: 35 }],
+    ['bid before the roll', { ...laden, phase: 'roll' }, { type: 'BID_BERTH', shipId: 's3', amount: 35 }],
+    ['bid with the rule off', { ...laden, hazards: { ...laden.hazards!, contested: false } }, { type: 'BID_BERTH', shipId: 's3', amount: 35 }],
+    ['bid when every berthed ship traded this round',
+      patchShip(patchShip(laden, 's1', { lastTradedTurn: laden.turn }), 's2', { lastTradedTurn: laden.turn - 1, berthedTurn: laden.turn - 5 }),
+      { type: 'BID_BERTH', shipId: 's3', amount: 35 }],
+    ['bid at sea', patchShip(laden, 's3', { location: null, roads: undefined, voyage: { route: [P], legFrom: nextTo, legDistance: Q.distance, legRemaining: 1 } }),
+      { type: 'BID_BERTH', shipId: 's3', amount: 35 }],
+  ];
+  for (const [what, st, action] of refusals) {
+    const frozen = deepFreeze(JSON.parse(JSON.stringify(st)) as GameState);
+    let same = false;
+    try { same = processAction(frozen, action) === frozen; } catch { same = false; }
+    check(`${label}: refused: ${what}`, same);
+  }
+  check(`${label}: bidRefusal names the reason when all have traded`,
+    bidRefusal(patchShip(patchShip(laden, 's1', { lastTradedTurn: laden.turn }), 's2', { lastTradedTurn: laden.turn }), 's3') !== null);
+  equal(`${label}: and none when she can bid`, bidRefusal(laden, 's3'), null);
+  // The ship lain longest idle goes: s2 berthed earlier than s1.
+  const idle = patchShip(patchShip(laden, 's1', { berthedTurn: laden.turn - 2 }), 's2', { berthedTurn: laden.turn - 6 });
+  equal(`${label}: the ship lain longest without trading is the one put out`, berthTarget(idle, 's3')?.id, 's2');
+  const tied = patchShip(patchShip(laden, 's1', { berthedTurn: 3 }), 's2', { berthedTurn: 3 });
+  equal(`${label}: a tie goes to seat order`, berthTarget(tied, 's3')?.id, 's1');
+  const protectedOne = patchShip(idle, 's2', { lastTradedTurn: idle.turn - 1 });
+  equal(`${label}: a ship that traded at the quay last turn cannot be put out`, berthTarget(protectedOne, 's3')?.id, 's1');
+  const tradedElsewhere = patchShip(idle, 's2', { lastTradedTurn: idle.turn - 7, berthedTurn: idle.turn - 6 });
+  equal(`${label}: a trade at another quay before she came does not protect her`, berthTarget(tradedElsewhere, 's3')?.id, 's2');
+  const ownQuay = patchShip(patchShip(idle, 's1', { ownerId: 'p3' }), 's2', { ownerId: 'p3' });
+  equal(`${label}: a captain never puts out her own ship`, berthTarget(ownQuay, 's3'), null);
+  // A legal bid.
+  const bid = processAction(idle, { type: 'BID_BERTH', shipId: 's3', amount: 40 });
+  check(`${label}: a bid at or over the harbour price is accepted`, bid !== idle);
+  equal(`${label}: the bidder pays exactly her bid`, cash(idle, 'p3') - cash(bid, 'p3'), 40);
+  equal(`${label}: to the bank: nobody else's money moves`, totalCash(idle) - totalCash(bid), 40);
+  check(`${label}: she takes the berth`, !shipOf(bid, 's3').roads && shipOf(bid, 's3').berthedTurn === bid.turn);
+  check(`${label}: the idle ship goes to the roads`, shipOf(bid, 's2').roads === true && shipOf(bid, 's2').location === P);
+  equal(`${label}: the berth count is unchanged`, berthedAt(bid, P).length, 2);
+  check(`${label}: and she may now land her cargo`, processAction(bid, { type: 'DELIVER', shipId: 's3', contractId: contract.id }) !== bid);
+  const landed = processAction(bid, { type: 'DELIVER', shipId: 's3', contractId: contract.id });
+  equal(`${label}: landing marks her as trading`, shipOf(landed, 's3').lastTradedTurn, landed.turn);
+  check(`${label}: which protects her`, recentlyTraded(landed, shipOf(landed, 's3')));
+  // Berthing at the top of the owner's turn.
+  const waits: GameState = { ...bid, activeIndex: 1, phase: 'roll', sailPoints: {}, dice: {} };
+  const stillFull = processAction(waits, { type: 'ROLL' });
+  check(`${label}: no berth free, she stays in the roads at her owner's roll`, shipOf(stillFull, 's2').roads === true);
+  const freed = processAction(patchShip(waits, 's1', { location: nextTo, berthedTurn: undefined }), { type: 'ROLL' });
+  check(`${label}: a berth free, she warps in at her owner's roll`, !shipOf(freed, 's2').roads && shipOf(freed, 's2').berthedTurn === freed.turn);
+  check(`${label}: and the log says so`, freed.log.some(e => e.data?.berthed === 1));
+  // Sailing out of the roads gives up her place.
+  const leave = processAction({ ...bid, activeIndex: 1, phase: 'act', sailPoints: { s2: 0 } }, { type: 'SAIL_TO', shipId: 's2', destination: nextTo });
+  const s2 = shipOf(leave, 's2');
+  check(`${label}: she may weigh anchor and sail on`, s2.location === null && !('roads' in s2) && !('berthedTurn' in s2));
+  // The home port never fills.
+  let home = base;
+  for (const id of ['s1', 's2', 's3']) home = patchShip(home, id, { location: HOME_PORT });
+  check(`${label}: the home port is never full`, !quayFull(home, HOME_PORT));
+  // With the rule off nothing is written by the same moves.
+  const off = { ...g, hazards: { ...g.hazards!, contested: false } };
+  const offArr = processAction({ ...patchShip(off, 's3', without(shipOf(off, 's3'), 'roads') as Partial<Ship>), ...{} } as GameState, { type: 'END_TURN' });
+  check(`${label}: with the rule off no arrival writes a quay field`, !offArr.ships.some(sh => sh.id !== 's3' && 'roads' in sh));
+}
+
+function testContestedGames() {
+  const label = 'contested quays';
+  const SEEDS = [
+    'albatross', 'monsoon', 'doldrums', 'trade-wind', 'squall',
+    'roaring-forties', 'horse-latitudes', 'sargasso', 'agulhas', 'kuroshio',
+    'westerlies', 'harmattan', 'sirocco', 'levanter', 'mistral',
+    'willy-willy', 'chinook', 'bora', 'khamsin', 'pampero',
+  ];
+  const levels = ['steady', 'gentle', 'hard'] as const;
+  for (const preset of ['merchant', 'full'] as const) {
+    const t = newQuayTally();
+    let finished = 0;
+    let wrongStage = 0;
+    SEEDS.forEach((seed, n) => {
+      let g = createInitialState(`t-cq-${preset}-${seed}`, 'CQ', {
+        humanNames: [], aiCount: 4, seed, hazards: { ...PRESETS[preset].hazards }, difficulty: levels[n % levels.length],
+      });
+      let prev = g;
+      let arrived = contestedOn(g);
+      if (arrived && preset === 'full') wrongStage++;
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
+        g = runAiTurn(g, (st, action) => { auditQuays(prev, st, action, t); prev = st; });
+        auditQuays(prev, g, null, t);
+        prev = g;
+        if (!arrived && contestedOn(g)) {
+          arrived = true;
+          if (preset === 'full' ? g.era !== 4 : true) wrongStage++;
+        }
+      }
+      if (preset === 'merchant' && !contestedOn(createInitialState('x', 'x', { humanNames: [], aiCount: 4, seed, hazards: { ...PRESETS.merchant.hazards } }))) wrongStage++;
+      if (g.phase === 'over') finished++;
+    });
+    console.log(
+      `\nContested quays (${preset}): ${SEEDS.length} whole games, ${t.states} states with the rule in force, ` +
+      `${t.roadsArrivals} arrivals in the roads, ${t.berthings} berths taken from the roads, ${t.bids} bids`,
+    );
+    equal(`${label} (${preset}): every game reaches a winner`, finished, SEEDS.length);
+    // The full race has the rule only from round 31, so it sees far less of it than the merchant's game.
+    const floor = preset === 'merchant' ? 20 : 5;
+    check(`${label} (${preset}): ships do wait in the roads`, t.roadsArrivals >= floor, `${t.roadsArrivals}`);
+    check(`${label} (${preset}): and the computer captains bid`, t.bids >= floor / 5, `${t.bids}`);
+    check(`${label} (${preset}): and berth from the roads`, t.berthings >= floor / 2, `${t.berthings}`);
+    equal(`${label} (${preset}): no arrival, berthing or bid ever passes a quay's berths`, t.overCap, 0);
+    equal(`${label} (${preset}): no ship at sea is in the roads or holds a berth`, t.roadsAtSea + t.seaFields, 0);
+    equal(`${label} (${preset}): nothing is loaded or landed from the roads`, t.tradedInRoads, 0);
+    equal(`${label} (${preset}): no ship that traded within her owner's last turn is put out`, t.displacedRecent, 0);
+    equal(`${label} (${preset}): no captain puts out her own ship`, t.displacedOwn, 0);
+    equal(`${label} (${preset}): every bid pays exactly its amount to the bank`, t.bidMoney, 0);
+    // The full race grows with the captain (careers and eras), so it follows the level schedule; the
+    // merchant's game has no eras, so the rule is in force from the first turn.
+    equal(`${label} (${preset}): ${preset === 'full' ? 'it arrives at the last stage, with the race, in every game' : 'in force from the first turn'}`, wrongStage, 0);
+  }
+
+  // The calendar schedule (eras without careers): round 31.
+  {
+    let g = createInitialState('t-cq-cal', 'Cal', { humanNames: [], aiCount: 4, seed: 'cq-cal', hazards: { ...PRESETS.highSeas.hazards, contested: true } });
+    let early = false;
+    while (g.phase !== 'over' && g.round < 31) { if (contestedOn(g)) early = true; g = runAiTurn(g); }
+    check(`${label}: on the calendar it is held back before round 31`, !early);
+    check(`${label}: and arrives on round 31`, g.round === 31 && contestedOn(g), `round ${g.round}`);
+  }
+
+  // Off: never a field, and the full race before its stage is identical to one without it.
+  {
+    let wrote = 0;
+    let g = createInitialState('t-cq-off', 'Off', { humanNames: [], aiCount: 4, seed: 'cq-off', hazards: { ...PRESETS.merchant.hazards, contested: false } });
+    for (let i = 0; i < 3000 && g.phase !== 'over'; i++) g = runAiTurn(g, st => { if (quayFields(st)) wrote++; });
+    check(`${label}: a merchant's game without it reaches a winner`, g.phase === 'over');
+    equal(`${label}: and no ship ever carries a quay field`, wrote, 0);
+    const strip = (s: GameState) => {
+      const h = (x: Hazards | undefined) => { if (!x) return x; const { contested: _c, ...rest } = x; return rest; };
+      return canonical({ ...s, hazards: h(s.hazards), rampPlan: h(s.rampPlan) });
+    };
+    let on = createInitialState('t-cq-stage', 'S', { humanNames: [], aiCount: 4, seed: 'cq-stage', hazards: { ...PRESETS.full.hazards } });
+    let noC = createInitialState('t-cq-stage', 'S', { humanNames: [], aiCount: 4, seed: 'cq-stage', hazards: { ...PRESETS.full.hazards, contested: false } });
+    let same = true;
+    let turns = 0;
+    while (on.phase !== 'over' && !contestedOn(on) && turns < 3000) {
+      on = runAiTurn(on);
+      noC = runAiTurn(noC);
+      if (!contestedOn(on)) { turns++; if (strip(on) !== strip(noC)) { same = false; break; } }
+    }
+    check(`${label}: before its era a full race is identical to one without it`, same, `diverged after ${turns} turns`);
+    check(`${label}: over a real stretch`, turns > 40, `${turns}`);
+    check(`${label}: and it does arrive, announced`, contestedOn(on) && on.log.some(e => e.kind === 'era' && e.text.includes('contested quays')));
+    check(`${label}: no ship was put in the roads by its arrival`, !on.ships.some(sh => sh.roads));
+  }
+
+  // Replay and round trip.
+  {
+    const run = () => {
+      let g = createInitialState('t-cq-replay', 'R', { humanNames: [], aiCount: 4, seed: 'cq-replay', hazards: { ...PRESETS.merchant.hazards } });
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) g = runAiTurn(g);
+      return JSON.stringify(g);
+    };
+    check(`${label}: a contested game replays byte-identically`, run() === run());
+    let g = createInitialState('t-cq-trip', 'T', { humanNames: [], aiCount: 4, seed: 'cq-trip', hazards: { ...PRESETS.merchant.hazards } });
+    for (let i = 0; i < 3000 && g.phase !== 'over' && !g.ships.some(sh => sh.roads); i++) g = runAiTurn(g);
+    check(`${label}: a game with a ship in the roads to carry`, g.ships.some(sh => sh.roads));
+    const back = migrateState(JSON.parse(JSON.stringify(g)))!;
+    let a = g;
+    let b = back;
+    for (let i = 0; i < 200 && a.phase !== 'over'; i++) { a = runAiTurn(a); b = runAiTurn(b); }
+    check(`${label}: a JSON round trip plays on identically`, canonical(a) === canonical(b));
+    const frozen = deepFreeze(JSON.parse(JSON.stringify(g)) as GameState);
+    let pure = true;
+    try { for (const sh of frozen.ships) { berthTarget(frozen, sh.id); bidRefusal(frozen, sh.id); } nextAiAction(frozen); } catch { pure = false; }
+    check(`${label}: the readers and the AI touch nothing`, pure);
+  }
+}
+
+/**
+ * The contested ladder: whole computer games with contested quays off and on, for balance. Not in
+ * the suite; run with `npx tsx scripts/drive.ts --contested-ladder [seeds]`.
+ */
+function contestedLadder(seeds: number) {
+  for (const preset of ['full', 'merchant', 'highSeas'] as const) {
+    for (const contested of [false, true]) {
+      const rounds: number[] = [];
+      const wins: Record<string, number> = {};
+      let unfinished = 0, leaderWon = 0, leaderGames = 0, bids = 0, roads = 0;
+      for (let n = 0; n < seeds; n++) {
+        const seed = `cq-ladder-${n}`;
+        let g = createInitialState(`t-${seed}`, seed, {
+          humanNames: [], aiCount: 4, seed, hazards: { ...PRESETS[preset].hazards, contested },
+        });
+        let leader: string | null = null;
+        for (let i = 0; i < 4000 && g.phase !== 'over'; i++) {
+          g = runAiTurn(g, (st, a) => {
+            if (a.type === 'BID_BERTH') bids++;
+          });
+          if (leader === null && g.round >= 30) {
+            const top = [...g.captains].sort((a, b) => b.shares - a.shares || b.cash - a.cash)[0];
+            leader = top.shares > 0 ? top.id : null;
+          }
+        }
+        roads += g.log.filter(e => e.data?.roads === 1).length; // the log is trimmed: a floor, not a count
+        if (g.phase !== 'over' || !g.winnerId) { unfinished++; continue; }
+        rounds.push(g.round);
+        const w = g.captains.find(c => c.id === g.winnerId)!;
+        const key = `${w.id}/${w.aiProfile}`;
+        wins[key] = (wins[key] ?? 0) + 1;
+        if (leader) { leaderGames++; if (leader === g.winnerId) leaderWon++; }
+      }
+      rounds.sort((a, b) => a - b);
+      const mean = rounds.reduce((x, y) => x + y, 0) / Math.max(1, rounds.length);
+      const q = (p: number) => rounds[Math.min(rounds.length - 1, Math.floor(p * rounds.length))];
+      console.log(
+        `${preset.padEnd(8)} contested ${contested ? 'on ' : 'off'}: ${rounds.length}/${seeds} to a winner (${unfinished} not), ` +
+        `rounds mean ${mean.toFixed(1)}, median ${q(0.5)}, p10 ${q(0.1)}, p90 ${q(0.9)}, max ${rounds[rounds.length - 1]}; ` +
+        `round-30 leader won ${leaderWon}/${leaderGames}; bids ${(bids / seeds).toFixed(1)}/game; ` +
+        `wins ${Object.entries(wins).sort().map(([k, v]) => `${k} ${v}`).join(', ')}`,
+      );
+    }
+  }
+}
+
 function main() {
+  const cqAt = process.argv.indexOf('--contested-ladder');
+  if (cqAt >= 0) {
+    contestedLadder(Number(process.argv[cqAt + 1]) || 150);
+    return;
+  }
   const ladderAt = process.argv.indexOf('--fog-ladder');
   if (ladderAt >= 0) {
     fogLadder(Number(process.argv[ladderAt + 1]) || 150);
@@ -3417,6 +3972,9 @@ function main() {
   testLetters();
   testProgression();
   testFog();
+  testFogMemory();
+  testContested();
+  testContestedGames();
   testDeterminism();
 
   const reports: [string, GameReport][] = [];

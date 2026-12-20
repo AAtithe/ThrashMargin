@@ -112,7 +112,14 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
 
   return (
     <Panel
+      collapseId="counting-house"
       title="Counting house"
+      summary={
+        <>
+          {freePlay ? `worth ${money(worth)}` : `${captain.shares}/${TOTAL_SHARES} shares`}, {money(captain.cash)}
+          {loansOn ? `, ${money(debt)} debt` : ''}
+        </>
+      }
       aside={
         <Label>
           {freePlay ? (
@@ -396,14 +403,15 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
             <p style={{ ...bodySmall, margin: 0, color: UI.textFaint }}>No ships.</p>
           ) : (
             ships.map(ship => {
-              const docked = ship.location !== null;
+              // In the roads off a full quay (contested quays) she is at the port but cannot fit out.
+              const docked = ship.location !== null && !ship.roads;
               // What the underwriters would be covering, and therefore what they would charge.
               const holdValue = ship.hold.reduce((n, lot) => n + lot.paid, 0);
               return (
                 <div key={ship.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                   <span style={{ ...dataText, fontSize: '0.7rem', color: UI.textSoft }}>
                     {ship.name}
-                    {!docked && ', at sea'}
+                    {ship.roads ? ', in the roads, waiting for a berth' : !docked && ', at sea'}
                   </span>
                   <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                     {state.hazards?.weather && (

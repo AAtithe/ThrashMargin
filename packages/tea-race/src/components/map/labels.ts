@@ -1,5 +1,5 @@
-import { PORTS } from '../../sim/content';
-import { PORT_POINTS, VB_WIDTH } from '../../sim/geography';
+import { LEGS, PORTS } from '../../sim/content';
+import { CHART, PORT_POINTS, VB_WIDTH } from '../../sim/geography';
 import type { Ship } from '../../sim/types';
 
 /**
@@ -99,11 +99,16 @@ export function labelBox(side: Side, text: string, lift: number): { dx: number; 
   return { dx, dy, anchor, box: { x0, y0: dy - f * 0.82, x1: x0 + w, y1: dy + f * 0.22 } };
 }
 
-/** Where a ship is drawn, in chart units, including her berth fan in port; null if nowhere. */
+/**
+ * Where a ship is drawn, in chart units, including her berth fan in port; null if nowhere. A ship in
+ * the roads (contested quays) lies at anchor off the port instead, south-east of the quay, and
+ * `berth` is then her place among the ships waiting there.
+ */
 export function shipCentre(ship: Ship, berth: number, lift: number): { x: number; y: number } | null {
   if (ship.location) {
     const p = PORT_POINTS[ship.location];
     if (!p) return null;
+    if (ship.roads) return roadsSpot(ship.location, berth, lift);
     return { x: p.x + (13 + berth * 10) * lift, y: p.y - (13 + berth * 7) * lift };
   }
   const v = ship.voyage;
@@ -118,16 +123,148 @@ export function shipCentre(ship: Ship, berth: number, lift: number): { x: number
   return { x: from.x + dx * progress, y: from.y + (to.y - from.y) * progress };
 }
 
+/**
+ * The roads: where ships waiting off a full quay anchor (bible 8.2, "about 18 units offshore").
+ * Offshore is the way the port's sea lanes leave it (the mean direction to its neighbours, the short
+ * way round the wrap), so the anchorage lies on open water rather than inland; ships waiting there
+ * fan out across that direction. Chart units at lift 1, from the port's point to her waterline.
+ */
+const ROADS_DIST = 26;
+const ROADS_FAN = 15;
+const roadsDir = new Map<string, { x: number; y: number }>();
+let landTest: ((x: number, y: number) => boolean) | null | undefined;
+/** Whether a chart point is on land, by the chart's own coast path; null where there is no canvas. */
+function onLand(): ((x: number, y: number) => boolean) | null {
+  if (landTest !== undefined) return landTest;
+  landTest = null;
+  try {
+    if (typeof document === 'undefined' || typeof Path2D === 'undefined') return null;
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return null;
+    const land = new Path2D(CHART.land.join(' '));
+    landTest = (x, y) => ctx.isPointInPath(land, ((x % VB_WIDTH) + VB_WIDTH) % VB_WIDTH, y);
+  } catch {
+    landTest = null;
+  }
+  return landTest;
+}
+
+function roadsDirOf(portId: string): { x: number; y: number } {
+  const hit = roadsDir.get(portId);
+  if (hit) return hit;
+  const p = PORT_POINTS[portId];
+  // The way its lanes leave it, as a tie-break.
+  let lx = 0, ly = 0;
+  if (p)
+    for (const l of LEGS) {
+      const o = l.a === portId ? l.b : l.b === portId ? l.a : null;
+      const q = o ? PORT_POINTS[o] : null;
+      if (!q) continue;
+      let dx = q.x - p.x;
+      if (dx > VB_WIDTH / 2) dx -= VB_WIDTH;
+      if (dx < -VB_WIDTH / 2) dx += VB_WIDTH;
+      const d = Math.hypot(dx, q.y - p.y) || 1;
+      lx += dx / d;
+      ly += (q.y - p.y) / d;
+    }
+  const ln = Math.hypot(lx, ly);
+  const lane = ln > 0.2 ? { x: lx / ln, y: ly / ln } : { x: 0.6, y: 0.8 };
+  let dir = lane;
+  const land = onLand();
+  if (p && land) {
+    // Sixteen bearings; each scored by how much of a sprite there (and of her neighbour either side)
+    // would stand on land, with a price for the north-east, where the quay's own ships fan out.
+    let best = Infinity;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const d = { x: Math.cos(a), y: Math.sin(a) };
+      const up = d.y < 0 ? -d.y * 12 : 0;
+      let wet = 0;
+      for (const side of [0, 1, -1])
+        for (const [sx, sy] of [[0, 0], [-12, -4], [14, -4], [0, -18], [-10, 3], [12, 3]]) {
+          const cx = p.x + d.x * (ROADS_DIST + up) - d.y * side * ROADS_FAN;
+          const cy = p.y + d.y * (ROADS_DIST + up) + d.x * side * ROADS_FAN;
+          if (land(cx + sx, cy + sy)) wet += side === 0 ? 3 : 1;
+        }
+      // Clear of the quay's own berth fan (the first three berths, north-east of the quay).
+      const cx = p.x + d.x * (ROADS_DIST + up);
+      const cy = p.y + d.y * (ROADS_DIST + up);
+      const me = spriteBox({ x: cx, y: cy }, 1);
+      let fan = 0;
+      for (let k = 0; k < 3; k++) fan += overlap(me, spriteBox({ x: p.x + 13 + k * 10, y: p.y - 13 - k * 7 }, 1));
+      const score = wet * 10 + fan / 40 + (1 - (d.x * lane.x + d.y * lane.y)) * 2;
+      if (score < best) {
+        best = score;
+        dir = d;
+      }
+    }
+  }
+  roadsDir.set(portId, dir);
+  return dir;
+}
+
+/** Her waterline in the roads off `portId`, `k`-th of the ships waiting there, at `lift`. */
+export function roadsSpot(portId: string, k: number, lift: number): { x: number; y: number } {
+  const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
+  const d = roadsDirOf(portId);
+  // Fan across the offshore direction, alternating sides: 0, +1, -1, +2...
+  const side = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2);
+  // A sprite stands 25 units above her waterline: lying north of the port she needs that much more.
+  const up = d.y < 0 ? -d.y * 12 : 0;
+  return {
+    x: p.x + (d.x * (ROADS_DIST + up) - d.y * side * ROADS_FAN) * lift,
+    y: p.y + (d.y * (ROADS_DIST + up) + d.x * side * ROADS_FAN) * lift,
+  };
+}
+
 /** The sprite's box around her centre (hull, masts and the hit area). */
 export function spriteBox(c: { x: number; y: number }, lift: number): Box {
   return { x0: c.x - 14 * lift, y0: c.y - 25 * lift, x1: c.x + 18 * lift, y1: c.y + 6 * lift };
 }
 
-/** Her name's box: under her at sea, over her masts in port. */
+/** Ship names are 9 units, weight 600 (700 in hand), tracking 0.04em. */
+export const SHIP_NAME_FONT = 9;
+
+/**
+ * A ship name's width in ems, measured like a port name's (bold, the wider weight) plus tracking.
+ * The old estimate of 0.61em a letter ran short for wide names ("Thermopylae" measured near
+ * 0.66em), so names placed by it still touched their neighbours.
+ */
+const shipWidthCache = new Map<string, number>();
+function shipEmWidth(text: string): number {
+  const hit = shipWidthCache.get(text);
+  if (hit !== undefined) return hit;
+  let em = text.length * 0.61;
+  try {
+    if (measureCtx === undefined) measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+    if (measureCtx) {
+      const family = getComputedStyle(document.documentElement).getPropertyValue('--tr-font-ui').trim() || 'system-ui, sans-serif';
+      measureCtx.font = `700 100px ${family}`;
+      const w = measureCtx.measureText(text).width;
+      if (w > 0) em = w / 100 + text.length * 0.04;
+    }
+  } catch {
+    // keep the estimate
+  }
+  shipWidthCache.set(text, em);
+  return em;
+}
+
+/** A ship name's full width in chart units at lift 1 (multiply by lift). */
+export function shipNameWidth(text: string): number {
+  return shipEmWidth(text) * SHIP_NAME_FONT;
+}
+
+/** A ghost's box (fog memory): her dashed outline and the round tag under its right corner. */
+export function ghostBox(c: { x: number; y: number }, lift: number): Box {
+  return { x0: c.x - 15 * lift, y0: c.y - 26 * lift, x1: c.x + 19 * lift, y1: c.y + 12.5 * lift };
+}
+
+/** Her name's box: under her at sea, over her masts in port (pennant included). */
 export function shipNameBox(c: { x: number; y: number }, text: string, inPort: boolean, lift: number): Box {
   const ly = inPort ? -27 : 17;
-  const half = text.length * 2.75 + 7;
-  return { x0: c.x + (1.5 - half) * lift, y0: c.y + (ly - 8) * lift, x1: c.x + (1.5 + half) * lift, y1: c.y + (ly + 2.5) * lift };
+  const half = shipNameWidth(text) / 2;
+  return { x0: c.x + (1.5 - half - 7) * lift, y0: c.y + (ly - 8) * lift, x1: c.x + (1.5 + half + 1) * lift, y1: c.y + (ly + 2.5) * lift };
 }
 
 export function overlap(a: Box, b: Box): number {
@@ -251,8 +388,8 @@ export interface BerthTagGeom {
   box: Box;
 }
 
-/** Half a ship name's width at 9 units (the estimate `shipNameBox` uses), before lift. */
-export const nameHalf = (text: string) => text.length * 2.75;
+/** Half a ship name's width at 9 units (measured, as `shipNameBox` uses), before lift. */
+export const nameHalf = (text: string) => shipNameWidth(text) / 2;
 
 /**
  * Lay out a quay's names from the top of its berth stack (`top`, chart units) upwards, or from its
@@ -298,4 +435,228 @@ export function berthTag(
     y1 = Math.max(y1, chip.y + chip.h);
   }
   return { rows, chip, box: { x0, y0, x1, y1 } };
+}
+
+/**
+ * Names of ships at sea (bible 4.16, "Own, at sea"). A name hangs under her hull, but two ships
+ * sailing close together laid each other's names across their hulls ("Cutty Sark" over
+ * "Thermopylae" off Cape Town, a name half under a neighbour's sprite off Bombay). Each name now
+ * tries its places in order, under her, over her masts, beside her east and west, then the same a
+ * step further out with a thin leader line back to her, scored by how much of the name another
+ * ship's sprite, a name already placed, a quay's names or a port's mark would hide. Three or more
+ * ships whose sprites touch are one crowd: one name (the ship in hand or under the pointer, else
+ * the viewer's own, else the first) with a "+N" chip, exactly like a crowded quay.
+ *
+ * Chart units throughout. Display only: nothing here reads or writes the game.
+ */
+export interface SeaShip {
+  id: string;
+  /** Her sprite's centre (waterline), as `shipCentre` gives it. */
+  c: { x: number; y: number };
+  text: string;
+  /** In hand or under the pointer: placed first and named in a crowd. */
+  keep: boolean;
+  /** The viewer's own ship: placed before rivals and named in a crowd ahead of them. */
+  mine: boolean;
+  rival: boolean;
+  colour: string;
+}
+
+export interface SeaName {
+  id: string;
+  /** The text's anchor point and baseline (absolute chart units). */
+  x: number;
+  y: number;
+  anchor: Anchor;
+  /** The name's box (pennant included), absolute. */
+  box: Box;
+  /** A leader line from her hull to the name, when the name stands a step off. */
+  leader: { x1: number; y1: number; x2: number; y2: number } | null;
+  /** Which place won: 's', 'n', 'e', 'w', or the same with '2'/'3' a step further out. */
+  place: string;
+}
+
+export interface SeaCrowd {
+  /** Stable key: the crowd's ship ids, sorted. */
+  key: string;
+  ids: string[];
+  /** Where the tag is drawn: centred on the named ship, above the masts or under the keels. */
+  x: number;
+  top: number;
+  bottom: number;
+  below: boolean;
+  lines: BerthLine[];
+}
+
+export interface SeaLayout {
+  names: Record<string, SeaName>;
+  crowds: SeaCrowd[];
+  /** Every box a sea name or crowd tag takes, for the port names to avoid. */
+  boxes: { id: string; box: Box }[];
+}
+
+/** Places to try, in order: [dx, dy, anchor, ring] with ring 0 beside her, 1 and 2 further out. */
+const SEA_PLACES: [string, number, number, Anchor, number][] = [
+  ['s', 1.5, 17, 'middle', 0],
+  ['n', 1.5, -29, 'middle', 0],
+  ['e', 27, -6, 'start', 0],
+  ['w', -23, -6, 'end', 0],
+  ['s2', 1.5, 31, 'middle', 1],
+  ['n2', 1.5, -42, 'middle', 1],
+  ['e2', 40, -6, 'start', 1],
+  ['w2', -36, -6, 'end', 1],
+  ['s3', 1.5, 45, 'middle', 2],
+  ['n3', 1.5, -55, 'middle', 2],
+];
+
+function seaNameGeom(c: { x: number; y: number }, text: string, place: (typeof SEA_PLACES)[number], lift: number): SeaName {
+  const [key, dx, dy, anchor, ring] = place;
+  const w = shipNameWidth(text);
+  const x = c.x + dx * lift;
+  const y = c.y + dy * lift;
+  // The pennant stands 7 units before the text (left of it), whatever the anchor.
+  const tx0 = anchor === 'start' ? x : anchor === 'end' ? x - w * lift : x - (w / 2) * lift;
+  const box = { x0: tx0 - 7 * lift, y0: y - 8 * lift, x1: tx0 + (w + 1) * lift, y1: y + 2.5 * lift };
+  let leader: SeaName['leader'] = null;
+  if (ring > 0) {
+    // From her hull's nearest edge to the name's nearest edge.
+    const k = key[0];
+    if (k === 's') leader = { x1: c.x + 1.5 * lift, y1: c.y + 6 * lift, x2: c.x + 1.5 * lift, y2: box.y0 + 1 * lift };
+    else if (k === 'n') leader = { x1: c.x + 1.5 * lift, y1: c.y - 25 * lift, x2: c.x + 1.5 * lift, y2: box.y1 };
+    else if (k === 'e') leader = { x1: c.x + 18 * lift, y1: c.y - 9 * lift, x2: box.x0, y2: y - 3 * lift };
+    else leader = { x1: c.x - 14 * lift, y1: c.y - 9 * lift, x2: box.x1, y2: y - 3 * lift };
+  }
+  return { id: '', x, y, anchor, box, leader, place: key };
+}
+
+/**
+ * Lay out the names of ships at sea. `sprites` are every ship's sprite box on the chart (in port
+ * and at sea, ghosts too); `fixed` are boxes nothing may sit on lightly (the quays' tags, ports'
+ * marks). `open` is the key of a crowd whose list is open.
+ */
+export function layoutSeaNames(
+  sea: SeaShip[],
+  sprites: { id: string; box: Box }[],
+  fixed: Box[],
+  lift: number,
+  open: string | null,
+  /** The ship under the pointer: named in her crowd, without moving anyone else's name. */
+  hovered: string | null = null,
+): SeaLayout & { openCrowd: SeaCrowd | null } {
+  const wrap = (b: Box) => [b, shift(b, -VB_WIDTH, 0), shift(b, VB_WIDTH, 0)];
+  const spriteObs = sprites.flatMap(s => wrap(s.box).map(box => ({ id: s.id, box })));
+  const fixedObs = fixed.flatMap(wrap);
+  const marks: Box[] = PORTS.flatMap(p => {
+    const pt = PORT_POINTS[p.id];
+    return wrap({ x0: pt.x - 7 * lift, y0: pt.y - 12 * lift, x1: pt.x + 7 * lift, y1: pt.y + 4 * lift });
+  });
+  // Each port's name on its authored side: the port names are placed after the ships' and step
+  // aside for them, but a ship's name that leaves a port's usual place free saves the move.
+  const portNames: Box[] = PORTS.flatMap(p => {
+    const pt = PORT_POINTS[p.id];
+    return wrap(shift(labelBox(p.labelSide as Side, p.name.toUpperCase(), lift).box, pt.x, pt.y));
+  });
+
+  // Crowds: ships at sea whose sprites touch (a little slack), joined transitively.
+  const parent = sea.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const pad = 2 * lift;
+  const sb = sea.map(s => spriteBox(s.c, lift));
+  for (let i = 0; i < sea.length; i++)
+    for (let j = i + 1; j < sea.length; j++) {
+      const a = sb[i];
+      const b = sb[j];
+      let dx = Math.abs((a.x0 + a.x1) / 2 - (b.x0 + b.x1) / 2) % VB_WIDTH;
+      if (dx > VB_WIDTH / 2) dx = VB_WIDTH - dx;
+      if (dx < a.x1 - a.x0 + pad && Math.abs(a.y0 - b.y0) < a.y1 - a.y0 + pad) parent[find(i)] = find(j);
+    }
+  const groups = new Map<number, number[]>();
+  sea.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]));
+
+  const rank = (s: SeaShip) => (s.keep ? 0 : s.mine ? 1 : 2);
+  const names: Record<string, SeaName> = {};
+  const boxes: { id: string; box: Box }[] = [];
+  const placed: Box[] = [];
+  const crowds: SeaCrowd[] = [];
+  let openCrowd: SeaCrowd | null = null;
+  const singles: SeaShip[] = [];
+  const hits = (b: Box, selfId: string | null) => {
+    let h = 0;
+    for (const o of spriteObs) if (o.id !== selfId) h += overlap(b, o.box) * 12;
+    for (const o of fixedObs) h += overlap(b, o) * 6;
+    for (const o of placed) for (const w of wrap(o)) h += overlap(b, w) * 6;
+    for (const m of marks) h += overlap(b, m) * 2;
+    for (const m of portNames) h += overlap(b, m) * 3;
+    return h;
+  };
+
+  for (const idx of groups.values()) {
+    if (idx.length < 3) {
+      for (const i of idx) singles.push(sea[i]);
+      continue;
+    }
+    const crowdRank = (s: SeaShip) => (s.id === hovered ? -1 : rank(s));
+    const list = idx.map(i => sea[i]).sort((a, b) => crowdRank(a) - crowdRank(b) || a.c.x - b.c.x || (a.id < b.id ? -1 : 1));
+    const named = list[0];
+    const key = idx.map(i => sea[i].id).sort().join(',');
+    let top = Infinity, bottom = -Infinity;
+    for (const i of idx) {
+      top = Math.min(top, sb[i].y0);
+      bottom = Math.max(bottom, sb[i].y1);
+    }
+    const lines: BerthLine[] = list.map(s => ({ id: s.id, text: s.text, rival: s.rival, colour: s.colour }));
+    const isOpen = open === key;
+    const ids = new Set(idx.map(i => sea[i].id));
+    // Above the masts or under the keels, centred on the named ship or slid east or west along
+    // the crowd, whichever hides least (ties go under and centred, like a lone name).
+    const score = (below: boolean, x: number) => {
+      const g = berthTag(x, top, bottom, lines, false, below, lift);
+      let h = 0;
+      for (const o of spriteObs) if (!ids.has(o.id)) h += overlap(g.box, o.box) * 12;
+      for (const o of fixedObs) h += overlap(g.box, o) * 6;
+      for (const m of marks) h += overlap(g.box, m) * 2;
+      for (const m of portNames) h += overlap(g.box, m) * 3;
+      return h;
+    };
+    let below = true;
+    let cx = named.c.x;
+    let bestScore = Infinity;
+    for (const [k, [b, dx]] of ([[true, 0], [false, 0], [true, 40], [true, -40], [false, 40], [false, -40], [true, 80], [true, -80]] as [boolean, number][]).entries()) {
+      const sc = score(b, named.c.x + dx * lift) * (1 + k * 0.02) + k * 0.5;
+      if (sc < bestScore) { bestScore = sc; below = b; cx = named.c.x + dx * lift; }
+      if (sc <= 0.5 && k === 0) break;
+    }
+    const crowd: SeaCrowd = { key, ids: list.map(s => s.id), x: cx, top, bottom, below, lines };
+    crowds.push(crowd);
+    if (isOpen) openCrowd = crowd;
+    const g = berthTag(crowd.x, top, bottom, lines, isOpen, below, lift);
+    placed.push(g.box);
+    boxes.push({ id: `sea:${key}`, box: g.box });
+  }
+
+  singles.sort((a, b) => rank(a) - rank(b) || a.c.x - b.c.x || (a.id < b.id ? -1 : 1));
+  for (const s of singles) {
+    let best: SeaName | null = null;
+    let bestScore = Infinity;
+    for (const [i, place] of SEA_PLACES.entries()) {
+      const g = seaNameGeom(s.c, s.text, place, lift);
+      const area = (g.box.x1 - g.box.x0) * (g.box.y1 - g.box.y0);
+      const h = hits(g.box, s.id);
+      // A small price for each step from under her, and a larger one for a leader line.
+      const score = h + area * (i * 0.04 + place[4] * 0.3);
+      if (score < bestScore) {
+        bestScore = score;
+        best = g;
+      }
+      if (h === 0 && i === 0) break;
+      // A clear place beside her beats any place further out.
+      if (h === 0 && place[4] === 0 && i < 4) break;
+    }
+    if (!best) continue;
+    best.id = s.id;
+    names[s.id] = best;
+    placed.push(best.box);
+    boxes.push({ id: s.id, box: best.box });
+  }
+  return { names, crowds, boxes, openCrowd };
 }

@@ -51,6 +51,7 @@ const HAZARD_KEYS = [
   'ramp',
   'letters',
   'fog',
+  'contested',
 ] as const;
 
 function readRules(raw: unknown): 'classic' | 'voyage' | undefined {

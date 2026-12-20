@@ -35,6 +35,7 @@ export default function MarketBoard({
 
   return (
     <Panel
+      collapseId="market"
       title="The market"
       aside={
         <Label>

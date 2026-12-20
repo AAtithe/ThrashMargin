@@ -49,6 +49,10 @@ export default function PortTooltip({
   agent = false,
   errand = false,
   race = false,
+  contested = false,
+  fog = false,
+  visited = true,
+  pricesAsOf = null,
   id,
 }: {
   portId: PortId;
@@ -73,6 +77,14 @@ export default function PortTooltip({
   errand?: boolean;
   /** A tea-race port. */
   race?: boolean;
+  /** Contested quays: ships are bidding for its berths. */
+  contested?: boolean;
+  /** Fog of the sea is on (the price note below shows only then). */
+  fog?: boolean;
+  /** Under fog, whether the viewer has visited it. */
+  visited?: boolean;
+  /** Under fog, the round of the prices the viewer knows; null when seen live or never seen. */
+  pricesAsOf?: number | null;
   /** DOM id, so a focused port proxy can point at the card with aria-describedby. */
   id?: string;
 }) {
@@ -93,7 +105,7 @@ export default function PortTooltip({
   const left = x + 18 + W > maxX - 8 ? Math.max(minX + 8, x - 18 - W) : Math.max(minX + 8, x + 18);
   const top = Math.min(Math.max(minY, y - 24), Math.max(minY, paneH - 260));
   const region = port.region.replace(/_/g, ' ');
-  const notes = [port.home ? 'home port' : '', race ? 'tea race port' : '', agent ? 'your agent' : '', errand ? 'your dispatches' : '']
+  const notes = [port.home ? 'home port' : '', race ? 'tea race port' : '', fog && !visited ? 'not visited' : '', agent ? 'your agent' : '', errand ? 'your dispatches' : '']
     .filter(Boolean)
     .join(' \u00b7 ');
 
@@ -106,6 +118,12 @@ export default function PortTooltip({
           {notes ? ` \u00b7 ${notes}` : ''}
         </span>
       </div>
+      {fog && (pricesAsOf != null || !visited) && (
+        <div style={{ fontSize: '0.7rem', fontStyle: 'italic', color: C.soft }} data-port-prices-asof={pricesAsOf ?? 'list'}>
+          {pricesAsOf != null ? `Prices as of round ${pricesAsOf}` : 'Not visited yet: list prices shown'}
+        </div>
+      )}
+      {contested && <div style={{ fontSize: '0.74rem', color: C.accent, fontWeight: 600 }} data-port-contested="">Contested quay: ships are bidding for its berths.</div>}
       {struck && <div style={{ fontSize: '0.74rem', color: C.bad, fontWeight: 600 }}>Shut by a strike: nothing loads or lands here.</div>}
       {port.supplies.length > 0 && (
         <Row label="Sells">
@@ -142,7 +160,7 @@ export default function PortTooltip({
         </Row>
       )}
       <Row label="Berths">
-        {berthed.length ? berthed.map(s => `${s.name} (${captainName(s.ownerId)})`).join(', ') : 'none taken'}
+        {berthed.length ? berthed.map(s => `${s.name} (${captainName(s.ownerId)})${s.roads ? ' in the roads' : ''}`).join(', ') : 'none taken'}
       </Row>
       {season && <Row label="Fair winds">{fair.length ? fair.map(name).join(', ') : 'none out of here this season'}</Row>}
       {piracy > 0 && (

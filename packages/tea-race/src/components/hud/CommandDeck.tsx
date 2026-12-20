@@ -18,7 +18,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { FONT, HUD } from '../../theme';
 import { SHIP_CLASSES, slotsOf, DEFAULT_SHIP_CLASS } from '../../sim/rules';
-import { goodName } from '../../sim/content';
+import { goodName, portName } from '../../sim/content';
 import { positionText } from '../../sim/movement';
 import type { Ship } from '../../sim/types';
 import { GoodIcon, HUD_ICONS, ShipPortrait, type HudIconName } from './HudArt';
@@ -45,6 +45,8 @@ export interface Command {
   pressed?: boolean;
   /** One of the three kept on a phone's single row. */
   phone?: boolean;
+  /** A shorter label for a phone's compact button, where the full one would be cut off. */
+  phoneLabel?: string;
 }
 
 export interface CommandDeckProps {
@@ -134,7 +136,7 @@ export function CommandButton({ cmd, compact, onExplain }: { cmd: Command; compa
       <span className="tr-cmd__icon" aria-hidden="true">
         {cmd.iconNode ?? (Icon ? <Icon size={compact ? 18 : 20} /> : null)}
       </span>
-      <span className="tr-cmd__label">{cmd.label}</span>
+      <span className="tr-cmd__label">{compact && cmd.phoneLabel ? cmd.phoneLabel : cmd.label}</span>
       {reason && (
         <span id={reasonId} className="tr-cmd__reason">
           {reason}
@@ -278,7 +280,8 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
                 {ship.damaged ? ' · damaged' : ''}
               </span>
               <span style={{ fontFamily: FONT.body, fontSize: '0.76rem', color: hudSoft, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {positionText(ship)}
+                {/* Contested quays: a ship at the port but not at a berth says so (sim/quays.ts). */}
+                {ship.roads && ship.location ? `in the roads off ${portName(ship.location)}` : positionText(ship)}
               </span>
               <div style={{ display: 'flex', gap: 4 }} aria-label={`Hold: ${ship.hold.length} of ${slots} slots`}>
                 {Array.from({ length: slots }, (_, i) => {

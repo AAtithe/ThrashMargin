@@ -40,6 +40,7 @@ export default function TeaRacePanel({ state, viewerId }: { state: GameState; vi
 
   return (
     <Panel
+      collapseId="tea-race"
       title="The Great Tea Race"
       aside={<Label>{race ? `closes in ${race.closesOn - state.round + 1}` : opensIn === 0 ? 'today' : `in ${opensIn} rounds`}</Label>}
     >

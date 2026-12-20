@@ -53,14 +53,15 @@ import { shipPoint } from '../components/hud/geo';
 import { useDeckHeight } from '../components/hud/useDeckHeight';
 import { useBoardEvents } from '../components/hud/useBoardEvents';
 import { pathThrough, useStandingOrders } from '../components/hud/standingOrders';
-import { IconBuyShip, IconClose, IconCrackOn, IconInsure, IconPlot, IconRepair } from '../components/hud/HudIcons';
+import { IconBuyShip, IconClose, IconCrackOn, IconInsure, IconPlot, IconRepair, IconUnseen, IconContested } from '../components/hud/HudIcons';
 import { GoodIcon } from '../components/hud/HudArt';
 import EndScene from '../components/scenes/EndScene';
 import SoundToggle from '../audio/SoundToggle';
 import { play } from '../audio/sound';
 import { useSavedGroups, type GroupSlotsState } from '../components/hud/savedGroups';
 import type { GroupSlot } from '../components/hud/CommandDeck';
-import { fogLog, fogNarration, seenShips, useFogView } from '../components/hud/fog';
+import { berthPrice, berthTarget, berthsAt, bidRefusal, contestedOn, waitingAt } from '../sim/quays';
+import { fogLog, fogNarration, ghostsOf, lastSeenOf, portRoundSeenOf, seenShips, useFogView, visitedPortsOf } from '../components/hud/fog';
 
 export default function GameScreen() {
   const { id } = useParams();
@@ -117,7 +118,9 @@ export default function GameScreen() {
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   // The computer captains' turns, replayed on the board after you end yours. Above the early
   // return, like every hook here.
-  const replay = useAiReplay(state);
+  // The captain the screen is shown to (see `fog` below): computed here because the replay needs it.
+  const viewerId = captain?.kind === 'human' ? captain.id : state?.captains.find(c => c.kind === 'human')?.id ?? null;
+  const replay = useAiReplay(state, viewerId);
 
   /**
    * The two panels that float over the chart. The chart is the board; the exchange (left) and the
@@ -261,7 +264,6 @@ export default function GameScreen() {
    * The viewer is the captain at the helm when human, else the table's first human (a computer seat's
    * turn is never shown from its own side).
    */
-  const viewerId = captain?.kind === 'human' ? captain.id : state?.captains.find(c => c.kind === 'human')?.id ?? null;
   const fog = useFogView(boardView, viewerId);
   const seenLog = useMemo(
     () => (boardView ? fogLog(fog, boardView.log, boardView.ships, viewerId) : null),
@@ -272,6 +274,16 @@ export default function GameScreen() {
     () => (boardView && fog.visible ? { ...boardView, ships: seenShips(fog, boardView.ships, viewerId), log: seenLog ?? boardView.log } : boardView),
     [fog, boardView, viewerId, seenLog],
   );
+  /**
+   * Fog memory (round six, bible 8.1): rivals where the viewer last saw them (the chart's and the
+   * minimap's ghosts, the rival fleets panel's "last seen"), the ports she knows, and how old her
+   * prices are for each. All null or no-ops with the rule off. Read from the board on screen, so a
+   * replayed step remembers only what had been seen by then.
+   */
+  const ghosts = useMemo(() => ghostsOf(boardView, viewerId), [boardView, viewerId]);
+  const lastSeen = useMemo(() => lastSeenOf(boardView, viewerId), [boardView, viewerId]);
+  const visitedPorts = useMemo(() => visitedPortsOf(boardView, viewerId, fog), [boardView, viewerId, fog]);
+  const portRoundSeen = useMemo(() => portRoundSeenOf(boardView, viewerId, fog), [boardView, viewerId, fog]);
   const boardEvents = useBoardEvents({
     log: seenLog,
     ships: boardView?.ships ?? [],
@@ -362,7 +374,7 @@ export default function GameScreen() {
   /** Saved groups (Ctrl+Shift+1 to 3, recalled with 1 to 3), kept per captain in this browser. */
   const savedGroups: GroupSlotsState = useSavedGroups(id, captain?.id ?? null);
   /** The command card's popovers: the goods picker for Load, the sale picker, the ship classes. */
-  const [picker, setPicker] = useState<'load' | 'sell' | 'buy' | null>(null);
+  const [picker, setPicker] = useState<'load' | 'sell' | 'buy' | 'berth' | null>(null);
   useEffect(() => {
     setPicker(null);
   }, [state?.turn, state?.phase, selectedShipId]);
@@ -398,7 +410,9 @@ export default function GameScreen() {
   const replayCaptain = replay.frame ? view.captains.find(c => c.id === replay.frame!.captainId) ?? null : null;
   // Under fog, a step by a rival ship out of sight is told without her name, port or cargo.
   const replayText = replay.frame && replayCaptain
-    ? fogNarration(fog, replay.frame.text, { type: replay.frame.action.type, shipId: 'shipId' in replay.frame.action ? replay.frame.action.shipId : undefined }, viewerId, view.ships)
+    ? replay.frame.unseen
+      ? { text: replay.frame.text, hidden: true }
+      : fogNarration(fog, replay.frame.text, { type: replay.frame.action.type, shipId: 'shipId' in replay.frame.action ? replay.frame.action.shipId : undefined }, viewerId, view.ships)
     : null;
   const priceFor = priceLookup(state, captain?.id ?? '');
   const isHuman = captain?.kind === 'human';
@@ -699,10 +713,21 @@ export default function GameScreen() {
     return { good, ships, ok, price, wanted, why };
   });
   const loadable = loadOptions.filter(o => o.ok.length > 0);
-  const loadReason = actReason ?? (selection.length === 0 ? 'Choose a ship first'
+  /**
+   * Contested quays (round six, bible 8.2; the rule is sim/quays.ts): a ship in the roads off a full
+   * quay can neither load nor land until she has a berth, and may bid for one (BID_BERTH).
+   */
+  const contested = contestedOn(state);
+  const inRoads = contested && !grouped && !!selectedShip?.roads && selectedShip.location !== null;
+  const roadsPort = inRoads ? selectedShip!.location! : null;
+  const harbourPrice = roadsPort ? berthPrice(state, roadsPort) : 0;
+  const berthVictim = inRoads ? berthTarget(state, selectedShip!.id) : null;
+  const roadsReason = inRoads ? 'In the roads: no berth' : null;
+  const bidReason = actReason ?? (grouped ? 'One ship at a time' : needsShip ?? (!docked ? 'She is at sea' : !inRoads ? 'She has a berth' : bidRefusal(state, selectedShip!.id)));
+  const loadReason = actReason ?? roadsReason ?? (selection.length === 0 ? 'Choose a ship first'
     : grouped ? (loadable.length ? null : selection.every(sh => !sh.location) ? 'They are all at sea' : 'Nothing any of them can load')
     : !docked ? 'She is at sea' : selectedShip!.hold.length >= slots ? 'Her hold is full' : (PORT_BY_ID[docked]?.supplies.length ?? 0) === 0 ? 'Nothing to load here' : loadable.length === 0 ? 'Not enough money' : null);
-  const loadShort = actShort ?? (selection.length === 0 ? 'No ship' : !grouped && !docked ? 'At sea' : !grouped && selectedShip!.hold.length >= slots ? 'Hold full' : 'Nothing');
+  const loadShort = actShort ?? (inRoads ? 'In roads' : null) ?? (selection.length === 0 ? 'No ship' : !grouped && !docked ? 'At sea' : !grouped && selectedShip!.hold.length >= slots ? 'Hold full' : 'Nothing');
   const loadGood = (good: GoodId) => {
     const opt = loadOptions.find(o => o.good === good);
     if (!opt) return;
@@ -741,10 +766,10 @@ export default function GameScreen() {
   const sales = !grouped && selectedShip ? salesFor(selectedShip) : [];
   const groupLandings = grouped ? selection.map(sh => ({ ship: sh, best: salesFor(sh).filter(o => o.land).sort((x, y) => (y.takings ?? 0) - (x.takings ?? 0))[0] ?? null })) : [];
   const landsHere = !grouped && sales.some(o => o.land);
-  const sellReason = actReason ?? (selection.length === 0 ? 'Choose a ship first'
+  const sellReason = actReason ?? roadsReason ?? (selection.length === 0 ? 'Choose a ship first'
     : grouped ? (groupLandings.some(g => g.best) ? null : 'No commission any of them can land')
     : !docked ? 'She is at sea' : selectedShip!.hold.length === 0 ? 'Her hold is empty' : sales.length === 0 ? 'No buyer for her cargo here' : null);
-  const sellShort = actShort ?? (selection.length === 0 ? 'No ship' : !grouped && !docked ? 'At sea' : !grouped && selectedShip!.hold.length === 0 ? 'Hold empty' : 'No buyer');
+  const sellShort = actShort ?? (inRoads ? 'In roads' : null) ?? (selection.length === 0 ? 'No ship' : !grouped && !docked ? 'At sea' : !grouped && selectedShip!.hold.length === 0 ? 'Hold empty' : 'No buyer');
   const sell = () => {
     if (sellReason) return;
     if (grouped) runEach('Landed', groupLandings.map(g => ({ ship: g.ship, action: g.best?.action ?? null, why: !g.ship.location ? 'at sea' : 'nothing to land' })));
@@ -803,7 +828,7 @@ export default function GameScreen() {
       setTargetPort(null);
     }
   };
-  const plotDisabled = !plotting && (!selectedShip || selectedShip.ownerId !== captain?.id || !isHuman || over || !plotFrom || grouped);
+  const plotDisabled = !plotting && (!!replay.frame || !selectedShip || selectedShip.ownerId !== captain?.id || !isHuman || over || !plotFrom || grouped);
 
   const cmdRoll: Command = {
     id: 'cmd-roll',
@@ -834,8 +859,28 @@ export default function GameScreen() {
     hotkey: 'V',
     onClick: () => togglePlot(),
     disabled: plotDisabled,
-    reason: notYours ?? (grouped ? 'One ship at a time' : needsShip ?? 'Not now'),
+    reason: replay.frame ? 'Watching the rivals' : notYours ?? (grouped ? 'One ship at a time' : needsShip ?? 'Not now'),
   };
+  // In the roads her Load slot becomes the bid (she cannot load there anyway); H opens it any time.
+  // Ports where a ship waits in the roads off a full quay, among the ships the viewer can see.
+  const contestedPorts = contested
+    ? [...new Set(seenShips(fog, view.ships, viewerId).filter(sh => sh.roads && sh.location !== null && sh.location !== undefined).map(sh => sh.location as PortId))]
+    : undefined;
+  const cmdBerth: Command | null = contested
+    ? {
+        id: 'cmd-berth',
+        iconNode: <IconContested size={20} />,
+        label: 'Bid for a berth',
+        phoneLabel: 'Berth',
+        hotkey: 'H',
+        onClick: () => { if (!bidReason) setPicker(p => (p === 'berth' ? null : 'berth')); },
+        disabled: !!bidReason,
+        reason: bidReason ?? undefined,
+        short: inRoads ? 'No bid' : 'Berthed',
+        pressed: picker === 'berth' ? true : undefined,
+        phone: true,
+      }
+    : null;
   const cmdInsure: Command | null = insureOn
     ? { id: 'cmd-insure', iconNode: <IconInsure size={20} />, label: grouped ? (anyUninsured ? 'Insure all' : 'Close policies') : selectedShip?.insured ? 'Insured' : 'Insure', hotkey: 'I', onClick: insure, disabled: !!insureReason, reason: insureReason ?? undefined, pressed: !grouped && selectedShip ? !!selectedShip.insured : undefined }
     : null;
@@ -850,7 +895,7 @@ export default function GameScreen() {
   const commands: Command[] = [
     cmdRoll,
     cmdCast,
-    cmdLoad,
+    inRoads && cmdBerth ? cmdBerth : cmdLoad,
     cmdSell,
     cmdInsure ?? cmdPlot,
     {
@@ -885,6 +930,7 @@ export default function GameScreen() {
     k: more.find(c => c.id === 'cmd-crack-on') ?? null,
     p: more.find(c => c.id === 'cmd-repair') ?? null,
     b: more.find(c => c.id === 'cmd-buy-ship') ?? null,
+    h: cmdBerth,
   };
 
   hud.current = {
@@ -945,6 +991,7 @@ export default function GameScreen() {
       view={viewRect}
       onJump={jump}
       width={200}
+      ghosts={ghosts}
     />
   );
   const jumpToPort = (port: PortId) => {
@@ -1052,6 +1099,10 @@ export default function GameScreen() {
           inset={mapInset}
           visibleShipIds={fog.visible}
           sightPorts={fog.on ? fog.sightPorts : undefined}
+          ghosts={ghosts ?? undefined}
+          contestedPorts={contestedPorts}
+          visitedPorts={visitedPorts}
+          portRoundSeen={portRoundSeen}
           onPortClick={portId => {
             if (plotting) {
               // Drawing standing orders: the port joins the plan (twice in a row means nothing).
@@ -1090,6 +1141,9 @@ export default function GameScreen() {
             notes={notes}
             live={replay.frame && replayCaptain && replayText ? { key: replay.index, text: replayText.text, colour: replayCaptain.colour, who: replayCaptain.name } : null}
             fog={fog.on && !over}
+            contested={contested && !over}
+            viewerId={viewerId}
+            ships={view.ships}
             onJump={port => {
               jumpToPort(port);
               if (phone) setAlertsOpen(false);
@@ -1113,6 +1167,7 @@ export default function GameScreen() {
               viewerId={captain?.id ?? null}
               view={viewRect}
               onJump={jump}
+              ghosts={ghosts}
               width={Math.max(140, Math.min(200, window.innerWidth - 175))}
             />
           </div>
@@ -1140,7 +1195,7 @@ export default function GameScreen() {
             them back. Skip (or any key or click) shows the result at once. */}
         {replay.frame && replayCaptain && (
           <div className="tr-gazette" style={{ ...replaySlot, left: insetPx.left + 12, right: insetPx.right + 12 }}>
-            <div className="tr-hud-card tr-replay-bar" style={{ ['--tr-replay-colour' as string]: replayCaptain.colour }} role="status" aria-live="polite" data-replay-bar>
+            <div className={`tr-hud-card tr-replay-bar${replayText?.hidden ? ' tr-replay-bar--unseen' : ''}`} style={{ ['--tr-replay-colour' as string]: replayCaptain.colour }} role="status" aria-live="polite" data-replay-bar>
               <span className="tr-replay-bar__dot" style={{ background: replayCaptain.colour }} aria-hidden="true" />
               <span className="tr-replay-bar__who" style={{ color: captainInk(replayCaptain.colour) }}>{replayCaptain.name}</span>
               {replay.frame.action.type === 'ROLL' && (
@@ -1153,7 +1208,12 @@ export default function GameScreen() {
                     ))}
                 </span>
               )}
-              <span key={replay.index} className="tm-anim-rise" style={{ fontFamily: FONT.body, fontSize: '0.8rem', lineHeight: 1.35, color: HUD.hudText, flex: '1 1 16rem', minWidth: 0 }}>
+              {replayText?.hidden && (
+                <span className="tr-replay-bar__unseen" aria-hidden="true">
+                  <IconUnseen size={16} />
+                </span>
+              )}
+              <span key={replay.index} className="tm-anim-rise tr-replay-bar__text" style={{ fontFamily: FONT.body, fontSize: '0.8rem', lineHeight: 1.35, flex: '1 1 16rem', minWidth: 0 }}>
                 {replayText?.text ?? replay.frame.text}
               </span>
               <span className="tr-replay-bar__count">
@@ -1340,7 +1400,7 @@ export default function GameScreen() {
             </>
           )}
 
-          <RivalFleets state={seenView ?? view} viewerId={captain?.id ?? null} allShips={seenView ? view.ships : undefined} />
+          <RivalFleets state={seenView ?? view} viewerId={captain?.id ?? null} allShips={fog.visible ? view.ships : undefined} lastSeen={lastSeen ?? undefined} />
           <ChronicleLog log={seenLog ?? view.log} captains={view.captains} />
           </div>
         </aside>
@@ -1482,6 +1542,49 @@ export default function GameScreen() {
             <p className="tr-pick-note">She fits out at the home port.</p>
           </CommandPopover>
         )}
+        {/* Contested quays: the bid. The legal choices are the sim's own (each checked with the reducer);
+            a refused one stays in the list with its reason, as the hull picker does. */}
+        {picker === 'berth' && inRoads && roadsPort && selectedShip && (() => {
+          const victimOwner = berthVictim ? state.captains.find(c => c.id === berthVictim.ownerId) : null;
+          const cash = captain?.cash ?? 0;
+          // The rule takes the berth at the harbour price whatever is offered above it (no other bidder
+          // can answer), so the one sensible bid is the price itself: no larger amounts are offered.
+          const bids = [harbourPrice].map(amount => {
+            const action: GameAction = { type: 'BID_BERTH', shipId: selectedShip.id, amount };
+            const ok = legal(action);
+            return { amount, action, ok, why: ok ? null : cash < amount ? `Needs ${money(amount)}` : bidReason ?? 'Not now' };
+          });
+          return (
+            <CommandPopover anchorId="cmd-berth" title={`A berth at ${portName(roadsPort)}`} onClose={() => setPicker(null)} width={340}>
+              <p className="tr-pick-note tr-berth-why" data-berth-why>
+                Quay full: all {berthsAt(roadsPort)} berths taken, {waitingAt(state, roadsPort).length} waiting in the roads.
+                {berthVictim
+                  ? ` A bid puts ${victimOwner ? `${victimOwner.name}'s ` : ''}${berthVictim.name} out to the roads: she has lain longest without trading.`
+                  : ' Every ship at the quay has traded this round: none can be put out.'}
+              </p>
+              <div className="tr-pick-list" role="group" aria-label="Bids">
+                {bids.map(b => (
+                  <button
+                    key={b.amount}
+                    type="button"
+                    className="tr-pick"
+                    data-bid={b.amount}
+                    aria-disabled={!b.ok || undefined}
+                    title={b.ok ? `Pay ${money(b.amount)} to the bank for the berth` : b.why ?? undefined}
+                    onClick={() => { if (b.ok) { dispatch(b.action); setPicker(null); } }}
+                  >
+                    <span className="tr-pick__name">
+                      Pay the harbour price
+                      <small> · to the bank, {waitingAt(state, roadsPort).length > 1 ? 'higher with more ships waiting' : 'rising with every ship waiting'}</small>
+                    </span>
+                    <span className="tr-pick__value">{b.ok ? money(b.amount) : b.why}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="tr-pick-note">Or wait: she warps in at the start of your next turn if a berth frees.</p>
+            </CommandPopover>
+          );
+        })()}
       </main>
 
       {/* Notable events pop as cards so the game can be watched rather than read. Their stack is

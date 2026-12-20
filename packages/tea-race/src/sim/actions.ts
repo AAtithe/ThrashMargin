@@ -106,6 +106,8 @@ import {
   sparRisk,
 } from './seamanship';
 import { nextAiAction } from './ai';
+import { rememberSea } from './fog';
+import { berthPrice, berthTarget, berthsAt, berthedAt, contestedOn, quayFull } from './quays';
 import type {
   Captain,
   ContractFill,
@@ -593,6 +595,7 @@ const RULE_NAMES: Partial<Record<keyof import('./types').Hazards, string>> = {
   deadlines: 'commissions on a clock',
   hostileBids: 'hostile bids',
   fog: 'fog of the sea',
+  contested: 'contested quays',
 };
 
 /**
@@ -699,7 +702,7 @@ export function runAiTurn(
     s = after;
     observe?.(s, action);
   }
-  return advanceSeat(s);
+  return rememberSea(advanceSeat(s));
 }
 
 function endTurn(state: GameState): GameState {
@@ -770,6 +773,8 @@ function doRoll(state: GameState): GameState {
   // The post, at the top of the turn.
   s = deliverPost(s, captain.id);
 
+  // Contested quays: a ship waiting in the roads takes a berth that has come free.
+  s = berthFromRoads(s, captain.id);
   // A ship already lying in London with the new season's tea lands it now — she may have arrived
   // during a strike, or before the race opened.
   for (const ship of shipsOf(s, captain.id)) if (ship.location) s = onArrival(s, ship.id);
@@ -801,6 +806,7 @@ function doRoll(state: GameState): GameState {
     s = { ...s, sailPoints: { ...s.sailPoints, [ship.id]: left } };
     if (outcome.arrivedAt) {
       s = log(s, 'arrive', `${ship.name} ties up at ${portName(outcome.arrivedAt)}.`, captain.id);
+      s = arriveAtQuay(s, ship.id);
       s = onArrival(s, ship.id);
     } else if (outcome.spent > 0) {
       const dest = destinationOf(outcome.ship);
@@ -1353,7 +1359,96 @@ function settleWagersOn(state: GameState, contractId: string, fillerId: string):
 
 /** Everything that happens the moment a ship ties up, wherever the arrival came from. */
 function onArrival(state: GameState, shipId: string): GameState {
+  // Contested quays: a ship in the roads lands nothing, the new season's tea included, until she
+  // has a berth. Dispatches are a packet of letters, and go ashore by boat.
+  if (state.ships.find(x => x.id === shipId)?.roads) return deliverDispatches(state, shipId);
   return deliverDispatches(landNewSeasonTea(state, shipId), shipId);
+}
+
+/** A ship without her quay fields, for when she sails: only touched when she has them. */
+function clearQuay(ship: Ship): Ship {
+  if (ship.roads === undefined && ship.berthedTurn === undefined) return ship;
+  const { roads: _r, berthedTurn: _b, ...rest } = ship;
+  return rest;
+}
+
+/**
+ * Contested quays, on arrival: she takes a free berth, or anchors in the roads off a full quay.
+ * Nothing at all without the rule, so a game without it keeps its exact shape.
+ */
+function arriveAtQuay(state: GameState, shipId: string): GameState {
+  if (!contestedOn(state)) return state;
+  const ship = state.ships.find(x => x.id === shipId);
+  if (!ship || ship.location === null) return state;
+  const port = ship.location;
+  if (!quayFull(state, port, ship.id)) return replaceShip(state, { ...ship, berthedTurn: state.turn });
+  const s = replaceShip(state, { ...clearQuay(ship), roads: true });
+  const cap = berthsAt(port);
+  return log(
+    s,
+    'arrive',
+    `${ship.name} anchors in the roads off ${portName(port)}: all ${cap} berths are taken.`,
+    ship.ownerId,
+    { shipId: ship.id, roads: 1, port },
+  );
+}
+
+/** Contested quays: at the top of her owner's turn, a ship waiting in the roads takes a free berth. */
+function berthFromRoads(state: GameState, captainId: string): GameState {
+  if (!contestedOn(state)) return state;
+  let s = state;
+  for (const ship of shipsOf(state, captainId)) {
+    if (!ship.roads || ship.location === null) continue;
+    const now = s.ships.find(x => x.id === ship.id)!;
+    if (quayFull(s, ship.location, ship.id)) continue;
+    const { roads: _r, ...rest } = now;
+    s = replaceShip(s, { ...rest, berthedTurn: s.turn });
+    s = log(s, 'arrive', `A berth frees at ${portName(ship.location)} and ${ship.name} warps in alongside.`, captainId, {
+      shipId: ship.id,
+      berthed: 1,
+      port: ship.location,
+    });
+  }
+  return s;
+}
+
+/** Contested quays: she loaded or landed at her quay this turn. */
+function markTraded(state: GameState, shipId: string): GameState {
+  if (!contestedOn(state)) return state;
+  const ship = state.ships.find(x => x.id === shipId);
+  return ship ? replaceShip(state, { ...ship, lastTradedTurn: state.turn }) : state;
+}
+
+/**
+ * Bid for a berth: from the roads, at least the harbour price, paid to the bank, to put out the ship
+ * that has lain longest at the quay without trading (`sim/quays.ts`).
+ */
+function doBidBerth(state: GameState, shipId: string, amount: number): GameState {
+  if (!contestedOn(state) || state.phase !== 'act') return state;
+  const ship = ownShip(state, shipId);
+  if (!ship || ship.location === null || !ship.roads) return state;
+  if (typeof amount !== 'number' || !Number.isInteger(amount)) return state;
+  const port = ship.location;
+  const price = berthPrice(state, port);
+  const captain = activeCaptain(state);
+  if (amount < price || captain.cash < amount) return state;
+  const target = berthTarget(state, shipId);
+  if (!target) return state;
+
+  let s = updateCaptain(state, captain.id, { cash: captain.cash - amount });
+  s = replaceShip(s, { ...clearQuay(target), roads: true });
+  const { roads: _r, ...rest } = ship;
+  s = replaceShip(s, { ...rest, berthedTurn: s.turn });
+  const rival = s.captains.find(c => c.id === target.ownerId);
+  s = log(
+    s,
+    'arrive',
+    `${ship.name} pays the harbour master ${money(amount)} for a berth at ${portName(port)}, and ` +
+      `${rival ? `${rival.name}'s ` : ''}${target.name} is warped out to the roads.`,
+    captain.id,
+    { shipId: ship.id, displaced: target.id, bid: amount, port, berths: berthedAt(s, port).length },
+  );
+  return onArrival(s, ship.id);
 }
 
 /** Pushes a ship back along her leg, never past its start. Shared by storms' kin: heaving to. */
@@ -1375,7 +1470,7 @@ function runOn(state: GameState, ship: Ship, points: number, captainId: string, 
     s = log(s, 'arrive', `${ship.name} ${why} and ties up at ${portName(outcome.arrivedAt)}.`, captainId, {
       shipId: ship.id,
     });
-    return onArrival(s, ship.id);
+    return onArrival(arriveAtQuay(s, ship.id), ship.id);
   }
   const dest = destinationOf(outcome.ship);
   return log(
@@ -1437,7 +1532,7 @@ function doCrackOn(state: GameState, shipId: string): GameState {
 /** Make good a damaged ship at the quay. */
 function doRepairShip(state: GameState, shipId: string): GameState {
   const ship = ownShip(state, shipId);
-  if (!ship || !ship.damaged || ship.location === null) return state;
+  if (!ship || !ship.damaged || ship.location === null || ship.roads) return state;
   if (portStruck(state, ship.location)) return state;
   const captain = activeCaptain(state);
   const price = careerOn(state) ? repairPriceFor(captain, REPAIR_PRICE) : REPAIR_PRICE;
@@ -1590,7 +1685,8 @@ function doSailTo(
     )?.path;
   }
 
-  const plotted = plotCourse(ship, destination, path);
+  // Leaving her quay (or the roads) gives up her place there.
+  const plotted = plotCourse(clearQuay(ship), destination, path);
   if (!plotted) return state;
 
   const captain = activeCaptain(state);
@@ -1648,6 +1744,7 @@ function doSailTo(
       `${ship.name} runs to ${portName(outcome.arrivedAt)} and ties up.`,
       captain.id,
     );
+    s = arriveAtQuay(s, ship.id);
     s = onArrival(s, ship.id);
   } else {
     s = log(
@@ -1664,7 +1761,7 @@ function doSailTo(
 
 function doBuyCargo(state: GameState, shipId: string, good: string): GameState {
   const ship = ownShip(state, shipId);
-  if (!ship || ship.location === null) return state;
+  if (!ship || ship.location === null || ship.roads) return state;
   if (ship.hold.length >= slotsOf(ship.shipClass)) return state;
   if (!portSupplies(ship.location, good)) return state;
   // A struck port loads nothing and an embargoed good loads nowhere. Cargo already aboard is
@@ -1698,6 +1795,7 @@ function doBuyCargo(state: GameState, shipId: string, good: string): GameState {
       },
     ],
   });
+  s = markTraded(s, ship.id);
   return log(
     s,
     'buy',
@@ -1710,7 +1808,7 @@ function doBuyCargo(state: GameState, shipId: string, good: string): GameState {
 
 function doDeliver(state: GameState, shipId: string, contractId: string): GameState {
   const ship = ownShip(state, shipId);
-  if (!ship || ship.location === null || ship.hold.length === 0) return state;
+  if (!ship || ship.location === null || ship.roads || ship.hold.length === 0) return state;
 
   const contract = state.contracts.find(c => c.id === contractId);
   if (!contract) return state;
@@ -1756,6 +1854,7 @@ function doDeliver(state: GameState, shipId: string, contractId: string): GameSt
     }
   }
   s = replaceShip(s, { ...ship, hold: ship.hold.filter(lot => lot.good !== contract.good) });
+  s = markTraded(s, ship.id);
   s = {
     ...s,
     contracts: s.contracts.map(c => (c.id === contract.id ? { ...c, fills: [...c.fills, fill] } : c)),
@@ -1826,7 +1925,7 @@ function doSellCargo(state: GameState, shipId: string, good: string): GameState 
   // bad buy — and a port that genuinely wants the good pays the going rate, not a distress price.
   if (state.rules !== 'voyage' && !state.hazards?.quaysideSales) return state;
   const ship = ownShip(state, shipId);
-  if (!ship || ship.location === null || ship.hold.length === 0) return state;
+  if (!ship || ship.location === null || ship.roads || ship.hold.length === 0) return state;
   // A shut port buys nothing, for the same reason it lades nothing.
   if (portStruck(state, ship.location)) return state;
 
@@ -1842,6 +1941,7 @@ function doSellCargo(state: GameState, shipId: string, good: string): GameState 
 
   let s = updateCaptain(state, captain.id, { cash: captain.cash + takings });
   s = replaceShip(s, { ...ship, hold: kept });
+  s = markTraded(s, ship.id);
   // Landing cargo here depresses this port's price for it — the reason a rival getting there first
   // actually costs you something.
   s = applyTrade(s, ship.location, good, sold.length, 'sold');
@@ -2091,7 +2191,7 @@ function doSellShare(state: GameState): GameState {
 function doBuyFitting(state: GameState, shipId: string, fitting: 'guns' | 'copper'): GameState {
   const ship = ownShip(state, shipId);
   // Fitted out in port, like anything else done to a ship.
-  if (!ship || ship.location === null) return state;
+  if (!ship || ship.location === null || ship.roads) return state;
   if (ship.fittings?.[fitting]) return state;
 
   const captain = activeCaptain(state);
@@ -2157,6 +2257,13 @@ function doDeclare(state: GameState): GameState {
 // ---------------------------------------------------------------------------
 
 export function processAction(state: GameState, action: GameAction): GameState {
+  const next = reduce(state, action);
+  // Fog memory: every captain notes what she can see now. A refused action is still the same
+  // object, and with the fog off `rememberSea` returns its argument, so nothing changes shape.
+  return next === state ? state : rememberSea(next);
+}
+
+function reduce(state: GameState, action: GameAction): GameState {
   if (state.phase === 'over') return state;
 
   if (action.type === 'ACKNOWLEDGE_HANDOVER') {
@@ -2201,6 +2308,8 @@ export function processAction(state: GameState, action: GameAction): GameState {
       return doSellShare(state);
     case 'HOSTILE_BID':
       return doHostileBid(state, action.targetId);
+    case 'BID_BERTH':
+      return doBidBerth(state, action.shipId, action.amount);
     case 'DECLARE':
       return doDeclare(state);
     case 'CRACK_ON':

@@ -13,7 +13,7 @@ export default function ChartersPanel({ state, captain }: { state: GameState; ca
   if (!chartersOn(state)) return null;
   const rivals = state.captains.filter(c => c.id !== captain.id);
   return (
-    <Panel title="Owners' charters" aside={<Label>{`${captain.chartersDone ?? 0} completed`}</Label>}>
+    <Panel collapseId="charters" title="Owners' charters" aside={<Label>{`${captain.chartersDone ?? 0} completed`}</Label>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
         {(captain.charters ?? []).map(c => (
           <CharterCard key={c.id} charter={c} colour={captain.colour} />

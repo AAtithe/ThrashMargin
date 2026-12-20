@@ -25,7 +25,7 @@ export default function CaptainsTable({ state }: { state: GameState }) {
     : Math.max(...state.captains.map(c => c.shares));
 
   return (
-    <Panel title="The table" aside={<Label>{`round ${state.round}`}</Label>}>
+    <Panel collapseId="captains-table" title="The table" aside={<Label>{`round ${state.round}`}</Label>}>
       <table style={table}>
         <thead>
           <tr>

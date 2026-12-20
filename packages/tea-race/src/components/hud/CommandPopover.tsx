@@ -26,10 +26,20 @@ export default function CommandPopover({ anchorId, title, onClose, children, wid
     return () => window.removeEventListener('resize', place);
   }, [anchorId, width]);
 
+  // Focus its first live control once it is placed: before that it is `visibility: hidden`, which
+  // cannot take focus (so a hotkey that opened it, then Enter, did nothing).
+  const placed = box !== null;
+  useEffect(() => {
+    if (!placed) return;
+    const c = card.current;
+    const first =
+      c?.querySelector<HTMLElement>('button:not([aria-disabled="true"]):not(.tr-pop-close)') ??
+      c?.querySelector<HTMLElement>('button');
+    first?.focus();
+  }, [placed]);
+
   useEffect(() => {
     const anchor = document.getElementById(anchorId);
-    const first = card.current?.querySelector<HTMLElement>('button:not([aria-disabled="true"]):not(.tr-pop-close), button');
-    first?.focus();
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (!card.current?.contains(t) && !anchor?.contains(t)) close.current();

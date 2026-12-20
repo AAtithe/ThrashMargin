@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { FONT, HUD, UI } from '../theme';
 import { CAPTAIN_COLOURS } from '../sim/rules';
@@ -106,6 +106,8 @@ export function Panel({
   children,
   style,
   large = false,
+  collapseId,
+  summary,
 }: {
   title?: string;
   aside?: ReactNode;
@@ -113,7 +115,23 @@ export function Panel({
   style?: CSSProperties;
   /** A page's own card (the lobby) rather than a panel section: a larger display title. */
   large?: boolean;
+  /**
+   * Makes the section collapsible (element design 5.14), remembered in localStorage under this id.
+   * Without it the section is a plain card (the orders never collapse). Every section starts open
+   * on a fresh profile, and a closed one opens itself when anything inside it takes focus or is
+   * named by the guided tour (`data-tour-target`), so a tour can never point into a shut card.
+   */
+  collapseId?: string;
+  /** The line shown beside the title while the section is closed ("3 shares, £0 debt"). */
+  summary?: ReactNode;
 }) {
+  if (collapseId && title) {
+    return (
+      <CollapsiblePanel title={title} aside={aside} style={style} collapseId={collapseId} summary={summary}>
+        {children}
+      </CollapsiblePanel>
+    );
+  }
   return (
     <section className={CARD_CLASS} style={{ ...panelStyle, ...style }}>
       {title && (
@@ -123,6 +141,131 @@ export function Panel({
         </header>
       )}
       {children}
+    </section>
+  );
+}
+
+const COLLAPSE_KEY = 'tr_panel_closed';
+
+function readClosed(): Record<string, true> {
+  try {
+    const raw = localStorage.getItem(COLLAPSE_KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeClosed(id: string, closed: boolean) {
+  try {
+    const all = readClosed();
+    if (closed) all[id] = true;
+    else delete all[id];
+    localStorage.setItem(COLLAPSE_KEY, JSON.stringify(all));
+  } catch {
+    /* private mode or a full store: the choice simply is not remembered */
+  }
+}
+
+/*
+ * One watcher for the whole page: whenever the guided tour's card names a target, every closed
+ * section is told, and the one holding that element opens. Shared so ten sections do not each
+ * observe the document.
+ */
+type TourListener = (targetId: string) => void;
+const tourListeners = new Set<TourListener>();
+let tourObserver: MutationObserver | null = null;
+let lastTourTarget = '';
+
+function currentTourTarget(): string {
+  return document.querySelector('[data-tour-target]')?.getAttribute('data-tour-target') ?? '';
+}
+
+function subscribeTour(fn: TourListener): () => void {
+  tourListeners.add(fn);
+  if (!tourObserver && typeof MutationObserver !== 'undefined') {
+    tourObserver = new MutationObserver(() => {
+      const t = currentTourTarget();
+      if (t === lastTourTarget) return;
+      lastTourTarget = t;
+      if (t) tourListeners.forEach(l => l(t));
+    });
+    tourObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-tour-target'] });
+  }
+  const now = currentTourTarget();
+  if (now) queueMicrotask(() => fn(now));
+  return () => {
+    tourListeners.delete(fn);
+    if (tourListeners.size === 0 && tourObserver) {
+      tourObserver.disconnect();
+      tourObserver = null;
+      lastTourTarget = '';
+    }
+  };
+}
+
+function CollapsiblePanel({
+  title,
+  aside,
+  children,
+  style,
+  collapseId,
+  summary,
+}: {
+  title: string;
+  aside?: ReactNode;
+  children: ReactNode;
+  style?: CSSProperties;
+  collapseId: string;
+  summary?: ReactNode;
+}) {
+  const [open, setOpen] = useState(() => !readClosed()[collapseId]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const bodyId = `tr-section-${collapseId}`;
+
+  // The tour (or anything else) naming an element inside a closed section opens it. Not
+  // remembered: the player's own choice is restored next time.
+  useEffect(() => {
+    if (open) return;
+    return subscribeTour(target => {
+      if (bodyRef.current && document.getElementById(target) && bodyRef.current.contains(document.getElementById(target))) {
+        setOpen(true);
+      }
+    });
+  }, [open]);
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    writeClosed(collapseId, !next);
+  };
+
+  return (
+    <section
+      className={CARD_CLASS}
+      style={{ ...panelStyle, ...style }}
+      // Focus arriving inside a shut section (a skip link, a script) opens it.
+      onFocusCapture={e => {
+        if (!open && bodyRef.current?.contains(e.target as Node)) setOpen(true);
+      }}
+    >
+      <header style={open ? panelHeader : panelHeaderClosed}>
+        <h2 style={collapseHeading}>
+          <button type="button" className="tr-disclosure" aria-expanded={open} aria-controls={bodyId} onClick={toggle} style={collapseButton}>
+            <span style={open ? chevronOpen : chevronClosed} aria-hidden="true">
+              <MarkChevron />
+            </span>
+            <span style={panelTitle}>{title}</span>
+          </button>
+        </h2>
+        {open ? aside : <span style={collapsedSummary}>{summary ?? aside}</span>}
+      </header>
+      {/* The body stays in the document while closed (hidden), so every id inside it still
+          resolves: the screen and the tour find their targets and can ask for them. */}
+      <div id={bodyId} ref={bodyRef} hidden={!open} style={open ? collapseBody : collapseBodyClosed}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -224,6 +367,48 @@ const panelHeader: CSSProperties = {
 
 const panelTitle: CSSProperties = cardTitle;
 
+const panelHeaderClosed: CSSProperties = { ...panelHeader, paddingBottom: 0, borderBottomColor: 'transparent' };
+
+const collapseHeading: CSSProperties = { margin: 0, flex: '1 1 auto', minWidth: 0 };
+
+const collapseButton: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '0.45rem',
+  width: '100%',
+  minHeight: 32,
+  margin: '-0.3rem 0',
+  padding: '0.3rem 0.2rem 0.3rem 0',
+  background: 'transparent',
+  border: 'none',
+  borderRadius: 6,
+  color: UI.text,
+  cursor: 'pointer',
+  textAlign: 'left',
+  font: 'inherit',
+};
+
+const chevronOpen: CSSProperties = {
+  display: 'inline-flex',
+  color: UI.brass,
+  transform: 'rotate(90deg)',
+  transition: 'transform calc(160ms * var(--tm-motion, 1)) ease',
+};
+
+const chevronClosed: CSSProperties = { ...chevronOpen, transform: 'rotate(0deg)' };
+
+const collapsedSummary: CSSProperties = {
+  fontFamily: FONT.ui,
+  fontSize: '0.7rem',
+  fontWeight: 500,
+  color: UI.textSoft,
+  fontVariantNumeric: 'tabular-nums lining-nums',
+};
+
+const collapseBody: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.65rem' };
+// `hidden` alone loses to an inline display, so the closed body says it too (same longhands).
+const collapseBodyClosed: CSSProperties = { ...collapseBody, display: 'none' };
+
 /** The small tracked eyebrow (2.6): a section's or a figure's label. */
 export const labelStyle: CSSProperties = {
   fontFamily: FONT.ui,
@@ -298,6 +483,15 @@ export function MarkStar({ size, title }: { size?: number; title?: string }) {
   return (
     <Mark size={size} title={title}>
       <path d="M12 3.5l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 17l-5.3 2.8 1.1-5.9-4.4-4.1 6-.8z" fill="currentColor" strokeWidth={1.2} />
+    </Mark>
+  );
+}
+
+/** A disclosure chevron, pointing right (rotated when open). */
+export function MarkChevron({ size = 12, title }: { size?: number; title?: string }) {
+  return (
+    <Mark size={size} title={title}>
+      <path d="M9 5.5l6.5 6.5L9 18.5" strokeWidth={2.2} />
     </Mark>
   );
 }

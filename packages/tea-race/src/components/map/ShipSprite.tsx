@@ -114,6 +114,7 @@ export default function ShipSprite({
   guns = false,
   copper = false,
   rival = false,
+  furled = false,
 }: {
   colour: string;
   facing: 'e' | 'w';
@@ -133,6 +134,11 @@ export default function ShipSprite({
   copper?: boolean;
   /** A rival's ship: her hover ring is the pale rival ring, not the selection gold. */
   rival?: boolean;
+  /**
+   * At anchor in the roads (contested quays, bible 8.2): her canvas furled on the yards, no jib,
+   * gaff or spanker set. Bare yards with a furled bundle along each.
+   */
+  furled?: boolean;
 }) {
   const anim = (cls: string) => (animate ? `${cls} tr-map-anim` : undefined);
   const shadowScale = Math.max(0.55, 1 - hop / 26);
@@ -203,7 +209,7 @@ export default function ShipSprite({
                 />
               ))}
               {/* Jib, from the bowsprit to the foremast. */}
-              {(() => {
+              {!furled && (() => {
                 const top = railY(fore.x) - fore.h * 0.86;
                 const tip = rig.sprit;
                 return (
@@ -214,7 +220,7 @@ export default function ShipSprite({
                 );
               })()}
               {/* The barque's gaff mizzen: a fore-and-aft sail set abaft the mast. */}
-              {mizzen.tiers === 0 && (() => {
+              {!furled && mizzen.tiers === 0 && (() => {
                 const base = railY(mizzen.x) - 1.2;
                 const top = railY(mizzen.x) - mizzen.h + 1.2;
                 const d = `M${mizzen.x - 0.2} ${base} L${mizzen.x - 0.2} ${top} L${mizzen.x - 6.6} ${top + 2.6} Q${mizzen.x - 7.4} ${base - 4} ${mizzen.x - 8.2} ${base} Z`;
@@ -240,6 +246,13 @@ export default function ShipSprite({
                   const head = deck - 1.4 - (span / m.tiers) * (r + 1) + 0.9;
                   const foot = deck - 1.4 - (span / m.tiers) * r;
                   const torn = broken && r === rows - 1;
+                  if (furled)
+                    return (
+                      <g key={`${i}-${r}`} data-furled="">
+                        <line x1={m.x - w / 2 - 0.4} y1={head} x2={m.x + w / 2 - 0.1} y2={head} stroke={INK} strokeWidth={LINE.spar} strokeLinecap="round" />
+                        <rect x={m.x - w / 2 + 0.4} y={head + 0.2} width={w - 1.2} height={1.2} rx={0.6} fill={SAIL} stroke={INK} strokeWidth={LW * 0.7} />
+                      </g>
+                    );
                   return (
                     <g key={`${i}-${r}`}>
                       <path d={squareSail(m.x, head, foot, w - 1, w)} fill={SAIL} />
@@ -259,7 +272,7 @@ export default function ShipSprite({
                 });
               })}
               {/* A spanker abaft a square-rigged mizzen. */}
-              {mizzen.tiers > 0 && (
+              {!furled && mizzen.tiers > 0 && (
                 <path
                   d={`M${mizzen.x - 0.4} ${railY(mizzen.x) - 1.2} L${mizzen.x - 0.4} ${railY(mizzen.x) - mizzen.h * 0.42} L${mizzen.x - 5.2} ${railY(mizzen.x) - mizzen.h * 0.3} L${mizzen.x - 6.2} ${railY(mizzen.x) - 1.2} Z`}
                   fill={SHADE}

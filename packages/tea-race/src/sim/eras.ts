@@ -13,6 +13,11 @@
  * beginner's first stages fully in view. The era blurbs do not name it, so the log of a game without
  * it reads exactly as it did; the stage card lists it from `brings` when the game has it.
  *
+ * Contested quays arrive with the race (round 31 on the calendar, level 4 on the level schedule): a
+ * contest over space is a contest, and it belongs with the clock and the hostile bid. The bible asked
+ * for "era 4 / round 25", but the calendar has three eras and none opens at 25; adding one would move
+ * every staged game's timeline, so it rides the existing last stage of each schedule instead.
+ *
  * The economy (wages, loans, the exchange, agents, hulls, quayside sales) is in force from the start
  * whatever the era. Those rules carry state from round one, and switching them on mid-game would
  * mean inventing an opening position for each.
@@ -47,7 +52,7 @@ export const ERAS: Era[] = [
     from: 31,
     name: 'The race is on',
     blurb: 'The Great Tea Race, commissions on a clock, and hostile bids for the company.',
-    brings: ['teaRace', 'deadlines', 'hostileBids'],
+    brings: ['teaRace', 'deadlines', 'hostileBids', 'contested'],
   },
 ];
 
@@ -91,7 +96,7 @@ export const LEVEL_ERAS: Era[] = [
     level: 4,
     name: 'The full race',
     blurb: 'The world, the money and the race: events, wages, loans, the tea race, the clock, the exchange, agents, hostile bids.',
-    brings: ['events', 'wages', 'loans', 'teaRace', 'deadlines', 'stocks', 'agents', 'hostileBids'],
+    brings: ['events', 'wages', 'loans', 'teaRace', 'deadlines', 'stocks', 'agents', 'hostileBids', 'contested'],
   },
 ];
 

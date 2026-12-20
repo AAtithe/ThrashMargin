@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Hero } from '../components/Art';
+import { CompassWind, Die, GoodIcon, Hero, ShipPortrait, TeaChest, WaxSeal } from '../components/Art';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import NoGameAccess from '../lib/NoGameAccess';
@@ -21,7 +21,7 @@ import type { Hazards } from '../sim/types';
 import { VOYAGE_ROUNDS } from '../sim/voyage';
 import { FONT, HUD, UI, money } from '../theme';
 import PortalNav from '../components/PortalNav';
-import { Button, ButtonLink, Label, MarkClose, Panel, bodySmall, cardTitle, dataText, labelStyle, tile } from '../components/ui';
+import { Button, ButtonLink, Label, MarkCheck, MarkClose, Panel, bodySmall, cardTitle, dataText, labelStyle, tile, tileChosen } from '../components/ui';
 import { Field } from '../lib/Kit';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 
@@ -174,6 +174,13 @@ const SWITCHES: { key: keyof Hazards & string; group: SwitchGroup; name: string;
     name: 'Fog of the sea',
     blurb:
       'You see rivals only near your own ships, at quays where you keep an agent, and at Liverpool. Where an unseen ship is, what she carries and where she is bound stay hidden, from you and from the computer captains alike. Arrives with the dangers.',
+  },
+  {
+    key: 'contested',
+    group: 'Money',
+    name: 'Contested quays',
+    blurb:
+      'Ports have only so many berths: three at the great ports, two elsewhere, Liverpool without limit. A ship arriving at a full quay waits in the roads, unable to load or land, or pays the harbour master to put out a ship that lies idle. Arrives with the race.',
   },
   {
     key: 'stocks',
@@ -418,23 +425,9 @@ export default function Lobby() {
             hint="The same seed always deals the same cards and rolls the same wind: useful for playing the identical season twice."
           />
 
-          <div style={field}>
-            <Label>How to play</Label>
-            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-              {(Object.keys(PRESETS) as PresetName[]).map(key => {
-                const preset = PRESETS[key];
-                return (
-                  <Button
-                    key={key}
-                    tone={chosen === key ? 'primary' : 'default'}
-                    title={preset.blurb}
-                    onClick={() => setHazards(normalise(preset.hazards))}
-                  >
-                    {preset.label}
-                  </Button>
-                );
-              })}
-            </div>
+          <div style={{ ...field, alignItems: 'stretch' }}>
+            <span id="tr-preset-label" style={labelStyle}>How to play</span>
+            <PresetCards chosen={chosen} onChoose={key => setHazards(normalise(PRESETS[key].hazards))} />
             <p style={{ ...bodySmall, fontSize: '0.75rem', margin: 0, color: UI.textFaint }}>
               {chosen
                 ? PRESETS[chosen].blurb
@@ -634,6 +627,317 @@ export default function Lobby() {
     </div>
   );
 }
+
+/**
+ * The preset picture cards (element design 5.22): each named game as a small illustrated card with
+ * its promise and the rules it turns on, laid out as a radio group. Arrow keys move and choose, the
+ * chosen card is the one Tab lands on, and clicking calls the same handler the old buttons did.
+ * Generic over PRESETS and SWITCHES, so a new preset or a new switch needs no change here (an
+ * unknown preset gets a neutral vignette and the first sentence of its blurb as its promise).
+ */
+const PRESET_PROMISE: Record<string, string> = {
+  board: 'The 1988 game exactly: dice, five cards, ten shares.',
+  merchant: 'Money, not weather: wages, loans, an exchange and a career.',
+  highSeas: 'Weather, not money: wind, storms, pirates and fog.',
+  full: 'Everything, opened up level by level as you grow.',
+};
+
+const CHIP_LIMIT = 5;
+
+/** Which of a preset's rules its chips lead with: the ones that make it that game. Others follow. */
+const CHIP_LEAD: Record<string, string[]> = {
+  merchant: ['wages', 'loans', 'stocks', 'career', 'shipClasses'],
+  highSeas: ['weather', 'piracy', 'fog', 'encounters', 'ramp'],
+  full: ['career', 'ramp', 'fog', 'teaRace', 'stocks'],
+};
+
+function PresetCards({ chosen, onChoose }: { chosen: PresetName | null; onChoose: (key: PresetName) => void }) {
+  const keys = Object.keys(PRESETS) as PresetName[];
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const focusIndex = chosen ? keys.indexOf(chosen) : 0;
+
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    let next = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % keys.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + keys.length) % keys.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = keys.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    onChoose(keys[next]);
+    refs.current[next]?.focus();
+  };
+
+  return (
+    <div role="radiogroup" aria-labelledby="tr-preset-label" style={presetGrid}>
+      {keys.map((key, i) => {
+        const preset = PRESETS[key];
+        const selected = chosen === key;
+        const lead = CHIP_LEAD[key] ?? [];
+        const rank = (k: string) => (lead.includes(k) ? lead.indexOf(k) : lead.length);
+        const on = SWITCHES.filter(sw => (preset.hazards as Hazards)[sw.key]).sort((a, b) => rank(a.key) - rank(b.key));
+        const promise = PRESET_PROMISE[key] ?? preset.blurb.split('. ')[0].replace(/\.?$/, '.');
+        return (
+          <button
+            key={key}
+            ref={el => { refs.current[i] = el; }}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-labelledby={`tr-preset-${key}-title`}
+            aria-describedby={`tr-preset-${key}-promise`}
+            tabIndex={i === focusIndex ? 0 : -1}
+            className="tr-pick"
+            title={preset.blurb}
+            onClick={() => onChoose(key)}
+            onKeyDown={e => onKey(e, i)}
+            style={selected ? presetCardChosen : presetCard}
+          >
+            <PresetVignette kind={key} />
+            <span style={presetBody}>
+              <span style={presetTitleRow}>
+                <span id={`tr-preset-${key}-title`} style={presetTitle}>{preset.label}</span>
+                <span aria-hidden="true" style={selected ? presetTickOn : presetTickOff}>
+                  {selected && <MarkCheck size={12} />}
+                </span>
+              </span>
+              <span id={`tr-preset-${key}-promise`} style={presetPromise}>{promise}</span>
+              <span style={chipRow} aria-label={on.length === 0 ? 'No optional rules' : `${on.length} optional rules`}>
+                {on.length === 0 ? (
+                  <span style={chip}>Published rules only</span>
+                ) : (
+                  <>
+                    {on.slice(0, CHIP_LIMIT).map(sw => (
+                      <span key={sw.key} style={chip}>{sw.name}</span>
+                    ))}
+                    {on.length > CHIP_LIMIT && <span style={chipMore}>+{on.length - CHIP_LIMIT} more</span>}
+                  </>
+                )}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * A small original scene per preset: sky and sea in the chart's tokens, a ship's portrait plate, and
+ * the emblems of what the preset is about. Decorative: the card's title and promise carry the meaning.
+ */
+function PresetVignette({ kind }: { kind: string }) {
+  const storm = kind === 'highSeas';
+  const dawn = kind === 'full';
+  const board = kind === 'board';
+  const gid = `tr-pv-${kind}`;
+  let emblems: ReactNode;
+  let shipClass = 'clipper';
+  if (board) {
+    emblems = (
+      <>
+        <Die value={5} size={22} />
+        <Die value={3} size={22} />
+      </>
+    );
+  } else if (kind === 'merchant') {
+    shipClass = 'barque';
+    emblems = (
+      <>
+        <GoodIcon good="silk" size={22} />
+        <GoodIcon good="coffee" size={22} />
+        <WaxSeal size={24} letter="£" />
+      </>
+    );
+  } else if (storm) {
+    shipClass = 'indiaman';
+    emblems = (
+      <>
+        <CompassWind direction="SW" size={26} />
+      </>
+    );
+  } else if (dawn) {
+    emblems = (
+      <>
+        <TeaChest size={20} />
+        <CompassWind direction="NE" size={24} />
+        <WaxSeal size={24} />
+      </>
+    );
+  } else {
+    emblems = <GoodIcon good="tea" size={22} />;
+  }
+  return (
+    <span aria-hidden="true" style={vignetteFrame}>
+      <svg width="100%" height="100%" viewBox="0 0 240 84" preserveAspectRatio="xMidYMid slice" style={{ position: 'absolute', inset: 0, display: 'block' }}>
+        <defs>
+          <linearGradient id={`${gid}-sky`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={storm ? HUD.seaAbyss : dawn ? HUD.brassBright : HUD.skyHigh} />
+            <stop offset="1" stopColor={storm ? HUD.seaDeep : HUD.sky} />
+          </linearGradient>
+          <linearGradient id={`${gid}-sea`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={storm ? HUD.seaMid : HUD.seaShallow} />
+            <stop offset="1" stopColor={HUD.seaDeep} />
+          </linearGradient>
+        </defs>
+        <rect width="240" height="84" fill={`url(#${gid}-sky)`} />
+        {dawn && <circle cx="58" cy="52" r="20" fill={HUD.sail} opacity="0.75" />}
+        {storm && (
+          <>
+            <path d="M0 22 Q30 6 62 16 Q86 2 118 14 Q150 4 176 18 L176 30 L0 30 Z" fill={HUD.seaAbyss} opacity="0.85" />
+            <path d="M96 26 L88 42 L96 42 L90 56" fill="none" stroke={HUD.brassBright} strokeWidth="2" strokeLinejoin="round" />
+            {[20, 40, 60, 130, 150].map(x => (
+              <line key={x} x1={x} y1={30} x2={x - 6} y2={48} stroke={HUD.sail} strokeWidth="0.8" opacity="0.45" />
+            ))}
+          </>
+        )}
+        {!storm && !board && (
+          <path d="M14 26 q6 -4 12 0 q6 -4 12 0 M150 18 q5 -3 10 0 q5 -3 10 0" fill="none" stroke={HUD.woodEdge} strokeWidth="1" opacity="0.4" />
+        )}
+        {kind === 'merchant' && (
+          <g>
+            <rect x="0" y="40" width="70" height="18" fill={HUD.wood} />
+            <rect x="8" y="26" width="22" height="16" fill={HUD.sand} stroke={HUD.woodEdge} strokeWidth="0.8" />
+            <path d="M6 27 L19 19 L32 27 Z" fill={HUD.seal} stroke={HUD.woodEdge} strokeWidth="0.8" />
+            <rect x="36" y="30" width="18" height="12" fill={HUD.sand} stroke={HUD.woodEdge} strokeWidth="0.8" />
+            <line x1="62" y1="40" x2="62" y2="14" stroke={HUD.woodEdge} strokeWidth="1.6" />
+            <line x1="62" y1="16" x2="80" y2="22" stroke={HUD.woodEdge} strokeWidth="1.2" />
+          </g>
+        )}
+        <rect y="56" width="240" height="28" fill={`url(#${gid}-sea)`} />
+        <path
+          d="M0 62 q10 -3 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 M10 72 q10 -3 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0"
+          fill="none"
+          stroke={HUD.seaFoam}
+          strokeWidth="1"
+          opacity={storm ? 0.7 : 0.45}
+        />
+        {board && (
+          <g opacity="0.55" stroke={HUD.woodEdge} strokeWidth="0.6" fill="none">
+            {[30, 60, 90, 120, 150].map(x => <line key={x} x1={x} y1={4} x2={x} y2={54} strokeDasharray="2 3" />)}
+            {[18, 36].map(y => <line key={y} x1={0} y1={y} x2={176} y2={y} strokeDasharray="2 3" />)}
+          </g>
+        )}
+      </svg>
+      <span style={vignetteEmblems}>{emblems}</span>
+      <span style={vignetteShip}>
+        <ShipPortrait shipClass={shipClass} colour={storm ? 'var(--tr-cap-ink-3)' : 'var(--tr-brass)'} size={72} />
+      </span>
+    </span>
+  );
+}
+
+const presetGrid: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 250px), 1fr))',
+  gap: '0.7rem',
+  width: '100%',
+};
+
+/*
+ * The card wears `.tr-pick` for its hover lift and focus ring; inline styles set the layout. The
+ * resting card leaves border colour and shadow to the class (so the hover glow shows), and the
+ * chosen card sets both as longhands, never the `border` shorthand.
+ */
+const presetCard: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'stretch',
+  gap: 0,
+  padding: 0,
+  minHeight: 44,
+  borderRadius: 12,
+  overflow: 'hidden',
+  backgroundColor: HUD.cardRaised,
+  textAlign: 'left',
+  fontWeight: 400,
+};
+
+const presetCardChosen: React.CSSProperties = {
+  ...presetCard,
+  borderColor: tileChosen.borderColor,
+  boxShadow: `0 0 0 2px ${HUD.hudAccent}, 0 8px 18px -8px ${HUD.shadowAmbient}`,
+};
+
+const vignetteFrame: React.CSSProperties = {
+  position: 'relative',
+  display: 'block',
+  height: 84,
+  overflow: 'hidden',
+  borderBottom: `1px solid ${HUD.hairlineSoft}`,
+};
+
+const vignetteEmblems: React.CSSProperties = {
+  position: 'absolute',
+  left: 10,
+  bottom: 8,
+  display: 'flex',
+  gap: 6,
+  alignItems: 'center',
+  filter: `drop-shadow(0 1px 1px ${HUD.shadowContact})`,
+};
+
+const vignetteShip: React.CSSProperties = {
+  position: 'absolute',
+  right: 8,
+  top: 6,
+  borderRadius: 10,
+  overflow: 'hidden',
+  lineHeight: 0,
+  boxShadow: `0 0 0 1px ${HUD.hairline}, 0 4px 10px -4px ${HUD.shadowAmbient}`,
+};
+
+const presetBody: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.35rem',
+  padding: '0.65rem 0.75rem 0.75rem',
+};
+
+const presetTitleRow: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.5rem' };
+
+const presetTitle: React.CSSProperties = { ...cardTitle, fontSize: '1.02rem', flex: 1 };
+
+const presetTickOff: React.CSSProperties = {
+  width: 18,
+  height: 18,
+  borderRadius: 9,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flex: '0 0 auto',
+  boxSizing: 'border-box',
+  borderWidth: 1.5,
+  borderStyle: 'solid',
+  borderColor: HUD.hairline,
+  background: 'transparent',
+  color: HUD.cardRaised,
+};
+
+const presetTickOn: React.CSSProperties = {
+  ...presetTickOff,
+  borderColor: HUD.hudAccent,
+  background: HUD.hudAccent,
+};
+
+const presetPromise: React.CSSProperties = { ...bodySmall, fontSize: '0.8rem', color: UI.textSoft, lineHeight: 1.35 };
+
+const chipRow: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.25rem', marginTop: '0.1rem' };
+
+const chip: React.CSSProperties = {
+  fontFamily: FONT.ui,
+  fontSize: '0.66rem',
+  fontWeight: 600,
+  lineHeight: 1.2,
+  color: UI.text,
+  background: HUD.card,
+  border: `1px solid ${HUD.hairlineSoft}`,
+  borderRadius: 999,
+  padding: '0.14rem 0.45rem',
+  whiteSpace: 'nowrap',
+};
+
+const chipMore: React.CSSProperties = { ...chip, color: UI.brass, background: 'transparent' };
 
 /**
  * "3h ago" beats a timestamp for the one question this list is read to answer: which game was I in

@@ -46,7 +46,7 @@ export default function ChronicleLog({
   }, [lastSeq]);
 
   return (
-    <Panel title="The log" aside={<Label>newest last</Label>}>
+    <Panel collapseId="log" title="The log" aside={<Label>newest last</Label>}>
       {/* A polite live log: new entries are read out as they land. The panel holding it is
           aria-hidden while it is put away, and it is put away while the rivals' turns replay (the
           replay bar narrates those), so nothing is announced twice. */}

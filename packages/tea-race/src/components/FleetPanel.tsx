@@ -51,6 +51,7 @@ export default function FleetPanel({
   const tumble = settledTurn.current !== turn;
   return (
     <Panel
+      collapseId="fleet"
       title="Your fleet"
       aside={<Label>{ships.length === 1 ? 'one ship' : `${ships.length} ships`}</Label>}
     >
@@ -131,7 +132,11 @@ export default function FleetPanel({
                     {SHIP_CLASSES[ship.shipClass].name} ·{' '}
                   </span>
                 )}
-                {ship.location ? (
+                {ship.location && ship.roads ? (
+                  // Contested quays (sim/quays.ts): at the port but at anchor, waiting for a berth;
+                  // the sim refuses every quay order until she berths.
+                  <span style={{ color: UI.warn }}>In the roads off {portName(ship.location)}, waiting for a berth</span>
+                ) : ship.location ? (
                   <>
                     Tied up at {portName(ship.location)}
                     {/* Rolled for and going nowhere — the wasted roll, said before the turn ends

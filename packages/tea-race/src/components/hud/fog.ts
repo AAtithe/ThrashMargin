@@ -9,10 +9,11 @@
  */
 import { useMemo } from 'react';
 import { HOME_PORT } from '../../sim/content';
-import type { GameState, LogEntry, LogKind, PortId, Ship } from '../../sim/types';
+import type { GameState, GoodId, LogEntry, LogKind, PortId, Ship } from '../../sim/types';
 import * as rule from '../../sim/fog';
 import { FOG_SIGHT } from '../../sim/rules';
 import { portInText } from './geo';
+import { PORT_POINTS, VB_WIDTH, wrapDx, type Point } from '../../sim/geography';
 
 /** Sight in sail points: the rules' own lookout range. */
 const SIGHT_DEFAULT = FOG_SIGHT;
@@ -35,16 +36,18 @@ const OPEN: FogView = { on: false, visible: null, sightPorts: [], sightRadius: S
  * object, which the pure reducer replaces on every change.
  */
 export function useFogView(state: GameState | null, viewerId: string | null): FogView {
-  return useMemo(() => {
-    if (!state || !viewerId || !rule.fogOn(state)) return OPEN;
-    const visible = rule.visibleShipIds(state, viewerId);
-    const me = state.captains.find(c => c.id === viewerId);
-    const ports = new Set<PortId>([HOME_PORT]);
-    for (const sh of state.ships) if (sh.ownerId === viewerId && sh.location) ports.add(sh.location);
-    for (const p of me?.agents ?? []) ports.add(p);
-    const sight = SIGHT_DEFAULT;
-    return { on: true, visible, sightPorts: [...ports], sightRadius: sight };
-  }, [state, viewerId]);
+  return useMemo(() => fogViewOf(state, viewerId), [state, viewerId]);
+}
+
+/** The same, outside a component (the replay groups its frames with it). Pure. */
+export function fogViewOf(state: GameState | null, viewerId: string | null): FogView {
+  if (!state || !viewerId || !rule.fogOn(state)) return OPEN;
+  const visible = rule.visibleShipIds(state, viewerId);
+  const me = state.captains.find(c => c.id === viewerId);
+  const ports = new Set<PortId>([HOME_PORT]);
+  for (const sh of state.ships) if (sh.ownerId === viewerId && sh.location) ports.add(sh.location);
+  for (const p of me?.agents ?? []) ports.add(p);
+  return { on: true, visible, sightPorts: [...ports], sightRadius: SIGHT_DEFAULT };
 }
 
 /** Whether the viewer may see this ship: her own, or a rival in sight. */
@@ -104,4 +107,99 @@ export function fogNarration(fog: FogView, text: string, action: { type: string;
   const port = portInText(text);
   if (port && fog.sightPorts.includes(port)) return { text, hidden: false };
   return { text: action.type === 'SAIL_TO' ? 'A ship puts to sea out of sight.' : 'A ship moves out of sight.', hidden: true };
+}
+
+/**
+ * A rival ship where the viewer last saw her (fog memory), for the chart and the minimap. Agreed with
+ * the chart's side (MapView's `ghosts` prop): `at` is a point on the chart for a ship last seen at sea,
+ * or the port she lay at.
+ */
+export interface Ghost {
+  shipId: string;
+  captainId: string;
+  at: { x: number; y: number } | { portId: PortId };
+  /** The round she was last seen. */
+  round: number;
+  /** Overrides the chart's "R7" round tag (MapView); not set by the HUD. */
+  label?: string;
+  /** Her name, for the minimap's title and the rival fleets panel. */
+  name?: string;
+  /** What she carried and where she was bound when seen. */
+  cargo?: GoodId[];
+  destination?: PortId | null;
+}
+
+export function ghostPoint(g: Ghost): Point | null {
+  return 'portId' in g.at ? PORT_POINTS[g.at.portId] ?? null : g.at;
+}
+
+/** A point along a remembered leg, the short way round the date line (as `shipPoint` does). */
+function legPoint(from: PortId, to: PortId, made: number, length: number): Point | null {
+  const a = PORT_POINTS[from];
+  const b = PORT_POINTS[to];
+  if (!a || !b) return null;
+  const done = length > 0 ? Math.min(1, Math.max(0, made / length)) : 0;
+  let x = a.x + wrapDx(a.x, b.x) * done;
+  if (x < 0) x += VB_WIDTH;
+  if (x >= VB_WIDTH) x -= VB_WIDTH;
+  return { x, y: a.y + (b.y - a.y) * done };
+}
+
+/**
+ * Every rival ship out of the viewer's sight where she last saw her (`lastSightings`, sim/fog.ts),
+ * newest first, or null when the fog is not in force. Nothing here reads an unseen ship's live fields
+ * except her name, which is public (the log prints it).
+ */
+export function ghostsOf(state: GameState | null, viewerId: string | null): Ghost[] | null {
+  if (!state || !viewerId || !rule.fogOn(state)) return null;
+  const out: Ghost[] = [];
+  for (const s of rule.lastSightings(state, viewerId)) {
+    let at: Ghost['at'] | null = null;
+    if (s.location) at = { portId: s.location };
+    else if (s.legFrom && s.legTo) at = legPoint(s.legFrom, s.legTo, s.legMade ?? 0, s.legDistance ?? 0);
+    if (!at) continue;
+    out.push({
+      shipId: s.shipId,
+      captainId: s.ownerId,
+      at,
+      round: s.round,
+      name: state.ships.find(sh => sh.id === s.shipId)?.name,
+      cargo: s.hold,
+      destination: s.location ? null : s.bound ?? s.legTo ?? null,
+    });
+  }
+  return out;
+}
+
+/**
+ * What the rival fleets panel (RivalFleets' `lastSeen` prop) prints for a ship out of sight, by ship
+ * id: the round of the sighting, the port she lay at (null at sea), her hold then, where she was bound.
+ */
+export type LastSeen = Record<string, { round: number; port: PortId | null; cargo: GoodId[]; bound: PortId | null }>;
+
+export function lastSeenOf(state: GameState | null, viewerId: string | null): LastSeen | null {
+  if (!state || !viewerId || !rule.fogOn(state)) return null;
+  const out: LastSeen = {};
+  for (const s of rule.lastSightings(state, viewerId)) {
+    out[s.shipId] = { round: s.round, port: s.location, cargo: [...s.hold], bound: s.location ? null : s.bound ?? s.legTo ?? null };
+  }
+  return out;
+}
+
+/** The ports whose names the chart draws at full strength under fog: visited or watched now. Null with fog off. */
+export function visitedPortsOf(state: GameState | null, viewerId: string | null, fog: FogView): Set<string> | null {
+  if (!state || !viewerId || !fog.on) return null;
+  const visited = state.captains.find(c => c.id === viewerId)?.visited;
+  return new Set<string>([...Object.keys(visited ?? {}), ...fog.sightPorts]);
+}
+
+/**
+ * The round of the prices the viewer knows at a port: null when she watches it now (a ship or an
+ * agent there, or the home port: live prices) or has never been there, else the round of her last
+ * visit (`portMemory`).
+ */
+export function portRoundSeenOf(state: GameState | null, viewerId: string | null, fog: FogView): (portId: PortId) => number | null {
+  if (!state || !viewerId || !fog.on) return () => null;
+  const watched = new Set(fog.sightPorts);
+  return portId => (watched.has(portId) ? null : rule.portMemory(state, viewerId, portId)?.round ?? null);
 }

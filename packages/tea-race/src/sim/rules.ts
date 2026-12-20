@@ -796,6 +796,7 @@ export const PRESETS = {
       ramp: false,
       letters: false,
       fog: false,
+      contested: false,
     },
   },
   merchant: {
@@ -803,7 +804,8 @@ export const PRESETS = {
     blurb:
       'Money, not weather. Crew wages to pay, loans to raise, hulls to choose between, cargo you ' +
       'can sell off at a loss, an exchange to read, owners with charters to fill, a captain\'s ' +
-      'career to build, letters and rivals\' wagers, and a tea race every summer. The longest of the ' +
+      'career to build, letters and rivals\' wagers, a tea race every summer, and quays with only so ' +
+      'many berths. The longest of the ' +
       'four, as wages make every season count.',
     hazards: {
       weather: false,
@@ -826,6 +828,7 @@ export const PRESETS = {
       ramp: false,
       letters: true,
       fog: false,
+      contested: true,
     },
   },
   highSeas: {
@@ -856,6 +859,7 @@ export const PRESETS = {
       ramp: true,
       letters: true,
       fog: true,
+      contested: false,
     },
   },
   full: {
@@ -886,6 +890,7 @@ export const PRESETS = {
       ramp: true,
       letters: true,
       fog: true,
+      contested: true,
     },
   },
 } as const;

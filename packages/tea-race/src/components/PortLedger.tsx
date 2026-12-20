@@ -59,6 +59,7 @@ export default function PortLedger({ contracts, reference, onPortClick, targetPo
 
   return (
     <Panel
+      collapseId="port-ledger"
       title="What the ports trade"
     >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>

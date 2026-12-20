@@ -1567,6 +1567,10 @@ button.tr-hud-counter--button:focus-visible {
   font-weight: 600;
   white-space: nowrap;
 }
+.tr-replay-bar__text { color: var(--tr-hud-text); }
+/* A run of the rival's steps out of sight (fog): told once, softer, behind a fog glyph. */
+.tr-replay-bar__unseen { display: inline-flex; color: var(--tr-hud-text-soft); }
+.tr-replay-bar--unseen .tr-replay-bar__text { color: var(--tr-hud-text-soft); font-style: italic; }
 .tr-replay-bar__count {
   font: 600 0.68rem/1 var(--tr-font-ui);
   color: var(--tr-hud-text-soft);
@@ -1988,6 +1992,8 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
 .tr-cmd-more-slot { flex: 0 0 44px; min-width: 44px; display: flex; }
 .tr-cmd-more-slot .tr-hud-btn.tr-cmd--compact { padding-left: 0; padding-right: 0; }
 .tr-cmd-more-grid--phone .tr-hud-btn.tr-cmd { min-height: 56px; }
+/* A phone has no keyboard: the More sheet shows no key badges (the deck already hides them). */
+.tr-cmd-more-grid--phone .tr-hud-key { display: none; }
 
 /* ---- Fog of the sea in force (8.1) ---------------------------------------------------------- */
 .tr-inforce__fog {
@@ -2013,6 +2019,9 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
   text-transform: uppercase;
   white-space: nowrap;
 }
+
+/* ---- Contested quays (8.2): the berth glyph on a feed line ---------------------------------- */
+.tr-alert-quay { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
 
 /* ---- The alert line the replay is on right now (one line, not a repeat beneath it) ---------- */
 .tr-alert-now {

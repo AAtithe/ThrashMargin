@@ -142,6 +142,15 @@ export interface Ship {
    * better crew and sails faster for it. Absent meaning none.
    */
   renown?: number;
+  /**
+   * Contested quays (`sim/quays.ts`): she lies at `location` but in the roads, at anchor, not at a
+   * berth, so she can neither load nor land. Absent means berthed (or at sea).
+   */
+  roads?: true;
+  /** Contested quays: the turn she took her berth here. Cleared when she sails. */
+  berthedTurn?: number;
+  /** Contested quays: the last turn she loaded or landed cargo. */
+  lastTradedTurn?: number;
 }
 
 export type AiProfile = 'racer' | 'speculator' | 'financier';
@@ -205,6 +214,39 @@ export interface Captain {
   patron?: { amount: number; byRound: number };
   /** The crew were refused shore leave and sail sullenly on her next roll. */
   sullen?: boolean;
+  /**
+   * Fog of the sea, memory: each rival ship as this captain last saw her (`sim/fog.ts`). Written
+   * only while the fog is in force, so a game without it never carries the field. Capped at
+   * `SIGHTINGS_CAP` records.
+   */
+  sightings?: Record<ShipId, Sighting>;
+  /**
+   * Fog of the sea, memory: the ports her ships have lain at, with the round they last did and the
+   * quay's prices then. Written only while the fog is in force.
+   */
+  visited?: Record<PortId, PortVisit>;
+}
+
+/** A rival ship as one captain last saw her. Positions as on `Ship`; `round` is when. */
+export interface Sighting {
+  round: number;
+  /** The port she lay at, or null at sea. */
+  location: PortId | null;
+  /** At sea: the leg she was on, and how far along it she had come. */
+  legFrom?: PortId;
+  legTo?: PortId;
+  legDistance?: number;
+  legMade?: number;
+  /** What was in her hold, good by good. */
+  hold: GoodId[];
+  /** Where she was bound (her route's last port), when at sea. */
+  bound?: PortId;
+}
+
+/** A port as one captain last saw it: the round, and what each good it supplies cost on the quay. */
+export interface PortVisit {
+  round: number;
+  prices: Record<GoodId, number>;
 }
 
 export interface ContractFill {
@@ -288,6 +330,12 @@ export interface Hazards {
    * every save written before it loads and plays exactly as it did.
    */
   fog?: boolean;
+  /**
+   * Contested quays: each port has only so many berths; a ship arriving at a full quay waits in
+   * the roads, or bids to take the berth of a ship lying idle (`sim/quays.ts`). Optional, absent
+   * meaning off.
+   */
+  contested?: boolean;
 }
 
 export type LetterKind = 'dispatch' | 'shoreLeave' | 'shipwright' | 'patron' | 'wager';
@@ -683,6 +731,11 @@ export type GameAction =
   | { type: 'ANSWER_LETTER'; accept: boolean }
   /** Spend a skill point from the captain's career. */
   | { type: 'LEARN_SKILL'; skill: import('./career').SkillId }
+  /**
+   * Contested quays: a ship in the roads pays at least the harbour price (`berthPrice`) to the bank
+   * to take the berth of the ship that has lain longest there without trading.
+   */
+  | { type: 'BID_BERTH'; shipId: ShipId; amount: number }
   | { type: 'DECLARE' }
   | { type: 'END_TURN' }
   | { type: 'ACKNOWLEDGE_HANDOVER' };

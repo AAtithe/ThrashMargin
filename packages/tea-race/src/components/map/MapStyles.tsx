@@ -59,6 +59,8 @@ const CSS = CHART_TOKEN_DEFAULTS + `
 .tr-map-crate{animation:tr-map-crate calc(1100ms * var(--tm-motion,1)) ease-out both}
 @keyframes tr-map-ppop{0%{opacity:0;transform:scale(.4)}20%{opacity:1;transform:scale(1.15)}35%{transform:scale(1)}80%{opacity:1}100%{opacity:0}}
 .tr-map-ppop{animation:tr-map-ppop calc(1200ms * var(--tm-motion,1)) ease-out both;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes tr-map-namein{from{opacity:0}to{opacity:1}}
+.tr-map-namein{animation:tr-map-namein calc(240ms * var(--tm-motion,1)) ease-out both}
 @keyframes tr-map-fogdrift{from{transform:translate3d(0,0,0)}to{transform:translate3d(-640px,0,0)}}
 .tr-map-fogdrift{animation:tr-map-fogdrift 200s linear infinite}
 .tr-map-lm-glow{opacity:0}

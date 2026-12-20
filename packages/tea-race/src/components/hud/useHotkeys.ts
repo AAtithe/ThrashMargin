@@ -27,7 +27,7 @@ export interface HotkeyHandlers {
 }
 
 /** The command card's order keys (tea-race-element-design.md 5.10). */
-export type OrderKey = 'o' | 'l' | 's' | 'i' | 'k' | 'p' | 'b' | 'v';
+export type OrderKey = 'o' | 'l' | 's' | 'i' | 'k' | 'p' | 'b' | 'v' | 'h';
 
 export interface HotkeyGate {
   /** A modal or handover card is up: nothing fires. */
@@ -47,6 +47,7 @@ export const HOTKEYS: { keys: string; what: string; group: 'Turn' | 'Orders' | '
   { group: 'Orders', keys: 'P', what: 'Repair a damaged ship at the quay' },
   { group: 'Orders', keys: 'B', what: 'Buy a ship' },
   { group: 'Orders', keys: 'V', what: 'Plot a voyage of several ports' },
+  { group: 'Orders', keys: 'H', what: 'Bid for a berth from the roads (when quays are contested)' },
   { group: 'Ships', keys: '] [', what: 'Next ship, previous ship (Tab too, when nothing has focus)' },
   { group: 'Ships', keys: '1 2 3', what: 'Recall saved group 1, 2 or 3; with none saved there, select your first, second or third ship' },
   { group: 'Ships', keys: 'Ctrl+Shift+1 2 3', what: 'Save the selection as group 1, 2 or 3 (Ctrl+1 is the browser\u2019s own tab key)' },
@@ -168,6 +169,7 @@ export function useHotkeys(ref: MutableRefObject<{ handlers: HotkeyHandlers; gat
         case 'p':
         case 'b':
         case 'v':
+        case 'h':
           if (g.myTurn && h.order) { h.order(k); e.preventDefault(); }
           return;
       }

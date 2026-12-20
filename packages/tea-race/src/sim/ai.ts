@@ -58,6 +58,7 @@ import { canLearn, careerOn, type SkillId } from './career';
 import { lettersOn, reachFor } from './letters';
 import { pointsToDestination } from './movement';
 import { visibleTo } from './fog';
+import { berthPrice, berthTarget, contestedOn } from './quays';
 import type { AiProfile, Captain, CargoLot, Contract, Encounter, GameAction, GameState, PortId, Ship } from './types';
 import type { ShipClassId } from './rules';
 
@@ -415,7 +416,7 @@ function seamanshipAction(s: GameState, captain: Captain, ships: Ship[], spendab
     if (enc) return { type: 'RESOLVE_ENCOUNTER', shipId: ship.id, accept: wantsEncounter(s, ship, enc, spendable) };
   }
   for (const ship of ships) {
-    if (!ship.damaged || !ship.location || portStruck(s, ship.location)) continue;
+    if (!ship.damaged || !ship.location || ship.roads || portStruck(s, ship.location)) continue;
     if (spendable >= REPAIR_PRICE + TRADING_FLOAT / 2) return { type: 'REPAIR_SHIP', shipId: ship.id };
   }
   if (!s.hazards?.pressSail || !levelOf(s, captain.id).fitsOut) return null;
@@ -739,7 +740,8 @@ function voyageAction(s: GameState, captain: Captain): GameAction | null {
   const seaman = seamanshipAction(s, captain, shipsOf(s, captain.id), captain.cash);
   if (seaman) return seaman;
 
-  const ships = shipsOf(s, captain.id).filter(sh => sh.location !== null);
+  // A ship in the roads (contested quays) cannot trade; she waits for a berth.
+  const ships = shipsOf(s, captain.id).filter(sh => sh.location !== null && !sh.roads);
   const skill = levelOf(s, captain.id);
 
   for (const ship of ships) {
@@ -798,6 +800,43 @@ function voyageAction(s: GameState, captain: Captain): GameAction | null {
   return investmentAction(s, captain);
 }
 
+/**
+ * Contested quays: what a computer captain does with a ship waiting in the roads. She bids the
+ * harbour price when she has a commission to land here, or the source of her best run is here and
+ * she can pay for the berth and the lot; otherwise a laden ship with a buyer elsewhere and an empty
+ * one with a source elsewhere sail on; failing all that she waits for a berth to free. Reads only
+ * the quay (public) and her own hold, so it plays as fair under fog as anything else.
+ */
+function berthAction(s: GameState, captain: Captain, ships: Ship[], spendable: number): GameAction | null {
+  if (!contestedOn(s)) return null;
+  for (const ship of ships) {
+    if (!ship.roads || ship.location === null) continue;
+    const port = ship.location;
+    const price = berthPrice(s, port);
+    const canBid = berthTarget(s, ship.id) !== null && spendable >= price && !portStruck(s, port);
+    const landing = s.contracts.some(
+      c => c.destination === port && c.fills.length < 2 && ship.hold.some(lot => lot.good === c.good),
+    );
+    if (canBid && landing) return { type: 'BID_BERTH', shipId: ship.id, amount: price };
+    if (ship.hold.length > 0) {
+      const run = bestRunForLoadedShip(s, ship);
+      if (run && run.contract.destination !== port) return { type: 'SAIL_TO', shipId: ship.id, destination: run.contract.destination };
+    }
+    if (ship.hold.length < slotsOf(ship.shipClass)) {
+      const hunt = bestRunForEmptyShip(s, port, captain.id);
+      if (hunt?.source === port) {
+        if (canBid && portSupplies(port, hunt.contract.good) && !goodEmbargoed(s, hunt.contract.good) &&
+            spendable >= price + priceAt(port, hunt.contract.good)) {
+          return { type: 'BID_BERTH', shipId: ship.id, amount: price };
+        }
+      } else if (ship.hold.length === 0 && hunt?.source) {
+        return { type: 'SAIL_TO', shipId: ship.id, destination: hunt.source };
+      }
+    }
+  }
+  return null;
+}
+
 export function nextAiAction(s: GameState): GameAction | null {
   if (s.phase !== 'act') return null;
   const captain = activeCaptain(s);
@@ -832,7 +871,9 @@ export function nextAiAction(s: GameState): GameAction | null {
 
   const temperament = temperamentOf(captain);
   const ships = shipsOf(s, captain.id);
-  const docked = ships.filter(sh => sh.location !== null);
+  // At a berth. A ship in the roads off a full quay (contested quays) cannot load or land, so every
+  // quay decision below skips her; `berthAction` decides for her instead.
+  const docked = ships.filter(sh => sh.location !== null && !sh.roads);
 
   /**
    * Once this captain has declared, the cash bar is the win condition and must be protected. The
@@ -847,6 +888,10 @@ export function nextAiAction(s: GameState): GameAction | null {
   if (post) return post;
   const seaman = seamanshipAction(s, captain, ships, spendable);
   if (seaman) return seaman;
+
+  // 0b. Contested quays: ships waiting in the roads bid, sail on, or wait.
+  const berth = berthAction(s, captain, ships, spendable);
+  if (berth) return berth;
 
   // 1. Land anything that can be landed this instant.
   for (const ship of docked) {

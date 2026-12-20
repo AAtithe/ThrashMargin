@@ -40,7 +40,7 @@ export default function SeamanshipPanel({ state, captain, ships, dispatch, enabl
   const quiet = offers.length === 0 && driveable.length === 0 && driven.length === 0 && hurt.length === 0;
 
   return (
-    <Panel title="Seamanship" aside={<Label>the fleet under way</Label>}>
+    <Panel collapseId="seamanship" title="Seamanship" aside={<Label>the fleet under way</Label>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
         {quiet && (
           <p style={{ ...bodySmall, margin: 0, fontSize: '0.78rem', color: UI.textFaint }}>
@@ -117,8 +117,8 @@ export default function SeamanshipPanel({ state, captain, ships, dispatch, enabl
               {ship.location && (
                 <Button
                   onClick={() => dispatch({ type: 'REPAIR_SHIP', shipId: ship.id })}
-                  disabled={!enabled || captain.cash < REPAIR_PRICE}
-                  disabledReason={enabled && captain.cash < REPAIR_PRICE ? `Needs ${money(REPAIR_PRICE)}` : ''}
+                  disabled={!enabled || captain.cash < REPAIR_PRICE || Boolean(ship.roads)}
+                  disabledReason={enabled && ship.roads ? 'In the roads, waiting for a berth' : enabled && captain.cash < REPAIR_PRICE ? `Needs ${money(REPAIR_PRICE)}` : ''}
                   style={{ alignSelf: 'flex-start', padding: '0.3rem 0.75rem' }}
                 >
                   Make her good at {portName(ship.location)} ({money(REPAIR_PRICE)})

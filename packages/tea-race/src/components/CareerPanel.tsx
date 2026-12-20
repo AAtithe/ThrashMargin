@@ -44,7 +44,7 @@ export default function CareerPanel({
   const opensList = opens ? opens.brings.filter(k => state.rampPlan?.[k]).map(k => RULE_LABELS[k] ?? k) : [];
 
   return (
-    <Panel title="Your career" aside={<Label>{points > 0 ? `${points} point${points === 1 ? '' : 's'} to spend` : `level ${level}`}</Label>}>
+    <Panel collapseId="career" title="Your career" aside={<Label>{points > 0 ? `${points} point${points === 1 ? '' : 's'} to spend` : `level ${level}`}</Label>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
         <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'center' }}>
           <LevelBadge level={level} colour={captain.colour} glowing={points > 0} />

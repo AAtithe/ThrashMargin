@@ -4,6 +4,7 @@ import { AGENT_LADING_DISCOUNT, AGENT_PRICE, AGENT_SALE_UPLIFT, MAX_AGENTS } fro
 import { shipSalePrice, slotsOf } from '../sim/rules';
 import { GOOD_BY_ID, PORT_BY_ID, goodName, planRoute, portName } from '../sim/content';
 import { payoutFor } from '../sim/contracts';
+import { atBerth } from '../sim/quays';
 import { destinationOf, pointsToDestination, reachableAtSea } from '../sim/movement';
 import { UI, money } from '../theme';
 import { planFastestRoute, routeTurns, windFor, type Season } from '../sim/weather';
@@ -177,6 +178,11 @@ export default function PortPanel({
     );
   }
 
+  // Contested quays: a ship off a full quay waits in the roads, where the sim refuses lading,
+  // landing a commission and quayside sales. Never true with the rule off.
+  const inRoads = !atBerth(ship);
+  const roadsReason = inRoads ? 'In the roads: no berth' : '';
+
   return (
     <Panel
       title="Orders"
@@ -213,7 +219,8 @@ export default function PortPanel({
                 key={c.id}
                 id={`land-contract-${c.id}`}
                 tone="primary"
-                disabled={!enabled}
+                disabled={!enabled || inRoads}
+                disabledReason={enabled ? roadsReason : ''}
                 title={`Every matching slot lands at once and is paid per unit`}
                 onClick={() => dispatch({ type: 'DELIVER', shipId: ship.id, contractId: c.id })}
               >
@@ -248,8 +255,8 @@ export default function PortPanel({
                   <Button
                     key={id}
                     id={`load-cargo-${id}`}
-                    disabled={!enabled || !afford}
-                    disabledReason={enabled && !afford ? `Needs ${money(price)}` : ''}
+                    disabled={!enabled || !afford || inRoads}
+                    disabledReason={enabled && inRoads ? roadsReason : enabled && !afford ? `Needs ${money(price)}` : ''}
                     title={
                       afford
                         ? `Reckoned at ${money(good.basePrice)} a lot; ${port.name} asks ${money(price)}`
@@ -341,7 +348,7 @@ export default function PortPanel({
                 <span key={good} style={{ display: 'inline-flex', gap: '0.3rem' }}>
                   {sellable && port && (
                     <Button
-                      disabled={!enabled}
+                      disabled={!enabled || inRoads}
                       title={`${port.name} will take them at ${money(
                         paysFor(port.id, good),
                       )} a lot, ${money(paid - takings)} down on the ${money(paid)} she paid. ${

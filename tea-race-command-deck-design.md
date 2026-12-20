@@ -123,7 +123,11 @@ Verification (lead)
       you keep an agent, and at the home port (`sim/fog.ts`, `fog`; staged with the dangers; rules
       side built 2026-12-20, see `tea-race-design.md` session 20; chart veil and HUD hiding are the
       chart and HUD agents' part; last-seen ghosts and stale remote prices not yet built).
-- [ ] Contested quays: two ships arriving at one port in a turn bid for the berth.
+- [x] Contested quays: berths per port (3 great, 2 elsewhere, home unlimited); a ship at a full
+      quay waits in the roads or bids the harbour price to put out the ship lain longest idle
+      (`sim/quays.ts`, `contested`; merchant's game and full race, staged with the race; rules side
+      built 2026-12-20, see `tea-race-design.md` session 21; berth pips, anchored sprites and the
+      Bid command are the chart and HUD agents' part).
 - [ ] Escorts and privateers: hire an armed escort, or arm a ship to raid a rival's cargo.
 - [ ] Port upgrades: buy a warehouse or agent in a port for cheaper loading and early news.
 - [ ] Each lands in `rules.ts` with every preset stating it, its own harness section in
@@ -299,8 +303,9 @@ Verification: drive 492,205 passed; tours 32 runs, 0 problems; check:ui 32/32; c
 Still open:
 - [ ] Ships at sea sailing close together still overlap each other's names (Cape Town and Bombay
       in the landing picture); retake the pictures once fixed.
-- [ ] Fog memory: last-seen ghosts, unvisited ports at half strength, "prices as of round N"
-      (needs `sightings` / `visited` stored per captain in the sim).
+- [x] Fog memory: last-seen ghosts, unvisited ports at half strength, "prices as of round N"
+      (sim side built 2026-12-20: `Captain.sightings` / `visited`, readers `lastSightings` and
+      `portMemory` in `sim/fog.ts`; see `tea-race-design.md` session 21).
 - [ ] Fog: the rival intel card is not fog-aware on the HUD side; replay summarises unseen moves
       one by one rather than "3 moves unseen".
 - [ ] Owner decision: fog sight of 6 sail points hides about 90% of rival ships at any moment.

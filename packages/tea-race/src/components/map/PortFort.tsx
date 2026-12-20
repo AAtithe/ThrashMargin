@@ -27,6 +27,8 @@ export interface FortFlags {
   agent?: boolean;
   struck?: boolean;
   target?: boolean;
+  /** Contested quays (bible 8.2): ships are bidding for its berths. A badge, never the flag. */
+  contested?: boolean;
 }
 
 export type FortState = 'target' | 'struck' | 'race' | 'landable' | 'contract' | 'errand' | 'home' | 'plain';
@@ -139,6 +141,15 @@ export default function PortFort({
         <g data-fort-badge="errand">
           <line x1={5.4} y1={-2.5} x2={5.4} y2={-10} stroke={INK} strokeWidth={LINE.pole * 0.8} />
           <path d="M5.4 -10 L10.4 -8.8 L5.4 -7.6 Z" fill={MARK.errand} stroke={INK} strokeWidth={0.45} strokeLinejoin="round" />
+        </g>
+      )}
+      {f.contested && (
+        // Two pennants crossed on their staffs over the tower's west shoulder, seal red over brass.
+        <g transform="translate(-10.2 -9.5)" data-fort-badge="contested">
+          <line x1={-2.6} y1={3.4} x2={2.6} y2={-3.4} stroke={INK} strokeWidth={LINE.pole * 0.8} strokeLinecap="round" />
+          <line x1={2.6} y1={3.4} x2={-2.6} y2={-3.4} stroke={INK} strokeWidth={LINE.pole * 0.8} strokeLinecap="round" />
+          <path d="M2.6 -3.4 L6.4 -2.6 L3.1 -1.4 Z" fill={KIT.seal} stroke={INK} strokeWidth={0.4} strokeLinejoin="round" />
+          <path d="M-2.6 -3.4 L-6.4 -2.6 L-3.1 -1.4 Z" fill={KIT.brassBright} stroke={INK} strokeWidth={0.4} strokeLinejoin="round" />
         </g>
       )}
       {f.agent && (

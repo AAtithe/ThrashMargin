@@ -13,14 +13,21 @@
  * read rivals only through `visibleTo`, so they play under the same fog. Shares, cash, commissions
  * and the log stay public, as they are on the board.
  *
- * Nothing here is stored. Visibility is derived from the state every time it is asked for, so there
- * is no field to migrate, an older save simply has no `fog` switch and everything stays visible, and
- * a replay cannot drift. The sight rule is symmetric by construction (a distance between two ships is
- * the same measured from either end); the agent and home-port rules are not, by design.
+ * Visibility itself is not stored. It is derived from the state every time it is asked for, so an
+ * older save simply has no `fog` switch and everything stays visible, and a replay cannot drift. The
+ * sight rule is symmetric by construction (a distance between two ships is the same measured from
+ * either end); the agent and home-port rules are not, by design.
+ *
+ * Memory is stored (session 21): what each captain last saw of each rival ship (`Captain.sightings`)
+ * and each port her ships have lain at, with its prices then (`Captain.visited`). `rememberSea`
+ * writes both after every accepted action, only while the fog is in force; with it off nothing is
+ * written, so games without fog keep exactly the shape and bytes they had. Rounds only, no clock.
+ * It cannot be derived from the log instead, because the log is trimmed to `LOG_LIMIT`.
  */
-import { HOME_PORT, distanceBetween } from './content';
+import { HOME_PORT, PORT_BY_ID, distanceBetween } from './content';
 import { FOG_SIGHT } from './rules';
-import type { GameState, PortId, Ship } from './types';
+import { livePrice } from './voyage';
+import type { CaptainId, GameState, GoodId, PortId, PortVisit, Ship, ShipId, Sighting } from './types';
 
 /** True when the fog rule is in force now (the plan has it, and its era has arrived). */
 export function fogOn(state: GameState): boolean {
@@ -129,4 +136,146 @@ export function visibleShipIds(state: GameState, viewerId: string): Set<string> 
 export function seesShip(state: GameState, viewerId: string, shipId: string): boolean {
   const seen = visibleTo(state, viewerId);
   return seen === null || seen.has(shipId);
+}
+
+// ---------------------------------------------------------------------------
+// Memory: what a captain last saw
+// ---------------------------------------------------------------------------
+
+/**
+ * AUTHORED — the most rival ships one captain remembers. A table holds at most five rivals of three
+ * ships (`MAX_CAPTAINS` 6, `MAX_SHIPS` 3), so 15 is never reached in a legal game; the cap is a bound
+ * on a malformed or future save, not a rule anyone meets. Over the cap the oldest sightings go first.
+ */
+export const SIGHTINGS_CAP = 15;
+
+/** A ship as a lookout sees her now. */
+function sightingOf(ship: Ship, round: number): Sighting {
+  const out: Sighting = { round, location: ship.location, hold: ship.hold.map(l => l.good) };
+  const v = ship.voyage;
+  if (ship.location === null && v && v.route.length > 0) {
+    const length = Math.max(0, v.legDistance);
+    out.legFrom = v.legFrom;
+    out.legTo = v.route[0];
+    out.legDistance = length;
+    out.legMade = Math.min(length, Math.max(0, length - v.legRemaining));
+    out.bound = v.route[v.route.length - 1];
+  }
+  return out;
+}
+
+const sameSighting = (a: Sighting | undefined, b: Sighting): boolean =>
+  !!a &&
+  a.round === b.round &&
+  a.location === b.location &&
+  a.legFrom === b.legFrom &&
+  a.legTo === b.legTo &&
+  a.legDistance === b.legDistance &&
+  a.legMade === b.legMade &&
+  a.bound === b.bound &&
+  a.hold.length === b.hold.length &&
+  a.hold.every((g, i) => g === b.hold[i]);
+
+/** The quay's prices for the goods a port supplies, as anyone standing on it would read them. */
+function quayPrices(state: GameState, port: PortId): Record<GoodId, number> {
+  const prices: Record<GoodId, number> = {};
+  for (const good of PORT_BY_ID[port]?.supplies ?? []) prices[good] = livePrice(state, port, good);
+  return prices;
+}
+
+const sameVisit = (a: PortVisit | undefined, b: PortVisit): boolean =>
+  !!a &&
+  a.round === b.round &&
+  Object.keys(b.prices).length === Object.keys(a.prices).length &&
+  Object.entries(b.prices).every(([g, p]) => a.prices[g] === p);
+
+/**
+ * Brings every captain's memory up to date with what she can see now. Pure; returns the same state
+ * when the fog is not in force or nothing new was seen, so a game without fog never gains a field.
+ * Called by the reducer after every accepted action, and after a computer turn hands the seat on.
+ */
+export function rememberSea(state: GameState): GameState {
+  if (!fogOn(state)) return state;
+  const shipIds = new Set(state.ships.map(sh => sh.id));
+  let changed = false;
+  const captains = state.captains.map(c => {
+    const seen = visibleTo(state, c.id)!;
+    let sightings = c.sightings;
+    let touched = false;
+    for (const ship of state.ships) {
+      if (ship.ownerId === c.id || !seen.has(ship.id)) continue;
+      const rec = sightingOf(ship, state.round);
+      if (sameSighting(sightings?.[ship.id], rec)) continue;
+      sightings = { ...(sightings ?? {}), [ship.id]: rec };
+      touched = true;
+    }
+    if (sightings) {
+      // A ship sold back to the yard is gone from the table, which is public (the log says so).
+      let ids = Object.keys(sightings).filter(id => shipIds.has(id));
+      if (ids.length > SIGHTINGS_CAP) {
+        const s0 = sightings;
+        const keep = new Set(
+          [...ids].sort((a, b) => s0[b].round - s0[a].round || (a < b ? -1 : 1)).slice(0, SIGHTINGS_CAP),
+        );
+        ids = ids.filter(id => keep.has(id));
+      }
+      if (ids.length !== Object.keys(sightings).length) {
+        const s0 = sightings;
+        sightings = Object.fromEntries(ids.map(id => [id, s0[id]]));
+        touched = true;
+      }
+    }
+    let visited = c.visited;
+    for (const ship of state.ships) {
+      if (ship.ownerId !== c.id || ship.location === null) continue;
+      const visit: PortVisit = { round: state.round, prices: quayPrices(state, ship.location) };
+      if (sameVisit(visited?.[ship.location], visit)) continue;
+      visited = { ...(visited ?? {}), [ship.location]: visit };
+      touched = true;
+    }
+    if (!touched) return c;
+    changed = true;
+    return { ...c, ...(sightings ? { sightings } : {}), ...(visited ? { visited } : {}) };
+  });
+  return changed ? { ...state, captains } : state;
+}
+
+/** A remembered rival ship: the sighting, and whose she is. */
+export interface LastSighting extends Sighting {
+  shipId: ShipId;
+  ownerId: CaptainId;
+}
+
+/**
+ * Where `viewerId` last saw each rival ship she cannot see now, newest first (ties by ship id).
+ * Empty when the fog is not in force (every ship is visible, so there is nothing to remember) and
+ * for a ship she has never seen. For the chart's ghosts and the intel card.
+ */
+export function lastSightings(state: GameState, viewerId: string): LastSighting[] {
+  const seen = visibleTo(state, viewerId);
+  if (seen === null) return [];
+  const memory = state.captains.find(c => c.id === viewerId)?.sightings;
+  if (!memory) return [];
+  const out: LastSighting[] = [];
+  for (const ship of state.ships) {
+    if (ship.ownerId === viewerId || seen.has(ship.id)) continue;
+    const rec = memory[ship.id];
+    if (rec) out.push({ ...rec, hold: [...rec.hold], shipId: ship.id, ownerId: ship.ownerId });
+  }
+  return out.sort((a, b) => b.round - a.round || (a.shipId < b.shipId ? -1 : 1));
+}
+
+/**
+ * What `viewerId` remembers of a port: the round one of her ships last lay there and the quay's
+ * prices then (goods it supplies), or null when she has never been there or the fog is not in force
+ * (prices are then known everywhere). A port one of her ships lies at now reads as this round.
+ */
+export function portMemory(
+  state: GameState,
+  viewerId: string,
+  portId: PortId,
+): { round: number; prices: Record<GoodId, number> } | null {
+  if (!fogOn(state)) return null;
+  const visit = state.captains.find(c => c.id === viewerId)?.visited?.[portId];
+  return visit ? { round: visit.round, prices: { ...visit.prices } } : null;
 }

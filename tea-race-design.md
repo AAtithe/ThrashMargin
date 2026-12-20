@@ -560,6 +560,108 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Session 21 (2026-12-20) — fog memory, and contested quays (phase 3, AUTHORED)
+
+Two rules-engine pieces of the Command Deck's phase 3 (`tea-race-element-design.md` §8.1 and §8.2).
+The chart's ghosts, berth pips and anchored ships, and the HUD's Bid command, are the chart and HUD
+agents' work against the interfaces below.
+
+**Fog memory (§8.1, the half session 20 left out).**
+
+- **State.** `Captain.sightings?: Record<ShipId, Sighting>` (for each rival ship last seen: `round`,
+  `location` (null at sea), at sea `legFrom`/`legTo`/`legDistance`/`legMade` and `bound` (her route's
+  last port), and `hold` as a list of goods) and `Captain.visited?: Record<PortId, PortVisit>`
+  (`round` and `prices`, the quay's `livePrice` for each good the port supplies). Both optional.
+- **When it is written.** `rememberSea(state)` (`sim/fog.ts`) runs after every accepted action
+  (`processAction` wraps the reducer; a refused action still returns the same object) and after a
+  computer turn hands the seat on (`runAiTurn`). It writes only while the fog is in force: a ship in
+  sight is recorded as she is now, a ship out of sight keeps her last record untouched, a port is
+  recorded whenever one of the captain's own ships lies at it. A ship sold back to the yard is
+  forgotten (the sale is public). Rounds only, no clock; when nothing is new it returns its argument.
+- **Readers** (the chart and HUD code against these): `lastSightings(state, viewerId)` returns the
+  records of rival ships she cannot see now, newest first, each with `shipId` and `ownerId` added
+  (empty with the fog off); `portMemory(state, viewerId, portId)` returns `{ round, prices }` or null
+  (never visited, or the fog not in force, when prices are known everywhere). Agents' ports and the
+  home port are not "visited" unless her ship lies there; the UI may treat them as live.
+- **Cap.** `SIGHTINGS_CAP` 15, oldest dropped first: a table holds at most five rivals of three ships,
+  so a legal game never reaches it. Measured over 20 whole fog games: at most 9 sightings a captain,
+  memory at most 10,617 bytes of the save, the largest save 88,556 bytes (a whole game's final save
+  84,197), far inside the portal's 512 KB.
+- **The AI does not read it.** The computer captains still play on present sight alone, so the fog
+  fairness test and the session 20 ladder stand unchanged; the harness samples their decisions with
+  memory stripped and none moves. That uses less than she may know, never more. Using her own
+  sightings would be fair, and is left for a measured change.
+- **Fog off** writes nothing: every existing table, total and summary line is identical (492,205
+  checks before), and old saves (no fields) read as empty memory and start remembering on their
+  next action.
+
+**Contested quays (§8.2).** Toggle `contested` (the lead's name; the bible's table says
+`contestedQuays`).
+
+- **The rule (AUTHORED, as the bible).** `berthsAt`: three berths at London, Liverpool, Hong Kong,
+  Shanghai, Bombay, Calcutta and New York, two elsewhere, no limit at the home port (always, not only
+  at the start: every fleet begins there and every hull is launched there). A ship arriving at a full
+  quay anchors in the roads (`Ship.roads`): she lies at the port but cannot load, land, sell cargo,
+  repair or fit out. At the top of her owner's next turn she takes a berth if one is free. Or she
+  bids (`BID_BERTH {shipId, amount}`), at least the harbour price, paid to the bank, to take the berth
+  of the ship that has lain longest at that quay without trading; she then lands or loads at once.
+  The displaced ship goes to the roads and berths as any waiting ship does.
+- **Numbers (AUTHORED).** Harbour price `BERTH_PRICE_BASE` £25 plus `BERTH_PRICE_STEP` £10 per ship
+  waiting there, the bidder included: £35 for a lone waiter, the bible's example. Against the game's
+  money (a lot costs £20 to £60, a first-home landing pays four times its card) a berth to land a
+  commission always pays; one to load a single speculative lot rarely does.
+- **Interpretations.** "This turn or last" is one table round of turns (`recentlyTraded`: traded at
+  this quay within `captains.length` turns). "Lain longest" needs to know when she berthed, so a third
+  field, `Ship.berthedTurn`, sits beside the bible's `lastTradedTurn`; a trade at another quay before
+  she arrived does not protect her. A captain never puts out her own ship. Ties go to seat order, then
+  ship id. Ships already at a port when the rule arrives keep their berths even past the count (no
+  ship is put out by the calendar) and, with no berthing turn, are the first a bidder can displace.
+  Dispatches go ashore from the roads (a packet of letters, by boat); the new season's tea does not.
+  Selling the hull to the yard, insurance, cracking on and the shipwright's letter are not quay work
+  and stay open; casting off gives up her place.
+- **Staging.** Presets as the bible's table: board off, merchant on (no eras, so from the first turn),
+  high seas off, full on. The bible asked for "era 4 / round 25", but the calendar has three eras
+  and none opens at 25; adding one would move every staged game's timeline, so it rides the last
+  stage of each schedule: `ERAS` era III (round 31, with the race and the hostile bid) and
+  `LEVEL_ERAS` stage 4 (level 4). Every full race opens without it. Lobby row in Money;
+  `RULE_LABELS`, the era log's `RULE_NAMES` and the API's `HAZARD_KEYS` have it.
+- **The AI** (`berthAction` in `sim/ai.ts`): a ship in the roads bids the harbour price when she has a
+  commission to land there, or the source of her best run is there and she can pay for berth and lot;
+  otherwise a laden ship with a buyer elsewhere and an empty one with a source elsewhere sail on;
+  failing all that she waits. Every quay decision skips ships in the roads, so the AI never proposes a
+  move the reducer refuses. It reads only the quay she lies at and her own hold, so it plays fair
+  under fog. Same at every difficulty.
+- **Harness** (`testContested`, `testContestedGames`): presets and staging (level 4 in every full
+  game, round 31 on the calendar, from turn one in the merchant's game); berth counts; 14 refusals on
+  deep-frozen states (load, land, sell, repair, fit out from the roads; under the price, a fraction,
+  more than she has, a rival's ship, from a berth, before the roll, rule off, every berthed ship
+  trading, at sea), all the same object; displacement order, protection, own ships, ties; a legal bid
+  paying exactly its amount to the bank; berthing at the owner's roll; casting off; 20 merchant's
+  games and 20 full races (Steady, Gentle, Hard) to a winner with, at every action, no arrival,
+  berthing or bid passing a quay's count, nothing traded from the roads, no recent trader or own ship
+  displaced, every bid conserving money; the full race identical to one without the rule until its
+  stage; a game without it never carrying a quay field; byte-identical replay and a JSON round trip.
+  In the 20-game sets the merchant's game saw 60 arrivals in the roads, 49 berthings and 24 bids, the
+  full race 18, 12 and 3.
+- **Balance** (`npx tsx scripts/drive.ts --contested-ladder 150`, about 2 minutes; seeds
+  `cq-ladder-0..149`, four computer captains, Steady; high seas with the rule forced on for
+  comparison):
+
+  | | to a winner | rounds mean / median (p10-p90) | round-30 leader won | bids per game | wins racer p1 / spec p2 / fin p3 / racer p4 |
+  |---|---|---|---|---|---|
+  | Full, off | 150/150 | 77.8 / 75 (46-113) | 51/146 | 0 | 73 / 23 / 13 / 41 |
+  | Full, on | 150/150 | 78.2 / 77 (46-112) | 55/146 | 0.2 | 72 / 17 / 12 / 49 |
+  | Merchant, off | 150/150 | 82.7 / 85 (37-124) | 71/141 | 0 | 54 / 28 / 30 / 38 |
+  | Merchant, on | 150/150 | 83.8 / 87 (41-123) | 69/142 | 0.4 | 61 / 25 / 34 / 30 |
+  | High seas, off | 150/150 | 76.0 / 75 (41-108) | 74/143 | 0 | 50 / 31 / 43 / 26 |
+  | High seas, on | 150/150 | 75.4 / 75 (41-113) | 82/143 | 0.2 | 49 / 29 / 49 / 23 |
+
+  Every game finishes and nothing moves outside the noise (±8 points at 150 seeds; game length within
+  about a round). Four computer captains with at most three ships each rarely meet two to a quay, so
+  the rule bites seldom. It is a rule for a
+  table with humans who lie idle, and a cheap one to leave on. If it is to matter more, two berths
+  everywhere but London is the obvious lever; nothing was tuned.
+
 ### Session 20 (2026-12-20) — fog of the sea (phase 3, AUTHORED)
 
 The first of the Command Deck's phase 3 rules (`tea-race-element-design.md` §8.1), built in the rules

@@ -7,6 +7,7 @@ import { CHART as BACKDROP, PORT_POINTS, VB_HEIGHT, VB_WIDTH } from '../../sim/g
 import { UI, HUD } from '../../theme';
 import type { Captain, Ship } from '../../sim/types';
 import { shipPoint } from './geo';
+import { ghostPoint, type Ghost } from './fog';
 
 export interface ViewRect {
   x: number;
@@ -26,9 +27,11 @@ export interface MinimapProps {
   onJump: (x: number, y: number) => void;
   width?: number;
   style?: CSSProperties;
+  /** Under fog of the sea: rival ships where they were last seen, drawn as faded hollow dots. */
+  ghosts?: Ghost[] | null;
 }
 
-export default function Minimap({ ships, captains, selectedShipId, viewerId, view, onJump, width = 200, style }: MinimapProps) {
+export default function Minimap({ ships, captains, selectedShipId, viewerId, view, onJump, width = 200, style, ghosts }: MinimapProps) {
   const height = Math.round((width * VB_HEIGHT) / VB_WIDTH);
   const colourOf = useMemo(() => Object.fromEntries(captains.map(c => [c.id, c.colour])), [captains]);
   const dots = ships
@@ -103,6 +106,17 @@ export default function Minimap({ ships, captains, selectedShipId, viewerId, vie
           <circle key={id} cx={p.x} cy={p.y} r={7} opacity={0.75} />
         ))}
       </g>
+      {(ghosts ?? []).map(g => {
+        const p = ghostPoint(g);
+        if (!p) return null;
+        // Last seen, not there now: a faded dot with a ring in her colour (at 200px the sheet is an eighth
+        // of chart size, so a dash would not read), under the live ones.
+        return (
+          <circle key={`ghost-${g.shipId}`} data-ghost={g.shipId} cx={p.x} cy={p.y} r={17} fill={colourOf[g.captainId] ?? UI.text} fillOpacity={0.28} stroke={colourOf[g.captainId] ?? UI.text} strokeWidth={6} strokeOpacity={0.7}>
+            <title>{`${g.name ?? 'A rival ship'}: last seen round ${g.round}`}</title>
+          </circle>
+        );
+      })}
       {dots.map(({ s, p }) => (
         <circle
           key={s.id}
