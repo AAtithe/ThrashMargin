@@ -1,4 +1,4 @@
-import { doRoute, doUnroute, routeProblem, unrouteProblem } from './grandTrade';
+import { cargoProblem, doCargo, doRoute, doUnroute, routeProblem, unrouteProblem } from './grandTrade';
 import { cancelSiteProblem, doCancelSite } from './construction';
 import { answerProblem, diplomacyProblem, doAnswer, doDiplomacy } from './grandDiplomacy';
 import { boardProblem, doBoard, doUnload, unloadProblem } from './transport';
@@ -265,6 +265,13 @@ function applyAction(s: GameState, a: GameAction): GameState {
       if (unrouteProblem(s, 0, a.id) !== null) return s;
       const c = cloneState(s);
       doUnroute(c, a.id);
+      return c;
+    }
+    // Production chains in a Grand War: what a route carries home.
+    case 'cargo': {
+      if (cargoProblem(s, 0, a.id, a.cargo) !== null) return s;
+      const c = cloneState(s);
+      doCargo(c, a.id, a.cargo);
       return c;
     }
     // Grand War construction (construction.ts): call off a building site, refunded in full.

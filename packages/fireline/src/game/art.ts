@@ -1737,7 +1737,7 @@ export function drawSupplyLines(ctx: Ctx, hubs: Building[], t: number): void {
 
 /** A cut-off producer's badge: an amber pill reading CUT, with what it holds on site. */
 export function drawCutBadge(ctx: Ctx, cx: number, top: number, held: number, kind: BuildingKind, t: number): void {
-  drawBadge(ctx, cx, top, held > 0 ? `CUT ${Math.floor(held)}${kind === 'fuelwell' ? ' fuel' : kind === 'refinery' ? ' cr' : ''}` : 'CUT', t);
+  drawBadge(ctx, cx, top, held > 0 ? `CUT ${Math.floor(held)}${kind === 'fuelwell' ? ' fuel' : kind === 'refinery' ? ' cr' : kind === 'plantation' ? ' rub' : ''}` : 'CUT', t);
 }
 
 /** An amber warning pill over a structure (CUT, NO CREW). */
@@ -8564,6 +8564,191 @@ function drawFarm(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L
 }
 
 /**
+ * Production chains (2026-12-18). The Rubber Plantation: rows of tapped rubber trees on worked earth,
+ * each with its cup, and the latex shed with its tiled gable in the side's colour. The canopy stirs
+ * and the cups shine while it works.
+ */
+function drawPlantation(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const work = !!p.working;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'earth');
+    if (lod(ctx) >= 1.25) ruled(ctx, 6, 6, w - 34, h - 6, 4, true, 'rgba(40,28,14,0.28)', 0.6, 2);
+    // The latex shed.
+    const bx = w - 30;
+    const ry = gable(ctx, bx, 8, 24, 34, 'y', 0.5, team, 'tile', team.stripe, 4);
+    roofBadge(ctx, team, ry + 6, 24, 2.6);
+    // Drying racks of sheet rubber.
+    ctx.fillStyle = BS.timber.dark;
+    ctx.fillRect(bx + 1, 50, 24, 1.4);
+    ctx.fillRect(bx + 1, 64, 24, 1.4);
+    ctx.fillStyle = '#c9b48a';
+    for (let x = bx + 2; x < bx + 24; x += 5) {
+      ctx.fillRect(x, 51.4, 3.6, 8);
+      ctx.fillRect(x, 65.4, 3.6, 8);
+    }
+  }
+  if (L & LV) {
+    const sway = work ? Math.sin(p.t * 1.6) * 0.5 : 0;
+    for (let row = 0; row < 4; row++)
+      for (let col = 0; col < 4; col++) {
+        const x = 12 + col * 15 + (row % 2) * 4;
+        const y = 12 + row * 20;
+        // Trunk and its tapping cup.
+        ctx.fillStyle = BS.timber.main;
+        ctx.fillRect(x - 0.8, y + 2, 1.6, 6);
+        ctx.fillStyle = work ? '#f4efe0' : '#cfc8b4';
+        ctx.fillRect(x + 1, y + 5.6, 1.6, 1.6);
+        // Canopy.
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        circle(ctx, x + 1.6, y + 1.6, 5.4);
+        ctx.fill();
+        ctx.fillStyle = BS.vine;
+        circle(ctx, x + sway, y, 5.4);
+        ctx.fill();
+        ctx.fillStyle = BS.vineLight;
+        circle(ctx, x - 1.4 + sway, y - 1.4, 2.4);
+        ctx.fill();
+      }
+  }
+}
+
+/**
+ * The Synthetic Rubber Plant: a squat reactor drum with its iron bands, a stack, and pipework to a
+ * slate-roofed control hut. The stack's mouth glows while it runs.
+ */
+function drawSynthRubber(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const work = !!p.working && !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    hip(ctx, 6, h - 26, 26, 20, BS.slate, 'slate', null, 4);
+    roofBadge(ctx, team, 19, h - 16, 2.4);
+    // The pipe from hut to drum.
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(30, h - 16);
+    ctx.lineTo(w - 26, h - 16);
+    ctx.lineTo(w - 26, 34);
+    ctx.stroke();
+    // The drum.
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    circle(ctx, w - 22, 26, 15);
+    ctx.fill();
+    ctx.fillStyle = BS.iron.main;
+    circle(ctx, w - 25, 23, 15);
+    ctx.fill();
+    ctx.strokeStyle = BS.iron.light;
+    ctx.lineWidth = 0.8;
+    for (const r of [8, 12]) {
+      circle(ctx, w - 25, 23, r);
+      ctx.stroke();
+    }
+    ctx.fillStyle = team.main;
+    circle(ctx, w - 25, 23, 4);
+    ctx.fill();
+    chimney(ctx, 10, 8, 5, BS.iron, 9);
+  }
+  if (L & LV) {
+    ctx.fillStyle = work ? BS.glow : BS.iron.dark;
+    circle(ctx, 12.5, 10.5, 1.8);
+    ctx.fill();
+  }
+}
+
+/**
+ * The Field Kitchen: a timber cookhouse under a tiled gable, its range chimney, a stack of ration
+ * crates on the flags and a water butt. The chimney's fire shows while it cooks.
+ */
+function drawKitchen(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const work = !!p.working && !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'flags');
+    const ry = gable(ctx, 7, 7, w - 26, h - 22, 'x', 0.5, team, 'tile', team.stripe, 4);
+    roofBadge(ctx, team, (w - 12) / 2, ry, 2.6);
+    chimney(ctx, w - 30, 10, 4.4, BS.stone, 7);
+    // Ration crates.
+    ctx.fillStyle = BS.timber.light;
+    for (const [cx, cy] of [
+      [w - 16, 10],
+      [w - 16, 19],
+      [w - 16, 28],
+    ]) {
+      ctx.fillRect(cx, cy, 8, 7);
+      ctx.strokeStyle = BS.timber.dark;
+      ctx.lineWidth = 0.6;
+      ctx.strokeRect(cx, cy, 8, 7);
+    }
+    // The water butt.
+    ctx.fillStyle = BS.timber.main;
+    circle(ctx, w - 12, h - 12, 4.2);
+    ctx.fill();
+    ctx.fillStyle = BS.water;
+    circle(ctx, w - 12, h - 12, 3);
+    ctx.fill();
+  }
+  if (L & LV) {
+    ctx.fillStyle = work ? BS.glow : BS.stone.dark;
+    ctx.fillRect(w - 29, 11, 2.4, 2.4);
+  }
+}
+
+/**
+ * The Assembly Plant: a long north-lit shed (a sawtooth of glazed and seamed slopes) in the side's
+ * colour, a gantry over the loading apron, and tyres and track links stacked by the door. The
+ * glazing lights while the line runs.
+ */
+function drawAssembly(ctx: Ctx, w: number, h: number, team: Team, p: BuildingPose, L = ST | LV) {
+  const work = !!p.working && !p.lowPower;
+  if (L & ST) {
+    plinth(ctx, 2, 2, w - 4, h - 4);
+    yard(ctx, 4.6, 4.6, w - 9.2, h - 9.2, 'setts');
+    eaveShadow(ctx, 7, 7, w - 30, h - 26, 5);
+    const bays = 4;
+    const bw = (w - 30) / bays;
+    for (let i = 0; i < bays; i++) {
+      const x = 7 + i * bw;
+      ctx.fillStyle = i % 2 ? team.main : team.dark;
+      ctx.fillRect(x, 7, bw * 0.65, h - 26);
+      ctx.fillStyle = BS.glass.main;
+      ctx.fillRect(x + bw * 0.65, 7, bw * 0.35, h - 26);
+    }
+    ctx.strokeStyle = LB.outline;
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(7, 7, w - 30, h - 26);
+    // The gantry over the apron.
+    ctx.strokeStyle = BS.iron.dark;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(8, h - 12);
+    ctx.lineTo(w - 24, h - 12);
+    ctx.stroke();
+    // Tyres and track links.
+    for (const [tx, ty] of [
+      [w - 14, 12],
+      [w - 14, 22],
+      [w - 14, 32],
+    ]) {
+      ctx.fillStyle = '#26221f';
+      circle(ctx, tx, ty, 4);
+      ctx.fill();
+      ctx.fillStyle = BS.iron.main;
+      circle(ctx, tx, ty, 1.6);
+      ctx.fill();
+    }
+    ctx.fillStyle = BS.iron.dark;
+    for (let y = h - 26; y < h - 8; y += 3) ctx.fillRect(w - 19, y, 10, 1.8);
+  }
+  if (L & LV) {
+    ctx.fillStyle = work ? 'rgba(255,214,138,0.55)' : 'rgba(0,0,0,0)';
+    const bw = (w - 30) / 4;
+    for (let i = 0; i < 4; i++) ctx.fillRect(7 + i * bw + bw * 0.65, 9, bw * 0.35, h - 30);
+  }
+}
+
+/**
  * The Munitions Works: two powder magazines under grassed earth mounds, each with its stone portal
  * banded in the side's colour, a ventilator cowl and a lightning rod, the narrow-gauge track along
  * the front with a spur to each door, shells on the apron and the court-ruled loading edge.
@@ -8788,6 +8973,11 @@ const STRUCTURES: Record<BuildingKind, StructureFn> = {
   // Naval Command (round 12).
   drydock: drawDryDock,
   coastalgun: drawCoastalGun,
+  // Production chains (2026-12-18).
+  plantation: drawPlantation,
+  synthrubber: drawSynthRubber,
+  kitchen: drawKitchen,
+  assembly: drawAssembly,
 };
 
 /** A Sandbag Wall's look follows its damage in three bands (whole, knocked about, breached). */

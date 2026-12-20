@@ -156,7 +156,7 @@ export interface Unit {
    * from (0 once loaded), `hub` the one it is taking the load to, `credits` and `fuel` what it carries,
    * `x`, `y` where it was sent (an order to anywhere else means the player took over).
    */
-  truck?: { site: number; hub: number; credits: number; fuel: number; x: number; y: number };
+  truck?: { site: number; hub: number; credits: number; fuel: number; x: number; y: number; /** Production chains: rubber from a cut-off Plantation. Absent: none. */ rubber?: number };
   /** Grand War (grandTrade.ts): a Supply Truck running a trade route, and which way it is going (0 out, 1 home). */
   convoy?: { route: number; leg: 0 | 1 };
   /**
@@ -240,6 +240,8 @@ export interface TradeRoute {
   /** Arrivals so far, and credits they paid the owner. */
   trips: number;
   paid: number;
+  /** Production chains: the good it carries home each trip, for half the credits. Absent: credits only. */
+  cargo?: import('./rules').Cargo;
 }
 
 export type GrandTemper = 'expansionist' | 'mercantile' | 'defensive';
@@ -340,6 +342,8 @@ export interface QueueItem {
   fuel?: number;
   /** Advanced production: food paid for an infantryman; refunded with it. Absent: 0. */
   food?: number;
+  /** Production chains: parts paid for a vehicle, ship or aircraft; refunded with it. Absent: 0. */
+  parts?: number;
 }
 
 export interface PlayerState {
@@ -392,6 +396,14 @@ export interface PlayerState {
   /** Advanced production (setup.production): food and munitions in store. Absent on every other battle. */
   food?: number;
   munitions?: number;
+  /** Production chains (setup.chains): rubber, rations and parts in store. Absent on every other battle. */
+  rubber?: number;
+  rations?: number;
+  parts?: number;
+  /** Production chains: the player has been told parts ran out and has not yet heard they are back. Absent: not short. */
+  partsShort?: true;
+  /** Production chains: mending's part-in-progress, in REPAIR_WEAR_SCALE units (0 up to the scale). Absent: 0. */
+  repairWear?: number;
   /** Army upkeep (upkeep.ts): minutes in a row this side could not feed or fuel its army. Absent: paid in full. */
   upkeepShort?: import('./upkeep').UpkeepShort;
   /** Advanced production: Industry projects finished, and the one under way (paid for). Absent: none. */
@@ -1141,6 +1153,7 @@ export type GameAction =
   /** Grand War trade (grandTrade.ts): open a route between two cities, or close one. */
   | { type: 'route'; from: number; to: number }
   | { type: 'unroute'; id: number }
+  | { type: 'cargo'; id: number; cargo: import('./rules').Cargo | null }
   | { type: 'cancelSite'; id: number }
   /** Grand War diplomacy: answer a computer power's offer. */
   | { type: 'answer'; offer: number; accept: boolean }

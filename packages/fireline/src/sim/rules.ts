@@ -263,6 +263,11 @@ export type BuildingKind =
   // Naval Command (round 12, setup.navalCommand; navalcommand.ts): the Dry Dock and the Coastal Gun.
   | 'drydock'
   | 'coastalgun'
+  // Production chains (2026-12-18, setup.chains; chains.ts): rubber, rations and parts.
+  | 'plantation'
+  | 'synthrubber'
+  | 'kitchen'
+  | 'assembly'
   ;
 export type Category = 'building' | 'infantry' | 'vehicle' | 'air' | 'naval';
 
@@ -1823,6 +1828,55 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     requires: ['foundry'],
     blurb:
       'Advanced production on only. Makes 10 munitions from 5 alloys and 2 fuel every six seconds. Artillery, Missile Carriers, Battleships and Railgun Tanks spend one a shot, and aircraft one a load.',
+  },
+  // Production chains (2026-12-18): refused by techAllowed unless setup.chains is on (chains.ts).
+  plantation: {
+    name: 'Rubber Plantation',
+    w: 3,
+    h: 3,
+    cost: 500,
+    buildTicks: 90,
+    hp: 500,
+    power: 0,
+    sight: 4,
+    requires: [],
+    blurb: 'Production chains on only. Taps 20 rubber a minute from its trees, less in the lean season. It needs ground inside your borders, the same ground your Farms want.',
+  },
+  synthrubber: {
+    name: 'Synthetic Rubber Plant',
+    w: 2,
+    h: 2,
+    cost: 900,
+    buildTicks: 110,
+    hp: 700,
+    power: -25,
+    sight: 4,
+    requires: ['fuelwell'],
+    blurb: 'Production chains on only. Makes a rubber from 3 fuel every three seconds: slower and dearer than a Plantation, but it needs no land.',
+  },
+  kitchen: {
+    name: 'Field Kitchen',
+    w: 2,
+    h: 2,
+    cost: 600,
+    buildTicks: 80,
+    hp: 600,
+    power: -10,
+    sight: 4,
+    requires: ['farm'],
+    blurb: 'Production chains on only. Cooks 4 food and 1 fuel into 6 rations every six seconds. Soldiers eat rations before food, so a Kitchen stretches every Farm by half again.',
+  },
+  assembly: {
+    name: 'Assembly Plant',
+    w: 3,
+    h: 2,
+    cost: 1100,
+    buildTicks: 130,
+    hp: 900,
+    power: -30,
+    sight: 4,
+    requires: ['foundry'],
+    blurb: 'Production chains on only. Makes 6 parts from 4 alloys and 3 rubber every six seconds. Vehicles, ships and aircraft are paid partly in parts: tyres, tracks and seals.',
   },  trainingcentre: {
     name: 'Training Centre',
     w: 2,
@@ -2049,6 +2103,11 @@ export const BUILD_MENU: BuildingKind[] = [
   // Naval Command (round 12): likewise.
   'drydock',
   'coastalgun',
+  // Production chains (2026-12-18): last, so turning them on moves no item already listed.
+  'plantation',
+  'synthrubber',
+  'kitchen',
+  'assembly',
 ];
 export const INFANTRY_MENU: UnitKind[] = [
   'rifleman',
@@ -2884,6 +2943,13 @@ export interface SkirmishSetup {
    */
   seasons?: boolean;
   /**
+   * Production chains (2026-12-18; chains.ts, fireline-chains-and-hemisphere-design.md): rubber from
+   * Plantations or a Synthetic Rubber Plant, rations from a Field Kitchen, and parts from an Assembly
+   * Plant (alloys and rubber), which vehicles, ships and aircraft are paid partly in. Needs advanced
+   * production (normaliseSetup turns it off without). Absent: off.
+   */
+  chains?: boolean;
+  /**
    * Commander characters (2026-11-28; characters.ts): each computer seat fights in one of five ways
    * (Steady, Striker, Bulwark, Hunter, Builder), drawn from the seed text. Absent reads as off.
    */
@@ -3049,6 +3115,7 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   production: false,
   upkeep: false,
   seasons: false,
+  chains: false,
   // round7:structures begin. On for a new skirmish (advanced tech); absent on an older setup reads as off.
   structureUpgrades: true,
   strategicBuildings: true,
@@ -3109,6 +3176,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   production: false,
   upkeep: false,
   seasons: false,
+  chains: false,
   // round7:structures begin.
   structureUpgrades: false,
   strategicBuildings: false,
@@ -3159,6 +3227,8 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   production: true,
   upkeep: true,
   seasons: true,
+  // Production chains (2026-12-18) came after Grand War was balanced: off until a ladder run measures them there.
+  chains: false,
   structureUpgrades: true,
   strategicBuildings: true,
   adaptive: true,
@@ -4724,8 +4794,8 @@ export const CLAIM_RADIUS: Partial<Record<BuildingKind, number>> = { hq: 11, fie
 /** Workers each kind houses. */
 export const HOUSING: Partial<Record<BuildingKind, number>> = { hq: 12, fieldyard: 6, quarters: 8 };
 /** Workers each kind needs to work, and the order crews are assigned in (economy first). */
-export const CREW: Partial<Record<BuildingKind, number>> = { refinery: 3, fuelwell: 2, foundry: 3, barracks: 2, factory: 4, helipad: 2, shipyard: 3, farm: 2, munitions: 3, trainingcentre: 2, /* Infantry Command (round 10) */ infantryschool: 2, /* Armour Command (round 11) */ armourworks: 3, /* Naval Command (round 12) */ drydock: 3 };
-export const CREW_ORDER: BuildingKind[] = ['refinery', 'farm', 'fuelwell', 'trainingcentre', 'foundry', 'factory', 'barracks', 'munitions', 'helipad', 'shipyard', /* Infantry Command (round 10) */ 'infantryschool', /* Armour Command (round 11) */ 'armourworks', /* Naval Command (round 12) */ 'drydock'];
+export const CREW: Partial<Record<BuildingKind, number>> = { refinery: 3, fuelwell: 2, foundry: 3, barracks: 2, factory: 4, helipad: 2, shipyard: 3, farm: 2, munitions: 3, trainingcentre: 2, /* Infantry Command (round 10) */ infantryschool: 2, /* Armour Command (round 11) */ armourworks: 3, /* Naval Command (round 12) */ drydock: 3, /* Production chains */ plantation: 2, synthrubber: 2, kitchen: 2, assembly: 3 };
+export const CREW_ORDER: BuildingKind[] = ['refinery', 'farm', 'fuelwell', 'trainingcentre', 'foundry', 'factory', 'barracks', 'munitions', 'helipad', 'shipyard', /* Infantry Command (round 10) */ 'infantryschool', /* Armour Command (round 11) */ 'armourworks', /* Naval Command (round 12) */ 'drydock', /* Production chains: last, so no older battle's crews move */ 'plantation', 'kitchen', 'synthrubber', 'assembly'];
 
 // round7:structures begin. Structure upgrades and strategic structures (fireline-round7-structures.md).
 // ---- Structure upgrades (setup.structureUpgrades) ------------------------------------------------
@@ -4989,6 +5059,22 @@ export const TRADE_MIN = 20;
 export const TRADE_MAX = 220;
 /** A convoy is at a city within this many tiles of its centre. */
 export const TRADE_REACH = 5;
+/**
+ * Grand War trade with production chains (2026-12-19): a route may carry a cargo of rubber, rations or
+ * parts. A trip with cargo pays its owner CARGO_CREDIT_SHARE of its credits and one of the good for
+ * every CARGO_TILES of the route (as food is paid on a home route); the partner's share is unchanged.
+ * A side short of land, or of an Assembly Plant, can import what its chain lacks.
+ */
+export type Cargo = 'rubber' | 'rations' | 'parts';
+export const CARGOES: Cargo[] = ['rubber', 'rations', 'parts'];
+export const CARGO_TILES: Record<Cargo, number> = { rubber: 6, rations: 5, parts: 12 };
+export const CARGO_CREDIT_SHARE = 0.5;
+/**
+ * Production chains in a Grand War (2026-12-20): the four chain structures cost this share of their
+ * price. The Grand War ladder built about a quarter fewer vehicles with chains (several cities each
+ * wanting the chain), where a skirmish showed no drop. Selling one returns its share of what it cost.
+ */
+export const GRAND_CHAIN_COST = 0.5;
 /** A lost convoy is replaced after this long, if its side can pay. */
 export const CONVOY_RESPAWN = 600;
 
@@ -5007,3 +5093,58 @@ export const CITY_BUILDERS = 2;
 export const SITE_MAX_CREW = 4;
 /** Work stops while an enemy unit is this close to a site: its workers take cover. */
 export const SITE_DANGER = 4;
+
+// ---------------------------------------------------------------------------------------------
+// Production chains (2026-12-18, setup.chains; fireline-chains-and-hemisphere-design.md). Logic in chains.ts.
+
+/** A Rubber Plantation taps one rubber every PLANTATION_TICKS (following the season, as a Farm does). */
+export const PLANTATION_TICKS = 30;
+/** A Synthetic Rubber Plant's cycle: every SYNTH_TICKS, SYNTH_FUEL fuel into one rubber. */
+export const SYNTH_TICKS = 30;
+export const SYNTH_FUEL = 3;
+/** A Field Kitchen's cycle: every KITCHEN_TICKS, KITCHEN_FOOD food and KITCHEN_FUEL fuel into KITCHEN_RATIONS rations. */
+export const KITCHEN_TICKS = 60;
+export const KITCHEN_FOOD = 4;
+export const KITCHEN_FUEL = 1;
+export const KITCHEN_RATIONS = 6;
+/** An Assembly Plant's cycle: every ASSEMBLY_TICKS, ASSEMBLY_ALLOYS alloys and ASSEMBLY_RUBBER rubber into ASSEMBLY_PARTS parts. */
+export const ASSEMBLY_TICKS = 60;
+export const ASSEMBLY_ALLOYS = 4;
+export const ASSEMBLY_RUBBER = 3;
+export const ASSEMBLY_PARTS = 6;
+/** Stores: a base and more per producing structure. */
+export const RUBBER_STORE_BASE = 60;
+export const RUBBER_STORE_PER_SOURCE = 60;
+export const RATIONS_STORE_BASE = 60;
+export const RATIONS_STORE_PER_KITCHEN = 80;
+export const PARTS_STORE_BASE = 80;
+export const PARTS_STORE_PER_PLANT = 100;
+/** Every side's opening stock with chains on: enough for a first few vehicles before the chain runs. */
+export const START_RUBBER = 30;
+export const START_RATIONS = 0;
+export const START_PARTS = 60;
+/**
+ * The share of a vehicle's, ship's or aircraft's price paid in parts, at PARTS_VALUE credits a part. It
+ * comes out of the alloy share (INDUSTRY_ALLOY_SHARE), so the whole price is the same with chains on.
+ */
+export const PARTS_SHARE = 0.1;
+export const PARTS_VALUE = 10;
+/** Below this many parts the player is warned and told what to build (chains.ts partsAdvice): about one vehicle's worth. */
+export const PARTS_LOW = 10;
+/**
+ * Mending a vehicle with chains on (Repair Bay, Repair Truck, Armour Works): a full repair costs this
+ * share of the vehicle's parts price, charged as it mends. The fraction builds up in REPAIR_WEAR_SCALE
+ * units on the side (PlayerState.repairWear) and a whole part is taken each time it fills, so parts stay
+ * whole numbers and saves replay exactly. Nothing mends while the side has no part in store.
+ */
+export const REPAIR_PARTS_SHARE = 0.5;
+export const REPAIR_WEAR_SCALE = 1000;
+/**
+ * Supply lines with chains (2026-12-19): a cut-off Rubber Plantation taps into its own store, up to
+ * PLANTATION_HOLD, then stops (as a Fuel Well does); the other three chain structures stop while cut
+ * off (as a Foundry does). A Supply Truck carries up to TRUCK_RUBBER from a cut-off Plantation.
+ */
+export const PLANTATION_HOLD = 40;
+export const TRUCK_RUBBER = 40;
+/** What the Supply Truck counts a rubber as worth, in credits, choosing which stranded site to fetch from. */
+export const RUBBER_TRUCK_VALUE = 10;

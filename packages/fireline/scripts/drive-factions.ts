@@ -7,6 +7,7 @@
  * exactly; an army changes numbers, never a kind's identity; old saves and missions play as before).
  * Workstream A adds its own sections after them and keeps these.
  */
+import { CHAIN_BUILDINGS } from '../src/sim/chains';
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { launchAircraft } from '../src/sim/air';
@@ -795,7 +796,7 @@ function navalWarBothArmies(ok: Ok): void {
     ok(NAVY.every(k => factionAllows(f, k) && unitSpecFor(f, k) === UNITS[k]), `${f}: every ship at the catalogue's exact numbers`);
     ok(factionAllows(f, 'shipyard') && buildingSpecFor(f, 'shipyard') === BUILDINGS.shipyard, `${f}: the Naval Yard at the catalogue's exact numbers`);
     // round7:fortification: the Point Defence emplacement closes the list, after the economy's five.
-    const list = menuOf(f, 'building').filter(k => k !== 'pointdefence' && !AIR_COMMAND_KINDS.includes(k) && !INFANTRY_COMMAND_KINDS.includes(k) && !ARMOUR_COMMAND_KINDS.includes(k) && !NAVAL_COMMAND_KINDS.includes(k)); // Air Command's three, the Infantry School and the Armour Works close it (drive-aircommand.ts, drive-infantry.ts, drive-armour.ts).
+    const list = menuOf(f, 'building').filter(k => k !== 'pointdefence' && !AIR_COMMAND_KINDS.includes(k) && !INFANTRY_COMMAND_KINDS.includes(k) && !ARMOUR_COMMAND_KINDS.includes(k) && !NAVAL_COMMAND_KINDS.includes(k) && !CHAIN_BUILDINGS.includes(k)); // Production chains' four (drive-chains.ts), Air Command's three, the Infantry School and the Armour Works close it (drive-aircommand.ts, drive-infantry.ts, drive-armour.ts).
     // Industry's Fuel Well and Foundry (2026-11-21) come after the Academy, so nothing before them moved.
     ok(list.indexOf('fortress') + 1 === list.indexOf('shipyard') && list.indexOf('shipyard') + 1 === list.indexOf('academy') && menuOf(f, 'building').indexOf('pointdefence') === menuOf(f, 'building').indexOf('watchtower') + 1 && list.slice(-15, -2).join() === 'academy,fuelwell,foundry,depot,quarters,watchtower,bunker,supplycache,decoy,intelcentre,farm,munitions,trainingcentre',
       `${f}: the Structures list ends Fortress, Naval Yard, Academy, the economy's five, then round 7's strategic four (${list.slice(-10).join(', ')})`);

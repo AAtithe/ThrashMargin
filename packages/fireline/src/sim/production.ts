@@ -37,6 +37,8 @@ import {
   TRUCK_FUEL,
   TRUCK_MIN,
   TRUCK_REACH,
+  TRUCK_RUBBER,
+  RUBBER_TRUCK_VALUE,
   type BuildingKind,
   type Owner,
 } from './rules';
@@ -160,13 +162,13 @@ export function truckStep(s: GameState): void {
     const t = u.truck;
     // Another order than its own: the player has it. Its load stays aboard.
     if (t && u.order.type !== 'idle' && !(u.order.type === 'move' && Math.abs(u.order.x - t.x) < 1 && Math.abs(u.order.y - t.y) < 1)) {
-      if (!t.credits && !t.fuel) delete u.truck;
+      if (!t.credits && !t.fuel && !t.rubber) delete u.truck;
       else t.site = t.hub = 0;
       continue;
     }
     if (u.order.type !== 'idle' && !t) continue;
     occ ??= occupancy(s);
-    const loaded = !!t && (t.credits > 0 || t.fuel > 0);
+    const loaded = !!t && (t.credits > 0 || t.fuel > 0 || (t.rubber ?? 0) > 0);
     // Loaded: to the nearest linked hub, and unload there.
     if (loaded) {
       const hubs = linkedHubs(s, u.owner);
@@ -182,6 +184,7 @@ export function truckStep(s: GameState): void {
         const p = s.players[u.owner];
         p.credits += t!.credits;
         p.fuel = (p.fuel ?? 0) + t!.fuel;
+        if (t!.rubber) p.rubber = (p.rubber ?? 0) + t!.rubber;
         delete u.truck;
         u.order = { type: 'idle' };
       } else if (u.order.type === 'idle') send(s, u, approach(s, occ, hub));
@@ -189,7 +192,7 @@ export function truckStep(s: GameState): void {
     }
     // Empty: to the cut-off site holding the most, and load.
     let site = t?.site ? byId.get(t.site) : undefined;
-    const cut = cutOff(s, u.owner).filter(b => (b.held ?? 0) >= TRUCK_MIN && (b.kind === 'refinery' || b.kind === 'fuelwell'));
+    const cut = cutOff(s, u.owner).filter(b => (b.held ?? 0) >= TRUCK_MIN && (b.kind === 'refinery' || b.kind === 'fuelwell' || b.kind === 'plantation'));
     if (!site || site.hp <= 0 || !cut.some(b => b.id === site!.id)) {
       // The site that pays most: credits held count as they are, fuel at ten credits each.
       site = cut.sort((a, b) => value(b) - value(a) || a.id - b.id)[0];
@@ -202,8 +205,10 @@ export function truckStep(s: GameState): void {
       continue;
     }
     if (distToBuilding(u.x, u.y, site) <= TRUCK_REACH) {
-      const take = Math.min(site.held ?? 0, site.kind === 'refinery' ? TRUCK_CREDITS : TRUCK_FUEL);
+      const take = Math.min(site.held ?? 0, site.kind === 'refinery' ? TRUCK_CREDITS : site.kind === 'plantation' ? TRUCK_RUBBER : TRUCK_FUEL);
       if (site.kind === 'refinery') u.truck!.credits += take;
+      // Production chains: a Plantation's rubber (only ever with chains on: the Plantation exists only then).
+      else if (site.kind === 'plantation') u.truck!.rubber = (u.truck!.rubber ?? 0) + take;
       else u.truck!.fuel += take;
       site.held = (site.held ?? 0) - take;
       if (site.held <= 0) delete site.held;
@@ -213,7 +218,7 @@ export function truckStep(s: GameState): void {
   }
 }
 
-const value = (b: Building): number => (b.held ?? 0) * (b.kind === 'fuelwell' ? 10 : 1);
+const value = (b: Building): number => (b.held ?? 0) * (b.kind === 'fuelwell' ? 10 : b.kind === 'plantation' ? RUBBER_TRUCK_VALUE : 1);
 
 // ---------------------------------------------------------------------------------------------
 // Industry projects (2026-11-22, phase 4b): run at a Training Centre, one at a time, paid up front.

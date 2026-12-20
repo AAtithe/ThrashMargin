@@ -35,6 +35,11 @@ const GROUP_OF: Partial<Record<BuildingKind, Group>> = {
   quarters: 'economy',
   farm: 'economy',
   munitions: 'economy',
+  // Production chains (2026-12-18).
+  plantation: 'economy',
+  synthrubber: 'economy',
+  kitchen: 'economy',
+  assembly: 'economy',
   barracks: 'production',
   factory: 'production',
   helipad: 'production',

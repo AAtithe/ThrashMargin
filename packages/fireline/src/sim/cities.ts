@@ -42,8 +42,15 @@ export const cityClaimBonus = (b: Building): number => (b.pop === undefined ? 0 
 /** District structures a city of this level may hold. */
 export const districtCap = (level: number): number => CITY_DISTRICTS_BASE + CITY_DISTRICTS_PER_LEVEL * level;
 
-/** A district structure: anything that needs a crew to work (CREW). */
-export const isDistrict = (kind: BuildingKind): boolean => (CREW[kind] ?? 0) > 0;
+/**
+ * A district structure: anything that needs a crew to work (CREW), bar the production chains' four
+ * (2026-12-20). They still need their crews, but take no district slot: the Grand War ladder found them
+ * filling the slots that War Factories and Refineries would have, so wars with chains built a quarter
+ * fewer vehicles, and halving their price changed nothing (fireline-chains-and-hemisphere-design.md).
+ * The list is chains.ts's CHAIN_BUILDINGS, written out here so this module need not import it.
+ */
+const NOT_DISTRICTS: readonly BuildingKind[] = ['plantation', 'synthrubber', 'kitchen', 'assembly'];
+export const isDistrict = (kind: BuildingKind): boolean => (CREW[kind] ?? 0) > 0 && !NOT_DISTRICTS.includes(kind);
 
 export const centreOf = (b: Building): { x: number; y: number } => ({ x: b.x + BUILDINGS[b.kind].w / 2, y: b.y + BUILDINGS[b.kind].h / 2 });
 export const townCentre = (t: Site): { x: number; y: number } => ({ x: t.x + SITES[t.kind].w / 2, y: t.y + SITES[t.kind].h / 2 });

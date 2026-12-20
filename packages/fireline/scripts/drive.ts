@@ -95,6 +95,8 @@ import { sections as territorySections } from './drive-territory';
 import { sections as structuresSections } from './drive-structures';
 import { sections as productionSections } from './drive-production';
 import { sections as upkeepSections } from './drive-upkeep';
+// Production chains (2026-12-18): its import (scripts/drive-chains.ts).
+import { sections as chainsSections } from './drive-chains';
 // Commander characters and battlefield events (2026-11-28): scripts/drive-variety.ts.
 import { sections as varietySections } from './drive-variety';
 // Survival (2026-12-10): scripts/drive-survival.ts.
@@ -3112,6 +3114,8 @@ if (!CAMPAIGN_ONLY) {
     ...productionSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Army upkeep and the commander's patience (2026-11-27): from scripts/drive-upkeep.ts.
     ...upkeepSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Production chains (2026-12-18): from scripts/drive-chains.ts.
+    ...chainsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Commander characters and battlefield events (2026-11-28): from scripts/drive-variety.ts.
     ...varietySections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Survival (2026-12-10): from scripts/drive-survival.ts.

@@ -19,6 +19,7 @@
  * before round 11 without the toggle (1, false, 0, or nothing done), so battles without it replay as
  * before.
  */
+import { payRepairParts } from './chains';
 import { armourCommandOn } from './fortify';
 import { dist, distToBuilding } from './grid';
 import {
@@ -387,7 +388,8 @@ function worksStep(s: GameState): void {
       const d = distToBuilding(u.x, u.y, b);
       if (b.kind === 'armourworks' && d <= WORKS_MEND_RANGE) {
         const max = u.maxHp ?? UNITS[u.kind].hp;
-        if (u.hp < max) u.hp = Math.min(max, u.hp + WORKS_MEND_HP);
+        // Production chains: the mend is paid in parts; none in store, no mend (chains.ts).
+        if (u.hp < max && payRepairParts(s, u, Math.min(WORKS_MEND_HP, max - u.hp), max)) u.hp = Math.min(max, u.hp + WORKS_MEND_HP);
       }
       if (UNITS[u.kind].minelayer && u.mines !== undefined && d <= MINE_RESTOCK_RANGE) delete u.mines;
     }

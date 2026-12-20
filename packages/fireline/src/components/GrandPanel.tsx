@@ -12,7 +12,7 @@
  * `dispatch`, so a refused one changes nothing (the same rules as the reducer: grandDiplomacy.ts and
  * grandTrade.ts give the reasons).
  */
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Button, SelectField } from '../lib/Kit';
 import { cityCounts, cityLevel, cityName, citiesOf, districtCap, districtsOf, sitesFor, townName, townsHeld, townsOf } from '../sim/cities';
 import { buildersOf, constructionOn, siteThreatened, sitesOf } from '../sim/construction';
@@ -20,7 +20,8 @@ import { CITY_BUILDERS } from '../sim/rules';
 import { cityHousing, dominantTeam } from '../sim/grand';
 import { diplomacyOn, diplomacyProblem, endsOf, temperOf, trustOf } from '../sim/grandDiplomacy';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../sim/grandTrade';
-import { BUILDINGS, CONVOY_COST, ROUTE_COST, SITE_MAX_CREW, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
+import { chainsOn } from '../sim/chains';
+import { BUILDINGS, CARGOES, CONVOY_COST, ROUTE_COST, type Cargo, SITE_MAX_CREW, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
 import { isAlly, sidesOf, stanceOf } from '../sim/sides';
 import type { GameAction, GameState } from '../sim/types';
 
@@ -266,6 +267,13 @@ function TradeTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => 
   const why = routeProblem(s, 0, from, to);
   const value = why === null ? tripValue(s, { owner: 0, from, to }) : null;
   const routes = routesOf(s, 0);
+  // Production chains (2026-12-19): a route may carry rubber, rations or parts home, for half its credits.
+  const cargo = chainsOn(s);
+  const tripText = (r: (typeof routes)[number]): string => {
+    if (!endOf(s, r.from) || !endOf(s, r.to)) return '0';
+    const v = tripValue(s, r);
+    return v.goods && r.cargo ? `${v.credits} and ${v.goods} ${r.cargo}` : String(v.credits);
+  };
   return (
     <div className="fl-grand-body">
       <p className="fl-grand-line">
@@ -288,11 +296,12 @@ function TradeTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => 
           </thead>
           <tbody>
             {routes.map(r => (
-              <tr key={r.id} data-testid="grand-route">
+              <Fragment key={r.id}>
+              <tr data-testid="grand-route" data-cargo-row={cargo ? '1' : undefined}>
                 <th scope="row">
                   {endName(s, r.from)} to {endName(s, r.to)}
                 </th>
-                <td>{endOf(s, r.from) && endOf(s, r.to) ? tripValue(s, r).credits : 0}</td>
+                <td data-testid="grand-route-trip">{tripText(r)}</td>
                 <td>{r.trips}</td>
                 <td>{r.paid}</td>
                 <td>{r.convoy ? 'On the road' : r.wait > s.tick ? `Lost: a new one in ${minutesLeft(s, r.wait)}` : `Lost: a new one when you have ${CONVOY_COST} credits`}</td>
@@ -302,6 +311,28 @@ function TradeTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => 
                   </Button>
                 </td>
               </tr>
+              {cargo && (
+                <tr className="fl-grand-cargo-row">
+                  <td colSpan={6}>
+                    <SelectField
+                      label="Carries"
+                      aria-label={`What the route from ${endName(s, r.from)} to ${endName(s, r.to)} carries`}
+                      wrapClassName="fl-grand-cargo"
+                      value={r.cargo ?? ''}
+                      data-testid="grand-route-cargo"
+                      onChange={e => dispatch({ type: 'cargo', id: r.id, cargo: (e.target.value || null) as Cargo | null })}
+                    >
+                      <option value="">Credits only</option>
+                      {CARGOES.map(c => (
+                        <option key={c} value={c}>
+                          {c[0].toUpperCase() + c.slice(1)}
+                        </option>
+                      ))}
+                    </SelectField>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -338,6 +369,12 @@ function TradeTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => 
         </p>
       )}
       {!partners.length && <p className="fl-grand-note">Foreign routes, which pay more, need a trade pact or an alliance.</p>}
+      {cargo && routes.length > 0 && (
+        <p className="fl-grand-note" data-testid="grand-cargo-note">
+          A route can carry rubber, rations or parts home instead of half its credits: the longer the route, the bigger the load. Short of land for
+          Plantations, or of an Assembly Plant, trade for what your chain lacks.
+        </p>
+      )}
     </div>
   );
 }
