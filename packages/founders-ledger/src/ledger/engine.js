@@ -1677,7 +1677,7 @@ function vHabitCard(){
   if(!habits().length)return '';
   const day=new Date().getDay();const late=day===0||day>=4;
   return `<div class="card"><div class="eyebrow">Non-negotiables this week</div>
-   ${habits().map(h=>{const n=habitCount(h.id);const met=n>=h.target;const st=habitStreak(h);const yk=dayKey(dayStart(Date.now())-12*3600000);const yday=new Date().getDay()!==1&&!(S.habitLog||[]).some(l=>l.id===h.id&&dayKey(l.ts)===yk);const today=(S.habitLog||[]).some(l=>l.id===h.id&&dayKey(l.ts)===dayKey(Date.now()));
+   ${habits().map(h=>{const n=habitCount(h.id);const met=n>=h.target;const st=habitStreak(h);const yk=dayKey(dayStart(Date.now())-12*3600000);const yday=!(S.habitLog||[]).some(l=>l.id===h.id&&dayKey(l.ts)===yk);const today=(S.habitLog||[]).some(l=>l.id===h.id&&dayKey(l.ts)===dayKey(Date.now()));
      return `<div class="habit"><div><div class="lbl">${esc(h.name)}</div><div class="small ${met?'delta-up':late?'delta-down':'muted'}">${n} of ${h.target} this week${met?' &middot; done':h.target>=2?` &middot; ${h.target-n} to go by Sunday`:late?' &middot; the week ends Sunday, book it now':''}${st>=2?` &middot; ${st} weeks running`:''}</div></div>
      <div class="row">${today?`<button class="btn small ghost" data-act="habitUndo" data-id="${h.id}">Undo today</button>`:`<button class="btn small" data-act="habitLog" data-id="${h.id}">Did it today</button>`}${yday&&!met?`<button class="btn small ghost" data-act="habitLog" data-id="${h.id}" data-day="yesterday">Did it yesterday</button>`:''}</div></div>`;}).join('')}
    <p class="small muted">${HABIT_PTS} points for every week you hit the target. These keep the founder working, so they come before the inbox.</p></div>`;
