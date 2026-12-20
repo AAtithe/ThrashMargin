@@ -370,3 +370,41 @@ the Grand War's: several cities each wanting a share of the chain's structures a
 is a problem is a design call. If armies should match, the levers are cheaper chain structures in a
 Grand War or one Assembly Plant serving every city; if a slower economic war is the point, the switch's
 note should say so in place of "not yet balanced".
+
+### 2026-12-20: cheaper chain structures, and what was really holding a Grand War back
+
+Asked to make the chain structures cheaper in a Grand War, `GRAND_CHAIN_COST` halves their price there
+(`chainCostMul` in `fullCostFor`; a sold one returns half of what it cost). A ladder with the discount alone
+was stopped at 40 wars: paired by seed, the median war still built 79% of the vehicles it built without
+chains, exactly as before the discount.
+
+A trace of the worst war (`gl-79`: 437 vehicles without chains, 55 with) showed why. By minute 20 every
+side held over 10,000 credits, and over 100,000 by minute 60: money was never short. Two things were:
+
+1. **District slots.** In a Grand War anything with a crew is a city district, and a city holds only so
+   many. The chain's four took the slots a second War Factory or Refinery would have had. They are no
+   longer districts (`isDistrict`, `cities.ts`); they still need their crews and housing.
+2. **The commander found no spot.** It places a supply-bound structure only within a linked hub's reach,
+   with a clear ring and lane round it. Round a crowded Command Yard there was none, so it bought and
+   cancelled its Assembly Plant every minute for half an hour, while 17 legal, supplied spots stood empty.
+   For the chain's four only, it now tries every linked hub (a Grand War's other cities are hubs), then
+   any legal supplied spot without the ring (`chainSpot`, `ai.ts`). Every other structure is placed as before.
+
+The ladder again, same 150 seeds (Frontier, Normal, cap 100 minutes):
+
+| Measure | Without chains | Chains, before | Chains, fixed |
+|---|---|---|---|
+| Fighting vehicles a war, median | 320 | 221 | 285 |
+| Paired by seed, median against no chains (quartiles) | | 76% (52 to 100) | 90% (63 to 123) |
+| Wars building fewer vehicles than without chains | | 74% (±7) | 57% (±8) |
+| Length, median | 58 min | 71 min | 53 min |
+| Side 0 won | 29% | 28% | 31% |
+| Won by seat, of wars with a real winner (0 / 1 / 2) | 25 / 40 / 35% | 22 / 42 / 35% | 26 / 36 / 38% |
+| Ended by dominion / time / conquest / side 0 eliminated | 37 / 36 / 6 / 21% | 39 / 42 / 5 / 13% | 46 / 30 / 6 / 18% |
+| Wars with a route carrying cargo at the end | | 42 | 1 |
+
+Read: the vehicle gap fell from about a quarter to about a tenth, wars are back to their usual length,
+and the seats stay fair. A small drop remains (57% of wars below their no-chains count, just outside the
+noise). The commanders now rarely run short of parts, so they rarely trade for them: cargo is now a tool
+for a side that loses its chain, not the routine. The discount stays as asked; on the evidence it is
+not what closed the gap, and could be dropped without measurable cost.
