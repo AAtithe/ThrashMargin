@@ -57,6 +57,8 @@ import { chainWorking } from '../src/sim/chains';
 
 import { creditsPart } from '../src/sim/industry';
 import { doSell, goodsFor } from '../src/sim/commands';
+import { citiesFullProblem, isDistrict } from '../src/sim/cities';
+import { CHAIN_BUILDINGS as CHAIN_KINDS } from '../src/sim/chains';
 import { INFANTRY_UPKEEP, UPKEEP_TICKS, upkeepStep } from '../src/sim/upkeep';
 import type { GameState } from '../src/sim/types';
 
@@ -591,6 +593,13 @@ function grandPrices(ok: Ok): void {
   doSell(grand, 0, a.id);
   const refund = grand.players[0].credits - before;
   ok(refund === Math.floor((BUILDINGS.assembly.cost * GRAND_CHAIN_COST * 0.5) / 10) * 10, `a sold Assembly Plant returns half its Grand War price (${refund}), so buying and selling never pays`);
+  // They take no city district slot: a city full of districts still takes them.
+  ok(CHAIN_KINDS.every(k => !isDistrict(k)) && isDistrict('factory') && isDistrict('refinery'), 'the chain structures are no districts; War Factories and Refineries still are');
+  const full = createInitialState('gp2', 'gp2', { seed: 'gp2', createdAt: 0, setup: { ...GRAND_PRESETS.frontier, chains: true } });
+  const yard = full.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  for (let i = 0; i < 20; i++) addBuilding(full, 0, 'refinery', yard.x - 8 + (i % 5) * 4, yard.y + 6 + Math.floor(i / 5) * 4);
+  ok(citiesFullProblem(full, 0, 'factory') !== null, 'with the city full, a War Factory is refused');
+  ok(CHAIN_KINDS.every(k => citiesFullProblem(full, 0, k) === null), 'and every chain structure is still allowed')
 }
 
 export const sections: [string, (ok: Ok) => void][] = [
