@@ -1635,6 +1635,20 @@ button.tr-hud-counter--button:focus-visible {
 .tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__label { font-size: 0.74rem; }
 .tr-hud-btn.tr-cmd[aria-pressed="true"] { color: var(--tr-on-wood); }
 .tr-hud-btn.tr-cmd[aria-pressed="true"][aria-disabled="true"] { color: var(--tr-hud-text-soft); }
+/* A live order's detail line (an escort's fee and water, a privateer's reach): the disabled shape,
+   one line in the accent, so the button never changes height. */
+.tr-hud-btn.tr-cmd[data-detail] { grid-template-rows: 15px auto auto; }
+.tr-hud-btn.tr-cmd[data-detail] .tr-cmd__icon { height: 15px; }
+.tr-hud-btn.tr-cmd[data-detail] .tr-cmd__icon svg { width: 15px; height: 15px; }
+.tr-cmd__detail {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: block;
+  color: inherit;
+  font-weight: 500;
+}
 /* Compact (phone): the short reason at 12px, never truncated mid-word; a tap gives the whole one. */
 .tr-hud-btn.tr-cmd--compact {
   height: 60px;
@@ -2034,4 +2048,30 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
   letter-spacing: 0.1em;
   text-transform: uppercase;
   vertical-align: 1px;
+}
+
+/* ---- Escorts and privateers (8.3) ----------------------------------------------------------- */
+.tr-inforce__privateers { flex-wrap: wrap; row-gap: 0.25rem; }
+.tr-inforce__privateers > span:last-child { flex: 1 1 100%; }
+.tr-alert-raid { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
+/* The raid picker: each rival in reach, her prize and the plain odds. */
+.tr-raid-odds {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.tr-raid-odds__pct { font: 700 0.95rem/1 var(--tr-font-ui); color: var(--tr-hud-accent); }
+.tr-raid-odds__pct[data-tone="good"] { color: var(--tr-gain); }
+.tr-raid-odds__pct[data-tone="poor"] { color: var(--tr-loss); }
+.tr-raid-odds small { font: 500 0.64rem/1.1 var(--tr-font-ui); color: var(--tr-hud-text-soft); }
+.tr-pick[aria-disabled="true"] .tr-raid-odds__pct { color: var(--tr-hud-text-soft); }
+.tr-raid-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--tr-quiet-rule);
 }

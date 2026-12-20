@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FONT, UI, money } from '../theme';
 import { sourcesFor, LEGS, PORTS, PORT_BY_ID, planRoute } from '../sim/content';
 import { PORT_POINTS, VB_HEIGHT, VB_WIDTH, unwrapRun, wrapDx, wrapPanX } from '../sim/geography';
@@ -16,7 +16,8 @@ import Pulse, { type PulseKind } from './map/Pulse';
 import SeaFog from './map/SeaFog';
 import ShipIntel, { GhostIntel, ghostSummary, intelSummary, landable } from './map/ShipIntel';
 import { Swords, ZoomGlyph } from './map/glyphs';
-import { berthTag, roadsSpot, edgeShift, ghostBox, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
+import { propsEqual } from './map/memoEq';
+import { berthTag, fanSea, shiftTag, roadsSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, ghostBox, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { destinationOf } from '../sim/movement';
 import { planFastestRoute, stormRating, windFor, type Season } from '../sim/weather';
@@ -67,10 +68,12 @@ interface MapViewProps {
    */
   shipPoints?: number | null;
   /**
-   * A short burst at a port (a ring, a splash, coins, crates, a flash or crossed swords), played
-   * whenever `nonce` changes: the HUD drives it while rivals' turns replay.
+   * A short burst at a port (a ring, a splash, coins, crates, a flash or crossed swords; 'raid',
+   * crossed cannon in smoke; 'escort', a brief shield), played whenever `nonce` changes: the HUD
+   * drives it while rivals' turns replay. With `shipId` (a raid's target, say) it plays at that
+   * ship's sprite while she is on the chart, else at the port.
    */
-  pulse?: { portId: string; kind: PulseKind; colour?: string; nonce: number } | null;
+  pulse?: { portId: string; kind: PulseKind; colour?: string; nonce: number; shipId?: string } | null;
   /**
    * Box selection: Shift and drag on the chart (or press and hold, then drag, on touch) draws a
    * brass marquee; on release this is called with the ids of every ship whose sprite centre lies
@@ -123,6 +126,20 @@ interface MapViewProps {
   portRoundSeen?: (portId: PortId) => number | null;
   /** Contested quays (bible 8.2): ports where two ships are bidding for a berth; the fort flies crossed pennants. */
   contestedPorts?: PortId[];
+  /** Escorts and privateers (bible 8.3): ships with an escort hired for the passage; a small sloop sails in company, astern. */
+  escorted?: Set<string>;
+  /** Ships carrying their owner's letter of marque: a black swallow-tail with her captain's colour flies over her. */
+  privateers?: Set<string>;
+  /**
+   * A privateer's reach (`RAID_REACH`, in sail points) drawn as a highlighted stretch of her current
+   * leg either side of her, not a circle: raids are made on the same leg, either direction.
+   */
+  raidArc?: { shipId: string; reach: number } | null;
+  /**
+   * Contested quays: a port's berths, taken and waiting (null where the rule is off). The port card's
+   * Berths row reads "2 of 2, 1 waiting" and the fort shows a pip per berth.
+   */
+  berthInfo?: (portId: PortId) => { berths: number; berthed: number; waiting: number } | null;
 }
 
 /**
@@ -199,6 +216,21 @@ const MAX_PX_PER_UNIT = 1.8;
 const clampPanY = (panY: number, zoom: number) =>
   Math.min(0, Math.max(VB_HEIGHT * (1 - zoom), panY));
 
+/** A quay's berthed ships, or the ships waiting in its roads, and how their tag reads. */
+interface Stack {
+  /** The port id for a quay; `roads:<port>` for its roads. */
+  key: string;
+  port: PortId;
+  roads: boolean;
+  x: number;
+  top: number;
+  bottom: number;
+  lines: BerthLine[];
+  open: boolean;
+  /** The roads' tag goes under the keels (the anchorage lies south of the port). */
+  seaward: boolean;
+}
+
 export default function MapView({
   ships: allShips,
   captains,
@@ -229,6 +261,10 @@ export default function MapView({
   visitedPorts = null,
   portRoundSeen,
   contestedPorts,
+  escorted,
+  privateers,
+  raidArc = null,
+  berthInfo,
 }: MapViewProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -241,8 +277,8 @@ export default function MapView({
   const [pinnedPort, setPinnedPort] = useState<PortId | null>(null);
   const [pinnedShip, setPinnedShip] = useState<string | null>(null);
   /** A crowded quay whose list of names is open: under the pointer, or pinned by a tap on its chip. */
-  const [stackHover, setStackHover] = useState<PortId | null>(null);
-  const [stackPinned, setStackPinned] = useState<PortId | null>(null);
+  const [stackHover, setStackHover] = useState<string | null>(null);
+  const [stackPinned, setStackPinned] = useState<string | null>(null);
   /** A crowd of ships at sea whose list is open (its key: the crowd's ship ids). */
   const [seaHover, setSeaHover] = useState<string | null>(null);
   const [seaPinned, setSeaPinned] = useState<string | null>(null);
@@ -255,6 +291,14 @@ export default function MapView({
   const [dragging, setDragging] = useState(false);
   const pace = usePace();
   const animate = pace !== 'off';
+  /**
+   * Stable handlers for the memoised ship marks: the caller passes fresh closures every render, and a
+   * mark that skipped a render must still call the latest one, so these read it from a ref.
+   */
+  const latest = useRef({ onShipClick, onBoxSelect });
+  latest.current = { onShipClick, onBoxSelect };
+  const shipClick = useMemo(() => (id: string) => latest.current.onShipClick?.(id), []);
+  const shipShiftClick = useMemo(() => (id: string) => latest.current.onBoxSelect?.([id], true), []);
 
   /**
    * The chart fills its pane. Its height always shows the whole sheet from pole to pole; its width
@@ -584,7 +628,10 @@ export default function MapView({
     if (!viewCb.current || scale <= 0 || viewTimer.current !== null) return;
     viewTimer.current = window.setTimeout(() => {
       viewTimer.current = null;
-      viewCb.current?.(rectFn.current());
+      // A transition: the caller re-renders its whole deck on this (the minimap), and that work
+      // must yield to the next pan frame rather than hold it up.
+      const rect = rectFn.current();
+      startTransition(() => viewCb.current?.(rect));
     }, 60);
   }, [view, vbWidth, scale]);
   useEffect(() => () => {
@@ -621,13 +668,13 @@ export default function MapView({
    * Port pulses for the rivals' replayed turns: each new `pulse.nonce` adds one burst at its port,
    * removed when it has played. With motion off it is still shown, still, for a moment.
    */
-  const [pulses, setPulses] = useState<{ portId: string; kind: PulseKind; colour?: string; nonce: number }[]>([]);
+  const [pulses, setPulses] = useState<{ portId: string; kind: PulseKind; colour?: string; nonce: number; shipId?: string }[]>([]);
   const lastPulse = useRef<number | null>(null);
   const pulseTimers = useRef<number[]>([]);
   useEffect(() => {
     if (!pulse || pulse.nonce === lastPulse.current) return;
     lastPulse.current = pulse.nonce;
-    if (!PORT_POINTS[pulse.portId as PortId]) return;
+    if (!PORT_POINTS[pulse.portId as PortId] && !(pulse.shipId && allShips.some(sh => sh.id === pulse.shipId))) return;
     const item = { ...pulse };
     setPulses(list => [...list.filter(x => x.nonce !== item.nonce), item].slice(-6));
     const life = Math.max(900, paced(1300, pace));
@@ -687,7 +734,7 @@ export default function MapView({
     const [ly, hy] = [Math.min(y0, y1) - r.top, Math.max(y0, y1) - r.top];
     const out: string[] = [];
     for (const ship of ships) {
-      const c = shipCentre(ship, berths[ship.id]?.index ?? 0, lift);
+      const c = centreOf(ship);
       if (!c) continue;
       const py = (view.panY + (c.y - 9 * lift) * view.zoom) * scale;
       const hit = copies.some(o => {
@@ -707,7 +754,7 @@ export default function MapView({
     if (pinnedShip) setPinnedShip(null);
     if (pinnedGhost) setPinnedGhost(null);
     // A tap anywhere but a quay's names closes a list a tap opened.
-    if (stackPinned && !(e.target as Element | null)?.closest?.('[data-berth-tag]')) setStackPinned(null);
+    if (stackPinned && !(e.target as Element | null)?.closest?.('[data-berth-tag], [data-roads-tag]')) setStackPinned(null);
     if (seaPinned && !(e.target as Element | null)?.closest?.('[data-sea-tag]')) setSeaPinned(null);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1) {
@@ -927,6 +974,28 @@ export default function MapView({
     for (const ids of Object.values(byPort)) ids.forEach((id, i) => (out[id] = { index: i, count: ids.length }));
     return out;
   }, [ships]);
+  /**
+   * Ships at sea whose sprites would lie on each other on screen fan apart sideways (map/labels.ts
+   * `fanSea`), as berths fan along a quay. Display only: by ship id, at this lift; her true place,
+   * the lanes and her course are unchanged, and the sprite moves no further than the fan.
+   */
+  const seaFan = useMemo(() => {
+    const list: { id: string; c: { x: number; y: number } }[] = [];
+    const fixed: { x: number; y: number }[] = [];
+    for (const s of ships) {
+      const c = shipCentre(s, s.location ? berths[s.id]?.index ?? 0 : 0, lift);
+      if (!c) continue;
+      if (s.location) fixed.push(c);
+      else list.push({ id: s.id, c });
+    }
+    return fanSea(list, lift, fixed);
+  }, [ships, berths, lift]);
+  /** Where a ship is drawn this frame: her berth in port, her anchorage, or her place at sea (fanned). */
+  const centreOf = (s: Ship): { x: number; y: number } | null => {
+    const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+    const f = s.location ? undefined : seaFan[s.id];
+    return c && f ? { x: c.x + f.x, y: c.y + f.y } : c;
+  };
   /** The turn a ship making `shipPoints` a turn reaches a point `run` sail points along, if known. */
   const turnOf = (run: number): number | null =>
     shipPoints && shipPoints > 0 && run > 0 ? Math.ceil(run / shipPoints) : null;
@@ -938,21 +1007,32 @@ export default function MapView({
    */
   const focusedShip = focusKey?.startsWith('ship:') ? focusKey.slice(5) : null;
   const stacks = useMemo(() => {
-    const byPort = new Map<PortId, Ship[]>();
-    for (const s of ships) if (s.location) byPort.set(s.location, [...(byPort.get(s.location) ?? []), s]);
-    const out: { port: PortId; x: number; top: number; bottom: number; lines: BerthLine[]; open: boolean }[] = [];
-    for (const [port, list] of byPort) {
+    // Berthed ships and ships waiting in the roads are two groups: a quay's tag sits over its
+    // berths, and the roads get their own small tag beside the anchored sprites.
+    const byKey = new Map<string, { port: PortId; roads: boolean; list: Ship[] }>();
+    for (const s of ships) {
+      if (!s.location) continue;
+      const roads = Boolean(s.roads);
+      const key = roads ? `roads:${s.location}` : s.location;
+      const g = byKey.get(key) ?? { port: s.location, roads, list: [] };
+      g.list.push(s);
+      byKey.set(key, g);
+    }
+    const out: Stack[] = [];
+    for (const [key, { port, roads, list }] of byKey) {
       const named =
         list.find(s => s.id === hoveredShip) ??
         list.find(s => s.id === focusedShip) ??
         list.find(s => s.id === selectedShipId) ??
-        list.find(s => selectedSet.has(s.id));
+        list.find(s => selectedSet.has(s.id)) ??
+        // The roads are named even with nobody in hand: the viewer's own ship first, else the first.
+        (roads ? list.find(s => s.ownerId === viewerId) ?? list[0] : undefined);
       if (!named) continue;
-      const c = shipCentre(named, berths[named.id]?.index ?? 0, lift);
+      const c = centreOf(named);
       if (!c) continue;
       let top = Infinity, bottom = -Infinity;
       for (const s of list) {
-        const k = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+        const k = centreOf(s);
         if (!k) continue;
         top = Math.min(top, k.y - 25 * lift);
         bottom = Math.max(bottom, k.y + 6 * lift);
@@ -964,24 +1044,91 @@ export default function MapView({
         colour: colourOf[s.ownerId] ?? NO_COLOUR,
       });
       const rest = list.filter(s => s !== named).sort((a, b) => (berths[a.id]?.index ?? 0) - (berths[b.id]?.index ?? 0));
-      const open = list.length > 1 && (stackHover === port || stackPinned === port || (focusedShip !== null && list.some(s => s.id === focusedShip)));
-      out.push({ port, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open });
+      const open = list.length > 1 && (stackHover === key || stackPinned === key || (focusedShip !== null && list.some(s => s.id === focusedShip)));
+      // The roads' tag goes on the seaward side of the anchorage: under the keels when it lies
+      // south of the port, over the masts when north, so it never reaches back over the quay.
+      const seaward = roads ? roadsDirOf(port).y >= -0.2 : false;
+      out.push({ key, port, roads, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open, seaward });
     }
     return out;
-  }, [ships, berths, lift, hoveredShip, focusedShip, selectedShipId, selectedSet, viewerId, nameOf, colourOf, stackHover, stackPinned]);
+    // `centreOf` reads `berths` and `seaFan`, both listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ships, berths, seaFan, lift, hoveredShip, focusedShip, selectedShipId, selectedSet, viewerId, nameOf, colourOf, stackHover, stackPinned]);
+
+  /** A quay's (or the roads') tag geometry, with its names above or below as `below` says. */
+  const rawGeom = (st: Stack, below: boolean) =>
+    st.roads
+      ? berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift)
+      : berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift, PORT_POINTS[st.port]?.x);
+  /** Whether a box (chart units) would sit off the top of the pane or under the HUD band (`inset.top`). */
+  const offTop = (b: Box) => scale > 0 && (view.panY + b.y0 * view.zoom) * scale < insetTopPx + 4;
 
   /**
-   * A quay's names go under its keels instead when, above the masts, they would sit off the top of
-   * the pane or under the HUD band along the top (`inset.top`).
+   * Where each tag goes this frame. A quay's names go over the masts, or under its keels when over
+   * them would sit off the top of the pane or under the HUD band. The roads' tag then takes the
+   * place, on the seaward side first, then the other, then slid east or west, that covers least of
+   * the quay's tag, the ships there and the ports' marks (London's roads lie right beside its berths,
+   * and a tag under the anchored ships lay on the quay's names). Measured each frame (a handful of
+   * boxes), but the layout below reruns only when a placement flips (`placeKey`).
    */
-  const tagBelow = (st: { port: PortId; x: number; top: number; bottom: number; lines: BerthLine[]; open: boolean }) => {
-    if (scale <= 0) return false;
-    const g = berthTag(st.x, st.top, st.bottom, st.lines, st.open, false, lift, PORT_POINTS[st.port]?.x);
-    return (view.panY + g.box.y0 * view.zoom) * scale < insetTopPx + 4;
+  const placeKey = (() => {
+    const parts: string[] = [];
+    const quayBoxes = new Map<string, Box>();
+    for (const st of stacks) {
+      if (st.roads) continue;
+      const below = offTop(rawGeom(st, false).box);
+      quayBoxes.set(st.port, rawGeom(st, below).box);
+      parts.push(`${st.key}|${below ? 1 : 0}|0`);
+    }
+    for (const st of stacks) {
+      if (!st.roads) continue;
+      const near: Box[] = [];
+      for (const s of ships) {
+        const c = centreOf(s);
+        if (c && Math.abs(c.x - st.x) < 140 * lift && Math.abs(c.y - st.top) < 100 * lift) near.push(spriteBox(c, lift));
+      }
+      // Ports' marks, and their names on their usual side (the names are placed after the tags and
+      // step aside for them, but a tag that leaves a name its usual place saves the move).
+      for (const port of PORTS) {
+        const pt = PORT_POINTS[port.id];
+        if (Math.abs(pt.x - st.x) > 200 * lift || Math.abs(pt.y - st.top) > 120 * lift) continue;
+        near.push({ x0: pt.x - 7 * lift, y0: pt.y - 12 * lift, x1: pt.x + 7 * lift, y1: pt.y + 4 * lift });
+        const lb = labelBox(port.labelSide as 'n' | 's' | 'e' | 'w', port.name.toUpperCase(), lift).box;
+        near.push({ x0: pt.x + lb.x0, y0: pt.y + lb.y0, x1: pt.x + lb.x1, y1: pt.y + lb.y1 });
+      }
+      const quay = quayBoxes.get(st.port);
+      const pref = st.seaward;
+      let best = { below: pref, dx: 0 };
+      let bestScore = Infinity;
+      const tries: [boolean, number][] = [[pref, 0], [!pref, 0], [pref, 40], [pref, -40], [!pref, 40], [!pref, -40], [pref, 80], [pref, -80], [!pref, 80], [!pref, -80]];
+      for (const [k, [below, dx]] of tries.entries()) {
+        const g = shiftTag(rawGeom(st, below), dx * lift);
+        let h = offTop(g.box) ? 1e9 : 0;
+        if (quay) h += overlap(g.box, quay) * 20;
+        for (const n of near) h += overlap(g.box, n) * 6;
+        const sc = h + k * 0.5;
+        if (sc < bestScore) { bestScore = sc; best = { below, dx }; }
+        if (k === 0 && h === 0) break;
+      }
+      parts.push(`${st.key}|${best.below ? 1 : 0}|${best.dx}`);
+    }
+    return parts.join(',');
+  })();
+  /** The placements, parsed once per change of `placeKey`. */
+  const places = useMemo(() => {
+    const m = new Map<string, { below: boolean; dx: number }>();
+    for (const part of placeKey.split(',')) {
+      if (!part) continue;
+      const [key, below, dx] = part.split('|');
+      m.set(key, { below: below === '1', dx: Number(dx) });
+    }
+    return m;
+  }, [placeKey]);
+  /** A tag's geometry where this frame puts it. */
+  const stackGeom = (st: Stack) => {
+    const pl = places.get(st.key);
+    return pl ? shiftTag(rawGeom(st, pl.below), pl.dx * lift) : rawGeom(st, false);
   };
-
-  /** Which quays draw their names below this frame: a string, so the layout reruns only on a flip. */
-  const belowKey = stacks.filter(tagBelow).map(st => st.port).join(',');
 
   /**
    * Fog memory: where each ghost is drawn. A ghost at a port takes the next berth after the ships
@@ -998,7 +1145,7 @@ export default function MapView({
     // dashed outline never rings a live sprite: a display nudge, her sighting is unchanged.
     const taken: Box[] = [];
     for (const s of ships) {
-      const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+      const c = centreOf(s);
       if (c) taken.push(spriteBox(c, lift));
     }
     // Port names on their usual side count for a little: a ghost would rather not sit on one.
@@ -1041,7 +1188,7 @@ export default function MapView({
       out.push({ g, c, name: g.name ?? ship?.name ?? 'A rival ship', ship });
     }
     return out;
-  }, [ghosts, ships, allShips, berths, lift, viewerId]);
+  }, [ghosts, ships, allShips, berths, seaFan, lift, viewerId]);
 
   /**
    * Names of ships at sea (map/labels.ts `layoutSeaNames`): each placed clear of every sprite and of
@@ -1053,7 +1200,7 @@ export default function MapView({
     const sea: SeaShip[] = [];
     const sprites: { id: string; box: ReturnType<typeof spriteBox> }[] = [];
     for (const s of ships) {
-      const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+      const c = centreOf(s);
       if (!c) continue;
       sprites.push({ id: s.id, box: spriteBox(c, lift) });
       if (s.location) continue;
@@ -1069,10 +1216,9 @@ export default function MapView({
       });
     }
     for (const gs of ghostSpots) sprites.push({ id: `ghost:${gs.g.shipId}`, box: ghostBox(gs.c, lift) });
-    const below = new Set(belowKey.split(','));
-    const fixed = stacks.map(st => berthTag(st.x, st.top, st.bottom, st.lines, st.open, below.has(st.port), lift, PORT_POINTS[st.port]?.x).box);
+    const fixed = stacks.map(st => stackGeom(st).box);
     return layoutSeaNames(sea, sprites, fixed, lift, seaOpen, hoveredShip);
-  }, [ships, berths, lift, viewerId, nameOf, colourOf, selectedSet, ghostSpots, stacks, belowKey, seaOpen, hoveredShip]);
+  }, [ships, berths, seaFan, lift, viewerId, nameOf, colourOf, selectedSet, ghostSpots, stacks, places, seaOpen, hoveredShip]);
 
   /**
    * Where every port's name goes this render, clear of the ships, their names and the quays' names
@@ -1081,7 +1227,7 @@ export default function MapView({
   const labels = useMemo(() => {
     const obstacles: ShipObstacle[] = [];
     for (const s of ships) {
-      const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+      const c = centreOf(s);
       if (!c) continue;
       const keep = selectedSet.has(s.id) || s.id === hoveredShip;
       // In port her name belongs to the quay's tag (below); at sea it is wherever the sea layout put it.
@@ -1089,13 +1235,12 @@ export default function MapView({
     }
     for (const gs of ghostSpots) obstacles.push({ id: `ghost:${gs.g.shipId}`, sprite: ghostBox(gs.c, lift), name: null, keep: true });
     for (const b of seaLayout.boxes) if (b.id.startsWith('sea:')) obstacles.push({ id: b.id, sprite: b.box, name: null, keep: true });
-    const below = new Set(belowKey.split(','));
     for (const st of stacks) {
-      const g = berthTag(st.x, st.top, st.bottom, st.lines, st.open, below.has(st.port), lift, PORT_POINTS[st.port]?.x);
-      obstacles.push({ id: `berth:${st.port}`, sprite: g.box, name: null, keep: true });
+      const g = stackGeom(st);
+      obstacles.push({ id: st.roads ? st.key : `berth:${st.port}`, sprite: g.box, name: null, keep: true });
     }
     return layoutLabels(obstacles, lift);
-  }, [ships, berths, lift, selectedSet, hoveredShip, stacks, belowKey, seaLayout, ghostSpots]);
+  }, [ships, berths, seaFan, lift, selectedSet, hoveredShip, stacks, places, seaLayout, ghostSpots]);
 
   /** The selected ship is drawn last, so her ring and sails sit over any neighbour's. */
   const drawOrder = useMemo(
@@ -1116,21 +1261,21 @@ export default function MapView({
     const mine = ships.filter(s => s.ownerId === captainId);
     const ship = mine.find(s => s.location) ?? mine[0];
     if (!ship) return null;
-    const own = shipCentre(ship, berths[ship.id]?.index ?? 0, lift);
+    const own = centreOf(ship);
     if (!own) return null;
-    const stack = ship.location ? ships.filter(s => s.location === ship.location) : [ship];
+    const stack = ship.location ? ships.filter(s => s.location === ship.location && Boolean(s.roads) === Boolean(ship.roads)) : [ship];
     let top = own.y - 25 * lift;
     let bottom = own.y + 6 * lift;
     for (const s of stack) {
-      const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+      const c = centreOf(s);
       if (!c) continue;
       top = Math.min(top, c.y - 25 * lift);
       bottom = Math.max(bottom, c.y + (s.location ? 6 : 20) * lift);
     }
     // Clear of the quay's names too (and its chip), wherever they are drawn this frame.
-    const st = ship.location ? stacks.find(k => k.port === ship.location) : undefined;
+    const st = ship.location ? stacks.find(k => k.port === ship.location && k.roads === Boolean(ship.roads)) : undefined;
     if (st) {
-      const g = berthTag(st.x, st.top, st.bottom, st.lines, st.open, tagBelow(st), lift, PORT_POINTS[st.port]?.x);
+      const g = stackGeom(st);
       if (g.box.y0 < top) top = Math.min(top, g.box.y0);
       if (g.box.y1 > bottom) bottom = Math.max(bottom, g.box.y1);
     }
@@ -1174,6 +1319,49 @@ export default function MapView({
    * marks), which fog of the sea veils; `over` is everything the player works with (the plotted
    * course, ports, ships, names, pulses and floats), drawn above the veil so it stays crisp.
    */
+  /**
+   * Escorts and privateers: the privateer's reach along her current leg (`raidArc`), from `reach`
+   * sail points behind her to as many ahead, clipped to the leg's ends; in chart units, unwrapped
+   * from the leg's start, with the copies it needs where it crosses the date line.
+   */
+  const arc = (() => {
+    if (!raidArc || raidArc.reach <= 0) return null;
+    const sh = ships.find(x => x.id === raidArc.shipId);
+    const v = sh && !sh.location ? sh.voyage : null;
+    if (!v || v.legDistance <= 0) return null;
+    const from = PORT_POINTS[v.legFrom];
+    const to = PORT_POINTS[v.route[0]];
+    if (!from || !to) return null;
+    let dx = to.x - from.x;
+    if (dx > VB_WIDTH / 2) dx -= VB_WIDTH;
+    if (dx < -VB_WIDTH / 2) dx += VB_WIDTH;
+    const dy = to.y - from.y;
+    const made = 1 - v.legRemaining / v.legDistance;
+    const r = raidArc.reach / v.legDistance;
+    const t0 = Math.max(0, made - r);
+    const t1 = Math.min(1, made + r);
+    const a = { x: from.x + dx * t0, y: from.y + dy * t0 };
+    const b = { x: from.x + dx * t1, y: from.y + dy * t1 };
+    const len = Math.hypot(dx, dy) || 1;
+    const shifts = [0];
+    if (Math.min(a.x, b.x) < 0) shifts.push(VB_WIDTH);
+    if (Math.max(a.x, b.x) > VB_WIDTH) shifts.push(-VB_WIDTH);
+    return { shipId: raidArc.shipId, a, b, nx: -dy / len, ny: dx / len, shifts };
+  })();
+
+  /** Contested quays: a fort's berth pips (`berthInfo`), or null where the rule is off. */
+  const berthPips = (portId: PortId) => {
+    const bi = berthInfo?.(portId);
+    return bi ? { total: bi.berths, taken: Math.min(bi.berths, bi.berthed) } : null;
+  };
+
+  /**
+   * The visible stretch of the pane in one world copy's chart units (inside the side insets), and
+   * the margin names keep from its edges: port names, sea names and every tag slide inside it.
+   */
+  const visLeft = (offset: number) => (insetL - view.panX) / view.zoom - offset;
+  const visRight = (offset: number) => (vbWidth - insetR - view.panX) / view.zoom - offset;
+  const edgePad = 6 / (scale * view.zoom || 1);
   const worldCopy = (offset: number, part: 'under' | 'over') => part === 'under' ? (
     <g key={`u${offset}`} transform={`translate(${offset} 0)`}>
       <Landmarks lift={lift} animate={animate} />
@@ -1265,6 +1453,25 @@ export default function MapView({
     </g>
   ) : (
     <g key={`o${offset}`} transform={`translate(${offset} 0)`}>
+      {arc && (
+        // A privateer's reach: the stretch of her leg within `RAID_REACH` sail points either side of
+        // her, where she may raise the flag on a laden rival (bible 8.3). Dark under a red face,
+        // with a cross-bar at each end; drawn on the lane, under the ships.
+        <g pointerEvents="none" data-raid-arc={arc.shipId}>
+          {arc.shifts.map(sh => (
+            <g key={sh} transform={sh ? `translate(${sh} 0)` : undefined}>
+              <line x1={arc.a.x} y1={arc.a.y} x2={arc.b.x} y2={arc.b.y} stroke={MARK.selectEdge} strokeWidth={7 * lift} strokeLinecap="round" opacity={0.45} />
+              <line x1={arc.a.x} y1={arc.a.y} x2={arc.b.x} y2={arc.b.y} stroke={KIT.loss} strokeWidth={3.2 * lift} strokeLinecap="round" />
+              {[arc.a, arc.b].map((e, i) => (
+                <g key={i}>
+                  <line x1={e.x - arc.nx * 6 * lift} y1={e.y - arc.ny * 6 * lift} x2={e.x + arc.nx * 6 * lift} y2={e.y + arc.ny * 6 * lift} stroke={MARK.selectEdge} strokeWidth={3.4 * lift} strokeLinecap="round" />
+                  <line x1={e.x - arc.nx * 6 * lift} y1={e.y - arc.ny * 6 * lift} x2={e.x + arc.nx * 6 * lift} y2={e.y + arc.ny * 6 * lift} stroke={KIT.loss} strokeWidth={1.6 * lift} strokeLinecap="round" />
+                </g>
+              ))}
+            </g>
+          ))}
+        </g>
+      )}
       {route && (
         <g pointerEvents="none">
           {/* The plotted course: a soft underlay and marching ants along it. */}
@@ -1337,6 +1544,7 @@ export default function MapView({
                 hovered={hoveredPort === port.id || pinnedPort === port.id}
                 animate={animate}
                 phase={(idx * 0.37) % 1.5}
+                berths={berthPips(port.id)}
               />
             </g>
             {/* The click target: invisible and larger than the mark, so a finger can find it. */}
@@ -1388,6 +1596,9 @@ export default function MapView({
           key={ship.id}
           ship={ship}
           berth={berths[ship.id]?.index ?? 0}
+          fan={ship.location ? undefined : seaFan[ship.id]}
+          escorted={escorted?.has(ship.id) ?? false}
+          privateer={privateers?.has(ship.id) ?? false}
           crowded={(berths[ship.id]?.count ?? 1) > 1}
           colour={colourOf[ship.ownerId] ?? NO_COLOUR}
           selected={selectedSet.has(ship.id)}
@@ -1398,8 +1609,8 @@ export default function MapView({
           season={season}
           lift={lift}
           animate={animate}
-          onClick={onShipClick}
-          onShiftClick={onBoxSelect ? (id: string) => onBoxSelect([id], true) : undefined}
+          onClick={onShipClick ? shipClick : undefined}
+          onShiftClick={onBoxSelect ? shipShiftClick : undefined}
           onHover={setHoveredShip}
           fadeName={labels.fadedShipNames.has(ship.id)}
         />
@@ -1407,19 +1618,24 @@ export default function MapView({
 
       {/* The quays' names (one a quay, with a "+N" chip that opens the rest), over the ships and
           under the port names: a port name wins (bible 4.14 rule 4). */}
-      {stacks.map(st => (
+      {stacks.map(st => {
+        // Kept inside the visible stretch of the pane; not drawn in a copy where its ship is off it.
+        const geom = tagInside(stackGeom(st), st.x, visLeft(offset), visRight(offset), edgePad, lift);
+        return geom && (
         <BerthTag
-          key={st.port}
+          key={st.key}
           port={st.port}
-          geom={berthTag(st.x, st.top, st.bottom, st.lines, st.open, tagBelow(st), lift, PORT_POINTS[st.port]?.x)}
+          kind={st.roads ? 'roads' : 'quay'}
+          geom={geom}
           lift={lift}
           selected={selectedSet}
-          fadeName={labels.fadedShipNames.has(`berth:${st.port}`)}
-          onOpen={open => setStackHover(open ? st.port : h => (h === st.port ? null : h))}
-          onToggle={() => setStackPinned(v => (v === st.port ? null : st.port))}
+          fadeName={labels.fadedShipNames.has(st.roads ? st.key : `berth:${st.port}`)}
+          onOpen={open => setStackHover(open ? st.key : h => (h === st.key ? null : h))}
+          onToggle={() => setStackPinned(v => (v === st.key ? null : st.key))}
           onPick={onShipClick}
         />
-      ))}
+        );
+      })}
 
       {/* Names of ships at sea, over every sprite (a name never sits under another ship), placed
           clear of each other by map/labels.ts `layoutSeaNames`; crowds share one tag. */}
@@ -1427,11 +1643,14 @@ export default function MapView({
         {ships.map(ship => {
           const n = seaLayout.names[ship.id];
           if (!n || ship.location) return null;
+          // Kept inside the visible stretch (flipped or slid); not drawn where she is off it.
+          const shown = seaNameInside(n, lift, visLeft(offset), visRight(offset), edgePad);
+          if (!shown) return null;
           const mine = ship.ownerId === viewerId;
           return (
             <SeaNameLabel
               key={ship.id}
-              name={n}
+              name={shown}
               text={mine ? ship.name : nameOf[ship.ownerId] ?? ''}
               rival={!mine}
               colour={colourOf[ship.ownerId] ?? NO_COLOUR}
@@ -1444,12 +1663,14 @@ export default function MapView({
           );
         })}
       </g>
-      {seaLayout.crowds.map(cr => (
+      {seaLayout.crowds.map(cr => {
+        const geom = tagInside(berthTag(cr.x, cr.top, cr.bottom, cr.lines, seaOpen === cr.key, cr.below, lift), cr.x, visLeft(offset), visRight(offset), edgePad, lift);
+        return geom && (
         <BerthTag
           key={cr.key}
           port={cr.key}
           kind="sea"
-          geom={berthTag(cr.x, cr.top, cr.bottom, cr.lines, seaOpen === cr.key, cr.below, lift)}
+          geom={geom}
           lift={lift}
           selected={selectedSet}
           fadeName={false}
@@ -1457,7 +1678,8 @@ export default function MapView({
           onToggle={() => setSeaPinned(v => (v === cr.key ? null : cr.key))}
           onPick={onShipClick}
         />
-      ))}
+        );
+      })}
 
       {/* Port names, over the ships so no sprite can hide one, placed clear of them where there is
           room (map/labels.ts), and kept inside the visible stretch of the pane: a name that would
@@ -1474,9 +1696,7 @@ export default function MapView({
           if (lab.side !== 's' && (view.panY + (p.y + lab.box.y0) * view.zoom) * scale < insetTopPx + 2) {
             lab = { ...lab, side: 's', ...labelBox('s', lab.text, lift) };
           }
-          const left = (insetL - view.panX) / view.zoom - offset;
-          const right = (vbWidth - insetR - view.panX) / view.zoom - offset;
-          let sx = edgeShift(p.x, lab.box, left, right, 6 / zs);
+          let sx = edgeShift(p.x, lab.box, visLeft(offset), visRight(offset), 6 / zs);
           if (sx === null) return null;
           // The zoom buttons sit over the bottom-right corner: a name level with them slides left
           // of them rather than running underneath (on a phone they are a row along the foot).
@@ -1529,7 +1749,10 @@ export default function MapView({
       </g>
 
       {pulses.map(pu => {
-        const p = PORT_POINTS[pu.portId as PortId];
+        // At the ship named (a raid's target), while she is drawn; else at the port.
+        const at = pu.shipId ? ships.find(sh => sh.id === pu.shipId) : undefined;
+        const sc = at ? centreOf(at) : null;
+        const p = sc ? { x: sc.x, y: sc.y - 6 * lift } : PORT_POINTS[pu.portId as PortId];
         // Under fog a rival's doings at a port out of sight are not seen.
         if (!p || !inSight(p.x, p.y)) return null;
         return (
@@ -1660,7 +1883,7 @@ export default function MapView({
       });
     }
     for (const ship of ships) {
-      const c = shipCentre(ship, berths[ship.id]?.index ?? 0, lift);
+      const c = centreOf(ship);
       if (!c) continue;
       const o = nearestCopy(c.x);
       const mine = ship.ownerId === viewerId;
@@ -1744,7 +1967,7 @@ export default function MapView({
     if (!shown || scale <= 0 || dragging) return null;
     const ship = ships.find(s => s.id === shown);
     if (!ship || ship.ownerId === viewerId) return null;
-    const c = shipCentre(ship, berths[ship.id]?.index ?? 0, lift);
+    const c = centreOf(ship);
     if (!c) return null;
     const o = nearestCopy(c.x);
     return { ship, x: (view.panX + (c.x + o) * view.zoom) * scale, y: (view.panY + (c.y - 10 * lift) * view.zoom) * scale };
@@ -1880,6 +2103,7 @@ export default function MapView({
           fog={visitedPorts != null}
           visited={visitedPorts == null || visitedPorts.has(shownPort)}
           pricesAsOf={portRoundSeen ? portRoundSeen(shownPort) : null}
+          berthCount={berthInfo?.(shownPort) ?? null}
           x={tip.x}
           y={tip.y}
           minX={inset?.left ?? 0}
@@ -2013,7 +2237,8 @@ function WindMark({
  * to tell what a rival was up to — and in a game where the whole board is public information, not
  * being able to see the race is just friction.
  */
-function ShipMarker({
+/** Memoised (see map/memoEq.ts): a pan frame re-renders the chart, not every ship. */
+const ShipMarker = memo(function ShipMarker({
   ship,
   colour,
   selected,
@@ -2028,10 +2253,19 @@ function ShipMarker({
   onShiftClick,
   onHover,
   berth = 0,
+  fan,
+  escorted = false,
+  privateer = false,
   crowded = false,
   fadeName = false,
 }: {
   ship: Ship;
+  /** Escorts and privateers (bible 8.3): an escort sloop sails in company, astern of her. */
+  escorted?: boolean;
+  /** She carries her owner's letter of marque: a black swallow-tail in her captain's colour flies over her. */
+  privateer?: boolean;
+  /** At sea: her sideways fan off a neighbour at almost the same spot (display only, chart units). */
+  fan?: { x: number; y: number };
   /** A Shift-click on her (box selection's add-one), when the chart offers it. */
   onShiftClick?: (shipId: string) => void;
   /** Her name lies on a port's name: draw it faint so the port reads. */
@@ -2125,8 +2359,11 @@ function ShipMarker({
   const roads = Boolean(ship.location && ship.roads);
   // `pos` is her place at lift 1; the anchorage at this lift and berth is reached by the translate.
   const anchorAt = roads && ship.location && pos ? roadsSpot(ship.location, berth, lift) : null;
-  const bx = anchorAt && pos ? anchorAt.x - pos.x : ship.location ? 13 * (lift - 1) + berth * 10 * lift : 0;
-  const by = anchorAt && pos ? anchorAt.y - pos.y : ship.location ? -13 * (lift - 1) - berth * 7 * lift : 0;
+  // At sea she may be fanned off a neighbour lying at almost the same spot (`fan`, display only).
+  const fx = !ship.location && fan ? fan.x : 0;
+  const fy = !ship.location && fan ? fan.y : 0;
+  const bx = anchorAt && pos ? anchorAt.x - pos.x : ship.location ? 13 * (lift - 1) + berth * 10 * lift : fx;
+  const by = anchorAt && pos ? anchorAt.y - pos.y : ship.location ? -13 * (lift - 1) - berth * 7 * lift : fy;
   const berthTransform = bx || by || lift !== 1 ? `translate(${bx} ${by}) scale(${lift})` : undefined;
   // Her name is drawn outside her: at sea by the sea-name layer (SeaNameLabel, over every sprite,
   // placed clear of her neighbours), in port by the quay's tag (BerthTag).
@@ -2140,8 +2377,8 @@ function ShipMarker({
         <line
           x1={wake.x}
           y1={wake.y}
-          x2={x}
-          y2={y}
+          x2={x + fx}
+          y2={y + fy}
           stroke={colour}
           strokeWidth={(selected ? 2 : 1.3) * lift}
           strokeDasharray={`${3 * lift} ${4 * lift}`}
@@ -2200,6 +2437,40 @@ function ShipMarker({
           copper={Boolean(ship.fittings?.copper)}
           rival={isRival}
         />
+        {escorted && !ship.location && (
+          // Her escort: a small sloop sailing in company, a little astern and to leeward, under one
+          // fore-and-aft sail; she bobs with her charge's sea. Two tones on the hull and sail.
+          <g
+            transform={`translate(${facing === 'e' ? -27 : 31} 5) scale(${facing === 'e' ? 0.62 : -0.62} 0.62)`}
+            data-escort=""
+            pointerEvents="none"
+          >
+            <g className={animate ? 'tr-map-bob tr-map-anim' : undefined} style={animate ? { animationDelay: `${-phase - 1.1}s` } : undefined}>
+              <path d="M-10 4 Q0 6.5 10 4" fill="none" stroke={SEA.foam} strokeWidth={1.4} strokeLinecap="round" opacity={0.8} />
+              <path d="M-9 0 L10 0 L7 3.6 L-7.5 3.6 Z" fill={KIT.wood} stroke={LINE.ink} strokeWidth={0.8} strokeLinejoin="round" />
+              <path d="M-8.4 0.9 L9.2 0.9" stroke={colour} strokeWidth={1.1} />
+              <line x1={0} y1={0} x2={0} y2={-17} stroke={LINE.ink} strokeWidth={0.9} />
+              <path d="M0.8 -16 Q7 -8 9.5 -1.4 L0.8 -1.4 Z" fill={KIT.sail} stroke={LINE.ink} strokeWidth={0.7} strokeLinejoin="round" />
+              <path d="M-0.8 -13 Q-5 -7 -6.5 -1.6 L-0.8 -1.6 Z" fill={KIT.sailShade} stroke={LINE.ink} strokeWidth={0.6} strokeLinejoin="round" />
+              <path d="M0 -17 L4.6 -15.9 L0 -14.8 Z" fill={colour} stroke={LINE.ink} strokeWidth={0.45} strokeLinejoin="round" />
+            </g>
+          </g>
+        )}
+        {privateer && (
+          // Her letter of marque: a black swallow-tail with a band of her captain's colour, flown as
+          // an ensign from a staff at her taffrail, keylined in bone so it holds 3:1 on light
+          // shallows and the night sea.
+          <g transform={`translate(${facing === 'e' ? -12.5 : 16.5} -1.5)`} data-marque="" pointerEvents="none">
+            <line x1={0} y1={1} x2={0} y2={-11} stroke={MARK.pirateBone} strokeWidth={1.9} strokeLinecap="round" />
+            <line x1={0} y1={1} x2={0} y2={-11} stroke={MARK.pirate} strokeWidth={0.9} strokeLinecap="round" />
+            <g transform={facing === 'e' ? 'scale(-1 1)' : undefined}>
+              <g className={animate ? 'tr-map-flutter tr-map-anim' : undefined} style={animate ? { animationDelay: `${-phase}s`, transformOrigin: '0% 50%' } : undefined}>
+                <path d="M0.4 -11 L11 -10.2 L7.6 -7.6 L11 -5 L0.4 -4.2 Z" fill={MARK.pirate} stroke={MARK.pirateBone} strokeWidth={0.8} strokeLinejoin="round" />
+                <path d="M0.8 -8.4 L8.6 -8.2 L8.6 -7 L0.8 -6.8 Z" fill={colour} />
+              </g>
+            </g>
+          </g>
+        )}
         {roads && (
           // Her anchor cable from the bow, and the anchor under the water: two tones, so it reads
           // on light shallows and the night sea.
@@ -2271,7 +2542,7 @@ function ShipMarker({
       </title>
     </g>
   );
-}
+}, propsEqual);
 
 /**
  * A ship's name at sea, where map/labels.ts `layoutSeaNames` put it: a pennant in her captain's
@@ -2355,7 +2626,7 @@ function SeaNameLabel({
  * with no wake and no motion, a dashed outline round her so she is never mistaken for a live ship,
  * and a small "R7" tag with the round she was seen. Her hit area opens the ghost card.
  */
-function GhostMarker({
+const GhostMarker = memo(function GhostMarker({
   ghost,
   x,
   y,
@@ -2432,7 +2703,7 @@ function GhostMarker({
       />
     </g>
   );
-}
+}, propsEqual);
 
 /**
  * A quay's names (map/labels.ts `berthTag`): the ship named, in the chart's ink beside a pennant in
@@ -2453,8 +2724,8 @@ function BerthTag({
 }: {
   /** The quay's port id, or a sea crowd's key. */
   port: string;
-  /** A quay's names (`data-berth-tag`) or a crowd of ships at sea (`data-sea-tag`). */
-  kind?: 'quay' | 'sea';
+  /** A quay's names (`data-berth-tag`), its roads (`data-roads-tag`) or a crowd at sea (`data-sea-tag`). */
+  kind?: 'quay' | 'roads' | 'sea';
   geom: BerthTagGeom;
   lift: number;
   selected: Set<string>;
@@ -2469,6 +2740,7 @@ function BerthTag({
     <g
       data-berth-tag={kind === 'quay' ? port : undefined}
       data-sea-tag={kind === 'sea' ? port : undefined}
+      data-roads-tag={kind === 'roads' ? port : undefined}
       data-berth-open={open ? '' : undefined}
       opacity={fadeName && !open ? 0.35 : 1}
       onPointerEnter={e => { if (e.pointerType === 'mouse' && chip) onOpen(true); }}
@@ -2527,7 +2799,7 @@ function BerthTag({
         <g
           data-berth-chip=""
           role="button"
-          aria-label={open ? 'Close the list of ships here' : `${chip.text.slice(1)} more ships here: show their names`}
+          aria-label={open ? 'Close the list of ships here' : `${chip.text.slice(1)} more ships ${kind === 'roads' ? 'waiting in the roads' : 'here'}: show their names`}
           aria-expanded={open}
           pointerEvents="all"
           style={{ cursor: 'pointer' }}

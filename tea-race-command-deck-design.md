@@ -336,5 +336,6 @@ Still open:
 - [ ] Ship names at the very left or right edge of a phone chart can be cut.
 - [ ] Two ships at almost the same spot overlap as sprites (names are kept apart).
 - [ ] The quay tag covers roads and berths together.
-- [ ] AI: does not avoid full quays when planning; a ship that cannot afford a bid waits.
-- [ ] Phase 3: escorts and privateers; port upgrades (extend `hazards.agents`).
+- [x] AI: does not avoid full quays when planning; a ship that cannot afford a bid waits.
+- [x] Phase 3: escorts and privateers.
+- [ ] Phase 3: port upgrades (extend `hazards.agents`).

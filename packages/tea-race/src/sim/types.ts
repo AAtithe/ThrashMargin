@@ -147,10 +147,24 @@ export interface Ship {
    * berth, so she can neither load nor land. Absent means berthed (or at sea).
    */
   roads?: true;
+  /** Contested quays: the turn she anchored in the roads (with `roads`, and cleared with it). */
+  roadsTurn?: number;
   /** Contested quays: the turn she took her berth here. Cleared when she sails. */
   berthedTurn?: number;
   /** Contested quays: the last turn she loaded or landed cargo. */
   lastTradedTurn?: number;
+  /**
+   * Escorts and privateers (`sim/privateers.ts`): the turn she cleared her last port, written at
+   * cast-off only while the rule is in force, so an escort can be hired on that turn alone.
+   * Cleared when she ties up.
+   */
+  sailedTurn?: number;
+  /** Escorts and privateers: an escort sails with her for this passage. Cleared when she ties up. */
+  escorted?: true;
+  /** Escorts and privateers: she carries her owner's letter of marque (one per captain at a time). */
+  marque?: true;
+  /** Escorts and privateers: the turn she last raised the flag, so she raids at most once a turn. */
+  raidedTurn?: number;
 }
 
 export type AiProfile = 'racer' | 'speculator' | 'financier';
@@ -336,6 +350,12 @@ export interface Hazards {
    * meaning off.
    */
   contested?: boolean;
+  /**
+   * Escorts and privateers: hire an escort for a passage through pirate waters, or take a letter of
+   * marque for an armed ship and raid a rival's laden ship on the same leg (`sim/privateers.ts`).
+   * In force only with piracy as well. Optional, absent meaning off.
+   */
+  privateers?: boolean;
 }
 
 export type LetterKind = 'dispatch' | 'shoreLeave' | 'shipwright' | 'patron' | 'wager';
@@ -522,7 +542,9 @@ export type LogKind =
   | 'career'
   | 'era'
   | 'letter'
-  | 'wager';
+  | 'wager'
+  | 'escort'
+  | 'raid';
 
 export interface LogEntry {
   /**
@@ -736,6 +758,12 @@ export type GameAction =
    * to take the berth of the ship that has lain longest there without trading.
    */
   | { type: 'BID_BERTH'; shipId: ShipId; amount: number }
+  /** Escorts and privateers: an escort for this passage, on the turn she cast off. */
+  | { type: 'HIRE_ESCORT'; shipId: ShipId }
+  /** Escorts and privateers: a letter of marque for an armed ship (moves it from any other of hers). */
+  | { type: 'TAKE_MARQUE'; shipId: ShipId }
+  /** Escorts and privateers: a privateer raises the flag on a rival's laden ship within reach. */
+  | { type: 'RAID'; shipId: ShipId; targetId: ShipId }
   | { type: 'DECLARE' }
   | { type: 'END_TURN' }
   | { type: 'ACKNOWLEDGE_HANDOVER' };

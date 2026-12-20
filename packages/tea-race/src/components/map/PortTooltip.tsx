@@ -53,8 +53,11 @@ export default function PortTooltip({
   fog = false,
   visited = true,
   pricesAsOf = null,
+  berthCount = null,
   id,
 }: {
+  /** Contested quays: the port's berths, taken and waiting; the Berths row leads with "2 of 2, 1 waiting". */
+  berthCount?: { berths: number; berthed: number; waiting: number } | null;
   portId: PortId;
   x: number;
   y: number;
@@ -160,7 +163,13 @@ export default function PortTooltip({
         </Row>
       )}
       <Row label="Berths">
-        {berthed.length ? berthed.map(s => `${s.name} (${captainName(s.ownerId)})${s.roads ? ' in the roads' : ''}`).join(', ') : 'none taken'}
+        {berthCount && (
+          <span data-port-berths="">
+            {`${berthCount.berthed} of ${berthCount.berths}${berthCount.waiting ? `, ${berthCount.waiting} waiting` : ''}`}
+            {berthed.length ? ': ' : ''}
+          </span>
+        )}
+        {berthed.length ? berthed.map(s => `${s.name} (${captainName(s.ownerId)})${s.roads ? ' in the roads' : ''}`).join(', ') : berthCount ? '' : 'none taken'}
       </Row>
       {season && <Row label="Fair winds">{fair.length ? fair.map(name).join(', ') : 'none out of here this season'}</Row>}
       {piracy > 0 && (

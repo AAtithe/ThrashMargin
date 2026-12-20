@@ -1,3 +1,5 @@
+import { memo } from 'react';
+import { propsEqual } from './memoEq';
 import type { ShipClassId } from '../../sim/rules';
 import { KIT, LANDC, LINE, MARK, SEA } from './tokens';
 
@@ -98,7 +100,7 @@ const RIGS: Record<ShipClassId, SpriteRig> = {
 export const spriteRigOf = (shipClass: string | undefined): SpriteRig =>
   RIGS[shipClass === 'barque' || shipClass === 'indiaman' ? shipClass : 'clipper'];
 
-export default function ShipSprite({
+function ShipSprite({
   colour,
   facing,
   selected,
@@ -371,3 +373,6 @@ export default function ShipSprite({
     </g>
   );
 }
+
+/** Memoised: a pan re-renders the chart, not every ship's rigging (cargo compared by value). */
+export default memo(ShipSprite, propsEqual);

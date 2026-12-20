@@ -1,3 +1,5 @@
+import { memo } from 'react';
+import { propsEqual } from './memoEq';
 import { KIT, LINE, MARK, SEA } from './tokens';
 
 /**
@@ -45,13 +47,19 @@ export function fortState(home: boolean, f: FortFlags): FortState {
 
 const INK = LINE.ink;
 
-export default function PortFort({
+function PortFort({
   kind,
   hovered,
   animate,
   phase,
   flags = {},
+  berths = null,
 }: {
+  /**
+   * Contested quays (bible 8.2): a pip per berth under the wall, filled brass when taken, hollow
+   * when free (at most eight drawn). Null or absent where the rule is off.
+   */
+  berths?: { total: number; taken: number } | null;
   kind: 'home' | 'contract' | 'plain';
   hovered: boolean;
   animate: boolean;
@@ -87,6 +95,21 @@ export default function PortFort({
       )}
       {/* The quay, a stone apron in the water. */}
       <ellipse cx={0} cy={3.2} rx={8.5} ry={2.6} fill={KIT.woodDark} opacity={0.45} />
+      {berths && berths.total > 0 && (
+        <g data-fort-berths={`${berths.taken}/${berths.total}`}>
+          {Array.from({ length: Math.min(8, berths.total) }, (_, i) => (
+            <circle
+              key={i}
+              cx={(i - (Math.min(8, berths.total) - 1) / 2) * 3.4}
+              cy={7.6}
+              r={1.25}
+              fill={i < berths.taken ? KIT.brassBright : MARK.labelHalo}
+              stroke={INK}
+              strokeWidth={0.5}
+            />
+          ))}
+        </g>
+      )}
       {/* The curtain wall with crenels. */}
       <path
         d="M-6.5 3 L-6.5 -2.5 L-5 -2.5 L-5 -4 L-3.4 -4 L-3.4 -2.5 L-1.4 -2.5 L-1.4 -4 L0.4 -4 L0.4 -2.5 L2.4 -2.5 L2.4 -4 L4 -4 L4 -2.5 L6.5 -2.5 L6.5 3 Z"
@@ -161,3 +184,6 @@ export default function PortFort({
     </g>
   );
 }
+
+/** Memoised: a pan re-renders the chart, not every fort (flags compared by value). */
+export default memo(PortFort, propsEqual);

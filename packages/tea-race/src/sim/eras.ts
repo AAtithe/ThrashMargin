@@ -13,6 +13,10 @@
  * beginner's first stages fully in view. The era blurbs do not name it, so the log of a game without
  * it reads exactly as it did; the stage card lists it from `brings` when the game has it.
  *
+ * Escorts and privateers arrive with the dangers too (round 13, level 3), in the same stage as the
+ * pirates they build on, as the bible's table asks: an escort is worth nothing before there are
+ * pirates to meet. Like the fog, the era blurbs do not name them.
+ *
  * Contested quays arrive with the race (round 31 on the calendar, level 4 on the level schedule): a
  * contest over space is a contest, and it belongs with the clock and the hostile bid. The bible asked
  * for "era 4 / round 25", but the calendar has three eras and none opens at 25; adding one would move
@@ -45,7 +49,7 @@ export const ERAS: Era[] = [
     from: 13,
     name: 'Rough seas',
     blurb: 'Pirates, encounters at sea, cracking on, the post, and a world that throws strikes and gluts.',
-    brings: ['piracy', 'encounters', 'pressSail', 'events', 'letters', 'fog'],
+    brings: ['piracy', 'encounters', 'pressSail', 'events', 'letters', 'fog', 'privateers'],
   },
   {
     era: 3,
@@ -88,7 +92,7 @@ export const LEVEL_ERAS: Era[] = [
     level: 3,
     name: 'Rough seas',
     blurb: 'Pirates, encounters at sea, cracking on, ships that make a name, and the post.',
-    brings: ['piracy', 'encounters', 'pressSail', 'renown', 'letters', 'fog'],
+    brings: ['piracy', 'encounters', 'pressSail', 'renown', 'letters', 'fog', 'privateers'],
   },
   {
     era: 4,

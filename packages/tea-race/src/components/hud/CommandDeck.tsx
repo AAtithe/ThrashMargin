@@ -47,6 +47,12 @@ export interface Command {
   phone?: boolean;
   /** A shorter label for a phone's compact button, where the full one would be cut off. */
   phoneLabel?: string;
+  /**
+   * A line under the label while the order is live (an escort's fee and the water it covers, how many
+   * rivals a privateer can reach), in the slot the reason takes while it is disabled, so the button
+   * keeps one shape. Not shown on a phone's compact button.
+   */
+  detail?: string;
 }
 
 export interface CommandDeckProps {
@@ -120,6 +126,7 @@ export function CommandButton({ cmd, compact, onExplain }: { cmd: Command; compa
   const reasonId = useId();
   const disabled = !!cmd.disabled;
   const reason = disabled ? (compact ? cmd.short ?? cmd.reason : cmd.reason) : undefined;
+  const detail = !disabled && !compact ? cmd.detail : undefined;
   const Icon = cmd.icon && !cmd.iconNode ? HUD_ICONS[cmd.icon] : null;
   return (
     <button
@@ -128,8 +135,9 @@ export function CommandButton({ cmd, compact, onExplain }: { cmd: Command; compa
       className={`tr-hud-btn tr-cmd${compact ? ' tr-cmd--compact' : ''}`}
       aria-disabled={disabled || undefined}
       aria-pressed={cmd.pressed === undefined ? undefined : cmd.pressed}
-      aria-describedby={reason ? reasonId : undefined}
+      aria-describedby={reason || detail ? reasonId : undefined}
       aria-keyshortcuts={cmd.hotkey}
+      data-detail={detail ? '' : undefined}
       onClick={() => (disabled ? onExplain?.(cmd) : cmd.onClick())}
       title={disabled && cmd.reason ? `${cmd.label}: ${cmd.reason}` : cmd.hotkey ? `${cmd.label} (${cmd.hotkey})` : cmd.label}
     >
@@ -137,11 +145,15 @@ export function CommandButton({ cmd, compact, onExplain }: { cmd: Command; compa
         {cmd.iconNode ?? (Icon ? <Icon size={compact ? 18 : 20} /> : null)}
       </span>
       <span className="tr-cmd__label">{compact && cmd.phoneLabel ? cmd.phoneLabel : cmd.label}</span>
-      {reason && (
+      {reason ? (
         <span id={reasonId} className="tr-cmd__reason">
           {reason}
         </span>
-      )}
+      ) : detail ? (
+        <span id={reasonId} className="tr-cmd__reason tr-cmd__detail">
+          {detail}
+        </span>
+      ) : null}
       {cmd.hotkey && !compact && <span className="tr-hud-key" aria-hidden="true">{cmd.hotkey}</span>}
     </button>
   );

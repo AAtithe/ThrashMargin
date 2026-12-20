@@ -25,8 +25,17 @@ import type { Captain, LogEntry, LogKind } from '../sim/types';
  * identical notices about paperwork. Only an actual payout — the underwriters making good on a loss
  * — is news. The premium is a running cost and belongs in the log.
  */
-function isNotable(entry: LogEntry): boolean {
+function isNotable(entry: LogEntry, viewerId: string | null): boolean {
   switch (entry.kind) {
+    // Escorts and privateers (8.3). A raid is public and always news; pirates beaten off by an escort
+    // are news (nothing was lost, which a line alone would bury); a rival taking a letter of marque is
+    // news to everyone else at the table, and the player's own is her own click.
+    case 'raid':
+      return true;
+    case 'escort':
+      return entry.data?.beatenOff !== undefined;
+    case 'fitting':
+      return entry.data?.fitting === 'marque' && entry.captainId !== viewerId;
     case 'storm':
     case 'piracy':
     case 'declare':
@@ -84,6 +93,25 @@ const PRESENTATION: Partial<Record<LogKind, { title: string; colour: string; art
   letter: { title: 'The post', colour: UI.verdigris, art: 'contract' },
 };
 
+/**
+ * Escorts and privateers, toned for the viewer: a raid she made and won, or beat off, is a gain (green);
+ * one that cost her a lot, or her privateer's hull, a loss (red); anyone else's raid is the table's news.
+ */
+function privateerLook(entry: LogEntry, viewerId: string | null): { title: string; colour: string; art: VignetteKind } | null {
+  const d = entry.data;
+  if (entry.kind === 'raid' && d) {
+    const won = Number(d.won) === 1;
+    if (d.attackerId === viewerId) return won ? { title: 'A prize taken', colour: HUD.gain, art: 'piracy' } : { title: 'Beaten off', colour: HUD.loss, art: 'piracy' };
+    if (d.defenderId === viewerId) return won ? { title: 'Raided by a privateer', colour: HUD.loss, art: 'piracy' } : { title: 'Privateer beaten off', colour: HUD.gain, art: 'piracy' };
+    return { title: 'A privateer strikes', colour: UI.warn, art: 'piracy' };
+  }
+  if (entry.kind === 'escort' && d?.beatenOff !== undefined) {
+    return { title: 'Her escort beats them off', colour: entry.captainId === viewerId ? HUD.gain : UI.textSoft, art: 'piracy' };
+  }
+  if (entry.kind === 'fitting' && d?.fitting === 'marque') return { title: 'A letter of marque', colour: UI.warn, art: 'declare' };
+  return null;
+}
+
 const MAX_ON_SCREEN = 4;
 
 export default function EventCards({
@@ -118,7 +146,7 @@ export default function EventCards({
       seen.current = highest;
       return;
     }
-    const fresh = log.filter(e => e.seq > seen.current! && isNotable(e) && !inGazette?.has(e.seq));
+    const fresh = log.filter(e => e.seq > seen.current! && isNotable(e, viewerId) && !inGazette?.has(e.seq));
     seen.current = highest;
     if (fresh.length === 0) return;
     // Newest on top, and never more than a handful — a bad turn can fire several at once.
@@ -142,7 +170,7 @@ export default function EventCards({
       {queue.map(entry => {
         const look = (entry.kind === 'era' && entry.data?.level !== undefined
           ? { title: `New at level ${entry.data.level}`, colour: UI.brass, art: 'teaRace' as VignetteKind }
-          : PRESENTATION[entry.kind]) ?? {
+          : privateerLook(entry, viewerId) ?? PRESENTATION[entry.kind]) ?? {
           title: 'News',
           colour: UI.textSoft,
           art: 'event' as VignetteKind,

@@ -18,9 +18,11 @@
  *    having lain longest, and are the first a bidder can displace.
  *
  * Nothing here changes a game without the rule: every reader is false or empty when it is off, and
- * the fields (`roads`, `berthedTurn`, `lastTradedTurn`) are only ever written while it is on.
+ * the fields (`roads`, `roadsTurn`, `berthedTurn`, `lastTradedTurn`) are only ever written while it
+ * is on. `roadsTurn` (session 22) is the turn she anchored, for the AI's patience and the HUD.
  */
 import { HOME_PORT } from './content';
+import { visibleTo } from './fog';
 import type { GameState, PortId, Ship } from './types';
 
 /** True when contested quays are in force now (the plan has them, and their era has arrived). */
@@ -124,4 +126,36 @@ export function bidRefusal(state: GameState, shipId: string): string | null {
   const price = berthPrice(state, ship.location);
   if (!owner || owner.cash < price) return `The harbour price is £${price}`;
   return null;
+}
+
+/**
+ * How a port's quay looks to `viewerId`: its berths, and the ships she can see lying at its berths
+ * and in its roads (her own always; under fog of the sea only rivals she can see, so a computer
+ * captain planning by it knows no more than a human at the chart). `full` when every berth she can
+ * see is taken; `rivalsWaiting` counts other captains' ships already in the roads, a queue ahead of
+ * her. Never full at the home port. For the AI's planning and the port's hover card.
+ */
+export function quayOutlook(
+  state: GameState,
+  port: PortId,
+  viewerId: string,
+): { berths: number; berthed: number; waiting: number; rivalsWaiting: number; full: boolean } {
+  const seen = visibleTo(state, viewerId);
+  const sees = (sh: Ship) => seen === null || sh.ownerId === viewerId || seen.has(sh.id);
+  const berths = berthsAt(port);
+  const berthed = berthedAt(state, port).filter(sees).length;
+  const queue = waitingAt(state, port).filter(sees);
+  return {
+    berths,
+    berthed,
+    waiting: queue.length,
+    rivalsWaiting: queue.filter(sh => sh.ownerId !== viewerId).length,
+    full: berths !== Infinity && berthed >= berths,
+  };
+}
+
+/** Turns of her owner's she has lain in the roads (0 when not in the roads, or with no record). */
+export function turnsInRoads(state: GameState, ship: Ship): number {
+  if (!ship.roads || ship.roadsTurn === undefined) return 0;
+  return Math.floor((state.turn - ship.roadsTurn) / Math.max(1, state.captains.length));
 }

@@ -217,3 +217,48 @@ export function IconContested({ size = 16 }: P) {
     </Svg>
   );
 }
+
+/** Escorts and privateers (8.3): a shield over a small sloop, for the Escort order. */
+export function IconEscort({ size = 20 }: P) {
+  return (
+    <Svg size={size}>
+      <path d="M12 2.8 L19 5.4 V11 C19 15.4 16 18.6 12 20.6 C8 18.6 5 15.4 5 11 V5.4 Z" fill="currentColor" fillOpacity={0.16} />
+      <path d="M12 7 V14.5 M12 7 L15.5 13.2 H12" />
+      <path d="M8.2 15 H15.8 L14.6 16.8 H9.4 Z" fill="currentColor" fillOpacity={0.3} />
+    </Svg>
+  );
+}
+
+/** A letter of marque: a sealed commission with a swallow-tail pennant. */
+export function IconMarque({ size = 20 }: P) {
+  return (
+    <Svg size={size}>
+      <path d="M4.5 4.5 H15 V19.5 H4.5 Z" fill="currentColor" fillOpacity={0.12} />
+      <path d="M7 8.5 H12.5 M7 11.5 H12.5 M7 14.5 H10" strokeWidth={1.3} />
+      <circle cx={14.5} cy={17} r={2.4} fill="currentColor" fillOpacity={0.4} />
+      <path d="M18 3 V12 M18 3 H22 L20.3 4.9 L22 6.8 H18" fill="currentColor" fillOpacity={0.3} />
+    </Svg>
+  );
+}
+
+/** A raid: two crossed cannon under a puff of smoke. */
+export function IconRaid({ size = 20 }: P) {
+  return (
+    <Svg size={size}>
+      <path d="M4 19 L15.5 7.5 M20 19 L8.5 7.5" strokeWidth={2.4} />
+      <circle cx={4.5} cy={18.5} r={1.6} fill="currentColor" />
+      <circle cx={19.5} cy={18.5} r={1.6} fill="currentColor" />
+      <path d="M9.5 5.2 C9.5 3.6 11 2.6 12 3.3 C12.8 2.3 14.6 2.7 14.6 4.2 C15.8 4.3 16 6 14.8 6.4 H9.8 C8.7 6.2 8.6 5.3 9.5 5.2 Z" fill="currentColor" fillOpacity={0.22} strokeWidth={1.2} />
+    </Svg>
+  );
+}
+
+/** Privateers in force: a swallow-tail flag on a short staff, for the "In force" chip. */
+export function IconPrivateer({ size = 14 }: P) {
+  return (
+    <Svg size={size}>
+      <path d="M5 21 V3" strokeWidth={1.9} />
+      <path d="M5 4 H20 L16.5 8.5 L20 13 H5 Z" fill="currentColor" fillOpacity={0.45} />
+    </Svg>
+  );
+}

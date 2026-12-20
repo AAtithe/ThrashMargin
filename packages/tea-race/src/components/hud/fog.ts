@@ -60,7 +60,18 @@ export function seenShips(fog: FogView, ships: Ship[], viewerId: string | null):
 }
 
 /** Lines that say where a ship is, or what she carries: hidden when she is a rival out of sight. */
-const POSITIONAL: Set<LogKind> = new Set(['sail', 'arrive', 'buy', 'storm', 'piracy', 'crackOn', 'repair', 'encounter', 'fitting']);
+const POSITIONAL: Set<LogKind> = new Set(['sail', 'arrive', 'buy', 'storm', 'piracy', 'crackOn', 'repair', 'encounter', 'fitting', 'escort']);
+
+/**
+ * Escorts and privateers (8.3). An `escort` line is positional (hired, it says she has just cleared
+ * port; beaten off, that she is in pirate water), so it is filtered above like the others. A raid is
+ * public (the sim's line names both ships, and the rule says so), so it is never filtered. A letter of
+ * marque is public too, but the sim's line is a `fitting` that names her port: for a rival ship out of
+ * sight the feed keeps the fact and drops the place, "Capt. X holds a letter of marque".
+ */
+export function isMarqueLine(e: LogEntry): boolean {
+  return e.kind === 'fitting' && e.data?.fitting === 'marque';
+}
 
 /** The rival ship a line is about, by her name in the sentence (the longest name that matches). */
 function shipNamed(entry: LogEntry, ships: Ship[]): Ship | null {
@@ -78,18 +89,31 @@ function shipNamed(entry: LogEntry, ships: Ship[]): Ship | null {
  * names a port the viewer watches. Everything public (commissions filled, shares, cash, events) stays.
  * The sim writes no vaguer line ("a sail was reported off..."), so a hidden line is simply dropped.
  */
-export function fogLog(fog: FogView, log: LogEntry[], ships: Ship[], viewerId: string | null): LogEntry[] {
+export function fogLog(fog: FogView, log: LogEntry[], ships: Ship[], viewerId: string | null, captains?: { id: string; name: string }[]): LogEntry[] {
   if (!fog.visible) return log;
   const watched = new Set(fog.sightPorts);
-  const out = log.filter(e => {
-    if (!e.captainId || e.captainId === viewerId || !POSITIONAL.has(e.kind)) return true;
+  let changed = false;
+  const out: LogEntry[] = [];
+  for (const e of log) {
+    if (!e.captainId || e.captainId === viewerId || !POSITIONAL.has(e.kind)) {
+      out.push(e);
+      continue;
+    }
     const ship = shipNamed(e, ships);
-    if (!ship) return true;
-    if (fog.visible!.has(ship.id)) return true;
     const port = portInText(e.text);
-    return !!port && watched.has(port);
-  });
-  return out.length === log.length ? log : out;
+    if (!ship || fog.visible.has(ship.id) || (!!port && watched.has(port))) {
+      out.push(e);
+      continue;
+    }
+    changed = true;
+    if (isMarqueLine(e)) {
+      // Public, without the place: the captain holds a letter (and the ship carries it, which the
+      // chart's swallow-tail would show if she were in sight).
+      const who = captains?.find(c => c.id === e.captainId)?.name ?? 'A rival';
+      out.push({ ...e, text: `${who} holds a letter of marque.` });
+    }
+  }
+  return changed ? out : log;
 }
 
 /**

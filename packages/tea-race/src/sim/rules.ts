@@ -737,6 +737,67 @@ export const LOG_LIMIT = 400;
  */
 export const FOG_SIGHT = 6;
 
+// ---------------------------------------------------------------------------
+// Escorts and privateers (`sim/privateers.ts`, design bible §8.3). All AUTHORED.
+// ---------------------------------------------------------------------------
+
+/**
+ * AUTHORED — an escorted ship meets pirates at this fraction of the normal chance (the bible's
+ * 0.35). An escort is a second hull and more guns in sight: most boarders look elsewhere.
+ */
+export const ESCORT_ENCOUNTER_FACTOR = 0.35;
+
+/**
+ * AUTHORED — escorts do not stack with guns beyond this floor. Guns alone take a pirate's chance to
+ * 0.5 of normal and an escort alone to 0.35; multiplied they would be 0.175, which with the guns'
+ * talk-down to ransom makes an armed, escorted ship all but immune. Floored at a quarter, the guns
+ * still add something to an escort (0.35 to 0.25) but the pair is never a free pass.
+ */
+export const ESCORT_GUNS_FLOOR = 0.25;
+
+/** AUTHORED — a seizure on an escorted ship becomes a fight the escort wins on this or more on one die (the bible's 4+). */
+export const ESCORT_WINS_ON = 4;
+
+/**
+ * AUTHORED — what an escort costs for one passage: `base` plus `risk` times the route's risk
+ * (`routeRisk`, 0 to 1, the same measure that prices insurance), charged when she is hired.
+ *
+ * Set against the hazard it removes. A pirate leg is rated 1 to 3 and is met at 6% a rating on each
+ * roll a ship ends there; a seizure (28% of encounters) takes the whole hold and a ransom about a
+ * ninth of her cash. A ship with £150 aboard and £400 in hand loses about £9 a roll in rating-3
+ * water and £6 in rating-2, and an escort takes about three quarters of that away (a third of the
+ * encounters, half the seizures beaten off), besides adding two to her defence against a privateer.
+ * The piratical legs score 0.3 to 0.94 on `routeRisk`, a calm passage about 0.1: so £9 to £19
+ * where the danger is, which pays on a well-laden, uninsured passage through it, and £6 on a calm
+ * one, which never does. The same order as the insurance premium for the same passage (£3 to £6 on
+ * that hold), which covers the loss after the fact where the escort prevents it. Like insurance, a
+ * choice, not a tax: a first cut at £10 plus £40 was dearer than anything it could save, and the
+ * computer captains, pricing it honestly, hired four in twenty games.
+ */
+export const ESCORT_FEE = { base: 4, risk: 16 } as const;
+
+/**
+ * AUTHORED — a letter of marque, taken at any quay for an armed ship. Half the price of the guns she
+ * needs first, so the whole outfit (£180) costs about what a good raid takes and two failed ones
+ * (two £40 repairs) cost back: a privateer must win more than she loses to pay.
+ */
+export const MARQUE_FEE = 60;
+
+/** AUTHORED — a privateer raises the flag on a ship on her own leg within this many sail points (the bible's 3). */
+export const RAID_REACH = 3;
+
+/**
+ * AUTHORED — the contested roll's bonuses, each side on 2d6: guns +1 (the privateer always has them),
+ * an escort +2 to the defence, and renown as it counts on the roll (`renownSpeed`, 0 to 2, only
+ * with renown in play). Ties go to the defender. So a plain privateer against an unarmed,
+ * unescorted merchant wins 56% of the time (exactly, over the 1,296 throws); against guns 44%;
+ * against an escort 34%; against guns and an escort 24%. The most lopsided pairings the bonuses
+ * allow are a famous privateer (+3) against a bare hull, 76%, and a plain one against a famous,
+ * armed, escorted ship (+5), 10%. Bounded on purpose: the dice still decide.
+ */
+export const RAID_GUNS_BONUS = 1;
+export const RAID_ESCORT_BONUS = 2;
+
 /**
  * The two ways to play, and everything each one turns on.
  *
@@ -797,6 +858,7 @@ export const PRESETS = {
       letters: false,
       fog: false,
       contested: false,
+      privateers: false,
     },
   },
   merchant: {
@@ -829,6 +891,7 @@ export const PRESETS = {
       letters: true,
       fog: false,
       contested: true,
+      privateers: false,
     },
   },
   highSeas: {
@@ -860,6 +923,7 @@ export const PRESETS = {
       letters: true,
       fog: true,
       contested: false,
+      privateers: true,
     },
   },
   full: {
@@ -891,6 +955,7 @@ export const PRESETS = {
       letters: true,
       fog: true,
       contested: true,
+      privateers: true,
     },
   },
 } as const;

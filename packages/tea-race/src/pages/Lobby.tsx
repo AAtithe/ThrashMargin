@@ -176,6 +176,13 @@ const SWITCHES: { key: keyof Hazards & string; group: SwitchGroup; name: string;
       'You see rivals only near your own ships, at quays where you keep an agent, and at Liverpool. Where an unseen ship is, what she carries and where she is bound stay hidden, from you and from the computer captains alike. Arrives with the dangers.',
   },
   {
+    key: 'privateers',
+    group: 'The world',
+    name: 'Escorts and privateers',
+    blurb:
+      'Needs pirates. Hire an escort as a ship clears port, priced by the danger of her passage, and pirates trouble her far less. Or take a letter of marque for an armed ship and raid a rival\'s laden ship on your own leg: win the throw and take her dearest lot, lose it and limp home damaged. Arrives with the dangers.',
+  },
+  {
     key: 'contested',
     group: 'Money',
     name: 'Contested quays',

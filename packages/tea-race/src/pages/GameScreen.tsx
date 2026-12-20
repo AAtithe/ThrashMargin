@@ -53,14 +53,16 @@ import { shipPoint } from '../components/hud/geo';
 import { useDeckHeight } from '../components/hud/useDeckHeight';
 import { useBoardEvents } from '../components/hud/useBoardEvents';
 import { pathThrough, useStandingOrders } from '../components/hud/standingOrders';
-import { IconBuyShip, IconClose, IconCrackOn, IconInsure, IconPlot, IconRepair, IconUnseen, IconContested } from '../components/hud/HudIcons';
+import { IconBuyShip, IconClose, IconCrackOn, IconInsure, IconPlot, IconRepair, IconUnseen, IconContested, IconEscort, IconMarque, IconRaid } from '../components/hud/HudIcons';
 import { GoodIcon } from '../components/hud/HudArt';
 import EndScene from '../components/scenes/EndScene';
 import SoundToggle from '../audio/SoundToggle';
 import { play } from '../audio/sound';
 import { useSavedGroups, type GroupSlotsState } from '../components/hud/savedGroups';
 import type { GroupSlot } from '../components/hud/CommandDeck';
-import { berthPrice, berthTarget, berthsAt, bidRefusal, contestedOn, waitingAt } from '../sim/quays';
+import { berthPrice, berthTarget, berthsAt, bidRefusal, contestedOn, quayOutlook, waitingAt } from '../sim/quays';
+import { escortFee, escortRefusal, escortRisk, marqueRefusal, privateerOf, privateersOn, raidOdds, raidPrize, raidRefusal, raidTargets } from '../sim/privateers';
+import { MARQUE_FEE, RAID_REACH } from '../sim/rules';
 import { fogLog, fogNarration, ghostsOf, lastSeenOf, portRoundSeenOf, seenShips, useFogView, visitedPortsOf } from '../components/hud/fog';
 
 export default function GameScreen() {
@@ -266,7 +268,7 @@ export default function GameScreen() {
    */
   const fog = useFogView(boardView, viewerId);
   const seenLog = useMemo(
-    () => (boardView ? fogLog(fog, boardView.log, boardView.ships, viewerId) : null),
+    () => (boardView ? fogLog(fog, boardView.log, boardView.ships, viewerId, boardView.captains) : null),
     [fog, boardView, viewerId],
   );
   // The panels that list rivals' ships read the board with the unseen ones left out.
@@ -284,12 +286,35 @@ export default function GameScreen() {
   const lastSeen = useMemo(() => lastSeenOf(boardView, viewerId), [boardView, viewerId]);
   const visitedPorts = useMemo(() => visitedPortsOf(boardView, viewerId, fog), [boardView, viewerId, fog]);
   const portRoundSeen = useMemo(() => portRoundSeenOf(boardView, viewerId, fog), [boardView, viewerId, fog]);
+  /**
+   * Escorts and privateers (round seven, bible 8.3), for the chart: the ships sailing with an escort and
+   * those carrying a letter of marque, among the ships the viewer can see (an unseen rival's are not
+   * hers to know). Both undefined with the rule off. Memoised here, above the early return, so the chart
+   * gets the same Set until the board changes.
+   */
+  const privateerMarks = useMemo(() => {
+    if (!boardView || !privateersOn(boardView)) return { escorted: undefined, privateers: undefined };
+    const seen = seenShips(fog, boardView.ships, viewerId);
+    return {
+      escorted: new Set(seen.filter(sh => sh.escorted).map(sh => sh.id)),
+      privateers: new Set(seen.filter(sh => sh.marque).map(sh => sh.id)),
+    };
+  }, [boardView, fog, viewerId]);
+  /** Contested quays: a port's berths as the viewer sees them (`quayOutlook`), or undefined with the rule off. */
+  const berthInfo = useMemo(() => {
+    if (!boardView || !viewerId || !contestedOn(boardView)) return undefined;
+    return (portId: PortId) => {
+      const o = quayOutlook(boardView, portId, viewerId);
+      return Number.isFinite(o.berths) ? { berths: o.berths, berthed: o.berthed, waiting: o.waiting } : null;
+    };
+  }, [boardView, viewerId]);
   const boardEvents = useBoardEvents({
     log: seenLog,
     ships: boardView?.ships ?? [],
     captains: boardView?.captains ?? [],
     action: replay.frame?.action ?? null,
     viewerId: captain?.kind === 'human' ? captain.id : null,
+    seesShip: fog.visible ? shipId => fog.visible!.has(shipId) || boardView?.ships.find(sh => sh.id === shipId)?.ownerId === viewerId : undefined,
   });
   // The ship's bell at the top of each of a human captain's turns.
   const bellKey = state && captain?.kind === 'human' && state.phase === 'roll' ? `${state.id}|${state.turn}` : null;
@@ -374,7 +399,7 @@ export default function GameScreen() {
   /** Saved groups (Ctrl+Shift+1 to 3, recalled with 1 to 3), kept per captain in this browser. */
   const savedGroups: GroupSlotsState = useSavedGroups(id, captain?.id ?? null);
   /** The command card's popovers: the goods picker for Load, the sale picker, the ship classes. */
-  const [picker, setPicker] = useState<'load' | 'sell' | 'buy' | 'berth' | null>(null);
+  const [picker, setPicker] = useState<'load' | 'sell' | 'buy' | 'berth' | 'raid' | null>(null);
   useEffect(() => {
     setPicker(null);
   }, [state?.turn, state?.phase, selectedShipId]);
@@ -881,6 +906,79 @@ export default function GameScreen() {
         phone: true,
       }
     : null;
+  /**
+   * Escorts and privateers (round seven, bible 8.3; the rule is sim/privateers.ts). Shown only while the
+   * rule is in force. Each order is disabled with the reader's own refusal, and enabled only when the
+   * reducer would take it. At sea her Load and Sell slots are dead (she can do neither there), so a
+   * privateer's Raid takes the Load slot and, on the turn she clears port, the Escort takes the Sell
+   * slot, exactly as the bid takes Load in the roads; otherwise all three are under More.
+   */
+  const privOn = privateersOn(state);
+  const pShip = privOn && !grouped && selectedShip && selectedShip.ownerId === captain?.id ? selectedShip : null;
+  const pAtSea = !!pShip && pShip.location === null;
+  const escortCost = pShip ? escortFee(state, pShip) : 0;
+  const escortWater = pShip ? escortRisk(state, pShip) : 0;
+  const waterWord = escortWater >= 0.5 ? 'High risk' : escortWater >= 0.25 ? 'Some risk' : 'Low risk';
+  const escortReason = !privOn ? null : actReason ?? (grouped ? 'One ship at a time' : needsShip ?? (!pShip ? 'Not now' : escortRefusal(state, pShip.id) ?? (legal({ type: 'HIRE_ESCORT', shipId: pShip.id }) ? null : 'Not now')));
+  const cmdEscort: Command | null = privOn
+    ? {
+        id: 'cmd-escort',
+        iconNode: <IconEscort size={20} />,
+        label: pShip?.escorted ? 'Escorted' : escortCost > 0 ? `Escort ${money(escortCost)}` : 'Escort',
+        phoneLabel: 'Escort',
+        hotkey: 'G',
+        onClick: () => { if (!escortReason && pShip) dispatch({ type: 'HIRE_ESCORT', shipId: pShip.id }); },
+        disabled: !!escortReason,
+        reason: escortReason ?? undefined,
+        short: pShip?.escorted ? 'Escorted' : !pAtSea ? 'In port' : 'Too late',
+        detail: `Covers ${waterWord.toLowerCase()}`,
+        pressed: pShip?.escorted ? true : undefined,
+        phone: true,
+      }
+    : null;
+  const marqueHolder = privOn && captain ? privateerOf(state, captain.id) : null;
+  const marqueReason = !privOn ? null : actReason ?? (grouped ? 'One ship at a time' : needsShip ?? (!pShip ? 'Not now' : marqueRefusal(state, pShip.id) ?? (legal({ type: 'TAKE_MARQUE', shipId: pShip.id }) ? null : 'Not now')));
+  const cmdMarque: Command | null = privOn
+    ? {
+        id: 'cmd-marque',
+        iconNode: <IconMarque size={20} />,
+        label: pShip?.marque ? 'Letter held' : 'Letter of marque',
+        phoneLabel: 'Marque',
+        hotkey: 'M',
+        onClick: () => { if (!marqueReason && pShip) dispatch({ type: 'TAKE_MARQUE', shipId: pShip.id }); },
+        disabled: !!marqueReason,
+        reason: marqueReason ?? undefined,
+        short: pShip?.marque ? 'Held' : 'Not now',
+        detail: marqueHolder && marqueHolder.id !== pShip?.id ? `${money(MARQUE_FEE)}, moves from ${marqueHolder.name}` : money(MARQUE_FEE),
+        pressed: pShip?.marque ? true : undefined,
+      }
+    : null;
+  const raidList = pShip ? raidTargets(state, pShip.id) : [];
+  const raidReason = !privOn ? null : actReason ?? (grouped ? 'One ship at a time' : needsShip ?? (!pShip ? 'Not now' : raidRefusal(state, pShip.id)));
+  const raidOnCard = !!pShip?.marque && pAtSea;
+  const escortOnCard = pAtSea && pShip!.sailedTurn === state.turn;
+  const cmdRaid: Command | null = privOn
+    ? {
+        id: 'cmd-raid',
+        iconNode: <IconRaid size={20} />,
+        label: 'Raid',
+        hotkey: 'X',
+        onClick: () => { if (!raidReason) setPicker(p => (p === 'raid' ? null : 'raid')); },
+        disabled: !!raidReason,
+        reason: raidReason ?? undefined,
+        short: !pShip?.marque ? 'No letter' : !pAtSea ? 'In port' : raidList.length === 0 ? 'None near' : 'Not now',
+        detail: `${raidList.length} in reach`,
+        pressed: picker === 'raid' ? true : undefined,
+        phone: true,
+      }
+    : null;
+  /** Whether the chart draws the selected privateer's reach: while the picker is open, or she can raid. */
+  const raidArc = pShip && raidOnCard && (picker === 'raid' || !raidReason) ? { shipId: pShip.id, reach: RAID_REACH } : null;
+  const privMore: Command[] = [
+    ...(cmdEscort && !escortOnCard ? [cmdEscort] : []),
+    ...(cmdMarque ? [cmdMarque] : []),
+    ...(cmdRaid && !raidOnCard ? [cmdRaid] : []),
+  ];
   const cmdInsure: Command | null = insureOn
     ? { id: 'cmd-insure', iconNode: <IconInsure size={20} />, label: grouped ? (anyUninsured ? 'Insure all' : 'Close policies') : selectedShip?.insured ? 'Insured' : 'Insure', hotkey: 'I', onClick: insure, disabled: !!insureReason, reason: insureReason ?? undefined, pressed: !grouped && selectedShip ? !!selectedShip.insured : undefined }
     : null;
@@ -889,14 +987,15 @@ export default function GameScreen() {
     ...(crackOn ? [{ id: 'cmd-crack-on', iconNode: <IconCrackOn size={20} />, label: 'Crack on', hotkey: 'K', onClick: doCrackOn, disabled: !!crackReason, reason: crackReason ?? undefined }] : []),
     ...(repairOn ? [{ id: 'cmd-repair', iconNode: <IconRepair size={20} />, label: 'Repair', hotkey: 'P', onClick: doRepair, disabled: !!repairReason, reason: repairReason ?? undefined }] : []),
     { id: 'cmd-buy-ship', iconNode: <IconBuyShip size={20} />, label: 'Buy a ship', hotkey: 'B', onClick: buyShip, disabled: !!buyReason, reason: buyReason ?? undefined, pressed: picker === 'buy' ? true : undefined },
+    ...privMore,
   ];
   /** On a phone the deck's row keeps Cast off, Load and Sell; everything else is behind its More. */
   const phoneMore: Command[] = [cmdInsure, cmdPlot, ...more.filter(c => c.id !== 'cmd-plot')].filter((c): c is Command => !!c);
   const commands: Command[] = [
     cmdRoll,
     cmdCast,
-    inRoads && cmdBerth ? cmdBerth : cmdLoad,
-    cmdSell,
+    inRoads && cmdBerth ? cmdBerth : raidOnCard && cmdRaid ? cmdRaid : cmdLoad,
+    escortOnCard && cmdEscort ? cmdEscort : cmdSell,
     cmdInsure ?? cmdPlot,
     {
       id: 'cmd-centre',
@@ -931,6 +1030,9 @@ export default function GameScreen() {
     p: more.find(c => c.id === 'cmd-repair') ?? null,
     b: more.find(c => c.id === 'cmd-buy-ship') ?? null,
     h: cmdBerth,
+    g: cmdEscort,
+    m: cmdMarque,
+    x: cmdRaid,
   };
 
   hud.current = {
@@ -1101,6 +1203,10 @@ export default function GameScreen() {
           sightPorts={fog.on ? fog.sightPorts : undefined}
           ghosts={ghosts ?? undefined}
           contestedPorts={contestedPorts}
+          escorted={privateerMarks.escorted}
+          privateers={privateerMarks.privateers}
+          raidArc={raidArc}
+          berthInfo={berthInfo}
           visitedPorts={visitedPorts}
           portRoundSeen={portRoundSeen}
           onPortClick={portId => {
@@ -1142,6 +1248,7 @@ export default function GameScreen() {
             live={replay.frame && replayCaptain && replayText ? { key: replay.index, text: replayText.text, colour: replayCaptain.colour, who: replayCaptain.name } : null}
             fog={fog.on && !over}
             contested={contested && !over}
+            privateers={privOn && !over}
             viewerId={viewerId}
             ships={view.ships}
             onJump={port => {
@@ -1582,6 +1689,62 @@ export default function GameScreen() {
                 ))}
               </div>
               <p className="tr-pick-note">Or wait: she warps in at the start of your next turn if a berth frees.</p>
+            </CommandPopover>
+          );
+        })()}
+        {/* Escorts and privateers: the raid. Each rival in reach (raidTargets, which goes through the
+            fog), her prize and the plain odds of the contested roll; every live choice is checked with
+            the reducer, and a refused one stays listed with the reader's reason. */}
+        {picker === 'raid' && pShip && (() => {
+          const choices = raidList.map(t => {
+            const action: GameAction = { type: 'RAID', shipId: pShip.id, targetId: t.id };
+            const ok = legal(action);
+            const odds = raidOdds(state, pShip.id, t.id);
+            const prize = raidPrize(t);
+            const owner = state.captains.find(c => c.id === t.ownerId) ?? null;
+            const pct = odds ? Math.round(odds.chance * 100) : 0;
+            const defenders = [
+              odds && odds.defence > 0 ? `defends +${odds.defence}` : 'no defence',
+              t.escorted ? 'escorted' : null,
+              t.insured ? 'insured' : null,
+            ].filter(Boolean).join(', ');
+            return { t, action, ok, why: ok ? null : raidRefusal(state, pShip.id, t.id) ?? 'Not now', odds, prize, owner, pct, defenders };
+          });
+          return (
+            <CommandPopover anchorId={raidOnCard ? 'cmd-raid' : phone ? 'cmd-more' : 'cmd-raid'} title={`Raise the flag: ${pShip.name}`} onClose={() => setPicker(null)} width={360}>
+              <div className="tr-pick-list" role="group" aria-label="Rivals in reach">
+                {choices.map(c => (
+                  <button
+                    key={c.t.id}
+                    type="button"
+                    className="tr-pick"
+                    data-raid-target={c.t.id}
+                    aria-disabled={!c.ok || undefined}
+                    title={c.ok ? `Raid ${c.t.name}: ${c.pct}% to take her ${c.prize ? goodName(c.prize.good) : 'cargo'}; a loss damages ${pShip.name}` : c.why ?? undefined}
+                    onClick={() => { if (c.ok) { dispatch(c.action); setPicker(null); } }}
+                  >
+                    <span className="tr-raid-dot" style={{ backgroundColor: c.owner?.colour ?? UI.textFaint }} aria-hidden="true" />
+                    {c.prize && <GoodIcon good={c.prize.good} size={22} />}
+                    <span className="tr-pick__name">
+                      {c.owner ? `${c.owner.name}'s ` : ''}{c.t.name}
+                      <small> · {c.prize ? `${goodName(c.prize.good)} (paid ${money(c.prize.paid)})` : 'no prize'} · {c.defenders}</small>
+                    </span>
+                    <span className="tr-raid-odds">
+                      {c.ok ? (
+                        <>
+                          <span className="tr-raid-odds__pct" data-tone={c.pct >= 55 ? 'good' : c.pct < 35 ? 'poor' : undefined}>{c.pct}%</span>
+                          <small>to win</small>
+                        </>
+                      ) : (
+                        <small>{c.why}</small>
+                      )}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <p className="tr-pick-note">
+                2d6 each, ties to the defender. A win takes her dearest lot into your hold (her underwriters pay an insured owner); a loss damages {pShip.name}. Either way the raid ends her sailing this turn.
+              </p>
             </CommandPopover>
           );
         })()}

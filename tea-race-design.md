@@ -560,6 +560,177 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Session 22 (2026-12-20) — escorts and privateers (phase 3, AUTHORED), and the AI's quay sense
+
+The third of the Command Deck's phase 3 rules (`tea-race-element-design.md` §8.3), and the follow-up
+session 21 left on contested quays. Rules engine only: the chart's escort sloop, swallow-tail and raid
+arc, and the HUD's Escort, Letter of marque and Raid commands, are the chart and HUD agents' work
+against the interface below.
+
+**Escorts and privateers (§8.3).** Toggle `privateers` (the bible's table names it so).
+
+- **The rule (AUTHORED, as the bible).** In force only with piracy as well (`privateersOn`): the
+  switch without pirates does nothing, is never announced and writes nothing.
+  - *Escort.* On the turn a ship casts off her owner may hire an escort for the passage
+    (`HIRE_ESCORT {shipId}`), priced by the route's risk as insurance is (`routeRisk` over the rest of
+    her passage). An escorted ship meets pirates at `ESCORT_ENCOUNTER_FACTOR` 0.35 of the normal
+    chance, never below `ESCORT_GUNS_FLOOR` 0.25 with guns as well (guns alone 0.5; multiplied the
+    pair would be 0.175), and a seizure that survives the guns' talk-down becomes a fight her escort
+    wins on 4+ on one die (`resolvePiracy`, a new outcome `beatenOff`: nothing lost, logged as kind
+    `escort`). The escort parts when she ties up, by any arrival.
+  - *Privateer.* An armed ship (guns, or a gunner's ship, which pirates already treat as armed) takes
+    her owner's letter of marque at any quay (`TAKE_MARQUE {shipId}`, `MARQUE_FEE` £60, logged as a
+    fitting). One letter per captain: taking it for another ship moves it. On her owner's turn a
+    privateer at sea may raise the flag (`RAID {shipId, targetId}`) on a rival's laden ship on the
+    same leg (either direction) within `RAID_REACH` 3 sail points, that her owner can see under fog.
+    2d6 each: the privateer adds guns +1 and renown (`renownSpeed`, 0 to 2, with renown in play); the
+    defender guns +1, escort +2 and renown; ties to the defender. A win takes the defender's dearest
+    lot (by price paid; the first in the hold on a tie) into her hold, and an insured defender is paid
+    what it cost by her underwriters, as for a seizure. A loss damages the privateer. Either way the
+    raid takes the rest of her wind. Public: the `raid` log line names both captains and ships.
+- **Interpretations the bible left open.** "At cast-off" is the turn she clears port, recorded on the
+  ship (`sailedTurn`), so the fee can be shown on the button with the route known; the old Voyage is
+  rebuilt at each waypoint, so it could not carry the mark. At most one raid per privateer per turn
+  (`raidedTurn`), a damaged ship cannot raid (otherwise a privateer already damaged would raid for
+  free), and a ship with a full hold cannot take a prize (so a lot always moves, never vanishes).
+  Within reach is always within sight (3 points against the fog's 6), so the fog check never refuses
+  a legal raid; it is there so the rule is right if either number moves.
+- **Numbers (AUTHORED).** Escort £4 plus £16 times the route risk: the piratical legs score 0.3 to
+  0.94, a calm passage about 0.1, so £9 to £19 where the danger is and £6 where it is not. A ship with
+  £150 aboard and £400 in hand loses about £9 a roll in rating-3 water, and an escort takes about three
+  quarters of that away: worth it on a laden, uninsured passage through pirate water, never on a calm
+  one, and the same order as the insurance premium (which pays after the loss where the escort
+  prevents it). A first cut at £10 plus £40 was dearer than anything it could save: the computer
+  captains, pricing it honestly, hired four escorts in twenty games. The letter (£60) is half the
+  guns' price, so the whole outfit costs about what a good raid takes. The roll: a plain privateer
+  against a bare hull wins 721 of 1,296 throws (56%), against guns 44%, an escort 34%, both 24%; the
+  most lopsided pairings are 76% and 10%.
+- **Staging.** Presets as the bible's table: board off, merchant off, high seas on, full on. It
+  arrives **with the pirates**: `ERAS` era II (round 13) and `LEVEL_ERAS` stage 3 (level 3), so every
+  full race and every high-seas game opens without it, and the harness proves both identical, turn
+  for turn, to the same game without the rule until it arrives. Lobby row in The world ("Needs
+  pirates" first in the blurb); `RULE_LABELS`, the era log's `RULE_NAMES` and the API's `HAZARD_KEYS`
+  have it.
+- **The AI** (`escortAction`, `raidAction`, `marqueAction` in `sim/ai.ts`, at every difficulty that
+  fits out; the gentle captains, who buy no fittings, hire no escorts and take no letters). An escort
+  when the expected saving against pirates, computed from the same chances `resolvePiracy` rolls (a
+  roll per turn spent on each piratical leg of the rest of her passage, her guns, her cash for the
+  ransom; nothing for an insured hold, whose losses come back), plus a tenth of her dearest lot when
+  she can see a rival privateer, is worth the fee and she keeps her trading float. A letter for a racer or
+  a speculator with an armed ship in port, a real surplus and no majority yet (a financier leaves the
+  sea to others). A raid when the chance times the prize (twice its cost when a card still wants it,
+  half otherwise, plus half again for taking it off a rival) beats the repair and the slower passages
+  of a beating; never from a ship racing for the tea, never once she has declared. Targets come from
+  `raidTargets`, which goes through the fog, so she raids only what she sees.
+- **Harness** (`testPrivateers`, `testPrivateersGames`; `--privateers` runs only those): presets and
+  staging; the roll's exact odds and order; by trial against the worst pirate leg, an escort meeting
+  pirates at 0.35 of the chance, guns and escort stopping at the 0.25 floor, about half the seizures
+  beaten off, an empty escorted hold never seized; 29 refusals on deep-frozen states (raid with the
+  rule off, without piracy, without a letter, from port, damaged, twice in a turn, hold full, at 4
+  points, on another leg, an empty hold, her own ship, a ship in port, a rival's privateer, before the
+  roll, an unknown or missing target; a letter with the rule off, unarmed, at sea, twice, unpaid, for a
+  rival; an escort with the rule off, in port, after her sailing turn, with no sailing turn, twice,
+  unpaid, for a rival), all the same object; a won raid moving the dearest lot, an insured defender
+  indemnified exactly the lot's cost by the bank, a lost raid damaging and moving nothing; letters
+  moving between ships; a gunner's ship counting as armed; an escort hired at cast-off for exactly its
+  fee and gone at the next arrival; the rule off writing nothing at cast-off; 20 high-seas games and
+  20 full races (Steady, Gentle, Hard) to a winner with, at every action: every escort and letter
+  paying exactly its fee to the bank, escorts only on the sailing turn, no raid creating money but an
+  indemnity or creating or destroying a lot, the dearest lot moved on a win and the raider damaged on
+  a loss, every raid on a laden rival on her leg within reach and in sight, no two raids by one ship
+  in a turn or any by a damaged one, never two letters for one captain, no escort kept in port, no
+  field before the rule arrives; off identical to the key absent to a winner, and on without piracy
+  identical to off; byte-identical replay and a JSON round trip with a privateer aboard; readers and
+  the AI on deep-frozen states. **Fairness under fog**: at each of the 35,249 computer decisions taken
+  under fog with a rival hidden, every hidden rival's hold and course were rewritten and its letter,
+  escort and policy flipped: no decision moved; the same surgery with the fog lifted moved 6,478, so
+  the test has teeth. In the 20-game sets the high seas saw 211 escorts, 38 letters and 94 raids (46
+  won, 43 of those indemnified), the full race 108, 39 and 60 (27 won).
+- **Everything else unchanged.** The sections written before this rule (fog, fog memory, contested
+  quays and their ladders) play the presets without the `privateers` key (`noPrivateers` in the
+  harness: absent means off), so their games and save bytes are exactly as before. With the rule off
+  every table and summary line is identical. The count rises from 492,343 to 492,493: the new
+  sections' 145, four "states privateers explicitly" preset checks, and one data-driven check in the
+  contested games, which play differently after the AI change below. The only summary lines that
+  moved are contested quays', from that change.
+- **Balance** (`npx tsx scripts/drive.ts --privateers-ladder 150`, about 3 minutes; seeds
+  `pv-ladder-0..149`, four computer captains, Steady):
+
+  | | to a winner | rounds mean / median (p10-p90) | round-30 leader won | escorts / letters / raids per game | wins racer p1 / spec p2 / fin p3 / racer p4 |
+  |---|---|---|---|---|---|
+  | High seas, off | 150/150 | 74.8 / 74 (41-105) | 85/144 | 0 / 0 / 0 | 66 / 36 / 24 / 24 |
+  | High seas, on | 150/150 | 77.0 / 78 (43-111) | 93/144 | 12.9 / 2.9 / 5.6 (422 of 835 won) | 65 / 26 / 33 / 26 |
+  | Full, off | 150/150 | 77.4 / 76 (43-116) | 65/148 | 0 / 0 / 0 | 79 / 11 / 15 / 45 |
+  | Full, on | 150/150 | 81.5 / 78 (47-122) | 54/147 | 12.3 / 2.9 / 5.8 (417 of 865 won) | 77 / 15 / 16 / 42 |
+
+  Every game finishes. Raids are visible (between five and six a game, half of them won: the
+  "pirates don't do anything" history in `EventCards.tsx` does not repeat), and racers make about
+  70% of them. The race runs about two rounds longer on the high seas (3%) and four in the full race
+  (5%, its p90 from 116 to 122); the split of wins and the round-30 leader's conversion move within
+  ±8 points (the high seas' speculator, 36 to 26, and the full race's leader, 65 to 54 of about 147,
+  are the largest moves, both near the edge of the noise, and worth watching). Most won raids are
+  indemnified, because the computer captains insure laden holds: the underwriters carry most of a
+  raid's cost and the defender loses the landing, not the money. Escorts almost never fight: an
+  escorted ship meets pirates so seldom that the 300 games with the rule on saw no boarding beaten
+  off (a first run saw two); they earn their fee as encounters never had. Nothing was tuned after
+  the fee.
+
+**The AI's quay sense (contested quays follow-up).**
+
+- **Planning.** A run's score now counts a wait at a quay the captain can see is full
+  (`quayOutlook`, `sim/quays.ts`: berths, and the berthed and waiting ships she can see, so under fog
+  only rivals in sight): `QUAY_WAIT_TURNS` 1 turn plus one for every rival already in its roads, but
+  only when she would reach it within `QUAY_LOOKAHEAD` 3 turns (further off the picture will have
+  changed). Applied to the source and the buyer of an empty ship's run and the buyer of a laden
+  ship's, never to the quay she lies at. Reading the quay is reading rivals, so like the other
+  knowledge handicaps the gentle captains (`seesRivals` false) go without it.
+- **Patience.** A ship in the roads that has not bought a berth sails on after `ROADS_PATIENCE` 2 of
+  her owner's turns: to her next best run elsewhere, else to the nearest quay she can see has room,
+  else the home port, which never fills. That needs to know when she anchored: `Ship.roadsTurn`,
+  written with `roads` and cleared with it (only with contested quays in force); `turnsInRoads` reads
+  it.
+- **Before and after** (`--contested-ladder 150`, which now also counts ship-turns lying in the
+  roads at turns' end, and those past two rounds; "before" is this code with the two changes switched
+  off, and reproduces session 21's table exactly):
+
+  | | rounds mean / median | round-30 leader won | bids per game | ship-turns in the roads per game (past two rounds) | wins racer p1 / spec p2 / fin p3 / racer p4 |
+  |---|---|---|---|---|---|
+  | Full, before | 78.2 / 77 | 55/146 | 0.2 | 5.2 (0.4) | 72 / 17 / 12 / 49 |
+  | Full, after | 77.7 / 75 | 62/147 | 0.2 | 4.5 (0.0) | 81 / 12 / 6 / 51 |
+  | Merchant, before | 83.8 / 87 | 69/142 | 0.4 | 4.3 (0.2) | 61 / 25 / 34 / 30 |
+  | Merchant, after | 84.8 / 84 | 67/140 | 0.2 | 2.8 (0.0) | 67 / 25 / 25 / 33 |
+  | High seas (forced on), before | 75.4 / 75 | 82/143 | 0.2 | 6.2 (0.7) | 49 / 29 / 49 / 23 |
+  | High seas (forced on), after | 77.9 / 80 | 75/143 | 0.2 | 4.4 (0.0) | 50 / 32 / 42 / 26 |
+
+  Time lost in the roads falls by 13 to 35%, and no ship waits past two rounds any more; game length
+  and the split of wins stay within the noise (the full race's financier, 12 to 6, is the largest
+  move). The suite's contested lines moved with it (merchant 60 arrivals in the roads, 49 berthings,
+  24 bids before; 63, 37, 20 after; full race 18, 12, 3 before; 38, 20, 8 after: more ships reach the
+  quays and fewer wait for a berth), and the contested round-trip test now looks along a few seeds
+  for a ship in the roads, since its first seed no longer leaves one there at a turn's end.
+
+**Interface for the chart and HUD** (all pure, in `sim/privateers.ts` unless said):
+
+- Actions: `HIRE_ESCORT {shipId}`, `TAKE_MARQUE {shipId}`, `RAID {shipId, targetId}`.
+- State: `Hazards.privateers`; `Ship.sailedTurn` (turn she cleared port), `Ship.escorted`,
+  `Ship.marque`, `Ship.raidedTurn`; `Ship.roadsTurn` (contested quays). Log kinds `escort` (hired:
+  `data.fee`, `data.risk`; boarding beaten off: `data.beatenOff` 1) and `raid` (`shipId`, `targetId`,
+  `attackerId`, `defenderId`, `attack`, `defence` totals, `won` 1/0, and on a win `good`, `paid`,
+  `indemnity`); a letter is a `fitting` line with `data.fitting` `'marque'` (and `from` when moved).
+- Readers: `privateersOn(state)`; `isArmed(state, ship)`; `escortFee(state, ship)`,
+  `escortRisk(state, ship)`, `escortRefusal(state, shipId)` (reason or null); `marqueRefusal(state,
+  shipId)`, `privateerOf(state, captainId)`; `raidTargets(state, shipId)` (fog-aware),
+  `raidRefusal(state, shipId, targetId?)` ("No laden rival within 3 points", "She has no letter of
+  marque", "She is damaged: repair her first", ...), `raidOdds(state, shipId, targetId)` (`attack`,
+  `defence`, `chance`, `prize`), `raidBonuses`, `raidChance`, `raidGap`, `raidPrize`; constants
+  `RAID_REACH`, `MARQUE_FEE`, `ESCORT_FEE` (`sim/rules.ts`). Contested quays: `quayOutlook(state,
+  port, viewerId)` (`berths`, `berthed`, `waiting`, `rivalsWaiting`, `full`, fog-aware) for the hover
+  card's "Berths: 2 of 2 (1 waiting)", and `turnsInRoads(state, ship)`.
+- Left to the UI: the lobby greying the switch without piracy ("Needs pirates"; the sim already
+  treats it as off); the alert feed's fog filter should treat `escort` lines as positional (a hired
+  escort says a rival ship has just cleared port); event cards for raids involving the viewer; the
+  cannon sound.
+
 ### Session 21 (2026-12-20) — fog memory, and contested quays (phase 3, AUTHORED)
 
 Two rules-engine pieces of the Command Deck's phase 3 (`tea-race-element-design.md` §8.1 and §8.2).

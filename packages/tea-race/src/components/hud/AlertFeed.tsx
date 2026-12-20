@@ -21,7 +21,7 @@ import { BOUNTY_PER_UNIT, GLUT_FACTOR, SHORTAGE_FACTOR } from '../../sim/events'
 import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH } from '../../sim/rules';
 import type { Captain, GameState, LogEntry, LogKind, PortId, WorldEvent } from '../../sim/types';
 import { portInText } from './geo';
-import { IconBounty, IconContested, IconDeclare, IconEmbargo, IconFold, IconGlut, IconShortage, IconStrike } from './HudIcons';
+import { IconBounty, IconContested, IconDeclare, IconEmbargo, IconEscort, IconFold, IconGlut, IconPrivateer, IconRaid, IconShortage, IconStrike } from './HudIcons';
 
 const TONE: Partial<Record<LogKind, string>> = {
   deliver: HUD.gain,
@@ -76,6 +76,8 @@ export interface AlertFeedProps {
   viewerId?: string | null;
   /** The ships on the board, to tell whose ship a bid put out. */
   ships?: { id: string; ownerId: string }[];
+  /** Escorts and privateers are in force (8.3): a chip and a line under "In force", raids marked. */
+  privateers?: boolean;
 }
 
 /** One line of the feed: a log entry, or several of one action folded together. */
@@ -91,6 +93,8 @@ interface Line {
    * anchoring off a full quay, 'bid' for a berth taken by a bid (`displaced` names the ship put out).
    */
   quay?: { kind: 'roads' | 'bid'; displaced?: string };
+  /** The sim's facts for the line (raids, escorts, payouts), for its tone. */
+  data?: LogEntry['data'];
 }
 
 const BUY = /^(.+?) loads (.+?) at (.+?) for £([\d,]+)/;
@@ -123,7 +127,7 @@ export function groupLines(entries: LogEntry[]): Line[] {
     }
     const d = e.data;
     const quay: Line['quay'] = d?.displaced !== undefined ? { kind: 'bid', displaced: String(d.displaced) } : d?.roads ? { kind: 'roads' } : undefined;
-    out.push({ key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portInText(e.text), ...(quay ? { quay } : {}) });
+    out.push({ key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portInText(e.text), ...(quay ? { quay } : {}), ...(d ? { data: d } : {}) });
   }
   for (const g of buys.values()) {
     if (g.line.seqs.length < 2) continue;
@@ -157,13 +161,36 @@ function effect(e: WorldEvent): string {
   }
 }
 
-export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], fog = false, contested = false, viewerId = null, ships = [] }: AlertFeedProps) {
+/**
+ * Escorts and privateers (8.3), as the viewer feels them: a raid she won or beat off is a gain, one
+ * that cost her a lot or damaged her privateer a loss; pirates beaten off by her own escort a gain;
+ * the underwriters paying her a gain; a rival taking a letter of marque a warning. Undefined for
+ * anything else (the kind's own tone applies).
+ */
+export function privateerTone(kind: LogKind, captainId: string | null, data: LogEntry['data'] | undefined, viewerId: string | null): 'gain' | 'loss' | 'warn' | undefined {
+  if (kind === 'raid' && data) {
+    const won = Number(data.won) === 1;
+    if (data.attackerId === viewerId) return won ? 'gain' : 'loss';
+    if (data.defenderId === viewerId) return won ? 'loss' : 'gain';
+    return 'warn';
+  }
+  if (kind === 'escort' && data?.beatenOff) return captainId === viewerId ? 'gain' : undefined;
+  if (kind === 'insurance' && data?.indemnity !== undefined && captainId === viewerId) return 'gain';
+  if (kind === 'fitting' && data?.fitting === 'marque' && captainId !== viewerId) return 'warn';
+  return undefined;
+}
+
+export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], fog = false, contested = false, viewerId = null, ships = [], privateers = false }: AlertFeedProps) {
   const lines = useMemo(() => {
     const recent = log.filter(e => !QUIET.has(e.kind) && e.round >= round - 1);
     return groupLines(recent).slice(-limit).reverse();
   }, [log, round, limit]);
   const colourOf = (id: string | null) => captains.find(c => c.id === id)?.colour ?? UI.textFaint;
-  const inForce = events.length + (declaration ? 1 : 0) + (fog ? 1 : 0) + (contested ? 1 : 0);
+  const inForce = events.length + (declaration ? 1 : 0) + (fog ? 1 : 0) + (contested ? 1 : 0) + (privateers ? 1 : 0);
+  const toneOf = (l: Line): string | undefined => {
+    const t = privateerTone(l.kind, l.captainId, l.data, viewerId);
+    return t === 'gain' ? HUD.gain : t === 'loss' ? HUD.loss : t === 'warn' ? UI.warn : undefined;
+  };
   // A berth taken from the viewer is a loss to her; one she took, a gain; anyone else's, a warning.
   const quayTone = (l: Line): string | undefined => {
     if (!l.quay) return undefined;
@@ -246,6 +273,12 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
               <span>Berths are few: a ship off a full quay waits in the roads, or bids (H) to put out one lying idle.</span>
             </div>
           )}
+          {privateers && (
+            <div className="tr-inforce__fog tr-inforce__privateers" role="note">
+              <span className="tr-fog-chip"><IconPrivateer size={14} />Privateers</span>
+              <span>Hire an escort the turn she sails (G). An armed ship with a letter of marque (M) may raid a laden rival on her leg (X).</span>
+            </div>
+          )}
           {events.length > 0 && (
             <div className="tr-inforce__chips">
               {events.map(e => {
@@ -299,11 +332,21 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
             const body = (
               <>
                 <span className="tr-alert-dot" style={{ background: colourOf(l.captainId) }} />
-                <span style={{ flex: 1, minWidth: 0, color: quayTone(l) ?? TONE[l.kind] ?? text }}>
+                <span style={{ flex: 1, minWidth: 0, color: quayTone(l) ?? toneOf(l) ?? TONE[l.kind] ?? text }}>
                   {l.key === liveLine && <span className="tr-alert-now">Now</span>}
                   {l.quay && (
                     <span className="tr-alert-quay" aria-label={l.quay.kind === 'bid' ? 'Berth contested: ' : 'Quay full: '}>
                       <IconContested size={13} />
+                    </span>
+                  )}
+                  {(l.kind === 'raid' || (l.kind === 'escort' && l.data?.beatenOff)) && (
+                    <span className="tr-alert-raid" aria-label={l.kind === 'raid' ? 'Raid: ' : 'Escort: '}>
+                      {l.kind === 'raid' ? <IconRaid size={13} /> : <IconEscort size={13} />}
+                    </span>
+                  )}
+                  {l.kind === 'fitting' && l.data?.fitting === 'marque' && l.captainId !== viewerId && (
+                    <span className="tr-alert-raid" aria-label="Letter of marque: ">
+                      <IconPrivateer size={13} />
                     </span>
                   )}
                   {l.text}

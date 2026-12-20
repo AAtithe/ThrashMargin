@@ -149,7 +149,7 @@ function onLand(): ((x: number, y: number) => boolean) | null {
   return landTest;
 }
 
-function roadsDirOf(portId: string): { x: number; y: number } {
+export function roadsDirOf(portId: string): { x: number; y: number } {
   const hit = roadsDir.get(portId);
   if (hit) return hit;
   const p = PORT_POINTS[portId];
@@ -474,6 +474,9 @@ export interface SeaName {
   leader: { x1: number; y1: number; x2: number; y2: number } | null;
   /** Which place won: 's', 'n', 'e', 'w', or the same with '2'/'3' a step further out. */
   place: string;
+  /** Her sprite's centre and the name drawn, so the name can be kept inside the pane later. */
+  c: { x: number; y: number };
+  text: string;
 }
 
 export interface SeaCrowd {
@@ -526,7 +529,7 @@ function seaNameGeom(c: { x: number; y: number }, text: string, place: (typeof S
     else if (k === 'e') leader = { x1: c.x + 18 * lift, y1: c.y - 9 * lift, x2: box.x0, y2: y - 3 * lift };
     else leader = { x1: c.x - 14 * lift, y1: c.y - 9 * lift, x2: box.x1, y2: y - 3 * lift };
   }
-  return { id: '', x, y, anchor, box, leader, place: key };
+  return { id: '', x, y, anchor, box, leader, place: key, c, text };
 }
 
 /**
@@ -659,4 +662,129 @@ export function layoutSeaNames(
     boxes.push({ id: s.id, box: best.box });
   }
   return { names, crowds, boxes, openCrowd };
+}
+
+/**
+ * Keep a sea name inside the visible stretch of the pane (`left`, `right`: this copy's visible
+ * edges in chart units, `pad` the margin). A name beside her east or west that would run off an
+ * edge flips to her other side when that fits; any other name slides inward, its leader line
+ * following. A ship wholly off the visible stretch gets null (draw nothing in this copy). Returns
+ * the same object when nothing moves. Display only, per frame, cheap: the layout itself never
+ * reads the pan.
+ */
+export function seaNameInside(n: SeaName, lift: number, left: number, right: number, pad: number): SeaName | null {
+  // A ship wholly off the visible stretch has no name drawn there (half a name at the edge reads
+  // as junk, as with port names); while any of her sprite is on it, her name is kept inside.
+  if (n.c.x + 18 * lift < left || n.c.x - 14 * lift > right) return null;
+  const lo = left + pad;
+  const hi = right - pad;
+  if (n.box.x0 >= lo && n.box.x1 <= hi) return n;
+  const k = n.place[0];
+  if (k === 'e' || k === 'w') {
+    const want = (k === 'e' ? 'w' : 'e') + n.place.slice(1);
+    const place = SEA_PLACES.find(p => p[0] === want);
+    if (place) {
+      const g = seaNameGeom(n.c, n.text, place, lift);
+      if (g.box.x0 >= lo && g.box.x1 <= hi) return { ...g, id: n.id };
+    }
+  }
+  const dx = slideInside(n.box, lo, hi);
+  if (!dx) return n;
+  return {
+    ...n,
+    x: n.x + dx,
+    box: shift(n.box, dx, 0),
+    leader: n.leader ? { ...n.leader, x2: n.leader.x2 + dx } : null,
+  };
+}
+
+/** A tag moved sideways by `dx` chart units (rows, chip and box together). */
+export function shiftTag(g: BerthTagGeom, dx: number): BerthTagGeom {
+  if (!dx) return g;
+  return {
+    rows: g.rows.map(r => ({ ...r, left: r.left + dx })),
+    chip: g.chip ? { ...g.chip, x: g.chip.x + dx } : null,
+    box: shift(g.box, dx, 0),
+  };
+}
+
+/** How far to move a box sideways to bring it inside [lo, hi] (0 if it is, or cannot fit). */
+function slideInside(b: Box, lo: number, hi: number): number {
+  if (b.x1 - b.x0 > hi - lo) return 0;
+  if (b.x0 < lo) return lo - b.x0;
+  if (b.x1 > hi) return hi - b.x1;
+  return 0;
+}
+
+/**
+ * The same for a tag anchored at `ax` (its named ship): slid inside the visible stretch while
+ * some of that ship's sprite is on it, null (not drawn in this copy) when none is.
+ */
+export function tagInside(g: BerthTagGeom, ax: number, left: number, right: number, pad: number, lift: number): BerthTagGeom | null {
+  if (ax + 18 * lift < left || ax - 14 * lift > right) return null;
+  return shiftTag(g, slideInside(g.box, left + pad, right - pad));
+}
+
+/**
+ * Ships at sea whose sprites would lie on each other on screen (two clippers at almost the same
+ * point off Bombay) are fanned apart sideways, as berths fan along a quay: display only. Ships whose
+ * sprites come within `FAN_STEP` of each other across and within most of a sprite's height up and
+ * down are one group; the group is spread west to east (ties by ship id, so it is deterministic)
+ * at least `FAN_STEP` apart, centred where the group was, so no ship moves further than the fan
+ * needs. Returns each moved ship's offset in chart units at this `lift`; ships not moved are absent.
+ */
+export const FAN_STEP = 30;
+export function fanSea(
+  ships: { id: string; c: { x: number; y: number } }[],
+  lift: number,
+  /** Sprites that do not move (ships berthed or at anchor): a ship at sea on one steps aside. */
+  fixed: { x: number; y: number }[] = [],
+): Record<string, { x: number; y: number }> {
+  const out: Record<string, { x: number; y: number }> = {};
+  const n = ships.length;
+  if (n === 0) return out;
+  const step = FAN_STEP * lift;
+  const tall = 24 * lift;
+  const parent = ships.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const wrapDx = (a: number, b: number) => {
+    let d = b - a;
+    if (d > VB_WIDTH / 2) d -= VB_WIDTH;
+    if (d < -VB_WIDTH / 2) d += VB_WIDTH;
+    return d;
+  };
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++)
+      if (Math.abs(wrapDx(ships[i].c.x, ships[j].c.x)) < step && Math.abs(ships[i].c.y - ships[j].c.y) < tall) parent[find(i)] = find(j);
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) groups.set(find(i), [...(groups.get(find(i)) ?? []), i]);
+  for (const idx of groups.values()) {
+    if (idx.length < 2) continue;
+    const x0 = ships[idx[0]].c.x;
+    // West to east, unwrapped about the first ship; ties by id.
+    const list = idx
+      .map(i => ({ id: ships[i].id, x: x0 + wrapDx(x0, ships[i].c.x) }))
+      .sort((a, b) => a.x - b.x || (a.id < b.id ? -1 : 1));
+    const target = list.map(s => s.x);
+    for (let k = 1; k < target.length; k++) target[k] = Math.max(target[k], target[k - 1] + step);
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const back = mean(list.map(s => s.x)) - mean(target);
+    list.forEach((s, k) => {
+      const dx = target[k] + back - s.x;
+      if (Math.abs(dx) > 0.01) out[s.id] = { x: dx, y: 0 };
+    });
+  }
+  // Then off any sprite that stays put: away from it, by just enough (once, so it stays small).
+  if (fixed.length)
+    for (const s of ships) {
+      const at = s.c.x + (out[s.id]?.x ?? 0);
+      let push = 0;
+      for (const f of fixed) {
+        const d = wrapDx(f.x, at + push);
+        if (Math.abs(d) >= step || Math.abs(f.y - s.c.y) >= tall) continue;
+        push += d >= 0 ? step - d : -step - d;
+      }
+      if (push) out[s.id] = { x: (out[s.id]?.x ?? 0) + push, y: 0 };
+    }
+  return out;
 }

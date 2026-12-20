@@ -22,6 +22,8 @@ import { HOME_PORT, portName } from '../sim/content';
 import { COMPANIES, STOCK_IDS, standing } from '../sim/stocks';
 import { assetValue } from '../sim/actions';
 import { insurancePremium } from '../sim/hazards';
+import { marqueRefusal, privateerOf, privateersOn } from '../sim/privateers';
+import { MARQUE_FEE } from '../sim/rules';
 import { FONT, UI, money } from '../theme';
 import { Button, Label, MarkCheck, MarkTrend, Panel, bodySmall, dataText, tile } from './ui';
 import { Counted } from './Motion';
@@ -461,6 +463,25 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                             </span>
                           )}
                         </Button>
+                        {/* Escorts and privateers (8.3): the letter sits with the guns it needs. */}
+                        {privateersOn(state) && (() => {
+                          const refusal = marqueRefusal(state, ship.id);
+                          const holder = privateerOf(state, captain.id);
+                          return (
+                            <Button
+                              disabled={!enabled || refusal !== null}
+                              disabledReason={ship.marque ? '' : why(refusal)}
+                              title={
+                                `A letter of marque lets an armed ship raise the flag on a rival's laden ship on her leg ` +
+                                `and take her dearest lot. One letter a captain` +
+                                (holder && holder.id !== ship.id ? `: taking it here moves it from ${holder.name}.` : '.')
+                              }
+                              onClick={() => dispatch({ type: 'TAKE_MARQUE', shipId: ship.id })}
+                            >
+                              {ship.marque ? <><MarkCheck /> Letter of marque</> : `Letter of marque (${money(MARQUE_FEE)})`}
+                            </Button>
+                          );
+                        })()}
                       </>
                     )}
                   </div>

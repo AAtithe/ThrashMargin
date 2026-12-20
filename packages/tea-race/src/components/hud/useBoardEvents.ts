@@ -16,13 +16,16 @@ import type { Captain, GameAction, LogEntry, PortId, Ship } from '../../sim/type
 import { play, type Cue } from '../../audio/sound';
 import { portInText } from './geo';
 
-export type PulseKind = 'sale' | 'load' | 'storm' | 'pirate' | 'arrive';
+export type PulseKind = 'sale' | 'load' | 'storm' | 'pirate' | 'arrive' | 'raid' | 'escort';
 
 export interface ChartPulse {
-  portId: PortId;
+  /** Where it happened; '' for a burst on a ship at sea (`shipId`), which the chart places on her. */
+  portId: PortId | '';
   kind: PulseKind;
   colour: string;
   nonce: number;
+  /** Escorts and privateers: the ship at sea the burst stands on (a raid's defender, an escort hired). */
+  shipId?: string;
 }
 
 const KIND: Partial<Record<LogEntry['kind'], PulseKind>> = {
@@ -31,10 +34,13 @@ const KIND: Partial<Record<LogEntry['kind'], PulseKind>> = {
   deliver: 'sale',
   buy: 'load',
   arrive: 'arrive',
+  raid: 'raid',
+  escort: 'escort',
 };
 /** Which pulse wins when one step writes several lines. */
-const RANK: Record<PulseKind, number> = { pirate: 5, storm: 4, sale: 3, arrive: 2, load: 1 };
+const RANK: Record<PulseKind, number> = { raid: 6, pirate: 5, storm: 4, sale: 3, escort: 2.5, arrive: 2, load: 1 };
 
+/** Raids and escorts carry their own cue rules (below): only one involving the viewer fires a gun. */
 const CUE: Partial<Record<PulseKind, Cue>> = { storm: 'rumble', pirate: 'cannon', sale: 'coin' };
 
 export interface BoardEvents {
@@ -50,8 +56,13 @@ export function useBoardEvents(args: {
   /** The action behind the step on screen, while a replay plays (it names the ship, so the port). */
   action: GameAction | null;
   viewerId: string | null;
+  /**
+   * Whether the viewer may see a ship (fog of the sea): a burst on a ship at sea is drawn only on one
+   * she can see, or the chart would show where an unseen rival is. Omitted: every ship.
+   */
+  seesShip?: (shipId: string) => boolean;
 }): BoardEvents {
-  const { log, ships, captains, action, viewerId } = args;
+  const { log, ships, captains, action, viewerId, seesShip } = args;
   const seen = useRef<number | null>(null);
   const [out, setOut] = useState<BoardEvents>({ pulse: null, fresh: EMPTY });
   const top = log && log.length ? log[log.length - 1].seq : -1;
@@ -77,10 +88,16 @@ export function useBoardEvents(args: {
     const ship = shipId ? ships.find(s => s.id === shipId) : null;
     let pulse: ChartPulse | null = null;
     if (best) {
-      const port = portInText(best.entry.text) ?? ship?.location ?? null;
-      if (port && PORT_BY_ID[port]) {
-        const colour = captains.find(c => c.id === best!.entry.captainId)?.colour ?? 'var(--tr-brass)';
-        pulse = { portId: port, kind: best.kind, colour, nonce: best.entry.seq };
+      const colour = captains.find(c => c.id === best!.entry.captainId)?.colour ?? 'var(--tr-brass)';
+      if (best.kind === 'raid' || best.kind === 'escort') {
+        // At sea: on the raid's defender (where the flag went up), or the escorted ship.
+        const at = String(best.entry.data?.targetId ?? best.entry.data?.shipId ?? '');
+        if (at && ships.some(s => s.id === at) && (!seesShip || seesShip(at))) {
+          pulse = { portId: '', shipId: at, kind: best.kind, colour, nonce: best.entry.seq };
+        }
+      } else {
+        const port = portInText(best.entry.text) ?? ship?.location ?? null;
+        if (port && PORT_BY_ID[port]) pulse = { portId: port, kind: best.kind, colour, nonce: best.entry.seq };
       }
     }
     setOut({ pulse, fresh: new Set(fresh.map(e => e.seq)) });
@@ -88,8 +105,15 @@ export function useBoardEvents(args: {
     // Sound: the strongest cue of the step. The player's own cast-off creaks; their own sale (or any
     // rival's, as the replay narrates it) clinks; storms and pirates are heard whoever they hit.
     const mineSailed = fresh.some(e => e.kind === 'sail' && e.captainId === viewerId);
+    // Escorts and privateers: a gun for a raid the viewer made or suffered, or pirates her escort beat off.
+    const myFight = fresh.some(
+      e =>
+        (e.kind === 'raid' && viewerId !== null && (e.data?.attackerId === viewerId || e.data?.defenderId === viewerId)) ||
+        (e.kind === 'escort' && !!e.data?.beatenOff && e.captainId === viewerId),
+    );
     const cue = best ? CUE[best.kind] : undefined;
-    if (cue) play(cue);
+    if (myFight) play('cannon');
+    else if (cue) play(cue);
     else if (mineSailed) play('creak');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [top]);

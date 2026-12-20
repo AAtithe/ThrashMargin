@@ -43,6 +43,7 @@ import {
   DECLARATION_TURNS,
   FITTING_PRICES,
   LOG_LIMIT,
+  MARQUE_FEE,
   MAX_SHIPS,
   CONTRACT_LIFE_ROUNDS,
   freshness,
@@ -108,6 +109,17 @@ import {
 import { nextAiAction } from './ai';
 import { rememberSea } from './fog';
 import { berthPrice, berthTarget, berthsAt, berthedAt, contestedOn, quayFull } from './quays';
+import {
+  escortFee,
+  escortRefusal,
+  escortRisk,
+  marqueRefusal,
+  privateerOf,
+  privateersOn,
+  raidBonuses,
+  raidPrizeIndex,
+  raidRefusal,
+} from './privateers';
 import type {
   Captain,
   ContractFill,
@@ -119,6 +131,14 @@ import type {
   LogKind,
   Ship,
 } from './types';
+
+
+/**
+ * A captain's name in the possessive. A solo game's human is called "You", and "You's" is not
+ * English: she becomes "your" ("Your" at the start of a sentence).
+ */
+const possessive = (name: string, capital = false): string =>
+  name === 'You' ? (capital ? 'Your' : 'your') : `${name}'s`;
 
 const money = (n: number) => `£${n.toLocaleString('en-GB')}`;
 
@@ -256,7 +276,7 @@ function resolveDeclaration(state: GameState): GameState {
   s = log(
     s,
     'lapse',
-    `${captain.name}'s claim collapses: ${missing.join(', ')}. The company is broken up.`,
+    `${possessive(captain.name, true)} claim collapses: ${missing.join(', ')}. The company is broken up.`,
     captain.id,
   );
   if (heir) {
@@ -596,6 +616,7 @@ const RULE_NAMES: Partial<Record<keyof import('./types').Hazards, string>> = {
   hostileBids: 'hostile bids',
   fog: 'fog of the sea',
   contested: 'contested quays',
+  privateers: 'escorts and privateers',
 };
 
 /**
@@ -622,7 +643,11 @@ function turnTheEra(state: GameState): GameState {
 
   // A captain who levelled twice in one round arrives two stages on, and is told about both.
   const passed = schedule.filter(e => e.era > (state.era ?? 1) && e.era <= era.era);
-  const arrived = passed.flatMap(e => e.brings).filter(k => hazards[k]).map(k => RULE_NAMES[k] ?? k);
+  // Escorts and privateers ride on piracy: without it they never come into play, so are not announced.
+  const arrived = passed
+    .flatMap(e => e.brings)
+    .filter(k => hazards[k] && !(k === 'privateers' && !hazards.piracy))
+    .map(k => RULE_NAMES[k] ?? k);
   const byLevel = era.level !== undefined && levelDriven(plan, state.rules);
   return log(
     s,
@@ -881,6 +906,17 @@ function applyPiracy(state: GameState, ship: Ship, captainId: string): GameState
   s = gainXp(s, captainId, XP_FOR.weathered);
 
   const covered = ship.insured ? indemnityFor(outcome, ship) : 0;
+
+  if (outcome.kind === 'beatenOff') {
+    // Escorts and privateers: her escort fought them off. Nothing lost.
+    return log(
+      s,
+      'escort',
+      `Pirates try to take ${ship.name}, and her escort beats them off.`,
+      captainId,
+      { shipId: ship.id, beatenOff: 1 },
+    );
+  }
 
   if (outcome.kind === 'ransom') {
     s = updateCaptain(s, captainId, { cash: captain.cash - outcome.amount + covered });
@@ -1232,7 +1268,7 @@ function doAnswerLetter(state: GameState, accept: boolean): GameState {
       return log(
         s,
         'wager',
-        `${captain.name} matches ${rival.name}'s ${money(stake)}: first of the two to land ${goodName(card.good)} at ${portName(card.destination)} takes both stakes.`,
+        `${captain.name} matches ${possessive(rival.name)} ${money(stake)}: first of the two to land ${goodName(card.good)} at ${portName(card.destination)} takes both stakes.`,
         captain.id,
         { wagerId: wager.id, rivalId: rival.id, stake, opened: 1 },
       );
@@ -1275,7 +1311,7 @@ function settleThePost(state: GameState): GameState {
     if (lapsed.length) {
       s = updateCaptain(s, now.id, { errands: (now.errands ?? []).filter(e => s.round <= e.byRound) });
       for (const e of lapsed) {
-        s = log(s, 'letter', `${now.name}'s dispatches for ${portName(e.port)} are overdue. The ${money(e.bond)} bond is forfeit.`, now.id, {
+        s = log(s, 'letter', `${possessive(now.name, true)} dispatches for ${portName(e.port)} are overdue. The ${money(e.bond)} bond is forfeit.`, now.id, {
           kind: 'dispatch',
           failed: 1,
           bond: e.bond,
@@ -1304,7 +1340,7 @@ function collectPatron(state: GameState, captainId: string): GameState {
     s,
     'letter',
     left > 0
-      ? `${captain.name}'s patron takes ${money(paid)}; ${money(left)} is still owed, and comes off the next landing.`
+      ? `${possessive(captain.name, true)} patron takes ${money(paid)}; ${money(left)} is still owed, and comes off the next landing.`
       : `${captain.name} repays the patron in full: ${money(paid)}.`,
     captainId,
     { kind: 'patron', repaid: paid, owed: left },
@@ -1367,8 +1403,8 @@ function onArrival(state: GameState, shipId: string): GameState {
 
 /** A ship without her quay fields, for when she sails: only touched when she has them. */
 function clearQuay(ship: Ship): Ship {
-  if (ship.roads === undefined && ship.berthedTurn === undefined) return ship;
-  const { roads: _r, berthedTurn: _b, ...rest } = ship;
+  if (ship.roads === undefined && ship.berthedTurn === undefined && ship.roadsTurn === undefined) return ship;
+  const { roads: _r, berthedTurn: _b, roadsTurn: _w, ...rest } = ship;
   return rest;
 }
 
@@ -1377,12 +1413,18 @@ function clearQuay(ship: Ship): Ship {
  * Nothing at all without the rule, so a game without it keeps its exact shape.
  */
 function arriveAtQuay(state: GameState, shipId: string): GameState {
+  // Escorts and privateers: the escort parts and the passage is over when she ties up.
+  const tied = state.ships.find(x => x.id === shipId);
+  if (tied && (tied.escorted !== undefined || tied.sailedTurn !== undefined)) {
+    const { escorted: _e, sailedTurn: _t, ...rest } = tied;
+    state = replaceShip(state, rest);
+  }
   if (!contestedOn(state)) return state;
   const ship = state.ships.find(x => x.id === shipId);
   if (!ship || ship.location === null) return state;
   const port = ship.location;
   if (!quayFull(state, port, ship.id)) return replaceShip(state, { ...ship, berthedTurn: state.turn });
-  const s = replaceShip(state, { ...clearQuay(ship), roads: true });
+  const s = replaceShip(state, { ...clearQuay(ship), roads: true, roadsTurn: state.turn });
   const cap = berthsAt(port);
   return log(
     s,
@@ -1401,7 +1443,7 @@ function berthFromRoads(state: GameState, captainId: string): GameState {
     if (!ship.roads || ship.location === null) continue;
     const now = s.ships.find(x => x.id === ship.id)!;
     if (quayFull(s, ship.location, ship.id)) continue;
-    const { roads: _r, ...rest } = now;
+    const { roads: _r, roadsTurn: _w, ...rest } = now;
     s = replaceShip(s, { ...rest, berthedTurn: s.turn });
     s = log(s, 'arrive', `A berth frees at ${portName(ship.location)} and ${ship.name} warps in alongside.`, captainId, {
       shipId: ship.id,
@@ -1436,15 +1478,15 @@ function doBidBerth(state: GameState, shipId: string, amount: number): GameState
   if (!target) return state;
 
   let s = updateCaptain(state, captain.id, { cash: captain.cash - amount });
-  s = replaceShip(s, { ...clearQuay(target), roads: true });
-  const { roads: _r, ...rest } = ship;
+  s = replaceShip(s, { ...clearQuay(target), roads: true, roadsTurn: s.turn });
+  const { roads: _r, roadsTurn: _w, ...rest } = ship;
   s = replaceShip(s, { ...rest, berthedTurn: s.turn });
   const rival = s.captains.find(c => c.id === target.ownerId);
   s = log(
     s,
     'arrive',
     `${ship.name} pays the harbour master ${money(amount)} for a berth at ${portName(port)}, and ` +
-      `${rival ? `${rival.name}'s ` : ''}${target.name} is warped out to the roads.`,
+      `${rival ? `${possessive(rival.name, true)} ` : ''}${target.name} is warped out to the roads.`,
     captain.id,
     { shipId: ship.id, displaced: target.id, bid: amount, port, berths: berthedAt(s, port).length },
   );
@@ -1703,7 +1745,8 @@ function doSailTo(
   // £750, and could not be raided. Four hundred rounds tied up at Bombay. An unpayable bill must
   // never be able to hold a ship alongside, and a lapsed policy is what really happens.
   let s: GameState = state;
-  let hull = plotted;
+  // Escorts and privateers: an escort may be hired on the turn she clears port, and only then.
+  let hull = privateersOn(state) ? { ...plotted, sailedTurn: state.turn } : plotted;
   if (ship.insured && state.hazards?.piracy) {
     const risk = routeRisk(ship.location, plotted.voyage!.route, seasonOf(state.round));
     const premium = insurancePremium(ship.hold.reduce((n, l) => n + l.paid, 0), risk);
@@ -1711,7 +1754,7 @@ function doSailTo(
     if (premium <= 0) {
       // fall through: no charge, no entry, and the policy simply does not bite this voyage.
     } else if (captain.cash < premium) {
-      hull = { ...plotted, insured: false };
+      hull = { ...hull, insured: false };
       s = log(
         s,
         'insurance',
@@ -2229,6 +2272,115 @@ function doSetInsurance(state: GameState, shipId: string, insured: boolean): Gam
   );
 }
 
+// ---------------------------------------------------------------------------
+// Escorts and privateers — see sim/privateers.ts.
+// ---------------------------------------------------------------------------
+
+/** An escort for the passage, on the turn she cleared port, priced by the route's risk. */
+function doHireEscort(state: GameState, shipId: string): GameState {
+  if (!privateersOn(state)) return state;
+  const ship = ownShip(state, shipId);
+  if (!ship || escortRefusal(state, shipId) !== null) return state;
+  const captain = activeCaptain(state);
+  const fee = escortFee(state, ship);
+  let s = updateCaptain(state, captain.id, { cash: captain.cash - fee });
+  s = replaceShip(s, { ...ship, escorted: true });
+  return log(
+    s,
+    'escort',
+    `${ship.name} takes an escort for the passage, at ${money(fee)}.`,
+    captain.id,
+    { shipId: ship.id, fee, risk: Math.round(escortRisk(state, ship) * 100) },
+  );
+}
+
+/** A letter of marque for an armed ship, at a quay. Moves the captain's letter if another ship had it. */
+function doTakeMarque(state: GameState, shipId: string): GameState {
+  if (!privateersOn(state)) return state;
+  const ship = ownShip(state, shipId);
+  if (!ship || marqueRefusal(state, shipId) !== null) return state;
+  const captain = activeCaptain(state);
+  let s = updateCaptain(state, captain.id, { cash: captain.cash - MARQUE_FEE });
+  const old = privateerOf(s, captain.id);
+  if (old) {
+    const { marque: _m, ...rest } = old;
+    s = replaceShip(s, rest);
+  }
+  s = replaceShip(s, { ...s.ships.find(x => x.id === ship.id)!, marque: true });
+  return log(
+    s,
+    'fitting',
+    `${ship.name} takes out a letter of marque at ${portName(ship.location!)} for ${money(MARQUE_FEE)}${
+      old ? `; ${old.name} gives hers up` : ''
+    }. She may raise the flag on a laden rival.`,
+    captain.id,
+    { shipId: ship.id, fitting: 'marque', price: MARQUE_FEE, ...(old ? { from: old.id } : {}) },
+  );
+}
+
+/**
+ * A privateer raises the flag on a rival's laden ship on her leg: 2d6 and her bonuses against 2d6
+ * and the defender's, ties to the defender. A win takes the defender's dearest lot (indemnified to
+ * an insured defender by her underwriters); a loss damages the privateer. Public.
+ */
+function doRaid(state: GameState, shipId: string, targetId: string): GameState {
+  if (!privateersOn(state)) return state;
+  const ship = ownShip(state, shipId);
+  if (!ship || typeof targetId !== 'string' || raidRefusal(state, shipId, targetId) !== null) return state;
+  const target = state.ships.find(x => x.id === targetId)!;
+  const captain = activeCaptain(state);
+  const defender = state.captains.find(c => c.id === target.ownerId)!;
+  const { attack, defence } = raidBonuses(state, ship, target);
+  const a = roll2d6(state.rngSeed);
+  const d = roll2d6(a.seed);
+  const won = a.total + attack > d.total + defence;
+  let s: GameState = { ...state, rngSeed: d.seed, sailPoints: { ...state.sailPoints, [ship.id]: 0 } };
+  const facts = {
+    shipId: ship.id,
+    targetId: target.id,
+    attackerId: captain.id,
+    defenderId: defender.id,
+    attack: a.total + attack,
+    defence: d.total + defence,
+    won: won ? 1 : 0,
+  };
+  if (!won) {
+    s = replaceShip(s, { ...ship, raidedTurn: s.turn, damaged: true });
+    return log(
+      s,
+      'raid',
+      `${ship.name} raises the flag on ${possessive(defender.name)} ${target.name} and is beaten off, damaged ` +
+        `(${a.total + attack} against ${d.total + defence}).`,
+      captain.id,
+      facts,
+    );
+  }
+  const i = raidPrizeIndex(target);
+  const lot = target.hold[i];
+  s = replaceShip(s, { ...target, hold: target.hold.filter((_, k) => k !== i) });
+  s = replaceShip(s, { ...ship, raidedTurn: s.turn, hold: [...ship.hold, lot] });
+  const covered = target.insured ? lot.paid : 0;
+  s = log(
+    s,
+    'raid',
+    `${ship.name} raises the flag on ${possessive(defender.name)} ${target.name} and takes her ${goodName(lot.good)} ` +
+      `(${a.total + attack} against ${d.total + defence}).`,
+    captain.id,
+    { ...facts, good: lot.good, paid: lot.paid, ...(covered > 0 ? { indemnity: covered } : {}) },
+  );
+  if (covered > 0) {
+    s = updateCaptain(s, defender.id, { cash: defender.cash + covered });
+    s = log(
+      s,
+      'insurance',
+      `The underwriters make ${money(covered)} good on ${target.name}'s policy.`,
+      defender.id,
+      { shipId: target.id, indemnity: covered },
+    );
+  }
+  return s;
+}
+
 function doDeclare(state: GameState): GameState {
   // Free play has nothing to declare — it runs to the season's close and settles on worth.
   if (state.rules === 'voyage') return state;
@@ -2310,6 +2462,12 @@ function reduce(state: GameState, action: GameAction): GameState {
       return doHostileBid(state, action.targetId);
     case 'BID_BERTH':
       return doBidBerth(state, action.shipId, action.amount);
+    case 'HIRE_ESCORT':
+      return doHireEscort(state, action.shipId);
+    case 'TAKE_MARQUE':
+      return doTakeMarque(state, action.shipId);
+    case 'RAID':
+      return doRaid(state, action.shipId, action.targetId);
     case 'DECLARE':
       return doDeclare(state);
     case 'CRACK_ON':

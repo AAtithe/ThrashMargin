@@ -27,7 +27,7 @@ export interface HotkeyHandlers {
 }
 
 /** The command card's order keys (tea-race-element-design.md 5.10). */
-export type OrderKey = 'o' | 'l' | 's' | 'i' | 'k' | 'p' | 'b' | 'v' | 'h';
+export type OrderKey = 'o' | 'l' | 's' | 'i' | 'k' | 'p' | 'b' | 'v' | 'h' | 'g' | 'm' | 'x';
 
 export interface HotkeyGate {
   /** A modal or handover card is up: nothing fires. */
@@ -48,6 +48,9 @@ export const HOTKEYS: { keys: string; what: string; group: 'Turn' | 'Orders' | '
   { group: 'Orders', keys: 'B', what: 'Buy a ship' },
   { group: 'Orders', keys: 'V', what: 'Plot a voyage of several ports' },
   { group: 'Orders', keys: 'H', what: 'Bid for a berth from the roads (when quays are contested)' },
+  { group: 'Orders', keys: 'G', what: 'Guard her: hire an escort on the turn she clears port (with privateers)' },
+  { group: 'Orders', keys: 'M', what: 'Take a letter of marque for an armed ship at a quay (with privateers)' },
+  { group: 'Orders', keys: 'X', what: 'Raid: raise the flag on a laden rival near her on her leg (with privateers)' },
   { group: 'Ships', keys: '] [', what: 'Next ship, previous ship (Tab too, when nothing has focus)' },
   { group: 'Ships', keys: '1 2 3', what: 'Recall saved group 1, 2 or 3; with none saved there, select your first, second or third ship' },
   { group: 'Ships', keys: 'Ctrl+Shift+1 2 3', what: 'Save the selection as group 1, 2 or 3 (Ctrl+1 is the browser\u2019s own tab key)' },
@@ -170,6 +173,9 @@ export function useHotkeys(ref: MutableRefObject<{ handlers: HotkeyHandlers; gat
         case 'b':
         case 'v':
         case 'h':
+        case 'g':
+        case 'm':
+        case 'x':
           if (g.myTurn && h.order) { h.order(k); e.preventDefault(); }
           return;
       }
