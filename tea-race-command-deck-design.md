@@ -301,13 +301,40 @@ Verification: drive 492,205 passed; tours 32 runs, 0 problems; check:ui 32/32; c
 - [x] Phase 3: fog of the sea.
 
 Still open:
-- [ ] Ships at sea sailing close together still overlap each other's names (Cape Town and Bombay
+- [x] Ships at sea sailing close together still overlap each other's names (Cape Town and Bombay
       in the landing picture); retake the pictures once fixed.
 - [x] Fog memory: last-seen ghosts, unvisited ports at half strength, "prices as of round N"
       (sim side built 2026-12-20: `Captain.sightings` / `visited`, readers `lastSightings` and
       `portMemory` in `sim/fog.ts`; see `tea-race-design.md` session 21).
-- [ ] Fog: the rival intel card is not fog-aware on the HUD side; replay summarises unseen moves
+- [x] Fog: the rival intel card is not fog-aware on the HUD side; replay summarises unseen moves
       one by one rather than "3 moves unseen".
 - [ ] Owner decision: fog sight of 6 sail points hides about 90% of rival ships at any moment.
 - [ ] Phase 3: contested quays, escorts and privateers, port upgrades (extend `hazards.agents`).
-- [ ] Lobby presets as picture cards; collapsible panel sections.
+- [x] Lobby presets as picture cards; collapsible panel sections.
+
+### Session 2, round 6 results
+
+- H: fog memory (`Captain.sightings`, `Captain.visited`; readers `lastSightings`, `portMemory`;
+  the AI still plays on present sight); contested quays (`sim/quays.ts`, toggle `contested`; on in
+  the merchant preset from turn one and the full race from stage 4, round 31). Harness 492,343,
+  every earlier line unchanged; 150-seed balance per preset moves nothing beyond noise.
+- A: names of ships at sea laid out clear of each other and every sprite; ghosts; unvisited ports
+  faded; "prices as of round N"; contested badge; ships in the roads at anchor.
+- B: unseen rival moves summarised in the replay; ghosts on the minimap; "Bid for a berth" (H);
+  pickers focus their first choice.
+- F: lobby presets as picture cards; collapsible panel sections that reopen for the tour; rival
+  fleets "last seen" lines; panels respect ships in the roads.
+- Lead: PortPanel refuses lading, landing and quayside sales in the roads; the tour card covers
+  the deck before it covers its target; landing and email pictures retaken.
+
+Verification: drive 492,343; test:api 995; tours 32 runs, 0 problems; check:ui 32/32;
+check:loading 27/27.
+
+Still open:
+- [ ] Owner decision: contested quays on in new merchant games from turn one (bible table).
+- [ ] Owner decision: fog sight of 6 sail points hides about 90% of rival ships.
+- [ ] Ship names at the very left or right edge of a phone chart can be cut.
+- [ ] Two ships at almost the same spot overlap as sprites (names are kept apart).
+- [ ] The quay tag covers roads and berths together.
+- [ ] AI: does not avoid full quays when planning; a ship that cannot afford a bid waits.
+- [ ] Phase 3: escorts and privateers; port upgrades (extend `hazards.agents`).
