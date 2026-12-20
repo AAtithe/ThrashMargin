@@ -46,3 +46,7 @@ A CEO coaching game for Tom Stanley.
   the count. "Did it yesterday" catches a run logged a day late. Phone reminders: weekdays 7:00 and a
   Saturday 8:30 catch-up, in the calendar file. Targets go up and down one at a time, 1 to 7. Honours:
   Out the door, Five in a week, A runner now. Rules in `scripts/drive.ts`.
+- The deli turnaround (portal): two pillars only, marketing that brings people in and better bagels that
+  bring them back (`DELI_PILLARS`; every lever in `DELI_LEVERS` names one). No cost, rota, stock or cash
+  levers; the weekly numbers are the scoreboard. The deli coaching cards point at the same two. The
+  deli's own back end (WilliamsStanleyCo/thedeliswebsite, the Plan screen) carries the same rule.

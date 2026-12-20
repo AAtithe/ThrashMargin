@@ -589,9 +589,16 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
     ok(s.run === 3 && s.cashUp === 1000 && s.cashPositive, `deli: profit run and cash going up (run ${s.run}, cash ${s.cashUp})`);
     ok(l.points() === 4 * l.DELI_PTS, 'deli: scores per week logged');
     ok(l.honours().find((h: { id: string }) => h.id === 'deli1').earned && !l.honours().find((h: { id: string }) => h.id === 'deli4').earned, 'deli: first week earned, four in profit not yet');
-    const lv = l.startLever('price');
-    ok(lv && lv.source === 'deli-price' && l.startLever('price') === lv && l.startLever('nope') === null, 'deli: a lever goes on the list once');
-    ok(l.DELI_LEVERS.length >= 8 && l.DELI_LEVERS.some((x: { id: string }) => x.id === 'cashflow'), 'deli: the turnaround levers include cash');
+    const lv = l.startLever('bgl-taste');
+    ok(lv && lv.source === 'deli-bgl-taste' && l.startLever('bgl-taste') === lv && l.startLever('nope') === null, 'deli: a lever goes on the list once');
+    ok(lv.text.startsWith('Deli, better bagels:'), `deli: the list names the pillar (${lv.text})`);
+    // Two things fix the deli: marketing and better bagels. Nothing else.
+    ok(l.DELI_PILLARS.map((x: { k: string }) => x.k).join() === 'marketing,bagels', 'deli: two pillars, marketing and better bagels');
+    ok(l.DELI_LEVERS.every((x: { p: string }) => x.p === 'marketing' || x.p === 'bagels'), 'deli: every lever is marketing or bagels');
+    ok(l.DELI_PILLARS.every((P: { k: string }) => l.DELI_LEVERS.filter((x: { p: string }) => x.p === P.k).length >= 4), 'deli: at least four moves under each');
+    ok(!l.DELI_LEVERS.some((x: { name: string }) => /rota|labour|waste|stock|supplier|price review|cash flow|hmrc|opening hours/i.test(x.name)), 'deli: no cost or cash levers');
+    const pressure = JSON.stringify(l.PRESSURE.filter((p: { k: string }) => p.k === 'deli'));
+    ok(!/13-week|stock to a week|one lever that moves profit/i.test(pressure) && /bagel/i.test(pressure) && /marketing/i.test(pressure), 'deli: the coaching cards point at marketing and bagels');
     ok(l.sessionBrief().lines.some((x: string) => x.startsWith('Deli: making')), 'deli: the numbers go to the coach agenda');
     ok(l.receipts().some((r: string) => r.includes('in profit 3 weeks')), 'deli: a profit run is a receipt');
     const copy = JSON.stringify([l.MOVES.deli, l.FIX.deli, l.PRESSURE.filter((p: { k: string }) => p.k === 'deli')]);

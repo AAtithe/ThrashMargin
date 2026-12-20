@@ -182,7 +182,7 @@ const MOVES={
   quiet:['Use the quiet for one thinking question, written down','Walk for twenty minutes, no phone','Read my 2030 letter','Call a client who is doing well, just to listen'],
   away:['Name who decides while I am away, and tell them','Reply once with an owner and a date, then close the laptop','Write what can wait until I am back, and let it wait','Ask the team for one update at a set time, not all day'],
   firm:['Write three facts about the firm today: cash, clients, pipeline','Look at one real number, not the feeling','List the clients who paid us this month','Write the one decision that would move the firm most this quarter'],
-  deli:['Log this week’s deli numbers in the Deli tab','Start the next turnaround lever','Ask the deli manager for yesterday’s takings and labour','Look at this week’s cash position, actual not feared'],
+  deli:['Log this week’s deli numbers in the Deli tab','Start the next marketing move or bagel improvement','Ask the deli manager for yesterday’s takings and labour','Look at this week’s cash position, actual not feared'],
   not:['Write it down and park it until Friday','Name who does own it and tell them','Ten-minute walk, no phone']
 };
 /* When the same thing is loud on three days in a week it is a system problem, and the Friday review says so. */
@@ -311,11 +311,11 @@ const PRESSURE=[
   opts:[{t:'Work every hour until it turns.',v:'trap',n:'That is the system that tired you out in the first place.'},{t:'Name the three numbers that matter and give each one an owner.',v:'best',n:'Saving a firm is a system, not a sacrifice.'},{t:'Keep it to yourself so nobody panics.',v:'ok',n:'Steady, and lonely. Tell one person you trust.'}],
   coach:['You are in control of the next move, not the outcome. Profit and space are what save firms, not hours.']},
  {id:'p-deli1',k:'deli',title:'The deli drain',scene:'The deli is losing money this week and it is taking more of your head than the firm.',
-  opts:[{t:'Throw more of your own hours at it.',v:'trap',n:'Now neither business gets your best.'},{t:'Log the week’s numbers, pick the one lever that moves profit most, and give it an owner.',v:'best',n:'The worry becomes a plan with a number on it.'},{t:'Wait for a better week before looking.',v:'ok',n:'Hope is not a turnaround plan.'}],
-  coach:['You tell clients to run a site on its numbers, not its story. The deli gets the same treatment: weekly numbers, one lever at a time, an owner for each.']},
+  opts:[{t:'Throw more of your own hours at it.',v:'trap',n:'Now neither business gets your best.'},{t:'Log the week’s numbers, then start the next marketing move or bagel improvement and give it an owner.',v:'best',n:'The worry becomes a plan, aimed at the only two things that fix it.'},{t:'Wait for a better week before looking.',v:'ok',n:'Hope is not a turnaround plan.'}],
+  coach:['Two things fix the deli: marketing that brings people in, and better bagels that bring them back. Nothing else. The weekly numbers tell you whether they are working.']},
  {id:'p-deli2',k:'deli',title:'Cash before profit',scene:'The deli’s bank balance is lower than you expected and supplier payments are due.',
-  opts:[{t:'Put your own money in quietly and say nothing.',v:'trap',n:'It buys a week and hides the problem.'},{t:'Build a 13-week cash flow, talk to suppliers early, and cut stock to a week of cover.',v:'best',n:'Cash is managed, not hoped for.'},{t:'Delay a payment and hope nobody notices.',v:'ok',n:'They notice. Early conversations keep goodwill.'}],
-  coach:['Profit is the score, cash is the oxygen. Fix the cash first, then the margin, then the growth.']},
+  opts:[{t:'Put your own money in quietly and say nothing.',v:'trap',n:'It buys a week and hides the problem.'},{t:'Call the suppliers today to agree dates, then put this week into a marketing push behind the best bagel you sell.',v:'best',n:'Honest with suppliers, and the energy goes into what brings cash in.'},{t:'Delay a payment and hope nobody notices.',v:'ok',n:'They notice. Early conversations keep goodwill.'}],
+  coach:['Cash comes from customers. Marketing brings them in and a better bagel brings them back. You cannot cut a deli into profit.']},
  {id:'p-deli3',k:'deli',title:'Two businesses',scene:'Worry about the deli is spilling into your time at WS.',
   opts:[{t:'Switch between them all day.',v:'trap',n:'Both get half of you, all day.'},{t:'Give the deli one fixed slot a week and keep it there.',v:'best',n:'Each business gets your full attention in its own time.'},{t:'Put the deli out of your mind for a month.',v:'ok',n:'Restful, if someone else is watching it.'}],
   coach:['Attention is the scarce resource. Ration it on purpose, or worry will ration it for you.']},
@@ -805,7 +805,7 @@ function sessionBrief(now=Date.now()){
   {const P=linePatterns(now,Math.max(1,Math.ceil((now-since)/DAY)));if(P.checks){lines.push(`Above the line ${P.above} times, below ${P.below}${P.signs[0]?`; most often ${P.signs[0][0].toLowerCase()}`:''}${P.triggers[0]?`, set off by ${P.triggers[0][0].toLowerCase()}`:''}`);const best=P.shifts[0];if(best)lines.push(`What brings me back: ${P.shifts.slice(0,3).map(s=>`${s.name.toLowerCase()} (${Math.round(s.rate*100)}%)`).join(', ')}`);if(P.below)topics.push('Getting back above the line: what works and what I need more of');}}
   if(S.wts&&(S.wts.started||wtsProcs().length)){const sm=wtsSummary();lines.push(`Work the System: ${sm.by.written+sm.by.handed+sm.by.runs} of ${plural(sm.total,'procedure')} written, ${sm.by.runs} running without me, ${plural(sm.streak,'week')} in a row`);if(!wtsMovedThisWeek(now))topics.push('Work the System: what stopped me this week');}
   const jr=(S.journal||[]).filter(e=>e.ts>since);if(jr.length){const P=journalPatterns(now);lines.push(`${plural(jr.length,'note')} written${P.themes[0]&&P.themes[0].n?`, mostly about ${P.themes[0].name.toLowerCase()}`:''}`);if(P.stale)topics.push(`${plural(P.stale,'idea')} I have not decided on`);}
-  const ds=deliStatus();if(ds){lines.push(`Deli: ${ds.profit>=0?'making':'losing'} ${gbp(Math.abs(ds.profit))} a week, cash ${gbp(ds.cash)}${ds.cashUp!==null?` (${ds.cashUp>=0?'up':'down'} ${gbp(Math.abs(ds.cashUp))})`:''}, ${ds.run?`in profit ${plural(ds.run,'week')} running`:`break-even ${gbp(ds.breakEven)} of sales a week`}`);if(ds.profit<0)topics.push('The deli: which lever next, and who owns it');}
+  const ds=deliStatus();if(ds){lines.push(`Deli: ${ds.profit>=0?'making':'losing'} ${gbp(Math.abs(ds.profit))} a week, cash ${gbp(ds.cash)}${ds.cashUp!==null?` (${ds.cashUp>=0?'up':'down'} ${gbp(Math.abs(ds.cashUp))})`:''}, ${ds.run?`in profit ${plural(ds.run,'week')} running`:`break-even ${gbp(ds.breakEven)} of sales a week`}`);if(ds.profit<0)topics.push('The deli: the next marketing move and the next bagel improvement, and who owns each');}
   const ho=(S.handovers||[]).filter(h=>h.ts>since);if(ho.length){const open=ho.filter(h=>!handoverDone(h));lines.push(`Pulled in ${plural(ho.length,'time')}; ${ho.length-open.length} handed over`);const nob=ho.filter(h=>h.who==='Nobody yet');if(nob.length)topics.push(`Nobody owns this yet: ${nob[nob.length-1].what.toLowerCase()}`);}
   SESSION_TOPICS.forEach(x=>topics.push(x));
   return {since,lines,topics:[...new Set(topics)]};
@@ -1010,18 +1010,25 @@ function monthDue(now=Date.now()){const k=prevMonthKey(now);const start=S.baseli
 /* ---------- The deli turnaround: keeping it, so profit and cash, urgently ---------- */
 const DELI_PTS=5;
 const DELI_FIELDS=[{k:'sales',name:'Sales this week',unit:'£'},{k:'cogs',name:'Cost of sales',unit:'%'},{k:'labour',name:'Labour this week',unit:'£'},{k:'overheads',name:'Other costs this week',unit:'£'},{k:'cash',name:'Cash in the bank',unit:'£'}];
+/* Two things fix the deli, and nothing else: marketing that brings people in, and better bagels that bring them back.
+   Every lever belongs to one of the two. Cost cutting, rotas and cash juggling are not on the plan. */
+const DELI_PILLARS=[
+  {k:'marketing',name:'Marketing',why:'Brings people in. A deli nobody knows about cannot sell its way out.'},
+  {k:'bagels',name:'Better bagels',why:'Brings them back. The bagel is the product, and the product is the reason to return.'}
+];
 const DELI_LEVERS=[
-  {id:'price',name:'Price review: every item to target margin',h:'week'},
-  {id:'menu',name:'Menu engineering: cut the bottom 20 percent of sellers',h:'month'},
-  {id:'rota',name:'Rota to sales by hour: cut the dead shifts',h:'week'},
-  {id:'waste',name:'Waste log every day for two weeks',h:'week'},
-  {id:'supplier',name:'Renegotiate the top three suppliers',h:'month'},
-  {id:'hours',name:'Opening hours: close the hours that lose money',h:'month'},
-  {id:'spend',name:'Average spend: one add-on offered at every till',h:'week'},
-  {id:'cashflow',name:'13-week cash flow and a weekly cash call',h:'week'},
-  {id:'stock',name:'Stock down to a week of cover',h:'week'},
-  {id:'owner',name:'The deli manager owns the P&L, with a Monday numbers meeting',h:'week'},
-  {id:'early',name:'Talk to HMRC or the landlord early about time to pay, if cash needs it',h:'month'}
+  {id:'mkt-google',p:'marketing',name:'Google profile complete, a post and three photos every week',h:'week'},
+  {id:'mkt-reviews',p:'marketing',name:'Eight new Google reviews a month: a card by the till and a link after every catering order',h:'month'},
+  {id:'mkt-instagram',p:'marketing',name:'Instagram three times a week, the bagels as the hero',h:'week'},
+  {id:'mkt-catering',p:'marketing',name:'Catering win-back: a personal email to every lapsed client',h:'week'},
+  {id:'mkt-offices',p:'marketing',name:'Twenty offices within ten minutes: a platter menu to each',h:'month'},
+  {id:'mkt-list',p:'marketing',name:'One email a fortnight to the mailing list, with a reason to come in',h:'week'},
+  {id:'bgl-taste',p:'bagels',name:'Blind taste test against the three best bagels nearby',h:'week'},
+  {id:'bgl-spec',p:'bagels',name:'Write the bagel standard: bake, freshness, toasting, filling weights',h:'week'},
+  {id:'bgl-fresh',p:'bagels',name:'Fresh through the day: two batches, nothing sold stale',h:'week'},
+  {id:'bgl-signature',p:'bagels',name:'Three signature bagels people cross the street for',h:'month'},
+  {id:'bgl-check',p:'bagels',name:'Daily check of the first bagel off the line, against the standard',h:'week'},
+  {id:'bgl-ask',p:'bagels',name:'Ask ten customers a week what would make the bagel better',h:'week'}
 ];
 const deliWeeks=()=>((S.deli&&S.deli.weeks)||[]);
 function deliCalc(w){
@@ -1037,7 +1044,7 @@ function deliStatus(){
   return {...c,run,cashUp,avg,weeks:ws.length,cashPositive:cashUp!==null&&cashUp>0};
 }
 function saveDeliWeek(vals,now=Date.now()){const wk=weekNo(now);S.deli=S.deli||{weeks:[],targets:{cogs:32,labour:30}};S.deli.weeks=(S.deli.weeks||[]).filter(w=>weekNo(w.ts)!==wk).concat({ts:now,...vals}).slice(-260);return S.deli.weeks[S.deli.weeks.length-1];}
-function startLever(id){const l=DELI_LEVERS.find(x=>x.id===id);if(!l)return null;return addTodo({text:'Deli: '+l.name,type:'Start',h:l.h,hours:1,source:'deli-'+l.id});}
+function startLever(id){const l=DELI_LEVERS.find(x=>x.id===id);if(!l)return null;const P=DELI_PILLARS.find(x=>x.k===l.p);return addTodo({text:'Deli, '+P.name.toLowerCase()+': '+l.name,type:'Start',h:l.h,hours:1,source:'deli-'+l.id});}
 function closeMonth(key,focus,changeRule,now=Date.now()){if(monthClosed(key))return null;const m={month:key,ts:now,focus:String(focus).slice(0,120)};S.monthCloses=(S.monthCloses||[]).concat(m);
   if(changeRule)addTodo({text:'Change one of my rules: the one I broke most last month',type:'Start',h:'week',hours:0,source:'month-rule-'+key});return m;}
 const leverTodo=id=>S.todos.find(t=>t.source==='deli-'+id)||null;
@@ -1622,8 +1629,8 @@ function vDeli(){
   const last=ws.slice(-1)[0];const thisWeek=last&&weekNo(last.ts)===weekNo(Date.now());
   const series=f=>ws.slice(-12).map(w=>f(deliCalc(w)));
   return `<section>
-  <div class="card"><div class="eyebrow">Deli turnaround</div><h2>Profitable and cash positive, urgently</h2>
-   <p class="muted">Keeping the deli means running it on its numbers every week, one lever at a time, with an owner for each. The same discipline you sell clients.</p></div>
+  <div class="card"><div class="eyebrow">Deli turnaround</div><h2>Marketing and better bagels. Nothing else.</h2>
+   <p class="muted">Two things turn the deli round: marketing that brings people in, and bagels good enough to bring them back. The weekly numbers are the scoreboard, not a third lever. If a move is neither marketing nor a better bagel, it is not on this plan.</p></div>
   ${s?`<div class="card"><div class="eyebrow">Where it stands</div><div class="mo-grid">
     <div class="mo"><span class="lab">Profit this week</span><span class="fig ${s.profit>=0?'delta-up':'delta-down'}">${s.profit>=0?'':'-'}${gbp(Math.abs(s.profit))}</span><span class="sub">four-week average ${gbp(s.avg)}</span>${sparkSvg(series(c=>c.profit),'Profit')}</div>
     <div class="mo"><span class="lab">Cash</span><span class="fig">${gbp(s.cash)}</span><span class="sub ${s.cashUp>0?'delta-up':s.cashUp<0?'delta-down':''}">${s.cashUp===null?'first week':`${s.cashUp>=0?'up':'down'} ${gbp(Math.abs(s.cashUp))} on last week`}</span>${sparkSvg(series(c=>c.cash),'Cash')}</div>
@@ -1635,9 +1642,9 @@ function vDeli(){
    <div class="num-row">${DELI_FIELDS.map(f=>`<label class="num-field"><span class="small">${f.name} (${f.unit})</span><input type="number" inputmode="decimal" id="deli-${f.k}" value="${thisWeek?esc(last[f.k]):''}" aria-label="${f.name}"></label>`).join('')}</div>
    <p class="small muted">Cost of sales as a percentage of sales. Other costs: rent, utilities and everything else for the week. +${DELI_PTS} points a week.</p>
    <div class="row"><button class="btn" data-act="deliSave">${thisWeek?'Update this week':'Log this week'}</button></div></div>
-  <div class="card"><div class="eyebrow">The turnaround plan</div><h3>One lever at a time, each with an owner</h3>
-   <p class="small muted">Start a lever and it goes on your list; tick it there when it is done.</p>
-   ${DELI_LEVERS.map(l=>{const td=leverTodo(l.id);return `<div class="habit"><div><div class="lbl">${esc(l.name)}</div><div class="small ${td&&td.done?'delta-up':'muted'}">${td?(td.done?'Done':'Started, on your list'):'Not started'}</div></div>${td?'':`<button class="btn small" data-act="leverStart" data-id="${l.id}">Start it</button>`}</div>`;}).join('')}</div>
+  ${DELI_PILLARS.map(P=>`<div class="card"><div class="eyebrow">The turnaround: ${esc(P.name.toLowerCase())}</div><h3>${esc(P.why)}</h3>
+   <p class="small muted">Start a move and it goes on your list with an owner; tick it there when it is done.</p>
+   ${DELI_LEVERS.filter(l=>l.p===P.k).map(l=>{const td=leverTodo(l.id);return `<div class="habit"><div><div class="lbl">${esc(l.name)}</div><div class="small ${td&&td.done?'delta-up':'muted'}">${td?(td.done?'Done':'Started, on your list'):'Not started'}</div></div>${td?'':`<button class="btn small" data-act="leverStart" data-id="${l.id}">Start it</button>`}</div>`;}).join('')}</div>`).join('')}
   <div class="card"><details class="own"><summary>Targets</summary><div class="num-row">
    <label class="num-field"><span class="small">Cost of sales target (%)</span><input type="number" inputmode="decimal" id="deli-t-cogs" value="${tg.cogs}"></label>
    <label class="num-field"><span class="small">Labour target (% of sales)</span><input type="number" inputmode="decimal" id="deli-t-labour" value="${tg.labour}"></label></div>
@@ -2535,7 +2542,7 @@ on('click',async e=>{
       const wk=weekNo(Date.now());const ps=(S.pulse||[]).filter(p=>weekNo(p.ts)!==wk);S.pulse=ps.concat({ts:Date.now(),...vals}).slice(-200);save();render();setStatus('Firm pulse logged. Facts, not feelings.');break;}
     case 'deliSave':{const vals={};for(const f of DELI_FIELDS){const i=byId('deli-'+f.k);const n=i&&i.value!==''?Number(i.value):NaN;if(!isFinite(n)){setStatus('Fill in all five numbers.');return;}vals[f.k]=f.unit==='%'?Math.round(n*10)/10:Math.round(n);}
       if(vals.cogs<0||vals.cogs>=100){setStatus('Cost of sales is a percentage of sales, between 0 and 99.');break;}
-      saveDeliWeek(vals);save();render();const s=deliStatus();setStatus(s.profit>=0?`Logged. Making ${gbp(s.profit)} this week.`:`Logged. Losing ${gbp(-s.profit)} this week: pick the next lever.`);break;}
+      saveDeliWeek(vals);save();render();const s=deliStatus();setStatus(s.profit>=0?`Logged. Making ${gbp(s.profit)} this week.`:`Logged. Losing ${gbp(-s.profit)} this week: start the next marketing move or bagel improvement.`);break;}
     case 'deliTargets':{const c=Number((byId('deli-t-cogs')||{}).value),l=Number((byId('deli-t-labour')||{}).value);if(!(c>0&&c<100&&l>0&&l<100)){setStatus('Targets are percentages between 1 and 99.');break;}
       S.deli.targets={cogs:c,labour:l};save();render();setStatus('Targets saved.');break;}
     case 'leverStart':{const l=DELI_LEVERS.find(x=>x.id===d.id);if(!l)break;startLever(l.id);save();render();setStatus('On your list. Give it an owner and a date.');break;}
@@ -2639,7 +2646,7 @@ return {
   JOURNAL_KINDS, THEMES, themesOf, journalAdd, journalPatterns, decideIdea, dailyReminder, reminderDue,
   IDEA_DONE_PTS, IDEA_MIN_LIVE, IDEA_QUARTER, IDEA_REVIEW_EVERY, IDEA_EFFECT, IDEA_EFFORT, ideaAdd, ideaScore, ideaGoLive, ideaRetire, ideaFinish, ideaKeepParked, ideaStep, ideaSteps, ideaLive, ideasParked, ideasReviewDue, ideasSummary, ideaPoints,
   BOOKEND_PTS, bookendDays, PULSE, PULSE_PTS, pulseChange, pulseLine, PULL_WHAT, DEFAULT_PEOPLE, logPull, handoverMap, handoverDone,
-  MONTH_PTS, monthStats, monthDue, prevMonthKey, closeMonth, DELI_FIELDS, DELI_LEVERS, DELI_PTS, deliCalc, deliStatus, saveDeliWeek, startLever, REMINDERS, icsFor,
+  MONTH_PTS, monthStats, monthDue, prevMonthKey, closeMonth, DELI_FIELDS, DELI_PILLARS, DELI_LEVERS, DELI_PTS, deliCalc, deliStatus, saveDeliWeek, startLever, REMINDERS, icsFor,
   AWAY_PLANS, WEEK_TYPES, awayOn, awayDaysThisWeek, pullsThisWeek, planAway, workedReviews,
   RINGS, FULL_DAY_PTS, REST_MAX, dayRings, dayStreak, weeklyRings, honours, habitBest,
   DEFAULT_HABITS, HABIT_IDEAS, HABIT_PTS, habitCount, habitStreak, habitMet, habitPace, runPrompt, RUN_PROMPTS, sessionBrief, agendaText, SESSION_PTS,
