@@ -1,0 +1,251 @@
+/* GENERATED from shared/portal/client/portal.css by scripts/sync-shared.mjs. Do not edit this copy: edit the original,
+   then run `npm run sync-shared`. `npm run check` fails while any copy differs. */
+/*
+ * Portal chrome palette: the Race of Scorpions bar (--rs-*), and the sign-in, profile, feedback and
+ * admin pages (--portal-*). The original is shared/portal/client/portal.css, copied into every game
+ * by scripts/sync-shared.mjs, so the bar reads as "the site" whichever game you are in. The --rs-*
+ * values are the public page's (landing/race-of-scorpions/), keep them in step with it.
+ * `data-theme` on <html> is set before first paint (theme-init.js, lib/colorScheme.ts).
+ */
+:root {
+  color-scheme: light;
+  --portal-bar: #ece9e2;
+  --portal-bar-rule: #d6d1c6;
+  --portal-bar-text: #6b6659;
+  --portal-sep: #b8b2a4;
+  --portal-link: #4a4639;
+  --portal-btn-rule: #c3bdb0;
+
+  --portal-ground: #f4f2ee;
+  --portal-panel: #ffffff;
+  --portal-raised: #ebe8e1;
+  --portal-rule: #d8d3c8;
+  --portal-text: #1f2328;
+  --portal-text-mid: #3b4048;
+  --portal-soft: #5f6670;
+  --portal-softer: #59636e;
+  --portal-faint: #62686f;
+  --portal-good: #1a7f37;
+  --portal-good-rule: #2da44e;
+  --portal-bad: #cf222e;
+  --portal-warn: #9a6700;
+  --portal-action: #0969da;
+
+  /* The Race of Scorpions bar: paper, ink, terracotta and the gold coin. */
+  --rs-bar: #f8f0e0;
+  --rs-bar-rule: #e2cfad;
+  --rs-ink: #2b2016;
+  --rs-ink-head: #1f160d;
+  --rs-ink-soft: #5e4c39;
+  --rs-chip-edge: #c9b28a;
+  --rs-raised: #f0e2c8;
+  --rs-card: #fffaf1;
+  --rs-card-edge: #e2cfad;
+  --rs-on-brand: #fffaf1;
+  --rs-brand: #b2401a;
+  --rs-on-ink: #f8f0e0;
+  --rs-coin: #e9b43c;
+  --rs-coin-edge: #a2711a;
+  --rs-scorp: #6a2a12;
+  --rs-focus: #1e5aa8;
+  /* One accent per game, as on the public page's cards: underlines the game you are in. */
+  --rs-tea_race: #1e5aa8;
+  --rs-mahjong: #0d6d63;
+  --rs-steady_eddie: #a3420a;
+  --rs-thrash_margin: #b42318;
+  --rs-niccolo: #6d3fa6;
+  --rs-house_niccolo: #84540e;
+  --rs-fireline: #4a6619;
+  --rs-founders_ledger: #5e4c39;
+  --rs-wedding: #1d5560;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --portal-bar: #0b0c10;
+  --portal-bar-rule: #22252b;
+  --portal-bar-text: #7a7f8a;
+  --portal-sep: #3a3e46;
+  --portal-link: #9aa1ad;
+  --portal-btn-rule: #333a48;
+
+  --portal-ground: #0d1117;
+  --portal-panel: #161b22;
+  --portal-raised: #21262d;
+  --portal-rule: #30363d;
+  --portal-text: #e6edf3;
+  --portal-text-mid: #c9d1d9;
+  --portal-soft: #7d8590;
+  --portal-softer: #9198a1;
+  --portal-faint: #8b929c;
+  --portal-good: #3fb950;
+  --portal-good-rule: #2ea043;
+  --portal-bad: #f85149;
+  --portal-warn: #d29922;
+  --portal-action: #1f6feb;
+
+  --rs-bar: #1b1612;
+  --rs-bar-rule: #44372a;
+  --rs-ink: #ecdfc8;
+  --rs-ink-head: #fbf2e2;
+  --rs-ink-soft: #c4b195;
+  --rs-chip-edge: #6b5a44;
+  --rs-raised: #28201a;
+  --rs-card: #28201a;
+  --rs-card-edge: #44372a;
+  --rs-on-brand: #1b1612;
+  --rs-brand: #f2905f;
+  --rs-on-ink: #1b1612;
+  --rs-coin: #e9b43c;
+  --rs-coin-edge: #8a5e12;
+  --rs-scorp: #6a2a12; /* the coin is gold in both modes, so the scorpion stays dark on it */
+  --rs-focus: #8fb8f0;
+  --rs-tea_race: #9dc0f2;
+  --rs-mahjong: #78d3c5;
+  --rs-steady_eddie: #f5aa72;
+  --rs-thrash_margin: #f6a195;
+  --rs-niccolo: #c9adf1;
+  --rs-house_niccolo: #e6c27c;
+  --rs-fireline: #b8d67f;
+  --rs-founders_ledger: #c4b195;
+  --rs-wedding: #7cc0c6;
+}
+
+/*
+ * The Race of Scorpions bar (PortalNav.tsx). Styled here, not inline, so hover, focus and the phone
+ * layout need no !important. The same look as the public page's header.
+ */
+/* The bar sizes itself, whatever the game around it sets (Banco di Niccolò sets no border-box). */
+.rs-bar,
+.rs-bar * { box-sizing: border-box; }
+.rs-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.45rem 1.25rem;
+  background: var(--rs-bar);
+  color: var(--rs-ink);
+  font-family: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-size: 0.82rem;
+  line-height: 1.2;
+}
+.rs-bar--header { border-bottom: 2px solid var(--rs-bar-rule); }
+.rs-bar--footer { border-top: 2px solid var(--rs-bar-rule); }
+.rs-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+  min-height: 40px;
+  color: var(--rs-ink-head);
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 0.95rem;
+  letter-spacing: 0.01em;
+}
+.rs-mark { flex: none; display: block; }
+.rs-mark-coin { fill: var(--rs-coin); stroke: var(--rs-coin-edge); }
+.rs-mark-scorp { stroke: var(--rs-scorp); }
+.rs-games {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.2rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rs-game,
+.rs-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  color: var(--rs-ink-soft);
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.rs-game:hover,
+.rs-link:hover { color: var(--rs-ink-head); background: var(--rs-raised); }
+/* The game you are in: its own accent, as on its card on the public page. */
+.rs-game[aria-current="page"] {
+  color: var(--rs-ink-head);
+  background: var(--rs-raised);
+  box-shadow: inset 0 -3px 0 var(--rs-accent, var(--rs-brand));
+}
+.rs-game[data-game="tea_race"] { --rs-accent: var(--rs-tea_race); }
+.rs-game[data-game="mahjong"] { --rs-accent: var(--rs-mahjong); }
+.rs-game[data-game="steady_eddie"] { --rs-accent: var(--rs-steady_eddie); }
+.rs-game[data-game="thrash_margin"] { --rs-accent: var(--rs-thrash_margin); }
+.rs-game[data-game="niccolo"] { --rs-accent: var(--rs-niccolo); }
+.rs-game[data-game="house_niccolo"] { --rs-accent: var(--rs-house_niccolo); }
+.rs-game[data-game="fireline"] { --rs-accent: var(--rs-fireline); }
+.rs-game[data-game="founders_ledger"] { --rs-accent: var(--rs-founders_ledger); }
+.rs-game[data-game="wedding"] { --rs-accent: var(--rs-wedding); }
+.rs-account {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+  margin-left: auto;
+}
+.rs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0.2rem 0.75rem;
+  border-radius: 999px;
+  border: 2px dashed var(--rs-chip-edge);
+  background: transparent;
+  color: var(--rs-ink-soft);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+.rs-btn:hover { color: var(--rs-ink-head); border-color: var(--rs-ink-soft); }
+.rs-btn--ink { border: 2px solid var(--rs-ink-head); background: var(--rs-ink-head); color: var(--rs-on-ink); }
+.rs-btn--ink:hover { background: var(--rs-brand); border-color: var(--rs-brand); color: var(--rs-on-ink); }
+.rs-bar a:focus-visible,
+.rs-bar button:focus-visible {
+  outline: 2px solid var(--rs-focus);
+  outline-offset: 2px;
+}
+.portal-nav-user { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 32px; padding-block: 0; }
+
+/* Narrower: the games move to their own row, which scrolls sideways on a phone. */
+@media (max-width: 1100px) {
+  .rs-bar { flex-wrap: wrap; }
+  .rs-games { order: 3; flex: 1 0 100%; }
+}
+@media (max-width: 720px) {
+  .rs-bar { padding: 0.4rem 0.9rem; gap: 0.35rem 0.5rem; }
+  .rs-brand-text { font-size: 0.9rem; }
+  .rs-games {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    /* A fade at the right edge says the row scrolls sideways. */
+    -webkit-mask-image: linear-gradient(to right, #000 82%, transparent);
+    mask-image: linear-gradient(to right, #000 82%, transparent);
+    padding-right: 2rem;
+  }
+  .rs-games::-webkit-scrollbar { display: none; }
+  /* The account row takes its own full width and wraps, so nothing runs off a phone's edge. */
+  .rs-account { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; margin-left: 0; min-width: 0; }
+  .rs-brand, .rs-game, .rs-link, .rs-btn { min-height: 40px; }
+  .portal-nav-user { line-height: 40px; max-width: 8rem; }
+}
+@media (pointer: coarse) {
+  .rs-game, .rs-link, .rs-btn { min-height: 40px; }
+  .portal-nav-user { line-height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rs-game, .rs-link, .rs-btn { transition: none; }
+}

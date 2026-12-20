@@ -169,8 +169,19 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `npm run check` fails while any copy differs. Copies, not imports, because a cross-package import
   once broke production: Vercel left the file out of the deployed function (see PROGRESS.md).
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
-  admin read it), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
+  admin read it), one in `GAMES` in `shared/portal/client/PortalNav.tsx` (the bar) with its accent in
+  `portal.css` (`--rs-<key>`), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
   `scripts/build-portal.sh` and `scripts/check.sh`. No new Vercel function.
+- **One look from the public page to every lobby: the Race of Scorpions bar.** `PortalNav.tsx`,
+  `ThemeToggle.tsx`, `MotionToggle.tsx` and `portal.css` live once in `shared/portal/client/` and are
+  copied into every game (`src/lib/`, and `src/portal.css`) and into `landing/` by `npm run sync-shared`.
+  Each game's `components/PortalNav.tsx` is a one-line re-export (The House of Niccolò adds its sound
+  switch through `extra`). The welcome page and the Race of Scorpions page draw the same bar from
+  `/portal.css` with the same markup. Its colours are `--rs-*` (paper, ink, terracotta, the coin, one
+  accent per game, which underlines the game you are in): never repaint `--portal-link` or
+  `--portal-btn-rule` for the bar, because games' own header buttons use them. The welcome page and
+  the sign-in page use the public page's palette too. Nine hand-kept copies of the bar had drifted
+  apart before this (2026-12-20).
 - **Read query values with `queryParam(req, name)`** (`api/_lib/query.ts`), never `req.query`.
   Vercel builds `req.query` with Node's deprecated `url.parse`, which logged a DeprecationWarning
   on every request that read it. Route segments (`[kind]`, `[mode]`, `[resource]`) arrive the same
@@ -311,7 +322,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   after every hook), so an interrupted run keeps its own place.
 - **Light and dark mode: colours are CSS variables.** Each game's `theme.ts` hands out
   `var(--…)` strings; the values, one block per mode, are in that game's `styles.css` (portal
-  chrome in `portal.css`, identical in every package). `lib/colorScheme.ts` stores the choice under
+  chrome in `portal.css`, generated from `shared/portal/client/` into every package). `lib/colorScheme.ts` stores the choice under
   `tm_theme`, shared by all five games and the landing page, and `theme-init.js` (an external file,
   because the CSP forbids inline scripts) applies it before first paint. Both live in
   `shared/portal/client/` and are copied out by `npm run sync-shared`. A new colour is a token in both blocks, never a hex literal in a component, and never

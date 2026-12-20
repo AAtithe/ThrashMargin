@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { getToken, setToken, setStoredUser, rememberPreference, setRememberPreference } from '../lib/token';
 import PortalNav from '../components/PortalNav';
+import { ScorpionMark } from '../lib/PortalNav';
 
 const API = import.meta.env.VITE_API_URL ?? '';
 
@@ -98,6 +99,7 @@ export default function Login() {
       <PortalNav variant="header" />
       <div style={s.page}>
         <div style={s.card}>
+        <div style={s.mark}><ScorpionMark size={52} /></div>
         <h1 style={s.title}>{game?.title ?? 'Race of Scorpions'}</h1>
         <p style={s.subtitle}>{game?.subtitle ?? 'Strategy · Trade · Racing · One account'}</p>
 
@@ -148,21 +150,25 @@ export default function Login() {
   );
 }
 
+// The Race of Scorpions look (--rs-* in portal.css, the public page's palette): this page is the step
+// between the public page and the games, so it wears the same paper, ink and terracotta.
+const FONT = 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif';
 const s: Record<string, React.CSSProperties> = {
-  outer:   { minHeight: '100vh', display: 'flex', flexDirection: 'column' },
-  page:    { flex: 1, background: 'var(--portal-ground)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui,sans-serif', padding: '32px 16px' },
-  card:    { background: 'var(--portal-panel)', border: '1px solid var(--portal-rule)', borderRadius: 10, padding: 'clamp(28px, 8vw, 40px) clamp(20px, 8vw, 48px)', width: 436, maxWidth: '100%', boxSizing: 'border-box' },
-  title:   { color: 'var(--portal-text)', fontSize: 28, fontWeight: 700, margin: '0 0 4px', letterSpacing: -0.5 },
-  subtitle:{ color: 'var(--portal-soft)', margin: '0 0 28px', fontSize: 13 },
-  tabs:    { display: 'flex', gap: 2, marginBottom: 20, background: 'var(--portal-ground)', borderRadius: 6, padding: 3 },
-  tabOn:   { flex: 1, padding: '7px 0', border: 'none', background: 'var(--portal-raised)', color: 'var(--portal-text)', cursor: 'pointer', borderRadius: 4, fontSize: 13, fontWeight: 600 },
-  tabOff:  { flex: 1, padding: '7px 0', border: 'none', background: 'transparent', color: 'var(--portal-soft)', cursor: 'pointer', borderRadius: 4, fontSize: 13 },
+  outer:   { minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--rs-bar)' },
+  page:    { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FONT, padding: '32px 16px' },
+  card:    { background: 'var(--rs-card)', border: '2px solid var(--rs-card-edge)', borderRadius: 20, boxShadow: '0 5px 0 var(--rs-card-edge)', padding: 'clamp(28px, 8vw, 40px) clamp(20px, 8vw, 44px)', width: 436, maxWidth: '100%', boxSizing: 'border-box' },
+  mark:    { display: 'flex', justifyContent: 'center', margin: '0 0 12px' },
+  title:   { color: 'var(--rs-ink-head)', fontSize: 28, fontWeight: 850, margin: '0 0 4px', letterSpacing: -0.5, textAlign: 'center' },
+  subtitle:{ color: 'var(--rs-ink-soft)', margin: '0 0 24px', fontSize: 14, textAlign: 'center' },
+  tabs:    { display: 'flex', gap: 4, marginBottom: 20, background: 'var(--rs-raised)', borderRadius: 999, padding: 4 },
+  tabOn:   { flex: 1, minHeight: 40, border: 'none', background: 'var(--rs-ink-head)', color: 'var(--rs-on-ink)', cursor: 'pointer', borderRadius: 999, fontSize: 14, fontWeight: 750, fontFamily: FONT },
+  tabOff:  { flex: 1, minHeight: 40, border: 'none', background: 'transparent', color: 'var(--rs-ink-soft)', cursor: 'pointer', borderRadius: 999, fontSize: 14, fontWeight: 650, fontFamily: FONT },
   form:    { display: 'flex', flexDirection: 'column', gap: 10 },
-  input:   { padding: '9px 12px', background: 'var(--portal-ground)', border: '1px solid var(--portal-rule)', borderRadius: 6, color: 'var(--portal-text)', fontSize: 13, outline: 'none' },
-  remember:{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 13, color: 'var(--portal-text)', cursor: 'pointer' },
-  check:   { width: 20, height: 20, margin: 0, accentColor: 'var(--portal-text)' },
-  hint:    { color: 'var(--portal-soft)', fontSize: 12, margin: '-4px 0 0', lineHeight: 1.45 },
-  error:   { color: 'var(--portal-bad)', fontSize: 12, margin: 0 },
-  notice:  { color: 'var(--portal-good)', fontSize: 13, margin: 0, lineHeight: 1.45 },
-  btn:     { marginTop: 6, padding: '10px 0', background: 'var(--portal-action)', border: 'none', borderRadius: 6, color: '#fff', fontWeight: 600, fontSize: 14, cursor: 'pointer' },
+  input:   { minHeight: 44, padding: '9px 14px', background: 'var(--rs-bar)', border: '2px solid var(--rs-card-edge)', borderRadius: 12, color: 'var(--rs-ink-head)', fontSize: 15, outline: 'none', fontFamily: FONT },
+  remember:{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 14, color: 'var(--rs-ink)', cursor: 'pointer' },
+  check:   { width: 20, height: 20, margin: 0, accentColor: 'var(--rs-brand)' },
+  hint:    { color: 'var(--rs-ink-soft)', fontSize: 13, margin: '-4px 0 0', lineHeight: 1.45 },
+  error:   { color: 'var(--portal-bad)', fontSize: 13, margin: 0 },
+  notice:  { color: 'var(--portal-good)', fontSize: 14, margin: 0, lineHeight: 1.45 },
+  btn:     { marginTop: 8, minHeight: 48, padding: '10px 0', background: 'var(--rs-brand)', border: 'none', borderRadius: 999, boxShadow: '0 4px 0 var(--rs-ink-head)', color: 'var(--rs-on-brand)', fontWeight: 800, fontSize: 16, cursor: 'pointer', fontFamily: FONT },
 };
