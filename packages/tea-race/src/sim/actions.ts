@@ -592,6 +592,7 @@ const RULE_NAMES: Partial<Record<keyof import('./types').Hazards, string>> = {
   teaRace: 'the Great Tea Race',
   deadlines: 'commissions on a clock',
   hostileBids: 'hostile bids',
+  fog: 'fog of the sea',
 };
 
 /**

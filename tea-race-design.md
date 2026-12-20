@@ -560,6 +560,84 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Session 20 (2026-12-20) — fog of the sea (phase 3, AUTHORED)
+
+The first of the Command Deck's phase 3 rules (`tea-race-element-design.md` §8.1), built in the rules
+engine; the chart's veil and the HUD's hidden rival lines are the chart and HUD agents' work against
+the interface below.
+
+- **The rule.** With `fog` in force a captain sees a rival's ship only (a) within `FOG_SIGHT` sail
+  points of one of her own ships, (b) docked at a quay where she keeps an agent, or (c) docked at the
+  home port, whose shipping news every owner reads. Everything the UI shows about an unseen ship
+  (position, hold, destination) is hidden. Shares, cash, commissions and the log stay public, as on
+  the board. Distance is measured along the chart: a docked ship is at her port; a ship at sea is
+  her progress from the port she left and the remainder to the next, so a ship sees along her own
+  lane and into the ports at either end; two ships on the same leg measure the water between them.
+  That distance is the same from either end, so lookouts always see each other both ways; the agent
+  and home-port rules are deliberately one-sided.
+- **The radius: 6 points** (the bible's proposal, kept on the chart's numbers). The median leg is 6
+  points and the shortest 2; a turn's roll averages 7. So a captain sees a rival on her own leg, one
+  ordinary leg away, or one she could reach in a turn, and nothing an ocean off: only 26 of the 325
+  port pairs lie within 6. At 8 the Channel, the Straits and the China coast become one circle each.
+- **Nothing is stored.** `sim/fog.ts` derives visibility from the state on every call (cached per
+  state object in a WeakMap, which changes no answer), so there is no field to migrate and a replay
+  cannot drift. The interface the chart and HUD code against: `fogOn(state)`, `visibleShipIds(state,
+  viewerId)` (null when the fog is off or not yet arrived, meaning everything is visible; a fresh
+  copy otherwise, her own ships always in it), `seesShip(state, viewerId, shipId)`; plus
+  `sightDistance`/`withinSight` and `visibleTo` (the shared read-only set the AI uses).
+- **Not built from the bible's sketch:** last-seen ghosts (`Captain.sightings`) and remote prices
+  "as of your last visit". Both need stored, per-captain memory; the rule is complete without them
+  and they can follow as a second step behind the same switch.
+- **Toggle and staging.** `Hazards.fog`, optional and absent meaning off. Presets as the bible's
+  table: board off, merchant off (its game stays fully public), high seas on, full on, so the
+  harness's "full turns everything on" and "every preset states every key" hold unchanged. It
+  arrives **with the dangers**: `ERAS` era II (round 13) and `LEVEL_ERAS` stage 3 (level 3), so
+  every full race opens on the plain, fully visible board. Over 150 all-computer full races it
+  arrived at a median round 15 (p10 10, p90 20), never absent. The era blurbs were left unchanged on
+  purpose: they are logged when a stage brings nothing, and changing them would have changed the log
+  of games without fog; the stage card and the era log line name it from `brings` when the game has
+  it ("fog of the sea"). Lobby row in The world; `RULE_LABELS` and the API's `HAZARD_KEYS` have it.
+  The plan a game gets when no rules are stated at all (`createInitialState`'s default, used by the
+  harness's 20-seed table) was left without fog, so that table is untouched.
+- **Old saves** have no `fog` in `hazards` or `rampPlan`, so the fog never arrives and they play
+  exactly as before; the harness proves it by playing a fog-less plan through JSON reloads against an
+  explicit `fog: false` game to a winner, field for field.
+- **The AI plays fair.** The computer captains read rivals in two places and both now go through
+  `visibleTo`: `rivalsAhead` (how many rivals already carry a card's good and are nearer its buyer)
+  counts only ships she can see, and the wager letter reckons the rival's reach from the ships she
+  can see (`reachFor`'s new optional filter), declining a blind bet when she sees none. With the fog
+  off both are exactly the old code (the filter is null). Deterministic: no dice, no order effects.
+- **Harness** (`testFog`, 134 checks, about 12 seconds): presets and staging; fog off identical to an
+  absent field through reloads; a fog game byte-identical to a fog-free one until its era (and
+  announced when it comes); the high seas holding it until round 13; hand-placed cases (in sight at
+  6, out at 7, same quay, the home port, an agent's quay and only for his captain, two ships on one
+  leg, opposite courses, a ship leaving port); refusals on a deep-frozen fog state return the same
+  object and the fog reads and the AI touch nothing; a JSON round trip sees the same ships and plays
+  on identically; 20 whole fog games (Steady, Gentle and Hard in turn) all to a winner with, at every
+  action, every captain's set checked against the three reasons, her own ships always in it,
+  `seesShip` agreeing, distances symmetric and mutual, docked distances equal to the chart's, and the
+  set a copy. **Fairness**: at each of the 21,904 computer decisions taken under fog (21,767 with a
+  rival hidden), every hidden rival's hold and destination were rewritten and the AI's next action
+  compared: never moved; the same surgery with the fog lifted moved 3,946 of them, so the test has
+  teeth. A fog game replays byte-identically, and a purity scan of `src/sim/` (comments stripped)
+  finds no `Math.random` or clock. The existing suite is unchanged: every table and total identical,
+  492,067 checks plus 4 new "states fog explicitly" preset checks plus the 134 = 492,205.
+- **Balance** (`npx tsx scripts/drive.ts --fog-ladder 150`, about 40 seconds; four computer captains,
+  seeds `fog-ladder-0..149`, Steady):
+
+  | | to a winner | rounds mean / median (p10-p90) | round-30 leader won | wins racer p1 / spec p2 / fin p3 / racer p4 |
+  |---|---|---|---|---|
+  | Full, fog off | 150/150 | 70.4 / 69 (39-104) | 62/147 | 79 / 22 / 16 / 33 |
+  | Full, fog on | 150/150 | 76.6 / 75 (48-107) | 64/147 | 76 / 18 / 20 / 36 |
+  | High seas, fog off | 150/150 | 69.6 / 70 (37-96) | 98/146 | 70 / 29 / 30 / 21 |
+  | High seas, fog on | 150/150 | 75.9 / 77 (45-106) | 86/146 | 63 / 33 / 28 / 26 |
+
+  Every game still finishes. Fog makes the race about six rounds (9%) longer in both presets: blind to
+  rivals already carrying a card's good, captains start more runs that end in second money or none.
+  The split of wins by temperament moves within the noise (±8 points at 150 seeds), and the
+  round-30 leader converts no more often; on the high seas slightly less (59% against 67%), the
+  direction a hidden lead should push. No other rule was tuned.
+
 ### Session 19 (2026-11-08) — time on the board: small animations
 
 The owner asked for "time elements so you feel it less like you have to just click away". All of it

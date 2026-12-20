@@ -13,7 +13,10 @@ export interface HotkeyHandlers {
   roll?: () => void;
   endOrRoll?: () => void;
   nextShip?: (dir: 1 | -1) => void;
+  /** 1 to 3: recall saved group N if there is one, else select ship N (0-based). */
   selectShip?: (index: number) => void;
+  /** Ctrl+Shift+1 to 3: keep the current selection as group N (0-based). */
+  saveGroup?: (index: number) => void;
   centre?: () => void;
   exchange?: () => void;
   fleet?: () => void;
@@ -45,7 +48,8 @@ export const HOTKEYS: { keys: string; what: string; group: 'Turn' | 'Orders' | '
   { group: 'Orders', keys: 'B', what: 'Buy a ship' },
   { group: 'Orders', keys: 'V', what: 'Plot a voyage of several ports' },
   { group: 'Ships', keys: '] [', what: 'Next ship, previous ship (Tab too, when nothing has focus)' },
-  { group: 'Ships', keys: '1 2 3', what: 'Select your first, second or third ship' },
+  { group: 'Ships', keys: '1 2 3', what: 'Recall saved group 1, 2 or 3; with none saved there, select your first, second or third ship' },
+  { group: 'Ships', keys: 'Ctrl+Shift+1 2 3', what: 'Save the selection as group 1, 2 or 3 (Ctrl+1 is the browser\u2019s own tab key)' },
   { group: 'Ships', keys: 'Shift+click', what: 'Add a ship to the selection or drop her; drag a box on the chart to select several' },
   { group: 'View', keys: 'C', what: 'Centre the chart on the selected ship' },
   { group: 'View', keys: 'W A S D', what: 'Pan the chart while it has focus (arrows too)' },
@@ -89,9 +93,20 @@ function modalOpen(): boolean {
 export function useHotkeys(ref: MutableRefObject<{ handlers: HotkeyHandlers; gate: HotkeyGate }>): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented) return;
       const { handlers: h, gate: g } = ref.current;
       const active = document.activeElement;
+      // Saving a group is the one chord with modifiers (savedGroups.ts says why Ctrl+Shift). Read by
+      // the key's position: Shift turns the digit into a symbol. Selection is a view action, so it
+      // works on any turn, but never while typing or over a dialog.
+      const slot = e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : -1;
+      if (slot >= 0 && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
+        if (g.blocked || typing(active) || inDialog(active) || modalOpen() || !h.saveGroup) return;
+        h.saveGroup(slot);
+        e.preventDefault();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       // Escape works even from a field (it was the panels' own key before the HUD), but not over a
       // dialog, which has its own Escape.
       if (e.key === 'Escape') {

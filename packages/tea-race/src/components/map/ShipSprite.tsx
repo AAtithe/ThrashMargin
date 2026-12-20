@@ -312,9 +312,16 @@ export default function ShipSprite({
                   </g>
                 );
               })()}
-              {/* House pennant at the main truck: a swallow-tail in her captain's colour. */}
+              {/* House pennant at the main truck, in her captain's colour: a swallow-tail on the
+                  viewer's own ships, a plain triangle on a rival's (bible 4.16), so whose she is
+                  reads from her masthead as well as her colour. */}
               <path
-                d={`M${main.x} ${railY(main.x) - main.h} l7.4 1 l-2 1.1 l2 1.1 l-7.4 1 Z`}
+                d={
+                  rival
+                    ? `M${main.x} ${railY(main.x) - main.h} l7.8 2.1 l-7.8 2.1 Z`
+                    : `M${main.x} ${railY(main.x) - main.h} l7.4 1 l-2 1.1 l2 1.1 l-7.4 1 Z`
+                }
+                data-house-pennant={rival ? 'triangle' : 'swallow'}
                 fill={colour}
                 stroke={INK}
                 strokeWidth={0.4}

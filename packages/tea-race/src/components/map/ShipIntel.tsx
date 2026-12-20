@@ -42,6 +42,7 @@ export default function ShipIntel({
   minX,
   maxX,
   paneH,
+  minY = 8,
 }: {
   ship: Ship;
   captain: Captain | undefined;
@@ -51,13 +52,15 @@ export default function ShipIntel({
   minX: number;
   maxX: number;
   paneH: number;
+  /** The highest the card may sit, in pane pixels (below any HUD band along the top). */
+  minY?: number;
 }) {
   const cls = SHIP_CLASSES[ship.shipClass ?? DEFAULT_SHIP_CLASS];
   const dest = destinationOf(ship);
   const can = landable(ship, contracts);
   const portName = (id: string) => PORT_BY_ID[id]?.name ?? id;
   const left = x + 22 + W > maxX - 8 ? Math.max(minX + 8, x - 22 - W) : Math.max(minX + 8, x + 22);
-  const top = Math.min(Math.max(8, y - 40), Math.max(8, paneH - 200));
+  const top = Math.min(Math.max(minY, y - 40), Math.max(minY, paneH - 200));
   const route = ship.voyage ? ship.voyage.route : [];
 
   return (

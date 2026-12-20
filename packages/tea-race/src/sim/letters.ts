@@ -213,10 +213,18 @@ export const letterLine = (l: Letter): string => `${l.headline}: ${l.body}`;
 export const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /** How close a captain is to landing a card: carrying it, or the nearest supplier then the run in. */
-export function reachFor(s: GameState, captainId: string, good: string, destination: string): number {
+export function reachFor(
+  s: GameState,
+  captainId: string,
+  good: string,
+  destination: string,
+  only: ReadonlySet<string> | null = null,
+): number {
   let best = Infinity;
   for (const ship of s.ships) {
     if (ship.ownerId !== captainId) continue;
+    // Under fog of the sea a captain reckons a rival's reach from the ships she can see, nothing else.
+    if (only && !only.has(ship.id)) continue;
     const at = whereabouts(ship);
     if (!at) continue;
     if (ship.hold.some(l => l.good === good)) {

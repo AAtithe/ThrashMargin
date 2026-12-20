@@ -725,6 +725,19 @@ export const difficultyProfile = (d: Difficulty | undefined): DifficultyProfile 
 export const LOG_LIMIT = 400;
 
 /**
+ * AUTHORED — fog of the sea: how far a ship's lookouts reach, in sail points (`sim/fog.ts`).
+ *
+ * Six, the design bible's proposal, kept because the chart's own numbers support it: the median
+ * leg on the chart is 6 points and the shortest 2, and a turn's roll averages 7 (2d6). So a captain
+ * sees a rival on the leg she is sailing, at the far end of an ordinary leg from where she lies,
+ * and a ship she could reach in a turn, but nothing an ocean away: only 26 of the 325 port pairs
+ * are within six points of each other. Any wider and the fog lifts off the busy seas altogether
+ * (at 8, the Channel, the Straits and the China coast are one sight circle each); any narrower and
+ * two ships sharing a lane lose each other after a single roll.
+ */
+export const FOG_SIGHT = 6;
+
+/**
  * The two ways to play, and everything each one turns on.
  *
  * "1988 Board" is the published game and nothing else — no weather, no pirates, no fittings. It
@@ -782,6 +795,7 @@ export const PRESETS = {
       career: false,
       ramp: false,
       letters: false,
+      fog: false,
     },
   },
   merchant: {
@@ -811,6 +825,7 @@ export const PRESETS = {
       career: true,
       ramp: false,
       letters: true,
+      fog: false,
     },
   },
   highSeas: {
@@ -840,6 +855,7 @@ export const PRESETS = {
       career: false,
       ramp: true,
       letters: true,
+      fog: true,
     },
   },
   full: {
@@ -869,6 +885,7 @@ export const PRESETS = {
       career: true,
       ramp: true,
       letters: true,
+      fog: true,
     },
   },
 } as const;

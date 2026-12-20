@@ -8,6 +8,11 @@
  * commissions, the hostile bid — arrives in the third. Only rules the game was set up with ever
  * arrive: an era switches on what is in the plan, never anything the players turned off.
  *
+ * Fog of the sea arrives with the dangers (round 13 on the calendar, level 3 on the level schedule):
+ * it is a danger-and-information rule, so it belongs with the pirates, and holding it back keeps a
+ * beginner's first stages fully in view. The era blurbs do not name it, so the log of a game without
+ * it reads exactly as it did; the stage card lists it from `brings` when the game has it.
+ *
  * The economy (wages, loans, the exchange, agents, hulls, quayside sales) is in force from the start
  * whatever the era. Those rules carry state from round one, and switching them on mid-game would
  * mean inventing an opening position for each.
@@ -35,7 +40,7 @@ export const ERAS: Era[] = [
     from: 13,
     name: 'Rough seas',
     blurb: 'Pirates, encounters at sea, cracking on, the post, and a world that throws strikes and gluts.',
-    brings: ['piracy', 'encounters', 'pressSail', 'events', 'letters'],
+    brings: ['piracy', 'encounters', 'pressSail', 'events', 'letters', 'fog'],
   },
   {
     era: 3,
@@ -78,7 +83,7 @@ export const LEVEL_ERAS: Era[] = [
     level: 3,
     name: 'Rough seas',
     blurb: 'Pirates, encounters at sea, cracking on, ships that make a name, and the post.',
-    brings: ['piracy', 'encounters', 'pressSail', 'renown', 'letters'],
+    brings: ['piracy', 'encounters', 'pressSail', 'renown', 'letters', 'fog'],
   },
   {
     era: 4,

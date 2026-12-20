@@ -57,6 +57,7 @@ import { charterValue } from './charters';
 import { canLearn, careerOn, type SkillId } from './career';
 import { lettersOn, reachFor } from './letters';
 import { pointsToDestination } from './movement';
+import { visibleTo } from './fog';
 import type { AiProfile, Captain, CargoLot, Contract, Encounter, GameAction, GameState, PortId, Ship } from './types';
 import type { ShipClassId } from './rules';
 
@@ -211,8 +212,12 @@ interface Run {
  */
 function rivalsAhead(s: GameState, contract: Contract, mine: string, myDistance: number): number {
   let ahead = 0;
+  // Fog of the sea: only the rivals she can see. A ship out of sight is not counted at all, neither
+  // as ahead nor as behind: she plays the fog exactly as a human at the chart does.
+  const seen = visibleTo(s, mine);
   for (const ship of s.ships) {
     if (ship.ownerId === mine) continue;
+    if (seen && !seen.has(ship.id)) continue;
     if (!ship.hold.some(lot => lot.good === contract.good)) continue;
     const from = ship.location ?? ship.voyage?.route[ship.voyage.route.length - 1];
     if (!from) continue;
@@ -468,7 +473,11 @@ function letterAction(s: GameState, captain: Captain, spendable: number): GameAc
       const card = s.contracts.find(c => c.id === l.contractId);
       if (!card || !l.rivalId) return { type: 'ANSWER_LETTER', accept: false };
       const mine = reachFor(s, captain.id, card.good, card.destination);
-      const theirs = reachFor(s, l.rivalId, card.good, card.destination);
+      // Under fog she judges the rival by the ships she can see; with none in sight she will not bet
+      // blind. With the fog off `seen` is null and this is exactly the old reckoning.
+      const seen = visibleTo(s, captain.id);
+      const theirs = reachFor(s, l.rivalId, card.good, card.destination, seen);
+      if (seen && !Number.isFinite(theirs)) return { type: 'ANSWER_LETTER', accept: false };
       // Only a bet she expects to win, and can afford to lose.
       return { type: 'ANSWER_LETTER', accept: mine < theirs * 0.8 && spendable - (l.stake ?? 0) >= keep };
     }

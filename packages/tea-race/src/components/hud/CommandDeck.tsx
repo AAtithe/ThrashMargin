@@ -65,6 +65,53 @@ export interface CommandDeckProps {
   /** The selected ship's standing orders, shown under her hold (wide screens). */
   orders?: ReactNode;
   phone: boolean;
+  /** The saved groups (Ctrl+Shift+1 to 3), shown as slot chips on the ship card. */
+  groups?: GroupSlot[];
+  onRecallGroup?: (index: number) => void;
+}
+
+/** One saved-group slot as the ship card shows it. */
+export interface GroupSlot {
+  /** 0-based slot; shown as 1 to 3, the key that recalls it. */
+  index: number;
+  /** Ships still in the group (0: the slot is empty). */
+  count: number;
+  /** The selection on screen is exactly this group. */
+  active: boolean;
+  /** Their names, for the chip's title. */
+  names: string;
+}
+
+/**
+ * The saved groups as three small numbered chips: filled when a group is kept there (with its size),
+ * brass-rimmed when it is the selection on screen, hollow when empty. A filled chip recalls its group.
+ */
+function GroupSlots({ groups, onRecall }: { groups: GroupSlot[]; onRecall?: (index: number) => void }) {
+  return (
+    <span className="tr-group-slots" role="group" aria-label="Saved groups">
+      {groups.map(g =>
+        g.count > 0 ? (
+          <button
+            key={g.index}
+            type="button"
+            className="tr-group-slot"
+            data-active={g.active ? '' : undefined}
+            aria-pressed={g.active}
+            onClick={() => onRecall?.(g.index)}
+            title={`Group ${g.index + 1}: ${g.names} (press ${g.index + 1})`}
+            aria-label={`Recall group ${g.index + 1}: ${g.names}`}
+          >
+            {g.index + 1}
+            <small aria-hidden="true">{'\u00d7'}{g.count}</small>
+          </button>
+        ) : (
+          <span key={g.index} className="tr-group-slot tr-group-slot--empty" title={`Group ${g.index + 1} is empty: Ctrl+Shift+${g.index + 1} keeps the selection here`}>
+            {g.index + 1}
+          </span>
+        ),
+      )}
+    </span>
+  );
 }
 
 export function CommandButton({ cmd, compact, onExplain }: { cmd: Command; compact?: boolean; onExplain?: (cmd: Command) => void }) {
@@ -99,7 +146,7 @@ export function CommandButton({ cmd, compact, onExplain }: { cmd: Command; compa
 }
 
 /** Up to three of the group's portraits, stacked like cards fanned on the table. */
-function GroupCard({ group, colour }: { group: Ship[]; colour: string }) {
+function GroupCard({ group, colour, groups, onRecall }: { group: Ship[]; colour: string; groups?: GroupSlot[]; onRecall?: (index: number) => void }) {
   const free = group.reduce((n, sh) => n + Math.max(0, slotsOf(sh.shipClass) - sh.hold.length), 0);
   const atSea = group.filter(sh => !sh.location).length;
   return (
@@ -112,8 +159,11 @@ function GroupCard({ group, colour }: { group: Ship[]; colour: string }) {
         ))}
       </span>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
-        <span className="tr-eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <IconGroup size={14} /> {group.length} ships selected
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <span className="tr-eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: '1 1 auto', minWidth: 0 }}>
+            <IconGroup size={14} /> {group.length} ships selected
+          </span>
+          {groups && <GroupSlots groups={groups} onRecall={onRecall} />}
         </span>
         <span style={{ fontFamily: FONT.display, fontSize: '0.98rem', color: hudText, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {group.map(sh => sh.name).join(', ')}
@@ -121,13 +171,15 @@ function GroupCard({ group, colour }: { group: Ship[]; colour: string }) {
         <span style={{ fontFamily: FONT.body, fontSize: '0.76rem', color: hudSoft }}>
           {free} slot{free === 1 ? '' : 's'} free across them{atSea ? ` · ${atSea} at sea` : ''}
         </span>
-        <span style={{ fontFamily: FONT.body, fontSize: '0.7rem', color: hudSoft }}>Shift-click a ship to add or drop her; Esc keeps the first.</span>
+        <span style={{ fontFamily: FONT.body, fontSize: '0.7rem', color: hudSoft }}>
+          {groups && groups.some(g => g.active) ? 'Shift-click a ship to add or drop her; Esc keeps the first.' : 'Ctrl+Shift+1 to 3 keeps this group; 1 to 3 brings it back.'}
+        </span>
       </div>
     </>
   );
 }
 
-export default function CommandDeck({ ship, group, colour, points, commands, more, primary, note, minimap, orders, phone }: CommandDeckProps) {
+export default function CommandDeck({ ship, group, colour, points, commands, more, primary, note, minimap, orders, phone, groups, onRecallGroup }: CommandDeckProps) {
   const cls = SHIP_CLASSES[ship?.shipClass ?? DEFAULT_SHIP_CLASS];
   const slots = ship ? slotsOf(ship.shipClass) : 0;
   const [moreOpen, setMoreOpen] = useState(false);
@@ -172,8 +224,31 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
               <CommandButton cmd={c} compact onExplain={onExplain} />
             </span>
           ))}
+          {/* The orders the row has no room for (Insure, Crack on, Repair, Buy a ship, Plot voyage),
+              behind one narrow button that opens them as a sheet above the deck. */}
+          {more && more.length > 0 && (
+            <span className="tr-cmd-more-slot">
+              <CommandButton
+                compact
+                cmd={{ id: 'cmd-more', label: 'More', iconNode: <IconMore size={18} />, pressed: moreOpen, onClick: () => setMoreOpen(o => !o) }}
+              />
+            </span>
+          )}
           <div className="tr-primary-slot" style={{ flex: '0 1 auto', minWidth: 0, display: 'flex', justifyContent: 'flex-end', gap: 4, flexWrap: 'wrap' }}>{primary}</div>
         </div>
+        {moreOpen && more && more.length > 0 && (
+          <CommandPopover anchorId="cmd-more" title="More orders" onClose={() => setMoreOpen(false)} width={360}>
+            <div className="tr-cmd-more-grid tr-cmd-more-grid--phone" role="group" aria-label="More orders">
+              {more.map(c => (
+                <CommandButton
+                  key={c.id}
+                  cmd={{ ...c, onClick: () => { setMoreOpen(false); c.onClick(); } }}
+                  onExplain={onExplain}
+                />
+              ))}
+            </div>
+          </CommandPopover>
+        )}
       </div>
     );
   }
@@ -185,13 +260,16 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
 
       <section className="tr-hud-card" style={shipPanel} aria-label={grouped ? 'Selected ships' : 'Selected ship'}>
         {grouped ? (
-          <GroupCard group={group!} colour={colour} />
+          <GroupCard group={group!} colour={colour} groups={groups} onRecall={onRecallGroup} />
         ) : ship ? (
           <>
             <ShipPortrait shipClass={ship.shipClass} colour={colour} size={64} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
-              <span style={{ fontFamily: FONT.display, fontSize: '1rem', color: hudText, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {ship.name}
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span style={{ fontFamily: FONT.display, fontSize: '1rem', color: hudText, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: '1 1 auto' }}>
+                  {ship.name}
+                </span>
+                {groups && groups.some(g => g.count > 0) && <GroupSlots groups={groups} onRecall={onRecallGroup} />}
               </span>
               <span style={{ fontFamily: FONT.ui, fontSize: '0.62rem', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', color: hudSoft }}>
                 {cls.name}

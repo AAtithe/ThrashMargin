@@ -58,6 +58,9 @@ import { GoodIcon } from '../components/hud/HudArt';
 import EndScene from '../components/scenes/EndScene';
 import SoundToggle from '../audio/SoundToggle';
 import { play } from '../audio/sound';
+import { useSavedGroups, type GroupSlotsState } from '../components/hud/savedGroups';
+import type { GroupSlot } from '../components/hud/CommandDeck';
+import { fogLog, fogNarration, seenShips, useFogView } from '../components/hud/fog';
 
 export default function GameScreen() {
   const { id } = useParams();
@@ -251,8 +254,26 @@ export default function GameScreen() {
    * alert feed's fresh lines, and a sound cue (audio/sound.ts; off unless the player turns it on).
    */
   const boardView = replay.frame?.state ?? state;
+  /**
+   * Fog of the sea (round five, element design 8.1): who is looking, and what she may see on the board
+   * as it stands (the replay's frame included, so the rivals' turns show only what was in sight). With
+   * the rule off, `fog.visible` is null and every reader below passes its input through untouched.
+   * The viewer is the captain at the helm when human, else the table's first human (a computer seat's
+   * turn is never shown from its own side).
+   */
+  const viewerId = captain?.kind === 'human' ? captain.id : state?.captains.find(c => c.kind === 'human')?.id ?? null;
+  const fog = useFogView(boardView, viewerId);
+  const seenLog = useMemo(
+    () => (boardView ? fogLog(fog, boardView.log, boardView.ships, viewerId) : null),
+    [fog, boardView, viewerId],
+  );
+  // The panels that list rivals' ships read the board with the unseen ones left out.
+  const seenView = useMemo(
+    () => (boardView && fog.visible ? { ...boardView, ships: seenShips(fog, boardView.ships, viewerId), log: seenLog ?? boardView.log } : boardView),
+    [fog, boardView, viewerId, seenLog],
+  );
   const boardEvents = useBoardEvents({
-    log: boardView?.log ?? null,
+    log: seenLog,
     ships: boardView?.ships ?? [],
     captains: boardView?.captains ?? [],
     action: replay.frame?.action ?? null,
@@ -338,6 +359,8 @@ export default function GameScreen() {
   useEffect(() => {
     setNotes([]);
   }, [state?.turn]);
+  /** Saved groups (Ctrl+Shift+1 to 3, recalled with 1 to 3), kept per captain in this browser. */
+  const savedGroups: GroupSlotsState = useSavedGroups(id, captain?.id ?? null);
   /** The command card's popovers: the goods picker for Load, the sale picker, the ship classes. */
   const [picker, setPicker] = useState<'load' | 'sell' | 'buy' | null>(null);
   useEffect(() => {
@@ -373,6 +396,10 @@ export default function GameScreen() {
    */
   const view = replay.frame?.state ?? state;
   const replayCaptain = replay.frame ? view.captains.find(c => c.id === replay.frame!.captainId) ?? null : null;
+  // Under fog, a step by a rival ship out of sight is told without her name, port or cargo.
+  const replayText = replay.frame && replayCaptain
+    ? fogNarration(fog, replay.frame.text, { type: replay.frame.action.type, shipId: 'shipId' in replay.frame.action ? replay.frame.action.shipId : undefined }, viewerId, view.ships)
+    : null;
   const priceFor = priceLookup(state, captain?.id ?? '');
   const isHuman = captain?.kind === 'human';
   const canAct = state.phase === 'act' && isHuman;
@@ -447,7 +474,13 @@ export default function GameScreen() {
    * open, so port names never settle under them. The feed is 250px wide at 12px from the edge.
    */
   const feedShown = !over && !layout.sheet && alertsOpen;
-  const mapInset = feedShown ? { ...insetPx, left: insetPx.left + 12 + 250 + 8 } : insetPx;
+  /**
+   * The band along the chart's top held by the launchers (and, beneath them, the Gazette and the replay
+   * bar): on a phone the exchange launcher's row (12px from the edge, 40px tall, 12px clear), on a wide
+   * screen the same while either launcher is out. Port names, floats and the fit keep below it.
+   */
+  const launcherBand = layout.sheet ? 64 : !exchangeOpen || !ordersOpen ? 60 : 0;
+  const mapInset = { ...(feedShown ? { ...insetPx, left: insetPx.left + 12 + 250 + 8 } : insetPx), top: launcherBand };
   const focusPort = targetPort ?? selectedShip?.location ?? myShips.find(sh => sh.location)?.location ?? null;
 
   // The race, if one is running. Plain values, not a hook — this is below the early return.
@@ -563,15 +596,43 @@ export default function GameScreen() {
     : selectedShip && selectedShip.ownerId === captain?.id ? [selectedShip] : [];
   const grouped = selection.length > 1;
 
+  /**
+   * Saved groups. 1 to 3 recall slot N when it still holds any of your ships (one left is a plain
+   * selection), else select your Nth ship as the keys always did. Ctrl+Shift+N keeps the selection.
+   */
+  const groupIds = (n: number) => (savedGroups.slots[n] ?? []).filter(gid => myShips.some(sh => sh.id === gid));
+  const recallGroup = (n: number): boolean => {
+    const ids = groupIds(n);
+    if (ids.length === 0) return false;
+    applySelection(ids);
+    return true;
+  };
+  const saveGroup = (n: number) => {
+    const ids = selection.map(sh => sh.id);
+    if (ids.length === 0) return;
+    savedGroups.setSlot(n, ids);
+    note(`Group ${n + 1} kept: ${selection.map(sh => sh.name).join(', ')}. Press ${n + 1} to bring ${ids.length === 1 ? 'her' : 'them'} back.`);
+  };
+  const selectionKey = [...selection.map(sh => sh.id)].sort().join(',');
+  const groupSlots: GroupSlot[] = savedGroups.slots.map((_, i) => {
+    const ids = groupIds(i);
+    return {
+      index: i,
+      count: ids.length,
+      active: ids.length > 0 && [...ids].sort().join(',') === selectionKey,
+      names: ids.map(gid => myShips.find(sh => sh.id === gid)?.name ?? '').join(', '),
+    };
+  });
+
   /** Whether the rules would take an action now: an illegal action returns the very same state. */
   const legal = (action: GameAction) => processAction(state, action) !== state;
+  const note = (text: string, tone?: HudNote['tone']) => setNotes(n => [{ id: Date.now() + n.length, text, tone }, ...n].slice(0, 3));
   /** What an action would move the active captain's cash by (a sale's takings, a lading's price). */
   const cashDelta = (action: GameAction) => {
     const next = processAction(state, action);
     if (next === state || !captain) return null;
     return (next.captains.find(c => c.id === captain.id)?.cash ?? captain.cash) - captain.cash;
   };
-  const note = (text: string, tone?: HudNote['tone']) => setNotes(n => [{ id: Date.now() + n.length, text, tone }, ...n].slice(0, 3));
 
   /**
    * Issue one order per ship, in ship order, through the same dispatch the panels use. Each is tried
@@ -784,6 +845,8 @@ export default function GameScreen() {
     ...(repairOn ? [{ id: 'cmd-repair', iconNode: <IconRepair size={20} />, label: 'Repair', hotkey: 'P', onClick: doRepair, disabled: !!repairReason, reason: repairReason ?? undefined }] : []),
     { id: 'cmd-buy-ship', iconNode: <IconBuyShip size={20} />, label: 'Buy a ship', hotkey: 'B', onClick: buyShip, disabled: !!buyReason, reason: buyReason ?? undefined, pressed: picker === 'buy' ? true : undefined },
   ];
+  /** On a phone the deck's row keeps Cast off, Load and Sell; everything else is behind its More. */
+  const phoneMore: Command[] = [cmdInsure, cmdPlot, ...more.filter(c => c.id !== 'cmd-plot')].filter((c): c is Command => !!c);
   const commands: Command[] = [
     cmdRoll,
     cmdCast,
@@ -830,7 +893,10 @@ export default function GameScreen() {
       roll,
       endOrRoll: () => (mustRoll ? roll() : canAct ? endTurn() : undefined),
       nextShip: cycleShip,
-      selectShip: i => myShips[i] && selectShip(myShips[i].id),
+      selectShip: i => {
+        if (!recallGroup(i) && myShips[i]) selectShip(myShips[i].id);
+      },
+      saveGroup,
       centre: () => centreOn(selectedShipId),
       exchange: () => openExchange(!exchangeOpen),
       fleet: () => openOrders(!ordersOpen),
@@ -872,7 +938,7 @@ export default function GameScreen() {
   })();
   const minimap = (
     <Minimap
-      ships={view.ships}
+      ships={seenShips(fog, view.ships, viewerId)}
       captains={view.captains}
       selectedShipId={selectedShipId}
       viewerId={captain?.id ?? null}
@@ -907,6 +973,7 @@ export default function GameScreen() {
         wind={wind}
         over={over}
         phone={phone}
+        fog={fog.on}
         menuExtras={
           <>
             <Button tone="quiet" onClick={() => setMinimapOpen(o => !o)} aria-pressed={minimapOpen}>
@@ -916,23 +983,8 @@ export default function GameScreen() {
               {alertsOpen ? 'Hide the alerts' : 'Show the alerts'}
               {!alertsOpen && (state.events?.length ?? 0) + (state.declaration ? 1 : 0) > 0 ? ` (${(state.events?.length ?? 0) + (state.declaration ? 1 : 0)} in force)` : ''}
             </Button>
-            {/* The deck's one row keeps Cast off, Load and Sell; the card's other orders live here. */}
-            {phone && !over && isHuman && (
-              <div className="tr-menu-orders" role="group" aria-label="Orders">
-                <span className="tr-eyebrow">Orders</span>
-                {[cmdInsure, ...more.filter(c => c.id !== 'cmd-plot')].filter((c): c is Command => !!c).map(c => (
-                  <Button key={c.id} tone="quiet" disabled={!!c.disabled} disabledReason={c.disabled ? c.reason ?? '' : ''} onClick={c.onClick} aria-pressed={c.pressed}>
-                    {c.label}
-                  </Button>
-                ))}
-              </div>
-            )}
-            {/* The deck's one row has no room for Plot voyage on a phone, so it lives here. */}
-            {isHuman && !over && selectedShip?.ownerId === captain?.id && plotFrom && !plotting && (
-              <Button tone="quiet" onClick={togglePlot}>
-                {shipOrders ? `Re-plot ${selectedShip!.name}'s voyage` : `Plot ${selectedShip!.name}'s voyage`}
-              </Button>
-            )}
+            {/* The card's other orders (Insure, Crack on, Repair, Buy a ship, Plot voyage) are the
+                deck's More on a phone now, beside the orders they belong with. */}
             {shipOrders && !plotting && (
               <Button tone="quiet" onClick={cancelOrders}>
                 Cancel standing orders
@@ -998,6 +1050,8 @@ export default function GameScreen() {
           errandPorts={isHuman && captain ? (captain.errands ?? []).map(e => e.port) : []}
           focusPort={focusPort}
           inset={mapInset}
+          visibleShipIds={fog.visible}
+          sightPorts={fog.on ? fog.sightPorts : undefined}
           onPortClick={portId => {
             if (plotting) {
               // Drawing standing orders: the port joins the plan (twice in a row means nothing).
@@ -1025,7 +1079,7 @@ export default function GameScreen() {
             is opened from the menu and sits over the top of the chart. */}
         {!over && (!phone || alertsOpen) && !(phone && (exchangeOpen || ordersOpen)) && (
           <AlertFeed
-            log={view.log}
+            log={seenLog ?? view.log}
             captains={view.captains}
             round={view.round}
             open={alertsOpen}
@@ -1034,7 +1088,8 @@ export default function GameScreen() {
             events={over ? [] : state.events ?? []}
             declaration={over ? null : state.declaration}
             notes={notes}
-            live={replay.frame && replayCaptain ? { key: replay.index, text: replay.frame.text, colour: replayCaptain.colour, who: replayCaptain.name } : null}
+            live={replay.frame && replayCaptain && replayText ? { key: replay.index, text: replayText.text, colour: replayCaptain.colour, who: replayCaptain.name } : null}
+            fog={fog.on && !over}
             onJump={port => {
               jumpToPort(port);
               if (phone) setAlertsOpen(false);
@@ -1052,7 +1107,7 @@ export default function GameScreen() {
         {phone && minimapOpen && !(exchangeOpen || ordersOpen) && (
           <div style={{ position: 'absolute', zIndex: 25, left: 12, bottom: 12 }}>
             <Minimap
-              ships={view.ships}
+              ships={seenShips(fog, view.ships, viewerId)}
               captains={view.captains}
               selectedShipId={selectedShipId}
               viewerId={captain?.id ?? null}
@@ -1077,7 +1132,7 @@ export default function GameScreen() {
               display: replay.frame || (layout.sheet && (exchangeOpen || ordersOpen)) ? 'none' : undefined,
             }}
           >
-            <ShippingGazette key={captain.id} state={state} viewer={captain} />
+            <ShippingGazette key={captain.id} state={fog.visible ? { ...state, log: seenLog ?? state.log } : state} viewer={captain} />
           </div>
         )}
 
@@ -1099,7 +1154,7 @@ export default function GameScreen() {
                 </span>
               )}
               <span key={replay.index} className="tm-anim-rise" style={{ fontFamily: FONT.body, fontSize: '0.8rem', lineHeight: 1.35, color: HUD.hudText, flex: '1 1 16rem', minWidth: 0 }}>
-                {replay.frame.text}
+                {replayText?.text ?? replay.frame.text}
               </span>
               <span className="tr-replay-bar__count">
                 {replay.index + 1}/{replay.count}
@@ -1285,8 +1340,8 @@ export default function GameScreen() {
             </>
           )}
 
-          <RivalFleets state={view} viewerId={captain?.id ?? null} />
-          <ChronicleLog log={view.log} captains={view.captains} />
+          <RivalFleets state={seenView ?? view} viewerId={captain?.id ?? null} />
+          <ChronicleLog log={seenLog ?? view.log} captains={view.captains} />
           </div>
         </aside>
 
@@ -1304,8 +1359,10 @@ export default function GameScreen() {
           // On a phone the confirmation (End it anyway, Wait) takes the row's room from the orders, so
           // the deck stays one row and never rises into the guided run's card.
           commands={phone && confirmingEnd ? [] : commands}
-          more={more}
+          more={phone ? phoneMore : more}
           phone={phone}
+          groups={groupSlots}
+          onRecallGroup={recallGroup}
           minimap={phone ? undefined : minimap}
           orders={
             shipOrders && !plotting ? (
@@ -1410,7 +1467,7 @@ export default function GameScreen() {
           </CommandPopover>
         )}
         {picker === 'buy' && (
-          <CommandPopover anchorId={phone ? 'cmd-load' : 'cmd-buy-ship'} title="Buy a ship" onClose={() => setPicker(null)}>
+          <CommandPopover anchorId={phone ? 'cmd-more' : 'cmd-buy-ship'} title="Buy a ship" onClose={() => setPicker(null)}>
             <div className="tr-pick-list">
               {hulls.map(h => (
                 <button key={h.id} type="button" className="tr-pick" aria-disabled={!h.ok || undefined} onClick={() => { if (h.ok) { dispatch({ type: 'BUY_SHIP', shipClass: h.id }); setPicker(null); } }}>
@@ -1431,7 +1488,7 @@ export default function GameScreen() {
           fixed to the window's foot and clears the command deck by itself: styles.css offsets it by
           --tr-deck-h, which the root above sets from the deck's measured height. */}
       <EventCards
-        log={view.log}
+        log={seenLog ?? view.log}
         captains={view.captains}
         viewerId={captain?.id ?? null}
         inGazette={isHuman && captain && !over ? new Set(frontPage(state, captain).map(st => st.seq)) : undefined}

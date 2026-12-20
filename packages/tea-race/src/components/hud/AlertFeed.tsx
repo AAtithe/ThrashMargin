@@ -68,6 +68,8 @@ export interface AlertFeedProps {
   events?: WorldEvent[];
   declaration?: GameState['declaration'];
   notes?: HudNote[];
+  /** Fog of the sea is in force: said once under "In force", in a line. */
+  fog?: boolean;
 }
 
 /** One line of the feed: a log entry, or several of one action folded together. */
@@ -142,13 +144,26 @@ function effect(e: WorldEvent): string {
   }
 }
 
-export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [] }: AlertFeedProps) {
+export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], fog = false }: AlertFeedProps) {
   const lines = useMemo(() => {
     const recent = log.filter(e => !QUIET.has(e.kind) && e.round >= round - 1);
     return groupLines(recent).slice(-limit).reverse();
   }, [log, round, limit]);
   const colourOf = (id: string | null) => captains.find(c => c.id === id)?.colour ?? UI.textFaint;
-  const inForce = events.length + (declaration ? 1 : 0);
+  const inForce = events.length + (declaration ? 1 : 0) + (fog ? 1 : 0);
+  /**
+   * The replay's step, matched to the feed by meaning rather than by wording: the narration is the
+   * sim's own sentence for the step (useAiReplay's narrate), so the latest entry with those words is
+   * the step's entry. If a line of the feed holds it (alone, or folded into "loads 3 Cloth"), that
+   * line is marked "now" and nothing is printed twice; only a step the feed does not list (a roll, a
+   * quiet line) gets its own "now" line.
+   */
+  const liveLine = useMemo(() => {
+    if (!live) return null;
+    let seq = -1;
+    for (const e of log) if (e.text === live.text && e.seq > seq) seq = e.seq;
+    return seq < 0 ? null : lines.find(l => l.seqs.includes(seq))?.key ?? null;
+  }, [live, log, lines]);
 
   // What the screen reader hears: only the lines a step has just written, said once.
   const [said, setSaid] = useState('');
@@ -199,6 +214,12 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
               </span>
             </div>
           )}
+          {fog && (
+            <div className="tr-inforce__fog" role="note">
+              <span className="tr-fog-chip">Fog</span>
+              <span>You see rival ships only near your own ships, agents and home port.</span>
+            </div>
+          )}
           {events.length > 0 && (
             <div className="tr-inforce__chips">
               {events.map(e => {
@@ -237,8 +258,8 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
         </ul>
       )}
 
-      {/* The step's own line, unless the log already printed the same words just below. */}
-      {live && !lines.some(l => l.text === live.text) && (
+      {/* The step's own line, only when the feed below does not already hold the step. */}
+      {live && liveLine === null && (
         <div key={live.key} className="tr-alert-live tr-card-enter" style={{ borderLeftColor: live.colour }}>
           <span className="tr-eyebrow">{live.who} · now</span>
           <span style={{ fontFamily: FONT.body, fontSize: '0.76rem', lineHeight: 1.3, color: text }}>{live.text}</span>
@@ -252,7 +273,10 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
             const body = (
               <>
                 <span className="tr-alert-dot" style={{ background: colourOf(l.captainId) }} />
-                <span style={{ flex: 1, minWidth: 0, color: TONE[l.kind] ?? text }}>{l.text}</span>
+                <span style={{ flex: 1, minWidth: 0, color: TONE[l.kind] ?? text }}>
+                  {l.key === liveLine && <span className="tr-alert-now">Now</span>}
+                  {l.text}
+                </span>
               </>
             );
             return (

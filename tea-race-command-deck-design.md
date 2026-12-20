@@ -119,7 +119,10 @@ Verification (lead)
 
 ### Phase 3: rules that make it play more like an RTS (each behind a toggle)
 
-- [ ] Fog of the sea: you see rival ships only near your own ships and ports you have visited.
+- [x] Fog of the sea: you see rival ships only near your own ships (6 sail points), at quays where
+      you keep an agent, and at the home port (`sim/fog.ts`, `fog`; staged with the dangers; rules
+      side built 2026-12-20, see `tea-race-design.md` session 20; chart veil and HUD hiding are the
+      chart and HUD agents' part; last-seen ghosts and stale remote prices not yet built).
 - [ ] Contested quays: two ships arriving at one port in a turn bid for the berth.
 - [ ] Escorts and privateers: hire an armed escort, or arm a ship to raid a rival's cargo.
 - [ ] Port upgrades: buy a warehouse or agent in a port for cheaper loading and early news.

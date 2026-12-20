@@ -59,6 +59,8 @@ const CSS = CHART_TOKEN_DEFAULTS + `
 .tr-map-crate{animation:tr-map-crate calc(1100ms * var(--tm-motion,1)) ease-out both}
 @keyframes tr-map-ppop{0%{opacity:0;transform:scale(.4)}20%{opacity:1;transform:scale(1.15)}35%{transform:scale(1)}80%{opacity:1}100%{opacity:0}}
 .tr-map-ppop{animation:tr-map-ppop calc(1200ms * var(--tm-motion,1)) ease-out both;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes tr-map-fogdrift{from{transform:translate3d(0,0,0)}to{transform:translate3d(-640px,0,0)}}
+.tr-map-fogdrift{animation:tr-map-fogdrift 200s linear infinite}
 .tr-map-lm-glow{opacity:0}
 :root[data-theme="dark"] .tr-map-lm-glow{opacity:1}
 .tr-map-zoom-btn{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--tr-hairline,rgba(60,40,20,.25));border-radius:10px;background:var(--tr-card,var(--ui-panel-raised,#fbf6ea));color:var(--tr-hud-text,var(--ui-text,#2a1d10));font-family:var(--tr-font-ui,inherit);font-size:1.1rem;line-height:1;cursor:pointer;box-shadow:inset 0 1px 0 var(--tr-specular-soft,rgba(255,255,255,.5)),0 1px 2px var(--tr-shadow-contact,rgba(0,0,0,.2)),0 10px 22px -10px var(--tr-shadow-ambient,rgba(0,0,0,.35));transition:transform .12s ease,box-shadow .12s ease}

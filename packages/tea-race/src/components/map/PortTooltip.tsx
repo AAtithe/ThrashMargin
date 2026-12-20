@@ -39,6 +39,7 @@ export default function PortTooltip({
   minX,
   maxX,
   paneH,
+  minY = 8,
   contracts,
   ships,
   captains,
@@ -57,6 +58,8 @@ export default function PortTooltip({
   minX: number;
   maxX: number;
   paneH: number;
+  /** The highest the card may sit, in pane pixels (below any HUD band along the top). */
+  minY?: number;
   contracts: Contract[];
   ships: Ship[];
   captains: Captain[];
@@ -88,7 +91,7 @@ export default function PortTooltip({
 
   // Right of the port unless that would leave the pane; above it unless too near the top.
   const left = x + 18 + W > maxX - 8 ? Math.max(minX + 8, x - 18 - W) : Math.max(minX + 8, x + 18);
-  const top = Math.min(Math.max(8, y - 24), Math.max(8, paneH - 260));
+  const top = Math.min(Math.max(minY, y - 24), Math.max(minY, paneH - 260));
   const region = port.region.replace(/_/g, ' ');
   const notes = [port.home ? 'home port' : '', race ? 'tea race port' : '', agent ? 'your agent' : '', errand ? 'your dispatches' : '']
     .filter(Boolean)

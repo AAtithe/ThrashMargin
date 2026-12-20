@@ -282,6 +282,12 @@ export interface Hazards {
   ramp?: boolean;
   /** The captain's letters: offers, errands, dilemmas and rivals' wagers that arrive by post. */
   letters?: boolean;
+  /**
+   * Fog of the sea: a captain sees a rival's ship only near one of her own ships, docked at a port
+   * where she keeps an agent, or at the home port (`sim/fog.ts`). Optional, absent meaning off, so
+   * every save written before it loads and plays exactly as it did.
+   */
+  fog?: boolean;
 }
 
 export type LetterKind = 'dispatch' | 'shoreLeave' | 'shipwright' | 'patron' | 'wager';

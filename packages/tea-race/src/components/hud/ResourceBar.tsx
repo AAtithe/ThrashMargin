@@ -183,9 +183,11 @@ export interface ResourceBarProps {
   /** Phone-only HUD toggles, shown in the menu. */
   menuExtras?: ReactNode;
   phone: boolean;
+  /** Fog of the sea is in force: a small chip among the rules in force, with its one-line meaning. */
+  fog?: boolean;
 }
 
-export default function ResourceBar({ state, captain, shipsOwned, season, wind, over, controls, menuExtras, phone }: ResourceBarProps) {
+export default function ResourceBar({ state, captain, shipsOwned, season, wind, over, controls, menuExtras, phone, fog }: ResourceBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -269,6 +271,13 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
             </Stat>
           )}
           {stage && <StageCounter stage={stage} />}
+          {/* A rule in force, beside the stage that brought it. A phone has no room in the bar; the
+              alert feed's "In force" head says it there. */}
+          {fog && (
+            <span className="tr-fog-chip tr-hide-phone" role="note" title="Fog of the sea: you see rival ships only near your own ships, your agents and your home port." aria-label="In force: fog of the sea. You see rival ships only near your own ships, your agents and your home port.">
+              Fog
+            </span>
+          )}
           {state.declaration && (() => {
             const who = state.captains.find(c => c.id === state.declaration!.captainId)?.name ?? 'A captain';
             const left = state.declaration.turnsRemaining;

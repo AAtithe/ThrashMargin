@@ -169,6 +169,13 @@ const SWITCHES: { key: keyof Hazards & string; group: SwitchGroup; name: string;
       'About one turn in six, a sealed letter: Admiralty dispatches to carry against a bond, a crew wanting shore leave, a yard with a slip free, a patron with money to lend, or a rival wagering she lands a commission before you. Every one a choice, and the stakes rise with the years.',
   },
   {
+    key: 'fog',
+    group: 'The world',
+    name: 'Fog of the sea',
+    blurb:
+      'You see rivals only near your own ships, at quays where you keep an agent, and at Liverpool. Where an unseen ship is, what she carries and where she is bound stay hidden, from you and from the computer captains alike. Arrives with the dangers.',
+  },
+  {
     key: 'stocks',
     group: 'Money',
     name: 'The shipping exchange',

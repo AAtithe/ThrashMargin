@@ -224,3 +224,78 @@ export function edgeShift(px: number, box: Box, left: number, right: number, pad
   return 0;
 }
 
+
+/**
+ * Names at a crowded quay (bible 4.16, "Own, berthed"). Ships in port fan out north-east of the
+ * quay, a few units apart, so a name over each one's masts lay across its neighbours' names. A quay
+ * shows one name instead, the ship under the pointer or in hand, with a "+2" chip for the rest; the
+ * chip opens the whole list, one line a ship, on hover, focus or a tap. All in chart units.
+ */
+export const BERTH_LINE = 11;
+
+export interface BerthLine {
+  id: string;
+  text: string;
+  rival: boolean;
+  colour: string;
+}
+
+export interface BerthTagGeom {
+  /**
+   * Each drawn line: `left` is where its text starts (all lines share one left edge, so their
+   * pennants stand in a column), `y` its baseline, `w` the text's estimated width.
+   */
+  rows: { line: BerthLine; left: number; y: number; w: number }[];
+  /** The "+N" chip beside the first line, whenever others share the quay (pressed while open). */
+  chip: { x: number; y: number; w: number; h: number; text: string } | null;
+  box: Box;
+}
+
+/** Half a ship name's width at 9 units (the estimate `shipNameBox` uses), before lift. */
+export const nameHalf = (text: string) => text.length * 2.75;
+
+/**
+ * Lay out a quay's names from the top of its berth stack (`top`, chart units) upwards, or from its
+ * keels (`bottom`) downwards when `below`. `lines[0]` is the ship named; the rest are drawn only
+ * when `open`. Below the keels the names sit level with the quay, so they start east of `portX`
+ * (the port's own mark and its west-side name), never across them.
+ */
+export function berthTag(
+  x: number,
+  top: number,
+  bottom: number,
+  lines: BerthLine[],
+  open: boolean,
+  below: boolean,
+  lift: number,
+  portX?: number,
+): BerthTagGeom {
+  const drawn = open ? lines : lines.slice(0, 1);
+  const step = BERTH_LINE * lift;
+  const base = below ? bottom + 12 * lift : top - 2 * lift;
+  // Centred on the named ship; an open list keeps the widest line centred and the rest aligned to it.
+  const maxHalf = Math.max(...drawn.map(l => nameHalf(l.text)));
+  let left = x + (1.5 - maxHalf) * lift;
+  if (below && portX !== undefined) left = Math.max(left, portX + 14 * lift);
+  const rows = drawn.map((line, i) => ({ line, left, y: below ? base + i * step : base - i * step, w: nameHalf(line.text) * 2 * lift }));
+  let chip: BerthTagGeom['chip'] = null;
+  if (lines.length > 1) {
+    const text = `+${lines.length - 1}`;
+    const w = (text.length * 5.6 + 8) * lift;
+    const h = 11 * lift;
+    chip = { x: left + rows[0].w + 4 * lift, y: rows[0].y - 8.5 * lift, w, h, text };
+  }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rows) {
+    x0 = Math.min(x0, r.left - 8 * lift);
+    x1 = Math.max(x1, r.left + r.w + 2 * lift);
+    y0 = Math.min(y0, r.y - 8 * lift);
+    y1 = Math.max(y1, r.y + 2.5 * lift);
+  }
+  if (chip) {
+    x1 = Math.max(x1, chip.x + chip.w);
+    y0 = Math.min(y0, chip.y);
+    y1 = Math.max(y1, chip.y + chip.h);
+  }
+  return { rows, chip, box: { x0, y0, x1, y1 } };
+}

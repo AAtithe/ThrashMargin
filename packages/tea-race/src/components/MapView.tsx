@@ -13,15 +13,16 @@ import { CloudLayer, Grain, Gulls, SeaLife, Vignette } from './map/Ambient';
 import { useBakedChart } from './map/bake';
 import { StormCell, WeatherDefs } from './map/Weather';
 import Pulse, { type PulseKind } from './map/Pulse';
+import SeaFog from './map/SeaFog';
 import ShipIntel, { intelSummary, landable } from './map/ShipIntel';
 import { Swords, ZoomGlyph } from './map/glyphs';
-import { edgeShift, layoutLabels, shipCentre, shipNameBox, spriteBox, type ShipObstacle } from './map/labels';
+import { berthTag, edgeShift, labelBox, layoutLabels, shipCentre, shipNameBox, spriteBox, type BerthLine, type BerthTagGeom, type ShipObstacle } from './map/labels';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { destinationOf } from '../sim/movement';
 import { planFastestRoute, stormRating, windFor, type Season } from '../sim/weather';
 import { easeInOut, paced, usePace, useSkipOnInput, useTween } from '../lib/motion';
 import { piracyRating } from '../sim/hazards';
-import { RENOWN_FAMOUS, RENOWN_SMART, SHIP_CLASSES, DEFAULT_SHIP_CLASS, slotsOf } from '../sim/rules';
+import { FOG_SIGHT, RENOWN_FAMOUS, RENOWN_SMART, SHIP_CLASSES, DEFAULT_SHIP_CLASS, slotsOf } from '../sim/rules';
 import type { Captain, Contract, PortId, Ship } from '../sim/types';
 
 interface MapViewProps {
@@ -45,8 +46,12 @@ interface MapViewProps {
    * and is hidden under a panel or off the edge, the chart pans to it.
    */
   focusPort?: PortId | null;
-  /** Screen pixels covered by panels floating over the chart, so fitting and panning avoid them. */
-  inset?: { left: number; right: number; bottom: number };
+  /**
+   * Screen pixels covered by panels floating over the chart, so fitting and panning avoid them.
+   * `top` (optional) is the band along the top edge held by HUD furniture (the fleet launcher on a
+   * phone): names, floats and cards keep below it.
+   */
+  inset?: { left: number; right: number; bottom: number; top?: number };
   /** Clicking a ship's sprite on the chart (never fired by the end of a drag). */
   onShipClick?: (shipId: string) => void;
   /**
@@ -83,6 +88,20 @@ interface MapViewProps {
    * (`captain.agents`).
    */
   agentPorts?: PortId[];
+  /**
+   * Fog of the sea (bible 8.1), computed by the caller from `visibleShipIds` in sim/fog.ts. A Set:
+   * rival ships not in it are not drawn at all (no sprite, name, card, float or berth place), and a
+   * soft veil lies over the water beyond the viewer's sight. Null or absent: everything is visible
+   * and nothing is veiled, exactly as before. The viewer's own ships are always drawn.
+   */
+  visibleShipIds?: Set<string> | null;
+  /**
+   * Under fog, the clear radius around each sight point, in chart units. Defaults to
+   * `FOG_SIGHT_RADIUS` (FOG_SIGHT sail points converted to chart units).
+   */
+  sightRadius?: number;
+  /** Under fog, ports the viewer also sees from (home port, agents), each cleared like a ship. */
+  sightPorts?: PortId[];
 }
 
 export interface ViewRect {
@@ -93,6 +112,27 @@ export interface ViewRect {
   worldW: number;
   worldH: number;
 }
+
+/**
+ * Fog of the sea's sight, in chart units. The rule (sim/fog.ts) measures sight as FOG_SIGHT sail
+ * points along the lanes; the chart can only paint circles, so it converts with the chart's average
+ * length of one sail point (every leg's drawn length, the short way round the wrap, over the sum of
+ * their sail-point distances). The circles therefore approximate a lane distance: a rival just inside
+ * a circle may be out of sight by the lanes and the reverse; which ships are drawn always follows
+ * the rule (`visibleShipIds`), never the circle.
+ */
+export const FOG_SIGHT_RADIUS = (() => {
+  let units = 0;
+  let points = 0;
+  for (const leg of LEGS) {
+    const a = PORT_POINTS[leg.a];
+    const b = PORT_POINTS[leg.b];
+    if (!a || !b || !(leg.distance > 0)) continue;
+    units += Math.hypot(wrapDx(a.x, b.x), b.y - a.y);
+    points += leg.distance;
+  }
+  return points > 0 ? (units / points) * FOG_SIGHT : 160;
+})();
 
 /** Names on the chart follow the light or dark mode: the HUD's ink, on its own halo token. */
 const INK = UI.text;
@@ -122,7 +162,7 @@ const clampPanY = (panY: number, zoom: number) =>
   Math.min(0, Math.max(VB_HEIGHT * (1 - zoom), panY));
 
 export default function MapView({
-  ships,
+  ships: allShips,
   captains,
   contracts,
   selectedShipId,
@@ -144,6 +184,9 @@ export default function MapView({
   selectedShipIds,
   struckPorts,
   agentPorts,
+  visibleShipIds = null,
+  sightRadius = FOG_SIGHT_RADIUS,
+  sightPorts,
 }: MapViewProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -155,6 +198,9 @@ export default function MapView({
   /** A port or ship whose card a finger pinned with a press and hold (touch has no hover). */
   const [pinnedPort, setPinnedPort] = useState<PortId | null>(null);
   const [pinnedShip, setPinnedShip] = useState<string | null>(null);
+  /** A crowded quay whose list of names is open: under the pointer, or pinned by a tap on its chip. */
+  const [stackHover, setStackHover] = useState<PortId | null>(null);
+  const [stackPinned, setStackPinned] = useState<PortId | null>(null);
   /** The marquee drawn by a box selection: moved directly, so a drag never re-renders the chart. */
   const marqueeRef = useRef<HTMLDivElement | null>(null);
   const baked = useBakedChart();
@@ -186,12 +232,54 @@ export default function MapView({
   const insetL = scale > 0 ? (inset?.left ?? 0) / scale : 0;
   const insetR = scale > 0 ? (inset?.right ?? 0) / scale : 0;
   const insetB = scale > 0 ? (inset?.bottom ?? 0) / scale : 0;
+  /** The top band in pane pixels and in chart units (zero unless the caller passes `inset.top`). */
+  const insetTopPx = Math.max(0, inset?.top ?? 0);
+  const insetT = scale > 0 ? insetTopPx / scale : 0;
   /** How much to enlarge marks and names so they never drop below a readable size on screen. */
   // Marks, names and ships hold a screen size between MIN_PX_PER_UNIT and MAX_PX_PER_UNIT pixels per
   // design unit: lifted when the chart is drawn small, and capped when zoomed right in, so a ship
   // never swells to fill the screen and a name never shrinks past reading.
   const lift =
     scale > 0 ? Math.min(MAX_PX_PER_UNIT, Math.max(MIN_PX_PER_UNIT, scale * view.zoom)) / (scale * view.zoom) : 1;
+
+  /**
+   * The ships the viewer can see. Under fog of the sea a rival outside sight is simply not on this
+   * chart: everything below (berths, names, cards, floats, the focus layer, the port card) reads
+   * this list, so nothing betrays her. Without fog it is every ship, the same array.
+   */
+  const ships = useMemo(
+    () => (visibleShipIds ? allShips.filter(s => s.ownerId === viewerId || visibleShipIds.has(s.id)) : allShips),
+    [allShips, visibleShipIds, viewerId],
+  );
+
+  /**
+   * Under fog, the points the viewer sees from: each of their own ships where she truly is (her
+   * quay, or her place on the leg), and the ports passed in `sightPorts`. One world copy, chart units.
+   */
+  const fogOn = visibleShipIds != null;
+  const sightKey = (sightPorts ?? []).join(',');
+  const sightCentres = useMemo(() => {
+    if (!fogOn) return [];
+    const out: { x: number; y: number }[] = [];
+    for (const s of allShips) {
+      if (s.ownerId !== viewerId) continue;
+      const c = s.location ? PORT_POINTS[s.location] : shipCentre(s, 0, 1);
+      if (c) out.push({ x: c.x, y: c.y });
+    }
+    for (const id of sightKey ? sightKey.split(',') : []) {
+      const p = PORT_POINTS[id as PortId];
+      if (p) out.push({ x: p.x, y: p.y });
+    }
+    return out;
+  }, [fogOn, allShips, viewerId, sightKey]);
+  /** Whether a chart point lies within sight (always, without fog), the short way round the wrap. */
+  const inSight = (x: number, y: number) =>
+    !fogOn ||
+    sightCentres.some(c => {
+      let dx = Math.abs(c.x - x) % VB_WIDTH;
+      if (dx > VB_WIDTH / 2) dx = VB_WIDTH - dx;
+      return Math.hypot(dx, c.y - y) <= sightRadius;
+    });
 
   const colourOf = useMemo(
     () => Object.fromEntries(captains.map(c => [c.id, c.colour])),
@@ -241,7 +329,7 @@ export default function MapView({
   /** Pan so a chart point sits mid-way across the part of the pane no panel covers. */
   const centreOn = (x: number, y: number | null, zoom: number) => {
     const midX = (insetL + vbWidth - insetR) / 2;
-    const midY = (VB_HEIGHT - insetB) / 2;
+    const midY = (insetT + VB_HEIGHT - insetB) / 2;
     return {
       zoom,
       panX: wrapPanX(midX - x * zoom, zoom),
@@ -278,7 +366,7 @@ export default function MapView({
       while (mid - sx > span / 2) sx += span;
       const sy = prev.panY + p.y * prev.zoom;
       const margin = 50 / scale;
-      if (sx > insetL + margin && sx < vbWidth - insetR - margin && sy > margin && sy < VB_HEIGHT - insetB - margin) return prev;
+      if (sx > insetL + margin && sx < vbWidth - insetR - margin && sy > insetT + margin && sy < VB_HEIGHT - insetB - margin) return prev;
       return centreOn(p.x, p.y, prev.zoom);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -289,7 +377,7 @@ export default function MapView({
     setView(prev => {
       const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, prev.zoom * factor));
       const cx = vbX ?? (insetL + vbWidth - insetR) / 2;
-      const cy = vbY ?? (VB_HEIGHT - insetB) / 2;
+      const cy = vbY ?? (insetT + VB_HEIGHT - insetB) / 2;
       const panX = cx - ((cx - prev.panX) / prev.zoom) * zoom;
       const panY = cy - ((cy - prev.panY) / prev.zoom) * zoom;
       return { zoom, panX: wrapPanX(panX, zoom), panY: clampPanY(panY, zoom) };
@@ -350,7 +438,7 @@ export default function MapView({
       if (!wrap) return;
       const r = wrap.getBoundingClientRect();
       const cx = r.left + (inset?.left ?? 0) + (r.width - (inset?.left ?? 0) - (inset?.right ?? 0)) / 2;
-      const cy = r.top + (r.height - (inset?.bottom ?? 0)) / 2;
+      const cy = r.top + (insetTopPx + r.height - (inset?.bottom ?? 0)) / 2;
       let best: SVGElement | null = null;
       let bestD = Infinity;
       wrap.querySelectorAll<SVGElement>('[data-port-focus]').forEach(el => {
@@ -365,7 +453,7 @@ export default function MapView({
       return;
     }
     const step = (vbWidth - insetL - insetR) * 0.18;
-    const stepY = (VB_HEIGHT - insetB) * 0.18;
+    const stepY = (VB_HEIGHT - insetB - insetT) * 0.18;
     let dx = 0, dy = 0;
     switch (e.key) {
       case 'ArrowLeft': case 'a': case 'A': dx = step; break;
@@ -568,6 +656,8 @@ export default function MapView({
     swallowClick.current = false;
     if (pinnedPort) setPinnedPort(null);
     if (pinnedShip) setPinnedShip(null);
+    // A tap anywhere but a quay's names closes a list a tap opened.
+    if (stackPinned && !(e.target as Element | null)?.closest?.('[data-berth-tag]')) setStackPinned(null);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1) {
       travelled.current = 0;
@@ -788,8 +878,60 @@ export default function MapView({
     shipPoints && shipPoints > 0 && run > 0 ? Math.ceil(run / shipPoints) : null;
 
   /**
-   * Where every port's name goes this render, clear of the ships (map/labels.ts), and which ships'
-   * own names fade because they lie on a port's name anyway.
+   * Names at each quay with ships (map/labels.ts `berthTag`): one name, the ship under the pointer,
+   * holding focus or in hand, with a "+N" chip for her neighbours; the chip opens the full list.
+   * A quay with nobody named shows no name, as before. `top` and `bottom` bound the berth stack.
+   */
+  const focusedShip = focusKey?.startsWith('ship:') ? focusKey.slice(5) : null;
+  const stacks = useMemo(() => {
+    const byPort = new Map<PortId, Ship[]>();
+    for (const s of ships) if (s.location) byPort.set(s.location, [...(byPort.get(s.location) ?? []), s]);
+    const out: { port: PortId; x: number; top: number; bottom: number; lines: BerthLine[]; open: boolean }[] = [];
+    for (const [port, list] of byPort) {
+      const named =
+        list.find(s => s.id === hoveredShip) ??
+        list.find(s => s.id === focusedShip) ??
+        list.find(s => s.id === selectedShipId) ??
+        list.find(s => selectedSet.has(s.id));
+      if (!named) continue;
+      const c = shipCentre(named, berths[named.id]?.index ?? 0, lift);
+      if (!c) continue;
+      let top = Infinity, bottom = -Infinity;
+      for (const s of list) {
+        const k = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+        if (!k) continue;
+        top = Math.min(top, k.y - 25 * lift);
+        bottom = Math.max(bottom, k.y + 6 * lift);
+      }
+      const line = (s: Ship): BerthLine => ({
+        id: s.id,
+        text: s.ownerId !== viewerId ? nameOf[s.ownerId] ?? '' : s.name,
+        rival: s.ownerId !== viewerId,
+        colour: colourOf[s.ownerId] ?? NO_COLOUR,
+      });
+      const rest = list.filter(s => s !== named).sort((a, b) => (berths[a.id]?.index ?? 0) - (berths[b.id]?.index ?? 0));
+      const open = list.length > 1 && (stackHover === port || stackPinned === port || (focusedShip !== null && list.some(s => s.id === focusedShip)));
+      out.push({ port, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open });
+    }
+    return out;
+  }, [ships, berths, lift, hoveredShip, focusedShip, selectedShipId, selectedSet, viewerId, nameOf, colourOf, stackHover, stackPinned]);
+
+  /**
+   * A quay's names go under its keels instead when, above the masts, they would sit off the top of
+   * the pane or under the HUD band along the top (`inset.top`).
+   */
+  const tagBelow = (st: { port: PortId; x: number; top: number; bottom: number; lines: BerthLine[]; open: boolean }) => {
+    if (scale <= 0) return false;
+    const g = berthTag(st.x, st.top, st.bottom, st.lines, st.open, false, lift, PORT_POINTS[st.port]?.x);
+    return (view.panY + g.box.y0 * view.zoom) * scale < insetTopPx + 4;
+  };
+
+  /** Which quays draw their names below this frame: a string, so the layout reruns only on a flip. */
+  const belowKey = stacks.filter(tagBelow).map(st => st.port).join(',');
+
+  /**
+   * Where every port's name goes this render, clear of the ships and the quays' names
+   * (map/labels.ts), and which ships' own names fade because they lie on a port's name anyway.
    */
   const labels = useMemo(() => {
     const obstacles: ShipObstacle[] = [];
@@ -797,12 +939,17 @@ export default function MapView({
       const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
       if (!c) continue;
       const keep = selectedSet.has(s.id) || s.id === hoveredShip;
-      const named = !s.location || keep;
       const text = s.ownerId !== viewerId ? nameOf[s.ownerId] ?? '' : s.name;
-      obstacles.push({ id: s.id, sprite: spriteBox(c, lift), name: named ? shipNameBox(c, text, Boolean(s.location), lift) : null, keep });
+      // In port her name belongs to the quay's tag (below); at sea it hangs under her hull.
+      obstacles.push({ id: s.id, sprite: spriteBox(c, lift), name: s.location ? null : shipNameBox(c, text, false, lift), keep });
+    }
+    const below = new Set(belowKey.split(','));
+    for (const st of stacks) {
+      const g = berthTag(st.x, st.top, st.bottom, st.lines, st.open, below.has(st.port), lift, PORT_POINTS[st.port]?.x);
+      obstacles.push({ id: `berth:${st.port}`, sprite: g.box, name: null, keep: true });
     }
     return layoutLabels(obstacles, lift);
-  }, [ships, berths, lift, selectedSet, hoveredShip, viewerId, nameOf]);
+  }, [ships, berths, lift, selectedSet, hoveredShip, viewerId, nameOf, stacks, belowKey]);
 
   /** The selected ship is drawn last, so her ring and sails sit over any neighbour's. */
   const drawOrder = useMemo(
@@ -831,9 +978,15 @@ export default function MapView({
     for (const s of stack) {
       const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
       if (!c) continue;
-      const named = selectedSet.has(s.id) || s.id === hoveredShip;
-      top = Math.min(top, c.y - (named && s.location ? 36 : 25) * lift);
+      top = Math.min(top, c.y - 25 * lift);
       bottom = Math.max(bottom, c.y + (s.location ? 6 : 20) * lift);
+    }
+    // Clear of the quay's names too (and its chip), wherever they are drawn this frame.
+    const st = ship.location ? stacks.find(k => k.port === ship.location) : undefined;
+    if (st) {
+      const g = berthTag(st.x, st.top, st.bottom, st.lines, st.open, tagBelow(st), lift, PORT_POINTS[st.port]?.x);
+      if (g.box.y0 < top) top = Math.min(top, g.box.y0);
+      if (g.box.y1 > bottom) bottom = Math.max(bottom, g.box.y1);
     }
     return { x: own.x, y: top - 4 * lift, bottom, key: ship.location ?? ship.id };
   };
@@ -869,9 +1022,14 @@ export default function MapView({
     return out.slice(0, 4);
   }, [ships]);
 
-  /** One full copy of the world's in-map content (the coasts are drawn beneath, for every copy). */
-  const worldCopy = (offset: number) => (
-    <g key={offset} transform={`translate(${offset} 0)`}>
+  /**
+   * One copy of the world's in-map content (the coasts are drawn beneath, for every copy), in two
+   * parts: `under` is the sea's own furniture (landmarks, sea life, lanes, wind, weather, pirate
+   * marks), which fog of the sea veils; `over` is everything the player works with (the plotted
+   * course, ports, ships, names, pulses and floats), drawn above the veil so it stays crisp.
+   */
+  const worldCopy = (offset: number, part: 'under' | 'over') => part === 'under' ? (
+    <g key={`u${offset}`} transform={`translate(${offset} 0)`}>
       <Landmarks lift={lift} animate={animate} />
       {animate && (
         <g className="tr-map-life">
@@ -958,6 +1116,9 @@ export default function MapView({
         )),
       )}
 
+    </g>
+  ) : (
+    <g key={`o${offset}`} transform={`translate(${offset} 0)`}>
       {route && (
         <g pointerEvents="none">
           {/* The plotted course: a soft underlay and marching ants along it. */}
@@ -1082,6 +1243,22 @@ export default function MapView({
         />
       ))}
 
+      {/* The quays' names (one a quay, with a "+N" chip that opens the rest), over the ships and
+          under the port names: a port name wins (bible 4.14 rule 4). */}
+      {stacks.map(st => (
+        <BerthTag
+          key={st.port}
+          port={st.port}
+          geom={berthTag(st.x, st.top, st.bottom, st.lines, st.open, tagBelow(st), lift, PORT_POINTS[st.port]?.x)}
+          lift={lift}
+          selected={selectedSet}
+          fadeName={labels.fadedShipNames.has(`berth:${st.port}`)}
+          onOpen={open => setStackHover(open ? st.port : h => (h === st.port ? null : h))}
+          onToggle={() => setStackPinned(v => (v === st.port ? null : st.port))}
+          onPick={onShipClick}
+        />
+      ))}
+
       {/* Port names, over the ships so no sprite can hide one, placed clear of them where there is
           room (map/labels.ts), and kept inside the visible stretch of the pane: a name that would
           run off the left or right edge, or under a side panel, slides back in, and a port off
@@ -1089,9 +1266,14 @@ export default function MapView({
       <g pointerEvents="none">
         {PORTS.map(port => {
           const p = PORT_POINTS[port.id];
-          const lab = labels.ports[port.id];
+          let lab = labels.ports[port.id];
           if (!lab) return null;
           const zs = scale * view.zoom || 1;
+          // A name that would sit off the top of the pane, or under the HUD band along the top
+          // (`inset.top`, the fleet launcher on a phone), goes under its port instead.
+          if (lab.side !== 's' && (view.panY + (p.y + lab.box.y0) * view.zoom) * scale < insetTopPx + 2) {
+            lab = { ...lab, side: 's', ...labelBox('s', lab.text, lift) };
+          }
           const left = (insetL - view.panX) / view.zoom - offset;
           const right = (vbWidth - insetR - view.panX) / view.zoom - offset;
           let sx = edgeShift(p.x, lab.box, left, right, 6 / zs);
@@ -1143,7 +1325,8 @@ export default function MapView({
 
       {pulses.map(pu => {
         const p = PORT_POINTS[pu.portId as PortId];
-        if (!p) return null;
+        // Under fog a rival's doings at a port out of sight are not seen.
+        if (!p || !inSight(p.x, p.y)) return null;
         return (
           <g key={pu.nonce} transform={`translate(${p.x} ${p.y - 3 * lift}) scale(${lift})`} data-map-pulse={pu.kind}>
             <Pulse kind={pu.kind} colour={pu.colour} />
@@ -1163,7 +1346,7 @@ export default function MapView({
         // on the sheet): then under the keels.
         // The figure rises about 26 units as it fades, so below the keels it starts low enough that
         // its rise ends short of them (and of a name under a ship at sea).
-        const above = (view.panY + (at.y - (40 + k * 17) * lift) * view.zoom) * scale > 4;
+        const above = (view.panY + (at.y - (40 + k * 17) * lift) * view.zoom) * scale > insetTopPx + 4;
         const fy = above ? at.y - k * 17 * lift : at.bottom + (44 + k * 17) * lift;
         return (
           <g key={f.id} transform={`translate(${at.x} ${fy}) scale(${lift})`} pointerEvents="none">
@@ -1237,7 +1420,7 @@ export default function MapView({
       while (mid - sx > span / 2) sx += span;
       const sy = prev.panY + y * prev.zoom;
       const margin = 40 / (scale || 1);
-      if (sx > insetL + margin && sx < vbWidth - insetR - margin && sy > margin && sy < VB_HEIGHT - insetB - margin) return prev;
+      if (sx > insetL + margin && sx < vbWidth - insetR - margin && sy > insetT + margin && sy < VB_HEIGHT - insetB - margin) return prev;
       return centreOn(x, y, prev.zoom);
     });
 
@@ -1422,7 +1605,9 @@ export default function MapView({
         <g transform={`translate(${view.panX} ${view.panY}) scale(${view.zoom})`}>
           <SeaBands offsets={offsetsKey} under={baked?.under ?? null} />
           <Land offsets={offsetsKey} relief={baked?.relief ?? null} />
-          {copies.map(worldCopy)}
+          {copies.map(o => worldCopy(o, 'under'))}
+          {fogOn && <SeaFog centres={sightCentres} radius={sightRadius} offsetsKey={offsetsKey} />}
+          {copies.map(o => worldCopy(o, 'over'))}
           {focusLayer}
         </g>
 
@@ -1465,6 +1650,7 @@ export default function MapView({
           minX={inset?.left ?? 0}
           maxX={size.w - (inset?.right ?? 0)}
           paneH={size.h - (inset?.bottom ?? 0)}
+          minY={insetTopPx + 8}
           contracts={contracts}
           ships={ships}
           captains={captains}
@@ -1483,6 +1669,7 @@ export default function MapView({
           minX={inset?.left ?? 0}
           maxX={size.w - (inset?.right ?? 0)}
           paneH={size.h - (inset?.bottom ?? 0)}
+          minY={insetTopPx + 8}
         />
       )}
 
@@ -1677,8 +1864,9 @@ function ShipMarker({
   const bx = ship.location ? 13 * (lift - 1) + berth * 10 * lift : 0;
   const by = ship.location ? -13 * (lift - 1) - berth * 7 * lift : 0;
   const berthTransform = bx || by || lift !== 1 ? `translate(${bx} ${by}) scale(${lift})` : undefined;
-  // Names on a crowded quay only for the ship in hand or under the pointer; at sea, always.
-  const showName = !ship.location || selected || hovered;
+  // At sea her name hangs under her; in port the quay's tag names her (BerthTag), so a stack of
+  // ships never lays one name across another.
+  const showName = !ship.location;
   void crowded;
 
   return (
@@ -1784,7 +1972,15 @@ function ShipMarker({
         const half = text.length * 2.75;
         return (
           <g opacity={fadeName ? 0.28 : 1} style={{ transition: 'opacity 200ms' }}>
-            <path d={`M${-half - 6} ${ly - 6.4} l4.6 2.2 l-4.6 2.2 Z`} fill={colour} stroke={LINE.ink} strokeWidth={LINE.w} strokeLinejoin="round" />
+            {/* Her house pennant in small: a plain triangle for a rival, a swallow-tail for your own. */}
+            <path
+              d={isRival ? `M${-half - 6} ${ly - 6.4} l4.6 2.2 l-4.6 2.2 Z` : `M${-half - 6} ${ly - 6.4} l4.6 0.5 l-1.3 1.7 l1.3 1.7 l-4.6 0.5 Z`}
+              fill={colour}
+              stroke={LINE.ink}
+              strokeWidth={LINE.w}
+              strokeLinejoin="round"
+              data-name-pennant={isRival ? 'triangle' : 'swallow'}
+            />
             <text
               x={1.5}
               y={ly}
@@ -1831,6 +2027,130 @@ function ShipMarker({
           ship.hold.length ? `${ship.hold.length} of ${slotsOf(ship.shipClass)} slots full` : 'running light'
         }${dest ? `, bound for ${PORT_BY_ID[dest]?.name ?? dest}` : ', in port'}`}
       </title>
+    </g>
+  );
+}
+
+/**
+ * A quay's names (map/labels.ts `berthTag`): the ship named, in the chart's ink beside a pennant in
+ * her captain's colour (a swallow-tail for the viewer's own, a plain triangle for a rival's, as on
+ * her masthead), and a "+N" chip when others share the quay. Hovering or focusing the chip, or a
+ * tap on it, opens one line a ship; a click on a line picks that ship. Drawn in chart units.
+ */
+function BerthTag({
+  port,
+  geom,
+  lift,
+  selected,
+  fadeName,
+  onOpen,
+  onToggle,
+  onPick,
+}: {
+  port: PortId;
+  geom: BerthTagGeom;
+  lift: number;
+  selected: Set<string>;
+  fadeName: boolean;
+  onOpen: (open: boolean) => void;
+  onToggle: () => void;
+  onPick?: (shipId: string) => void;
+}) {
+  const open = geom.rows.length > 1;
+  const { box, chip } = geom;
+  return (
+    <g
+      data-berth-tag={port}
+      data-berth-open={open ? '' : undefined}
+      opacity={fadeName && !open ? 0.35 : 1}
+      onPointerEnter={e => { if (e.pointerType === 'mouse' && chip) onOpen(true); }}
+      onPointerLeave={e => { if (e.pointerType === 'mouse') onOpen(false); }}
+    >
+      {open && (
+        // The open list's ground: a soft card so a column of names reads over masts and water.
+        <rect
+          x={box.x0 - 3 * lift}
+          y={box.y0 - 3 * lift}
+          width={box.x1 - box.x0 + 6 * lift}
+          height={box.y1 - box.y0 + 6 * lift}
+          rx={4 * lift}
+          fill={MARK.labelHalo}
+          stroke={LINE.ink}
+          strokeOpacity={0.35}
+          strokeWidth={0.6 * lift}
+          pointerEvents="all"
+        />
+      )}
+      {geom.rows.map(({ line, left, y }) => {
+        const px = left - 6 * lift;
+        const py = y - 6.4 * lift;
+        const pennant = line.rival
+          ? `M${px} ${py} l${4.6 * lift} ${2.2 * lift} l${-4.6 * lift} ${2.2 * lift} Z`
+          : `M${px} ${py} l${4.6 * lift} ${0.5 * lift} l${-1.3 * lift} ${1.7 * lift} l${1.3 * lift} ${1.7 * lift} l${-4.6 * lift} ${0.5 * lift} Z`;
+        return (
+          <g
+            key={line.id}
+            data-berth-name={line.id}
+            style={open && onPick ? { cursor: 'pointer' } : undefined}
+            pointerEvents={open && onPick ? 'all' : 'none'}
+            onClick={open && onPick ? e => { e.stopPropagation(); onPick(line.id); } : undefined}
+          >
+            <path d={pennant} fill={line.colour} stroke={LINE.ink} strokeWidth={LINE.w * lift} strokeLinejoin="round" />
+            <text
+              x={left}
+              y={y}
+              fill={INK}
+              fontFamily={FONT.body}
+              fontSize={9 * lift}
+              fontWeight={selected.has(line.id) ? 700 : 600}
+              letterSpacing="0.04em"
+              textAnchor="start"
+              paintOrder="stroke"
+              stroke={HALO}
+              strokeWidth={2.8 * lift}
+              strokeLinejoin="round"
+            >
+              {line.text}
+            </text>
+          </g>
+        );
+      })}
+      {chip && (
+        <g
+          data-berth-chip=""
+          role="button"
+          aria-label={open ? 'Close the list of ships here' : `${chip.text.slice(1)} more ships here: show their names`}
+          aria-expanded={open}
+          pointerEvents="all"
+          style={{ cursor: 'pointer' }}
+          onClick={e => { e.stopPropagation(); onToggle(); }}
+        >
+          {/* A touch-sized target around the small chip. */}
+          <rect x={chip.x - 4 * lift} y={chip.y - 4 * lift} width={chip.w + 8 * lift} height={chip.h + 8 * lift} fill="transparent" />
+          <rect
+            x={chip.x}
+            y={chip.y}
+            width={chip.w}
+            height={chip.h}
+            rx={chip.h / 2}
+            fill={open ? KIT.brassBright : 'var(--tr-card, #f8f1e0)'}
+            stroke={LINE.ink}
+            strokeWidth={LINE.w * lift}
+          />
+          <text
+            x={chip.x + chip.w / 2}
+            y={chip.y + chip.h * 0.74}
+            textAnchor="middle"
+            fontFamily={FONT.ui}
+            fontSize={8 * lift}
+            fontWeight={700}
+            fill={open ? MARK.selectEdge : INK}
+            style={{ fontVariantNumeric: 'tabular-nums' }}
+          >
+            {chip.text}
+          </text>
+        </g>
+      )}
     </g>
   );
 }

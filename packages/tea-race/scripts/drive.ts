@@ -10,7 +10,10 @@
  * captain over three ships), then replays one game from its seed to prove nothing reaches for
  * Math.random behind the sim's back.
  */
-import { createInitialState } from '../src/sim/state';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { activeCaptain, createInitialState, migrateState } from '../src/sim/state';
+import { fogOn, seesShip, sightDistance, visibleShipIds, withinSight } from '../src/sim/fog';
 import { newRace, nextRaceRound, openRace } from '../src/sim/seamanship';
 import { advance, isComplete } from '../src/sim/charters';
 import { FIRST_SKILL_LEVEL, LEVEL_XP, SKILL_EFFECT, XP_CATCH_UP, XP_FOR, levelFor, xpEarned, type SkillId } from '../src/sim/career';
@@ -24,6 +27,9 @@ import {
   landedValue,
 } from '../src/sim/events';
 import { assetValue, processAction, runAiTurn } from '../src/sim/actions';
+import { nextAiAction } from '../src/sim/ai';
+import { HOME_PORT } from '../src/sim/content';
+import { FOG_SIGHT } from '../src/sim/rules';
 import { PORT_BY_ID, GOOD_BY_ID, GOODS, distanceBetween } from '../src/sim/content';
 import {
   CARGO_FRESH_TURNS,
@@ -109,7 +115,7 @@ import {
   STOCK_CEILING,
   STOCK_FLOOR,
 } from '../src/sim/stocks';
-import type { Contract, Encounter, GameState, Letter, PortId, Ship, WorldEventKind } from '../src/sim/types';
+import type { Contract, Encounter, GameAction, GameState, Hazards, Letter, PortId, Ship, WorldEventKind } from '../src/sim/types';
 
 // ---------------------------------------------------------------------------
 // Tiny assertion harness
@@ -2970,7 +2976,419 @@ function testProgression() {
   check(`${label}: without careers the eras follow the calendar`, !levelDriven(calendar.rampPlan, calendar.rules) && calendar.hazards?.weather === true);
 }
 
+// ---------------------------------------------------------------------------
+// Fog of the sea (phase 3, `fog`)
+// ---------------------------------------------------------------------------
+
+/** A state's JSON with the fog switch taken out of its rules, for comparing fog off with absent. */
+function withoutFogKey(s: GameState): string {
+  const strip = (h: Hazards | undefined) => {
+    if (!h) return h;
+    const { fog: _fog, ...rest } = h;
+    return rest;
+  };
+  return canonical({ ...s, hazards: strip(s.hazards), rampPlan: strip(s.rampPlan) });
+}
+
+/**
+ * JSON with every object's keys sorted. A save that has been through JSON and back can carry the
+ * same fields in a different order (a field that was undefined is dropped, then set again later at
+ * the end), which is the same game; only the values are compared.
+ */
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.keys(x).sort().map(k => [k, (x as Record<string, unknown>)[k]]))
+      : x,
+  );
+}
+
+/** Deep-freezes a state, so a function that mutates it throws rather than passing silently. */
+function deepFreeze<T>(o: T): T {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o as Record<string, unknown>)) deepFreeze(v);
+  }
+  return o;
+}
+
+/**
+ * Every hidden rival ship given a different hold and, at sea, a different destination: everything
+ * the fog hides, changed, and nothing the fog shows (her position, so the visible set is the same).
+ */
+function perturbHidden(s: GameState, viewer: string, seen: Set<string>): GameState {
+  const goods = s.contracts.map(c => c.good);
+  const dests = s.contracts.map(c => c.destination);
+  return {
+    ...s,
+    ships: s.ships.map((sh, i) => {
+      if (seen.has(sh.id)) return sh;
+      const hold = goods.slice(0, slotsOf(sh.shipClass)).map(good => ({
+        good, paid: 1, boughtAt: HOME_PORT, boughtOnTurn: s.turn,
+      }));
+      if (!sh.voyage) return { ...sh, hold };
+      const dest = dests.length > 0 ? dests[i % dests.length] : sh.voyage.route[0];
+      const ahead = sh.voyage.route[0];
+      return { ...sh, hold, voyage: { ...sh.voyage, route: dest === ahead ? [ahead] : [ahead, dest] } };
+    }),
+  };
+}
+
+interface FogTally {
+  states: number;
+  wrong: number;
+  ownHidden: number;
+  disagree: number;
+  hidden: number;
+  asymmetric: number;
+  sightNotMutual: number;
+  dockedMismatch: number;
+  copyLeak: number;
+  decisions: number;
+  decisionsWithHidden: number;
+  aiPeeked: number;
+  visibleMoved: number;
+  teeth: number;
+}
+
+const newTally = (): FogTally => ({
+  states: 0, wrong: 0, ownHidden: 0, disagree: 0, hidden: 0, asymmetric: 0, sightNotMutual: 0,
+  dockedMismatch: 0, copyLeak: 0, decisions: 0, decisionsWithHidden: 0, aiPeeked: 0, visibleMoved: 0, teeth: 0,
+});
+
+/** The visibility invariants, on one state, for every captain. */
+function auditFog(s: GameState, t: FogTally) {
+  if (!fogOn(s)) return;
+  t.states++;
+  const seenBy = new Map<string, Set<string>>();
+  for (const c of s.captains) {
+    const seen = visibleShipIds(s, c.id)!;
+    seenBy.set(c.id, seen);
+    const agents = new Set(c.agents ?? []);
+    const mine = s.ships.filter(x => x.ownerId === c.id);
+    for (const ship of s.ships) {
+      const own = ship.ownerId === c.id;
+      const atWatchedQuay = ship.location !== null && (ship.location === HOME_PORT || agents.has(ship.location));
+      const inSight = mine.some(m => sightDistance(m, ship) <= FOG_SIGHT);
+      if (seen.has(ship.id) !== (own || atWatchedQuay || inSight)) t.wrong++;
+      if (own && !seen.has(ship.id)) t.ownHidden++;
+      if (seesShip(s, c.id, ship.id) !== seen.has(ship.id)) t.disagree++;
+      if (!own && !seen.has(ship.id)) t.hidden++;
+    }
+  }
+  for (const a of s.ships) {
+    for (const b of s.ships) {
+      if (a.ownerId === b.ownerId) continue;
+      if (sightDistance(a, b) !== sightDistance(b, a)) t.asymmetric++;
+      // Lookouts work both ways: if a's crew can see b, b's can see a.
+      if (withinSight(a, b) && !(seenBy.get(a.ownerId)!.has(b.id) && seenBy.get(b.ownerId)!.has(a.id))) t.sightNotMutual++;
+      if (a.location !== null && b.location !== null) {
+        const expect = a.location === b.location ? 0 : distanceBetween(a.location, b.location);
+        if (sightDistance(a, b) !== expect) t.dockedMismatch++;
+      }
+    }
+  }
+  // The set handed out is a copy: clearing it changes nothing for the next caller.
+  const first = s.captains[0].id;
+  const copy = visibleShipIds(s, first)!;
+  const size = copy.size;
+  copy.clear();
+  if (visibleShipIds(s, first)!.size !== size) t.copyLeak++;
+}
+
+/** The computer captain's next decision must not move when anything hidden from her does. */
+function auditFairness(s: GameState, t: FogTally) {
+  if (s.phase === 'over' || !fogOn(s)) return;
+  const me = activeCaptain(s);
+  if (me.kind !== 'ai') return;
+  const seen = visibleShipIds(s, me.id)!;
+  t.decisions++;
+  if (s.ships.every(sh => seen.has(sh.id))) return;
+  t.decisionsWithHidden++;
+  const shaken = perturbHidden(s, me.id, seen);
+  const still = visibleShipIds(shaken, me.id)!;
+  if (still.size !== seen.size || [...seen].some(id => !still.has(id))) t.visibleMoved++;
+  if (JSON.stringify(nextAiAction(s)) !== JSON.stringify(nextAiAction(shaken))) t.aiPeeked++;
+  // The same surgery with the fog lifted: if it never moved a decision, the test above has no teeth.
+  const clear = { ...s, hazards: { ...s.hazards!, fog: false } };
+  const clearShaken = { ...shaken, hazards: { ...shaken.hazards!, fog: false } };
+  if (JSON.stringify(nextAiAction(clear)) !== JSON.stringify(nextAiAction(clearShaken))) t.teeth++;
+}
+
+function testFog() {
+  const label = 'fog';
+  const full = { ...PRESETS.full.hazards } as Hazards;
+  const fogOff = { ...full, fog: false };
+  const { fog: _absent, ...noKey } = full;
+  const fullGame = (seed: string, hazards: Hazards, difficulty?: 'gentle' | 'steady' | 'hard') =>
+    createInitialState(`t-fog-${seed}`, 'Fog', { humanNames: [], aiCount: 4, seed, hazards, difficulty });
+
+  // --- Where it lives -------------------------------------------------------------------------
+  check(`${label}: the 1988 board keeps it off`, PRESETS.board.hazards.fog === false);
+  check(`${label}: the merchant's game keeps every rival in view`, PRESETS.merchant.hazards.fog === false);
+  check(`${label}: the high seas has it`, PRESETS.highSeas.hazards.fog === true);
+  check(`${label}: the full race has it`, PRESETS.full.hazards.fog === true);
+  check(`${label}: it arrives with the dangers on the calendar (round 13)`, ERAS.find(e => e.brings.includes('fog'))?.from === 13);
+  check(`${label}: and at level 3 on the level schedule`, LEVEL_ERAS.find(e => e.brings.includes('fog'))?.level === 3);
+  check(`${label}: it is in exactly one era of each schedule`,
+    ERAS.filter(e => e.brings.includes('fog')).length === 1 && LEVEL_ERAS.filter(e => e.brings.includes('fog')).length === 1);
+  equal(`${label}: the lookout reaches six points`, FOG_SIGHT, 6);
+
+  const opening = fullGame('open', full);
+  check(`${label}: a full race plans it`, opening.rampPlan?.fog === true);
+  check(`${label}: but opens without it`, opening.hazards?.fog === false && !fogOn(opening));
+  check(`${label}: so everything is visible at the start`, visibleShipIds(opening, 'p1') === null);
+  check(`${label}: and seesShip says so`, opening.ships.every(sh => seesShip(opening, 'p1', sh.id)));
+  const defaults = createInitialState('t-fog-def', 'D', { humanNames: [], aiCount: 4, seed: 'def' });
+  check(`${label}: a game made with no rules stated keeps the plan it always had`, defaults.rampPlan?.fog === undefined);
+
+  // --- Old saves: a plan with no fog field plays exactly as fog off ----------------------------
+  {
+    let off = fullGame('compat', fogOff);
+    let old = fullGame('compat', noKey as Hazards);
+    let same = withoutFogKey(off) === withoutFogKey(old);
+    for (let i = 0; i < 1200 && same && off.phase !== 'over'; i++) {
+      off = runAiTurn(off);
+      // The older save goes through the save path every few turns, as a reload would.
+      old = i % 7 === 0 ? migrateState(JSON.parse(JSON.stringify(runAiTurn(old))))! : runAiTurn(old);
+      same = withoutFogKey(off) === withoutFogKey(old);
+    }
+    check(`${label}: a save from before fog (no field), reloaded through JSON, plays exactly as fog off`, same);
+    check(`${label}: that game ran to a winner`, off.phase === 'over', `${off.round} rounds`);
+    check(`${label}: and never once had fog in force`, !fogOn(off) && !fogOn(old));
+  }
+
+  // --- Fog on plays exactly as fog off until its era arrives -----------------------------------
+  {
+    let on = fullGame('stage', full);
+    let off = fullGame('stage', fogOff);
+    let turns = 0;
+    let same = true;
+    while (on.phase !== 'over' && !fogOn(on) && turns < 2000) {
+      on = runAiTurn(on);
+      off = runAiTurn(off);
+      if (!fogOn(on)) {
+        turns++;
+        if (withoutFogKey(on) !== withoutFogKey(off)) { same = false; break; }
+      }
+    }
+    check(`${label}: before its era a fog game is byte-identical to one without`, same, `diverged after ${turns} turns`);
+    check(`${label}: over a real stretch of play`, turns > 20, `${turns} turns`);
+    check(`${label}: and the fog does arrive`, fogOn(on), `round ${on.round}, era ${on.era}`);
+    check(`${label}: at the third stage`, on.era === 3, `era ${on.era}`);
+    check(`${label}: and is announced`, on.log.some(e => e.kind === 'era' && e.text.includes('fog of the sea')));
+    check(`${label}: a fog-free game's announcement never mentions it`, !off.log.some(e => e.text.includes('fog')));
+  }
+  {
+    // The calendar schedule: the high seas brings it at round 13.
+    let g = createInitialState('t-fog-hs', 'HS', { humanNames: [], aiCount: 4, seed: 'hs', hazards: { ...PRESETS.highSeas.hazards } });
+    while (g.phase !== 'over' && g.round < 13) {
+      check(`${label}: the high seas holds it back before round 13`, !fogOn(g), `round ${g.round}`);
+      g = runAiTurn(g);
+    }
+    check(`${label}: and brings it on round 13`, g.round === 13 && fogOn(g), `round ${g.round}`);
+  }
+
+  // --- The rule, by hand ----------------------------------------------------------------------
+  {
+    let g = createInitialState('t-fog-h', 'H', { humanNames: ['A', 'B'], aiCount: 0, seed: 'fogh', hazards: { ...PRESETS.board.hazards, fog: true } });
+    check(`${label}: on when the rules have it`, fogOn(g));
+    const ports = PORTS.map(p => p.id).filter(p => p !== HOME_PORT);
+    const near = (() => {
+      for (const a of ports) for (const b of ports) if (a !== b && distanceBetween(a, b) <= FOG_SIGHT && distanceBetween(a, b) >= 3) return [a, b];
+      return null;
+    })()!;
+    const far = ports.find(p => distanceBetween(near[0], p) > FOG_SIGHT * 3)!;
+    g = place(place(g, 's1', near[0]), 's2', near[1]);
+    check(`${label}: ${near[1]} is in sight of ${near[0]} (${distanceBetween(near[0], near[1])} points)`, seesShip(g, 'p1', 's2'));
+    check(`${label}: and the other way`, seesShip(g, 'p2', 's1'));
+    check(`${label}: her own ship always`, seesShip(g, 'p1', 's1') && visibleShipIds(g, 'p1')!.has('s1'));
+    const apart = place(g, 's2', far);
+    check(`${label}: ${far} is out of sight of ${near[0]}`, !seesShip(apart, 'p1', 's2') && !seesShip(apart, 'p2', 's1'));
+    check(`${label}: and the set says the same`, !visibleShipIds(apart, 'p1')!.has('s2') && visibleShipIds(apart, 'p1')!.has('s1'));
+    const sameQuay = place(apart, 's2', near[0]);
+    check(`${label}: two ships on one quay see each other`, seesShip(sameQuay, 'p1', 's2') && seesShip(sameQuay, 'p2', 's1'));
+    const home = place(apart, 's2', HOME_PORT);
+    check(`${label}: everyone reads the shipping news at the home port`, seesShip(home, 'p1', 's2'));
+    const agent = { ...apart, captains: apart.captains.map(c => (c.id === 'p1' ? { ...c, agents: [far] } : c)) };
+    check(`${label}: an agent sees who is on his quay`, seesShip(agent, 'p1', 's2'));
+    check(`${label}: but not for the rival he does not work for`, !seesShip(agent, 'p2', 's1'));
+    // At sea, on the leg between the two near ports: her lookouts sweep the lane.
+    // The shortest way between the leg's ends must be the leg itself, or a ship could be "nearer"
+    // round the other way and the arithmetic below would not hold.
+    const found = LEGS.find(l => l.distance >= 2 * FOG_SIGHT + 2 && distanceBetween(l.a, l.b) === l.distance && l.a !== HOME_PORT && l.b !== HOME_PORT);
+    const leg = found ? { from: found.a, to: found.b } : null;
+    if (leg && found) {
+      const len = found.distance;
+      const atSea = (st: GameState, id: string, made: number, reversed = false): GameState => ({
+        ...st,
+        ships: st.ships.map(sh => (sh.id === id
+          ? { ...sh, location: null, voyage: { route: [reversed ? leg.from : leg.to], legFrom: reversed ? leg.to : leg.from, legDistance: len, legRemaining: len - made } }
+          : sh)),
+      });
+      const lane = atSea(atSea(g, 's1', 1), 's2', 1 + FOG_SIGHT);
+      check(`${label}: two ships ${FOG_SIGHT} points apart on one leg see each other`, seesShip(lane, 'p1', 's2') && seesShip(lane, 'p2', 's1'));
+      const wider = atSea(atSea(g, 's1', 1), 's2', 2 + FOG_SIGHT);
+      check(`${label}: one point further and they do not`, !seesShip(wider, 'p1', 's2') && !seesShip(wider, 'p2', 's1'));
+      const meeting = atSea(atSea(g, 's1', 2), 's2', len - 2 - FOG_SIGHT, true);
+      equal(`${label}: opposite courses on one leg measure the water between them`, sightDistance(meeting.ships[0], meeting.ships[1]), FOG_SIGHT);
+      const docked = place(atSea(g, 's1', 3), 's2', leg.from);
+      equal(`${label}: a ship at sea is her progress away from the port she left`, sightDistance(docked.ships[0], docked.ships[1]), 3);
+    } else {
+      check(`${label}: the chart has a leg long enough to test sight at sea`, false);
+    }
+    // Hidden means hidden from the AI too, through the same set.
+    check(`${label}: a captain not at the table sees nothing of anyone's`, visibleShipIds(apart, 'nobody')!.size === 0);
+  }
+
+  // --- Refusals: an illegal action under fog returns the same object; fog reads mutate nothing --
+  {
+    let g = fullGame('refuse', full);
+    for (let i = 0; i < 2000 && g.phase !== 'over' && !fogOn(g); i++) g = runAiTurn(g);
+    check(`${label}: a fog game reaches its fog`, fogOn(g));
+    const frozen = deepFreeze(JSON.parse(JSON.stringify(g)) as GameState);
+    const me = activeCaptain(frozen).id;
+    const theirs = frozen.ships.find(sh => sh.ownerId !== me)!;
+    const refusals: [string, GameAction][] = [
+      ['sail a rival ship', { type: 'SAIL_TO', shipId: theirs.id, destination: HOME_PORT } as GameAction],
+      ['sail a ship that does not exist', { type: 'SAIL_TO', shipId: 'nope', destination: HOME_PORT } as GameAction],
+      ['buy cargo into a rival hold', { type: 'BUY_CARGO', shipId: theirs.id, good: 'tea' } as GameAction],
+      ['deliver from a rival hold', { type: 'DELIVER', shipId: theirs.id, contractId: frozen.contracts[0].id } as GameAction],
+    ];
+    for (const [what, action] of refusals) {
+      let same = false;
+      try { same = processAction(frozen, action) === frozen; } catch { same = false; }
+      check(`${label}: refused under fog: ${what}`, same);
+    }
+    let pure = true;
+    try {
+      for (const c of frozen.captains) { visibleShipIds(frozen, c.id); for (const sh of frozen.ships) seesShip(frozen, c.id, sh.id); }
+      nextAiAction(frozen);
+    } catch { pure = false; }
+    check(`${label}: visibility and the AI read a frozen state without touching it`, pure);
+    // A round trip through JSON sees exactly what the original saw.
+    const back = migrateState(JSON.parse(JSON.stringify(g)))!;
+    check(`${label}: a reloaded save sees the same ships`, g.captains.every(c =>
+      JSON.stringify([...visibleShipIds(g, c.id)!].sort()) === JSON.stringify([...visibleShipIds(back, c.id)!].sort())));
+    let a = g;
+    let b = back;
+    for (let i = 0; i < 160 && a.phase !== 'over'; i++) { a = runAiTurn(a); b = runAiTurn(b); }
+    check(`${label}: and plays on identically, field for field`, canonical(a) === canonical(b));
+  }
+
+  // --- Whole games under fog: invariants each action, the AI plays fair, replay identical ------
+  const SEEDS = [
+    'albatross', 'monsoon', 'doldrums', 'trade-wind', 'squall',
+    'roaring-forties', 'horse-latitudes', 'sargasso', 'agulhas', 'kuroshio',
+    'westerlies', 'harmattan', 'sirocco', 'levanter', 'mistral',
+    'willy-willy', 'chinook', 'bora', 'khamsin', 'pampero',
+  ];
+  const levels = ['steady', 'gentle', 'hard'] as const;
+  const tally = newTally();
+  let finished = 0;
+  SEEDS.forEach((seed, n) => {
+    let g = fullGame(`whole-${seed}`, full, levels[n % levels.length]);
+    for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
+      g = runAiTurn(g, st => {
+        auditFog(st, tally);
+        auditFairness(st, tally);
+      });
+    }
+    if (g.phase === 'over') finished++;
+  });
+  console.log(
+    `\nFog of the sea: ${SEEDS.length} whole games, ${tally.states} states under fog, ${tally.hidden} rival ships hidden ` +
+    `from a captain; ${tally.decisionsWithHidden} of ${tally.decisions} computer decisions taken with a rival hidden, ` +
+    `none moved by changing what was hidden (${tally.teeth} would have moved with the fog lifted)`,
+  );
+  equal(`${label}: every fog game reaches a winner`, finished, SEEDS.length);
+  check(`${label}: fog was in force for a real share of play`, tally.states > 2000, `${tally.states} states`);
+  check(`${label}: rivals were genuinely hidden`, tally.hidden > 1000, `${tally.hidden}`);
+  equal(`${label}: a captain always sees her own ships`, tally.ownHidden, 0);
+  equal(`${label}: every ship seen is seen for a reason, and every ship hidden has none`, tally.wrong, 0);
+  equal(`${label}: seesShip agrees with the set`, tally.disagree, 0);
+  equal(`${label}: the distance between two ships is the same from either end`, tally.asymmetric, 0);
+  equal(`${label}: lookouts see each other both ways`, tally.sightNotMutual, 0);
+  equal(`${label}: two docked ships are the chart's distance apart`, tally.dockedMismatch, 0);
+  equal(`${label}: the set handed out is a copy`, tally.copyLeak, 0);
+  check(`${label}: the AI decided with rivals hidden many times`, tally.decisionsWithHidden > 500, `${tally.decisionsWithHidden} of ${tally.decisions}`);
+  equal(`${label}: changing what is hidden never changes what is seen`, tally.visibleMoved, 0);
+  equal(`${label}: no computer decision depends on a ship she cannot see`, tally.aiPeeked, 0);
+  check(`${label}: (the same change with the fog lifted does move decisions, so that test has teeth)`, tally.teeth > 0, `${tally.teeth}`);
+
+  {
+    const run = () => {
+      let g = fullGame('replay', full);
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) g = runAiTurn(g);
+      return JSON.stringify(g);
+    };
+    const a = run();
+    check(`${label}: a fog game replays byte-identically`, a === run());
+  }
+
+  // --- The sim stays pure -----------------------------------------------------------------------
+  {
+    const dir = join(__dirname, '../src/sim');
+    const files = readdirSync(dir).filter(f => f.endsWith('.ts'));
+    check(`${label}: the purity scan reads fog.ts`, files.includes('fog.ts'));
+    for (const f of files) {
+      const code = readFileSync(join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      check(`${label}: ${f} has no Math.random or clock`, !/Math\.random|Date\.now|new Date\b|performance\.now/.test(code));
+    }
+  }
+}
+
+/**
+ * The fog ladder: whole computer games with and without fog over many seeds, for balance. Not part
+ * of the suite (about a minute); run with `npx tsx scripts/drive.ts --fog-ladder [seeds]`.
+ */
+function fogLadder(seeds: number) {
+  const presets = ['full', 'highSeas'] as const;
+  for (const preset of presets) {
+    for (const fog of [false, true]) {
+      const rounds: number[] = [];
+      const wins: Record<string, number> = {};
+      let unfinished = 0;
+      let leaderWon = 0;
+      let leaderGames = 0;
+      for (let n = 0; n < seeds; n++) {
+        const seed = `fog-ladder-${n}`;
+        let g = createInitialState(`t-${seed}`, seed, {
+          humanNames: [], aiCount: 4, seed, hazards: { ...PRESETS[preset].hazards, fog },
+        });
+        let leader: string | null = null;
+        for (let i = 0; i < 4000 && g.phase !== 'over'; i++) {
+          g = runAiTurn(g);
+          if (leader === null && g.round >= 30) {
+            const top = [...g.captains].sort((a, b) => b.shares - a.shares || b.cash - a.cash)[0];
+            leader = top.shares > 0 ? top.id : null;
+          }
+        }
+        if (g.phase !== 'over' || !g.winnerId) { unfinished++; continue; }
+        rounds.push(g.round);
+        const w = g.captains.find(c => c.id === g.winnerId)!;
+        const key = `${w.id}/${w.aiProfile}`;
+        wins[key] = (wins[key] ?? 0) + 1;
+        if (leader) { leaderGames++; if (leader === g.winnerId) leaderWon++; }
+      }
+      rounds.sort((a, b) => a - b);
+      const mean = rounds.reduce((x, y) => x + y, 0) / Math.max(1, rounds.length);
+      const q = (p: number) => rounds[Math.min(rounds.length - 1, Math.floor(p * rounds.length))];
+      console.log(
+        `${preset.padEnd(8)} fog ${fog ? 'on ' : 'off'}: ${rounds.length}/${seeds} to a winner (${unfinished} not), ` +
+        `rounds mean ${mean.toFixed(1)}, median ${q(0.5)}, p10 ${q(0.1)}, p90 ${q(0.9)}, max ${rounds[rounds.length - 1]}; ` +
+        `round-30 leader won ${leaderWon}/${leaderGames}; wins ${Object.entries(wins).sort().map(([k, v]) => `${k} ${v}`).join(', ')}`,
+      );
+    }
+  }
+}
+
 function main() {
+  const ladderAt = process.argv.indexOf('--fog-ladder');
+  if (ladderAt >= 0) {
+    fogLadder(Number(process.argv[ladderAt + 1]) || 150);
+    return;
+  }
   testPayoutLadder();
   testCargoRules();
   testSailing();
@@ -2998,6 +3416,7 @@ function main() {
   testCareerAndEras();
   testLetters();
   testProgression();
+  testFog();
   testDeterminism();
 
   const reports: [string, GameReport][] = [];
