@@ -645,12 +645,23 @@ function isObscured(el: Element): boolean {
  * commission it pointed at and "below" ran off the bottom of the window.
  */
 function placeCard(rect: DOMRect, cardW: number, cardH: number): { top: number; left: number } {
-  const W = window.innerWidth, M = 16, GAP = 16;
   // The command deck docked along the bottom holds the end-turn seal: a card pointing at anything
-  // above the deck must not come down over it (on a phone the taller card did, and the seal could
-  // not be pressed). For a target inside the deck the whole window is still available.
+  // above the deck should not come down over it (on a phone the taller card did, and the seal could
+  // not be pressed). So the deck's top is tried as the floor first; but covering the target is
+  // worse than covering the deck, so when nothing clears both (a short phone sheet with its target
+  // low in it), the whole window is tried before falling back to a corner.
   const deckTop = document.querySelector('.tr-command-deck')?.getBoundingClientRect().top;
-  const H = deckTop !== undefined && deckTop > 0 && rect.bottom <= deckTop ? deckTop : window.innerHeight;
+  const floors = deckTop !== undefined && deckTop > 0 && rect.bottom <= deckTop ? [deckTop, window.innerHeight] : [window.innerHeight];
+  for (const H of floors) {
+    const fit = fitCard(rect, cardW, cardH, H);
+    if (fit) return fit;
+  }
+  return cornerCard(rect, cardW, cardH, window.innerHeight);
+}
+
+/** Below, above, right, left of the target: the first that fits above the floor `H` without covering it. */
+function fitCard(rect: DOMRect, cardW: number, cardH: number, H: number): { top: number; left: number } | null {
+  const W = window.innerWidth, M = 16, GAP = 16;
   const w = Math.min(cardW, W - 2 * M);
   const clampX = (x: number) => Math.max(M, Math.min(x, W - M - w));
   const clampY = (y: number) => Math.max(M, Math.min(y, H - M - cardH));
@@ -661,7 +672,13 @@ function placeCard(rect: DOMRect, cardW: number, cardH: number): { top: number; 
     { top: clampY(rect.top), left: rect.left - GAP - w, ok: rect.left - GAP - w >= M },
   ];
   const fit = candidates.find(c => c.ok);
-  if (fit) return { top: fit.top, left: fit.left };
+  return fit ? { top: fit.top, left: fit.left } : null;
+}
+
+/** The screen corner that overlaps the target least. */
+function cornerCard(rect: DOMRect, cardW: number, cardH: number, H: number): { top: number; left: number } {
+  const W = window.innerWidth, M = 16;
+  const w = Math.min(cardW, W - 2 * M);
   const overlap = (x: number, y: number) =>
     Math.max(0, Math.min(x + w, rect.right) - Math.max(x, rect.left)) *
     Math.max(0, Math.min(y + cardH, rect.bottom) - Math.max(y, rect.top));
