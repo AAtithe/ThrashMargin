@@ -181,3 +181,37 @@ The chrome (agent C)
 - Whole repo: `npm run check` passed (every typecheck and all fourteen suites, 0 failures).
 - Screenshots: before is the plain parchment chart with floating panels; after is the Command Deck
   (resource bar, painted chart with landmarks, alert feed, minimap, ship card, command card, seal).
+
+### Session 2 (2026-12-20): fix every open item, start phase 2, design bible
+
+Owner: fix all of them and keep going; run a separate channel for a full, detailed design of each
+game element.
+
+Round 3, four agents, disjoint files:
+- A, the chart (`MapView.tsx`, `map/`): port names under ships at sea and clipped at the edges, the
+  money float over ship names, dark-mode depth, the zoom buttons' bridge, route flags in turns,
+  keyboard port cards; phase 2 weather layer, rival intel card, chart pulses for rival turns.
+- B, the screen (`GameScreen.tsx`, `hud/`, `GuidedTour.tsx` styling only, `styles.css`, `theme.ts`):
+  the stage strip folded into the Stage counter, the tour card restyled, event cards clearing the
+  deck, cloud and vignette tokens; phase 2 sound, narrated rival turns, standing orders, victory and
+  defeat scenes.
+- D, ports (`PortPanel.tsx`, `Art.tsx`, `port/`): illustrated harbour scenes by region, warehouse
+  stacks, harbour master, berthed ships.
+- E, design channel: `tea-race-element-design.md`, every element specified, with a gaps register.
+
+Drag-select and group orders wait for the next round: they need the chart and the screen changed
+together.
+
+Round 3 results: A (chart) and B (screen) finished every item: port names clear of ships and
+edges, floats stacked above berths, dark relief and lantern chrome, stage strip folded into the
+Stage counter, tour card restyled, event cards clear the deck, turn flags, keyboard ports, storm
+cells, rival intel card, chart pulses, sound, narrated rival turns, standing orders, end scenes.
+E delivered `tea-race-element-design.md`: every element specified, 40-item gaps register.
+Lead fixed the victory heading ("You carry the company") and widened the tour driver's match.
+Open: the sim's own log line still reads "You carries the company" (rules code, left alone).
+
+Round 4, from the gaps register: A closes the chart gaps (light palette in dark mode, mark
+contrast, one sprite per class, hover card, fort states, landmarks, deep water) and adds the
+marquee; B closes the HUD gaps (feed grouping, phone seal, a command card that acts, replay
+state, accessibility items) and builds group orders; F restyles every old panel and the lobby
+into the card language (G-10); D finishes port scenes, goods icon contrast, matched ship art.
