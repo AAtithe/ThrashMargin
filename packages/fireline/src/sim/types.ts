@@ -131,6 +131,8 @@ export interface Unit {
   // round5:D begin. Tier three: optional Unit fields (the Stealth Tank's last shot, for instance).
   /** Stealth Tanks only: the tick it last fired, which shows it to everyone for STEALTH_REVEAL_TICKS. */
   lastShot?: number;
+  /** Spies only (spies.ts): the tick until which his cover is blown and every enemy sees him. Absent: covered. */
+  blown?: number;
   // round5:D end.
   /**
    * Round 6, workstream D: the squad (GameState.squads) this unit moves in, by the squad's id.
@@ -279,6 +281,8 @@ export interface Building {
   chargedBy?: number;
   /** Production stopped (spy on a factory or barracks) until this tick. */
   sabotagedUntil?: number;
+  /** Spies (fireline-spies-design.md): on guard after an infiltration, until this tick; no Spy gets in meanwhile. */
+  wary?: number;
   // round5:C begin. Engineering vehicles: optional Building fields.
   // round5:C end.
   // round6:B begin. Heroes in free play: optional Building fields.
@@ -1094,6 +1098,8 @@ export interface MissionRuntime {
   structurePowers?: SupportPower[][];
   /** The campaign difficulty this battle was built at; absent means Normal (and every older save). */
   level?: Difficulty;
+  /** Spies (fireline-spies-design.md): kinds whose plans the Spy copied from an enemy Tech Centre. Absent: none. */
+  stolen?: UnitKind[];
 }
 
 /** What the campaign layer is told when a mission ends. */
@@ -1107,6 +1113,8 @@ export interface MissionOutcome {
   losses: number;
   /** Experience each hero ended the battle with (level is derived), and whether it survived. */
   heroes: Partial<Record<HeroKind, { xp: number; alive: boolean }>>;
+  /** Spies: kinds whose plans the Spy copied in this battle; the campaign keeps them on a win. */
+  stolen?: UnitKind[];
 }
 
 /** Commander perks turned into numbers the simulation applies to side 0. */

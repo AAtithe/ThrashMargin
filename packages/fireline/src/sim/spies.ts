@@ -1,0 +1,140 @@
+/**
+ * Spies (fireline-spies-design.md).
+ *
+ * - Cover: a Spy is seen by nothing of the other side but its own Spies within SPY_SPOT_RANGE and
+ *   its working Intelligence Centres within INTEL_SWEEP_RADIUS. No soldier, structure, Recon Plane or
+ *   recon sweep sees him. Two opposing Spies that come within range unmask each other.
+ * - Blown: a Spy who is unmasked, or who fires, has his cover blown to every enemy for SPY_BLOWN_TICKS.
+ *   While it is blown anyone sees him, and the enemy's armed troops within SPY_ALERT_RADIUS turn on him.
+ * - The order: a Spy hero told to attack an enemy structure walks to it and infiltrates it (tick.ts
+ *   calls spyErrandStep), waiting beside it if Infiltrate is still recharging.
+ *
+ * Everything here reads only the state and the tick: no clock, no dice.
+ */
+import { buildingCentre, dist, distToBuilding } from './grid';
+import { HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, UNITS, type Owner } from './rules';
+import { canHit, isAir } from './air';
+import { isAlly, isEnemy, sidesOf } from './sides';
+import { log } from './state';
+import { unitSpecOf } from './specs';
+import { workingIntel } from './structures';
+import type { GameState, Unit } from './types';
+
+/** True while this Spy's cover is blown. */
+export const coverBlown = (s: GameState, u: Unit): boolean => u.blown !== undefined && s.tick < u.blown;
+
+/** True when a Spy of `by`'s team stands within SPY_SPOT_RANGE of this one, or one of its working Intelligence Centres covers him. */
+function spottedBy(s: GameState, u: Unit, by: Owner): boolean {
+  for (const e of s.units) {
+    if (e.kind !== 'spy' || e.hp <= 0 || e === u || !isAlly(s, e.owner, by)) continue;
+    if (Math.abs(e.x - u.x) <= SPY_SPOT_RANGE && Math.abs(e.y - u.y) <= SPY_SPOT_RANGE && dist(e.x, e.y, u.x, u.y) <= SPY_SPOT_RANGE) return true;
+  }
+  for (const o of sidesOf(s)) {
+    if (!isAlly(s, by, o)) continue;
+    for (const i of workingIntel(s, o)) {
+      const c = buildingCentre(i);
+      if (dist(c.x, c.y, u.x, u.y) <= INTEL_SWEEP_RADIUS) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether side `by` can currently see this unit. Anything but a Spy, always; a Spy, by his own side
+ * and its allies always, by anyone while his cover is blown, and otherwise only by a team whose Spy
+ * or Intelligence Centre has him in reach.
+ */
+export function isDetected(s: GameState, u: Unit, by: Owner): boolean {
+  if (u.kind !== 'spy' || isAlly(s, u.owner, by)) return true;
+  if (coverBlown(s, u)) return true;
+  return spottedBy(s, u, by);
+}
+
+/** The first side at war with this Spy's that has him in reach of its Spy or Intelligence Centre, or null. */
+function unmaskedBy(s: GameState, u: Unit): Owner | null {
+  for (const o of sidesOf(s)) if (isEnemy(s, u.owner, o) && spottedBy(s, u, o)) return o;
+  return null;
+}
+
+/**
+ * Blows this Spy's cover (or keeps it blown) for SPY_BLOWN_TICKS from now. Freshly blown, the enemy's
+ * armed troops close by turn on him and both sides hear of it. `by` is the side that unmasked him,
+ * or null when he gave himself away by firing.
+ */
+export function blowCover(s: GameState, u: Unit, by: Owner | null): void {
+  const fresh = !coverBlown(s, u);
+  u.blown = s.tick + SPY_BLOWN_TICKS;
+  if (!fresh) return;
+  alertNear(s, u);
+  if (u.owner === 0) log(s, by === null ? 'Our Spy fired and gave himself away.' : 'Our Spy has been unmasked. Get him out.', 'bad');
+  else if (by !== null && isAlly(s, 0, by) && isEnemy(s, 0, u.owner)) log(s, 'An enemy Spy has been unmasked. Our troops nearby are on him.', 'good');
+}
+
+/** The enemy's armed ground troops within SPY_ALERT_RADIUS of a blown Spy, idle and not holding fire, turn on him. */
+function alertNear(s: GameState, u: Unit): void {
+  const r = SPY_ALERT_RADIUS;
+  for (const v of s.units) {
+    if (v.hp <= 0 || v.kind === 'spy' || !isEnemy(s, v.owner, u.owner) || v.order.type !== 'idle' || v.stance === 'hold' || isAir(v)) continue;
+    if (Math.abs(v.x - u.x) > r || Math.abs(v.y - u.y) > r || dist(v.x, v.y, u.x, u.y) > r) continue;
+    const w = unitSpecOf(s, v).weapon;
+    if (!w || !canHit(w, { unit: u }) || UNITS[v.kind].category === 'naval') continue;
+    v.engage = u.id;
+  }
+}
+
+/**
+ * One tick of the cover rule, in place: an expired blown mark is dropped, and every Spy an enemy
+ * Spy or Intelligence Centre has in reach has his cover blown. A blown Spy keeps the troops round him
+ * alert, every SPY_REALERT_TICKS. A no-op in a battle without Spies.
+ */
+export function spiesStep(s: GameState): void {
+  for (const u of s.units) {
+    if (u.kind !== 'spy' || u.hp <= 0) continue;
+    if (u.blown !== undefined && s.tick >= u.blown) delete u.blown;
+    const by = unmaskedBy(s, u);
+    if (by !== null) blowCover(s, u, by);
+    if (coverBlown(s, u) && (s.tick + u.id) % SPY_REALERT_TICKS === 0) alertNear(s, u);
+  }
+}
+
+/** While a Spy's cover is blown, the troops round him are told of him again this often. */
+const SPY_REALERT_TICKS = 20;
+
+/**
+ * What a Spy hero told to attack an enemy structure does this tick: walk to it, wait beside it while
+ * Infiltrate recharges, and go in. `go` moves him (true once as close as the ground allows), `done`
+ * ends the order, `use` infiltrates (abilityProblem's refusal, or null once done). Returns false when
+ * the order is not one of these (a unit target: he shoots, as before).
+ */
+export function spyErrandStep(
+  s: GameState,
+  u: Unit,
+  go: (x: number, y: number) => boolean,
+  stop: () => void,
+  done: () => void,
+  use: (target: number) => string | null,
+): boolean {
+  if (u.order.type !== 'attack' || !u.hero) return false;
+  const target = u.order.target;
+  const b = s.buildings.find(x => x.id === target);
+  if (!b) return false;
+  u.engage = 0;
+  if (b.hp <= 0 || !isEnemy(s, u.owner, b.owner)) {
+    done();
+    return true;
+  }
+  if (distToBuilding(u.x, u.y, b) > HERO_ABILITY.spy.range) {
+    const c = buildingCentre(b);
+    if (go(c.x, c.y) && distToBuilding(u.x, u.y, b) > HERO_ABILITY.spy.range) {
+      if (u.owner === 0) log(s, 'The Spy cannot find a way in.', 'info');
+      done();
+    }
+    return true;
+  }
+  stop();
+  if (u.hero.abilityCd > 0) return true; // Waits beside it until Infiltrate is ready.
+  const why = use(b.id);
+  if (why !== null && u.owner === 0) log(s, `The Spy: ${why}.`, 'info');
+  done();
+  return true;
+}

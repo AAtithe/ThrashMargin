@@ -1,6 +1,7 @@
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { hasTalent } from './mission';
+import { blowCover, spiesStep, spyErrandStep } from './spies';
 import { TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -117,7 +118,9 @@ import { cargoMaxOf, fitModules, moduleSpeedOf, weaponOf } from './loadout';
 import { finishPlace, spawnSurvivors } from './commands';
 import { menderStep } from './engineering';
 import {
+  abilityProblem,
   completeCapture,
+  doAbility,
   evaluateMission,
   gainHeroXp,
   heroDamageMul,
@@ -377,6 +380,8 @@ export function step(s: GameState): void {
   // round6:B begin. Heroes in free play: the hero tick also runs in a skirmish with setup.heroes
   // (this condition may widen; nothing else here changes). A mission and a planet battle run it as
   // main built them; a planet battle states heroes: false, so it never enlists.
+  // Spies (fireline-spies-design.md): covers blown by an enemy Spy or Intelligence Centre. No Spy, no-op.
+  spiesStep(s);
   if (s.mission || s.planet) heroes(s, ctx);
   else if (heroesInPlay(s)) {
     enlistHeroes(s);
@@ -1230,6 +1235,24 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   if (spec.mender) menderStep(s, u);
   // round5:C end.
 
+  // Spies (fireline-spies-design.md): a Spy hero told to attack an enemy structure goes in instead.
+  if (
+    u.kind === 'spy' &&
+    spyErrandStep(
+      s,
+      u,
+      (x, y) => travel(s, ctx, u, x, y),
+      () => halt(u),
+      () => nextOrder(u),
+      target => {
+        const why = abilityProblem(s, u.owner, u.id, target);
+        if (why === null) doAbility(s, u.owner, u.id, target);
+        return why;
+      },
+    )
+  )
+    return;
+
   const order = u.order;
   if (order.type === 'attack') {
     const t = lookup(ctx, order.target);
@@ -1301,6 +1324,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // Infantry Command (round 10): a Marksman's shot gives it away (its bullet lands at once, so
           // stealthStep, which reads shots still in the air, never sees it).
           if (spec.camo) u.lastShot = s.tick;
+          // Spies: a Spy who fires gives himself away.
+          if (u.kind === 'spy') blowCover(s, u, null);
           // Armour Command (round 11): so does a Tank Destroyer's (its shell may land before stealthStep looks).
           if (spec.ambush) u.lastShot = s.tick;
           u.cooldown = vet ? Math.round(w.cooldown * (VET_RELOAD[vet] ?? 1)) : w.cooldown;

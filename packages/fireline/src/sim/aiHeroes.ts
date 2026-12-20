@@ -25,11 +25,11 @@
 import { canQueue, doMove, doQueue } from './commands';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityProblem, doAbility } from './mission';
-import { BUILDINGS, HERO_ACADEMY, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
+import { BUILDINGS, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
 import { isAlly, isEnemy } from './sides';
 import { siteDist } from './sites';
 import { buildingSpecOf, unitSpecOf } from './specs';
-import { costFor, hasBuilding, isStructure, maxHpOf } from './state';
+import { costFor, hasBuilding, isStructure, maxHpOf, techAllowed } from './state';
 import { heroesInPlay, heroRecruitProblem, isHeroKind } from './heroes';
 import type { AiMemory, Building, GameState, Site, Unit } from './types';
 
@@ -295,7 +295,8 @@ function recruit(s: GameState, owner: Owner, diff: Difficulty, units: Unit[]): v
   let want: HeroKind | typeof HERO_ACADEMY | null = null;
   if (hasBuilding(s, owner, 'techcentre') && !broke) {
     if (!hasBuilding(s, owner, HERO_ACADEMY)) want = p.queues.building.some(q => q.kind === HERO_ACADEMY) ? null : HERO_ACADEMY;
-    else want = RECRUIT_ORDER.find(k => heroRecruitProblem(s, owner, k) === null) ?? null;
+    // techAllowed: with strategic structures on, the Spy waits for an Intelligence Centre.
+    else want = RECRUIT_ORDER.find(k => techAllowed(s, owner, k) && heroRecruitProblem(s, owner, k) === null) ?? null;
   }
   if (!want) return giveBack();
   const cat = want === HERO_ACADEMY ? 'building' : UNITS[want].category;
@@ -388,19 +389,19 @@ function loneStructure(s: GameState, owner: Owner, home: Pt, skip: Set<number>, 
 }
 
 /** What the Spy goes for ahead of an attack, most useful first; the nearest of that kind. */
-const SPY_ORDER: Building['kind'][] = ['power', 'factory', 'barracks', 'refinery', 'uplink', 'hq'];
+const SPY_ORDER: Building['kind'][] = ['power', 'factory', 'researchlab', 'barracks', 'refinery', 'uplink', 'hq'];
 
 function spyTarget(s: GameState, enemy: Building[], u: Unit, skip: Set<number>, wary = true): Building | null {
-  // A Spy is seen within two tiles of anything of theirs: a structure a gun covers is a lost Spy,
-  // unless a wave is there to keep the guns busy (wary false).
-  const guns = wary ? enemy.filter(b => b.hp > 0 && !!buildingSpecOf(s, b).weapon) : [];
+  // A Spy is unseen but by an enemy Spy or Intelligence Centre (spies.ts): a structure an Intelligence
+  // Centre watches is a lost Spy, unless a wave is there to keep its troops busy (wary false).
+  const watch = wary ? enemy.filter(b => b.kind === 'intelcentre' && b.hp > 0).map(buildingCentre) : [];
   for (const kind of SPY_ORDER) {
     let best: Building | null = null;
     let bestD = Infinity;
     for (const b of enemy) {
-      if (b.kind !== kind || b.hp <= 0 || skip.has(b.id)) continue;
+      if (b.kind !== kind || b.hp <= 0 || skip.has(b.id) || (b.wary ?? 0) > s.tick) continue;
       const c = buildingCentre(b);
-      if (guns.some(g => distToBuilding(c.x, c.y, g) < (buildingSpecOf(s, g).weapon!.range ?? 0) + 2)) continue;
+      if (watch.some(w => dist(w.x, w.y, c.x, c.y) <= INTEL_SWEEP_RADIUS + 2)) continue;
       const d = distToBuilding(u.x, u.y, b);
       if (d < bestD) {
         bestD = d;

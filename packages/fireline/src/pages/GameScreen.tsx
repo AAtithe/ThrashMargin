@@ -702,6 +702,13 @@ export function Battle({
       return;
     }
     const problem = abilityProblem(s, 0, t.heroId, b.id);
+    // Spies (fireline-spies-design.md): the Spy's own order walks him there and in, in the game itself.
+    if (t.hero === 'spy' && (problem === 'Move closer first' || problem?.endsWith('is not ready')) && dispatch({ type: 'attack', ids: [t.heroId], target: b.id })) {
+      showToast(problem === 'Move closer first' ? 'The Spy is going in' : 'The Spy will go in once Infiltrate is ready');
+      overlay.current.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
+      setTargeting(null);
+      return;
+    }
     if (problem === 'Move closer first') {
       // Walk there and use it on arrival (checked every tick in the loop below).
       const spec = BUILDINGS[b.kind];
@@ -767,6 +774,13 @@ export function Battle({
         dispatch({ type: 'move', ids: support.map(u => u.id), x: cx + (wx - cx) * k, y: cy + (wy - cy) * k, queue });
       };
       if (enemy) {
+        // Spies (fireline-spies-design.md): the Spy given an enemy structure walks there and goes in.
+        const spy = targetBuilding ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;
+        if (spy && targetBuilding) {
+          const why = abilityProblem(s, 0, spy.id, targetBuilding.id);
+          if (why && why !== 'Move closer first' && !why.endsWith('is not ready')) showToast(`The Spy: ${why}`);
+          else if (mine.length === 1) showToast(why?.endsWith('is not ready') ? 'The Spy will go in once Infiltrate is ready' : 'The Spy is going in');
+        }
         dispatch({ type: 'attack', ids, target, queue });
         const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u)).map(u => u.id);
         if (haulers.length) dispatch({ type: 'move', ids: haulers, x: wx, y: wy, queue });

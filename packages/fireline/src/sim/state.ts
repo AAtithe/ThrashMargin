@@ -353,7 +353,10 @@ export function techAllowed(s: GameState, owner: Owner, kind: BuildingKind | Uni
   // they join the build lists with it). Never in a mission: its heroes are the campaign's own.
   if (kind === HERO_ACADEMY || (kind in UNITS && UNITS[kind as UnitKind].hero)) {
     if (!heroesOn(s)) return false;
-    if (kind !== HERO_ACADEMY && !hasBuilding(s, owner, HERO_ACADEMY)) return false;
+    // Spies (fireline-spies-design.md): with strategic structures on, the Spy comes from the
+    // Intelligence Centre rather than the Academy.
+    const home = kind === 'spy' && setupOf(s).strategicBuildings === true ? 'intelcentre' : HERO_ACADEMY;
+    if (kind !== HERO_ACADEMY && !hasBuilding(s, owner, home)) return false;
   }
   // round6:B end.
   // round6:C begin. Generals: the field General allowed only with setup.generals.
@@ -782,10 +785,17 @@ export function cloneState(s: GameState): GameState {
   };
 }
 
-export function powerOf(s: GameState, owner: Owner): { made: number; used: number; low: boolean } {
+/**
+ * A side's grid as its standing structures make it, a Spy's blackout aside: what a commander plans its
+ * Generators by. Read through powerOf a blackout reads as no power at all, and a commander under one
+ * built Generator after Generator (fireline-spies-design.md).
+ */
+export const gridOf = (s: GameState, owner: Owner) => powerOf(s, owner, true);
+
+export function powerOf(s: GameState, owner: Owner, ignoreBlackout = false): { made: number; used: number; low: boolean } {
   let made = 0;
   let used = 0;
-  const blackout = !!s.blackoutUntil && s.tick < (s.blackoutUntil[owner] ?? 0);
+  const blackout = !ignoreBlackout && !!s.blackoutUntil && s.tick < (s.blackoutUntil[owner] ?? 0);
   for (const b of s.buildings) {
     if (b.owner !== owner) continue;
     const spec = buildingSpecOf(s, b);
@@ -1090,6 +1100,7 @@ export function migrateState(raw: unknown): GameState | null {
     if (u.maxHp !== undefined && !(Number.isFinite(u.maxHp) && u.maxHp > 0)) delete out.maxHp;
     if (u.core !== undefined && !(Number.isInteger(u.core) && u.core >= 0)) delete out.core;
     if (u.fromArsenal !== undefined && u.fromArsenal !== true) delete out.fromArsenal;
+    if (u.blown !== undefined && !(u.kind === 'spy' && Number.isInteger(u.blown) && u.blown >= 0)) delete out.blown;
     return out;
   });
   // Sides: saves from before 3 and 4 sides have two players, no teams and a 64 by 64 map.
@@ -1200,6 +1211,12 @@ export function migrateState(raw: unknown): GameState | null {
       timeLimit: Number.isFinite(m.timeLimit) ? m.timeLimit! : null,
       result: m.result === 'won' || m.result === 'lost' ? m.result : null,
     };
+    // Spies: copied plans, kept only as real, non-hero kinds.
+    if (m.stolen !== undefined) {
+      const stolen = Array.isArray(m.stolen) ? m.stolen.filter(k => typeof k === 'string' && k in UNITS && !UNITS[k].hero) : [];
+      if (stolen.length) out.mission.stolen = [...new Set(stolen)];
+      else delete out.mission.stolen;
+    }
   }
   // round7:review begin. The after-action review: a history kept only when well formed, else dropped.
   // A save from before it has none and is not given one: it plays on exactly as it did.
@@ -1295,6 +1312,14 @@ function migrateIndustry(out: GameState): void {
   });
   // Supply lines: goods held on site, kept only with supply lines on, on a Refinery or Fuel Well.
   const supply = supplyOn(out);
+  // Spies: a structure's guard after an infiltration, kept only as a whole tick.
+  if (out.buildings.some(b => b && typeof b === 'object' && 'wary' in b))
+    out.buildings = out.buildings.map(b => {
+      if (!b || typeof b !== 'object' || !('wary' in b) || (Number.isInteger(b.wary) && b.wary! >= 0)) return b;
+      const { wary, ...rest } = b;
+      void wary;
+      return rest as Building;
+    });
   out.buildings = out.buildings.map(b => {
     if (!b || typeof b !== 'object') return b;
     if ('hungry' in b && !(prod && b.kind === 'quarters' && b.hungry === true)) {

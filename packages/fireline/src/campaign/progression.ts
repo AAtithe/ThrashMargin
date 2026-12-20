@@ -317,6 +317,8 @@ export function applyOutcome(c: CampaignState, spec: MissionSpec, outcome: Missi
 
   const tech = [...c.tech];
   if (firstWin) for (const t of spec.rewards.unlockTech ?? []) if (!tech.includes(t)) tech.push(t);
+  // Spies (fireline-spies-design.md): plans copied from an enemy Tech Centre are kept on any win.
+  if (outcome.won) for (const t of outcome.stolen ?? []) if (!tech.includes(t)) tech.push(t);
 
   return {
     ...c,

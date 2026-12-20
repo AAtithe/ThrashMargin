@@ -255,6 +255,14 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   goes through `eraMul` (`src/sim/eras.ts`), which is exactly 1 without the toggle; a new reader multiplies
   only when it is not 1, so battles without eras replay unchanged. Tested in `scripts/drive-eras.ts`
   (inside `npm run drive`); `npm run ladder:fire -- --map random --eras` for its balance.
+- **Fireline's Spies** (`fireline-spies-design.md`, `src/sim/spies.ts`): nothing sees a Spy but an enemy
+  Spy within five tiles or a working enemy Intelligence Centre; unmasked or having fired, his cover is
+  blown for 15 seconds and the troops near him turn on him. A Spy hero's `attack` order on a structure is
+  the infiltration, walked and waited for in the simulation, never in the browser. A structure he has
+  entered is on guard for four minutes (a Generator, the whole grid): without it an unseen Spy kept a
+  base blacked out for good. Commanders plan Generators by `gridOf`, never `powerOf`, so a blackout does
+  not send them building power. A Combine agent (a plain `spy` from a mission trigger) never holds
+  "destroy everything" open.
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

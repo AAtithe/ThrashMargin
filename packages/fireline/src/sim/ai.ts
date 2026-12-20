@@ -31,7 +31,7 @@ import {
   type SupportPower,
   type UnitKind,
 } from './rules';
-import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, openingClock, oreLeft, pacedResearch, powerOf, producerFor, readyStructure, techAllowed, unlocked } from './state';
+import { costFor, countBuildings, difficultyFor, isStructure, lineCount, log, openingClock, oreLeft, pacedResearch, gridOf, producerFor, readyStructure, techAllowed, unlocked } from './state';
 import { isAlly, isEnemy } from './sides';
 import { alliedPlan, chooseEnemy, enemyLists } from './aiSides';
 import type { AiMemory, AiMode, Building, GameState, Unit } from './types';
@@ -1541,7 +1541,7 @@ function nextStructure(
   /** 2026-12-12: kinds the plan passes over (the held extras); the fixed checks before it are unchanged. */
   skip?: (k: BuildingKind) => boolean,
 ): BuildingKind | null {
-  const pw = powerOf(s, owner);
+  const pw = gridOf(s, owner);
   const headroom = pw.made - pw.used;
   const count = (k: BuildingKind) => countBuildings(s, owner, k);
   // 2026-12-12: a structure that last found no spot waits its turn out (NO_SPOT_TICKS).

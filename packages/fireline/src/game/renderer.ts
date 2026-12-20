@@ -11,6 +11,7 @@ import { alloyStore, fuelStore, industryOn, wellDry } from '../sim/industry';
 import { FOUNDRY_ALLOYS, FOUNDRY_CREDITS, FOUNDRY_FUEL, FOUNDRY_RESERVE } from '../sim/rules';
 import { cargoMaxOf } from '../sim/loadout';
 import { isDetected } from '../sim/mission';
+import { coverBlown } from '../sim/spies';
 import {
   BUILDINGS,
   CAPTURE_TICKS,
@@ -864,9 +865,9 @@ export class Renderer {
           if (moving && Math.random() < dt * 20) this.fx.fire(x - u.fx * 14, y - u.fy * 14);
         }
       }
-      // Your own Spy is cloaked: drawn at about half strength.
+      // Your own Spy is cloaked: drawn at about half strength, at full strength once his cover is blown.
       // Infantry Command: your own Marksman likewise while it is hidden.
-      const cloaked = (u.kind === 'spy' || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u))) && u.owner === 0;
+      const cloaked = ((u.kind === 'spy' && !coverBlown(cur, u)) || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u))) && u.owner === 0;
       if (cloaked) ctx.globalAlpha = 0.55;
       drawUnit(ctx, u.kind, u.owner, x, y, upose);
       // Hit: the same stamp again, added on top for a moment, so the unit under fire flashes.

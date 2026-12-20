@@ -19,7 +19,7 @@
 import { buildingCentre, dist } from './grid';
 import { doDisguise, doGarrison, doUngarrison, doUpgrade, garrisonCount, garrisonProblem, levelOf, nextLevelOf, strategicOn, ungarrisonProblem, upgradePrice, upgradeProblem, upgradesOn } from './structures';
 import { BUNKER_SLOTS, UNITS, hardPlay, type BuildingKind, type Difficulty, type Owner } from './rules';
-import { countBuildings, paceOf, powerOf, techAllowed } from './state';
+import { countBuildings, paceOf, gridOf, techAllowed } from './state';
 import { isEnemy } from './sides';
 import { unitSpecOf } from './specs';
 // Round 10: Infantry Command's commander.
@@ -211,7 +211,7 @@ function upgradeWhenRich(s: GameState, owner: Owner, diff: Difficulty, mine: Bui
   if (under >= UPGRADES_AT_ONCE[diff]) return;
   const mem = s.ai[owner];
   const recentlyHit = (b: Building) => s.tick - mem.hurtTick < HURT_GAP && Math.abs(mem.hurtX - (b.x + 1)) < 2 && Math.abs(mem.hurtY - (b.y + 1)) < 2;
-  const pw = powerOf(s, owner);
+  const pw = gridOf(s, owner);
   const order: BuildingKind[] = [];
   if (pw.made - pw.used < 40 || pw.low) order.push('power');
   order.push('turret', 'rocketturret');

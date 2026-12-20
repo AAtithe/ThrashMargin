@@ -3,6 +3,7 @@ import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
+import { SPY_BLOWN_TICKS, SPY_SPOT_RANGE } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
 import PortalNav from '../components/PortalNav';
@@ -452,8 +453,14 @@ export default function HowToPlay() {
               and Capture then want a click on an enemy structure. Right-click or <kbd>Esc</kbd> cancels.
             </li>
             <li>
-              Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (and any Spies in
-              it), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.
+              The <strong>Spy</strong> needs no button: select him and right-click an enemy structure, and he walks there and slips
+              inside, waiting beside it if Infiltrate is still recharging. Nothing sees him but an enemy Spy within{' '}
+              {SPY_SPOT_RANGE} tiles or an enemy Intelligence Centre. Once he is spotted, or fires, his cover is blown for{' '}
+              {seconds(SPY_BLOWN_TICKS)}: everyone sees him and the troops nearby turn on him. Your own Spy is your best guard
+              against theirs: two Spies who meet unmask each other.
+            </li>
+            <li>
+              Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.
             </li>
           </ul>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
@@ -613,7 +620,7 @@ export default function HowToPlay() {
           </p>
           <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: UI.textSoft, lineHeight: 1.5 }}>
             The air war has four jobs. Scout: send a Recon Plane over the fog and it circles there, seeing far and uncovering
-            Stealth Tanks and Spies for everything on your side, until its fuel brings it home (shift-click waypoints for a patrol).
+            Stealth Tanks for everything on your side, until its fuel brings it home (shift-click waypoints for a patrol).
             Strike: Gunships against vehicles and haulers, Bombers against structures, and the Heavy Bomber, which takes a whole
             Helipad, for ten bombs in one run. Carry: right-click a Troop Carrier with infantry selected and up to six walk to it and
             climb in; fly it anywhere and press Unload (F) to set them down, at once if it is hovering, or where it stops. A carrier
@@ -1033,7 +1040,7 @@ function SitesPanel() {
       <ul style={{ ...bodySmall, margin: 0, paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="howto-hightiers">
         <li>
           With <strong>High tiers</strong> on (the customise step; on for a new advanced skirmish), tier three adds the{' '}
-          <strong>{UNITS.outrider.name}</strong> (a motorcycle troop that finds Stealth Tanks and Spies), the{' '}
+          <strong>{UNITS.outrider.name}</strong> (a motorcycle troop that finds Stealth Tanks), the{' '}
           <strong>{UNITS.mechinf.name}</strong> (its squad climbs out after {seconds(DISMOUNT_TICKS)} halted, hits half as hard
           again, reaches a tile further and takes a quarter less), the <strong>{UNITS.vanguard.name}</strong> (elite warriors,
           trained at Elite rank) and the <strong>{UNITS.scoutdrone.name}</strong>.
@@ -1196,7 +1203,9 @@ function FreeHeroesPanel() {
         <li>
           Turn on <strong>Heroes</strong> in the lobby (advanced tech only) and the campaign's four heroes can be recruited in a
           skirmish. Build a <strong>{BUILDINGS[HERO_ACADEMY].name}</strong> after a Tech Centre: the Spy, Commando and Engineer
-          then join the Infantry list (trained at the Barracks) and the Ace the Vehicles list (at the War Factory).
+          then join the Infantry list (trained at the Barracks) and the Ace the Vehicles list (at the War Factory). With
+          strategic structures on, the Spy comes from an Intelligence Centre instead, and its analysts make each infiltration
+          half as strong again; a Research Lab infiltrated gives up a technology its owner has finished.
         </li>
         <li>
           One of each at a time, counting the one in the queue. A hero who falls can be recruited again after{' '}
@@ -1210,7 +1219,7 @@ function FreeHeroesPanel() {
         </li>
         <li>
           The computer recruits heroes too: its Engineer takes undefended structures and sites, its Commando goes with an escort
-          for an outlying structure, its Ace rides with the attack, and its Spy slips into your base before an attack.
+          for an outlying structure, its Ace rides with the attack, and its Spy slips into your base before an attack. Only your own Spy or an Intelligence Centre will see him coming.
         </li>
         <li>
           Looking for an engineer without heroes? The <strong>{UNITS.repairtruck.name}</strong> and the{' '}
