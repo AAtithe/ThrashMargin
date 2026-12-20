@@ -684,6 +684,11 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     default:
       break;
   }
+  // The listening post (spies.ts): his side's bug stays inside until they find it.
+  if (b.hp > 0 && b.owner === enemy) {
+    b.bug = owner;
+    say(`The Spy left a listening post in the enemy ${name}.`, 'info');
+  }
   noteEvent(s, 'infiltrate', b.kind, owner);
   gainHeroXp(s, u, HERO_XP_ABILITY);
 }

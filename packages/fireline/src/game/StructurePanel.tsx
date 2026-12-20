@@ -1,4 +1,5 @@
 import { SelectField } from '../lib/Kit';
+import { buggedFor, buggedSides } from '../sim/spies';
 import {
   BUILDINGS,
   BUNKER_SLOTS,
@@ -108,9 +109,17 @@ function DecoyLook({ state, building, dispatch }: { state: GameState; building: 
 export function StructureNotes({ state, building, dispatch, touch }: { state: GameState; building: Building; dispatch: (a: GameAction) => boolean; touch: boolean }) {
   const up = upgradesOn(state) && !!STRUCTURE_LEVELS[building.kind];
   const strat = strategicOn(state);
-  if (!up && !strat) return null;
+  // Spies: our listening post in an enemy structure.
+  const bug = buggedFor(state, building, 0);
+  if (!up && !strat && !bug) return null;
   return (
     <>
+      {bug && (
+        <p data-testid="bug-note" style={note}>
+          Our listening post is inside: we see the ground round it and read their research and production in the
+          Intelligence panel, until their Spy or Intelligence Centre finds it.
+        </p>
+      )}
       {up && <LevelNote state={state} building={building} />}
       {strat && building.kind === 'bunker' && (
         <p data-testid="garrison-note" style={note}>
@@ -164,16 +173,20 @@ const CAT_NAMES: [Category, string][] = [
 
 /**
  * The Intelligence panel: while you have a working Intelligence Centre, every enemy's research and
- * production queues. Nothing at all without one.
+ * production queues; without one, those of each enemy your Spy has a listening post in. Nothing at all
+ * with neither.
  */
 export function IntelPanel({ state }: { state: GameState }) {
-  if (!intelActive(state, 0)) return null;
+  const centre = intelActive(state, 0);
+  const bugged = buggedSides(state, 0);
+  if (!centre && !bugged.length) return null;
   return (
     <section className="fl-d-block" aria-label="Intelligence" data-testid="intel-panel">
       <h3 className="fl-d-sect">Intelligence</h3>
       {enemiesOf(state, 0).map(o => {
         const p = state.players[o];
         if (!state.buildings.some(b => b.owner === o)) return null;
+        if (!centre && !bugged.includes(o)) return null;
         const r = p.research;
         const rows = CAT_NAMES.map(([c, label]) => [label, queueLine(state, o, c)] as const).filter(([, v]) => v);
         return (

@@ -261,7 +261,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the infiltration, walked and waited for in the simulation, never in the browser. A structure he has
   entered is on guard for four minutes (a Generator, the whole grid): without it an unseen Spy kept a
   base blacked out for good. Commanders plan Generators by `gridOf`, never `powerOf`, so a blackout does
-  not send them building power. A Combine agent (a plain `spy` from a mission trigger) never holds
+  not send them building power. Every infiltration leaves a listening post (`Building.bug`): sight round
+  the structure and its owner's queues in the Intelligence panel, until the owner's Spy or Intelligence
+  Centre finds it (`sweepBugs`). A Combine agent (a plain `spy` from a mission trigger) never holds
   "destroy everything" open.
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory

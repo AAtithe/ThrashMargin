@@ -11,7 +11,7 @@ import { alloyStore, fuelStore, industryOn, wellDry } from '../sim/industry';
 import { FOUNDRY_ALLOYS, FOUNDRY_CREDITS, FOUNDRY_FUEL, FOUNDRY_RESERVE } from '../sim/rules';
 import { cargoMaxOf } from '../sim/loadout';
 import { isDetected } from '../sim/mission';
-import { coverBlown } from '../sim/spies';
+import { buggedFor, coverBlown } from '../sim/spies';
 import {
   BUILDINGS,
   CAPTURE_TICKS,
@@ -719,6 +719,8 @@ export class Renderer {
       if (cutIds.has(b.id)) drawCutBadge(ctx, px + (spec.w * TILE) / 2, py - 4, b.held ?? 0, b.kind, t);
       else if (idleIds.has(b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'NO CREW', t);
       else if (b.owner === 0 && b.hungry) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'HUNGRY', t);
+      // Spies: our listening post in an enemy structure.
+      else if (b.owner !== 0 && buggedFor(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'BUGGED', t);
       if (b.chargeAt !== undefined && b.chargeAt + 1 > rt) {
         const left = Math.max(0, Math.min(1, (b.chargeAt - rt) / CHARGE_FUSE));
         drawChargeOnBuilding(ctx, px, py, spec.w * TILE, spec.h * TILE, left, t);

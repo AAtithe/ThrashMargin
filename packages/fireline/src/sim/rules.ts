@@ -1800,7 +1800,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     sight: 5,
     requires: ['uplink'],
     blurb:
-      'Strategic structures on only. The home of your Spy: with heroes on, the Spy is recruited at the Barracks once one stands. While powered, it unmasks any enemy Spy within nine tiles, makes every infiltration half as strong again, shows every enemy\'s research and production queues, reveals enemy structures within 28 tiles and sees through their decoys there.',
+      'Strategic structures on only. The home of your Spy: with heroes on, the Spy is recruited at the Barracks once one stands. While powered, it unmasks any enemy Spy within nine tiles and finds their listening posts there, makes every infiltration half as strong again, shows every enemy\'s research and production queues, reveals enemy structures within 28 tiles and sees through their decoys there.',
   },
   decoy: {
     name: 'Decoy',
@@ -2518,7 +2518,7 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
   spy: {
     name: 'Infiltrate',
     blurb:
-      'Right-click an enemy structure: the Spy walks there and slips inside (he is not lost). Refinery: steal half their credits, up to 1500. Generator: their power fails for 60s. Comms Uplink: reveal the whole map. War Factory or Barracks: their production stops for 45s. Research Lab or Tech Centre: steal a technology they have finished, or set back what they are researching; in a campaign mission a Tech Centre gives up the plans of a machine they field that you cannot build, yours to keep if you win. Command Yard: reveal their base and halve their next attack wave. A structure he has been into is on guard for four minutes (a Generator, their whole grid). A working Intelligence Centre of your own makes each of these half as strong again.',
+      'Right-click an enemy structure: the Spy walks there and slips inside (he is not lost). Refinery: steal half their credits, up to 1500. Generator: their power fails for 60s. Comms Uplink: reveal the whole map. War Factory or Barracks: their production stops for 45s. Research Lab or Tech Centre: steal a technology they have finished, or set back what they are researching; in a campaign mission a Tech Centre gives up the plans of a machine they field that you cannot build, yours to keep if you win. Command Yard: reveal their base and halve their next attack wave. Wherever he goes in he leaves a listening post: you see seven tiles round that structure and read its owner\'s research and production, until their Spy or Intelligence Centre finds it. A structure he has been into is on guard for four minutes (a Generator, their whole grid). A working Intelligence Centre of your own makes each of these half as strong again.',
     cooldown: 450,
     target: 'building',
     range: 1,
@@ -2572,6 +2572,13 @@ export const INTEL_SPY_BOOST = 1.5;
  * for good: 21 blackouts in a row in a scripted Blackout.
  */
 export const SPY_WARY_TICKS = 2400;
+/**
+ * The listening post (fireline-spies-design.md §9): every structure a Spy enters keeps a bug of his
+ * side's. While it stays, his side sees this many tiles round the structure (from its edge) and reads its
+ * owner's research and production in the Intelligence panel. Found by the owner's Spy within
+ * SPY_SPOT_RANGE of the structure or its working Intelligence Centre within INTEL_SWEEP_RADIUS.
+ */
+export const BUG_SIGHT = 7;
 /** A Research Lab infiltrated with nothing to steal: the share of the research under way that is lost. */
 export const SPY_RESEARCH_SETBACK = 0.5;
 /** The Engineer repairs own vehicles within this range by this many hp per tick. */

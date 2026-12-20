@@ -94,6 +94,8 @@ import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
 // round7:structures begin.
 import { STRATEGIC_BUILDINGS, cloneStructureFields, markIntel, migrateStructures, strategicOn } from './structures';
+// Spies: the listening post's ground (fireline-spies-design.md §9).
+import { markBugs } from './spies';
 // round7:structures end.
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
@@ -1022,6 +1024,8 @@ export function visibility(s: GameState, owner: Owner): Uint8Array {
   // round5:D end.
   // round7:structures begin. A working Intelligence Centre reveals enemy structures within its reach.
   if (s.setup?.strategicBuildings) markIntel(s, owner, k => (vis[k] = 1));
+  // Spies: the ground round each structure this side has a listening post in.
+  markBugs(s, owner, mark);
   // round7:structures end.
   return vis;
 }
@@ -1312,13 +1316,16 @@ function migrateIndustry(out: GameState): void {
   });
   // Supply lines: goods held on site, kept only with supply lines on, on a Refinery or Fuel Well.
   const supply = supplyOn(out);
-  // Spies: a structure's guard after an infiltration, kept only as a whole tick.
-  if (out.buildings.some(b => b && typeof b === 'object' && 'wary' in b))
+  // Spies: a structure's guard after an infiltration, kept only as a whole tick; a listening post
+  // only as another side's number.
+  if (out.buildings.some(b => b && typeof b === 'object' && ('wary' in b || 'bug' in b)))
     out.buildings = out.buildings.map(b => {
-      if (!b || typeof b !== 'object' || !('wary' in b) || (Number.isInteger(b.wary) && b.wary! >= 0)) return b;
-      const { wary, ...rest } = b;
-      void wary;
-      return rest as Building;
+      if (!b || typeof b !== 'object') return b;
+      const okWary = !('wary' in b) || (Number.isInteger(b.wary) && b.wary! >= 0);
+      const okBug = !('bug' in b) || (Number.isInteger(b.bug) && b.bug! >= 0 && b.bug! < out.players.length && b.bug !== b.owner);
+      if (okWary && okBug) return b;
+      const { wary, bug, ...rest } = b;
+      return { ...rest, ...(okWary && wary !== undefined ? { wary } : {}), ...(okBug && bug !== undefined ? { bug } : {}) } as Building;
     });
   out.buildings = out.buildings.map(b => {
     if (!b || typeof b !== 'object') return b;

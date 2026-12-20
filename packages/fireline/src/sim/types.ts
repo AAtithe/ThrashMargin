@@ -283,6 +283,8 @@ export interface Building {
   sabotagedUntil?: number;
   /** Spies (fireline-spies-design.md): on guard after an infiltration, until this tick; no Spy gets in meanwhile. */
   wary?: number;
+  /** Spies: the side whose listening post is inside (spies.ts). Absent: none. */
+  bug?: Owner;
   // round5:C begin. Engineering vehicles: optional Building fields.
   // round5:C end.
   // round6:B begin. Heroes in free play: optional Building fields.

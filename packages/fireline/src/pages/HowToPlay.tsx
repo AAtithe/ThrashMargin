@@ -457,7 +457,10 @@ export default function HowToPlay() {
               inside, waiting beside it if Infiltrate is still recharging. Nothing sees him but an enemy Spy within{' '}
               {SPY_SPOT_RANGE} tiles or an enemy Intelligence Centre. Once he is spotted, or fires, his cover is blown for{' '}
               {seconds(SPY_BLOWN_TICKS)}: everyone sees him and the troops nearby turn on him. Your own Spy is your best guard
-              against theirs: two Spies who meet unmask each other.
+              against theirs: two Spies who meet unmask each other. Wherever he goes in he leaves a listening post
+              (marked BUGGED): the ground round it stays in sight and its owner's research and production show in the
+              Intelligence panel, until one of their Spies comes within {SPY_SPOT_RANGE} tiles of it or their
+              Intelligence Centre covers it. Walk your own Spy round your base now and then to find theirs.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.

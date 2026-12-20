@@ -522,6 +522,20 @@ const intelSpies = quiet((ok: Ok): void => {
     for (let i = 0; i < 3; i++) addBuilding(low, 0, 'strikecommand', 2 + i * 4, 2, -100);
     ok(!isDetected(low, uOf(low, spy.id)!, 0), 'short of power it unmasks nobody');
   }
+  // The listening post: a working Intelligence Centre finds an enemy bug in a structure within its reach.
+  {
+    const { s, put } = arena(ON, 'intel-bug');
+    const ic = put(0, 'intelcentre', -6, 4);
+    const near = put(0, 'barracks', -6, -2);
+    near.bug = 1;
+    const c = buildingCentre(ic);
+    ok(dist(c.x, c.y, buildingCentre(near).x, buildingCentre(near).y) <= INTEL_SWEEP_RADIUS, 'a Barracks within its reach');
+    const t = tick(s, 1);
+    ok(bOf(t, near.id)!.bug === undefined && t.log.some(l => /listening post was found in our Barracks/.test(l.text)), 'its listening post is found and we are told');
+    const low = copy(s);
+    for (let i = 0; i < 3; i++) addBuilding(low, 0, 'strikecommand', 2 + i * 4, 2, -100);
+    ok(bOf(tick(low, 1), near.id)!.bug === 1, 'short of power it finds nothing');
+  }
   // Analysts: a working Intelligence Centre makes an infiltration half as strong again.
   {
     const run = (withIntel: boolean) => {

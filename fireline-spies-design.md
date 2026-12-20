@@ -112,11 +112,8 @@ side other than the player: a plain unit, no ability or levels). An agent left a
 
 ## 8. Next, not built
 
-What else a Spy could do, in the order I would build them:
+What else a Spy could do, in the order I would build them (the first, the listening post, is now §9):
 
-1. **Plant a bug.** Leave a listening post in a structure he has entered: its surroundings stay visible
-   to you, and its queue shows in your Intelligence panel without an Intelligence Centre, until they
-   find it (their Spy within range removes it).
 2. **Turn a commander.** In Grand War, an infiltrated Command Yard spends their trust in their allies:
    a cheap way to break an alliance before the big attack.
 3. **Assassinate.** Spend Infiltrate on an enemy General or hero within a tile: a long cooldown, and it
@@ -124,3 +121,25 @@ What else a Spy could do, in the order I would build them:
 4. **Double agent.** An enemy Spy unmasked by yours and killed by an Intelligence Centre's garrison
    gives up the location of their next attack wave.
 5. **Forged orders.** At their War Factory, the next vehicle comes out on your side.
+
+## 9. The listening post (built 2026-12-20, second round)
+
+- **Planted** by every infiltration: `Building.bug` is the Spy's side, one per structure (a later Spy's
+  replaces it). The log says so.
+- **What it gives:** the planter's side sees `BUG_SIGHT` (7) tiles round the structure from its edge
+  (`markBugs`, read by `visibility`, so allies share it through `teamVisibility`); the owner's research and
+  production show in the Intelligence panel without an Intelligence Centre (`buggedSides`; with a working
+  Centre every enemy shows, as before). The structure carries a BUGGED badge and a line in its panel.
+- **Found** (`sweepBugs`, first thing in `spiesStep`): by a Spy of the owner's team within
+  `SPY_SPOT_RANGE` of the structure, or the owner's team's working Intelligence Centre within
+  `INTEL_SWEEP_RADIUS` of it. Both sides are told. A structure now held by the planter's team (captured)
+  keeps none; a destroyed one takes it with it. No time limit: a bug lasts until found.
+- **Why this shape:** it gives the Spy a lasting return for each visit, now that the guard stops him
+  repeating one, and gives the defender a reason to walk his own Spy round his base, which is the
+  counter-espionage the cover rule was built for.
+- **The computer** plants them (any infiltration) but sees the whole map already, so they give it nothing;
+  its Spy at home and its Intelligence Centre find the player's.
+- **Saves:** kept only as another side's number (`migrateState`).
+- **Tests:** `drive.ts` "Spies: the order...": planted, read in the panel, the ground in sight only with
+  it, found by their Spy within range and not beyond, gone on capture, saves and junk.
+  `drive-structures.ts`: found by an Intelligence Centre, not when it is short of power.

@@ -12,13 +12,14 @@
  * Everything here reads only the state and the tick: no clock, no dice.
  */
 import { buildingCentre, dist, distToBuilding } from './grid';
-import { HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, UNITS, type Owner } from './rules';
+import { BUG_SIGHT, HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, UNITS, type Owner } from './rules';
 import { canHit, isAir } from './air';
 import { isAlly, isEnemy, sidesOf } from './sides';
 import { log } from './state';
 import { unitSpecOf } from './specs';
 import { workingIntel } from './structures';
-import type { GameState, Unit } from './types';
+import { buildingSpecOf } from './specs';
+import type { Building, GameState, Unit } from './types';
 
 /** True while this Spy's cover is blown. */
 export const coverBlown = (s: GameState, u: Unit): boolean => u.blown !== undefined && s.tick < u.blown;
@@ -88,6 +89,7 @@ function alertNear(s: GameState, u: Unit): void {
  * alert, every SPY_REALERT_TICKS. A no-op in a battle without Spies.
  */
 export function spiesStep(s: GameState): void {
+  sweepBugs(s);
   for (const u of s.units) {
     if (u.kind !== 'spy' || u.hp <= 0) continue;
     if (u.blown !== undefined && s.tick >= u.blown) delete u.blown;
@@ -137,4 +139,58 @@ export function spyErrandStep(
   if (why !== null && u.owner === 0) log(s, `The Spy: ${why}.`, 'info');
   done();
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The listening post (fireline-spies-design.md §9)
+
+/** True while a bug of `viewer`'s team sits in this enemy structure. */
+export const buggedFor = (s: GameState, b: Building, viewer: Owner): boolean =>
+  b.bug !== undefined && b.hp > 0 && isAlly(s, b.bug, viewer) && !isAlly(s, b.owner, viewer);
+
+/** The enemy sides `viewer`'s team has a listening post in: their research and production are read in the Intelligence panel. */
+export function buggedSides(s: GameState, viewer: Owner): Owner[] {
+  const out: Owner[] = [];
+  for (const b of s.buildings) if (buggedFor(s, b, viewer) && !out.includes(b.owner)) out.push(b.owner);
+  return out.sort((a, b) => a - b);
+}
+
+/** Marks for `owner`'s visibility the ground round each structure its own bugs are in (an ally's are read through teamVisibility). */
+export function markBugs(s: GameState, owner: Owner, mark: (cx: number, cy: number, r: number) => void): void {
+  for (const b of s.buildings) {
+    if (b.bug !== owner || b.hp <= 0) continue;
+    const spec = buildingSpecOf(s, b);
+    const c = buildingCentre(b);
+    mark(c.x, c.y, BUG_SIGHT + Math.max(spec.w, spec.h) / 2);
+  }
+}
+
+/**
+ * Bugs found, in place: one in a structure now held by its planter's team is gone, and so is one
+ * that a Spy of the owner's team within SPY_SPOT_RANGE of the structure, or the owner's team's working
+ * Intelligence Centre within INTEL_SWEEP_RADIUS of it, has found. Both sides hear of it.
+ */
+function sweepBugs(s: GameState): void {
+  let spies: Unit[] | null = null;
+  for (const b of s.buildings) {
+    if (b.bug === undefined) continue;
+    if (b.hp <= 0 || isAlly(s, b.owner, b.bug)) {
+      delete b.bug;
+      continue;
+    }
+    spies ??= s.units.filter(u => u.kind === 'spy' && u.hp > 0);
+    const found =
+      spies.some(e => isAlly(s, e.owner, b.owner) && distToBuilding(e.x, e.y, b) <= SPY_SPOT_RANGE) ||
+      sidesOf(s).some(o => isAlly(s, o, b.owner) && workingIntel(s, o).some(i => {
+        const ic = buildingCentre(i);
+        const c = buildingCentre(b);
+        return dist(ic.x, ic.y, c.x, c.y) <= INTEL_SWEEP_RADIUS;
+      }));
+    if (!found) continue;
+    const by = b.bug;
+    delete b.bug;
+    const name = buildingSpecOf(s, b).name;
+    if (b.owner === 0) log(s, `A listening post was found in our ${name} and removed.`, 'good');
+    else if (isAlly(s, by, 0)) log(s, `Our listening post in the enemy ${name} has been found.`, 'bad');
+  }
 }

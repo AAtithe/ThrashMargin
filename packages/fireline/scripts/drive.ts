@@ -40,7 +40,7 @@ import { sections as autoSections } from './drive-auto';
 // The naval war (2026-11-11): the Coast map, ships, the Naval Yard, landings and the computer's navy.
 import { sections as navalSections } from './drive-naval';
 import { canQueue, placementProblem } from '../src/sim/commands';
-import { dist, distToBuilding, occupancy, passable } from '../src/sim/grid';
+import { buildingCentre, dist, distToBuilding, occupancy, passable } from '../src/sim/grid';
 import { generateMap, isWalkable, START_0, START_1 } from '../src/sim/map';
 import { splitType, centralIsland, generateSkirmishMap, mapProblem, oreFields, randomMapType, secondRoute, shortestWalk } from '../src/sim/maps';
 import { seedFromString } from '../src/sim/rng';
@@ -146,6 +146,7 @@ import { frontDir as gridFront } from '../src/sim/grid';
 import { HAULER_FIELD_RADIUS, MAX_SIDES, SIDE_NAMES } from '../src/sim/rules';
 import { abilityProblem, createMissionState, doPower, isDetected, missionOutcome, objectiveLabel, powerProblem, spawnGroup } from '../src/sim/mission';
 import { applyOutcome, newCampaign } from '../src/campaign/progression';
+import { buggedSides } from '../src/sim/spies';
 import {
   BARRAGE_SHELLS,
   BUILDINGS,
@@ -1729,6 +1730,43 @@ function spyOrderTests(): void {
   ok(unitIn(done, spy.id)!.order.type === 'idle' && unitIn(done, spy.id)!.hero!.abilityCd > 0, 'his order ends and Infiltrate recharges');
   ok(unitIn(done, spy.id)!.hp === spy.hp, 'and nobody fired on him');
   ok(done.mission!.bonus[0].done, 'the infiltrate objective counts it');
+  // The listening post (fireline-spies-design.md §9): left in the Refinery he went into.
+  {
+    const rb = done.buildings.find(b => b.id === ref.id)!;
+    ok(rb.bug === 0, 'the Spy left a listening post in the Refinery');
+    ok(JSON.stringify(buggedSides(done, 0)) === '[1]' && buggedSides(done, 1).length === 0, 'its owner is read in our Intelligence panel; nobody reads us');
+    const away = copy(done);
+    heroOf(away, 'spy').x = 3.5;
+    heroOf(away, 'spy').y = 60.5;
+    const c = buildingCentre(rb);
+    const k = Math.floor(c.y) * away.mapW + Math.min(away.mapW - 1, Math.floor(c.x + 1.5 + 5));
+    ok(visibility(away, 0)[k] === 1, 'with the Spy gone, the ground round it stays in sight');
+    const clean = copy(away);
+    delete clean.buildings.find(b => b.id === ref.id)!.bug;
+    ok(visibility(clean, 0)[k] === 0, 'and without the bug it would not be');
+    // Found by their Spy within SPY_SPOT_RANGE of the structure.
+    const sw = copy(away);
+    const agent = put(sw, 1, 'spy', c.x + 4, c.y + 4);
+    agent.x = rb.x - 2;
+    agent.y = rb.y + 0.5;
+    const t2 = processAction(sw, { type: 'tick' });
+    ok(t2.buildings.find(b => b.id === ref.id)!.bug === undefined, 'their Spy beside it finds the listening post');
+    ok(t2.log.some(l => /listening post in the enemy Refinery has been found/.test(l.text)), 'and we are told');
+    const far = copy(away);
+    put(far, 1, 'spy', rb.x - SPY_SPOT_RANGE - 2, rb.y + 0.5);
+    ok(processAction(far, { type: 'tick' }).buildings.find(b => b.id === ref.id)!.bug === 0, 'their Spy further off does not');
+    // Taken by our side (captured): no listening post in our own structure.
+    const cap = copy(away);
+    cap.buildings.find(b => b.id === ref.id)!.owner = 0;
+    ok(processAction(cap, { type: 'tick' }).buildings.find(b => b.id === ref.id)!.bug === undefined, 'a structure we take keeps no bug of ours');
+    // Saves: kept when it names another side, dropped otherwise.
+    ok(migrateState(JSON.parse(JSON.stringify(away)))!.buildings.find(b => b.id === ref.id)!.bug === 0, 'a listening post survives a save');
+    const junk = JSON.parse(JSON.stringify(away)) as GameState;
+    junk.buildings.find(b => b.id === ref.id)!.bug = 7 as Owner;
+    junk.buildings.find(b => b.owner === 1 && b.kind === 'power')!.bug = 1;
+    const jm = migrateState(junk)!;
+    ok(jm.buildings.find(b => b.id === ref.id)!.bug === undefined && jm.buildings.every(b => b.bug === undefined), 'a junk or self-owned bug is dropped');
+  }
   // Not ready: he waits beside the target, then goes in.
   {
     const g = enemyB(done, 'power');
