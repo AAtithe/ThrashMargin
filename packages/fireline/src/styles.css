@@ -143,6 +143,12 @@ body {
 .fl-shell {
   height: 100vh;
   height: 100dvh; /* a phone's address bar comes and goes; 100vh would hide the panel under it */
+  /* clip, not hidden: a hidden box can still be scrolled by the browser, and was. When the header
+     ran wider than the window (wide fonts, 2026-12-20), focusing a control scrolled the whole
+     battle screen sideways and carried the build rail off the left edge. clip cannot be scrolled
+     at all. hidden first for a browser without clip (Safari before 16). */
+  overflow: hidden;
+  overflow: clip;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -2197,6 +2203,11 @@ kbd {
   border: 1px solid var(--ui-rule);
   border-radius: 4px;
 }
+.fl-talents { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.fl-talent-tier { display: flex; flex-direction: column; gap: 4px; }
+.fl-talent-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; }
+.fl-camp-btn.fl-talent { text-align: left; white-space: normal; min-height: 40px; }
+.fl-camp-btn.fl-talent[data-chosen="1"] { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
 .fl-roster-card[data-unlocked="0"] {
   border-style: dashed;
 }
@@ -10018,3 +10029,86 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
 .fl-pop-main .fl-line-label {
   display: none;
 }
+
+/* Battle replays (2026-12-10; src/sim/replay.ts): the banner over a watched battle. */
+.fl-replay-banner {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 16px);
+  padding: 6px 8px 6px 12px;
+  background: var(--d-well);
+  border: 1px solid var(--d-well-rule);
+  border-radius: 5px;
+  box-shadow: 0 2px 8px var(--d-drop-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The daily challenge (2026-12-10; src/components/DailyChallenge.tsx). */
+.fl-daily {
+  display: grid;
+  gap: 12px;
+}
+.fl-daily-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.fl-daily-table caption {
+  text-align: left;
+  padding-bottom: 6px;
+}
+.fl-daily-table th,
+.fl-daily-table td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--d-well-rule);
+}
+.fl-daily-table tr[data-you='1'] td {
+  font-weight: 600;
+}
+
+/* Side colours: Distinct (2026-12-10; lib/sidePalette.ts), apart for colour-blind players. */
+:root[data-sides="distinct"] {
+  --ui-side-0: #005a8f;
+  --ui-side-1: #a84900;
+  --ui-side-2: #94467a;
+  --ui-side-3: #6b6300;
+  --ui-team: #005a8f;
+  --ui-enemy: #a84900;
+}
+:root[data-theme="dark"][data-sides="distinct"] {
+  --ui-side-0: #56b4e9;
+  --ui-side-1: #ff8a3d;
+  --ui-side-2: #e3a0c8;
+  --ui-side-3: #f0e442;
+  --ui-team: #56b4e9;
+  --ui-enemy: #ff8a3d;
+}
+
+/* The map editor (2026-12-10; pages/MapEditor.tsx). */
+.fl-editor { width: 100%; max-width: 1120px; margin: 0 auto; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
+.fl-editor-head { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.fl-editor-title { margin: 0; font-size: 22px; letter-spacing: 0.08em; }
+.fl-editor-body { display: grid; grid-template-columns: minmax(0, 512px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) { .fl-editor-body { grid-template-columns: minmax(0, 1fr); } }
+.fl-editor-sheet { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fl-editor-canvas { width: 100%; max-width: 512px; height: auto; aspect-ratio: 1; image-rendering: pixelated; border: 1px solid var(--ui-rule); touch-action: none; cursor: crosshair; }
+.fl-editor-status { margin: 0; font-size: 14px; }
+.fl-editor-good { color: var(--ui-good); }
+.fl-editor-bad { color: var(--ui-bad); }
+.fl-editor-tools { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fl-editor-group { border: 1px solid var(--ui-rule); border-radius: 4px; padding: 8px 10px; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fl-editor-tool-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.fl-camp-btn.fl-editor-tool { min-height: 40px; }
+.fl-camp-btn.fl-editor-tool[aria-checked="true"] { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.fl-editor-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.fl-editor-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fl-editor-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.fl-custom-map { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; align-items: flex-start; }
+.fl-custom-map .fl-map-thumb { width: 192px; height: 192px; max-width: 100%; }

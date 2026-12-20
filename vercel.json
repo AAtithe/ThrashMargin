@@ -2,14 +2,14 @@
   "buildCommand": "bash scripts/build-portal.sh",
   "outputDirectory": "dist",
   "installCommand": "npm ci",
+  "redirects": [
+    { "source": "/rising", "destination": "/", "permanent": false },
+    { "source": "/rising/(.*)", "destination": "/", "permanent": false }
+  ],
   "rewrites": [
     {
       "source": "/niccolo/(.*)",
       "destination": "/niccolo/index.html"
-    },
-    {
-      "source": "/rising/(.*)",
-      "destination": "/rising/index.html"
     },
     {
       "source": "/house/(.*)",
@@ -38,6 +38,10 @@
     {
       "source": "/wedding/(.*)",
       "destination": "/wedding/index.html"
+    },
+    {
+      "source": "/mahjong/(.*)",
+      "destination": "/mahjong/index.html"
     }
   ],
   "env": {

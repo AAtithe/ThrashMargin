@@ -21,25 +21,55 @@ import type { GameState, Site } from './types';
 
 type Pt = { x: number; y: number };
 
+/**
+ * Hard plays a Grand War better, not richer (2026-12-10; fireline-grand-war-design.md, open item 2):
+ * every wave weighs a town, towns held by the leading enemy count as nearer, cities are founded
+ * sooner and trade keeps a smaller reserve. Brutal plays the same. Easy and Normal are exactly as before.
+ */
+const sharp = (s: GameState, owner: Owner): boolean => {
+  const d = owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
+  return d === 'hard' || d === 'brutal';
+};
+/** A town held by the leading enemy reads as this much nearer to a sharp commander. */
+const LEADER_PULL = 0.6;
+
+/** The enemy holding the most cities, if it holds more than this side does: the power to hold back. */
+function leadingEnemy(s: GameState, owner: Owner): Owner | null {
+  let best: Owner | null = null;
+  let most = citiesOf(s, owner).length;
+  for (const o of sidesOf(s)) {
+    if (o === owner || !isEnemy(s, owner, o)) continue;
+    const n = citiesOf(s, o).length;
+    if (n > most) {
+      most = n;
+      best = o;
+    }
+  }
+  return best;
+}
+
 /** A wave setting off: the town it should take instead of `aim`, remembered in the memory; null to keep `aim`. */
 export function grandWaveTarget(s: GameState, owner: Owner, from: Pt, aim: Pt | null, wave: number): Pt | null {
   const mem = s.ai[owner];
   if (mem.grandTown !== undefined) delete mem.grandTown;
   if (!grandOn(s)) return null;
+  const keen = sharp(s, owner);
+  const leader = keen ? leadingEnemy(s, owner) : null;
   let best: Site | null = null;
   let bestD = Infinity;
   for (const t of townsOf(s)) {
     // A town held by an ally, or by a power at peace with us, is not ours to take.
     if (t.owner !== null && !isEnemy(s, owner, t.owner)) continue;
     const c = townCentre(t);
-    const d = dist(from.x, from.y, c.x, c.y);
+    const d = dist(from.x, from.y, c.x, c.y) * (leader !== null && t.owner === leader ? LEADER_PULL : 1);
     if (d < bestD) {
       bestD = d;
       best = t;
     }
   }
   if (!best) return null;
-  if (aim && wave % 2 === 0 && bestD >= dist(from.x, from.y, aim.x, aim.y)) return null;
+  // Every other wave keeps its aim unless a town is nearer; a sharp commander weighs a town every wave.
+  if (aim && wave % 2 === 0 && !keen && bestD >= dist(from.x, from.y, aim.x, aim.y)) return null;
   mem.grandTown = best.id;
   return townCentre(best);
 }
@@ -60,16 +90,23 @@ export function grandWaveHeld(s: GameState, owner: Owner): Pt | null {
 const GRAND_FOUND_FROM = 4800;
 const GRAND_FOUND_EVERY = 9000;
 const GRAND_CITIES = 4;
+/** A sharp commander (Hard, Brutal) founds from minute six, one more every twelve minutes. */
+const GRAND_FOUND_FROM_SHARP = 3600;
+const GRAND_FOUND_EVERY_SHARP = 7200;
 
 /** True when the commander wants another city now: an expansion goes ahead without the second Refinery it otherwise waits for. */
 export function grandWantsCity(s: GameState, owner: Owner): boolean {
-  if (!grandOn(s) || s.tick < GRAND_FOUND_FROM) return false;
-  const want = Math.min(GRAND_CITIES, 1 + Math.floor((s.tick - GRAND_FOUND_FROM) / GRAND_FOUND_EVERY) + 1);
+  const keen = sharp(s, owner);
+  const from = keen ? GRAND_FOUND_FROM_SHARP : GRAND_FOUND_FROM;
+  if (!grandOn(s) || s.tick < from) return false;
+  const want = Math.min(GRAND_CITIES, 1 + Math.floor((s.tick - from) / (keen ? GRAND_FOUND_EVERY_SHARP : GRAND_FOUND_EVERY)) + 1);
   return citiesOf(s, owner).length < want && canSpareSettlers(s, owner);
 }
 
 /** Credits the commander keeps beyond a route's price before it opens one. */
 const ROUTE_SPARE = 1500;
+/** A sharp commander's reserve: it puts money into trade sooner. */
+const ROUTE_SPARE_SHARP = 900;
 
 /**
  * Trade: once a minute, while it has a route to spare and the credits, the commander opens the route
@@ -78,7 +115,7 @@ const ROUTE_SPARE = 1500;
  */
 export function grandTradePlan(s: GameState, owner: Owner): void {
   if (!grandOn(s) || !s.setup!.grand!.trade || s.tick % 600 >= 30) return;
-  if (routesOf(s, owner).length >= routeCap(s, owner) || s.players[owner].credits < ROUTE_COST + ROUTE_SPARE) return;
+  if (routesOf(s, owner).length >= routeCap(s, owner) || s.players[owner].credits < ROUTE_COST + (sharp(s, owner) ? ROUTE_SPARE_SHARP : ROUTE_SPARE)) return;
   const mine = [...citiesOf(s, owner).map(b => b.id), ...townsOf(s).filter(t => t.owner === owner).map(t => t.id)];
   const ends: number[] = [...mine];
   for (const o of sidesOf(s)) if (o !== owner && (stanceOf(s, owner, o) === 'p' || stanceOf(s, owner, o) === 'a')) ends.push(...citiesOf(s, o).map(b => b.id));

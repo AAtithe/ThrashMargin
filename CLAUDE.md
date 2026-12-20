@@ -1,9 +1,12 @@
 # The Thrash Margin portal — working notes
 
+The suite is marketed as **Race of Scorpions** (`landing/race-of-scorpions/`, below); Thrash Margin is
+one of its games and the repository's name.
+
 Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
-`packages/thrash-margin`, `packages/niccolo`, `packages/niccolo-rising`, `packages/house-of-niccolo`,
-`packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, and `packages/founders-ledger` (a CEO
-coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
+`packages/thrash-margin`, `packages/niccolo`, `packages/house-of-niccolo`,
+`packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, `packages/mahjong`, and
+`packages/founders-ledger` (a CEO coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
 `packages/wedding`, a wedding planner shared by two accounts (opt-in; `wedding-planner-design.md`).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
 build log; read the relevant one before changing a game's rules.
@@ -25,11 +28,11 @@ The gate lives at:
 |---|---|
 | Thrash Margin | `packages/thrash-margin/client/src/pages/Lobby.tsx` |
 | Banco di Niccolò | `packages/niccolo/src/pages/Lobby.tsx` |
-| Niccolò Rising | `packages/niccolo-rising/src/pages/Lobby.tsx` |
 | The House of Niccolò | `packages/house-of-niccolo/src/pages/Lobby.tsx` |
 | Steady Eddie | `packages/steady-eddie/src/pages/Lobby.tsx` |
 | The Tea Race | `packages/tea-race/src/pages/Lobby.tsx` |
 | Fireline | `packages/fireline/src/pages/Lobby.tsx` |
+| Mahjong | `packages/mahjong/src/pages/Lobby.tsx` (and `src/pages/Learn.tsx`) |
 | The Founder's Ledger | `packages/founders-ledger/src/App.tsx` |
 | Wedding planner | `packages/wedding/src/App.tsx` |
 
@@ -54,6 +57,19 @@ localStorage.setItem('tm_user', JSON.stringify({ userId: 'local-dev', username: 
 
 Use that for local UI checks. Never change the gate, add an env-var escape hatch, or stub
 `getUser` to make a test pass.
+
+**The Race of Scorpions page is the one public page about the games.** `landing/race-of-scorpions/`
+(served at `/race-of-scorpions/`) is static marketing: the welcome page (`/`) sends any visitor
+without a session there (`landing/portal.js`), and its buttons lead to the sign-in page
+(`?mode=register` opens the register tab). It shows the public games only (never an opt-in one),
+opens no game, reads no save and calls no API. Keep it that way: it is not a guest path. Its
+`page.js` swaps the buttons for "Open your games" when a session is present, presentationally.
+
+**Niccolò Rising is retired** (2026-12-20). The real-time RPG's package, build, route, nav links,
+card, emails and harnesses were removed; `/rising/` redirects to `/`. Its `games` rows were left in
+the database untouched and no endpoint serves them. It is no longer a key in `shared/games.ts`, so
+`resolveAccess` drops it from any stored `game_access`. The design doc stays for the record; the
+code is in git history before that date.
 
 ### Game access is per account, and enforced in `api/play/[kind].ts`
 
@@ -108,11 +124,11 @@ the month's letter with a rotating game of the month, at most once a month, and 
 last 20 days. It shares the manual send's advisory lock and records each batch as it goes, so a failed
 run is finished the next day.
 
-### 2. `packages/tea-race/src/sim/`, `packages/niccolo/src/sim/`, `packages/niccolo-rising/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
+### 2. `packages/tea-race/src/sim/`, `packages/niccolo/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
-`createdAt` is passed in by the caller. Niccolò Rising runs in real time, so every one of its
-actions carries its own `at` timestamp and the reducer never reads a clock either. This is what
+`createdAt` is passed in by the caller. The real-time games never read a clock either: the
+caller passes elapsed time in as an action. This is what
 makes a game replay byte-identically and what makes `scripts/drive.ts` a real test rather than a
 smoke test. Banco di Niccolò joined in December 2026: `processAction` opens one stream on
 `rngSeed` per action (`src/sim/rng.ts`) and passes its `rand` to whatever rolls;
@@ -138,8 +154,12 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
 ## Working practices that have earned their place
 
 - **`npm run check` before pushing.** Every typecheck and every game's test suite in one command.
-  The Vercel build runs it first and does not deploy on failure; GitHub Actions runs it on every
-  push (`.github/workflows/ci.yml`). It runs Fireline's suite with `--fast`, which leaves out the
+  GitHub Actions runs it on every push (`.github/workflows/ci.yml`). The Vercel build runs only its
+  typechecks for a preview (`check.sh --no-suites`): the suites alone took about 40 of Vercel's 45
+  build minutes and a preview timed out. Production builds still run the whole check unless the
+  Vercel project sets `DEPLOY_TESTS_GATED_BY_CI=1`, which is only for once main refuses changes whose
+  GitHub tests have not passed (`scripts/build-portal.sh`). So a preview can be live before its tests
+  finish: read the branch's CI result before trusting one. It runs Fireline's suite with `--fast`, which leaves out the
   heaviest whole-battle sections (`DEEP_SECTIONS` in `packages/fireline/scripts/drive.ts`).
   The test suites run side by side, one per core (`CHECK_JOBS` overrides), with Fireline's split
   into parts by `drive.ts --shard k/n`: run one after another they took 40 of Vercel's 45 build
@@ -164,15 +184,8 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the game's rules, so a seat's view cannot be skipped by mistake. Open to every account with the
   game. Thrash Margin (`api/game/match.ts`), The Tea Race and Steady Eddie (rules in each one's
   `src/sim/online.ts`, run by the server and the browser alike), and Banco di Niccolò (`packages/niccolo/src/sim/online.ts`: one free-play world, a house per
-  account, played in rounds; `hooks/useBancoMatch.ts` plays the game screen from the seat's house). Niccolò
-  Rising's characters can be kept by the server (`keptByServer`, set only at creation): every action
-  goes through `?act=1` at the server's own time and the browser never writes the save. Two
-  accounts' kept characters duel through `?rivals=1` and `?duel=<id>` (`duelPlayer`, both rows locked
-  in id order, no purse changes hands), trade at the Waterhalle through `rising_listings` (`?market=1`,
-  `?stall=1`, `?unstall=`, `?purchase=`; a lot's items leave the seller until sold or taken down), and
-  band together in houses (`rising_houses`, `rising_house_members`: `?houses=1`, `?found=1`, `?join=1` by
-  invite code, `?quit=1`, `?expel=`; ten members at most, housemates cannot duel). `?op=` always goes to a match handler, so a game's own extra requests use
-  another parameter. In the browser, `useGameMatch`
+  account, played in rounds; `hooks/useBancoMatch.ts` plays the game screen from the seat's house). `?op=` always goes to a match handler, so a game's own
+  extra requests use another parameter. In the browser, `useGameMatch`
   gives the game screen the same interface a save does, at `/match/:id`; the client is
   `shared/portal/client/matchClient.ts`. A match has a turn limit the host picks; past it, another
   player may hand the stalled seat to the computer, and anyone may leave a running match (each game's
@@ -240,7 +253,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `mapProblem`, `sidesProblem` and the sites' connection check); its Arsenal is a 4 by 4 site placed by its
   own rule (`placeArsenal`, `sites.ts`), never in `SITE_KINDS`. The Expanse's faster aircraft live in
   `airSpeedOf` only and are exactly 1 on every other map. Tested in `scripts/drive-islandmaps.ts` (inside
-  `npm run drive`); `scripts/map-probe.ts` shows what the commanders do on either map.
+  `npm run drive`); `scripts/map-probe.ts` shows what the commanders do on either map. Round two
+  (`fireline-maps-island-expanse-2.md`) makes both split maps (`GeneratedMap.split`: no base walks to
+  another, which `mapProblem`/`sidesProblem` then require) and the Expanse twice as wide below vast
+  (`mapTilesOf`); adds the Heavy Lifter, Black Hawk and Aircraft Carrier (`u.deck`, the `rebase` order),
+  fuel on the Island only (`fuelOn`, `fuelMaxOf` in `air.ts`; never set elsewhere, so other saves and
+  replays are unchanged), and Sonic Jets for the Air strike. The commander ferries its army on those two
+  maps only (`aiFerry.ts`). Tested in `scripts/drive-islandmaps2.ts`.
 - **Fireline's vast maps** (256 to 320 tiles, `'vast'` in `MAP_SIZES`) are the only size with ravines
   (`'v'`, bridged by `'b'`) and ruined cities (`'x'` ruins, `'p'` streets), laid by `src/sim/hazards.ts`
   through each generator's symmetric brush; standard, large and huge stay exactly as balanced. A new
@@ -298,6 +317,15 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (`scripts/ladder.ts`: three scripted plans, `bot.ts`, `bot-banker.ts` and `bot-captain.ts`, over 150
   seeds per plan and difficulty; about 40 minutes for 450 games on four cores, so not in check). Use it
   for any balance change; the targets and the last results are in the design doc §7 and §10.
+- **Mahjong's harness: `npm run drive:mahjong`** (`packages/mahjong/scripts/drive.ts`, in `npm run check`;
+  about 430,000 assertions in about 25 seconds). Hand reading, scoring against the faan table, presets,
+  a purity scan, whole four-computer games over five configurations with invariants after every action
+  (every tile accounted for, hand sizes, points conserved), illegal actions returning the same object,
+  byte-identical replay and a mid-game JSON round trip; `-- --seeds N` widens it. Its engine
+  (`packages/mahjong/src/sim/`) is pure like the others. The client saves on the player's own moves and at
+  each hand's end only: the computer players are a pure function of the state, so a reload replays them.
+  Its lessons check every answer with the engine; its guided first hand is driven by
+  `npm run tours -- mahjong`. Design and build log: `mahjong-design.md`.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.
@@ -315,11 +343,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (Thrash Margin's attack step read as done on arrival because it watched the game log). Each
   driver also checks the save for the real effects of the run, and none of them may pass on timing
   luck. Thrash Margin's card also carries `data-tour-done` while it pauses after a finished step.
-- **A guided tour is only verified by driving it in a browser.** All eight tour cards carry
+- **A guided tour is only verified by driving it in a browser.** Every tour card carries
   `data-tour-target`, naming the element actually being ringed — the resolved one, where a step
   offers several candidates — so a script can walk every step by clicking what the card names
-  rather than guessing from the copy. Niccolò Rising's card also carries `data-tour-manual`, for
-  its one step that is read rather than acted on. Five classes of bug show up there and nowhere
+  rather than guessing from the copy. Five classes of bug show up there and nowhere
   else: a step whose predicate reads true before the run begins, a step that can un-complete
   itself, a spotlight measured while a smooth scroll is still moving the target, a step pointing
   at a control the game has disabled until some other thing is done first, and a target that is

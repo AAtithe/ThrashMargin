@@ -190,18 +190,6 @@ async function apply(c: PoolClient): Promise<void> {
         at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (match_id, seq)
       )`);
-    // Save points of a game played in lockstep through the relay (matchApi.ts, op=checkpoint): the
-    // latest state every seat still in agreed on, each seat's claim, and a state awaiting agreement.
-    await c.query(`
-      CREATE TABLE IF NOT EXISTS match_checkpoints (
-        match_id   UUID PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
-        tick       INTEGER NOT NULL DEFAULT 0,
-        hash       TEXT,
-        state      JSONB,
-        claims     JSONB NOT NULL DEFAULT '{}'::jsonb,
-        pending    JSONB,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`);
     await c.query(`CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id)`);
     await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status)`);
     await c.query(`
@@ -246,45 +234,38 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS turn_emails BOOLEAN NOT NULL DEFAULT TRUE`);
   }
 
-  // Niccolò Rising's market between players (packages/niccolo-rising/api/game/index.ts): one row per
-  // lot a kept character has put up. The items have already left the character; deleting the
-  // character takes its lots with it.
-  if (!(await hasTable(c, 'rising_listings'))) {
+  // Save points of a game played in lockstep through the relay (matchApi.ts, op=checkpoint): the latest
+  // state every seat still in agreed on, each seat's claim, and a state awaiting agreement. Its own
+  // block, so a database that already has the match tables gets it too.
+  if (!(await hasTable(c, 'match_checkpoints'))) {
     await c.query(`
-      CREATE TABLE IF NOT EXISTS rising_listings (
-        id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        seller_id  UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
-        item_id    VARCHAR(32) NOT NULL,
-        qty        INTEGER NOT NULL CHECK (qty > 0),
-        price      INTEGER NOT NULL CHECK (price > 0),
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      CREATE TABLE IF NOT EXISTS match_checkpoints (
+        match_id   UUID PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+        tick       INTEGER NOT NULL DEFAULT 0,
+        hash       TEXT,
+        state      JSONB,
+        claims     JSONB NOT NULL DEFAULT '{}'::jsonb,
+        pending    JSONB,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`);
-    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_listings_item ON rising_listings (item_id, price)`);
-    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_listings_seller ON rising_listings (seller_id)`);
   }
 
-  // Niccolò Rising's houses between players: a house, and which kept characters belong to it (one house
-  // each). A character's own state carries its house too (GameState.house), so the duel rule can read
-  // it; the API changes both in one transaction.
-  if (!(await hasTable(c, 'rising_houses'))) {
+  // Fireline's daily challenge (2026-12-10; packages/fireline/src/sim/daily.ts): each account's best
+  // survival score per UTC day, written by the server from the saved battle, never from a number sent.
+  if (!(await hasTable(c, 'fireline_daily'))) {
     await c.query(`
-      CREATE TABLE IF NOT EXISTS rising_houses (
-        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        name        VARCHAR(40) NOT NULL,
-        invite_code VARCHAR(16) NOT NULL UNIQUE,
-        head_id     UUID REFERENCES games(id) ON DELETE SET NULL,
-        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      CREATE TABLE IF NOT EXISTS fireline_daily (
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day         DATE NOT NULL,
+        score       INTEGER NOT NULL,
+        held        INTEGER NOT NULL,
+        ticks       INTEGER NOT NULL,
+        game_id     UUID NOT NULL,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, day)
       )`);
-    await c.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_rising_houses_name ON rising_houses (LOWER(name))`);
-    await c.query(`
-      CREATE TABLE IF NOT EXISTS rising_house_members (
-        game_id   UUID PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
-        house_id  UUID NOT NULL REFERENCES rising_houses(id) ON DELETE CASCADE,
-        joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`);
-    await c.query(`CREATE INDEX IF NOT EXISTS idx_rising_house_members_house ON rising_house_members (house_id)`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC)`);
   }
-
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
   // page can show who has had which email and nobody gets the same one twice by accident. A contact who
@@ -347,7 +328,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'outreach_contacts', 'outreach_sends', 'rising_listings', 'rising_houses', 'rising_house_members', 'match_checkpoints'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'match_checkpoints', 'outreach_contacts', 'outreach_sends', 'fireline_daily'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {

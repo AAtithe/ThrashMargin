@@ -14,20 +14,26 @@ function destination(): string {
   return next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/';
 }
 
-/** The game a sign-in is for, so the card names it rather than always saying Thrash Margin. */
+/**
+ * The game a sign-in is for, so the card names it. A sign-in for the welcome page itself, or for
+ * no game in this list, names the suite: Race of Scorpions.
+ */
 const GAME_TITLES: { prefix: string; title: string; subtitle: string }[] = [
-  { prefix: '/rising/', title: 'Niccolò Rising', subtitle: 'Bruges · 1460 · in real time' },
+  { prefix: '/thrash-margin/', title: 'Thrash Margin', subtitle: 'Territory · Economy · Conquest' },
   { prefix: '/house/', title: 'The House of Niccolò', subtitle: 'Real-time strategy · Trade · Condotte · 1460 to 1484' },
   { prefix: '/niccolo/', title: 'Banco di Niccolo', subtitle: 'Trade · Credit · Intelligence' },
   { prefix: '/tea-race/', title: 'The Tea Race', subtitle: 'Clippers · Cargo · First home' },
   { prefix: '/steady-eddie/', title: 'Steady Eddie', subtitle: 'Haulage · Loads · First to the depot' },
   { prefix: '/founders-ledger/', title: "The Founder's Ledger", subtitle: 'CEO coaching · Profit · Space' },
   { prefix: '/fireline/', title: 'Fireline', subtitle: 'Real-time strategy · Build · Harvest · Conquer' },
+  { prefix: '/mahjong/', title: 'Mahjong', subtitle: 'Hong Kong rules · Lessons · A coach at your shoulder' },
   { prefix: '/wedding/', title: 'Wedding planner', subtitle: 'London · The Lake District · August 2027' },
 ];
 
 export default function Login() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  // `?mode=register` opens on the register tab: the Race of Scorpions page's "Create an account".
+  const [mode, setMode] = useState<'login' | 'register'>(() =>
+    new URLSearchParams(window.location.search).get('mode') === 'register' ? 'register' : 'login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -92,8 +98,8 @@ export default function Login() {
       <PortalNav variant="header" />
       <div style={s.page}>
         <div style={s.card}>
-        <h1 style={s.title}>{game?.title ?? 'Thrash Margin'}</h1>
-        <p style={s.subtitle}>{game?.subtitle ?? 'Territory · Economy · Conquest'}</p>
+        <h1 style={s.title}>{game?.title ?? 'Race of Scorpions'}</h1>
+        <p style={s.subtitle}>{game?.subtitle ?? 'Strategy · Trade · Racing · One account'}</p>
 
         <div style={s.tabs} role="group" aria-label="Sign in or register">
           {(['login', 'register'] as const).map(m => (

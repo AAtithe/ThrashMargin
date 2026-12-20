@@ -153,7 +153,8 @@ function setup(ok: Ok): void {
   ok(UPGRADES.drydocks.requires.includes('shipyard') && UPGRADES.navalstrike.requires.includes('techcentre'), 'Dry docks wants a Naval Yard; Naval strike a Tech Centre as well');
   // Its lists: appended, so nothing already listed moves.
   ok(BUILD_MENU.slice(-2).join() === 'drydock,coastalgun', 'the Dry Dock and the Coastal Gun close the Structures list');
-  ok(NAVAL_MENU.slice(-3).join() === 'frigate,minesweeper,cruiser', 'the Frigate, the Minesweeper and the Cruiser close the Naval list');
+  // Round two appends the Aircraft Carrier after them.
+  ok(NAVAL_MENU.slice(-4, -1).join() === 'frigate,minesweeper,cruiser' && NAVAL_MENU[NAVAL_MENU.length - 1] === 'aircraftcarrier', 'the Frigate, the Minesweeper and the Cruiser follow the older ships, and the Aircraft Carrier closes the Naval list');
   ok(NAVAL_MENU.slice(0, 5).join() === 'gunboat,destroyer,landingcraft,submarine,battleship', "the five older ships keep their places");
   ok(SKIRMISH_POWERS.bombard === 'drydock', 'Shore bombardment comes from the Dry Dock');
   ok(UNITS.frigate.cost === 1100 && UNITS.frigate.hp === 560 && UNITS.frigate.weapon?.canHitAir && UNITS.frigate.weapon.canHitGround === false, 'the Frigate: 1100 credits, 560 health, missiles at aircraft alone');

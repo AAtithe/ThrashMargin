@@ -2,6 +2,8 @@ import { doRoute, doUnroute, routeProblem, unrouteProblem } from './grandTrade';
 import { cancelSiteProblem, doCancelSite } from './construction';
 import { answerProblem, diplomacyProblem, doAnswer, doDiplomacy } from './grandDiplomacy';
 import { boardProblem, doBoard, doUnload, unloadProblem } from './transport';
+// Round two: aircraft based on a carrier.
+import { doRebase, rebaseProblem } from './air';
 // Armour Command (round 11): laying mines.
 import { doLayMine, layMineProblem } from './armour';
 // Naval Command (round 12): laying sea mines.
@@ -59,6 +61,7 @@ import {
 } from './structures';
 // round7:structures end.
 import { step } from './tick';
+import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
 import type { Owner } from './rules';
 import { playedByPerson } from './sides';
@@ -79,7 +82,16 @@ import { canFormation, canFormationMove, doFormation, doFormationMove } from './
  * skip a pointless save and the harness uses to assert a rejection. The state passed in is never
  * modified: a legal action clones it once and works on the clone.
  */
+/**
+ * Applies one action; a legal order of side 0's is also kept in the battle's replay log, when it has one
+ * (replay.ts). An online battle (another side naming its order) is never created with a log.
+ */
 export function processAction(s: GameState, a: GameAction, side: Owner = 0): GameState {
+  const next = applyAction(s, a, side);
+  return side === 0 ? recordOrder(s, next, a) : next;
+}
+
+function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
   if (s.winner !== null) return s;
   // An online battle's other people give orders for their own side; nobody gives the computer's.
   if (side !== 0 && (!playedByPerson(s, side) || a.type === 'tick')) return s;
@@ -309,6 +321,13 @@ export function processAction(s: GameState, a: GameAction, side: Owner = 0): Gam
       if (!Number.isInteger(a.carrier) || boardProblem(s, side, ids(a.ids), a.carrier) !== null) return s;
       const c = cloneState(s);
       doBoard(c, side, ids(a.ids), a.carrier);
+      return c;
+    }
+    // Round two: basing aircraft on a carrier's deck, or back on a pad.
+    case 'rebase': {
+      if (!Number.isInteger(a.target) || rebaseProblem(s, 0, ids(a.ids), a.target) !== null) return s;
+      const c = cloneState(s);
+      doRebase(c, 0, ids(a.ids), a.target);
       return c;
     }
     case 'unload': {

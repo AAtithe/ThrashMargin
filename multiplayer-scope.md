@@ -1137,3 +1137,21 @@ player's orders refused and St Pol's taken, St Pol told, everyone ruined ending 
 still ending at the player's ruin, and the ruined player unable to win at the end.
 
 Still to come for §4.6: the screens.
+
+### 2026-12-21: Merged with main: Niccolò Rising retired, Mahjong added, Fireline's replays
+
+- **Niccolò Rising was retired on main** (#106, the owner's decision): its package, routes and harnesses
+  are gone, so this branch's online work for it (characters kept by the server, duels, the market and
+  houses between players, phase 4 above) left with it, and its three tables (`rising_listings`,
+  `rising_houses`, `rising_house_members`) were taken out of the schema before ever reaching the live
+  database. The build log entries above stay as the record of what was built.
+- **Fireline**: main added battle replays (`replay.ts`, every order of side 0 recorded), survival, the daily
+  challenge (lobby section 04) and the map editor. `processAction(s, a, side)` now records only side 0's
+  orders; an online battle is never created with a replay log. Online battles move to lobby section 06.
+  Main's `fireline-online-play-decision.md` (10 December: "decided, not built; decide on the relay
+  first") is superseded: the owner chose to host the relay on Render (21 December), and this branch
+  builds the plan that record set out.
+- **Mahjong**, a ninth game on main, gets the shared copies; it offers no online play.
+- **Schema**: the save-point table (`match_checkpoints`) now has its own creation block, so a database
+  that already has the match tables gets it too.
+

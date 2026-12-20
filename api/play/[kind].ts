@@ -1,7 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import thrashMargin from '../../packages/thrash-margin/api/game/index';
 import niccolo from '../../packages/niccolo/api/game/index';
-import niccoloRising from '../../packages/niccolo-rising/api/game/index';
 import teaRace from '../../packages/tea-race/api/game/index';
 import steadyEddie from '../../packages/steady-eddie/api/game/index';
 import fireline from '../../packages/fireline/api/game/index';
@@ -14,6 +13,7 @@ import bancoMatch from '../../packages/niccolo/api/game/match';
 import firelineMatch from '../../packages/fireline/api/game/match';
 import houseMatch from '../../packages/house-of-niccolo/api/game/match';
 import wedding from '../../packages/wedding/api/game/index';
+import mahjong from '../../packages/mahjong/api/game/index';
 import { getDb } from '../../packages/thrash-margin/api/_lib/db';
 import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
@@ -32,13 +32,13 @@ import { gameKeyForSlug, gamesFor } from '../../packages/thrash-margin/api/_lib/
 const HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) => unknown> = {
   'thrash-margin': thrashMargin,
   niccolo,
-  'niccolo-rising': niccoloRising,
   'tea-race': teaRace,
   'steady-eddie': steadyEddie,
   fireline,
   'founders-ledger': foundersLedger,
   'house-of-niccolo': houseOfNiccolo,
   wedding,
+  mahjong,
 };
 
 // Online play (multiplayer-scope.md): /api/play/<game>?op=..., for the games that offer it. Each is

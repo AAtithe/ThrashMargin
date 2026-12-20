@@ -20,6 +20,12 @@
       "port": 5175
     },
     {
+      "name": "mahjong",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--workspace", "mahjong"],
+      "port": 5182
+    },
+    {
       "name": "steady-eddie",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--workspace", "steady-eddie"],

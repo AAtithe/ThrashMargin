@@ -116,6 +116,12 @@ export interface Unit {
   drop?: true;
   /** Infantry only: the Troop Carrier it is walking to, to climb in when it is close. */
   boarding?: number;
+  /** Round two (fireline-maps-island-expanse-2.md), aircraft only: the Aircraft Carrier it is based on, by unit id, in place of a pad. */
+  deck?: number;
+  /** Round two, aircraft only: sitting landed on its deck, or on its pad where fuel counts (the Island). */
+  parked?: true;
+  /** Round two, aircraft only, on the Island: fuel left, in tiles of flight. */
+  fuel?: number;
   // round7:structures begin.
   /** Infantry only: the Fortified Bunker it is walking to, to go in when it is close. */
   entering?: number;
@@ -182,6 +188,8 @@ export interface Unit {
 export interface HeroState {
   level: number;
   xp: number;
+  /** Hero talents (rules.ts HERO_TALENTS): 'a', 'b' or '-' per tier. Absent: none, as before. */
+  talents?: string;
   /** Ticks until the ability can be used again; 0 means ready. */
   abilityCd: number;
   /**
@@ -550,6 +558,15 @@ export interface AiMemory {
    */
   airlift?: { carrier: number; ids: number[]; x: number; y: number; target: number; phase: 'board' | 'fly'; since: number } | null;
   /**
+   * Island and Expanse, round two (aiFerry.ts): trips under way on a map with no way across on foot. Each
+   * transport, the troops it takes, where it sets them down and what they attack, the step and when it began.
+   */
+  ferries?: { craft: number; ids: number[]; x: number; y: number; target: number; phase: 'meet' | 'board' | 'go'; since: number }[];
+  /** Round two: troops a ferry has set down across the water or the walls, still in the fight there. */
+  landed?: number[];
+  /** Round two: the tick the last lift set out. */
+  ferryAt?: number;
+  /**
    * A defending mission enemy's garrison: its armed units at its first decision. It trains only to
    * replace losses up to this, never beyond (scripted reinforcements do not raise it).
    */
@@ -824,6 +841,13 @@ export interface GameState {
 
   // ---- Battlefield events (2026-11-28; events.ts). Absent unless setup.events is on. ----------
   events?: import('./events').BattleEvents;
+
+  // ---- Survival (2026-12-10; survival.ts). Absent unless setup.survival is on. ----------------
+  survival?: import('./survival').SurvivalState;
+  /** Replays (2026-12-10; replay.ts): the start and the orders. Absent unless the battle was created to record. */
+  replay?: import('./replay').ReplayLog;
+  /** The daily challenge (daily.ts): the UTC day this battle is the challenge for. Set by the server. */
+  daily?: string;
 
   // ---- War for the Planet (optional: absent on every skirmish and mission) -----------------
   /** A battle generated from the planet war (fireline-planet-design.md, section 14). */
@@ -1104,7 +1128,7 @@ export interface MissionContext {
   createdAt: number;
   perks: Perks;
   /** Heroes brought into this mission and their carried-over xp. Wounded heroes start at half health. */
-  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean }>>;
+  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean; /** Hero talents (rules.ts), 'a'/'b'/'-' per tier. */ talents?: string }>>;
   /** Tech the campaign has unlocked so far, added to the mission's own list. */
   extraTech: (BuildingKind | UnitKind)[];
   extraPowers: SupportPower[];
@@ -1158,6 +1182,8 @@ export type GameAction =
   | { type: 'deploy'; id: number }
   // Air war: infantry walk to a Troop Carrier and climb in; a Troop Carrier sets its infantry down.
   | { type: 'board'; ids: number[]; carrier: number }
+  /** Round two: base these aircraft on an Aircraft Carrier, or back on a Helipad or Airfield, by id. */
+  | { type: 'rebase'; ids: number[]; target: number }
   | { type: 'unload'; id: number }
   // Armour Command (round 11, armour.ts): Pioneers lay an anti-tank mine on the tile each stands on.
   | { type: 'layMine'; ids: number[] }

@@ -38,11 +38,11 @@ const GAMES = {
   'tea-race':       { dir: 'packages/tea-race',             port: 5302 },
   'steady-eddie':   { dir: 'packages/steady-eddie',         port: 5303 },
   'niccolo':        { dir: 'packages/niccolo',              port: 5304 },
-  'niccolo-rising': { dir: 'packages/niccolo-rising',       port: 5305 },
   'fireline':       { dir: 'packages/fireline',             port: 5306 },
   'fireline-touch': { dir: 'packages/fireline',             port: 5307 },
   'fireline-grand': { dir: 'packages/fireline',             port: 5308 },
   'house-of-niccolo': { dir: 'packages/house-of-niccolo',   port: 5309 },
+  'mahjong':        { dir: 'packages/mahjong',              port: 5310 },
 };
 
 const args = process.argv.slice(2);

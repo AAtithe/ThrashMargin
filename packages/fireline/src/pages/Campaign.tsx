@@ -7,6 +7,8 @@ import {
   RANKS,
   applyOutcome,
   buyPerk,
+  chooseTalent,
+  talentProblem,
   campaignLevel,
   campaignMission,
   heroesFor,
@@ -44,6 +46,8 @@ import {
   HERO_ABILITY,
   HERO_KINDS,
   HERO_LEVEL_XP,
+  HERO_TALENTS,
+  TALENT_LEVELS,
   HERO_MAX_LEVEL,
   POWERS,
   UNITS,
@@ -200,6 +204,10 @@ export default function CampaignFlow({
         const next = buyPerk(csRef.current.campaign, perk);
         if (next !== csRef.current.campaign) commit({ ...csRef.current, campaign: next });
       }}
+      onTalent={(hero, tier, pick) => {
+        const next = chooseTalent(csRef.current.campaign, hero, tier, pick);
+        if (next !== csRef.current.campaign) commit({ ...csRef.current, campaign: next });
+      }}
       onLevel={level => {
         const next = setCampaignLevel(csRef.current.campaign, level);
         if (next !== csRef.current.campaign) commit({ ...csRef.current, campaign: next });
@@ -219,6 +227,7 @@ function CampaignMap({
   onAbandon,
   onDeploy,
   onBuy,
+  onTalent,
   onLevel,
 }: {
   cs: CampaignSave;
@@ -229,6 +238,7 @@ function CampaignMap({
   onAbandon: () => void;
   onDeploy: (spec: MissionSpec) => void;
   onBuy: (perk: PerkSpec['id']) => void;
+  onTalent: (hero: HeroKind, tier: 0 | 1, pick: 'a' | 'b') => void;
   onLevel: (level: Difficulty) => void;
 }) {
   const navigate = useNavigate();
@@ -497,7 +507,7 @@ function CampaignMap({
       )}
       {panel === 'heroes' && (
         <Modal title="Heroes" onClose={() => setPanel(null)} wide>
-          <Roster c={c} />
+          <Roster c={c} onTalent={onTalent} />
         </Modal>
       )}
       {briefing && (
@@ -813,11 +823,49 @@ function SkillTree({ c, onBuy }: { c: CampaignState; onBuy: (perk: PerkSpec['id'
 
 // ---- Heroes ---------------------------------------------------------------------------------
 
+/** Hero talents: two tiers, one pick each, chosen for good once the level is reached. */
+function Talents({ c, kind, onTalent }: { c: CampaignState; kind: HeroKind; onTalent: (hero: HeroKind, tier: 0 | 1, pick: 'a' | 'b') => void }) {
+  const rec = c.heroes[kind];
+  return (
+    <div className="fl-talents" data-testid={`talents-${kind}`}>
+      {([0, 1] as const).map(tier => {
+        const chosen = rec?.talents?.[tier] ?? null;
+        const problem = talentProblem(c, kind, tier);
+        return (
+          <div key={tier} className="fl-talent-tier">
+            <span className="fl-small">Talent at level {TALENT_LEVELS[tier]}{chosen ? '' : problem && problem !== 'Already chosen.' ? `: ${problem.replace(/\.$/, '').toLowerCase()}` : ': choose one, for good'}</span>
+            <div className="fl-talent-row">
+              {(['a', 'b'] as const).map((pick, i) => {
+                const t = HERO_TALENTS[kind][tier][i];
+                const isChosen = chosen === pick;
+                return (
+                  <button
+                    key={pick}
+                    type="button"
+                    className="fl-camp-btn fl-talent"
+                    data-chosen={isChosen ? '1' : '0'}
+                    data-testid={`talent-${kind}-${tier}-${pick}`}
+                    disabled={!!problem}
+                    aria-pressed={isChosen}
+                    onClick={() => onTalent(kind, tier, pick)}
+                  >
+                    <strong>{t.name}</strong> <span className="fl-small">{t.blurb}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function unlockedBy(kind: HeroKind): MissionSpec | undefined {
   return MISSIONS.find(m => m.rewards.unlockHeroes?.includes(kind));
 }
 
-function Roster({ c }: { c: CampaignState }) {
+function Roster({ c, onTalent }: { c: CampaignState; onTalent: (hero: HeroKind, tier: 0 | 1, pick: 'a' | 'b') => void }) {
   return (
     <div className="fl-roster" data-testid="roster">
       {HERO_KINDS.map(kind => {
@@ -860,6 +908,7 @@ function Roster({ c }: { c: CampaignState }) {
                 <strong>{ab.name}.</strong> {ab.blurb}
               </span>
               <span className="fl-small">{UNITS[kind].blurb}</span>
+              {unlocked && <Talents c={c} kind={kind} onTalent={onTalent} />}
             </div>
           </article>
         );

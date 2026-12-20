@@ -476,6 +476,73 @@ async function suite(mode: 'fresh' | 'legacy') {
     const camp = await play('POST', 'fireline', A2, undefined, { mode: 'campaign', name: 'copy test' });
     ok((await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: camp.body.gameId })).status === 400, 'fireline: a campaign is not copied');
     for (const g of [made, junk, none, copy, camp]) await play('DELETE', 'fireline', A2, g.body.gameId);
+
+    // A player-made map (packages/fireline/src/sim/customMap.ts) travels in the setup and is checked again here.
+    {
+      const { fromGenerated, paintTile } = require(path.join(ROOT, 'packages/fireline/src/sim/customMap'));
+      const { generateSkirmishMap } = require(path.join(ROOT, 'packages/fireline/src/sim/maps'));
+      const custom = fromGenerated(generateSkirmishMap(77, 'lakes'), 'API map');
+      const cm = await play('POST', 'fireline', A2, undefined, { name: 'custom map', seed: 'api-c', setup: { map: 'classic', custom } });
+      ok(cm.status === 201 && cm.body.state.tiles === custom.tiles && cm.body.state.setup?.custom?.name === 'API map', 'fireline: a custom map reaches the battle');
+      const broken = paintTile(custom, custom.start.y * 64 + custom.start.x, 'w', null);
+      const cb = await play('POST', 'fireline', A2, undefined, { name: 'broken map', seed: 'api-c', setup: { map: 'classic', custom: broken } });
+      ok(cb.status === 201 && cb.body.state.tiles !== broken.tiles && !cb.body.state.setup?.custom, 'fireline: a custom map that breaks a rule is dropped on the server');
+      for (const g of [cm, cb]) await play('DELETE', 'fireline', A2, g.body.gameId);
+    }
+
+    // The daily challenge (packages/fireline/src/sim/daily.ts): the server sets the battle and the score.
+    const playQ = (method: string, token: string, query: Record<string, string>, body?: unknown) => call(handlers.play, method, { kind: 'fireline', ...query }, body, token);
+    const daily = await play('POST', 'fireline', A2, undefined, { mode: 'daily', seed: 'mine', setup: { credits: 20000 }, difficulty: 'easy' });
+    const dState = daily.body?.state;
+    const { dailyDay, dailySeed, dailySetup } = require(path.join(ROOT, 'packages/fireline/src/sim/daily'));
+    const today = dailyDay(Date.now());
+    ok(daily.status === 201 && dState.daily === today && dState.seedText === dailySeed(today), "fireline daily: the server picks today's seed, whatever the body says");
+    ok(dState.difficulty === 'normal' && dState.setup.credits === dailySetup(today).credits && dState.setup.survival === true, 'fireline daily: and the setup and difficulty');
+    ok(!!dState.replay && dState.replay.orders.length === 0, 'fireline daily: it records its replay');
+    const empty = await playQ('GET', A2, { daily: 'today' });
+    ok(empty.status === 200 && empty.body.day === today && empty.body.top.length === 0 && empty.body.mine === null, 'fireline daily: an empty table to start');
+    ok((await playQ('GET', A2, { daily: "2026-13-40" })).status === 400, 'fireline daily: a junk day is refused');
+    // Not finished: not scored.
+    await play('PUT', 'fireline', A2, daily.body.gameId, { state: dState, version: 0 });
+    ok((await playQ('GET', A2, { daily: today })).body.top.length === 0, 'fireline daily: an unfinished attempt is not scored');
+    // Finished: scored from the state (survivalScore), not from anything sent beside it.
+    const done = JSON.parse(JSON.stringify(dState));
+    done.tick = 6000; done.winner = 1; done.survival.endedAt = 6000; done.survival.held = 4; done.survival.wave = 6;
+    const put = await play('PUT', 'fireline', A2, daily.body.gameId, { state: done, version: 1, score: 99999999 });
+    const t1 = await playQ('GET', A2, { daily: today });
+    ok(put.status === 200 && t1.body.top.length === 1 && t1.body.top[0].score === 600 + 4 * 60 && t1.body.top[0].you === true && t1.body.top[0].username === 'ann', `fireline daily: a finished attempt scores 840 (got ${JSON.stringify(t1.body.top[0])})`);
+    // A worse attempt does not replace the best.
+    const worse = { ...done, tick: 3000, survival: { ...done.survival, endedAt: 3000, held: 1 } };
+    await play('PUT', 'fireline', A2, daily.body.gameId, { state: worse, version: 2 });
+    ok((await playQ('GET', A2, { daily: today })).body.top[0].score === 840, 'fireline daily: only the best counts');
+    // A forged battle (another seed, or more credits) is never scored.
+    const forged = JSON.parse(JSON.stringify(done));
+    forged.setup.credits = 20000; forged.survival.endedAt = 60000; forged.tick = 60000;
+    const other = await play('POST', 'fireline', T, undefined, { mode: 'daily' });
+    await play('PUT', 'fireline', T, other.body.gameId, { state: { ...forged, id: other.body.gameId }, version: 0 });
+    ok((await playQ('GET', T, { daily: today })).body.top.length === 1, 'fireline daily: a battle not set up as the day\'s is not scored');
+    for (const g of [daily, other]) await play('DELETE', 'fireline', g === other ? T : A2, g.body.gameId);
+  }
+  // Mahjong's settings travel in the create request and are read key by key on the server: junk
+  // falls back to the defaults, and a save is listed, stored, refused to another account and deleted.
+  {
+    const made = await play('POST', 'mahjong', A2, undefined, { name: 'api table', seed: 'api', settings: { difficulty: 'hard', length: 'quick', minFaan: 3, flowers: false } });
+    const st = made.body.state;
+    ok(made.status === 201 && st.settings.difficulty === 'hard' && st.settings.minFaan === 3 && st.settings.flowers === false && st.settings.length === 'quick', 'mahjong: settings reach the game');
+    ok(st.players.length === 4 && st.players[0].hand.length === 14 && st.wall.length === 136 - 14 - 39, 'mahjong: a hand is dealt (dealer 14, others 13, no bonus tiles)');
+    const junk = await play('POST', 'mahjong', A2, undefined, { name: 'junk table', settings: { difficulty: 'godlike', minFaan: 99, flowers: 'yes', length: ['x'], extra: 1 } });
+    const js = junk.body.state.settings;
+    ok(junk.status === 201 && js.difficulty === 'normal' && js.minFaan === 0 && js.flowers === true && js.length === 'east' && !('extra' in js), 'mahjong: junk settings fall back to the defaults');
+    const listed = await play('GET', 'mahjong', A2);
+    ok(listed.body.saves.some((r: { id: string; name: string }) => r.id === made.body.gameId && r.name === 'api table'), 'mahjong: the saves list carries the game');
+    const saved = await play('PUT', 'mahjong', A2, made.body.gameId, { state: { ...st, phase: 'gameOver' }, version: 0 });
+    ok(saved.status === 200, 'mahjong: a save is stored');
+    const status = (await play('GET', 'mahjong', A2)).body.saves.find((r: { id: string }) => r.id === made.body.gameId)?.status;
+    ok(status === 'victory', `mahjong: a finished game lists as finished (got ${status})`);
+    ok((await play('GET', 'mahjong', T, made.body.gameId)).status === 404, "mahjong: another account's game is not found");
+    ok((await play('PUT', 'mahjong', A2, made.body.gameId, {})).status === 400, 'mahjong: a save without state is refused');
+    for (const g of [made, junk]) await play('DELETE', 'mahjong', A2, g.body.gameId);
+    ok((await play('GET', 'mahjong', A2, made.body.gameId)).status === 404, 'mahjong: a deleted game is gone');
   }
   // The House of Niccolò's way to play travels in the create request, is cleaned on the server, and
   // the saves list reads it from each save (a save from before modes, with none, lists as classic).
@@ -851,8 +918,8 @@ async function suite(mode: 'fresh' | 'legacy') {
   const users = await adminApi('GET', 'users', T);
   ok(
     (users.body.users as { username: string; gamesByTitle: Record<string, number> }[]).find(u => u.username === 'ann')
-      ?.gamesByTitle.niccolo_rising === 1,
-    'admin: per-game counts include Niccolò Rising',
+      ?.gamesByTitle.house_niccolo === 1,
+    'admin: per-game counts include The House of Niccolò',
   );
 
   // --- Email friends (Admin page; _lib/outreach.ts, api/unsubscribe.ts) -------------------------------
@@ -1057,7 +1124,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok(now1.status === 200 && now1.body.sent === 1 && now1.body.resting === 1 && now1.body.noteBy === 'admin', `monthly: Send now sends the letter (got ${JSON.stringify(now1.body)})`);
       const letterMail = resendCalls[0]?.batch?.[0];
       ok(letterMail?.to?.[0] === 'ann@x.test' && letterMail.html.includes('The admin note.') && letterMail.html.includes('Game of the month') &&
-        (letterMail.html.match(/\/img\/email\//g) ?? []).length === 7, 'monthly: the letter carries the note, the game of the month and every game\'s picture');
+        (letterMail.html.match(/\/img\/email\//g) ?? []).length === 6, 'monthly: the letter carries the note, the game of the month and every game\'s picture');
       ok((await admin.query('SELECT template, sent_by FROM outreach_sends WHERE contact_id = $1 AND template = $2', [ann, letterKey])).rows[0]?.sent_by === (await admin.query("SELECT id FROM users WHERE email = 'tom@x.test'")).rows[0].id,
         'monthly: the letter is recorded under its month, sent by the admin who pressed it');
       ok((await admin.query("SELECT value FROM portal_settings WHERE key = 'outreach_monthly'")).rows[0].value.note === '', 'monthly: the note is used once');
@@ -1363,204 +1430,6 @@ async function suite(mode: 'fresh' | 'legacy') {
   }
   }
 
-  // --- Niccolò Rising: a character kept by the server (multiplayer-scope.md §4.4) -----------------------------
-  {
-    const rise = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
-      call(handlers.play, method, { kind: 'niccolo-rising', ...query }, body, token);
-    const made = await rise('POST', A2, {}, { name: 'Kept', keptByServer: true });
-    ok(made.status === 201 && made.body.state.keptByServer === true, 'rising kept: created kept by the server');
-    const kid = made.body.gameId as string;
-    const plainMade = await rise('POST', A2, {}, { name: 'Plain' });
-    ok(plainMade.status === 201 && plainMade.body.state.keptByServer === undefined, 'rising kept: an ordinary character is not');
-    const pid = plainMade.body.gameId as string;
-    const listed = (await rise('GET', A2, {})).body.saves;
-    ok(listed.find((x: any) => x.id === kid)?.keptByServer === true && listed.find((x: any) => x.id === pid)?.keptByServer === false, 'rising kept: the list says which is which');
-
-    // A browser can never write a kept character, nor make one of its own save.
-    const k0 = made.body.state;
-    ok((await rise('PUT', A2, { id: kid }, { state: { ...k0, groats: 999999, keptByServer: undefined }, version: 0 })).status === 409, 'rising kept: a whole-save write to a kept character refused');
-    ok((await rise('PUT', A2, { id: pid }, { state: { ...plainMade.body.state, keptByServer: true }, version: 0 })).status === 400, 'rising kept: a browser cannot turn its own save into a kept one');
-    ok((await rise('PUT', A2, { id: pid }, { state: { ...plainMade.body.state, groats: 7 }, version: 0 })).status === 200, 'rising kept: an ordinary character still saves as before');
-    ok((await rise('POST', A2, { id: pid, act: '1' }, { action: { type: 'BRIBE' } })).body.code === 'not_kept', 'rising kept: an ordinary character has no act');
-
-    // Actions run at the server's time, whatever time the browser claims.
-    const before = Date.now();
-    const yard = k0.yards[0];
-    const far = before + 30 * 86_400_000;
-    const r1 = await rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TRAIN', at: far, yardId: yard, stat: 'strength', times: 1 } });
-    ok(r1.status === 200 && r1.body.state.battle.strength > k0.battle.strength, 'rising kept: a training session runs');
-    ok(r1.body.state.clock >= before && r1.body.state.clock <= Date.now() + 1000, 'rising kept: at the server\'s time, not the thirty days ahead the browser claimed');
-    ok(r1.body.version === 1, 'rising kept: the stored version moves on');
-    const stored = (await rise('GET', A2, { id: kid })).body;
-    ok(stored.state.battle.strength === r1.body.state.battle.strength && stored.version === 1, 'rising kept: and it is what the server keeps');
-    const refused = await rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TRAVEL', to: 'nowhere' } });
-    ok(refused.status === 422 && typeof refused.body.message === 'string' && refused.body.state?.id === kid, 'rising kept: a refused action gives the reason and the character as kept');
-    ok((await rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TICK' } })).status === 422, 'rising kept: no ticks are taken');
-    ok((await rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TRAIN', yardId: yard, stat: 'luck', times: 1 } })).status === 422, 'rising kept: a malformed action refused');
-    ok((await rise('POST', T, { id: kid, act: '1' }, { action: { type: 'BRIBE' } })).status === 404, 'rising kept: another account cannot act for it');
-    ok((await rise('POST', undefined as unknown as string, { id: kid, act: '1' }, { action: { type: 'BRIBE' } })).status === 401, 'rising kept: nor can anyone signed out');
-    // Two actions at once are applied one after the other, never over each other.
-    const both = await Promise.all([0, 1].map(() => rise('POST', A2, { id: kid, act: '1' }, { action: { type: 'TRAIN', yardId: yard, stat: 'speed', times: 1 } })));
-    const after = (await rise('GET', A2, { id: kid })).body;
-    const accepted = both.filter(r => r.status === 200).length;
-    ok(after.version === 1 + accepted && after.state.battle.speed > k0.battle.speed, `rising kept: two at once are applied in turn (${accepted} accepted, version ${after.version})`);
-    // Duels between two accounts' kept characters (duelPlayer, multiplayer-scope.md §4.4).
-    const tomKept = await rise('POST', T, {}, { name: 'Tomas', keptByServer: true });
-    const tid = tomKept.body.gameId as string;
-    const second = await rise('POST', A2, {}, { name: 'Second', keptByServer: true });
-    const sid = second.body.gameId as string;
-    // Ann's first character is made far stronger, straight in the database, so the fight is not a coin toss.
-    await admin.query(`UPDATE games SET state = jsonb_set(state, '{battle}', '{"strength":900,"defence":900,"speed":900,"dexterity":900}') WHERE id = $1`, [kid]);
-    const rv = await rise('GET', A2, { id: kid, rivals: '1' });
-    const names = (rv.body.rivals ?? []).map((x: any) => x.id);
-    ok(rv.status === 200 && names.includes(tid), 'rising duels: another account\'s kept character is listed');
-    ok(!names.includes(sid) && !names.includes(pid) && !names.includes(kid), 'rising duels: never one\'s own, nor an ordinary character');
-    const tRow = rv.body.rivals.find((x: any) => x.id === tid);
-    ok(tRow.name === 'Tomas' && tRow.status === 'free' && !('battle' in tRow) && !('groats' in tRow), 'rising duels: a rival shows name, level, owner and where they are, never stats or purse');
-    ok((await rise('GET', A2, { id: pid, rivals: '1' })).body.code === 'not_kept', 'rising duels: an ordinary character has no rivals');
-
-    const tBefore = (await admin.query(`SELECT version, state FROM games WHERE id = $1`, [tid])).rows[0];
-    const fight = await rise('POST', A2, { id: kid, duel: tid });
-    ok(fight.status === 200 && fight.body.state.lastFight?.opponentName === 'Tomas', 'rising duels: Ann\'s character fights Tom\'s');
-    ok(fight.body.state.lastFight?.outcome === 'won', `rising duels: and, far stronger, wins (${fight.body.state.lastFight?.outcome})`);
-    const tAfter = (await admin.query(`SELECT version, state FROM games WHERE id = $1`, [tid])).rows[0];
-    ok(tAfter.version === tBefore.version + 1 && tAfter.state.status.kind === 'infirmary', 'rising duels: Tom\'s character is stored beaten, in the Infirmary');
-    ok(tAfter.state.groats === tBefore.state.groats, 'rising duels: and keeps his groats');
-    ok((await rise('GET', T, { id: tid })).body.state.log.some((l: any) => /came at you/.test(l.text)), 'rising duels: Tom reads what happened');
-    const again = await rise('POST', A2, { id: kid, duel: tid });
-    ok(again.status === 422 && /Infirmary/.test(again.body.message), 'rising duels: a character in the Infirmary cannot be fought again');
-    ok((await rise('GET', A2, { id: kid, rivals: '1' })).body.rivals.find((x: any) => x.id === tid)?.status === 'infirmary', 'rising duels: and the list says so');
-    ok((await rise('POST', A2, { id: sid, duel: kid })).body.message === 'You cannot fight your own characters.', 'rising duels: not one\'s own characters');
-    ok((await rise('POST', A2, { id: kid, duel: pid })).status === 422, 'rising duels: not an ordinary character');
-    ok((await rise('POST', A2, { id: pid, duel: tid })).status === 422, 'rising duels: nor from an ordinary one');
-    ok((await rise('POST', T, { id: kid, duel: tid })).status === 404, 'rising duels: nobody can fight with another account\'s character');
-    ok((await rise('POST', A2, { id: kid, duel: 'not-an-id' })).status === 404, 'rising duels: a junk target is not found');
-    await rise('DELETE', T, { id: tid });
-    await rise('DELETE', A2, { id: sid });
-    // The market between players (listItem, unlistItem, buyListed; rising_listings).
-    const trader = await rise('POST', T, {}, { name: 'Trader', keptByServer: true });
-    const trid = trader.body.gameId as string;
-    const mine2 = await rise('POST', A2, {}, { name: 'Mine2', keptByServer: true });
-    const m2id = mine2.body.gameId as string;
-    const give = (gid: string, groats: number, ale: number) => admin.query(
-      `UPDATE games SET state = jsonb_set(jsonb_set(state, '{groats}', to_jsonb($2::int)), '{inventory,ale}', to_jsonb($3::int)) WHERE id = $1`, [gid, groats, ale]);
-    await give(kid, 100, 5);
-    await give(trid, 500, 0);
-    await give(m2id, 500, 0);
-    // Ann's first character is in good health after the duel; make sure it is free to trade.
-    await admin.query(`UPDATE games SET state = jsonb_set(state, '{status}', '{"kind":"free"}') WHERE id = ANY($1::uuid[])`, [[kid, trid, m2id]]);
-    ok((await rise('GET', A2, { id: pid, market: '1' })).body.code === 'not_kept', 'rising market: an ordinary character cannot trade with players');
-    const st1 = await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 3, price: 20 });
-    ok(st1.status === 200 && st1.body.state.inventory.ale === 2, 'rising market: Ann puts 3 ale up at 20 each, and they leave her');
-    ok((await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 9, price: 20 })).status === 422, 'rising market: not more than she holds');
-    ok((await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 1, price: 0 })).status === 422, 'rising market: not for nothing');
-    ok((await rise('POST', A2, { id: kid, stall: '1' }, { itemId: { x: 1 }, qty: 1, price: 5 })).status === 422, 'rising market: not a junk item');
-    const seen = (await rise('GET', T, { id: trid, market: '1' })).body.listings;
-    const lot = seen.find((l: any) => l.itemId === 'ale' && l.seller === 'Kept');
-    ok(lot && lot.qty === 3 && lot.price === 20 && lot.mine === false, 'rising market: Tom\'s character sees the lot, with the seller\'s name');
-    ok((await rise('GET', A2, { id: kid, market: '1' })).body.listings.find((l: any) => l.id === lot.id)?.mine === true, 'rising market: Ann sees it as her own');
-
-    const bought = await rise('POST', T, { id: trid, purchase: lot.id }, { qty: 2 });
-    ok(bought.status === 200 && bought.body.state.inventory.ale === 2 && bought.body.state.groats === 460, 'rising market: Tom buys 2 for 40');
-    const annNow = (await rise('GET', A2, { id: kid })).body.state;
-    ok(annNow.groats === 140 && annNow.log.some((l: any) => /bought 2/.test(l.text)), 'rising market: Ann is paid 40 at once, and told');
-    ok((await admin.query(`SELECT qty FROM rising_listings WHERE id = $1`, [lot.id])).rows[0].qty === 1, 'rising market: one is left in the lot');
-    ok((await rise('POST', T, { id: trid, purchase: lot.id }, { qty: 5 })).status === 422, 'rising market: not more than the lot holds');
-    ok((await rise('POST', A2, { id: m2id, purchase: lot.id }, { qty: 1 })).status === 422, 'rising market: never from one\'s own character');
-    ok((await rise('POST', T, { id: trid, unstall: lot.id })).status === 404, 'rising market: nobody else can take a lot down');
-    // Two buyers at once for the last one: exactly one gets it.
-    // A third account, registered here so its session is fresh (carol's from earlier has expired).
-    const rhea = await auth('register', { username: 'rhea', email: 'rhea@x.test', password: 'secret11' }, '10.6.6.6');
-    ok(rhea.status === 201, 'rising market: a third account registered');
-    await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [rhea.body.userId]);
-    const R1 = rhea.body.token as string;
-    const other = await rise('POST', R1, {}, { name: 'Quick', keptByServer: true });
-    ok(other.status === 201, 'rising market: and its kept character made');
-    await give(other.body.gameId, 500, 0);
-    const race = await Promise.all([
-      rise('POST', T, { id: trid, purchase: lot.id }, { qty: 1 }),
-      rise('POST', R1, { id: other.body.gameId, purchase: lot.id }, { qty: 1 }),
-    ]);
-    ok(race.filter(r => r.status === 200).length === 1, `rising market: two buyers for the last one, exactly one gets it (${race.map(r => r.status).join(',')})`);
-    ok(race.every(r => r.status === 200 || r.status === 404 || r.status === 422), 'rising market: and the other was turned away by the sale, not by its sign-in');
-    ok((await admin.query(`SELECT 1 FROM rising_listings WHERE id = $1`, [lot.id])).rowCount === 0, 'rising market: and the empty lot is gone');
-    const sold = (await admin.query(`SELECT SUM((state->'inventory'->>'ale')::int) AS n FROM games WHERE id = ANY($1::uuid[])`, [[kid, trid, other.body.gameId]])).rows[0].n;
-    ok(Number(sold) === 5, `rising market: no ale made or lost across the three characters (${sold} of 5)`);
-
-    // Taking a lot down brings it home; ten lots at once is the limit.
-    const st2 = await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 2, price: 30 });
-    const lot2 = (await admin.query(`SELECT id FROM rising_listings WHERE seller_id = $1`, [kid])).rows[0].id;
-    const down = await rise('POST', A2, { id: kid, unstall: lot2 });
-    ok(st2.status === 200 && down.status === 200 && down.body.state.inventory.ale === 2, 'rising market: a lot taken down comes home whole');
-    for (let i = 0; i < 10; i++) await admin.query(`INSERT INTO rising_listings (seller_id, item_id, qty, price) VALUES ($1, 'ale', 1, 5)`, [kid]);
-    ok((await rise('POST', A2, { id: kid, stall: '1' }, { itemId: 'ale', qty: 1, price: 5 })).body.code === 'limit', 'rising market: ten lots at once is the limit');
-    await rise('DELETE', A2, { id: kid });
-    ok((await admin.query(`SELECT COUNT(*)::int AS n FROM rising_listings WHERE seller_id = $1`, [kid])).rows[0].n === 0, 'rising market: a deleted character\'s lots go with it');
-    await rise('DELETE', T, { id: trid });
-    await rise('DELETE', A2, { id: m2id });
-    await rise('DELETE', R1, { id: other.body.gameId });
-
-    // Houses between players (foundHouse, joinHouse, leaveHouse; rising_houses, rising_house_members).
-    const hA = (await rise('POST', A2, {}, { name: 'Hanna', keptByServer: true })).body.gameId as string;
-    const hT = (await rise('POST', T, {}, { name: 'Hugo', keptByServer: true })).body.gameId as string;
-    const hC = (await rise('POST', R1, {}, { name: 'Hild', keptByServer: true })).body.gameId as string;
-    await admin.query(`UPDATE games SET state = jsonb_set(jsonb_set(state, '{groats}', '2000'), '{standing}', '7') WHERE id = ANY($1::uuid[])`, [[hA, hT, hC]]);
-    ok((await rise('GET', A2, { id: pid, houses: '1' })).body.code === 'not_kept', 'rising houses: an ordinary character belongs to none');
-    ok((await rise('POST', A2, { id: hA, found: '1' }, { name: 'Ch' })).status === 422, 'rising houses: a name of two letters refused');
-    const fh = await rise('POST', A2, { id: hA, found: '1' }, { name: 'The Charetty' });
-    ok(fh.status === 200 && fh.body.state.house?.name === 'The Charetty' && fh.body.state.groats === 1500, 'rising houses: Ann founds the Charetty for 500');
-    ok((await rise('POST', T, { id: hT, found: '1' }, { name: 'the charetty' })).body.code === 'taken', 'rising houses: a name taken, whatever its case');
-    ok((await rise('POST', A2, { id: hA, found: '1' }, { name: 'Second' })).status === 422, 'rising houses: one house at a time');
-    let view = (await rise('GET', A2, { id: hA, houses: '1' })).body;
-    const code = view.house?.inviteCode as string;
-    ok(view.house?.isHead === true && typeof code === 'string' && code.length === 8, 'rising houses: Ann is its head and holds its code');
-    ok(view.houses.some((h: any) => h.name === 'The Charetty' && h.members === 1 && h.standing === 7), 'rising houses: listed, with its standing');
-    ok((await rise('GET', T, { id: hT, houses: '1' })).body.house === null, 'rising houses: Tom is of no house, and sees no code');
-    const jh = await rise('POST', T, { id: hT, join: '1' }, { code: code.toLowerCase().slice(0, 4) + '-' + code.slice(4) });
-    ok(jh.status === 200 && jh.body.state.house?.name === 'The Charetty', 'rising houses: Tom joins with the code, typed loosely');
-    ok((await rise('POST', T, { id: hT, join: '1' }, { code: 'ZZZZZZZZ' })).status === 404, 'rising houses: a code that is no house\'s');
-    view = (await rise('GET', T, { id: hT, houses: '1' })).body;
-    ok(view.house?.members.length === 2 && view.houses.find((h: any) => h.name === 'The Charetty')?.standing === 14, 'rising houses: two members, standing added together');
-    const mateFight = await rise('POST', A2, { id: hA, duel: hT });
-    ok(mateFight.status === 422 && /own house/.test(mateFight.body.message), 'rising houses: housemates cannot duel');
-    ok((await rise('POST', T, { id: hT, expel: hA })).body.code === 'not_head', 'rising houses: only the head turns members out');
-    const cj = await rise('POST', R1, { id: hC, join: '1' }, { code });
-    ok(cj.status === 200, 'rising houses: Hild joins too');
-    for (let i = 0; i < 7; i++) {
-      const extra = (await rise('POST', A2, {}, { name: `Extra${i}`, keptByServer: true })).body.gameId;
-      await admin.query(`INSERT INTO rising_house_members (game_id, house_id) VALUES ($1, $2)`, [extra, view.house.id]);
-    }
-    const late = (await rise('POST', A2, {}, { name: 'Late', keptByServer: true })).body.gameId;
-    ok((await rise('POST', A2, { id: late, join: '1' }, { code })).body.code === 'full', 'rising houses: ten members at most');
-    const ex = await rise('POST', A2, { id: hA, expel: hC });
-    const hildNow = (await rise('GET', R1, { id: hC })).body.state;
-    ok(ex.status === 200 && hildNow.house === null && hildNow.log.some((l: any) => /turned out/.test(l.text)), 'rising houses: Ann turns Hild out, and Hild is told');
-    const qh = await rise('POST', A2, { id: hA, quit: '1' });
-    view = (await rise('GET', T, { id: hT, houses: '1' })).body;
-    ok(qh.status === 200 && qh.body.state.house === null && view.house?.isHead === true, 'rising houses: the head leaves, and the member there longest takes the house');
-    await admin.query(`DELETE FROM rising_house_members WHERE house_id = $1 AND game_id <> $2`, [view.house.id, hT]);
-    await rise('POST', T, { id: hT, quit: '1' });
-    ok((await admin.query(`SELECT 1 FROM rising_houses WHERE id = $1`, [view.house.id])).rowCount === 0, 'rising houses: the last one out closes the house');
-    ok((await rise('POST', T, { id: hT, quit: '1' })).status === 422, 'rising houses: nobody leaves a house they are not in');
-    // A deleted character: its house passes on if it was head, and closes if it was the last one in.
-    const bh = await rise('POST', A2, { id: hA, found: '1' }, { name: 'Burgundy' });
-    await rise('POST', T, { id: hT, join: '1' }, { code: (await rise('GET', A2, { id: hA, houses: '1' })).body.house?.inviteCode });
-    await rise('DELETE', A2, { id: hA });
-    view = (await rise('GET', T, { id: hT, houses: '1' })).body;
-    ok(bh.status === 200 && view.house?.name === 'Burgundy' && view.house.isHead === true && view.house.members.length === 1,
-      'rising houses: a deleted head\'s house passes to the member there longest');
-    await rise('DELETE', T, { id: hT });
-    const refound = await rise('POST', R1, { id: hC, found: '1' }, { name: 'burgundy' });
-    ok(refound.status === 200 && (await admin.query(`SELECT COUNT(*)::int AS n FROM rising_houses WHERE LOWER(name) = 'burgundy'`)).rows[0].n === 1,
-      'rising houses: a house emptied by deletion closes, and its name is free again');
-    await admin.query(`DELETE FROM games WHERE game = 'niccolo_rising' AND state->>'name' LIKE 'Extra%' OR state->>'name' = 'Late'`);
-    await rise('DELETE', A2, { id: hA });
-    await rise('DELETE', T, { id: hT });
-    await rise('DELETE', R1, { id: hC });
-    await rise('DELETE', A2, { id: kid });
-    await rise('DELETE', A2, { id: pid });
-  }
-
   // --- Online play through the API: Thrash Margin (api/game/match.ts) -------------------------------------
   {
     const sim = require(path.join(ROOT, 'packages/thrash-margin/shared/sim'));
@@ -1580,7 +1449,7 @@ async function suite(mode: 'fresh' | 'legacy') {
     await admin.query(`UPDATE users SET game_access = '["tea_race"]'::jsonb WHERE username = 'quin'`);
     ok((await online('GET', Q, { op: 'list' })).body?.code === 'no_game_access', 'online: game access is checked before anything else');
     await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'quin'`);
-    ok((await call(handlers.play, 'GET', { kind: 'niccolo-rising', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
+    ok((await call(handlers.play, 'GET', { kind: 'mahjong', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
     ok((await online('GET', P, { op: 'nope' })).status === 404, 'online: an unknown request answers 404');
     ok((await online('POST', T, { op: 'create' }, { config: { mapId: 'tutorial' } })).status === 400, 'online: the tutorial map refused');
 

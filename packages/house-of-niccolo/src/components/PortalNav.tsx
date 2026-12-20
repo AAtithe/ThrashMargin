@@ -42,14 +42,6 @@ export default function PortalNav({ variant = 'header', sound = false }: PortalN
             </a>
           </>
         )}
-        {canSee('niccolo_rising') && (
-          <>
-            <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
-            <a href="/rising/" className="portal-nav-link" style={styles.link}>
-              🗡 Niccolò Rising
-            </a>
-          </>
-        )}
         {canSee('steady_eddie') && (
           <>
             <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
@@ -71,6 +63,14 @@ export default function PortalNav({ variant = 'header', sound = false }: PortalN
             <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
             <a href="/fireline/" className="portal-nav-link" style={styles.link}>
               🎯 Fireline
+            </a>
+          </>
+        )}
+        {canSee('mahjong') && (
+          <>
+            <span className="portal-nav-sep" aria-hidden="true" style={styles.sep}>·</span>
+            <a href="/mahjong/" className="portal-nav-link" style={styles.link}>
+              🀄 Mahjong
             </a>
           </>
         )}

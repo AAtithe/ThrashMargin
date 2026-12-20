@@ -49,11 +49,11 @@ const ROOT = path.resolve(__dirname, '..');
 const GAMES = [
   { key: 'thrash-margin', dir: 'packages/thrash-margin/client', port: 5401, begin: 'Start campaign' },
   { key: 'niccolo', dir: 'packages/niccolo', port: 5402, begin: 'Begin →' },
-  { key: 'niccolo-rising', dir: 'packages/niccolo-rising', port: 5403, begin: 'Begin →' },
   { key: 'house-of-niccolo', dir: 'packages/house-of-niccolo', port: 5409, begin: 'Begin →' },
   { key: 'tea-race', dir: 'packages/tea-race', port: 5404, begin: /Begin with/ },
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5405, begin: /Begin with/ },
   { key: 'fireline', dir: 'packages/fireline', port: 5406, begin: /Begin the battle/ },
+  { key: 'mahjong', dir: 'packages/mahjong', port: 5411, begin: 'Begin the game' },
   // No lobby: it opens the account's one ledger directly (as in loading-check's checkLedger).
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5407, ledger: true },
   // No lobby either: it opens the account's one shared plan, a section per #hash.
@@ -116,7 +116,7 @@ function startVite(g) {
 
 function startStatic(g) {
   const dir = path.join(ROOT, g.dir);
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon' };
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (p.endsWith('/')) p += 'index.html';
@@ -308,7 +308,7 @@ async function auditScreen(browser, g, screen, open) {
 async function checkGame(browser, g) {
   const base = `http://localhost:${g.port}`;
   if (g.landing) {
-    for (const [screen, url] of [['home', '/'], ['privacy', '/privacy.html']]) {
+    for (const [screen, url] of [['home', '/'], ['privacy', '/privacy.html'], ['race-of-scorpions', '/race-of-scorpions/']]) {
       await auditScreen(browser, g, screen, async p => { await serveApi(p); await p.goto(base + url); });
     }
     return;

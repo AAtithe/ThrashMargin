@@ -85,6 +85,8 @@ export const TEAM = {
   2: { main: '#2f9f5c', dark: '#164f2d', light: '#a3e5bb', stripe: '#f0e8d4', name: 'Verdant Front', mark: 'circle' },
   3: { main: '#dd9d1c', dark: '#7a5208', light: '#ffdb8c', stripe: '#1b1a18', name: 'Ochre Legion', mark: 'square' },
 } as const;
+// The colours above are the Standard palette; lib/sidePalette.ts rewrites them in place for Distinct
+// before anything is drawn (main.tsx), which is why every reader goes through TEAM[o] at draw time.
 
 export const ART = {
   grass: ['#4d6a32', '#526f35', '#48632e', '#557336'],

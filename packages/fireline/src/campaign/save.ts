@@ -30,6 +30,11 @@ function migrateCampaignState(raw: unknown, fallbackName: string): CampaignState
   for (const k of HERO_KINDS) {
     const h = rawHeroes[k] ?? {};
     heroes[k] = { unlocked: h.unlocked === true, xp: Math.max(0, num(h.xp, 0)), wounded: h.wounded === true };
+    // Hero talents (2026-12-10): kept only where a tier holds 'a' or 'b'; anything else is dropped.
+    if (Array.isArray(h.talents)) {
+      const t = [0, 1].map(i => (h.talents![i] === 'a' || h.talents![i] === 'b' ? h.talents![i] : null));
+      if (t.some(x => x)) heroes[k].talents = t;
+    }
   }
 
   const missions: Record<string, MissionRecord> = {};

@@ -1,4 +1,9 @@
 # NICCOLÒ RISING
+
+> **Retired 2026-12-20.** The game was closed out and its code removed from the portal
+> (`packages/niccolo-rising`, its route, build and harnesses); `/rising/` now redirects to the
+> welcome page and existing saves were left in the database unread. This document is kept as the
+> record of what was built. The code is in git history before that date.
 ## Game design and build specification
 ### Personal project. Private use only. Never to be distributed, published, hosted publicly, or sold.
 

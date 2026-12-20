@@ -649,12 +649,23 @@ export default function HowToPlay() {
             come within reach. Long and Epic are also played on a Large and a Huge map. Every size, and the map size on its own,
             can be changed in Customise.
           </p>
+          <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: UI.textSoft, lineHeight: 1.5 }}>
+            On the Expanse every base stands on a plateau of its own, walled off from the rest, so the only way to the enemy is by
+            air: the <strong>{UNITS.lifter.name}</strong> carries four vehicles or tanks (or eight infantry) and the{' '}
+            <strong>{UNITS.blackhawk.name}</strong> eight infantry under its door guns. Right-click either with units selected to
+            board, fly it over and press Unload (F) to set them down where it lands. The Expanse is drawn twice as wide as other maps
+            of its size, and its aircraft fly faster.
+          </p>
           <Grid kinds={AIR_MENU} />
         </Section>
         <Section title="Naval">
           <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: UI.textSoft, lineHeight: 1.5 }}>
             Advanced tech, on a map with open sea (the Coast and Island maps have one between the bases). On the Island map
-            the sea surrounds the Arsenal, which no army can walk to: infantry set down by a Landing Craft or a Troop Carrier take it
+            the sea runs from edge to edge, so no army walks to the enemy at all: every attack lands from the sea or the air. There
+            every aircraft but the Stratos carries fuel (the bar under it) and turns for the nearest Helipad, Airfield or Aircraft
+            Carrier before it runs dry; from home none reaches the far shore and back, so take a carrier forward (right-click it with
+            aircraft to base them on its deck, four at most, where they refuel, rearm and are mended). The sea also surrounds the
+            Arsenal: infantry set down by a Landing Craft, a Black Hawk or a Troop Carrier take it
             in thirty seconds, and it then pays 600 credits a minute, launches a Destroyer every ninety seconds, and wins the battle
             for a side that holds it eight minutes without a break. Build a Naval Yard on the shore and
             its ships sail open water only. Patrol Boats are fast and their machine guns reach aircraft too; Destroyers carry the
@@ -1064,7 +1075,8 @@ function SitesPanel() {
         </li>
         <li>
           With it on the Bomber waits for Air frames, the Heavy Bomber for Avionics and the Interceptor for Jet engines. An Airfield
-          grants the <strong>Air strike</strong>: two fighters fly in from your edge, strafe a point you have scouted once and leave.
+          grants the <strong>Air strike</strong>: three Sonic Jets cross the map from your edge in seconds, drop six guided bombs on a
+          point you have scouted and are gone.
         </li>
       </ul>
       {/* Armour Command (round 11; src/sim/armour.ts, fireline-round11-vehicles.md). */}

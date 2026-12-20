@@ -314,7 +314,7 @@ function airKindFor(s: GameState, owner: Owner, role: AirRole, heavy = false): U
 }
 
 /** The structures and anti-air units that count as anti-air cover, and how far each reaches. */
-function coverOf(s: GameState, enemy: Building[], foes: Unit[]): { x: number; y: number; r: number; b?: Building }[] {
+export function coverOf(s: GameState, enemy: Building[], foes: Unit[]): { x: number; y: number; r: number; b?: Building }[] {
   const out: { x: number; y: number; r: number; b?: Building }[] = [];
   for (const b of enemy) if (b.kind === 'flakcannon') out.push({ x: b.x + 0.5, y: b.y + 0.5, r: (buildingSpecOf(s, b).weapon?.range ?? 7) + 1, b });
   for (const u of foes) {
@@ -325,13 +325,14 @@ function coverOf(s: GameState, enemy: Building[], foes: Unit[]): { x: number; y:
 }
 
 /** How many anti-air guns cover the point (x, y). */
-function danger(cover: { x: number; y: number; r: number; b?: Building }[], x: number, y: number): number {
+export function danger(cover: { x: number; y: number; r: number; b?: Building }[], x: number, y: number): number {
   let n = 0;
   for (const c of cover) if ((c.b ? distToBuilding(x, y, c.b) : dist(x, y, c.x, c.y)) <= c.r) n++;
   return n;
 }
 
 import { characterSpec } from './characters';
+import { ferryCraft, inFuelReach } from './aiFerry';
 
 /**
  * The Expanse map (fireline-maps-island-expanse.md): its aircraft fly EXPANSE_AIR_SPEED times as fast
@@ -341,6 +342,28 @@ import { characterSpec } from './characters';
 export function expanseWing<T extends { helipads: number; gunships: number; bombers: number; interceptorsMax: number }>(s: GameState, t: T): T {
   if (s.mapType !== 'expanse') return t;
   return { ...t, helipads: t.helipads + 1, gunships: Math.ceil(t.gunships * 1.5), bombers: t.bombers + 1, interceptorsMax: t.interceptorsMax + 1 };
+}
+
+/** Whether the side has no armed unit left on the ground (or at sea): its aircraft are all it can fight with. */
+function lastForce(s: GameState, owner: Owner): boolean {
+  for (const u of s.units) if (u.owner === owner && u.hp > 0 && !isAir(u) && unitSpecOf(s, u).weapon) return false;
+  return true;
+}
+
+/** The enemy structure fewest anti-air guns cover, nearest home on a tie (lowest id after that). */
+function softestStructure(s: GameState, owner: Owner, enemy: Building[], cover: { x: number; y: number; r: number; b?: Building }[], home: { x: number; y: number }): Building | null {
+  let best: Building | null = null;
+  let bestScore = Infinity;
+  for (const b of enemy) {
+    if (b.hp <= 0 || !isStructure(b) || !isEnemy(s, owner, b.owner)) continue;
+    const c = buildingCentre(b);
+    const score = danger(cover, c.x, c.y) * 1000 + dist(home.x, home.y, c.x, c.y);
+    if (score < bestScore) {
+      bestScore = score;
+      best = b;
+    }
+  }
+  return best;
 }
 
 export function airPlan(s: GameState, owner: Owner, home: { x: number; y: number }, enemy: Building[], foes: Unit[]): void {
@@ -947,6 +970,8 @@ function strikes(
     for (const f of targets) {
       const risk = danger(cover, f.x, f.y);
       if (risk > 1) continue;
+      // Round two (the Island): only what it can reach and get back from on its fuel.
+      if (!inFuelReach(s, owner, f.x, f.y)) continue;
       const score = dist(from.x, from.y, f.x, f.y) + risk * 12 + (f.kind === 'hauler' ? 0 : 4);
       if (score < bestScore) {
         bestScore = score;
@@ -960,7 +985,9 @@ function strikes(
   // Where the wave on the attack is, and where the base is under attack (a structure hit lately, or
   // enemy ground troops near the yard), as the commander's own defence reads it.
   const sorties = t.support ? supportPoints(s, owner, home, foes, cover) : { wave: null, base: null };
-  const support = sorties.base ?? sorties.wave;
+  const support0 = sorties.base ?? sorties.wave;
+  // Round two (the Island): a sortie only where its fuel brings it home.
+  const support = support0 && inFuelReach(s, owner, support0.x, support0.y) ? support0 : null;
   // A Gunship out on a strike whose target has gone (now idle): on to the next, or home.
   for (const id of out) {
     const u = alive.get(id)!;
@@ -977,7 +1004,9 @@ function strikes(
         doMove(s, owner, [u.id], support.x, support.y, true);
     }
   // Anything else idle goes home to its pad; a Recon Plane circling keeps circling until its fuel says.
-  for (const u of craft) if (u.order.type === 'idle' && airRoleOf(u) !== 'scout') parkAircraft(s, u);
+  // Round two: not a transport on a ferry (aiFerry.ts), which hovers where it loads.
+  const ferrying = ferryCraft(s, owner);
+  for (const u of craft) if (u.order.type === 'idle' && airRoleOf(u) !== 'scout' && !ferrying.has(u.id)) parkAircraft(s, u);
   out = out.filter(id => !parked(alive.get(id)!));
 
   // Each kind on its own timer where the difficulty has one (round 9), else the shared one. A Gunship
@@ -1009,6 +1038,17 @@ function strikes(
       doAttack(s, owner, ids, target.id);
       out = out.concat(ids);
       struck('gun');
+    } else if (lastForce(s, owner)) {
+      // 2026-12-10 (end-game stalls): Gunships hunt haulers and guns only, so a side whose last armed
+      // force was a Kestrel kept it parked to the cap against an opponent with structures alone. With no
+      // armed unit left on the ground, the Gunships go at the least-defended enemy structure instead.
+      const b = softestStructure(s, owner, enemy, cover, home);
+      if (b) {
+        const ids = ready.map(u => u.id);
+        doAttack(s, owner, ids, b.id);
+        out = out.concat(ids);
+        struck('gun');
+      }
     }
   }
   // round7:structures: strategic structures on (Decoys in play).
@@ -1020,6 +1060,8 @@ function strikes(
     let bestScore = -Infinity;
     for (const b of enemy) {
       const c = buildingCentre(b);
+      // Round two (the Island): never a run it cannot fly home from.
+      if (!inFuelReach(s, owner, c.x, c.y)) continue;
       let near = 0;
       // round7:structures: with strategic structures on, a cluster counts by what it looks like it is
       // worth too, so a Decoy passing for a Tech Centre draws the bombers (apparentSpecOf).
@@ -1161,7 +1203,8 @@ function airlift(s: GameState, owner: Owner, t: AirTactics, home: { x: number; y
   }
   // A new one: a parked carrier, enough idle infantry at home, a target, and the strike timer.
   if (s.tick < (mem.nextAirlift ?? 0) || !enemy.length) return;
-  const c = craft.find(u => airRoleOf(u) === 'transport' && u.order.type === 'rearm' && !u.carried?.length && isStill(s, u));
+  const ferrying = ferryCraft(s, owner);
+  const c = craft.find(u => airRoleOf(u) === 'transport' && u.order.type === 'rearm' && !u.carried?.length && isStill(s, u) && !ferrying.has(u.id));
   if (!c) return;
   const busy = new Set([...(mem.waveIds ?? []), ...(mem.raidIds ?? []), ...(mem.siteParties ?? []).flatMap(p => p.ids)]);
   // Round 9 (3.1): riders this carrier can take (canRide with the carrier: infantry only aloft). Without

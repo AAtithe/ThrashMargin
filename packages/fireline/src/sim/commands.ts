@@ -78,6 +78,8 @@ export function canQueue(s: GameState, owner: Owner, category: Category, kind: B
   if (!(kind in BUILDINGS) && !(kind in UNITS)) return false;
   // A Command Yard is never built, and a Field Yard only ever comes from deploying a Forward Base Truck.
   if (kind === 'hq' || kind === 'fieldyard') return false;
+  // Round two: the Sonic Jet flies only the Air strike, never trained.
+  if (kind in UNITS && UNITS[kind as UnitKind].powerOnly) return false;
   // round6:B begin. Heroes in free play: the refusal below relaxed when setup.heroes is on, and the
   // one-of-each limit (standing, queued and on the revive cooldown).
   // Heroes are campaign characters, never built, except in a skirmish with heroes on (and advanced

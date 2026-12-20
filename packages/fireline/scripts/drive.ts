@@ -42,7 +42,7 @@ import { sections as navalSections } from './drive-naval';
 import { canQueue, placementProblem } from '../src/sim/commands';
 import { dist, distToBuilding, occupancy, passable } from '../src/sim/grid';
 import { generateMap, isWalkable, START_0, START_1 } from '../src/sim/map';
-import { centralIsland, generateSkirmishMap, mapProblem, oreFields, randomMapType, secondRoute, shortestWalk } from '../src/sim/maps';
+import { splitType, centralIsland, generateSkirmishMap, mapProblem, oreFields, randomMapType, secondRoute, shortestWalk } from '../src/sim/maps';
 import { seedFromString } from '../src/sim/rng';
 // round4:B. Bigger battles: its import (scripts/drive-sides.ts) goes on the line below.
 import { sections as sidesSections } from './drive-sides';
@@ -97,6 +97,14 @@ import { sections as productionSections } from './drive-production';
 import { sections as upkeepSections } from './drive-upkeep';
 // Commander characters and battlefield events (2026-11-28): scripts/drive-variety.ts.
 import { sections as varietySections } from './drive-variety';
+// Survival (2026-12-10): scripts/drive-survival.ts.
+import { sections as survivalSections } from './drive-survival';
+// Battle replays (2026-12-10): scripts/drive-replay.ts.
+import { sections as replaySections } from './drive-replay';
+// Hero talents (2026-12-10).
+import { sections as talentSections } from './drive-talents';
+// Player-made maps (2026-12-10).
+import { sections as customMapSections } from './drive-custommap';
 import { sections as supportSections } from './drive-support';
 import { sections as continentalSections } from './drive-continental';
 import { sections as grandSections } from './drive-grand';
@@ -115,6 +123,8 @@ import { sections as lockstepSections } from './drive-lockstep';
 import { sections as navalCommandSections } from './drive-navalcommand';
 // The Island and Expanse maps (fireline-maps-island-expanse.md): scripts/drive-islandmaps.ts.
 import { sections as islandMapsSections } from './drive-islandmaps';
+// Island and Expanse, round two (fireline-maps-island-expanse-2.md): no way across on foot, the airlift, the carrier, fuel, the Sonic Jets.
+import { sections as islandMaps2Sections } from './drive-islandmaps2';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
 // Long-game plans and the remembered foe (2026-12-12), from scripts/drive-plans.ts.
@@ -294,6 +304,7 @@ const DEEP_SECTIONS = new Set([
   'Armour Command: whole computer battles',
   'Naval Command: whole computer battles',
   'Island and Expanse: whole computer battles',
+  'Island and Expanse two: whole computer battles',
   'Brutal: whole battles against Hard',
   'Brutal: the air plan with Air Command',
   'High tiers: the late game in a held battle',
@@ -338,8 +349,8 @@ function invariants(s: GameState, label: string): void {
     ok(!ids.has(u.id), `${label}: unit id ${u.id} unique`);
     ids.add(u.id);
     ok(u.hp > 0 && u.hp <= maxHpOf(u), `${label}: unit ${u.id} hp in range (${u.hp})`);
-    ok(u.x >= 0 && u.y >= 0 && u.x < MAP_W && u.y < MAP_H, `${label}: unit ${u.id} on the map`);
-    const k = Math.floor(u.y) * MAP_W + Math.floor(u.x);
+    ok(u.x >= 0 && u.y >= 0 && u.x < s.mapW && u.y < s.mapH, `${label}: unit ${u.id} on the map`);
+    const k = Math.floor(u.y) * s.mapW + Math.floor(u.x);
     // Aircraft fly over water, rock and structures (round 4, workstream A).
     // Aircraft anywhere; ships on open water (the naval war); everything else on walkable ground.
     const cat = UNITS[u.kind].category;
@@ -352,7 +363,7 @@ function invariants(s: GameState, label: string): void {
   }
   const occ = occupancy(s);
   for (const u of s.units) {
-    const k = Math.floor(u.y) * MAP_W + Math.floor(u.x);
+    const k = Math.floor(u.y) * s.mapW + Math.floor(u.x);
     ok(occ[k] === 0 || UNITS[u.kind].category === 'air', `${label}: unit ${u.id} (${u.kind}) not inside a structure`);
   }
   for (const b of s.buildings) {
@@ -366,13 +377,13 @@ function invariants(s: GameState, label: string): void {
     ok(p.queues.infantry.length <= 5 && p.queues.vehicle.length <= 5 && (p.queues.air?.length ?? 0) <= 5, `${label}: queues capped`);
   }
   ok(s.ore.every(o => o >= 0 && o <= 500), `${label}: ore in range`);
-  ok(s.explored.length === MAP_W * MAP_H, `${label}: explored map intact`);
+  ok(s.explored.length === s.mapW * s.mapH, `${label}: explored map intact`);
   ok(ids.size < s.nextId, `${label}: ids below nextId`);
 }
 
 /** Point symmetry: tile k and its partner are the same terrain with the same ore. */
 function symmetric(s: GameState): boolean {
-  const n = MAP_W * MAP_H;
+  const n = s.mapW * s.mapH;
   for (let k = 0; k < n; k++) if (s.tiles[k] !== s.tiles[n - 1 - k] || s.ore[k] !== s.ore[n - 1 - k]) return false;
   return true;
 }
@@ -2898,7 +2909,10 @@ function mapTests(): void {
     let fieldsMin = 99;
     let fieldsMax = 0;
     let problems = 0;
-    for (let i = 0; i < per; i++) {
+    // Round two: the Island and the Expanse are split maps, with their own rules (drive-islandmaps2.ts);
+    // the joined maps' checks below are for the rest. Their bases are still built on, below.
+    const joined = !splitType(type);
+    for (let i = 0; joined && i < per; i++) {
       const ore = ores[i % 3];
       const seed = `${type}-map-${i}`;
       const m = generateSkirmishMap(seedFromString(seed), type, ore);
@@ -2991,7 +3005,7 @@ function mapTests(): void {
       }
       invariants(st, `${type} base ${i}`);
     }
-    ok(xs.size >= Math.min(8, per / 3), `${type}: the bases' position varies with the seed (${xs.size} different ${type === 'expanse' ? '' : 'x '}positions)`);
+    ok(!joined || xs.size >= Math.min(8, per / 3), `${type}: the bases' position varies with the seed (${xs.size} different ${type === 'expanse' ? '' : 'x '}positions)`);
     console.log(`  ${type}: ${per} maps, ${problems} problems, ore fields ${fieldsMin}-${fieldsMax}, ${xs.size} base positions`);
   }
 }
@@ -3102,6 +3116,12 @@ if (!CAMPAIGN_ONLY) {
     ...upkeepSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Commander characters and battlefield events (2026-11-28): from scripts/drive-variety.ts.
     ...varietySections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Survival (2026-12-10): from scripts/drive-survival.ts.
+    ...survivalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Battle replays (2026-12-10): from scripts/drive-replay.ts.
+    ...replaySections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...talentSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...customMapSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Cruise missiles, the Iron Dome and paratroopers (2026-11-28): from scripts/drive-support.ts.
     ...supportSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Bigger maps (2026-11-27): Continental, routes over regions, ground-from-seed saves.
@@ -3121,6 +3141,7 @@ if (!CAMPAIGN_ONLY) {
     ...armourSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...navalCommandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...islandMapsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...islandMaps2Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...plansSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

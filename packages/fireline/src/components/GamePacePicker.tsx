@@ -1,4 +1,4 @@
-import { GAME_PACE_ORDER, GAME_PACES, MAP_SIZE_NAMES, MAP_SIZE_TILES, isPresetSetup, researchPaceText, type GamePace, type SkirmishSetup } from '../sim/rules';
+import { GAME_PACE_ORDER, GAME_PACES, MAP_SIZE_NAMES, isPresetSetup, mapTilesOf, researchPaceText, type GamePace, type SkirmishSetup } from '../sim/rules';
 import { ORE_TEXT } from './SkirmishSetup';
 
 /**
@@ -21,12 +21,12 @@ export default function GamePacePicker({ value, onPick }: { value: SkirmishSetup
   const lines = value.tech === 'advanced' && value.research === 'lines';
   const mapText = (id: GamePace) => {
     const z = GAME_PACES[id].preset.size;
-    const n = MAP_SIZE_TILES[z][value.sides];
+    const n = mapTilesOf(z, value.sides, value.map);
     return `${MAP_SIZE_NAMES[z]}, ${n} by ${n} tiles${value.sides > 2 ? `, ${value.sides} sides` : ''}`;
   };
   const customised = !isPresetSetup(value);
   // The glyphs compare the four cards with each other: map side against the largest, length against the longest.
-  const tilesOf = (id: GamePace) => MAP_SIZE_TILES[GAME_PACES[id].preset.size][value.sides];
+  const tilesOf = (id: GamePace) => mapTilesOf(GAME_PACES[id].preset.size, value.sides, value.map);
   const maxTiles = Math.max(...GAME_PACE_ORDER.map(tilesOf));
   const maxMinutes = Math.max(...GAME_PACE_ORDER.map(id => GAME_PACES[id].minutes[1]));
   return (

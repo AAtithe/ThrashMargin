@@ -8,7 +8,7 @@ import { processAction } from '../src/sim/actions';
 import { alliedPlan, chooseEnemy, FOCUS_TICKS } from '../src/sim/aiSides';
 import { occupancy } from '../src/sim/grid';
 import { isWalkable } from '../src/sim/map';
-import { fieldsOf, generateSkirmishMap, HOME_FIELD_RANGE, mapProblem, SIDES_TOLERANCE, sidesFairness, spreadOf } from '../src/sim/maps';
+import { splitType, fieldsOf, generateSkirmishMap, HOME_FIELD_RANGE, mapProblem, SIDES_TOLERANCE, sidesFairness, spreadOf } from '../src/sim/maps';
 import {
   BUILDINGS,
   DEFAULT_SETUP,
@@ -126,7 +126,8 @@ function mapTests(ok: Ok): void {
   const PER = 20;
   for (const n of [3, 4] as const) {
     const S = MAP_SIZE_FOR[n];
-    for (const type of MAP_TYPES) {
+    // Round two: the Island and the Expanse are split maps, checked by their own rules (drive-islandmaps2.ts).
+    for (const type of MAP_TYPES.filter(t => !splitType(t))) {
       let problems = 0;
       const worst = { ground: 0, ore: 0, walk: 0 };
       for (let i = 0; i < PER; i++) {

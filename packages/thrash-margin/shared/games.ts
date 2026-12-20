@@ -16,11 +16,11 @@
 export const GAMES = [
   { key: 'thrash_margin', slug: 'thrash-margin', label: 'Thrash Margin', short: 'TM' },
   { key: 'niccolo', slug: 'niccolo', label: 'Banco di Niccolò', short: 'Niccolò' },
-  { key: 'niccolo_rising', slug: 'niccolo-rising', label: 'Niccolò Rising', short: 'Rising' },
   { key: 'tea_race', slug: 'tea-race', label: 'The Tea Race', short: 'Tea Race' },
   { key: 'steady_eddie', slug: 'steady-eddie', label: 'Steady Eddie', short: 'Steady Eddie' },
   { key: 'fireline', slug: 'fireline', label: 'Fireline', short: 'Fireline' },
   { key: 'house_niccolo', slug: 'house-of-niccolo', label: 'The House of Niccolò', short: 'House' },
+  { key: 'mahjong', slug: 'mahjong', label: 'Mahjong', short: 'Mahjong' },
   // A personal CEO coaching game, not a game for the whole portal: off until an admin turns it on.
   { key: 'founders_ledger', slug: 'founders-ledger', label: "The Founder's Ledger", short: 'Ledger', optIn: true },
   // A private wedding planner, shared by the couple's accounts: off until an admin turns it on.

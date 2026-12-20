@@ -80,12 +80,23 @@ async function checkTarget(page, cs) {
     const off = a.top < 0 || a.left < 0 || a.bottom > innerHeight + 1 || a.right > innerWidth + 1;
     const cardOff = c.top < 0 || c.left < 0 || c.bottom > innerHeight + 1 || c.right > innerWidth + 1;
     const e = document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2);
-    return { overlap, off, cardOff, covered: !(e && (el === e || el.contains(e))), disabled: !!el.disabled };
+    // Where an off-screen target actually is, and whether a scroller moved it, so a failure on a
+    // machine that cannot be reproduced locally (CI) says why rather than only that.
+    const box = r => `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+    const scrollers = [];
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p.scrollTop || p.scrollLeft) scrollers.push(`${p.className || p.tagName} scrolled ${p.scrollLeft},${p.scrollTop} of ${p.scrollWidth}x${p.scrollHeight} in ${p.clientWidth}x${p.clientHeight}`);
+    }
+    const where = `at ${box(a)} in a ${innerWidth}x${innerHeight} window, page scrolled ${scrollX},${scrollY}${scrollers.length ? '; ' + scrollers.join('; ') : ''}`;
+    return { where, overlap, off, cardOff, covered: !(e && (el === e || el.contains(e))), disabled: !!el.disabled };
   }, cs.target);
   const where = `step ${cs.step} "${cs.title}"`;
   if (r.missing) problems.push(`${where} names ${cs.target}, which is not on the page`);
   if (r.overlap) problems.push(`${where}: the card covers ${cs.target}`);
-  if (r.off) problems.push(`${where}: ${cs.target} is off screen`);
+  if (r.off) {
+    problems.push(`${where}: ${cs.target} is off screen (${r.where})`);
+    await page.screenshot({ path: path.join(OUT, `off-screen-step-${cs.step}.png`) }).catch(() => {});
+  }
   if (r.cardOff) problems.push(`${where}: the card is off screen`);
   if (r.covered) problems.push(`${where}: something is on top of ${cs.target}`);
   if (r.disabled) problems.push(`${where}: ${cs.target} is disabled`);

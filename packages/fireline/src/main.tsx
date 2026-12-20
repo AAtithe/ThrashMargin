@@ -1,12 +1,14 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import MapEditor from './pages/MapEditor';
 import Lobby from './pages/Lobby';
 import HowToPlay from './pages/HowToPlay';
-import GameScreen from './pages/GameScreen';
+import GameScreen, { ReplayScreen } from './pages/GameScreen';
 import OnlineBattle from './pages/OnlineBattle';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
+import { applySidePalette } from './lib/sidePalette';
 // The campaign map's typeface (game/campaignArt.ts): latin only, bundled and served from this origin.
 import '@fontsource/old-standard-tt/latin-400.css';
 import '@fontsource/old-standard-tt/latin-400-italic.css';
@@ -20,6 +22,8 @@ import './styles.css';
 applyScheme(initialScheme());
 // The portal's animation pace (full, quick, off), shared by every game (lib/motion.ts).
 initMotion();
+// Side colours, Standard or Distinct (lib/sidePalette.ts), before anything is drawn.
+applySidePalette();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -28,6 +32,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/" element={<Lobby />} />
         <Route path="/how-to-play" element={<HowToPlay />} />
         <Route path="/game/:id" element={<GameScreen />} />
+        <Route path="/replay/:id" element={<ReplayScreen />} />
+        <Route path="/editor" element={<MapEditor />} />
+        <Route path="/editor/:id" element={<MapEditor />} />
         <Route path="/online/:id" element={<OnlineBattle />} />
       </Routes>
     </BrowserRouter>

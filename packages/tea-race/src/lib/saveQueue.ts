@@ -3,7 +3,7 @@
 /**
  * Sends a game's saves to the server one at a time, always the latest state.
  *
- * Games save after every move (Niccolò Rising on every real-time tick), far faster than a request
+ * Games save after every move (Fireline and The House of Niccolò on a real-time clock), far faster than a request
  * completes. Saves now carry a version (see api/_lib/saves.ts), so two saves in flight from the same
  * tab would look like a conflict to the server. This keeps exactly one in flight: anything that
  * arrives meanwhile replaces whatever was waiting, and goes as soon as the current one returns,

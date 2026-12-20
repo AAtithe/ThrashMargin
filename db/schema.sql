@@ -193,44 +193,29 @@ CREATE TABLE IF NOT EXISTS match_checkpoints (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Niccolò Rising's market between players: one row per lot a kept character has put up. The items
--- have already left the character (packages/niccolo-rising/src/sim/actions.ts, listItem).
-CREATE TABLE IF NOT EXISTS rising_listings (
-  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  seller_id  UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
-  item_id    VARCHAR(32) NOT NULL,
-  qty        INTEGER NOT NULL CHECK (qty > 0),
-  price      INTEGER NOT NULL CHECK (price > 0),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_rising_listings_item ON rising_listings (item_id, price);
-CREATE INDEX IF NOT EXISTS idx_rising_listings_seller ON rising_listings (seller_id);
-
--- Niccolò Rising's houses between players: a house, and which kept characters belong to it (one each).
-CREATE TABLE IF NOT EXISTS rising_houses (
-  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  name        VARCHAR(40) NOT NULL,
-  invite_code VARCHAR(16) NOT NULL UNIQUE,
-  head_id     UUID REFERENCES games(id) ON DELETE SET NULL,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_rising_houses_name ON rising_houses (LOWER(name));
-CREATE TABLE IF NOT EXISTS rising_house_members (
-  game_id   UUID PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
-  house_id  UUID NOT NULL REFERENCES rising_houses(id) ON DELETE CASCADE,
-  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_rising_house_members_house ON rising_house_members (house_id);
-
 CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id);
 CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status);
 CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since);
+
+-- Fireline's daily challenge (packages/fireline/src/sim/daily.ts): each account's best survival score
+-- per UTC day. Written by the server from the saved battle when a finished daily attempt is saved.
+CREATE TABLE IF NOT EXISTS fireline_daily (
+  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day         DATE NOT NULL,
+  score       INTEGER NOT NULL,
+  held        INTEGER NOT NULL,
+  ticks       INTEGER NOT NULL,
+  game_id     UUID NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, day)
+);
 
 -- player_stats and game_actions, from the original single-game server, were never read by this API
 -- and are no longer created. The API drops them from an existing database while they are empty.
 
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at);
+CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC);
 CREATE INDEX IF NOT EXISTS idx_login_failures_key_at ON login_failures (username_key, at);
 CREATE INDEX IF NOT EXISTS idx_login_failures_address_at ON login_failures (address, at);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_at ON admin_audit (at DESC);
@@ -296,17 +281,15 @@ ALTER TABLE match_seats    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE match_actions  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_sends ENABLE ROW LEVEL SECURITY;
-ALTER TABLE rising_listings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE rising_houses ENABLE ROW LEVEL SECURITY;
-ALTER TABLE rising_house_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE match_checkpoints ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fireline_daily ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions, match_checkpoints, outreach_contacts, outreach_sends, rising_listings, rising_houses, rising_house_members FROM %I', r);
+      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions, match_checkpoints, outreach_contacts, outreach_sends, fireline_daily FROM %I', r);
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
     END IF;
   END LOOP;
