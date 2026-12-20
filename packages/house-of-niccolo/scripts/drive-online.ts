@@ -123,6 +123,22 @@ function chronicle(check: Check): void {
     'money: a person ruined by the Medici loses their house, and the game goes on');
   check(r.chronicle.some(e => e.to === 'stpol' && /broken up/.test(e.text)) && r.chronicle.some(e => !e.to && /broken up St Pol/.test(e.text)), 'money: they are told, and so is the player');
   check(processActionFor(r, 'stpol', { type: 'BORROW', amount: 10 }) === r, 'money: a ruined house takes no orders');
+  // The player's ruin (decided with the owner): online it breaks up only the player's house, and the
+  // others play on; against the computer it still ends the game.
+  let p = { ...t, houses: { ...t.houses, player: { ...t.houses.player, debt: 10_000_000 } } };
+  p = advance(p, 100);
+  check(p.status === 'active' && p.ruined?.includes('player') && !p.units.some(u => u.owner === 'player') && p.units.some(u => u.owner === 'stpol'),
+    'ruin: online, the player\'s ruin breaks up only the player\'s house; St Pol plays on');
+  check(processActionFor(p, 'player', { type: 'BORROW', amount: 10 }) === p && processActionFor(p, 'stpol', { type: 'BORROW', amount: 10 }) !== p,
+    'ruin: the player takes no more orders; St Pol does');
+  check(p.chronicle.some(e => e.to === 'stpol' && /broken up/.test(e.text)), 'ruin: St Pol is told');
+  const both = advance({ ...p, houses: { ...p.houses, stpol: { ...p.houses.stpol, debt: 10_000_000 } } }, 100);
+  check(both.status === 'ended' && both.endReason === 'bankrupt', 'ruin: with every person\'s house broken up, the game is over');
+  let solo = game('solo');
+  solo = advance({ ...solo, houses: { ...solo.houses, player: { ...solo.houses.player, debt: 10_000_000 } } }, 100);
+  check(solo.status === 'ended' && solo.endReason === 'bankrupt' && !solo.ruined, 'ruin: against the computer the player\'s ruin still ends the game, as it always has');
+  const o = newHouseOnline('R', 'r', ['ann', 'ben']);
+  check(houseWinner({ ...p, status: 'ended', endReason: 'time' }, o) === 1, 'ruin: at the end, a ruined player\'s house cannot win; St Pol (seat 1) has');
 }
 
 function views(check: Check): void {

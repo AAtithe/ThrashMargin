@@ -34,8 +34,9 @@ export function houseView(s: GameState, house: HouseId): GameState {
  * same object back.
  */
 export function processActionFor(s: GameState, house: HouseId, a: GameAction): GameState {
+  if (s.ruined?.includes(house)) return s;
   if (house === 'player') return processAction(s, a);
-  if (!s.people?.includes(house as AiHouseId) || s.ruined?.includes(house as AiHouseId)) return s;
+  if (!s.people?.includes(house as AiHouseId)) return s;
   if (a.type === 'ADVANCE') return s;
   const v = enterHouse(s, house as AiHouseId);
   const n = processAction(v, a);

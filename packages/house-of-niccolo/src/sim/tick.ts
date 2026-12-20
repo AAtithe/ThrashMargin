@@ -418,7 +418,7 @@ function runFinance(s: GameState): void {
   }
 
   // Loans to princes: the player's, then online each other person's own (personal).
-  s.loans = loansDue(s, 'player', s.loans, s.favour);
+  if (!s.ruined?.includes('player')) s.loans = loansDue(s, 'player', s.loans, s.favour);
   if (s.personal) for (const id of s.people ?? []) {
     const own = s.personal[id];
     if (own && own.loans.length && !s.ruined?.includes(id)) own.loans = loansDue(s, id, own.loans, own.favour);
@@ -426,7 +426,7 @@ function runFinance(s: GameState): void {
 
   // The household, the Medici line and its reckoning: the player's house, and online every house a
   // person plays, in that order (personHouses), so a game without people runs exactly as before.
-  for (const id of personHouses(s)) if (!s.ruined?.includes(id as AiHouseId)) houseMoney(s, id);
+  for (const id of personHouses(s)) if (!s.ruined?.includes(id)) houseMoney(s, id);
 
   // Favour fades a little each month.
   if (s.day % 30 === 0) {
@@ -494,27 +494,35 @@ function houseMoney(s: GameState, id: HouseId): void {
         tell(s, id, 'debt', `Portinari writes: your debt to the Medici (${Math.round(h.debt)}) is over your credit (${limit}). Pay it down, or the bank will call it in.`, 'bad');
       }
       if (h.overLimitDays >= 91 && s.status === 'active') {
-        if (id === 'player') {
+        // Against the computer the player's ruin ends the game, as it always has. Online (decided with
+        // the owner, December 2026) it breaks up only that house, the player's included, and the others
+        // play on.
+        if (id === 'player' && !s.people?.length) {
           s.status = 'ended';
           s.endReason = 'bankrupt';
           log(s, 'debt', 'The Medici have called in your debt. The house is broken up to pay it.', 'bad');
-        } else ruin(s, id as AiHouseId);
+        } else ruin(s, id);
       }
     } else h.overLimitDays = 0;
   }
 }
 
 /**
- * Online: the Medici break up a person's house. Its units and buildings go, its goods with them, and it
- * plays no further part; its person is told. The battle of the others goes on.
+ * Online: the Medici break up a person's house (the player's too). Its units and buildings go, its goods
+ * with them, and it plays no further part; its person is told. The others play on; when no person's house
+ * is left standing, the game is over.
  */
-function ruin(s: GameState, id: AiHouseId): void {
+function ruin(s: GameState, id: HouseId): void {
   tell(s, id, 'debt', 'The Medici have called in your debt. The house is broken up to pay it.', 'bad');
   s.units = s.units.filter(u => u.owner !== id);
   s.buildings = s.buildings.filter(b => b.owner !== id);
   s.warehouses = s.warehouses.filter(w => w.owner !== id);
   s.ruined = [...(s.ruined ?? []), id];
   for (const p of personHouses(s)) if (p !== id) tell(s, p, 'rival', `The Medici have broken up ${s.houses[id].name}.`, 'info');
+  if (personHouses(s).every(p => s.ruined!.includes(p)) && s.status === 'active') {
+    s.status = 'ended';
+    s.endReason = 'bankrupt';
+  }
 }
 
 /**

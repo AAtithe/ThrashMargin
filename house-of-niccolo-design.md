@@ -975,3 +975,6 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
 - **2026-12-21.** Online, step 6: each person keeps their own accounts book (`ledgerOf`), written by the
   same rules as the player's, and reads their own alerts through their view. `IDENTITY` unchanged. See
   `multiplayer-scope.md` §9, phase 6 step 6.
+- **2026-12-21.** Online, step 7 (decided with the owner): online, the player's ruin breaks up only the
+  player's house and the others play on; against the computer it still ends the game. `IDENTITY`
+  unchanged.

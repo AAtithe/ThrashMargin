@@ -38,7 +38,7 @@ export function thinkHouses(s: GameState): void {
       // Online: the scheme is against one of the people, drawn by the dice (only online, so a game
       // without people draws exactly as before), and run in that person's view so it reads their
       // relations and strikes their house, never the player's records.
-      const targets = s.people?.length ? personHouses(s).filter(p => !s.ruined?.includes(p as AiHouseId)) : null;
+      const targets = s.people?.length ? personHouses(s).filter(p => !s.ruined?.includes(p)) : null;
       const target = targets ? targets[Math.min(targets.length - 1, Math.floor(roll(s) * targets.length))] : 'player';
       if (target === 'player') scheme(s, id);
       else {

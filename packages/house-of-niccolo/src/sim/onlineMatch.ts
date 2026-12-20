@@ -8,7 +8,8 @@
  * ended, from each browser's report.
  *
  * How it ends: the game runs to the first day of 1484 (or until only one house of a person is left);
- * the house of a person worth the most then has won. Every seat still in reports the winner its own
+ * the house of a person worth the most then has won. A house the Medici break up, the player's included,
+ * is out and the others play on (decided with the owner, December 2026). Every seat still in reports the winner its own
  * game reached; when all agree, that is the result, and any two that differ make it disputed. A seat
  * that leaves has lost; with two seats the other has then won at once.
  *
@@ -56,14 +57,9 @@ export function openingHouseGame(o: HouseOnline, matchId: string): GameState {
  */
 export function houseWinner(s: GameState, o: HouseOnline): number | null {
   const houses = seatHouses(o.names.length);
-  const standing = houses.map((h, i) => ({ i, h })).filter(x => !s.ruined?.includes(x.h as AiHouseId));
+  // Online the player's ruin no longer ends the game: every ruined house, the player's too, is out.
+  const standing = houses.map((h, i) => ({ i, h })).filter(x => !s.ruined?.includes(x.h));
   if (s.status !== 'ended' && standing.length > 1) return null;
-  if (s.status === 'ended' && s.endReason === 'bankrupt') {
-    // The player's house broken up ends the game for everyone: the best of the others won.
-    const rest = standing.filter(x => x.h !== 'player');
-    if (!rest.length) return null;
-    return rest.reduce((a, b) => (netWorth(s, b.h) > netWorth(s, a.h) ? b : a)).i;
-  }
   if (!standing.length) return null;
   return standing.reduce((a, b) => (netWorth(s, b.h) > netWorth(s, a.h) ? b : a)).i;
 }

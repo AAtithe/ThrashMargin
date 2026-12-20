@@ -1125,3 +1125,15 @@ save points every game month).
 Still to come for §4.6: the screens (the clock controls, save points every game month, the accounts
 page and alerts from the person's view), and the open rule: whether the player's ruin ends an online
 game for everyone (as today) or only breaks up the player's house.
+
+### 2026-12-21: Phase 6, step 7: the player's ruin, decided
+
+**Decided with the owner**: online, the player's ruin breaks up only the player's house, as any other
+person's does, and the others play on; when no person's house is left standing, the game is over.
+Against the computer it still ends the game, exactly as before (`IDENTITY` unchanged). `ruined` now
+takes any house; a ruined house, the player's included, takes no orders and cannot win (`houseWinner`).
+Tested in `scripts/drive-online.ts`: online, the player's house broken up and St Pol playing on, the
+player's orders refused and St Pol's taken, St Pol told, everyone ruined ending the game, a lone game
+still ending at the player's ruin, and the ruined player unable to win at the end.
+
+Still to come for §4.6: the screens.

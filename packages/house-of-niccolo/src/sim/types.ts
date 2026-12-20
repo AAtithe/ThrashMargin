@@ -496,8 +496,11 @@ export interface GameState {
    * interest, ruin) apply to each. Set only at creation, in free play. Absent: every rival is the computer's.
    */
   people?: AiHouseId[];
-  /** Online: houses of people that the Medici have broken up (ruined); they play no further part. */
-  ruined?: AiHouseId[];
+  /**
+   * Online: houses of people that the Medici have broken up (ruined); they play no further part. The
+   * player's house among them too: online, the player's ruin does not end the game for the others.
+   */
+  ruined?: HouseId[];
   /**
    * Online: what the player alone has in a game against the computer, kept for each other house a person
    * plays: its favour with the powers, its loans to princes and its battle reports (online.ts swaps them
