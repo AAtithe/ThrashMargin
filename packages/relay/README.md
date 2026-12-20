@@ -33,7 +33,10 @@ memory, so a second instance would split a battle's two players). The portal's C
   connection that has not said hello in ten seconds is closed.
 - A ticket names one seat of one match and expires in five minutes. It is the portal's word that the
   account holds that seat: the relay never sees a session.
-- The clock runs at ten ticks a second only while every seat is connected.
+- The clock runs only while every seat is connected, at the game's pace from the ticket (`r`; Fireline's
+  ten ticks a second, the House's a day a tick). Each seat may ask for a pace (`{ t: 'speed', ms }`, a
+  quarter to four times the game's); the clock runs at the slowest asked for. Any seat may pause
+  (`{ t: 'pause' }`) three times a game, for at most a minute; any seat may resume (`{ t: 'resume' }`).
 - An order is stamped three ticks ahead of the clock and sent to every seat at once, so it always
   arrives before the frame that reaches its tick. No order is late, and none is judged: every browser's
   reducer refuses an illegal one alike. The relay checks only shape, size (4 KB) and rate (40 a second).

@@ -1022,3 +1022,27 @@ speed and pause; the portal's match record; the screens.
 
 Still to come for §4.6: per-house alerts and the ledger; the shared day clock in lockstep through the
 relay, with the agreed rule for speed and pause; the portal's match record; the screens.
+
+### 2026-12-21: Phase 6, step 3: the shared day clock, in lockstep through the relay
+
+- **Lockstep for the House** (`packages/house-of-niccolo/src/sim/lockstep.ts`, pure): an order travels as
+  `{ day, house, seq, action }`, stamped a day ahead (`ORDER_DELAY`). Each day's orders apply before the
+  day runs, the player's house first, then the people's in order, each in the sender's own count; through
+  `processActionFor`, so a house orders only its own. An order to move the clock is refused for every
+  house, the player's too: the clock is the relay's. `stateHash` every seven days.
+- **The relay's clock per game** (`packages/relay`): the ticket carries the game's pace (`r`, ms a tick:
+  Fireline's a tenth of a second, the House's a day); the room ticks at it (`Room.due`). **The agreed rule
+  for speed and pause, decided here**: each seat may ask for a pace from a quarter to four times the
+  game's own, and the clock runs at the slowest any seat still in has asked for, so nobody is rushed; any
+  seat may pause, three times a game, for at most a minute, and any seat may resume. Fireline's screen
+  sends neither, so its battles run as before.
+- **Tests**: the House harness (`scripts/drive-online.ts`): a year with the scripted player playing the
+  player's house, St Pol and Doria from each one's own view; a peer fed the orders shuffled in uneven
+  stretches matches at every weekly checkpoint, a peer joining from a save reaches the same game, an
+  order taken left out gives another game, the clock refused by order, late orders dropped. The relay's
+  tests: pace, the slowest-wins rule and its limits, pause, resume, the pause running out, the limit of
+  three; a ticket's pace and one out of range; and the House played through the real relay by two
+  browsers at its own pace, matching at every shared week (96 checks).
+
+Still to come for §4.6: per-house alerts and the ledger; the portal's match record and tickets for the
+House; the screens (the clock controls send `speed`, `pause` and `resume`).

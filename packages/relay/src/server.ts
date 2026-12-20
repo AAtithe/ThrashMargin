@@ -80,7 +80,7 @@ export function startRelay(opts: RelayOptions): Promise<Relay> {
         if ('refused' in t) return refuse(t.refused);
         let r = rooms.get(t.m);
         if (!r) {
-          r = new Room(t.m, t.n, now());
+          r = new Room(t.m, t.n, now(), t.r ?? opts.tickMs ?? TICK_MS);
           rooms.set(t.m, r);
         }
         if (r.seats !== t.n) return refuse('The ticket does not match the room');
@@ -97,6 +97,10 @@ export function startRelay(opts: RelayOptions): Promise<Relay> {
         const why = room.order(seat, msg.action, now());
         if (why) send({ t: 'dropped', reason: why });
       } else if (msg.t === 'hash') room.hash(seat, msg.tick, msg.hash);
+      else if (msg.t === 'speed' || msg.t === 'pause' || msg.t === 'resume') {
+        const why = msg.t === 'speed' ? room.speed(seat, msg.ms) : msg.t === 'pause' ? room.pause(seat, now()) : room.resume();
+        if (why) send({ t: 'dropped', reason: why });
+      }
       else if (msg.t === 'over') room.end(typeof msg.reason === 'string' ? msg.reason : 'The battle is over');
       else if (msg.t === 'leave') {
         room.depart(seat, send, now());
@@ -115,10 +119,10 @@ export function startRelay(opts: RelayOptions): Promise<Relay> {
   const clock = setInterval(() => {
     const t = now();
     for (const [id, r] of rooms) {
-      r.advance();
+      r.due(t);
       if (r.emptySince !== null && t - r.emptySince > IDLE_MS) rooms.delete(id);
     }
-  }, opts.tickMs ?? TICK_MS);
+  }, Math.min(opts.tickMs ?? TICK_MS, 20));
 
   return new Promise(resolve => {
     server.listen(opts.port ?? 8787, () => {

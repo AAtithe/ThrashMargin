@@ -14,10 +14,15 @@ import { personOrders } from '../../fireline/scripts/drive-lockstep';
 import { LockstepLink } from '../../fireline/src/online/lockstepClient';
 import { seatView } from '../../fireline/src/sim/seatView';
 import { processAction } from '../../fireline/src/sim/actions';
-import { MAX_ORDERS_PER_SECOND, ORDER_DELAY, Room } from '../src/room';
+import { MAX_ORDERS_PER_SECOND, MAX_PAUSE_MS, MAX_PAUSES, ORDER_DELAY, Room } from '../src/room';
 import { startRelay } from '../src/server';
 import { readTicket, signTicket, type Ticket } from '../src/ticket';
 import { signRelayTicket } from '../../../shared/portal/server/relayTicket';
+import { advanceTo as houseAdvance, stateHash as houseHash, type HouseOrder } from '../../house-of-niccolo/src/sim/lockstep';
+import { createInitialState as newHouseGame } from '../../house-of-niccolo/src/sim/state';
+import { houseView } from '../../house-of-niccolo/src/sim/online';
+import { botTurn } from '../../house-of-niccolo/scripts/bot';
+import type { GameState as HouseState, GameAction as HouseAction, HouseId } from '../../house-of-niccolo/src/sim/types';
 
 let passed = 0;
 let failed = 0;
@@ -131,6 +136,43 @@ function room(): void {
   ok(f.tick === 2 && fa.at(-1).t === 'wait' && fa.at(-1).missing.join() === '2', 'room: a seat dropping (not leaving) still stops the clock');
   f.depart(0, sendA, T0);
   ok(!f.running, 'room: with everyone gone or departed, nothing runs');
+  // Pace, speed and pause (the agreed rule: the slowest pace wins; anyone may pause, with a limit).
+  const c = new Room('c', 2, T0, 1000);
+  const cs: any[] = [];
+  c.join(0, m => cs.push(m));
+  c.join(1, () => {});
+  ok(cs[0].ms === 1000 && cs[0].pausesLeft.join() === `${MAX_PAUSES},${MAX_PAUSES}`, 'clock: a game\'s own pace (a day a second), and each seat\'s pauses, are on the welcome');
+  c.due(T0);
+  c.due(T0 + 500);
+  ok(c.tick === 1, 'clock: one tick, then nothing before its pace is up');
+  c.due(T0 + 1000);
+  ok(c.tick === 2, 'clock: the next when it is');
+  ok(c.speed(0, 4000) === null && c.ms === 4000, 'clock: a seat asks for slower, and gets it');
+  c.speed(1, 250);
+  ok(c.ms === 4000, 'clock: another asking for faster does not overrule it: the slowest pace wins');
+  c.speed(0, 999_999);
+  ok(c.ms === 4000, 'clock: no slower than four times the game\'s pace');
+  c.speed(0, 1);
+  ok(c.ms === 250, 'clock: and no faster than a quarter of it');
+  ok(cs.some(m => m.t === 'clock' && m.ms === 250), 'clock: every change is told to every seat');
+  c.speed(0, 1000);
+  c.speed(1, 1000);
+  ok(c.pause(1, T0 + 2000) === null && c.pausedBy === 1, 'pause: a seat pauses the clock');
+  const t0 = c.tick;
+  c.due(T0 + 5000);
+  ok(c.tick === t0, 'pause: nothing moves while paused');
+  ok(c.pause(0, T0 + 5000) !== null, 'pause: not twice at once');
+  ok(c.resume() === null && c.pausedBy === null, 'pause: any seat resumes it');
+  c.due(T0 + 6000);
+  ok(c.tick === t0 + 1, 'pause: and the clock runs again');
+  c.pause(1, T0 + 7000);
+  c.due(T0 + 7000 + MAX_PAUSE_MS - 1);
+  ok(c.pausedBy === 1, 'pause: a pause holds for its full minute');
+  c.due(T0 + 7000 + MAX_PAUSE_MS);
+  ok(c.pausedBy === null && c.tick === t0 + 2, 'pause: and ends on its own after it');
+  c.pause(1, T0 + 100_000);
+  c.resume();
+  ok(c.pausesLeft[1] === 0 && c.pause(1, T0 + 100_001) !== null && c.pause(0, T0 + 100_001) === null, `pause: ${MAX_PAUSES} each and no more; the other seat still has its own`);
   const e = new Room('e', 2, T0);
   e.join(0, () => {});
   e.join(1, () => {});
@@ -209,6 +251,11 @@ async function network(): Promise<void> {
     const b2 = await client(port, signTicket(SECRET, { m: 'net', s: 1, n: 2, u: 'ben', e: exp }));
     const wb = await b2.when(m => m.t === 'welcome');
     ok(wb.orders.length === 1 && wb.nextSeq === 1, 'service: Ben comes back to the whole log');
+    const paced = await client(port, signTicket(SECRET, { m: 'paced', s: 0, n: 2, u: 'ann', e: exp, r: 40 }));
+    ok((await paced.when(m => m.t === 'welcome')).ms === 40 && relay.rooms.get('paced')!.baseMs === 40, 'service: a ticket\'s pace sets the game\'s clock');
+    paced.ws.close();
+    const tooFast = await client(port, signTicket(SECRET, { m: 'fast', s: 0, n: 2, u: 'ann', e: exp, r: 5 }));
+    ok((await tooFast.when(m => m.t === 'refused')).reason === 'The ticket names no pace', 'service: a pace out of range is refused');
     const first = await client(port, 'garbage');
     ok((await first.when(m => m.t === 'refused')).reason === 'Not a ticket', 'service: garbage is refused');
     a.ws.close();
@@ -449,6 +496,58 @@ async function four(): Promise<void> {
   }
 }
 
+/**
+ * The House of Niccolò through the real relay at its own pace: a tick is a day. Two browsers, the
+ * player's house and St Pol played by a person, each giving the scripted player's orders from its own
+ * view every ten days; the relay stamps them a day ahead. Every shared weekly checkpoint must match.
+ */
+async function house(): Promise<void> {
+  const relay = await startRelay({ secret: SECRET, port: 0, tickMs: 3 });
+  try {
+    const start = newHouseGame('relay-house', 'Claes', { seed: 'relay-house', createdAt: 0, mode: 'free', variety: false, goal: null, people: ['stpol'] });
+    const houses: HouseId[] = ['player', 'stpol'];
+    const peers = await Promise.all([0, 1].map(async seat => {
+      const c = await client(relay.port(), signTicket(SECRET, { m: 'house', s: seat, n: 2, u: `h${seat}`, e: Date.now() + 60_000, r: 20 }));
+      const peer = { c, state: start as HouseState, orders: [] as HouseOrder[], hashes: new Map<number, string>(), given: -1, upTo: 0 };
+      const take = (m: any) => {
+        if (m.t === 'welcome') for (const o of m.orders) peer.orders.push({ day: start.day + o.tick, house: houses[o.side], seq: o.seq, action: o.action });
+        if (m.t === 'order') peer.orders.push({ day: start.day + m.order.tick, house: houses[m.order.side], seq: m.order.seq, action: m.order.action });
+        if (m.t === 'frame' || m.t === 'go' || m.t === 'welcome') peer.upTo = Math.max(peer.upTo, m.upTo);
+        while (peer.state.day < start.day + peer.upTo) {
+          const d = peer.state.day;
+          if ((d - start.day) % 10 === 0 && d > peer.given) {
+            peer.given = d;
+            const log = { tried: 0, accepted: 0, orders: [] as HouseAction[] };
+            botTurn(houseView(peer.state, houses[seat]), log);
+            for (const action of log.orders) if (action.type !== 'ADVANCE' && action.type !== 'READ_CHAPTER') c.send({ t: 'order', action });
+          }
+          peer.state = houseAdvance(peer.state, peer.orders.filter(o => o.day >= d), d + 1).state;
+          if ((peer.state.day - start.day) % 7 === 0) peer.hashes.set(peer.state.day, houseHash(peer.state));
+        }
+      };
+      for (const m of c.got) take(m);
+      c.ws.addEventListener('message', ev => take(JSON.parse(String(ev.data))));
+      return peer;
+    }));
+    await peers[0].c.when(m => m.t === 'frame' && m.upTo >= 200, 60_000);
+    await new Promise(r => setTimeout(r, 100));
+    let same = 0;
+    let first = -1;
+    for (const [d, h] of peers[0].hashes) {
+      const o = peers[1].hashes.get(d);
+      if (o === undefined) continue;
+      if (o === h) same++;
+      else if (first < 0) first = d;
+    }
+    const room = relay.rooms.get('house')!;
+    ok(room.baseMs === 20 && room.log.some(o => o.side === 1) && room.log.some(o => o.side === 0), `house: both houses' orders went through the relay at the House's pace (${room.log.length} orders)`);
+    ok(first < 0 && same > 20, `house: the two browsers' games match at every shared week (${same}${first >= 0 ? `, first apart on day ${first}` : ''})`);
+    for (const p of peers) p.c.ws.close();
+  } finally {
+    await relay.close();
+  }
+}
+
 (async () => {
   tickets();
   room();
@@ -456,6 +555,7 @@ async function four(): Promise<void> {
   await battles();
   await links();
   await four();
+  await house();
   console.log(`relay: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => {

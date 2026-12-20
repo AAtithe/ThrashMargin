@@ -960,3 +960,7 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   `personal.rel`), the agents' missions use the sender's, and a rival's scheme in a game with people
   falls on one of them by the dice and runs in their view (`src/sim/seat.ts`), never touching the
   player's records. `IDENTITY` unchanged. See `multiplayer-scope.md` §9, phase 6 step 2.
+- **2026-12-21.** Online, step 3: the shared day clock. Orders are stamped with the day they take
+  effect and applied in one order by every browser (`src/sim/lockstep.ts`); nobody's order moves the
+  clock. The relay runs it at the House's pace, the slowest pace any player asks for, with three pauses of
+  up to a minute each. See `multiplayer-scope.md` §9, phase 6 step 3.

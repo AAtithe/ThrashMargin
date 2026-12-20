@@ -11,6 +11,9 @@ import { houseView, personalOf, processActionFor, swapHouses } from '../src/sim/
 import { createInitialState } from '../src/sim/state';
 import type { AiHouseId, GameAction, GameState, HouseId } from '../src/sim/types';
 import { creditLimit, makeUnit } from '../src/sim/world';
+import { advanceTo, CHECK_EVERY, ORDER_DELAY, stateHash, type HouseOrder } from '../src/sim/lockstep';
+import { migrateState } from '../src/sim/state';
+import { botTurn } from './bot';
 
 type Check = (ok: unknown, what: string) => void;
 
@@ -196,6 +199,96 @@ function schemes(check: Check): void {
   check(JSON.stringify(advance(game('schemes-plain'), 400)) === JSON.stringify(advance(game('schemes-plain'), 400)), 'schemes: without people, the same seed gives the same game');
 }
 
+interface Played {
+  start: GameState;
+  log: HouseOrder[];
+  hashes: Map<number, string>;
+  saves: Map<number, string>;
+  end: GameState;
+  refused: number;
+}
+
+/** Peer A: the scripted player plays every person's house from its own view every ten days; one day at a time. */
+function playA(seed: string, days: number, people: AiHouseId[]): Played {
+  const start = game(seed, people);
+  const houses: HouseId[] = ['player', ...people];
+  const seq: Record<string, number> = {};
+  const log: HouseOrder[] = [];
+  const hashes = new Map<number, string>();
+  const saves = new Map<number, string>();
+  let pending: HouseOrder[] = [];
+  let s = start;
+  let refused = 0;
+  const end = start.day + days;
+  while (s.day < end && s.status === 'active') {
+    if (s.day % CHECK_EVERY === 0) hashes.set(s.day, stateHash(s));
+    if ((s.day - start.day) % 120 === 60) saves.set(s.day, JSON.stringify(s));
+    if ((s.day - start.day) % 10 === 0)
+      for (const h of houses) {
+        const bl = { tried: 0, accepted: 0, orders: [] as GameAction[] };
+        botTurn(houseView(s, h), bl);
+        for (const action of bl.orders) {
+          if (action.type === 'ADVANCE' || action.type === 'READ_CHAPTER') continue;
+          const o: HouseOrder = { day: s.day + ORDER_DELAY, house: h, seq: (seq[h] = (seq[h] ?? -1) + 1), action };
+          log.push(o);
+          pending.push(o);
+        }
+      }
+    const r = advanceTo(s, pending, s.day + 1);
+    refused += r.report.refused;
+    pending = pending.filter(o => o.day >= s.day + 1);
+    s = r.state;
+  }
+  hashes.set(s.day, stateHash(s));
+  return { start, log, hashes, saves, end: s, refused };
+}
+
+function desync(check: Check): void {
+  const a = playA('lock', 360, ['stpol', 'doria']);
+  const by = (h: HouseId) => a.log.filter(o => o.house === h).length;
+  check(by('player') > 10 && by('stpol') > 10 && by('doria') > 10, `lockstep: all three people gave orders (player ${by('player')}, St Pol ${by('stpol')}, Doria ${by('doria')})`);
+  check(a.end.units.filter(u => u.owner === 'stpol').length > game('lock', ['stpol', 'doria']).units.filter(u => u.owner === 'stpol').length || a.end.houses.stpol.stats.tradeProfit !== 0,
+    'lockstep: St Pol, played by a person, traded or grew');
+  // Peer B: the same orders shuffled, the days advanced in uneven stretches.
+  let x = 12345;
+  const rand = () => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 4294967296);
+  const shuffled = a.log.slice();
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  let s = a.start;
+  let first = -1;
+  let same = 0;
+  while (s.day < a.end.day) {
+    const nextCheck = (Math.floor(s.day / CHECK_EVERY) + 1) * CHECK_EVERY;
+    const to = Math.min(s.day + 1 + Math.floor(rand() * 23), nextCheck, a.end.day);
+    s = advanceTo(s, shuffled.filter(o => o.day >= s.day), to).state;
+    const want = a.hashes.get(s.day);
+    if (want === undefined) continue;
+    if (want === stateHash(s)) same++;
+    else if (first < 0) first = s.day;
+  }
+  check(first < 0 && same > 40, `lockstep: a peer fed the orders shuffled matches at every checkpoint (${same}${first >= 0 ? `, first apart on day ${first}` : ''})`);
+  // Peer C joins late from a save and replays the rest.
+  const [day, saved] = [...a.saves.entries()].pop()!;
+  const loaded = migrateState(JSON.parse(saved)) as GameState;
+  check(stateHash(loaded) === stateHash(JSON.parse(saved)), `lockstep: the game read back from a save on day ${day} hashes as it was`);
+  check(stateHash(advanceTo(loaded, a.log.filter(o => o.day >= day), a.end.day).state) === a.hashes.get(a.end.day), 'lockstep: a peer joining from that save reaches the same game');
+  // The hash sees orders: one fewer, another game.
+  // (An order the game refused changes nothing, so try St Pol's first few until one that was taken.)
+  let differs = 0;
+  for (const dropped of a.log.filter(o => o.house === 'stpol').slice(0, 8))
+    if (stateHash(advanceTo(a.start, a.log.filter(o => o !== dropped), a.end.day).state) !== a.hashes.get(a.end.day)) differs++;
+  check(differs > 0, `lockstep: leaving out one order St Pol gave gives another game (${differs} of 8 did)`);
+  // The clock is nobody's: an order to advance is refused even for the player.
+  const t = game('clock', ['stpol']);
+  const r = advanceTo(t, [{ day: t.day, house: 'player', seq: 0, action: { type: 'ADVANCE', days: 30 } }], t.day + 1);
+  check(r.report.refused === 1 && r.state.day === t.day + 1, 'lockstep: an order to move the clock is refused, the player\'s too');
+  const late = advanceTo(advance(t, 5), [{ day: t.day, house: 'player', seq: 0, action: { type: 'BORROW', amount: 100 } }], t.day + 7);
+  check(late.report.late === 1, 'lockstep: an order for a day already past is late');
+}
+
 export const onlineSections: [string, (check: Check) => void][] = [
   ['online: people in rival seats', seats],
   ['online: the computer stands aside', computerStandsAside],
@@ -205,4 +298,5 @@ export const onlineSections: [string, (check: Check) => void][] = [
   ['online: a person\'s loans are their own', loans],
   ['online: a person\'s agents set their own relations', agents],
   ['online: the rivals scheme against every person', schemes],
+  ['online: lockstep, in step through shuffled orders and a late join', desync],
 ];

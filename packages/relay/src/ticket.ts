@@ -21,6 +21,8 @@ export interface Ticket {
   u: string;
   /** When the ticket stops being accepted, in ms since 1970. */
   e: number;
+  /** The game's pace, milliseconds a tick (20 to 10,000). Absent: the relay's own, a tenth of a second. */
+  r?: number;
 }
 
 /** How long a ticket is good for: long enough to connect, short enough that a leaked one is soon useless. */
@@ -56,5 +58,6 @@ export function readTicket(secret: string, raw: unknown, now: number): Ticket | 
   if (!Number.isInteger(t.s) || t.s! < 0 || t.s! >= t.n!) return { refused: 'The ticket names no seat' };
   if (typeof t.u !== 'string' || typeof t.e !== 'number') return { refused: 'Not a ticket' };
   if (t.e <= now) return { refused: 'The ticket has expired' };
+  if (t.r !== undefined && (!Number.isInteger(t.r) || t.r < 20 || t.r > 10_000)) return { refused: 'The ticket names no pace' };
   return t as Ticket;
 }

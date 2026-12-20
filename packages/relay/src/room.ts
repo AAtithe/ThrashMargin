@@ -24,6 +24,10 @@ export const MAX_ORDER_BYTES = 4096;
 export const MAX_ORDERS_PER_SECOND = 40;
 /** The longest battle the relay keeps: two hours of ticks, then the room ends it. */
 export const MAX_TICKS = 2 * 60 * 60 * 10;
+/** Pauses each seat may call in one game (the agreed rule: anyone may pause, with a limit). */
+export const MAX_PAUSES = 3;
+/** The longest a pause lasts before the clock runs again on its own. */
+export const MAX_PAUSE_MS = 60_000;
 
 export interface Order {
   tick: number;
@@ -51,10 +55,23 @@ export class Room {
   private sent: { second: number; count: number }[];
   /** When the room last had nobody in it, for the server to clear idle rooms. */
   emptySince: number | null;
+  /** The game's own pace: milliseconds a tick (Fireline's a tenth of a second, a day in the House). */
+  readonly baseMs: number;
+  /** Each seat's asked-for pace; the clock runs at the slowest of those still in (the agreed rule). */
+  private prefs: number[];
+  /** The seat that paused the clock, and when the pause runs out; null while it runs. */
+  pausedBy: number | null = null;
+  private pausedUntil = 0;
+  /** Pauses each seat has left. */
+  pausesLeft: number[];
+  private nextAt = 0;
 
-  constructor(id: string, seats: number, now: number) {
+  constructor(id: string, seats: number, now: number, baseMs = TICK_MS) {
     this.id = id;
     this.seats = seats;
+    this.baseMs = baseMs;
+    this.prefs = Array(seats).fill(baseMs);
+    this.pausesLeft = Array(seats).fill(MAX_PAUSES);
     this.conns = Array(seats).fill(null);
     this.departed = Array(seats).fill(false);
     this.seq = Array(seats).fill(0);
@@ -86,7 +103,7 @@ export class Room {
     if (old) old({ t: 'gone', reason: 'This seat was opened somewhere else' });
     this.conns[seat] = send;
     this.emptySince = null;
-    send({ t: 'welcome', seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended });
+    send({ t: 'welcome', seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended, ...this.clock() });
     this.tellWaiting();
     return true;
   }
@@ -163,6 +180,61 @@ export class Room {
     if (this.ended !== null) return;
     this.ended = reason.slice(0, 200);
     this.broadcast({ t: 'ended', reason: this.ended, upTo: this.tick });
+  }
+
+  /** Milliseconds a tick now: the slowest pace asked for by a seat still in the game. */
+  get ms(): number {
+    let ms = 0;
+    this.prefs.forEach((p, i) => {
+      if (!this.departed[i]) ms = Math.max(ms, p);
+    });
+    return ms || this.baseMs;
+  }
+
+  private clock() {
+    return { ms: this.ms, prefs: this.prefs.slice(), pausedBy: this.pausedBy, pausesLeft: this.pausesLeft.slice() };
+  }
+
+  /** A seat asks for a pace: from a quarter to four times the game's own. The slowest asked for wins. */
+  speed(seat: number, ms: unknown): string | null {
+    if (typeof ms !== 'number' || !Number.isFinite(ms)) return 'Not a pace';
+    this.prefs[seat] = Math.round(Math.min(this.baseMs * 4, Math.max(this.baseMs / 4, ms)));
+    this.broadcast({ t: 'clock', ...this.clock() });
+    return null;
+  }
+
+  /** A seat pauses the clock: once at a time, MAX_PAUSES times a game, for at most MAX_PAUSE_MS. */
+  pause(seat: number, now: number): string | null {
+    if (this.pausedBy !== null) return 'The clock is already paused';
+    if (this.pausesLeft[seat] <= 0) return 'You have used your pauses';
+    this.pausesLeft[seat]--;
+    this.pausedBy = seat;
+    this.pausedUntil = now + MAX_PAUSE_MS;
+    this.broadcast({ t: 'clock', ...this.clock() });
+    return null;
+  }
+
+  /** Any seat resumes a paused clock. */
+  resume(): string | null {
+    if (this.pausedBy === null) return 'The clock is running';
+    this.pausedBy = null;
+    this.broadcast({ t: 'clock', ...this.clock() });
+    return null;
+  }
+
+  /**
+   * The server's clock calls this often: when the room runs, is not paused, and its next tick is due at
+   * the room's pace, the clock moves one tick. A pause that has run out ends on its own.
+   */
+  due(now: number): void {
+    if (!this.running) return;
+    if (this.pausedBy !== null) {
+      if (now < this.pausedUntil) return;
+      this.resume();
+    }
+    if (now < this.nextAt) return;
+    this.nextAt = now + this.ms;
+    this.advance();
   }
 
   /** One tick of the clock, while every seat is here: everyone may advance to the new tick. */

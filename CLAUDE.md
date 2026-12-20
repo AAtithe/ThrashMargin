@@ -197,7 +197,8 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   loans, battles and relations with every house in `personal`, and the money rules per person
   (`houseMoney`). Anything run for a person goes through `enterHouse`/`leaveHouse` (`src/sim/seat.ts`), so
   it never touches the player's records; a rival's scheme picks a person by the dice only when people play.
-  Not yet on the clock or the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  Its lockstep is `src/sim/lockstep.ts` (orders stamped with a day; the relay runs the House's pace, the
+  slowest any player asks for, with limited pauses). Not yet on the portal or the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
