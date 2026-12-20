@@ -13,7 +13,7 @@ export default function SoundToggle({ style, className }: { style?: React.CSSPro
       aria-label={on ? 'Sound on. Switch it off' : 'Sound off. Switch it on'}
       title={on ? 'Sound is on. Click to mute' : 'Sound is off. Click to turn it on'}
       className={className}
-      // Given a className (the Race of Scorpions bar passes rs-btn), the class styles it.
+      // Given a className (the Three Stag Race bar passes ts-btn), the class styles it.
       style={className ? style : {
         background: 'transparent',
         border: '1px solid var(--portal-btn-rule)',

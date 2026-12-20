@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getToken, setToken, setStoredUser, rememberPreference, setRememberPreference } from '../lib/token';
 import PortalNav from '../components/PortalNav';
-import { ScorpionMark } from '../lib/PortalNav';
 
 const API = import.meta.env.VITE_API_URL ?? '';
 
@@ -17,7 +16,7 @@ function destination(): string {
 
 /**
  * The game a sign-in is for, so the card names it. A sign-in for the welcome page itself, or for
- * no game in this list, names the suite: Race of Scorpions.
+ * no game in this list, names the suite: Three Stag Race.
  */
 const GAME_TITLES: { prefix: string; title: string; subtitle: string }[] = [
   { prefix: '/thrash-margin/', title: 'Thrash Margin', subtitle: 'Territory · Economy · Conquest' },
@@ -32,7 +31,7 @@ const GAME_TITLES: { prefix: string; title: string; subtitle: string }[] = [
 ];
 
 export default function Login() {
-  // `?mode=register` opens on the register tab: the Race of Scorpions page's "Create an account".
+  // `?mode=register` opens on the register tab: the Three Stag Race page's "Create an account".
   const [mode, setMode] = useState<'login' | 'register'>(() =>
     new URLSearchParams(window.location.search).get('mode') === 'register' ? 'register' : 'login');
   const [username, setUsername] = useState('');
@@ -99,8 +98,8 @@ export default function Login() {
       <PortalNav variant="header" />
       <div style={s.page}>
         <div style={s.card}>
-        <div style={s.mark}><ScorpionMark size={52} /></div>
-        <h1 style={s.title}>{game?.title ?? 'Race of Scorpions'}</h1>
+        <p style={s.kicker}>Three Stag Race</p>
+        <h1 style={s.title}>{game?.title ?? 'Welcome'}</h1>
         <p style={s.subtitle}>{game?.subtitle ?? 'Strategy · Trade · Racing · One account'}</p>
 
         <div style={s.tabs} role="group" aria-label="Sign in or register">
@@ -137,11 +136,11 @@ export default function Login() {
           {error && <p style={s.error}>{error}</p>}
           {notice && !error && <p style={s.notice} role="status">{notice}</p>}
           <button style={s.btn} type="submit" disabled={loading}>
-            {loading ? '…' : game ? (mode === 'login' ? 'Sign in →' : 'Create account →') : mode === 'login' ? 'Enter campaign' : 'Begin campaign'}
+            {loading ? '…' : mode === 'login' ? 'Sign in →' : 'Create account →'}
           </button>
         </form>
         <p style={{ fontSize: 12, color: 'var(--portal-soft)', textAlign: 'center', margin: '14px 0 0', lineHeight: 1.5 }}>
-          What we keep about you, and how to delete it: <a href="/privacy.html" style={{ color: 'var(--tm-portal-link-text)' }}>privacy notice</a>
+          What we keep about you, and how to delete it: <a href="/privacy.html" style={{ color: 'var(--ts-ink-head)' }}>privacy notice</a>
         </p>
         </div>
       </div>
@@ -150,25 +149,28 @@ export default function Login() {
   );
 }
 
-// The Race of Scorpions look (--rs-* in portal.css, the public page's palette): this page is the step
-// between the public page and the games, so it wears the same paper, ink and terracotta.
-const FONT = 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif';
+// The Three Stag Race look (--ts-* in portal.css, the public page's palette): black on white, or
+// white on black, with square buttons and fine rules. This page is the step between the public page
+// and the games, so it wears the same.
+const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif';
+const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif';
+const CAPS: React.CSSProperties = { textTransform: 'uppercase', letterSpacing: '0.16em', fontSize: 12, fontWeight: 500 };
 const s: Record<string, React.CSSProperties> = {
-  outer:   { minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--rs-bar)' },
-  page:    { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FONT, padding: '32px 16px' },
-  card:    { background: 'var(--rs-card)', border: '2px solid var(--rs-card-edge)', borderRadius: 20, boxShadow: '0 5px 0 var(--rs-card-edge)', padding: 'clamp(28px, 8vw, 40px) clamp(20px, 8vw, 44px)', width: 436, maxWidth: '100%', boxSizing: 'border-box' },
-  mark:    { display: 'flex', justifyContent: 'center', margin: '0 0 12px' },
-  title:   { color: 'var(--rs-ink-head)', fontSize: 28, fontWeight: 850, margin: '0 0 4px', letterSpacing: -0.5, textAlign: 'center' },
-  subtitle:{ color: 'var(--rs-ink-soft)', margin: '0 0 24px', fontSize: 14, textAlign: 'center' },
-  tabs:    { display: 'flex', gap: 4, marginBottom: 20, background: 'var(--rs-raised)', borderRadius: 999, padding: 4 },
-  tabOn:   { flex: 1, minHeight: 40, border: 'none', background: 'var(--rs-ink-head)', color: 'var(--rs-on-ink)', cursor: 'pointer', borderRadius: 999, fontSize: 14, fontWeight: 750, fontFamily: FONT },
-  tabOff:  { flex: 1, minHeight: 40, border: 'none', background: 'transparent', color: 'var(--rs-ink-soft)', cursor: 'pointer', borderRadius: 999, fontSize: 14, fontWeight: 650, fontFamily: FONT },
-  form:    { display: 'flex', flexDirection: 'column', gap: 10 },
-  input:   { minHeight: 44, padding: '9px 14px', background: 'var(--rs-bar)', border: '2px solid var(--rs-card-edge)', borderRadius: 12, color: 'var(--rs-ink-head)', fontSize: 15, outline: 'none', fontFamily: FONT },
-  remember:{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 14, color: 'var(--rs-ink)', cursor: 'pointer' },
-  check:   { width: 20, height: 20, margin: 0, accentColor: 'var(--rs-brand)' },
-  hint:    { color: 'var(--rs-ink-soft)', fontSize: 13, margin: '-4px 0 0', lineHeight: 1.45 },
+  outer:   { minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--ts-bar)' },
+  page:    { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: SANS, padding: '40px 16px' },
+  card:    { background: 'var(--ts-card)', border: '1px solid var(--ts-card-edge)', padding: 'clamp(28px, 8vw, 48px) clamp(20px, 8vw, 48px)', width: 440, maxWidth: '100%', boxSizing: 'border-box' },
+  kicker:  { ...CAPS, color: 'var(--ts-ink-soft)', textAlign: 'center', margin: '0 0 14px', letterSpacing: '0.28em' },
+  title:   { color: 'var(--ts-ink-head)', fontFamily: SERIF, fontSize: 32, fontWeight: 400, margin: '0 0 6px', textAlign: 'center' },
+  subtitle:{ color: 'var(--ts-ink-soft)', margin: '0 0 28px', fontSize: 14, textAlign: 'center' },
+  tabs:    { display: 'flex', marginBottom: 24, borderBottom: '1px solid var(--ts-card-edge)' },
+  tabOn:   { ...CAPS, flex: 1, minHeight: 44, border: 'none', borderBottom: '2px solid var(--ts-ink-head)', marginBottom: -1, background: 'transparent', color: 'var(--ts-ink-head)', cursor: 'pointer', fontFamily: SANS },
+  tabOff:  { ...CAPS, flex: 1, minHeight: 44, border: 'none', borderBottom: '2px solid transparent', marginBottom: -1, background: 'transparent', color: 'var(--ts-ink-soft)', cursor: 'pointer', fontFamily: SANS },
+  form:    { display: 'flex', flexDirection: 'column', gap: 12 },
+  input:   { minHeight: 48, padding: '10px 14px', background: 'var(--ts-card)', border: '1px solid var(--ts-chip-edge)', borderRadius: 0, color: 'var(--ts-ink-head)', fontSize: 15, outline: 'none', fontFamily: SANS },
+  remember:{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 14, color: 'var(--ts-ink)', cursor: 'pointer' },
+  check:   { width: 20, height: 20, margin: 0, accentColor: 'var(--ts-ink-head)' },
+  hint:    { color: 'var(--ts-ink-soft)', fontSize: 13, margin: '-4px 0 0', lineHeight: 1.45 },
   error:   { color: 'var(--portal-bad)', fontSize: 13, margin: 0 },
   notice:  { color: 'var(--portal-good)', fontSize: 14, margin: 0, lineHeight: 1.45 },
-  btn:     { marginTop: 8, minHeight: 48, padding: '10px 0', background: 'var(--rs-brand)', border: 'none', borderRadius: 999, boxShadow: '0 4px 0 var(--rs-ink-head)', color: 'var(--rs-on-brand)', fontWeight: 800, fontSize: 16, cursor: 'pointer', fontFamily: FONT },
+  btn:     { ...CAPS, marginTop: 10, minHeight: 52, padding: '12px 0', background: 'var(--ts-ink-head)', border: '1px solid var(--ts-ink-head)', borderRadius: 0, color: 'var(--ts-on-ink)', cursor: 'pointer', fontFamily: SANS },
 };

@@ -4,13 +4,14 @@ import ThemeToggle from './ThemeToggle';
 import MotionToggle from './MotionToggle';
 
 /**
- * The Race of Scorpions bar: the one strip that is the same in every game, on the welcome page's
- * header and on the public Race of Scorpions page (landing/race-of-scorpions/), so moving between
+ * The Three Stag Race bar: the one strip that is the same in every game, on the welcome page's
+ * header and on the public Three Stag Race page (landing/three-stag-race/), so moving between
  * them never feels like changing sites. It used to be nine hand-kept copies that had drifted apart
  * (different game orders, two without the motion switch); it is now this one file, copied into each
  * game by scripts/sync-shared.mjs.
  *
- * Its colours are its own (--rs-* in portal.css), not the game's palette and not the --portal-*
+ * No crest, by the owner's choice: the name alone, in spaced capitals. Its colours are its own
+ * (--ts-* in portal.css), not the game's palette and not the --portal-*
  * values the games' own header buttons reuse, so the bar looks identical everywhere and repainting it
  * can never make a game's buttons unreadable.
  *
@@ -25,7 +26,7 @@ interface Game {
   optIn?: boolean;
 }
 
-/** The order of the Race of Scorpions page: the easiest first game first. */
+/** The order of the Three Stag Race page: the easiest first game first. */
 const GAMES: Game[] = [
   { key: 'tea_race', label: 'The Tea Race', path: '/tea-race/' },
   { key: 'mahjong', label: 'Mahjong', path: '/mahjong/' },
@@ -38,21 +39,6 @@ const GAMES: Game[] = [
   { key: 'wedding', label: 'Wedding planner', path: '/wedding/', optIn: true },
 ];
 
-/** The coin and scorpion: the Race of Scorpions mark, as on the public page. */
-export function ScorpionMark({ size = 26 }: { size?: number }) {
-  return (
-    <svg className="rs-mark" viewBox="0 0 64 64" width={size} height={size} aria-hidden="true" focusable="false">
-      <circle cx="32" cy="32" r="30" className="rs-mark-coin" strokeWidth="3" />
-      <g fill="none" className="rs-mark-scorp" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M24 44c-5 0-8-3-8-8s4-8 10-8h10c5 0 8-3 8-8 0-3-2-6-4-7" />
-        <path d="M41 12l-5 2 3 4" />
-        <ellipse cx="27" cy="45" rx="6" ry="4.5" />
-        <path d="M21 48l-5 5M33 48l5 5M22 42l-5-2M32 42l5-2" />
-      </g>
-    </svg>
-  );
-}
-
 interface PortalNavProps {
   variant?: 'header' | 'footer';
   /** A game's own switches (The House of Niccolò's sound), placed beside light/dark and motion. */
@@ -62,6 +48,9 @@ interface PortalNavProps {
 export default function PortalNav({ variant = 'header', extra }: PortalNavProps) {
   const user = getStoredUser();
   const here = typeof window === 'undefined' ? '' : window.location.pathname;
+  // The account pages (sign-in, profile, feedback, admin) live under Thrash Margin's address but
+  // belong to the whole site: on them, no game is marked as the one you are in.
+  const sitePage = /^\/thrash-margin\/(login|profile|feedback|admin)\b/.test(here);
   // Games the account has not been given are left out (Admin page, Game access). A courtesy only:
   // the server refuses them regardless (api/play/[kind].ts). Signed out, every public game is listed,
   // since each lobby then offers sign-in. An opt-in game is listed only when the account's list names
@@ -71,19 +60,18 @@ export default function PortalNav({ variant = 'header', extra }: PortalNavProps)
   const signIn = `/thrash-margin/login?next=${encodeURIComponent(here || '/')}`;
 
   return (
-    <nav className={`portal-nav rs-bar rs-bar--${variant}`} aria-label="Race of Scorpions">
-      <a href="/" className="rs-brand" aria-label="Race of Scorpions, all games">
-        <ScorpionMark />
-        <span className="rs-brand-text">Race of Scorpions</span>
+    <nav className={`portal-nav ts-bar ts-bar--${variant}`} aria-label="Three Stag Race">
+      <a href="/" className="ts-brand" aria-label="Three Stag Race, all games">
+        <span className="ts-brand-text">Three Stag Race</span>
       </a>
-      <div className="portal-nav-links rs-games">
+      <div className="portal-nav-links ts-games">
         {games.map(g => {
-          const current = here.startsWith(g.path);
+          const current = !sitePage && here.startsWith(g.path);
           return (
             <a
               key={g.key}
               href={g.path}
-              className="portal-nav-link rs-game"
+              className="portal-nav-link ts-game"
               data-game={g.key}
               aria-current={current ? 'page' : undefined}
             >
@@ -92,27 +80,27 @@ export default function PortalNav({ variant = 'header', extra }: PortalNavProps)
           );
         })}
       </div>
-      <div className="portal-nav-right rs-account">
-        <a href="/thrash-margin/feedback" className="portal-nav-link rs-link">
+      <div className="portal-nav-right ts-account">
+        <a href="/thrash-margin/feedback" className="portal-nav-link ts-link">
           Feedback
         </a>
         {/* Shown to admins only, as a courtesy: every admin endpoint checks users.role. */}
         {user?.isAdmin && (
-          <a href="/thrash-margin/admin" className="portal-nav-link rs-link">
+          <a href="/thrash-margin/admin" className="portal-nav-link ts-link">
             Admin
           </a>
         )}
         {extra}
-        <MotionToggle className="rs-btn" />
-        <ThemeToggle className="rs-btn" />
+        <MotionToggle className="ts-btn" />
+        <ThemeToggle className="ts-btn" />
         {user ? (
           <>
-            <a href="/thrash-margin/profile" className="portal-nav-link rs-link portal-nav-user" title={`Signed in as ${user.username}`}>
+            <a href="/thrash-margin/profile" className="portal-nav-link ts-link portal-nav-user" title={`Signed in as ${user.username}`}>
               {user.username}
             </a>
             <button
               type="button"
-              className="portal-nav-btn rs-btn rs-btn--ink"
+              className="portal-nav-btn ts-btn ts-btn--ink"
               onClick={() => {
                 clearToken();
                 window.location.reload();
@@ -122,7 +110,7 @@ export default function PortalNav({ variant = 'header', extra }: PortalNavProps)
             </button>
           </>
         ) : (
-          <a href={signIn} className="portal-nav-link rs-btn rs-btn--ink">
+          <a href={signIn} className="portal-nav-link ts-btn ts-btn--ink">
             Sign in
           </a>
         )}
