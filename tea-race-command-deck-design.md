@@ -100,7 +100,7 @@ The HUD (agent B, `GameScreen.tsx` plus new components)
 - [x] Existing panels, launchers and every tour id kept and working.
 
 Verification (lead)
-- [ ] `npm run check` green (typechecks, drive unchanged).
+- [x] `npm run check` green (typechecks, drive unchanged).
 - [x] `npm run tours -- tea-race --quick` green.
 - [x] `npm run check:ui -- tea-race` green in both modes at 375 and 1440.
 - [ ] Screenshots before and after in this document's build log.
@@ -178,5 +178,6 @@ The chrome (agent C)
 - UI: `npm run check:ui -- tea-race` 32/32 (375 and 1440, light and dark: contrast, tap targets,
   sideways scroll, page errors).
 - Loading: `npm run check:loading -- tea-race` 27/27.
+- Whole repo: `npm run check` passed (every typecheck and all fourteen suites, 0 failures).
 - Screenshots: before is the plain parchment chart with floating panels; after is the Command Deck
   (resource bar, painted chart with landmarks, alert feed, minimap, ship card, command card, seal).
