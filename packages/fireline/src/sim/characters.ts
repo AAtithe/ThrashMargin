@@ -93,6 +93,9 @@ export function characterForSeed(seedText: string, owner: Owner): CharacterId {
 export function characterOf(s: GameState, owner: Owner): CharacterId | null {
   if (!charactersOn(s)) return null;
   if (owner === 0 && !s.autopilot) return null;
+  // Chosen in the lobby (2026-12-10): the seat's pick, else the seed's draw as before.
+  const pick = s.setup?.commanders?.[owner];
+  if (pick && CHARACTER_IDS.includes(pick)) return pick;
   return characterForSeed(s.seedText, owner);
 }
 

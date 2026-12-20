@@ -464,6 +464,73 @@ async function suite(mode: 'fresh' | 'legacy') {
     const camp = await play('POST', 'fireline', A2, undefined, { mode: 'campaign', name: 'copy test' });
     ok((await play('POST', 'fireline', A2, undefined, { mode: 'copy', from: camp.body.gameId })).status === 400, 'fireline: a campaign is not copied');
     for (const g of [made, junk, none, copy, camp]) await play('DELETE', 'fireline', A2, g.body.gameId);
+
+    // A player-made map (packages/fireline/src/sim/customMap.ts) travels in the setup and is checked again here.
+    {
+      const { fromGenerated, paintTile } = require(path.join(ROOT, 'packages/fireline/src/sim/customMap'));
+      const { generateSkirmishMap } = require(path.join(ROOT, 'packages/fireline/src/sim/maps'));
+      const custom = fromGenerated(generateSkirmishMap(77, 'lakes'), 'API map');
+      const cm = await play('POST', 'fireline', A2, undefined, { name: 'custom map', seed: 'api-c', setup: { map: 'classic', custom } });
+      ok(cm.status === 201 && cm.body.state.tiles === custom.tiles && cm.body.state.setup?.custom?.name === 'API map', 'fireline: a custom map reaches the battle');
+      const broken = paintTile(custom, custom.start.y * 64 + custom.start.x, 'w', null);
+      const cb = await play('POST', 'fireline', A2, undefined, { name: 'broken map', seed: 'api-c', setup: { map: 'classic', custom: broken } });
+      ok(cb.status === 201 && cb.body.state.tiles !== broken.tiles && !cb.body.state.setup?.custom, 'fireline: a custom map that breaks a rule is dropped on the server');
+      for (const g of [cm, cb]) await play('DELETE', 'fireline', A2, g.body.gameId);
+    }
+
+    // The daily challenge (packages/fireline/src/sim/daily.ts): the server sets the battle and the score.
+    const playQ = (method: string, token: string, query: Record<string, string>, body?: unknown) => call(handlers.play, method, { kind: 'fireline', ...query }, body, token);
+    const daily = await play('POST', 'fireline', A2, undefined, { mode: 'daily', seed: 'mine', setup: { credits: 20000 }, difficulty: 'easy' });
+    const dState = daily.body?.state;
+    const { dailyDay, dailySeed, dailySetup } = require(path.join(ROOT, 'packages/fireline/src/sim/daily'));
+    const today = dailyDay(Date.now());
+    ok(daily.status === 201 && dState.daily === today && dState.seedText === dailySeed(today), "fireline daily: the server picks today's seed, whatever the body says");
+    ok(dState.difficulty === 'normal' && dState.setup.credits === dailySetup(today).credits && dState.setup.survival === true, 'fireline daily: and the setup and difficulty');
+    ok(!!dState.replay && dState.replay.orders.length === 0, 'fireline daily: it records its replay');
+    const empty = await playQ('GET', A2, { daily: 'today' });
+    ok(empty.status === 200 && empty.body.day === today && empty.body.top.length === 0 && empty.body.mine === null, 'fireline daily: an empty table to start');
+    ok((await playQ('GET', A2, { daily: "2026-13-40" })).status === 400, 'fireline daily: a junk day is refused');
+    // Not finished: not scored.
+    await play('PUT', 'fireline', A2, daily.body.gameId, { state: dState, version: 0 });
+    ok((await playQ('GET', A2, { daily: today })).body.top.length === 0, 'fireline daily: an unfinished attempt is not scored');
+    // Finished: scored from the state (survivalScore), not from anything sent beside it.
+    const done = JSON.parse(JSON.stringify(dState));
+    done.tick = 6000; done.winner = 1; done.survival.endedAt = 6000; done.survival.held = 4; done.survival.wave = 6;
+    const put = await play('PUT', 'fireline', A2, daily.body.gameId, { state: done, version: 1, score: 99999999 });
+    const t1 = await playQ('GET', A2, { daily: today });
+    ok(put.status === 200 && t1.body.top.length === 1 && t1.body.top[0].score === 600 + 4 * 60 && t1.body.top[0].you === true && t1.body.top[0].username === 'ann', `fireline daily: a finished attempt scores 840 (got ${JSON.stringify(t1.body.top[0])})`);
+    // A worse attempt does not replace the best.
+    const worse = { ...done, tick: 3000, survival: { ...done.survival, endedAt: 3000, held: 1 } };
+    await play('PUT', 'fireline', A2, daily.body.gameId, { state: worse, version: 2 });
+    ok((await playQ('GET', A2, { daily: today })).body.top[0].score === 840, 'fireline daily: only the best counts');
+    // A forged battle (another seed, or more credits) is never scored.
+    const forged = JSON.parse(JSON.stringify(done));
+    forged.setup.credits = 20000; forged.survival.endedAt = 60000; forged.tick = 60000;
+    const other = await play('POST', 'fireline', T, undefined, { mode: 'daily' });
+    await play('PUT', 'fireline', T, other.body.gameId, { state: { ...forged, id: other.body.gameId }, version: 0 });
+    ok((await playQ('GET', T, { daily: today })).body.top.length === 1, 'fireline daily: a battle not set up as the day\'s is not scored');
+    for (const g of [daily, other]) await play('DELETE', 'fireline', g === other ? T : A2, g.body.gameId);
+  }
+  // Mahjong's settings travel in the create request and are read key by key on the server: junk
+  // falls back to the defaults, and a save is listed, stored, refused to another account and deleted.
+  {
+    const made = await play('POST', 'mahjong', A2, undefined, { name: 'api table', seed: 'api', settings: { difficulty: 'hard', length: 'quick', minFaan: 3, flowers: false } });
+    const st = made.body.state;
+    ok(made.status === 201 && st.settings.difficulty === 'hard' && st.settings.minFaan === 3 && st.settings.flowers === false && st.settings.length === 'quick', 'mahjong: settings reach the game');
+    ok(st.players.length === 4 && st.players[0].hand.length === 14 && st.wall.length === 136 - 14 - 39, 'mahjong: a hand is dealt (dealer 14, others 13, no bonus tiles)');
+    const junk = await play('POST', 'mahjong', A2, undefined, { name: 'junk table', settings: { difficulty: 'godlike', minFaan: 99, flowers: 'yes', length: ['x'], extra: 1 } });
+    const js = junk.body.state.settings;
+    ok(junk.status === 201 && js.difficulty === 'normal' && js.minFaan === 0 && js.flowers === true && js.length === 'east' && !('extra' in js), 'mahjong: junk settings fall back to the defaults');
+    const listed = await play('GET', 'mahjong', A2);
+    ok(listed.body.saves.some((r: { id: string; name: string }) => r.id === made.body.gameId && r.name === 'api table'), 'mahjong: the saves list carries the game');
+    const saved = await play('PUT', 'mahjong', A2, made.body.gameId, { state: { ...st, phase: 'gameOver' }, version: 0 });
+    ok(saved.status === 200, 'mahjong: a save is stored');
+    const status = (await play('GET', 'mahjong', A2)).body.saves.find((r: { id: string }) => r.id === made.body.gameId)?.status;
+    ok(status === 'victory', `mahjong: a finished game lists as finished (got ${status})`);
+    ok((await play('GET', 'mahjong', T, made.body.gameId)).status === 404, "mahjong: another account's game is not found");
+    ok((await play('PUT', 'mahjong', A2, made.body.gameId, {})).status === 400, 'mahjong: a save without state is refused');
+    for (const g of [made, junk]) await play('DELETE', 'mahjong', A2, g.body.gameId);
+    ok((await play('GET', 'mahjong', A2, made.body.gameId)).status === 404, 'mahjong: a deleted game is gone');
   }
   // The House of Niccolò's way to play travels in the create request, is cleaned on the server, and
   // the saves list reads it from each save (a save from before modes, with none, lists as classic).

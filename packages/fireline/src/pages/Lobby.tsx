@@ -1,3 +1,4 @@
+import DailyChallenge from '../components/DailyChallenge';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import EconomyPicker from '../components/EconomyPicker';
 import { Link, useNavigate } from 'react-router-dom';
@@ -166,6 +167,19 @@ export default function Lobby() {
     }
   };
 
+  // The daily challenge (src/sim/daily.ts): its own busy flag, as the Grand War's.
+  const [dailyBusy, setDailyBusy] = useState(false);
+  const beginDaily = async () => {
+    if (dailyBusy) return;
+    setDailyBusy(true);
+    try {
+      const id = await savesApi.createDaily();
+      if (id) navigate(`/game/${id}`);
+    } finally {
+      setDailyBusy(false);
+    }
+  };
+
   const beginCampaign = async () => {
     if (campBusy) return;
     setCampBusy(true);
@@ -216,7 +230,7 @@ export default function Lobby() {
   }
 
   const latestWon = latest ? Math.min(CAMPAIGN_MISSIONS, Math.max(0, latest.turn)) : 0;
-  const mapLabel = setup.map === 'random' ? 'Random map' : `${MAP_TYPE_NAMES[setup.map]}`;
+  const mapLabel = setup.custom && setup.sides === 2 && (setup.size ?? 'standard') === 'standard' && !setup.grand ? `Your map: ${setup.custom.name}` : setup.map === 'random' ? 'Random map' : `${MAP_TYPE_NAMES[setup.map]}`;
 
   return (
     <div style={page}>
@@ -258,8 +272,11 @@ export default function Lobby() {
             <button type="button" onClick={() => goTo('fl-skirmish')}>
               <span>03</span>Skirmish
             </button>
+            <button type="button" onClick={() => goTo('fl-daily')}>
+              <span>04</span>Daily challenge
+            </button>
             <button type="button" onClick={() => goTo('fl-battles')}>
-              <span>04</span>Your battles{saves.length > 0 ? ` (${saves.length})` : ''}
+              <span>05</span>Your battles{saves.length > 0 ? ` (${saves.length})` : ''}
             </button>
           </nav>
         </div>
@@ -619,7 +636,7 @@ export default function Lobby() {
                 <Order k="Ore">{capital(setup.ore)}</Order>
                 <Order k="Map size">{MAP_SIZE_NAMES[setup.size ?? 'standard']}</Order>
                 <Order k="Sites">{setup.sites ? 'On' : 'Off'}</Order>
-                {setup.sites && <Order k="Victory">{setup.victory === 'hold' ? 'Hold ground' : 'Conquest'}</Order>}
+                {(setup.sites || setup.survival) && <Order k="Victory">{setup.survival ? 'Survival' : setup.victory === 'hold' ? 'Hold ground' : 'Conquest'}</Order>}
                 <Order k="Events">{setup.events ? 'On' : 'Off'}</Order>
                 <Order k="Commanders">{setup.characters ? 'Varied' : 'Fixed'}</Order>
                 <Order k="Industry">{setup.industry ? 'On' : 'Off'}</Order>
@@ -664,6 +681,11 @@ export default function Lobby() {
                       Customise →
                     </Button>
                   )}
+                  <Link to="/editor" style={{ textDecoration: 'none' }}>
+                    <Button tone="quiet" testId="open-map-editor">
+                      Map editor
+                    </Button>
+                  </Link>
                 </div>
               </div>
               <p className="fl-setup-note">Best with a mouse and keyboard on a laptop or desktop screen.</p>
@@ -671,8 +693,15 @@ export default function Lobby() {
           </ol>
         </section>
 
+        <section id="fl-daily" className="fl-lobby-section" aria-labelledby="fl-daily-title">
+          <SectionHead num="04" kicker="Today's operation" title="Daily challenge" id="fl-daily-title">
+            <Label>Survival · Normal</Label>
+          </SectionHead>
+          <DailyChallenge cloud={savesApi.cloud} results={savesApi.dailyResults} onPlay={beginDaily} busy={dailyBusy} />
+        </section>
+
         <section id="fl-battles" className="fl-lobby-section" aria-labelledby="fl-battles-title">
-          <SectionHead num="04" kicker="Field reports" title="Your battles" id="fl-battles-title">
+          <SectionHead num="05" kicker="Field reports" title="Your battles" id="fl-battles-title">
             {saves.length > 0 ? <Label>{saves.length} saved</Label> : undefined}
           </SectionHead>
           {!savesLoaded ? (
@@ -701,7 +730,7 @@ export default function Lobby() {
   );
 }
 
-/** A numbered section heading: the lobby reads 01 Campaign, 02 War for the Planet, 03 Skirmish, 04 Your battles. */
+/** A numbered section heading: the lobby reads 01 Campaign, 02 War for the Planet, 03 Skirmish, 04 Daily challenge, 05 Your battles. */
 function SectionHead({ num, kicker, title, id, children }: { num: string; kicker: string; title: string; id: string; children?: ReactNode }) {
   return (
     <header className="fl-lobby-head">

@@ -153,6 +153,22 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at)`);
   }
 
+  // Fireline's daily challenge (2026-12-10; packages/fireline/src/sim/daily.ts): each account's best
+  // survival score per UTC day, written by the server from the saved battle, never from a number sent.
+  if (!(await hasTable(c, 'fireline_daily'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS fireline_daily (
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day         DATE NOT NULL,
+        score       INTEGER NOT NULL,
+        held        INTEGER NOT NULL,
+        ticks       INTEGER NOT NULL,
+        game_id     UUID NOT NULL,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, day)
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC)`);
+  }
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
   // page can show who has had which email and nobody gets the same one twice by accident. A contact who
@@ -215,7 +231,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'outreach_contacts', 'outreach_sends'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'outreach_contacts', 'outreach_sends', 'fireline_daily'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {

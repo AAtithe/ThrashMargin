@@ -99,6 +99,14 @@ import { sections as upkeepSections } from './drive-upkeep';
 import { sections as chainsSections } from './drive-chains';
 // Commander characters and battlefield events (2026-11-28): scripts/drive-variety.ts.
 import { sections as varietySections } from './drive-variety';
+// Survival (2026-12-10): scripts/drive-survival.ts.
+import { sections as survivalSections } from './drive-survival';
+// Battle replays (2026-12-10): scripts/drive-replay.ts.
+import { sections as replaySections } from './drive-replay';
+// Hero talents (2026-12-10).
+import { sections as talentSections } from './drive-talents';
+// Player-made maps (2026-12-10).
+import { sections as customMapSections } from './drive-custommap';
 import { sections as supportSections } from './drive-support';
 import { sections as continentalSections } from './drive-continental';
 import { sections as grandSections } from './drive-grand';
@@ -3110,6 +3118,12 @@ if (!CAMPAIGN_ONLY) {
     ...chainsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Commander characters and battlefield events (2026-11-28): from scripts/drive-variety.ts.
     ...varietySections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Survival (2026-12-10): from scripts/drive-survival.ts.
+    ...survivalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Battle replays (2026-12-10): from scripts/drive-replay.ts.
+    ...replaySections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...talentSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    ...customMapSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Cruise missiles, the Iron Dome and paratroopers (2026-11-28): from scripts/drive-support.ts.
     ...supportSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Bigger maps (2026-11-27): Continental, routes over regions, ground-from-seed saves.
