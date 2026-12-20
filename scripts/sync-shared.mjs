@@ -15,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = ['auth.ts', 'cors.ts', 'db.ts', 'rateLimit.ts', 'saves.ts', 'schema.ts', 'query.ts'];
-const CLIENT = ['session.ts', 'saveQueue.ts', 'colorScheme.ts', 'apiReply.ts', 'NoGameAccess.tsx', 'Loading.tsx', 'motion.ts', 'Kit.tsx', 'kit.css'];
+const CLIENT = ['session.ts', 'saveQueue.ts', 'colorScheme.ts', 'apiReply.ts', 'NoGameAccess.tsx', 'Loading.tsx', 'motion.ts', 'Kit.tsx', 'kit.css', 'PortalNav.tsx', 'ThemeToggle.tsx', 'MotionToggle.tsx'];
+// The portal stylesheet sits beside each game's src/lib, at src/portal.css, where its main.tsx imports it.
+const CLIENT_ROOT = ['portal.css'];
 const GAMES = [
   { server: 'packages/thrash-margin/api/_lib', client: 'packages/thrash-margin/client/src/lib', public: 'packages/thrash-margin/client/public' },
   { server: 'packages/niccolo/api/_lib', client: 'packages/niccolo/src/lib', public: 'packages/niccolo/public' },
@@ -47,8 +49,11 @@ for (const g of GAMES) {
   for (const f of SERVER) jobs.push([`shared/portal/server/${f}`, `${g.server}/${f}`]);
   for (const f of CLIENT) jobs.push([`shared/portal/client/${f}`, `${g.client}/${f}`]);
   for (const f of PUBLIC) jobs.push([`shared/portal/client/${f}`, `${g.public}/${f}`]);
+  for (const f of CLIENT_ROOT) jobs.push([`shared/portal/client/${f}`, `${path.dirname(g.client)}/${f}`]);
 }
 for (const f of PUBLIC) jobs.push([`shared/portal/client/${f}`, `landing/${f}`]);
+// The static pages (welcome page, Race of Scorpions page) draw the same bar from the same stylesheet.
+for (const f of CLIENT_ROOT) jobs.push([`shared/portal/client/${f}`, `landing/${f}`]);
 
 const stale = [];
 for (const [src, dest] of jobs) {

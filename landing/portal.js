@@ -23,7 +23,7 @@
   var part = document.currentScript && document.currentScript.getAttribute('data-part');
   if (part === 'session') {
     // Sign-in is required for the whole portal. This runs before anything renders: no valid
-    // session, straight to the Race of Scorpions page (landing/race-of-scorpions/), which sends
+    // session, straight to the Three Stag Race page (landing/three-stag-race/), which sends
     // the visitor on to the sign-in page, which returns here afterwards. The same rules as the
     // games' session helper (shared/portal/client/session.ts): 12 hours from sign-in, 60 minutes
     // idle, and a session from before those limits counts as expired.
@@ -46,7 +46,7 @@
       if (expired()) {
         try { [TOKEN, USER, ACTIVE].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
         // Signed out: the suite's public front page, whose buttons lead to the sign-in page.
-        window.location.replace('/race-of-scorpions/');
+        window.location.replace('/three-stag-race/');
         return;
       }
       try { localStorage.setItem(ACTIVE, String(Date.now())); } catch (e) {}

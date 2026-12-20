@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Three Stag Race: free strategy and trading games</title>
+    <meta name="description" content="Seven free strategy and trading games in your browser. Race clippers home, run a bank in 1460s Bruges, learn mahjong with a coach, command an army. Every game has a guided first game." />
+    <!-- Link previews (WhatsApp, iMessage, LinkedIn, Slack). Those apps need absolute addresses:
+         scripts/build-portal.sh puts PORTAL_URL in front of og:image and og:url when it is set. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Three Stag Race" />
+    <meta property="og:title" content="Three Stag Race: free strategy and trading games" />
+    <meta property="og:description" content="Race clippers home, run a bank in 1460s Bruges, learn mahjong with a coach. Seven free games in your browser, each with a guided first game." />
+    <meta property="og:image" content="/img/email/tea-race.jpg" />
+    <meta property="og:url" content="/three-stag-race/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <!--
+      Three Stag Race: the suite's public front page. Black and white (owner's brief, 2026-12-20:
+      white or black, no crest, the calm of The White Company), with the games' screenshots as the
+      only colour. Its top bar is the Three Stag Race bar every game, the welcome page and the
+      sign-in page show: the same markup and the same stylesheet (/portal.css, generated from
+      shared/portal/client/portal.css). Static HTML, no inline script and no external address
+      (Content-Security-Policy, vercel.json). Nothing here opens a game, reads a save or calls the
+      API (CLAUDE.md, invariant 1). page.js reads the ids, data-* attributes and classes used below.
+    -->
+    <script src="/theme-init.js"></script>
+    <link rel="stylesheet" href="/portal.css" />
+    <style>
+      /*
+       * Black and white, after the calm of a good homeware catalogue: white space, black type, fine
+       * grey rules, capitals for small labels, a serif for headlines, and the games' own screenshots
+       * as the only colour. Dark mode is the same page in negative. The bar is the shared one
+       * (/portal.css, the --ts-* values); this page's own values are below.
+       */
+      :root {
+        color-scheme: light;
+        --bg: #ffffff;
+        --bg-2: #f6f6f4;
+        --ink: #111111;
+        --ink-soft: #595959;
+        --rule: #e4e4e1;
+        --rule-strong: #111111;
+        --on-ink: #ffffff;
+        --focus: #111111;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #0b0b0b;
+        --bg-2: #151515;
+        --ink: #f2f2f0;
+        --ink-soft: #a6a6a2;
+        --rule: #2a2a28;
+        --rule-strong: #f2f2f0;
+        --on-ink: #0b0b0b;
+        --focus: #f2f2f0;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+        font-size: 1.02rem;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: inherit; }
+      a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+      .wrap { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 2rem; }
+      .serif { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif; }
+      h1, h2, h3 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif; font-weight: 400; color: var(--ink); letter-spacing: -0.005em; }
+      .label {
+        display: inline-block;
+        font-size: 0.72rem;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        font-weight: 500;
+        color: var(--ink-soft);
+      }
+
+      /* Buttons: black, or a black outline. Square, quiet, generous. */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 50px;
+        padding: 0.75rem 1.8rem;
+        border: 1px solid var(--rule-strong);
+        border-radius: 0;
+        font: inherit;
+        font-size: 0.78rem;
+        font-weight: 500;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background-color 0.2s ease, color 0.2s ease;
+      }
+      .btn.primary { background: var(--ink); color: var(--on-ink); }
+      .btn.primary:hover { background: transparent; color: var(--ink); }
+      .btn.ghost, .btn.outline { background: transparent; color: var(--ink); }
+      .btn.ghost:hover, .btn.outline:hover { background: var(--ink); color: var(--on-ink); }
+      .ctas { display: flex; flex-wrap: wrap; gap: 0.8rem; margin: 2.2rem 0 1.2rem; }
+
+      /* Hero */
+      .hero { padding: 5rem 0 5.5rem; }
+      .hero .wrap { display: grid; grid-template-columns: 1fr 1.05fr; gap: 4.5rem; align-items: center; }
+      .hero h1 { font-size: clamp(2.5rem, 5.2vw, 4.4rem); line-height: 1.06; margin: 1.2rem 0 1.6rem; }
+      .hero h1 em { font-style: italic; }
+      .lede { font-size: 1.1rem; color: var(--ink-soft); max-width: 33rem; margin: 0; }
+      .note { font-size: 0.92rem; color: var(--ink-soft); margin: 0; }
+      .note a { text-underline-offset: 3px; color: var(--ink); }
+      .gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
+      .gallery .shot:first-child { grid-column: 1 / -1; }
+      .shot { display: block; aspect-ratio: 16 / 10; overflow: hidden; background: var(--bg-2); }
+      .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+      .shot-dark { display: none !important; }
+      :root[data-theme="dark"] .shot-light { display: none !important; }
+      :root[data-theme="dark"] .shot-dark { display: block !important; }
+
+      /* At a glance: four facts between two rules */
+      .strip { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+      .strip .wrap { display: grid; grid-template-columns: repeat(4, 1fr); }
+      .stat { padding: 2rem 1.5rem; text-align: center; }
+      .stat + .stat { border-left: 1px solid var(--rule); }
+      .stat strong { display: block; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 400; font-size: 1.25rem; margin-bottom: 0.2rem; }
+      .stat span { font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-soft); }
+
+      /* Sections */
+      .block { padding: 6.5rem 0; }
+      .block + .block { border-top: 1px solid var(--rule); }
+      .block h2 { font-size: clamp(2rem, 3.6vw, 2.9rem); line-height: 1.12; margin: 0.8rem 0 1rem; }
+      .intro { color: var(--ink-soft); max-width: 38rem; margin: 0 0 3rem; font-size: 1.05rem; }
+      .center { text-align: center; }
+      .center .intro { margin-left: auto; margin-right: auto; }
+
+      /* The note */
+      .note-block .wrap { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 4.5rem; }
+      .letter p { margin: 0 0 1.2rem; font-size: 1.12rem; line-height: 1.75; }
+      .letter p:first-child { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-size: 1.5rem; line-height: 1.5; }
+      .sign { margin-top: 2.2rem !important; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-style: italic; font-size: 1.5rem !important; }
+      .sign span { display: block; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-style: normal; font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-soft); margin-top: 0.3rem; }
+
+      /* Find your first game */
+      .finder-wrap { max-width: 900px; margin: 0 auto; }
+      fieldset { border: 0; margin: 0 0 2.4rem; padding: 0; min-width: 0; }
+      legend { padding: 0; margin: 0 0 1rem; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-size: 1.35rem; color: var(--ink); }
+      legend .num { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 0.72rem; letter-spacing: 0.18em; color: var(--ink-soft); margin-right: 0.9rem; vertical-align: 0.2em; }
+      .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
+      .chip {
+        min-height: 46px;
+        padding: 0.6rem 1.2rem;
+        border: 1px solid var(--rule);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--ink);
+        font: inherit;
+        font-size: 0.95rem;
+        cursor: pointer;
+        transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+      }
+      .chip:hover { border-color: var(--rule-strong); }
+      .chip[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+      .finder fieldset { text-align: center; }
+      .finder legend { width: 100%; text-align: center; }
+      .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: center; border-top: 1px solid var(--rule); padding-top: 3rem; margin-top: 0.6rem; text-align: left; }
+      .pick[hidden] { display: none; }
+      .pick img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; background: var(--bg-2); }
+      .kicker { font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-soft); margin: 0 0 0.4rem; }
+      .pick h3 { font-size: 2rem; margin: 0 0 0.8rem; }
+      .pick p { margin: 0 0 0.8rem; }
+      .pick .also { color: var(--ink-soft); font-size: 0.95rem; }
+      .pick .btn { margin-top: 0.8rem; }
+      .guide-list { margin: 0 auto; padding: 0; list-style: none; max-width: 40rem; text-align: left; }
+      .guide-list li { padding: 0.9rem 0; border-bottom: 1px solid var(--rule); }
+      .js .guide-list { display: none; }
+      .chips-wrap { display: none; }
+      .js .chips-wrap { display: block; }
+
+      /* The games: white cards, the screenshot, a label, a serif name */
+      .games { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5rem 2.2rem; }
+      .game { display: flex; flex-direction: column; scroll-margin-top: 1rem; }
+      .game.feature { grid-column: span 3; display: grid; grid-template-columns: 1.4fr 1fr; gap: 3rem; align-items: center; }
+      .game .shot { margin-bottom: 1.4rem; }
+      .game.feature .shot { margin: 0; }
+      .game .tags { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
+      .game .tag { font-size: 0.7rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-soft); }
+      .game .badge { font-size: 0.66rem; letter-spacing: 0.18em; text-transform: uppercase; padding: 0.25rem 0.6rem; border: 1px solid var(--rule-strong); color: var(--ink); }
+      .game h3 { font-size: 1.7rem; margin: 0.55rem 0 0.6rem; line-height: 1.15; }
+      .game.feature h3 { font-size: 2.4rem; }
+      .game p { margin: 0 0 0.9rem; color: var(--ink-soft); font-size: 0.98rem; }
+      .game .good { margin-top: auto; padding-top: 0.9rem; border-top: 1px solid var(--rule); font-size: 0.9rem; }
+      .game .good strong { font-weight: 500; color: var(--ink); }
+
+      /* Questions */
+      .faq-wrap { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 4.5rem; }
+      .faq details { border-bottom: 1px solid var(--rule); }
+      .faq details:first-child { border-top: 1px solid var(--rule); }
+      .faq summary {
+        list-style: none;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        min-height: 64px;
+        padding: 0.8rem 0;
+        font-size: 1.08rem;
+      }
+      .faq summary::-webkit-details-marker { display: none; }
+      .faq summary::after { content: "+"; font-size: 1.4rem; font-weight: 300; color: var(--ink-soft); }
+      .faq details[open] summary::after { content: "\2212"; }
+      .faq details p { margin: 0 0 1.4rem; color: var(--ink-soft); max-width: 40rem; }
+
+      /* Share */
+      .share .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8rem; }
+      .copied { min-height: 1.6em; color: var(--ink-soft); font-size: 0.92rem; margin: 1rem 0 0; }
+
+      /* Closing: the page in negative */
+      .closing { background: var(--ink); color: var(--on-ink); padding: 7rem 0; text-align: center; }
+      .closing h2 { color: var(--on-ink); font-size: clamp(2.2rem, 4.4vw, 3.5rem); margin: 0.8rem 0 1rem; }
+      .closing .label { color: var(--on-ink); opacity: 0.75; }
+      .closing p { margin: 0 auto 2.4rem; max-width: 32rem; opacity: 0.85; }
+      .closing .ctas { justify-content: center; margin: 0; }
+      .closing .btn.primary { background: var(--on-ink); color: var(--ink); border-color: var(--on-ink); }
+      .closing .btn.primary:hover { background: transparent; color: var(--on-ink); }
+      .closing .btn.ghost { color: var(--on-ink); border-color: var(--on-ink); }
+      .closing .btn.ghost:hover { background: var(--on-ink); color: var(--ink); }
+
+      footer { padding: 2.2rem 0; border-top: 1px solid var(--rule); }
+      footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-soft); }
+      footer a { min-height: 44px; display: inline-flex; align-items: center; color: var(--ink-soft); }
+
+      @media (max-width: 960px) {
+        .hero .wrap, .note-block .wrap, .faq-wrap { grid-template-columns: 1fr; gap: 2.6rem; }
+        .games { grid-template-columns: 1fr 1fr; }
+        .game.feature { grid-column: span 2; grid-template-columns: 1fr; gap: 1.4rem; }
+        .strip .wrap { grid-template-columns: 1fr 1fr; }
+        .stat:nth-child(3) { border-left: 0; }
+        .stat:nth-child(n+3) { border-top: 1px solid var(--rule); }
+        .pick { grid-template-columns: 1fr; gap: 1.6rem; }
+      }
+      @media (max-width: 600px) {
+        .wrap { padding: 0 1.2rem; }
+        .hero { padding: 3rem 0 3.5rem; }
+        .block { padding: 4.2rem 0; }
+        .games { grid-template-columns: 1fr; gap: 3rem; }
+        .game.feature { grid-column: auto; }
+        .game.feature h3 { font-size: 1.9rem; }
+        .ctas .btn, .share .row .btn { width: 100%; }
+        .chip { width: 100%; }
+        .closing { padding: 4.5rem 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        *, *::before, *::after { transition: none !important; animation: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="ts-bar ts-bar--header" aria-label="Three Stag Race">
+      <a class="ts-brand" href="/three-stag-race/" aria-label="Three Stag Race, home">
+        <span class="ts-brand-text">Three Stag Race</span>
+      </a>
+      <div class="ts-account">
+        <button class="ts-btn" id="theme-toggle" type="button">Dark mode</button>
+        <a class="ts-btn ts-btn--ink" href="/thrash-margin/login?next=/" data-signed-in-href="/" data-signed-in-text="Your games">Sign in</a>
+      </div>
+    </nav>
+
+    <main>
+      <section class="hero">
+        <div class="wrap">
+          <div>
+            <span class="label">Free strategy and trading games</span>
+            <h1>I built these games for fun. <em>Come and play them.</em></h1>
+            <p class="lede">
+              Race clippers home with a hold full of tea, run a bank in fifteenth-century Bruges, learn
+              mahjong with a coach at your shoulder, or send tanks against the Ashen Combine. Seven games,
+              free, in your web browser on a laptop or a phone, with nothing to install.
+            </p>
+            <div class="ctas">
+              <a class="btn primary" href="/thrash-margin/login?next=/&amp;mode=register" data-signed-in-href="/" data-signed-in-text="Open your games">Create a free account</a>
+              <a class="btn ghost" href="#find">Help me choose a game</a>
+            </div>
+            <p class="note">Already playing? <a href="/thrash-margin/login?next=/" data-signed-in-href="/" data-signed-in-text="Open your games">Sign in</a>. Your games save as you go, on any device.</p>
+          </div>
+          <div class="gallery" aria-hidden="true">
+            <span class="shot"><img class="shot-light" src="/img/tea-race-light.webp" width="640" height="400" alt="" decoding="async" /><img class="shot-dark" src="/img/tea-race-dark.webp" width="640" height="400" alt="" decoding="async" /></span>
+            <span class="shot"><img class="shot-light" src="/img/house-of-niccolo-light.webp" width="640" height="400" alt="" decoding="async" /><img class="shot-dark" src="/img/house-of-niccolo-dark.webp" width="640" height="400" alt="" decoding="async" /></span>
+            <span class="shot"><img class="shot-light" src="/img/mahjong-light.webp" width="640" height="400" alt="" decoding="async" /><img class="shot-dark" src="/img/mahjong-dark.webp" width="640" height="400" alt="" decoding="async" /></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="strip" aria-label="At a glance">
+        <div class="wrap">
+          <div class="stat"><strong>Free</strong><span>No adverts, no catch</span></div>
+          <div class="stat"><strong>Nothing to install</strong><span>Plays in your browser</span></div>
+          <div class="stat"><strong>A tour in every game</strong><span>Learn by playing</span></div>
+          <div class="stat"><strong>Saves as you go</strong><span>Pick up on any device</span></div>
+        </div>
+      </section>
+
+      <section class="block note-block" aria-labelledby="note-title">
+        <div class="wrap">
+          <div>
+            <span class="label">A note from Tom</span>
+            <h2 id="note-title">Why I made them</h2>
+          </div>
+          <div class="letter">
+            <p>
+              These started as a way to switch off from the day job. I wanted games where the clever
+              move is usually the patient one: where you win the war by winning the economy first, and
+              a loan that looks generous comes back to bite you a season later.
+            </p>
+            <p>
+              They have become something I genuinely look forward to, and I would much rather share them
+              than keep them to myself. So I have put them all in one place, made them free, and given
+              every one a guided first game so nobody has to read a rulebook.
+            </p>
+            <p>
+              The name is a nod to the three stags on the Stanley coat of arms, and to the three of us:
+              my brother, my sister and me.
+            </p>
+            <p>Have a go, and tell me what you think. There is a feedback button inside every game.</p>
+            <p class="sign">Tom<span>Who made Three Stag Race</span></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="block center" id="find" aria-labelledby="find-title">
+        <div class="wrap finder-wrap">
+          <span class="label">Two questions</span>
+          <h2 id="find-title">Find your first game</h2>
+          <p class="intro">Seven is a lot to choose from. Answer two questions and I will tell you where I would start.</p>
+            <div class="finder">
+              <div class="chips-wrap">
+                <fieldset>
+                  <legend><span class="num" aria-hidden="true">01</span>What sounds most like you?</legend>
+                  <div class="chips" data-question="taste">
+                    <button class="chip" type="button" aria-pressed="false" data-value="race">A race, with some buying and selling</button>
+                    <button class="chip" type="button" aria-pressed="false" data-value="build">Building up and taking over</button>
+                    <button class="chip" type="button" aria-pressed="false" data-value="history">History, money and intrigue</button>
+                    <button class="chip" type="button" aria-pressed="false" data-value="battle">Fast, noisy battles</button>
+                    <button class="chip" type="button" aria-pressed="false" data-value="tiles">Something calm, a puzzle</button>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend><span class="num" aria-hidden="true">02</span>How long have you got?</legend>
+                  <div class="chips" data-question="time">
+                    <button class="chip" type="button" aria-pressed="false" data-value="quick">Ten minutes here and there</button>
+                    <button class="chip" type="button" aria-pressed="false" data-value="evening">A proper evening</button>
+                    <button class="chip" type="button" aria-pressed="false" data-value="long">Something to get lost in for weeks</button>
+                  </div>
+                </fieldset>
+                <div class="pick" id="pick" hidden aria-live="polite">
+                  <img id="pick-img" src="/img/tea-race-light.webp" width="640" height="400" alt="" />
+                  <div>
+                    <p class="kicker">I would start you on</p>
+                    <h3 id="pick-name"></h3>
+                    <p id="pick-why"></p>
+                    <p class="also" id="pick-also"></p>
+                    <a class="btn primary" id="pick-go" href="/thrash-margin/login?next=/&amp;mode=register">Create a free account and play</a>
+                  </div>
+                </div>
+              </div>
+              <ul class="guide-list">
+                <li>If you like a race and a bit of buying and selling, try The Tea Race or its road version, Steady Eddie.</li>
+                <li>If you grew up on board games like Risk or Settlers, try Thrash Margin.</li>
+                <li>If you like history and a slower, richer game, start the Niccolò story with Banco di Niccolò.</li>
+                <li>If you want something fast and noisy, Fireline is a real-time battle.</li>
+                <li>If you want something calm, or have always wanted to learn mahjong, start with Mahjong.</li>
+              </ul>
+            </div>
+          </div>
+      </section>
+
+      <section class="block" id="games" aria-labelledby="games-title">
+        <div class="wrap">
+          <span class="label">Seven games</span>
+          <h2 id="games-title">The games</h2>
+          <p class="intro">
+            Each one is a full game in its own right, with a guided first session and a computer
+            opponent that plays to win. Start one on a laptop and carry on from your phone.
+          </p>
+          <div class="games">
+            <article class="game feature" id="game-tea_race">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/tea-race-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/tea-race-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <div class="tags"><span class="tag">Clipper racing</span><span class="badge">Start here</span></div>
+                <h3>The Tea Race</h3>
+                <p>A race with a trader&rsquo;s head on it. Buy a cargo, choose your route and race the other captains home, because only the first two ships in are paid. You will know within a few minutes whether it is your sort of thing.</p>
+                <p class="good"><strong>Good for:</strong> a first game, a coffee break, anyone who likes a bargain.</p>
+              </div>
+            </article>
+            <article class="game" id="game-mahjong">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/mahjong-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/mahjong-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <div class="tags"><span class="tag">Tile game</span><span class="badge">Gentlest start</span></div>
+                <h3>Mahjong</h3>
+                <p>Hong Kong mahjong against three computer players, with seven short lessons and a coach at your shoulder who explains every discard, claim and score. If you have always wanted to learn, this is the gentlest way in.</p>
+                <p class="good"><strong>Good for:</strong> complete beginners, quiet evenings, anyone who likes a puzzle.</p>
+              </div>
+            </article>
+            <article class="game" id="game-steady_eddie">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/steady-eddie-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/steady-eddie-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <div class="tags"><span class="tag">UK haulage</span></div>
+                <h3>Steady Eddie</h3>
+                <p>The Tea Race, moved onto British roads. Pick up a load, plan the run and beat rival hauliers to the depot, from tomatoes into Kent to a flatpack run to Warrington. Familiar places make it oddly satisfying.</p>
+                <p class="good"><strong>Good for:</strong> anyone who has sat on the M6 and thought they could plan it better.</p>
+              </div>
+            </article>
+            <article class="game" id="game-thrash_margin">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/thrash-margin-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/thrash-margin-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <div class="tags"><span class="tag">Territory strategy</span></div>
+                <h3>Thrash Margin</h3>
+                <p>Settlers-style building meets Risk-style conquest. Every soldier costs gold to raise and food to keep, so you cannot win the war without winning the economy first. An accountant&rsquo;s idea of a war game, and I make no apology for it.</p>
+                <p class="good"><strong>Good for:</strong> board game people, a proper evening, anyone who grew up on Risk.</p>
+              </div>
+            </article>
+            <article class="game" id="game-niccolo">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/niccolo-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/niccolo-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <div class="tags"><span class="tag">Trading and banking</span></div>
+                <h3>Banco di Niccolò</h3>
+                <p>A trading game across fifteenth-century Europe and the Levant. Buy and sell, lend and borrow, and pay for news before your rivals hear it. A loan that looks generous can sink you a season later, which is truer to life than I expected.</p>
+                <p class="good"><strong>Good for:</strong> history lovers, slow thinkers, anyone who enjoys a spreadsheet more than they admit.</p>
+              </div>
+            </article>
+            <article class="game" id="game-house_niccolo">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/house-of-niccolo-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/house-of-niccolo-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <div class="tags"><span class="tag">Real-time strategy</span></div>
+                <h3>The House of Niccolò</h3>
+                <p>The big one in the Niccolò series. Run ships, mule trains, workshops, banks and a company of soldiers from Bruges to Timbuktu, 1460 to 1484, over eight chapters in real time.</p>
+                <p class="good"><strong>Good for:</strong> a long weekend, anyone who wants an empire rather than a shop.</p>
+              </div>
+            </article>
+            <article class="game" id="game-fireline">
+              <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/fireline-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/fireline-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
+              <div class="body">
+                <div class="tags"><span class="tag">Real-time strategy</span></div>
+                <h3>Fireline</h3>
+                <p>Real-time strategy in the old style. Build a base, harvest ore, keep the power on and send tanks, rocket infantry and artillery against the Ashen Combine, through a fourteen-mission campaign or in skirmishes on maps from small to enormous.</p>
+                <p class="good"><strong>Good for:</strong> something fast and noisy after a long day.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="faq-title">
+        <div class="wrap faq-wrap">
+          <div>
+            <span class="label">Questions</span>
+            <h2 id="faq-title">Questions people ask me</h2>
+          </div>
+          <div class="faq">
+            <details>
+              <summary>Is it really free?</summary>
+              <p>Yes. No adverts, no payments, nothing to buy inside the games. You need an account so your games can save, and that is all.</p>
+            </details>
+            <details>
+              <summary>Do I need to download anything?</summary>
+              <p>No. Everything runs in your web browser, on a laptop, a tablet or a phone.</p>
+            </details>
+            <details>
+              <summary>I have never played a strategy game. Will I be lost?</summary>
+              <p>No. Every game opens with a guided tour that plays the real thing with you, one step at a time. If you want the gentlest start, try The Tea Race or Mahjong.</p>
+            </details>
+            <details>
+              <summary>I only have ten minutes. Is that enough?</summary>
+              <p>Yes. Every game saves as you go, so you can stop whenever you like and pick up exactly where you left off, on any device.</p>
+            </details>
+            <details>
+              <summary>Can I play against my friends?</summary>
+              <p>Each game is you against the computer, so everyone plays their own. The fun part is comparing notes afterwards on who got their cargo home first.</p>
+            </details>
+            <details>
+              <summary>What happens after I create an account?</summary>
+              <p>You sign in and choose a game. New accounts are sometimes checked by hand before they open, in which case you will be told when you register and it will not take long.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="block share center" id="share" aria-labelledby="share-title" hidden>
+        <div class="wrap">
+          <span class="label">Pass it on</span>
+          <h2 id="share-title">Know someone who would enjoy these?</h2>
+          <p class="intro">These games travel best by word of mouth. Send this page on, and you will have someone to compare notes with.</p>
+          <div class="row">
+            <button class="btn outline" type="button" id="copy-link">Copy the link</button>
+            <a class="btn outline" id="email-link" href="#">Send it by email</a>
+          </div>
+          <p class="copied" id="copied" role="status"></p>
+        </div>
+      </section>
+
+      <section class="closing" aria-labelledby="join-title">
+        <div class="wrap">
+          <span class="label">Three Stag Race</span>
+          <h2 id="join-title">Pick a game. Have some fun.</h2>
+          <p>Create an account once and every game saves to it. It takes a minute.</p>
+          <div class="ctas">
+            <a class="btn primary" href="/thrash-margin/login?next=/&amp;mode=register" data-signed-in-href="/" data-signed-in-text="Open your games">Create a free account</a>
+            <a class="btn ghost" href="/thrash-margin/login?next=/" data-signed-in-hide>Sign in</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>Three Stag Race</span>
+        <a href="/privacy.html">Privacy notice</a>
+      </div>
+    </footer>
+    <script src="/three-stag-race/page.js"></script>
+  </body>
+</html>

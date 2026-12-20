@@ -4,7 +4,7 @@ import { setSound, useSound } from './sound';
  * Sound on or off (`hn_sound`), beside the light/dark and motion toggles and styled like them. The
  * game's own: the other games have no sound.
  */
-export default function SoundToggle({ style }: { style?: React.CSSProperties }) {
+export default function SoundToggle({ style, className }: { style?: React.CSSProperties; className?: string }) {
   const on = useSound();
   return (
     <button
@@ -12,7 +12,9 @@ export default function SoundToggle({ style }: { style?: React.CSSProperties }) 
       onClick={() => setSound(!on)}
       aria-label={on ? 'Sound on. Switch it off' : 'Sound off. Switch it on'}
       title={on ? 'Sound is on. Click to mute' : 'Sound is off. Click to turn it on'}
-      style={{
+      className={className}
+      // Given a className (the Three Stag Race bar passes ts-btn), the class styles it.
+      style={className ? style : {
         background: 'transparent',
         border: '1px solid var(--portal-btn-rule)',
         color: 'var(--portal-link)',
