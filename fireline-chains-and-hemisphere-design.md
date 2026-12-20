@@ -343,3 +343,30 @@ spare, so the cost is more likely credits spent on the chain's structures across
 parts themselves. Two seeds is an anecdote: `scripts/grand-ladder.ts` needs a chains option and a run
 before the switch loses its warning. Tested in
 `drive-grand.ts` ("G3: cargo with production chains"); the trade tests beside it pass unchanged.
+
+### 2026-12-20: the Grand War ladder with chains
+
+`scripts/grand-ladder.ts` (Frontier, Normal, 150 wars, cap 100 minutes) with and without `--chains`, the
+same 150 seeds each way. The ladder gained `--chains`, a count of fighting vehicles built, and wars saved
+as they end with `--resume` (the first attempt was lost to a restart at 70 wars of each).
+
+| Measure | Without chains | With chains |
+|---|---|---|
+| Side 0 (the player's seat) won | 29% | 28% |
+| Won by seat, of wars with a real winner (0 / 1 / 2) | 25% / 40% / 35% | 22% / 42% / 35% |
+| Ended by dominion / time / conquest / side 0 eliminated | 37 / 36 / 6 / 21% | 39 / 42 / 5 / 13% |
+| Length, median (quartiles) | 58 min (37 to 90) | 70 min (38 to 90) |
+| Fighting vehicles built a war, median (quartiles) | 319 (204 to 454) | 221 (139 to 365) |
+| Treaties, wars declared, cities founded, trade trips | 5.5, 1.3, 4.4, 100 | 6.0, 1.6, 4.5, 109 |
+
+Paired by seed: 111 of the 150 wars built fewer vehicles with chains (74%, ±7); the median war built
+24% fewer (quartiles 48% fewer to none), and built them 24% more slowly a minute (5.6 to 4.3). 68 wars
+ran longer and 46 shorter. In 42 wars a route was carrying cargo at the end.
+
+Read: production chains make a Grand War a slower, thinner war, not an unfair one. The seats' shares and
+side 0's win rate are unchanged within the noise; armies are about a quarter smaller, fewer wars end with
+side 0 wiped out, and more run to the time limit. The skirmish ladder showed no such drop, so the cost is
+the Grand War's: several cities each wanting a share of the chain's structures and crews. Whether that
+is a problem is a design call. If armies should match, the levers are cheaper chain structures in a
+Grand War or one Assembly Plant serving every city; if a slower economic war is the point, the switch's
+note should say so in place of "not yet balanced".
