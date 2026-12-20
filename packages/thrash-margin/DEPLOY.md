@@ -57,7 +57,7 @@
    | `RESEND_API_KEY`    | From [resend.com](https://resend.com), after verifying the sending domain there (Domains → Add, then the DNS records it gives you). |
    | `OUTREACH_FROM`     | The sender, on that verified domain: `Tom Stanley <tom@yourdomain.co.uk>`. |
    | `OUTREACH_REPLY_TO` | Optional: where replies go, if not the sender address. |
-   | `PORTAL_URL`        | The public address links and pictures in emails point at, e.g. `https://games.yourdomain.co.uk`. Set it if you use the monthly letter: the daily run has no Admin page to take the address from, and the game pictures (`landing/img/email/*.jpg`) only load from a public address. |
+   | `PORTAL_URL`        | The public address links and pictures in emails point at, e.g. `https://games.yourdomain.co.uk`. Set it if you use the monthly letter: the daily run has no Admin page to take the address from, and the game pictures (`landing/img/email/*.jpg`) only load from a public address. The build also uses it to give the Race of Scorpions page absolute link-preview addresses, so a shared link shows a picture. |
    | `CRON_SECRET`       | Turns on the monthly letter's daily run (`api/outreach-monthly.ts`, scheduled in `vercel.json` at 09:00 UTC). Any long random string: `openssl rand -base64 32`. Vercel sends it with each scheduled call; without it the endpoint refuses every call and the letter goes only when an admin presses Send this month's now. |
    | `OUTREACH_MASTHEAD` | Optional: the name across the top of every email. Defaults to `Tom's Games`. |
    | `ANTHROPIC_API_KEY` | Already set if the Founder's Ledger coach is on; also turns on "Write with Claude" for these emails and the monthly letter's opening note. |

@@ -906,8 +906,8 @@ async function suite(mode: 'fresh' | 'legacy') {
   const users = await adminApi('GET', 'users', T);
   ok(
     (users.body.users as { username: string; gamesByTitle: Record<string, number> }[]).find(u => u.username === 'ann')
-      ?.gamesByTitle.niccolo_rising === 1,
-    'admin: per-game counts include Niccolò Rising',
+      ?.gamesByTitle.house_niccolo === 1,
+    'admin: per-game counts include The House of Niccolò',
   );
 
   // --- Email friends (Admin page; _lib/outreach.ts, api/unsubscribe.ts) -------------------------------
@@ -1112,7 +1112,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok(now1.status === 200 && now1.body.sent === 1 && now1.body.resting === 1 && now1.body.noteBy === 'admin', `monthly: Send now sends the letter (got ${JSON.stringify(now1.body)})`);
       const letterMail = resendCalls[0]?.batch?.[0];
       ok(letterMail?.to?.[0] === 'ann@x.test' && letterMail.html.includes('The admin note.') && letterMail.html.includes('Game of the month') &&
-        (letterMail.html.match(/\/img\/email\//g) ?? []).length === 7, 'monthly: the letter carries the note, the game of the month and every game\'s picture');
+        (letterMail.html.match(/\/img\/email\//g) ?? []).length === 6, 'monthly: the letter carries the note, the game of the month and every game\'s picture');
       ok((await admin.query('SELECT template, sent_by FROM outreach_sends WHERE contact_id = $1 AND template = $2', [ann, letterKey])).rows[0]?.sent_by === (await admin.query("SELECT id FROM users WHERE email = 'tom@x.test'")).rows[0].id,
         'monthly: the letter is recorded under its month, sent by the admin who pressed it');
       ok((await admin.query("SELECT value FROM portal_settings WHERE key = 'outreach_monthly'")).rows[0].value.note === '', 'monthly: the note is used once');

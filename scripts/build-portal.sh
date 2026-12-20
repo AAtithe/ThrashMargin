@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the combined portal deployment: a static landing page at "/" plus
-# Niccolo, Niccolò Rising, The House of Niccolò, The Tea Race, Steady Eddie, Mahjong, Fireline and Thrash Margin's client builds under their
+# Niccolo, The House of Niccolò, The Tea Race, Steady Eddie, Mahjong, Fireline and Thrash Margin's client builds under their
 # own subpaths.
 # The API (packages/thrash-margin/api) is not built here — it's picked up
 # directly by Vercel's function detection via the /api shim files at repo root.
@@ -40,9 +40,6 @@ fi
 echo "==> Building Niccolo (base /niccolo/)"
 npm run build --workspace=packages/niccolo -- --base=/niccolo/
 
-echo "==> Building Niccolò Rising (base /rising/)"
-npm run build --workspace=packages/niccolo-rising -- --base=/rising/
-
 echo "==> Building The House of Niccolò (base /house/)"
 npm run build --workspace=packages/house-of-niccolo -- --base=/house/
 
@@ -69,10 +66,16 @@ echo "==> Building Thrash Margin client (base /thrash-margin/)"
 
 echo "==> Assembling dist/"
 rm -rf dist
-mkdir -p dist/niccolo dist/rising dist/house dist/tea-race dist/steady-eddie dist/founders-ledger dist/wedding dist/mahjong dist/fireline dist/thrash-margin
+mkdir -p dist/niccolo dist/house dist/tea-race dist/steady-eddie dist/founders-ledger dist/wedding dist/mahjong dist/fireline dist/thrash-margin
 cp -r landing/. dist/
+# Link previews need absolute addresses: the Race of Scorpions page's og:image and og:url are
+# written relative in the source and made absolute here when PORTAL_URL is set (DEPLOY.md).
+if [ -n "${PORTAL_URL:-}" ]; then
+  base="${PORTAL_URL%/}"
+  sed -i -e "s|property=\"og:image\" content=\"/|property=\"og:image\" content=\"$base/|" \
+         -e "s|property=\"og:url\" content=\"/|property=\"og:url\" content=\"$base/|" dist/race-of-scorpions/index.html
+fi
 cp -r packages/niccolo/dist/. dist/niccolo/
-cp -r packages/niccolo-rising/dist/. dist/rising/
 cp -r packages/house-of-niccolo/dist/. dist/house/
 cp -r packages/tea-race/dist/. dist/tea-race/
 cp -r packages/steady-eddie/dist/. dist/steady-eddie/

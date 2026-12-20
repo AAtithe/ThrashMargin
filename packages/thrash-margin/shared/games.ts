@@ -16,7 +16,6 @@
 export const GAMES = [
   { key: 'thrash_margin', slug: 'thrash-margin', label: 'Thrash Margin', short: 'TM' },
   { key: 'niccolo', slug: 'niccolo', label: 'Banco di Niccolò', short: 'Niccolò' },
-  { key: 'niccolo_rising', slug: 'niccolo-rising', label: 'Niccolò Rising', short: 'Rising' },
   { key: 'tea_race', slug: 'tea-race', label: 'The Tea Race', short: 'Tea Race' },
   { key: 'steady_eddie', slug: 'steady-eddie', label: 'Steady Eddie', short: 'Steady Eddie' },
   { key: 'fireline', slug: 'fireline', label: 'Fireline', short: 'Fireline' },

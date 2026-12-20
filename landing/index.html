@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Games</title>
+    <title>Race of Scorpions</title>
     <script src="/theme-init.js"></script>
     <script src="/portal.js" data-part="session"></script>
     <style>
@@ -28,7 +28,6 @@
         --focus: #2f5fb3;
         --tm-tag: #b4471f; --tm-rule: #e6c3b3;
         --nc-tag: #7f6320; --nc-rule: #dccfae; --nc-a: #fdf9ef; --nc-b: #f5eedd; --nc-edge: #e6dcc4; --nc-hover: #c9b788;
-        --nr-tag: #9a3a33; --nr-rule: #e3c0bc; --nr-a: #fdf6f5; --nr-b: #f5e9e7; --nr-edge: #e8d3d0; --nr-hover: #cf9f99;
         --ho-tag: #1f5592; --ho-rule: #bccde3; --ho-a: #f6f9fd; --ho-b: #e9eff7; --ho-edge: #d3deec; --ho-hover: #8faacd;
         --tr-tag: #2c6f66; --tr-rule: #b9d8d2; --tr-a: #f4fbf9; --tr-b: #e6f2ef; --tr-edge: #cfe3de; --tr-hover: #8fbfb6;
         --se-tag: #8b5e17; --se-rule: #e0caa4; --se-a: #fdf8ef; --se-b: #f6ecda; --se-edge: #e7d8bd; --se-hover: #cfae73;
@@ -57,7 +56,6 @@
         --focus: #7fb0ff;
         --tm-tag: #ff9d7a; --tm-rule: #4a3226;
         --nc-tag: #e8d5a3; --nc-rule: #4a3d28; --nc-a: #16130d; --nc-b: #0f0d09; --nc-edge: #2a2117; --nc-hover: #4a3d28;
-        --nr-tag: #e3a6a0; --nr-rule: #4a2a28; --nr-a: #171010; --nr-b: #0f0a0a; --nr-edge: #2c1b1a; --nr-hover: #5a3330;
         --ho-tag: #9cc4ee; --ho-rule: #263a52; --ho-a: #0f141b; --ho-b: #0a0e13; --ho-edge: #1c2836; --ho-hover: #34506f;
         --tr-tag: #8fd0c4; --tr-rule: #24443f; --tr-a: #0c1618; --tr-b: #080f11; --tr-edge: #172a2c; --tr-hover: #2d5450;
         --se-tag: #e0a94e; --se-rule: #4a3a1a; --se-a: #181209; --se-b: #100c07; --se-edge: #2f2414; --se-hover: #5a4622;
@@ -289,9 +287,6 @@
       .card.niccolo .tag { color: var(--nc-tag); border-color: var(--nc-rule); }
       .card.niccolo { background: linear-gradient(160deg, var(--nc-a) 0%, var(--nc-b) 100%); border-color: var(--nc-edge); }
       .card.niccolo:hover { border-color: var(--nc-hover); }
-      .card.rising .tag { color: var(--nr-tag); border-color: var(--nr-rule); }
-      .card.rising { background: linear-gradient(160deg, var(--nr-a) 0%, var(--nr-b) 100%); border-color: var(--nr-edge); }
-      .card.rising:hover { border-color: var(--nr-hover); }
       .card.house .tag { color: var(--ho-tag); border-color: var(--ho-rule); }
       .card.house { background: linear-gradient(160deg, var(--ho-a) 0%, var(--ho-b) 100%); border-color: var(--ho-edge); }
       .card.house:hover { border-color: var(--ho-hover); }
@@ -393,7 +388,7 @@
     </div>
     <main>
       <h1>Choose a game</h1>
-      <p class="subtitle">Seven separate builds, one address.</p>
+      <p class="subtitle">Race of Scorpions. One account, every game.</p>
       <!-- Filled in by portal.js from the saves of the games this account can play; stays hidden
            when signed out, with no saves, or when no game's saves could be read. -->
       <section class="continue" id="continue" aria-label="Continue where you left off" hidden>
@@ -419,15 +414,6 @@
           <span class="tag">Trading &amp; banking</span>
           <h2>Banco di Niccolò</h2>
           <p>Trade, credit and intelligence across 15th-century Europe and the Levant.</p>
-        </a>
-        <a class="card rising" data-game="niccolo_rising" href="/rising/">
-          <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/niccolo-rising-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/niccolo-rising-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>
-          <span class="tag">Real-time RPG</span>
-          <h2>Niccolò Rising</h2>
-          <p>
-            Bruges, 1460, in the shape of Torn. Train, scheme, study and trade while the clock refills
-            your bars, and one day put Simon de St Pol on his back.
-          </p>
         </a>
         <a class="card house" data-game="house_niccolo" href="/house/">
           <span class="shot" aria-hidden="true"><img class="shot-light" src="/img/house-of-niccolo-light.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /><img class="shot-dark" src="/img/house-of-niccolo-dark.webp" width="640" height="400" alt="" loading="lazy" decoding="async" /></span>

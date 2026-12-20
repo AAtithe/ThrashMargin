@@ -38,9 +38,6 @@ step "Typecheck: Thrash Margin (API, then client)"
 step "Typecheck: Banco di Niccolò"
 npm run typecheck --workspace=packages/niccolo --silent
 
-step "Typecheck: Niccolò Rising"
-npm run typecheck --workspace=packages/niccolo-rising --silent
-
 step "Typecheck: The House of Niccolò"
 npm run typecheck --workspace=packages/house-of-niccolo --silent
 
@@ -88,7 +85,7 @@ job "Test suite: house-of-niccolo" 3 "npm run drive --workspace=packages/house-o
 job "Test suite: fireline War for the Planet" 3 "npm run drive:planet --workspace=packages/fireline --silent"
 job "Test suite: fireline campaign (progression, the eight missions built and run)" 2 \
   "npm run campaign-check --workspace=packages/fireline --silent"
-for game in niccolo-rising thrash-margin tea-race niccolo steady-eddie wedding founders-ledger mahjong; do
+for game in thrash-margin tea-race niccolo steady-eddie wedding founders-ledger mahjong; do
   job "Test suite: $game" 3 "npm run drive --workspace=packages/$game --silent"
 done
 

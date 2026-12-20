@@ -1,7 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import thrashMargin from '../../packages/thrash-margin/api/game/index';
 import niccolo from '../../packages/niccolo/api/game/index';
-import niccoloRising from '../../packages/niccolo-rising/api/game/index';
 import teaRace from '../../packages/tea-race/api/game/index';
 import steadyEddie from '../../packages/steady-eddie/api/game/index';
 import fireline from '../../packages/fireline/api/game/index';
@@ -27,7 +26,6 @@ import { gameKeyForSlug, gamesFor } from '../../packages/thrash-margin/api/_lib/
 const HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) => unknown> = {
   'thrash-margin': thrashMargin,
   niccolo,
-  'niccolo-rising': niccoloRising,
   'tea-race': teaRace,
   'steady-eddie': steadyEddie,
   fireline,

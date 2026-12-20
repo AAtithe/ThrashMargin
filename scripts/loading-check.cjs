@@ -35,7 +35,6 @@ const GAMES = [
   { key: 'niccolo', dir: 'packages/niccolo', port: 5174, begin: 'Begin →', accentVar: '--ui-brass' },
   { key: 'tea-race', dir: 'packages/tea-race', port: 5175, begin: /Begin with/, accentVar: '--ui-brass' },
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5176, begin: /Begin with/, accentVar: '--ui-brass' },
-  { key: 'niccolo-rising', dir: 'packages/niccolo-rising', port: 5177, begin: 'Begin →', accentVar: '--ui-brass' },
   // The guided first session is offered on the introduction card the game opens on, not started unasked.
   { key: 'house-of-niccolo', dir: 'packages/house-of-niccolo', port: 5181, begin: 'Begin →', accentVar: '--ui-brass', tourSel: '[data-tour-offer]' },
   { key: 'fireline', dir: 'packages/fireline', port: 5178, begin: /Begin the battle/, accentVar: '--ui-accent' },

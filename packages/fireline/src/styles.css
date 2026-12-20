@@ -143,6 +143,12 @@ body {
 .fl-shell {
   height: 100vh;
   height: 100dvh; /* a phone's address bar comes and goes; 100vh would hide the panel under it */
+  /* clip, not hidden: a hidden box can still be scrolled by the browser, and was. When the header
+     ran wider than the window (wide fonts, 2026-12-20), focusing a control scrolled the whole
+     battle screen sideways and carried the build rail off the left edge. clip cannot be scrolled
+     at all. hidden first for a browser without clip (Safari before 16). */
+  overflow: hidden;
+  overflow: clip;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;

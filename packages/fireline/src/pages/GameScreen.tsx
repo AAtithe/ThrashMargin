@@ -2847,7 +2847,7 @@ const shell: CSSProperties = {
   background: UI.ground,
   color: UI.text,
   fontFamily: FONT.body,
-  overflow: 'hidden',
+  // overflow: in styles.css (.fl-shell), where it can fall back from clip to hidden.
 };
 
 const body: CSSProperties = {
