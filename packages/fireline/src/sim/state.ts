@@ -2,7 +2,7 @@ import { eraCostMul, eraMul } from './eras';
 import { unpackState } from './pack';
 import { migrateAir } from './air';
 import { productionOn, startProduction } from './production';
-import { CHAIN_BUILDINGS, chainsOn, startChains } from './chains';
+import { CHAIN_BUILDINGS, chainCostMul, chainsOn, startChains } from './chains';
 import { migrateNaval } from './naval';
 import { scaledFor, sharpOn } from './aiScale';
 import { generateMap, idx } from './map';
@@ -865,7 +865,8 @@ export function fullCostFor(s: GameState, owner: Owner, kind: BuildingKind | Uni
   // round6:C begin. Generals: a doctrine's price on some kinds alone (new optional Perks fields), folded into mul.
   const doctrine = s.players[owner]?.general ? doctrineCostMul(s, owner, kind) : 1;
   // The era tree (eras.ts): unit, infantry and structure prices; exactly 1 without it.
-  const mul = (perks ? perks.costMul : 1) * doctrine * eraCostMul(s, owner, kind);
+  // Production chains in a Grand War (chains.ts): the chain's structures cheaper; exactly 1 elsewhere.
+  const mul = (perks ? perks.costMul : 1) * doctrine * eraCostMul(s, owner, kind) * chainCostMul(s, kind);
   // round6:C end.
   return mul === 1 ? base : Math.round(base * mul);
 }

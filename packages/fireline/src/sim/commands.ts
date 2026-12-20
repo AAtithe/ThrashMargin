@@ -1,4 +1,5 @@
 // Armour Command (round 11): units inside a Smoke screen.
+import { chainCostMul } from './chains';
 import { veiled } from './armour';
 import { citiesFullProblem, districtProblem, isCity } from './cities';
 import { constructionOn, laySite } from './construction';
@@ -299,7 +300,8 @@ export function doSell(s: GameState, owner: Owner, id: number): void {
   if (b.upgrade) doCancelUpgrade(s, owner, id);
   // round7:structures end.
   const spec = buildingSpecOf(s, b);
-  const refund = Math.floor((spec.cost * SELL_RETURN * (b.hp / /* round7:fortification */ structureMaxHp(s, b))) / 10) * 10;
+  // Production chains in a Grand War: a chain structure returns its share of the discounted price (chains.ts).
+  const refund = Math.floor((spec.cost * chainCostMul(s, b.kind) * SELL_RETURN * (b.hp / /* round7:fortification */ structureMaxHp(s, b))) / 10) * 10;
   s.players[owner].credits += refund;
   s.buildings = s.buildings.filter(x => x.id !== id);
   s.effects.push({ id: s.nextId++, kind: 'sold', x: b.x + spec.w / 2, y: b.y + spec.h / 2, at: s.tick, size: Math.max(spec.w, spec.h) });

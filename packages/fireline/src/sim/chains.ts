@@ -41,6 +41,7 @@ import {
   START_RUBBER,
   SYNTH_FUEL,
   SYNTH_TICKS,
+  GRAND_CHAIN_COST,
   PARTS_LOW,
   PLANTATION_HOLD,
   PARTS_SHARE,
@@ -219,3 +220,11 @@ export function payRepairParts(s: GameState, u: Unit, amount: number, max: numbe
 }
 
 const NO_CUT: ReadonlySet<number> = new Set();
+
+/**
+ * What a kind's price is multiplied by for production chains: GRAND_CHAIN_COST for a chain structure in
+ * a Grand War with chains on, else exactly 1 (so every other battle's prices are untouched). The Grand
+ * War is read from the setup directly: cities.ts is not imported here.
+ */
+export const chainCostMul = (s: GameState, kind: BuildingKind | string): number =>
+  !!s.setup?.grand && CHAIN_BUILDINGS.includes(kind as BuildingKind) && chainsOn(s) ? GRAND_CHAIN_COST : 1;

@@ -4992,6 +4992,12 @@ export type Cargo = 'rubber' | 'rations' | 'parts';
 export const CARGOES: Cargo[] = ['rubber', 'rations', 'parts'];
 export const CARGO_TILES: Record<Cargo, number> = { rubber: 6, rations: 5, parts: 12 };
 export const CARGO_CREDIT_SHARE = 0.5;
+/**
+ * Production chains in a Grand War (2026-12-20): the four chain structures cost this share of their
+ * price. The Grand War ladder built about a quarter fewer vehicles with chains (several cities each
+ * wanting the chain), where a skirmish showed no drop. Selling one returns its share of what it cost.
+ */
+export const GRAND_CHAIN_COST = 0.5;
 /** A lost convoy is replaced after this long, if its side can pay. */
 export const CONVOY_RESPAWN = 600;
 

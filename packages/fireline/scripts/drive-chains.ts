@@ -24,6 +24,8 @@ import {
   KITCHEN_TICKS,
   LEGACY_SETUP,
   PARTS_LOW,
+  GRAND_CHAIN_COST,
+  BUILDINGS,
   PLANTATION_HOLD,
   SUPPLY_FLOW_GOODS,
   SUPPLY_TICKS,
@@ -54,7 +56,7 @@ import { cutOff, isProducer, supplied, supplyStep } from '../src/sim/supply';
 import { chainWorking } from '../src/sim/chains';
 
 import { creditsPart } from '../src/sim/industry';
-import { goodsFor } from '../src/sim/commands';
+import { doSell, goodsFor } from '../src/sim/commands';
 import { INFANTRY_UPKEEP, UPKEEP_TICKS, upkeepStep } from '../src/sim/upkeep';
 import type { GameState } from '../src/sim/types';
 
@@ -569,6 +571,28 @@ const supplyLines = quiet((ok: Ok): void => {
   ok(m.units.every(u => !u.truck?.rubber), 'without chains a truck carries no rubber in a save');
 });
 
+
+function grandPrices(ok: Ok): void {
+  const grand = createInitialState('gp', 'gp', { seed: 'gp', createdAt: 0, setup: { ...GRAND_PRESETS.frontier, chains: true } });
+  const plain = createInitialState('gp', 'gp', { seed: 'gp', createdAt: 0, setup: GRAND_PRESETS.frontier });
+  const skirmish = fresh(ALL, 'gp');
+  ok(chainsOn(grand) && !!grand.setup?.grand, 'a Grand War with chains on');
+  for (const k of CHAIN_BUILDINGS) {
+    const full = fullCostFor(skirmish, 0, k);
+    ok(full === BUILDINGS[k].cost, `${k}: full price in a skirmish (${full})`);
+    ok(fullCostFor(grand, 0, k) === Math.round(BUILDINGS[k].cost * GRAND_CHAIN_COST), `${k}: ${Math.round(GRAND_CHAIN_COST * 100)}% of its price in a Grand War (${fullCostFor(grand, 0, k)})`);
+  }
+  const others = ['refinery', 'foundry', 'farm', 'factory', 'tank', 'rifleman'] as const;
+  ok(others.every(k => fullCostFor(grand, 0, k) === fullCostFor(plain, 0, k)), 'every other kind costs what it does in a Grand War without chains');
+  // Sold: half of what it cost, not half of the catalogue price.
+  const hq = grand.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const a = addBuilding(grand, 0, 'assembly', hq.x + 5, hq.y + 5);
+  const before = grand.players[0].credits;
+  doSell(grand, 0, a.id);
+  const refund = grand.players[0].credits - before;
+  ok(refund === Math.floor((BUILDINGS.assembly.cost * GRAND_CHAIN_COST * 0.5) / 10) * 10, `a sold Assembly Plant returns half its Grand War price (${refund}), so buying and selling never pays`);
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Chains: the setup', setup],
   ['Chains: rubber, tapped and synthetic', rubber],
@@ -578,6 +602,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Chains: the out-of-parts warning', partsWarning],
   ['Chains: repairs paid in parts', repairs],
   ['Chains: supply lines', supplyLines],
+  ['Chains: cheaper in a Grand War', grandPrices],
   ['Chains: queueing, refunds and saves', queueing],
   ['Chains: whole computer battles', battles],
   ['Chains: replays and saves', saves],
