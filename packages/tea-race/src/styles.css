@@ -113,6 +113,14 @@
   --tr-hairline-soft: rgba(160, 120, 50, 0.22);
   --tr-btn-top: #925f33;
   --tr-btn-bottom: #6f4420;
+  /* Round 13: a disabled command's muted lacquer (bleached wood), and its label and reason text. */
+  --tr-btn-off-top: #d9c7a4;
+  --tr-btn-off-bottom: #c6b089;
+  --tr-btn-off-edge: #a08a66;
+  --tr-btn-off-shine: rgba(255, 255, 255, 0.5);
+  --tr-btn-off-bevel: rgba(60, 36, 12, 0.18);
+  --tr-btn-off-text: #4a3520;
+  --tr-btn-off-reason: #3a2715;
   --tr-chip: #e9cf8f;
   --tr-coin: #e3b44a;
   --tr-coin-dark: #9a6a12;
@@ -255,6 +263,13 @@
   --tr-hairline-soft: rgba(240, 204, 120, 0.14);
   --tr-btn-top: #704a28;
   --tr-btn-bottom: #3b2311;
+  --tr-btn-off-top: #3d3125;
+  --tr-btn-off-bottom: #2b2219;
+  --tr-btn-off-edge: #120b05;
+  --tr-btn-off-shine: rgba(255, 236, 200, 0.1);
+  --tr-btn-off-bevel: rgba(0, 0, 0, 0.4);
+  --tr-btn-off-text: #c4af8a;
+  --tr-btn-off-reason: #dccaa6;
   --tr-chip: #d9b56a;
   --tr-coin: #f0c35a;
   --tr-coin-dark: #8a5d0e;
@@ -1650,39 +1665,76 @@ button.tr-hud-counter--button:focus-visible {
   text-overflow: ellipsis;
   line-height: 1.15;
 }
+/* The line under the label: a disabled order's short reason or a live order's detail, always one
+   line (round 13). The full reason is the title, the tooltip and the description. */
 .tr-cmd__reason {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  display: block;
   max-width: 100%;
+  white-space: nowrap;
   overflow: hidden;
-  font: 500 0.64rem/1.12 var(--tr-font-ui);
-  color: var(--tr-hud-text);
+  text-overflow: ellipsis;
+  font: 600 0.66rem/1.15 var(--tr-font-ui);
+  color: inherit;
   text-shadow: none;
 }
-/* Disabled: the icon stays, at 14px, so the reason fits under the label without the grid jumping. */
-.tr-hud-btn.tr-cmd[aria-disabled="true"] { grid-template-rows: 15px auto auto; }
-.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__icon { height: 15px; }
-.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__icon svg { width: 14px; height: 14px; }
-.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__label { font-size: 0.74rem; }
-.tr-hud-btn.tr-cmd[aria-pressed="true"] { color: var(--tr-on-wood); }
-.tr-hud-btn.tr-cmd[aria-pressed="true"][aria-disabled="true"] { color: var(--tr-hud-text-soft); }
-/* A live order's detail line (an escort's fee and water, a privateer's reach): the disabled shape,
-   one line in the accent, so the button never changes height. */
-.tr-hud-btn.tr-cmd[data-detail] { grid-template-rows: 15px auto auto; }
-.tr-hud-btn.tr-cmd[data-detail] .tr-cmd__icon { height: 15px; }
-.tr-hud-btn.tr-cmd[data-detail] .tr-cmd__icon svg { width: 15px; height: 15px; }
-.tr-cmd__detail {
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  display: block;
-  color: inherit;
-  font-weight: 500;
+.tr-cmd__reason:empty { display: none; }
+/* Disabled (round 13): a quieter version of the lacquered button, not a different component. The
+   same shape, bevel, label size and 20px icon, on a muted, bleached face; the hotkey chip is hidden
+   (above). Its two text colours clear AA on both stops in both modes. */
+.tr-hud-btn.tr-cmd[aria-disabled="true"] {
+  grid-template-rows: 20px auto auto;
+  cursor: help;
+  -webkit-touch-callout: none;
+  background: linear-gradient(180deg, var(--tr-btn-off-top), var(--tr-btn-off-bottom));
+  background-color: var(--tr-btn-off-bottom);
+  border-color: var(--tr-btn-off-edge);
+  color: var(--tr-btn-off-text);
+  box-shadow:
+    inset 0 1px 0 var(--tr-btn-off-shine),
+    inset 0 0 0 1px var(--tr-wood-shine),
+    inset 0 -2px 0 var(--tr-btn-off-bevel),
+    0 1px 1px var(--tr-shadow-contact);
 }
-/* Compact (phone): the short reason at 12px, never truncated mid-word; a tap gives the whole one. */
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__icon { height: 20px; }
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__icon svg { opacity: 0.62; }
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__reason { color: var(--tr-btn-off-reason); }
+.tr-hud-btn.tr-cmd[aria-pressed="true"] { color: var(--tr-on-wood); }
+.tr-hud-btn.tr-cmd[aria-pressed="true"][aria-disabled="true"] { color: var(--tr-btn-off-text); }
+/* A live order's detail line (an escort's fee and water, a privateer's reach): the disabled shape,
+   one line in the label's colour, so the button never changes height. */
+.tr-hud-btn.tr-cmd[data-detail] { grid-template-rows: 20px auto auto; }
+.tr-hud-btn.tr-cmd[data-detail] .tr-cmd__icon { height: 20px; }
+.tr-cmd__detail { font-weight: 500; }
+/* The full reason of the hovered or keyboard-focused disabled order (CommandDeck's CommandTipCard). */
+.tr-cmd-tip {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  z-index: 70;
+  visibility: hidden;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 0.4rem 0.6rem;
+  font: 500 0.8rem/1.35 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+  background-color: var(--tr-card-raised);
+  pointer-events: none;
+}
+.tr-cmd-tip::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: calc(var(--tr-tip-arrow, 50%) - 5px);
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--tr-card-raised);
+  border-right: 1px solid var(--tr-hairline);
+  border-bottom: 1px solid var(--tr-hairline);
+}
+/* Compact (phone): the short reason at 12px, never truncated mid-word; a tap gives the whole one. A
+   phone's tile is about 45px wide at 320, too narrow for two words on one line at 12px, so here
+   alone the short reason may take a second line. */
 .tr-hud-btn.tr-cmd--compact {
   height: 60px;
   min-height: 60px;
@@ -1690,20 +1742,38 @@ button.tr-hud-counter--button:focus-visible {
   font-size: 0.76rem;
 }
 .tr-hud-btn.tr-cmd--compact .tr-cmd__reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-size: 0.75rem;
   line-height: 1.1;
   font-weight: 600;
   white-space: normal;
-  -webkit-line-clamp: 2;
+  text-overflow: clip;
   /* Break between words only: "anywhere" split a one-word reason mid-word ("Nothin / g") on a
      phone. The short reasons are written to fit; a tap still gives the whole one. */
   overflow-wrap: normal;
   letter-spacing: -0.01em;
 }
+.tr-hud-btn.tr-cmd--compact .tr-cmd__reason:empty { display: none; }
+/* Under 420px the phone row drops the ship's portrait (a group keeps it) so its orders are wide
+   enough for a one-word reason ("Damaged", "Escorted") at 12px. At 320 a long word still may not fit:
+   it hyphenates at a syllable ("Dam-aged") rather than being cut. */
+@media (max-width: 419px) {
+  .tr-deck-portrait:not([data-grouped]) { display: none; }
+  .tr-hud-btn.tr-cmd--compact .tr-cmd__reason { hyphens: auto; -webkit-hyphens: auto; }
+}
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] { grid-template-rows: 13px auto auto; }
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon { height: 13px; }
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon svg { width: 12px; height: 12px; }
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__label { font-size: 0.7rem; }
+/* Under 1240px a tile is about 70px wide: a narrower side padding and tracking keep a ten-character
+   short reason ("Hold empty", "Needs guns") on its line. */
+@media (max-width: 1239px) {
+  .tr-hud-btn.tr-cmd:not(.tr-cmd--compact) { padding-left: 0.2rem; padding-right: 0.2rem; }
+  .tr-hud-btn.tr-cmd:not(.tr-cmd--compact) .tr-cmd__reason { letter-spacing: -0.01em; }
+}
 /* The grid: five columns once a tenth slot (More) is in play. */
 .tr-cmd-grid[data-wide] { grid-template-columns: repeat(5, minmax(76px, 1fr)); }
 @media (max-width: 1240px) {
@@ -2000,6 +2070,63 @@ button.tr-inforce__chip:hover { border-color: var(--tr-brass); }
   width: 1px;
   background-color: var(--tr-hairline);
   pointer-events: none;
+}
+
+/* ---- The resource bar at narrow widths (round 13) -------------------------------------------- */
+.tr-hud-stats { justify-content: center; justify-content: safe center; }
+.tr-hud-voyage { max-width: 14rem; }
+.tr-stage-name--short { display: none; }
+.tr-hud-counter--tight { padding: 0.2rem 0.5rem; }
+.tr-hud-btn.tr-hud-menu-btn { padding: 0 0.7rem; }
+/* Below 1440px the voyage's name narrows; below 1280px the stage's name drops its article ("II Chart
+   opens"); below 1100px the voyage's name goes (the round marker stays) and the figures give up their
+   brass medallions (the season keeps its compass, which is all it shows there). */
+@media (max-width: 1439px) {
+  .tr-hud-voyage { max-width: 11rem; }
+}
+@media (max-width: 1279px) {
+  .tr-stage-name--full { display: none; }
+  .tr-stage-name--short { display: inline; }
+  .tr-hud-voyage { max-width: 8rem; }
+}
+@media (min-width: 641px) and (max-width: 1100px) {
+  .tr-hud-counter:not(.tr-hud-counter--season) > .tr-hud-counter__icon { display: none; }
+  .tr-hud-counter:not(.tr-hud-counter--season) { grid-template-columns: minmax(0, auto); padding-left: 0.65rem; padding-right: 0.65rem; }
+  .tr-hud-voyage { display: none; }
+}
+/* A claim in force adds a sixth figure: each step above comes one size sooner. */
+@media (min-width: 641px) and (max-width: 1599px) {
+  .tr-header:has(.tr-hud-counter--claim) .tr-stage-name--full { display: none; }
+  .tr-header:has(.tr-hud-counter--claim) .tr-stage-name--short { display: inline; }
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter--season { padding-right: 0.32rem; column-gap: 0; }
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter--season .tr-hud-counter__label,
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter--season .tr-hud-counter__value { display: none; }
+}
+@media (min-width: 641px) and (max-width: 1279px) {
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter:not(.tr-hud-counter--season) > .tr-hud-counter__icon { display: none; }
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter:not(.tr-hud-counter--season) { grid-template-columns: minmax(0, auto); padding-left: 0.65rem; padding-right: 0.65rem; }
+}
+@media (min-width: 641px) and (max-width: 1100px) {
+  .tr-header:has(.tr-hud-counter--claim) .tr-stage-word { display: none; }
+}
+/* A narrow phone (under 375px): the figures alone, their labels kept for screen readers and in each
+   figure's title, so Shares and Ships read "0/10" and "3/3" rather than "0..." and "3..", and the
+   round marker keeps its room beside the seal. */
+@media (max-width: 374px) {
+  .tr-header .tr-hud-counter__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tr-header .tr-hud-counter { grid-template-rows: auto; }
+  .tr-header .tr-hud-counter--tight { padding: 0.32rem 0.36rem; }
+  .tr-header .tr-hud-counter__value { font-size: 0.92rem; }
+  .tr-header .tr-hud-stats { gap: 0.25rem !important; }
+  .tr-hud-btn.tr-hud-menu-btn { padding: 0 0.5rem; }
 }
 
 .tr-hud-counter--claim { border-color: var(--tr-seal); }

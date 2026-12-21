@@ -1276,9 +1276,9 @@ export default function MapView({
 
   /**
    * Where each numbered lane's distance goes: at its midpoint, just above the line, unless a port's
-   * name (on any side) or a port's mark is there ("10" under NEW YORK on a phone); then a
-   * little further along either way, above or below the line, whichever is clear first. Chart units,
-   * in the leg's own copy.
+   * name (on any side), a port's mark, a ship or a quay's tag is there ("10" under NEW YORK on a
+   * phone, "4" under a ship lying at Lisbon); then a little further along either way, above, below
+   * or beside the line, whichever is clear first. Chart units, in the leg's own copy.
    */
   const distSpots = useMemo(() => {
     const out = new Map<string, { x: number; y: number }>();
@@ -1297,6 +1297,11 @@ export default function MapView({
         names.push({ x0: pt.x + w - 8 * lift, y0: pt.y - 14 * lift, x1: pt.x + w + 8 * lift, y1: pt.y + 5 * lift });
       }
     }
+    // The ships (berthed, in the roads, at their wharves and at sea), the quays' tags, the sea names
+    // and the establishments' marks, as the port names' layout saw them: the distances are drawn
+    // under the ships, so one laid there (Lisbon's short legs, with a ship lying at Lisbon) was hidden.
+    for (const bx of labels.boxes)
+      for (const w of [0, -VB_WIDTH, VB_WIDTH]) names.push({ x0: bx.x0 + w - 3 * lift, y0: bx.y0 - 2 * lift, x1: bx.x1 + w + 3 * lift, y1: bx.y1 + 2 * lift });
     for (const leg of drawnLegs) {
       if (!activeLegs.has(leg.key)) continue;
       const half = (String(leg.distance).length * 0.62 * 9 * k) / 2 + 2 * k;
@@ -1310,16 +1315,21 @@ export default function MapView({
       let best = { x: leg.mid.x, y: leg.mid.y - 6 };
       let bestHit = hitAt(best.x, best.y);
       if (bestHit > 0)
-        for (const f of [0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82])
-          for (const dy of [-6, 9 * k + 4]) {
-            const [la, lb] = leg.key.split('-');
-            const at = pointOnLeg(la, lb, f);
-            const hit = hitAt(at.x, at.y + dy);
+        for (const f of [0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.5, 0.12, 0.88]) {
+          const [la, lb] = leg.key.split('-');
+          const at = pointOnLeg(la, lb, f);
+          // Above or below the line, or (a lane running north and south past a crowded quay, Lisbon's
+          // short legs) beside it, square to its run.
+          const side = half + 3 * k;
+          const tries: [number, number][] = [[0, -6], [0, 9 * k + 4], [0, -6 - 9 * k - 2], [-at.uy * side, at.ux * side], [at.uy * side, -at.ux * side]];
+          for (const [dx, dy] of tries) {
+            const hit = hitAt(at.x + dx, at.y + dy);
             if (hit < bestHit) {
               bestHit = hit;
-              best = { x: at.x, y: at.y + dy };
+              best = { x: at.x + dx, y: at.y + dy };
             }
           }
+        }
       out.set(leg.key, best);
       // Two lanes' numbers never share a place (the short legs out of Lisbon all crowd its waters).
       names.push({ x0: best.x - half - gap, y0: best.y - h - gap, x1: best.x + half + gap, y1: best.y + h + gap });

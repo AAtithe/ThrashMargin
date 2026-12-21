@@ -475,11 +475,31 @@ Open after round 11:
   minimap veil and bigger dots; empty hold slots as dashed outlines.
 
 Open after round 12:
-- [ ] Greyed-out command tiles cram icon, label and a two-line reason: shorter reasons, the full one
+- [x] Greyed-out command tiles cram icon, label and a two-line reason: shorter reasons, the full one
       on hover or long press (as phones already do).
-- [ ] Roads and wharf hulls still ashore at Alexandria, Calcutta and Hamburg (narrow waters).
-- [ ] A harness check that berthFans.json is not stale (recompute searchSeaward in drive.ts).
-- [ ] Lisbon's short-leg distances can sit under a ship lying at Lisbon.
-- [ ] 320px: Shares and Ships labels ellipsise; 1024px: the stage name ellipsises.
+- [x] Roads and wharf hulls still ashore at Alexandria, Calcutta and Hamburg (narrow waters).
+- [x] A harness check that berthFans.json is not stale (recompute searchSeaward in drive.ts).
+- [x] Lisbon's short-leg distances can sit under a ship lying at Lisbon.
+- [x] 320px: Shares and Ships labels ellipsise; 1024px: the stage name ellipsises.
 - [ ] A stray pid file at /a12-before-vite.pid (filesystem root) needs removing by hand; the safety
       check refused it.
+
+### Session 3, round 13
+
+- B: greyed command tiles as muted lacquer with a one-line short reason (derived from the full
+  reason, `hud/shortReason.ts`) and the full reason on hover, focus, tap or long press; struck ports
+  say so; narrow-width resource bar (320 and 1024 clean).
+- A: narrow waters: roads and wharves at Alexandria, Calcutta and Hamburg close up into open water
+  (hulls ashore at lifts 1 and 1.25: 0 / 0 / 0); lane distances avoid ships, tags and marks;
+  `berthFansFile()` exported.
+- G: harness checks that seaward.json and berthFans.json are current (fails naming the builder).
+
+Open after round 13:
+- [ ] Zoomed-in (lift 1.8) berths ashore at Alexandria and New Orleans (6); experiments reverted.
+- [ ] Ship sprites overlap in the narrow bays (12 pairs at lift 1, mostly Alexandria).
+- [ ] Wharves can lie 64 to 96 units out (Hamburg's near Liverpool at the fit zoom): cap the distance
+      and rethink the wharf plan.
+- [ ] A few button labels ellipsise at 1024 and 320 ("Plot voy…", "Close fl…", "Cast …").
+- [ ] Phone (under 420px) hides the ship portrait in the deck row.
+- [ ] A harness check that every reason has a short form (SHORT_REASONS is exported).
+- [ ] Owner decision: round-30 leader tie-break by worth.

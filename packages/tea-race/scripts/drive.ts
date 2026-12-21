@@ -112,6 +112,7 @@ import {
 } from '../src/sim/geography';
 import seawardData from '../src/content/seaward.json';
 import legPathsData from '../src/content/legPaths.json';
+import { SEAWARD_PATH, seawardFile } from './build_seaward';
 import {
   SEASONS,
   planFastestRoute,
@@ -5037,6 +5038,74 @@ function testSeaward() {
   );
 }
 
+/**
+ * The chart's two generated tables are what their builders would write now. Each is display only
+ * and read at first render instead of searching the coast, so a port moved (or a coast redrawn)
+ * without rerunning the builder would leave the chart quietly drawing stale fans. Both are rebuilt
+ * here from their sources and compared byte for byte with the checked-in file:
+ *  - content/seaward.json, by `seawardFile()` (scripts/build_seaward.ts);
+ *  - components/map/berthFans.json, by running src/components/map/buildBerthFans.ts itself with
+ *    `writeFileSync` caught, so whatever that builder writes today (searchSeaward, its rounding, its
+ *    layout) is what the file must hold, and a rebuild by its owner passes. labels.ts runs without
+ *    a DOM (its text measuring falls back to an estimate where there is no `document`).
+ */
+function testGeneratedTables() {
+  const label = 'generated tables';
+  type Fans = { ports?: Record<string, unknown> };
+  const portsDiffering = (fileText: string, builtText: string) => {
+    let a: Fans, b: Fans;
+    try {
+      a = JSON.parse(fileText);
+      b = JSON.parse(builtText);
+    } catch {
+      return 'the checked-in file does not parse';
+    }
+    const ids = [...new Set([...Object.keys(a.ports ?? {}), ...Object.keys(b.ports ?? {})])];
+    const diff = ids.filter(id => JSON.stringify(a.ports?.[id]) !== JSON.stringify(b.ports?.[id]));
+    return diff.length ? `ports differing: ${diff.join(', ')}` : 'same entries, different layout or comment';
+  };
+
+  // content/seaward.json
+  const seawardText = readFileSync(SEAWARD_PATH, 'utf8');
+  const seawardBuilt = seawardFile();
+  check(`${label}: content/seaward.json is current (run: npx tsx scripts/build_seaward.ts)`, seawardText === seawardBuilt,
+    seawardText === seawardBuilt ? '' : portsDiffering(seawardText, seawardBuilt));
+
+  // components/map/berthFans.json, by the builder's own code with its write caught.
+  const fansPath = join(__dirname, '../src/components/map/berthFans.json');
+  const fs = require('node:fs') as typeof import('node:fs');
+  const realWrite = fs.writeFileSync;
+  const realLog = console.log;
+  const writes: { path: string; text: string }[] = [];
+  let thrown = '';
+  try {
+    fs.writeFileSync = ((path: unknown, data: unknown) => {
+      writes.push({ path: String(path), text: String(data) });
+    }) as typeof fs.writeFileSync;
+    console.log = () => {};
+    require('../src/components/map/buildBerthFans');
+  } catch (e) {
+    thrown = e instanceof Error ? e.message : String(e);
+  } finally {
+    fs.writeFileSync = realWrite;
+    console.log = realLog;
+  }
+  const built = writes.find(w => w.path.endsWith('berthFans.json'));
+  check(`${label}: src/components/map/buildBerthFans.ts runs under Node and writes berthFans.json`, !thrown && !!built && writes.length === 1,
+    thrown || `wrote ${writes.map(w => w.path).join(', ') || 'nothing'}`);
+  const fansText = readFileSync(fansPath, 'utf8');
+  const fansCurrent = !!built && fansText === built.text;
+  check(`${label}: components/map/berthFans.json is current (run: npx tsx src/components/map/buildBerthFans.ts)`, fansCurrent,
+    fansCurrent || !built ? '' : portsDiffering(fansText, built.text));
+  const fanPorts = Object.keys((JSON.parse(fansText) as Fans).ports ?? {});
+  equal(`${label}: berthFans.json names every port and no other`, fanPorts.sort().join(','), PORTS.map(p => p.id).sort().join(','));
+
+  console.log(
+    `\nGenerated tables: seaward.json ${seawardText === seawardBuilt ? 'current' : 'STALE'}, ` +
+      `berthFans.json ${fansCurrent ? 'current' : 'STALE'} (${fanPorts.length} ports)`,
+  );
+}
+
 function testNoStalls() {
   const label = 'no stalls';
   // The mechanism, by hand: an empty ship at a full Calcutta, opium wanted at Hong Kong, opium sold
@@ -5113,6 +5182,7 @@ function main() {
   if (process.argv.includes('--lanes')) {
     testLaneGeometry();
     testSeaward();
+    testGeneratedTables();
     console.log(`\n${passed} checks passed, ${failures.length} failed`);
     for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
     if (failures.length) process.exit(1);
@@ -5212,6 +5282,7 @@ function main() {
   testLogPorts();
   testLaneGeometry();
   testSeaward();
+  testGeneratedTables();
   testNoStalls();
   testDeterminism();
 

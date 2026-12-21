@@ -254,6 +254,7 @@ export function searchSeaward(portId: string): FanEntry | null {
     return n;
   };
   // The phone and desktop fits count most; zoomed right in (1.8) a fan may graze a far shore.
+  // The phone and desktop fits count most; zoomed right in (1.8) a fan may graze a far shore.
   const LIFT_W = [1, 2, 3, 0.5];
   const WEIGHT = [4, 3, 2, 1.5];
   const dryOf = (s: Seaward) => {
@@ -362,17 +363,68 @@ export function roadsDirOf(portId: string): { x: number; y: number; dist: number
   return dir;
 }
 
+/** The roads' fan place `k` off `portId` (offset from the port, lift 1): 0, +1, -1, +2... across the offshore way. */
+function roadsFan(portId: string, k: number): { x: number; y: number } {
+  const d = roadsDirOf(portId);
+  const side = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2);
+  // `dist` already allows for a sprite standing 25 units above her waterline when she lies north.
+  return { x: d.x * d.dist - d.y * side * ROADS_FAN, y: d.y * d.dist + d.x * side * ROADS_FAN };
+}
+
+/** At most this many places in the roads are planned per port (more waiting ships follow the fan). */
+const ROADS_MAX = 4;
+const roadsAt = new Map<string, { x: number; y: number }[]>();
+/**
+ * The roads' places off a port. The fan across the offshore way (`roadsFan`) wherever a ship there
+ * stands wholly on water at the desktop and phone fits; where the water is too narrow for it (a river
+ * or a small bay: Alexandria, Calcutta), the nearest open water to that fan place (`openWater`), with
+ * prices for covering the quay's berths, the fort and the ships already waiting, so the anchorage
+ * closes up into a short line along the channel rather than standing ashore. Ships waiting there may
+ * then overlap a little, like the berths in a narrow reach.
+ */
+function roadsPlan(portId: string): { x: number; y: number }[] {
+  const hit = roadsAt.get(portId);
+  if (hit) return hit;
+  const p = PORT_POINTS[portId];
+  const out: { x: number; y: number }[] = [];
+  if (!p) {
+    roadsAt.set(portId, out);
+    return out;
+  }
+  const fort: Box = { x0: p.x - 18, y0: p.y - 21, x1: p.x + 18, y1: p.y + 17 };
+  const berths = [0, 1, 2, 3].map(k => spriteBox(berthSpot(portId, k, 1), 1));
+  for (let k = 0; k < ROADS_MAX; k++) {
+    const fan = roadsFan(portId, k);
+    const n = hullCounts(p, fan);
+    if (n[1] + n[2] === 0) {
+      out.push(fan);
+      continue;
+    }
+    let pick = fan;
+    let best = Infinity;
+    for (const c of openWater(portId)) {
+      const me = spriteBox({ x: p.x + c.x, y: p.y + c.y }, 1);
+      let cover = overlap(me, fort) * 3;
+      berths.forEach((b, i) => (cover += overlap(me, b) * (i < 3 ? 1 : 0.5)));
+      let crowd = 0;
+      for (const q of out) crowd += overlap(me, spriteBox({ x: p.x + q.x, y: p.y + q.y }, 1));
+      const score = c.n[0] * 4 + c.n[3] * 1.5 + cover / 30 + crowd / 45 + Math.hypot(c.x - fan.x, c.y - fan.y) / 10;
+      if (score < best) {
+        best = score;
+        pick = { x: c.x, y: c.y };
+      }
+    }
+    out.push(pick);
+  }
+  roadsAt.set(portId, out);
+  return out;
+}
+
 /** Her waterline in the roads off `portId`, `k`-th of the ships waiting there, at `lift`. */
 export function roadsSpot(portId: string, k: number, lift: number): { x: number; y: number } {
   const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
-  const d = roadsDirOf(portId);
-  // Fan across the offshore direction, alternating sides: 0, +1, -1, +2...
-  const side = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2);
-  // `dist` already allows for a sprite standing 25 units above her waterline when she lies north.
-  return {
-    x: p.x + (d.x * d.dist - d.y * side * ROADS_FAN) * lift,
-    y: p.y + (d.y * d.dist + d.x * side * ROADS_FAN) * lift,
-  };
+  const o = roadsPlan(portId)[k] ?? roadsFan(portId, k);
+  return { x: p.x + o.x * lift, y: p.y + o.y * lift };
 }
 
 /**
@@ -389,6 +441,49 @@ const WHARF_FAN = 30;
 const WHARF_MAX = 6;
 /** The six points of a sprite tested for land (about her waterline and up her masts), at lift 1. */
 const HULL_PTS = [[0, 0], [-12, -4], [14, -4], [0, -18], [-10, 3], [12, 3]] as const;
+/** How many of a sprite's six points stand on land at each of `BERTH_LIFTS`, her waterline `o` off the port `p` at lift 1. */
+function hullCounts(p: { x: number; y: number }, o: { x: number; y: number }): number[] {
+  return BERTH_LIFTS.map(lift => {
+    let n = 0;
+    for (const [sx, sy] of HULL_PTS) if (landAt(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) n++;
+    return n;
+  });
+}
+/**
+ * Whether her six points stand on water at lifts 1 and 1.25 with a unit to spare each way: the raster
+ * samples each unit at its centre, and the drawn coast can lie up to a unit off it.
+ */
+function afloat(p: { x: number; y: number }, o: { x: number; y: number }): boolean {
+  for (const lift of [1, 1.25])
+    for (const [sx, sy] of HULL_PTS) if (landAt(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) return false;
+  for (const lift of [1, 1.25])
+    for (const [sx, sy] of HULL_PTS) {
+      const x = p.x + (o.x + sx) * lift, y = p.y + (o.y + sy) * lift;
+      if (landAt(x - 1, y) || landAt(x + 1, y) || landAt(x, y - 1) || landAt(x, y + 1)) return false;
+    }
+  return true;
+}
+const openCache = new Map<string, { x: number; y: number; n: number[] }[]>();
+/**
+ * Every place within 96 units of a port (a 3-unit grid, lift 1) where a sprite stands wholly on water
+ * at the desktop and phone fits (lifts 1 and 1.25), with her land counts at each of `BERTH_LIFTS`. Only
+ * built for a port whose roads or wharves do not fit their usual places (narrow waters), about 4,000
+ * places and 100,000 raster reads, once.
+ */
+function openWater(portId: string): { x: number; y: number; n: number[] }[] {
+  const hit = openCache.get(portId);
+  if (hit) return hit;
+  const p = PORT_POINTS[portId];
+  const out: { x: number; y: number; n: number[] }[] = [];
+  if (p)
+    for (let y = -96; y <= 96; y += 3)
+      for (let x = -96; x <= 96; x += 3) {
+        if (x * x + y * y > 96 * 96 || !afloat(p, { x, y })) continue;
+        out.push({ x, y, n: hullCounts(p, { x, y }) });
+      }
+  openCache.set(portId, out);
+  return out;
+}
 const wharfDir = new Map<string, { x: number; y: number; sign: 1 | -1 }>();
 const wharfAt = new Map<string, { x: number; y: number }[]>();
 /** The thirty-two bearings' places for a port's wharves, best first, and the spots chosen from them. */
@@ -527,6 +622,42 @@ function wharfPlan(portId: string): void {
       if (s < pickScore) {
         pickScore = s;
         pick = o;
+      }
+    }
+    if (!pick) {
+      // Narrow waters (a river, a small bay: Alexandria, Calcutta, Hamburg): no place clear of the
+      // ships already tied up. Then a place where she stands wholly afloat at the desktop and phone
+      // fits (any of the planned places, or the open water round the port), closing up on the wharves
+      // already there (moored alongside one another, as at a shared stage) before the quay's berths,
+      // and with a price for a jetty that runs over land.
+      const cands: { x: number; y: number; n?: number[] }[] = [fan, ...places.map(q => q.o), ...openWater(portId)];
+      for (const c of cands) {
+        // The open water's places are afloat and counted already; the planned places are tested here.
+        if (!c.n && !afloat(p, c)) continue;
+        const n = c.n ?? hullCounts(p, c);
+        const me = spriteBox({ x: p.x + c.x, y: p.y + c.y }, 1);
+        // Alongside a wharf already there (half a hull over hers at most), never on top of her.
+        let crowd = 0;
+        let near = Infinity;
+        for (const q of offsets) {
+          const ov = overlap(me, spriteBox({ x: p.x + q.x, y: p.y + q.y }, 1));
+          crowd += ov / 8 + Math.max(0, ov - 500) / 8;
+          near = Math.min(near, Math.hypot(c.x - q.x, c.y - q.y));
+        }
+        let cover = overlap(me, fort) * 2;
+        for (const q of others) cover += overlap(me, spriteBox(q, 1));
+        const len = Math.hypot(c.x, c.y) || 1;
+        const s0 = n[0] * 1.5 + n[3] * 1.5 + crowd + cover / 6 + (offsets.length ? near / 10 + len / 30 : len / 12) + (1 - (c.x * dir.x + c.y * dir.y) / len) * 1.5;
+        // The jetty (the dearest test) only for a place that could still win.
+        if (s0 >= pickScore) continue;
+        let dry = 0;
+        for (let t = 0.2; t <= 1.0001 && dry <= 4; t += 0.05) if (jettyDry(c, t)) dry++;
+        if (dry > 4) continue;
+        const s = s0 + dry * 1.5;
+        if (s < pickScore) {
+          pickScore = s;
+          pick = { x: c.x, y: c.y };
+        }
       }
     }
     if (!pick) {

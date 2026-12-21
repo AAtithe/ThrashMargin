@@ -7,15 +7,17 @@
  * the primary action (the roll and end-turn buttons the guided tour rings) is rendered by the game
  * screen and passed in whole, so its element ids live on exactly one element.
  *
- * Round four (tea-race-element-design.md 5.7 and 5.8):
- *   - A command keeps one shape in every state (G-25): the icon stays (smaller while disabled), the
- *     reason sits under the label inside the button's fixed height, so the grid never reflows.
+ * Round four (tea-race-element-design.md 5.7 and 5.8), round 13:
+ *   - A command keeps one shape in every state (G-25): a disabled order is the same lacquered button
+ *     with a muted face, the same icon size, and a short reason (two or three words, `shortReason`)
+ *     on one line under the label, so the grid never reflows. The full reason is its title, a styled
+ *     tooltip on hover or keyboard focus, its aria-describedby, and what a tap or long press shows.
  *   - Disabled orders are `aria-disabled`, not `disabled`, so a keyboard user can reach one and read
  *     why, and a tap on a phone opens the full reason (the compact button shows a short one, never
  *     under 12px: G-12).
  *   - Orders past the card's ten slots go under More, a small popover with the same buttons.
  */
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { FONT, HUD } from '../../theme';
 import { SHIP_CLASSES, slotsOf, DEFAULT_SHIP_CLASS } from '../../sim/rules';
 import { goodName, portName } from '../../sim/content';
@@ -24,6 +26,7 @@ import type { Ship } from '../../sim/types';
 import { GoodIcon, HUD_ICONS, ShipPortrait, type HudIconName } from './HudArt';
 import { IconGroup, IconMore } from './HudIcons';
 import CommandPopover from './CommandPopover';
+import { shortReason } from './shortReason';
 
 export interface Command {
   /** Element id, prefixed `cmd-` so it never collides with a tour target. */
@@ -37,9 +40,9 @@ export interface Command {
   hotkey?: string;
   onClick: () => void;
   disabled?: boolean;
-  /** Why it is disabled, shown as visible text on the button while it is. */
+  /** Why it is disabled: the title, tooltip and description while it is (and what a tap shows). */
   reason?: string;
-  /** A short form of the reason for a phone's compact button (two words or so). */
+  /** The tile's one-line form of the reason; leave it out to derive it (`shortReason`), as every order does. */
   short?: string;
   /** A toggle's state (Insure): shown as a pressed button with a brass rim. */
   pressed?: boolean;
@@ -124,10 +127,16 @@ function GroupSlots({ groups, onRecall }: { groups: GroupSlot[]; onRecall?: (ind
   );
 }
 
-export function CommandButton({ cmd, compact, onExplain }: { cmd: Command; compact?: boolean; onExplain?: (cmd: Command) => void }) {
+/** Show (a command and its button) or hide (null) the deck's one styled tooltip. */
+export type CommandTip = (cmd: Command | null, el?: HTMLElement) => void;
+
+export function CommandButton({ cmd, compact, onExplain, onTip }: { cmd: Command; compact?: boolean; onExplain?: (cmd: Command) => void; onTip?: CommandTip }) {
   const reasonId = useId();
   const disabled = !!cmd.disabled;
-  const reason = disabled ? (compact ? cmd.short ?? cmd.reason : cmd.reason) : undefined;
+  // Disabled: the short reason on the tile's one line, the full one in the title, the tooltip and
+  // aria-describedby (round 13). The short form is derived from the full one, so they always agree.
+  const full = disabled ? cmd.reason : undefined;
+  const short = disabled ? cmd.short ?? shortReason(cmd.reason) : undefined;
   const detail = !disabled && !compact ? cmd.detail : undefined;
   const Icon = cmd.icon && !cmd.iconNode ? HUD_ICONS[cmd.icon] : null;
   return (
@@ -137,27 +146,61 @@ export function CommandButton({ cmd, compact, onExplain }: { cmd: Command; compa
       className={`tr-hud-btn tr-cmd${compact ? ' tr-cmd--compact' : ''}`}
       aria-disabled={disabled || undefined}
       aria-pressed={cmd.pressed === undefined ? undefined : cmd.pressed}
-      aria-describedby={reason || detail ? reasonId : undefined}
+      aria-describedby={full || detail ? reasonId : undefined}
       aria-keyshortcuts={cmd.hotkey}
       data-detail={detail ? '' : undefined}
       onClick={() => (disabled ? onExplain?.(cmd) : cmd.onClick())}
-      title={disabled && cmd.reason ? `${cmd.label}: ${cmd.reason}` : cmd.hotkey ? `${cmd.label} (${cmd.hotkey})` : cmd.label}
+      // A long press on a touch screen gives the whole reason, as a tap does.
+      onContextMenu={full ? e => { e.preventDefault(); onExplain?.(cmd); } : undefined}
+      onPointerEnter={e => { if (full && e.pointerType === 'mouse') onTip?.(cmd, e.currentTarget); }}
+      onPointerLeave={() => onTip?.(null)}
+      onFocus={e => { if (full && e.currentTarget.matches(':focus-visible')) onTip?.(cmd, e.currentTarget); }}
+      onBlur={() => onTip?.(null)}
+      onKeyDown={e => { if (e.key === 'Escape') onTip?.(null); }}
+      title={full ? `${cmd.label}: ${full}` : cmd.hotkey ? `${cmd.label} (${cmd.hotkey})` : cmd.label}
     >
       <span className="tr-cmd__icon" aria-hidden="true">
         {cmd.iconNode ?? (Icon ? <Icon size={compact ? 18 : 20} /> : null)}
       </span>
       <span className="tr-cmd__label">{compact && cmd.phoneLabel ? cmd.phoneLabel : cmd.label}</span>
-      {reason ? (
-        <span id={reasonId} className="tr-cmd__reason">
-          {reason}
+      {/* One element for the line in every state, so a tile turning live never swaps what is under
+          the pointer. The short reason is for the eye; the full one, hidden, is the description. */}
+      <span id={detail ? reasonId : undefined} className={`tr-cmd__reason${detail ? ' tr-cmd__detail' : ''}`} aria-hidden={short ? true : undefined}>
+        {short ?? detail ?? ''}
+      </span>
+      {full && (
+        <span id={reasonId} className="tr-visually-hidden" aria-hidden="true">
+          {full}
         </span>
-      ) : detail ? (
-        <span id={reasonId} className="tr-cmd__reason tr-cmd__detail">
-          {detail}
-        </span>
-      ) : null}
+      )}
       {cmd.hotkey && !compact && <span className="tr-hud-key" aria-hidden="true">{cmd.hotkey}</span>}
     </button>
+  );
+}
+
+/**
+ * The deck's one styled tooltip for a disabled order's full reason: fixed above the button (the deck
+ * and the More card both clip what overhangs them), clamped to the window, with an arrow down to it.
+ * Never takes the pointer, so it cannot cover what it explains from a click.
+ */
+function CommandTipCard({ tip }: { tip: { id: string; text: string; el: HTMLElement } }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const card = ref.current;
+    if (!card) return;
+    const r = tip.el.getBoundingClientRect();
+    const w = card.offsetWidth;
+    const cx = r.left + r.width / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, cx - w / 2));
+    card.style.left = `${left}px`;
+    card.style.bottom = `${window.innerHeight - r.top + 8}px`;
+    card.style.setProperty('--tr-tip-arrow', `${Math.max(12, Math.min(w - 12, cx - left))}px`);
+    card.style.visibility = 'visible';
+  }, [tip]);
+  return (
+    <div ref={ref} className="tr-hud-card tr-card-enter tr-cmd-tip" aria-hidden="true">
+      {tip.text}
+    </div>
   );
 }
 
@@ -205,11 +248,15 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
     if (pickerOpen) setMoreOpen(false);
   }, [pickerOpen]);
   // A tapped disabled order says why, for a moment, above the deck (phones never show a title).
-  const [explain, setExplain] = useState<{ id: string; text: string } | null>(null);
+  const [explain, setExplain] = useState<{ id: string } | null>(null);
   const timer = useRef<number | null>(null);
+  // The hovered or keyboard-focused disabled order's full reason, as a styled tooltip.
+  const [tip, setTip] = useState<{ id: string; text: string; el: HTMLElement } | null>(null);
+  const onTip: CommandTip = (cmd, el) => setTip(cmd && el && cmd.reason ? { id: cmd.id, text: cmd.reason, el } : null);
   const onExplain = (cmd: Command) => {
     if (!cmd.reason) return;
-    setExplain({ id: cmd.id, text: `${cmd.label}: ${cmd.reason}` });
+    setTip(null);
+    setExplain({ id: cmd.id });
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setExplain(null), 4000);
   };
@@ -218,9 +265,21 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
   }, []);
   const grouped = !!group && group.length > 1;
 
-  const explainLine = explain ? (
+  // The tooltip reads the order as it is now: one that has gone live, or whose button has gone (the
+  // deck re-rendered without it, More closed), takes its tooltip with it; a changed reason shows.
+  const tipCmd = tip ? [...commands, ...(more ?? [])].find(c => c.id === tip.id) : undefined;
+  const tipText = tip && tipCmd?.disabled && tipCmd.reason && tip.el.isConnected ? tipCmd.reason : null;
+  useEffect(() => {
+    if (tip && !tipText) setTip(null);
+  });
+  const tipCard = tip && tipText ? <CommandTipCard key={tip.id} tip={{ ...tip, text: tipText }} /> : null;
+
+  // Likewise the tapped reason: it reads the order as it is now, and goes once the order is live.
+  const explainCmd = explain ? [...commands, ...(more ?? [])].find(c => c.id === explain.id) : undefined;
+  const explainText = explainCmd?.disabled && explainCmd.reason ? `${explainCmd.label}: ${explainCmd.reason}` : null;
+  const explainLine = explainText ? (
     <div className="tr-hud-card tr-card-enter tr-cmd-explain" role="status">
-      {explain.text}
+      {explainText}
     </div>
   ) : (
     <span className="tr-visually-hidden" role="status" />
@@ -232,17 +291,20 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
     return (
       <div className="tr-hud-frame tr-command-deck tr-command-deck--phone" style={deckPhone} aria-label="Command deck">
         {explainLine}
+        {tipCard}
         {note && <div style={{ ...noteStyle, width: '100%', fontSize: '0.74rem', WebkitLineClamp: 2 }}>{note}</div>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', minWidth: 0 }}>
           {ship && (
-            <span title={`${ship.name}, ${positionText(ship)}`} style={{ flex: '0 0 auto', position: 'relative' }}>
+            // Under 420px the portrait gives its width to the three orders (their short reasons need
+            // it); a group keeps it, for its count badge.
+            <span className="tr-deck-portrait" data-grouped={grouped ? '' : undefined} title={`${ship.name}, ${positionText(ship)}`} style={{ flex: '0 0 auto', position: 'relative' }}>
               <ShipPortrait shipClass={ship.shipClass} colour={colour} size={40} />
               {grouped && <span className="tr-group-badge" aria-label={`${group!.length} ships selected`}>{group!.length}</span>}
             </span>
           )}
           {keep.map(c => (
             <span key={c.id} style={{ flex: '1 1 0', minWidth: 0, display: 'flex' }}>
-              <CommandButton cmd={c} compact onExplain={onExplain} />
+              <CommandButton cmd={c} compact onExplain={onExplain} onTip={onTip} />
             </span>
           ))}
           {/* The orders the row has no room for (Insure, Crack on, Repair, Buy a ship, Plot voyage),
@@ -265,6 +327,7 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
                   key={c.id}
                   cmd={{ ...c, onClick: () => { setMoreOpen(false); c.onClick(); } }}
                   onExplain={onExplain}
+                  onTip={onTip}
                 />
               ))}
             </div>
@@ -277,6 +340,7 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
   return (
     <div className="tr-hud-frame tr-command-deck" style={deck} aria-label="Command deck">
       {explainLine}
+      {tipCard}
       {minimap && <div style={{ flex: '0 0 auto', alignSelf: 'center' }}>{minimap}</div>}
 
       <section className="tr-hud-card" style={shipPanel} aria-label={grouped ? 'Selected ships' : 'Selected ship'}>
@@ -322,7 +386,7 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
 
       <div style={grid} className="tr-cmd-grid" data-wide={commands.length + (more?.length ? 1 : 0) > 8 ? '' : undefined} role="group" aria-label="Orders">
         {commands.map(c => (
-          <CommandButton key={c.id} cmd={c} onExplain={onExplain} />
+          <CommandButton key={c.id} cmd={c} onExplain={onExplain} onTip={onTip} />
         ))}
         {more && more.length > 0 && (
           <CommandButton
@@ -340,7 +404,7 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
         <CommandPopover anchorId="cmd-more" title="More orders" onClose={() => setMoreOpen(false)}>
           <div className="tr-cmd-more-grid" role="group" aria-label="More orders">
             {more.map(c => (
-              <CommandButton key={c.id} cmd={{ ...c, onClick: () => { setMoreOpen(false); c.onClick(); } }} onExplain={onExplain} />
+              <CommandButton key={c.id} cmd={{ ...c, onClick: () => { setMoreOpen(false); c.onClick(); } }} onExplain={onExplain} onTip={onTip} />
             ))}
           </div>
         </CommandPopover>

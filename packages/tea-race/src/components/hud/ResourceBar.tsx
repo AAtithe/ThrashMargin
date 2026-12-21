@@ -97,8 +97,12 @@ function StageCounter({ stage }: { stage: StageReading }) {
         <span className="tr-hud-counter__label">
           Stage {stage.era}/{stage.of}
         </span>
+        {/* Below 1280px the name drops its article ("II Chart opens"), and in the most crowded bar
+            (a claim in force, under 1100px) it is the numeral alone, so the round, money and the rest
+            keep their room. The full name leads the card this button opens on hover, focus or tap. */}
         <span ref={valueRef} className="tr-hud-counter__value tr-num">
-          {ROMAN[stage.era] ?? stage.era} {stage.name}
+          <span className="tr-stage-name--full">{ROMAN[stage.era] ?? stage.era} {stage.name}</span>
+          <span className="tr-stage-name--short" aria-hidden="true">{ROMAN[stage.era] ?? stage.era}<span className="tr-stage-word"> {shortStageName(stage.name)}</span></span>
         </span>
         <span className="tr-stage-meter" aria-hidden="true">
           <span className="tr-stage-meter__fill" style={{ width: `${stage.progress * 100}%` }} />
@@ -114,6 +118,12 @@ function StageCounter({ stage }: { stage: StageReading }) {
       )}
     </>
   );
+}
+
+/** A stage's name for a narrow bar: without its leading article ("The chart opens" reads "Chart opens"). */
+export function shortStageName(name: string): string {
+  const short = name.replace(/^The\s+/i, '');
+  return short.charAt(0).toUpperCase() + short.slice(1);
 }
 
 /** The stage's eyebrow, name, the next stage's hint and the track of every stage. */
@@ -160,7 +170,7 @@ function Stat({ label, value, children, title, className, icon, burst, tight }: 
     if (d > 0 && burst) setBursts(n => n + 1);
   }, [value, burst]);
   return (
-    <span ref={ref} className={`tr-hud-counter${className ? ` ${className}` : ''}`} style={tight ? { position: 'relative', padding: '0.2rem 0.5rem' } : { position: 'relative' }} title={title}>
+    <span ref={ref} className={`tr-hud-counter${tight ? ' tr-hud-counter--tight' : ''}${className ? ` ${className}` : ''}`} style={{ position: 'relative' }} title={title ?? label}>
       {icon && <span className="tr-hud-counter__icon">{icon}</span>}
       <span className="tr-hud-counter__label">{label}</span>
       <span ref={valueRef} className="tr-hud-counter__value tr-num">{children}</span>
@@ -216,13 +226,15 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
   const stage = readStage(state);
 
   return (
-    <header className="tr-header tr-hud-frame tr-hud-rail" style={bar} aria-label="Resources">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0, flex: '0 1 auto' }}>
+    <header className="tr-header tr-hud-frame tr-hud-rail" style={phone ? barPhone : bar} aria-label="Resources">
+      {/* The brand keeps its width (the round marker was clipped to "RD :" at 320 and "Yo" at 1024);
+          only the voyage's name may ellipsise, and it narrows below 1280px. */}
+      <div className="tr-hud-brand" style={{ display: 'flex', alignItems: 'center', gap: phone ? '0.4rem' : '0.5rem', minWidth: 0, flex: '0 0 auto' }}>
         <WaxSeal size={phone ? 26 : 32} letter="T" />
         <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, lineHeight: 1.1 }}>
           {/* On a phone the bar has room for the figures or the voyage's name, and the figures win. */}
           {!phone && (
-            <span style={{ fontFamily: FONT.display, fontSize: '1rem', color: hudText, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '14rem' }}>
+            <span className="tr-hud-voyage" title={state.name} style={{ fontFamily: FONT.display, fontSize: '1rem', color: hudText, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {state.name}
             </span>
           )}
@@ -240,7 +252,7 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
       </div>
 
       {captain && !over && (
-        <div style={statsRow}>
+        <div className="tr-hud-stats" style={statsRow}>
           <Stat tight={phone} label="Money" value={captain.cash} className="tr-hud-counter--money" icon={phone ? undefined : <IconCoin size={18} />} burst>
             <Counted key={captain.id} value={captain.cash} format={money} />
           </Stat>
@@ -295,7 +307,7 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
           <button
             ref={menuBtnRef}
             type="button"
-            className="tr-hud-btn"
+            className="tr-hud-btn tr-hud-menu-btn"
             style={menuBtn}
             aria-expanded={menuOpen}
             aria-controls={menuOpen ? sheetId : undefined}
@@ -352,12 +364,15 @@ const bar: CSSProperties = {
   minWidth: 0,
 };
 
+const barPhone: CSSProperties = { ...bar, gap: '0.4rem' };
+
 const statsRow: CSSProperties = {
   display: 'flex',
   alignItems: 'stretch',
   gap: '0.35rem',
   flex: '1 1 auto',
-  justifyContent: 'center',
+  // justify-content is in styles.css (.tr-hud-stats): "safe center", so a row too long for the bar
+  // clips at its end rather than losing the money off its start.
   minWidth: 0,
   overflow: 'hidden',
 };
@@ -365,7 +380,7 @@ const statsRow: CSSProperties = {
 const menuBtn: CSSProperties = {
   minHeight: 40,
   minWidth: 40,
-  padding: '0 0.7rem',
+  // Its padding is in styles.css (.tr-hud-menu-btn), narrower on a 320px phone.
   fontSize: '0.85rem',
   cursor: 'pointer',
 };

@@ -600,7 +600,6 @@ export default function GameScreen() {
   const slots = selectedShip ? slotsOf(selectedShip.shipClass) : 0;
   const needsShip = !selectedShip ? 'Choose a ship first' : null;
   const actReason = notYours ?? (mustRoll ? 'Roll for the wind first' : !canAct ? 'Not now' : null);
-  const actShort = !isHuman ? 'Rivals' : over ? 'Over' : mustRoll ? 'Roll first' : !canAct ? 'Not now' : null;
 
   /**
    * The selection the orders go to: the group when two or more ships are selected, else the one ship.
@@ -690,7 +689,6 @@ export default function GameScreen() {
   const castReason = grouped
     ? actReason ?? (!targetPort ? 'Choose a port on the chart' : selection.some(sh => { const a = castAction(sh); return a && legal(a); }) ? null : 'None of them can sail there')
     : actReason ?? needsShip ?? (!docked ? 'She is at sea' : !targetPort || targetPort === docked ? 'Choose a port on the chart' : !courseFor(selectedShip!, targetPort) ? 'No sea route there' : !legal(castAction(selectedShip!)!) ? 'She cannot sail there now' : null);
-  const castShort = actShort ?? (grouped ? (!targetPort ? 'Pick a port' : 'Can\u2019t sail') : !selectedShip ? 'No ship' : !docked ? 'At sea' : !targetPort || targetPort === docked ? 'Pick a port' : 'No route');
   const castOff = () => {
     if (castReason || !targetPort) return;
     if (grouped) runEach(`Cast off for ${portName(targetPort)}`, selection.map(sh => ({ ship: sh, action: castAction(sh), why: !sh.location ? 'at sea' : sh.location === targetPort ? 'already there' : 'no route' })));
@@ -727,8 +725,7 @@ export default function GameScreen() {
   const bidReason = actReason ?? (grouped ? 'One ship at a time' : needsShip ?? (!docked ? 'She is at sea' : !inRoads ? 'She has a berth' : bidRefusal(state, selectedShip!.id)));
   const loadReason = actReason ?? roadsReason ?? (selection.length === 0 ? 'Choose a ship first'
     : grouped ? (loadable.length ? null : selection.every(sh => !sh.location) ? 'They are all at sea' : 'Nothing any of them can load')
-    : !docked ? 'She is at sea' : selectedShip!.hold.length >= slots ? 'Her hold is full' : (PORT_BY_ID[docked]?.supplies.length ?? 0) === 0 ? 'Nothing to load here' : loadable.length === 0 ? 'Not enough money' : null);
-  const loadShort = actShort ?? (inRoads ? 'In roads' : null) ?? (selection.length === 0 ? 'No ship' : !grouped && !docked ? 'At sea' : !grouped && selectedShip!.hold.length >= slots ? 'Hold full' : 'Nothing');
+    : !docked ? 'She is at sea' : selectedShip!.hold.length >= slots ? 'Her hold is full' : (PORT_BY_ID[docked]?.supplies.length ?? 0) === 0 ? 'Nothing to load here' : loadable.length === 0 ? (portStruck(state, docked) ? 'The port is struck' : loadOptions.some(o => o.why?.startsWith('Needs')) ? 'Not enough money' : 'Nothing to load here') : null);
   const loadGood = (good: GoodId) => {
     const opt = loadOptions.find(o => o.good === good);
     if (!opt) return;
@@ -769,8 +766,7 @@ export default function GameScreen() {
   const landsHere = !grouped && sales.some(o => o.land);
   const sellReason = actReason ?? roadsReason ?? (selection.length === 0 ? 'Choose a ship first'
     : grouped ? (groupLandings.some(g => g.best) ? null : 'No commission any of them can land')
-    : !docked ? 'She is at sea' : selectedShip!.hold.length === 0 ? 'Her hold is empty' : sales.length === 0 ? 'No buyer for her cargo here' : null);
-  const sellShort = actShort ?? (inRoads ? 'In roads' : null) ?? (selection.length === 0 ? 'No ship' : !grouped && !docked ? 'At sea' : !grouped && selectedShip!.hold.length === 0 ? 'Hold empty' : 'No buyer');
+    : !docked ? 'She is at sea' : selectedShip!.hold.length === 0 ? 'Her hold is empty' : sales.length === 0 ? (portStruck(state, docked) ? 'The port is struck' : 'No buyer for her cargo here') : null);
   const sell = () => {
     if (sellReason) return;
     if (grouped) runEach('Landed', groupLandings.map(g => ({ ship: g.ship, action: g.best?.action ?? null, why: !g.ship.location ? 'at sea' : 'nothing to land' })));
@@ -848,11 +844,10 @@ export default function GameScreen() {
     onClick: castOff,
     disabled: !!castReason,
     reason: castReason ?? undefined,
-    short: castShort,
     phone: true,
   };
-  const cmdLoad: Command = { id: 'cmd-load', icon: 'load', label: 'Load', hotkey: 'L', onClick: load, disabled: !!loadReason, reason: loadReason ?? undefined, short: loadShort, pressed: picker === 'load' ? true : undefined, phone: true };
-  const cmdSell: Command = { id: 'cmd-sell', icon: 'sell', label: grouped || landsHere ? 'Land' : 'Sell', hotkey: 'S', onClick: sell, disabled: !!sellReason, reason: sellReason ?? undefined, short: sellShort, pressed: picker === 'sell' ? true : undefined, phone: true };
+  const cmdLoad: Command = { id: 'cmd-load', icon: 'load', label: 'Load', hotkey: 'L', onClick: load, disabled: !!loadReason, reason: loadReason ?? undefined, pressed: picker === 'load' ? true : undefined, phone: true };
+  const cmdSell: Command = { id: 'cmd-sell', icon: 'sell', label: grouped || landsHere ? 'Land' : 'Sell', hotkey: 'S', onClick: sell, disabled: !!sellReason, reason: sellReason ?? undefined, pressed: picker === 'sell' ? true : undefined, phone: true };
   const cmdPlot: Command = {
     id: 'cmd-plot',
     iconNode: <IconPlot size={20} />,
@@ -877,7 +872,6 @@ export default function GameScreen() {
         onClick: () => { if (!bidReason) setPicker(p => (p === 'berth' ? null : 'berth')); },
         disabled: !!bidReason,
         reason: bidReason ?? undefined,
-        short: inRoads ? 'No bid' : 'Berthed',
         pressed: picker === 'berth' ? true : undefined,
         phone: true,
       }
@@ -906,7 +900,6 @@ export default function GameScreen() {
         onClick: () => { if (!escortReason && pShip) dispatch({ type: 'HIRE_ESCORT', shipId: pShip.id }); },
         disabled: !!escortReason,
         reason: escortReason ?? undefined,
-        short: pShip?.escorted ? 'Escorted' : !pAtSea ? 'In port' : 'Too late',
         detail: `Covers ${waterWord.toLowerCase()}`,
         pressed: pShip?.escorted ? true : undefined,
         phone: true,
@@ -924,7 +917,6 @@ export default function GameScreen() {
         onClick: () => { if (!marqueReason && pShip) dispatch({ type: 'TAKE_MARQUE', shipId: pShip.id }); },
         disabled: !!marqueReason,
         reason: marqueReason ?? undefined,
-        short: pShip?.marque ? 'Held' : 'Not now',
         detail: marqueHolder && marqueHolder.id !== pShip?.id ? `${money(MARQUE_FEE)}, moves from ${marqueHolder.name}` : money(MARQUE_FEE),
         pressed: pShip?.marque ? true : undefined,
       }
@@ -942,7 +934,6 @@ export default function GameScreen() {
         onClick: () => { if (!raidReason) setPicker(p => (p === 'raid' ? null : 'raid')); },
         disabled: !!raidReason,
         reason: raidReason ?? undefined,
-        short: !pShip?.marque ? 'No letter' : !pAtSea ? 'In port' : raidList.length === 0 ? 'None near' : 'Not now',
         detail: `${raidList.length} in reach`,
         pressed: picker === 'raid' ? true : undefined,
         phone: true,
@@ -996,7 +987,6 @@ export default function GameScreen() {
         },
         disabled: !!whReason,
         reason: whReason ?? undefined,
-        short: !whPort ? 'No store' : 'Not now',
         detail: whPort ? `${whLots.length} of ${WAREHOUSE_LOTS} ashore` : undefined,
         pressed: picker === 'warehouse' ? true : undefined,
       }

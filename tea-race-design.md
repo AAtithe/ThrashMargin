@@ -560,6 +560,31 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Round 13 (2026-12-21) — the chart's generated tables are checked for staleness
+
+Two tables are generated from the chart and checked in, so the first render reads them instead of
+searching the coast. **After moving a port (its `nudge` or `lon`/`lat` in `ports.json`) or changing
+the coast (`worldChart.json`), rerun both builders**, then `drive.ts`:
+
+    npx tsx scripts/build_seaward.ts               # src/content/seaward.json (seawardSideOf)
+    npx tsx src/components/map/buildBerthFans.ts   # src/components/map/berthFans.json (searchSeaward)
+
+`npx tsx scripts/build_seaward.ts --check` writes nothing and exits 1 if its table is stale. A lane
+whose ends moved may also need its turning points in `src/content/legPaths.json` (hand-authored;
+section "lane geometry" says which). Until then nothing breaks visibly, which is the reason for the
+check: a stale `berthFans.json` entry is ignored for a moved port (`seawardOf` falls back to the open
+water off the quay), and a stale `seaward.json` bearing points the fans, roads and pennants at the
+old coast. Section "generated tables" in `drive.ts` (also run by `--lanes`) rebuilds both and compares
+them byte for byte with the checked-in files, failing with the builder to run and the ports that
+differ. `seaward.json` comes from `seawardFile()`, now exported by `build_seaward.ts` (which writes
+only when run as the script). `berthFans.json` comes from running `buildBerthFans.ts` itself with
+`writeFileSync` caught, so whatever that builder writes today is what the file must hold and a rebuild
+by the chart's owner passes untouched; `map/labels.ts` imports nothing from the DOM at load (its text
+measuring falls back where there is no `document`). It also checks that `berthFans.json` names every
+port. Cost about 0.4s, nearly all of it the 26 coast searches (`searchSeaward` under Node). Rules
+unchanged: the full `drive.ts` output before and after differs only in the new section's line and
+the check count (494,231 to 494,235).
+
 ### Round 12 (2026-12-21) — ports on their coast, and seaward sides worked out ahead (display only)
 
 **Ports moved onto the water's edge.** Three drawn points sat behind the simplified coast, so the

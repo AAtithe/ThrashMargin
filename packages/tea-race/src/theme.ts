@@ -183,6 +183,11 @@ export const HUD = {
   hairlineSoft: 'var(--tr-hairline-soft)',
   btnTop: 'var(--tr-btn-top)',
   btnBottom: 'var(--tr-btn-bottom)',
+  // Round 13: a disabled command's muted lacquer, its label and its reason (AA on both stops).
+  btnOffTop: 'var(--tr-btn-off-top)',
+  btnOffBottom: 'var(--tr-btn-off-bottom)',
+  btnOffText: 'var(--tr-btn-off-text)',
+  btnOffReason: 'var(--tr-btn-off-reason)',
   chip: 'var(--tr-chip)',
   coin: 'var(--tr-coin)',
   coinDark: 'var(--tr-coin-dark)',
