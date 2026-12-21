@@ -13,7 +13,7 @@ import type { AiHouseId, GameAction, GameState, HouseId } from '../src/sim/types
 import { creditLimit, makeUnit, netWorth } from '../src/sim/world';
 import { ledgerView } from '../src/sim/ledger';
 import { alerts } from '../src/sim/alerts';
-import { advanceTo, CHECK_EVERY, ORDER_DELAY, stateHash, type HouseOrder } from '../src/sim/lockstep';
+import { advanceTo, canonical, CHECK_EVERY, ORDER_DELAY, stateHash, type HouseOrder } from '../src/sim/lockstep';
 import { migrateState } from '../src/sim/state';
 import { botTurn } from './bot';
 import { applyHouseOnline, houseWinner, newHouseOnline, openingHouseGame, seatHouses, type HouseOnline } from '../src/sim/onlineMatch';
@@ -354,6 +354,65 @@ function books(check: Check): void {
   check(mine.length > theirs.length || mine.some(x => !theirs.some(y => y.id === x.id)), `alerts: St Pol over its line is warned (${mine.map(x => x.kind).join(', ')}), the player is not told St Pol's troubles`);
 }
 
+/**
+ * A save point read back from the portal comes in Postgres's key order (JSONB: shorter keys first), and the
+ * rules walk object keys in about forty places: such a copy plays on differently from the game in memory.
+ * Every browser therefore puts its game into one order (`canonical`) at each save point, and puts a game read
+ * back into it too. Found by the three-browser drive, where a reloaded browser went out of step at once.
+ */
+function keyOrder(check: Check): void {
+  const rec = newHouseOnline('Keys', 'key-order', ['a', 'b', 'c']);
+  const houses = seatHouses(3);
+  let s = openingHouseGame(rec, 'keys');
+  const orders: HouseOrder[] = [];
+  const seq = [0, 0, 0];
+  const giveOrders = (st: GameState) => {
+    const d = st.day;
+    if (d % 10 !== 0) return;
+    houses.forEach((h, i) => {
+      const log = { tried: 0, accepted: 0, orders: [] as GameAction[] };
+      botTurn(houseView(st, h), log);
+      for (const a of log.orders) if (a.type !== 'ADVANCE' && a.type !== 'READ_CHAPTER') orders.push({ day: d + 1, house: h, seq: seq[i]++, action: a });
+    });
+  };
+  const run = (st: GameState, days: number, record: boolean) => {
+    const end = st.day + days;
+    while (st.day < end && st.status === 'active') {
+      if (record) giveOrders(st);
+      const d = st.day;
+      st = advanceTo(st, orders.filter(o => o.day >= d), d + 1).state;
+    }
+    return st;
+  };
+  s = run(s, 200, true);
+  // Recorded orders for the next 300 days, from the game in memory.
+  const ahead = run(s, 300, true);
+  const jsonb = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(jsonb);
+    if (v && typeof v === 'object') {
+      const o: Record<string, unknown> = {};
+      for (const k of Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))) o[k] = jsonb((v as Record<string, unknown>)[k]);
+      return o;
+    }
+    return v;
+  };
+  const fromDb = jsonb(JSON.parse(JSON.stringify(s))) as GameState;
+  check(stateHash(fromDb) === stateHash(s), 'key order: a save point in Postgres\'s key order has the same fingerprint');
+  const apartDay = (a: GameState, b: GameState) => {
+    for (let k = 0; k < 300; k++) {
+      const d = a.day;
+      a = advanceTo(a, orders.filter(o => o.day >= d), d + 1).state;
+      b = advanceTo(b, orders.filter(o => o.day >= d), d + 1).state;
+      if (stateHash(a) !== stateHash(b)) return a.day;
+    }
+    return -1;
+  };
+  check(apartDay(s, fromDb) >= 0, 'key order: as it comes from Postgres, it plays on differently (the hazard is real; if this stops holding, canonical may no longer be needed)');
+  check(apartDay(canonical(s), canonical(fromDb)) < 0, 'key order: both put into the one order, the browser that never left and the one that opened from the save point play 300 days identically');
+  check(stateHash(canonical(s)) === stateHash(s) && JSON.stringify(canonical(fromDb)) === JSON.stringify(canonical(s)), 'key order: the one order is the same game, and the same text from either copy');
+  void ahead;
+}
+
 export const onlineSections: [string, (check: Check) => void][] = [
   ['online: people in rival seats', seats],
   ['online: the computer stands aside', computerStandsAside],
@@ -366,4 +425,5 @@ export const onlineSections: [string, (check: Check) => void][] = [
   ['online: lockstep, in step through shuffled orders and a late join', desync],
   ['online: the portal\'s record of a game', record],
   ['online: each person keeps their own accounts book and alerts', books],
+  ['online: a save point read back from the portal plays on in step', keyOrder],
 ];

@@ -71,6 +71,29 @@ export function advanceTo(s: GameState, orders: readonly HouseOrder[], toDay: nu
   return { state: cur, report };
 }
 
+/**
+ * The game with every object's keys in one fixed (sorted) order, through JSON.
+ *
+ * The rules walk object keys in about forty places, so a game plays on differently from a copy whose
+ * keys are in another order, though every value is the same; and Postgres's JSONB, where the portal keeps
+ * save points, returns keys in its own order. Every browser puts its game into this order on the same
+ * days (each save point) and puts a game read back from the portal into it too, so a browser that opened
+ * from a save point plays on exactly as the ones that never left. Found by the three-browser drive
+ * (December 2026): a reloaded browser went out of step on the first day after the save point.
+ */
+export function canonical(s: GameState): GameState {
+  const sortKeys = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sortKeys);
+    if (v && typeof v === 'object') {
+      const o: Record<string, unknown> = {};
+      for (const k of Object.keys(v).sort()) o[k] = sortKeys((v as Record<string, unknown>)[k]);
+      return o;
+    }
+    return v;
+  };
+  return sortKeys(JSON.parse(JSON.stringify(s))) as GameState;
+}
+
 /** A fingerprint of the whole game, keys sorted, so a game read back from a save hashes as in memory. */
 export function stateHash(s: GameState): string {
   let h = 0x811c9dc5;

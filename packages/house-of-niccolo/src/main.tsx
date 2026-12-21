@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Lobby from './pages/Lobby';
 import GameScreen from './pages/GameScreen';
+import OnlineHouse from './pages/OnlineHouse';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
 import './portal.css';
@@ -21,6 +22,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <Routes>
         <Route path="/" element={<Lobby />} />
         <Route path="/game/:id" element={<GameScreen />} />
+        <Route path="/online/:id" element={<OnlineHouse />} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>,

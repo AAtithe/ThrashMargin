@@ -1200,3 +1200,39 @@ leaving, removal, limits, and nothing left behind on delete; on a fresh and an o
 drive's drift and cost checks, `npm run check:ui` now visits the cohort list and an answered cohort,
 and a three-browser drive (19 checks: start, add, answer, the hidden split at one and two, the split
 and names at three, a phone in dark mode without sideways scroll, leave, delete).
+
+### 2026-12-21: Phase 6, step 8: The House of Niccolò on the screen
+
+- **The lobby** (`components/OnlineFortunes.tsx`): open a table of two, three or four merchants, pass its
+  code on, join by code, reopen your games. The waiting room shows which house each seat will play.
+- **The game** (`src/pages/OnlineHouse.tsx`, `/online/:id`): the ordinary `GameScreen` with an `online`
+  prop, so every panel and order serves every seat (the view puts the person's house in the player's
+  place). Orders go to the relay rather than the reducer and land the next day in every browser. The speed
+  buttons ask the relay: a pace (the slowest anyone asks for wins; Fast is two days a second online and
+  Very fast four, the relay's limit) or a pause (three each, a minute each, anyone may resume). Cards and the
+  Menu never stop the shared clock. A bar above the map shows the table's standings, orders on their way
+  and the connection; the header's place and the Goal tab count only the people's houses. The Menu offers
+  the pauses left and leaving the table for good. At the end, the result and standings; each browser reports
+  the winner and the portal settles it.
+- **The browser's link** (`src/online/houseLink.ts`): the relay's clock is the game's (a tick a day from the
+  opening day); fingerprints every week; a save point offered to the portal every 28 days with the game; on
+  opening, the agreed save point if there is one. Tested against the real relay in `packages/relay`'s suite
+  (three people, a pace, a pause and a resume seen by all, a connection cut and restored, one leaving, save
+  points agreeing on every shared day; 120 checks).
+- **The relay**: a ticket may carry its game's order delay (`d`, one to thirty ticks; `relayDelay` on the
+  spec). The House's is one day: Fireline's three ticks would have been three seconds an order.
+- **Found and fixed, a desync.** The three-browser drive reloaded one browser, which opened from the save
+  point the portal had kept, and it went out of step at once. Postgres's JSONB returns object keys in its own
+  order, and the House's rules walk object keys in about forty places, so a copy with every value the same
+  played on differently from the next day. Every browser now puts its game into one order (`canonical`,
+  `lockstep.ts`) at each save point, on the same day, and puts a save point read back into it too. The
+  harness holds both sides (`drive-online.ts`, key order: the hazard real, and fixed by the one order).
+- **Verified** with three accounts in three browsers through a local relay (27 checks, three runs clean):
+  joining, each seat told its house, the shared pace and its labels, orders landing in each person's own
+  house, a pause and a resume, a save point agreed by all three, a reload staying in step, another sitting
+  from the save point after the relay restarted, one leaving and the others playing on, the Goal tab, and a
+  phone without sideways scroll. `npm run check:ui` for the House (52 checks) and its guided tour unchanged.
+
+Still open: a person who leaves the table leaves their house standing, taking no orders (the computer does
+not take it over); the map moves units in whole days between the relay's frames at 4 a second, smoothed
+between days as the game alone is. Both are for a later round if they matter in play.

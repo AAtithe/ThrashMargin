@@ -66,8 +66,14 @@ export class Room {
   pausesLeft: number[];
   private nextAt = 0;
 
-  constructor(id: string, seats: number, now: number, baseMs = TICK_MS, startTick = 0) {
+  /** Ticks between an order and its stamp: ORDER_DELAY unless the ticket names the game's own. */
+  readonly delay: number;
+
+  constructor(id: string, seats: number, now: number, baseMs = TICK_MS, startTick = 0, delay = ORDER_DELAY) {
     this.id = id;
+    // Every message on one connection arrives in order, so an order is always sent before the frame that
+    // reaches its stamp: any delay of a tick or more is safe. Fireline keeps three; the House uses one day.
+    this.delay = delay;
     // A game resumed from a save point: the clock (and so every order's stamp) starts there.
     this.tick = startTick;
     this.seats = seats;
@@ -152,7 +158,7 @@ export class Room {
       r.count = 0;
     }
     if (++r.count > MAX_ORDERS_PER_SECOND) return 'Too many orders at once';
-    const o: Order = { tick: this.tick + ORDER_DELAY, side: seat, seq: this.seq[seat]++, action };
+    const o: Order = { tick: this.tick + this.delay, side: seat, seq: this.seq[seat]++, action };
     this.log.push(o);
     this.broadcast({ t: 'order', order: o });
     return null;

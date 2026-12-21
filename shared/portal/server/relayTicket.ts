@@ -22,6 +22,8 @@ export interface RelayTicket {
   r?: number;
   /** The tick a fresh room's clock starts at: the match's agreed save point. Absent: 0. */
   t0?: number;
+  /** Ticks between an order and its stamp (the relay's ticket.ts). Absent: the relay's own. */
+  d?: number;
 }
 
 export const RELAY_TICKET_LIFE_MS = 5 * 60 * 1000;

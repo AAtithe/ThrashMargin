@@ -978,3 +978,12 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
 - **2026-12-21.** Online, step 7 (decided with the owner): online, the player's ruin breaks up only the
   player's house and the others play on; against the computer it still ends the game. `IDENTITY`
   unchanged.
+- **2026-12-21.** Online, step 8: the screens. Online fortunes in the lobby (open a table of two to four,
+  join by code, reopen); `/online/:id` (`src/pages/OnlineHouse.tsx`) runs the ordinary game screen from the
+  seat's own view (`GameScreen`'s `online` prop): orders go to the relay through `src/online/houseLink.ts`,
+  the speed buttons ask the shared clock for a pace (Slow, Normal, Fast two days a second, Very fast four,
+  the relay's limit) or a pause, cards never stop it, the Menu offers pauses left and leaving the table,
+  the Goal tab shows the table's rule and standings, a bar above the map shows the table, orders on their
+  way and the connection. Save points every 28 days. **Found and fixed:** a game whose keys come back in
+  Postgres's order plays differently from the next day (the rules walk object keys); every browser now puts
+  its game into one order at each save point (`canonical`, `lockstep.ts`). Faithful game unchanged.

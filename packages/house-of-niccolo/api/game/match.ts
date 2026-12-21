@@ -18,6 +18,8 @@ export const houseMatch: MatchSpec = {
   game: 'house_niccolo',
   relay: true,
   relayPace: 1000,
+  // A day between an order and the day it takes effect: three, as Fireline's tenths, would be three seconds.
+  relayDelay: 1,
   // A game runs for hours, longer than the relay keeps an idle room: save points on the portal, checked
   // by the game's own fingerprint, from which a fresh room starts again.
   checkpoints: { hashOf: state => (isCurrentShape(state) ? stateHash(state) : null) },

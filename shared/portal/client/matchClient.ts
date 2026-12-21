@@ -116,6 +116,11 @@ export function matchApi<S>(slug: string) {
     handover: (id: string, seat: number) => call<{ version: number; status: MatchStatus }>(slug, 'POST', { op: 'handover', match: id }, { seat }),
     /** A game played in lockstep (Fireline): this seat's ticket to the relay, and where the relay is. */
     ticket: (id: string) => call<{ ticket: string; url: string; seat: number; expires: number }>(slug, 'POST', { op: 'ticket', match: id }),
+    /** A game with save points (the House): the agreed one, or tick 0 and no state before the first. */
+    savePoint: (id: string) => call<{ tick: number; hash: string | null; state: unknown }>(slug, 'GET', { op: 'checkpoint', match: id }),
+    /** This seat's word on the game at a tick, with the game itself; kept once every seat still in agrees. */
+    checkpoint: (id: string, tick: number, hash: string, state?: unknown) =>
+      call<{ tick: number }>(slug, 'POST', { op: 'checkpoint', match: id }, { tick, hash, ...(state !== undefined ? { state } : {}) }),
     /** `version`: the board this move was made on, refused if it has moved since. Omitted in a game played
      * in rounds, where other houses' orders move the match while this one gives its own. */
     act: (id: string, action: unknown, version?: number) =>

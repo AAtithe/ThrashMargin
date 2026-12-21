@@ -25,6 +25,9 @@ export interface Ticket {
   r?: number;
   /** The tick a fresh room's clock starts at: the match's agreed save point (the portal's). Absent: 0. */
   t0?: number;
+  /** Ticks between an order and the tick it is stamped for (1 to 30). Absent: ORDER_DELAY. A game whose
+   *  tick is long (the House's day) needs less than Fireline's three tenths of a second. */
+  d?: number;
 }
 
 /** How long a ticket is good for: long enough to connect, short enough that a leaked one is soon useless. */
@@ -62,5 +65,6 @@ export function readTicket(secret: string, raw: unknown, now: number): Ticket | 
   if (t.e <= now) return { refused: 'The ticket has expired' };
   if (t.r !== undefined && (!Number.isInteger(t.r) || t.r < 20 || t.r > 10_000)) return { refused: 'The ticket names no pace' };
   if (t.t0 !== undefined && (!Number.isInteger(t.t0) || t.t0 < 0 || t.t0 > 10_000_000)) return { refused: 'The ticket names no start' };
+  if (t.d !== undefined && (!Number.isInteger(t.d) || t.d < 1 || t.d > 30)) return { refused: 'The ticket names no order delay' };
   return t as Ticket;
 }

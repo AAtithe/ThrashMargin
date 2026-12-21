@@ -20,7 +20,9 @@ import { readTicket, signTicket, type Ticket } from '../src/ticket';
 import { signRelayTicket } from '../../../shared/portal/server/relayTicket';
 import { advanceTo as houseAdvance, stateHash as houseHash, type HouseOrder } from '../../house-of-niccolo/src/sim/lockstep';
 import { createInitialState as newHouseGame } from '../../house-of-niccolo/src/sim/state';
-import { houseView } from '../../house-of-niccolo/src/sim/online';
+import { houseView, processActionFor } from '../../house-of-niccolo/src/sim/online';
+import { HouseLink, SAVE_EVERY } from '../../house-of-niccolo/src/online/houseLink';
+import { houseWinner, newHouseOnline, openingHouseGame, seatHouses } from '../../house-of-niccolo/src/sim/onlineMatch';
 import { botTurn } from '../../house-of-niccolo/scripts/bot';
 import type { GameState as HouseState, GameAction as HouseAction, HouseId } from '../../house-of-niccolo/src/sim/types';
 
@@ -74,6 +76,10 @@ function room(): void {
   r.advance();
   ok(r.tick === 0, 'room: the clock waits for every seat');
   ok(r.order(0, { type: 'move', ids: [1], x: 2, y: 3 }, T0) === null && r.log[0].tick === ORDER_DELAY && r.log[0].side === 0 && r.log[0].seq === 0, 'room: an order given while waiting is stamped ahead of the clock');
+  {
+    const q = new Room('q', 2, T0, 1000, 10, 1);
+    ok(q.order(1, { type: 'BUY' }, T0) === null && q.log[0].tick === 11, 'room: with an order delay of one, an order is stamped for the next tick');
+  }
   r.join(1, sb);
   ok(b[0].t === 'welcome' && b[0].orders.length === 1 && a.at(-1).t === 'go' && b.at(-1).t === 'go', 'room: the second seat gets the log, and both are told to go');
   r.advance();
@@ -268,6 +274,12 @@ async function network(): Promise<void> {
     resumed.ws.close();
     const badStart = await client(port, signTicket(SECRET, { m: 'bad', s: 0, n: 2, u: 'ann', e: exp, t0: -4 }));
     ok((await badStart.when(m => m.t === 'refused')).reason === 'The ticket names no start', 'service: a start out of range is refused');
+    const quick = await client(port, signTicket(SECRET, { m: 'quick', s: 0, n: 2, u: 'ann', e: exp, d: 1 }));
+    await quick.when(m => m.t === 'welcome');
+    ok(relay.rooms.get('quick')!.delay === 1 && relay.rooms.get('paced')!.delay === ORDER_DELAY, 'service: a ticket\'s order delay sets the room\'s; without one, the relay\'s own');
+    quick.ws.close();
+    const badDelay = await client(port, signTicket(SECRET, { m: 'slowd', s: 0, n: 2, u: 'ann', e: exp, d: 0 }));
+    ok((await badDelay.when(m => m.t === 'refused')).reason === 'The ticket names no order delay', 'service: an order delay out of range is refused');
     const first = await client(port, 'garbage');
     ok((await first.when(m => m.t === 'refused')).reason === 'Not a ticket', 'service: garbage is refused');
     a.ws.close();
@@ -519,7 +531,7 @@ async function house(): Promise<void> {
     const start = newHouseGame('relay-house', 'Claes', { seed: 'relay-house', createdAt: 0, mode: 'free', variety: false, goal: null, people: ['stpol'] });
     const houses: HouseId[] = ['player', 'stpol'];
     const peers = await Promise.all([0, 1].map(async seat => {
-      const c = await client(relay.port(), signTicket(SECRET, { m: 'house', s: seat, n: 2, u: `h${seat}`, e: Date.now() + 60_000, r: 20 }));
+      const c = await client(relay.port(), signTicket(SECRET, { m: 'house', s: seat, n: 2, u: `h${seat}`, e: Date.now() + 60_000, r: 20, d: 1 }));
       const peer = { c, state: start as HouseState, orders: [] as HouseOrder[], hashes: new Map<number, string>(), given: -1, upTo: 0 };
       const take = (m: any) => {
         if (m.t === 'welcome') for (const o of m.orders) peer.orders.push({ day: start.day + o.tick, house: houses[o.side], seq: o.seq, action: o.action });
@@ -565,7 +577,7 @@ async function house(): Promise<void> {
     }
     ok(houseHash(saved) === peers[0].hashes.get(saveDay), `house: the save point on day ${saveDay} is the game both played`);
     const resumed = await Promise.all([0, 1].map(async seat => {
-      const c = await client(relay.port(), signTicket(SECRET, { m: 'house-again', s: seat, n: 2, u: `h${seat}`, e: Date.now() + 60_000, r: 20, t0: saveDay - start.day }));
+      const c = await client(relay.port(), signTicket(SECRET, { m: 'house-again', s: seat, n: 2, u: `h${seat}`, e: Date.now() + 60_000, r: 20, d: 1, t0: saveDay - start.day }));
       const peer = { c, state: saved, orders: [] as HouseOrder[], hashes: new Map<number, string>(), upTo: 0 };
       const take = (m: any) => {
         if (m.t === 'welcome') for (const o of m.orders) peer.orders.push({ day: start.day + o.tick, house: houses[o.side], seq: o.seq, action: o.action });
@@ -604,6 +616,99 @@ async function house(): Promise<void> {
   }
 }
 
+/**
+ * The House's own browser link (packages/house-of-niccolo/src/online/houseLink.ts) against the real relay:
+ * three people, each giving the scripted player's orders from their own house's view; a pace asked for, a
+ * pause and a resume seen by everyone, a connection cut and restored, save points offered on the same days
+ * with the same fingerprints, and one person leaving while the other two play on in step.
+ */
+async function houseLinks(): Promise<void> {
+  const relay = await startRelay({ secret: SECRET, port: 0, tickMs: 3 });
+  try {
+    const record = newHouseOnline('Links', 'house-links', ['ann', 'ben', 'cleo']);
+    const start = openingHouseGame(record, 'hl');
+    const houses = seatHouses(3);
+    const saves: Map<number, string>[] = [new Map(), new Map(), new Map()];
+    let refusedOnView = 0;
+    let sent = 0;
+    let tickets = 0;
+    const made = [0, 1, 2].map(seat => new HouseLink({
+      start, openingDay: start.day, houses, seat, WebSocketImpl: WebSocket, maxDaysPerPump: 20,
+      winnerOf: st => houseWinner(st, record),
+      getTicket: async () => {
+        tickets++;
+        return { ticket: signTicket(SECRET, { m: 'hl', s: seat, n: 3, u: `p${seat}`, e: Date.now() + 60_000, r: 20, d: 1 }), url: `ws://127.0.0.1:${relay.port()}` };
+      },
+      onSavePoint: (t, h) => saves[seat].set(t, h),
+    }));
+    const given = [-1, -1, -1];
+    const timer = setInterval(() => {
+      for (const link of made) {
+        if (link.status === 'closed') continue;
+        link.pump();
+        const t = link.tickOf(link.state.day);
+        if (t % 10 === 0 && t > given[link.seat] && link.status === 'playing' && link.behind < 3) {
+          given[link.seat] = t;
+          // As the screen does: the order is tried on the seat's own view first, then sent.
+          const log = { tried: 0, accepted: 0, orders: [] as HouseAction[] };
+          botTurn(houseView(link.state, link.house), log);
+          for (const action of log.orders) {
+            if (action.type === 'ADVANCE' || action.type === 'READ_CHAPTER') continue;
+            if (processActionFor(link.state, link.house, action) === link.state) refusedOnView++;
+            else if (link.order(action)) sent++;
+          }
+        }
+      }
+    }, 2);
+    const until = async (cond: () => boolean, ms: number) => {
+      const end = Date.now() + ms;
+      while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 10));
+      return cond();
+    };
+    ok(await until(() => made.every(l => l.status === 'playing'), 5000), 'house link: three browsers connect and play');
+    ok(made.every(l => l.clock?.ms === 20), 'house link: each is told the House\'s pace');
+    made[1].speed(40);
+    ok(await until(() => made.every(l => l.clock?.ms === 40), 3000), 'house link: ben asks for a slower pace, and everyone\'s clock slows');
+    made[1].speed(20);
+    await until(() => made.every(l => l.tickOf(l.state.day) >= 60), 20_000);
+    made[2].pause();
+    ok(await until(() => made.every(l => l.clock?.pausedBy === 2 && l.clock.pausesLeft[2] === 2), 3000), 'house link: cleo pauses, everyone sees it and her pauses left');
+    const held = made[0].upTo;
+    await new Promise(r => setTimeout(r, 150));
+    ok(made[0].upTo === held, 'house link: while paused the clock stands still');
+    made[0].resume();
+    ok(await until(() => made.every(l => l.clock?.pausedBy === null) && made[0].upTo > held, 3000), 'house link: ann resumes it for everyone');
+    await until(() => made[1].tickOf(made[1].state.day) >= 120, 20_000);
+    (made[1] as any).ws.close();
+    ok(await until(() => made[1].status === 'connecting' || made[0].status === 'waiting', 3000), 'house link: ben\'s connection cut, the game waits');
+    ok(await until(() => made.every(l => l.status === 'playing'), 10_000), 'house link: ben comes back on his own, with a fresh ticket');
+    ok(await until(() => made.every(l => l.tickOf(l.state.day) >= 220), 30_000), 'house link: all three reach day 220 of the game');
+    made[2].leave();
+    ok(made[2].status === 'closed', 'house link: cleo leaves for good');
+    ok(await until(() => made.slice(0, 2).every(l => l.tickOf(l.state.day) >= 300), 30_000), 'house link: the other two play on without her, to day 300');
+    clearInterval(timer);
+    ok(await until(() => made.slice(0, 2).every(l => l.inFlight === 0), 3000) || made.slice(0, 2).every(l => l.inFlight <= 2), 'house link: orders on their way are counted and come down to none');
+    let same = 0;
+    let apart = -1;
+    for (const [t, h] of saves[0]) {
+      for (const k of [1, 2]) {
+        const other = saves[k].get(t);
+        if (other === undefined) continue;
+        if (other === h) same++;
+        else if (apart < 0) apart = t;
+      }
+    }
+    ok(apart < 0 && same >= 15 && [...saves[0].keys()].every(t => t % SAVE_EVERY === 0), `house link: save points offered on the same days with the same fingerprints (${same}${apart >= 0 ? `, apart at ${apart}` : ''})`);
+    const room = relay.rooms.get('hl')!;
+    ok(sent > 20 && [0, 1, 2].every(k => room.log.some(o => o.side === k)), `house link: all three people's orders went through the relay (${sent} sent, ${refusedOnView} refused on the view first)`);
+    ok(room.log.every(o => o.tick >= 1) && room.delay === 1, 'house link: every order stamped a day ahead');
+    ok(tickets >= 4 && room.desyncAt === null, 'house link: a fresh ticket for the way back, and no desync');
+    for (const l of made) l.close();
+  } finally {
+    await relay.close();
+  }
+}
+
 (async () => {
   tickets();
   room();
@@ -612,6 +717,7 @@ async function house(): Promise<void> {
   await links();
   await four();
   await house();
+  await houseLinks();
   console.log(`relay: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => {

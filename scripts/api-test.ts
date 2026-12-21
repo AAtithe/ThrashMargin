@@ -1880,6 +1880,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       const r1 = readTicket(process.env.RELAY_SECRET, t1.body.ticket, Date.now());
       const r2 = readTicket(process.env.RELAY_SECRET, t2.body.ticket, Date.now());
       ok(t1.status === 200 && t1.body.url === 'wss://relay.test' && r1.m === id && r1.s === 0 && r1.n === 2, 'fireline online: Fia\'s ticket is for seat 0, and the relay reads it');
+      ok(r1.d === undefined, 'fireline online: no order delay on its ticket, so the relay keeps its own three tenths');
       ok(r2.s === 1 && r2.m === id, 'fireline online: Fen\'s is for seat 1');
       ok('refused' in readTicket('another-secret-of-the-same-sort-of-length', t1.body.ticket, Date.now()), 'fireline online: the ticket is no good under another secret');
       ok('refused' in readTicket(process.env.RELAY_SECRET, t1.body.ticket, Date.now() + 6 * 60 * 1000), 'fireline online: nor after five minutes');
@@ -1953,6 +1954,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       process.env.RELAY_URL = 'wss://relay.test';
       const tk = readTicket(process.env.RELAY_SECRET, (await go('POST', T, { op: 'ticket', match: c.body.matchId })).body.ticket, Date.now());
       ok(tk.s === 2 && tk.n === 3 && tk.r === 1000, 'house online: tom\'s ticket is for seat 2 of 3, at the House\'s pace (a day a second)');
+      ok(tk.d === 1, 'house online: and its orders land the next day (an order delay of one day)');
       // Save points: a game runs for hours, so the portal keeps the state every seat agreed on.
       {
         const LK = require(path.join(ROOT, 'packages/house-of-niccolo/src/sim/lockstep'));

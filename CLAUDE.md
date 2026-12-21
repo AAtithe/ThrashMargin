@@ -228,8 +228,15 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `relayPace: 1000` (`api/game/match.ts`, record in `src/sim/onlineMatch.ts`), and save points
   (`match_checkpoints`, `op=checkpoint`: kept only when every seat still in sent the same fingerprint, the
   portal recomputing it with the game's own `stateHash`; tickets then carry `t0`). Each person keeps their
-  own accounts book (`ledgerOf` in `ledger.ts`; every record function takes the owner's book). Not yet on
-  the screen. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  own accounts book (`ledgerOf` in `ledger.ts`; every record function takes the owner's book). On the
+  screen at `/online/:id` (`src/pages/OnlineHouse.tsx`): the ordinary `GameScreen` with its `online` prop,
+  showing the seat's `houseView`, sending orders through `src/online/houseLink.ts` (the relay's clock is
+  the game's, its speed buttons ask the relay for a pace or a pause, a save point every 28 days), and the
+  lobby's Online fortunes. **A House game's key order matters**: the rules walk object keys, and Postgres
+  returns a save point's keys in its own order, so every browser puts its game into one order (`canonical`,
+  `lockstep.ts`) at each save point and on loading one; a reloaded browser once went out of step without
+  it (the harness's key-order section holds it). The House's tickets stamp orders one day ahead
+  (`relayDelay`, the ticket's `d`), not Fireline's three ticks. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

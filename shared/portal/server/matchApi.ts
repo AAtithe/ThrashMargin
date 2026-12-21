@@ -64,6 +64,8 @@ export interface MatchSpec {
   relay?: boolean;
   /** With `relay`: the game's pace on the relay's clock, ms a tick (the House's a day). Absent: the relay's own. */
   relayPace?: number;
+  /** With `relay`: ticks between an order and the tick it takes effect (1 to 30). Absent: the relay's own. */
+  relayDelay?: number;
   /**
    * With `relay`: save points for a game longer than one sitting (op=checkpoint). `hashOf` is the game's
    * own fingerprint (its lockstep stateHash), so the portal checks an uploaded state itself; null for
@@ -182,7 +184,7 @@ export function matchHandler(spec: MatchSpec) {
         // A game with save points starts a fresh relay room at the agreed save point.
         const t0 = spec.checkpoints ? ((await readCheckpoint(db, { game, matchId, userId }))?.tick ?? 0) : 0;
         const ticket = signRelayTicket(secret, {
-          m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires, ...(spec.relayPace ? { r: spec.relayPace } : {}), ...(t0 ? { t0 } : {}),
+          m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires, ...(spec.relayPace ? { r: spec.relayPace } : {}), ...(spec.relayDelay ? { d: spec.relayDelay } : {}), ...(t0 ? { t0 } : {}),
         });
         return res.json({ ticket, url, seat: m.seat, expires });
       }
