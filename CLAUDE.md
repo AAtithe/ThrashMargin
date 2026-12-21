@@ -209,8 +209,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   sides a person plays (`humans`), orders that name their side (`processAction(s, a, side)`), stamped with
   the tick they take effect, and `stateHash` compared between peers; `scripts/drive-lockstep.ts` is the
   desync harness. The relay that carries the orders is `packages/relay` (no database: it trusts only a
-  seat ticket signed with `RELAY_SECRET`; its README has the rules), tested in `npm run check` and not
-  deployed yet. On the portal Fireline is a match like the others (`api/game/match.ts`, a spec with
+  seat ticket signed with `RELAY_SECRET`; its README has the rules), tested in `npm run check`, deployed
+  on Render from `render.yaml` (steps in `packages/thrash-margin/DEPLOY.md` §5). The portal's CSP names the
+  relay's host in `connect-src`; `scripts/check-relay-csp.mjs` fails the check and the build while
+  `render.yaml` or `RELAY_URL` names a host it does not. On the portal Fireline is a match like the others (`api/game/match.ts`, a spec with
   `relay: true`), but the server keeps only a record (`src/sim/online.ts`: setup, seed, each browser's
   report of the winner; two to four seats, teams on the record) and hands out tickets (`op=ticket`, 503 until `RELAY_SECRET` and `RELAY_URL` are
   set). The screen is `src/pages/OnlineBattle.tsx` (`/online/:id`) with `GameScreen`'s `online` prop and

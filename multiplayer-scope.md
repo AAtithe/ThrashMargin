@@ -1236,3 +1236,19 @@ and names at three, a phone in dark mode without sideways scroll, leave, delete)
 Still open: a person who leaves the table leaves their house standing, taking no orders (the computer does
 not take it over); the map moves units in whole days between the relay's frames at 4 a second, smoothed
 between days as the game alone is. Both are for a later round if they matter in play.
+
+### 2026-12-21: The relay, ready to deploy on Render
+
+- **Found, a blocker for going live:** the portal's Content-Security-Policy (`vercel.json`) allowed
+  `connect-src 'self'` only, so once the relay ran on Render every browser would have refused to connect
+  to it, and both real-time games would have failed with nothing but "cannot connect".
+- **The policy** now allows `wss://three-stag-relay.onrender.com`, the address `render.yaml` gives the
+  relay. `scripts/check-relay-csp.mjs` keeps the two in step: `npm run check` fails while the blueprint's
+  service is a host the policy does not name, and every portal build fails at its first step while
+  `RELAY_URL` is not a `wss://` address the policy allows, saying what to change. Tried: the blueprint's own
+  name passes; a renamed service, another host and an `https://` address each fail with their reason.
+- **The blueprint** (`render.yaml`): one web service, Starter plan (the free plan sleeps and drops every
+  connection), Frankfurt, one instance (rooms live in memory), health check `/health`, builds only when the
+  relay changes. Its build and start commands were run on a fresh checkout: nine packages in two seconds,
+  and `/health` answered.
+- **The steps** for the owner, Render then Vercel, are `packages/thrash-margin/DEPLOY.md` §5.

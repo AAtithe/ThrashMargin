@@ -50,6 +50,11 @@ done
 step "Typecheck: the relay (online battles' orders)"
 npm run typecheck --workspace=packages/relay --silent
 
+# The relay's address (render.yaml) allowed by the portal's Content-Security-Policy (vercel.json), and RELAY_URL
+# too when it is set: a relay the policy does not name fails in every browser, silently.
+step "Check: the relay's address and the Content-Security-Policy"
+node scripts/check-relay-csp.mjs
+
 step "Test: browser save queue"
 "$ROOT_DIR/node_modules/.bin/tsx" scripts/savequeue-test.ts | tail -1
 

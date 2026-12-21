@@ -6,7 +6,8 @@ Carries a lockstep battle's orders between the browsers playing it (`multiplayer
 tick it takes effect, keeps the battle's orders so a browser that drops out can replay, and compares the
 browsers' fingerprints of the battle.
 
-It is not deployed yet. Where it runs is decision 5 in `multiplayer-scope.md` §7.
+It runs on Render, from `render.yaml` at the repository's root (decided 21 December 2026; decision 5 in
+`multiplayer-scope.md` §7). The steps, and the portal's side, are in `packages/thrash-margin/DEPLOY.md` §5.
 
 ## Running it
 
@@ -22,10 +23,12 @@ RELAY_SECRET=<at least 32 characters> RELAY_ORIGINS=https://<the portal's origin
   development.
 - `PORT`: where to listen (default 8787). `GET /health` answers `ok <rooms>`.
 
-On Render: a Web Service, Node, build command `npm ci`, start command
-`npm start --workspace=packages/relay`, health check path `/health`, one instance (rooms live in
-memory, so a second instance would split a battle's two players). The portal's CSP must allow
-`connect-src wss://<the relay's host>`.
+On Render: the Blueprint in `render.yaml` (a Web Service on the Starter plan, which never sleeps; build
+installs the relay's nine packages only; start `npm start --workspace=packages/relay`; health check
+`/health`; one instance, since rooms live in memory and a second would split a game's players). The
+portal's CSP allows `connect-src wss://three-stag-relay.onrender.com`; `scripts/check-relay-csp.mjs`
+(in `npm run check`, and at the start of every portal build) fails while `render.yaml`'s service, or
+`RELAY_URL`, names a host the policy does not allow.
 
 ## The rules it keeps
 

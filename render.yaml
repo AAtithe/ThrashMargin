@@ -1,0 +1,43 @@
+# Render Blueprint: the relay (packages/relay), which carries the orders of the portal's real-time online
+# games (Fireline, The House of Niccolò) between the browsers playing them. The portal itself is on Vercel;
+# only the relay runs here, because a Vercel function cannot hold a WebSocket open.
+#
+# In Render: New, Blueprint, pick this repository. Render reads this file and asks for the values marked
+# `sync: false`. Then in the Vercel project set RELAY_SECRET (the same value) and RELAY_URL
+# (wss://three-stag-relay.onrender.com, or the custom domain), and redeploy. packages/relay/README.md has
+# the rules the relay keeps; packages/thrash-margin/DEPLOY.md the portal's side.
+#
+# The service's name sets its address, three-stag-relay.onrender.com, and that address is allowed in the
+# portal's Content-Security-Policy (vercel.json, connect-src). Renaming it, or giving it a custom domain,
+# means changing that line too: the portal's build fails while RELAY_URL names a host the policy refuses
+# (scripts/check-relay-csp.mjs), and `npm run check` fails while this name and the policy disagree.
+services:
+  - type: web
+    name: three-stag-relay
+    runtime: node
+    # A paid plan: the free one sleeps when idle and drops every connection, which ends a game in play.
+    plan: starter
+    # One instance only. Rooms live in memory: a second instance would split a game's players.
+    numInstances: 1
+    # Frankfurt: nearest Render region to the UK, so orders go and come back quickest.
+    region: frankfurt
+    buildCommand: npm ci --no-audit --no-fund --workspace=packages/relay --include-workspace-root=false
+    startCommand: npm start --workspace=packages/relay
+    healthCheckPath: /health
+    autoDeploy: true
+    # Only changes to the relay redeploy it (a redeploy ends every game in play: rooms are in memory).
+    buildFilter:
+      paths:
+        - packages/relay/**
+        - package-lock.json
+        - render.yaml
+    envVars:
+      # The portal signs seat tickets with this; set the same value in Vercel. At least 32 characters,
+      # never the same as JWT_SECRET: `openssl rand -base64 32`.
+      - key: RELAY_SECRET
+        sync: false
+      # The portal's origin(s), comma-separated, e.g. https://games.yourdomain.co.uk: only its pages may connect.
+      - key: RELAY_ORIGINS
+        sync: false
+      - key: NODE_VERSION
+        value: "22"
