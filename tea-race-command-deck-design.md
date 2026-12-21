@@ -339,3 +339,35 @@ Still open:
 - [x] AI: does not avoid full quays when planning; a ship that cannot afford a bid waits.
 - [x] Phase 3: escorts and privateers.
 - [x] Phase 3: port upgrades (extend `hazards.agents`).
+
+### Session 2, rounds 7 and 8 results
+
+- Escorts and privateers (H, session 22) with the player's side (B: Escort G, Letter of marque M,
+  Raid X) and the chart's (A: escort sloop, marque ensign, raid reach, berth pips).
+- AI quay sense: avoids full quays, gives up the roads after two turns.
+- Port upgrades (H, session 23) with the player's side (B: Establishments, warehouse block,
+  Store / Take on U, early word for the helm) .
+- Stalled-game fix (H, session 24): the quay sense made an empty ship read her own full quay as
+  full and shuttle between two sources; fixed in `bestRunForEmptyShip`; `testNoStalls` plays every
+  preset to round 300; a 624-seed sweep per preset now always reaches a winner.
+- Chart performance (A): five composited layers, static layers anchored and moved by transform,
+  loops culled to the pane, outline morphs instead of transforms. 375px at 4x CPU: idle median
+  50 -> 16.7ms, pans and zooms about halved. The seal's breath is opacity only.
+- Lead: tour card covers the deck before the target; a target clipped by its panel is scrolled
+  into view; possessives read "your" for a solo game's "You"; early word reads "wanted there next".
+
+Verification at 2fedc17: drive 492,640; test:api 995; tours 32 runs, 0 problems; check:ui 32/32;
+check:loading 27/27; npm run check all passed.
+
+Open:
+- [ ] Owner decisions: contested quays and port upgrades on in new merchant games from turn one;
+      fog sight 6 sail points; port upgrades at round 31 (no round-25 era); wake and pennant
+      flutter on the selected or hovered ship only (performance).
+- [ ] Safari does not animate CSS `d`: flags, blow, dolphins and gull wings stand still there.
+- [ ] Chart: warehouses and wharves not drawn yet (props listed by B); the harbour scene does not
+      draw the warehouse.
+- [ ] The In force block grows tall with several rules in force; latest alerts fall below the fold.
+- [ ] Desktop: B with More closed anchors the buy picker off screen (older issue).
+- [ ] A captain with one ship, no shares, no cash and arrears has no exit (separate, measured
+      change if wanted).
+- [ ] Hot-seat and fog screenshots for early word and the warehouse fog filter.
