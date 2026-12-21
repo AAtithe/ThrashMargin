@@ -16,7 +16,7 @@ import Pulse, { type PulseKind } from './map/Pulse';
 import ShipIntel, { intelSummary, landable } from './map/ShipIntel';
 import { Swords, ZoomGlyph } from './map/glyphs';
 import { propsEqual } from './map/memoEq';
-import { berthSpot, berthTag, estabBox, pennantSide, seawardOf, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type PortLabel, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
+import { berthSpot, berthTag, estabBox, pennantSide, seawardOf, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, LABEL_TRACK, LABEL_TRACK_TIGHT, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type PortLabel, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
 import { legCurve, legSlice, pathD, pointOnLeg, runPath, type Pt as PathPt } from './map/paths';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { FLAG } from './map/morph';
@@ -1274,6 +1274,59 @@ export default function MapView({
     return set;
   }, [ships, selectedShipId, hoveredPort, plannedRoute]);
 
+  /**
+   * Where each numbered lane's distance goes: at its midpoint, just above the line, unless a port's
+   * name (on any side) or a port's mark is there ("10" under NEW YORK on a phone); then a
+   * little further along either way, above or below the line, whichever is clear first. Chart units,
+   * in the leg's own copy.
+   */
+  const distSpots = useMemo(() => {
+    const out = new Map<string, { x: number; y: number }>();
+    const k = Math.min(lift, 1.3);
+    const gap = 3 * lift;
+    const names: Box[] = [];
+    for (const port of PORTS) {
+      const pt = PORT_POINTS[port.id];
+      const lab = labels.ports[port.id];
+      // As laid, and on every other side too: a name at the pane's edge or under the chrome is
+      // drawn on another side than laid (NEW YORK east of its fort at a phone's left edge), and the
+      // lanes are drawn without the pan, so a distance keeps clear of all of them.
+      const boxes = [lab?.box, ...(['n', 's', 'e', 'w'] as const).map(sd => labelBox(sd, port.name.toUpperCase(), lift).box)];
+      for (const w of [0, -VB_WIDTH, VB_WIDTH]) {
+        for (const bx of boxes) if (bx) names.push({ x0: pt.x + w + bx.x0 - gap, y0: pt.y + bx.y0 - gap, x1: pt.x + w + bx.x1 + gap, y1: pt.y + bx.y1 + gap });
+        names.push({ x0: pt.x + w - 8 * lift, y0: pt.y - 14 * lift, x1: pt.x + w + 8 * lift, y1: pt.y + 5 * lift });
+      }
+    }
+    for (const leg of drawnLegs) {
+      if (!activeLegs.has(leg.key)) continue;
+      const half = (String(leg.distance).length * 0.62 * 9 * k) / 2 + 2 * k;
+      const h = 9 * k * 0.6 + 2 * k;
+      const hitAt = (x: number, y: number) => {
+        const b = { x0: x - half, y0: y - h, x1: x + half, y1: y + h };
+        let n = 0;
+        for (const m of names) n += overlap(b, m);
+        return n;
+      };
+      let best = { x: leg.mid.x, y: leg.mid.y - 6 };
+      let bestHit = hitAt(best.x, best.y);
+      if (bestHit > 0)
+        for (const f of [0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82])
+          for (const dy of [-6, 9 * k + 4]) {
+            const [la, lb] = leg.key.split('-');
+            const at = pointOnLeg(la, lb, f);
+            const hit = hitAt(at.x, at.y + dy);
+            if (hit < bestHit) {
+              bestHit = hit;
+              best = { x: at.x, y: at.y + dy };
+            }
+          }
+      out.set(leg.key, best);
+      // Two lanes' numbers never share a place (the short legs out of Lisbon all crowd its waters).
+      names.push({ x0: best.x - half - gap, y0: best.y - h - gap, x1: best.x + half + gap, y1: best.y + h + gap });
+    }
+    return out;
+  }, [drawnLegs, activeLegs, labels, lift]);
+
   /** Quays with ships at them get gulls (a few at most, the home port first). */
   const busyPorts = useMemo(() => {
     const out: PortId[] = [];
@@ -1432,8 +1485,9 @@ export default function MapView({
               data-lane={leg.piracy > 0 ? 'pirate' : 'plain'}
             />
             {activeLegs.has(leg.key) && <text
-              x={leg.mid.x}
-              y={leg.mid.y - 6}
+              data-lane-distance={leg.key}
+              x={distSpots.get(leg.key)?.x ?? leg.mid.x}
+              y={distSpots.get(leg.key)?.y ?? leg.mid.y - 6}
               fill={SEA.foam}
               fontFamily={FONT.data}
               fontSize={9 * Math.min(lift, 1.3)}
@@ -1748,7 +1802,7 @@ export default function MapView({
             // A name that would sit off the top of the pane, or under the HUD band along the top
             // (`inset.top`, the fleet launcher on a phone), goes under its port instead.
             if (lab.side !== 's' && (view.panY + (p.y + lab.box.y0) * view.zoom) * scale < insetTopPx + 2) {
-              lab = { ...lab, side: 's', ...labelBox('s', lab.text, lift) };
+              lab = { ...lab, side: 's', ...labelBox('s', lab.text, lift, lab.tight) };
             }
             let sx = edgeShift(p.x, lab.box, visLeft(offset), visRight(offset), 6 / zs);
             if (sx === null) return null;
@@ -1776,35 +1830,49 @@ export default function MapView({
           };
           let got = fit(laid);
           if (!got) return null;
+          /** Another port's name (as laid, either copy over the date line) that a box with the clear gap round it would touch: area, 0 if none. */
+          const gap = 4 * lift;
+          const nameHit = (c: { lab: PortLabel; sx: number }) => {
+            const b = c.lab.box;
+            // A full gap above and below, as the layout keeps between names (their drawn halos and
+            // ascenders reach past the box).
+            const abs = { x0: p.x + b.x0 + c.sx - gap, y0: p.y + b.y0 - gap, x1: p.x + b.x1 + c.sx + gap, y1: p.y + b.y1 + gap };
+            let hit = 0;
+            for (const o of PORTS) {
+              const ob = o.id !== port.id ? labels.ports[o.id] : undefined;
+              const op = PORT_POINTS[o.id];
+              if (!ob || !op) continue;
+              for (const w of [0, -VB_WIDTH, VB_WIDTH]) hit += overlap(abs, { x0: op.x + w + ob.box.x0, y0: op.y + ob.box.y0, x1: op.x + w + ob.box.x1, y1: op.y + ob.box.y1 });
+            }
+            return hit;
+          };
           // A name that has to slide far (under a side panel, past the edge, clear of the zoom
-          // buttons) leaves its port and can land on a neighbour's name ("BOMBAY" over "HONG KONG").
+          // buttons) leaves its port and can land on a neighbour's name ("BOMBAY" over "HONG KONG"),
+          // and even a short slide can push it onto one (LIVERPOOL into HAMBURG at the pane's edge).
           // Then each other side is tried where it falls, priced by how far it slides and what it
-          // would cover: other ports' names most, then ships, tags and marks.
-          // A short slide (a few letters' worth) still reads as the port's own name and stays.
-          if (Math.abs(got.sx) > (got.lab.box.x1 - got.lab.box.x0) * 0.35) {
-            const gap = 4 * lift;
+          // would cover: other ports' names most (any touch outweighs a slide), then ships, tags and
+          // marks. A short slide that touches nothing still reads as the port's own name and stays.
+          if (Math.abs(got.sx) > (got.lab.box.x1 - got.lab.box.x0) * 0.35 || (got.sx !== 0 && nameHit(got) > 0)) {
             const costOf = (c: { lab: PortLabel; sx: number }) => {
               const b = c.lab.box;
-              // With the layout's clear gap round it: touching another name counts.
               const abs = { x0: p.x + b.x0 + c.sx - gap, y0: p.y + b.y0 - gap / 2, x1: p.x + b.x1 + c.sx + gap, y1: p.y + b.y1 + gap / 2 };
-              let hit = 0;
-              for (const o of PORTS) {
-                const ob = o.id !== port.id ? labels.ports[o.id] : undefined;
-                const op = PORT_POINTS[o.id];
-                if (ob && op) hit += overlap(abs, { x0: op.x + ob.box.x0, y0: op.y + ob.box.y0, x1: op.x + ob.box.x1, y1: op.y + ob.box.y1 }) * 4;
-              }
+              const names = nameHit(c);
+              let hit = names * 4 + (names > 0 ? (b.x1 - b.x0) * (b.y1 - b.y0) * 3 : 0);
               for (const ob of labels.boxes) hit += overlap(abs, ob);
               return Math.abs(c.sx) * (b.y1 - b.y0) + hit;
             };
             let best = costOf(got);
-            for (const side of ['e', 'w', 's', 'n'] as const) {
-              if (side === got.lab.side) continue;
-              const c = fit({ side, text: laid.text, ...labelBox(side, laid.text, lift) });
-              if (!c) continue;
-              const k = costOf(c);
-              if (k < best - 0.5) {
-                best = k;
-                got = c;
+            for (const tight of laid.tight ? [true] : [false, true]) {
+              for (const side of ['e', 'w', 's', 'n'] as const) {
+                if (side === got.lab.side && !!tight === !!got.lab.tight) continue;
+                const c = fit({ side, text: laid.text, ...labelBox(side, laid.text, lift, tight) });
+                if (!c) continue;
+                // Close tracking only where it saves a touch, never merely a slide.
+                const k = costOf(c) + (tight && !laid.tight ? (c.lab.box.x1 - c.lab.box.x0) * (c.lab.box.y1 - c.lab.box.y0) * 0.5 : 0);
+                if (k < best - 0.5) {
+                  best = k;
+                  got = c;
+                }
               }
             }
           }
@@ -1822,7 +1890,8 @@ export default function MapView({
               fontFamily={FONT.body}
               fontSize={10.5 * lift}
               fontWeight={strong ? 700 : 600}
-              letterSpacing="0.12em"
+              letterSpacing={lab.tight ? `${LABEL_TRACK_TIGHT}em` : `${LABEL_TRACK}em`}
+              data-label-tight={lab.tight ? '' : undefined}
               textAnchor={lab.anchor}
               paintOrder="stroke"
               stroke={HALO}

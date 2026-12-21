@@ -112,6 +112,10 @@
       "region": "europe",
       "lon": 29.9,
       "lat": 31.2,
+      "nudge": [
+        -1,
+        -2
+      ],
       "labelSide": "s",
       "supplies": [],
       "demands": [
@@ -155,6 +159,10 @@
       "region": "north_america",
       "lon": -90.1,
       "lat": 30.0,
+      "nudge": [
+        5,
+        3
+      ],
       "labelSide": "w",
       "supplies": [
         "cotton",
@@ -361,6 +369,10 @@
       "region": "indian_ocean",
       "lon": 88.4,
       "lat": 22.6,
+      "nudge": [
+        0,
+        8
+      ],
       "labelSide": "e",
       "supplies": [
         "opium",

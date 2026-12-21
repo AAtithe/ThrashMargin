@@ -215,6 +215,10 @@ export const HUD = {
   reliefLight: 'var(--tr-relief-light)',
   reliefShade: 'var(--tr-relief-shade)',
   landShadow: 'var(--tr-land-shadow)',
+  /** A fort's stone on the chart: lit in dark mode so forts stand off the land. */
+  fortStone: 'var(--tr-fort-stone)',
+  /** The minimap's veil over the chart off screen. */
+  minimapVeil: 'var(--tr-minimap-veil)',
 } as const;
 
 /**

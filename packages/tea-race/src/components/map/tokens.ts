@@ -3,7 +3,8 @@
  * light and dark live in styles.css (`--tr-*`); the fallbacks only show if a token is missing, so
  * the chart never renders as black shapes. Never append hex alpha to one of these: use opacity.
  *
- * The MARK tokens below are set in both blocks of styles.css; the fallbacks are their light values.
+ * The MARK tokens below are set in both blocks of styles.css; the fallbacks are their light values
+ * (struck and fortStone carry none: styles.css sets both in both blocks).
  */
 export const SEA = {
   deep: 'var(--tr-sea-deep, #1d5878)',
@@ -64,12 +65,12 @@ export const MARK = {
   /** Hover ring on a rival's ship. */
   rivalRing: 'var(--tr-rival-ring, #fff6e2)',
   /** A struck port's grey flag. */
-  struck: 'var(--tr-struck, #8b8f93)',
+  struck: 'var(--tr-struck)',
   /**
    * A fort's stone (walls and towers). The rope colour in light; in dark the rope token is dimmed for
    * the HUD's wood and the forts sank into the dark land, so the chart keeps a lit stone of its own.
    */
-  fortStone: 'var(--tr-fort-stone, #c9a86a)',
+  fortStone: 'var(--tr-fort-stone)',
 } as const;
 
 /**
@@ -77,14 +78,3 @@ export const MARK = {
  * 0.8 for masts and spars, 0.9 for flagpoles. Ships, landmarks and forts all read these.
  */
 export const LINE = { ink: KIT.woodEdge, w: 0.6, spar: 0.8, pole: 0.9 } as const;
-
-/**
- * Mode-aware defaults for the chart tokens styles.css does not carry (a struck port's grey flag, a fort's stone),
- * in a cascade layer so that any value set in styles.css wins. Injected by MapStyles. Every other
- * chart token lives in both blocks of styles.css.
- */
-export const CHART_TOKEN_DEFAULTS = `
-@layer tr-chart-defaults{
-:root{--tr-struck:#8b8f93;--tr-fort-stone:#c9a86a}
-:root[data-theme="dark"]{--tr-struck:#7d858c;--tr-fort-stone:#bf9f68}
-}`;

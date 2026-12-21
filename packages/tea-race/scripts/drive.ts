@@ -106,7 +106,11 @@ import {
   CHARTER_CATCH_UP,
 } from '../src/sim/rules';
 import { LEGS, PORTS, planRoute, sourcesFor } from '../src/sim/content';
-import { LAND_RINGS, PORT_POINTS, VB_WIDTH, legPath, pointOnLeg, polylineLength, type Point } from '../src/sim/geography';
+import {
+  LAND_RINGS, PORT_POINTS, SEAWARD_MAX, VB_HEIGHT, VB_WIDTH, landAt, legPath, pointOnLeg, polylineLength, seawardBearing, seawardReach, seawardSideOf,
+  type Point,
+} from '../src/sim/geography';
+import seawardData from '../src/content/seaward.json';
 import legPathsData from '../src/content/legPaths.json';
 import {
   SEASONS,
@@ -4801,7 +4805,7 @@ function testLaneGeometry() {
   const label = 'lane geometry';
   // Within this many chart units of either port a lane may cross the coast: ports sit on (or, after
   // their legibility nudge, just inside) the simplified coastline, and the lane must leave the quay.
-  const QUAY = 14;
+  const QUAY = 6;
   const STEP = 2;
   const boxes = LAND_RINGS.map(r => ({
     x0: Math.min(...r.map(p => p.x)), x1: Math.max(...r.map(p => p.x)),
@@ -4934,6 +4938,105 @@ function testLaneGeometry() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Seaward sides and port positions (round 12): display only
+// ---------------------------------------------------------------------------
+
+/**
+ * Each port's drawn point against the chart's land rings, and its seaward side (sim/geography.ts
+ * seawardSideOf, checked in as content/seaward.json): the file matches the function, the raster the
+ * search reads agrees with the rings, and the berth fan laid along each bearing stands on open water.
+ * Display only, like the lanes: nothing that decides anything reads any of it.
+ */
+function testSeaward() {
+  const label = 'seaward sides';
+  const inside = (x: number, y: number, r: Point[]) => {
+    let c = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      if ((r[i].y > y) !== (r[j].y > y) && x < ((r[j].x - r[i].x) * (y - r[i].y)) / (r[j].y - r[i].y) + r[i].x) c = !c;
+    }
+    return c;
+  };
+  const toSeg = (x: number, y: number, a: Point, b: Point) => {
+    const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
+    const t = l === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l));
+    return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+  };
+  const wrap = (x: number) => ((x % VB_WIDTH) + VB_WIDTH) % VB_WIDTH;
+  const ringLand = (x: number, y: number) => LAND_RINGS.some(r => inside(wrap(x), y, r));
+  const coastDist = (x: number, y: number) => {
+    let d = Infinity;
+    for (const r of LAND_RINGS) for (let i = 0, j = r.length - 1; i < r.length; j = i++) d = Math.min(d, toSeg(wrap(x), y, r[j], r[i]));
+    return d;
+  };
+
+  // The raster the search reads is the rings' own land, away from the coast's last unit.
+  let disagree = 0, sampled = 0;
+  for (let y = 3.37; y < VB_HEIGHT; y += 7.3) {
+    for (let x = 1.61; x < VB_WIDTH; x += 7.9) {
+      if (coastDist(x, y) < 1.5) continue;
+      sampled++;
+      if (landAt(x, y) !== ringLand(x, y)) disagree++;
+    }
+  }
+  equal(`${label}: the land raster agrees with the rings off the coast (${sampled} points)`, disagree, 0);
+  check(`${label}: off the sheet counts as land`, landAt(100, -1) && landAt(100, VB_HEIGHT + 1));
+  check(`${label}: the raster wraps east-west`, landAt(800 + VB_WIDTH, 150) === landAt(800, 150) && landAt(-5, 400) === landAt(VB_WIDTH - 5, 400));
+
+  // The checked-in file is the function's answer, for exactly the ports there are.
+  const file = (seawardData as { ports: Record<string, { bearing: number; reach: number }> }).ports;
+  equal(`${label}: seaward.json names every port and no other`, Object.keys(file).sort().join(','), PORTS.map(p => p.id).sort().join(','));
+  const stale = PORTS.filter(p => {
+    const s = seawardSideOf(PORT_POINTS[p.id]);
+    return file[p.id]?.bearing !== s.bearing || file[p.id]?.reach !== s.reach;
+  }).map(p => p.id);
+  equal(`${label}: seaward.json matches seawardSideOf (re-run scripts/build_seaward.ts)`, stale.join(', '), '');
+  check(`${label}: the search is deterministic`, PORTS.every(p => JSON.stringify(seawardSideOf(PORT_POINTS[p.id])) === JSON.stringify(seawardSideOf(PORT_POINTS[p.id]))));
+
+  // Where the drawn ports sit, and what opens off them.
+  /** Ports whose only water is narrower than a berth on this chart (the Thames, the Elbe, the Java Sea). */
+  const NARROW = new Set(['london', 'hamburg', 'batavia']);
+  const MIN_REACH = 40;
+  const MAX_INLAND = 3;
+  let deepest = { d: 0, id: '' };
+  let fanPoints = 0;
+  const reaches: string[] = [];
+  for (const port of PORTS) {
+    const p = PORT_POINTS[port.id];
+    const b = seawardBearing(port.id), r = seawardReach(port.id);
+    check(`${label}: ${port.id} bearing is one of the 72`, Number.isInteger(b / 5) && b >= 0 && b < 360, `${b}`);
+    check(`${label}: ${port.id} reach is whole units within the cap`, Number.isInteger(r) && r >= 0 && r <= SEAWARD_MAX, `${r}`);
+    const inland = ringLand(p.x, p.y) ? coastDist(p.x, p.y) : 0;
+    if (inland > deepest.d) deepest = { d: inland, id: port.id };
+    check(`${label}: ${port.id} is drawn on its coast, not inland`, inland <= MAX_INLAND, `${inland.toFixed(1)} units inside`);
+    if (NARROW.has(port.id)) check(`${label}: ${port.id} is still narrow water (or leave the list)`, r < MIN_REACH, `${r}`);
+    else check(`${label}: ${port.id} has open water off its quay`, r >= MIN_REACH, `${r} units at ${b} degrees`);
+    if (r < SEAWARD_MAX) reaches.push(`${port.id} ${r}`);
+    // The seaward point and the berth fan along the bearing (map/labels.ts's spacing: 12 units a
+    // berth from 14 out, each stepped 3 units aside), wherever the open water reaches.
+    const a = (b * Math.PI) / 180, dx = Math.cos(a), dy = Math.sin(a);
+    const spots: [number, number][] = [[Math.min(r, 26), 0]];
+    for (let k = 0; k < 4; k++) for (const side of [1, -1]) spots.push([14 + 12 * k, 3 * k * side]);
+    for (const [along, aside] of spots) {
+      if (along > r || along < 1) continue;
+      fanPoints++;
+      const x = p.x + dx * along - dy * aside, y = p.y + dy * along + dx * aside;
+      check(`${label}: ${port.id} at sea ${along} out, ${aside} aside`, !ringLand(x, y), `(${x.toFixed(0)}, ${y.toFixed(0)})`);
+    }
+  }
+
+  // Display only.
+  const simDir = join(__dirname, '../src/sim');
+  for (const f of readdirSync(simDir).filter(f => f.endsWith('.ts') && f !== 'geography.ts')) {
+    check(`${label}: ${f} does not read the seaward sides or the land`, !/seaward|landAt|LAND_RINGS|PORT_POINTS|\.nudge/.test(readFileSync(join(simDir, f), 'utf8')));
+  }
+
+  console.log(
+    `\nSeaward sides: ${PORTS.length} ports, ${fanPoints} fan points at sea; deepest drawn port ${deepest.d.toFixed(1)} units inland` +
+      `${deepest.id ? ` (${deepest.id})` : ''}; short of ${SEAWARD_MAX} units of open water: ${reaches.join(', ')}`,
+  );
+}
+
 function testNoStalls() {
   const label = 'no stalls';
   // The mechanism, by hand: an empty ship at a full Calcutta, opium wanted at Hong Kong, opium sold
@@ -5009,6 +5112,7 @@ function main() {
   }
   if (process.argv.includes('--lanes')) {
     testLaneGeometry();
+    testSeaward();
     console.log(`\n${passed} checks passed, ${failures.length} failed`);
     for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
     if (failures.length) process.exit(1);
@@ -5107,6 +5211,7 @@ function main() {
   testComposition();
   testLogPorts();
   testLaneGeometry();
+  testSeaward();
   testNoStalls();
   testDeterminism();
 

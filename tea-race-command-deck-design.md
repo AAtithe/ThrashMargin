@@ -436,10 +436,10 @@ Open after round 10:
       per-port seaward direction through shipCentre, roads, wharves, labels and pennants).
 - [x] Lanes are straight lines, so ships and lanes cross land (needs per-leg waypoints in the sim's
       geography).
-- [ ] Crowded names at the fit zoom: Hong Kong under Bombay beside the fleet panel;
+- [x] Crowded names at the fit zoom: Hong Kong under Bombay beside the fleet panel;
       Shanghai/Yokohama and Bombay/Calcutta touch.
-- [ ] Phone harbour bubble's tail touches the harbour master's hand.
-- [ ] Move `--tr-fort-stone` from the chart defaults into styles.css.
+- [x] Phone harbour bubble's tail touches the harbour master's hand.
+- [x] Move `--tr-fort-stone` from the chart defaults into styles.css.
 
 ### Session 3, round 11: ships on land
 
@@ -451,9 +451,35 @@ Open after round 10:
   raid reach follow the curves (`map/paths.ts`); Bombay/Hong Kong names no longer touch.
 
 Open after round 11:
-- [ ] Alexandria (port point inland) still puts roads and wharf ships on land; Calcutta's 3rd and 4th
-      wharves; odd single test points at Hamburg and New Orleans.
-- [ ] Names still touching at the fit zoom: Bombay/Calcutta, Shanghai/Yokohama, Liverpool/Hamburg.
-- [ ] The minimap places ships on straight legs (use `pointOnLeg` in `hud/geo.ts`).
-- [ ] About 70ms once on first chart render for the seaward search (could be deferred or precomputed).
-- [ ] Move `--tr-fort-stone` into styles.css; phone harbour bubble's tail touches the master's hand.
+- [x] Alexandria (port point inland) still puts roads and wharf ships on land; Calcutta's 3rd and 4th
+      wharves; odd single test points at Hamburg and New Orleans. (G, round 12: Alexandria, Calcutta
+      and New Orleans drawn on their water's edge by nudge; Hamburg's Elbe stays narrow.)
+- [x] Names still touching at the fit zoom: Bombay/Calcutta, Shanghai/Yokohama, Liverpool/Hamburg.
+- [x] The minimap places ships on straight legs (use `pointOnLeg` in `hud/geo.ts`).
+- [x] About 70ms once on first chart render for the seaward search (could be deferred or precomputed).
+      (G, round 12: `seawardBearing`/`seawardReach` from checked-in `content/seaward.json`; A to switch.)
+- [x] Move `--tr-fort-stone` into styles.css; phone harbour bubble's tail touches the master's hand.
+
+### Session 3, round 12
+
+- G: Alexandria, Calcutta and New Orleans display points moved onto the water's edge (rules
+  unchanged, proved by a source scan and a full output diff); seaward bearings precomputed
+  (`seawardBearing`, `seawardReach`, `src/content/seaward.json`, `scripts/build_seaward.ts`);
+  lane quay margin tightened from 14 to 6 units.
+- A: port names no longer touch at any width (375: 17 -> 0 frames with a problem; 1440: 61 -> 2,
+  both "adrift" not touching); lane distances avoid names and forts; first-render seaward cost
+  70-90ms -> about 1ms (`map/berthFans.json`, built by `buildBerthFans.ts`); fort-stone and struck
+  defaults dropped.
+- B: minimap ships on the lanes; fort-stone in styles.css; the phone bubble clears the master's
+  hand at every width; the money figure never truncates; header controls as one brass strip;
+  minimap veil and bigger dots; empty hold slots as dashed outlines.
+
+Open after round 12:
+- [ ] Greyed-out command tiles cram icon, label and a two-line reason: shorter reasons, the full one
+      on hover or long press (as phones already do).
+- [ ] Roads and wharf hulls still ashore at Alexandria, Calcutta and Hamburg (narrow waters).
+- [ ] A harness check that berthFans.json is not stale (recompute searchSeaward in drive.ts).
+- [ ] Lisbon's short-leg distances can sit under a ship lying at Lisbon.
+- [ ] 320px: Shares and Ships labels ellipsise; 1024px: the stage name ellipsises.
+- [ ] A stray pid file at /a12-before-vite.pid (filesystem root) needs removing by hand; the safety
+      check refused it.

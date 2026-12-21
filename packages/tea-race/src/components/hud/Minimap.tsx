@@ -103,12 +103,25 @@ export default function Minimap({ ships, captains, selectedShipId, viewerId, vie
           <circle key={id} cx={p.x} cy={p.y} r={7} opacity={0.75} />
         ))}
       </g>
+      {/* The chart off screen under a veil, so the view reads as the lit part of the sheet even when
+          it covers most of it (a box alone then hugged the frame like a second border). Under the ships, so
+          every ship stays bright wherever she is. */}
+      {boxes.length > 0 && (
+        <path
+          d={`M0 0H${VB_WIDTH}V${VB_HEIGHT}H0Z${boxes.map(b => `M${b.x} ${b.y}h${b.w}v${b.h}h${-b.w}Z`).join('')}`}
+          fill={HUD.minimapVeil}
+          fillRule="evenodd"
+          pointerEvents="none"
+        />
+      )}
       {dots.map(({ s, p }) => (
         <circle
           key={s.id}
           cx={p.x}
           cy={p.y}
-          r={s.id === selectedShipId ? 22 : 15}
+          // About three pixels across at the deck's 200px (eight chart units a pixel), so a lone
+          // ship reads as a ship and not as a port's speck.
+          r={s.id === selectedShipId ? 30 : 22}
           fill={colourOf[s.ownerId] ?? UI.text}
           stroke={s.id === selectedShipId ? HUD.select : HUD.selectEdge}
           strokeWidth={s.id === selectedShipId ? 8 : 4}

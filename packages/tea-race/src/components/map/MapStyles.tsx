@@ -5,10 +5,9 @@
  * (waves, bobbing, pennants) keep their own speed at quick pace; one-shots (the floating money)
  * scale with `--tm-motion` like the shared motion classes.
  */
-import { CHART_TOKEN_DEFAULTS } from './tokens';
 import { MORPH_CSS, MORPH_FALLBACK_CSS } from './morph';
 
-const CSS = CHART_TOKEN_DEFAULTS + MORPH_CSS + MORPH_FALLBACK_CSS + `
+const CSS = MORPH_CSS + MORPH_FALLBACK_CSS + `
 @keyframes tr-map-waves{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--tr-wave-dx,90px),0,0)}}
 .tr-map-waves{animation:tr-map-waves 48s linear infinite;will-change:transform}
 .tr-map-waves.tr-map-waves-b{animation-duration:31s;animation-direction:reverse}

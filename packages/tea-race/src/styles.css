@@ -154,6 +154,10 @@
   --tr-tea-ink: #7a4b0c;
   --tr-race: #f3c35a;
   --tr-struck: #8b8f93;
+  /* A fort's stone on the chart (walls and towers). */
+  --tr-fort-stone: #c9a86a;
+  /* The minimap's veil over the part of the chart off screen. */
+  --tr-minimap-veil: rgba(8, 22, 36, 0.55);
   --tr-damage: #b3261e;
   --tr-storm: #eef2f4;
   --tr-storm-ink: #3d4a57;
@@ -286,6 +290,9 @@
   --tr-tea-ink: #e8b860;
   --tr-race: #e0ae55;
   --tr-struck: #7d858c;
+  /* Lit stone, so forts do not sink into the dark land. */
+  --tr-fort-stone: #bf9f68;
+  --tr-minimap-veil: rgba(0, 0, 0, 0.62);
   --tr-damage: #ff8f80;
   --tr-storm: #8fa0ad;
   --tr-storm-ink: #0b1620;
@@ -688,6 +695,25 @@ button:focus:not(:focus-visible) {
   text-overflow: ellipsis;
 }
 .tr-hud-counter__value small { font-size: 0.72em; font-weight: 500; color: var(--tr-hud-text-soft); }
+/* Money, shares, ships and a claim never give up width: the money figure once read "£4..." at 1280.
+   Only the season and the stage, which carry words, shrink (and ellipsise) when the bar is short; the
+   season's wind phrase goes first, below 1400px (it stays in the figure's title). */
+.tr-hud-counter--money { flex-shrink: 0; }
+@media (min-width: 641px) {
+  .tr-hud-counter { flex-shrink: 0; }
+  .tr-hud-counter--season,
+  button.tr-hud-counter--button { flex-shrink: 1; }
+}
+@media (max-width: 1400px) {
+  .tr-hud-counter--season .tr-hud-counter__value small { display: none; }
+}
+/* Narrower still, the season is its compass medallion alone (name and wind in its title), rather
+   than a sliver reading "S". */
+@media (max-width: 1180px) {
+  .tr-hud-counter--season { padding-right: 0.32rem; column-gap: 0; }
+  .tr-hud-counter--season .tr-hud-counter__label,
+  .tr-hud-counter--season .tr-hud-counter__value { display: none; }
+}
 
 /* ---- Command-card buttons ------------------------------------------------------------------ */
 
@@ -902,6 +928,14 @@ button:focus:not(:focus-visible) {
   color: var(--tr-hud-text-soft);
   font-size: 0.66rem;
   box-shadow: inset 0 1px 3px var(--tr-shadow-contact);
+}
+/* An empty hold slot is room for a cargo, drawn as a dashed outline: filled with the slot colour it
+   read as a black hole in dark mode and a blank tile in light. */
+.tr-hud-slot:not([data-filled]) {
+  border-style: dashed;
+  border-color: var(--tr-hairline);
+  background-color: transparent;
+  box-shadow: none;
 }
 .tr-hud-slot[data-filled] {
   border-color: var(--tr-brass);
@@ -1936,6 +1970,38 @@ button.tr-inforce__chip:hover { border-color: var(--tr-brass); }
 }
 
 /* ---- The claim counter in the bar: seal red ------------------------------------------------- */
+/* ---- The header's own controls (motion, sound, theme, guided run, keys, lobby) ---------------
+   One segmented strip in the counters' brass and slot, so they read as part of the bar rather than as
+   six loose outlined pills from another kit. The buttons keep the kit's hover, focus and sizes; only
+   their edge goes and their ink comes up to the HUD's text. */
+.tr-hud-utility {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0;
+  padding: 1px;
+  border: 1px solid var(--tr-brass);
+  border-radius: 10px;
+  background-color: var(--tr-hud-slot);
+  box-shadow: inset 0 1px 0 var(--tr-specular), 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-hud-utility > .kit-btn {
+  --kit-btn-edge: transparent;
+  --kit-btn-ink: var(--tr-hud-text);
+  border-radius: 8px;
+}
+.tr-hud-utility > .kit-btn + .kit-btn { margin-left: 1px; position: relative; }
+.tr-hud-utility > .kit-btn + .kit-btn::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 25%;
+  bottom: 25%;
+  width: 1px;
+  background-color: var(--tr-hairline);
+  pointer-events: none;
+}
+
 .tr-hud-counter--claim { border-color: var(--tr-seal); }
 .tr-hud-counter--claim .tr-hud-counter__icon {
   background: radial-gradient(circle at 38% 32%, var(--tr-seal), var(--tr-seal-dark) 75%);

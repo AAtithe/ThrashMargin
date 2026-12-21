@@ -241,7 +241,7 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
 
       {captain && !over && (
         <div style={statsRow}>
-          <Stat tight={phone} label="Money" value={captain.cash} icon={phone ? undefined : <IconCoin size={18} />} burst>
+          <Stat tight={phone} label="Money" value={captain.cash} className="tr-hud-counter--money" icon={phone ? undefined : <IconCoin size={18} />} burst>
             <Counted key={captain.id} value={captain.cash} format={money} />
           </Stat>
           {state.rules === 'voyage' ? (
@@ -259,7 +259,7 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
             <small>/{MAX_SHIPS}</small>
           </Stat>
           {season && (
-            <Stat label="Season" value={voyageYear(state.round) * 4 + SEASON_ORDER.indexOf(season)} className="tr-hide-phone" icon={wind ? <CompassWind size={24} direction={wind.from} /> : <IconCompass size={18} />} title={`Year ${voyageYear(state.round)}. The season turns in ${roundsLeftInSeason(state.round)} round${roundsLeftInSeason(state.round) === 1 ? '' : 's'}. Green chevrons on the chart point the way the wind is fair; crossed swords mark piratical waters.`}>
+            <Stat label="Season" value={voyageYear(state.round) * 4 + SEASON_ORDER.indexOf(season)} className="tr-hide-phone tr-hud-counter--season" icon={wind ? <CompassWind size={24} direction={wind.from} /> : <IconCompass size={18} />} title={`${wind ? `${SEASON_NAMES[season]}, ${wind.label}. ` : ''}Year ${voyageYear(state.round)}. The season turns in ${roundsLeftInSeason(state.round)} round${roundsLeftInSeason(state.round) === 1 ? '' : 's'}. Green chevrons on the chart point the way the wind is fair; crossed swords mark piratical waters.`}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                 {SEASON_NAMES[season]}
                 <small>
@@ -330,7 +330,8 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
           )}
         </div>
       ) : (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: '0 0 auto' }}>{controls}</div>
+        // One brass-edged instrument rather than a row of loose web pills (styles.css, .tr-hud-utility).
+        <div className="tr-hud-utility">{controls}</div>
       )}
     </header>
   );

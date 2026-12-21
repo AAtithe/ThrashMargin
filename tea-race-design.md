@@ -560,6 +560,39 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Round 12 (2026-12-21) — ports on their coast, and seaward sides worked out ahead (display only)
+
+**Ports moved onto the water's edge.** Three drawn points sat behind the simplified coast, so the
+ships at their quays, roads and wharves stood on land. Only the legibility `nudge` in `ports.json`
+changed (chart units, after projection); `lon`/`lat` are untouched because the wind reads them
+(`weather.ts`), and nothing else under `src/sim` reads a port's position (distances are in
+`legs.json`). Alexandria (932.9, 278.2) to (931.9, 276.2), nudge [-1, -2]: off the tip of the
+coastal strip it sat on, onto the open water of its harbour. Calcutta (1192.9, 336.8), 6.4 units
+inland up the Hooghly, to (1192.9, 344.8), nudge [0, 8]: the head of the Bay, its river mouth.
+New Orleans (399.6, 286.4), 4.0 inland, to (404.6, 289.4), nudge [5, 3]: towards the Mississippi's
+mouth. Every drawn port now lies at most 2.5 units inside the coast (Yokohama). No lane waypoint
+needed moving; the lane check's quay margin tightened from 14 to 6 units (at 4, Liverpool and
+Batavia's lanes graze their own coast), worst depth beyond the quays still 0.0. London and Hamburg
+were left: their water (the Thames, the Elbe) is narrower than a berth on this chart wherever their
+points could go without moving the names into Liverpool's.
+
+**Seaward sides, precomputed.** `sim/geography.ts` adds a land raster (`landAt`, one cell per chart
+unit, scanline-filled from `LAND_RINGS`), `openWaterAlong(point, bearing)`, `seawardSideOf(point)`,
+and per port `seawardBearing(port)` (degrees, 0 east, clockwise on the chart, so the unit vector is
+`(cos, sin)` with y down, the convention of map/labels.ts's search) and `seawardReach(port)` (open
+water along it, at most `SEAWARD_MAX` = 100 units). Of 72 bearings, each is marched out along a
+corridor 8 units either side until it meets land; the score is the least reach within 15 degrees
+either side, ties to the middle of the open arc. Raster and search cost about 40ms cold, so the
+answers are checked in as `src/content/seaward.json` (`npx tsx scripts/build_seaward.ts`) and the
+two exports are a lookup (all 26 in about 6 microseconds). Section "seaward sides" in `drive.ts`
+(also run by `--lanes`): the file matches the function for exactly the ports there are, the raster
+agrees with the rings away from the coast, every drawn port is at most 3 units inland, every port
+has at least 40 units of open water but the three named narrow ones (London 8, Hamburg 9, Batavia
+27, each checked still narrow), the seaward point and the berth fan along each bearing (12 units a
+berth from 14 out, 3 aside) stand at sea by the rings, and no other sim file reads any of it. Rules
+unchanged: the full `drive.ts` output before and after differs only in the lane line's narrowest
+water (the tighter margin), the new section's line and the check count.
+
 ### Round 11 (2026-12-21) — lanes that stay at sea (display only)
 
 The owner: "fix the ships on land". Every lane was a straight line between two ports, so 33 of the

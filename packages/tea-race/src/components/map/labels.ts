@@ -1,5 +1,7 @@
 import { LEGS, PORTS } from '../../sim/content';
-import { CHART, PORT_POINTS, VB_WIDTH } from '../../sim/geography';
+import { PORT_POINTS, SEAWARD_MAX, VB_WIDTH, landAt, seawardBearing, seawardReach } from '../../sim/geography';
+import BERTH_FANS from './berthFans.json';
+import type { PortId } from '../../sim/types';
 import type { Ship } from '../../sim/types';
 import { pointOnLeg } from './paths';
 
@@ -32,6 +34,11 @@ export interface PortLabel {
   box: Box;
   /** Characters drawn, for width estimates. */
   text: string;
+  /**
+   * Drawn with close tracking (0.04em rather than 0.12em): a crowded pair at the fit zoom (Bombay
+   * and Calcutta on a phone) where no side was clear at full tracking. Same size, a little narrower.
+   */
+  tight?: boolean;
 }
 
 export interface LabelLayout {
@@ -88,19 +95,23 @@ function emWidth(text: string): number {
   return em;
 }
 
-export function labelWidth(text: string, lift: number): number {
-  return emWidth(text) * LABEL_FONT * lift;
+/** Port names' tracking, normal and close (`PortLabel.tight`), in ems. */
+export const LABEL_TRACK = 0.12;
+export const LABEL_TRACK_TIGHT = 0.04;
+
+export function labelWidth(text: string, lift: number, tight = false): number {
+  return (emWidth(text) - (tight ? (LABEL_TRACK - LABEL_TRACK_TIGHT) * text.length : 0)) * LABEL_FONT * lift;
 }
 
-export function labelBox(side: Side, text: string, lift: number): { dx: number; dy: number; anchor: Anchor; box: Box } {
+export function labelBox(side: Side, text: string, lift: number, tight = false): { dx: number; dy: number; anchor: Anchor; box: Box; tight?: boolean } {
   const [ox, oy] = OFFSET[side];
   const dx = ox * lift;
   const dy = oy * lift;
-  const w = labelWidth(text, lift);
+  const w = labelWidth(text, lift, tight);
   const f = LABEL_FONT * lift;
   const anchor = ANCHOR[side];
   const x0 = anchor === 'start' ? dx : anchor === 'end' ? dx - w : dx - w / 2;
-  return { dx, dy, anchor, box: { x0, y0: dy - f * 0.82, x1: x0 + w, y1: dy + f * 0.22 } };
+  return { dx, dy, anchor, box: { x0, y0: dy - f * 0.82, x1: x0 + w, y1: dy + f * 0.22 }, ...(tight ? { tight } : {}) };
 }
 
 /**
@@ -136,54 +147,35 @@ export function shipCentre(ship: Ship, berth: number, lift: number, wharf = fals
 const ROADS_DIST = 26;
 const ROADS_FAN = 15;
 const roadsDir = new Map<string, { x: number; y: number; dist: number }>();
-let landTest: ((x: number, y: number) => boolean) | null | undefined;
 /**
- * Whether a chart point is on land, by the chart's own coast paths; null where there is no canvas.
- * The land is painted once into a one-unit raster and read from it, so the searches below (berths,
- * roads, wharves: a few thousand points a port) cost array reads rather than path tests.
+ * Whether a chart point is on land: the chart's own coast as a one-unit raster (sim/geography.ts
+ * `landAt`, built on first use, 15 to 20ms, and shared with the seaward table's builder), so the
+ * searches below (roads, wharves: a few thousand points a port) cost array reads. Pure, so the berth
+ * table's builder runs it under Node. Only the roads and wharves ask, and only for a port that has a
+ * ship in its roads or a wharf, so the first render never builds it.
  */
-function onLand(): ((x: number, y: number) => boolean) | null {
-  if (landTest !== undefined) return landTest;
-  landTest = null;
-  try {
-    if (typeof document === 'undefined' || typeof Path2D === 'undefined') return null;
-    const W = VB_WIDTH, H = 900;
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null;
-    if (!ctx) return null;
-    ctx.fillStyle = '#000';
-    ctx.fill(new Path2D(CHART.land.join(' ')));
-    const px = ctx.getImageData(0, 0, W, H).data;
-    const grid = new Uint8Array(W * H);
-    for (let i = 0; i < grid.length; i++) grid[i] = px[i * 4 + 3] > 127 ? 1 : 0;
-    landTest = (x, y) => {
-      const ix = Math.floor(((x % W) + W) % W);
-      const iy = Math.floor(y);
-      return iy >= 0 && iy < H && grid[iy * W + ix] === 1;
-    };
-  } catch {
-    landTest = null;
-  }
-  return landTest;
+function onLand(): (x: number, y: number) => boolean {
+  return landAt;
 }
 
 /**
  * Each port's seaward side: the bearing its quay's berth fan opens on (a unit vector), how far out
- * the first berth lies (`base`, units at lift 1, from the port's point to her waterline) and which
- * way the fan steps across that bearing (`side`). Found once per port from the chart's own coast:
- * of 32 bearings, the one where four berthed sprites stand least on land at the lifts the chart
- * draws (the berths scale with lift about the port, so a fan clear at one enlargement can reach a
- * coast at another), with a small price for lying further out and for leaving the north-east, where
- * every fan opened before. Everything else at a quay reads it: the roads and wharves keep clear of
- * the fan, the quay's names go on its side, the port's name prefers the other sides, and the fort's
- * pennant flies away from it. Without a canvas (tests), the old north-east fan.
+ * the first berth lies (`base`, units at lift 1, from the port's point to her waterline), how far
+ * apart the berths step (`step`) and which way the fan steps across that bearing (`side`). The
+ * bearing and the open water along it come precomputed from the chart's own coast
+ * (sim/geography.ts `seawardBearing`, `seawardReach`, checked in as content/seaward.json), so the
+ * first render reads a table rather than searching the coast (that search cost about 70ms once).
+ * The first berth lies as near as it may without covering the fort; where the open water is short
+ * (an estuary: London, Hamburg, Batavia, Alexandria) the berths close up so the fan stays on it
+ * rather than stepping ashore. Everything else at a quay reads it: the roads and wharves keep clear
+ * of the fan, the quay's names go on its side, the port's name prefers the other sides, and the
+ * fort's pennant flies away from it.
  */
-export interface Seaward { x: number; y: number; base: number; side: 1 | -1 }
+export interface Seaward { x: number; y: number; base: number; side: 1 | -1; step: number }
 const BERTH_STEP = 12;
+/** The closest the berths close up in a narrow reach (sprites then overlap like cards in a hand). */
+const BERTH_STEP_MIN = 6;
 const BERTH_SKEW = 3;
-const LEGACY_SEAWARD: Seaward = { x: Math.SQRT1_2, y: -Math.SQRT1_2, base: 13 * Math.SQRT2, side: 1 };
 const seawardCache = new Map<string, Seaward>();
 /** The lifts a berth is tested at: zoomed in, the desktop fit and the phone fit. */
 const BERTH_LIFTS = [0.8, 1, 1.25, 1.8];
@@ -192,55 +184,104 @@ const FORT_MARK: Box = { x0: -8, y0: -14, x1: 8, y1: 5 };
 
 /** Her waterline at berth `k` on `s`, as an offset from the port at lift 1. */
 function berthOffset(s: Seaward, k: number): { x: number; y: number } {
-  const along = s.base + k * BERTH_STEP;
+  const along = s.base + k * s.step;
   // Across the bearing, clockwise for side 1: each berth steps a little aside, like cards fanned.
   const px = -s.y * s.side, py = s.x * s.side;
   return { x: s.x * along + px * k * BERTH_SKEW, y: s.y * along + py * k * BERTH_SKEW };
 }
 
+/** The fan straight off G's bearing, closed up to the open water along it: no coast read at all. */
+function seawardFromReach(portId: string): Seaward {
+  const deg = PORT_POINTS[portId] ? seawardBearing(portId as PortId) : 315;
+  const reach = PORT_POINTS[portId] ? seawardReach(portId as PortId) : SEAWARD_MAX;
+  const a = (deg * Math.PI) / 180;
+  const d = { x: Math.cos(a), y: Math.sin(a) };
+  const base = fortClear(d);
+  // Four berths, the last with her hull's length (about 14 units) still on the water.
+  const room = reach - base - 14;
+  const step = room >= 3 * BERTH_STEP ? BERTH_STEP : Math.max(BERTH_STEP_MIN, room / 3);
+  // The fan steps a little clockwise across the bearing (3 units a berth), the same way at every port.
+  return { x: d.x, y: d.y, base, side: 1, step };
+}
+
+/** The nearest along `d` the first berth may lie without covering the fort. */
+function fortClear(d: { x: number; y: number }): number {
+  let base = 14;
+  while (base < 44 && overlap(spriteBox({ x: d.x * base, y: d.y * base }, 1), FORT_MARK) > 45) base++;
+  return base;
+}
+
+interface FanEntry { x: number; y: number; deg: number; base: number; side: 1 | -1; step: number }
+const FAN_TABLE = (BERTH_FANS as { ports: Record<string, FanEntry> }).ports;
+
+/**
+ * A port's berth fan. Read from map/berthFans.json, which `searchSeaward` built for every port from
+ * the chart's own coast (`npx tsx src/components/map/buildBerthFans.ts`): the coast search costs about
+ * 70ms for all 26 ports, too much for the first render. An entry counts only while the port's point is
+ * the one it was built for, so a port moved since (a display nudge) falls back to the open water off
+ * its quay (`seawardFromReach`, sim/geography.ts's precomputed bearing) until the table is rebuilt.
+ */
 export function seawardOf(portId: string): Seaward {
   const hit = seawardCache.get(portId);
   if (hit) return hit;
   const p = PORT_POINTS[portId];
+  const e = FAN_TABLE[portId];
+  let s: Seaward;
+  if (p && e && Math.abs(e.x - p.x) < 0.05 && Math.abs(e.y - p.y) < 0.05) {
+    const a = (e.deg * Math.PI) / 180;
+    s = { x: Math.cos(a), y: Math.sin(a), base: e.base, side: e.side, step: e.step };
+  } else s = seawardFromReach(portId);
+  seawardCache.set(portId, s);
+  return s;
+}
+
+/**
+ * The coast search the table is built by. Of 72 bearings (sim/geography.ts's), close-ups and both
+ * ways across, the fan where four berthed sprites stand least on land at the lifts the chart draws
+ * (the berths scale with lift about the port, so a fan clear at one enlargement can reach a coast at
+ * another), with small prices for lying further out, for closing up, and for leaving the bearing of
+ * the widest open water (`seawardBearing`). Pure: the coast is sim/geography.ts's raster.
+ */
+export function searchSeaward(portId: string): FanEntry | null {
+  const p = PORT_POINTS[portId];
+  if (!p) return null;
   const land = onLand();
-  if (!p || !land) {
-    if (p) seawardCache.set(portId, LEGACY_SEAWARD);
-    return LEGACY_SEAWARD;
-  }
+  const open = (seawardBearing(portId as PortId) * Math.PI) / 180;
+  const g = { x: Math.cos(open), y: Math.sin(open) };
   const hullDry = (o: { x: number; y: number }, lift: number) => {
     let n = 0;
     for (const [sx, sy] of HULL_PTS) if (land(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) n++;
     return n;
   };
+  // The phone and desktop fits count most; zoomed right in (1.8) a fan may graze a far shore.
+  const LIFT_W = [1, 2, 3, 0.5];
   const WEIGHT = [4, 3, 2, 1.5];
   const dryOf = (s: Seaward) => {
     let n = 0;
-    for (const lift of BERTH_LIFTS) for (let k = 0; k < 4; k++) n += hullDry(berthOffset(s, k), lift) * WEIGHT[k];
+    BERTH_LIFTS.forEach((lift, li) => {
+      for (let k = 0; k < 4; k++) n += hullDry(berthOffset(s, k), lift) * WEIGHT[k] * LIFT_W[li];
+    });
     return n;
   };
-  let best = LEGACY_SEAWARD;
+  let best: FanEntry | null = null;
   let bestScore = Infinity;
-  for (let i = 0; i < 32; i++) {
-    const a = (i / 32) * Math.PI * 2;
+  for (let i = 0; i < 72; i++) {
+    const deg = i * 5;
+    const a = (deg * Math.PI) / 180;
     const d = { x: Math.cos(a), y: Math.sin(a) };
-    // The nearest the first berth may lie without covering the fort.
-    let min = 14;
-    while (min < 44 && overlap(spriteBox({ x: d.x * min, y: d.y * min }, 1), FORT_MARK) > 45) min++;
-    // Further out only costs more once a base is dry-free on either side, so stop there.
-    let clear = false;
-    for (let base = min; base <= min + 30 && !clear; base += 3)
-      for (const side of [1, -1] as const) {
-        const s: Seaward = { x: d.x, y: d.y, base, side };
-        const dry = dryOf(s);
-        if (dry === 0) clear = true;
-        const score = dry * 10 + (base - min) * 0.6 + base * 0.05 + (1 - (d.x * Math.SQRT1_2 - d.y * Math.SQRT1_2)) * 1.5 + (side === 1 ? 0 : 0.2);
-        if (score < bestScore) {
-          bestScore = score;
-          best = s;
+    const min = fortClear(d);
+    for (const step of [BERTH_STEP, 9, BERTH_STEP_MIN])
+      for (let base = min; base <= min + 30; base += 3)
+        for (const side of [1, -1] as const) {
+          const s: Seaward = { x: d.x, y: d.y, base, side, step };
+          const dry = dryOf(s);
+          const score = dry * 10 + (base - min) * 0.6 + base * 0.05 + (BERTH_STEP - step) * 0.8 + (1 - (d.x * g.x + d.y * g.y)) * 3 + (side === 1 ? 0 : 0.2);
+          if (score < bestScore) {
+            bestScore = score;
+            best = { x: p.x, y: p.y, deg, base, side, step };
+          }
         }
-      }
   }
-  seawardCache.set(portId, best);
   return best;
 }
 
@@ -296,15 +337,16 @@ export function roadsDirOf(portId: string): { x: number; y: number; dist: number
       const a = (i / 32) * Math.PI * 2;
       const d = { x: Math.cos(a), y: Math.sin(a) };
       const up = d.y < 0 ? -d.y * 12 : 0;
-      for (let extra = 0; extra <= 48; extra += 4) {
+      for (let extra = -8; extra <= 60; extra += 4) {
         const dist = ROADS_DIST + up + extra;
         let wet = 0;
         let fan = 0;
         for (const side of [0, 1, -1]) {
           const ox = d.x * dist - d.y * side * ROADS_FAN;
           const oy = d.y * dist + d.x * side * ROADS_FAN;
+          // Zoomed right in (1.8) counts a tenth: a place clear at every fit beats one clear only there.
           for (const lift of BERTH_LIFTS)
-            for (const [sx, sy] of HULL_PTS) if (land(p.x + (ox + sx) * lift, p.y + (oy + sy) * lift)) wet += side === 0 ? 3 : 2;
+            for (const [sx, sy] of HULL_PTS) if (land(p.x + (ox + sx) * lift, p.y + (oy + sy) * lift)) wet += (side === 0 ? 3 : 2) * (lift > 1.5 ? 0.1 : 1);
           const me = spriteBox({ x: p.x + ox, y: p.y + oy }, 1);
           for (let k = 0; k < 4; k++) fan += overlap(me, spriteBox(berthSpot(portId, k, 1), 1)) * (side === 0 ? 1 : 0.5);
         }
@@ -336,7 +378,7 @@ export function roadsSpot(portId: string, k: number, lift: number): { x: number;
 /**
  * Wharves (port upgrades, sim/upgrades.ts): a captain's private jetty beside the fort, with her
  * ship tied at its end. Its own side of the port, apart from the quay's public berths (`berthSpot`)
- * and the roads: of sixteen bearings, the one where a sprite at the jetty's end stands least on
+ * and the roads: of thirty-two bearings, the one where a sprite at the jetty's end stands least on
  * land and least on the fort, the berth fan, the anchorage, and the establishments' marks under
  * the wall, with a small price for pointing away from open water. Several wharves at one port fan
  * across that bearing. Chart units at lift 1, from the port's point to her waterline.
@@ -349,7 +391,7 @@ const WHARF_MAX = 6;
 const HULL_PTS = [[0, 0], [-12, -4], [14, -4], [0, -18], [-10, 3], [12, 3]] as const;
 const wharfDir = new Map<string, { x: number; y: number; sign: 1 | -1 }>();
 const wharfAt = new Map<string, { x: number; y: number }[]>();
-/** The sixteen bearings' places for a port's wharves, best first, and the spots chosen from them. */
+/** The thirty-two bearings' places for a port's wharves, best first, and the spots chosen from them. */
 function wharfPlan(portId: string): void {
   if (wharfDir.has(portId)) return;
   const p = PORT_POINTS[portId];
@@ -372,23 +414,24 @@ function wharfPlan(portId: string): void {
   };
   /** How many of a sprite's six points stand on land there. */
   // Tested at the lifts the chart draws (the whole wharf scales about the port with lift), and
-  // counted as the worst of them.
+  // counted as the worst of the fits and a little further in (0.8 to 1.25); zoomed right in (1.8)
+  // only a tenth a point, so a place clear at every fit is never given up for one clear only there.
   const hullLand = (o: { x: number; y: number }) => {
     let worst = 0;
-    if (land)
-      for (const lift of BERTH_LIFTS) {
-        let n = 0;
-        for (const [sx, sy] of HULL_PTS) if (land(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) n++;
-        worst = Math.max(worst, n);
-      }
-    return worst;
+    let far = 0;
+    for (const lift of BERTH_LIFTS) {
+      let n = 0;
+      for (const [sx, sy] of HULL_PTS) if (land(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) n++;
+      if (lift > 1.5) far = n;
+      else worst = Math.max(worst, n);
+    }
+    return worst + far * 0.1;
   };
-  /** Whether the point a share `t` along the jetty is on land at any lift. */
+  /** Whether the point a share `t` along the jetty is on land at any of the fits. */
   const jettyDry = (o: { x: number; y: number }, t: number) => {
-    if (!land) return false;
     const { a, b } = jettyOf(o);
     const x = a.x + (b.x - a.x) * t - p.x, y = a.y + (b.y - a.y) * t - p.y;
-    return BERTH_LIFTS.some(lift => land(p.x + x * lift, p.y + y * lift));
+    return BERTH_LIFTS.some(lift => lift < 1.5 && land(p.x + x * lift, p.y + y * lift));
   };
   /** Its jetty as MapView draws it (from the wall to just past her hull), at lift 1. */
   const jettyOf = (o: { x: number; y: number }) => {
@@ -398,7 +441,6 @@ function wharfPlan(portId: string): void {
   };
   /** Whether the jetty ends in open water: its outer half (from the coast out) and its end all at sea. */
   const jettyWet = (o: { x: number; y: number }) => {
-    if (!land) return true;
     for (let t = 0.35; t <= 1.0001; t += 0.065) if (jettyDry(o, t)) return false;
     return true;
   };
@@ -413,8 +455,8 @@ function wharfPlan(portId: string): void {
   // The bearing for the first wharf, and the side the second takes (as before this round).
   const bearings: { d: { x: number; y: number }; score: number }[] = [];
   let best = Infinity;
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
     const d = { x: Math.cos(a), y: Math.sin(a) };
     const [w0, wa, wb] = [hullLand(spotOn(d, 0)), hullLand(spotOn(d, 1)), hullLand(spotOn(d, -1))];
     // The second wharf takes the wetter-free side; the third the other.
@@ -452,7 +494,7 @@ function wharfPlan(portId: string): void {
     }
     return true;
   };
-  const good = (o: { x: number; y: number }) => hullLand(o) === 0 && jettyWet(o) && clearOf(o);
+  const good = (o: { x: number; y: number }) => hullLand(o) < 1 && jettyWet(o) && clearOf(o);
   /** How wrong a place is, for a port where no place is good: land under her, then a dry jetty, then a collision. */
   const badness = (o: { x: number; y: number }) => {
     let dry = 0;
@@ -467,8 +509,8 @@ function wharfPlan(portId: string): void {
   // across each bearing's own fan.
   const places: { o: { x: number; y: number }; d: { x: number; y: number }; score: number }[] = [];
   for (const { d, score } of bearings)
-    for (const ext of [0, 12, 24, 36])
-      for (const side of [0, 1, -1]) places.push({ o: spotOn(d, side, ext), d, score: score + ext * 0.25 + Math.abs(side) * 2 });
+    for (const ext of [-12, 0, 12, 24, 36, 48])
+      for (const side of [0, 1, -1]) places.push({ o: spotOn(d, side, ext), d, score: score + Math.abs(ext) * 0.25 + Math.abs(side) * 2 });
   for (let k = 0; k < WHARF_MAX; k++) {
     const side = (k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2)) * dir.sign;
     const fan = spotOn(dir, side);
@@ -616,63 +658,112 @@ export function layoutLabels(obstacles: ShipObstacle[], lift: number): LabelLayo
     const pt = PORT_POINTS[p.id];
     return { x0: pt.x - 7 * lift, y0: pt.y - 12 * lift, x1: pt.x + 7 * lift, y1: pt.y + 4 * lift };
   });
-  const placed: Box[] = [];
+  /** Each port's placed name (absolute), by port index; null until placed. */
+  const placedAt: (Box | null)[] = PORTS.map(() => null);
+  /** Whether that name touches another port's name where it was placed. */
+  const crowded: boolean[] = PORTS.map(() => false);
+  const gap = LABEL_GAP * lift;
 
-  for (const port of PORTS) {
+  /** The best place for one port's name against everything and every other name placed so far. */
+  const placeOne = (pi: number): { best: PortLabel; touching: boolean } | null => {
+    const port = PORTS[pi];
     const p = PORT_POINTS[port.id];
     const text = port.name.toUpperCase();
     const authored = port.labelSide as Side;
     let best: PortLabel | null = null;
     let bestScore = Infinity;
+    let bestTouch = false;
     // Tested with a clear gap round it, so a name never lands flush against a ship's name or a
     // tag ("Cutty SarkLONDON"): touching counts as a collision.
-    const gap = LABEL_GAP * lift;
-    const hitOf = (abs: Box) => {
+    const hitOf = (abs: Box, area: number) => {
       const padded = { x0: abs.x0 - gap, y0: abs.y0 - gap * 0.5, x1: abs.x1 + gap, y1: abs.y1 + gap * 0.5 };
       let hit = 0;
+      let touch = false;
       for (const b of obs) hit += overlap(padded, b);
       // Another port's name keeps a full gap above and below as well (a name's drawn halo and
-      // descenders reach past its box, so two names a half gap apart read as touching).
+      // descenders reach past its box, so two names a half gap apart read as touching). Two names
+      // touching at all cost more than leaving the authored side for any other: a sliver of
+      // overlap once kept BOMBAY flush under CALCUTTA because moving cost more than the sliver.
+      // Names across the date line count too.
       const roomy = { x0: padded.x0, y0: abs.y0 - gap, x1: padded.x1, y1: abs.y1 + gap };
-      for (const b of placed) hit += overlap(roomy, b) * 1.5;
-      marks.forEach((m, i) => {
-        if (PORTS[i].id !== port.id) hit += overlap(abs, m) * 0.25;
-      });
-      return hit;
-    };
-    for (const [rank, side] of labelOrder(port.id, authored).entries()) {
-      const g = labelBox(side, text, lift);
-      const area = (g.box.x1 - g.box.x0) * (g.box.y1 - g.box.y0);
-      // The side's own place first, then nudged a little further out (and, over or under the
-      // port, a little either way), so a name crowded on every side still finds a clear gap.
-      const [ox, oy] = side === 'e' ? [1, 0] : side === 'w' ? [-1, 0] : side === 'n' ? [0, -1] : [0, 1];
-      const nudges: [number, number][] = [[0, 0], [ox * 4, oy * 3], [ox * 8, oy * 6]];
-      if (side === 'n' || side === 's') nudges.push([8, 0], [-8, 0], [16, 0], [-16, 0]);
-      let done = false;
-      for (const [n, [nx, ny]] of nudges.entries()) {
-        const dx = g.dx + nx * lift;
-        const dy = g.dy + ny * lift;
-        const box = shift(g.box, nx * lift, ny * lift);
-        const hit = hitOf(shift(box, p.x, p.y));
-        // A small price for leaving the authored side, and a smaller one for each nudge, so a name
-        // only moves for a real collision.
-        const score = hit + rank * area * 0.12 + n * area * 0.03;
-        if (score < bestScore) {
-          bestScore = score;
-          best = { side, dx, dy, anchor: g.anchor, box, text };
-        }
-        if (hit === 0) {
-          done = rank === 0;
-          break;
+      for (let j = 0; j < placedAt.length; j++) {
+        const b = placedAt[j];
+        if (!b || j === pi) continue;
+        for (const s of [0, -VB_WIDTH, VB_WIDTH]) {
+          const o = overlap(roomy, s ? shift(b, s, 0) : b);
+          if (o > 0) {
+            hit += o * 1.5 + area * 0.6;
+            touch = true;
+          }
         }
       }
-      if (done) break;
+      for (let i = 0; i < marks.length; i++) if (i !== pi) hit += overlap(abs, marks[i]) * 0.25;
+      return { hit, touch };
+    };
+    // At full tracking first; then, only where every place touched another name, at close tracking.
+    for (const tight of [false, true]) {
+      if (tight && !bestTouch) break;
+      for (const [rank, side] of labelOrder(port.id, authored).entries()) {
+        const g = labelBox(side, text, lift, tight);
+        const area = (g.box.x1 - g.box.x0) * (g.box.y1 - g.box.y0);
+        // The side's own place first, then nudged a little further out (and, over or under the
+        // port, a little either way; beside it, a little up or down, level with the fort's flag or
+        // its foot), so a name crowded on every side still finds a clear gap.
+        const [ox, oy] = side === 'e' ? [1, 0] : side === 'w' ? [-1, 0] : side === 'n' ? [0, -1] : [0, 1];
+        const nudges: [number, number][] = [[0, 0], [ox * 4, oy * 3], [ox * 8, oy * 6]];
+        if (side === 'n' || side === 's') nudges.push([8, 0], [-8, 0], [16, 0], [-16, 0], [26, 0], [-26, 0]);
+        else nudges.push([ox * 2, -7], [ox * 2, 7], [ox * 4, -12], [ox * 4, 12]);
+        let done = false;
+        for (const [n, [nx, ny]] of nudges.entries()) {
+          const dx = g.dx + nx * lift;
+          const dy = g.dy + ny * lift;
+          const box = shift(g.box, nx * lift, ny * lift);
+          const { hit, touch } = hitOf(shift(box, p.x, p.y), area);
+          // A small price for leaving the authored side, and a smaller one for each nudge, so a name
+          // only moves for a real collision; close tracking costs more than any side at full.
+          const score = hit + rank * area * 0.12 + n * area * 0.03 + (tight ? area * 0.45 : 0);
+          if (score < bestScore) {
+            bestScore = score;
+            bestTouch = touch;
+            best = { side, dx, dy, anchor: g.anchor, box, text, ...(tight ? { tight } : {}) };
+          }
+          if (hit === 0) {
+            done = rank === 0 && !tight;
+            break;
+          }
+        }
+        if (done) return best ? { best, touching: false } : null;
+      }
     }
-    if (best) {
-      ports[port.id] = best;
-      placed.push(shift(best.box, p.x, p.y));
+    return best ? { best, touching: bestTouch } : null;
+  };
+
+  // In order, each against those placed before it; then once more for any name still touching
+  // another, against all the others, so a name placed early that took the only gap a later
+  // neighbour had can step aside for it.
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (let pi = 0; pi < PORTS.length; pi++) {
+      if (pass > 0 && !crowded[pi]) continue;
+      const got = placeOne(pi);
+      if (!got) continue;
+      const p = PORT_POINTS[PORTS[pi].id];
+      ports[PORTS[pi].id] = got.best;
+      placedAt[pi] = shift(got.best.box, p.x, p.y);
+      crowded[pi] = got.touching;
+      moved = true;
     }
+    // A name touching another marks both (the earlier one may be the one that should move).
+    if (pass === 0)
+      for (let i = 0; i < PORTS.length; i++)
+        if (crowded[i])
+          for (let j = 0; j < PORTS.length; j++) {
+            const a = placedAt[i], b = placedAt[j];
+            if (i !== j && a && b && overlap({ x0: a.x0 - gap, y0: a.y0 - gap, x1: a.x1 + gap, y1: a.y1 + gap }, b) > 0) crowded[j] = true;
+          }
+    if (!moved || !crowded.some(Boolean)) break;
   }
+  const placed = placedAt.filter((b): b is Box => !!b);
 
   const fadedShipNames = new Set<string>();
   for (const o of obstacles) {

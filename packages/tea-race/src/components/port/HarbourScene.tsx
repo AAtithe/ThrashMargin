@@ -19,7 +19,8 @@ import { HORIZON, OWN_WAREHOUSE_W, OwnWarehouse, PrivateJetty, QUAY_FACE, QUAY_F
  * captains' colours; one waiting in the roads lies further out.
  *
  * The harbour master's bubble sits in the top right corner, over his head. Below `COMPACT_BELOW`
- * pixels of scene it shrinks to a one-line summary (`MasterLine.short`; the whole line stays in the
+ * pixels of scene, and on any phone (where the scene is short and a two-line bubble would cover him),
+ * it shrinks to a one-line summary (`MasterLine.short`; the whole line stays in the
  * title and for screen readers), and the tall landmarks are placed against wherever it ends up: the
  * scene measures the bubble and hands its corner to `quayLayers` (`Avoid`).
  *
@@ -38,6 +39,13 @@ const STORE = 'tea_race_port_scene';
 const PHONE = '(max-width: 640px)';
 /** Below this width (pixels of scene) the harbour master's bubble is one line. */
 const COMPACT_BELOW = 420;
+/**
+ * Where the bubble's tail points, in pixels from the scene's right edge: the bubble's `right` (10),
+ * the tail's `right` (14) and half its width (4.5), as `.tr-ps-bubble` and its `::after` set them.
+ * The harbour master stands with his head under it, so his raised hand (13 units to his left) is
+ * always clear of the tail, at every scene width and scale.
+ */
+const TAIL_FROM_RIGHT = 10 + 14 + 4.5;
 
 function readOpen(): boolean {
   try {
@@ -276,7 +284,7 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
   );
 
   // Where the bubble ends up, measured, so the tall landmarks can be placed against it.
-  const compact = width < COMPACT_BELOW;
+  const compact = phone || width < COMPACT_BELOW;
   const bubble = useRef<HTMLParagraphElement>(null);
   const [corner, setCorner] = useState<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
@@ -306,7 +314,7 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
   const rivalRows = Math.max(rivalsAt.length, rivalsOut.length);
   const rivalRoom = rivalRows ? 22 + 13 * (rivalRows - 1) : 0;
   const qx = 74 + (ships.length - 1) * 20 + rivalRoom;
-  const masterX = vw - 24;
+  const masterX = vw - TAIL_FROM_RIGHT / s;
 
   const wanted = useMemo(() => new Set(contracts.filter(c => c.fills.length < 2).map(c => c.good)), [contracts]);
   // Her warehouse stands at the head of the quay, by her ships and clear of the harbour master's
