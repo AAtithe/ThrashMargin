@@ -199,7 +199,8 @@ export function playQuietMan(level: Difficulty, way: keyof typeof QUIET_MAN_WAYS
     } else {
       // Straight for the extraction point (he is quicker than the squad sent after him), stepping
       // off to the south, out of the squad's way, only while Combine troops stand on it.
-      const held = s.units.some(u => u.owner === 1 && Math.hypot(u.x - exit.x, u.y - exit.y) < 3);
+      // An agent on it is no reason to wait: the Spy unmasks him on the way in, and the riflemen shoot him.
+      const held = s.units.some(u => u.owner === 1 && u.kind !== 'spy' && Math.hypot(u.x - exit.x, u.y - exit.y) < 3);
       const to = held ? { x: 3.5, y: 20.5 } : exit;
       if (s.tick % 20 === 0) s = processAction(s, { type: 'move', ids: [spy.id], x: to.x, y: to.y });
     }

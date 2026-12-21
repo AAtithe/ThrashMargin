@@ -98,9 +98,9 @@ export const MISSIONS: MissionSpec[] = [
     order: 2,
     title: 'The Quiet Man',
     briefing: [
-      'No base this time. Command is lending you an agent it will not name. The Combine cannot see him unless their troops come within a couple of paces.',
-      'Their outpost relays orders through a Comms Uplink. Walk the Spy inside it, then bring him out to the extraction point in the far north-west. Four riflemen will cover him, but they are not quiet and they are not subtle.',
-      'Lose the Spy and the operation is over. If he has the time, their Refinery and Generator are worth a visit too.',
+      'No base this time. Command is lending you an agent it will not name. Nothing the Combine has can see him: not its troops, not its guns. Only another agent can, from five paces, and when two agents meet both are exposed. Select him and right-click a structure to send him in.',
+      'Their outpost relays orders through a Comms Uplink. Walk the Spy inside it, then bring him out to the extraction point in the far north-west. Four riflemen will cover him, but they are not quiet and they are not subtle. If their agent shows himself near your riflemen, they will deal with him.',
+      'Lose the Spy and the operation is over. If he has the time, their Refinery and Generator are worth a visit too, but the Combine keeps its own man by the Refinery.',
     ],
     summary: 'Slip the Spy into the outpost Uplink and get him out.',
     seed: 'quiet-man',
@@ -129,11 +129,15 @@ export const MISSIONS: MissionSpec[] = [
     ],
     timeLimit: 15 * MIN,
     triggers: [
+      // Spies (fireline-spies-design.md): nothing but an agent sees the Spy, so the Combine has two.
+      // One watches the Refinery (a bonus, not the way in); one rides with the eastern patrol.
+      { at: 1, spawn: { owner: 1, kind: 'spy', count: 1, x: 47.5, y: 12.5, order: 'guard' } },
       {
         at: 2 * MIN,
         spawn: { owner: 1, kind: 'rifleman', count: 3, x: 50.5, y: 14.5, order: 'guard' },
-        say: 'A Combine patrol has taken up position on the eastern road. Go round, or go quietly.',
+        say: 'A Combine patrol has taken up position on the eastern road, and their agent is with it. Go round.',
       },
+      { at: 2 * MIN + 1, spawn: { owner: 1, kind: 'spy', count: 1, x: 51.5, y: 15.5, order: 'guard' } },
       // A squad the escort can beat. Two buggies went to the extraction point and parked on it: they
       // beat the four riflemen, and the Spy could not come within two tiles of them unseen, so every
       // run played by script ended with him alive and waiting until the time ran out.
@@ -142,6 +146,8 @@ export const MISSIONS: MissionSpec[] = [
         spawn: enemyWave('rifleman', 3, 55.5, 20.5, 3.5, 5.5),
         say: 'We are reading their traffic. They know something is wrong: a squad is heading for the extraction point. Get him there, and have the riflemen meet them.',
       },
+      // An agent goes with that squad and stays at the extraction point: the Spy unmasks him on the way in.
+      { afterObjective: 0, spawn: { owner: 1, kind: 'spy', count: 1, x: 55.5, y: 21.5, order: 'attackMove', tx: 4.5, ty: 6.5 } },
     ],
     rewards: { xp: 200, unlockHeroes: ['spy'] },
   },

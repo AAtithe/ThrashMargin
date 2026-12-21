@@ -18,7 +18,7 @@ import { siteCentre, siteDist } from './sites';
 import { holdOn } from './victory';
 /** Hold victory: capture parties beyond the difficulty's. */
 const HOLD_EXTRA_PARTIES = 2;
-import { costFor, countBuildings, lineCount, maxHpOf, powerOf, techAllowed, unlocked } from './state';
+import { costFor, countBuildings, lineCount, maxHpOf, gridOf, techAllowed, unlocked } from './state';
 import { isAlly, isEnemy } from './sides';
 import type { GameState, Site, Unit } from './types';
 import { buildingSpec, buildingSpecOf, unitSpec, unitSpecOf } from './specs';
@@ -279,7 +279,7 @@ function fund(s: GameState, owner: Owner, need: number): boolean {
 function queueStructure(s: GameState, owner: Owner, kind: BuildingKind): void {
   const p = s.players[owner];
   if (p.queues.building.length) return;
-  const pw = powerOf(s, owner);
+  const pw = gridOf(s, owner);
   const want: BuildingKind = pw.made - pw.used + buildingSpec(s, owner, kind).power < 10 ? 'power' : kind;
   if (want === 'power' && powerSitePending(s, owner)) return;
   if (!unlocked(s, owner, want) || !fund(s, owner, buildingSpec(s, owner, want).cost)) return;

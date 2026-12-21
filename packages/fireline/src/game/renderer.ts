@@ -11,6 +11,7 @@ import { alloyStore, fuelStore, industryOn, wellDry } from '../sim/industry';
 import { FOUNDRY_ALLOYS, FOUNDRY_CREDITS, FOUNDRY_FUEL, FOUNDRY_RESERVE } from '../sim/rules';
 import { cargoMaxOf } from '../sim/loadout';
 import { isDetected } from '../sim/mission';
+import { buggedFor, coverBlown, forgedHeld } from '../sim/spies';
 import {
   BUILDINGS,
   CAPTURE_TICKS,
@@ -718,6 +719,10 @@ export class Renderer {
       if (cutIds.has(b.id)) drawCutBadge(ctx, px + (spec.w * TILE) / 2, py - 4, b.held ?? 0, b.kind, t);
       else if (idleIds.has(b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'NO CREW', t);
       else if (b.owner === 0 && b.hungry) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'HUNGRY', t);
+      // Spies: our listening post in an enemy structure.
+      // Forged orders of ours waiting in an enemy War Factory come first: they are about to pay out.
+      else if (b.owner !== 0 && forgedHeld(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'FORGED', t);
+      else if (b.owner !== 0 && buggedFor(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'BUGGED', t);
       if (b.chargeAt !== undefined && b.chargeAt + 1 > rt) {
         const left = Math.max(0, Math.min(1, (b.chargeAt - rt) / CHARGE_FUSE));
         drawChargeOnBuilding(ctx, px, py, spec.w * TILE, spec.h * TILE, left, t);
@@ -864,9 +869,9 @@ export class Renderer {
           if (moving && Math.random() < dt * 20) this.fx.fire(x - u.fx * 14, y - u.fy * 14);
         }
       }
-      // Your own Spy is cloaked: drawn at about half strength.
+      // Your own Spy is cloaked: drawn at about half strength, at full strength once his cover is blown.
       // Infantry Command: your own Marksman likewise while it is hidden.
-      const cloaked = (u.kind === 'spy' || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u))) && u.owner === 0;
+      const cloaked = ((u.kind === 'spy' && !coverBlown(cur, u)) || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u))) && u.owner === 0;
       if (cloaked) ctx.globalAlpha = 0.55;
       drawUnit(ctx, u.kind, u.owner, x, y, upose);
       // Hit: the same stamp again, added on top for a moment, so the unit under fire flashes.

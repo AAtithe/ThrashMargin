@@ -255,6 +255,23 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   goes through `eraMul` (`src/sim/eras.ts`), which is exactly 1 without the toggle; a new reader multiplies
   only when it is not 1, so battles without eras replay unchanged. Tested in `scripts/drive-eras.ts`
   (inside `npm run drive`); `npm run ladder:fire -- --map random --eras` for its balance.
+- **Fireline's Spies** (`fireline-spies-design.md`, `src/sim/spies.ts`): nothing sees a Spy but an enemy
+  Spy within five tiles or a working enemy Intelligence Centre; unmasked or having fired, his cover is
+  blown for 15 seconds and the troops near him turn on him. A Spy hero's `attack` order on a structure is
+  the infiltration, walked and waited for in the simulation, never in the browser. A structure he has
+  entered is on guard for four minutes (a Generator, the whole grid): without it an unseen Spy kept a
+  base blacked out for good. Commanders plan Generators by `gridOf`, never `powerOf`, so a blackout does
+  not send them building power. Every infiltration leaves a listening post (`Building.bug`): sight round
+  the structure and its owner's queues in the Intelligence panel, until the owner's Spy or Intelligence
+  Centre finds it (`sweepBugs`). A Combine agent (a plain `spy` from a mission trigger) never holds
+  "destroy everything" open. In a Grand War with Heroes on (a lobby switch; the presets keep them off), a Spy
+  in a rival's Command Yard turns its commander (`turnCommander`, `grandDiplomacy.ts`): a ceasefire and five
+  minutes of lower war interest, never the player's, exposed if the listening post there is found. Ordered at an enemy hero or General, a Spy
+  follows him unseen and kills him (Assassinate, `assassinate` in `spies.ts`; four times the recharge,
+  his cover blown). An enemy Spy who falls within reach of a working Intelligence Centre is taken and talks (`takenAlive`):
+  his side's listening posts in the captor's base are found and his commander's next attack wave is shown until it is
+  spent (`GameState.debriefs`, `markDebriefs`; absent until a Spy is taken). At a War Factory he also leaves forged orders
+  (`Building.forged`, `forgedFor` read by `spawnFromQueue`): after the stop, its next vehicle comes out on his side.
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

@@ -22,14 +22,17 @@
  * Every choice is deterministic (distances, then ids); nothing draws from the battle's stream.
  * Errands live in `s.ai[owner]` as replaced arrays, never edited in place.
  */
-import { canQueue, doMove, doQueue } from './commands';
+import { canQueue, doAttack, doMove, doQueue } from './commands';
+import { assassinTarget } from './spies';
+import { workingIntel } from './structures';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityProblem, doAbility } from './mission';
-import { BUILDINGS, HERO_ACADEMY, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
-import { isAlly, isEnemy } from './sides';
+import { BUILDINGS, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
+import { enemiesOf, isAlly, isEnemy } from './sides';
+import { diplomacyOn, turnProblem } from './grandDiplomacy';
 import { siteDist } from './sites';
 import { buildingSpecOf, unitSpecOf } from './specs';
-import { costFor, hasBuilding, isStructure, maxHpOf } from './state';
+import { costFor, hasBuilding, isStructure, maxHpOf, techAllowed } from './state';
 import { heroesInPlay, heroRecruitProblem, isHeroKind } from './heroes';
 import type { AiMemory, Building, GameState, Site, Unit } from './types';
 
@@ -247,6 +250,26 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
       } else if (u.order.type === 'idle') goBeside(s, owner, u, b);
       continue;
     }
+    // Assassinate (fireline-spies-design.md §11): an enemy hero or General close by, with Infiltrate ready,
+    // is worth more than any structure. The chase is the simulation's (spies.ts); given up when he gets away.
+    const prey = u.order.type === 'attack' ? s.units.find(v => v.id === (u.order as { target: number }).target) : undefined;
+    if (prey && assassinTarget(s, owner, prey)) {
+      if (dist(u.x, u.y, prey.x, prey.y) > ASSASSIN_HUNT * 1.5) doMove(s, owner, [u.id], home.x, home.y, false);
+      continue;
+    }
+    const mark = u.hero.abilityCd === 0 ? preyFor(s, owner, u) : null;
+    if (mark) {
+      doAttack(s, owner, [u.id], mark.id);
+      continue;
+    }
+    // Grand War: fighting on two fronts or more, the Spy turns the commander of a power it is not about
+    // to attack (fireline-spies-design.md §10), for a ceasefire there.
+    const turn = u.hero.abilityCd === 0 ? turnTarget(s, owner, enemy, u, skip) : null;
+    if (turn) {
+      errands = errands.concat([{ hero: u.id, target: turn.id, site: false, since: s.tick }]);
+      goBeside(s, owner, u, turn);
+      continue;
+    }
     const attackSoon = mem.wavePhase === 1 || s.tick >= mem.nextAttack - SPY_LEAD;
     if (u.hero.abilityCd === 0 && attackSoon && enemy.length) {
       const b = spyTarget(s, enemy, u, skip);
@@ -295,7 +318,8 @@ function recruit(s: GameState, owner: Owner, diff: Difficulty, units: Unit[]): v
   let want: HeroKind | typeof HERO_ACADEMY | null = null;
   if (hasBuilding(s, owner, 'techcentre') && !broke) {
     if (!hasBuilding(s, owner, HERO_ACADEMY)) want = p.queues.building.some(q => q.kind === HERO_ACADEMY) ? null : HERO_ACADEMY;
-    else want = RECRUIT_ORDER.find(k => heroRecruitProblem(s, owner, k) === null) ?? null;
+    // techAllowed: with strategic structures on, the Spy waits for an Intelligence Centre.
+    else want = RECRUIT_ORDER.find(k => techAllowed(s, owner, k) && heroRecruitProblem(s, owner, k) === null) ?? null;
   }
   if (!want) return giveBack();
   const cat = want === HERO_ACADEMY ? 'building' : UNITS[want].category;
@@ -387,20 +411,67 @@ function loneStructure(s: GameState, owner: Owner, home: Pt, skip: Set<number>, 
   return best;
 }
 
+/** How far the computer's Spy looks for an enemy hero or General to kill. */
+const ASSASSIN_HUNT = 12;
+
+/** The nearest enemy hero or General within ASSASSIN_HUNT of this Spy, not under a working enemy Intelligence Centre; null if none. */
+function preyFor(s: GameState, owner: Owner, u: Unit): Unit | null {
+  let best: Unit | null = null;
+  let bestD = ASSASSIN_HUNT;
+  for (const v of s.units) {
+    if (!assassinTarget(s, owner, v)) continue;
+    const d = dist(u.x, u.y, v.x, v.y);
+    if (d > bestD) continue;
+    if (workingIntel(s, v.owner).some(i => dist(buildingCentre(i).x, buildingCentre(i).y, v.x, v.y) <= INTEL_SWEEP_RADIUS + 2)) continue;
+    bestD = d;
+    best = v;
+  }
+  return best;
+}
+
+/**
+ * Grand War with diplomacy: at war with two powers or more, the Command Yard of one it is not about to
+ * attack (not in `enemy`, the chosen enemy's structures) whose commander can be turned, unwatched by an
+ * Intelligence Centre and not on guard; the nearest. Null otherwise.
+ */
+function turnTarget(s: GameState, owner: Owner, enemy: Building[], u: Unit, skip: Set<number>): Building | null {
+  if (!diplomacyOn(s)) return null;
+  const foes = enemiesOf(s, owner).filter(o => s.buildings.some(b => b.owner === o && b.hp > 0));
+  if (foes.length < 2) return null;
+  const chosen = new Set(enemy.map(b => b.owner));
+  let best: Building | null = null;
+  let bestD = Infinity;
+  for (const b of s.buildings) {
+    if (b.kind !== 'hq' || b.hp <= 0 || chosen.has(b.owner) || !foes.includes(b.owner) || skip.has(b.id) || (b.wary ?? 0) > s.tick) continue;
+    if (turnProblem(s, owner, b.owner) !== null) continue;
+    const c = buildingCentre(b);
+    if (s.buildings.some(i => i.owner === b.owner && i.kind === 'intelcentre' && i.hp > 0 && dist(buildingCentre(i).x, buildingCentre(i).y, c.x, c.y) <= INTEL_SWEEP_RADIUS + 2)) continue;
+    const d = distToBuilding(u.x, u.y, b);
+    if (d < bestD) {
+      bestD = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
 /** What the Spy goes for ahead of an attack, most useful first; the nearest of that kind. */
-const SPY_ORDER: Building['kind'][] = ['power', 'factory', 'barracks', 'refinery', 'uplink', 'hq'];
+const SPY_ORDER: Building['kind'][] = ['power', 'factory', 'researchlab', 'barracks', 'refinery', 'uplink', 'hq'];
 
 function spyTarget(s: GameState, enemy: Building[], u: Unit, skip: Set<number>, wary = true): Building | null {
-  // A Spy is seen within two tiles of anything of theirs: a structure a gun covers is a lost Spy,
-  // unless a wave is there to keep the guns busy (wary false).
-  const guns = wary ? enemy.filter(b => b.hp > 0 && !!buildingSpecOf(s, b).weapon) : [];
+  // A Spy is unseen but by an enemy Spy or Intelligence Centre (spies.ts): a structure an Intelligence
+  // Centre watches is a lost Spy, unless a wave is there to keep its troops busy (wary false).
+  const watch = wary ? enemy.filter(b => b.kind === 'intelcentre' && b.hp > 0).map(buildingCentre) : [];
   for (const kind of SPY_ORDER) {
     let best: Building | null = null;
     let bestD = Infinity;
     for (const b of enemy) {
-      if (b.kind !== kind || b.hp <= 0 || skip.has(b.id)) continue;
+      if (b.kind !== kind || b.hp <= 0 || skip.has(b.id) || (b.wary ?? 0) > s.tick) continue;
+      // Never the Command Yard of the power about to be attacked when that would turn its commander:
+      // the ceasefire would call off the commander's own attack.
+      if (kind === 'hq' && turnProblem(s, u.owner, b.owner) === null) continue;
       const c = buildingCentre(b);
-      if (guns.some(g => distToBuilding(c.x, c.y, g) < (buildingSpecOf(s, g).weapon!.range ?? 0) + 2)) continue;
+      if (watch.some(w => dist(w.x, w.y, c.x, c.y) <= INTEL_SWEEP_RADIUS + 2)) continue;
       const d = distToBuilding(u.x, u.y, b);
       if (d < bestD) {
         bestD = d;

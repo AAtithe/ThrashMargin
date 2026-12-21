@@ -19,7 +19,7 @@
 import { buildingCentre, dist } from './grid';
 import { doDisguise, doGarrison, doUngarrison, doUpgrade, garrisonCount, garrisonProblem, levelOf, nextLevelOf, strategicOn, ungarrisonProblem, upgradePrice, upgradeProblem, upgradesOn } from './structures';
 import { BUNKER_SLOTS, UNITS, hardPlay, type BuildingKind, type Difficulty, type Owner } from './rules';
-import { countBuildings, paceOf, powerOf, techAllowed } from './state';
+import { countBuildings, paceOf, gridOf, techAllowed } from './state';
 import { isEnemy } from './sides';
 import { unitSpecOf } from './specs';
 // Round 10: Infantry Command's commander.
@@ -73,9 +73,13 @@ export function strategicPlanFor(s: GameState, owner: Owner, diff: Difficulty | 
   const mem = s.ai[owner];
   const size = s.setup?.size ?? 'standard';
   if (size !== 'standard' && mem.wavePhase >= 1 && mem.waveIds.length >= 4) out.push(['supplycache', size === 'huge' ? 2 : 1]);
+  // With Heroes on, the Spy comes from an Intelligence Centre (state.ts techAllowed): a commander with an
+  // Academy plans one, at any difficulty above Easy, or it never fields a Spy (fireline-spies-design.md §10).
+  const spyHome = !!s.setup?.heroes && s.buildings.some(b => b.owner === owner && b.kind === 'academy' && b.hp > 0);
+  if (spyHome) out.push(['intelcentre', 1]);
   if (hardPlay(diff)) {
     const pace = paceOf(s);
-    if (pace === 'long' || pace === 'epic') out.push(['intelcentre', 1]);
+    if (!spyHome && (pace === 'long' || pace === 'epic')) out.push(['intelcentre', 1]);
     if (s.buildings.some(b => b.owner === owner && (b.kind === 'strikecommand' || b.kind === 'techcentre'))) out.push(['decoy', 2]);
   }
   return out;
@@ -211,7 +215,7 @@ function upgradeWhenRich(s: GameState, owner: Owner, diff: Difficulty, mine: Bui
   if (under >= UPGRADES_AT_ONCE[diff]) return;
   const mem = s.ai[owner];
   const recentlyHit = (b: Building) => s.tick - mem.hurtTick < HURT_GAP && Math.abs(mem.hurtX - (b.x + 1)) < 2 && Math.abs(mem.hurtY - (b.y + 1)) < 2;
-  const pw = powerOf(s, owner);
+  const pw = gridOf(s, owner);
   const order: BuildingKind[] = [];
   if (pw.made - pw.used < 40 || pw.low) order.push('power');
   order.push('turret', 'rocketturret');

@@ -312,7 +312,7 @@ export interface UnitSpec {
    */
   airRole?: AirRole;
   /**
-   * Air war: sees Stealth Tanks and Spies within DETECTOR_RANGE (the Recon Plane), where any other
+   * Air war: sees Stealth Tanks within DETECTOR_RANGE (the Recon Plane), where any other
    * unit sees them only close up. Absent on the rest.
    */
   detector?: true;
@@ -567,7 +567,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 7,
     weapon: { kind: 'bullet', damage: 6, range: 2.5, cooldown: 14 },
     requires: [],
-    blurb: 'Unseen by the enemy unless their troops come within two tiles. Infiltrates enemy structures.',
+    blurb: 'Unseen by anything but an enemy Spy within five tiles or an enemy Intelligence Centre. Right-click an enemy structure to infiltrate it. Firing, or being spotted, blows his cover for 15 seconds.',
     hero: true,
   },
   commando: {
@@ -678,7 +678,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 11,
     requires: ['helipad'],
     airRole: 'scout',
-    blurb: 'Unarmed scout. Sees far, uncovers Stealth Tanks and Spies, circles where it is sent until its fuel runs low.',
+    blurb: 'Unarmed scout. Sees far, uncovers Stealth Tanks, circles where it is sent until its fuel runs low.',
     detector: true,
   },
   interceptor: {
@@ -952,7 +952,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 8,
     weapon: { kind: 'bullet', damage: 10, range: 4, cooldown: 6 },
     requires: ['factory', 'protoworks'],
-    blurb: 'Tier three. A motorcycle troop: the fastest thing on the ground, a machine gun, and eyes that pick out Stealth Tanks and Spies seven tiles off. Paper armour.',
+    blurb: 'Tier three. A motorcycle troop: the fastest thing on the ground, a machine gun, and eyes that pick out Stealth Tanks seven tiles off. Paper armour.',
     detector: true,
     tier: 3,
   },
@@ -1027,7 +1027,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 13,
     requires: ['helipad', 'battlecommand'],
     airRole: 'scout',
-    blurb: 'Tier four. A long-range recon jet: three minutes of fuel, the widest sight of any aircraft but one, and it finds Stealth Tanks and Spies. Unarmed.',
+    blurb: 'Tier four. A long-range recon jet: three minutes of fuel, the widest sight of any aircraft but one, and it finds Stealth Tanks. Unarmed.',
     detector: true,
     tier: 4,
   },
@@ -1058,7 +1058,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 15,
     requires: ['helipad', 'reactor'],
     airRole: 'scout',
-    blurb: 'Tier five. An ultra-high-altitude spy plane that nothing can reach: no gun, missile or blast touches it. Sees fifteen tiles, finds anything hidden, and marks what lies under it, so your side hits everything within seven tiles a fifth harder. One at a time.',
+    blurb: 'Tier five. An ultra-high-altitude spy plane that nothing can reach: no gun, missile or blast touches it. Sees fifteen tiles, finds anything hidden but a Spy, and marks what lies under it, so your side hits everything within seven tiles a fifth harder. One at a time.',
     detector: true,
     untouchable: true,
     designator: true,
@@ -1677,7 +1677,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     sight: 5,
     requires: ['techcentre'],
     blurb:
-      'Heroes on only. Once it stands, the Spy, Commando and Engineer join the Infantry list and the Ace the Vehicles list: one of each at a time, and a fallen hero can be recruited again after 90 seconds at half price.',
+      'Heroes on only. Once it stands, the Spy, Commando and Engineer join the Infantry list and the Ace the Vehicles list: one of each at a time, and a fallen hero can be recruited again after 90 seconds at half price. With strategic structures on, the Spy comes from the Intelligence Centre instead.',
   },
   // round6:B end.
   // round6:C begin. Generals: its structures, if any, appended here.
@@ -1800,7 +1800,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     sight: 5,
     requires: ['uplink'],
     blurb:
-      'Strategic structures on only. While powered, shows every enemy\'s research and production queues, reveals enemy structures within 28 tiles and sees through their decoys there.',
+      'Strategic structures on only. The home of your Spy: with heroes on, the Spy is recruited at the Barracks once one stands. While powered, it unmasks any enemy Spy within nine tiles and finds their listening posts there, makes every infiltration half as strong again, takes any enemy Spy who falls within its reach (he gives up his side\'s listening posts in your base and their next attack wave), shows every enemy\'s research and production queues, reveals enemy structures within 28 tiles and sees through their decoys there.',
   },
   decoy: {
     name: 'Decoy',
@@ -2518,7 +2518,7 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
   spy: {
     name: 'Infiltrate',
     blurb:
-      'Slip into an enemy structure (the Spy is not lost). Refinery: steal half their credits, up to 1500. Generator: their power fails for 60s. Comms Uplink: reveal the whole map. War Factory or Barracks: their production stops for 45s. Command Yard: reveal their base and halve their next attack wave.',
+      'Right-click an enemy structure: the Spy walks there and slips inside (he is not lost). Refinery: steal half their credits, up to 1500. Generator: their power fails for 60s. Comms Uplink: reveal the whole map. War Factory or Barracks: their production stops for 45s; at a War Factory, the next vehicle it finishes after that comes out on your side (forged orders). Research Lab or Tech Centre: steal a technology they have finished, or set back what they are researching; in a campaign mission a Tech Centre gives up the plans of a machine they field that you cannot build, yours to keep if you win. Command Yard: reveal their base and halve their next attack wave; in a Grand War with diplomacy, also turn a rival power\'s commander (a ceasefire at once, and five minutes leaning your way). Right-click an enemy hero or General: he follows him unseen and, once beside him with Infiltrate ready, kills him; Infiltrate then recharges four times as long and his cover is blown. Wherever he goes in he leaves a listening post: you see seven tiles round that structure and read its owner\'s research and production, until their Spy or Intelligence Centre finds it. A structure he has been into is on guard for four minutes (a Generator, their whole grid). A working Intelligence Centre of your own makes each of these half as strong again.',
     cooldown: 450,
     target: 'building',
     range: 1,
@@ -2550,8 +2550,67 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
 export const CHARGE_FUSE = 30;
 export const CAPTURE_TICKS = 50;
 export const OVERDRIVE_TICKS = 100;
-/** Enemy units or structures within this many tiles see a Spy. */
-export const SPY_DETECT_RANGE = 2;
+/**
+ * Spies (fireline-spies-design.md). A Spy is unseen by everything but the other side's Spies: an enemy
+ * Spy within SPY_SPOT_RANGE tiles unmasks him (and he unmasks it), and so does a working enemy
+ * Intelligence Centre within INTEL_SWEEP_RADIUS. Unmasked, or having fired, his cover is blown to
+ * every enemy for SPY_BLOWN_TICKS, and their armed troops within SPY_ALERT_RADIUS turn on him.
+ */
+export const SPY_SPOT_RANGE = 5;
+export const SPY_BLOWN_TICKS = 150;
+export const SPY_ALERT_RADIUS = 8;
+/** A working Intelligence Centre blows the cover of any enemy Spy within this many tiles of its centre. */
+export const INTEL_SWEEP_RADIUS = 9;
+/**
+ * A side with a working Intelligence Centre reads what its Spy brings home: a blackout and a sabotage
+ * last this much longer, and a Refinery gives up this much more (cap and share both).
+ */
+export const INTEL_SPY_BOOST = 1.5;
+/**
+ * A structure a Spy has been into is on guard for this long and no Spy gets in again meanwhile; a
+ * Generator puts every Generator of its side on guard. Without it an unseen Spy cut a base's power
+ * for good: 21 blackouts in a row in a scripted Blackout.
+ */
+export const SPY_WARY_TICKS = 2400;
+/**
+ * The listening post (fireline-spies-design.md §9): every structure a Spy enters keeps a bug of his
+ * side's. While it stays, his side sees this many tiles round the structure (from its edge) and reads its
+ * owner's research and production in the Intelligence panel. Found by the owner's Spy within
+ * SPY_SPOT_RANGE of the structure or its working Intelligence Centre within INTEL_SWEEP_RADIUS.
+ */
+export const BUG_SIGHT = 7;
+/**
+ * Turning a commander (Grand War with diplomacy; grandDiplomacy.ts turnCommander). A Spy who gets into a
+ * computer power's Command Yard turns its commander toward his side: its trust in that side rises by
+ * TURN_TRUST, a war between them becomes a ceasefire at once, and for TURN_TICKS its interest in war on
+ * that side falls by TURN_WAR. The same power can be turned toward the same side again only TURN_COOL
+ * after the last time. If the power finds the listening post in its Command Yard while turned, the turn
+ * is exposed: it ends, and its trust in the Spy's side falls by TURN_EXPOSED.
+ */
+export const TURN_TRUST = 20;
+export const TURN_TICKS = 3000;
+export const TURN_COOL = 6000;
+export const TURN_WAR = 40;
+export const TURN_EXPOSED = 30;
+
+/**
+ * Double agent (fireline-spies-design.md §12): an enemy Spy who falls within reach of a working
+ * Intelligence Centre is taken by its garrison and talks. His side's next attack wave is shown to the
+ * captor's side for at most DEBRIEF_TICKS (five minutes), or until that wave is spent: each member and
+ * DEBRIEF_SIGHT tiles round him, and DEBRIEF_GATHER tiles round the point where it gathers.
+ */
+export const DEBRIEF_TICKS = 3000;
+export const DEBRIEF_SIGHT = 3;
+export const DEBRIEF_GATHER = 5;
+/**
+ * Assassinate (spies.ts, fireline-spies-design.md §11). A Spy ordered at an enemy hero or General walks
+ * up unseen and, within ASSASSIN_RANGE tiles with Infiltrate ready, kills him outright. Infiltrate then
+ * recharges ASSASSIN_COOLDOWN_MUL times as long, and the Spy's cover is blown at once.
+ */
+export const ASSASSIN_RANGE = 1.5;
+export const ASSASSIN_COOLDOWN_MUL = 4;
+/** A Research Lab infiltrated with nothing to steal: the share of the research under way that is lost. */
+export const SPY_RESEARCH_SETBACK = 0.5;
 /** The Engineer repairs own vehicles within this range by this many hp per tick. */
 export const ENGINEER_REPAIR_RANGE = 1.5;
 export const ENGINEER_REPAIR_PER_TICK = 2;
@@ -2631,7 +2690,7 @@ export interface PowerSpec {
 }
 
 export const POWERS: Record<SupportPower, PowerSpec> = {
-  recon: { name: 'Recon sweep', blurb: 'Reveal a wide area of the map, and any Spies in it, for 15 seconds.', cooldown: 1200, radius: 9 },
+  recon: { name: 'Recon sweep', blurb: 'Reveal a wide area of the map for 15 seconds.', cooldown: 1200, radius: 9 },
   barrage: { name: 'Artillery barrage', blurb: 'Eight shells land across the target area over four seconds.', cooldown: 1800, radius: 3 },
   reinforce: { name: 'Reinforcements', blurb: 'Four riflemen and a tank arrive at the map edge nearest your base.', cooldown: 2400, radius: 0 },
   missile: {
@@ -3367,6 +3426,12 @@ export const RECON_TICKS = 150;
 /** Ticks a Spy's sabotage of a Generator, and of a War Factory or Barracks, lasts. */
 export const SPY_BLACKOUT_TICKS = 600;
 export const SPY_SABOTAGE_TICKS = 450;
+/**
+ * Forged orders (fireline-spies-design.md §13): after a Spy's sabotage of a War Factory ends, the next
+ * vehicle it finishes within FORGED_TICKS (five minutes) comes out on the Spy's side (two with a working
+ * Intelligence Centre of his own).
+ */
+export const FORGED_TICKS = 3000;
 /** Most a Spy steals from a Refinery, and the share of the enemy's credits taken. */
 export const SPY_STEAL_MAX = 1500;
 export const SPY_STEAL_SHARE = 0.5;
@@ -3448,7 +3513,7 @@ export const AIR_EDGE = 0.5;
 export const FUEL_TICKS = 50;
 /** Fuel loads at which a Recon Plane turns for home. */
 export const FUEL_RESERVE = 2;
-/** Tiles within which a detector (the Recon Plane) sees Stealth Tanks and Spies. */
+/** Tiles within which a detector (the Recon Plane) sees Stealth Tanks (never a Spy: fireline-spies-design.md). */
 export const DETECTOR_RANGE = 7;
 /** A Recon Plane circling: its heading turns by this angle each tick (cos and sin as constants, so replays never depend on Math.cos). */
 export const ORBIT_COS = 0.9928086358538663; // cos(0.12)

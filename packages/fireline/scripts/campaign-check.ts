@@ -593,7 +593,8 @@ section('mission specs', () => {
       if (t.say !== undefined) ok(t.say.length > 0 && t.say.length < 200, `${what}: a short line`);
       if (t.spawn) {
         const s = t.spawn;
-        ok(isUnit(s.kind), `${what}: spawns a real, non-hero kind`);
+        // Spies: or one Combine agent (fireline-spies-design.md).
+        ok(isUnit(s.kind) || (s.kind === 'spy' && s.owner === 1 && s.count === 1), `${what}: spawns a real, non-hero kind, or one Combine agent`);
         ok(Number.isInteger(s.count) && s.count > 0 && s.count <= 8, `${what}: spawn count`);
         ok(s.owner === 0 || s.owner === 1, `${what}: spawn owner`);
         point(s.x, s.y, `${what} spawn`);
@@ -1033,9 +1034,15 @@ section('every mission, played', () => {
   // at every difficulty is `npm run sweep:fire`. At Hard, one plan known to win each mission: Hard is
   // meant to be lost by many plans, but never by all of them.
   const notes: string[] = [];
-  const plan = BASE_PLANS.find(p => p.commander === 'normal' && p.attackAt === 8)!;
+  const plan8 = BASE_PLANS.find(p => p.commander === 'normal' && p.attackAt === 8)!;
+  // Blackout with the army sent at ten minutes. Since Spies became unseen but by Spies (2026-12-20,
+  // fireline-spies-design.md) the player's Spy survives the first raid and the battle takes another
+  // path: at Normal the plans attacking at 10, 12 and 15 minutes win it and those at 0, 6 and 8 do not
+  // (npm run sweep:fire -- blackout: 12/7/5 of 12, against 12/9/5 before).
+  const plan10 = BASE_PLANS.find(p => p.commander === 'normal' && p.attackAt === 10)!;
   for (const id of ['first-light', 'hold-the-ford', 'blackout', 'fireline', 'iron-coast', 'firestorm', 'last-light'])
     for (const level of ['easy', 'normal'] as const) {
+      const plan = id === 'blackout' ? plan10 : plan8;
       const r = playBase(id, level, plan);
       ok(r.result === 'won', `${id} ${level}: won by ${planName(plan)} (${r.result} at ${clockText(r.ticks)}${r.lostBecause ? `: ${r.lostBecause}` : ''})`);
       if (level === 'normal') notes.push(`${id} ${clockText(r.ticks)}`);
