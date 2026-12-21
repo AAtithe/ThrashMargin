@@ -130,9 +130,9 @@ Verification (lead)
       (`sim/quays.ts`, `contested`; merchant's game and full race, staged with the race; rules side
       built 2026-12-20, see `tea-race-design.md` session 21; berth pips, anchored sprites and the
       Bid command are the chart and HUD agents' part).
-- [ ] Escorts and privateers: hire an armed escort, or arm a ship to raid a rival's cargo.
-- [ ] Port upgrades: buy a warehouse or agent in a port for cheaper loading and early news.
-- [ ] Each lands in `rules.ts` with every preset stating it, its own harness section in
+- [x] Escorts and privateers: hire an armed escort, or arm a ship to raid a rival's cargo.
+- [x] Port upgrades: buy a warehouse or agent in a port for cheaper loading and early news.
+- [x] Each lands in `rules.ts` with every preset stating it, its own harness section in
       `scripts/drive.ts`, and a design entry in `tea-race-design.md`.
 
 ## 4. Build log
@@ -232,7 +232,7 @@ lines. F restyled every old panel, the event cards, handover card, Gazette, news
 into the card language (G-10, G-01, G-31, G-35, G-17); the lobby's sign-in gate and access check
 are unchanged (diff checked by the lead).
 - [x] Captains table: confirm the LVL column is not clipped at 300px (an earlier shot showed it cut).
-- [ ] Lobby presets as picture cards; collapsible panel sections (design 5.14).
+- [x] Lobby presets as picture cards; collapsible panel sections (design 5.14).
 - [ ] Harbour scenes: dark-mode depth; the bubble covers Table Mountain at narrow widths; rivals
       at the quay.
 
@@ -268,15 +268,15 @@ Verification: `npx tsx scripts/drive.ts` 492,067 checks passed (identical to bas
 (tea-race, 32 runs) 0 problems; check:ui tea-race 32/32; check:loading tea-race 27/27.
 
 Still open:
-- [ ] Ctrl+1-3 saved groups; phone "More" lives in the Menu only.
-- [ ] Replay: the grouped line and the "now" narration can repeat each other.
-- [ ] Berthed ships can cover each other's names; on a phone the top ship name can sit under the
+- [x] Ctrl+1-3 saved groups; phone "More" lives in the Menu only.
+- [x] Replay: the grouped line and the "now" narration can repeat each other.
+- [x] Berthed ships can cover each other's names; on a phone the top ship name can sit under the
       fleet launcher (the chart has no top inset).
-- [ ] Rival ships still fly the swallow-tail (bible 4.16 asks for a plain triangle).
-- [ ] The sim's log reads "You carries the company" (rules code, untouched).
-- [ ] Retire `NewsBanner.tsx` and `EraBanner.tsx` (no longer rendered).
-- [ ] Landing page and email pictures still show the old screen (G-42).
-- [ ] Phase 3 rules, staged in the full race's later eras (design bible section 8).
+- [x] Rival ships still fly the swallow-tail (bible 4.16 asks for a plain triangle).
+- [x] The sim's log reads "You carries the company" (rules code, untouched).
+- [~] Retire `NewsBanner.tsx` (done) and `EraBanner.tsx` (still imported for RULE_LABELS and roman).
+- [x] Landing page and email pictures still show the old screen (G-42).
+- [x] Phase 3 rules, staged in the full race's later eras (design bible section 8).
 
 ### Session 2, round 5 results
 
@@ -313,7 +313,7 @@ Still open:
       one by one rather than "3 moves unseen". (REMOVED with fog, 2026-12-21.)
 - [x] Owner decision: fog sight of 6 sail points hides about 90% of rival ships at any moment.
       (Decided 2026-12-21: fog removed altogether.)
-- [ ] Phase 3: contested quays, escorts and privateers, port upgrades (extend `hazards.agents`).
+- [x] Phase 3: contested quays, escorts and privateers, port upgrades (extend `hazards.agents`).
 - [x] Lobby presets as picture cards; collapsible panel sections.
 
 ### Session 2, round 6 results
@@ -335,12 +335,12 @@ Verification: drive 492,343; test:api 995; tours 32 runs, 0 problems; check:ui 3
 check:loading 27/27.
 
 Still open:
-- [ ] Owner decision: contested quays on in new merchant games from turn one (bible table).
+- [x] Owner decision: contested quays on in new merchant games from turn one (bible table).
 - [x] Owner decision: fog sight of 6 sail points hides about 90% of rival ships. (Decided
       2026-12-21: fog removed altogether.)
-- [ ] Ship names at the very left or right edge of a phone chart can be cut.
-- [ ] Two ships at almost the same spot overlap as sprites (names are kept apart).
-- [ ] The quay tag covers roads and berths together.
+- [x] Ship names at the very left or right edge of a phone chart can be cut.
+- [x] Two ships at almost the same spot overlap as sprites (names are kept apart).
+- [x] The quay tag covers roads and berths together.
 - [x] AI: does not avoid full quays when planning; a ship that cannot afford a bid waits.
 - [x] Phase 3: escorts and privateers.
 - [x] Phase 3: port upgrades (extend `hazards.agents`).
@@ -365,17 +365,17 @@ Verification at 2fedc17: drive 492,640; test:api 995; tours 32 runs, 0 problems;
 check:loading 27/27; npm run check all passed.
 
 Open:
-- [ ] Owner decisions: contested quays and port upgrades on in new merchant games from turn one;
+- [x] Owner decisions: contested quays and port upgrades on in new merchant games from turn one;
       port upgrades at round 31 (no round-25 era); wake and pennant flutter on the selected or
       hovered ship only (performance).
-- [ ] Safari does not animate CSS `d`: flags, blow, dolphins and gull wings stand still there.
-- [ ] Chart: warehouses and wharves not drawn yet (props listed by B); the harbour scene does not
+- [x] Safari does not animate CSS `d`: flags, blow, dolphins and gull wings stand still there.
+- [x] Chart: warehouses and wharves not drawn yet (props listed by B); the harbour scene does not
       draw the warehouse.
-- [ ] The In force block grows tall with several rules in force; latest alerts fall below the fold.
-- [ ] Desktop: B with More closed anchors the buy picker off screen (older issue).
+- [x] The In force block grows tall with several rules in force; latest alerts fall below the fold.
+- [x] Desktop: B with More closed anchors the buy picker off screen (older issue).
 - [x] A captain with one ship, no shares, no cash and arrears has no exit (separate, measured
       change if wanted). (Session 25: a composition with her creditors, `COMPOUND`; tea-race-design.md.)
-- [ ] Hot-seat screenshots for early word. (The warehouse fog filter went with fog.)
+- [x] Hot-seat screenshots for early word. (The warehouse fog filter went with fog.)
 
 ### Session 3 (2026-12-21): fog of the sea removed by the owner's decision
 
@@ -396,3 +396,27 @@ REMOVED rather than deleted, and the fog sight decision is off the open list.
 - [x] Port upgrades arrive in the full race at round 31 (era III); no round-25 stage is added.
 - [x] Wake and pennant flutter animate on the selected or hovered ship only (performance on slow
       phones); every hull still bobs.
+
+### Session 3, round 9 results
+
+- H (session 25): composition with creditors for a broke captain, inside the wages and loans rules
+  (board and high seas unchanged); drive.ts typechecks on its own. B: its counting-house button,
+  confirmation, mortgage display, prompt and cards.
+- A: Safari transform fallbacks for every outline morph; warehouse and wharf marks on forts, ships at
+  their owner's jetty, port card rows; port names keep a gap from ships and tags.
+- B: In force as a chip row with Explain; hotkey pickers anchored to something visible; the harbour
+  scene draws her warehouse and jetty; early word confirmed helm-only in hot-seat.
+- Lead: phone reasons break between words only.
+
+Verification at 21742c4: drive 492,525; test:api 995; tours 32 runs, 0 problems; check:ui 32/32;
+check:loading 27/27; npm run check all passed.
+
+Genuinely open now:
+- [ ] Log entries carry no port field, so the alert feed finds ports by name in the text.
+- [ ] Harbour scenes: dark-mode depth; the bubble covers Table Mountain at narrow widths; rivals at
+      the quay; a ship at the wharf beyond the three drawn loses its jetty.
+- [ ] Move RULE_LABELS and roman out of EraBanner.tsx and retire it.
+- [ ] Chart: a third wharf at one port can run along the coast; a very full port card can reach the
+      bottom edge.
+- [ ] Safari verified only by forcing the fallback in Chromium (no WebKit here).
+- [ ] Owner decision: round-30 leader tie-break by worth (a measurement change: 8/20 to 10/20).
