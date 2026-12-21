@@ -222,6 +222,12 @@ export interface GrandState {
   offers?: GrandOffer[];
   /** First contact by pair, same index, '1' once met. Absent in a war saved before it: everyone has met. */
   met?: string;
+  /**
+   * Spies (fireline-spies-design.md §10): the tick until which side a's commander is turned toward side
+   * b, same index; 0 never. Exposed, it is cut to the tick it was found. Absent until a commander is
+   * first turned.
+   */
+  turned?: number[];
   // ---- Trade (G3, grandTrade.ts): absent without setup.grand.trade ----------------------------
   routes?: TradeRoute[];
   // ---- Construction by workers (construction.ts): absent without setup.grand.construction -------

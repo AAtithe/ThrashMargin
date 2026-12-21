@@ -114,8 +114,7 @@ side other than the player: a plain unit, no ability or levels). An agent left a
 
 What else a Spy could do, in the order I would build them (the first, the listening post, is now §9):
 
-2. **Turn a commander.** In Grand War, an infiltrated Command Yard spends their trust in their allies:
-   a cheap way to break an alliance before the big attack.
+2. **Turn a commander.** Built 2026-12-21: §10.
 3. **Assassinate.** Spend Infiltrate on an enemy General or hero within a tile: a long cooldown, and it
    blows his cover.
 4. **Double agent.** An enemy Spy unmasked by yours and killed by an Intelligence Centre's garrison
@@ -143,3 +142,42 @@ What else a Spy could do, in the order I would build them (the first, the listen
 - **Tests:** `drive.ts` "Spies: the order...": planted, read in the panel, the ground in sight only with
   it, found by their Spy within range and not beyond, gone on capture, saves and junk.
   `drive-structures.ts`: found by an Intelligence Centre, not when it is short of power.
+
+## 10. Turning a commander (built 2026-12-21, third round)
+
+The note in §8 had the Spy break the enemy's alliances. Built instead the other way round: he turns the
+rival's commander toward his own side. A ceasefire you did not have to negotiate is worth more to the
+player than a quarrel between two computers, and it reads plainly on the Diplomacy panel.
+
+- **Where:** a Grand War with diplomacy and Heroes on. The presets keep Heroes off, as balanced; the
+  lobby's new Heroes switch turns them on (off by default, like production chains).
+- **How:** the Spy's ordinary infiltration of a rival power's Command Yard (right-click, walked in the
+  simulation). The Command Yard's old effect still applies; `turnCommander` (`grandDiplomacy.ts`) adds:
+  - a war between the two becomes a ceasefire at once, for the ceasefire's usual ten minutes;
+  - the turned power's trust in the Spy's side rises by `TURN_TRUST` (20);
+  - for `TURN_TICKS` (five minutes) its interest in war on that side is `TURN_WAR` (40) lower, which
+    `warInterest` applies to everything it decides: accepting a proposal, renewing, breaking a treaty.
+    Its reasons say so ("Their commander leans your way.").
+- **Limits:** never the player's commander, autopilot or not (the player decides for themself; a
+  computer Spy in the player's Command Yard does only the old thing). Only between powers that have met.
+  Once per `TURN_COOL` (ten minutes) per pair. Since a Spy may enter only an enemy's structure, in practice
+  he turns a power he is at war with.
+- **Risk:** the listening post he leaves in the Command Yard. If its owner finds it while the turn lasts
+  (their Spy within five tiles, their working Intelligence Centre within nine), the turn is exposed: it ends,
+  their trust in his side falls by `TURN_EXPOSED` (30), and the ceasefire already signed runs its term.
+- **State:** `grand.turned`, the tick each pair's turn ends, by the diplomacy index; absent until the first
+  turn, so older wars replay unchanged. Kept by `migrateGrand`; an unsound table is dropped alone by
+  `migrateDiplomacy`, the rest of the diplomacy kept.
+- **The computer** turns deliberately: at war with two powers or more, its Spy goes for the Command Yard of
+  one it is not about to attack (`turnTarget`, `aiHeroes.ts`), and never into the Command Yard of the
+  power it is about to attack when that would turn it (the ceasefire would call off its own wave).
+- **The Intelligence Centre with Heroes on.** With strategic structures on, the Spy comes from an
+  Intelligence Centre (§1), but the computer planned one only on Hard in long games, so a Normal computer
+  never fielded a Spy. With Heroes on, a commander with an Academy now plans one at any difficulty above
+  Easy (`strategicPlanFor`). This changes skirmishes with Heroes and strategic structures on, at Normal.
+- **Shown:** the Diplomacy panel says when a power's commander is turned and for how long; the lobby's
+  Heroes note and How to play explain it.
+- **Tests:** `drive-grand.ts`, "Grand War: Spies turn a commander": the right-click order walks in, the
+  ceasefire and its term, trust, the war interest exactly `TURN_WAR` lower, the reason named, the wait,
+  the end, exposure by their Spy, the player never turned, diplomacy off, saves, junk, older saves,
+  replay. "Grand War: Spies, whole computer battles" (deep): computer wars with Heroes on.

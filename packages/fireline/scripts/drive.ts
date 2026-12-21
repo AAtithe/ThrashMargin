@@ -346,6 +346,7 @@ const DEEP_SECTIONS = new Set([
   'Grand War G1: whole computer battles',
   'Grand War G2: whole computer battles',
   'Grand War G3: whole computer battles',
+  'Grand War: Spies, whole computer battles',
 ]);
 let skipped = 0;
 /** `--campaign` runs only the campaign sections (missions, heroes, powers, perks). */

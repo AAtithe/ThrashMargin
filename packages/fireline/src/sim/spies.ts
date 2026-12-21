@@ -16,6 +16,7 @@ import { BUG_SIGHT, HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOW
 import { canHit, isAir } from './air';
 import { isAlly, isEnemy, sidesOf } from './sides';
 import { log } from './state';
+import { exposeTurn } from './grandDiplomacy';
 import { unitSpecOf } from './specs';
 import { workingIntel } from './structures';
 import { buildingSpecOf } from './specs';
@@ -192,5 +193,7 @@ function sweepBugs(s: GameState): void {
     const name = buildingSpecOf(s, b).name;
     if (b.owner === 0) log(s, `A listening post was found in our ${name} and removed.`, 'good');
     else if (isAlly(s, by, 0)) log(s, `Our listening post in the enemy ${name} has been found.`, 'bad');
+    // Found in a Command Yard whose commander the Spy turned: the turn is exposed (Grand War).
+    if (b.kind === 'hq') exposeTurn(s, b.owner, by, log);
   }
 }

@@ -82,6 +82,7 @@ import { BOMBARD_DAMAGE, BOMBARD_REACH, BOMBARD_SHELLS, BOMBARD_SPLASH, BOMBARD_
 import { grantUpgrade, stealableUpgrade, upgradeNewUnit } from './research';
 // Spies (fireline-spies-design.md): an Intelligence Centre's analysts, and the Research Lab's secrets.
 import { intelActive } from './structures';
+import { turnCommander, turnProblem } from './grandDiplomacy';
 import { INTEL_SPY_BOOST, SPY_RESEARCH_SETBACK, SPY_WARY_TICKS, UPGRADES } from './rules';
 // round7:review end.
 
@@ -679,6 +680,8 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
       mem.wave = Math.floor(mem.wave / 2);
       mem.nextAttack = Math.max(mem.nextAttack, s.tick) + Math.floor(d.attackInterval / 2);
       say('The Spy read the enemy plans: their base is revealed and their next attack weakened.');
+      // In a Grand War with diplomacy, a computer power's commander is turned toward his side too.
+      if (turnProblem(s, owner, enemy) === null) turnCommander(s, owner, enemy, log);
       break;
     }
     default:

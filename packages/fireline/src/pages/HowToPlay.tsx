@@ -3,7 +3,7 @@ import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
-import { SPY_BLOWN_TICKS, SPY_SPOT_RANGE } from '../sim/rules';
+import { SPY_BLOWN_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
 import PortalNav from '../components/PortalNav';
@@ -460,7 +460,12 @@ export default function HowToPlay() {
               against theirs: two Spies who meet unmask each other. Wherever he goes in he leaves a listening post
               (marked BUGGED): the ground round it stays in sight and its owner's research and production show in the
               Intelligence panel, until one of their Spies comes within {SPY_SPOT_RANGE} tiles of it or their
-              Intelligence Centre covers it. Walk your own Spy round your base now and then to find theirs.
+              Intelligence Centre covers it. Walk your own Spy round your base now and then to find theirs. In a Grand War
+              with Heroes on, a Spy who gets into a rival power's Command Yard turns its commander: a war between you becomes a
+              ceasefire at once, its trust in you rises by {TURN_TRUST}, and for {Math.round(TURN_TICKS / 600)} minutes it
+              wants war on you far less. The same power can be turned again {Math.round(TURN_COOL / 600)} minutes later. If
+              they find his listening post in the Command Yard while the turn lasts, it ends and their trust falls by{' '}
+              {TURN_EXPOSED}.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.

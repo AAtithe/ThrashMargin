@@ -2518,7 +2518,7 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
   spy: {
     name: 'Infiltrate',
     blurb:
-      'Right-click an enemy structure: the Spy walks there and slips inside (he is not lost). Refinery: steal half their credits, up to 1500. Generator: their power fails for 60s. Comms Uplink: reveal the whole map. War Factory or Barracks: their production stops for 45s. Research Lab or Tech Centre: steal a technology they have finished, or set back what they are researching; in a campaign mission a Tech Centre gives up the plans of a machine they field that you cannot build, yours to keep if you win. Command Yard: reveal their base and halve their next attack wave. Wherever he goes in he leaves a listening post: you see seven tiles round that structure and read its owner\'s research and production, until their Spy or Intelligence Centre finds it. A structure he has been into is on guard for four minutes (a Generator, their whole grid). A working Intelligence Centre of your own makes each of these half as strong again.',
+      'Right-click an enemy structure: the Spy walks there and slips inside (he is not lost). Refinery: steal half their credits, up to 1500. Generator: their power fails for 60s. Comms Uplink: reveal the whole map. War Factory or Barracks: their production stops for 45s. Research Lab or Tech Centre: steal a technology they have finished, or set back what they are researching; in a campaign mission a Tech Centre gives up the plans of a machine they field that you cannot build, yours to keep if you win. Command Yard: reveal their base and halve their next attack wave; in a Grand War with diplomacy, also turn a rival power\'s commander (a ceasefire at once, and five minutes leaning your way). Wherever he goes in he leaves a listening post: you see seven tiles round that structure and read its owner\'s research and production, until their Spy or Intelligence Centre finds it. A structure he has been into is on guard for four minutes (a Generator, their whole grid). A working Intelligence Centre of your own makes each of these half as strong again.',
     cooldown: 450,
     target: 'building',
     range: 1,
@@ -2579,6 +2579,19 @@ export const SPY_WARY_TICKS = 2400;
  * SPY_SPOT_RANGE of the structure or its working Intelligence Centre within INTEL_SWEEP_RADIUS.
  */
 export const BUG_SIGHT = 7;
+/**
+ * Turning a commander (Grand War with diplomacy; grandDiplomacy.ts turnCommander). A Spy who gets into a
+ * computer power's Command Yard turns its commander toward his side: its trust in that side rises by
+ * TURN_TRUST, a war between them becomes a ceasefire at once, and for TURN_TICKS its interest in war on
+ * that side falls by TURN_WAR. The same power can be turned toward the same side again only TURN_COOL
+ * after the last time. If the power finds the listening post in its Command Yard while turned, the turn
+ * is exposed: it ends, and its trust in the Spy's side falls by TURN_EXPOSED.
+ */
+export const TURN_TRUST = 20;
+export const TURN_TICKS = 3000;
+export const TURN_COOL = 6000;
+export const TURN_WAR = 40;
+export const TURN_EXPOSED = 30;
 /** A Research Lab infiltrated with nothing to steal: the share of the research under way that is lost. */
 export const SPY_RESEARCH_SETBACK = 0.5;
 /** The Engineer repairs own vehicles within this range by this many hp per tick. */
