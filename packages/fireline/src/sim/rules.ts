@@ -2518,7 +2518,7 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
   spy: {
     name: 'Infiltrate',
     blurb:
-      'Right-click an enemy structure: the Spy walks there and slips inside (he is not lost). Refinery: steal half their credits, up to 1500. Generator: their power fails for 60s. Comms Uplink: reveal the whole map. War Factory or Barracks: their production stops for 45s. Research Lab or Tech Centre: steal a technology they have finished, or set back what they are researching; in a campaign mission a Tech Centre gives up the plans of a machine they field that you cannot build, yours to keep if you win. Command Yard: reveal their base and halve their next attack wave; in a Grand War with diplomacy, also turn a rival power\'s commander (a ceasefire at once, and five minutes leaning your way). Wherever he goes in he leaves a listening post: you see seven tiles round that structure and read its owner\'s research and production, until their Spy or Intelligence Centre finds it. A structure he has been into is on guard for four minutes (a Generator, their whole grid). A working Intelligence Centre of your own makes each of these half as strong again.',
+      'Right-click an enemy structure: the Spy walks there and slips inside (he is not lost). Refinery: steal half their credits, up to 1500. Generator: their power fails for 60s. Comms Uplink: reveal the whole map. War Factory or Barracks: their production stops for 45s. Research Lab or Tech Centre: steal a technology they have finished, or set back what they are researching; in a campaign mission a Tech Centre gives up the plans of a machine they field that you cannot build, yours to keep if you win. Command Yard: reveal their base and halve their next attack wave; in a Grand War with diplomacy, also turn a rival power\'s commander (a ceasefire at once, and five minutes leaning your way). Right-click an enemy hero or General: he follows him unseen and, once beside him with Infiltrate ready, kills him; Infiltrate then recharges four times as long and his cover is blown. Wherever he goes in he leaves a listening post: you see seven tiles round that structure and read its owner\'s research and production, until their Spy or Intelligence Centre finds it. A structure he has been into is on guard for four minutes (a Generator, their whole grid). A working Intelligence Centre of your own makes each of these half as strong again.',
     cooldown: 450,
     target: 'building',
     range: 1,
@@ -2592,6 +2592,13 @@ export const TURN_TICKS = 3000;
 export const TURN_COOL = 6000;
 export const TURN_WAR = 40;
 export const TURN_EXPOSED = 30;
+/**
+ * Assassinate (spies.ts, fireline-spies-design.md §11). A Spy ordered at an enemy hero or General walks
+ * up unseen and, within ASSASSIN_RANGE tiles with Infiltrate ready, kills him outright. Infiltrate then
+ * recharges ASSASSIN_COOLDOWN_MUL times as long, and the Spy's cover is blown at once.
+ */
+export const ASSASSIN_RANGE = 1.5;
+export const ASSASSIN_COOLDOWN_MUL = 4;
 /** A Research Lab infiltrated with nothing to steal: the share of the research under way that is lost. */
 export const SPY_RESEARCH_SETBACK = 0.5;
 /** The Engineer repairs own vehicles within this range by this many hp per tick. */

@@ -266,7 +266,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Centre finds it (`sweepBugs`). A Combine agent (a plain `spy` from a mission trigger) never holds
   "destroy everything" open. In a Grand War with Heroes on (a lobby switch; the presets keep them off), a Spy
   in a rival's Command Yard turns its commander (`turnCommander`, `grandDiplomacy.ts`): a ceasefire and five
-  minutes of lower war interest, never the player's, exposed if the listening post there is found.
+  minutes of lower war interest, never the player's, exposed if the listening post there is found. Ordered at an enemy hero or General, a Spy
+  follows him unseen and kills him (Assassinate, `assassinate` in `spies.ts`; four times the recharge,
+  his cover blown).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

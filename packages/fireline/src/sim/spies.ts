@@ -12,7 +12,7 @@
  * Everything here reads only the state and the tick: no clock, no dice.
  */
 import { buildingCentre, dist, distToBuilding } from './grid';
-import { BUG_SIGHT, HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, UNITS, type Owner } from './rules';
+import { ASSASSIN_RANGE, BUG_SIGHT, HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, UNITS, type Owner } from './rules';
 import { canHit, isAir } from './air';
 import { isAlly, isEnemy, sidesOf } from './sides';
 import { log } from './state';
@@ -63,12 +63,12 @@ function unmaskedBy(s: GameState, u: Unit): Owner | null {
  * armed troops close by turn on him and both sides hear of it. `by` is the side that unmasked him,
  * or null when he gave himself away by firing.
  */
-export function blowCover(s: GameState, u: Unit, by: Owner | null): void {
+export function blowCover(s: GameState, u: Unit, by: Owner | null, why = 'Our Spy fired and gave himself away.'): void {
   const fresh = !coverBlown(s, u);
   u.blown = s.tick + SPY_BLOWN_TICKS;
   if (!fresh) return;
   alertNear(s, u);
-  if (u.owner === 0) log(s, by === null ? 'Our Spy fired and gave himself away.' : 'Our Spy has been unmasked. Get him out.', 'bad');
+  if (u.owner === 0) log(s, by === null ? why : 'Our Spy has been unmasked. Get him out.', 'bad');
   else if (by !== null && isAlly(s, 0, by) && isEnemy(s, 0, u.owner)) log(s, 'An enemy Spy has been unmasked. Our troops nearby are on him.', 'good');
 }
 
@@ -103,11 +103,33 @@ export function spiesStep(s: GameState): void {
 /** While a Spy's cover is blown, the troops round him are told of him again this often. */
 const SPY_REALERT_TICKS = 20;
 
+/** Assassinate (§11): true for a unit a Spy of `owner` may kill, an enemy hero or General, alive and on the ground. */
+export function assassinTarget(s: GameState, owner: Owner, v: Unit): boolean {
+  return v.hp > 0 && (!!v.hero || v.kind === 'general') && isEnemy(s, owner, v.owner) && !isAir(v) && UNITS[v.kind].category !== 'naval';
+}
+
+/**
+ * The Spy `u` kills `v` (in reach, Infiltrate ready), in place: `credit` books the kill, `cooldown` is
+ * Infiltrate's recharge for him (ASSASSIN_COOLDOWN_MUL times the usual). His cover is blown at once.
+ */
+export function assassinate(s: GameState, u: Unit, v: Unit, cooldown: number, credit: () => void): void {
+  v.hp = 0;
+  credit();
+  u.hero!.abilityCd = cooldown;
+  s.effects.push({ id: s.nextId++, kind: 'infiltrate', x: v.x, y: v.y, at: s.tick, size: 0 });
+  const name = unitSpecOf(s, v).name;
+  if (v.owner === 0) log(s, `An enemy Spy has killed our ${name}.`, 'bad');
+  // Blown already, the cover rule says nothing new: say what he did all the same.
+  if (u.owner === 0 && coverBlown(s, u)) log(s, `The Spy killed the enemy ${name}.`, 'good');
+  blowCover(s, u, null, `The Spy killed the enemy ${name} and gave himself away. Get him out.`);
+}
+
 /**
  * What a Spy hero told to attack an enemy structure does this tick: walk to it, wait beside it while
  * Infiltrate recharges, and go in. `go` moves him (true once as close as the ground allows), `done`
- * ends the order, `use` infiltrates (abilityProblem's refusal, or null once done). Returns false when
- * the order is not one of these (a unit target: he shoots, as before).
+ * ends the order, `use` infiltrates (abilityProblem's refusal, or null once done). Told to attack an
+ * enemy hero or General, he follows him and `kill`s him once beside him with Infiltrate ready
+ * (Assassinate, §11). Returns false for any other order (any other unit: he shoots, as before).
  */
 export function spyErrandStep(
   s: GameState,
@@ -116,11 +138,25 @@ export function spyErrandStep(
   stop: () => void,
   done: () => void,
   use: (target: number) => string | null,
+  kill: (v: Unit) => void,
 ): boolean {
   if (u.order.type !== 'attack' || !u.hero) return false;
   const target = u.order.target;
   const b = s.buildings.find(x => x.id === target);
-  if (!b) return false;
+  if (!b) {
+    const v = s.units.find(x => x.id === target);
+    if (!v || !assassinTarget(s, u.owner, v)) return false;
+    u.engage = 0;
+    if (dist(u.x, u.y, v.x, v.y) > ASSASSIN_RANGE) {
+      go(v.x, v.y);
+      return true;
+    }
+    stop();
+    if (u.hero.abilityCd > 0) return true; // Stays by him until Infiltrate is ready.
+    kill(v);
+    done();
+    return true;
+  }
   u.engage = 0;
   if (b.hp <= 0 || !isEnemy(s, u.owner, b.owner)) {
     done();

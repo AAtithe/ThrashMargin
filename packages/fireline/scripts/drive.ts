@@ -110,6 +110,7 @@ import { sections as customMapSections } from './drive-custommap';
 import { sections as supportSections } from './drive-support';
 import { sections as continentalSections } from './drive-continental';
 import { sections as grandSections } from './drive-grand';
+import { sections as assassinSections } from './drive-assassin';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -3343,6 +3344,8 @@ if (!CAMPAIGN_ONLY) {
     ...continentalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Grand War G0 (fireline-grand-war-design.md): saves as tables, from scripts/drive-grand.ts.
     ...grandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Spies: Assassinate (fireline-spies-design.md §11), from scripts/drive-assassin.ts.
+    ...assassinSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

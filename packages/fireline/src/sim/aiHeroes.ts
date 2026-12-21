@@ -22,7 +22,9 @@
  * Every choice is deterministic (distances, then ids); nothing draws from the battle's stream.
  * Errands live in `s.ai[owner]` as replaced arrays, never edited in place.
  */
-import { canQueue, doMove, doQueue } from './commands';
+import { canQueue, doAttack, doMove, doQueue } from './commands';
+import { assassinTarget } from './spies';
+import { workingIntel } from './structures';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityProblem, doAbility } from './mission';
 import { BUILDINGS, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
@@ -248,6 +250,18 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
       } else if (u.order.type === 'idle') goBeside(s, owner, u, b);
       continue;
     }
+    // Assassinate (fireline-spies-design.md §11): an enemy hero or General close by, with Infiltrate ready,
+    // is worth more than any structure. The chase is the simulation's (spies.ts); given up when he gets away.
+    const prey = u.order.type === 'attack' ? s.units.find(v => v.id === (u.order as { target: number }).target) : undefined;
+    if (prey && assassinTarget(s, owner, prey)) {
+      if (dist(u.x, u.y, prey.x, prey.y) > ASSASSIN_HUNT * 1.5) doMove(s, owner, [u.id], home.x, home.y, false);
+      continue;
+    }
+    const mark = u.hero.abilityCd === 0 ? preyFor(s, owner, u) : null;
+    if (mark) {
+      doAttack(s, owner, [u.id], mark.id);
+      continue;
+    }
     // Grand War: fighting on two fronts or more, the Spy turns the commander of a power it is not about
     // to attack (fireline-spies-design.md §10), for a ceasefire there.
     const turn = u.hero.abilityCd === 0 ? turnTarget(s, owner, enemy, u, skip) : null;
@@ -393,6 +407,24 @@ function loneStructure(s: GameState, owner: Owner, home: Pt, skip: Set<number>, 
       bestScore = score;
       best = b;
     }
+  }
+  return best;
+}
+
+/** How far the computer's Spy looks for an enemy hero or General to kill. */
+const ASSASSIN_HUNT = 12;
+
+/** The nearest enemy hero or General within ASSASSIN_HUNT of this Spy, not under a working enemy Intelligence Centre; null if none. */
+function preyFor(s: GameState, owner: Owner, u: Unit): Unit | null {
+  let best: Unit | null = null;
+  let bestD = ASSASSIN_HUNT;
+  for (const v of s.units) {
+    if (!assassinTarget(s, owner, v)) continue;
+    const d = dist(u.x, u.y, v.x, v.y);
+    if (d > bestD) continue;
+    if (workingIntel(s, v.owner).some(i => dist(buildingCentre(i).x, buildingCentre(i).y, v.x, v.y) <= INTEL_SWEEP_RADIUS + 2)) continue;
+    bestD = d;
+    best = v;
   }
   return best;
 }

@@ -1,8 +1,8 @@
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
-import { hasTalent } from './mission';
-import { blowCover, spiesStep, spyErrandStep } from './spies';
-import { TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
+import { abilityCooldown, hasTalent } from './mission';
+import { assassinate, blowCover, spiesStep, spyErrandStep } from './spies';
+import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
 import { labWorking, productionOn, productionStep, spendMunition, truckStep } from './production';
@@ -1249,6 +1249,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
         if (why === null) doAbility(s, u.owner, u.id, target);
         return why;
       },
+      // Assassinate (fireline-spies-design.md §11): the kill booked as any other.
+      v => assassinate(s, u, v, Math.round(abilityCooldown('spy', u.hero!.level, u.hero!.talents) * ASSASSIN_COOLDOWN_MUL), () => credit(s, u.owner, v.owner, u, { unit: v })),
     )
   )
     return;

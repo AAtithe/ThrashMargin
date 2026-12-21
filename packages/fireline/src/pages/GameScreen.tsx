@@ -48,6 +48,8 @@ import { placementProblem } from '../sim/commands';
 import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
 import { abilityProblem, heroUnit, powerProblem } from '../sim/mission';
+import { assassinTarget } from '../sim/spies';
+import { unitSpecOf } from '../sim/specs';
 import {
   BUILDINGS,
   HERO_ABILITY,
@@ -781,6 +783,10 @@ export function Battle({
           if (why && why !== 'Move closer first' && !why.endsWith('is not ready')) showToast(`The Spy: ${why}`);
           else if (mine.length === 1) showToast(why?.endsWith('is not ready') ? 'The Spy will go in once Infiltrate is ready' : 'The Spy is going in');
         }
+        // Assassinate (§11): the Spy given an enemy hero or General follows him and kills him.
+        const killer = targetUnit && assassinTarget(s, 0, targetUnit) ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;
+        if (killer && targetUnit && mine.length === 1)
+          showToast(killer.hero!.abilityCd > 0 ? `The Spy will follow the ${unitSpecOf(s, targetUnit).name} and strike once Infiltrate is ready` : `The Spy is going after the ${unitSpecOf(s, targetUnit).name}`);
         dispatch({ type: 'attack', ids, target, queue });
         const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u)).map(u => u.id);
         if (haulers.length) dispatch({ type: 'move', ids: haulers, x: wx, y: wy, queue });

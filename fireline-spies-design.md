@@ -115,8 +115,7 @@ side other than the player: a plain unit, no ability or levels). An agent left a
 What else a Spy could do, in the order I would build them (the first, the listening post, is now §9):
 
 2. **Turn a commander.** Built 2026-12-21: §10.
-3. **Assassinate.** Spend Infiltrate on an enemy General or hero within a tile: a long cooldown, and it
-   blows his cover.
+3. **Assassinate.** Built 2026-12-21: §11.
 4. **Double agent.** An enemy Spy unmasked by yours and killed by an Intelligence Centre's garrison
    gives up the location of their next attack wave.
 5. **Forged orders.** At their War Factory, the next vehicle comes out on your side.
@@ -181,3 +180,25 @@ player than a quarrel between two computers, and it reads plainly on the Diploma
   ceasefire and its term, trust, the war interest exactly `TURN_WAR` lower, the reason named, the wait,
   the end, exposure by their Spy, the player never turned, diplomacy off, saves, junk, older saves,
   replay. "Grand War: Spies, whole computer battles" (deep): computer wars with Heroes on.
+
+## 11. Assassinate (built 2026-12-21, fourth round)
+
+- **How:** the same right-click as Infiltrate. A Spy ordered at an enemy hero (Spy, Commando, Engineer,
+  Ace) or a General does not shoot: he follows him unseen (`spyErrandStep`, `spies.ts`), and within
+  `ASSASSIN_RANGE` (1.5 tiles) with Infiltrate ready he kills him outright (`assassinate`). Recharging, he
+  stays by him and strikes when it is ready; if the mark walks off, he follows.
+- **The cost:** Infiltrate then recharges `ASSASSIN_COOLDOWN_MUL` (4) times as long, about three minutes
+  at level one, and his cover is blown at once for `SPY_BLOWN_TICKS`: everyone sees him, and the troops
+  nearby turn on him. Getting him out is the player's problem, which is the point.
+- **What it is not:** aircraft and ships are not marks, and nor is any ordinary unit; ordered at one he
+  shoots, as before, and gives himself away.
+- **The kill** is booked like any other (`credit` in `tick.ts`: kills, veterancy, hero xp, the review),
+  and a hero killed comes back after the usual wait at half price (`heroFallen`). Both sides are told.
+- **The computer:** its Spy, Infiltrate ready, hunts an enemy hero or General within 12 tiles of him that
+  no working Intelligence Centre watches (`preyFor`, `aiHeroes.ts`), ahead of any structure, and gives the
+  chase up if the mark gets half as far again away. The chase itself is the simulation's.
+- **The counter:** the same as for every Spy: your own Spy near your heroes, or an Intelligence Centre
+  where they stand.
+- **Tests:** `scripts/drive-assassin.ts` (inside `npm run drive`): the walk, the kill, the cooldown, the
+  blown cover, the kill booked and the hero's revival, waiting and following, a tank shot as before, a
+  General, an enemy Spy on our Engineer, a save mid-chase, replay, and the computer's hunt near and far.
