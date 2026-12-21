@@ -832,6 +832,11 @@ export interface GameState {
    */
   reveals?: [number, number, number, number, number, number][];
   // round7:fortification end.
+  /**
+   * Double agent (spies.ts): what captured Spies gave up. [captor, the Spy's side, the wave he named
+   * (AiMemory.wave's count when it forms), until]. Absent until a Spy is taken.
+   */
+  debriefs?: [number, number, number, number][];
 
   // ---- Round 5 (all optional: absent on older saves, missions and setups without them) ----------
   /** Neutral sites on the map (workstream D). Absent: none. Never present in a mission. */

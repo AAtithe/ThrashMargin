@@ -1800,7 +1800,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     sight: 5,
     requires: ['uplink'],
     blurb:
-      'Strategic structures on only. The home of your Spy: with heroes on, the Spy is recruited at the Barracks once one stands. While powered, it unmasks any enemy Spy within nine tiles and finds their listening posts there, makes every infiltration half as strong again, shows every enemy\'s research and production queues, reveals enemy structures within 28 tiles and sees through their decoys there.',
+      'Strategic structures on only. The home of your Spy: with heroes on, the Spy is recruited at the Barracks once one stands. While powered, it unmasks any enemy Spy within nine tiles and finds their listening posts there, makes every infiltration half as strong again, takes any enemy Spy who falls within its reach (he gives up his side\'s listening posts in your base and their next attack wave), shows every enemy\'s research and production queues, reveals enemy structures within 28 tiles and sees through their decoys there.',
   },
   decoy: {
     name: 'Decoy',
@@ -2592,6 +2592,16 @@ export const TURN_TICKS = 3000;
 export const TURN_COOL = 6000;
 export const TURN_WAR = 40;
 export const TURN_EXPOSED = 30;
+
+/**
+ * Double agent (fireline-spies-design.md §12): an enemy Spy who falls within reach of a working
+ * Intelligence Centre is taken by its garrison and talks. His side's next attack wave is shown to the
+ * captor's side for at most DEBRIEF_TICKS (five minutes), or until that wave is spent: each member and
+ * DEBRIEF_SIGHT tiles round him, and DEBRIEF_GATHER tiles round the point where it gathers.
+ */
+export const DEBRIEF_TICKS = 3000;
+export const DEBRIEF_SIGHT = 3;
+export const DEBRIEF_GATHER = 5;
 /**
  * Assassinate (spies.ts, fireline-spies-design.md §11). A Spy ordered at an enemy hero or General walks
  * up unseen and, within ASSASSIN_RANGE tiles with Infiltrate ready, kills him outright. Infiltrate then

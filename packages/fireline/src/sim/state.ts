@@ -95,7 +95,7 @@ import { territoryOn } from './territory';
 // round7:structures begin.
 import { STRATEGIC_BUILDINGS, cloneStructureFields, markIntel, migrateStructures, strategicOn } from './structures';
 // Spies: the listening post's ground (fireline-spies-design.md §9).
-import { markBugs } from './spies';
+import { markBugs, markDebriefs } from './spies';
 // round7:structures end.
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
@@ -760,6 +760,8 @@ export function cloneState(s: GameState): GameState {
     ...(s.seaMines ? { seaMines: s.seaMines.map(m => ({ ...m })) } : {}),
     // round7:fortification: counter-battery reveals, tuples never edited in place.
     ...(s.reveals ? { reveals: s.reveals.slice() } : {}),
+    // Double agent: debriefs, tuples never edited in place.
+    ...(s.debriefs ? { debriefs: s.debriefs.slice() } : {}),
     // round5:D begin. Neutral sites: s.sites copied one object deep, only when present.
     ...(s.sites ? { sites: s.sites.map(x => ({ ...x })) } : {}),
     // round5:D end.
@@ -1026,6 +1028,8 @@ export function visibility(s: GameState, owner: Owner): Uint8Array {
   if (s.setup?.strategicBuildings) markIntel(s, owner, k => (vis[k] = 1));
   // Spies: the ground round each structure this side has a listening post in.
   markBugs(s, owner, mark);
+  // Double agent: what captured Spies gave up of their side's next attack wave.
+  markDebriefs(s, owner, mark);
   // round7:structures end.
   return vis;
 }
@@ -1202,6 +1206,7 @@ export function migrateState(raw: unknown): GameState | null {
   migrateRound6(s, out);
   // round7:fortification begin. Counter-battery reveals and the commander's shelling counts.
   migrateFortification(out);
+  migrateDebriefs(out);
   // round7:fortification end.
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;
@@ -1343,6 +1348,17 @@ function migrateIndustry(out: GameState): void {
 }
 
 const AI_MODES: AiMode[] = ['normal', 'defend', 'raid', 'passive'];
+
+/** Double agent (spies.ts): debriefs kept only when well formed (whole numbers, sides that exist); none left, the field goes. */
+function migrateDebriefs(out: GameState): void {
+  if (out.debriefs === undefined) return;
+  const n = out.players.length;
+  const ok = (d: unknown): d is [number, number, number, number] =>
+    Array.isArray(d) && d.length === 4 && d.every(v => Number.isInteger(v)) && d[0] >= 0 && d[0] < n && d[1] > 0 && d[1] < n && d[0] !== d[1];
+  const kept = Array.isArray(out.debriefs) ? out.debriefs.filter(ok).map(d => d.slice() as [number, number, number, number]) : [];
+  if (kept.length) out.debriefs = kept;
+  else delete out.debriefs;
+}
 
 // round7:fortification begin.
 /**

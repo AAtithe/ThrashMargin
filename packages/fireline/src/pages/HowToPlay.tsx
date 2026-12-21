@@ -3,7 +3,7 @@ import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
-import { ASSASSIN_COOLDOWN_MUL, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
+import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
 import PortalNav from '../components/PortalNav';
@@ -467,7 +467,10 @@ export default function HowToPlay() {
               ceasefire at once, its trust in you rises by {TURN_TRUST}, and for {Math.round(TURN_TICKS / 600)} minutes it
               wants war on you far less. The same power can be turned again {Math.round(TURN_COOL / 600)} minutes later. If
               they find his listening post in the Command Yard while the turn lasts, it ends and their trust falls by{' '}
-              {TURN_EXPOSED}.
+              {TURN_EXPOSED}. An enemy Spy who falls within reach of your working Intelligence Centre is taken by its
+              garrison and talks: every listening post his side has in your base is found, and the computer's next attack
+              wave is shown to you, first the point where it gathers and then every unit in it, until that wave is spent or{' '}
+              {Math.round(DEBRIEF_TICKS / 600)} minutes pass. Theirs works the same on yours.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.

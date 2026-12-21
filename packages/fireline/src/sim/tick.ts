@@ -1,7 +1,7 @@
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
-import { assassinate, blowCover, spiesStep, spyErrandStep } from './spies';
+import { assassinate, blowCover, spiesStep, spyErrandStep, takenAlive } from './spies';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -1933,6 +1933,8 @@ function removeDead(s: GameState): void {
     for (const u of s.units) {
       if (u.hp > 0) continue;
       if (u.hero) noteFallen(s, u);
+      // Double agent: a Spy falling in reach of an enemy Intelligence Centre is taken and talks.
+      if (u.kind === 'spy') takenAlive(s, u);
       // round7:review begin. The after-action review: the loss and any riders aboard, for the history
       // (reads only; before lostAboard, which empties the carrier).
       if (s.history) noteUnitDeath(s, u);

@@ -111,6 +111,7 @@ import { sections as supportSections } from './drive-support';
 import { sections as continentalSections } from './drive-continental';
 import { sections as grandSections } from './drive-grand';
 import { sections as assassinSections } from './drive-assassin';
+import { sections as doubleSections } from './drive-double';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -3346,6 +3347,8 @@ if (!CAMPAIGN_ONLY) {
     ...grandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Spies: Assassinate (fireline-spies-design.md §11), from scripts/drive-assassin.ts.
     ...assassinSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Spies: the double agent (fireline-spies-design.md §12), from scripts/drive-double.ts.
+    ...doubleSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

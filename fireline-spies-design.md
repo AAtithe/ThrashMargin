@@ -116,8 +116,7 @@ What else a Spy could do, in the order I would build them (the first, the listen
 
 2. **Turn a commander.** Built 2026-12-21: §10.
 3. **Assassinate.** Built 2026-12-21: §11.
-4. **Double agent.** An enemy Spy unmasked by yours and killed by an Intelligence Centre's garrison
-   gives up the location of their next attack wave.
+4. **Double agent.** Built 2026-12-21: §12.
 5. **Forged orders.** At their War Factory, the next vehicle comes out on your side.
 
 ## 9. The listening post (built 2026-12-20, second round)
@@ -202,3 +201,34 @@ player than a quarrel between two computers, and it reads plainly on the Diploma
 - **Tests:** `scripts/drive-assassin.ts` (inside `npm run drive`): the walk, the kill, the cooldown, the
   blown cover, the kill booked and the hero's revival, waiting and following, a tank shot as before, a
   General, an enemy Spy on our Engineer, a save mid-chase, replay, and the computer's hunt near and far.
+
+## 12. The double agent (built 2026-12-21, fifth round)
+
+- **How:** an enemy Spy who falls within `INTEL_SWEEP_RADIUS` (9) of a working Intelligence Centre is taken
+  by its garrison and talks (`takenAlive`, `spies.ts`, called from `removeDead` in `tick.ts` before he is
+  taken off the field). In practice that means unmasked by the Centre or by your Spy and shot by the troops
+  there; how he fell does not matter, where he fell does. A Centre short of power takes nobody.
+- **What he gives up:**
+  - every listening post his team has in the captor's team's structures, found as if swept (`dropBug`,
+    shared with `sweepBugs`, so one found in a Command Yard still exposes a turned commander);
+  - his commander's next attack wave (the one out now, if one is out): `GameState.debriefs`, tuples of
+    captor, side, the wave (`AiMemory.wave` as it reads once that wave forms) and the tick it lapses.
+    While it stands, the captor sees `DEBRIEF_GATHER` (5) tiles round the point where the wave gathers (the
+    rally point of the commander's first Barracks or War Factory) until it sets off, and `DEBRIEF_SIGHT` (3)
+    tiles round each of its members once it has formed (`markDebriefs`, read by `visibility`, so allies share
+    it). The log says when it is due, and the gathering point is marked.
+  - It lapses when that wave is spent (back home, broken, or a later wave formed), after `DEBRIEF_TICKS`
+    (5 minutes), or at once if the commander plans no attack within 10 minutes (he says so).
+- **The player's Spy** taken at a computer's Centre gives up the player's listening posts in that base, and
+  the player is told. The player has no waves, so there is nothing more to give.
+- **Nothing changes without it:** the field is absent until a Spy is taken (migrated: whole numbers, real
+  sides, never a side's own), so every other battle and save plays and saves exactly as before.
+- **The computer:** no new code. Against the player a debrief it takes costs only the listening posts; in a
+  battle of several computers, the adaptive commander's look through its team's sight (`aiAdapt.ts`) takes in
+  a rival wave a debrief shows like anything else it sees. It already keeps its Spies away from the player's Centre
+  (§5), which is also what keeps them from being taken.
+- **Tests:** `scripts/drive-double.ts` (inside `npm run drive`): the capture by a rifleman, the listening
+  post found, the log, the gathering point seen and then the wave, a tank outside the wave unseen, the
+  debrief spent with its wave and after five minutes, a later wave not shown, out of reach and short of
+  power taking nobody, no attack planned, a wave already out, the player's Spy taken, saves (and junk),
+  replay, and a battle without Spies never carrying the field.

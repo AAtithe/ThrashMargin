@@ -268,7 +268,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   in a rival's Command Yard turns its commander (`turnCommander`, `grandDiplomacy.ts`): a ceasefire and five
   minutes of lower war interest, never the player's, exposed if the listening post there is found. Ordered at an enemy hero or General, a Spy
   follows him unseen and kills him (Assassinate, `assassinate` in `spies.ts`; four times the recharge,
-  his cover blown).
+  his cover blown). An enemy Spy who falls within reach of a working Intelligence Centre is taken and talks (`takenAlive`):
+  his side's listening posts in the captor's base are found and his commander's next attack wave is shown until it is
+  spent (`GameState.debriefs`, `markDebriefs`; absent until a Spy is taken).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

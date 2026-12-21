@@ -12,7 +12,7 @@
  * Everything here reads only the state and the tick: no clock, no dice.
  */
 import { buildingCentre, dist, distToBuilding } from './grid';
-import { ASSASSIN_RANGE, BUG_SIGHT, HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, UNITS, type Owner } from './rules';
+import { ASSASSIN_RANGE, BUG_SIGHT, DEBRIEF_GATHER, DEBRIEF_SIGHT, DEBRIEF_TICKS, HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, UNITS, type Owner } from './rules';
 import { canHit, isAir } from './air';
 import { isAlly, isEnemy, sidesOf } from './sides';
 import { log } from './state';
@@ -20,7 +20,7 @@ import { exposeTurn } from './grandDiplomacy';
 import { unitSpecOf } from './specs';
 import { workingIntel } from './structures';
 import { buildingSpecOf } from './specs';
-import type { Building, GameState, Unit } from './types';
+import type { AiMemory, Building, GameState, Unit } from './types';
 
 /** True while this Spy's cover is blown. */
 export const coverBlown = (s: GameState, u: Unit): boolean => u.blown !== undefined && s.tick < u.blown;
@@ -91,6 +91,7 @@ function alertNear(s: GameState, u: Unit): void {
  */
 export function spiesStep(s: GameState): void {
   sweepBugs(s);
+  expireDebriefs(s);
   for (const u of s.units) {
     if (u.kind !== 'spy' || u.hp <= 0) continue;
     if (u.blown !== undefined && s.tick >= u.blown) delete u.blown;
@@ -223,13 +224,108 @@ function sweepBugs(s: GameState): void {
         const c = buildingCentre(b);
         return dist(ic.x, ic.y, c.x, c.y) <= INTEL_SWEEP_RADIUS;
       }));
-    if (!found) continue;
-    const by = b.bug;
-    delete b.bug;
-    const name = buildingSpecOf(s, b).name;
-    if (b.owner === 0) log(s, `A listening post was found in our ${name} and removed.`, 'good');
-    else if (isAlly(s, by, 0)) log(s, `Our listening post in the enemy ${name} has been found.`, 'bad');
-    // Found in a Command Yard whose commander the Spy turned: the turn is exposed (Grand War).
-    if (b.kind === 'hq') exposeTurn(s, b.owner, by, log);
+    if (found) dropBug(s, b);
+  }
+}
+
+/** A bug found and removed, in place: both sides hear of it, and a turned commander's turn is exposed. */
+function dropBug(s: GameState, b: Building): void {
+  const by = b.bug!;
+  delete b.bug;
+  const name = buildingSpecOf(s, b).name;
+  if (b.owner === 0) log(s, `A listening post was found in our ${name} and removed.`, 'good');
+  else if (isAlly(s, by, 0)) log(s, `Our listening post in the enemy ${name} has been found.`, 'bad');
+  // Found in a Command Yard whose commander the Spy turned: the turn is exposed (Grand War).
+  if (b.kind === 'hq') exposeTurn(s, b.owner, by, log);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Double agent (fireline-spies-design.md §12)
+
+/** The side whose working Intelligence Centre has this fallen enemy Spy in reach (its garrison takes him), or null. */
+function captorOf(s: GameState, u: Unit): Owner | null {
+  for (const o of sidesOf(s)) {
+    if (!isEnemy(s, u.owner, o)) continue;
+    for (const i of workingIntel(s, o)) {
+      const c = buildingCentre(i);
+      if (dist(c.x, c.y, u.x, u.y) <= INTEL_SWEEP_RADIUS) return o;
+    }
+  }
+  return null;
+}
+
+/** Where a commander's waves gather: the rally point of its first Barracks or War Factory that has one, or null. */
+function gatherPoint(s: GameState, owner: Owner): { x: number; y: number } | null {
+  for (const b of s.buildings) if (b.owner === owner && b.hp > 0 && (b.kind === 'barracks' || b.kind === 'factory') && b.rally) return b.rally;
+  return null;
+}
+
+/** True once the wave a debrief named has been and gone (or the commander has moved past it). */
+const waveSpent = (m: AiMemory, wave: number): boolean => m.wave > wave || (m.wave === wave && m.wavePhase === 0);
+
+/**
+ * A Spy has fallen (removeDead, before he is taken off the field), in place. Within reach of a
+ * working enemy Intelligence Centre, its garrison takes him and he talks: every listening post his
+ * team has in the captor's team's structures is found, and, his side being a commander, its next
+ * attack wave is shown to the captor (markDebriefs) until it is spent or DEBRIEF_TICKS pass.
+ */
+export function takenAlive(s: GameState, u: Unit): void {
+  if (u.kind !== 'spy' || u.deserted) return;
+  const by = captorOf(s, u);
+  if (by === null) return;
+  let posts = 0;
+  for (const b of s.buildings) {
+    if (b.bug === undefined || b.hp <= 0 || !isAlly(s, b.bug, u.owner) || !isAlly(s, b.owner, by)) continue;
+    dropBug(s, b);
+    posts++;
+  }
+  const m = u.owner !== 0 ? s.ai[u.owner] : undefined;
+  const told = isAlly(s, by, 0);
+  if (u.owner === 0) log(s, 'Our Spy was taken alive at an enemy Intelligence Centre and has talked.', 'bad');
+  else if (told) log(s, `An enemy Spy was taken at our Intelligence Centre and talked${posts ? `: he gave up ${posts === 1 ? 'a listening post' : `${posts} listening posts`} in our base` : ''}.`, 'good');
+  if (!m) return;
+  const out = m.wavePhase >= 1;
+  const wave = out ? m.wave : m.wave + 1;
+  const due = Math.ceil((m.nextAttack - s.tick) / 600);
+  if (!out && due > 10) {
+    if (told) log(s, 'He says they plan no attack for now.', 'info');
+    return;
+  }
+  const entry: [number, number, number, number] = [by, u.owner, wave, s.tick + DEBRIEF_TICKS];
+  s.debriefs = [...(s.debriefs ?? []).filter(d => !(d[0] === by && d[1] === u.owner)), entry];
+  if (!told) return;
+  const g = gatherPoint(s, u.owner);
+  if (out) log(s, `He gave up their attack wave of ${m.waveIds.length}: it is marked on the map.`, 'good');
+  else log(s, `He gave up their next attack wave: it gathers at the marked point, due ${due <= 0 ? 'now' : `in about ${due} min`}.`, 'good');
+  if (g) s.effects.push({ id: s.nextId++, kind: 'recon', x: g.x, y: g.y, at: s.tick, size: DEBRIEF_GATHER });
+}
+
+/** Debriefs spent (their wave gone, their time up, or the commander gone) dropped, in place. Nothing without any. */
+function expireDebriefs(s: GameState): void {
+  if (!s.debriefs) return;
+  const kept = s.debriefs.filter(([, of, wave, until]) => s.tick < until && !!s.ai[of] && !waveSpent(s.ai[of], wave));
+  if (kept.length !== s.debriefs.length) {
+    if (kept.length) s.debriefs = kept;
+    else delete s.debriefs;
+  }
+}
+
+/**
+ * Marks for `owner`'s visibility what its captured Spies' debriefs show: the named wave's gathering
+ * point until it sets off, and each of its members once it has formed (an ally's through teamVisibility).
+ */
+export function markDebriefs(s: GameState, owner: Owner, mark: (cx: number, cy: number, r: number) => void): void {
+  if (!s.debriefs) return;
+  for (const [by, of, wave, until] of s.debriefs) {
+    const m = s.ai[of];
+    if (by !== owner || s.tick >= until || !m || waveSpent(m, wave)) continue;
+    const formed = m.wave === wave;
+    if (!formed || m.wavePhase === 1) {
+      const g = gatherPoint(s, of as Owner);
+      if (g) mark(g.x, g.y, DEBRIEF_GATHER);
+    }
+    if (!formed) continue;
+    const ids = new Set(m.waveIds);
+    for (const v of s.units) if (v.owner === of && v.hp > 0 && ids.has(v.id)) mark(v.x, v.y, DEBRIEF_SIGHT);
   }
 }
