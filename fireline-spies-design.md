@@ -117,7 +117,7 @@ What else a Spy could do, in the order I would build them (the first, the listen
 2. **Turn a commander.** Built 2026-12-21: §10.
 3. **Assassinate.** Built 2026-12-21: §11.
 4. **Double agent.** Built 2026-12-21: §12.
-5. **Forged orders.** At their War Factory, the next vehicle comes out on your side.
+5. **Forged orders.** Built 2026-12-21: §13.
 
 ## 9. The listening post (built 2026-12-20, second round)
 
@@ -232,3 +232,31 @@ player than a quarrel between two computers, and it reads plainly on the Diploma
   debrief spent with its wave and after five minutes, a later wave not shown, out of reach and short of
   power taking nobody, no attack planned, a wave already out, the player's Spy taken, saves (and junk),
   replay, and a battle without Spies never carrying the field.
+
+## 13. Forged orders (built 2026-12-21, sixth round)
+
+- **How:** the Spy's infiltration of a War Factory. It stops production for `SPY_SABOTAGE_TICKS` (45 s) as
+  before, and now also leaves forged orders (`Building.forged`: [his side, until, count], set in
+  `doAbility`): the next vehicle that factory finishes, from the end of the stop until `FORGED_TICKS`
+  (5 minutes) after it, comes out on his side (`forgedFor`, `spies.ts`, read by `spawnFromQueue` in
+  `tick.ts`). With his side's working Intelligence Centre the analysts make it two vehicles, in keeping
+  with "half as strong again" for every infiltration. A Barracks is sabotaged only.
+- **The vehicle:** built and paid for by them, it comes out at their door with every upgrade and module
+  its new side has (`upgradeNewUnit` reads the new owner), counts as trained for its new side, and makes
+  for its new side's Command Yard through their base. A Hauler goes to work for its new side. Both sides
+  are told; ours carries a FORGED badge and a note in the structure's panel until it pays out or lapses.
+- **Void:** unused by the deadline (dropped in `sweepBugs`'s pass over the structures), the factory
+  captured by an Engineer (`completeCapture`), or the two sides no longer at war when the vehicle comes
+  out (Grand War diplomacy).
+- **Why keep the stop:** forged orders without it would make the War Factory the one infiltration that
+  costs the victim nothing at the moment it happens; with it, the stop is the cover for the switch.
+- **The computer:** no new code. Its Spy already goes for a War Factory second (after a Generator), so
+  the player now loses a vehicle to it as well as 45 s of production. The counter is the usual one: your
+  own Spy near the factory, or an Intelligence Centre covering it.
+- **Saves:** the field is migrated only on a War Factory, as another side's number, whole ticks, a count of
+  1 or 2; anything else is dropped. Absent unless a Spy has been into a War Factory, so other battles play
+  and save as before.
+- **Tests:** `scripts/drive-forged.ts` (inside `npm run drive`): the stop and the orders, nothing built
+  during the stop, the first tank ours and making for our yard, the second theirs, two with the analysts,
+  the lapse, a Hauler, void past time and never redirected to its own side, their Spy in our factory,
+  a Barracks never forged, saves (and junk), replay.

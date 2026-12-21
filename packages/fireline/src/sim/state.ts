@@ -1323,14 +1323,24 @@ function migrateIndustry(out: GameState): void {
   const supply = supplyOn(out);
   // Spies: a structure's guard after an infiltration, kept only as a whole tick; a listening post
   // only as another side's number.
-  if (out.buildings.some(b => b && typeof b === 'object' && ('wary' in b || 'bug' in b)))
+  // Forged orders: only on a War Factory, as another side's number, a whole tick and a count of 1 or 2.
+  if (out.buildings.some(b => b && typeof b === 'object' && ('wary' in b || 'bug' in b || 'forged' in b)))
     out.buildings = out.buildings.map(b => {
       if (!b || typeof b !== 'object') return b;
       const okWary = !('wary' in b) || (Number.isInteger(b.wary) && b.wary! >= 0);
       const okBug = !('bug' in b) || (Number.isInteger(b.bug) && b.bug! >= 0 && b.bug! < out.players.length && b.bug !== b.owner);
-      if (okWary && okBug) return b;
-      const { wary, bug, ...rest } = b;
-      return { ...rest, ...(okWary && wary !== undefined ? { wary } : {}), ...(okBug && bug !== undefined ? { bug } : {}) } as Building;
+      const f = b.forged as unknown;
+      const okForged =
+        !('forged' in b) ||
+        (b.kind === 'factory' && Array.isArray(f) && f.length === 3 && f.every(v => Number.isInteger(v)) && f[0] >= 0 && f[0] < out.players.length && f[0] !== b.owner && f[1] >= 0 && (f[2] === 1 || f[2] === 2));
+      if (okWary && okBug && okForged) return okForged && f ? { ...b, forged: (f as number[]).slice() as [number, number, number] } : b;
+      const { wary, bug, forged, ...rest } = b;
+      return {
+        ...rest,
+        ...(okWary && wary !== undefined ? { wary } : {}),
+        ...(okBug && bug !== undefined ? { bug } : {}),
+        ...(okForged && forged !== undefined ? { forged: forged.slice() as [number, number, number] } : {}),
+      } as Building;
     });
   out.buildings = out.buildings.map(b => {
     if (!b || typeof b !== 'object') return b;

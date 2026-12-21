@@ -29,6 +29,7 @@ import {
   SPY_BLACKOUT_TICKS,
   DETECTOR_RANGE,
   SPY_SABOTAGE_TICKS,
+  FORGED_TICKS,
   SPY_STEAL_MAX,
   SPY_STEAL_SHARE,
   UNITS,
@@ -640,7 +641,13 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     {
       const ticks = Math.round(SPY_SABOTAGE_TICKS * boost);
       b.sabotagedUntil = s.tick + ticks;
-      say(`The Spy sabotaged the enemy ${name}: production stopped for ${secs(ticks)} seconds.`);
+      // Forged orders (spies.ts): then the War Factory's next vehicle comes out on his side.
+      if (b.kind === 'factory') b.forged = [owner, s.tick + ticks + FORGED_TICKS, boost > 1 ? 2 : 1];
+      say(
+        b.kind === 'factory'
+          ? `The Spy sabotaged the enemy ${name}: production stopped for ${secs(ticks)} seconds, and he left forged orders: the next ${boost > 1 ? 'two vehicles' : 'vehicle'} it builds will come out on our side.`
+          : `The Spy sabotaged the enemy ${name}: production stopped for ${secs(ticks)} seconds.`,
+      );
       break;
     }
     case 'techcentre': {
@@ -725,6 +732,7 @@ export function completeCapture(s: GameState, u: Unit, b: Building): void {
   b.tx = -b.tx;
   b.ty = -b.ty;
   delete b.sabotagedUntil;
+  delete b.forged;
   const c = buildingCentre(b);
   s.effects.push({ id: s.nextId++, kind: 'captured', x: c.x, y: c.y, at: s.tick, size: Math.max(BUILDINGS[b.kind].w, BUILDINGS[b.kind].h) });
   if (u.owner === 0) log(s, `The Engineer captured the enemy ${buildingSpecOf(s, b).name}.`, 'good');

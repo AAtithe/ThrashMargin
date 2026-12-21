@@ -1,7 +1,7 @@
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
-import { assassinate, blowCover, spiesStep, spyErrandStep, takenAlive } from './spies';
+import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -146,7 +146,7 @@ import {
   rankBuildRate,
   rankOf,
 } from './state';
-import { computerSides, enemiesOf, isAlly, isEnemy, sidesOf, teamOf } from './sides';
+import { computerSides, enemiesOf, isAlly, isEnemy, sidesOf, startOf, teamOf } from './sides';
 import type { Building, GameState, Projectile, QueueItem, Unit } from './types';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { seenBy, sitesStep } from './sites';
@@ -721,15 +721,27 @@ function spawnFromQueue(s: GameState, ctx: Ctx, owner: Owner, cat: Category, ite
   const head = takeItem(s, owner, cat, item);
   const kind = head.kind as UnitKind;
   const MAP_W = s.mapW;
-  const u = addUnit(s, owner, kind, (k % MAP_W) + 0.5, ((k / MAP_W) | 0) + 0.5);
+  // Forged orders (spies.ts): a War Factory a Spy has been into may build this one for his side.
+  const to = producer.forged ? forgedFor(s, producer, owner) : owner;
+  const u = addUnit(s, to, kind, (k % MAP_W) + 0.5, ((k / MAP_W) | 0) + 0.5);
   u.fx = 0;
-  u.fy = frontDir(s, owner);
+  u.fy = frontDir(s, to);
   upgradeNewUnit(s, u);
   fitModules(u, head.modules);
   // High tiers: Battlefield Command's field promotion (0 without one).
-  u.vet = Math.max(u.vet, promotionFor(s, owner), UNITS[u.kind].startVet ?? 0);
+  u.vet = Math.max(u.vet, promotionFor(s, to), UNITS[u.kind].startVet ?? 0);
   ctx.units.set(u.id, u);
-  s.players[owner].stats.trained++;
+  s.players[to].stats.trained++;
+  if (to !== owner) {
+    // Forged: it makes for its new side's yard (a Hauler goes to work for it).
+    tellForged(s, owner, to, unitSpecOf(s, u).name);
+    if (kind === 'hauler') u.order = { type: 'harvest', phase: 'seek', tile: -1, refinery: 0 };
+    else {
+      const home = startOf(s, to);
+      u.order = { type: 'move', x: home.x + 0.5, y: home.y + 0.5 };
+    }
+    return;
+  }
   if (kind === 'hauler') {
     u.order = { type: 'harvest', phase: 'seek', tile: -1, refinery: 0 };
   } else if (producer.rally) {

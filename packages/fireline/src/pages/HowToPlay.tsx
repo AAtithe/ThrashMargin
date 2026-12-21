@@ -3,7 +3,7 @@ import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
-import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
+import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
 import PortalNav from '../components/PortalNav';
@@ -454,7 +454,10 @@ export default function HowToPlay() {
             </li>
             <li>
               The <strong>Spy</strong> needs no button: select him and right-click an enemy structure, and he walks there and slips
-              inside, waiting beside it if Infiltrate is still recharging. Nothing sees him but an enemy Spy within{' '}
+              inside, waiting beside it if Infiltrate is still recharging. In a War Factory he stops production for{' '}
+              {seconds(SPY_SABOTAGE_TICKS)} and leaves forged orders (marked FORGED): the next vehicle it finishes in the{' '}
+              {Math.round(FORGED_TICKS / 600)} minutes after that comes out on your side, paid for by them (two with your
+              Intelligence Centre working), and drives for your yard through their base. Nothing sees him but an enemy Spy within{' '}
               {SPY_SPOT_RANGE} tiles or an enemy Intelligence Centre. Once he is spotted, or fires, his cover is blown for{' '}
               {seconds(SPY_BLOWN_TICKS)}: everyone sees him and the troops nearby turn on him. Your own Spy is your best guard
               against theirs: two Spies who meet unmask each other. Wherever he goes in he leaves a listening post

@@ -291,6 +291,11 @@ export interface Building {
   wary?: number;
   /** Spies: the side whose listening post is inside (spies.ts). Absent: none. */
   bug?: Owner;
+  /**
+   * Spies, forged orders (spies.ts): [side, until, count]. The next `count` vehicles this War Factory
+   * finishes before tick `until` come out on `side`. Replaced, never changed in place. Absent: none.
+   */
+  forged?: [number, number, number];
   // round5:C begin. Engineering vehicles: optional Building fields.
   // round5:C end.
   // round6:B begin. Heroes in free play: optional Building fields.

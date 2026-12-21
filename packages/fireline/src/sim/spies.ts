@@ -211,6 +211,8 @@ export function markBugs(s: GameState, owner: Owner, mark: (cx: number, cy: numb
 function sweepBugs(s: GameState): void {
   let spies: Unit[] | null = null;
   for (const b of s.buildings) {
+    // Forged orders lapse unused.
+    if (b.forged !== undefined && s.tick >= b.forged[1]) delete b.forged;
     if (b.bug === undefined) continue;
     if (b.hp <= 0 || isAlly(s, b.owner, b.bug)) {
       delete b.bug;
@@ -328,4 +330,35 @@ export function markDebriefs(s: GameState, owner: Owner, mark: (cx: number, cy: 
     const ids = new Set(m.waveIds);
     for (const v of s.units) if (v.owner === of && v.hp > 0 && ids.has(v.id)) mark(v.x, v.y, DEBRIEF_SIGHT);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Forged orders (fireline-spies-design.md §13)
+
+/** True while forged orders of `viewer`'s team stand in this enemy War Factory (for the badge and the panel). */
+export const forgedHeld = (s: GameState, b: Building, viewer: Owner): boolean =>
+  b.forged !== undefined && s.tick < b.forged[1] && b.hp > 0 && isAlly(s, b.forged[0] as Owner, viewer) && !isAlly(s, b.owner, viewer);
+
+/**
+ * The side a vehicle this War Factory has just finished for `owner` goes to: the side whose Spy left
+ * forged orders in it, while they stand and the two are still at war, or `owner`. In place: the orders
+ * are used up (or dropped once the sides are no longer at war).
+ */
+export function forgedFor(s: GameState, b: Building, owner: Owner): Owner {
+  const f = b.forged;
+  if (!f) return owner;
+  const to = f[0] as Owner;
+  if (s.tick >= f[1] || !isEnemy(s, to, owner)) {
+    delete b.forged;
+    return owner;
+  }
+  if (f[2] > 1) b.forged = [f[0], f[1], f[2] - 1];
+  else delete b.forged;
+  return to;
+}
+
+/** Both sides hear of a forged vehicle: `name` drove out of `owner`'s War Factory for side `to`. */
+export function tellForged(s: GameState, owner: Owner, to: Owner, name: string): void {
+  if (to === 0) log(s, `Forged orders: a new enemy ${name} has driven out of their War Factory on our side. Get it out.`, 'good');
+  else if (owner === 0) log(s, `Forged orders: our new ${name} drove out of the War Factory for the enemy.`, 'bad');
 }

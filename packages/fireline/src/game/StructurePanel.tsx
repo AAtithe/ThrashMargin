@@ -1,5 +1,5 @@
 import { SelectField } from '../lib/Kit';
-import { buggedFor, buggedSides } from '../sim/spies';
+import { buggedFor, buggedSides, forgedHeld } from '../sim/spies';
 import {
   BUILDINGS,
   BUNKER_SLOTS,
@@ -111,9 +111,16 @@ export function StructureNotes({ state, building, dispatch, touch }: { state: Ga
   const strat = strategicOn(state);
   // Spies: our listening post in an enemy structure.
   const bug = buggedFor(state, building, 0);
-  if (!up && !strat && !bug) return null;
+  const forged = forgedHeld(state, building, 0) ? building.forged! : null;
+  if (!up && !strat && !bug && !forged) return null;
   return (
     <>
+      {forged && (
+        <p data-testid="forged-note" style={note}>
+          Our forged orders are inside: the next {forged[2] > 1 ? `${forged[2]} vehicles` : 'vehicle'} it finishes in the
+          next {Math.max(1, Math.ceil((forged[1] - state.tick) / 600))} min will come out on our side.
+        </p>
+      )}
       {bug && (
         <p data-testid="bug-note" style={note}>
           Our listening post is inside: we see the ground round it and read their research and production in the
