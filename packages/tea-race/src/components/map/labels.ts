@@ -1,12 +1,13 @@
 import { LEGS, PORTS } from '../../sim/content';
 import { CHART, PORT_POINTS, VB_WIDTH } from '../../sim/geography';
 import type { Ship } from '../../sim/types';
+import { pointOnLeg } from './paths';
 
 /**
  * Where each port's name goes, so that nothing on the chart sits on it.
  *
  * Every port has an authored side (`labelSide`). Ships are the obstacles that move: a fleet in port
- * fans out north-east of the quay, and a ship at sea can sit anywhere along a lane, often right on
+ * fans out on the quay's seaward side, and a ship at sea can sit anywhere along a lane, often right on
  * a name. So each render the names are placed again: the authored side unless a ship (or her own
  * name, or a name already placed) covers it, then the next side in a sensible order, scored by how
  * much of the name would be hidden. A ship's own name that still lies on a port's name afterwards is
@@ -46,7 +47,7 @@ const OFFSET: Record<Side, [number, number]> = {
   w: [-12, 5],
 };
 const ANCHOR: Record<Side, Anchor> = { n: 'middle', s: 'middle', e: 'start', w: 'end' };
-/** Sides to try after the authored one, in order. North names step west first (the berth is NE). */
+/** Sides to try after the authored one, in order (then re-ranked away from each port's berth fan, `labelOrder`). */
 const ORDER: Record<Side, Side[]> = {
   n: ['n', 'w', 'e', 's'],
   s: ['s', 'e', 'w', 'n'],
@@ -103,9 +104,10 @@ export function labelBox(side: Side, text: string, lift: number): { dx: number; 
 }
 
 /**
- * Where a ship is drawn, in chart units, including her berth fan in port; null if nowhere. A ship in
- * the roads (contested quays) lies at anchor off the port instead, south-east of the quay, and
- * `berth` is then her place among the ships waiting there.
+ * Where a ship is drawn, in chart units, including her berth fan in port (on the port's seaward
+ * side, `berthSpot`); null if nowhere. A ship in the roads (contested quays) lies at anchor off the
+ * port instead, and `berth` is then her place among the ships waiting there. At sea she lies along
+ * her leg's drawn course (map/paths.ts) by the share of it she has made.
  */
 export function shipCentre(ship: Ship, berth: number, lift: number, wharf = false): { x: number; y: number } | null {
   if (ship.location) {
@@ -114,18 +116,15 @@ export function shipCentre(ship: Ship, berth: number, lift: number, wharf = fals
     if (ship.roads) return roadsSpot(ship.location, berth, lift);
     // Tied at her captain's own wharf (port upgrades): `berth` is then that wharf's place.
     if (wharf) return wharfSpot(ship.location, berth, lift);
-    return { x: p.x + (13 + berth * 10) * lift, y: p.y - (13 + berth * 7) * lift };
+    return berthSpot(ship.location, berth, lift);
   }
   const v = ship.voyage;
   if (!v) return null;
-  const from = PORT_POINTS[v.legFrom];
-  const to = PORT_POINTS[v.route[0]];
-  if (!from || !to) return null;
+  if (!PORT_POINTS[v.legFrom] || !PORT_POINTS[v.route[0]]) return null;
+  // Along the leg's drawn course (map/paths.ts), by the share of the leg she has made.
   const progress = v.legDistance > 0 ? 1 - v.legRemaining / v.legDistance : 0;
-  let dx = to.x - from.x;
-  if (dx > VB_WIDTH / 2) dx -= VB_WIDTH;
-  if (dx < -VB_WIDTH / 2) dx += VB_WIDTH;
-  return { x: from.x + dx * progress, y: from.y + (to.y - from.y) * progress };
+  const at = pointOnLeg(v.legFrom, v.route[0], progress);
+  return { x: at.x, y: at.y };
 }
 
 /**
@@ -136,25 +135,137 @@ export function shipCentre(ship: Ship, berth: number, lift: number, wharf = fals
  */
 const ROADS_DIST = 26;
 const ROADS_FAN = 15;
-const roadsDir = new Map<string, { x: number; y: number }>();
+const roadsDir = new Map<string, { x: number; y: number; dist: number }>();
 let landTest: ((x: number, y: number) => boolean) | null | undefined;
-/** Whether a chart point is on land, by the chart's own coast path; null where there is no canvas. */
+/**
+ * Whether a chart point is on land, by the chart's own coast paths; null where there is no canvas.
+ * The land is painted once into a one-unit raster and read from it, so the searches below (berths,
+ * roads, wharves: a few thousand points a port) cost array reads rather than path tests.
+ */
 function onLand(): ((x: number, y: number) => boolean) | null {
   if (landTest !== undefined) return landTest;
   landTest = null;
   try {
     if (typeof document === 'undefined' || typeof Path2D === 'undefined') return null;
-    const ctx = document.createElement('canvas').getContext('2d');
+    const W = VB_WIDTH, H = 900;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null;
     if (!ctx) return null;
-    const land = new Path2D(CHART.land.join(' '));
-    landTest = (x, y) => ctx.isPointInPath(land, ((x % VB_WIDTH) + VB_WIDTH) % VB_WIDTH, y);
+    ctx.fillStyle = '#000';
+    ctx.fill(new Path2D(CHART.land.join(' ')));
+    const px = ctx.getImageData(0, 0, W, H).data;
+    const grid = new Uint8Array(W * H);
+    for (let i = 0; i < grid.length; i++) grid[i] = px[i * 4 + 3] > 127 ? 1 : 0;
+    landTest = (x, y) => {
+      const ix = Math.floor(((x % W) + W) % W);
+      const iy = Math.floor(y);
+      return iy >= 0 && iy < H && grid[iy * W + ix] === 1;
+    };
   } catch {
     landTest = null;
   }
   return landTest;
 }
 
-export function roadsDirOf(portId: string): { x: number; y: number } {
+/**
+ * Each port's seaward side: the bearing its quay's berth fan opens on (a unit vector), how far out
+ * the first berth lies (`base`, units at lift 1, from the port's point to her waterline) and which
+ * way the fan steps across that bearing (`side`). Found once per port from the chart's own coast:
+ * of 32 bearings, the one where four berthed sprites stand least on land at the lifts the chart
+ * draws (the berths scale with lift about the port, so a fan clear at one enlargement can reach a
+ * coast at another), with a small price for lying further out and for leaving the north-east, where
+ * every fan opened before. Everything else at a quay reads it: the roads and wharves keep clear of
+ * the fan, the quay's names go on its side, the port's name prefers the other sides, and the fort's
+ * pennant flies away from it. Without a canvas (tests), the old north-east fan.
+ */
+export interface Seaward { x: number; y: number; base: number; side: 1 | -1 }
+const BERTH_STEP = 12;
+const BERTH_SKEW = 3;
+const LEGACY_SEAWARD: Seaward = { x: Math.SQRT1_2, y: -Math.SQRT1_2, base: 13 * Math.SQRT2, side: 1 };
+const seawardCache = new Map<string, Seaward>();
+/** The lifts a berth is tested at: zoomed in, the desktop fit and the phone fit. */
+const BERTH_LIFTS = [0.8, 1, 1.25, 1.8];
+/** The port's mark (fort and quay), which the first berth may only just touch. */
+const FORT_MARK: Box = { x0: -8, y0: -14, x1: 8, y1: 5 };
+
+/** Her waterline at berth `k` on `s`, as an offset from the port at lift 1. */
+function berthOffset(s: Seaward, k: number): { x: number; y: number } {
+  const along = s.base + k * BERTH_STEP;
+  // Across the bearing, clockwise for side 1: each berth steps a little aside, like cards fanned.
+  const px = -s.y * s.side, py = s.x * s.side;
+  return { x: s.x * along + px * k * BERTH_SKEW, y: s.y * along + py * k * BERTH_SKEW };
+}
+
+export function seawardOf(portId: string): Seaward {
+  const hit = seawardCache.get(portId);
+  if (hit) return hit;
+  const p = PORT_POINTS[portId];
+  const land = onLand();
+  if (!p || !land) {
+    if (p) seawardCache.set(portId, LEGACY_SEAWARD);
+    return LEGACY_SEAWARD;
+  }
+  const hullDry = (o: { x: number; y: number }, lift: number) => {
+    let n = 0;
+    for (const [sx, sy] of HULL_PTS) if (land(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) n++;
+    return n;
+  };
+  const WEIGHT = [4, 3, 2, 1.5];
+  const dryOf = (s: Seaward) => {
+    let n = 0;
+    for (const lift of BERTH_LIFTS) for (let k = 0; k < 4; k++) n += hullDry(berthOffset(s, k), lift) * WEIGHT[k];
+    return n;
+  };
+  let best = LEGACY_SEAWARD;
+  let bestScore = Infinity;
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const d = { x: Math.cos(a), y: Math.sin(a) };
+    // The nearest the first berth may lie without covering the fort.
+    let min = 14;
+    while (min < 44 && overlap(spriteBox({ x: d.x * min, y: d.y * min }, 1), FORT_MARK) > 45) min++;
+    // Further out only costs more once a base is dry-free on either side, so stop there.
+    let clear = false;
+    for (let base = min; base <= min + 30 && !clear; base += 3)
+      for (const side of [1, -1] as const) {
+        const s: Seaward = { x: d.x, y: d.y, base, side };
+        const dry = dryOf(s);
+        if (dry === 0) clear = true;
+        const score = dry * 10 + (base - min) * 0.6 + base * 0.05 + (1 - (d.x * Math.SQRT1_2 - d.y * Math.SQRT1_2)) * 1.5 + (side === 1 ? 0 : 0.2);
+        if (score < bestScore) {
+          bestScore = score;
+          best = s;
+        }
+      }
+  }
+  seawardCache.set(portId, best);
+  return best;
+}
+
+/** Her waterline at the quay's `k`-th berth of `portId`, at `lift`. */
+export function berthSpot(portId: string, k: number, lift: number): { x: number; y: number } {
+  const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
+  const o = berthOffset(seawardOf(portId), k);
+  return { x: p.x + o.x * lift, y: p.y + o.y * lift };
+}
+
+/** The port's name tries its sides in this order: the authored one, then away from the berth fan. */
+export function labelOrder(portId: string, authored: Side): Side[] {
+  const s = seawardOf(portId);
+  const vec: Record<Side, [number, number]> = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+  const rest = ORDER[authored].slice(1);
+  const score = (side: Side) => rest.indexOf(side) + Math.max(0, vec[side][0] * s.x + vec[side][1] * s.y) * 1.5;
+  return [authored, ...rest.sort((a, b) => score(a) - score(b))];
+}
+
+/** Which way the port's pennant flies from its pole: away from the berth fan. */
+export function pennantSide(portId: string): 'w' | 'e' {
+  return seawardOf(portId).x < -0.3 ? 'e' : 'w';
+}
+
+export function roadsDirOf(portId: string): { x: number; y: number; dist: number } {
   const hit = roadsDir.get(portId);
   if (hit) return hit;
   const p = PORT_POINTS[portId];
@@ -174,33 +285,34 @@ export function roadsDirOf(portId: string): { x: number; y: number } {
     }
   const ln = Math.hypot(lx, ly);
   const lane = ln > 0.2 ? { x: lx / ln, y: ly / ln } : { x: 0.6, y: 0.8 };
-  let dir = lane;
+  let dir = { ...lane, dist: ROADS_DIST + (lane.y < 0 ? -lane.y * 12 : 0) };
   const land = onLand();
   if (p && land) {
-    // Sixteen bearings; each scored by how much of a sprite there (and of her neighbour either side)
-    // would stand on land, with a price for the north-east, where the quay's own ships fan out.
+    // 32 bearings and how far out; each scored by how much of a sprite there (and of her neighbour
+    // either side) would stand on land at the lifts the chart draws, and by how much of the quay's
+    // own berth fan (its seaward side) the anchored ships would cover.
     let best = Infinity;
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * Math.PI * 2;
       const d = { x: Math.cos(a), y: Math.sin(a) };
       const up = d.y < 0 ? -d.y * 12 : 0;
-      let wet = 0;
-      for (const side of [0, 1, -1])
-        for (const [sx, sy] of [[0, 0], [-12, -4], [14, -4], [0, -18], [-10, 3], [12, 3]]) {
-          const cx = p.x + d.x * (ROADS_DIST + up) - d.y * side * ROADS_FAN;
-          const cy = p.y + d.y * (ROADS_DIST + up) + d.x * side * ROADS_FAN;
-          if (land(cx + sx, cy + sy)) wet += side === 0 ? 3 : 1;
+      for (let extra = 0; extra <= 48; extra += 4) {
+        const dist = ROADS_DIST + up + extra;
+        let wet = 0;
+        let fan = 0;
+        for (const side of [0, 1, -1]) {
+          const ox = d.x * dist - d.y * side * ROADS_FAN;
+          const oy = d.y * dist + d.x * side * ROADS_FAN;
+          for (const lift of BERTH_LIFTS)
+            for (const [sx, sy] of HULL_PTS) if (land(p.x + (ox + sx) * lift, p.y + (oy + sy) * lift)) wet += side === 0 ? 3 : 2;
+          const me = spriteBox({ x: p.x + ox, y: p.y + oy }, 1);
+          for (let k = 0; k < 4; k++) fan += overlap(me, spriteBox(berthSpot(portId, k, 1), 1)) * (side === 0 ? 1 : 0.5);
         }
-      // Clear of the quay's own berth fan (the first three berths, north-east of the quay).
-      const cx = p.x + d.x * (ROADS_DIST + up);
-      const cy = p.y + d.y * (ROADS_DIST + up);
-      const me = spriteBox({ x: cx, y: cy }, 1);
-      let fan = 0;
-      for (let k = 0; k < 3; k++) fan += overlap(me, spriteBox({ x: p.x + 13 + k * 10, y: p.y - 13 - k * 7 }, 1));
-      const score = wet * 10 + fan / 40 + (1 - (d.x * lane.x + d.y * lane.y)) * 2;
-      if (score < best) {
-        best = score;
-        dir = d;
+        const score = wet * 10 + fan / 6 + extra * 0.35 + (1 - (d.x * lane.x + d.y * lane.y)) * 2;
+        if (score < best) {
+          best = score;
+          dir = { ...d, dist };
+        }
       }
     }
   }
@@ -214,17 +326,16 @@ export function roadsSpot(portId: string, k: number, lift: number): { x: number;
   const d = roadsDirOf(portId);
   // Fan across the offshore direction, alternating sides: 0, +1, -1, +2...
   const side = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2);
-  // A sprite stands 25 units above her waterline: lying north of the port she needs that much more.
-  const up = d.y < 0 ? -d.y * 12 : 0;
+  // `dist` already allows for a sprite standing 25 units above her waterline when she lies north.
   return {
-    x: p.x + (d.x * (ROADS_DIST + up) - d.y * side * ROADS_FAN) * lift,
-    y: p.y + (d.y * (ROADS_DIST + up) + d.x * side * ROADS_FAN) * lift,
+    x: p.x + (d.x * d.dist - d.y * side * ROADS_FAN) * lift,
+    y: p.y + (d.y * d.dist + d.x * side * ROADS_FAN) * lift,
   };
 }
 
 /**
  * Wharves (port upgrades, sim/upgrades.ts): a captain's private jetty beside the fort, with her
- * ship tied at its end. Its own side of the port, apart from the quay's public berths (north-east)
+ * ship tied at its end. Its own side of the port, apart from the quay's public berths (`berthSpot`)
  * and the roads: of sixteen bearings, the one where a sprite at the jetty's end stands least on
  * land and least on the fort, the berth fan, the anchorage, and the establishments' marks under
  * the wall, with a small price for pointing away from open water. Several wharves at one port fan
@@ -243,6 +354,7 @@ function wharfPlan(portId: string): void {
   if (wharfDir.has(portId)) return;
   const p = PORT_POINTS[portId];
   const roads = roadsDirOf(portId);
+  const sea = seawardOf(portId);
   let dir: { x: number; y: number; sign: 1 | -1 } = { x: -roads.x, y: -roads.y, sign: 1 };
   const land = onLand();
   const offsets: { x: number; y: number }[] = [];
@@ -259,10 +371,24 @@ function wharfPlan(portId: string): void {
     return { x: d.x * (WHARF_DIST + up + ext) - d.y * side * WHARF_FAN, y: d.y * (WHARF_DIST + up + ext) + d.x * side * WHARF_FAN };
   };
   /** How many of a sprite's six points stand on land there. */
+  // Tested at the lifts the chart draws (the whole wharf scales about the port with lift), and
+  // counted as the worst of them.
   const hullLand = (o: { x: number; y: number }) => {
-    let n = 0;
-    if (land) for (const [sx, sy] of HULL_PTS) if (land(p.x + o.x + sx, p.y + o.y + sy)) n++;
-    return n;
+    let worst = 0;
+    if (land)
+      for (const lift of BERTH_LIFTS) {
+        let n = 0;
+        for (const [sx, sy] of HULL_PTS) if (land(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) n++;
+        worst = Math.max(worst, n);
+      }
+    return worst;
+  };
+  /** Whether the point a share `t` along the jetty is on land at any lift. */
+  const jettyDry = (o: { x: number; y: number }, t: number) => {
+    if (!land) return false;
+    const { a, b } = jettyOf(o);
+    const x = a.x + (b.x - a.x) * t - p.x, y = a.y + (b.y - a.y) * t - p.y;
+    return BERTH_LIFTS.some(lift => land(p.x + x * lift, p.y + y * lift));
   };
   /** Its jetty as MapView draws it (from the wall to just past her hull), at lift 1. */
   const jettyOf = (o: { x: number; y: number }) => {
@@ -273,15 +399,14 @@ function wharfPlan(portId: string): void {
   /** Whether the jetty ends in open water: its outer half (from the coast out) and its end all at sea. */
   const jettyWet = (o: { x: number; y: number }) => {
     if (!land) return true;
-    const { a, b } = jettyOf(o);
-    for (let t = 0.5; t <= 1.0001; t += 0.125) if (land(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false;
+    for (let t = 0.35; t <= 1.0001; t += 0.065) if (jettyDry(o, t)) return false;
     return true;
   };
   const clashOf = (o: { x: number; y: number }) => {
     const me = spriteBox({ x: p.x + o.x, y: p.y + o.y }, 1);
     // Covering the fort or its marks matters most: they are what the port card explains.
     let clash = overlap(me, fort) * 5;
-    for (let k = 0; k < 3; k++) clash += overlap(me, spriteBox({ x: p.x + 13 + k * 10, y: p.y - 13 - k * 7 }, 1));
+    for (let k = 0; k < 3; k++) clash += overlap(me, spriteBox(berthSpot(portId, k, 1), 1));
     for (let k = 0; k < 2; k++) clash += overlap(me, spriteBox(roadsSpot(portId, k, 1), 1));
     return clash;
   };
@@ -295,8 +420,8 @@ function wharfPlan(portId: string): void {
     // The second wharf takes the wetter-free side; the third the other.
     const sign: 1 | -1 = wa <= wb ? 1 : -1;
     const wet = w0 * 3 + Math.min(wa, wb) + Math.max(wa, wb) * 0.5;
-    // Open water lies the way the roads do; pointing straight back into the land costs a little.
-    const rest = clashOf(spotOn(d, 0)) / 25 + (1 - (d.x * roads.x + d.y * roads.y)) * 0.6;
+    // Open water lies the port's seaward way; pointing straight back into the land costs a little.
+    const rest = clashOf(spotOn(d, 0)) / 25 + (1 - (d.x * sea.x + d.y * sea.y)) * 0.6;
     const score = wet * 10 + rest;
     // A further wharf alone on this bearing (straight out) is scored by that place only.
     bearings.push({ d, score: w0 * 30 + rest });
@@ -308,9 +433,13 @@ function wharfPlan(portId: string): void {
   // Each further wharf fans across that bearing while its ship and jetty end in open water, clear of
   // the ships already tied up. Where the fan runs onto the coast (a third wharf along a beach), she
   // takes the next clear bearing instead, the nearest to the first wharf's among equals.
+  // The quay's first three berths and the first two places in the roads: a wharf's ship must not
+  // lie on them either (they share the port's open water).
+  const others = [0, 1, 2].map(k => berthSpot(portId, k, 1)).concat([0, 1].map(k => roadsSpot(portId, k, 1)));
   const clearOf = (o: { x: number; y: number }) => {
     const me = spriteBox({ x: p.x + o.x, y: p.y + o.y }, 1);
     const { a, b } = jettyOf(o);
+    for (const q of others) if (overlap(me, spriteBox(q, 1)) > 160) return false;
     for (const q of offsets) {
       const them = spriteBox({ x: p.x + q.x, y: p.y + q.y }, 1);
       // Neighbours across one fan touch at their rigging (about 62 units); more is a collision.
@@ -323,27 +452,27 @@ function wharfPlan(portId: string): void {
     }
     return true;
   };
-  const good = (o: { x: number; y: number }) => hullLand(o) <= 1 && jettyWet(o) && clearOf(o);
+  const good = (o: { x: number; y: number }) => hullLand(o) === 0 && jettyWet(o) && clearOf(o);
   /** How wrong a place is, for a port where no place is good: land under her, then a dry jetty, then a collision. */
   const badness = (o: { x: number; y: number }) => {
-    const { a, b } = jettyOf(o);
     let dry = 0;
-    if (land) for (let t = 0.5; t <= 1.0001; t += 0.125) if (land(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) dry++;
+    for (let t = 0.5; t <= 1.0001; t += 0.125) if (jettyDry(o, t)) dry++;
     const me = spriteBox({ x: p.x + o.x, y: p.y + o.y }, 1);
     let hit = 0;
     for (const q of offsets) hit += overlap(me, spriteBox({ x: p.x + q.x, y: p.y + q.y }, 1));
+    for (const q of others) hit += overlap(me, spriteBox(q, 1));
     return hullLand(o) * 10 + dry * 6 + hit / 15;
   };
   // The places a further wharf may take: straight out on every bearing, a little further out, and
   // across each bearing's own fan.
   const places: { o: { x: number; y: number }; d: { x: number; y: number }; score: number }[] = [];
   for (const { d, score } of bearings)
-    for (const ext of [0, 12, 24])
+    for (const ext of [0, 12, 24, 36])
       for (const side of [0, 1, -1]) places.push({ o: spotOn(d, side, ext), d, score: score + ext * 0.25 + Math.abs(side) * 2 });
   for (let k = 0; k < WHARF_MAX; k++) {
     const side = (k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2)) * dir.sign;
     const fan = spotOn(dir, side);
-    if (k === 0 || good(fan)) {
+    if (good(fan)) {
       offsets.push(fan);
       continue;
     }
@@ -502,13 +631,16 @@ export function layoutLabels(obstacles: ShipObstacle[], lift: number): LabelLayo
       const padded = { x0: abs.x0 - gap, y0: abs.y0 - gap * 0.5, x1: abs.x1 + gap, y1: abs.y1 + gap * 0.5 };
       let hit = 0;
       for (const b of obs) hit += overlap(padded, b);
-      for (const b of placed) hit += overlap(padded, b) * 1.5;
+      // Another port's name keeps a full gap above and below as well (a name's drawn halo and
+      // descenders reach past its box, so two names a half gap apart read as touching).
+      const roomy = { x0: padded.x0, y0: abs.y0 - gap, x1: padded.x1, y1: abs.y1 + gap };
+      for (const b of placed) hit += overlap(roomy, b) * 1.5;
       marks.forEach((m, i) => {
         if (PORTS[i].id !== port.id) hit += overlap(abs, m) * 0.25;
       });
       return hit;
     };
-    for (const [rank, side] of ORDER[authored].entries()) {
+    for (const [rank, side] of labelOrder(port.id, authored).entries()) {
       const g = labelBox(side, text, lift);
       const area = (g.box.x1 - g.box.x0) * (g.box.y1 - g.box.y0);
       // The side's own place first, then nudged a little further out (and, over or under the
@@ -573,7 +705,7 @@ export function edgeShift(px: number, box: Box, left: number, right: number, pad
 
 
 /**
- * Names at a crowded quay (bible 4.16, "Own, berthed"). Ships in port fan out north-east of the
+ * Names at a crowded quay (bible 4.16, "Own, berthed"). Ships in port fan out on the seaward side of the
  * quay, a few units apart, so a name over each one's masts lay across its neighbours' names. A quay
  * shows one name instead, the ship under the pointer or in hand, with a "+2" chip for the rest; the
  * chip opens the whole list, one line a ship, on hover, focus or a tap. All in chart units.

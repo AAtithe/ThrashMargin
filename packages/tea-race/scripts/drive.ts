@@ -106,6 +106,8 @@ import {
   CHARTER_CATCH_UP,
 } from '../src/sim/rules';
 import { LEGS, PORTS, planRoute, sourcesFor } from '../src/sim/content';
+import { LAND_RINGS, PORT_POINTS, VB_WIDTH, legPath, pointOnLeg, polylineLength, type Point } from '../src/sim/geography';
+import legPathsData from '../src/content/legPaths.json';
 import {
   SEASONS,
   planFastestRoute,
@@ -4786,6 +4788,152 @@ function testLogPorts() {
   console.log(`\nLog ports: ${SEEDS.length} whole games per preset; ${parts.join('; ')}`);
 }
 
+// ---------------------------------------------------------------------------
+// Lane geometry (round 11): display only, and kept off land
+// ---------------------------------------------------------------------------
+
+/**
+ * Every leg's drawn path (sim/geography.ts legPath, from content/legPaths.json) against the same
+ * land rings the chart draws. Display only: the rules never read it, which the identical output of
+ * every other section shows, and the last check here pins by source.
+ */
+function testLaneGeometry() {
+  const label = 'lane geometry';
+  // Within this many chart units of either port a lane may cross the coast: ports sit on (or, after
+  // their legibility nudge, just inside) the simplified coastline, and the lane must leave the quay.
+  const QUAY = 14;
+  const STEP = 2;
+  const boxes = LAND_RINGS.map(r => ({
+    x0: Math.min(...r.map(p => p.x)), x1: Math.max(...r.map(p => p.x)),
+    y0: Math.min(...r.map(p => p.y)), y1: Math.max(...r.map(p => p.y)),
+  }));
+  const inside = (x: number, y: number, r: Point[]) => {
+    let c = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      if ((r[i].y > y) !== (r[j].y > y) && x < ((r[j].x - r[i].x) * (y - r[i].y)) / (r[j].y - r[i].y) + r[i].x) c = !c;
+    }
+    return c;
+  };
+  const toSeg = (x: number, y: number, a: Point, b: Point) => {
+    const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
+    const t = l === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l));
+    return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+  };
+  const toEdge = (x: number, y: number, r: Point[]) => {
+    let d = Infinity;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) d = Math.min(d, toSeg(x, y, r[j], r[i]));
+    return d;
+  };
+  /** How far a point lies onto land (0 at sea), and its distance to the nearest coast. */
+  const probe = (px: number, y: number) => {
+    const x = ((px % VB_WIDTH) + VB_WIDTH) % VB_WIDTH;
+    let coast = Infinity;
+    for (let k = 0; k < LAND_RINGS.length; k++) {
+      const b = boxes[k];
+      if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && inside(x, y, LAND_RINGS[k])) {
+        return { onLand: toEdge(x, y, LAND_RINGS[k]), coast: 0 };
+      }
+      if (x >= b.x0 - 30 && x <= b.x1 + 30 && y >= b.y0 - 30 && y <= b.y1 + 30) coast = Math.min(coast, toEdge(x, y, LAND_RINGS[k]));
+    }
+    return { onLand: 0, coast };
+  };
+  /** Worst depth onto land beyond the quays, and the narrowest open-water clearance. */
+  const survey = (pts: Point[]) => {
+    const s = pts[0], e = pts[pts.length - 1];
+    let onLand = 0, narrow = Infinity;
+    let at = { x: 0, y: 0 };
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / STEP));
+      for (let k = 0; k <= n; k++) {
+        const x = a.x + ((b.x - a.x) * k) / n, y = a.y + ((b.y - a.y) * k) / n;
+        if (Math.min(Math.hypot(x - s.x, y - s.y), Math.hypot(x - e.x, y - e.y)) < QUAY) continue;
+        const p = probe(x, y);
+        if (p.onLand > onLand) { onLand = p.onLand; at = { x, y }; }
+        if (p.onLand === 0 && p.coast < narrow) narrow = p.coast;
+      }
+    }
+    return { onLand, narrow, at };
+  };
+
+  // The file names only real legs, each in legs.json's own direction, with a few points apiece.
+  const paths = (legPathsData as { paths: Record<string, number[][]> }).paths;
+  const legKeys = new Set(LEGS.map(l => `${l.a}>${l.b}`));
+  for (const [key, pts] of Object.entries(paths)) {
+    check(`${label}: ${key} is a leg, in legs.json's direction`, legKeys.has(key));
+    check(`${label}: ${key} has a few turning points, not a coastline`, pts.length >= 1 && pts.length <= 14, `${pts.length}`);
+    check(
+      `${label}: ${key} points are [lon, lat] on the chart`,
+      pts.every(p => p.length === 2 && Math.abs(p[0]) <= 180 && p[1] <= 72 && p[1] >= -60),
+    );
+  }
+
+  let worst = { onLand: 0, key: '', at: { x: 0, y: 0 } };
+  let narrowest = { d: Infinity, key: '' };
+  let straightBad = 0;
+  let straightWorst = { onLand: 0, key: '' };
+  let sharpest = 0;
+  for (const leg of LEGS) {
+    const key = `${leg.a}>${leg.b}`;
+    const fwd = legPath(leg.a, leg.b);
+    const back = legPath(leg.b, leg.a);
+    const A = PORT_POINTS[leg.a], B = PORT_POINTS[leg.b];
+    const n = fwd.length;
+    check(`${label}: ${key} starts on its port`, fwd[0].x === A.x && fwd[0].y === A.y);
+    const lapsF = (fwd[n - 1].x - B.x) / VB_WIDTH;
+    check(`${label}: ${key} ends on its port`, Math.abs(lapsF - Math.round(lapsF)) < 1e-9 && Math.abs(lapsF) <= 1 && fwd[n - 1].y === B.y);
+    check(`${label}: ${key} reversed starts on its port`, back[0].x === B.x && back[0].y === B.y);
+    const shift = fwd[n - 1].x - back[0].x;
+    check(
+      `${label}: ${key} the other way is the same line reversed`,
+      back.length === n && back.every((p, i) => Math.abs(p.x + shift - fwd[n - 1 - i].x) < 1e-9 && p.y === fwd[n - 1 - i].y),
+    );
+    check(`${label}: ${key} every step goes the short way round`, fwd.every((p, i) => i === 0 || Math.abs(p.x - fwd[i - 1].x) <= VB_WIDTH / 2));
+    check(`${label}: ${key} has its turning points`, n === (paths[key]?.length ?? 0) + 2);
+    for (let i = 1; i < n - 1; i++) {
+      const h1 = Math.atan2(fwd[i].y - fwd[i - 1].y, fwd[i].x - fwd[i - 1].x);
+      const h2 = Math.atan2(fwd[i + 1].y - fwd[i].y, fwd[i + 1].x - fwd[i].x);
+      let turn = Math.abs(((h2 - h1) * 180) / Math.PI);
+      if (turn > 180) turn = 360 - turn;
+      sharpest = Math.max(sharpest, turn);
+      check(`${label}: ${key} turns like a ship, not a zigzag`, turn < 120, `${turn.toFixed(0)} degrees at point ${i}`);
+    }
+    // Ships are placed by fraction along the drawn length.
+    const p0 = pointOnLeg(leg.a, leg.b, 0), p1 = pointOnLeg(leg.a, leg.b, 1);
+    check(`${label}: ${key} fraction 0 is the port it leaves`, p0.x === A.x && p0.y === A.y);
+    check(`${label}: ${key} fraction 1 is the port it reaches`, p1.x === fwd[n - 1].x && p1.y === fwd[n - 1].y);
+    const len = polylineLength(fwd);
+    check(`${label}: ${key} is the same length both ways`, Math.abs(polylineLength(back) - len) < 1e-6);
+    for (const f of [0.1, 0.25, 0.5, 0.75, 0.9]) {
+      const p = pointOnLeg(leg.a, leg.b, f), q = pointOnLeg(leg.b, leg.a, 1 - f);
+      check(`${label}: ${key} at ${f} is the same spot from either end`, Math.abs(p.x - (q.x + shift)) < 1e-6 && Math.abs(p.y - q.y) < 1e-6);
+      const off = Math.min(...fwd.slice(1).map((b, i) => toSeg(p.x, p.y, fwd[i], b)));
+      check(`${label}: ${key} at ${f} is on the line`, Number.isFinite(p.heading) && off < 1e-6);
+    }
+    // At sea, beyond the quays.
+    const s = survey(fwd);
+    check(`${label}: ${key} stays at sea beyond the quays`, s.onLand === 0, `${s.onLand.toFixed(1)} units onto land at (${s.at.x.toFixed(0)}, ${s.at.y.toFixed(0)})`);
+    if (s.onLand > worst.onLand) worst = { onLand: s.onLand, key, at: s.at };
+    if (s.narrow < narrowest.d) narrowest = { d: s.narrow, key };
+    // What the straight line would have done, for the report.
+    const straight = survey([A, { x: A.x + (fwd[n - 1].x - A.x), y: B.y }]);
+    if (straight.onLand > 0) straightBad++;
+    if (straight.onLand > straightWorst.onLand) straightWorst = { onLand: straight.onLand, key };
+  }
+
+  // Display only: nothing that decides anything reads the lane file.
+  const simDir = join(__dirname, '../src/sim');
+  for (const f of readdirSync(simDir).filter(f => f.endsWith('.ts') && f !== 'geography.ts')) {
+    check(`${label}: ${f} does not read the drawn lanes`, !/legPaths|legPath\b|pointOnLeg/.test(readFileSync(join(simDir, f), 'utf8')));
+  }
+
+  console.log(
+    `\nLane geometry: ${LEGS.length} legs, ${Object.keys(paths).length} with turning points; worst point beyond the quays ` +
+      `${worst.onLand.toFixed(1)} units onto land${worst.key ? ` (${worst.key})` : ''}; narrowest water ${narrowest.d.toFixed(1)} units (${narrowest.key}); ` +
+      `sharpest turn ${sharpest.toFixed(0)} degrees; drawn straight, ${straightBad} legs crossed land (worst ${straightWorst.onLand.toFixed(1)} units, ${straightWorst.key})`,
+  );
+}
+
 function testNoStalls() {
   const label = 'no stalls';
   // The mechanism, by hand: an empty ship at a full Calcutta, opium wanted at Hong Kong, opium sold
@@ -4854,6 +5002,13 @@ function main() {
     // Just the port upgrades sections, for working on the rule.
     testUpgrades();
     testUpgradesGames();
+    console.log(`\n${passed} checks passed, ${failures.length} failed`);
+    for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
+    if (failures.length) process.exit(1);
+    return;
+  }
+  if (process.argv.includes('--lanes')) {
+    testLaneGeometry();
     console.log(`\n${passed} checks passed, ${failures.length} failed`);
     for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
     if (failures.length) process.exit(1);
@@ -4951,6 +5106,7 @@ function main() {
   testUpgradesGames();
   testComposition();
   testLogPorts();
+  testLaneGeometry();
   testNoStalls();
   testDeterminism();
 

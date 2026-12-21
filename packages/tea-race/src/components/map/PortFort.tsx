@@ -7,7 +7,8 @@ import { ESTAB_MARK } from './labels';
 /**
  * A port as a small harbour fort: a bastion wall with crenels, a round tower, a quay, and a pennant
  * that flutters. Drawn about its own origin (the port's point); the caller scales it by `lift`.
- * The pennant flies west of the pole, clear of a ship berthed at the north-east of the quay.
+ * The pennant flies from the pole away from the quay's berth fan (`pennant`: west unless the fan
+ * opens westward, map/labels.ts `pennantSide`), clear of the ships berthed there.
  *
  * Its flag says what the port means to the viewer this turn (bible 4.13), by priority:
  *
@@ -58,7 +59,10 @@ function PortFort({
   berths = null,
   glowApart = false,
   estab,
+  pennant = 'w',
 }: {
+  /** Which way the pennant flies from its pole: away from the port's berth fan. */
+  pennant?: 'w' | 'e';
   /**
    * Port upgrades (sim/upgrades.ts): one mark per captain with an establishment here, in their
    * colour, in a row on a parchment plate under the wall: a warehouse roof for a warehouse, a jetty
@@ -183,7 +187,7 @@ function PortFort({
       )}
       {/* Flagpole and pennant. */}
       <line x1={-4.7} y1={-11} x2={-4.7} y2={-20} stroke={INK} strokeWidth={LINE.pole} />
-      <g transform={`translate(-4.7 ${flagY})`}>
+      <g transform={`translate(-4.7 ${flagY})${pennant === 'e' ? ' scale(-1 1)' : ''}`} data-fort-pennant={pennant}>
         {/* Two tones on any flag that flies over water: a dark keyline round a light face. */}
         <path
           d={big && state === 'home' ? FLAG.home : FLAG.fort}

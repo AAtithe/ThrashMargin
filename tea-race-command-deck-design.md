@@ -432,11 +432,28 @@ Genuinely open now:
   in a new `--tr-fort-stone`.
 
 Open after round 10:
-- [ ] Berthed ships at some quays sit on land (the berth fan always opens north-east; needs a
+- [x] Berthed ships at some quays sit on land (the berth fan always opens north-east; needs a
       per-port seaward direction through shipCentre, roads, wharves, labels and pennants).
-- [ ] Lanes are straight lines, so ships and lanes cross land (needs per-leg waypoints in the sim's
+- [x] Lanes are straight lines, so ships and lanes cross land (needs per-leg waypoints in the sim's
       geography).
 - [ ] Crowded names at the fit zoom: Hong Kong under Bombay beside the fleet panel;
       Shanghai/Yokohama and Bombay/Calcutta touch.
 - [ ] Phone harbour bubble's tail touches the harbour master's hand.
 - [ ] Move `--tr-fort-stone` from the chart defaults into styles.css.
+
+### Session 3, round 11: ships on land
+
+- G: display-only lane waypoints (`src/content/legPaths.json`), `legPath`, `pointOnLeg`,
+  `polylineLength`, `LAND_RINGS` in `sim/geography.ts`; `testLaneGeometry` samples every lane
+  against the land: 33 of 49 legs crossed land before, none now; rules output identical.
+- A: a seaward direction per port (`seawardOf`) for berths, roads, wharves, tags, names and pennants:
+  berthed hulls on land 71 of 104 -> 0 at normal zoom; lanes, ships at sea, passages, routes and the
+  raid reach follow the curves (`map/paths.ts`); Bombay/Hong Kong names no longer touch.
+
+Open after round 11:
+- [ ] Alexandria (port point inland) still puts roads and wharf ships on land; Calcutta's 3rd and 4th
+      wharves; odd single test points at Hamburg and New Orleans.
+- [ ] Names still touching at the fit zoom: Bombay/Calcutta, Shanghai/Yokohama, Liverpool/Hamburg.
+- [ ] The minimap places ships on straight legs (use `pointOnLeg` in `hud/geo.ts`).
+- [ ] About 70ms once on first chart render for the seaward search (could be deferred or precomputed).
+- [ ] Move `--tr-fort-stone` into styles.css; phone harbour bubble's tail touches the master's hand.

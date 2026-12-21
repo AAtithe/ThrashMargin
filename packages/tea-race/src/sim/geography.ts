@@ -14,6 +14,7 @@
  * mistake that made Niccolo's city icons render sub-pixel after its own canvas changed size.
  */
 import chart from '../content/worldChart.json';
+import legPathsData from '../content/legPaths.json';
 import type { Port, PortId } from './types';
 import { PORTS } from './content';
 
@@ -107,6 +108,85 @@ export function wrapPanX(panX: number, zoom: number): number {
   const m = panX % span;
   return m > 0 ? m - span : m;
 }
+
+/**
+ * How a sea leg is DRAWN: display only. Lanes used to be straight lines between ports, so Wild Deer
+ * sailed over Africa and Titania over Brazil. `content/legPaths.json` gives each leg a few turning
+ * points in open water (round the Cape, the Horn, Skagen; through Gibraltar, Malacca, Bass Strait).
+ *
+ * Nothing that decides anything reads this. Sailing distance, wind, storms, piracy and routing all
+ * read legs.json through content.ts exactly as before; this only says where the ink goes. A leg's
+ * progress (`legRemaining / legDistance`) is still the rule's; the chart places a ship that fraction
+ * of the way along this path's drawn length.
+ */
+const LEG_WAYPOINTS: Record<string, number[][]> = (legPathsData as { paths: Record<string, number[][]> }).paths;
+const legPathCache = new Map<string, Point[]>();
+
+/**
+ * The full drawn path of the leg from `from` to `to`, in chart units, both ports included (at their
+ * drawn, nudged points). Unwrapped exactly as `unwrapRun` does a course: the first point is `from`'s
+ * own position and each later step is taken the short way round, so a Pacific leg runs off one edge
+ * of the sheet onto the repeated copy. The opposite direction is the same line reversed, starting at
+ * `to`'s own position. Two ports with no entry (including two not joined by a leg) give the straight
+ * line, which is what was drawn before. Returns a fresh array; the caller may keep or change it.
+ */
+export function legPath(from: PortId, to: PortId): Point[] {
+  const key = `${from}>${to}`;
+  let path = legPathCache.get(key);
+  if (!path) {
+    const a = PORT_POINTS[from];
+    const b = PORT_POINTS[to];
+    if (!a || !b) return [];
+    const forward = LEG_WAYPOINTS[key];
+    const backward = forward ? null : LEG_WAYPOINTS[`${to}>${from}`];
+    const turns = forward ?? (backward ? backward.slice().reverse() : []);
+    path = unwrapRun([a, ...turns.map(([lon, lat]) => project(lon, lat)), b]);
+    legPathCache.set(key, path);
+  }
+  return path.map(p => ({ x: p.x, y: p.y }));
+}
+
+/** Total drawn length of a polyline, in chart units. */
+export function polylineLength(pts: Point[]): number {
+  let n = 0;
+  for (let i = 1; i < pts.length; i++) n += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  return n;
+}
+
+/**
+ * The point `fraction` (clamped to 0..1) of the way along the leg's drawn length, and the heading of
+ * that stretch in degrees with 0 pointing up the chart (the convention the ship marks already use:
+ * `atan2(dy, dx)` in degrees plus 90). x may lie off the sheet for a leg across the date line, like
+ * the path itself.
+ */
+export function pointOnLeg(from: PortId, to: PortId, fraction: number): { x: number; y: number; heading: number } {
+  const pts = legPath(from, to);
+  if (pts.length === 0) return { x: 0, y: 0, heading: 0 };
+  const f = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
+  if (f >= 1) {
+    const [a, b] = [pts[pts.length - 2] ?? pts[0], pts[pts.length - 1]];
+    return { x: b.x, y: b.y, heading: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 90 };
+  }
+  let left = polylineLength(pts) * f;
+  let heading = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (seg === 0) continue;
+    heading = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 90;
+    if (left <= seg || i === pts.length - 1) {
+      const t = Math.min(1, left / seg);
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, heading };
+    }
+    left -= seg;
+  }
+  const end = pts[pts.length - 1];
+  return { x: end.x, y: end.y, heading };
+}
+
+/** The chart's land rings in chart units, projected once: what the lane check in drive.ts tests against. */
+export const LAND_RINGS: Point[][] = (chart.land as number[][][]).map(ring => ring.map(([lon, lat]) => project(lon, lat)));
 
 function ringToPath(ring: number[][]): string {
   let d = '';

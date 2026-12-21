@@ -560,6 +560,38 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Round 11 (2026-12-21) — lanes that stay at sea (display only)
+
+The owner: "fix the ships on land". Every lane was a straight line between two ports, so 33 of the
+49 legs crossed land on the chart (Lisbon to Cape Town ran 70 chart units deep over Africa; the
+Gulf ports to Rio over Brazil), and so did every ship drawn along them.
+
+**Display only, by construction.** `src/content/legPaths.json` gives 39 legs a few turning points
+in `[lon, lat]` (round Ireland, Scotland and Skagen; through Gibraltar and the Mediterranean, the
+Malacca, Sunda, Torres and Bass Straits; round the Cape, the Horn, Sri Lanka and Madagascar's north
+tip; the other ten were already clear and stay straight). `sim/geography.ts` exports
+`legPath(from, to)`: the full path in chart units, both ports included at their drawn (nudged)
+points, projected by the same `project()` as land and ports, reversed for the other direction and
+unwrapped step by step exactly as `unwrapRun` does a course, so the Pacific legs still cross the
+date line onto the repeated copy. `pointOnLeg(from, to, fraction)` returns `{ x, y, heading }`
+that fraction of the way along the drawn length (heading in the ship marks' convention), and
+`polylineLength` and `LAND_RINGS` (the chart's rings in chart units) go with them. Nothing that
+decides anything reads the new file: distances, wind, storms, piracy and both route planners read
+`legs.json` through `content.ts` as before. A ship's progress on a leg is still the rule's
+`legRemaining / legDistance`; only where that fraction is drawn has changed.
+
+**How it is checked.** `drive.ts` section "lane geometry" (`npx tsx scripts/drive.ts --lanes` alone):
+every key is a real leg in `legs.json`'s direction with 1 to 14 points; each path starts and ends on
+its ports, is the same line reversed the other way, takes every step the short way round, and turns
+less than 120 degrees at any point; `pointOnLeg` hits both ports at 0 and 1, lies on the line and
+gives the same spot from either end; and every lane, sampled every 2 chart units against the land
+rings the chart draws, has **no point on land** beyond 14 units of either port (ports sit on, or
+after their legibility nudge just inside, the simplified coast, so the lane must be allowed to leave
+the quay). It reports the worst depth onto land (0.0), the narrowest water (0.8 units, the Strait of
+Gibraltar, which is that narrow at this simplification) and what straight lines would have done. A
+source scan fails if any other file in `src/sim` reads the lanes. Rules unchanged: the full
+`drive.ts` output before and after is identical but for the new section's line and the check count.
+
 ### Session 26 (2026-12-21) — log entries carry a port
 
 The alert feed found the port a log line was about by searching its text for port names

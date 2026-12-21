@@ -1,7 +1,7 @@
 import { Fragment, memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FONT, UI, money } from '../theme';
 import { sourcesFor, LEGS, PORTS, PORT_BY_ID, planRoute } from '../sim/content';
-import { PORT_POINTS, VB_HEIGHT, VB_WIDTH, unwrapRun, wrapDx, wrapPanX } from '../sim/geography';
+import { PORT_POINTS, VB_HEIGHT, VB_WIDTH, wrapDx, wrapPanX } from '../sim/geography';
 import MapStyles from './map/MapStyles';
 import WaveLayer from './map/WaveLayer';
 import { Land, LandDefs, SeaBands } from './map/LandLayer';
@@ -16,7 +16,8 @@ import Pulse, { type PulseKind } from './map/Pulse';
 import ShipIntel, { intelSummary, landable } from './map/ShipIntel';
 import { Swords, ZoomGlyph } from './map/glyphs';
 import { propsEqual } from './map/memoEq';
-import { berthTag, estabBox, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type PortLabel, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
+import { berthSpot, berthTag, estabBox, pennantSide, seawardOf, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type PortLabel, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
+import { legCurve, legSlice, pathD, pointOnLeg, runPath, type Pt as PathPt } from './map/paths';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { FLAG } from './map/morph';
 import { destinationOf } from '../sim/movement';
@@ -164,7 +165,7 @@ interface Stack {
   bottom: number;
   lines: BerthLine[];
   open: boolean;
-  /** The roads' tag goes under the keels (the anchorage lies south of the port). */
+  /** The tag goes under the keels: the roads' or a wharf's lying south of the port, or a quay whose berth fan opens southward. */
   seaward: boolean;
   /** Ships tied at their own wharves (port upgrades): placed like the roads' tag, named only when in hand. */
   wharf?: boolean;
@@ -791,15 +792,26 @@ export default function MapView({
           }
         }
 
+        // The lane's drawn course (map/paths.ts), and its marks' places along it: the distance and
+        // the wind at the middle, the worst pirate waters two thirds along.
+        const curve = legCurve(leg.a, leg.b);
+        const mid = pointOnLeg(leg.a, leg.b, 0.5);
+        const twoThirds = pointOnLeg(leg.a, leg.b, 2 / 3);
+        const end = curve.pts[curve.pts.length - 1] ?? { x: a.x + dx, y: b.y };
         return {
           key: `${leg.a}-${leg.b}`,
           x1: a.x,
           y1: a.y,
-          x2: a.x + dx,
-          y2: b.y,
+          x2: end.x,
+          y2: end.y,
+          d: curve.d,
+          mid,
+          twoThirds,
           distance: leg.distance,
           /** True for the four Pacific legs — drawn twice so both edges of the seam are covered. */
-          wraps: Math.abs(dx) !== Math.abs(b.x - a.x),
+          wraps: Math.abs(dx) !== Math.abs(b.x - a.x) || curve.pts.some(p => p.x < 0 || p.x > VB_WIDTH),
+          /** The copies to draw it in: its own, and one world over for each edge its course runs off. */
+          shifts: [0, ...(curve.pts.some(p => p.x < 0) ? [VB_WIDTH] : []), ...(curve.pts.some(p => p.x > VB_WIDTH) ? [-VB_WIDTH] : [])],
           fairWay,
           strength,
           windLabel: label,
@@ -817,13 +829,15 @@ export default function MapView({
    * stormy, and a cloud on each would bury the home port. Display only.
    */
   const stormSpots = useMemo(() => {
-    const out = new Map<string, { x: number; y: number }>();
+    const out = new Map<string, { x: number; y: number; ux: number; uy: number }>();
     const placed: { x: number; y: number }[] = [];
     const legs = drawnLegs.filter(l => l.storm >= 3).sort((a, b) => b.storm - a.storm);
     for (const leg of legs) {
       for (const t of [1 / 3, 1 / 2, 2 / 3, 1 / 4, 3 / 4]) {
-        const x = leg.x1 + (leg.x2 - leg.x1) * t;
-        const y = leg.y1 + (leg.y2 - leg.y1) * t;
+        const [a, b] = leg.key.split('-');
+        const at = pointOnLeg(a, b, t);
+        const x = at.x;
+        const y = at.y;
         const near = (a: { x: number; y: number }, r: number) => {
           let dx = Math.abs(a.x - x) % VB_WIDTH;
           if (dx > VB_WIDTH / 2) dx = VB_WIDTH - dx;
@@ -831,7 +845,7 @@ export default function MapView({
         };
         if (PORTS.some(p => near(PORT_POINTS[p.id], 40))) continue;
         if (placed.some(c => near(c, 120))) continue;
-        out.set(leg.key, { x, y });
+        out.set(leg.key, { x, y, ux: at.ux, uy: at.uy });
         placed.push({ x, y });
         break;
       }
@@ -844,7 +858,10 @@ export default function MapView({
   const route = useMemo(() => {
     if (!plannedRoute || plannedRoute.length < 2) return null;
     const ids = plannedRoute.filter(id => PORT_POINTS[id]);
-    const pts = unwrapRun(ids.map(id => PORT_POINTS[id]));
+    // Along each leg's drawn course (map/paths.ts), as one continuous unwrapped run; a flag where
+    // each port falls on it.
+    const course = runPath(ids);
+    const pts = course.at.map(k => course.pts[k]);
     let run = 0;
     const flags = pts.map((p, i) => {
       if (i > 0) {
@@ -854,7 +871,7 @@ export default function MapView({
       }
       return { x: p.x, y: p.y, id: ids[i], run, last: i === pts.length - 1 };
     });
-    return { d: pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(''), flags };
+    return { d: pathD(course.pts), flags };
   }, [plannedRoute]);
 
   /**
@@ -1050,7 +1067,9 @@ export default function MapView({
       // A wharf's tag goes by the way her own jetty runs (a further wharf can take another bearing).
       const pp = PORT_POINTS[port];
       const jetty = wharf && pp ? { y: (c.y - pp.y) / (Math.hypot(c.x - pp.x, c.y - pp.y) || 1) } : wharfDirOf(port);
-      const seaward = roads ? roadsDirOf(port).y >= -0.2 : wharf ? jetty.y >= -0.2 : false;
+      // A quay's names go over the masts, or under the keels where its berth fan opens southward
+      // (map/labels.ts `seawardOf`), so they never lie back across the port.
+      const seaward = roads ? roadsDirOf(port).y >= -0.2 : wharf ? jetty.y >= -0.2 : seawardOf(port).y > 0.35;
       out.push({ key, port, roads, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open, seaward, wharf });
     }
     return out;
@@ -1062,7 +1081,7 @@ export default function MapView({
   const rawGeom = (st: Stack, below: boolean) =>
     st.roads || st.wharf
       ? berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift)
-      : berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift, PORT_POINTS[st.port]?.x);
+      : berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift, st.seaward ? undefined : PORT_POINTS[st.port]?.x);
   /** Whether a box (chart units) would sit off the top of the pane or under the HUD band (`inset.top`). */
   const offTop = (b: Box) => scale > 0 && (view.panY + b.y0 * view.zoom) * scale < insetTopPx + 4;
 
@@ -1079,7 +1098,7 @@ export default function MapView({
     const quayBoxes = new Map<string, Box>();
     for (const st of stacks) {
       if (st.roads || st.wharf) continue;
-      const below = offTop(rawGeom(st, false).box);
+      const below = st.seaward || offTop(rawGeom(st, false).box);
       quayBoxes.set(st.port, rawGeom(st, below).box);
       parts.push(`${st.key}|${below ? 1 : 0}|0`);
     }
@@ -1132,7 +1151,7 @@ export default function MapView({
   /** A tag's geometry where this frame puts it. */
   const stackGeom = (st: Stack) => {
     const pl = places.get(st.key);
-    return pl ? shiftTag(rawGeom(st, pl.below), pl.dx * lift) : rawGeom(st, false);
+    return pl ? shiftTag(rawGeom(st, pl.below), pl.dx * lift) : rawGeom(st, st.seaward && !st.roads && !st.wharf);
   };
 
   /**
@@ -1274,24 +1293,20 @@ export default function MapView({
     const sh = ships.find(x => x.id === raidArc.shipId);
     const v = sh && !sh.location ? sh.voyage : null;
     if (!v || v.legDistance <= 0) return null;
-    const from = PORT_POINTS[v.legFrom];
-    const to = PORT_POINTS[v.route[0]];
-    if (!from || !to) return null;
-    let dx = to.x - from.x;
-    if (dx > VB_WIDTH / 2) dx -= VB_WIDTH;
-    if (dx < -VB_WIDTH / 2) dx += VB_WIDTH;
-    const dy = to.y - from.y;
+    if (!PORT_POINTS[v.legFrom] || !PORT_POINTS[v.route[0]]) return null;
+    // Along the leg's drawn course (map/paths.ts); each end's cross-bar square to the course there.
     const made = 1 - v.legRemaining / v.legDistance;
     const r = raidArc.reach / v.legDistance;
     const t0 = Math.max(0, made - r);
     const t1 = Math.min(1, made + r);
-    const a = { x: from.x + dx * t0, y: from.y + dy * t0 };
-    const b = { x: from.x + dx * t1, y: from.y + dy * t1 };
-    const len = Math.hypot(dx, dy) || 1;
+    const pts = legSlice(v.legFrom, v.route[0], t0, t1);
+    const ea = pointOnLeg(v.legFrom, v.route[0], t0);
+    const eb = pointOnLeg(v.legFrom, v.route[0], t1);
+    const ends = [ea, eb].map(e => ({ x: e.x, y: e.y, nx: -e.uy, ny: e.ux }));
     const shifts = [0];
-    if (Math.min(a.x, b.x) < 0) shifts.push(VB_WIDTH);
-    if (Math.max(a.x, b.x) > VB_WIDTH) shifts.push(-VB_WIDTH);
-    return { shipId: raidArc.shipId, a, b, nx: -dy / len, ny: dx / len, shifts };
+    if (pts.some(p => p.x < 0)) shifts.push(VB_WIDTH);
+    if (pts.some(p => p.x > VB_WIDTH)) shifts.push(-VB_WIDTH);
+    return { shipId: raidArc.shipId, d: pathD(pts), ends, shifts };
   })();
 
   /** A fort's kind and the meanings it flies (map/PortFort.tsx). */
@@ -1375,17 +1390,17 @@ export default function MapView({
       ))}
       {drawnLegs.map(leg =>
         leg.storm >= 3 && stormSpots.has(leg.key)
-          ? (leg.wraps ? [0, leg.x2 > leg.x1 ? -VB_WIDTH : VB_WIDTH] : [0]).map(shift => {
-              // A storm cell drifting along the lane, with rain and, on the worst water, lightning.
-              const len = Math.hypot(leg.x2 - leg.x1, leg.y2 - leg.y1) || 1;
+          ? leg.shifts.map(shift => {
+              // A storm cell drifting along the lane (its course where it sits), with rain and, on
+              // the worst water, lightning.
               const at = stormSpots.get(leg.key)!;
               return root(`storm:${leg.key}:${shift}:${offset}`, offset,
                 <g transform={shift ? `translate(${shift} 0)` : undefined}>
                   <StormCell
                     x={at.x}
                     y={at.y}
-                    ux={(leg.x2 - leg.x1) / len}
-                    uy={(leg.y2 - leg.y1) / len}
+                    ux={at.ux}
+                    uy={at.uy}
                     severe={leg.storm >= 4}
                     lift={lift}
                     seed={hashOf(leg.key) % 1000}
@@ -1402,15 +1417,13 @@ export default function MapView({
       {drawnLegs.map(leg =>
         // A wrapping leg is drawn from each end, so whichever edge the viewport is looking at has
         // the line running off it.
-        (leg.wraps ? [0, leg.x2 > leg.x1 ? -VB_WIDTH : VB_WIDTH] : [0]).map(shift => (
+        leg.shifts.map(shift => (
           <g key={`${leg.key}:${shift}`} transform={shift ? `translate(${shift} 0)` : undefined}>
             {/* Lanes are faint until they matter: brighter, and numbered, only for the legs the
                 selected ship can take, the course being plotted and the port under the pointer. */}
-            <line
-              x1={leg.x1}
-              y1={leg.y1}
-              x2={leg.x2}
-              y2={leg.y2}
+            <path
+              d={leg.d}
+              fill="none"
               stroke={leg.piracy > 0 ? MARK.pirateLane : SEA.foam}
               strokeWidth={(activeLegs.has(leg.key) ? 1.2 : 0.8) * lift}
               strokeDasharray={leg.piracy > 0 ? `${2 * lift} ${4 * lift}` : `${4 * lift} ${6 * lift}`}
@@ -1419,8 +1432,8 @@ export default function MapView({
               data-lane={leg.piracy > 0 ? 'pirate' : 'plain'}
             />
             {activeLegs.has(leg.key) && <text
-              x={(leg.x1 + leg.x2) / 2}
-              y={(leg.y1 + leg.y2) / 2 - 6}
+              x={leg.mid.x}
+              y={leg.mid.y - 6}
               fill={SEA.foam}
               fontFamily={FONT.data}
               fontSize={9 * Math.min(lift, 1.3)}
@@ -1442,14 +1455,14 @@ export default function MapView({
                 layer); the worst pirate waters two thirds along, clear of the wind chevron and the
                 distance at the midpoint. */}
             {leg.piracy >= 2 && (
-              <BlackFlag x={leg.x1 + ((leg.x2 - leg.x1) * 2) / 3} y={leg.y1 + ((leg.y2 - leg.y1) * 2) / 3} lift={lift} />
+              <BlackFlag x={leg.twoThirds.x} y={leg.twoThirds.y} lift={lift} />
             )}
             {leg.piracy > 0 && activeLegs.has(leg.key) && (() => {
               // Crossed swords under the lane's midpoint, one per point of piracy: drawn, not a font glyph.
               const n = Math.min(3, leg.piracy);
               const k = Math.min(lift, 1.3);
-              const cx = (leg.x1 + leg.x2) / 2;
-              const cy = (leg.y1 + leg.y2) / 2 + 12 * k;
+              const cx = leg.mid.x;
+              const cy = leg.mid.y + 12 * k;
               return (
                 <g pointerEvents="none" data-lane-swords={n}>
                   {Array.from({ length: n }, (_, i) => (
@@ -1475,12 +1488,12 @@ export default function MapView({
         <g pointerEvents="none" data-raid-arc={arc.shipId}>
           {arc.shifts.map(sh => (
             <g key={sh} transform={sh ? `translate(${sh} 0)` : undefined}>
-              <line x1={arc.a.x} y1={arc.a.y} x2={arc.b.x} y2={arc.b.y} stroke={MARK.selectEdge} strokeWidth={7 * lift} strokeLinecap="round" opacity={0.45} />
-              <line x1={arc.a.x} y1={arc.a.y} x2={arc.b.x} y2={arc.b.y} stroke={KIT.loss} strokeWidth={3.2 * lift} strokeLinecap="round" />
-              {[arc.a, arc.b].map((e, i) => (
+              <path d={arc.d} fill="none" stroke={MARK.selectEdge} strokeWidth={7 * lift} strokeLinecap="round" strokeLinejoin="round" opacity={0.45} />
+              <path d={arc.d} fill="none" stroke={KIT.loss} strokeWidth={3.2 * lift} strokeLinecap="round" strokeLinejoin="round" />
+              {arc.ends.map((e, i) => (
                 <g key={i}>
-                  <line x1={e.x - arc.nx * 6 * lift} y1={e.y - arc.ny * 6 * lift} x2={e.x + arc.nx * 6 * lift} y2={e.y + arc.ny * 6 * lift} stroke={MARK.selectEdge} strokeWidth={3.4 * lift} strokeLinecap="round" />
-                  <line x1={e.x - arc.nx * 6 * lift} y1={e.y - arc.ny * 6 * lift} x2={e.x + arc.nx * 6 * lift} y2={e.y + arc.ny * 6 * lift} stroke={KIT.loss} strokeWidth={1.6 * lift} strokeLinecap="round" />
+                  <line x1={e.x - e.nx * 6 * lift} y1={e.y - e.ny * 6 * lift} x2={e.x + e.nx * 6 * lift} y2={e.y + e.ny * 6 * lift} stroke={MARK.selectEdge} strokeWidth={3.4 * lift} strokeLinecap="round" />
+                  <line x1={e.x - e.nx * 6 * lift} y1={e.y - e.ny * 6 * lift} x2={e.x + e.nx * 6 * lift} y2={e.y + e.ny * 6 * lift} stroke={KIT.loss} strokeWidth={1.6 * lift} strokeLinecap="round" />
                 </g>
               ))}
             </g>
@@ -1595,6 +1608,7 @@ export default function MapView({
                 phase={(idx * 0.37) % 1.5}
                 berths={berthPips(port.id)}
                 estab={estab.marks[port.id]}
+                pennant={pennantSide(port.id)}
               />
             </g>
             {/* The click target: invisible and larger than the mark, so a finger can find it. */}
@@ -2315,12 +2329,13 @@ function WindMark({
   lift?: number;
   active?: boolean;
   leg: {
-    x1: number; y1: number; x2: number; y2: number;
+    /** The lane's middle and its course there (a unit vector from the leg's first port onwards). */
+    mid: { x: number; y: number; ux: number; uy: number };
     fairWay: 'forward' | 'back' | null; strength: number; windLabel: string; becalmed: boolean;
   };
 }) {
-  const mx = (leg.x1 + leg.x2) / 2;
-  const my = (leg.y1 + leg.y2) / 2;
+  const mx = leg.mid.x;
+  const my = leg.mid.y;
   const k = Math.min(lift, 1.6);
   const opacity = active ? 0.95 : 0.6;
 
@@ -2336,7 +2351,7 @@ function WindMark({
   }
 
   const sign = leg.fairWay === 'forward' ? 1 : -1;
-  const angle = (Math.atan2((leg.y2 - leg.y1) * sign, (leg.x2 - leg.x1) * sign) * 180) / Math.PI;
+  const angle = (Math.atan2(leg.mid.uy * sign, leg.mid.ux * sign) * 180) / Math.PI;
   const size = (3 + leg.strength * 0.9) * k;
   const d = `M${-size} ${-size * 0.72} L${size} 0 L${-size} ${size * 0.72}`;
 
@@ -2422,7 +2437,7 @@ const ShipMarker = memo(function ShipMarker({
   const prevShip = useRef<Ship | null>(null);
   const sailSeq = useRef(0);
   // `baseMs` is the full-pace duration; the shared tween paces it.
-  const [sail, setSail] = useState<{ id: number; pts: Pt[]; baseMs: number } | null>(null);
+  const [sail, setSail] = useState<{ id: number; pts: Pt[]; stops: number[]; baseMs: number } | null>(null);
   useLayoutEffect(() => {
     const before = prevShip.current;
     prevShip.current = ship;
@@ -2434,13 +2449,15 @@ const ShipMarker = memo(function ShipMarker({
       setSail(null);
       return;
     }
-    const pts = unwrapPath([from, ...(via ?? []).map(id => PORT_POINTS[id]).filter(Boolean), pos]);
+    // Along each leg's drawn course (map/paths.ts), port by port; straight when the ports between
+    // cannot be told.
+    const { pts, stops } = passageCourse(before, ship, via, from, pos);
     const length = pathLength(pts);
     if (length < 0.5) return;
     // Long enough to read as a passage, short enough never to hold the eye.
     const baseMs = Math.min(950, Math.max(380, 260 + length * 1.2));
     if (paced(baseMs, pace) <= 0) return;
-    setSail({ id: ++sailSeq.current, pts, baseMs });
+    setSail({ id: ++sailSeq.current, pts, stops, baseMs });
     // `pos` is derived from `ship`; watching the anchor is watching her position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anchorOf(ship)]);
@@ -2449,7 +2466,7 @@ const ShipMarker = memo(function ShipMarker({
   const { t, playing: underWay, skip } = useTween(sail ? sail.id : null, sail ? sail.baseMs : 0);
   useSkipOnInput(underWay, skip);
   const eased = easeInOut(t);
-  const at = underWay && sail ? pointAlong(sail.pts, eased) : null;
+  const at = underWay && sail ? pointAlong(sail.pts, eased, sail.stops) : null;
   // The hop: she lifts a little off the water over each stretch between ports and settles at the
   // next, like a counter moved across a board. Her shadow stays on the water.
   const hop = at ? Math.min(5, (at.segLen * 0.04) / Math.max(lift, 0.01)) * Math.sin(Math.PI * at.segT) : 0;
@@ -2487,8 +2504,11 @@ const ShipMarker = memo(function ShipMarker({
   // At sea she may be fanned off a neighbour lying at almost the same spot (`fan`, display only).
   const fx = !ship.location && fan ? fan.x : 0;
   const fy = !ship.location && fan ? fan.y : 0;
-  const bx = anchorAt && pos ? anchorAt.x - pos.x : ship.location ? 13 * (lift - 1) + berth * 10 * lift : fx;
-  const by = anchorAt && pos ? anchorAt.y - pos.y : ship.location ? -13 * (lift - 1) - berth * 7 * lift : fy;
+  // At the quay she lies at her berth on the port's seaward side (map/labels.ts `berthSpot`).
+  const quayAt = !anchorAt && ship.location && pos ? berthSpot(ship.location, berth, lift) : null;
+  const at0 = anchorAt ?? quayAt;
+  const bx = at0 && pos ? at0.x - pos.x : fx;
+  const by = at0 && pos ? at0.y - pos.y : fy;
   const berthTransform = bx || by || lift !== 1 ? `translate(${bx} ${by}) scale(${lift})` : undefined;
   // Her name is drawn outside her: at sea by the sea-name layer (SeaNameLabel, over every sprite,
   // placed clear of her neighbours), in port by the quay's tag (BerthTag).
@@ -2498,12 +2518,10 @@ const ShipMarker = memo(function ShipMarker({
   return (
     <g pointerEvents="none" data-ship-id={ship.id}>
       {/* Where she has come from on this leg, so a rival's direction is readable at a glance. */}
-      {wake && (
-        <line
-          x1={wake.x}
-          y1={wake.y}
-          x2={x + fx}
-          y2={y + fy}
+      {wake && wake.length > 1 && (
+        <path
+          d={pathD([...wake.slice(0, -1), { x: x + fx, y: y + fy }])}
+          fill="none"
           stroke={colour}
           strokeWidth={(selected ? 2 : 1.3) * lift}
           strokeDasharray={`${3 * lift} ${4 * lift}`}
@@ -2954,58 +2972,143 @@ function pathLength(pts: Pt[]): number {
   return n;
 }
 
-/** The point a fraction `t` of the way along a polyline, and the heading of that stretch. */
-function pointAlong(pts: Pt[], t: number): Pt & { heading: number; segT: number; segLen: number } {
-  const total = pathLength(pts);
-  let left = total * Math.min(1, Math.max(0, t));
+/**
+ * The point a fraction `t` of the way along a polyline, the heading there (from the course a few
+ * samples either side, so a curve's fine samples never flicker her facing), and how far through the
+ * stretch between two ports she is (`stops`: the indices in `pts` where she passes a port; without
+ * them each segment is its own stretch).
+ */
+function pointAlong(pts: Pt[], t: number, stops?: number[]): Pt & { heading: number; segT: number; segLen: number } {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const total = cum[cum.length - 1] ?? 0;
+  const left = total * Math.min(1, Math.max(0, t));
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
-    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    const seg = cum[i] - cum[i - 1];
     if (seg === 0) continue;
-    if (left <= seg || i === pts.length - 1) {
-      const f = Math.min(1, left / seg);
+    if (left <= cum[i] || i === pts.length - 1) {
+      const f = Math.min(1, (left - cum[i - 1]) / seg);
+      const back = pts[Math.max(0, i - 3)];
+      const ahead = pts[Math.min(pts.length - 1, i + 2)];
+      const [hx, hy] = ahead.x === back.x && ahead.y === back.y ? [b.x - a.x, b.y - a.y] : [ahead.x - back.x, ahead.y - back.y];
+      let segT = f;
+      let segLen = seg;
+      if (stops && stops.length > 1) {
+        let k = 1;
+        while (k < stops.length - 1 && stops[k] < i) k++;
+        const s0 = cum[stops[k - 1]] ?? 0;
+        const s1 = cum[stops[k]] ?? total;
+        segLen = s1 - s0;
+        segT = segLen > 0 ? Math.min(1, Math.max(0, (left - s0) / segLen)) : 1;
+      }
       return {
         x: a.x + (b.x - a.x) * f,
         y: a.y + (b.y - a.y) * f,
-        heading: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 90,
-        segT: f,
-        segLen: seg,
+        heading: (Math.atan2(hy, hx) * 180) / Math.PI + 90,
+        segT,
+        segLen,
       };
     }
-    left -= seg;
   }
   const end = pts[pts.length - 1];
   return { ...end, heading: 0, segT: 1, segLen: 0 };
 }
 
+/**
+ * Her passage between two positions along the legs' drawn courses (map/paths.ts): the rest of the
+ * leg she was on, each leg through the ports she passed (`via`, from `waypointsBetween`), and the
+ * leg she is on now as far as she has made, ending at her berth in port. One continuous unwrapped
+ * run from `from` (where she was last drawn) to `to` (her place now), with the indices of the ports
+ * passed (`stops`, first and last included) for the hop. Without `via`, straight, as before.
+ */
+function passageCourse(before: Ship, after: Ship, via: PortId[] | null, from: Pt, to: Pt): { pts: Pt[]; stops: number[] } {
+  if (via === null) {
+    const pts = unwrapPath([from, to]);
+    return { pts, stops: [0, pts.length - 1] };
+  }
+  const pts: Pt[] = [{ x: from.x, y: from.y }];
+  const stops: number[] = [0];
+  /** Lay more course on, the copy of it nearest where the run has got to. */
+  const append = (more: PathPt[]) => {
+    if (!more.length) return;
+    const prev = pts[pts.length - 1];
+    const dx = Math.round((prev.x - more[0].x) / VB_WIDTH) * VB_WIDTH;
+    for (let i = 1; i < more.length; i++) pts.push({ x: more[i].x + dx, y: more[i].y });
+  };
+  const made = (v: NonNullable<Ship['voyage']>) => (v.legDistance > 0 ? 1 - v.legRemaining / v.legDistance : 0);
+  const bv = before.voyage;
+  const av = after.location ? null : after.voyage;
+  let cur: PortId | null = before.location ?? null;
+  if (bv && via.length === 0 && av && av.legFrom === bv.legFrom && av.route[0] === bv.route[0]) {
+    // Further along the same leg.
+    append(legSlice(bv.legFrom, bv.route[0], made(bv), made(av)));
+  } else {
+    if (bv) {
+      append(legSlice(bv.legFrom, bv.route[0], made(bv), 1));
+      cur = bv.route[0];
+      stops.push(pts.length - 1);
+    }
+    if (cur) append([PORT_POINTS[cur]]);
+    for (const id of via) {
+      if (!cur || id === cur) {
+        cur = id;
+        continue;
+      }
+      append(legCurve(cur, id).pts);
+      stops.push(pts.length - 1);
+      cur = id;
+    }
+    if (after.location) {
+      if (cur && after.location !== cur) {
+        append(legCurve(cur, after.location).pts);
+        stops.push(pts.length - 1);
+      }
+    } else if (av) {
+      if (cur && av.legFrom !== cur) {
+        append(legCurve(cur, av.legFrom).pts);
+        stops.push(pts.length - 1);
+      }
+      append(legSlice(av.legFrom, av.route[0], 0, made(av)));
+    }
+  }
+  // End exactly where she is drawn now (her berth, or her place on the leg), the near copy.
+  const prev = pts[pts.length - 1];
+  const end = { x: to.x + Math.round((prev.x - to.x) / VB_WIDTH) * VB_WIDTH, y: to.y };
+  if (Math.hypot(end.x - prev.x, end.y - prev.y) > 0.01) pts.push(end);
+  else pts[pts.length - 1] = end;
+  if (stops[stops.length - 1] !== pts.length - 1) stops.push(pts.length - 1);
+  return { pts, stops };
+}
+
 /** Where a ship is drawn, which way she heads, and the start of her leg for the wake. */
 function shipPosition(
   ship: Ship,
-): { x: number; y: number; heading: number; wake: { x: number; y: number } | null } | null {
+): { x: number; y: number; heading: number; wake: Pt[] | null } | null {
   let x: number;
   let y: number;
   let heading = 0;
-  let wake: { x: number; y: number } | null = null;
+  let wake: Pt[] | null = null;
 
   if (ship.location) {
     const p = PORT_POINTS[ship.location];
     if (!p) return null;
-    // Just off the quay so she never covers the port's own mark; in the roads, at anchor offshore.
-    const r = ship.roads ? roadsSpot(ship.location, 0, 1) : null;
-    x = r ? r.x : p.x + 13;
-    y = r ? r.y : p.y - 13;
+    // At her first berth on the port's seaward side, clear of its mark; in the roads, at anchor offshore.
+    const r = ship.roads ? roadsSpot(ship.location, 0, 1) : berthSpot(ship.location, 0, 1);
+    x = r.x;
+    y = r.y;
   } else if (ship.voyage) {
-    const from = PORT_POINTS[ship.voyage.legFrom];
-    const to = PORT_POINTS[ship.voyage.route[0]];
-    if (!from || !to) return null;
-    const progress =
-      ship.voyage.legDistance > 0 ? 1 - ship.voyage.legRemaining / ship.voyage.legDistance : 0;
-    const dx = wrapDx(from.x, to.x);
-    x = from.x + dx * progress;
-    y = from.y + (to.y - from.y) * progress;
-    heading = (Math.atan2(to.y - from.y, dx) * 180) / Math.PI + 90;
-    wake = { x: from.x, y: from.y };
+    const v = ship.voyage;
+    if (!PORT_POINTS[v.legFrom] || !PORT_POINTS[v.route[0]]) return null;
+    // Along the leg's drawn course (map/paths.ts), heading by its tangent where she is.
+    const progress = v.legDistance > 0 ? 1 - v.legRemaining / v.legDistance : 0;
+    const at = pointOnLeg(v.legFrom, v.route[0], progress);
+    x = at.x;
+    y = at.y;
+    heading = at.heading;
+    // The course she has sailed on this leg, for her wake.
+    wake = legSlice(v.legFrom, v.route[0], 0, progress);
   } else {
     return null;
   }
