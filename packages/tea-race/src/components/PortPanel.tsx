@@ -221,6 +221,16 @@ export default function PortPanel({
               ? { lots: warehouseAt(state, ship.ownerId, port.id), wharf: hasWharf(state, ship.ownerId, port.id), wharfShipId: wharfShip(state, ship.ownerId, port.id)?.id ?? null }
               : null
           }
+          rivals={
+            state
+              ? state.ships
+                  .filter(sh => sh.location === port.id && sh.ownerId !== ship.ownerId)
+                  .map(sh => {
+                    const c = state.captains.find(x => x.id === sh.ownerId);
+                    return { id: sh.id, name: sh.name, captain: c?.name ?? 'a rival', colour: c?.colour ?? 'var(--tr-hud-text-soft)', roads: !!sh.roads };
+                  })
+              : []
+          }
         />
       )}
 

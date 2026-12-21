@@ -161,6 +161,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
         text: `${captains.length} captains lie at ${
           HOME_PORT === 'liverpool' ? 'Liverpool' : HOME_PORT
         }. Five commissions are posted on the exchange.`,
+        port: HOME_PORT,
       },
     ],
   });

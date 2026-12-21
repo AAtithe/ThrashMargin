@@ -14,6 +14,15 @@ import { Bollard, GumTree, INK, Palm, Pine, SCENE, mix } from './figures';
  *
  * Original drawings. Colours are tokens or `mix` of two tokens, so every quay follows light and dark
  * mode; dark mode's lantern-lit windows come from --tr-ps-window, set by the scene's style block.
+ *
+ * Depth by night. The far shore is mixed toward `AIR` (--tr-ps-air), which is the sky by day and a
+ * darker night air in dark mode, so the hills stack as silhouettes against the horizon's glow instead
+ * of melting into it; moonlit rims (`tr-ps-rim`) pick out their crests, the roofs and the quay's edge,
+ * and lit windows throw a little glow (`tr-ps-winglow`). Both are hidden by day.
+ *
+ * Tall landmarks keep clear of the harbour master's bubble: the scene passes the bubble's lower-left
+ * corner (`Avoid`), and Table Mountain, the Sugarloaf, the peaks, the Andes and the pagoda or great
+ * dome are placed left of it, or squeezed or lowered when there is no room left of it.
  */
 
 export type QuayStyle = 'brick' | 'pagoda' | 'domes' | 'americas' | 'cape' | 'gum';
@@ -24,6 +33,39 @@ export const QUAY_BACK = 118;
 export const QUAY_FRONT = 132;
 export const QUAY_FACE = 150;
 const BASE = 119;
+
+/** The far shore's air: the sky by day, a darker night air in dark mode (the scene's style block). */
+const AIR = 'var(--tr-ps-air)';
+const RIM = 'tr-ps-rim';
+
+/**
+ * The harbour master's bubble, in viewBox units: anything drawn above `y` must stay left of `x`.
+ * Null when there is no bubble to keep clear of.
+ */
+export type Avoid = { x: number; y: number } | null;
+
+/** A landmark's tall parts: each spans L..R and rises to `top`. */
+type Part = { L: number; R: number; top: number };
+
+/**
+ * The transform that keeps a landmark's tall parts clear of the bubble: none if they already are,
+ * else a shift left, and a squeeze when the shift would run it off the scene. `foot` is the left end
+ * of the whole shape, which may run a little past the scene's edge but not far.
+ */
+function clearOf(parts: Part[], foot: number, avoid: Avoid): string | undefined {
+  if (!avoid) return undefined;
+  const hit = parts.filter(p => p.top < avoid.y);
+  if (!hit.length) return undefined;
+  const R = Math.max(...hit.map(p => p.R));
+  const limit = avoid.x - 6;
+  if (R <= limit) return undefined;
+  const d = R - limit;
+  const minFoot = -18;
+  if (foot - d >= minFoot) return `translate(${(-d).toFixed(2)} 0)`;
+  // Squeeze foot..R into minFoot..limit, never below half width.
+  const k = Math.max(0.5, (limit - minFoot) / Math.max(1, R - foot));
+  return `translate(${(minFoot - foot * k).toFixed(2)} 0) scale(${k.toFixed(3)} 1)`;
+}
 
 const STYLE_BY_REGION: Record<string, QuayStyle> = {
   britain: 'brick',
@@ -80,19 +122,28 @@ function rng(seed: number) {
 
 const fill = (c: string) => ({ fill: c });
 
-/** A soft range of hills across the width: `n` crests between `lo` and `hi`. */
-function hills(vw: number, base: number, lo: number, hi: number, n: number, r: () => number): string {
+/**
+ * A soft range of hills across the width: `n` crests between `lo` and `hi`. `d` is the filled shape,
+ * `crest` its top line alone, for the moonlit rim.
+ */
+function hills(vw: number, base: number, lo: number, hi: number, n: number, r: () => number): { d: string; crest: string } {
   const pts: [number, number][] = [];
   const step = vw / n;
   for (let i = 0; i <= n + 1; i++) pts.push([i * step - step * 0.3 + r() * step * 0.4, lo + (hi - lo) * r()]);
-  let d = `M-10 ${base} L-10 ${pts[0][1]}`;
+  let crest = `M-10 ${pts[0][1]}`;
   for (let i = 0; i < pts.length - 1; i++) {
     const [x1, y1] = pts[i];
     const [x2, y2] = pts[i + 1];
-    d += ` Q${x1 + (x2 - x1) / 2} ${Math.min(y1, y2) - 3} ${x2} ${y2}`;
+    crest += ` Q${x1 + (x2 - x1) / 2} ${Math.min(y1, y2) - 3} ${x2} ${y2}`;
   }
-  return `${d} L${vw + 10} ${pts[pts.length - 1][1]} L${vw + 10} ${base} Z`;
+  crest += ` L${vw + 10} ${pts[pts.length - 1][1]}`;
+  return { d: `M-10 ${base} L${crest.slice(1)} L${vw + 10} ${base} Z`, crest };
 }
+
+/** A moonlit rim along a crest or roof line: drawn only in dark mode. */
+const rim = (key: string, d: string, w = 0.6, o = 0.55) => (
+  <path key={key} className={RIM} d={d} fill="none" stroke={HUD.sail} strokeWidth={w} strokeOpacity={o} strokeLinejoin="round" strokeLinecap="round" />
+);
 
 function windows(x: number, top: number, w: number, rows: number, cols: number, arch = false): ReactNode[] {
   const out: ReactNode[] = [];
@@ -101,6 +152,8 @@ function windows(x: number, top: number, w: number, rows: number, cols: number, 
     for (let c = 0; c < cols; c++) {
       const wx = x + gx * c + gx / 2 - 1.5;
       const wy = top + r * 9;
+      // By night each lit window throws a little glow onto its wall.
+      out.push(<rect key={`g${r}-${c}`} className="tr-ps-winglow" x={wx - 1.4} y={wy - 1.2} width={5.8} height={6.8} rx={1.6} style={fill(SCENE.glow)} />);
       out.push(
         arch ? (
           <path key={`${r}-${c}`} d={`M${wx} ${wy + 5} v-3 a1.5 1.5 0 0 1 3 0 v3 Z`} style={fill(SCENE.window)} stroke={INK} strokeWidth={0.3} />
@@ -117,52 +170,74 @@ function windows(x: number, top: number, w: number, rows: number, cols: number, 
 // Far shores
 // ---------------------------------------------------------------------------
 
-function farShore(look: QuayLook, vw: number): ReactNode {
+function farShore(look: QuayLook, vw: number, avoid: Avoid): ReactNode {
   const r = rng(look.seed);
-  const haze1 = mix(HUD.jungle, HUD.sky, look.style === 'pagoda' ? 22 : 26);
-  const haze2 = mix(HUD.jungle, HUD.sky, 46);
+  const haze1 = mix(HUD.jungle, AIR, look.style === 'pagoda' ? 22 : 26);
+  const haze2 = mix(HUD.jungle, AIR, 46);
   const steep = look.style === 'pagoda';
-  const layers: ReactNode[] = [
-    <path key="h1" d={hills(vw, HORIZON + 1, steep ? 52 : 70, steep ? 76 : 84, steep ? 7 : 4, r)} style={fill(haze1)} />,
-  ];
+  const h1 = hills(vw, HORIZON + 1, steep ? 52 : 70, steep ? 76 : 84, steep ? 7 : 4, r);
+  const layers: ReactNode[] = [<path key="h1" d={h1.d} style={fill(haze1)} />, rim('h1r', h1.crest, 0.5, 0.4)];
   const m = look.mountain;
   if (m === 'table') {
     const x = vw * 0.18;
+    const at = clearOf([{ L: x - 10, R: x + 64, top: 57 }, { L: x + 92, R: x + 108, top: 66 }], x - 30, avoid);
     layers.push(
-      <g key="table">
-        <path d={`M${x - 30} ${HORIZON} L${x - 10} 58 L${x + 62} 57 L${x + 80} 74 L${x + 92} ${HORIZON} Z`} style={fill(mix(HUD.jungle, HUD.sky, 38))} />
-        <path d={`M${x - 10} 58 L${x + 62} 57 L${x + 64} 61 L${x - 9} 62 Z`} style={fill(mix(HUD.sail, HUD.sky, 30))} opacity={0.8} />
+      <g key="table" transform={at}>
+        <path d={`M${x - 30} ${HORIZON} L${x - 10} 58 L${x + 62} 57 L${x + 80} 74 L${x + 92} ${HORIZON} Z`} style={fill(mix(HUD.jungle, AIR, 38))} />
+        <path d={`M${x - 10} 58 L${x + 62} 57 L${x + 64} 61 L${x - 9} 62 Z`} style={fill(mix(HUD.sail, AIR, 30))} opacity={0.8} />
         {/* The tablecloth: cloud spilling over the flat top. */}
         <path className="tr-ps-anim tr-ps-drift-far" d={`M${x - 6} 58 q8 -6 20 -3 q10 -5 22 -1 q12 -4 24 2 q-30 4 -66 2 Z`} fill={HUD.sail} opacity={0.85} />
-        <path d={`M${x + 84} ${HORIZON} L${x + 96} 66 Q${x + 100} 60 ${x + 104} 66 L${x + 118} ${HORIZON} Z`} style={fill(mix(HUD.jungle, HUD.sky, 34))} />
+        <path d={`M${x + 84} ${HORIZON} L${x + 96} 66 Q${x + 100} 60 ${x + 104} 66 L${x + 118} ${HORIZON} Z`} style={fill(mix(HUD.jungle, AIR, 34))} />
+        {rim('tr', `M${x - 22} 74 L${x - 10} 58 L${x + 62} 57 L${x + 72} 66`, 0.7)}
+        {rim('lr', `M${x + 90} 76 L${x + 96} 66 Q${x + 100} 60 ${x + 104} 66 L${x + 110} 76`)}
       </g>,
     );
   } else if (m === 'sugarloaf') {
     const x = vw * 0.22;
+    const at = clearOf([{ L: x - 8, R: x + 8, top: 46 }, { L: x + 52, R: x + 86, top: 42 }], x - 16, avoid);
     layers.push(
-      <path key="sl" d={`M${x - 16} ${HORIZON} Q${x - 10} 48 ${x} 46 Q${x + 9} 48 ${x + 15} ${HORIZON} Z`} style={fill(mix(HUD.jungle, HUD.sky, 40))} />,
-      <path key="sl2" d={`M${x + 40} ${HORIZON} Q${x + 60} 40 ${x + 70} 44 Q${x + 84} 60 ${x + 100} ${HORIZON} Z`} style={fill(mix(HUD.jungle, HUD.sky, 30))} />,
+      <g key="sl" transform={at}>
+        <path d={`M${x + 40} ${HORIZON} Q${x + 60} 40 ${x + 70} 44 Q${x + 84} 60 ${x + 100} ${HORIZON} Z`} style={fill(mix(HUD.jungle, AIR, 30))} />
+        <path d={`M${x - 16} ${HORIZON} Q${x - 10} 48 ${x} 46 Q${x + 9} 48 ${x + 15} ${HORIZON} Z`} style={fill(mix(HUD.jungle, AIR, 40))} />
+        {rim('slr', `M${x - 13} 70 Q${x - 10} 48 ${x} 46 Q${x + 4} 47 ${x + 7} 52`, 0.7)}
+        {rim('sl2r', `M${x + 50} 62 Q${x + 60} 42 ${x + 70} 44 Q${x + 76} 50 ${x + 80} 56`)}
+      </g>,
     );
   } else if (m === 'andes') {
-    const peaks = [0.1, 0.32, 0.55, 0.8].map(t => t * vw);
+    // A peak under the bubble is drawn lower, so its snow stays in sight below it.
+    const peaks = [0.1, 0.32, 0.55, 0.8].map((t, i) => {
+      const px = t * vw;
+      const natural = 42 + i * 4;
+      const under = avoid && px + 14 > avoid.x && natural < avoid.y + 3;
+      return { px, top: under ? Math.min(HORIZON - 18, avoid.y + 4) : natural };
+    });
     layers.push(
       <g key="andes">
-        {peaks.map((px, i) => (
-          <g key={i}>
-            <path d={`M${px - 40} ${HORIZON} L${px} ${42 + i * 4} L${px + 44} ${HORIZON} Z`} style={fill(mix(HUD.seaDeep, HUD.sky, 26))} />
-            <path d={`M${px - 10} ${50 + i * 4} L${px} ${42 + i * 4} L${px + 11} ${51 + i * 4} L${px + 5} ${49 + i * 4} L${px} ${53 + i * 4} L${px - 5} ${49 + i * 4} Z`} fill={HUD.sail} opacity={0.9} />
-          </g>
-        ))}
+        {peaks.map(({ px, top }, i) => {
+          const sp = (HORIZON - top) / (HORIZON - 42 - i * 4);
+          return (
+            <g key={i}>
+              <path d={`M${px - 40 * sp} ${HORIZON} L${px} ${top} L${px + 44 * sp} ${HORIZON} Z`} style={fill(mix(HUD.seaDeep, AIR, 26))} />
+              <path d={`M${px - 10 * sp} ${top + 8 * sp} L${px} ${top} L${px + 11 * sp} ${top + 9 * sp} L${px + 5 * sp} ${top + 7 * sp} L${px} ${top + 11 * sp} L${px - 5 * sp} ${top + 7 * sp} Z`} fill={HUD.sail} opacity={0.9} />
+              {rim(`ar${i}`, `M${px - 24 * sp} ${top + 20 * sp} L${px} ${top}`, 0.7, 0.6)}
+            </g>
+          );
+        })}
       </g>,
     );
   } else if (m === 'peaks') {
+    const at = clearOf([{ L: vw * 0.08, R: vw * 0.46, top: 48 }], -10, avoid);
     layers.push(
-      <path key="pk" d={`M-10 ${HORIZON} L${vw * 0.12} 54 L${vw * 0.2} 64 L${vw * 0.3} 48 L${vw * 0.42} 68 L${vw * 0.55} ${HORIZON} Z`} style={fill(mix(HUD.jungle, HUD.sky, 38))} />,
+      <g key="pk" transform={at}>
+        <path d={`M-10 ${HORIZON} L${vw * 0.12} 54 L${vw * 0.2} 64 L${vw * 0.3} 48 L${vw * 0.42} 68 L${vw * 0.55} ${HORIZON} Z`} style={fill(mix(HUD.jungle, AIR, 38))} />
+        {rim('pkr', `M${vw * 0.04} 66 L${vw * 0.12} 54 L${vw * 0.2} 64 L${vw * 0.3} 48 L${vw * 0.36} 58`, 0.7)}
+      </g>,
     );
   }
-  layers.push(<path key="h2" d={hills(vw, HORIZON + 1, 80, 88, 5, r)} style={fill(haze2)} />);
-  // A distant landmark on the near hills: a spire, a pagoda, a dome.
-  const lx = vw * 0.34;
+  const h2 = hills(vw, HORIZON + 1, 80, 88, 5, r);
+  layers.push(<path key="h2" d={h2.d} style={fill(haze2)} />, rim('h2r', h2.crest, 0.5, 0.35));
+  // A distant landmark on the near hills: a spire, a pagoda, a dome, kept left of the bubble.
+  const lx = avoid && avoid.y > 62 ? Math.max(vw * 0.12, Math.min(vw * 0.34, avoid.x - 34)) : vw * 0.34;
   if (look.style === 'brick') {
     layers.push(
       <g key="spire" style={fill(haze2)}>
@@ -173,7 +248,7 @@ function farShore(look: QuayLook, vw: number): ReactNode {
     );
   } else if (look.style === 'pagoda') {
     layers.push(
-      <g key="far-pagoda" style={fill(mix(HUD.jungle, HUD.sky, 34))}>
+      <g key="far-pagoda" style={fill(mix(HUD.jungle, AIR, 34))}>
         {[0, 1, 2, 3].map(t => (
           <path key={t} d={`M${lx - 7 + t * 1.4} ${70 - t * 5} h${14 - t * 2.8} l1.6 -1.4 h${-17.2 + t * 2.8} Z M${lx - 4 + t} ${70 - t * 5} h${8 - t * 2} v3.6 h${-8 + t * 2} Z`} />
         ))}
@@ -188,7 +263,7 @@ function farShore(look: QuayLook, vw: number): ReactNode {
     );
   }
   if (look.palms || look.style === 'gum') {
-    const tint = mix(HUD.jungleDark, HUD.sky, 52);
+    const tint = mix(HUD.jungleDark, AIR, 52);
     for (let i = 0; i < 6; i++) {
       const tx = vw * (0.05 + i * 0.17) + r() * 10;
       layers.push(
@@ -286,6 +361,7 @@ function brickWarehouse(x: number, w: number, h: number, south: boolean, kind: n
       <g key={key}>
         <rect x={x} y={top} width={w} height={h} style={fill(wall)} stroke={INK} strokeWidth={0.5} />
         <path d={`M${x - 2} ${top + 0.4} L${x + 5} ${top - 6} H${x + w - 5} L${x + w + 2} ${top + 0.4} Z`} style={fill(roof)} stroke={INK} strokeWidth={0.45} />
+        {rim('r', `M${x - 1.6} ${top - 0.2} L${x + 5} ${top - 6.4} H${x + w - 5}`)}
         {[0.3, 0.6].map(t => <path key={t} d={`M${x + 2 + t * 4} ${top - 2.6 + t} H${x + w - 2 - t * 4}`} stroke={INK} strokeWidth={0.25} opacity={0.4} />)}
         {windows(x + 2, top + 4, w - 4, Math.max(1, Math.floor((h - 10) / 9)), Math.max(2, Math.round(w / 10)))}
         <rect x={x + w / 2 - 2.8} y={BASE - 9} width={5.6} height={9} fill={HUD.jungleDark} stroke={INK} strokeWidth={0.3} />
@@ -306,10 +382,14 @@ function brickWarehouse(x: number, w: number, h: number, south: boolean, kind: n
       )}
       <path d={`M${x + w * 0.8} ${BASE} V${top} H${x + w} V${BASE} Z`} style={fill(wallShade)} opacity={0.55} />
       {gable ? (
-        <path d={`M${x - 2} ${top + 0.6} L${x + w / 2} ${top - w * 0.3 - 1.4} L${x + w + 2} ${top + 0.6}`} fill="none" style={{ stroke: roof }} strokeWidth={2.4} strokeLinejoin="round" />
+        <>
+          <path d={`M${x - 2} ${top + 0.6} L${x + w / 2} ${top - w * 0.3 - 1.4} L${x + w + 2} ${top + 0.6}`} fill="none" style={{ stroke: roof }} strokeWidth={2.4} strokeLinejoin="round" />
+          {rim('r', `M${x - 2} ${top - 0.7} L${x + w / 2} ${top - w * 0.3 - 2.7}`)}
+        </>
       ) : (
         <>
           <rect x={x - 1.4} y={top - 4.6} width={w + 2.8} height={2.2} style={fill(mix(HUD.sailShade, HUD.woodDark, 70))} stroke={INK} strokeWidth={0.35} />
+          {rim('r', `M${x - 1.4} ${top - 4.8} H${x + w + 1.4}`)}
           <rect x={x + w * 0.2} y={top + 0.6} width={w * 0.6} height={3.4} style={fill(mix(HUD.sail, HUD.sailShade, 60))} stroke={INK} strokeWidth={0.3} />
         </>
       )}
@@ -353,6 +433,7 @@ function godown(x: number, w: number, h: number, key: string): ReactNode {
         strokeWidth={0.5}
       />
       <path d={`M${x + 6} ${top - 7} H${x + w - 6}`} stroke={HUD.brass} strokeWidth={0.8} />
+      {rim('r', `M${x - 4.6} ${top + 0.4} Q${x + 2} ${top - 1.6} ${x + 6} ${top - 7.6} H${x + w - 6}`)}
       {[0.25, 0.5, 0.75].map(t => (
         <rect key={t} x={x + w * t - 2.6} y={BASE - 13} width={5.2} height={8} fill={HUD.seal} stroke={INK} strokeWidth={0.3} />
       ))}
@@ -399,6 +480,7 @@ function domeHall(x: number, w: number, key: string, big: boolean): ReactNode {
       <path d={`M${x + w / 2 - dr} ${top} Q${x + w / 2 - dr - 2} ${top - dr * 1.1} ${x + w / 2} ${top - dr * 1.9} Q${x + w / 2 + dr + 2} ${top - dr * 1.1} ${x + w / 2 + dr} ${top} Z`} style={fill(big ? mix(HUD.sail, HUD.sky, 85) : wall)} stroke={INK} strokeWidth={0.5} />
       <path d={`M${x + w / 2 - dr * 0.5} ${top - dr * 0.4} Q${x + w / 2 - dr * 0.6} ${top - dr * 1.2} ${x + w / 2} ${top - dr * 1.7}`} fill="none" stroke={HUD.sail} strokeOpacity={0.6} strokeWidth={0.9} />
       <path d={`M${x + w / 2} ${top - dr * 1.9} v-3`} stroke={HUD.brass} strokeWidth={0.9} />
+      {rim('r', `M${x + w / 2 - dr - 0.6} ${top - dr * 0.5} Q${x + w / 2 - dr - 2} ${top - dr * 1.2} ${x + w / 2} ${top - dr * 1.9}`)}
       {big &&
         [x + 3, x + w - 3].map(cx => (
           <g key={cx}>
@@ -419,6 +501,7 @@ function clapboard(x: number, w: number, h: number, paint: string, balcony: bool
         <path key={i} d={`M${x} ${top + 3 + i * 3} h${w}`} stroke={INK} strokeWidth={0.2} opacity={0.3} />
       ))}
       <path d={`M${x - 1.6} ${top + 0.8} L${x + w / 2} ${top - 7.8} L${x + w + 1.6} ${top + 0.8}`} fill="none" stroke={HUD.woodDark} strokeWidth={1.8} strokeLinejoin="round" />
+      {rim('r', `M${x - 1.6} ${top - 0.3} L${x + w / 2} ${top - 8.9}`)}
       {windows(x + 1, top + 3, w - 2, Math.floor((h - 9) / 9), Math.max(2, Math.round(w / 9)))}
       <rect x={x + w / 2 - 3} y={BASE - 9} width={6} height={9} fill={HUD.woodDark} stroke={INK} strokeWidth={0.3} />
       {balcony && <path d={`M${x} ${top + h * 0.45} h${w} M${x} ${top + h * 0.45 + 3} h${w} ${Array.from({ length: Math.round(w / 3) }, (_, i) => `M${x + i * 3 + 1.5} ${top + h * 0.45} v3`).join(' ')}`} stroke={INK} strokeWidth={0.4} />}
@@ -434,6 +517,7 @@ function capeGable(x: number, w: number, h: number, key: string): ReactNode {
       <rect x={x} y={top} width={w} height={h} style={fill(white)} stroke={INK} strokeWidth={0.5} />
       {/* The curved Cape Dutch gable over the door. */}
       <path d={`M${x + w / 2 - 7} ${top} q-1 -3 2 -4 q0 -4 5 -5 q5 1 5 5 q3 1 2 4 Z`} style={fill(white)} stroke={INK} strokeWidth={0.5} />
+      {rim('r', `M${x + w / 2 - 7.4} ${top - 0.6} q-0.6 -2.6 2 -3.8 q0 -4 5.4 -5.4`)}
       <path d={`M${x - 2} ${top + 0.5} L${x + w / 2 - 7} ${top - 3} M${x + w + 2} ${top + 0.5} L${x + w / 2 + 7} ${top - 3}`} stroke={mix(HUD.woodDark, HUD.sailShade, 70)} strokeWidth={2.6} strokeLinecap="round" />
       <rect x={x + w / 2 - 2.8} y={BASE - 10} width={5.6} height={10} fill={HUD.jungleDark} stroke={INK} strokeWidth={0.3} />
       {windows(x + 1, top + 4, w / 2 - 5, Math.max(1, Math.floor((h - 8) / 9)), 1)}
@@ -452,6 +536,7 @@ function bondStore(x: number, w: number, h: number, key: string): ReactNode {
         <path key={i} d={`M${x} ${top + 4 + i * 4} h${w}`} stroke={INK} strokeWidth={0.2} opacity={0.3} />
       ))}
       <path d={`M${x - 2} ${top + 0.5} L${x + 4} ${top - 6} H${x + w - 4} L${x + w + 2} ${top + 0.5} Z`} style={fill(mix(HUD.seaDeep, HUD.sail, 55))} stroke={INK} strokeWidth={0.4} />
+      {rim('r', `M${x - 1.6} ${top - 0.2} L${x + 4} ${top - 6.4} H${x + w - 4}`)}
       {Array.from({ length: Math.round(w / 3) }, (_, i) => (
         <path key={`c${i}`} d={`M${x + 2 + i * 3} ${top - 5} v5`} stroke={INK} strokeWidth={0.2} opacity={0.4} />
       ))}
@@ -461,15 +546,19 @@ function bondStore(x: number, w: number, h: number, key: string): ReactNode {
   );
 }
 
-function buildings(look: QuayLook, vw: number, qx: number, hang: string): ReactNode {
+function buildings(look: QuayLook, vw: number, qx: number, hang: string, avoid: Avoid): ReactNode {
   const r = rng(look.seed ^ 0x5bd1);
   const out: ReactNode[] = [];
   const trees: ReactNode[] = [];
   let x = qx + 12;
   const end = vw + 8;
   let i = 0;
-  // The tall landmark goes left of centre, where the harbour master's speech never covers it.
-  const landmarkAt = qx + Math.min(70, (vw - qx) * 0.28);
+  // The tall landmark goes left of centre, and left of the harbour master's bubble when it reaches
+  // down that far (the pagoda's finial stands at 50, the great dome's at 74).
+  const tallTop = look.style === 'pagoda' ? 50 : 74;
+  const tallW = look.style === 'pagoda' ? 26 : 42;
+  let landmarkAt = qx + Math.min(70, (vw - qx) * 0.28);
+  if (avoid && avoid.y > tallTop) landmarkAt = Math.max(qx + 12, Math.min(landmarkAt, avoid.x - tallW - 6));
   let landmarkDone = false;
   while (x < end) {
     if (!landmarkDone && x + 20 > landmarkAt) {
@@ -569,6 +658,7 @@ function quayBody(look: QuayLook, vw: number, qx: number): ReactNode {
     out.push(<path key="pv-row" d={`M${qx + 2} ${QUAY_BACK + 8.5} H${vw + 2}`} stroke={INK} strokeWidth={0.22} opacity={0.2} />);
   }
   out.push(<path key="lip" d={`M${qx + 4} ${QUAY_BACK} H${vw + 2}`} stroke={INK} strokeWidth={0.5} opacity={0.5} />);
+  out.push(rim('front-rim', `M${qx - 3} ${QUAY_FRONT + 0.3} H${vw + 2}`, 0.6, 0.5));
   out.push(<path key="light" d={`M${qx - 3} ${QUAY_FRONT - 0.6} H${vw + 2}`} stroke={HUD.sail} strokeWidth={0.8} opacity={0.45} />);
   if (timber) {
     for (let y = QUAY_BACK + 3; y < QUAY_FRONT; y += 3.4) out.push(<path key={`pl${y}`} d={`M${qx} ${y} H${vw + 2}`} stroke={INK} strokeWidth={0.25} opacity={0.35} />);
@@ -650,11 +740,11 @@ export interface QuayLayers {
 }
 
 /** Every layer of one port's waterfront, for a scene `vw` units wide with the quay starting at `qx`. */
-export function quayLayers(look: QuayLook, vw: number, qx: number, hang: string): QuayLayers {
+export function quayLayers(look: QuayLook, vw: number, qx: number, hang: string, avoid: Avoid = null): QuayLayers {
   return {
-    far: farShore(look, vw),
+    far: farShore(look, vw, avoid),
     bay: bayVessel(look, Math.max(26, qx * 0.55)),
-    mid: buildings(look, vw, qx, hang),
+    mid: buildings(look, vw, qx, hang, avoid),
     quay: quayBody(look, vw, qx),
     fore: foreground(look),
   };

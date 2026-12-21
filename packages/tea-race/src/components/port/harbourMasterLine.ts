@@ -14,6 +14,11 @@ export interface MasterLine {
   /** A second, shorter sentence: weather or pirates beyond the harbour mouth, if any. */
   warning: string | null;
   tone: MasterTone;
+  /**
+   * The same news in a few words, for the one-line bubble a narrow scene shows (HarbourScene): the
+   * figure and the good, without the courtesies. The warning rides beside it unchanged.
+   */
+  short: string;
 }
 
 const list = (names: string[]) =>
@@ -55,6 +60,7 @@ export function harbourMasterLine({
     const best = landing.reduce((a, b) => (payoutFor(b.c) * b.units > payoutFor(a.c) * a.units ? b : a));
     return {
       text: `Your ${goodName(best.c.good)} ${isAre(best.c.good)} wanted on this quay, Captain: ${money(payoutFor(best.c) * best.units)} waiting.`,
+      short: `${money(payoutFor(best.c) * best.units)} waiting for your ${goodName(best.c.good)}.`,
       warning,
       tone: 'news',
     };
@@ -65,6 +71,7 @@ export function harbourMasterLine({
   if (wantedHere.length > 0) {
     return {
       text: `The exchange wants ${list(wantedHere.slice(0, 2).map(goodName))} landed here. Bring some, Captain.`,
+      short: `${list(wantedHere.slice(0, 2).map(goodName))} wanted here.`,
       warning,
       tone: 'news',
     };
@@ -77,6 +84,7 @@ export function harbourMasterLine({
     const dest = open.find(c => c.good === g)?.destination;
     return {
       text: `${goodName(g)} ${isAre(g)} wanted${dest ? ` at ${portName(dest)}` : ''}. We have ${itThem(g)} at ${money(priceFor(port.id, g))} a lot.`,
+      short: `${goodName(g)} ${money(priceFor(port.id, g))}, wanted${dest ? ` at ${portName(dest)}` : ''}.`,
       warning,
       tone: 'news',
     };
@@ -86,6 +94,7 @@ export function harbourMasterLine({
   if (port.supplies.length === 0) {
     return {
       text: `Nothing to lade here, Captain. We buy ${list(port.demands.slice(0, 3).map(goodName)) || 'little'}.`,
+      short: `Nothing to lade. Buys ${list(port.demands.slice(0, 2).map(goodName)) || 'little'}.`,
       warning,
       tone: 'plain',
     };
@@ -100,6 +109,7 @@ export function harbourMasterLine({
     text: cheap.length
       ? `Cheap today: ${goodName(pick)} at ${money(priceFor(port.id, pick))} a lot, under the reckoning.`
       : `Fair winds, Captain. ${goodName(pick)} here at ${money(priceFor(port.id, pick))} a lot.`,
+    short: cheap.length ? `Cheap: ${goodName(pick)} ${money(priceFor(port.id, pick))}.` : `${goodName(pick)} ${money(priceFor(port.id, pick))} a lot.`,
     warning,
     tone: cheap.length ? 'news' : 'plain',
   };

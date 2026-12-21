@@ -20,7 +20,7 @@ import { goodName, portName } from '../../sim/content';
 import { BOUNTY_PER_UNIT, GLUT_FACTOR, SHORTAGE_FACTOR } from '../../sim/events';
 import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH } from '../../sim/rules';
 import type { Captain, GameState, GoodId, LogEntry, LogKind, PortId, WorldEvent } from '../../sim/types';
-import { portInText } from './geo';
+import { portOfLog } from '../../sim/logPort';
 import { IconBounty, IconContested, IconDeclare, IconEmbargo, IconEscort, IconFold, IconGlut, IconInsure, IconPrivateer, IconRaid, IconShortage, IconStrike, IconWarehouse, IconWharf } from './HudIcons';
 import { isUpgradeLine, isWharfArrival, upgradeTone } from './upgrades';
 
@@ -151,14 +151,14 @@ export function groupLines(entries: LogEntry[]): Line[] {
         g.line.key = e.seq;
         continue;
       }
-      const line: Line = { key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portInText(at) };
+      const line: Line = { key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portOfLog(e) };
       buys.set(k, { line, goods: new Map([[good, 1]]), total: Number(price.replace(/,/g, '')), ship, at });
       out.push(line);
       continue;
     }
     const d = e.data;
     const quay: Line['quay'] = d?.displaced !== undefined ? { kind: 'bid', displaced: String(d.displaced) } : d?.roads ? { kind: 'roads' } : undefined;
-    out.push({ key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portInText(e.text), ...(quay ? { quay } : {}), ...(d ? { data: d } : {}) });
+    out.push({ key: e.seq, seqs: [e.seq], kind: e.kind, captainId: e.captainId, text: e.text, port: portOfLog(e), ...(quay ? { quay } : {}), ...(d ? { data: d } : {}) });
   }
   for (const g of buys.values()) {
     if (g.line.seqs.length < 2) continue;

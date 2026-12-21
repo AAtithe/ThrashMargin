@@ -65,6 +65,11 @@ export const MARK = {
   rivalRing: 'var(--tr-rival-ring, #fff6e2)',
   /** A struck port's grey flag. */
   struck: 'var(--tr-struck, #8b8f93)',
+  /**
+   * A fort's stone (walls and towers). The rope colour in light; in dark the rope token is dimmed for
+   * the HUD's wood and the forts sank into the dark land, so the chart keeps a lit stone of its own.
+   */
+  fortStone: 'var(--tr-fort-stone, #c9a86a)',
 } as const;
 
 /**
@@ -74,12 +79,12 @@ export const MARK = {
 export const LINE = { ink: KIT.woodEdge, w: 0.6, spar: 0.8, pole: 0.9 } as const;
 
 /**
- * Mode-aware default for the one chart token styles.css does not carry (a struck port's grey flag),
+ * Mode-aware defaults for the chart tokens styles.css does not carry (a struck port's grey flag, a fort's stone),
  * in a cascade layer so that any value set in styles.css wins. Injected by MapStyles. Every other
- * chart token now lives in both blocks of styles.css.
+ * chart token lives in both blocks of styles.css.
  */
 export const CHART_TOKEN_DEFAULTS = `
 @layer tr-chart-defaults{
-:root{--tr-struck:#8b8f93}
-:root[data-theme="dark"]{--tr-struck:#7d858c}
+:root{--tr-struck:#8b8f93;--tr-fort-stone:#c9a86a}
+:root[data-theme="dark"]{--tr-struck:#7d858c;--tr-fort-stone:#bf9f68}
 }`;

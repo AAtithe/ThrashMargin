@@ -140,6 +140,42 @@ export function MooredShip({
 }
 
 /**
+ * A rival's ship tied up at the same quay: public information, drawn smaller and plainer than the
+ * viewer's own so they never read as hers. Bare masts and yards, no canvas, no rigging, no brass; her
+ * captain's colour on the hull band and a pennant at the main. `y` is her waterline, facing the quay
+ * (right) like the viewer's ships; `roads` draws her anchored out in the roads, without the bob.
+ */
+export function RivalShip({ x, y, s = 0.55, colour, roads = false }: { x: number; y: number; s?: number; colour: string; roads?: boolean }) {
+  const masts = [-13, 1, 14];
+  const hull = 'M-28 -11 Q0 -7.4 29 -11.4 Q26 -2.4 19 0 L-21 0 Q-27 -2.4 -28 -11 Z';
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`} opacity={roads ? 0.82 : 0.94}>
+      <g opacity={0.18} transform="scale(1 -0.5)">
+        <path d={hull} fill={HUD.woodDark} />
+      </g>
+      <g className={roads ? undefined : 'tr-ps-anim tr-ps-bob'}>
+        {masts.map((mx, i) => {
+          const h = i === 1 ? 46 : 40;
+          return (
+            <g key={mx}>
+              <line x1={mx} y1={-9} x2={mx} y2={-9 - h} style={{ stroke: 'var(--tr-ps-spar)' }} strokeWidth={1.6} strokeLinecap="round" />
+              {[0.3, 0.55, 0.8].map(t => (
+                <line key={t} x1={mx - 7 * (1.1 - t * 0.5)} y1={-9 - h * t} x2={mx + 7 * (1.1 - t * 0.5)} y2={-9 - h * t} style={{ stroke: 'var(--tr-ps-spar)' }} strokeWidth={1} strokeLinecap="round" />
+              ))}
+            </g>
+          );
+        })}
+        <path d={`M1 -55 l11 1.8 l-11 1.8 Z`} fill={colour} stroke={INK} strokeWidth={0.6} />
+        <line x1={28} y1={-11} x2={40} y2={-17} style={{ stroke: 'var(--tr-ps-spar)' }} strokeWidth={1.4} strokeLinecap="round" />
+        <path d={hull} fill={mix(HUD.woodDark, HUD.woodEdge, 60)} stroke={INK} strokeWidth={0.9} strokeLinejoin="round" />
+        <path d="M-27 -8.4 Q0 -4.8 28 -8.8" fill="none" stroke={colour} strokeWidth={3} />
+        <path className="tr-ps-rim" d="M-27.6 -11.4 Q0 -7.8 28.6 -11.8" fill="none" stroke={HUD.sail} strokeWidth={0.9} strokeOpacity={0.5} />
+      </g>
+    </g>
+  );
+}
+
+/**
  * The harbour master: a stout man in a navy coat with brass buttons and a peaked cap, ledger under
  * one arm and a hand raised in greeting. About 40 units tall, standing on (x, y), facing left.
  */

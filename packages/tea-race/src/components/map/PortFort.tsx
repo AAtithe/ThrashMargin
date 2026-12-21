@@ -161,7 +161,7 @@ function PortFort({
       {/* The curtain wall with crenels. */}
       <path
         d="M-6.5 3 L-6.5 -2.5 L-5 -2.5 L-5 -4 L-3.4 -4 L-3.4 -2.5 L-1.4 -2.5 L-1.4 -4 L0.4 -4 L0.4 -2.5 L2.4 -2.5 L2.4 -4 L4 -4 L4 -2.5 L6.5 -2.5 L6.5 3 Z"
-        fill={KIT.rope}
+        fill={MARK.fortStone}
         stroke={INK}
         strokeWidth={LINE.w}
         strokeLinejoin="round"
@@ -172,12 +172,12 @@ function PortFort({
       <path d="M-1.2 3 L-1.2 0.6 Q0 -0.8 1.2 0.6 L1.2 3 Z" fill={KIT.woodDark} />
       {f.struck && <path d="M-2.4 0.4 L2.4 2.8 M2.4 0.4 L-2.4 2.8" stroke={KIT.seal} strokeWidth={0.9} strokeLinecap="round" data-fort-struck="" />}
       {/* Tower, and a second one on the home port's keep. */}
-      <rect x={-6.8} y={-8} width={4.2} height={8} fill={KIT.rope} stroke={INK} strokeWidth={LINE.w} />
+      <rect x={-6.8} y={-8} width={4.2} height={8} fill={MARK.fortStone} stroke={INK} strokeWidth={LINE.w} />
       <rect x={-4} y={-8} width={1.4} height={8} fill={KIT.woodDark} opacity={0.2} />
       <path d="M-7.4 -8 L-2 -8 L-4.7 -11 Z" fill={KIT.seal} stroke={INK} strokeWidth={LINE.w} strokeLinejoin="round" />
       {big && (
         <>
-          <rect x={3} y={-7} width={4} height={7} fill={KIT.rope} stroke={INK} strokeWidth={LINE.w} />
+          <rect x={3} y={-7} width={4} height={7} fill={MARK.fortStone} stroke={INK} strokeWidth={LINE.w} />
           <path d="M2.4 -7 L7.6 -7 L5 -9.8 Z" fill={KIT.seal} stroke={INK} strokeWidth={LINE.w} strokeLinejoin="round" />
         </>
       )}

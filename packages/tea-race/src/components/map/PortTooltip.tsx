@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { GOOD_BY_ID, LEGS, PORT_BY_ID } from '../../sim/content';
 import { piracyRating } from '../../sim/hazards';
 import { windFor, type Season } from '../../sim/weather';
@@ -8,6 +8,8 @@ import { GoodIcon } from '../Art';
 import { SwordsIcon } from './glyphs';
 
 const W = 260;
+/** The card's padding and border, top and bottom, outside its content-box height. */
+const CHROME = 10 + 11 + 2;
 
 /** The card's own palette: the standard parchment card (bible 4.15, 2.7, 2.8). */
 const C = {
@@ -53,8 +55,14 @@ export default function PortTooltip({
   berthCount = null,
   establishments = [],
   wharfShips,
+  interactive = false,
   id,
 }: {
+  /**
+   * The card was pinned by a press and hold (no pointer is resting on the port): a card too tall for
+   * the pane, capped with its own scroll, then takes the pointer so a finger or a wheel can scroll it.
+   */
+  interactive?: boolean;
   /**
    * Port upgrades: the captains with a warehouse or a wharf here (tier 2 or 3; a wharf includes its
    * warehouse). Listed as "Warehouse: Capt. X" and "Wharf: Capt. Y", each with their colour.
@@ -91,6 +99,26 @@ export default function PortTooltip({
   /** DOM id, so a focused port proxy can point at the card with aria-describedby. */
   id?: string;
 }) {
+  // The card's real height, measured after each render (rows come and go with the port, its ships and
+  // its establishments), so it is placed to fit inside the pane; `capped` when even the whole pane
+  // height is too little and it scrolls inside. Hooks before the early return below.
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; y: number } | null>(null);
+  const [fit, setFit] = useState({ h: 260, capped: false });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const h = el.offsetHeight;
+      const capped = el.scrollHeight > el.clientHeight + 1;
+      setFit(f => (Math.abs(f.h - h) > 0.5 || f.capped !== capped ? { h, capped } : f));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [portId, paneH, minY]);
   const port = PORT_BY_ID[portId];
   if (!port) return null;
   const name = (pid: PortId) => PORT_BY_ID[pid]?.name ?? pid;
@@ -106,14 +134,37 @@ export default function PortTooltip({
 
   // Right of the port unless that would leave the pane; above it unless too near the top.
   const left = x + 18 + W > maxX - 8 ? Math.max(minX + 8, x - 18 - W) : Math.max(minX + 8, x + 18);
-  const top = Math.min(Math.max(minY, y - 24), Math.max(minY, paneH - 260));
+  // Kept inside the pane's insets by its measured height; taller than the space, it is capped there.
+  const room = Math.max(80, paneH - 8 - minY);
+  const top = Math.min(Math.max(minY, y - 24), Math.max(minY, paneH - 8 - fit.h));
+  const takes = interactive && fit.capped;
   const region = port.region.replace(/_/g, ' ');
   const notes = [port.home ? 'home port' : '', race ? 'tea race port' : '', agent ? 'your agent' : '', errand ? 'your dispatches' : '']
     .filter(Boolean)
     .join(' \u00b7 ');
 
   return (
-    <div className="tr-map-tip tr-map-anim" role="tooltip" id={id} data-port-card={portId} style={{ ...card, left, top }}>
+    <div
+      ref={ref}
+      className="tr-map-tip tr-map-anim"
+      role="tooltip"
+      id={id}
+      data-port-card={portId}
+      data-port-card-capped={fit.capped ? '' : undefined}
+      style={{ ...card, left, top, maxHeight: room - CHROME, overflowY: fit.capped ? 'auto' : 'hidden', pointerEvents: takes ? 'auto' : 'none' }}
+      // A capped, pinned card scrolls under a finger (the chart below keeps `touch-action: none`, so
+      // the browser would not): its own pointer drags move it, and never reach the chart's pan.
+      onPointerDown={takes ? e => { e.stopPropagation(); drag.current = { id: e.pointerId, y: e.clientY }; } : undefined}
+      onPointerMove={takes ? e => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        e.stopPropagation();
+        if (ref.current) ref.current.scrollTop -= e.clientY - d.y;
+        d.y = e.clientY;
+      } : undefined}
+      onPointerUp={takes ? e => { e.stopPropagation(); drag.current = null; } : undefined}
+      onPointerCancel={takes ? () => { drag.current = null; } : undefined}
+    >
       <div style={head}>
         <span style={{ fontFamily: C.display, fontSize: '0.95rem', fontWeight: 600, color: C.text, lineHeight: 1.2 }}>{port.name}</span>
         <span style={eyebrowText}>
@@ -195,9 +246,21 @@ export default function PortTooltip({
           on the way out
         </Row>
       )}
+      {/* Capped: the last rows fade into the card's face at its foot, so a cut row reads as "more below". */}
+      {fit.capped && <div aria-hidden="true" style={moreBelow} />}
     </div>
   );
 }
+
+const moreBelow: CSSProperties = {
+  position: 'sticky',
+  bottom: -11,
+  flex: '0 0 auto',
+  height: 26,
+  marginTop: -26,
+  background: `linear-gradient(to bottom, transparent, ${C.face} 80%)`,
+  pointerEvents: 'none',
+};
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -257,8 +320,8 @@ const card: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 6,
-  pointerEvents: 'none',
   zIndex: 5,
+  overscrollBehavior: 'contain',
 };
 
 const head: CSSProperties = {

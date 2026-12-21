@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PORT_BY_ID } from '../../sim/content';
 import type { Captain, GameAction, LogEntry, PortId, Ship } from '../../sim/types';
 import { play, type Cue } from '../../audio/sound';
-import { portInText } from './geo';
+import { portOfLog } from '../../sim/logPort';
 
 export type PulseKind = 'sale' | 'load' | 'storm' | 'pirate' | 'arrive' | 'raid' | 'escort';
 
@@ -91,7 +91,7 @@ export function useBoardEvents(args: {
           pulse = { portId: '', shipId: at, kind: best.kind, colour, nonce: best.entry.seq };
         }
       } else {
-        const port = portInText(best.entry.text) ?? ship?.location ?? null;
+        const port = portOfLog(best.entry) ?? ship?.location ?? null;
         if (port && PORT_BY_ID[port]) pulse = { portId: port, kind: best.kind, colour, nonce: best.entry.seq };
       }
     }

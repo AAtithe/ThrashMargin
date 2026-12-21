@@ -57,6 +57,7 @@ import { assetValue, processAction, runAiTurn } from '../src/sim/actions';
 import { nextAiAction } from '../src/sim/ai';
 import { CHEAPEST_LOT, compoundRefusal, compositionTerms } from '../src/sim/composition';
 import { HOME_PORT } from '../src/sim/content';
+import { portNamedIn, portOfLog } from '../src/sim/logPort';
 import { ESCORT_FEE, MARQUE_FEE, RAID_REACH } from '../src/sim/rules';
 import { PORT_BY_ID, GOOD_BY_ID, GOODS, distanceBetween } from '../src/sim/content';
 import {
@@ -163,7 +164,7 @@ import {
   STOCK_FLOOR,
   holdingsValue,
 } from '../src/sim/stocks';
-import type { Contract, Encounter, GameAction, GameState, Hazards, Letter, PortId, Ship, WorldEventKind } from '../src/sim/types';
+import type { Contract, Encounter, GameAction, GameState, Hazards, Letter, LogEntry, LogKind, PortId, Ship, WorldEventKind } from '../src/sim/types';
 
 // ---------------------------------------------------------------------------
 // Tiny assertion harness
@@ -4663,6 +4664,128 @@ function compositionLadder(seeds: number) {
  * Bound `STALL_ROUND` 300: the longest of 2,496 sweep games (`--sweep 150`) ran 256 rounds and the
  * ladders' p90 is about 128, while a stalled game runs to the 3,000-turn guard (751 rounds).
  */
+// ---------------------------------------------------------------------------
+// Log entries carry a port (round 10)
+// ---------------------------------------------------------------------------
+
+/** Kinds that are always about a place: every line of these must carry a port. */
+const PLACE_KINDS: LogKind[] = [
+  'arrive', 'sail', 'buy', 'deliver', 'missed', 'storm', 'piracy', 'escort', 'raid', 'warehouse',
+  'fitting', 'repair', 'encounter', 'crackOn', 'contract', 'agent', 'teaRace', 'ship',
+];
+/** Kinds that are never about a place: no line of these may carry one. */
+const PLACELESS_KINDS: LogKind[] = ['roll', 'wages', 'stock', 'share', 'declare', 'lapse', 'victory', 'era', 'charter', 'renown'];
+
+/** Every port whose name appears in a line, by the same longest-first reading the old feed used. */
+function portsNamedIn(text: string): PortId[] {
+  return PORTS.filter(p => text.includes(p.name)).map(p => p.id);
+}
+
+interface LogPortTally { lines: number; withPort: number; kinds: Set<string>; bad: string[] }
+
+/** One new log line: its port is valid, matches its kind, and agrees with the places its text names. */
+function auditLogPort(e: LogEntry, t: LogPortTally) {
+  t.lines++;
+  const named = portsNamedIn(e.text);
+  const fail = (why: string) => { if (t.bad.length < 8) t.bad.push(`${e.kind} "${e.text}" (port ${e.port ?? 'none'}): ${why}`); };
+  if (e.port !== undefined) {
+    t.withPort++;
+    t.kinds.add(e.kind);
+    if (!PORT_BY_ID[e.port]) fail('not a port');
+    if (named.length > 0 && !named.includes(e.port)) fail('not a port the line names');
+    if (portOfLog(e) !== e.port) fail('the reader disagrees');
+  } else {
+    // The old feed's name matching stays safe: a line without a port names none.
+    if (named.length > 0) fail('names a port but carries none');
+    if (portOfLog(e) !== null) fail('the reader finds a port');
+  }
+  const d = e.data ?? {};
+  const has = e.port !== undefined;
+  if (PLACE_KINDS.includes(e.kind) && !has) fail('a place-bound kind without a port');
+  if (PLACELESS_KINDS.includes(e.kind) && has) fail('a placeless kind with a port');
+  if (e.kind === 'event' && eventPortOf(e) !== undefined && e.port !== eventPortOf(e)) fail("an event line's port is not its event's");
+  if (e.kind === 'insurance' && has !== (d.premium !== undefined || d.indemnity !== undefined)) fail('insurance: cast-off and indemnity lines only');
+  if (e.kind === 'wager' && has !== (d.void === undefined)) fail('wager: every line but a void one');
+  if (e.kind === 'career' && has !== (d.bonus !== undefined)) fail("career: the merchant prince's bonus only");
+  if (e.kind === 'letter') {
+    const placed = d.kind === 'dispatch' || d.kind === 'shipwright' || d.kind === 'wager';
+    if (!placed && has) fail('a letter about no place with a port');
+    if (d.kind === 'dispatch' && !has) fail('dispatches without their port');
+  }
+}
+
+/** An event line's port: carried in its data since the event deck began. */
+const eventPortOf = (e: LogEntry): PortId | undefined =>
+  typeof e.data?.port === 'string' ? (e.data.port as PortId) : undefined;
+
+function testLogPorts() {
+  const label = 'log ports';
+  // The reader, by hand.
+  equal(`${label}: the reader reads the field`, portOfLog({ port: 'bombay', text: 'Nothing named here.' }), 'bombay');
+  equal(`${label}: an unknown port reads as none`, portOfLog({ port: 'atlantis', text: 'Off Bombay.' }), null);
+  equal(`${label}: an old entry falls back to its text`, portOfLog({ text: 'Spindrift ties up at Hong Kong.' }), 'hong_kong');
+  equal(`${label}: longest name first, as the feed always read it`, portOfLog({ text: 'Bound for New Orleans.' }), 'new_orleans');
+  equal(`${label}: a line about no place has none`, portOfLog({ text: 'Capt. Ariel pays £40 in wages.' }), null);
+  // An old save, its entries without the field, loads and reads unchanged.
+  {
+    let g = createInitialState('t-lp-old', 'LP', { humanNames: [], aiCount: 3, seed: 'lp-old', hazards: { ...RULE_PRESETS.full.hazards } });
+    for (let i = 0; i < 12 && g.phase !== 'over'; i++) g = runAiTurn(g);
+    const old = { ...g, log: g.log.map(({ port: _p, ...rest }) => rest) };
+    const loaded = migrateState(JSON.parse(JSON.stringify(old)))!;
+    check(`${label}: an old save loads`, !!loaded && loaded.log.length === g.log.length);
+    check(`${label}: and every old line reads by name as the feed did`,
+      loaded.log.every(e => portOfLog(e) === portNamedIn(e.text)));
+    check(`${label}: and new lines written after it carry ports`, (() => {
+      let h = loaded;
+      const from = h.nextLogSeq;
+      for (let i = 0; i < 8 && h.phase !== 'over'; i++) h = runAiTurn(h);
+      return h.log.some(e => e.seq >= from && e.port !== undefined);
+    })());
+  }
+  // A refused action is still the same object.
+  {
+    const g = createInitialState('t-lp-ref', 'LP', { humanNames: ['A'], aiCount: 1, seed: 'lp-ref', hazards: { ...RULE_PRESETS.full.hazards } });
+    check(`${label}: a refused action returns the same object`, processAction(g, { type: 'SAIL_TO', shipId: 's1', destination: 'nowhere' }) === g);
+  }
+
+  const SEEDS = HARNESS_SEEDS;
+  const levels = ['steady', 'gentle', 'hard'] as const;
+  const parts: string[] = [];
+  for (const preset of Object.keys(RULE_PRESETS) as (keyof typeof RULE_PRESETS)[]) {
+    const t: LogPortTally = { lines: 0, withPort: 0, kinds: new Set(), bad: [] };
+    let finished = 0;
+    let maxSave = 0;
+    let maxBare = 0;
+    SEEDS.forEach((seed, n) => {
+      let g = createInitialState(`t-lp-${preset}-${seed}`, 'LP', {
+        humanNames: [], aiCount: 4, seed, hazards: { ...RULE_PRESETS[preset].hazards }, difficulty: levels[n % levels.length],
+      });
+      let seen = 0;
+      const take = (st: GameState) => {
+        for (const e of st.log) if (e.seq >= seen) auditLogPort(e, t);
+        seen = st.nextLogSeq;
+      };
+      take(g);
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
+        g = runAiTurn(g, st => take(st));
+        take(g);
+        const size = JSON.stringify(g).length;
+        if (size > maxSave) {
+          maxSave = size;
+          maxBare = JSON.stringify({ ...g, log: g.log.map(({ port: _p, ...rest }) => rest) }).length;
+        }
+      }
+      if (g.phase === 'over') finished++;
+    });
+    parts.push(`${preset} ${t.withPort}/${t.lines} lines, largest save ${maxSave} bytes (${maxSave - maxBare} for ports)`);
+    equal(`${label} (${preset}): every game reaches a winner`, finished, SEEDS.length);
+    equal(`${label} (${preset}): every place-bound line carries a valid port, and no other line does`, t.bad.join(' | '), '');
+    check(`${label} (${preset}): lines carry ports in play`, t.withPort > 0 && t.kinds.size >= 6, `${t.withPort} over ${[...t.kinds].join(', ')}`);
+    check(`${label} (${preset}): the largest save stays far inside the portal's 512 KB`, maxSave < 200_000, `${maxSave}`);
+  }
+  console.log(`\nLog ports: ${SEEDS.length} whole games per preset; ${parts.join('; ')}`);
+}
+
 function testNoStalls() {
   const label = 'no stalls';
   // The mechanism, by hand: an empty ship at a full Calcutta, opium wanted at Hong Kong, opium sold
@@ -4731,6 +4854,13 @@ function main() {
     // Just the port upgrades sections, for working on the rule.
     testUpgrades();
     testUpgradesGames();
+    console.log(`\n${passed} checks passed, ${failures.length} failed`);
+    for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
+    if (failures.length) process.exit(1);
+    return;
+  }
+  if (process.argv.includes('--log-ports')) {
+    testLogPorts();
     console.log(`\n${passed} checks passed, ${failures.length} failed`);
     for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
     if (failures.length) process.exit(1);
@@ -4820,6 +4950,7 @@ function main() {
   testUpgrades();
   testUpgradesGames();
   testComposition();
+  testLogPorts();
   testNoStalls();
   testDeterminism();
 

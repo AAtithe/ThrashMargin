@@ -1,10 +1,10 @@
 /**
  * Where the game stands in its growth, for the resource bar's Stage counter and its popover. The
- * same reading the old stage strip under the bar made (EraBanner), folded into one figure: stages
+ * same reading the old stage strip under the bar once made, folded into one figure: stages
  * follow the career level when careers are on, the calendar otherwise.
  */
 import { currentEra, levelDriven, nextEraOf, scheduleFor, tableLevel } from '../../sim/eras';
-import { RULE_LABELS, roman } from '../EraBanner';
+import { RULE_LABELS, roman } from '../ruleLabels';
 import type { GameState } from '../../sim/types';
 
 export interface StageMark {

@@ -140,8 +140,10 @@ import type {
   GameAction,
   Wager,
   GameState,
+  Letter,
   LogEntry,
   LogKind,
+  PortId,
   Ship,
 } from './types';
 
@@ -161,8 +163,12 @@ function log(
   text: string,
   captainId: string | null = null,
   data?: Record<string, string | number>,
+  port?: PortId | null,
 ): GameState {
   const entry: LogEntry = { seq: s.nextLogSeq, turn: s.turn, round: s.round, captainId, kind, text };
+  // Log entries carry a port (round 10): the place the line is about, for the alert feed and the
+  // chart. Written only when there is one, so a line about no place keeps its old shape.
+  if (port) entry.port = port;
   if (data) entry.data = data;
   const next = [...s.log, entry];
   return {
@@ -171,6 +177,12 @@ function log(
     log: next.length > LOG_LIMIT ? next.slice(next.length - LOG_LIMIT) : next,
   };
 }
+
+/**
+ * Where a line about a ship happens: her quay, or at sea the port at the end of the leg she is on
+ * (the port an encounter is met "off", and the nearest one ahead of her on the chart).
+ */
+const shipPort = (ship: Ship): PortId | null => ship.location ?? ship.voyage?.route[0] ?? null;
 
 const replaceShip = (s: GameState, ship: Ship): GameState => ({
   ...s,
@@ -213,6 +225,9 @@ function replenishContracts(state: GameState): GameState {
       `New commission posted: ${portName(drawn.contract.destination)} wants ${goodName(
         drawn.contract.good,
       )} at ${money(drawn.contract.price)} a lot. Load it wherever you can get it.`,
+      null,
+      undefined,
+      drawn.contract.destination,
     );
   }
   return s;
@@ -341,6 +356,7 @@ function expireContracts(state: GameState): GameState {
       )} in its place.`,
       null,
       { expired: contract.id, good: contract.good },
+      contract.destination,
     );
   }
   return s;
@@ -373,7 +389,7 @@ function turnTheWorld(state: GameState): GameState {
       s = log(s, 'event', `${e.headline}. The news is stale; trade returns to normal.`, null, {
         event: e.kind,
         ended: 1,
-      });
+      }, e.port);
     }
   }
 
@@ -395,7 +411,7 @@ function turnTheWorld(state: GameState): GameState {
     until: e.until,
     ...(e.port ? { port: e.port } : {}),
     ...(e.good ? { good: e.good } : {}),
-  });
+  }, e.port);
 }
 
 /**
@@ -536,7 +552,7 @@ function doHireAgent(state: GameState, port: string): GameState {
     port,
     price: AGENT_PRICE,
     agents: held.length,
-  });
+  }, port);
 }
 
 /**
@@ -560,7 +576,7 @@ function doUpgradePort(state: GameState, port: string): GameState {
     tier: next,
     price,
     upgrades: upgradesOwned(s, captain.id),
-  });
+  }, port);
   if (next === 3 && contestedOn(s) && wharfFree(s, captain.id, port)) {
     const waiting = shipsOf(s, captain.id).find(sh => sh.location === port && sh.roads);
     if (waiting) {
@@ -571,7 +587,7 @@ function doUpgradePort(state: GameState, port: string): GameState {
         berthed: 1,
         wharf: 1,
         port,
-      });
+      }, port);
       s = onArrival(s, waiting.id);
     }
   }
@@ -600,6 +616,7 @@ function doStoreCargo(state: GameState, shipId: string, good: string): GameState
     `${ship.name} puts ${goodName(good)} ashore in the warehouse at ${portName(port)}, ${stored.length} of ${WAREHOUSE_LOTS}.`,
     captain.id,
     { shipId: ship.id, good, port, paid: lot.paid, stored: 1, lots: stored.length },
+    port,
   );
 }
 
@@ -626,6 +643,7 @@ function doTakeCargo(state: GameState, shipId: string, good: string): GameState 
     `${ship.name} loads ${goodName(good)} from the warehouse at ${portName(port)}, ${ship.hold.length + 1} of ${slotsOf(ship.shipClass)} slots full.`,
     captain.id,
     { shipId: ship.id, good, port, paid: lot.paid, taken: 1, lots: left.length },
+    port,
   );
 }
 
@@ -928,6 +946,7 @@ function doRoll(state: GameState): GameState {
           }${wind.modifier} points.`,
           captain.id,
           { shipId: ship.id, band: wind.band, modifier: wind.modifier },
+          shipPort(ship),
         );
       }
     }
@@ -939,7 +958,7 @@ function doRoll(state: GameState): GameState {
     const left = outcome.arrivedAt ? 0 : points - outcome.spent;
     s = { ...s, sailPoints: { ...s.sailPoints, [ship.id]: left } };
     if (outcome.arrivedAt) {
-      s = log(s, 'arrive', `${ship.name} ties up at ${portName(outcome.arrivedAt)}.`, captain.id);
+      s = log(s, 'arrive', `${ship.name} ties up at ${portName(outcome.arrivedAt)}.`, captain.id, undefined, outcome.arrivedAt);
       s = arriveAtQuay(s, ship.id);
       s = onArrival(s, ship.id);
     } else if (outcome.spent > 0) {
@@ -951,6 +970,8 @@ function doRoll(state: GameState): GameState {
           outcome.ship,
         )} still to run to ${dest ? portName(dest) : 'her destination'}.`,
         captain.id,
+        undefined,
+        dest,
       );
     }
 
@@ -968,7 +989,7 @@ function doRoll(state: GameState): GameState {
       if (drawn.encounter) {
         const e = drawn.encounter;
         s = { ...s, encounters: { ...(s.encounters ?? {}), [ship.id]: e } };
-        s = log(s, 'encounter', `${e.headline}. ${e.detail}`, captain.id, { shipId: ship.id, kind: e.kind, offered: 1 });
+        s = log(s, 'encounter', `${e.headline}. ${e.detail}`, captain.id, { shipId: ship.id, kind: e.kind, offered: 1 }, shipPort(underWay));
       }
     }
   }
@@ -1000,6 +1021,7 @@ function applyStorm(state: GameState, ship: Ship, season: ReturnType<typeof seas
     }`,
     captainId,
     { shipId: ship.id, setback: outcome.setback },
+    shipPort(ship),
   );
 }
 
@@ -1024,6 +1046,7 @@ function applyPiracy(state: GameState, ship: Ship, captainId: string): GameState
       `Pirates try to take ${ship.name}, and her escort beats them off.`,
       captainId,
       { shipId: ship.id, beatenOff: 1 },
+      shipPort(ship),
     );
   }
 
@@ -1037,6 +1060,7 @@ function applyPiracy(state: GameState, ship: Ship, captainId: string): GameState
       }`,
       captainId,
       { shipId: ship.id, ransom: outcome.amount },
+      shipPort(ship),
     );
   } else {
     // Pirates take the whole hold. With three slots that finally hurts, which is the point.
@@ -1051,6 +1075,7 @@ function applyPiracy(state: GameState, ship: Ship, captainId: string): GameState
       } gone.`,
       captainId,
       { shipId: ship.id, seized: lost.reduce((n, l) => n + l.paid, 0), units: lost.length },
+      shipPort(ship),
     );
   }
 
@@ -1061,6 +1086,7 @@ function applyPiracy(state: GameState, ship: Ship, captainId: string): GameState
       `The underwriters make ${money(covered)} good on ${ship.name}'s policy.`,
       captainId,
       { shipId: ship.id, indemnity: covered },
+      shipPort(ship),
     );
   }
   return s;
@@ -1090,6 +1116,7 @@ function turnTheTeaSeason(state: GameState): GameState {
         : `The tea race closes with only one ship home. Second money goes unclaimed.`,
       null,
       { closed: 1, year: race.year },
+      RACE_FINISH,
     );
   }
 
@@ -1104,6 +1131,7 @@ function turnTheTeaSeason(state: GameState): GameState {
         `${TEA_RACE_PREMIUM[1]}x for every lot, second ${money(TEA_RACE_PURSE[2])} and ${TEA_RACE_PREMIUM[2]}x. Tea loaded at a China port from now counts.`,
       null,
       { opened: 1, year: fresh.year, closesOn: fresh.closesOn },
+      RACE_FINISH,
     );
   }
   return s;
@@ -1147,6 +1175,7 @@ function landNewSeasonTea(state: GameState, shipId: string): GameState {
       `${money(prize.premium)}, and the ${money(prize.purse)} purse. ${money(paid)} in all.`,
     captain.id,
     { shipId: ship.id, rank: prize.rank, payout: paid, purse: prize.purse, units: lots.length, year: race.year },
+    RACE_FINISH,
   );
   s = earnRenown(s, ship.id, prize.rank === 1 ? RENOWN_FOR.raceWin : RENOWN_FOR.raceSecond);
   s = gainXp(s, captain.id, prize.rank === 1 ? XP_FOR.raceWin : XP_FOR.raceSecond);
@@ -1279,6 +1308,20 @@ function doLearnSkill(state: GameState, skill: SkillId): GameState {
 // The captain's letters, errands, the patron and wagers. See sim/letters.ts.
 // ---------------------------------------------------------------------------
 
+/**
+ * The place a letter is about, for its log lines: the dispatches' port, the shipwright's quay, or
+ * the wagered card's destination. None for the letters about no place (leave, a patron).
+ */
+function letterPort(s: GameState, l: Letter): PortId | null {
+  if (l.port) return l.port;
+  if (l.shipId) {
+    const ship = s.ships.find(x => x.id === l.shipId);
+    return ship ? shipPort(ship) : null;
+  }
+  if (l.contractId) return s.contracts.find(c => c.id === l.contractId)?.destination ?? null;
+  return null;
+}
+
 /** Hand the captain whose turn is starting a letter, perhaps. */
 function deliverPost(state: GameState, captainId: string): GameState {
   if (!lettersOn(state) || state.letters?.[captainId]) return state;
@@ -1292,7 +1335,7 @@ function deliverPost(state: GameState, captainId: string): GameState {
     letterId: l.id,
     kind: l.kind,
     offered: 1,
-  });
+  }, letterPort(s, l));
 }
 
 /** Answer the letter in hand. A refusal that the terms cannot meet returns the state untouched. */
@@ -1313,7 +1356,7 @@ function doAnswerLetter(state: GameState, accept: boolean): GameState {
         declined: 1,
       });
     }
-    return log(s, 'letter', `${captain.name} declines: ${l.headline.toLowerCase()}.`, captain.id, { kind: l.kind, declined: 1 });
+    return log(s, 'letter', `${captain.name} declines: ${l.headline.toLowerCase()}.`, captain.id, { kind: l.kind, declined: 1 }, letterPort(s, l));
   }
 
   switch (l.kind) {
@@ -1328,6 +1371,7 @@ function doAnswerLetter(state: GameState, accept: boolean): GameState {
         `${captain.name} takes the Admiralty's dispatches for ${portName(l.port)}, due by round ${l.byRound}, and lodges a ${money(bond)} bond.`,
         captain.id,
         { kind: l.kind, accepted: 1, port: l.port },
+        l.port,
       );
     }
     case 'shoreLeave': {
@@ -1351,6 +1395,7 @@ function doAnswerLetter(state: GameState, accept: boolean): GameState {
         `${ship.name} is ${l.fitting === 'copper' ? 'coppered' : 'armed'} at ${portName(ship.location)} on a shipwright's idle slip for ${money(cost)}.`,
         captain.id,
         { shipId: ship.id, fitting: l.fitting, price: cost, letter: 1 },
+        ship.location,
       );
     }
     case 'patron': {
@@ -1380,6 +1425,7 @@ function doAnswerLetter(state: GameState, accept: boolean): GameState {
         `${captain.name} matches ${possessive(rival.name)} ${money(stake)}: first of the two to land ${goodName(card.good)} at ${portName(card.destination)} takes both stakes.`,
         captain.id,
         { wagerId: wager.id, rivalId: rival.id, stake, opened: 1 },
+        card.destination,
       );
     }
   }
@@ -1402,6 +1448,7 @@ function deliverDispatches(state: GameState, shipId: string): GameState {
     `${ship.name} delivers the Admiralty's dispatches at ${portName(ship.location)}: ${money(due.reward)}, and the ${money(due.bond)} bond returned.`,
     captain.id,
     { kind: 'dispatch', delivered: 1, reward: due.reward },
+    ship.location,
   );
   s = earnRenown(s, ship.id, LETTER_TERMS.dispatchRenown);
   return gainXp(s, captain.id, XP_FOR.charter);
@@ -1424,7 +1471,7 @@ function settleThePost(state: GameState): GameState {
           kind: 'dispatch',
           failed: 1,
           bond: e.bond,
-        });
+        }, e.port);
       }
     }
     s = collectPatron(s, now.id);
@@ -1496,6 +1543,7 @@ function settleWagersOn(state: GameState, contractId: string, fillerId: string):
         `Between them it stands ${record[fillerId]}–${record[loserId] ?? 0}.`,
       fillerId,
       { wagerId: w.id, won: w.stake * 2, loserId },
+      w.destination,
     );
     s = gainXp(s, fillerId, XP_FOR.encounter);
   }
@@ -1542,6 +1590,7 @@ function arriveAtQuay(state: GameState, shipId: string): GameState {
     `${ship.name} anchors in the roads off ${portName(port)}: all ${cap} berths are taken.`,
     ship.ownerId,
     { shipId: ship.id, roads: 1, port },
+    port,
   );
 }
 
@@ -1559,7 +1608,7 @@ function berthFromRoads(state: GameState, captainId: string): GameState {
       shipId: ship.id,
       berthed: 1,
       port: ship.location,
-    });
+    }, ship.location);
   }
   return s;
 }
@@ -1599,6 +1648,7 @@ function doBidBerth(state: GameState, shipId: string, amount: number): GameState
       `${rival ? `${possessive(rival.name, true)} ` : ''}${target.name} is warped out to the roads.`,
     captain.id,
     { shipId: ship.id, displaced: target.id, bid: amount, port, berths: berthedAt(s, port).length },
+    port,
   );
   return onArrival(s, ship.id);
 }
@@ -1621,7 +1671,7 @@ function runOn(state: GameState, ship: Ship, points: number, captainId: string, 
     s = { ...s, sailPoints: { ...s.sailPoints, [ship.id]: 0 } };
     s = log(s, 'arrive', `${ship.name} ${why} and ties up at ${portName(outcome.arrivedAt)}.`, captainId, {
       shipId: ship.id,
-    });
+    }, outcome.arrivedAt);
     return onArrival(arriveAtQuay(s, ship.id), ship.id);
   }
   const dest = destinationOf(outcome.ship);
@@ -1633,6 +1683,7 @@ function runOn(state: GameState, ship: Ship, points: number, captainId: string, 
     }.`,
     captainId,
     { shipId: ship.id },
+    dest,
   );
 }
 
@@ -1661,6 +1712,7 @@ function doCrackOn(state: GameState, shipId: string): GameState {
         `She makes nothing more this turn and sails ${DAMAGE_SPEED_PENALTY} points slower until repaired.`,
       captain.id,
       { shipId: ship.id, die: die.value, damaged: 1 },
+      shipPort(ship),
     );
   }
 
@@ -1672,12 +1724,13 @@ function doCrackOn(state: GameState, shipId: string): GameState {
       `${ship.name} crowds on every stitch for the passage out (threw a ${die.value}): ${s.sailPoints[ship.id]} points to sail.`,
       captain.id,
       { shipId: ship.id, die: die.value },
+      ship.location,
     );
   }
   s = log(s, 'crackOn', `${ship.name} cracks on (threw a ${die.value}).`, captain.id, {
     shipId: ship.id,
     die: die.value,
-  });
+  }, shipPort(ship));
   return runOn(s, ship, die.value + extra, captain.id, 'cracks on');
 }
 
@@ -1697,6 +1750,7 @@ function doRepairShip(state: GameState, shipId: string): GameState {
     `${ship.name} is made good at ${portName(ship.location)} : new spars and her seams paid, ${money(price)}.`,
     captain.id,
     { shipId: ship.id, price },
+    ship.location,
   );
 }
 
@@ -1715,7 +1769,7 @@ function doResolveEncounter(state: GameState, shipId: string, accept: boolean): 
       shipId: ship.id,
       kind: enc.kind,
       declined: 1,
-    });
+    }, shipPort(ship));
   }
   // Re-ordered back into port since? Every kind needs her at sea.
   if (!ship.voyage) return state;
@@ -1740,6 +1794,7 @@ function doResolveEncounter(state: GameState, shipId: string, accept: boolean): 
         `${ship.name} heaves to and boards the derelict: a lot of ${goodName(enc.good)} swung across for nothing, ${enc.points} points lost.`,
         captain.id,
         { shipId: ship.id, kind: enc.kind, good: enc.good },
+        shipPort(ship),
       );
     }
     case 'castaways': {
@@ -1752,6 +1807,7 @@ function doResolveEncounter(state: GameState, shipId: string, accept: boolean): 
         `${ship.name} stands in and takes the castaways off. Their owners pay ${money(reward)}; ${enc.points} points lost.`,
         captain.id,
         { shipId: ship.id, kind: enc.kind, reward },
+        shipPort(ship),
       );
     }
     case 'trader': {
@@ -1768,6 +1824,7 @@ function doResolveEncounter(state: GameState, shipId: string, accept: boolean): 
         `${ship.name} takes a lot of ${goodName(enc.good)} off the country ship for ${money(price)}.`,
         captain.id,
         { shipId: ship.id, kind: enc.kind, good: enc.good, price },
+        shipPort(ship),
       );
     }
     case 'pilot': {
@@ -1784,13 +1841,14 @@ function doResolveEncounter(state: GameState, shipId: string, accept: boolean): 
           `The pilot puts ${ship.name} on a reef. She is warped off with her hull strained: ${money(price)} for nothing, and slower until repaired.`,
           captain.id,
           { shipId: ship.id, kind: enc.kind, price, damaged: 1 },
+          shipPort(ship),
         );
       }
       s = log(s, 'encounter', `${ship.name} takes the pilot for ${money(price)}.`, captain.id, {
         shipId: ship.id,
         kind: enc.kind,
         price,
-      });
+      }, shipPort(ship));
       return runOn(s, ship, enc.points ?? 0, captain.id, 'threads the inshore passage');
     }
   }
@@ -1820,6 +1878,7 @@ function doSailTo(
         : `${ship.name} is re-ordered to hold at ${portName(destination)}.`,
       captain.id,
       { shipId: ship.id, reordered: destination },
+      destination,
     );
   }
 
@@ -1871,6 +1930,7 @@ function doSailTo(
         `${ship.name}'s policy lapses. The ${money(premium)} premium could not be met. She sails uncovered.`,
         captain.id,
         { shipId: ship.id, premium, lapsed: 1 },
+        ship.location,
       );
     } else {
       s = updateCaptain(s, captain.id, { cash: captain.cash - premium });
@@ -1880,6 +1940,7 @@ function doSailTo(
         `${ship.name}'s policy is endorsed for the passage, at a premium of ${money(premium)}.`,
         captain.id,
         { shipId: ship.id, premium, risk: Math.round(risk * 100) },
+        ship.location,
       );
     }
   }
@@ -1896,6 +1957,8 @@ function doSailTo(
       'arrive',
       `${ship.name} runs to ${portName(outcome.arrivedAt)} and ties up.`,
       captain.id,
+      undefined,
+      outcome.arrivedAt,
     );
     s = arriveAtQuay(s, ship.id);
     s = onArrival(s, ship.id);
@@ -1907,6 +1970,8 @@ function doSailTo(
         outcome.passed.length ? ` by way of ${outcome.passed.map(portName).join(', ')}` : ''
       }.`,
       captain.id,
+      undefined,
+      ship.location,
     );
   }
   return s;
@@ -1956,6 +2021,8 @@ function doBuyCargo(state: GameState, shipId: string, good: string): GameState {
       standing === 'level' ? '' : standing === 'cheap' ? ' (under the reckoning)' : ' (over the reckoning)'
     }, ${ship.hold.length + 1} of ${slotsOf(ship.shipClass)} slots full.`,
     captain.id,
+    undefined,
+    ship.location,
   );
 }
 
@@ -2039,6 +2106,7 @@ function doDeliver(state: GameState, shipId: string, contractId: string): GameSt
       margin: payout - landed.reduce((sum, lot) => sum + lot.paid, 0),
       cardPrice: contract.price,
     },
+    contract.destination,
   );
   s = settleWagersOn(s, contract.id, captain.id);
   // A patron whose day has passed takes what he is still owed off the top of the landing.
@@ -2054,7 +2122,7 @@ function doDeliver(state: GameState, shipId: string, contractId: string): GameSt
     const bonus = SKILL_EFFECT.merchantPrincePerLot * landed.length;
     const now = s.captains.find(c => c.id === captain.id)!;
     s = updateCaptain(s, captain.id, { cash: now.cash + bonus });
-    s = log(s, 'career', `The merchants of ${portName(contract.destination)} pay ${captain.name} ${money(bonus)} over the card for a merchant prince's cargo.`, captain.id, { bonus });
+    s = log(s, 'career', `The merchants of ${portName(contract.destination)} pay ${captain.name} ${money(bonus)} over the card for a merchant prince's cargo.`, captain.id, { bonus }, contract.destination);
   }
   s = charterEvent(s, captain.id, { kind: 'landed', port: contract.destination, good: contract.good, units: landed.length, rank });
   return replenishContracts(s);
@@ -2110,6 +2178,7 @@ function doSellCargo(state: GameState, shipId: string, good: string): GameState 
         )} for ${money(takings)}, ${money(paid - takings)} down on what she paid.`,
     captain.id,
     { shipId: ship.id, units: sold.length, takings, recovered: takings, forfeited: paid - takings },
+    ship.location,
   );
 }
 
@@ -2134,6 +2203,7 @@ function doJettison(state: GameState, shipId: string, good?: string): GameState 
     } clear.`,
     captain.id,
     { shipId: ship.id, units: dumped.length, forfeited: lost },
+    shipPort(ship),
   );
 }
 
@@ -2178,6 +2248,7 @@ function doSellShip(state: GameState, shipId: string): GameState {
       `${settled > 0 ? ` (${money(settled)} of it straight to the crew owed)` : ''}.`,
     captain.id,
     { shipId: ship.id, sold: price, arrearsPaid: settled },
+    ship.location,
   );
 }
 
@@ -2257,6 +2328,8 @@ function doBuyShip(state: GameState, requested?: ShipClassId): GameState {
       HOME_PORT,
     )}.`,
     captain.id,
+    undefined,
+    HOME_PORT,
   );
   return charterEvent(s, captain.id, { kind: 'fleet', ships: owned.length + 1 });
 }
@@ -2396,6 +2469,7 @@ function doBuyFitting(state: GameState, shipId: string, fitting: 'guns' | 'coppe
       : `${ship.name} is coppered at ${portName(ship.location)} for ${money(price)}: a point faster, and easier on heavy weather.`,
     captain.id,
     { shipId: ship.id, fitting, price },
+    ship.location,
   );
 }
 
@@ -2436,6 +2510,7 @@ function doHireEscort(state: GameState, shipId: string): GameState {
     `${ship.name} takes an escort for the passage, at ${money(fee)}.`,
     captain.id,
     { shipId: ship.id, fee, risk: Math.round(escortRisk(state, ship) * 100) },
+    shipPort(ship),
   );
 }
 
@@ -2460,6 +2535,7 @@ function doTakeMarque(state: GameState, shipId: string): GameState {
     }. She may raise the flag on a laden rival.`,
     captain.id,
     { shipId: ship.id, fitting: 'marque', price: MARQUE_FEE, ...(old ? { from: old.id } : {}) },
+    ship.location,
   );
 }
 
@@ -2498,6 +2574,7 @@ function doRaid(state: GameState, shipId: string, targetId: string): GameState {
         `(${a.total + attack} against ${d.total + defence}).`,
       captain.id,
       facts,
+      shipPort(target),
     );
   }
   const i = raidPrizeIndex(target);
@@ -2512,6 +2589,7 @@ function doRaid(state: GameState, shipId: string, targetId: string): GameState {
       `(${a.total + attack} against ${d.total + defence}).`,
     captain.id,
     { ...facts, good: lot.good, paid: lot.paid, ...(covered > 0 ? { indemnity: covered } : {}) },
+    shipPort(target),
   );
   if (covered > 0) {
     s = updateCaptain(s, defender.id, { cash: defender.cash + covered });
@@ -2521,6 +2599,7 @@ function doRaid(state: GameState, shipId: string, targetId: string): GameState {
       `The underwriters make ${money(covered)} good on ${target.name}'s policy.`,
       defender.id,
       { shipId: target.id, indemnity: covered },
+      shipPort(target),
     );
   }
   return s;

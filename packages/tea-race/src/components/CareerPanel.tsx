@@ -14,7 +14,7 @@ import {
 } from '../sim/career';
 import { FONT, HUD, UI } from '../theme';
 import { levelDriven, nextEraOf } from '../sim/eras';
-import { RULE_LABELS } from './EraBanner';
+import { RULE_LABELS } from './ruleLabels';
 import { Label, Panel, bodySmall, dataText, labelStyle, progressFill, progressTrack } from './ui';
 import type { Captain, GameAction, GameState } from '../sim/types';
 

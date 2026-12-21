@@ -6,15 +6,22 @@ import { priceStanding } from '../../sim/pricing';
 import { HUD, money } from '../../theme';
 import type { Season } from '../../sim/weather';
 import type { Contract, GoodId, Port, Ship } from '../../sim/types';
-import { Cat, Gull, HarbourMaster, Lamp, MooredShip, mix } from './figures';
+import { Cat, Gull, HarbourMaster, Lamp, MooredShip, RivalShip, mix } from './figures';
 import { harbourMasterLine } from './harbourMasterLine';
-import { HORIZON, OWN_WAREHOUSE_W, OwnWarehouse, PrivateJetty, QUAY_FACE, QUAY_FRONT, quayLayers, quayLookFor } from './quays';
+import { HORIZON, OWN_WAREHOUSE_W, OwnWarehouse, PrivateJetty, QUAY_FACE, QUAY_FRONT, quayLayers, quayLookFor, type Avoid } from './quays';
 
 /**
  * The port as a scene: the top of the orders panel when a ship is tied up. A painted harbour in the
  * port's regional character (quays.tsx), the goods this quay sells stacked on it (the stack's height
  * is its price band: a cheap quay is a full one), the viewer's ships berthed in her colours, and the
- * harbour master saying the most useful thing the panel knows (harbourMasterLine.ts).
+ * harbour master saying the most useful thing the panel knows (harbourMasterLine.ts). Rivals tied
+ * up at the same port (public information) lie behind her ships, smaller and plainer, in their
+ * captains' colours; one waiting in the roads lies further out.
+ *
+ * The harbour master's bubble sits in the top right corner, over his head. Below `COMPACT_BELOW`
+ * pixels of scene it shrinks to a one-line summary (`MasterLine.short`; the whole line stays in the
+ * title and for screen readers), and the tall landmarks are placed against wherever it ends up: the
+ * scene measures the bubble and hands its corner to `quayLayers` (`Avoid`).
  *
  * Presentation only. It reads the props the port panel already has and dispatches nothing: every
  * action, and every tour target id, stays on the panel's own buttons below it. Collapsible from the
@@ -29,6 +36,8 @@ import { HORIZON, OWN_WAREHOUSE_W, OwnWarehouse, PrivateJetty, QUAY_FACE, QUAY_F
 
 const STORE = 'tea_race_port_scene';
 const PHONE = '(max-width: 640px)';
+/** Below this width (pixels of scene) the harbour master's bubble is one line. */
+const COMPACT_BELOW = 420;
 
 function readOpen(): boolean {
   try {
@@ -99,8 +108,25 @@ const CSS = `
   box-shadow:0 1px 0 var(--tr-specular) inset,0 2px 6px var(--tr-shadow-contact),0 10px 22px -12px var(--tr-shadow-ambient);
   --tr-ps-window:color-mix(in srgb,var(--tr-wood-edge) 58%,var(--tr-sky));
   --tr-ps-glow:color-mix(in srgb,var(--tr-brass-bright) 70%,transparent);
+  --tr-ps-air:var(--tr-sky);
+  --tr-ps-sky-top:var(--tr-sky);
+  --tr-ps-sea-top:color-mix(in srgb,var(--tr-sea-mid) 55%,var(--tr-sky));
+  --tr-ps-sea-mid:var(--tr-sea-mid);
+  --tr-ps-sea-low:color-mix(in srgb,var(--tr-sea-shallow) 70%,var(--tr-sea-mid));
+  --tr-ps-mist:var(--tr-sky-high);
+  --tr-ps-spar:var(--tr-wood-edge);
   isolation:isolate;flex:0 0 auto;width:100%;align-self:stretch}
-:root[data-theme="dark"] .tr-ps{--tr-ps-window:var(--tr-brass-bright);--tr-ps-glow:color-mix(in srgb,var(--tr-brass-bright) 85%,transparent)}
+:root[data-theme="dark"] .tr-ps{--tr-ps-window:var(--tr-brass-bright);--tr-ps-glow:color-mix(in srgb,var(--tr-brass-bright) 85%,transparent);
+  --tr-ps-air:color-mix(in srgb,var(--tr-sea-abyss) 58%,var(--tr-sky));
+  --tr-ps-sky-top:color-mix(in srgb,var(--tr-sea-abyss) 50%,var(--tr-sky));
+  --tr-ps-sea-top:color-mix(in srgb,var(--tr-sea-mid) 60%,var(--tr-sky-high));
+  --tr-ps-sea-mid:var(--tr-sea-deep);
+  --tr-ps-sea-low:color-mix(in srgb,var(--tr-sea-abyss) 55%,var(--tr-sea-deep));
+  --tr-ps-spar:color-mix(in srgb,var(--tr-sail) 42%,var(--tr-sky))}
+.tr-ps-rim,.tr-ps-mist{display:none}
+:root[data-theme="dark"] .tr-ps-rim,:root[data-theme="dark"] .tr-ps-mist{display:inline}
+.tr-ps-winglow{opacity:0}
+:root[data-theme="dark"] .tr-ps-winglow{opacity:.3}
 .tr-ps>svg{position:absolute;inset:0;display:block}
 .tr-ps::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
   box-shadow:inset 0 0 22px var(--tr-shadow-contact),inset 0 -14px 18px -14px var(--tr-shadow-ambient)}
@@ -109,12 +135,14 @@ const CSS = `
 .tr-ps-moon,.tr-ps-stars{display:none}
 :root[data-theme="dark"] .tr-ps-moon,:root[data-theme="dark"] .tr-ps-stars{display:inline}
 :root[data-theme="dark"] .tr-ps-sun{display:none}
-.tr-ps-bubble{position:absolute;top:8px;right:10px;max-width:min(60%,250px);padding:5px 8px 6px;border-radius:9px;
+.tr-ps-bubble{position:absolute;top:8px;right:10px;max-width:min(60%,250px);padding:5px 8px 6px;border-radius:9px;box-sizing:border-box;
   background:var(--tr-card-raised);color:var(--tr-hud-text);border:1px solid var(--tr-hairline);
   box-shadow:0 2px 0 var(--tr-specular) inset,0 4px 12px -4px var(--tr-shadow-ambient);
   font-family:var(--tr-font-ui);font-size:0.7rem;line-height:1.3;z-index:2}
 .tr-ps-bubble::after{content:"";position:absolute;right:14px;bottom:-5px;width:9px;height:9px;background:var(--tr-card-raised);
   border-right:1px solid var(--tr-hairline);border-bottom:1px solid var(--tr-hairline);transform:rotate(45deg)}
+.tr-ps-bubble[data-compact]{max-width:calc(100% - 20px);padding:3px 8px 4px}
+.tr-ps-line{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr-ps-who{display:block;font-size:0.56rem;letter-spacing:.09em;text-transform:uppercase;color:var(--tr-hud-text-soft);margin-bottom:1px;font-weight:600}
 .tr-ps-warn{color:var(--tr-loss);font-weight:600}
 .tr-ps-tag{position:absolute;transform:translateX(-50%);padding:0 5px;border-radius:4px;white-space:nowrap;
@@ -187,6 +215,11 @@ interface Props {
    * alongside the ship lying at it (`wharfShipId`, sim/upgrades.ts wharfShip).
    */
   establishment?: { lots: { good: GoodId }[]; wharf: boolean; wharfShipId: string | null } | null;
+  /**
+   * Other captains' ships at this port (public information: the chart shows them too), in their
+   * captains' colours; `roads` when one waits in the roads off a full quay (contested quays).
+   */
+  rivals?: { id: string; name: string; captain: string; colour: string; roads: boolean }[];
 }
 
 const LEVEL = { cheap: 3, level: 2, dear: 1 } as const;
@@ -210,7 +243,7 @@ function usePhone(): boolean {
   return phone;
 }
 
-export default function HarbourScene({ id, port, ship, berthed, colour, contracts, priceFor, season, piracyOn, establishment = null }: Props) {
+export default function HarbourScene({ id, port, ship, berthed, colour, contracts, priceFor, season, piracyOn, establishment = null, rivals = [] }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(320);
   useLayoutEffect(() => {
@@ -242,12 +275,37 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
     [port, ship, contracts, priceFor, season, piracyOn],
   );
 
-  // The selected ship nearest the eye, the others rafted behind her, at most three drawn.
+  // Where the bubble ends up, measured, so the tall landmarks can be placed against it.
+  const compact = width < COMPACT_BELOW;
+  const bubble = useRef<HTMLParagraphElement>(null);
+  const [corner, setCorner] = useState<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = bubble.current;
+    const host = box.current;
+    if (!el || !host) return;
+    const b = el.getBoundingClientRect();
+    const h = host.getBoundingClientRect();
+    const x = Math.round((b.left - h.left) / s);
+    const y = Math.round(y0 + (b.bottom - h.top) / s);
+    setCorner(c => (c && c.x === x && c.y === y ? c : { x, y }));
+  }, [width, line, compact, s, y0]);
+
+  // The selected ship nearest the eye, the others rafted behind her, at most three drawn. The ship
+  // lying at her wharf always comes next after the selected one, so her jetty is always drawn.
+  const wharfId = establishment?.wharf ? establishment.wharfShipId : null;
   const ships = useMemo(() => {
-    const rest = berthed.filter(b => b.id !== ship.id && b.location === port.id);
-    return [ship, ...rest].slice(0, 3);
-  }, [berthed, ship, port.id]);
-  const qx = 74 + (ships.length - 1) * 20;
+    const here = berthed.filter(b => b.id !== ship.id && b.location === port.id);
+    const atWharf = here.filter(b => b.id === wharfId);
+    return [ship, ...atWharf, ...here.filter(b => b.id !== wharfId)].slice(0, 3);
+  }, [berthed, ship, port.id, wharfId]);
+  // Rivals lie outboard of her ships, in a strip at the left edge (at the quay nearer, in the roads
+  // further out); the quay moves right to make room for them, so they are never hidden by her rigging.
+  // At most three at the quay and two in the roads are drawn.
+  const rivalsAt = useMemo(() => rivals.filter(r => !r.roads).slice(0, 3), [rivals]);
+  const rivalsOut = useMemo(() => rivals.filter(r => r.roads).slice(0, 2), [rivals]);
+  const rivalRows = Math.max(rivalsAt.length, rivalsOut.length);
+  const rivalRoom = rivalRows ? 22 + 13 * (rivalRows - 1) : 0;
+  const qx = 74 + (ships.length - 1) * 20 + rivalRoom;
   const masterX = vw - 24;
 
   const wanted = useMemo(() => new Set(contracts.filter(c => c.fills.length < 2).map(c => c.good)), [contracts]);
@@ -271,15 +329,20 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
     });
   }, [port, qx, masterX, whX, priceFor]);
 
-  const layers = useMemo(
-    () => quayLayers(look, vw, qx, GOOD_BY_ID[port.supplies[0]]?.colour ?? HUD.rope),
-    [look, vw, qx, port.supplies],
-  );
+  const avoidX = corner?.x ?? null;
+  const avoidY = corner?.y ?? null;
+  const layers = useMemo(() => {
+    const avoid: Avoid = avoidX !== null && avoidY !== null ? { x: avoidX, y: avoidY } : null;
+    return quayLayers(look, vw, qx, GOOD_BY_ID[port.supplies[0]]?.colour ?? HUD.rope, avoid);
+  }, [look, vw, qx, port.supplies, avoidX, avoidY]);
+
 
   const STACK_BASE = QUAY_FRONT - 2.4;
   const STACK_SCALE = 1.3;
   const wharfShip = establishment?.wharf ? ships.find(b => b.id === establishment.wharfShipId) ?? null : null;
   const label = `${port.name} harbour. ${ships.length === 1 ? `${ship.name} lies` : `${ships.length} of your ships lie`} at the quay.${
+    rivals.length ? ` Also here: ${rivals.map(r => `${r.name} (${r.captain})${r.roads ? ', in the roads' : ''}`).join('; ')}.` : ''
+  }${
     stacks.length ? ` The warehouses hold ${stacks.map(st => `${goodName(st.good)} at ${money(st.price)}`).join(', ')}.` : ' The warehouses are empty.'
   }${
     establishment
@@ -292,6 +355,12 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
   const px = (x: number) => x * s;
   const py = (y: number) => (y - y0) * s;
   const stars = useMemo(() => Array.from({ length: 14 }, (_, i) => [((i * 97) % 100) / 100, ((i * 53) % 37) / 100]), []);
+  // The moon hangs over the open water left of the quay, so its path on the water shows; the sun
+  // keeps its place by day. Both stay left of the bubble.
+  const clearX = (x: number) => (avoidX !== null && avoidY !== null && avoidY > 26 ? Math.min(x, avoidX - 16) : x);
+  const moonX = Math.max(20, clearX(Math.min(vw * 0.3, qx - 30)));
+  const sunX = Math.max(20, clearX(vw * 0.17));
+  const mistId = `tr-ps-mist-${uid}`;
 
   return (
     <div id={id} ref={box} className="tr-ps" style={{ height: H } as CSSProperties} role="group" aria-label={label}>
@@ -299,26 +368,32 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
       <svg width="100%" height={H} viewBox={`0 ${y0.toFixed(2)} ${vw.toFixed(2)} ${(H / s).toFixed(2)}`} preserveAspectRatio="xMinYMax meet" aria-hidden="true">
         <defs>
           <linearGradient id={skyId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" style={{ stopColor: HUD.sky }} />
+            <stop offset="0" style={{ stopColor: 'var(--tr-ps-sky-top)' }} />
             <stop offset="0.62" style={{ stopColor: mix(HUD.sky, HUD.skyHigh, 45) }} />
             <stop offset="1" style={{ stopColor: HUD.skyHigh }} />
           </linearGradient>
           <linearGradient id={seaId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" style={{ stopColor: mix(HUD.seaMid, HUD.sky, 55) }} />
-            <stop offset="0.35" style={{ stopColor: HUD.seaMid }} />
-            <stop offset="1" style={{ stopColor: mix(HUD.seaShallow, HUD.seaMid, 70) }} />
+            <stop offset="0" style={{ stopColor: 'var(--tr-ps-sea-top)' }} />
+            <stop offset="0.35" style={{ stopColor: 'var(--tr-ps-sea-mid)' }} />
+            <stop offset="1" style={{ stopColor: 'var(--tr-ps-sea-low)' }} />
+          </linearGradient>
+          {/* Night mist along the foot of the far shore: it parts the hills from the town. */}
+          <linearGradient id={mistId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" style={{ stopColor: 'var(--tr-ps-mist)', stopOpacity: 0 }} />
+            <stop offset="1" style={{ stopColor: 'var(--tr-ps-mist)', stopOpacity: 0.55 }} />
           </linearGradient>
         </defs>
         <rect x={-10} y={0} width={vw + 20} height={HORIZON + 2} fill={`url(#${skyId})`} />
         {/* Sun by day; moon and stars by lantern light. */}
         <g className="tr-ps-sun">
-          <circle cx={vw * 0.17} cy={48} r={16} fill={HUD.brassBright} opacity={0.16} />
-          <circle cx={vw * 0.17} cy={48} r={8} fill={HUD.brassBright} opacity={0.5} />
+          <circle cx={sunX} cy={48} r={16} fill={HUD.brassBright} opacity={0.16} />
+          <circle cx={sunX} cy={48} r={8} fill={HUD.brassBright} opacity={0.5} />
         </g>
         <g className="tr-ps-moon">
-          <circle cx={vw * 0.3} cy={40} r={14} fill={HUD.sail} opacity={0.08} />
-          <circle cx={vw * 0.3} cy={40} r={6} fill={HUD.sail} opacity={0.85} />
-          <circle cx={vw * 0.3 + 2.4} cy={38.6} r={5.2} fill={HUD.sky} opacity={0.9} />
+          <circle cx={moonX} cy={40} r={22} fill={HUD.sail} opacity={0.05} />
+          <circle cx={moonX} cy={40} r={12} fill={HUD.sail} opacity={0.08} />
+          <circle cx={moonX} cy={40} r={6} fill={HUD.sail} opacity={0.9} />
+          <circle cx={moonX + 2.4} cy={38.6} r={5.2} style={{ fill: 'var(--tr-ps-sky-top)' }} opacity={0.92} />
         </g>
         <g className="tr-ps-stars">
           {stars.map(([fx, fy], i) => (
@@ -331,7 +406,27 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
           <path d={`M${vw * 0.72} 56 q4 -5 9 -2 q4 -4 9 0 q5 0 4 3 q-11 1 -22 -1 Z`} opacity={0.5} />
         </g>
         {layers.far}
+        <rect className="tr-ps-mist" x={-10} y={HORIZON - 16} width={vw + 20} height={17} fill={`url(#${mistId})`} />
         <rect x={-10} y={HORIZON} width={vw + 20} height={160 - HORIZON} fill={`url(#${seaId})`} />
+        {/* The moon's path on the water, broken into glints that widen toward the eye. */}
+        <g className="tr-ps-moon">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map(i => {
+            const y = HORIZON + 3 + i * 7.5;
+            const w = 3 + i * 1.6;
+            return (
+              <path
+                key={i}
+                className="tr-ps-anim tr-ps-shimmer"
+                style={{ animationDelay: `${(i * 0.53) % 4}s` }}
+                d={`M${moonX - w / 2 + (i % 2 ? 1.5 : -1.5)} ${y} h${w}`}
+                stroke={HUD.sail}
+                strokeWidth={0.9 + i * 0.08}
+                strokeLinecap="round"
+                opacity={0.7}
+              />
+            );
+          })}
+        </g>
         <path d={`M-10 ${HORIZON + 0.4} H${vw + 10}`} stroke={HUD.sail} strokeWidth={0.6} opacity={0.5} />
         {[[0.08, 100, 0], [0.3, 104, 1.1], [0.18, 112, 2.2], [0.05, 124, 0.6], [0.24, 136, 1.7], [0.12, 154, 2.8], [0.6, 156, 1.3], [0.85, 155, 0.2]].map(([fx, y, d], i) => (
           <path
@@ -345,6 +440,9 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
           />
         ))}
         {layers.bay}
+        {rivalsOut.map((r, j) => (
+          <RivalShip key={r.id} x={12 + j * 15} y={108 + j * 1.5} s={0.32} colour={r.colour} roads />
+        ))}
         {layers.mid}
         {layers.quay}
         <Lamp x={qx + 9} y={QUAY_FRONT - 2} />
@@ -369,6 +467,12 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
         <g transform={`translate(${masterX} ${QUAY_FRONT - 1}) scale(1.14)`}>
           <HarbourMaster x={0} y={0} />
         </g>
+        {rivalsAt
+          .map((r, j) => ({ r, j }))
+          .reverse()
+          .map(({ r, j }) => (
+            <RivalShip key={r.id} x={14 + j * 13} y={135 - j * 2} s={0.46 - j * 0.03} colour={r.colour} />
+          ))}
         {ships
           .map((b, i) => ({ b, i }))
           .reverse()
@@ -384,16 +488,34 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
         {layers.fore}
       </svg>
 
-      <p className="tr-ps-bubble" style={{ margin: 0 }}>
-        <span className="tr-ps-who">Harbour master, {port.name}</span>
-        {line.text}
-        {line.warning && (
-          <>
-            {' '}
-            <span className="tr-ps-warn">{line.warning}</span>
-          </>
-        )}
-      </p>
+      {compact ? (
+        <p ref={bubble} className="tr-ps-bubble" data-compact="" style={{ margin: 0 }} title={`${line.text}${line.warning ? ` ${line.warning}` : ''}`}>
+          <span className="tr-ps-line" aria-hidden="true">
+            {line.short}
+            {line.warning && (
+              <>
+                {' '}
+                <span className="tr-ps-warn">{line.warning}</span>
+              </>
+            )}
+          </span>
+          <span className="tr-visually-hidden">
+            Harbour master, {port.name}: {line.text}
+            {line.warning ? ` ${line.warning}` : ''}
+          </span>
+        </p>
+      ) : (
+        <p ref={bubble} className="tr-ps-bubble" style={{ margin: 0 }}>
+          <span className="tr-ps-who">Harbour master, {port.name}</span>
+          {line.text}
+          {line.warning && (
+            <>
+              {' '}
+              <span className="tr-ps-warn">{line.warning}</span>
+            </>
+          )}
+        </p>
+      )}
 
       {stacks.map(st => (
         <span

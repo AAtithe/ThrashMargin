@@ -2,7 +2,6 @@
  * Where things are on the chart, for the HUD (minimap dots, jumping the chart, the alert feed).
  * Presentation only: reads the state, never changes it.
  */
-import { PORTS } from '../../sim/content';
 import { PORT_POINTS, VB_WIDTH, wrapDx, type Point } from '../../sim/geography';
 import type { PortId, Ship } from '../../sim/types';
 
@@ -21,11 +20,3 @@ export function shipPoint(ship: Ship): Point | null {
   return { x, y: a.y + (b.y - a.y) * done };
 }
 
-/** Port names, longest first, so "Port Louis" is found before "Louis" would be. */
-const NAMES = [...PORTS].sort((a, b) => b.name.length - a.name.length);
-
-/** The first port named in a line of the log, if any: what the alert feed jumps the chart to. */
-export function portInText(text: string): PortId | null {
-  for (const p of NAMES) if (text.includes(p.name)) return p.id;
-  return null;
-}

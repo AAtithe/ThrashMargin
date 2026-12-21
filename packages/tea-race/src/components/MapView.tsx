@@ -16,7 +16,7 @@ import Pulse, { type PulseKind } from './map/Pulse';
 import ShipIntel, { intelSummary, landable } from './map/ShipIntel';
 import { Swords, ZoomGlyph } from './map/glyphs';
 import { propsEqual } from './map/memoEq';
-import { berthTag, estabBox, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
+import { berthTag, estabBox, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type PortLabel, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { FLAG } from './map/morph';
 import { destinationOf } from '../sim/movement';
@@ -382,6 +382,9 @@ export default function MapView({
     const el = wrapRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // A port card capped with its own scroll (and taking the pointer) scrolls itself.
+      const card = (e.target as Element | null)?.closest?.('[data-port-card-capped]');
+      if (card && getComputedStyle(card).pointerEvents !== 'none') return;
       e.preventDefault();
       if (jumpRaf.current !== null) cancelAnimationFrame(jumpRaf.current);
       jumpRaf.current = null;
@@ -1044,7 +1047,10 @@ export default function MapView({
       const open = list.length > 1 && (stackHover === key || stackPinned === key || (focusedShip !== null && list.some(s => s.id === focusedShip)));
       // The roads' tag goes on the seaward side of the anchorage: under the keels when it lies
       // south of the port, over the masts when north, so it never reaches back over the quay.
-      const seaward = roads ? roadsDirOf(port).y >= -0.2 : wharf ? wharfDirOf(port).y >= -0.2 : false;
+      // A wharf's tag goes by the way her own jetty runs (a further wharf can take another bearing).
+      const pp = PORT_POINTS[port];
+      const jetty = wharf && pp ? { y: (c.y - pp.y) / (Math.hypot(c.x - pp.x, c.y - pp.y) || 1) } : wharfDirOf(port);
+      const seaward = roads ? roadsDirOf(port).y >= -0.2 : wharf ? jetty.y >= -0.2 : false;
       out.push({ key, port, roads, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open, seaward, wharf });
     }
     return out;
@@ -1178,7 +1184,13 @@ export default function MapView({
     }
     // Port upgrades: the forts' rows of marks and the wharves' jetties.
     for (const b of estab.boxes) obstacles.push({ id: b.id, sprite: b.box, name: null, keep: true });
-    return layoutLabels(obstacles, lift);
+    // The obstacles go along too: a name that must slide at the pane's edge re-chooses its side against them.
+    const boxes: Box[] = [];
+    for (const o of obstacles) {
+      boxes.push(o.sprite);
+      if (o.name) boxes.push(o.name);
+    }
+    return { ...layoutLabels(obstacles, lift), boxes };
   }, [ships, berths, seaFan, lift, selectedSet, hoveredShip, stacks, places, seaLayout, estab]);
 
   /** The selected ship is drawn last, so her ring and sails sit over any neighbour's. */
@@ -1713,41 +1725,83 @@ export default function MapView({
       <g pointerEvents="none">
         {PORTS.map(port => {
           const p = PORT_POINTS[port.id];
-          let lab = labels.ports[port.id];
-          if (!lab) return null;
+          const laid = labels.ports[port.id];
+          if (!laid) return null;
           const zs = scale * view.zoom || 1;
-          // A name that would sit off the top of the pane, or under the HUD band along the top
-          // (`inset.top`, the fleet launcher on a phone), goes under its port instead.
-          if (lab.side !== 's' && (view.panY + (p.y + lab.box.y0) * view.zoom) * scale < insetTopPx + 2) {
-            lab = { ...lab, side: 's', ...labelBox('s', lab.text, lift) };
+          /** Where a name on one side ends up: off the top it goes under the port, then it slides inside the pane and clear of the chrome. */
+          const fit = (cand: PortLabel): { lab: PortLabel; sx: number } | null => {
+            let lab = cand;
+            // A name that would sit off the top of the pane, or under the HUD band along the top
+            // (`inset.top`, the fleet launcher on a phone), goes under its port instead.
+            if (lab.side !== 's' && (view.panY + (p.y + lab.box.y0) * view.zoom) * scale < insetTopPx + 2) {
+              lab = { ...lab, side: 's', ...labelBox('s', lab.text, lift) };
+            }
+            let sx = edgeShift(p.x, lab.box, visLeft(offset), visRight(offset), 6 / zs);
+            if (sx === null) return null;
+            // The zoom buttons sit over the bottom-right corner: a name level with them slides left
+            // of them rather than running underneath (on a phone they are a row along the foot).
+            // The compass and cartouche (bottom left) likewise: a name there steps clear to whichever
+            // side is nearer, staying inside the pane.
+            const ly0 = (view.panY + (p.y + lab.box.y0) * view.zoom) * scale;
+            const ly1 = (view.panY + (p.y + lab.box.y1) * view.zoom) * scale;
+            const toPx = (x: number) => (view.panX + (x + offset) * view.zoom) * scale;
+            for (const r of chromeRects()) {
+              if (!(ly1 > r.top && ly0 < r.bottom)) continue;
+              const a = toPx(p.x + lab.box.x0 + sx);
+              const b = toPx(p.x + lab.box.x1 + sx);
+              if (!(b > r.left - 6 && a < r.right + 6)) continue;
+              const moveLeft = b - (r.left - 6);
+              const moveRight = r.right + 6 - a;
+              const paneL = inset?.left ?? 0;
+              const canRight = b + moveRight < size.w - (inset?.right ?? 0) - 6;
+              const canLeft = a - moveLeft > paneL + 6;
+              const px = canLeft && (!canRight || moveLeft <= moveRight) ? -moveLeft : canRight ? moveRight : 0;
+              sx += px / zs;
+            }
+            return { lab, sx };
+          };
+          let got = fit(laid);
+          if (!got) return null;
+          // A name that has to slide far (under a side panel, past the edge, clear of the zoom
+          // buttons) leaves its port and can land on a neighbour's name ("BOMBAY" over "HONG KONG").
+          // Then each other side is tried where it falls, priced by how far it slides and what it
+          // would cover: other ports' names most, then ships, tags and marks.
+          // A short slide (a few letters' worth) still reads as the port's own name and stays.
+          if (Math.abs(got.sx) > (got.lab.box.x1 - got.lab.box.x0) * 0.35) {
+            const gap = 4 * lift;
+            const costOf = (c: { lab: PortLabel; sx: number }) => {
+              const b = c.lab.box;
+              // With the layout's clear gap round it: touching another name counts.
+              const abs = { x0: p.x + b.x0 + c.sx - gap, y0: p.y + b.y0 - gap / 2, x1: p.x + b.x1 + c.sx + gap, y1: p.y + b.y1 + gap / 2 };
+              let hit = 0;
+              for (const o of PORTS) {
+                const ob = o.id !== port.id ? labels.ports[o.id] : undefined;
+                const op = PORT_POINTS[o.id];
+                if (ob && op) hit += overlap(abs, { x0: op.x + ob.box.x0, y0: op.y + ob.box.y0, x1: op.x + ob.box.x1, y1: op.y + ob.box.y1 }) * 4;
+              }
+              for (const ob of labels.boxes) hit += overlap(abs, ob);
+              return Math.abs(c.sx) * (b.y1 - b.y0) + hit;
+            };
+            let best = costOf(got);
+            for (const side of ['e', 'w', 's', 'n'] as const) {
+              if (side === got.lab.side) continue;
+              const c = fit({ side, text: laid.text, ...labelBox(side, laid.text, lift) });
+              if (!c) continue;
+              const k = costOf(c);
+              if (k < best - 0.5) {
+                best = k;
+                got = c;
+              }
+            }
           }
-          let sx = edgeShift(p.x, lab.box, visLeft(offset), visRight(offset), 6 / zs);
-          if (sx === null) return null;
-          // The zoom buttons sit over the bottom-right corner: a name level with them slides left
-          // of them rather than running underneath (on a phone they are a row along the foot).
-          // The compass and cartouche (bottom left) likewise: a name there steps clear to whichever
-          // side is nearer, staying inside the pane.
-          const ly0 = (view.panY + (p.y + lab.box.y0) * view.zoom) * scale;
-          const ly1 = (view.panY + (p.y + lab.box.y1) * view.zoom) * scale;
-          const toPx = (x: number) => (view.panX + (x + offset) * view.zoom) * scale;
-          for (const r of chromeRects()) {
-            if (!(ly1 > r.top && ly0 < r.bottom)) continue;
-            const a = toPx(p.x + lab.box.x0 + sx);
-            const b = toPx(p.x + lab.box.x1 + sx);
-            if (!(b > r.left - 6 && a < r.right + 6)) continue;
-            const moveLeft = b - (r.left - 6);
-            const moveRight = r.right + 6 - a;
-            const paneL = inset?.left ?? 0;
-            const canRight = b + moveRight < size.w - (inset?.right ?? 0) - 6;
-            const canLeft = a - moveLeft > paneL + 6;
-            const px = canLeft && (!canRight || moveLeft <= moveRight) ? -moveLeft : canRight ? moveRight : 0;
-            sx += px / zs;
-          }
+          const { lab, sx } = got;
           const strong = port.home || contractPorts.has(port.id);
           return (
             <text
               key={port.id}
               data-port-label={port.id}
+              data-label-side={lab.side}
+              data-label-laid={laid.side}
               x={p.x + lab.dx + sx}
               y={p.y + lab.dy}
               fill={INK}
@@ -2189,6 +2243,7 @@ export default function MapView({
           berthCount={berthInfo?.(shownPort) ?? null}
           establishments={establishments?.[shownPort]}
           wharfShips={wharfShips}
+          interactive={!hoveredPort && pinnedPort === shownPort}
           x={tip.x}
           y={tip.y}
           minX={inset?.left ?? 0}

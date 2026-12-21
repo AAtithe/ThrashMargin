@@ -232,71 +232,170 @@ export function roadsSpot(portId: string, k: number, lift: number): { x: number;
  */
 const WHARF_DIST = 34;
 const WHARF_FAN = 30;
+/** At most this many wharves are placed per port (one per captain; six seats at most). */
+const WHARF_MAX = 6;
+/** The six points of a sprite tested for land (about her waterline and up her masts), at lift 1. */
+const HULL_PTS = [[0, 0], [-12, -4], [14, -4], [0, -18], [-10, 3], [12, 3]] as const;
 const wharfDir = new Map<string, { x: number; y: number; sign: 1 | -1 }>();
-function wharfBearing(portId: string): { x: number; y: number; sign: 1 | -1 } {
-  const hit = wharfDir.get(portId);
-  if (hit) return hit;
+const wharfAt = new Map<string, { x: number; y: number }[]>();
+/** The sixteen bearings' places for a port's wharves, best first, and the spots chosen from them. */
+function wharfPlan(portId: string): void {
+  if (wharfDir.has(portId)) return;
   const p = PORT_POINTS[portId];
   const roads = roadsDirOf(portId);
   let dir: { x: number; y: number; sign: 1 | -1 } = { x: -roads.x, y: -roads.y, sign: 1 };
   const land = onLand();
-  if (p) {
-    // The fort, its flag and the row of establishments' marks under it (up to five captains).
-    const fort: Box = { x0: p.x - 18, y0: p.y - 21, x1: p.x + 18, y1: p.y + 17 };
-    let best = Infinity;
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const d = { x: Math.cos(a), y: Math.sin(a) };
-      const up = d.y < 0 ? -d.y * 12 : 0;
-      // How much of a sprite stands on land at the jetty's end, and either side of it.
-      const wetAt = (side: number) => {
-        let n = 0;
-        if (land)
-          for (const [sx, sy] of [[0, 0], [-12, -4], [14, -4], [0, -18], [-10, 3], [12, 3]]) {
-            const cx = p.x + d.x * (WHARF_DIST + up) - d.y * side * WHARF_FAN;
-            const cy = p.y + d.y * (WHARF_DIST + up) + d.x * side * WHARF_FAN;
-            if (land(cx + sx, cy + sy)) n++;
-          }
-        return n;
-      };
-      const [w0, wa, wb] = [wetAt(0), wetAt(1), wetAt(-1)];
-      // The second wharf takes the wetter-free side; the third the other.
-      const sign: 1 | -1 = wa <= wb ? 1 : -1;
-      const wet = w0 * 3 + Math.min(wa, wb) + Math.max(wa, wb) * 0.5;
-      const c = { x: p.x + d.x * (WHARF_DIST + up), y: p.y + d.y * (WHARF_DIST + up) };
-      const me = spriteBox(c, 1);
-      // Covering the fort or its marks matters most: they are what the port card explains.
-      let clash = overlap(me, fort) * 5;
-      for (let k = 0; k < 3; k++) clash += overlap(me, spriteBox({ x: p.x + 13 + k * 10, y: p.y - 13 - k * 7 }, 1));
-      for (let k = 0; k < 2; k++) clash += overlap(me, spriteBox(roadsSpot(portId, k, 1), 1));
-      // Open water lies the way the roads do; pointing straight back into the land costs a little.
-      const score = wet * 10 + clash / 25 + (1 - (d.x * roads.x + d.y * roads.y)) * 0.6;
-      if (score < best) {
-        best = score;
-        dir = { ...d, sign };
-      }
+  const offsets: { x: number; y: number }[] = [];
+  if (!p) {
+    wharfDir.set(portId, dir);
+    wharfAt.set(portId, offsets);
+    return;
+  }
+  // The fort, its flag and the row of establishments' marks under it (up to five captains).
+  const fort: Box = { x0: p.x - 18, y0: p.y - 21, x1: p.x + 18, y1: p.y + 17 };
+  /** Her waterline (offset from the port, lift 1) on bearing `d`, `side` places across it, `ext` further out. */
+  const spotOn = (d: { x: number; y: number }, side: number, ext = 0) => {
+    const up = d.y < 0 ? -d.y * 12 : 0;
+    return { x: d.x * (WHARF_DIST + up + ext) - d.y * side * WHARF_FAN, y: d.y * (WHARF_DIST + up + ext) + d.x * side * WHARF_FAN };
+  };
+  /** How many of a sprite's six points stand on land there. */
+  const hullLand = (o: { x: number; y: number }) => {
+    let n = 0;
+    if (land) for (const [sx, sy] of HULL_PTS) if (land(p.x + o.x + sx, p.y + o.y + sy)) n++;
+    return n;
+  };
+  /** Its jetty as MapView draws it (from the wall to just past her hull), at lift 1. */
+  const jettyOf = (o: { x: number; y: number }) => {
+    const len = Math.hypot(o.x, o.y) || 1;
+    const [ux, uy] = [o.x / len, o.y / len];
+    return { a: { x: p.x + ux * 7, y: p.y + uy * 7 + 3 }, b: { x: p.x + o.x + ux * 6, y: p.y + o.y + uy * 6 + 3 } };
+  };
+  /** Whether the jetty ends in open water: its outer half (from the coast out) and its end all at sea. */
+  const jettyWet = (o: { x: number; y: number }) => {
+    if (!land) return true;
+    const { a, b } = jettyOf(o);
+    for (let t = 0.5; t <= 1.0001; t += 0.125) if (land(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false;
+    return true;
+  };
+  const clashOf = (o: { x: number; y: number }) => {
+    const me = spriteBox({ x: p.x + o.x, y: p.y + o.y }, 1);
+    // Covering the fort or its marks matters most: they are what the port card explains.
+    let clash = overlap(me, fort) * 5;
+    for (let k = 0; k < 3; k++) clash += overlap(me, spriteBox({ x: p.x + 13 + k * 10, y: p.y - 13 - k * 7 }, 1));
+    for (let k = 0; k < 2; k++) clash += overlap(me, spriteBox(roadsSpot(portId, k, 1), 1));
+    return clash;
+  };
+  // The bearing for the first wharf, and the side the second takes (as before this round).
+  const bearings: { d: { x: number; y: number }; score: number }[] = [];
+  let best = Infinity;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const d = { x: Math.cos(a), y: Math.sin(a) };
+    const [w0, wa, wb] = [hullLand(spotOn(d, 0)), hullLand(spotOn(d, 1)), hullLand(spotOn(d, -1))];
+    // The second wharf takes the wetter-free side; the third the other.
+    const sign: 1 | -1 = wa <= wb ? 1 : -1;
+    const wet = w0 * 3 + Math.min(wa, wb) + Math.max(wa, wb) * 0.5;
+    // Open water lies the way the roads do; pointing straight back into the land costs a little.
+    const rest = clashOf(spotOn(d, 0)) / 25 + (1 - (d.x * roads.x + d.y * roads.y)) * 0.6;
+    const score = wet * 10 + rest;
+    // A further wharf alone on this bearing (straight out) is scored by that place only.
+    bearings.push({ d, score: w0 * 30 + rest });
+    if (score < best) {
+      best = score;
+      dir = { ...d, sign };
     }
   }
+  // Each further wharf fans across that bearing while its ship and jetty end in open water, clear of
+  // the ships already tied up. Where the fan runs onto the coast (a third wharf along a beach), she
+  // takes the next clear bearing instead, the nearest to the first wharf's among equals.
+  const clearOf = (o: { x: number; y: number }) => {
+    const me = spriteBox({ x: p.x + o.x, y: p.y + o.y }, 1);
+    const { a, b } = jettyOf(o);
+    for (const q of offsets) {
+      const them = spriteBox({ x: p.x + q.x, y: p.y + q.y }, 1);
+      // Neighbours across one fan touch at their rigging (about 62 units); more is a collision.
+      if (overlap(me, them) > 80) return false;
+      // Her jetty must not run under a ship already tied up.
+      for (let t = 0.3; t <= 1.0001; t += 0.1) {
+        const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+        if (x > them.x0 + 3 && x < them.x1 - 3 && y > them.y0 + 3 && y < them.y1 - 3) return false;
+      }
+    }
+    return true;
+  };
+  const good = (o: { x: number; y: number }) => hullLand(o) <= 1 && jettyWet(o) && clearOf(o);
+  /** How wrong a place is, for a port where no place is good: land under her, then a dry jetty, then a collision. */
+  const badness = (o: { x: number; y: number }) => {
+    const { a, b } = jettyOf(o);
+    let dry = 0;
+    if (land) for (let t = 0.5; t <= 1.0001; t += 0.125) if (land(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) dry++;
+    const me = spriteBox({ x: p.x + o.x, y: p.y + o.y }, 1);
+    let hit = 0;
+    for (const q of offsets) hit += overlap(me, spriteBox({ x: p.x + q.x, y: p.y + q.y }, 1));
+    return hullLand(o) * 10 + dry * 6 + hit / 15;
+  };
+  // The places a further wharf may take: straight out on every bearing, a little further out, and
+  // across each bearing's own fan.
+  const places: { o: { x: number; y: number }; d: { x: number; y: number }; score: number }[] = [];
+  for (const { d, score } of bearings)
+    for (const ext of [0, 12, 24])
+      for (const side of [0, 1, -1]) places.push({ o: spotOn(d, side, ext), d, score: score + ext * 0.25 + Math.abs(side) * 2 });
+  for (let k = 0; k < WHARF_MAX; k++) {
+    const side = (k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2)) * dir.sign;
+    const fan = spotOn(dir, side);
+    if (k === 0 || good(fan)) {
+      offsets.push(fan);
+      continue;
+    }
+    let pick: { x: number; y: number } | null = null;
+    let pickScore = Infinity;
+    for (const { o, d, score } of places) {
+      if (!good(o)) continue;
+      // Near the first wharf's bearing reads as one waterfront rather than wharves all round the port.
+      const s = score + (1 - (d.x * dir.x + d.y * dir.y)) * 1.5;
+      if (s < pickScore) {
+        pickScore = s;
+        pick = o;
+      }
+    }
+    if (!pick) {
+      // Nowhere clear (a port hemmed in by land): the least wrong place.
+      let worst = Infinity;
+      for (const { o, score } of [{ o: fan, score: 0 }, ...places]) {
+        const s = badness(o) + score / 10;
+        if (s < worst) {
+          worst = s;
+          pick = o;
+        }
+      }
+    }
+    offsets.push(pick ?? fan);
+  }
   wharfDir.set(portId, dir);
-  return dir;
+  wharfAt.set(portId, offsets);
 }
 
-/** The bearing from a port out along its wharves' jetties (a unit vector). */
+/** The bearing from a port out along its wharves' jetties (a unit vector): the first wharf's. */
 export function wharfDirOf(portId: string): { x: number; y: number } {
-  const d = wharfBearing(portId);
+  wharfPlan(portId);
+  const d = wharfDir.get(portId)!;
   return { x: d.x, y: d.y };
 }
 
 /** Her waterline at the `k`-th wharf of `portId` (by its owner's order there), at `lift`. */
 export function wharfSpot(portId: string, k: number, lift: number): { x: number; y: number } {
   const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
-  const d = wharfBearing(portId);
-  const side = (k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2)) * d.sign;
-  const up = d.y < 0 ? -d.y * 12 : 0;
-  return {
-    x: p.x + (d.x * (WHARF_DIST + up) - d.y * side * WHARF_FAN) * lift,
-    y: p.y + (d.y * (WHARF_DIST + up) + d.x * side * WHARF_FAN) * lift,
-  };
+  wharfPlan(portId);
+  const list = wharfAt.get(portId) ?? [];
+  let o = list[k];
+  if (!o) {
+    // Past the places planned (more wharves than seats): further out along the fan, as before.
+    const d = wharfDir.get(portId) ?? { x: 0.6, y: 0.8, sign: 1 as const };
+    const side = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * d.sign;
+    const up = d.y < 0 ? -d.y * 12 : 0;
+    o = { x: d.x * (WHARF_DIST + up) - d.y * side * WHARF_FAN, y: d.y * (WHARF_DIST + up) + d.x * side * WHARF_FAN };
+  }
+  return { x: p.x + o.x * lift, y: p.y + o.y * lift };
 }
 
 /**

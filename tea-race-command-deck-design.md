@@ -177,7 +177,7 @@ The chrome (agent C)
 - [x] Fold the old stage strip into the resource bar (it duplicates the stage counter).
 - [x] Remove the `!important` bridges in `styles.css` (header and launcher bridges gone; zoom buttons remain).
 - [x] Event cards: `.tr-event-stack` should clear the deck itself, then drop the lifting wrapper in `GameScreen.tsx`; the new position is unchecked.
-- [ ] Log entries carry no port field, so the alert feed finds ports by name in the text.
+- [x] Log entries carry no port field, so the alert feed finds ports by name in the text.
 
 ### Session 1, verification
 
@@ -274,7 +274,7 @@ Still open:
       fleet launcher (the chart has no top inset).
 - [x] Rival ships still fly the swallow-tail (bible 4.16 asks for a plain triangle).
 - [x] The sim's log reads "You carries the company" (rules code, untouched).
-- [~] Retire `NewsBanner.tsx` (done) and `EraBanner.tsx` (still imported for RULE_LABELS and roman).
+- [x] Retire `NewsBanner.tsx` and `EraBanner.tsx` (labels moved to `ruleLabels.ts`).
 - [x] Landing page and email pictures still show the old screen (G-42).
 - [x] Phase 3 rules, staged in the full race's later eras (design bible section 8).
 
@@ -412,11 +412,31 @@ Verification at 21742c4: drive 492,525; test:api 995; tours 32 runs, 0 problems;
 check:loading 27/27; npm run check all passed.
 
 Genuinely open now:
-- [ ] Log entries carry no port field, so the alert feed finds ports by name in the text.
-- [ ] Harbour scenes: dark-mode depth; the bubble covers Table Mountain at narrow widths; rivals at
+- [x] Log entries carry no port field, so the alert feed finds ports by name in the text.
+- [x] Harbour scenes: dark-mode depth; the bubble covers Table Mountain at narrow widths; rivals at
       the quay; a ship at the wharf beyond the three drawn loses its jetty.
-- [ ] Move RULE_LABELS and roman out of EraBanner.tsx and retire it.
-- [ ] Chart: a third wharf at one port can run along the coast; a very full port card can reach the
+- [x] Move RULE_LABELS and roman out of EraBanner.tsx and retire it.
+- [x] Chart: a third wharf at one port can run along the coast; a very full port card can reach the
       bottom edge.
 - [ ] Safari verified only by forcing the fallback in Chromium (no WebKit here).
 - [ ] Owner decision: round-30 leader tie-break by worth (a measurement change: 8/20 to 10/20).
+
+### Session 3, round 10
+
+- H (session 26): every place-bound log entry carries `LogEntry.port`; reader `portOfLog` in
+  `sim/logPort.ts` (falls back to names for old entries); largest save 86 KB.
+- B: harbour scenes with night depth, a one-line bubble on narrow scenes with landmarks clear of it,
+  rival ships at the quay, the wharf ship always drawn; EraBanner retired; the feed reads `portOfLog`.
+- A: wharf plan per port (13 jetties on land before, 1 after, Alexandria's fourth); port cards
+  measured and capped with an inner scroll; names that would slide far try other sides; dark forts
+  in a new `--tr-fort-stone`.
+
+Open after round 10:
+- [ ] Berthed ships at some quays sit on land (the berth fan always opens north-east; needs a
+      per-port seaward direction through shipCentre, roads, wharves, labels and pennants).
+- [ ] Lanes are straight lines, so ships and lanes cross land (needs per-leg waypoints in the sim's
+      geography).
+- [ ] Crowded names at the fit zoom: Hong Kong under Bombay beside the fleet panel;
+      Shanghai/Yokohama and Bombay/Calcutta touch.
+- [ ] Phone harbour bubble's tail touches the harbour master's hand.
+- [ ] Move `--tr-fort-stone` from the chart defaults into styles.css.

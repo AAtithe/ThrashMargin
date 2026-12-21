@@ -540,6 +540,15 @@ export interface LogEntry {
   kind: LogKind;
   text: string;
   /**
+   * The port the line is about (round 10), for the alert feed and the chart: where a ship arrived,
+   * sailed from, loaded, landed, was fitted, repaired or bid for a berth; at sea, the port she is
+   * bound for (storms, pirates, encounters, escorts, raids); an event's or a card's port. Absent on
+   * lines about no place (wages, shares, the exchange, eras, charters) and on every entry written
+   * before round 10. Read it through `portOfLog` (`sim/logPort.ts`), which falls back to the text
+   * for old entries.
+   */
+  port?: PortId;
+  /**
    * Structured facts behind the prose, for anything that needs the numbers rather than the
    * sentence — the driver audits payouts from here, and the UI can render a rank badge without
    * parsing English. Optional: most entries carry nothing but their text.

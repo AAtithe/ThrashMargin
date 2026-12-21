@@ -560,6 +560,56 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Session 26 (2026-12-21) — log entries carry a port
+
+The alert feed found the port a log line was about by searching its text for port names
+(`hud/geo.ts`, `portInText`). Now every line about a place says so: `LogEntry.port?: PortId`, a
+top-level optional field, written by `log()` in `actions.ts` from a new last argument.
+
+**Why top-level, not `data.port`.** `data` is an untyped bag of figures (`Record<string, string |
+number>`) that several lines already fill with a `port` of their own (agents, upgrades, warehouse
+moves, berths, events); a typed field cannot collide with any of them, needs no `data` object on the
+many lines that had none (`"port":"x"` rather than `"data":{"port":"x"}`), and is written only when
+there is a port, so a line about no place keeps exactly the shape it had. The existing `data.port`
+keys are left as they were.
+
+**Which port.** Arrivals, the roads, berths and bids: the quay. Departures: the port she clears
+(the insurance endorsed or lapsed at cast-off likewise). Loading, landing, quayside sales,
+deliveries, warehouse moves, fittings, the letter of marque, repairs, buying (home) and selling a
+ship: the quay. Contracts posted: the new card's destination; withdrawn: the withdrawn card's (the
+first port that line names). At sea (wind, storms, pirates, encounters offered and answered, escorts, raids,
+indemnities, cracking on, jettisoning): the port at the end of the leg she is on, which is the port
+an encounter is met "off"; the sailing lines that name her destination ("still to run to",
+"re-ordered") carry that. The tea race, opened, closed and placed: London. Events: the event's
+port, when it has one (strikes, bounties), on the opening and the ending line. Letters: the
+dispatches' port, the shipwright's quay, the wagered card's destination; wagers opened and won: the
+card's destination; the merchant prince's bonus: the landing. The game's opening line: home. No
+port on the wind roll, wages, loans, the composition, shares, the exchange, the declaration,
+victory, eras, charters (regional), renown, levels, skills, shore leave, the patron, a void wager
+or a policy opened or closed.
+
+**The reader.** `portOfLog(entry)` in `sim/logPort.ts`: the field when it names a known port,
+otherwise (an entry without the field) the first port its text names, longest names first, exactly
+as the feed read it. That fallback is right for both kinds of entry without the field: an old
+save's line recovers the old behaviour, and a new line without a port names none (asserted), so it
+reads as no place. Old saves load untouched (the field is optional; nothing migrates).
+
+**Harness** (`testLogPorts`, `--log-ports` alone): 20 whole computer games on each of the four
+presets, every line audited as it is written: a port is a real port and, when the text names any
+port, one of those; a line without one names none; every line of the always-placed kinds (arrive,
+sail, buy, deliver, missed, storm, piracy, escort, raid, warehouse, fitting, repair, encounter,
+crackOn, contract, agent, teaRace, ship) carries one and the placeless kinds (roll, wages, stock,
+share, declare, lapse, victory, era, charter, renown) never do; insurance, events, letters, wagers
+and career lines by their own rule; the reader agrees with the field. Plus the reader by hand, an old
+save loading and reading by name, and a refused action still returning the same object.
+
+**Unchanged:** the text of every line, every rule, dice and decision (the AI never reads the log);
+every harness summary line except two save-size figures: port upgrades (merchant) largest save
+72,191 -> 77,561 bytes (+5,370), port upgrades (full) 80,003 -> 85,478 (+5,475). New: the Log ports
+line, and 492,525 -> 492,551 checks (25 in the new section, 1 purity scan of `logPort.ts`). The
+largest save in any of the 80 games is 86,170 bytes (the full race), of which 5,554 are ports: 16%
+of the portal's 512 KB. The log is capped at 400 lines, so the cost is bounded at roughly 6 KB.
+
 ### Session 25 (2026-12-21) — the broke captain's exit: a composition with her creditors
 
 Session 24 left one gap open: a captain with one ship, no shares, no cash, no credit and wage
