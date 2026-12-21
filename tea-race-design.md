@@ -560,6 +560,135 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Session 25 (2026-12-21) — the broke captain's exit: a composition with her creditors
+
+Session 24 left one gap open: a captain with one ship, no shares, no cash, no credit and wage
+arrears has no move that raises a penny. She cannot buy a lot, so cannot earn, so falls further behind
+every round; she cannot sell her last hull and has no share to sell back. It no longer stops a game
+ending (the others play on), but a human in that seat sits with nothing to do until someone else wins.
+
+**How often.** Measured over 150 seeds (`cp-ladder-N`) per preset and difficulty, counting captains
+sitting in that exact state at each turn of the round: the merchant's game 155 captain-rounds in 5
+games at steady, **4,186 in 92 of 150 games at gentle** (the handicapped captains go broke readily),
+39 at hard; the full race 0, 228 in 10 games, 4. The trap was real and, at gentle, common.
+
+**The choice: a composition.** Three exits were weighed against session 13's reasoning, which gave
+every other position a way out (sell a share back, sell a hull) and refused bankruptcy outright:
+
+- *Let the distress sale fire with a laden ship at sea.* That condition is the computer's (the
+  human may sell a docked hull at any time), and it helps only a captain with two hulls. The stuck
+  captain has one. It would not close the gap.
+- *Retire from the table, shares returned to the bank.* An ending, not an exit: the human in a solo
+  game simply loses, and session 13 ruled out eliminating a captain ("there is no bankruptcy in this
+  game and inventing one would need a whole resolution path").
+- *A composition with her creditors* (chosen). What a Victorian trader in that hole actually did:
+  rather than break him up for a few shillings, his creditors accepted terms and let him go on
+  trading. She stays at the table, on the same rules as everyone else, and has something to do.
+
+**The rule** (`sim/composition.ts`, `COMPOUND`). Everything she owes, the crew's arrears, the bank's
+loan and any patron's advance, is written off against her hull; the bank takes a mortgage on the hull
+for her yard value (`shipSalePrice`: £125 for a clipper) and advances that sum in cash. She ends owing
+exactly the mortgage (as `debt`), holding exactly the mortgage, with the same ship and nothing else:
+her worth rises by exactly what was written off, nobody else's moves, and the cash created is the
+mortgage alone, exactly as a loan creates it. It is offered only when nothing else can raise money,
+and every refusal names the move she still has (`compoundRefusal`):
+
+| Refusal | Why |
+|---|---|
+| Only with crew wages or loans in play | they make the trap; the 1988 board never sees the rule |
+| Free play has no composition | the season closes on a fixed round anyway |
+| Only on your turn, once the dice are thrown | the act phase, like a loan |
+| You owe your crew nothing | there is nothing to compound |
+| You still have £N in hand, enough for a lot | below `CHEAPEST_LOT` only |
+| Sell a share back to the bank first | session 2.2's exit comes first |
+| Sell a hull to the yard first: you have more than one | session 13's exit comes first |
+| You have no hull to compound against | never happens in play (ships are never lost) |
+| Land, sell or jettison the cargo aboard first | cargo is money |
+| Take on the lots in your warehouse first | port upgrades |
+| Sell your holdings on the exchange first | the exchange |
+| Borrow against your ship first | loans: the one step a going concern can always raise |
+| Your creditors compounded with you in round N; they will not again before round M | once a year |
+
+Once a year (`COMPOSITION_ROUNDS` 24, the span the tea race comes round in) is the price of the mercy:
+a captain thrown back into the hole by one bad season gets a second chance, and nobody can live on
+her creditors' patience. Writing off is bounded by what she could borrow on one hull and no shares
+(one £250 step) plus arrears, and she has no shares, so it is never a road to winning: in the
+ladders a compounding captain went on to win 5 of 168 compositions' games at gentle, none elsewhere.
+
+With loans out of play (a custom table with wages only) the mortgage is still `debt`: it carries no
+interest, counts against her worth, and may be repaid (`REPAY_LOAN` accepts it from a captain who has
+compounded, `Captain.compoundedRound`; the computer repays it as it repays a loan).
+
+**Faithful rulesets.** No toggle: the rule lives inside the wages and loans rules' own logic, as the
+ship sale does, and both are off in the 1988 board and the high seas, so neither game can see it.
+Their summary lines are byte-identical, and so is the AI games table (the board).
+
+**The computer** compounds exactly when `compoundRefusal` is null (step 4c of `nextAiAction`, after
+the share and hull sales): by construction the only move that raises money. A by-hand check: the stuck
+computer compounds; with a share it sells the share; with credit left it does not compound.
+
+**The screen's side** (for the screen agent, not built here): a "Compound with your creditors" button
+in the counting house's money section, shown whenever wages or loans are in play, disabled with
+`compoundRefusal(state, me.id)` as its visible reason; its confirmation shows `compositionTerms`
+(`written`, by creditor: `arrears`, `debt`, `patron`; and `mortgage`). Dispatch `{ type: 'COMPOUND' }`.
+The log line (kind `wages`, data `{ composition: 1, shipId, arrears, debt, patron, written, mortgage }`):
+"Capt. Hale's creditors accept a composition: £490 owed (£40 to the crew, £250 to the bank, £200 to a
+patron) is written off against Ariel, and the bank takes a mortgage on her for £125, advanced to
+trade with." With loans off, the counting house should show `debt` and the Repay button for a captain
+with `compoundedRound` set.
+
+**Harness.** New section `testComposition` (`--composition` alone, about 4 seconds; 46 checks): the
+legal case and fourteen refusals on deep-frozen states, each refusal returning the same object with a
+reason; the money (cash in play rises by the mortgage alone, her worth by exactly what was written
+off, no other captain and no share touched, no loan on top); the wages-only case and its repayment;
+the computer's three cases; then 40 whole games (merchant and full, the harness's seeds at the three
+levels): 10 compositions by 8 captains, every game to a winner, a game with a composition replaying
+byte-identically, a JSON round trip across the composition playing on identically, and the readers
+and the AI on a frozen state. `npx tsx scripts/drive.ts --composition-ladder [seeds]` is the ladder
+below. The purity scan of `src/sim/` picks up the new file (one check). The count goes from 492,478
+to 492,525.
+
+**Summary lines that moved, and why.** Only the merchant's game's two lines, because only those 20
+games contain compositions (the full race's harness games have none, and the board and high seas
+cannot): contested quays (merchant) 25,906 states, 62 arrivals in the roads, 36 berthings, 22 bids,
+now 26,906, 58, 28, 13; port upgrades (merchant) 27,197 states, now 28,197, every other count and the
+largest save identical. The two lines play the same twenty games, so they move by the same states
+(six of the twenty games change course; that both sum to exactly 1,000 is a coincidence, checked per
+game). New line: "Composition (merchant and full, three levels): 40 whole games, 10 compositions by
+8 captains, 40 to a winner". Every other line is byte-identical. `testNoStalls` passes, and the full
+sweep (`--sweep 150`) still reaches a winner in 624 of 624 games per preset (longest: board 140,
+merchant 223, high seas 159, full 245).
+
+**Ladders** (150 seeds per row, `cp-ladder-N`, before / after; the rows with no composition are
+identical game for game):
+
+| | rounds mean / median / p90 | round-30 leader won | wins by seat p1 / p2 / p3 / p4 | compositions | stuck captain-rounds |
+|---|---|---|---|---|---|
+| merchant, steady | 81.1 / 86 / 117 → 81.0 / 86 / 117 | 60 → 59 of 140 | 56 28 28 38 → 55 29 29 37 | 6 in 5 games | 155 → 18 |
+| merchant, gentle | 61.3 / 60 / 105 → 62.5 / 54 / 116 | 78 → 80 of 131 | 50 43 32 25 → 52 41 28 29 | 168 in 92 games | 4,186 → 238 |
+| merchant, hard | 89.3 / 89 / 121 → same | 49 of 147 → same | 69 22 27 32 → same | 3 in 2 games | 39 → 10 |
+| full, steady | 76.7 / 75 / 116 → same | 57 of 145 → same | 74 17 24 35 → same | 0 | 0 → 0 |
+| full, gentle | 54.5 / 40 / 116 → 54.4 / 40 / 115 | 60 of 99 → same | 45 35 45 25 → same | 11 in 10 games | 228 → 19 |
+| full, hard | 88.0 / 89 / 111 → same | 73 of 150 → same | 71 18 25 36 → same | 1 in 1 game | 4 → 1 |
+
+Every game to a winner before and after. Length, the round-30 leader and the seat split move nothing
+beyond the ±8-point noise. Time stuck falls by 88% to 95% wherever the trap occurs; what is left is
+captains who fell back in within the year their creditors make them wait.
+
+**Also this session: the harness typechecks.** Typechecking `scripts/drive.ts` on its own showed eight
+errors; all fixed with the output byte-identical (diffed whole): a duplicate `SHIP_PRICE` import, a
+`source` field on a forced card that `Contract` has no longer (nothing read it), two tea race states
+annotated `GameState` so `teaRace: undefined` is assignable, and the round-30 leader's tie-break,
+which passed a captain's id to `assetValue` where the captain belongs. That read NaN, which sorts as a
+tie, so ties have always gone to seat order: the line now says so (shares only, a stable sort), and
+the published figure stays comparable. Breaking ties on real worth would move this seed set's
+"round-30 share leader went on to win" from 8/20 to 10/20; that is a measurement change, left for a
+deliberate decision. `--noUnusedLocals` finds nothing in `src/sim` (the one unused import, `GOODS` in
+`ai.ts`, went when `CHEAPEST_LOT` moved to `sim/composition.ts`).
+
+**Left as it is.** A captain who falls back into the hole within a year of compounding waits out the
+year; the rest of the table plays on, as before. Free play (`rules: 'voyage'`) has no composition.
+
 ### Fog of the sea removed by the owner's decision, 2026-12-21
 
 The owner decided to remove fog of the sea from the Tea Race entirely: every ship is in view of every

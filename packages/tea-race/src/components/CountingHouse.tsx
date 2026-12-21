@@ -18,10 +18,12 @@ import {
   LOAN_INTEREST_PER_ROUND,
   LOAN_STEP,
   wagesFor,
+  COMPOSITION_ROUNDS,
 } from '../sim/rules';
 import { HOME_PORT, portName } from '../sim/content';
 import { COMPANIES, STOCK_IDS, standing } from '../sim/stocks';
 import { assetValue, processAction } from '../sim/actions';
+import { compoundRefusal, compositionTerms } from '../sim/composition';
 import { TIER_NAMES, WAREHOUSE_LOTS, establishmentAt, storedLots, upgradePrice, upgradeRefusal, upgradesOn, warehouseAt } from '../sim/upgrades';
 import { goodName } from '../sim/content';
 import { IconWarehouse, IconWharf } from './hud/HudIcons';
@@ -81,6 +83,8 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
   const loansOn = state.hazards?.loans ?? false;
   const arrears = captain.arrears ?? 0;
   const debt = captain.debt ?? 0;
+  // A composition's mortgage with loans out of play: shown and repaid here, as a loan would be.
+  const mortgaged = !loansOn && captain.compoundedRound !== undefined && debt > 0;
   const ceiling = loanCeilingFor(fleetSize, captain.shares);
   const ladenSlots = ships.reduce((n, sh) => n + sh.hold.length, 0);
   const classesOn = state.hazards?.shipClasses ?? false;
@@ -124,7 +128,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
       summary={
         <>
           {freePlay ? `worth ${money(worth)}` : `${captain.shares}/${TOTAL_SHARES} shares`}, {money(captain.cash)}
-          {loansOn ? `, ${money(debt)} debt` : ''}
+          {loansOn || mortgaged ? `, ${money(debt)} debt` : ''}
         </>
       }
       aside={
@@ -236,8 +240,30 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
               {money(debt)} owed, {money(Math.ceil(debt * LOAN_INTEREST_PER_ROUND))} interest a round
             </span>
           )}
+          {mortgaged && (
+            <span style={{ color: UI.warn }}>
+              {money(debt)} mortgage owed on your hull since round {captain.compoundedRound}, no interest
+            </span>
+          )}
         </div>
       )}
+
+      {/* With loans out of play, a composition's mortgage is the one debt there can be: repay it here
+          (REPAY_LOAN accepts it for a captain who has compounded). */}
+      {mortgaged && (
+        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <Button
+            tone="quiet"
+            disabled={!enabled || captain.cash <= 0}
+            disabledReason={why(captain.cash <= 0 && 'No cash to repay with')}
+            title="Pays down the mortgage on your hull from what you have in hand."
+            onClick={() => dispatch({ type: 'REPAY_LOAN' })}
+          >
+            Repay {money(Math.min(debt, LOAN_STEP, captain.cash))}
+          </Button>
+        </div>
+      )}
+
 
       {loansOn && (
         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -267,6 +293,12 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
             Repay {money(Math.min(debt, LOAN_STEP, captain.cash))}
           </Button>
         </div>
+      )}
+
+      {/* The broke captain's exit (sim/composition.ts): offered whenever wages or loans are in play
+          in the classic game; shut, with the move she still has, until nothing else can raise money. */}
+      {(wagesOn || loansOn) && !freePlay && (
+        <Compound state={state} captain={captain} dispatch={dispatch} enabled={enabled} ships={ships} />
       )}
 
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -616,6 +648,66 @@ function Establishments({
           Each upgrade costs more for every one you own.{ashore > 0 ? ` ${ashore} lot${ashore === 1 ? '' : 's'} ashore, counted in your worth.` : ''}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * Compound with your creditors (session 25): the button, shut with the refusal as visible text, and
+ * when open a second click that states the terms in plain words, as selling a hull does.
+ */
+function Compound({ state, captain, dispatch, enabled, ships }: { state: GameState; captain: Captain; dispatch: (action: GameAction) => void; enabled: boolean; ships: Ship[] }) {
+  const [armed, setArmed] = useState(false);
+  const refusal = compoundRefusal(state, captain.id);
+  const terms = compositionTerms(state, captain.id);
+  const action: GameAction = { type: 'COMPOUND' };
+  const live = enabled && refusal === null && terms !== null && processAction(state, action) !== state;
+  useEffect(() => {
+    if (!live) setArmed(false);
+  }, [live]);
+  const ship = terms ? ships.find(sh => sh.id === terms.shipId) ?? state.ships.find(sh => sh.id === terms.shipId) : null;
+  const owed = terms
+    ? [
+        terms.arrears > 0 ? `${money(terms.arrears)} to your crew` : '',
+        terms.debt > 0 ? `${money(terms.debt)} to the bank` : '',
+        terms.patron > 0 ? `${money(terms.patron)} to your patron` : '',
+      ].filter(Boolean)
+    : [];
+  const detail =
+    terms && ship
+      ? `${money(terms.written)} owed${owed.length > 1 ? ` (${owed.join(', ')})` : owed.length ? ` ${owed[0].replace(/^£[\d,]+ /, '')}` : ''} is written off against ${ship.name}; the bank takes a mortgage on her for ${money(terms.mortgage)}, advanced to you. Your creditors will not compound again before round ${state.round + COMPOSITION_ROUNDS}.`
+      : '';
+  return (
+    <div className="tr-compound" data-live={live ? '' : undefined}>
+      {live && !armed && (
+        <p className="tr-compound__prompt" role="note">
+          Nothing else can raise a penny: your creditors will hear terms. You keep {ship?.name ?? 'your ship'} and trade on.
+        </p>
+      )}
+      <span style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+        <Button
+          id="compound-button"
+          tone={armed ? 'danger' : 'quiet'}
+          disabled={!live}
+          disabledReason={enabled && refusal ? refusal : ''}
+          title={live ? detail : refusal ?? undefined}
+          onClick={() => {
+            if (!live) return;
+            if (armed) {
+              setArmed(false);
+              dispatch(action);
+            } else setArmed(true);
+          }}
+        >
+          {armed ? 'Yes, compound' : 'Compound with your creditors'}
+        </Button>
+        {armed && (
+          <Button tone="quiet" onClick={() => setArmed(false)}>
+            Not yet
+          </Button>
+        )}
+      </span>
+      {armed && <span className="tr-compound__terms">{detail}</span>}
     </div>
   );
 }

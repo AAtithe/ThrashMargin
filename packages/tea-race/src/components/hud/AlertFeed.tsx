@@ -14,14 +14,14 @@
  *     live, so a re-render during the replay never re-reads it (G-41).
  *   - Items, the fold button and the folded chip are 40px tall on touch (G-15).
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { FONT, UI, HUD, money } from '../../theme';
 import { goodName, portName } from '../../sim/content';
 import { BOUNTY_PER_UNIT, GLUT_FACTOR, SHORTAGE_FACTOR } from '../../sim/events';
 import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH } from '../../sim/rules';
 import type { Captain, GameState, GoodId, LogEntry, LogKind, PortId, WorldEvent } from '../../sim/types';
 import { portInText } from './geo';
-import { IconBounty, IconContested, IconDeclare, IconEmbargo, IconEscort, IconFold, IconGlut, IconPrivateer, IconRaid, IconShortage, IconStrike, IconWarehouse, IconWharf } from './HudIcons';
+import { IconBounty, IconContested, IconDeclare, IconEmbargo, IconEscort, IconFold, IconGlut, IconInsure, IconPrivateer, IconRaid, IconShortage, IconStrike, IconWarehouse, IconWharf } from './HudIcons';
 import { isUpgradeLine, isWharfArrival, upgradeTone } from './upgrades';
 
 const TONE: Partial<Record<LogKind, string>> = {
@@ -86,6 +86,29 @@ export interface AlertFeedProps {
    * screen passes it only for the human whose seat it is (never under a hot-seat handover).
    */
   word?: { good: GoodId; destination: PortId }[];
+  /** The game's id, to remember per game whether the In force explanations are open. */
+  gameId?: string | null;
+  /**
+   * The viewer is stuck and a composition with her creditors is open to her (`compoundRefusal` null,
+   * sim/composition.ts): a gentle line at the head of the feed that takes her to the counting house.
+   */
+  onCompound?: (() => void) | null;
+}
+
+/** The rules in force, explained once (the chips carry only a short name). */
+const RULE_TEXT = {
+  quays: 'Berths are few: a ship off a full quay waits in the roads, or bids (H) to put out one lying idle.',
+  privateers: 'Hire an escort the turn she sails (G). An armed ship with a letter of marque (M) may raid a laden rival on her leg (X).',
+  upgrades: 'Agents grow into warehouses and wharves (counting house). U stores or takes a lot.',
+};
+
+function readFlag(key: string | null): boolean {
+  if (!key) return false;
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
 }
 
 /** One line of the feed: a log entry, or several of one action folded together. */
@@ -188,7 +211,7 @@ export function privateerTone(kind: LogKind, captainId: string | null, data: Log
   return undefined;
 }
 
-export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], contested = false, viewerId = null, ships = [], privateers = false, upgrades = false, word = [] }: AlertFeedProps) {
+export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], contested = false, viewerId = null, ships = [], privateers = false, upgrades = false, word = [], gameId = null, onCompound = null }: AlertFeedProps) {
   const lines = useMemo(() => {
     const recent = log.filter(e => !QUIET.has(e.kind) && e.round >= round - 1);
     return groupLines(recent).slice(-limit).reverse();
@@ -196,6 +219,8 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
   const colourOf = (id: string | null) => captains.find(c => c.id === id)?.colour ?? UI.textFaint;
   const inForce = events.length + (declaration ? 1 : 0) + (contested ? 1 : 0) + (privateers ? 1 : 0) + (upgrades ? 1 : 0);
   const toneOf = (l: Line): string | undefined => {
+    // A composition: neutral for the viewer (she trades on, owing the mortgage), a warning for a rival.
+    if (l.kind === 'wages' && l.data?.composition !== undefined) return l.captainId === viewerId ? text : UI.warn;
     const t = privateerTone(l.kind, l.captainId, l.data, viewerId) ?? upgradeTone(l.kind, l.captainId, l.data, viewerId);
     return t === 'gain' ? HUD.gain : t === 'loss' ? HUD.loss : t === 'warn' ? UI.warn : undefined;
   };
@@ -219,6 +244,22 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
     for (const e of log) if (e.text === live.text && e.seq > seq) seq = e.seq;
     return seq < 0 ? null : lines.find(l => l.seqs.includes(seq))?.key ?? null;
   }, [live, log, lines]);
+
+  // The In force explanations: one disclosure, remembered per game (closed by default).
+  const explainKey = gameId ? `tr_inforce_explain:${gameId}` : null;
+  const [explain, setExplainState] = useState(() => readFlag(explainKey));
+  useEffect(() => setExplainState(readFlag(explainKey)), [explainKey]);
+  const setExplain = (v: boolean) => {
+    setExplainState(v);
+    if (!explainKey) return;
+    try {
+      if (v) localStorage.setItem(explainKey, '1');
+      else localStorage.removeItem(explainKey);
+    } catch {
+      /* storage may be unavailable; the disclosure still works for this visit */
+    }
+  };
+  const explainId = useId();
 
   // What the screen reader hears: only the lines a step has just written, said once.
   const [said, setSaid] = useState('');
@@ -247,6 +288,7 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
   }
 
   const declarer = declaration ? captains.find(c => c.id === declaration.captainId) : null;
+  const claimText = declaration ? `${declaration.turnsRemaining} of ${DECLARATION_TURNS} turns left; at the close they must still hold ${SHARE_MAJORITY} shares, ${money(VICTORY_CASH)} and a ship.` : '';
 
   return (
     <section className="tr-hud-frame tr-card-enter tr-alert-feed" style={style} aria-label="Alerts">
@@ -260,75 +302,161 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
 
       {inForce > 0 && (
         <div className="tr-inforce" aria-label="In force">
-          <span className="tr-eyebrow">In force</span>
-          {declaration && (
-            <div className="tr-inforce__claim" role="note">
-              <span style={{ color: HUD.seal, display: 'inline-flex' }}><IconDeclare size={16} /></span>
-              <span>
-                <strong>{declarer?.name ?? 'A captain'} has claimed the company.</strong> {declaration.turnsRemaining} of {DECLARATION_TURNS} turns left; at the close they must still hold {SHARE_MAJORITY} shares, {money(VICTORY_CASH)} and a ship.
-              </span>
-            </div>
-          )}
-          {contested && (
-            <div className="tr-inforce__rule tr-inforce__quays" role="note">
-              <span className="tr-rule-chip"><IconContested size={14} />Quays</span>
-              <span>Berths are few: a ship off a full quay waits in the roads, or bids (H) to put out one lying idle.</span>
-            </div>
-          )}
-          {privateers && (
-            <div className="tr-inforce__rule tr-inforce__privateers" role="note">
-              <span className="tr-rule-chip"><IconPrivateer size={14} />Privateers</span>
-              <span>Hire an escort the turn she sails (G). An armed ship with a letter of marque (M) may raid a laden rival on her leg (X).</span>
-            </div>
-          )}
-          {upgrades && (
-            <div className="tr-inforce__rule tr-inforce__upgrades" role="note">
-              <span className="tr-rule-chip"><IconWarehouse size={14} />Port upgrades</span>
-              <span>Agents grow into warehouses and wharves (counting house). U stores or takes a lot.</span>
-            </div>
-          )}
-          {/* Early word: the viewer's alone, so it is drawn here and never written to the log. */}
-          {word.map(w => (
+          <div className="tr-inforce__head">
+            <span className="tr-eyebrow">In force</span>
             <button
-              key={`${w.good}|${w.destination}`}
+              type="button"
+              className="tr-inforce__more"
+              aria-expanded={explain}
+              aria-controls={explainId}
+              onClick={() => setExplain(!explain)}
+            >
+              <span className="tr-inforce__more-label" data-open={explain ? '' : undefined}>Explain</span>
+              <span className="tr-inforce__more-caret" aria-hidden="true" />
+            </button>
+          </div>
+          {/* One wrapping row of chips: icon and a short name each. The explanations are one
+              disclosure below, remembered per game, so several rules in force never push the
+              newest alert below the fold. */}
+          {!explain && (
+          <div className="tr-inforce__chips">
+            {declaration && (
+              <span className="tr-inforce__chip tr-inforce__chip--claim" title={`${declarer?.name ?? 'A captain'} has claimed the company: ${claimText}`}>
+                <span style={{ color: HUD.seal, display: 'inline-flex' }}><IconDeclare size={13} /></span>
+                <span className="tr-alert-dot" style={{ background: declarer?.colour ?? UI.textFaint, marginTop: 0 }} aria-hidden="true" />
+                <span>Claim<span className="tr-visually-hidden">: {declarer?.name ?? 'a captain'}</span></span>
+                <span className="tr-inforce__left" aria-label={`${declaration.turnsRemaining} of ${DECLARATION_TURNS} turns left`}>{declaration.turnsRemaining}</span>
+              </span>
+            )}
+            {contested && (
+              <span className="tr-inforce__chip tr-inforce__quays" title={RULE_TEXT.quays}>
+                <IconContested size={13} />
+                <span>Quays</span>
+              </span>
+            )}
+            {privateers && (
+              <span className="tr-inforce__chip tr-inforce__privateers" title={RULE_TEXT.privateers}>
+                <IconPrivateer size={13} />
+                <span>Privateers</span>
+              </span>
+            )}
+            {upgrades && (
+              <span className="tr-inforce__chip tr-inforce__upgrades" title={RULE_TEXT.upgrades}>
+                <IconWarehouse size={13} />
+                <span>Upgrades</span>
+              </span>
+            )}
+            {events.map(e => {
+              const look = EVENT_LOOK[e.kind];
+              const left = e.until - round + 1;
+              const Icon = look.icon;
+              const body = (
+                <>
+                  <span style={{ color: look.tone, display: 'inline-flex' }}><Icon size={13} /></span>
+                  <span>{effect(e)}</span>
+                  <span className="tr-inforce__left" aria-label={`${left} ${left === 1 ? 'round' : 'rounds'} left`}>{left}</span>
+                </>
+              );
+              return e.port ? (
+                <button key={e.id} type="button" className="tr-inforce__chip" title={`${e.detail} (${left} ${left === 1 ? 'round' : 'rounds'} left). Show on the chart.`} onClick={() => onJump(e.port!)}>
+                  {body}
+                </button>
+              ) : (
+                <span key={e.id} className="tr-inforce__chip" title={`${e.detail} (${left} ${left === 1 ? 'round' : 'rounds'} left)`}>
+                  {body}
+                </span>
+              );
+            })}
+          </div>
+          )}
+          {/* Early word: the viewer's alone and time-sensitive, so one line always shows, never in
+              the log. Several wharves' word folds to the first and a count; the rest are in the
+              explanations. */}
+          {word.length > 0 && (
+            <button
               type="button"
               className="tr-inforce__word"
               data-early-word
-              title={`Only you see this: your wharf hears of commissions for ${portName(w.destination)} before they are posted. Show on the chart.`}
-              onClick={() => onJump(w.destination)}
+              title={`Only you see this: your wharf hears of commissions before they are posted. ${word.map(w => `${goodName(w.good)} wanted at ${portName(w.destination)}`).join('; ')}. Show on the chart.`}
+              onClick={() => onJump(word[0].destination)}
             >
               <span className="tr-inforce__word-icon" aria-hidden="true"><IconWharf size={14} /></span>
-              <span>
-                Word from your wharf at {portName(w.destination)}: <strong>{goodName(w.good)}</strong> wanted there next.
+              <span className="tr-inforce__word-text">
+                Word: <strong>{goodName(word[0].good)}</strong> wanted at {portName(word[0].destination)} next
               </span>
+              {word.length > 1 && <span className="tr-inforce__left" aria-label={`and ${word.length - 1} more`}>+{word.length - 1}</span>}
             </button>
-          ))}
-          {events.length > 0 && (
-            <div className="tr-inforce__chips">
+          )}
+          {/* The explanations take the chips' place (each line names its chip), in a box that
+              scrolls by itself, so opening them never pushes the newest alert out of sight. */}
+          {explain && (
+            <ul className="tr-inforce__explain" id={explainId}>
+              {declaration && (
+                <li>
+                  <span className="tr-inforce__explain-icon" style={{ color: HUD.seal }}><IconDeclare size={13} /></span>
+                  <span><strong className="tr-inforce__claim-name">{declarer?.name ?? 'A captain'} has claimed the company.</strong> {claimText}</span>
+                </li>
+              )}
+              {contested && (
+                <li>
+                  <span className="tr-inforce__explain-icon"><IconContested size={13} /></span>
+                  <span><strong>Quays.</strong> {RULE_TEXT.quays}</span>
+                </li>
+              )}
+              {privateers && (
+                <li>
+                  <span className="tr-inforce__explain-icon"><IconPrivateer size={13} /></span>
+                  <span><strong>Privateers.</strong> {RULE_TEXT.privateers}</span>
+                </li>
+              )}
+              {upgrades && (
+                <li>
+                  <span className="tr-inforce__explain-icon"><IconWarehouse size={13} /></span>
+                  <span><strong>Port upgrades.</strong> {RULE_TEXT.upgrades}</span>
+                </li>
+              )}
+              {word.slice(1).map(w => (
+                <li key={`${w.good}|${w.destination}`}>
+                  <span className="tr-inforce__explain-icon tr-inforce__word-icon"><IconWharf size={13} /></span>
+                  <span>
+                    <button type="button" className="tr-inforce__explain-jump" onClick={() => onJump(w.destination)}>
+                      Word from your wharf at {portName(w.destination)}: <strong>{goodName(w.good)}</strong> wanted there next.
+                    </button>{' '}
+                    Only you see this.
+                  </span>
+                </li>
+              ))}
               {events.map(e => {
                 const look = EVENT_LOOK[e.kind];
-                const left = e.until - round + 1;
                 const Icon = look.icon;
-                const body = (
-                  <>
-                    <span style={{ color: look.tone, display: 'inline-flex' }}><Icon size={14} /></span>
-                    <span>{effect(e)}</span>
-                    <span className="tr-inforce__left" aria-label={`${left} ${left === 1 ? 'round' : 'rounds'} left`}>{left}</span>
-                  </>
-                );
-                return e.port ? (
-                  <button key={e.id} type="button" className="tr-inforce__chip" title={`${e.detail} (${left} ${left === 1 ? 'round' : 'rounds'} left). Show on the chart.`} onClick={() => onJump(e.port!)}>
-                    {body}
-                  </button>
-                ) : (
-                  <span key={e.id} className="tr-inforce__chip" title={`${e.detail} (${left} ${left === 1 ? 'round' : 'rounds'} left)`}>
-                    {body}
-                  </span>
+                const left = e.until - round + 1;
+                const name = <strong>{effect(e)}.</strong>;
+                return (
+                  <li key={e.id}>
+                    <span className="tr-inforce__explain-icon" style={{ color: look.tone }}><Icon size={13} /></span>
+                    <span>
+                      {e.port ? (
+                        <button type="button" className="tr-inforce__explain-jump" onClick={() => onJump(e.port!)} title="Show on the chart">
+                          {name}
+                        </button>
+                      ) : (
+                        name
+                      )}{' '}
+                      {e.detail} ({left} {left === 1 ? 'round' : 'rounds'} left)
+                    </span>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
         </div>
+      )}
+
+      {onCompound && (
+        <button type="button" className="tr-inforce__word tr-alert-compound" data-compound-prompt onClick={onCompound}>
+          <span className="tr-inforce__word-icon" aria-hidden="true"><IconInsure size={14} /></span>
+          <span>Nothing left to raise money with? Your creditors will hear terms: <strong>compound</strong> in the counting house.</span>
+        </button>
       )}
 
       {notes.length > 0 && (
@@ -371,6 +499,11 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
                   {(isUpgradeLine(l) || l.kind === 'warehouse') && (
                     <span className="tr-alert-raid tr-alert-upgrade" aria-label={l.kind === 'warehouse' ? 'Warehouse: ' : 'Port upgrade: '}>
                       <IconWarehouse size={13} />
+                    </span>
+                  )}
+                  {l.kind === 'wages' && l.data?.composition !== undefined && (
+                    <span className="tr-alert-raid" aria-label="Composition: ">
+                      <IconInsure size={13} />
                     </span>
                   )}
                   {isWharfArrival(l) && (

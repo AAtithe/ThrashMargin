@@ -11,8 +11,8 @@
  * keyframes (the same transforms at the same moments, about the same origin).
  *
  * Every class below is also worn with `tr-map-anim`, so Motion off and prefers-reduced-motion stop
- * it, and the element's `d` attribute is the unmoved outline, which is what shows then (and in a
- * browser that cannot animate `d`, which simply sees a still flag).
+ * it, and the element's `d` attribute is the unmoved outline, which is what shows then. A browser
+ * that cannot animate `d` (Safari) gets the same motion as a transform (MORPH_FALLBACK_CSS, below).
  */
 
 type Mat = [number, number, number, number, number, number]; // a b c d e f, as in SVG matrix()
@@ -71,8 +71,27 @@ export function transformPath(d: string, m: Mat): string {
   return out.join(' ');
 }
 
+/**
+ * Safari (and any engine that cannot animate `d`) gets the same motion as a transform instead: for
+ * each morph, keyframes moving the element by the very matrices its outline was put through, and a
+ * rule pointing the class at them, collected here and emitted inside
+ * `@supports not (d: path("M0 0"))`, so engines that can morph never see them. The transform is
+ * applied about the element's own origin (`transform-box: view-box; transform-origin: 0 0`, the
+ * same frame as a `transform` attribute), which is why no animated outline carries a `transform`
+ * attribute of its own (a ship's pennant is placed by a group around it). The class, its
+ * `tr-map-anim` partner and the culling are unchanged, so Motion off, prefers-reduced-motion and the
+ * pane's culling stop these exactly as they stop the morphs.
+ */
+const fallback: string[] = [];
+
+const matrixCss = (m: Mat) => `matrix(${m.map(fmt).join(',')})`;
+
 /** Keyframes morphing `d` through `frames` ([percent, matrix, extra declarations]). */
 function morph(name: string, d: string, frames: [string, Mat, string?][]): string {
+  fallback.push(
+    `@keyframes ${name}-t{${frames.map(([at, m, extra]) => `${at}{transform:${matrixCss(m)}${extra ? `;${extra}` : ''}}`).join('')}}` +
+      `.${name}{animation-name:${name}-t;transform-box:view-box;transform-origin:0 0}`,
+  );
   return `@keyframes ${name}{${frames.map(([at, m, extra]) => `${at}{d:path("${transformPath(d, m)}")${extra ? `;${extra}` : ''}}`).join('')}}`;
 }
 
@@ -156,3 +175,9 @@ export const MORPH_CSS = [
   morph('tr-map-cloth-t', CLOTH_TABLE, [['0%,100%', translate(-0.6, 0)], ['50%', translate(0.6, 0)]]) + '.tr-map-cloth-t{animation:tr-map-cloth-t 7s ease-in-out infinite}',
   morph('tr-map-cloth-s', CLOTH_SUGARLOAF, [['0%,100%', translate(-0.6, 0)], ['50%', translate(0.6, 0)]]) + '.tr-map-cloth-s{animation:tr-map-cloth-s 7s ease-in-out infinite}',
 ].join('\n');
+
+/** The transform fallback's rules on their own (unwrapped), for a test that forces that path. */
+export const MORPH_FALLBACK_RULES = fallback.join('\n');
+
+/** The fallback as emitted with the chart: only where `d` cannot be animated (Safari). */
+export const MORPH_FALLBACK_CSS = `@supports not (d: path("M0 0")){${MORPH_FALLBACK_RULES}}`;

@@ -659,3 +659,86 @@ export function quayLayers(look: QuayLook, vw: number, qx: number, hang: string)
     fore: foreground(look),
   };
 }
+
+// ---------------------------------------------------------------------------
+// The viewer's own establishment (port upgrades, 8.4)
+// ---------------------------------------------------------------------------
+
+/** Width of the viewer's warehouse on the quay, door to door, for the scene to leave room. */
+export const OWN_WAREHOUSE_W = 36;
+
+/**
+ * Her warehouse at this port: a stout gabled store standing on the back of the quay, its boards in
+ * her colour, a name band and her swallow-tail on the ridge, the loading doors open. `x` is its left
+ * edge. The stored lots are drawn by the scene, stacked at its door on the quay front.
+ */
+export function OwnWarehouse({ x, colour, wharf }: { x: number; colour: string; wharf: boolean }) {
+  const w = OWN_WAREHOUSE_W;
+  const h = 26;
+  const top = BASE - h;
+  const ridge = top - 10;
+  const wall = mix(colour, HUD.sail, 82);
+  const shade = mix(colour, HUD.woodEdge, 60);
+  const roof = mix(colour, HUD.woodDark, 55);
+  const cx = x + w / 2;
+  return (
+    <g aria-hidden="true">
+      {/* Shadow on the deck, then the walls. */}
+      <path d={`M${x - 1} ${BASE + 0.5} H${x + w + 4} L${x + w + 1} ${BASE + 3} H${x - 3} Z`} fill={HUD.shadowAmbient} />
+      <path d={`M${x} ${BASE} V${top} L${cx} ${ridge} L${x + w} ${top} V${BASE} Z`} style={fill(wall)} stroke={INK} strokeWidth={0.55} />
+      <path d={`M${x + w * 0.78} ${BASE} V${top + 0.4} L${x + w} ${top} V${BASE} Z`} style={fill(shade)} opacity={0.5} />
+      {/* Weatherboards. */}
+      {[0.22, 0.42, 0.62, 0.82].map(t => (
+        <path key={t} d={`M${x} ${top + h * t} h${w}`} stroke={INK} strokeWidth={0.25} opacity={0.35} />
+      ))}
+      <path d={`M${x - 2.4} ${top + 0.8} L${cx} ${ridge - 1.6} L${x + w + 2.4} ${top + 0.8}`} fill="none" style={{ stroke: roof }} strokeWidth={2.6} strokeLinejoin="round" />
+      {/* Name band across the gable, a brass rule under it. */}
+      <rect x={x + 5} y={top + 1.4} width={w - 10} height={4.2} rx={0.6} style={fill(mix(HUD.sail, HUD.sailShade, 70))} stroke={INK} strokeWidth={0.3} />
+      <path d={`M${x + 8} ${top + 3.5} H${x + w - 8}`} style={{ stroke: colour }} strokeWidth={1.2} strokeLinecap="round" />
+      {/* The doors, open: dark inside, one leaf folded back each side. */}
+      <rect x={cx - 7.2} y={BASE - 14.2} width={14.4} height={14.2} style={fill(mix(colour, HUD.woodEdge, 75))} stroke={INK} strokeWidth={0.35} />
+      <rect x={cx - 6} y={BASE - 13} width={12} height={13} fill={HUD.woodDark} stroke={INK} strokeWidth={0.35} />
+      <path d={`M${cx - 6} ${BASE - 13} l-3.2 1.4 V${BASE - 0.4} l3.2 0.4 Z M${cx + 6} ${BASE - 13} l3.2 1.4 V${BASE - 0.4} l-3.2 0.4 Z`} style={fill(shade)} stroke={INK} strokeWidth={0.3} />
+      {/* A hoist beam over the doors, its rope and hook. */}
+      <path d={`M${cx} ${top + 7} h7 M${cx + 6.4} ${top + 7} V${BASE - 15}`} stroke={INK} strokeWidth={0.5} fill="none" />
+      <path d={`M${cx + 6.4} ${BASE - 15} q1.4 0.6 0 2`} stroke={INK} strokeWidth={0.45} fill="none" />
+      {/* Her swallow-tail on the ridge; a wharf flies a second, longer one. */}
+      <path d={`M${cx} ${ridge - 1} V${ridge - 11}`} stroke={INK} strokeWidth={0.55} />
+      <path d={`M${cx} ${ridge - 11} h8 l-2.4 2.2 l2.4 2.2 h-8 Z`} style={fill(colour)} stroke={INK} strokeWidth={0.3} />
+      {wharf && <path d={`M${x + 2} ${top - 0.4} V${top - 7} M${x + 2} ${top - 7} h6 l-1.8 1.6 l1.8 1.6 h-6`} style={{ stroke: INK, fill: colour }} strokeWidth={0.3} />}
+    </g>
+  );
+}
+
+/**
+ * Her wharf: a short private jetty of planks on piles, run out from the quay's end along her ship's
+ * side, with a bollard and a post at its head flying her colour. `x0` is where it leaves the quay,
+ * `x1` its outer end (to the left), `y` the plank deck (just above the waterline of the ship at it).
+ */
+export function PrivateJetty({ x0, x1, y, colour }: { x0: number; x1: number; y: number; colour: string }) {
+  const piles: ReactNode[] = [];
+  for (let x = x1 + 2; x < x0; x += 8) {
+    piles.push(<rect key={x} x={x} y={y + 3} width={1.8} height={160 - y} fill={HUD.woodDark} stroke={INK} strokeWidth={0.25} />);
+  }
+  return (
+    <g aria-hidden="true">
+      <rect x={x1} y={y + 3.4} width={x0 - x1} height={6} fill={HUD.seaDeep} opacity={0.2} />
+      {piles}
+      {/* The plank deck, its lit top edge and a fender in her colour along the face. */}
+      <rect x={x1} y={y} width={x0 - x1} height={3.4} style={fill(mix(HUD.wood, HUD.sail, 80))} stroke={INK} strokeWidth={0.4} />
+      <path d={`M${x1} ${y + 0.4} H${x0}`} stroke={HUD.sail} strokeWidth={0.5} opacity={0.6} />
+      <path d={`M${x1 + 1} ${y + 3} H${x0}`} style={{ stroke: colour }} strokeWidth={0.9} />
+      {Array.from({ length: Math.floor((x0 - x1) / 3.2) }, (_, i) => (
+        <path key={i} d={`M${x1 + 3.2 * (i + 1)} ${y} v2.6`} stroke={INK} strokeWidth={0.2} opacity={0.4} />
+      ))}
+      {/* Mooring posts standing up from the deck. */}
+      {[0.35, 0.7].map(t => (
+        <rect key={t} x={x1 + (x0 - x1) * t} y={y - 3.6} width={1.6} height={3.8} fill={HUD.woodDark} stroke={INK} strokeWidth={0.25} />
+      ))}
+      <Bollard x={x1 + 5} y={y + 0.2} />
+      {/* The post at its head, her colour on it. */}
+      <path d={`M${x1 + 1.2} ${y + 0.4} V${y - 9}`} stroke={INK} strokeWidth={0.7} />
+      <path d={`M${x1 + 1.2} ${y - 9} h-6 l1.8 1.6 l-1.8 1.6 h6 Z`} style={fill(colour)} stroke={INK} strokeWidth={0.3} />
+    </g>
+  );
+}

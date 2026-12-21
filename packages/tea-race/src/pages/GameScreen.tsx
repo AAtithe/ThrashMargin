@@ -2,10 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { useAiReplay } from '../hooks/useAiReplay';
-import { Counted, TumblingDice } from '../components/Motion';
+import { TumblingDice } from '../components/Motion';
 import { sourcesFor, planRoute, portName, goodName, PORT_BY_ID, PORTS } from '../sim/content';
 import { planFastestRoute, seasonOf, windForShip } from '../sim/weather';
-import { destinationOf } from '../sim/movement';
 import { DEFAULT_SHIP_CLASS, MAX_SHIPS, REPAIR_PRICE, SHIP_CLASSES, slotsOf, type ShipClassId } from '../sim/rules';
 import { processAction } from '../sim/actions';
 import { portStruck } from '../sim/events';
@@ -63,7 +62,8 @@ import type { GroupSlot } from '../components/hud/CommandDeck';
 import { berthPrice, berthTarget, berthsAt, bidRefusal, contestedOn, quayOutlook, waitingAt } from '../sim/quays';
 import { escortFee, escortRefusal, escortRisk, marqueRefusal, privateerOf, privateersOn, raidOdds, raidPrize, raidRefusal, raidTargets } from '../sim/privateers';
 import { MARQUE_FEE, RAID_REACH } from '../sim/rules';
-import { WAREHOUSE_LOTS, earlyWord, establishmentAt, storeRefusal, takeRefusal, upgradesOn, warehouseAt } from '../sim/upgrades';
+import { compoundRefusal } from '../sim/composition';
+import { WAREHOUSE_LOTS, atWharf, earlyWord, establishmentAt, storeRefusal, takeRefusal, upgradesOn, warehouseAt } from '../sim/upgrades';
 import { IconWarehouse } from '../components/hud/HudIcons';
 
 export default function GameScreen() {
@@ -281,6 +281,26 @@ export default function GameScreen() {
       return Number.isFinite(o.berths) ? { berths: o.berths, berthed: o.berthed, waiting: o.waiting } : null;
     };
   }, [boardView, viewerId]);
+  /**
+   * Port upgrades on the chart: every captain's establishments at each of their agents' ports
+   * (establishmentAt), and the ships lying at their own wharves (atWharf). Public, like holds and
+   * cash. Undefined where the rule is off. Above the early return, like every hook here.
+   */
+  const establishments = useMemo(() => {
+    if (!boardView || !upgradesOn(boardView)) return undefined;
+    const out: Partial<Record<PortId, { captainId: string; tier: 1 | 2 | 3 }[]>> = {};
+    for (const c of boardView.captains) {
+      for (const port of c.agents ?? []) {
+        const tier = establishmentAt(boardView, c.id, port);
+        if (tier > 0) (out[port] ??= []).push({ captainId: c.id, tier: tier as 1 | 2 | 3 });
+      }
+    }
+    return out;
+  }, [boardView]);
+  const wharfShips = useMemo(() => {
+    if (!boardView || !upgradesOn(boardView)) return undefined;
+    return new Set(boardView.ships.filter(sh => atWharf(boardView, sh)).map(sh => sh.id));
+  }, [boardView]);
   const boardEvents = useBoardEvents({
     log: boardView?.log ?? null,
     ships: boardView?.ships ?? [],
@@ -375,11 +395,6 @@ export default function GameScreen() {
   useEffect(() => {
     setPicker(null);
   }, [state?.turn, state?.phase, selectedShipId]);
-  /**
-   * Where the Store/Take picker hangs: from its own button while that is on screen (inside the desktop
-   * More card), else from More. Latched when it opens, so the More card closing under it does not move it.
-   */
-  const [whAnchor, setWhAnchor] = useState('cmd-more');
 
   if (!state) {
     return (
@@ -491,7 +506,7 @@ export default function GameScreen() {
    * screen the same while either launcher is out. Port names, floats and the fit keep below it.
    */
   const launcherBand = layout.sheet ? 64 : !exchangeOpen || !ordersOpen ? 60 : 0;
-  const mapInset = { ...(feedShown ? { ...insetPx, left: insetPx.left + 12 + 250 + 8 } : insetPx), top: launcherBand };
+  const mapInset = { ...(feedShown ? { ...insetPx, left: insetPx.left + 12 + 268 + 8 } : insetPx), top: launcherBand };
   const focusPort = targetPort ?? selectedShip?.location ?? myShips.find(sh => sh.location)?.location ?? null;
 
   // The race, if one is running. Plain values, not a hook — this is below the early return.
@@ -563,17 +578,6 @@ export default function GameScreen() {
     const sh = shipId ? state.ships.find(x => x.id === shipId) : null;
     const p = sh ? shipPoint(sh) : null;
     if (p) jump(p.x, p.y);
-  };
-  /** Opens Fleet and orders and puts focus on one of its controls, once the panel has slid in. */
-  const revealInOrders = (find: () => HTMLElement | null, click = false) => {
-    openOrders(true);
-    window.setTimeout(() => {
-      const el = find();
-      if (!el) return;
-      el.scrollIntoView({ block: 'center', behavior: 'auto' });
-      if (click && el instanceof HTMLButtonElement && !el.disabled) el.click();
-      else el.focus();
-    }, ordersOpen ? 0 : 300);
   };
   const roll = () => {
     if (mustRoll) dispatch({ type: 'ROLL' });
@@ -988,7 +992,6 @@ export default function GameScreen() {
         hotkey: 'U',
         onClick: () => {
           if (whReason) return;
-          setWhAnchor(!phone && document.getElementById('cmd-warehouse') ? 'cmd-warehouse' : 'cmd-more');
           setPicker(p => (p === 'warehouse' ? null : 'warehouse'));
         },
         disabled: !!whReason,
@@ -1136,6 +1139,20 @@ export default function GameScreen() {
    * never during a hot-seat handover, never for a computer's seat, never once the game is over.
    */
   const humans = state.captains.filter(c => c.kind === 'human');
+  /** What the alert feed's In force row holds, counted as the feed counts it (for the phone menu). */
+  const inForceCount = over ? 0 : (state.events?.length ?? 0) + (state.declaration ? 1 : 0) + (contested ? 1 : 0) + (privOn ? 1 : 0) + (whOn ? 1 : 0);
+  /** The broke captain's exit is open to the human at the helm (sim/composition.ts): the feed says so. */
+  const compoundOpen = canAct && isHuman && !!captain && compoundRefusal(state, captain.id) === null;
+  const showCompound = () => {
+    openOrders(true);
+    window.setTimeout(() => {
+      const el = document.getElementById('compound-button') ?? document.getElementById('tr-section-counting-house');
+      if (!el) return;
+      el.scrollIntoView({ block: 'center', behavior: 'auto' });
+      el.focus();
+    }, ordersOpen ? 0 : 300);
+    if (phone) setAlertsOpen(false);
+  };
   const wordFor = over || state.phase === 'handover' ? null : isHuman ? captain!.id : humans.length === 1 ? humans[0].id : null;
   const word = whOn && wordFor ? earlyWord(state, wordFor) : [];
 
@@ -1167,7 +1184,7 @@ export default function GameScreen() {
             </Button>
             <Button tone="quiet" onClick={() => setAlertsOpen(o => !o)} aria-pressed={alertsOpen}>
               {alertsOpen ? 'Hide the alerts' : 'Show the alerts'}
-              {!alertsOpen && (state.events?.length ?? 0) + (state.declaration ? 1 : 0) > 0 ? ` (${(state.events?.length ?? 0) + (state.declaration ? 1 : 0)} in force)` : ''}
+              {!alertsOpen && inForceCount > 0 ? ` (${inForceCount} in force)` : ''}
             </Button>
             {/* The card's other orders (Insure, Crack on, Repair, Buy a ship, Plot voyage) are the
                 deck's More on a phone now, beside the orders they belong with. */}
@@ -1241,6 +1258,8 @@ export default function GameScreen() {
           privateers={privateerMarks.privateers}
           raidArc={raidArc}
           berthInfo={berthInfo}
+          establishments={establishments}
+          wharfShips={wharfShips}
           onPortClick={portId => {
             if (plotting) {
               // Drawing standing orders: the port joins the plan (twice in a row means nothing).
@@ -1282,6 +1301,8 @@ export default function GameScreen() {
             privateers={privOn && !over}
             upgrades={whOn && !over}
             word={word}
+            gameId={state.id}
+            onCompound={compoundOpen ? showCompound : null}
             viewerId={viewerId}
             ships={view.ships}
             onJump={port => {
@@ -1555,6 +1576,7 @@ export default function GameScreen() {
           // the deck stays one row and never rises into the guided run's card.
           commands={phone && confirmingEnd ? [] : commands}
           more={phone ? phoneMore : more}
+          pickerOpen={picker !== null}
           phone={phone}
           groups={groupSlots}
           onRecallGroup={recallGroup}
@@ -1662,7 +1684,7 @@ export default function GameScreen() {
           </CommandPopover>
         )}
         {picker === 'buy' && (
-          <CommandPopover anchorId={phone ? 'cmd-more' : 'cmd-buy-ship'} title="Buy a ship" onClose={() => setPicker(null)}>
+          <CommandPopover anchorId="cmd-buy-ship" title="Buy a ship" onClose={() => setPicker(null)}>
             <div className="tr-pick-list">
               {hulls.map(h => (
                 <button key={h.id} type="button" className="tr-pick" aria-disabled={!h.ok || undefined} onClick={() => { if (h.ok) { dispatch({ type: 'BUY_SHIP', shipClass: h.id }); setPicker(null); } }}>
@@ -1738,7 +1760,7 @@ export default function GameScreen() {
             return { t, action, ok, why: ok ? null : raidRefusal(state, pShip.id, t.id) ?? 'Not now', odds, prize, owner, pct, defenders };
           });
           return (
-            <CommandPopover anchorId={raidOnCard ? 'cmd-raid' : phone ? 'cmd-more' : 'cmd-raid'} title={`Raise the flag: ${pShip.name}`} onClose={() => setPicker(null)} width={360}>
+            <CommandPopover anchorId="cmd-raid" title={`Raise the flag: ${pShip.name}`} onClose={() => setPicker(null)} width={360}>
               <div className="tr-pick-list" role="group" aria-label="Rivals in reach">
                 {choices.map(c => (
                   <button
@@ -1778,7 +1800,7 @@ export default function GameScreen() {
         {/* Port upgrades: Store / Take at her warehouse. Each choice is checked with the reducer; a
             refused one stays listed with the sim's own reason, as the hull picker does. */}
         {picker === 'warehouse' && whShip && whPort && (
-          <CommandPopover anchorId={whAnchor} title={`${whShip.name}: the warehouse at ${portName(whPort)}`} onClose={() => setPicker(null)} width={340}>
+          <CommandPopover anchorId="cmd-warehouse" title={`${whShip.name}: the warehouse at ${portName(whPort)}`} onClose={() => setPicker(null)} width={340}>
             <p className="tr-pick-note">
               {whLots.length} of {WAREHOUSE_LOTS} lots ashore; her hold {whShip.hold.length} of {slotsOf(whShip.shipClass)}. No money changes hands, and a lot keeps ageing ashore.
             </p>

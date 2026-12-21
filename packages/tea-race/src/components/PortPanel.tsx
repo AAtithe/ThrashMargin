@@ -13,7 +13,7 @@ import { Button, Empty, Label, Panel, bodySmall, dataText } from './ui';
 import type { GoodId, Captain, Contract, GameAction, GameState, PortId, Ship } from '../sim/types';
 import { processAction } from '../sim/actions';
 import { portStruck } from '../sim/events';
-import { WAREHOUSE_LOTS, atWharf, establishmentAt, hasWharf, storeRefusal, takeRefusal, warehouseAt } from '../sim/upgrades';
+import { WAREHOUSE_LOTS, atWharf, establishmentAt, hasWharf, storeRefusal, takeRefusal, warehouseAt, wharfShip } from '../sim/upgrades';
 import { GoodIcon } from './hud/HudArt';
 import { IconWarehouse, IconWharf } from './hud/HudIcons';
 import HarbourScene, { PortSceneToggle, usePortSceneOpen } from './port/HarbourScene';
@@ -216,6 +216,11 @@ export default function PortPanel({
           priceFor={priceFor}
           season={season}
           piracyOn={piracyOn}
+          establishment={
+            state && establishmentAt(state, ship.ownerId, port.id) >= 2
+              ? { lots: warehouseAt(state, ship.ownerId, port.id), wharf: hasWharf(state, ship.ownerId, port.id), wharfShipId: wharfShip(state, ship.ownerId, port.id)?.id ?? null }
+              : null
+          }
         />
       )}
 

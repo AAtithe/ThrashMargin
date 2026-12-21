@@ -55,6 +55,7 @@ import {
 } from '../src/sim/events';
 import { assetValue, processAction, runAiTurn } from '../src/sim/actions';
 import { nextAiAction } from '../src/sim/ai';
+import { CHEAPEST_LOT, compoundRefusal, compositionTerms } from '../src/sim/composition';
 import { HOME_PORT } from '../src/sim/content';
 import { ESCORT_FEE, MARQUE_FEE, RAID_REACH } from '../src/sim/rules';
 import { PORT_BY_ID, GOOD_BY_ID, GOODS, distanceBetween } from '../src/sim/content';
@@ -70,6 +71,7 @@ import {
   SHIP_CLASSES,
   SHIP_PRICE,
   slotsOf,
+  COMPOSITION_ROUNDS,
   DECLARATION_TURNS,
   freshness,
   LOAN_STEP,
@@ -83,7 +85,6 @@ import {
   hostileBidPrice,
   sharePriceFor,
   SHARE_RAID_MULTIPLIER,
-  SHIP_PRICE,
   TOTAL_SHARES,
   VICTORY_CASH,
   DAMAGE_SPEED_PENALTY,
@@ -160,6 +161,7 @@ import {
   nextPrice,
   STOCK_CEILING,
   STOCK_FLOOR,
+  holdingsValue,
 } from '../src/sim/stocks';
 import type { Contract, Encounter, GameAction, GameState, Hazards, Letter, PortId, Ship, WorldEventKind } from '../src/sim/types';
 
@@ -256,7 +258,6 @@ function testPayoutLadder() {
   s = forceContract(s, {
     id: 'test-card',
     good: 'tea',
-    source: 'foochow',
     destination: 'liverpool',
     price,
   });
@@ -1287,9 +1288,11 @@ function playAiGame(seed: string, maxRounds = 400): GameReport {
 
     // Snapshot the share leader once, the first time the game reaches round 30.
     if (leaderAt30 === null && s.round >= 30) {
-      const front = [...s.captains].sort(
-        (a, b) => b.shares - a.shares || assetValue(s, b.id) - assetValue(s, a.id),
-      )[0];
+      // Ties go to seat order (a stable sort). The line once broke ties on `assetValue(s, b.id)`,
+      // which passed an id where a captain belongs, read NaN, and so sorted every tie as a tie: the
+      // published "round-30 share leader" figures were measured that way, and stay comparable.
+      // Breaking ties on real asset value moves this seed set from 8/20 to 10/20.
+      const front = [...s.captains].sort((a, b) => b.shares - a.shares)[0];
       leaderAt30 = front.id;
       leaderAt30Shares = front.shares;
     }
@@ -2556,7 +2559,7 @@ function testSeamanship() {
   equal(`${label}: the next race is a year on`, nextRaceRound(TEA_RACE_OPENS_IN_YEAR + 1), TEA_RACE_OPENS_IN_YEAR + 24);
 
   // --- New-season tea is tea loaded at a China port while the race is open.
-  let g = { ...fresh(on), teaRace: newRace(TEA_RACE_OPENS_IN_YEAR), round: TEA_RACE_OPENS_IN_YEAR };
+  let g: GameState = { ...fresh(on), teaRace: newRace(TEA_RACE_OPENS_IN_YEAR), round: TEA_RACE_OPENS_IN_YEAR };
   g = place(g, 's1', 'foochow');
   g = processAction(g, { type: 'ROLL' });
   let loaded = processAction(g, { type: 'BUY_CARGO', shipId: 's1', good: 'tea' });
@@ -2604,7 +2607,7 @@ function testSeamanship() {
   equal(`${label}: last season's tea does not place`, staleRun.teaRace?.placings.length, 0);
 
   // The race closes on its own when time runs out.
-  let late = { ...fresh(on), teaRace: newRace(TEA_RACE_OPENS_IN_YEAR) };
+  let late: GameState = { ...fresh(on), teaRace: newRace(TEA_RACE_OPENS_IN_YEAR) };
   late = { ...late, round: TEA_RACE_OPENS_IN_YEAR + TEA_RACE_ROUNDS - 1, activeIndex: late.captains.length - 1, phase: 'act' };
   late = processAction(late, { type: 'END_TURN' });
   check(`${label}: an unclaimed race closes after ${TEA_RACE_ROUNDS} rounds`, late.teaRace?.closed === true);
@@ -4436,6 +4439,221 @@ function upgradesLadder(seeds: number) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// The broke captain's exit: a composition with her creditors (session 25)
+// ---------------------------------------------------------------------------
+
+/**
+ * A captain with one empty ship, no shares, no cash, no credit and arrears had no move that raised a
+ * penny (sessions 13 and 24). `COMPOUND` writes what she owes off against her hull and has the bank
+ * advance the hull's yard value on mortgage. Legal and refused cases on deep-frozen states, money,
+ * the computer's use of it, replay and a round trip.
+ */
+function testComposition() {
+  const label = 'composition';
+  const hz: Hazards = { ...RULE_PRESETS.merchant.hazards };
+  // The stuck captain, by hand: p1, her one ship empty at Calcutta, £0, no shares, £40 owed to the
+  // crew, the bank's one step drawn, a patron unpaid.
+  const stuckState = (patch: Partial<GameState['captains'][number]> = {}, hazards: Hazards = hz): GameState => {
+    let g = createInitialState('t-cp', 'CP', { humanNames: ['A'], aiCount: 2, seed: 'cp', hazards });
+    g = { ...g, turn: 120, round: 40, phase: 'act', activeIndex: 0 };
+    g = place(g, 's1', 'calcutta');
+    g = {
+      ...g,
+      captains: g.captains.map(c => (c.id === 'p1'
+        ? { ...c, cash: 0, shares: 0, arrears: 40, debt: LOAN_STEP, patron: { amount: 200, byRound: 30 }, ...patch }
+        : c)),
+    };
+    return deepFreeze(g);
+  };
+  const me = (g: GameState) => g.captains.find(c => c.id === 'p1')!;
+  const go = (g: GameState) => processAction(g, { type: 'COMPOUND' });
+
+  // --- Legal.
+  const g = stuckState();
+  equal(`${label}: the stuck captain may compound`, compoundRefusal(g, 'p1'), null);
+  const t = compositionTerms(g, 'p1')!;
+  equal(`${label}: the terms name every creditor`, [t.arrears, t.debt, t.patron, t.written].join(), [40, LOAN_STEP, 200, 40 + LOAN_STEP + 200].join());
+  equal(`${label}: the mortgage is the hull's yard value`, t.mortgage, shipSalePrice(shipOf(g, 's1').shipClass));
+  const done = go(g);
+  check(`${label}: the composition goes through`, done !== g);
+  equal(`${label}: the mortgage is advanced in cash`, me(done).cash, t.mortgage);
+  equal(`${label}: the crew are owed nothing`, me(done).arrears, 0);
+  equal(`${label}: she owes the bank the mortgage, and only that`, me(done).debt, t.mortgage);
+  equal(`${label}: the patron is gone`, me(done).patron, undefined);
+  equal(`${label}: the round is recorded`, me(done).compoundedRound, g.round);
+  equal(`${label}: the ship is untouched`, canonical(shipOf(done, 's1')), canonical(shipOf(g, 's1')));
+  const entry = done.log[done.log.length - 1];
+  check(`${label}: logged as money, with its terms`,
+    entry.kind === 'wages' && entry.captainId === 'p1' && entry.data?.composition === 1 && entry.data?.written === t.written && entry.data?.mortgage === t.mortgage,
+    entry.text);
+  // Money: nothing moves between captains or to the shares; cash in play rises by exactly the
+  // mortgage; her worth by exactly what was written off.
+  const cashIn = (s: GameState) => s.captains.reduce((n, c) => n + c.cash, 0);
+  equal(`${label}: cash in play rises by the mortgage alone`, cashIn(done) - cashIn(g), t.mortgage);
+  equal(`${label}: her worth rises by exactly what was written off`, assetValue(done, me(done)) - assetValue(g, me(g)), t.written);
+  equal(`${label}: no other captain is touched`, canonical(done.captains.slice(1)), canonical(g.captains.slice(1)));
+  equal(`${label}: shares are untouched`, totalShares(done), TOTAL_SHARES);
+  check(`${label}: and she can trade again`, me(done).cash >= CHEAPEST_LOT);
+  check(`${label}: but not borrow on top of the mortgage`, processAction(done, { type: 'TAKE_LOAN' }) === done);
+
+  // --- Refused, each on a frozen state, each returning the same object with a reason to show.
+  const refused = (what: string, s: GameState) => {
+    const reason = compoundRefusal(s, 'p1');
+    check(`${label}: refused ${what}`, reason !== null && go(s) === s, reason ?? 'no reason');
+  };
+  const off: Hazards = { ...RULE_PRESETS.board.hazards };
+  refused('on the 1988 board (no wages, no loans)', stuckState({}, off));
+  refused('in free play', deepFreeze({ ...stuckState(), rules: 'voyage' as const }));
+  refused('before the dice', deepFreeze({ ...stuckState(), phase: 'roll' as const }));
+  refused('owing the crew nothing', stuckState({ arrears: 0 }));
+  refused('with a lot\'s price in hand', stuckState({ cash: CHEAPEST_LOT }));
+  refused('holding a share', deepFreeze(setShares(stuckState(), 'p1', 1)));
+  {
+    const two = stuckState();
+    const extra = { ...shipOf(two, 's1'), id: 's9', name: 'Spare' };
+    refused('with a second hull to sell', deepFreeze({ ...two, ships: [...two.ships, extra] }));
+    refused('with no hull at all', deepFreeze({ ...two, ships: two.ships.filter(x => x.id !== 's1') }));
+  }
+  refused('with cargo aboard', deepFreeze(place(stuckState(), 's1', 'calcutta', [{ good: 'opium', paid: 30, boughtAt: 'calcutta', boughtOnTurn: 100 }])));
+  refused('with credit still to draw', stuckState({ debt: 0 }));
+  refused('holding stock on the exchange', stuckState({ holdings: { [Object.keys(COMPANIES)[0]]: 1 } as GameState['captains'][number]['holdings'] }));
+  refused('with lots in her warehouse', stuckState({ warehouse: { calcutta: [{ good: 'opium', paid: 30, boughtAt: 'calcutta', boughtOnTurn: 100 }] } }));
+  refused(`within ${COMPOSITION_ROUNDS} rounds of the last`, stuckState({ compoundedRound: 40 - COMPOSITION_ROUNDS + 1 }));
+  equal(`${label}: allowed again ${COMPOSITION_ROUNDS} rounds on`, compoundRefusal(stuckState({ compoundedRound: 40 - COMPOSITION_ROUNDS }), 'p1'), null);
+  {
+    // Only the captain whose turn it is: p2 asking while p1 is stuck changes nothing.
+    const theirs = deepFreeze({ ...stuckState(), activeIndex: 1 });
+    check(`${label}: refused for a captain whose turn it is not stuck`, go(theirs) === theirs);
+  }
+
+  // --- With loans out of play the mortgage is still debt, repayable, and charges no interest.
+  {
+    const wagesOnly: Hazards = { ...hz, loans: false };
+    const w = stuckState({ debt: 0, patron: undefined }, wagesOnly);
+    equal(`${label}: wages without loans: she may compound`, compoundRefusal(w, 'p1'), null);
+    const c = go(w);
+    equal(`${label}: wages without loans: the mortgage is debt`, me(c).debt, t.mortgage);
+    const repaid = processAction(c, { type: 'REPAY_LOAN' });
+    equal(`${label}: wages without loans: and she may repay it`, me(repaid).debt, 0);
+    const never = deepFreeze({ ...w, captains: w.captains.map(x => (x.id === 'p1' ? { ...x, cash: 100, debt: 50 } : x)) });
+    check(`${label}: wages without loans: no repaying for a captain who never compounded`, processAction(never, { type: 'REPAY_LOAN' }) === never);
+  }
+
+  // --- The computer compounds exactly when it is the only move.
+  {
+    const ai = (s: GameState) => deepFreeze({ ...s, captains: s.captains.map(c => (c.id === 'p1' ? { ...c, kind: 'ai' as const, aiProfile: 'racer' as const } : c)) });
+    equal(`${label}: the computer, stuck, compounds`, JSON.stringify(nextAiAction(ai(stuckState()))), JSON.stringify({ type: 'COMPOUND' }));
+    equal(`${label}: the computer with a share sells it instead`, JSON.stringify(nextAiAction(ai(setShares(stuckState(), 'p1', 1)))), JSON.stringify({ type: 'SELL_SHARE' }));
+    check(`${label}: the computer with credit left does not compound`, nextAiAction(ai(stuckState({ debt: 0 })))?.type !== 'COMPOUND');
+  }
+
+  // --- Whole games: the computer uses it, a game replays, and a round trip plays on identically.
+  // The merchant's game at the harness's three levels (as the contested quays section plays it):
+  // gentle captains go broke far more often than steady ones.
+  const levels = ['steady', 'gentle', 'hard'] as const;
+  let comps = 0, captainsUsed = 0, games = 0, finished = 0, before: GameState | null = null, beforeSeed = '';
+  const SEEDS = HARNESS_SEEDS;
+  for (const preset of ['merchant', 'full'] as const) {
+    SEEDS.forEach((seed, n) => {
+      const make = () => createInitialState(`t-cp-${preset}-${seed}`, 'CP', {
+        humanNames: [], aiCount: 4, seed, hazards: { ...RULE_PRESETS[preset].hazards }, difficulty: levels[n % levels.length],
+      });
+      let g = make();
+      const who = new Set<string>();
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
+        const prev = g;
+        g = runAiTurn(g, (st, a) => {
+          if (a.type !== 'COMPOUND') return;
+          comps++;
+          who.add(st.captains[st.activeIndex].id);
+          if (!before) { before = prev; beforeSeed = `${preset}/${seed}`; }
+        });
+      }
+      games++;
+      captainsUsed += who.size;
+      if (g.phase === 'over' && g.winnerId) finished++;
+    });
+  }
+  console.log(`\nComposition (merchant and full, three levels): ${games} whole games, ${comps} compositions by ${captainsUsed} captains, ${finished} to a winner`);
+  check(`${label}: the computer compounds in play`, comps > 0);
+  equal(`${label}: every game reaches a winner`, finished, games);
+  equal(`${label}: never in the 1988 board or the high seas (no wages)`, [RULE_PRESETS.board.hazards.wages, RULE_PRESETS.highSeas.hazards.wages, RULE_PRESETS.board.hazards.loans, RULE_PRESETS.highSeas.hazards.loans].join(), [false, false, false, false].join());
+  if (before) {
+    const start: GameState = before;
+    const [preset, seed] = beforeSeed.split('/') as ['merchant' | 'full', string];
+    const n = SEEDS.indexOf(seed);
+    const run = () => {
+      let g = createInitialState(`t-cp-${preset}-${seed}`, 'CP', {
+        humanNames: [], aiCount: 4, seed, hazards: { ...RULE_PRESETS[preset].hazards }, difficulty: levels[n % levels.length],
+      });
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) g = runAiTurn(g);
+      return JSON.stringify(g);
+    };
+    check(`${label}: a game with a composition replays byte-identically`, run() === run());
+    const back = migrateState(JSON.parse(JSON.stringify(start)))!;
+    let a = start;
+    let b = back;
+    for (let i = 0; i < 200 && a.phase !== 'over'; i++) { a = runAiTurn(a); b = runAiTurn(b); }
+    check(`${label}: a JSON round trip across the composition plays on identically`, canonical(a) === canonical(b));
+    check(`${label}: and the composition happens on both`, a.captains.some(c => c.compoundedRound !== undefined) && b.captains.some(c => c.compoundedRound !== undefined));
+    const frozen = deepFreeze(JSON.parse(JSON.stringify(start)) as GameState);
+    let pure = true;
+    try { for (const c of frozen.captains) { compoundRefusal(frozen, c.id); compositionTerms(frozen, c.id); } nextAiAction(frozen); } catch { pure = false; }
+    check(`${label}: the readers and the AI touch nothing`, pure);
+  }
+}
+
+/**
+ * The composition ladder (session 25): whole computer games on the two presets with wages, 150 seeds
+ * at each level, counting compositions and captain-rounds left stuck. Not in the suite; run with
+ * `npx tsx scripts/drive.ts --composition-ladder [seeds]`.
+ */
+function compositionLadder(seeds: number) {
+  const stuck = (s: GameState, c: GameState['captains'][number]) => {
+    const ships = s.ships.filter(x => x.ownerId === c.id);
+    return ships.length === 1 && ships[0].hold.length === 0 && c.shares === 0 && c.cash < CHEAPEST_LOT && (c.arrears ?? 0) > 0 &&
+      !(s.hazards?.loans && (c.debt ?? 0) + LOAN_STEP <= loanCeilingFor(1, 0)) && storedLots(s, c.id).length === 0 &&
+      holdingsValue(c.holdings, s.stockPrices) === 0;
+  };
+  for (const level of ['steady', 'gentle', 'hard'] as const) {
+    for (const preset of ['merchant', 'full'] as const) {
+      const rounds: number[] = [];
+      const wins: Record<string, number> = {};
+      let comps = 0, gamesComp = 0, compWon = 0, stuckRounds = 0, leaderWon = 0, leaderGames = 0;
+      for (let n = 0; n < seeds; n++) {
+        const seed = `cp-ladder-${n}`;
+        let g = createInitialState(`t-${seed}`, seed, { humanNames: [], aiCount: 4, seed, hazards: { ...RULE_PRESETS[preset].hazards }, difficulty: level });
+        const who = new Set<string>();
+        let leader: string | null = null, lastRound = -1;
+        for (let i = 0; i < 4000 && g.phase !== 'over'; i++) {
+          g = runAiTurn(g, (st, a) => { if (a.type === 'COMPOUND') { comps++; who.add(st.captains[st.activeIndex].id); } });
+          if (g.round !== lastRound) { lastRound = g.round; stuckRounds += g.captains.filter(c => stuck(g, c)).length; }
+          if (leader === null && g.round >= 30) {
+            const top = [...g.captains].sort((a, b) => b.shares - a.shares || b.cash - a.cash)[0];
+            leader = top.shares > 0 ? top.id : null;
+          }
+        }
+        if (who.size) gamesComp++;
+        if (g.phase !== 'over' || !g.winnerId) continue;
+        rounds.push(g.round);
+        wins[g.winnerId] = (wins[g.winnerId] ?? 0) + 1;
+        if (who.has(g.winnerId)) compWon++;
+        if (leader) { leaderGames++; if (leader === g.winnerId) leaderWon++; }
+      }
+      rounds.sort((a, b) => a - b);
+      const mean = rounds.reduce((x, y) => x + y, 0) / Math.max(1, rounds.length);
+      const q = (p: number) => rounds[Math.min(rounds.length - 1, Math.floor(p * rounds.length))];
+      console.log(
+        `${level.padEnd(6)} ${preset.padEnd(8)}: ${rounds.length}/${seeds} to a winner, rounds mean ${mean.toFixed(1)}, median ${q(0.5)}, ` +
+        `p90 ${q(0.9)}, max ${rounds[rounds.length - 1]}; round-30 leader won ${leaderWon}/${leaderGames}; ` +
+        `seats ${Object.entries(wins).sort().map(([k, v]) => `${k} ${v}`).join(', ')}; ` +
+        `${comps} compositions in ${gamesComp} games (won by a compounding captain ${compWon}); stuck captain-rounds ${stuckRounds}`,
+      );
+    }
+  }
+}
+
 /**
  * No game stalls (session 24). The bug: under contested quays an empty ship lying at a full quay
  * scored her own quay as a source she would have to wait at (she counted herself among the berthed),
@@ -4525,6 +4743,18 @@ function main() {
     if (failures.length) process.exit(1);
     return;
   }
+  if (process.argv.includes('--composition')) {
+    testComposition();
+    console.log(`\n${passed} checks passed, ${failures.length} failed`);
+    for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
+    if (failures.length) process.exit(1);
+    return;
+  }
+  const cpAt = process.argv.indexOf('--composition-ladder');
+  if (cpAt >= 0) {
+    compositionLadder(Number(process.argv[cpAt + 1]) || 150);
+    return;
+  }
   const swAt = process.argv.indexOf('--sweep');
   if (swAt >= 0) {
     stallSweep(Number(process.argv[swAt + 1]) || 150);
@@ -4589,6 +4819,7 @@ function main() {
   testPrivateersGames();
   testUpgrades();
   testUpgradesGames();
+  testComposition();
   testNoStalls();
   testDeterminism();
 

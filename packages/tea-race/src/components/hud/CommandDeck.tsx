@@ -65,6 +65,8 @@ export interface CommandDeckProps {
   commands: Command[];
   /** Orders that do not fit the card's ten slots: shown under More. */
   more?: Command[];
+  /** A picker (Load, Sell, Buy a ship, ...) is open: More closes so the picker anchors on screen. */
+  pickerOpen?: boolean;
   /** The roll / end-turn controls, rendered by the game screen. */
   primary: ReactNode;
   /** A line under the primary action (awaiting orders, offers lapsing). */
@@ -193,10 +195,15 @@ function GroupCard({ group, colour, groups, onRecall }: { group: Ship[]; colour:
   );
 }
 
-export default function CommandDeck({ ship, group, colour, points, commands, more, primary, note, minimap, orders, phone, groups, onRecallGroup }: CommandDeckProps) {
+export default function CommandDeck({ ship, group, colour, points, commands, more, primary, note, minimap, orders, phone, groups, onRecallGroup, pickerOpen = false }: CommandDeckProps) {
   const cls = SHIP_CLASSES[ship?.shipClass ?? DEFAULT_SHIP_CLASS];
   const slots = ship ? slotsOf(ship.shipClass) : 0;
   const [moreOpen, setMoreOpen] = useState(false);
+  // A picker opening (from a More order or its hotkey) puts More away: the picker anchors to More
+  // or to its own button, never to a button inside a popover that is about to close.
+  useEffect(() => {
+    if (pickerOpen) setMoreOpen(false);
+  }, [pickerOpen]);
   // A tapped disabled order says why, for a moment, above the deck (phones never show a title).
   const [explain, setExplain] = useState<{ id: string; text: string } | null>(null);
   const timer = useRef<number | null>(null);
@@ -333,7 +340,7 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
         <CommandPopover anchorId="cmd-more" title="More orders" onClose={() => setMoreOpen(false)}>
           <div className="tr-cmd-more-grid" role="group" aria-label="More orders">
             {more.map(c => (
-              <CommandButton key={c.id} cmd={c} onExplain={onExplain} />
+              <CommandButton key={c.id} cmd={{ ...c, onClick: () => { setMoreOpen(false); c.onClick(); } }} onExplain={onExplain} />
             ))}
           </div>
         </CommandPopover>

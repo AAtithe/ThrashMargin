@@ -373,8 +373,8 @@ Open:
       draw the warehouse.
 - [ ] The In force block grows tall with several rules in force; latest alerts fall below the fold.
 - [ ] Desktop: B with More closed anchors the buy picker off screen (older issue).
-- [ ] A captain with one ship, no shares, no cash and arrears has no exit (separate, measured
-      change if wanted).
+- [x] A captain with one ship, no shares, no cash and arrears has no exit (separate, measured
+      change if wanted). (Session 25: a composition with her creditors, `COMPOUND`; tea-race-design.md.)
 - [ ] Hot-seat screenshots for early word. (The warehouse fog filter went with fog.)
 
 ### Session 3 (2026-12-21): fog of the sea removed by the owner's decision

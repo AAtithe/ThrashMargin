@@ -54,6 +54,9 @@ const ORDER: Record<Side, Side[]> = {
   w: ['w', 'e', 's', 'n'],
 };
 
+/** The clear space kept between a port's name and any ship, ship's name or tag (units at lift 1). */
+const LABEL_GAP = 4;
+
 /** Port names are 10.5 units, uppercase with 0.12em tracking. */
 export const LABEL_FONT = 10.5;
 
@@ -104,11 +107,13 @@ export function labelBox(side: Side, text: string, lift: number): { dx: number; 
  * the roads (contested quays) lies at anchor off the port instead, south-east of the quay, and
  * `berth` is then her place among the ships waiting there.
  */
-export function shipCentre(ship: Ship, berth: number, lift: number): { x: number; y: number } | null {
+export function shipCentre(ship: Ship, berth: number, lift: number, wharf = false): { x: number; y: number } | null {
   if (ship.location) {
     const p = PORT_POINTS[ship.location];
     if (!p) return null;
     if (ship.roads) return roadsSpot(ship.location, berth, lift);
+    // Tied at her captain's own wharf (port upgrades): `berth` is then that wharf's place.
+    if (wharf) return wharfSpot(ship.location, berth, lift);
     return { x: p.x + (13 + berth * 10) * lift, y: p.y - (13 + berth * 7) * lift };
   }
   const v = ship.voyage;
@@ -217,6 +222,94 @@ export function roadsSpot(portId: string, k: number, lift: number): { x: number;
   };
 }
 
+/**
+ * Wharves (port upgrades, sim/upgrades.ts): a captain's private jetty beside the fort, with her
+ * ship tied at its end. Its own side of the port, apart from the quay's public berths (north-east)
+ * and the roads: of sixteen bearings, the one where a sprite at the jetty's end stands least on
+ * land and least on the fort, the berth fan, the anchorage, and the establishments' marks under
+ * the wall, with a small price for pointing away from open water. Several wharves at one port fan
+ * across that bearing. Chart units at lift 1, from the port's point to her waterline.
+ */
+const WHARF_DIST = 34;
+const WHARF_FAN = 30;
+const wharfDir = new Map<string, { x: number; y: number; sign: 1 | -1 }>();
+function wharfBearing(portId: string): { x: number; y: number; sign: 1 | -1 } {
+  const hit = wharfDir.get(portId);
+  if (hit) return hit;
+  const p = PORT_POINTS[portId];
+  const roads = roadsDirOf(portId);
+  let dir: { x: number; y: number; sign: 1 | -1 } = { x: -roads.x, y: -roads.y, sign: 1 };
+  const land = onLand();
+  if (p) {
+    // The fort, its flag and the row of establishments' marks under it (up to five captains).
+    const fort: Box = { x0: p.x - 18, y0: p.y - 21, x1: p.x + 18, y1: p.y + 17 };
+    let best = Infinity;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const d = { x: Math.cos(a), y: Math.sin(a) };
+      const up = d.y < 0 ? -d.y * 12 : 0;
+      // How much of a sprite stands on land at the jetty's end, and either side of it.
+      const wetAt = (side: number) => {
+        let n = 0;
+        if (land)
+          for (const [sx, sy] of [[0, 0], [-12, -4], [14, -4], [0, -18], [-10, 3], [12, 3]]) {
+            const cx = p.x + d.x * (WHARF_DIST + up) - d.y * side * WHARF_FAN;
+            const cy = p.y + d.y * (WHARF_DIST + up) + d.x * side * WHARF_FAN;
+            if (land(cx + sx, cy + sy)) n++;
+          }
+        return n;
+      };
+      const [w0, wa, wb] = [wetAt(0), wetAt(1), wetAt(-1)];
+      // The second wharf takes the wetter-free side; the third the other.
+      const sign: 1 | -1 = wa <= wb ? 1 : -1;
+      const wet = w0 * 3 + Math.min(wa, wb) + Math.max(wa, wb) * 0.5;
+      const c = { x: p.x + d.x * (WHARF_DIST + up), y: p.y + d.y * (WHARF_DIST + up) };
+      const me = spriteBox(c, 1);
+      // Covering the fort or its marks matters most: they are what the port card explains.
+      let clash = overlap(me, fort) * 5;
+      for (let k = 0; k < 3; k++) clash += overlap(me, spriteBox({ x: p.x + 13 + k * 10, y: p.y - 13 - k * 7 }, 1));
+      for (let k = 0; k < 2; k++) clash += overlap(me, spriteBox(roadsSpot(portId, k, 1), 1));
+      // Open water lies the way the roads do; pointing straight back into the land costs a little.
+      const score = wet * 10 + clash / 25 + (1 - (d.x * roads.x + d.y * roads.y)) * 0.6;
+      if (score < best) {
+        best = score;
+        dir = { ...d, sign };
+      }
+    }
+  }
+  wharfDir.set(portId, dir);
+  return dir;
+}
+
+/** The bearing from a port out along its wharves' jetties (a unit vector). */
+export function wharfDirOf(portId: string): { x: number; y: number } {
+  const d = wharfBearing(portId);
+  return { x: d.x, y: d.y };
+}
+
+/** Her waterline at the `k`-th wharf of `portId` (by its owner's order there), at `lift`. */
+export function wharfSpot(portId: string, k: number, lift: number): { x: number; y: number } {
+  const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
+  const d = wharfBearing(portId);
+  const side = (k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2)) * d.sign;
+  const up = d.y < 0 ? -d.y * 12 : 0;
+  return {
+    x: p.x + (d.x * (WHARF_DIST + up) - d.y * side * WHARF_FAN) * lift,
+    y: p.y + (d.y * (WHARF_DIST + up) + d.x * side * WHARF_FAN) * lift,
+  };
+}
+
+/**
+ * The establishments' marks under a fort (one per captain with a warehouse or wharf), as a box
+ * about the port's point at `lift`, for the name layout to keep clear of. Must match PortFort's row.
+ */
+export const ESTAB_MARK = { y0: 9.4, y1: 16.4, step: 7 } as const;
+export function estabBox(count: number, lift: number, fortScale = 1): Box {
+  const half = (count * ESTAB_MARK.step) / 2 + 0.6;
+  const k = lift * fortScale;
+  return { x0: -half * k, y0: ESTAB_MARK.y0 * k, x1: half * k, y1: ESTAB_MARK.y1 * k };
+}
+
 /** The sprite's box around her centre (hull, masts and the hit area). */
 export function spriteBox(c: { x: number; y: number }, lift: number): Box {
   return { x0: c.x - 14 * lift, y0: c.y - 25 * lift, x1: c.x + 18 * lift, y1: c.y + 6 * lift };
@@ -303,23 +396,46 @@ export function layoutLabels(obstacles: ShipObstacle[], lift: number): LabelLayo
     const authored = port.labelSide as Side;
     let best: PortLabel | null = null;
     let bestScore = Infinity;
-    for (const [rank, side] of ORDER[authored].entries()) {
-      const g = labelBox(side, text, lift);
-      const abs = shift(g.box, p.x, p.y);
-      const area = (abs.x1 - abs.x0) * (abs.y1 - abs.y0);
+    // Tested with a clear gap round it, so a name never lands flush against a ship's name or a
+    // tag ("Cutty SarkLONDON"): touching counts as a collision.
+    const gap = LABEL_GAP * lift;
+    const hitOf = (abs: Box) => {
+      const padded = { x0: abs.x0 - gap, y0: abs.y0 - gap * 0.5, x1: abs.x1 + gap, y1: abs.y1 + gap * 0.5 };
       let hit = 0;
-      for (const b of obs) hit += overlap(abs, b);
-      for (const b of placed) hit += overlap(abs, b) * 1.5;
+      for (const b of obs) hit += overlap(padded, b);
+      for (const b of placed) hit += overlap(padded, b) * 1.5;
       marks.forEach((m, i) => {
         if (PORTS[i].id !== port.id) hit += overlap(abs, m) * 0.25;
       });
-      // A small price for leaving the authored side, so a name only moves for a real collision.
-      const score = hit + rank * area * 0.12;
-      if (score < bestScore) {
-        bestScore = score;
-        best = { side, ...g, text };
+      return hit;
+    };
+    for (const [rank, side] of ORDER[authored].entries()) {
+      const g = labelBox(side, text, lift);
+      const area = (g.box.x1 - g.box.x0) * (g.box.y1 - g.box.y0);
+      // The side's own place first, then nudged a little further out (and, over or under the
+      // port, a little either way), so a name crowded on every side still finds a clear gap.
+      const [ox, oy] = side === 'e' ? [1, 0] : side === 'w' ? [-1, 0] : side === 'n' ? [0, -1] : [0, 1];
+      const nudges: [number, number][] = [[0, 0], [ox * 4, oy * 3], [ox * 8, oy * 6]];
+      if (side === 'n' || side === 's') nudges.push([8, 0], [-8, 0], [16, 0], [-16, 0]);
+      let done = false;
+      for (const [n, [nx, ny]] of nudges.entries()) {
+        const dx = g.dx + nx * lift;
+        const dy = g.dy + ny * lift;
+        const box = shift(g.box, nx * lift, ny * lift);
+        const hit = hitOf(shift(box, p.x, p.y));
+        // A small price for leaving the authored side, and a smaller one for each nudge, so a name
+        // only moves for a real collision.
+        const score = hit + rank * area * 0.12 + n * area * 0.03;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { side, dx, dy, anchor: g.anchor, box, text };
+        }
+        if (hit === 0) {
+          done = rank === 0;
+          break;
+        }
       }
-      if (hit === 0 && rank === 0) break;
+      if (done) break;
     }
     if (best) {
       ports[port.id] = best;

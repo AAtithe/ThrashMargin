@@ -1058,6 +1058,17 @@ export const SHIP_SALE_FRACTION = 0.5;
 export const shipSalePrice = (shipClass: ShipClassId | undefined): number =>
   Math.round(SHIP_CLASSES[shipClass ?? DEFAULT_SHIP_CLASS].price * SHIP_SALE_FRACTION);
 
+/**
+ * AUTHORED — rounds a captain's creditors make her wait between compositions (`sim/composition.ts`):
+ * a year of the calendar, the same span the tea race comes round in.
+ *
+ * A composition writes off what a broke captain owes against her last hull and has the bank advance
+ * the hull's yard value on mortgage, so she can trade again (session 25). Once a year is the price of
+ * that mercy: often enough that a captain thrown back into the hole by one bad season gets a second
+ * chance, rarely enough that nobody can live on her creditors' patience.
+ */
+export const COMPOSITION_ROUNDS = 24;
+
 // ---------------------------------------------------------------------------
 // Owners' charters and ship renown
 //

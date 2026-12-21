@@ -1661,7 +1661,10 @@ button.tr-hud-counter--button:focus-visible {
   font-weight: 600;
   white-space: normal;
   -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
+  /* Break between words only: "anywhere" split a one-word reason mid-word ("Nothin / g") on a
+     phone. The short reasons are written to fit; a tap still gives the whole one. */
+  overflow-wrap: normal;
+  letter-spacing: -0.01em;
 }
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] { grid-template-rows: 13px auto auto; }
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon { height: 13px; }
@@ -1827,13 +1830,14 @@ button.tr-hud-counter--button:focus-visible {
 
 /* ---- The alert feed (G-14, G-15, G-41, and "In force", G-06) -------------------------------- */
 .tr-alert-feed {
-  width: 250px;
+  width: 268px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
   padding: 0.45rem 0.5rem 0.5rem;
-  max-height: 45%;
+  /* Tall enough that the newest alert stays in sight under every rule in force (1280x800 up). */
+  max-height: 60%;
   overflow-y: auto;
 }
 .tr-alert-fold {
@@ -1877,7 +1881,7 @@ button.tr-alert-item:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
   box-shadow: 0 0 0 1px var(--tr-select-edge);
 }
 @media (max-width: 720px), (pointer: coarse) {
-  .tr-alert-item, .tr-inforce__chip { min-height: 40px; }
+  .tr-alert-item, button.tr-inforce__chip { min-height: 40px; }
   .tr-alert-item { align-items: center; }
   .tr-alert-fold { width: 40px; height: 40px; }
 }
@@ -1893,43 +1897,38 @@ button.tr-alert-item:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
 .tr-inforce {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.35rem 0.4rem 0.4rem;
+  gap: 0.25rem;
+  padding: 0.3rem 0.4rem 0.35rem;
   border-radius: 8px;
   background-color: var(--tr-hud-slot);
   border: 1px solid var(--tr-hairline-soft);
 }
-.tr-inforce__claim {
-  display: flex;
-  gap: 0.4rem;
-  align-items: flex-start;
-  font: 400 0.72rem/1.35 var(--tr-font-ui);
-  color: var(--tr-hud-text);
-}
-.tr-inforce__claim strong { color: var(--tr-seal); }
-:root[data-theme="dark"] .tr-inforce__claim strong { color: var(--tr-loss); }
-.tr-inforce__chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.tr-inforce__claim-name { color: var(--tr-seal); }
+:root[data-theme="dark"] .tr-inforce__claim-name { color: var(--tr-loss); }
+.tr-inforce__chips { display: flex; flex-wrap: wrap; gap: 3px; }
 .tr-inforce__chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  min-height: 28px;
-  padding: 0.15rem 0.3rem 0.15rem 0.4rem;
+  gap: 0.25rem;
+  min-height: 22px;
+  padding: 0 0.2rem 0 0.35rem;
   border: 1px solid var(--tr-quiet-rule);
-  border-radius: 14px;
+  border-radius: 11px;
   background-color: var(--tr-card);
   color: var(--tr-hud-text);
-  font: 600 0.72rem/1.2 var(--tr-font-ui);
+  font: 600 0.68rem/1.1 var(--tr-font-ui);
+  white-space: nowrap;
 }
 button.tr-inforce__chip { cursor: pointer; }
+.tr-inforce__chip:not(:has(.tr-inforce__left)) { padding-right: 0.45rem; }
 button.tr-inforce__chip:hover { border-color: var(--tr-brass); }
 .tr-inforce__left {
   display: inline-grid;
   place-items: center;
-  min-width: 18px;
-  height: 18px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 3px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1.5px solid var(--tr-brass);
   color: var(--tr-hud-text-soft);
   font: 700 0.64rem/1 var(--tr-font-ui);
@@ -2008,29 +2007,70 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
 /* A phone has no keyboard: the More sheet shows no key badges (the deck already hides them). */
 .tr-cmd-more-grid--phone .tr-hud-key { display: none; }
 
-/* ---- A rule in force (contested quays, privateers, port upgrades): its chip and one line ----- */
-.tr-inforce__rule {
-  display: flex;
-  gap: 0.4rem;
-  align-items: center;
-  font: 400 0.72rem/1.35 var(--tr-font-ui);
-  color: var(--tr-hud-text);
-}
-.tr-rule-chip {
+/* ---- In force: a head with one disclosure, a wrapping chip row, early word as one line ---- */
+.tr-inforce__head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.tr-inforce__more {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  align-self: center;
-  min-height: 24px;
-  padding: 0 0.5rem;
+  gap: 0.3rem;
+  min-height: 22px;
+  padding: 0 0.4rem;
   border: 1px solid var(--tr-quiet-rule);
   border-radius: 12px;
-  background-color: var(--tr-hud-slot);
-  color: var(--tr-hud-text);
-  font: 700 0.66rem/1 var(--tr-font-ui);
+  background: none;
+  color: var(--tr-hud-text-soft);
+  font: 700 0.62rem/1 var(--tr-font-ui);
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  white-space: nowrap;
+  cursor: pointer;
+}
+.tr-inforce__more:hover { border-color: var(--tr-brass); color: var(--tr-hud-text); }
+.tr-inforce__more:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+.tr-inforce__more-caret {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+}
+.tr-inforce__more[aria-expanded="true"] .tr-inforce__more-caret { transform: rotate(180deg); }
+.tr-inforce__more[aria-expanded="true"] { color: var(--tr-hud-text); border-color: var(--tr-brass); }
+@media (max-width: 720px), (pointer: coarse) {
+  .tr-inforce__more { min-height: 40px; padding: 0 0.7rem; }
+}
+.tr-inforce__chip--claim { border-color: var(--tr-seal); }
+.tr-inforce__chip--claim .tr-inforce__left { border-color: var(--tr-seal); }
+.tr-inforce__explain {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.15rem 0 0;
+  max-height: 150px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font: 400 0.7rem/1.35 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+}
+.tr-inforce__explain li { display: flex; gap: 0.35rem; align-items: flex-start; }
+.tr-inforce__explain-icon { display: inline-flex; flex: 0 0 auto; margin-top: 1px; color: var(--tr-hud-text-soft); }
+.tr-inforce__explain strong { font-weight: 700; }
+.tr-inforce__explain-jump {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted var(--tr-brass);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.tr-inforce__explain-jump:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .tr-inforce__explain-jump { display: inline-block; min-height: 40px; }
 }
 
 /* ---- Contested quays (8.2): the berth glyph on a feed line ---------------------------------- */
@@ -2050,8 +2090,6 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
 }
 
 /* ---- Escorts and privateers (8.3) ----------------------------------------------------------- */
-.tr-inforce__privateers { flex-wrap: wrap; row-gap: 0.25rem; }
-.tr-inforce__privateers > span:last-child { flex: 1 1 100%; }
 .tr-alert-raid { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
 /* The raid picker: each rival in reach, her prize and the plain odds. */
 .tr-raid-odds {
@@ -2076,17 +2114,15 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
 }
 
 /* ---- Port upgrades (8.4) -------------------------------------------------------------------- */
-.tr-inforce__upgrades { flex-wrap: wrap; row-gap: 0.25rem; }
-.tr-inforce__upgrades > span:last-child { flex: 1 1 100%; }
 .tr-alert-upgrade { color: var(--tr-hud-accent); }
 /* Early word from her own wharf: hers alone, so drawn as a private slip, never as a log line. */
 .tr-inforce__word {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.4rem;
   width: 100%;
-  min-height: 32px;
-  padding: 0.3rem 0.5rem;
+  min-height: 26px;
+  padding: 0.15rem 0.45rem;
   border: 1px dashed var(--tr-brass);
   border-radius: 8px;
   background-color: var(--ui-tint-brass);
@@ -2098,13 +2134,28 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
 .tr-inforce__word strong { color: var(--tr-hud-accent); font-weight: 700; }
 .tr-inforce__word:hover { border-style: solid; }
 .tr-inforce__word:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
-.tr-inforce__word-icon { display: inline-flex; color: var(--tr-hud-accent); margin-top: 1px; }
+.tr-inforce__word-icon { display: inline-flex; flex: 0 0 auto; color: var(--tr-hud-accent); }
+.tr-inforce__word-text { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-inforce__word .tr-inforce__left { flex: 0 0 auto; }
 @media (pointer: coarse) {
   .tr-inforce__word { min-height: 40px; }
 }
 
 /* The counting house's establishments: one row per agent's port, its tier as a pip ladder. */
 .tr-estab { display: flex; flex-direction: column; gap: 0.35rem; }
+
+/* The broke captain's exit (session 25): a gentle prompt when it is open, the terms when armed. */
+.tr-compound { display: flex; flex-direction: column; gap: 0.3rem; align-items: flex-start; }
+.tr-compound__prompt {
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px dashed var(--tr-brass);
+  border-radius: 8px;
+  background-color: var(--ui-tint-brass);
+  color: var(--tr-hud-text);
+  font: 400 0.75rem/1.35 var(--tr-font-ui);
+}
+.tr-compound__terms { font: 400 0.74rem/1.35 var(--tr-font-ui); color: var(--ui-warn); }
 .tr-estab__row {
   display: flex;
   flex-wrap: wrap;

@@ -226,6 +226,12 @@ export interface Captain {
   errands?: Errand[];
   /** A patron's advance still to be repaid. */
   patron?: { amount: number; byRound: number };
+  /**
+   * The round of her last composition with her creditors (`sim/composition.ts`). Absent means never,
+   * so every save from before the rule loads untouched. Its presence also lets her repay the
+   * composition's mortgage with loans out of play.
+   */
+  compoundedRound?: number;
   /** The crew were refused shore leave and sail sullenly on her next roll. */
   sullen?: boolean;
   /**
@@ -697,6 +703,12 @@ export type GameAction =
   | { type: 'BUY_SHIP'; shipClass?: import('./rules').ShipClassId }
   /** Sell a docked hull back to the yard at a loss. Only with wages or loans in play; never the last. */
   | { type: 'SELL_SHIP'; shipId: ShipId }
+  /**
+   * Compound with her creditors: what she owes is written off against her last hull, and the bank
+   * advances the hull's yard value on mortgage. Only when nothing else can raise money; see
+   * `compoundRefusal` in sim/composition.ts.
+   */
+  | { type: 'COMPOUND' }
   /** Fit guns or copper to a docked ship, permanently. */
   | { type: 'BUY_FITTING'; shipId: ShipId; fitting: keyof ShipFittings }
   /** Open or close a ship's standing insurance policy. */

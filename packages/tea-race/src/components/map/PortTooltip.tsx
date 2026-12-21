@@ -51,8 +51,17 @@ export default function PortTooltip({
   race = false,
   contested = false,
   berthCount = null,
+  establishments = [],
+  wharfShips,
   id,
 }: {
+  /**
+   * Port upgrades: the captains with a warehouse or a wharf here (tier 2 or 3; a wharf includes its
+   * warehouse). Listed as "Warehouse: Capt. X" and "Wharf: Capt. Y", each with their colour.
+   */
+  establishments?: { captainId: string; tier: 1 | 2 | 3 }[];
+  /** Ships tied at their captain's own wharf: the Berths row says so. */
+  wharfShips?: Set<string>;
   /** Contested quays: the port's berths, taken and waiting; the Berths row leads with "2 of 2, 1 waiting". */
   berthCount?: { berths: number; berthed: number; waiting: number } | null;
   portId: PortId;
@@ -155,8 +164,26 @@ export default function PortTooltip({
             {berthed.length ? ': ' : ''}
           </span>
         )}
-        {berthed.length ? berthed.map(s => `${s.name} (${captainName(s.ownerId)})${s.roads ? ' in the roads' : ''}`).join(', ') : berthCount ? '' : 'none taken'}
+        {berthed.length ? berthed.map(s => `${s.name} (${captainName(s.ownerId)})${s.roads ? ' in the roads' : wharfShips?.has(s.id) ? ' at her wharf' : ''}`).join(', ') : berthCount ? '' : 'none taken'}
       </Row>
+      {([['Warehouse', 2], ['Wharf', 3]] as const).map(([label, tier]) => {
+        const who = establishments.filter(e => e.tier >= tier);
+        return who.length > 0 && (
+          <Row key={label} label={label}>
+            <span data-port-estab={label.toLowerCase()} style={{ display: 'flex', flexWrap: 'wrap', columnGap: 8, rowGap: 2 }}>
+              {who.map(e => {
+                const c = captains.find(k => k.id === e.captainId);
+                return (
+                  <span key={e.captainId} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                    <span aria-hidden="true" style={{ ...swatch, background: c?.colour ?? C.soft }} />
+                    {c?.name ?? e.captainId}
+                  </span>
+                );
+              })}
+            </span>
+          </Row>
+        );
+      })}
       {season && <Row label="Fair winds">{fair.length ? fair.map(name).join(', ') : 'none out of here this season'}</Row>}
       {piracy > 0 && (
         <Row label="Pirates">
@@ -203,6 +230,16 @@ const eyebrowText: CSSProperties = {
   fontWeight: 650,
   textTransform: 'uppercase',
   letterSpacing: '0.12em',
+};
+
+/** A captain's colour beside their name, keyed with the card's ink so it reads in both modes. */
+const swatch: CSSProperties = {
+  display: 'inline-block',
+  width: 9,
+  height: 9,
+  borderRadius: 2,
+  border: `1px solid ${C.soft}`,
+  flex: '0 0 auto',
 };
 
 const card: CSSProperties = {

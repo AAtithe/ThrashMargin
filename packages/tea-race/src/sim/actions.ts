@@ -107,6 +107,7 @@ import {
   sparRisk,
 } from './seamanship';
 import { nextAiAction } from './ai';
+import { compoundRefusal, compositionTerms } from './composition';
 import { berthPrice, berthTarget, berthsAt, berthedAt, contestedOn, mustAnchor } from './quays';
 import {
   establishmentAt,
@@ -651,10 +652,14 @@ function doTakeLoan(state: GameState): GameState {
   );
 }
 
-/** Pay down as much of the debt as one step and the purse allow. */
+/**
+ * Pay down as much of the debt as one step and the purse allow. With loans out of play the only
+ * debt there can be is a composition's mortgage (`sim/composition.ts`), which may always be repaid.
+ */
 function doRepayLoan(state: GameState): GameState {
-  if (state.phase !== 'act' || !state.hazards?.loans) return state;
+  if (state.phase !== 'act') return state;
   const captain = activeCaptain(state);
+  if (!state.hazards?.loans && captain.compoundedRound === undefined) return state;
   const debt = captain.debt ?? 0;
   if (debt <= 0) return state;
   const paying = Math.min(debt, LOAN_STEP, captain.cash);
@@ -2176,6 +2181,41 @@ function doSellShip(state: GameState, shipId: string): GameState {
   );
 }
 
+/**
+ * Compound with her creditors (session 25, `sim/composition.ts`): everything she owes, crew, bank and
+ * patron, is written off against her last hull; the bank takes a mortgage on the hull for her yard
+ * value and advances that sum in cash. Offered only when nothing else can raise money.
+ */
+function doCompound(state: GameState): GameState {
+  const captain = activeCaptain(state);
+  if (compoundRefusal(state, captain.id) !== null) return state;
+  const t = compositionTerms(state, captain.id);
+  if (!t) return state;
+  const ship = state.ships.find(sh => sh.id === t.shipId)!;
+  let s = updateCaptain(state, captain.id, {
+    cash: captain.cash + t.mortgage,
+    arrears: 0,
+    debt: t.mortgage,
+    ...(captain.patron ? { patron: undefined } : {}),
+    compoundedRound: state.round,
+  });
+  const owed = [
+    t.arrears > 0 ? `${money(t.arrears)} to the crew` : '',
+    t.debt > 0 ? `${money(t.debt)} to the bank` : '',
+    t.patron > 0 ? `${money(t.patron)} to a patron` : '',
+  ].filter(Boolean);
+  s = log(
+    s,
+    'wages',
+    `${possessive(captain.name, true)} creditors accept a composition: ${money(t.written)} owed (${owed.join(', ')}) ` +
+      `is written off against ${ship.name}, and the bank takes a mortgage on her for ${money(t.mortgage)}, ` +
+      `advanced to trade with.`,
+    captain.id,
+    { composition: 1, shipId: ship.id, arrears: t.arrears, debt: t.debt, patron: t.patron, written: t.written, mortgage: t.mortgage },
+  );
+  return s;
+}
+
 function doBuyShip(state: GameState, requested?: ShipClassId): GameState {
   if (state.phase !== 'act') return state;
   const captain = activeCaptain(state);
@@ -2542,6 +2582,8 @@ function reduce(state: GameState, action: GameAction): GameState {
       return doBuyShip(state, action.shipClass);
     case 'SELL_SHIP':
       return doSellShip(state, action.shipId);
+    case 'COMPOUND':
+      return doCompound(state);
     case 'BUY_FITTING':
       return doBuyFitting(state, action.shipId, action.fitting as 'guns' | 'copper');
     case 'SET_INSURANCE':

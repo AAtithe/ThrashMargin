@@ -8,7 +8,7 @@ import type { Season } from '../../sim/weather';
 import type { Contract, GoodId, Port, Ship } from '../../sim/types';
 import { Cat, Gull, HarbourMaster, Lamp, MooredShip, mix } from './figures';
 import { harbourMasterLine } from './harbourMasterLine';
-import { HORIZON, QUAY_FACE, QUAY_FRONT, quayLayers, quayLookFor } from './quays';
+import { HORIZON, OWN_WAREHOUSE_W, OwnWarehouse, PrivateJetty, QUAY_FACE, QUAY_FRONT, quayLayers, quayLookFor } from './quays';
 
 /**
  * The port as a scene: the top of the orders panel when a ship is tied up. A painted harbour in the
@@ -181,6 +181,12 @@ interface Props {
   priceFor: (port: string, good: GoodId) => number;
   season: Season | null;
   piracyOn: boolean;
+  /**
+   * The viewer's own establishment at this port (port upgrades, 8.4), or null below a warehouse: her
+   * warehouse is drawn on the quay with the stored lots at its door; a wharf adds a private jetty
+   * alongside the ship lying at it (`wharfShipId`, sim/upgrades.ts wharfShip).
+   */
+  establishment?: { lots: { good: GoodId }[]; wharf: boolean; wharfShipId: string | null } | null;
 }
 
 const LEVEL = { cheap: 3, level: 2, dear: 1 } as const;
@@ -204,7 +210,7 @@ function usePhone(): boolean {
   return phone;
 }
 
-export default function HarbourScene({ id, port, ship, berthed, colour, contracts, priceFor, season, piracyOn }: Props) {
+export default function HarbourScene({ id, port, ship, berthed, colour, contracts, priceFor, season, piracyOn, establishment = null }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(320);
   useLayoutEffect(() => {
@@ -245,8 +251,16 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
   const masterX = vw - 24;
 
   const wanted = useMemo(() => new Set(contracts.filter(c => c.fills.length < 2).map(c => c.good)), [contracts]);
+  // Her warehouse stands at the head of the quay, by her ships and clear of the harbour master's
+  // bubble; the quay's goods keep to the room right of it.
+  const whX = establishment ? qx + 16 : null;
+  const stored = useMemo(() => {
+    const byGood = new Map<GoodId, number>();
+    for (const l of establishment?.lots ?? []) byGood.set(l.good, (byGood.get(l.good) ?? 0) + 1);
+    return [...byGood.entries()];
+  }, [establishment]);
   const stacks = useMemo(() => {
-    const left = qx + 16;
+    const left = whX !== null ? whX + OWN_WAREHOUSE_W + 10 : qx + 16;
     const right = masterX - 18;
     const room = Math.max(0, right - left);
     const n = Math.min(port.supplies.length, Math.max(1, Math.floor(room / 40)));
@@ -255,7 +269,7 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
       const standing = priceStanding(port.id, good);
       return { good, standing, level: LEVEL[standing] as 1 | 2 | 3, x: left + slot * (i + 0.5), price: priceFor(port.id, good) };
     });
-  }, [port, qx, masterX, priceFor]);
+  }, [port, qx, masterX, whX, priceFor]);
 
   const layers = useMemo(
     () => quayLayers(look, vw, qx, GOOD_BY_ID[port.supplies[0]]?.colour ?? HUD.rope),
@@ -264,8 +278,15 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
 
   const STACK_BASE = QUAY_FRONT - 2.4;
   const STACK_SCALE = 1.3;
+  const wharfShip = establishment?.wharf ? ships.find(b => b.id === establishment.wharfShipId) ?? null : null;
   const label = `${port.name} harbour. ${ships.length === 1 ? `${ship.name} lies` : `${ships.length} of your ships lie`} at the quay.${
     stacks.length ? ` The warehouses hold ${stacks.map(st => `${goodName(st.good)} at ${money(st.price)}`).join(', ')}.` : ' The warehouses are empty.'
+  }${
+    establishment
+      ? ` Your own warehouse stands on the quay, ${stored.length ? `holding ${stored.map(([g, n]) => `${n} ${goodName(g)}`).join(', ')}` : 'empty'}.${
+          establishment.wharf ? ` Your wharf${wharfShip ? ` has ${wharfShip.name} alongside` : ' stands empty'}.` : ''
+        }`
+      : ''
   }`;
 
   const px = (x: number) => x * s;
@@ -331,6 +352,15 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
         {stacks.map(st => (
           <GoodStack key={st.good} good={st.good} level={st.level} x={st.x} y={STACK_BASE} scale={STACK_SCALE} />
         ))}
+        {whX !== null && (
+          <>
+            <OwnWarehouse x={whX} colour={colour} wharf={!!establishment?.wharf} />
+            {/* The stored lots, stacked at its door on the quay front. */}
+            {stored.map(([good], i) => (
+              <GoodStack key={good} good={good} level={1} x={whX + OWN_WAREHOUSE_W / 2 + (i - (stored.length - 1) / 2) * 15} y={STACK_BASE} scale={0.95} />
+            ))}
+          </>
+        )}
         {stacks.length > 0 ? (
           <Cat x={stacks[0].x + 3} y={STACK_BASE - (stacks[0].level === 3 ? 24 : stacks[0].level === 2 ? 16 : 8) * STACK_SCALE - 0.4} />
         ) : (
@@ -343,15 +373,12 @@ export default function HarbourScene({ id, port, ship, berthed, colour, contract
           .map((b, i) => ({ b, i }))
           .reverse()
           .map(({ b, i }) => (
-            <MooredShip
-              key={b.id}
-              x={qx - 36 - i * 21}
-              y={146 - i * 4}
-              s={1 - i * 0.14}
-              colour={colour}
-              shipClass={b.shipClass}
-              lead={i === 0}
-            />
+            <g key={b.id}>
+              <MooredShip x={qx - 36 - i * 21} y={146 - i * 4} s={1 - i * 0.14} colour={colour} shipClass={b.shipClass} lead={i === 0} />
+              {/* Her wharf: a private jetty run out alongside the ship lying at it, in front of her
+                  and behind any ship rafted nearer the eye. */}
+              {wharfShip?.id === b.id && <PrivateJetty x0={qx - 2} x1={qx - 36 - i * 21 - 30 * (1 - i * 0.14)} y={146 - i * 4 + 1.2} colour={colour} />}
+            </g>
           ))}
         <path d={`M-10 ${QUAY_FACE + 5} H${vw + 10}`} stroke={HUD.seaFoam} strokeWidth={0.5} opacity={0.35} />
         {layers.fore}

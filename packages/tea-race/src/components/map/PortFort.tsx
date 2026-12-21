@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { FLAG } from './morph';
 import { propsEqual } from './memoEq';
 import { KIT, LINE, MARK, SEA } from './tokens';
+import { ESTAB_MARK } from './labels';
 
 /**
  * A port as a small harbour fort: a bastion wall with crenels, a round tower, a quay, and a pennant
@@ -56,7 +57,14 @@ function PortFort({
   flags = {},
   berths = null,
   glowApart = false,
+  estab,
 }: {
+  /**
+   * Port upgrades (sim/upgrades.ts): one mark per captain with an establishment here, in their
+   * colour, in a row on a parchment plate under the wall: a warehouse roof for a warehouse, a jetty
+   * on piles for a wharf. Each entry is `"<tier>|<colour>"` (strings, so the memo compares by value).
+   */
+  estab?: string[];
   /**
    * The contract glow ring is drawn by the chart instead (`FortGlow`, every ring on screen pulsing
    * as one animation, as they always pulsed in step): leave it out here.
@@ -115,6 +123,39 @@ function PortFort({
               strokeWidth={0.5}
             />
           ))}
+        </g>
+      )}
+      {estab && estab.length > 0 && (
+        <g data-fort-estab={estab.length}>
+          <rect
+            x={-(estab.length * ESTAB_MARK.step) / 2 - 0.6}
+            y={ESTAB_MARK.y0}
+            width={estab.length * ESTAB_MARK.step + 1.2}
+            height={ESTAB_MARK.y1 - ESTAB_MARK.y0}
+            rx={1.4}
+            fill={KIT.sail}
+            stroke={INK}
+            strokeWidth={0.5}
+          />
+          {estab.map((e, i) => {
+            const [tier, colour] = [e.slice(0, 1), e.slice(2)];
+            const cx = (i - (estab.length - 1) / 2) * ESTAB_MARK.step;
+            return tier === '3' ? (
+              // A wharf: a plank on three piles, a bollard at its end.
+              <g key={i} transform={`translate(${cx} 12.9) scale(1.35) translate(0 -12.1)`} data-fort-estab-mark="wharf">
+                <path d="M-1.6 12.4 V14 M0 12.4 V14 M1.6 12.4 V14" stroke={INK} strokeWidth={0.55} strokeLinecap="round" />
+                <rect x={-2.3} y={11.1} width={4.6} height={1.5} rx={0.3} fill={colour} stroke={INK} strokeWidth={0.45} />
+                <circle cx={1.4} cy={10.5} r={0.75} fill={colour} stroke={INK} strokeWidth={0.4} />
+              </g>
+            ) : (
+              // A warehouse: a broad roof over a low wall with a door.
+              <g key={i} transform={`translate(${cx} 12.9) scale(1.35) translate(0 -12)`} data-fort-estab-mark="warehouse">
+                <rect x={-1.8} y={11.9} width={3.6} height={2.1} fill={KIT.rope} stroke={INK} strokeWidth={0.4} />
+                <path d="M-0.5 14 V12.9 H0.5 V14" fill={KIT.woodDark} />
+                <path d="M-2.5 12.2 L0 10 L2.5 12.2 Z" fill={colour} stroke={INK} strokeWidth={0.45} strokeLinejoin="round" />
+              </g>
+            );
+          })}
         </g>
       )}
       {/* The curtain wall with crenels. */}

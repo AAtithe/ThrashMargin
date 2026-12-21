@@ -16,7 +16,6 @@ import {
   HOME_PORT,
   portSupplies,
   sourcesFor,
-  GOODS,
   GOOD_BY_ID,
   PORTS,
   PORT_BY_ID,
@@ -68,6 +67,7 @@ import { canLearn, careerOn, type SkillId } from './career';
 import { lettersOn, reachFor } from './letters';
 import { pointsToDestination } from './movement';
 import { berthPrice, berthTarget, contestedOn, quayOutlook, turnsInRoads } from './quays';
+import { CHEAPEST_LOT, compoundRefusal } from './composition';
 import { establishmentAt, upgradePrice, upgradeRefusal, upgradesOn, warehouseAt, warehouseRoom } from './upgrades';
 import {
   escortFee,
@@ -220,12 +220,8 @@ function answers(s: GameState, lot: CargoLot, contract: Contract): boolean {
   return race !== null && lot.season === race.year;
 }
 
-/** The cheapest lot on any quay. Below this a captain literally cannot trade. */
-// The cheapest lot obtainable anywhere on the chart. Measured across quays, not off base prices,
-// because a quay can price below the reckoning and this figure gates the softlock escape.
-const CHEAPEST_LOT = Math.min(
-  ...GOODS.flatMap(g => PORTS.filter(p => p.supplies.includes(g.id)).map(p => priceAt(p.id, g.id))),
-);
+// The cheapest lot on any quay (`CHEAPEST_LOT`, sim/composition.ts): below it a captain literally
+// cannot trade, and it gates the softlock escapes below.
 
 // ---------------------------------------------------------------------------
 // Scoring
@@ -700,7 +696,8 @@ function investmentAction(s: GameState, captain: Captain): GameAction | null {
 
   // Debt costs interest every round, so clear it whenever the money is genuinely spare. Ahead of
   // the share market on purpose: a captain servicing a loan out of a shrinking purse is losing.
-  if (s.hazards?.loans && (captain.debt ?? 0) > 0) {
+  // A composition's mortgage (`sim/composition.ts`) is debt too, and repayable with loans out of play.
+  if ((s.hazards?.loans || captain.compoundedRound !== undefined) && (captain.debt ?? 0) > 0) {
     const spare = captain.cash - Math.max(VICTORY_CASH, TRADING_FLOAT * 4);
     if (spare >= LOAN_STEP) return { type: 'REPAY_LOAN' };
   }
@@ -1274,6 +1271,10 @@ export function nextAiAction(s: GameState): GameAction | null {
       return { type: 'SELL_SHARE' };
     }
   }
+
+  // 4c. One empty hull, no shares, no credit, nothing in hand and still owing: the only move left
+  //     is to compound with her creditors (session 25). `compoundRefusal` is null exactly then.
+  if (compoundRefusal(s, captain.id) === null) return { type: 'COMPOUND' };
 
   // 4a. Empty ships in port: load here if this is the source, otherwise sail for one.
   for (const ship of docked) {

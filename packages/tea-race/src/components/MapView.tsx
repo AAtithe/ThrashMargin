@@ -16,7 +16,7 @@ import Pulse, { type PulseKind } from './map/Pulse';
 import ShipIntel, { intelSummary, landable } from './map/ShipIntel';
 import { Swords, ZoomGlyph } from './map/glyphs';
 import { propsEqual } from './map/memoEq';
-import { berthTag, fanSea, shiftTag, roadsSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
+import { berthTag, estabBox, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { FLAG } from './map/morph';
 import { destinationOf } from '../sim/movement';
@@ -107,6 +107,14 @@ interface MapViewProps {
    * Berths row reads "2 of 2, 1 waiting" and the fort shows a pip per berth.
    */
   berthInfo?: (portId: PortId) => { berths: number; berthed: number; waiting: number } | null;
+  /**
+   * Port upgrades (sim/upgrades.ts): each port's establishments by captain. Tier 2 (a warehouse)
+   * and tier 3 (a wharf) are marked on the fort in the captain's colour, a wharf also gets its jetty
+   * beside the fort, and the port card lists "Warehouse" and "Wharf". Tier 1 (an agent) draws nothing.
+   */
+  establishments?: Partial<Record<PortId, { captainId: string; tier: 1 | 2 | 3 }[]>>;
+  /** Ships lying at their captain's own wharf: drawn tied at its jetty, apart from the berths and the roads. */
+  wharfShips?: Set<string>;
 }
 
 export interface ViewRect {
@@ -158,6 +166,8 @@ interface Stack {
   open: boolean;
   /** The roads' tag goes under the keels (the anchorage lies south of the port). */
   seaward: boolean;
+  /** Ships tied at their own wharves (port upgrades): placed like the roads' tag, named only when in hand. */
+  wharf?: boolean;
 }
 
 export default function MapView({
@@ -188,6 +198,8 @@ export default function MapView({
   privateers,
   raidArc = null,
   berthInfo,
+  establishments,
+  wharfShips,
 }: MapViewProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -636,7 +648,7 @@ export default function MapView({
     if (pinnedPort) setPinnedPort(null);
     if (pinnedShip) setPinnedShip(null);
     // A tap anywhere but a quay's names closes a list a tap opened.
-    if (stackPinned && !(e.target as Element | null)?.closest?.('[data-berth-tag], [data-roads-tag]')) setStackPinned(null);
+    if (stackPinned && !(e.target as Element | null)?.closest?.('[data-berth-tag], [data-roads-tag], [data-wharf-tag]')) setStackPinned(null);
     if (seaPinned && !(e.target as Element | null)?.closest?.('[data-sea-tag]')) setSeaPinned(null);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1) {
@@ -843,17 +855,120 @@ export default function MapView({
   }, [plannedRoute]);
 
   /**
+   * Port upgrades: each port's wharves (tier 3), in their owners' order in `establishments`, as
+   * `port:captain,captain;...`, and each ship tied at one with her wharf's place there, as
+   * `ship:k,...`. Strings, so a caller building the props afresh every render recomputes nothing.
+   */
+  const wharfPorts = (() => {
+    const parts: string[] = [];
+    for (const port of PORTS) {
+      const own = (establishments?.[port.id] ?? []).filter(e => e.tier === 3).map(e => e.captainId);
+      if (own.length) parts.push(`${port.id}:${own.join(',')}`);
+    }
+    return parts.join(';');
+  })();
+  const wharfKey = (() => {
+    if (!wharfShips || wharfShips.size === 0) return '';
+    const owners = new Map(wharfPorts.split(';').filter(Boolean).map(p => {
+      const [port, list] = p.split(':');
+      return [port, list.split(',')] as const;
+    }));
+    const taken = new Map<string, Set<number>>();
+    const parts: string[] = [];
+    for (const s of ships) {
+      if (!s.location || s.roads || !wharfShips.has(s.id)) continue;
+      const own = owners.get(s.location) ?? [];
+      const used = taken.get(s.location) ?? new Set<number>();
+      let k = own.indexOf(s.ownerId);
+      // No wharf listed for her owner (or two of hers there): the next place past the listed ones.
+      if (k < 0 || used.has(k)) for (k = own.length; used.has(k); k++);
+      used.add(k);
+      taken.set(s.location, used);
+      parts.push(`${s.id}:${k}`);
+    }
+    return parts.join(',');
+  })();
+  /** Each port's warehouses and wharves (tier 2 and 3) as `port:tier|captain,...;...`, for the same reason. */
+  const estabKey = (() => {
+    const parts: string[] = [];
+    for (const port of PORTS) {
+      const list = (establishments?.[port.id] ?? []).filter(e => e.tier >= 2);
+      if (list.length) parts.push(`${port.id}:${list.map(e => `${e.tier}|${e.captainId}`).join(',')}`);
+    }
+    return parts.join(';');
+  })();
+  /**
+   * What the establishments draw at each port: the fort's row of marks (`"<tier>|<colour>"`, for
+   * PortFort), each wharf's jetty (from the wall to where her ship ties up, in chart units at this
+   * lift) and the boxes the names keep clear of.
+   */
+  const estab = useMemo(() => {
+    const marks: Partial<Record<PortId, string[]>> = {};
+    const jetties: { port: PortId; k: number; colour: string; a: { x: number; y: number }; b: { x: number; y: number } }[] = [];
+    const boxes: { id: string; box: Box }[] = [];
+    for (const part of estabKey.split(';')) {
+      if (!part) continue;
+      const [port, list] = part.split(':') as [PortId, string];
+      const p = PORT_POINTS[port];
+      if (!p) continue;
+      const entries = list.split(',').map(e => ({ tier: e.slice(0, 1), captainId: e.slice(2) }));
+      marks[port] = entries.map(e => `${e.tier}|${colourOf[e.captainId] ?? NO_COLOUR}`);
+      const eb = estabBox(entries.length, lift, PORT_BY_ID[port]?.home ? 1.2 : 1);
+      boxes.push({ id: `estab:${port}`, box: { x0: p.x + eb.x0, y0: p.y + eb.y0, x1: p.x + eb.x1, y1: p.y + eb.y1 } });
+    }
+    for (const part of wharfPorts.split(';')) {
+      if (!part) continue;
+      const [port, list] = part.split(':') as [PortId, string];
+      const p = PORT_POINTS[port];
+      if (!p) continue;
+      list.split(',').forEach((captainId, k) => {
+        const at = wharfSpot(port, k, lift);
+        const dx = at.x - p.x, dy = at.y - p.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const [ux, uy] = [dx / len, dy / len];
+        // From the wall to just past where her hull lies, at her waterline (in front of the hull).
+        const a = { x: p.x + ux * 7 * lift, y: p.y + uy * 7 * lift + 3 * lift };
+        const b = { x: at.x + ux * 6 * lift, y: at.y + uy * 6 * lift + 3 * lift };
+        jetties.push({ port, k, colour: colourOf[captainId] ?? NO_COLOUR, a, b });
+        const pad = 2.5 * lift;
+        boxes.push({ id: `wharf:${port}:${k}`, box: { x0: Math.min(a.x, b.x) - pad, y0: Math.min(a.y, b.y) - pad, x1: Math.max(a.x, b.x) + pad, y1: Math.max(a.y, b.y) + pad } });
+      });
+    }
+    return { marks, jetties, boxes };
+  }, [estabKey, wharfPorts, colourOf, lift]);
+
+  /** A wharf ship's place among her port's wharves (map/labels.ts `wharfSpot`). */
+  const wharfIdx = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const part of wharfKey.split(',')) {
+      if (!part) continue;
+      const i = part.lastIndexOf(':');
+      out[part.slice(0, i)] = Number(part.slice(i + 1));
+    }
+    return out;
+  }, [wharfKey]);
+  const atWharf = (s: Ship) => wharfIdx[s.id] !== undefined;
+
+  /**
    * Ships sharing a quay fan out along it instead of stacking on one spot (every fleet starts in the
    * same port). Display only: her true position, and the sailing tween, are unchanged.
    */
   const berths = useMemo(() => {
     const out: Record<string, { index: number; count: number }> = {};
     const byPort: Record<string, string[]> = {};
-    // Ships in the roads (contested quays) fan out at their anchorage, apart from those at the quay.
-    for (const s of ships) if (s.location) (byPort[s.roads ? `${s.location}:roads` : s.location] ??= []).push(s.id);
+    // Ships in the roads (contested quays) fan out at their anchorage, apart from those at the quay;
+    // a ship at her own wharf (port upgrades) lies at its jetty, by the wharf's place.
+    for (const s of ships) {
+      if (!s.location) continue;
+      if (wharfIdx[s.id] !== undefined) {
+        out[s.id] = { index: wharfIdx[s.id], count: 1 };
+        continue;
+      }
+      (byPort[s.roads ? `${s.location}:roads` : s.location] ??= []).push(s.id);
+    }
     for (const ids of Object.values(byPort)) ids.forEach((id, i) => (out[id] = { index: i, count: ids.length }));
     return out;
-  }, [ships]);
+  }, [ships, wharfIdx]);
   /**
    * Ships at sea whose sprites would lie on each other on screen fan apart sideways (map/labels.ts
    * `fanSea`), as berths fan along a quay. Display only: by ship id, at this lift; her true place,
@@ -863,16 +978,16 @@ export default function MapView({
     const list: { id: string; c: { x: number; y: number } }[] = [];
     const fixed: { x: number; y: number }[] = [];
     for (const s of ships) {
-      const c = shipCentre(s, s.location ? berths[s.id]?.index ?? 0 : 0, lift);
+      const c = shipCentre(s, s.location ? berths[s.id]?.index ?? 0 : 0, lift, wharfIdx[s.id] !== undefined);
       if (!c) continue;
       if (s.location) fixed.push(c);
       else list.push({ id: s.id, c });
     }
     return fanSea(list, lift, fixed);
-  }, [ships, berths, lift]);
+  }, [ships, berths, wharfIdx, lift]);
   /** Where a ship is drawn this frame: her berth in port, her anchorage, or her place at sea (fanned). */
   const centreOf = (s: Ship): { x: number; y: number } | null => {
-    const c = shipCentre(s, berths[s.id]?.index ?? 0, lift);
+    const c = shipCentre(s, berths[s.id]?.index ?? 0, lift, atWharf(s));
     const f = s.location ? undefined : seaFan[s.id];
     return c && f ? { x: c.x + f.x, y: c.y + f.y } : c;
   };
@@ -889,17 +1004,19 @@ export default function MapView({
   const stacks = useMemo(() => {
     // Berthed ships and ships waiting in the roads are two groups: a quay's tag sits over its
     // berths, and the roads get their own small tag beside the anchored sprites.
-    const byKey = new Map<string, { port: PortId; roads: boolean; list: Ship[] }>();
+    // Ships at their own wharves (port upgrades) are a third group, beside the fort.
+    const byKey = new Map<string, { port: PortId; roads: boolean; wharf: boolean; list: Ship[] }>();
     for (const s of ships) {
       if (!s.location) continue;
       const roads = Boolean(s.roads);
-      const key = roads ? `roads:${s.location}` : s.location;
-      const g = byKey.get(key) ?? { port: s.location, roads, list: [] };
+      const wharf = !roads && atWharf(s);
+      const key = roads ? `roads:${s.location}` : wharf ? `wharf:${s.location}` : s.location;
+      const g = byKey.get(key) ?? { port: s.location, roads, wharf, list: [] };
       g.list.push(s);
       byKey.set(key, g);
     }
     const out: Stack[] = [];
-    for (const [key, { port, roads, list }] of byKey) {
+    for (const [key, { port, roads, wharf, list }] of byKey) {
       const named =
         list.find(s => s.id === hoveredShip) ??
         list.find(s => s.id === focusedShip) ??
@@ -927,17 +1044,17 @@ export default function MapView({
       const open = list.length > 1 && (stackHover === key || stackPinned === key || (focusedShip !== null && list.some(s => s.id === focusedShip)));
       // The roads' tag goes on the seaward side of the anchorage: under the keels when it lies
       // south of the port, over the masts when north, so it never reaches back over the quay.
-      const seaward = roads ? roadsDirOf(port).y >= -0.2 : false;
-      out.push({ key, port, roads, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open, seaward });
+      const seaward = roads ? roadsDirOf(port).y >= -0.2 : wharf ? wharfDirOf(port).y >= -0.2 : false;
+      out.push({ key, port, roads, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open, seaward, wharf });
     }
     return out;
-    // `centreOf` reads `berths` and `seaFan`, both listed.
+    // `centreOf` and `atWharf` read `berths`, `seaFan` and `wharfIdx`, all listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ships, berths, seaFan, lift, hoveredShip, focusedShip, selectedShipId, selectedSet, viewerId, nameOf, colourOf, stackHover, stackPinned]);
+  }, [ships, berths, seaFan, wharfIdx, lift, hoveredShip, focusedShip, selectedShipId, selectedSet, viewerId, nameOf, colourOf, stackHover, stackPinned]);
 
   /** A quay's (or the roads') tag geometry, with its names above or below as `below` says. */
   const rawGeom = (st: Stack, below: boolean) =>
-    st.roads
+    st.roads || st.wharf
       ? berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift)
       : berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift, PORT_POINTS[st.port]?.x);
   /** Whether a box (chart units) would sit off the top of the pane or under the HUD band (`inset.top`). */
@@ -955,13 +1072,13 @@ export default function MapView({
     const parts: string[] = [];
     const quayBoxes = new Map<string, Box>();
     for (const st of stacks) {
-      if (st.roads) continue;
+      if (st.roads || st.wharf) continue;
       const below = offTop(rawGeom(st, false).box);
       quayBoxes.set(st.port, rawGeom(st, below).box);
       parts.push(`${st.key}|${below ? 1 : 0}|0`);
     }
     for (const st of stacks) {
-      if (!st.roads) continue;
+      if (!st.roads && !st.wharf) continue;
       const near: Box[] = [];
       for (const s of ships) {
         const c = centreOf(s);
@@ -976,6 +1093,8 @@ export default function MapView({
         const lb = labelBox(port.labelSide as 'n' | 's' | 'e' | 'w', port.name.toUpperCase(), lift).box;
         near.push({ x0: pt.x + lb.x0, y0: pt.y + lb.y0, x1: pt.x + lb.x1, y1: pt.y + lb.y1 });
       }
+      // The establishments' marks and the wharves' jetties nearby.
+      for (const b of estab.boxes) if (Math.abs(b.box.x0 - st.x) < 200 * lift && Math.abs(b.box.y0 - st.top) < 120 * lift) near.push(b.box);
       const quay = quayBoxes.get(st.port);
       const pref = st.seaward;
       let best = { below: pref, dx: 0 };
@@ -1035,9 +1154,9 @@ export default function MapView({
         colour: colourOf[s.ownerId] ?? NO_COLOUR,
       });
     }
-    const fixed = stacks.map(st => stackGeom(st).box);
+    const fixed = [...stacks.map(st => stackGeom(st).box), ...estab.boxes.map(b => b.box)];
     return layoutSeaNames(sea, sprites, fixed, lift, seaOpen, hoveredShip);
-  }, [ships, berths, seaFan, lift, viewerId, nameOf, colourOf, selectedSet, stacks, places, seaOpen, hoveredShip]);
+  }, [ships, berths, seaFan, lift, viewerId, nameOf, colourOf, selectedSet, stacks, places, seaOpen, hoveredShip, estab]);
 
   /**
    * Where every port's name goes this render, clear of the ships, their names and the quays' names
@@ -1055,10 +1174,12 @@ export default function MapView({
     for (const b of seaLayout.boxes) if (b.id.startsWith('sea:')) obstacles.push({ id: b.id, sprite: b.box, name: null, keep: true });
     for (const st of stacks) {
       const g = stackGeom(st);
-      obstacles.push({ id: st.roads ? st.key : `berth:${st.port}`, sprite: g.box, name: null, keep: true });
+      obstacles.push({ id: st.roads || st.wharf ? st.key : `berth:${st.port}`, sprite: g.box, name: null, keep: true });
     }
+    // Port upgrades: the forts' rows of marks and the wharves' jetties.
+    for (const b of estab.boxes) obstacles.push({ id: b.id, sprite: b.box, name: null, keep: true });
     return layoutLabels(obstacles, lift);
-  }, [ships, berths, seaFan, lift, selectedSet, hoveredShip, stacks, places, seaLayout]);
+  }, [ships, berths, seaFan, lift, selectedSet, hoveredShip, stacks, places, seaLayout, estab]);
 
   /** The selected ship is drawn last, so her ring and sails sit over any neighbour's. */
   const drawOrder = useMemo(
@@ -1081,7 +1202,7 @@ export default function MapView({
     if (!ship) return null;
     const own = centreOf(ship);
     if (!own) return null;
-    const stack = ship.location ? ships.filter(s => s.location === ship.location && Boolean(s.roads) === Boolean(ship.roads)) : [ship];
+    const stack = ship.location ? ships.filter(s => s.location === ship.location && Boolean(s.roads) === Boolean(ship.roads) && atWharf(s) === atWharf(ship)) : [ship];
     let top = own.y - 25 * lift;
     let bottom = own.y + 6 * lift;
     for (const s of stack) {
@@ -1091,7 +1212,7 @@ export default function MapView({
       bottom = Math.max(bottom, c.y + (s.location ? 6 : 20) * lift);
     }
     // Clear of the quay's names too (and its chip), wherever they are drawn this frame.
-    const st = ship.location ? stacks.find(k => k.port === ship.location && k.roads === Boolean(ship.roads)) : undefined;
+    const st = ship.location ? stacks.find(k => k.port === ship.location && k.roads === Boolean(ship.roads) && Boolean(k.wharf) === atWharf(ship)) : undefined;
     if (st) {
       const g = stackGeom(st);
       if (g.box.y0 < top) top = Math.min(top, g.box.y0);
@@ -1426,8 +1547,30 @@ export default function MapView({
       {PORTS.map((port, idx) => {
         const p = PORT_POINTS[port.id];
         const live = onPane(p.x, p.y, offset);
+        const jetties = estab.jetties.filter(j => j.port === port.id);
         return root(`fort:${port.id}:${offset}`, offset,
           <g data-port-id={port.id}>
+            {/* Port upgrades: each wharf's jetty, from the wall out to where her ship ties up, under
+                the fort and the ships: a plank on piles (two tones, so it reads on any water), a
+                bollard in its owner's colour at the end. The deck is the light sail token, which holds 3:1 on
+                the sea in both modes (rope or wood would not on dark water). */}
+            {jetties.map(j => {
+              const len = Math.hypot(j.b.x - j.a.x, j.b.y - j.a.y) || 1;
+              const piles = Math.max(2, Math.round(len / (6 * lift)));
+              return (
+                <g key={j.k} pointerEvents="none" data-wharf-jetty={port.id}>
+                  <line x1={j.a.x} y1={j.a.y} x2={j.b.x} y2={j.b.y} stroke={LINE.ink} strokeWidth={3.4 * lift} strokeLinecap="round" />
+                  <line x1={j.a.x} y1={j.a.y} x2={j.b.x} y2={j.b.y} stroke={KIT.sail} strokeWidth={2.2 * lift} strokeLinecap="round" />
+                  {Array.from({ length: piles }, (_, i) => {
+                    const t = (i + 0.5) / piles;
+                    const x = j.a.x + (j.b.x - j.a.x) * t;
+                    const y = j.a.y + (j.b.y - j.a.y) * t;
+                    return <line key={i} x1={x} y1={y + 1.1 * lift} x2={x} y2={y + 2.6 * lift} stroke={LINE.ink} strokeWidth={0.8 * lift} strokeLinecap="round" />;
+                  })}
+                  <circle cx={j.b.x} cy={j.b.y} r={1.6 * lift} fill={j.colour} stroke={LINE.ink} strokeWidth={0.6 * lift} />
+                </g>
+              );
+            })}
             {/* pointerEvents="none" is load-bearing: the fort and its contract ring are wider than
                 the old mark, so without it a click landing on decoration silently does nothing. */}
             <g transform={`translate(${p.x} ${p.y}) scale(${lift})`} pointerEvents="none">
@@ -1439,6 +1582,7 @@ export default function MapView({
                 glowApart={live}
                 phase={(idx * 0.37) % 1.5}
                 berths={berthPips(port.id)}
+                estab={estab.marks[port.id]}
               />
             </g>
             {/* The click target: invisible and larger than the mark, so a finger can find it. */}
@@ -1474,6 +1618,7 @@ export default function MapView({
         <ShipMarker
           ship={ship}
           berth={berths[ship.id]?.index ?? 0}
+          wharf={atWharf(ship)}
           fan={ship.location ? undefined : seaFan[ship.id]}
           escorted={escorted?.has(ship.id) ?? false}
           privateer={privateers?.has(ship.id) ?? false}
@@ -1505,11 +1650,11 @@ export default function MapView({
         <BerthTag
           key={st.key}
           port={st.port}
-          kind={st.roads ? 'roads' : 'quay'}
+          kind={st.roads ? 'roads' : st.wharf ? 'wharf' : 'quay'}
           geom={geom}
           lift={lift}
           selected={selectedSet}
-          fadeName={labels.fadedShipNames.has(st.roads ? st.key : `berth:${st.port}`)}
+          fadeName={labels.fadedShipNames.has(st.roads || st.wharf ? st.key : `berth:${st.port}`)}
           onOpen={open => setStackHover(open ? st.key : h => (h === st.key ? null : h))}
           onToggle={() => setStackPinned(v => (v === st.key ? null : st.key))}
           onPick={onShipClick}
@@ -1845,8 +1990,6 @@ export default function MapView({
     return { x: sx * scale, y: (view.panY + p.y * view.zoom) * scale };
   })();
 
-  const offsetsKey = copies.join(',');
-
   /**
    * The chart is drawn as a stack of separate SVG layers, each its own composited layer
    * (`will-change: transform`, `contain: strict`), so a loop running in one never repaints another.
@@ -2044,6 +2187,8 @@ export default function MapView({
           race={fortInfo.race.has(shownPort)}
           contested={fortInfo.contested.has(shownPort)}
           berthCount={berthInfo?.(shownPort) ?? null}
+          establishments={establishments?.[shownPort]}
+          wharfShips={wharfShips}
           x={tip.x}
           y={tip.y}
           minX={inset?.left ?? 0}
@@ -2178,8 +2323,11 @@ const ShipMarker = memo(function ShipMarker({
   privateer = false,
   crowded = false,
   fadeName = false,
+  wharf = false,
 }: {
   ship: Ship;
+  /** Port upgrades: she lies at her captain's own wharf (`berth` is then the wharf's place): tied at its jetty. */
+  wharf?: boolean;
   /** Escorts and privateers (bible 8.3): an escort sloop sails in company, astern of her. */
   escorted?: boolean;
   /** She carries her owner's letter of marque: a black swallow-tail in her captain's colour flies over her. */
@@ -2278,7 +2426,9 @@ const ShipMarker = memo(function ShipMarker({
   // In the roads (contested quays) she lies at anchor off the port instead: sails furled, no bob.
   const roads = Boolean(ship.location && ship.roads);
   // `pos` is her place at lift 1; the anchorage at this lift and berth is reached by the translate.
-  const anchorAt = roads && ship.location && pos ? roadsSpot(ship.location, berth, lift) : null;
+  // At her own wharf (port upgrades) she lies tied at its jetty beside the fort, sails furled too.
+  const tied = !roads && wharf && Boolean(ship.location);
+  const anchorAt = roads && ship.location && pos ? roadsSpot(ship.location, berth, lift) : tied && ship.location && pos ? wharfSpot(ship.location, berth, lift) : null;
   // At sea she may be fanned off a neighbour lying at almost the same spot (`fan`, display only).
   const fx = !ship.location && fan ? fan.x : 0;
   const fy = !ship.location && fan ? fan.y : 0;
@@ -2348,10 +2498,10 @@ const ShipMarker = memo(function ShipMarker({
           cargo={ship.hold.map(lot => lot.good)}
           racing={racing}
           damaged={Boolean(ship.damaged)}
-          animate={animate && !roads}
+          animate={animate && !roads && !tied}
           phase={phase}
           hop={hop}
-          furled={roads}
+          furled={roads || tied}
           shipClass={ship.shipClass}
           guns={Boolean(ship.fittings?.guns)}
           copper={Boolean(ship.fittings?.copper)}
@@ -2458,7 +2608,7 @@ const ShipMarker = memo(function ShipMarker({
       <title>
         {`${ship.name}, ${captainName}'s ${classWord(ship)}. ${
           ship.hold.length ? `${ship.hold.length} of ${slotsOf(ship.shipClass)} slots full` : 'running light'
-        }${dest ? `, bound for ${PORT_BY_ID[dest]?.name ?? dest}` : ship.roads ? ', at anchor in the roads' : ', in port'}`}
+        }${dest ? `, bound for ${PORT_BY_ID[dest]?.name ?? dest}` : ship.roads ? ', at anchor in the roads' : tied ? ', at her wharf' : ', in port'}`}
       </title>
     </g>
   );
@@ -2560,8 +2710,11 @@ function BerthTag({
 }: {
   /** The quay's port id, or a sea crowd's key. */
   port: string;
-  /** A quay's names (`data-berth-tag`), its roads (`data-roads-tag`) or a crowd at sea (`data-sea-tag`). */
-  kind?: 'quay' | 'roads' | 'sea';
+  /**
+   * A quay's names (`data-berth-tag`), its roads (`data-roads-tag`), the ships at its wharves
+   * (`data-wharf-tag`) or a crowd at sea (`data-sea-tag`).
+   */
+  kind?: 'quay' | 'roads' | 'wharf' | 'sea';
   geom: BerthTagGeom;
   lift: number;
   selected: Set<string>;
@@ -2577,6 +2730,7 @@ function BerthTag({
       data-berth-tag={kind === 'quay' ? port : undefined}
       data-sea-tag={kind === 'sea' ? port : undefined}
       data-roads-tag={kind === 'roads' ? port : undefined}
+      data-wharf-tag={kind === 'wharf' ? port : undefined}
       data-berth-open={open ? '' : undefined}
       opacity={fadeName && !open ? 0.35 : 1}
       onPointerEnter={e => { if (e.pointerType === 'mouse' && chip) onOpen(true); }}
@@ -2635,7 +2789,7 @@ function BerthTag({
         <g
           data-berth-chip=""
           role="button"
-          aria-label={open ? 'Close the list of ships here' : `${chip.text.slice(1)} more ships ${kind === 'roads' ? 'waiting in the roads' : 'here'}: show their names`}
+          aria-label={open ? 'Close the list of ships here' : `${chip.text.slice(1)} more ships ${kind === 'roads' ? 'waiting in the roads' : kind === 'wharf' ? 'at their wharves' : 'here'}: show their names`}
           aria-expanded={open}
           pointerEvents="all"
           style={{ cursor: 'pointer' }}

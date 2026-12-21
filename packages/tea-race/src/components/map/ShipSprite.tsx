@@ -336,18 +336,21 @@ function ShipSprite({
               {/* House pennant at the main truck, in her captain's colour: a swallow-tail on the
                   viewer's own ships, a plain triangle on a rival's (bible 4.16), so whose she is
                   reads from her masthead as well as her colour. */}
-              {/* Drawn at the truck and moved there, so its flutter is a morph of a fixed outline (map/morph.ts). */}
-              <path
-                transform={`translate(${main.x} ${railY(main.x) - main.h})`}
-                d={rival ? FLAG.shipTri : FLAG.shipSwallow}
-                data-house-pennant={rival ? 'triangle' : 'swallow'}
-                fill={colour}
-                stroke={INK}
-                strokeWidth={0.4}
-                strokeLinejoin="round"
-                className={small(rival ? 'tr-map-fl-tri' : 'tr-map-fl-swallow')}
-                style={lively ? { animationDelay: `${-phase * 0.7}s` } : undefined}
-              />
+              {/* Drawn at the truck and moved there by its group, so its flutter is a morph of a fixed
+                  outline (map/morph.ts), and Safari's transform fallback has the path's own
+                  transform free to use. */}
+              <g transform={`translate(${main.x} ${railY(main.x) - main.h})`}>
+                <path
+                  d={rival ? FLAG.shipTri : FLAG.shipSwallow}
+                  data-house-pennant={rival ? 'triangle' : 'swallow'}
+                  fill={colour}
+                  stroke={INK}
+                  strokeWidth={0.4}
+                  strokeLinejoin="round"
+                  className={small(rival ? 'tr-map-fl-tri' : 'tr-map-fl-swallow')}
+                  style={lively ? { animationDelay: `${-phase * 0.7}s` } : undefined}
+                />
+              </g>
               {/* The race runner's long tea pennant at the fore truck. */}
               {racing && (
                 <path d={`M${fore.x} ${railY(fore.x) - (damaged ? fore.h * 0.62 : fore.h)} l9 1.1 l-9 1.4 Z`} fill={MARK.tea} stroke={INK} strokeWidth={0.4} data-race-pennant="" />

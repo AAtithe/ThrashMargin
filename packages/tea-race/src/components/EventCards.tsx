@@ -44,6 +44,10 @@ function isNotable(entry: LogEntry, viewerId: string | null): boolean {
       return isUpgradeLine(entry);
     case 'warehouse':
       return entry.captainId !== viewerId;
+    // A composition with creditors (session 25) is news to the table and to her; other wage lines
+    // (paid, in arrears, a repayment) are running costs and stay in the log.
+    case 'wages':
+      return entry.data?.composition !== undefined;
     case 'storm':
     case 'piracy':
     case 'declare':
@@ -131,6 +135,17 @@ function privateerLook(entry: LogEntry, viewerId: string | null): { title: strin
   return null;
 }
 
+/**
+ * A composition with her creditors: for the viewer a neutral "Your creditors accept" (relief, not a
+ * gain: she keeps trading, owing the mortgage); a rival's is a warning (she is back in the trade).
+ */
+function compositionLook(entry: LogEntry, viewerId: string | null): { title: string; colour: string; art: VignetteKind } | null {
+  if (entry.kind !== 'wages' || entry.data?.composition === undefined) return null;
+  return entry.captainId !== null && entry.captainId === viewerId
+    ? { title: 'Your creditors accept', colour: UI.textSoft, art: 'insurance' }
+    : { title: 'A rival compounds', colour: UI.warn, art: 'insurance' };
+}
+
 const MAX_ON_SCREEN = 4;
 
 export default function EventCards({
@@ -189,7 +204,7 @@ export default function EventCards({
       {queue.map(entry => {
         const look = (entry.kind === 'era' && entry.data?.level !== undefined
           ? { title: `New at level ${entry.data.level}`, colour: UI.brass, art: 'teaRace' as VignetteKind }
-          : privateerLook(entry, viewerId) ?? upgradeLook(entry, viewerId) ?? PRESENTATION[entry.kind]) ?? {
+          : privateerLook(entry, viewerId) ?? upgradeLook(entry, viewerId) ?? compositionLook(entry, viewerId) ?? PRESENTATION[entry.kind]) ?? {
           title: 'News',
           colour: UI.textSoft,
           art: 'event' as VignetteKind,

@@ -9,7 +9,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Counted } from '../Motion';
 import { replayClass } from '../../lib/motion';
-import { FONT, UI, money, HUD } from '../../theme';
+import { FONT, money, HUD } from '../../theme';
 import { DECLARATION_TURNS, MAX_SHIPS, SHARE_MAJORITY, VICTORY_CASH } from '../../sim/rules';
 import { IconDeclare } from './HudIcons';
 import { SEASON_NAMES, roundsLeftInSeason, voyageYear, type Season } from '../../sim/weather';
