@@ -4940,6 +4940,184 @@ function testLaneGeometry() {
 }
 
 // ---------------------------------------------------------------------------
+// Short reasons (round 14): every refusal the command deck can show has a written short form
+// ---------------------------------------------------------------------------
+
+import { SHORT_REASONS, SHORT_REASON_MAX, writtenShortReason } from '../src/components/hud/shortReason';
+import { money as moneyText } from '../src/theme';
+
+/**
+ * A disabled order's tile shows a short form of its reason (hud/shortReason.ts); an unknown reason
+ * falls back to its first words, which once read "The harbour" for a price. This collects every
+ * refusal the deck's orders can carry and requires each to have a written short form (an exact
+ * entry or a pattern) within the deck's budget:
+ *   - the game screen's own refusals, read from GameScreen.tsx (every string in a `...Reason`,
+ *     `notYours` or `needsShip` expression and in every order's `reason:`), with any figure in a
+ *     template filled at the highest price it can name;
+ *   - every return of the sim's readers the deck shows (bid, escort, letter of marque, raid), from
+ *     their source, and as they answer for every ship of every state in whole games with those rules.
+ * Reads only; nothing it plays reaches another section.
+ */
+function testShortReasons() {
+  const label = 'short reasons';
+  const srcOf = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8');
+
+  /** The end of the expression starting at `i`: the first of `stops` outside brackets, strings and templates. */
+  const exprEnd = (src: string, i: number, stops: string): number => {
+    let depth = 0;
+    while (i < src.length) {
+      const c = src[i];
+      if (c === "'" || c === '"') { i = strEnd(src, i); continue; }
+      if (c === '`') { i = tplEnd(src, i); continue; }
+      if (c === '/' && src[i + 1] === '/') { i = src.indexOf('\n', i); continue; }
+      if (c === '/' && src[i + 1] === '*') { i = src.indexOf('*/', i) + 2; continue; }
+      if ('([{'.includes(c)) depth++;
+      else if (')]}'.includes(c)) { if (depth === 0) return i; depth--; }
+      else if (depth === 0 && stops.includes(c)) return i;
+      i++;
+    }
+    return i;
+  };
+  const strEnd = (src: string, i: number) => {
+    const q = src[i];
+    for (i++; i < src.length && src[i] !== q; i++) if (src[i] === '\\') i++;
+    return i + 1;
+  };
+  /** A template's end, skipping its placeholders (which may hold strings and braces). */
+  const tplEnd = (src: string, i: number) => {
+    for (i++; i < src.length && src[i] !== '`'; i++) {
+      if (src[i] === '\\') { i++; continue; }
+      if (src[i] === '$' && src[i + 1] === '{') i = exprEnd(src, i + 2, '');
+    }
+    return i + 1;
+  };
+  /** The strings and templates of an expression, each with the character before it. */
+  const literals = (expr: string) => {
+    const out: { kind: 'str' | 'tpl'; raw: string; before: string }[] = [];
+    let i = 0;
+    while (i < expr.length) {
+      const c = expr[i];
+      if (c === "'" || c === '"' || c === '`') {
+        const end = c === '`' ? tplEnd(expr, i) : strEnd(expr, i);
+        out.push({ kind: c === '`' ? 'tpl' : 'str', raw: expr.slice(i + 1, end - 1), before: expr.slice(0, i).trimEnd().slice(-1) });
+        i = end;
+        continue;
+      }
+      i++;
+    }
+    return out;
+  };
+  const dearest = Math.max(REPAIR_PRICE, MARQUE_FEE, ...Object.values(SHIP_CLASSES).map(c => c.price));
+  const unrendered: string[] = [];
+  /** A template as the game would write it, its figures at the highest price any order names. */
+  const render = (raw: string) =>
+    raw.replace(/\$\{([^}]*)\}/g, (_m, ph: string) => {
+      const lit = ph.match(/'([^']*)'/);
+      if (lit) return lit[1];
+      if (/money\(/.test(ph)) return moneyText(dearest);
+      if (ph.trim() === 'MAX_SHIPS') return String(MAX_SHIPS);
+      unrendered.push(raw);
+      return '?';
+    });
+  const sentence = (v: string, before: string) => /^[A-Z][a-z' ]/.test(v) && before !== '(';
+
+  // The game screen's own refusals.
+  const screen = srcOf('src/pages/GameScreen.tsx');
+  const fromScreen = new Set<string>();
+  let exprs = 0;
+  for (const m of screen.matchAll(/const (\w*Reason|notYours|needsShip)\s*=/g)) {
+    const start = m.index! + m[0].length;
+    const expr = screen.slice(start, exprEnd(screen, start, ';'));
+    exprs++;
+    for (const l of literals(expr)) {
+      const v = l.kind === 'tpl' ? render(l.raw) : l.raw;
+      if (sentence(v, l.before)) fromScreen.add(v);
+    }
+  }
+  for (const m of screen.matchAll(/\breason:\s*/g)) {
+    const start = m.index! + m[0].length;
+    const expr = screen.slice(start, exprEnd(screen, start, ',;'));
+    exprs++;
+    for (const l of literals(expr)) {
+      const v = l.kind === 'tpl' ? render(l.raw) : l.raw;
+      if (sentence(v, l.before)) fromScreen.add(v);
+    }
+  }
+  equal(`${label}: every figure in the game screen's refusals is filled`, unrendered.join(' | '), '');
+  // The reading itself: it must find the refusals it is meant to, or it proves nothing.
+  for (const known of ['Choose a ship first', 'Roll for the wind first', 'She is at sea', 'Her hold is full', 'Only one ship', 'Watching the rivals', 'Another captain is at the helm', `Fleet full at ${MAX_SHIPS} ships`, 'No warehouse of hers here']) {
+    check(`${label}: the game screen's reading finds "${known}"`, fromScreen.has(known), [...fromScreen].join(' | '));
+  }
+  check(`${label}: the game screen's reading finds its refusals`, exprs >= 20 && fromScreen.size >= 30, `${exprs} expressions, ${fromScreen.size} refusals`);
+
+  // The sim readers the deck shows, from their source: every string they can return.
+  const readers: [string, string][] = [
+    ['src/sim/quays.ts', 'bidRefusal'],
+    ['src/sim/privateers.ts', 'escortRefusal'],
+    ['src/sim/privateers.ts', 'marqueRefusal'],
+    ['src/sim/privateers.ts', 'raidRefusal'],
+  ];
+  const fromSource = new Set<string>();
+  for (const [file, fn] of readers) {
+    const src = srcOf(file);
+    const at = src.indexOf(`export function ${fn}(`);
+    const body = src.slice(src.indexOf('{', src.indexOf(')', at)), exprEnd(src, src.indexOf('{', src.indexOf(')', at)) + 1, '') + 1);
+    let n = 0;
+    for (const m of body.matchAll(/return\s+(?=['"`])/g)) {
+      const start = m.index! + m[0].length;
+      const [l] = literals(body.slice(start, exprEnd(body, start, ';')));
+      if (!l) continue;
+      // Figures in the readers' templates: any price or reach, written as the reader writes it.
+      fromSource.add(l.kind === 'tpl' ? l.raw.replace(/£\$\{[^}]*\}/g, `£${dearest}`).replace(/\$\{[^}]*\}/g, String(RAID_REACH)) : l.raw);
+      n++;
+    }
+    check(`${label}: ${fn}'s returns are read from its source`, n >= 4, `${n}`);
+  }
+
+  // And as they answer in play: every ship of every state in whole games with the rules in force.
+  const fromPlay = new Set<string>();
+  let games = 0;
+  let asked = 0;
+  for (const preset of ['merchant', 'highSeas', 'full'] as const) {
+    for (const seed of ['albatross', 'monsoon', 'doldrums', 'trade-wind']) {
+      let g = createInitialState(`t-sr-${preset}-${seed}`, 'SR', {
+        humanNames: [], aiCount: 4, seed, hazards: { ...RULE_PRESETS[preset].hazards },
+      });
+      const ask = (st: GameState) => {
+        for (const sh of st.ships) {
+          for (const r of [bidRefusal(st, sh.id), escortRefusal(st, sh.id), marqueRefusal(st, sh.id), raidRefusal(st, sh.id)]) {
+            asked++;
+            if (r) fromPlay.add(r);
+          }
+        }
+      };
+      ask(g);
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
+        g = runAiTurn(g);
+        ask(g);
+      }
+      games++;
+    }
+  }
+  check(`${label}: the readers refuse in play`, fromPlay.size >= 10, [...fromPlay].join(' | '));
+
+  // Every one has a written short form, within the budget; so has every entry of the table.
+  const all = new Set([...fromScreen, ...fromSource, ...fromPlay]);
+  const missing = [...all].filter(r => writtenShortReason(r) === null);
+  equal(`${label}: every refusal the deck can show has a written short form`, missing.join(' | '), '');
+  const long = [...all].map(r => [r, writtenShortReason(r) ?? ''] as const).filter(([, s]) => s.length > SHORT_REASON_MAX);
+  equal(`${label}: every short form fits ${SHORT_REASON_MAX} characters`, long.map(([r, s]) => `${r} -> ${s}`).join(' | '), '');
+  const longTable = Object.entries(SHORT_REASONS).filter(([, s]) => s.length > SHORT_REASON_MAX || s.length === 0);
+  equal(`${label}: every entry of the table fits ${SHORT_REASON_MAX} characters`, longTable.map(([r, s]) => `${r} -> ${s}`).join(' | '), '');
+
+  console.log(
+    `\nShort reasons: ${all.size} refusals the deck can show (${fromScreen.size} from the game screen, ` +
+    `${fromSource.size} from the sim readers' source, ${fromPlay.size} from ${asked} questions over ${games} whole games), ` +
+    `each with a written short form of at most ${SHORT_REASON_MAX} characters`,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Seaward sides and port positions (round 12): display only
 // ---------------------------------------------------------------------------
 
@@ -5282,6 +5460,7 @@ function main() {
   testLogPorts();
   testLaneGeometry();
   testSeaward();
+  testShortReasons();
   testGeneratedTables();
   testNoStalls();
   testDeterminism();

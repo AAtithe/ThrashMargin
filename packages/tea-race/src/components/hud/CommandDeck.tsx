@@ -48,8 +48,14 @@ export interface Command {
   pressed?: boolean;
   /** One of the three kept on a phone's single row. */
   phone?: boolean;
-  /** A shorter label for a phone's compact button, where the full one would be cut off. */
-  phoneLabel?: string;
+  /**
+   * Shorter faces for a narrow tile, longest first (round 14). The tile shows the first of `label`
+   * and these that fits its measured width, so no label is ever cut off; the full `label` stays the
+   * accessible name, the title and what a tap explains.
+   */
+  shortLabels?: string[];
+  /** Show `detail` only while a short face is showing (the full label already says it: Cast off: Lisbon). */
+  detailWhenShort?: boolean;
   /**
    * A line under the label while the order is live (an escort's fee and the water it covers, how many
    * rivals a privateer can reach), in the slot the reason takes while it is disabled, so the button
@@ -81,6 +87,10 @@ export interface CommandDeckProps {
   /** The saved groups (Ctrl+Shift+1 to 3), shown as slot chips on the ship card. */
   groups?: GroupSlot[];
   onRecallGroup?: (index: number) => void;
+  /** A phone's ship badge was tapped: open (or close) the fleet panel with her card. */
+  onIdentity?: () => void;
+  /** The panel the badge opens is open. */
+  identityOpen?: boolean;
 }
 
 /** One saved-group slot as the ship card shows it. */
@@ -138,17 +148,50 @@ export function CommandButton({ cmd, compact, onExplain, onTip }: { cmd: Command
   const full = disabled ? cmd.reason : undefined;
   const short = disabled ? cmd.short ?? shortReason(cmd.reason) : undefined;
   const detail = !disabled && !compact ? cmd.detail : undefined;
+  // A detail the full label already carries is for the eye only: the name says it once.
+  const echo = !!detail && !!cmd.detailWhenShort;
   const Icon = cmd.icon && !cmd.iconNode ? HUD_ICONS[cmd.icon] : null;
+  const faces = [cmd.label, ...(cmd.shortLabels ?? []).filter(f => f && f !== cmd.label)];
+  const faceKey = faces.join('\u0001');
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  // Which face fits (round 14): measured, never guessed from the screen's width, and set on the
+  // element rather than in state, so the text changes by CSS alone and nothing under a click is
+  // replaced. Every face stays rendered; the ones not showing keep their natural width, out of flow.
+  useLayoutEffect(() => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const fit = () => {
+      const box = btn.querySelector<HTMLElement>('.tr-cmd__label');
+      if (!box) return;
+      const room = box.clientWidth;
+      const spans = box.querySelectorAll<HTMLElement>('.tr-cmd__face');
+      let pick = spans.length - 1;
+      for (let i = 0; i < spans.length; i++) {
+        if (spans[i].getBoundingClientRect().width <= room + 0.5) { pick = i; break; }
+      }
+      if (btn.dataset.face !== String(pick)) btn.dataset.face = String(pick);
+    };
+    fit();
+    if (faces.length < 2 || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(btn);
+    let live = true;
+    document.fonts?.ready.then(() => { if (live) fit(); });
+    return () => { live = false; ro.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [faceKey, compact]);
   return (
     <button
+      ref={btnRef}
       type="button"
       id={cmd.id}
       className={`tr-hud-btn tr-cmd${compact ? ' tr-cmd--compact' : ''}`}
       aria-disabled={disabled || undefined}
       aria-pressed={cmd.pressed === undefined ? undefined : cmd.pressed}
-      aria-describedby={full || detail ? reasonId : undefined}
+      aria-describedby={full || (detail && !echo) ? reasonId : undefined}
       aria-keyshortcuts={cmd.hotkey}
       data-detail={detail ? '' : undefined}
+      data-detail-short={detail && cmd.detailWhenShort ? '' : undefined}
       onClick={() => (disabled ? onExplain?.(cmd) : cmd.onClick())}
       // A long press on a touch screen gives the whole reason, as a tap does.
       onContextMenu={full ? e => { e.preventDefault(); onExplain?.(cmd); } : undefined}
@@ -162,10 +205,16 @@ export function CommandButton({ cmd, compact, onExplain, onTip }: { cmd: Command
       <span className="tr-cmd__icon" aria-hidden="true">
         {cmd.iconNode ?? (Icon ? <Icon size={compact ? 18 : 20} /> : null)}
       </span>
-      <span className="tr-cmd__label">{compact && cmd.phoneLabel ? cmd.phoneLabel : cmd.label}</span>
+      {/* The faces, the full label first: the one that fits shows (data-face), the rest are hidden
+          but measured. Only the full label is read out; a short face is for the eye. */}
+      <span className="tr-cmd__label">
+        {faces.map((f, i) => (
+          <span key={i} className="tr-cmd__face" data-i={i} aria-hidden={i > 0 ? true : undefined}>{f}</span>
+        ))}
+      </span>
       {/* One element for the line in every state, so a tile turning live never swaps what is under
           the pointer. The short reason is for the eye; the full one, hidden, is the description. */}
-      <span id={detail ? reasonId : undefined} className={`tr-cmd__reason${detail ? ' tr-cmd__detail' : ''}`} aria-hidden={short ? true : undefined}>
+      <span id={detail && !echo ? reasonId : undefined} className={`tr-cmd__reason${detail ? ' tr-cmd__detail' : ''}`} aria-hidden={short || echo ? true : undefined}>
         {short ?? detail ?? ''}
       </span>
       {full && (
@@ -238,7 +287,7 @@ function GroupCard({ group, colour, groups, onRecall }: { group: Ship[]; colour:
   );
 }
 
-export default function CommandDeck({ ship, group, colour, points, commands, more, primary, note, minimap, orders, phone, groups, onRecallGroup, pickerOpen = false }: CommandDeckProps) {
+export default function CommandDeck({ ship, group, colour, points, commands, more, primary, note, minimap, orders, phone, groups, onRecallGroup, onIdentity, identityOpen, pickerOpen = false }: CommandDeckProps) {
   const cls = SHIP_CLASSES[ship?.shipClass ?? DEFAULT_SHIP_CLASS];
   const slots = ship ? slotsOf(ship.shipClass) : 0;
   const [moreOpen, setMoreOpen] = useState(false);
@@ -293,14 +342,28 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
         {explainLine}
         {tipCard}
         {note && <div style={{ ...noteStyle, width: '100%', fontSize: '0.74rem', WebkitLineClamp: 2 }}>{note}</div>}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', minWidth: 0 }}>
+        <div className="tr-deck-row">
           {ship && (
-            // Under 420px the portrait gives its width to the three orders (their short reasons need
-            // it); a group keeps it, for its count badge.
-            <span className="tr-deck-portrait" data-grouped={grouped ? '' : undefined} title={`${ship.name}, ${positionText(ship)}`} style={{ flex: '0 0 auto', position: 'relative' }}>
-              <ShipPortrait shipClass={ship.shipClass} colour={colour} size={40} />
-              {grouped && <span className="tr-group-badge" aria-label={`${group!.length} ships selected`}>{group!.length}</span>}
-            </span>
+            // Her identity, tappable: it opens the fleet panel with her card. Under 420px the 40px
+            // portrait gives way to a small round badge (her initial in a ring of her captain's
+            // colour), so the three orders keep room for their short reasons; a group keeps the
+            // portrait, for its count badge. Either way the target is 44px tall.
+            <button
+              type="button"
+              className="tr-deck-portrait"
+              data-grouped={grouped ? '' : undefined}
+              onClick={onIdentity}
+              aria-expanded={onIdentity ? !!identityOpen : undefined}
+              aria-label={`${grouped ? `${group!.length} ships selected, first ${ship.name}` : ship.name}, ${positionText(ship)}: the fleet panel`}
+              title={`${ship.name}, ${positionText(ship)}`}
+              style={{ ['--tr-badge-ring' as string]: colour }}
+            >
+              <span className="tr-deck-portrait__art" aria-hidden="true">
+                <ShipPortrait shipClass={ship.shipClass} colour={colour} size={40} />
+              </span>
+              <span className="tr-deck-badge" aria-hidden="true">{ship.name.replace(/^The\s+/i, '').charAt(0).toUpperCase()}</span>
+              {grouped && <span className="tr-group-badge" aria-hidden="true">{group!.length}</span>}
+            </button>
           )}
           {keep.map(c => (
             <span key={c.id} style={{ flex: '1 1 0', minWidth: 0, display: 'flex' }}>

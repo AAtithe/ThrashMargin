@@ -840,6 +840,10 @@ export default function GameScreen() {
     id: 'cmd-cast-off',
     icon: 'castOff',
     label: targetPort && !castReason ? `Cast off: ${portName(targetPort)}` : 'Cast off',
+    // Narrow tiles: the port moves to the detail line, then the verb shortens (a phone at 320).
+    shortLabels: targetPort && !castReason ? ['Cast off', 'Sail'] : ['Sail'],
+    detail: targetPort && !castReason ? portName(targetPort) : undefined,
+    detailWhenShort: true,
     hotkey: 'O',
     onClick: castOff,
     disabled: !!castReason,
@@ -852,6 +856,7 @@ export default function GameScreen() {
     id: 'cmd-plot',
     iconNode: <IconPlot size={20} />,
     label: plotting ? `Done (${plotting.ports.length})` : shipOrders ? 'Re-plot' : 'Plot voyage',
+    shortLabels: plotting ? [`Done ${plotting.ports.length}`] : ['Plot'],
     hotkey: 'V',
     onClick: () => togglePlot(),
     disabled: plotDisabled,
@@ -867,7 +872,7 @@ export default function GameScreen() {
         id: 'cmd-berth',
         iconNode: <IconContested size={20} />,
         label: 'Bid for a berth',
-        phoneLabel: 'Berth',
+        shortLabels: ['Bid', 'Berth'],
         hotkey: 'H',
         onClick: () => { if (!bidReason) setPicker(p => (p === 'berth' ? null : 'berth')); },
         disabled: !!bidReason,
@@ -895,7 +900,7 @@ export default function GameScreen() {
         id: 'cmd-escort',
         iconNode: <IconEscort size={20} />,
         label: pShip?.escorted ? 'Escorted' : escortCost > 0 ? `Escort ${money(escortCost)}` : 'Escort',
-        phoneLabel: 'Escort',
+        shortLabels: pShip?.escorted ? ['Escort'] : escortCost > 0 ? ['Escort'] : [],
         hotkey: 'G',
         onClick: () => { if (!escortReason && pShip) dispatch({ type: 'HIRE_ESCORT', shipId: pShip.id }); },
         disabled: !!escortReason,
@@ -912,7 +917,7 @@ export default function GameScreen() {
         id: 'cmd-marque',
         iconNode: <IconMarque size={20} />,
         label: pShip?.marque ? 'Letter held' : 'Letter of marque',
-        phoneLabel: 'Marque',
+        shortLabels: pShip?.marque ? ['Letter'] : ['Marque'],
         hotkey: 'M',
         onClick: () => { if (!marqueReason && pShip) dispatch({ type: 'TAKE_MARQUE', shipId: pShip.id }); },
         disabled: !!marqueReason,
@@ -979,7 +984,7 @@ export default function GameScreen() {
         id: 'cmd-warehouse',
         iconNode: <IconWarehouse size={20} />,
         label: 'Store / Take',
-        phoneLabel: 'Store',
+        shortLabels: ['Store'],
         hotkey: 'U',
         onClick: () => {
           if (whReason) return;
@@ -992,13 +997,13 @@ export default function GameScreen() {
       }
     : null;
   const cmdInsure: Command | null = insureOn
-    ? { id: 'cmd-insure', iconNode: <IconInsure size={20} />, label: grouped ? (anyUninsured ? 'Insure all' : 'Close policies') : selectedShip?.insured ? 'Insured' : 'Insure', hotkey: 'I', onClick: insure, disabled: !!insureReason, reason: insureReason ?? undefined, pressed: !grouped && selectedShip ? !!selectedShip.insured : undefined }
+    ? { id: 'cmd-insure', iconNode: <IconInsure size={20} />, label: grouped ? (anyUninsured ? 'Insure all' : 'Close policies') : selectedShip?.insured ? 'Insured' : 'Insure', shortLabels: grouped ? (anyUninsured ? ['Insure'] : ['Close all', 'Close']) : ['Insure'], hotkey: 'I', onClick: insure, disabled: !!insureReason, reason: insureReason ?? undefined, pressed: !grouped && selectedShip ? !!selectedShip.insured : undefined }
     : null;
   const more: Command[] = [
     ...(insureOn ? [cmdPlot] : []),
-    ...(crackOn ? [{ id: 'cmd-crack-on', iconNode: <IconCrackOn size={20} />, label: 'Crack on', hotkey: 'K', onClick: doCrackOn, disabled: !!crackReason, reason: crackReason ?? undefined }] : []),
+    ...(crackOn ? [{ id: 'cmd-crack-on', iconNode: <IconCrackOn size={20} />, label: 'Crack on', shortLabels: ['Drive'], hotkey: 'K', onClick: doCrackOn, disabled: !!crackReason, reason: crackReason ?? undefined }] : []),
     ...(repairOn ? [{ id: 'cmd-repair', iconNode: <IconRepair size={20} />, label: 'Repair', hotkey: 'P', onClick: doRepair, disabled: !!repairReason, reason: repairReason ?? undefined }] : []),
-    { id: 'cmd-buy-ship', iconNode: <IconBuyShip size={20} />, label: 'Buy a ship', hotkey: 'B', onClick: buyShip, disabled: !!buyReason, reason: buyReason ?? undefined, pressed: picker === 'buy' ? true : undefined },
+    { id: 'cmd-buy-ship', iconNode: <IconBuyShip size={20} />, label: 'Buy a ship', shortLabels: ['Buy ship', 'Buy'], hotkey: 'B', onClick: buyShip, disabled: !!buyReason, reason: buyReason ?? undefined, pressed: picker === 'buy' ? true : undefined },
     ...privMore,
   ];
   // First in the list while she lies at her warehouse, last otherwise (where it waits, disabled).
@@ -1032,15 +1037,16 @@ export default function GameScreen() {
       id: 'cmd-next-ship',
       icon: 'nextShip',
       label: 'Next ship',
+      shortLabels: ['Next'],
       hotkey: ']',
       onClick: () => cycleShip(1),
       disabled: myShips.length < 2,
       reason: myShips.length === 0 ? 'No ships' : 'Only one ship',
     },
     { id: 'cmd-exchange',
-      icon: 'exchange', label: exchangeOpen ? 'Close exch.' : 'Exchange', hotkey: 'E', onClick: () => openExchange(!exchangeOpen) },
+      icon: 'exchange', label: exchangeOpen ? 'Close exchange' : 'Exchange', shortLabels: exchangeOpen ? ['Close exch.', 'Close'] : ['Market'], hotkey: 'E', onClick: () => openExchange(!exchangeOpen) },
     { id: 'cmd-fleet',
-      icon: 'fleet', label: ordersOpen ? 'Close fleet' : 'Fleet', hotkey: 'F', onClick: () => openOrders(!ordersOpen) },
+      icon: 'fleet', label: ordersOpen ? 'Close fleet' : 'Fleet', shortLabels: ordersOpen ? ['Close'] : [], hotkey: 'F', onClick: () => openOrders(!ordersOpen) },
   ];
   const byKey: Record<OrderKey, Command | null> = {
     o: cmdCast,
@@ -1570,6 +1576,8 @@ export default function GameScreen() {
           phone={phone}
           groups={groupSlots}
           onRecallGroup={recallGroup}
+          onIdentity={() => openOrders(!ordersOpen)}
+          identityOpen={ordersOpen}
           minimap={phone ? undefined : minimap}
           orders={
             shipOrders && !plotting ? (

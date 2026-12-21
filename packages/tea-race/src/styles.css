@@ -1659,12 +1659,40 @@ button.tr-hud-counter--button:focus-visible {
 .tr-cmd__icon { display: grid; place-items: center; height: 22px; }
 .tr-cmd__label {
   display: block;
+  position: relative;
+  justify-self: stretch;
   max-width: 100%;
+  min-width: 0;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.15;
 }
+/* A label's faces (round 14): the full one and its shorter forms, longest first. CommandButton
+   measures them and sets data-face on the button to the first that fits the tile; the others stay
+   laid out (out of flow, transparent) so they can be measured, and the full one stays readable to a
+   screen reader whichever is showing. Text changes by CSS alone: no element is swapped under a click. */
+.tr-cmd__face { display: inline-block; white-space: nowrap; }
+.tr-cmd__face:not([data-i="0"]),
+.tr-cmd[data-face="1"] .tr-cmd__face[data-i="0"],
+.tr-cmd[data-face="2"] .tr-cmd__face[data-i="0"],
+.tr-cmd[data-face="3"] .tr-cmd__face[data-i="0"] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.tr-cmd[data-face="1"] .tr-cmd__face[data-i="1"],
+.tr-cmd[data-face="2"] .tr-cmd__face[data-i="2"],
+.tr-cmd[data-face="3"] .tr-cmd__face[data-i="3"] {
+  position: static;
+  opacity: 1;
+}
+/* A detail the full label already carries (Cast off: Lisbon) shows only beside a short face. */
+.tr-cmd[data-detail-short]:not([data-face]) .tr-cmd__detail,
+.tr-cmd[data-detail-short][data-face="0"] .tr-cmd__detail { display: none; }
 /* The line under the label: a disabled order's short reason or a live order's detail, always one
    line (round 13). The full reason is the title, the tooltip and the description. */
 .tr-cmd__reason {
@@ -1757,11 +1785,48 @@ button.tr-hud-counter--button:focus-visible {
   letter-spacing: -0.01em;
 }
 .tr-hud-btn.tr-cmd--compact .tr-cmd__reason:empty { display: none; }
-/* Under 420px the phone row drops the ship's portrait (a group keeps it) so its orders are wide
-   enough for a one-word reason ("Damaged", "Escorted") at 12px. At 320 a long word still may not fit:
-   it hyphenates at a syllable ("Dam-aged") rather than being cut. */
+/* Under 420px the phone row's portrait shrinks to a badge (below; a group keeps the portrait) so its
+   orders are wide enough for a one-word reason ("Damaged", "Escorted") at 12px. At 320 a long word
+   still may not fit: it hyphenates at a syllable ("Dam-aged") rather than being cut. */
+/* The phone row's ship identity (round 14): a button that opens the fleet panel with her card. Her
+   40px portrait from 420px up; under it a small round badge (her initial in a ring of her captain's
+   colour, set as --tr-badge-ring) that leaves the orders their room. 44px tall either way. */
+.tr-deck-portrait {
+  flex: 0 0 auto;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--tr-hud-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tr-deck-portrait:focus-visible { outline: 2px solid var(--tr-select); outline-offset: 1px; }
+.tr-deck-portrait__art { display: grid; place-items: center; line-height: 0; }
+.tr-deck-badge {
+  display: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 3px solid var(--tr-badge-ring, var(--tr-brass));
+  background-color: var(--tr-card);
+  box-shadow: 0 0 0 1px var(--tr-hairline);
+  font: 700 0.85rem/1 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+}
+.tr-deck-portrait[aria-expanded="true"] .tr-deck-badge { box-shadow: 0 0 0 2px var(--tr-select); }
 @media (max-width: 419px) {
-  .tr-deck-portrait:not([data-grouped]) { display: none; }
+  .tr-deck-portrait:not([data-grouped]) { width: 28px; }
+  .tr-deck-portrait:not([data-grouped]) .tr-deck-portrait__art { display: none; }
+  .tr-deck-portrait:not([data-grouped]) .tr-deck-badge { display: grid; }
   .tr-hud-btn.tr-cmd--compact .tr-cmd__reason { hyphens: auto; -webkit-hyphens: auto; }
 }
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] { grid-template-rows: 13px auto auto; }
@@ -1930,6 +1995,21 @@ button.tr-hud-counter--button:focus-visible {
   padding: 0.4rem 0.7rem;
   font-size: 0.98rem;
   line-height: 1.12;
+}
+/* The phone deck's one row: identity, three orders, More, the seal. */
+.tr-deck-row { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
+/* Under 420px the identity badge's room comes from the row's other fixed parts, not from the orders:
+   the seal takes two short lines ("End / turn") instead of one, More narrows to 40px and the gaps to
+   3px, so the three orders are about as wide as they were with no identity at all (round 13). */
+@media (max-width: 419px) {
+  .tr-deck-row { gap: 3px; }
+  .tr-deck-row .tr-cmd-more-slot { flex-basis: 40px; min-width: 40px; }
+  .tr-command-deck--phone .tr-hud-primary {
+    min-width: 0;
+    max-width: 64px;
+    padding-left: 0.45rem;
+    padding-right: 0.45rem;
+  }
 }
 
 /* ---- The alert feed (G-14, G-15, G-41, and "In force", G-06) -------------------------------- */

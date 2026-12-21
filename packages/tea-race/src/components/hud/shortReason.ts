@@ -46,7 +46,7 @@ export const SHORT_REASONS: Record<string, string> = {
   // Crack on and repair.
   'Driven this turn already': 'Driven',
   'She is damaged': 'Damaged',
-  'She is damaged: repair her first': 'Repair first',
+  'She is damaged: repair her first': 'Must repair',
   'She cannot be driven now': 'Can\u2019t drive',
   'She is sound': 'No damage',
   'The port is struck': 'On strike',
@@ -74,22 +74,36 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/ is at the helm$/, () => 'Their turn'],
   [/^Needs (£[\d,]+)$/, m => `Needs ${m[1]}`],
   [/costs (£[\d,]+)$/, m => `Needs ${m[1]}`],
+  [/^The harbour price is (£[\d,]+)$/, m => `Needs ${m[1]}`],
   [/^Fleet full/, () => 'Fleet full'],
   [/^No laden rival within/, () => 'None near'],
+  [/^Not a laden rival within/, () => 'Too far'],
   [/ are not in play$/, () => 'Not in play'],
 ];
 
 /** The most a short reason may run to before the fallback trims it (a tile's one line). */
 const MAX = 11;
+/** The budget every written short form keeps to (the harness checks it: scripts/drive.ts). */
+export const SHORT_REASON_MAX = MAX;
 
-export function shortReason(full: string | undefined | null): string | undefined {
-  if (!full) return undefined;
+/**
+ * Whether a reason has a written short form (an exact entry or a pattern), and that form; null when
+ * it would fall back to its first words. Pure and DOM-free, so the harness can read it under Node.
+ */
+export function writtenShortReason(full: string): string | null {
   const exact = SHORT_REASONS[full];
   if (exact) return exact;
   for (const [re, make] of PATTERNS) {
     const m = full.match(re);
     if (m) return make(m);
   }
+  return null;
+}
+
+export function shortReason(full: string | undefined | null): string | undefined {
+  if (!full) return undefined;
+  const written = writtenShortReason(full);
+  if (written) return written;
   if (full.length <= MAX) return full;
   // Unknown and long: its first words, up to the tile's width. The full reason is a hover away.
   const words = full.replace(/^(She|Her|They) (is |are |has |have )?/, '').split(/\s+/);

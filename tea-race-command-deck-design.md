@@ -495,11 +495,27 @@ Open after round 12:
 - G: harness checks that seaward.json and berthFans.json are current (fails naming the builder).
 
 Open after round 13:
-- [ ] Zoomed-in (lift 1.8) berths ashore at Alexandria and New Orleans (6); experiments reverted.
+- [x] Zoomed-in (lift 1.8) berths ashore at Alexandria and New Orleans (6); experiments reverted.
 - [ ] Ship sprites overlap in the narrow bays (12 pairs at lift 1, mostly Alexandria).
-- [ ] Wharves can lie 64 to 96 units out (Hamburg's near Liverpool at the fit zoom): cap the distance
+- [x] Wharves can lie 64 to 96 units out (Hamburg's near Liverpool at the fit zoom): cap the distance
       and rethink the wharf plan.
-- [ ] A few button labels ellipsise at 1024 and 320 ("Plot voy…", "Close fl…", "Cast …").
-- [ ] Phone (under 420px) hides the ship portrait in the deck row.
-- [ ] A harness check that every reason has a short form (SHORT_REASONS is exported).
+- [x] A few button labels ellipsise at 1024 and 320 ("Plot voy…", "Close fl…", "Cast …").
+- [x] Phone (under 420px) hides the ship portrait in the deck row.
+- [x] A harness check that every reason has a short form (SHORT_REASONS is exported).
+- [ ] Owner decision: round-30 leader tie-break by worth.
+
+### Session 3, round 14
+
+- A: wharves capped at the quay's fourth-berth distance (56 to 64 units; longest jetty 95 -> 62),
+  shared jetties in narrow waters, a per-port ship scale (down to 0.8) where a crowd cannot fit,
+  zoomed-in berths ashore at Alexandria and New Orleans 6 -> 0.
+- B: short labels per tile width chosen by measurement (no label truncates at 320 to 1440), a
+  phone ship badge, `testShortReasons` (59 refusals, each with a short form of at most 11
+  characters; it caught three).
+
+Open after round 14:
+- [ ] Extreme crowds at Hamburg, Alexandria, Calcutta still overlap (14 pairs in the all-at-once
+      worst case; worst overlap 527 -> 385).
+- [ ] Wharves ashore at lift 1.8: 33; jetties can run under berth ships at Lisbon and Valparaiso.
+- [ ] Phone More card: "Damaged", "Nothing", "No damage" overflow at 320.
 - [ ] Owner decision: round-30 leader tie-break by worth.
