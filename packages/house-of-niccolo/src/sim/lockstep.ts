@@ -15,7 +15,7 @@
  * Pure: no clock, no dice, no module-level state.
  */
 import { processAction } from './actions';
-import { processActionFor } from './online';
+import { LEAVE_TABLE, leaveTable, processActionFor } from './online';
 import type { GameAction, GameState, HouseId } from './types';
 
 /** Days between an order and the day it takes effect. */
@@ -23,12 +23,15 @@ export const ORDER_DELAY = 1;
 /** Days between the fingerprints browsers compare. */
 export const CHECK_EVERY = 7;
 
+/** What an order carries: one of the game's own, or leaving the table for good (online.ts, leaveTable). */
+export type LockAction = GameAction | { type: typeof LEAVE_TABLE };
+
 export interface HouseOrder {
   day: number;
   house: HouseId;
   /** The sender's own running count, from 0. */
   seq: number;
-  action: GameAction;
+  action: LockAction;
 }
 
 export interface LockReport {
@@ -56,7 +59,8 @@ export function advanceTo(s: GameState, orders: readonly HouseOrder[], toDay: nu
   while (cur.day < toDay && cur.status === 'active') {
     for (; k < due.length && due[k].day === cur.day; k++) {
       // The clock is the relay's: an order to move it is refused for every house, the player's too.
-      const next = due[k].action.type === 'ADVANCE' ? cur : processActionFor(cur, due[k].house, due[k].action);
+      const a = due[k].action;
+      const next = a.type === 'ADVANCE' ? cur : a.type === LEAVE_TABLE ? leaveTable(cur, due[k].house) : processActionFor(cur, due[k].house, a);
       if (next === cur) report.refused++;
       else report.applied++;
       cur = next;

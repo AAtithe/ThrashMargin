@@ -519,7 +519,8 @@ function ruin(s: GameState, id: HouseId): void {
   s.warehouses = s.warehouses.filter(w => w.owner !== id);
   s.ruined = [...(s.ruined ?? []), id];
   for (const p of personHouses(s)) if (p !== id) tell(s, p, 'rival', `The Medici have broken up ${s.houses[id].name}.`, 'info');
-  if (personHouses(s).every(p => s.ruined!.includes(p)) && s.status === 'active') {
+  // Online, a house whose person left the table is out too (never set against the computer).
+  if (personHouses(s).every(p => s.ruined!.includes(p) || !!s.left?.includes(p)) && s.status === 'active') {
     s.status = 'ended';
     s.endReason = 'bankrupt';
   }

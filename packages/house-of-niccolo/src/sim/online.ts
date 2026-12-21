@@ -16,6 +16,7 @@
 import { processAction } from './actions';
 import { enterHouse, leaveHouse, personalOf, swapHouses } from './seat';
 import type { AiHouseId, GameAction, GameState, HouseId } from './types';
+import { log, personHouses } from './world';
 
 export { personalOf, swapHouses };
 
@@ -34,7 +35,7 @@ export function houseView(s: GameState, house: HouseId): GameState {
  * same object back.
  */
 export function processActionFor(s: GameState, house: HouseId, a: GameAction): GameState {
-  if (s.ruined?.includes(house)) return s;
+  if (s.ruined?.includes(house) || s.left?.includes(house)) return s;
   if (house === 'player') return processAction(s, a);
   if (!s.people?.includes(house as AiHouseId)) return s;
   if (a.type === 'ADVANCE') return s;
@@ -42,4 +43,36 @@ export function processActionFor(s: GameState, house: HouseId, a: GameAction): G
   const n = processAction(v, a);
   if (n === v) return s;
   return leaveHouse(s, house as AiHouseId, n, v.chronicle.length);
+}
+
+/** The order a person's browser sends when they leave the table for good (lockstep.ts applies it). */
+export const LEAVE_TABLE = 'LEAVE_TABLE' as const;
+
+/**
+ * A person leaves the table for good, on the day their order lands, in every browser alike. A rival house
+ * goes back to the computer: it leaves `people`, so the rivals' turn thinks for it from today, with its units,
+ * buildings and money as the person left them. The player's house, which the computer has never run, takes
+ * no more orders; its trade routes run on. Either way the house is out (`left`): it cannot win, and when
+ * every person's house is out or broken up the game is over. Everyone is told. A house not played by a
+ * person, or already gone: the same object back.
+ */
+export function leaveTable(s: GameState, house: HouseId): GameState {
+  // Only online: a game against the computer has no people list at all (an online one keeps it, even empty).
+  if (s.people === undefined || !personHouses(s).includes(house) || s.left?.includes(house) || s.ruined?.includes(house) || s.status !== 'active') return s;
+  const n = structuredClone(s);
+  n.left = [...(n.left ?? []), house];
+  const name = n.houses[house].name;
+  if (house === 'player') {
+    log(n, 'rival', `${name} takes no more orders: its merchant has left the table. Its trade routes run on.`, 'info');
+  } else {
+    n.people = (n.people ?? []).filter(h => h !== house);
+    // The computer thinks for it from today, as for any rival.
+    n.houses[house].nextThink = Math.min(n.houses[house].nextThink, n.day);
+    log(n, 'rival', `${name} is run by the computer from today: its merchant has left the table.`, 'info');
+  }
+  if (personHouses(n).every(p => n.ruined?.includes(p) || n.left?.includes(p))) {
+    n.status = 'ended';
+    n.endReason = 'time';
+  }
+  return n;
 }

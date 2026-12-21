@@ -238,7 +238,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   returns a save point's keys in its own order, so every browser puts its game into one order (`canonical`,
   `lockstep.ts`) at each save point and on loading one; a reloaded browser once went out of step without
   it (the harness's key-order section holds it). The House's tickets stamp orders one day ahead
-  (`relayDelay`, the ticket's `d`), not Fireline's three ticks. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  (`relayDelay`, the ticket's `d`), not Fireline's three ticks. Leaving the table is an order through
+  lockstep (`LEAVE_TABLE`, `leaveTable` in `online.ts`), never through the reducer: a rival house goes back
+  to the computer, the player's takes no more orders and its routes run on, and neither can win. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

@@ -686,6 +686,9 @@ async function houseLinks(): Promise<void> {
     made[2].leave();
     ok(made[2].status === 'closed', 'house link: cleo leaves for good');
     ok(await until(() => made.slice(0, 2).every(l => l.tickOf(l.state.day) >= 300), 30_000), 'house link: the other two play on without her, to day 300');
+    ok(made.slice(0, 2).every(l => JSON.stringify(l.state.left) === '["doria"]' && !l.state.people?.includes('doria') && l.state.people?.includes('stpol')),
+      'house link: her leaving went through the relay as an order: in both games the computer runs Doria now');
+    ok(stateHash(made[0].state) === stateHash(made[1].state) || made[0].state.day !== made[1].state.day, 'house link: and the two games still agree');
     clearInterval(timer);
     ok(await until(() => made.slice(0, 2).every(l => l.inFlight === 0), 3000) || made.slice(0, 2).every(l => l.inFlight <= 2), 'house link: orders on their way are counted and come down to none');
     let same = 0;

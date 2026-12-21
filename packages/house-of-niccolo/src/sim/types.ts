@@ -502,6 +502,12 @@ export interface GameState {
    */
   ruined?: HouseId[];
   /**
+   * Online: the houses whose person left the table for good (online.ts, leaveTable). A rival house goes
+   * back to the computer (it leaves `people`); the player's house, which the computer never runs, takes no
+   * more orders and its routes run on. Neither can win. Never set in a game against the computer.
+   */
+  left?: HouseId[];
+  /**
    * Online: what the player alone has in a game against the computer, kept for each other house a person
    * plays: its favour with the powers, its loans to princes and its battle reports (online.ts swaps them
    * in while that house's order is applied). The ledger and the story stay the player's.

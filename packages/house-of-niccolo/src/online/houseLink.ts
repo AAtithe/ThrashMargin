@@ -20,7 +20,8 @@
  * Framework-free and clock-free (the caller decides when to pump), so it runs under Node in the relay's
  * tests exactly as in the browser.
  */
-import { advanceTo, canonical, CHECK_EVERY, stateHash, type HouseOrder } from '../sim/lockstep';
+import { advanceTo, canonical, CHECK_EVERY, stateHash, type HouseOrder, type LockAction } from '../sim/lockstep';
+import { LEAVE_TABLE } from '../sim/online';
 import type { GameAction, GameState, HouseId } from '../sim/types';
 
 export type LinkStatus = 'connecting' | 'waiting' | 'playing' | 'desync' | 'ended' | 'refused' | 'closed';
@@ -289,8 +290,14 @@ export class HouseLink {
     return true;
   }
 
-  /** Leaves for good: the relay stops waiting for this seat. The screen tells the portal (the seat concedes). */
+  /**
+   * Leaves the table for good. The leaving goes to the relay as an order first, so every browser applies it
+   * on the same day (online.ts, leaveTable: a rival house goes back to the computer, the player's takes no
+   * more orders); then the relay is told this seat has gone, on the same connection, so it arrives after.
+   * The screen tells the portal too (the seat concedes).
+   */
   leave(): void {
+    if (this.status === 'playing' || this.status === 'waiting') this.send({ t: 'order', action: { type: LEAVE_TABLE } satisfies LockAction });
     this.send({ t: 'leave' });
     this.close();
   }

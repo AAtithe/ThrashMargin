@@ -58,7 +58,7 @@ export function openingHouseGame(o: HouseOnline, matchId: string): GameState {
 export function houseWinner(s: GameState, o: HouseOnline): number | null {
   const houses = seatHouses(o.names.length);
   // Online the player's ruin no longer ends the game: every ruined house, the player's too, is out.
-  const standing = houses.map((h, i) => ({ i, h })).filter(x => !s.ruined?.includes(x.h));
+  const standing = houses.map((h, i) => ({ i, h })).filter(x => !s.ruined?.includes(x.h) && !s.left?.includes(x.h));
   if (s.status !== 'ended' && standing.length > 1) return null;
   if (!standing.length) return null;
   return standing.reduce((a, b) => (netWorth(s, b.h) > netWorth(s, a.h) ? b : a)).i;

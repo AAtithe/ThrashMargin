@@ -336,7 +336,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
 
   // The people's houses, richest first: the place in the header and the table in the bar.
   const standings = houses
-    .map((h, i) => ({ i, h, name: names[i], worth: netWorth(full, h), out: !!full.ruined?.includes(h) || !!record.gone[i] }))
+    .map((h, i) => ({ i, h, name: names[i], worth: netWorth(full, h), out: !!full.ruined?.includes(h) || !!full.left?.includes(h) || !!record.gone[i], gone: !!full.left?.includes(h) }))
     .sort((a, b) => Number(a.out) - Number(b.out) || b.worth - a.worth);
   const myPlace = standings.findIndex(x => x.i === seat);
   const place = ruined
@@ -367,7 +367,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
       <span className="hn-online-table">
         {standings.map(x => (
           <span key={x.i} className={`hn-online-house${x.i === seat ? ' is-me' : ''}${x.out ? ' is-out' : ''}`}>
-            {x.name}{x.out ? ' (out)' : ''} {d(x.worth)}
+            {x.name}{x.gone ? ' (left)' : x.out ? ' (out)' : ''} {d(x.worth)}
           </span>
         ))}
       </span>
@@ -382,7 +382,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
     navigate('/');
   };
   const menu = (close: () => void) => (
-    <LeaveMenu pausesLeft={clock?.pausesLeft[seat] ?? 0} onLeave={() => void leave()} onClose={close} />
+    <LeaveMenu pausesLeft={clock?.pausesLeft[seat] ?? 0} player={me === 'player'} onLeave={() => void leave()} onClose={close} />
   );
 
   const over = link.winner !== null ? (
@@ -394,7 +394,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
           : `Of the houses played by people, ${names[link.winner]}’s is worth the most.`}
       </p>
       <ol>
-        {standings.map(x => <li key={x.i}>{x.name}{x.out ? ', broken up' : ''}: {d(x.worth)}</li>)}
+        {standings.map(x => <li key={x.i}>{x.name}{x.gone ? ', left the table' : x.out ? ', broken up' : ''}: {d(x.worth)}</li>)}
       </ol>
       <p className="hn-soft">Every browser at the table reports this; the portal records it once they agree.</p>
     </Modal>
@@ -414,7 +414,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
           {standings.map((x, k) => (
             <tr key={x.i} style={x.i === seat ? { fontWeight: 700 } : undefined}>
               <td>{x.out ? 'Out' : PLACE[k]}</td>
-              <td>{x.name}{x.i === seat ? ' (you)' : ''}<div style={{ fontSize: '0.8rem', color: UI.textSoft, fontWeight: 400 }}>{houseName(x.h)}</div></td>
+              <td>{x.name}{x.i === seat ? ' (you)' : ''}{x.gone ? (x.h === 'player' ? ', left the table' : ', left: the computer plays it') : ''}<div style={{ fontSize: '0.8rem', color: UI.textSoft, fontWeight: 400 }}>{houseName(x.h)}</div></td>
               <td style={{ textAlign: 'right' }}>{d(x.worth)}</td>
             </tr>
           ))}
@@ -429,7 +429,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
   return <GameScreen online={seatProps} />;
 }
 
-function LeaveMenu({ pausesLeft, onLeave, onClose }: { pausesLeft: number; onLeave: () => void; onClose: () => void }) {
+function LeaveMenu({ pausesLeft, player, onLeave, onClose }: { pausesLeft: number; player: boolean; onLeave: () => void; onClose: () => void }) {
   const [sure, setSure] = useState(false);
   return (
     <>
@@ -439,7 +439,9 @@ function LeaveMenu({ pausesLeft, onLeave, onClose }: { pausesLeft: number; onLea
       </p>
       <p className="hn-soft">
         Close the page whenever you like: the game is kept every month and starts again from there when you all come back.
-        Leaving the table is for good: your house takes no more orders, and you cannot win.
+        Leaving the table is for good, and you cannot win. {player
+          ? 'Your house takes no more orders; its trade routes run on.'
+          : 'The computer runs your house from then on, as it runs the other rivals.'}
       </p>
       {sure ? (
         <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

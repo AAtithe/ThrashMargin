@@ -987,3 +987,6 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   way and the connection. Save points every 28 days. **Found and fixed:** a game whose keys come back in
   Postgres's order plays differently from the next day (the rules walk object keys); every browser now puts
   its game into one order at each save point (`canonical`, `lockstep.ts`). Faithful game unchanged.
+- **2026-12-21.** Online: leaving the table (`leaveTable`). A rival house a person leaves goes back to the
+  computer; the player's house takes no more orders and its routes run on; neither can win. Travels as an
+  order through lockstep (`LEAVE_TABLE`), never through the reducer. `IDENTITY` unchanged.

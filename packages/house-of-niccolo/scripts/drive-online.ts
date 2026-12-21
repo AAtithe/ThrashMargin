@@ -7,7 +7,7 @@
  * own records; and the computer neither thinks nor schemes for that house.
  */
 import { processAction } from '../src/sim/actions';
-import { houseView, personalOf, processActionFor, swapHouses } from '../src/sim/online';
+import { houseView, LEAVE_TABLE, leaveTable, personalOf, processActionFor, swapHouses } from '../src/sim/online';
 import { createInitialState } from '../src/sim/state';
 import type { AiHouseId, GameAction, GameState, HouseId } from '../src/sim/types';
 import { creditLimit, makeUnit, netWorth } from '../src/sim/world';
@@ -413,6 +413,81 @@ function keyOrder(check: Check): void {
   void ahead;
 }
 
+/**
+ * Leaving the table for good (online.ts, leaveTable), applied as an order through lockstep so every browser
+ * does it on one day: a rival house goes back to the computer, the player's takes no more orders and its
+ * routes run on; neither can win; everyone is told; and it never touches a game against the computer.
+ */
+function leaving(check: Check): void {
+  const rec = newHouseOnline('Leave', 'leave-table', ['a', 'b', 'c']);
+  const houses = seatHouses(3);
+  let s = openingHouseGame(rec, 'leave');
+  const orders: HouseOrder[] = [];
+  const seq = [0, 0, 0];
+  const run = (st: GameState, days: number, by: HouseId[]) => {
+    const end = st.day + days;
+    while (st.day < end && st.status === 'active') {
+      const d = st.day;
+      if (d % 10 === 0) by.forEach(h => {
+        const i = houses.indexOf(h);
+        const log = { tried: 0, accepted: 0, orders: [] as GameAction[] };
+        botTurn(houseView(st, h), log);
+        for (const a of log.orders) if (a.type !== 'ADVANCE' && a.type !== 'READ_CHAPTER') orders.push({ day: d + 1, house: h, seq: seq[i]++, action: a });
+      });
+      st = advanceTo(st, orders.filter(o => o.day >= d), d + 1).state;
+    }
+    return st;
+  };
+  s = run(s, 90, houses);
+  // Doria's person leaves, by an order through lockstep like any other.
+  const day = s.day;
+  orders.push({ day, house: 'doria', seq: seq[2]++, action: { type: LEAVE_TABLE } });
+  const after = advanceTo(s, orders.filter(o => o.day >= day), day + 1).state;
+  check(!after.people?.includes('doria') && JSON.stringify(after.left) === '["doria"]' && after.people?.includes('stpol'), 'leaving: Doria\'s person leaves; Doria is out of the people, on the left list, St Pol still played');
+  check(after.chronicle.some(e => !e.to && /Doria of Genoa is run by the computer from today/.test(e.text)), 'leaving: everyone is told the computer runs Doria now');
+  const thinkBefore = after.houses.doria.nextThink;
+  const later = run(after, 40, ['player', 'stpol']);
+  check(later.houses.doria.nextThink > thinkBefore && later.houses.doria.nextThink > after.day, 'leaving: the computer thinks for Doria again');
+  const buy = { type: 'BORROW', amount: 100 } as GameAction;
+  check(processActionFor(later, 'doria', buy) === later, 'leaving: an order for Doria from its old seat is refused (the same object)');
+  check(leaveTable(later, 'doria') === later && leaveTable(later, 'medici') === later, 'leaving: leaving twice, or for a house no person plays, changes nothing');
+  // Two browsers given the leave among the other orders in another arrival order reach the same game.
+  const shuffled = orders.slice().reverse();
+  check(stateHash(advanceTo(s, shuffled.filter(o => o.day >= day), day + 1).state) === stateHash(after), 'leaving: the same game whatever order the orders arrive in');
+  // The player's person leaves: no more orders, and the house's routes run on.
+  const p0 = leaveTable(later, 'player');
+  check(JSON.stringify(p0.left) === '["doria","player"]' && p0.status === 'active', 'leaving: the player\'s person leaves too; the game goes on for St Pol');
+  check(processActionFor(p0, 'player', buy) === p0, 'leaving: the player\'s house takes no more orders');
+  // Day by day for 40 days, the player's units go exactly as they would have had the person stayed and
+  // given no orders: leaving stops the orders, never the routes.
+  let stay = later;
+  let gone = p0;
+  let same = true;
+  let moves = 0;
+  for (let k = 0; k < 40 && same; k++) {
+    const before = JSON.stringify(gone.units.filter(u => u.owner === 'player'));
+    stay = advanceTo(stay, [], stay.day + 1).state;
+    gone = advanceTo(gone, [], gone.day + 1).state;
+    const mine = JSON.stringify(gone.units.filter(u => u.owner === 'player'));
+    if (mine !== before) moves++;
+    same = mine === JSON.stringify(stay.units.filter(u => u.owner === 'player'));
+  }
+  const p1 = gone;
+  check(same && moves > 5, `leaving: the player's units go on exactly as if the person had stayed and given no orders (${moves} days with movement in 40)`);
+  // Neither can win: at the end, a left house worth the most does not win.
+  const rich = structuredClone(p1);
+  rich.houses.doria.cash += 1_000_000;
+  rich.houses.player.cash += 900_000;
+  rich.status = 'ended';
+  check(houseWinner(rich, rec) === 1, 'leaving: at the end, the richest house still played by a person wins, not the richer ones whose people left');
+  // Everyone out: the game is over.
+  const allGone = leaveTable(p1, 'stpol');
+  check(allGone.status === 'ended', 'leaving: when the last person leaves, the game is over');
+  // Against the computer it does nothing at all.
+  const solo = createInitialState('solo-leave', 'Claes', { seed: 'solo-leave', createdAt: 0, mode: 'free', variety: true, goal: { kind: 'richest' } });
+  check(leaveTable(solo, 'player') === solo && leaveTable(solo, 'stpol') === solo, 'leaving: in a game against the computer, nothing (the same object)');
+}
+
 export const onlineSections: [string, (check: Check) => void][] = [
   ['online: people in rival seats', seats],
   ['online: the computer stands aside', computerStandsAside],
@@ -426,4 +501,5 @@ export const onlineSections: [string, (check: Check) => void][] = [
   ['online: the portal\'s record of a game', record],
   ['online: each person keeps their own accounts book and alerts', books],
   ['online: a save point read back from the portal plays on in step', keyOrder],
+  ['online: a person who leaves the table', leaving],
 ];

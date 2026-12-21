@@ -1233,8 +1233,7 @@ and names at three, a phone in dark mode without sideways scroll, leave, delete)
   from the save point after the relay restarted, one leaving and the others playing on, the Goal tab, and a
   phone without sideways scroll. `npm run check:ui` for the House (52 checks) and its guided tour unchanged.
 
-Still open: a person who leaves the table leaves their house standing, taking no orders (the computer does
-not take it over); the map moves units in whole days between the relay's frames at 4 a second, smoothed
+Still open: the map moves units in whole days between the relay's frames at 4 a second, smoothed
 between days as the game alone is. Both are for a later round if they matter in play.
 
 ### 2026-12-21: The relay, ready to deploy on Render
@@ -1252,3 +1251,24 @@ between days as the game alone is. Both are for a later round if they matter in 
   relay changes. Its build and start commands were run on a fresh checkout: nine packages in two seconds,
   and `/health` answered.
 - **The steps** for the owner, Render then Vercel, are `packages/thrash-margin/DEPLOY.md` §5.
+
+### 2026-12-21: The House of Niccolò: leaving the table hands the house on
+
+- **The rule** (`leaveTable`, `src/sim/online.ts`): a person who leaves the table for good leaves on the day
+  their leaving lands, in every browser alike. A rival house (St Pol, Doria, the Vatachino) goes back to the
+  computer, which thinks for it from that day with the units, buildings and money the person left. The
+  player's house, which the computer has never run, takes no more orders, and its trade routes run on.
+  Either way the house is out (`left`): it cannot win, and when every person's house is out or broken up
+  the game is over. Everyone is told in the news. In a game against the computer it does nothing.
+- **How it travels:** not one of the game's own orders, so the single-player reducer never sees it. The
+  leaving browser sends it to the relay as an order (`LEAVE_TABLE`, a `LockAction` in `lockstep.ts`), then
+  says it has gone, on the same connection, so the order is stamped first; every browser applies it on its
+  day. The screen's Menu says which of the two happens to your house.
+- **Found by the harness:** without a check, leaving would have applied to a game against the computer too
+  (its one house is the player's). It now applies only to a game with people.
+- **Tests:** the House harness's leaving section (the computer thinking for Doria again, her old seat's
+  orders refused, the same game whatever order the orders arrive in, the player's units moving day by day
+  exactly as if the person had stayed and given no orders, a richer house that left not winning, the last
+  person leaving ending the game, nothing at all against the computer; `IDENTITY` unchanged); the relay
+  suite (a leave through the real relay hands Doria to the computer in both remaining games; 122 checks);
+  the three-browser drive (the bar, the Goal tab and the news after Cleo leaves; 30 checks, two runs clean).
