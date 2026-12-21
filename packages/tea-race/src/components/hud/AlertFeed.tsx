@@ -70,8 +70,6 @@ export interface AlertFeedProps {
   events?: WorldEvent[];
   declaration?: GameState['declaration'];
   notes?: HudNote[];
-  /** Fog of the sea is in force: said once under "In force", in a line. */
-  fog?: boolean;
   /** Contested quays are in force: a chip and a line under "In force", and the berth lines marked. */
   contested?: boolean;
   /** The viewer, so a berth lost to a rival reads as a loss and one won as a gain. */
@@ -190,13 +188,13 @@ export function privateerTone(kind: LogKind, captainId: string | null, data: Log
   return undefined;
 }
 
-export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], fog = false, contested = false, viewerId = null, ships = [], privateers = false, upgrades = false, word = [] }: AlertFeedProps) {
+export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], contested = false, viewerId = null, ships = [], privateers = false, upgrades = false, word = [] }: AlertFeedProps) {
   const lines = useMemo(() => {
     const recent = log.filter(e => !QUIET.has(e.kind) && e.round >= round - 1);
     return groupLines(recent).slice(-limit).reverse();
   }, [log, round, limit]);
   const colourOf = (id: string | null) => captains.find(c => c.id === id)?.colour ?? UI.textFaint;
-  const inForce = events.length + (declaration ? 1 : 0) + (fog ? 1 : 0) + (contested ? 1 : 0) + (privateers ? 1 : 0) + (upgrades ? 1 : 0);
+  const inForce = events.length + (declaration ? 1 : 0) + (contested ? 1 : 0) + (privateers ? 1 : 0) + (upgrades ? 1 : 0);
   const toneOf = (l: Line): string | undefined => {
     const t = privateerTone(l.kind, l.captainId, l.data, viewerId) ?? upgradeTone(l.kind, l.captainId, l.data, viewerId);
     return t === 'gain' ? HUD.gain : t === 'loss' ? HUD.loss : t === 'warn' ? UI.warn : undefined;
@@ -271,27 +269,21 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
               </span>
             </div>
           )}
-          {fog && (
-            <div className="tr-inforce__fog" role="note">
-              <span className="tr-fog-chip">Fog</span>
-              <span>You see rival ships only near your own ships, agents and home port.</span>
-            </div>
-          )}
           {contested && (
-            <div className="tr-inforce__fog tr-inforce__quays" role="note">
-              <span className="tr-fog-chip"><IconContested size={14} />Quays</span>
+            <div className="tr-inforce__rule tr-inforce__quays" role="note">
+              <span className="tr-rule-chip"><IconContested size={14} />Quays</span>
               <span>Berths are few: a ship off a full quay waits in the roads, or bids (H) to put out one lying idle.</span>
             </div>
           )}
           {privateers && (
-            <div className="tr-inforce__fog tr-inforce__privateers" role="note">
-              <span className="tr-fog-chip"><IconPrivateer size={14} />Privateers</span>
+            <div className="tr-inforce__rule tr-inforce__privateers" role="note">
+              <span className="tr-rule-chip"><IconPrivateer size={14} />Privateers</span>
               <span>Hire an escort the turn she sails (G). An armed ship with a letter of marque (M) may raid a laden rival on her leg (X).</span>
             </div>
           )}
           {upgrades && (
-            <div className="tr-inforce__fog tr-inforce__upgrades" role="note">
-              <span className="tr-fog-chip"><IconWarehouse size={14} />Port upgrades</span>
+            <div className="tr-inforce__rule tr-inforce__upgrades" role="note">
+              <span className="tr-rule-chip"><IconWarehouse size={14} />Port upgrades</span>
               <span>Agents grow into warehouses and wharves (counting house). U stores or takes a lot.</span>
             </div>
           )}

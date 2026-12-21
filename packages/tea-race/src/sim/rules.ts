@@ -724,19 +724,6 @@ export const difficultyProfile = (d: Difficulty | undefined): DifficultyProfile 
 /** AUTHORED — how many entries of the running log to keep. Older lines are dropped from the save. */
 export const LOG_LIMIT = 400;
 
-/**
- * AUTHORED — fog of the sea: how far a ship's lookouts reach, in sail points (`sim/fog.ts`).
- *
- * Six, the design bible's proposal, kept because the chart's own numbers support it: the median
- * leg on the chart is 6 points and the shortest 2, and a turn's roll averages 7 (2d6). So a captain
- * sees a rival on the leg she is sailing, at the far end of an ordinary leg from where she lies,
- * and a ship she could reach in a turn, but nothing an ocean away: only 26 of the 325 port pairs
- * are within six points of each other. Any wider and the fog lifts off the busy seas altogether
- * (at 8, the Channel, the Straits and the China coast are one sight circle each); any narrower and
- * two ships sharing a lane lose each other after a single roll.
- */
-export const FOG_SIGHT = 6;
-
 // ---------------------------------------------------------------------------
 // Escorts and privateers (`sim/privateers.ts`, design bible §8.3). All AUTHORED.
 // ---------------------------------------------------------------------------
@@ -856,7 +843,6 @@ export const PRESETS = {
       career: false,
       ramp: false,
       letters: false,
-      fog: false,
       contested: false,
       privateers: false,
       portUpgrades: false,
@@ -890,7 +876,6 @@ export const PRESETS = {
       career: true,
       ramp: false,
       letters: true,
-      fog: false,
       contested: true,
       privateers: false,
       portUpgrades: true,
@@ -923,7 +908,6 @@ export const PRESETS = {
       career: false,
       ramp: true,
       letters: true,
-      fog: true,
       contested: false,
       privateers: true,
       portUpgrades: false,
@@ -956,7 +940,6 @@ export const PRESETS = {
       career: true,
       ramp: true,
       letters: true,
-      fog: true,
       contested: true,
       privateers: true,
       portUpgrades: true,

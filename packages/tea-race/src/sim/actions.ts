@@ -107,7 +107,6 @@ import {
   sparRisk,
 } from './seamanship';
 import { nextAiAction } from './ai';
-import { rememberSea } from './fog';
 import { berthPrice, berthTarget, berthsAt, berthedAt, contestedOn, mustAnchor } from './quays';
 import {
   establishmentAt,
@@ -719,7 +718,6 @@ const RULE_NAMES: Partial<Record<keyof import('./types').Hazards, string>> = {
   teaRace: 'the Great Tea Race',
   deadlines: 'commissions on a clock',
   hostileBids: 'hostile bids',
-  fog: 'fog of the sea',
   contested: 'contested quays',
   privateers: 'escorts and privateers',
   portUpgrades: 'port upgrades',
@@ -833,7 +831,7 @@ export function runAiTurn(
     s = after;
     observe?.(s, action);
   }
-  return rememberSea(advanceSeat(s));
+  return advanceSeat(s);
 }
 
 function endTurn(state: GameState): GameState {
@@ -2516,10 +2514,7 @@ function doDeclare(state: GameState): GameState {
 // ---------------------------------------------------------------------------
 
 export function processAction(state: GameState, action: GameAction): GameState {
-  const next = reduce(state, action);
-  // Fog memory: every captain notes what she can see now. A refused action is still the same
-  // object, and with the fog off `rememberSea` returns its argument, so nothing changes shape.
-  return next === state ? state : rememberSea(next);
+  return reduce(state, action);
 }
 
 function reduce(state: GameState, action: GameAction): GameState {

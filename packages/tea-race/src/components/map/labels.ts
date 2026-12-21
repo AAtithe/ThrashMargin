@@ -255,11 +255,6 @@ export function shipNameWidth(text: string): number {
   return shipEmWidth(text) * SHIP_NAME_FONT;
 }
 
-/** A ghost's box (fog memory): her dashed outline and the round tag under its right corner. */
-export function ghostBox(c: { x: number; y: number }, lift: number): Box {
-  return { x0: c.x - 15 * lift, y0: c.y - 26 * lift, x1: c.x + 19 * lift, y1: c.y + 12.5 * lift };
-}
-
 /** Her name's box: under her at sea, over her masts in port (pennant included). */
 export function shipNameBox(c: { x: number; y: number }, text: string, inPort: boolean, lift: number): Box {
   const ly = inPort ? -27 : 17;
@@ -534,7 +529,7 @@ function seaNameGeom(c: { x: number; y: number }, text: string, place: (typeof S
 
 /**
  * Lay out the names of ships at sea. `sprites` are every ship's sprite box on the chart (in port
- * and at sea, ghosts too); `fixed` are boxes nothing may sit on lightly (the quays' tags, ports'
+ * and at sea); `fixed` are boxes nothing may sit on lightly (the quays' tags, ports'
  * marks). `open` is the key of a crowd whose list is open.
  */
 export function layoutSeaNames(

@@ -5,7 +5,7 @@
  * the `portUpgrades` rule in force (and `agents`, which it builds on), a port where a captain keeps
  * an agent has three tiers:
  *
- *  1. **Agent**, as now: cheaper lading, a better sale, sight of the quay under fog.
+ *  1. **Agent**, as now: cheaper lading and a better sale.
  *  2. **Warehouse** (`UPGRADE_PORT` at an agent's port): room ashore for `WAREHOUSE_LOTS` lots.
  *     `STORE_CARGO` puts a lot from a ship at that quay into it and `TAKE_CARGO` loads one back. A
  *     lot ashore is the same lot, `paid`, `boughtOnTurn` and all, so freshness keeps running and a
@@ -20,10 +20,8 @@
  * anywhere (a wharf counts two: its warehouse and itself), so a rich captain pays more and more to
  * spread, as the bible asks ("prices rise per establishment owned").
  *
- * What it does not change: an upgrade gives no more sight under fog than the agent already gives
- * (his quay is a sight point; the bible gives a warehouse or wharf nothing more), it has nothing to
- * do with privateers, and without contested quays a wharf's berth does nothing. The warehouse's
- * contents are public, like holds and cash: the fog hides ships, not counting houses.
+ * What it does not change: it has nothing to do with privateers, and without contested quays a
+ * wharf's berth does nothing. The warehouse's contents are public, like holds and cash.
  *
  * Nothing here changes a game without the rule: every reader is 0, false or empty, and the fields
  * (`Captain.establishments`, `Captain.warehouse`) are only ever written while it is in force.

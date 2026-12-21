@@ -172,12 +172,18 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
  * The only breaking change so far is single-cargo to three-slot holds. A save from before that
  * carries `cargo: CargoLot | null`, which migrates cleanly to a one-slot hold — discarding those
  * saves would have been the lazy option and would have thrown away real games.
+ *
+ * Fog of the sea was removed by the owner's decision (2026-12-21). A save written while it existed
+ * may carry `fog` in its rules and plan, and each captain's fog memory (`sightings`, `visited`);
+ * all of it is dropped here, so the game loads and plays on with every ship in view. A save without
+ * them comes back with exactly the fields it had.
  */
 export function migrateState(raw: unknown): GameState | null {
   const s = raw as (GameState & { ships?: (Ship & { cargo?: unknown })[] }) | null;
   if (!s || typeof s !== 'object' || !Array.isArray(s.ships)) return null;
   return {
     ...s,
+    ...withoutFog(s),
     ships: s.ships.map(ship => {
       if (Array.isArray(ship.hold)) return ship;
       const legacy = (ship as { cargo?: GameState['ships'][number]['hold'][number] | null }).cargo;
@@ -185,6 +191,26 @@ export function migrateState(raw: unknown): GameState | null {
       return { ...rest, hold: legacy ? [legacy] : [] };
     }),
   };
+}
+
+/** Rules and plan without the retired `fog` switch, captains without fog memory; only what carried them. */
+function withoutFog(s: GameState): Partial<GameState> {
+  const out: Partial<GameState> = {};
+  const strip = (h: Hazards | undefined): Hazards | undefined => {
+    if (!h || typeof h !== 'object' || !('fog' in h)) return h;
+    const { fog: _fog, ...rest } = h as Hazards & { fog?: unknown };
+    return rest;
+  };
+  if (s.hazards && 'fog' in s.hazards) out.hazards = strip(s.hazards);
+  if (s.rampPlan && 'fog' in s.rampPlan) out.rampPlan = strip(s.rampPlan);
+  if (Array.isArray(s.captains) && s.captains.some(c => c && ('sightings' in c || 'visited' in c))) {
+    out.captains = s.captains.map(c => {
+      if (!c || !('sightings' in c || 'visited' in c)) return c;
+      const { sightings: _s, visited: _v, ...rest } = c as Captain & { sightings?: unknown; visited?: unknown };
+      return rest;
+    });
+  }
+  return out;
 }
 
 /** True when at least two seats are human, which is the only case needing a handover card. */

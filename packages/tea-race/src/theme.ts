@@ -212,7 +212,6 @@ export const HUD = {
   errand: 'var(--tr-errand)',
   rivalRing: 'var(--tr-rival-ring)',
   seaAbyss: 'var(--tr-sea-abyss)',
-  seaFog: 'var(--tr-sea-fog)',
   reliefLight: 'var(--tr-relief-light)',
   reliefShade: 'var(--tr-relief-shade)',
   landShadow: 'var(--tr-land-shadow)',

@@ -53,7 +53,7 @@ import { shipPoint } from '../components/hud/geo';
 import { useDeckHeight } from '../components/hud/useDeckHeight';
 import { useBoardEvents } from '../components/hud/useBoardEvents';
 import { pathThrough, useStandingOrders } from '../components/hud/standingOrders';
-import { IconBuyShip, IconClose, IconCrackOn, IconInsure, IconPlot, IconRepair, IconUnseen, IconContested, IconEscort, IconMarque, IconRaid } from '../components/hud/HudIcons';
+import { IconBuyShip, IconClose, IconCrackOn, IconInsure, IconPlot, IconRepair, IconContested, IconEscort, IconMarque, IconRaid } from '../components/hud/HudIcons';
 import { GoodIcon } from '../components/hud/HudArt';
 import EndScene from '../components/scenes/EndScene';
 import SoundToggle from '../audio/SoundToggle';
@@ -65,7 +65,6 @@ import { escortFee, escortRefusal, escortRisk, marqueRefusal, privateerOf, priva
 import { MARQUE_FEE, RAID_REACH } from '../sim/rules';
 import { WAREHOUSE_LOTS, earlyWord, establishmentAt, storeRefusal, takeRefusal, upgradesOn, warehouseAt } from '../sim/upgrades';
 import { IconWarehouse } from '../components/hud/HudIcons';
-import { fogLog, fogNarration, ghostsOf, lastSeenOf, portRoundSeenOf, seenShips, useFogView, visitedPortsOf } from '../components/hud/fog';
 
 export default function GameScreen() {
   const { id } = useParams();
@@ -122,9 +121,10 @@ export default function GameScreen() {
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   // The computer captains' turns, replayed on the board after you end yours. Above the early
   // return, like every hook here.
-  // The captain the screen is shown to (see `fog` below): computed here because the replay needs it.
+  // The captain the screen is shown to: the captain at the helm when human, else the table's first
+  // human (a computer seat's turn is never shown from its own side).
   const viewerId = captain?.kind === 'human' ? captain.id : state?.captains.find(c => c.kind === 'human')?.id ?? null;
-  const replay = useAiReplay(state, viewerId);
+  const replay = useAiReplay(state);
 
   /**
    * The two panels that float over the chart. The chart is the board; the exchange (left) and the
@@ -262,46 +262,17 @@ export default function GameScreen() {
    */
   const boardView = replay.frame?.state ?? state;
   /**
-   * Fog of the sea (round five, element design 8.1): who is looking, and what she may see on the board
-   * as it stands (the replay's frame included, so the rivals' turns show only what was in sight). With
-   * the rule off, `fog.visible` is null and every reader below passes its input through untouched.
-   * The viewer is the captain at the helm when human, else the table's first human (a computer seat's
-   * turn is never shown from its own side).
-   */
-  const fog = useFogView(boardView, viewerId);
-  const seenLog = useMemo(
-    () => (boardView ? fogLog(fog, boardView.log, boardView.ships, viewerId, boardView.captains) : null),
-    [fog, boardView, viewerId],
-  );
-  // The panels that list rivals' ships read the board with the unseen ones left out.
-  const seenView = useMemo(
-    () => (boardView && fog.visible ? { ...boardView, ships: seenShips(fog, boardView.ships, viewerId), log: seenLog ?? boardView.log } : boardView),
-    [fog, boardView, viewerId, seenLog],
-  );
-  /**
-   * Fog memory (round six, bible 8.1): rivals where the viewer last saw them (the chart's and the
-   * minimap's ghosts, the rival fleets panel's "last seen"), the ports she knows, and how old her
-   * prices are for each. All null or no-ops with the rule off. Read from the board on screen, so a
-   * replayed step remembers only what had been seen by then.
-   */
-  const ghosts = useMemo(() => ghostsOf(boardView, viewerId), [boardView, viewerId]);
-  const lastSeen = useMemo(() => lastSeenOf(boardView, viewerId), [boardView, viewerId]);
-  const visitedPorts = useMemo(() => visitedPortsOf(boardView, viewerId, fog), [boardView, viewerId, fog]);
-  const portRoundSeen = useMemo(() => portRoundSeenOf(boardView, viewerId, fog), [boardView, viewerId, fog]);
-  /**
    * Escorts and privateers (round seven, bible 8.3), for the chart: the ships sailing with an escort and
-   * those carrying a letter of marque, among the ships the viewer can see (an unseen rival's are not
-   * hers to know). Both undefined with the rule off. Memoised here, above the early return, so the chart
-   * gets the same Set until the board changes.
+   * those carrying a letter of marque. Both undefined with the rule off. Memoised here, above the
+   * early return, so the chart gets the same Set until the board changes.
    */
   const privateerMarks = useMemo(() => {
     if (!boardView || !privateersOn(boardView)) return { escorted: undefined, privateers: undefined };
-    const seen = seenShips(fog, boardView.ships, viewerId);
     return {
-      escorted: new Set(seen.filter(sh => sh.escorted).map(sh => sh.id)),
-      privateers: new Set(seen.filter(sh => sh.marque).map(sh => sh.id)),
+      escorted: new Set(boardView.ships.filter(sh => sh.escorted).map(sh => sh.id)),
+      privateers: new Set(boardView.ships.filter(sh => sh.marque).map(sh => sh.id)),
     };
-  }, [boardView, fog, viewerId]);
+  }, [boardView]);
   /** Contested quays: a port's berths as the viewer sees them (`quayOutlook`), or undefined with the rule off. */
   const berthInfo = useMemo(() => {
     if (!boardView || !viewerId || !contestedOn(boardView)) return undefined;
@@ -311,12 +282,11 @@ export default function GameScreen() {
     };
   }, [boardView, viewerId]);
   const boardEvents = useBoardEvents({
-    log: seenLog,
+    log: boardView?.log ?? null,
     ships: boardView?.ships ?? [],
     captains: boardView?.captains ?? [],
     action: replay.frame?.action ?? null,
     viewerId: captain?.kind === 'human' ? captain.id : null,
-    seesShip: fog.visible ? shipId => fog.visible!.has(shipId) || boardView?.ships.find(sh => sh.id === shipId)?.ownerId === viewerId : undefined,
   });
   // The ship's bell at the top of each of a human captain's turns.
   const bellKey = state && captain?.kind === 'human' && state.phase === 'roll' ? `${state.id}|${state.turn}` : null;
@@ -440,12 +410,7 @@ export default function GameScreen() {
    */
   const view = replay.frame?.state ?? state;
   const replayCaptain = replay.frame ? view.captains.find(c => c.id === replay.frame!.captainId) ?? null : null;
-  // Under fog, a step by a rival ship out of sight is told without her name, port or cargo.
-  const replayText = replay.frame && replayCaptain
-    ? replay.frame.unseen
-      ? { text: replay.frame.text, hidden: true }
-      : fogNarration(fog, replay.frame.text, { type: replay.frame.action.type, shipId: 'shipId' in replay.frame.action ? replay.frame.action.shipId : undefined }, viewerId, view.ships)
-    : null;
+  const replayText = replay.frame && replayCaptain ? replay.frame.text : null;
   const priceFor = priceLookup(state, captain?.id ?? '');
   const isHuman = captain?.kind === 'human';
   const canAct = state.phase === 'act' && isHuman;
@@ -894,9 +859,9 @@ export default function GameScreen() {
     reason: replay.frame ? 'Watching the rivals' : notYours ?? (grouped ? 'One ship at a time' : needsShip ?? 'Not now'),
   };
   // In the roads her Load slot becomes the bid (she cannot load there anyway); H opens it any time.
-  // Ports where a ship waits in the roads off a full quay, among the ships the viewer can see.
+  // Ports where a ship waits in the roads off a full quay.
   const contestedPorts = contested
-    ? [...new Set(seenShips(fog, view.ships, viewerId).filter(sh => sh.roads && sh.location !== null && sh.location !== undefined).map(sh => sh.location as PortId))]
+    ? [...new Set(view.ships.filter(sh => sh.roads && sh.location !== null && sh.location !== undefined).map(sh => sh.location as PortId))]
     : undefined;
   const cmdBerth: Command | null = contested
     ? {
@@ -1151,14 +1116,13 @@ export default function GameScreen() {
   })();
   const minimap = (
     <Minimap
-      ships={seenShips(fog, view.ships, viewerId)}
+      ships={view.ships}
       captains={view.captains}
       selectedShipId={selectedShipId}
       viewerId={captain?.id ?? null}
       view={viewRect}
       onJump={jump}
       width={200}
-      ghosts={ghosts}
     />
   );
   const jumpToPort = (port: PortId) => {
@@ -1196,7 +1160,6 @@ export default function GameScreen() {
         wind={wind}
         over={over}
         phone={phone}
-        fog={fog.on}
         menuExtras={
           <>
             <Button tone="quiet" onClick={() => setMinimapOpen(o => !o)} aria-pressed={minimapOpen}>
@@ -1273,16 +1236,11 @@ export default function GameScreen() {
           errandPorts={isHuman && captain ? (captain.errands ?? []).map(e => e.port) : []}
           focusPort={focusPort}
           inset={mapInset}
-          visibleShipIds={fog.visible}
-          sightPorts={fog.on ? fog.sightPorts : undefined}
-          ghosts={ghosts ?? undefined}
           contestedPorts={contestedPorts}
           escorted={privateerMarks.escorted}
           privateers={privateerMarks.privateers}
           raidArc={raidArc}
           berthInfo={berthInfo}
-          visitedPorts={visitedPorts}
-          portRoundSeen={portRoundSeen}
           onPortClick={portId => {
             if (plotting) {
               // Drawing standing orders: the port joins the plan (twice in a row means nothing).
@@ -1310,7 +1268,7 @@ export default function GameScreen() {
             is opened from the menu and sits over the top of the chart. */}
         {!over && (!phone || alertsOpen) && !(phone && (exchangeOpen || ordersOpen)) && (
           <AlertFeed
-            log={seenLog ?? view.log}
+            log={view.log}
             captains={view.captains}
             round={view.round}
             open={alertsOpen}
@@ -1319,8 +1277,7 @@ export default function GameScreen() {
             events={over ? [] : state.events ?? []}
             declaration={over ? null : state.declaration}
             notes={notes}
-            live={replay.frame && replayCaptain && replayText ? { key: replay.index, text: replayText.text, colour: replayCaptain.colour, who: replayCaptain.name } : null}
-            fog={fog.on && !over}
+            live={replay.frame && replayCaptain && replayText ? { key: replay.index, text: replayText, colour: replayCaptain.colour, who: replayCaptain.name } : null}
             contested={contested && !over}
             privateers={privOn && !over}
             upgrades={whOn && !over}
@@ -1344,13 +1301,12 @@ export default function GameScreen() {
         {phone && minimapOpen && !(exchangeOpen || ordersOpen) && (
           <div style={{ position: 'absolute', zIndex: 25, left: 12, bottom: 12 }}>
             <Minimap
-              ships={seenShips(fog, view.ships, viewerId)}
+              ships={view.ships}
               captains={view.captains}
               selectedShipId={selectedShipId}
               viewerId={captain?.id ?? null}
               view={viewRect}
               onJump={jump}
-              ghosts={ghosts}
               width={Math.max(140, Math.min(200, window.innerWidth - 175))}
             />
           </div>
@@ -1370,7 +1326,7 @@ export default function GameScreen() {
               display: replay.frame || (layout.sheet && (exchangeOpen || ordersOpen)) ? 'none' : undefined,
             }}
           >
-            <ShippingGazette key={captain.id} state={fog.visible ? { ...state, log: seenLog ?? state.log } : state} viewer={captain} />
+            <ShippingGazette key={captain.id} state={state} viewer={captain} />
           </div>
         )}
 
@@ -1378,7 +1334,7 @@ export default function GameScreen() {
             them back. Skip (or any key or click) shows the result at once. */}
         {replay.frame && replayCaptain && (
           <div className="tr-gazette" style={{ ...replaySlot, left: insetPx.left + 12, right: insetPx.right + 12 }}>
-            <div className={`tr-hud-card tr-replay-bar${replayText?.hidden ? ' tr-replay-bar--unseen' : ''}`} style={{ ['--tr-replay-colour' as string]: replayCaptain.colour }} role="status" aria-live="polite" data-replay-bar>
+            <div className="tr-hud-card tr-replay-bar" style={{ ['--tr-replay-colour' as string]: replayCaptain.colour }} role="status" aria-live="polite" data-replay-bar>
               <span className="tr-replay-bar__dot" style={{ background: replayCaptain.colour }} aria-hidden="true" />
               <span className="tr-replay-bar__who" style={{ color: captainInk(replayCaptain.colour) }}>{replayCaptain.name}</span>
               {replay.frame.action.type === 'ROLL' && (
@@ -1391,13 +1347,8 @@ export default function GameScreen() {
                     ))}
                 </span>
               )}
-              {replayText?.hidden && (
-                <span className="tr-replay-bar__unseen" aria-hidden="true">
-                  <IconUnseen size={16} />
-                </span>
-              )}
               <span key={replay.index} className="tm-anim-rise tr-replay-bar__text" style={{ fontFamily: FONT.body, fontSize: '0.8rem', lineHeight: 1.35, flex: '1 1 16rem', minWidth: 0 }}>
-                {replayText?.text ?? replay.frame.text}
+                {replayText ?? replay.frame.text}
               </span>
               <span className="tr-replay-bar__count">
                 {replay.index + 1}/{replay.count}
@@ -1584,8 +1535,8 @@ export default function GameScreen() {
             </>
           )}
 
-          <RivalFleets state={seenView ?? view} viewerId={captain?.id ?? null} allShips={fog.visible ? view.ships : undefined} lastSeen={lastSeen ?? undefined} />
-          <ChronicleLog log={seenLog ?? view.log} captains={view.captains} />
+          <RivalFleets state={view} viewerId={captain?.id ?? null} />
+          <ChronicleLog log={view.log} captains={view.captains} />
           </div>
         </aside>
 
@@ -1769,8 +1720,7 @@ export default function GameScreen() {
             </CommandPopover>
           );
         })()}
-        {/* Escorts and privateers: the raid. Each rival in reach (raidTargets, which goes through the
-            fog), her prize and the plain odds of the contested roll; every live choice is checked with
+        {/* Escorts and privateers: the raid. Each rival in reach (raidTargets), her prize and the plain odds of the contested roll; every live choice is checked with
             the reducer, and a refused one stays listed with the reader's reason. */}
         {picker === 'raid' && pShip && (() => {
           const choices = raidList.map(t => {
@@ -1861,7 +1811,7 @@ export default function GameScreen() {
           fixed to the window's foot and clears the command deck by itself: styles.css offsets it by
           --tr-deck-h, which the root above sets from the deck's measured height. */}
       <EventCards
-        log={seenLog ?? view.log}
+        log={view.log}
         captains={view.captains}
         viewerId={captain?.id ?? null}
         inGazette={isHuman && captain && !over ? new Set(frontPage(state, captain).map(st => st.seq)) : undefined}

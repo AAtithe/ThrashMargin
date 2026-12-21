@@ -159,7 +159,8 @@ chart's enlargement factor that keeps marks legible when the chart is drawn smal
     animation snaps to its end state, and anything that was only shown by moving (a pulse, a float)
     is shown still, or is said in the alert feed.
 11. **The board is public.** Hover cards and intel cards only gather what is already public; nothing
-    on screen leaks what the rules hide (this matters once fog of the sea exists, section 8.1).
+    on screen leaks what the rules hide. (Fog of the sea, section 8.1, was REMOVED by owner decision,
+    2026-12-21, so every ship is public again.)
 12. **Presentation never touches the rules.** Phases 1 and 2 read state and dispatch the same legal
     actions the panels dispatch. `npm run drive` must report exactly what it reported before.
 
@@ -295,7 +296,7 @@ on; for marks on the sea the worst band it will meet is given. Add each to both 
 | `--tr-calm` | `#a12d27` | `#ec8a7c` | Becalmed circle (replaces `CHART.windFoul`) | D 4.93 |
 | `--tr-errand` | `#2f6fb8` | `#8fb6ea` | Admiralty dispatch pennant | L 3.49 on sand |
 | `--tr-rival-ring` | `#fff6e2` | `#f2e3c4` | Hover ring on a rival's ship (own ships use `--tr-select`) | L 3.85, D 9.61 on mid |
-| `--tr-fog` | `rgba(196,214,222,.55)` | `rgba(4,10,16,.62)` | Fog of the sea veil (phase 3) | texture |
+| `--tr-fog` | `rgba(196,214,222,.55)` | `rgba(4,10,16,.62)` | Fog of the sea veil (phase 3; built as `--tr-sea-fog`, REMOVED with fog by owner decision, 2026-12-21) | texture |
 | `--tr-relief-light` | `rgba(255,248,220,.35)` | `rgba(255,214,150,.16)` | North-west shore highlight in the bake (dark mode needs its own) | texture |
 | `--tr-relief-shade` | `rgba(20,40,10,.30)` | `rgba(0,0,0,.50)` | South-east shore shade in the bake | texture |
 | `--tr-land-shadow` | `rgba(10,30,40,.28)` | `rgba(0,0,0,.55)` | Land's drop shadow on the water in the bake | texture |
@@ -762,7 +763,7 @@ From the back. Values are the `zIndex` in the code today, with the design value 
 | Active (the selected ship's legs, the plotted course, the hovered port's legs) | `--tr-sea-foam` | 1.2 x lift | 4 6 | 0.85 |
 | Active, piratical | `--tr-pirate-lane` | 1.2 x lift | 2 4 | 0.85 |
 | PLANNED: reachable this turn (within `sailPoints` of the selected ship) | `--tr-sea-foam` | 1.4 x lift | solid | 0.9 |
-| PLANNED: fogged (phase 3) | `--tr-sea-foam` | 0.8 | 1 6 | 0.12 |
+| REMOVED (fog, owner decision 2026-12-21): fogged (phase 3) | `--tr-sea-foam` | 0.8 | 1 6 | 0.12 |
 
 - **Tokens.** As above.
 - **Motion.** None on lanes (the course has the ants).
@@ -949,7 +950,8 @@ Plain; secondary meanings go to badges on the wall so nothing is lost.
   7. Re-place on every change of ships, zoom, pan stop and panel open; never during a drag (keep the
      last placement while dragging, to avoid jitter).
 - **States.** Default; commission or home (bold); target (seal-red underline, PLANNED); hovered (ink
-  full, halo full); faded (0.5, only under fog of the sea for unvisited ports, phase 3).
+  full, halo full); faded (0.5, only under fog of the sea for unvisited ports, phase 3;
+  REMOVED with fog by owner decision, 2026-12-21).
 - **Accessibility.** Names are `pointer-events: none` so they never eat a port's click.
 - **Data.** `PORTS[].labelSide`, `nudge`; ship positions as above.
 - **Status.** PARTLY BUILT (`MapView.tsx`: only "north steps west while a ship is berthed"); full rules
@@ -1027,7 +1029,7 @@ Plain; secondary meanings go to badges on the wall so nothing is lost.
 | Own, hovered | Single ring 1.0 at 0.75 |
 | Rival | Captain's name instead of the ship's; PLANNED plain-triangle pennant, swallow-tail for own |
 | Rival, hovered | NEW `--tr-rival-ring` ring; opens the rival intel card (7.3) |
-| Rival, under fog (phase 3) | not drawn; last seen ghost (4.16 phase 3 note) |
+| Rival, under fog (phase 3) | REMOVED with fog (owner decision, 2026-12-21); was: not drawn, last seen ghost |
 | Under way (replay or own passage) | hop and trail (4.17) |
 | Dark / light | tokens as listed; captain band always keylined |
 
@@ -1270,7 +1272,8 @@ Plain; secondary meanings go to badges on the wall so nothing is lost.
 - **Design additions.** Card frame like the others (radius 8 inside the rail, hairline); the viewport
   box two-tone (face plus keyline) and 2px, with corner ticks; commission ports as brass rings;
   the plotted course as a thin brass line; storm cells as faint grey blots (weather on); under fog of
-  the sea, unseen water darker and rival dots only where seen. Phone: opened from the menu, 140 to 200px.
+  the sea, unseen water darker and rival dots only where seen (REMOVED with fog, owner decision,
+  2026-12-21). Phone: opened from the menu, 140 to 200px.
 - **States.** Default; hover (crosshair, a ghost box where a click would land, PLANNED); focus
   (`--tr-select` outline); dragging the box (PLANNED: drag to pan continuously).
 - **Interaction.** Click to jump; arrows nudge a tenth of the world; PLANNED Enter or Space centres on
@@ -1889,7 +1892,7 @@ off everything still works, only without movement.
 ```
 
 - **States.** Hover (desktop), focus, pinned on tap (touch); under fog (phase 3): only what was last seen,
-  with "seen 2 turns ago".
+  with "seen 2 turns ago" (REMOVED with fog, owner decision, 2026-12-21).
 - **Tokens.** Standard card; the "could land" line `--ui-warn` when a rival is nearer than any of yours.
 - **Data.** Ship fields, `destinationOf`, `expectedTurns`, face-up `contracts`, `nextRank`, `payoutFor`.
 - **Status.** IN PROGRESS (`map/ShipIntel.tsx`).
@@ -1955,7 +1958,7 @@ defeat IN PROGRESS (`components/scenes/EndScene.tsx`), the others PLANNED.
 
 | Toggle (`Hazards` key) | board | merchant | highSeas | full | Staged into (era, level-driven / calendar) | Why |
 |---|---|---|---|---|---|---|
-| `fog` (fog of the sea) | false | false | true | true | era 3 / round 13 | A danger-and-information rule: belongs to the high seas, keeps the merchant's game fully public |
+| ~~`fog` (fog of the sea)~~ REMOVED by owner decision, 2026-12-21 | false | false | true | true | era 3 / round 13 | A danger-and-information rule: belongs to the high seas, keeps the merchant's game fully public |
 | `contestedQuays` | false | true | false | true | era 4 / round 25 | An economic contest over space: the merchant's game |
 | `privateers` (escorts and privateers) | false | false | true | true | era 3 / round 13, with piracy | Builds on piracy and guns: the high seas |
 | `portUpgrades` | false | true | false | true | era 4 / round 25, with agents | Builds on agents: the merchant's game |
@@ -1963,7 +1966,10 @@ defeat IN PROGRESS (`components/scenes/EndScene.tsx`), the others PLANNED.
 This keeps "the merchant's game has what the high seas does not, and the reverse" true (the harness
 checks it) and adds two of the four to each middle game.
 
-### 8.1 Fog of the sea
+### 8.1 Fog of the sea (REMOVED by owner decision)
+
+> REMOVED by the owner's decision, 2026-12-21: the rule, fog memory, the chart's veil and ghosts and the
+> HUD's fog filters are gone (`tea-race-design.md`, build log). The section below is kept as the record.
 
 - **Rule (AUTHORED).** You see a rival ship only within `FOG_SIGHT` sail points (proposed 6) of one of
   your ships, or at a port where you keep an agent, or at your home port. Elsewhere you see where she was

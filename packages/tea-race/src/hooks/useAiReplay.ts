@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react';
 import { processAction, runAiTurn } from '../sim/actions';
 import { paced, usePace, useSkipOnInput, useSteps } from '../lib/motion';
 import type { GameAction, GameState } from '../sim/types';
-import { fogNarration, fogViewOf } from '../components/hud/fog';
 
 /**
  * Replays the computer captains' turns on screen, step by step, after the player ends a turn.
@@ -32,12 +31,6 @@ export interface ReplayFrame {
   text: string;
   /** How long this step holds the screen, at full pace, before the next. */
   holdMs: number;
-  /**
-   * Under fog of the sea: how many of this captain's steps, one after another, happened out of the
-   * viewer's sight and are shown as this one frame ("3 moves out of sight"). Absent for a step the
-   * viewer could see; `text` is then already the summary, safe to print as it is.
-   */
-  unseen?: number;
 }
 
 /** Long enough to follow, short enough that three rivals take a few seconds, not a minute. */
@@ -46,52 +39,6 @@ const HOLD: Partial<Record<GameAction['type'], number>> = {
   SAIL_TO: 800,
 };
 const HOLD_DEFAULT = 400;
-/** A run of unseen steps holds about as long as one passage: there is nothing to watch. */
-const HOLD_UNSEEN = 900;
-
-/** Whether the viewer could have seen this step happen (fog off, her own step, or the ship in sight). */
-function stepUnseen(frame: ReplayFrame, viewerId: string | null): boolean {
-  if (!viewerId || frame.captainId === viewerId) return false;
-  const fog = fogViewOf(frame.state, viewerId);
-  if (!fog.visible) return false;
-  const shipId = 'shipId' in frame.action ? (frame.action.shipId as string | undefined) : undefined;
-  return fogNarration(fog, frame.text, { type: frame.action.type, shipId }, viewerId, frame.state.ships).hidden;
-}
-
-function unseenText(run: ReplayFrame[]): string {
-  if (run.length > 1) return `${run.length} moves out of sight.`;
-  return run[0].action.type === 'SAIL_TO' ? 'A ship puts to sea out of sight.' : 'A ship moves out of sight.';
-}
-
-/**
- * Folds each run of one captain's consecutive steps that the viewer could not see into one frame
- * holding the run's last state, so fog shows "3 moves out of sight" once rather than three vague
- * frames. A pure function of the frames and the viewer: the replay stays deterministic. With fog off
- * every step is seen and the frames come back unchanged.
- */
-export function groupUnseen(frames: ReplayFrame[], viewerId: string | null): ReplayFrame[] {
-  const out: ReplayFrame[] = [];
-  let run: ReplayFrame[] = [];
-  const flush = () => {
-    if (run.length === 0) return;
-    const last = run[run.length - 1];
-    out.push({ ...last, text: unseenText(run), holdMs: HOLD_UNSEEN, unseen: run.length });
-    run = [];
-  };
-  let changed = false;
-  for (const f of frames) {
-    if (stepUnseen(f, viewerId)) {
-      changed = true;
-      if (run.length > 0 && run[0].captainId !== f.captainId) flush();
-      run.push(f);
-    } else {
-      flush();
-      out.push(f);
-    }
-  }
-  flush();
-  return changed ? out : frames;
-}
 
 function narrate(before: GameState, after: GameState, action: GameAction, captainId: string): string {
   const name = after.captains.find(c => c.id === captainId)?.name ?? 'A rival';
@@ -173,11 +120,7 @@ export interface AiReplay {
   skip: () => void;
 }
 
-/**
- * `viewerId` is the human captain the screen is shown to; under fog the steps she could not see are
- * grouped (`groupUnseen`). Pass null to show every step.
- */
-export function useAiReplay(state: GameState | null, viewerId: string | null = null): AiReplay {
+export function useAiReplay(state: GameState | null): AiReplay {
   const pace = usePace();
   // The state the player ended the turn from, set by `arm` in the same event as the END_TURN
   // dispatch, so both land in one render.
@@ -198,8 +141,7 @@ export function useAiReplay(state: GameState | null, viewerId: string | null = n
     setSeen(state);
     if (state && armed && state !== armed) {
       setArmed(null);
-      const raw = armed.id === state.id && paced(1000, pace) > 0 ? replayFrames(armed, state) : null;
-      const f = raw ? groupUnseen(raw, viewerId) : null;
+      const f = armed.id === state.id && paced(1000, pace) > 0 ? replayFrames(armed, state) : null;
       setReplay(f ? { key: (replay?.key ?? 0) + 1, frames: f } : null);
     } else if (!armed && playing) {
       // The state moved on for some other reason (a load, the player acting): drop the replay.

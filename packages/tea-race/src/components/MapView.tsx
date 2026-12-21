@@ -13,19 +13,18 @@ import { CloudLayer, Grain, Gulls, SEA_LIFE_SPOTS, SeaLife, Vignette } from './m
 import { useBakedChart } from './map/bake';
 import { StormCell, WeatherDefs } from './map/Weather';
 import Pulse, { type PulseKind } from './map/Pulse';
-import SeaFog from './map/SeaFog';
-import ShipIntel, { GhostIntel, ghostSummary, intelSummary, landable } from './map/ShipIntel';
+import ShipIntel, { intelSummary, landable } from './map/ShipIntel';
 import { Swords, ZoomGlyph } from './map/glyphs';
 import { propsEqual } from './map/memoEq';
-import { berthTag, fanSea, shiftTag, roadsSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, ghostBox, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
+import { berthTag, fanSea, shiftTag, roadsSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { FLAG } from './map/morph';
 import { destinationOf } from '../sim/movement';
 import { planFastestRoute, stormRating, windFor, type Season } from '../sim/weather';
 import { easeInOut, paced, usePace, useSkipOnInput, useTween } from '../lib/motion';
 import { piracyRating } from '../sim/hazards';
-import { FOG_SIGHT, RENOWN_FAMOUS, RENOWN_SMART, SHIP_CLASSES, DEFAULT_SHIP_CLASS, slotsOf } from '../sim/rules';
-import type { Captain, Contract, GoodId, PortId, Ship } from '../sim/types';
+import { RENOWN_FAMOUS, RENOWN_SMART, SHIP_CLASSES, DEFAULT_SHIP_CLASS, slotsOf } from '../sim/rules';
+import type { Captain, Contract, PortId, Ship } from '../sim/types';
 
 interface MapViewProps {
   ships: Ship[];
@@ -92,39 +91,6 @@ interface MapViewProps {
    * (`captain.agents`).
    */
   agentPorts?: PortId[];
-  /**
-   * Fog of the sea (bible 8.1), computed by the caller from `visibleShipIds` in sim/fog.ts. A Set:
-   * rival ships not in it are not drawn at all (no sprite, name, card, float or berth place), and a
-   * soft veil lies over the water beyond the viewer's sight. Null or absent: everything is visible
-   * and nothing is veiled, exactly as before. The viewer's own ships are always drawn.
-   */
-  visibleShipIds?: Set<string> | null;
-  /**
-   * Under fog, the clear radius around each sight point, in chart units. Defaults to
-   * `FOG_SIGHT_RADIUS` (FOG_SIGHT sail points converted to chart units).
-   */
-  sightRadius?: number;
-  /** Under fog, ports the viewer also sees from (home port, agents), each cleared like a ship. */
-  sightPorts?: PortId[];
-  /**
-   * Fog memory (bible 8.1): where the viewer last saw each rival now out of sight, computed by the
-   * caller from `lastSightings` in sim/fog.ts. Drawn as a faded ghost with a dashed outline and a
-   * small "R7" round tag at the last sighting; its hover or focus card shows what she carried and
-   * where she was bound then, marked "as last seen". A ghost whose ship is in sight is skipped.
-   * Never read from `ships`: a hidden ship's hold stays hidden.
-   */
-  ghosts?: ChartGhost[];
-  /**
-   * Under fog, the ports the viewer has visited (null or absent: fog off, every name at full
-   * strength). Unvisited ports' names are drawn at half strength (still 3:1 on their halo).
-   */
-  visitedPorts?: Set<string> | null;
-  /**
-   * Under fog, the round of the prices the viewer knows for a port (`portMemory` in sim/fog.ts),
-   * or null when the viewer sees it live or has never seen it. The port card then says "Prices as
-   * of round N", or, for a port neither seen nor visited, that the prices are the list prices.
-   */
-  portRoundSeen?: (portId: PortId) => number | null;
   /** Contested quays (bible 8.2): ports where two ships are bidding for a berth; the fort flies crossed pennants. */
   contestedPorts?: PortId[];
   /** Escorts and privateers (bible 8.3): ships with an escort hired for the passage; a small sloop sails in company, astern. */
@@ -143,23 +109,6 @@ interface MapViewProps {
   berthInfo?: (portId: PortId) => { berths: number; berthed: number; waiting: number } | null;
 }
 
-/**
- * A rival out of sight, as last seen (fog memory). `at` is a point in chart units (her place on a
- * leg, one world copy) or the port she lay at. `cargo` and `destination` are what she carried and
- * where she was bound when seen; `label` overrides the "R7" round tag.
- */
-export interface ChartGhost {
-  shipId: string;
-  captainId: string;
-  at: { x: number; y: number } | { portId: string };
-  round: number;
-  label?: string;
-  /** Her name (public); otherwise read from the fleet list. */
-  name?: string;
-  cargo?: GoodId[];
-  destination?: PortId | null;
-}
-
 export interface ViewRect {
   x: number;
   y: number;
@@ -168,27 +117,6 @@ export interface ViewRect {
   worldW: number;
   worldH: number;
 }
-
-/**
- * Fog of the sea's sight, in chart units. The rule (sim/fog.ts) measures sight as FOG_SIGHT sail
- * points along the lanes; the chart can only paint circles, so it converts with the chart's average
- * length of one sail point (every leg's drawn length, the short way round the wrap, over the sum of
- * their sail-point distances). The circles therefore approximate a lane distance: a rival just inside
- * a circle may be out of sight by the lanes and the reverse; which ships are drawn always follows
- * the rule (`visibleShipIds`), never the circle.
- */
-export const FOG_SIGHT_RADIUS = (() => {
-  let units = 0;
-  let points = 0;
-  for (const leg of LEGS) {
-    const a = PORT_POINTS[leg.a];
-    const b = PORT_POINTS[leg.b];
-    if (!a || !b || !(leg.distance > 0)) continue;
-    units += Math.hypot(wrapDx(a.x, b.x), b.y - a.y);
-    points += leg.distance;
-  }
-  return points > 0 ? (units / points) * FOG_SIGHT : 160;
-})();
 
 /** Names on the chart follow the light or dark mode: the HUD's ink, on its own halo token. */
 const INK = UI.text;
@@ -233,7 +161,7 @@ interface Stack {
 }
 
 export default function MapView({
-  ships: allShips,
+  ships,
   captains,
   contracts,
   selectedShipId,
@@ -255,12 +183,6 @@ export default function MapView({
   selectedShipIds,
   struckPorts,
   agentPorts,
-  visibleShipIds = null,
-  sightRadius = FOG_SIGHT_RADIUS,
-  sightPorts,
-  ghosts,
-  visitedPorts = null,
-  portRoundSeen,
   contestedPorts,
   escorted,
   privateers,
@@ -283,9 +205,6 @@ export default function MapView({
   /** A crowd of ships at sea whose list is open (its key: the crowd's ship ids). */
   const [seaHover, setSeaHover] = useState<string | null>(null);
   const [seaPinned, setSeaPinned] = useState<string | null>(null);
-  /** A ghost (fog memory) under the pointer, holding focus or pinned by a hold. */
-  const [hoveredGhost, setHoveredGhost] = useState<string | null>(null);
-  const [pinnedGhost, setPinnedGhost] = useState<string | null>(null);
   /** The marquee drawn by a box selection: moved directly, so a drag never re-renders the chart. */
   const marqueeRef = useRef<HTMLDivElement | null>(null);
   const baked = useBakedChart();
@@ -336,45 +255,6 @@ export default function MapView({
   // never swells to fill the screen and a name never shrinks past reading.
   const lift =
     scale > 0 ? Math.min(MAX_PX_PER_UNIT, Math.max(MIN_PX_PER_UNIT, scale * view.zoom)) / (scale * view.zoom) : 1;
-
-  /**
-   * The ships the viewer can see. Under fog of the sea a rival outside sight is simply not on this
-   * chart: everything below (berths, names, cards, floats, the focus layer, the port card) reads
-   * this list, so nothing betrays her. Without fog it is every ship, the same array.
-   */
-  const ships = useMemo(
-    () => (visibleShipIds ? allShips.filter(s => s.ownerId === viewerId || visibleShipIds.has(s.id)) : allShips),
-    [allShips, visibleShipIds, viewerId],
-  );
-
-  /**
-   * Under fog, the points the viewer sees from: each of their own ships where she truly is (her
-   * quay, or her place on the leg), and the ports passed in `sightPorts`. One world copy, chart units.
-   */
-  const fogOn = visibleShipIds != null;
-  const sightKey = (sightPorts ?? []).join(',');
-  const sightCentres = useMemo(() => {
-    if (!fogOn) return [];
-    const out: { x: number; y: number }[] = [];
-    for (const s of allShips) {
-      if (s.ownerId !== viewerId) continue;
-      const c = s.location ? PORT_POINTS[s.location] : shipCentre(s, 0, 1);
-      if (c) out.push({ x: c.x, y: c.y });
-    }
-    for (const id of sightKey ? sightKey.split(',') : []) {
-      const p = PORT_POINTS[id as PortId];
-      if (p) out.push({ x: p.x, y: p.y });
-    }
-    return out;
-  }, [fogOn, allShips, viewerId, sightKey]);
-  /** Whether a chart point lies within sight (always, without fog), the short way round the wrap. */
-  const inSight = (x: number, y: number) =>
-    !fogOn ||
-    sightCentres.some(c => {
-      let dx = Math.abs(c.x - x) % VB_WIDTH;
-      if (dx > VB_WIDTH / 2) dx = VB_WIDTH - dx;
-      return Math.hypot(dx, c.y - y) <= sightRadius;
-    });
 
   const colourOf = useMemo(
     () => Object.fromEntries(captains.map(c => [c.id, c.colour])),
@@ -677,7 +557,7 @@ export default function MapView({
   useEffect(() => {
     if (!pulse || pulse.nonce === lastPulse.current) return;
     lastPulse.current = pulse.nonce;
-    if (!PORT_POINTS[pulse.portId as PortId] && !(pulse.shipId && allShips.some(sh => sh.id === pulse.shipId))) return;
+    if (!PORT_POINTS[pulse.portId as PortId] && !(pulse.shipId && ships.some(sh => sh.id === pulse.shipId))) return;
     const item = { ...pulse };
     setPulses(list => [...list.filter(x => x.nonce !== item.nonce), item].slice(-6));
     const life = Math.max(900, paced(1300, pace));
@@ -701,7 +581,7 @@ export default function MapView({
   const box = useRef<{ x0: number; y0: number; x1: number; y1: number; armed: boolean; additive: boolean } | null>(null);
   const holdTimer = useRef<number | null>(null);
   /** What a held press started on, for the card it pins when the finger lifts without moving. */
-  const holdOn = useRef<{ port: PortId | null; ship: string | null; ghost?: string | null }>({ port: null, ship: null });
+  const holdOn = useRef<{ port: PortId | null; ship: string | null }>({ port: null, ship: null });
   /** Set when a hold has done its work, so the click that follows it is swallowed. */
   const swallowClick = useRef(false);
   const clearHold = () => {
@@ -755,7 +635,6 @@ export default function MapView({
     swallowClick.current = false;
     if (pinnedPort) setPinnedPort(null);
     if (pinnedShip) setPinnedShip(null);
-    if (pinnedGhost) setPinnedGhost(null);
     // A tap anywhere but a quay's names closes a list a tap opened.
     if (stackPinned && !(e.target as Element | null)?.closest?.('[data-berth-tag], [data-roads-tag]')) setStackPinned(null);
     if (seaPinned && !(e.target as Element | null)?.closest?.('[data-sea-tag]')) setSeaPinned(null);
@@ -768,7 +647,6 @@ export default function MapView({
       holdOn.current = {
         port: (t?.getAttribute?.('data-port-hit') as PortId | null) ?? null,
         ship: t?.getAttribute?.('data-ship-hit') ?? null,
-        ghost: t?.getAttribute?.('data-ghost-hit') ?? null,
       };
       if (e.pointerType === 'mouse') {
         if (e.shiftKey && onBoxSelect) {
@@ -782,11 +660,10 @@ export default function MapView({
           if (pointers.current.size !== 1 || travelled.current > DRAG_THRESHOLD) return;
           box.current = { x0: at.x, y0: at.y, x1: at.x, y1: at.y, armed: true, additive: false };
           swallowClick.current = true;
-          const { port, ship, ghost } = holdOn.current;
+          const { port, ship } = holdOn.current;
           // A hold on a port or ship shows its card at once; a drag from here becomes a box.
           if (port) setPinnedPort(port);
           else if (ship) setPinnedShip(ship);
-          else if (ghost) setPinnedGhost(ghost);
         }, LONG_PRESS_MS);
       }
     }
@@ -1134,66 +1011,6 @@ export default function MapView({
   };
 
   /**
-   * Fog memory: where each ghost is drawn. A ghost at a port takes the next berth after the ships
-   * really there; one at sea sits at her last-seen point. Ghosts of ships in sight are skipped.
-   * Only her name and class are read from the full fleet (both public); her cargo and course come
-   * from the ghost alone.
-   */
-  const ghostSpots = useMemo(() => {
-    const out: { g: ChartGhost; c: { x: number; y: number }; name: string; ship: Ship | undefined }[] = [];
-    if (!ghosts?.length) return out;
-    const seen = new Set(ships.map(s => s.id));
-    const perPort: Record<string, number> = {};
-    // A ghost at sea that would lie on a live ship (or an earlier ghost) steps a little aside, so its
-    // dashed outline never rings a live sprite: a display nudge, her sighting is unchanged.
-    const taken: Box[] = [];
-    for (const s of ships) {
-      const c = centreOf(s);
-      if (c) taken.push(spriteBox(c, lift));
-    }
-    // Port names on their usual side count for a little: a ghost would rather not sit on one.
-    const names: Box[] = PORTS.map(port => {
-      const pt = PORT_POINTS[port.id];
-      const b = labelBox(port.labelSide as 'n' | 's' | 'e' | 'w', port.name.toUpperCase(), lift).box;
-      return { x0: pt.x + b.x0, y0: pt.y + b.y0, x1: pt.x + b.x1, y1: pt.y + b.y1 };
-    });
-    const clash = (c: { x: number; y: number }) => {
-      const b = ghostBox(c, lift);
-      let h = 0;
-      for (const t of taken) h += overlap(b, t);
-      for (const t of names) h += overlap(b, t) * 0.6;
-      return h;
-    };
-    for (const g of ghosts) {
-      if (seen.has(g.shipId) || g.captainId === viewerId) continue;
-      let c: { x: number; y: number } | null = null;
-      if ('portId' in g.at) {
-        const pid = g.at.portId;
-        const p = PORT_POINTS[pid];
-        if (!p) continue;
-        const k = ships.filter(s => s.location === pid).length + (perPort[pid] = (perPort[pid] ?? -1) + 1);
-        c = { x: p.x + (13 + k * 10) * lift, y: p.y - (13 + k * 7) * lift };
-      } else if (Number.isFinite(g.at.x) && Number.isFinite(g.at.y)) {
-        const base = { x: ((g.at.x % VB_WIDTH) + VB_WIDTH) % VB_WIDTH, y: g.at.y };
-        let best = base;
-        let bestHit = clash(base);
-        for (const [dx, dy] of [[0, 34], [0, -34], [-36, 0], [36, 0], [-36, 34], [36, 34], [-36, -34], [36, -34]]) {
-          if (bestHit === 0) break;
-          const t = { x: base.x + dx * lift, y: base.y + dy * lift };
-          const h = clash(t);
-          if (h < bestHit) { best = t; bestHit = h; }
-        }
-        c = best;
-      }
-      if (!c) continue;
-      taken.push(ghostBox(c, lift));
-      const ship = allShips.find(s => s.id === g.shipId);
-      out.push({ g, c, name: g.name ?? ship?.name ?? 'A rival ship', ship });
-    }
-    return out;
-  }, [ghosts, ships, allShips, berths, seaFan, lift, viewerId]);
-
-  /**
    * Names of ships at sea (map/labels.ts `layoutSeaNames`): each placed clear of every sprite and of
    * the names already placed, stepping off with a leader line where it must; three or more ships
    * whose sprites touch share one name with a "+N" chip, like a crowded quay.
@@ -1218,10 +1035,9 @@ export default function MapView({
         colour: colourOf[s.ownerId] ?? NO_COLOUR,
       });
     }
-    for (const gs of ghostSpots) sprites.push({ id: `ghost:${gs.g.shipId}`, box: ghostBox(gs.c, lift) });
     const fixed = stacks.map(st => stackGeom(st).box);
     return layoutSeaNames(sea, sprites, fixed, lift, seaOpen, hoveredShip);
-  }, [ships, berths, seaFan, lift, viewerId, nameOf, colourOf, selectedSet, ghostSpots, stacks, places, seaOpen, hoveredShip]);
+  }, [ships, berths, seaFan, lift, viewerId, nameOf, colourOf, selectedSet, stacks, places, seaOpen, hoveredShip]);
 
   /**
    * Where every port's name goes this render, clear of the ships, their names and the quays' names
@@ -1236,14 +1052,13 @@ export default function MapView({
       // In port her name belongs to the quay's tag (below); at sea it is wherever the sea layout put it.
       obstacles.push({ id: s.id, sprite: spriteBox(c, lift), name: s.location ? null : seaLayout.names[s.id]?.box ?? null, keep });
     }
-    for (const gs of ghostSpots) obstacles.push({ id: `ghost:${gs.g.shipId}`, sprite: ghostBox(gs.c, lift), name: null, keep: true });
     for (const b of seaLayout.boxes) if (b.id.startsWith('sea:')) obstacles.push({ id: b.id, sprite: b.box, name: null, keep: true });
     for (const st of stacks) {
       const g = stackGeom(st);
       obstacles.push({ id: st.roads ? st.key : `berth:${st.port}`, sprite: g.box, name: null, keep: true });
     }
     return layoutLabels(obstacles, lift);
-  }, [ships, berths, seaFan, lift, selectedSet, hoveredShip, stacks, places, seaLayout, ghostSpots]);
+  }, [ships, berths, seaFan, lift, selectedSet, hoveredShip, stacks, places, seaLayout]);
 
   /** The selected ship is drawn last, so her ring and sails sit over any neighbour's. */
   const drawOrder = useMemo(
@@ -1399,9 +1214,9 @@ export default function MapView({
   /**
    * One copy of the world's in-map content (the coasts are drawn beneath, for every copy), in four
    * parts, each drawn into its own layer (see the layer notes at the return below):
-   *   `base`  the sea's still furniture (lanes, distances, wind, pirate marks), under the fog;
-   *   `life`  its moving furniture (landmarks, sea life, storm cells), under the fog;
-   *   `mid`   the plotted course, the ports' forts and hit targets, gulls, ghosts and ships, over it;
+   *   `base`  the sea's still furniture (lanes, distances, wind, pirate marks);
+   *   `life`  its moving furniture (landmarks, sea life, storm cells);
+   *   `mid`   the plotted course, the ports' forts and hit targets, gulls and ships;
    *   `top`   every name and tag, pulses and floating money, over the ships.
    */
   const visLeft = (offset: number) => (insetL - view.panX) / view.zoom - offset;
@@ -1655,21 +1470,6 @@ export default function MapView({
           chequered finish flag as the one separate mark. */}
       {race && root(`finish:${offset}`, offset, <FinishFlag port={race.finish} lift={lift} />)}
 
-      {/* Fog memory: rivals out of sight where they were last seen, under the live ships. */}
-      {ghostSpots.length > 0 && root(`ghosts:${offset}`, offset, <>{ghostSpots.map(gs => (
-        <GhostMarker
-          key={`ghost:${gs.g.shipId}`}
-          ghost={gs.g}
-          x={gs.c.x}
-          y={gs.c.y}
-          colour={colourOf[gs.g.captainId] ?? NO_COLOUR}
-          shipClass={gs.ship?.shipClass}
-          hovered={hoveredGhost === gs.g.shipId || pinnedGhost === gs.g.shipId}
-          lift={lift}
-          onHover={setHoveredGhost}
-        />
-      ))}</>)}
-
       {drawOrder.map(ship => { const at = centreOf(ship); return root(`ship:${ship.id}:${offset}`, offset,
         <ShipMarker
           ship={ship}
@@ -1799,15 +1599,10 @@ export default function MapView({
             sx += px / zs;
           }
           const strong = port.home || contractPorts.has(port.id);
-          // Under fog, a port the viewer has never visited is named at half strength: the ink is
-          // mixed into its own halo (the halo stays whole), which keeps it above 3:1 in both modes.
-          const unvisited = visitedPorts != null && !visitedPorts.has(port.id) && hoveredPort !== port.id;
           return (
             <text
               key={port.id}
               data-port-label={port.id}
-              data-port-unvisited={unvisited ? '' : undefined}
-              fillOpacity={unvisited ? 0.55 : 1}
               x={p.x + lab.dx + sx}
               y={p.y + lab.dy}
               fill={INK}
@@ -1833,8 +1628,7 @@ export default function MapView({
         const at = pu.shipId ? ships.find(sh => sh.id === pu.shipId) : undefined;
         const sc = at ? centreOf(at) : null;
         const p = sc ? { x: sc.x, y: sc.y - 6 * lift } : PORT_POINTS[pu.portId as PortId];
-        // Under fog a rival's doings at a port out of sight are not seen.
-        if (!p || !inSight(p.x, p.y)) return null;
+        if (!p) return null;
         return (
           <g key={pu.nonce} transform={`translate(${p.x} ${p.y - 3 * lift}) scale(${lift})`} data-map-pulse={pu.kind}>
             <Pulse kind={pu.kind} colour={pu.colour} />
@@ -1955,9 +1749,7 @@ export default function MapView({
           fortInfo.landNow.has(port.id) ? ', your ship can land a commission here' : ''
         }${fortInfo.race.has(port.id) ? ', a tea race port' : ''}${fortInfo.struck.has(port.id) ? ', shut by a strike' : ''}${
           fortInfo.errand.has(port.id) ? ', your dispatches are for here' : ''
-        }${fortInfo.agent.has(port.id) ? ', your agent is here' : ''}${fortInfo.contested.has(port.id) ? ', ships are bidding for its berths' : ''}${
-          visitedPorts != null && !visitedPorts.has(port.id) ? ', not visited yet' : ''
-        }. Press Enter to plot a course here.`,
+        }${fortInfo.agent.has(port.id) ? ', your agent is here' : ''}${fortInfo.contested.has(port.id) ? ', ships are bidding for its berths' : ''}. Press Enter to plot a course here.`,
         act: () => onPortClick(port.id),
         enter: () => { setHoveredPort(port.id); reveal(p.x, p.y); },
       });
@@ -1978,19 +1770,6 @@ export default function MapView({
           : intelSummary(ship, captain, contracts),
         act: () => onShipClick?.(ship.id),
         enter: () => { setHoveredShip(ship.id); reveal(c.x, c.y); },
-      });
-    }
-    for (const gs of ghostSpots) {
-      const o = nearestCopy(gs.c.x);
-      const id = gs.g.shipId;
-      items.push({
-        key: `ghst:${id}`,
-        x: gs.c.x + o,
-        y: gs.c.y - 8 * lift,
-        r: 14 * lift,
-        label: ghostSummary(ghostFacts(gs), captains.find(k => k.id === gs.g.captainId)),
-        act: () => {},
-        enter: () => { setHoveredGhost(id); reveal(gs.c.x, gs.c.y); },
       });
     }
     items.sort((a, b) => a.x - b.x || a.y - b.y);
@@ -2018,12 +1797,11 @@ export default function MapView({
                 role="button"
                 aria-label={it.label}
                 aria-describedby={kind === 'port' && focusKey === it.key ? 'tr-map-port-card' : undefined}
-                {...(kind === 'port' ? { 'data-port-focus': id } : kind === 'ghst' ? { 'data-ghost-focus': id } : { 'data-ship-focus': id })}
+                {...(kind === 'port' ? { 'data-port-focus': id } : { 'data-ship-focus': id })}
                 onFocus={() => { setFocusKey(it.key); it.enter(); }}
                 onBlur={() => {
                   setFocusKey(k => (k === it.key ? null : k));
                   if (kind === 'port') setHoveredPort(h => (h === id ? null : h));
-                  else if (kind === 'ghst') setHoveredGhost(h => (h === id ? null : h));
                   else setHoveredShip(h => (h === id ? null : h));
                 }}
                 onKeyDown={e => {
@@ -2053,16 +1831,6 @@ export default function MapView({
     return { ship, x: (view.panX + (c.x + o) * view.zoom) * scale, y: (view.panY + (c.y - 10 * lift) * view.zoom) * scale };
   })();
 
-  /** Fog memory: the card over a ghost under the pointer, holding focus or pinned, in pane pixels. */
-  const ghostCard = (() => {
-    const shown = hoveredGhost ?? pinnedGhost;
-    if (!shown || scale <= 0 || dragging) return null;
-    const gs = ghostSpots.find(k => k.g.shipId === shown);
-    if (!gs) return null;
-    const o = nearestCopy(gs.c.x);
-    return { gs, x: (view.panX + (gs.c.x + o) * view.zoom) * scale, y: (view.panY + (gs.c.y - 10 * lift) * view.zoom) * scale };
-  })();
-
   /** The hover card's place in pane pixels: the copy of the port nearest the middle of the pane. */
   const shownPort = hoveredPort ?? pinnedPort;
   const tip = (() => {
@@ -2088,11 +1856,10 @@ export default function MapView({
    *
    *   base   sea bands, land, coasts, graticule, lanes, distances, wind and pirate marks (still)
    *   life   landmarks, whales and dolphins, storm cells (loops)
-   *   fog    the fog-of-the-sea veil and its drifting wisps
-   *   mid    the plotted course, forts and their hit targets, gulls, ghosts, ships (loops)
+   *   mid    the plotted course, forts and their hit targets, gulls, ships (loops)
    *   top    names, tags, pulses, floats, the keyboard's focus layer, compass and cartouche
    *
-   * The first four are anchored: painted at `anchorRef`'s view onto a sheet larger than the pane by
+   * The first three are anchored: painted at `anchorRef`'s view onto a sheet larger than the pane by
    * a margin on every side, and moved by a CSS transform as the chart pans, so a pan only slides
    * bitmaps the compositor already holds. They repaint when the zoom or the pane changes, when the
    * pan has carried the sheet most of a margin, or when their own content changes. Nothing in them
@@ -2225,7 +1992,6 @@ export default function MapView({
         { 'aria-hidden': true, className: 'tr-map-layer tr-map-layer-base' },
       )}
       {anchoredStack('life', anchoredCopies.map(o => worldCopy(o, 'life')))}
-      {fogOn && anchoredSvg('fog', <SeaFog centres={sightCentres} radius={sightRadius} offsetsKey={anchoredKey} />, { 'aria-hidden': true })}
       {anchoredStack('mid', anchoredCopies.map(o => worldCopy(o, 'mid')))}
       <svg
         ref={svgRef}
@@ -2277,9 +2043,6 @@ export default function MapView({
           errand={fortInfo.errand.has(shownPort)}
           race={fortInfo.race.has(shownPort)}
           contested={fortInfo.contested.has(shownPort)}
-          fog={visitedPorts != null}
-          visited={visitedPorts == null || visitedPorts.has(shownPort)}
-          pricesAsOf={portRoundSeen ? portRoundSeen(shownPort) : null}
           berthCount={berthInfo?.(shownPort) ?? null}
           x={tip.x}
           y={tip.y}
@@ -2309,19 +2072,6 @@ export default function MapView({
         />
       )}
 
-      {ghostCard && !tip && !intel && (
-        <GhostIntel
-          ghost={ghostFacts(ghostCard.gs)}
-          captain={captains.find(c => c.id === ghostCard.gs.g.captainId)}
-          x={ghostCard.x}
-          y={ghostCard.y}
-          minX={inset?.left ?? 0}
-          maxX={size.w - (inset?.right ?? 0)}
-          paneH={size.h - (inset?.bottom ?? 0)}
-          minY={insetTopPx + 8}
-        />
-      )}
-
       {/* The box selection's marquee (Shift and drag, or hold and drag on touch). */}
       <div ref={marqueeRef} className="tr-map-marquee" aria-hidden="true" data-map-marquee="" />
 
@@ -2343,18 +2093,6 @@ export default function MapView({
 /** The viewBox of an anchored sheet: the pane in chart units, grown by the margins on every side. */
 function viewBoxOf(scale: number, w: number, h: number, mx: number, my: number): string {
   return `${(-mx / scale).toFixed(3)} ${(-my / scale).toFixed(3)} ${((w + 2 * mx) / scale).toFixed(3)} ${((h + 2 * my) / scale).toFixed(3)}`;
-}
-
-/** A ghost's card facts: her public name and hull, and the rest from the sighting alone. */
-function ghostFacts(gs: { g: ChartGhost; name: string; ship: Ship | undefined }) {
-  return {
-    shipName: gs.name,
-    shipClass: gs.ship?.shipClass,
-    round: gs.g.round,
-    portId: 'portId' in gs.g.at ? gs.g.at.portId : null,
-    cargo: gs.g.cargo,
-    destination: gs.g.destination ?? null,
-  };
 }
 
 /** Her class as a word in a sentence: "clipper", "barque", "Indiaman". */
@@ -2802,90 +2540,6 @@ function SeaNameLabel({
     </g>
   );
 }
-
-/**
- * A rival out of sight, where she was last seen (fog memory, bible 8.1): her sprite faded to 0.38
- * with no wake and no motion, a dashed outline round her so she is never mistaken for a live ship,
- * and a small "R7" tag with the round she was seen. Her hit area opens the ghost card.
- */
-const GhostMarker = memo(function GhostMarker({
-  ghost,
-  x,
-  y,
-  colour,
-  shipClass,
-  hovered,
-  lift,
-  onHover,
-}: {
-  ghost: ChartGhost;
-  x: number;
-  y: number;
-  colour: string;
-  shipClass?: Ship['shipClass'];
-  hovered: boolean;
-  lift: number;
-  onHover: (shipId: string | null) => void;
-}) {
-  const tag = ghost.label ?? `R${ghost.round}`;
-  const tagW = tag.length * 5.2 + 7;
-  return (
-    <g transform={`translate(${x} ${y}) scale(${lift})`} data-ghost-id={ghost.shipId} data-ghost-round={ghost.round}>
-      <g opacity={hovered ? 0.55 : 0.38} pointerEvents="none">
-        <ShipSprite
-          colour={colour}
-          facing="e"
-          selected={false}
-          hovered={false}
-          moving={false}
-          cargo={[]}
-          racing={false}
-          damaged={false}
-          animate={false}
-          phase={0}
-          shipClass={shipClass}
-          rival
-        />
-      </g>
-      {/* Two tones, as every mark on water: a dark keyline under a pale dashed face, so the
-          outline reads on light shallows and the night sea alike. */}
-      <rect x={-15} y={-26} width={34} height={33} rx={7} fill="none" stroke={MARK.selectEdge} strokeWidth={2.4} opacity={0.55} pointerEvents="none" />
-      <rect
-        x={-15}
-        y={-26}
-        width={34}
-        height={33}
-        rx={7}
-        fill="none"
-        stroke={hovered ? MARK.rivalRing : SEA.foam}
-        strokeWidth={1}
-        strokeDasharray="2.6 2.2"
-        opacity={hovered ? 1 : 0.9}
-        pointerEvents="none"
-        data-ghost-outline=""
-      />
-      <g transform="translate(19 7)" pointerEvents="none" data-ghost-tag="">
-        <rect x={-tagW} y={-5.5} width={tagW} height={11} rx={5.5} fill="var(--tr-card, #f8f1e0)" stroke={LINE.ink} strokeWidth={LINE.w} strokeDasharray="1.6 1.2" />
-        <text x={-tagW / 2} y={3} textAnchor="middle" fontFamily={FONT.ui} fontSize={7.5} fontWeight={700} fill={INK} style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {tag}
-        </text>
-      </g>
-      <rect
-        x={-15}
-        y={-26}
-        width={34}
-        height={33}
-        fill="transparent"
-        pointerEvents="all"
-        style={{ cursor: 'help' }}
-        data-ghost-hit={ghost.shipId}
-        onPointerEnter={() => onHover(ghost.shipId)}
-        onPointerLeave={() => onHover(null)}
-        onClick={e => e.stopPropagation()}
-      />
-    </g>
-  );
-}, propsEqual);
 
 /**
  * A quay's names (map/labels.ts `berthTag`): the ship named, in the chart's ink beside a pennant in

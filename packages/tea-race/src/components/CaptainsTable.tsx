@@ -10,7 +10,7 @@ import type { GameState } from '../sim/types';
 /**
  * Everyone's position, always visible. This is a board game: cash, shares and fleet are public,
  * and hiding them would make the race unplayable rather than tense — which is also why hotseat
- * here needs no per-player fog, only a pause between turns.
+ * here needs nothing hidden per player, only a pause between turns.
  */
 export default function CaptainsTable({ state }: { state: GameState }) {
   const active = state.captains[state.activeIndex];

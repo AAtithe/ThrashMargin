@@ -229,45 +229,12 @@ export interface Captain {
   /** The crew were refused shore leave and sail sullenly on her next roll. */
   sullen?: boolean;
   /**
-   * Fog of the sea, memory: each rival ship as this captain last saw her (`sim/fog.ts`). Written
-   * only while the fog is in force, so a game without it never carries the field. Capped at
-   * `SIGHTINGS_CAP` records.
-   */
-  sightings?: Record<ShipId, Sighting>;
-  /**
-   * Fog of the sea, memory: the ports her ships have lain at, with the round they last did and the
-   * quay's prices then. Written only while the fog is in force.
-   */
-  visited?: Record<PortId, PortVisit>;
-  /**
    * Port upgrades (`sim/upgrades.ts`): ports where her agent has grown into a warehouse (2) or a
    * wharf (3). Absent means agent only. Written only while the rule is in force.
    */
   establishments?: Record<PortId, 2 | 3>;
   /** Port upgrades: the lots in her warehouse at each port, in the order they went in. */
   warehouse?: Record<PortId, CargoLot[]>;
-}
-
-/** A rival ship as one captain last saw her. Positions as on `Ship`; `round` is when. */
-export interface Sighting {
-  round: number;
-  /** The port she lay at, or null at sea. */
-  location: PortId | null;
-  /** At sea: the leg she was on, and how far along it she had come. */
-  legFrom?: PortId;
-  legTo?: PortId;
-  legDistance?: number;
-  legMade?: number;
-  /** What was in her hold, good by good. */
-  hold: GoodId[];
-  /** Where she was bound (her route's last port), when at sea. */
-  bound?: PortId;
-}
-
-/** A port as one captain last saw it: the round, and what each good it supplies cost on the quay. */
-export interface PortVisit {
-  round: number;
-  prices: Record<GoodId, number>;
 }
 
 export interface ContractFill {
@@ -345,12 +312,6 @@ export interface Hazards {
   ramp?: boolean;
   /** The captain's letters: offers, errands, dilemmas and rivals' wagers that arrive by post. */
   letters?: boolean;
-  /**
-   * Fog of the sea: a captain sees a rival's ship only near one of her own ships, docked at a port
-   * where she keeps an agent, or at the home port (`sim/fog.ts`). Optional, absent meaning off, so
-   * every save written before it loads and plays exactly as it did.
-   */
-  fog?: boolean;
   /**
    * Contested quays: each port has only so many berths; a ship arriving at a full quay waits in
    * the roads, or bids to take the berth of a ship lying idle (`sim/quays.ts`). Optional, absent

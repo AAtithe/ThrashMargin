@@ -169,13 +169,6 @@ const SWITCHES: { key: keyof Hazards & string; group: SwitchGroup; name: string;
       'About one turn in six, a sealed letter: Admiralty dispatches to carry against a bond, a crew wanting shore leave, a yard with a slip free, a patron with money to lend, or a rival wagering she lands a commission before you. Every one a choice, and the stakes rise with the years.',
   },
   {
-    key: 'fog',
-    group: 'The world',
-    name: 'Fog of the sea',
-    blurb:
-      'You see rivals only near your own ships, at quays where you keep an agent, and at Liverpool. Where an unseen ship is, what she carries and where she is bound stay hidden, from you and from the computer captains alike. Arrives with the dangers.',
-  },
-  {
     key: 'privateers',
     group: 'The world',
     name: 'Escorts and privateers',
@@ -652,7 +645,7 @@ export default function Lobby() {
 const PRESET_PROMISE: Record<string, string> = {
   board: 'The 1988 game exactly: dice, five cards, ten shares.',
   merchant: 'Money, not weather: wages, loans, an exchange and a career.',
-  highSeas: 'Weather, not money: wind, storms, pirates and fog.',
+  highSeas: 'Weather, not money: wind, storms, pirates and privateers.',
   full: 'Everything, opened up level by level as you grow.',
 };
 
@@ -661,8 +654,8 @@ const CHIP_LIMIT = 5;
 /** Which of a preset's rules its chips lead with: the ones that make it that game. Others follow. */
 const CHIP_LEAD: Record<string, string[]> = {
   merchant: ['wages', 'loans', 'stocks', 'career', 'shipClasses'],
-  highSeas: ['weather', 'piracy', 'fog', 'encounters', 'ramp'],
-  full: ['career', 'ramp', 'fog', 'teaRace', 'stocks'],
+  highSeas: ['weather', 'piracy', 'encounters', 'privateers', 'ramp'],
+  full: ['career', 'ramp', 'teaRace', 'stocks', 'privateers'],
 };
 
 function PresetCards({ chosen, onChoose }: { chosen: PresetName | null; onChoose: (key: PresetName) => void }) {

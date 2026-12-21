@@ -119,10 +119,12 @@ Verification (lead)
 
 ### Phase 3: rules that make it play more like an RTS (each behind a toggle)
 
-- [x] Fog of the sea: you see rival ships only near your own ships (6 sail points), at quays where
+- [x] ~~Fog of the sea: you see rival ships only near your own ships (6 sail points), at quays where
       you keep an agent, and at the home port (`sim/fog.ts`, `fog`; staged with the dangers; rules
       side built 2026-12-20, see `tea-race-design.md` session 20; chart veil and HUD hiding are the
-      chart and HUD agents' part; last-seen ghosts and stale remote prices not yet built).
+      chart and HUD agents' part; last-seen ghosts and stale remote prices not yet built).~~
+      REMOVED by the owner's decision, 2026-12-21 (`tea-race-design.md`, build log, "Fog of the sea
+      removed"); git history before that change keeps it.
 - [x] Contested quays: berths per port (3 great, 2 elsewhere, home unlimited); a ship at a full
       quay waits in the roads or bids the harbour price to put out the ship lain longest idle
       (`sim/quays.ts`, `contested`; merchant's game and full race, staged with the race; rules side
@@ -298,17 +300,19 @@ Verification: drive 492,205 passed; tours 32 runs, 0 problems; check:ui 32/32; c
 - [x] Rival ships fly a plain triangle.
 - [x] The sim's victory log grammar.
 - [x] Landing and email pictures (G-42).
-- [x] Phase 3: fog of the sea.
+- [x] Phase 3: fog of the sea. (REMOVED by the owner's decision, 2026-12-21.)
 
 Still open:
 - [x] Ships at sea sailing close together still overlap each other's names (Cape Town and Bombay
       in the landing picture); retake the pictures once fixed.
 - [x] Fog memory: last-seen ghosts, unvisited ports at half strength, "prices as of round N"
       (sim side built 2026-12-20: `Captain.sightings` / `visited`, readers `lastSightings` and
-      `portMemory` in `sim/fog.ts`; see `tea-race-design.md` session 21).
+      `portMemory` in `sim/fog.ts`; see `tea-race-design.md` session 21). (REMOVED by the owner's
+      decision, 2026-12-21.)
 - [x] Fog: the rival intel card is not fog-aware on the HUD side; replay summarises unseen moves
-      one by one rather than "3 moves unseen".
-- [ ] Owner decision: fog sight of 6 sail points hides about 90% of rival ships at any moment.
+      one by one rather than "3 moves unseen". (REMOVED with fog, 2026-12-21.)
+- [x] Owner decision: fog sight of 6 sail points hides about 90% of rival ships at any moment.
+      (Decided 2026-12-21: fog removed altogether.)
 - [ ] Phase 3: contested quays, escorts and privateers, port upgrades (extend `hazards.agents`).
 - [x] Lobby presets as picture cards; collapsible panel sections.
 
@@ -332,7 +336,8 @@ check:loading 27/27.
 
 Still open:
 - [ ] Owner decision: contested quays on in new merchant games from turn one (bible table).
-- [ ] Owner decision: fog sight of 6 sail points hides about 90% of rival ships.
+- [x] Owner decision: fog sight of 6 sail points hides about 90% of rival ships. (Decided
+      2026-12-21: fog removed altogether.)
 - [ ] Ship names at the very left or right edge of a phone chart can be cut.
 - [ ] Two ships at almost the same spot overlap as sprites (names are kept apart).
 - [ ] The quay tag covers roads and berths together.
@@ -361,8 +366,8 @@ check:loading 27/27; npm run check all passed.
 
 Open:
 - [ ] Owner decisions: contested quays and port upgrades on in new merchant games from turn one;
-      fog sight 6 sail points; port upgrades at round 31 (no round-25 era); wake and pennant
-      flutter on the selected or hovered ship only (performance).
+      port upgrades at round 31 (no round-25 era); wake and pennant flutter on the selected or
+      hovered ship only (performance).
 - [ ] Safari does not animate CSS `d`: flags, blow, dolphins and gull wings stand still there.
 - [ ] Chart: warehouses and wharves not drawn yet (props listed by B); the harbour scene does not
       draw the warehouse.
@@ -370,4 +375,24 @@ Open:
 - [ ] Desktop: B with More closed anchors the buy picker off screen (older issue).
 - [ ] A captain with one ship, no shares, no cash and arrears has no exit (separate, measured
       change if wanted).
-- [ ] Hot-seat and fog screenshots for early word and the warehouse fog filter.
+- [ ] Hot-seat screenshots for early word. (The warehouse fog filter went with fog.)
+
+### Session 3 (2026-12-21): fog of the sea removed by the owner's decision
+
+The owner decided to remove fog of the sea entirely. The rule (`hazards.fog`, presets, stage, lobby
+row, API key), fog memory (`Captain.sightings` / `visited`), `sim/fog.ts`, the chart's veil and
+ghosts, unvisited ports' faded names and "prices as of round N", the HUD's fog filters (minimap,
+alert feed, chronicle, Gazette, event cards, replay grouping, the Fog chip and In force line) and
+RivalFleets' "out of sight" and "last seen" lines are gone; old saves drop the fields on load. The
+chart has four composited layers now (the fog layer went). Contested quays, privateers and port
+upgrades play exactly as they did in fog-off games. Details, and the harness's numbers before and
+after, in `tea-race-design.md`'s build log. The Phase 3 and fog memory items above are marked
+REMOVED rather than deleted, and the fog sight decision is off the open list.
+
+### Owner decisions, 2026-12-21
+
+- Fog of the sea: removed from the game (see the Session 3 entry above and tea-race-design.md).
+- [x] Merchant game keeps contested quays and port upgrades from the first turn.
+- [x] Port upgrades arrive in the full race at round 31 (era III); no round-25 stage is added.
+- [x] Wake and pennant flutter animate on the selected or hovered ship only (performance on slow
+      phones); every hull still bobs.

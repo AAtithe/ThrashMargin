@@ -195,17 +195,6 @@ export function IconDeclare({ size = 18 }: P) {
   );
 }
 
-/** Out of sight: a spyglass's ring crossed by drifting fog. */
-export function IconUnseen({ size = 16 }: P) {
-  return (
-    <Svg size={size}>
-      <circle cx={12} cy={12} r={7.5} fill="currentColor" fillOpacity={0.12} />
-      <path d="M3 10 C6 8.5 8 11.5 11 10 S16 8.5 21 10" />
-      <path d="M3 14.5 C6 13 8 16 11 14.5 S16 13 21 14.5" />
-    </Svg>
-  );
-}
-
 /** A contested quay: two hulls bow to bow at a bollard. */
 export function IconContested({ size = 16 }: P) {
   return (

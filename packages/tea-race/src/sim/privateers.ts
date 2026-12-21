@@ -12,7 +12,7 @@
  *    too) may take her owner's letter of marque at any quay (`TAKE_MARQUE`, `MARQUE_FEE`). A captain
  *    holds one letter at a time: taking it for another ship moves it. On her owner's turn, a
  *    privateer at sea may raise the flag (`RAID`) on a rival's laden ship on the same leg within
- *    `RAID_REACH` sail points that her owner can see (fog of the sea). A contested roll, 2d6 each:
+ *    `RAID_REACH` sail points. A contested roll, 2d6 each:
  *    the privateer adds her guns and renown, the defender her guns, escort and renown; ties go to
  *    the defender. On a win the privateer takes the defender's most valuable lot (dearest paid, first
  *    in the hold on a tie) into her own hold, and an insured defender is paid what the lot cost by
@@ -25,7 +25,6 @@
  * while it is on. Never in the faithful board.
  */
 import { routeRisk } from './hazards';
-import { visibleTo } from './fog';
 import { careerOn, hasSkill } from './career';
 import { seasonOf } from './weather';
 import {
@@ -134,20 +133,15 @@ export function raidGap(a: Ship, b: Ship): number {
 
 /**
  * The rival ships `shipId` could raise the flag on, on reach alone: at sea on her leg within
- * `RAID_REACH`, laden, not her owner's, and seen by her owner. Table order. Says nothing about
+ * `RAID_REACH`, laden, and not her owner's. Table order. Says nothing about
  * whether she herself may raid now (`raidRefusal`).
  */
 export function raidTargets(state: GameState, shipId: string): Ship[] {
   if (!privateersOn(state)) return [];
   const ship = state.ships.find(sh => sh.id === shipId);
   if (!ship || ship.location !== null) return [];
-  const seen = visibleTo(state, ship.ownerId);
   return state.ships.filter(
-    t =>
-      t.ownerId !== ship.ownerId &&
-      t.hold.length > 0 &&
-      (seen === null || seen.has(t.id)) &&
-      raidGap(ship, t) <= RAID_REACH,
+    t => t.ownerId !== ship.ownerId && t.hold.length > 0 && raidGap(ship, t) <= RAID_REACH,
   );
 }
 

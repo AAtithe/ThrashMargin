@@ -560,6 +560,63 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Fog of the sea removed by the owner's decision, 2026-12-21
+
+The owner decided to remove fog of the sea from the Tea Race entirely: every ship is in view of every
+captain again, as on the board. Sessions 20 and 21 below (the rule, and fog memory) are kept as the
+record; git history before this change keeps the code (`sim/fog.ts`, the chart's veil and ghosts, the
+HUD's fog filters, `testFog` and `testFogMemory`).
+
+- **The rule.** `Hazards.fog` is gone from the type, from every preset, from `RULE_LABELS`
+  (`EraBanner.tsx`), `RULE_NAMES` (`sim/actions.ts`), both era schedules' `brings` (`sim/eras.ts`), the
+  lobby's switches (that row only; the high seas and full race chips lead with privateers instead) and
+  the API's `HAZARD_KEYS`, so a create request carrying `fog` has it dropped by the server.
+  `FOG_SIGHT` is gone from `sim/rules.ts`.
+- **Fog memory.** `Captain.sightings`, `Captain.visited`, the `Sighting` and `PortVisit` types,
+  `rememberSea` (no longer called after each action or computer turn), `lastSightings` and
+  `portMemory`. `sim/fog.ts` is deleted: nothing needed any piece of it once every ship is visible.
+- **Old saves.** `migrateState` drops `fog` from `hazards` and `rampPlan` and `sightings`/`visited`
+  from every captain, touching only what carried them, so an old fog save loads and plays on with
+  every ship in view, and a save that never had them comes through exactly as it was. The harness's
+  new `testFogRetired` proves both, to a winner.
+- **The sim's readers, now "all visible", exactly as they behaved with fog off.** The AI reads rivals
+  directly again (`rivalsAhead`, the wager reckoning, the escort's rival-letter check); `reachFor`
+  lost its visibility filter; `quayOutlook` counts every ship at the quay and in its roads;
+  `raidTargets` lost its visibility test. Contested quays, privateers and port upgrades therefore play
+  exactly as they did in fog-off games: run against the code before this change with the presets'
+  fog switched off, the contested quays (full), both escorts and privateers lines and the port
+  upgrades (full) line give exactly the counts below, number for number.
+- **The screen.** Deleted `map/SeaFog.tsx` and `hud/fog.ts`. MapView lost `visibleShipIds`,
+  `sightRadius`, `sightPorts`, `ghosts`, `visitedPorts`, `portRoundSeen`, `FOG_SIGHT_RADIUS`,
+  `ChartGhost`, the ghost marker, card and keyboard targets, the unvisited ports' faded names and the
+  fog layer (base, life, mid and top remain); the port card lost "prices as of round N" and "not
+  visited". `ShipIntel` lost `GhostIntel`/`ghostSummary`, `labels.ts` lost `ghostBox`. The minimap
+  lost its ghosts and hiding; the alert feed, chronicle, Gazette and event cards read the whole log;
+  the replay (`useAiReplay`) lost its unseen grouping and "A ship moves out of sight" lines, and the
+  replay bar its fog glyph (`IconUnseen`); the resource bar's and alert feed's Fog chip and In force
+  line are gone (the remaining In force chips are now `.tr-rule-chip` / `.tr-inforce__rule`);
+  `useBoardEvents` lost `seesShip`; RivalFleets lost "out of sight", "last seen", `allShips` and
+  `lastSeen`. The `--tr-sea-fog` token, `HUD.seaFog` and the unused fog-drift keyframes went with
+  them. The closing scene's weather fog (`EndScene`, `--tr-fog-*`) is not this rule and stays.
+- **Harness.** `testFog`, `testFogMemory`, the fog ladder (`--fog-ladder`) and the privateers and port
+  upgrades fairness-under-fog audits are removed (without fog there is nothing hidden for a decision
+  to depend on), as are the privateers' "raid only on a ship her owner can see" and "RAID_REACH inside
+  FOG_SIGHT" checks. The purity scan of `src/sim/`, which lived inside `testFog`, is kept as its own
+  section (`testPurity`). The stall sweep keeps its seed names (`fog-ladder-125`, the `fog-ladder-N`
+  set): they are seeds, not the rule. Before: 492,640 checks, about 95 seconds. After: 492,478
+  checks, 0 failed, about 28 seconds (visibility was most of the run's cost).
+- **Summary lines.** Removed: "Fog of the sea", "Fog memory" and its save-size line. Byte-identical:
+  contested quays (merchant), the AI games table and every line under it. Port upgrades (merchant):
+  every count identical, the fog clause dropped, largest save 72,203 to 72,191 bytes (the preset's
+  `"fog":false,`, 12 bytes). Lines from presets that had fog on, whose computer captains now see every
+  rival, as their fog-off games always did: contested quays (full) 16,987 states, 16 arrivals in the
+  roads, 10 berthings, 2 bids, now 18,134, 36, 31, 15; escorts and privateers (high seas) 23,611
+  states, 211 escorts, 38 letters, 94 raids (46 won, 43 indemnified), 14 seizures, now 22,482, 290,
+  39, 65 (31, 30), 12; (full) 20,087, 111, 40, 60 (28, 27), 8, now 23,964, 274, 39, 65 (34, 31), 7;
+  port upgrades (full) 19,332 states, 15 warehouses, 8 wharves, 31 stored, 4 taken (2 landed), 7
+  wharf turns, 133 early word, 89,547 bytes, now 20,457, 17, 8, 33, 6 (3), 0, 347, 80,003. No stall:
+  `testNoStalls` passes for every preset.
+
 ### Session 24 (2026-12-21) — the merchant's game that never finished (AI, contested quays)
 
 A release blocker found in session 23: the merchant's game on seed `up-off` never ended. All four
@@ -955,6 +1012,9 @@ against the interface below.
 
 ### Session 21 (2026-12-20) — fog memory, and contested quays (phase 3, AUTHORED)
 
+> Fog of the sea was removed by the owner's decision on 2026-12-21 (see that entry at the top of
+> the build log); this entry is kept as the record.
+
 Two rules-engine pieces of the Command Deck's phase 3 (`tea-race-element-design.md` §8.1 and §8.2).
 The chart's ghosts, berth pips and anchored ships, and the HUD's Bid command, are the chart and HUD
 agents' work against the interfaces below.
@@ -1056,6 +1116,9 @@ agents' work against the interfaces below.
   everywhere but London is the obvious lever; nothing was tuned.
 
 ### Session 20 (2026-12-20) — fog of the sea (phase 3, AUTHORED)
+
+> Fog of the sea was removed by the owner's decision on 2026-12-21 (see that entry at the top of
+> the build log); this entry is kept as the record.
 
 The first of the Command Deck's phase 3 rules (`tea-race-element-design.md` §8.1), built in the rules
 engine; the chart's veil and the HUD's hidden rival lines are the chart and HUD agents' work against

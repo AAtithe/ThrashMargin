@@ -67,7 +67,6 @@ import { charterValue } from './charters';
 import { canLearn, careerOn, type SkillId } from './career';
 import { lettersOn, reachFor } from './letters';
 import { pointsToDestination } from './movement';
-import { visibleTo } from './fog';
 import { berthPrice, berthTarget, contestedOn, quayOutlook, turnsInRoads } from './quays';
 import { establishmentAt, upgradePrice, upgradeRefusal, upgradesOn, warehouseAt, warehouseRoom } from './upgrades';
 import {
@@ -255,12 +254,8 @@ interface Run {
  */
 function rivalsAhead(s: GameState, contract: Contract, mine: string, myDistance: number): number {
   let ahead = 0;
-  // Fog of the sea: only the rivals she can see. A ship out of sight is not counted at all, neither
-  // as ahead nor as behind: she plays the fog exactly as a human at the chart does.
-  const seen = visibleTo(s, mine);
   for (const ship of s.ships) {
     if (ship.ownerId === mine) continue;
-    if (seen && !seen.has(ship.id)) continue;
     if (!ship.hold.some(lot => lot.good === contract.good)) continue;
     const from = ship.location ?? ship.voyage?.route[ship.voyage.route.length - 1];
     if (!from) continue;
@@ -527,11 +522,7 @@ function letterAction(s: GameState, captain: Captain, spendable: number): GameAc
       const card = s.contracts.find(c => c.id === l.contractId);
       if (!card || !l.rivalId) return { type: 'ANSWER_LETTER', accept: false };
       const mine = reachFor(s, captain.id, card.good, card.destination);
-      // Under fog she judges the rival by the ships she can see; with none in sight she will not bet
-      // blind. With the fog off `seen` is null and this is exactly the old reckoning.
-      const seen = visibleTo(s, captain.id);
-      const theirs = reachFor(s, l.rivalId, card.good, card.destination, seen);
-      if (seen && !Number.isFinite(theirs)) return { type: 'ANSWER_LETTER', accept: false };
+      const theirs = reachFor(s, l.rivalId, card.good, card.destination);
       // Only a bet she expects to win, and can afford to lose.
       return { type: 'ANSWER_LETTER', accept: mine < theirs * 0.8 && spendable - (l.stake ?? 0) >= keep };
     }
@@ -799,7 +790,7 @@ function upgradeAction(s: GameState, captain: Captain, ships: Ship[]): GameActio
  * and she has a slot; put one ashore when no card wants it and it has sat aboard past her patience,
  * which beats the sea (the published rule forfeits all of it) and frees the slot for a card's cargo.
  * The two tests are each other's opposite, so she never stores and takes the same lot in one state.
- * She reads only her own warehouse and the public board, so it is fair under fog.
+ * She reads only her own warehouse and the public board.
  */
 function warehouseAction(s: GameState, captain: Captain, docked: Ship[]): GameAction | null {
   if (!upgradesOn(s)) return null;
@@ -916,7 +907,7 @@ function voyageAction(s: GameState, captain: Captain): GameAction | null {
  * harbour price when she has a commission to land here, or the source of her best run is here and
  * she can pay for the berth and the lot; otherwise a laden ship with a buyer elsewhere and an empty
  * one with a source elsewhere sail on; failing all that she waits for a berth to free. Reads only
- * the quay (public) and her own hold, so it plays as fair under fog as anything else.
+ * the quay (public) and her own hold.
  */
 function berthAction(s: GameState, captain: Captain, ships: Ship[], spendable: number): GameAction | null {
   if (!contestedOn(s)) return null;
@@ -998,14 +989,12 @@ function expectedPiracyLoss(s: GameState, ship: Ship, cash: number, escorted: bo
 
 /**
  * Hire an escort for a ship that has just cast off, when what it saves her in expected losses to
- * pirates (and to a rival privateer, when she can see one) is worth its fee and she can
+ * pirates (and to a rival privateer, when one is at sea) is worth its fee and she can
  * pay it and keep her trading float. Only captains who fit out (the gentle ones do not).
  */
 function escortAction(s: GameState, captain: Captain, ships: Ship[], spendable: number): GameAction | null {
   if (!privateersOn(s) || !levelOf(s, captain.id).fitsOut) return null;
-  // Only the privateers she can see: under fog a letter on a ship out of sight is not hers to know.
-  const seen = visibleTo(s, captain.id);
-  const rivalLetters = s.ships.some(sh => sh.ownerId !== captain.id && sh.marque && (seen === null || seen.has(sh.id)));
+  const rivalLetters = s.ships.some(sh => sh.ownerId !== captain.id && sh.marque);
   for (const ship of ships) {
     if (escortRefusal(s, ship.id) !== null || ship.hold.length === 0) continue;
     const fee = escortFee(s, ship);
@@ -1022,7 +1011,7 @@ function escortAction(s: GameState, captain: Captain, ships: Ship[], spendable: 
  * Raise the flag when it pays: the chance of the prize (worth twice what it cost when a card still
  * wants it, half otherwise, plus half again for taking it off a rival) against the repair and the
  * slower passages a beating costs. Never with a ship racing for the tea, never once she has declared.
- * Reads only rivals she can see (`raidTargets` goes through the fog).
+ * Targets come from `raidTargets`.
  */
 function raidAction(s: GameState, captain: Captain, ships: Ship[]): GameAction | null {
   if (!privateersOn(s) || s.declaration?.captainId === captain.id) return null;

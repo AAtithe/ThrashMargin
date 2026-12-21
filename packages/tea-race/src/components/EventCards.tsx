@@ -39,8 +39,7 @@ function isNotable(entry: LogEntry, viewerId: string | null): boolean {
       return entry.data?.fitting === 'marque' && entry.captainId !== viewerId;
     // Port upgrades (8.4). A warehouse or wharf built is news to everyone, the builder included (it is
     // a step up the ladder, and the card says what it brings); a rival putting a lot ashore or taking
-    // one aboard is news (fog has already dropped the lines about ships out of sight), the viewer's own
-    // is her own click.
+    // one aboard is news, the viewer's own is her own click.
     case 'agent':
       return isUpgradeLine(entry);
     case 'warehouse':

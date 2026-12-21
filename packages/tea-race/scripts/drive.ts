@@ -13,7 +13,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { activeCaptain, createInitialState, migrateState } from '../src/sim/state';
-import { SIGHTINGS_CAP, visibleTo, fogOn, lastSightings, portMemory, rememberSea, seesShip, sightDistance, visibleShipIds, withinSight } from '../src/sim/fog';
 import {
   GREAT_PORTS,
   berthPrice,
@@ -57,7 +56,7 @@ import {
 import { assetValue, processAction, runAiTurn } from '../src/sim/actions';
 import { nextAiAction } from '../src/sim/ai';
 import { HOME_PORT } from '../src/sim/content';
-import { ESCORT_FEE, FOG_SIGHT, MARQUE_FEE, RAID_REACH } from '../src/sim/rules';
+import { ESCORT_FEE, MARQUE_FEE, RAID_REACH } from '../src/sim/rules';
 import { PORT_BY_ID, GOOD_BY_ID, GOODS, distanceBetween } from '../src/sim/content';
 import {
   CARGO_FRESH_TURNS,
@@ -3037,26 +3036,16 @@ function testProgression() {
 }
 
 // ---------------------------------------------------------------------------
-// Fog of the sea (phase 3, `fog`)
+// Shared helpers for the phase 3 sections, and fog of the sea retired
 // ---------------------------------------------------------------------------
 
-/** A state's JSON with the fog switch taken out of its rules, for comparing fog off with absent. */
 /**
  * A plan without the privateers key: absent means off, so the sections written before escorts and
- * privateers (fog, contested quays) measure exactly the games, and the save bytes, they always did.
+ * privateers (contested quays) measure exactly the games, and the save bytes, they always did.
  */
 function noPrivateers<T extends Hazards>(h: T): Hazards {
   const { privateers: _p, ...rest } = h;
   return rest;
-}
-
-function withoutFogKey(s: GameState): string {
-  const strip = (h: Hazards | undefined) => {
-    if (!h) return h;
-    const { fog: _fog, ...rest } = h;
-    return rest;
-  };
-  return canonical({ ...s, hazards: strip(s.hazards), rampPlan: strip(s.rampPlan) });
 }
 
 /**
@@ -3082,586 +3071,51 @@ function deepFreeze<T>(o: T): T {
 }
 
 /**
- * Every hidden rival ship given a different hold and, at sea, a different destination: everything
- * the fog hides, changed, and nothing the fog shows (her position, so the visible set is the same).
+ * Fog of the sea was removed by the owner's decision (2026-12-21). A save written while it existed
+ * carries `fog` in its rules and plan and fog memory on its captains (`sightings`, `visited`): it
+ * must load with all of that dropped and play on to a winner, and a save that never had them must
+ * come through the migration exactly as it was.
  */
-function perturbHidden(s: GameState, viewer: string, seen: Set<string>): GameState {
-  const goods = s.contracts.map(c => c.good);
-  const dests = s.contracts.map(c => c.destination);
-  return {
-    ...s,
-    ships: s.ships.map((sh, i) => {
-      if (seen.has(sh.id)) return sh;
-      const hold = goods.slice(0, slotsOf(sh.shipClass)).map(good => ({
-        good, paid: 1, boughtAt: HOME_PORT, boughtOnTurn: s.turn,
-      }));
-      if (!sh.voyage) return { ...sh, hold };
-      const dest = dests.length > 0 ? dests[i % dests.length] : sh.voyage.route[0];
-      const ahead = sh.voyage.route[0];
-      return { ...sh, hold, voyage: { ...sh.voyage, route: dest === ahead ? [ahead] : [ahead, dest] } };
-    }),
+function testFogRetired() {
+  const label = 'fog retired';
+  for (const [name, preset] of Object.entries(PRESETS)) {
+    check(`${label}: the ${name} preset states no fog switch`, !('fog' in preset.hazards));
+  }
+  check(`${label}: no era brings it`, [...ERAS, ...LEVEL_ERAS].every(e => !(e.brings as string[]).includes('fog')));
+  const plan = { ...PRESETS.full.hazards } as Hazards;
+  let g = createInitialState('t-fog-old', 'Old', { humanNames: [], aiCount: 4, seed: 'fog-old', hazards: plan });
+  for (let i = 0; i < 120 && g.phase !== 'over'; i++) g = runAiTurn(g);
+  const untouched = canonical(g);
+  check(`${label}: a save without fog migrates unchanged`, canonical(migrateState(JSON.parse(JSON.stringify(g)))) === untouched);
+  const rival = g.ships.find(sh => sh.ownerId !== g.captains[0].id)!;
+  const old = {
+    ...g,
+    hazards: { ...g.hazards, fog: true },
+    rampPlan: { ...g.rampPlan, fog: true },
+    captains: g.captains.map(c => ({
+      ...c,
+      sightings: { [rival.id]: { round: g.round, location: HOME_PORT, hold: ['tea'] } },
+      visited: { [HOME_PORT]: { round: g.round, prices: { tea: 10 } } },
+    })),
   };
+  const loaded = migrateState(JSON.parse(JSON.stringify(old)))!;
+  check(`${label}: an old fog save loads without the switch`, !('fog' in loaded.hazards!) && !('fog' in loaded.rampPlan!));
+  check(`${label}: and without fog memory`, loaded.captains.every(c => !('sightings' in c) && !('visited' in c)));
+  check(`${label}: and is otherwise the same game`, canonical(loaded) === untouched);
+  let a = loaded;
+  for (let i = 0; i < 3000 && a.phase !== 'over'; i++) a = runAiTurn(a);
+  check(`${label}: and plays on to a winner`, a.phase === 'over' && !!a.winnerId);
 }
 
-interface FogTally {
-  states: number;
-  wrong: number;
-  ownHidden: number;
-  disagree: number;
-  hidden: number;
-  asymmetric: number;
-  sightNotMutual: number;
-  dockedMismatch: number;
-  copyLeak: number;
-  decisions: number;
-  decisionsWithHidden: number;
-  aiPeeked: number;
-  visibleMoved: number;
-  teeth: number;
-}
-
-const newTally = (): FogTally => ({
-  states: 0, wrong: 0, ownHidden: 0, disagree: 0, hidden: 0, asymmetric: 0, sightNotMutual: 0,
-  dockedMismatch: 0, copyLeak: 0, decisions: 0, decisionsWithHidden: 0, aiPeeked: 0, visibleMoved: 0, teeth: 0,
-});
-
-/** The visibility invariants, on one state, for every captain. */
-function auditFog(s: GameState, t: FogTally) {
-  if (!fogOn(s)) return;
-  t.states++;
-  const seenBy = new Map<string, Set<string>>();
-  for (const c of s.captains) {
-    const seen = visibleShipIds(s, c.id)!;
-    seenBy.set(c.id, seen);
-    const agents = new Set(c.agents ?? []);
-    const mine = s.ships.filter(x => x.ownerId === c.id);
-    for (const ship of s.ships) {
-      const own = ship.ownerId === c.id;
-      const atWatchedQuay = ship.location !== null && (ship.location === HOME_PORT || agents.has(ship.location));
-      const inSight = mine.some(m => sightDistance(m, ship) <= FOG_SIGHT);
-      if (seen.has(ship.id) !== (own || atWatchedQuay || inSight)) t.wrong++;
-      if (own && !seen.has(ship.id)) t.ownHidden++;
-      if (seesShip(s, c.id, ship.id) !== seen.has(ship.id)) t.disagree++;
-      if (!own && !seen.has(ship.id)) t.hidden++;
-    }
-  }
-  for (const a of s.ships) {
-    for (const b of s.ships) {
-      if (a.ownerId === b.ownerId) continue;
-      if (sightDistance(a, b) !== sightDistance(b, a)) t.asymmetric++;
-      // Lookouts work both ways: if a's crew can see b, b's can see a.
-      if (withinSight(a, b) && !(seenBy.get(a.ownerId)!.has(b.id) && seenBy.get(b.ownerId)!.has(a.id))) t.sightNotMutual++;
-      if (a.location !== null && b.location !== null) {
-        const expect = a.location === b.location ? 0 : distanceBetween(a.location, b.location);
-        if (sightDistance(a, b) !== expect) t.dockedMismatch++;
-      }
-    }
-  }
-  // The set handed out is a copy: clearing it changes nothing for the next caller.
-  const first = s.captains[0].id;
-  const copy = visibleShipIds(s, first)!;
-  const size = copy.size;
-  copy.clear();
-  if (visibleShipIds(s, first)!.size !== size) t.copyLeak++;
-}
-
-/** The computer captain's next decision must not move when anything hidden from her does. */
-function auditFairness(s: GameState, t: FogTally) {
-  if (s.phase === 'over' || !fogOn(s)) return;
-  const me = activeCaptain(s);
-  if (me.kind !== 'ai') return;
-  const seen = visibleShipIds(s, me.id)!;
-  t.decisions++;
-  if (s.ships.every(sh => seen.has(sh.id))) return;
-  t.decisionsWithHidden++;
-  const shaken = perturbHidden(s, me.id, seen);
-  const still = visibleShipIds(shaken, me.id)!;
-  if (still.size !== seen.size || [...seen].some(id => !still.has(id))) t.visibleMoved++;
-  if (JSON.stringify(nextAiAction(s)) !== JSON.stringify(nextAiAction(shaken))) t.aiPeeked++;
-  // The same surgery with the fog lifted: if it never moved a decision, the test above has no teeth.
-  const clear = { ...s, hazards: { ...s.hazards!, fog: false } };
-  const clearShaken = { ...shaken, hazards: { ...shaken.hazards!, fog: false } };
-  if (JSON.stringify(nextAiAction(clear)) !== JSON.stringify(nextAiAction(clearShaken))) t.teeth++;
-}
-
-function testFog() {
-  const label = 'fog';
-  // Contested quays and privateers pinned off, so this section measures the fog alone and its
-  // numbers stay put.
-  const full = noPrivateers({ ...PRESETS.full.hazards, contested: false }) as Hazards;
-  const fogOff = { ...full, fog: false };
-  const { fog: _absent, ...noKey } = full;
-  const fullGame = (seed: string, hazards: Hazards, difficulty?: 'gentle' | 'steady' | 'hard') =>
-    createInitialState(`t-fog-${seed}`, 'Fog', { humanNames: [], aiCount: 4, seed, hazards, difficulty });
-
-  // --- Where it lives -------------------------------------------------------------------------
-  check(`${label}: the 1988 board keeps it off`, PRESETS.board.hazards.fog === false);
-  check(`${label}: the merchant's game keeps every rival in view`, PRESETS.merchant.hazards.fog === false);
-  check(`${label}: the high seas has it`, PRESETS.highSeas.hazards.fog === true);
-  check(`${label}: the full race has it`, PRESETS.full.hazards.fog === true);
-  check(`${label}: it arrives with the dangers on the calendar (round 13)`, ERAS.find(e => e.brings.includes('fog'))?.from === 13);
-  check(`${label}: and at level 3 on the level schedule`, LEVEL_ERAS.find(e => e.brings.includes('fog'))?.level === 3);
-  check(`${label}: it is in exactly one era of each schedule`,
-    ERAS.filter(e => e.brings.includes('fog')).length === 1 && LEVEL_ERAS.filter(e => e.brings.includes('fog')).length === 1);
-  equal(`${label}: the lookout reaches six points`, FOG_SIGHT, 6);
-
-  const opening = fullGame('open', full);
-  check(`${label}: a full race plans it`, opening.rampPlan?.fog === true);
-  check(`${label}: but opens without it`, opening.hazards?.fog === false && !fogOn(opening));
-  check(`${label}: so everything is visible at the start`, visibleShipIds(opening, 'p1') === null);
-  check(`${label}: and seesShip says so`, opening.ships.every(sh => seesShip(opening, 'p1', sh.id)));
-  const defaults = createInitialState('t-fog-def', 'D', { humanNames: [], aiCount: 4, seed: 'def' });
-  check(`${label}: a game made with no rules stated keeps the plan it always had`, defaults.rampPlan?.fog === undefined);
-
-  // --- Old saves: a plan with no fog field plays exactly as fog off ----------------------------
-  {
-    let off = fullGame('compat', fogOff);
-    let old = fullGame('compat', noKey as Hazards);
-    let same = withoutFogKey(off) === withoutFogKey(old);
-    for (let i = 0; i < 1200 && same && off.phase !== 'over'; i++) {
-      off = runAiTurn(off);
-      // The older save goes through the save path every few turns, as a reload would.
-      old = i % 7 === 0 ? migrateState(JSON.parse(JSON.stringify(runAiTurn(old))))! : runAiTurn(old);
-      same = withoutFogKey(off) === withoutFogKey(old);
-    }
-    check(`${label}: a save from before fog (no field), reloaded through JSON, plays exactly as fog off`, same);
-    check(`${label}: that game ran to a winner`, off.phase === 'over', `${off.round} rounds`);
-    check(`${label}: and never once had fog in force`, !fogOn(off) && !fogOn(old));
-  }
-
-  // --- Fog on plays exactly as fog off until its era arrives -----------------------------------
-  {
-    let on = fullGame('stage', full);
-    let off = fullGame('stage', fogOff);
-    let turns = 0;
-    let same = true;
-    while (on.phase !== 'over' && !fogOn(on) && turns < 2000) {
-      on = runAiTurn(on);
-      off = runAiTurn(off);
-      if (!fogOn(on)) {
-        turns++;
-        if (withoutFogKey(on) !== withoutFogKey(off)) { same = false; break; }
-      }
-    }
-    check(`${label}: before its era a fog game is byte-identical to one without`, same, `diverged after ${turns} turns`);
-    check(`${label}: over a real stretch of play`, turns > 20, `${turns} turns`);
-    check(`${label}: and the fog does arrive`, fogOn(on), `round ${on.round}, era ${on.era}`);
-    check(`${label}: at the third stage`, on.era === 3, `era ${on.era}`);
-    check(`${label}: and is announced`, on.log.some(e => e.kind === 'era' && e.text.includes('fog of the sea')));
-    check(`${label}: a fog-free game's announcement never mentions it`, !off.log.some(e => e.text.includes('fog')));
-  }
-  {
-    // The calendar schedule: the high seas brings it at round 13.
-    let g = createInitialState('t-fog-hs', 'HS', { humanNames: [], aiCount: 4, seed: 'hs', hazards: noPrivateers({ ...PRESETS.highSeas.hazards }) });
-    while (g.phase !== 'over' && g.round < 13) {
-      check(`${label}: the high seas holds it back before round 13`, !fogOn(g), `round ${g.round}`);
-      g = runAiTurn(g);
-    }
-    check(`${label}: and brings it on round 13`, g.round === 13 && fogOn(g), `round ${g.round}`);
-  }
-
-  // --- The rule, by hand ----------------------------------------------------------------------
-  {
-    let g = createInitialState('t-fog-h', 'H', { humanNames: ['A', 'B'], aiCount: 0, seed: 'fogh', hazards: { ...PRESETS.board.hazards, fog: true } });
-    check(`${label}: on when the rules have it`, fogOn(g));
-    const ports = PORTS.map(p => p.id).filter(p => p !== HOME_PORT);
-    const near = (() => {
-      for (const a of ports) for (const b of ports) if (a !== b && distanceBetween(a, b) <= FOG_SIGHT && distanceBetween(a, b) >= 3) return [a, b];
-      return null;
-    })()!;
-    const far = ports.find(p => distanceBetween(near[0], p) > FOG_SIGHT * 3)!;
-    g = place(place(g, 's1', near[0]), 's2', near[1]);
-    check(`${label}: ${near[1]} is in sight of ${near[0]} (${distanceBetween(near[0], near[1])} points)`, seesShip(g, 'p1', 's2'));
-    check(`${label}: and the other way`, seesShip(g, 'p2', 's1'));
-    check(`${label}: her own ship always`, seesShip(g, 'p1', 's1') && visibleShipIds(g, 'p1')!.has('s1'));
-    const apart = place(g, 's2', far);
-    check(`${label}: ${far} is out of sight of ${near[0]}`, !seesShip(apart, 'p1', 's2') && !seesShip(apart, 'p2', 's1'));
-    check(`${label}: and the set says the same`, !visibleShipIds(apart, 'p1')!.has('s2') && visibleShipIds(apart, 'p1')!.has('s1'));
-    const sameQuay = place(apart, 's2', near[0]);
-    check(`${label}: two ships on one quay see each other`, seesShip(sameQuay, 'p1', 's2') && seesShip(sameQuay, 'p2', 's1'));
-    const home = place(apart, 's2', HOME_PORT);
-    check(`${label}: everyone reads the shipping news at the home port`, seesShip(home, 'p1', 's2'));
-    const agent = { ...apart, captains: apart.captains.map(c => (c.id === 'p1' ? { ...c, agents: [far] } : c)) };
-    check(`${label}: an agent sees who is on his quay`, seesShip(agent, 'p1', 's2'));
-    check(`${label}: but not for the rival he does not work for`, !seesShip(agent, 'p2', 's1'));
-    // At sea, on the leg between the two near ports: her lookouts sweep the lane.
-    // The shortest way between the leg's ends must be the leg itself, or a ship could be "nearer"
-    // round the other way and the arithmetic below would not hold.
-    const found = LEGS.find(l => l.distance >= 2 * FOG_SIGHT + 2 && distanceBetween(l.a, l.b) === l.distance && l.a !== HOME_PORT && l.b !== HOME_PORT);
-    const leg = found ? { from: found.a, to: found.b } : null;
-    if (leg && found) {
-      const len = found.distance;
-      const atSea = (st: GameState, id: string, made: number, reversed = false): GameState => ({
-        ...st,
-        ships: st.ships.map(sh => (sh.id === id
-          ? { ...sh, location: null, voyage: { route: [reversed ? leg.from : leg.to], legFrom: reversed ? leg.to : leg.from, legDistance: len, legRemaining: len - made } }
-          : sh)),
-      });
-      const lane = atSea(atSea(g, 's1', 1), 's2', 1 + FOG_SIGHT);
-      check(`${label}: two ships ${FOG_SIGHT} points apart on one leg see each other`, seesShip(lane, 'p1', 's2') && seesShip(lane, 'p2', 's1'));
-      const wider = atSea(atSea(g, 's1', 1), 's2', 2 + FOG_SIGHT);
-      check(`${label}: one point further and they do not`, !seesShip(wider, 'p1', 's2') && !seesShip(wider, 'p2', 's1'));
-      const meeting = atSea(atSea(g, 's1', 2), 's2', len - 2 - FOG_SIGHT, true);
-      equal(`${label}: opposite courses on one leg measure the water between them`, sightDistance(meeting.ships[0], meeting.ships[1]), FOG_SIGHT);
-      const docked = place(atSea(g, 's1', 3), 's2', leg.from);
-      equal(`${label}: a ship at sea is her progress away from the port she left`, sightDistance(docked.ships[0], docked.ships[1]), 3);
-    } else {
-      check(`${label}: the chart has a leg long enough to test sight at sea`, false);
-    }
-    // Hidden means hidden from the AI too, through the same set.
-    check(`${label}: a captain not at the table sees nothing of anyone's`, visibleShipIds(apart, 'nobody')!.size === 0);
-  }
-
-  // --- Refusals: an illegal action under fog returns the same object; fog reads mutate nothing --
-  {
-    let g = fullGame('refuse', full);
-    for (let i = 0; i < 2000 && g.phase !== 'over' && !fogOn(g); i++) g = runAiTurn(g);
-    check(`${label}: a fog game reaches its fog`, fogOn(g));
-    const frozen = deepFreeze(JSON.parse(JSON.stringify(g)) as GameState);
-    const me = activeCaptain(frozen).id;
-    const theirs = frozen.ships.find(sh => sh.ownerId !== me)!;
-    const refusals: [string, GameAction][] = [
-      ['sail a rival ship', { type: 'SAIL_TO', shipId: theirs.id, destination: HOME_PORT } as GameAction],
-      ['sail a ship that does not exist', { type: 'SAIL_TO', shipId: 'nope', destination: HOME_PORT } as GameAction],
-      ['buy cargo into a rival hold', { type: 'BUY_CARGO', shipId: theirs.id, good: 'tea' } as GameAction],
-      ['deliver from a rival hold', { type: 'DELIVER', shipId: theirs.id, contractId: frozen.contracts[0].id } as GameAction],
-    ];
-    for (const [what, action] of refusals) {
-      let same = false;
-      try { same = processAction(frozen, action) === frozen; } catch { same = false; }
-      check(`${label}: refused under fog: ${what}`, same);
-    }
-    let pure = true;
-    try {
-      for (const c of frozen.captains) { visibleShipIds(frozen, c.id); for (const sh of frozen.ships) seesShip(frozen, c.id, sh.id); }
-      nextAiAction(frozen);
-    } catch { pure = false; }
-    check(`${label}: visibility and the AI read a frozen state without touching it`, pure);
-    // A round trip through JSON sees exactly what the original saw.
-    const back = migrateState(JSON.parse(JSON.stringify(g)))!;
-    check(`${label}: a reloaded save sees the same ships`, g.captains.every(c =>
-      JSON.stringify([...visibleShipIds(g, c.id)!].sort()) === JSON.stringify([...visibleShipIds(back, c.id)!].sort())));
-    let a = g;
-    let b = back;
-    for (let i = 0; i < 160 && a.phase !== 'over'; i++) { a = runAiTurn(a); b = runAiTurn(b); }
-    check(`${label}: and plays on identically, field for field`, canonical(a) === canonical(b));
-  }
-
-  // --- Whole games under fog: invariants each action, the AI plays fair, replay identical ------
-  const SEEDS = [
-    'albatross', 'monsoon', 'doldrums', 'trade-wind', 'squall',
-    'roaring-forties', 'horse-latitudes', 'sargasso', 'agulhas', 'kuroshio',
-    'westerlies', 'harmattan', 'sirocco', 'levanter', 'mistral',
-    'willy-willy', 'chinook', 'bora', 'khamsin', 'pampero',
-  ];
-  const levels = ['steady', 'gentle', 'hard'] as const;
-  const tally = newTally();
-  let finished = 0;
-  SEEDS.forEach((seed, n) => {
-    let g = fullGame(`whole-${seed}`, full, levels[n % levels.length]);
-    for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
-      g = runAiTurn(g, st => {
-        auditFog(st, tally);
-        auditFairness(st, tally);
-      });
-    }
-    if (g.phase === 'over') finished++;
-  });
-  console.log(
-    `\nFog of the sea: ${SEEDS.length} whole games, ${tally.states} states under fog, ${tally.hidden} rival ships hidden ` +
-    `from a captain; ${tally.decisionsWithHidden} of ${tally.decisions} computer decisions taken with a rival hidden, ` +
-    `none moved by changing what was hidden (${tally.teeth} would have moved with the fog lifted)`,
-  );
-  equal(`${label}: every fog game reaches a winner`, finished, SEEDS.length);
-  check(`${label}: fog was in force for a real share of play`, tally.states > 2000, `${tally.states} states`);
-  check(`${label}: rivals were genuinely hidden`, tally.hidden > 1000, `${tally.hidden}`);
-  equal(`${label}: a captain always sees her own ships`, tally.ownHidden, 0);
-  equal(`${label}: every ship seen is seen for a reason, and every ship hidden has none`, tally.wrong, 0);
-  equal(`${label}: seesShip agrees with the set`, tally.disagree, 0);
-  equal(`${label}: the distance between two ships is the same from either end`, tally.asymmetric, 0);
-  equal(`${label}: lookouts see each other both ways`, tally.sightNotMutual, 0);
-  equal(`${label}: two docked ships are the chart's distance apart`, tally.dockedMismatch, 0);
-  equal(`${label}: the set handed out is a copy`, tally.copyLeak, 0);
-  check(`${label}: the AI decided with rivals hidden many times`, tally.decisionsWithHidden > 500, `${tally.decisionsWithHidden} of ${tally.decisions}`);
-  equal(`${label}: changing what is hidden never changes what is seen`, tally.visibleMoved, 0);
-  equal(`${label}: no computer decision depends on a ship she cannot see`, tally.aiPeeked, 0);
-  check(`${label}: (the same change with the fog lifted does move decisions, so that test has teeth)`, tally.teeth > 0, `${tally.teeth}`);
-
-  {
-    const run = () => {
-      let g = fullGame('replay', full);
-      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) g = runAiTurn(g);
-      return JSON.stringify(g);
-    };
-    const a = run();
-    check(`${label}: a fog game replays byte-identically`, a === run());
-  }
-
-  // --- The sim stays pure -----------------------------------------------------------------------
-  {
-    const dir = join(__dirname, '../src/sim');
-    const files = readdirSync(dir).filter(f => f.endsWith('.ts'));
-    check(`${label}: the purity scan reads fog.ts`, files.includes('fog.ts'));
-    for (const f of files) {
-      const code = readFileSync(join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-      check(`${label}: ${f} has no Math.random or clock`, !/Math\.random|Date\.now|new Date\b|performance\.now/.test(code));
-    }
-  }
-}
-
-/**
- * The fog ladder: whole computer games with and without fog over many seeds, for balance. Not part
- * of the suite (about a minute); run with `npx tsx scripts/drive.ts --fog-ladder [seeds]`.
- */
-function fogLadder(seeds: number) {
-  const presets = ['full', 'highSeas'] as const;
-  for (const preset of presets) {
-    for (const fog of [false, true]) {
-      const rounds: number[] = [];
-      const wins: Record<string, number> = {};
-      let unfinished = 0;
-      let leaderWon = 0;
-      let leaderGames = 0;
-      for (let n = 0; n < seeds; n++) {
-        const seed = `fog-ladder-${n}`;
-        let g = createInitialState(`t-${seed}`, seed, {
-          humanNames: [], aiCount: 4, seed, hazards: noPrivateers({ ...PRESETS[preset].hazards, fog, contested: false }),
-        });
-        let leader: string | null = null;
-        for (let i = 0; i < 4000 && g.phase !== 'over'; i++) {
-          g = runAiTurn(g);
-          if (leader === null && g.round >= 30) {
-            const top = [...g.captains].sort((a, b) => b.shares - a.shares || b.cash - a.cash)[0];
-            leader = top.shares > 0 ? top.id : null;
-          }
-        }
-        if (g.phase !== 'over' || !g.winnerId) { unfinished++; continue; }
-        rounds.push(g.round);
-        const w = g.captains.find(c => c.id === g.winnerId)!;
-        const key = `${w.id}/${w.aiProfile}`;
-        wins[key] = (wins[key] ?? 0) + 1;
-        if (leader) { leaderGames++; if (leader === g.winnerId) leaderWon++; }
-      }
-      rounds.sort((a, b) => a - b);
-      const mean = rounds.reduce((x, y) => x + y, 0) / Math.max(1, rounds.length);
-      const q = (p: number) => rounds[Math.min(rounds.length - 1, Math.floor(p * rounds.length))];
-      console.log(
-        `${preset.padEnd(8)} fog ${fog ? 'on ' : 'off'}: ${rounds.length}/${seeds} to a winner (${unfinished} not), ` +
-        `rounds mean ${mean.toFixed(1)}, median ${q(0.5)}, p10 ${q(0.1)}, p90 ${q(0.9)}, max ${rounds[rounds.length - 1]}; ` +
-        `round-30 leader won ${leaderWon}/${leaderGames}; wins ${Object.entries(wins).sort().map(([k, v]) => `${k} ${v}`).join(', ')}`,
-      );
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Fog memory (session 21): sightings and ports visited
-// ---------------------------------------------------------------------------
-
-const memoryOf = (s: GameState) => s.captains.map(c => ({ id: c.id, sightings: c.sightings, visited: c.visited }));
-const hasMemoryField = (s: GameState) => s.captains.some(c => 'sightings' in c || 'visited' in c);
-
-function testFogMemory() {
-  const label = 'fog memory';
-  const full = noPrivateers({ ...PRESETS.full.hazards, contested: false }) as Hazards;
-  const fogOff = { ...full, fog: false };
-  const fullGame = (seed: string, hazards: Hazards, difficulty?: 'gentle' | 'steady' | 'hard') =>
-    createInitialState(`t-fogm-${seed}`, 'FogM', { humanNames: [], aiCount: 4, seed, hazards, difficulty });
-
-  // --- Fog off, or not yet arrived: no field is ever written ------------------------------------
-  {
-    let wrote = 0;
-    let states = 0;
-    for (const [name, hz] of [['full', fogOff], ['high seas', noPrivateers({ ...PRESETS.highSeas.hazards, fog: false })]] as const) {
-      let g = createInitialState(`t-fogm-off-${name}`, 'Off', { humanNames: [], aiCount: 4, seed: `off-${name}`, hazards: hz as Hazards });
-      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
-        g = runAiTurn(g, st => { states++; if (hasMemoryField(st)) wrote++; });
-        states++;
-        if (hasMemoryField(g)) wrote++;
-      }
-      check(`${label}: a ${name} game without fog ran to a winner`, g.phase === 'over');
-    }
-    equal(`${label}: with the fog off no captain ever carries sightings or visited (${states} states)`, wrote, 0);
-    let g = fullGame('staged', full);
-    let before = 0;
-    while (g.phase !== 'over' && !fogOn(g)) {
-      g = runAiTurn(g, st => { if (!fogOn(st) && hasMemoryField(st)) before++; });
-    }
-    equal(`${label}: nothing is written before the fog's era arrives`, before, 0);
-    check(`${label}: the readers are empty with the fog off`,
-      lastSightings(fullGame('x', fogOff), 'p1').length === 0 && portMemory(fullGame('x', fogOff), 'p1', HOME_PORT) === null);
-  }
-
-  // --- By hand -----------------------------------------------------------------------------------
-  {
-    let g = createInitialState('t-fogm-h', 'H', { humanNames: ['A', 'B'], aiCount: 0, seed: 'fogmh', hazards: { ...PRESETS.board.hazards, fog: true } });
-    const ports = PORTS.map(p => p.id).filter(p => p !== HOME_PORT);
-    const near = (() => {
-      for (const a of ports) for (const b of ports) if (a !== b && distanceBetween(a, b) <= FOG_SIGHT && distanceBetween(a, b) >= 3) return [a, b];
-      return null;
-    })()!;
-    const far = ports.find(p => distanceBetween(near[0], p) > FOG_SIGHT * 3)!;
-    const good = PORT_BY_ID[near[1]].supplies[0] ?? GOODS[0].id;
-    g = place(place(g, 's1', near[0]), 's2', near[1], [{ good, paid: 30, boughtAt: near[1], boughtOnTurn: 0 }]);
-    check(`${label}: no memory before any action`, !hasMemoryField(g) && lastSightings(g, 'p1').length === 0);
-    g = processAction(g, { type: 'ROLL' });
-    const rec = g.captains[0].sightings?.s2;
-    check(`${label}: a rival in sight is noted`, !!rec && rec.location === near[1] && rec.round === g.round);
-    check(`${label}: with what she carried`, !!rec && rec.hold.length === 1 && rec.hold[0] === good);
-    check(`${label}: and the other captain notes her too`, g.captains[1].sightings?.s1?.location === near[0]);
-    equal(`${label}: a ship in sight is no ghost`, lastSightings(g, 'p1').length, 0);
-    const pm = portMemory(g, 'p1', near[0]);
-    check(`${label}: the port she lies at is remembered this round`, pm?.round === g.round);
-    check(`${label}: with the quay's prices`, !!pm && PORT_BY_ID[near[0]].supplies.every(gd => pm.prices[gd] === livePrice(g, near[0], gd)));
-    equal(`${label}: a port never visited has no memory`, portMemory(g, 'p1', far), null);
-    check(`${label}: portMemory hands out a copy`, (() => { const m = portMemory(g, 'p1', near[0])!; m.prices.x = 1; return portMemory(g, 'p1', near[0])!.prices.x === undefined; })());
-    // She sails off out of sight, laden with something new: the memory holds the old sighting.
-    const gone = { ...place(g, 's2', far, []), round: g.round + 3 };
-    const after = processAction(gone, { type: 'END_TURN' });
-    const ghosts = lastSightings(after, 'p1');
-    check(`${label}: once out of sight she is a ghost where last seen`, ghosts.length === 1 && ghosts[0].shipId === 's2' && ghosts[0].location === near[1]);
-    check(`${label}: with the round and the cargo she had then`, ghosts[0]?.round === g.round && ghosts[0]?.hold[0] === good);
-    check(`${label}: and whose she is`, ghosts[0]?.ownerId === 'p2');
-    check(`${label}: an unseen ship's record does not move`, canonical(after.captains[0].sightings?.s2) === canonical(rec));
-    // At sea, in sight: where she was bound is noted.
-    const leg = LEGS.find(l => l.a === near[0] || l.b === near[0])!;
-    const other = leg.a === near[0] ? leg.b : leg.a;
-    const atSea: GameState = {
-      ...after,
-      ships: after.ships.map(sh => sh.id === 's2'
-        ? { ...sh, location: null, voyage: { route: [near[0]], legFrom: other, legDistance: leg.distance, legRemaining: 1 } }
-        : sh),
-    };
-    const seen = rememberSea(atSea);
-    const r2 = seen.captains[0].sightings?.s2;
-    check(`${label}: at sea, her leg and where she is bound`, r2?.location === null && r2?.bound === near[0] && r2?.legTo === near[0] && r2?.legFrom === other && r2?.legMade === leg.distance - 1);
-    check(`${label}: rememberSea returns the same state when nothing is new`, rememberSea(seen) === seen);
-    const noFog = { ...seen, hazards: { ...seen.hazards!, fog: false } };
-    check(`${label}: and writes nothing with the fog off`, rememberSea(noFog) === noFog);
-    equal(`${label}: the readers ignore stored memory when the fog is off`, lastSightings(noFog, 'p1').length + (portMemory(noFog, 'p1', near[0]) === null ? 0 : 1), 0);
-    // A sold ship is forgotten (the sale is public).
-    const sold = { ...seen, ships: seen.ships.filter(sh => sh.id !== 's2') };
-    const pruned = rememberSea(sold);
-    check(`${label}: a ship no longer at the table is forgotten`, !pruned.captains[0].sightings?.s2);
-    // An illegal action returns the same object: memory is never written on a refusal.
-    check(`${label}: a refused action is still the same object`, processAction(seen, { type: 'SAIL_TO', shipId: 's2', destination: HOME_PORT }) === seen);
-  }
-
-  // --- Whole fog games: invariants on every state -------------------------------------------------
-  const SEEDS = [
-    'albatross', 'monsoon', 'doldrums', 'trade-wind', 'squall',
-    'roaring-forties', 'horse-latitudes', 'sargasso', 'agulhas', 'kuroshio',
-    'westerlies', 'harmattan', 'sirocco', 'levanter', 'mistral',
-    'willy-willy', 'chinook', 'bora', 'khamsin', 'pampero',
-  ];
-  const levels = ['steady', 'gentle', 'hard'] as const;
-  let states = 0, stale = 0, movedUnseen = 0, ghostVisible = 0, ghostMissing = 0, portWrong = 0, overCap = 0, foreign = 0;
-  let ghostStates = 0, records = 0, aiUsed = 0, decisions = 0, finished = 0;
-  let maxSave = 0, maxMemory = 0, maxRecords = 0;
-  const audit = (prev: GameState | null, st: GameState) => {
-    if (!fogOn(st)) return;
-    states++;
-    const size = JSON.stringify(st).length;
-    if (size > maxSave) maxSave = size;
-    const mem = JSON.stringify(memoryOf(st)).length;
-    if (mem > maxMemory) maxMemory = mem;
-    for (const c of st.captains) {
-      const seen = visibleShipIds(st, c.id)!;
-      const sightings = c.sightings ?? {};
-      const n = Object.keys(sightings).length;
-      records += n;
-      if (n > maxRecords) maxRecords = n;
-      if (n > SIGHTINGS_CAP) overCap++;
-      for (const [id, rec] of Object.entries(sightings)) {
-        const ship = st.ships.find(sh => sh.id === id);
-        if (!ship || ship.ownerId === c.id) { foreign++; continue; }
-        if (seen.has(id)) {
-          if (rec.round !== st.round || rec.location !== ship.location || rec.hold.join() !== ship.hold.map(l => l.good).join()) stale++;
-        } else if (prev && fogOn(prev)) {
-          const before = prev.captains.find(x => x.id === c.id)?.sightings?.[id];
-          if (canonical(before) !== canonical(rec)) movedUnseen++;
-        }
-      }
-      for (const ship of st.ships) {
-        if (ship.ownerId === c.id) continue;
-        if (seen.has(ship.id) && !sightings[ship.id]) ghostMissing++;
-      }
-      const ghosts = lastSightings(st, c.id);
-      if (ghosts.length) ghostStates++;
-      for (const gh of ghosts) if (seen.has(gh.shipId)) ghostVisible++;
-      for (const ship of st.ships) {
-        if (ship.ownerId !== c.id || ship.location === null) continue;
-        const pm = portMemory(st, c.id, ship.location);
-        if (!pm || pm.round !== st.round) portWrong++;
-      }
-    }
-    // The computer captain does not read her memory (she plays on present sight alone).
-    const me = activeCaptain(st);
-    if (st.phase === 'act' && me.kind === 'ai' && states % 7 === 0) {
-      decisions++;
-      const forgetful = { ...st, captains: st.captains.map(({ sightings: _s, visited: _v, ...rest }) => rest) };
-      if (JSON.stringify(nextAiAction(st)) !== JSON.stringify(nextAiAction(forgetful as GameState))) aiUsed++;
-    }
-  };
-  SEEDS.forEach((seed, n) => {
-    let g = fullGame(`whole-${seed}`, full, levels[n % levels.length]);
-    let prev: GameState | null = null;
-    for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
-      g = runAiTurn(g, st => { audit(prev, st); prev = st; });
-      audit(prev, g);
-      prev = g;
-    }
-    if (g.phase === 'over') finished++;
-  });
-  console.log(
-    `\nFog memory: ${SEEDS.length} whole games, ${states} states under fog, ${records} sightings held, ` +
-    `${ghostStates} captain-states with a ghost; largest save ${maxSave} bytes, memory at most ${maxMemory} bytes, ` +
-    `at most ${maxRecords} sightings a captain`,
-  );
-  equal(`${label}: every fog game reaches a winner`, finished, SEEDS.length);
-  check(`${label}: rivals were remembered after leaving sight`, ghostStates > 1000, `${ghostStates}`);
-  equal(`${label}: a rival in sight is always on record`, ghostMissing, 0);
-  equal(`${label}: a rival in sight is recorded as she is now`, stale, 0);
-  equal(`${label}: a rival out of sight keeps her record unchanged`, movedUnseen, 0);
-  equal(`${label}: lastSightings never names a ship in sight`, ghostVisible, 0);
-  equal(`${label}: records are only of rival ships at the table`, foreign, 0);
-  equal(`${label}: the cap is never passed`, overCap, 0);
-  equal(`${label}: every port her ships lie at reads as this round`, portWrong, 0);
-  check(`${label}: the AI was sampled`, decisions > 300, `${decisions}`);
-  equal(`${label}: the computer captains' decisions do not read memory`, aiUsed, 0);
-  check(`${label}: the save stays well inside the portal's 512 KB`, maxSave < 512 * 1024 / 2, `${maxSave} bytes`);
-  check(`${label}: memory is small`, maxMemory < 16 * 1024, `${maxMemory} bytes`);
-
-  // --- Round trip, replay, old saves ---------------------------------------------------------------
-  {
-    let g = fullGame('trip', full);
-    for (let i = 0; i < 3000 && g.phase !== 'over' && g.round < 40; i++) g = runAiTurn(g);
-    check(`${label}: a game with memory to carry`, fogOn(g) && hasMemoryField(g));
-    const back = migrateState(JSON.parse(JSON.stringify(g)))!;
-    check(`${label}: memory survives a JSON round trip`, canonical(memoryOf(back)) === canonical(memoryOf(g)));
-    check(`${label}: and the readers agree after it`, g.captains.every(c =>
-      canonical(lastSightings(g, c.id)) === canonical(lastSightings(back, c.id)) &&
-      PORTS.every(p => canonical(portMemory(g, c.id, p.id)) === canonical(portMemory(back, c.id, p.id)))));
-    let a = g;
-    let b = back;
-    for (let i = 0; i < 200 && a.phase !== 'over'; i++) { a = runAiTurn(a); b = runAiTurn(b); }
-    check(`${label}: and plays on identically`, canonical(a) === canonical(b));
-    // A save from before memory existed: fog on, no fields.
-    const old = { ...g, captains: g.captains.map(({ sightings: _s, visited: _v, ...rest }) => rest) } as GameState;
-    const loaded = migrateState(JSON.parse(JSON.stringify(old)))!;
-    check(`${label}: an older fog save loads with empty memory`, loaded.captains.every(c => lastSightings(loaded, c.id).length === 0 && portMemory(loaded, c.id, HOME_PORT) === null));
-    let o = runAiTurn(loaded);
-    check(`${label}: and starts remembering at its next turn`, hasMemoryField(o));
-    for (let i = 0; i < 3000 && o.phase !== 'over'; i++) o = runAiTurn(o);
-    check(`${label}: and plays to a winner`, o.phase === 'over');
-    const run = () => {
-      let r = fullGame('mreplay', full);
-      for (let i = 0; i < 3000 && r.phase !== 'over'; i++) r = runAiTurn(r);
-      return JSON.stringify(r);
-    };
-    const first = run();
-    check(`${label}: a fog game with memory replays byte-identically`, first === run());
-    console.log(`  fog memory: a whole fog game's final save is ${first.length} bytes`);
+/** The sim stays pure: no dice but the seeded stream, no clock. */
+function testPurity() {
+  const label = 'purity';
+  const dir = join(__dirname, '../src/sim');
+  const files = readdirSync(dir).filter(f => f.endsWith('.ts'));
+  check(`${label}: the scan reads the sim`, files.includes('actions.ts') && files.includes('ai.ts'));
+  for (const f of files) {
+    const code = readFileSync(join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    check(`${label}: ${f} has no Math.random or clock`, !/Math\.random|Date\.now|new Date\b|performance\.now/.test(code));
   }
 }
 
@@ -4013,47 +3467,14 @@ interface PvTally {
   indemnities: number; seizures: number;
   // breaches, all expected zero
   escortMoney: number; marqueMoney: number; raidMoney: number; raidLots: number; outOfReach: number;
-  unseen: number; twoLetters: number; dockedEscort: number; twiceInTurn: number; damagedRaid: number;
+  twoLetters: number; dockedEscort: number; twiceInTurn: number; damagedRaid: number;
   wrongPrize: number; fieldsWhenOff: number; escortLate: number;
-  // fairness under fog
-  fogDecisions: number; fogPeeked: number; fogTeeth: number;
 }
 const newPvTally = (): PvTally => ({
   states: 0, escorts: 0, beatenOff: 0, marques: 0, raids: 0, raidWins: 0, indemnities: 0, seizures: 0,
-  escortMoney: 0, marqueMoney: 0, raidMoney: 0, raidLots: 0, outOfReach: 0, unseen: 0, twoLetters: 0,
+  escortMoney: 0, marqueMoney: 0, raidMoney: 0, raidLots: 0, outOfReach: 0, twoLetters: 0,
   dockedEscort: 0, twiceInTurn: 0, damagedRaid: 0, wrongPrize: 0, fieldsWhenOff: 0, escortLate: 0,
-  fogDecisions: 0, fogPeeked: 0, fogTeeth: 0,
 });
-
-/**
- * Under fog, a computer captain's next decision must not move when anything hidden from her does:
- * every hidden rival's hold and destination rewritten (`perturbHidden`), and her letter, escort
- * and policy flipped.
- */
-function auditPrivateerFairness(s: GameState, t: PvTally) {
-  if (s.phase === 'over' || !fogOn(s) || !privateersOn(s)) return;
-  const me = activeCaptain(s);
-  if (me.kind !== 'ai') return;
-  const seen = visibleShipIds(s, me.id)!;
-  if (s.ships.every(sh => seen.has(sh.id))) return;
-  t.fogDecisions++;
-  const shaken = perturbHidden(s, me.id, seen);
-  const flipped = {
-    ...shaken,
-    ships: shaken.ships.map(sh => {
-      if (seen.has(sh.id)) return sh;
-      const out = { ...sh } as Ship;
-      if (out.marque) delete out.marque; else out.marque = true;
-      if (out.escorted) delete out.escorted; else out.escorted = true;
-      out.insured = !out.insured;
-      return out;
-    }),
-  };
-  if (JSON.stringify(nextAiAction(s)) !== JSON.stringify(nextAiAction(flipped))) t.fogPeeked++;
-  // The same surgery with the fog lifted must move some decisions, or the test has no teeth.
-  const lift = (x: GameState): GameState => ({ ...x, hazards: { ...x.hazards!, fog: false } });
-  if (JSON.stringify(nextAiAction(lift(s))) !== JSON.stringify(nextAiAction(lift(flipped)))) t.fogTeeth++;
-}
 
 function auditPrivateers(prev: GameState, st: GameState, action: GameAction | null, t: PvTally) {
   if (!privateersOn(st)) {
@@ -4088,8 +3509,6 @@ function auditPrivateers(prev: GameState, st: GameState, action: GameAction | nu
     if (raider.raidedTurn === prev.turn) t.twiceInTurn++;
     if (raider.damaged) t.damagedRaid++;
     if (raidGap(raider, target) > RAID_REACH || target.hold.length === 0 || target.ownerId === raider.ownerId || !raider.marque) t.outOfReach++;
-    const seen = visibleTo(prev, raider.ownerId);
-    if (seen && !seen.has(target.id)) t.unseen++;
     const e = fresh.find(x => x.kind === 'raid');
     const won = e?.data?.won === 1;
     if (won) t.raidWins++;
@@ -4313,12 +3732,6 @@ function testPrivateers() {
   const offCast = processAction({ ...cast, ...{} , ships: base.ships, hazards: { ...base.hazards!, privateers: false }, activeIndex: 2, sailPoints: { s3: 1 } } as GameState, { type: 'SAIL_TO', shipId: 's3', destination: dest });
   check(`${label}: with the rule off casting off writes no field`, !('sailedTurn' in shipOf(offCast, 's3')));
 
-  // Fog: a privateer acts only against ships her owner sees. Within reach is always within sight,
-  // so the visibility check never bites in a legal game; prove the readers agree with the fog.
-  const foggy = { ...base, hazards: { ...base.hazards!, fog: true } };
-  check(`${label}: under fog the target in reach is in sight`, seesShip(foggy, 'p1', 's2') && raidTargets(foggy, 's1').length === 1);
-  check(`${label}: RAID_REACH is inside FOG_SIGHT`, RAID_REACH <= FOG_SIGHT);
-
   // Readers and the AI touch nothing.
   const frozen = deepFreeze(JSON.parse(JSON.stringify(base)) as GameState);
   let pure = true;
@@ -4350,7 +3763,7 @@ function testPrivateersGames() {
       let arrived = privateersOn(g);
       if (arrived) wrongStage++;
       for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
-        g = runAiTurn(g, (st, action) => { auditPrivateers(prev, st, action, t); auditPrivateerFairness(st, t); prev = st; });
+        g = runAiTurn(g, (st, action) => { auditPrivateers(prev, st, action, t); prev = st; });
         auditPrivateers(prev, g, null, t);
         prev = g;
         if (!arrived && privateersOn(g)) {
@@ -4364,8 +3777,7 @@ function testPrivateersGames() {
     console.log(
       `\nEscorts and privateers (${preset}): ${SEEDS.length} whole games, ${t.states} states with the rule in force, ` +
       `${t.escorts} escorts hired (${t.beatenOff} boardings beaten off), ${t.marques} letters of marque, ` +
-      `${t.raids} raids (${t.raidWins} won, ${t.indemnities} indemnified), ${t.seizures} seizures by pirates; ` +
-      `${t.fogDecisions} computer decisions under fog with a rival hidden, ${t.fogPeeked} moved by what was hidden (${t.fogTeeth} would have with the fog lifted)`,
+      `${t.raids} raids (${t.raidWins} won, ${t.indemnities} indemnified), ${t.seizures} seizures by pirates`,
     );
     equal(`${label} (${preset}): every game reaches a winner`, finished, SEEDS.length);
     check(`${label} (${preset}): captains hire escorts`, t.escorts >= 10, `${t.escorts}`);
@@ -4384,15 +3796,9 @@ function testPrivateersGames() {
     equal(`${label} (${preset}): no raid creates or destroys a lot`, t.raidLots, 0);
     equal(`${label} (${preset}): a won raid moves exactly the dearest lot, a lost one damages the raider`, t.wrongPrize, 0);
     equal(`${label} (${preset}): every raid is on a laden rival on her leg within reach`, t.outOfReach, 0);
-    equal(`${label} (${preset}): every raid is on a ship her owner can see`, t.unseen, 0);
     equal(`${label} (${preset}): never two raids by one ship in a turn, never by a damaged one`, t.twiceInTurn + t.damagedRaid, 0);
     equal(`${label} (${preset}): never two letters for one captain`, t.twoLetters, 0);
     equal(`${label} (${preset}): no ship in port keeps an escort`, t.dockedEscort, 0);
-    if (preset === 'full' || t.fogDecisions > 0) {
-      check(`${label} (${preset}): computer decisions taken under fog with a rival hidden`, t.fogDecisions > 1000, `${t.fogDecisions}`);
-      equal(`${label} (${preset}): none moved by changing what the fog hides (holds, courses, letters, escorts, policies)`, t.fogPeeked, 0);
-      check(`${label} (${preset}): and the same change with the fog lifted moves some, so the test has teeth`, t.fogTeeth > 0, `${t.fogTeeth}`);
-    }
   }
 
   // Off: identical to the key absent, to a winner; the rule without piracy is off.
@@ -4538,13 +3944,11 @@ interface UpTally {
   upgradeMoney: number; storeMoney: number; lotsLost: number; overWarehouse: number; badEstablishment: number;
   fieldsWhenOff: number; overCap: number; wharfInRoads: number; wharfDisplaced: number; wordLeak: number;
   wordWrong: number;
-  // fairness under fog
-  fogDecisions: number; fogPeeked: number; fogTeeth: number;
 }
 const newUpTally = (): UpTally => ({
   states: 0, warehouses: 0, wharves: 0, stores: 0, takes: 0, takenThenLanded: 0, wordShown: 0, wharfBerths: 0,
   upgradeMoney: 0, storeMoney: 0, lotsLost: 0, overWarehouse: 0, badEstablishment: 0, fieldsWhenOff: 0, overCap: 0,
-  wharfInRoads: 0, wharfDisplaced: 0, wordLeak: 0, wordWrong: 0, fogDecisions: 0, fogPeeked: 0, fogTeeth: 0,
+  wharfInRoads: 0, wharfDisplaced: 0, wordLeak: 0, wordWrong: 0,
 });
 
 /** The invariants of the rule, on one accepted action (or a turn's end, `action` null). */
@@ -4617,20 +4021,6 @@ function auditUpgrades(prev: GameState, st: GameState, action: GameAction | null
     const c = prev.contracts.find(x => x.id === action.contractId);
     if (c && taken.has(`${action.shipId}|${c.good}`)) { t.takenThenLanded++; taken.delete(`${action.shipId}|${c.good}`); }
   }
-}
-
-/** Under fog, nothing hidden from a computer captain moves her decision (holds and courses of unseen rivals). */
-function auditUpgradeFairness(s: GameState, t: UpTally) {
-  if (s.phase === 'over' || !fogOn(s) || !upgradesOn(s)) return;
-  const me = activeCaptain(s);
-  if (me.kind !== 'ai') return;
-  const seen = visibleShipIds(s, me.id)!;
-  if (s.ships.every(sh => seen.has(sh.id))) return;
-  t.fogDecisions++;
-  const shaken = perturbHidden(s, me.id, seen);
-  if (JSON.stringify(nextAiAction(s)) !== JSON.stringify(nextAiAction(shaken))) t.fogPeeked++;
-  const lift = (x: GameState): GameState => ({ ...x, hazards: { ...x.hazards!, fog: false } });
-  if (JSON.stringify(nextAiAction(lift(s))) !== JSON.stringify(nextAiAction(lift(shaken)))) t.fogTeeth++;
 }
 
 function testUpgrades() {
@@ -4867,7 +4257,6 @@ function testUpgradesGames() {
       for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
         g = runAiTurn(g, (st, action) => {
           auditUpgrades(prev, st, action, t, taken);
-          if (preset === 'full') auditUpgradeFairness(st, t);
           prev = st;
         });
         auditUpgrades(prev, g, null, t, taken);
@@ -4884,9 +4273,7 @@ function testUpgradesGames() {
       `\nPort upgrades (${preset}): ${SEEDS.length} whole games, ${t.states} states with the rule in force, ` +
       `${t.warehouses} warehouses and ${t.wharves} wharves built, ${t.stores} lots stored and ${t.takes} taken ` +
       `(${t.takenThenLanded} of those landed on a card), ${t.wharfBerths} ship-turns at a wharf beside a full quay, ` +
-      `${t.wordShown} captain-states with early word; ` +
-      `${t.fogDecisions} computer decisions under fog with a rival hidden, ${t.fogPeeked} moved by what was hidden ` +
-      `(${t.fogTeeth} would have with the fog lifted); largest save ${maxSave} bytes`,
+      `${t.wordShown} captain-states with early word; largest save ${maxSave} bytes`,
     );
     equal(`${label} (${preset}): every game reaches a winner`, finished, SEEDS.length);
     equal(`${label} (${preset}): it arrives ${preset === 'full' ? 'at level 4, with agents' : 'from the first turn'}, in every game`, wrongStage, 0);
@@ -4906,11 +4293,6 @@ function testUpgradesGames() {
     equal(`${label} (${preset}): early word only for her own wharves, never another captain's`, t.wordLeak, 0);
     equal(`${label} (${preset}): and its next card is the card the draw deals`, t.wordWrong, 0);
     check(`${label} (${preset}): the largest save stays far inside the portal's 512 KB`, maxSave < 200_000, `${maxSave}`);
-    if (preset === 'full') {
-      check(`${label} (${preset}): computer decisions taken under fog with a rival hidden`, t.fogDecisions > 1000, `${t.fogDecisions}`);
-      equal(`${label} (${preset}): none moved by changing what the fog hides`, t.fogPeeked, 0);
-      check(`${label} (${preset}): and the same change with the fog lifted moves some, so the test has teeth`, t.fogTeeth > 0, `${t.fogTeeth}`);
-    }
   }
 
   // Off: identical to the key absent, to a winner; on without agents is off.
@@ -5172,11 +4554,6 @@ function main() {
     contestedLadder(Number(process.argv[cqAt + 1]) || 150);
     return;
   }
-  const ladderAt = process.argv.indexOf('--fog-ladder');
-  if (ladderAt >= 0) {
-    fogLadder(Number(process.argv[ladderAt + 1]) || 150);
-    return;
-  }
   testPayoutLadder();
   testCargoRules();
   testSailing();
@@ -5204,8 +4581,8 @@ function main() {
   testCareerAndEras();
   testLetters();
   testProgression();
-  testFog();
-  testFogMemory();
+  testFogRetired();
+  testPurity();
   testContested();
   testContestedGames();
   testPrivateers();

@@ -56,13 +56,8 @@ export function useBoardEvents(args: {
   /** The action behind the step on screen, while a replay plays (it names the ship, so the port). */
   action: GameAction | null;
   viewerId: string | null;
-  /**
-   * Whether the viewer may see a ship (fog of the sea): a burst on a ship at sea is drawn only on one
-   * she can see, or the chart would show where an unseen rival is. Omitted: every ship.
-   */
-  seesShip?: (shipId: string) => boolean;
 }): BoardEvents {
-  const { log, ships, captains, action, viewerId, seesShip } = args;
+  const { log, ships, captains, action, viewerId } = args;
   const seen = useRef<number | null>(null);
   const [out, setOut] = useState<BoardEvents>({ pulse: null, fresh: EMPTY });
   const top = log && log.length ? log[log.length - 1].seq : -1;
@@ -92,7 +87,7 @@ export function useBoardEvents(args: {
       if (best.kind === 'raid' || best.kind === 'escort') {
         // At sea: on the raid's defender (where the flag went up), or the escorted ship.
         const at = String(best.entry.data?.targetId ?? best.entry.data?.shipId ?? '');
-        if (at && ships.some(s => s.id === at) && (!seesShip || seesShip(at))) {
+        if (at && ships.some(s => s.id === at)) {
           pulse = { portId: '', shipId: at, kind: best.kind, colour, nonce: best.entry.seq };
         }
       } else {

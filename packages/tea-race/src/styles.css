@@ -166,10 +166,8 @@
   --tr-calm: #a12d27;
   --tr-errand: #2f6fb8;
   --tr-rival-ring: #fff6e2;
-  /* The deep-water band (far ocean) under the mid sea, and fog of the sea (phase 3). The scenes'
-     --tr-fog above already names the closing scene's fog, so the sea's veil is --tr-sea-fog. */
+  /* The deep-water band (far ocean) under the mid sea. */
   --tr-sea-abyss: #154866;
-  --tr-sea-fog: rgba(196, 214, 222, 0.55);
   /* The bake's relief: north-west shore light, south-east shade, the land's shadow on the water. */
   --tr-relief-light: rgba(255, 248, 220, 0.35);
   --tr-relief-shade: rgba(20, 40, 10, 0.3);
@@ -301,7 +299,6 @@
   --tr-errand: #8fb6ea;
   --tr-rival-ring: #f2e3c4;
   --tr-sea-abyss: #06131e;
-  --tr-sea-fog: rgba(4, 10, 16, 0.62);
   --tr-relief-light: rgba(255, 214, 150, 0.16);
   --tr-relief-shade: rgba(0, 0, 0, 0.5);
   --tr-land-shadow: rgba(0, 0, 0, 0.55);
@@ -1573,9 +1570,6 @@ button.tr-hud-counter--button:focus-visible {
   white-space: nowrap;
 }
 .tr-replay-bar__text { color: var(--tr-hud-text); }
-/* A run of the rival's steps out of sight (fog): told once, softer, behind a fog glyph. */
-.tr-replay-bar__unseen { display: inline-flex; color: var(--tr-hud-text-soft); }
-.tr-replay-bar--unseen .tr-replay-bar__text { color: var(--tr-hud-text-soft); font-style: italic; }
 .tr-replay-bar__count {
   font: 600 0.68rem/1 var(--tr-font-ui);
   color: var(--tr-hud-text-soft);
@@ -2014,15 +2008,15 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
 /* A phone has no keyboard: the More sheet shows no key badges (the deck already hides them). */
 .tr-cmd-more-grid--phone .tr-hud-key { display: none; }
 
-/* ---- Fog of the sea in force (8.1) ---------------------------------------------------------- */
-.tr-inforce__fog {
+/* ---- A rule in force (contested quays, privateers, port upgrades): its chip and one line ----- */
+.tr-inforce__rule {
   display: flex;
   gap: 0.4rem;
   align-items: center;
   font: 400 0.72rem/1.35 var(--tr-font-ui);
   color: var(--tr-hud-text);
 }
-.tr-fog-chip {
+.tr-rule-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;

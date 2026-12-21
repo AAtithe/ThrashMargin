@@ -218,13 +218,10 @@ export function reachFor(
   captainId: string,
   good: string,
   destination: string,
-  only: ReadonlySet<string> | null = null,
 ): number {
   let best = Infinity;
   for (const ship of s.ships) {
     if (ship.ownerId !== captainId) continue;
-    // Under fog of the sea a captain reckons a rival's reach from the ships she can see, nothing else.
-    if (only && !only.has(ship.id)) continue;
     const at = whereabouts(ship);
     if (!at) continue;
     if (ship.hold.some(l => l.good === good)) {

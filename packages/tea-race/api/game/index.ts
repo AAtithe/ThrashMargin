@@ -50,7 +50,6 @@ const HAZARD_KEYS = [
   'career',
   'ramp',
   'letters',
-  'fog',
   'contested',
   'privateers',
   'portUpgrades',

@@ -5,8 +5,7 @@
  *
  *  - An upgrade is an `agent` line with `data.tier` (2 a warehouse, 3 a wharf). The viewer's own is a
  *    gain; a rival's is a warning (she is digging in at a port).
- *  - Storing and taking are `warehouse` lines (`data.stored` or `data.taken`). Positional under fog
- *    (they say where her ship lies), so `hud/fog.ts` filters them with the others.
+ *  - Storing and taking are `warehouse` lines (`data.stored` or `data.taken`).
  *  - A new wharf taking in a ship that waited in the roads is an `arrive` line with `data.wharf`.
  */
 import type { LogEntry, LogKind } from '../../sim/types';

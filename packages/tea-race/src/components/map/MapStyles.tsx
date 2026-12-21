@@ -52,8 +52,6 @@ const CSS = CHART_TOKEN_DEFAULTS + MORPH_CSS + `
 .tr-map-ppop{animation:tr-map-ppop calc(1200ms * var(--tm-motion,1)) ease-out both;transform-box:fill-box;transform-origin:50% 100%}
 @keyframes tr-map-namein{from{opacity:0}to{opacity:1}}
 .tr-map-namein{animation:tr-map-namein calc(240ms * var(--tm-motion,1)) ease-out both}
-@keyframes tr-map-fogdrift{from{transform:translate3d(0,0,0)}to{transform:translate3d(-640px,0,0)}}
-.tr-map-fogdrift{animation:tr-map-fogdrift 200s linear infinite}
 .tr-map-defs{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none}
 .tr-map-layer{position:absolute;left:0;top:0;width:100%;height:100%;display:block;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;will-change:transform;contain:strict}
 .tr-map-layer-base{pointer-events:auto}

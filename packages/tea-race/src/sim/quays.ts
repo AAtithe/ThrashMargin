@@ -22,7 +22,6 @@
  * is on. `roadsTurn` (session 22) is the turn she anchored, for the AI's patience and the HUD.
  */
 import { HOME_PORT } from './content';
-import { visibleTo } from './fog';
 import { atWharf, wharfFree } from './upgrades';
 import type { GameState, PortId, Ship } from './types';
 
@@ -146,11 +145,9 @@ export function bidRefusal(state: GameState, shipId: string): string | null {
 }
 
 /**
- * How a port's quay looks to `viewerId`: its berths, and the ships she can see lying at its berths
- * and in its roads (her own always; under fog of the sea only rivals she can see, so a computer
- * captain planning by it knows no more than a human at the chart). `full` when every berth she can
- * see is taken; `rivalsWaiting` counts other captains' ships already in the roads, a queue ahead of
- * her. Never full at the home port. `ownBerth` (port upgrades) when she has a wharf here standing
+ * How a port's quay looks to `viewerId`: its berths, and the ships lying at its berths and in its
+ * roads. `full` when every berth is taken; `rivalsWaiting` counts other captains' ships already in
+ * the roads, a queue ahead of her. Never full at the home port. `ownBerth` (port upgrades) when she has a wharf here standing
  * empty, so a full quay costs her nothing. For the AI's planning and the port's hover card.
  */
 export function quayOutlook(
@@ -158,11 +155,9 @@ export function quayOutlook(
   port: PortId,
   viewerId: string,
 ): { berths: number; berthed: number; waiting: number; rivalsWaiting: number; full: boolean; ownBerth: boolean } {
-  const seen = visibleTo(state, viewerId);
-  const sees = (sh: Ship) => seen === null || sh.ownerId === viewerId || seen.has(sh.id);
   const berths = berthsAt(port);
-  const berthed = publicBerthed(state, port).filter(sees).length;
-  const queue = waitingAt(state, port).filter(sees);
+  const berthed = publicBerthed(state, port).length;
+  const queue = waitingAt(state, port);
   return {
     berths,
     berthed,
