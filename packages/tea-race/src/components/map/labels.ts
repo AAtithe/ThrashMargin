@@ -347,16 +347,144 @@ function highBerths(portId: string): { x: number; y: number }[] | null {
   return out;
 }
 
-/** Her waterline at the quay's `k`-th berth of `portId`, at `lift`. */
+/**
+ * Whether a sprite with her waterline `o` off the port `p` (lift 1) has any of her six points on land
+ * at `lift`, or within a unit of it (the raster samples each unit at its centre, and the drawn coast
+ * can lie up to a unit off it).
+ */
+function dryNear(p: { x: number; y: number }, o: { x: number; y: number }, lift: number): boolean {
+  for (const [sx, sy] of HULL_PTS) {
+    const x = p.x + (o.x + sx) * lift, y = p.y + (o.y + sy) * lift;
+    if (landAt(x, y) || landAt(x - 1, y) || landAt(x + 1, y) || landAt(x, y - 1) || landAt(x, y + 1)) return true;
+  }
+  return false;
+}
+/** Whether any of her six points stands on land at `lift` (the raster read as it is). */
+function dryAtLift(p: { x: number; y: number }, o: { x: number; y: number }, lift: number): boolean {
+  for (const [sx, sy] of HULL_PTS) if (landAt(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) return true;
+  return false;
+}
+/** The lifts between the phone fit and right in at which a sliding ship's place is set (`slideKeys`). */
+const SLIDE_KEYS = Array.from({ length: 22 }, (_, i) => +(HIGH_FROM + (i + 1) * 0.025).toFixed(3));
+/** Offsets (lift 1) within 60 units, nearest first: where `slideKeys` looks for water. */
+let nearOffsets: { x: number; y: number }[] | null = null;
+function offsetsNear(): { x: number; y: number }[] {
+  if (nearOffsets) return nearOffsets;
+  const out: { x: number; y: number; d: number }[] = [];
+  for (let y = -60; y <= 60; y++) for (let x = -60; x <= 60; x++) if (x * x + y * y <= 3600) out.push({ x, y, d: x * x + y * y });
+  out.sort((a, b) => a.d - b.d);
+  nearOffsets = out.map(({ x, y }) => ({ x, y }));
+  return nearOffsets;
+}
+/**
+ * The places (offsets from the port, lift 1) a ship takes at each of `SLIDE_KEYS` as the chart lifts
+ * past the phone fit, from her usual place `u` (where she lies at 1.25 and below). With a place right
+ * in (`hi`, the quay's `highBerths`) she heads there, each step where that way puts her; without one
+ * she stays where she last lay. Where that would stand on land at the step's lift, or cross land on
+ * the way from the step before, the nearest place that does not: first one within `APART_REACH` clear
+ * (beyond a touch) of the ships at `avoid`, then anywhere, no further from the port than `maxR` while any such place will do.
+ * Null where she is afloat all the way. `slideAt` reads between the
+ * steps, so a zoom glides her rather than jumping.
+ */
+function slideKeys(p: { x: number; y: number }, u: { x: number; y: number }, hi: { x: number; y: number } | null, avoid: { x: number; y: number }[] = [], maxR = Infinity, wary = false): { x: number; y: number }[] | null {
+  const keys: { x: number; y: number }[] = [];
+  let stuck = false;
+  let moved = hi !== null && (hi.x !== u.x || hi.y !== u.y);
+  const avoidBoxes = avoid.map(a => spriteBox(a, 1));
+  const clear = (q: { x: number; y: number }) => {
+    const me = spriteBox(q, 1);
+    return avoidBoxes.every(b => overlap(me, b) <= TOUCH);
+  };
+  let prev = u;
+  let from = HIGH_FROM;
+  for (const lift of SLIDE_KEYS) {
+    const t = (lift - HIGH_FROM) / (HIGH_LIFT - HIGH_FROM);
+    let o = hi ? { x: u.x + (hi.x - u.x) * t, y: u.y + (hi.y - u.y) * t } : prev;
+    // Every fifth of the way between two steps, too: a place afloat at both ends can cross a spit.
+    const way = (q: { x: number; y: number }, dry: typeof dryAtLift) => {
+      for (let f = 0.2; f < 1.0001; f += 0.2)
+        if (dry(p, { x: prev.x + (q.x - prev.x) * f, y: prev.y + (q.y - prev.y) * f }, from + (lift - from) * f)) return true;
+      return false;
+    };
+    if (way(o, wary ? dryNear : dryAtLift)) {
+      // The nearest clear of the others with a unit to spare; then any with a unit to spare; then
+      // any clear of the raster as it is.
+      let q: { x: number; y: number } | null = null;
+      for (const [dry, reach, apart, near] of [
+        [dryNear, APART_REACH, true, true],
+        [dryNear, STEP_REACH, false, true],
+        [dryAtLift, STEP_REACH, false, true],
+        [dryNear, Infinity, false, true],
+        [dryAtLift, Infinity, false, false],
+        [null, Infinity, false, false],
+      ] as const) {
+        if (apart && !avoidBoxes.length) continue;
+        for (const d of offsetsNear()) {
+          // Close by first: a long glide to find room (or across the port) reads as a jump.
+          if (d.x * d.x + d.y * d.y > reach * reach) break;
+          const c = { x: o.x + d.x, y: o.y + d.y };
+          // Last of all, water at this step whatever lies on the way there.
+          if ((!near || Math.hypot(c.x, c.y) <= maxR) && (!apart || clear(c)) && (dry ? !way(c, dry) : !dryAtLift(p, c, lift))) {
+            q = c;
+            break;
+          }
+        }
+        if (q) break;
+      }
+      if (q) o = q;
+      else stuck = true;
+      moved = true;
+    }
+    keys.push(o);
+    prev = o;
+    from = lift;
+  }
+  // Nowhere afloat from one step to the next (the step before lay a hair off the coast): again,
+  // keeping every step a unit off it.
+  if (stuck && !wary) return slideKeys(p, u, hi, avoid, maxR, true);
+  return moved ? keys : null;
+}
+/** How far a sliding ship looks for a place clear of the others before taking the nearest water. */
+const APART_REACH = 8;
+/** How far one step of a slide looks for water before looking further. */
+const STEP_REACH = 8;
+/** A slide's place at `lift` (above `HIGH_FROM`), between its steps. */
+function slideAt(u: { x: number; y: number }, keys: { x: number; y: number }[], lift: number): { x: number; y: number } {
+  if (lift >= HIGH_LIFT) return keys[keys.length - 1];
+  let l0 = HIGH_FROM, o0 = u;
+  for (let i = 0; i < SLIDE_KEYS.length; i++) {
+    const l1 = SLIDE_KEYS[i], o1 = keys[i];
+    if (lift <= l1) {
+      const t = (lift - l0) / (l1 - l0);
+      return { x: o0.x + (o1.x - o0.x) * t, y: o0.y + (o1.y - o0.y) * t };
+    }
+    l0 = l1;
+    o0 = o1;
+  }
+  return keys[keys.length - 1];
+}
+const berthSlides = new Map<string, ({ x: number; y: number }[] | null)[]>();
+
+/**
+ * Her waterline at the quay's `k`-th berth of `portId`, at `lift`. Above the phone fit (1.25) a berth
+ * whose hull would stand on land slides to water (`highBerths`, `slideKeys`); at and below it, never.
+ */
 export function berthSpot(portId: string, k: number, lift: number): { x: number; y: number } {
   const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
   let o = berthOffset(seawardOf(portId), k);
   if (lift > HIGH_FROM && k < 4 && PORT_POINTS[portId]) {
-    const hi = highBerths(portId);
-    if (hi) {
-      const t = Math.min(1, (lift - HIGH_FROM) / (HIGH_LIFT - HIGH_FROM));
-      o = { x: o.x + (hi[k].x - o.x) * t, y: o.y + (hi[k].y - o.y) * t };
+    let slides = berthSlides.get(portId);
+    if (!slides) {
+      const hi = highBerths(portId);
+      const s = seawardOf(portId);
+      slides = [0, 1, 2, 3].map(j => {
+        const u = berthOffset(s, j);
+        return slideKeys(p, u, hi ? hi[j] : u);
+      });
+      berthSlides.set(portId, slides);
     }
+    const keys = slides[k];
+    if (keys) o = slideAt(o, keys, lift);
   }
   return { x: p.x + o.x * lift, y: p.y + o.y * lift };
 }
@@ -488,10 +616,34 @@ function roadsPlan(portId: string): { x: number; y: number }[] {
   return out;
 }
 
-/** Her waterline in the roads off `portId`, `k`-th of the ships waiting there, at `lift`. */
+/** The quay's berths right in (offsets, lift 1), for the roads and wharves to keep clear of there. */
+function berthsRightIn(portId: string): { x: number; y: number }[] {
+  const p = PORT_POINTS[portId];
+  return [0, 1, 2, 3].map(k => {
+    const b = berthSpot(portId, k, HIGH_LIFT);
+    return { x: (b.x - p.x) / HIGH_LIFT, y: (b.y - p.y) / HIGH_LIFT };
+  });
+}
+const roadsSlides = new Map<string, ({ x: number; y: number }[] | null)[]>();
+/**
+ * Her waterline in the roads off `portId`, `k`-th of the ships waiting there, at `lift`. Above the
+ * phone fit a planned place whose hull would stand on land slides to water (`slideKeys`),
+ * as the berths do; at and below it, never.
+ */
 export function roadsSpot(portId: string, k: number, lift: number): { x: number; y: number } {
   const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
-  const o = roadsPlan(portId)[k] ?? roadsFan(portId, k);
+  const plan = roadsPlan(portId);
+  let o = plan[k] ?? roadsFan(portId, k);
+  if (lift > HIGH_FROM && k < plan.length) {
+    let slides = roadsSlides.get(portId);
+    if (!slides) {
+      const avoid = berthsRightIn(portId);
+      slides = plan.map(u => slideKeys(p, u, null, avoid));
+      roadsSlides.set(portId, slides);
+    }
+    const keys = slides[k];
+    if (keys) o = slideAt(o, keys, lift);
+  }
   return { x: p.x + o.x * lift, y: p.y + o.y * lift };
 }
 
@@ -539,8 +691,9 @@ function hullCounts(p: { x: number; y: number }, o: { x: number; y: number }): n
  * Whether her six points stand on water at lifts 1 and 1.25 with a unit to spare each way: the raster
  * samples each unit at its centre, and the drawn coast can lie up to a unit off it.
  */
+const AFLOAT_LIFTS = [1, 1.25, 1.06, 1.12, 1.19];
 function afloat(p: { x: number; y: number }, o: { x: number; y: number }): boolean {
-  for (const lift of [1, 1.25])
+  for (const lift of AFLOAT_LIFTS)
     for (const [sx, sy] of HULL_PTS) if (landAt(p.x + (o.x + sx) * lift, p.y + (o.y + sy) * lift)) return false;
   for (const lift of [1, 1.25])
     for (const [sx, sy] of HULL_PTS) {
@@ -585,11 +738,18 @@ interface WharfPlace {
 const wharfDir = new Map<string, { x: number; y: number }>();
 const wharfAt = new Map<string, WharfPlace[]>();
 /** The jetty MapView draws for a ship lying at `o` (from the wall to just past her hull, at her waterline), lift 1. */
-function jettyFor(o: { x: number; y: number }): { a: { x: number; y: number }; b: { x: number; y: number } } {
+function jettyFor(o: { x: number; y: number }, turn = 0): { a: { x: number; y: number }; b: { x: number; y: number } } {
   const len = Math.hypot(o.x, o.y) || 1;
   const ux = o.x / len, uy = o.y / len;
-  return { a: { x: ux * 7, y: uy * 7 + 3 }, b: { x: o.x + ux * 6, y: o.y + uy * 6 + 3 } };
+  if (!turn) return { a: { x: ux * 7, y: uy * 7 + 3 }, b: { x: o.x + ux * 6, y: o.y + uy * 6 + 3 } };
+  // From a point of the wall `turn` radians round from her bearing (to run clear of a berthed hull).
+  const c = Math.cos(turn), s = Math.sin(turn);
+  const a = { x: (ux * c - uy * s) * 7, y: (ux * s + uy * c) * 7 + 3 };
+  const dx = o.x - a.x, dy = o.y + 3 - a.y, dl = Math.hypot(dx, dy) || 1;
+  return { a, b: { x: o.x + (dx / dl) * 6, y: o.y + 3 + (dy / dl) * 6 } };
 }
+/** The turns a wharf's own jetty may take from the wall (`jettyFor`), and the price of each. */
+const JETTY_TURNS = [[0, 0], [0.6, 1.5], [-0.6, 1.5], [1.2, 3], [-1.2, 3]] as const;
 /** Whether segments pq and rs cross (strictly). */
 function segmentsCross(p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }, s: { x: number; y: number }): boolean {
   const d = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -625,6 +785,14 @@ function wharfPlan(portId: string): void {
   const hard = hardAt.map(c => spriteBox(c, 1));
   const hardSmall = hardAt.map(c => spriteBox(c, QUAY_SCALE_MIN));
   const soft = [berthSpot(portId, 3, 1), roadsSpot(portId, 2, 1), roadsSpot(portId, 3, 1)].map(c => spriteBox(c, 1));
+  // The berthed ships' hulls (with the jetty's half width and its pilings) and their rigging (a
+  // sprite's box less 3 units), which a jetty keeps clear of.
+  const berthAt = [0, 1, 2, 3].map(k => berthSpot(portId, k, 1));
+  const berthHulls: Box[] = berthAt.map(c => ({ x0: c.x - 13.5, y0: c.y - 7, x1: c.x + 14, y1: c.y + 7 }));
+  const berthRigs: Box[] = berthAt.map(c => {
+    const b = spriteBox(c, 1);
+    return { x0: b.x0 + 3, y0: b.y0 + 3, x1: b.x1 - 3, y1: b.y1 - 3 };
+  });
   const land = onLand();
   /** Dry points on the jetty from share `t0` out, at the fits (0.8 to 1.25). */
   const jettyDry = (a: { x: number; y: number }, b: { x: number; y: number }, t0: number) => {
@@ -645,14 +813,31 @@ function wharfPlan(portId: string): void {
       spots.push({ x, y, n: hullCounts(p, { x, y }) });
     }
   // A primary place's own jetty: its outer two thirds over water (two samples dry at most, priced).
-  const own = spots.map(s => {
-    const j = jettyFor(s);
-    return { s, j, dry: jettyDry(j.a, j.b, 0.35) };
-  }).filter(c => c.dry <= 2);
+  // Her jetty must not run under a berthed ship's hull (Lisbon's and Valparaiso's ran under their
+  // first berths): `hull` counts the samples that do; across her rigging, behind the sails, is priced
+  // (`rig`). A turned jetty (`JETTY_TURNS`) is only tried where the straight one meets a berthed ship.
+  const underBerths = (j: { a: { x: number; y: number }; b: { x: number; y: number } }) => {
+    let hull = 0, rig = 0;
+    for (let t = 0; t <= 1.0001; t += 0.05) {
+      const x = p.x + j.a.x + (j.b.x - j.a.x) * t, y = p.y + j.a.y + (j.b.y - j.a.y) * t;
+      for (const h of berthHulls) if (x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1) hull++;
+      if (t >= 0.3) for (const h of berthRigs) if (x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1) rig++;
+    }
+    return { hull, rig };
+  };
+  const own: { s: (typeof spots)[number]; j: { a: { x: number; y: number }; b: { x: number; y: number } }; dry: number; price: number; hull: number; rig: number }[] = [];
+  for (const s of spots)
+    for (const [turn, price] of JETTY_TURNS) {
+      const j = jettyFor(s, turn);
+      const u = underBerths(j);
+      const dry = jettyDry(j.a, j.b, 0.35);
+      if (dry <= 2) own.push({ s, j, dry, price, ...u });
+      if (turn === 0 && u.hull === 0 && u.rig === 0) break;
+    }
   let dir = { x: sea.x, y: sea.y };
   for (let k = 0; k < WHARF_MAX; k++) {
-    type Cand = { o: { x: number; y: number }; n: number[]; a: { x: number; y: number }; b: { x: number; y: number }; tie: { x: number; y: number }; host: number | null; extra: number };
-    const cands: Cand[] = own.map(c => ({ o: c.s, n: c.s.n, a: c.j.a, b: c.j.b, tie: c.j.b, host: null, extra: c.dry * 3 }));
+    type Cand = { o: { x: number; y: number }; n: number[]; a: { x: number; y: number }; b: { x: number; y: number }; tie: { x: number; y: number }; host: number | null; extra: number; hull: number; rig: number };
+    const cands: Cand[] = own.map(c => ({ o: c.s, n: c.s.n, a: c.j.a, b: c.j.b, tie: c.j.b, host: null, extra: c.dry * 3 + c.price, hull: c.hull, rig: c.rig }));
     // Moored alongside a wharf ship already there: abreast of her either way (her rigging just
     // touching), or further in along her jetty; she ties up to that jetty.
     plan.forEach((w, i) => {
@@ -671,7 +856,7 @@ function wharfPlan(portId: string): void {
         const r = Math.hypot(o.x, o.y);
         if (r < 12 || r > cap || !afloat(p, o)) continue;
         const dx = o.x - hj.o.x, dy = o.y - hj.o.y, dl = Math.hypot(dx, dy) || 1;
-        cands.push({ o, n: hullCounts(p, o), a: hj.a, b: hj.b, tie: { x: hj.b.x + (dx / dl) * 3, y: hj.b.y + (dy / dl) * 3 }, host, extra: 1 });
+        cands.push({ o, n: hullCounts(p, o), a: hj.a, b: hj.b, tie: { x: hj.b.x + (dx / dl) * 3, y: hj.b.y + (dy / dl) * 3 }, host, extra: 1, hull: 0, rig: 0 });
       }
     });
     let pick: Cand | null = null;
@@ -681,12 +866,15 @@ function wharfPlan(portId: string): void {
     const planBoxes = plan.map(w => box(w.o));
     const ships = hard.concat(planBoxes);
     const shipsSmall = hardSmall.concat(plan.map(w => spriteBox(at(w.o), QUAY_SCALE_MIN)));
-    for (const c of cands) {
+    // The price before any overlap is measured, cheapest first: once a place is already dearer than
+    // both picks, every later one is too.
+    const priced = cands.map(c => {
       const len = Math.hypot(c.o.x, c.o.y);
       const way = k === 0 ? (1 - (c.o.x * sea.x + c.o.y * sea.y) / (len || 1)) * 1 : (1 - (c.o.x * dir.x + c.o.y * dir.y) / (len || 1)) * 2;
-      // The price before any overlap is measured: a place already dearer than both picks cannot win.
-      const cheap = len / 6 + Math.max(0, len - 40) / 3 + c.n[0] * 5 + c.n[3] * 0.4 + way + c.extra;
-      if (cheap >= pickScore && cheap >= fallScore) continue;
+      return { c, cheap: len / 6 + Math.max(0, len - 40) / 3 + c.n[0] * 5 + c.n[3] * 0.4 + way + c.extra };
+    }).sort((x, y) => x.cheap - y.cheap);
+    for (const { c, cheap } of priced) {
+      if (cheap >= pickScore && cheap >= fallScore) break;
       const me = box(c.o);
       const small = spriteBox(at(c.o), QUAY_SCALE_MIN);
       // What she must not lie on: anything a quay drawn at its smallest (QUAY_SCALE_MIN) would still
@@ -706,6 +894,9 @@ function wharfPlan(portId: string): void {
       });
       let cover = 0;
       for (const s of soft) cover += overlap(me, s);
+      // Her own jetty under a berthed hull, or across a berthed ship's rigging (`underBerths`).
+      bad += c.hull * 200;
+      cover += c.rig * 120;
       plan.forEach((w, i) => {
         // Her jetty must not run under a ship already tied up, nor cross another jetty, nor she lie on one.
         if (c.host === null) {
@@ -762,12 +953,46 @@ function wharfBeyond(portId: string, k: number): WharfPlace {
   return { o, a: j.a, b: j.b, tie: j.b, host: null };
 }
 
+const wharfSlides = new Map<string, ({ x: number; y: number }[] | null)[]>();
+/**
+ * How far the `k`-th wharf's ship has slid at `lift` (offset, lift 1): nothing at and below the phone
+ * fit; above it, where her hull would stand on land right in, toward the nearest water clear of the
+ * berths, the roads' first two places and the wharves before her (`slideKeys`), and no further from
+ * the port than the wharves reach (`wharfCap`), since her jetty follows her.
+ */
+function wharfSlide(portId: string, k: number, lift: number): { x: number; y: number } {
+  const plan = wharfAt.get(portId);
+  const p = PORT_POINTS[portId];
+  if (lift <= HIGH_FROM || !plan || !p || k >= plan.length) return { x: 0, y: 0 };
+  let slides = wharfSlides.get(portId);
+  if (!slides) {
+    const avoid = berthsRightIn(portId).slice(0, 3);
+    for (let r = 0; r < 2; r++) {
+      const c = roadsSpot(portId, r, HIGH_LIFT);
+      avoid.push({ x: (c.x - p.x) / HIGH_LIFT, y: (c.y - p.y) / HIGH_LIFT });
+    }
+    // Her jetty follows her (`wharfJetty`), so she stays within the wharves' reach (`wharfCap`).
+    const cap = wharfCap(portId);
+    slides = plan.map(w => {
+      const keys = slideKeys(p, w.o, null, avoid, cap);
+      avoid.push(keys ? keys[keys.length - 1] : w.o);
+      return keys;
+    });
+    wharfSlides.set(portId, slides);
+  }
+  const keys = slides[k];
+  if (!keys) return { x: 0, y: 0 };
+  const o = slideAt(plan[k].o, keys, lift);
+  return { x: o.x - plan[k].o.x, y: o.y - plan[k].o.y };
+}
+
 /** Her waterline at the `k`-th wharf of `portId` (by its owner's order there), at `lift`. */
 export function wharfSpot(portId: string, k: number, lift: number): { x: number; y: number } {
   const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
   wharfPlan(portId);
   const w = wharfAt.get(portId)?.[k] ?? wharfBeyond(portId, k);
-  return { x: p.x + w.o.x * lift, y: p.y + w.o.y * lift };
+  const d = wharfSlide(portId, k, lift);
+  return { x: p.x + (w.o.x + d.x) * lift, y: p.y + (w.o.y + d.y) * lift };
 }
 
 /**
@@ -779,8 +1004,11 @@ export function wharfJetty(portId: string, k: number, lift: number): { a: { x: n
   const p = PORT_POINTS[portId] ?? { x: 0, y: 0 };
   wharfPlan(portId);
   const w = wharfAt.get(portId)?.[k] ?? wharfBeyond(portId, k);
-  const f = (q: { x: number; y: number }) => ({ x: p.x + q.x * lift, y: p.y + q.y * lift });
-  return { a: f(w.a), b: f(w.b), tie: f(w.tie), shared: w.host !== null };
+  const f = (q: { x: number; y: number }, d: { x: number; y: number } = { x: 0, y: 0 }) => ({ x: p.x + (q.x + d.x) * lift, y: p.y + (q.y + d.y) * lift });
+  // Zoomed right in, a ship that slid off the shore (`wharfSlide`) takes her jetty's end with her: her
+  // own jetty reaches out to where she lies, and a shared one to where its owner's ship lies.
+  const d = wharfSlide(portId, w.host ?? k, lift);
+  return { a: f(w.a), b: f(w.b, d), tie: f(w.tie, d), shared: w.host !== null };
 }
 
 /** A ship lying at a port: at the quay (`berth`), in the roads or at a wharf, by her place there. */
@@ -806,6 +1034,100 @@ export function quayScale(portId: string, spots: QuaySpot[]): number {
   };
   for (let sc = 1; sc > QUAY_SCALE_MIN + 1e-6; sc -= 0.05) if (fits(sc)) return +sc.toFixed(2);
   return QUAY_SCALE_MIN;
+}
+
+/**
+ * Where the water cannot hold every ship at a port even at the smallest scale (`QUAY_SCALE_MIN`):
+ * where each ship is drawn, and which collapse into a stack. The quay's berths are always drawn at
+ * their own places; then the roads in order (nearest first) and the wharves in order, each at her own
+ * place while her sprite at the smallest scale overlaps nothing already drawn beyond a touch (berths
+ * with berths and the roads with the roads excepted, as in `quayScale`). A wharf ship whose own place
+ * would clash takes a free wharf place that does not (a wharf planned beside one whose ship is away:
+ * the nearer one is free). Failing that she joins a stack, drawn as one hull with a "+N" chip
+ * (MapView): on the ship of her own kind already drawn nearest her, or, where none of her kind is
+ * drawn, first by moving the further roads ships she lies on into their own stack, else on the ship
+ * she lies on most (a narrow harbour, Alexandria's, has no wharf place clear of a full quay). Every
+ * later overflow of a kind joins the same stack. `place[i]` is where spot `i` is drawn (a place of
+ * any kind): ships with the same place are one stack. `scale` is `quayScale` of the ships still drawn
+ * apart. Pure: the same ships always give the same stacks.
+ */
+export function quayStacks(portId: string, spots: QuaySpot[]): { scale: number; place: QuaySpot[] } {
+  const place: QuaySpot[] = spots.map(s => ({ kind: s.kind, k: s.k }));
+  if (spots.length < 2 || !PORT_POINTS[portId]) return { scale: 1, place };
+  const spotAt = (q: QuaySpot) => (q.kind === 'berth' ? berthSpot(portId, q.k, 1) : q.kind === 'roads' ? roadsSpot(portId, q.k, 1) : wharfSpot(portId, q.k, 1));
+  const at = spots.map(spotAt);
+  const sc = QUAY_SCALE_MIN;
+  const ov = (c: { x: number; y: number }, j: number) => overlap(spriteBox(c, sc), spriteBox(at[j], sc));
+  const clashes = (kind: QuaySpot['kind'], c: { x: number; y: number }, j: number) =>
+    !(place[j].kind === kind && kind !== 'wharf') && ov(c, j) > TOUCH * sc * sc;
+  const rank = (s: QuaySpot) => (s.kind === 'berth' ? 0 : s.kind === 'roads' ? 1 : 2);
+  const order = spots.map((_, i) => i).sort((a, b) => rank(spots[a]) - rank(spots[b]) || spots[a].k - spots[b].k);
+  // Drawn apart so far (indices into `spots`), and the place each kind's overflow stacks on.
+  let shown: number[] = [];
+  const stackOf: Partial<Record<QuaySpot['kind'], QuaySpot>> = {};
+  const used = new Set(spots.filter(s => s.kind === 'wharf').map(s => s.k));
+  const nearest = (i: number, among: number[]) => among.reduce((h, j) => (Math.hypot(at[j].x - at[i].x, at[j].y - at[i].y) < Math.hypot(at[h].x - at[i].x, at[h].y - at[i].y) ? j : h));
+  const stackOn = (i: number, h: number) => {
+    place[i] = { ...place[h] };
+    stackOf[spots[i].kind] = place[h];
+  };
+  for (const i of order) {
+    const s = spots[i];
+    if (s.kind === 'berth' || !shown.some(j => clashes(s.kind, at[i], j))) {
+      shown.push(i);
+      continue;
+    }
+    // The stack her kind already has.
+    const prior = stackOf[s.kind];
+    const priorHost = prior ? shown.find(j => place[j].kind === prior.kind && place[j].k === prior.k) : undefined;
+    if (priorHost !== undefined) {
+      stackOn(i, priorHost);
+      continue;
+    }
+    if (s.kind === 'wharf') {
+      // A free wharf place clear of everything drawn.
+      let free = -1;
+      for (let k = 0; k < WHARF_MAX && free < 0; k++) {
+        if (used.has(k)) continue;
+        const c = wharfSpot(portId, k, 1);
+        if (!shown.some(j => clashes('wharf', c, j))) free = k;
+      }
+      if (free >= 0) {
+        used.add(free);
+        place[i] = { kind: 'wharf', k: free };
+        at[i] = wharfSpot(portId, free, 1);
+        shown.push(i);
+        continue;
+      }
+    }
+    const mine = shown.filter(j => place[j].kind === s.kind);
+    if (mine.length) {
+      stackOn(i, nearest(i, mine));
+      continue;
+    }
+    // None of her kind drawn: the further roads ships she lies on join their own stack, if that clears her.
+    const roadsShown = shown.filter(j => place[j].kind === 'roads');
+    const onRoads = roadsShown.filter(j => clashes(s.kind, at[i], j));
+    const keep = roadsShown.filter(j => !onRoads.includes(j));
+    const rest = keep.length ? keep : onRoads.length > 1 ? [onRoads.reduce((a, b) => (place[b].k < place[a].k ? b : a))] : [];
+    if (s.kind !== 'roads' && onRoads.length && rest.length && !shown.some(j => !onRoads.includes(j) && clashes(s.kind, at[i], j)) && rest.every(j => !clashes(s.kind, at[i], j))) {
+      const moved = onRoads.filter(j => !rest.includes(j));
+      const h = nearest(moved[0], rest);
+      shown = shown.filter(j => !moved.includes(j));
+      for (const j of moved) stackOn(j, h);
+      // Ships already stacked on one that moved follow her.
+      spots.forEach((_, j) => {
+        if (shown.includes(j) || moved.includes(j)) return;
+        if (moved.some(m => spots[m].kind === place[j].kind && spots[m].k === place[j].k)) place[j] = { ...place[h] };
+      });
+      shown.push(i);
+      continue;
+    }
+    // Else on the ship she lies on most.
+    const on = shown.reduce((h, j) => (ov(at[i], j) > ov(at[i], h) ? j : h));
+    stackOn(i, on);
+  }
+  return { scale: quayScale(portId, shown.map(i => place[i])), place };
 }
 
 /**
@@ -1107,6 +1429,21 @@ export function berthTag(
     y1 = Math.max(y1, chip.y + chip.h);
   }
   return { rows, chip, box: { x0, y0, x1, y1 } };
+}
+
+/**
+ * A stack's chip alone (map/labels.ts `quayStacks`): where nobody at the place is named, a stack of
+ * hulls shows just its "+N" (the ships hidden under the one drawn), centred over the masts of the
+ * hull at `x` (or under her keel when `below`), the same chip a quay's tag carries; opening it shows
+ * the quay's full list (`berthTag`). Small, so a stack never lays a name across a port's.
+ */
+export function stackChip(x: number, top: number, bottom: number, hidden: number, below: boolean, lift: number): BerthTagGeom {
+  const text = `+${hidden}`;
+  const w = (text.length * 5.6 + 8) * lift;
+  const h = 11 * lift;
+  const y = below ? bottom + 3 * lift : top - 2 * lift - h;
+  const chip = { x: x + 2 * lift - w / 2, y, w, h, text };
+  return { rows: [], chip, box: { x0: chip.x, y0: chip.y, x1: chip.x + w, y1: chip.y + h } };
 }
 
 /**

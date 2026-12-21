@@ -1833,11 +1833,24 @@ button.tr-hud-counter--button:focus-visible {
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon { height: 13px; }
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon svg { width: 12px; height: 12px; }
 .tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__label { font-size: 0.7rem; }
-/* Under 1240px a tile is about 70px wide: a narrower side padding and tracking keep a ten-character
-   short reason ("Hold empty", "Needs guns") on its line. */
+/* Under 1240px a tile is about 70px wide (64 at 768 to 900): a narrower side padding and tracking
+   keep a ten-character short reason ("Hold empty", "Needs £325") on its line. At 0.2rem the dearest
+   price ran 1px over at 768 to 900 (round 15). */
 @media (max-width: 1239px) {
-  .tr-hud-btn.tr-cmd:not(.tr-cmd--compact) { padding-left: 0.2rem; padding-right: 0.2rem; }
+  .tr-hud-btn.tr-cmd:not(.tr-cmd--compact) { padding-left: 0.12rem; padding-right: 0.12rem; }
   .tr-hud-btn.tr-cmd:not(.tr-cmd--compact) .tr-cmd__reason { letter-spacing: -0.01em; }
+}
+/* The deck's wide layout (round 15): the ship's card and the turn's column keep their width beside
+   the grid. Under 1000px the five columns of 68px tiles (356px) did not fit beside the minimap, the
+   card and the column, and the orders ran under End the turn from 721 to 999px: there the minimap
+   goes (the chart's zoom stays) and the card and the column give up a little width. */
+.tr-command-deck .tr-cmd-grid { min-width: min-content; }
+.tr-deck-ship { min-width: 180px; }
+.tr-deck-primary { min-width: 180px; }
+@media (max-width: 999px) {
+  .tr-deck-minimap { display: none; }
+  .tr-deck-ship { min-width: 150px; }
+  .tr-deck-primary { min-width: 150px; }
 }
 /* The grid: five columns once a tenth slot (More) is in play. */
 .tr-cmd-grid[data-wide] { grid-template-columns: repeat(5, minmax(76px, 1fr)); }
@@ -2141,6 +2154,11 @@ button.tr-inforce__chip:hover { border-color: var(--tr-brass); }
   border-radius: 8px;
 }
 .tr-hud-utility > .kit-btn + .kit-btn { margin-left: 1px; position: relative; }
+/* 721 to 999px (round 15): the strip also carries the minimap's toggle (the deck has no room for the
+   minimap there), so its buttons take a narrower side padding to fit at 721. */
+@media (min-width: 721px) and (max-width: 999px) {
+  .tr-hud-utility > .kit-btn { --kit-pad: 0.35rem 0.3rem; }
+}
 .tr-hud-utility > .kit-btn + .kit-btn::before {
   content: "";
   position: absolute;

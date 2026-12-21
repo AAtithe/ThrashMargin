@@ -162,7 +162,7 @@ export default function GameScreen() {
   const [viewRect, setViewRect] = useState<ViewRect | null>(null);
   const [jumpTo, setJumpTo] = useState<{ x: number; y: number; nonce: number } | null>(null);
   const jump = (x: number, y: number) => setJumpTo(prev => ({ x, y, nonce: (prev?.nonce ?? 0) + 1 }));
-  const [minimapOpen, setMinimapOpen] = useState(false); // phones only; always shown on a wide screen
+  const [minimapOpen, setMinimapOpen] = useState(false); // phones, and 721 to 999px (the header); the deck shows it from 1000px
   const [alertsOpen, setAlertsOpen] = useState(() => window.innerWidth >= 1200);
   const [keySheetOpen, setKeySheetOpen] = useState(false);
   const hud = useRef<{ handlers: HotkeyHandlers; gate: HotkeyGate }>({ handlers: {}, gate: { blocked: true, myTurn: false } });
@@ -1205,6 +1205,14 @@ export default function GameScreen() {
                 Guided run
               </Button>
             )}
+            {layout.narrowDesk && (
+              // One word, the same whichever way it is set (the header has no room at 721 for "Show
+              // minimap" beside the money): pressed shows the minimap over the chart's corner, and its
+              // name says which way a press goes.
+              <Button tone="quiet" onClick={() => setMinimapOpen(o => !o)} aria-pressed={minimapOpen} aria-label={minimapOpen ? 'Hide the minimap' : 'Show the minimap'} style={{ whiteSpace: 'nowrap' }}>
+                Minimap
+              </Button>
+            )}
             {!phone && (
               <Button tone="quiet" onClick={() => setKeySheetOpen(true)} title="Keys (?)" aria-label="Keys">
                 ?
@@ -1314,8 +1322,9 @@ export default function GameScreen() {
             }}
           />
         )}
-        {/* On a phone the minimap is opened from the menu, over the top of the chart. */}
-        {phone && minimapOpen && !(exchangeOpen || ordersOpen) && (
+        {/* On a phone the minimap is opened from the menu, over the top of the chart; from 721 to
+            999px from the header (the panels sit beside the chart there, so they do not hide it). */}
+        {minimapOpen && ((phone && !(exchangeOpen || ordersOpen)) || layout.narrowDesk) && (
           <div style={{ position: 'absolute', zIndex: 25, left: 12, bottom: 12 }}>
             <Minimap
               ships={view.ships}
@@ -2002,6 +2011,9 @@ function usePanelLayout() {
     const w = window.innerWidth;
     return {
       sheet: w <= 720,
+      // 721 to 999px: the deck has no room for its minimap (styles.css, .tr-deck-minimap), so the
+      // header offers it as phones' menu does, over the chart (round 15).
+      narrowDesk: w > 720 && w < 1000,
       oneAtATime: w <= 1360,
       exchangeWidth: w <= 1100 ? 280 : 300,
       ordersWidth: w <= 1100 ? 340 : 370,
@@ -2012,7 +2024,7 @@ function usePanelLayout() {
     const onResize = () =>
       setLayout(prev => {
         const next = read();
-        return prev.sheet === next.sheet && prev.oneAtATime === next.oneAtATime && prev.exchangeWidth === next.exchangeWidth ? prev : next;
+        return prev.sheet === next.sheet && prev.narrowDesk === next.narrowDesk && prev.oneAtATime === next.oneAtATime && prev.exchangeWidth === next.exchangeWidth ? prev : next;
       });
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);

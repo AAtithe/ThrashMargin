@@ -16,7 +16,7 @@ import Pulse, { type PulseKind } from './map/Pulse';
 import ShipIntel, { intelSummary, landable } from './map/ShipIntel';
 import { Swords, ZoomGlyph } from './map/glyphs';
 import { propsEqual } from './map/memoEq';
-import { berthSpot, berthTag, estabBox, pennantSide, seawardOf, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfJetty, wharfSpot, quayScale, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, LABEL_TRACK, LABEL_TRACK_TIGHT, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type PortLabel, type SeaName, type SeaShip, type ShipObstacle, type QuaySpot } from './map/labels';
+import { berthSpot, berthTag, stackChip, estabBox, pennantSide, seawardOf, fanSea, shiftTag, roadsSpot, wharfDirOf, wharfJetty, wharfSpot, quayStacks, seaNameInside, tagInside, roadsDirOf, edgeShift, labelBox, LABEL_TRACK, LABEL_TRACK_TIGHT, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type PortLabel, type SeaName, type SeaShip, type ShipObstacle, type QuaySpot } from './map/labels';
 import { legCurve, legSlice, pathD, pointOnLeg, runPath, type Pt as PathPt } from './map/paths';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
 import { FLAG } from './map/morph';
@@ -169,6 +169,11 @@ interface Stack {
   seaward: boolean;
   /** Ships tied at their own wharves (port upgrades): placed like the roads' tag, named only when in hand. */
   wharf?: boolean;
+  /**
+   * Shown only for a stack of hulls (map/labels.ts `quayStacks`) with nobody there named: just its
+   * "+N" chip (`stackChip`, the count it hides) until opened.
+   */
+  chipOnly?: number;
 }
 
 export default function MapView({
@@ -233,6 +238,17 @@ export default function MapView({
   const latest = useRef({ onShipClick, onBoxSelect });
   latest.current = { onShipClick, onBoxSelect };
   const shipClick = useMemo(() => (id: string) => latest.current.onShipClick?.(id), []);
+  /**
+   * The ship last picked from a tag's list: shown on top of her stack (map/labels.ts `quayStacks`),
+   * a rival's too (picking a rival selects nothing), until the selection next changes.
+   */
+  const [stackPick, setStackPick] = useState<string | null>(null);
+  const tagPick = useMemo(() => (id: string) => {
+    setStackPick(id);
+    // A rival's card pins too (a stack holding the selected ship still shows that one).
+    setPinnedShip(id);
+    latest.current.onShipClick?.(id);
+  }, []);
   const shipShiftClick = useMemo(() => (id: string) => latest.current.onBoxSelect?.([id], true), []);
 
   /**
@@ -967,9 +983,10 @@ export default function MapView({
 
   /**
    * Ships sharing a quay fan out along it instead of stacking on one spot (every fleet starts in the
-   * same port). Display only: her true position, and the sailing tween, are unchanged.
+   * same port). Display only: her true position, and the sailing tween, are unchanged. Each ship's own
+   * place: her berth or her place in the roads by arrival, or her wharf's.
    */
-  const berths = useMemo(() => {
+  const quayOrder = useMemo(() => {
     const out: Record<string, { index: number; count: number }> = {};
     const byPort: Record<string, string[]> = {};
     // Ships in the roads (contested quays) fan out at their anchorage, apart from those at the quay;
@@ -986,27 +1003,80 @@ export default function MapView({
     return out;
   }, [ships, wharfIdx]);
   /**
-   * How large each crowded port draws its ships (map/labels.ts `quayScale`): only where the ships
-   * actually lying there (berths, roads, wharves) would overlap beyond a touch, down to 0.8. Ports
-   * not listed draw them full size.
+   * Where each ship in port is drawn, and how large (map/labels.ts `quayStacks`, `quayScale`). Where
+   * the ships lying at a port (berths, roads, wharves) would overlap beyond a touch they are drawn a
+   * little smaller, down to 0.8; where even that cannot hold them (a narrow bay at its most crowded),
+   * the furthest roads ships and the extra wharf ships collapse into a stack, drawn as one hull at one
+   * place (`index`, of `kind`) with a "+N" chip on its tag. `stacks` lists each stack's ships (two or
+   * more sharing a place), by `port:kind:place`. Ports not in `scales` draw their ships full size.
    */
-  const quayScales = useMemo(() => {
-    const byPort = new Map<string, QuaySpot[]>();
+  const quayLayout = useMemo(() => {
+    const byPort = new Map<string, { ids: string[]; spots: QuaySpot[] }>();
     for (const s of ships) {
       if (!s.location) continue;
-      const k = berths[s.id]?.index ?? 0;
+      const k = quayOrder[s.id]?.index ?? 0;
       const spot: QuaySpot = s.roads ? { kind: 'roads', k } : wharfIdx[s.id] !== undefined ? { kind: 'wharf', k } : { kind: 'berth', k };
-      const list = byPort.get(s.location);
-      if (list) list.push(spot);
-      else byPort.set(s.location, [spot]);
+      const g = byPort.get(s.location);
+      if (g) {
+        g.ids.push(s.id);
+        g.spots.push(spot);
+      } else byPort.set(s.location, { ids: [s.id], spots: [spot] });
     }
-    const out: Record<string, number> = {};
-    for (const [port, spots] of byPort) {
-      const sc = quayScale(port, spots);
-      if (sc < 1) out[port] = sc;
+    const scales: Record<string, number> = {};
+    const berths: Record<string, { index: number; count: number; kind: QuaySpot['kind'] }> = {};
+    const stacks = new Map<string, string[]>();
+    for (const [port, { ids, spots }] of byPort) {
+      const { scale, place } = quayStacks(port, spots);
+      if (scale < 1) scales[port] = scale;
+      ids.forEach((id, i) => {
+        berths[id] = { index: place[i].k, count: quayOrder[id]?.count ?? 1, kind: place[i].kind };
+        const key = `${port}:${place[i].kind}:${place[i].k}`;
+        const list = stacks.get(key);
+        if (list) list.push(id);
+        else stacks.set(key, [id]);
+      });
+    }
+    for (const [key, list] of stacks) if (list.length < 2) stacks.delete(key);
+    return { scales, berths, stacks };
+  }, [ships, quayOrder, wharfIdx]);
+  /** Each ship's drawn place in port (her own, or her stack's). */
+  const berths = quayLayout.berths;
+  const quayScales = quayLayout.scales;
+  /** Where she lies in port, as drawn: at the quay, in the roads or at a wharf (a stack can draw a ship at another kind's place). */
+  const drawnKind = (s: Ship): QuaySpot['kind'] => berths[s.id]?.kind ?? (s.roads ? 'roads' : atWharf(s) ? 'wharf' : 'berth');
+  /**
+   * The ships a stack hides this frame: every one but the ship it shows, which is the one under the
+   * pointer, holding focus or selected, else the one last picked from its tag's list (a rival's
+   * too) or whose card is pinned, else one in hand, else the viewer's own, else the one whose own
+   * place it is. The selected or hovered ship is never the one hidden.
+   */
+  const focusedShip = focusKey?.startsWith('ship:') ? focusKey.slice(5) : null;
+  const stackHidden = useMemo(() => {
+    const out = new Set<string>();
+    if (quayLayout.stacks.size === 0) return out;
+    const byId = new Map(ships.map(s => [s.id, s]));
+    for (const [key, ids] of quayLayout.stacks) {
+      const list = ids.map(id => byId.get(id)).filter((s): s is Ship => Boolean(s));
+      const k = Number(key.slice(key.lastIndexOf(':') + 1));
+      const kind = key.split(':')[1];
+      const shown =
+        list.find(s => s.id === hoveredShip) ??
+        list.find(s => s.id === focusedShip) ??
+        list.find(s => s.id === selectedShipId) ??
+        list.find(s => s.id === stackPick) ??
+        list.find(s => s.id === pinnedShip) ??
+        list.find(s => selectedSet.has(s.id)) ??
+        list.find(s => s.ownerId === viewerId) ??
+        list.find(s => quayOrder[s.id]?.index === k && (s.roads ? 'roads' : atWharf(s) ? 'wharf' : 'berth') === kind) ??
+        list[0];
+      for (const s of list) if (s !== shown) out.add(s.id);
     }
     return out;
-  }, [ships, berths, wharfIdx]);
+    // `atWharf` reads `wharfIdx`, which `quayLayout` follows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quayLayout, ships, quayOrder, hoveredShip, focusedShip, stackPick, pinnedShip, selectedShipId, selectedSet, viewerId]);
+  // A pick from a tag's list holds only until the selection next changes.
+  useEffect(() => setStackPick(null), [selectedShipId, selectedSet]);
   /** A ship's enlargement this frame: the chart's lift, times her port's crowd scale while she lies there. */
   const liftOf = (s: Ship) => (s.location ? lift * (quayScales[s.location] ?? 1) : lift);
   /**
@@ -1014,20 +1084,28 @@ export default function MapView({
    * `fanSea`), as berths fan along a quay. Display only: by ship id, at this lift; her true place,
    * the lanes and her course are unchanged, and the sprite moves no further than the fan.
    */
+  /** Her place this frame before any fan at sea: in port where her place (or her stack's) is drawn. */
+  const placeOf = (s: Ship): { x: number; y: number } | null => {
+    const b = s.location ? berths[s.id] : undefined;
+    if (!s.location || !b || !PORT_POINTS[s.location]) return shipCentre(s, b?.index ?? 0, lift, atWharf(s));
+    return b.kind === 'roads' ? roadsSpot(s.location, b.index, lift) : b.kind === 'wharf' ? wharfSpot(s.location, b.index, lift) : berthSpot(s.location, b.index, lift);
+  };
   const seaFan = useMemo(() => {
     const list: { id: string; c: { x: number; y: number } }[] = [];
     const fixed: { x: number; y: number }[] = [];
     for (const s of ships) {
-      const c = shipCentre(s, s.location ? berths[s.id]?.index ?? 0 : 0, lift, wharfIdx[s.id] !== undefined);
+      const c = placeOf(s);
       if (!c) continue;
       if (s.location) fixed.push(c);
       else list.push({ id: s.id, c });
     }
     return fanSea(list, lift, fixed);
+    // `placeOf` reads `berths` and `wharfIdx`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ships, berths, wharfIdx, lift]);
   /** Where a ship is drawn this frame: her berth in port, her anchorage, or her place at sea (fanned). */
   const centreOf = (s: Ship): { x: number; y: number } | null => {
-    const c = shipCentre(s, berths[s.id]?.index ?? 0, lift, atWharf(s));
+    const c = placeOf(s);
     const f = s.location ? undefined : seaFan[s.id];
     return c && f ? { x: c.x + f.x, y: c.y + f.y } : c;
   };
@@ -1040,16 +1118,17 @@ export default function MapView({
    * holding focus or in hand, with a "+N" chip for her neighbours; the chip opens the full list.
    * A quay with nobody named shows no name, as before. `top` and `bottom` bound the berth stack.
    */
-  const focusedShip = focusKey?.startsWith('ship:') ? focusKey.slice(5) : null;
   const stacks = useMemo(() => {
     // Berthed ships and ships waiting in the roads are two groups: a quay's tag sits over its
     // berths, and the roads get their own small tag beside the anchored sprites.
     // Ships at their own wharves (port upgrades) are a third group, beside the fort.
     const byKey = new Map<string, { port: PortId; roads: boolean; wharf: boolean; list: Ship[] }>();
+    // By where each is drawn: a ship in a stack belongs to the group of the place she is drawn at.
     for (const s of ships) {
       if (!s.location) continue;
-      const roads = Boolean(s.roads);
-      const wharf = !roads && atWharf(s);
+      const kind = drawnKind(s);
+      const roads = kind === 'roads';
+      const wharf = kind === 'wharf';
       const key = roads ? `roads:${s.location}` : wharf ? `wharf:${s.location}` : s.location;
       const g = byKey.get(key) ?? { port: s.location, roads, wharf, list: [] };
       g.list.push(s);
@@ -1057,13 +1136,20 @@ export default function MapView({
     }
     const out: Stack[] = [];
     for (const [key, { port, roads, wharf, list }] of byKey) {
-      const named =
+      // A group holding a stack is always named, by the hull the stack shows, so its "+N" chip is
+      // there to open (map/labels.ts `quayStacks`).
+      const hid = list.filter(s => stackHidden.has(s.id));
+      const stackShown = hid.length
+        ? list.find(s => !stackHidden.has(s.id) && hid.some(h => berths[h.id]?.index === berths[s.id]?.index))
+        : undefined;
+      const inHand =
         list.find(s => s.id === hoveredShip) ??
         list.find(s => s.id === focusedShip) ??
         list.find(s => s.id === selectedShipId) ??
-        list.find(s => selectedSet.has(s.id)) ??
-        // The roads are named even with nobody in hand: the viewer's own ship first, else the first.
-        (roads ? list.find(s => s.ownerId === viewerId) ?? list[0] : undefined);
+        list.find(s => selectedSet.has(s.id));
+      // The roads are named even with nobody in hand: the viewer's own ship first, else the first.
+      const roadsNamed = roads ? list.find(s => s.ownerId === viewerId && !stackHidden.has(s.id)) ?? list[0] : undefined;
+      const named = inHand ?? roadsNamed ?? stackShown;
       if (!named) continue;
       const c = centreOf(named);
       if (!c) continue;
@@ -1090,18 +1176,29 @@ export default function MapView({
       // A quay's names go over the masts, or under the keels where its berth fan opens southward
       // (map/labels.ts `seawardOf`), so they never lie back across the port.
       const seaward = roads ? roadsDirOf(port).y >= -0.2 : wharf ? jetty.y >= -0.2 : seawardOf(port).y > 0.35;
-      out.push({ key, port, roads, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open, seaward, wharf });
+      // A stack with nobody named shows its chip alone, over the hull it draws.
+      const chipOnly = !inHand && !roadsNamed && stackShown ? hid.filter(h => berths[h.id]?.index === berths[stackShown.id]?.index).length : undefined;
+      if (chipOnly !== undefined && stackShown) {
+        const k = centreOf(stackShown);
+        if (k) {
+          top = k.y - 25 * liftOf(stackShown);
+          bottom = k.y + 6 * liftOf(stackShown);
+        }
+      }
+      out.push({ key, port, roads, x: c.x, top, bottom, lines: [line(named), ...rest.map(line)], open, seaward, wharf, chipOnly });
     }
     return out;
     // `centreOf` and `atWharf` read `berths`, `seaFan` and `wharfIdx`, all listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ships, berths, seaFan, wharfIdx, quayScales, lift, hoveredShip, focusedShip, selectedShipId, selectedSet, viewerId, nameOf, colourOf, stackHover, stackPinned]);
+  }, [ships, berths, seaFan, wharfIdx, quayScales, lift, hoveredShip, focusedShip, selectedShipId, selectedSet, viewerId, nameOf, colourOf, stackHover, stackPinned, stackHidden]);
 
   /** A quay's (or the roads') tag geometry, with its names above or below as `below` says. */
   const rawGeom = (st: Stack, below: boolean) =>
-    st.roads || st.wharf
-      ? berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift)
-      : berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift, st.seaward ? undefined : PORT_POINTS[st.port]?.x);
+    st.chipOnly !== undefined && !st.open
+      ? stackChip(st.x, st.top, st.bottom, st.chipOnly, below, lift)
+      : st.roads || st.wharf
+        ? berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift)
+        : berthTag(st.x, st.top, st.bottom, st.lines, st.open, below, lift, st.seaward ? undefined : PORT_POINTS[st.port]?.x);
   /** Whether a box (chart units) would sit off the top of the pane or under the HUD band (`inset.top`). */
   const offTop = (b: Box) => scale > 0 && (view.panY + b.y0 * view.zoom) * scale < insetTopPx + 4;
 
@@ -1253,7 +1350,7 @@ export default function MapView({
     if (!ship) return null;
     const own = centreOf(ship);
     if (!own) return null;
-    const stack = ship.location ? ships.filter(s => s.location === ship.location && Boolean(s.roads) === Boolean(ship.roads) && atWharf(s) === atWharf(ship)) : [ship];
+    const stack = ship.location ? ships.filter(s => s.location === ship.location && drawnKind(s) === drawnKind(ship)) : [ship];
     let top = own.y - 25 * lift;
     let bottom = own.y + 6 * lift;
     for (const s of stack) {
@@ -1263,7 +1360,7 @@ export default function MapView({
       bottom = Math.max(bottom, c.y + (s.location ? 6 : 20) * lift);
     }
     // Clear of the quay's names too (and its chip), wherever they are drawn this frame.
-    const st = ship.location ? stacks.find(k => k.port === ship.location && k.roads === Boolean(ship.roads) && Boolean(k.wharf) === atWharf(ship)) : undefined;
+    const st = ship.location ? stacks.find(k => k.port === ship.location && k.roads === (drawnKind(ship) === 'roads') && Boolean(k.wharf) === (drawnKind(ship) === 'wharf')) : undefined;
     if (st) {
       const g = stackGeom(st);
       if (g.box.y0 < top) top = Math.min(top, g.box.y0);
@@ -1729,6 +1826,8 @@ export default function MapView({
           ship={ship}
           berth={berths[ship.id]?.index ?? 0}
           wharf={atWharf(ship)}
+          drawnAs={ship.location ? berths[ship.id]?.kind : undefined}
+          stacked={stackHidden.has(ship.id)}
           fan={ship.location ? undefined : seaFan[ship.id]}
           escorted={escorted?.has(ship.id) ?? false}
           privateer={privateers?.has(ship.id) ?? false}
@@ -1742,7 +1841,7 @@ export default function MapView({
           racing={race?.runners.has(ship.id) ?? false}
           season={season}
           lift={lift}
-          animate={animate && (!at || onPane(at.x, at.y, offset))}
+          animate={animate && !stackHidden.has(ship.id) && (!at || onPane(at.x, at.y, offset))}
           onClick={onShipClick ? shipClick : undefined}
           onShiftClick={onBoxSelect ? shipShiftClick : undefined}
           onHover={setHoveredShip}
@@ -1768,7 +1867,7 @@ export default function MapView({
           fadeName={labels.fadedShipNames.has(st.roads || st.wharf ? st.key : `berth:${st.port}`)}
           onOpen={open => setStackHover(open ? st.key : h => (h === st.key ? null : h))}
           onToggle={() => setStackPinned(v => (v === st.key ? null : st.key))}
-          onPick={onShipClick}
+          onPick={onShipClick ? tagPick : undefined}
         />
         );
       })}
@@ -2495,8 +2594,17 @@ const ShipMarker = memo(function ShipMarker({
   fadeName = false,
   wharf = false,
   quayScale: crowdScale = 1,
+  drawnAs,
+  stacked = false,
 }: {
   ship: Ship;
+  /**
+   * In port: where she is drawn when that is not her own kind of place (map/labels.ts `quayStacks`:
+   * a ship in a stack lies at its place, which may be a berth, the roads or a wharf).
+   */
+  drawnAs?: 'berth' | 'roads' | 'wharf';
+  /** In a stack and not the hull it shows: drawn hidden at its place (named in its tag's list). */
+  stacked?: boolean;
   /** In port: her port's crowd scale (map/labels.ts `quayScale`), 1 unless the bay is too narrow for its ships. */
   quayScale?: number;
   /** Port upgrades: she lies at her captain's own wharf (`berth` is then the wharf's place): tied at its jetty. */
@@ -2599,10 +2707,10 @@ const ShipMarker = memo(function ShipMarker({
   // In port she is nudged further off the quay as the port's mark grows with `lift`, and fanned
   // out along it by her berth.
   // In the roads (contested quays) she lies at anchor off the port instead: sails furled, no bob.
-  const roads = Boolean(ship.location && ship.roads);
+  const roads = Boolean(ship.location && (drawnAs ? drawnAs === 'roads' : ship.roads));
   // `pos` is her place at lift 1; the anchorage at this lift and berth is reached by the translate.
   // At her own wharf (port upgrades) she lies tied at its jetty beside the fort, sails furled too.
-  const tied = !roads && wharf && Boolean(ship.location);
+  const tied = !roads && (drawnAs ? drawnAs === 'wharf' : wharf) && Boolean(ship.location);
   const anchorAt = roads && ship.location && pos ? roadsSpot(ship.location, berth, lift) : tied && ship.location && pos ? wharfSpot(ship.location, berth, lift) : null;
   // At sea she may be fanned off a neighbour lying at almost the same spot (`fan`, display only).
   const fx = !ship.location && fan ? fan.x : 0;
@@ -2621,7 +2729,7 @@ const ShipMarker = memo(function ShipMarker({
   void fadeName;
 
   return (
-    <g pointerEvents="none" data-ship-id={ship.id}>
+    <g pointerEvents="none" data-ship-id={ship.id} data-stacked={stacked ? '' : undefined} visibility={stacked ? 'hidden' : undefined}>
       {/* Where she has come from on this leg, so a rival's direction is readable at a glance. */}
       {wake && wake.length > 1 && (
         <path
@@ -2761,8 +2869,9 @@ const ShipMarker = memo(function ShipMarker({
           <path d="M12 -16 l5 5 m0 -5 l-5 5" stroke={MARK.damage} strokeWidth={1.7} strokeLinecap="round" />
         </g>
       )}
-      {/* The click target: the whole sprite, only when the chart takes ship clicks. */}
-      {clickable && (
+      {/* The click target: the whole sprite, only when the chart takes ship clicks (and she is not
+          hidden in a stack: its tag's list picks her). */}
+      {clickable && !stacked && (
         <rect
           x={-14}
           y={-24}
@@ -2786,7 +2895,7 @@ const ShipMarker = memo(function ShipMarker({
       <title>
         {`${ship.name}, ${captainName}'s ${classWord(ship)}. ${
           ship.hold.length ? `${ship.hold.length} of ${slotsOf(ship.shipClass)} slots full` : 'running light'
-        }${dest ? `, bound for ${PORT_BY_ID[dest]?.name ?? dest}` : ship.roads ? ', at anchor in the roads' : tied ? ', at her wharf' : ', in port'}`}
+        }${dest ? `, bound for ${PORT_BY_ID[dest]?.name ?? dest}` : ship.roads ? ', at anchor in the roads' : wharf ? ', at her wharf' : ', in port'}`}
       </title>
     </g>
   );

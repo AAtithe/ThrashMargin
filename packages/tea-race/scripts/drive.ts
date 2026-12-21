@@ -1296,11 +1296,11 @@ function playAiGame(seed: string, maxRounds = 400): GameReport {
 
     // Snapshot the share leader once, the first time the game reaches round 30.
     if (leaderAt30 === null && s.round >= 30) {
-      // Ties go to seat order (a stable sort). The line once broke ties on `assetValue(s, b.id)`,
-      // which passed an id where a captain belongs, read NaN, and so sorted every tie as a tie: the
-      // published "round-30 share leader" figures were measured that way, and stay comparable.
-      // Breaking ties on real asset value moves this seed set from 8/20 to 10/20.
-      const front = [...s.captains].sort((a, b) => b.shares - a.shares)[0];
+      // Ties on shares go to the captain worth more (round 15, the owner's decision). The line once
+      // broke them on `assetValue(s, b.id)`, which passed an id where a captain belongs, read NaN,
+      // and so left every tie in seat order; published figures before round 15 were measured that
+      // way. On a copy of the list, so the state is untouched.
+      const front = [...s.captains].sort((a, b) => b.shares - a.shares || assetValue(s, b) - assetValue(s, a))[0];
       leaderAt30 = front.id;
       leaderAt30Shares = front.shares;
     }
@@ -4943,7 +4943,7 @@ function testLaneGeometry() {
 // Short reasons (round 14): every refusal the command deck can show has a written short form
 // ---------------------------------------------------------------------------
 
-import { SHORT_REASONS, SHORT_REASON_MAX, writtenShortReason } from '../src/components/hud/shortReason';
+import { PHONE_WORD_MAX, SHORT_REASONS, SHORT_REASON_MAX, writtenShortReason } from '../src/components/hud/shortReason';
 import { money as moneyText } from '../src/theme';
 
 /**
@@ -5109,11 +5109,19 @@ function testShortReasons() {
   equal(`${label}: every short form fits ${SHORT_REASON_MAX} characters`, long.map(([r, s]) => `${r} -> ${s}`).join(' | '), '');
   const longTable = Object.entries(SHORT_REASONS).filter(([, s]) => s.length > SHORT_REASON_MAX || s.length === 0);
   equal(`${label}: every entry of the table fits ${SHORT_REASON_MAX} characters`, longTable.map(([r, s]) => `${r} -> ${s}`).join(' | '), '');
+  // And word by word, the phone row's tile at 320 (round 15): every word of every short form, the
+  // table's and the patterns' as the game fills them, within the phone's word budget.
+  const shorts = new Set([...Object.values(SHORT_REASONS), ...[...all].map(r => writtenShortReason(r) ?? '')]);
+  const wide = [...shorts].filter(s => s.split(/\s+/).some(w => w.length > PHONE_WORD_MAX));
+  equal(`${label}: every word of every short form fits ${PHONE_WORD_MAX} characters`, wide.join(' | '), '');
+  for (const retired of ['Damaged', 'No damage', 'Nothing']) {
+    check(`${label}: "${retired}" is no longer a short form`, !shorts.has(retired));
+  }
 
   console.log(
     `\nShort reasons: ${all.size} refusals the deck can show (${fromScreen.size} from the game screen, ` +
     `${fromSource.size} from the sim readers' source, ${fromPlay.size} from ${asked} questions over ${games} whole games), ` +
-    `each with a written short form of at most ${SHORT_REASON_MAX} characters`,
+    `each with a written short form of at most ${SHORT_REASON_MAX} characters, no word over ${PHONE_WORD_MAX}`,
   );
 }
 

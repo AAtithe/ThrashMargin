@@ -502,7 +502,7 @@ Open after round 13:
 - [x] A few button labels ellipsise at 1024 and 320 ("Plot voy…", "Close fl…", "Cast …").
 - [x] Phone (under 420px) hides the ship portrait in the deck row.
 - [x] A harness check that every reason has a short form (SHORT_REASONS is exported).
-- [ ] Owner decision: round-30 leader tie-break by worth.
+- [x] Owner decision: round-30 leader tie-break by worth.
 
 ### Session 3, round 14
 
@@ -514,8 +514,26 @@ Open after round 13:
   characters; it caught three).
 
 Open after round 14:
-- [ ] Extreme crowds at Hamburg, Alexandria, Calcutta still overlap (14 pairs in the all-at-once
+- [x] Extreme crowds at Hamburg, Alexandria, Calcutta still overlap (14 pairs in the all-at-once
       worst case; worst overlap 527 -> 385).
-- [ ] Wharves ashore at lift 1.8: 33; jetties can run under berth ships at Lisbon and Valparaiso.
-- [ ] Phone More card: "Damaged", "Nothing", "No damage" overflow at 320.
-- [ ] Owner decision: round-30 leader tie-break by worth.
+- [x] Wharves ashore at lift 1.8: 33; jetties can run under berth ships at Lisbon and Valparaiso.
+- [x] Phone More card: "Damaged", "Nothing", "No damage" overflow at 320.
+- [x] Owner decision: round-30 leader tie-break by worth.
+
+### Session 3, round 15
+
+- A: crowded quays stack their overflow as one hull with a "+N" chip opening the ship list (0
+  overlapping pairs at lifts 1 and 1.25 in all 41,600 combinations, was 19,316); zoomed-in roads and
+  wharves slide to water only above lift 1.25 (ashore at 1.8: wharves 31 -> 0, roads 10 -> 0); jetties
+  avoid berthed hulls (46 -> 5 short grazes; Lisbon and Valparaiso 0).
+- B: every short reason fits every tile at 20 widths (50,400 measurements, 0 overflows); the
+  round-30 leader tie-break compares worth (10/20, was 8/20 in seat order); the deck no longer draws
+  orders under End the turn at 721 to 999px, with a Minimap button for that band.
+- Lead: "your" mid-sentence in the bid log line.
+
+Known and accepted:
+- A rival stacked under the viewer's selected ship cannot be raised to the top (selected stays
+  visible; her card still pins).
+- Six zoomed-in places jump while zooming (Havana, Foochow: water round a spit); some ships graze land
+  at in-between lifts at or below 1.25 (would require moving ships at normal zoom).
+- A stray file at /a12-before-vite.pid (filesystem root) needs removing by hand.

@@ -404,9 +404,11 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
     <div className="tr-hud-frame tr-command-deck" style={deck} aria-label="Command deck">
       {explainLine}
       {tipCard}
-      {minimap && <div style={{ flex: '0 0 auto', alignSelf: 'center' }}>{minimap}</div>}
+      {/* Under 1000px there is no room for the minimap beside the five-column grid (round 15): CSS
+          hides it there rather than letting the orders run under the turn's button. */}
+      {minimap && <div className="tr-deck-minimap" style={{ flex: '0 0 auto', alignSelf: 'center' }}>{minimap}</div>}
 
-      <section className="tr-hud-card" style={shipPanel} aria-label={grouped ? 'Selected ships' : 'Selected ship'}>
+      <section className="tr-hud-card tr-deck-ship" style={shipPanel} aria-label={grouped ? 'Selected ships' : 'Selected ship'}>
         {grouped ? (
           <GroupCard group={group!} colour={colour} groups={groups} onRecall={onRecallGroup} />
         ) : ship ? (
@@ -473,7 +475,7 @@ export default function CommandDeck({ ship, group, colour, points, commands, mor
         </CommandPopover>
       )}
 
-      <div style={primaryCol}>
+      <div className="tr-deck-primary" style={primaryCol}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>{primary}</div>
         {note && <div style={noteStyle}>{note}</div>}
       </div>
@@ -511,7 +513,7 @@ const shipPanel: CSSProperties = {
   gap: '0.6rem',
   padding: '0.35rem 0.6rem',
   flex: '1 1 220px',
-  minWidth: 180,
+  // min-width: .tr-deck-ship in styles.css (narrower under 1000px).
   maxWidth: 340,
 };
 
@@ -525,7 +527,7 @@ const grid: CSSProperties = {
   display: 'grid',
   gap: 4,
   flex: '2 1 400px',
-  minWidth: 0,
+  // min-width: its columns' own (styles.css), so the cards beside it give way first.
   maxWidth: 640,
   alignContent: 'center',
 };
@@ -536,7 +538,7 @@ const primaryCol: CSSProperties = {
   justifyContent: 'center',
   gap: 4,
   flex: '1 1 200px',
-  minWidth: 180,
+  // min-width: .tr-deck-primary in styles.css (narrower under 1000px).
   maxWidth: 300,
 };
 

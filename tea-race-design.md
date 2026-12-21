@@ -560,6 +560,17 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Round 15 (2026-12-21) — the round-30 share leader's ties go to the captain worth more (harness only)
+
+The harness's "round-30 share leader" once broke ties on `assetValue(s, b.id)`: a captain's id where
+the captain belongs, which read NaN and so left every tie in seat order (session 25 found it and made
+seat order explicit, pending the owner's decision). By the owner's decision the tie now goes to real
+worth, `assetValue(s, b)`, sorted on a copy of the captains, so the state is untouched. A measurement
+change in the harness's own statistic, not a rule change: the whole `drive.ts` output before and after
+differs in one line, "round-30 share leader went on to win" from 8/20 (40%) to 10/20 (50%). No other
+place in `drive.ts` passes an id where a captain belongs: it typechecks clean under `--strict`, which
+would refuse one, and the four per-preset ladders' own round-30 leaders already break ties on cash.
+
 ### Round 13 (2026-12-21) — the chart's generated tables are checked for staleness
 
 Two tables are generated from the chart and checked in, so the first render reads them instead of
