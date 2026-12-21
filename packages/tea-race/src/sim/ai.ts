@@ -69,6 +69,7 @@ import { lettersOn, reachFor } from './letters';
 import { pointsToDestination } from './movement';
 import { visibleTo } from './fog';
 import { berthPrice, berthTarget, contestedOn, quayOutlook, turnsInRoads } from './quays';
+import { establishmentAt, upgradePrice, upgradeRefusal, upgradesOn, warehouseAt, warehouseRoom } from './upgrades';
 import {
   escortFee,
   escortRefusal,
@@ -180,6 +181,8 @@ function quayDelay(s: GameState, port: string, owner: string, turnsAway: number)
   // Reading the quay is reading rivals, a knowledge handicap like the others: the gentle captains go blind.
   if (!levelOf(s, owner).seesRivals) return 0;
   const q = quayOutlook(s, port, owner);
+  // Port upgrades: her own wharf there, standing empty, means no wait whatever the quay.
+  if (q.ownBerth) return 0;
   return q.full ? QUAY_WAIT_TURNS + q.rivalsWaiting : 0;
 }
 
@@ -317,10 +320,14 @@ function bestRunForEmptyShip(s: GameState, from: string, owner: string, avoid?: 
 
       const outbound = passageTurns(s, from, source, toSource, skill.usesWind);
       const homeward = passageTurns(s, source, contract.destination, toDest, skill.usesWind);
-      // Contested quays: a quay she can see is full, and will reach soon, costs her a wait.
+      // Contested quays: a quay she can see is full, and will reach soon, costs her a wait. Never
+      // the quay she lies at: she already holds a berth there, and counting her own ship as one that
+      // fills it sent an empty ship between two good sources for ever (session 24: at the full quay
+      // she preferred the other, and at the other she preferred this one, back and forth).
       const turns =
         outbound + homeward +
-        quayDelay(s, source, owner, outbound) + quayDelay(s, contract.destination, owner, outbound + homeward);
+        (source === from ? 0 : quayDelay(s, source, owner, outbound)) +
+        quayDelay(s, contract.destination, owner, outbound + homeward);
       const drag = piracyDrag(s, source, contract.destination);
       const score = (profit * (1 - drag)) / Math.max(0.5, turns);
       if (!best || score > best.score) best = { contract, source, score };
@@ -759,6 +766,60 @@ function investmentAction(s: GameState, captain: Captain): GameAction | null {
     }
   }
 
+  const upgrade = upgradeAction(s, captain, ships);
+  if (upgrade) return upgrade;
+
+  return null;
+}
+
+/**
+ * Port upgrades: grow an agent into a warehouse, and a warehouse into a wharf, at a quay one of her
+ * ships is lying at (the same rule of thumb as the agent himself: build where she actually trades).
+ * After her hulls, from a real surplus, like the agent. A wharf only while contested quays are in
+ * force: its berth is the half of it she plays (she does not read early word; see session 23), so
+ * without the quays it would be money spent on nothing. Never once she holds a majority, when the
+ * cash bar is the only thing left to build.
+ */
+function upgradeAction(s: GameState, captain: Captain, ships: Ship[]): GameAction | null {
+  if (!upgradesOn(s) || !levelOf(s, captain.id).fitsOut || captain.shares >= SHARE_MAJORITY) return null;
+  for (const ship of ships) {
+    const here = ship.location;
+    if (here === null || ship.roads) continue;
+    const tier = establishmentAt(s, captain.id, here);
+    if (tier !== 1 && !(tier === 2 && contestedOn(s))) continue;
+    const price = upgradePrice(s, captain.id, here);
+    if (price === null || upgradeRefusal(s, captain.id, here) !== null) continue;
+    if (captain.cash - price >= Math.max(VICTORY_CASH * 0.5, TRADING_FLOAT * 3)) return { type: 'UPGRADE_PORT', port: here };
+  }
+  return null;
+}
+
+/**
+ * Port upgrades, the warehouse. Take a stored lot aboard when a live card (or the tea race) wants it
+ * and she has a slot; put one ashore when no card wants it and it has sat aboard past her patience,
+ * which beats the sea (the published rule forfeits all of it) and frees the slot for a card's cargo.
+ * The two tests are each other's opposite, so she never stores and takes the same lot in one state.
+ * She reads only her own warehouse and the public board, so it is fair under fog.
+ */
+function warehouseAction(s: GameState, captain: Captain, docked: Ship[]): GameAction | null {
+  if (!upgradesOn(s)) return null;
+  const live = liveContracts(s);
+  const temperament = temperamentOf(captain);
+  const skill = levelOf(s, captain.id);
+  for (const ship of docked) {
+    const here = ship.location!;
+    if (establishmentAt(s, captain.id, here) < 2 || portStruck(s, here)) continue;
+    if (ship.hold.length < slotsOf(ship.shipClass)) {
+      const wanted = warehouseAt(s, captain.id, here).find(lot => live.some(c => answers(s, lot, c)));
+      if (wanted) return { type: 'TAKE_CARGO', shipId: ship.id, good: wanted.good };
+    }
+    if (warehouseRoom(s, captain.id, here) > 0) {
+      const stale = ship.hold.find(
+        lot => !live.some(c => answers(s, lot, c)) && s.turn - lot.boughtOnTurn >= temperament.patience * skill.patienceScale,
+      );
+      if (stale) return { type: 'STORE_CARGO', shipId: ship.id, good: stale.good };
+    }
+  }
   return null;
 }
 
@@ -1069,6 +1130,10 @@ export function nextAiAction(s: GameState): GameAction | null {
     );
     if (here) return { type: 'DELIVER', shipId: ship.id, contractId: here.id };
   }
+
+  // 1a. Port upgrades: the warehouse, before anyone is loaded or ordered to sea.
+  const stores = warehouseAction(s, captain, docked);
+  if (stores) return stores;
 
   // 2. Fit out and insure, before anyone is ordered to sea.
   //

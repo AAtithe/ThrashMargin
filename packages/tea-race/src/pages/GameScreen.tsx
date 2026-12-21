@@ -63,6 +63,8 @@ import type { GroupSlot } from '../components/hud/CommandDeck';
 import { berthPrice, berthTarget, berthsAt, bidRefusal, contestedOn, quayOutlook, waitingAt } from '../sim/quays';
 import { escortFee, escortRefusal, escortRisk, marqueRefusal, privateerOf, privateersOn, raidOdds, raidPrize, raidRefusal, raidTargets } from '../sim/privateers';
 import { MARQUE_FEE, RAID_REACH } from '../sim/rules';
+import { WAREHOUSE_LOTS, earlyWord, establishmentAt, storeRefusal, takeRefusal, upgradesOn, warehouseAt } from '../sim/upgrades';
+import { IconWarehouse } from '../components/hud/HudIcons';
 import { fogLog, fogNarration, ghostsOf, lastSeenOf, portRoundSeenOf, seenShips, useFogView, visitedPortsOf } from '../components/hud/fog';
 
 export default function GameScreen() {
@@ -399,10 +401,15 @@ export default function GameScreen() {
   /** Saved groups (Ctrl+Shift+1 to 3, recalled with 1 to 3), kept per captain in this browser. */
   const savedGroups: GroupSlotsState = useSavedGroups(id, captain?.id ?? null);
   /** The command card's popovers: the goods picker for Load, the sale picker, the ship classes. */
-  const [picker, setPicker] = useState<'load' | 'sell' | 'buy' | 'berth' | 'raid' | null>(null);
+  const [picker, setPicker] = useState<'load' | 'sell' | 'buy' | 'berth' | 'raid' | 'warehouse' | null>(null);
   useEffect(() => {
     setPicker(null);
   }, [state?.turn, state?.phase, selectedShipId]);
+  /**
+   * Where the Store/Take picker hangs: from its own button while that is on screen (inside the desktop
+   * More card), else from More. Latched when it opens, so the More card closing under it does not move it.
+   */
+  const [whAnchor, setWhAnchor] = useState('cmd-more');
 
   if (!state) {
     return (
@@ -979,6 +986,53 @@ export default function GameScreen() {
     ...(cmdMarque ? [cmdMarque] : []),
     ...(cmdRaid && !raidOnCard ? [cmdRaid] : []),
   ];
+  /**
+   * Port upgrades (round eight, bible 8.4; the rule is sim/upgrades.ts). When the selected ship lies at
+   * a quay where her owner has a warehouse, a Store/Take order (U) opens a picker of the goods she can
+   * put ashore and the lots she can take aboard, each checked with the reducer. Under More on every
+   * screen (the card's ten slots are full), first in its list while she lies there.
+   */
+  const whOn = upgradesOn(state);
+  const whShip = whOn && !grouped && selectedShip && selectedShip.ownerId === captain?.id ? selectedShip : null;
+  const whPort = whShip?.location && !whShip.roads && establishmentAt(state, whShip.ownerId, whShip.location) >= 2 ? whShip.location : null;
+  const whStruck = whPort ? portStruck(state, whPort) : false;
+  const whLots = whPort && whShip ? warehouseAt(state, whShip.ownerId, whPort) : [];
+  const whChoices = whShip && whPort
+    ? [
+        ...[...new Set(whShip.hold.map(l => l.good))].map(good => {
+          const action: GameAction = { type: 'STORE_CARGO', shipId: whShip.id, good };
+          const refusal = storeRefusal(state, whShip.id, good, whStruck);
+          const lot = whShip.hold.find(l => l.good === good)!;
+          return { key: `store-${good}`, store: true, good, paid: lot.paid, action, ok: refusal === null && legal(action), why: refusal ?? 'Not now' };
+        }),
+        ...[...new Set(whLots.map(l => l.good))].map(good => {
+          const action: GameAction = { type: 'TAKE_CARGO', shipId: whShip.id, good };
+          const refusal = takeRefusal(state, whShip.id, good, whStruck);
+          const lot = whLots.find(l => l.good === good)!;
+          return { key: `take-${good}`, store: false, good, paid: lot.paid, action, ok: refusal === null && legal(action), why: refusal ?? 'Not now' };
+        }),
+      ]
+    : [];
+  const whReason = !whOn ? null : actReason ?? (grouped ? 'One ship at a time' : needsShip ?? (!docked ? 'She is at sea' : whShip?.roads ? 'In the roads: no berth' : !whPort ? 'No warehouse of hers here' : whStruck ? 'The dockers are out' : whChoices.length === 0 ? 'Nothing to move' : null));
+  const cmdWarehouse: Command | null = whOn
+    ? {
+        id: 'cmd-warehouse',
+        iconNode: <IconWarehouse size={20} />,
+        label: 'Store / Take',
+        phoneLabel: 'Store',
+        hotkey: 'U',
+        onClick: () => {
+          if (whReason) return;
+          setWhAnchor(!phone && document.getElementById('cmd-warehouse') ? 'cmd-warehouse' : 'cmd-more');
+          setPicker(p => (p === 'warehouse' ? null : 'warehouse'));
+        },
+        disabled: !!whReason,
+        reason: whReason ?? undefined,
+        short: !whPort ? 'No store' : 'Not now',
+        detail: whPort ? `${whLots.length} of ${WAREHOUSE_LOTS} ashore` : undefined,
+        pressed: picker === 'warehouse' ? true : undefined,
+      }
+    : null;
   const cmdInsure: Command | null = insureOn
     ? { id: 'cmd-insure', iconNode: <IconInsure size={20} />, label: grouped ? (anyUninsured ? 'Insure all' : 'Close policies') : selectedShip?.insured ? 'Insured' : 'Insure', hotkey: 'I', onClick: insure, disabled: !!insureReason, reason: insureReason ?? undefined, pressed: !grouped && selectedShip ? !!selectedShip.insured : undefined }
     : null;
@@ -989,8 +1043,18 @@ export default function GameScreen() {
     { id: 'cmd-buy-ship', iconNode: <IconBuyShip size={20} />, label: 'Buy a ship', hotkey: 'B', onClick: buyShip, disabled: !!buyReason, reason: buyReason ?? undefined, pressed: picker === 'buy' ? true : undefined },
     ...privMore,
   ];
+  // First in the list while she lies at her warehouse, last otherwise (where it waits, disabled).
+  if (cmdWarehouse) {
+    if (whPort) more.unshift(cmdWarehouse);
+    else more.push(cmdWarehouse);
+  }
   /** On a phone the deck's row keeps Cast off, Load and Sell; everything else is behind its More. */
-  const phoneMore: Command[] = [cmdInsure, cmdPlot, ...more.filter(c => c.id !== 'cmd-plot')].filter((c): c is Command => !!c);
+  const phoneMore: Command[] = [
+    ...(whPort && cmdWarehouse ? [cmdWarehouse] : []),
+    cmdInsure,
+    cmdPlot,
+    ...more.filter(c => c.id !== 'cmd-plot' && !(whPort && c.id === 'cmd-warehouse')),
+  ].filter((c): c is Command => !!c);
   const commands: Command[] = [
     cmdRoll,
     cmdCast,
@@ -1033,6 +1097,7 @@ export default function GameScreen() {
     g: cmdEscort,
     m: cmdMarque,
     x: cmdRaid,
+    u: cmdWarehouse,
   };
 
   hud.current = {
@@ -1100,6 +1165,15 @@ export default function GameScreen() {
     const p = PORT_POINTS[port];
     if (p) jump(p.x, p.y);
   };
+
+  /**
+   * Early word from a wharf (port upgrades): the one thing on the screen for one captain's eyes only.
+   * Shown to the human at the helm (in a solo game, the table's one human, rivals' turns included);
+   * never during a hot-seat handover, never for a computer's seat, never once the game is over.
+   */
+  const humans = state.captains.filter(c => c.kind === 'human');
+  const wordFor = over || state.phase === 'handover' ? null : isHuman ? captain!.id : humans.length === 1 ? humans[0].id : null;
+  const word = whOn && wordFor ? earlyWord(state, wordFor) : [];
 
   const turnNote = canAct && (confirmingEnd || awaiting.length > 0 || offers.length > 0) ? (
     <span id="tr-turn-note" style={{ color: UI.warn }}>
@@ -1249,6 +1323,8 @@ export default function GameScreen() {
             fog={fog.on && !over}
             contested={contested && !over}
             privateers={privOn && !over}
+            upgrades={whOn && !over}
+            word={word}
             viewerId={viewerId}
             ships={view.ships}
             onJump={port => {
@@ -1478,6 +1554,7 @@ export default function GameScreen() {
                 season={season}
                 piracyOn={state.hazards?.piracy ?? false}
                 berthed={selectedShip?.location ? myShips.filter(sh => sh.location === selectedShip.location) : undefined}
+                state={state}
               />
               </div>
 
@@ -1748,6 +1825,36 @@ export default function GameScreen() {
             </CommandPopover>
           );
         })()}
+        {/* Port upgrades: Store / Take at her warehouse. Each choice is checked with the reducer; a
+            refused one stays listed with the sim's own reason, as the hull picker does. */}
+        {picker === 'warehouse' && whShip && whPort && (
+          <CommandPopover anchorId={whAnchor} title={`${whShip.name}: the warehouse at ${portName(whPort)}`} onClose={() => setPicker(null)} width={340}>
+            <p className="tr-pick-note">
+              {whLots.length} of {WAREHOUSE_LOTS} lots ashore; her hold {whShip.hold.length} of {slotsOf(whShip.shipClass)}. No money changes hands, and a lot keeps ageing ashore.
+            </p>
+            <div className="tr-pick-list" role="group" aria-label="Store or take">
+              {whChoices.map(c => (
+                <button
+                  key={c.key}
+                  type="button"
+                  className="tr-pick"
+                  data-warehouse-pick={c.key}
+                  aria-disabled={!c.ok || undefined}
+                  title={c.ok ? (c.store ? `Put one lot of ${goodName(c.good)} ashore` : `Take one lot of ${goodName(c.good)} aboard`) : c.why}
+                  onClick={() => { if (c.ok) dispatch(c.action); }}
+                >
+                  <GoodIcon good={c.good} size={22} />
+                  <span className="tr-pick__name">
+                    {c.store ? 'Store' : 'Take'} {goodName(c.good)}
+                    <small> · {c.store ? 'from her hold' : 'from the warehouse'}, paid {money(c.paid)}</small>
+                  </span>
+                  <span className="tr-pick__value">{c.ok ? (c.store ? 'Ashore' : 'Aboard') : c.why}</span>
+                </button>
+              ))}
+            </div>
+            <p className="tr-pick-note">One lot a press; the card stays open to move more.</p>
+          </CommandPopover>
+        )}
       </main>
 
       {/* Notable events pop as cards so the game can be watched rather than read. Their stack is

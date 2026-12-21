@@ -60,7 +60,13 @@ export function seenShips(fog: FogView, ships: Ship[], viewerId: string | null):
 }
 
 /** Lines that say where a ship is, or what she carries: hidden when she is a rival out of sight. */
-const POSITIONAL: Set<LogKind> = new Set(['sail', 'arrive', 'buy', 'storm', 'piracy', 'crackOn', 'repair', 'encounter', 'fitting', 'escort']);
+const POSITIONAL: Set<LogKind> = new Set(['sail', 'arrive', 'buy', 'storm', 'piracy', 'crackOn', 'repair', 'encounter', 'fitting', 'escort', 'warehouse']);
+
+/*
+ * Port upgrades (8.4): a `warehouse` line (a lot put ashore or taken aboard) says where her ship lies,
+ * so it is positional like a lading line and filtered above. Building a warehouse or wharf (an `agent`
+ * line) is public, as hiring the agent was: establishments are counting houses, not ships.
+ */
 
 /**
  * Escorts and privateers (8.3). An `escort` line is positional (hired, it says she has just cleared

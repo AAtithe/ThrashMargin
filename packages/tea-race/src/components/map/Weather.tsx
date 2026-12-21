@@ -29,7 +29,10 @@ function StormCellImpl({
   severe,
   lift,
   seed,
+  animate = true,
 }: {
+  /** False holds the cell still (off the visible pane, say): no drift, the rain hanging, no flash. */
+  animate?: boolean;
   /** Where the cell sits: a third of the way along the leg. */
   x: number;
   y: number;
@@ -48,7 +51,7 @@ function StormCellImpl({
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`} pointerEvents="none">
       <g
-        className="tr-map-storm tr-map-anim"
+        className={animate ? 'tr-map-storm tr-map-anim' : undefined}
         style={{
           ['--tr-sdx' as string]: `${(ux * reach).toFixed(2)}px`,
           ['--tr-sdy' as string]: `${(uy * reach).toFixed(2)}px`,
@@ -61,24 +64,18 @@ function StormCellImpl({
         {/* By lantern light a dark shadow vanishes on the dark sea: a faint pale haze of rain instead. */}
         <ellipse className="tr-map-lm-glow" cx={0} cy={3} rx={severe ? 28 : 21} ry={severe ? 12 : 9} fill="url(#tr-lm-glow)" />
         {/* Rain: slanted streaks, falling while motion is on. */}
-        <g>
-          {[-11, -6, -1, 4, 9].map((rx, i) => (
-            <line
-              key={i}
-              x1={rx}
-              y1={-2 + (i % 2) * 2}
-              x2={rx - 3}
-              y2={9 + (i % 2) * 2}
-              stroke={MARK.stormInk}
-              strokeWidth={0.8}
-              strokeLinecap="round"
-              strokeDasharray="3 2.4"
-              opacity={0.7}
-              className="tr-map-rain tr-map-anim"
-              style={{ animationDuration: `${0.7 + ((seed + i) % 3) * 0.12}s` }}
-            />
-          ))}
-        </g>
+        {/* One path for the five streaks, so the falling rain is one animation, not five. */}
+        <path
+          d={[-11, -6, -1, 4, 9].map((rx, i) => `M${rx} ${-2 + (i % 2) * 2} L${rx - 3} ${9 + (i % 2) * 2}`).join(' ')}
+          stroke={MARK.stormInk}
+          strokeWidth={0.8}
+          strokeLinecap="round"
+          strokeDasharray="3 2.4"
+          fill="none"
+          opacity={0.7}
+          className={animate ? 'tr-map-rain tr-map-anim' : undefined}
+          style={animate ? { animationDuration: `${0.7 + (seed % 3) * 0.12}s` } : undefined}
+        />
         {/* The cloud itself, over its rain. */}
         <g transform="translate(0 -10)">
           <path
@@ -99,7 +96,7 @@ function StormCellImpl({
             </>
           )}
         </g>
-        {severe && (
+        {severe && animate && (
           <g className="tr-map-flash tr-map-anim" style={{ animationDuration: `${flashDur}s`, animationDelay: `${-(seed % 13) * 0.9}s` }}>
             <ellipse cx={0} cy={-6} rx={22} ry={14} fill={MARK.lightning} opacity={0.45} />
             <path d="M3 -4 L-2 4 L2 4 L-2 13" fill="none" stroke={MARK.lightning} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" />

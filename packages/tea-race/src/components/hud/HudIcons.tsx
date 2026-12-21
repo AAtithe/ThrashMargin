@@ -262,3 +262,27 @@ export function IconPrivateer({ size = 14 }: P) {
     </Svg>
   );
 }
+
+/** Port upgrades (8.4): a gabled warehouse with a loading door and a bale at its foot. */
+export function IconWarehouse({ size = 20 }: P) {
+  return (
+    <Svg size={size}>
+      <path d="M3.5 10 L12 4 L20.5 10 V20 H3.5 Z" fill="currentColor" fillOpacity={0.14} />
+      <path d="M9 20 V13.5 H15 V20" />
+      <path d="M9 16.5 H15" strokeWidth={1.2} />
+      <path d="M10.5 8.6 H13.5" strokeWidth={1.3} />
+    </Svg>
+  );
+}
+
+/** A wharf of her own: a jetty on piles with a bollard, a small hull alongside. */
+export function IconWharf({ size = 16 }: P) {
+  return (
+    <Svg size={size}>
+      <path d="M2.5 10 H21.5" strokeWidth={2.2} />
+      <path d="M5 10 V20 M11 10 V20 M17 10 V20" strokeWidth={1.3} />
+      <path d="M18.5 10 V6.5 M17 6.5 H20" strokeWidth={1.7} />
+      <path d="M3.5 14.5 H14 L12.4 17.5 H5 Z" fill="currentColor" fillOpacity={0.3} />
+    </Svg>
+  );
+}

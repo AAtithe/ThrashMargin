@@ -23,6 +23,7 @@ export const RULE_LABELS: Partial<Record<keyof Hazards, string>> = {
   fog: 'fog of the sea',
   contested: 'contested quays',
   privateers: 'escorts and privateers',
+  portUpgrades: 'port upgrades',
 };
 
 /**

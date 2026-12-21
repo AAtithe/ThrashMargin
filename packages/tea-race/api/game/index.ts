@@ -53,6 +53,7 @@ const HAZARD_KEYS = [
   'fog',
   'contested',
   'privateers',
+  'portUpgrades',
 ] as const;
 
 function readRules(raw: unknown): 'classic' | 'voyage' | undefined {

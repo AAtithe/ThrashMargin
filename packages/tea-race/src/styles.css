@@ -879,11 +879,16 @@ button:focus:not(:focus-visible) {
   opacity: 0.6;
 }
 .tr-hud-primary--ready::after {
+  /* Opacity only, on its own compositor layer: animating the box-shadow repainted the page on
+     every frame (about 8 to 13ms a frame on a slowed phone, most of the idle cost once the chart
+     was layered). The glow is fixed at its peak and breathes by fading. */
+  box-shadow: 0 0 22px 5px var(--tr-seal-glow);
+  will-change: opacity;
   animation: tr-seal-breathe calc(2800ms * var(--tm-motion, 1)) ease-in-out infinite;
 }
 @keyframes tr-seal-breathe {
-  0%, 100% { opacity: 0.25; box-shadow: 0 0 0 0 var(--tr-seal-glow); }
-  50% { opacity: 1; box-shadow: 0 0 22px 5px var(--tr-seal-glow); }
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 1; }
 }
 
 /* ---- Cargo slots --------------------------------------------------------------------------- */
@@ -2074,4 +2079,104 @@ button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); ou
   height: 10px;
   border-radius: 50%;
   border: 1px solid var(--tr-quiet-rule);
+}
+
+/* ---- Port upgrades (8.4) -------------------------------------------------------------------- */
+.tr-inforce__upgrades { flex-wrap: wrap; row-gap: 0.25rem; }
+.tr-inforce__upgrades > span:last-child { flex: 1 1 100%; }
+.tr-alert-upgrade { color: var(--tr-hud-accent); }
+/* Early word from her own wharf: hers alone, so drawn as a private slip, never as a log line. */
+.tr-inforce__word {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 32px;
+  padding: 0.3rem 0.5rem;
+  border: 1px dashed var(--tr-brass);
+  border-radius: 8px;
+  background-color: var(--ui-tint-brass);
+  color: var(--tr-hud-text);
+  font: 400 0.72rem/1.35 var(--tr-font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.tr-inforce__word strong { color: var(--tr-hud-accent); font-weight: 700; }
+.tr-inforce__word:hover { border-style: solid; }
+.tr-inforce__word:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+.tr-inforce__word-icon { display: inline-flex; color: var(--tr-hud-accent); margin-top: 1px; }
+@media (pointer: coarse) {
+  .tr-inforce__word { min-height: 40px; }
+}
+
+/* The counting house's establishments: one row per agent's port, its tier as a pip ladder. */
+.tr-estab { display: flex; flex-direction: column; gap: 0.35rem; }
+.tr-estab__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--ui-rule);
+  border-radius: 8px;
+  background-color: var(--ui-panel);
+}
+.tr-estab__port { flex: 1 1 7rem; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tr-estab__name { font: 600 0.82rem/1.2 var(--tr-font-display); color: var(--ui-text); }
+.tr-estab__tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font: 700 0.6rem/1 var(--tr-font-ui);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.tr-estab__pips { display: inline-flex; gap: 3px; }
+.tr-estab__pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  border: 1px solid var(--ui-rule-strong);
+  background-color: transparent;
+}
+.tr-estab__pip[data-on] { background-color: var(--ui-brass); border-color: var(--ui-brass); }
+.tr-estab__done { display: inline-flex; align-items: center; gap: 0.3rem; font: 600 0.74rem/1.2 var(--tr-font-ui); color: var(--ui-verdigris); }
+
+/* The port panel's warehouse: the bay's lots as goods, and Store / Take beside them. */
+.tr-wh {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  align-self: stretch;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--ui-rule);
+  border-radius: 10px;
+  background-color: var(--ui-tint-verdigris);
+}
+.tr-wh__head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.tr-wh__title { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--ui-verdigris); }
+.tr-wh__room { font: 600 0.7rem/1 var(--tr-font-ui); color: var(--ui-text-soft); font-variant-numeric: tabular-nums; }
+.tr-wh__bay { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.tr-wh__lot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 34px;
+  padding: 0.2rem 0.5rem 0.2rem 0.3rem;
+  border: 1px solid var(--ui-rule-strong);
+  border-radius: 7px;
+  background-color: var(--ui-panel);
+  font: 600 0.74rem/1.15 var(--tr-font-ui);
+  color: var(--ui-text);
+}
+.tr-wh__lot small { display: block; font-weight: 500; font-size: 0.66rem; color: var(--ui-text-soft); }
+.tr-wh__lot--empty { border-style: dashed; color: var(--ui-text-faint); background-color: transparent; font-weight: 500; padding-left: 0.5rem; }
+.tr-wh__actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.tr-wh__wharf {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  font: 600 0.74rem/1.3 var(--tr-font-ui);
+  color: var(--ui-verdigris);
 }

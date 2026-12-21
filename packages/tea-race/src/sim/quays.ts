@@ -23,6 +23,7 @@
  */
 import { HOME_PORT } from './content';
 import { visibleTo } from './fog';
+import { atWharf, wharfFree } from './upgrades';
 import type { GameState, PortId, Ship } from './types';
 
 /** True when contested quays are in force now (the plan has them, and their era has arrived). */
@@ -64,12 +65,27 @@ export const berthedAt = (state: GameState, port: PortId): Ship[] =>
 export const waitingAt = (state: GameState, port: PortId): Ship[] =>
   state.ships.filter(sh => sh.location === port && sh.roads === true);
 
+/**
+ * The ships taking the quay's own berths: those berthed, less any lying at their owner's private
+ * wharf (port upgrades, `sim/upgrades.ts`), which counts against no berth. Without wharves, exactly
+ * `berthedAt`.
+ */
+export const publicBerthed = (state: GameState, port: PortId): Ship[] =>
+  berthedAt(state, port).filter(sh => !atWharf(state, sh));
+
 /** Is every berth at this port taken (not counting `exceptShipId`)? Never at the home port. */
 export function quayFull(state: GameState, port: PortId, exceptShipId?: string): boolean {
   const cap = berthsAt(port);
   if (cap === Infinity) return false;
-  return berthedAt(state, port).filter(sh => sh.id !== exceptShipId).length >= cap;
+  return publicBerthed(state, port).filter(sh => sh.id !== exceptShipId).length >= cap;
 }
+
+/**
+ * Must this ship (just arrived, or waiting) lie in the roads? Only when the quay is full and her
+ * owner has no wharf of her own standing empty there.
+ */
+export const mustAnchor = (state: GameState, ship: Ship, port: PortId): boolean =>
+  quayFull(state, port, ship.id) && !wharfFree(state, ship.ownerId, port, ship.id);
 
 /** The harbour price at a port now, for a ship already waiting there. */
 export function berthPrice(state: GameState, port: PortId): number {
@@ -102,7 +118,8 @@ export function berthTarget(state: GameState, shipId: string): Ship | null {
   const ship = state.ships.find(sh => sh.id === shipId);
   if (!ship || ship.location === null || !ship.roads) return null;
   const seat = (id: string) => state.captains.findIndex(c => c.id === id);
-  const candidates = berthedAt(state, ship.location).filter(
+  // A ship at her owner's wharf is immune: she holds no berth of the quay's to take.
+  const candidates = publicBerthed(state, ship.location).filter(
     sh => sh.ownerId !== ship.ownerId && !recentlyTraded(state, sh),
   );
   candidates.sort(
@@ -133,17 +150,18 @@ export function bidRefusal(state: GameState, shipId: string): string | null {
  * and in its roads (her own always; under fog of the sea only rivals she can see, so a computer
  * captain planning by it knows no more than a human at the chart). `full` when every berth she can
  * see is taken; `rivalsWaiting` counts other captains' ships already in the roads, a queue ahead of
- * her. Never full at the home port. For the AI's planning and the port's hover card.
+ * her. Never full at the home port. `ownBerth` (port upgrades) when she has a wharf here standing
+ * empty, so a full quay costs her nothing. For the AI's planning and the port's hover card.
  */
 export function quayOutlook(
   state: GameState,
   port: PortId,
   viewerId: string,
-): { berths: number; berthed: number; waiting: number; rivalsWaiting: number; full: boolean } {
+): { berths: number; berthed: number; waiting: number; rivalsWaiting: number; full: boolean; ownBerth: boolean } {
   const seen = visibleTo(state, viewerId);
   const sees = (sh: Ship) => seen === null || sh.ownerId === viewerId || seen.has(sh.id);
   const berths = berthsAt(port);
-  const berthed = berthedAt(state, port).filter(sees).length;
+  const berthed = publicBerthed(state, port).filter(sees).length;
   const queue = waitingAt(state, port).filter(sees);
   return {
     berths,
@@ -151,6 +169,7 @@ export function quayOutlook(
     waiting: queue.length,
     rivalsWaiting: queue.filter(sh => sh.ownerId !== viewerId).length,
     full: berths !== Infinity && berthed >= berths,
+    ownBerth: wharfFree(state, viewerId, port),
   };
 }
 

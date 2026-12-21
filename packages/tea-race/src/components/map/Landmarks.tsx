@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { PORT_BY_ID } from '../../sim/content';
 import { CHART as BACKDROP, PORT_POINTS } from '../../sim/geography';
+import { CLOTH_SUGARLOAF, CLOTH_TABLE } from './morph';
 import type { PortId } from '../../sim/types';
 import { KIT, LANDC, LINE, SEA } from './tokens';
 
@@ -37,6 +38,10 @@ const AT: [PortId, Kind][] = [
   ['calcutta', 'ghats'],
   ['rio', 'sugarloaf'],
 ];
+
+/** The ports whose landmark moves (a lamp's glow, a cloth of cloud): the rest are always still. */
+const MOVING_KINDS = new Set<Kind>(['lighthouse', 'havana', 'colombo', 'table', 'sugarloaf']);
+export const LANDMARK_MOVING: PortId[] = AT.filter(([id, kind]) => PORT_POINTS[id] && MOVING_KINDS.has(kind)).map(([id]) => id);
 
 /** Where the port's name sits, as a direction to keep clear of. */
 const LABEL_DIR: Record<string, [number, number]> = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
@@ -165,12 +170,12 @@ function Table({ animate }: { animate: boolean }) {
       <path d="M-7.5 -8.5 L-5 -6.5 L-2 -8.2 L1 -6.4 L4 -8 L6.5 -9" fill="none" stroke={INK} strokeWidth={0.4} opacity={0.6} />
       {/* The tablecloth: a cloud lying along the top. */}
       <path
-        d="M-8.5 -8.6 q1.5 -2.6 4 -1.6 q1.6 -2.4 4.2 -0.9 q2.3 -1.9 4.4 0 q2.4 -0.6 3 1.8 Z"
+        d={CLOTH_TABLE}
         fill={SEA.foam}
         stroke={INK}
         strokeWidth={0.45}
         opacity={0.92}
-        className={animate ? 'tr-map-cloth tr-map-anim' : undefined}
+        className={animate ? 'tr-map-cloth-t tr-map-anim' : undefined}
       />
     </g>
   );
@@ -284,12 +289,12 @@ function Sugarloaf({ animate }: { animate: boolean }) {
       {/* The cable car's line from the lesser hill to the summit. */}
       <path d="M-6.4 -4 L0.8 -14.2" stroke={INK} strokeWidth={0.3} opacity={0.6} />
       <path
-        d="M-6 -8 q1.4 -2 3.6 -1.2 q1.6 -1.8 3.6 -0.6 q1.8 -0.8 2.6 0.9 Z"
+        d={CLOTH_SUGARLOAF}
         fill={SEA.foam}
         stroke={INK}
         strokeWidth={0.4}
         opacity={0.9}
-        className={animate ? 'tr-map-cloth tr-map-anim' : undefined}
+        className={animate ? 'tr-map-cloth-s tr-map-anim' : undefined}
       />
     </g>
   );
@@ -328,7 +333,14 @@ function Glyph({ kind, animate }: { kind: Kind; animate: boolean }) {
   }
 }
 
-function LandmarksImpl({ lift, animate }: { lift: number; animate: boolean }) {
+/**
+ * `ids`, when given, draws only those landmarks (comma-joined port ids), and `skip` leaves those
+ * out: the chart draws the still ones together and each moving one in a root of its own, so a
+ * loop repaints only itself.
+ */
+function LandmarksImpl({ lift, animate, ids, skip }: { lift: number; animate: boolean; ids?: string; skip?: string }) {
+  const only = ids === undefined ? null : new Set(ids.split(','));
+  const left = new Set(skip ? skip.split(',') : []);
   const spots = useMemo(placements, []);
   // Capped: on a phone the ports grow a lot, and the spots were found for a glyph of about this size.
   const l = Math.min(lift, 1.3);
@@ -338,7 +350,7 @@ function LandmarksImpl({ lift, animate }: { lift: number; animate: boolean }) {
       {AT.map(([id, kind]) => {
         const p = PORT_POINTS[id];
         const at = spots[id];
-        if (!p || !at) return null;
+        if (!p || !at || (only && !only.has(id)) || left.has(id)) return null;
         return (
           <g key={id} transform={`translate(${p.x + at[0] * l} ${p.y + at[1] * l}) scale(${s})`}>
             {/* By lantern light a soft pale ground behind each, so the drawing lifts off the dark land. */}

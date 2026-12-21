@@ -1,3 +1,4 @@
+import { FLAG } from './morph';
 import { memo } from 'react';
 import { propsEqual } from './memoEq';
 import type { ShipClassId } from '../../sim/rules';
@@ -143,6 +144,11 @@ function ShipSprite({
   furled?: boolean;
 }) {
   const anim = (cls: string) => (animate ? `${cls} tr-map-anim` : undefined);
+  // The small loops (her wake running, her house pennant flying) play on the ship in hand or under
+  // the pointer: every loop on the chart costs each frame a little paint, and a dozen ships at sea
+  // each running three of them held a phone's chart at half its frame rate. Her hull still bobs.
+  const lively = animate && (selected || hovered);
+  const small = (cls: string) => (lively ? `${cls} tr-map-anim` : undefined);
   const shadowScale = Math.max(0.55, 1 - hop / 26);
   const rig = spriteRigOf(shipClass);
   const { hull } = rig;
@@ -187,8 +193,8 @@ function ShipSprite({
         {/* Wake: foam streaming off the stern and a bow wave, only while she is under way. */}
         {moving && hop < 2 && (
           <g fill="none" stroke={SEA.foam} strokeLinecap="round">
-            <path d="M-10 3 Q-18 2 -27 3.6" strokeWidth={1} strokeDasharray="4 3" className={anim('tr-map-wake')} opacity={0.85} />
-            <path d="M-9 3.8 Q-16 6 -23 7" strokeWidth={0.8} strokeDasharray="3 3" className={anim('tr-map-wake')} opacity={0.6} />
+            <path d="M-10 3 Q-18 2 -27 3.6" strokeWidth={1} strokeDasharray="4 3" className={small('tr-map-wake')} opacity={0.85} />
+            <path d="M-9 3.8 Q-16 6 -23 7" strokeWidth={0.8} strokeDasharray="3 3" className={small('tr-map-wake')} opacity={0.6} />
             <path d="M12.5 -1.2 q2.4 2.4 -0.4 4.6" strokeWidth={1.1} opacity={0.9} />
           </g>
         )}
@@ -330,19 +336,17 @@ function ShipSprite({
               {/* House pennant at the main truck, in her captain's colour: a swallow-tail on the
                   viewer's own ships, a plain triangle on a rival's (bible 4.16), so whose she is
                   reads from her masthead as well as her colour. */}
+              {/* Drawn at the truck and moved there, so its flutter is a morph of a fixed outline (map/morph.ts). */}
               <path
-                d={
-                  rival
-                    ? `M${main.x} ${railY(main.x) - main.h} l7.8 2.1 l-7.8 2.1 Z`
-                    : `M${main.x} ${railY(main.x) - main.h} l7.4 1 l-2 1.1 l2 1.1 l-7.4 1 Z`
-                }
+                transform={`translate(${main.x} ${railY(main.x) - main.h})`}
+                d={rival ? FLAG.shipTri : FLAG.shipSwallow}
                 data-house-pennant={rival ? 'triangle' : 'swallow'}
                 fill={colour}
                 stroke={INK}
                 strokeWidth={0.4}
                 strokeLinejoin="round"
-                className={anim('tr-map-flutter')}
-                style={animate ? { transformOrigin: '0% 50%', animationDelay: `${-phase * 0.7}s` } : undefined}
+                className={small(rival ? 'tr-map-fl-tri' : 'tr-map-fl-swallow')}
+                style={lively ? { animationDelay: `${-phase * 0.7}s` } : undefined}
               />
               {/* The race runner's long tea pennant at the fore truck. */}
               {racing && (

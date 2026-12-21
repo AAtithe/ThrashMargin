@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { FLAG } from './morph';
 import { propsEqual } from './memoEq';
 import { KIT, LINE, MARK, SEA } from './tokens';
 
@@ -54,7 +55,13 @@ function PortFort({
   phase,
   flags = {},
   berths = null,
+  glowApart = false,
 }: {
+  /**
+   * The contract glow ring is drawn by the chart instead (`FortGlow`, every ring on screen pulsing
+   * as one animation, as they always pulsed in step): leave it out here.
+   */
+  glowApart?: boolean;
   /**
    * Contested quays (bible 8.2): a pip per berth under the wall, filled brass when taken, hollow
    * when free (at most eight drawn). Null or absent where the rule is off.
@@ -84,7 +91,7 @@ function PortFort({
   const ring = state === 'target' || state === 'landable' ? 'solid' : f.contract ? 'glow' : null;
   return (
     <g transform={`scale(${s})`} data-fort-state={state}>
-      {ring === 'glow' && (
+      {ring === 'glow' && !glowApart && (
         <circle r={10} fill="none" stroke={KIT.brassBright} strokeWidth={2.2} className={animate ? 'tr-map-pulse tr-map-anim' : undefined} opacity={0.7} />
       )}
       {ring === 'solid' && (
@@ -138,12 +145,12 @@ function PortFort({
       <g transform={`translate(-4.7 ${flagY})`}>
         {/* Two tones on any flag that flies over water: a dark keyline round a light face. */}
         <path
-          d={big && state === 'home' ? 'M0 0 L-11 1.4 L-9 3.2 L-11 5 L0 5.4 Z' : 'M0 0 L-10 2.2 L0 4.4 Z'}
+          d={big && state === 'home' ? FLAG.home : FLAG.fort}
           fill={flag}
           stroke={INK}
           strokeWidth={LINE.w}
           strokeLinejoin="round"
-          className={animate && state !== 'struck' ? 'tr-map-flutter tr-map-anim' : undefined}
+          className={animate && state !== 'struck' ? `${big && state === 'home' ? 'tr-map-fl-home' : 'tr-map-fl-fort'} tr-map-anim` : undefined}
           style={animate && state !== 'struck' ? { animationDelay: `${-phase}s` } : undefined}
         />
       </g>
@@ -183,6 +190,23 @@ function PortFort({
       )}
     </g>
   );
+}
+
+/**
+ * Where a fort's pulsing contract ring is, for drawing it apart from the fort: null when the fort
+ * shows no glow ring, else its scale (the fort's own, grown when hovered or plotted to).
+ */
+export function fortGlowScale(kind: 'home' | 'contract' | 'plain', flags: FortFlags, hovered: boolean): number | null {
+  const big = kind === 'home';
+  const f: FortFlags = { ...flags, contract: flags.contract || kind === 'contract' };
+  const state = fortState(big, f);
+  if (state === 'target' || state === 'landable' || !f.contract) return null;
+  return (big ? 1.2 : 1) * (hovered ? 1.25 : 1);
+}
+
+/** The pulsing ring itself, at a fort's place (the caller translates and scales it). */
+export function FortGlowRing() {
+  return <circle r={10} fill="none" stroke={KIT.brassBright} strokeWidth={2.2} opacity={0.7} />;
 }
 
 /** Memoised: a pan re-renders the chart, not every fort (flags compared by value). */

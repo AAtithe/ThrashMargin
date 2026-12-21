@@ -108,7 +108,20 @@ import {
 } from './seamanship';
 import { nextAiAction } from './ai';
 import { rememberSea } from './fog';
-import { berthPrice, berthTarget, berthsAt, berthedAt, contestedOn, quayFull } from './quays';
+import { berthPrice, berthTarget, berthsAt, berthedAt, contestedOn, mustAnchor } from './quays';
+import {
+  establishmentAt,
+  storeRefusal,
+  storedLots,
+  takeRefusal,
+  upgradePrice,
+  upgradeRefusal,
+  upgradeText,
+  upgradesOn,
+  upgradesOwned,
+  wharfFree,
+  WAREHOUSE_LOTS,
+} from './upgrades';
 import {
   escortFee,
   escortRefusal,
@@ -231,7 +244,9 @@ export function assetValue(state: GameState, captain: Captain): number {
     (captain.patron?.amount ?? 0) +
     // Stakes lodged on open wagers are hers until the wager settles.
     (state.wagers ?? []).filter(w => w.a === captain.id || w.b === captain.id).reduce((n, w) => n + w.stake, 0) +
-    holdingsValue(captain.holdings, state.stockPrices)
+    holdingsValue(captain.holdings, state.stockPrices) +
+    // Port upgrades: a lot ashore in her warehouse is hers exactly as one in a hold is.
+    storedLots(state, captain.id).reduce((n, e) => n + e.lot.paid, 0)
   );
 }
 
@@ -524,6 +539,96 @@ function doHireAgent(state: GameState, port: string): GameState {
   });
 }
 
+/**
+ * Port upgrades: grow her agent at a port into a warehouse, or a warehouse into a wharf
+ * (`sim/upgrades.ts`). Paid to the bank. A new wharf takes in a ship of hers already waiting in
+ * that port's roads at once: the berth is hers the moment it is built.
+ */
+function doUpgradePort(state: GameState, port: string): GameState {
+  if (state.phase !== 'act' || !upgradesOn(state)) return state;
+  const captain = activeCaptain(state);
+  if (typeof port !== 'string' || upgradeRefusal(state, captain.id, port) !== null) return state;
+  const tier = establishmentAt(state, captain.id, port);
+  const price = upgradePrice(state, captain.id, port)!;
+  const next = (tier + 1) as 2 | 3;
+  let s = updateCaptain(state, captain.id, {
+    cash: captain.cash - price,
+    establishments: { ...(captain.establishments ?? {}), [port]: next },
+  });
+  s = log(s, 'agent', upgradeText(captain.name, port, next, price), captain.id, {
+    port,
+    tier: next,
+    price,
+    upgrades: upgradesOwned(s, captain.id),
+  });
+  if (next === 3 && contestedOn(s) && wharfFree(s, captain.id, port)) {
+    const waiting = shipsOf(s, captain.id).find(sh => sh.location === port && sh.roads);
+    if (waiting) {
+      const { roads: _r, roadsTurn: _w, ...rest } = waiting;
+      s = replaceShip(s, { ...rest, berthedTurn: s.turn });
+      s = log(s, 'arrive', `${waiting.name} warps in alongside the new wharf at ${portName(port)}.`, captain.id, {
+        shipId: waiting.id,
+        berthed: 1,
+        wharf: 1,
+        port,
+      });
+      s = onArrival(s, waiting.id);
+    }
+  }
+  return s;
+}
+
+/**
+ * Port upgrades: a lot from the ship into her warehouse at the ship's quay. The first lot of that
+ * good in her hold goes, unchanged (`paid`, `boughtOnTurn` and all, so freshness runs ashore).
+ */
+function doStoreCargo(state: GameState, shipId: string, good: string): GameState {
+  if (!upgradesOn(state)) return state;
+  const ship = ownShip(state, shipId);
+  if (!ship || ship.location === null) return state;
+  const port = ship.location;
+  if (storeRefusal(state, shipId, good, portStruck(state, port)) !== null) return state;
+  const captain = activeCaptain(state);
+  const at = ship.hold.findIndex(l => l.good === good);
+  const lot = ship.hold[at];
+  const stored = [...(captain.warehouse?.[port] ?? []), lot];
+  let s = replaceShip(state, { ...ship, hold: ship.hold.filter((_, i) => i !== at) });
+  s = updateCaptain(s, captain.id, { warehouse: { ...(captain.warehouse ?? {}), [port]: stored } });
+  return log(
+    s,
+    'warehouse',
+    `${ship.name} puts ${goodName(good)} ashore in the warehouse at ${portName(port)}, ${stored.length} of ${WAREHOUSE_LOTS}.`,
+    captain.id,
+    { shipId: ship.id, good, port, paid: lot.paid, stored: 1, lots: stored.length },
+  );
+}
+
+/** Port upgrades: a lot from her warehouse at the ship's quay into the hold, the first of that good. */
+function doTakeCargo(state: GameState, shipId: string, good: string): GameState {
+  if (!upgradesOn(state)) return state;
+  const ship = ownShip(state, shipId);
+  if (!ship || ship.location === null) return state;
+  const port = ship.location;
+  if (takeRefusal(state, shipId, good, portStruck(state, port)) !== null) return state;
+  const captain = activeCaptain(state);
+  const lots = captain.warehouse?.[port] ?? [];
+  const at = lots.findIndex(l => l.good === good);
+  const lot = lots[at];
+  const left = lots.filter((_, i) => i !== at);
+  const warehouse = { ...(captain.warehouse ?? {}) };
+  if (left.length > 0) warehouse[port] = left;
+  else delete warehouse[port];
+  let s = replaceShip(state, { ...ship, hold: [...ship.hold, lot] });
+  s = updateCaptain(s, captain.id, { warehouse });
+  return log(
+    s,
+    'warehouse',
+    `${ship.name} loads ${goodName(good)} from the warehouse at ${portName(port)}, ${ship.hold.length + 1} of ${slotsOf(ship.shipClass)} slots full.`,
+    captain.id,
+    { shipId: ship.id, good, port, paid: lot.paid, taken: 1, lots: left.length },
+  );
+}
+
 /** Draw down another step against the fleet. */
 function doTakeLoan(state: GameState): GameState {
   if (state.phase !== 'act' || !state.hazards?.loans) return state;
@@ -617,6 +722,7 @@ const RULE_NAMES: Partial<Record<keyof import('./types').Hazards, string>> = {
   fog: 'fog of the sea',
   contested: 'contested quays',
   privateers: 'escorts and privateers',
+  portUpgrades: 'port upgrades',
 };
 
 /**
@@ -1423,7 +1529,8 @@ function arriveAtQuay(state: GameState, shipId: string): GameState {
   const ship = state.ships.find(x => x.id === shipId);
   if (!ship || ship.location === null) return state;
   const port = ship.location;
-  if (!quayFull(state, port, ship.id)) return replaceShip(state, { ...ship, berthedTurn: state.turn });
+  // Port upgrades: a ship whose owner has a wharf here standing empty ties up at it, full quay or not.
+  if (!mustAnchor(state, ship, port)) return replaceShip(state, { ...ship, berthedTurn: state.turn });
   const s = replaceShip(state, { ...clearQuay(ship), roads: true, roadsTurn: state.turn });
   const cap = berthsAt(port);
   return log(
@@ -1442,7 +1549,7 @@ function berthFromRoads(state: GameState, captainId: string): GameState {
   for (const ship of shipsOf(state, captainId)) {
     if (!ship.roads || ship.location === null) continue;
     const now = s.ships.find(x => x.id === ship.id)!;
-    if (quayFull(s, ship.location, ship.id)) continue;
+    if (mustAnchor(s, now, ship.location)) continue;
     const { roads: _r, roadsTurn: _w, ...rest } = now;
     s = replaceShip(s, { ...rest, berthedTurn: s.turn });
     s = log(s, 'arrive', `A berth frees at ${portName(ship.location)} and ${ship.name} warps in alongside.`, captainId, {
@@ -2468,6 +2575,12 @@ function reduce(state: GameState, action: GameAction): GameState {
       return doTakeMarque(state, action.shipId);
     case 'RAID':
       return doRaid(state, action.shipId, action.targetId);
+    case 'UPGRADE_PORT':
+      return doUpgradePort(state, action.port);
+    case 'STORE_CARGO':
+      return doStoreCargo(state, action.shipId, action.good);
+    case 'TAKE_CARGO':
+      return doTakeCargo(state, action.shipId, action.good);
     case 'DECLARE':
       return doDeclare(state);
     case 'CRACK_ON':

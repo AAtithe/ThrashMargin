@@ -23,6 +23,8 @@ const KIND_COLOUR: Partial<Record<LogKind, string>> = {
   career: UI.verdigris,
   letter: UI.verdigris,
   wager: UI.brass,
+  // Port upgrades: a lot put ashore or taken aboard at her warehouse.
+  warehouse: UI.verdigris,
 };
 
 export default function ChronicleLog({

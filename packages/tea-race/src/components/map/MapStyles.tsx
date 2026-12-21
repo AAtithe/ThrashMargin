@@ -6,15 +6,14 @@
  * scale with `--tm-motion` like the shared motion classes.
  */
 import { CHART_TOKEN_DEFAULTS } from './tokens';
+import { MORPH_CSS } from './morph';
 
-const CSS = CHART_TOKEN_DEFAULTS + `
+const CSS = CHART_TOKEN_DEFAULTS + MORPH_CSS + `
 @keyframes tr-map-waves{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--tr-wave-dx,90px),0,0)}}
 .tr-map-waves{animation:tr-map-waves 48s linear infinite;will-change:transform}
 .tr-map-waves.tr-map-waves-b{animation-duration:31s;animation-direction:reverse}
 @keyframes tr-map-bob{0%,100%{transform:translateY(-0.7px) rotate(-0.8deg)}50%{transform:translateY(0.7px) rotate(0.8deg)}}
 .tr-map-bob{animation:tr-map-bob 3.4s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 90%}
-@keyframes tr-map-flutter{0%,100%{transform:skewY(0deg) scaleX(1)}35%{transform:skewY(9deg) scaleX(.86)}70%{transform:skewY(-5deg) scaleX(.95)}}
-.tr-map-flutter{animation:tr-map-flutter 1.5s ease-in-out infinite;transform-box:fill-box;transform-origin:100% 50%}
 @keyframes tr-map-ants{to{stroke-dashoffset:-36}}
 .tr-map-ants{animation:tr-map-ants 1.4s linear infinite}
 @keyframes tr-map-wake{to{stroke-dashoffset:-12}}
@@ -27,18 +26,10 @@ const CSS = CHART_TOKEN_DEFAULTS + `
 .tr-map-tip{animation:tr-map-tip calc(160ms * var(--tm-motion,1)) ease-out both}
 @keyframes tr-map-orbit{to{transform:rotate(360deg)}}
 .tr-map-orbit{animation:tr-map-orbit 12s linear infinite;transform-box:fill-box;transform-origin:center}
-@keyframes tr-map-flap{0%,100%{transform:scaleY(1)}50%{transform:scaleY(-0.4)}}
-.tr-map-flap{animation:tr-map-flap .7s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
-@keyframes tr-map-whale{0%,62%{opacity:0;transform:translateY(2px)}68%{opacity:1;transform:translateY(0)}88%{opacity:1;transform:translateY(0)}94%,100%{opacity:0;transform:translateY(2px)}}
+@keyframes tr-map-whale{0%,62%{opacity:0}68%{opacity:1}88%{opacity:1}94%,100%{opacity:0}}
 .tr-map-whale{animation:tr-map-whale 24s ease-in-out infinite;opacity:0}
-@keyframes tr-map-spout{0%,70%{opacity:0;transform:scale(.3)}73%{opacity:.95;transform:scale(1)}80%{opacity:0;transform:scale(1.25)}100%{opacity:0}}
-.tr-map-spout{animation:tr-map-spout 24s ease-out infinite;opacity:0;transform-box:fill-box;transform-origin:50% 100%}
-@keyframes tr-map-dolphin{0%{opacity:0;transform:translate(0,1px) rotate(-38deg)}2%{opacity:1}5%{transform:translate(4px,-4px) rotate(0deg)}8%{opacity:1;transform:translate(8px,1px) rotate(38deg)}9%,100%{opacity:0;transform:translate(8px,1px) rotate(38deg)}}
-.tr-map-dolphin{animation:tr-map-dolphin 14s ease-in-out infinite;opacity:0;transform-box:fill-box;transform-origin:center}
-@keyframes tr-map-ripple{0%,7%{opacity:0;transform:scale(.4)}9%{opacity:.8;transform:scale(.8)}16%,100%{opacity:0;transform:scale(1.4)}}
-.tr-map-ripple{animation:tr-map-ripple 14s ease-out infinite;opacity:0;transform-box:fill-box;transform-origin:center}
-@keyframes tr-map-cloth{0%,100%{transform:translateX(-0.6px)}50%{transform:translateX(0.6px)}}
-.tr-map-cloth{animation:tr-map-cloth 7s ease-in-out infinite}
+@keyframes tr-map-ripple{0%,7%{opacity:0;rx:2px;ry:.4px}9%{opacity:.8;rx:4px;ry:.8px}16%,100%{opacity:0;rx:7px;ry:1.4px}}
+.tr-map-ripple{animation:tr-map-ripple 14s ease-out infinite;opacity:0}
 @keyframes tr-map-clouds{from{transform:translate3d(0,0,0)}to{transform:translate3d(calc(-1 * var(--tr-cloud-dx,1000px)),0,0)}}
 .tr-map-clouds{animation:tr-map-clouds 240s linear infinite;will-change:transform}
 @keyframes tr-map-splash{0%{opacity:.95;transform:scale(.3)}100%{opacity:0;transform:scale(1.6)}}
@@ -63,6 +54,11 @@ const CSS = CHART_TOKEN_DEFAULTS + `
 .tr-map-namein{animation:tr-map-namein calc(240ms * var(--tm-motion,1)) ease-out both}
 @keyframes tr-map-fogdrift{from{transform:translate3d(0,0,0)}to{transform:translate3d(-640px,0,0)}}
 .tr-map-fogdrift{animation:tr-map-fogdrift 200s linear infinite}
+.tr-map-defs{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none}
+.tr-map-layer{position:absolute;left:0;top:0;width:100%;height:100%;display:block;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;will-change:transform;contain:strict}
+.tr-map-layer-base{pointer-events:auto}
+.tr-map-root{position:absolute;left:0;top:0;width:100%;height:100%;display:block;overflow:hidden;pointer-events:none}
+.tr-map-layer-g{pointer-events:auto}
 .tr-map-lm-glow{opacity:0}
 :root[data-theme="dark"] .tr-map-lm-glow{opacity:1}
 .tr-map-zoom-btn{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--tr-hairline,rgba(60,40,20,.25));border-radius:10px;background:var(--tr-card,var(--ui-panel-raised,#fbf6ea));color:var(--tr-hud-text,var(--ui-text,#2a1d10));font-family:var(--tr-font-ui,inherit);font-size:1.1rem;line-height:1;cursor:pointer;box-shadow:inset 0 1px 0 var(--tr-specular-soft,rgba(255,255,255,.5)),0 1px 2px var(--tr-shadow-contact,rgba(0,0,0,.2)),0 10px 22px -10px var(--tr-shadow-ambient,rgba(0,0,0,.35));transition:transform .12s ease,box-shadow .12s ease}

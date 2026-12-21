@@ -190,6 +190,13 @@ const SWITCHES: { key: keyof Hazards & string; group: SwitchGroup; name: string;
       'Ports have only so many berths: three at the great ports, two elsewhere, Liverpool without limit. A ship arriving at a full quay waits in the roads, unable to load or land, or pays the harbour master to put out a ship that lies idle. Arrives with the race.',
   },
   {
+    key: 'portUpgrades',
+    group: 'Money',
+    name: 'Port upgrades',
+    blurb:
+      'Needs port agents. Grow an agent into a warehouse, where two lots wait ashore for a card that wants them, and then a wharf: a berth of your own that a full quay cannot take, and word of the commissions for that port before they are posted, for your eyes only. Each costs more than the last. Arrives with the race.',
+  },
+  {
     key: 'stocks',
     group: 'Money',
     name: 'The shipping exchange',

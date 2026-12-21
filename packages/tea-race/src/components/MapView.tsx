@@ -1,15 +1,15 @@
-import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FONT, UI, money } from '../theme';
 import { sourcesFor, LEGS, PORTS, PORT_BY_ID, planRoute } from '../sim/content';
 import { PORT_POINTS, VB_HEIGHT, VB_WIDTH, unwrapRun, wrapDx, wrapPanX } from '../sim/geography';
 import MapStyles from './map/MapStyles';
 import WaveLayer from './map/WaveLayer';
 import { Land, LandDefs, SeaBands } from './map/LandLayer';
-import PortFort from './map/PortFort';
+import PortFort, { FortGlowRing, fortGlowScale } from './map/PortFort';
 import ShipSprite from './map/ShipSprite';
 import PortTooltip from './map/PortTooltip';
-import Landmarks from './map/Landmarks';
-import { CloudLayer, Grain, Gulls, SeaLife, Vignette } from './map/Ambient';
+import Landmarks, { LANDMARK_MOVING } from './map/Landmarks';
+import { CloudLayer, Grain, Gulls, SEA_LIFE_SPOTS, SeaLife, Vignette } from './map/Ambient';
 import { useBakedChart } from './map/bake';
 import { StormCell, WeatherDefs } from './map/Weather';
 import Pulse, { type PulseKind } from './map/Pulse';
@@ -19,6 +19,7 @@ import { Swords, ZoomGlyph } from './map/glyphs';
 import { propsEqual } from './map/memoEq';
 import { berthTag, fanSea, shiftTag, roadsSpot, seaNameInside, tagInside, roadsDirOf, edgeShift, ghostBox, labelBox, layoutLabels, layoutSeaNames, overlap, shipCentre, spriteBox, type Box, type BerthLine, type BerthTagGeom, type SeaName, type SeaShip, type ShipObstacle } from './map/labels';
 import { KIT, LINE, MARK, SEA } from './map/tokens';
+import { FLAG } from './map/morph';
 import { destinationOf } from '../sim/movement';
 import { planFastestRoute, stormRating, windFor, type Season } from '../sim/weather';
 import { easeInOut, paced, usePace, useSkipOnInput, useTween } from '../lib/motion';
@@ -288,6 +289,8 @@ export default function MapView({
   /** The marquee drawn by a box selection: moved directly, so a drag never re-renders the chart. */
   const marqueeRef = useRef<HTMLDivElement | null>(null);
   const baked = useBakedChart();
+  /** The view the still layers were last painted at (see `layerFrame`, by the return below). */
+  const anchorRef = useRef<{ zoom: number; panX: number; panY: number; w: number; h: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const pace = usePace();
   const animate = pace !== 'off';
@@ -1314,12 +1317,6 @@ export default function MapView({
   }, [ships]);
 
   /**
-   * One copy of the world's in-map content (the coasts are drawn beneath, for every copy), in two
-   * parts: `under` is the sea's own furniture (landmarks, sea life, lanes, wind, weather, pirate
-   * marks), which fog of the sea veils; `over` is everything the player works with (the plotted
-   * course, ports, ships, names, pulses and floats), drawn above the veil so it stays crisp.
-   */
-  /**
    * Escorts and privateers: the privateer's reach along her current leg (`raidArc`), from `reach`
    * sail points behind her to as many ahead, clipped to the leg's ends; in chart units, unwrapped
    * from the leg's start, with the copies it needs where it crosses the date line.
@@ -1349,6 +1346,20 @@ export default function MapView({
     return { shipId: raidArc.shipId, a, b, nx: -dy / len, ny: dx / len, shifts };
   })();
 
+  /** A fort's kind and the meanings it flies (map/PortFort.tsx). */
+  const fortKind = (id: PortId): 'home' | 'contract' | 'plain' =>
+    PORT_BY_ID[id]?.home ? 'home' : contractPorts.has(id) ? 'contract' : 'plain';
+  const fortFlags = (id: PortId) => ({
+    contract: contractPorts.has(id),
+    landable: fortInfo.landNow.has(id),
+    race: fortInfo.race.has(id),
+    errand: fortInfo.errand.has(id),
+    agent: fortInfo.agent.has(id),
+    struck: fortInfo.struck.has(id),
+    target: fortInfo.target === id,
+    contested: fortInfo.contested.has(id),
+  });
+
   /** Contested quays: a fort's berth pips (`berthInfo`), or null where the rule is off. */
   const berthPips = (portId: PortId) => {
     const bi = berthInfo?.(portId);
@@ -1359,17 +1370,87 @@ export default function MapView({
    * The visible stretch of the pane in one world copy's chart units (inside the side insets), and
    * the margin names keep from its edges: port names, sea names and every tag slide inside it.
    */
+  /**
+   * One small SVG root in an anchored stack (see `anchoredStack`), painted at the anchored view
+   * like the anchored layers, with its content in the world copy at `offset`.
+   */
+  // Called only while rendering the stacks (after `anchoredBox` and `layerTransform` are set below).
+  const root = (key: string, offset: number, node: React.ReactNode) => (
+    <svg key={key} className="tr-map-root" viewBox={anchoredBox} preserveAspectRatio="xMinYMin meet">
+      <g className="tr-map-layer-g" transform={`${layerTransform} translate(${offset} 0)`}>{node}</g>
+    </svg>
+  );
+
+  /**
+   * Whether a chart point (in the world copy at `offset`) lies on the open part of the pane, the
+   * side panels excluded, with a margin. Every loop on the chart (flags, bobbing hulls, gulls, sea
+   * life, storms) runs only there: each running loop costs every frame some paint, wherever it is,
+   * and most of the world's forts are off a phone's pane at any moment. A mark crossing the edge
+   * starts or stops its loop; nothing else about it changes.
+   */
+  const onPane = (x: number, y: number, offset: number) => {
+    if (!animate || scale <= 0) return false;
+    const m = 48;
+    const sx = (view.panX + (x + offset) * view.zoom) * scale;
+    const sy = (view.panY + y * view.zoom) * scale;
+    return sx > (inset?.left ?? 0) - m && sx < size.w - (inset?.right ?? 0) + m && sy > -m && sy < size.h + m;
+  };
+
+  /**
+   * One copy of the world's in-map content (the coasts are drawn beneath, for every copy), in four
+   * parts, each drawn into its own layer (see the layer notes at the return below):
+   *   `base`  the sea's still furniture (lanes, distances, wind, pirate marks), under the fog;
+   *   `life`  its moving furniture (landmarks, sea life, storm cells), under the fog;
+   *   `mid`   the plotted course, the ports' forts and hit targets, gulls, ghosts and ships, over it;
+   *   `top`   every name and tag, pulses and floating money, over the ships.
+   */
   const visLeft = (offset: number) => (insetL - view.panX) / view.zoom - offset;
   const visRight = (offset: number) => (vbWidth - insetR - view.panX) / view.zoom - offset;
   const edgePad = 6 / (scale * view.zoom || 1);
-  const worldCopy = (offset: number, part: 'under' | 'over') => part === 'under' ? (
-    <g key={`u${offset}`} transform={`translate(${offset} 0)`}>
-      <Landmarks lift={lift} animate={animate} />
-      {animate && (
+  const worldCopy = (offset: number, part: 'base' | 'life' | 'mid' | 'top') => part === 'life' ? (
+    // The sea's moving furniture (landmarks, sea life, storm cells), over the still painting, each
+    // moving thing in its own small root so its loop repaints only itself.
+    <Fragment key={`l${offset}`}>
+      {(() => {
+        const live = LANDMARK_MOVING.filter(id => onPane(PORT_POINTS[id].x, PORT_POINTS[id].y, offset));
+        return (
+          <>
+            {root(`lm:${offset}`, offset, <Landmarks lift={lift} animate={false} skip={live.join(',')} />)}
+            {live.map(id => root(`lm:${id}:${offset}`, offset, <Landmarks lift={lift} animate={animate} ids={id} />))}
+          </>
+        );
+      })()}
+      {animate && SEA_LIFE_SPOTS.filter(c => onPane(c.x, c.y, offset)).map(c => root(`life:${c.key}:${offset}`, offset,
         <g className="tr-map-life">
-          <SeaLife lift={lift} />
-        </g>
+          <SeaLife lift={lift} only={c.key} />
+        </g>,
+      ))}
+      {drawnLegs.map(leg =>
+        leg.storm >= 3 && stormSpots.has(leg.key)
+          ? (leg.wraps ? [0, leg.x2 > leg.x1 ? -VB_WIDTH : VB_WIDTH] : [0]).map(shift => {
+              // A storm cell drifting along the lane, with rain and, on the worst water, lightning.
+              const len = Math.hypot(leg.x2 - leg.x1, leg.y2 - leg.y1) || 1;
+              const at = stormSpots.get(leg.key)!;
+              return root(`storm:${leg.key}:${shift}:${offset}`, offset,
+                <g transform={shift ? `translate(${shift} 0)` : undefined}>
+                  <StormCell
+                    x={at.x}
+                    y={at.y}
+                    ux={(leg.x2 - leg.x1) / len}
+                    uy={(leg.y2 - leg.y1) / len}
+                    severe={leg.storm >= 4}
+                    lift={lift}
+                    seed={hashOf(leg.key) % 1000}
+                    animate={onPane(at.x + shift, at.y, offset)}
+                  />
+                </g>,
+              );
+            })
+          : null,
       )}
+    </Fragment>
+  ) : part === 'base' ? (
+    <g key={`u${offset}`} transform={`translate(${offset} 0)`}>
       {drawnLegs.map(leg =>
         // A wrapping leg is drawn from each end, so whichever edge the viewport is looking at has
         // the line running off it.
@@ -1409,24 +1490,9 @@ export default function MapView({
               {leg.distance}
             </text>}
             <WindMark leg={leg} lift={lift} active={activeLegs.has(leg.key)} />
-            {/* This season's worst weather, a third of the way along; the worst pirate waters two
-                thirds along, clear of the wind chevron and the distance at the midpoint. */}
-            {leg.storm >= 3 && stormSpots.has(leg.key) && (() => {
-              // A storm cell drifting along the lane, with rain and, on the worst water, lightning.
-              const len = Math.hypot(leg.x2 - leg.x1, leg.y2 - leg.y1) || 1;
-              const at = stormSpots.get(leg.key)!;
-              return (
-                <StormCell
-                  x={at.x}
-                  y={at.y}
-                  ux={(leg.x2 - leg.x1) / len}
-                  uy={(leg.y2 - leg.y1) / len}
-                  severe={leg.storm >= 4}
-                  lift={lift}
-                  seed={hashOf(leg.key) % 1000}
-                />
-              );
-            })()}
+            {/* This season's worst weather sits a third of the way along (its cell is in the life
+                layer); the worst pirate waters two thirds along, clear of the wind chevron and the
+                distance at the midpoint. */}
             {leg.piracy >= 2 && (
               <BlackFlag x={leg.x1 + ((leg.x2 - leg.x1) * 2) / 3} y={leg.y1 + ((leg.y2 - leg.y1) * 2) / 3} lift={lift} />
             )}
@@ -1451,8 +1517,9 @@ export default function MapView({
       )}
 
     </g>
-  ) : (
-    <g key={`o${offset}`} transform={`translate(${offset} 0)`}>
+  ) : part === 'mid' ? (
+    <Fragment key={`o${offset}`}>
+      {(arc || route) && root(`route:${offset}`, offset, <>
       {arc && (
         // A privateer's reach: the stretch of her leg within `RAID_REACH` sail points either side of
         // her, where she may raise the flag on a laden rival (bible 8.3). Dark under a red face,
@@ -1486,16 +1553,15 @@ export default function MapView({
             strokeDasharray={`${9 * lift} ${7 * lift}`}
             className={animate ? 'tr-map-ants tr-map-anim' : undefined}
           />
-          {route.flags.slice(1).map((f, i) => (
+          {route.flags.slice(1).map((f, i) => { const live = onPane(f.x, f.y, offset); return (
             <g key={`${f.id}:${i}`} transform={`translate(${f.x} ${f.y}) scale(${lift})`}>
               <line x1={3} y1={0} x2={3} y2={-22} stroke={KIT.woodDark} strokeWidth={1.2} />
               <path
-                d="M3 -22 L19 -18.5 L3 -15 Z"
+                d={FLAG.route}
                 fill={f.last ? KIT.seal : KIT.brassBright}
                 stroke={KIT.woodDark}
                 strokeWidth={0.6}
-                className={animate ? 'tr-map-flutter tr-map-anim' : undefined}
-                style={animate ? { transformOrigin: '0% 50%' } : undefined}
+                className={live ? 'tr-map-fl-route tr-map-anim' : undefined}
               />
               <title>{`${PORT_BY_ID[f.id]?.name ?? f.id}: ${f.run} sail points${turnOf(f.run) ? `, turn ${turnOf(f.run)}` : ''}`}</title>
               {f.run > 0 && (
@@ -1517,32 +1583,45 @@ export default function MapView({
                 </text>
               )}
             </g>
-          ))}
+          ); })}
         </g>
       )}
+      </>)}
+
+      {(() => {
+        // The contract rings of the forts on the pane pulse as one animation (they always pulsed in
+        // step), in one small root under the forts; each fort then leaves its own ring out.
+        const rings = PORTS.flatMap(port => {
+          const p = PORT_POINTS[port.id];
+          if (!onPane(p.x, p.y, offset)) return [];
+          const k = fortGlowScale(fortKind(port.id), fortFlags(port.id), hoveredPort === port.id || pinnedPort === port.id);
+          return k === null ? [] : [{ id: port.id, p, k }];
+        });
+        return rings.length > 0 && root(`rings:${offset}`, offset,
+          <g className="tr-map-pulse tr-map-anim" pointerEvents="none" data-fort-glow="">
+            {rings.map(r => (
+              <g key={r.id} transform={`translate(${r.p.x} ${r.p.y}) scale(${lift * r.k})`}>
+                <FortGlowRing />
+              </g>
+            ))}
+          </g>,
+        );
+      })()}
 
       {PORTS.map((port, idx) => {
         const p = PORT_POINTS[port.id];
-        const onContract = contractPorts.has(port.id);
-        return (
-          <g key={port.id} data-port-id={port.id}>
+        const live = onPane(p.x, p.y, offset);
+        return root(`fort:${port.id}:${offset}`, offset,
+          <g data-port-id={port.id}>
             {/* pointerEvents="none" is load-bearing: the fort and its contract ring are wider than
                 the old mark, so without it a click landing on decoration silently does nothing. */}
             <g transform={`translate(${p.x} ${p.y}) scale(${lift})`} pointerEvents="none">
               <PortFort
-                kind={port.home ? 'home' : onContract ? 'contract' : 'plain'}
-                flags={{
-                  contract: onContract,
-                  landable: fortInfo.landNow.has(port.id),
-                  race: fortInfo.race.has(port.id),
-                  errand: fortInfo.errand.has(port.id),
-                  agent: fortInfo.agent.has(port.id),
-                  struck: fortInfo.struck.has(port.id),
-                  target: fortInfo.target === port.id,
-                  contested: fortInfo.contested.has(port.id),
-                }}
+                kind={fortKind(port.id)}
+                flags={fortFlags(port.id)}
                 hovered={hoveredPort === port.id || pinnedPort === port.id}
-                animate={animate}
+                animate={live}
+                glowApart={live}
                 phase={(idx * 0.37) % 1.5}
                 berths={berthPips(port.id)}
               />
@@ -1562,22 +1641,22 @@ export default function MapView({
                 onPortClick(port.id);
               }}
             />
-          </g>
+          </g>,
         );
       })}
 
-      {animate && (
+      {animate && root(`gulls:${offset}`, offset,
         <g className="tr-map-life">
-          <Gulls ports={busyPorts} lift={lift} />
-        </g>
+          <Gulls ports={busyPorts.filter(id => onPane(PORT_POINTS[id].x, PORT_POINTS[id].y, offset)).join(',')} lift={lift} />
+        </g>,
       )}
 
       {/* Race ports and Admiralty dispatches are flown by the forts themselves; London keeps its
           chequered finish flag as the one separate mark. */}
-      {race && <FinishFlag port={race.finish} lift={lift} />}
+      {race && root(`finish:${offset}`, offset, <FinishFlag port={race.finish} lift={lift} />)}
 
       {/* Fog memory: rivals out of sight where they were last seen, under the live ships. */}
-      {ghostSpots.map(gs => (
+      {ghostSpots.length > 0 && root(`ghosts:${offset}`, offset, <>{ghostSpots.map(gs => (
         <GhostMarker
           key={`ghost:${gs.g.shipId}`}
           ghost={gs.g}
@@ -1589,11 +1668,10 @@ export default function MapView({
           lift={lift}
           onHover={setHoveredGhost}
         />
-      ))}
+      ))}</>)}
 
-      {drawOrder.map(ship => (
+      {drawOrder.map(ship => { const at = centreOf(ship); return root(`ship:${ship.id}:${offset}`, offset,
         <ShipMarker
-          key={ship.id}
           ship={ship}
           berth={berths[ship.id]?.index ?? 0}
           fan={ship.location ? undefined : seaFan[ship.id]}
@@ -1608,14 +1686,16 @@ export default function MapView({
           racing={race?.runners.has(ship.id) ?? false}
           season={season}
           lift={lift}
-          animate={animate}
+          animate={animate && (!at || onPane(at.x, at.y, offset))}
           onClick={onShipClick ? shipClick : undefined}
           onShiftClick={onBoxSelect ? shipShiftClick : undefined}
           onHover={setHoveredShip}
           fadeName={labels.fadedShipNames.has(ship.id)}
-        />
-      ))}
-
+        />,
+      ); })}
+    </Fragment>
+  ) : (
+    <g key={`t${offset}`} transform={`translate(${offset} 0)`}>
       {/* The quays' names (one a quay, with a "+N" chip that opens the rest), over the ships and
           under the port names: a port name wins (bible 4.14 rule 4). */}
       {stacks.map(st => {
@@ -1999,6 +2079,90 @@ export default function MapView({
 
   const offsetsKey = copies.join(',');
 
+  /**
+   * The chart is drawn as a stack of separate SVG layers, each its own composited layer
+   * (`will-change: transform`, `contain: strict`), so a loop running in one never repaints another.
+   * Measured on a phone-sized pane at 4x CPU slowdown, any animation inside the old single SVG
+   * (a gull, a bobbing hull, the marching ants) repainted the whole chart, coasts and all, every
+   * frame: 50 to 117ms a frame at rest. Bottom to top:
+   *
+   *   base   sea bands, land, coasts, graticule, lanes, distances, wind and pirate marks (still)
+   *   life   landmarks, whales and dolphins, storm cells (loops)
+   *   fog    the fog-of-the-sea veil and its drifting wisps
+   *   mid    the plotted course, forts and their hit targets, gulls, ghosts, ships (loops)
+   *   top    names, tags, pulses, floats, the keyboard's focus layer, compass and cartouche
+   *
+   * The first four are anchored: painted at `anchorRef`'s view onto a sheet larger than the pane by
+   * a margin on every side, and moved by a CSS transform as the chart pans, so a pan only slides
+   * bitmaps the compositor already holds. They repaint when the zoom or the pane changes, when the
+   * pan has carried the sheet most of a margin, or when their own content changes. Nothing in them
+   * depends on the pan. The top layer's names are kept inside the visible stretch of the pane, so
+   * it follows the view directly, as the single SVG did. Hit targets ride the transforms (pointer
+   * hit-testing follows CSS transforms), and every layer but the bottom passes the pointer through
+   * where it draws nothing.
+   */
+  const marginX = Math.round(Math.max(160, size.w * 0.5));
+  const marginY = Math.round(Math.max(80, size.h * 0.3));
+  const worldSpan = VB_WIDTH * view.zoom;
+  /** A pan difference reduced to the nearest copy of the world (the content repeats every world). */
+  const nearestDelta = (d: number) => {
+    let r = d % worldSpan;
+    if (r > worldSpan / 2) r -= worldSpan;
+    if (r < -worldSpan / 2) r += worldSpan;
+    return r;
+  };
+  let anchor = anchorRef.current;
+  if (
+    scale > 0 &&
+    (!anchor ||
+      anchor.zoom !== view.zoom ||
+      anchor.w !== size.w ||
+      anchor.h !== size.h ||
+      Math.abs(nearestDelta(view.panX - anchor.panX)) * scale > marginX * 0.75 ||
+      Math.abs(view.panY - anchor.panY) * scale > marginY * 0.75)
+  ) {
+    // Any anchor whose sheet covers the pane is a correct one, so this is safe to settle in render.
+    anchor = anchorRef.current = { zoom: view.zoom, panX: view.panX, panY: view.panY, w: size.w, h: size.h };
+  }
+  const shiftX = anchor ? nearestDelta(view.panX - anchor.panX) * scale : 0;
+  const shiftY = anchor ? (view.panY - anchor.panY) * scale : 0;
+  /** The world copies the anchored sheet covers (its margins included). */
+  const anchoredCopies = (() => {
+    if (!anchor || scale <= 0) return copies;
+    const start = (-marginX / scale - anchor.panX) / anchor.zoom;
+    const end = start + (size.w + 2 * marginX) / scale / anchor.zoom;
+    const out: number[] = [];
+    for (let k = Math.floor(start / VB_WIDTH); k <= Math.floor(end / VB_WIDTH); k++) out.push(k * VB_WIDTH);
+    return out;
+  })();
+  const anchoredKey = anchoredCopies.join(',');
+  const layerTransform = anchor ? `translate(${anchor.panX} ${anchor.panY}) scale(${anchor.zoom})` : '';
+  const anchoredBox = viewBoxOf(scale, size.w, size.h, marginX, marginY);
+  const sheetStyle: React.CSSProperties = {
+    left: -marginX,
+    top: -marginY,
+    width: size.w + 2 * marginX,
+    height: size.h + 2 * marginY,
+    transform: `translate3d(${shiftX.toFixed(2)}px, ${shiftY.toFixed(2)}px, 0)`,
+  };
+  const anchoredSvg = (name: string, children: React.ReactNode, extra?: React.SVGProps<SVGSVGElement>) =>
+    anchor && scale > 0 ? (
+      <svg className="tr-map-layer" data-map-layer={name} viewBox={anchoredBox} preserveAspectRatio="xMinYMin meet" style={sheetStyle} {...extra}>
+        <g className="tr-map-layer-g" transform={layerTransform}>{children}</g>
+      </svg>
+    ) : null;
+  /**
+   * An anchored layer of many small SVG roots (made by `root`), one per moving thing and one per
+   * port, ship or crowd of still marks: the browser caches painting per root, so a fluttering flag
+   * re-records its own fort and nothing else, where inside one SVG it re-recorded every mark in it.
+   */
+  const anchoredStack = (name: string, children: React.ReactNode) =>
+    anchor && scale > 0 ? (
+      <div className="tr-map-layer" data-map-layer={name} style={sheetStyle}>
+        {children}
+      </div>
+    ) : null;
+
   return (
     <div
       ref={wrapRef}
@@ -2029,14 +2193,8 @@ export default function MapView({
     >
       <MapStyles />
       <WaveLayer panX={view.panX} panY={view.panY} zoom={view.zoom} scale={scale} />
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${vbWidth.toFixed(2)} ${VB_HEIGHT}`}
-        preserveAspectRatio="xMinYMin meet"
-        style={{ position: 'relative', display: 'block', width: '100%', height: '100%', userSelect: 'none' }}
-        role="group"
-        aria-label="World chart of trading ports and sea routes"
-      >
+      {/* Shared paint servers and shapes for every layer below (url(#…) resolves across the page). */}
+      <svg className="tr-map-defs" width={0} height={0} aria-hidden="true" focusable="false">
         <defs>
           <LandDefs />
           <WeatherDefs />
@@ -2055,13 +2213,32 @@ export default function MapView({
             <stop offset="1" stopColor="var(--tr-sea-foam, #eef8f1)" stopOpacity={0} />
           </radialGradient>
         </defs>
+      </svg>
+      {anchoredSvg(
+        'base',
+        <>
+          <SeaBands offsets={anchoredKey} under={baked?.under ?? null} />
+          <Land offsets={anchoredKey} relief={baked?.relief ?? null} />
+          {anchoredCopies.map(o => worldCopy(o, 'base'))}
+        </>,
+        // The bottom layer alone takes the pointer on open water, as the single SVG did (a drag pans).
+        { 'aria-hidden': true, className: 'tr-map-layer tr-map-layer-base' },
+      )}
+      {anchoredStack('life', anchoredCopies.map(o => worldCopy(o, 'life')))}
+      {fogOn && anchoredSvg('fog', <SeaFog centres={sightCentres} radius={sightRadius} offsetsKey={anchoredKey} />, { 'aria-hidden': true })}
+      {anchoredStack('mid', anchoredCopies.map(o => worldCopy(o, 'mid')))}
+      <svg
+        ref={svgRef}
+        className="tr-map-layer tr-map-layer-top"
+        data-map-layer="top"
+        viewBox={`0 0 ${vbWidth.toFixed(2)} ${VB_HEIGHT}`}
+        preserveAspectRatio="xMinYMin meet"
+        role="group"
+        aria-label="World chart of trading ports and sea routes"
+      >
 
-        <g transform={`translate(${view.panX} ${view.panY}) scale(${view.zoom})`}>
-          <SeaBands offsets={offsetsKey} under={baked?.under ?? null} />
-          <Land offsets={offsetsKey} relief={baked?.relief ?? null} />
-          {copies.map(o => worldCopy(o, 'under'))}
-          {fogOn && <SeaFog centres={sightCentres} radius={sightRadius} offsetsKey={offsetsKey} />}
-          {copies.map(o => worldCopy(o, 'over'))}
+        <g className="tr-map-layer-g" transform={`translate(${view.panX} ${view.panY}) scale(${view.zoom})`}>
+          {copies.map(o => worldCopy(o, 'top'))}
           {focusLayer}
         </g>
 
@@ -2161,6 +2338,11 @@ export default function MapView({
       </div>
     </div>
   );
+}
+
+/** The viewBox of an anchored sheet: the pane in chart units, grown by the margins on every side. */
+function viewBoxOf(scale: number, w: number, h: number, mx: number, my: number): string {
+  return `${(-mx / scale).toFixed(3)} ${(-my / scale).toFixed(3)} ${((w + 2 * mx) / scale).toFixed(3)} ${((h + 2 * my) / scale).toFixed(3)}`;
 }
 
 /** A ghost's card facts: her public name and hull, and the rest from the sighting alone. */
@@ -2464,9 +2646,9 @@ const ShipMarker = memo(function ShipMarker({
             <line x1={0} y1={1} x2={0} y2={-11} stroke={MARK.pirateBone} strokeWidth={1.9} strokeLinecap="round" />
             <line x1={0} y1={1} x2={0} y2={-11} stroke={MARK.pirate} strokeWidth={0.9} strokeLinecap="round" />
             <g transform={facing === 'e' ? 'scale(-1 1)' : undefined}>
-              <g className={animate ? 'tr-map-flutter tr-map-anim' : undefined} style={animate ? { animationDelay: `${-phase}s`, transformOrigin: '0% 50%' } : undefined}>
-                <path d="M0.4 -11 L11 -10.2 L7.6 -7.6 L11 -5 L0.4 -4.2 Z" fill={MARK.pirate} stroke={MARK.pirateBone} strokeWidth={0.8} strokeLinejoin="round" />
-                <path d="M0.8 -8.4 L8.6 -8.2 L8.6 -7 L0.8 -6.8 Z" fill={colour} />
+              <g>
+                <path d={FLAG.marque} fill={MARK.pirate} stroke={MARK.pirateBone} strokeWidth={0.8} strokeLinejoin="round" className={animate ? 'tr-map-fl-marque tr-map-anim' : undefined} style={animate ? { animationDelay: `${-phase}s` } : undefined} />
+                <path d={FLAG.marqueBand} fill={colour} className={animate ? 'tr-map-fl-marqueband tr-map-anim' : undefined} style={animate ? { animationDelay: `${-phase}s` } : undefined} />
               </g>
             </g>
           </g>

@@ -3,6 +3,7 @@ import { FONT, HUD, UI } from '../theme';
 import { Vignette, type VignetteKind } from './Art';
 import { CARD_CLASS, MarkClose, cardInk } from './ui';
 import type { Captain, LogEntry, LogKind } from '../sim/types';
+import { isUpgradeLine, upgradeWord } from './hud/upgrades';
 
 /**
  * Pops a card for anything notable, so the game can be watched rather than read.
@@ -36,6 +37,14 @@ function isNotable(entry: LogEntry, viewerId: string | null): boolean {
       return entry.data?.beatenOff !== undefined;
     case 'fitting':
       return entry.data?.fitting === 'marque' && entry.captainId !== viewerId;
+    // Port upgrades (8.4). A warehouse or wharf built is news to everyone, the builder included (it is
+    // a step up the ladder, and the card says what it brings); a rival putting a lot ashore or taking
+    // one aboard is news (fog has already dropped the lines about ships out of sight), the viewer's own
+    // is her own click.
+    case 'agent':
+      return isUpgradeLine(entry);
+    case 'warehouse':
+      return entry.captainId !== viewerId;
     case 'storm':
     case 'piracy':
     case 'declare':
@@ -91,7 +100,18 @@ const PRESENTATION: Partial<Record<LogKind, { title: string; colour: string; art
   career: { title: 'Promotion', colour: UI.verdigris, art: 'declare' },
   wager: { title: 'A wager', colour: UI.brass, art: 'declare' },
   letter: { title: 'The post', colour: UI.verdigris, art: 'contract' },
+  warehouse: { title: 'At the warehouse', colour: UI.textSoft, art: 'contract' },
 };
+
+/** Port upgrades, toned for the viewer: her own warehouse or wharf a gain, a rival's a warning. */
+function upgradeLook(entry: LogEntry, viewerId: string | null): { title: string; colour: string; art: VignetteKind } | null {
+  if (!isUpgradeLine(entry)) return null;
+  const word = upgradeWord(entry.data) ?? 'warehouse';
+  const mine = entry.captainId !== null && entry.captainId === viewerId;
+  return mine
+    ? { title: word === 'wharf' ? 'Your wharf is built' : 'Your warehouse is built', colour: HUD.gain, art: 'declare' }
+    : { title: word === 'wharf' ? 'A rival builds a wharf' : 'A rival builds a warehouse', colour: UI.warn, art: 'declare' };
+}
 
 /**
  * Escorts and privateers, toned for the viewer: a raid she made and won, or beat off, is a gain (green);
@@ -170,7 +190,7 @@ export default function EventCards({
       {queue.map(entry => {
         const look = (entry.kind === 'era' && entry.data?.level !== undefined
           ? { title: `New at level ${entry.data.level}`, colour: UI.brass, art: 'teaRace' as VignetteKind }
-          : privateerLook(entry, viewerId) ?? PRESENTATION[entry.kind]) ?? {
+          : privateerLook(entry, viewerId) ?? upgradeLook(entry, viewerId) ?? PRESENTATION[entry.kind]) ?? {
           title: 'News',
           colour: UI.textSoft,
           art: 'event' as VignetteKind,

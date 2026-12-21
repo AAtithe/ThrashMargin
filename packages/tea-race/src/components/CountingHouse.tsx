@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   DECLARATION_TURNS,
   FITTING_PRICES,
@@ -20,7 +21,11 @@ import {
 } from '../sim/rules';
 import { HOME_PORT, portName } from '../sim/content';
 import { COMPANIES, STOCK_IDS, standing } from '../sim/stocks';
-import { assetValue } from '../sim/actions';
+import { assetValue, processAction } from '../sim/actions';
+import { TIER_NAMES, WAREHOUSE_LOTS, establishmentAt, storedLots, upgradePrice, upgradeRefusal, upgradesOn, warehouseAt } from '../sim/upgrades';
+import { goodName } from '../sim/content';
+import { IconWarehouse, IconWharf } from './hud/HudIcons';
+import { GoodIcon } from './hud/HudArt';
 import { insurancePremium } from '../sim/hazards';
 import { marqueRefusal, privateerOf, privateersOn } from '../sim/privateers';
 import { MARQUE_FEE } from '../sim/rules';
@@ -397,6 +402,9 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
         Bank holds {state.sharesRemaining} · you hold {captain.shares} · {fleetSize}/{MAX_SHIPS} ships
       </p>
 
+      {/* --- Establishments (port upgrades, 8.4) -------------------------------------------- */}
+      {upgradesOn(state) && <Establishments state={state} captain={captain} dispatch={dispatch} enabled={enabled} />}
+
       {/* --- Fitting out ------------------------------------------------------------------ */}
       {(state.hazards?.weather || state.hazards?.piracy) && (
         <div style={{ borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
@@ -509,3 +517,105 @@ const ledger: React.CSSProperties = {
   fontVariantNumeric: 'tabular-nums lining-nums',
   color: UI.textSoft,
 };
+
+/**
+ * Port upgrades (tea-race-element-design.md 8.4): each port where she keeps an agent, its tier, and the
+ * next step up. Built from here because no ship need be at the port (an agent is the same: the sim
+ * takes `UPGRADE_PORT` from anywhere). Each button is shut with the sim's own refusal, and opens only
+ * when the reducer would take the action.
+ */
+function Establishments({
+  state,
+  captain,
+  dispatch,
+  enabled,
+}: {
+  state: GameState;
+  captain: Captain;
+  dispatch: (action: GameAction) => void;
+  enabled: boolean;
+}) {
+  const ports = captain.agents ?? [];
+  // The same button reads "Upgrade to wharf" the moment the warehouse is built, so a double click
+  // would buy both. Each port's button rests for a moment after a press.
+  const [resting, setResting] = useState<string | null>(null);
+  useEffect(() => {
+    if (!resting) return;
+    const t = window.setTimeout(() => setResting(null), 900);
+    return () => window.clearTimeout(t);
+  }, [resting]);
+  const ashore = storedLots(state, captain.id).length;
+  return (
+    <div className="tr-estab" style={{ borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.55rem' }} aria-label="Establishments">
+      <Label>Establishments</Label>
+      {ports.length === 0 ? (
+        <p style={{ ...bodySmall, margin: 0, color: UI.textFaint }}>
+          No agents yet. Set one up at a port (in her orders), then grow him a warehouse and a wharf here.
+        </p>
+      ) : (
+        ports.map(port => {
+          const tier = establishmentAt(state, captain.id, port);
+          const price = upgradePrice(state, captain.id, port);
+          const refusal = upgradeRefusal(state, captain.id, port);
+          const action: GameAction = { type: 'UPGRADE_PORT', port };
+          const ok = enabled && resting !== port && refusal === null && processAction(state, action) !== state;
+          const lots = warehouseAt(state, captain.id, port);
+          const next = tier === 1 ? 'warehouse' : 'wharf';
+          return (
+            <div key={port} className="tr-estab__row" data-estab={port}>
+              <span className="tr-estab__port">
+                <span className="tr-estab__name">{portName(port)}</span>
+                <span className="tr-estab__tier">
+                  <span className="tr-estab__pips" aria-hidden="true">
+                    {[1, 2, 3].map(t => (
+                      <span key={t} className="tr-estab__pip" data-on={tier >= t ? '' : undefined} />
+                    ))}
+                  </span>
+                  {TIER_NAMES[tier]}
+                  {tier >= 2 && (
+                    <span style={{ display: 'inline-flex', gap: 2, alignItems: 'center', textTransform: 'none', letterSpacing: 0, fontWeight: 600 }} title={lots.map(l => `${goodName(l.good)}, paid ${money(l.paid)}`).join('; ') || 'Empty'}>
+                      {' · '}
+                      {lots.map((l, i) => (
+                        <GoodIcon key={i} good={l.good} size={14} />
+                      ))}
+                      {lots.length} of {WAREHOUSE_LOTS} lots
+                    </span>
+                  )}
+                </span>
+              </span>
+              {tier === 3 ? (
+                <span className="tr-estab__done">
+                  <IconWharf size={16} /> Wharf built
+                </span>
+              ) : (
+                <Button
+                  id={`upgrade-port-${port}`}
+                  disabled={!ok}
+                  disabledReason={enabled && refusal ? refusal : ''}
+                  title={
+                    tier === 1
+                      ? `Room ashore for ${WAREHOUSE_LOTS} lots at ${portName(port)}: put a lot from a hold there and take it aboard later, freshness and all.`
+                      : `A berth of your own at ${portName(port)}, which no full quay or bid can take, and word of its commissions before they are posted.`
+                  }
+                  onClick={() => {
+                    if (!ok) return;
+                    setResting(port);
+                    dispatch(action);
+                  }}
+                >
+                  {tier === 1 ? <IconWarehouse size={16} /> : <IconWharf size={16} />} Upgrade to {next}
+                  {price !== null ? ` (${money(price)})` : ''}
+                </Button>
+              )}
+            </div>
+          );
+        })
+      )}
+      {ports.length > 0 && (
+        <p style={{ ...bodySmall, fontSize: '0.74rem', margin: 0, color: UI.textFaint }}>
+          Each upgrade costs more for every one you own.{ashore > 0 ? ` ${ashore} lot${ashore === 1 ? '' : 's'} ashore, counted in your worth.` : ''}
+        </p>
+      )}
+    </div>
+  );
+}

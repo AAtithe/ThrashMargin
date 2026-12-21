@@ -239,6 +239,13 @@ export interface Captain {
    * quay's prices then. Written only while the fog is in force.
    */
   visited?: Record<PortId, PortVisit>;
+  /**
+   * Port upgrades (`sim/upgrades.ts`): ports where her agent has grown into a warehouse (2) or a
+   * wharf (3). Absent means agent only. Written only while the rule is in force.
+   */
+  establishments?: Record<PortId, 2 | 3>;
+  /** Port upgrades: the lots in her warehouse at each port, in the order they went in. */
+  warehouse?: Record<PortId, CargoLot[]>;
 }
 
 /** A rival ship as one captain last saw her. Positions as on `Ship`; `round` is when. */
@@ -356,6 +363,12 @@ export interface Hazards {
    * In force only with piracy as well. Optional, absent meaning off.
    */
   privateers?: boolean;
+  /**
+   * Port upgrades: an agent's port grows into a warehouse (store lots ashore) and then a wharf (a
+   * private berth, and early word of commissions naming the port) (`sim/upgrades.ts`). In force
+   * only with agents as well. Optional, absent meaning off.
+   */
+  portUpgrades?: boolean;
 }
 
 export type LetterKind = 'dispatch' | 'shoreLeave' | 'shipwright' | 'patron' | 'wager';
@@ -544,7 +557,8 @@ export type LogKind =
   | 'letter'
   | 'wager'
   | 'escort'
-  | 'raid';
+  | 'raid'
+  | 'warehouse';
 
 export interface LogEntry {
   /**
@@ -764,6 +778,12 @@ export type GameAction =
   | { type: 'TAKE_MARQUE'; shipId: ShipId }
   /** Escorts and privateers: a privateer raises the flag on a rival's laden ship within reach. */
   | { type: 'RAID'; shipId: ShipId; targetId: ShipId }
+  /** Port upgrades: grow her agent at this port into a warehouse, or a warehouse into a wharf. */
+  | { type: 'UPGRADE_PORT'; port: PortId }
+  /** Port upgrades: put a lot of this good from the ship into her warehouse at the ship's quay. */
+  | { type: 'STORE_CARGO'; shipId: ShipId; good: GoodId }
+  /** Port upgrades: load a lot of this good from her warehouse at the ship's quay. */
+  | { type: 'TAKE_CARGO'; shipId: ShipId; good: GoodId }
   | { type: 'DECLARE' }
   | { type: 'END_TURN' }
   | { type: 'ACKNOWLEDGE_HANDOVER' };

@@ -338,4 +338,4 @@ Still open:
 - [ ] The quay tag covers roads and berths together.
 - [x] AI: does not avoid full quays when planning; a ship that cannot afford a bid waits.
 - [x] Phase 3: escorts and privateers.
-- [ ] Phase 3: port upgrades (extend `hazards.agents`).
+- [x] Phase 3: port upgrades (extend `hazards.agents`).

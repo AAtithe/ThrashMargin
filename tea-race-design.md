@@ -560,6 +560,228 @@ profit-per-turn score against five known cards has nothing to say about a drifti
 
 ## 8. Build log
 
+### Session 24 (2026-12-21) — the merchant's game that never finished (AI, contested quays)
+
+A release blocker found in session 23: the merchant's game on seed `up-off` never ended. All four
+computer captains sat on £0 in wage arrears (£5,000 to £25,000) at round 751, when the harness's
+3,000-turn guard stops it.
+
+- **Which change.** Each commit's own `src/sim` and merchant preset, played from scratch copies:
+  `e510baf` (before phase 3) won in round 100; `0545998` (fog) round 100; `d0bf9a9` (contested quays)
+  round 114; `b04fec7` (privateers and the AI's quay sense) and today: stalled at 751. The second stall
+  the sweep found, `fog-ladder-125`, has the same history (won at `e510baf` and `d0bf9a9`, stalled from
+  `b04fec7`). Privateers need piracy, which the merchant's game lacks, so it was the quay sense.
+- **The mechanism.** The quay sense (session 22) adds a wait to a run's score when the quay at either
+  end is full, "never to the quay she lies at": true for a laden ship, but not for an empty one's
+  source. An empty ship lying at a full great port (Calcutta: three berths, herself and two rivals)
+  read her own quay as full, because `quayOutlook` counts her among the berthed, and so scored loading
+  there with a wait she would never have. The other source (Bombay) won; at Bombay, Calcutta was
+  again the better source. She sailed between them, empty, for ever. In `up-off` that ship was the
+  financier's only hull, and the financier held six shares from round 50 with about £400: she never
+  loaded, never reached the £750 bar, and could not declare. With her not landing anything the board
+  froze (four of the five cards one fill from spent, the fifth hers to take), the other three, already
+  short, stopped buying by round 60 and fell into arrears, and session 13's distress rule (sell a hull when broke with nothing under way)
+  never fired, because a laden ship of theirs was always at sea, ping-ponging the same way. Nobody
+  could win, so nobody did.
+- **The fix** (`bestRunForEmptyShip`, `sim/ai.ts`): no quay wait for a source she already lies at.
+  One condition; the rules are untouched. A by-hand check (an empty ship at a full Calcutta, opium
+  wanted at Hong Kong, sold at Calcutta and Bombay) now loads where she lies; with the old line it
+  sails for Bombay.
+- **The sweep** (`npx tsx scripts/drive.ts --sweep 150`, about 5 minutes): every preset over 624
+  seeds (the harness's 20, four named section seeds, and `fog-ladder`, `cq-ladder`, `pv-ladder` and
+  `up-ladder` 0 to 149), counting games without a winner by round 300.
+
+  | | before | after | longest game after |
+  |---|---|---|---|
+  | The 1988 board | 624/624 | 624/624 | 140 |
+  | A merchant's game | 622/624 (`up-off`, `fog-ladder-125`) | 624/624 | 223 |
+  | The high seas | 624/624 | 624/624 | 256 |
+  | The full race | 624/624 | 624/624 | 227 |
+
+  Only the merchant's game stalled, because only it has contested quays from the first turn: the full
+  race brings them at stage 4, when shares are usually settled.
+- **The bound.** `STALL_ROUND` 300: the longest of the 2,496 sweep games ran 256 rounds and the
+  ladders' p90 is about 128, while a stalled game runs to the guard at 751. The suite's new section
+  (`testNoStalls`, `--stalls` alone, about 15 seconds) plays every preset over the harness's seeds, the
+  named seeds and both stall seeds to that bound, plus the by-hand check: 6 checks, and the count goes
+  from 492,634 to 492,640. Run against the old line it fails twice (the by-hand check, and the
+  merchant's sweep naming both seeds), so it has teeth.
+- **Summary lines that moved, and why.** Only games with contested quays in force can change, since
+  the fix is inside `quayDelay`'s use: contested quays' merchant line (26,994 states, 63 arrivals in
+  the roads, 37 berthings, 20 bids, now 25,906, 62, 36, 22) and full line (20,251, 38, 20, 8, now
+  16,987, 16, 10, 2); escorts and privateers' full-race line (108 escorts, 39 letters, 60 raids with
+  27 won, now 111, 40, 60 with 28 won; the full race brings the quays at stage 4); both port upgrades
+  lines (session 23's figures are updated in place). The main AI games, the board, the high seas, fog,
+  fog memory and every other line are byte-identical.
+- **Ladders after.** `--contested-ladder 150`: full off/on 77.8 / 78.2 rounds, leader 51 / 57 of 146,
+  4.4 ship-turns in the roads a game; merchant 82.7 / 85.1, leader 71 / 60 of 141-142, 3.9; high seas
+  (forced on) 76.0 / 75.8, leader 74 / 80 of 143; every game to a winner, none past two rounds in the
+  roads. Session 22's "after" rows are superseded by these. The port upgrades ladder is in session 23.
+- **Left as it is.** A captain on one ship with no shares, no cash and arrears still has no way out
+  (she cannot sell her last hull and has no share to sell), and the distress rule stays blocked while
+  a laden ship is at sea. Neither stops a game ending while any captain can still trade, which the
+  sweep shows holds everywhere now; making the exit wider would move every wage game's numbers, and
+  is a separate, measured change if wanted.
+
+### Session 23 (2026-12-21) — port upgrades (phase 3, AUTHORED)
+
+The fourth and last of the Command Deck's phase 3 rules (`tea-race-element-design.md` §8.4). Rules
+engine only: the chart's plaque, warehouse block and jetty, the port scene's warehouse bay and the
+counting house's Establishments table are the chart and HUD agents' work against the interface
+below.
+
+**Port upgrades (§8.4).** Toggle `portUpgrades` (the bible's table names it so). Not a second system:
+it extends port agents (`hazards.agents`, `sim/agents.ts`), and is in force only with agents as well
+(`upgradesOn`): the switch without agents does nothing, is never announced and writes nothing.
+
+- **The rule (AUTHORED, as the bible).** A port where a captain keeps an agent has three tiers
+  (`establishmentAt`: 0 none, 1 agent, 2 warehouse, 3 wharf). `UPGRADE_PORT {port}` builds the next,
+  paid to the bank; no ship need be there (an agent is hired the same way).
+  - *Warehouse.* Room ashore for `WAREHOUSE_LOTS` 2 lots. `STORE_CARGO {shipId, good}` puts the first
+    lot of that good in a ship's hold into her owner's warehouse at the ship's quay; `TAKE_CARGO
+    {shipId, good}` loads the first stored lot of that good into a free slot. A lot ashore is the same
+    object, `paid`, `boughtOnTurn`, `season` and all, so freshness keeps running and a card pays on it
+    exactly as if it had stayed aboard. Moving cargo is quay work: refused at sea, from the roads and
+    in a strike, as lading is. A stored lot counts in her worth (`assetValue`) as a lot in a hold does.
+  - *Wharf.* A private berth, immune to contested quays: one ship of hers lies at it (`wharfShip`: her
+    first berthed ship there, in table order, so the game replays), counted against none of the
+    quay's berths (`publicBerthed` in `sim/quays.ts`), never sent to the roads while it stands empty
+    (`mustAnchor`) and never put out by a bid (`berthTarget` reads only public berths). A wharf built
+    while a ship of hers waits in that port's roads takes her in at once. Without contested quays the
+    berth does nothing. And **early word**: `earlyWord(state, captainId)` shows her the commissions the
+    deck will post next that name a port where she has a wharf. **This is the one deliberate exception
+    to "the board is public"** (the bible asks that it be stated in the rules doc, and this is it): the
+    deck order is in every save, as it always was, but only this reader, asked for the viewer alone,
+    ever shows it, and no log line carries it.
+  - *Prices rise per establishment owned*: each upgrade costs its tier's price plus
+    `ESTABLISHMENT_STEP` for every upgrade she already owns anywhere (a wharf counts two).
+- **Interpretations the bible left open.** Fog: an upgrade widens no sight (the agent's quay is a
+  sight point already; the bible gives a warehouse or wharf nothing more), and a warehouse's contents
+  are public like holds and cash (the fog hides ships, not counting houses). Contested quays: a
+  warehouse reserves nothing; only the wharf's one berth is private, and a second ship of hers at that
+  port competes for the public berths like anyone's. Storing and taking do not count as trading for
+  contested quays' "recently traded" protection (`lastTradedTurn` is about loading and landing).
+  Privateers: nothing. "One round before they are dealt" is turned into cards by measurement, since the
+  deck deals at fills and expiries rather than by the calendar (below). Upgrades log as `agent` lines;
+  storing and taking as a new kind, `warehouse`.
+- **Numbers (AUTHORED, not tuned).** Warehouse £150 (about the guns' price: it saves two or three lots
+  from the sea, where the published rule forfeits all of a £20 to £60 lot, or frees a slot for a
+  card's cargo); wharf £180 (a berth no £35-and-up bid can take, and early word for one port); £40 more
+  per upgrade already owned, so a second warehouse is £190 and a fourth upgrade £270 or more.
+  `EARLY_WORD_DRAWS` 1: the ladder below measured the deck dealing 0.37 cards a round in the
+  merchant's game and 0.49 in the full race, so the next card comes two to three rounds after the
+  last, and word of that one card is already at least the round's notice the bible asks; two cards
+  would be four or five rounds.
+- **Staging.** Presets as the bible's table: board off, merchant on (no eras, so from the first turn),
+  high seas off, full on. The bible asked for "era 4 / round 25, with agents". On the level schedule
+  that is exactly `LEVEL_ERAS` stage 4 (level 4), the stage that brings agents. The calendar has no
+  round-25 era and does not stage agents at all (they are economy, in force from the start), so on
+  `ERAS` it rides era III (round 31) beside contested quays, whose berths a wharf escapes: the
+  nearest fit that moves no existing timeline. Every full race opens without it, and the harness
+  proves a full race identical, turn for turn, to the same game without the rule until it arrives. The
+  era blurbs do not name it. Lobby row in Money ("Needs port agents" first in the blurb); the
+  merchant preset's blurb mentions it; `RULE_LABELS`, the era log's `RULE_NAMES` and the API's
+  `HAZARD_KEYS` have it.
+- **The AI** (`upgradeAction`, `warehouseAction` in `sim/ai.ts`). Upgrades, at every difficulty that
+  fits out (the gentle captains build nothing), at a quay one of her ships lies at, after her hulls,
+  from the same surplus an agent needs, and never once she holds a majority. A wharf only while
+  contested quays are in force: its berth is the half of it she plays. She does not read early word
+  (less than she may know, never more, as with fog memory); using it is left for a measured change.
+  The warehouse, at any difficulty: take a stored lot aboard when a live card (or the tea race) wants
+  it and she has a slot; put one ashore when no card wants it and it has sat aboard past her patience.
+  The two tests are opposites, so she never stores and takes the same lot in one state. She reads only
+  her own warehouse and the public board, and her quay planning counts her empty wharf as no wait
+  (`quayOutlook(...).ownBerth`), so she plays fair under fog.
+- **Harness** (`testUpgrades`, `testUpgradesGames`; `--upgrades` runs only those): presets and staging
+  (one era of each schedule, level 4 with agents, round 31, blurbs silent); readers with the rule off;
+  25 refusals on deep-frozen states (an upgrade with the rule off, without agents, with no agent there,
+  at no such port, unpaid, before the roll, past a wharf; storing with the rule off, an agent only, a
+  good not aboard, a rival's ship, at sea, from the roads, at another port, before the roll, in a
+  strike, past two lots; taking with the rule off, a good not stored, a full hold, a rival's ship, from
+  the roads, at sea, in a strike, with no warehouse there), all the same object; prices exact and paid
+  to the bank, the step and a wharf counting two; a stored lot moving unchanged and back, no money
+  moving, every lot accounted for, her worth unchanged, freshness running ashore, an emptied warehouse
+  dropping its port; the wharf at a full quay (ties up, holds no public berth, never a bid's target, a
+  second ship anchors, a new wharf taking in a waiting ship, nothing written without contested
+  quays); early word (skips face-up cards, one draw deep, nothing for another captain, a warehouse or
+  free play, and the draw then dealing exactly the card foretold); the AI storing a stale lot and
+  taking a wanted one on frozen states. 20 merchant's games and 20 full races (Steady, Gentle, Hard) to
+  a winner with, at every action: each upgrade paying exactly its price to the bank, storing and
+  taking moving no money and no lot created or destroyed, no warehouse over two lots, establishments
+  only at her agents' ports, no public berth passed, her ship never left in the roads beside her empty
+  wharf, no wharf ship displaced, early word only for her own wharves and its card the draw's next, no
+  field before the rule arrives, the largest save under 200 KB (89,930 bytes); **fairness under fog**
+  in the full race: at each of 15,116 computer decisions with a rival hidden, every hidden rival's
+  hold and course rewritten moved none (2,887 with the fog lifted, so the test has teeth). Off is
+  identical to the key absent to a winner, and on without agents identical to off; byte-identical
+  replay and a JSON round trip with a lot in a warehouse. In the 20-game sets (after session 24's fix)
+  the merchant's game saw 16 warehouses, 9 wharves, 29 lots stored and 8 taken (5 then landed on a
+  card); the full race 15, 8, 31 and 4 (2), and 7 ship-turns at a wharf beside a full quay.
+- **Everything else unchanged.** The sections written before this rule play the presets without the
+  `portUpgrades` key (the harness's `PRESETS` is the table with it stripped; `testPresets` and the new
+  sections read `RULE_PRESETS`), so their games and save bytes are exactly as before: every earlier
+  table and summary line is identical. The count rises from 492,493 to 492,634: the new sections' 136,
+  four "states portUpgrades explicitly" preset checks, and the purity scan's line for `upgrades.ts`.
+  Found on the way: the merchant preset on seed `up-off` never finished (fixed in session 24; the
+  off-versus-absent test uses seed `up-off-b`, chosen before the fix).
+- **Balance** (`npx tsx scripts/drive.ts --upgrades-ladder 150`, about 90 seconds; seeds
+  `up-ladder-0..149`, four computer captains, Steady; re-run after session 24's stall fix, which
+  changes every game with contested quays in force, so both rows of each pair moved):
+
+  | | to a winner | rounds mean / median (p10-p90) | round-30 leader won | warehouses / wharves / stored / taken per game | jettisons per game | wins racer p1 / spec p2 / fin p3 / racer p4 |
+  |---|---|---|---|---|---|---|
+  | Merchant, off | 150/150 | 78.8 / 79 (40-115) | 60/142 | 0 / 0 / 0 / 0 | 0.75 | 70 / 25 / 29 / 26 |
+  | Merchant, on | 150/150 | 80.3 / 81 (40-119) | 64/142 | 1.28 / 0.67 / 2.41 / 0.39 | 0.93 | 63 / 34 / 25 / 28 |
+  | Full, off | 150/150 | 81.5 / 79 (48-119) | 58/148 | 0 / 0 / 0 / 0 | 1.61 | 80 / 15 / 19 / 36 |
+  | Full, on | 150/150 | 82.3 / 78 (49-125) | 58/148 | 1.37 / 0.87 / 2.70 / 0.41 | 1.70 | 77 / 12 / 18 / 43 |
+
+  Every game finishes; length moves about a round and a half, and the split of wins and the round-30
+  leader's conversion stay within the noise (±8 points; the merchant's speculator, 25 to 34, is the
+  largest move). Before the fix the same ladder had the merchant's round-30 leader at 63 and 52 of
+  141; that apparent move went with the stall fix. Racers build about three quarters of the upgrades. The rule is quiet in
+  computer hands: about two upgrades a game, two or three lots stored, one in two taken out again,
+  and jettisons do not fall, because a stored lot is seldom wanted later (a card for it must come up
+  while she is passing that quay). Wharves rarely matter to four computer captains (0.13 ship-turns a
+  merchant's game at a wharf beside a full quay, 0.03 in the full race), for the reason contested
+  quays rarely bite at all: four captains with three ships seldom meet two to a quay (0.06 and 0.00
+  after the fix). Like the quays,
+  it is a rule for a table with humans. The levers if it should matter more: count a stored lot as a
+  free source in the AI's run scoring (so she sails to fetch it), and have her read early word.
+
+**Interface for the chart and HUD** (all pure, in `sim/upgrades.ts` unless said):
+
+- Actions: `UPGRADE_PORT {port}`, `STORE_CARGO {shipId, good}`, `TAKE_CARGO {shipId, good}`.
+- State: `Hazards.portUpgrades`; `Captain.establishments?: Record<PortId, 2 | 3>` (absent means agent
+  only), `Captain.warehouse?: Record<PortId, CargoLot[]>` (a port's key is dropped when emptied).
+- Log: an upgrade is an `agent` line with `data` `{ port, tier: 2 | 3, price, upgrades }` (upgrades
+  owned after it); a new kind `warehouse` for storing (`{ shipId, good, port, paid, stored: 1, lots }`)
+  and taking (`{ shipId, good, port, paid, taken: 1, lots }`), `lots` being what is left in that
+  warehouse. A new wharf taking in a waiting ship logs an `arrive` line with `{ shipId, berthed: 1,
+  wharf: 1, port }`. The alert feed's fog filter should treat `warehouse` lines as positional (they
+  say where a rival ship lies); `LogKind` gained `warehouse`, so `TONE`, `KIND_COLOUR` and
+  `PRESENTATION` may want an entry.
+- Readers: `upgradesOn(state)`; `establishmentAt(state, captainId, port)` (0 to 3, for the fort's
+  plaque, warehouse block and jetty, drawn for every captain: establishments are public);
+  `establishmentsOf(state, captainId)` (`{ port, tier }[]`, the counting house's table);
+  `upgradesOwned`; `upgradePrice(state, captainId, port)` (null when nothing to buy);
+  `upgradeRefusal(state, captainId, port)` ("She needs an agent here first", "Her wharf here is
+  already built", "A warehouse costs £150", ...); `warehouseAt(state, captainId, port)` (lots, for the
+  bay's goods icons), `warehouseRoom`, `storedLots(state, captainId)`; `storeRefusal(state, shipId,
+  good, struck?)` and `takeRefusal(state, shipId, good, struck?)` (pass `portStruck(state, port)` from
+  `sim/events.ts` as `struck`; reasons "No warehouse of hers here", "The warehouse holds 2 lots", "Her
+  hold is full", "She is in the roads: no berth, no cargo", "The dockers are out", ...);
+  `hasWharf`, `wharfShip(state, captainId, port)`, `atWharf(state, ship)` (draw her at the jetty, not
+  on the quay), `wharfFree`; `earlyWord(state, viewerId)` (`{ good, destination, draw }[]`, for the
+  viewer only: never render it for anyone else, and under hot-seat only behind the handover cover);
+  `upgradeText`, `TIER_NAMES`; constants `WAREHOUSE_PRICE`, `WHARF_PRICE`, `ESTABLISHMENT_STEP`,
+  `WAREHOUSE_LOTS`, `EARLY_WORD_DRAWS`. Contested quays (`sim/quays.ts`): `publicBerthed(state, port)`
+  (the berth pips should count this, not `berthedAt`), `mustAnchor`, and `quayOutlook(...).ownBerth`
+  (her wharf there stands empty).
+- Button ids the bible names for a future tour: `store-cargo-<good>`, `take-cargo-<good>`.
+- Left to the UI: the lobby greying the switch without agents ("Needs port agents"; the sim already
+  treats it as off); the fort's three marks; the port scene's warehouse bay with Store and Take; the
+  Establishments table; an early-word line on the exchange for the viewer's wharf ports.
+
 ### Session 22 (2026-12-20) — escorts and privateers (phase 3, AUTHORED), and the AI's quay sense
 
 The third of the Command Deck's phase 3 rules (`tea-race-element-design.md` §8.3), and the follow-up

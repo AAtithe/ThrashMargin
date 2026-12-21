@@ -22,7 +22,9 @@ import {
   berthsAt,
   bidRefusal,
   contestedOn,
+  publicBerthed,
   quayFull,
+  quayOutlook,
   recentlyTraded,
   turnsInRoads,
 } from '../src/sim/quays';
@@ -64,7 +66,7 @@ import {
   CONTRACT_MAX_DISTANCE,
   DIFFICULTIES,
   FITTING_PRICES,
-  PRESETS,
+  PRESETS as RULE_PRESETS,
   type Difficulty,
   SHIP_CLASSES,
   SHIP_PRICE,
@@ -122,9 +124,28 @@ import {
   quaysidePrice,
   saleProceeds,
 } from '../src/sim/pricing';
-import { buildDeck, parseCardKey } from '../src/sim/contracts';
+import { buildDeck, drawContract, faceUpKeys, parseCardKey } from '../src/sim/contracts';
 import { offersAwaiting, shipsAwaitingOrders } from '../src/sim/attention';
 import { AGENT_LADING_DISCOUNT, AGENT_PRICE, MAX_AGENTS, canPlaceAgent } from '../src/sim/agents';
+import {
+  EARLY_WORD_DRAWS,
+  ESTABLISHMENT_STEP,
+  WAREHOUSE_LOTS,
+  WAREHOUSE_PRICE,
+  WHARF_PRICE,
+  atWharf,
+  earlyWord,
+  establishmentAt,
+  establishmentsOf,
+  storeRefusal,
+  storedLots,
+  upgradePrice,
+  upgradeRefusal,
+  upgradesOn,
+  upgradesOwned,
+  warehouseRoom,
+  wharfFree,
+} from '../src/sim/upgrades';
 import {
   applyTrade,
   bestSpreads,
@@ -146,6 +167,19 @@ import type { Contract, Encounter, GameAction, GameState, Hazards, Letter, PortI
 // ---------------------------------------------------------------------------
 // Tiny assertion harness
 // ---------------------------------------------------------------------------
+
+/**
+ * The presets as every section written before port upgrades played them: without the
+ * `portUpgrades` key (absent means off), so those sections measure exactly the games, and the save
+ * bytes, they always did. `testPresets` and the port upgrades sections read `RULE_PRESETS`, the real
+ * table.
+ */
+const PRESETS = Object.fromEntries(
+  Object.entries(RULE_PRESETS).map(([name, p]) => {
+    const { portUpgrades: _u, ...hazards } = p.hazards;
+    return [name, { ...p, hazards }];
+  }),
+) as unknown as typeof RULE_PRESETS;
 
 let passed = 0;
 const failures: string[] = [];
@@ -1495,23 +1529,23 @@ function testAgents() {
  */
 function testPresets() {
   const label = 'presets';
-  const names = Object.keys(PRESETS) as (keyof typeof PRESETS)[];
+  const names = Object.keys(RULE_PRESETS) as (keyof typeof RULE_PRESETS)[];
   check(`${label}: there are four`, names.length === 4, `${names.length}`);
 
   // The published game must stay reachable in one click, and be genuinely bare.
-  const board = PRESETS.board.hazards as Record<string, boolean>;
+  const board = RULE_PRESETS.board.hazards as Record<string, boolean>;
   check(
     `${label}: the 1988 board turns everything off`,
     Object.values(board).every(v => v === false),
   );
-  const full = PRESETS.full.hazards as Record<string, boolean>;
+  const full = RULE_PRESETS.full.hazards as Record<string, boolean>;
   check(`${label}: the full race turns everything on`, Object.values(full).every(v => v === true));
 
   // Every switch in the Hazards type must appear in every preset, or a preset silently means
   // "off by omission" and a new rule leaks into the faithful game the day it is added.
   const keys = Object.keys(full);
   for (const name of names) {
-    const h = PRESETS[name].hazards as Record<string, boolean>;
+    const h = RULE_PRESETS[name].hazards as Record<string, boolean>;
     for (const k of keys) {
       check(`${label}: ${name} states ${k} explicitly`, k in h, `missing ${k}`);
     }
@@ -1519,8 +1553,8 @@ function testPresets() {
 
   // The two middle games have to be genuinely different from each other, not one a subset of the
   // other — that is the whole reason for curating them rather than offering light/medium/heavy.
-  const merchant = PRESETS.merchant.hazards as Record<string, boolean>;
-  const seas = PRESETS.highSeas.hazards as Record<string, boolean>;
+  const merchant = RULE_PRESETS.merchant.hazards as Record<string, boolean>;
+  const seas = RULE_PRESETS.highSeas.hazards as Record<string, boolean>;
   check(
     `${label}: the merchant's game has what the high seas does not`,
     keys.some(k => merchant[k] && !seas[k]),
@@ -1538,7 +1572,7 @@ function testPresets() {
   for (const name of names) {
     let g = createInitialState(`t-p-${name}`, name, {
       humanNames: [], aiCount: 4, seed: `preset-${name}`,
-      hazards: PRESETS[name].hazards as never,
+      hazards: RULE_PRESETS[name].hazards as never,
     });
     for (let i = 0; i < 3000 && g.phase !== 'over'; i++) g = runAiTurn(g);
     check(`${label}: ${name} reaches a winner`, g.phase === 'over', `${g.round} rounds`);
@@ -4485,7 +4519,640 @@ function privateersLadder(seeds: number) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Port upgrades (session 23)
+// ---------------------------------------------------------------------------
+
+const upFields = (s: GameState) => s.captains.some(c => 'establishments' in c || 'warehouse' in c);
+/** Every lot anywhere: in holds and in warehouses. */
+const allLots = (s: GameState): string[] =>
+  [
+    ...s.ships.flatMap(sh => sh.hold.map(l => canonical(l))),
+    ...s.captains.flatMap(c => Object.values(c.warehouse ?? {}).flatMap(ls => ls.map(l => canonical(l)))),
+  ].sort();
+
+interface UpTally {
+  states: number; warehouses: number; wharves: number; stores: number; takes: number; takenThenLanded: number;
+  wordShown: number; wharfBerths: number;
+  // breaches, all expected zero
+  upgradeMoney: number; storeMoney: number; lotsLost: number; overWarehouse: number; badEstablishment: number;
+  fieldsWhenOff: number; overCap: number; wharfInRoads: number; wharfDisplaced: number; wordLeak: number;
+  wordWrong: number;
+  // fairness under fog
+  fogDecisions: number; fogPeeked: number; fogTeeth: number;
+}
+const newUpTally = (): UpTally => ({
+  states: 0, warehouses: 0, wharves: 0, stores: 0, takes: 0, takenThenLanded: 0, wordShown: 0, wharfBerths: 0,
+  upgradeMoney: 0, storeMoney: 0, lotsLost: 0, overWarehouse: 0, badEstablishment: 0, fieldsWhenOff: 0, overCap: 0,
+  wharfInRoads: 0, wharfDisplaced: 0, wordLeak: 0, wordWrong: 0, fogDecisions: 0, fogPeeked: 0, fogTeeth: 0,
+});
+
+/** The invariants of the rule, on one accepted action (or a turn's end, `action` null). */
+function auditUpgrades(prev: GameState, st: GameState, action: GameAction | null, t: UpTally, taken: Set<string>) {
+  if (!upgradesOn(st)) {
+    if (upFields(st)) t.fieldsWhenOff++;
+    return;
+  }
+  t.states++;
+  for (const c of st.captains) {
+    for (const [port, tier] of Object.entries(c.establishments ?? {})) {
+      if ((tier !== 2 && tier !== 3) || !(c.agents ?? []).includes(port)) t.badEstablishment++;
+    }
+    for (const [port, lots] of Object.entries(c.warehouse ?? {})) {
+      if (lots.length > WAREHOUSE_LOTS) t.overWarehouse++;
+      if (lots.length > 0 && establishmentAt(st, c.id, port) < 2) t.badEstablishment++;
+    }
+    // Early word: only her wharves' cards, and exactly what the draw would deal next.
+    const word = earlyWord(st, c.id);
+    t.wordShown += word.length;
+    const wharves = new Set(establishmentsOf(st, c.id).filter(e => e.tier === 3).map(e => e.port));
+    if (word.some(w => !wharves.has(w.destination))) t.wordLeak++;
+    if (wharves.size === 0 && word.length > 0) t.wordLeak++;
+    if (word.length > 0) {
+      const first = drawContract(st.rngSeed, st.deck, st.nextContractSeq, faceUpKeys(st.contracts), st.round).contract;
+      const w1 = word.find(w => w.draw === 1);
+      if (w1 && (w1.good !== first.good || w1.destination !== first.destination)) t.wordWrong++;
+    }
+  }
+  // Wharves and the quay: no public berth over its count by any action; a wharf's ship never waits
+  // in the roads while the wharf stands empty.
+  if (contestedOn(st)) {
+    for (const p of PORTS) {
+      const cap = berthsAt(p.id);
+      const now = publicBerthed(st, p.id).length;
+      if (now > cap && now > publicBerthed(prev, p.id).length) t.overCap++;
+    }
+    for (const sh of st.ships) {
+      if (sh.roads && sh.location !== null && wharfFree(st, sh.ownerId, sh.location) && action?.type !== 'BID_BERTH') {
+        // She may lie in the roads at a free wharf only until her owner's next roll or her wharf's building.
+        if (activeCaptain(st).id === sh.ownerId && st.phase === 'act') t.wharfInRoads++;
+      }
+    }
+    if (action?.type === 'BID_BERTH') {
+      const e = [...st.log].reverse().find(x => x.data?.displaced !== undefined);
+      const victim = prev.ships.find(sh => sh.id === e?.data?.displaced);
+      if (victim && atWharf(prev, victim)) t.wharfDisplaced++;
+    }
+    // At each turn's end: ships lying at a wharf while the quay's own berths are all taken.
+    if (!action) t.wharfBerths += st.ships.filter(sh => sh.location !== null && atWharf(st, sh) && quayFull(st, sh.location)).length;
+  }
+  if (!action) return;
+  const me = activeCaptain(prev).id;
+  const cashOf = (s: GameState, id: string) => s.captains.find(c => c.id === id)!.cash;
+  const othersSame = st.captains.every(c => c.id === me || c.cash === cashOf(prev, c.id));
+  if (action.type === 'UPGRADE_PORT') {
+    const price = upgradePrice(prev, me, action.port)!;
+    const tier = establishmentAt(st, me, action.port);
+    if (tier === 2) t.warehouses++; else t.wharves++;
+    if (cashOf(prev, me) - cashOf(st, me) !== price || totalCash(prev) - totalCash(st) !== price || !othersSame) t.upgradeMoney++;
+    if (canonical(allLots(prev)) !== canonical(allLots(st))) t.lotsLost++;
+  }
+  if (action.type === 'STORE_CARGO' || action.type === 'TAKE_CARGO') {
+    if (action.type === 'STORE_CARGO') t.stores++; else t.takes++;
+    if (totalCash(prev) !== totalCash(st)) t.storeMoney++;
+    if (canonical(allLots(prev)) !== canonical(allLots(st))) t.lotsLost++;
+    if (action.type === 'TAKE_CARGO') taken.add(`${action.shipId}|${action.good}`);
+  }
+  if (action.type === 'DELIVER') {
+    const c = prev.contracts.find(x => x.id === action.contractId);
+    if (c && taken.has(`${action.shipId}|${c.good}`)) { t.takenThenLanded++; taken.delete(`${action.shipId}|${c.good}`); }
+  }
+}
+
+/** Under fog, nothing hidden from a computer captain moves her decision (holds and courses of unseen rivals). */
+function auditUpgradeFairness(s: GameState, t: UpTally) {
+  if (s.phase === 'over' || !fogOn(s) || !upgradesOn(s)) return;
+  const me = activeCaptain(s);
+  if (me.kind !== 'ai') return;
+  const seen = visibleShipIds(s, me.id)!;
+  if (s.ships.every(sh => seen.has(sh.id))) return;
+  t.fogDecisions++;
+  const shaken = perturbHidden(s, me.id, seen);
+  if (JSON.stringify(nextAiAction(s)) !== JSON.stringify(nextAiAction(shaken))) t.fogPeeked++;
+  const lift = (x: GameState): GameState => ({ ...x, hazards: { ...x.hazards!, fog: false } });
+  if (JSON.stringify(nextAiAction(lift(s))) !== JSON.stringify(nextAiAction(lift(shaken)))) t.fogTeeth++;
+}
+
+function testUpgrades() {
+  const same = (l: string, actual: unknown, expected: unknown) =>
+    check(l, canonical(actual) === canonical(expected), `expected ${canonical(expected)}, got ${canonical(actual)}`);
+  const label = 'port upgrades';
+  const P = RULE_PRESETS;
+  check(`${label}: the 1988 board keeps it off`, P.board.hazards.portUpgrades === false);
+  check(`${label}: the merchant's game has it`, P.merchant.hazards.portUpgrades === true);
+  check(`${label}: the high seas leaves it out`, P.highSeas.hazards.portUpgrades === false);
+  check(`${label}: the full race has it`, P.full.hazards.portUpgrades === true);
+  check(`${label}: every preset that has it has agents too`,
+    Object.values(P).every(p => !p.hazards.portUpgrades || p.hazards.agents));
+  check(`${label}: it arrives with the race on the calendar (round 31)`, ERAS.find(e => e.brings.includes('portUpgrades'))?.from === 31);
+  check(`${label}: and at level 4 on the level schedule, with the agents it builds on`,
+    LEVEL_ERAS.find(e => e.brings.includes('portUpgrades'))?.level === 4 &&
+    LEVEL_ERAS.find(e => e.brings.includes('portUpgrades')) === LEVEL_ERAS.find(e => e.brings.includes('agents')));
+  check(`${label}: in exactly one era of each schedule`,
+    ERAS.filter(e => e.brings.includes('portUpgrades')).length === 1 && LEVEL_ERAS.filter(e => e.brings.includes('portUpgrades')).length === 1);
+  check(`${label}: the era blurbs do not name it`, [...ERAS, ...LEVEL_ERAS].every(e => !/warehouse|wharf|upgrade/i.test(e.blurb)));
+
+  // --- By hand: three captains; p1 keeps agents at Foochow and Shanghai --------------------------
+  const PORT = 'foochow';
+  const OTHER = 'shanghai';
+  const hz: Hazards = { ...P.board.hazards, agents: true, portUpgrades: true, contested: true };
+  const fresh = createInitialState('t-up-h', 'UP', { humanNames: ['A', 'B', 'C'], aiCount: 0, seed: 'uph', hazards: hz });
+  const good = PORT_BY_ID[PORT].supplies[0];
+  const good2 = PORT_BY_ID[PORT].supplies[1] ?? PORT_BY_ID[OTHER].supplies[0];
+  const lot = (g: string, turn = 5) => ({ good: g, paid: 30, boughtAt: PORT, boughtOnTurn: turn });
+  let base: GameState = { ...fresh, turn: 20, phase: 'act', activeIndex: 0 };
+  base = { ...base, captains: base.captains.map(c => (c.id === 'p1' ? { ...c, agents: [PORT, OTHER], cash: 2000 } : c)) };
+  base = patchShip(base, 's1', { location: PORT, berthedTurn: 20, hold: [lot(good), lot(good2, 7), lot(good)] });
+  check(`${label}: on when the rules have it`, upgradesOn(base));
+  check(`${label}: off without agents, even with the switch`, !upgradesOn({ ...base, hazards: { ...base.hazards!, agents: false } }));
+  same(`${label}: an agent is tier 1`, establishmentAt(base, 'p1', PORT), 1);
+  same(`${label}: no agent is tier 0`, establishmentAt(base, 'p2', PORT), 0);
+  same(`${label}: a first warehouse costs £${WAREHOUSE_PRICE}`, upgradePrice(base, 'p1', PORT), WAREHOUSE_PRICE);
+  same(`${label}: nothing to buy without an agent`, upgradePrice(base, 'p2', PORT), null);
+  same(`${label}: the refusal reader agrees`, upgradeRefusal(base, 'p2', PORT), 'She needs an agent here first');
+  same(`${label}: the rule off, every reader is empty`,
+    [establishmentAt({ ...base, hazards: { ...base.hazards!, portUpgrades: false } }, 'p1', PORT), earlyWord({ ...base, hazards: { ...base.hazards!, portUpgrades: false } }, 'p1').length],
+    [1, 0]);
+
+  // Refusals, every one the same object, on deep-frozen states.
+  const frozen = deepFreeze(base);
+  const refuse = (name: string, s: GameState, a: GameAction) => check(`${label}: refused: ${name}`, processAction(s, a) === s);
+  const off = deepFreeze({ ...base, hazards: { ...base.hazards!, portUpgrades: false } });
+  const noAgents = deepFreeze({ ...base, hazards: { ...base.hazards!, agents: false } });
+  refuse('upgrade with the rule off', off, { type: 'UPGRADE_PORT', port: PORT });
+  refuse('upgrade without agents in play', noAgents, { type: 'UPGRADE_PORT', port: PORT });
+  refuse('upgrade where she keeps no agent', frozen, { type: 'UPGRADE_PORT', port: 'bombay' });
+  refuse('upgrade at no such port', frozen, { type: 'UPGRADE_PORT', port: 'atlantis' });
+  refuse('upgrade unpaid', deepFreeze(setCash(base, 'p1', WAREHOUSE_PRICE - 1)), { type: 'UPGRADE_PORT', port: PORT });
+  refuse('upgrade before the roll', deepFreeze({ ...base, phase: 'roll' }), { type: 'UPGRADE_PORT', port: PORT });
+  const withWarehouse = deepFreeze(processAction(base, { type: 'UPGRADE_PORT', port: PORT }));
+  const withWharf = deepFreeze(processAction(withWarehouse, { type: 'UPGRADE_PORT', port: PORT }));
+  refuse('upgrade past a wharf', withWharf, { type: 'UPGRADE_PORT', port: PORT });
+  refuse('store with the rule off', off, { type: 'STORE_CARGO', shipId: 's1', good });
+  refuse('store with an agent only', frozen, { type: 'STORE_CARGO', shipId: 's1', good });
+  refuse('store a good she does not carry', withWarehouse, { type: 'STORE_CARGO', shipId: 's1', good: 'opium' === good ? 'tea' : 'opium' });
+  refuse('store from a rival\'s ship', deepFreeze(patchShip(withWarehouse, 's2', { location: PORT, hold: [lot(good)] })), { type: 'STORE_CARGO', shipId: 's2', good });
+  refuse('store at sea', deepFreeze(patchShip(withWarehouse, 's1', { location: null, voyage: { route: [OTHER], legFrom: PORT, legRemaining: 5, legDistance: 9 } })), { type: 'STORE_CARGO', shipId: 's1', good });
+  refuse('store from the roads', deepFreeze(patchShip(withWarehouse, 's1', { roads: true, roadsTurn: 20 })), { type: 'STORE_CARGO', shipId: 's1', good });
+  refuse('store at another port than the warehouse', deepFreeze(patchShip(withWarehouse, 's1', { location: OTHER })), { type: 'STORE_CARGO', shipId: 's1', good });
+  refuse('store before the roll', deepFreeze({ ...withWarehouse, phase: 'roll' }), { type: 'STORE_CARGO', shipId: 's1', good });
+  const strike = { id: 1, kind: 'strike' as const, port: PORT, from: 1, until: 999, headline: '', detail: '' };
+  refuse('store during a strike', deepFreeze({ ...withWarehouse, events: [strike] }), { type: 'STORE_CARGO', shipId: 's1', good });
+  const one = processAction(withWarehouse, { type: 'STORE_CARGO', shipId: 's1', good });
+  const two = processAction(one, { type: 'STORE_CARGO', shipId: 's1', good: good2 });
+  refuse('store past the warehouse\'s two lots', deepFreeze(two), { type: 'STORE_CARGO', shipId: 's1', good });
+  refuse('take with the rule off', deepFreeze({ ...two, hazards: { ...two.hazards!, portUpgrades: false } }), { type: 'TAKE_CARGO', shipId: 's1', good });
+  refuse('take a good not in the warehouse', deepFreeze(two), { type: 'TAKE_CARGO', shipId: 's1', good: 'opium' === good ? 'tea' : 'opium' });
+  refuse('take into a full hold', deepFreeze(patchShip(two, 's1', { hold: [lot(good), lot(good), lot(good)] })), { type: 'TAKE_CARGO', shipId: 's1', good });
+  refuse('take into a rival\'s ship', deepFreeze(patchShip(two, 's2', { location: PORT, hold: [] })), { type: 'TAKE_CARGO', shipId: 's2', good });
+  refuse('take from the roads', deepFreeze(patchShip(two, 's1', { roads: true, roadsTurn: 20 })), { type: 'TAKE_CARGO', shipId: 's1', good });
+  refuse('take at sea', deepFreeze(patchShip(two, 's1', { location: null, voyage: { route: [OTHER], legFrom: PORT, legRemaining: 5, legDistance: 9 } })), { type: 'TAKE_CARGO', shipId: 's1', good });
+  refuse('take during a strike', deepFreeze({ ...two, events: [strike] }), { type: 'TAKE_CARGO', shipId: 's1', good });
+  refuse('take at a port with no warehouse of hers', deepFreeze(patchShip(two, 's1', { location: OTHER })), { type: 'TAKE_CARGO', shipId: 's1', good });
+
+  // Legal: the warehouse, paid to the bank.
+  same(`${label}: a warehouse costs exactly its price, paid to the bank`,
+    [totalCash(base) - totalCash(withWarehouse), base.captains[0].cash - withWarehouse.captains[0].cash], [WAREHOUSE_PRICE, WAREHOUSE_PRICE]);
+  same(`${label}: and makes the port tier 2`, establishmentAt(withWarehouse, 'p1', PORT), 2);
+  check(`${label}: logged as an agent line with its tier and price`,
+    withWarehouse.log.some(e => e.kind === 'agent' && e.data?.tier === 2 && e.data?.price === WAREHOUSE_PRICE && e.data?.port === PORT));
+  same(`${label}: the next upgrade costs a step more (the wharf here)`, upgradePrice(withWarehouse, 'p1', PORT), WHARF_PRICE + ESTABLISHMENT_STEP);
+  same(`${label}: and a second warehouse elsewhere a step more`, upgradePrice(withWarehouse, 'p1', OTHER), WAREHOUSE_PRICE + ESTABLISHMENT_STEP);
+  same(`${label}: a wharf counts two upgrades`, upgradesOwned(withWharf, 'p1'), 2);
+  same(`${label}: so a warehouse after a wharf costs two steps more`, upgradePrice(withWharf, 'p1', OTHER), WAREHOUSE_PRICE + 2 * ESTABLISHMENT_STEP);
+  same(`${label}: the wharf is paid to the bank`, totalCash(withWarehouse) - totalCash(withWharf), WHARF_PRICE + ESTABLISHMENT_STEP);
+  same(`${label}: establishments list for the counting house`, establishmentsOf(withWharf, 'p1'), [{ port: PORT, tier: 3 }]);
+
+  // Store and take: the same lot, no money moves, freshness keeps running.
+  const stored = one.captains[0].warehouse?.[PORT] ?? [];
+  same(`${label}: storing moves the first lot of that good ashore, unchanged`, stored, [lot(good)]);
+  same(`${label}: and out of her hold`, shipOf(one, 's1').hold, [lot(good2, 7), lot(good)]);
+  same(`${label}: no money moves`, totalCash(one), totalCash(withWarehouse));
+  same(`${label}: every lot is still somewhere`, allLots(two), allLots(withWarehouse));
+  same(`${label}: her worth is unchanged by storing`, assetValue(two, two.captains[0]), assetValue(withWarehouse, withWarehouse.captains[0]));
+  same(`${label}: the room reader counts down`, [warehouseRoom(withWarehouse, 'p1', PORT), warehouseRoom(one, 'p1', PORT), warehouseRoom(two, 'p1', PORT)], [2, 1, 0]);
+  same(`${label}: the store refusal reads the cap`, storeRefusal(two, 's1', good), 'The warehouse holds 2 lots');
+  check(`${label}: logged as a warehouse line`, one.log.some(e => e.kind === 'warehouse' && e.data?.stored === 1 && e.data?.good === good && e.data?.shipId === 's1'));
+  const later = { ...two, turn: two.turn + 40 };
+  const back = processAction(later, { type: 'TAKE_CARGO', shipId: 's1', good });
+  const taken = shipOf(back, 's1').hold.at(-1)!;
+  same(`${label}: taking loads the same lot, boughtOnTurn and all`, taken, lot(good));
+  check(`${label}: so freshness ran ashore`, freshness(later.turn - taken.boughtOnTurn) < freshness(two.turn - taken.boughtOnTurn));
+  same(`${label}: taking moves no money`, totalCash(back), totalCash(later));
+  check(`${label}: logged as a warehouse line`, back.log.some(e => e.kind === 'warehouse' && e.data?.taken === 1));
+  same(`${label}: the warehouse keeps the rest`, back.captains[0].warehouse?.[PORT], [lot(good2, 7)]);
+  const emptied = processAction(back, { type: 'TAKE_CARGO', shipId: 's1', good: good2 });
+  check(`${label}: an emptied warehouse drops its port`, emptied !== back && !(PORT in (emptied.captains[0].warehouse ?? {})));
+  same(`${label}: storedLots lists everything ashore`, storedLots(two, 'p1').length, 2);
+
+  // --- The wharf and contested quays --------------------------------------------------------------
+  {
+    // Foochow has two berths; p2 and p3 fill them. p1 has a wharf there.
+    const Q = LEGS.find(l => l.a === PORT || l.b === PORT)!;
+    const nextTo = Q.a === PORT ? Q.b : Q.a;
+    let g: GameState = { ...withWharf, captains: withWharf.captains.map(c => ({ ...c, cash: 2000 })) };
+    g = patchShip(g, 's2', { location: PORT, berthedTurn: 10, hold: [] });
+    g = patchShip(g, 's3', { location: PORT, berthedTurn: 10, hold: [] });
+    g = patchShip(g, 's1', { location: nextTo, hold: [], berthedTurn: undefined });
+    g = { ...g, activeIndex: 0, phase: 'act', sailPoints: { s1: 60 } };
+    check(`${label}: the quay is full with two rivals berthed`, quayFull(g, PORT));
+    check(`${label}: and her wharf stands free`, wharfFree(g, 'p1', PORT) && quayOutlook(g, PORT, 'p1').ownBerth);
+    const arrived = processAction(g, { type: 'SAIL_TO', shipId: 's1', destination: PORT });
+    const s1 = shipOf(arrived, 's1');
+    check(`${label}: her ship arriving at a full quay ties up at her wharf, not in the roads`, s1.location === PORT && !s1.roads);
+    check(`${label}: and holds no berth of the quay's`, atWharf(arrived, s1) && publicBerthed(arrived, PORT).length === 2);
+    check(`${label}: the outlook no longer offers her the wharf`, !quayOutlook(arrived, PORT, 'p1').ownBerth);
+    // A rival in the roads bidding can never put out the wharf's ship.
+    let r = patchShip(arrived, 's2', { location: nextTo, berthedTurn: undefined, voyage: null });
+    r = patchShip(r, 's2', { location: PORT, roads: true, roadsTurn: r.turn });
+    r = patchShip(r, 's3', { berthedTurn: 1 });
+    r = { ...r, captains: r.captains.map(c => c) };
+    const tgt = berthTarget({ ...r, activeIndex: 1 }, 's2');
+    check(`${label}: a bid never targets the ship at a wharf`, tgt === null || tgt.id !== 's1');
+    // A second ship of hers arriving finds the wharf taken and the quay full: she anchors.
+    let g2 = patchShip(arrived, 's4' in Object.fromEntries(arrived.ships.map(x => [x.id, 1])) ? 's4' : 's1', {});
+    const second: Ship = { ...shipOf(arrived, 's1'), id: 's9', name: 'Second', location: nextTo, berthedTurn: undefined };
+    g2 = { ...arrived, ships: [...arrived.ships, second], sailPoints: { ...arrived.sailPoints, s9: 60 } };
+    const anchored = processAction(g2, { type: 'SAIL_TO', shipId: 's9', destination: PORT });
+    check(`${label}: a second ship of hers, wharf taken and quay full, anchors in the roads`, shipOf(anchored, 's9').roads === true);
+    // Building a wharf takes in a ship of hers already waiting in the roads.
+    let w: GameState = { ...withWarehouse, captains: withWarehouse.captains.map(c => ({ ...c, cash: 2000 })) };
+    w = patchShip(w, 's2', { location: PORT, berthedTurn: 10, hold: [] });
+    w = patchShip(w, 's3', { location: PORT, berthedTurn: 10, hold: [] });
+    w = patchShip(w, 's1', { roads: true, roadsTurn: w.turn - 3, berthedTurn: undefined });
+    const built = processAction(w, { type: 'UPGRADE_PORT', port: PORT });
+    check(`${label}: a new wharf takes in her ship waiting in the roads at once`, !shipOf(built, 's1').roads && atWharf(built, shipOf(built, 's1')));
+    check(`${label}: and says so`, built.log.some(e => e.data?.wharf === 1 && e.data?.shipId === 's1'));
+    // Contested quays off: the wharf's berth changes nothing.
+    const noQ = { ...g, hazards: { ...g.hazards!, contested: false } };
+    const plain = processAction(noQ, { type: 'SAIL_TO', shipId: 's1', destination: PORT });
+    check(`${label}: without contested quays a wharf writes no quay field`, shipOf(plain, 's1').berthedTurn === undefined && !shipOf(plain, 's1').roads);
+  }
+
+  // --- Early word -----------------------------------------------------------------------------------
+  {
+    const cards = buildDeck();
+    const forP = cards.filter(k => parseCardKey(k)!.destination === PORT);
+    const elsewhere = cards.filter(k => parseCardKey(k)!.destination !== PORT && parseCardKey(k)!.destination !== OTHER);
+    const faceUp = new Set(withWharf.contracts.map(c => `${c.good}|${c.destination}`));
+    const a = elsewhere.find(k => !faceUp.has(k))!;
+    const b = forP.find(k => !faceUp.has(k))!;
+    const c = forP.find(k => !faceUp.has(k) && k !== b) ?? b;
+    const fu = withWharf.contracts[0];
+    const g: GameState = { ...withWharf, deck: [`${fu.good}|${fu.destination}`, b, a, c] };
+    const word = earlyWord(g, 'p1');
+    same(`${label}: early word names her wharf's card when it is the next drawn, skipping cards face up`, word, [{ ...parseCardKey(b)!, draw: 1 }]);
+    same(`${label}: and reaches ${EARLY_WORD_DRAWS} draw ahead, no further`, [EARLY_WORD_DRAWS, earlyWord({ ...g, deck: [a, b, c] }, 'p1')], [1, []]);
+    same(`${label}: another captain hears nothing`, [earlyWord(g, 'p2'), earlyWord(g, 'p3')], [[], []]);
+    same(`${label}: a warehouse alone brings no word`, earlyWord({ ...withWarehouse, deck: g.deck }, 'p1'), []);
+    const d1 = drawContract(g.rngSeed, g.deck, g.nextContractSeq, faceUpKeys(g.contracts), g.round);
+    const d2 = drawContract(d1.seed, d1.deck, d1.seq, new Set([...faceUpKeys(g.contracts), `${d1.contract.good}|${d1.contract.destination}`]), g.round);
+    check(`${label}: and the draw then deals exactly the cards the word foretold`,
+      `${d1.contract.good}|${d1.contract.destination}` === b && `${d2.contract.good}|${d2.contract.destination}` === a);
+    same(`${label}: none in free play`, earlyWord({ ...g, rules: 'voyage' }, 'p1'), []);
+    check(`${label}: no log line carries the word`, !g.log.some(e => e.text.includes('word of') && e.kind !== 'agent'));
+  }
+
+  // --- The AI, on deep-frozen states ---------------------------------------------------------------
+  {
+    const ai = deepFreeze({
+      ...base,
+      captains: base.captains.map(c => (c.id === 'p1' ? { ...c, kind: 'ai' as const, aiProfile: 'racer' as const } : c)),
+    });
+    let threw = false;
+    try { nextAiAction(ai); nextAiAction(deepFreeze({ ...two, captains: two.captains.map(c => (c.id === 'p1' ? { ...c, kind: 'ai' as const } : c)) })); } catch { threw = true; }
+    check(`${label}: the AI reads frozen states without writing`, !threw);
+    // A stale lot no card wants, at her warehouse: she puts it ashore rather than over the side.
+    const live = new Set(base.contracts.map(c => c.good));
+    const dead = GOODS.map(x => x.id).find(x => !live.has(x))!;
+    const ws = deepFreeze({
+      ...withWarehouse,
+      captains: withWarehouse.captains.map(c => (c.id === 'p1' ? { ...c, kind: 'ai' as const, aiProfile: 'racer' as const, cash: 300 } : c)),
+      ships: withWarehouse.ships.map(sh => (sh.id === 's1' ? { ...sh, hold: [{ ...lot(dead), boughtOnTurn: 0 }] } : sh)),
+    });
+    same(`${label}: the AI stores a stale lot no card wants`, nextAiAction(ws), { type: 'STORE_CARGO', shipId: 's1', good: dead });
+    // And takes a stored lot a card wants.
+    const want = base.contracts[0].good;
+    const wt = deepFreeze({
+      ...ws,
+      captains: ws.captains.map(c => (c.id === 'p1' ? { ...c, warehouse: { [PORT]: [lot(want)] } } : c)),
+      ships: ws.ships.map(sh => (sh.id === 's1' ? { ...sh, hold: [] } : sh)),
+    });
+    same(`${label}: the AI takes a stored lot a card wants`, nextAiAction(wt), { type: 'TAKE_CARGO', shipId: 's1', good: want });
+  }
+}
+
+function testUpgradesGames() {
+  const label = 'port upgrades';
+  const SEEDS = [
+    'albatross', 'monsoon', 'doldrums', 'trade-wind', 'squall',
+    'roaring-forties', 'horse-latitudes', 'sargasso', 'agulhas', 'kuroshio',
+    'westerlies', 'harmattan', 'sirocco', 'levanter', 'mistral',
+    'willy-willy', 'chinook', 'bora', 'khamsin', 'pampero',
+  ];
+  const levels = ['steady', 'gentle', 'hard'] as const;
+  for (const preset of ['merchant', 'full'] as const) {
+    const t = newUpTally();
+    let finished = 0;
+    let wrongStage = 0;
+    let maxSave = 0;
+    SEEDS.forEach((seed, n) => {
+      let g = createInitialState(`t-up-${preset}-${seed}`, 'UP', {
+        humanNames: [], aiCount: 4, seed, hazards: { ...RULE_PRESETS[preset].hazards }, difficulty: levels[n % levels.length],
+      });
+      let prev = g;
+      const taken = new Set<string>();
+      let arrived = upgradesOn(g);
+      if (arrived !== (preset === 'merchant')) wrongStage++;
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) {
+        g = runAiTurn(g, (st, action) => {
+          auditUpgrades(prev, st, action, t, taken);
+          if (preset === 'full') auditUpgradeFairness(st, t);
+          prev = st;
+        });
+        auditUpgrades(prev, g, null, t, taken);
+        prev = g;
+        if (!arrived && upgradesOn(g)) {
+          arrived = true;
+          if (g.era !== 4 || !g.hazards?.agents) wrongStage++;
+        }
+        if (i % 25 === 0) maxSave = Math.max(maxSave, JSON.stringify(g).length);
+      }
+      if (g.phase === 'over') finished++;
+    });
+    console.log(
+      `\nPort upgrades (${preset}): ${SEEDS.length} whole games, ${t.states} states with the rule in force, ` +
+      `${t.warehouses} warehouses and ${t.wharves} wharves built, ${t.stores} lots stored and ${t.takes} taken ` +
+      `(${t.takenThenLanded} of those landed on a card), ${t.wharfBerths} ship-turns at a wharf beside a full quay, ` +
+      `${t.wordShown} captain-states with early word; ` +
+      `${t.fogDecisions} computer decisions under fog with a rival hidden, ${t.fogPeeked} moved by what was hidden ` +
+      `(${t.fogTeeth} would have with the fog lifted); largest save ${maxSave} bytes`,
+    );
+    equal(`${label} (${preset}): every game reaches a winner`, finished, SEEDS.length);
+    equal(`${label} (${preset}): it arrives ${preset === 'full' ? 'at level 4, with agents' : 'from the first turn'}, in every game`, wrongStage, 0);
+    check(`${label} (${preset}): captains build warehouses`, t.warehouses >= 5, `${t.warehouses}`);
+    check(`${label} (${preset}): and store lots in them`, t.stores >= 5, `${t.stores}`);
+    check(`${label} (${preset}): and take lots out again`, t.takes >= 1, `${t.takes}`);
+    check(`${label} (${preset}): and build wharves`, t.wharves >= 1, `${t.wharves}`);
+    equal(`${label} (${preset}): before it arrives no captain carries an establishment or warehouse`, t.fieldsWhenOff, 0);
+    equal(`${label} (${preset}): every upgrade pays exactly its price to the bank`, t.upgradeMoney, 0);
+    equal(`${label} (${preset}): storing and taking move no money`, t.storeMoney, 0);
+    equal(`${label} (${preset}): no lot is created or destroyed by storing, taking or building`, t.lotsLost, 0);
+    equal(`${label} (${preset}): no warehouse ever holds more than ${WAREHOUSE_LOTS} lots`, t.overWarehouse, 0);
+    equal(`${label} (${preset}): establishments only at her agents' ports, tiers 2 and 3, lots only in warehouses`, t.badEstablishment, 0);
+    equal(`${label} (${preset}): no arrival, berthing or bid passes a quay's public berths`, t.overCap, 0);
+    equal(`${label} (${preset}): her ship never waits in the roads with her wharf there empty`, t.wharfInRoads, 0);
+    equal(`${label} (${preset}): no ship at a wharf is ever put out by a bid`, t.wharfDisplaced, 0);
+    equal(`${label} (${preset}): early word only for her own wharves, never another captain's`, t.wordLeak, 0);
+    equal(`${label} (${preset}): and its next card is the card the draw deals`, t.wordWrong, 0);
+    check(`${label} (${preset}): the largest save stays far inside the portal's 512 KB`, maxSave < 200_000, `${maxSave}`);
+    if (preset === 'full') {
+      check(`${label} (${preset}): computer decisions taken under fog with a rival hidden`, t.fogDecisions > 1000, `${t.fogDecisions}`);
+      equal(`${label} (${preset}): none moved by changing what the fog hides`, t.fogPeeked, 0);
+      check(`${label} (${preset}): and the same change with the fog lifted moves some, so the test has teeth`, t.fogTeeth > 0, `${t.fogTeeth}`);
+    }
+  }
+
+  // Off: identical to the key absent, to a winner; on without agents is off.
+  {
+    const strip = (s: GameState) => {
+      const h = (x: Hazards | undefined) => { if (!x) return x; const { portUpgrades: _u, ...rest } = x; return rest; };
+      return canonical({ ...s, hazards: h(s.hazards), rampPlan: h(s.rampPlan) });
+    };
+    const mk = (hz: Hazards) => createInitialState('t-up-off', 'Off', { humanNames: [], aiCount: 4, seed: 'up-off-b', hazards: hz });
+    let off = mk({ ...PRESETS.merchant.hazards, portUpgrades: false });
+    let absent = mk({ ...PRESETS.merchant.hazards });
+    let noAgents = mk({ ...PRESETS.merchant.hazards, agents: false, portUpgrades: true });
+    let noAgentsOff = mk({ ...PRESETS.merchant.hazards, agents: false });
+    let same = true, sameNA = true, wrote = 0;
+    for (let i = 0; i < 3000 && off.phase !== 'over'; i++) {
+      off = runAiTurn(off, st => { if (upFields(st)) wrote++; });
+      absent = runAiTurn(absent);
+      if (same && strip(off) !== strip(absent)) same = false;
+    }
+    for (let i = 0; i < 3000 && noAgents.phase !== 'over'; i++) {
+      noAgents = runAiTurn(noAgents, st => { if (upFields(st)) wrote++; });
+      noAgentsOff = runAiTurn(noAgentsOff);
+      if (sameNA && strip(noAgents) !== strip(noAgentsOff)) sameNA = false;
+    }
+    check(`${label}: off, a merchant's game reaches a winner`, off.phase === 'over');
+    check(`${label}: and is identical to one with no port upgrades key at all`, same);
+    check(`${label}: on without agents it is off, identical to the same game without it`, sameNA && noAgents.phase === 'over');
+    equal(`${label}: and neither ever writes an establishment or warehouse`, wrote, 0);
+  }
+
+  // Staging: the full race identical to one without it until it arrives.
+  {
+    const strip = (s: GameState) => {
+      const h = (x: Hazards | undefined) => { if (!x) return x; const { portUpgrades: _u, ...rest } = x; return rest; };
+      return canonical({ ...s, hazards: h(s.hazards), rampPlan: h(s.rampPlan), log: s.log.map(e => ({ ...e, text: e.kind === 'era' ? '' : e.text })) });
+    };
+    let on = createInitialState('t-up-stage', 'S', { humanNames: [], aiCount: 4, seed: 'up-stage', hazards: { ...RULE_PRESETS.full.hazards } });
+    let noU = createInitialState('t-up-stage', 'S', { humanNames: [], aiCount: 4, seed: 'up-stage', hazards: { ...PRESETS.full.hazards } });
+    let same = true;
+    let turns = 0;
+    while (on.phase !== 'over' && !upgradesOn(on) && turns < 3000) {
+      on = runAiTurn(on);
+      noU = runAiTurn(noU);
+      if (!upgradesOn(on)) { turns++; if (strip(on) !== strip(noU)) { same = false; break; } }
+    }
+    check(`${label} (full): before its stage a game is identical to one without it`, same, `diverged after ${turns} turns`);
+    check(`${label} (full): over a real stretch`, turns > 20, `${turns}`);
+    check(`${label} (full): and it does arrive, announced`, upgradesOn(on) && on.log.some(e => e.kind === 'era' && e.text.includes('port upgrades')));
+    // The calendar schedule: round 31.
+    let cal = createInitialState('t-up-cal', 'Cal', { humanNames: [], aiCount: 4, seed: 'up-cal', hazards: { ...RULE_PRESETS.full.hazards, career: false } });
+    let wrong = 0;
+    for (let i = 0; i < 3000 && cal.phase !== 'over' && !upgradesOn(cal); i++) { cal = runAiTurn(cal); if (upFields(cal)) wrong++; }
+    check(`${label}: on the calendar it arrives on round 31`, upgradesOn(cal) && cal.round === 31 && wrong === 0, `round ${cal.round}`);
+  }
+
+  // Replay and round trip.
+  {
+    const run = () => {
+      let g = createInitialState('t-up-replay', 'R', { humanNames: [], aiCount: 4, seed: 'up-replay', hazards: { ...RULE_PRESETS.merchant.hazards } });
+      for (let i = 0; i < 3000 && g.phase !== 'over'; i++) g = runAiTurn(g);
+      return JSON.stringify(g);
+    };
+    check(`${label}: a port upgrades game replays byte-identically`, run() === run());
+    let g: GameState | null = null;
+    for (let n = 0; n < 12 && !g; n++) {
+      let h = createInitialState('t-up-trip', 'T', { humanNames: [], aiCount: 4, seed: n === 0 ? 'up-trip' : `up-trip-${n}`, hazards: { ...RULE_PRESETS.merchant.hazards } });
+      for (let i = 0; i < 3000 && h.phase !== 'over'; i++) {
+        h = runAiTurn(h);
+        if (h.captains.some(c => Object.values(c.warehouse ?? {}).some(ls => ls.length > 0))) { g = h; break; }
+      }
+    }
+    check(`${label}: a game with a lot in a warehouse to carry`, g !== null);
+    if (g) {
+      const back = migrateState(JSON.parse(JSON.stringify(g)))!;
+      let a = g;
+      let b = back;
+      for (let i = 0; i < 200 && a.phase !== 'over'; i++) { a = runAiTurn(a); b = runAiTurn(b); }
+      check(`${label}: a JSON round trip plays on identically`, canonical(a) === canonical(b));
+    }
+  }
+}
+
+/**
+ * The port upgrades ladder: whole computer games with the rule off and on, for balance. Not in the
+ * suite; run with `npx tsx scripts/drive.ts --upgrades-ladder [seeds]`. Also reports the cards the
+ * deck deals per round, which sets `EARLY_WORD_DRAWS`.
+ */
+function upgradesLadder(seeds: number) {
+  for (const preset of ['merchant', 'full'] as const) {
+    for (const on of [false, true]) {
+      const rounds: number[] = [];
+      const wins: Record<string, number> = {};
+      let unfinished = 0, leaderWon = 0, leaderGames = 0, warehouses = 0, wharves = 0, stores = 0, takes = 0, jettisons = 0;
+      let dealt = 0, roundsPlayed = 0, wharfBerths = 0;
+      const builtBy: Record<string, number> = {};
+      for (let n = 0; n < seeds; n++) {
+        const seed = `up-ladder-${n}`;
+        let g = createInitialState(`t-${seed}`, seed, {
+          humanNames: [], aiCount: 4, seed, hazards: { ...PRESETS[preset].hazards, portUpgrades: on },
+        });
+        const seq0 = g.nextContractSeq;
+        let leader: string | null = null;
+        for (let i = 0; i < 4000 && g.phase !== 'over'; i++) {
+          g = runAiTurn(g, (st, a) => {
+            if (a.type === 'UPGRADE_PORT') {
+              if (establishmentAt(st, activeCaptain(st).id, a.port) === 2) warehouses++; else wharves++;
+              const c = activeCaptain(st);
+              builtBy[c.aiProfile ?? '?'] = (builtBy[c.aiProfile ?? '?'] ?? 0) + 1;
+            }
+            if (a.type === 'STORE_CARGO') stores++;
+            if (a.type === 'TAKE_CARGO') takes++;
+            if (a.type === 'JETTISON') jettisons++;
+          });
+          if (contestedOn(g)) wharfBerths += g.ships.filter(sh => sh.location !== null && atWharf(g, sh) && quayFull(g, sh.location)).length;
+          if (leader === null && g.round >= 30) {
+            const top = [...g.captains].sort((a, b) => b.shares - a.shares || b.cash - a.cash)[0];
+            leader = top.shares > 0 ? top.id : null;
+          }
+        }
+        dealt += g.nextContractSeq - seq0;
+        roundsPlayed += g.round;
+        if (g.phase !== 'over' || !g.winnerId) { unfinished++; continue; }
+        rounds.push(g.round);
+        const w = g.captains.find(c => c.id === g.winnerId)!;
+        const key = `${w.id}/${w.aiProfile}`;
+        wins[key] = (wins[key] ?? 0) + 1;
+        if (leader) { leaderGames++; if (leader === g.winnerId) leaderWon++; }
+      }
+      rounds.sort((a, b) => a - b);
+      const mean = rounds.reduce((x, y) => x + y, 0) / Math.max(1, rounds.length);
+      const q = (p: number) => rounds[Math.min(rounds.length - 1, Math.floor(p * rounds.length))];
+      console.log(
+        `${preset.padEnd(8)} upgrades ${on ? 'on ' : 'off'}: ${rounds.length}/${seeds} to a winner (${unfinished} not), ` +
+        `rounds mean ${mean.toFixed(1)}, median ${q(0.5)}, p10 ${q(0.1)}, p90 ${q(0.9)}, max ${rounds[rounds.length - 1]}; ` +
+        `round-30 leader won ${leaderWon}/${leaderGames}; per game: warehouses ${(warehouses / seeds).toFixed(2)}, wharves ${(wharves / seeds).toFixed(2)} ` +
+        `(by ${Object.entries(builtBy).sort().map(([k, v]) => `${k} ${v}`).join(', ')}), stored ${(stores / seeds).toFixed(2)}, taken ${(takes / seeds).toFixed(2)}, ` +
+        `jettisons ${(jettisons / seeds).toFixed(2)}, ship-turns at a wharf beside a full quay ${(wharfBerths / seeds).toFixed(2)}; cards dealt per round ${(dealt / Math.max(1, roundsPlayed)).toFixed(2)}; ` +
+        `wins ${Object.entries(wins).sort().map(([k, v]) => `${k} ${v}`).join(', ')}`,
+      );
+    }
+  }
+}
+
+/**
+ * No game stalls (session 24). The bug: under contested quays an empty ship lying at a full quay
+ * scored her own quay as a source she would have to wait at (she counted herself among the berthed),
+ * so she sailed for the other source, and from there back again, for ever; a majority holder doing
+ * that never reached the cash bar and her rivals bled into arrears. The narrow sweep: every preset
+ * over the harness's seeds and the named seeds the sections use, plus the two seeds that stalled.
+ * Bound `STALL_ROUND` 300: the longest of 2,496 sweep games (`--sweep 150`) ran 256 rounds and the
+ * ladders' p90 is about 128, while a stalled game runs to the 3,000-turn guard (751 rounds).
+ */
+function testNoStalls() {
+  const label = 'no stalls';
+  // The mechanism, by hand: an empty ship at a full Calcutta, opium wanted at Hong Kong, opium sold
+  // at Calcutta and Bombay. She loads where she lies rather than sailing for Bombay.
+  {
+    const hz: Hazards = { ...PRESETS.board.hazards, contested: true };
+    let g = createInitialState('t-ns', 'NS', { humanNames: [], aiCount: 3, seed: 'ns', hazards: hz });
+    g = { ...g, turn: 40, round: 11, phase: 'act', activeIndex: 0 };
+    g = patchShip(g, 's1', { location: 'calcutta', berthedTurn: 30, hold: [] });
+    g = patchShip(g, 's2', { location: 'calcutta', berthedTurn: 30, hold: [] });
+    g = patchShip(g, 's3', { location: 'calcutta', berthedTurn: 30, hold: [] });
+    g = setCash(g, 'p1', 500);
+    const spent = (c: Contract): Contract => ({ ...c, fills: [{ captainId: 'p2', rank: 1, paid: 1, onTurn: 1 }, { captainId: 'p3', rank: 2, paid: 1, onTurn: 1 }] });
+    g = { ...g, contracts: g.contracts.map((c, i) => (i === 0 ? { ...c, good: 'opium', destination: 'hong_kong', price: GOOD_BY_ID.opium.basePrice, fills: [] } : spent(c))) };
+    check(`${label}: the quay she lies at reads full, herself included`, quayFull(g, 'calcutta'));
+    equal(`${label}: an empty ship at a full quay loads the card's good where she lies`,
+      JSON.stringify(nextAiAction(deepFreeze(g))), JSON.stringify({ type: 'BUY_CARGO', shipId: 's1', good: 'opium' }));
+  }
+  const seeds = [...HARNESS_SEEDS, 'up-off', 'up-off-b', 'cq-off', 'pv-off', 'fog-ladder-125'];
+  for (const preset of Object.keys(RULE_PRESETS) as (keyof typeof RULE_PRESETS)[]) {
+    const stalled = seeds.filter(seed => playToBound(preset, seed) === null);
+    equal(`${label} (${preset}): every game in the sweep reaches a winner by round ${STALL_ROUND}`, stalled.join(', '), '');
+  }
+}
+
+/**
+ * The stall sweep (session 24): whole computer games over every preset and every seed set the
+ * harness and the ladders use, counting games that pass `STALL_ROUND` without a winner. Not in the
+ * suite at full width; run with `npx tsx scripts/drive.ts --sweep [seeds per ladder set]`. The suite
+ * runs the narrow form, `testNoStalls`.
+ */
+const STALL_ROUND = 300;
+const HARNESS_SEEDS = [
+  'albatross', 'monsoon', 'doldrums', 'trade-wind', 'squall',
+  'roaring-forties', 'horse-latitudes', 'sargasso', 'agulhas', 'kuroshio',
+  'westerlies', 'harmattan', 'sirocco', 'levanter', 'mistral',
+  'willy-willy', 'chinook', 'bora', 'khamsin', 'pampero',
+];
+function sweepSeeds(perSet: number): string[] {
+  const out = [...HARNESS_SEEDS, 'up-off', 'up-off-b', 'cq-off', 'pv-off'];
+  for (const prefix of ['fog-ladder', 'cq-ladder', 'pv-ladder', 'up-ladder']) for (let n = 0; n < perSet; n++) out.push(`${prefix}-${n}`);
+  return out;
+}
+/** Plays one all-computer game until a winner or `STALL_ROUND`; returns the round it ended, or null if it stalled. */
+function playToBound(preset: keyof typeof RULE_PRESETS, seed: string): number | null {
+  let g = createInitialState(`t-${seed}`, seed, { humanNames: [], aiCount: 4, seed, hazards: { ...RULE_PRESETS[preset].hazards } });
+  while (g.phase !== 'over' && g.round <= STALL_ROUND) g = runAiTurn(g);
+  return g.phase === 'over' && g.winnerId ? g.round : null;
+}
+function stallSweep(perSet: number) {
+  const seeds = sweepSeeds(perSet);
+  for (const preset of Object.keys(RULE_PRESETS) as (keyof typeof RULE_PRESETS)[]) {
+    const stalled: string[] = [];
+    let max = 0;
+    for (const seed of seeds) {
+      const r = playToBound(preset, seed);
+      if (r === null) stalled.push(seed); else max = Math.max(max, r);
+    }
+    console.log(`${preset.padEnd(8)}: ${seeds.length - stalled.length}/${seeds.length} reach a winner by round ${STALL_ROUND} (longest ${max})` +
+      (stalled.length ? `; stalled: ${stalled.join(', ')}` : ''));
+  }
+}
+
 function main() {
+  if (process.argv.includes('--upgrades')) {
+    // Just the port upgrades sections, for working on the rule.
+    testUpgrades();
+    testUpgradesGames();
+    console.log(`\n${passed} checks passed, ${failures.length} failed`);
+    for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
+    if (failures.length) process.exit(1);
+    return;
+  }
+  if (process.argv.includes('--stalls')) {
+    testNoStalls();
+    console.log(`\n${passed} checks passed, ${failures.length} failed`);
+    for (const f of failures.slice(0, 40)) console.log(`  x ${f}`);
+    if (failures.length) process.exit(1);
+    return;
+  }
+  const swAt = process.argv.indexOf('--sweep');
+  if (swAt >= 0) {
+    stallSweep(Number(process.argv[swAt + 1]) || 150);
+    return;
+  }
+  const upAt = process.argv.indexOf('--upgrades-ladder');
+  if (upAt >= 0) {
+    upgradesLadder(Number(process.argv[upAt + 1]) || 150);
+    return;
+  }
   if (process.argv.includes('--privateers')) {
     // Just the escorts-and-privateers sections, for working on the rule.
     testPrivateers();
@@ -4543,6 +5210,9 @@ function main() {
   testContestedGames();
   testPrivateers();
   testPrivateersGames();
+  testUpgrades();
+  testUpgradesGames();
+  testNoStalls();
   testDeterminism();
 
   const reports: [string, GameReport][] = [];

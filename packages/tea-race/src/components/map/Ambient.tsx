@@ -2,11 +2,13 @@ import { memo } from 'react';
 import { PORT_POINTS, project } from '../../sim/geography';
 import type { PortId } from '../../sim/types';
 import { SEA } from './tokens';
+import { DOLPHIN, GULL, SPOUT } from './morph';
 
 /**
  * The chart's ambient life: gulls wheeling over busy quays, a whale blowing now and then and
  * dolphins arcing in the open ocean, slow cloud shadows drifting over everything, and a fine paper
- * grain. Sparse on purpose. Every moving part is a CSS animation carrying `tr-map-anim`, so Motion:
+ * grain. Sparse on purpose. Every moving part is a CSS animation carrying `tr-map-anim` (the blow, the dolphins' leap and the
+ * gulls' wings morph their own outlines, map/morph.ts, rather than move by a transform), so Motion:
  * off and prefers-reduced-motion stop it, and nothing here re-renders while the chart pans.
  * With motion off the creatures are not drawn at all; the clouds and grain stay as still texture.
  */
@@ -14,7 +16,9 @@ import { SEA } from './tokens';
 const INK = 'var(--tr-wood-edge, #3a2210)';
 
 /** A pair of gulls circling a port. */
-function GullsImpl({ ports, lift }: { ports: PortId[]; lift: number }) {
+function GullsImpl({ ports: portsKey, lift }: { ports: string; lift: number }) {
+  // A comma-joined string, so the memo compares by value.
+  const ports = (portsKey ? portsKey.split(',') : []) as PortId[];
   return (
     <g pointerEvents="none">
       {ports.map((id, i) => {
@@ -34,7 +38,7 @@ function GullsImpl({ ports, lift }: { ports: PortId[]; lift: number }) {
                   <path
                     className="tr-map-flap tr-map-anim"
                     style={{ animationDelay: `${-(k * 0.3 + i * 0.2)}s` }}
-                    d="M-3 0 Q-1.5 -1.6 0 0 Q1.5 -1.6 3 0"
+                    d={GULL}
                     fill="none"
                     stroke={SEA.foam}
                     strokeWidth={0.9}
@@ -56,10 +60,22 @@ export const Gulls = memo(GullsImpl);
 const WHALES = [project(-38, 33), project(80, -28), project(-150, 22), project(150, -38)];
 const DOLPHINS = [project(-25, 5), project(60, -8), project(-120, -10)];
 
-function SeaLifeImpl({ lift }: { lift: number }) {
+/** Where each creature swims, by key ('w0' a whale, 'd1' dolphins), for the caller's culling. */
+export const SEA_LIFE_SPOTS: { key: string; x: number; y: number }[] = [
+  ...WHALES.map((p, i) => ({ key: `w${i}`, x: p.x, y: p.y })),
+  ...DOLPHINS.map((p, i) => ({ key: `d${i}`, x: p.x, y: p.y })),
+];
+
+/**
+ * `only`, when given, is a comma-joined list of the creatures to draw (keys as in SEA_LIFE_SPOTS):
+ * the caller passes those on the visible part of the pane, since they are never still and a loop
+ * off screen still costs every frame its paint.
+ */
+function SeaLifeImpl({ lift, only }: { lift: number; only?: string }) {
+  const live = only === undefined ? null : new Set(only.split(','));
   return (
     <g pointerEvents="none">
-      {WHALES.map((p, i) => (
+      {WHALES.map((p, i) => live && !live.has(`w${i}`) ? null : (
         <g key={`w${i}`} transform={`translate(${p.x} ${p.y}) scale(${lift})`}>
           <g className="tr-map-whale tr-map-anim" style={{ animationDelay: `${-i * 7}s`, animationDuration: `${22 + i * 5}s` }}>
             <path d="M-7 1 Q-5 -3.2 0 -3.4 Q4.6 -3.2 6.4 0.6 Q0 1.8 -7 1 Z" fill="var(--tr-sea-deep, #1d5878)" stroke={INK} strokeWidth={0.5} />
@@ -67,18 +83,30 @@ function SeaLifeImpl({ lift }: { lift: number }) {
             <path d="M-3 -1.8 Q0 -3 3 -1.8" fill="none" stroke={SEA.foam} strokeWidth={0.4} opacity={0.6} />
             <ellipse cx={0} cy={1.4} rx={9} ry={1.3} fill="none" stroke={SEA.foam} strokeWidth={0.6} opacity={0.7} />
           </g>
-          <g className="tr-map-spout tr-map-anim" style={{ animationDelay: `${-i * 7}s`, animationDuration: `${22 + i * 5}s` }}>
-            <path d="M3 -3.4 Q2 -7 -0.5 -8.4 M3 -3.4 Q3.2 -7.4 5.6 -8.6 M3 -3.4 L3 -9" fill="none" stroke={SEA.foam} strokeWidth={0.9} strokeLinecap="round" />
-          </g>
+          <path
+            className="tr-map-spout tr-map-anim"
+            style={{ animationDelay: `${-i * 7}s`, animationDuration: `${22 + i * 5}s` }}
+            d={SPOUT}
+            fill="none"
+            stroke={SEA.foam}
+            strokeWidth={0.9}
+            strokeLinecap="round"
+          />
         </g>
       ))}
-      {DOLPHINS.map((p, i) => (
+      {DOLPHINS.map((p, i) => live && !live.has(`d${i}`) ? null : (
         <g key={`d${i}`} transform={`translate(${p.x} ${p.y}) scale(${lift})`}>
           {[0, 1].map(k => (
             <g key={k} transform={`translate(${k * 5} ${k * 3})`}>
-              <g className="tr-map-dolphin tr-map-anim" style={{ animationDelay: `${-(i * 4.3 + k * 0.35)}s`, animationDuration: `${13 + i * 3}s` }}>
-                <path d="M-3.4 0.6 Q-1 -2.2 2.8 -0.8 Q3.6 -0.3 4.4 -0.6 Q3.4 0.4 2.4 0.4 Q-0.6 0.2 -3.4 0.6 Z M-0.4 -1.3 L0.6 -2.8 L1.4 -1.2" fill="var(--tr-sea-deep, #1d5878)" stroke={INK} strokeWidth={0.4} strokeLinejoin="round" />
-              </g>
+              <path
+                className="tr-map-dolphin tr-map-anim"
+                style={{ animationDelay: `${-(i * 4.3 + k * 0.35)}s`, animationDuration: `${13 + i * 3}s` }}
+                d={DOLPHIN}
+                fill="var(--tr-sea-deep, #1d5878)"
+                stroke={INK}
+                strokeWidth={0.4}
+                strokeLinejoin="round"
+              />
             </g>
           ))}
           <ellipse className="tr-map-ripple tr-map-anim" style={{ animationDelay: `${-i * 4.3}s`, animationDuration: `${13 + i * 3}s` }} cx={8} cy={2} rx={5} ry={1} fill="none" stroke={SEA.foam} strokeWidth={0.5} />

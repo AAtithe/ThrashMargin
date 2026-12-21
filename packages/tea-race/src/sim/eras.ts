@@ -22,6 +22,13 @@
  * for "era 4 / round 25", but the calendar has three eras and none opens at 25; adding one would move
  * every staged game's timeline, so it rides the existing last stage of each schedule instead.
  *
+ * Port upgrades arrive with the agents they build on (level 4 on the level schedule, the stage
+ * that brings agents) and, on the calendar, with contested quays (round 31). The bible asked for
+ * "era 4 / round 25, with agents"; the calendar has no round-25 era and does not stage agents at
+ * all (they are economy, in force from the start), so the last calendar stage, beside the quays
+ * whose berths a wharf escapes, is the nearest fit that moves no existing timeline. Like the other
+ * phase 3 rules, the era blurbs do not name it.
+ *
  * The economy (wages, loans, the exchange, agents, hulls, quayside sales) is in force from the start
  * whatever the era. Those rules carry state from round one, and switching them on mid-game would
  * mean inventing an opening position for each.
@@ -56,7 +63,7 @@ export const ERAS: Era[] = [
     from: 31,
     name: 'The race is on',
     blurb: 'The Great Tea Race, commissions on a clock, and hostile bids for the company.',
-    brings: ['teaRace', 'deadlines', 'hostileBids', 'contested'],
+    brings: ['teaRace', 'deadlines', 'hostileBids', 'contested', 'portUpgrades'],
   },
 ];
 
@@ -100,7 +107,7 @@ export const LEVEL_ERAS: Era[] = [
     level: 4,
     name: 'The full race',
     blurb: 'The world, the money and the race: events, wages, loans, the tea race, the clock, the exchange, agents, hostile bids.',
-    brings: ['events', 'wages', 'loans', 'teaRace', 'deadlines', 'stocks', 'agents', 'hostileBids', 'contested'],
+    brings: ['events', 'wages', 'loans', 'teaRace', 'deadlines', 'stocks', 'agents', 'hostileBids', 'contested', 'portUpgrades'],
   },
 ];
 

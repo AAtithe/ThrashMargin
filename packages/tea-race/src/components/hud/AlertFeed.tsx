@@ -19,9 +19,10 @@ import { FONT, UI, HUD, money } from '../../theme';
 import { goodName, portName } from '../../sim/content';
 import { BOUNTY_PER_UNIT, GLUT_FACTOR, SHORTAGE_FACTOR } from '../../sim/events';
 import { DECLARATION_TURNS, SHARE_MAJORITY, VICTORY_CASH } from '../../sim/rules';
-import type { Captain, GameState, LogEntry, LogKind, PortId, WorldEvent } from '../../sim/types';
+import type { Captain, GameState, GoodId, LogEntry, LogKind, PortId, WorldEvent } from '../../sim/types';
 import { portInText } from './geo';
-import { IconBounty, IconContested, IconDeclare, IconEmbargo, IconEscort, IconFold, IconGlut, IconPrivateer, IconRaid, IconShortage, IconStrike } from './HudIcons';
+import { IconBounty, IconContested, IconDeclare, IconEmbargo, IconEscort, IconFold, IconGlut, IconPrivateer, IconRaid, IconShortage, IconStrike, IconWarehouse, IconWharf } from './HudIcons';
+import { isUpgradeLine, isWharfArrival, upgradeTone } from './upgrades';
 
 const TONE: Partial<Record<LogKind, string>> = {
   deliver: HUD.gain,
@@ -39,6 +40,7 @@ const TONE: Partial<Record<LogKind, string>> = {
   ship: UI.verdigris,
   season: HUD.hudAccent,
   era: HUD.hudAccent,
+  warehouse: UI.verdigris,
 };
 
 /** Kinds that are routine noise in a feed meant for what changed. */
@@ -78,6 +80,14 @@ export interface AlertFeedProps {
   ships?: { id: string; ownerId: string }[];
   /** Escorts and privateers are in force (8.3): a chip and a line under "In force", raids marked. */
   privateers?: boolean;
+  /** Port upgrades are in force (8.4): a chip and a line under "In force", upgrade lines marked. */
+  upgrades?: boolean;
+  /**
+   * Early word from the viewer's own wharves (`earlyWord`, sim/upgrades.ts): the commissions the deck
+   * will post next for a port where she has a wharf. For her eyes only, so never part of the log: the
+   * screen passes it only for the human whose seat it is (never under a hot-seat handover).
+   */
+  word?: { good: GoodId; destination: PortId }[];
 }
 
 /** One line of the feed: a log entry, or several of one action folded together. */
@@ -180,15 +190,15 @@ export function privateerTone(kind: LogKind, captainId: string | null, data: Log
   return undefined;
 }
 
-export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], fog = false, contested = false, viewerId = null, ships = [], privateers = false }: AlertFeedProps) {
+export default function AlertFeed({ log, captains, round, open, onToggle, onJump, style, limit = 6, fresh, live, events = [], declaration, notes = [], fog = false, contested = false, viewerId = null, ships = [], privateers = false, upgrades = false, word = [] }: AlertFeedProps) {
   const lines = useMemo(() => {
     const recent = log.filter(e => !QUIET.has(e.kind) && e.round >= round - 1);
     return groupLines(recent).slice(-limit).reverse();
   }, [log, round, limit]);
   const colourOf = (id: string | null) => captains.find(c => c.id === id)?.colour ?? UI.textFaint;
-  const inForce = events.length + (declaration ? 1 : 0) + (fog ? 1 : 0) + (contested ? 1 : 0) + (privateers ? 1 : 0);
+  const inForce = events.length + (declaration ? 1 : 0) + (fog ? 1 : 0) + (contested ? 1 : 0) + (privateers ? 1 : 0) + (upgrades ? 1 : 0);
   const toneOf = (l: Line): string | undefined => {
-    const t = privateerTone(l.kind, l.captainId, l.data, viewerId);
+    const t = privateerTone(l.kind, l.captainId, l.data, viewerId) ?? upgradeTone(l.kind, l.captainId, l.data, viewerId);
     return t === 'gain' ? HUD.gain : t === 'loss' ? HUD.loss : t === 'warn' ? UI.warn : undefined;
   };
   // A berth taken from the viewer is a loss to her; one she took, a gain; anyone else's, a warning.
@@ -279,6 +289,28 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
               <span>Hire an escort the turn she sails (G). An armed ship with a letter of marque (M) may raid a laden rival on her leg (X).</span>
             </div>
           )}
+          {upgrades && (
+            <div className="tr-inforce__fog tr-inforce__upgrades" role="note">
+              <span className="tr-fog-chip"><IconWarehouse size={14} />Port upgrades</span>
+              <span>Agents grow into warehouses and wharves (counting house). U stores or takes a lot.</span>
+            </div>
+          )}
+          {/* Early word: the viewer's alone, so it is drawn here and never written to the log. */}
+          {word.map(w => (
+            <button
+              key={`${w.good}|${w.destination}`}
+              type="button"
+              className="tr-inforce__word"
+              data-early-word
+              title={`Only you see this: your wharf hears of commissions for ${portName(w.destination)} before they are posted. Show on the chart.`}
+              onClick={() => onJump(w.destination)}
+            >
+              <span className="tr-inforce__word-icon" aria-hidden="true"><IconWharf size={14} /></span>
+              <span>
+                Word from your wharf at {portName(w.destination)}: <strong>{goodName(w.good)}</strong> wanted there next.
+              </span>
+            </button>
+          ))}
           {events.length > 0 && (
             <div className="tr-inforce__chips">
               {events.map(e => {
@@ -342,6 +374,16 @@ export default function AlertFeed({ log, captains, round, open, onToggle, onJump
                   {(l.kind === 'raid' || (l.kind === 'escort' && l.data?.beatenOff)) && (
                     <span className="tr-alert-raid" aria-label={l.kind === 'raid' ? 'Raid: ' : 'Escort: '}>
                       {l.kind === 'raid' ? <IconRaid size={13} /> : <IconEscort size={13} />}
+                    </span>
+                  )}
+                  {(isUpgradeLine(l) || l.kind === 'warehouse') && (
+                    <span className="tr-alert-raid tr-alert-upgrade" aria-label={l.kind === 'warehouse' ? 'Warehouse: ' : 'Port upgrade: '}>
+                      <IconWarehouse size={13} />
+                    </span>
+                  )}
+                  {isWharfArrival(l) && (
+                    <span className="tr-alert-raid tr-alert-upgrade" aria-label="At her wharf: ">
+                      <IconWharf size={13} />
                     </span>
                   )}
                   {l.kind === 'fitting' && l.data?.fitting === 'marque' && l.captainId !== viewerId && (
