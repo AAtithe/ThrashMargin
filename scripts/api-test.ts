@@ -181,6 +181,7 @@ async function resetDatabase(mode: 'fresh' | 'legacy') {
       DROP TABLE admin_audit;
       DROP TABLE rate_events;
       DROP TABLE portal_settings;
+      DROP TABLE fireline_daily;
       DROP TABLE outreach_sends;
       DROP TABLE outreach_contacts;
       CREATE TABLE player_stats (user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -1260,6 +1261,39 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok(refused, `data api: ${role} refused: ${sql}`);
     }
   }
+
+  // --- A cold start while another instance holds the setup lock ------------------------------------------
+  // 2026-12-22: every cold start queued for this lock, so the welcome page's requests timed each other out
+  // and every game answered 503. An up-to-date database must not need the lock at all.
+  const coldStart = () => {
+    for (const k of Object.keys(require.cache)) if (k.includes(`${path.sep}api${path.sep}`)) delete require.cache[k];
+    handlers.play = require(path.join(ROOT, 'api/play/[kind]')).default;
+  };
+  const cold = await auth('register', { username: 'coldstart', email: 'cold@x.test', password: 'secret11' }, '10.55.0.1');
+  ok(cold.status === 201, 'cold start: an account to play with');
+  await admin.query('UPDATE users SET game_access = NULL WHERE id = $1', [cold.body.userId]); // every game, whatever new accounts get
+  const LOCK = 74_210_031; // LOCK_KEY in shared/portal/server/schema.ts
+  const setupHolder = await admin.connect();
+  try {
+    await setupHolder.query('SELECT pg_advisory_lock($1)', [LOCK]);
+    coldStart();
+    const from = Date.now();
+    const made = await play('POST', 'fireline', cold.body.token, undefined, { name: 'Cold' });
+    ok(made.status === 201, `cold start: a Fireline battle starts while the setup lock is held (${made.status})`);
+    ok(Date.now() - from < 4000, 'cold start: and does not wait for the lock');
+    // With something missing the lock is needed: refused cleanly while it is held, and the next request recovers.
+    await admin.query('DROP TABLE fireline_daily');
+    coldStart();
+    ok((await play('GET', 'fireline', cold.body.token)).status === 503, 'cold start: setup needed and the lock held, 503');
+  } finally {
+    await setupHolder.query('SELECT pg_advisory_unlock($1)', [LOCK]);
+    setupHolder.release();
+  }
+  ok((await play('GET', 'fireline', cold.body.token)).status === 200, 'cold start: the same instance recovers once the lock is free');
+  const held = await admin.query(`SELECT COUNT(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND objid = $1`, [LOCK]);
+  ok(held.rows[0].n === 0, 'cold start: a timed-out request leaves no lock behind');
+  const daily = await admin.query(`SELECT to_regclass('public.fireline_daily') AS t`);
+  ok(!!daily.rows[0].t, 'cold start: the missing table was made');
 
 }
 

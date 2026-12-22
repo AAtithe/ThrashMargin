@@ -132,6 +132,20 @@ export default function Lobby() {
     }));
   })();
   const [busy, setBusy] = useState(false);
+  // Which launch was refused, so the reason shows beside the button that was pressed. At the top of
+  // the lobby alone it was screens away, and a refused battle looked like a dead button (2026-12-22).
+  const [refused, setRefused] = useState<'grand' | 'skirmish' | 'daily' | null>(null);
+  const refusal = (at: typeof refused) =>
+    refused === at && error ? (
+      <div style={{ ...errorBanner, margin: '0.8rem 0' }} role="alert" data-testid={`refused-${at}`}>
+        {error}
+      </div>
+    ) : null;
+  // A failed delete reports at the top as before, not beside a launch button.
+  const dropSave = (id: string) => {
+    setRefused(null);
+    return remove(id);
+  };
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   // Grand War (fireline-grand-war-design.md): a preset, the rivals' difficulty and a name.
@@ -146,9 +160,11 @@ export default function Lobby() {
   const beginGrand = async () => {
     if (grandBusy || busy) return;
     setGrandBusy(true);
+    setRefused(null);
     try {
       const id = await create(grandName.trim() || 'The Grand War', { seed: freshSeed(), difficulty: grandLevel, setup: grandChains || grandHeroes ? { ...GRAND_PRESETS[grandPreset], ...(grandChains ? { chains: true } : {}), ...(grandHeroes ? { heroes: true } : {}) } : GRAND_PRESETS[grandPreset] });
       if (id) navigate(`/game/${id}`);
+      else setRefused('grand');
     } finally {
       setGrandBusy(false);
     }
@@ -157,12 +173,14 @@ export default function Lobby() {
   const begin = async () => {
     if (busy) return;
     setBusy(true);
+    setRefused(null);
     try {
       // The commander remembers this player's last few finished battles (habits.ts): it weights which
       // long-game plan it opens with. Never shown, so the player cannot tell what is coming.
       const foe = foeFromHabits(allSaves.filter(s => s.status !== 'active').map(s => s.habits));
       const id = await create(name.trim() || 'Operation Fireline', { seed: seedText, difficulty: RANKS[level].play, setup: { ...setup, rank: level, foe } });
       if (id) navigate(`/game/${id}`);
+      else setRefused('skirmish');
     } finally {
       setBusy(false);
     }
@@ -173,9 +191,11 @@ export default function Lobby() {
   const beginDaily = async () => {
     if (dailyBusy) return;
     setDailyBusy(true);
+    setRefused(null);
     try {
       const id = await savesApi.createDaily();
       if (id) navigate(`/game/${id}`);
+      else setRefused('daily');
     } finally {
       setDailyBusy(false);
     }
@@ -284,7 +304,7 @@ export default function Lobby() {
 
         <WhatsNew />
 
-        {error && (
+        {error && !refused && (
           <div style={errorBanner} role="alert">
             {error}
           </div>
@@ -390,7 +410,7 @@ export default function Lobby() {
                     onOpen={() => navigate(`/game/${s.id}`)}
                     onAsk={() => setConfirmDelete(s.id)}
                     onKeep={() => setConfirmDelete(null)}
-                    onDelete={() => remove(s.id).then(() => setConfirmDelete(null))}
+                    onDelete={() => dropSave(s.id).then(() => setConfirmDelete(null))}
                   />
                 ))}
               </div>
@@ -494,6 +514,7 @@ export default function Lobby() {
                   </Button>
                 </div>
               </div>
+              {refusal('grand')}
               <p className="fl-setup-note">Built for long sessions with a mouse and keyboard on a desktop screen. It saves as you play.</p>
             </SetupStep>
           </ol>
@@ -509,7 +530,7 @@ export default function Lobby() {
                   onOpen={() => navigate(`/game/${s.id}`)}
                   onAsk={() => setConfirmDelete(s.id)}
                   onKeep={() => setConfirmDelete(null)}
-                  onDelete={() => remove(s.id).then(() => setConfirmDelete(null))}
+                  onDelete={() => dropSave(s.id).then(() => setConfirmDelete(null))}
                 />
               ))}
             </div>
@@ -705,6 +726,7 @@ export default function Lobby() {
                   </Link>
                 </div>
               </div>
+              {refusal('skirmish')}
               <p className="fl-setup-note">Best with a mouse and keyboard on a laptop or desktop screen.</p>
             </SetupStep>
           </ol>
@@ -714,6 +736,7 @@ export default function Lobby() {
           <SectionHead num="04" kicker="Today's operation" title="Daily challenge" id="fl-daily-title">
             <Label>Survival · Normal</Label>
           </SectionHead>
+          {refusal('daily')}
           <DailyChallenge cloud={savesApi.cloud} results={savesApi.dailyResults} onPlay={beginDaily} busy={dailyBusy} />
         </section>
 
@@ -735,7 +758,7 @@ export default function Lobby() {
                   onOpen={() => navigate(`/game/${s.id}`)}
                   onAsk={() => setConfirmDelete(s.id)}
                   onKeep={() => setConfirmDelete(null)}
-                  onDelete={() => remove(s.id).then(() => setConfirmDelete(null))}
+                  onDelete={() => dropSave(s.id).then(() => setConfirmDelete(null))}
                 />
               ))}
             </div>
