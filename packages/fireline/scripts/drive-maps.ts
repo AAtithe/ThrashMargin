@@ -16,6 +16,7 @@ import {
   LEGACY_SETUP,
   MAP_SIZE_FOR,
   MAP_SIZE_TILES,
+  mapTilesOf,
   MAP_SIZES,
   MAP_TILES_MAX,
   MAP_TYPES,
@@ -134,7 +135,10 @@ function mapTests(ok: Ok): void {
   const fieldsBy = new Map<string, number>();
   for (const n of [2, 3, 4] as const) {
     let std = 0;
-    for (let i = 0; i < PER; i++) std += fieldsOf(generateSkirmishMap(seedFromString(`std-${n}-${i}`), MAP_TYPES[i % MAP_TYPES.length], 'normal', n).ore, MAP_SIZE_FOR[n]).filter(f => f.size >= 5).length;
+    for (let i = 0; i < PER; i++) {
+      const type = MAP_TYPES[i % MAP_TYPES.length];
+      std += fieldsOf(generateSkirmishMap(seedFromString(`std-${n}-${i}`), type, 'normal', n).ore, mapTilesOf('standard', n, type)).filter(f => f.size >= 5).length;
+    }
     fieldsBy.set(`standard ${n}`, std / PER);
   }
   for (const size of ['large', 'huge'] as const)

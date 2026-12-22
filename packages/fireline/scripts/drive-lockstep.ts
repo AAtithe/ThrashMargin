@@ -17,6 +17,8 @@ import { computerSides, isEnemy, playedByPerson } from '../src/sim/sides';
 import { countBuildings, createInitialState, exploredOf, migrateState, readyStructure } from '../src/sim/state';
 import type { GameAction, GameState } from '../src/sim/types';
 import { seatView } from '../src/sim/seatView';
+import { addUnit } from '../src/sim/state';
+import { blowCover, tellForged } from '../src/sim/spies';
 import { BUILDINGS as ALL_BUILDINGS, UNITS as ALL_UNITS, type Category } from '../src/sim/rules';
 import { categoryOf } from '../src/sim/state';
 import { applyOnline, cleanChoices, finishedOnline, newOnline, onlineSetup, openingBattle, retireOnline, wonOnline, type FireOnline } from '../src/sim/online';
@@ -436,7 +438,35 @@ function recordMore(ok: Ok): void {
   ok(empty.status === 'over' && empty.winner === null, 'online record: everyone gone, nobody won');
 }
 
+/**
+ * Spies (main's rebuild, merged December 2026) speak to each side about its own: online the second person
+ * hears of their own Spy's unmasking and their forged vehicle; against the computer, exactly the old lines
+ * for side 0 and nothing else.
+ */
+function spyMessages(ok: Ok): void {
+  const online = tick(battle('spy-tell', [1]), 5);
+  const spy1 = addUnit(online, 1, 'spy', 20, 20);
+  const before = online.log.length;
+  blowCover(online, spy1, 0);
+  const fresh = online.log.slice(before);
+  ok(fresh.some(e => e.to === 1 && /Our Spy has been unmasked/.test(e.text)), 'spies online: side 1 is told its own Spy is unmasked');
+  ok(fresh.some(e => e.to === undefined && /An enemy Spy has been unmasked/.test(e.text)), 'spies online: side 0, who unmasked him, is told too');
+  ok(!fresh.some(e => e.to === undefined && /Our Spy has been unmasked/.test(e.text)), 'spies online: side 0 never hears side 1\'s own news');
+  const n = online.log.length;
+  tellForged(online, 0, 1, 'Tank');
+  const forged = online.log.slice(n);
+  ok(forged.some(e => e.to === 1 && /Forged orders: a new enemy Tank/.test(e.text)) && forged.some(e => e.to === undefined && /our new Tank drove out/.test(e.text)), 'spies online: both people hear of a forged vehicle, each their own line');
+  // Against the computer: side 0's lines alone, as before the merge.
+  const solo = tick(battle('spy-solo'), 5);
+  const spyAi = addUnit(solo, 1, 'spy', 20, 20);
+  const k = solo.log.length;
+  blowCover(solo, spyAi, 0);
+  const lines = solo.log.slice(k);
+  ok(lines.length === 1 && lines[0].to === undefined && /An enemy Spy has been unmasked/.test(lines[0].text), 'spies against the computer: only side 0\'s line, exactly as before');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
+  ['Online: spy messages per side', spyMessages],
   ['Online: more than two sides', moreSides],
   ['Online: surrender', surrender],
   ['Online record: three and four seats', recordMore],

@@ -140,13 +140,13 @@ function reconDetection(ok: Ok): void {
   ok(!stealthSeen(s, st, 0), 'beyond its detection range it does not');
   void turret;
 
-  // A Spy, the same.
+  // A Spy is the exception: only an enemy Spy or Intelligence Centre sees him (fireline-spies-design.md).
   const spySide = copy(s);
   spySide.units = spySide.units.filter(u => u.kind !== 'stealthtank' && u.kind !== 'reconplane');
   const spy = put(spySide, 1, 'spy', cx + 4.5, cy + 4.5);
   ok(!isDetected(spySide, spy, 0), 'a Spy in the open, far from anything of ours, is hidden');
   put(spySide, 0, 'reconplane', cx + 4.5 + DETECTOR_RANGE - 1, cy + 4.5, { order: { type: 'idle' } });
-  ok(isDetected(spySide, spy, 0), 'a Recon Plane overhead spots him');
+  ok(!isDetected(spySide, spy, 0), 'a Recon Plane overhead does not spot him');
 
   // An ally's Recon Plane uncovers it for the whole team (three sides, 0 and 2 against 1).
   const team = airArena('aw-team', { map: 'plains', tech: 'advanced', credits: 20000, sides: 3, mode: 'teams' });

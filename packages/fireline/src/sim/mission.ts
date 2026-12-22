@@ -28,8 +28,8 @@ import {
   SIDE_NAMES,
   SPY_BLACKOUT_TICKS,
   DETECTOR_RANGE,
-  SPY_DETECT_RANGE,
   SPY_SABOTAGE_TICKS,
+  FORGED_TICKS,
   SPY_STEAL_MAX,
   SPY_STEAL_SHARE,
   UNITS,
@@ -62,6 +62,7 @@ import type {
   Building,
   GameState,
   MissionContext,
+  MissionRuntime,
   MissionOutcome,
   MissionSpec,
   ObjectiveRuntime,
@@ -79,8 +80,12 @@ import { rangerKinds } from './infantry';
 // Naval Command (round 12): Shore bombardment.
 import { bombardShip } from './navalcommand';
 import { BOMBARD_DAMAGE, BOMBARD_REACH, BOMBARD_SHELLS, BOMBARD_SPLASH, BOMBARD_TICKS } from './rules';
-import { upgradeNewUnit } from './research';
 import { tell } from './state';
+import { grantUpgrade, stealableUpgrade, upgradeNewUnit } from './research';
+// Spies (fireline-spies-design.md): an Intelligence Centre's analysts, and the Research Lab's secrets.
+import { intelActive } from './structures';
+import { turnCommander, turnProblem } from './grandDiplomacy';
+import { INTEL_SPY_BOOST, SPY_RESEARCH_SETBACK, SPY_WARY_TICKS, UPGRADES } from './rules';
 // round7:review end.
 
 /**
@@ -453,24 +458,8 @@ export function heroUnit(s: GameState, owner: Owner, kind: HeroKind): Unit | und
   return s.units.find(u => u.owner === owner && u.kind === kind && u.hp > 0 && !!u.hero);
 }
 
-/**
- * Whether side `by` can currently see this unit (Spies are hidden unless detected). Allies share
- * what they detect: a Spy within range of any unit or structure of `by`'s team is seen by all of it,
- * and side 0's recon sweeps show Spies to side 0's team.
- */
-export function isDetected(s: GameState, u: Unit, by: Owner): boolean {
-  if (u.kind !== 'spy' || isAlly(s, u.owner, by)) return true;
-  const r = SPY_DETECT_RANGE;
-  for (const e of s.units) {
-    if (e.hp <= 0 || !isAlly(s, e.owner, by)) continue;
-    // A detector (the Recon Plane) spots Spies from further off; never nearer than anyone else.
-    const rr = UNITS[e.kind].detector ? Math.max(r, DETECTOR_RANGE) : r;
-    if (Math.abs(e.x - u.x) <= rr && Math.abs(e.y - u.y) <= rr && dist(e.x, e.y, u.x, u.y) <= rr) return true;
-  }
-  for (const b of s.buildings) if (b.hp > 0 && isAlly(s, b.owner, by) && distToBuilding(u.x, u.y, b) <= r) return true;
-  if (s.recon) for (const a of s.recon) if (isAlly(s, by, (a[4] ?? 0) as Owner) && s.tick < a[3] && dist(a[0], a[1], u.x, u.y) <= a[2]) return true;
-  return false;
-}
+// Whether side `by` can see a unit: spies.ts holds the Spy's cover rule (fireline-spies-design.md).
+export { isDetected } from './spies';
 
 const over = (s: GameState) => s.winner !== null || !!s.mission?.result;
 
@@ -488,6 +477,7 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
   if (!b || !isEnemy(s, owner, b.owner)) return 'Choose an enemy structure';
   if (kind === 'engineer' && b.kind === 'hq') return 'A Command Yard cannot be captured';
   if (kind === 'spy' && b.kind === 'turret') return 'Nothing to learn in a Gun Turret';
+  if (kind === 'spy' && b.wary !== undefined && s.tick < b.wary) return `They are on guard there for ${Math.ceil((b.wary - s.tick) / TICKS_PER_SECOND)}s`;
   if (kind === 'commando' && b.chargeAt !== undefined) return 'A charge is already set there';
   if (distToBuilding(u.x, u.y, b) > spec.range) return 'Move closer first';
   return null;
@@ -564,6 +554,7 @@ export function missionOutcome(s: GameState): MissionOutcome | null {
     kills: s.players[0].stats.killed,
     losses: s.players[0].stats.lost,
     heroes,
+    ...(m.stolen?.length ? { stolen: m.stolen.slice() } : {}),
   };
 }
 
@@ -644,12 +635,16 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     say(`Charge set on the enemy ${name}.`);
     return;
   }
-  // The Spy.
+  // The Spy. A working Intelligence Centre of his own side makes each of these half as strong again.
   const enemy = b.owner;
+  const boost = intelActive(s, owner) ? INTEL_SPY_BOOST : 1;
+  const secs = (ticks: number) => Math.round(ticks / 10);
   s.effects.push({ id: s.nextId++, kind: 'infiltrate', x: c.x, y: c.y, at: s.tick, size: 0 });
+  // On guard afterwards: this structure, or for a Generator the side's whole grid.
+  for (const g of b.kind === 'power' ? s.buildings.filter(x => x.owner === enemy && x.kind === 'power') : [b]) g.wary = s.tick + SPY_WARY_TICKS;
   switch (b.kind) {
     case 'refinery': {
-      const take = Math.min(SPY_STEAL_MAX, Math.floor(s.players[enemy].credits * SPY_STEAL_SHARE));
+      const take = Math.min(Math.round(SPY_STEAL_MAX * boost), Math.floor(s.players[enemy].credits * Math.min(1, SPY_STEAL_SHARE * boost)));
       s.players[enemy].credits -= take;
       s.players[owner].credits += take;
       say(`The Spy stole ${take} credits from the enemy Refinery.`);
@@ -657,9 +652,10 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     }
     case 'power': {
       const until = sidesOf(s).map(o => s.blackoutUntil?.[o] ?? 0);
-      until[enemy] = Math.max(until[enemy], s.tick + SPY_BLACKOUT_TICKS);
+      const ticks = Math.round(SPY_BLACKOUT_TICKS * boost);
+      until[enemy] = Math.max(until[enemy], s.tick + ticks);
       s.blackoutUntil = until;
-      say('The Spy cut the enemy power for 60 seconds.');
+      say(`The Spy cut the enemy power for ${secs(ticks)} seconds.`);
       break;
     }
     case 'uplink':
@@ -669,9 +665,44 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
       break;
     case 'factory':
     case 'barracks':
-      b.sabotagedUntil = s.tick + SPY_SABOTAGE_TICKS;
-      say(`The Spy sabotaged the enemy ${name}: production stopped for 45 seconds.`);
+    {
+      const ticks = Math.round(SPY_SABOTAGE_TICKS * boost);
+      b.sabotagedUntil = s.tick + ticks;
+      // Forged orders (spies.ts): then the War Factory's next vehicle comes out on his side.
+      if (b.kind === 'factory') b.forged = [owner, s.tick + ticks + FORGED_TICKS, boost > 1 ? 2 : 1];
+      say(
+        b.kind === 'factory'
+          ? `The Spy sabotaged the enemy ${name}: production stopped for ${secs(ticks)} seconds, and he left forged orders: the next ${boost > 1 ? 'two vehicles' : 'vehicle'} it builds will come out on our side.`
+          : `The Spy sabotaged the enemy ${name}: production stopped for ${secs(ticks)} seconds.`,
+      );
       break;
+    }
+    case 'techcentre': {
+      // In a campaign mission: the plans of a machine they field and we may not build, ours for this
+      // battle, and for the campaign on a win. Anywhere else, or nothing to copy: as a Research Lab.
+      const bp = owner === 0 && s.mission && s.allowed ? stealableBlueprint(s, enemy) : null;
+      if (bp) {
+        s.allowed = [...s.allowed!, bp];
+        s.mission!.stolen = [...(s.mission!.stolen ?? []), bp];
+        say(`The Spy copied the plans for the enemy ${UNITS[bp].name}: we can build it now, and keep it if we win.`);
+        break;
+      }
+    }
+    // falls through
+    case 'researchlab': {
+      // A technology they have finished and we can use, else a setback to what they are researching.
+      const stolen = stealableUpgrade(s, owner, enemy);
+      if (stolen) {
+        grantUpgrade(s, owner, stolen);
+        say(`The Spy stole ${UPGRADES[stolen].name} from the enemy ${name}.`);
+        tell(s, enemy, `An enemy Spy stole ${UPGRADES[stolen].name} from our ${name}.`, 'bad');
+      } else {
+        const r = s.players[enemy].research;
+        if (r) r.progress = Math.floor(r.progress * (1 - Math.min(1, SPY_RESEARCH_SETBACK * boost)));
+        say(r ? `Nothing new in their ${name}, but the Spy set back their ${UPGRADES[r.id].name}.` : `Nothing worth taking in their ${name}.`, r ? 'good' : 'info');
+      }
+      break;
+    }
     case 'hq': {
       if (owner === 0) for (const e of s.buildings) if (e.owner === enemy) {
         const ec = buildingCentre(e);
@@ -683,13 +714,39 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
       mem.wave = Math.floor(mem.wave / 2);
       mem.nextAttack = Math.max(mem.nextAttack, s.tick) + Math.floor(d.attackInterval / 2);
       say('The Spy read the enemy plans: their base is revealed and their next attack weakened.');
+      // In a Grand War with diplomacy, a computer power's commander is turned toward his side too.
+      if (turnProblem(s, owner, enemy) === null) turnCommander(s, owner, enemy, log);
       break;
     }
     default:
       break;
   }
+  // The listening post (spies.ts): his side's bug stays inside until they find it.
+  if (b.hp > 0 && b.owner === enemy) {
+    b.bug = owner;
+    say(`The Spy left a listening post in the enemy ${name}.`, 'info');
+  }
   noteEvent(s, 'infiltrate', b.kind, owner);
   gainHeroXp(s, u, HERO_XP_ABILITY);
+}
+
+/**
+ * Spies: the most valuable kind `enemy` fields (standing or queued) that side 0's tech list lacks and
+ * that side 0 could build with what its list allows (its structures all on it), or null. Missions only.
+ */
+export function stealableBlueprint(s: GameState, enemy: Owner): UnitKind | null {
+  const allowed = s.allowed;
+  if (!allowed) return null;
+  const seen = new Set<UnitKind>();
+  for (const u of s.units) if (u.owner === enemy && u.hp > 0) seen.add(u.kind);
+  for (const q of Object.values(s.players[enemy].queues)) for (const it of q ?? []) if (it.kind in UNITS) seen.add(it.kind as UnitKind);
+  let best: UnitKind | null = null;
+  for (const k of [...seen].sort()) {
+    const spec = UNITS[k];
+    if (spec.hero || allowed.includes(k) || !spec.requires.every(r => allowed.includes(r))) continue;
+    if (!best || spec.cost > UNITS[best].cost) best = k;
+  }
+  return best;
 }
 
 /** Finishes an Engineer's capture: the structure changes sides. */
@@ -702,6 +759,7 @@ export function completeCapture(s: GameState, u: Unit, b: Building): void {
   b.tx = -b.tx;
   b.ty = -b.ty;
   delete b.sabotagedUntil;
+  delete b.forged;
   const c = buildingCentre(b);
   s.effects.push({ id: s.nextId++, kind: 'captured', x: c.x, y: c.y, at: s.tick, size: Math.max(BUILDINGS[b.kind].w, BUILDINGS[b.kind].h) });
   tell(s, u.owner, `The Engineer captured the enemy ${buildingSpecOf(s, b).name}.`, 'good');
@@ -1011,9 +1069,20 @@ export function noteFallen(s: GameState, u: Unit): void {
   log(s, `${unitSpecOf(s, u).name} has fallen.`, 'bad');
 }
 
+/**
+ * Spies (fireline-spies-design.md): whether a Spy alone could still finish this mission, every objective
+ * left being one he can do himself. A base lost with only an unseen Spy standing is a lost mission: no
+ * one could ever find him, and Blackout ran on for 45 minutes.
+ */
+function spyCanFinish(m: MissionRuntime): boolean {
+  return m.objectives.every(o => o.done || o.spec.kind === 'infiltrate' || o.spec.kind === 'reach' || o.spec.kind === 'keepAlive');
+}
+
 /** Units arriving by a trigger. */
 export function spawnGroup(s: GameState, sp: SpawnSpec): Unit[] {
-  if (!(sp.kind in UNITS) || UNITS[sp.kind].hero || !Number.isFinite(sp.x) || !Number.isFinite(sp.y)) return [];
+  // Spies: the Combine may send in an agent of its own (a Spy without a hero's ability or levels).
+  const agent = sp.kind === 'spy' && sp.owner !== 0;
+  if (!(sp.kind in UNITS) || (UNITS[sp.kind].hero && !agent) || !Number.isFinite(sp.x) || !Number.isFinite(sp.y)) return [];
   const kinds: UnitKind[] = new Array(Math.max(0, Math.min(40, Math.floor(sp.count)))).fill(sp.kind);
   const units = placeUnits(s, sp.owner, kinds, sp.x, sp.y);
   if (sp.order === 'attackMove') {
@@ -1037,7 +1106,8 @@ function evalObjective(s: GameState, o: ObjectiveRuntime): void {
     case 'destroyAll': {
       let left = 0;
       for (const b of s.buildings) if (isEnemy(s, 0, b.owner)) left++;
-      for (const u of s.units) if (isEnemy(s, 0, u.owner)) left++;
+      // An enemy agent is not counted: unseen, he could hold a won battle open for good.
+      for (const u of s.units) if (isEnemy(s, 0, u.owner) && u.kind !== 'spy') left++;
       const killed = s.players[0].stats.killed;
       o.progress = left === 0 ? 1 : killed / (killed + left);
       if (left === 0) o.done = true;
@@ -1302,7 +1372,7 @@ export function evaluateMission(s: GameState): void {
   const won = !lost && m.objectives.some(o => o.spec.kind !== 'keepAlive') && m.objectives.every(satisfied);
   if (!won && !lost) {
     if (m.timeLimit !== null && s.tick >= m.timeLimit) lost = 'Time ran out.';
-    else if (!s.buildings.some(b => b.owner === 0) && !s.units.some(u => u.owner === 0)) lost = 'All our forces were lost.';
+    else if (!s.buildings.some(b => b.owner === 0) && !s.units.some(u => u.owner === 0 && (u.kind !== 'spy' || spyCanFinish(m)))) lost = 'All our forces were lost.';
   }
   if (won) {
     for (const o of [...m.objectives, ...m.bonus])

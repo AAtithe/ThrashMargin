@@ -378,7 +378,7 @@ export function statsOf(
           : `${u.carries} infantry; they climb in within ${BOARD_RANGE} tiles while it is still, and get out within ${UNLOAD_RADIUS}`,
     });
   if (u && airSlotsOf(kind as UnitKind) > 1) rows.push({ label: 'Helipad', value: 'Takes a whole Helipad to itself' });
-  if (u?.detector) rows.push({ label: 'Detects', value: `Stealth Tanks and Spies within ${DETECTOR_RANGE} tiles, for its whole side` });
+  if (u?.detector) rows.push({ label: 'Detects', value: `Stealth Tanks within ${DETECTOR_RANGE} tiles, for its whole side` });
   if (u?.airRole === 'intercept') rows.push({ label: 'Scrambles', value: `Parked, at enemy aircraft within ${SCRAMBLE_RANGE} tiles of its Helipad; breaks off ${SCRAMBLE_LEASH} tiles out` });
   if (u?.category === 'air') rows.push({ label: 'Flies', value: 'Over water, rock and structures; only anti-air and bullets reach it' });
   if (u?.category === 'naval') rows.push({ label: 'Sails', value: 'Open water only; anything that hits the ground hits a ship, and torpedoes hit nothing else' });

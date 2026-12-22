@@ -32,7 +32,7 @@ import {
   type UnitKind,
   type UpgradeId,
 } from './rules';
-import { costFor, countBuildings, difficultyFor, isStructure, lineCount, oreLeft, pacedResearch, powerOf, queueCap, researchModeOf, techAllowed, unlocked } from './state';
+import { costFor, countBuildings, difficultyFor, isStructure, lineCount, oreLeft, pacedResearch, gridOf, queueCap, researchModeOf, techAllowed, unlocked } from './state';
 import { isEnemy } from './sides';
 import type { Building, GameState, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionOf, menuOf, unitSpec, unitSpecOf } from './specs';
@@ -936,7 +936,7 @@ function fitLoadouts(s: GameState, owner: Owner, t: AirTactics, bare: boolean, d
 export function queueStructure(s: GameState, owner: Owner, kind: BuildingKind): void {
   const p = s.players[owner];
   if (p.queues.building.length) return;
-  const pw = powerOf(s, owner);
+  const pw = gridOf(s, owner);
   const want: BuildingKind = pw.made - pw.used + buildingSpec(s, owner, kind).power < 10 ? 'power' : kind;
   if (want === 'power' && powerSitePending(s, owner)) return;
   if (!unlocked(s, owner, want) || !fund(s, owner, buildingSpec(s, owner, want).cost)) return;

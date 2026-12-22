@@ -9,7 +9,7 @@ import { processAction } from '../src/sim/actions';
 import { aimStrike, runAi, setAutopilotAi } from '../src/sim/ai';
 import { placementProblem } from '../src/sim/commands';
 import { buildingCentre, dist } from '../src/sim/grid';
-import { createMissionState, doPower } from '../src/sim/mission';
+import { createMissionState, doPower, isDetected } from '../src/sim/mission';
 import { missionContext, newCampaign } from '../src/campaign/progression';
 import { MISSIONS } from '../src/campaign/missions';
 import { buildPlanetBattle } from '../src/planet/battle';
@@ -26,6 +26,9 @@ import {
   CACHE_TICKS,
   DEFAULT_SETUP,
   INTEL_RADIUS,
+  INTEL_SPY_BOOST,
+  INTEL_SWEEP_RADIUS,
+  SPY_BLACKOUT_TICKS,
   LEGACY_SETUP,
   STRUCTURE_LEVELS,
   UNITS,
@@ -490,6 +493,67 @@ const intel = quiet((ok: Ok): void => {
   ok(intelActive(q, 0) && q.players[1].queues.vehicle.length === 1, 'the panel has the enemy queues to show');
 });
 
+/** Spies (fireline-spies-design.md): the Intelligence Centre recruits, unmasks and analyses. */
+const intelSpies = quiet((ok: Ok): void => {
+  // Recruitment: with strategic structures on, the Spy comes from the Intelligence Centre, not the Academy.
+  {
+    const { s, put } = arena({ ...ON, heroes: true }, 'intel-spy');
+    put(0, 'academy', -6, -4);
+    ok(!techAllowed(s, 0, 'spy') && techAllowed(s, 0, 'commando'), 'with the Academy alone, the Commando but not the Spy');
+    put(0, 'intelcentre', -6, 4);
+    ok(techAllowed(s, 0, 'spy'), 'an Intelligence Centre brings the Spy');
+    const off = arena({ ...ON, heroes: true, strategicBuildings: false }, 'intel-spy');
+    off.put(0, 'academy', -6, -4);
+    ok(techAllowed(off.s, 0, 'spy'), 'without strategic structures the Academy brings him, as before');
+  }
+  // Counter-intelligence: an enemy Spy inside INTEL_SWEEP_RADIUS is unmasked, and his cover blown.
+  {
+    const { s, put } = arena(ON, 'intel-sweep');
+    const ic = put(0, 'intelcentre', -6, 4);
+    const c = buildingCentre(ic);
+    const spy = addUnit(s, 1, 'spy', c.x + INTEL_SWEEP_RADIUS + 3, c.y);
+    ok(!isDetected(s, spy, 0), 'an enemy Spy outside its reach is unseen');
+    spy.x = c.x + INTEL_SWEEP_RADIUS - 1;
+    ok(isDetected(s, spy, 0), 'inside its reach he is seen');
+    const t = tick(s, 1);
+    ok((uOf(t, spy.id)?.blown ?? 0) > t.tick, 'and his cover is blown');
+    ok(t.log.some(l => /enemy Spy has been unmasked/.test(l.text)), 'and the player is told');
+    const low = copy(s);
+    for (let i = 0; i < 3; i++) addBuilding(low, 0, 'strikecommand', 2 + i * 4, 2, -100);
+    ok(!isDetected(low, uOf(low, spy.id)!, 0), 'short of power it unmasks nobody');
+  }
+  // The listening post: a working Intelligence Centre finds an enemy bug in a structure within its reach.
+  {
+    const { s, put } = arena(ON, 'intel-bug');
+    const ic = put(0, 'intelcentre', -6, 4);
+    const near = put(0, 'barracks', -6, -2);
+    near.bug = 1;
+    const c = buildingCentre(ic);
+    ok(dist(c.x, c.y, buildingCentre(near).x, buildingCentre(near).y) <= INTEL_SWEEP_RADIUS, 'a Barracks within its reach');
+    const t = tick(s, 1);
+    ok(bOf(t, near.id)!.bug === undefined && t.log.some(l => /listening post was found in our Barracks/.test(l.text)), 'its listening post is found and we are told');
+    const low = copy(s);
+    for (let i = 0; i < 3; i++) addBuilding(low, 0, 'strikecommand', 2 + i * 4, 2, -100);
+    ok(bOf(tick(low, 1), near.id)!.bug === 1, 'short of power it finds nothing');
+  }
+  // Analysts: a working Intelligence Centre makes an infiltration half as strong again.
+  {
+    const run = (withIntel: boolean) => {
+      const { s, put } = arena(ON, 'intel-boost');
+      if (withIntel) put(0, 'intelcentre', -6, 4);
+      const g = put(1, 'power', 10, 6);
+      const spy = addUnit(s, 0, 'spy', g.x - 0.5, g.y + 0.5);
+      spy.hero = { level: 1, xp: 0, abilityCd: 0 };
+      const r = act(s, { type: 'ability', id: spy.id, target: g.id });
+      return (r.blackoutUntil?.[1] ?? 0) - r.tick;
+    };
+    const plain = run(false);
+    const boosted = run(true);
+    ok(plain === SPY_BLACKOUT_TICKS, `a blackout lasts SPY_BLACKOUT_TICKS (${plain})`);
+    ok(boosted === Math.round(SPY_BLACKOUT_TICKS * INTEL_SPY_BOOST), `half as long again with an Intelligence Centre (${boosted})`);
+  }
+});
+
 const decoy = quiet((ok: Ok): void => {
   const { s, put } = arena(ON, 'decoy');
   const d = put(0, 'decoy', -7, 5);
@@ -716,6 +780,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Structures: the Fortified Bunker', bunker],
   ['Structures: the Supply Cache', cache],
   ['Structures: the Intelligence Centre', intel],
+  ['Structures: the Intelligence Centre and Spies', intelSpies],
   ['Structures: the Decoy', decoy],
   ['Structures: the computer', aiDecisions],
   ['Structures: whole computer battles', battles],

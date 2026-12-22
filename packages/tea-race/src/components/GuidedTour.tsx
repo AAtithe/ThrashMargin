@@ -47,7 +47,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { distanceBetween, goodName, portName, sourcesFor } from '../sim/content';
 import { destinationOf } from '../sim/movement';
 import { HOLD_SLOTS, PAYOUT_MULTIPLIERS, SHARE_MAJORITY, slotsOf } from '../sim/rules';
-import { FONT, UI, money } from '../theme';
+import { HUD, money } from '../theme';
 import { Button } from './ui';
 import type { Captain, Contract, ContractId, GameState, GoodId, PortId, Ship, ShipId } from '../sim/types';
 
@@ -568,7 +568,12 @@ function useTargetRect(targetId: string | null, stepIndex: number): DOMRect | nu
         return;
       }
       const raw = el.getBoundingClientRect();
-      if (!scrolledOnce && (raw.top < 0 || raw.bottom > window.innerHeight)) {
+      // Partly hidden counts as well as off the window: inside a scrolling panel (the phone's fleet
+      // sheet) the target could sit half under the panel's edge, and the card, placed against the
+      // visible sliver, then came down over the hidden part of it.
+      const seen = visibleRectOf(el);
+      const clipped = !seen || seen.height < raw.height - 2 || seen.width < raw.width - 2;
+      if (!scrolledOnce && (raw.top < 0 || raw.bottom > window.innerHeight || clipped)) {
         // Instant, never smooth. A smooth scroll leaves the element moving for a few hundred
         // milliseconds after it is measured, and the ring visibly lands in the wrong place and
         // then slides onto the control — measured drift of up to 275px on the steps that scroll.
@@ -645,7 +650,23 @@ function isObscured(el: Element): boolean {
  * commission it pointed at and "below" ran off the bottom of the window.
  */
 function placeCard(rect: DOMRect, cardW: number, cardH: number): { top: number; left: number } {
-  const W = window.innerWidth, H = window.innerHeight, M = 16, GAP = 16;
+  // The command deck docked along the bottom holds the end-turn seal: a card pointing at anything
+  // above the deck should not come down over it (on a phone the taller card did, and the seal could
+  // not be pressed). So the deck's top is tried as the floor first; but covering the target is
+  // worse than covering the deck, so when nothing clears both (a short phone sheet with its target
+  // low in it), the whole window is tried before falling back to a corner.
+  const deckTop = document.querySelector('.tr-command-deck')?.getBoundingClientRect().top;
+  const floors = deckTop !== undefined && deckTop > 0 && rect.bottom <= deckTop ? [deckTop, window.innerHeight] : [window.innerHeight];
+  for (const H of floors) {
+    const fit = fitCard(rect, cardW, cardH, H);
+    if (fit) return fit;
+  }
+  return cornerCard(rect, cardW, cardH, window.innerHeight);
+}
+
+/** Below, above, right, left of the target: the first that fits above the floor `H` without covering it. */
+function fitCard(rect: DOMRect, cardW: number, cardH: number, H: number): { top: number; left: number } | null {
+  const W = window.innerWidth, M = 16, GAP = 16;
   const w = Math.min(cardW, W - 2 * M);
   const clampX = (x: number) => Math.max(M, Math.min(x, W - M - w));
   const clampY = (y: number) => Math.max(M, Math.min(y, H - M - cardH));
@@ -656,7 +677,13 @@ function placeCard(rect: DOMRect, cardW: number, cardH: number): { top: number; 
     { top: clampY(rect.top), left: rect.left - GAP - w, ok: rect.left - GAP - w >= M },
   ];
   const fit = candidates.find(c => c.ok);
-  if (fit) return { top: fit.top, left: fit.left };
+  return fit ? { top: fit.top, left: fit.left } : null;
+}
+
+/** The screen corner that overlaps the target least. */
+function cornerCard(rect: DOMRect, cardW: number, cardH: number, H: number): { top: number; left: number } {
+  const W = window.innerWidth, M = 16;
+  const w = Math.min(cardW, W - 2 * M);
   const overlap = (x: number, y: number) =>
     Math.max(0, Math.min(x + w, rect.right) - Math.max(x, rect.left)) *
     Math.max(0, Math.min(y + cardH, rect.bottom) - Math.max(y, rect.top));
@@ -803,9 +830,9 @@ export default function GuidedTour({ view, plan, onFinish, onTargetChange, hidde
         position: 'fixed',
         zIndex: 61,
         ...ringBox,
-        borderRadius: 3,
-        border: `2px solid ${UI.brass}`,
-        boxShadow: `0 0 0 9999px ${SCRIM}`,
+        borderRadius: 12,
+        border: '2px solid var(--tr-brass-bright)',
+        boxShadow: `0 0 0 4px var(--tr-select-glow), 0 0 0 9999px ${SCRIM}`,
         pointerEvents: 'none',
         transition: 'all 0.2s ease',
       }
@@ -867,29 +894,38 @@ export default function GuidedTour({ view, plan, onFinish, onTargetChange, hidde
       <div
         ref={cardRef}
         style={cardStyle}
+        className="tr-hud-card tr-tour-card tr-card-enter"
         data-tour-step={String(stepIndex)}
         data-tour-target={targetId ?? ''}
         data-tour-passed={passedOver.join(',')}
         data-tour-done={done ? '1' : undefined}
       >
-        <p style={stepLabel}>
-          Guided run: {stepIndex + 1} of {steps.length}
-          {done ? ' · done' : ''}
+        <p style={stepLabel} className="tr-tour-step">
+          <span>
+            Guided run: {stepIndex + 1} of {steps.length}
+            {done ? ' · done' : ''}
+          </span>
+          <span className="tr-tour-pips" aria-hidden="true">
+            {steps.map((_, i) => (
+              <span key={i} className="tr-tour-pip" data-state={i === stepIndex ? 'now' : i < stepIndex ? 'done' : undefined} />
+            ))}
+          </span>
         </p>
         <h3 style={cardTitle}>{step.title}</h3>
         <p style={cardBody}>{bodyText}</p>
         <div style={footer}>
-          <Button tone="quiet" style={ghostButton} onClick={finish}>
+          <Button tone="quiet" className="tr-tour-ghost" style={ghostButton} onClick={finish}>
             {isLast ? 'Close' : 'Skip the tour'}
           </Button>
           <div style={{ display: 'flex', gap: '0.4rem' }}>
             {!isFirst && (
-              <Button style={plainButton} onClick={() => setStepIndex(i => Math.max(0, i - 1))}>
+              <Button className="tr-tour-plain" style={plainButton} onClick={() => setStepIndex(i => Math.max(0, i - 1))}>
                 Back
               </Button>
             )}
             <Button
               tone={isManual || ackLabel ? 'primary' : 'default'}
+              className={isManual || ackLabel ? 'tr-seal-btn' : 'tr-tour-plain'}
               style={isManual || ackLabel ? tourButton : plainButton}
               onClick={() => (isLast ? finish() : setStepIndex(i => Math.min(i + 1, steps.length - 1)))}
             >
@@ -906,7 +942,10 @@ export default function GuidedTour({ view, plan, onFinish, onTargetChange, hidde
 /* Chrome                                                                                         */
 /* -------------------------------------------------------------------------------------------- */
 
-const SCRIM = 'rgba(8, 12, 16, 0.74)';
+/* The card wears the HUD's card language (.tr-hud-card and .tr-tour-card in styles.css): parchment,
+   a brass hairline with a second one inset, a display-serif title over a sans body, the step as
+   pips, the primary action as a small wax seal. Its size and placement are unchanged. */
+const SCRIM = 'var(--tr-tour-scrim)';
 
 const CARD: React.CSSProperties = {
   position: 'fixed',
@@ -914,35 +953,35 @@ const CARD: React.CSSProperties = {
   width: '21rem',
   maxWidth: 'calc(100vw - 2rem)',
   boxSizing: 'border-box',
-  background: UI.panelRaised,
-  border: `1px solid ${UI.brass}`,
-  boxShadow: '0 10px 44px rgba(0,0,0,0.62)',
   padding: '1rem 1.1rem 0.9rem',
-  fontFamily: FONT.body,
-  color: UI.text,
+  fontFamily: HUD.fontUi,
+  color: HUD.hudText,
   transition: 'top 0.2s ease, left 0.2s ease',
 };
 
 const stepLabel: React.CSSProperties = {
-  fontFamily: FONT.data,
+  fontFamily: HUD.fontUi,
   fontSize: '0.6rem',
-  letterSpacing: '0.16em',
+  fontWeight: 600,
+  letterSpacing: '0.14em',
   textTransform: 'uppercase',
-  color: UI.textFaint,
+  color: HUD.hudTextSoft,
   margin: '0 0 0.4rem',
 };
 
 const cardTitle: React.CSSProperties = {
-  fontFamily: FONT.display,
-  fontSize: '1.05rem',
-  color: UI.brass,
+  fontFamily: HUD.fontDisplay,
+  fontSize: '1.1rem',
+  fontWeight: 600,
+  lineHeight: 1.25,
+  color: HUD.hudText,
   margin: '0 0 0.5rem',
 };
 
 const cardBody: React.CSSProperties = {
   fontSize: '0.84rem',
   lineHeight: 1.55,
-  color: UI.textSoft,
+  color: HUD.hudTextSoft,
   margin: '0 0 0.9rem',
 };
 
@@ -956,5 +995,5 @@ const footer: React.CSSProperties = {
 // The card's buttons are kit Buttons (ui.tsx), a size smaller than the game's; the default ones sit
 // on the panel colour so they stand off the raised card.
 const tourButton: React.CSSProperties = { fontSize: '0.76rem' };
-const plainButton: React.CSSProperties = { ...tourButton, backgroundColor: UI.panel };
+const plainButton: React.CSSProperties = tourButton;
 const ghostButton: React.CSSProperties = { ...tourButton, borderColor: 'transparent', padding: '0.35rem 0.2rem' };

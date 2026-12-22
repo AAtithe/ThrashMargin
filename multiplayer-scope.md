@@ -1328,3 +1328,21 @@ one constant each (`CLOSE_OUT_MS`, the House's `onlineMatch.ts`, Fireline's `onl
   added column reaching a database that lacks only it; 1,721 checks). In real browsers with the emails
   caught locally: one email, to the person missing alone, not to someone who sat down a moment late, and
   the bar saying so (4 checks); the main three-browser House drive unchanged (30).
+
+### 2026-12-22: Merged with main: the Tea Race's phase 3, Fireline's spies
+
+- **The Tea Race**: main's phase 3 (the Command Deck, contested quays, privateers, port upgrades) added
+  orders the online check did not know: `BID_BERTH`, `HIRE_ESCORT`, `TAKE_MARQUE`, `RAID`, `UPGRADE_PORT`,
+  `STORE_CARGO`, `TAKE_CARGO` and `COMPOUND` would have been refused in every online game. They are in the
+  check now (a berth bid's amount as a sum of money), and `scripts/drive.ts` reads the game's own order list
+  and fails while any is missing (proved by leaving one out). Two whole online games on the full preset send
+  the new orders through the check as a browser would (escorts, letters of marque and raids were taken;
+  the computer's chooser picked no port upgrade or berth bid, which the shape test covers). The screen took
+  main's new layout, with the match bar, this browser's captain as the viewer everywhere main reads one, and
+  the online alert carried into it.
+- **Fireline**: main's spy rebuild wrote its messages the single-player way (`if (owner === 0) log(...)`),
+  so online the second person would never have heard of their own Spy. Every one now goes to the side it
+  concerns (`tell`), as do the stolen-research, research-finished and fuel messages main had also written
+  that way: against the computer exactly the old lines, so battles replay unchanged. A section in
+  `drive-lockstep.ts` holds it. A computer commander's attack wave is never read for a side a person plays.
+  Grand War's diplomacy keeps the single-player voice: an online battle is never a Grand War.

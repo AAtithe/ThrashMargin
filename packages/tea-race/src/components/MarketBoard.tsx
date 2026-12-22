@@ -13,7 +13,8 @@
 import { GOOD_BY_ID, portName } from '../sim/content';
 import { bestSpreads, roundsLeft, VOYAGE_ROUNDS } from '../sim/voyage';
 import { FONT, UI, money } from '../theme';
-import { Empty, Label, Panel, bodySmall, dataText } from './ui';
+import { Empty, Label, Panel, bodySmall, dataText, tile } from './ui';
+import { GoodIcon } from './Art';
 import type { GameState, Ship } from '../sim/types';
 
 export default function MarketBoard({
@@ -34,6 +35,7 @@ export default function MarketBoard({
 
   return (
     <Panel
+      collapseId="market"
       title="The market"
       aside={
         <Label>
@@ -72,7 +74,7 @@ export default function MarketBoard({
                 style={row}
                 onClick={() => onPortClick(sp.to)}
               >
-                <span style={{ ...swatch, background: GOOD_BY_ID[sp.good]?.colour ?? UI.textFaint }} />
+                <GoodIcon good={sp.good} size={18} />
                 <span style={{ color: UI.text, minWidth: '5rem' }}>{GOOD_BY_ID[sp.good]?.name}</span>
                 <span style={{ ...dataText, color: UI.textFaint }}>
                   {money(sp.buy)} → {portName(sp.to)}
@@ -95,7 +97,7 @@ export default function MarketBoard({
             style={row}
             onClick={() => onPortClick(sp.from)}
           >
-            <span style={{ ...swatch, background: GOOD_BY_ID[sp.good]?.colour ?? UI.textFaint }} />
+            <GoodIcon good={sp.good} size={18} />
             <span style={{ color: UI.text, minWidth: '5rem' }}>{GOOD_BY_ID[sp.good]?.name}</span>
             <span style={{ ...dataText, color: UI.textFaint }}>
               {portName(sp.from)} → {portName(sp.to)}
@@ -124,22 +126,16 @@ function bestBuyers(state: GameState, good: string) {
 
 const row: React.CSSProperties = {
   display: 'flex',
-  alignItems: 'baseline',
-  gap: '0.4rem',
+  alignItems: 'center',
+  gap: '0.45rem',
   width: '100%',
-  background: 'transparent',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  padding: '0.3rem 0.4rem',
-  fontFamily: FONT.body,
+  ...tile,
+  boxShadow: 'none',
+  minHeight: 40,
+  padding: '0.35rem 0.55rem',
+  color: UI.text,
+  fontFamily: FONT.ui,
   fontSize: '0.78rem',
   cursor: 'pointer',
   textAlign: 'left',
-};
-
-const swatch: React.CSSProperties = {
-  width: '0.5rem',
-  height: '0.5rem',
-  borderRadius: 1,
-  flex: '0 0 auto',
 };

@@ -38,8 +38,12 @@
   --ui-press: rgba(60, 45, 20, 0.14);
 
   /* UI kit (lib/kit.css). Every line is a --ui-* reference, so the dark block below needs none. */
-  --kit-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --kit-radius: 2px;
+  /* Two voices only: a refined book serif for names and headings, a humanist sans for everything a
+     player reads at a glance, figures tabular. System fonts only (the CSP allows no font hosts). */
+  --tr-font-display: "Iowan Old Style", "Charter", "Bitstream Charter", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --tr-font-ui: "Seravek", "Avenir Next", "Segoe UI Variable Text", "Segoe UI", Inter, "Noto Sans", Ubuntu, Cantarell, system-ui, sans-serif;
+  --kit-font: var(--tr-font-ui);
+  --kit-radius: 8px;
   --kit-font-size: 0.82rem;
   --kit-font-size-small: 0.74rem;
   --kit-pad: 0.35rem 0.65rem;
@@ -56,6 +60,137 @@
   --kit-danger: var(--ui-bad);
   --kit-hover: var(--ui-hover);
   --kit-press: var(--ui-press);
+
+  /*
+   * The Command Deck (tea-race-command-deck-design.md): a golden-age-of-sail chart table. theme.ts
+   * hands these out as HUD.*. Light mode is the table in sunlight. --tr-hud-text, -soft, -accent,
+   * --tr-gain and --tr-loss all clear WCAG AA (4.5:1) on --tr-hud-panel and --tr-hud-slot;
+   * --tr-on-wood clears it on both wood stops, --tr-on-seal on both seal stops, and --tr-wood-edge
+   * on both brass stops (the plate and the hotkey badge).
+   */
+  --tr-sea-deep: #1d5878;
+  --tr-sea-mid: #2c86a6;
+  --tr-sea-shallow: #5cc6c2;
+  --tr-sea-foam: #eef8f1;
+  --tr-sand: #e9d39e;
+  --tr-jungle: #4d8038;
+  --tr-jungle-dark: #2c5424;
+  --tr-wood: #8a5a32;
+  --tr-wood-dark: #5c381b;
+  --tr-wood-edge: #3a2210;
+  --tr-wood-grain: rgba(42, 22, 8, 0.16);
+  --tr-wood-shine: rgba(255, 236, 200, 0.22);
+  --tr-brass: #c8963a;
+  --tr-brass-bright: #e8c574;
+  --tr-rope: #c9a86a;
+  --tr-rope-dark: #8c6c38;
+  --tr-seal: #b3302a;
+  --tr-seal-dark: #6e1712;
+  --tr-hud-panel: #f8f1e0;
+  --tr-hud-slot: #efe3c6;
+  --tr-hud-text: #2b1c0e;
+  --tr-hud-text-soft: #5c4630;
+  --tr-hud-accent: #7a4b0c;
+  --tr-on-wood: #fff6e2;
+  --tr-on-seal: #fff4dc;
+  --tr-gain: #2c6527;
+  --tr-loss: #a12d27;
+  --tr-select: #f2c94c;
+  --tr-select-glow: rgba(242, 201, 76, 0.45);
+  --tr-gain-glow: rgba(44, 101, 39, 0.35);
+  --tr-loss-glow: rgba(161, 45, 39, 0.35);
+  --tr-float-halo: rgba(255, 248, 230, 0.92);
+  --tr-hud-shadow: rgba(40, 22, 8, 0.35);
+  /* The portraits' sky and canvas. */
+  --tr-sky: #cde8ea;
+  --tr-sky-high: #f4ead0;
+  --tr-sail: #fbf4e2;
+  --tr-sail-shade: #ddcca6;
+  /* Round two: the premium layer. Cards, hairlines, layered shadows, lacquered buttons, coins. */
+  --tr-card: #f8f1e0;
+  --tr-card-raised: #fffaf0;
+  --tr-hairline: #d3b97f;
+  --tr-hairline-soft: rgba(160, 120, 50, 0.22);
+  --tr-btn-top: #925f33;
+  --tr-btn-bottom: #6f4420;
+  /* Round 13: a disabled command's muted lacquer (bleached wood), and its label and reason text. */
+  --tr-btn-off-top: #d9c7a4;
+  --tr-btn-off-bottom: #c6b089;
+  --tr-btn-off-edge: #a08a66;
+  --tr-btn-off-shine: rgba(255, 255, 255, 0.5);
+  --tr-btn-off-bevel: rgba(60, 36, 12, 0.18);
+  --tr-btn-off-text: #4a3520;
+  --tr-btn-off-reason: #3a2715;
+  --tr-chip: #e9cf8f;
+  --tr-coin: #e3b44a;
+  --tr-coin-dark: #9a6a12;
+  --tr-specular: rgba(255, 255, 255, 0.55);
+  --tr-specular-soft: rgba(255, 255, 255, 0.7);
+  --tr-shadow-contact: rgba(60, 36, 12, 0.18);
+  --tr-shadow-ambient: rgba(60, 36, 12, 0.22);
+  --tr-bevel-dark: rgba(30, 15, 4, 0.35);
+  --tr-seal-glow: rgba(200, 52, 42, 0.45);
+  --tr-quiet-rule: rgba(110, 80, 40, 0.28);
+  /* Round three. The chart's drifting cloud shadows and its edge vignette (MapView reads these). */
+  --tr-cloud-shadow: rgba(18, 46, 64, 0.16);
+  --tr-vignette: rgba(30, 22, 10, 0.22);
+  /* Dark mode warms the chrome with lantern light; by day there is none. */
+  --tr-lantern: rgba(255, 210, 130, 0);
+  --tr-lantern-soft: rgba(255, 210, 130, 0);
+  /* The guided run's dimming around its spotlight. */
+  --tr-tour-scrim: rgba(28, 20, 10, 0.58);
+  /* The closing scenes: sunrise for a win, fog for a loss. */
+  --tr-dawn-top: #7fb5cf;
+  --tr-dawn-mid: #f2c99a;
+  --tr-dawn-low: #f7a868;
+  --tr-sun: #fff1c4;
+  --tr-sun-glow: rgba(255, 226, 150, 0.42);
+  --tr-dawn-cloud: rgba(255, 236, 214, 0.85);
+  --tr-scene-silhouette: #3c3a3c;
+  --tr-scene-shadow: rgba(10, 30, 45, 0.3);
+  --tr-fog-top: #c9cdc9;
+  --tr-fog-low: #e4e3dc;
+  --tr-fog: rgba(244, 243, 237, 0.92);
+  --tr-fog-sea-top: #98a6a6;
+  --tr-fog-sea-low: #6c7b7d;
+  /* Round four (tea-race-element-design.md 2.3 and 2.5). Two-tone marks on the sea: a dark keyline
+     under every coloured mark on the water, so it clears 3:1 on at least one tone on every band. */
+  --tr-select-edge: #3a2210;
+  --tr-label-halo: rgba(248, 241, 224, 0.86);
+  /* The chart's own colours, which replace the fixed CHART palette in both modes. */
+  --tr-tea: #f3c35a;
+  --tr-tea-ink: #7a4b0c;
+  --tr-race: #f3c35a;
+  --tr-struck: #8b8f93;
+  /* A fort's stone on the chart (walls and towers). */
+  --tr-fort-stone: #c9a86a;
+  /* The minimap's veil over the part of the chart off screen. */
+  --tr-minimap-veil: rgba(8, 22, 36, 0.55);
+  --tr-damage: #b3261e;
+  --tr-storm: #eef2f4;
+  --tr-storm-ink: #3d4a57;
+  --tr-storm-cell: #1c2632;
+  --tr-lightning: #fff6c8;
+  --tr-pirate: #1e1410;
+  --tr-pirate-bone: #efe3c6;
+  --tr-pirate-lane: #4a0f0b;
+  --tr-wind: #e8c574;
+  --tr-calm: #a12d27;
+  --tr-errand: #2f6fb8;
+  --tr-rival-ring: #fff6e2;
+  /* The deep-water band (far ocean) under the mid sea. */
+  --tr-sea-abyss: #154866;
+  /* The bake's relief: north-west shore light, south-east shade, the land's shadow on the water. */
+  --tr-relief-light: rgba(255, 248, 220, 0.35);
+  --tr-relief-shade: rgba(20, 40, 10, 0.3);
+  --tr-land-shadow: rgba(10, 30, 40, 0.28);
+  /* Captain colours as text (theme.ts captainInk): AA on the card in each mode. */
+  --tr-cap-ink-1: #7f5310;
+  --tr-cap-ink-2: #2b675f;
+  --tr-cap-ink-3: #a0323b;
+  --tr-cap-ink-4: #4a5296;
+  --tr-cap-ink-5: #56601c;
+  --tr-cap-ink-6: #7e4672;
 }
 :root[data-theme="dark"] {
   --ui-ground: #0d1419;
@@ -83,11 +218,126 @@
   --ui-bad-rule: rgba(208, 114, 123, 0.4);
   --ui-hover: rgba(230, 221, 201, 0.07);
   --ui-press: rgba(230, 221, 201, 0.14);
+
+  /* The Command Deck by lantern light. */
+  --tr-sea-deep: #0a1c2b;
+  --tr-sea-mid: #12394f;
+  --tr-sea-shallow: #1f6b74;
+  --tr-sea-foam: #a8d2cc;
+  --tr-sand: #8a744d;
+  --tr-jungle: #2f5a2e;
+  --tr-jungle-dark: #19381c;
+  --tr-wood: #5a3a1f;
+  --tr-wood-dark: #2e1a0b;
+  --tr-wood-edge: #140a03;
+  --tr-wood-grain: rgba(0, 0, 0, 0.28);
+  --tr-wood-shine: rgba(255, 210, 140, 0.14);
+  --tr-brass: #c9953f;
+  --tr-brass-bright: #f0cc78;
+  --tr-rope: #8f7448;
+  --tr-rope-dark: #4f3d22;
+  --tr-seal: #b83a2f;
+  --tr-seal-dark: #6a1a13;
+  --tr-hud-panel: #231910;
+  --tr-hud-slot: #170f08;
+  --tr-hud-text: #f2e3c4;
+  --tr-hud-text-soft: #c9b08a;
+  --tr-hud-accent: #e8b860;
+  --tr-on-wood: #f8eacb;
+  --tr-on-seal: #fff1d6;
+  --tr-gain: #93c977;
+  --tr-loss: #ec8a7c;
+  --tr-select: #ffd866;
+  --tr-select-glow: rgba(255, 216, 102, 0.4);
+  --tr-gain-glow: rgba(147, 201, 119, 0.35);
+  --tr-loss-glow: rgba(236, 138, 124, 0.35);
+  --tr-float-halo: rgba(12, 7, 2, 0.88);
+  --tr-hud-shadow: rgba(0, 0, 0, 0.6);
+  --tr-sky: #1b2c3c;
+  --tr-sky-high: #3a2e22;
+  --tr-sail: #dccdaa;
+  --tr-sail-shade: #a6957a;
+  --tr-card: #231910;
+  --tr-card-raised: #2c2016;
+  --tr-hairline: #6e5532;
+  --tr-hairline-soft: rgba(240, 204, 120, 0.14);
+  --tr-btn-top: #704a28;
+  --tr-btn-bottom: #3b2311;
+  --tr-btn-off-top: #3d3125;
+  --tr-btn-off-bottom: #2b2219;
+  --tr-btn-off-edge: #120b05;
+  --tr-btn-off-shine: rgba(255, 236, 200, 0.1);
+  --tr-btn-off-bevel: rgba(0, 0, 0, 0.4);
+  --tr-btn-off-text: #c4af8a;
+  --tr-btn-off-reason: #dccaa6;
+  --tr-chip: #d9b56a;
+  --tr-coin: #f0c35a;
+  --tr-coin-dark: #8a5d0e;
+  --tr-specular: rgba(255, 236, 200, 0.22);
+  --tr-specular-soft: rgba(255, 230, 180, 0.08);
+  --tr-shadow-contact: rgba(0, 0, 0, 0.55);
+  --tr-shadow-ambient: rgba(0, 0, 0, 0.66);
+  --tr-bevel-dark: rgba(0, 0, 0, 0.45);
+  --tr-seal-glow: rgba(255, 120, 90, 0.4);
+  --tr-quiet-rule: rgba(240, 204, 120, 0.2);
+  --tr-cloud-shadow: rgba(0, 4, 10, 0.32);
+  --tr-vignette: rgba(0, 0, 0, 0.5);
+  /* Lantern light: a warm glow on the rails' inner edge and under the cards. */
+  --tr-lantern: rgba(255, 176, 84, 0.22);
+  --tr-lantern-soft: rgba(255, 176, 84, 0.09);
+  --tr-tour-scrim: rgba(4, 7, 10, 0.74);
+  --tr-dawn-top: #1d2c48;
+  --tr-dawn-mid: #7a4a4a;
+  --tr-dawn-low: #d98a4e;
+  --tr-sun: #ffd98a;
+  --tr-sun-glow: rgba(255, 190, 110, 0.32);
+  --tr-dawn-cloud: rgba(120, 80, 84, 0.8);
+  --tr-scene-silhouette: #0e0f14;
+  --tr-scene-shadow: rgba(0, 0, 0, 0.45);
+  --tr-fog-top: #232a30;
+  --tr-fog-low: #3a4146;
+  --tr-fog: rgba(110, 120, 124, 0.55);
+  --tr-fog-sea-top: #1c2529;
+  --tr-fog-sea-low: #0d1316;
+  --tr-select-edge: #0a0602;
+  --tr-label-halo: rgba(10, 16, 22, 0.86);
+  --tr-tea: #e0ae55;
+  --tr-tea-ink: #e8b860;
+  --tr-race: #e0ae55;
+  --tr-struck: #7d858c;
+  /* Lit stone, so forts do not sink into the dark land. */
+  --tr-fort-stone: #bf9f68;
+  --tr-minimap-veil: rgba(0, 0, 0, 0.62);
+  --tr-damage: #ff8f80;
+  --tr-storm: #8fa0ad;
+  --tr-storm-ink: #0b1620;
+  --tr-storm-cell: #04080c;
+  --tr-lightning: #fff2b0;
+  --tr-pirate: #120a06;
+  --tr-pirate-bone: #efe3c6;
+  --tr-pirate-lane: #ff9a8a;
+  --tr-wind: #f0cc78;
+  --tr-calm: #ec8a7c;
+  --tr-errand: #8fb6ea;
+  --tr-rival-ring: #f2e3c4;
+  --tr-sea-abyss: #06131e;
+  --tr-relief-light: rgba(255, 214, 150, 0.16);
+  --tr-relief-shade: rgba(0, 0, 0, 0.5);
+  --tr-land-shadow: rgba(0, 0, 0, 0.55);
+  --tr-cap-ink-1: #d9a05b;
+  --tr-cap-ink-2: #6fa8a0;
+  --tr-cap-ink-3: #d77a83;
+  --tr-cap-ink-4: #8d94c4;
+  --tr-cap-ink-5: #a8b06a;
+  --tr-cap-ink-6: #c08fb4;
 }
 
 body {
   background: var(--ui-ground);
   color: var(--ui-text);
+  font-family: var(--tr-font-ui);
+  /* Figures line up in every column and counter. */
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 * {
@@ -170,12 +420,9 @@ button:focus:not(:focus-visible) {
   }
 }
 
-/* Event cards stack above the floating turn bar rather than over it. */
-.tr-event-stack { bottom: calc(0.9rem + 72px); }
-@media (max-width: 720px) {
-  /* On a phone the turn bar is docked along the foot of the screen (GameScreen's turnBarDocked). */
-  .tr-event-stack { bottom: calc(0.9rem + 84px); }
-}
+/* Event cards stack above the command deck: --tr-deck-h is the deck's measured height, set on the
+   game screen's root by GameScreen (useDeckHeight). The fallback is for a screen with no deck. */
+.tr-event-stack { bottom: calc(0.9rem + var(--tr-deck-h, 72px)); }
 
 /*
  * The panels over the chart (GameScreen's usePanelLayout holds the same widths). They slide in from
@@ -190,8 +437,11 @@ button:focus:not(:focus-visible) {
   display: flex;
   flex-direction: column;
   background: var(--ui-ground);
-  border: 1px solid var(--ui-rule-strong);
-  box-shadow: 0 14px 40px var(--ui-shadow);
+  /* A soft card: a fine brass hairline, a 12px corner, a tight contact shadow and a wide ambient one. */
+  border: 1px solid var(--tr-hairline);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px var(--tr-shadow-contact), 0 18px 44px -12px var(--tr-shadow-ambient);
   visibility: hidden;
   transition: transform 0.25s ease, visibility 0s linear 0.25s;
 }
@@ -216,6 +466,7 @@ button:focus:not(:focus-visible) {
     width: auto;
     height: 58%;
     border-width: 1px 0 0;
+    border-radius: 14px 14px 0 0;
     transform: translateY(calc(100% + 20px));
   }
   .tr-launcher { font-size: 0.8rem !important; padding: 0.35rem 0.55rem !important; }
@@ -237,7 +488,6 @@ button:focus:not(:focus-visible) {
     line-clamp: 2;
     overflow: hidden;
   }
-  .tr-era-track { flex: 1 1 90px !important; min-width: 90px !important; }
   .tr-header { padding: 0.4rem 0.7rem !important; gap: 0.4rem !important; }
   .tr-header button { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; }
 }
@@ -277,4 +527,1992 @@ button:focus:not(:focus-visible) {
 }
 .tr-drift {
   animation: tr-drift 5s ease-in-out infinite;
+}
+
+
+/* ==========================================================================================
+ * The Command Deck HUD (tea-race-command-deck-design.md), round two: restraint.
+ *
+ *   - Carved wood only on the outer rails (.tr-hud-rail, and the header and command deck, which
+ *     wear .tr-hud-frame). Rivets on the rails' corners only.
+ *   - Everything inside is a soft parchment card: a fine brass hairline, 12px corners, a tight
+ *     contact shadow under a wide ambient one.
+ *   - Two type voices: --tr-font-display (names, headings) and --tr-font-ui (controls and figures,
+ *     tabular). No monospace in the HUD.
+ *
+ * Contrast-audit note (scripts/ui-check/audit.cjs measures text against every gradient stop in its
+ * ancestors' background-image): text sits on solid faces or on gradients whose every stop clears
+ * AA. The wood, grain and rivets of a rail are painted on its ::before, masked to the border ring;
+ * the seal's highlight and glow are pseudo-elements below its text (isolation: isolate).
+ *
+ * Motion: every duration reads --tm-motion (1, 0.4 or 0, set by lib/motion.ts on <html
+ * data-motion>); every animation stops outright under data-motion="off" and prefers-reduced-motion.
+ * ========================================================================================== */
+
+/* ---- Type ---------------------------------------------------------------------------------- */
+
+.tr-display { font-family: var(--tr-font-display); font-weight: 600; letter-spacing: 0.005em; }
+.tr-ui { font-family: var(--tr-font-ui); }
+.tr-num { font-family: var(--tr-font-ui); font-variant-numeric: tabular-nums lining-nums; }
+/* A small tracked label above a figure or a section ("MONEY", "ORDERS"). */
+.tr-eyebrow {
+  font-family: var(--tr-font-ui);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tr-hud-text-soft);
+}
+
+/* ---- Cards (the default .tr-hud-frame) ----------------------------------------------------- */
+
+.tr-hud-frame,
+.tr-hud-card {
+  --tr-frame: 0px;
+  position: relative;
+  border: 1px solid var(--tr-hairline);
+  border-radius: 12px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font-family: var(--tr-font-ui);
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    0 1px 2px var(--tr-shadow-contact),
+    0 16px 36px -12px var(--tr-shadow-ambient);
+}
+/* Historically "rope edging": now a card with a second, softer hairline just inside the first. */
+.tr-hud-frame--rope {
+  box-shadow:
+    inset 0 0 0 3px var(--tr-card),
+    inset 0 0 0 4px var(--tr-hairline-soft),
+    0 1px 2px var(--tr-shadow-contact),
+    0 16px 36px -12px var(--tr-shadow-ambient);
+}
+
+/* ---- Rails: the carved wood around the screen's edges -------------------------------------- */
+
+.tr-hud-rail,
+.tr-hud-frame.tr-header,
+.tr-hud-frame.tr-command-deck {
+  --tr-frame: 5px;
+  position: relative;
+  border: var(--tr-frame) solid transparent;
+  background-color: var(--tr-card);
+  background-clip: padding-box;
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline),
+    inset 0 1px 0 1px var(--tr-specular-soft),
+    0 0 0 1px var(--tr-wood-edge),
+    0 6px 22px -6px var(--tr-shadow-ambient);
+}
+.tr-hud-rail::before,
+.tr-hud-frame.tr-header::before,
+.tr-hud-frame.tr-command-deck::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--tr-frame));
+  padding: var(--tr-frame);
+  border-radius: inherit;
+  pointer-events: none;
+  /* Brass rivets at the four corners, a varnish highlight, a whisper of grain, and the wood. */
+  background:
+    radial-gradient(circle at 45% 40%, var(--tr-brass-bright) 0 0.9px, var(--tr-brass) 1.7px, var(--tr-wood-edge) 2.2px, transparent 2.6px) left 0 top 0 / 10px 10px no-repeat,
+    radial-gradient(circle at 45% 40%, var(--tr-brass-bright) 0 0.9px, var(--tr-brass) 1.7px, var(--tr-wood-edge) 2.2px, transparent 2.6px) right 0 top 0 / 10px 10px no-repeat,
+    radial-gradient(circle at 45% 40%, var(--tr-brass-bright) 0 0.9px, var(--tr-brass) 1.7px, var(--tr-wood-edge) 2.2px, transparent 2.6px) left 0 bottom 0 / 10px 10px no-repeat,
+    radial-gradient(circle at 45% 40%, var(--tr-brass-bright) 0 0.9px, var(--tr-brass) 1.7px, var(--tr-wood-edge) 2.2px, transparent 2.6px) right 0 bottom 0 / 10px 10px no-repeat,
+    linear-gradient(180deg, var(--tr-wood-shine), transparent 60%),
+    repeating-linear-gradient(92deg, transparent 0 9px, var(--tr-wood-grain) 9px 9.6px, transparent 9.6px 23px),
+    linear-gradient(180deg, var(--tr-wood), var(--tr-wood-dark));
+  -webkit-mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(white 0 0) content-box exclude, linear-gradient(white 0 0);
+}
+
+/* ---- Brass name plate ---------------------------------------------------------------------- */
+
+.tr-hud-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.18rem 0.75rem;
+  border: 1px solid var(--tr-coin-dark);
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--tr-brass-bright), var(--tr-brass) 60%, var(--tr-brass-bright));
+  background-color: var(--tr-brass);
+  color: var(--tr-wood-edge);
+  font-family: var(--tr-font-ui);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 var(--tr-specular);
+  box-shadow: inset 0 1px 0 var(--tr-specular), 0 1px 2px var(--tr-shadow-contact);
+  white-space: nowrap;
+}
+
+/* ---- Counters (the resource bar) ----------------------------------------------------------- */
+
+/*
+ * <span class="tr-hud-counter">
+ *   <span class="tr-hud-counter__icon"><IconCoin /></span>
+ *   <span class="tr-hud-counter__label">Money</span>
+ *   <span class="tr-hud-counter__value tr-num">£1,240</span>
+ * </span>
+ * The icon is optional; without it the label sits over the value alone.
+ */
+.tr-hud-counter {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, auto);
+  grid-template-rows: auto auto;
+  column-gap: 0.5rem;
+  align-items: center;
+  padding: 0.24rem 0.85rem 0.28rem 0.32rem;
+  border: 1px solid var(--tr-brass);
+  border-radius: 12px;
+  background-color: var(--tr-hud-slot);
+  color: var(--tr-hud-text);
+  font-family: var(--tr-font-ui);
+  white-space: nowrap;
+  min-width: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline-soft),
+    inset 0 1px 3px var(--tr-shadow-contact),
+    0 1px 0 var(--tr-specular-soft);
+}
+.tr-hud-counter:not(:has(.tr-hud-counter__icon)) { padding-left: 0.85rem; grid-template-columns: minmax(0, auto); }
+.tr-hud-counter__icon {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--tr-coin-dark);
+  background: radial-gradient(circle at 38% 32%, var(--tr-brass-bright), var(--tr-brass) 70%);
+  color: var(--tr-wood-edge);
+  box-shadow: inset 0 1px 0 var(--tr-specular), 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-hud-counter__label {
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--tr-hud-text-soft);
+  line-height: 1.1;
+}
+.tr-hud-counter__value {
+  font-size: 1.02rem;
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--tr-hud-text);
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tr-hud-counter__value small { font-size: 0.72em; font-weight: 500; color: var(--tr-hud-text-soft); }
+/* Money, shares, ships and a claim never give up width: the money figure once read "£4..." at 1280.
+   Only the season and the stage, which carry words, shrink (and ellipsise) when the bar is short; the
+   season's wind phrase goes first, below 1400px (it stays in the figure's title). */
+.tr-hud-counter--money { flex-shrink: 0; }
+@media (min-width: 641px) {
+  .tr-hud-counter { flex-shrink: 0; }
+  .tr-hud-counter--season,
+  button.tr-hud-counter--button { flex-shrink: 1; }
+}
+@media (max-width: 1400px) {
+  .tr-hud-counter--season .tr-hud-counter__value small { display: none; }
+}
+/* Narrower still, the season is its compass medallion alone (name and wind in its title), rather
+   than a sliver reading "S". */
+@media (max-width: 1180px) {
+  .tr-hud-counter--season { padding-right: 0.32rem; column-gap: 0; }
+  .tr-hud-counter--season .tr-hud-counter__label,
+  .tr-hud-counter--season .tr-hud-counter__value { display: none; }
+}
+
+/* ---- Command-card buttons ------------------------------------------------------------------ */
+
+/* Lacquered wood with a lit top edge and an inner bevel. Put an icon (Icon* in Art.tsx) above the
+   label, and the hotkey in a child <span class="tr-hud-key">. */
+.tr-hud-btn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.35rem 0.4rem;
+  border: 1px solid var(--tr-wood-edge);
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--tr-btn-top), var(--tr-btn-bottom));
+  background-color: var(--tr-btn-bottom);
+  color: var(--tr-on-wood);
+  font: 600 0.74rem/1.15 var(--tr-font-ui);
+  letter-spacing: 0.01em;
+  text-align: center;
+  text-shadow: 0 -1px 0 var(--tr-bevel-dark);
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular),
+    inset 0 0 0 1px var(--tr-wood-shine),
+    inset 0 -2px 0 var(--tr-bevel-dark),
+    0 1px 1px var(--tr-shadow-contact),
+    0 5px 12px -4px var(--tr-shadow-ambient);
+  transition:
+    transform calc(160ms * var(--tm-motion, 1)) cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow calc(160ms * var(--tm-motion, 1)) ease,
+    filter calc(160ms * var(--tm-motion, 1)) ease;
+}
+.tr-hud-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(-1px);
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular),
+    inset 0 0 0 1px var(--tr-wood-shine),
+    inset 0 -2px 0 var(--tr-bevel-dark),
+    0 0 0 3px var(--tr-select-glow),
+    0 8px 16px -6px var(--tr-shadow-ambient);
+}
+.tr-hud-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.97);
+  filter: brightness(0.97);
+  box-shadow: inset 0 2px 5px var(--tr-bevel-dark), 0 0 0 transparent;
+  transition-duration: calc(60ms * var(--tm-motion, 1));
+}
+.tr-hud-btn[aria-pressed="true"] {
+  border-color: var(--tr-brass-bright);
+  box-shadow: inset 0 2px 5px var(--tr-bevel-dark), 0 0 0 2px var(--tr-select);
+}
+.tr-hud-btn:focus-visible,
+.tr-hud-primary:focus-visible {
+  outline: 2px solid var(--tr-select);
+  outline-offset: 3px;
+}
+/* Disabled reads as quiet, not broken: a flat parchment tile with a soft rule, its text soft. */
+.tr-hud-btn:disabled,
+.tr-hud-btn[aria-disabled="true"] {
+  cursor: default;
+  background: none;
+  background-color: var(--tr-hud-slot);
+  border-color: var(--tr-quiet-rule);
+  color: var(--tr-hud-text-soft);
+  text-shadow: none;
+  opacity: 1;
+  filter: none;
+  box-shadow: inset 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-hud-btn svg,
+.tr-hud-btn .tr-hud-icon {
+  display: block;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 -1px 0 var(--tr-bevel-dark));
+}
+.tr-hud-btn:disabled svg,
+.tr-hud-btn[aria-disabled="true"] svg { filter: none; opacity: 0.7; }
+/* The hotkey: a small engraved brass chip in the top-left corner. */
+.tr-hud-key {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--tr-brass-bright), var(--tr-chip));
+  background-color: var(--tr-chip);
+  color: var(--tr-wood-edge);
+  font: 700 0.56rem/15px var(--tr-font-ui);
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-shadow: 0 1px 0 var(--tr-specular);
+  box-shadow: inset 0 1px 1px var(--tr-bevel-dark), 0 1px 0 var(--tr-wood-shine);
+  pointer-events: none;
+}
+.tr-hud-btn:disabled .tr-hud-key,
+.tr-hud-btn[aria-disabled="true"] .tr-hud-key {
+  background: none;
+  background-color: transparent;
+  border: 1px solid var(--tr-quiet-rule);
+  color: var(--tr-hud-text-soft);
+  line-height: 13px;
+  text-shadow: none;
+  box-shadow: none;
+}
+
+/* ---- The end-turn seal: the hero ----------------------------------------------------------- */
+
+.tr-hud-primary {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: 96px;
+  min-height: 56px;
+  padding: 0.55rem 1.3rem;
+  border: 2px solid var(--tr-brass);
+  border-radius: 16px;
+  background: radial-gradient(130% 150% at 50% 0%, var(--tr-seal) 0%, var(--tr-seal) 42%, var(--tr-seal-dark) 100%);
+  background-color: var(--tr-seal-dark);
+  color: var(--tr-on-seal);
+  font: 700 1.02rem/1.2 var(--tr-font-display);
+  letter-spacing: 0.02em;
+  /* Embossed: a dark edge above the letters, a lit one below. */
+  text-shadow: 0 -1px 0 var(--tr-bevel-dark), 0 1px 0 var(--tr-specular-soft);
+  cursor: pointer;
+  box-shadow:
+    inset 0 0 0 1px var(--tr-brass-bright),
+    inset 0 -5px 12px var(--tr-bevel-dark),
+    0 0 0 1px var(--tr-wood-edge),
+    0 2px 2px var(--tr-shadow-contact),
+    0 12px 26px -8px var(--tr-shadow-ambient);
+  transition:
+    transform calc(180ms * var(--tm-motion, 1)) cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow calc(180ms * var(--tm-motion, 1)) ease,
+    filter calc(180ms * var(--tm-motion, 1)) ease;
+}
+/* The specular highlight on the wax, under the letters: a soft sheen, no hard edge. */
+.tr-hud-primary::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px 4% 45% 4%;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 70% 100% at 50% 0%, var(--tr-specular), transparent 75%);
+  opacity: 0.8;
+  pointer-events: none;
+}
+/* The glow it breathes when ready (see --ready). */
+.tr-hud-primary::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 0 var(--tr-seal-glow);
+  opacity: 0;
+  pointer-events: none;
+}
+.tr-hud-primary:hover:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(-1px);
+  filter: brightness(1.06) saturate(1.05);
+  border-color: var(--tr-brass-bright);
+}
+.tr-hud-primary:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.97);
+  transition-duration: calc(70ms * var(--tm-motion, 1));
+  box-shadow:
+    inset 0 0 0 1px var(--tr-brass-bright),
+    inset 0 3px 10px var(--tr-bevel-dark),
+    0 0 0 1px var(--tr-wood-edge),
+    0 1px 1px var(--tr-shadow-contact);
+}
+.tr-hud-primary:disabled,
+.tr-hud-primary[aria-disabled="true"] {
+  cursor: default;
+  filter: saturate(0.3);
+  opacity: 0.6;
+}
+.tr-hud-primary--ready::after {
+  /* Opacity only, on its own compositor layer: animating the box-shadow repainted the page on
+     every frame (about 8 to 13ms a frame on a slowed phone, most of the idle cost once the chart
+     was layered). The glow is fixed at its peak and breathes by fading. */
+  box-shadow: 0 0 22px 5px var(--tr-seal-glow);
+  will-change: opacity;
+  animation: tr-seal-breathe calc(2800ms * var(--tm-motion, 1)) ease-in-out infinite;
+}
+@keyframes tr-seal-breathe {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 1; }
+}
+
+/* ---- Cargo slots --------------------------------------------------------------------------- */
+
+.tr-hud-slot {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 8px;
+  background-color: var(--tr-hud-slot);
+  color: var(--tr-hud-text-soft);
+  font-size: 0.66rem;
+  box-shadow: inset 0 1px 3px var(--tr-shadow-contact);
+}
+/* An empty hold slot is room for a cargo, drawn as a dashed outline: filled with the slot colour it
+   read as a black hole in dark mode and a blank tile in light. */
+.tr-hud-slot:not([data-filled]) {
+  border-style: dashed;
+  border-color: var(--tr-hairline);
+  background-color: transparent;
+  box-shadow: none;
+}
+.tr-hud-slot[data-filled] {
+  border-color: var(--tr-brass);
+  background-color: var(--tr-card-raised);
+  color: var(--tr-hud-text);
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-hud-slot[data-filled] > svg {
+  animation: tr-slot-in calc(340ms * var(--tm-motion, 1)) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes tr-slot-in {
+  from { opacity: 0; transform: scale(0.6) translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---- Micro-interactions -------------------------------------------------------------------- */
+
+/* A number that just changed: a short swell, tinted gain or loss (replayClass from lib/motion.ts). */
+.tr-hud-pulse-gain,
+.tr-hud-pulse-loss {
+  animation-duration: calc(720ms * var(--tm-motion, 1));
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.tr-hud-pulse-gain { animation-name: tr-hud-pulse-gain; }
+.tr-hud-pulse-loss { animation-name: tr-hud-pulse-loss; }
+@keyframes tr-hud-pulse-gain {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.06); box-shadow: 0 0 0 3px var(--tr-gain-glow); }
+  100% { transform: scale(1); }
+}
+@keyframes tr-hud-pulse-loss {
+  0% { transform: translateX(0); }
+  20% { transform: translateX(-3px); box-shadow: 0 0 0 3px var(--tr-loss-glow); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  100% { transform: translateX(0); }
+}
+
+/* A figure rolling in from below when it changes (replayClass on the value's span). */
+.tr-num-roll {
+  display: inline-block;
+  animation: tr-num-roll calc(460ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes tr-num-roll {
+  0% { opacity: 0; transform: translateY(0.55em); filter: blur(1px); }
+  60% { opacity: 1; filter: none; }
+  100% { opacity: 1; transform: none; }
+}
+
+/* A card or popover arriving: fade in while rising 6px. */
+.tr-card-enter {
+  animation: tr-card-enter calc(380ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes tr-card-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Coin burst (Art.tsx's <CoinBurst />): a few coins thrown up and out from a point. Each coin
+   reads --dx, --dy, --spin and --delay from its inline style. */
+.tr-coin-burst {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.tr-coin {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--tr-coin-dark);
+  background: radial-gradient(circle at 35% 30%, var(--tr-brass-bright), var(--tr-coin) 55%, var(--tr-coin-dark));
+  box-shadow: 0 1px 1px var(--tr-shadow-contact);
+  opacity: 0;
+  animation: tr-coin-fly calc(900ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.7, 0.3, 1) var(--delay, 0ms) both;
+}
+@keyframes tr-coin-fly {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.5) rotateY(0); }
+  15% { opacity: 1; }
+  55% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1) rotateY(var(--spin)); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * 1.15), calc(var(--dy) + 22px)) scale(0.8) rotateY(calc(var(--spin) * 2)); }
+}
+
+/* An SVG selection ring under a ship: give the circle stroke-dasharray and this class to make the
+   dashes march. Colour it with stroke="var(--tr-select)". */
+.tr-select-ring {
+  animation: tr-select-march calc(3000ms * var(--tm-motion, 1)) linear infinite;
+}
+@keyframes tr-select-march {
+  to { stroke-dashoffset: -40; }
+}
+
+/* ---- Motion off ---------------------------------------------------------------------------- */
+
+:root[data-motion="off"] .tr-hud-pulse-gain,
+:root[data-motion="off"] .tr-hud-pulse-loss,
+:root[data-motion="off"] .tr-hud-primary--ready::after,
+:root[data-motion="off"] .tr-hud-slot[data-filled] > svg,
+:root[data-motion="off"] .tr-num-roll,
+:root[data-motion="off"] .tr-card-enter,
+:root[data-motion="off"] .tr-select-ring,
+:root[data-motion="off"] .tr-drift {
+  animation: none !important;
+}
+:root[data-motion="off"] .tr-coin-burst { display: none; }
+:root[data-motion="off"] .tr-hud-btn,
+:root[data-motion="off"] .tr-hud-primary {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-coin-burst { display: none; }
+  .tr-hud-btn:hover:not(:disabled),
+  .tr-hud-btn:active:not(:disabled),
+  .tr-hud-primary:hover:not(:disabled),
+  .tr-hud-primary:active:not(:disabled) { transform: none; }
+}
+
+/* ==========================================================================================
+ * Round three (tea-race-command-deck-design.md).
+ * ========================================================================================== */
+
+/* ---- The Stage counter: a button with a slim meter, and its popover ------------------------ */
+
+button.tr-hud-counter--button {
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  grid-template-rows: auto auto auto;
+  row-gap: 0;
+  padding-bottom: 0.34rem;
+  transition: border-color calc(140ms * var(--tm-motion, 1)) ease, box-shadow calc(140ms * var(--tm-motion, 1)) ease;
+}
+button.tr-hud-counter--button:hover,
+button.tr-hud-counter--button[aria-expanded="true"] {
+  border-color: var(--tr-brass-bright);
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline-soft),
+    inset 0 1px 3px var(--tr-shadow-contact),
+    0 0 0 3px var(--tr-select-glow);
+}
+button.tr-hud-counter--button:focus-visible {
+  outline: 2px solid var(--tr-select);
+  outline-offset: 2px;
+}
+.tr-stage-meter {
+  position: relative;
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--tr-quiet-rule);
+  overflow: visible;
+}
+.tr-stage-meter__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--tr-brass), var(--tr-brass-bright));
+  box-shadow: 0 0 4px var(--tr-select-glow);
+}
+.tr-stage-meter__mark {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 8px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--tr-hud-text-soft);
+  opacity: 0.55;
+}
+.tr-stage-meter__mark[data-reached] { background: var(--tr-brass); opacity: 1; }
+
+.tr-stage-pop {
+  position: fixed;
+  z-index: 70;
+  width: min(300px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.7rem 0.85rem 0.6rem;
+  background-color: var(--tr-card-raised);
+}
+/* A little brass arrow up to the counter. */
+.tr-stage-pop::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: calc(50% - 6px);
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--tr-card-raised);
+  border-left: 1px solid var(--tr-hairline);
+  border-top: 1px solid var(--tr-hairline);
+}
+.tr-stage-track {
+  position: relative;
+  display: block;
+  height: 14px;
+  margin: 0.35rem 6px 0;
+}
+.tr-stage-track__line,
+.tr-stage-track__fill {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  height: 2px;
+  border-radius: 1px;
+}
+.tr-stage-track__line { right: 0; background: var(--tr-quiet-rule); }
+.tr-stage-track__fill { background: var(--tr-brass); }
+.tr-stage-track__dot {
+  position: absolute;
+  top: 1px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--tr-quiet-rule);
+  background: var(--tr-card-raised);
+}
+.tr-stage-track__dot[data-reached] {
+  border-color: var(--tr-coin-dark);
+  background: radial-gradient(circle at 38% 32%, var(--tr-brass-bright), var(--tr-brass) 70%);
+}
+.tr-stage-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0.6rem 0.55rem;
+  margin-bottom: 0.2rem;
+  border-radius: 9px;
+  background-color: var(--tr-hud-slot);
+  border: 1px solid var(--tr-hairline-soft);
+}
+
+/* ---- The alert feed narrating the rivals' turns -------------------------------------------- */
+
+.tr-alert-live {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.3rem 0.45rem;
+  border-left: 3px solid var(--tr-brass);
+  border-radius: 6px;
+  background-color: var(--tr-hud-slot);
+  box-shadow: inset 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-alert-new {
+  border-radius: 4px;
+  animation: tr-alert-flash calc(1400ms * var(--tm-motion, 1)) ease-out both;
+}
+@keyframes tr-alert-flash {
+  0% { opacity: 0; transform: translateX(-8px); background-color: var(--tr-select-glow); }
+  18% { opacity: 1; transform: none; }
+  100% { background-color: transparent; }
+}
+:root[data-motion="off"] .tr-alert-new,
+:root[data-motion="off"] .tr-alert-live { animation: none !important; }
+
+/* ---- The command card's grid: four columns, five for a ninth order on a wide screen --------- */
+.tr-cmd-grid { grid-template-columns: repeat(4, minmax(88px, 1fr)); }
+.tr-cmd-grid[data-wide] { grid-template-columns: repeat(5, minmax(84px, 1fr)); }
+@media (max-width: 1240px) {
+  .tr-cmd-grid[data-wide] { grid-template-columns: repeat(4, minmax(84px, 1fr)); }
+}
+
+/* ---- Standing orders ----------------------------------------------------------------------- */
+.tr-orders-line {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  margin-top: 2px;
+  font: 600 0.66rem/1.2 var(--tr-font-ui);
+  color: var(--tr-hud-accent);
+}
+.tr-orders-line__route {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tr-plot-banner {
+  position: absolute;
+  z-index: 34;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  margin: 0 auto;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  padding: 0.5rem 0.7rem;
+}
+
+/* ---- Dark mode: lantern light on the chrome ------------------------------------------------ */
+/* The rails get a warm inner glow along their parchment edge and the cards a faint warm underlight,
+   as if a lantern hung over the chart table. --tr-lantern is fully transparent by day. */
+:root[data-theme="dark"] .tr-hud-rail,
+:root[data-theme="dark"] .tr-hud-frame.tr-header,
+:root[data-theme="dark"] .tr-hud-frame.tr-command-deck {
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline),
+    inset 0 1px 0 1px var(--tr-specular-soft),
+    inset 0 0 18px var(--tr-lantern-soft),
+    0 0 0 1px var(--tr-wood-edge),
+    0 0 0 2px var(--tr-lantern-soft),
+    0 10px 30px -6px var(--tr-shadow-ambient);
+}
+:root[data-theme="dark"] .tr-hud-frame:not(.tr-header):not(.tr-command-deck),
+:root[data-theme="dark"] .tr-hud-card,
+:root[data-theme="dark"] .tr-panel {
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    inset 0 0 0 1px var(--tr-lantern-soft),
+    0 1px 2px var(--tr-shadow-contact),
+    0 0 26px -6px var(--tr-lantern),
+    0 22px 48px -12px var(--tr-shadow-ambient);
+}
+:root[data-theme="dark"] .tr-hud-counter {
+  box-shadow:
+    inset 0 0 0 1px var(--tr-hairline-soft),
+    inset 0 1px 3px var(--tr-shadow-contact),
+    0 0 12px -4px var(--tr-lantern);
+}
+
+/* ---- The guided run's card (GuidedTour.tsx) ------------------------------------------------- */
+
+.tr-tour-card {
+  background-color: var(--tr-card-raised);
+  border-color: var(--tr-hairline);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    inset 0 0 0 4px var(--tr-card-raised),
+    inset 0 0 0 5px var(--tr-hairline-soft),
+    0 2px 3px var(--tr-shadow-contact),
+    0 24px 56px -14px var(--tr-shadow-ambient);
+}
+:root[data-theme="dark"] .tr-tour-card {
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    inset 0 0 0 4px var(--tr-card-raised),
+    inset 0 0 0 5px var(--tr-hairline-soft),
+    0 2px 3px var(--tr-shadow-contact),
+    0 0 34px -8px var(--tr-lantern),
+    0 24px 56px -14px var(--tr-shadow-ambient);
+}
+/* The step line: "Guided run: 3 of 9" on the left, the pips on the right. */
+.tr-tour-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.tr-tour-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.tr-tour-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  border: 1px solid var(--tr-brass);
+  background: transparent;
+  transition: width calc(200ms * var(--tm-motion, 1)) ease, background-color calc(200ms * var(--tm-motion, 1)) ease;
+}
+.tr-tour-pip[data-state="done"] { background: var(--tr-brass); }
+.tr-tour-pip[data-state="now"] {
+  width: 16px;
+  background: linear-gradient(90deg, var(--tr-brass), var(--tr-brass-bright));
+  border-color: var(--tr-coin-dark);
+}
+/* The card's primary button as a small wax seal: the end-turn button's look, a size down. */
+.kit-btn.tr-seal-btn {
+  border: 1px solid var(--tr-brass);
+  border-radius: 10px;
+  background: radial-gradient(130% 150% at 50% 0%, var(--tr-seal) 0%, var(--tr-seal) 45%, var(--tr-seal-dark) 100%);
+  background-color: var(--tr-seal-dark);
+  color: var(--tr-on-seal);
+  font-family: var(--tr-font-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 0 -1px 0 var(--tr-bevel-dark);
+  box-shadow:
+    inset 0 0 0 1px var(--tr-brass-bright),
+    inset 0 -3px 7px var(--tr-bevel-dark),
+    0 1px 2px var(--tr-shadow-contact),
+    0 6px 14px -6px var(--tr-seal-glow);
+}
+.kit-btn.tr-seal-btn:hover:not(:disabled) {
+  background: radial-gradient(130% 150% at 50% 0%, var(--tr-seal) 0%, var(--tr-seal) 45%, var(--tr-seal-dark) 100%);
+  filter: brightness(1.07);
+  border-color: var(--tr-brass-bright);
+}
+.kit-btn.tr-seal-btn:active:not(:disabled) {
+  filter: brightness(0.96);
+  box-shadow: inset 0 0 0 1px var(--tr-brass-bright), inset 0 2px 6px var(--tr-bevel-dark);
+}
+/* Its secondary buttons: parchment with a brass hairline. */
+.kit-btn.tr-tour-plain {
+  background-color: var(--tr-card);
+  border-color: var(--tr-hairline);
+  color: var(--tr-hud-text);
+  border-radius: 10px;
+}
+.kit-btn.tr-tour-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--tr-hud-text-soft);
+  text-decoration: underline;
+  text-decoration-color: var(--tr-hairline);
+  text-underline-offset: 3px;
+}
+/* The ring around the control being taught: brass, with a soft lit edge. */
+.tr-tour-ring {
+  border: 2px solid var(--tr-brass-bright);
+  border-radius: 12px;
+}
+:root[data-motion="off"] .tr-tour-pip { transition: none; }
+
+/* ---- The closing scenes (components/scenes/EndScene.tsx) ------------------------------------ */
+
+.tr-scene-sun { animation: tr-scene-rise calc(2600ms * var(--tm-motion, 1)) cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes tr-scene-rise {
+  from { transform: translateY(26px); opacity: 0.6; }
+  to { transform: none; opacity: 1; }
+}
+.tr-scene-rays {
+  opacity: 0.55;
+  animation: tr-scene-turn calc(90s * var(--tm-motion, 1)) linear infinite;
+}
+@keyframes tr-scene-turn { to { transform: rotate(360deg); } }
+.tr-scene-bob { animation: tr-scene-bob calc(3600ms * var(--tm-motion, 1)) ease-in-out infinite; }
+@keyframes tr-scene-bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(1.6px) rotate(-0.8deg); }
+}
+.tr-scene-pennant {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: tr-scene-flutter calc(1400ms * var(--tm-motion, 1)) ease-in-out infinite;
+}
+@keyframes tr-scene-flutter {
+  0%, 100% { transform: skewY(0deg) scaleX(1); }
+  50% { transform: skewY(-3deg) scaleX(0.96); }
+}
+.tr-scene-glitter { animation: tr-scene-glint calc(2200ms * var(--tm-motion, 1)) ease-in-out infinite; }
+@keyframes tr-scene-glint {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+.tr-scene-fog--far { animation: tr-scene-drift calc(36s * var(--tm-motion, 1)) ease-in-out infinite alternate; }
+.tr-scene-fog--near { animation: tr-scene-drift calc(22s * var(--tm-motion, 1)) ease-in-out infinite alternate-reverse; }
+@keyframes tr-scene-drift {
+  from { transform: translateX(-40px); }
+  to { transform: translateX(40px); }
+}
+:root[data-motion="off"] .tr-scene-sun,
+:root[data-motion="off"] .tr-scene-rays,
+:root[data-motion="off"] .tr-scene-bob,
+:root[data-motion="off"] .tr-scene-pennant,
+:root[data-motion="off"] .tr-scene-glitter,
+:root[data-motion="off"] .tr-scene-fog { animation: none !important; }
+/* A disabled order's hotkey does nothing, and its chip crowded the reason line: hide it. */
+.tr-hud-btn:disabled .tr-hud-key,
+.tr-hud-btn[aria-disabled="true"] .tr-hud-key { display: none; }
+
+/* ==========================================================================================
+ * Round four (tea-race-element-design.md 2.7, 2.8, 5.x).
+ * ========================================================================================== */
+
+.tr-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- The standard card, for any panel (bible 2.7 and 2.8) -----------------------------------
+ *
+ * <section class="tr-card">                       a parchment card, radius 12, elevation 1
+ *   <header class="tr-card__head">
+ *     <h3 class="tr-card__title">Commissions</h3>   display S
+ *     <span class="tr-card__aside tr-eyebrow">5 open</span>
+ *   </header>
+ *   <div class="tr-section">...</div>               a block inside, with a quiet rule above
+ *   <table class="tr-table">...</table>             tabular rows with quiet rules
+ * </section>
+ *
+ * .tr-card--raised for a card lifted above another (hover cards, popovers); .tr-card--sunk for a
+ * slot-like well; .tr-card--loss / --gain / --news for a 3px left rule in that tone.
+ */
+.tr-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--tr-hairline);
+  border-radius: 12px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font-family: var(--tr-font-ui);
+  box-shadow:
+    inset 0 1px 0 var(--tr-specular-soft),
+    0 1px 2px var(--tr-shadow-contact),
+    0 16px 36px -12px var(--tr-shadow-ambient);
+}
+.tr-panel-body .tr-card {
+  /* Inside a panel the cards sit on the panel's own face: a lighter shadow, no ambient drop. */
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-card--raised { background-color: var(--tr-card-raised); }
+.tr-card--sunk {
+  background-color: var(--tr-hud-slot);
+  border-color: var(--tr-quiet-rule);
+  box-shadow: inset 0 1px 3px var(--tr-shadow-contact);
+}
+.tr-card--loss { border-left: 3px solid var(--tr-loss); }
+.tr-card--gain { border-left: 3px solid var(--tr-gain); }
+.tr-card--news { border-left: 3px solid var(--tr-hud-accent); }
+.tr-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--tr-hairline-soft);
+}
+.tr-card__title {
+  margin: 0;
+  font-family: var(--tr-font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--tr-hud-text);
+}
+.tr-card__aside { text-align: right; }
+.tr-card p,
+.tr-card__body {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--tr-hud-text-soft);
+}
+.tr-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--tr-quiet-rule);
+}
+.tr-section:first-child { padding-top: 0; border-top: 0; }
+.tr-section__label {
+  font-family: var(--tr-font-ui);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tr-hud-text-soft);
+}
+.tr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--tr-font-ui);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--tr-hud-text);
+}
+.tr-table th {
+  padding: 0.25rem 0.4rem;
+  text-align: left;
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tr-hud-text-soft);
+}
+.tr-table td { padding: 0.3rem 0.4rem; border-top: 1px solid var(--tr-quiet-rule); }
+.tr-table td.tr-num, .tr-table th.tr-num { text-align: right; }
+.tr-table tr[data-lead] td { background-color: var(--ui-tint-brass); }
+
+/* ---- Panels: the shell's face and head ------------------------------------------------------ */
+.tr-panel { background-color: var(--tr-card); }
+.tr-panel .tr-panel-body { background-color: var(--tr-hud-slot); }
+.tr-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  padding: 0.45rem 0.5rem 0.45rem 0.85rem;
+  background-color: var(--tr-card);
+  border-bottom: 1px solid var(--tr-hairline);
+  box-shadow: 0 1px 0 var(--tr-hairline-soft);
+}
+.tr-panel-head__title {
+  font-family: var(--tr-font-display);
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--tr-hud-text);
+}
+.tr-close-btn,
+.tr-pop-close {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 8px;
+  background-color: var(--tr-card-raised);
+  color: var(--tr-hud-text-soft);
+  cursor: pointer;
+  transition: color calc(120ms * var(--tm-motion, 1)) ease, border-color calc(120ms * var(--tm-motion, 1)) ease, background-color calc(120ms * var(--tm-motion, 1)) ease;
+}
+.tr-pop-close { width: 32px; height: 32px; }
+.tr-close-btn:hover,
+.tr-pop-close:hover { color: var(--tr-hud-text); border-color: var(--tr-hairline); background-color: var(--tr-hud-slot); }
+.tr-close-btn:focus-visible,
+.tr-pop-close:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+@media (max-width: 720px), (pointer: coarse) {
+  .tr-pop-close { width: 40px; height: 40px; }
+}
+
+/* ---- The replay bar (rival turns, bible 5.20) ----------------------------------------------- */
+.tr-replay-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.6rem;
+  padding: 0.5rem 0.7rem 0.6rem 0.85rem;
+  overflow: hidden;
+  border-left: 3px solid var(--tr-replay-colour, var(--tr-brass));
+  background-color: var(--tr-card-raised);
+}
+.tr-replay-bar__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 1px var(--tr-select-edge);
+}
+.tr-replay-bar__who {
+  font-family: var(--tr-font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tr-replay-bar__text { color: var(--tr-hud-text); }
+.tr-replay-bar__count {
+  font: 600 0.68rem/1 var(--tr-font-ui);
+  color: var(--tr-hud-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.tr-replay-bar__progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--tr-brass), var(--tr-brass-bright));
+  transition: width calc(300ms * var(--tm-motion, 1)) ease;
+}
+
+/* ---- Minimap: a card frame round the sea ---------------------------------------------------- */
+.tr-hud-minimap {
+  border: 1px solid var(--tr-hairline);
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px var(--tr-card), 0 0 0 3px var(--tr-brass), 0 2px 6px var(--tr-shadow-contact);
+}
+.tr-hud-minimap:focus-visible { outline: 2px solid var(--tr-select); outline-offset: 4px; }
+
+/* ---- Command buttons: one shape in every state (G-25) --------------------------------------- */
+.tr-hud-btn.tr-cmd {
+  display: grid;
+  grid-template-rows: 22px auto auto;
+  align-content: center;
+  justify-items: center;
+  row-gap: 1px;
+  width: 100%;
+  min-width: 0;
+  height: 58px;
+  min-height: 58px;
+  padding: 0.2rem 0.35rem;
+  font-size: 0.78rem;
+  overflow: hidden;
+}
+.tr-cmd__icon { display: grid; place-items: center; height: 22px; }
+.tr-cmd__label {
+  display: block;
+  position: relative;
+  justify-self: stretch;
+  max-width: 100%;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.15;
+}
+/* A label's faces (round 14): the full one and its shorter forms, longest first. CommandButton
+   measures them and sets data-face on the button to the first that fits the tile; the others stay
+   laid out (out of flow, transparent) so they can be measured, and the full one stays readable to a
+   screen reader whichever is showing. Text changes by CSS alone: no element is swapped under a click. */
+.tr-cmd__face { display: inline-block; white-space: nowrap; }
+.tr-cmd__face:not([data-i="0"]),
+.tr-cmd[data-face="1"] .tr-cmd__face[data-i="0"],
+.tr-cmd[data-face="2"] .tr-cmd__face[data-i="0"],
+.tr-cmd[data-face="3"] .tr-cmd__face[data-i="0"] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.tr-cmd[data-face="1"] .tr-cmd__face[data-i="1"],
+.tr-cmd[data-face="2"] .tr-cmd__face[data-i="2"],
+.tr-cmd[data-face="3"] .tr-cmd__face[data-i="3"] {
+  position: static;
+  opacity: 1;
+}
+/* A detail the full label already carries (Cast off: Lisbon) shows only beside a short face. */
+.tr-cmd[data-detail-short]:not([data-face]) .tr-cmd__detail,
+.tr-cmd[data-detail-short][data-face="0"] .tr-cmd__detail { display: none; }
+/* The line under the label: a disabled order's short reason or a live order's detail, always one
+   line (round 13). The full reason is the title, the tooltip and the description. */
+.tr-cmd__reason {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 0.66rem/1.15 var(--tr-font-ui);
+  color: inherit;
+  text-shadow: none;
+}
+.tr-cmd__reason:empty { display: none; }
+/* Disabled (round 13): a quieter version of the lacquered button, not a different component. The
+   same shape, bevel, label size and 20px icon, on a muted, bleached face; the hotkey chip is hidden
+   (above). Its two text colours clear AA on both stops in both modes. */
+.tr-hud-btn.tr-cmd[aria-disabled="true"] {
+  grid-template-rows: 20px auto auto;
+  cursor: help;
+  -webkit-touch-callout: none;
+  background: linear-gradient(180deg, var(--tr-btn-off-top), var(--tr-btn-off-bottom));
+  background-color: var(--tr-btn-off-bottom);
+  border-color: var(--tr-btn-off-edge);
+  color: var(--tr-btn-off-text);
+  box-shadow:
+    inset 0 1px 0 var(--tr-btn-off-shine),
+    inset 0 0 0 1px var(--tr-wood-shine),
+    inset 0 -2px 0 var(--tr-btn-off-bevel),
+    0 1px 1px var(--tr-shadow-contact);
+}
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__icon { height: 20px; }
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__icon svg { opacity: 0.62; }
+.tr-hud-btn.tr-cmd[aria-disabled="true"] .tr-cmd__reason { color: var(--tr-btn-off-reason); }
+.tr-hud-btn.tr-cmd[aria-pressed="true"] { color: var(--tr-on-wood); }
+.tr-hud-btn.tr-cmd[aria-pressed="true"][aria-disabled="true"] { color: var(--tr-btn-off-text); }
+/* A live order's detail line (an escort's fee and water, a privateer's reach): the disabled shape,
+   one line in the label's colour, so the button never changes height. */
+.tr-hud-btn.tr-cmd[data-detail] { grid-template-rows: 20px auto auto; }
+.tr-hud-btn.tr-cmd[data-detail] .tr-cmd__icon { height: 20px; }
+.tr-cmd__detail { font-weight: 500; }
+/* The full reason of the hovered or keyboard-focused disabled order (CommandDeck's CommandTipCard). */
+.tr-cmd-tip {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  z-index: 70;
+  visibility: hidden;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 0.4rem 0.6rem;
+  font: 500 0.8rem/1.35 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+  background-color: var(--tr-card-raised);
+  pointer-events: none;
+}
+.tr-cmd-tip::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: calc(var(--tr-tip-arrow, 50%) - 5px);
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--tr-card-raised);
+  border-right: 1px solid var(--tr-hairline);
+  border-bottom: 1px solid var(--tr-hairline);
+}
+/* Compact (phone): the short reason at 12px, never truncated mid-word; a tap gives the whole one. A
+   phone's tile is about 45px wide at 320, too narrow for two words on one line at 12px, so here
+   alone the short reason may take a second line. */
+.tr-hud-btn.tr-cmd--compact {
+  height: 60px;
+  min-height: 60px;
+  padding: 0.15rem 0.2rem;
+  font-size: 0.76rem;
+}
+.tr-hud-btn.tr-cmd--compact .tr-cmd__reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 0.75rem;
+  line-height: 1.1;
+  font-weight: 600;
+  white-space: normal;
+  text-overflow: clip;
+  /* Break between words only: "anywhere" split a one-word reason mid-word ("Nothin / g") on a
+     phone. The short reasons are written to fit; a tap still gives the whole one. */
+  overflow-wrap: normal;
+  letter-spacing: -0.01em;
+}
+.tr-hud-btn.tr-cmd--compact .tr-cmd__reason:empty { display: none; }
+/* Under 420px the phone row's portrait shrinks to a badge (below; a group keeps the portrait) so its
+   orders are wide enough for a one-word reason ("Damaged", "Escorted") at 12px. At 320 a long word
+   still may not fit: it hyphenates at a syllable ("Dam-aged") rather than being cut. */
+/* The phone row's ship identity (round 14): a button that opens the fleet panel with her card. Her
+   40px portrait from 420px up; under it a small round badge (her initial in a ring of her captain's
+   colour, set as --tr-badge-ring) that leaves the orders their room. 44px tall either way. */
+.tr-deck-portrait {
+  flex: 0 0 auto;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--tr-hud-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tr-deck-portrait:focus-visible { outline: 2px solid var(--tr-select); outline-offset: 1px; }
+.tr-deck-portrait__art { display: grid; place-items: center; line-height: 0; }
+.tr-deck-badge {
+  display: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 3px solid var(--tr-badge-ring, var(--tr-brass));
+  background-color: var(--tr-card);
+  box-shadow: 0 0 0 1px var(--tr-hairline);
+  font: 700 0.85rem/1 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+}
+.tr-deck-portrait[aria-expanded="true"] .tr-deck-badge { box-shadow: 0 0 0 2px var(--tr-select); }
+@media (max-width: 419px) {
+  .tr-deck-portrait:not([data-grouped]) { width: 28px; }
+  .tr-deck-portrait:not([data-grouped]) .tr-deck-portrait__art { display: none; }
+  .tr-deck-portrait:not([data-grouped]) .tr-deck-badge { display: grid; }
+  .tr-hud-btn.tr-cmd--compact .tr-cmd__reason { hyphens: auto; -webkit-hyphens: auto; }
+}
+.tr-hud-btn.tr-cmd--compact[aria-disabled="true"] { grid-template-rows: 13px auto auto; }
+.tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon { height: 13px; }
+.tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__icon svg { width: 12px; height: 12px; }
+.tr-hud-btn.tr-cmd--compact[aria-disabled="true"] .tr-cmd__label { font-size: 0.7rem; }
+/* Under 1240px a tile is about 70px wide (64 at 768 to 900): a narrower side padding and tracking
+   keep a ten-character short reason ("Hold empty", "Needs £325") on its line. At 0.2rem the dearest
+   price ran 1px over at 768 to 900 (round 15). */
+@media (max-width: 1239px) {
+  .tr-hud-btn.tr-cmd:not(.tr-cmd--compact) { padding-left: 0.12rem; padding-right: 0.12rem; }
+  .tr-hud-btn.tr-cmd:not(.tr-cmd--compact) .tr-cmd__reason { letter-spacing: -0.01em; }
+}
+/* The deck's wide layout (round 15): the ship's card and the turn's column keep their width beside
+   the grid. Under 1000px the five columns of 68px tiles (356px) did not fit beside the minimap, the
+   card and the column, and the orders ran under End the turn from 721 to 999px: there the minimap
+   goes (the chart's zoom stays) and the card and the column give up a little width. */
+.tr-command-deck .tr-cmd-grid { min-width: min-content; }
+.tr-deck-ship { min-width: 180px; }
+.tr-deck-primary { min-width: 180px; }
+@media (max-width: 999px) {
+  .tr-deck-minimap { display: none; }
+  .tr-deck-ship { min-width: 150px; }
+  .tr-deck-primary { min-width: 150px; }
+}
+/* The grid: five columns once a tenth slot (More) is in play. */
+.tr-cmd-grid[data-wide] { grid-template-columns: repeat(5, minmax(76px, 1fr)); }
+@media (max-width: 1240px) {
+  .tr-cmd-grid[data-wide] { grid-template-columns: repeat(5, minmax(68px, 1fr)); }
+}
+/* A tapped disabled order's reason, above the deck. */
+.tr-cmd-explain {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  bottom: calc(100% + 8px);
+  z-index: 50;
+  width: fit-content;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 0.5rem 0.75rem;
+  font: 500 0.82rem/1.35 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+  background-color: var(--tr-card-raised);
+}
+
+/* ---- Command popovers: More, the Load and Sell pickers, the ship classes -------------------- */
+.tr-cmd-pop {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.6rem 0.65rem;
+  background-color: var(--tr-card-raised);
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+}
+.tr-cmd-pop::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: calc(var(--tr-pop-arrow, 50%) - 6px);
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--tr-card-raised);
+  border-right: 1px solid var(--tr-hairline);
+  border-bottom: 1px solid var(--tr-hairline);
+}
+.tr-cmd-pop__head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.tr-cmd-more-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.tr-pick-list { display: flex; flex-direction: column; gap: 4px; }
+.tr-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 40px;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--tr-hairline);
+  border-radius: 9px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font: 600 0.82rem/1.2 var(--tr-font-ui);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 1px var(--tr-shadow-contact);
+  transition: transform calc(140ms * var(--tm-motion, 1)) ease, box-shadow calc(140ms * var(--tm-motion, 1)) ease, border-color calc(140ms * var(--tm-motion, 1)) ease;
+}
+.tr-pick:hover:not([aria-disabled="true"]) {
+  border-color: var(--tr-brass);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 0 0 3px var(--tr-select-glow);
+}
+.tr-pick:active:not([aria-disabled="true"]) { transform: scale(0.98); }
+.tr-pick:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+.tr-pick[aria-disabled="true"] {
+  cursor: default;
+  background-color: var(--tr-hud-slot);
+  border-color: var(--tr-quiet-rule);
+  color: var(--tr-hud-text-soft);
+  box-shadow: inset 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-pick__name { flex: 1 1 auto; min-width: 0; }
+.tr-pick__name small { font-weight: 500; color: var(--tr-hud-text-soft); }
+.tr-pick__star { color: var(--tr-hud-accent); }
+.tr-pick__value { flex: 0 0 auto; font-variant-numeric: tabular-nums; color: var(--tr-hud-accent); }
+.tr-pick[aria-disabled="true"] .tr-pick__value { color: var(--tr-hud-text-soft); font-weight: 500; }
+.tr-pick-note { margin: 0; font: 400 0.72rem/1.35 var(--tr-font-ui); color: var(--tr-hud-text-soft); }
+
+/* ---- The phone menu's orders ---------------------------------------------------------------- */
+.tr-menu-orders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.4rem 0 0.5rem;
+  border-bottom: 1px solid var(--tr-quiet-rule);
+  margin-bottom: 0.2rem;
+}
+.tr-menu-orders > *,
+.tr-menu-orders .kit-btn { width: 100%; }
+
+/* ---- Group selection: the stacked portraits ------------------------------------------------- */
+.tr-group-stack { display: inline-flex; align-items: center; flex: 0 0 auto; padding-right: 2px; }
+.tr-group-stack__ship {
+  position: relative;
+  display: inline-block;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--tr-card), 0 2px 5px var(--tr-shadow-contact);
+}
+.tr-group-badge {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--tr-select);
+  color: var(--tr-select-edge);
+  box-shadow: 0 0 0 1px var(--tr-select-edge);
+  font: 700 0.7rem/18px var(--tr-font-ui);
+  text-align: center;
+}
+
+/* ---- The end-turn seal: states and the phone (G-12, G-36, G-43) ----------------------------- */
+.tr-seal-stack { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.tr-seal-stack small { font: 600 0.66rem/1.2 var(--tr-font-ui); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.92; }
+/* Waiting while the rivals sail: quieter wax, no breath. A press still skips and rolls. */
+/*
+ * The seal's label changes under the press: during the rivals' replay a click skips the replay in
+ * the capture phase (useSkipOnInput), React redraws the label at once, and a click aimed at a
+ * removed inner span never reaches the button's onClick. With its children transparent to the
+ * pointer, the click always targets the button itself, which survives the redraw.
+ */
+.tr-hud-primary > * { pointer-events: none; }
+.tr-hud-primary--waiting {
+  filter: saturate(0.55) brightness(0.92);
+  border-color: var(--tr-rope);
+}
+.tr-hud-primary--confirm { border-color: var(--tr-brass-bright); }
+/* Motion off (or reduced motion): "ready" still shows, as a still glow ring rather than a breath. */
+:root[data-motion="off"] .tr-hud-primary--ready::after {
+  opacity: 0.6;
+  box-shadow: 0 0 0 3px var(--tr-seal-glow), 0 0 14px 3px var(--tr-seal-glow);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-hud-primary--ready::after {
+    opacity: 0.6;
+    box-shadow: 0 0 0 3px var(--tr-seal-glow), 0 0 14px 3px var(--tr-seal-glow);
+  }
+}
+/* On a phone the seal is at most 124px wide and two words; it never wraps to three lines. */
+.tr-command-deck--phone .tr-hud-primary {
+  min-width: 84px;
+  max-width: 124px;
+  min-height: 56px;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.98rem;
+  line-height: 1.12;
+}
+/* The phone deck's one row: identity, three orders, More, the seal. */
+.tr-deck-row { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
+/* Under 420px the identity badge's room comes from the row's other fixed parts, not from the orders:
+   the seal takes two short lines ("End / turn") instead of one, More narrows to 40px and the gaps to
+   3px, so the three orders are about as wide as they were with no identity at all (round 13). */
+@media (max-width: 419px) {
+  .tr-deck-row { gap: 3px; }
+  .tr-deck-row .tr-cmd-more-slot { flex-basis: 40px; min-width: 40px; }
+  .tr-command-deck--phone .tr-hud-primary {
+    min-width: 0;
+    max-width: 64px;
+    padding-left: 0.45rem;
+    padding-right: 0.45rem;
+  }
+}
+
+/* ---- The alert feed (G-14, G-15, G-41, and "In force", G-06) -------------------------------- */
+.tr-alert-feed {
+  width: 268px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem 0.5rem 0.5rem;
+  /* Tall enough that the newest alert stays in sight under every rule in force (1280x800 up). */
+  max-height: 60%;
+  overflow-y: auto;
+}
+.tr-alert-fold {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 8px;
+  background: none;
+  color: var(--tr-hud-text-soft);
+  cursor: pointer;
+}
+.tr-alert-chip { min-height: 40px; padding: 0 0.8rem; font-size: 0.8rem; }
+.tr-alert-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  width: 100%;
+  min-height: 32px;
+  padding: 0.25rem 0.35rem;
+  border: 0;
+  border-left: 2px solid var(--tr-quiet-rule);
+  border-radius: 0 6px 6px 0;
+  background: none;
+  font: 400 0.74rem/1.3 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+  text-align: left;
+  cursor: pointer;
+}
+button.tr-alert-item:hover { background-color: var(--ui-hover); border-left-color: var(--tr-brass); }
+button.tr-alert-item:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 1px; }
+.tr-alert-item--static { cursor: default; }
+.tr-alert-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--tr-select-edge);
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .tr-alert-item, button.tr-inforce__chip { min-height: 40px; }
+  .tr-alert-item { align-items: center; }
+  .tr-alert-fold { width: 40px; height: 40px; }
+}
+.tr-alert-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  background-color: var(--tr-hud-slot);
+  border: 1px solid var(--tr-hairline-soft);
+  font: 600 0.74rem/1.3 var(--tr-font-ui);
+}
+.tr-inforce {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.3rem 0.4rem 0.35rem;
+  border-radius: 8px;
+  background-color: var(--tr-hud-slot);
+  border: 1px solid var(--tr-hairline-soft);
+}
+.tr-inforce__claim-name { color: var(--tr-seal); }
+:root[data-theme="dark"] .tr-inforce__claim-name { color: var(--tr-loss); }
+.tr-inforce__chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.tr-inforce__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 22px;
+  padding: 0 0.2rem 0 0.35rem;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 11px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font: 600 0.68rem/1.1 var(--tr-font-ui);
+  white-space: nowrap;
+}
+button.tr-inforce__chip { cursor: pointer; }
+.tr-inforce__chip:not(:has(.tr-inforce__left)) { padding-right: 0.45rem; }
+button.tr-inforce__chip:hover { border-color: var(--tr-brass); }
+.tr-inforce__left {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  border: 1.5px solid var(--tr-brass);
+  color: var(--tr-hud-text-soft);
+  font: 700 0.64rem/1 var(--tr-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- The claim counter in the bar: seal red ------------------------------------------------- */
+/* ---- The header's own controls (motion, sound, theme, guided run, keys, lobby) ---------------
+   One segmented strip in the counters' brass and slot, so they read as part of the bar rather than as
+   six loose outlined pills from another kit. The buttons keep the kit's hover, focus and sizes; only
+   their edge goes and their ink comes up to the HUD's text. */
+.tr-hud-utility {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0;
+  padding: 1px;
+  border: 1px solid var(--tr-brass);
+  border-radius: 10px;
+  background-color: var(--tr-hud-slot);
+  box-shadow: inset 0 1px 0 var(--tr-specular), 0 1px 2px var(--tr-shadow-contact);
+}
+.tr-hud-utility > .kit-btn {
+  --kit-btn-edge: transparent;
+  --kit-btn-ink: var(--tr-hud-text);
+  border-radius: 8px;
+}
+.tr-hud-utility > .kit-btn + .kit-btn { margin-left: 1px; position: relative; }
+/* 721 to 999px (round 15): the strip also carries the minimap's toggle (the deck has no room for the
+   minimap there), so its buttons take a narrower side padding to fit at 721. */
+@media (min-width: 721px) and (max-width: 999px) {
+  .tr-hud-utility > .kit-btn { --kit-pad: 0.35rem 0.3rem; }
+}
+.tr-hud-utility > .kit-btn + .kit-btn::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 25%;
+  bottom: 25%;
+  width: 1px;
+  background-color: var(--tr-hairline);
+  pointer-events: none;
+}
+
+/* ---- The resource bar at narrow widths (round 13) -------------------------------------------- */
+.tr-hud-stats { justify-content: center; justify-content: safe center; }
+.tr-hud-voyage { max-width: 14rem; }
+.tr-stage-name--short { display: none; }
+.tr-hud-counter--tight { padding: 0.2rem 0.5rem; }
+.tr-hud-btn.tr-hud-menu-btn { padding: 0 0.7rem; }
+/* Below 1440px the voyage's name narrows; below 1280px the stage's name drops its article ("II Chart
+   opens"); below 1100px the voyage's name goes (the round marker stays) and the figures give up their
+   brass medallions (the season keeps its compass, which is all it shows there). */
+@media (max-width: 1439px) {
+  .tr-hud-voyage { max-width: 11rem; }
+}
+@media (max-width: 1279px) {
+  .tr-stage-name--full { display: none; }
+  .tr-stage-name--short { display: inline; }
+  .tr-hud-voyage { max-width: 8rem; }
+}
+@media (min-width: 641px) and (max-width: 1100px) {
+  .tr-hud-counter:not(.tr-hud-counter--season) > .tr-hud-counter__icon { display: none; }
+  .tr-hud-counter:not(.tr-hud-counter--season) { grid-template-columns: minmax(0, auto); padding-left: 0.65rem; padding-right: 0.65rem; }
+  .tr-hud-voyage { display: none; }
+}
+/* A claim in force adds a sixth figure: each step above comes one size sooner. */
+@media (min-width: 641px) and (max-width: 1599px) {
+  .tr-header:has(.tr-hud-counter--claim) .tr-stage-name--full { display: none; }
+  .tr-header:has(.tr-hud-counter--claim) .tr-stage-name--short { display: inline; }
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter--season { padding-right: 0.32rem; column-gap: 0; }
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter--season .tr-hud-counter__label,
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter--season .tr-hud-counter__value { display: none; }
+}
+@media (min-width: 641px) and (max-width: 1279px) {
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter:not(.tr-hud-counter--season) > .tr-hud-counter__icon { display: none; }
+  .tr-header:has(.tr-hud-counter--claim) .tr-hud-counter:not(.tr-hud-counter--season) { grid-template-columns: minmax(0, auto); padding-left: 0.65rem; padding-right: 0.65rem; }
+}
+@media (min-width: 641px) and (max-width: 1100px) {
+  .tr-header:has(.tr-hud-counter--claim) .tr-stage-word { display: none; }
+}
+/* A narrow phone (under 375px): the figures alone, their labels kept for screen readers and in each
+   figure's title, so Shares and Ships read "0/10" and "3/3" rather than "0..." and "3..", and the
+   round marker keeps its room beside the seal. */
+@media (max-width: 374px) {
+  .tr-header .tr-hud-counter__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tr-header .tr-hud-counter { grid-template-rows: auto; }
+  .tr-header .tr-hud-counter--tight { padding: 0.32rem 0.36rem; }
+  .tr-header .tr-hud-counter__value { font-size: 0.92rem; }
+  .tr-header .tr-hud-stats { gap: 0.25rem !important; }
+  .tr-hud-btn.tr-hud-menu-btn { padding: 0 0.5rem; }
+}
+
+.tr-hud-counter--claim { border-color: var(--tr-seal); }
+.tr-hud-counter--claim .tr-hud-counter__icon {
+  background: radial-gradient(circle at 38% 32%, var(--tr-seal), var(--tr-seal-dark) 75%);
+  border-color: var(--tr-seal-dark);
+  color: var(--tr-on-seal);
+}
+
+/* ---- Standing orders: the cancel button (40px on touch from .tr-icon-btn) ------------------- */
+.tr-orders-cancel {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 6px;
+  background: none;
+  color: var(--tr-hud-text-soft);
+  cursor: pointer;
+}
+
+/* ---- Saved groups: the slot chips on the ship card (7.1, round five) ------------------------ */
+.tr-group-slots { display: inline-flex; gap: 3px; flex: 0 0 auto; }
+.tr-group-slot {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 1px;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: 1px solid var(--tr-hairline);
+  border-radius: 6px;
+  background-color: var(--tr-card);
+  color: var(--tr-hud-text);
+  font: 700 0.72rem/20px var(--tr-font-ui);
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 var(--tr-specular-soft), 0 1px 1px var(--tr-shadow-contact);
+}
+.tr-group-slot small { margin-left: 2px; font-size: 0.6rem; font-weight: 600; color: var(--tr-hud-text-soft); }
+button.tr-group-slot { cursor: pointer; }
+button.tr-group-slot:hover { border-color: var(--tr-brass); }
+button.tr-group-slot:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+.tr-group-slot[data-active] {
+  border-color: var(--tr-select-edge);
+  background-color: var(--tr-select);
+  color: var(--tr-select-edge);
+  box-shadow: 0 0 0 2px var(--tr-select-glow);
+}
+.tr-group-slot[data-active] small { color: var(--tr-select-edge); }
+@media (pointer: coarse) {
+  .tr-group-slot { min-width: 40px; height: 40px; line-height: 38px; }
+}
+.tr-group-slot--empty {
+  background-color: transparent;
+  border-style: dashed;
+  border-color: var(--tr-quiet-rule);
+  color: var(--tr-hud-text-soft);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+/* ---- Phone: the deck row's More (the orders the row has no room for) ------------------------ */
+.tr-cmd-more-slot { flex: 0 0 44px; min-width: 44px; display: flex; }
+.tr-cmd-more-slot .tr-hud-btn.tr-cmd--compact { padding-left: 0; padding-right: 0; }
+.tr-cmd-more-grid--phone .tr-hud-btn.tr-cmd { min-height: 56px; }
+/* A phone has no keyboard: the More sheet shows no key badges (the deck already hides them). */
+.tr-cmd-more-grid--phone .tr-hud-key { display: none; }
+
+/* ---- In force: a head with one disclosure, a wrapping chip row, early word as one line ---- */
+.tr-inforce__head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.tr-inforce__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 22px;
+  padding: 0 0.4rem;
+  border: 1px solid var(--tr-quiet-rule);
+  border-radius: 12px;
+  background: none;
+  color: var(--tr-hud-text-soft);
+  font: 700 0.62rem/1 var(--tr-font-ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.tr-inforce__more:hover { border-color: var(--tr-brass); color: var(--tr-hud-text); }
+.tr-inforce__more:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+.tr-inforce__more-caret {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+}
+.tr-inforce__more[aria-expanded="true"] .tr-inforce__more-caret { transform: rotate(180deg); }
+.tr-inforce__more[aria-expanded="true"] { color: var(--tr-hud-text); border-color: var(--tr-brass); }
+@media (max-width: 720px), (pointer: coarse) {
+  .tr-inforce__more { min-height: 40px; padding: 0 0.7rem; }
+}
+.tr-inforce__chip--claim { border-color: var(--tr-seal); }
+.tr-inforce__chip--claim .tr-inforce__left { border-color: var(--tr-seal); }
+.tr-inforce__explain {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.15rem 0 0;
+  max-height: 150px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font: 400 0.7rem/1.35 var(--tr-font-ui);
+  color: var(--tr-hud-text);
+}
+.tr-inforce__explain li { display: flex; gap: 0.35rem; align-items: flex-start; }
+.tr-inforce__explain-icon { display: inline-flex; flex: 0 0 auto; margin-top: 1px; color: var(--tr-hud-text-soft); }
+.tr-inforce__explain strong { font-weight: 700; }
+.tr-inforce__explain-jump {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted var(--tr-brass);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.tr-inforce__explain-jump:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .tr-inforce__explain-jump { display: inline-block; min-height: 40px; }
+}
+
+/* ---- Contested quays (8.2): the berth glyph on a feed line ---------------------------------- */
+.tr-alert-quay { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
+
+/* ---- The alert line the replay is on right now (one line, not a repeat beneath it) ---------- */
+.tr-alert-now {
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background-color: var(--tr-select);
+  color: var(--tr-select-edge);
+  font: 700 0.62rem/14px var(--tr-font-ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+/* ---- Escorts and privateers (8.3) ----------------------------------------------------------- */
+.tr-alert-raid { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
+/* The raid picker: each rival in reach, her prize and the plain odds. */
+.tr-raid-odds {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.tr-raid-odds__pct { font: 700 0.95rem/1 var(--tr-font-ui); color: var(--tr-hud-accent); }
+.tr-raid-odds__pct[data-tone="good"] { color: var(--tr-gain); }
+.tr-raid-odds__pct[data-tone="poor"] { color: var(--tr-loss); }
+.tr-raid-odds small { font: 500 0.64rem/1.1 var(--tr-font-ui); color: var(--tr-hud-text-soft); }
+.tr-pick[aria-disabled="true"] .tr-raid-odds__pct { color: var(--tr-hud-text-soft); }
+.tr-raid-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--tr-quiet-rule);
+}
+
+/* ---- Port upgrades (8.4) -------------------------------------------------------------------- */
+.tr-alert-upgrade { color: var(--tr-hud-accent); }
+/* Early word from her own wharf: hers alone, so drawn as a private slip, never as a log line. */
+.tr-inforce__word {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 26px;
+  padding: 0.15rem 0.45rem;
+  border: 1px dashed var(--tr-brass);
+  border-radius: 8px;
+  background-color: var(--ui-tint-brass);
+  color: var(--tr-hud-text);
+  font: 400 0.72rem/1.35 var(--tr-font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.tr-inforce__word strong { color: var(--tr-hud-accent); font-weight: 700; }
+.tr-inforce__word:hover { border-style: solid; }
+.tr-inforce__word:focus-visible { outline: 2px solid var(--tr-hud-accent); outline-offset: 2px; }
+.tr-inforce__word-icon { display: inline-flex; flex: 0 0 auto; color: var(--tr-hud-accent); }
+.tr-inforce__word-text { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-inforce__word .tr-inforce__left { flex: 0 0 auto; }
+@media (pointer: coarse) {
+  .tr-inforce__word { min-height: 40px; }
+}
+
+/* The counting house's establishments: one row per agent's port, its tier as a pip ladder. */
+.tr-estab { display: flex; flex-direction: column; gap: 0.35rem; }
+
+/* The broke captain's exit (session 25): a gentle prompt when it is open, the terms when armed. */
+.tr-compound { display: flex; flex-direction: column; gap: 0.3rem; align-items: flex-start; }
+.tr-compound__prompt {
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px dashed var(--tr-brass);
+  border-radius: 8px;
+  background-color: var(--ui-tint-brass);
+  color: var(--tr-hud-text);
+  font: 400 0.75rem/1.35 var(--tr-font-ui);
+}
+.tr-compound__terms { font: 400 0.74rem/1.35 var(--tr-font-ui); color: var(--ui-warn); }
+.tr-estab__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--ui-rule);
+  border-radius: 8px;
+  background-color: var(--ui-panel);
+}
+.tr-estab__port { flex: 1 1 7rem; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tr-estab__name { font: 600 0.82rem/1.2 var(--tr-font-display); color: var(--ui-text); }
+.tr-estab__tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font: 700 0.6rem/1 var(--tr-font-ui);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-text-soft);
+}
+.tr-estab__pips { display: inline-flex; gap: 3px; }
+.tr-estab__pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  border: 1px solid var(--ui-rule-strong);
+  background-color: transparent;
+}
+.tr-estab__pip[data-on] { background-color: var(--ui-brass); border-color: var(--ui-brass); }
+.tr-estab__done { display: inline-flex; align-items: center; gap: 0.3rem; font: 600 0.74rem/1.2 var(--tr-font-ui); color: var(--ui-verdigris); }
+
+/* The port panel's warehouse: the bay's lots as goods, and Store / Take beside them. */
+.tr-wh {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  align-self: stretch;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--ui-rule);
+  border-radius: 10px;
+  background-color: var(--ui-tint-verdigris);
+}
+.tr-wh__head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.tr-wh__title { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--ui-verdigris); }
+.tr-wh__room { font: 600 0.7rem/1 var(--tr-font-ui); color: var(--ui-text-soft); font-variant-numeric: tabular-nums; }
+.tr-wh__bay { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.tr-wh__lot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 34px;
+  padding: 0.2rem 0.5rem 0.2rem 0.3rem;
+  border: 1px solid var(--ui-rule-strong);
+  border-radius: 7px;
+  background-color: var(--ui-panel);
+  font: 600 0.74rem/1.15 var(--tr-font-ui);
+  color: var(--ui-text);
+}
+.tr-wh__lot small { display: block; font-weight: 500; font-size: 0.66rem; color: var(--ui-text-soft); }
+.tr-wh__lot--empty { border-style: dashed; color: var(--ui-text-faint); background-color: transparent; font-weight: 500; padding-left: 0.5rem; }
+.tr-wh__actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.tr-wh__wharf {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  font: 600 0.74rem/1.3 var(--tr-font-ui);
+  color: var(--ui-verdigris);
 }

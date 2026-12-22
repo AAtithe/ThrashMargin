@@ -1,7 +1,8 @@
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
-import { hasTalent } from './mission';
-import { TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
+import { abilityCooldown, hasTalent } from './mission';
+import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
+import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
 import { labWorking, productionOn, productionStep, spendMunition, truckStep } from './production';
@@ -117,7 +118,9 @@ import { cargoMaxOf, fitModules, moduleSpeedOf, weaponOf } from './loadout';
 import { finishPlace, spawnSurvivors } from './commands';
 import { menderStep } from './engineering';
 import {
+  abilityProblem,
   completeCapture,
+  doAbility,
   evaluateMission,
   gainHeroXp,
   heroDamageMul,
@@ -143,7 +146,7 @@ import {
   rankBuildRate,
   rankOf,
 } from './state';
-import { computerSides, enemiesOf, isAlly, isEnemy, peopleOf, sidesOf, teamOf } from './sides';
+import { computerSides, enemiesOf, isAlly, isEnemy, peopleOf, sidesOf, startOf, teamOf } from './sides';
 import type { Building, GameState, Projectile, QueueItem, Unit } from './types';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { seenBy, sitesStep } from './sites';
@@ -377,6 +380,8 @@ export function step(s: GameState): void {
   // round6:B begin. Heroes in free play: the hero tick also runs in a skirmish with setup.heroes
   // (this condition may widen; nothing else here changes). A mission and a planet battle run it as
   // main built them; a planet battle states heroes: false, so it never enlists.
+  // Spies (fireline-spies-design.md): covers blown by an enemy Spy or Intelligence Centre. No Spy, no-op.
+  spiesStep(s);
   if (s.mission || s.planet) heroes(s, ctx);
   else if (heroesInPlay(s)) {
     enlistHeroes(s);
@@ -716,15 +721,27 @@ function spawnFromQueue(s: GameState, ctx: Ctx, owner: Owner, cat: Category, ite
   const head = takeItem(s, owner, cat, item);
   const kind = head.kind as UnitKind;
   const MAP_W = s.mapW;
-  const u = addUnit(s, owner, kind, (k % MAP_W) + 0.5, ((k / MAP_W) | 0) + 0.5);
+  // Forged orders (spies.ts): a War Factory a Spy has been into may build this one for his side.
+  const to = producer.forged ? forgedFor(s, producer, owner) : owner;
+  const u = addUnit(s, to, kind, (k % MAP_W) + 0.5, ((k / MAP_W) | 0) + 0.5);
   u.fx = 0;
-  u.fy = frontDir(s, owner);
+  u.fy = frontDir(s, to);
   upgradeNewUnit(s, u);
   fitModules(u, head.modules);
   // High tiers: Battlefield Command's field promotion (0 without one).
-  u.vet = Math.max(u.vet, promotionFor(s, owner), UNITS[u.kind].startVet ?? 0);
+  u.vet = Math.max(u.vet, promotionFor(s, to), UNITS[u.kind].startVet ?? 0);
   ctx.units.set(u.id, u);
-  s.players[owner].stats.trained++;
+  s.players[to].stats.trained++;
+  if (to !== owner) {
+    // Forged: it makes for its new side's yard (a Hauler goes to work for it).
+    tellForged(s, owner, to, unitSpecOf(s, u).name);
+    if (kind === 'hauler') u.order = { type: 'harvest', phase: 'seek', tile: -1, refinery: 0 };
+    else {
+      const home = startOf(s, to);
+      u.order = { type: 'move', x: home.x + 0.5, y: home.y + 0.5 };
+    }
+    return;
+  }
   if (kind === 'hauler') {
     u.order = { type: 'harvest', phase: 'seek', tile: -1, refinery: 0 };
   } else if (producer.rally) {
@@ -1231,6 +1248,26 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   if (spec.mender) menderStep(s, u);
   // round5:C end.
 
+  // Spies (fireline-spies-design.md): a Spy hero told to attack an enemy structure goes in instead.
+  if (
+    u.kind === 'spy' &&
+    spyErrandStep(
+      s,
+      u,
+      (x, y) => travel(s, ctx, u, x, y),
+      () => halt(u),
+      () => nextOrder(u),
+      target => {
+        const why = abilityProblem(s, u.owner, u.id, target);
+        if (why === null) doAbility(s, u.owner, u.id, target);
+        return why;
+      },
+      // Assassinate (fireline-spies-design.md §11): the kill booked as any other.
+      v => assassinate(s, u, v, Math.round(abilityCooldown('spy', u.hero!.level, u.hero!.talents) * ASSASSIN_COOLDOWN_MUL), () => credit(s, u.owner, v.owner, u, { unit: v })),
+    )
+  )
+    return;
+
   const order = u.order;
   if (order.type === 'attack') {
     const t = lookup(ctx, order.target);
@@ -1302,6 +1339,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // Infantry Command (round 10): a Marksman's shot gives it away (its bullet lands at once, so
           // stealthStep, which reads shots still in the air, never sees it).
           if (spec.camo) u.lastShot = s.tick;
+          // Spies: a Spy who fires gives himself away.
+          if (u.kind === 'spy') blowCover(s, u, null);
           // Armour Command (round 11): so does a Tank Destroyer's (its shell may land before stealthStep looks).
           if (spec.ambush) u.lastShot = s.tick;
           u.cooldown = vet ? Math.round(w.cooldown * (VET_RELOAD[vet] ?? 1)) : w.cooldown;
@@ -1907,6 +1946,8 @@ function removeDead(s: GameState): void {
     for (const u of s.units) {
       if (u.hp > 0) continue;
       if (u.hero) noteFallen(s, u);
+      // Double agent: a Spy falling in reach of an enemy Intelligence Centre is taken and talks.
+      if (u.kind === 'spy') takenAlive(s, u);
       // round7:review begin. The after-action review: the loss and any riders aboard, for the history
       // (reads only; before lostAboard, which empties the carrier).
       if (s.history) noteUnitDeath(s, u);

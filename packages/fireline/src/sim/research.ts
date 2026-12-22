@@ -196,15 +196,46 @@ export function researchStep(s: GameState, owner: Owner, lowPower: boolean): voi
   // Brutal (round 9, 3.4): research in 0.8 of the time, for a side the Brutal commander plays.
   r.progress = Math.min(total, r.progress + (brutalSide(s, owner) ? step * BRUTAL.researchRate : step));
   if (r.progress < total) return;
+  p.research = null;
+  grantUpgrade(s, owner, r.id);
+  tell(s, owner, `${UPGRADES[r.id].name} researched.`, 'good');
+}
+
+/** A finished upgrade lands: recorded, and its health raises reach what the side already has. In place. */
+export function grantUpgrade(s: GameState, owner: Owner, id: UpgradeId): void {
+  const p = s.players[owner];
   // The era tree: a tech that raises structures' health raises those standing, keeping their damage.
   // Reinforced concrete does the same (the snapshot reads each structure's full health before it).
-  const raise = r.id === 'concrete' || (isEraTech(r.id) && !!ERA_TECHS[r.id].mods.structureHp) ? structureHealths(s, owner) : null;
-  p.upgrades = [...(p.upgrades ?? []), r.id];
-  p.research = null;
+  const raise = id === 'concrete' || (isEraTech(id) && !!ERA_TECHS[id].mods.structureHp) ? structureHealths(s, owner) : null;
+  p.upgrades = [...(p.upgrades ?? []), id];
   // Health upgrades reach every unit the side already has, keeping the damage each has taken.
-  for (const u of s.units) if (u.owner === owner && u.hp > 0) raiseHealth(u, hpMulFor(s, r.id, u));
+  for (const u of s.units) if (u.owner === owner && u.hp > 0) raiseHealth(u, hpMulFor(s, id, u));
   if (raise) raiseStructures(s, raise);
-  tell(s, owner, `${UPGRADES[r.id].name} researched.`, 'good');
+  // Stolen (spies.ts): research under way on the same upgrade is refunded and stopped.
+  if (p.research?.id === id) {
+    p.credits += p.research.paid ?? researchCostOf(s, id, owner);
+    p.research = null;
+  }
+}
+
+/** Refusals that still leave an upgrade worth stealing: what the thief lacks is money, time or a building, not the way to it. */
+const STEALABLE = (why: string | null) =>
+  why === null || why === 'Not enough credits' || why === 'Researching' || why === 'Already researching' || why.startsWith('Needs a Research Lab') || why.startsWith('Needs: ');
+
+/**
+ * Spies (fireline-spies-design.md): the first upgrade `victim` has finished, in the order it finished
+ * them, that `thief` lacks and could research in this battle (the marks before it, its era and its
+ * doctrine all in hand), or null for none.
+ */
+export function stealableUpgrade(s: GameState, thief: Owner, victim: Owner): UpgradeId | null {
+  // A side that may not build a Research Lab at all (a campaign mission's own tech list) can still use
+  // what is stolen for it: any classic upgrade, in a battle of classic research.
+  const barred = !techAllowed(s, thief, 'researchlab');
+  for (const id of s.players[victim]?.upgrades ?? []) {
+    if (hasUpgrade(s, thief, id)) continue;
+    if (barred ? researchModeOf(s) !== 'lines' && isClassicUpgrade(id) : STEALABLE(researchProblem(s, thief, id))) return id;
+  }
+  return null;
 }
 
 /** What one upgrade does to this unit's full health (1 for none), by its side's spec. */

@@ -108,7 +108,7 @@ async function newGame(page, cfg) {
 async function probe(page) {
   return page.evaluate(() => {
     const handover = [...document.querySelectorAll('button')].some(b => /take the wheel/.test(b.textContent));
-    const over = /carries the company|finishes richest/.test(document.body.textContent);
+    const over = /carries the company|finishes richest|You carry the company|You finish richest/.test(document.body.textContent);
     const card = document.querySelector('[data-tour-step]');
     if (!card) return { none: true, handover, over };
     const r = el => {

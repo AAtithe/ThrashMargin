@@ -40,7 +40,7 @@ export const finishedOnline = (state: GameState): boolean => state.phase === 'ov
 // The shape check
 // ---------------------------------------------------------------------------
 
-type FieldKind = 'id' | 'ids' | 'bool' | 'lots' | readonly string[];
+type FieldKind = 'id' | 'ids' | 'bool' | 'lots' | 'money' | readonly string[];
 type Shape = Record<string, { kind: FieldKind; optional?: boolean }>;
 
 const ID = /^[A-Za-z0-9_-]{1,48}$/;
@@ -78,15 +78,33 @@ const SHAPES: Partial<Record<GameAction['type'], Shape>> = {
   LEARN_SKILL: {
     skill: { kind: ['weatherEye', 'driver', 'navigator', 'haggler', 'factor', 'merchantPrince', 'bosun', 'gunner', 'commodore'] },
   },
+  // Phase 3 (contested quays, escorts and privateers, port upgrades) and compounding with creditors.
+  COMPOUND: {},
+  BID_BERTH: { shipId: SHIP, amount: { kind: 'money' } },
+  HIRE_ESCORT: { shipId: SHIP },
+  TAKE_MARQUE: { shipId: SHIP },
+  RAID: { shipId: SHIP, targetId: { kind: 'id' } },
+  UPGRADE_PORT: { port: { kind: 'id' } },
+  STORE_CARGO: { shipId: SHIP, good: { kind: 'id' } },
+  TAKE_CARGO: { shipId: SHIP, good: { kind: 'id' } },
   DECLARE: {},
   END_TURN: {},
 };
+
+/**
+ * Every action the online check knows. scripts/drive.ts reads the game's own GameAction list and fails
+ * while any action but ACKNOWLEDGE_HANDOVER is missing here: a new order must be sendable online too
+ * (eight were missing once, after the phase 3 round, and would have been refused in every online game).
+ */
+export const ONLINE_ACTIONS = Object.keys(SHAPES);
 
 function fits(kind: FieldKind, v: unknown): boolean {
   if (kind === 'id') return typeof v === 'string' && ID.test(v);
   if (kind === 'ids') return Array.isArray(v) && v.length <= 32 && v.every(x => typeof x === 'string' && ID.test(x));
   if (kind === 'bool') return typeof v === 'boolean';
   if (kind === 'lots') return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 100;
+  // A sum of money (a berth bid): the reducer decides whether it is enough; this only refuses nonsense.
+  if (kind === 'money') return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1_000_000_000;
   return typeof v === 'string' && kind.includes(v);
 }
 
