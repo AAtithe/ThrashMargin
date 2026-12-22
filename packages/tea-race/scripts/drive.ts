@@ -3123,6 +3123,34 @@ function testOnline() {
   // online-full plays the full preset, so contested quays, privateers and port upgrades are in play and
   // their orders go through the online check as a browser would send them.
   const PHASE3 = ['BID_BERTH', 'HIRE_ESCORT', 'TAKE_MARQUE', 'RAID', 'UPGRADE_PORT', 'STORE_CARGO', 'TAKE_CARGO'];
+  // The orders the computer's chooser seldom picks (port upgrades, the warehouse, berth bids) are tried
+  // at every human turn of the full-preset games, on the side: each the rules allow is sent through the
+  // online check as a browser would, and must give exactly what the reducer gives. A store is followed
+  // by a take of the same lot, and an upgrade by a store, so the warehouse's orders meet real stock.
+  const probed = new Set<string>();
+  let probeMismatch = 0;
+  const probe = (st: GameState, seat: number, depth: number): void => {
+    const c = st.captains[st.activeIndex];
+    if (st.phase !== 'act' || c.kind !== 'human') return;
+    const cands: GameAction[] = [];
+    for (const p of c.agents ?? []) cands.push({ type: 'UPGRADE_PORT', port: p });
+    for (const sh of st.ships.filter(x => x.ownerId === c.id && x.location !== null)) {
+      // The computer's chooser never hires an agent, which a port upgrade needs: hire one where she lies.
+      if (depth === 0 && !(c.agents ?? []).includes(sh.location!)) cands.push({ type: 'HIRE_AGENT', port: sh.location! });
+      if (depth === 0 && sh.roads) cands.push({ type: 'BID_BERTH', shipId: sh.id, amount: berthPrice(st, sh.location!) });
+      for (const lot of sh.hold.slice(0, 2)) cands.push({ type: 'STORE_CARGO', shipId: sh.id, good: lot.good });
+      for (const lot of (c.warehouse?.[sh.location!] ?? []).slice(0, 2)) cands.push({ type: 'TAKE_CARGO', shipId: sh.id, good: lot.good });
+    }
+    for (const a of cands) {
+      const direct = processAction(st, a);
+      if (direct === st) continue;
+      const expected = direct.phase === 'handover' ? processAction(direct, { type: 'ACKNOWLEDGE_HANDOVER' }) : direct;
+      const via = applyOnline(st, seat, JSON.parse(JSON.stringify(a)));
+      if (via === st || canonical(via) !== canonical(expected)) probeMismatch++;
+      probed.add(a.type);
+      if (depth < 3 && (a.type === 'HIRE_AGENT' || a.type === 'UPGRADE_PORT' || a.type === 'STORE_CARGO')) probe(direct, seat, depth + 1);
+    }
+  };
   for (const seed of ['online-a', 'online-b', 'online-c', 'online-d', 'online-full', 'online-full-2']) {
     const full = seed.startsWith('online-full');
     let s = createInitialState(`g-${seed}`, seed, { humanNames: ['ana', 'ben'], aiCount: seed === 'online-d' ? 0 : 2, seed, ...(full ? { hazards: { ...RULE_PRESETS.full.hazards } } : {}) });
@@ -3136,6 +3164,7 @@ function testOnline() {
     for (let guard = 0; guard < 6000 && !finishedOnline(s); guard++) {
       const active = s.captains[s.activeIndex];
       const seat = Number(active.id.slice(1)) - 1;
+      if (full && guard % 3 === 0) probe(s, seat, 0);
       check(`online ${seed}: only human captains are ever on turn between moves`, active.kind === 'human');
       let action: GameAction | null;
       if (s.phase === 'roll') action = { type: 'ROLL' };
@@ -3180,6 +3209,10 @@ function testOnline() {
     const finished = applyOnline(s, 0, { type: 'END_TURN' });
     check(`online ${seed}: nothing moves once it is over`, finished === s);
   }
+  equal('online: every port upgrade, warehouse and berth order tried gives exactly what the reducer gives', probeMismatch, 0);
+  const tried = ['UPGRADE_PORT', 'STORE_CARGO', 'TAKE_CARGO', 'BID_BERTH'].filter(t => probed.has(t));
+  console.log(`  online: orders tried through the online check in real states: ${[...probed].join(', ') || 'none'}`);
+  check('online: port upgrades and the warehouse are taken online in real games', ['UPGRADE_PORT', 'STORE_CARGO', 'TAKE_CARGO'].every(t => probed.has(t)), `tried: ${tried.join(', ')}`);
 }
 
 function testRetire() {

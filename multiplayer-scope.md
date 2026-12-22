@@ -1346,3 +1346,12 @@ one constant each (`CLOSE_OUT_MS`, the House's `onlineMatch.ts`, Fireline's `onl
   that way: against the computer exactly the old lines, so battles replay unchanged. A section in
   `drive-lockstep.ts` holds it. A computer commander's attack wave is never read for a side a person plays.
   Grand War's diplomacy keeps the single-player voice: an online battle is never a Grand War.
+
+### 2026-12-22: The Tea Race's rarer orders tried online in real games
+
+The computer's chooser never hires an agent, so port upgrades and the warehouse never came up in a whole
+online game. The full-preset online games in `scripts/drive.ts` now try them at human turns, on the side:
+hire an agent where a ship lies, upgrade to a warehouse, store a lot, take it back, each sent through the
+online check as a browser would and required to give exactly what the reducer gives. All four were taken
+and matched. A berth bid still has only its shape tested: it needs a full quay with a ship in the roads,
+which these four-captain games never produced.
