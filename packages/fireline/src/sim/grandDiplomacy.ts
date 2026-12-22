@@ -40,6 +40,11 @@ import {
   TRUST_CEILING,
   TRUST_FLOOR,
   TRUST_START,
+  TURN_COOL,
+  TURN_EXPOSED,
+  TURN_TICKS,
+  TURN_TRUST,
+  TURN_WAR,
   UNITS,
   type GrandTemperSpec,
   type Owner,
@@ -229,6 +234,8 @@ export function warInterest(s: GameState, j: Owner, b: Owner): { value: number; 
   }
   const fronts = enemiesOf(s, j).length - (isEnemy(s, j, b) ? 1 : 0);
   v -= 10 * fronts;
+  // A commander a Spy of b's has turned wants war on b far less while the turn lasts.
+  if (isTurned(s, j, b)) v -= TURN_WAR;
   return { value: Math.round(v * 100) / 100, forWar };
 }
 
@@ -273,6 +280,7 @@ export function proposalScore(s: GameState, judge: Owner, other: Owner, kind: Tr
   base += wi.value > 0 ? -pull * wi.value : -0.2 * wi.value;
   if (wi.value > 5) for (const r of wi.forWar) con(r);
   const trust = (trustOf(s, judge, other) - 50) / 2;
+  if (isTurned(s, judge, other)) reasons.push('Their commander leans your way.');
   if (trust >= 5) reasons.push('They trust you.');
   else if (trust <= -5) con('They do not trust you.');
   if (kind === 'p' && T.tradeBias < 10 && !against.length) con('They see little in trade.');
@@ -363,6 +371,58 @@ export function doAnswer(s: GameState, offer: number, accept: boolean, say: Say)
     shiftTrust(s, o.from, 0, -2);
     say(s, `We decline the ${TREATY_NAME[o.kind]} ${name(o.from)} offered.`, 'info');
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Turning a commander (Spies, fireline-spies-design.md §10)
+
+/** The tick until which `a`'s commander is (or was last) turned toward `b`, or 0. */
+export const turnedUntilOf = (s: GameState, a: Owner, b: Owner): number => s.grand?.turned?.[idx(a, b)] ?? 0;
+/** True while `a`'s commander is turned toward `b`. */
+export const isTurned = (s: GameState, a: Owner, b: Owner): boolean => s.tick < turnedUntilOf(s, a, b);
+/** The wait after a turn ends before the same pair can be turned again (TURN_COOL from a full turn's start). */
+const TURN_REST = TURN_COOL - TURN_TICKS;
+
+/**
+ * Why a Spy of `by` who gets into `target`'s Command Yard does not turn its commander, or null. Never
+ * the player's (the player keeps every decision of their own, autopilot or not), only between powers
+ * that have met, in a Grand War with diplomacy, and once in TURN_COOL per pair.
+ */
+export function turnProblem(s: GameState, by: Owner, target: Owner): string | null {
+  if (!diplomacyOn(s)) return 'No diplomacy in this battle';
+  if (target === 0 || target === by) return 'Not a computer power';
+  if (!hasMet(s, by, target)) return 'Not met yet';
+  const t = turnedUntilOf(s, target, by);
+  if (t > 0 && s.tick < t + TURN_REST) return `Turned too lately: ${Math.ceil((t + TURN_REST - s.tick) / 600)} minutes more`;
+  return null;
+}
+
+/** `target`'s commander turned toward `by` (turnProblem was null), on a cloned state. */
+export function turnCommander(s: GameState, by: Owner, target: Owner, say: Say): void {
+  const n = MAX_SIDES * MAX_SIDES;
+  const turned = (s.grand!.turned ?? new Array(n).fill(0)).slice();
+  turned[idx(target, by)] = s.tick + TURN_TICKS;
+  s.grand = { ...s.grand!, turned };
+  shiftTrust(s, target, by, TURN_TRUST);
+  const war = stanceOf(s, target, by) === 'w';
+  if (war) enact(s, target, by, 'c', say);
+  if (by === 0) say(s, `The Spy turned the commander of ${name(target)}: ${war ? 'they have called a ceasefire with us, and ' : ''}they lean our way for ${Math.round(TURN_TICKS / 600)} minutes.`, 'good');
+  else say(s, war ? `${Name(target)} and ${name(by)} have suddenly called a ceasefire.` : `${Name(target)} seems to lean toward ${name(by)}.`, 'info');
+}
+
+/**
+ * The listening post in `target`'s Command Yard, planted by `by`, has been found: a turn still running is
+ * exposed. It ends at once (the pair's wait before another, TURN_COOL less TURN_TICKS, runs from now) and
+ * trust falls.
+ */
+export function exposeTurn(s: GameState, target: Owner, by: Owner, say: Say): void {
+  if (!diplomacyOn(s) || !isTurned(s, target, by)) return;
+  const turned = s.grand!.turned!.slice();
+  turned[idx(target, by)] = s.tick;
+  s.grand = { ...s.grand!, turned };
+  shiftTrust(s, target, by, -TURN_EXPOSED);
+  if (by === 0) say(s, `${Name(target)} found our Spy's work in their Command Yard. Their commander no longer leans our way, and they trust us less.`, 'bad');
+  else say(s, `${Name(target)} found ${name(by)}'s Spy work in their Command Yard.`, 'info');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -538,6 +598,11 @@ export function migrateDiplomacy(s: GameState): void {
     // First contact: absent in a war saved before it (everyone counts as met), else a sound table.
     (g.met === undefined || (typeof g.met === 'string' && g.met.length === n && /^[01]+$/.test(g.met)));
   if (sound) {
+    // Turned commanders: an unsound table is dropped on its own (nobody turned), the rest kept.
+    if (g.turned !== undefined && !nums(g.turned, 0, 1e9)) {
+      const { turned: _t, ...keep } = g;
+      s.grand = keep;
+    }
     // Symmetric, or not trusted.
     for (const a of sidesOf(s)) for (const b of sidesOf(s)) if (g.stance![idx(a, b)] !== g.stance![idx(b, a)] || g.ends![idx(a, b)] !== g.ends![idx(b, a)]) return dropDiplomacy(s, want);
     return;
@@ -547,7 +612,7 @@ export function migrateDiplomacy(s: GameState): void {
 
 /** An unsound table: everyone back at war, trust at its start (a save is never trusted blind). */
 function dropDiplomacy(s: GameState, want: boolean): void {
-  const { stance: _a, ends: _b, trust: _c, cool: _d, temper: _e, offers: _f, met: _g, ...rest } = s.grand!;
+  const { stance: _a, ends: _b, trust: _c, cool: _d, temper: _e, offers: _f, met: _g, turned: _h, ...rest } = s.grand!;
   s.grand = rest;
   if (want) startDiplomacy(s);
 }

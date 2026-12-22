@@ -16,7 +16,7 @@ import { allCities, citiesFullProblem, cityLevel, citiesOf, districtCap, distric
 import { canQueue, placementProblem } from '../src/sim/commands';
 import { deployProblem } from '../src/sim/engineering';
 import { cityCounts, cityHousing, foundingProblem, townGarrisonMax } from '../src/sim/grand';
-import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, hasMet, idx, proposalScore, strengthOf, trustOf } from '../src/sim/grandDiplomacy';
+import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, hasMet, idx, isTurned, proposalScore, strengthOf, trustOf, turnedUntilOf, turnProblem, warInterest } from '../src/sim/grandDiplomacy';
 import { isAlly, isEnemy, stanceOf } from '../src/sim/sides';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../src/sim/grandTrade';
 import { isWalkable } from '../src/sim/map';
@@ -34,6 +34,12 @@ import {
   TREATY_KEPT,
   TREATY_MINUTES,
   TRUST_START,
+  TURN_COOL,
+  TURN_EXPOSED,
+  TURN_TICKS,
+  TURN_TRUST,
+  TURN_WAR,
+  SPY_SPOT_RANGE,
   CITY_FOUNDED_POP,
   CITY_FOUNDING_COST,
   CITY_GAP,
@@ -631,6 +637,137 @@ function diploWholeGames(ok: Ok): void {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Spies: turning a commander (fireline-spies-design.md §10)
+
+/** A frontier war with Heroes on, staged like `staged`: no units, nothing to spend, everyone met. */
+function stagedHeroes(seed: string, diplomacy = true): GameState {
+  const setup = { ...GRAND_PRESETS.frontier, heroes: true, grand: { ...GRAND_PRESETS.frontier.grand!, diplomacy } };
+  const s = copy(createInitialState(`gw-${seed}`, seed, { seed, difficulty: 'normal', createdAt: 0, setup }));
+  s.units = [];
+  for (const p of s.players.slice(1)) {
+    p.credits = 0;
+    p.fuel = 0;
+    p.alloys = 0;
+    p.food = 0;
+  }
+  if (s.grand?.met) s.grand.met = '1'.repeat(s.grand.met.length);
+  return s;
+}
+
+/** A Spy hero of side `o`, ready, beside structure `b`. */
+function spyBeside(s: GameState, o: Owner, b: Building): number {
+  const u = addUnit(s, o, 'spy', b.x - 1.5, b.y + 0.5);
+  u.hero = { level: 1, xp: 0, abilityCd: 0 };
+  return u.id;
+}
+
+function turnTests(ok: Ok): void {
+  const s = stagedHeroes('turn-a');
+  ok(s.setup!.heroes === true && diplomacyOn(s), 'a Grand War with Heroes on keeps them, and its diplomacy');
+  const hq1 = s.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const hq0 = s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  ok(stanceOf(s, 0, 1) === 'w' && turnProblem(s, 0, 1) === null, 'at war and met: their commander can be turned');
+  ok(turnProblem(s, 1, 0) !== null, 'the player\'s commander never can: the player decides for themself');
+  // Our Spy, ordered at their Command Yard from a little way off, walks in.
+  const far = copy(s);
+  const id = spyBeside(far, 0, hq1);
+  const sp = far.units.find(u => u.id === id)!;
+  sp.x -= 6;
+  const ordered = processAction(far, { type: 'attack', ids: [id], target: hq1.id });
+  ok(ordered !== far, 'the right-click order on their Command Yard is taken');
+  let t = ordered;
+  for (let i = 0; i < 40 && stanceOf(t, 0, 1) === 'w'; i++) t = processAction(t, { type: 'tick', n: 10 });
+  const at = turnedUntilOf(t, 1, 0) - TURN_TICKS;
+  ok(at > 0 && isTurned(t, 1, 0), `the Spy got in and turned their commander (at tick ${at})`);
+  ok(stanceOf(t, 0, 1) === 'c' && endsOf(t, 0, 1) === at + TREATY_MINUTES.c * 600, 'a ceasefire at once, for its usual term');
+  ok(trustOf(t, 1, 0) >= TRUST_START + TURN_TRUST - 1, `their trust in us rose by ${TURN_TRUST} (${trustOf(t, 1, 0)})`);
+  ok(trustOf(t, 0, 1) === trustOf(s, 0, 1), 'ours in them is our own affair, unchanged');
+  ok(t.log.some(l => /turned the commander of the .*ceasefire with us/.test(l.text)), 'and we are told');
+  ok(t.buildings.find(b => b.id === hq1.id)!.bug === 0, 'the Spy left his listening post in their Command Yard');
+  ok(!isTurned(t, 2, 0) && turnedUntilOf(t, 0, 1) === 0, 'nobody else is turned, and the turn is one way');
+  // While turned: less interest in war on us, and they say why they lean.
+  const plain = copy(t);
+  plain.grand!.turned = plain.grand!.turned!.map(() => 0);
+  ok(Math.abs(warInterest(plain, 1, 0).value - warInterest(t, 1, 0).value - TURN_WAR) < 1e-6, `their interest in war on us is ${TURN_WAR} lower while turned`);
+  ok(proposalScore(t, 1, 0, 'p').reasons.includes('Their commander leans your way.'), 'their reasons name it');
+  ok(!proposalScore(t, 2, 0, 'p').reasons.includes('Their commander leans your way.'), 'and only theirs');
+  // Once in TURN_COOL per pair; the turn ends after TURN_TICKS.
+  ok(/Turned too lately/.test(turnProblem(t, 0, 1) ?? ''), 'not turned again so soon');
+  const later = copy(t);
+  later.tick = at + TURN_TICKS;
+  ok(!isTurned(later, 1, 0) && turnProblem(later, 0, 1) !== null, `after ${TURN_TICKS / 600} minutes the turn is over, and a new one still waits`);
+  later.tick = at + TURN_COOL;
+  ok(turnProblem(later, 0, 1) === null, `and after ${TURN_COOL / 600} it may be tried again`);
+  // Exposed: their own Spy finds the listening post in the Command Yard while the turn runs.
+  const ex = copy(t);
+  const theirs = addUnit(ex, 1, 'spy', hq1.x - 1.5, hq1.y + 0.5);
+  theirs.hero = { level: 1, xp: 0, abilityCd: 0 };
+  ok(Math.hypot(theirs.x - hq1.x, theirs.y - hq1.y) < SPY_SPOT_RANGE + 3, 'their Spy stands at their Command Yard');
+  const before = trustOf(ex, 1, 0);
+  const found = processAction(ex, { type: 'tick' });
+  ok(found.buildings.find(b => b.id === hq1.id)!.bug === undefined, 'he finds the listening post');
+  ok(!isTurned(found, 1, 0), 'the turn is exposed and ends');
+  ok(trustOf(found, 1, 0) === Math.max(0, before - TURN_EXPOSED), `their trust in us falls by ${TURN_EXPOSED} (${before} to ${trustOf(found, 1, 0)})`);
+  ok(stanceOf(found, 0, 1) === 'c', 'the ceasefire signed stands to its term');
+  ok(found.log.some(l => /found our Spy's work in their Command Yard/.test(l.text)), 'and we are told');
+  ok(turnProblem(found, 0, 1) !== null, 'and a new turn still waits');
+  // A computer Spy in our Command Yard: the old effect only; our stance is ours.
+  const back = copy(s);
+  const enemySpy = spyBeside(back, 1, hq0);
+  const direct = copy(back);
+  // Through the simulation's own errand: an attack order, then ticks.
+  direct.units.find(u => u.id === enemySpy)!.order = { type: 'attack', target: hq0.id };
+  let d = direct;
+  for (let i = 0; i < 20 && !d.buildings.find(b => b.id === hq0.id)!.bug && d.buildings.find(b => b.id === hq0.id)!.bug !== 1; i++) d = processAction(d, { type: 'tick', n: 5 });
+  ok(d.buildings.find(b => b.id === hq0.id)!.bug === 1, 'their Spy got into our Command Yard');
+  ok(stanceOf(d, 0, 1) === 'w' && turnedUntilOf(d, 0, 1) === 0 && d.grand!.turned === undefined, 'and our stance is untouched: nobody turns the player');
+  // Without diplomacy: nothing to turn.
+  const off = stagedHeroes('turn-off', false);
+  ok(turnProblem(off, 0, 1) !== null, 'with diplomacy off, there is no commander to turn');
+  // Saves: the table round trips; an unsound one is dropped alone.
+  const saved = migrateState(copy(packState(t)));
+  ok(saved !== null && json(saved.grand!.turned) === json(t.grand!.turned) && isTurned(saved, 1, 0), 'a turned commander saves and loads');
+  const junk = copy(t);
+  (junk.grand as { turned: unknown }).turned = [1, 2, 3];
+  const fixed = migrateState(junk)!;
+  ok(fixed.grand!.turned === undefined && stanceOf(fixed, 0, 1) === 'c', 'a junk table of turns is dropped, the rest of the diplomacy kept');
+  const old = copy(s);
+  delete old.grand!.turned;
+  ok(migrateState(old)!.grand!.turned === undefined && turnProblem(migrateState(old)!, 0, 1) === null, 'a war saved before turning loads with nobody turned');
+  // Pure: the same play twice is the same state.
+  const play = (): GameState => {
+    let x = processAction(copy(far), { type: 'attack', ids: [id], target: hq1.id });
+    for (let i = 0; i < 40; i++) x = processAction(x, { type: 'tick', n: 10 });
+    return x;
+  };
+  ok(json(play()) === json(play()), 'turning replays byte-identically');
+}
+
+/** Deep: computer wars with Heroes on, where the computer's Spies may turn commanders. */
+function turnWholeGames(ok: Ok): void {
+  let turns = 0;
+  for (const seed of ['turn-1', 'turn-2']) {
+    const setup = { ...GRAND_PRESETS.frontier, heroes: true };
+    let s = createInitialState(`gw-${seed}`, seed, { seed, difficulty: 'normal', createdAt: 0, autopilot: true, setup });
+    let sane = true;
+    let spies = 0;
+    while (s.winner === null && s.tick < 600 * 40) {
+      s = tick(s, 600);
+      const g = s.grand!;
+      if (g.turned && !g.turned.every(v => Number.isInteger(v) && v >= 0 && v <= s.tick + TURN_TICKS)) sane = false;
+      if (g.turned?.[idx(1, 0)] || g.turned?.[idx(2, 0)]) sane = false;
+      spies = Math.max(spies, s.units.filter(u => u.kind === 'spy').length);
+    }
+    const n = (s.grand!.turned ?? []).filter(v => v > 0).length;
+    turns += n;
+    ok(sane, `${seed}: turns in bounds, never by the player's side under autopilot`);
+    ok(json(migrateState(copy(packState(s)))) === json(migrateState(copy(s))), `${seed}: saves and loads exactly`);
+    console.log(`  ${seed}: ${spies} Spies at most, ${n} commanders turned; ${s.winner === null ? 'unfinished' : `side ${s.winner} won`} at minute ${(s.tick / 600).toFixed(0)}`);
+  }
+  console.log(`  ${turns} commanders turned by computer Spies in all`);
+}
+
+// ---------------------------------------------------------------------------------------------
 // G3: trade convoys
 
 /** Side 0 with a second city founded far from its first (for a home route). */
@@ -1135,4 +1272,6 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Grand War G2: first contact', contactTests],
   ['Grand War: construction by workers', constructionTests],
   ['Grand War: construction, whole computer battles', constructionWholeGames],
+  ['Grand War: Spies turn a commander', turnTests],
+  ['Grand War: Spies, whole computer battles', turnWholeGames],
 ];

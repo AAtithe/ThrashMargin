@@ -40,7 +40,7 @@ import { sections as autoSections } from './drive-auto';
 // The naval war (2026-11-11): the Coast map, ships, the Naval Yard, landings and the computer's navy.
 import { sections as navalSections } from './drive-naval';
 import { canQueue, placementProblem } from '../src/sim/commands';
-import { dist, distToBuilding, occupancy, passable } from '../src/sim/grid';
+import { buildingCentre, dist, distToBuilding, occupancy, passable } from '../src/sim/grid';
 import { generateMap, isWalkable, START_0, START_1 } from '../src/sim/map';
 import { splitType, centralIsland, generateSkirmishMap, mapProblem, oreFields, randomMapType, secondRoute, shortestWalk } from '../src/sim/maps';
 import { seedFromString } from '../src/sim/rng';
@@ -110,6 +110,9 @@ import { sections as customMapSections } from './drive-custommap';
 import { sections as supportSections } from './drive-support';
 import { sections as continentalSections } from './drive-continental';
 import { sections as grandSections } from './drive-grand';
+import { sections as assassinSections } from './drive-assassin';
+import { sections as doubleSections } from './drive-double';
+import { sections as forgedSections } from './drive-forged';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -144,7 +147,9 @@ import { sections as adaptiveSections } from './drive-adaptive';
 
 import { frontDir as gridFront } from '../src/sim/grid';
 import { HAULER_FIELD_RADIUS, MAX_SIDES, SIDE_NAMES } from '../src/sim/rules';
-import { abilityProblem, createMissionState, doPower, isDetected, missionOutcome, objectiveLabel, powerProblem } from '../src/sim/mission';
+import { abilityProblem, createMissionState, doPower, isDetected, missionOutcome, objectiveLabel, powerProblem, spawnGroup } from '../src/sim/mission';
+import { applyOutcome, newCampaign } from '../src/campaign/progression';
+import { buggedSides } from '../src/sim/spies';
 import {
   BARRAGE_SHELLS,
   BUILDINGS,
@@ -163,6 +168,10 @@ import {
   RECON_TICKS,
   SPY_SABOTAGE_TICKS,
   SPY_STEAL_MAX,
+  SPY_BLOWN_TICKS,
+  SPY_WARY_TICKS,
+  UPGRADES,
+  SPY_SPOT_RANGE,
   heroLevelFor,
   type HeroKind,
   MAP_H,
@@ -178,7 +187,7 @@ import {
   type UnitKind,
 } from '../src/sim/rules';
 import { setNearCheck } from '../src/sim/tick';
-import { addBuilding, addUnit, costFor, createInitialState, maxHpOf, migrateState, powerOf, readyStructure, visibility } from '../src/sim/state';
+import { addBuilding, addUnit, costFor, createInitialState, gridOf, maxHpOf, migrateState, powerOf, readyStructure, visibility } from '../src/sim/state';
 import type { AiMode, Building, GameAction, GameState, MissionContext, MissionSpec, ObjectiveSpec, Perks, Unit } from '../src/sim/types';
 
 let assertions = 0;
@@ -284,7 +293,14 @@ if (SHARD) {
   }
 }
 /** Whether this run plays the section `name`: always, unless `--shard` gives it to another part. */
+/**
+ * `--only <text>`: runs only the sections whose names contain it (several texts: separate them with |),
+ * and no whole battles, for working on one rule.
+ */
+const onlyArg = args.indexOf('--only');
+const ONLY = onlyArg >= 0 ? (args[onlyArg + 1] ?? '').toLowerCase().split('|') : null;
 function mine(name: string): boolean {
+  if (ONLY !== null) return ONLY.some(o => name.toLowerCase().includes(o));
   if (!SHARD) return true;
   let part = heavyPart.get(name);
   if (part === undefined) {
@@ -333,6 +349,7 @@ const DEEP_SECTIONS = new Set([
   'Grand War G1: whole computer battles',
   'Grand War G2: whole computer battles',
   'Grand War G3: whole computer battles',
+  'Grand War: Spies, whole computer battles',
 ]);
 let skipped = 0;
 /** `--campaign` runs only the campaign sections (missions, heroes, powers, perks). */
@@ -1544,7 +1561,9 @@ function spyTests(): void {
   refused(r1, { type: 'ability', id: spy.id, target: ref.id }, 'infiltrating again before the cooldown');
   const ready = processAction(r1, { type: 'tick', n: HERO_ABILITY.spy.cooldown });
   ok(heroOf(ready, 'spy').hero!.abilityCd === 0, 'the cooldown runs out');
-  ok(abilityProblem(ready, 0, spy.id, ref.id) === null, 'and the ability is ready again');
+  // Ready again, but that Refinery is on guard (fireline-spies-design.md); another structure is not.
+  ok(/on guard/.test(abilityProblem(ready, 0, spy.id, ref.id) ?? ''), 'the same Refinery is on guard');
+  ok(abilityProblem(standBy(ready, 'spy', enemyB(ready, 'power')), 0, spy.id, enemyB(ready, 'power').id) === null, 'and the ability is ready again for another structure');
   {
     const rich = copy(at);
     rich.players[1].credits = 9000;
@@ -1610,18 +1629,19 @@ function spyTests(): void {
 
 function stealthTests(): void {
   const s = heroArena();
-  const spy = heroOf(s, 'spy');
-  // Put the Spy in open ground with an enemy rifleman 3.5 tiles off, in range but too far to see him.
+  // Spies (fireline-spies-design.md): only an enemy Spy (or Intelligence Centre) sees a Spy.
   const field = copy(s);
   field.units = field.units.filter(u => u.owner !== 0 || u.kind === 'spy');
+  // A Spy's own mission: with only him left and "destroy everything" to do it would be lost at once.
+  field.mission!.objectives = [{ ...field.mission!.objectives[0], spec: { kind: 'infiltrate', building: 'uplink' }, label: 'Infiltrate', progress: 0 }];
   const sp = heroOf(field, 'spy');
   const occ = occupancy(field);
   let spot: { x: number; y: number } | null = null;
   for (let y = 25; y < 45 && !spot; y++)
     for (let x = 20; x < 44 && !spot; x++) {
       let clear = true;
-      for (let dx = -1; dx <= 6 && clear; dx++) if (!passable(field, occ, x + dx, y)) clear = false;
-      if (clear && field.buildings.every(b => distToBuilding(x, y, b) > 8)) spot = { x, y };
+      for (let dx = -1; dx <= 8 && clear; dx++) if (!passable(field, occ, x + dx, y)) clear = false;
+      if (clear && field.buildings.every(b => distToBuilding(x, y, b) > 10)) spot = { x, y };
     }
   sp.x = spot!.x + 0.5;
   sp.y = spot!.y + 0.5;
@@ -1633,44 +1653,237 @@ function stealthTests(): void {
   ok(unitIn(t, sp.id)!.hp === sp.hp, 'an enemy in range does not shoot an unseen Spy');
   ok(unitIn(t, foe.id)!.engage === 0, 'nor pick him as a target');
   ok(unitIn(t, sp.id)!.engage === 0 && unitIn(t, foe.id)!.hp === UNITS.rifleman.hp, 'and the Spy never picks a fight himself');
-  // Closer than two tiles: seen, and shot.
+  // Rubbing shoulders: still unseen (the old two-tile rule is gone).
   const near = copy(field);
-  unitIn(near, foe.id)!.x = sp.x + 1.8;
-  ok(isDetected(near, unitIn(near, sp.id)!, 1), 'within two tiles the Spy is seen');
+  unitIn(near, foe.id)!.x = sp.x + 1.2;
+  ok(!isDetected(near, unitIn(near, sp.id)!, 1), 'a soldier beside the Spy does not see him');
   t = processAction(near, { type: 'tick', n: 30 });
-  ok((unitIn(t, sp.id)?.hp ?? 0) < sp.hp, 'and shot at');
-  // Structures see him too; a turret ignores him until then.
+  ok(unitIn(t, sp.id)!.hp === sp.hp && unitIn(t, sp.id)!.blown === undefined, 'nor shoots him, and his cover holds');
+  // Structures never see him.
   {
     const tf = copy(field);
     tf.units = tf.units.filter(u => u.id !== foe.id);
-    const tur = addBuilding(tf, 1, 'turret', spot!.x + 4, spot!.y, -100);
-    ok(!isDetected(tf, unitIn(tf, sp.id)!, 1), 'a turret four tiles off does not see the Spy');
+    const tur = addBuilding(tf, 1, 'turret', spot!.x + 2, spot!.y, -100);
+    ok(!isDetected(tf, unitIn(tf, sp.id)!, 1), 'a turret beside the Spy does not see him');
     const tt = processAction(tf, { type: 'tick', n: 40 });
     ok(unitIn(tt, sp.id)!.hp === sp.hp && tt.buildings.find(b => b.id === tur.id)!.engage === 0, 'and does not fire on him');
-    const tn = copy(tf);
-    unitIn(tn, sp.id)!.x = spot!.x + 2.5;
-    ok(isDetected(tn, unitIn(tn, sp.id)!, 1), 'a structure within two tiles sees him');
   }
-  // Ordered to attack, he fires.
+  // Ordered to attack a soldier, he fires, and that blows his cover: the soldier's friends answer.
   {
     const o = copy(near);
     unitIn(o, foe.id)!.stance = 'hold';
-    const a = processAction(processAction(o, { type: 'attack', ids: [sp.id], target: foe.id }), { type: 'tick', n: 30 });
-    ok((unitIn(a, foe.id)?.hp ?? 0) < UNITS.rifleman.hp, 'an ordered Spy fires');
+    const pal = put(o, 1, 'rifleman', sp.x - 3.5, sp.y);
+    const a1 = processAction(processAction(o, { type: 'attack', ids: [sp.id], target: foe.id }), { type: 'tick', n: 30 });
+    ok((unitIn(a1, foe.id)?.hp ?? 0) < UNITS.rifleman.hp, 'an ordered Spy fires');
+    const blown = unitIn(a1, sp.id);
+    ok(!!blown && blown.blown !== undefined && blown.blown > a1.tick, 'and firing blows his cover');
+    ok(!!blown && isDetected(a1, blown, 1), 'so the enemy sees him');
+    ok(unitIn(a1, pal.id)!.engage === sp.id || (unitIn(a1, sp.id)?.hp ?? 0) < sp.hp, 'and the soldier nearby turns on him');
   }
-  // Recon shows a hidden Spy (an enemy one here, as side 0 owns the sweep).
+  // A recon sweep shows nothing of a Spy.
   {
     const r = copy(field);
     r.units = r.units.filter(u => u.owner === 1);
     const es = put(r, 1, 'spy', spot!.x + 0.5, spot!.y + 0.5);
-    put(r, 0, 'rifleman', spot!.x + 4.5, spot!.y + 0.5);
-    ok(!isDetected(r, es, 0), 'an enemy Spy is hidden from side 0');
+    put(r, 0, 'rifleman', spot!.x + 1.5, spot!.y + 0.5);
     r.recon = [[spot!.x, spot!.y, 9, r.tick + 50]];
-    ok(isDetected(r, es, 0), 'a recon sweep over him gives him away');
-    r.recon = [[spot!.x, spot!.y, 9, r.tick]];
-    ok(!isDetected(r, es, 0), 'but not once the sweep has ended');
+    ok(!isDetected(r, es, 0), 'a recon sweep over an enemy Spy does not give him away');
   }
-  void spy;
+  // Spy against Spy: within SPY_SPOT_RANGE each unmasks the other, and the nearby army kills him.
+  {
+    const v = copy(field);
+    unitIn(v, foe.id)!.x = sp.x + 3;
+    const guard2 = put(v, 1, 'rifleman', sp.x + 2, sp.y);
+    const far = put(v, 1, 'spy', sp.x + SPY_SPOT_RANGE + 1.5, sp.y);
+    ok(!isDetected(v, unitIn(v, sp.id)!, 1), `an enemy Spy ${SPY_SPOT_RANGE + 1.5} tiles off does not see him`);
+    ok(!isDetected(v, far, 0), 'nor he it');
+    far.x = sp.x + SPY_SPOT_RANGE - 0.5;
+    ok(isDetected(v, unitIn(v, sp.id)!, 1), `within ${SPY_SPOT_RANGE} tiles an enemy Spy sees him`);
+    ok(isDetected(v, far, 0), 'and he sees it: they unmask each other');
+    let w = processAction(v, { type: 'tick' });
+    const bl = unitIn(w, sp.id)!.blown ?? 0;
+    ok(bl > w.tick + SPY_BLOWN_TICKS - 3 && bl <= w.tick + SPY_BLOWN_TICKS, `unmasked, his cover is blown for SPY_BLOWN_TICKS (${bl - w.tick})`);
+    ok(unitIn(w, far.id)!.blown !== undefined, 'and so is theirs');
+    ok(unitIn(w, foe.id)!.engage === sp.id && unitIn(w, guard2.id)!.engage === sp.id, 'the troops near him turn on him at once');
+    ok(w.log.some(l => /Our Spy has been unmasked/.test(l.text)), 'the player is told');
+    w = processAction(w, { type: 'tick', n: 80 });
+    ok(!unitIn(w, sp.id), 'and the blown Spy is killed');
+    // Walk the enemy Spy away again: once nobody has him in reach, cover returns after SPY_BLOWN_TICKS.
+    const back = copy(v);
+    const fb = unitIn(back, far.id)!;
+    back.units = back.units.filter(u => u.id === fb.id || u.id === sp.id);
+    let b2 = processAction(back, { type: 'tick' });
+    unitIn(b2, far.id)!.x = sp.x + 30;
+    b2 = processAction(b2, { type: 'tick', n: SPY_BLOWN_TICKS - 5 });
+    ok(isDetected(b2, unitIn(b2, sp.id)!, 1), 'blown, he stays seen after the enemy Spy has gone');
+    b2 = processAction(b2, { type: 'tick', n: 10 });
+    ok(!isDetected(b2, unitIn(b2, sp.id)!, 1) && unitIn(b2, sp.id)!.blown === undefined, 'until SPY_BLOWN_TICKS have passed');
+  }
+}
+
+/** Spies: the order to infiltrate, the Research Lab, and the save. */
+function spyOrderTests(): void {
+  const s = heroArena(2000);
+  const spy = heroOf(s, 'spy');
+  const ref = enemyB(s, 'refinery');
+  // Right-click from across the map: he walks there and goes in, and the order ends.
+  const a = act(s, { type: 'attack', ids: [spy.id], target: ref.id }, 'spy ordered at a refinery');
+  ok(unitIn(a, spy.id)!.order.type === 'attack', 'the Spy takes the order');
+  const done = tickUntil(a, x => x.players[0].credits > 500, 2000);
+  ok(done.players[0].credits === 500 + Math.min(SPY_STEAL_MAX, 1000), `he walked in and stole (${done.players[0].credits})`);
+  ok(unitIn(done, spy.id)!.order.type === 'idle' && unitIn(done, spy.id)!.hero!.abilityCd > 0, 'his order ends and Infiltrate recharges');
+  ok(unitIn(done, spy.id)!.hp === spy.hp, 'and nobody fired on him');
+  ok(done.mission!.bonus[0].done, 'the infiltrate objective counts it');
+  // The listening post (fireline-spies-design.md §9): left in the Refinery he went into.
+  {
+    const rb = done.buildings.find(b => b.id === ref.id)!;
+    ok(rb.bug === 0, 'the Spy left a listening post in the Refinery');
+    ok(JSON.stringify(buggedSides(done, 0)) === '[1]' && buggedSides(done, 1).length === 0, 'its owner is read in our Intelligence panel; nobody reads us');
+    const away = copy(done);
+    heroOf(away, 'spy').x = 3.5;
+    heroOf(away, 'spy').y = 60.5;
+    const c = buildingCentre(rb);
+    const k = Math.floor(c.y) * away.mapW + Math.min(away.mapW - 1, Math.floor(c.x + 1.5 + 5));
+    ok(visibility(away, 0)[k] === 1, 'with the Spy gone, the ground round it stays in sight');
+    const clean = copy(away);
+    delete clean.buildings.find(b => b.id === ref.id)!.bug;
+    ok(visibility(clean, 0)[k] === 0, 'and without the bug it would not be');
+    // Found by their Spy within SPY_SPOT_RANGE of the structure.
+    const sw = copy(away);
+    const agent = put(sw, 1, 'spy', c.x + 4, c.y + 4);
+    agent.x = rb.x - 2;
+    agent.y = rb.y + 0.5;
+    const t2 = processAction(sw, { type: 'tick' });
+    ok(t2.buildings.find(b => b.id === ref.id)!.bug === undefined, 'their Spy beside it finds the listening post');
+    ok(t2.log.some(l => /listening post in the enemy Refinery has been found/.test(l.text)), 'and we are told');
+    const far = copy(away);
+    put(far, 1, 'spy', rb.x - SPY_SPOT_RANGE - 2, rb.y + 0.5);
+    ok(processAction(far, { type: 'tick' }).buildings.find(b => b.id === ref.id)!.bug === 0, 'their Spy further off does not');
+    // Taken by our side (captured): no listening post in our own structure.
+    const cap = copy(away);
+    cap.buildings.find(b => b.id === ref.id)!.owner = 0;
+    ok(processAction(cap, { type: 'tick' }).buildings.find(b => b.id === ref.id)!.bug === undefined, 'a structure we take keeps no bug of ours');
+    // Saves: kept when it names another side, dropped otherwise.
+    ok(migrateState(JSON.parse(JSON.stringify(away)))!.buildings.find(b => b.id === ref.id)!.bug === 0, 'a listening post survives a save');
+    const junk = JSON.parse(JSON.stringify(away)) as GameState;
+    junk.buildings.find(b => b.id === ref.id)!.bug = 7 as Owner;
+    junk.buildings.find(b => b.owner === 1 && b.kind === 'power')!.bug = 1;
+    const jm = migrateState(junk)!;
+    ok(jm.buildings.find(b => b.id === ref.id)!.bug === undefined && jm.buildings.every(b => b.bug === undefined), 'a junk or self-owned bug is dropped');
+  }
+  // Not ready: he waits beside the target, then goes in.
+  {
+    const g = enemyB(done, 'power');
+    const w = processAction(done, { type: 'attack', ids: [spy.id], target: g.id });
+    const cd = unitIn(w, spy.id)!.hero!.abilityCd;
+    const before = tickUntil(w, x => distToBuilding(unitIn(x, spy.id)!.x, unitIn(x, spy.id)!.y, enemyB(x, 'power')) <= 1, 2000);
+    ok(unitIn(before, spy.id)!.order.type === 'attack' && !(before.blackoutUntil?.[1] ?? 0), 'beside a Generator before Infiltrate is ready, he waits');
+    const after = tickUntil(before, x => (x.blackoutUntil?.[1] ?? 0) > x.tick, cd + 50);
+    ok((after.blackoutUntil?.[1] ?? 0) > after.tick, 'and goes in the moment it is ready');
+  }
+  // A Gun Turret has nothing to learn: the order ends at the door.
+  {
+    const tr = copy(s);
+    const tur = addBuilding(tr, 1, 'turret', ref.x - 3, ref.y, -100);
+    tur.hp = tur.hp;
+    const st = standBy(tr, 'spy', tur);
+    const r = processAction(processAction(st, { type: 'attack', ids: [spy.id], target: tur.id }), { type: 'tick', n: 3 });
+    ok(unitIn(r, spy.id)!.order.type === 'idle' && unitIn(r, spy.id)!.hero!.abilityCd === 0, 'a turret: the order ends, Infiltrate unused');
+  }
+  // The Research Lab: a technology they have finished, or a setback to what they are researching.
+  {
+    const lab = copy(s);
+    const lb = addBuilding(lab, 1, 'researchlab', ref.x - 4, ref.y, -100);
+    lab.players[1].upgrades = ['plating'];
+    const st = standBy(lab, 'spy', lb);
+    const r = act(st, { type: 'ability', id: heroOf(st, 'spy').id, target: lb.id }, 'infiltrate a research lab');
+    ok((r.players[0].upgrades ?? []).includes('plating'), 'the Spy stole Reinforced plating from their Research Lab');
+    ok(r.log.some(l => /stole/.test(l.text)), 'and the player is told');
+    const empty = copy(st);
+    empty.players[1].upgrades = [];
+    empty.players[1].research = { id: 'engines', progress: 100 };
+    const e2 = processAction(empty, { type: 'ability', id: heroOf(empty, 'spy').id, target: lb.id });
+    ok(e2.players[1].research?.progress === 50 && !(e2.players[0].upgrades ?? []).length, 'nothing to steal: their research is set back by half');
+    const own = copy(st);
+    own.players[0].research = { id: 'plating', progress: 10 };
+    own.players[0].credits = 0;
+    const o2 = processAction(own, { type: 'ability', id: heroOf(own, 'spy').id, target: lb.id });
+    ok(o2.players[0].research === null && o2.players[0].credits === UPGRADES.plating.cost, 'stealing what we were researching refunds it and stops it');
+  }
+  // On guard: no second visit for SPY_WARY_TICKS; a Generator puts the whole grid on guard.
+  {
+    const g2 = copy(s);
+    const p1 = enemyB(g2, 'power');
+    const p2 = addBuilding(g2, 1, 'power', p1.x, p1.y + 6, -100);
+    const st = standBy(g2, 'spy', p1);
+    const r = processAction(st, { type: 'ability', id: heroOf(st, 'spy').id, target: p1.id });
+    ok(r.buildings.find(b => b.id === p2.id)!.wary === r.tick + SPY_WARY_TICKS, 'cutting one Generator puts every Generator of theirs on guard');
+    const again = copy(r);
+    heroOf(again, 'spy').hero!.abilityCd = 0;
+    const why = abilityProblem(again, 0, heroOf(again, 'spy').id, p1.id);
+    ok(!!why && /on guard/.test(why), `ready again, he is refused while they are on guard (${why})`);
+    refused(again, { type: 'ability', id: heroOf(again, 'spy').id, target: p1.id }, 'infiltrating a structure on guard');
+    again.tick += SPY_WARY_TICKS;
+    ok(abilityProblem(again, 0, heroOf(again, 'spy').id, p1.id) === null, 'once the guard has passed he may go in again');
+    ok(gridOf(r, 1).made > 0 && powerOf(r, 1).made === 0 && powerOf(r, 1).low, 'blacked out, their power reads nothing, but their commander plans by the grid they have');
+    const m = migrateState(JSON.parse(JSON.stringify(r)))!;
+    ok(m.buildings.find(b => b.id === p2.id)!.wary === r.tick + SPY_WARY_TICKS, 'the guard survives a save');
+  }
+  // The Tech Centre in a campaign mission: the plans of a machine they field and we may not build.
+  {
+    const tc = copy(s);
+    const lab = addBuilding(tc, 1, 'techcentre', ref.x - 4, ref.y, -100);
+    put(tc, 1, 'tank', ref.x + 6, ref.y + 6);
+    put(tc, 1, 'rifleman', ref.x + 6, ref.y + 7);
+    tc.allowed = ['power', 'barracks', 'rifleman', 'factory'];
+    const st = standBy(tc, 'spy', lab);
+    const r = act(st, { type: 'ability', id: heroOf(st, 'spy').id, target: lab.id }, 'infiltrate a tech centre');
+    ok(!!r.allowed?.includes('tank') && JSON.stringify(r.mission!.stolen) === '["tank"]', 'the Spy copied the plans for their Battle Tank');
+    ok(!st.allowed!.includes('tank'), 'without touching the state he started from');
+    const won = copy(r);
+    won.mission!.result = 'won';
+    const o = missionOutcome(won)!;
+    ok(JSON.stringify(o.stolen) === '["tank"]', 'the outcome carries the stolen plans');
+    const c0 = newCampaign();
+    const spec = mspec();
+    ok(applyOutcome(c0, spec, o).tech.includes('tank'), 'and a won mission keeps them for the campaign');
+    ok(!applyOutcome(c0, spec, { ...o, won: false, stars: 0 }).tech.includes('tank'), 'a lost one does not');
+    const m = migrateState(JSON.parse(JSON.stringify({ ...r, mission: { ...r.mission!, stolen: ['tank', 'wizard', 'spy', 'tank'] } })))!;
+    ok(JSON.stringify(m.mission!.stolen) === '["tank"]', 'stolen plans in a save: real non-hero kinds, once each');
+  }
+  // A Combine agent: spawned by a trigger, and never what holds "destroy everything" open.
+  {
+    const ag = copy(s);
+    ag.buildings = ag.buildings.filter(b => b.owner !== 1);
+    ag.units = ag.units.filter(u => u.owner !== 1);
+    const agents = spawnGroup(ag, { owner: 1, kind: 'spy', count: 1, x: ref.x + 0.5, y: ref.y + 0.5, order: 'guard' });
+    ok(agents.length === 1 && !agents[0].hero, 'a trigger may send in a Combine agent, without a hero\'s state');
+    ok(spawnGroup(ag, { owner: 0, kind: 'spy', count: 1, x: ref.x + 0.5, y: ref.y + 0.5, order: 'guard' }).length === 0, 'but never a Spy for the player');
+    const t2 = processAction(ag, { type: 'tick', n: 2 });
+    ok(t2.mission!.objectives[0].done, 'an agent left alone does not hold "destroy everything" open');
+  }
+  // A base mission with nothing left but the unseen Spy is lost; a Spy's own mission is not.
+  {
+    const lone = copy(s);
+    lone.units = lone.units.filter(u => u.owner !== 0 || u.kind === 'spy');
+    const l = processAction(lone, { type: 'tick', n: 2 });
+    ok(l.mission!.result === 'lost' && l.mission!.lostBecause === 'All our forces were lost.', 'only the Spy left, and "destroy everything" to do: the mission is lost');
+    const own = copy(lone);
+    own.mission!.objectives = [own.mission!.objectives[0]];
+    own.mission!.objectives[0] = { ...own.mission!.objectives[0], spec: { kind: 'infiltrate', building: 'uplink' }, done: false, failed: false };
+    ok(processAction(own, { type: 'tick', n: 2 }).mission!.result === null, 'but with only a Spy\'s work left he plays on');
+  }
+  // The blown mark survives a save, and junk is dropped.
+  {
+    const j = copy(s);
+    heroOf(j, 'spy').blown = j.tick + 40;
+    const m = migrateState(JSON.parse(JSON.stringify(j)))!;
+    ok(heroOf(m, 'spy').blown === j.tick + 40, 'a blown cover survives a save');
+    heroOf(j, 'spy').blown = 'soon' as unknown as number;
+    (j.units.find(u => u.kind === 'commando')! as Unit).blown = 5;
+    const m2 = migrateState(JSON.parse(JSON.stringify(j)))!;
+    ok(heroOf(m2, 'spy').blown === undefined && heroOf(m2, 'commando').blown === undefined, 'a junk or misplaced blown mark is dropped');
+  }
 }
 
 function commandoTests(): void {
@@ -2094,6 +2307,8 @@ function objectiveTests(): void {
     // He falls.
     const doom = copy(base);
     heroOf(doom, 'spy').hp = 1;
+    // Unmasked (fireline-spies-design.md: nothing else sees him), beside an enemy tank.
+    heroOf(doom, 'spy').blown = doom.tick + 200;
     put(doom, 1, 'tank', spy.x + 1.5, spy.y);
     const l = tickUntil(doom, q => q.mission!.result !== null, 200);
     ok(l.mission!.result === 'lost' && l.winner === 1, 'losing the hero loses the mission');
@@ -3019,6 +3234,7 @@ const sections: [string, () => void][] = [
   ['Blackout and sabotage', noCommander(blackoutAndSabotage)],
   ['The Spy', noCommander(spyTests)],
   ['Stealth and detection', noCommander(stealthTests)],
+  ['Spies: the order, the Research Lab, the save', noCommander(spyOrderTests)],
   ['The Commando', noCommander(commandoTests)],
   ['The Engineer', noCommander(engineerTests)],
   ['The Ace', noCommander(aceTests)],
@@ -3130,6 +3346,12 @@ if (!CAMPAIGN_ONLY) {
     ...continentalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Grand War G0 (fireline-grand-war-design.md): saves as tables, from scripts/drive-grand.ts.
     ...grandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Spies: Assassinate (fireline-spies-design.md §11), from scripts/drive-assassin.ts.
+    ...assassinSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Spies: the double agent (fireline-spies-design.md §12), from scripts/drive-double.ts.
+    ...doubleSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Spies: forged orders (fireline-spies-design.md §13), from scripts/drive-forged.ts.
+    ...forgedSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

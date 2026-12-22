@@ -18,7 +18,7 @@ import { cityCounts, cityLevel, cityName, citiesOf, districtCap, districtsOf, si
 import { buildersOf, constructionOn, siteThreatened, sitesOf } from '../sim/construction';
 import { CITY_BUILDERS } from '../sim/rules';
 import { cityHousing, dominantTeam } from '../sim/grand';
-import { diplomacyOn, diplomacyProblem, endsOf, temperOf, trustOf } from '../sim/grandDiplomacy';
+import { diplomacyOn, diplomacyProblem, endsOf, isTurned, temperOf, trustOf, turnedUntilOf } from '../sim/grandDiplomacy';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../sim/grandTrade';
 import { chainsOn } from '../sim/chains';
 import { BUILDINGS, CARGOES, CONVOY_COST, ROUTE_COST, type Cargo, SITE_MAX_CREW, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
@@ -238,6 +238,7 @@ function DiplomacyTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction)
                 <p className="fl-grand-line">
                   Their trust in you {trustOf(s, o as Owner, 0)}; yours in them {trustOf(s, 0, o as Owner)}. {count(citiesOf(s, o as Owner).length, 'city', 'cities')},{' '}
                   {count(townsHeld(s, o as Owner).length, 'town', 'towns')}.
+                  {isTurned(s, o as Owner, 0) ? ` Our Spy has turned their commander: they lean our way for ${minutesLeft(s, turnedUntilOf(s, o as Owner, 0))}.` : ''}
                 </p>
                 <div className="fl-grand-actions">
                   {step('ceasefire', st === 'c' ? 'Renew ceasefire' : 'Propose ceasefire')}

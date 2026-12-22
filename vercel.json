@@ -4,7 +4,9 @@
   "installCommand": "npm ci",
   "redirects": [
     { "source": "/rising", "destination": "/", "permanent": false },
-    { "source": "/rising/(.*)", "destination": "/", "permanent": false }
+    { "source": "/rising/(.*)", "destination": "/", "permanent": false },
+    { "source": "/race-of-scorpions", "destination": "/three-stag-race/", "permanent": true },
+    { "source": "/race-of-scorpions/(.*)", "destination": "/three-stag-race/", "permanent": true }
   ],
   "rewrites": [
     {

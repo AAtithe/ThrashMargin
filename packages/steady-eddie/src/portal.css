@@ -1,7 +1,11 @@
+/* GENERATED from shared/portal/client/portal.css by scripts/sync-shared.mjs. Do not edit this copy: edit the original,
+   then run `npm run sync-shared`. `npm run check` fails while any copy differs. */
 /*
- * Portal chrome palette: the nav strip, sign-in, profile, feedback and admin pages. Identical in
- * every package and on the landing page, so the strip reads as "the site" whichever game you are
- * in. `data-theme` on <html> is set before first paint by index.html (see lib/colorScheme.ts).
+ * Portal chrome palette: the Three Stag Race bar (--ts-*), and the sign-in, profile, feedback and
+ * admin pages (--portal-*). The original is shared/portal/client/portal.css, copied into every game
+ * by scripts/sync-shared.mjs, so the bar reads as "the site" whichever game you are in. The --ts-*
+ * values are the public page's (landing/three-stag-race/), keep them in step with it.
+ * `data-theme` on <html> is set before first paint (theme-init.js, lib/colorScheme.ts).
  */
 :root {
   color-scheme: light;
@@ -26,6 +30,21 @@
   --portal-bad: #cf222e;
   --portal-warn: #9a6700;
   --portal-action: #0969da;
+
+  /* The Three Stag Race bar: black on white, as on the public page. */
+  --ts-bar: #ffffff;
+  --ts-bar-rule: #e4e4e1;
+  --ts-ink: #111111;
+  --ts-ink-head: #000000;
+  --ts-ink-soft: #595959;
+  --ts-chip-edge: #c9c9c5;
+  --ts-raised: #f6f6f4;
+  --ts-card: #ffffff;
+  --ts-card-edge: #e4e4e1;
+  --ts-brand: #111111;
+  --ts-on-brand: #ffffff;
+  --ts-on-ink: #ffffff;
+  --ts-focus: #111111;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -50,37 +69,135 @@
   --portal-bad: #f85149;
   --portal-warn: #d29922;
   --portal-action: #1f6feb;
+
+  --ts-bar: #0b0b0b;
+  --ts-bar-rule: #2a2a28;
+  --ts-ink: #f2f2f0;
+  --ts-ink-head: #ffffff;
+  --ts-ink-soft: #a6a6a2;
+  --ts-chip-edge: #4a4a47;
+  --ts-raised: #151515;
+  --ts-card: #121212;
+  --ts-card-edge: #2a2a28;
+  --ts-brand: #f2f2f0;
+  --ts-on-brand: #0b0b0b;
+  --ts-on-ink: #0b0b0b;
+  --ts-focus: #f2f2f0;
 }
 
 /*
- * The nav strip's states and phone layout. PortalNav sets its look inline; these rules add what an
- * inline style cannot: hover, keyboard focus, and a layout that stays readable at phone width.
- * The !important flags are there only to outrank those inline styles.
+ * The Three Stag Race bar (PortalNav.tsx). Styled here, not inline, so hover, focus and the phone
+ * layout need no !important. Black and white, small capitals, square buttons, one fine rule: the
+ * same look as the public page's header.
  */
-.portal-nav-link,
-.portal-nav-right button {
-  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+/* The bar sizes itself, whatever the game around it sets (Banco di Niccolò sets no border-box). */
+.ts-bar,
+.ts-bar * { box-sizing: border-box; }
+.ts-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.4rem;
+  padding: 0.5rem 1.5rem;
+  background: var(--ts-bar);
+  color: var(--ts-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1.2;
 }
-.portal-nav-link:hover { color: var(--portal-text) !important; text-decoration: underline !important; text-underline-offset: 3px; }
-.portal-nav-right button:hover {
-  color: var(--portal-text) !important;
-  border-color: var(--portal-bar-text) !important;
-  background: var(--portal-raised) !important;
+.ts-bar--header { border-bottom: 1px solid var(--ts-bar-rule); }
+.ts-bar--footer { border-top: 1px solid var(--ts-bar-rule); }
+.ts-brand {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 40px;
+  color: var(--ts-ink-head);
+  text-decoration: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.32em;
 }
-.portal-nav-link:focus-visible,
-.portal-nav-right button:focus-visible {
-  outline: 2px solid var(--portal-action);
+/* Two tiers, as a catalogue's header: the name and the account on top, the games centred beneath. */
+.ts-games {
+  order: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.1rem 1.1rem;
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--ts-bar-rule);
+}
+.ts-game,
+.ts-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0.2rem 0.55rem;
+  color: var(--ts-ink-soft);
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 1px solid transparent;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+.ts-game:hover,
+.ts-link:hover { color: var(--ts-ink-head); }
+/* The game you are in. */
+.ts-game[aria-current="page"] { color: var(--ts-ink-head); border-bottom-color: var(--ts-ink-head); }
+.ts-account {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+  margin-left: auto;
+}
+.ts-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0.2rem 0.9rem;
+  border-radius: 0;
+  border: 1px solid var(--ts-chip-edge);
+  background: transparent;
+  color: var(--ts-ink);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+.ts-btn:hover { border-color: var(--ts-ink-head); color: var(--ts-ink-head); }
+.ts-btn--ink { border-color: var(--ts-ink-head); background: var(--ts-ink-head); color: var(--ts-on-ink); }
+.ts-btn--ink:hover { background: transparent; color: var(--ts-ink-head); }
+.ts-bar a:focus-visible,
+.ts-bar button:focus-visible {
+  outline: 2px solid var(--ts-focus);
   outline-offset: 2px;
-  border-radius: 4px;
 }
-.portal-nav-user { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16rem; }
+.portal-nav-user { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 34px; padding-block: 0; text-transform: none; letter-spacing: 0.02em; }
 
+/* On a phone the games row scrolls sideways. */
 @media (max-width: 720px) {
-  .portal-nav { padding: 0.4rem 1rem !important; gap: 0.5rem !important; }
-  .portal-nav-links {
-    width: 100%;
-    gap: 0 0.25rem;
-    flex-wrap: nowrap !important;
+  /* Tighter on a phone, so the bar stays a strip above the game rather than a quarter of the screen:
+     less tracking, narrower buttons, still 40px to tap. */
+  .ts-bar { padding: 0.35rem 0.75rem; gap: 0.25rem 0.3rem; letter-spacing: 0.06em; font-size: 0.66rem; }
+  .ts-brand { letter-spacing: 0.2em; font-size: 0.74rem; }
+  .ts-btn { padding: 0 0.55rem; }
+  .ts-game, .ts-link { padding: 0 0.4rem; }
+  .ts-games {
+    justify-content: flex-start;
+    gap: 0 0.1rem;
+    padding-top: 0.2rem;
+    flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -89,22 +206,35 @@
     mask-image: linear-gradient(to right, #000 82%, transparent);
     padding-right: 2rem;
   }
-  .portal-nav-links::-webkit-scrollbar { display: none; }
-  .portal-nav-links .portal-nav-link { flex: 0 0 auto; white-space: nowrap; }
-  .portal-nav-sep { display: none; }
-  .portal-nav-links .portal-nav-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0 0.5rem;
+  .ts-games::-webkit-scrollbar { display: none; }
+  /* Two slim rows: the name with the account controls beside it, then the games. Each row scrolls
+     sideways rather than wrapping, so nothing runs off a phone's edge and the bar stays short. Sign
+     in or Sign out comes first, so it is always in view. */
+  .ts-brand { margin-right: 0; }
+  .ts-account {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-left: 0.4rem;
+    gap: 0.3rem;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 82%, transparent);
+    mask-image: linear-gradient(to right, #000 82%, transparent);
+    padding-right: 1.5rem;
   }
-  .portal-nav-right { width: 100%; flex-wrap: wrap; gap: 0.5rem !important; }
-  .portal-nav-user { order: -1; flex: 1 0 100%; max-width: none; }
-  .portal-nav-right .portal-nav-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 0.25rem; }
-  .portal-nav-right button { min-height: 40px; padding: 0 0.75rem !important; font-size: 0.8rem !important; }
+  .ts-account::-webkit-scrollbar { display: none; }
+  .ts-account > * { flex: none; }
+  .ts-account .ts-btn--ink { order: -1; }
+  .ts-brand, .ts-game, .ts-link, .ts-btn { min-height: 40px; }
+  .portal-nav-user { line-height: 40px; max-width: 8rem; }
+}
+@media (pointer: coarse) {
+  .ts-game, .ts-link, .ts-btn { min-height: 40px; }
+  .portal-nav-user { line-height: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .portal-nav-link,
-  .portal-nav-right button { transition: none; }
+  .ts-game, .ts-link, .ts-btn { transition: none; }
 }

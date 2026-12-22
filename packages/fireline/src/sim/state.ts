@@ -94,6 +94,8 @@ import { isProducer, supplyOn } from './supply';
 import { territoryOn } from './territory';
 // round7:structures begin.
 import { STRATEGIC_BUILDINGS, cloneStructureFields, markIntel, migrateStructures, strategicOn } from './structures';
+// Spies: the listening post's ground (fireline-spies-design.md §9).
+import { markBugs, markDebriefs } from './spies';
 // round7:structures end.
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
@@ -353,7 +355,10 @@ export function techAllowed(s: GameState, owner: Owner, kind: BuildingKind | Uni
   // they join the build lists with it). Never in a mission: its heroes are the campaign's own.
   if (kind === HERO_ACADEMY || (kind in UNITS && UNITS[kind as UnitKind].hero)) {
     if (!heroesOn(s)) return false;
-    if (kind !== HERO_ACADEMY && !hasBuilding(s, owner, HERO_ACADEMY)) return false;
+    // Spies (fireline-spies-design.md): with strategic structures on, the Spy comes from the
+    // Intelligence Centre rather than the Academy.
+    const home = kind === 'spy' && setupOf(s).strategicBuildings === true ? 'intelcentre' : HERO_ACADEMY;
+    if (kind !== HERO_ACADEMY && !hasBuilding(s, owner, home)) return false;
   }
   // round6:B end.
   // round6:C begin. Generals: the field General allowed only with setup.generals.
@@ -755,6 +760,8 @@ export function cloneState(s: GameState): GameState {
     ...(s.seaMines ? { seaMines: s.seaMines.map(m => ({ ...m })) } : {}),
     // round7:fortification: counter-battery reveals, tuples never edited in place.
     ...(s.reveals ? { reveals: s.reveals.slice() } : {}),
+    // Double agent: debriefs, tuples never edited in place.
+    ...(s.debriefs ? { debriefs: s.debriefs.slice() } : {}),
     // round5:D begin. Neutral sites: s.sites copied one object deep, only when present.
     ...(s.sites ? { sites: s.sites.map(x => ({ ...x })) } : {}),
     // round5:D end.
@@ -782,10 +789,17 @@ export function cloneState(s: GameState): GameState {
   };
 }
 
-export function powerOf(s: GameState, owner: Owner): { made: number; used: number; low: boolean } {
+/**
+ * A side's grid as its standing structures make it, a Spy's blackout aside: what a commander plans its
+ * Generators by. Read through powerOf a blackout reads as no power at all, and a commander under one
+ * built Generator after Generator (fireline-spies-design.md).
+ */
+export const gridOf = (s: GameState, owner: Owner) => powerOf(s, owner, true);
+
+export function powerOf(s: GameState, owner: Owner, ignoreBlackout = false): { made: number; used: number; low: boolean } {
   let made = 0;
   let used = 0;
-  const blackout = !!s.blackoutUntil && s.tick < (s.blackoutUntil[owner] ?? 0);
+  const blackout = !ignoreBlackout && !!s.blackoutUntil && s.tick < (s.blackoutUntil[owner] ?? 0);
   for (const b of s.buildings) {
     if (b.owner !== owner) continue;
     const spec = buildingSpecOf(s, b);
@@ -1012,6 +1026,10 @@ export function visibility(s: GameState, owner: Owner): Uint8Array {
   // round5:D end.
   // round7:structures begin. A working Intelligence Centre reveals enemy structures within its reach.
   if (s.setup?.strategicBuildings) markIntel(s, owner, k => (vis[k] = 1));
+  // Spies: the ground round each structure this side has a listening post in.
+  markBugs(s, owner, mark);
+  // Double agent: what captured Spies gave up of their side's next attack wave.
+  markDebriefs(s, owner, mark);
   // round7:structures end.
   return vis;
 }
@@ -1090,6 +1108,7 @@ export function migrateState(raw: unknown): GameState | null {
     if (u.maxHp !== undefined && !(Number.isFinite(u.maxHp) && u.maxHp > 0)) delete out.maxHp;
     if (u.core !== undefined && !(Number.isInteger(u.core) && u.core >= 0)) delete out.core;
     if (u.fromArsenal !== undefined && u.fromArsenal !== true) delete out.fromArsenal;
+    if (u.blown !== undefined && !(u.kind === 'spy' && Number.isInteger(u.blown) && u.blown >= 0)) delete out.blown;
     return out;
   });
   // Sides: saves from before 3 and 4 sides have two players, no teams and a 64 by 64 map.
@@ -1187,6 +1206,7 @@ export function migrateState(raw: unknown): GameState | null {
   migrateRound6(s, out);
   // round7:fortification begin. Counter-battery reveals and the commander's shelling counts.
   migrateFortification(out);
+  migrateDebriefs(out);
   // round7:fortification end.
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;
@@ -1200,6 +1220,12 @@ export function migrateState(raw: unknown): GameState | null {
       timeLimit: Number.isFinite(m.timeLimit) ? m.timeLimit! : null,
       result: m.result === 'won' || m.result === 'lost' ? m.result : null,
     };
+    // Spies: copied plans, kept only as real, non-hero kinds.
+    if (m.stolen !== undefined) {
+      const stolen = Array.isArray(m.stolen) ? m.stolen.filter(k => typeof k === 'string' && k in UNITS && !UNITS[k].hero) : [];
+      if (stolen.length) out.mission.stolen = [...new Set(stolen)];
+      else delete out.mission.stolen;
+    }
   }
   // round7:review begin. The after-action review: a history kept only when well formed, else dropped.
   // A save from before it has none and is not given one: it plays on exactly as it did.
@@ -1295,6 +1321,27 @@ function migrateIndustry(out: GameState): void {
   });
   // Supply lines: goods held on site, kept only with supply lines on, on a Refinery or Fuel Well.
   const supply = supplyOn(out);
+  // Spies: a structure's guard after an infiltration, kept only as a whole tick; a listening post
+  // only as another side's number.
+  // Forged orders: only on a War Factory, as another side's number, a whole tick and a count of 1 or 2.
+  if (out.buildings.some(b => b && typeof b === 'object' && ('wary' in b || 'bug' in b || 'forged' in b)))
+    out.buildings = out.buildings.map(b => {
+      if (!b || typeof b !== 'object') return b;
+      const okWary = !('wary' in b) || (Number.isInteger(b.wary) && b.wary! >= 0);
+      const okBug = !('bug' in b) || (Number.isInteger(b.bug) && b.bug! >= 0 && b.bug! < out.players.length && b.bug !== b.owner);
+      const f = b.forged as unknown;
+      const okForged =
+        !('forged' in b) ||
+        (b.kind === 'factory' && Array.isArray(f) && f.length === 3 && f.every(v => Number.isInteger(v)) && f[0] >= 0 && f[0] < out.players.length && f[0] !== b.owner && f[1] >= 0 && (f[2] === 1 || f[2] === 2));
+      if (okWary && okBug && okForged) return okForged && f ? { ...b, forged: (f as number[]).slice() as [number, number, number] } : b;
+      const { wary, bug, forged, ...rest } = b;
+      return {
+        ...rest,
+        ...(okWary && wary !== undefined ? { wary } : {}),
+        ...(okBug && bug !== undefined ? { bug } : {}),
+        ...(okForged && forged !== undefined ? { forged: forged.slice() as [number, number, number] } : {}),
+      } as Building;
+    });
   out.buildings = out.buildings.map(b => {
     if (!b || typeof b !== 'object') return b;
     if ('hungry' in b && !(prod && b.kind === 'quarters' && b.hungry === true)) {
@@ -1311,6 +1358,17 @@ function migrateIndustry(out: GameState): void {
 }
 
 const AI_MODES: AiMode[] = ['normal', 'defend', 'raid', 'passive'];
+
+/** Double agent (spies.ts): debriefs kept only when well formed (whole numbers, sides that exist); none left, the field goes. */
+function migrateDebriefs(out: GameState): void {
+  if (out.debriefs === undefined) return;
+  const n = out.players.length;
+  const ok = (d: unknown): d is [number, number, number, number] =>
+    Array.isArray(d) && d.length === 4 && d.every(v => Number.isInteger(v)) && d[0] >= 0 && d[0] < n && d[1] > 0 && d[1] < n && d[0] !== d[1];
+  const kept = Array.isArray(out.debriefs) ? out.debriefs.filter(ok).map(d => d.slice() as [number, number, number, number]) : [];
+  if (kept.length) out.debriefs = kept;
+  else delete out.debriefs;
+}
 
 // round7:fortification begin.
 /**

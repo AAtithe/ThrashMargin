@@ -3,7 +3,7 @@ import { refundGoods } from './industry';
 import { airRoom } from './air';
 import { sharpOn, noSpotHeld, powerSitePending } from './aiScale';
 import { DIFFICULTIES, TIER3_HIGH_AI_TICKS, TIER4_AI_TICKS, TIER5_AI_TICKS, UNITS, type BuildingKind, type Difficulty, type Owner, type UnitKind } from './rules';
-import { costFor, countBuildings, highTiersOn, lineCount, powerOf, queueCap, researchShort, unlocked } from './state';
+import { costFor, countBuildings, highTiersOn, lineCount, gridOf, queueCap, researchShort, unlocked } from './state';
 import { buildingSpec, unitSpec, unitSpecOf } from './specs';
 import { isEnemy } from './sides';
 import type { GameState, Unit } from './types';
@@ -286,7 +286,7 @@ function fund(s: GameState, owner: Owner, need: number): boolean {
 function queueStructure(s: GameState, owner: Owner, kind: BuildingKind): void {
   const p = s.players[owner];
   if (p.queues.building.length) return;
-  const pw = powerOf(s, owner);
+  const pw = gridOf(s, owner);
   const want: BuildingKind = pw.made - pw.used + buildingSpec(s, owner, kind).power < 10 ? 'power' : kind;
   if (want === 'power' && powerSitePending(s, owner)) return;
   if (!unlocked(s, owner, want) || !fund(s, owner, buildingSpec(s, owner, want).cost)) return;
