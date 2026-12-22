@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
-import { applyOnline, cleanChoices, finishedOnline, newOnline, onlineSetup, retireOnline, titleOnline } from '../../src/sim/online';
+import { applyOnline, cleanChoices, CLOSE_OUT_MS, finishedOnline, newOnline, onlineSetup, retireOnline, titleOnline } from '../../src/sim/online';
 
 /**
  * Fireline online: two to four commanders (one on one, three or four for themselves, or two against two),
@@ -15,6 +15,9 @@ import { applyOnline, cleanChoices, finishedOnline, newOnline, onlineSetup, reti
 export const firelineMatch: MatchSpec = {
   game: 'fireline',
   relay: true,
+  // The owner's rule: a commander away five minutes while the others wait is closed out (they surrender),
+  // so nobody is left waiting.
+  relayCloseOut: { afterMs: CLOSE_OUT_MS, action: 'surrender' },
 
   prepare(body) {
     const c = (body.config ?? {}) as Record<string, unknown>;

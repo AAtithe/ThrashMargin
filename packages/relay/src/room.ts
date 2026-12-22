@@ -68,9 +68,21 @@ export class Room {
 
   /** Ticks between an order and its stamp: ORDER_DELAY unless the ticket names the game's own. */
   readonly delay: number;
+  /** Close-out (the ticket's `co`, `ca`): how long a seat may be away while others wait, the order given for it, and the relay's signed word. */
+  readonly closeOut: { ms: number; action: string; prove: (seat: number) => string } | null;
+  /** When each seat was last connected (or the room opened), for close-out. */
+  private awaySince: number[];
+  /** Since when someone has been here waiting for a missing seat; null while nobody waits. */
+  private waitingSince: number | null = null;
+  /** Seats the relay closed out (they are departed too). */
+  closedOut: boolean[];
 
-  constructor(id: string, seats: number, now: number, baseMs = TICK_MS, startTick = 0, delay = ORDER_DELAY) {
+  constructor(id: string, seats: number, now: number, baseMs = TICK_MS, startTick = 0, delay = ORDER_DELAY,
+    closeOut: { ms: number; action: string; prove: (seat: number) => string } | null = null) {
     this.id = id;
+    this.closeOut = closeOut;
+    this.awaySince = Array(seats).fill(now);
+    this.closedOut = Array(seats).fill(false);
     // Every message on one connection arrives in order, so an order is always sent before the frame that
     // reaches its stamp: any delay of a tick or more is safe. Fireline keeps three; the House uses one day.
     this.delay = delay;
@@ -104,7 +116,7 @@ export class Room {
    */
   join(seat: number, send: Send): boolean {
     if (this.departed[seat]) {
-      send({ t: 'refused', reason: 'You have left this battle' });
+      send({ t: 'refused', reason: this.closedOut[seat] ? 'You were away too long and were closed out of this game' : 'You have left this battle' });
       return false;
     }
     const old = this.conns[seat];
@@ -132,6 +144,7 @@ export class Room {
   leave(seat: number, send: Send, now: number): void {
     if (this.conns[seat] !== send) return;
     this.conns[seat] = null;
+    this.awaySince[seat] = now;
     if (this.conns.every(c => c === null)) this.emptySince = now;
     this.tellWaiting();
   }
@@ -235,6 +248,7 @@ export class Room {
    * the room's pace, the clock moves one tick. A pause that has run out ends on its own.
    */
   due(now: number): void {
+    this.closeOutAway(now);
     if (!this.running) return;
     if (this.pausedBy !== null) {
       if (now < this.pausedUntil) return;
@@ -243,6 +257,41 @@ export class Room {
     if (now < this.nextAt) return;
     this.nextAt = now + this.ms;
     this.advance();
+  }
+
+  /**
+   * Close-out (the owner's rule): while at least one seat is here and waiting, a seat away for
+   * `closeOut.ms` (counted from when the waiting began, or from when it went, whichever is later) is closed
+   * out. The relay gives that seat's leaving order for it, stamped like any order, so every browser applies
+   * it on the same tick; the seat is then departed (the clock stops waiting for it, and it cannot come back),
+   * and everyone is sent the relay's signed word, which a browser passes to the portal. Nobody is closed out
+   * while nobody is here: a table that all left together waits for the first to come back.
+   */
+  closeOutAway(now: number): void {
+    const co = this.closeOut;
+    if (!co || this.ended !== null || this.desyncAt !== null) return;
+    const here = this.conns.some(c => c !== null);
+    const missing = this.missing();
+    if (!here || missing.length === 0) {
+      this.waitingSince = null;
+      return;
+    }
+    if (this.waitingSince === null) this.waitingSince = now;
+    let closed = false;
+    for (const seat of missing) {
+      if (now - Math.max(this.awaySince[seat], this.waitingSince) < co.ms) continue;
+      const o: Order = { tick: this.tick + this.delay, side: seat, seq: this.seq[seat]++, action: { type: co.action, closedOut: true } };
+      this.log.push(o);
+      this.broadcast({ t: 'order', order: o });
+      this.departed[seat] = true;
+      this.closedOut[seat] = true;
+      this.broadcast({ t: 'closed', seat, proof: co.prove(seat) });
+      closed = true;
+    }
+    if (closed) {
+      this.waitingSince = null;
+      this.tellWaiting();
+    }
   }
 
   /** One tick of the clock, while every seat is here: everyone may advance to the new tick. */

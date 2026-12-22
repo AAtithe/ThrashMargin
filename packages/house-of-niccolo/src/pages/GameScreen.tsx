@@ -1141,7 +1141,7 @@ export default function GameScreen({ online }: { online?: OnlineSeat } = {}) {
           </p>
           <p className="hn-soft">
             The game runs to {END_YEAR}. The house worth the most then, of those played by people, wins. A house the Medici break up is out;
-            the others play on. Leave and come back whenever you like: the game is kept every month, and starts again from there.
+            the others play on. When the table stops for the day, close the page: the game is kept every month and starts again from there. While the others are playing, five minutes away closes you out of the game and hands your house on, so nobody is left waiting.
           </p>
         </Modal>
       )}

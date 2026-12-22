@@ -69,6 +69,11 @@ export interface HouseLinkOptions {
   onDropped?: (reason: string) => void;
   /** Most days one pump may run. */
   maxDaysPerPump?: number;
+  /**
+   * Called when the relay closes a seat out (away too long while the others waited): its signed word, which
+   * the screen passes to the portal so the seat is retired there too (op=closeout).
+   */
+  onClosedOut?: (seat: number, proof: string) => void;
   /** For tests: the WebSocket class (the browser's, or Node's). */
   WebSocketImpl?: typeof WebSocket;
 }
@@ -82,6 +87,10 @@ export class HouseLink {
   upTo = 0;
   /** Seats the relay is waiting for. */
   missing: number[] = [];
+  /** Seats the relay closed out (away too long while the others waited). */
+  closedOut: number[] = [];
+  /** When the relay began waiting for someone, by this browser's clock: the screen counts down to the close-out. */
+  waitingSince: number | null = null;
   /** The tick two fingerprints differed at, when the relay reported a desync. */
   desyncAt: number | null = null;
   clock: RelayClock | null = null;
@@ -182,10 +191,14 @@ export class HouseLink {
       case 'go':
         this.upTo = Math.max(this.upTo, m.upTo);
         if (this.status !== 'desync' && this.status !== 'ended') this.status = 'playing';
-        if (m.t === 'go') this.missing = [];
+        if (m.t === 'go') {
+          this.missing = [];
+          this.waitingSince = null;
+        }
         break;
       case 'wait':
         this.missing = m.missing;
+        if (this.waitingSince === null) this.waitingSince = Date.now();
         if (this.status !== 'desync' && this.status !== 'ended') this.status = 'waiting';
         break;
       case 'clock':
@@ -193,6 +206,10 @@ export class HouseLink {
         break;
       case 'dropped':
         if (typeof m.reason === 'string') this.opts.onDropped?.(m.reason);
+        break;
+      case 'closed':
+        if (Number.isInteger(m.seat) && !this.closedOut.includes(m.seat)) this.closedOut.push(m.seat);
+        if (typeof m.proof === 'string') this.opts.onClosedOut?.(m.seat, m.proof);
         break;
       case 'desync':
         this.status = 'desync';

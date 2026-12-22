@@ -16,8 +16,8 @@ import { seatView } from '../../fireline/src/sim/seatView';
 import { processAction } from '../../fireline/src/sim/actions';
 import { MAX_ORDERS_PER_SECOND, MAX_PAUSE_MS, MAX_PAUSES, ORDER_DELAY, Room } from '../src/room';
 import { startRelay } from '../src/server';
-import { readTicket, signTicket, type Ticket } from '../src/ticket';
-import { signRelayTicket } from '../../../shared/portal/server/relayTicket';
+import { closeOutProof, readTicket, signTicket, type Ticket } from '../src/ticket';
+import { closeOutProof as portalProof, isCloseOutProof, signRelayTicket } from '../../../shared/portal/server/relayTicket';
 import { advanceTo as houseAdvance, stateHash as houseHash, type HouseOrder } from '../../house-of-niccolo/src/sim/lockstep';
 import { createInitialState as newHouseGame } from '../../house-of-niccolo/src/sim/state';
 import { houseView, processActionFor } from '../../house-of-niccolo/src/sim/online';
@@ -712,15 +712,122 @@ async function houseLinks(): Promise<void> {
   }
 }
 
+/**
+ * Close-out (the owner's rule: play on rather than wait). On the room with a fake clock: a seat away while
+ * the others wait is closed out at exactly the limit, its leaving order given for it, its seat departed,
+ * everyone sent the relay's signed word; never while nobody is here; counted from when the waiting began.
+ * The ticket's fields, and the proof matching the portal's own check.
+ */
+function closeOut(): void {
+  const prove = (seat: number) => closeOutProof(SECRET, 'co', seat);
+  const MS = 60_000;
+  const r = new Room('co', 3, T0, 1000, 0, 1, { ms: MS, action: 'LEAVE_TABLE', prove });
+  const got: any[][] = [[], [], []];
+  const send = [0, 1, 2].map(k => (m: object) => got[k].push(m));
+  r.join(0, send[0]);
+  r.join(1, send[1]);
+  r.closeOutAway(T0 + 10 * MS);
+  // Seat 2 never came; seats 0 and 1 began waiting at T0 + 10 minutes (the first call that saw them waiting).
+  ok(!r.departed[2], 'close-out: the waiting is counted from when it began, not from when the room opened');
+  r.closeOutAway(T0 + 11 * MS - 1);
+  ok(!r.departed[2], 'close-out: not a moment before the limit');
+  r.closeOutAway(T0 + 11 * MS);
+  const o = r.log.at(-1)!;
+  ok(r.departed[2] && r.closedOut[2] && o.side === 2 && (o.action as any).type === 'LEAVE_TABLE' && (o.action as any).closedOut === true && o.tick === r.tick + 1,
+    'close-out: at the limit the relay gives seat 2\'s leaving order for it, stamped like any order, and departs it');
+  ok(got[0].some(m => m.t === 'closed' && m.seat === 2 && m.proof === prove(2)) && got[1].some(m => m.t === 'closed' && m.seat === 2), 'close-out: everyone is sent the relay\'s signed word');
+  ok(got[0].at(-1).t === 'go' && r.running, 'close-out: and the clock runs on without seat 2');
+  const back: any[] = [];
+  ok(!r.join(2, m => back.push(m)) && /away too long/.test(back[0]?.reason ?? ''), 'close-out: seat 2 coming back is refused, and told why');
+  // A seat that drops and comes back inside the limit is never closed out.
+  r.leave(1, send[1], T0 + 12 * MS);
+  r.closeOutAway(T0 + 12 * MS + MS - 1);
+  r.join(1, send[1]);
+  r.closeOutAway(T0 + 20 * MS);
+  ok(!r.departed[1], 'close-out: a seat back inside the limit stays');
+  // Nobody here: nobody is closed out, however long (a table that all left waits for the first back).
+  const e = new Room('empty', 2, T0, 1000, 0, 1, { ms: MS, action: 'LEAVE_TABLE', prove });
+  e.closeOutAway(T0 + 24 * 60 * MS);
+  ok(!e.departed[0] && !e.departed[1], 'close-out: with nobody here, nobody is closed out');
+  // Without the rule the room waits as it always did.
+  const w = new Room('wait', 2, T0);
+  w.join(0, () => {});
+  w.closeOutAway(T0 + 24 * 60 * MS);
+  ok(!w.departed[1], 'close-out: without it on the ticket, the room waits as long as it takes');
+  // Tickets: both fields or neither, in range.
+  const base = { m: 'x', s: 0, n: 2, u: 'u', e: T0 + 60_000 };
+  ok(!('refused' in readTicket(SECRET, signTicket(SECRET, { ...base, co: 300_000, ca: 'LEAVE_TABLE' }), T0)), 'close-out: a ticket with the rule is read');
+  for (const [what, bad] of [['half of it', { co: 300_000 }], ['too short', { co: 1000, ca: 'surrender' }], ['a strange order', { co: 300_000, ca: 'drop table;' }]] as const) {
+    ok('refused' in readTicket(SECRET, signTicket(SECRET, { ...base, ...bad } as Ticket), T0), `close-out: a ticket naming ${what} is refused`);
+  }
+  // The proof: the portal believes the relay's word, and nothing else.
+  ok(portalProof(SECRET, 'co', 2) === prove(2) && isCloseOutProof(SECRET, 'co', 2, prove(2)), 'close-out: the portal checks the relay\'s word exactly as the relay makes it');
+  ok(!isCloseOutProof(SECRET, 'co', 1, prove(2)) && !isCloseOutProof(SECRET, 'other', 2, prove(2)) && !isCloseOutProof('another-secret-entirely-of-some-length', 'co', 2, prove(2)) && !isCloseOutProof(SECRET, 'co', 2, 'made-up'),
+    'close-out: another seat, another match, another secret or a made-up word are not believed');
+}
+
+/**
+ * Close-out through the real relay with the House's own links: three people, one disappears; the relay's
+ * clock (moved on by a test clock) closes them out; the other two get the signed word, see Doria handed to
+ * the computer, and play on in step; the one closed out cannot come back.
+ */
+async function houseCloseOut(): Promise<void> {
+  let skew = 0;
+  const relay = await startRelay({ secret: SECRET, port: 0, tickMs: 3, now: () => Date.now() + skew });
+  try {
+    const record = newHouseOnline('Close', 'house-close', ['ann', 'ben', 'cleo']);
+    const start = openingHouseGame(record, 'hco');
+    const houses = seatHouses(3);
+    const words: { seat: number; proof: string }[] = [];
+    const make = (seat: number) => new HouseLink({
+      start, openingDay: start.day, houses, seat, WebSocketImpl: WebSocket, maxDaysPerPump: 20,
+      winnerOf: st => houseWinner(st, record),
+      getTicket: async () => ({ ticket: signTicket(SECRET, { m: 'hco', s: seat, n: 3, u: `p${seat}`, e: Date.now() + skew + 60_000, r: 20, d: 1, co: 300_000, ca: 'LEAVE_TABLE' }), url: `ws://127.0.0.1:${relay.port()}` }),
+      onClosedOut: (s, proof) => words.push({ seat: s, proof }),
+    });
+    const made = [0, 1, 2].map(make);
+    const timer = setInterval(() => { for (const l of made) if (l.status !== 'closed') l.pump(); }, 2);
+    const until = async (cond: () => boolean, ms: number) => {
+      const end = Date.now() + ms;
+      while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 10));
+      return cond();
+    };
+    ok(await until(() => made.every(l => l.status === 'playing'), 5000), 'house close-out: three at the table');
+    await until(() => made[0].tickOf(made[0].state.day) >= 30, 20_000);
+    // Cleo's connection drops and she does not come back.
+    made[2].close();
+    ok(await until(() => made[0].status === 'waiting', 3000), 'house close-out: cleo gone, the table waits');
+    const held = made[0].upTo;
+    skew += 4 * 60_000;
+    await new Promise(r => setTimeout(r, 100));
+    ok(made[0].status === 'waiting' && made[0].upTo === held, 'house close-out: four minutes on, still waiting');
+    skew += 61_000;
+    ok(await until(() => words.length >= 2, 3000), 'house close-out: past five minutes, both at the table are sent the relay\'s signed word');
+    ok(words.every(w => w.seat === 2 && w.proof === closeOutProof(SECRET, 'hco', 2)), 'house close-out: for cleo\'s seat, the word the portal believes');
+    ok(await until(() => made.slice(0, 2).every(l => l.status === 'playing' && l.state.left?.includes('doria') && !l.state.people?.includes('doria')), 5000),
+      'house close-out: the table plays on, and in both games the computer runs Doria now');
+    ok(await until(() => made.slice(0, 2).every(l => l.tickOf(l.state.day) >= held + 40), 20_000), 'house close-out: forty days on without her');
+    ok(made[0].closedOut.includes(2) && relay.rooms.get('hco')!.desyncAt === null, 'house close-out: the links know who was closed out, and no desync');
+    const again = make(2);
+    ok(await until(() => again.status === 'refused', 5000) && /away too long/.test(again.reason), 'house close-out: cleo coming back is refused, and told why');
+    clearInterval(timer);
+    for (const l of [...made, again]) l.close();
+  } finally {
+    await relay.close();
+  }
+}
+
 (async () => {
   tickets();
   room();
+  closeOut();
   await network();
   await battles();
   await links();
   await four();
   await house();
   await houseLinks();
+  await houseCloseOut();
   console.log(`relay: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => {

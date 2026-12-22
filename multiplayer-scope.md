@@ -1272,3 +1272,33 @@ between days as the game alone is. Both are for a later round if they matter in 
   person leaving ending the game, nothing at all against the computer; `IDENTITY` unchanged); the relay
   suite (a leave through the real relay hands Doria to the computer in both remaining games; 122 checks);
   the three-browser drive (the bar, the Goal tab and the news after Cleo leaves; 30 checks, two runs clean).
+
+### 2026-12-22: Close-out: the table plays on without someone away five minutes
+
+**Decided with the owner**: in a real-time game, rather than wait for someone who has closed the page, the
+others play on after a few minutes and that person is closed out. Five minutes, in both real-time games,
+one constant each (`CLOSE_OUT_MS`, the House's `onlineMatch.ts`, Fireline's `online.ts`).
+
+- **The relay** keeps the rule (`closeOutAway`, `room.ts`): while at least one seat is connected and
+  waiting, a seat away five minutes (from when the waiting began, or from when it went, whichever is later)
+  is closed out. The relay gives the game's own leaving order for it (the House's `LEAVE_TABLE`, so the house
+  is handed on exactly as if they had left; Fireline's `surrender`), stamped like any order, so every browser
+  applies it on the same tick; then departs the seat, so the clock runs on, and refuses it if it returns,
+  saying why. Nobody is closed out while nobody is connected: a table that all stopped for the day waits
+  for the first back, and the others then have five minutes to arrive.
+- **The portal** has to know, or the result could never be settled. The relay sends everyone its word, an
+  HMAC under the secret it already shares with the portal (`closeOutProof`); a browser at the table passes
+  it on (`op=closeout`), and the portal retires the seat (`retired_why` 'closed') only with that word. Nobody
+  can close a rival out: a made-up word, the word for another seat or another match are refused.
+- **The screens** count down while the table waits ("the table plays on without them in 4:59"), and someone
+  closed out is told so when they return. The House's introduction, menu and Goal tab, and Fireline's lobby,
+  say what five minutes away means.
+- **Tests**: the relay suite (on a fake clock: never a moment early, never while nobody is here, a seat back
+  in time stays; the tickets' fields; the portal believing exactly the relay's word; and through the real
+  relay with the House's links, a three-person table losing one, closed out at five minutes, Doria handed to
+  the computer, the two playing on in step, the one closed out refused; 146 checks). `npm run test:api` (the
+  tickets carry the rule; every false word refused; the true one retires the seat; a second report harmless;
+  no ticket afterwards; none for a game without the relay; 1,673 checks). In real browsers, a real five
+  minutes: the countdown, the table playing on at 299 seconds, the portal recording the close-out from the
+  browsers' word, the news, and the one closed out told why on return (7 checks). Fireline's two-browser
+  drive unchanged (13 checks).

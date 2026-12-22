@@ -15,7 +15,7 @@ export interface MatchSeat {
   userId: string | null;
   username: string | null;
   /** Set once the seat is the computer's: its player left, or ran out of time. */
-  retired: 'left' | 'timeout' | null;
+  retired: 'left' | 'timeout' | 'closed' | null;
 }
 
 export type MatchStatus = 'lobby' | 'active' | 'finished' | 'abandoned';
@@ -61,7 +61,7 @@ export interface MatchSummary {
   /** The match waits on you. Such matches come first in the list. */
   yourTurn: boolean;
   /** Set if your seat is the computer's now. */
-  retired: 'left' | 'timeout' | null;
+  retired: 'left' | 'timeout' | 'closed' | null;
 }
 
 export type MatchReply<T> =
@@ -116,6 +116,8 @@ export function matchApi<S>(slug: string) {
     handover: (id: string, seat: number) => call<{ version: number; status: MatchStatus }>(slug, 'POST', { op: 'handover', match: id }, { seat }),
     /** A game played in lockstep (Fireline): this seat's ticket to the relay, and where the relay is. */
     ticket: (id: string) => call<{ ticket: string; url: string; seat: number; expires: number }>(slug, 'POST', { op: 'ticket', match: id }),
+    /** The relay closed a seat out: its signed word, passed on so the portal retires the seat. */
+    closeOut: (id: string, seat: number, proof: string) => call<{ version: number }>(slug, 'POST', { op: 'closeout', match: id }, { seat, proof }),
     /** A game with save points (the House): the agreed one, or tick 0 and no state before the first. */
     savePoint: (id: string) => call<{ tick: number; hash: string | null; state: unknown }>(slug, 'GET', { op: 'checkpoint', match: id }),
     /** This seat's word on the game at a tick, with the game itself; kept once every seat still in agrees. */

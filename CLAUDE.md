@@ -240,7 +240,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   it (the harness's key-order section holds it). The House's tickets stamp orders one day ahead
   (`relayDelay`, the ticket's `d`), not Fireline's three ticks. Leaving the table is an order through
   lockstep (`LEAVE_TABLE`, `leaveTable` in `online.ts`), never through the reducer: a rival house goes back
-  to the computer, the player's takes no more orders and its routes run on, and neither can win. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  to the computer, the player's takes no more orders and its routes run on, and neither can win. **Close-out**
+  (the owner's rule): in both real-time games someone away five minutes while the others wait is closed out
+  by the relay, which gives their leaving order (`relayCloseOut` on the spec; the ticket's `co`, `ca`) and
+  signs its word (`closeOutProof`); a browser passes it on (`op=closeout`) and only that word retires the
+  seat. Nobody is closed out while nobody is connected. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and

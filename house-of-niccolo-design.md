@@ -990,3 +990,6 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
 - **2026-12-21.** Online: leaving the table (`leaveTable`). A rival house a person leaves goes back to the
   computer; the player's house takes no more orders and its routes run on; neither can win. Travels as an
   order through lockstep (`LEAVE_TABLE`), never through the reducer. `IDENTITY` unchanged.
+- **2026-12-22.** Online: close-out (the owner's rule). Someone away five minutes while the others wait is
+  closed out by the relay, which gives their `LEAVE_TABLE` for them, so their house is handed on as if they
+  had left. The table plays on. See `multiplayer-scope.md`.

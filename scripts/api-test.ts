@@ -1881,6 +1881,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       const r2 = readTicket(process.env.RELAY_SECRET, t2.body.ticket, Date.now());
       ok(t1.status === 200 && t1.body.url === 'wss://relay.test' && r1.m === id && r1.s === 0 && r1.n === 2, 'fireline online: Fia\'s ticket is for seat 0, and the relay reads it');
       ok(r1.d === undefined, 'fireline online: no order delay on its ticket, so the relay keeps its own three tenths');
+      ok(r1.co === 300_000 && r1.ca === 'surrender', 'fireline online: its tickets carry the close-out rule too: five minutes away, then a surrender');
       ok(r2.s === 1 && r2.m === id, 'fireline online: Fen\'s is for seat 1');
       ok('refused' in readTicket('another-secret-of-the-same-sort-of-length', t1.body.ticket, Date.now()), 'fireline online: the ticket is no good under another secret');
       ok('refused' in readTicket(process.env.RELAY_SECRET, t1.body.ticket, Date.now() + 6 * 60 * 1000), 'fireline online: nor after five minutes');
@@ -1985,6 +1986,30 @@ async function suite(mode: 'fresh' | 'legacy') {
       for (const t of [P, Q, T]) v = (await go('POST', t, { op: 'act', match: c.body.matchId }, { action: { type: 'report', winner: 1 } })).body.version ?? v;
       const done = (await go('GET', P, { op: 'get', match: c.body.matchId })).body.match;
       ok(done.status === 'finished' && done.state.winner === 1, 'house online: all three report quin\'s house the richest, and it is settled');
+      // Close-out (the owner's rule: play on rather than wait). The relay closes out a seat away five minutes
+      // while the others wait, and a browser passes its signed word on; the portal believes nothing else.
+      {
+        const RT = require(path.join(ROOT, 'packages/relay/src/ticket'));
+        const k = await go('POST', P, { op: 'create' }, { config: { players: 3, name: 'Close-out' } });
+        for (const t of [Q, T]) await go('POST', t, { op: 'join' }, { code: k.body.inviteCode });
+        await go('POST', P, { op: 'start', match: k.body.matchId });
+        const id = k.body.matchId;
+        const tk = readTicket(process.env.RELAY_SECRET, (await go('POST', P, { op: 'ticket', match: id })).body.ticket, Date.now());
+        ok(tk.co === 300_000 && tk.ca === 'LEAVE_TABLE', 'close-out: the House\'s tickets carry the rule: five minutes away, then leaving the table');
+        const word = (seat: number, match = id) => RT.closeOutProof(process.env.RELAY_SECRET, match, seat);
+        ok((await go('POST', P, { op: 'closeout', match: id }, { seat: 2, proof: 'made-up' })).status >= 400, 'close-out: a made-up word is refused');
+        ok((await go('POST', P, { op: 'closeout', match: id }, { seat: 2, proof: word(1) })).status >= 400, 'close-out: the word for another seat is refused');
+        ok((await go('POST', P, { op: 'closeout', match: id }, { seat: 2, proof: word(2, c.body.matchId) })).status >= 400, 'close-out: the word for another match is refused');
+        ok((await go('GET', T, { op: 'get', match: id })).body.match.seats[2].retired === null, 'close-out: and tom is still in');
+        const closed = await go('POST', P, { op: 'closeout', match: id }, { seat: 2, proof: word(2) });
+        ok(closed.status === 200 && closed.body.status === 'active', 'close-out: with the relay\'s word for tom\'s seat, pia passes it on; the game goes on for two');
+        const after = (await go('GET', T, { op: 'get', match: id })).body.match;
+        ok(after.seats[2].retired === 'closed' && after.state.gone[2] === true, 'close-out: tom\'s seat is out, and says why (closed)');
+        ok((await go('POST', Q, { op: 'closeout', match: id }, { seat: 2, proof: word(2) })).status >= 400, 'close-out: quin passing the same word on too is refused harmlessly');
+        ok((await go('POST', T, { op: 'ticket', match: id })).status >= 400, 'close-out: tom gets no more tickets for it');
+        const ft = await call(handlers.play, 'POST', { kind: 'tea-race', op: 'closeout', match: id }, { seat: 2, proof: word(2) }, P);
+        ok(ft.status === 404, 'close-out: a game without the relay offers no close-out');
+      }
       delete process.env.RELAY_SECRET;
       delete process.env.RELAY_URL;
     }

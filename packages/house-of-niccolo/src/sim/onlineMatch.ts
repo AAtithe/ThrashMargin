@@ -20,6 +20,12 @@ import { createInitialState } from './state';
 import type { AiHouseId, GameState, HouseId } from './types';
 import { netWorth } from './world';
 
+/**
+ * The owner's rule (December 2026): someone away this long while the others wait is closed out by the relay,
+ * their house handed on as if they had left the table, so nobody is left waiting.
+ */
+export const CLOSE_OUT_MS = 5 * 60_000;
+
 export interface HouseOnline {
   kind: 'house-online';
   name: string;

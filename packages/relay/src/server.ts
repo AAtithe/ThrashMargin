@@ -13,7 +13,7 @@
 import { createServer, type Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Room, TICK_MS } from './room';
-import { readTicket } from './ticket';
+import { closeOutProof, readTicket } from './ticket';
 
 /** Rooms nobody has been in for this long are cleared. */
 const IDLE_MS = 30 * 60 * 1000;
@@ -80,7 +80,8 @@ export function startRelay(opts: RelayOptions): Promise<Relay> {
         if ('refused' in t) return refuse(t.refused);
         let r = rooms.get(t.m);
         if (!r) {
-          r = new Room(t.m, t.n, now(), t.r ?? opts.tickMs ?? TICK_MS, t.t0 ?? 0, t.d);
+          r = new Room(t.m, t.n, now(), t.r ?? opts.tickMs ?? TICK_MS, t.t0 ?? 0, t.d,
+            t.co !== undefined && t.ca !== undefined ? { ms: t.co, action: t.ca, prove: seat => closeOutProof(opts.secret, t.m, seat) } : null);
           rooms.set(t.m, r);
         }
         if (r.seats !== t.n) return refuse('The ticket does not match the room');

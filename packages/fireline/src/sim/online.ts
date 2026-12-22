@@ -19,6 +19,12 @@ import { teamsFor } from './sides';
 import { createInitialState, normaliseSetup } from './state';
 import type { GameState } from './types';
 
+/**
+ * The owner's rule (December 2026): a commander away this long while the others wait is closed out by the
+ * relay (they surrender), so nobody is left waiting.
+ */
+export const CLOSE_OUT_MS = 5 * 60_000;
+
 export interface FireOnline {
   kind: 'fireline-online';
   name: string;

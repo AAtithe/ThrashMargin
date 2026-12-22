@@ -75,7 +75,7 @@ export interface SeatInfo {
   userId: string | null;
   username: string | null;
   /** Set once the seat has been handed to the computer: its player left, or ran out of time. */
-  retired: 'left' | 'timeout' | null;
+  retired: 'left' | 'timeout' | 'closed' | null;
 }
 
 export interface MatchInfo {
@@ -428,7 +428,7 @@ export type RetireResult =
  */
 export async function retireSeat(
   db: Pool,
-  p: { game: string; matchId: string; userId: string; why: 'left' | 'timeout'; seat?: unknown; rules: MatchRules },
+  p: { game: string; matchId: string; userId: string; why: 'left' | 'timeout' | 'closed'; seat?: unknown; rules: MatchRules },
 ): Promise<RetireResult> {
   if (!isMatchId(p.matchId) || !p.rules.retire) return { ok: false, reason: 'not_found' };
   return tx(db, async c => {
@@ -450,6 +450,11 @@ export async function retireSeat(
       const waiting: number[] = row.turn_seats ?? [];
       if (!Number.isInteger(p.seat) || p.seat === row.seat || !waiting.includes(p.seat as number)) return { ok: false, reason: 'illegal' };
       if (!row.late) return { ok: false, reason: 'not_late' };
+      target = p.seat as number;
+    }
+    // Closed out by the relay (its signed word checked by the caller, matchApi.ts): any seat still in.
+    if (p.why === 'closed') {
+      if (!Number.isInteger(p.seat)) return { ok: false, reason: 'illegal' };
       target = p.seat as number;
     }
     const seatRow = await c.query('SELECT retired_at FROM match_seats WHERE match_id = $1 AND seat = $2', [p.matchId, target]);
@@ -544,7 +549,7 @@ export interface MatchSummary {
   /** True when the match is waiting on this account. */
   yourTurn: boolean;
   /** Set once this account's own seat was handed to the computer. */
-  retired: 'left' | 'timeout' | null;
+  retired: 'left' | 'timeout' | 'closed' | null;
 }
 
 /** The matches an account sits in for one game, most recently changed first. No state. */

@@ -8,7 +8,7 @@ import PortalNav from '../components/PortalNav';
 import { Modal } from '../components/Reports';
 import { HouseLink, type RelayClock } from '../online/houseLink';
 import { houseView } from '../sim/online';
-import { houseWinner, openingHouseGame, seatHouses, type HouseOnline } from '../sim/onlineMatch';
+import { CLOSE_OUT_MS, houseWinner, openingHouseGame, seatHouses, type HouseOnline } from '../sim/onlineMatch';
 import { isCurrentShape } from '../sim/state';
 import { d, Title } from '../components/ui';
 import { formatDate, HOUSES } from '../sim/content';
@@ -168,11 +168,21 @@ export default function OnlineHouse() {
   );
 }
 
+/** How long until the relay closes out whoever the table waits for: "4:12". */
+function countdown(since: number | null): string {
+  const left = Math.max(0, CLOSE_OUT_MS - (since === null ? 0 : Date.now() - since));
+  const sec = Math.ceil(left / 1000);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
 const houseName = (h: string) => (h === 'player' ? 'The Charetty house' : HOUSES.find(x => x.id === h)?.name ?? h);
 
 function resultText(match: MatchView<HouseOnline>): string {
   const o = match.state;
   if (!o) return 'The game is over.';
+  if (match.seats[match.seat]?.retired === 'closed') {
+    return 'You were away more than five minutes while the others waited, so the table played on without you: you are out of this game, and your house was handed on. The result shows here once it is over.';
+  }
   if (o.status === 'playing' && o.gone[match.seat]) return 'You left the table. The game goes on without you: the result shows here once it is over.';
   if (o.status === 'disputed') return 'The games at the table disagreed about who won, so nobody is credited.';
   if (o.winner === match.seat) return 'Your house is the richest at the table. The game is yours.';
@@ -225,6 +235,9 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
         },
         onChange: () => setFrame(n => (n + 1) % 1_000_000),
         onDropped: reason => setNote(reason),
+        // The relay closed someone out: pass its signed word on, so the portal retires the seat too. Every
+        // browser at the table does; the second and later are refused harmlessly.
+        onClosedOut: (closed, proof) => { void api.closeOut(match.id, closed, proof).then(() => settled.current()); },
         // A save point every game month: this seat's word and the game itself. The portal keeps it once
         // every seat still in has said the same; a failure is harmless (the next month tries again).
         onSavePoint: (tick, hash, state) => { void api.checkpoint(match.id, tick, hash, state); },
@@ -352,7 +365,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
         : link.status === 'connecting'
           ? 'Connecting…'
           : link.status === 'waiting'
-            ? `Waiting for ${link.missing.map(k => names[k]).join(' and ')}…`
+            ? `Waiting for ${link.missing.map(k => names[k]).join(' and ')}: the table plays on without them in ${countdown(link.waitingSince)}`
             : link.behind > 7
               ? `Catching up: ${formatDate(view.day)}…`
               : ruined
@@ -406,7 +419,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
       <Title icon="worth">The table</Title>
       <p style={{ margin: '0 0 0.8rem', lineHeight: 1.55 }}>
         On 1 January 1484 the house worth the most, of those played by people, wins. The houses the computer plays
-        (the Medici and the rest) do not count. A house the Medici break up is out, and so is anyone who leaves the table.
+        (the Medici and the rest) do not count. A house the Medici break up is out, and so is anyone who leaves the table, or is away five minutes while the others wait.
       </p>
       <table className="hn-table" style={{ width: '100%' }}>
         <thead><tr><th>Place</th><th>Merchant</th><th style={{ textAlign: 'right' }}>Worth</th></tr></thead>
@@ -438,7 +451,7 @@ function LeaveMenu({ pausesLeft, player, onLeave, onClose }: { pausesLeft: numbe
         You have {pausesLeft === 1 ? 'one pause' : `${pausesLeft} pauses`} left.
       </p>
       <p className="hn-soft">
-        Close the page whenever you like: the game is kept every month and starts again from there when you all come back.
+        When the table stops for the day, close the page: the game is kept every month and starts again from there when you all come back. While the others play, five minutes away closes you out, as leaving does.
         Leaving the table is for good, and you cannot win. {player
           ? 'Your house takes no more orders; its trade routes run on.'
           : 'The computer runs your house from then on, as it runs the other rivals.'}

@@ -4436,3 +4436,7 @@ compared). See `multiplayer-scope.md` §9, phase 5 step 5.
 Online battles now take up to four commanders, each for themselves or two against two. Every seat sees
 the battle as side 0 (`seatView`), and surrendering is an order inside the battle, so it falls at the same
 tick in every browser. See `multiplayer-scope.md` §9, phase 5 step 6.
+
+- **2026-12-22.** Online: close-out (the owner's rule). A commander away five minutes while the others wait
+  is closed out by the relay, which gives their surrender for them; the battle goes on. See
+  `multiplayer-scope.md`.

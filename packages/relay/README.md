@@ -44,6 +44,16 @@ portal's CSP allows `connect-src wss://three-stag-relay.onrender.com`; `scripts/
   since its tick is a day) and sent to every seat at once, so it always arrives before the frame that
   reaches its tick: messages on one connection arrive in order, so any delay of a tick or more is safe. No order is late, and none is judged: every browser's
   reducer refuses an illegal one alike. The relay checks only shape, size (4 KB) and rate (40 a second).
+- **Close-out** (the owner's rule, December 2026: play on rather than wait). A ticket may carry `co`
+  (milliseconds, one minute to an hour) and `ca` (the game's own leaving order: the House's `LEAVE_TABLE`,
+  Fireline's `surrender`); both games use five minutes. While at least one seat is connected and waiting,
+  a seat away that long (counted from when the waiting began, or from when it went, whichever is later) is
+  closed out: the relay gives `ca` for it as an order stamped like any other, so every browser applies it on
+  the same tick, departs the seat, and sends everyone `{ t: 'closed', seat, proof }`. The proof is an HMAC
+  under `RELAY_SECRET` (`closeOutProof`), which a browser passes to the portal (`op=closeout`) so the seat is
+  retired there too: only the relay can make one, so nobody can close a rival out. Nobody is closed out
+  while nobody is connected, so a table that all stopped together waits for the first back. A seat closed
+  out is refused if it returns, and told why.
 - Two seats' fingerprints differing at a tick is a desync: everyone is told and the clock stops.
 - A ticket may carry `t0`, the match's save point on the portal: a fresh room's clock starts there.
 - A player who surrenders sends the surrender as an order, then `{ t: 'leave' }`: the relay stops waiting

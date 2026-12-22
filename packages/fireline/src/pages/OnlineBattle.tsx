@@ -5,7 +5,7 @@ import { LoadingScreen } from '../lib/Loading';
 import { matchApi, showCode, POLL_MS, type MatchView } from '../lib/matchClient';
 import { getStoredUser } from '../lib/portalAuth';
 import { LockstepLink } from '../online/lockstepClient';
-import { openingBattle, wonOnline, type FireOnline } from '../sim/online';
+import { CLOSE_OUT_MS, openingBattle, wonOnline, type FireOnline } from '../sim/online';
 import { seatView } from '../sim/seatView';
 import { FONT, UI } from '../theme';
 import { Battle } from './GameScreen';
@@ -129,7 +129,9 @@ export default function OnlineBattle() {
         ) : (
           <>
             <p style={TEXT} data-testid="fl-online-result">
-              {o?.status === 'playing' && o.gone?.[match.seat]
+              {match.seats[match.seat]?.retired === 'closed'
+                ? 'You were away more than five minutes while the others waited, so you were closed out of the battle: it counts as a surrender.'
+                : o?.status === 'playing' && o.gone?.[match.seat]
                 ? 'You surrendered. The battle goes on without you: the result shows here once it is over.'
                 : o?.status === 'disputed'
                 ? 'The two battles disagreed about who won, so neither of you is credited.'
@@ -183,6 +185,8 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
         return r.ok ? { ticket: r.data.ticket, url: r.data.url } : r.message;
       },
       onChange: () => setTick(n => (n + 1) % 1000000),
+      // The relay closed someone out: pass its signed word on, so the portal retires the seat too.
+      onClosedOut: (closed, proof) => { void api.closeOut(match.id, closed, proof).then(() => settled.current()); },
       onEnd: winner => {
         if (reported.current) return;
         reported.current = true;
@@ -240,7 +244,7 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
             : link.status === 'connecting'
               ? 'Connecting\u2026'
               : link.status === 'waiting'
-                ? `Waiting for ${them}\u2026`
+                ? `Waiting for ${them}: the battle goes on without them in ${countdown(link.waitingSince)}`
                 : link.catchingUp
                   ? 'Catching up\u2026'
                   : `Online against ${them}`}
@@ -253,6 +257,13 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
     </span>
   );
   return <Battle initial={view} save={() => {}} saveError={null} lastSaved={null} cloud={false} online={{ link, status }} />;
+}
+
+/** How long until the relay closes out whoever the battle waits for: "4:12". */
+function countdown(since: number | null): string {
+  const left = Math.max(0, CLOSE_OUT_MS - (since === null ? 0 : Date.now() - since));
+  const sec = Math.ceil(left / 1000);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
 /** The names on the winning team, but this seat's (and/or): "Ben", "Ben and Cleo". */

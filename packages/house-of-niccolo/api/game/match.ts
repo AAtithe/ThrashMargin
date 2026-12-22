@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
-import { applyHouseOnline, finishedHouseOnline, newHouseOnline, retireHouseOnline, titleHouseOnline } from '../../src/sim/onlineMatch';
+import { applyHouseOnline, CLOSE_OUT_MS, finishedHouseOnline, newHouseOnline, retireHouseOnline, titleHouseOnline } from '../../src/sim/onlineMatch';
 import { stateHash } from '../../src/sim/lockstep';
 import { isCurrentShape } from '../../src/sim/state';
 
@@ -20,6 +20,9 @@ export const houseMatch: MatchSpec = {
   relayPace: 1000,
   // A day between an order and the day it takes effect: three, as Fireline's tenths, would be three seconds.
   relayDelay: 1,
+  // The owner's rule: someone away five minutes while the others wait is closed out, their house handed on
+  // as if they had left the table (LEAVE_TABLE), so nobody is left waiting.
+  relayCloseOut: { afterMs: CLOSE_OUT_MS, action: 'LEAVE_TABLE' },
   // A game runs for hours, longer than the relay keeps an idle room: save points on the portal, checked
   // by the game's own fingerprint, from which a fresh room starts again.
   checkpoints: { hashOf: state => (isCurrentShape(state) ? stateHash(state) : null) },

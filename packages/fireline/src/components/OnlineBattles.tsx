@@ -71,7 +71,7 @@ export default function OnlineBattles() {
   return (
     <div data-testid="fl-online" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
       <p style={{ margin: 0, color: UI.textSoft, fontSize: '0.9rem', lineHeight: 1.5 }}>
-        Against other commanders, in real time: one on one, three or four each for themselves, or two against two. Nobody can pause or change the speed, and leaving a battle surrenders it.
+        Against other commanders, in real time: one on one, three or four each for themselves, or two against two. Nobody can pause or change the speed. Leaving a battle surrenders it, and so does being away five minutes while the others wait.
       </p>
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <SelectField id="fl-online-map" label="Map" value={map} onChange={e => setMap(e.target.value)}>
