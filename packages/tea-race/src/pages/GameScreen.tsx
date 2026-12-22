@@ -1190,6 +1190,7 @@ export function GameScreen({ id, game, online }: { id: string | undefined; game:
         wind={wind}
         over={over}
         phone={phone}
+        online={online ? { captainId: online.captainId } : null}
         menuExtras={
           <>
             <Button tone="quiet" onClick={() => setMinimapOpen(o => !o)} aria-pressed={minimapOpen}>
@@ -1691,8 +1692,10 @@ export function GameScreen({ id, game, online }: { id: string | undefined; game:
                   )}
                 </>
               ) : (
-                <span style={{ ...bodySmall, color: UI.textFaint }}>
-                  {captain?.name} is taking their turn…
+                <span data-testid={online ? 'tr-waiting' : undefined} style={{ ...bodySmall, color: UI.textFaint }}>
+                  {online && captain?.kind === 'human'
+                    ? `${captain.name} has the turn. This screen moves on by itself when they end it; you can leave and come back.`
+                    : `${captain?.name} is taking their turn…`}
                 </span>
               )
           }
