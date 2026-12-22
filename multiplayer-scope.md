@@ -1302,3 +1302,29 @@ one constant each (`CLOSE_OUT_MS`, the House's `onlineMatch.ts`, Fireline's `onl
   minutes: the countdown, the table playing on at 299 seconds, the portal recording the close-out from the
   browsers' word, the news, and the one closed out told why on return (7 checks). Fireline's two-browser
   drive unchanged (13 checks).
+
+### 2026-12-22: The table's call, and a database setup bug found on the way
+
+- **Why:** with close-out, someone who would gladly have played could be closed out without ever knowing
+  the table had sat down. Now the missing are emailed at once.
+- **The rule** (`packages/thrash-margin/api/_lib/tableCall.ts`, `op=summon` on a real-time game, handled in
+  `api/play/[kind].ts`, where the email service is): a browser at a table that has waited 20 seconds (so
+  people sitting down together are never emailed) names the seats the relay waits for. The portal emails
+  each, at most once in half an hour however many browsers ask (each seat claimed before the send; a failed
+  send undoes the claim), never the caller, never a seat out, never an account inactive, without an
+  address or with game reminders off (the turn reminders' switch and unsubscribe link). It says who waits
+  and what five minutes away means, and links only to `PORTAL_URL`: without it, or without the email
+  service, nothing is sent. The screens say who has been emailed, while they are still missing.
+- **Found on the way, a setup bug:** the new column (`match_seats.summoned_at`) first sat inside a block of
+  the automatic setup guarded by an older column, so it would never have reached a database that already
+  had that column; the development database showed it. A new check in `npm run test:api` drops each
+  column the setup adds from a complete database, one at a time, and requires it back. It found eight more
+  columns in the same shape (harmless today, since each was added with its guard, but the same trap for
+  the next person). The blocks now take their columns from lists (`addColumns`, `MATCH_TURN_COLUMNS`,
+  `MATCH_ROUND_COLUMNS`), so a guard and its columns cannot disagree.
+- **Tests:** `npm run test:api` (the table call: nothing without the email service or `PORTAL_URL`, the
+  seats checked, one email each, who waits and the link, once in half an hour, not the caller, not someone
+  with reminders off, a failed send undone, nobody outside the table, none for a turn-based game; every
+  added column reaching a database that lacks only it; 1,721 checks). In real browsers with the emails
+  caught locally: one email, to the person missing alone, not to someone who sat down a moment late, and
+  the bar saying so (4 checks); the main three-browser House drive unchanged (30).

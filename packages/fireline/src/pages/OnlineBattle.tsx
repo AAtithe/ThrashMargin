@@ -222,6 +222,23 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
     }, POLL_MS);
     return () => window.clearInterval(t);
   }, [match.id]);
+  // The battle calls whoever it waits for (an email each, at most every half hour, on the server), once per
+  // spell of waiting: without it someone could be closed out without knowing the battle had begun.
+  const [called, setCalled] = useState<string[]>([]);
+  const callFor = useRef<number | null>(null);
+  const waitingSince = link?.waitingSince ?? null;
+  const missingKey = link?.missing.join(',') ?? '';
+  useEffect(() => {
+    if (!link || waitingSince === null || callFor.current === waitingSince || !missingKey) return;
+    // A grace of CALL_GRACE_MS first: people sitting down together are never emailed.
+    const t = window.setTimeout(() => {
+      if (link.waitingSince !== waitingSince || !link.missing.length) return;
+      callFor.current = waitingSince;
+      void api.summon(match.id, link.missing).then(r => { if (r.ok) setCalled(r.data.emailed ?? []); });
+    }, Math.max(0, CALL_GRACE_MS - (Date.now() - waitingSince)));
+    return () => window.clearTimeout(t);
+  }, [link, waitingSince, missingKey, match.id]);
+  useEffect(() => { if (waitingSince === null) setCalled([]); }, [waitingSince]);
   if (!link) return <LoadingScreen motif="territories" caption="Connecting to the battle…" error={null} />;
   // Surrender in the battle first (every browser applies it at one tick), then leave the match.
   const leave = async () => {
@@ -232,6 +249,8 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
   };
 
   const them = facing(record, seat) || 'the others';
+  // Those emailed who are still missing (someone who has since arrived is not named).
+  const stillCalled = called.filter(n => link.missing.some(k => record.names[k] === n));
   const status = (
     <span style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.8rem', color: UI.textSoft }} data-testid="fl-online-status" data-status={link.status}>
       <span>
@@ -244,7 +263,7 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
             : link.status === 'connecting'
               ? 'Connecting\u2026'
               : link.status === 'waiting'
-                ? `Waiting for ${them}: the battle goes on without them in ${countdown(link.waitingSince)}`
+                ? `Waiting for ${them}: the battle goes on without them in ${countdown(link.waitingSince)}${stillCalled.length ? ` (${stillCalled.join(' and ')} emailed)` : ''}`
                 : link.catchingUp
                   ? 'Catching up\u2026'
                   : `Online against ${them}`}
@@ -258,6 +277,9 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
   );
   return <Battle initial={view} save={() => {}} saveError={null} lastSaved={null} cloud={false} online={{ link, status }} />;
 }
+
+/** How long the table waits before emailing whoever is missing, so people sitting down together are not. */
+const CALL_GRACE_MS = 20_000;
 
 /** How long until the relay closes out whoever the battle waits for: "4:12". */
 function countdown(since: number | null): string {

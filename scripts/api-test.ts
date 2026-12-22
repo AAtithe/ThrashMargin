@@ -2010,6 +2010,64 @@ async function suite(mode: 'fresh' | 'legacy') {
         const ft = await call(handlers.play, 'POST', { kind: 'tea-race', op: 'closeout', match: id }, { seat: 2, proof: word(2) }, P);
         ok(ft.status === 404, 'close-out: a game without the relay offers no close-out');
       }
+      // The table's call (packages/thrash-margin/api/_lib/tableCall.ts): the people a waiting table misses
+      // are emailed at once, so nobody is closed out without knowing it sat down. Email service stubbed.
+      {
+        const TC = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/tableCall'));
+        const k = await go('POST', P, { op: 'create' }, { config: { players: 3, name: 'Evening table' } });
+        for (const t of [Q, T]) await go('POST', t, { op: 'join' }, { code: k.body.inviteCode });
+        await go('POST', P, { op: 'start', match: k.body.matchId });
+        const id = k.body.matchId;
+        const summon = (token: string, seats: unknown, kind = 'house-of-niccolo') => call(handlers.play, 'POST', { kind, op: 'summon', match: id }, { seats }, token);
+        const realFetch = globalThis.fetch;
+        const mails: any[] = [];
+        let mailStatus = 200;
+        globalThis.fetch = (async (url: any, init?: any) => {
+          if (String(url).startsWith('https://api.resend.com/')) {
+            const batch = JSON.parse(init.body);
+            if (mailStatus === 200) mails.push(...batch);
+            return new Response(JSON.stringify(mailStatus === 200 ? { data: batch.map((_: unknown, i: number) => ({ id: `c_${i}` })) } : { message: 'down' }),
+              { status: mailStatus, headers: { 'content-type': 'application/json' } });
+          }
+          return realFetch(url, init);
+        }) as typeof fetch;
+        try {
+          const off = await summon(P, [1, 2]);
+          ok(off.status === 200 && off.body.status === 'off' && mails.length === 0, 'table call: nothing sent without the email service and PORTAL_URL');
+          process.env.RESEND_API_KEY = 're_test';
+          process.env.OUTREACH_FROM = 'Games <games@x.test>';
+          ok((await summon(P, [1, 2])).body.status === 'off', 'table call: nor with the email service but no PORTAL_URL (links never come from the request)');
+          process.env.PORTAL_URL = 'https://games.test';
+          ok((await summon(P, 'all')).status === 400 && (await summon(P, [9])).status === 400, 'table call: the seats must be seat numbers');
+          const r1 = await summon(P, [1, 2]);
+          ok(r1.status === 200 && r1.body.status === 'sent' && JSON.stringify(r1.body.emailed.sort()) === JSON.stringify(['Tom', 'quin']) && mails.length === 2, `table call: pia's table calls quin and tom, one email each (${JSON.stringify(r1.body)})`);
+          const toQuin = mails.find(m => m.to[0] === 'quin@x.test');
+          ok(toQuin && /^pia is waiting for you: Evening table$/.test(toQuin.subject) && String(toQuin.html).includes(`https://games.test/house-of-niccolo/online/${id}`), 'table call: says who waits, and links to the game at the portal\'s address');
+          ok(/five minutes/.test(String(toQuin.text)) && /handed on/.test(String(toQuin.text)) && String(toQuin.headers?.['List-Unsubscribe']).includes('/api/unsubscribe?u='), 'table call: says what five minutes away means, and carries its unsubscribe link');
+          ok((await summon(Q, [0, 2])).body.emailed.join() === 'pia' && mails.length === 3, 'table call: quin calling at once reaches only pia; tom was called a moment ago');
+          ok((await summon(P, [1, 2])).body.emailed.length === 0 && mails.length === 3, 'table call: once in half an hour a seat, however often the table asks');
+          ok((await summon(P, [0])).body.emailed.length === 0, 'table call: never to the caller\'s own seat');
+          await admin.query(`UPDATE match_seats SET summoned_at = NULL WHERE match_id = $1`, [id]);
+          await admin.query(`UPDATE users SET turn_emails = FALSE WHERE username = 'quin'`);
+          ok(JSON.stringify((await summon(P, [1, 2])).body.emailed) === '["Tom"]', 'table call: not to someone who turned game reminders off');
+          await admin.query(`UPDATE users SET turn_emails = TRUE WHERE username = 'quin'`);
+          await admin.query(`UPDATE match_seats SET summoned_at = NULL WHERE match_id = $1`, [id]);
+          mailStatus = 500;
+          const failed = await summon(P, [1]);
+          const claim = (await admin.query(`SELECT summoned_at FROM match_seats WHERE match_id = $1 AND seat = 1`, [id])).rows[0].summoned_at;
+          ok(failed.body.status === 'failed' && claim === null, 'table call: if the email service fails, the claim is undone so the next call tries again');
+          mailStatus = 200;
+          ok((await summon(CA, [0])).status >= 400, 'table call: an account not at the table gets nothing');
+          ok((await call(handlers.play, 'POST', { kind: 'tea-race', op: 'summon', match: id }, { seats: [1] }, P)).status === 404, 'table call: a turn-based game has none');
+          const fire = TC.callEmail({ game: 'fireline', matchId: id, matchName: null, caller: 'ana', userId: 'u', username: 'ben', email: 'b@x.test' }, 'https://games.test');
+          ok(/counts as your surrender/.test(String(fire.text)) && String(fire.html).includes('/fireline/online/'), 'table call: Fireline\'s says the battle goes on and counts as a surrender');
+        } finally {
+          globalThis.fetch = realFetch;
+          delete process.env.RESEND_API_KEY;
+          delete process.env.OUTREACH_FROM;
+          delete process.env.PORTAL_URL;
+        }
+      }
       delete process.env.RELAY_SECRET;
       delete process.env.RELAY_URL;
     }
@@ -2161,11 +2219,50 @@ async function suite(mode: 'fresh' | 'legacy') {
 
 }
 
+/**
+ * Every column the API's automatic setup adds (shared/portal/server/schema.ts, ADD COLUMN IF NOT EXISTS)
+ * reaches a database that has everything else: for each, a database built from db/schema.sql less that
+ * one column, set up by the API, must have it back. A column added inside a block guarded by an older
+ * column never reaches a database that already has the older one (match_seats.summoned_at once did that:
+ * the live database would never have had it), and neither pass above can see it, since both start from
+ * databases where every guarded block runs.
+ */
+async function everyColumnReaches(): Promise<void> {
+  console.log('\n== Every column the setup adds reaches a database that has everything else');
+  const src = readFileSync(path.join(ROOT, 'shared/portal/server/schema.ts'), 'utf8');
+  const literal = [...src.matchAll(/ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)/g)].map(m => [m[1], m[2]] as const);
+  const listed = (require(path.join(ROOT, 'shared/portal/server/schema')).LISTED_COLUMNS as [string, string, string][]).map(([t, c]) => [t, c] as const);
+  const pairs = [...literal, ...listed];
+  ok(listed.some(([t, c]) => t === 'match_seats' && c === 'summoned_at'), 'columns: the table call\'s column is among them');
+  ok(pairs.length >= 15, `columns: the setup's added columns found (${pairs.length})`);
+  for (const [table, column] of pairs) {
+    await resetDatabase('fresh');
+    await admin.query(`ALTER TABLE ${table} DROP COLUMN ${column} CASCADE`);
+    for (const k of Object.keys(require.cache)) if (k.includes(`${path.sep}api${path.sep}`)) delete require.cache[k];
+    const { ensureSchema } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/schema'));
+    const { getDb } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db'));
+    const db = getDb();
+    let error = '';
+    try {
+      await ensureSchema(db);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+    const { rows } = await admin.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`,
+      [table, column],
+    );
+    ok(rows.length === 1 && !error, `columns: ${table}.${column} is added back to a database that lacks only it${error ? ` (${error})` : ''}`);
+    await db.end();
+  }
+}
+
 (async () => {
   await new Promise<void>(r => claudeStub.listen(0, '127.0.0.1', () => r()));
   try {
     await suite('fresh');
     await suite('legacy');
+    await everyColumnReaches();
   } finally {
     await admin.query('DROP SCHEMA IF EXISTS auth CASCADE').catch(() => {});
     await admin.end();

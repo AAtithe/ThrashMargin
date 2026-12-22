@@ -49,6 +49,52 @@ async function hasColumn(c: PoolClient, table: string, column: string): Promise<
   return !!rowCount;
 }
 
+/**
+ * Columns a later round added to tables that already existed, as [table, column, type]. Kept as lists, so
+ * a block's guard and the columns it adds can never disagree: `addColumns` checks every one, and a column
+ * put in a list later reaches a database that has all the others. (match_seats.summoned_at was once
+ * added inside a block guarded by an older column alone, and would never have reached a database that
+ * already had it; `npm run test:api` now drops each column of these lists in turn and requires it back.)
+ */
+export const MATCH_TURN_COLUMNS = [
+  ['matches', 'name', 'VARCHAR(60)'],
+  ['matches', 'turn_hours', 'SMALLINT'],
+  ['matches', 'turn_seat', 'SMALLINT'],
+  ['matches', 'turn_key', 'VARCHAR(64)'],
+  ['matches', 'turn_since', 'TIMESTAMPTZ'],
+  ['matches', 'nudged_at', 'TIMESTAMPTZ'],
+  ['match_seats', 'retired_at', 'TIMESTAMPTZ'],
+  ['match_seats', 'retired_why', 'VARCHAR(8)'],
+  // The table's last call to each seat (packages/thrash-margin/api/_lib/tableCall.ts): one email in half an hour.
+  ['match_seats', 'summoned_at', 'TIMESTAMPTZ'],
+] as const;
+export const MATCH_ROUND_COLUMNS = [
+  ['matches', 'turn_seats', "SMALLINT[] NOT NULL DEFAULT '{}'"],
+  ['match_seats', 'nudged_key', 'VARCHAR(64)'],
+] as const;
+/** Every column in the lists above, for the test that each reaches a database lacking only it. */
+export const LISTED_COLUMNS: readonly (readonly [string, string, string])[] = [...MATCH_TURN_COLUMNS, ...MATCH_ROUND_COLUMNS];
+
+/**
+ * Adds whichever of `cols` the database lacks (one read for the lot, then an ALTER only where one is
+ * missing, since ALTER TABLE locks the table even as a no-op). Returns the columns added, as 'table.column'.
+ */
+async function addColumns(c: PoolClient, cols: readonly (readonly [string, string, string])[]): Promise<Set<string>> {
+  const tables = [...new Set(cols.map(x => x[0]))];
+  const { rows } = await c.query(
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ANY($1)`,
+    [tables],
+  );
+  const have = new Set(rows.map(r => `${r.table_name}.${r.column_name}`));
+  const added = new Set<string>();
+  for (const [table, column, type] of cols) {
+    if (have.has(`${table}.${column}`)) continue;
+    await c.query(`ALTER TABLE ${c.escapeIdentifier(table)} ADD COLUMN IF NOT EXISTS ${c.escapeIdentifier(column)} ${type}`);
+    added.add(`${table}.${column}`);
+  }
+  return added;
+}
+
 async function hasTable(c: PoolClient, table: string): Promise<boolean> {
   const { rows } = await c.query(`SELECT to_regclass(current_schema() || '.' || $1) IS NOT NULL AS t`, [table]);
   return rows[0].t;
@@ -199,15 +245,7 @@ async function apply(c: PoolClient): Promise<void> {
 
   // Whose turn it is, kept beside the state so lists and reminders never read a whole board; the turn
   // limit the host chose; and seats handed to the computer (left, or out of time). matches.ts.
-  if (!(await hasColumn(c, 'matches', 'turn_seat'))) {
-    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS name VARCHAR(60)`);
-    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_hours SMALLINT`);
-    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_seat SMALLINT`);
-    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_key VARCHAR(64)`);
-    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_since TIMESTAMPTZ`);
-    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`);
-    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS retired_at TIMESTAMPTZ`);
-    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS retired_why VARCHAR(8)`);
+  if ((await addColumns(c, MATCH_TURN_COLUMNS)).has('matches.turn_since')) {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since)`);
   }
 
@@ -216,14 +254,15 @@ async function apply(c: PoolClient): Promise<void> {
   // move from the match to the seat (match_seats.nudged_key: the turn key that seat was last emailed
   // about), so each waiting player gets one per round. A running match's current state is carried
   // over, so nobody is emailed twice for the turn they were already reminded of.
-  if (!(await hasColumn(c, 'matches', 'turn_seats'))) {
-    await c.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS turn_seats SMALLINT[] NOT NULL DEFAULT '{}'`);
-    await c.query(`ALTER TABLE match_seats ADD COLUMN IF NOT EXISTS nudged_key VARCHAR(64)`);
-    await c.query(`UPDATE matches SET turn_seats = ARRAY[turn_seat] WHERE turn_seat IS NOT NULL`);
-    await c.query(
-      `UPDATE match_seats s SET nudged_key = m.turn_key FROM matches m
-       WHERE s.match_id = m.id AND s.seat = m.turn_seat AND m.nudged_at IS NOT NULL`,
-    );
+  {
+    const added = await addColumns(c, MATCH_ROUND_COLUMNS);
+    if (added.has('matches.turn_seats')) await c.query(`UPDATE matches SET turn_seats = ARRAY[turn_seat] WHERE turn_seat IS NOT NULL`);
+    if (added.has('match_seats.nudged_key')) {
+      await c.query(
+        `UPDATE match_seats s SET nudged_key = m.turn_key FROM matches m
+         WHERE s.match_id = m.id AND s.seat = m.turn_seat AND m.nudged_at IS NOT NULL`,
+      );
+    }
   }
 
   // Turn reminders for online matches (packages/thrash-margin/api/_lib/turnNudges.ts): on unless the

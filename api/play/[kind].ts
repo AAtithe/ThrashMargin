@@ -19,6 +19,7 @@ import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
 import { queryParam } from '../../packages/thrash-margin/api/_lib/query';
 import { gameKeyForSlug, gamesFor } from '../../packages/thrash-margin/api/_lib/access';
+import { handleTableCall, TABLE_GAMES } from '../../packages/thrash-margin/api/_lib/tableCall';
 
 // Every game's saves, as one Vercel function: /api/play/<game>?id=...
 //
@@ -79,6 +80,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       message: 'Your account does not have access to this game. Ask an admin if you think it should.',
       code: 'no_game_access',
     });
+  }
+  // A real-time game's table calling the people it waits for (api/_lib/tableCall.ts): handled here, where
+  // the email service is, rather than in each game's match handler.
+  if (queryParam(req, 'op') === 'summon' && (TABLE_GAMES as readonly string[]).includes(kind!)) {
+    return handleTableCall(req, res, getDb(), key, user.userId, queryParam(req, 'match'));
   }
   if (queryParam(req, 'op') !== undefined) {
     const match = kind && Object.prototype.hasOwnProperty.call(MATCH_HANDLERS, kind) ? MATCH_HANDLERS[kind] : undefined;

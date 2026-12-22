@@ -244,7 +244,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (the owner's rule): in both real-time games someone away five minutes while the others wait is closed out
   by the relay, which gives their leaving order (`relayCloseOut` on the spec; the ticket's `co`, `ca`) and
   signs its word (`closeOutProof`); a browser passes it on (`op=closeout`) and only that word retires the
-  seat. Nobody is closed out while nobody is connected. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  seat. Nobody is closed out while nobody is connected. **The table's call**
+  (`packages/thrash-margin/api/_lib/tableCall.ts`, `op=summon`, handled in `api/play/[kind].ts`): after
+  20 seconds of waiting a browser at the table asks, and the portal emails each missing seat once in half
+  an hour, by the turn-reminder switch, with links only to `PORTAL_URL`. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
@@ -265,7 +268,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   on every request that read it. Route segments (`[kind]`, `[mode]`, `[resource]`) arrive the same
   way. `npm run test:api` throws if any handler reads `req.query`.
 - **Schema changes** go in `db/schema.sql` and, for the live database, in
-  `packages/thrash-margin/api/_lib/schema.ts`, which applies them automatically on first use.
+  `packages/thrash-margin/api/_lib/schema.ts`, which applies them automatically on first use. A new
+  column on an existing table goes in one of the column lists there (`MATCH_TURN_COLUMNS` and the like,
+  added by `addColumns`, which checks every column it adds) or in a block guarded by that column itself,
+  never inside a block guarded by an older column: a database that already has the older one would never
+  get it. `npm run test:api` drops each added column in turn from a complete database and requires the
+  setup to put it back (`match_seats.summoned_at` once sat in the wrong block, and this check found eight
+  more columns in the same shape).
 - **`npm run drive` before trusting anything.** ~370,000 assertions over 20 seeds in a couple of
   seconds. Use a wide seed set: pathologies in this codebase's history showed up in some seeds and
   not others, and a five-seed run once reported two bugs fixed while they were still there.

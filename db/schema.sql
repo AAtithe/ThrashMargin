@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS match_seats (
   joined_at  TIMESTAMPTZ,
   retired_at TIMESTAMPTZ,                                   -- the seat was handed to the computer
   retired_why VARCHAR(8),                                   -- 'left' or 'timeout'
+  summoned_at TIMESTAMPTZ,                                  -- the table's last call to this seat (tableCall.ts)
   nudged_key VARCHAR(64),                                   -- the turn key this seat was last emailed about
   PRIMARY KEY (match_id, seat),
   UNIQUE (match_id, user_id)

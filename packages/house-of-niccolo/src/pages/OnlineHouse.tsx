@@ -168,6 +168,9 @@ export default function OnlineHouse() {
   );
 }
 
+/** How long the table waits before emailing whoever is missing, so people sitting down together are not. */
+const CALL_GRACE_MS = 20_000;
+
 /** How long until the relay closes out whoever the table waits for: "4:12". */
 function countdown(since: number | null): string {
   const left = Math.max(0, CLOSE_OUT_MS - (since === null ? 0 : Date.now() - since));
@@ -288,6 +291,24 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
     return () => window.clearInterval(t);
   }, [match.id]);
 
+  // The table calls whoever it waits for (an email each, at most every half hour, on the server), once per
+  // spell of waiting: without it someone could be closed out without knowing the table had sat down.
+  const [called, setCalled] = useState<string[]>([]);
+  const callFor = useRef<number | null>(null);
+  const waitingSince = link?.waitingSince ?? null;
+  const missingKey = link?.missing.join(',') ?? '';
+  useEffect(() => {
+    if (!link || waitingSince === null || callFor.current === waitingSince || !missingKey) return;
+    // A grace of CALL_GRACE_MS first: people sitting down together are never emailed.
+    const t = window.setTimeout(() => {
+      if (link.waitingSince !== waitingSince || !link.missing.length) return;
+      callFor.current = waitingSince;
+      void api.summon(match.id, link.missing).then(r => { if (r.ok) setCalled(r.data.emailed ?? []); });
+    }, Math.max(0, CALL_GRACE_MS - (Date.now() - waitingSince)));
+    return () => window.clearTimeout(t);
+  }, [link, waitingSince, missingKey, match.id]);
+  useEffect(() => { if (waitingSince === null) setCalled([]); }, [waitingSince]);
+
   useEffect(() => {
     if (!note) return;
     const t = window.setTimeout(() => setNote(null), 5000);
@@ -372,10 +393,13 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
                 ? 'Your house is out. The others play on.'
                 : `At the table with ${names.filter((_, k) => k !== seat).join(' and ')}`;
   const inFlight = link.inFlight;
+  // Those emailed who are still missing (someone who has since sat down is not named).
+  const stillCalled = link.status === 'waiting' ? called.filter(n => link.missing.some(k => names[k] === n)) : [];
 
   const bar = (
     <div className="hn-online-bar" data-testid="hn-online-bar" data-status={link.status} role="status">
       <span className="hn-online-status">{statusText}</span>
+      {stillCalled.length > 0 && <span className="hn-online-flight">{stillCalled.join(' and ')} {stillCalled.length > 1 ? 'have' : 'has'} been emailed</span>}
       {inFlight > 0 && <span className="hn-online-flight">{inFlight === 1 ? 'An order on its way' : `${inFlight} orders on their way`}</span>}
       <span className="hn-online-table">
         {standings.map(x => (

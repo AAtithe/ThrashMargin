@@ -118,6 +118,8 @@ export function matchApi<S>(slug: string) {
     handover: (id: string, seat: number) => call<{ version: number; status: MatchStatus }>(slug, 'POST', { op: 'handover', match: id }, { seat }),
     /** A game played in lockstep (Fireline): this seat's ticket to the relay, and where the relay is. */
     ticket: (id: string) => call<{ ticket: string; url: string; seat: number; expires: number }>(slug, 'POST', { op: 'ticket', match: id }),
+    /** A real-time game's table calls the seats it waits for (an email each, at most every half hour). */
+    summon: (id: string, seats: number[]) => call<{ status: string; emailed: string[] }>(slug, 'POST', { op: 'summon', match: id }, { seats }),
     /** The relay closed a seat out: its signed word, passed on so the portal retires the seat. */
     closeOut: (id: string, seat: number, proof: string) => call<{ version: number }>(slug, 'POST', { op: 'closeout', match: id }, { seat, proof }),
     /** A game with save points (the House): the agreed one, or tick 0 and no state before the first. */
