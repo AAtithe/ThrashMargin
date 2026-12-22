@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { SEASON_NAMES, seasonOf, voyageYear } from '../sim/weather';
-import { FONT, UI, money } from '../theme';
+import { FONT, HUD, UI, money } from '../theme';
+import { cardInk } from './ui';
 import { Vignette, type VignetteKind } from './Art';
 import type { Captain, GameState, LogEntry } from '../sim/types';
 
@@ -122,76 +123,222 @@ export default function ShippingGazette({ state, viewer }: { state: GameState; v
   const brief = rest.slice(0, 5);
 
   return (
-    <article style={paper} aria-label="The Shipping Gazette">
-      <header style={{ textAlign: 'center', borderBottom: `3px double ${UI.text}`, paddingBottom: '0.3rem' }}>
-        <div style={{ fontFamily: FONT.display, fontSize: '1.35rem', letterSpacing: '0.12em', color: UI.text }}>
-          THE SHIPPING GAZETTE
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: FONT.data, fontSize: '0.6rem', letterSpacing: '0.12em', color: UI.textFaint, textTransform: 'uppercase' }}>
-          <span>Round {state.round}</span>
-          <span>{SEASON_NAMES[seasonOf(state.round)]}, year {voyageYear(state.round)}</span>
-          <span>For {viewer.name}</span>
-        </div>
-      </header>
+    <article style={paper} className="tr-card-enter" aria-label="The Shipping Gazette">
+      <div style={sheet}>
+        {/* The newsprint's grain and a fold down the middle, drawn behind the type (aria-hidden,
+            and a sibling of the text rather than its background, so the type sits on the plain
+            sheet colour and keeps its contrast). */}
+        <span aria-hidden="true" style={grain} />
+        <span aria-hidden="true" style={foldLine} />
 
-      <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'flex-start' }}>
-        <Vignette kind={lead.art} size={64} colour={lead.colour} style={{ border: `1px solid ${UI.rule}`, background: UI.panel }} />
-        <div style={{ minWidth: 0 }}>
-          <h3 style={{ fontFamily: FONT.display, fontSize: '1.15rem', margin: '0 0 0.2rem', color: UI.text, lineHeight: 1.2 }}>
-            {lead.headline}
-          </h3>
-          <p style={{ fontFamily: FONT.body, fontSize: '0.8rem', lineHeight: 1.45, margin: 0, color: UI.textSoft }}>{lead.text}</p>
-        </div>
-      </div>
+        <header style={{ position: 'relative', textAlign: 'center' }}>
+          <div style={masthead}>The Shipping Gazette</div>
+          <div style={tagline}>and Mercantile Intelligence of the Seven Seas</div>
+          <div style={dateline}>
+            <span>No. {state.round}</span>
+            <span>{SEASON_NAMES[seasonOf(state.round)]}, year {voyageYear(state.round)}</span>
+            <span>For {viewer.name}</span>
+          </div>
+        </header>
 
-      {brief.length > 0 && (
-        <div style={columns}>
-          {brief.map((s, i) => (
-            <div key={i} style={{ breakInside: 'avoid', marginBottom: '0.45rem' }}>
-              <div style={{ fontFamily: FONT.data, fontSize: '0.62rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: s.colour }}>
-                {s.headline}
+        <div style={{ position: 'relative', display: 'flex', gap: '0.8rem', alignItems: 'flex-start' }}>
+          <Vignette kind={lead.art} size={68} colour={lead.colour} style={leadPlate} />
+          <div style={{ minWidth: 0 }}>
+            <h3 style={leadHead}>{lead.headline}</h3>
+            <p style={leadText}>{lead.text}</p>
+          </div>
+        </div>
+
+        {brief.length > 0 && (
+          <div style={columns}>
+            {brief.map((s, i) => (
+              <div key={i} style={{ breakInside: 'avoid', marginBottom: '0.5rem' }}>
+                <div style={{ ...briefHead, color: s.colour }}>{s.headline}</div>
+                <div style={briefText}>{s.text}</div>
               </div>
-              <div style={{ fontFamily: FONT.body, fontSize: '0.74rem', lineHeight: 1.4, color: UI.textSoft }}>{s.text}</div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
 
-      <button type="button" onClick={() => setFoldedOn(state.turn)} style={fold}>
-        {rest.length > brief.length ? `${rest.length - brief.length} more in the chronicle · ` : ''}Fold the paper
-      </button>
+        <button type="button" onClick={() => setFoldedOn(state.turn)} style={fold}>
+          <FoldMark />
+          {rest.length > brief.length ? `${rest.length - brief.length} more in the chronicle · ` : ''}Fold the paper
+        </button>
+      </div>
     </article>
   );
 }
 
+/** Folding a sheet in half: the line language of the command icons. */
+function FoldMark() {
+  return (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 5h16v14H4z" />
+      <path d="M12 5v14M12 19l4-4" />
+    </svg>
+  );
+}
+
+/** A deckle (torn-paper) foot for the sheet, as a clip path: fixed, so it never shimmers. */
+const DECKLE = (() => {
+  const pts: string[] = ['0% 0%', '100% 0%'];
+  const n = 48;
+  for (let i = n; i >= 0; i--) {
+    const x = (i / n) * 100;
+    // A fixed ripple: two incommensurate waves, never a random draw.
+    const lift = (0.5 + 0.5 * Math.sin(i * 2.3) * Math.cos(i * 0.7)) * 5;
+    pts.push(`${x.toFixed(2)}% calc(100% - ${lift.toFixed(1)}px)`);
+  }
+  return `polygon(${pts.join(', ')})`;
+})();
+
+/*
+ * The paper as an object on the table (5.19, G-35): a newsprint sheet a touch askew, its foot torn
+ * deckle, lifted off the chart by a shadow that follows that edge (a drop-shadow filter on the
+ * outer element, since the clip on the sheet would cut a box shadow).
+ */
 const paper: React.CSSProperties = {
+  ...cardInk,
+  transform: 'rotate(-0.6deg)',
+  filter: `drop-shadow(0 1px 1px ${HUD.shadowContact}) drop-shadow(0 14px 18px ${HUD.shadowAmbient})`,
+};
+
+const sheet: React.CSSProperties = {
+  position: 'relative',
   display: 'flex',
   flexDirection: 'column',
+  gap: '0.65rem',
+  background: HUD.cardRaised,
+  color: HUD.hudText,
+  border: `1px solid ${HUD.hairline}`,
+  borderBottom: 0,
+  borderRadius: '6px 6px 0 0',
+  padding: '0.85rem 1.05rem 1.1rem',
+  clipPath: DECKLE,
+  overflow: 'hidden',
+};
+
+/** Newsprint grain: the faintest of crossed hatching, under the type. */
+const grain: React.CSSProperties = {
+  position: 'absolute',
+  inset: 0,
+  pointerEvents: 'none',
+  opacity: 0.22,
+  backgroundImage: `repeating-linear-gradient(0deg, ${HUD.hairlineSoft} 0 1px, transparent 1px 4px), radial-gradient(ellipse at 30% 20%, ${HUD.hairlineSoft}, transparent 60%)`,
+  mixBlendMode: 'multiply',
+};
+
+/** The crease where the paper was folded for the post. */
+const foldLine: React.CSSProperties = {
+  position: 'absolute',
+  top: 0,
+  bottom: 0,
+  left: '50%',
+  width: 18,
+  marginLeft: -9,
+  pointerEvents: 'none',
+  background: `linear-gradient(90deg, transparent, ${HUD.shadowContact} 48%, ${HUD.specular} 52%, transparent)`,
+  opacity: 0.2,
+};
+
+const masthead: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontSize: '1.5rem',
+  fontWeight: 700,
+  letterSpacing: '0.1em',
+  textTransform: 'uppercase',
+  lineHeight: 1.05,
+  color: HUD.hudText,
+};
+
+const tagline: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontStyle: 'italic',
+  fontSize: '0.74rem',
+  color: HUD.hudTextSoft,
+  margin: '0.1rem 0 0.35rem',
+};
+
+/** The date line between a thick and a thin rule, the way a broadsheet sets it. */
+const dateline: React.CSSProperties = {
+  display: 'flex',
+  justifyContent: 'space-between',
   gap: '0.6rem',
-  border: `1px solid ${UI.ruleStrong}`,
-  background: UI.panel,
-  padding: '0.75rem 0.9rem',
-  boxShadow: `0 4px 14px ${UI.shadow}`,
+  flexWrap: 'wrap',
+  fontFamily: FONT.ui,
+  fontSize: '0.62rem',
+  fontWeight: 600,
+  letterSpacing: '0.12em',
+  textTransform: 'uppercase',
+  color: HUD.hudTextSoft,
+  borderTop: `2px solid ${HUD.hudText}`,
+  borderBottom: `1px solid ${HUD.hudText}`,
+  padding: '0.22rem 0.1rem',
+};
+
+const leadPlate: React.CSSProperties = {
+  border: `1px solid ${HUD.hairline}`,
+  background: HUD.card,
+  borderRadius: 4,
+  boxShadow: `inset 0 1px 2px ${HUD.shadowContact}`,
+};
+
+const leadHead: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontSize: '1.22rem',
+  fontWeight: 700,
+  margin: '0 0 0.25rem',
+  color: HUD.hudText,
+  lineHeight: 1.15,
+};
+
+const leadText: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontSize: '0.84rem',
+  lineHeight: 1.45,
+  margin: 0,
+  color: HUD.hudTextSoft,
 };
 
 const columns: React.CSSProperties = {
-  columnWidth: '15rem',
-  columnGap: '1.1rem',
-  columnRule: `1px solid ${UI.rule}`,
-  borderTop: `1px solid ${UI.rule}`,
-  paddingTop: '0.5rem',
+  position: 'relative',
+  columnWidth: '14rem',
+  columnGap: '1.2rem',
+  columnRule: `1px solid ${HUD.hairline}`,
+  borderTop: `1px solid ${HUD.hudText}`,
+  paddingTop: '0.55rem',
+};
+
+const briefHead: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontSize: '0.86rem',
+  fontWeight: 700,
+  lineHeight: 1.2,
+  marginBottom: '0.1rem',
+};
+
+const briefText: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontSize: '0.78rem',
+  lineHeight: 1.4,
+  color: HUD.hudTextSoft,
 };
 
 const fold: React.CSSProperties = {
+  position: 'relative',
   alignSelf: 'flex-end',
-  background: 'transparent',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  color: UI.textFaint,
-  fontFamily: FONT.data,
-  fontSize: '0.62rem',
-  letterSpacing: '0.1em',
-  textTransform: 'uppercase',
-  padding: '0.25rem 0.55rem',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.4rem',
+  background: HUD.card,
+  border: `1px solid ${HUD.hairline}`,
+  borderRadius: 999,
+  color: HUD.hudTextSoft,
+  fontFamily: FONT.ui,
+  fontSize: '0.74rem',
+  fontWeight: 600,
+  minHeight: 40,
+  padding: '0 0.9rem',
   cursor: 'pointer',
+  boxShadow: `0 1px 2px ${HUD.shadowContact}`,
 };

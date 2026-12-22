@@ -12,8 +12,11 @@
  * ever find.
  */
 import { legBetween, legDistance } from './content';
-import { next } from './rng';
+import { next, rollDie } from './rng';
 import {
+  ESCORT_ENCOUNTER_FACTOR,
+  ESCORT_GUNS_FLOOR,
+  ESCORT_WINS_ON,
   GUNS_ENCOUNTER_REDUCTION,
   GUNS_SEIZURE_TO_RANSOM,
   INSURANCE_BASE_RATE,
@@ -42,7 +45,9 @@ export type PiracyOutcome =
   /** They took a cut and let her go. */
   | { kind: 'ransom'; amount: number; seed: number }
   /** They took the cargo. */
-  | { kind: 'seizure'; seed: number };
+  | { kind: 'seizure'; seed: number }
+  /** They tried to take her, and her escort beat them off (escorts and privateers). */
+  | { kind: 'beatenOff'; seed: number };
 
 /**
  * Rolls for a piracy encounter on a ship at sea.
@@ -57,6 +62,13 @@ export function resolvePiracy(seed: number, ship: Ship, captainCash: number): Pi
 
   let chance = rating * PIRACY_CHANCE_PER_RATING;
   if (ship.fittings?.guns) chance *= GUNS_ENCOUNTER_REDUCTION;
+  // An escort (escorts and privateers, `sim/privateers.ts`) keeps most boarders off, and does not
+  // stack with guns beyond a floor. `escorted` is only ever set while that rule is in force, so
+  // every other game takes exactly the branch above.
+  if (ship.escorted) {
+    const guns = ship.fittings?.guns ? GUNS_ENCOUNTER_REDUCTION : 1;
+    chance = rating * PIRACY_CHANCE_PER_RATING * Math.max(ESCORT_GUNS_FLOOR, guns * ESCORT_ENCOUNTER_FACTOR);
+  }
 
   const encounter = next(seed);
   if (encounter.value >= chance) return { kind: 'none', seed: encounter.seed };
@@ -75,6 +87,13 @@ export function resolvePiracy(seed: number, ship: Ship, captainCash: number): Pi
   // An empty hold has nothing worth seizing, so they settle for money instead. Without this a
   // captain running light would "lose" a cargo that was never aboard.
   if (seizure && ship.hold.length === 0) seizure = false;
+
+  // An escort turns a seizure into a fight, which she wins on 4 or more on one die.
+  if (seizure && ship.escorted) {
+    const fight = rollDie(s);
+    s = fight.seed;
+    if (fight.value >= ESCORT_WINS_ON) return { kind: 'beatenOff', seed: s };
+  }
 
   if (seizure) return { kind: 'seizure', seed: s };
 

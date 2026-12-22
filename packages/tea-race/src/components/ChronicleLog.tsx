@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { FONT, UI } from '../theme';
+import { FONT, HUD, UI } from '../theme';
 import { Empty, Label, Panel } from './ui';
 import type { Captain, LogEntry, LogKind } from '../sim/types';
 
@@ -23,6 +23,8 @@ const KIND_COLOUR: Partial<Record<LogKind, string>> = {
   career: UI.verdigris,
   letter: UI.verdigris,
   wager: UI.brass,
+  // Port upgrades: a lot put ashore or taken aboard at her warehouse.
+  warehouse: UI.verdigris,
 };
 
 export default function ChronicleLog({
@@ -46,7 +48,7 @@ export default function ChronicleLog({
   }, [lastSeq]);
 
   return (
-    <Panel title="The log" aside={<Label>newest last</Label>}>
+    <Panel collapseId="log" title="The log" aside={<Label>newest last</Label>}>
       {/* A polite live log: new entries are read out as they land. The panel holding it is
           aria-hidden while it is put away, and it is put away while the rivals' turns replay (the
           replay bar narrates those), so nothing is announced twice. */}
@@ -58,7 +60,7 @@ export default function ChronicleLog({
             const captain = captains.find(c => c.id === entry.captainId);
             return (
               <p key={entry.seq} style={line}>
-                <span style={{ ...dot, background: captain?.colour ?? 'transparent' }} />
+                <span style={{ ...dot, background: captain?.colour ?? 'transparent', boxShadow: captain ? dot.boxShadow : 'none' }} />
                 <span style={{ color: KIND_COLOUR[entry.kind] ?? UI.textSoft }}>{entry.text}</span>
               </p>
             );
@@ -69,30 +71,38 @@ export default function ChronicleLog({
   );
 }
 
+/** The log as a sunk page in the card: a parchment well with an inner shadow. */
 const scrollerStyle: React.CSSProperties = {
   maxHeight: 220,
   overflowY: 'auto',
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.3rem',
-  paddingRight: '0.2rem',
+  gap: 0,
+  padding: '0.35rem 0.6rem',
+  background: HUD.cardRaised,
+  border: `1px solid ${HUD.hairlineSoft}`,
+  borderRadius: 10,
+  boxShadow: `inset 0 1px 3px ${HUD.shadowContact}`,
 };
 
 const line: React.CSSProperties = {
   margin: 0,
   display: 'grid',
   gridTemplateColumns: 'auto 1fr',
-  gap: '0.45rem',
+  gap: '0.5rem',
   alignItems: 'baseline',
-  fontFamily: FONT.body,
+  fontFamily: FONT.ui,
   fontSize: '0.78rem',
   lineHeight: 1.4,
+  padding: '0.3rem 0',
+  borderBottom: `1px solid ${HUD.quietRule}`,
 };
 
 const dot: React.CSSProperties = {
-  width: 6,
-  height: 6,
+  width: 7,
+  height: 7,
   borderRadius: '50%',
   display: 'inline-block',
+  boxShadow: `0 0 0 1px ${HUD.woodEdge}`,
   transform: 'translateY(-1px)',
 };

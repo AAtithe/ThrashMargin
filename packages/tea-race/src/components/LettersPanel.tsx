@@ -1,7 +1,8 @@
 import { goodName, portName } from '../sim/content';
 import { lettersOn, pairKey } from '../sim/letters';
-import { FONT, UI, money } from '../theme';
-import { Button, Label, Panel, bodySmall, dataText } from './ui';
+import { FONT, HUD, UI, money } from '../theme';
+import { Button, Label, Panel, bodySmall, dataText, labelStyle, tile } from './ui';
+import { CaptainBanner } from './Art';
 import type { Captain, GameAction, GameState, Letter } from '../sim/types';
 
 /**
@@ -36,7 +37,7 @@ export default function LettersPanel({
   const quiet = !letter && errands.length === 0 && wagers.length === 0 && !captain.patron && records.length === 0;
 
   return (
-    <Panel title="The post" aside={<Label>{letter ? 'a letter for you' : 'letters and wagers'}</Label>}>
+    <Panel collapseId="letters" title="The post" aside={<Label>{letter ? 'a letter for you' : 'letters and wagers'}</Label>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
         {letter && (
           <LetterCard
@@ -72,13 +73,13 @@ export default function LettersPanel({
           </Line>
         ))}
         {records.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', borderTop: `1px solid ${UI.rule}`, paddingTop: '0.35rem' }}>
-            <span style={{ ...dataText, fontSize: '0.58rem', letterSpacing: '0.14em', color: UI.textFaint, textTransform: 'uppercase' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.35rem' }}>
+            <span style={{ ...labelStyle, color: UI.textFaint, textTransform: 'uppercase' }}>
               Head to head
             </span>
             {records.map(r => (
               <span key={r.rival.id} style={{ ...dataText, fontSize: '0.7rem', color: UI.textSoft, display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                <span style={{ width: 7, height: 7, borderRadius: '50%', background: r.rival.colour }} />
+                <CaptainBanner colour={r.rival.colour} size={14} />
                 <span style={{ flex: 1 }}>{r.rival.name}</span>
                 <span style={{ color: r.won > r.lost ? UI.good : r.won < r.lost ? UI.bad : UI.textSoft }}>
                   {r.won}–{r.lost}
@@ -94,7 +95,7 @@ export default function LettersPanel({
 
 function Line({ tone, children }: { tone: string; children: React.ReactNode }) {
   return (
-    <span style={{ ...bodySmall, fontSize: '0.74rem', borderLeft: `3px solid ${tone}`, paddingLeft: '0.45rem', lineHeight: 1.4 }}>
+    <span style={{ ...bodySmall, ...tile, boxShadow: 'none', fontSize: '0.76rem', borderLeft: `3px solid ${tone}`, padding: '0.4rem 0.6rem', lineHeight: 1.4 }}>
       {children}
     </span>
   );
@@ -124,23 +125,23 @@ function LetterCard({
   return (
     <div style={sheet}>
       <svg width="100%" height={10} viewBox="0 0 300 10" preserveAspectRatio="none" style={{ display: 'block', position: 'absolute', top: 0, left: 0 }} aria-hidden="true">
-        <path d="M0 0 L150 9 L300 0" fill="none" stroke={UI.ruleStrong} strokeWidth={0.8} />
+        <path d="M0 0 L150 9 L300 0" fill="none" stroke={HUD.hairline} strokeWidth={0.8} />
       </svg>
       <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start' }}>
         <WaxSeal kind={l.kind} />
         <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-          <span style={{ fontFamily: FONT.display, fontSize: '0.95rem', color: UI.text }}>{l.headline}</span>
-          <span style={{ fontFamily: FONT.body, fontStyle: 'italic', fontSize: '0.8rem', lineHeight: 1.45, color: UI.textSoft }}>{l.body}</span>
+          <span style={{ fontFamily: FONT.display, fontSize: '1rem', fontWeight: 600, color: UI.text }}>{l.headline}</span>
+          <span style={{ fontFamily: FONT.display, fontStyle: 'italic', fontSize: '0.8rem', lineHeight: 1.45, color: UI.textSoft }}>{l.body}</span>
           <span style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.15rem' }}>
-            <Button tone="primary" disabled={!enabled || blocked !== null} title={blocked ?? undefined} onClick={() => onAnswer(true)} style={{ padding: '0.25rem 0.55rem' }}>
+            <Button tone="primary" disabled={!enabled || blocked !== null} title={blocked ?? undefined} onClick={() => onAnswer(true)} style={{ padding: '0.3rem 0.75rem' }}>
               {l.accept}
             </Button>
-            <Button tone="quiet" disabled={!enabled} onClick={() => onAnswer(false)} style={{ padding: '0.25rem 0.55rem' }}>
+            <Button tone="quiet" disabled={!enabled} onClick={() => onAnswer(false)} style={{ padding: '0.3rem 0.75rem' }}>
               {l.decline}
             </Button>
           </span>
           {blocked && <span style={{ ...dataText, fontSize: '0.66rem', color: UI.warn }}>Cannot: {blocked}.</span>}
-          <span style={{ ...dataText, fontSize: '0.6rem', color: UI.textFaint }}>Unanswered by the end of the turn, it is declined.</span>
+          <span style={{ ...dataText, fontSize: '0.68rem', color: UI.textFaint }}>Unanswered by the end of the turn, it is declined.</span>
         </div>
       </div>
     </div>
@@ -162,18 +163,23 @@ function WaxSeal({ kind }: { kind: Letter['kind'] }) {
     <svg width={44} height={44} viewBox="0 0 40 40" style={{ flex: '0 0 auto' }} aria-hidden="true">
       <path
         d="M20 2 Q25 1 27 5 Q32 4 33 9 Q38 11 36 16 Q39 20 36 24 Q38 29 33 31 Q32 36 27 35 Q25 39 20 38 Q15 39 13 35 Q8 36 7 31 Q2 29 4 24 Q1 20 4 16 Q2 11 7 9 Q8 4 13 5 Q15 1 20 2 Z"
-        fill={UI.ensign}
+        fill={HUD.seal}
+        stroke={HUD.sealDark}
+        strokeWidth={0.8}
       />
-      <circle cx={20} cy={20} r={12.5} fill="none" stroke={UI.panel} strokeWidth={0.8} opacity={0.6} />
-      <path d={device[kind]} fill="none" stroke={UI.panel} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.9} />
+      <circle cx={20} cy={20} r={12.5} fill="none" stroke={HUD.onSeal} strokeWidth={0.8} opacity={0.6} />
+      <path d={device[kind]} fill="none" stroke={HUD.onSeal} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.9} />
     </svg>
   );
 }
 
+/** The letter: a raised cream sheet with a folded flap, a brass hairline and a soft lift. */
 const sheet: React.CSSProperties = {
   position: 'relative',
-  border: `1px solid ${UI.ruleStrong}`,
-  background: UI.tintBrass,
-  padding: '0.85rem 0.7rem 0.6rem',
-  boxShadow: `0 3px 10px ${UI.shadow}`,
+  overflow: 'hidden',
+  background: HUD.cardRaised,
+  border: `1px solid ${HUD.hairline}`,
+  borderRadius: 10,
+  padding: '0.95rem 0.8rem 0.7rem',
+  boxShadow: `inset 0 0 0 3px ${HUD.cardRaised}, inset 0 0 0 4px ${HUD.hairlineSoft}, 0 1px 2px ${HUD.shadowContact}, 0 10px 22px -10px ${HUD.shadowAmbient}`,
 };

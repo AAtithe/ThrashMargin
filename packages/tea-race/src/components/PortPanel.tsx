@@ -4,12 +4,19 @@ import { AGENT_LADING_DISCOUNT, AGENT_PRICE, AGENT_SALE_UPLIFT, MAX_AGENTS } fro
 import { shipSalePrice, slotsOf } from '../sim/rules';
 import { GOOD_BY_ID, PORT_BY_ID, goodName, planRoute, portName } from '../sim/content';
 import { payoutFor } from '../sim/contracts';
+import { atBerth, contestedOn } from '../sim/quays';
 import { destinationOf, pointsToDestination, reachableAtSea } from '../sim/movement';
 import { UI, money } from '../theme';
 import { planFastestRoute, routeTurns, windFor, type Season } from '../sim/weather';
 import { insurancePremium, piracyRating, routeRisk } from '../sim/hazards';
 import { Button, Empty, Label, Panel, bodySmall, dataText } from './ui';
-import type { GoodId, Captain, Contract, GameAction, PortId, Ship } from '../sim/types';
+import type { GoodId, Captain, Contract, GameAction, GameState, PortId, Ship } from '../sim/types';
+import { processAction } from '../sim/actions';
+import { portStruck } from '../sim/events';
+import { WAREHOUSE_LOTS, atWharf, establishmentAt, hasWharf, storeRefusal, takeRefusal, warehouseAt, wharfShip } from '../sim/upgrades';
+import { GoodIcon } from './hud/HudArt';
+import { IconWarehouse, IconWharf } from './hud/HudIcons';
+import HarbourScene, { PortSceneToggle, usePortSceneOpen } from './port/HarbourScene';
 
 interface Props {
   ship: Ship | null;
@@ -40,6 +47,16 @@ interface Props {
    */
   priceFor: (port: PortId, good: GoodId) => number;
   paysFor: (port: PortId, good: GoodId) => number;
+  /**
+   * The viewer's ships, for the harbour scene to draw the ones berthed at this port. Optional: without
+   * it the scene draws only the selected ship.
+   */
+  berthed?: Ship[];
+  /**
+   * The game, for port upgrades (8.4): her warehouse at this quay (Store and Take, each checked with
+   * the reducer) and the wharf note. Optional: without it the panel shows neither.
+   */
+  state?: GameState;
 }
 
 /**
@@ -64,6 +81,8 @@ export default function PortPanel({
   fleetSize = 1,
   priceFor,
   paysFor,
+  berthed,
+  state,
 }: Props) {
   const port = ship?.location ? PORT_BY_ID[ship.location] : null;
   const mine = agentsOn && port ? (captain.agents ?? []).includes(port.id) : false;
@@ -114,6 +133,9 @@ export default function PortPanel({
       routeRisk(ship.location, course.path, season),
     );
   }, [ship, course, piracyOn, season]);
+
+  // The harbour scene's open state; a hook, so it is called before any early return below.
+  const [sceneOpen, toggleScene] = usePortSceneOpen();
 
   if (!ship) {
     return (
@@ -167,8 +189,51 @@ export default function PortPanel({
     );
   }
 
+  // Contested quays: a ship off a full quay waits in the roads, where the sim refuses lading,
+  // landing a commission and quayside sales. Never true with the rule off.
+  const inRoads = !atBerth(ship);
+  const roadsReason = inRoads ? 'In the roads: no berth' : '';
+
   return (
-    <Panel title="Orders" aside={<Label>{`${ship.name} · ${port?.name ?? ''}`}</Label>}>
+    <Panel
+      title="Orders"
+      aside={
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <Label>{`${ship.name} · ${port?.name ?? ''}`}</Label>
+          {port && <PortSceneToggle open={sceneOpen} onToggle={toggleScene} controls="port-harbour-scene" />}
+        </span>
+      }
+    >
+      {/* --- The harbour, as a scene. Presentation only: no action and no tour target lives in it. */}
+      {port && sceneOpen && (
+        <HarbourScene
+          id="port-harbour-scene"
+          port={port}
+          ship={ship}
+          berthed={berthed ?? [ship]}
+          colour={captain.colour}
+          contracts={contracts}
+          priceFor={priceFor}
+          season={season}
+          piracyOn={piracyOn}
+          establishment={
+            state && establishmentAt(state, ship.ownerId, port.id) >= 2
+              ? { lots: warehouseAt(state, ship.ownerId, port.id), wharf: hasWharf(state, ship.ownerId, port.id), wharfShipId: wharfShip(state, ship.ownerId, port.id)?.id ?? null }
+              : null
+          }
+          rivals={
+            state
+              ? state.ships
+                  .filter(sh => sh.location === port.id && sh.ownerId !== ship.ownerId)
+                  .map(sh => {
+                    const c = state.captains.find(x => x.id === sh.ownerId);
+                    return { id: sh.id, name: sh.name, captain: c?.name ?? 'a rival', colour: c?.colour ?? 'var(--tr-hud-text-soft)', roads: !!sh.roads };
+                  })
+              : []
+          }
+        />
+      )}
+
       {/* --- Land a cargo ------------------------------------------------------------- */}
       {landable.length > 0 && (
         <div style={block}>
@@ -180,7 +245,8 @@ export default function PortPanel({
                 key={c.id}
                 id={`land-contract-${c.id}`}
                 tone="primary"
-                disabled={!enabled}
+                disabled={!enabled || inRoads}
+                disabledReason={enabled ? roadsReason : ''}
                 title={`Every matching slot lands at once and is paid per unit`}
                 onClick={() => dispatch({ type: 'DELIVER', shipId: ship.id, contractId: c.id })}
               >
@@ -215,8 +281,8 @@ export default function PortPanel({
                   <Button
                     key={id}
                     id={`load-cargo-${id}`}
-                    disabled={!enabled || !afford}
-                    disabledReason={enabled && !afford ? `Needs ${money(price)}` : ''}
+                    disabled={!enabled || !afford || inRoads}
+                    disabledReason={enabled && inRoads ? roadsReason : enabled && !afford ? `Needs ${money(price)}` : ''}
                     title={
                       afford
                         ? `Reckoned at ${money(good.basePrice)} a lot; ${port.name} asks ${money(price)}`
@@ -295,6 +361,9 @@ export default function PortPanel({
         </div>
       )}
 
+      {/* --- Her warehouse and wharf (port upgrades) ----------------------------------- */}
+      {state && port && <Warehouse state={state} ship={ship} port={port.id} dispatch={dispatch} enabled={enabled} />}
+
       {/* --- Over the side ------------------------------------------------------------- */}
       {ship.hold.length > 0 && (
         <div style={block}>
@@ -308,7 +377,7 @@ export default function PortPanel({
                 <span key={good} style={{ display: 'inline-flex', gap: '0.3rem' }}>
                   {sellable && port && (
                     <Button
-                      disabled={!enabled}
+                      disabled={!enabled || inRoads}
                       title={`${port.name} will take them at ${money(
                         paysFor(port.id, good),
                       )} a lot, ${money(paid - takings)} down on the ${money(paid)} she paid. ${
@@ -507,6 +576,117 @@ function ConfirmSale({
         )}
       </span>
       {armed && <span style={{ ...bodySmall, fontSize: '0.72rem', color: UI.warn }}>{detail}</span>}
+    </div>
+  );
+}
+
+/**
+ * Port upgrades (tea-race-element-design.md 8.4) at the quay she lies at: her warehouse's lots (what
+ * each cost), Store for each good in her hold and Take for each good ashore, and a note when her owner
+ * has a wharf here. Every button is shut with the sim's own refusal (`storeRefusal`, `takeRefusal`,
+ * with the strike passed in) and opens only when the reducer would take the action. One button per
+ * good, so each id (`store-cargo-<good>`, `take-cargo-<good>`) lives on exactly one element.
+ */
+function Warehouse({
+  state,
+  ship,
+  port,
+  dispatch,
+  enabled,
+}: {
+  state: GameState;
+  ship: Ship;
+  port: PortId;
+  dispatch: (action: GameAction) => void;
+  enabled: boolean;
+}) {
+  const tier = establishmentAt(state, ship.ownerId, port);
+  if (tier < 2) return null;
+  const wharf = hasWharf(state, ship.ownerId, port);
+  const lots = warehouseAt(state, ship.ownerId, port);
+  const struck = portStruck(state, port);
+  const holdGoods = [...new Set(ship.hold.map(l => l.good))];
+  const storedGoods = [...new Set(lots.map(l => l.good))];
+  const live = (action: GameAction, refusal: string | null) => enabled && refusal === null && processAction(state, action) !== state;
+  return (
+    <div style={block} aria-label="Warehouse">
+      <div className="tr-wh" data-warehouse={port}>
+        <div className="tr-wh__head">
+          <span className="tr-wh__title">
+            <IconWarehouse size={18} />
+            <Label>Your warehouse at {portName(port)}</Label>
+          </span>
+          <span className="tr-wh__room">
+            {lots.length} of {WAREHOUSE_LOTS} lots
+          </span>
+        </div>
+        <div className="tr-wh__bay" aria-label="Lots ashore">
+          {Array.from({ length: WAREHOUSE_LOTS }, (_, i) => {
+            const lot = lots[i];
+            return lot ? (
+              <span key={i} className="tr-wh__lot" title={`${goodName(lot.good)}, paid ${money(lot.paid)}: it keeps ageing ashore as it would aboard`}>
+                <GoodIcon good={lot.good} size={22} />
+                <span>
+                  {goodName(lot.good)}
+                  <small>paid {money(lot.paid)}</small>
+                </span>
+              </span>
+            ) : (
+              <span key={i} className="tr-wh__lot tr-wh__lot--empty">
+                Empty
+              </span>
+            );
+          })}
+        </div>
+        {(holdGoods.length > 0 || storedGoods.length > 0) && (
+          <div className="tr-wh__actions">
+            {holdGoods.map(good => {
+              const refusal = storeRefusal(state, ship.id, good, struck);
+              const action: GameAction = { type: 'STORE_CARGO', shipId: ship.id, good };
+              const ok = live(action, refusal);
+              return (
+                <Button
+                  key={`store-${good}`}
+                  id={`store-cargo-${good}`}
+                  disabled={!ok}
+                  disabledReason={enabled && refusal ? refusal : ''}
+                  title={`Put one lot of ${goodName(good)} ashore. No money changes hands, and the lot keeps what she paid.`}
+                  onClick={() => ok && dispatch(action)}
+                >
+                  Store {goodName(good)}
+                </Button>
+              );
+            })}
+            {storedGoods.map(good => {
+              const refusal = takeRefusal(state, ship.id, good, struck);
+              const action: GameAction = { type: 'TAKE_CARGO', shipId: ship.id, good };
+              const ok = live(action, refusal);
+              return (
+                <Button
+                  key={`take-${good}`}
+                  id={`take-cargo-${good}`}
+                  tone="quiet"
+                  disabled={!ok}
+                  disabledReason={enabled && refusal ? refusal : ''}
+                  title={`Load one lot of ${goodName(good)} from the warehouse into a free slot.`}
+                  onClick={() => ok && dispatch(action)}
+                >
+                  Take {goodName(good)}
+                </Button>
+              );
+            })}
+          </div>
+        )}
+        {wharf && (
+          <span className="tr-wh__wharf">
+            <IconWharf size={16} />
+            <span>
+              Your wharf: a private berth{atWharf(state, ship) ? `, and ${ship.name} lies at it` : ''}.
+              {contestedOn(state) ? ' No full quay or bid can put her out.' : ''} Word of commissions for {portName(port)} reaches you first.
+            </span>
+          </span>
+        )}
+      </div>
     </div>
   );
 }

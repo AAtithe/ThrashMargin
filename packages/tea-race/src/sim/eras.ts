@@ -8,6 +8,23 @@
  * commissions, the hostile bid — arrives in the third. Only rules the game was set up with ever
  * arrive: an era switches on what is in the plan, never anything the players turned off.
  *
+ * Escorts and privateers arrive with the dangers (round 13, level 3), in the same stage as the
+ * pirates they build on, as the bible's table asks: an escort is worth nothing before there are
+ * pirates to meet. The era blurbs do not name them, so the log of a game without them reads
+ * exactly as it did; the stage card lists them from `brings` when the game has them.
+ *
+ * Contested quays arrive with the race (round 31 on the calendar, level 4 on the level schedule): a
+ * contest over space is a contest, and it belongs with the clock and the hostile bid. The bible asked
+ * for "era 4 / round 25", but the calendar has three eras and none opens at 25; adding one would move
+ * every staged game's timeline, so it rides the existing last stage of each schedule instead.
+ *
+ * Port upgrades arrive with the agents they build on (level 4 on the level schedule, the stage
+ * that brings agents) and, on the calendar, with contested quays (round 31). The bible asked for
+ * "era 4 / round 25, with agents"; the calendar has no round-25 era and does not stage agents at
+ * all (they are economy, in force from the start), so the last calendar stage, beside the quays
+ * whose berths a wharf escapes, is the nearest fit that moves no existing timeline. Like the other
+ * phase 3 rules, the era blurbs do not name it.
+ *
  * The economy (wages, loans, the exchange, agents, hulls, quayside sales) is in force from the start
  * whatever the era. Those rules carry state from round one, and switching them on mid-game would
  * mean inventing an opening position for each.
@@ -35,14 +52,14 @@ export const ERAS: Era[] = [
     from: 13,
     name: 'Rough seas',
     blurb: 'Pirates, encounters at sea, cracking on, the post, and a world that throws strikes and gluts.',
-    brings: ['piracy', 'encounters', 'pressSail', 'events', 'letters'],
+    brings: ['piracy', 'encounters', 'pressSail', 'events', 'letters', 'privateers'],
   },
   {
     era: 3,
     from: 31,
     name: 'The race is on',
     blurb: 'The Great Tea Race, commissions on a clock, and hostile bids for the company.',
-    brings: ['teaRace', 'deadlines', 'hostileBids'],
+    brings: ['teaRace', 'deadlines', 'hostileBids', 'contested', 'portUpgrades'],
   },
 ];
 
@@ -78,7 +95,7 @@ export const LEVEL_ERAS: Era[] = [
     level: 3,
     name: 'Rough seas',
     blurb: 'Pirates, encounters at sea, cracking on, ships that make a name, and the post.',
-    brings: ['piracy', 'encounters', 'pressSail', 'renown', 'letters'],
+    brings: ['piracy', 'encounters', 'pressSail', 'renown', 'letters', 'privateers'],
   },
   {
     era: 4,
@@ -86,7 +103,7 @@ export const LEVEL_ERAS: Era[] = [
     level: 4,
     name: 'The full race',
     blurb: 'The world, the money and the race: events, wages, loans, the tea race, the clock, the exchange, agents, hostile bids.',
-    brings: ['events', 'wages', 'loans', 'teaRace', 'deadlines', 'stocks', 'agents', 'hostileBids'],
+    brings: ['events', 'wages', 'loans', 'teaRace', 'deadlines', 'stocks', 'agents', 'hostileBids', 'contested', 'portUpgrades'],
   },
 ];
 
