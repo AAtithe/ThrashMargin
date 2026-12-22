@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   DECLARATION_TURNS,
   FITTING_PRICES,
@@ -17,13 +18,21 @@ import {
   LOAN_INTEREST_PER_ROUND,
   LOAN_STEP,
   wagesFor,
+  COMPOSITION_ROUNDS,
 } from '../sim/rules';
 import { HOME_PORT, portName } from '../sim/content';
 import { COMPANIES, STOCK_IDS, standing } from '../sim/stocks';
-import { assetValue } from '../sim/actions';
+import { assetValue, processAction } from '../sim/actions';
+import { compoundRefusal, compositionTerms } from '../sim/composition';
+import { TIER_NAMES, WAREHOUSE_LOTS, establishmentAt, storedLots, upgradePrice, upgradeRefusal, upgradesOn, warehouseAt } from '../sim/upgrades';
+import { goodName } from '../sim/content';
+import { IconWarehouse, IconWharf } from './hud/HudIcons';
+import { GoodIcon } from './hud/HudArt';
 import { insurancePremium } from '../sim/hazards';
+import { marqueRefusal, privateerOf, privateersOn } from '../sim/privateers';
+import { MARQUE_FEE } from '../sim/rules';
 import { FONT, UI, money } from '../theme';
-import { Button, Label, Panel, bodySmall, dataText } from './ui';
+import { Button, Label, MarkCheck, MarkTrend, Panel, bodySmall, dataText, tile } from './ui';
 import { Counted } from './Motion';
 import type { Captain, GameAction, GameState, Ship } from '../sim/types';
 import type { ShipClassId } from '../sim/rules';
@@ -74,6 +83,8 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
   const loansOn = state.hazards?.loans ?? false;
   const arrears = captain.arrears ?? 0;
   const debt = captain.debt ?? 0;
+  // A composition's mortgage with loans out of play: shown and repaid here, as a loan would be.
+  const mortgaged = !loansOn && captain.compoundedRound !== undefined && debt > 0;
   const ceiling = loanCeilingFor(fleetSize, captain.shares);
   const ladenSlots = ships.reduce((n, sh) => n + sh.hold.length, 0);
   const classesOn = state.hazards?.shipClasses ?? false;
@@ -112,7 +123,14 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
 
   return (
     <Panel
+      collapseId="counting-house"
       title="Counting house"
+      summary={
+        <>
+          {freePlay ? `worth ${money(worth)}` : `${captain.shares}/${TOTAL_SHARES} shares`}, {money(captain.cash)}
+          {loansOn || mortgaged ? `, ${money(debt)} debt` : ''}
+        </>
+      }
       aside={
         <Label>
           {freePlay ? (
@@ -145,7 +163,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
           the only route to the company, so the endgame is untouched. */}
       {stocksOn && (
         <div style={ledger}>
-          <span style={{ color: UI.textFaint, letterSpacing: '0.12em', fontSize: '0.6rem' }}>
+          <span style={{ color: UI.textFaint, letterSpacing: '0.12em', fontSize: '0.62rem', fontWeight: 600, textTransform: 'uppercase' }}>
             THE SHIPPING EXCHANGE
           </span>
           {STOCK_IDS.map(id => {
@@ -170,7 +188,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                   }}
                 >
                   {money(price)}
-                  {trend === 'high' ? ' ▲' : trend === 'low' ? ' ▼' : ''}
+                  {trend === 'high' ? <> <MarkTrend dir="up" size={10} title="above its base" /></> : trend === 'low' ? <> <MarkTrend dir="down" size={10} title="below its base" /></> : ''}
                 </span>
                 <span style={{ color: UI.textFaint, minWidth: '3.5rem' }}>
                   {held > 0 ? `${held} held` : 'none'}
@@ -222,8 +240,30 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
               {money(debt)} owed, {money(Math.ceil(debt * LOAN_INTEREST_PER_ROUND))} interest a round
             </span>
           )}
+          {mortgaged && (
+            <span style={{ color: UI.warn }}>
+              {money(debt)} mortgage owed on your hull since round {captain.compoundedRound}, no interest
+            </span>
+          )}
         </div>
       )}
+
+      {/* With loans out of play, a composition's mortgage is the one debt there can be: repay it here
+          (REPAY_LOAN accepts it for a captain who has compounded). */}
+      {mortgaged && (
+        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <Button
+            tone="quiet"
+            disabled={!enabled || captain.cash <= 0}
+            disabledReason={why(captain.cash <= 0 && 'No cash to repay with')}
+            title="Pays down the mortgage on your hull from what you have in hand."
+            onClick={() => dispatch({ type: 'REPAY_LOAN' })}
+          >
+            Repay {money(Math.min(debt, LOAN_STEP, captain.cash))}
+          </Button>
+        </div>
+      )}
+
 
       {loansOn && (
         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -253,6 +293,12 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
             Repay {money(Math.min(debt, LOAN_STEP, captain.cash))}
           </Button>
         </div>
+      )}
+
+      {/* The broke captain's exit (sim/composition.ts): offered whenever wages or loans are in play
+          in the classic game; shut, with the move she still has, until nothing else can raise money. */}
+      {(wagesOn || loansOn) && !freePlay && (
+        <Compound state={state} captain={captain} dispatch={dispatch} enabled={enabled} ships={ships} />
       )}
 
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -372,7 +418,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
       )}
 
       {!freePlay && canDeclare && (
-        <div style={{ borderTop: `1px solid ${UI.rule}`, paddingTop: '0.55rem' }}>
+        <div style={{ borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.55rem' }}>
           <Button tone="primary" disabled={!enabled} onClick={() => dispatch({ type: 'DECLARE' })}>
             Declare a majority
           </Button>
@@ -388,22 +434,26 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
         Bank holds {state.sharesRemaining} · you hold {captain.shares} · {fleetSize}/{MAX_SHIPS} ships
       </p>
 
+      {/* --- Establishments (port upgrades, 8.4) -------------------------------------------- */}
+      {upgradesOn(state) && <Establishments state={state} captain={captain} dispatch={dispatch} enabled={enabled} />}
+
       {/* --- Fitting out ------------------------------------------------------------------ */}
       {(state.hazards?.weather || state.hazards?.piracy) && (
-        <div style={{ borderTop: `1px solid ${UI.rule}`, paddingTop: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+        <div style={{ borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
           <Label>Fitting out</Label>
           {ships.length === 0 ? (
             <p style={{ ...bodySmall, margin: 0, color: UI.textFaint }}>No ships.</p>
           ) : (
             ships.map(ship => {
-              const docked = ship.location !== null;
+              // In the roads off a full quay (contested quays) she is at the port but cannot fit out.
+              const docked = ship.location !== null && !ship.roads;
               // What the underwriters would be covering, and therefore what they would charge.
               const holdValue = ship.hold.reduce((n, lot) => n + lot.paid, 0);
               return (
                 <div key={ship.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                   <span style={{ ...dataText, fontSize: '0.7rem', color: UI.textSoft }}>
                     {ship.name}
-                    {!docked && ', at sea'}
+                    {ship.roads ? ', in the roads, waiting for a berth' : !docked && ', at sea'}
                   </span>
                   <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                     {state.hazards?.weather && (
@@ -413,7 +463,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                         title="Coppered hulls foul less: a point of speed always, and less ground lost to heavy weather."
                         onClick={() => dispatch({ type: 'BUY_FITTING', shipId: ship.id, fitting: 'copper' })}
                       >
-                        {ship.fittings?.copper ? '✓ Coppered' : `Copper (${money(FITTING_PRICES.copper)})`}
+                        {ship.fittings?.copper ? <><MarkCheck /> Coppered</> : `Copper (${money(FITTING_PRICES.copper)})`}
                       </Button>
                     )}
                     {state.hazards?.piracy && (
@@ -424,7 +474,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                           title="Guns halve the chance of being troubled, and talk most boarders down to a ransom."
                           onClick={() => dispatch({ type: 'BUY_FITTING', shipId: ship.id, fitting: 'guns' })}
                         >
-                          {ship.fittings?.guns ? '✓ Armed' : `Guns (${money(FITTING_PRICES.guns)})`}
+                          {ship.fittings?.guns ? <><MarkCheck /> Armed</> : `Guns (${money(FITTING_PRICES.guns)})`}
                         </Button>
                         <Button
                           tone={ship.insured ? 'default' : 'quiet'}
@@ -444,7 +494,7 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                             dispatch({ type: 'SET_INSURANCE', shipId: ship.id, insured: !ship.insured })
                           }
                         >
-                          {ship.insured ? '✓ Insured' : 'Insure her'}
+                          {ship.insured ? <><MarkCheck /> Insured</> : 'Insure her'}
                           {holdValue > 0 && (
                             <span style={{ color: UI.textFaint }}>
                               {' '}
@@ -453,6 +503,25 @@ export default function CountingHouse({ state, captain, fleetSize, dispatch, ena
                             </span>
                           )}
                         </Button>
+                        {/* Escorts and privateers (8.3): the letter sits with the guns it needs. */}
+                        {privateersOn(state) && (() => {
+                          const refusal = marqueRefusal(state, ship.id);
+                          const holder = privateerOf(state, captain.id);
+                          return (
+                            <Button
+                              disabled={!enabled || refusal !== null}
+                              disabledReason={ship.marque ? '' : why(refusal)}
+                              title={
+                                `A letter of marque lets an armed ship raise the flag on a rival's laden ship on her leg ` +
+                                `and take her dearest lot. One letter a captain` +
+                                (holder && holder.id !== ship.id ? `: taking it here moves it from ${holder.name}.` : '.')
+                              }
+                              onClick={() => dispatch({ type: 'TAKE_MARQUE', shipId: ship.id })}
+                            >
+                              {ship.marque ? <><MarkCheck /> Letter of marque</> : `Letter of marque (${money(MARQUE_FEE)})`}
+                            </Button>
+                          );
+                        })()}
                       </>
                     )}
                   </div>
@@ -473,10 +542,172 @@ const ledger: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: '0.2rem',
-  padding: '0.4rem 0.55rem',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  fontFamily: FONT.data,
-  fontSize: '0.7rem',
+  padding: '0.55rem 0.7rem',
+  ...tile,
+  fontFamily: FONT.ui,
+  fontSize: '0.76rem',
+  fontVariantNumeric: 'tabular-nums lining-nums',
   color: UI.textSoft,
 };
+
+/**
+ * Port upgrades (tea-race-element-design.md 8.4): each port where she keeps an agent, its tier, and the
+ * next step up. Built from here because no ship need be at the port (an agent is the same: the sim
+ * takes `UPGRADE_PORT` from anywhere). Each button is shut with the sim's own refusal, and opens only
+ * when the reducer would take the action.
+ */
+function Establishments({
+  state,
+  captain,
+  dispatch,
+  enabled,
+}: {
+  state: GameState;
+  captain: Captain;
+  dispatch: (action: GameAction) => void;
+  enabled: boolean;
+}) {
+  const ports = captain.agents ?? [];
+  // The same button reads "Upgrade to wharf" the moment the warehouse is built, so a double click
+  // would buy both. Each port's button rests for a moment after a press.
+  const [resting, setResting] = useState<string | null>(null);
+  useEffect(() => {
+    if (!resting) return;
+    const t = window.setTimeout(() => setResting(null), 900);
+    return () => window.clearTimeout(t);
+  }, [resting]);
+  const ashore = storedLots(state, captain.id).length;
+  return (
+    <div className="tr-estab" style={{ borderTop: `1px solid var(--tr-hairline-soft)`, paddingTop: '0.55rem' }} aria-label="Establishments">
+      <Label>Establishments</Label>
+      {ports.length === 0 ? (
+        <p style={{ ...bodySmall, margin: 0, color: UI.textFaint }}>
+          No agents yet. Set one up at a port (in her orders), then grow him a warehouse and a wharf here.
+        </p>
+      ) : (
+        ports.map(port => {
+          const tier = establishmentAt(state, captain.id, port);
+          const price = upgradePrice(state, captain.id, port);
+          const refusal = upgradeRefusal(state, captain.id, port);
+          const action: GameAction = { type: 'UPGRADE_PORT', port };
+          const ok = enabled && resting !== port && refusal === null && processAction(state, action) !== state;
+          const lots = warehouseAt(state, captain.id, port);
+          const next = tier === 1 ? 'warehouse' : 'wharf';
+          return (
+            <div key={port} className="tr-estab__row" data-estab={port}>
+              <span className="tr-estab__port">
+                <span className="tr-estab__name">{portName(port)}</span>
+                <span className="tr-estab__tier">
+                  <span className="tr-estab__pips" aria-hidden="true">
+                    {[1, 2, 3].map(t => (
+                      <span key={t} className="tr-estab__pip" data-on={tier >= t ? '' : undefined} />
+                    ))}
+                  </span>
+                  {TIER_NAMES[tier]}
+                  {tier >= 2 && (
+                    <span style={{ display: 'inline-flex', gap: 2, alignItems: 'center', textTransform: 'none', letterSpacing: 0, fontWeight: 600 }} title={lots.map(l => `${goodName(l.good)}, paid ${money(l.paid)}`).join('; ') || 'Empty'}>
+                      {' · '}
+                      {lots.map((l, i) => (
+                        <GoodIcon key={i} good={l.good} size={14} />
+                      ))}
+                      {lots.length} of {WAREHOUSE_LOTS} lots
+                    </span>
+                  )}
+                </span>
+              </span>
+              {tier === 3 ? (
+                <span className="tr-estab__done">
+                  <IconWharf size={16} /> Wharf built
+                </span>
+              ) : (
+                <Button
+                  id={`upgrade-port-${port}`}
+                  disabled={!ok}
+                  disabledReason={enabled && refusal ? refusal : ''}
+                  title={
+                    tier === 1
+                      ? `Room ashore for ${WAREHOUSE_LOTS} lots at ${portName(port)}: put a lot from a hold there and take it aboard later, freshness and all.`
+                      : `A berth of your own at ${portName(port)}, which no full quay or bid can take, and word of its commissions before they are posted.`
+                  }
+                  onClick={() => {
+                    if (!ok) return;
+                    setResting(port);
+                    dispatch(action);
+                  }}
+                >
+                  {tier === 1 ? <IconWarehouse size={16} /> : <IconWharf size={16} />} Upgrade to {next}
+                  {price !== null ? ` (${money(price)})` : ''}
+                </Button>
+              )}
+            </div>
+          );
+        })
+      )}
+      {ports.length > 0 && (
+        <p style={{ ...bodySmall, fontSize: '0.74rem', margin: 0, color: UI.textFaint }}>
+          Each upgrade costs more for every one you own.{ashore > 0 ? ` ${ashore} lot${ashore === 1 ? '' : 's'} ashore, counted in your worth.` : ''}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Compound with your creditors (session 25): the button, shut with the refusal as visible text, and
+ * when open a second click that states the terms in plain words, as selling a hull does.
+ */
+function Compound({ state, captain, dispatch, enabled, ships }: { state: GameState; captain: Captain; dispatch: (action: GameAction) => void; enabled: boolean; ships: Ship[] }) {
+  const [armed, setArmed] = useState(false);
+  const refusal = compoundRefusal(state, captain.id);
+  const terms = compositionTerms(state, captain.id);
+  const action: GameAction = { type: 'COMPOUND' };
+  const live = enabled && refusal === null && terms !== null && processAction(state, action) !== state;
+  useEffect(() => {
+    if (!live) setArmed(false);
+  }, [live]);
+  const ship = terms ? ships.find(sh => sh.id === terms.shipId) ?? state.ships.find(sh => sh.id === terms.shipId) : null;
+  const owed = terms
+    ? [
+        terms.arrears > 0 ? `${money(terms.arrears)} to your crew` : '',
+        terms.debt > 0 ? `${money(terms.debt)} to the bank` : '',
+        terms.patron > 0 ? `${money(terms.patron)} to your patron` : '',
+      ].filter(Boolean)
+    : [];
+  const detail =
+    terms && ship
+      ? `${money(terms.written)} owed${owed.length > 1 ? ` (${owed.join(', ')})` : owed.length ? ` ${owed[0].replace(/^£[\d,]+ /, '')}` : ''} is written off against ${ship.name}; the bank takes a mortgage on her for ${money(terms.mortgage)}, advanced to you. Your creditors will not compound again before round ${state.round + COMPOSITION_ROUNDS}.`
+      : '';
+  return (
+    <div className="tr-compound" data-live={live ? '' : undefined}>
+      {live && !armed && (
+        <p className="tr-compound__prompt" role="note">
+          Nothing else can raise a penny: your creditors will hear terms. You keep {ship?.name ?? 'your ship'} and trade on.
+        </p>
+      )}
+      <span style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+        <Button
+          id="compound-button"
+          tone={armed ? 'danger' : 'quiet'}
+          disabled={!live}
+          disabledReason={enabled && refusal ? refusal : ''}
+          title={live ? detail : refusal ?? undefined}
+          onClick={() => {
+            if (!live) return;
+            if (armed) {
+              setArmed(false);
+              dispatch(action);
+            } else setArmed(true);
+          }}
+        >
+          {armed ? 'Yes, compound' : 'Compound with your creditors'}
+        </Button>
+        {armed && (
+          <Button tone="quiet" onClick={() => setArmed(false)}>
+            Not yet
+          </Button>
+        )}
+      </span>
+      {armed && <span className="tr-compound__terms">{detail}</span>}
+    </div>
+  );
+}

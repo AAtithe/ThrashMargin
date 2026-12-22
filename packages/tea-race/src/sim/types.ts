@@ -142,6 +142,29 @@ export interface Ship {
    * better crew and sails faster for it. Absent meaning none.
    */
   renown?: number;
+  /**
+   * Contested quays (`sim/quays.ts`): she lies at `location` but in the roads, at anchor, not at a
+   * berth, so she can neither load nor land. Absent means berthed (or at sea).
+   */
+  roads?: true;
+  /** Contested quays: the turn she anchored in the roads (with `roads`, and cleared with it). */
+  roadsTurn?: number;
+  /** Contested quays: the turn she took her berth here. Cleared when she sails. */
+  berthedTurn?: number;
+  /** Contested quays: the last turn she loaded or landed cargo. */
+  lastTradedTurn?: number;
+  /**
+   * Escorts and privateers (`sim/privateers.ts`): the turn she cleared her last port, written at
+   * cast-off only while the rule is in force, so an escort can be hired on that turn alone.
+   * Cleared when she ties up.
+   */
+  sailedTurn?: number;
+  /** Escorts and privateers: an escort sails with her for this passage. Cleared when she ties up. */
+  escorted?: true;
+  /** Escorts and privateers: she carries her owner's letter of marque (one per captain at a time). */
+  marque?: true;
+  /** Escorts and privateers: the turn she last raised the flag, so she raids at most once a turn. */
+  raidedTurn?: number;
 }
 
 export type AiProfile = 'racer' | 'speculator' | 'financier';
@@ -203,8 +226,21 @@ export interface Captain {
   errands?: Errand[];
   /** A patron's advance still to be repaid. */
   patron?: { amount: number; byRound: number };
+  /**
+   * The round of her last composition with her creditors (`sim/composition.ts`). Absent means never,
+   * so every save from before the rule loads untouched. Its presence also lets her repay the
+   * composition's mortgage with loans out of play.
+   */
+  compoundedRound?: number;
   /** The crew were refused shore leave and sail sullenly on her next roll. */
   sullen?: boolean;
+  /**
+   * Port upgrades (`sim/upgrades.ts`): ports where her agent has grown into a warehouse (2) or a
+   * wharf (3). Absent means agent only. Written only while the rule is in force.
+   */
+  establishments?: Record<PortId, 2 | 3>;
+  /** Port upgrades: the lots in her warehouse at each port, in the order they went in. */
+  warehouse?: Record<PortId, CargoLot[]>;
 }
 
 export interface ContractFill {
@@ -282,6 +318,24 @@ export interface Hazards {
   ramp?: boolean;
   /** The captain's letters: offers, errands, dilemmas and rivals' wagers that arrive by post. */
   letters?: boolean;
+  /**
+   * Contested quays: each port has only so many berths; a ship arriving at a full quay waits in
+   * the roads, or bids to take the berth of a ship lying idle (`sim/quays.ts`). Optional, absent
+   * meaning off.
+   */
+  contested?: boolean;
+  /**
+   * Escorts and privateers: hire an escort for a passage through pirate waters, or take a letter of
+   * marque for an armed ship and raid a rival's laden ship on the same leg (`sim/privateers.ts`).
+   * In force only with piracy as well. Optional, absent meaning off.
+   */
+  privateers?: boolean;
+  /**
+   * Port upgrades: an agent's port grows into a warehouse (store lots ashore) and then a wharf (a
+   * private berth, and early word of commissions naming the port) (`sim/upgrades.ts`). In force
+   * only with agents as well. Optional, absent meaning off.
+   */
+  portUpgrades?: boolean;
 }
 
 export type LetterKind = 'dispatch' | 'shoreLeave' | 'shipwright' | 'patron' | 'wager';
@@ -468,7 +522,10 @@ export type LogKind =
   | 'career'
   | 'era'
   | 'letter'
-  | 'wager';
+  | 'wager'
+  | 'escort'
+  | 'raid'
+  | 'warehouse';
 
 export interface LogEntry {
   /**
@@ -482,6 +539,15 @@ export interface LogEntry {
   captainId: CaptainId | null;
   kind: LogKind;
   text: string;
+  /**
+   * The port the line is about (round 10), for the alert feed and the chart: where a ship arrived,
+   * sailed from, loaded, landed, was fitted, repaired or bid for a berth; at sea, the port she is
+   * bound for (storms, pirates, encounters, escorts, raids); an event's or a card's port. Absent on
+   * lines about no place (wages, shares, the exchange, eras, charters) and on every entry written
+   * before round 10. Read it through `portOfLog` (`sim/logPort.ts`), which falls back to the text
+   * for old entries.
+   */
+  port?: PortId;
   /**
    * Structured facts behind the prose, for anything that needs the numbers rather than the
    * sentence — the driver audits payouts from here, and the UI can render a rank badge without
@@ -646,6 +712,12 @@ export type GameAction =
   | { type: 'BUY_SHIP'; shipClass?: import('./rules').ShipClassId }
   /** Sell a docked hull back to the yard at a loss. Only with wages or loans in play; never the last. */
   | { type: 'SELL_SHIP'; shipId: ShipId }
+  /**
+   * Compound with her creditors: what she owes is written off against her last hull, and the bank
+   * advances the hull's yard value on mortgage. Only when nothing else can raise money; see
+   * `compoundRefusal` in sim/composition.ts.
+   */
+  | { type: 'COMPOUND' }
   /** Fit guns or copper to a docked ship, permanently. */
   | { type: 'BUY_FITTING'; shipId: ShipId; fitting: keyof ShipFittings }
   /** Open or close a ship's standing insurance policy. */
@@ -677,6 +749,23 @@ export type GameAction =
   | { type: 'ANSWER_LETTER'; accept: boolean }
   /** Spend a skill point from the captain's career. */
   | { type: 'LEARN_SKILL'; skill: import('./career').SkillId }
+  /**
+   * Contested quays: a ship in the roads pays at least the harbour price (`berthPrice`) to the bank
+   * to take the berth of the ship that has lain longest there without trading.
+   */
+  | { type: 'BID_BERTH'; shipId: ShipId; amount: number }
+  /** Escorts and privateers: an escort for this passage, on the turn she cast off. */
+  | { type: 'HIRE_ESCORT'; shipId: ShipId }
+  /** Escorts and privateers: a letter of marque for an armed ship (moves it from any other of hers). */
+  | { type: 'TAKE_MARQUE'; shipId: ShipId }
+  /** Escorts and privateers: a privateer raises the flag on a rival's laden ship within reach. */
+  | { type: 'RAID'; shipId: ShipId; targetId: ShipId }
+  /** Port upgrades: grow her agent at this port into a warehouse, or a warehouse into a wharf. */
+  | { type: 'UPGRADE_PORT'; port: PortId }
+  /** Port upgrades: put a lot of this good from the ship into her warehouse at the ship's quay. */
+  | { type: 'STORE_CARGO'; shipId: ShipId; good: GoodId }
+  /** Port upgrades: load a lot of this good from her warehouse at the ship's quay. */
+  | { type: 'TAKE_CARGO'; shipId: ShipId; good: GoodId }
   | { type: 'DECLARE' }
   | { type: 'END_TURN' }
   | { type: 'ACKNOWLEDGE_HANDOVER' };

@@ -13,9 +13,9 @@
  */
 import {
   distanceBetween,
+  HOME_PORT,
   portSupplies,
   sourcesFor,
-  GOODS,
   GOOD_BY_ID,
   PORTS,
   PORT_BY_ID,
@@ -43,6 +43,15 @@ import {
   sharePriceFor,
   REPAIR_PRICE,
   SHIP_PRICE,
+  ESCORT_ENCOUNTER_FACTOR,
+  ESCORT_GUNS_FLOOR,
+  GUNS_ENCOUNTER_REDUCTION,
+  GUNS_SEIZURE_TO_RANSOM,
+  MARQUE_FEE,
+  PIRACY_CHANCE_PER_RATING,
+  PIRACY_RANSOM_SHARE,
+  RANSOM_BOUNDS,
+  RANSOM_CASH_SHARE,
   shipSalePrice,
 } from './rules';
 import { activeCaptain, shipsOf } from './state';
@@ -57,6 +66,20 @@ import { charterValue } from './charters';
 import { canLearn, careerOn, type SkillId } from './career';
 import { lettersOn, reachFor } from './letters';
 import { pointsToDestination } from './movement';
+import { berthPrice, berthTarget, contestedOn, quayOutlook, turnsInRoads } from './quays';
+import { CHEAPEST_LOT, compoundRefusal } from './composition';
+import { establishmentAt, upgradePrice, upgradeRefusal, upgradesOn, warehouseAt, warehouseRoom } from './upgrades';
+import {
+  escortFee,
+  escortRefusal,
+  isArmed,
+  marqueRefusal,
+  privateerOf,
+  privateersOn,
+  raidOdds,
+  raidRefusal,
+  raidTargets,
+} from './privateers';
 import type { AiProfile, Captain, CargoLot, Contract, Encounter, GameAction, GameState, PortId, Ship } from './types';
 import type { ShipClassId } from './rules';
 
@@ -142,6 +165,26 @@ function piracyDrag(s: GameState, from: string, to: string): number {
   return Math.min(0.3, piracyRating(from, to) * 0.04);
 }
 
+/**
+ * AUTHORED — contested quays, the AI's sense of a full quay (session 22). A quay she can see is full
+ * now costs a run `QUAY_WAIT_TURNS` turns, plus one for every rival ship already waiting in its
+ * roads, but only when she would get there within `QUAY_LOOKAHEAD` turns: further off, the picture
+ * will have changed by the time she arrives, so it is no reason to choose another run.
+ */
+const QUAY_WAIT_TURNS = 1;
+const QUAY_LOOKAHEAD = 3;
+
+/** Turns a full quay is likely to cost a ship of `owner` arriving there in `turnsAway` turns. */
+function quayDelay(s: GameState, port: string, owner: string, turnsAway: number): number {
+  if (!contestedOn(s) || turnsAway > QUAY_LOOKAHEAD) return 0;
+  // Reading the quay is reading rivals, a knowledge handicap like the others: the gentle captains go blind.
+  if (!levelOf(s, owner).seesRivals) return 0;
+  const q = quayOutlook(s, port, owner);
+  // Port upgrades: her own wharf there, standing empty, means no wait whatever the quay.
+  if (q.ownBerth) return 0;
+  return q.full ? QUAY_WAIT_TURNS + q.rivalsWaiting : 0;
+}
+
 /** The id of the Great Tea Race when the AI reasons about it as if it were a card. */
 const RACE_ID = 'tea-race';
 
@@ -177,12 +220,8 @@ function answers(s: GameState, lot: CargoLot, contract: Contract): boolean {
   return race !== null && lot.season === race.year;
 }
 
-/** The cheapest lot on any quay. Below this a captain literally cannot trade. */
-// The cheapest lot obtainable anywhere on the chart. Measured across quays, not off base prices,
-// because a quay can price below the reckoning and this figure gates the softlock escape.
-const CHEAPEST_LOT = Math.min(
-  ...GOODS.flatMap(g => PORTS.filter(p => p.supplies.includes(g.id)).map(p => priceAt(p.id, g.id))),
-);
+// The cheapest lot on any quay (`CHEAPEST_LOT`, sim/composition.ts): below it a captain literally
+// cannot trade, and it gates the softlock escapes below.
 
 // ---------------------------------------------------------------------------
 // Scoring
@@ -222,7 +261,7 @@ function rivalsAhead(s: GameState, contract: Contract, mine: string, myDistance:
 }
 
 /** For an empty ship at `from`: sail to the card's source, load, run it in. */
-function bestRunForEmptyShip(s: GameState, from: string, owner: string): Run | null {
+function bestRunForEmptyShip(s: GameState, from: string, owner: string, avoid?: string): Run | null {
   const skill = levelOf(s, owner);
   let best: Run | null = null;
   for (const contract of liveContracts(s)) {
@@ -238,7 +277,7 @@ function bestRunForEmptyShip(s: GameState, from: string, owner: string): Run | n
     // told where to load — and getting it right is what makes an off-card sourcing decision, the
     // thing the owner remembered from the board game, actually pay off.
     for (const source of sourcesFor(contract.good, from)) {
-      if (source === contract.destination) continue;
+      if (source === contract.destination || source === avoid) continue;
       // Shut today means she cannot load there today; another supplier probably serves.
       if (portStruck(s, source)) continue;
 
@@ -270,9 +309,16 @@ function bestRunForEmptyShip(s: GameState, from: string, owner: string): Run | n
       const errands = errandValue(me, source) + errandValue(me, contract.destination);
       const profit = landedValue(s, contract.good, contract.price, multiplier) - cost + charter + errands;
 
+      const outbound = passageTurns(s, from, source, toSource, skill.usesWind);
+      const homeward = passageTurns(s, source, contract.destination, toDest, skill.usesWind);
+      // Contested quays: a quay she can see is full, and will reach soon, costs her a wait. Never
+      // the quay she lies at: she already holds a berth there, and counting her own ship as one that
+      // fills it sent an empty ship between two good sources for ever (session 24: at the full quay
+      // she preferred the other, and at the other she preferred this one, back and forth).
       const turns =
-        passageTurns(s, from, source, toSource, skill.usesWind) +
-        passageTurns(s, source, contract.destination, toDest, skill.usesWind);
+        outbound + homeward +
+        (source === from ? 0 : quayDelay(s, source, owner, outbound)) +
+        quayDelay(s, contract.destination, owner, outbound + homeward);
       const drag = piracyDrag(s, source, contract.destination);
       const score = (profit * (1 - drag)) / Math.max(0.5, turns);
       if (!best || score > best.score) best = { contract, source, score };
@@ -282,12 +328,13 @@ function bestRunForEmptyShip(s: GameState, from: string, owner: string): Run | n
 }
 
 /** For a loaded ship at `from`: the card her hold can still fill, ranked by payout per turn. */
-function bestRunForLoadedShip(s: GameState, ship: Ship): Run | null {
+function bestRunForLoadedShip(s: GameState, ship: Ship, avoid?: string): Run | null {
   if (ship.hold.length === 0 || !ship.location) return null;
   const skill = levelOf(s, ship.ownerId);
   let best: Run | null = null;
   for (const contract of liveContracts(s)) {
     if (!ship.hold.some(lot => answers(s, lot, contract))) continue;
+    if (contract.destination === avoid) continue;
     const distance = distanceBetween(ship.location, contract.destination);
     if (!isFinite(distance)) continue;
 
@@ -298,7 +345,10 @@ function bestRunForLoadedShip(s: GameState, ship: Ship): Run | null {
 
     // Hoisted above the payout, because what a lot is worth on arrival depends on how old it will be
     // when it gets there, not how old it is now.
-    const turns = passageTurns(s, ship.location, contract.destination, distance, skill.usesWind);
+    const passage = passageTurns(s, ship.location, contract.destination, distance, skill.usesWind);
+    // Contested quays: a full quay close ahead costs her a wait. Never her own quay: she is there.
+    const turns =
+      contract.destination === ship.location ? passage : passage + quayDelay(s, contract.destination, ship.ownerId, passage);
 
     // No point steering for a card that will be off the board before she raises the harbour.
     if (s.hazards?.deadlines && contract.postedOn !== undefined) {
@@ -410,7 +460,7 @@ function seamanshipAction(s: GameState, captain: Captain, ships: Ship[], spendab
     if (enc) return { type: 'RESOLVE_ENCOUNTER', shipId: ship.id, accept: wantsEncounter(s, ship, enc, spendable) };
   }
   for (const ship of ships) {
-    if (!ship.damaged || !ship.location || portStruck(s, ship.location)) continue;
+    if (!ship.damaged || !ship.location || ship.roads || portStruck(s, ship.location)) continue;
     if (spendable >= REPAIR_PRICE + TRADING_FLOAT / 2) return { type: 'REPAIR_SHIP', shipId: ship.id };
   }
   if (!s.hazards?.pressSail || !levelOf(s, captain.id).fitsOut) return null;
@@ -646,7 +696,8 @@ function investmentAction(s: GameState, captain: Captain): GameAction | null {
 
   // Debt costs interest every round, so clear it whenever the money is genuinely spare. Ahead of
   // the share market on purpose: a captain servicing a loan out of a shrinking purse is losing.
-  if (s.hazards?.loans && (captain.debt ?? 0) > 0) {
+  // A composition's mortgage (`sim/composition.ts`) is debt too, and repayable with loans out of play.
+  if ((s.hazards?.loans || captain.compoundedRound !== undefined) && (captain.debt ?? 0) > 0) {
     const spare = captain.cash - Math.max(VICTORY_CASH, TRADING_FLOAT * 4);
     if (spare >= LOAN_STEP) return { type: 'REPAY_LOAN' };
   }
@@ -703,6 +754,60 @@ function investmentAction(s: GameState, captain: Captain): GameAction | null {
     }
   }
 
+  const upgrade = upgradeAction(s, captain, ships);
+  if (upgrade) return upgrade;
+
+  return null;
+}
+
+/**
+ * Port upgrades: grow an agent into a warehouse, and a warehouse into a wharf, at a quay one of her
+ * ships is lying at (the same rule of thumb as the agent himself: build where she actually trades).
+ * After her hulls, from a real surplus, like the agent. A wharf only while contested quays are in
+ * force: its berth is the half of it she plays (she does not read early word; see session 23), so
+ * without the quays it would be money spent on nothing. Never once she holds a majority, when the
+ * cash bar is the only thing left to build.
+ */
+function upgradeAction(s: GameState, captain: Captain, ships: Ship[]): GameAction | null {
+  if (!upgradesOn(s) || !levelOf(s, captain.id).fitsOut || captain.shares >= SHARE_MAJORITY) return null;
+  for (const ship of ships) {
+    const here = ship.location;
+    if (here === null || ship.roads) continue;
+    const tier = establishmentAt(s, captain.id, here);
+    if (tier !== 1 && !(tier === 2 && contestedOn(s))) continue;
+    const price = upgradePrice(s, captain.id, here);
+    if (price === null || upgradeRefusal(s, captain.id, here) !== null) continue;
+    if (captain.cash - price >= Math.max(VICTORY_CASH * 0.5, TRADING_FLOAT * 3)) return { type: 'UPGRADE_PORT', port: here };
+  }
+  return null;
+}
+
+/**
+ * Port upgrades, the warehouse. Take a stored lot aboard when a live card (or the tea race) wants it
+ * and she has a slot; put one ashore when no card wants it and it has sat aboard past her patience,
+ * which beats the sea (the published rule forfeits all of it) and frees the slot for a card's cargo.
+ * The two tests are each other's opposite, so she never stores and takes the same lot in one state.
+ * She reads only her own warehouse and the public board.
+ */
+function warehouseAction(s: GameState, captain: Captain, docked: Ship[]): GameAction | null {
+  if (!upgradesOn(s)) return null;
+  const live = liveContracts(s);
+  const temperament = temperamentOf(captain);
+  const skill = levelOf(s, captain.id);
+  for (const ship of docked) {
+    const here = ship.location!;
+    if (establishmentAt(s, captain.id, here) < 2 || portStruck(s, here)) continue;
+    if (ship.hold.length < slotsOf(ship.shipClass)) {
+      const wanted = warehouseAt(s, captain.id, here).find(lot => live.some(c => answers(s, lot, c)));
+      if (wanted) return { type: 'TAKE_CARGO', shipId: ship.id, good: wanted.good };
+    }
+    if (warehouseRoom(s, captain.id, here) > 0) {
+      const stale = ship.hold.find(
+        lot => !live.some(c => answers(s, lot, c)) && s.turn - lot.boughtOnTurn >= temperament.patience * skill.patienceScale,
+      );
+      if (stale) return { type: 'STORE_CARGO', shipId: ship.id, good: stale.good };
+    }
+  }
   return null;
 }
 
@@ -729,8 +834,13 @@ function voyageAction(s: GameState, captain: Captain): GameAction | null {
   // human a free edge. Same rules of thumb as the classic game.
   const seaman = seamanshipAction(s, captain, shipsOf(s, captain.id), captain.cash);
   if (seaman) return seaman;
+  const escort = escortAction(s, captain, shipsOf(s, captain.id), captain.cash);
+  if (escort) return escort;
+  const raid = raidAction(s, captain, shipsOf(s, captain.id));
+  if (raid) return raid;
 
-  const ships = shipsOf(s, captain.id).filter(sh => sh.location !== null);
+  // A ship in the roads (contested quays) cannot trade; she waits for a berth.
+  const ships = shipsOf(s, captain.id).filter(sh => sh.location !== null && !sh.roads);
   const skill = levelOf(s, captain.id);
 
   for (const ship of ships) {
@@ -789,6 +899,150 @@ function voyageAction(s: GameState, captain: Captain): GameAction | null {
   return investmentAction(s, captain);
 }
 
+/**
+ * Contested quays: what a computer captain does with a ship waiting in the roads. She bids the
+ * harbour price when she has a commission to land here, or the source of her best run is here and
+ * she can pay for the berth and the lot; otherwise a laden ship with a buyer elsewhere and an empty
+ * one with a source elsewhere sail on; failing all that she waits for a berth to free. Reads only
+ * the quay (public) and her own hold.
+ */
+function berthAction(s: GameState, captain: Captain, ships: Ship[], spendable: number): GameAction | null {
+  if (!contestedOn(s)) return null;
+  for (const ship of ships) {
+    if (!ship.roads || ship.location === null) continue;
+    const port = ship.location;
+    const price = berthPrice(s, port);
+    const canBid = berthTarget(s, ship.id) !== null && spendable >= price && !portStruck(s, port);
+    const landing = s.contracts.some(
+      c => c.destination === port && c.fills.length < 2 && ship.hold.some(lot => lot.good === c.good),
+    );
+    if (canBid && landing) return { type: 'BID_BERTH', shipId: ship.id, amount: price };
+    if (ship.hold.length > 0) {
+      const run = bestRunForLoadedShip(s, ship);
+      if (run && run.contract.destination !== port) return { type: 'SAIL_TO', shipId: ship.id, destination: run.contract.destination };
+    }
+    if (ship.hold.length < slotsOf(ship.shipClass)) {
+      const hunt = bestRunForEmptyShip(s, port, captain.id);
+      if (hunt?.source === port) {
+        if (canBid && portSupplies(port, hunt.contract.good) && !goodEmbargoed(s, hunt.contract.good) &&
+            spendable >= price + priceAt(port, hunt.contract.good)) {
+          return { type: 'BID_BERTH', shipId: ship.id, amount: price };
+        }
+      } else if (ship.hold.length === 0 && hunt?.source) {
+        return { type: 'SAIL_TO', shipId: ship.id, destination: hunt.source };
+      }
+    }
+    // Session 22: a ship that has not bought a berth (she cannot afford one, or there is none to
+    // take, or it is not worth it) does not wait for ever. After `ROADS_PATIENCE` of her owner's
+    // turns she sails on: to her next best run elsewhere, else to the nearest quay she can see has
+    // room (the home port, which never fills, failing all else).
+    if (turnsInRoads(s, ship) >= ROADS_PATIENCE) {
+      const elsewhere =
+        ship.hold.length > 0
+          ? bestRunForLoadedShip(s, ship, port)?.contract.destination
+          : bestRunForEmptyShip(s, port, captain.id, port)?.source;
+      if (elsewhere && elsewhere !== port) return { type: 'SAIL_TO', shipId: ship.id, destination: elsewhere };
+      const room = PORTS.map(p => p.id)
+        .filter(id => id !== port && !quayOutlook(s, id, captain.id).full && isFinite(distanceBetween(port, id)))
+        .sort((a, b) => distanceBetween(port, a) - distanceBetween(port, b) || (a < b ? -1 : 1))[0];
+      return { type: 'SAIL_TO', shipId: ship.id, destination: room ?? HOME_PORT };
+    }
+  }
+  return null;
+}
+
+/** AUTHORED — owner's turns a ship that cannot buy a berth waits in the roads before sailing on. */
+const ROADS_PATIENCE = 2;
+
+// ---------------------------------------------------------------------------
+// Escorts and privateers (session 22)
+// ---------------------------------------------------------------------------
+
+/**
+ * What pirates are expected to cost this ship over the rest of her passage, with or without an
+ * escort: the same chances `resolvePiracy` rolls, a roll per turn spent on each piratical leg. Only
+ * what she would lose herself: an insured hold's losses come back from the underwriters.
+ */
+function expectedPiracyLoss(s: GameState, ship: Ship, cash: number, escorted: boolean): number {
+  const v = ship.voyage;
+  if (!v || ship.insured) return 0;
+  const armed = isArmed(s, ship);
+  const guns = armed ? GUNS_ENCOUNTER_REDUCTION : 1;
+  const factor = escorted ? Math.max(ESCORT_GUNS_FLOOR, guns * ESCORT_ENCOUNTER_FACTOR) : guns;
+  let encounters = 0;
+  let cursor = v.legFrom;
+  v.route.forEach((step, i) => {
+    const length = i === 0 ? v.legRemaining : distanceBetween(cursor, step);
+    encounters += piracyRating(cursor, step) * PIRACY_CHANCE_PER_RATING * factor * (length / POINTS_PER_TURN);
+    cursor = step;
+  });
+  const hold = ship.hold.reduce((n, l) => n + l.paid, 0);
+  let seize = hold > 0 ? 1 - PIRACY_RANSOM_SHARE : 0;
+  if (armed) seize *= 1 - GUNS_SEIZURE_TO_RANSOM;
+  if (escorted) seize *= 0.5; // the escort wins the fight on 4+
+  const ransom = Math.min(cash, Math.max(RANSOM_BOUNDS.min, Math.min(RANSOM_BOUNDS.max, Math.round(cash * RANSOM_CASH_SHARE))));
+  return encounters * (seize * hold + (1 - seize) * ransom);
+}
+
+/**
+ * Hire an escort for a ship that has just cast off, when what it saves her in expected losses to
+ * pirates (and to a rival privateer, when one is at sea) is worth its fee and she can
+ * pay it and keep her trading float. Only captains who fit out (the gentle ones do not).
+ */
+function escortAction(s: GameState, captain: Captain, ships: Ship[], spendable: number): GameAction | null {
+  if (!privateersOn(s) || !levelOf(s, captain.id).fitsOut) return null;
+  const rivalLetters = s.ships.some(sh => sh.ownerId !== captain.id && sh.marque);
+  for (const ship of ships) {
+    if (escortRefusal(s, ship.id) !== null || ship.hold.length === 0) continue;
+    const fee = escortFee(s, ship);
+    if (spendable - fee < TRADING_FLOAT) continue;
+    const saving =
+      expectedPiracyLoss(s, ship, captain.cash, false) - expectedPiracyLoss(s, ship, captain.cash, true) +
+      (rivalLetters ? 0.1 * ship.hold.reduce((n, l) => Math.max(n, l.paid), 0) : 0);
+    if (saving >= fee) return { type: 'HIRE_ESCORT', shipId: ship.id };
+  }
+  return null;
+}
+
+/**
+ * Raise the flag when it pays: the chance of the prize (worth twice what it cost when a card still
+ * wants it, half otherwise, plus half again for taking it off a rival) against the repair and the
+ * slower passages a beating costs. Never with a ship racing for the tea, never once she has declared.
+ * Targets come from `raidTargets`.
+ */
+function raidAction(s: GameState, captain: Captain, ships: Ship[]): GameAction | null {
+  if (!privateersOn(s) || s.declaration?.captainId === captain.id) return null;
+  for (const ship of ships) {
+    if (!ship.marque || raidRefusal(s, ship.id) !== null || isRacing(s, ship)) continue;
+    let best: { id: string; value: number } | null = null;
+    for (const target of raidTargets(s, ship.id)) {
+      const odds = raidOdds(s, ship.id, target.id);
+      if (!odds?.prize) continue;
+      const worth = odds.prize.paid * ((cardWants(s, odds.prize.good) ? 2 : 0.5) + 0.5);
+      const value = odds.chance * worth - (1 - odds.chance) * (REPAIR_PRICE + RAID_DAMAGE_COST);
+      if (value > 0 && (!best || value > best.value)) best = { id: target.id, value };
+    }
+    if (best) return { type: 'RAID', shipId: ship.id, targetId: best.id };
+  }
+  return null;
+}
+
+/** AUTHORED — what the AI reckons a damaged hull costs beyond the repair: two points a roll until mended. */
+const RAID_DAMAGE_COST = 20;
+
+/**
+ * Take a letter of marque for an armed ship lying at a quay, when the captain is still building
+ * (not closing out on a majority), has a real surplus, and is a racer or a speculator: a financier
+ * treats her ships as a means to shares and leaves the sea to others. One letter, never moved.
+ */
+function marqueAction(s: GameState, captain: Captain, docked: Ship[], spendable: number): GameAction | null {
+  if (!privateersOn(s) || !levelOf(s, captain.id).fitsOut) return null;
+  if (captain.aiProfile === 'financier' || captain.shares >= SHARE_MAJORITY || privateerOf(s, captain.id)) return null;
+  if (spendable - TRADING_FLOAT - 60 < MARQUE_FEE) return null;
+  const ship = docked.find(sh => marqueRefusal(s, sh.id) === null && sh.hold.length < slotsOf(sh.shipClass));
+  return ship ? { type: 'TAKE_MARQUE', shipId: ship.id } : null;
+}
+
 export function nextAiAction(s: GameState): GameAction | null {
   if (s.phase !== 'act') return null;
   const captain = activeCaptain(s);
@@ -823,7 +1077,9 @@ export function nextAiAction(s: GameState): GameAction | null {
 
   const temperament = temperamentOf(captain);
   const ships = shipsOf(s, captain.id);
-  const docked = ships.filter(sh => sh.location !== null);
+  // At a berth. A ship in the roads off a full quay (contested quays) cannot load or land, so every
+  // quay decision below skips her; `berthAction` decides for her instead.
+  const docked = ships.filter(sh => sh.location !== null && !sh.roads);
 
   /**
    * Once this captain has declared, the cash bar is the win condition and must be protected. The
@@ -839,6 +1095,16 @@ export function nextAiAction(s: GameState): GameAction | null {
   const seaman = seamanshipAction(s, captain, ships, spendable);
   if (seaman) return seaman;
 
+  // 0b. Contested quays: ships waiting in the roads bid, sail on, or wait.
+  const berth = berthAction(s, captain, ships, spendable);
+  if (berth) return berth;
+
+  // 0c. Escorts and privateers: an escort for a ship just cleared, a raid within reach.
+  const escort = escortAction(s, captain, ships, spendable);
+  if (escort) return escort;
+  const raid = raidAction(s, captain, ships);
+  if (raid) return raid;
+
   // 1. Land anything that can be landed this instant.
   for (const ship of docked) {
     if (ship.hold.length === 0) continue;
@@ -850,6 +1116,10 @@ export function nextAiAction(s: GameState): GameAction | null {
     );
     if (here) return { type: 'DELIVER', shipId: ship.id, contractId: here.id };
   }
+
+  // 1a. Port upgrades: the warehouse, before anyone is loaded or ordered to sea.
+  const stores = warehouseAction(s, captain, docked);
+  if (stores) return stores;
 
   // 2. Fit out and insure, before anyone is ordered to sea.
   //
@@ -873,6 +1143,10 @@ export function nextAiAction(s: GameState): GameAction | null {
       // produced 800-odd log lines of noise across a handful of games.
     }
   }
+
+  // 2a. A letter of marque for an armed ship.
+  const marque = marqueAction(s, captain, docked, spendable);
+  if (marque) return marque;
 
   if (!closingOut) {
     // Fittings are a real outlay, so they wait for a real surplus. Buying copper on every ship the
@@ -997,6 +1271,10 @@ export function nextAiAction(s: GameState): GameAction | null {
       return { type: 'SELL_SHARE' };
     }
   }
+
+  // 4c. One empty hull, no shares, no credit, nothing in hand and still owing: the only move left
+  //     is to compound with her creditors (session 25). `compoundRefusal` is null exactly then.
+  if (compoundRefusal(s, captain.id) === null) return { type: 'COMPOUND' };
 
   // 4a. Empty ships in port: load here if this is the source, otherwise sail for one.
   for (const ship of docked) {

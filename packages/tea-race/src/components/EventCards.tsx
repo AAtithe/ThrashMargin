@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { FONT, UI } from '../theme';
+import { FONT, HUD, UI } from '../theme';
 import { Vignette, type VignetteKind } from './Art';
+import { CARD_CLASS, MarkClose, cardInk } from './ui';
 import type { Captain, LogEntry, LogKind } from '../sim/types';
+import { isUpgradeLine, upgradeWord } from './hud/upgrades';
 
 /**
  * Pops a card for anything notable, so the game can be watched rather than read.
@@ -24,8 +26,28 @@ import type { Captain, LogEntry, LogKind } from '../sim/types';
  * identical notices about paperwork. Only an actual payout — the underwriters making good on a loss
  * — is news. The premium is a running cost and belongs in the log.
  */
-function isNotable(entry: LogEntry): boolean {
+function isNotable(entry: LogEntry, viewerId: string | null): boolean {
   switch (entry.kind) {
+    // Escorts and privateers (8.3). A raid is public and always news; pirates beaten off by an escort
+    // are news (nothing was lost, which a line alone would bury); a rival taking a letter of marque is
+    // news to everyone else at the table, and the player's own is her own click.
+    case 'raid':
+      return true;
+    case 'escort':
+      return entry.data?.beatenOff !== undefined;
+    case 'fitting':
+      return entry.data?.fitting === 'marque' && entry.captainId !== viewerId;
+    // Port upgrades (8.4). A warehouse or wharf built is news to everyone, the builder included (it is
+    // a step up the ladder, and the card says what it brings); a rival putting a lot ashore or taking
+    // one aboard is news, the viewer's own is her own click.
+    case 'agent':
+      return isUpgradeLine(entry);
+    case 'warehouse':
+      return entry.captainId !== viewerId;
+    // A composition with creditors (session 25) is news to the table and to her; other wage lines
+    // (paid, in arrears, a repayment) are running costs and stay in the log.
+    case 'wages':
+      return entry.data?.composition !== undefined;
     case 'storm':
     case 'piracy':
     case 'declare':
@@ -81,7 +103,48 @@ const PRESENTATION: Partial<Record<LogKind, { title: string; colour: string; art
   career: { title: 'Promotion', colour: UI.verdigris, art: 'declare' },
   wager: { title: 'A wager', colour: UI.brass, art: 'declare' },
   letter: { title: 'The post', colour: UI.verdigris, art: 'contract' },
+  warehouse: { title: 'At the warehouse', colour: UI.textSoft, art: 'contract' },
 };
+
+/** Port upgrades, toned for the viewer: her own warehouse or wharf a gain, a rival's a warning. */
+function upgradeLook(entry: LogEntry, viewerId: string | null): { title: string; colour: string; art: VignetteKind } | null {
+  if (!isUpgradeLine(entry)) return null;
+  const word = upgradeWord(entry.data) ?? 'warehouse';
+  const mine = entry.captainId !== null && entry.captainId === viewerId;
+  return mine
+    ? { title: word === 'wharf' ? 'Your wharf is built' : 'Your warehouse is built', colour: HUD.gain, art: 'declare' }
+    : { title: word === 'wharf' ? 'A rival builds a wharf' : 'A rival builds a warehouse', colour: UI.warn, art: 'declare' };
+}
+
+/**
+ * Escorts and privateers, toned for the viewer: a raid she made and won, or beat off, is a gain (green);
+ * one that cost her a lot, or her privateer's hull, a loss (red); anyone else's raid is the table's news.
+ */
+function privateerLook(entry: LogEntry, viewerId: string | null): { title: string; colour: string; art: VignetteKind } | null {
+  const d = entry.data;
+  if (entry.kind === 'raid' && d) {
+    const won = Number(d.won) === 1;
+    if (d.attackerId === viewerId) return won ? { title: 'A prize taken', colour: HUD.gain, art: 'piracy' } : { title: 'Beaten off', colour: HUD.loss, art: 'piracy' };
+    if (d.defenderId === viewerId) return won ? { title: 'Raided by a privateer', colour: HUD.loss, art: 'piracy' } : { title: 'Privateer beaten off', colour: HUD.gain, art: 'piracy' };
+    return { title: 'A privateer strikes', colour: UI.warn, art: 'piracy' };
+  }
+  if (entry.kind === 'escort' && d?.beatenOff !== undefined) {
+    return { title: 'Her escort beats them off', colour: entry.captainId === viewerId ? HUD.gain : UI.textSoft, art: 'piracy' };
+  }
+  if (entry.kind === 'fitting' && d?.fitting === 'marque') return { title: 'A letter of marque', colour: UI.warn, art: 'declare' };
+  return null;
+}
+
+/**
+ * A composition with her creditors: for the viewer a neutral "Your creditors accept" (relief, not a
+ * gain: she keeps trading, owing the mortgage); a rival's is a warning (she is back in the trade).
+ */
+function compositionLook(entry: LogEntry, viewerId: string | null): { title: string; colour: string; art: VignetteKind } | null {
+  if (entry.kind !== 'wages' || entry.data?.composition === undefined) return null;
+  return entry.captainId !== null && entry.captainId === viewerId
+    ? { title: 'Your creditors accept', colour: UI.textSoft, art: 'insurance' }
+    : { title: 'A rival compounds', colour: UI.warn, art: 'insurance' };
+}
 
 const MAX_ON_SCREEN = 4;
 
@@ -117,7 +180,7 @@ export default function EventCards({
       seen.current = highest;
       return;
     }
-    const fresh = log.filter(e => e.seq > seen.current! && isNotable(e) && !inGazette?.has(e.seq));
+    const fresh = log.filter(e => e.seq > seen.current! && isNotable(e, viewerId) && !inGazette?.has(e.seq));
     seen.current = highest;
     if (fresh.length === 0) return;
     // Newest on top, and never more than a handful — a bad turn can fire several at once.
@@ -141,7 +204,7 @@ export default function EventCards({
       {queue.map(entry => {
         const look = (entry.kind === 'era' && entry.data?.level !== undefined
           ? { title: `New at level ${entry.data.level}`, colour: UI.brass, art: 'teaRace' as VignetteKind }
-          : PRESENTATION[entry.kind]) ?? {
+          : privateerLook(entry, viewerId) ?? upgradeLook(entry, viewerId) ?? compositionLook(entry, viewerId) ?? PRESENTATION[entry.kind]) ?? {
           title: 'News',
           colour: UI.textSoft,
           art: 'event' as VignetteKind,
@@ -153,23 +216,21 @@ export default function EventCards({
           <button
             key={entry.seq}
             type="button"
-            className="tm-anim-rise"
+            className={`${CARD_CLASS} tr-card-enter`}
             onClick={() => dismiss(entry.seq)}
             title="Dismiss"
-            style={{ ...card, borderColor: look.colour }}
+            style={card}
           >
-            <Vignette kind={look.art} colour={look.colour} size={40} style={vignetteFrame} />
-            <span style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', minWidth: 0 }}>
-              <span style={{ ...heading, color: look.colour }}>
-                {look.title}
-                {captain && (
-                  <span style={{ color: UI.textFaint, fontWeight: 400 }}>
-                    {' '}
-                    · {mine ? 'you' : captain.name}
-                  </span>
-                )}
-              </span>
+            {/* The card's tone: a short rule down its left edge (loss, gain or news). */}
+            <span aria-hidden="true" style={{ ...toneRule, background: look.colour }} />
+            <Vignette kind={look.art} colour={look.colour} size={44} style={vignetteFrame} />
+            <span style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', minWidth: 0, flex: 1 }}>
+              {captain && <span style={eyebrow}>{mine ? 'you' : captain.name}</span>}
+              <span style={{ ...heading, color: look.colour }}>{look.title}</span>
               <span style={body}>{entry.text}</span>
+            </span>
+            <span aria-hidden="true" style={closeMark}>
+              <MarkClose size={12} />
             </span>
           </button>
         );
@@ -198,58 +259,82 @@ const stack: React.CSSProperties = {
   width: 'min(320px, calc(100vw - 1.8rem))',
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.4rem',
+  gap: '0.45rem',
   zIndex: 30,
+  ...cardInk,
 };
 
 const card: React.CSSProperties = {
+  position: 'relative',
   display: 'flex',
-  gap: '0.6rem',
+  flexDirection: 'row',
+  gap: '0.65rem',
   alignItems: 'flex-start',
   textAlign: 'left',
-  border: '1px solid',
-  borderLeftWidth: 4,
-  borderRadius: 2,
-  background: UI.panelRaised,
-  padding: '0.6rem 0.7rem',
+  padding: '0.65rem 0.7rem 0.65rem 0.95rem',
   cursor: 'pointer',
   font: 'inherit',
   width: '100%',
   boxSizing: 'border-box',
-  boxShadow: `0 6px 18px ${UI.shadow}`,
+  background: HUD.cardRaised,
 };
 
-const vignetteFrame: React.CSSProperties = {
-  border: `1px solid ${UI.rule}`,
-  background: UI.panel,
+const toneRule: React.CSSProperties = {
+  position: 'absolute',
+  left: 5,
+  top: 10,
+  bottom: 10,
+  width: 3,
   borderRadius: 2,
 };
 
-const heading: React.CSSProperties = {
-  fontFamily: FONT.data,
+const vignetteFrame: React.CSSProperties = {
+  border: `1px solid ${HUD.hairlineSoft}`,
+  background: HUD.card,
+  borderRadius: 10,
+  boxShadow: `inset 0 1px 2px ${HUD.shadowContact}`,
+};
+
+const eyebrow: React.CSSProperties = {
+  fontFamily: FONT.ui,
   fontSize: '0.62rem',
-  letterSpacing: '0.14em',
-  textTransform: 'uppercase',
   fontWeight: 600,
+  letterSpacing: '0.12em',
+  textTransform: 'uppercase',
+  color: UI.textFaint,
+};
+
+const heading: React.CSSProperties = {
+  fontFamily: FONT.display,
+  fontSize: '0.98rem',
+  fontWeight: 600,
+  lineHeight: 1.2,
 };
 
 const body: React.CSSProperties = {
-  fontFamily: FONT.body,
-  fontSize: '0.82rem',
+  fontFamily: FONT.ui,
+  fontSize: '0.8rem',
   lineHeight: 1.4,
   color: UI.text,
 };
 
+const closeMark: React.CSSProperties = {
+  flex: '0 0 auto',
+  color: UI.textFaint,
+  marginTop: 2,
+};
+
 const clearAll: React.CSSProperties = {
   alignSelf: 'flex-start',
-  background: 'transparent',
-  border: `1px solid ${UI.rule}`,
-  borderRadius: 2,
-  color: UI.textFaint,
-  fontFamily: FONT.data,
-  fontSize: '0.62rem',
-  letterSpacing: '0.1em',
-  textTransform: 'uppercase',
-  padding: '0.2rem 0.5rem',
+  background: HUD.card,
+  border: `1px solid ${HUD.hairline}`,
+  borderRadius: 999,
+  color: UI.textSoft,
+  fontFamily: FONT.ui,
+  fontSize: '0.74rem',
+  fontWeight: 600,
+  minHeight: 40,
+  padding: '0 0.9rem',
   cursor: 'pointer',
+  boxShadow: `0 1px 2px ${HUD.shadowContact}, 0 8px 18px -8px ${HUD.shadowAmbient}`,
 };
