@@ -10,6 +10,11 @@ import type { Pool, PoolClient } from 'pg';
  *
  * Runs under an advisory lock, so two server instances starting together cannot race each other's
  * CREATE TABLE (Postgres can fail one of two concurrent CREATE TABLE IF NOT EXISTS).
+ *
+ * The lock is taken only when something is missing (`isCurrent`). It used to be taken on every cold
+ * start: the welcome page asks every game for its saves at once, so a visit after a quiet spell woke
+ * several instances that queued for this one lock, timed out, and answered 503 in every game
+ * (2026-12-22).
  */
 let ready: Promise<void> | null = null;
 
@@ -24,30 +29,6 @@ export function ensureSchema(db: Pool): Promise<void> {
 }
 
 const LOCK_KEY = 74_210_031; // arbitrary, fixed: identifies this migration's advisory lock
-
-async function migrate(db: Pool): Promise<void> {
-  const c = await db.connect();
-  try {
-    await c.query('BEGIN');
-    await c.query('SELECT pg_advisory_xact_lock($1)', [LOCK_KEY]);
-    await apply(c);
-    await c.query('COMMIT');
-  } catch (err) {
-    await c.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    c.release();
-  }
-}
-
-async function hasColumn(c: PoolClient, table: string, column: string): Promise<boolean> {
-  const { rowCount } = await c.query(
-    `SELECT 1 FROM information_schema.columns
-     WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`,
-    [table, column],
-  );
-  return !!rowCount;
-}
 
 /**
  * Columns a later round added to tables that already existed, as [table, column, type]. Kept as lists, so
@@ -76,6 +57,82 @@ export const MATCH_ROUND_COLUMNS = [
 export const LISTED_COLUMNS: readonly (readonly [string, string, string])[] = [...MATCH_TURN_COLUMNS, ...MATCH_ROUND_COLUMNS];
 
 /**
+ * Everything `apply` adds, so an up-to-date database is recognised in one query with no lock. A step
+ * added to `apply` must be listed here too: `hasColumn` and `hasTable` throw for a name that is not,
+ * and `npm run test:api` runs every step, so a forgotten one fails there rather than never running live.
+ */
+const REQUIRED_COLUMNS: [table: string, column: string][] = [
+  ['users', 'role'],
+  ['users', 'password_changed_at'],
+  ['users', 'game_access'],
+  ['users', 'status'],
+  ['games', 'version'],
+  ['login_failures', 'address'],
+  // Online play (this branch, merged 2026-12-23): turn reminders, and every column in the lists above.
+  ['users', 'turn_emails'],
+  ...LISTED_COLUMNS.map(([t, c]) => [t, c] as [string, string]),
+];
+const REQUIRED_TABLES = ['login_failures', 'admin_audit', 'portal_settings', 'rate_events', 'fireline_daily', 'outreach_contacts', 'outreach_sends',
+  // Online play and the Founder's Ledger's cohorts (this branch, merged 2026-12-23).
+  'matches', 'match_seats', 'match_actions', 'match_checkpoints', 'ledger_cohorts', 'ledger_cohort_members', 'ledger_cohort_answers'];
+
+/** Whether the database already has everything `apply` adds, `secureTables` included. Read only. */
+async function isCurrent(db: Pool): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT NOT EXISTS (
+              SELECT 1 FROM unnest($1::text[], $2::text[]) AS r(t, col)
+              WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns i
+                                WHERE i.table_schema = current_schema() AND i.table_name = r.t AND i.column_name = r.col))
+        AND NOT EXISTS (
+              SELECT 1 FROM unnest($3::text[]) AS r(t) WHERE to_regclass(current_schema() || '.' || r.t) IS NULL)
+        AND NOT EXISTS (
+              SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname = ANY($4::text[]) AND NOT c.relrowsecurity)
+        AND NOT EXISTS (
+              SELECT 1 FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              CROSS JOIN LATERAL aclexplode(c.relacl) a
+              JOIN pg_roles r ON r.oid = a.grantee
+              WHERE n.nspname = current_schema() AND r.rolname = ANY($5::text[])
+                AND ((c.relkind = 'r' AND c.relname = ANY($4::text[])) OR c.relkind = 'S')) AS ok`,
+    [REQUIRED_COLUMNS.map(r => r[0]), REQUIRED_COLUMNS.map(r => r[1]), REQUIRED_TABLES, SECURED_TABLES, DATA_API_ROLES],
+  );
+  return rows[0].ok;
+}
+
+async function migrate(db: Pool): Promise<void> {
+  if (await isCurrent(db)) return;
+  const c = await db.connect();
+  let failed = false;
+  try {
+    await c.query('BEGIN');
+    // Shorter than the client's own 8 second limit (db.ts), so Postgres gives up first and cleanly.
+    await c.query(`SET LOCAL lock_timeout = '5s'`);
+    await c.query('SELECT pg_advisory_xact_lock($1)', [LOCK_KEY]);
+    await apply(c);
+    await c.query('COMMIT');
+  } catch (err) {
+    failed = true;
+    throw err;
+  } finally {
+    // After a failure the connection is closed, not pooled: closing it rolls back. A query that timed
+    // out is still running on it, and once granted the lock it would hold it, with nobody to let go.
+    c.release(failed);
+  }
+}
+
+async function hasColumn(c: PoolClient, table: string, column: string): Promise<boolean> {
+  if (!REQUIRED_COLUMNS.some(r => r[0] === table && r[1] === column)) throw new Error(`REQUIRED_COLUMNS lacks ${table}.${column}`);
+  const { rowCount } = await c.query(
+    `SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`,
+    [table, column],
+  );
+  return !!rowCount;
+}
+
+
+/**
  * Adds whichever of `cols` the database lacks (one read for the lot, then an ALTER only where one is
  * missing, since ALTER TABLE locks the table even as a no-op). Returns the columns added, as 'table.column'.
  */
@@ -96,6 +153,11 @@ async function addColumns(c: PoolClient, cols: readonly (readonly [string, strin
 }
 
 async function hasTable(c: PoolClient, table: string): Promise<boolean> {
+  if (!REQUIRED_TABLES.includes(table)) throw new Error(`REQUIRED_TABLES lacks ${table}`);
+  return tableExists(c, table);
+}
+
+async function tableExists(c: PoolClient, table: string): Promise<boolean> {
   const { rows } = await c.query(`SELECT to_regclass(current_schema() || '.' || $1) IS NOT NULL AS t`, [table]);
   return rows[0].t;
 }
@@ -373,14 +435,14 @@ async function apply(c: PoolClient): Promise<void> {
   // Two tables from the original single-game server that nothing reads. Dropped only while they
   // hold nothing of value: player_stats rows were only ever created with every counter at its
   // default, and game_actions was never written by this API. Anything else is left alone.
-  if (await hasTable(c, 'player_stats')) {
+  if (await tableExists(c, 'player_stats')) {
     const { rowCount } = await c.query(
       `SELECT 1 FROM player_stats
        WHERE games_played <> 0 OR games_won <> 0 OR games_lost <> 0 OR avg_turns IS NOT NULL LIMIT 1`,
     );
     if (!rowCount) await c.query('DROP TABLE player_stats');
   }
-  if (await hasTable(c, 'game_actions')) {
+  if (await tableExists(c, 'game_actions')) {
     const { rowCount } = await c.query('SELECT 1 FROM game_actions LIMIT 1');
     if (!rowCount) await c.query('DROP TABLE game_actions');
   }

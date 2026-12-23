@@ -193,6 +193,7 @@ async function resetDatabase(mode: 'fresh' | 'legacy') {
       DROP TABLE match_actions;
       DROP TABLE match_seats;
       DROP TABLE matches;
+      DROP TABLE fireline_daily;
       DROP TABLE outreach_sends;
       DROP TABLE outreach_contacts;
       DROP TABLE ledger_cohort_answers;
@@ -2217,6 +2218,39 @@ async function suite(mode: 'fresh' | 'legacy') {
     }
   }
 
+  // --- A cold start while another instance holds the setup lock ------------------------------------------
+  // 2026-12-22: every cold start queued for this lock, so the welcome page's requests timed each other out
+  // and every game answered 503. An up-to-date database must not need the lock at all.
+  const coldStart = () => {
+    for (const k of Object.keys(require.cache)) if (k.includes(`${path.sep}api${path.sep}`)) delete require.cache[k];
+    handlers.play = require(path.join(ROOT, 'api/play/[kind]')).default;
+  };
+  const cold = await auth('register', { username: 'coldstart', email: 'cold@x.test', password: 'secret11' }, '10.55.0.1');
+  ok(cold.status === 201, 'cold start: an account to play with');
+  await admin.query('UPDATE users SET game_access = NULL WHERE id = $1', [cold.body.userId]); // every game, whatever new accounts get
+  const LOCK = 74_210_031; // LOCK_KEY in shared/portal/server/schema.ts
+  const setupHolder = await admin.connect();
+  try {
+    await setupHolder.query('SELECT pg_advisory_lock($1)', [LOCK]);
+    coldStart();
+    const from = Date.now();
+    const made = await play('POST', 'fireline', cold.body.token, undefined, { name: 'Cold' });
+    ok(made.status === 201, `cold start: a Fireline battle starts while the setup lock is held (${made.status})`);
+    ok(Date.now() - from < 4000, 'cold start: and does not wait for the lock');
+    // With something missing the lock is needed: refused cleanly while it is held, and the next request recovers.
+    await admin.query('DROP TABLE fireline_daily');
+    coldStart();
+    ok((await play('GET', 'fireline', cold.body.token)).status === 503, 'cold start: setup needed and the lock held, 503');
+  } finally {
+    await setupHolder.query('SELECT pg_advisory_unlock($1)', [LOCK]);
+    setupHolder.release();
+  }
+  ok((await play('GET', 'fireline', cold.body.token)).status === 200, 'cold start: the same instance recovers once the lock is free');
+  const held = await admin.query(`SELECT COUNT(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND objid = $1`, [LOCK]);
+  ok(held.rows[0].n === 0, 'cold start: a timed-out request leaves no lock behind');
+  const daily = await admin.query(`SELECT to_regclass('public.fireline_daily') AS t`);
+  ok(!!daily.rows[0].t, 'cold start: the missing table was made');
+
 }
 
 /**
@@ -2253,6 +2287,40 @@ async function everyColumnReaches(): Promise<void> {
       [table, column],
     );
     ok(rows.length === 1 && !error, `columns: ${table}.${column} is added back to a database that lacks only it${error ? ` (${error})` : ''}`);
+    await db.end();
+  }
+  // The live database as main leaves it: everything main's setup makes, nothing of online play or the
+  // cohorts. Main's setup recognises an up-to-date database by its required lists in one query and then
+  // does nothing (REQUIRED_TABLES, REQUIRED_COLUMNS), so a table or column missing from those lists would
+  // never be made; and its guards refuse a name not in them. Each case must come back whole.
+  const OURS = ['ledger_cohort_answers', 'ledger_cohort_members', 'ledger_cohorts', 'match_checkpoints', 'match_actions', 'match_seats', 'matches'];
+  const cases: [string, string[], [string, string][]][] = [
+    ['a database as main leaves it (no online play, no cohorts, no turn reminders)', OURS, [['users', 'turn_emails']]],
+    ['one without the save points', ['match_checkpoints'], []],
+    ['one without the cohorts', ['ledger_cohort_answers', 'ledger_cohort_members', 'ledger_cohorts'], []],
+    ['one without the cohorts\' answers alone', ['ledger_cohort_answers'], []],
+  ];
+  for (const [what, tables, columns] of cases) {
+    await resetDatabase('fresh');
+    for (const t of tables) await admin.query(`DROP TABLE ${t} CASCADE`);
+    for (const [t, c] of columns) await admin.query(`ALTER TABLE ${t} DROP COLUMN ${c}`);
+    for (const k of Object.keys(require.cache)) if (k.includes(`${path.sep}api${path.sep}`)) delete require.cache[k];
+    const { ensureSchema } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/schema'));
+    const { getDb } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db'));
+    const db = getDb();
+    let error = '';
+    try {
+      await ensureSchema(db);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+    const back = await admin.query(`SELECT to_regclass(t) IS NOT NULL AS ok FROM unnest($1::text[]) AS t`, [tables]);
+    const cols = await admin.query(
+      `SELECT COUNT(*)::int AS n FROM unnest($1::text[], $2::text[]) AS r(t, c)
+       JOIN information_schema.columns i ON i.table_schema = 'public' AND i.table_name = r.t AND i.column_name = r.c`,
+      [columns.map(x => x[0]), columns.map(x => x[1])],
+    );
+    ok(!error && back.rows.every((r: { ok: boolean }) => r.ok) && cols.rows[0].n === columns.length, `tables: ${what} is brought up to date${error ? ` (${error})` : ''}`);
     await db.end();
   }
 }

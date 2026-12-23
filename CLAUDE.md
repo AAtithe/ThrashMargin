@@ -268,13 +268,16 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   on every request that read it. Route segments (`[kind]`, `[mode]`, `[resource]`) arrive the same
   way. `npm run test:api` throws if any handler reads `req.query`.
 - **Schema changes** go in `db/schema.sql` and, for the live database, in
-  `packages/thrash-margin/api/_lib/schema.ts`, which applies them automatically on first use. A new
-  column on an existing table goes in one of the column lists there (`MATCH_TURN_COLUMNS` and the like,
-  added by `addColumns`, which checks every column it adds) or in a block guarded by that column itself,
-  never inside a block guarded by an older column: a database that already has the older one would never
-  get it. `npm run test:api` drops each added column in turn from a complete database and requires the
-  setup to put it back (`match_seats.summoned_at` once sat in the wrong block, and this check found eight
-  more columns in the same shape).
+  `shared/portal/server/schema.ts` (then `npm run sync-shared`), which applies them automatically on
+  first use. List every new column or table in its `REQUIRED_COLUMNS`/`REQUIRED_TABLES`: an up-to-date
+  database is recognised by those in one query, with no lock. When every cold start took the setup lock,
+  the welcome page's requests queued for it and every game answered 503 (2026-12-22). A new column on an
+  existing table goes in one of the column lists there (`MATCH_TURN_COLUMNS` and the like, added by
+  `addColumns`, which checks every column it adds) or in a block guarded by that column itself, never
+  inside a block guarded by an older column: a database that already has the older one would never get
+  it. `npm run test:api` drops each added column in turn from a complete database and requires the setup
+  to put it back (`match_seats.summoned_at` once sat in the wrong block, and this check found eight more
+  columns in the same shape).
 - **`npm run drive` before trusting anything.** ~370,000 assertions over 20 seeds in a couple of
   seconds. Use a wide seed set: pathologies in this codebase's history showed up in some seeds and
   not others, and a five-seed run once reported two bugs fixed while they were still there.
