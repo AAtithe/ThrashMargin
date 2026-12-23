@@ -489,24 +489,10 @@ button:focus:not(:focus-visible) {
     min-height: 0;
     overflow: hidden;
   }
+  /* The portal's bar keeps its two tiers (the games on their own row), as in every game: the old
+     one-row override hid up to half the game links in a strip with no visible scrollbar. */
   .hn-screen > .portal-nav {
     flex: none;
-    flex-wrap: nowrap !important;
-  }
-  .hn-screen > .portal-nav .portal-nav-links {
-    flex: 1 1 auto;
-    min-width: 0;
-    flex-wrap: nowrap !important;
-    overflow-x: auto;
-    scrollbar-width: none;
-    white-space: nowrap;
-  }
-  .hn-screen > .portal-nav .portal-nav-links::-webkit-scrollbar {
-    display: none;
-  }
-  .hn-screen > .portal-nav .portal-nav-right {
-    flex: none;
-    white-space: nowrap;
   }
 }
 
