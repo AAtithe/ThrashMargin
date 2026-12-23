@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { Difficulty, FreeGoal, GameMode } from '../sim/types';
 import { DEFAULT_MODE, GOAL_MAX, GOAL_MIN, GOAL_TARGETS, MODE_INFO, MODE_PRESETS } from '../sim/modes';
 import { useNavigate } from 'react-router-dom';
@@ -78,6 +78,8 @@ function relTime(ts: number): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
+const ERROR_NOTE: CSSProperties = { fontSize: '0.86rem', color: UI.bad, background: UI.tintBad, border: `1px solid ${UI.badRule}`, borderRadius: 4, padding: '0.6rem 0.8rem', margin: '0 0 1.2rem' };
+
 export default function Lobby() {
   const { saves, savesLoaded, error, createGame, deleteGame } = useGameHybrid();
   const nav = useNavigate();
@@ -85,6 +87,9 @@ export default function Lobby() {
   const [name, setName] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // The last start was refused: the reason shows beside the button, not only at the top of the page,
+  // which is off screen by then (2026-12-23). A failed delete still reports at the top.
+  const [refused, setRefused] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>('factor');
   /** The way to play (sim/modes.ts): Story is offered first, and chosen until the player picks another. */
   const [mode, setModeRaw] = useState<GameMode>(DEFAULT_MODE);
@@ -115,9 +120,11 @@ export default function Lobby() {
   const handleNew = async () => {
     if (customBad && mode === 'free') return;
     setStarting(true);
+    setRefused(false);
     const id = await Promise.resolve(createGame(name.trim() || undefined, undefined, difficulty, variety, { mode, goal }));
     setStarting(false);
     if (id) nav(`/game/${id}`);
+    else setRefused(true);
   };
 
   /**
@@ -189,8 +196,8 @@ export default function Lobby() {
           the normal pace a year takes about six minutes, so a whole game runs to hours. Pause whenever you like.
         </p>
 
-        {error && (
-          <p role="alert" style={{ fontSize: '0.86rem', color: UI.bad, background: UI.tintBad, border: `1px solid ${UI.badRule}`, borderRadius: 4, padding: '0.6rem 0.8rem', margin: '0 0 1.2rem' }}>{error}</p>
+        {error && !refused && (
+          <p role="alert" style={ERROR_NOTE}>{error}</p>
         )}
 
         <h2 className="hn-h3" style={{ fontSize: '1.08rem', marginBottom: '0.7rem' }}><Icon name="debt" size={20} /><span>Found a new house</span></h2>
@@ -255,6 +262,7 @@ export default function Lobby() {
           </p>
         </div>
         <label className="hn-lobby-step" htmlFor="nr-new-name" style={{ display: 'block' }}>Name your house</label>
+        {error && refused && <p role="alert" data-testid="refused" style={{ ...ERROR_NOTE, margin: '0 0 0.8rem' }}>{error}</p>}
         <form
           style={{ display: 'flex', gap: '0.6rem', marginBottom: '2rem' }}
           onSubmit={e => { e.preventDefault(); if (!starting) void handleNew(); }}
@@ -281,7 +289,7 @@ export default function Lobby() {
             onConfirm={() => setConfirmDelete(save.id)}
             onCancel={() => setConfirmDelete(null)}
             onContinue={() => nav(`/game/${save.id}`)}
-            onDelete={() => { deleteGame(save.id); setConfirmDelete(null); }}
+            onDelete={() => { setRefused(false); deleteGame(save.id); setConfirmDelete(null); }}
           />
         ))}
         <div style={{ height: '1.8rem' }} aria-hidden />

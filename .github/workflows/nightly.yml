@@ -1,5 +1,10 @@
-# The deep tier, every night: npm run check:deep runs Fireline's heaviest whole-battle sections,
-# which npm run check (every push, every deploy) leaves out to stay fast. See CLAUDE.md.
+# The deep tier, every night: what npm run check:deep runs, including Fireline's heaviest whole-battle
+# sections, which npm run check (every push, every deploy) leaves out to stay fast. See CLAUDE.md.
+#
+# Split across machines since 2026-12-23. On one machine it was cancelled at its 60-minute limit on ten
+# nights of twelve, so nothing was tested and nothing said so. Fireline's battles run in four parts, each on
+# its own machine and straight to the log, so a failure is named there even if the part never ends. The last
+# job turns a part that failed or was cut off into a failed run.
 name: Nightly deep checks
 
 on:
@@ -8,10 +13,28 @@ on:
   workflow_dispatch:
 
 jobs:
-  deep:
-    name: Every game test suite, the deep tier
+  fireline:
+    name: Fireline battles, part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The longest part is one section of about 42 minutes on a fast machine, perhaps 75 on a runner.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run drive --workspace=packages/fireline --silent -- --shard ${{ matrix.part }}/4
+
+  rest:
+    name: Every other game test suite, the deep tier
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,4 +47,20 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
         working-directory: packages/thrash-margin/client
-      - run: npm run check:deep
+      - run: npm run check:deep -- --no-fireline
+
+  result:
+    name: Every part finished and passed
+    needs: [fireline, rest]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every part succeeded
+        env:
+          FIRELINE: ${{ needs.fireline.result }}
+          REST: ${{ needs.rest.result }}
+        run: |
+          echo "Fireline battles: $FIRELINE"
+          echo "Every other suite: $REST"
+          [ "$FIRELINE" = success ] && [ "$REST" = success ]

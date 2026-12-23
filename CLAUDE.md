@@ -178,8 +178,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   into parts by `drive.ts --shard k/n`: run one after another they took 40 of Vercel's 45 build
   minutes on its two-core machine, and a deploy ran out of time. A suite's output is printed when it
   ends, whole if it fails.
-  **`npm run check:deep`** runs everything, and CI runs it every night (`nightly.yml`); run it
-  yourself before pushing any change to the AI, the balance or a battle rule.
+  **`npm run check:deep`** runs everything, and CI runs it every night (`nightly.yml`, with Fireline's
+  battles in four parts on their own machines and `--no-fireline` for the rest); run it
+  yourself before pushing any change to the AI, the balance or a battle rule. A new deep section of a
+  minute or more goes in `HEAVY_DEEP` (`drive.ts`), or the parts drift apart: one reached 66 minutes
+  against a 60-minute limit, and the nightly run was cancelled ten nights of twelve before anyone saw.
 - **`npm run test:api` after touching anything under `api/`.** The server code against a real
   Postgres that includes Supabase's own `auth.users` table, built from `db/schema.sql`, plus a second
   pass on a pre-existing database to test the API's automatic setup. Needs

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
@@ -43,6 +43,8 @@ function HeroTiles() {
   );
 }
 
+const errorBanner: CSSProperties = { background: UI.accentSoft, color: UI.bad, border: `1px solid ${UI.rule}`, borderRadius: 10, padding: '0.7rem 1rem' };
+
 export default function Lobby() {
   const navigate = useNavigate();
   const { saves, savesLoaded, error, createGame, loadGame, deleteGame } = useGameHybrid();
@@ -51,6 +53,9 @@ export default function Lobby() {
   const [settings, setSettings] = useState<Settings>(PRESETS.learner.settings);
   const [seed, setSeed] = useState('');
   const [busy, setBusy] = useState(false);
+  // The last start was refused: the reason shows beside the button, not only at the top of the page,
+  // which is off screen by then (2026-12-23). A failed delete still reports at the top.
+  const [refused, setRefused] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const chosen = presetFor(settings);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings(prev => ({ ...prev, [k]: v }));
@@ -88,9 +93,11 @@ export default function Lobby() {
   const begin = async () => {
     if (busy) return;
     setBusy(true);
+    setRefused(false);
     try {
       const id = await createGame(name || 'Mahjong', { settings, seed: seed.trim() || undefined, playerName: user.username });
       if (id) navigate(`/game/${id}`);
+      else setRefused(true);
     } finally {
       setBusy(false);
     }
@@ -113,8 +120,8 @@ export default function Lobby() {
         </p>
       </header>
 
-      {error && (
-        <div role="alert" style={{ background: UI.accentSoft, color: UI.bad, border: `1px solid ${UI.rule}`, borderRadius: 10, padding: '0.7rem 1rem', marginBottom: '1rem' }}>
+      {error && !refused && (
+        <div role="alert" style={{ ...errorBanner, marginBottom: '1rem' }}>
           {error}
         </div>
       )}
@@ -181,6 +188,7 @@ export default function Lobby() {
               Flowers and seasons
             </Toggle>
             <Field label="Seed (optional)" value={seed} placeholder="leave blank for a fresh deal" onChange={e => setSeed(e.target.value)} maxLength={64} hint="The same seed deals the same walls, for replaying a game exactly." />
+            {error && refused && <div role="alert" data-testid="refused" style={errorBanner}>{error}</div>}
             <Button tone="primary" onClick={begin} disabled={busy} data-testid="begin">
               {busy ? <BusyLabel>Dealing</BusyLabel> : 'Begin the game'}
             </Button>
@@ -206,7 +214,7 @@ export default function Lobby() {
                 <Button tone="primary" size="small" onClick={() => open(s.id)}>{s.status === 'victory' ? 'Review' : 'Continue'}</Button>
                 {confirmDelete === s.id ? (
                   <>
-                    <Button tone="danger" size="small" onClick={() => { deleteGame(s.id); setConfirmDelete(null); }}>Delete it</Button>
+                    <Button tone="danger" size="small" onClick={() => { setRefused(false); deleteGame(s.id); setConfirmDelete(null); }}>Delete it</Button>
                     <Button tone="quiet" size="small" onClick={() => setConfirmDelete(null)}>Keep</Button>
                   </>
                 ) : (
