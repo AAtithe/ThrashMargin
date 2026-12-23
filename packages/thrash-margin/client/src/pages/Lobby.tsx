@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ACHIEVEMENTS, LEADERS, LEADER_BY_ID, CAMPAIGN_SCENARIOS, DEFAULT_CONFIG, DIFFICULTY, FACTION_COLORS, MAP_BY_ID, MAP_DEFS, PRESETS,
@@ -42,6 +42,8 @@ function relTime(ts: number): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
+const ERROR_BANNER: CSSProperties = { background: UI.dangerBg, border: `1px solid ${UI.bad}`, color: UI.dangerText, padding: '10px 14px', borderRadius: 8, fontSize: 13 };
+
 export default function Lobby() {
   const { saves, savesLoaded, createGame, deleteGame, loading, error } = useGameHybrid();
   const nav = useNavigate();
@@ -52,15 +54,21 @@ export default function Lobby() {
   const [review, setReview] = useState(false);
   // Which start button was pressed, so only that one shows the busy ring while the game is created.
   const [starting, setStarting] = useState<string | null>(null);
+  // Which start was refused, by the same key: the reason shows beside that button, not only at the top
+  // of the page, which is off screen by then (2026-12-23). A failed delete still reports at the top.
+  const [refused, setRefused] = useState<string | null>(null);
 
   const config = useMemo(() => presetConfig(setup.diff, { mapId: setup.mapId, ...setup.overrides }), [setup]);
 
   const start = async (cfg: Partial<GameConfig>, name?: string, key = 'new') => {
     setStarting(key);
+    setRefused(null);
     const id = await createGame(cfg, name);
     setStarting(null);
     if (id) nav(`/game/${id}`);
+    else setRefused(key);
   };
+  const refusal = (at: string) => (error && refused === at ? <div role="alert" data-testid={`refused-${at}`} style={ERROR_BANNER}>{error}</div> : null);
 
   const startNew = () => {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ mapId: setup.mapId, diff: setup.diff, overrides: setup.overrides })); } catch { /* ignore */ }
@@ -119,7 +127,7 @@ export default function Lobby() {
       </header>
 
       <main style={{ maxWidth: 1080, margin: '0 auto', padding: '12px 20px 40px', display: 'grid', gap: 26 }}>
-        {error && <div role="alert" style={{ background: UI.dangerBg, border: `1px solid ${UI.bad}`, color: UI.dangerText, padding: '10px 14px', borderRadius: 8, fontSize: 13 }}>{error}</div>}
+        {error && !refused && <div role="alert" style={ERROR_BANNER}>{error}</div>}
 
         {!savesLoaded && (
           <Section title="Continue">
@@ -132,7 +140,7 @@ export default function Lobby() {
             <div className="tm-lobby-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: 10 }}>
               {active.map(s => (
                 <SaveCard key={s.id} save={s} confirming={confirmDelete === s.id} onConfirm={setConfirmDelete}
-                  onOpen={() => nav(`/game/${s.id}`)} onDelete={() => { void deleteGame(s.id); setConfirmDelete(null); }} />
+                  onOpen={() => nav(`/game/${s.id}`)} onDelete={() => { setRefused(null); void deleteGame(s.id); setConfirmDelete(null); }} />
               ))}
             </div>
           </Section>
@@ -147,6 +155,7 @@ export default function Lobby() {
               </div>
               <Button tone="primary" onClick={() => void start(presetConfig('easy', { mapId: 'tutorial' }), 'Tutorial', 'tutorial')} disabled={loading}>{loading && starting === 'tutorial' ? <BusyLabel>Starting…</BusyLabel> : 'Play the tutorial'}</Button>
             </div>
+            {refusal('tutorial')}
 
             <div>
               <Label style={{ marginBottom: 8 }}>Map</Label>
@@ -219,6 +228,7 @@ export default function Lobby() {
               {advanced && <Advanced config={config} onChange={patch => setSetup(s => ({ ...s, overrides: { ...s.overrides, ...patch } }))} onReset={() => setSetup(s => ({ ...s, overrides: {} }))} />}
             </div>
 
+            {refusal('new')}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <Button tone="quiet" onClick={() => setReview(true)}>Review settings</Button>
               <Button tone="primary" icon="next" onClick={startNew} disabled={loading}>{loading && starting === 'new' ? <BusyLabel>Starting…</BusyLabel> : 'Start campaign'}</Button>
@@ -228,7 +238,7 @@ export default function Lobby() {
 
         <Section title="The campaign">
           <Muted style={{ marginBottom: 10 }}>Three linked acts of rising difficulty. Win an act to unlock the next, with gold and technologies carried forward.</Muted>
-          <CampaignActs saves={saves} busy={loading ? starting : null} onStart={sc => void start(presetConfig(sc.diff, {
+          <CampaignActs saves={saves} busy={loading ? starting : null} refusal={refusal} onStart={sc => void start(presetConfig(sc.diff, {
             mapId: sc.mapId, campaignScenario: sc.index, campaignBonusGold: sc.bonusGold, campaignBonusTechs: sc.bonusTechs,
           }), sc.title, `act-${sc.index}`)} />
         </Section>
@@ -242,7 +252,7 @@ export default function Lobby() {
             <div className="tm-lobby-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: 10 }}>
               {finished.map(s => (
                 <SaveCard key={s.id} save={s} confirming={confirmDelete === s.id} onConfirm={setConfirmDelete}
-                  onOpen={() => nav(`/game/${s.id}`)} onDelete={() => { void deleteGame(s.id); setConfirmDelete(null); }} />
+                  onOpen={() => nav(`/game/${s.id}`)} onDelete={() => { setRefused(null); void deleteGame(s.id); setConfirmDelete(null); }} />
               ))}
             </div>
           </Section>
@@ -421,7 +431,7 @@ function SaveCard({ save, confirming, onConfirm, onOpen, onDelete }: {
   );
 }
 
-function CampaignActs({ saves, busy, onStart }: { saves: SaveMeta[]; busy: string | null; onStart: (s: CampaignScenario) => void }) {
+function CampaignActs({ saves, busy, refusal, onStart }: { saves: SaveMeta[]; busy: string | null; refusal: (at: string) => ReactNode; onStart: (s: CampaignScenario) => void }) {
   const best = saves.filter(s => s.status === 'victory' && s.campaignScenario !== undefined).reduce((m, s) => Math.max(m, s.campaignScenario!), -1);
   return (
     <div className="tm-lobby-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
@@ -441,6 +451,7 @@ function CampaignActs({ saves, busy, onStart }: { saves: SaveMeta[]; busy: strin
               {unlocked ? <Button small tone={done ? 'default' : 'primary'} onClick={() => onStart(sc)} disabled={busy !== null}>{busy === `act-${sc.index}` ? <BusyLabel>Starting…</BusyLabel> : done ? 'Replay' : 'Begin'}</Button>
                 : <span style={{ fontSize: 11.5, color: UI.textSoft, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Icon name="flag" size={11} />Win the previous act to unlock.</span>}
             </div>
+            {refusal(`act-${sc.index}`)}
           </div>
         );
       })}

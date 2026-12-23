@@ -243,6 +243,9 @@ export default function Lobby() {
   const [openGroup, setOpenGroup] = useState<SwitchGroup | null>(null);
   const [level, setLevel] = useState<Difficulty>(DEFAULT_DIFFICULTY);
   const [busy, setBusy] = useState(false);
+  // The last start was refused: the reason shows beside the button, not only at the top of the page,
+  // which is off screen by then (2026-12-23). A failed delete still reports at the top.
+  const [refused, setRefused] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   const total = humans + ai;
@@ -260,6 +263,7 @@ export default function Lobby() {
   const begin = async () => {
     if (tooMany || busy) return;
     setBusy(true);
+    setRefused(false);
     try {
       const id = await createGame(name, {
         humanNames: humanNames.slice(0, humans),
@@ -270,6 +274,7 @@ export default function Lobby() {
         hazards,
       });
       if (id) navigate(`/game/${id}`);
+      else setRefused(true);
     } finally {
       setBusy(false);
     }
@@ -345,7 +350,7 @@ export default function Lobby() {
           </ButtonLink>
         </header>
 
-        {error && (
+        {error && !refused && (
           <div style={errorBanner} role="alert">
             {error}
           </div>
@@ -540,6 +545,12 @@ export default function Lobby() {
             </p>
           )}
 
+          {error && refused && (
+            <div style={{ ...errorBanner, margin: 0 }} role="alert" data-testid="refused">
+              {error}
+            </div>
+          )}
+
           <div>
             <Button tone="primary" disabled={tooMany || busy} onClick={begin}>
               {busy ? <BusyLabel>Casting off…</BusyLabel> : `Begin with ${total} captains →`}
@@ -598,6 +609,7 @@ export default function Lobby() {
                               <Button
                                 tone="danger"
                                 onClick={() => {
+                                  setRefused(false);
                                   deleteGame(save.id);
                                   setConfirmDelete(null);
                                 }}
