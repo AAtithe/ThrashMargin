@@ -18,7 +18,9 @@ initMotion();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <BrowserRouter basename={import.meta.env.BASE_URL}>
+    {/* useTransitions off: a page change shows at once, as in react-router 6. Left on, 7 makes it low
+        priority, and the address changed while the old page was still up. */}
+    <BrowserRouter basename={import.meta.env.BASE_URL} useTransitions={false}>
       <Routes>
         <Route path="/" element={<Lobby />} />
         <Route path="/how-to-play" element={<Tutorial />} />
