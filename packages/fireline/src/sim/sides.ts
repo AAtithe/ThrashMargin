@@ -20,8 +20,18 @@ export const sideCount = (s: GameState): number => s.players.length;
 /** Every side in the battle, in order. The array is shared: do not change it. */
 export const sidesOf = (s: GameState): readonly Owner[] => LISTS[s.players.length] ?? LISTS[2];
 
-/** Every computer side (all but side 0), in order. */
-export const computerSides = (s: GameState): Owner[] => LISTS[s.players.length].slice(1);
+/**
+ * Every computer side, in order: all but side 0, and in an online battle all but the sides a person
+ * plays (`s.humans`). Without `humans` exactly the list it always was.
+ */
+export const computerSides = (s: GameState): Owner[] =>
+  s.humans?.length ? LISTS[s.players.length].slice(1).filter(o => !s.humans!.includes(o)) : LISTS[s.players.length].slice(1);
+
+/** The sides people play: side 0, then each side in `s.humans` (online battles). */
+export const peopleOf = (s: GameState): readonly Owner[] => (s.humans?.length ? [0, ...s.humans] : LISTS[1]);
+
+/** True for a side a person gives orders to: side 0, and in an online battle each side in `s.humans`. */
+export const playedByPerson = (s: GameState, o: Owner): boolean => o === 0 || (!!s.humans && s.humans.includes(o));
 
 /** A side's team. Without a teams list every side is its own team. */
 export const teamOf = (s: GameState, owner: Owner): number => s.teams?.[owner] ?? owner;

@@ -57,9 +57,11 @@
    | `RESEND_API_KEY`    | From [resend.com](https://resend.com), after verifying the sending domain there (Domains → Add, then the DNS records it gives you). |
    | `OUTREACH_FROM`     | The sender, on that verified domain: `Tom Stanley <tom@yourdomain.co.uk>`. |
    | `OUTREACH_REPLY_TO` | Optional: where replies go, if not the sender address. |
-   | `PORTAL_URL`        | The public address links and pictures in emails point at, e.g. `https://games.yourdomain.co.uk`. Set it if you use the monthly letter: the daily run has no Admin page to take the address from, and the game pictures (`landing/img/email/*.jpg`) only load from a public address. The build also uses it to give the Three Stag Race page absolute link-preview addresses, so a shared link shows a picture. |
-   | `CRON_SECRET`       | Turns on the monthly letter's daily run (`api/outreach-monthly.ts`, scheduled in `vercel.json` at 09:00 UTC). Any long random string: `openssl rand -base64 32`. Vercel sends it with each scheduled call; without it the endpoint refuses every call and the letter goes only when an admin presses Send this month's now. |
+   | `PORTAL_URL`        | The public address links and pictures in emails point at, e.g. `https://games.yourdomain.co.uk`. Set it if you use the monthly letter or the real-time games' table calls (which send nothing without it): the daily run has no Admin page to take the address from, and the game pictures (`landing/img/email/*.jpg`) only load from a public address. The build also uses it to give the Three Stag Race page absolute link-preview addresses, so a shared link shows a picture. |
+   | `CRON_SECRET`       | Turns on the monthly letter's daily run (`api/outreach-monthly.ts`, scheduled in `vercel.json` at 09:00 UTC). Any long random string: `openssl rand -base64 32`. Vercel sends it with each scheduled call; without it the endpoint refuses every call and the letter goes only when an admin presses Send this month's now. The same daily run sends online matches' turn reminders (`api/_lib/turnNudges.ts`), which need this and the two email settings above; without them no reminder is sent. |
    | `OUTREACH_MASTHEAD` | Optional: the name across the top of every email. Defaults to `Tom's Games`. |
+   | `RELAY_SECRET`      | Optional: turns on Fireline's online battles. The secret the portal signs seat tickets with, the same value as the relay's own (`packages/relay/README.md`). At least 32 characters, never the same as `JWT_SECRET`: `openssl rand -base64 32`. Without it (or `RELAY_URL`), asking for a ticket answers that online battles are not open yet. |
+   | `RELAY_URL`         | Optional, with `RELAY_SECRET`: where the relay is, `wss://three-stag-relay.onrender.com` (section 5). The CSP's `connect-src` in `vercel.json` must allow it: the build checks, and fails with what to change if it does not (`scripts/check-relay-csp.mjs`). |
    | `ANTHROPIC_API_KEY` | Already set if the Founder's Ledger coach is on; also turns on "Write with Claude" for these emails and the monthly letter's opening note. |
 
 5. Deploy — Vercel runs `scripts/build-portal.sh` (builds Niccolo and this client under their own subpaths, assembles the landing page) and deploys the root-level `api/` functions automatically.
@@ -93,6 +95,33 @@ On first run, `vercel dev` will ask you to link to your Vercel project.
 
 ---
 
+## 5. The relay on Render (the real-time online games)
+
+Fireline's online battles and The House of Niccolò's online fortunes are carried by the relay
+(`packages/relay`), a small service that holds WebSockets open, which a Vercel function cannot. Until it
+runs, both games' online sections say online play is not open yet; every other game's online play needs
+nothing more. The turn-based games run on the portal alone.
+
+1. **Make the secret.** `openssl rand -base64 32`. Keep it to paste twice. Never the same as `JWT_SECRET`.
+2. **Render: New, Blueprint**, and pick this repository. Render reads `render.yaml` (one web service,
+   `three-stag-relay`, Starter plan, Frankfurt, one instance) and asks for two values:
+   - `RELAY_SECRET`: the secret from step 1.
+   - `RELAY_ORIGINS`: the portal's address, e.g. `https://games.yourdomain.co.uk` (add the
+     `vercel.app` address too, comma-separated, if people use it).
+   Apply. When the deploy is live, `https://three-stag-relay.onrender.com/health` answers `ok 0`.
+   The Starter plan is deliberate: the free plan sleeps when idle and drops every connection, which ends
+   any game in play.
+3. **Vercel: Settings, Environment Variables** (Production): `RELAY_SECRET` (the same secret) and
+   `RELAY_URL` = `wss://three-stag-relay.onrender.com`. Redeploy production.
+4. **Check it.** In Fireline's lobby, Online battles, open a battle, join it from a second account and
+   start: both should reach the battle. The House's lobby, Online fortunes, the same.
+
+If Render gives the service another address (the name was taken), or you put it on a custom domain, put
+that address in `render.yaml`'s comment and in `vercel.json`'s `connect-src`, and set `RELAY_URL` to it:
+the build refuses a `RELAY_URL` the policy does not allow, so a mistake here stops the deploy rather than
+breaking the games. A relay redeploy ends every game in play (rooms live in memory): the House's games
+start again from their last save point, a Fireline battle does not.
+
 ## Environment variable summary
 
 ```
@@ -106,4 +135,7 @@ OUTREACH_REPLY_TO=
 PORTAL_URL=https://games.yourdomain.co.uk
 CRON_SECRET=<32+ char random string>
 OUTREACH_MASTHEAD=
+# Optional: the real-time online games (Fireline, The House of Niccolò), once the relay runs (section 5)
+RELAY_SECRET=<32+ char random string, the relay's too>
+RELAY_URL=wss://three-stag-relay.onrender.com
 ```

@@ -1,6 +1,12 @@
 # Fireline: online play between people, a decision record
 
-Date: 2026-12-10. Status: decided, not built.
+Date: 2026-12-10. Status: **superseded on 2026-12-21.** The owner chose to host a long-lived relay on
+Render, which this record named as the condition for reopening the question ("decide on the relay
+first"). Live play is built on that basis: the relay (`packages/relay`), lockstep with a desync harness
+(`src/sim/lockstep.ts`, `scripts/drive-lockstep.ts`), reconnection by replaying the relay's order log, a
+lobby with invite codes, and two to four players (`multiplayer-scope.md` §9, phase 5). The trust point
+below still stands: every browser holds the whole battle, so fog can be read by a modified client, and
+results are settled only when every player's report agrees. The record is kept as written.
 
 ## The question
 

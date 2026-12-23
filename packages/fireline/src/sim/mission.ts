@@ -50,8 +50,8 @@ import {
   type SupportPower,
   type UnitKind,
 } from './rules';
-import { computerSides, isAlly, isEnemy, sidesOf, startOf } from './sides';
-import { addBuilding, addUnit, isStructure, log, newAiMemory, setupOf, updateExplored } from './state';
+import { computerSides, isAlly, isEnemy, peopleOf, playedByPerson, sidesOf, startOf } from './sides';
+import { addBuilding, addUnit, exploredOf, isStructure, log, newAiMemory, setupOf, updateExplored } from './state';
 // round6:B. Heroes in free play: the revive cooldown for a skirmish hero that falls.
 import { HERO_REVIVE_TICKS, TICKS_PER_SECOND } from './rules';
 // round7:planet begin
@@ -80,6 +80,7 @@ import { rangerKinds } from './infantry';
 // Naval Command (round 12): Shore bombardment.
 import { bombardShip } from './navalcommand';
 import { BOMBARD_DAMAGE, BOMBARD_REACH, BOMBARD_SHELLS, BOMBARD_SPLASH, BOMBARD_TICKS } from './rules';
+import { tell } from './state';
 import { grantUpgrade, stealableUpgrade, upgradeNewUnit } from './research';
 // Spies (fireline-spies-design.md): an Intelligence Centre's analysts, and the Research Lab's secrets.
 import { intelActive } from './structures';
@@ -483,6 +484,28 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
 }
 
 /** Why side `owner` cannot call this power at (x, y) now, or null if it can. */
+/**
+ * What every other side a person plays hears of a support power: an enemy's (where `at` is given, only
+ * if that side has scouted the spot), and an ally's when there is anything to say. Side 0 alone outside
+ * online battles, exactly as the `else if (isEnemy(s, 0, owner))` messages it replaces.
+ */
+function warnOthers(
+  s: GameState,
+  owner: Owner,
+  at: [number, number] | null,
+  enemy: [string, 'info' | 'good' | 'bad'],
+  ally?: [string, 'info' | 'good' | 'bad'],
+): void {
+  for (const p of peopleOf(s)) {
+    if (p === owner) continue;
+    // Any side not an enemy hears the ally's message, as the else branch did (a power at peace included).
+    const m = isEnemy(s, p, owner) ? enemy : ally;
+    if (!m) continue;
+    if (at && isEnemy(s, p, owner) && exploredOf(s, p)?.[tileAt(s, Math.floor(at[0]), Math.floor(at[1]))] !== '1') continue;
+    tell(s, p, m[0], m[1]);
+  }
+}
+
 export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x: number, y: number): string | null {
   if (over(s)) return 'The battle is over';
   if (!(power in POWERS)) return 'No such power';
@@ -490,23 +513,26 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
   if (cd === undefined) return `${POWERS[power].name} is not available`;
   if (cd > 0) return `${POWERS[power].name} is not ready`;
   if (!Number.isFinite(x) || !Number.isFinite(y) || !onMap(s, Math.floor(x), Math.floor(y))) return 'Choose a point on the map';
+  // Ground this side has not scouted: never for a computer side, which sees the whole map (exploredOf null).
+  const seenBy = exploredOf(s, owner);
+  const unscouted = (k: number): boolean => seenBy !== null && seenBy[k] !== '1';
   if (power === 'paradrop' || /* Infantry Command (round 10) */ power === 'rangers') {
     // Paratroopers (and the Rangers) land on open ground the side has scouted (the computer sees the
     // whole map), never on top of the enemy's base.
     const tx = Math.floor(x);
     const ty = Math.floor(y);
-    if (owner === 0 && s.explored[tileAt(s, tx, ty)] !== '1') return power === 'rangers' ? 'The Rangers need ground you have scouted' : 'Paratroopers need ground you have scouted';
+    if (unscouted(tileAt(s, tx, ty))) return power === 'rangers' ? 'The Rangers need ground you have scouted' : 'Paratroopers need ground you have scouted';
     if (!passable(s, occupancy(s), tx, ty)) return 'Choose open ground for the drop';
     if (s.buildings.some(b => b.hp > 0 && isEnemy(s, owner, b.owner) && isStructure(b) && distToBuilding(x, y, b) <= PARADROP_CLEARANCE))
       return 'Too close to enemy structures for a drop';
   }
   // Air Command (round 9): the Air strike flies over ground the side has scouted (the computer sees the whole map).
-  if (power === 'airstrike' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Air strike needs ground you have scouted';
+  if (power === 'airstrike' && unscouted(tileAt(s, Math.floor(x), Math.floor(y)))) return 'The Air strike needs ground you have scouted';
   // Armour Command (round 11): the Smoke screen goes down on ground the side has scouted.
-  if (power === 'smoke' && owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'The Smoke screen needs ground you have scouted';
+  if (power === 'smoke' && unscouted(tileAt(s, Math.floor(x), Math.floor(y)))) return 'The Smoke screen needs ground you have scouted';
   // Naval Command (round 12): Shore bombardment on scouted ground within reach of one of the side's warships.
   if (power === 'bombard') {
-    if (owner === 0 && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] !== '1') return 'Shore bombardment needs ground you have scouted';
+    if (unscouted(tileAt(s, Math.floor(x), Math.floor(y)))) return 'Shore bombardment needs ground you have scouted';
     if (!bombardShip(s, owner, x, y)) return `Shore bombardment needs a warship within ${BOMBARD_REACH} tiles`;
   }
   return null;
@@ -558,7 +584,7 @@ export function gainHeroXp(s: GameState, u: Unit, amount: number): void {
   setMaxHp(u, after);
   u.hp = Math.min(after, u.hp + (after - before));
   s.effects.push({ id: s.nextId++, kind: 'levelup', x: u.x, y: u.y, at: s.tick, size: level });
-  if (u.owner === 0) log(s, `${unitSpecOf(s, u).name} reached level ${level}.`, 'good');
+  tell(s, u.owner, `${unitSpecOf(s, u).name} reached level ${level}.`, 'good');
 }
 
 /** Xp a hero earns for destroying this. */
@@ -578,7 +604,7 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
   const u = s.units.find(v => v.id === heroId)!;
   const h = u.hero!;
   const kind = u.kind as HeroKind;
-  const say = (text: string, tone: 'info' | 'good' | 'bad' = 'good') => owner === 0 && log(s, text, tone);
+  const say = (text: string, tone: 'info' | 'good' | 'bad' = 'good') => tell(s, owner, text, tone);
   if (kind === 'ace') {
     h.active = { kind: 'overdrive', until: s.tick + OVERDRIVE_TICKS };
     h.abilityCd = abilityCooldown(kind, h.level, h.talents);
@@ -634,6 +660,7 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     }
     case 'uplink':
       if (owner === 0) s.explored = '1'.repeat(s.mapW * s.mapH);
+      else if (exploredOf(s, owner) !== null) s.exploredBy = s.exploredBy!.map((e, o) => (o === owner ? '1'.repeat(s.mapW * s.mapH) : e));
       say('The Spy tapped the enemy Uplink: the whole map is revealed.');
       break;
     case 'factory':
@@ -668,7 +695,7 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
       if (stolen) {
         grantUpgrade(s, owner, stolen);
         say(`The Spy stole ${UPGRADES[stolen].name} from the enemy ${name}.`);
-        if (enemy === 0) log(s, `An enemy Spy stole ${UPGRADES[stolen].name} from our ${name}.`, 'bad');
+        tell(s, enemy, `An enemy Spy stole ${UPGRADES[stolen].name} from our ${name}.`, 'bad');
       } else {
         const r = s.players[enemy].research;
         if (r) r.progress = Math.floor(r.progress * (1 - Math.min(1, SPY_RESEARCH_SETBACK * boost)));
@@ -735,8 +762,9 @@ export function completeCapture(s: GameState, u: Unit, b: Building): void {
   delete b.forged;
   const c = buildingCentre(b);
   s.effects.push({ id: s.nextId++, kind: 'captured', x: c.x, y: c.y, at: s.tick, size: Math.max(BUILDINGS[b.kind].w, BUILDINGS[b.kind].h) });
-  if (u.owner === 0) log(s, `The Engineer captured the enemy ${buildingSpecOf(s, b).name}.`, 'good');
-  else if (from === 0) log(s, `Our ${buildingSpecOf(s, b).name} has been captured.`, 'bad');
+  tell(s, u.owner, `The Engineer captured the enemy ${buildingSpecOf(s, b).name}.`, 'good');
+  // Each side hears its own half: the taker the capture, the loser the loss.
+  tell(s, from, `Our ${buildingSpecOf(s, b).name} has been captured.`, 'bad');
   noteEvent(s, 'capture', b.kind, u.owner);
   const h = u.hero!;
   delete h.active;
@@ -807,13 +835,13 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
   // round7:planet begin. A planet battle's limited support power loses a use.
   spendSupport(s, owner, power);
   // round7:planet end
-  const say = (text: string) => owner === 0 && log(s, text, 'good');
+  const say = (text: string) => tell(s, owner, text, 'good');
   if (power === 'recon') {
-    // s.recon is what side 0 sees. The computer (side 1 in a skirmish) already sees the whole
-    // map, so its sweep reveals nothing to anyone and leaves no mark.
-    if (owner !== 0) return;
+    // s.recon is what the people see: side 0's sweeps carry no side, an online player's carry theirs.
+    // The computer already sees the whole map, so its sweep reveals nothing to anyone and leaves no mark.
+    if (!playedByPerson(s, owner)) return;
     const r = POWERS.recon.radius;
-    s.recon = [...(s.recon ?? []), [x, y, r, s.tick + RECON_TICKS]];
+    s.recon = [...(s.recon ?? []), owner === 0 ? [x, y, r, s.tick + RECON_TICKS] : [x, y, r, s.tick + RECON_TICKS, owner]];
     s.effects.push({ id: s.nextId++, kind: 'recon', x, y, at: s.tick, size: r });
     updateExplored(s);
     say('Recon sweep under way.');
@@ -840,9 +868,8 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
       shooter: 0,
     });
     s.effects.push({ id: s.nextId++, kind: 'missile', x, y, at: s.tick, size: r });
-    if (owner === 0) say('Missile launched.');
-    else if (isEnemy(s, 0, owner)) log(s, 'Enemy missile launch detected. Clear the marked area.', 'bad');
-    else log(s, 'Allied missile launched.', 'info');
+    say('Missile launched.');
+    warnOthers(s, owner, null, ['Enemy missile launch detected. Clear the marked area.', 'bad'], ['Allied missile launched.', 'info']);
     return;
   }
   if (power === 'cruise') {
@@ -865,8 +892,8 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
       shooter: 0,
     });
     s.effects.push({ id: s.nextId++, kind: 'cruise', x: from.x, y: from.y, x2: x, y2: y, at: s.tick, size: r });
-    if (owner === 0) say('Cruise missile away.');
-    else if (isEnemy(s, 0, owner)) log(s, 'Enemy cruise missile inbound.', 'bad');
+    say('Cruise missile away.');
+    warnOthers(s, owner, null, ['Enemy cruise missile inbound.', 'bad']);
     return;
   }
   if (power === 'smoke') {
@@ -874,8 +901,8 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     const r = POWERS.smoke.radius;
     s.smokes = [...(s.smokes ?? []), [x, y, r, s.tick + SMOKE_TICKS, owner]];
     s.effects.push({ id: s.nextId++, kind: 'smoke', x, y, at: s.tick, size: r });
-    if (owner === 0) say('Smoke screen laid.');
-    else if (isEnemy(s, 0, owner) && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] === '1') log(s, 'The enemy has laid smoke.', 'info');
+    say('Smoke screen laid.');
+    warnOthers(s, owner, [x, y], ['The enemy has laid smoke.', 'info']);
     return;
   }
   if (power === 'bombard') {
@@ -910,8 +937,8 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
       });
     }
     s.effects.push({ id: s.nextId++, kind: 'barrage', x, y, at: s.tick, size: r });
-    if (owner === 0) say('Shore bombardment on its way.');
-    else if (isEnemy(s, 0, owner) && s.explored[tileAt(s, Math.floor(x), Math.floor(y))] === '1') log(s, 'Enemy ships are shelling the shore.', 'bad');
+    say('Shore bombardment on its way.');
+    warnOthers(s, owner, [x, y], ['Enemy ships are shelling the shore.', 'bad']);
     return;
   }
   if (power === 'irondome') {
@@ -919,8 +946,8 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     const r = POWERS.irondome.radius;
     s.domes = [...(s.domes ?? []), [x, y, r, s.tick + IRON_DOME_TICKS, owner, IRON_DOME_SHOTS]];
     s.effects.push({ id: s.nextId++, kind: 'dome', x, y, at: s.tick, size: r });
-    if (owner === 0) say('Iron Dome is up.');
-    else if (isEnemy(s, 0, owner)) log(s, 'The enemy has raised an Iron Dome.', 'info');
+    say('Iron Dome is up.');
+    warnOthers(s, owner, null, ['The enemy has raised an Iron Dome.', 'info']);
     return;
   }
   if (power === 'airstrike') {
@@ -928,8 +955,8 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
     const home = baseCentre(s, owner);
     const planes = launchAirStrike(s, owner, home, x, y);
     s.effects.push({ id: s.nextId++, kind: 'airstrike', x, y, x2: planes[0]?.x ?? x, y2: planes[0]?.y ?? y, at: s.tick, size: POWERS.airstrike.radius });
-    if (owner === 0) say('Air strike inbound.');
-    else if (isEnemy(s, 0, owner)) log(s, 'Enemy aircraft on a strike run.', 'bad');
+    say('Air strike inbound.');
+    warnOthers(s, owner, null, ['Enemy aircraft on a strike run.', 'bad']);
     return;
   }
   if (power === 'rangers') {
@@ -941,21 +968,15 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
       u.settled = SETTLED_MAX;
     }
     s.effects.push({ id: s.nextId++, kind: 'paradrop', x, y, at: s.tick, size: units.length });
-    if (owner === 0) say('The Rangers are down and dug in.');
-    else if (isEnemy(s, 0, owner)) {
-      const k = tileAt(s, Math.floor(x), Math.floor(y));
-      if (s.explored[k] === '1') log(s, 'Enemy Rangers sighted.', 'bad');
-    }
+    say('The Rangers are down and dug in.');
+    warnOthers(s, owner, [x, y], ['Enemy Rangers sighted.', 'bad']);
     return;
   }
   if (power === 'paradrop') {
     const units = placeUnits(s, owner, PARADROP, x, y);
     s.effects.push({ id: s.nextId++, kind: 'paradrop', x, y, at: s.tick, size: units.length });
-    if (owner === 0) say('Paratroopers are down.');
-    else if (isEnemy(s, 0, owner)) {
-      const k = tileAt(s, Math.floor(x), Math.floor(y));
-      if (s.explored[k] === '1') log(s, 'Enemy paratroopers sighted.', 'bad');
-    }
+    say('Paratroopers are down.');
+    warnOthers(s, owner, [x, y], ['Enemy paratroopers sighted.', 'bad']);
     return;
   }
   if (power === 'barrage') {
@@ -1039,7 +1060,7 @@ export function noteFallen(s: GameState, u: Unit): void {
   if (u.hero && !s.mission && setupOf(s).heroes === true && setupOf(s).tech === 'advanced') {
     const p = s.players[u.owner];
     p.heroFallen = { ...p.heroFallen, [u.kind]: { at: s.tick + HERO_REVIVE_TICKS, xp: u.hero.xp } };
-    if (u.owner === 0) log(s, `${unitSpecOf(s, u).name} has fallen. Recruit again in ${HERO_REVIVE_TICKS / TICKS_PER_SECOND} seconds, at half price.`, 'bad');
+    tell(s, u.owner, `${unitSpecOf(s, u).name} has fallen. Recruit again in ${HERO_REVIVE_TICKS / TICKS_PER_SECOND} seconds, at half price.`, 'bad');
     return;
   }
   if (!u.hero || u.owner !== 0) return;

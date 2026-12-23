@@ -1,14 +1,15 @@
 import { CITIES, findCity } from './content';
 import { demandFactor } from './marketEvents';
 import type { ActiveMarketEvent, AiTradeNote, HouseTradeNote, MarketScarcity, PriceCauseKind, PriceCauseNote } from './types';
+import { randomId, type Rand } from './rng';
 
 /** How sharply one unit traded moves the local price. */
 /** How far one traded unit moves a city-good's scarcity multiplier. Exported since Phase 27 so
  * `sim/aiTrader.ts` can price its *own* expected market impact from the same constant rather than
  * hard-coding a second copy of it — see `SALE_IMPACT_FACTOR` there. */
 export const SCARCITY_STEP = 0.03;
-const SCARCITY_MIN = 0.5;
-const SCARCITY_MAX = 2;
+export const SCARCITY_MIN = 0.5;
+export const SCARCITY_MAX = 2;
 /** Fraction of the gap back to 1.0 (base price) that closes each week. Tuned so a full dump's
  * price crash mostly recovers within about a month (1 - 0.7^4 ≈ 76% closed after 4 weeks) rather
  * than the old 0.1 rate's ~34% — the previous rate left a depressed/inflated price sitting still
@@ -147,12 +148,12 @@ const BACKGROUND_FLOW_MAX = 0.08;
  * prices except the player's own trades, so without this a report would always still be true
  * by the time it arrived.
  */
-export function applyBackgroundFlows(scarcity: MarketScarcity): MarketScarcity {
+export function applyBackgroundFlows(scarcity: MarketScarcity, rand: Rand): MarketScarcity {
   const next: MarketScarcity = {};
   for (const cityId of Object.keys(scarcity)) {
     next[cityId] = {};
     for (const goodId of Object.keys(scarcity[cityId])) {
-      const delta = (Math.random() * 2 - 1) * BACKGROUND_FLOW_MAX;
+      const delta = (rand() * 2 - 1) * BACKGROUND_FLOW_MAX;
       next[cityId][goodId] = clamp(scarcity[cityId][goodId] + delta, SCARCITY_MIN, SCARCITY_MAX);
     }
   }

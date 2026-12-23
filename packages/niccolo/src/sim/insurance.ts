@@ -1,6 +1,7 @@
 import { ESCORT_RISK_MULTIPLIER } from './convoy';
 import { priceAt } from './market';
 import type { ActiveMarketEvent, Cargo, GameState, Insurance, MarketScarcity, Route, Vessel, VoyageLossEvent } from './types';
+import { randomId, type Rand } from './rng';
 
 /** Design doc §4: "Insurance is purchasable in Bruges/Venice/Genoa." */
 export const UNDERWRITING_CITIES = ['bruges', 'venice', 'genoa'];
@@ -76,6 +77,7 @@ export function resolveVoyageRisk(
   insurance: Insurance[],
   routes: Route[],
   week: number,
+  rand: Rand,
   /** Vessels riding with a paid convoy escort (Chapter 6) — their weekly risk is multiplied down,
    * never to zero. Optional and empty by default, so every campaign without a convoy takes exactly
    * the same path through this function as before it existed. */
@@ -89,13 +91,13 @@ export function resolveVoyageRisk(
     const baseRisk =
       (route.type === 'sea' ? SEA_RISK_PER_WEEK : LAND_RISK_PER_WEEK) + (route.seasonal ? SEASONAL_RISK_SURCHARGE : 0);
     const risk = escorted.has(vessel.id) ? baseRisk * ESCORT_RISK_MULTIPLIER : baseRisk;
-    if (Math.random() >= risk) continue;
+    if (rand() >= risk) continue;
 
     const goodIds = Object.keys(vessel.cargo).filter(id => (vessel.cargo[id] ?? 0) > 0);
     if (goodIds.length === 0) continue;
-    const goodId = goodIds[Math.floor(Math.random() * goodIds.length)];
+    const goodId = goodIds[Math.floor(rand() * goodIds.length)];
     const held = vessel.cargo[goodId];
-    const fraction = LOSS_FRACTION_MIN + Math.random() * (LOSS_FRACTION_MAX - LOSS_FRACTION_MIN);
+    const fraction = LOSS_FRACTION_MIN + rand() * (LOSS_FRACTION_MAX - LOSS_FRACTION_MIN);
     const lost = Math.max(1, Math.floor(held * fraction));
 
     const policy = insurance.find(i => i.vesselId === vessel.id);

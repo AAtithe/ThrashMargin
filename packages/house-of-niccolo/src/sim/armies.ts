@@ -35,6 +35,7 @@ import type {
 import {
   adjustFavour, cityName, earn, houseName, log, newId, roll, spend, strength, troopCount,
 } from './world';
+import { tell } from './world';
 
 export function armiesOn(s: GameState): boolean {
   return presetOf(s).armies;
@@ -454,7 +455,7 @@ function syncEscorts(s: GameState): void {
     const t = s.units.find(x => x.id === id);
     if (!t || t.owner !== u.owner || troopCount(u.troops) === 0) {
       u.task = { kind: 'none' };
-      if (u.owner === 'player') log(s, 'fleet', `${u.name} has no train to escort and waits for orders.`, 'info', u.at ?? u.to ?? undefined);
+      tell(s, u.owner, 'fleet', `${u.name} has no train to escort and waits for orders.`, 'info', u.at ?? u.to ?? undefined);
       continue;
     }
     if (t.passage && t.to && !u.passage) {

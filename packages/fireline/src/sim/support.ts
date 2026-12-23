@@ -9,7 +9,7 @@ import { IRON_DOME_CHANCE, IRON_DOME_LEAD, type Owner } from './rules';
 import { next } from './rng';
 import { interceptable } from './fortification';
 import { isEnemy } from './sides';
-import { alarm } from './state';
+import { alarm, alarmTo } from './state';
 import type { GameState, Projectile } from './types';
 
 /**
@@ -69,7 +69,7 @@ export function domeStep(s: GameState): void {
       const x = p.fromX + (p.toX - p.fromX) * f;
       const y = p.fromY + (p.toY - p.fromY) * f;
       s.effects.push({ id: s.nextId++, kind: 'intercept', x, y, x2: cx, y2: cy, at: s.tick, size: hit ? 1 : 0, weapon: p.weapon });
-      if (hit && owner === 0) alarm(s, 'irondome', 'Iron Dome shot down incoming fire.', 300, 'good');
+      if (hit) alarmTo(s, owner, 'irondome', 'Iron Dome shot down incoming fire.', 300, 'good');
     }
     if (left !== domes[i][5]) {
       // Tuples are never edited in place (cloneState shares them).

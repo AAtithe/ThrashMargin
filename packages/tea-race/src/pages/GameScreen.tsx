@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useGameHybrid } from '../hooks/useGameHybrid';
+import { useGameHybrid, type GameHook } from '../hooks/useGameHybrid';
+import type { OnlineInfo } from '../hooks/useGameMatch';
+import { MatchBar } from '../lib/MatchBar';
 import { useAiReplay } from '../hooks/useAiReplay';
 import { TumblingDice } from '../components/Motion';
 import { sourcesFor, planRoute, portName, goodName, PORT_BY_ID, PORTS } from '../sim/content';
@@ -66,10 +68,21 @@ import { compoundRefusal } from '../sim/composition';
 import { WAREHOUSE_LOTS, atWharf, earlyWord, establishmentAt, storeRefusal, takeRefusal, upgradesOn, warehouseAt } from '../sim/upgrades';
 import { IconWarehouse } from '../components/hud/HudIcons';
 
-export default function GameScreen() {
+/** A saved game (/game/:id), on this account or in this browser. */
+export default function SavedGame() {
   const { id } = useParams();
+  const game = useGameHybrid();
+  return <GameScreen id={id} game={game} online={null} />;
+}
+
+/**
+ * The game screen, for a saved game or an online match (pages/Match.tsx). Online, `online` names the
+ * captain this browser plays: only that captain's turn offers orders, and every other captain's turn
+ * reads as theirs, exactly as a computer captain's does offline.
+ */
+export function GameScreen({ id, game, online }: { id: string | undefined; game: GameHook; online: OnlineInfo | null }) {
   const navigate = useNavigate();
-  const { state, error, loadGame, dispatch } = useGameHybrid();
+  const { state, error, loadGame, dispatch } = game;
 
   const [selectedShipId, setSelectedShipId] = useState<string | null>(null);
   const [targetPort, setTargetPort] = useState<PortId | null>(null);
@@ -82,6 +95,8 @@ export default function GameScreen() {
   }, [id]);
 
   const captain = state?.captains[state.activeIndex] ?? null;
+  /** Whether this screen gives the active captain's orders: a human captain, and online, this browser's. */
+  const mine = !!captain && captain.kind === 'human' && (!online || captain.id === online.captainId);
   const myShips = useMemo(
     () => (state && captain ? state.ships.filter(s => s.ownerId === captain.id) : []),
     [state, captain],
@@ -123,7 +138,8 @@ export default function GameScreen() {
   // return, like every hook here.
   // The captain the screen is shown to: the captain at the helm when human, else the table's first
   // human (a computer seat's turn is never shown from its own side).
-  const viewerId = captain?.kind === 'human' ? captain.id : state?.captains.find(c => c.kind === 'human')?.id ?? null;
+  // Online, always this browser's own captain, whoever is at the helm.
+  const viewerId = online ? online.captainId : captain?.kind === 'human' ? captain.id : state?.captains.find(c => c.kind === 'human')?.id ?? null;
   const replay = useAiReplay(state);
 
   /**
@@ -147,7 +163,7 @@ export default function GameScreen() {
   const ordersRef = useRef<HTMLElement | null>(null);
 
   // Orders slide in once a human captain has rolled: that is the moment there is something to do.
-  const actKey = state && captain?.kind === 'human' && state.phase === 'act' ? `${state.turn}` : null;
+  const actKey = state && mine && state.phase === 'act' ? `${state.turn}` : null;
   useEffect(() => {
     if (actKey) openOrders(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -188,7 +204,8 @@ export default function GameScreen() {
   // Hooks live above the `if (!state)` bail-out below; one placed after it renders conditionally,
   // which typechecks, passes the harness, and blanks the screen.
   useEffect(() => {
-    if (tourOffered || !state || !captain) return;
+    // No guided run online: it would hold the table up while the others wait.
+    if (tourOffered || !state || !captain || online) return;
     if (captain.kind !== 'human' || state.phase === 'over' || state.round > 1 || state.turn > 1) return;
     setTourOffered(true);
     if (hasSeenGuidedTour()) return;
@@ -306,7 +323,7 @@ export default function GameScreen() {
     ships: boardView?.ships ?? [],
     captains: boardView?.captains ?? [],
     action: replay.frame?.action ?? null,
-    viewerId: captain?.kind === 'human' ? captain.id : null,
+    viewerId: online ? online.captainId : captain?.kind === 'human' ? captain.id : null,
   });
   // The ship's bell at the top of each of a human captain's turns.
   const bellKey = state && captain?.kind === 'human' && state.phase === 'roll' ? `${state.id}|${state.turn}` : null;
@@ -427,7 +444,7 @@ export default function GameScreen() {
   const replayCaptain = replay.frame ? view.captains.find(c => c.id === replay.frame!.captainId) ?? null : null;
   const replayText = replay.frame && replayCaptain ? replay.frame.text : null;
   const priceFor = priceLookup(state, captain?.id ?? '');
-  const isHuman = captain?.kind === 'human';
+  const isHuman = mine;
   const canAct = state.phase === 'act' && isHuman;
 
   const mustRoll = state.phase === 'roll' && isHuman;
@@ -481,7 +498,7 @@ export default function GameScreen() {
   /** A run the tour could teach from where the fleet stands right now, or null if there isn't one
    *  (nothing affordable, nothing reachable, or every ship at sea). Cheap enough to recompute. */
   const tourCandidate: TourPlan | null = (() => {
-    if (!captain || !isHuman || over) return null;
+    if (!captain || !isHuman || over || online) return null;
     const docked = myShips.find(sh => sh.location) ?? null;
     return docked ? planFirstRun(state, captain, docked, priceFor) : null;
   })();
@@ -1118,7 +1135,7 @@ export default function GameScreen() {
       ships={view.ships}
       captains={view.captains}
       selectedShipId={selectedShipId}
-      viewerId={captain?.id ?? null}
+      viewerId={online ? online.captainId : captain?.id ?? null}
       view={viewRect}
       onJump={jump}
       width={200}
@@ -1173,6 +1190,7 @@ export default function GameScreen() {
         wind={wind}
         over={over}
         phone={phone}
+        online={online ? { captainId: online.captainId } : null}
         menuExtras={
           <>
             <Button tone="quiet" onClick={() => setMinimapOpen(o => !o)} aria-pressed={minimapOpen}>
@@ -1224,6 +1242,26 @@ export default function GameScreen() {
           </>
         }
       />
+      {online && online.status === 'active' && (
+        <div style={{ padding: '0 1rem', borderBottom: `1px solid ${UI.rule}` }}>
+          <MatchBar
+            status={online.status}
+            mySeat={online.seat}
+            seats={online.seats}
+            turnSeat={online.turnSeat}
+            turnSeats={online.turnSeats}
+            turnSince={online.turnSince}
+            turnHours={online.turnHours}
+            serverTime={online.serverTime}
+            receivedAt={online.receivedAt}
+            nameOf={seat => online.seats.find(x => x.seat === seat)?.username ?? `seat ${seat + 1}`}
+            piece="captain"
+            onHandover={online.handover}
+            onLeave={online.leave}
+            idPrefix="tr"
+          />
+        </div>
+      )}
 
       {/* The era, when the game ramps up over time, is the resource bar's Stage counter (its
           popover says what the next stage brings); the strip that repeated it here is gone. */}
@@ -1250,7 +1288,7 @@ export default function GameScreen() {
           plannedRoute={plannedRoute}
           shipPoints={selectedShip && state.phase === 'act' && selectedShip.ownerId === captain?.id ? state.sailPoints[selectedShip.id] ?? 0 : null}
           pulse={boardEvents.pulse}
-          viewerId={captain?.id ?? null}
+          viewerId={viewerId}
           season={season}
           showPiracy={state.hazards?.piracy ?? false}
           race={chartRace}
@@ -1330,7 +1368,7 @@ export default function GameScreen() {
               ships={view.ships}
               captains={view.captains}
               selectedShipId={selectedShipId}
-              viewerId={captain?.id ?? null}
+              viewerId={online ? online.captainId : captain?.id ?? null}
               view={viewRect}
               onJump={jump}
               width={Math.max(140, Math.min(200, window.innerWidth - 175))}
@@ -1423,7 +1461,7 @@ export default function GameScreen() {
         )}
         {!ordersOpen && (
           <button type="button" className="tr-launcher tr-hud-card" style={{ ...launcher, right: 12 }} onClick={() => openOrders(true)}>
-            {captain?.kind === 'human' ? 'Your fleet and orders' : 'Fleets and log'}
+            {mine ? 'Your fleet and orders' : 'Fleets and log'}
             {awaiting.length > 0 && <span style={{ ...launcherNote, color: UI.warn }}>{awaiting.length} awaiting orders</span>}
           </button>
         )}
@@ -1437,7 +1475,7 @@ export default function GameScreen() {
           <PanelHead title="The exchange" onClose={() => setExchangeOpen(false)} />
           <div style={panelBody} className="tr-panel-body">
           {/* While the race is on it is the most important thing on the board, so it leads. */}
-            {race && <TeaRacePanel state={view} viewerId={captain?.id ?? null} />}
+            {race && <TeaRacePanel state={view} viewerId={viewerId} />}
             {state.rules === 'voyage' ? (
               <MarketBoard
                 state={view}
@@ -1458,7 +1496,7 @@ export default function GameScreen() {
               }}
             />
             )}
-            {!race && <TeaRacePanel state={view} viewerId={captain?.id ?? null} />}
+            {!race && <TeaRacePanel state={view} viewerId={viewerId} />}
             <CaptainsTable state={view} />
             <PortLedger
               contracts={state.contracts}
@@ -1479,7 +1517,7 @@ export default function GameScreen() {
           aria-hidden={!ordersOpen}
           aria-label="Your fleet and orders"
         >
-          <PanelHead title={captain?.kind === 'human' ? 'Your fleet and orders' : 'Fleets and log'} onClose={() => setOrdersOpen(false)} />
+          <PanelHead title={mine ? 'Your fleet and orders' : 'Fleets and log'} onClose={() => setOrdersOpen(false)} />
           <div style={panelBody} className="tr-panel-body">
           {captain && (
             <>
@@ -1561,7 +1599,7 @@ export default function GameScreen() {
             </>
           )}
 
-          <RivalFleets state={view} viewerId={captain?.id ?? null} />
+          <RivalFleets state={view} viewerId={viewerId} />
           <ChronicleLog log={view.log} captains={view.captains} />
           </div>
         </aside>
@@ -1654,8 +1692,10 @@ export default function GameScreen() {
                   )}
                 </>
               ) : (
-                <span style={{ ...bodySmall, color: UI.textFaint }}>
-                  {captain?.name} is taking their turn…
+                <span data-testid={online ? 'tr-waiting' : undefined} style={{ ...bodySmall, color: UI.textFaint }}>
+                  {online && captain?.kind === 'human'
+                    ? `${captain.name} has the turn. This screen moves on by itself when they end it; you can leave and come back.`
+                    : `${captain?.name} is taking their turn…`}
                 </span>
               )
           }
@@ -1836,13 +1876,19 @@ export default function GameScreen() {
         )}
       </main>
 
+      {online && error && (
+        <div role="alert" style={onlineAlert}>
+          {error}
+        </div>
+      )}
+
       {/* Notable events pop as cards so the game can be watched rather than read. Their stack is
           fixed to the window's foot and clears the command deck by itself: styles.css offsets it by
           --tr-deck-h, which the root above sets from the deck's measured height. */}
       <EventCards
         log={view.log}
         captains={view.captains}
-        viewerId={captain?.id ?? null}
+        viewerId={viewerId}
         inGazette={isHuman && captain && !over ? new Set(frontPage(state, captain).map(st => st.seq)) : undefined}
       />
 
@@ -2031,3 +2077,18 @@ function usePanelLayout() {
   }, []);
   return layout;
 }
+/** A refused or unsent online move: shown over the board, since the board has just been reloaded. */
+const onlineAlert: React.CSSProperties = {
+  position: 'fixed',
+  top: 64,
+  left: '50%',
+  transform: 'translateX(-50%)',
+  maxWidth: 'min(560px, calc(100vw - 24px))',
+  background: UI.panel,
+  border: `1px solid ${UI.bad}`,
+  color: UI.text,
+  padding: '0.5rem 0.8rem',
+  fontSize: '0.85rem',
+  zIndex: 45,
+  boxSizing: 'border-box',
+};

@@ -14,6 +14,7 @@ import type { LengthPreset } from '../planet/types';
 import { MISSIONS } from '../campaign/missions';
 import { ACT_TWO } from '../campaign/act2';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
+import OnlineBattles from '../components/OnlineBattles';
 import NoGameAccess from '../lib/NoGameAccess';
 import { Field } from '../lib/Kit';
 import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
@@ -764,13 +765,18 @@ export default function Lobby() {
             </div>
           )}
         </section>
+
+        <section id="fl-online-section" className="fl-lobby-section" aria-labelledby="fl-online-title">
+          <SectionHead num="06" kicker="Live" title="Online battles" id="fl-online-title" />
+          <OnlineBattles />
+        </section>
       </main>
       <PortalNav variant="footer" />
     </div>
   );
 }
 
-/** A numbered section heading: the lobby reads 01 Campaign, 02 War for the Planet, 03 Skirmish, 04 Daily challenge, 05 Your battles. */
+/** A numbered section heading: the lobby reads 01 Campaign, 02 War for the Planet, 03 Skirmish, 04 Daily challenge, 05 Your battles, 06 Online battles. */
 function SectionHead({ num, kicker, title, id, children }: { num: string; kicker: string; title: string; id: string; children?: ReactNode }) {
   return (
     <header className="fl-lobby-head">

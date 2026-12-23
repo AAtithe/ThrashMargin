@@ -5,6 +5,7 @@
 import { BUILDING, CITY, DIFFICULTY, GOOD_IDS, GOOD_VALUE, TROOP, TROOP_KINDS, UNIT, yearOf } from './content';
 import { next } from './rng';
 import type {
+  AiHouseId,
   Building, BuildingKind, Cargo, Chronicle, ChronicleKind, CityId, GameState, GoodId, HouseId, Troops, Unit, Warehouse,
 } from './types';
 
@@ -156,14 +157,38 @@ export function netWorth(s: GameState, owner: HouseId): number {
   return Math.round(v);
 }
 
+/** True for a house a person plays: the player's, and online each house in `s.people`. */
+export function isPerson(s: GameState, id: HouseId): boolean {
+  return id === 'player' || (!!s.people && s.people.includes(id as AiHouseId));
+}
+
+/** Every house people play: the player's first, then `s.people` in order. */
+export function personHouses(s: GameState): HouseId[] {
+  return s.people?.length ? ['player', ...s.people] : ['player'];
+}
+
+/**
+ * An entry for one house's chronicle: the player's as always (log), and online an entry marked `to` for
+ * another house a person plays (houseView shows each house only its own). For the computer's, nothing,
+ * exactly as the `if (owner === 'player') log(...)` it replaces.
+ */
+export function tell(
+  s: GameState, owner: HouseId, kind: ChronicleKind, text: string, tone: Chronicle['tone'] = 'info', city?: CityId, major = false,
+): void {
+  if (owner === 'player') return log(s, kind, text, tone, city, major);
+  if (!isPerson(s, owner)) return;
+  s.chronicle.unshift({ day: s.day, text, tone, kind, ...(city ? { city } : {}), to: owner });
+  if (s.chronicle.length > CHRONICLE_CAP) s.chronicle.length = CHRONICLE_CAP;
+}
+
 /** What each level of a bank adds to the Medici line. */
 export const BANK_CREDIT = 600;
 
 /** The Medici credit line: two fifths of what the house is worth, more for each bank it runs. */
-export function creditLimit(s: GameState): number {
-  const h = s.houses.player;
-  const worth = netWorth(s, 'player') + h.debt;
-  const banks = s.buildings.filter(b => b.owner === 'player' && b.kind === 'bank').reduce((n, b) => n + b.level, 0);
+export function creditLimit(s: GameState, owner: HouseId = 'player'): number {
+  const h = s.houses[owner];
+  const worth = netWorth(s, owner) + h.debt;
+  const banks = s.buildings.filter(b => b.owner === owner && b.kind === 'bank').reduce((n, b) => n + b.level, 0);
   const d = DIFFICULTY[s.difficulty];
   return Math.round((Math.max(2500, worth * 0.4) + banks * BANK_CREDIT + h.standing * 20) * d.credit);
 }
@@ -180,12 +205,12 @@ export function book(s: GameState, owner: HouseId, heading: string, amount: numb
   b.current[heading] = (b.current[heading] ?? 0) + amount;
 }
 
-/** Pay from the house's purse, drawing on credit (player) when the purse is empty. */
+/** Pay from the house's purse, drawing on credit (any house a person plays) when the purse is empty. */
 export function spend(s: GameState, owner: HouseId, amount: number, heading: string): void {
   book(s, owner, heading, -amount);
   const h = s.houses[owner];
   h.cash -= amount;
-  if (owner === 'player' && h.cash < 0) {
+  if (isPerson(s, owner) && h.cash < 0) {
     h.debt += -h.cash;
     h.cash = 0;
   }

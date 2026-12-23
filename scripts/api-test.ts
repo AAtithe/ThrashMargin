@@ -73,6 +73,14 @@ const claudeStub = http.createServer((req, res) => {
 });
 
 type Handler = (req: any, res: any) => unknown;
+
+/** Equal as JSON, ignoring key order (Postgres reorders jsonb keys) and undefined fields. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): string =>
+    JSON.stringify(JSON.parse(JSON.stringify(v ?? null)), (_k, x) =>
+      x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x);
+  return norm(a) === norm(b);
+}
 let handlers: Record<string, Handler>;
 
 let failures = 0;
@@ -181,9 +189,16 @@ async function resetDatabase(mode: 'fresh' | 'legacy') {
       DROP TABLE admin_audit;
       DROP TABLE rate_events;
       DROP TABLE portal_settings;
+      DROP TABLE match_checkpoints;
+      DROP TABLE match_actions;
+      DROP TABLE match_seats;
+      DROP TABLE matches;
       DROP TABLE fireline_daily;
       DROP TABLE outreach_sends;
       DROP TABLE outreach_contacts;
+      DROP TABLE ledger_cohort_answers;
+      DROP TABLE ledger_cohort_members;
+      DROP TABLE ledger_cohorts;
       CREATE TABLE player_stats (user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         games_played INTEGER NOT NULL DEFAULT 0, games_won INTEGER NOT NULL DEFAULT 0,
         games_lost INTEGER NOT NULL DEFAULT 0, avg_turns NUMERIC(6,2));
@@ -763,6 +778,117 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok(!(await wed('GET', A2, { id: P })).body.state.tasks.big, 'wedding: and not stored');
   }
 
+  // --- The ledger's cohorts: a group plays the same calls (packages/founders-ledger/api/game/cohort.ts) ---
+  {
+    const co = (method: string, op: string, token: string | undefined, query: Record<string, string> = {}, body?: unknown) =>
+      call(handlers.play, method, { kind: 'founders-ledger', cohort: op, ...query }, body, token);
+    const idOf = async (name: string) => (await admin.query('SELECT id FROM users WHERE username = $1', [name])).rows[0].id as string;
+    const TOM = T;
+    // Turned off for everyone above, then back on for ann alone: tom needs it again here.
+    await adminApi('PATCH', 'access', T, { id: await idOf('Tom'), game: 'founders_ledger', enabled: true });
+    ok((await co('GET', 'list', undefined)).status === 401, 'cohort: signed out is refused (401)');
+    ok((await co('GET', 'list', CA)).status === 403, 'cohort: an account without the game is refused (403)');
+    const empty = await co('GET', 'list', A2);
+    ok(empty.status === 200 && empty.body.cohorts.length === 0 && empty.body.decks.length === 4, 'cohort: none to begin with, four sets on offer');
+    ok((await co('POST', 'create', A2, {}, { name: '', deck: 'founding' })).status === 400, 'cohort: a name is required');
+    ok((await co('POST', 'create', A2, {}, { name: 'x'.repeat(61), deck: 'founding' })).status === 400, 'cohort: a name over 60 characters refused');
+    ok((await co('POST', 'create', A2, {}, { name: 'Leaders', deck: 'nope' })).status === 400, 'cohort: an unknown set refused');
+    ok((await co('GET', 'create', A2)).status === 405, 'cohort: create is POST only');
+    const made = await co('POST', 'create', A2, {}, { name: '  Leadership   team ', deck: 'founding' });
+    ok(made.status === 201 && typeof made.body.id === 'string', 'cohort: ann starts one');
+    const C = made.body.id as string;
+    const annView = await co('GET', 'view', A2, { id: C });
+    ok(annView.status === 200 && annView.body.cohort.name === 'Leadership team' && annView.body.cohort.role === 'owner' && annView.body.cohort.size === 1, 'cohort: she owns it, its name tidied, and is its only member');
+    ok(annView.body.cohort.people?.length === 1 && annView.body.cohort.people[0].you === true, 'cohort: the owner sees who is in it');
+
+    // An id alone reveals nothing.
+    ok((await co('GET', 'view', TOM, { id: C })).status === 404, 'cohort: another account cannot open it by its id');
+    ok((await co('POST', 'answer', TOM, { id: C }, { card: 'inbox', pick: 2 })).status === 404, 'cohort: nor answer in it');
+    ok((await co('POST', 'add', TOM, { id: C }, { username: 'Tom' })).status === 404, 'cohort: nor add himself');
+    ok((await co('POST', 'delete', TOM, { id: C })).status === 404, 'cohort: nor delete it');
+    ok((await co('GET', 'view', A2, { id: 'not-a-uuid' })).status === 404, 'cohort: a malformed id is 404');
+    ok((await co('GET', 'list', TOM)).body.cohorts.length === 0, 'cohort: and it is not on his list');
+
+    // The owner adds people by username.
+    ok((await co('POST', 'add', A2, { id: C }, { username: 'nobody-here' })).status === 404, 'cohort: an unknown username is 404');
+    ok((await co('POST', 'add', A2, { id: C }, {})).status === 400, 'cohort: a username is required');
+    ok((await co('POST', 'add', A2, { id: C }, { username: 'ann' })).status === 409, 'cohort: the owner is already in it');
+    const added = await co('POST', 'add', A2, { id: C }, { username: 'Tom' });
+    ok(added.status === 200 && added.body.cohort.size === 2, 'cohort: tom added');
+    ok((await co('POST', 'add', A2, { id: C }, { username: 'TOM' })).status === 409, 'cohort: adding him twice is 409');
+    const carolAdded = await co('POST', 'add', A2, { id: C }, { username: 'carol' });
+    const carolRow = carolAdded.body.cohort.people.find((p: any) => p.username === 'carol');
+    ok(carolAdded.status === 200 && carolRow && carolRow.hasAccess === false, 'cohort: carol added, and the owner is told she lacks the game');
+    ok((await co('GET', 'view', CA, { id: C })).status === 403, 'cohort: and carol is refused until it is turned on (403)');
+    await adminApi('PATCH', 'access', T, { id: await idOf('carol'), game: 'founders_ledger', enabled: true });
+    const tomList = await co('GET', 'list', TOM);
+    ok(tomList.body.cohorts.length === 1 && tomList.body.cohorts[0].role === 'member' && tomList.body.cohorts[0].ownerName === 'ann' && tomList.body.cohorts[0].calls === 10, 'cohort: tom sees it on his list, as a member, ten calls');
+    const tomView = await co('GET', 'view', TOM, { id: C });
+    ok(tomView.status === 200 && tomView.body.cohort.people === undefined && tomView.body.cohort.size === 3, 'cohort: a member sees the count, not the list of people');
+    ok((await co('POST', 'add', TOM, { id: C }, { username: 'dave' })).status === 403, 'cohort: a member cannot add people');
+    ok((await co('POST', 'remove', TOM, { id: C }, { username: 'ann' })).status === 403, 'cohort: nor remove anyone');
+    ok((await co('POST', 'delete', TOM, { id: C })).status === 403, 'cohort: nor delete it');
+
+    // Answers: checked, final, and the group's results only once three have answered.
+    ok((await co('POST', 'answer', A2, { id: C }, { card: 's-ops1', pick: 0 })).status === 400, 'cohort: a call from another set refused');
+    ok((await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: 3 })).status === 400, 'cohort: an option past the last refused');
+    ok((await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: '1' })).status === 400, 'cohort: an option must be a number');
+    ok((await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: -1 })).status === 400, 'cohort: a negative option refused');
+    ok((await co('GET', 'answer', A2, { id: C })).status === 405, 'cohort: answer is POST only');
+    const a1 = await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: 2 });
+    ok(a1.status === 200 && a1.body.cohort.answers.inbox === 2, 'cohort: ann answers the first call');
+    ok(a1.body.cohort.results.inbox.answered === 1 && a1.body.cohort.results.inbox.waiting === 2 && !a1.body.cohort.results.inbox.counts, 'cohort: alone, she sees only that two more answers are needed');
+    const again = await co('POST', 'answer', A2, { id: C }, { card: 'inbox', pick: 0 });
+    ok(again.status === 409 && again.body.cohort.answers.inbox === 2, 'cohort: an answer is final; a second is refused and the first stands');
+    ok(!tomView.body.cohort.results.inbox, 'cohort: before answering, tom sees nothing of the call');
+    const t1 = await co('POST', 'answer', TOM, { id: C }, { card: 'inbox', pick: 0 });
+    ok(t1.status === 200 && t1.body.cohort.results.inbox.waiting === 1 && !t1.body.cohort.results.inbox.counts, 'cohort: two answers still hide the split');
+    ok(!(await co('GET', 'view', CA, { id: C })).body.cohort.results.inbox, 'cohort: carol, not yet answered, sees no results');
+    const c1 = await co('POST', 'answer', CA, { id: C }, { card: 'inbox', pick: 2 });
+    const r = c1.body.cohort.results.inbox;
+    ok(c1.status === 200 && r.answered === 3 && JSON.stringify(r.counts) === '[1,0,2]', `cohort: at three, the split shows (got ${JSON.stringify(r)})`);
+    ok(JSON.stringify(r.names) === '[[],[],[]]', 'cohort: and no names, since nobody chose to show theirs');
+    ok(JSON.stringify((await co('GET', 'view', A2, { id: C })).body.cohort.results.inbox.counts) === '[1,0,2]', 'cohort: ann now sees the same split');
+    ok(!(await co('GET', 'view', A2, { id: C })).body.cohort.results.knock, 'cohort: and nothing of a call she has not answered');
+    // Names: only for those who opt in, and "You" for the caller.
+    ok((await co('POST', 'name', TOM, { id: C }, { show: 'yes' })).status === 400, 'cohort: show must be true or false');
+    const shown = await co('POST', 'name', TOM, { id: C }, { show: true });
+    ok(shown.status === 200 && shown.body.cohort.showName === true && JSON.stringify(shown.body.cohort.results.inbox.names) === '[["You"],[],[]]', 'cohort: tom shows his name and sees himself as You');
+    const annSees = (await co('GET', 'view', A2, { id: C })).body.cohort.results.inbox.names;
+    ok(JSON.stringify(annSees) === '[["Tom"],[],[]]', `cohort: ann sees tom's name beside his choice, and nobody else's (got ${JSON.stringify(annSees)})`);
+    ok((await co('POST', 'name', TOM, { id: C }, { show: false })).body.cohort.results.inbox.names[0].length === 0, 'cohort: and he can hide it again');
+    const people = (await co('GET', 'view', A2, { id: C })).body.cohort.people;
+    ok(people.find((p: any) => p.username === 'Tom').answered === 1, 'cohort: the owner sees how far each person has got');
+
+    // Leaving and removal take a person's answers with them.
+    ok((await co('POST', 'leave', A2, { id: C })).status === 409, 'cohort: the owner cannot leave (she deletes it instead)');
+    ok((await co('POST', 'leave', CA, { id: C })).status === 200, 'cohort: carol leaves');
+    const afterLeave = (await co('GET', 'view', A2, { id: C })).body.cohort;
+    ok(afterLeave.size === 2 && afterLeave.results.inbox.answered === 2 && !afterLeave.results.inbox.counts, 'cohort: her answer goes with her, and the call drops back under three');
+    ok((await co('GET', 'view', CA, { id: C })).status === 404, 'cohort: and she sees nothing of it');
+    ok((await admin.query('SELECT COUNT(*)::int AS n FROM ledger_cohort_answers WHERE user_id = $1', [await idOf('carol')])).rows[0].n === 0, 'cohort: none of her answers are kept');
+    ok((await co('POST', 'remove', A2, { id: C }, { username: 'ann' })).status === 409, 'cohort: the owner cannot remove herself');
+    ok((await co('POST', 'remove', A2, { id: C }, { username: 'carol' })).status === 404, 'cohort: removing someone not in it is 404');
+    const removed = await co('POST', 'remove', A2, { id: C }, { username: 'Tom' });
+    ok(removed.status === 200 && removed.body.cohort.size === 1, 'cohort: the owner removes tom');
+    ok((await co('GET', 'list', TOM)).body.cohorts.length === 0, 'cohort: and it leaves his list');
+
+    // Limits: ten cohorts an owner.
+    const more = [];
+    for (let i = 0; i < 9; i++) more.push((await co('POST', 'create', A2, {}, { name: `Group ${i}`, deck: 'ops' })).status);
+    ok(more.every(s => s === 201), 'cohort: ten cohorts allowed');
+    ok((await co('POST', 'create', A2, {}, { name: 'One more', deck: 'sales' })).status === 409, 'cohort: an eleventh refused');
+    const mine = (await co('GET', 'list', A2)).body.cohorts as { id: string; calls: number }[];
+    ok(mine.length === 10 && mine.some(c => c.calls === 12), 'cohort: all ten listed, the operations set at twelve calls');
+    for (const m of mine.filter(c => c.id !== C)) await co('POST', 'delete', A2, { id: m.id });
+    // Deleting takes the members and answers with it.
+    ok((await co('POST', 'delete', A2, { id: C })).status === 200, 'cohort: the owner deletes it');
+    ok((await co('GET', 'view', A2, { id: C })).status === 404, 'cohort: and it is gone');
+    const left = await admin.query('SELECT (SELECT COUNT(*) FROM ledger_cohorts)::int + (SELECT COUNT(*) FROM ledger_cohort_members)::int + (SELECT COUNT(*) FROM ledger_cohort_answers)::int AS n');
+    ok(left.rows[0].n === 0, 'cohort: no cohort, member or answer row is left behind');
+    await adminApi('PATCH', 'access', T, { id: await idOf('carol'), game: 'founders_ledger', enabled: false });
+  }
+
   // --- The ledger's coach (Claude) -------------------------------------------------------------------
   const coach = (method: string, task: string, token: string | undefined, body?: unknown) =>
     call(handlers.play, method, { kind: 'founders-ledger', coach: task }, body, token);
@@ -1209,6 +1335,832 @@ async function suite(mode: 'fresh' | 'legacy') {
   ok(reset2.status === 200, 'reset: carol reset by admin');
   ok((await call(handlers.profile, 'GET', {}, undefined, changed.body.token)).status === 401, 'reset: signs the player out everywhere');
 
+  // --- Matches (shared/portal/server/matches.ts) -------------------------------------------------------
+  // No endpoint uses these yet, so the library is driven directly, with a toy game standing in for a
+  // real one: seats take turns adding 1 to 3 to a running total, and the match ends at 10 or more.
+  let mid = '';
+  let seatOf: Record<string, number> = {};
+  let annHosts: any;
+  {
+  const M = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/matches'));
+  const { getDb } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db'));
+  const mdb = getDb();
+  type Toy = { turn: number; seats: number; total: number };
+  const toyRules = {
+    apply(st: Toy, seat: number, a: any) {
+      if (seat !== st.turn || !Number.isInteger(a?.add) || a.add < 1 || a.add > 3) return st;
+      return { ...st, total: st.total + a.add, turn: (st.turn + 1) % st.seats };
+    },
+    finished: (st: Toy) => st.total >= 10,
+    view: (st: Toy, seat: number) => ({ ...st, you: seat }),
+  };
+  const build = (_cfg: unknown, seats: { seat: number }[]) => ({ turn: 0, seats: seats.length, total: 0 });
+  const tomId = tom.body.userId as string;
+  const carolId = carolLogin.body.userId as string;
+  const G = 'tea_race';
+
+  ok((await M.createMatch(mdb, { game: G, hostId: tomId, seats: 1, config: {} })).reason === 'bad_seats', 'matches: one seat refused');
+  ok((await M.createMatch(mdb, { game: G, hostId: tomId, seats: 9, config: {} })).reason === 'bad_seats', 'matches: nine seats refused');
+  const made = await M.createMatch(mdb, { game: G, hostId: tomId, seats: 3, config: { seed: 7 } });
+  ok(made.ok && /^[A-HJ-NP-Z2-9]{8}$/.test(made.inviteCode), `matches: created with a readable invite code (${made.inviteCode})`);
+  mid = made.id as string;
+  const tomView = await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, rules: toyRules });
+  ok(tomView?.status === 'lobby' && tomView.seat === 0 && tomView.seats.length === 3 && tomView.state === null, 'matches: host in seat 0 of a lobby, no state yet');
+  ok(tomView?.inviteCode === made.inviteCode, 'matches: the lobby shows its invite code to a seated player');
+  ok((await M.getMatch(mdb, { game: G, matchId: mid, userId: annId, rules: toyRules })) === null, 'matches: an account not seated cannot read it');
+  ok((await M.getMatch(mdb, { game: 'steady_eddie', matchId: mid, userId: tomId, rules: toyRules })) === null, 'matches: another game cannot reach it by id');
+  ok((await M.getMatch(mdb, { game: G, matchId: 'not-a-uuid', userId: tomId, rules: toyRules })) === null, 'matches: a malformed id is simply not found');
+  ok(M.cleanInviteCode(` ${made.inviteCode.slice(0, 4).toLowerCase()}-${made.inviteCode.slice(4)} `) === made.inviteCode, 'matches: an invite code typed loosely is understood');
+  ok(M.cleanInviteCode('ABCD0OIL') === null && M.cleanInviteCode(42) === null, 'matches: a code that cannot be one is refused');
+
+  ok((await M.joinMatch(mdb, { game: 'steady_eddie', code: made.inviteCode, userId: annId })).reason === 'not_found', 'matches: a code only works in its own game');
+  const annJoin = await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: annId });
+  ok(annJoin.ok && annJoin.seat === 1, 'matches: ann joins seat 1');
+  const again = await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: annId });
+  ok(again.ok && again.seat === 1, 'matches: joining twice keeps the same seat');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build, rules: toyRules })).reason === 'seats_open', 'matches: cannot start with a seat open');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: annId, build, rules: toyRules })).reason === 'not_host', 'matches: only the host starts');
+  const left = await M.leaveLobby(mdb, { game: G, matchId: mid, userId: annId });
+  ok(left.ok && !left.deleted, 'matches: a guest leaving the lobby frees the seat');
+  // Two joining at once: both seated, in different seats.
+  const [j1, j2] = await Promise.all([
+    M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: annId }),
+    M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: carolId }),
+  ]);
+  ok(j1.ok && j2.ok && j1.seat !== j2.seat && [1, 2].includes(j1.seat) && [1, 2].includes(j2.seat), 'matches: two joining at once get different seats');
+  const outsider = await auth('register', { username: 'mallory', email: 'mallory@x.test', password: 'secret11' }, '10.4.4.4');
+  ok(outsider.status === 201, 'matches: a fourth account registered');
+  const outsiderId = outsider.body.userId as string;
+  ok((await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: outsiderId })).reason === 'full', 'matches: a full lobby refuses another player');
+  ok((await M.applyMatchAction(mdb, { game: G, matchId: mid, userId: tomId, action: { add: 1 }, rules: toyRules })).reason === 'not_active', 'matches: no actions before the start');
+
+  const started = await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build, rules: toyRules });
+  ok(started.ok, 'matches: host starts a full lobby');
+  ok((await M.startMatch(mdb, { game: G, matchId: mid, userId: tomId, build, rules: toyRules })).reason === 'started', 'matches: cannot start twice');
+  ok((await M.joinMatch(mdb, { game: G, code: made.inviteCode, userId: outsiderId })).reason === 'not_found', 'matches: the invite code dies once the match starts');
+  ok((await M.leaveLobby(mdb, { game: G, matchId: mid, userId: carolId })).reason === 'started', 'matches: leaving a running match is not yet a rule');
+  seatOf = { [tomId]: 0, [annId]: j1.seat, [carolId]: j2.seat };
+  const bySeat = Object.fromEntries(Object.entries(seatOf).map(([u, s]) => [s, u]));
+
+  const act = (userId: string, action: unknown, expectedVersion?: number) =>
+    M.applyMatchAction(mdb, { game: G, matchId: mid, userId, action, expectedVersion, rules: toyRules });
+  ok((await act(bySeat[1], { add: 1 })).reason === 'illegal', 'matches: acting out of turn refused');
+  ok((await act(tomId, { add: 9 })).reason === 'illegal', 'matches: an illegal action refused');
+  ok((await act(tomId, [1])).reason === 'illegal' && (await act(tomId, 'add')).reason === 'illegal', 'matches: an action that is not an object refused');
+  ok((await act(tomId, { add: 1, pad: 'x'.repeat(20_000) })).reason === 'too_large', 'matches: an oversized action refused');
+  ok((await act(outsiderId, { add: 1 })).reason === 'not_found', 'matches: an account not seated cannot act');
+  const before = await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, rules: toyRules });
+  ok((await act(tomId, { add: 2 }, before.version - 1)).reason === 'stale', 'matches: an action on an out-of-date board refused');
+  const first = await act(tomId, { add: 2 }, before.version);
+  ok(first.ok && first.seq === 1 && first.state.total === 2 && first.state.you === 0, 'matches: a legal action applied, logged as 1, seen through the seat view');
+  ok((await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, sinceVersion: first.version, rules: toyRules })) === 'unchanged', 'matches: polling at the current version answers unchanged');
+  const annSees = await M.getMatch(mdb, { game: G, matchId: mid, userId: annId, sinceVersion: before.version, rules: toyRules });
+  ok(annSees !== 'unchanged' && annSees.state.total === 2 && annSees.state.you === seatOf[annId], 'matches: the other players see the move, each through their own view');
+  ok(annSees.inviteCode === null, 'matches: a running match shows no invite code');
+  // The same player firing the same move twice at once: one applies, the other is out of turn.
+  const [r1, r2] = await Promise.all([act(bySeat[1], { add: 3 }), act(bySeat[1], { add: 3 })]);
+  ok([r1, r2].filter(r => r.ok).length === 1, 'matches: two copies of one move at once apply exactly once');
+  ok((await M.matchLog(mdb, { game: G, matchId: mid, userId: tomId })) === null, 'matches: the action log is closed while the match runs');
+  for (const [u, n] of [[bySeat[2], 3], [tomId, 1]] as const) await act(u, { add: n });
+  const end = await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, rules: toyRules });
+  if (end.status !== 'finished') await act(bySeat[end.state.turn], { add: 3 });
+  const done = await M.getMatch(mdb, { game: G, matchId: mid, userId: tomId, rules: toyRules });
+  ok(done.status === 'finished' && done.state.total >= 10, 'matches: the match finishes when the rules say so');
+  ok((await act(bySeat[done.state.turn], { add: 1 })).reason === 'not_active', 'matches: no actions after the end');
+  const log = await M.matchLog(mdb, { game: G, matchId: mid, userId: annId });
+  ok(Array.isArray(log) && log.map((l: any) => l.seq).join() === log.map((_: unknown, i: number) => i + 1).join(), 'matches: the log is numbered 1, 2, 3 with no gaps');
+  const replay = log.reduce((st: Toy, l: any) => toyRules.apply(st, l.seat, l.action), build(null, [{ seat: 0 }, { seat: 1 }, { seat: 2 }]));
+  ok(replay.total === done.state.total && replay.turn === done.state.turn, 'matches: replaying the log rebuilds the final state');
+  ok((await M.matchLog(mdb, { game: G, matchId: mid, userId: outsiderId })) === null, 'matches: the log is closed to accounts not seated');
+  const listed = await M.listMatches(mdb, { game: G, userId: annId });
+  ok(listed.length === 1 && listed[0].id === mid && listed[0].players.length === 3 && !listed[0].isHost, 'matches: listed for a seated player with every name');
+  ok((await M.listMatches(mdb, { game: 'steady_eddie', userId: annId })).length === 0, 'matches: listed per game');
+
+  // The host leaving a lobby closes it; the per-game cap on open matches.
+  const short = await M.createMatch(mdb, { game: G, hostId: tomId, seats: 2, config: {} });
+  ok((await M.leaveLobby(mdb, { game: G, matchId: short.id, userId: tomId })).deleted === true, 'matches: the host leaving deletes the lobby');
+  ok((await M.getMatch(mdb, { game: G, matchId: short.id, userId: tomId, rules: toyRules })) === null, 'matches: the closed lobby is gone');
+  for (let i = 0; i < M.MAX_OPEN_MATCHES; i++) await M.createMatch(mdb, { game: G, hostId: carolId, seats: 2, config: {} });
+  ok((await M.createMatch(mdb, { game: G, hostId: carolId, seats: 2, config: {} })).reason === 'limit', `matches: an ${M.MAX_OPEN_MATCHES + 1}th open match in one game refused`);
+  ok((await M.createMatch(mdb, { game: 'steady_eddie', hostId: carolId, seats: 2, config: {} })).ok, 'matches: the cap is per game');
+  annHosts = await M.createMatch(mdb, { game: G, hostId: annId, seats: 2, config: {} });
+  ok((await M.joinMatch(mdb, { game: G, code: annHosts.inviteCode, userId: carolId })).reason === 'limit', 'matches: joining counts against the cap too');
+  await admin.query(`DELETE FROM matches WHERE host_id = $1 AND status = 'lobby'`, [carolId]);
+
+  // --- A game played in rounds: every seat sends its orders for the same round, in any order -------
+  // (Banco's week, multiplayer-scope.md §4.3). A made-up game: each seat sends a number once a round;
+  // when every seat has, the round resolves. turnOf names every seat still to send.
+  {
+    type Round = { round: number; sent: (number | null)[]; ai: boolean[]; total: number };
+    const resolve = (st: Round): Round => (st.sent.every(x => x !== null)
+      ? { round: st.round + 1, sent: st.sent.map(() => null), ai: st.ai, total: st.total + st.sent.reduce((a: number, b) => a + (b ?? 0), 0) }
+      : st);
+    const roundRules = {
+      apply(st: Round, seat: number, a: any) {
+        if (st.ai[seat] || st.sent[seat] !== null || !Number.isInteger(a?.add) || a.add < 1 || a.add > 3) return st;
+        return resolve({ ...st, sent: st.sent.map((x, i) => (i === seat ? a.add : x)) });
+      },
+      finished: (st: Round) => st.total >= 100,
+      // A seat's own orders are its own; of the others it sees only that they have sent.
+      view: (st: Round, seat: number) => ({ ...st, sent: st.sent.map((x, i) => (i === seat ? x : x === null ? null : 'sent')) }),
+      turnOf: (st: Round) => ({ seats: st.sent.map((x, i) => (x === null && !st.ai[i] ? i : -1)).filter(i => i >= 0), key: `r${st.round}` }),
+      retire(st: Round, seat: number) {
+        if (st.ai[seat]) return st;
+        return resolve({ ...st, ai: st.ai.map((x, i) => x || i === seat), sent: st.sent.map((x, i) => (i === seat && x === null ? 1 : x)) });
+      },
+      title: () => 'Rounds',
+    };
+    const RG = 'tea_race';
+    const made = await M.createMatch(mdb, { game: RG, hostId: tomId, seats: 3, config: {}, turnHours: 24 });
+    ok(made.ok, 'rounds: a three-seat match is created');
+    const rid = made.id as string;
+    await M.joinMatch(mdb, { game: RG, code: made.inviteCode, userId: annId });
+    await M.joinMatch(mdb, { game: RG, code: made.inviteCode, userId: carolId });
+    const buildRound = (_c: unknown, seats: unknown[]) => ({ round: 1, sent: seats.map(() => null), ai: seats.map(() => false), total: 0 });
+    ok((await M.startMatch(mdb, { game: RG, matchId: rid, userId: tomId, build: buildRound, rules: roundRules })).ok, 'rounds: started');
+    const get = (userId: string) => M.getMatch(mdb, { game: RG, matchId: rid, userId, rules: roundRules });
+    const listed = async (userId: string) => (await M.listMatches(mdb, { game: RG, userId })).find((x: any) => x.id === rid);
+    const act = (userId: string, add: number) => M.applyMatchAction(mdb, { game: RG, matchId: rid, userId, action: { add }, rules: roundRules });
+    const seatOfR: Record<string, number> = {};
+    for (const s2 of (await get(tomId)).seats) seatOfR[s2.userId] = s2.seat;
+    const [sTom, sAnn, sCarol] = [seatOfR[tomId], seatOfR[annId], seatOfR[carolId]];
+
+    let m = await get(tomId);
+    ok(JSON.stringify(m.turnSeats) === '[0,1,2]' && m.turnSeat === 0, `rounds: every seat is waited on at the start (${JSON.stringify(m.turnSeats)})`);
+    ok((await listed(tomId))?.yourTurn && (await listed(annId))?.yourTurn && (await listed(carolId))?.yourTurn, 'rounds: every list says it is their turn');
+    const since1 = m.turnSince;
+
+    const r1 = await act(annId, 2);
+    ok(r1.ok && JSON.stringify(r1.turnSeats) === JSON.stringify([sTom, sCarol].sort()), `rounds: ann sends and drops off the list (${JSON.stringify(r1.ok && r1.turnSeats)})`);
+    ok(r1.ok && r1.turnSince === since1, 'rounds: the others\' clock runs on: the round has not changed');
+    ok((await listed(annId))?.yourTurn === false && (await listed(tomId))?.yourTurn === true, 'rounds: ann\'s list says waiting; Tom\'s still says his turn');
+    ok((await act(annId, 3)).reason === 'illegal', 'rounds: ann cannot send twice in a round');
+    m = await get(tomId);
+    ok(m.state.sent[sAnn] === 'sent' && m.state.sent[sTom] === null, 'rounds: Tom sees that ann has sent, not what');
+    ok((await get(annId)).state.sent[sAnn] === 2, 'rounds: ann sees her own orders');
+
+    await act(tomId, 1);
+    const r3 = await act(carolId, 3);
+    m = await get(carolId);
+    ok(r3.ok && m.state.round === 2 && m.state.total === 6, `rounds: with the last orders in, the round resolves (round ${m.state.round}, total ${m.state.total})`);
+    ok(JSON.stringify(m.turnSeats) === '[0,1,2]', 'rounds: a new round waits on everyone again');
+    const sinceRow = await admin.query(`SELECT turn_key FROM matches WHERE id = $1`, [rid]);
+    ok(sinceRow.rows[0].turn_key === 'r2', 'rounds: the new round has its own key, so a new clock');
+
+    // Reminders go to every seat still to send, once a round, and not to one that has sent.
+    await act(annId, 1);
+    await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '13 hours' WHERE id = $1`, [rid]);
+    process.env.RESEND_API_KEY = 're_test';
+    process.env.OUTREACH_FROM = 'Tom Stanley <tom@games.test>';
+    const N = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/turnNudges'));
+    const sent: any[] = [];
+    const stubSend = async (emails: any[]) => { sent.push(...emails); return emails.map(() => 'x'); };
+    await N.runTurnNudges(mdb, new Date(), 'https://games.test', stubSend);
+    const ours = () => sent.filter(e => String(e.html).includes(rid));
+    const emailOf = async (uid: string) => (await admin.query(`SELECT email FROM users WHERE id = $1`, [uid])).rows[0].email;
+    const to = ours().map(e => e.to).sort();
+    ok(JSON.stringify(to) === JSON.stringify([await emailOf(tomId), await emailOf(carolId)].sort()), `rounds: a reminder to each seat still to send, none to ann (${to.join(',')})`);
+    await N.runTurnNudges(mdb, new Date(), 'https://games.test', stubSend);
+    ok(ours().length === 2, 'rounds: and only once a round');
+    const failing = async () => { throw new Error('down'); };
+    await admin.query(`UPDATE match_seats SET nudged_key = NULL WHERE match_id = $1`, [rid]);
+    const failed = await N.runTurnNudges(mdb, new Date(), 'https://games.test', failing);
+    const keys = await admin.query(`SELECT seat, nudged_key FROM match_seats WHERE match_id = $1 ORDER BY seat`, [rid]);
+    ok(failed.status === 'failed' && keys.rows.every((r: any) => r.nudged_key === null), 'rounds: a failed send is undone for every seat it claimed');
+    delete process.env.RESEND_API_KEY;
+    delete process.env.OUTREACH_FROM;
+
+    // Past the limit, a seat still waited on may be handed to the computer; one that has sent may not.
+    await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '25 hours' WHERE id = $1`, [rid]);
+    ok((await M.retireSeat(mdb, { game: RG, matchId: rid, userId: tomId, why: 'timeout', seat: sAnn, rules: roundRules })).reason === 'illegal',
+      'rounds: a seat that has sent its orders cannot be timed out');
+    const ho = await M.retireSeat(mdb, { game: RG, matchId: rid, userId: tomId, why: 'timeout', seat: sCarol, rules: roundRules });
+    m = await get(tomId);
+    ok(ho.ok && m.seats[sCarol].retired === 'timeout' && JSON.stringify(m.turnSeats) === `[${sTom}]`,
+      `rounds: Tom hands carol's late seat over; the computer sends for it and only Tom is left (${JSON.stringify(m.turnSeats)})`);
+    await act(tomId, 2);
+    m = await get(tomId);
+    ok(m.state.round === 3 && JSON.stringify(m.turnSeats) === JSON.stringify([sTom, sAnn].sort()), 'rounds: the round resolves, and the next waits only on the two players left');
+    await admin.query(`DELETE FROM matches WHERE id = $1`, [rid]);
+  }
+  }
+
+  // --- Online play through the API: Thrash Margin (api/game/match.ts) -------------------------------------
+  {
+    const sim = require(path.join(ROOT, 'packages/thrash-margin/shared/sim'));
+    const online = (method: string, token: string | undefined, query: Record<string, string>, body?: unknown) =>
+      call(handlers.play, method, { kind: 'thrash-margin', ...query }, body, token);
+    const reg = async (name: string) => {
+      const r = await auth('register', { username: name, email: `${name}@x.test`, password: 'secret11' }, '10.3.3.3');
+      ok(r.status === 201, `online: ${name} registered`);
+      await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [r.body.userId]);
+      return r.body.token as string;
+    };
+    const P = await reg('pia');
+    const Q = await reg('quin');
+    ok((await online('GET', undefined, { op: 'list' })).status === 401, 'online: not signed in, refused');
+    const qList = await online('GET', Q, { op: 'list' });
+    ok(qList.status === 200 && Array.isArray(qList.body?.matches), 'online: open to every account with the game, not only admins');
+    await admin.query(`UPDATE users SET game_access = '["tea_race"]'::jsonb WHERE username = 'quin'`);
+    ok((await online('GET', Q, { op: 'list' })).body?.code === 'no_game_access', 'online: game access is checked before anything else');
+    await admin.query(`UPDATE users SET game_access = NULL WHERE username = 'quin'`);
+    ok((await call(handlers.play, 'GET', { kind: 'mahjong', op: 'list' }, undefined, P)).status === 404, 'online: a game without online play answers 404');
+    ok((await online('GET', P, { op: 'nope' })).status === 404, 'online: an unknown request answers 404');
+    ok((await online('POST', T, { op: 'create' }, { config: { mapId: 'tutorial' } })).status === 400, 'online: the tutorial map refused');
+
+    const made = await online('POST', T, { op: 'create' }, {
+      config: { mapId: 'heartlands', diff: 'easy', fogOfWar: true, hotseat: false, campaignScenario: 2, playerBonus: 0.25 },
+      seats: 6, seed: 1,
+    });
+    ok(made.status === 201 && typeof made.body.inviteCode === 'string', 'online: Tom creates a match');
+    const mid = made.body.matchId as string;
+    const row = await admin.query(`SELECT config, seat_count FROM matches WHERE id = $1`, [mid]);
+    const cfg = row.rows[0].config;
+    ok(row.rows[0].seat_count === 2, 'online: always two seats, whatever was asked');
+    ok(cfg.game.hotseat === true && cfg.game.fogOfWar === false && cfg.game.campaignScenario === undefined, 'online: two humans, no fog, no campaign');
+    ok(cfg.game.mapId === 'heartlands' && cfg.game.playerBonus === 0.25, 'online: the host keeps the settings a lobby offers');
+    ok(Number.isInteger(cfg.seed) && cfg.seed !== 1, 'online: the server picks the dice seed, not the host');
+    ok((await online('GET', Q, { op: 'get', match: mid })).status === 404, 'online: an account not seated cannot read the match');
+    const joined = await online('POST', P, { op: 'join' }, { code: made.body.inviteCode.toLowerCase() });
+    ok(joined.status === 200 && joined.body.seat === 1, 'online: pia joins seat 1');
+    ok((await online('POST', Q, { op: 'join' }, { code: made.body.inviteCode })).status === 409, 'online: a third player finds it full');
+    ok((await online('POST', P, { op: 'start', match: mid })).status === 403, 'online: only the host starts');
+    ok((await online('POST', T, { op: 'start', match: mid })).status === 200, 'online: Tom starts');
+
+    let got = await online('GET', T, { op: 'get', match: mid });
+    let local = got.body.match.state;
+    let version = got.body.match.version as number;
+    ok(local.factions[1].human && local.factions[2].human && local.activeFaction === 1, 'online: factions 1 and 2 are human, faction 1 to play');
+    ok(local.name === 'Tom v pia' && local.id === mid, 'online: the board is named for its players and keyed to the match');
+    ok((await online('POST', P, { op: 'act', match: mid }, { action: { type: 'END_TURN' }, version })).status === 422, 'online: seat 1 cannot move in faction 1 turn');
+    ok((await online('POST', T, { op: 'act', match: mid }, { action: { type: 'RECRUIT', nodeId: 0, amount: '3' }, version })).status === 422, 'online: a malformed move refused');
+    ok((await online('POST', T, { op: 'act', match: mid }, { action: { type: 'END_TURN' }, version: version - 1 })).status === 409, 'online: a move on an old board refused');
+    ok((await online('GET', P, { op: 'get', match: mid, since: String(version) })).body.unchanged === true, 'online: polling at the current version answers unchanged');
+
+    // Both seats play the computer's own choices, one move per request, until the match ends or turn
+    // 40. After every move the server's board must equal a local replay of the same moves.
+    const tokens: Record<number, string> = { 1: T, 2: P };
+    let moves = 0, drift = 0;
+    while (local.status === 'active' && local.turn <= 40) {
+      let a = sim.nextAiAction(local);
+      if (!a && local.pendingEvent) {
+        const i = local.pendingEvent.choices.findIndex((_: unknown, k: number) => sim.processAction(local, { type: 'CHOICE', choiceIndex: k }) !== local);
+        a = { type: 'CHOICE', choiceIndex: Math.max(0, i) };
+      }
+      if (!a) a = { type: 'END_TURN' };
+      const r = await online('POST', tokens[local.activeFaction], { op: 'act', match: mid }, { action: a, version });
+      if (r.status !== 200) { ok(false, `online: move ${moves} (${JSON.stringify(a)}) refused: ${r.status} ${r.body?.message}`); break; }
+      local = sim.processAction(local, a);
+      // By content, not text: Postgres stores JSON with its keys reordered. That reordering must
+      // never change what a move does, and this is where it would show.
+      if (sameJson(r.body.state, local) === false) drift++;
+      version = r.body.version;
+      moves++;
+    }
+    ok(moves > 50 && drift === 0, `online: ${moves} moves, the server board matched a local replay after every one (${drift} differed)`);
+    got = await online('GET', P, { op: 'get', match: mid });
+    ok(sameJson(got.body.match.state, local), 'online: what pia reads is the board as played');
+    const log = await online('GET', T, { op: 'log', match: mid });
+    if (local.status === 'active') ok(log.status === 404, 'online: the move log stays closed while the match runs');
+    else ok(log.status === 200 && log.body.log.length === moves, 'online: the finished match log holds every move');
+    const listedT = await online('GET', T, { op: 'list' });
+    ok(listedT.body.matches.some((m: any) => m.id === mid && m.isHost), 'online: listed for the host');
+
+    // The Tea Race and Steady Eddie (src/sim/online.ts in each): three accounts and one computer
+    // seat, the moves chosen by the computer's own chooser for whichever account has the turn.
+    for (const [slug, people] of [['tea-race', 'captains'], ['steady-eddie', 'hauliers']] as const) {
+      const g = require(path.join(ROOT, `packages/${slug}/src/sim/online`));
+      const act = require(path.join(ROOT, `packages/${slug}/src/sim/actions`));
+      const ai = require(path.join(ROOT, `packages/${slug}/src/sim/ai`));
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: slug, ...query }, body, token);
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 1 } })).status === 400, `${slug} online: one player refused`);
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 4, aiCount: 3 } })).status === 400, `${slug} online: more captains than the table seats refused`);
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 3, aiCount: 1, name: 'Online test', difficulty: 'hard', seed: 'mine', hazards: { weather: true, bogus: true } } });
+      ok(c.status === 201, `${slug} online: Tom creates a three-seat match`);
+      const id = c.body.matchId as string;
+      const cfg = (await admin.query(`SELECT config, seat_count FROM matches WHERE id = $1`, [id])).rows[0];
+      ok(cfg.seat_count === 3 && cfg.config.aiCount === 1 && cfg.config.difficulty === 'hard', `${slug} online: seats and settings kept`);
+      ok(cfg.config.seed !== 'mine' && cfg.config.hazards.bogus === undefined && cfg.config.hazards.weather === true, `${slug} online: the server picks the seed and drops unknown rules`);
+      ok((await go('POST', P, { op: 'join' }, { code: c.body.inviteCode })).status === 200, `${slug} online: pia joins`);
+      ok((await go('POST', T, { op: 'start', match: id })).status === 409, `${slug} online: cannot start with a seat open`);
+      ok((await go('POST', Q, { op: 'join' }, { code: c.body.inviteCode })).status === 200, `${slug} online: quin joins`);
+      ok((await go('POST', T, { op: 'start', match: id })).status === 200, `${slug} online: Tom starts`);
+      const first = await go('GET', Q, { op: 'get', match: id });
+      let st = first.body.match.state;
+      let ver = first.body.match.version as number;
+      ok(st[people].length === 4 && st[people].slice(0, 3).map((x: any) => x.name).join() === 'Tom,pia,quin' && st[people][3].kind === 'ai',
+        `${slug} online: three accounts seated first, then the computer`);
+      ok((await go('POST', P, { op: 'act', match: id }, { action: { type: 'ROLL' }, version: ver })).status === 422, `${slug} online: out of turn refused`);
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'ACKNOWLEDGE_HANDOVER' }, version: ver })).status === 422, `${slug} online: the handover is not a move`);
+      const seatTok = [T, P, Q];
+      let n = 0, off = 0, refusedMoves = 0, handovers = 0;
+      while (st.phase !== 'over' && n < 160) {
+        const seat = Number(st[people][st.activeIndex].id.slice(1)) - 1;
+        let a: any = { type: 'ROLL' };
+        if (st.phase !== 'roll') {
+          const asAi = { ...st, [people]: st[people].map((x: any, i: number) => (i === st.activeIndex ? { ...x, kind: 'ai' } : x)) };
+          a = ai.nextAiAction(asAi) ?? { type: 'END_TURN' };
+          if (g.applyOnline(st, seat, a) === st) a = { type: 'END_TURN' };
+        }
+        const r = await go('POST', seatTok[seat], { op: 'act', match: id }, { action: a, version: ver });
+        if (r.status !== 200) { refusedMoves++; ok(false, `${slug} online: move ${n} ${JSON.stringify(a)} refused: ${r.status} ${r.body?.message}`); break; }
+        const next = g.applyOnline(st, seat, a);
+        if (act.processAction(st, a).phase === 'handover') handovers++;
+        if (!sameJson(r.body.state, next)) off++;
+        st = r.body.state;
+        ver = r.body.version;
+        n++;
+      }
+      ok(n >= 160 || st.phase === 'over', `${slug} online: ${n} moves played through the API`);
+      ok(off === 0 && refusedMoves === 0, `${slug} online: the server board matched the browser's rules after every move (${off} differed)`);
+      ok(handovers > 0 && st.phase !== 'handover', `${slug} online: the handover is taken inside the move (${handovers} times)`);
+      ok(sameJson((await go('GET', P, { op: 'get', match: id })).body.match.state, st), `${slug} online: what pia reads is the board as played`);
+    }
+
+    // Turn limits, a stalled seat handed to the computer, leaving a running match, and the list's marks.
+    {
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'tea-race', ...query }, body, token);
+      const limitOf = async (turnHours: unknown) => {
+        const c = await go('POST', T, { op: 'create' }, { config: { players: 2, aiCount: 1, name: 'Clipper' }, ...(turnHours === 'omit' ? {} : { turnHours }) });
+        const row = await admin.query(`SELECT turn_hours FROM matches WHERE id = $1`, [c.body.matchId]);
+        await go('POST', T, { op: 'leave', match: c.body.matchId });
+        return row.rows[0].turn_hours;
+      };
+      ok(await limitOf('omit') === 72, 'turns: three days unless the host says otherwise');
+      ok(await limitOf(24) === 24 && await limitOf(168) === 168, 'turns: a day and a week offered');
+      ok(await limitOf(null) === null, 'turns: no limit offered');
+      ok(await limitOf(5) === null && await limitOf('24') === null && await limitOf(-24) === null, 'turns: anything not offered means no limit');
+
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 2, aiCount: 1, name: 'Clipper' }, turnHours: 24 });
+      const id = c.body.matchId as string;
+      ok((await go('POST', P, { op: 'join' }, { code: c.body.inviteCode })).status === 200, 'turns: pia joins');
+      ok((await go('POST', T, { op: 'start', match: id })).status === 200, 'turns: Tom starts');
+      let m = (await go('GET', P, { op: 'get', match: id })).body.match;
+      ok(m.turnHours === 24 && m.turnSeat === 0 && typeof m.turnSince === 'string' && typeof m.serverTime === 'string', 'turns: the match says whose turn it is, since when, and the server time');
+      ok(m.name === m.state.name && m.name.length > 0, 'turns: the match carries its name');
+      let lT = (await go('GET', T, { op: 'list' })).body.matches.find((x: any) => x.id === id);
+      let lP = (await go('GET', P, { op: 'list' })).body.matches.find((x: any) => x.id === id);
+      ok(lT?.yourTurn === true && lP?.yourTurn === false, 'turns: the list marks whose turn it is');
+      ok(lT?.name === m.name && lT?.retired === null, 'turns: the list shows the name, and no seat handed over');
+      ok((await go('GET', T, { op: 'list' })).body.matches[0].id === id, 'turns: a match waiting on you is listed first');
+
+      ok((await go('POST', P, { op: 'handover', match: id }, { seat: 0 })).body.code === 'not_late', 'turns: a seat cannot be handed over before its time is up');
+      await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '25 hours' WHERE id = $1`, [id]);
+      ok((await go('POST', Q, { op: 'handover', match: id }, { seat: 0 })).status === 404, 'turns: an account not seated cannot hand a seat over');
+      ok((await go('POST', T, { op: 'handover', match: id }, { seat: 0 })).body.code === 'illegal', 'turns: nobody hands over their own seat');
+      ok((await go('POST', P, { op: 'handover', match: id }, { seat: 1 })).body.code === 'illegal', 'turns: only the seat on turn can be handed over');
+      ok((await go('POST', P, { op: 'handover', match: id }, { seat: '0' })).body.code === 'illegal', 'turns: the seat must be a number');
+      const ho = await go('POST', P, { op: 'handover', match: id }, { seat: 0 });
+      ok(ho.status === 200 && ho.body.status === 'active', 'turns: once late, pia hands Tom\'s seat to the computer');
+      m = (await go('GET', T, { op: 'get', match: id })).body.match;
+      ok(m.state.captains[0].kind === 'ai' && m.turnSeat === 1, 'turns: the computer played Tom\'s turn and it is pia\'s');
+      ok(m.seats[0].retired === 'timeout' && m.seats[1].retired === null, 'turns: the seat is marked as timed out');
+      const sinceRow = await admin.query(`SELECT turn_since > NOW() - INTERVAL '1 minute' AS fresh FROM matches WHERE id = $1`, [id]);
+      ok(sinceRow.rows[0].fresh === true, 'turns: the new turn starts a new clock');
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'ROLL' }, version: m.version })).body.code === 'retired', 'turns: Tom can watch but not move');
+      ok((await go('POST', T, { op: 'leave', match: id })).body.code === 'retired', 'turns: nor leave a seat already handed over');
+      const logged = await admin.query(`SELECT seat, action FROM match_actions WHERE match_id = $1 ORDER BY seq DESC LIMIT 1`, [id]);
+      ok(logged.rows[0].seat === 0 && logged.rows[0].action.type === '@retire' && logged.rows[0].action.why === 'timeout', 'turns: the hand-over is in the move log under the seat');
+      lT = (await go('GET', T, { op: 'list' })).body.matches.find((x: any) => x.id === id);
+      ok(lT?.retired === 'timeout' && lT?.yourTurn === false, 'turns: Tom\'s list shows his seat handed over');
+      const pl = await go('POST', P, { op: 'leave', match: id });
+      ok(pl.status === 200 && pl.body.deleted === false && pl.body.status === 'abandoned', 'turns: with the last account gone the match is abandoned');
+      ok((await go('POST', T, { op: 'handover', match: id }, { seat: 1 })).body.code === 'not_active', 'turns: nothing more happens in an abandoned match');
+
+      // No limit: nobody can be timed out, but anyone can still leave; the computer plays their turn and the match goes on.
+      const n = await go('POST', T, { op: 'create' }, { config: { players: 2, aiCount: 1, name: 'Open' }, turnHours: null });
+      const nid = n.body.matchId as string;
+      await go('POST', P, { op: 'join' }, { code: n.body.inviteCode });
+      await go('POST', T, { op: 'start', match: nid });
+      await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '900 hours' WHERE id = $1`, [nid]);
+      ok((await go('POST', P, { op: 'handover', match: nid }, { seat: 0 })).body.code === 'no_limit', 'turns: without a limit nobody is timed out');
+      const tl = await go('POST', T, { op: 'leave', match: nid });
+      ok(tl.status === 200 && tl.body.deleted === false && tl.body.status === 'active', 'turns: Tom leaves on his own turn and the match goes on');
+      m = (await go('GET', P, { op: 'get', match: nid })).body.match;
+      ok(m.seats[0].retired === 'left' && m.state.captains[0].kind === 'ai' && m.turnSeat === 1, 'turns: his captain is the computer\'s and pia is on turn');
+      ok((await go('GET', P, { op: 'list' })).body.matches.find((x: any) => x.id === nid)?.yourTurn === true, 'turns: pia\'s list says it is her turn');
+      await go('POST', P, { op: 'leave', match: nid });
+    }
+
+    // Banco di Niccolò online (packages/niccolo/api/game/match.ts, rules in src/sim/online.ts): three
+    // accounts, each a house in one free-play world, every house giving its week before it turns.
+    {
+      const B = require(path.join(ROOT, 'packages/niccolo/src/sim/online'));
+      const { botOrders } = require(path.join(ROOT, 'packages/niccolo/scripts/bot'));
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'niccolo', ...query }, body, token);
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 1 } })).status === 400, 'banco online: one house refused');
+      ok((await go('POST', T, { op: 'create' }, { config: { players: 5 } })).status === 400, 'banco online: five houses refused');
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 3, rivals: 1, goal: 'bogus', name: 'Flanders', seed: 1 }, turnHours: 24 });
+      ok(c.status === 201, 'banco online: Tom creates a three-house match');
+      const id = c.body.matchId as string;
+      const row = (await admin.query(`SELECT config, seat_count FROM matches WHERE id = $1`, [id])).rows[0];
+      ok(row.seat_count === 3 && row.config.rivals === 1 && row.config.goal === 'target' && row.config.name === 'Flanders',
+        'banco online: seats and settings kept; an unknown goal reads as the default');
+      ok(Number.isInteger(row.config.seed) && row.config.seed !== 1, 'banco online: the server picks the world\'s seed');
+      await go('POST', P, { op: 'join' }, { code: c.body.inviteCode });
+      await go('POST', Q, { op: 'join' }, { code: c.body.inviteCode });
+      ok((await go('POST', T, { op: 'start', match: id })).status === 200, 'banco online: Tom starts');
+
+      const tokenOf: Record<string, string> = { Tom: T, pia: P, quin: Q };
+      let m = (await go('GET', P, { op: 'get', match: id })).body.match;
+      const byUser = (seat: number) => tokenOf[m.seats[seat].username];
+      ok(m.name === 'Flanders' && JSON.stringify(m.turnSeats) === '[0,1,2]', 'banco online: named, and every house waited on at once');
+      const v = m.state;
+      ok(v.kind === 'banco-online-view' && v.house.name === 'pia' && v.table.length === 3 && !('houses' in v),
+        'banco online: pia reads her own house and a table of the others');
+      const text = JSON.stringify(v);
+      ok(!text.includes(`${id}-${(v.seat + 1) % 3}`) && !text.includes(`${id}-${(v.seat + 2) % 3}`), 'banco online: never another house\'s books');
+      for (const tok of [T, P, Q]) {
+        ok((await go('GET', tok, { op: 'list' })).body.matches.find((x: any) => x.id === id)?.yourTurn === true, 'banco online: every list says it is their turn');
+      }
+
+      // Six weeks, each house's orders chosen by the scripted player from what its own seat is shown,
+      // sent as orders through the endpoint, beside a local copy of the rules fed the same messages.
+      // The local copy is put into Postgres's own key order after every message, as the server's is
+      // when it reloads the match: Banco's week hands its rolls out by walking the market's keys, so
+      // a copy kept in insertion order would turn a different week (see multiplayer-scope.md §9).
+      const jsonbOrder = (v: any): any => Array.isArray(v) ? v.map(jsonbOrder) : v && typeof v === 'object'
+        ? Object.fromEntries(Object.keys(v).filter(k => v[k] !== undefined)
+          .sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0)).map(k => [k, jsonbOrder(v[k])]))
+        : v;
+      const stateOf = async () => (await admin.query(`SELECT state FROM matches WHERE id = $1`, [id])).rows[0].state;
+      let local = await stateOf();
+      let off = 0;
+      let sent = 0;
+      let refused = 0;
+      for (let week = 0; week < 6; week++) {
+        for (let seat = 0; seat < 3; seat++) {
+          const tok = byUser(seat);
+          const mine = (await go('GET', tok, { op: 'get', match: id })).body.match.state;
+          if (!sameJson(mine, B.viewBanco(local, seat))) off++;
+          const msgs: unknown[] = [];
+          botOrders(mine.house, (_h: unknown, a: unknown) => { msgs.push(a); const r = B.tryBanco(local, seat, a); return r.match.houses[seat]; });
+          // The bot chose against its own view; play the same messages through the endpoint and locally.
+          for (const a of [...msgs, { type: 'END_WEEK' }]) {
+            const before = local;
+            const applied = B.applyBanco(local, seat, JSON.parse(JSON.stringify(a)));
+            const r = await go('POST', tok, { op: 'act', match: id }, { action: a });
+            if (applied === before) { if (r.status !== 422) off++; refused++; continue; }
+            local = jsonbOrder(applied);
+            sent++;
+            if (r.status !== 200 || !sameJson(r.body.state, B.viewBanco(local, seat))) off++;
+          }
+        }
+      }
+      m = (await go('GET', T, { op: 'get', match: id })).body.match;
+      ok(m.state.house.week === 6 && sent > 30, `banco online: six weeks played through the endpoint (${sent} orders, ${refused} refused)`);
+      ok(off === 0, `banco online: every seat's reply matched the rules run locally (${off} differed)`);
+      ok(sameJson(await stateOf(), local), 'banco online: the server\'s match is the local one, byte for byte in content');
+
+      // Refusals: a week already in, the week's own advance, and a shape no screen sends.
+      const sT = m.seat;
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'END_WEEK' } })).status === 200, 'banco online: Tom ends his week');
+      ok((await go('POST', T, { op: 'act', match: id }, { action: { type: 'DISMISS_COUNSEL' } })).status === 422, 'banco online: nothing more from Tom this week');
+      ok((await go('POST', P, { op: 'act', match: id }, { action: { type: 'ADVANCE_WEEK' } })).status === 422, 'banco online: no seat can advance the week itself');
+      ok((await go('POST', P, { op: 'act', match: id }, { action: { type: 'BUY_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: '5' } })).status === 422, 'banco online: a malformed order refused');
+      m = (await go('GET', P, { op: 'get', match: id })).body.match;
+      ok(!m.turnSeats.includes(sT) && m.turnSeats.length === 2, 'banco online: Tom drops off the waiting list');
+      ok((await go('GET', T, { op: 'list' })).body.matches.find((x: any) => x.id === id)?.yourTurn === false, 'banco online: and his list says so');
+
+      // Quin ends his week; pia stalls past the day and Tom hands her house to the steward.
+      const seatOfQ = m.seats.find((s2: any) => s2.username === 'quin').seat;
+      const seatOfP = m.seats.find((s2: any) => s2.username === 'pia').seat;
+      await go('POST', Q, { op: 'act', match: id }, { action: { type: 'END_WEEK' } });
+      await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '25 hours' WHERE id = $1`, [id]);
+      ok((await go('POST', T, { op: 'handover', match: id }, { seat: seatOfQ })).body.code === 'illegal', 'banco online: a house whose week is in cannot be timed out');
+      const ho = await go('POST', T, { op: 'handover', match: id }, { seat: seatOfP });
+      m = (await go('GET', T, { op: 'get', match: id })).body.match;
+      ok(ho.status === 200 && m.state.house.week === 7 && m.seats[seatOfP].retired === 'timeout',
+        'banco online: pia\'s house goes to the steward, and the week turns');
+      ok(m.state.table[seatOfP].computer === true && !m.turnSeats.includes(seatOfP), 'banco online: the steward is never waited on');
+      const lq = await go('POST', Q, { op: 'leave', match: id });
+      m = (await go('GET', T, { op: 'get', match: id })).body.match;
+      ok(lq.status === 200 && JSON.stringify(m.turnSeats) === `[${sT}]`, 'banco online: quin leaves; only Tom is waited on');
+      ok((await go('GET', T, { op: 'log', match: id })).status === 404, 'banco online: the log stays closed while the match runs');
+      await go('POST', T, { op: 'leave', match: id });
+    }
+
+    // Fireline online (packages/fireline/api/game/match.ts, rules in src/sim/online.ts): one on one in
+    // lockstep through the relay. The server keeps the record and signs each seat's ticket to the relay.
+    {
+      const { readTicket } = require(path.join(ROOT, 'packages/relay/src/ticket'));
+      const FO = require(path.join(ROOT, 'packages/fireline/src/sim/online'));
+      const F1 = await reg('fia');
+      const F2 = await reg('fen');
+      // A third account from another address: the registration limit is five an hour from one.
+      const f3 = await auth('register', { username: 'fitz', email: 'fitz@x.test', password: 'secret11' }, '10.7.7.7');
+      await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [f3.body.userId]);
+      const F3 = f3.body.token as string;
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'fireline', ...query }, body, token);
+      ok((await go('POST', F1, { op: 'create' }, { config: { players: 1 } })).status === 400, 'fireline online: one player refused');
+      const c = await go('POST', F1, { op: 'create' }, { config: { name: 'Border', map: 'moon', credits: 999999, ore: 'rich' } });
+      ok(c.status === 201, 'fireline online: Fia opens a battle');
+      const id = c.body.matchId as string;
+      ok((await go('POST', F1, { op: 'ticket', match: id })).body.code === 'no_relay', 'fireline online: without the relay set up, no ticket (503)');
+      process.env.RELAY_SECRET = 'relay-test-secret-that-is-long-enough-to-use';
+      process.env.RELAY_URL = 'wss://relay.test';
+      ok((await go('POST', F1, { op: 'ticket', match: id })).body.code === 'not_active', 'fireline online: no ticket while the battle waits in its lobby');
+      await go('POST', F2, { op: 'join' }, { code: c.body.inviteCode });
+      ok((await go('POST', F1, { op: 'start', match: id })).status === 200, 'fireline online: Fen joins and Fia starts');
+      let m = (await go('GET', F2, { op: 'get', match: id })).body.match;
+      const st = m.state;
+      ok(st.kind === 'fireline-online' && st.status === 'playing' && st.names.join() === 'fia,fen' && typeof st.seed === 'string' && st.seed.length > 8,
+        'fireline online: the record names both and carries a seed chosen by the server');
+      ok(st.setup.sides === 2 && st.setup.size === 'standard' && st.setup.map === 'random' && st.setup.credits === 20000 && st.setup.ore === 'rich' && !st.setup.rank,
+        'fireline online: the setup is cleaned (an unknown map is random, credits clamped, two sides, standard size, no rank)');
+      ok(JSON.stringify(st).length < 4000, 'fireline online: the server keeps a small record, never the battle');
+      const b1 = FO.openingBattle(st, id);
+      ok(JSON.stringify(b1.humans) === '[1]' && b1.tick === 0 && JSON.stringify(b1) === JSON.stringify(FO.openingBattle(m.state, id)),
+        'fireline online: both browsers open the same battle from the record, side 1 a person');
+      const t1 = await go('POST', F1, { op: 'ticket', match: id });
+      const t2 = await go('POST', F2, { op: 'ticket', match: id });
+      const r1 = readTicket(process.env.RELAY_SECRET, t1.body.ticket, Date.now());
+      const r2 = readTicket(process.env.RELAY_SECRET, t2.body.ticket, Date.now());
+      ok(t1.status === 200 && t1.body.url === 'wss://relay.test' && r1.m === id && r1.s === 0 && r1.n === 2, 'fireline online: Fia\'s ticket is for seat 0, and the relay reads it');
+      ok(r1.d === undefined, 'fireline online: no order delay on its ticket, so the relay keeps its own three tenths');
+      ok(r1.co === 300_000 && r1.ca === 'surrender', 'fireline online: its tickets carry the close-out rule too: five minutes away, then a surrender');
+      ok(r2.s === 1 && r2.m === id, 'fireline online: Fen\'s is for seat 1');
+      ok('refused' in readTicket('another-secret-of-the-same-sort-of-length', t1.body.ticket, Date.now()), 'fireline online: the ticket is no good under another secret');
+      ok('refused' in readTicket(process.env.RELAY_SECRET, t1.body.ticket, Date.now() + 6 * 60 * 1000), 'fireline online: nor after five minutes');
+      ok((await go('POST', F3, { op: 'ticket', match: id })).status === 404, 'fireline online: an account without a seat gets nothing');
+      ok((await call(handlers.play, 'POST', { kind: 'tea-race', op: 'ticket', match: id }, undefined, F1)).status === 404, 'fireline online: a game not played through the relay offers no tickets');
+      // How it ends: both reports agree.
+      ok((await go('POST', F1, { op: 'act', match: id }, { action: { type: 'report', winner: 5 }, version: m.version })).body.code === 'illegal', 'fireline online: a winner who is not a seat is refused');
+      const a1 = await go('POST', F1, { op: 'act', match: id }, { action: { type: 'report', winner: 1 }, version: m.version });
+      ok(a1.status === 200 && a1.body.status === 'active' && a1.body.state.status === 'playing', 'fireline online: one report waits for the other');
+      ok((await go('POST', F1, { op: 'act', match: id }, { action: { type: 'report', winner: 0 }, version: a1.body.version })).body.code === 'illegal', 'fireline online: and cannot be changed');
+      const a2 = await go('POST', F2, { op: 'act', match: id }, { action: { type: 'report', winner: 1 }, version: a1.body.version });
+      ok(a2.status === 200 && a2.body.status === 'finished' && a2.body.state.winner === 1, 'fireline online: both say Fen won, and the battle is hers');
+      ok((await go('POST', F1, { op: 'ticket', match: id })).body.code === 'not_active', 'fireline online: no tickets once it is over');
+      // Reports that differ: disputed, nobody credited.
+      const d = await go('POST', F1, { op: 'create' }, { config: {} });
+      await go('POST', F2, { op: 'join' }, { code: d.body.inviteCode });
+      await go('POST', F1, { op: 'start', match: d.body.matchId });
+      m = (await go('GET', F1, { op: 'get', match: d.body.matchId })).body.match;
+      const d1 = await go('POST', F1, { op: 'act', match: d.body.matchId }, { action: { type: 'report', winner: 0 }, version: m.version });
+      const d2 = await go('POST', F2, { op: 'act', match: d.body.matchId }, { action: { type: 'report', winner: 1 }, version: d1.body.version });
+      ok(d2.body.status === 'finished' && d2.body.state.status === 'disputed' && d2.body.state.winner === null, 'fireline online: reports that differ end it disputed, with no winner');
+      // Leaving is conceding.
+      const l = await go('POST', F1, { op: 'create' }, { config: {} });
+      await go('POST', F2, { op: 'join' }, { code: l.body.inviteCode });
+      await go('POST', F1, { op: 'start', match: l.body.matchId });
+      const left = await go('POST', F2, { op: 'leave', match: l.body.matchId });
+      m = (await go('GET', F1, { op: 'get', match: l.body.matchId })).body.match;
+      ok(left.status === 200 && m.status === 'finished' && m.state.winner === 0 && m.state.gone[1] === true, 'fireline online: Fen leaves, and the battle is Fia\'s');
+      // Two against two: four seats, teams on the record, a seat leaving does not end it.
+      ok((await go('POST', F1, { op: 'create' }, { config: { players: 5 } })).status === 400, 'fireline online: five refused');
+      const q = await go('POST', F1, { op: 'create' }, { config: { players: 4, mode: 'teams' } });
+      for (const t of [F2, F3, P]) await go('POST', t, { op: 'join' }, { code: q.body.inviteCode });
+      ok((await go('POST', F1, { op: 'start', match: q.body.matchId })).status === 200, 'fireline online: four join, and the battle starts');
+      m = (await go('GET', F3, { op: 'get', match: q.body.matchId })).body.match;
+      ok(m.seats.length === 4 && JSON.stringify(m.state.teams) === '[0,1,0,1]' && m.state.setup.sides === 4 && m.state.setup.mode === 'teams',
+        'fireline online: four seats, two against two, on the record');
+      const qt = await go('POST', P, { op: 'ticket', match: q.body.matchId });
+      ok(readTicket(process.env.RELAY_SECRET, qt.body.ticket, Date.now()).n === 4 && readTicket(process.env.RELAY_SECRET, qt.body.ticket, Date.now()).s === 3, 'fireline online: the fourth seat\'s ticket names seat 3 of 4');
+      await go('POST', F3, { op: 'leave', match: q.body.matchId });
+      m = (await go('GET', F1, { op: 'get', match: q.body.matchId })).body.match;
+      ok(m.status === 'active' && m.state.gone[2] === true, 'fireline online: with four, one leaving lets the battle go on');
+      let v = m.version;
+      for (const t of [F1, F2, P]) v = (await go('POST', t, { op: 'act', match: q.body.matchId }, { action: { type: 'report', winner: 1 }, version: v })).body.version ?? v;
+      m = (await go('GET', F1, { op: 'get', match: q.body.matchId })).body.match;
+      ok(m.status === 'finished' && m.state.winner === 1, 'fireline online: the three still in agree, and the match is settled');
+      delete process.env.RELAY_SECRET;
+      delete process.env.RELAY_URL;
+    }
+
+    // The House of Niccolò online (packages/house-of-niccolo/api/game/match.ts, record in
+    // src/sim/onlineMatch.ts): played in lockstep through the relay at the House's pace.
+    {
+      const { readTicket } = require(path.join(ROOT, 'packages/relay/src/ticket'));
+      const HO = require(path.join(ROOT, 'packages/house-of-niccolo/src/sim/onlineMatch'));
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'house-of-niccolo', ...query }, body, token);
+      ok((await go('POST', P, { op: 'create' }, { config: { players: 5 } })).status === 400, 'house online: five merchants refused');
+      const c = await go('POST', P, { op: 'create' }, { config: { players: 3, name: 'Three houses' } });
+      ok(c.status === 201, 'house online: pia opens a game for three');
+      for (const t of [Q, T]) await go('POST', t, { op: 'join' }, { code: c.body.inviteCode });
+      ok((await go('POST', P, { op: 'start', match: c.body.matchId })).status === 200, 'house online: quin and tom join, and it starts');
+      const m = (await go('GET', T, { op: 'get', match: c.body.matchId })).body.match;
+      const st = m.state;
+      ok(st.kind === 'house-online' && JSON.stringify(st.people) === '["stpol","doria"]' && st.names.length === 3 && st.seed.length > 8 && JSON.stringify(st).length < 2000,
+        'house online: a small record, St Pol and Doria seated, a seed chosen by the server');
+      const g = HO.openingHouseGame(st, m.id);
+      ok(JSON.stringify(g.people) === '["stpol","doria"]' && g.options.mode === 'free' && JSON.stringify(g) === JSON.stringify(HO.openingHouseGame(JSON.parse(JSON.stringify(st)), m.id)),
+        'house online: every browser opens the same free-play game, St Pol and Doria played by people');
+      ok((await go('POST', T, { op: 'ticket', match: c.body.matchId })).body.code === 'no_relay', 'house online: no ticket until the relay is set up');
+      process.env.RELAY_SECRET = 'relay-test-secret-that-is-long-enough-to-use';
+      process.env.RELAY_URL = 'wss://relay.test';
+      const tk = readTicket(process.env.RELAY_SECRET, (await go('POST', T, { op: 'ticket', match: c.body.matchId })).body.ticket, Date.now());
+      ok(tk.s === 2 && tk.n === 3 && tk.r === 1000, 'house online: tom\'s ticket is for seat 2 of 3, at the House\'s pace (a day a second)');
+      ok(tk.d === 1, 'house online: and its orders land the next day (an order delay of one day)');
+      // Save points: a game runs for hours, so the portal keeps the state every seat agreed on.
+      {
+        const LK = require(path.join(ROOT, 'packages/house-of-niccolo/src/sim/lockstep'));
+        const { processAction: houseAct } = require(path.join(ROOT, 'packages/house-of-niccolo/src/sim/actions'));
+        const id = c.body.matchId;
+        const empty = (await go('GET', P, { op: 'checkpoint', match: id })).body;
+        ok(empty.tick === 0 && empty.state === null, 'house checkpoints: none yet');
+        const day30 = houseAct(g, { type: 'ADVANCE', days: 30 });
+        const h30 = LK.stateHash(day30);
+        const forged = { ...day30, houses: { ...day30.houses, player: { ...day30.houses.player, cash: 999999 } } };
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 30, hash: h30, state: forged })).body.code === 'mismatch', 'house checkpoints: a state that is not the game its fingerprint says is refused');
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 30, hash: LK.stateHash(forged), state: forged })).body.tick === 0, 'house checkpoints: a forged game with its own fingerprint is held, not kept');
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 30, hash: h30, state: day30 })).body.tick === 0, 'house checkpoints: pia sends the game; it waits for the others');
+        ok((await go('POST', Q, { op: 'checkpoint', match: id }, { tick: 30, hash: h30 })).body.tick === 0, 'house checkpoints: quin agrees; still waiting for tom');
+        ok((await go('POST', T, { op: 'checkpoint', match: id }, { tick: 30, hash: 'deadbeef' })).body.tick === 0, 'house checkpoints: tom\'s game differs, so nothing is kept');
+        ok((await go('POST', T, { op: 'checkpoint', match: id }, { tick: 30, hash: h30 })).body.tick === 30, 'house checkpoints: tom agrees, and day 30 is the save point');
+        const cp = (await go('GET', Q, { op: 'checkpoint', match: id })).body;
+        ok(cp.tick === 30 && cp.hash === h30 && LK.stateHash(cp.state) === h30, 'house checkpoints: read back, it is the same game');
+        ok((await go('GET', A2, { op: 'checkpoint', match: id })).status === 404, 'house checkpoints: an account without a seat sees nothing');
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 20, hash: h30 })).body.tick === 30, 'house checkpoints: an older claim cannot take it back');
+        const big = { ...day30, junk: 'x'.repeat(600 * 1024) };
+        ok((await go('POST', P, { op: 'checkpoint', match: id }, { tick: 40, hash: 'x', state: big })).status === 413, 'house checkpoints: a state over 512 KB is refused');
+        const tk30 = readTicket(process.env.RELAY_SECRET, (await go('POST', Q, { op: 'ticket', match: id })).body.ticket, Date.now());
+        ok(tk30.t0 === 30, 'house checkpoints: the next ticket starts the relay\'s clock at the save point');
+        ok((await call(handlers.play, 'GET', { kind: 'fireline', op: 'checkpoint', match: id }, undefined, P)).status === 404, 'house checkpoints: a game without save points offers none');
+      }
+      let v = m.version;
+      for (const t of [P, Q, T]) v = (await go('POST', t, { op: 'act', match: c.body.matchId }, { action: { type: 'report', winner: 1 } })).body.version ?? v;
+      const done = (await go('GET', P, { op: 'get', match: c.body.matchId })).body.match;
+      ok(done.status === 'finished' && done.state.winner === 1, 'house online: all three report quin\'s house the richest, and it is settled');
+      // Close-out (the owner's rule: play on rather than wait). The relay closes out a seat away five minutes
+      // while the others wait, and a browser passes its signed word on; the portal believes nothing else.
+      {
+        const RT = require(path.join(ROOT, 'packages/relay/src/ticket'));
+        const k = await go('POST', P, { op: 'create' }, { config: { players: 3, name: 'Close-out' } });
+        for (const t of [Q, T]) await go('POST', t, { op: 'join' }, { code: k.body.inviteCode });
+        await go('POST', P, { op: 'start', match: k.body.matchId });
+        const id = k.body.matchId;
+        const tk = readTicket(process.env.RELAY_SECRET, (await go('POST', P, { op: 'ticket', match: id })).body.ticket, Date.now());
+        ok(tk.co === 300_000 && tk.ca === 'LEAVE_TABLE', 'close-out: the House\'s tickets carry the rule: five minutes away, then leaving the table');
+        const word = (seat: number, match = id) => RT.closeOutProof(process.env.RELAY_SECRET, match, seat);
+        ok((await go('POST', P, { op: 'closeout', match: id }, { seat: 2, proof: 'made-up' })).status >= 400, 'close-out: a made-up word is refused');
+        ok((await go('POST', P, { op: 'closeout', match: id }, { seat: 2, proof: word(1) })).status >= 400, 'close-out: the word for another seat is refused');
+        ok((await go('POST', P, { op: 'closeout', match: id }, { seat: 2, proof: word(2, c.body.matchId) })).status >= 400, 'close-out: the word for another match is refused');
+        ok((await go('GET', T, { op: 'get', match: id })).body.match.seats[2].retired === null, 'close-out: and tom is still in');
+        const closed = await go('POST', P, { op: 'closeout', match: id }, { seat: 2, proof: word(2) });
+        ok(closed.status === 200 && closed.body.status === 'active', 'close-out: with the relay\'s word for tom\'s seat, pia passes it on; the game goes on for two');
+        const after = (await go('GET', T, { op: 'get', match: id })).body.match;
+        ok(after.seats[2].retired === 'closed' && after.state.gone[2] === true, 'close-out: tom\'s seat is out, and says why (closed)');
+        ok((await go('POST', Q, { op: 'closeout', match: id }, { seat: 2, proof: word(2) })).status >= 400, 'close-out: quin passing the same word on too is refused harmlessly');
+        ok((await go('POST', T, { op: 'ticket', match: id })).status >= 400, 'close-out: tom gets no more tickets for it');
+        const ft = await call(handlers.play, 'POST', { kind: 'tea-race', op: 'closeout', match: id }, { seat: 2, proof: word(2) }, P);
+        ok(ft.status === 404, 'close-out: a game without the relay offers no close-out');
+      }
+      // The table's call (packages/thrash-margin/api/_lib/tableCall.ts): the people a waiting table misses
+      // are emailed at once, so nobody is closed out without knowing it sat down. Email service stubbed.
+      {
+        const TC = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/tableCall'));
+        const k = await go('POST', P, { op: 'create' }, { config: { players: 3, name: 'Evening table' } });
+        for (const t of [Q, T]) await go('POST', t, { op: 'join' }, { code: k.body.inviteCode });
+        await go('POST', P, { op: 'start', match: k.body.matchId });
+        const id = k.body.matchId;
+        const summon = (token: string, seats: unknown, kind = 'house-of-niccolo') => call(handlers.play, 'POST', { kind, op: 'summon', match: id }, { seats }, token);
+        const realFetch = globalThis.fetch;
+        const mails: any[] = [];
+        let mailStatus = 200;
+        globalThis.fetch = (async (url: any, init?: any) => {
+          if (String(url).startsWith('https://api.resend.com/')) {
+            const batch = JSON.parse(init.body);
+            if (mailStatus === 200) mails.push(...batch);
+            return new Response(JSON.stringify(mailStatus === 200 ? { data: batch.map((_: unknown, i: number) => ({ id: `c_${i}` })) } : { message: 'down' }),
+              { status: mailStatus, headers: { 'content-type': 'application/json' } });
+          }
+          return realFetch(url, init);
+        }) as typeof fetch;
+        try {
+          const off = await summon(P, [1, 2]);
+          ok(off.status === 200 && off.body.status === 'off' && mails.length === 0, 'table call: nothing sent without the email service and PORTAL_URL');
+          process.env.RESEND_API_KEY = 're_test';
+          process.env.OUTREACH_FROM = 'Games <games@x.test>';
+          ok((await summon(P, [1, 2])).body.status === 'off', 'table call: nor with the email service but no PORTAL_URL (links never come from the request)');
+          process.env.PORTAL_URL = 'https://games.test';
+          ok((await summon(P, 'all')).status === 400 && (await summon(P, [9])).status === 400, 'table call: the seats must be seat numbers');
+          const r1 = await summon(P, [1, 2]);
+          ok(r1.status === 200 && r1.body.status === 'sent' && JSON.stringify(r1.body.emailed.sort()) === JSON.stringify(['Tom', 'quin']) && mails.length === 2, `table call: pia's table calls quin and tom, one email each (${JSON.stringify(r1.body)})`);
+          const toQuin = mails.find(m => m.to[0] === 'quin@x.test');
+          ok(toQuin && /^pia is waiting for you: Evening table$/.test(toQuin.subject) && String(toQuin.html).includes(`https://games.test/house-of-niccolo/online/${id}`), 'table call: says who waits, and links to the game at the portal\'s address');
+          ok(/five minutes/.test(String(toQuin.text)) && /handed on/.test(String(toQuin.text)) && String(toQuin.headers?.['List-Unsubscribe']).includes('/api/unsubscribe?u='), 'table call: says what five minutes away means, and carries its unsubscribe link');
+          ok((await summon(Q, [0, 2])).body.emailed.join() === 'pia' && mails.length === 3, 'table call: quin calling at once reaches only pia; tom was called a moment ago');
+          ok((await summon(P, [1, 2])).body.emailed.length === 0 && mails.length === 3, 'table call: once in half an hour a seat, however often the table asks');
+          ok((await summon(P, [0])).body.emailed.length === 0, 'table call: never to the caller\'s own seat');
+          await admin.query(`UPDATE match_seats SET summoned_at = NULL WHERE match_id = $1`, [id]);
+          await admin.query(`UPDATE users SET turn_emails = FALSE WHERE username = 'quin'`);
+          ok(JSON.stringify((await summon(P, [1, 2])).body.emailed) === '["Tom"]', 'table call: not to someone who turned game reminders off');
+          await admin.query(`UPDATE users SET turn_emails = TRUE WHERE username = 'quin'`);
+          await admin.query(`UPDATE match_seats SET summoned_at = NULL WHERE match_id = $1`, [id]);
+          mailStatus = 500;
+          const failed = await summon(P, [1]);
+          const claim = (await admin.query(`SELECT summoned_at FROM match_seats WHERE match_id = $1 AND seat = 1`, [id])).rows[0].summoned_at;
+          ok(failed.body.status === 'failed' && claim === null, 'table call: if the email service fails, the claim is undone so the next call tries again');
+          mailStatus = 200;
+          ok((await summon(CA, [0])).status >= 400, 'table call: an account not at the table gets nothing');
+          ok((await call(handlers.play, 'POST', { kind: 'tea-race', op: 'summon', match: id }, { seats: [1] }, P)).status === 404, 'table call: a turn-based game has none');
+          const fire = TC.callEmail({ game: 'fireline', matchId: id, matchName: null, caller: 'ana', userId: 'u', username: 'ben', email: 'b@x.test' }, 'https://games.test');
+          ok(/counts as your surrender/.test(String(fire.text)) && String(fire.html).includes('/fireline/online/'), 'table call: Fireline\'s says the battle goes on and counts as a surrender');
+        } finally {
+          globalThis.fetch = realFetch;
+          delete process.env.RESEND_API_KEY;
+          delete process.env.OUTREACH_FROM;
+          delete process.env.PORTAL_URL;
+        }
+      }
+      delete process.env.RELAY_SECRET;
+      delete process.env.RELAY_URL;
+    }
+
+    // Turn reminders (api/_lib/turnNudges.ts), with the email service stubbed.
+    {
+      const N = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/turnNudges'));
+      const mdb = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db')).getDb();
+      const go = (method: string, token: string, query: Record<string, string>, body?: unknown) =>
+        call(handlers.play, method, { kind: 'tea-race', ...query }, body, token);
+      const realFetch = globalThis.fetch;
+      const mails: any[] = [];
+      let mailStatus = 200;
+      globalThis.fetch = (async (url: any, init?: any) => {
+        if (String(url).startsWith('https://api.resend.com/')) {
+          const batch = JSON.parse(init.body);
+          if (mailStatus === 200) mails.push(...batch);
+          return new Response(JSON.stringify(mailStatus === 200 ? { data: batch.map((_: unknown, i: number) => ({ id: `t_${i}` })) } : { message: 'down' }),
+            { status: mailStatus, headers: { 'content-type': 'application/json' } });
+        }
+        return realFetch(url, init);
+      }) as typeof fetch;
+      const portal = 'https://games.test';
+      const run = (hoursAhead = 0) => N.runTurnNudges(mdb, new Date(Date.now() + hoursAhead * 3600000), portal);
+
+      ok((await run()).status === 'off', 'reminders: nothing is sent until the email service is set up');
+      process.env.RESEND_API_KEY = 're_test';
+      process.env.OUTREACH_FROM = 'Tom Stanley <tom@games.test>';
+
+      const c = await go('POST', T, { op: 'create' }, { config: { players: 2, aiCount: 1, name: 'Nudge' }, turnHours: 72 });
+      const id = c.body.matchId as string;
+      await go('POST', P, { op: 'join' }, { code: c.body.inviteCode });
+      await go('POST', T, { op: 'start', match: id });
+      // Matches left running by earlier sections would be due too; count only this one.
+      await admin.query(`UPDATE match_seats s SET nudged_key = m.turn_key FROM matches m WHERE s.match_id = m.id AND m.status = 'active' AND m.id <> $1`, [id]);
+      const tomEmail = (await admin.query(`SELECT u.email FROM users u JOIN match_seats s ON s.user_id = u.id WHERE s.match_id = $1 AND s.seat = 0`, [id])).rows[0].email;
+      let r = await run();
+      ok(r.status === 'sent' && r.sent === 0, 'reminders: none for a turn that has just begun');
+      r = await run(13);
+      ok(r.status === 'sent' && r.sent === 1 && mails.length === 1, `reminders: one once the turn has waited 12 hours (${JSON.stringify(r)})`);
+      const m0 = mails[0];
+      ok(m0?.to?.[0] === tomEmail && /^Your turn: /.test(m0.subject), 'reminders: to the player on turn, saying so');
+      ok(String(m0?.html).includes(`${portal}/tea-race/match/${id}`) && String(m0?.text).includes('with pia'), 'reminders: links to the match and names the others');
+      ok(String(m0?.text).includes('about 2 days left'), 'reminders: says how long is left on the limit');
+      ok(String(m0?.headers?.['List-Unsubscribe']).includes('/api/unsubscribe?u='), 'reminders: carry their own unsubscribe link');
+      ok(!String(m0?.text).includes('friends and family'), 'reminders: the footer says why a player gets it, not the friends list');
+      ok((await run(14)).sent === 0 && mails.length === 1, 'reminders: once per turn');
+
+      // A new turn starts a new reminder; Tom leaving hands the turn to pia.
+      await go('POST', T, { op: 'leave', match: id });
+      const owed = `SELECT (s.nudged_key IS DISTINCT FROM m.turn_key) AS owed FROM matches m JOIN match_seats s ON s.match_id = m.id AND s.seat = m.turn_seat WHERE m.id = $1`;
+      ok((await admin.query(owed, [id])).rows[0]?.owed === true, 'reminders: a new turn is owed its own reminder');
+      ok((await call(handlers.profile, 'GET', {}, undefined, P)).body.turnEmails === true, 'reminders: on by default, as the profile says');
+      ok((await call(handlers.profile, 'PATCH', {}, { turnEmails: 'no' }, P)).status === 400, 'reminders: the setting must be true or false');
+      ok((await call(handlers.profile, 'PATCH', {}, { turnEmails: false }, P)).status === 200, 'reminders: pia turns them off, no password needed');
+      ok((await call(handlers.profile, 'GET', {}, undefined, P)).body.turnEmails === false, 'reminders: the profile shows them off');
+      ok((await run(13)).sent === 0, 'reminders: none to a player who turned them off');
+      ok((await call(handlers.profile, 'PATCH', {}, { turnEmails: true }, P)).status === 200, 'reminders: pia turns them back on');
+
+      mailStatus = 502;
+      r = await run(13);
+      ok(r.status === 'failed' && (await admin.query(owed, [id])).rows[0]?.owed === true, 'reminders: a failed send is undone for the next run');
+      mailStatus = 200;
+      process.env.CRON_SECRET = 'cron-test-secret';
+      await admin.query(`UPDATE matches SET turn_since = NOW() - INTERVAL '13 hours' WHERE id = $1`, [id]);
+      const daily = await call(handlers.outreachMonthly, 'GET', {}, undefined, 'cron-test-secret');
+      ok(daily.status === 200 && daily.body.turns?.status === 'sent' && daily.body.turns?.sent === 1, `reminders: the daily cron sends them (${JSON.stringify(daily.body.turns)})`);
+      delete process.env.CRON_SECRET;
+      const toPia = mails[mails.length - 1];
+      ok(/pia@x\.test/.test(toPia?.to?.[0] ?? ''), 'reminders: pia gets hers');
+
+      // The reminder's own link: GET shows a button, only POST turns them off, and only with the right token.
+      const piaId = (await admin.query(`SELECT id FROM users WHERE username = 'pia'`)).rows[0].id;
+      const tok = N.turnEmailToken(piaId);
+      const unsub = (method: string, q: Record<string, string>) => call(handlers.unsubscribe, method, q);
+      const look = await unsub('GET', { u: piaId, t: tok });
+      ok(look.status === 200 && String(look.body).includes('<form method="post"'), 'reminders: the link shows a page with a button');
+      ok((await admin.query(`SELECT turn_emails FROM users WHERE id = $1`, [piaId])).rows[0].turn_emails === true, 'reminders: opening the link changes nothing');
+      ok((await unsub('POST', { u: piaId, t: tok.slice(0, -1) + (tok.endsWith('A') ? 'B' : 'A') })).status === 400, 'reminders: an altered token refused');
+      ok((await unsub('POST', { c: piaId, t: tok })).status === 400, 'reminders: an account token is not a friend token');
+      ok((await unsub('POST', { u: piaId, t: tok })).status === 200, 'reminders: the button turns them off');
+      ok((await admin.query(`SELECT turn_emails FROM users WHERE id = $1`, [piaId])).rows[0].turn_emails === false, 'reminders: recorded');
+      ok(String((await unsub('GET', { u: piaId, t: tok })).body).includes('already off'), 'reminders: a second visit says so');
+      await admin.query(`UPDATE users SET turn_emails = TRUE WHERE id = $1`, [piaId]);
+      await go('POST', P, { op: 'leave', match: id });
+
+      globalThis.fetch = realFetch;
+      delete process.env.RESEND_API_KEY;
+      delete process.env.OUTREACH_FROM;
+    }
+  }
+
   // --- Account deletion -------------------------------------------------------------------------------
   const tomSelf = await call(handlers.profile, 'DELETE', {}, { password: 'secret11' }, T);
   ok(tomSelf.status === 409, 'delete: the only admin cannot delete their account');
@@ -1225,6 +2177,10 @@ async function suite(mode: 'fresh' | 'legacy') {
   const fbKept = await admin.query(`SELECT COUNT(*)::int AS n FROM feedback WHERE user_id IS NULL`);
   ok(fbKept.rows[0].n > 0, 'delete: feedback kept without the name');
   ok((await auth('login', { username: 'ann', password: reset.body.temporaryPassword })).status === 401, 'delete: cannot sign in again');
+  const annSeat = await admin.query(`SELECT user_id FROM match_seats WHERE match_id = $1 AND seat = $2`, [mid, seatOf[annId]]);
+  ok(annSeat.rows[0] && annSeat.rows[0].user_id === null, 'delete: the account match seat is emptied, the match kept for the others');
+  ok((await admin.query(`SELECT 1 FROM match_actions WHERE match_id = $1 AND seat = $2`, [mid, seatOf[annId]])).rowCount! > 0, 'delete: its moves stay in the match log');
+  ok((await admin.query(`SELECT 1 FROM matches WHERE id = $1`, [annHosts.id])).rows[0] !== undefined, 'delete: a lobby it hosted is kept, host emptied');
 
   // --- Supabase's Data API is shut out -----------------------------------------------------------------
   // Everything above ran as the tables' owner with row-level security on, which proves the API is not
@@ -1297,11 +2253,84 @@ async function suite(mode: 'fresh' | 'legacy') {
 
 }
 
+/**
+ * Every column the API's automatic setup adds (shared/portal/server/schema.ts, ADD COLUMN IF NOT EXISTS)
+ * reaches a database that has everything else: for each, a database built from db/schema.sql less that
+ * one column, set up by the API, must have it back. A column added inside a block guarded by an older
+ * column never reaches a database that already has the older one (match_seats.summoned_at once did that:
+ * the live database would never have had it), and neither pass above can see it, since both start from
+ * databases where every guarded block runs.
+ */
+async function everyColumnReaches(): Promise<void> {
+  console.log('\n== Every column the setup adds reaches a database that has everything else');
+  const src = readFileSync(path.join(ROOT, 'shared/portal/server/schema.ts'), 'utf8');
+  const literal = [...src.matchAll(/ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)/g)].map(m => [m[1], m[2]] as const);
+  const listed = (require(path.join(ROOT, 'shared/portal/server/schema')).LISTED_COLUMNS as [string, string, string][]).map(([t, c]) => [t, c] as const);
+  const pairs = [...literal, ...listed];
+  ok(listed.some(([t, c]) => t === 'match_seats' && c === 'summoned_at'), 'columns: the table call\'s column is among them');
+  ok(pairs.length >= 15, `columns: the setup's added columns found (${pairs.length})`);
+  for (const [table, column] of pairs) {
+    await resetDatabase('fresh');
+    await admin.query(`ALTER TABLE ${table} DROP COLUMN ${column} CASCADE`);
+    for (const k of Object.keys(require.cache)) if (k.includes(`${path.sep}api${path.sep}`)) delete require.cache[k];
+    const { ensureSchema } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/schema'));
+    const { getDb } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db'));
+    const db = getDb();
+    let error = '';
+    try {
+      await ensureSchema(db);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+    const { rows } = await admin.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`,
+      [table, column],
+    );
+    ok(rows.length === 1 && !error, `columns: ${table}.${column} is added back to a database that lacks only it${error ? ` (${error})` : ''}`);
+    await db.end();
+  }
+  // The live database as main leaves it: everything main's setup makes, nothing of online play or the
+  // cohorts. Main's setup recognises an up-to-date database by its required lists in one query and then
+  // does nothing (REQUIRED_TABLES, REQUIRED_COLUMNS), so a table or column missing from those lists would
+  // never be made; and its guards refuse a name not in them. Each case must come back whole.
+  const OURS = ['ledger_cohort_answers', 'ledger_cohort_members', 'ledger_cohorts', 'match_checkpoints', 'match_actions', 'match_seats', 'matches'];
+  const cases: [string, string[], [string, string][]][] = [
+    ['a database as main leaves it (no online play, no cohorts, no turn reminders)', OURS, [['users', 'turn_emails']]],
+    ['one without the save points', ['match_checkpoints'], []],
+    ['one without the cohorts', ['ledger_cohort_answers', 'ledger_cohort_members', 'ledger_cohorts'], []],
+    ['one without the cohorts\' answers alone', ['ledger_cohort_answers'], []],
+  ];
+  for (const [what, tables, columns] of cases) {
+    await resetDatabase('fresh');
+    for (const t of tables) await admin.query(`DROP TABLE ${t} CASCADE`);
+    for (const [t, c] of columns) await admin.query(`ALTER TABLE ${t} DROP COLUMN ${c}`);
+    for (const k of Object.keys(require.cache)) if (k.includes(`${path.sep}api${path.sep}`)) delete require.cache[k];
+    const { ensureSchema } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/schema'));
+    const { getDb } = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/db'));
+    const db = getDb();
+    let error = '';
+    try {
+      await ensureSchema(db);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+    const back = await admin.query(`SELECT to_regclass(t) IS NOT NULL AS ok FROM unnest($1::text[]) AS t`, [tables]);
+    const cols = await admin.query(
+      `SELECT COUNT(*)::int AS n FROM unnest($1::text[], $2::text[]) AS r(t, c)
+       JOIN information_schema.columns i ON i.table_schema = 'public' AND i.table_name = r.t AND i.column_name = r.c`,
+      [columns.map(x => x[0]), columns.map(x => x[1])],
+    );
+    ok(!error && back.rows.every((r: { ok: boolean }) => r.ok) && cols.rows[0].n === columns.length, `tables: ${what} is brought up to date${error ? ` (${error})` : ''}`);
+    await db.end();
+  }
+}
+
 (async () => {
   await new Promise<void>(r => claudeStub.listen(0, '127.0.0.1', () => r()));
   try {
     await suite('fresh');
     await suite('legacy');
+    await everyColumnReaches();
   } finally {
     await admin.query('DROP SCHEMA IF EXISTS auth CASCADE').catch(() => {});
     await admin.end();

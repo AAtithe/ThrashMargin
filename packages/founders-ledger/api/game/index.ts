@@ -6,6 +6,7 @@ import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
 import { handleCoach } from './coach';
+import { handleCohort } from './cohort';
 
 /**
  * The Founder's Ledger: one coaching ledger per account, in the shared `games` table like every other
@@ -49,6 +50,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // The coach (Claude): ?coach=status, or POST ?coach=<task>. See ./coach.ts.
   const coach = queryParam(req, 'coach');
   if (coach !== undefined) return handleCoach(req, res, db, user.userId, coach);
+  // Cohorts: a group plays the same calls and sees how it decided. ?cohort=<op>; see ./cohort.ts.
+  const cohort = queryParam(req, 'cohort');
+  if (cohort !== undefined) return handleCohort(req, res, db, user.userId, cohort);
 
   // From req.url, never req.query, which logs a deprecation warning on Vercel; see _lib/query.ts.
   const id = queryParam(req, 'id');

@@ -3,6 +3,7 @@ import { addGrade, gradeHeld, removeGrade } from './grades';
 import { cargoTotal, priceAt } from './market';
 import { cityBarred, tradeBlockedAt } from './marketEvents';
 import type { GameState, GradeId, Warehouse, WarehouseLapse } from './types';
+import { Refusal } from './refusal';
 
 /**
  * City warehousing (`freeplay-and-trading-design.md` Part 2, built as Phase 26).
@@ -84,16 +85,16 @@ export function canLeaseWarehouseAt(cityId: string): boolean {
 
 export function leaseWarehouse(state: GameState, cityId: string): GameState {
   const city = findCity(cityId);
-  if (!city) throw new Error(`No such city: ${cityId}`);
-  if (!canLeaseWarehouseAt(cityId)) throw new Error(`${city.name} has no market to store goods for`);
-  if (warehouseAt(state, cityId)) throw new Error(`The house already leases a warehouse at ${city.name}`);
+  if (!city) throw new Refusal(`No such city: ${cityId}`);
+  if (!canLeaseWarehouseAt(cityId)) throw new Refusal(`${city.name} has no market to store goods for`);
+  if (warehouseAt(state, cityId)) throw new Refusal(`The house already leases a warehouse at ${city.name}`);
   // Exile (Chapter 7). Signing a lease in a city the house is barred from is not a thing the house
   // can do, and the same check guards `dispatchVessel` for the same reason.
   if (cityBarred(state.flags, cityId)) {
-    throw new Error(`${city.name} is closed to the house while the ban stands`);
+    throw new Refusal(`${city.name} is closed to the house while the ban stands`);
   }
   if (WAREHOUSE_LEASE_COST > state.cash) {
-    throw new Error(`Not enough cash (need ${WAREHOUSE_LEASE_COST}, have ${Math.round(state.cash)})`);
+    throw new Refusal(`Not enough cash (need ${WAREHOUSE_LEASE_COST}, have ${Math.round(state.cash)})`);
   }
 
   const warehouse: Warehouse = { cityId, capacity: WAREHOUSE_BASE_CAPACITY, cargo: {} };
@@ -106,12 +107,12 @@ export function leaseWarehouse(state: GameState, cityId: string): GameState {
 
 export function expandWarehouse(state: GameState, cityId: string): GameState {
   const warehouse = warehouseAt(state, cityId);
-  if (!warehouse) throw new Error('The house leases no warehouse there');
+  if (!warehouse) throw new Refusal('The house leases no warehouse there');
   if (warehouse.capacity >= WAREHOUSE_MAX_CAPACITY) {
-    throw new Error('That warehouse is already as large as the ground allows');
+    throw new Refusal('That warehouse is already as large as the ground allows');
   }
   if (WAREHOUSE_EXPANSION_COST > state.cash) {
-    throw new Error(`Not enough cash (need ${WAREHOUSE_EXPANSION_COST}, have ${Math.round(state.cash)})`);
+    throw new Refusal(`Not enough cash (need ${WAREHOUSE_EXPANSION_COST}, have ${Math.round(state.cash)})`);
   }
 
   const capacity = Math.min(WAREHOUSE_MAX_CAPACITY, warehouse.capacity + WAREHOUSE_EXPANSION_CAPACITY);
@@ -132,31 +133,31 @@ function moveGoods(
   quantity: number,
   grade: GradeId,
 ): GameState {
-  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Quantity must be a positive whole number');
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Refusal('Quantity must be a positive whole number');
 
   const vessel = state.vessels.find(v => v.id === vesselId);
-  if (!vessel) throw new Error(`No such vessel: ${vesselId}`);
-  if (vessel.destination) throw new Error(`${vessel.name} is under way and cannot load or unload`);
+  if (!vessel) throw new Refusal(`No such vessel: ${vesselId}`);
+  if (vessel.destination) throw new Refusal(`${vessel.name} is under way and cannot load or unload`);
 
   const warehouse = warehouseAt(state, vessel.location);
   const cityName = findCity(vessel.location)?.name ?? vessel.location;
-  if (!warehouse) throw new Error(`The house leases no warehouse at ${cityName}`);
+  if (!warehouse) throw new Refusal(`The house leases no warehouse at ${cityName}`);
 
   const goodName = findGood(goodId)?.name ?? goodId;
   if (direction === 'store') {
     const held = gradeHeld(vessel.cargo, vessel.cargoGrades, goodId, grade);
-    if (quantity > held) throw new Error(`${vessel.name} is not carrying that much ${goodName} of that grade`);
+    if (quantity > held) throw new Refusal(`${vessel.name} is not carrying that much ${goodName} of that grade`);
     const spaceLeft = warehouseSpaceLeft(warehouse);
     if (quantity > spaceLeft) {
-      throw new Error(`The warehouse at ${cityName} has room for only ${spaceLeft} more unit${spaceLeft === 1 ? '' : 's'}`);
+      throw new Refusal(`The warehouse at ${cityName} has room for only ${spaceLeft} more unit${spaceLeft === 1 ? '' : 's'}`);
     }
   } else {
     const held = gradeHeld(warehouse.cargo, warehouse.grades, goodId, grade);
-    if (quantity > held) throw new Error(`The warehouse at ${cityName} does not hold that much ${goodName} of that grade`);
-    if (vessel.capacity <= 0) throw new Error(`${vessel.name} has no cargo hold`);
+    if (quantity > held) throw new Refusal(`The warehouse at ${cityName} does not hold that much ${goodName} of that grade`);
+    if (vessel.capacity <= 0) throw new Refusal(`${vessel.name} has no cargo hold`);
     const spaceLeft = vessel.capacity - cargoTotal(vessel.cargo);
     if (quantity > spaceLeft) {
-      throw new Error(`Only ${spaceLeft} unit${spaceLeft === 1 ? '' : 's'} of cargo space left aboard ${vessel.name}`);
+      throw new Refusal(`Only ${spaceLeft} unit${spaceLeft === 1 ? '' : 's'} of cargo space left aboard ${vessel.name}`);
     }
   }
 

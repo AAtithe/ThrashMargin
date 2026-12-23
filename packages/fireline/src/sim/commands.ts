@@ -6,7 +6,7 @@ import { constructionOn, laySite } from './construction';
 import { dockTile, frontRow, nearestPassable, occupancy, onMap, passable, tileAt } from './grid';
 import { territoryOn, territoryProblem } from './territory';
 import { isBridge, isWalkable } from './map';
-import { isEnemy } from './sides';
+import { isEnemy, peopleOf, playedByPerson } from './sides';
 import { airRoom, canHit, canSendHome, isAir, jetRoom, sendHome } from './air';
 import { canHunt, canScout, endAuto, mapUnscouted, startAuto, type AutoMode } from './autoOrders';
 import { isShip, launchTile, shoreProblem } from './naval';
@@ -54,6 +54,7 @@ import { highTierQueueable } from './hightiers';
 // round6:B. Heroes in free play: recruit limits (fireline-round6-design.md).
 import { heroesInPlay, heroRecruitProblem } from './heroes';
 import type { HeroKind } from './rules';
+import { SIDE_NAMES } from './rules';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { generalQueueable } from './generals';
 // round7:fortification. The Fortification line (fireline-round7-fortification.md).
@@ -268,11 +269,11 @@ export function doPlace(s: GameState, owner: Owner, kind: BuildingKind, x: numbe
     const full = kindSpec(s, owner, kind).buildTicks;
     const paid = { credits: costFor(s, owner, kind) + (item?.extra ?? 0), alloys: item?.alloys, fuel: item?.fuel };
     laySite(s, owner, kind, x, y, full, paid);
-    if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name}: building site laid. Free workers will build it.`, 'info');
+    tell(s, owner, `${buildingSpec(s, owner, kind).name}: building site laid. Free workers will build it.`, 'info');
     return;
   }
   finishPlace(s, owner, kind, x, y);
-  if (owner === 0) log(s, `${buildingSpec(s, owner, kind).name} placed.`, 'good');
+  tell(s, owner, `${buildingSpec(s, owner, kind).name} placed.`, 'good');
 }
 
 /** A structure stands: placed whole, or a construction site finished (construction.ts). */
@@ -305,7 +306,7 @@ export function doSell(s: GameState, owner: Owner, id: number): void {
   s.players[owner].credits += refund;
   s.buildings = s.buildings.filter(x => x.id !== id);
   s.effects.push({ id: s.nextId++, kind: 'sold', x: b.x + spec.w / 2, y: b.y + spec.h / 2, at: s.tick, size: Math.max(spec.w, spec.h) });
-  if (owner === 0) log(s, `${spec.name} sold for ${refund} credits.`);
+  tell(s, owner, `${spec.name} sold for ${refund} credits.`);
   // The crew walks out, unless that was the last structure and the battle is over.
   if (s.buildings.some(o => o.owner === owner && isStructure(o))) spawnSurvivors(s, b, occupancy(s));
   syncSkirmishPowers(s);
@@ -456,6 +457,7 @@ function formation(n: number): [number, number][] {
 import { facingOf, formsUp, isFormationShape, leaveSquads, pruneSquads, slotOrder, slotScale, slotsFor, slowest, squadLeader, wholeSquad } from './formations';
 import type { FormationShape } from './rules';
 import type { Squad } from './types';
+import { tell } from './state';
 
 /**
  * A move in a formation: slots from slotsFor, facing from the group's middle to the point (or
@@ -692,7 +694,7 @@ export function doDisband(s: GameState, owner: Owner, ids: number[]): void {
       u.order = { type: 'idle' };
     }
   }
-  if (owner === 0) log(s, gone.size === 1 ? 'Unit disbanded.' : `${gone.size} units disbanded.`, 'info');
+  tell(s, owner, gone.size === 1 ? 'Unit disbanded.' : `${gone.size} units disbanded.`, 'info');
 }
 
 export function canStop(s: GameState, owner: Owner, ids: number[]): boolean {
@@ -700,15 +702,16 @@ export function canStop(s: GameState, owner: Owner, ids: number[]): boolean {
 }
 
 /**
- * Why a standing order (autoOrders.ts) cannot be given to these units, or null. Side 0 only: scouting
- * aims at its explored map, and hunting at the structures it has found.
+ * Why a standing order (autoOrders.ts) cannot be given to these units, or null. Only a side a person
+ * plays (side 0, and online each side in `humans`): scouting aims at its explored map, and hunting at
+ * the structures it has found.
  */
 export function autoProblem(s: GameState, owner: Owner, ids: number[], mode: AutoMode): string | null {
-  if (owner !== 0) return 'Only your own side takes standing orders.';
+  if (!playedByPerson(s, owner)) return 'Only your own side takes standing orders.';
   const units = ownUnits(s, owner, ids);
   if (mode === 'scout') {
     if (!units.some(canScout)) return 'Only recon aircraft scout: the Recon Plane, Scout Drone and Pathfinder.';
-    if (!mapUnscouted(s)) return 'The whole map is already scouted.';
+    if (!mapUnscouted(s, owner)) return 'The whole map is already scouted.';
     return null;
   }
   if (mode === 'hunt') return units.some(u => canHunt(s, u)) ? null : 'None of these can attack structures.';
@@ -757,3 +760,20 @@ export function doHarvest(s: GameState, owner: Owner, ids: number[], tile?: numb
 }
 
 export { buildTicksOf };
+
+/**
+ * Why this side cannot surrender, or null. Only a side a person plays, while it still stands: the battle
+ * itself decides when a side falls, so giving up is the same thing done at once.
+ */
+export function surrenderProblem(s: GameState, owner: Owner): string | null {
+  if (!playedByPerson(s, owner)) return 'Only a person gives up';
+  if (!s.buildings.some(b => b.owner === owner && b.hp > 0) && !s.units.some(u => u.owner === owner && u.hp > 0)) return 'That side has already fallen';
+  return null;
+}
+
+/** Every structure and unit of the side falls; the next tick clears them and decides the battle. */
+export function doSurrender(s: GameState, owner: Owner): void {
+  for (const b of s.buildings) if (b.owner === owner) b.hp = 0;
+  for (const u of s.units) if (u.owner === owner) u.hp = 0;
+  for (const p of peopleOf(s)) tell(s, p, p === owner ? 'You have surrendered.' : `${SIDE_NAMES[owner]} has surrendered.`, p === owner ? 'bad' : isEnemy(s, p, owner) ? 'good' : 'bad');
+}

@@ -511,6 +511,8 @@ export interface LogEntry {
   tick: number;
   text: string;
   tone: 'info' | 'good' | 'bad';
+  /** Online battles: the side a person plays that this message is for (tell, state.ts). Absent: side 0's. */
+  to?: Owner;
 }
 
 /** What the computer side remembers between decisions. Lives in state so replays stay exact. */
@@ -764,6 +766,17 @@ export interface GameState {
   ai: AiMemory[];
   /** When true the computer also plays side 0. Used by the test harness only. */
   autopilot: boolean;
+  /**
+   * Online battles (multiplayer-scope.md §4.5, lockstep): the sides other than 0 that a person plays.
+   * The computer gives no orders for them, and each keeps its own explored map in `exploredBy`. Set only
+   * at creation (NewGameOptions.humans). Absent: the computer plays every side but 0, as always.
+   */
+  humans?: Owner[];
+  /**
+   * The explored map of each side in `humans`, indexed by Owner, kept exactly as `explored` is for side
+   * 0 (read both through exploredOf in state.ts). The array is replaced whole, never edited in place.
+   */
+  exploredBy?: (string | null)[];
   nextId: number;
   /**
    * Who won, once the battle is over. With teams, the lowest-numbered side of the winning team
@@ -806,8 +819,8 @@ export interface GameState {
   allowed?: (BuildingKind | UnitKind)[] | null;
   /** Power cut for each side until this tick (spy on a generator), one entry per side. */
   blackoutUntil?: number[];
-  /** Tiles revealed to side 0 by a recon sweep until a tick: [centre x, centre y, radius, until]. */
-  recon?: [number, number, number, number][];
+  /** Tiles revealed by a recon sweep until a tick: [centre x, centre y, radius, until], and in an online battle [..., side] for a side other than 0. */
+  recon?: ([number, number, number, number] | [number, number, number, number, number])[];
   /**
    * Iron Domes standing: [centre x, centre y, radius, until, side, shots left]. Each brings down the
    * enemy shells, missiles and bombs falling inside it (support.ts). Absent until one is raised.
@@ -1215,6 +1228,8 @@ export type GameAction =
   | { type: 'layMine'; ids: number[] }
   // Naval Command (round 12, navalcommand.ts): Minesweepers lay a sea mine on the water tile each is on.
   | { type: 'laySeaMine'; ids: number[] }
+  /** Online battles: a person gives up. Every structure and unit of their side falls at once (commands.ts). */
+  | { type: 'surrender' }
   | { type: 'undeploy'; id: number }
   // round5:C end.
   // round6:D begin. Formations and squads: forming these units up where they stand, as a squad in

@@ -39,6 +39,8 @@ import SectionRail from '../components/SectionRail';
 import SectionPopup from '../components/SectionPopup';
 import type { SectionDef } from '../components/SectionRail';
 import HotseatDecisionModal from '../components/HotseatDecisionModal';
+import OnlineStrip from '../components/OnlineStrip';
+import type { BancoOnline } from '../hooks/useBancoMatch';
 import EventOverlay from '../components/EventOverlay';
 import TutorialOverlay, { hasSeenTutorial, hasSeenChapter0Tutorial } from '../components/TutorialOverlay';
 import GuidedTour, { hasSeenGuidedTour } from '../components/GuidedTour';
@@ -237,9 +239,15 @@ const BUTTON_ACTIVE: React.CSSProperties = {
 export interface GameScreenProps {
   /** The campaign, already loaded by the route (pages/GameRoute.tsx), which fetches it alongside this screen's code. */
   game: ReturnType<typeof useGameHybrid>;
+  /**
+   * Set for an online match (pages/MatchRoute.tsx): the state is this seat's own house, the week's
+   * advance ends this house's week, the table of houses and the shared MatchBar sit under the
+   * header, and nothing deletes the game (Leave match does).
+   */
+  online?: BancoOnline | null;
 }
 
-export default function GameScreen({ game }: GameScreenProps) {
+export default function GameScreen({ game, online = null }: GameScreenProps) {
   const { id } = useParams<{ id: string }>();
   const { state, error, dispatch, loadGame, deleteGame } = game;
   const nav = useNavigate();
@@ -456,7 +464,8 @@ export default function GameScreen({ game }: GameScreenProps) {
   // covers the systems that come after — Household, Dispatches, the Ledger — that a prologue
   // player wouldn't have touched yet either.
   const ship = state.vessels.find(v => v.id === 'ship_1');
-  const canGuidedTour = !!state.flags.chapter0_complete && !!ship && !ship.destination;
+  // No guided run online: it would hold up the week for the other houses.
+  const canGuidedTour = !online && !!state.flags.chapter0_complete && !!ship && !ship.destination;
 
   const previewCity = previewCityId ? findCity(previewCityId) : undefined;
 
@@ -668,7 +677,11 @@ export default function GameScreen({ game }: GameScreenProps) {
           {freeplayMode ? (
             <span className="niccolo-header-progress" style={{ ...CLOCK, fontSize: '0.8rem', color: UI.brass }}>
               {(() => {
-                const table = standings(state);
+                // Online, every house at the table counts as well as the computer rivals.
+                const table = online
+                  ? [...online.table.map(r => ({ isPlayer: r.seat === online.seat, netWorth: r.netWorth })), ...standings(state).filter(r => !r.isPlayer)]
+                      .sort((a, b) => b.netWorth - a.netWorth)
+                  : standings(state);
                 const me = table.findIndex(r => r.isPlayer) + 1;
                 // Says what winning means in *this* game (Phase 30), not always the florin target —
                 // in a `by_year` game the target is meaningless and in `survivor` it is misleading.
@@ -683,10 +696,12 @@ export default function GameScreen({ game }: GameScreenProps) {
           {/* The one action every week turns on, so it carries the accent; the rest stay plain. */}
           <button
             id="advance-week-button"
-            style={{ ...BUTTON, padding: '0.35rem 0.7rem', fontSize: '0.75rem', border: `1px solid ${UI.brass}`, color: UI.brass, background: UI.tintBrass }}
+            data-testid={online ? 'nc-end-week' : undefined}
+            style={{ ...BUTTON, padding: '0.35rem 0.7rem', fontSize: '0.75rem', border: `1px solid ${UI.brass}`, color: UI.brass, background: UI.tintBrass, ...(online?.ended ? { opacity: 0.6 } : {}) }}
             onClick={handleAdvanceClick}
+            disabled={!!online && (online.ended || online.status !== 'active')}
           >
-            Advance one week
+            {!online ? 'Advance one week' : online.ended ? 'Your week is in' : 'End my week'}
           </button>
           {canGuidedTour && (
             <button
@@ -720,17 +735,21 @@ export default function GameScreen({ game }: GameScreenProps) {
             ← <span className="niccolo-hide-phone">Back to campaigns</span>
             <span className="niccolo-phone-only">Campaigns</span>
           </button>
-          {/* Not on a phone, where the header must stay short; the lobby's delete does the same. */}
-          <button
-            className="niccolo-hide-phone"
-            style={{ ...BUTTON, padding: '0.35rem 0.7rem', fontSize: '0.75rem', color: UI.textFaint }}
-            onClick={abandonAndReturn}
-          >
-            Abandon this campaign
-          </button>
+          {/* Not on a phone, where the header must stay short; the lobby's delete does the same.
+              Online there is nothing to delete: the turn bar's Leave match hands the house over. */}
+          {!online && (
+            <button
+              className="niccolo-hide-phone"
+              style={{ ...BUTTON, padding: '0.35rem 0.7rem', fontSize: '0.75rem', color: UI.textFaint }}
+              onClick={abandonAndReturn}
+            >
+              Abandon this campaign
+            </button>
+          )}
         </div>
         <WeekSweep week={state.week} />
       </header>
+      {online && <OnlineStrip online={online} />}
 
       {error && (
         <p style={{ fontSize: '0.8rem', color: UI.bad, margin: 0, padding: '0.5rem 2rem', borderBottom: `1px solid ${UI.rule}` }}>

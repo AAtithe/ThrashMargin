@@ -7,7 +7,7 @@
  * in this repo; this follows it. Run with `npm run drive --workspace niccolo`.
  */
 import { createInitialState } from '../src/sim/state';
-import { processAction } from '../src/sim/actions';
+import { processAction, tryAction } from '../src/sim/actions';
 import { priceAt, driftScarcity } from '../src/sim/market';
 import {
   demandFactor, eventsAffecting, tradeBlockedAt, resolveWeeklyMarketEvents,
@@ -148,16 +148,12 @@ console.log('\n4. An embargo closes trade without making anything free');
   check('and only for its own good', !tradeBlockedAt(events, 'bruges', 'wool'));
   check('the price is untouched, not zero', priceAt(s.scarcity, 'bruges', 'cloth', events) === priceAt(s.scarcity, 'bruges', 'cloth'));
 
-  let threw = '';
-  try { processAction(s, { type: 'BUY_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: 1 }); }
-  catch (e) { threw = (e as Error).message; }
+  let threw = tryAction(s, { type: 'BUY_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: 1 }).refusal ?? '';
   check('buying is refused', threw.includes('closed'), threw);
   check('and the refusal explains itself with the event\'s own words', threw.includes('guild'), threw);
 
   const laden: GameState = { ...s, vessels: s.vessels.map(v => v.id === 'ship_1' ? { ...v, cargo: { cloth: 2 } } : v) };
-  threw = '';
-  try { processAction(laden, { type: 'SELL_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: 1 }); }
-  catch (e) { threw = (e as Error).message; }
+  threw = tryAction(laden, { type: 'SELL_GOOD', vesselId: 'ship_1', goodId: 'cloth', quantity: 1 }).refusal ?? '';
   check('selling is refused too', threw.includes('closed'), threw);
 
   // A good the embargo does not touch still trades normally.
@@ -169,11 +165,11 @@ console.log('\n4. An embargo closes trade without making anything free');
 console.log('\n5. Weekly cycling, narration, and save compatibility');
 // ---------------------------------------------------------------------------
 {
-  const real = Math.random;
-  try {
-    Math.random = () => 0.01; // always below NEW_EVENT_CHANCE_PER_WEEK
+  {
+    const low = () => 0.01; // always below NEW_EVENT_CHANCE_PER_WEEK
+    const high = () => 0.99; // above it
     let events: ActiveMarketEvent[] = [];
-    for (let w = 1; w <= 20; w++) events = resolveWeeklyMarketEvents(events, w).events;
+    for (let w = 1; w <= 20; w++) events = resolveWeeklyMarketEvents(events, w, low).events;
     check(`never exceeds ${MAX_CONCURRENT_EVENTS} concurrent events`, events.length <= MAX_CONCURRENT_EVENTS, `${events.length}`);
     check('no two events share the same city+good target',
       new Set(events.map(e => `${e.cityId}:${e.goodId ?? '*'}`)).size === events.length);
@@ -183,19 +179,17 @@ console.log('\n5. Weekly cycling, narration, and save compatibility');
       events.map(e => e.headline).join(' | ').slice(0, 160));
 
     // Starting one produces a demand_shift note; ending one produces the opposite direction.
-    const started = resolveWeeklyMarketEvents([], 1);
+    const started = resolveWeeklyMarketEvents([], 1, low);
     if (started.started.length > 0) {
       const e = started.started[0];
       const notes = started.causes[e.cityId] ?? [];
       check('a started event is narrated as demand_shift', notes.length > 0 && notes.every(n => n.kind === 'demand_shift'));
       check('a whole-city event names every good, leaving no unexplained row',
         e.goodId !== null || notes.length > 1, `${notes.length} notes for a ${e.goodId === null ? 'city' : 'good'} event`);
-      // Suppress new spawns for this call: with the roll forced low, a fresh event starts every
+      // Suppress new spawns for this call (the high roll): with the roll forced low, a fresh event starts every
       // week and would both keep the list non-empty and add its own notes at the same city, which
       // is what made an earlier version of these two checks read the wrong numbers.
-      Math.random = () => 0.99;
-      const expiring = resolveWeeklyMarketEvents([{ ...e, endsWeek: 2 }], 2);
-      Math.random = () => 0.01;
+      const expiring = resolveWeeklyMarketEvents([{ ...e, endsWeek: 2 }], 2, high);
       check('an expired event is retired', !expiring.events.some(x => x.id === e.id) && expiring.ended.length === 1,
         `kept=${expiring.events.length} ended=${expiring.ended.length}`);
       check('and nothing else was started in its place', expiring.started.length === 0);
@@ -207,9 +201,8 @@ console.log('\n5. Weekly cycling, narration, and save compatibility');
       check('a started event is narrated as demand_shift', false, 'no event started with a forced roll');
     }
 
-    Math.random = () => 0.99; // above the chance
-    check('nothing starts when the roll misses', resolveWeeklyMarketEvents([], 5).started.length === 0);
-  } finally { Math.random = real; }
+    check('nothing starts when the roll misses', resolveWeeklyMarketEvents([], 5, high).started.length === 0);
+  }
 
   // Save compat: a save from before the field.
   const legacy = seed();

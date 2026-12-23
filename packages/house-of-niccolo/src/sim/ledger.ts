@@ -11,7 +11,17 @@ import { CHAPTERS, CITY, GOOD_IDS, GOOD_VALUE, HOUSES, TROOP, TROOP_KINDS, UNIT,
 import type {
   AiHouseId, Basis, Cargo, CityId, GameState, GoodId, HouseId, Ledger, LedgerLine, LedgerYear, SaleRecord, Unit, UnitKind,
 } from './types';
-import { buildingValue, cityName, netWorth } from './world';
+import { buildingValue, cityName, isPerson, netWorth } from './world';
+
+/**
+ * The accounts book a house keeps: the player's (`s.ledger`), and online each other person's own
+ * (`personal`, kept in step by the same rules). The computer's houses keep none.
+ */
+export function ledgerOf(s: GameState, owner: HouseId): Ledger | null {
+  if (owner === 'player') return s.ledger ?? null;
+  if (!isPerson(s, owner)) return null;
+  return s.personal?.[owner as AiHouseId]?.ledger ?? null;
+}
 
 /** Columns of each `ledger.series` row. Every value is a whole number of ducats (day excepted). */
 export const SERIES_COLUMNS = [
@@ -62,8 +72,7 @@ function roundYear(y: LedgerYear): LedgerYear {
 }
 
 /** Turn the year over when the calendar has: last year's accounts kept (rounded), this year's empty. */
-export function rollLedger(s: GameState): void {
-  const l = s.ledger;
+export function rollLedger(s: GameState, l: Ledger = s.ledger): void {
   const year = yearOf(s.day);
   if (l.year === year) return;
   l.last = l.year === year - 1 ? roundYear(l.current) : null;
@@ -86,8 +95,7 @@ function workshopName(city: CityId): string {
   return `${wk ? WORKSHOP[wk].name : 'Workshop'} at ${cityName(city)}`;
 }
 
-function lifetimeLine(s: GameState, key: string, city: CityId): Ledger['lifetime'][string] {
-  const l = s.ledger;
+function lifetimeLine(s: GameState, key: string, city: CityId, l: Ledger): Ledger['lifetime'][string] {
   const u = isBuildingKey(key) ? undefined : s.units.find(x => x.id === key);
   const ws = key.startsWith('ws:');
   const name = u ? u.name : ws ? workshopName(city) : `Warehouse at ${cityName(city)}`;
@@ -108,18 +116,19 @@ export function recordTrade(
   s: GameState, owner: HouseId, city: CityId, side: 'buy' | 'sell', qty: number, value: number, unitId: string | null,
   good?: GoodId,
 ): void {
-  if (owner !== 'player' || !s.ledger) return;
-  rollLedger(s);
+  const led = ledgerOf(s, owner);
+  if (!led) return;
+  rollLedger(s, led);
   const key = routeKeyOf(unitId, city);
   if (good) {
-    if (side === 'buy') noteBuy(s, key, city, good, qty, value);
-    else noteSale(s, key, unitId, city, good, qty, value);
+    if (side === 'buy') noteBuy(s, led, owner, key, city, good, qty, value);
+    else noteSale(s, led, owner, key, unitId, city, good, qty, value);
   }
   const lines = [
-    (s.ledger.current.routes[key] ??= emptyLine()),
-    (s.ledger.current.cities[city] ??= emptyLine()),
+    (led.current.routes[key] ??= emptyLine()),
+    (led.current.cities[city] ??= emptyLine()),
   ];
-  const life = lifetimeLine(s, key, city);
+  const life = lifetimeLine(s, key, city, led);
   for (const ln of lines) {
     if (side === 'buy') { ln.bought += value; ln.qtyBought += qty; } else { ln.sold += value; ln.qtySold += qty; }
   }
@@ -134,14 +143,14 @@ export function recordTrade(
 export const SALES_CAP = 30;
 
 /** The hold a route key names: a unit's cargo or the warehouse's goods (empty if neither exists). */
-function holdOf(s: GameState, key: string): Cargo {
-  if (key.startsWith('wh:')) return s.warehouses.find(w => w.owner === 'player' && w.city === key.slice(3))?.goods ?? {};
+function holdOf(s: GameState, key: string, owner: HouseId = 'player'): Cargo {
+  if (key.startsWith('wh:')) return s.warehouses.find(w => w.owner === owner && w.city === key.slice(3))?.goods ?? {};
   return s.units.find(u => u.id === key)?.cargo ?? {};
 }
 
 /** The basis of one good in one hold, trimmed to what is actually held (brigands, workshops). */
-function basisOf(s: GameState, key: string, good: GoodId, held: number): Basis {
-  const all = (s.ledger.basis ??= {});
+function basisOf(led: Ledger, key: string, good: GoodId, held: number): Basis {
+  const all = (led.basis ??= {});
   const hold = (all[key] ??= {});
   const b = (hold[good] ??= { q: 0, c: 0, from: null });
   if (b.q > held) {
@@ -169,18 +178,18 @@ function addBasis(b: Basis, qty: number, cost: number, from: CityId | null): voi
 }
 
 /** Book what goods bought into a hold cost (after they are aboard: `held` counts them). */
-function noteBuy(s: GameState, key: string, city: CityId, good: GoodId, qty: number, cost: number): void {
-  const held = holdOf(s, key)[good] ?? 0;
-  addBasis(basisOf(s, key, good, Math.max(0, held - qty)), qty, cost, city);
+function noteBuy(s: GameState, led: Ledger, owner: HouseId, key: string, city: CityId, good: GoodId, qty: number, cost: number): void {
+  const held = holdOf(s, key, owner)[good] ?? 0;
+  addBasis(basisOf(led, key, good, Math.max(0, held - qty)), qty, cost, city);
 }
 
 /** Book a sale against what the goods cost, and keep it in the latest sales. */
-function noteSale(s: GameState, key: string, unitId: string | null, city: CityId, good: GoodId, qty: number, got: number): void {
-  const held = holdOf(s, key)[good] ?? 0;
-  const b = basisOf(s, key, good, held + qty);
+function noteSale(s: GameState, led: Ledger, owner: HouseId, key: string, unitId: string | null, city: CityId, good: GoodId, qty: number, got: number): void {
+  const held = holdOf(s, key, owner)[good] ?? 0;
+  const b = basisOf(led, key, good, held + qty);
   const from = b.from;
   const { cost, est } = takeBasis(b, qty, transferValue(city, good));
-  const sales = (s.ledger.sales ??= []);
+  const sales = (led.sales ??= []);
   const last = sales[sales.length - 1];
   const u = unitId ? s.units.find(x => x.id === unitId) : undefined;
   const rec: SaleRecord = {
@@ -193,18 +202,18 @@ function noteSale(s: GameState, key: string, unitId: string | null, city: CityId
 }
 
 /** Goods moved between a unit and the warehouse where it stands carry their cost with them. */
-function moveBasis(s: GameState, from: string, to: string, city: CityId, good: GoodId, qty: number): void {
-  const fromHeld = holdOf(s, from)[good] ?? 0;
-  const toHeld = holdOf(s, to)[good] ?? 0;
-  const src = basisOf(s, from, good, fromHeld + qty);
+function moveBasis(s: GameState, led: Ledger, owner: HouseId, from: string, to: string, city: CityId, good: GoodId, qty: number): void {
+  const fromHeld = holdOf(s, from, owner)[good] ?? 0;
+  const toHeld = holdOf(s, to, owner)[good] ?? 0;
+  const src = basisOf(led, from, good, fromHeld + qty);
   const origin = src.from ?? city;
   const { cost } = takeBasis(src, qty, transferValue(city, good));
-  addBasis(basisOf(s, to, good, Math.max(0, toHeld - qty)), qty, cost, origin);
+  addBasis(basisOf(led, to, good, Math.max(0, toHeld - qty)), qty, cost, origin);
 }
 
 /** Drop the cost records of units the house no longer has, and of empty holds (monthly). */
-function pruneBasis(s: GameState): void {
-  const all = s.ledger.basis;
+function pruneBasis(s: GameState, led: Ledger): void {
+  const all = led.basis;
   if (!all) return;
   for (const key of Object.keys(all)) {
     const hold = all[key];
@@ -232,15 +241,15 @@ export function transferValue(city: CityId, good: GoodId): number {
 }
 
 /** Hand goods from one of the house's lines to another (no ducats move: the books are untouched). */
-function bookTransfer(s: GameState, from: string, to: string, city: CityId, value: number): void {
+function bookTransfer(s: GameState, led: Ledger, from: string, to: string, city: CityId, value: number): void {
   if (value <= 0) return;
-  const cur = s.ledger.current.routes;
+  const cur = led.current.routes;
   const a = (cur[from] ??= emptyLine());
   const b = (cur[to] ??= emptyLine());
   a.xOut = (a.xOut ?? 0) + value;
   b.xIn = (b.xIn ?? 0) + value;
-  const la = lifetimeLine(s, from, city);
-  const lb = lifetimeLine(s, to, city);
+  const la = lifetimeLine(s, from, city, led);
+  const lb = lifetimeLine(s, to, city, led);
   la.xOut = r2((la.xOut ?? 0) + value);
   lb.xIn = r2((lb.xIn ?? 0) + value);
 }
@@ -253,14 +262,15 @@ function bookTransfer(s: GameState, from: string, to: string, city: CityId, valu
 export function recordTransfer(
   s: GameState, owner: HouseId, city: CityId, unitId: string, good: GoodId, qty: number, dir: 'load' | 'unload',
 ): void {
-  if (owner !== 'player' || !s.ledger || qty <= 0) return;
-  rollLedger(s);
+  const led = ledgerOf(s, owner);
+  if (!led || qty <= 0) return;
+  rollLedger(s, led);
   const wh = routeKeyOf(null, city);
   const value = transferValue(city, good) * qty;
-  if (dir === 'load') bookTransfer(s, wh, unitId, city, value);
-  else bookTransfer(s, unitId, wh, city, value);
-  if (dir === 'load') moveBasis(s, wh, unitId, city, good, qty);
-  else moveBasis(s, unitId, wh, city, good, qty);
+  if (dir === 'load') bookTransfer(s, led, wh, unitId, city, value);
+  else bookTransfer(s, led, unitId, wh, city, value);
+  if (dir === 'load') moveBasis(s, led, owner, wh, unitId, city, good, qty);
+  else moveBasis(s, led, owner, unitId, wh, city, good, qty);
 }
 
 /**
@@ -271,40 +281,43 @@ export function recordWorkshop(
   s: GameState, owner: HouseId, city: CityId,
   inputs: Partial<Record<GoodId, number>>, outputs: Partial<Record<GoodId, number>>, running: number,
 ): void {
-  if (owner !== 'player' || !s.ledger) return;
-  rollLedger(s);
+  const led = ledgerOf(s, owner);
+  if (!led) return;
+  rollLedger(s, led);
   const ws = workshopKey(city);
   const wh = routeKeyOf(null, city);
   let vin = 0;
   let vout = 0;
   for (const [g, n] of Object.entries(inputs) as [GoodId, number][]) vin += transferValue(city, g) * n;
   for (const [g, n] of Object.entries(outputs) as [GoodId, number][]) vout += transferValue(city, g) * n;
-  bookTransfer(s, wh, ws, city, vin);
-  bookTransfer(s, ws, wh, city, vout);
-  const life = lifetimeLine(s, ws, city);
+  bookTransfer(s, led, wh, ws, city, vin);
+  bookTransfer(s, led, ws, wh, city, vout);
+  const life = lifetimeLine(s, ws, city, led);
   if (running > 0) {
-    (s.ledger.current.routes[ws] ??= emptyLine()).running += running;
+    (led.current.routes[ws] ??= emptyLine()).running += running;
     life.running = r2(life.running + running);
   }
 }
 
 /** A trading unit's keep, guards and passage, charged to its route. Only once it has traded. */
 export function recordRunning(s: GameState, u: Unit, amount: number): void {
-  if (u.owner !== 'player' || !s.ledger || amount <= 0) return;
-  const life = s.ledger.lifetime[u.id];
+  const led = ledgerOf(s, u.owner);
+  if (!led || amount <= 0) return;
+  const life = led.lifetime[u.id];
   if (!life) return;
-  rollLedger(s);
-  const ln = (s.ledger.current.routes[u.id] ??= emptyLine());
+  rollLedger(s, led);
+  const ln = (led.current.routes[u.id] ??= emptyLine());
   ln.running += amount;
   life.running = r2(life.running + amount);
 }
 
 /** A trade route's loop completed. */
 export function recordTrip(s: GameState, u: Unit): void {
-  if (u.owner !== 'player' || !s.ledger) return;
-  rollLedger(s);
-  (s.ledger.current.routes[u.id] ??= emptyLine()).trips += 1;
-  lifetimeLine(s, u.id, u.at ?? '').trips += 1;
+  const led = ledgerOf(s, u.owner);
+  if (!led) return;
+  rollLedger(s, led);
+  (led.current.routes[u.id] ??= emptyLine()).trips += 1;
+  lifetimeLine(s, u.id, u.at ?? '', led).trips += 1;
 }
 
 export function recordChapter(s: GameState, index: number): void {
@@ -353,6 +366,7 @@ export function balanceSheet(s: GameState, owner: HouseId): BalanceSheet {
   for (const b of s.buildings) if (b.owner === owner) buildings += buildingValue(b) * 0.6;
   let loans = 0;
   if (owner === 'player') for (const l of s.loans) loans += l.amount;
+  else if (isPerson(s, owner)) for (const l of s.personal?.[owner as AiHouseId]?.loans ?? []) loans += l.amount;
   // Whole ducats that add up to the net worth shown beside them. Cash and debt are as the house
   // shows them everywhere else; the valued headings are each rounded down, then the ducats that
   // rounding lost go one each to those that lost most (largest remainders).
@@ -370,12 +384,14 @@ export function balanceSheet(s: GameState, owner: HouseId): BalanceSheet {
 }
 
 /** Add this month's point (called on the first of each month, and on day 0). */
-export function snapshot(s: GameState): void {
-  if (!s.ledger) return;
-  const b = balanceSheet(s, 'player');
-  const row = [s.day, b.cash, b.debt, b.goods, b.buildings, b.fleet, b.companies, b.loans, b.worth, ...RIVALS.map(id => netWorth(s, id))];
+export function snapshot(s: GameState, owner: HouseId = 'player'): void {
+  const led = ledgerOf(s, owner);
+  if (!led) return;
+  const b = balanceSheet(s, owner);
+  // A person's rivals are every other house, the player's in their own column's place (as their view shows it).
+  const row = [s.day, b.cash, b.debt, b.goods, b.buildings, b.fleet, b.companies, b.loans, b.worth, ...RIVALS.map(id => netWorth(s, id === owner ? 'player' : id))];
   const text = row.map(n => Math.round(n)).join(',');
-  let ser = s.ledger.series;
+  let ser = led.series;
   const cut = ser.lastIndexOf(';');
   const last = ser.slice(cut + 1);
   if (ser && Number(last.slice(0, last.indexOf(','))) === s.day) ser = cut >= 0 ? `${ser.slice(0, cut)};${text}` : text;
@@ -384,16 +400,20 @@ export function snapshot(s: GameState): void {
   let points = 1;
   for (let i = 0; i < ser.length; i++) if (ser.charCodeAt(i) === 59) points++;
   if (points > SERIES_CAP) ser = ser.slice(ser.indexOf(';') + 1);
-  s.ledger.series = ser;
+  led.series = ser;
 }
 
 /** The daily hook: turn the year, and take the monthly point on the first of a month. */
 export function ledgerDay(s: GameState): void {
-  if (!s.ledger) return;
-  rollLedger(s);
-  if (dateOf(s.day).dom === 1) {
-    snapshot(s);
-    pruneBasis(s);
+  // The player's book, then online each other person's, by the same rules.
+  for (const owner of (s.people?.length ? ['player', ...s.people] : ['player']) as HouseId[]) {
+    const led = ledgerOf(s, owner);
+    if (!led) continue;
+    rollLedger(s, led);
+    if (dateOf(s.day).dom === 1) {
+      snapshot(s, owner);
+      pruneBasis(s, led);
+    }
   }
 }
 

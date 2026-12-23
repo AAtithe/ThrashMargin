@@ -1,5 +1,6 @@
 import { findCity } from './content';
 import type { Convoy, GameState, Vessel } from './types';
+import { Refusal } from './refusal';
 
 /**
  * Convoys — Chapter 6's "mass logistics" (design doc §12's own system line for this chapter, and
@@ -53,20 +54,20 @@ export function escortedVesselIds(convoy: Convoy | null | undefined): Set<string
 }
 
 export function formConvoy(state: GameState, vesselIds: string[]): GameState {
-  if (vesselIds.length < 2) throw new Error('A convoy needs at least two vessels');
+  if (vesselIds.length < 2) throw new Refusal('A convoy needs at least two vessels');
 
   const vessels = vesselIds.map(id => {
     const v = state.vessels.find(x => x.id === id);
-    if (!v) throw new Error(`No such vessel: ${id}`);
+    if (!v) throw new Refusal(`No such vessel: ${id}`);
     return v;
   });
 
-  if (vessels.some(v => v.capacity <= 0)) throw new Error('Only vessels with a hold can sail in convoy');
-  if (vessels.some(v => v.destination)) throw new Error('Every vessel must be in port to form a convoy');
+  if (vessels.some(v => v.capacity <= 0)) throw new Refusal('Only vessels with a hold can sail in convoy');
+  if (vessels.some(v => v.destination)) throw new Refusal('Every vessel must be in port to form a convoy');
 
   const port = vessels[0].location;
   if (vessels.some(v => v.location !== port)) {
-    throw new Error('Every vessel must be in the same port to form a convoy');
+    throw new Refusal('Every vessel must be in the same port to form a convoy');
   }
 
   return { ...state, convoy: { vesselIds: [...vesselIds], escorted: false } };
@@ -75,19 +76,19 @@ export function formConvoy(state: GameState, vesselIds: string[]): GameState {
 /** Breaking the convoy never moves or charges anything — the vessels simply stop sailing together.
  * A paid escort is lost with it rather than refunded; it was hired for a voyage, not held on account. */
 export function disbandConvoy(state: GameState): GameState {
-  if (!state.convoy) throw new Error('No convoy to disband');
+  if (!state.convoy) throw new Refusal('No convoy to disband');
   return { ...state, convoy: null };
 }
 
 export function hireEscort(state: GameState, escortName?: string): GameState {
   const convoy = state.convoy;
-  if (!convoy) throw new Error('Form a convoy before hiring an escort for it');
-  if (convoy.escorted) throw new Error('This convoy already sails under escort');
+  if (!convoy) throw new Refusal('Form a convoy before hiring an escort for it');
+  if (convoy.escorted) throw new Refusal('This convoy already sails under escort');
   if (ESCORT_HIRE_COST > state.cash) {
-    throw new Error(`Not enough cash (need ${ESCORT_HIRE_COST}, have ${Math.round(state.cash)})`);
+    throw new Refusal(`Not enough cash (need ${ESCORT_HIRE_COST}, have ${Math.round(state.cash)})`);
   }
   const members = state.vessels.filter(v => convoy.vesselIds.includes(v.id));
-  if (members.some(v => v.destination)) throw new Error('An escort can only be taken on in port');
+  if (members.some(v => v.destination)) throw new Refusal('An escort can only be taken on in port');
 
   return {
     ...state,

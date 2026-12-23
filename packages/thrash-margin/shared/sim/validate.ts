@@ -20,7 +20,7 @@ import { BUILDINGS, LEVELS, MAX_LV, TERRAIN, UNLIMITED_AP } from './content';
 import { isLeaderId } from './leaders';
 import { sanitizeConfig } from './state';
 import { techFor } from './tech';
-import type { GameConfig } from './types';
+import type { BuildingType, GameAction, GameConfig } from './types';
 import { LOG_LIMIT } from './victory';
 import { isWonderId } from './wonders';
 
@@ -112,4 +112,93 @@ export function checkSave(raw: unknown, id: string): string | null {
   if (!Array.isArray(s.achievements) || new Set(s.achievements).size !== s.achievements.length || s.achievements.some(a => typeof a !== 'string' || !own(ACHIEVEMENT_BY_ID, a))) return 'achievements are malformed';
   if (s.name !== undefined && (typeof s.name !== 'string' || s.name.length > 80)) return 'the name is too long';
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Actions from the network
+// ---------------------------------------------------------------------------
+
+const ID_MAX = 999;
+const COUNT_MAX = 100_000;
+const NAME_RE = /^[a-z0-9_]{1,64}$/;
+const SUPPORT_MAX = 16;
+
+/**
+ * One action as it arrives from another player's browser (api/game/match.ts), turned into a
+ * well-formed GameAction, or null if it cannot be one. This is a check of shape, not of legality:
+ * whole numbers in range, known names, nothing extra carried through. Whether the move is allowed is
+ * still `explain`'s alone (invariant 2 in this package's CLAUDE.md), which runs next.
+ *
+ * Needed because `explain` was written for actions the game's own screen builds: it compares
+ * numbers, and a string or a fraction from a hand-made request could slip past a comparison and
+ * corrupt a shared match. The harness checks that every action the AI ever proposes comes through
+ * this unchanged, so a legitimate move is never refused. Pure.
+ */
+export function parseAction(raw: unknown): GameAction | null {
+  if (!isObj(raw) || typeof raw.type !== 'string') return null;
+  const id = (k: string) => (whole(raw[k], 0, ID_MAX) ? (raw[k] as number) : null);
+  const count = (k: string) => (whole(raw[k], 1, COUNT_MAX) ? (raw[k] as number) : null);
+  const name = (k: string) => (typeof raw[k] === 'string' && NAME_RE.test(raw[k] as string) ? (raw[k] as string) : null);
+  switch (raw.type) {
+    case 'END_TURN':
+      return { type: 'END_TURN' };
+    case 'ATTACK': {
+      const fromId = id('fromId'), toId = id('toId'), troops = count('troops');
+      if (fromId === null || toId === null || troops === null) return null;
+      if (raw.support === undefined) return { type: 'ATTACK', fromId, toId, troops };
+      if (!Array.isArray(raw.support) || raw.support.length > SUPPORT_MAX) return null;
+      const support: Array<{ fromId: number; troops: number }> = [];
+      for (const c of raw.support) {
+        if (!isObj(c) || !whole(c.fromId, 0, ID_MAX) || !whole(c.troops, 1, COUNT_MAX)) return null;
+        support.push({ fromId: c.fromId as number, troops: c.troops as number });
+      }
+      return { type: 'ATTACK', fromId, toId, troops, support };
+    }
+    case 'RECRUIT': {
+      const nodeId = id('nodeId'), amount = count('amount');
+      return nodeId === null || amount === null ? null : { type: 'RECRUIT', nodeId, amount };
+    }
+    case 'BUILD': {
+      const nodeId = id('nodeId'), building = name('building');
+      if (nodeId === null || building === null || !own(BUILDINGS, building)) return null;
+      return { type: 'BUILD', nodeId, building: building as BuildingType };
+    }
+    case 'UPGRADE':
+    case 'ANNEX': {
+      const nodeId = id('nodeId');
+      return nodeId === null ? null : { type: raw.type, nodeId };
+    }
+    case 'MOVE': {
+      const fromId = id('fromId'), toId = id('toId'), troops = count('troops');
+      return fromId === null || toId === null || troops === null ? null : { type: 'MOVE', fromId, toId, troops };
+    }
+    case 'RESEARCH': {
+      const techId = name('techId');
+      return techId === null ? null : { type: 'RESEARCH', techId };
+    }
+    case 'SPY': {
+      const nodeId = id('nodeId');
+      if (nodeId === null || (raw.mode !== 'reveal' && raw.mode !== 'sabotage')) return null;
+      return { type: 'SPY', nodeId, mode: raw.mode };
+    }
+    case 'BUILD_WONDER': {
+      const nodeId = id('nodeId'), wonder = name('wonder');
+      return nodeId === null || wonder === null ? null : { type: 'BUILD_WONDER', nodeId, wonder };
+    }
+    case 'CEASEFIRE': {
+      const faction = whole(raw.faction, 0, 8) ? (raw.faction as number) : null;
+      return faction === null ? null : { type: 'CEASEFIRE', faction };
+    }
+    case 'CHOICE': {
+      const choiceIndex = whole(raw.choiceIndex, 0, 9) ? (raw.choiceIndex as number) : null;
+      return choiceIndex === null ? null : { type: 'CHOICE', choiceIndex };
+    }
+    case 'TRADE': {
+      const lots = count('lots');
+      if (lots === null || (raw.resource !== 'food' && raw.resource !== 'mat') || (raw.side !== 'buy' && raw.side !== 'sell')) return null;
+      return { type: 'TRADE', resource: raw.resource, side: raw.side, lots };
+    }
+    default:
+      return null;
+  }
 }

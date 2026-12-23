@@ -45,7 +45,7 @@ import { unitSpecOf } from './specs';
 // Air Command (round 9): Airfields beside Helipads, the second weapon, Air superiority, radar cover and the Air strike.
 import { airSuperiorityMul, isPadKind, onSortie, padFits, padSlotsOf, radarContacts, radarCovers } from './aircommand';
 import { AIRFIELD_MEND, AIRFIELD_REARM, AIR_STRIKE_DAMAGE, AIR_STRIKE_GAP, AIR_STRIKE_KIND, AIR_STRIKE_LOADS, AIR_STRIKE_PLANES, AIR_STRIKE_SPREAD, POWERS } from './rules';
-import { addUnit, log } from './state';
+import { addUnit, log, tell } from './state';
 
 /**
  * Aircraft (fireline-round4-design.md, workstream A): Gunships and Bombers. They fly in straight
@@ -281,13 +281,13 @@ export function updateAircraft(s: GameState, u: Unit, h: AirHooks): void {
   // Home to refuel and stay, as Return to base does: sent out again, it would only turn back again.
   u.queue = [];
   goRearm(s, u);
-  if (u.owner === 0 && (s.tick + u.id) % 50 === 0) log(s, `${unitSpecOf(s, u).name} turning back to refuel.`);
+  if ((s.tick + u.id) % 50 === 0) tell(s, u.owner, `${unitSpecOf(s, u).name} turning back to refuel.`);
 }
 
 /** An aircraft lost (fuel, or its carrier sunk): it falls where it is. */
 function downed(s: GameState, u: Unit, how: string): void {
   u.hp = 0;
-  if (u.owner === 0) log(s, `${unitSpecOf(s, u).name} ${how}.`, 'bad');
+  tell(s, u.owner, `${unitSpecOf(s, u).name} ${how}.`, 'bad');
 }
 
 /** The flying itself: everything an aircraft did in a tick before round two. */

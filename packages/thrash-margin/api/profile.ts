@@ -23,7 +23,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try {
       const { rows } = await db.query(
         `SELECT
-           u.id, u.username, u.email, u.created_at, u.last_login_at, u.game_access,
+           u.id, u.username, u.email, u.created_at, u.last_login_at, u.game_access, u.turn_emails,
            ${GAMES_BY_TITLE_SQL} AS by_game,
            COUNT(g.id) FILTER (WHERE g.status = 'active')      AS active_games,
            COUNT(g.id) FILTER (WHERE g.status = 'victory')     AS wins
@@ -46,6 +46,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         wins: Number(r.wins),
         isAdmin: await isAdmin(db, user.userId),
         games: resolveAccess(r.game_access),
+        turnEmails: r.turn_emails !== false,
       });
     } catch (err) {
       console.error('get profile error', err);
@@ -54,7 +55,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (req.method === 'PATCH') {
-    const { currentPassword, newEmail, newPassword } = req.body ?? {};
+    const { currentPassword, newEmail, newPassword, turnEmails } = req.body ?? {};
+    // A preference, not a credential: turning turn reminders on or off needs no password.
+    if (turnEmails !== undefined && newEmail === undefined && newPassword === undefined) {
+      if (typeof turnEmails !== 'boolean') return res.status(400).json({ message: 'turnEmails must be true or false' });
+      try {
+        await db.query('UPDATE users SET turn_emails = $1 WHERE id = $2', [turnEmails, user.userId]);
+        return res.json({ success: true, turnEmails });
+      } catch (err) {
+        console.error('update turn emails error', err);
+        return res.status(500).json({ message: 'Server error' });
+      }
+    }
     if (!currentPassword) return res.status(400).json({ message: 'Current password is required' });
     if (!newEmail && !newPassword) return res.status(400).json({ message: 'Nothing to update' });
     if (newPassword && String(newPassword).length < MIN_PASSWORD) {

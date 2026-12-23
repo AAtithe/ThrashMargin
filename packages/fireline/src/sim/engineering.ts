@@ -20,6 +20,7 @@ import type { Building, GameState, Unit } from './types';
 import { buildingSpec, buildingSpecOf, unitSpec, unitSpecOf } from './specs';
 // round7:fortification. Reinforced concrete's full health.
 import { structureMaxHp, structureMaxHpFor } from './fortify';
+import { tell } from './state';
 
 /**
  * Engineering vehicles (fireline-round5-design.md, workstream C): the Repair Truck, and the Forward
@@ -153,6 +154,6 @@ export function doUndeploy(s: GameState, owner: Owner, id: number): Unit {
   const u = addUnit(s, owner, kind, b.x + spec.w / 2, b.y + spec.h / 2);
   upgradeNewUnit(s, u);
   u.hp = Math.max(1, Math.round(maxHpOf(u) * share));
-  if (owner === 0) log(s, `${spec.name} packed up.`);
+  tell(s, owner, `${spec.name} packed up.`);
   return u;
 }

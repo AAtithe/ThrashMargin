@@ -10,6 +10,7 @@ import PortalNav from '../components/PortalNav';
 import type { SaveMeta } from '../hooks/useGameLocal';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 import { Button as KitButton, Field, SelectField, Toggle } from '../lib/Kit';
+import OnlineFortunes from '../components/OnlineFortunes';
 import { Icon } from '../components/icons';
 
 /*
@@ -283,6 +284,8 @@ export default function Lobby() {
             onDelete={() => { deleteGame(save.id); setConfirmDelete(null); }}
           />
         ))}
+        <div style={{ height: '1.8rem' }} aria-hidden />
+        <OnlineFortunes />
       </div>
       </div>
       <PortalNav variant="footer" />

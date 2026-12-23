@@ -105,6 +105,14 @@ editing at once both keep their work. Its harness is `npm run drive --workspace=
 `npm run check`): the plan's rules and two simulated browsers editing one plan through dropped
 connections. Its server rules, sharing included, are in `npm run test:api`.
 
+**The Founder's Ledger's cohorts** are the other shared data. A cohort (`ledger_cohorts`) lists its
+people in `ledger_cohort_members`, and every query in `packages/founders-ledger/api/game/cohort.ts`
+names the caller as a member: no path by id alone. Answers are final, a call's results show only once
+`COHORT_MIN_ANSWERS` (three) have answered, and names only for people who opt in. Answers cascade from
+membership, so leaving or removal deletes them. The server checks answers against
+`src/ledger/cohortDecks.ts`, never by importing the engine (a browser module); `npm run drive:fl` fails if
+the two disagree, so a card added to the engine must be added there too.
+
 **Email friends (Admin page).** Admins keep a list of friends' addresses (`outreach_contacts`) and
 send them a sequence of ready-written emails about the games (`TEMPLATES` in
 `packages/thrash-margin/api/_lib/outreach.ts`), editable, or rewritten by Claude from a brief. The
@@ -129,13 +137,22 @@ the month's letter with a rotating game of the month, at most once a month, and 
 last 20 days. It shares the manual send's advisory lock and records each batch as it goes, so a failed
 run is finished the next day.
 
-### 2. `packages/tea-race/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
+### 2. `packages/tea-race/src/sim/`, `packages/niccolo/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
 `createdAt` is passed in by the caller. The real-time games never read a clock either: the
 caller passes elapsed time in as an action. This is what
 makes a game replay byte-identically and what makes `scripts/drive.ts` a real test rather than a
-smoke test.
+smoke test. Banco di Niccolò joined in December 2026: `processAction` opens one stream on
+`rngSeed` per action (`src/sim/rng.ts`) and passes its `rand` to whatever rolls;
+`scripts/drive-replay.ts` scans for `Math.random`, clocks and module-level `let`, and proves replay.
+Banco's handlers refuse an order by throwing a `Refusal` (`src/sim/refusal.ts`), which
+`processAction` turns into the same object back; `tryAction` also gives the reason for the screen.
+Never refuse with a plain `Error` there: `scripts/drive-refusals.ts` fails on one, and anything that
+is not a `Refusal` is treated as a bug and thrown. Banco's week runs through `advanceWeekForHouses` (one house
+in single-player, every seat's house online); `scripts/drive-golden.ts` holds fingerprints of whole
+games from `scripts/bot.ts`, so any engine change that alters play fails it until re-recorded with
+`--record`, deliberately, and said so in the commit.
 
 An **illegal action returns the same state object** (reference equality). The AI loop uses that to
 detect a rejected move and the save hooks use it to skip a pointless write.
@@ -173,6 +190,66 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `api/_lib/` and `src/lib/`; never edit a copy. Edit the original, run `npm run sync-shared`, and
   `npm run check` fails while any copy differs. Copies, not imports, because a cross-package import
   once broke production: Vercel left the file out of the deployed function (see PROGRESS.md).
+- **Online play** (`multiplayer-scope.md`): matches between accounts, with the server running the
+  game's own reducer, never trusting a state from a browser. Tables `matches`, `match_seats`,
+  `match_actions`; logic in `shared/portal/server/matches.ts` and `matchApi.ts`. A game offers it with
+  a `MatchSpec` and one line in `MATCH_HANDLERS` in `api/play/[kind].ts`. Reading a match always takes
+  the game's rules, so a seat's view cannot be skipped by mistake. Open to every account with the
+  game. Thrash Margin (`api/game/match.ts`), The Tea Race and Steady Eddie (rules in each one's
+  `src/sim/online.ts`, run by the server and the browser alike), and Banco di Niccolò (`packages/niccolo/src/sim/online.ts`: one free-play world, a house per
+  account, played in rounds; `hooks/useBancoMatch.ts` plays the game screen from the seat's house). `?op=` always goes to a match handler, so a game's own
+  extra requests use another parameter. In the browser, `useGameMatch`
+  gives the game screen the same interface a save does, at `/match/:id`; the client is
+  `shared/portal/client/matchClient.ts`. A match has a turn limit the host picks; past it, another
+  player may hand the stalled seat to the computer, and anyone may leave a running match (each game's
+  `retire` rule, in its pure engine). The shared `MatchBar` shows the clock and both controls. Turn
+  reminders (`api/_lib/turnNudges.ts`) ride on the daily cron in `api/outreach-monthly.ts`, one per
+  seat per turn after 12 hours (`match_seats.nudged_key`), off by the Profile toggle or the email's
+  `?u=` unsubscribe link. Fireline is real time, so it goes by lockstep instead (`src/sim/lockstep.ts`):
+  sides a person plays (`humans`), orders that name their side (`processAction(s, a, side)`), stamped with
+  the tick they take effect, and `stateHash` compared between peers; `scripts/drive-lockstep.ts` is the
+  desync harness. The relay that carries the orders is `packages/relay` (no database: it trusts only a
+  seat ticket signed with `RELAY_SECRET`; its README has the rules), tested in `npm run check`, deployed
+  on Render from `render.yaml` (steps in `packages/thrash-margin/DEPLOY.md` §5). The portal's CSP names the
+  relay's host in `connect-src`; `scripts/check-relay-csp.mjs` fails the check and the build while
+  `render.yaml` or `RELAY_URL` names a host it does not. On the portal Fireline is a match like the others (`api/game/match.ts`, a spec with
+  `relay: true`), but the server keeps only a record (`src/sim/online.ts`: setup, seed, each browser's
+  report of the winner; two to four seats, teams on the record) and hands out tickets (`op=ticket`, 503 until `RELAY_SECRET` and `RELAY_URL` are
+  set). The screen is `src/pages/OnlineBattle.tsx` (`/online/:id`) with `GameScreen`'s `online` prop and
+  the link in `src/online/lockstepClient.ts`; side 1 sees the battle mirrored (`src/sim/seatView.ts`, held
+  by the harness to give the same battle for every order), so the screen's side-0 code serves both seats.
+  A message for one side is `tell(s, owner, ...)` / `alarmTo`, never `if (owner === 0) log(...)`: online
+  the other person hears theirs (marked `to`), and against the computer it is exactly the old log. The House of
+  Niccolò's online foundation is `src/sim/online.ts`: people in rival seats (`people`, free play), orders
+  for their house through a swap with 'player' (`processActionFor`, `houseView`), their own favour,
+  loans, battles and relations with every house in `personal`, and the money rules per person
+  (`houseMoney`). Anything run for a person goes through `enterHouse`/`leaveHouse` (`src/sim/seat.ts`), so
+  it never touches the player's records; a rival's scheme picks a person by the dice only when people play.
+  Its lockstep is `src/sim/lockstep.ts` (orders stamped with a day; the relay runs the House's pace, the
+  slowest any player asks for, with limited pauses). On the portal it is a match with `relay: true` and
+  `relayPace: 1000` (`api/game/match.ts`, record in `src/sim/onlineMatch.ts`), and save points
+  (`match_checkpoints`, `op=checkpoint`: kept only when every seat still in sent the same fingerprint, the
+  portal recomputing it with the game's own `stateHash`; tickets then carry `t0`). Each person keeps their
+  own accounts book (`ledgerOf` in `ledger.ts`; every record function takes the owner's book). On the
+  screen at `/online/:id` (`src/pages/OnlineHouse.tsx`): the ordinary `GameScreen` with its `online` prop,
+  showing the seat's `houseView`, sending orders through `src/online/houseLink.ts` (the relay's clock is
+  the game's, its speed buttons ask the relay for a pace or a pause, a save point every 28 days), and the
+  lobby's Online fortunes. **A House game's key order matters**: the rules walk object keys, and Postgres
+  returns a save point's keys in its own order, so every browser puts its game into one order (`canonical`,
+  `lockstep.ts`) at each save point and on loading one; a reloaded browser once went out of step without
+  it (the harness's key-order section holds it). The House's tickets stamp orders one day ahead
+  (`relayDelay`, the ticket's `d`), not Fireline's three ticks. Leaving the table is an order through
+  lockstep (`LEAVE_TABLE`, `leaveTable` in `online.ts`), never through the reducer: a rival house goes back
+  to the computer, the player's takes no more orders and its routes run on, and neither can win. **Close-out**
+  (the owner's rule): in both real-time games someone away five minutes while the others wait is closed out
+  by the relay, which gives their leaving order (`relayCloseOut` on the spec; the ticket's `co`, `ca`) and
+  signs its word (`closeOutProof`); a browser passes it on (`op=closeout`) and only that word retires the
+  seat. Nobody is closed out while nobody is connected. **The table's call**
+  (`packages/thrash-margin/api/_lib/tableCall.ts`, `op=summon`, handled in `api/play/[kind].ts`): after
+  20 seconds of waiting a browser at the table asks, and the portal emails each missing seat once in half
+  an hour, by the turn-reminder switch, with links only to `PORTAL_URL`. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
+  per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
   admin read it), one in `GAMES` in `shared/portal/client/PortalNav.tsx` (the bar), one line in `api/play/[kind].ts` (its saves endpoint), and its build in
   `scripts/build-portal.sh` and `scripts/check.sh`. No new Vercel function.
@@ -194,7 +271,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `shared/portal/server/schema.ts` (then `npm run sync-shared`), which applies them automatically on
   first use. List every new column or table in its `REQUIRED_COLUMNS`/`REQUIRED_TABLES`: an up-to-date
   database is recognised by those in one query, with no lock. When every cold start took the setup lock,
-  the welcome page's requests queued for it and every game answered 503 (2026-12-22).
+  the welcome page's requests queued for it and every game answered 503 (2026-12-22). A new column on an
+  existing table goes in one of the column lists there (`MATCH_TURN_COLUMNS` and the like, added by
+  `addColumns`, which checks every column it adds) or in a block guarded by that column itself, never
+  inside a block guarded by an older column: a database that already has the older one would never get
+  it. `npm run test:api` drops each added column in turn from a complete database and requires the setup
+  to put it back (`match_seats.summoned_at` once sat in the wrong block, and this check found eight more
+  columns in the same shape).
 - **`npm run drive` before trusting anything.** ~370,000 assertions over 20 seeds in a couple of
   seconds. Use a wide seed set: pathologies in this codebase's history showed up in some seeds and
   not others, and a five-seed run once reported two bugs fixed while they were still there.

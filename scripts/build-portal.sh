@@ -12,6 +12,11 @@ cd "$ROOT_DIR"
 # The Thrash Margin client has its own lockfile outside the workspaces. `npm ci` installs exactly
 # what the lockfile records and fails if it is out of date, so a deploy cannot pick up different
 # library versions from the last one.
+# Before anything else: with RELAY_URL set, the relay must be a host the Content-Security-Policy allows, or
+# every browser would refuse to connect to it and the real-time online games could not start.
+echo "==> Checking the relay's address against the Content-Security-Policy"
+node scripts/check-relay-csp.mjs
+
 echo "==> Installing Thrash Margin client dependencies"
 (cd packages/thrash-margin/client && npm ci --no-audit --no-fund)
 

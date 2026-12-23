@@ -8,6 +8,7 @@
  */
 import { createLedger } from '../src/ledger/engine.js';
 import { buildPrompt, checkAnswer, soundsLikeCrisis, COACH_TASKS } from '../api/game/coach';
+import { COHORT_DECKS, COHORT_MIN_ANSWERS, groupCost } from '../src/ledger/cohortDecks';
 
 const DAY = 86_400_000;
 let passed = 0;
@@ -778,6 +779,34 @@ const T = new Date(new Date().setHours(12, 0, 0, 0)).getTime(); // noon today, s
     ok(/DTSTAMP:\d{8}T\d{6}Z/.test(ics), 'reminders: a valid timestamp');
   }
 }
+// --- Cohorts: the server's list of calls is the engine's ----------------------------------------------
+// The server checks cohort answers against src/ledger/cohortDecks.ts, not the engine (a browser
+// module). Any card added, removed, renamed or given another option count must change both.
+{
+  const l = fresh();
+  const want: Record<string, { id: string; opts: unknown[] }[]> = {
+    founding: l.FOUNDING,
+    ops: l.SYSTEM.filter((c: { theme: string }) => c.theme === 'ops'),
+    sales: l.SYSTEM.filter((c: { theme: string }) => c.theme === 'sales'),
+    everyday: l.BANK,
+  };
+  ok(JSON.stringify(Object.keys(COHORT_DECKS)) === JSON.stringify(Object.keys(want)), 'cohort: the four sets, in order');
+  for (const [k, cards] of Object.entries(want)) {
+    const list = COHORT_DECKS[k as keyof typeof COHORT_DECKS].cards;
+    ok(JSON.stringify(list) === JSON.stringify(cards.map(c => ({ id: c.id, options: c.opts.length }))), `cohort: the ${k} set matches the engine card for card`);
+  }
+  const all = Object.values(COHORT_DECKS).flatMap(d => d.cards.map(c => c.id));
+  ok(new Set(all).size === all.length && all.every(id => id.length <= 32), 'cohort: every call id unique and fits the answers table');
+  ok(COHORT_MIN_ANSWERS >= 3, 'cohort: a call shows results only once at least three have answered');
+  // The group's cost: weighted by how many chose each option.
+  const inbox = l.FOUNDING[0];
+  const d = (i: number) => l.deltaFor(inbox, i);
+  ok(JSON.stringify(groupCost([0, 0, 0], d)) === '[0,0,0,0]', 'cohort: no answers cost nothing');
+  ok(JSON.stringify(groupCost([0, 0, 4], d)) === JSON.stringify(d(2)), 'cohort: a group that all chose one option costs exactly that option');
+  const mixed = groupCost([1, 0, 1], d);
+  ok(mixed.every((v, k) => Math.abs(v - (d(0)[k] + d(2)[k]) / 2) < 0.051), 'cohort: a split group costs the average of its choices');
+}
+
 async function engineCoach() {
   // The engine asks the host and falls back on null; with ai off it never asks.
   const calls: string[] = [];

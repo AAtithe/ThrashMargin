@@ -951,3 +951,45 @@ first road in all three modes. `--quick` (CI) runs desktop light and the phone, 
   `ArmyPanel.tsx`, `BattleReport.tsx`, `ArmyMapLayer.tsx`; small edits to the map, the panels, the
   News and the game screen; new colour tokens in both modes. Left for later: buying upgrades for a
   company in cities (pikes, better crossbows), and teaching the scripted players stances and escorts.
+- **2026-12-21.** Online, step 1: a free-play game can seat people in rival houses (`people`). The
+  computer stands aside for them, an order for their house is applied through a swap with 'player'
+  (`src/sim/online.ts`), their favour, loans and battles are their own (`personal`), and the money rules
+  (debt, credit line, household, interest, ruin, loans) apply to each. The faithful game's `IDENTITY`
+  hashes are unchanged. See `multiplayer-scope.md` §9, phase 6 step 1.
+- **2026-12-21.** Online, step 2: each person keeps their own relations with every house (regard, spies;
+  `personal.rel`), the agents' missions use the sender's, and a rival's scheme in a game with people
+  falls on one of them by the dice and runs in their view (`src/sim/seat.ts`), never touching the
+  player's records. `IDENTITY` unchanged. See `multiplayer-scope.md` §9, phase 6 step 2.
+- **2026-12-21.** Online, step 3: the shared day clock. Orders are stamped with the day they take
+  effect and applied in one order by every browser (`src/sim/lockstep.ts`); nobody's order moves the
+  clock. The relay runs it at the House's pace, the slowest pace any player asks for, with three pauses of
+  up to a minute each. See `multiplayer-scope.md` §9, phase 6 step 3.
+- **2026-12-21.** Online, step 4: on the portal. The server keeps a small record of a game between two to
+  four people (`src/sim/onlineMatch.ts`) and hands out tickets to the relay at the House's pace; every
+  browser opens the same free-play game from it. At the first day of 1484 the person's house worth the
+  most has won. See `multiplayer-scope.md` §9, phase 6 step 4.
+- **2026-12-21.** Online, step 5: save points. The portal keeps a game's state once every player still in
+  has sent the same fingerprint for it (checked with the game's own `stateHash`), and a fresh relay room
+  starts from it, so a game can be played over several sittings. See `multiplayer-scope.md` §9, phase 6
+  step 5.
+- **2026-12-21.** Online, step 6: each person keeps their own accounts book (`ledgerOf`), written by the
+  same rules as the player's, and reads their own alerts through their view. `IDENTITY` unchanged. See
+  `multiplayer-scope.md` §9, phase 6 step 6.
+- **2026-12-21.** Online, step 7 (decided with the owner): online, the player's ruin breaks up only the
+  player's house and the others play on; against the computer it still ends the game. `IDENTITY`
+  unchanged.
+- **2026-12-21.** Online, step 8: the screens. Online fortunes in the lobby (open a table of two to four,
+  join by code, reopen); `/online/:id` (`src/pages/OnlineHouse.tsx`) runs the ordinary game screen from the
+  seat's own view (`GameScreen`'s `online` prop): orders go to the relay through `src/online/houseLink.ts`,
+  the speed buttons ask the shared clock for a pace (Slow, Normal, Fast two days a second, Very fast four,
+  the relay's limit) or a pause, cards never stop it, the Menu offers pauses left and leaving the table,
+  the Goal tab shows the table's rule and standings, a bar above the map shows the table, orders on their
+  way and the connection. Save points every 28 days. **Found and fixed:** a game whose keys come back in
+  Postgres's order plays differently from the next day (the rules walk object keys); every browser now puts
+  its game into one order at each save point (`canonical`, `lockstep.ts`). Faithful game unchanged.
+- **2026-12-21.** Online: leaving the table (`leaveTable`). A rival house a person leaves goes back to the
+  computer; the player's house takes no more orders and its routes run on; neither can win. Travels as an
+  order through lockstep (`LEAVE_TABLE`), never through the reducer. `IDENTITY` unchanged.
+- **2026-12-22.** Online: close-out (the owner's rule). Someone away five minutes while the others wait is
+  closed out by the relay, which gives their `LEAVE_TABLE` for them, so their house is handed on as if they
+  had left. The table plays on. See `multiplayer-scope.md`.

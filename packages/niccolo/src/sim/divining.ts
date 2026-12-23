@@ -1,5 +1,6 @@
 import { findCity } from './content';
 import type { DiviningPurpose, DiviningState, GameState } from './types';
+import { Refusal } from './refusal';
 
 /**
  * The divining gift (design doc §8 track 4: "Nicholas's dowsing/scrying from the novels is in: a
@@ -96,7 +97,7 @@ function clamp(n: number, min: number, max: number): number {
  */
 export function useDivining(state: GameState, purpose: DiviningPurpose): GameState {
   const availability = diviningAvailability(state, purpose);
-  if (availability.blockedReason) throw new Error(availability.blockedReason);
+  if (availability.blockedReason) throw new Refusal(availability.blockedReason);
 
   const d = diviningState(state);
   const cityId = DIVINING_CITIES[purpose];

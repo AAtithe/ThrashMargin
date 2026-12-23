@@ -2,6 +2,7 @@ import { getStoredUser, hasGameAccess } from './lib/portalAuth';
 import NoGameAccess from './lib/NoGameAccess';
 import PortalNav from './components/PortalNav';
 import LedgerScreen from './pages/LedgerScreen';
+import CohortScreen from './pages/CohortScreen';
 import { useEffect } from 'react';
 import { endParticles } from './lib/particles';
 
@@ -53,5 +54,8 @@ export default function App() {
     return <NoGameAccess title="The Founder's Ledger" header={<PortalNav variant="header" />} footer={<PortalNav variant="footer" />} />;
   }
 
+  // Cohorts (?cohorts, ?cohort=<id>): a group plays the same calls. Behind both gates above, like the ledger.
+  const q = new URLSearchParams(window.location.search);
+  if (q.has('cohorts') || q.has('cohort')) return <CohortScreen />;
   return <LedgerScreen />;
 }
