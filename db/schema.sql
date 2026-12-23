@@ -36,6 +36,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(16) NOT NULL DEFAULT 'us
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS game_access JSONB;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'active';
+-- Online match turn reminders (packages/thrash-margin/api/_lib/turnNudges.ts); off from the Profile page or the email's link.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS turn_emails BOOLEAN NOT NULL DEFAULT TRUE;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                  WHERE conname = 'users_status_check' AND conrelid = 'users'::regclass) THEN
@@ -130,6 +132,72 @@ CREATE TABLE IF NOT EXISTS portal_settings (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Matches: one game played by several accounts, the server running the rules
+-- (shared/portal/server/matches.ts, multiplayer-scope.md). Apart from `games`, whose every query is
+-- scoped to a single owner. A deleted account's seats empty (user_id NULL) and its matches carry on
+-- for everyone else; the action log keeps the seat, never the account.
+CREATE TABLE IF NOT EXISTS matches (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  game         VARCHAR(16) NOT NULL,                  -- a game key, as games.game
+  status       VARCHAR(16) NOT NULL DEFAULT 'lobby'
+               CONSTRAINT matches_status_check CHECK (status IN ('lobby', 'active', 'finished', 'abandoned')),
+  host_id      UUID REFERENCES users(id) ON DELETE SET NULL,
+  seat_count   SMALLINT NOT NULL,
+  invite_code  VARCHAR(16) UNIQUE,                    -- set only while in the lobby
+  config       JSONB NOT NULL,
+  state        JSONB,                                 -- NULL until the host starts the match
+  version      INTEGER NOT NULL DEFAULT 0,            -- bumped on every change; what waiting players poll
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  name         VARCHAR(60),                           -- the board's name, for lists
+  turn_hours   SMALLINT,                              -- the host's turn limit; NULL for none
+  turn_seat    SMALLINT,                              -- the first seat waited on; NULL when nobody
+  turn_seats   SMALLINT[] NOT NULL DEFAULT '{}',      -- every seat waited on (several in a game played in rounds)
+  turn_key     VARCHAR(64),                           -- changes with every new turn (MatchRules.turnOf)
+  turn_since   TIMESTAMPTZ,                           -- when that turn began
+  nudged_at    TIMESTAMPTZ                            -- no longer used: reminders are per seat (match_seats.nudged_key)
+);
+
+CREATE TABLE IF NOT EXISTS match_seats (
+  match_id   UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  seat       SMALLINT NOT NULL,
+  user_id    UUID REFERENCES users(id) ON DELETE SET NULL,  -- NULL: open, or its account was deleted
+  joined_at  TIMESTAMPTZ,
+  retired_at TIMESTAMPTZ,                                   -- the seat was handed to the computer
+  retired_why VARCHAR(8),                                   -- 'left' or 'timeout'
+  summoned_at TIMESTAMPTZ,                                  -- the table's last call to this seat (tableCall.ts)
+  nudged_key VARCHAR(64),                                   -- the turn key this seat was last emailed about
+  PRIMARY KEY (match_id, seat),
+  UNIQUE (match_id, user_id)
+);
+
+-- Every accepted action, in order: the record of the match.
+CREATE TABLE IF NOT EXISTS match_actions (
+  match_id  UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  seq       INTEGER NOT NULL,
+  seat      SMALLINT NOT NULL,
+  action    JSONB NOT NULL,
+  at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (match_id, seq)
+);
+
+-- Save points of a game played in lockstep through the relay (shared/portal/server/matchApi.ts,
+-- op=checkpoint): the latest state every seat still in agreed on, each seat's claim [tick, hash], and a
+-- state uploaded and awaiting agreement.
+CREATE TABLE IF NOT EXISTS match_checkpoints (
+  match_id   UUID PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+  tick       INTEGER NOT NULL DEFAULT 0,
+  hash       TEXT,
+  state      JSONB,
+  claims     JSONB NOT NULL DEFAULT '{}'::jsonb,
+  pending    JSONB,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id);
+CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status);
+CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since);
+
 -- Fireline's daily challenge (packages/fireline/src/sim/daily.ts): each account's best survival score
 -- per UTC day. Written by the server from the saved battle when a finished daily attempt is saved.
 CREATE TABLE IF NOT EXISTS fireline_daily (
@@ -143,12 +211,40 @@ CREATE TABLE IF NOT EXISTS fireline_daily (
   PRIMARY KEY (user_id, day)
 );
 
+-- The Founder's Ledger cohorts (packages/founders-ledger/api/game/cohort.ts): a group plays the same set
+-- of judgement calls and, once each has answered a call, sees how the group decided. Every query names
+-- the caller as a member. An answer is final; leaving or being removed deletes that person's answers.
+CREATE TABLE IF NOT EXISTS ledger_cohorts (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name        VARCHAR(60) NOT NULL,
+  deck        VARCHAR(16) NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS ledger_cohort_members (
+  cohort_id   UUID NOT NULL REFERENCES ledger_cohorts(id) ON DELETE CASCADE,
+  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  show_name   BOOLEAN NOT NULL DEFAULT FALSE,
+  joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (cohort_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS ledger_cohort_answers (
+  cohort_id   UUID NOT NULL,
+  user_id     UUID NOT NULL,
+  card_id     VARCHAR(32) NOT NULL,
+  pick        SMALLINT NOT NULL,
+  answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (cohort_id, user_id, card_id),
+  FOREIGN KEY (cohort_id, user_id) REFERENCES ledger_cohort_members(cohort_id, user_id) ON DELETE CASCADE
+);
+
 -- player_stats and game_actions, from the original single-game server, were never read by this API
 -- and are no longer created. The API drops them from an existing database while they are empty.
 
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at);
 CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC);
+CREATE INDEX IF NOT EXISTS idx_ledger_cohort_members_user ON ledger_cohort_members (user_id);
 CREATE INDEX IF NOT EXISTS idx_login_failures_key_at ON login_failures (username_key, at);
 CREATE INDEX IF NOT EXISTS idx_login_failures_address_at ON login_failures (address, at);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_at ON admin_audit (at DESC);
@@ -190,6 +286,7 @@ $$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE TRIGGER users_updated_at  BEFORE UPDATE ON users  FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE OR REPLACE TRIGGER games_updated_at  BEFORE UPDATE ON games  FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+CREATE OR REPLACE TRIGGER matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
 -- Row-level security, on every table, with no policies.
 --
@@ -208,16 +305,23 @@ ALTER TABLE login_failures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_audit    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rate_events    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE portal_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE matches        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_seats    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_actions  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE outreach_sends ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_checkpoints ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fireline_daily ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ledger_cohorts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ledger_cohort_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ledger_cohort_answers ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE r TEXT;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, outreach_contacts, outreach_sends, fireline_daily FROM %I', r);
+      EXECUTE format('REVOKE ALL ON users, games, feedback, login_failures, admin_audit, rate_events, portal_settings, matches, match_seats, match_actions, match_checkpoints, outreach_contacts, outreach_sends, fireline_daily, ledger_cohorts, ledger_cohort_members, ledger_cohort_answers FROM %I', r);
       EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
     END IF;
   END LOOP;

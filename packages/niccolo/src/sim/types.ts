@@ -826,6 +826,12 @@ export interface AiTradeNote {
 
 export interface GameState {
   id: string;
+  /**
+   * Where the game's dice have got to (rng.ts). Every roll comes from here, so a game replays
+   * exactly. Optional only because saves from before it existed lack it; `processAction` then
+   * starts from the game id, and writes a seed from the first roll on.
+   */
+  rngSeed?: number;
   /** Player-chosen campaign name, shown in the lobby's save list. Optional only because saves
    * from before multi-campaign support (Phase 8's persistence work) predate the field. */
   name?: string;

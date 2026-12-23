@@ -15,7 +15,7 @@ import { buildingCentre, dist, distToBuilding } from './grid';
 import { ASSASSIN_RANGE, BUG_SIGHT, DEBRIEF_GATHER, DEBRIEF_SIGHT, DEBRIEF_TICKS, HERO_ABILITY, INTEL_SWEEP_RADIUS, SPY_ALERT_RADIUS, SPY_BLOWN_TICKS, SPY_SPOT_RANGE, UNITS, type Owner } from './rules';
 import { canHit, isAir } from './air';
 import { isAlly, isEnemy, sidesOf } from './sides';
-import { log } from './state';
+import { log, tell } from './state';
 import { exposeTurn } from './grandDiplomacy';
 import { unitSpecOf } from './specs';
 import { workingIntel } from './structures';
@@ -68,8 +68,11 @@ export function blowCover(s: GameState, u: Unit, by: Owner | null, why = 'Our Sp
   u.blown = s.tick + SPY_BLOWN_TICKS;
   if (!fresh) return;
   alertNear(s, u);
-  if (u.owner === 0) log(s, by === null ? why : 'Our Spy has been unmasked. Get him out.', 'bad');
-  else if (by !== null && isAlly(s, 0, by) && isEnemy(s, 0, u.owner)) log(s, 'An enemy Spy has been unmasked. Our troops nearby are on him.', 'good');
+  // Each side hears its own (tell): against the computer exactly the old log of side 0; online, each person theirs.
+  tell(s, u.owner, by === null ? why : 'Our Spy has been unmasked. Get him out.', 'bad');
+  if (by !== null) {
+    for (const o of sidesOf(s)) if (o !== u.owner && isAlly(s, o, by) && isEnemy(s, o, u.owner)) tell(s, o, 'An enemy Spy has been unmasked. Our troops nearby are on him.', 'good');
+  }
 }
 
 /** The enemy's armed ground troops within SPY_ALERT_RADIUS of a blown Spy, idle and not holding fire, turn on him. */
@@ -119,9 +122,9 @@ export function assassinate(s: GameState, u: Unit, v: Unit, cooldown: number, cr
   u.hero!.abilityCd = cooldown;
   s.effects.push({ id: s.nextId++, kind: 'infiltrate', x: v.x, y: v.y, at: s.tick, size: 0 });
   const name = unitSpecOf(s, v).name;
-  if (v.owner === 0) log(s, `An enemy Spy has killed our ${name}.`, 'bad');
+  tell(s, v.owner, `An enemy Spy has killed our ${name}.`, 'bad');
   // Blown already, the cover rule says nothing new: say what he did all the same.
-  if (u.owner === 0 && coverBlown(s, u)) log(s, `The Spy killed the enemy ${name}.`, 'good');
+  if (coverBlown(s, u)) tell(s, u.owner, `The Spy killed the enemy ${name}.`, 'good');
   blowCover(s, u, null, `The Spy killed the enemy ${name} and gave himself away. Get him out.`);
 }
 
@@ -166,7 +169,7 @@ export function spyErrandStep(
   if (distToBuilding(u.x, u.y, b) > HERO_ABILITY.spy.range) {
     const c = buildingCentre(b);
     if (go(c.x, c.y) && distToBuilding(u.x, u.y, b) > HERO_ABILITY.spy.range) {
-      if (u.owner === 0) log(s, 'The Spy cannot find a way in.', 'info');
+      tell(s, u.owner, 'The Spy cannot find a way in.', 'info');
       done();
     }
     return true;
@@ -174,7 +177,7 @@ export function spyErrandStep(
   stop();
   if (u.hero.abilityCd > 0) return true; // Waits beside it until Infiltrate is ready.
   const why = use(b.id);
-  if (why !== null && u.owner === 0) log(s, `The Spy: ${why}.`, 'info');
+  if (why !== null) tell(s, u.owner, `The Spy: ${why}.`, 'info');
   done();
   return true;
 }
@@ -235,8 +238,8 @@ function dropBug(s: GameState, b: Building): void {
   const by = b.bug!;
   delete b.bug;
   const name = buildingSpecOf(s, b).name;
-  if (b.owner === 0) log(s, `A listening post was found in our ${name} and removed.`, 'good');
-  else if (isAlly(s, by, 0)) log(s, `Our listening post in the enemy ${name} has been found.`, 'bad');
+  tell(s, b.owner, `A listening post was found in our ${name} and removed.`, 'good');
+  for (const o of sidesOf(s)) if (o !== b.owner && isAlly(s, by, o)) tell(s, o, `Our listening post in the enemy ${name} has been found.`, 'bad');
   // Found in a Command Yard whose commander the Spy turned: the turn is exposed (Grand War).
   if (b.kind === 'hq') exposeTurn(s, b.owner, by, log);
 }
@@ -281,24 +284,28 @@ export function takenAlive(s: GameState, u: Unit): void {
     dropBug(s, b);
     posts++;
   }
-  const m = u.owner !== 0 ? s.ai[u.owner] : undefined;
-  const told = isAlly(s, by, 0);
-  if (u.owner === 0) log(s, 'Our Spy was taken alive at an enemy Intelligence Centre and has talked.', 'bad');
-  else if (told) log(s, `An enemy Spy was taken at our Intelligence Centre and talked${posts ? `: he gave up ${posts === 1 ? 'a listening post' : `${posts} listening posts`} in our base` : ''}.`, 'good');
+  // Only a computer commander has attack waves to give up: never a side a person plays (online).
+  const m = u.owner !== 0 && !s.humans?.includes(u.owner) ? s.ai[u.owner] : undefined;
+  // The captor's team hears what he says, each person their own (tell); against the computer, side 0 alone.
+  const captors = sidesOf(s).filter(o => o !== u.owner && isAlly(s, by, o));
+  const told = captors.some(o => o === 0 || !!s.humans?.includes(o));
+  const say = (text: string, tone: 'info' | 'good' | 'bad') => { for (const o of captors) tell(s, o, text, tone); };
+  tell(s, u.owner, 'Our Spy was taken alive at an enemy Intelligence Centre and has talked.', 'bad');
+  say(`An enemy Spy was taken at our Intelligence Centre and talked${posts ? `: he gave up ${posts === 1 ? 'a listening post' : `${posts} listening posts`} in our base` : ''}.`, 'good');
   if (!m) return;
   const out = m.wavePhase >= 1;
   const wave = out ? m.wave : m.wave + 1;
   const due = Math.ceil((m.nextAttack - s.tick) / 600);
   if (!out && due > 10) {
-    if (told) log(s, 'He says they plan no attack for now.', 'info');
+    say('He says they plan no attack for now.', 'info');
     return;
   }
   const entry: [number, number, number, number] = [by, u.owner, wave, s.tick + DEBRIEF_TICKS];
   s.debriefs = [...(s.debriefs ?? []).filter(d => !(d[0] === by && d[1] === u.owner)), entry];
   if (!told) return;
   const g = gatherPoint(s, u.owner);
-  if (out) log(s, `He gave up their attack wave of ${m.waveIds.length}: it is marked on the map.`, 'good');
-  else log(s, `He gave up their next attack wave: it gathers at the marked point, due ${due <= 0 ? 'now' : `in about ${due} min`}.`, 'good');
+  if (out) say(`He gave up their attack wave of ${m.waveIds.length}: it is marked on the map.`, 'good');
+  else say(`He gave up their next attack wave: it gathers at the marked point, due ${due <= 0 ? 'now' : `in about ${due} min`}.`, 'good');
   if (g) s.effects.push({ id: s.nextId++, kind: 'recon', x: g.x, y: g.y, at: s.tick, size: DEBRIEF_GATHER });
 }
 
@@ -359,6 +366,6 @@ export function forgedFor(s: GameState, b: Building, owner: Owner): Owner {
 
 /** Both sides hear of a forged vehicle: `name` drove out of `owner`'s War Factory for side `to`. */
 export function tellForged(s: GameState, owner: Owner, to: Owner, name: string): void {
-  if (to === 0) log(s, `Forged orders: a new enemy ${name} has driven out of their War Factory on our side. Get it out.`, 'good');
-  else if (owner === 0) log(s, `Forged orders: our new ${name} drove out of the War Factory for the enemy.`, 'bad');
+  tell(s, to, `Forged orders: a new enemy ${name} has driven out of their War Factory on our side. Get it out.`, 'good');
+  tell(s, owner, `Forged orders: our new ${name} drove out of the War Factory for the enemy.`, 'bad');
 }

@@ -5,6 +5,7 @@ import MapEditor from './pages/MapEditor';
 import Lobby from './pages/Lobby';
 import HowToPlay from './pages/HowToPlay';
 import GameScreen, { ReplayScreen } from './pages/GameScreen';
+import OnlineBattle from './pages/OnlineBattle';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
 import { applySidePalette } from './lib/sidePalette';
@@ -36,6 +37,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/replay/:id" element={<ReplayScreen />} />
         <Route path="/editor" element={<MapEditor />} />
         <Route path="/editor/:id" element={<MapEditor />} />
+        <Route path="/online/:id" element={<OnlineBattle />} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>,

@@ -1335,8 +1335,9 @@ export class Renderer {
     }
     // Recon sweeps: a soft scanning ring over the revealed area, above the fog.
     if (cur.recon)
-      for (const [cx, cy, r, until] of cur.recon) {
-        if (until <= cur.tick) continue;
+      for (const [cx, cy, r, until, side] of cur.recon) {
+        // Only this screen's own side's sweeps (an online battle's other side's carry their side).
+        if (until <= cur.tick || (side ?? 0) !== 0) continue;
         drawReconArea(ctx, cx * TILE, cy * TILE, r * TILE, t, (until - rt) / TICKS_PER_SECOND);
       }
     // Iron Domes, every side's, above the fog: a shield is plain to see.

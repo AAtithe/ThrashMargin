@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { createInitialState } from '../sim/state';
-import { processAction } from '../sim/actions';
+import { tryAction } from '../sim/actions';
 import { withAllCurrencies } from '../sim/currency';
 import type { GameAction, GameState } from '../sim/types';
 import type { FreeplayGoal, RivalCount } from '../sim/freeplay';
@@ -131,16 +131,19 @@ export function useGameLocal() {
   const dispatch = useCallback((action: GameAction) => {
     setState(prev => {
       if (!prev) return prev;
+      // A refused order comes back as the same object with its reason; nothing is saved.
+      const { state: next, refusal } = tryAction(prev, action);
+      if (refusal) { setError(refusal); return prev; }
+      setError(null);
+      if (next === prev) return prev;
       try {
-        const next = processAction(prev, action);
         localStorage.setItem(stateKey(next.id), JSON.stringify(next));
         setSaves(upsertIndex(next));
-        setError(null);
-        return next;
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
         return prev;
       }
+      return next;
     });
   }, []);
 

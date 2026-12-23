@@ -15,7 +15,9 @@ import { ledgerDay, recordRunning, recordTransfer, recordTrip, recordWorkshop } 
 import { runVariety } from './variety';
 import { presetOf, settleGoal } from './modes';
 import { armiesDay, escortFight, escortOf } from './armies';
-import type { GameState, GoodId, Unit } from './types';
+import type { AiHouseId, GameState, GoodId, HouseId, Unit } from './types';
+import { isPerson, personHouses, tell } from './world';
+import { relation } from './seat';
 import {
   activeBuilding, addCargo, adjustFavour, book, adjustStanding, cargoTotal, cityName, creditLimit, earn, ensureWarehouse,
   houseName, log, netWorth, roll, spend, troopCount, upkeep, warehouse, warehouseCap,
@@ -132,7 +134,7 @@ function moveUnits(s: GameState): void {
     if (u.passage) {
       const fee = u.kind === 'company' ? troopCount(u.troops) * 0.25 : u.kind === 'agent' ? 1 : 3;
       spend(s, u.owner, fee, 'passage');
-      if (u.owner === 'player') recordRunning(s, u, fee);
+      if (isPerson(s, u.owner)) recordRunning(s, u, fee);
     }
     // Brigands and corsairs: only goods are worth taking.
     if (u.kind === 'mule' || u.kind === 'cog' || u.kind === 'galley') {
@@ -156,7 +158,7 @@ function moveUnits(s: GameState): void {
       const h = s.houses[u.owner];
       const first = !h.stats.visited.includes(u.at);
       if (first) h.stats.visited.push(u.at);
-      if (u.owner === 'player') arrival(s, u, first);
+      if (isPerson(s, u.owner)) arrival(s, u, first);
       if (u.path.length) startLeg(s, u);
     }
   }
@@ -171,16 +173,16 @@ function moveUnits(s: GameState): void {
 function arrival(s: GameState, u: Unit, first: boolean): void {
   const at = u.at!;
   if (first) {
-    log(s, 'arrival', `${u.name} reaches ${cityName(at)}: the first of your house to see it.`, 'good', at);
+    tell(s, u.owner, 'arrival', `${u.name} reaches ${cityName(at)}: the first of your house to see it.`, 'good', at);
     return;
   }
   if (u.route || u.path.length) return;
   if (u.task.kind === 'contract') {
     const c = contractById(s, u.task.contractId);
-    if (c && c.city === at) log(s, 'arrival', `${u.name} is on station at ${cityName(at)} for the condotta.`, 'info', at);
+    if (c && c.city === at) tell(s, u.owner, 'arrival', `${u.name} is on station at ${cityName(at)} for the condotta.`, 'info', at);
     return;
   }
-  log(s, 'arrival', `${u.name} has reached ${cityName(at)}.`, 'info', at);
+  tell(s, u.owner, 'arrival', `${u.name} has reached ${cityName(at)}.`, 'info', at);
 }
 
 /** Returns true when the unit itself is lost. */
@@ -194,12 +196,12 @@ function attacked(s: GameState, u: Unit, kind: 'land' | 'sea'): boolean {
   const who = kind === 'sea' ? 'Corsairs' : 'Brigands';
   const where = `between ${cityName(u.from!)} and ${cityName(u.to!)}`;
   if (def >= raid) {
-    if (u.owner === 'player') log(s, 'raid', `${who} fell on ${u.name} ${where} and were beaten off.`, 'good', u.from!);
+    tell(s, u.owner, 'raid', `${who} fell on ${u.name} ${where} and were beaten off.`, 'good', u.from!);
     return false;
   }
   const seized = roll(s) < (u.kind === 'galley' ? 0.03 : 0.08);
   if (seized) {
-    if (u.owner === 'player') log(s, 'raid', `${who} have taken ${u.name} ${where}, with everything aboard.`, 'bad', u.from!);
+    tell(s, u.owner, 'raid', `${who} have taken ${u.name} ${where}, with everything aboard.`, 'bad', u.from!);
     if (u.task.kind === 'contract') {
       const c = contractById(s, u.task.contractId);
       if (c) failContract(s, c, u, 'the company was lost.');
@@ -216,8 +218,8 @@ function attacked(s: GameState, u: Unit, kind: 'land' | 'sea'): boolean {
       taken += n;
     }
   }
-  if (u.owner === 'player') {
-    log(s, 'raid', taken ? `${who} robbed ${u.name} ${where}: ${taken} loads gone.` : `${who} stopped ${u.name} ${where} but found nothing worth taking.`, taken ? 'bad' : 'warn', u.from!);
+  {
+    tell(s, u.owner, 'raid', taken ? `${who} robbed ${u.name} ${where}: ${taken} loads gone.` : `${who} stopped ${u.name} ${where} but found nothing worth taking.`, taken ? 'bad' : 'warn', u.from!);
   }
   return false;
 }
@@ -231,12 +233,12 @@ function runRoutes(s: GameState): void {
     if (u.at === stop.city) {
       doStop(s, u, stop);
       r.next = (r.next + 1) % r.stops.length;
-      if (r.next === 0 && u.owner === 'player') recordTrip(s, u);
+      if (r.next === 0 && isPerson(s, u.owner)) recordTrip(s, u);
     }
     const target = r.stops[r.next % r.stops.length].city;
     if (u.at !== target && !orderMove(s, u, target)) {
       u.route = null;
-      if (u.owner === 'player') log(s, 'trade', `${u.name} cannot reach ${cityName(target)} and has left its route.`, 'warn', u.at ?? undefined);
+      tell(s, u.owner, 'trade', `${u.name} cannot reach ${cityName(target)} and has left its route.`, 'warn', u.at ?? undefined);
     }
   }
 }
@@ -306,7 +308,7 @@ function runWorkshops(s: GameState): void {
       if (cargoTotal(w.goods) + outQty > cap) break;
       const ins = Object.entries(def.inputs) as [keyof typeof def.inputs, number][];
       if (ins.some(([g, n]) => (w.goods[g] ?? 0) < n)) break;
-      if (b.owner !== 'player' && s.houses[b.owner].cash < def.running) break;
+      if (!isPerson(s, b.owner) && s.houses[b.owner].cash < def.running) break;
       for (const [g, n] of ins) addCargo(w.goods, g, -n);
       for (const [g, n] of Object.entries(def.outputs) as [keyof typeof def.outputs, number][]) {
         addCargo(w.goods, g, n);
@@ -344,11 +346,11 @@ function runAgents(s: GameState): void {
       const target = s.houses[t.target as keyof typeof s.houses];
       if (!target) continue;
       if (roll(s) < 0.85) {
-        target.watchedUntil = s.day + 120;
+        relation(s, u.owner, t.target as HouseId).watchedUntil = s.day + 120;
         h.stats.missionsDone += 1;
-        if (u.owner === 'player') log(s, 'agent', `${u.name} has bought a clerk in ${target.name}'s counting house. You will see their books for four months.`, 'good', t.city);
-      } else if (u.owner === 'player') {
-        log(s, 'agent', `${u.name} found nobody in ${target.name}'s service willing to talk.`, 'warn', t.city);
+        tell(s, u.owner, 'agent', `${u.name} has bought a clerk in ${target.name}'s counting house. You will see their books for four months.`, 'good', t.city);
+      } else {
+        tell(s, u.owner, 'agent', `${u.name} found nobody in ${target.name}'s service willing to talk.`, 'warn', t.city);
       }
     } else if (t.mission === 'sabotage') {
       const target = s.houses[t.target as keyof typeof s.houses];
@@ -356,21 +358,23 @@ function runAgents(s: GameState): void {
       const theirs = s.buildings
         .filter(b => b.owner === t.target && b.city === t.city && b.disabledUntil <= s.day)
         .sort((a, b) => rank(b.kind) - rank(a.kind));
-      const chance = 0.5 + (target.watchedUntil > s.day ? 0.15 : 0);
+      const chance = 0.5 + (relation(s, u.owner, t.target as HouseId).watchedUntil > s.day ? 0.15 : 0);
       if (theirs.length && roll(s) < chance) {
         theirs[0].disabledUntil = s.day + 75;
         h.stats.sabotaged += 1;
         h.stats.missionsDone += 1;
-        target.regard = Math.max(0, target.regard - 8);
-        if (u.owner === 'player') log(s, 'agent', `${u.name} arranged a fire in ${target.name}'s ${theirs[0].kind} at ${cityName(t.city)}. It will be idle for months.`, 'good', t.city);
+        const r8 = relation(s, u.owner, t.target as HouseId);
+        r8.regard = Math.max(0, r8.regard - 8);
+        tell(s, u.owner, 'agent', `${u.name} arranged a fire in ${target.name}'s ${theirs[0].kind} at ${cityName(t.city)}. It will be idle for months.`, 'good', t.city);
       } else {
-        target.regard = Math.max(0, target.regard - 12);
+        const r12 = relation(s, u.owner, t.target as HouseId);
+        r12.regard = Math.max(0, r12.regard - 12);
         if (roll(s) < 0.4) {
           gone.push(u.id);
           adjustStanding(s, u.owner, -2);
-          if (u.owner === 'player') log(s, 'agent', `${u.name} was taken by ${target.name}'s men at ${cityName(t.city)} and will not be coming back.`, 'bad', t.city);
-        } else if (u.owner === 'player') {
-          log(s, 'agent', `${u.name} could not get near ${target.name}'s works at ${cityName(t.city)}, and was seen trying.`, 'warn', t.city);
+          tell(s, u.owner, 'agent', `${u.name} was taken by ${target.name}'s men at ${cityName(t.city)} and will not be coming back.`, 'bad', t.city);
+        } else {
+          tell(s, u.owner, 'agent', `${u.name} could not get near ${target.name}'s works at ${cityName(t.city)}, and was seen trying.`, 'warn', t.city);
         }
       }
     }
@@ -386,7 +390,7 @@ function runFinance(s: GameState): void {
   // Upkeep.
   for (const u of s.units) {
     spend(s, u.owner, upkeep(u), u.kind === 'company' ? 'company keep' : 'upkeep');
-    if (u.owner === 'player' && UNIT[u.kind].capacity > 0) recordRunning(s, u, upkeep(u));
+    if (isPerson(s, u.owner) && UNIT[u.kind].capacity > 0) recordRunning(s, u, upkeep(u));
   }
   // Plague thins any company in a closed city.
   for (const u of s.units) {
@@ -413,65 +417,16 @@ function runFinance(s: GameState): void {
     earn(s, b.owner, 0.4 * b.level * CITY[b.city].wealth * 0.5, 'banking');
   }
 
-  // Loans to princes.
-  const due = s.loans.filter(l => l.due <= s.day);
-  if (due.length) {
-    s.loans = s.loans.filter(l => l.due > s.day);
-    for (const l of due) {
-      const risk = atWar(s, l.power) ? 0.18 : 0.05;
-      if (roll(s) < risk) {
-        adjustFavour(s, l.power, -5);
-        log(s, 'debt', `${POWER_NAMES[l.power] ?? l.power} cannot repay the ${Math.round(l.amount)} ducats you lent at ${cityName(l.city)}. It is lost.`, 'bad', l.city);
-      } else {
-        const back = Math.round(l.amount * (1 + l.rate));
-        earn(s, 'player', back, 'loans');
-        s.houses.player.stats.loansRepaid += 1;
-        // A prince's debt makes a house known, but only so far: past LOAN_STANDING_CAP standing is
-        // won by service and the story, and a small loan earns none.
-        if (l.amount >= LOAN_STANDING_MIN && s.houses.player.standing < LOAN_STANDING_CAP) adjustStanding(s, 'player', 1);
-        adjustFavour(s, l.power, 4);
-        log(s, 'debt', `${POWER_NAMES[l.power] ?? l.power} repays your loan with interest: ${back} ducats.`, 'good', l.city);
-      }
-    }
+  // Loans to princes: the player's, then online each other person's own (personal).
+  if (!s.ruined?.includes('player')) s.loans = loansDue(s, 'player', s.loans, s.favour);
+  if (s.personal) for (const id of s.people ?? []) {
+    const own = s.personal[id];
+    if (own && own.loans.length && !s.ruined?.includes(id)) own.loans = loansDue(s, id, own.loans, own.favour);
   }
 
-  // The house's household: palaces, dowries, gifts. Every house pays it once it is worth 20,000; the
-  // rivals in ai.ts at 6% a year, the player at the difficulty's rate.
-  const h = s.houses.player;
-  if (s.day % 7 === 0) {
-    const worth = netWorth(s, 'player');
-    // Free play adds the same share to every house's (MODE_PRESETS household); zero elsewhere.
-    const extra = presetOf(s).household;
-    const rate = extra ? DIFFICULTY[s.difficulty].overhead + extra : DIFFICULTY[s.difficulty].overhead;
-    if (worth > HOUSEHOLD_FROM) spend(s, 'player', worth * rate * 7 / 365, 'household');
-  }
-
-  // The Medici credit line: interest, then a reckoning if the house is over its limit too long.
-  if (h.debt > 0) {
-    const interest = (h.debt * 0.1) / 365;
-    h.debt += interest;
-    book(s, 'player', 'interest', -interest);
-  }
-  if (h.cash > 0 && h.debt > 0 && h.cash > 2000) {
-    // Spare cash pays down the debt automatically, keeping 2,000 in hand.
-    const pay = Math.min(h.debt, h.cash - 2000);
-    h.cash -= pay;
-    h.debt -= pay;
-  }
-  if (s.day % 7 === 0) {
-    const limit = creditLimit(s);
-    if (h.debt > limit) {
-      h.overLimitDays += 7;
-      if (h.overLimitDays === 28 || h.overLimitDays === 56) {
-        log(s, 'debt', `Portinari writes: your debt to the Medici (${Math.round(h.debt)}) is over your credit (${limit}). Pay it down, or the bank will call it in.`, 'bad');
-      }
-      if (h.overLimitDays >= 91 && s.status === 'active') {
-        s.status = 'ended';
-        s.endReason = 'bankrupt';
-        log(s, 'debt', 'The Medici have called in your debt. The house is broken up to pay it.', 'bad');
-      }
-    } else h.overLimitDays = 0;
-  }
+  // The household, the Medici line and its reckoning: the player's house, and online every house a
+  // person plays, in that order (personHouses), so a game without people runs exactly as before.
+  for (const id of personHouses(s)) if (!s.ruined?.includes(id)) houseMoney(s, id);
 
   // Favour fades a little each month.
   if (s.day % 30 === 0) {
@@ -499,4 +454,109 @@ function runFinance(s: GameState): void {
     }
   }
   void houseName;
+}
+
+/**
+ * One house's money for the day (the player's, or online a house a person plays): the household every
+ * week once it is worth 20,000, the Medici line's interest and automatic paydown, and a reckoning when the
+ * debt has been over the line too long. The player's ruin ends the game; another person's breaks up only
+ * their house (ruin).
+ */
+function houseMoney(s: GameState, id: HouseId): void {
+  // The house's household: palaces, dowries, gifts. Every house pays it once it is worth 20,000; the
+  // rivals in ai.ts at 6% a year, the player at the difficulty's rate.
+  const h = s.houses[id];
+  if (s.day % 7 === 0) {
+    const worth = netWorth(s, id);
+    // Free play adds the same share to every house's (MODE_PRESETS household); zero elsewhere.
+    const extra = presetOf(s).household;
+    const rate = extra ? DIFFICULTY[s.difficulty].overhead + extra : DIFFICULTY[s.difficulty].overhead;
+    if (worth > HOUSEHOLD_FROM) spend(s, id, worth * rate * 7 / 365, 'household');
+  }
+
+  // The Medici credit line: interest, then a reckoning if the house is over its limit too long.
+  if (h.debt > 0) {
+    const interest = (h.debt * 0.1) / 365;
+    h.debt += interest;
+    book(s, id, 'interest', -interest);
+  }
+  if (h.cash > 0 && h.debt > 0 && h.cash > 2000) {
+    // Spare cash pays down the debt automatically, keeping 2,000 in hand.
+    const pay = Math.min(h.debt, h.cash - 2000);
+    h.cash -= pay;
+    h.debt -= pay;
+  }
+  if (s.day % 7 === 0) {
+    const limit = creditLimit(s, id);
+    if (h.debt > limit) {
+      h.overLimitDays += 7;
+      if (h.overLimitDays === 28 || h.overLimitDays === 56) {
+        tell(s, id, 'debt', `Portinari writes: your debt to the Medici (${Math.round(h.debt)}) is over your credit (${limit}). Pay it down, or the bank will call it in.`, 'bad');
+      }
+      if (h.overLimitDays >= 91 && s.status === 'active') {
+        // Against the computer the player's ruin ends the game, as it always has. Online (decided with
+        // the owner, December 2026) it breaks up only that house, the player's included, and the others
+        // play on.
+        if (id === 'player' && !s.people?.length) {
+          s.status = 'ended';
+          s.endReason = 'bankrupt';
+          log(s, 'debt', 'The Medici have called in your debt. The house is broken up to pay it.', 'bad');
+        } else ruin(s, id);
+      }
+    } else h.overLimitDays = 0;
+  }
+}
+
+/**
+ * Online: the Medici break up a person's house (the player's too). Its units and buildings go, its goods
+ * with them, and it plays no further part; its person is told. The others play on; when no person's house
+ * is left standing, the game is over.
+ */
+function ruin(s: GameState, id: HouseId): void {
+  tell(s, id, 'debt', 'The Medici have called in your debt. The house is broken up to pay it.', 'bad');
+  s.units = s.units.filter(u => u.owner !== id);
+  s.buildings = s.buildings.filter(b => b.owner !== id);
+  s.warehouses = s.warehouses.filter(w => w.owner !== id);
+  s.ruined = [...(s.ruined ?? []), id];
+  for (const p of personHouses(s)) if (p !== id) tell(s, p, 'rival', `The Medici have broken up ${s.houses[id].name}.`, 'info');
+  // Online, a house whose person left the table is out too (never set against the computer).
+  if (personHouses(s).every(p => s.ruined!.includes(p) || !!s.left?.includes(p)) && s.status === 'active') {
+    s.status = 'ended';
+    s.endReason = 'bankrupt';
+  }
+}
+
+/**
+ * One house's loans to princes: those due are repaid with interest, or lost. Returns the loans still
+ * out. The player's favour is `s.favour`; another person's is their own (`personal`).
+ */
+function loansDue(s: GameState, id: HouseId, loans: GameState['loans'], favour: Record<string, number>): GameState['loans'] {
+  const due = loans.filter(l => l.due <= s.day);
+  if (due.length) {
+    loans = loans.filter(l => l.due > s.day);
+    for (const l of due) {
+      const risk = atWar(s, l.power) ? 0.18 : 0.05;
+      if (roll(s) < risk) {
+        bumpFavour(s, favour, l.power, -5);
+        tell(s, id, 'debt', `${POWER_NAMES[l.power] ?? l.power} cannot repay the ${Math.round(l.amount)} ducats you lent at ${cityName(l.city)}. It is lost.`, 'bad', l.city);
+      } else {
+        const back = Math.round(l.amount * (1 + l.rate));
+        earn(s, id, back, 'loans');
+        s.houses[id].stats.loansRepaid += 1;
+        // A prince's debt makes a house known, but only so far: past LOAN_STANDING_CAP standing is
+        // won by service and the story, and a small loan earns none.
+        if (l.amount >= LOAN_STANDING_MIN && s.houses[id].standing < LOAN_STANDING_CAP) adjustStanding(s, id, 1);
+        bumpFavour(s, favour, l.power, 4);
+        tell(s, id, 'debt', `${POWER_NAMES[l.power] ?? l.power} repays your loan with interest: ${back} ducats.`, 'good', l.city);
+      }
+    }
+  }
+
+  return loans;
+}
+
+/** adjustFavour on the player's favour, or the same rule on a person's own. */
+function bumpFavour(s: GameState, favour: Record<string, number>, power: string, delta: number): void {
+  if (favour === s.favour) return adjustFavour(s, power, delta);
+  favour[power] = Math.max(-100, Math.min(100, (favour[power] ?? 0) + delta));
 }

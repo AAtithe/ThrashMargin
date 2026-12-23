@@ -26,6 +26,7 @@ import { isAlly, isEnemy, sidesOf } from './sides';
 import { alarm, paceOf, powerOf, teamVisibility } from './state';
 import { buildingSpecOf } from './specs';
 import type { Building, GameState, Projectile, Unit } from './types';
+import { alarmTo } from './state';
 
 const hasUp = (s: GameState, owner: Owner, id: string): boolean => !!s.players[owner]?.upgrades?.includes(id as never);
 
@@ -173,7 +174,7 @@ function pointDefence(s: GameState, units: Map<number, Unit>): void {
     s.projectiles = s.projectiles.filter(
       p => p !== gone && !(gone.weapon === 'flame' && p.weapon === 'flame' && p.shooter === gone.shooter && p.firedAt === gone.hitAt && p.toX === gone.toX && p.toY === gone.toY),
     );
-    if (b.owner === 0) alarm(s, 'pointdefence', 'Point Defence shot down incoming fire.', 300, 'good');
+    alarmTo(s, b.owner, 'pointdefence', 'Point Defence shot down incoming fire.', 300, 'good');
   }
 }
 

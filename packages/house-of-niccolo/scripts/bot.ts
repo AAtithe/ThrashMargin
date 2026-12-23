@@ -13,12 +13,17 @@ import { building, cargoTotal, creditLimit, netWorth, strength, warehouse } from
 export interface BotLog {
   tried: number;
   accepted: number;
+  /** Online tests: every order taken, in order, so a person's orders can be sent as lockstep orders. */
+  orders?: GameAction[];
 }
 
 function act(s: GameState, a: GameAction, log: BotLog): GameState {
   log.tried++;
   const next = processAction(s, a);
-  if (next !== s) log.accepted++;
+  if (next !== s) {
+    log.accepted++;
+    log.orders?.push(a);
+  }
   return next;
 }
 

@@ -193,9 +193,11 @@ export interface ResourceBarProps {
   /** Phone-only HUD toggles, shown in the menu. */
   menuExtras?: ReactNode;
   phone: boolean;
+  /** Online (multiplayer-scope.md): this browser's own captain, marked "(you)" when at the helm, and the game marked online. */
+  online?: { captainId: string } | null;
 }
 
-export default function ResourceBar({ state, captain, shipsOwned, season, wind, over, controls, menuExtras, phone }: ResourceBarProps) {
+export default function ResourceBar({ state, captain, shipsOwned, season, wind, over, controls, menuExtras, phone, online }: ResourceBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -240,11 +242,13 @@ export default function ResourceBar({ state, captain, shipsOwned, season, wind, 
           )}
           <span style={{ fontFamily: FONT.ui, fontSize: '0.64rem', fontWeight: 600, color: hudSoft, letterSpacing: '0.12em', whiteSpace: 'nowrap' }}>
             {phone ? 'RD ' : 'ROUND '}{state.round}
+            {online && <span data-testid="tr-online-tag">{' · ONLINE'}</span>}
             {captain && !over && !phone && (
               <>
                 {' · '}
                 <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: captain.colour, verticalAlign: 'middle', marginRight: 3 }} />
                 {captain.name}
+                {online && captain.id === online.captainId && <span> (you)</span>}
               </>
             )}
           </span>

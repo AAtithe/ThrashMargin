@@ -39,13 +39,13 @@ const HAZARD_KEYS = [
   'stocks',
 ] as const;
 
-function readDifficulty(raw: unknown): 'gentle' | 'steady' | 'hard' | undefined {
+export function readDifficulty(raw: unknown): 'gentle' | 'steady' | 'hard' | undefined {
   return typeof raw === 'string' && (DIFFICULTIES as readonly string[]).includes(raw)
     ? (raw as 'gentle' | 'steady' | 'hard')
     : undefined;
 }
 
-function readHazards(
+export function readHazards(
   raw: unknown,
 ): ({ weather: boolean; theft: boolean } & Record<string, boolean>) | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;

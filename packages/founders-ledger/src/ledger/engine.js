@@ -2653,7 +2653,7 @@ return {
   RESET_CAP, RESET_PTS, LOUD, SORT, MOVES, FIX, PRESSURE,
   sysToday, sysRhythm, sysMastered, sysProgress, playSys, offCurrent, offTotals, offRecent, planOff, logOff, offBrief, fearGap,
   DEFAULT_RULES, RULE_IDEAS, talkLoud, receipts, SYSTEM, OFF, OFF_PTS, FEARS, OUTCOMES, askCoach, dealCall, validPressure, levels, practice, letterChecks, ceoIndex, reviewDue, addTodo, deltaFor,
-  FOUNDING, BANK, WILD, LETTER_Q, GAMES, PTS, PICK, LETTER_PICKS,
+  FOUNDING, BANK, WILD, LETTER_Q, GAMES, PTS, PICK, LETTER_PICKS, METERS,
   mount() {
     // The first open of the day lands on Today, where the daily reminder waits.
     if (reminderDue()) S.view = 'today';

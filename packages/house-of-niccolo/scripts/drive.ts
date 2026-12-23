@@ -42,6 +42,7 @@ import type { FreeGoal, GameAction, GameMode, GameState, GoodId, LedgerYear, Sta
 import { TEMPERAMENTS, closedRoads, temperaments } from '../src/sim/variety';
 import { CHRONICLE_KINDS, HIGHLIGHTS_CAP, cargoTotal, creditLimit, log as chronicle, makeUnit, netWorth, strength, unitById, upkeep, warehouseCap } from '../src/sim/world';
 import { botTurn } from './bot';
+import { onlineSections } from './drive-online';
 import { forMode } from './bot-modes';
 import { captainBot } from './bot-captain';
 import {
@@ -1761,6 +1762,9 @@ section('armies: replay, round trip, and a whole Story game\'s battles', () => {
   check(JSON.stringify(s).length < 512 * 1024, 'the save with its battles is under 512 KB');
   console.log(`     army-story: to ${yearOf(s.day)}, chapter ${s.chapter.index + 1}${s.chapter.won ? ' (won)' : ''}, battles of kinds ${[...kinds].join(', ')}`);
 });
+
+// Online (src/sim/online.ts): people in rival houses' seats, from scripts/drive-online.ts.
+for (const [name, fn] of onlineSections) section(name, () => fn(check));
 
 console.log(`\n${assertions.toLocaleString('en-GB')} assertions, ${failures} failed`);
 if (failures) process.exit(1);

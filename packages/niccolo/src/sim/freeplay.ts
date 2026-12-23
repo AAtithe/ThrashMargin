@@ -4,6 +4,7 @@ import { AI_PROFILES, aiNetWorth, createAiTrader, resolveAiWeek, seedHomeKnowled
 import { warehousesValue } from './warehouse';
 import { resaleValue } from './shipyard';
 import type { AiTradeNote, AiTrader, GameState, MarketScarcity, ActiveMarketEvent } from './types';
+import { randomId, type Rand } from './rng';
 
 /**
  * Free-play mode (`freeplay-and-trading-design.md` Part 1, built as Phase 27).
@@ -295,7 +296,7 @@ export interface RivalPlantResolution {
  * One lie per week at most, like `resolveHouseSabotage` and the voyage-risk roll — a week where
  * three agents all land at once would read as a bug.
  */
-export function resolveWeeklyRivalPlants(state: GameState, week: number): RivalPlantResolution {
+export function resolveWeeklyRivalPlants(state: GameState, week: number, rand: Rand): RivalPlantResolution {
   const traders = state.aiTraders ?? [];
   if (traders.length === 0) return { aiTraders: traders, plant: null };
 
@@ -305,7 +306,7 @@ export function resolveWeeklyRivalPlants(state: GameState, week: number): RivalP
   for (const agent of planted) {
     const placement = agent.placement;
     if (placement.type !== 'rival') continue;
-    if (Math.random() >= RIVAL_PLANT_CHANCE_PER_WEEK) continue;
+    if (rand() >= RIVAL_PLANT_CHANCE_PER_WEEK) continue;
 
     const trader = traders.find(t => t.id === placement.traderId);
     if (!trader) continue;
@@ -322,14 +323,14 @@ export function resolveWeeklyRivalPlants(state: GameState, week: number): RivalP
     const candidates = Object.keys(trader.remembered).filter(c => c !== home);
     if (candidates.length === 0) continue;
 
-    const cityId = candidates[Math.floor(Math.random() * candidates.length)];
+    const cityId = candidates[Math.floor(rand() * candidates.length)];
     const entry = trader.remembered[cityId];
     const goods = Object.keys(entry.prices);
     if (goods.length === 0) continue;
 
     const prices: Record<string, number> = {};
     for (const goodId of goods) {
-      const factor = Math.random() < 0.5 ? PLANT_LOW : PLANT_HIGH;
+      const factor = rand() < 0.5 ? PLANT_LOW : PLANT_HIGH;
       prices[goodId] = Math.max(1, Math.round(entry.prices[goodId] * factor));
     }
 

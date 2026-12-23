@@ -14,8 +14,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SERVER = ['auth.ts', 'cors.ts', 'db.ts', 'rateLimit.ts', 'saves.ts', 'schema.ts', 'query.ts'];
-const CLIENT = ['session.ts', 'saveQueue.ts', 'colorScheme.ts', 'apiReply.ts', 'NoGameAccess.tsx', 'Loading.tsx', 'motion.ts', 'Kit.tsx', 'kit.css', 'PortalNav.tsx', 'ThemeToggle.tsx', 'MotionToggle.tsx'];
+const SERVER = ['auth.ts', 'cors.ts', 'db.ts', 'rateLimit.ts', 'saves.ts', 'schema.ts', 'query.ts', 'matches.ts', 'matchApi.ts', 'relayTicket.ts'];
+const CLIENT = ['session.ts', 'saveQueue.ts', 'colorScheme.ts', 'apiReply.ts', 'NoGameAccess.tsx', 'Loading.tsx', 'motion.ts', 'Kit.tsx', 'kit.css', 'PortalNav.tsx', 'ThemeToggle.tsx', 'MotionToggle.tsx', 'matchClient.ts', 'MatchBar.tsx'];
 // The portal stylesheet sits beside each game's src/lib, at src/portal.css, where its main.tsx imports it.
 const CLIENT_ROOT = ['portal.css'];
 const GAMES = [

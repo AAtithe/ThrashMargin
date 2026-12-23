@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
-import { processAction } from '../sim/actions';
+import { tryAction } from '../sim/actions';
 import { withAllCurrencies } from '../sim/currency';
 import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
@@ -109,14 +109,11 @@ export function useGameCloud() {
   const dispatch = useCallback((action: GameAction) => {
     setState(prev => {
       if (!prev) return prev;
-      let next: GameState;
-      try {
-        next = processAction(prev, action);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-        return prev;
-      }
+      // A refused order comes back as the same object with its reason; nothing is saved.
+      const { state: next, refusal } = tryAction(prev, action);
+      if (refusal) { setError(refusal); return prev; }
       setError(null);
+      if (next === prev) return prev;
       saver.current?.save(next.id, next);
       return next;
     });

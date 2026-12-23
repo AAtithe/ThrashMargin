@@ -79,7 +79,7 @@ import {
   rankTiming,
   type Rank,
 } from './rules';
-import { frontDir, inwardDiagonal, isAlly, normaliseTeams, sidesOf, startOf, teamsFor } from './sides';
+import { frontDir, inwardDiagonal, isAlly, normaliseTeams, playedByPerson, sidesOf, startOf, teamsFor } from './sides';
 import type { AiMemory, AiMode, Building, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionAllows, factionOf, isFaction, kindSpec, perksFor, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
@@ -130,6 +130,11 @@ export interface NewGameOptions {
    * field left out takes DEFAULT_SETUP's value.
    */
   setup?: Partial<SkirmishSetup>;
+  /**
+   * Online battles (lockstep): the sides other than 0 a person plays. Honoured only with a setup and
+   * without the autopilot; each must be a side of the battle other than 0. Stored as `humans`.
+   */
+  humans?: Owner[];
   /**
    * Planet battles: the team of each side. Used only with a setup of 3 or 4 sides, through
    * normaliseTeams, in place of teamsFor(n, setup.mode). Ignored with 2 sides (always [0, 1]).
@@ -321,7 +326,7 @@ export const computerIncome = (s: GameState): number => {
 export const rankBuildRate = (s: GameState, owner: Owner): number => {
   const r = rankOf(s);
   // Brutal (round 9, 3.4): Brutal's build speed for a side it plays, with or without its level.
-  return r && owner !== 0 ? RANKS[r].buildRate : brutalSide(s, owner) ? BRUTAL.buildRate : 1;
+  return r && !playedByPerson(s, owner) ? RANKS[r].buildRate : brutalSide(s, owner) ? BRUTAL.buildRate : 1;
 };
 /**
  * Brutal (round 9, fireline-round9-air.md 3.4): true for a side the Brutal commander plays, which takes
@@ -330,9 +335,13 @@ export const rankBuildRate = (s: GameState, owner: Owner): number => {
  * a campaign mission or a War for the Planet battle.
  */
 export const brutalSide = (s: GameState, owner: Owner): boolean =>
-  !s.mission && !s.planet && (owner === 0 ? !!s.autopilot && s.autopilotDifficulty === 'brutal' : s.difficulty === 'brutal');
-/** What a side's refineries pay: computerIncome for a computer side, Brutal's for side 0 at Brutal under the autopilot, else 1. */
-export const sideIncome = (s: GameState, owner: Owner): number => (owner !== 0 ? computerIncome(s) : brutalSide(s, 0) ? BRUTAL.income : 1);
+  !s.mission && !s.planet && (owner === 0 ? !!s.autopilot && s.autopilotDifficulty === 'brutal' : s.difficulty === 'brutal' && !playedByPerson(s, owner));
+/**
+ * What a side's refineries pay: computerIncome for a computer side, Brutal's for side 0 at Brutal under
+ * the autopilot, else 1. A side a person plays online (`s.humans`) is paid as side 0 is: no rank's terms.
+ */
+export const sideIncome = (s: GameState, owner: Owner): number =>
+  owner !== 0 && !playedByPerson(s, owner) ? computerIncome(s) : brutalSide(s, owner) ? BRUTAL.income : 1;
 /** Brutal's starting credits from a setup's (rounded to the hundred, as a level's are). */
 export const brutalCredits = (c: number): number => Math.round((c * BRUTAL.startCredits) / 100) * 100;
 /** True when the commander uses paced research: development lines and a paced pace. */
@@ -511,8 +520,12 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   const d = setup ? rankTiming(difficultyForPace(difficulty, setup.pace), rank) : DIFFICULTIES[difficulty];
   // A rank's starting credits go to the computer sides only (side 0 is the player).
   // Brutal (round 9, 3.4) without its level (Grand War, a harness battle): Brutal's starting credits likewise.
+  // An online battle's other people (opts.humans): only with a setup, never under the autopilot.
+  const humans = setup && !opts.autopilot && Array.isArray(opts.humans)
+    ? [...new Set(opts.humans)].filter(o => Number.isInteger(o) && o > 0 && o < n).sort((a, b) => a - b) as Owner[]
+    : [];
   const rankCredits = (o: Owner, c: number): number =>
-    rank && o !== 0 && RANKS[rank].startCredits !== 1 ? Math.round((c * RANKS[rank].startCredits) / 100) * 100 : !rank && o !== 0 && difficulty === 'brutal' ? brutalCredits(c) : c;
+    humans.includes(o) ? c : rank && o !== 0 && RANKS[rank].startCredits !== 1 ? Math.round((c * RANKS[rank].startCredits) / 100) * 100 : !rank && o !== 0 && difficulty === 'brutal' ? brutalCredits(c) : c;
   const teams = setup && n > 2 ? (opts.teams !== undefined ? normaliseTeams(opts.teams, n) : teamsFor(n, setup.mode)) : [0, 1];
 
   const s: GameState = {
@@ -548,6 +561,10 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     log: [{ tick: 0, text: 'Battlefield control established. Build a Generator, then a Refinery.', tone: 'info' }],
     alarms: {},
   };
+  if (humans.length) {
+    s.humans = humans;
+    s.exploredBy = sidesOf(s).map(o => (humans.includes(o) ? s.explored : null));
+  }
   if (setup && mapType) {
     s.setup = setup;
     s.mapType = mapType;
@@ -1012,8 +1029,8 @@ export function visibility(s: GameState, owner: Owner): Uint8Array {
   // Naval Command (round 12): Fleet gunnery's ships see GUNNERY_SIGHT further.
   const fleet = !!s.setup?.navalCommand;
   for (const u of s.units) if (u.owner === owner) mark(u.x, u.y, unitSpecOf(s, u).sight + (hull && hullDown(s, u) ? HULLDOWN_SIGHT : 0) + (fleet && gunnerySight(s, u) ? GUNNERY_SIGHT : 0));
-  // Recon sweeps are side 0's, and show their area until they run out.
-  if (owner === 0 && s.recon) for (const r of s.recon) if (s.tick < r[3]) mark(r[0], r[1], r[2]);
+  // Recon sweeps show their area to the side that called them until they run out (side 0's carry no side).
+  if (s.recon) for (const r of s.recon) if ((r[4] ?? 0) === owner && s.tick < r[3]) mark(r[0], r[1], r[2]);
   // round7:fortification: counter-battery reveals belong to the side that traced the battery.
   if (s.reveals) for (const r of s.reveals) if (r[4] === owner && s.tick < r[3]) mark(r[0], r[1], r[2]);
   for (const b of s.buildings)
@@ -1048,21 +1065,72 @@ export function teamVisibility(s: GameState, owner: Owner): Uint8Array {
   return vis;
 }
 
-/** Folds what side 0 (with its allies) can currently see into the explored map. */
+/**
+ * Folds what side 0 (with its allies) can currently see into the explored map, and in an online battle
+ * what each other side a person plays sees into its own (`exploredBy`).
+ */
 export function updateExplored(s: GameState): void {
-  const vis = teamVisibility(s, 0);
-  const e = s.explored;
+  const e = foldExplored(s.explored, teamVisibility(s, 0));
+  if (e !== null) s.explored = e;
+  if (!s.humans?.length || !s.exploredBy) return;
+  let next: (string | null)[] | null = null;
+  for (const o of s.humans) {
+    const was = s.exploredBy[o];
+    if (typeof was !== 'string') continue;
+    const now = foldExplored(was, teamVisibility(s, o));
+    if (now === null) continue;
+    next ??= s.exploredBy.slice();
+    next[o] = now;
+  }
+  if (next) s.exploredBy = next;
+}
+
+/** An explored map with what is visible folded in, or null when nothing new was seen (the common case). */
+function foldExplored(e: string, vis: Uint8Array): string | null {
   let k = 0;
   for (; k < vis.length; k++) if (vis[k] && e.charCodeAt(k) === 48) break;
-  if (k === vis.length) return; // Nothing new: the common case.
+  if (k === vis.length) return null;
   const chars = e.split('');
   for (; k < chars.length; k++) if (vis[k]) chars[k] = '1';
-  s.explored = chars.join('');
+  return chars.join('');
+}
+
+/**
+ * The ground a side has ever seen: side 0's `explored`, or a side's own in an online battle. A computer
+ * side sees the whole map (a stated rule), so it has none: null.
+ */
+export function exploredOf(s: GameState, owner: Owner): string | null {
+  if (owner === 0) return s.explored;
+  const e = s.exploredBy?.[owner];
+  return typeof e === 'string' ? e : null;
 }
 
 export function log(s: GameState, text: string, tone: 'info' | 'good' | 'bad' = 'info'): void {
   s.log.push({ tick: s.tick, text, tone });
   if (s.log.length > 40) s.log.splice(0, s.log.length - 40);
+}
+
+/**
+ * A message for one side: side 0's log as always, and in an online battle the log of another side a
+ * person plays, marked `to` (seatView shows each seat only its own). Nobody reads a computer side's
+ * messages, so for one it is nothing, exactly as the `if (owner === 0) log(...)` it replaces.
+ */
+export function tell(s: GameState, owner: Owner, text: string, tone: 'info' | 'good' | 'bad' = 'info'): void {
+  if (owner === 0) return log(s, text, tone);
+  if (!s.humans?.includes(owner)) return;
+  s.log.push({ tick: s.tick, text, tone, to: owner });
+  if (s.log.length > 40) s.log.splice(0, s.log.length - 40);
+}
+
+/** `alarm` for one side, as `tell` is `log` for one side; another side's keys are its own. */
+export function alarmTo(s: GameState, owner: Owner, key: string, text: string, gap: number, tone: 'info' | 'good' | 'bad' = 'bad'): void {
+  if (owner === 0) return alarm(s, key, text, gap, tone);
+  if (!s.humans?.includes(owner)) return;
+  const k = `${owner}:${key}`;
+  const last = s.alarms[k] ?? -Infinity;
+  if (s.tick - last < gap) return;
+  s.alarms[k] = s.tick;
+  tell(s, owner, text, tone);
 }
 
 /** Logs at most once per `gap` ticks for a given key. */
@@ -1120,6 +1188,19 @@ export function migrateState(raw: unknown): GameState | null {
   const ai = s.ai.slice(0, n);
   for (let i = ai.length; i < n; i++) ai.push(newAiMemory(DIFFICULTIES[DEFAULT_DIFFICULTY].firstAttack));
   const out: GameState = { ...(s as GameState), units, mapW, mapH, teams: normaliseTeams(s.teams, n), ai };
+  // Online seats: kept only when every one is a side of this battle other than 0 with an explored map of
+  // the right size; anything else is dropped whole, and the computer plays those sides again.
+  if ('humans' in out || 'exploredBy' in out) {
+    const h = out.humans;
+    const e = out.exploredBy;
+    const sound =
+      Array.isArray(h) && h.length > 0 && Array.isArray(e) && e.length === n &&
+      h.every((o, i) => Number.isInteger(o) && o > 0 && o < n && (i === 0 || o > h[i - 1]) && typeof e[o] === 'string' && e[o]!.length === mapW * mapH && /^[01]*$/.test(e[o]!));
+    if (!sound) {
+      delete out.humans;
+      delete out.exploredBy;
+    }
+  }
   // A skirmish setup: repaired or dropped, never trusted blind. A save without a setup plays as it
   // always did (LEGACY_SETUP). Normalised before migrateAir, which reads the research mode from it.
   if (s.setup !== undefined) {

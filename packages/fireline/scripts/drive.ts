@@ -123,6 +123,8 @@ import { sections as airCommandSections } from './drive-aircommand';
 import { sections as infantrySections } from './drive-infantry';
 // Armour Command (round 11, fireline-round11-vehicles.md section 2): scripts/drive-armour.ts.
 import { sections as armourSections } from './drive-armour';
+// Online battles in lockstep (multiplayer-scope.md §4.5): seats, side-named orders and the desync harness.
+import { sections as lockstepSections } from './drive-lockstep';
 import { sections as navalCommandSections } from './drive-navalcommand';
 // The Island and Expanse maps (fireline-maps-island-expanse.md): scripts/drive-islandmaps.ts.
 import { sections as islandMapsSections } from './drive-islandmaps';
@@ -3403,6 +3405,8 @@ if (!CAMPAIGN_ONLY) {
     ...plansSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: Brutal, from scripts/drive-brutal.ts.
     ...brutalSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Online battles in lockstep, from scripts/drive-lockstep.ts.
+    ...lockstepSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
   ];
   // A renamed section would drop out of the list unnoticed and run in the fast tier; say so.
   for (const name of DEEP_SECTIONS) ok(freeplay.some(([n]) => n === name), `the deep-only section "${name}" exists`);

@@ -158,6 +158,8 @@ function serveApi(page, { saves = [], state = null } = {}) {
       if (url.pathname.startsWith('/api/profile')) return route.fulfill({ status: 200, json: { username: 'local-dev', isAdmin: false } });
       return route.fulfill({ status: 200, json: {} });
     }
+    // Online play (?op=...): no matches, the state of an account that has never played online.
+    if (url.searchParams.get('op')) return route.fulfill({ status: 200, json: { matches: [] } });
     if (req.method() !== 'GET') return route.fulfill({ status: 200, json: { ok: true, success: true, version: 2 } });
     if (!url.searchParams.get('id')) return route.fulfill({ status: 200, json: { saves } });
     return route.fulfill({ status: 200, json: { state, version: 1 } });
@@ -366,6 +368,39 @@ async function checkGame(browser, g) {
         const host = document.querySelector('.fl-host');
         return host && !host.hidden && host.childElementCount > 0;
       }, null, { timeout: 15000 });
+    });
+    // Cohorts (src/pages/CohortScreen.tsx): the list, and a cohort its owner runs with one call answered
+    // and the group's split showing, so the results bars, the cost table and the people table are measured.
+    const decks = [{ key: 'founding', name: 'The founding ten', blurb: 'The ten calls every ledger opens with.', calls: 10 }, { key: 'ops', name: 'Operations', blurb: 'Twelve calls.', calls: 12 }];
+    const list = { cohorts: [{ id: 'c1', name: 'Leadership team', deck: 'founding', deckName: 'The founding ten', calls: 10, role: 'owner', ownerName: 'local-dev', size: 4, answered: 1 }, { id: 'c2', name: 'Managers, spring', deck: 'ops', deckName: 'Operations', calls: 12, role: 'member', ownerName: 'partner', size: 9, answered: 0 }], decks };
+    const cohort = {
+      cohort: {
+        id: 'c1', name: 'Leadership team', deck: 'founding', role: 'owner', ownerName: 'local-dev', showName: true, size: 4, minAnswers: 3,
+        answers: { inbox: 2 },
+        results: { inbox: { answered: 4, counts: [1, 1, 2], names: [[], ['partner'], ['You']] } },
+        people: [
+          { username: 'local-dev', you: true, owner: true, hasAccess: true, showName: true, answered: 1 },
+          { username: 'partner', you: false, owner: false, hasAccess: true, showName: true, answered: 1 },
+          { username: 'finance-manager', you: false, owner: false, hasAccess: true, showName: false, answered: 1 },
+          { username: 'new-starter', you: false, owner: false, hasAccess: false, showName: false, answered: 0 },
+        ],
+      },
+    };
+    const serveCohorts = p => p.route('**/api/**', route => {
+      const u = route.request().url();
+      return route.fulfill({ status: 200, json: u.includes('cohort=list') ? list : u.includes('cohort=') ? cohort : { saves: [] } });
+    });
+    await auditScreen(browser, g, 'cohorts', async p => {
+      await serveCohorts(p);
+      await p.goto(base + '/?cohorts');
+      await p.waitForSelector('[data-testid=cohort-list] table', { timeout: 15000 });
+    });
+    await auditScreen(browser, g, 'cohort', async p => {
+      await serveCohorts(p);
+      await p.goto(base + '/?cohort=c1');
+      // It opens on the first call not yet answered; the answered first call is where the results are.
+      await p.locator('.dot').first().click({ timeout: 15000 });
+      await p.waitForSelector('[data-testid=cohort-results] .bar-row', { timeout: 15000 });
     });
     return;
   }

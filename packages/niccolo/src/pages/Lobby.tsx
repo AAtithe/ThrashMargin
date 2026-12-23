@@ -11,6 +11,11 @@ import PortalNav from '../components/PortalNav';
 import TutorialOverlay from '../components/TutorialOverlay';
 import type { SaveMeta } from '../hooks/useGameLocal';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
+import { DEFAULT_TURN_HOURS, matchApi } from '../lib/matchClient';
+import { TurnLimitField } from '../lib/MatchBar';
+import OnlineMatches from '../components/OnlineMatches';
+
+const onlineApi = matchApi('niccolo');
 
 const STYLE: React.CSSProperties = {
   minHeight: '100vh',
@@ -110,6 +115,13 @@ const SELECT: React.CSSProperties = {
 };
 
 /** A settings line holding a select: wraps under its label on a narrow screen rather than overflow. */
+/** A chosen option among the plain buttons: the brass edge and tint the primary action uses. */
+const CHOSEN: React.CSSProperties = {
+  border: `1px solid ${UI.brass}`,
+  color: UI.brass,
+  background: UI.tintBrass,
+};
+
 const SELECT_ROW: React.CSSProperties = {
   fontSize: '0.75rem',
   display: 'flex',
@@ -147,8 +159,23 @@ export default function Lobby() {
   const [freeplay, setFreeplay] = useState(false);
   const [rivals, setRivals] = useState<RivalCount>(2);
   const [goal, setGoal] = useState<FreeplayGoal>('target');
+  // Online is a free-play choice: every house runs in one world, with no story to share out.
+  const [where, setWhere] = useState<'here' | 'online'>('here');
+  const [houses, setHouses] = useState(2);
+  const [turnHours, setTurnHours] = useState<number | null>(DEFAULT_TURN_HOURS);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const online = freeplay && where === 'online';
 
   const handleNew = async () => {
+    if (online) {
+      setStarting(true);
+      setOnlineError(null);
+      const r = await onlineApi.create({ players: houses, rivals, goal, name: name.trim() || undefined }, turnHours);
+      setStarting(false);
+      if (!r.ok) { setOnlineError(r.message); return; }
+      nav(`/match/${r.data.matchId}`);
+      return;
+    }
     setStarting(true);
     const id = await Promise.resolve(
       createGame(name.trim() || undefined, skipPrologue, hideObjectives, hotseatHouseId || null, freeplay, rivals, goal),
@@ -231,8 +258,8 @@ export default function Lobby() {
             onChange={e => setName(e.target.value)}
             maxLength={40}
           />
-          <button style={{ ...PRIMARY_BUTTON, ...(starting ? { opacity: 0.6 } : {}) }} onClick={handleNew} disabled={starting}>
-            {starting ? <BusyLabel>Opening…</BusyLabel> : 'Begin →'}
+          <button id="nc-begin" style={{ ...PRIMARY_BUTTON, ...(starting ? { opacity: 0.6 } : {}) }} onClick={handleNew} disabled={starting}>
+            {starting ? <BusyLabel>Opening…</BusyLabel> : online ? `Create an online match for ${houses} →` : 'Begin →'}
           </button>
         </div>
         <label style={{ fontSize: '0.75rem', color: UI.textSoft, display: 'flex', gap: '0.4rem', alignItems: 'flex-start', minHeight: 40, marginBottom: '0.6rem' }}>
@@ -243,6 +270,43 @@ export default function Lobby() {
             No chapters and no scripted events, just the market, and somebody else in it.
           </span>
         </label>
+
+        {freeplay && (
+          <div style={{ paddingLeft: '1.4rem', marginBottom: '0.8rem' }}>
+            <div role="group" aria-label="Where" style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.75rem', color: UI.textSoft }}>Where:</span>
+              <button id="nc-where-here" aria-pressed={where === 'here'} style={{ ...BUTTON, ...(where === 'here' ? CHOSEN : {}) }} onClick={() => setWhere('here')}>
+                On this device
+              </button>
+              <button id="nc-where-online" aria-pressed={where === 'online'} style={{ ...BUTTON, ...(where === 'online' ? CHOSEN : {}) }} onClick={() => setWhere('online')}>
+                Online, with friends
+              </button>
+            </div>
+            {online && (
+              <>
+                <p data-testid="nc-online-note" style={{ fontSize: '0.75rem', color: UI.textSoft, margin: '0.5rem 0' }}>
+                  Each merchant runs a house from their own account, in one world with the rivals below. Everyone gives
+                  their week's orders, then ends their week; the week turns when the last house is in. You see your own
+                  books, and of the others only their name and worth. You get an invite code to send them.
+                </p>
+                <label style={{ ...SELECT_ROW, color: UI.textSoft, marginBottom: '0.6rem' }}>
+                  <span style={{ whiteSpace: 'nowrap' }}>Houses:</span>
+                  <select id="nc-houses" style={SELECT} value={houses} onChange={e => setHouses(Number(e.target.value))}>
+                    <option value={2}>Two merchants</option>
+                    <option value={3}>Three merchants</option>
+                    <option value={4}>Four merchants</option>
+                  </select>
+                </label>
+                <TurnLimitField id="nc-turn-limit" value={turnHours} onChange={setTurnHours} />
+                {onlineError && (
+                  <p role="alert" style={{ fontSize: '0.8rem', color: UI.bad, border: `1px solid ${UI.badRule}`, background: UI.tintBad, padding: '0.5rem 0.7rem', margin: '0.5rem 0 0' }}>
+                    {onlineError}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         {freeplay && (
           <label style={{ ...SELECT_ROW, color: UI.textSoft, marginBottom: '0.8rem', paddingLeft: '1.4rem' }}>
@@ -319,6 +383,8 @@ export default function Lobby() {
             ))}
           </select>
         </label>
+
+        <OnlineMatches me={user.username} />
 
         <p style={SECTION_LABEL}>Active campaigns</p>
         {!savesLoaded && <LoadingRows rows={2} label="Loading your campaigns" />}

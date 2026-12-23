@@ -146,7 +146,7 @@ import {
   rankBuildRate,
   rankOf,
 } from './state';
-import { computerSides, enemiesOf, isAlly, isEnemy, sidesOf, startOf, teamOf } from './sides';
+import { computerSides, enemiesOf, isAlly, isEnemy, peopleOf, sidesOf, startOf, teamOf } from './sides';
 import type { Building, GameState, Projectile, QueueItem, Unit } from './types';
 // round5:D. Neutral sites and tier three (fireline-round5-design.md, workstream D).
 import { seenBy, sitesStep } from './sites';
@@ -465,7 +465,7 @@ export function step(s: GameState): void {
     // Grand War construction (construction.ts): free workers build the sites laid. A no-op without it.
     constructionStep(s, (c, o, k, x, y) => {
       finishPlace(c, o, k, x, y);
-      if (o === 0) log(c, `${BUILDINGS[k].name} is built.`, 'good');
+      tell(c, o, `${BUILDINGS[k].name} is built.`, 'good');
     });
     // Hold victory (2026-11-27): the sites score on the minute, and a team at the target wins.
     if (s.winner === null) holdStep(s, log);
@@ -512,7 +512,7 @@ function heroes(s: GameState, ctx: Ctx): void {
       const moved = u.order.type !== 'idle' || u.path.length > 0;
       if (!b || b.hp <= 0 || isAlly(s, b.owner, u.owner) || moved || distToTarget(u.x, u.y, { building: b }) > HERO_ABILITY.engineer.range + 0.6) {
         delete h.active;
-        if (u.owner === 0) log(s, 'Capture interrupted.', 'bad');
+        tell(s, u.owner, 'Capture interrupted.', 'bad');
       } else {
         const n = Math.round(a.progress * CAPTURE_TICKS) + 1;
         a.progress = Math.min(1, n / CAPTURE_TICKS);
@@ -548,7 +548,7 @@ function charges(s: GameState): void {
       // The Commando's side takes the kill; if he has fallen since, the first enemy of the owner.
       const side: Owner = commando && isEnemy(s, commando.owner, b.owner) ? commando.owner : (enemiesOf(s, b.owner)[0] ?? b.owner);
       credit(s, side, b.owner, commando && commando.owner === side ? commando : undefined, { building: b });
-    } else if (b.owner === 0) alarm(s, 'base', 'Our base is under attack.', 300);
+    } else alarmTo(s, b.owner, 'base', 'Our base is under attack.', 300);
   }
 }
 
@@ -569,7 +569,7 @@ function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | unde
   const rank = vetFor(killer.kills);
   if (rank > killer.vet) {
     killer.vet = rank;
-    if (killer.owner === 0) log(s, `${unitSpecOf(s, killer).name} promoted to ${VET_NAMES[rank]}.`, 'good');
+    tell(s, killer.owner, `${unitSpecOf(s, killer).name} promoted to ${VET_NAMES[rank]}.`, 'good');
   }
   if (killer.hero) gainHeroXp(s, killer, t.building ? killXp(t.building, true) : killXp(t.unit!, false));
 }
@@ -645,7 +645,7 @@ function production(s: GameState, ctx: Ctx): void {
       else
       // round7:structures end.
       head.progress = Math.min(total, head.progress + (assembly !== 1 ? rate * assembly : rate));
-      if (head.progress >= total && owner === 0) log(s, `${nameOf(s, owner, head.kind)} ready. Choose where to place it.`, 'good');
+      if (head.progress >= total) tell(s, owner, `${nameOf(s, owner, head.kind)} ready. Choose where to place it.`, 'good');
     }
   }
 }
@@ -709,7 +709,7 @@ function spawnFromQueue(s: GameState, ctx: Ctx, owner: Owner, cat: Category, ite
     ctx.units.set(a.id, a);
     s.players[owner].stats.trained++;
     if (producer.rally) a.order = { type: 'move', x: producer.rally.x, y: producer.rally.y };
-    if (owner === 0) log(s, `${unitSpecOf(s, a).name} ready.`);
+    tell(s, owner, `${unitSpecOf(s, a).name} ready.`);
     return;
   }
   // Ships come out on the open water nearest the Naval Yard; everything else at the door.
@@ -750,7 +750,7 @@ function spawnFromQueue(s: GameState, ctx: Ctx, owner: Owner, cat: Category, ite
     // Step clear of the door.
     u.order = { type: 'move', x: u.x, y: Math.max(0.5, Math.min(u.y + 1.5 * frontDir(s, owner), s.mapH - 0.5)) };
   }
-  if (owner === 0) log(s, `${unitSpec(s, owner, kind).name} ready.`);
+  tell(s, owner, `${unitSpec(s, owner, kind).name} ready.`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -758,6 +758,7 @@ function spawnFromQueue(s: GameState, ctx: Ctx, owner: Owner, cat: Category, ite
 
 // round6:D. Formations and squads: keep pace (fireline-round6-design.md).
 import { squadPace } from './formations';
+import { tell, alarmTo } from './state';
 
 function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popOnArrive: boolean): boolean {
   const speed = unitSpecOf(s, u).speed;
@@ -1160,7 +1161,7 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
     mem.hurtTick = s.tick;
     mem.hurtX = t.building.x + 1;
     mem.hurtY = t.building.y + 1;
-    if (victim.owner === 0) alarm(s, 'base', 'Our base is under attack.', 300);
+    alarmTo(s, victim.owner, 'base', 'Our base is under attack.', 300);
     // round7:fortification: the commander's count of indirect fire on its structures.
     if (s.setup?.fortification) notePressure(s, t.building, p);
   } else if (victim.owner === 0 && t.unit!.kind === 'hauler') {
@@ -1180,7 +1181,7 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   // An Engineer under fire loses his grip on a capture.
   if (t.unit && t.unit.hero?.active?.kind === 'capture') {
     delete t.unit.hero.active;
-    if (t.unit.owner === 0) log(s, 'Capture interrupted.', 'bad');
+    tell(s, t.unit.owner, 'Capture interrupted.', 'bad');
   }
   if (victim.hp <= 0) {
     victim.hp = 0;
@@ -1203,7 +1204,7 @@ function burnGarrison(s: GameState, b: Building, raw: number, p: Projectile, sho
   if (left.length) b.garrison = left;
   else delete b.garrison;
   credit(s, p.owner, g.owner, s.units.find(v => v.id === shooter), { unit: g });
-  if (g.owner === 0) log(s, 'A soldier in a Bunker was burned out.', 'bad');
+  tell(s, g.owner, 'A soldier in a Bunker was burned out.', 'bad');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1528,7 +1529,7 @@ function findOre(s: GameState, u: Unit): number {
       }
     if (best >= 0) return best;
     delete h.field;
-    if (u.owner === 0) log(s, 'A hauler has worked out its field and gone to the nearest ore.');
+    tell(s, u.owner, 'A hauler has worked out its field and gone to the nearest ore.');
   }
   return nearestOre(s, u);
 }
@@ -1908,7 +1909,7 @@ function breaches(s: GameState): void {
       spent.add(u.id);
       any = true;
       blast(s, u.owner, u.x, u.y, BREACH_DAMAGE, BREACH_RADIUS);
-      if (u.owner === 0) log(s, 'An Atomic Tank\'s reactor has breached.', 'bad');
+      tell(s, u.owner, 'An Atomic Tank\'s reactor has breached.', 'bad');
     }
     for (const b of s.buildings) {
       if (b.hp > 0 || spent.has(b.id) || !BUILDINGS[b.kind].meltdown) continue;
@@ -1970,9 +1971,9 @@ function removeDead(s: GameState): void {
       if (b.hp > 0) continue;
       const spec = buildingSpecOf(s, b);
       s.effects.push({ id: s.nextId++, kind: 'boom', x: b.x + spec.w / 2, y: b.y + spec.h / 2, at: s.tick, size: 2 });
-      if (b.owner === 0) log(s, `${spec.name} destroyed.`, 'bad');
-      else if (isEnemy(s, 0, b.owner)) log(s, `Enemy ${spec.name} destroyed.`, 'good');
-      else log(s, `Allied ${spec.name} destroyed.`, 'bad');
+      // Its own side hears of its loss; every other side a person plays, of an enemy's or an ally's.
+      tell(s, b.owner, `${spec.name} destroyed.`, 'bad');
+      for (const p of peopleOf(s)) if (p !== b.owner) tell(s, p, isEnemy(s, p, b.owner) ? `Enemy ${spec.name} destroyed.` : `Allied ${spec.name} destroyed.`, isEnemy(s, p, b.owner) ? 'good' : 'bad');
       noteDestroyed(s, b);
       // round7:review begin. The after-action review: the structure lost, for the history (reads only).
       if (s.history) noteBuildingDeath(s, b);

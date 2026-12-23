@@ -1,4 +1,5 @@
 import type { CurrencyId, ExchangeRates } from './types';
+import { randomId, type Rand } from './rng';
 
 export interface Currency {
   id: CurrencyId;
@@ -83,14 +84,14 @@ function clamp(n: number, min: number, max: number): number {
  * Falls back to par for a currency missing from `rates` — a save from before that currency
  * existed (e.g. a Chapter 1 campaign in progress when `asper` shipped) rather than drifting
  * `undefined` into `NaN` forever. */
-export function driftExchangeRates(rates: ExchangeRates): ExchangeRates {
+export function driftExchangeRates(rates: ExchangeRates, rand: Rand): ExchangeRates {
   const next: ExchangeRates = { ...rates };
   for (const currency of CURRENCIES) {
     if (currency.id === 'florin') continue;
     const par = PEG[currency.id];
     const current = rates[currency.id] ?? par;
     const reverted = current + (par - current) * REVERSION_RATE;
-    const delta = (Math.random() * 2 - 1) * DRIFT_MAX * par;
+    const delta = (rand() * 2 - 1) * DRIFT_MAX * par;
     next[currency.id] = clamp(reverted + delta, par * (1 - BAND), par * (1 + BAND));
   }
   return next;

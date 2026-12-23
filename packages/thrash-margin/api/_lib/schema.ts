@@ -33,6 +33,32 @@ export function ensureSchema(db: Pool): Promise<void> {
 const LOCK_KEY = 74_210_031; // arbitrary, fixed: identifies this migration's advisory lock
 
 /**
+ * Columns a later round added to tables that already existed, as [table, column, type]. Kept as lists, so
+ * a block's guard and the columns it adds can never disagree: `addColumns` checks every one, and a column
+ * put in a list later reaches a database that has all the others. (match_seats.summoned_at was once
+ * added inside a block guarded by an older column alone, and would never have reached a database that
+ * already had it; `npm run test:api` now drops each column of these lists in turn and requires it back.)
+ */
+export const MATCH_TURN_COLUMNS = [
+  ['matches', 'name', 'VARCHAR(60)'],
+  ['matches', 'turn_hours', 'SMALLINT'],
+  ['matches', 'turn_seat', 'SMALLINT'],
+  ['matches', 'turn_key', 'VARCHAR(64)'],
+  ['matches', 'turn_since', 'TIMESTAMPTZ'],
+  ['matches', 'nudged_at', 'TIMESTAMPTZ'],
+  ['match_seats', 'retired_at', 'TIMESTAMPTZ'],
+  ['match_seats', 'retired_why', 'VARCHAR(8)'],
+  // The table's last call to each seat (packages/thrash-margin/api/_lib/tableCall.ts): one email in half an hour.
+  ['match_seats', 'summoned_at', 'TIMESTAMPTZ'],
+] as const;
+export const MATCH_ROUND_COLUMNS = [
+  ['matches', 'turn_seats', "SMALLINT[] NOT NULL DEFAULT '{}'"],
+  ['match_seats', 'nudged_key', 'VARCHAR(64)'],
+] as const;
+/** Every column in the lists above, for the test that each reaches a database lacking only it. */
+export const LISTED_COLUMNS: readonly (readonly [string, string, string])[] = [...MATCH_TURN_COLUMNS, ...MATCH_ROUND_COLUMNS];
+
+/**
  * Everything `apply` adds, so an up-to-date database is recognised in one query with no lock. A step
  * added to `apply` must be listed here too: `hasColumn` and `hasTable` throw for a name that is not,
  * and `npm run test:api` runs every step, so a forgotten one fails there rather than never running live.
@@ -44,8 +70,13 @@ const REQUIRED_COLUMNS: [table: string, column: string][] = [
   ['users', 'status'],
   ['games', 'version'],
   ['login_failures', 'address'],
+  // Online play (this branch, merged 2026-12-23): turn reminders, and every column in the lists above.
+  ['users', 'turn_emails'],
+  ...LISTED_COLUMNS.map(([t, c]) => [t, c] as [string, string]),
 ];
-const REQUIRED_TABLES = ['login_failures', 'admin_audit', 'portal_settings', 'rate_events', 'fireline_daily', 'outreach_contacts', 'outreach_sends'];
+const REQUIRED_TABLES = ['login_failures', 'admin_audit', 'portal_settings', 'rate_events', 'fireline_daily', 'outreach_contacts', 'outreach_sends',
+  // Online play and the Founder's Ledger's cohorts (this branch, merged 2026-12-23).
+  'matches', 'match_seats', 'match_actions', 'match_checkpoints', 'ledger_cohorts', 'ledger_cohort_members', 'ledger_cohort_answers'];
 
 /** Whether the database already has everything `apply` adds, `secureTables` included. Read only. */
 async function isCurrent(db: Pool): Promise<boolean> {
@@ -100,6 +131,27 @@ async function hasColumn(c: PoolClient, table: string, column: string): Promise<
     [table, column],
   );
   return !!rowCount;
+}
+
+
+/**
+ * Adds whichever of `cols` the database lacks (one read for the lot, then an ALTER only where one is
+ * missing, since ALTER TABLE locks the table even as a no-op). Returns the columns added, as 'table.column'.
+ */
+async function addColumns(c: PoolClient, cols: readonly (readonly [string, string, string])[]): Promise<Set<string>> {
+  const tables = [...new Set(cols.map(x => x[0]))];
+  const { rows } = await c.query(
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ANY($1)`,
+    [tables],
+  );
+  const have = new Set(rows.map(r => `${r.table_name}.${r.column_name}`));
+  const added = new Set<string>();
+  for (const [table, column, type] of cols) {
+    if (have.has(`${table}.${column}`)) continue;
+    await c.query(`ALTER TABLE ${c.escapeIdentifier(table)} ADD COLUMN IF NOT EXISTS ${c.escapeIdentifier(column)} ${type}`);
+    added.add(`${table}.${column}`);
+  }
+  return added;
 }
 
 async function hasTable(c: PoolClient, table: string): Promise<boolean> {
@@ -211,6 +263,94 @@ async function apply(c: PoolClient): Promise<void> {
     await c.query(`CREATE INDEX IF NOT EXISTS idx_rate_events ON rate_events (bucket, key, at)`);
   }
 
+  // Matches between several accounts (matches.ts). Created together: the three only make sense as a set.
+  if (!(await hasTable(c, 'matches'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS matches (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        game         VARCHAR(16) NOT NULL,
+        status       VARCHAR(16) NOT NULL DEFAULT 'lobby'
+                     CONSTRAINT matches_status_check CHECK (status IN ('lobby', 'active', 'finished', 'abandoned')),
+        host_id      UUID REFERENCES users(id) ON DELETE SET NULL,
+        seat_count   SMALLINT NOT NULL,
+        invite_code  VARCHAR(16) UNIQUE,
+        config       JSONB NOT NULL,
+        state        JSONB,
+        version      INTEGER NOT NULL DEFAULT 0,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS match_seats (
+        match_id   UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        seat       SMALLINT NOT NULL,
+        user_id    UUID REFERENCES users(id) ON DELETE SET NULL,
+        joined_at  TIMESTAMPTZ,
+        PRIMARY KEY (match_id, seat),
+        UNIQUE (match_id, user_id)
+      )`);
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS match_actions (
+        match_id  UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        seq       INTEGER NOT NULL,
+        seat      SMALLINT NOT NULL,
+        action    JSONB NOT NULL,
+        at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (match_id, seq)
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_match_seats_user ON match_seats (user_id)`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_game_status ON matches (game, status)`);
+    await c.query(`
+      CREATE OR REPLACE FUNCTION update_updated_at() RETURNS TRIGGER AS $$
+      BEGIN NEW.updated_at = NOW(); RETURN NEW; END;
+      $$ LANGUAGE plpgsql`);
+    await c.query(`CREATE OR REPLACE TRIGGER matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION update_updated_at()`);
+  }
+
+  // Whose turn it is, kept beside the state so lists and reminders never read a whole board; the turn
+  // limit the host chose; and seats handed to the computer (left, or out of time). matches.ts.
+  if ((await addColumns(c, MATCH_TURN_COLUMNS)).has('matches.turn_since')) {
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_matches_turn ON matches (status, turn_since)`);
+  }
+
+  // A turn that waits on several seats at once (a game played in rounds, such as Banco's week):
+  // matches.turn_seats lists them; turn_seat stays as the first, for anything that reads one. Reminders
+  // move from the match to the seat (match_seats.nudged_key: the turn key that seat was last emailed
+  // about), so each waiting player gets one per round. A running match's current state is carried
+  // over, so nobody is emailed twice for the turn they were already reminded of.
+  {
+    const added = await addColumns(c, MATCH_ROUND_COLUMNS);
+    if (added.has('matches.turn_seats')) await c.query(`UPDATE matches SET turn_seats = ARRAY[turn_seat] WHERE turn_seat IS NOT NULL`);
+    if (added.has('match_seats.nudged_key')) {
+      await c.query(
+        `UPDATE match_seats s SET nudged_key = m.turn_key FROM matches m
+         WHERE s.match_id = m.id AND s.seat = m.turn_seat AND m.nudged_at IS NOT NULL`,
+      );
+    }
+  }
+
+  // Turn reminders for online matches (packages/thrash-margin/api/_lib/turnNudges.ts): on unless the
+  // player turns them off on the Profile page or by the reminder's own link.
+  if (!(await hasColumn(c, 'users', 'turn_emails'))) {
+    await c.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS turn_emails BOOLEAN NOT NULL DEFAULT TRUE`);
+  }
+
+  // Save points of a game played in lockstep through the relay (matchApi.ts, op=checkpoint): the latest
+  // state every seat still in agreed on, each seat's claim, and a state awaiting agreement. Its own
+  // block, so a database that already has the match tables gets it too.
+  if (!(await hasTable(c, 'match_checkpoints'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS match_checkpoints (
+        match_id   UUID PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+        tick       INTEGER NOT NULL DEFAULT 0,
+        hash       TEXT,
+        state      JSONB,
+        claims     JSONB NOT NULL DEFAULT '{}'::jsonb,
+        pending    JSONB,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+  }
+
   // Fireline's daily challenge (2026-12-10; packages/fireline/src/sim/daily.ts): each account's best
   // survival score per UTC day, written by the server from the saved battle, never from a number sent.
   if (!(await hasTable(c, 'fireline_daily'))) {
@@ -226,6 +366,42 @@ async function apply(c: PoolClient): Promise<void> {
         PRIMARY KEY (user_id, day)
       )`);
     await c.query(`CREATE INDEX IF NOT EXISTS idx_fireline_daily_day ON fireline_daily (day, score DESC)`);
+  }
+  // The Founder's Ledger cohorts (2026-12-20; packages/founders-ledger/api/game/cohort.ts): a group plays
+  // the same set of judgement calls and, once each has answered a call, sees how the group decided.
+  // Answers cascade from membership, so leaving or being removed takes a person's answers with them.
+  if (!(await hasTable(c, 'ledger_cohorts'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS ledger_cohorts (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        owner_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        VARCHAR(60) NOT NULL,
+        deck        VARCHAR(16) NOT NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+  }
+  if (!(await hasTable(c, 'ledger_cohort_members'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS ledger_cohort_members (
+        cohort_id   UUID NOT NULL REFERENCES ledger_cohorts(id) ON DELETE CASCADE,
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        show_name   BOOLEAN NOT NULL DEFAULT FALSE,
+        joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (cohort_id, user_id)
+      )`);
+    await c.query(`CREATE INDEX IF NOT EXISTS idx_ledger_cohort_members_user ON ledger_cohort_members (user_id)`);
+  }
+  if (!(await hasTable(c, 'ledger_cohort_answers'))) {
+    await c.query(`
+      CREATE TABLE IF NOT EXISTS ledger_cohort_answers (
+        cohort_id   UUID NOT NULL,
+        user_id     UUID NOT NULL,
+        card_id     VARCHAR(32) NOT NULL,
+        pick        SMALLINT NOT NULL,
+        answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (cohort_id, user_id, card_id),
+        FOREIGN KEY (cohort_id, user_id) REFERENCES ledger_cohort_members(cohort_id, user_id) ON DELETE CASCADE
+      )`);
   }
   // Email to friends about the games (Admin page, Email friends; packages/thrash-margin/api/_lib/outreach.ts).
   // A contact is a friend's address the admin typed in, not an account. Every send is one row, so the
@@ -289,7 +465,7 @@ async function apply(c: PoolClient): Promise<void> {
  * failure is logged loudly and the rest of the setup still commits, rather than every request in
  * every game failing. db/schema.sql applies the same statements; keep the two in step.
  */
-export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'outreach_contacts', 'outreach_sends', 'fireline_daily'];
+export const SECURED_TABLES = ['users', 'games', 'feedback', 'login_failures', 'admin_audit', 'rate_events', 'portal_settings', 'matches', 'match_seats', 'match_actions', 'match_checkpoints', 'outreach_contacts', 'outreach_sends', 'fireline_daily', 'ledger_cohorts', 'ledger_cohort_members', 'ledger_cohort_answers'];
 const DATA_API_ROLES = ['anon', 'authenticated'];
 
 async function secureTables(c: PoolClient): Promise<void> {

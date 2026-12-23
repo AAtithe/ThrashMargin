@@ -489,24 +489,10 @@ button:focus:not(:focus-visible) {
     min-height: 0;
     overflow: hidden;
   }
+  /* The portal's bar keeps its two tiers (the games on their own row), as in every game: the old
+     one-row override hid up to half the game links in a strip with no visible scrollbar. */
   .hn-screen > .portal-nav {
     flex: none;
-    flex-wrap: nowrap !important;
-  }
-  .hn-screen > .portal-nav .portal-nav-links {
-    flex: 1 1 auto;
-    min-width: 0;
-    flex-wrap: nowrap !important;
-    overflow-x: auto;
-    scrollbar-width: none;
-    white-space: nowrap;
-  }
-  .hn-screen > .portal-nav .portal-nav-links::-webkit-scrollbar {
-    display: none;
-  }
-  .hn-screen > .portal-nav .portal-nav-right {
-    flex: none;
-    white-space: nowrap;
   }
 }
 
@@ -3286,3 +3272,14 @@ button:focus:not(:focus-visible) {
 .hn-mission-dl div { display: grid; grid-template-columns: 6.6rem 1fr; gap: 0.4rem; }
 .hn-mission-dl dt { color: var(--ui-text-soft); }
 .hn-mission-dl dd { margin: 0; }
+
+/* Online fortunes (pages/OnlineHouse.tsx, components/OnlineFortunes.tsx). */
+.hn-online-row{display:flex;flex-direction:column;align-items:flex-start;gap:.15rem;width:100%;text-align:left;padding:.6rem .8rem;background:var(--ui-panel);border:1px solid var(--ui-rule);border-radius:5px;color:var(--ui-text);cursor:pointer;font:inherit;min-height:44px}
+.hn-online-row:hover{border-color:var(--ui-brass)}
+.hn-online-bar{display:flex;flex-wrap:wrap;gap:.35rem .9rem;align-items:center;padding:.4rem .75rem;margin:0 0 .4rem;background:var(--ui-panel);border:1px solid var(--ui-rule);border-radius:5px;font-size:.84rem;color:var(--ui-text)}
+.hn-online-status{font-weight:700}
+.hn-online-flight{color:var(--ui-text-soft)}
+.hn-online-table{display:flex;flex-wrap:wrap;gap:.2rem .7rem;color:var(--ui-text-soft)}
+.hn-online-house.is-me{color:var(--ui-text);font-weight:700}
+.hn-online-house.is-out{text-decoration:line-through}
+.hn-online-note{color:var(--ui-text);background:var(--ui-tint-warn);padding:.1rem .45rem;border-radius:3px}

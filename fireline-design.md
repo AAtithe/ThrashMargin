@@ -4407,3 +4407,36 @@ credits, tech, victory and commanders, and missions keep their own format.
   44%), which wants a look alongside the four-sided seat bias above.
 - *CI note.* The desktop Fireline tour failed once in CI at step 9 ("fl-tab-infantry is off screen") on a
   commit that touched only `aiGrand.ts`, and passed on the re-run: a timing flake in that step, to watch.
+
+### 2026-12-20: Online seats and lockstep (multiplayer-scope.md §4.5, phase 5 step 1)
+
+A battle can now be played by people on more than one side (`humans`, set at creation with a setup), each
+giving orders for its own side (`processAction(state, action, side)`) and keeping its own explored map
+(`exploredBy`). The computer plays only the sides nobody does, and a rank's terms stay the computer's.
+`src/sim/lockstep.ts` applies orders stamped with the tick they take effect and fingerprints the battle
+(`stateHash`); `scripts/drive-lockstep.ts` proves two peers fed the same orders in different ways stay
+identical. Without `humans` nothing changes. Not yet on the screen: see `multiplayer-scope.md` §9.
+
+### 2026-12-20: Online battles on the screen (multiplayer-scope.md §4.5, phase 5 step 4)
+
+Lobby section 06 (after main's daily challenge became 04), Online battles, opens a one-on-one battle and joins one by code; `/online/:id` plays it
+through the relay. The second player sees the battle mirrored (`src/sim/seatView.ts`), so the whole screen
+works unchanged for either seat. Online there is no pause, speed, saving or guided tour, and leaving
+concedes. Not open in production until the relay is deployed.
+
+### 2026-12-20: Messages per side, and the Recon sweep online
+
+A battle's messages are now addressed to a side (`tell`, `alarmTo` in `state.ts`): side 0's log is as
+before, and an online battle's second player hears its own. The Recon sweep carries its side and works
+online. Against the computer every battle replays byte for byte as before (twelve whole battles
+compared). See `multiplayer-scope.md` §9, phase 5 step 5.
+
+### 2026-12-20: Online battles for two, three or four
+
+Online battles now take up to four commanders, each for themselves or two against two. Every seat sees
+the battle as side 0 (`seatView`), and surrendering is an order inside the battle, so it falls at the same
+tick in every browser. See `multiplayer-scope.md` §9, phase 5 step 6.
+
+- **2026-12-22.** Online: close-out (the owner's rule). A commander away five minutes while the others wait
+  is closed out by the relay, which gives their surrender for them; the battle goes on. See
+  `multiplayer-scope.md`.

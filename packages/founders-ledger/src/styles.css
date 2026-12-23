@@ -389,3 +389,11 @@ nav.tabbar button{display:inline-flex;align-items:center;gap:8px}
 .proc select{max-width:260px}
 /* Today on a phone: the name is on the home-screen icon, so the screen starts with the work. */
 @media (max-width:720px){header{display:none}}
+
+/* The way into cohorts (src/pages/CohortScreen.tsx), above the ledger. */
+.fl-cohort-link{max-width:880px;width:100%;margin:12px auto 0;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));box-sizing:border-box;text-align:right}
+.fl-cohort-link a{display:inline-flex;align-items:center;min-height:40px;font:600 14px var(--body);color:var(--accent)}
+.bar-row .verdict{margin-left:4px}
+.bar-row>.small:last-child{white-space:normal;text-align:right}
+/* A grid item's minimum width is its content's: without this, a results table widens the card past a phone's screen. */
+.fl-cohort .card>*{min-width:0}

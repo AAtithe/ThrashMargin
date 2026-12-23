@@ -3,6 +3,7 @@ import { getDb } from './_lib/db';
 import { ensureSchema } from './_lib/schema';
 import { queryParam } from './_lib/query';
 import { checkUnsubscribeToken } from './_lib/outreach';
+import { checkTurnEmailToken } from './_lib/turnNudges';
 
 // /api/unsubscribe?c=<contact id>&t=<token> — the link at the foot of every email sent from the Admin
 // page's Email friends tab (_lib/outreach.ts). Public, because the friend has no account; the token is
@@ -13,6 +14,10 @@ import { checkUnsubscribeToken } from './_lib/outreach';
 // what mail apps send for the List-Unsubscribe-Post one-click header (RFC 8058).
 //
 // ?preview=1 is the stand-in link in an admin's test email: it changes nothing.
+//
+// ?u=<account id>&t=<token> is the link in an online match's turn reminder (_lib/turnNudges.ts): the
+// same GET-shows, POST-acts rule, turning off that account's reminders (users.turn_emails). Its token
+// is an HMAC over a different message, so a friend's token never works as an account's, or the reverse.
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -36,6 +41,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (queryParam(req, 'preview') === '1') {
     return page(res, 200, 'Unsubscribe link', '<p style="margin:0">This is where a friend lands from the unsubscribe link in their copy. In a test email it does nothing.</p>');
   }
+  const accountId = queryParam(req, 'u');
+  if (accountId !== undefined) return turnEmails(req, res, accountId, queryParam(req, 't') ?? '');
   const id = queryParam(req, 'c') ?? '';
   const token = queryParam(req, 't') ?? '';
   if (!UUID_RE.test(id) || !token || !checkUnsubscribeToken(id, token)) {
@@ -60,5 +67,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (err) {
     console.error('unsubscribe error', err);
     return page(res, 503, 'Something went wrong', '<p style="margin:0">Please try the link again in a minute, or reply to the email instead.</p>');
+  }
+}
+
+async function turnEmails(req: VercelRequest, res: VercelResponse, id: string, token: string) {
+  if (!UUID_RE.test(id) || !token || !checkTurnEmailToken(id, token)) {
+    return page(res, 400, 'This link does not work', '<p style="margin:0">The link is incomplete or has been changed. You can turn turn reminders off on your Profile page instead.</p>');
+  }
+  try {
+    const db = getDb();
+    await ensureSchema(db);
+    if (req.method === 'POST') {
+      await db.query('UPDATE users SET turn_emails = FALSE WHERE id = $1', [id]);
+      return page(res, 200, 'Turn reminders are off', '<p style="margin:0">You will not get any more emails when it is your turn in an online match. You can turn them back on from your Profile page.</p>');
+    }
+    const { rows } = await db.query('SELECT turn_emails FROM users WHERE id = $1', [id]);
+    if (!rows[0]) return page(res, 200, 'No such account', '<p style="margin:0">This account no longer exists, so there is nothing to do.</p>');
+    if (!rows[0].turn_emails) return page(res, 200, 'Turn reminders are already off', '<p style="margin:0">You will not get any more emails when it is your turn.</p>');
+    const action = `/api/unsubscribe?u=${encodeURIComponent(id)}&t=${encodeURIComponent(token)}`;
+    return page(res, 200, 'Turn off turn reminders?', `<p style="margin:0 0 18px">Stop the emails that say it is your turn in an online match. The games and your matches are not affected.</p>
+<form method="post" action="${esc(action)}"><button type="submit" style="min-height:44px;padding:0 20px;font-size:15px;font-weight:600;border:0;border-radius:6px;background:#1a5f8a;color:#fff;cursor:pointer">Turn them off</button></form>`);
+  } catch (err) {
+    console.error('turn reminders unsubscribe error', err);
+    return page(res, 503, 'Something went wrong', '<p style="margin:0">Please try the link again in a minute, or turn reminders off on your Profile page.</p>');
   }
 }

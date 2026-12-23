@@ -1,6 +1,7 @@
 import { findCity } from './content';
 import { cargoTotal } from './market';
 import type { Estate, GameState } from './types';
+import { Refusal } from './refusal';
 
 /** Chapter 3's estate is Kouklia-only and sugar-only — the design doc's own line names both
  * specifically, and every prior chapter's first outing of a new mechanic (condotta, agents)
@@ -16,11 +17,11 @@ const BATCH_SIZE = 15;
 /** Founding the estate plants it in the same action — there is no separate PLANT_ESTATE step. */
 export function establishEstate(state: GameState): GameState {
   if (!state.flags.kouklia_estate_available) {
-    throw new Error('No estate has been offered here yet');
+    throw new Refusal('No estate has been offered here yet');
   }
-  if (state.estate) throw new Error('The estate is already established');
+  if (state.estate) throw new Refusal('The estate is already established');
   if (ESTATE_ESTABLISH_COST > state.cash) {
-    throw new Error(`Not enough cash (need ${ESTATE_ESTABLISH_COST}, have ${Math.round(state.cash)})`);
+    throw new Refusal(`Not enough cash (need ${ESTATE_ESTABLISH_COST}, have ${Math.round(state.cash)})`);
   }
 
   const estate: Estate = {
@@ -36,28 +37,28 @@ export function establishEstate(state: GameState): GameState {
 /** Harvest is the one deliberate step in the cycle — growing and refining both advance on their
  * own via `resolveWeeklyEstate`, but a ripe crop waits for the player to bring it in. */
 export function harvestEstate(state: GameState): GameState {
-  if (!state.estate) throw new Error('There is no estate to harvest');
-  if (state.estate.stage !== 'ready') throw new Error('The crop is not ready to harvest yet');
+  if (!state.estate) throw new Refusal('There is no estate to harvest');
+  if (state.estate.stage !== 'ready') throw new Refusal('The crop is not ready to harvest yet');
   return { ...state, estate: { ...state.estate, stage: 'refining', weeksInStage: 0 } };
 }
 
 /** "Ship" reuses the existing cargo/capacity system rather than a second one — refined sugar
  * loaded this way sells through the ordinary market just like anything bought at a city. */
 export function shipEstateGoods(state: GameState, vesselId: string, quantity: number): GameState {
-  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Quantity must be a positive whole number');
-  if (!state.estate) throw new Error('There is no estate to ship from');
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Refusal('Quantity must be a positive whole number');
+  if (!state.estate) throw new Refusal('There is no estate to ship from');
 
   const vessel = state.vessels.find(v => v.id === vesselId);
-  if (!vessel) throw new Error(`No such vessel: ${vesselId}`);
-  if (vessel.destination) throw new Error(`${vessel.name} is under way and cannot load cargo`);
+  if (!vessel) throw new Refusal(`No such vessel: ${vesselId}`);
+  if (vessel.destination) throw new Refusal(`${vessel.name} is under way and cannot load cargo`);
   if (vessel.location !== state.estate.cityId) {
     const cityName = findCity(state.estate.cityId)?.name ?? state.estate.cityId;
-    throw new Error(`${vessel.name} must be docked at ${cityName} to load the estate's goods`);
+    throw new Refusal(`${vessel.name} must be docked at ${cityName} to load the estate's goods`);
   }
-  if (quantity > state.estate.stockpile) throw new Error("The estate doesn't have that much in store");
+  if (quantity > state.estate.stockpile) throw new Refusal("The estate doesn't have that much in store");
 
   const spaceLeft = vessel.capacity - cargoTotal(vessel.cargo);
-  if (quantity > spaceLeft) throw new Error(`Only ${spaceLeft} unit${spaceLeft === 1 ? '' : 's'} of cargo space left`);
+  if (quantity > spaceLeft) throw new Refusal(`Only ${spaceLeft} unit${spaceLeft === 1 ? '' : 's'} of cargo space left`);
 
   const goodId = state.estate.goodId;
   return {

@@ -281,6 +281,15 @@ is still accepted, as every game on the portal does; that is a portal-wide choic
 
 ## Build log
 
+### Online: turn limits and the computer taking a realm (December 2026)
+
+See `multiplayer-scope.md`, §9 step 4. `shared/sim/online.ts` holds `turnOfTm` (the seat waited on,
+keyed by turn and faction) and `retireTm(state, seat)`: the realm stops being human, the log and the
+other player's dispatch say so, and if it was its turn the computer answers any event waiting on it,
+plays the turn and ends it. From then on it is an ordinary computer faction, so the difficulty's
+income and action budget apply to it. With both humans gone, END_TURN's victory check ends the game.
+Tested in the harness's "online: whose turn it is" section.
+
 ### Normal's rival builds wonders (December 2026)
 
 Normal's single rival built no wonders. A probe of its turns found why: its median realm was 2

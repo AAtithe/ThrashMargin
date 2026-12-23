@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
@@ -180,10 +180,56 @@ function nearStyle(at: ClientPt): React.CSSProperties {
 const PAN_STEP = 0.15;
 const ZOOM_STEP = 1.25;
 
-export default function GameScreen() {
-  const { id } = useParams();
+/**
+ * An online game (multiplayer-scope.md §4.6, pages/OnlineHouse.tsx): the screen shows this seat's own view
+ * of the game, its orders go to the relay rather than the reducer, and its clock is the relay's, shared by
+ * everyone. Everything else, every panel and order, is the same screen: the view puts this person's house in
+ * the player's place, so the screen's 'player' is theirs.
+ */
+export interface OnlineSeat {
+  /** The view's id (online-<match>), for the per-game notes kept on this device. */
+  id: string;
+  /** The house this seat plays, as the table names it ('The Charetty house', 'St Pol and Ribérac'). */
+  houseName: string;
+  view: GameState | null;
+  /** Sends an order; a sentence when it cannot be sent (the house broken up, the link down). */
+  order: (a: GameAction) => string | null;
+  /** The shared clock as a speed button (0 paused, 1 Slow ... 4 Very fast), and asking for one. */
+  speedIndex: number;
+  clockLabel: string;
+  chooseSpeed: (i: number) => void;
+  /** Smooths the map between days: the share of the day gone by (0 when held). */
+  frac: number;
+  /** The place figure in the header: among the people's houses only. */
+  place: { value: string; full: string; tone?: 'warn' };
+  /** Shown above the map: who plays, the clock, orders on their way, the connection. */
+  bar: ReactNode;
+  /** The Goal tab online: the table's rule and standings, in place of free play's goal among five houses. */
+  goal: ReactNode;
+  /** The online menu's own part: pauses left, leaving the game. */
+  menu: (close: () => void) => ReactNode;
+  /** The game's end, as the portal and this browser see it, or null while it runs. */
+  over: ReactNode | null;
+}
+
+const NO_SAVES: never[] = [];
+const NOTHING = () => {};
+
+export default function GameScreen({ online }: { online?: OnlineSeat } = {}) {
+  const params = useParams();
+  const id = online ? online.id : params.id;
   const navigate = useNavigate();
-  const { state, error, loadGame, dispatch, flush, saves, savesLoaded, copyGame, renameGame } = useGameHybrid();
+  const hybrid = useGameHybrid();
+  // Online, refusals the relay link gives come back as a sentence; the toast is defined below, so by a ref.
+  const toastRef = useRef<((t: string) => void) | null>(null);
+  const onlineOrder = online?.order;
+  const onlineDispatch = useCallback((a: GameAction) => {
+    const no = onlineOrder?.(a);
+    if (no) toastRef.current?.(no);
+  }, [onlineOrder]);
+  const { state, error, loadGame, dispatch, flush, saves, savesLoaded, copyGame, renameGame } = online
+    ? { ...hybrid, state: online.view, error: null, loadGame: NOTHING, dispatch: onlineDispatch, flush: NOTHING, saves: NO_SAVES, savesLoaded: true }
+    : hybrid;
 
   useEffect(() => {
     if (id && state?.id !== id) void loadGame(id);
@@ -239,7 +285,16 @@ export default function GameScreen() {
   /** The player's own clicks, counted: a tour step asks for a click, not for a state that may already hold. */
   const [nonce, setNonce] = useState({ select: 0, tab: 0, speed: 0 });
   const bump = useCallback((k: 'select' | 'tab' | 'speed') => setNonce(n => ({ ...n, [k]: n[k] + 1 })), []);
-  const chooseSpeed = useCallback((i: number) => { setSpeed(i); bump('speed'); }, [bump]);
+  const onlineSpeed = online?.chooseSpeed;
+  const onlineGoal = online?.goal;
+  const chooseSpeed = useCallback((i: number) => {
+    // Online the clock is the relay's: a speed button asks it for a pace, or for a pause.
+    if (onlineSpeed) onlineSpeed(i);
+    else setSpeed(i);
+    bump('speed');
+  }, [bump, onlineSpeed]);
+  /** The speed the buttons show: the relay's clock online, this screen's own otherwise. */
+  const shownSpeed = online ? online.speedIndex : speed;
 
   useEffect(() => armSound(), []);
 
@@ -282,7 +337,7 @@ export default function GameScreen() {
     });
   }, []);
   const goal = useMemo(() => (s ? goalStatus(s) : null), [s]);
-  const goalCardDue = !!s && !!goal && goal.met && s.status === 'active' && !!goalShown && goalShown.id === s.id && !goalShown.seen;
+  const goalCardDue = !online && !!s && !!goal && goal.met && s.status === 'active' && !!goalShown && goalShown.id === s.id && !goalShown.seen;
   const closeGoal = useCallback(() => {
     setGoalShown(prev => {
       if (prev) markGoalSeen(prev.id);
@@ -311,6 +366,7 @@ export default function GameScreen() {
   useEffect(() => {
     if (!s || !savesLoaded || seenFor.current === s.id) return;
     seenFor.current = s.id;
+    if (online) return;
     const seen = readSeen(s.id);
     const lastAt = saves.find(x => x.id === s.id)?.savedAt ?? seen?.at ?? Date.now();
     if (seen && s.day > seen.day && Date.now() - lastAt > SINCE_AFTER_MS) setSince(summarySince(s, seen.day));
@@ -436,7 +492,7 @@ export default function GameScreen() {
   const tourOn = !!tourPlan && !!s && s.status === 'active';
   // The tour holds the clock on every step that teaches something other than time passing.
   const tourHold = tourOn && tourStep.hold;
-  const running = !!s && !modalOpen && speed > 0 && !tourHold;
+  const running = !online && !!s && !modalOpen && speed > 0 && !tourHold;
   useEffect(() => { if (tourHold && speed > 0) setSpeed(0); }, [tourHold, speed]);
 
   // The clock: every quarter second, add the speed's share of a day and send whole days.
@@ -469,6 +525,7 @@ export default function GameScreen() {
   }, [flush]);
 
   const showToast = useCallback((text: string, at?: ClientPt) => setToast(t => ({ text, n: (t?.n ?? 0) + 1, at })), []);
+  toastRef.current = showToast;
   // Each sale made by hand says what it fetched against what it cost (TradePanel.tsx).
   useSaleNews(s, showToast);
   useEffect(() => {
@@ -603,6 +660,8 @@ export default function GameScreen() {
    * choosing where to send, close a town's list of units, deselect, then open the Menu. Full screen's
    * own Escape is the browser's: it does not reach here, and one just after leaving is ignored.
    */
+  const onlineKeys = useRef<{ speedIndex: number; chooseSpeed: (i: number) => void } | null>(null);
+  onlineKeys.current = online ? { speedIndex: online.speedIndex, chooseSpeed: online.chooseSpeed } : null;
   const keyState = useRef({ targeting, blocked: false, selection, fsEnabled: false });
   keyState.current = {
     targeting,
@@ -647,7 +706,17 @@ export default function GameScreen() {
         case 'q': case '[': e.preventDefault(); mapControl.current?.zoom(1 / ZOOM_STEP); return;
       }
       if (e.repeat) return;
-      if (key === ' ' || key === 'p') {
+      const shared = onlineKeys.current;
+      if (shared && (key === ' ' || key === 'p' || key === '+' || key === '=' || key === '-' || key === '_')) {
+        // Online the keys ask the shared clock, as its buttons do.
+        e.preventDefault();
+        const cur = shared.speedIndex;
+        if (key === ' ' || key === 'p') {
+          if (cur > 0) lastSpeed.current = cur;
+          shared.chooseSpeed(cur > 0 ? 0 : lastSpeed.current || 2);
+        } else shared.chooseSpeed(key === '+' || key === '=' ? Math.min(SPEEDS.length - 1, cur + 1) : Math.max(0, cur - 1));
+        bump('speed');
+      } else if (key === ' ' || key === 'p') {
         e.preventDefault();
         setSpeed(sp => {
           if (sp > 0) { lastSpeed.current = sp; return 0; }
@@ -829,7 +898,7 @@ export default function GameScreen() {
   const lastS = useRef<GameState | null>(null);
   const held = panelShown.current;
   const tabWanted = tab;
-  const panelS: GameState | null = s && running && held && held.s.id === s.id && lastS.current?.id === s.id
+  const panelS: GameState | null = s && (running || !!online) && held && held.s.id === s.id && lastS.current?.id === s.id
     && lastS.current.day !== s.day && performance.now() - held.at < PANEL_EVERY_MS ? held.s : s;
   useEffect(() => {
     lastS.current = s;
@@ -858,11 +927,11 @@ export default function GameScreen() {
     }
     if (tab === 'house') return <HousePanel s={ps} act={act} why={why} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
     if (tab === 'condotte') return <ContractsPanel s={ps} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
-    if (tab === 'chapter') return <ChapterPanel s={ps} />;
+    if (tab === 'chapter') return onlineGoal ?? <ChapterPanel s={ps} />;
     if (tab === 'rivals') return <RivalsPanel s={ps} />;
     if (tab === 'ledger') return <LedgerPanel s={ps} onSelectUnit={selectUnit} onSelectCity={c => selectCity(c)} />;
     return <NewsPanel s={ps} onSelectCity={c => selectCity(c)} />;
-  }, [panelS, tabWanted, selection, targeting, canOrder, order, act, why, selectUnit, selectCity, touch]);
+  }, [panelS, tabWanted, selection, targeting, canOrder, order, act, why, selectUnit, selectCity, touch, onlineGoal]);
 
   if (!s) {
     return (
@@ -938,14 +1007,14 @@ export default function GameScreen() {
                 <span className="hn-date-long">{formatDate(s.day)}</span>
                 <span className="hn-date-short">{shortDate(s.day)}</span>
               </span>
-              <span className="hn-res-label">{running ? `${SPEEDS[speed].label} pace` : tourHold && !modalOpen ? 'Held for the lesson' : 'Time stands still'}</span>
+              <span className="hn-res-label">{online ? online.clockLabel : running ? `${SPEEDS[speed].label} pace` : tourHold && !modalOpen ? 'Held for the lesson' : 'Time stands still'}</span>
             </span>
           </span>
         </div>
         <div className="hn-head-group hn-speed" role="group" aria-label="Speed">
           {SPEEDS.map((sp, i) => (
             <button key={sp.label} id={`hn-speed-${i}`} type="button" className="kit-btn kit-btn--small nr-btn hn-woodbtn"
-              aria-pressed={s.status === 'active' && speed === i} onClick={() => chooseSpeed(i)} disabled={s.status !== 'active'}
+              aria-pressed={s.status === 'active' && shownSpeed === i} onClick={() => chooseSpeed(i)} disabled={s.status !== 'active'}
               title={`${sp.label} (key ${i + 1}${i === 0 ? '; P or Space pauses and resumes' : ''})`} aria-keyshortcuts={i === 0 ? `${i + 1} P Space` : String(i + 1)}>
               <Icon name={sp.icon} size={14} /><span className="hn-speed-label">{sp.label}</span>
               <kbd className="hn-speed-key" aria-hidden>{i + 1}</kbd>
@@ -971,7 +1040,9 @@ export default function GameScreen() {
           {headStat('Owed', dShort(h.debt), 'debt', h.debt > limit ? 'bad' : h.debt > 0 ? 'warn' : undefined, undefined, d(h.debt))}
           {headStat('Worth', dShort(worth), 'worth', undefined, undefined, d(worth))}
           {headStat('Standing', String(Math.round(h.standing)), 'standing')}
-          {goal
+          {online
+            ? headStat('Place', online.place.value, 'chapter', online.place.tone, 'hn-res--chapter', online.place.full)
+            : goal
             ? goal.goal.kind === 'target'
               ? headStat('Goal', goal.met ? 'Met' : `${Math.min(99, Math.floor((goal.worth / goal.target) * 100))}%`, 'chapter', undefined, 'hn-res--chapter',
                 `${goal.met ? 'met' : `${d(goal.worth)} of ${d(goal.target)}`}; ${PLACE_SHORT[goal.place - 1]} of the five houses`)
@@ -982,6 +1053,7 @@ export default function GameScreen() {
       </header>
       <div className="hn-main" ref={mainRef}>
         <div className="hn-map-col">
+        {online?.bar}
         <AlertsBar list={shownAlerts} onAct={onAlert} onDismiss={dismissAlert} hidden={hiddenNotes} onRestore={restoreNotes} />
         {saveProblem && (
           <div className="hn-savebar" role="alert">
@@ -996,7 +1068,7 @@ export default function GameScreen() {
           </div>
         )}
         <div className="hn-map-wrap">
-          <MapView s={s} selection={selection} frac={running ? frac : 0} focus={focus} targeting={targeting}
+          <MapView s={s} selection={selection} frac={online ? online.frac : running ? frac : 0} focus={focus} targeting={targeting}
             onSelect={sel => {
               setSelection(sel);
               bump('select');
@@ -1053,7 +1125,27 @@ export default function GameScreen() {
       <LiveRegion message={live.text} nonce={live.n} politeness="assertive" />
       <LiveRegion message={news.text} nonce={news.n} />
 
-      {!introSeen && s.status === 'active' && pending === null && (
+      {online && !introSeen && s.status === 'active' && (
+        <Modal title="An online game" kicker="The House of Niccolò · Online" onClose={() => {
+          try { localStorage.setItem(introKey(s.id), '1'); } catch { /* private mode */ }
+          setIntroSeen(true);
+        }} button="Open the books">
+          <p>
+            You play {online.houseName}. The other houses at the table are played by people; the rest by the computer.
+            Every part of the business is open from today, as in free play.
+          </p>
+          <p>
+            The clock is shared, and it runs whether or not a card is open. It goes at the slowest pace anyone at the table asks for:
+            your speed buttons ask for one. Pause stops it for everyone, for up to a minute, three times a game each.
+            An order lands on the next day, the same day in everyone's game.
+          </p>
+          <p className="hn-soft">
+            The game runs to {END_YEAR}. The house worth the most then, of those played by people, wins. A house the Medici break up is out;
+            the others play on. When the table stops for the day, close the page: the game is kept every month and starts again from there. While the others are playing, five minutes away closes you out of the game and hands your house on, so nobody is left waiting.
+          </p>
+        </Modal>
+      )}
+      {!online && !introSeen && s.status === 'active' && pending === null && (
         <Modal title={mode === 'free' ? 'Free play' : 'Bruges, 1460'} kicker={`The House of Niccolò · ${MODE_INFO[mode].name}`} onClose={() => {
           try { localStorage.setItem(introKey(s.id), '1'); } catch { /* private mode */ }
           setIntroSeen(true);
@@ -1132,7 +1224,15 @@ export default function GameScreen() {
         <SinceCard sum={since} onClose={() => setSince(null)} />
       )}
 
-      {pauseOpen && sessionSummary && (
+      {online && pauseOpen && (
+        <Modal title="The house at the table" kicker="Menu · Online" onClose={resume} button="Back to the game">
+          {online.menu(resume)}
+          <p className="hn-soft">
+            <button type="button" className="kit-btn kit-btn--small nr-btn" onClick={() => openKeys(true)}>Keyboard shortcuts</button>
+          </p>
+        </Modal>
+      )}
+      {!online && pauseOpen && sessionSummary && (
         <PauseScreen s={s} sum={sessionSummary} onResume={resume}
           onCopy={async name => {
             flush();
@@ -1156,7 +1256,8 @@ export default function GameScreen() {
         <GuidedTour key={`${s.id}`} view={tourView} plan={tourPlan!} onEnd={endTour} onStep={onTourStep} hidden={modalOpen} />
       )}
 
-      {report && finalOpen && !pauseOpen && (
+      {online?.over}
+      {!online && report && finalOpen && !pauseOpen && (
         <FinalChronicle s={s} r={report} touch={touch} onClose={() => setFinalOpen(false)} onLeave={() => { flush(); navigate('/'); }} />
       )}
     </div>
