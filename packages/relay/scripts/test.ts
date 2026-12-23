@@ -7,6 +7,10 @@
  *     the relay sends, both people's orders given by Fireline's scripted person, and every checkpoint's
  *     hash compared, including a peer that drops out and comes back.
  */
+import { WebSocket as WsSocket } from 'ws';
+// The relay's own WebSocket library, as the browsers' stand-in: Node 22 has a WebSocket built in, but CI
+// runs Node 20, which has none (the suite once passed locally and failed there on that alone).
+const WebSocket = WsSocket as unknown as typeof globalThis.WebSocket;
 import { advanceTo, CHECK_EVERY, ORDER_DELAY as FIRE_DELAY, stateHash, type LockOrder } from '../../fireline/src/sim/lockstep';
 import { createInitialState } from '../../fireline/src/sim/state';
 import type { GameState } from '../../fireline/src/sim/types';

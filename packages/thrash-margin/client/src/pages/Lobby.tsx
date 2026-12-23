@@ -11,7 +11,7 @@ import PortalNav from '../components/PortalNav';
 import { Button, Label, Modal, ModalHeader, Muted } from '../components/ui';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import type { SaveMeta } from '../hooks/types';
-import { clearToken, getStoredUser, hasGameAccess } from '../lib/token';
+import { clearToken, getStoredUser, getToken, hasGameAccess } from '../lib/token';
 import NoGameAccess from '../lib/NoGameAccess';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 import { DEFAULT_TURN_HOURS, cleanCode, describeMatch, matchApi, type MatchSummary } from '../lib/matchClient';
@@ -74,7 +74,8 @@ export default function Lobby() {
     setMatches([]);
     setOnlineError(r.message);
   }, []);
-  useEffect(() => { if (getStoredUser()) void fetchMatches(); }, [fetchMatches]);
+  // Only with a session: without one (browser saves alone) there are no online matches to list.
+  useEffect(() => { if (getStoredUser() && getToken()) void fetchMatches(); else setMatches([]); }, [fetchMatches]);
 
   const createOnline = async (cfg: Partial<GameConfig>) => {
     setStarting('new');

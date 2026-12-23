@@ -78,6 +78,9 @@ const BASE = (import.meta as unknown as { env?: { VITE_API_URL?: string } }).env
 
 async function call<T>(slug: string, method: 'GET' | 'POST', query: Record<string, string>, body?: unknown): Promise<MatchReply<T>> {
   const token = getToken();
+  // Every match request needs a session: without one, say so rather than ask a server that would refuse
+  // (and, in a development server with no API behind it, log a failed request on every lobby).
+  if (!token) return { ok: false, status: 401, message: 'Your sign-in has expired. Sign in again to keep playing.', code: 'signed_out' };
   const url = `${BASE}/api/play/${slug}?${new URLSearchParams(query)}`;
   let res: Response;
   try {
