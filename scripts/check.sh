@@ -5,6 +5,7 @@
 #
 #   npm run check
 #   bash scripts/check.sh --no-suites   # typechecks and the save-queue test only (the deploy build)
+#   bash scripts/check.sh --no-fireline # all but Fireline's battle suite (the nightly run plays that apart)
 #
 # Preview deploys run it with --no-suites: the test suites take about 45 minutes of machine time
 # and ran past Vercel's 45-minute build limit (2026-12-13). GitHub Actions runs them on every push
@@ -16,9 +17,11 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 TSC="$ROOT_DIR/node_modules/.bin/tsc"
 SUITES=1
+FIRELINE=1
 for arg in "$@"; do
   case "$arg" in
     --no-suites) SUITES=0 ;;
+    --no-fireline) FIRELINE=0 ;;
     *) echo "check.sh: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -77,10 +80,12 @@ trap 'rm -rf "$LOGS"' EXIT
 NAMES=(); CMDS=(); TAILS=()
 job() { NAMES+=("$1"); TAILS+=("$2"); CMDS+=("$3"); }
 # Longest first, so the short suites fill in round the long ones.
-for k in $(seq 1 "$FIRE_PARTS"); do
-  job "Test suite: fireline, part $k of $FIRE_PARTS" 3 \
-    "npm run drive --workspace=packages/fireline --silent -- $FIRE_TIER --shard $k/$FIRE_PARTS"
-done
+if [ "$FIRELINE" -eq 1 ]; then
+  for k in $(seq 1 "$FIRE_PARTS"); do
+    job "Test suite: fireline, part $k of $FIRE_PARTS" 3 \
+      "npm run drive --workspace=packages/fireline --silent -- $FIRE_TIER --shard $k/$FIRE_PARTS"
+  done
+fi
 job "Test suite: house-of-niccolo" 3 "npm run drive --workspace=packages/house-of-niccolo --silent -- $HOUSE_TIER"
 job "Test suite: fireline War for the Planet" 3 "npm run drive:planet --workspace=packages/fireline --silent"
 job "Test suite: fireline campaign (progression, the eight missions built and run)" 2 \
@@ -96,7 +101,9 @@ finish() {
   if [ "$code" -eq 0 ]; then
     tail -n "${TAILS[$i]}" "$LOGS/$i.log"
   else
-    tail -n 80 "$LOGS/$i.log"
+    # Whole, not its tail: a check fails where it runs, and the last 80 lines once hid what
+    # 100 failures were (the nightly run of 2026-12-16).
+    cat "$LOGS/$i.log"
     echo "FAILED (exit $code): ${NAMES[$i]}"
     FAILED+=("${NAMES[$i]}")
   fi
@@ -124,4 +131,5 @@ if [ "${#FAILED[@]}" -gt 0 ]; then
 fi
 
 echo
-echo "==> All checks passed"
+if [ "$FIRELINE" -eq 1 ]; then echo "==> All checks passed"
+else echo "==> All checks passed (Fireline's battle suite not run: --no-fireline)"; fi

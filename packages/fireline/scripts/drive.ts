@@ -283,10 +283,42 @@ const HEAVY: Record<string, number> = {
   'Review: samples every 30 seconds, matching the battle recomputed': 4,
   'Island and Expanse: the maps': 4,
 };
+/**
+ * The same for the sections only the deep tier plays (DEEP_SECTIONS), measured 2026-12-22 with four parts
+ * running. Left to the hash of their names, the four parts took 14, 28, 50 and 66 minutes, and the
+ * nightly run was cut off night after night. Read only without `--fast`, whose parts stay as they were.
+ */
+const HEAVY_DEEP: Record<string, number> = {
+  'Bigger battles: whole battles of three and four sides': 2537,
+  'Grand War G3: whole computer battles': 869,
+  'Larger maps: whole battles': 741,
+  'Island and Expanse two: whole computer battles': 659,
+  'Grand War G2: whole computer battles': 486,
+  'Grand War G1: whole computer battles': 432,
+  Battles: 415,
+  'Grand War: Spies, whole computer battles': 334,
+  'Brutal: whole battles against Hard': 174,
+  'Variety: whole computer battles': 150,
+  'Lines: replay and old saves': 136,
+  'Eras: whole computer battles': 134,
+  'Grand War G0: a long battle saved': 128,
+  'Size: the computer': 121,
+  'Lines: the computer': 102,
+  'Size: quick is today': 102,
+  'Brutal: the air plan with Air Command': 80,
+  'Fortification: replay, saves and the computer': 67,
+  'Structures: whole computer battles': 65,
+  'Heroes in free play: the computer recruits and uses heroes': 57,
+  'Island and Expanse: whole computer battles': 53,
+  'Larger maps: maps at large and huge': 48,
+  'High tiers: the late game in a held battle': 45,
+  'High tiers: whole computer battles': 43,
+  'Structures: save size on a huge map': 41,
+};
 const heavyPart = new Map<string, number>();
 if (SHARD) {
   const load = new Array<number>(SHARD.n).fill(0);
-  for (const [name, w] of Object.entries(HEAVY).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+  for (const [name, w] of Object.entries(FAST ? HEAVY : { ...HEAVY, ...HEAVY_DEEP }).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
     const i = load.indexOf(Math.min(...load));
     heavyPart.set(name, i);
     load[i] += w;
