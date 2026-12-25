@@ -2,6 +2,7 @@ import { CHARACTER_IDS, CHARACTERS } from '../sim/characters';
 import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
+import { SNATCH_HP_SHARE, SNATCH_SPEED, SNATCH_TICKS } from '../sim/rules';
 import { HIJACK_GUARD_RANGE, HIJACK_MAX_COST, HIJACK_STILL_TICKS, HIJACK_TICKS, TRAP_DAMAGE, TRAP_MAX, TRAP_RADIUS, TRAP_TICKS } from '../sim/rules';
 import { AI_BRIDGE_WAVE, BRIDGE_REPAIR_TICKS, PAINT_COOLDOWN, PAINT_RANGE, PAINT_SALVO_TICKS, PAINT_SHELL_DAMAGE, PAINT_SHELLS, PAINT_TICKS } from '../sim/rules';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
@@ -592,6 +593,14 @@ export default function HowToPlay() {
               Theirs are hidden like their charges: a unit within {CHARGE_SPOT_RANGE} tiles, or a working Intelligence Centre,
               shows one, and infantry right-clicked on it defuse it in {seconds(DEFUSE_TICKS)} (an Engineer at once) without
               setting it off. The Engineer's sweep finds them too. The computer lays its tripwires on the way in to its base.
+            </li>
+            <li>
+              <strong>Snatching.</strong> Right-click an enemy General or hero on foot below{' '}
+              {Math.round(SNATCH_HP_SHARE * 100)}% of his health with the Commando: he closes in and overpowers him in{' '}
+              {seconds(SNATCH_TICKS)}, then carries him at {Math.round(SNATCH_SPEED * 100)}% of his pace to your Command Yard
+              (a Barracks if you have none), where he becomes your prisoner and talks, as a General taken by your infantry
+              does. Any wound to the Commando and he drops him. Above that share he simply shoots. The computer snatches
+              your badly hurt heroes the same way, and throws everything near at a Commando carrying one of its own.
             </li>
             <li>
               <strong>Bridges</strong> (vast maps). Select the Commando on his own and right-click a bridge: he walks onto it and

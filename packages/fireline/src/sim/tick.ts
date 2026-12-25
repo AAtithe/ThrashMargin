@@ -6,7 +6,7 @@ import { abilityCooldown, hasTalent } from './mission';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
 import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
-import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep, ejectCrew, hijackErrandStep, trapsStep } from './commandos';
+import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep, ejectCrew, hijackErrandStep, snatchErrandStep, trapsStep } from './commandos';
 import { taskStep } from './bridges';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
 // heroes:E3.
@@ -77,6 +77,7 @@ import {
   HERO_ABILITY,
   OVERDRIVE_RELOAD,
   OVERDRIVE_SPEED,
+  SNATCH_SPEED,
   MEDIC_HEAL,
   MEDIC_HEAL_TICKS,
   MEDIC_RANGE,
@@ -829,6 +830,8 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
   if (u.suppress !== undefined && suppressed(u)) sp *= SUPPRESS_SPEED;
   // heroes:F1. The field General's Hold the line (half speed) or Charge (faster); generalOrders.ts.
   if (u.holdUntil !== undefined || u.chargeUntil !== undefined) sp *= orderSpeedMul(s, u);
+  // heroes:C6. The Commando carrying a captive goes at SNATCH_SPEED of his pace.
+  if (u.hero?.active?.kind === 'carry') sp *= SNATCH_SPEED;
   // Armour Command (round 11): Breakthrough's vehicles on an attack-move (1 without it).
   if (s.setup?.armourCommand && u.order.type === 'attackMove') {
     const bt = breakthroughSpeed(s, u);
@@ -946,6 +949,21 @@ function travel(s: GameState, ctx: Ctx, u: Unit, gx: number, gy: number): boolea
   }
   const k = u.path[0];
   stepAlong(s, ctx, u, (k % MAP_W) + 0.5, ((k / MAP_W) | 0) + 0.5, true);
+  return false;
+}
+
+/**
+ * heroes:C6. A captive's tick: true (he does nothing) while his Commando stands carrying him; otherwise the
+ * mark is dropped and false, and he goes on as any unit.
+ */
+function heldStill(s: GameState, ctx: Ctx, u: Unit): boolean {
+  const k = ctx.units.get(u.heldBy!);
+  const a = k && k.hp > 0 ? k.hero?.active : undefined;
+  if (a?.kind === 'carry' && a.target === u.id) {
+    u.engage = 0;
+    return true;
+  }
+  delete u.heldBy;
   return false;
 }
 
@@ -1283,6 +1301,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   // Armour Command (round 11): every ground vehicle counts its stillness (hull-down, the ambush).
   else if (spec.category === 'vehicle' && s.setup?.armourCommand && armourCommandOn(s)) countVehicleStill(u);
   if (u.spin && !u.engage && (s.tick + u.id) % SPIN_DECAY_TICKS === 0) u.spin--;
+  // heroes:C6. Carried off by an enemy Commando: he does nothing of his own accord, until the Commando lets go.
+  if (u.heldBy !== undefined && heldStill(s, ctx, u)) return;
   const w = weaponOf(s, u);
   if (u.cooldown > 0) u.cooldown--;
 
@@ -1348,6 +1368,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
     if (u.hero && u.kind === 'engineer' && engineerErrandStep(s, u, hooks)) return;
     // heroes:G0.5. A Commando sent at a prison holding his side's men gets in and frees them (prisoners.ts).
     if (u.kind === 'commando' && rescueErrandStep(s, u, hooks)) return;
+    // heroes:C6. A Commando told to attack an enemy General or hero he may snatch takes him instead (commandos.ts).
+    if (u.hero && u.kind === 'commando' && snatchErrandStep(s, u, hooks)) return;
     // heroes:C4. A Commando told to attack an enemy vehicle he may take gets in instead (commandos.ts).
     if (u.hero && u.kind === 'commando' && hijackErrandStep(s, u, hooks)) return;
     if (u.hero && u.kind === 'commando' && commandoErrandStep(s, u, hooks)) return;
@@ -1915,8 +1937,8 @@ function separate(s: GameState, ctx: Ctx): void {
   const buckets = new Map<number, Unit[]>();
   const MAP_W = s.mapW;
   for (const u of s.units) {
-    // Aircraft are never pushed and never push: they are not in the crowd at all.
-    if (u.hp <= 0 || UNITS[u.kind].category === 'air') continue;
+    // Aircraft are never pushed and never push: they are not in the crowd at all. Nor a captive being carried (heroes:C6).
+    if (u.hp <= 0 || UNITS[u.kind].category === 'air' || u.heldBy !== undefined) continue;
     const k = tileOf(s, u);
     const list = buckets.get(k);
     if (list) list.push(u);
@@ -1935,7 +1957,7 @@ function separate(s: GameState, ctx: Ctx): void {
     } else push.set(u.id, [x, y]);
   };
   for (const u of s.units) {
-    if (u.hp <= 0 || UNITS[u.kind].category === 'air') continue;
+    if (u.hp <= 0 || UNITS[u.kind].category === 'air' || u.heldBy !== undefined) continue;
     const ux = Math.floor(u.x);
     const uy = Math.floor(u.y);
     for (let dy = -1; dy <= 1; dy++)

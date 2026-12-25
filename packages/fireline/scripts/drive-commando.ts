@@ -20,7 +20,7 @@
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { heroPlan } from '../src/sim/aiHeroes';
-import { aiDefuse, aiDefuseTraps, aiTrap, aiDodgePaint, aiHijack, aiHijackDodge, aiPaint, chargeSeen, hijackable, markProblem, paintSeenBy, satchelsMax } from '../src/sim/commandos';
+import { aiDefuse, aiDefuseTraps, aiTrap, aiDodgePaint, aiHijack, aiHijackDodge, aiPaint, aiSnatch, aiSnatchCounter, snatchable, chargeSeen, hijackable, markProblem, paintSeenBy, satchelsMax } from '../src/sim/commandos';
 import { canDisband } from '../src/sim/commands';
 import { heroRecruitProblem } from '../src/sim/heroes';
 import { seatView } from '../src/sim/seatView';
@@ -53,6 +53,9 @@ import {
   PAINT_SPLASH,
   PAINT_TICKS,
   SATCHEL_REFILL_TICKS,
+  SNATCH_HP_SHARE,
+  SNATCH_SPEED,
+  SNATCH_TICKS,
   TALENT_COOLDOWN_MUL,
   TRAP_DAMAGE,
   TRAP_MAX,
@@ -1038,6 +1041,113 @@ function trapAiTests(ok: Ok): void {
   ok(!(done.traps ?? []).length && done.units.some(u => u.id === r.id), `and he defuses it (${json(uOf(done, r.id)?.task ?? null)}, ${done.log.slice(-3).map(l => l.text).join(' / ')})`);
 }
 
+// ---- C6: snatching a General or a hero -----------------------------------------------------------------
+
+/** Side 1's Engineer hero badly hurt eight tiles out from our Command Yard, our Commando beside him. */
+function snatchScene(seed = 'snatch') {
+  const { s, com, hq0, dir } = scene(seed);
+  s.units = s.units.filter(u => u.id === com.id);
+  const hc = buildingCentre(hq0);
+  const at = { x: hc.x + 8, y: hc.y - dir * 8 };
+  const eng = hero(addUnit(s, 1, 'engineer', at.x, at.y));
+  eng.stance = 'hold';
+  eng.hp = Math.floor(maxHpOf(eng) * SNATCH_HP_SHARE) - 1;
+  const k = uOf(s, com.id);
+  k.x = at.x + 3;
+  k.y = at.y;
+  return { s, com, eng, hq0, at };
+}
+
+function snatchTests(ok: Ok): void {
+  const { s, com, eng, hq0, at } = snatchScene();
+  ok(snatchable(s, uOf(s, com.id), eng), `an enemy hero below ${Math.round(SNATCH_HP_SHARE * 100)}% may be snatched`);
+  const a = processAction(s, { type: 'attack', ids: [com.id], target: eng.id });
+  const begun = tickUntil(a, x => uOf(x, com.id).hero!.active?.kind === 'snatch', 200);
+  ok(uOf(begun, com.id).hero!.active?.kind === 'snatch' && begun.units.find(u => u.id === eng.id)!.hp === eng.hp, 'the Commando closes in and starts to overpower him, without a shot');
+  const carry = tick(begun, SNATCH_TICKS);
+  const ca = uOf(carry, com.id).hero!.active;
+  const cap = carry.units.find(u => u.id === eng.id)!;
+  ok(ca?.kind === 'carry' && cap.heldBy === com.id, `after ${SNATCH_TICKS} ticks he carries him`);
+  ok(uOf(carry, com.id).order.type === 'move' && carry.log.some(l => /carrying him to our Command Yard/.test(l.text)), 'and sets off for our Command Yard');
+  // Slower while carrying.
+  {
+    const x0 = uOf(carry, com.id);
+    const x1 = uOf(tick(carry, 10), com.id);
+    const free = copy(carry);
+    delete uOf(free, com.id).hero!.active;
+    delete free.units.find(u => u.id === eng.id)!.heldBy;
+    const f1 = uOf(tick(free, 10), com.id);
+    const dc = dist(x0.x, x0.y, x1.x, x1.y);
+    const df = dist(x0.x, x0.y, f1.x, f1.y);
+    ok(df > 0 && Math.abs(dc / df - SNATCH_SPEED) < 0.08, `at ${SNATCH_SPEED} of his pace (${(dc / df).toFixed(2)})`);
+    const c1 = tick(carry, 10).units.find(u => u.id === eng.id)!;
+    ok(dist(c1.x, c1.y, x1.x, x1.y) < 0.01 && c1.order.type === 'idle', 'the captive goes where he goes, doing nothing of his own');
+  }
+  // Home: the prisoner is ours.
+  const home = tickUntil(carry, x => !x.units.some(u => u.id === eng.id), 2000);
+  const pr = (home.prisoners ?? []).find(p => p.kind === 'engineer');
+  ok(!!pr && pr.by === 0 && pr.of === 1 && pr.prison === hq0.id && !home.units.some(u => u.id === eng.id), `at our Command Yard he is our prisoner (tick ${home.tick - carry.tick})`);
+  ok(!uOf(home, com.id).hero!.active, 'and the Commando is free again');
+  // Hit: he drops him.
+  {
+    const x = tick(carry, 5);
+    uOf(x, com.id).hp -= 5;
+    const y = tick(x, 1);
+    ok(!uOf(y, com.id).hero!.active && y.units.find(u => u.id === eng.id)!.heldBy === undefined && y.log.some(l => /dropped his prisoner/.test(l.text)), 'a wound and he drops him: free');
+  }
+  // The Commando down: the captive goes free.
+  {
+    const x = tick(carry, 5);
+    uOf(x, com.id).hp = 0;
+    const y = tick(x, 2);
+    ok(y.units.find(u => u.id === eng.id)!.heldBy === undefined, 'the Commando down, the captive goes free');
+  }
+  // Not below the share: he shoots.
+  {
+    const x = copy(s);
+    x.units.find(u => u.id === eng.id)!.hp = maxHpOf(eng);
+    ok(!snatchable(x, uOf(x, com.id), x.units.find(u => u.id === eng.id)!), 'above the share: not to be snatched');
+    const y = tick(processAction(x, { type: 'attack', ids: [com.id], target: eng.id }), 30);
+    ok(!uOf(y, com.id).hero!.active && (y.units.find(u => u.id === eng.id)?.hp ?? 0) < maxHpOf(eng), 'he shoots instead');
+  }
+  // Saves.
+  {
+    const b1 = migrateState(copy(begun))!;
+    ok(json(uOf(b1, com.id).hero!.active) === json(uOf(begun, com.id).hero!.active), 'a snatch under way survives a save');
+    const m = tick(carry, 7);
+    const b2 = migrateState(copy(m))!;
+    ok(b2.units.find(u => u.id === eng.id)!.heldBy === com.id && json(uOf(b2, com.id).hero!.active) === json(uOf(m, com.id).hero!.active), 'carrying him survives a save');
+    ok(json(tick(b2, 80)) === json(tick(m, 80)), 'and plays on the same');
+    const j = copy(m);
+    delete uOf(j, com.id).hero!.active;
+    ok(migrateState(j)!.units.find(u => u.id === eng.id)!.heldBy === undefined, 'a captive with no Commando carrying him goes free');
+    const j2 = copy(begun) as unknown as { units: { id: number; hero?: { active?: unknown } }[] };
+    j2.units.find(u => u.id === com.id)!.hero!.active = { kind: 'snatch', target: eng.id, progress: SNATCH_TICKS + 1, hp: 5 };
+    ok(migrateState(j2)!.units.find(u => u.id === com.id)!.hero!.active === undefined, 'an unsound snatch is dropped');
+    ok(json(tick(processAction(copy(s), { type: 'attack', ids: [com.id], target: eng.id }), 150)) === json(tick(a, 150)), 'replays byte-identically');
+  }
+  ok(!!at, 'scene');
+}
+
+function snatchAiTests(ok: Ok): void {
+  const { s, com, eng, at } = snatchScene('snatch-ai');
+  // Turn it round: their Commando, our hurt Engineer.
+  const x = copy(s);
+  x.units = [];
+  const mine = hero(addUnit(x, 0, 'engineer', at.x, at.y));
+  mine.hp = 5;
+  const k = hero(addUnit(x, 1, 'commando', at.x + 3, at.y));
+  ok(aiSnatch(x, 1, uOf(x, k.id)) && uOf(x, k.id).order.type === 'attack', 'the computer\'s Commando goes to snatch our hurt hero');
+  const y = tickUntil(x, z => uOf(z, k.id).hero!.active?.kind === 'carry', 200);
+  ok(uOf(y, k.id).hero!.active?.kind === 'carry', 'and carries him off');
+  const r = addUnit(y, 0, 'rifleman', at.x - 4, at.y);
+  aiSnatchCounter(y, 0);
+  ok(uOf(y, r.id).order.type === 'attack', 'our answer, played by the computer: our troops near go for the Commando');
+  const freed = tickUntil(y, z => z.units.find(u => u.id === mine.id)?.heldBy === undefined, 300);
+  ok(freed.units.some(u => u.id === mine.id && u.heldBy === undefined), 'and a hit frees him');
+  ok(!!com && !!eng, 'scene');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: planting and satchels', quiet(plantTests)],
   ['Commando: Detonate', quiet(detonateTests)],
@@ -1054,4 +1164,6 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: the computer hijacks and drives off', quiet(hijackAiTests)],
   ['Commando: tripwires', quiet(trapTests)],
   ['Commando: the computer lays and defuses tripwires', quiet(trapAiTests)],
+  ['Commando: snatching a General or a hero', quiet(snatchTests)],
+  ['Commando: the computer snatches, and fights for its own', quiet(snatchAiTests)],
 ];

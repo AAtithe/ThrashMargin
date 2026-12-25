@@ -64,6 +64,7 @@ import {
   DETONATE_RANGE,
   PAINT_RANGE,
   PAINT_TICKS,
+  SNATCH_TICKS,
   DEFUSE_TICKS,
   type Armor,
   type BuildingKind,
@@ -1666,7 +1667,15 @@ function CommandoNote({ state, u, dispatch }: { state: GameState; u: Unit; dispa
   const act = u.hero!.active;
   const plant = act?.kind === 'plant' ? act.progress : null;
   // heroes:C4. Getting into a vehicle.
-  const hijack = act?.kind === 'hijack' ? `Getting into the vehicle: ${Math.floor((act.progress / act.need) * 100)}%. ` : '';
+  const hijack =
+    act?.kind === 'hijack'
+      ? `Getting into the vehicle: ${Math.floor((act.progress / act.need) * 100)}%. `
+      : // heroes:C6. Snatching, then carrying his captive home.
+        act?.kind === 'snatch'
+        ? `Overpowering him: ${Math.floor((act.progress / SNATCH_TICKS) * 100)}%. `
+        : act?.kind === 'carry'
+          ? 'Carrying his prisoner to our Command Yard: a wound and he drops him. '
+          : '';
   const refill = n < satchelsMax(u) && u.hero!.abilityCd > 0 ? ` Next in ${Math.ceil(u.hero!.abilityCd / TICKS_PER_SECOND)}s.` : '';
   return (
     <span style={{ fontSize: '0.72rem', color: UI.textSoft, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} data-testid="commando-note">

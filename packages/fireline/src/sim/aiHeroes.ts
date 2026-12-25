@@ -46,7 +46,7 @@ import { reversible } from './engineers';
 // heroes:E6.
 import { aiRigDetonate } from './engineers';
 import { RIG_MAX } from './rules';
-import { AI_CHARGES, aiCommandoDetonate, aiHijack, aiPaint, aiTrap, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
+import { AI_CHARGES, aiCommandoDetonate, aiHijack, aiPaint, aiSnatch, aiTrap, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
 import { structureMaxHp } from './fortify';
 import { BUILDINGS, ENGINEER_SWEEP_REACH, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
@@ -206,12 +206,16 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
       if (commandoRescue(s, owner, u)) continue;
       // Remote charges (commandos.ts, C1): planting is his own business; he sets them off as the wave
       // arrives, when they have waited long enough, when he is hurt or when they are being defused.
-      if (u.hero.active?.kind === 'plant' || u.hero.active?.kind === 'hijack') continue;
+      if (u.hero.active?.kind === 'plant' || u.hero.active?.kind === 'hijack' || u.hero.active?.kind === 'snatch') continue;
+      // heroes:C6. Carrying a captive home: his own order walks him there; he keeps out of everything else.
+      if (u.hero.active?.kind === 'carry') continue;
       if (aiCommandoDetonate(s, owner, u, mem.waveIds)) doAbility(s, owner, u.id);
       // heroes:C2. On his way to a bridge, or with a charge on one: he waits for them to come on to it.
       if (u.task) continue;
       // heroes:C3. Painting, or a target worth painting in reach: the shells come down on it.
       if (u.hero.paint || aiPaint(s, owner, u)) continue;
+      // heroes:C6. A General or hero of theirs badly hurt close by: he snatches him.
+      if (aiSnatch(s, owner, u)) continue;
       // heroes:C4. A vehicle of theirs standing unguarded close by: he takes it.
       if (!e && !front && aiHijack(s, owner, u)) continue;
       const set = liveCharges(s, u);

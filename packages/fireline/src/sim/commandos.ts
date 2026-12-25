@@ -28,6 +28,8 @@ import { smokeAt } from './armour';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { aiSpanReady, blowSpan, isBroken } from './bridges';
 import { approach, type ErrandHooks } from './heroErrand';
+import { isHeroKind } from './heroes';
+import { takePrisoner } from './prisoners';
 import { abilityCooldown, baseCentre, hasTalent } from './mission';
 import {
   CHARGE_HQ_CHARGES,
@@ -52,6 +54,10 @@ import {
   PAINT_SHELLS,
   PAINT_SPLASH,
   PAINT_TICKS,
+  SNATCH_DELIVER,
+  SNATCH_HP_SHARE,
+  SNATCH_REACH,
+  SNATCH_TICKS,
   TICKS_PER_SECOND,
   TRAP_DAMAGE,
   TRAP_MAX,
@@ -172,6 +178,8 @@ export function commandoTick(s: GameState, u: Unit): void {
   }
   // heroes:C4. Getting into a vehicle.
   if (h.active?.kind === 'hijack') return hijackTick(s, u);
+  // heroes:C6. Snatching a General or a hero, and carrying him off.
+  if (h.active?.kind === 'snatch' || h.active?.kind === 'carry') return snatchTick(s, u);
   const a = h.active;
   if (a?.kind !== 'plant') return;
   const b = s.buildings.find(x => x.id === a.target);
@@ -903,5 +911,165 @@ export function aiDefuseTraps(s: GameState, owner: Owner): void {
       best.path = [];
       best.pathGoal = -1;
     }
+  }
+}
+
+// ---- C6: snatching a General or a hero ------------------------------------------------------------------
+
+/** True for a man the Commando `u` may snatch now: an enemy field General or hero on foot, below SNATCH_HP_SHARE of his health. */
+export function snatchable(s: GameState, u: Unit, v: Unit): boolean {
+  if (v.hp <= 0 || v.taken || !isEnemy(s, u.owner, v.owner) || UNITS[v.kind].category !== 'infantry') return false;
+  if (v.kind !== 'general' && !(v.hero && isHeroKind(v.kind))) return false;
+  if (v.heldBy !== undefined && v.heldBy !== u.id) return false;
+  return v.hp < maxHpOf(v) * SNATCH_HP_SHARE;
+}
+
+/** Where side `owner` takes a captive: its Command Yard nearest (x, y), else its nearest Barracks; null with neither. */
+export function snatchPrison(s: GameState, owner: Owner, x: number, y: number): Building | null {
+  let best: Building | null = null;
+  let bestD = Infinity;
+  for (const pass of ['hq', 'barracks'] as const) {
+    for (const b of s.buildings) {
+      if (b.owner !== owner || b.hp <= 0 || b.kind !== pass) continue;
+      const c = buildingCentre(b);
+      const d = dist(c.x, c.y, x, y);
+      if (d < bestD || (d === bestD && best && b.id < best.id)) {
+        best = b;
+        bestD = d;
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+/**
+ * The Commando told to attack an enemy General or hero he may snatch, this tick (tick.ts, with the hero errand):
+ * he closes on him and starts to overpower him. Returns false otherwise (he shoots, as before).
+ */
+export function snatchErrandStep(s: GameState, u: Unit, h: ErrandHooks): boolean {
+  if (u.order.type !== 'attack' || !u.hero || u.hero.paint) return false;
+  const act = u.hero.active;
+  if (act?.kind === 'snatch' || act?.kind === 'carry') {
+    if (act.kind === 'snatch') {
+      u.engage = 0;
+      h.stop();
+      return true;
+    }
+    return false;
+  }
+  if (act) return false;
+  const target = u.order.target;
+  const v = s.units.find(x => x.id === target);
+  if (!v || !snatchable(s, u, v) || !snatchPrison(s, u.owner, u.x, u.y)) return false;
+  u.engage = 0;
+  if (dist(u.x, u.y, v.x, v.y) > SNATCH_REACH) {
+    h.go(v.x, v.y);
+    return true;
+  }
+  h.stop();
+  u.hero.active = { kind: 'snatch', target: v.id, progress: 0, hp: u.hp };
+  return true;
+}
+
+/** Lets the captive go, in place (dropped, or the Commando down). */
+function letGo(s: GameState, v: Unit | undefined): void {
+  if (v && v.heldBy !== undefined) delete v.heldBy;
+}
+
+/**
+ * One tick of a snatch (commandoTick): overpowering him (stopped if he gets away or the Commando is hurt), then
+ * carrying him, holding him at his side; at his Command Yard the captive is taken prisoner (prisoners.ts).
+ */
+function snatchTick(s: GameState, u: Unit): void {
+  const h = u.hero!;
+  const a = h.active;
+  if (a?.kind !== 'snatch' && a?.kind !== 'carry') return;
+  const v = s.units.find(x => x.id === a.target && x.hp > 0);
+  const hurt = u.hp < a.hp;
+  if (u.hp > a.hp) a.hp = u.hp;
+  const name = v ? (v.kind === 'general' ? 'General' : unitSpecOf(s, v).name) : '';
+  if (a.kind === 'snatch') {
+    const why = !v || !isEnemy(s, u.owner, v.owner) || v.taken ? 'he is gone' : hurt ? 'he was hit' : dist(u.x, u.y, v.x, v.y) > SNATCH_REACH + 0.6 ? 'he got away' : null;
+    if (why) {
+      delete h.active;
+      tell(s, u.owner, `The Commando could not take him: ${why}.`, 'bad');
+      return;
+    }
+    a.progress++;
+    if (a.progress < SNATCH_TICKS) return;
+    h.active = { kind: 'carry', target: v!.id, progress: 0, hp: u.hp };
+    v!.heldBy = u.id;
+    hold(v!, u);
+    const yard = snatchPrison(s, u.owner, u.x, u.y);
+    if (yard) {
+      const c = buildingCentre(yard);
+      u.order = { type: 'move', x: c.x, y: c.y };
+      u.path = [];
+      u.pathGoal = -1;
+    }
+    tell(s, u.owner, `The Commando has the enemy ${name}: he is carrying him to our ${yard?.kind === 'barracks' ? 'Barracks' : 'Command Yard'}. Keep him from harm.`, 'good');
+    tell(s, v!.owner, `Our ${name} has been seized by the enemy Commando! Hit the Commando and he drops him.`, 'bad');
+    return;
+  }
+  // Carrying.
+  if (!v || hurt || !isEnemy(s, u.owner, v.owner)) {
+    delete h.active;
+    letGo(s, v);
+    if (v) {
+      tell(s, u.owner, 'The Commando was hit and dropped his prisoner.', 'bad');
+      tell(s, v.owner, `Our ${name} is free.`, 'good');
+    }
+    return;
+  }
+  hold(v, u);
+  const yard = snatchPrison(s, u.owner, u.x, u.y);
+  if (yard && distToBuilding(u.x, u.y, yard) <= SNATCH_DELIVER) {
+    delete h.active;
+    letGo(s, v);
+    if (takePrisoner(s, v, u.owner, yard)) {
+      if (u.order.type === 'move') {
+        u.order = { type: 'idle' };
+        u.path = [];
+        u.pathGoal = -1;
+      }
+    }
+  }
+}
+
+/** The captive at the Commando's side, still and silent. */
+function hold(v: Unit, u: Unit): void {
+  v.x = u.x;
+  v.y = u.y;
+  v.order = { type: 'idle' };
+  v.queue = [];
+  v.path = [];
+  v.pathGoal = -1;
+  v.engage = 0;
+  if (v.task) delete v.task;
+}
+
+/** The computer's Commando goes for a General or hero of theirs he may snatch within AI_SNATCH_RANGE (aiHeroes.ts). */
+export function aiSnatch(s: GameState, owner: Owner, u: Unit): boolean {
+  if (u.hero!.active || u.task || u.hero!.paint || !snatchPrison(s, owner, u.x, u.y)) return false;
+  let best: Unit | undefined;
+  for (const v of s.units) if (snatchable(s, u, v) && dist(u.x, u.y, v.x, v.y) <= AI_SNATCH_RANGE && (!best || v.id < best.id)) best = v;
+  if (!best) return false;
+  if (!(u.order.type === 'attack' && u.order.target === best.id)) doAttack(s, owner, [u.id], best.id);
+  return true;
+}
+
+/** How far the computer's Commando looks for a man to snatch. */
+const AI_SNATCH_RANGE = 12;
+
+/** The computer's answer to its man being carried off (ai.ts): everything armed near goes for the Commando, and a hit frees him. */
+export function aiSnatchCounter(s: GameState, owner: Owner): void {
+  for (const k of s.units) {
+    const a = k.hero?.active;
+    if ((a?.kind !== 'snatch' && a?.kind !== 'carry') || k.hp <= 0 || !isEnemy(s, owner, k.owner)) continue;
+    const v = s.units.find(x => x.id === a.target && x.owner === owner);
+    if (!v) continue;
+    const near = s.units.filter(w => w.owner === owner && w.hp > 0 && w.id !== v.id && unitSpecOf(s, w).weapon && UNITS[w.kind].category !== 'air' && dist(w.x, w.y, k.x, k.y) <= 14 && !(w.order.type === 'attack' && w.order.target === k.id));
+    if (near.length) doAttack(s, owner, near.map(w => w.id), k.id);
   }
 }

@@ -117,7 +117,7 @@ ground (the Marksman already hides when still).
 - [x] **C5 Tripwires.** Ctrl + right-click open ground, a site or a wreck: a hidden satchel that fires on the
   first enemy ground unit within `TRAP_RADIUS = 1.5` (180 damage), lasting `TRAP_TICKS = 3000`, at most
   `TRAP_MAX = 2`, each using a satchel. Spotted and defused like a charge.
-- [ ] **C6 Snatching a General or hero.** Right-click one below `SNATCH_HP_SHARE = 0.25`; after
+- [x] **C6 Snatching a General or hero.** Right-click one below `SNATCH_HP_SHARE = 0.25`; after
   `SNATCH_TICKS = 20` he carries him at `SNATCH_SPEED = 0.6` to his Command Yard, where the captive goes
   into the prisoners module (G0.5). Hurt the Commando and he drops him. In a Grand War with diplomacy, a
   ransom (`RANSOM = 2000`) or a five-minute ceasefire on the Diplomacy panel. He also frees prisoners by
@@ -267,6 +267,34 @@ In `commandos.ts`; constants `TRAP_RADIUS`, `TRAP_DAMAGE`, `TRAP_TICKS`, `TRAP_M
   it has seen (`aiDefuseTraps`).
 - **Screen.** Ours drawn always and theirs once seen (a satchel with its wire); the Commando's panel counts his;
   How to play has a Tripwires entry. Saves keep sound tripwires and drop junk; `seatView` swaps their side.
+
+### 1.6 C6 as built (2026-12-25)
+
+In `commandos.ts`; constants `SNATCH_HP_SHARE`, `SNATCH_TICKS`, `SNATCH_SPEED`, with `SNATCH_REACH` (1.2) and
+`SNATCH_DELIVER` (2) added; two sections in `drive-commando.ts`.
+
+- **The order** is his attack on an enemy field General or hero on foot below `SNATCH_HP_SHARE` of his health
+  (`snatchable`; the Ace in her tank is not on foot). `snatchErrandStep` (tick.ts, before the hijack) closes to
+  `SNATCH_REACH` and starts `hero.active` kind `snatch`; above the share he shoots, as before, and the errand
+  takes over the moment the man drops below it.
+- **Carried.** After `SNATCH_TICKS` (he gets away or the Commando is hurt: stopped) the kind becomes `carry`, the
+  captive is marked `Unit.heldBy` and held at the Commando's side (no orders, no fire, out of the crowd's
+  pushing), and the Commando's own order walks him to his side's nearest Command Yard (a Barracks if there is
+  none) at `SNATCH_SPEED` of his pace; you may steer him elsewhere. Within `SNATCH_DELIVER` of the yard the
+  captive goes to `takePrisoner(s, unit, by, yard)`, so he talks, a General's command falls through
+  `generalFalls`, and he is freed as any prisoner (G0.5). Any wound to the Commando and he drops him; the
+  Commando down, the mark lapses on the captive's next tick (`heldStill`).
+- **Saves** keep a snatch under way (whole ticks below the need) and a carry, and let a captive go whose
+  Commando is not carrying him.
+- **The computer** snatches a General or hero of yours within 12 tiles that it may (`aiSnatch`), and throws its
+  armed units within 14 tiles at a Commando snatching or carrying one of its own (`aiSnatchCounter`).
+- **Screen.** A ring on the man, filling while he is overpowered and full while he is carried; the panel says
+  which; a toast on the right-click; How to play has a Snatching entry.
+- **Not built: the Grand War ransom or five-minute ceasefire on the Diplomacy panel.** Diplomacy has no offer
+  type that names a prisoner or carries credits, the panel lists treaties only, and the computer powers would
+  need a rule for asking and answering; that is a strand of its own (a ransom offer in `grandDiplomacy.ts`, the
+  computer's price, and the panel's row), not a small addition. A prisoner taken by the snatch is freed by the
+  G0.5 ways (his prison taken or destroyed, a Commando getting in, a replacement trained).
 
 ## 2. The Engineer (`src/sim/engineers.ts`, `scripts/drive-engineer.ts`)
 
@@ -808,3 +836,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: C3 built (§1.3): the Commando paints a target (key G, the `mark` action), shells and his side's guns on it, the beam seen from either end and lost to a step, a wound or smoke; the computer paints and dodges.
 - 2026-12-25: C4 built (§1.4): the Commando hijacks a standing, unguarded enemy vehicle and rides in it (`Unit.crewOf`), out at half health if it dies or on Unload; the computer takes one and drives off from him.
 - 2026-12-25: C5 built (§1.5): tripwires laid by Ctrl + right-click, hidden, spotted and defused like charges (`defuseTrap`) and found by the Engineer's sweep; the computer lays them on its approaches and defuses what it sees.
+- 2026-12-25: C6 built (§1.6): the Commando snatches a badly hurt General or hero and carries him to his Command Yard into the prisoners module; the computer snatches and fights for its own. The Grand War ransom is left for a diplomacy strand (§1.6).

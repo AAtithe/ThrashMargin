@@ -223,6 +223,8 @@ export interface Unit {
    * map until he ejects. Replaced whole, never changed in place.
    */
   crewOf?: Unit;
+  /** heroes:C6. Carried off by this enemy Commando (by unit id): he neither moves nor fights of his own accord. */
+  heldBy?: number;
 }
 
 /**
@@ -319,6 +321,16 @@ export interface HeroState {
          * interrupts the capture (fireline-heroes-design.md G0.1). Absent in older saves: not checked.
          */
         hp?: number;
+      }
+    | {
+        /**
+         * heroes:C6. The Commando overpowering an enemy General or hero (`progress` ticks toward SNATCH_TICKS),
+         * then carrying him (`carry`); his health when he began (a wound makes him drop him).
+         */
+        kind: 'snatch' | 'carry';
+        target: number;
+        progress: number;
+        hp: number;
       }
     | {
         /**

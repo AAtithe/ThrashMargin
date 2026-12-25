@@ -25,6 +25,7 @@ import {
   CHARGE_FUSE,
   PAINT_SPLASH,
   PAINT_TICKS,
+  SNATCH_TICKS,
   TRAP_RADIUS,
   ENGINEER_REPAIR_RANGE,
   MAP_H as DEFAULT_MAP_H,
@@ -832,10 +833,11 @@ export class Renderer {
         ctx.fillRect(x - 1, y - 1, 2, 2);
         ctx.restore();
       }
-    // heroes:C4. A Commando getting into a vehicle: a ring filling round it, where we see it.
+    // heroes:C4/C6. A Commando getting into a vehicle, or overpowering a man (then carrying him): a ring round
+    // the target, filling as he works, full while he carries him; where we see it.
     for (const u of cur.units) {
       const a = u.hero?.active;
-      if (a?.kind !== 'hijack' || u.hp <= 0) continue;
+      if ((a?.kind !== 'hijack' && a?.kind !== 'snatch' && a?.kind !== 'carry') || u.hp <= 0) continue;
       const v = cur.units.find(x => x.id === a.target);
       if (!v || (u.owner !== 0 && v.owner !== 0 && !vis[Math.floor(v.y) * MAP_W + Math.floor(v.x)])) continue;
       const vx = v.x * TILE;
@@ -845,7 +847,8 @@ export class Renderer {
       ctx.strokeStyle = v.owner === 0 ? ART.hpBad : ART.select;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(vx, vy, TILE * 0.7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (a.progress / a.need));
+      const share = a.kind === 'hijack' ? a.progress / a.need : a.kind === 'snatch' ? a.progress / SNATCH_TICKS : 1;
+      ctx.arc(vx, vy, TILE * (a.kind === 'hijack' ? 0.7 : 0.45), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
       ctx.stroke();
       ctx.restore();
     }

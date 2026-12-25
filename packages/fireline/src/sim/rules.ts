@@ -2692,6 +2692,18 @@ export const TRAP_DAMAGE = 180;
 export const TRAP_TICKS = 3000;
 export const TRAP_MAX = 2;
 /**
+ * heroes:C6. Snatching a General or a hero (commandos.ts, §1 C6). Told to attack an enemy field General or hero
+ * on foot below SNATCH_HP_SHARE of his health, the Commando closes to SNATCH_REACH and takes SNATCH_TICKS to
+ * overpower him; then he carries him at SNATCH_SPEED of his pace, and within SNATCH_DELIVER of his own side's
+ * Command Yard (a Barracks if he has none) the captive goes into the prisoners module (takePrisoner). Any wound
+ * to the Commando and he drops him.
+ */
+export const SNATCH_HP_SHARE = 0.25;
+export const SNATCH_TICKS = 20;
+export const SNATCH_SPEED = 0.6;
+export const SNATCH_REACH = 1.2;
+export const SNATCH_DELIVER = 2;
+/**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
  *

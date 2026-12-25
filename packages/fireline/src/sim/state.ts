@@ -55,6 +55,7 @@ import {
   // heroes:E4.
   FIELDWORKS_LENGTH,
   PAINT_COOLDOWN,
+  SNATCH_TICKS,
   ACE_REPAINT_TICKS,
   UNITS,
   vetFor,
@@ -1211,7 +1212,7 @@ export function migrateState(raw: unknown): GameState | null {
         const act = migrateActive(h.active);
         // A charge being planted, or a vehicle being taken (C4), only on the Commando (commandos.ts, C1).
         // heroes:E3. Rigging and defusing a rig only on the Engineer (engineers.ts).
-        const active = ((act?.kind === 'plant' || act?.kind === 'hijack') && u.kind !== 'commando') || ((act?.kind === 'rig' || act?.kind === 'unrig' || act?.kind === 'reverse') && u.kind !== 'engineer') ? undefined : act;
+        const active = ((act?.kind === 'plant' || act?.kind === 'hijack' || act?.kind === 'snatch' || act?.kind === 'carry') && u.kind !== 'commando') || ((act?.kind === 'rig' || act?.kind === 'unrig' || act?.kind === 'reverse') && u.kind !== 'engineer') ? undefined : act;
         out.hero = { level: heroLevelFor(xp), xp, abilityCd, ...(active ? { active } : {}) };
         // Hero talents kept when sound ('a', 'b' or '-' per tier, at least one chosen); once dropped here, a reload lost them.
         if (typeof h.talents === 'string' && /^[ab-]{1,2}$/.test(h.talents) && /[ab]/.test(h.talents)) out.hero.talents = h.talents;
@@ -1268,6 +1269,11 @@ export function migrateState(raw: unknown): GameState | null {
   const ai = s.ai.slice(0, n);
   for (let i = ai.length; i < n; i++) ai.push(newAiMemory(DIFFICULTIES[DEFAULT_DIFFICULTY].firstAttack));
   const out: GameState = { ...(s as GameState), units, mapW, mapH, teams: normaliseTeams(s.teams, n), ai };
+  // heroes:C6. A captive is held only by a Commando carrying him; anything else lets him go.
+  if (units.some(u => u.heldBy !== undefined)) {
+    const carrying = new Map(units.filter(u => u.kind === 'commando' && u.hero?.active?.kind === 'carry').map(u => [u.id, (u.hero!.active as { target: number }).target]));
+    for (const u of units) if (u.heldBy !== undefined && carrying.get(u.heldBy) !== u.id) delete u.heldBy;
+  }
   // Online seats: kept only when every one is a side of this battle other than 0 with an explored map of
   // the right size; anything else is dropped whole, and the computer plays those sides again.
   if ('humans' in out || 'exploredBy' in out) {
@@ -1450,6 +1456,11 @@ function migrateActive(a: unknown): HeroState['active'] {
     return Number.isInteger(v.target) && Number.isFinite(v.progress) && (v.progress as number) >= 0 && (v.progress as number) < 1 && Number.isFinite(v.hp) && (v.hp as number) > 0
       ? { kind: v.kind, target: v.target as number, progress: v.progress as number, hp: v.hp as number }
       : undefined;
+  // heroes:C6. The Commando snatching (whole ticks below SNATCH_TICKS) or carrying a man, and his health.
+  if (v.kind === 'snatch' || v.kind === 'carry') {
+    const ok = Number.isInteger(v.target) && Number.isInteger(v.progress) && (v.progress as number) >= 0 && (v.kind === 'carry' || (v.progress as number) < SNATCH_TICKS) && Number.isFinite(v.hp) && (v.hp as number) > 0;
+    return ok ? { kind: v.kind, target: v.target as number, progress: v.progress as number, hp: v.hp as number } : undefined;
+  }
   // heroes:C4. The Commando getting into a vehicle: whole ticks below the need, a place and his health.
   if (v.kind === 'hijack') {
     const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;

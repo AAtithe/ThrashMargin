@@ -1,4 +1,4 @@
-import { aiDefuse, aiDefuseTraps, aiDodgePaint, aiHijackDodge } from './commandos';
+import { aiDefuse, aiDefuseTraps, aiDodgePaint, aiHijackDodge, aiSnatchCounter } from './commandos';
 import { aiRebuild } from './bridges';
 import { doctrinePlan } from './aiDoctrine';
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
@@ -347,6 +347,8 @@ export function runAi(s: GameState, owner: Owner): void {
     aiHijackDodge(s, owner);
     // heroes:C5. A tripwire it has seen: the nearest soldier defuses it. A no-op without one.
     aiDefuseTraps(s, owner);
+    // heroes:C6. Its General or hero being carried off: everything armed near goes for the Commando. A no-op otherwise.
+    aiSnatchCounter(s, owner);
   }
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
   openingGuard(s, owner);
