@@ -716,7 +716,10 @@ function generalStyle(ok: Ok): void {
 }
 
 /** Fingerprints of whole computer battles with doctrines (characters on in one) but the command off, recorded before D2 and D3. */
-const OFF_PRINTS: Record<string, string> = { hale: '68529db0', voss: 'aa8fc057' };
+// Re-recorded 2026-12-25 when F2 and F3 (the field General's rank and morale, behind setup.generals, which
+// these battles have on) changed them. The same two battles on the F2 branch, which has no D2 or D3, give
+// exactly these prints, so D2 and D3 still change nothing without the command.
+const OFF_PRINTS: Record<string, string> = { hale: '47650578', voss: 'b5121df' };
 const fnv = (text: string): string => {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
