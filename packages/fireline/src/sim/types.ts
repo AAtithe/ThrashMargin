@@ -413,6 +413,8 @@ export interface HeroState {
   stood?: true;
   /** The Ace only (A5): her last stand lasts until this tick. Absent: none. */
   stand?: number;
+  /** The Ace only (A6): the kind of her own side's tank she has taken the wheel of (unitSpecOf reads it). Absent: her prototype. */
+  wheel?: UnitKind;
 }
 
 /** Grand War's own state (grand.ts). */
@@ -1531,6 +1533,8 @@ export type GameAction =
   | { type: 'platoon'; id: number; ids: number[] }
   /** The Ace in Overdrive (ace.ts, A5): ram the nearest enemy ground vehicle beside her, once per Overdrive. */
   | { type: 'ram'; id: number }
+  /** The Ace on foot (ace.ts, A6): climb into the nearest of her side's tanks beside her. */
+  | { type: 'wheel'; id: number }
   | { type: 'power'; power: SupportPower; x: number; y: number }
   | { type: 'research'; upgrade: UpgradeId }
   | { type: 'cancelResearch' }

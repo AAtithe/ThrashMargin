@@ -2797,6 +2797,14 @@ export const ACE_STAND_AT = 0.2;
 export const ACE_STAND_TICKS = 150;
 export const ACE_STAND_MUL = 1.3;
 export const ACE_STAND_HEAL = 0.1;
+/**
+ * Taking the wheel (ace.ts, fireline-heroes-design.md §3 A6). On foot, the Ace climbs into one of her own side's
+ * tanks (ACE_WHEEL_KINDS) within ACE_WHEEL_RANGE and fights it as herself: her level, talents, marks and Overdrive on
+ * its numbers. Her prototype comes back only at home (the remount rule, A2), and the tank she borrowed is handed
+ * back there. Never an enemy's: the Commando's hijack is the one theft in the design.
+ */
+export const ACE_WHEEL_RANGE = 1.6;
+export const ACE_WHEEL_KINDS: readonly UnitKind[] = ACE_TANK_KINDS.filter(k => k !== 'atomictank');
 /** The Ace on foot: a pistol and a rifleman's pace. Read through unitSpecOf (specs.ts), never UNITS. */
 export const ACE_AFOOT_UNIT: UnitSpec = {
   name: 'The Ace (on foot)',

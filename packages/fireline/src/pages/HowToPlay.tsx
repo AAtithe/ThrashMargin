@@ -15,7 +15,7 @@ import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
 import { DISMANTLE_REFUND, DISMANTLE_TICKS } from '../sim/rules';
 // heroes:E6.
 import { DETONATE_BLAST, DETONATE_VALUE, RIG_DETONATE_RADIUS, RIG_FRIENDLY_TRUST } from '../sim/rules';
-import { ACE_RAM_RANGE, ACE_RAM_SELF, ACE_RAM_SHARE, ACE_RAM_STUN_TICKS, ACE_STAND_AT, ACE_STAND_HEAL, ACE_STAND_MUL, ACE_STAND_TICKS, ACE_DUEL_MARKS, ACE_DUEL_MUL, ACE_DUEL_RANGE, ACE_GRUDGE_MUL, ACE_SENSE_RANGE, KESSEL_MARKS_PER_RETURN, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
+import { ACE_WHEEL_RANGE, ACE_RAM_RANGE, ACE_RAM_SELF, ACE_RAM_SHARE, ACE_RAM_STUN_TICKS, ACE_STAND_AT, ACE_STAND_HEAL, ACE_STAND_MUL, ACE_STAND_TICKS, ACE_DUEL_MARKS, ACE_DUEL_MUL, ACE_DUEL_RANGE, ACE_GRUDGE_MUL, ACE_SENSE_RANGE, KESSEL_MARKS_PER_RETURN, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
@@ -655,6 +655,13 @@ export default function HowToPlay() {
               drops below {Math.round(ACE_STAND_AT * 100)}% of her health she makes a <strong>last stand</strong>: for{' '}
               {seconds(ACE_STAND_TICKS)} her shots do {Math.round((ACE_STAND_MUL - 1) * 100)}% more and each kill gives back{' '}
               {Math.round(ACE_STAND_HEAL * 100)}% of her health. The computer rams too, and finishes off an Ace it knows in her last stand.
+            </li>
+            <li>
+              On foot, the Ace can <strong>take the wheel</strong> of one of your own tanks within {ACE_WHEEL_RANGE} tiles (a
+              Battle Tank, Flame Tank, Bastion, Railgun Tank or Tank Destroyer) and fight it as herself: her level, talents,
+              marks and Overdrive on its numbers. Knocked out, she bails out again. Her prototype comes back only at home, by the
+              same rule as on foot, and the tank she borrowed is handed back there. She never takes an enemy's: that is the
+              Commando's trade.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.

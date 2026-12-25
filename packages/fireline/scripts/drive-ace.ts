@@ -11,13 +11,13 @@
  */
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { aceMark, ramProblem, standing, aceAi, aceFireMul, aceFocusBonus, aceHit, aceKnown, asSeen, homeFor, inDuel, kesselFate, kesselStrength, platoonOf, platoonSpeedMul, remountCost } from '../src/sim/ace';
+import { aceLook, aceMark, ramProblem, standing, aceAi, aceFireMul, aceFocusBonus, aceHit, aceKnown, asSeen, homeFor, inDuel, kesselFate, kesselStrength, platoonOf, platoonSpeedMul, remountCost } from '../src/sim/ace';
 import { ACT_TWO } from '../src/campaign/act2';
 import { heroKeptBack } from '../src/sim/aiHeroes';
 import { stealthSeen } from '../src/sim/sites';
 import { unitSpecOf } from '../src/sim/specs';
 import { buildingCentre } from '../src/sim/grid';
-import { missionOutcome } from '../src/sim/mission';
+import { heroMaxHp, missionOutcome } from '../src/sim/mission';
 import {
   ACE_RAM_SELF,
   ACE_RAM_SHARE,
@@ -1256,6 +1256,109 @@ function standSaveTests(ok: Ok): void {
   ok(json(play(copy(s))) === json(play(copy(s))), 'replays byte-identically');
 }
 
+// ---------------------------------------------------------------------------------------------
+// A6: taking the wheel
+
+function wheelTests(ok: Ok): void {
+  const { s, ace, cx, cy } = scene('ace-wheel');
+  const a = uOf(s, ace.id)!;
+  a.hero = { level: 3, xp: 250, abilityCd: 0, afoot: true, marks: 4, talents: 'a-' };
+  a.maxHp = 80;
+  a.hp = 50;
+  const tank = put(s, 0, 'tank', cx + 1.2, cy, true);
+  tank.hp = 210;
+  const foeTank = put(s, 1, 'tank', cx - 1.2, cy, true);
+  const atomic = put(s, 0, 'atomictank', cx, cy + 1.2, true);
+  ok(processAction(s, { type: 'wheel', id: tank.id }) === s, 'a Tank cannot take the wheel');
+  const w = processAction(s, { type: 'wheel', id: ace.id });
+  const b = uOf(w, ace.id)!;
+  ok(w !== s && b.hero!.wheel === 'tank' && !b.hero!.afoot && !uOf(w, tank.id), 'on foot, she climbs into the Tank beside her, which leaves the field');
+  ok(b.x === tank.x && b.y === tank.y, 'and takes its place');
+  ok(unitSpecOf(w, b).category === 'vehicle' && unitSpecOf(w, b).weapon === UNITS.tank.weapon && unitSpecOf(w, b).speed === UNITS.tank.speed, 'she fights on its numbers');
+  ok(maxHpOf(b) === heroMaxHp(w, b, 3) && maxHpOf(b) > UNITS.tank.hp, 'her level on its health');
+  ok(b.hp === Math.round(maxHpOf(b) * (210 / UNITS.tank.hp)), 'at its share of health');
+  ok(b.hero!.marks === 4 && b.hero!.talents === 'a-' && b.hero!.level === 3, 'with her marks and talents');
+  ok(processAction(w, { type: 'ability', id: ace.id }) !== w, 'and her Overdrive');
+  ok(asSeen(w, b, 1).kind === 'tank' && aceLook(b) === 'tank', 'plain, the enemy sees the Tank she drives');
+  // Never an enemy's, never an Atomic Tank, never twice, never in her prototype.
+  const solo = copy(s);
+  solo.units = solo.units.filter(u => u.id !== tank.id);
+  ok(processAction(solo, { type: 'wheel', id: ace.id }) === solo && !!foeTank && !!atomic, 'an enemy tank or an Atomic Tank is never hers to take');
+  ok(processAction(w, { type: 'wheel', id: ace.id }) === w, 'in a tank already, refused');
+  const proto = scene('ace-wheel-proto');
+  put(proto.s, 0, 'tank', proto.cx + 1, proto.cy, true);
+  ok(processAction(proto.s, { type: 'wheel', id: proto.ace.id }) === proto.s, 'in her prototype, refused');
+  // Knocked out again: on foot, marks halved again.
+  const ko = copy(w);
+  uOf(ko, ace.id)!.hp = 0;
+  const k = tick(ko, 1);
+  ok(uOf(k, ace.id)!.hero!.afoot === true && uOf(k, ace.id)!.hero!.wheel === undefined && uOf(k, ace.id)!.hero!.marks === 2, 'knocked out, she bails out again, her marks halved again');
+}
+
+function wheelHomeTests(ok: Ok): void {
+  const { s, ace } = afootScene('ace-wheel-home');
+  const a = uOf(s, ace.id)!;
+  const tank = put(s, 0, 'flametank', a.x + 1, a.y, true);
+  tank.hp = 240;
+  const w = processAction(s, { type: 'wheel', id: ace.id });
+  ok(uOf(w, ace.id)!.hero!.wheel === 'flametank', 'beside home she takes the wheel of a Flame Tank');
+  const t = tick(w, ACE_REMOUNT_TICKS + 1);
+  const b = uOf(t, ace.id)!;
+  ok(!b.hero!.wheel && maxHpOf(b) === UNITS.ace.hp && b.hp === maxHpOf(b), 'home, her prototype comes back');
+  const back = t.units.filter(u => u.owner === 0 && u.kind === 'flametank');
+  ok(back.length === 1 && Math.abs(back[0].hp - 240) <= 2, 'and the Flame Tank is handed back as worn as it was');
+  ok(t.players[0].credits === 5000 - ACE_REMOUNT_COST, 'for the prototype\'s price');
+  // Away from home, she keeps the borrowed tank.
+  const far = afootScene('ace-wheel-far', 12);
+  const fa = uOf(far.s, far.ace.id)!;
+  put(far.s, 0, 'tank', fa.x + 1, fa.y, true);
+  const fw = tick(processAction(far.s, { type: 'wheel', id: far.ace.id }), ACE_REMOUNT_TICKS + 5);
+  ok(uOf(fw, far.ace.id)!.hero!.wheel === 'tank', 'away from home she keeps it');
+}
+
+function wheelComputerTests(ok: Ok): void {
+  const s = createInitialState('ace-wheel-ai', 'ace-wheel-ai', { seed: 'ace-wheel-ai', createdAt: 0, setup: SETUP });
+  s.units = [];
+  const cx = Math.floor(s.mapW / 2) + 0.5;
+  const cy = Math.floor(s.mapH / 2) + 0.5;
+  const c = put(s, 1, 'ace', cx, cy);
+  c.hero = { level: 1, xp: 0, abilityCd: 0, afoot: true };
+  const t = put(s, 1, 'tank', cx + 4, cy);
+  const g = copy(s);
+  aceAi(g, 1);
+  const o = uOf(g, c.id)!.order;
+  ok(o.type === 'move' && Math.abs(o.x - t.x) < 1, 'the computer walks its Ace on foot to a tank of its own close by');
+  const near = copy(s);
+  uOf(near, t.id)!.x = cx + 1;
+  aceAi(near, 1);
+  ok(uOf(near, c.id)!.hero!.wheel === 'tank' && !uOf(near, t.id), 'and beside it she takes the wheel');
+  const kess = copy(near);
+  uOf(kess, c.id)!.hero = { level: 1, xp: 0, abilityCd: 0, afoot: true, nemesis: 'kessel' };
+  kess.units.push({ ...uOf(s, t.id)!, id: 9999, x: cx + 1 });
+  aceAi(kess, 1);
+  ok(uOf(kess, c.id)!.hero!.wheel === undefined, 'Major Kessel never does: he walks home to get away');
+}
+
+function wheelSaveTests(ok: Ok): void {
+  const { s, ace } = scene('ace-wheel-save');
+  uOf(s, ace.id)!.hero = { level: 1, xp: 0, abilityCd: 0, wheel: 'bastion', remount: 30 };
+  uOf(s, ace.id)!.maxHp = 900;
+  const back = migrateState(copy(s))!;
+  ok(uOf(back, ace.id)!.hero!.wheel === 'bastion' && uOf(back, ace.id)!.hero!.remount === 30, 'at the wheel, with her remount count, survives a save');
+  ok(json(tick(migrateState(copy(s))!, 200)) === json(tick(copy(s), 200)), 'and plays on the same');
+  for (const bad of ['atomictank', 'rifleman', 'ace', 3, 'x']) {
+    const j = copy(s) as unknown as { units: { id: number; hero: Record<string, unknown> }[] };
+    j.units.find(u => u.id === ace.id)!.hero.wheel = bad;
+    const h = migrateState(j)!.units.find(u => u.id === ace.id)!.hero!;
+    ok(h.wheel === undefined && h.remount === undefined, `an unsound wheel is dropped (${json(bad)})`);
+  }
+  const both = copy(s);
+  uOf(both, ace.id)!.hero!.afoot = true;
+  ok(uOf(migrateState(both)!, ace.id)!.hero!.wheel === undefined, 'on foot and at a wheel at once: the wheel goes');
+  const play = (x: GameState) => tick(processAction(x, { type: 'ability', id: ace.id }), 300);
+  ok(json(play(copy(s))) === json(play(copy(s))), 'replays byte-identically');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Ace: kill marks', quiet(marksTests)],
   ['Ace: repainting', quiet(paintTests)],
@@ -1289,4 +1392,8 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Ace A5: last stand', quiet(standTests)],
   ['Ace A5: the computer', quiet(ramComputerTests)],
   ['Ace A5: saves and replay', quiet(standSaveTests)],
+  ['Ace A6: taking the wheel', quiet(wheelTests)],
+  ['Ace A6: home again', quiet(wheelHomeTests)],
+  ['Ace A6: the computer', quiet(wheelComputerTests)],
+  ['Ace A6: saves and replay', quiet(wheelSaveTests)],
 ];

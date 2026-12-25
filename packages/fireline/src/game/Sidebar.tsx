@@ -1710,7 +1710,9 @@ function aceLine(state: GameState, u: Unit, mine: boolean): string {
   const duel = rival ? ` Duelling the enemy Ace: each does ${Math.round((ACE_DUEL_MUL - 1) * 100)}% more to the other.` : '';
   // A5: her last stand.
   const stand = standing(state, u) ? ` Last stand: ${Math.round((ACE_STAND_MUL - 1) * 100)}% harder hitting for ${Math.ceil((h.stand! - state.tick) / 10)}s, each kill patching her up.` : '';
-  return name + aceLineBody(state, u, mine) + duel + grudge + stand;
+  // A6: at the wheel of one of her side's tanks.
+  const wheel = h.wheel && mine ? ` At the wheel of a ${UNITS[h.wheel].name}: her prototype comes back only at home${h.remount ? ` (remounting: ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%)` : ''}.` : '';
+  return name + aceLineBody(state, u, mine) + wheel + duel + grudge + stand;
 }
 
 function aceLineBody(state: GameState, u: Unit, mine: boolean): string {

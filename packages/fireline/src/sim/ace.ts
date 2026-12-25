@@ -30,6 +30,8 @@
  *   stronger, until he is destroyed on foot.
  * - A5, ram and last stand: in Overdrive, once, she rams an enemy vehicle beside her (stunned, `Unit.stun`); the
  *   first time in a life she drops below ACE_STAND_AT she fights harder for ACE_STAND_TICKS, kills mending her.
+ * - A6, taking the wheel: on foot she climbs into one of her side's tanks beside her (`HeroState.wheel`) and fights
+ *   it as herself; her prototype comes back only at home, where the borrowed tank is handed back.
  *
  * Nothing here does anything in a battle without an Ace, and nothing reads a clock or the dice.
  */
@@ -38,6 +40,8 @@ import { abilityCooldown, heroMaxHp, placeUnits, setMaxHp } from './mission';
 import { takePrisoner } from './prisoners';
 import { seenBy } from './sites';
 import {
+  ACE_WHEEL_KINDS,
+  ACE_WHEEL_RANGE,
   ACE_RAM_RANGE,
   ACE_RAM_SELF,
   ACE_RAM_SHARE,
@@ -105,7 +109,7 @@ export const isAce = (u: Unit): boolean => u.kind === 'ace' && !!u.hero;
 export const aceAfoot = (u: Unit): boolean => u.kind === 'ace' && u.hero?.afoot === true;
 
 /** The kind the screen draws her as: a soldier on foot, otherwise her own (anything else, itself). Never for the rules. */
-export const aceLook = (u: Unit): UnitKind => (u.kind === 'ace' && u.hero?.afoot ? 'rifleman' : u.kind);
+export const aceLook = (u: Unit): UnitKind => (u.kind !== 'ace' || !u.hero ? u.kind : u.hero.afoot ? 'rifleman' : (u.hero.wheel ?? u.kind));
 
 /** A short line for the hero bar about what the Ace is doing beyond her ability, or null. */
 export function aceStatus(s: GameState, u: Unit): string | null {
@@ -117,6 +121,7 @@ export function aceStatus(s: GameState, u: Unit): string | null {
   if (inDuel(s, u)) return 'Duelling';
   const n = platoonOf(s, u).length;
   if (n) return `Platoon of ${n}`;
+  if (h.wheel) return h.remount ? `Remounting ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%` : `In a ${UNITS[h.wheel].name}`;
   return null;
 }
 
@@ -153,7 +158,9 @@ export function aceKnown(s: GameState, u: Unit, by: Owner): boolean {
 export function asSeen(s: GameState, u: Unit, viewer: Owner): Unit {
   if (aceKnown(s, u, viewer)) return u;
   const share = u.hp / Math.max(1, maxHpOf(u));
-  const c: Unit = { ...u, kind: 'tank', hp: Math.max(u.hp > 0 ? 1 : 0, Math.round(share * UNITS.tank.hp)) };
+  // At the wheel of one of her side's tanks (A6), she passes for that tank.
+  const kind = u.hero?.wheel ?? 'tank';
+  const c: Unit = { ...u, kind, hp: Math.max(u.hp > 0 ? 1 : 0, Math.round(share * UNITS[kind].hp)) };
   delete c.hero;
   delete c.maxHp;
   return c;
@@ -251,6 +258,8 @@ export function aceTick(s: GameState, u: Unit, kill?: (v: Unit) => void): void {
   if (h.shown !== undefined && h.shown <= s.tick) delete h.shown;
   if (h.hits && h.hits.every(t => s.tick - t >= ACE_GIVEAWAY_TICKS)) delete h.hits;
   if (h.repaint !== undefined) repaintStep(s, u, h);
+  // A6: at the wheel of a borrowed tank, home brings her prototype back.
+  if (h.wheel) homeStep(s, u, h);
   // A5: the ram, and the last stand.
   if (h.rammed && !(h.active?.kind === 'overdrive' && h.active.until > s.tick)) delete h.rammed;
   if (h.ram !== undefined) ramStep(s, u, h, kill);
@@ -358,7 +367,10 @@ export function aceAi(s: GameState, owner: Owner): void {
     if (u.kind !== 'ace' || !u.hero || u.hp <= 0) continue;
     any = true;
     if (u.hero.afoot) {
-      if (u.owner === owner) walkHome(s, u);
+      if (u.owner === owner) {
+        if (!u.hero.nemesis && aiWheel(s, owner, u)) continue;
+        walkHome(s, u);
+      }
       else if (isEnemy(s, owner, u.owner)) goTake(s, owner, u);
       continue;
     }
@@ -429,6 +441,7 @@ export const remountCost = (s: GameState): number => (s.mission || s.planet ? 0 
 
 /** The hero fields that belong to her tank (colours, repaint, give-away, the ability's run). */
 function leaveTank(h: HeroState): void {
+  delete h.wheel;
   delete h.ram;
   delete h.rammed;
   delete h.stood;
@@ -501,14 +514,21 @@ function aceAfootStep(s: GameState, u: Unit, h: HeroState): void {
       }
     } else h.caught = n;
   }
-  // Remounting: within ACE_REMOUNT_RANGE of her side's War Factory or Command Yard.
+  homeStep(s, u, h);
+}
+
+/**
+ * Remounting (A2, and A6 at the wheel of a borrowed tank), in place: within ACE_REMOUNT_RANGE of her side's War
+ * Factory or Command Yard the count runs to ACE_REMOUNT_TICKS, then she is in a new prototype (paid for in free play).
+ */
+function homeStep(s: GameState, u: Unit, h: HeroState): void {
   const home = s.buildings.some(b => remountsAt(b, u.owner) && distToBuilding(u.x, u.y, b) <= ACE_REMOUNT_RANGE);
   if (!home) {
     delete h.remount;
     return;
   }
   // A4: Major Kessel does not remount; home on foot, he gets away, to come back stronger.
-  if (h.nemesis === 'kessel') {
+  if (h.nemesis === 'kessel' && h.afoot) {
     u.hp = 0;
     u.taken = true;
     kesselEnds(s, 'escaped', 'Major Kessel has got away on foot. He will be back, and stronger.');
@@ -544,6 +564,12 @@ export function aceFreed(s: GameState, u: Unit): void {
 
 /** Back in a prototype tank, in place: on foot no more, full health for her level, the tank's fields fresh. */
 export function remount(s: GameState, u: Unit, h: HeroState): void {
+  // A6: the tank she borrowed is handed back beside her, as worn as it was.
+  if (h.wheel) {
+    const share = u.hp / Math.max(1, maxHpOf(u));
+    const [t] = placeUnits(s, u.owner, [h.wheel], u.x, u.y + 1);
+    if (t) t.hp = Math.max(1, Math.round(maxHpOf(t) * share));
+  }
   delete h.afoot;
   delete h.remount;
   delete h.caught;
@@ -962,3 +988,85 @@ function ramStep(s: GameState, u: Unit, h: HeroState, kill?: (v: Unit) => void):
 
 /** True while this unit is stunned by a ram (the unit loop, tick.ts, skips it). */
 export const stunned = (s: GameState, u: Unit): boolean => u.stun !== undefined && u.stun > s.tick;
+
+// ---------------------------------------------------------------------------------------------
+// A6: taking the wheel
+
+/** True for one of side `owner`'s tanks the Ace may climb into: a kind in ACE_WHEEL_KINDS, not a hero, in no squad, carrying no one, not driven by a Commando's crew (C3). */
+const wheelable = (v: Unit, owner: Owner): boolean => v.owner === owner && v.hp > 0 && ACE_WHEEL_KINDS.includes(v.kind) && !v.hero && v.squad === undefined && !v.carried?.length && !v.crewOf;
+
+/** The nearest such tank of hers within `r` of her, or undefined. */
+function wheelTarget(s: GameState, u: Unit, r = ACE_WHEEL_RANGE): Unit | undefined {
+  let best: Unit | undefined;
+  let bd = Infinity;
+  for (const v of s.units) {
+    if (!wheelable(v, u.owner) || Math.abs(v.x - u.x) > r || Math.abs(v.y - u.y) > r) continue;
+    const d = dist(u.x, u.y, v.x, v.y);
+    if (d <= r && d < bd) {
+      bd = d;
+      best = v;
+    }
+  }
+  return best;
+}
+
+/** Why side `side`'s Ace `id` cannot take the wheel now, or null. */
+export function wheelProblem(s: GameState, side: Owner, id: number): string | null {
+  const u = s.units.find(v => v.id === id);
+  if (!u || u.hp <= 0 || u.owner !== side || !isAce(u)) return 'Choose the Ace';
+  if (!u.hero!.afoot) return 'She takes the wheel only on foot';
+  if (!wheelTarget(s, u)) return `None of your tanks within ${ACE_WHEEL_RANGE} tiles`;
+  return null;
+}
+
+/**
+ * She climbs into the nearest of her side's tanks beside her, in place (check wheelProblem first): the tank leaves
+ * the field and she takes its place, its kind in `HeroState.wheel`, at its share of health on her own full health
+ * for that kind (her level and talents on its numbers).
+ */
+export function doWheel(s: GameState, side: Owner, id: number): void {
+  const u = s.units.find(v => v.id === id)!;
+  const v = wheelTarget(s, u)!;
+  const h = u.hero!;
+  const share = v.hp / Math.max(1, maxHpOf(v));
+  s.units = s.units.filter(x => x !== v);
+  delete h.afoot;
+  delete h.remount;
+  delete h.caught;
+  h.wheel = v.kind;
+  u.x = v.x;
+  u.y = v.y;
+  u.fx = v.fx;
+  u.fy = v.fy;
+  setMaxHp(u, heroMaxHp(s, u, h.level));
+  u.hp = Math.max(1, Math.round(maxHpOf(u) * share));
+  u.cooldown = 0;
+  u.order = { type: 'idle' };
+  u.path = [];
+  u.pathGoal = -1;
+  u.queue = [];
+  u.engage = 0;
+  tell(s, side, `The Ace has taken the wheel of a ${UNITS[v.kind].name}. Her prototype comes back only at home.`, 'good');
+}
+
+/**
+ * The computer's own Ace on foot (aceAi): one of its tanks within ACE_PLATOON_RANGE and nearer than home is
+ * climbed into, or walked to. True when it gave her an order.
+ */
+function aiWheel(s: GameState, owner: Owner, u: Unit): boolean {
+  if (wheelProblem(s, owner, u.id) === null) {
+    doWheel(s, owner, u.id);
+    return true;
+  }
+  const v = wheelTarget(s, u, ACE_PLATOON_RANGE);
+  if (!v) return false;
+  const home = homeFor(s, u);
+  if (home && distToBuilding(u.x, u.y, home) <= dist(u.x, u.y, v.x, v.y)) return false;
+  if (u.order.type === 'move' && Math.abs(u.order.x - v.x) < 1 && Math.abs(u.order.y - v.y) < 1) return true;
+  u.order = { type: 'move', x: v.x, y: v.y };
+  u.path = [];
+  u.pathGoal = -1;
+  u.queue = [];
+  u.engage = 0;
+  return true;
+}

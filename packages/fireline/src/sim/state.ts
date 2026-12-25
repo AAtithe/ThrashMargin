@@ -53,6 +53,7 @@ import {
   ACE_MARKS_MAX,
   ACE_REMOUNT_TICKS,
   ACE_CAPTURE_TICKS,
+  ACE_WHEEL_KINDS,
   CHARGE_FUSE,
   COMMANDO_SATCHELS,
   // heroes:E4.
@@ -1201,6 +1202,10 @@ function migrateAceHero(h: Partial<HeroState>, out: HeroState): void {
     delete out.shown;
     if (whole(h.remount, 1, ACE_REMOUNT_TICKS - 1)) out.remount = h.remount;
     if (whole(h.caught, 1, ACE_CAPTURE_TICKS - 1)) out.caught = h.caught;
+  } else if (typeof h.wheel === 'string' && ACE_WHEEL_KINDS.includes(h.wheel)) {
+    // A6: at the wheel of one of her side's tanks, counting toward her prototype at home.
+    out.wheel = h.wheel;
+    if (whole(h.remount, 1, ACE_REMOUNT_TICKS - 1)) out.remount = h.remount;
   }
   // A4: rivals sensed, a grudge, Major Kessel.
   if (Array.isArray(h.sensed) && h.sensed.length > 0 && h.sensed.length <= 8 && h.sensed.every(x => whole(x, 1, Number.MAX_SAFE_INTEGER))) out.sensed = h.sensed.slice();

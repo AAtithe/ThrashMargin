@@ -7,8 +7,8 @@ import { laySeaMineProblem } from '../sim/navalcommand';
 import { autoProblem, canHome } from '../sim/commands';
 import { canHunt, canScout } from '../sim/autoOrders';
 import { isAir } from '../sim/air';
-import { ACE_RAM_RANGE, ACE_RAM_SELF, ACE_RAM_SHARE, ACE_RAM_STUN_TICKS, ACE_DREAD_MARKS, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_REPAINT_TICKS, BUILDINGS, UNITS } from '../sim/rules';
-import { isAce, isTankKind, leads, paintProblem, platoonProblem, ramProblem } from '../sim/ace';
+import { ACE_WHEEL_RANGE, ACE_RAM_RANGE, ACE_RAM_SELF, ACE_RAM_SHARE, ACE_RAM_STUN_TICKS, ACE_DREAD_MARKS, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_REPAINT_TICKS, BUILDINGS, UNITS } from '../sim/rules';
+import { isAce, isTankKind, leads, paintProblem, platoonProblem, ramProblem, wheelProblem } from '../sim/ace';
 import type { Building, GameAction, GameState, Unit } from '../sim/types';
 // round7:structures begin.
 import { STRUCTURE_LEVELS } from '../sim/rules';
@@ -208,6 +208,21 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
     problem: (state, sel) => {
       const ace = sel.units.find(isAce);
       return ace ? ramProblem(state, 0, ace.id) : null;
+    },
+    noKey: true,
+  },
+  // The Ace on foot takes the wheel of one of your tanks beside her (ace.ts, A6).
+  {
+    id: 'wheel',
+    label: 'Take the wheel',
+    title: `On foot, the Ace climbs into the nearest of your tanks within ${ACE_WHEEL_RANGE} tiles and fights it as herself: her level, talents, marks and Overdrive on its numbers. Her prototype comes back only at home, where the tank is handed back.`,
+    action: (_state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace && ace.hero!.afoot ? { type: 'wheel', id: ace.id } : null;
+    },
+    problem: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace ? wheelProblem(state, 0, ace.id) : null;
     },
     noKey: true,
   },

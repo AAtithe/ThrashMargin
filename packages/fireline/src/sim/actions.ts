@@ -10,7 +10,7 @@ import { doLayMine, layMineProblem } from './armour';
 import { doLaySeaMine, laySeaMineProblem } from './navalcommand';
 import { cancelProject, doProject, projectProblem } from './production';
 // The Ace's kill marks: repainting.
-import { doPaint, doPlatoon, doRam, paintProblem, platoonProblem, ramProblem } from './ace';
+import { doPaint, doPlatoon, doRam, doWheel, paintProblem, platoonProblem, ramProblem, wheelProblem } from './ace';
 import {
   canAttack,
   canCancel,
@@ -264,6 +264,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (!Number.isInteger(a.id) || ramProblem(s, side, a.id) !== null) return s;
       const c = cloneState(s);
       doRam(c, side, a.id);
+      return c;
+    }
+    // The Ace on foot takes the wheel of one of her side's tanks (ace.ts, A6).
+    case 'wheel': {
+      if (!Number.isInteger(a.id) || wheelProblem(s, side, a.id) !== null) return s;
+      const c = cloneState(s);
+      doWheel(c, side, a.id);
       return c;
     }
     case 'power': {

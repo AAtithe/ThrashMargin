@@ -487,8 +487,8 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
 - [x] **A5 Ram and last stand.** In Overdrive, ram an enemy vehicle beside her (30% of its health, a
   two-second stun, 10% of hers), once per Overdrive. The first time she drops below 20% in a life, 15
   seconds of x1.3 damage, immune to dread, each kill restoring 10%. Built 2026-12-25 (§3.5 below).
-- [ ] **A6 Take the wheel.** On foot, climb into one of your own tanks beside her and fight it as the Ace
-  (her level, talents, marks and Overdrive on its stats). Her prototype comes back only at home.
+- [x] **A6 Take the wheel.** On foot, climb into one of your own tanks beside her and fight it as the Ace
+  (her level, talents, marks and Overdrive on its stats). Her prototype comes back only at home. Built 2026-12-25 (§3.6 below).
 
 ### 3.1 A1 as built
 
@@ -619,6 +619,25 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
   enemy Ace it knows in her last stand is singled out (`aceFocusBonus`), to finish her before her kills mend her.
 - **Screen.** A pulsing red ring round her in her last stand, a spinning star over a stunned vehicle; the hero bar
   reads "Ram ready" in Overdrive and "Last stand 12s"; the selection panel says the same. How to play has the rules.
+
+### 3.6 A6 as built
+
+- **The order.** `{type:'wheel', id}` (Take the wheel, shown with the Ace on foot): the nearest of her own side's
+  tanks within `ACE_WHEEL_RANGE` (1.6) of a kind in `ACE_WHEEL_KINDS` (the platoon's kinds less the Atomic Tank,
+  whose breach is keyed to its own kind), not a hero, in no squad, carrying no one. The tank leaves the field and
+  she takes its place with `HeroState.wheel` set to its kind; never an enemy's (the Commando's hijack stays the one
+  theft).
+- **As herself.** `unitSpecOf` gives a cached copy of that tank's spec under her name (`The Ace in a Battle Tank`),
+  so `heroMaxHp` puts her level and talents on its health; she comes in at the tank's share of health, with her
+  marks and Overdrive, and may paint, lead a platoon, duel and ram. Plain, the enemy sees the tank she drives
+  (`asSeen`), and the screen draws it (`aceLook`). Knocked out, she bails out again, marks halved again.
+- **Home.** The remount rule (A2) runs at the wheel too (`homeStep`): at home, after the count and the price, her
+  prototype comes back and the borrowed tank is handed back beside her at the share of health it had. Away from
+  home she keeps it.
+- **The computer.** Its Ace on foot climbs into one of its tanks within six tiles that is nearer than home, walking
+  to it first; Kessel never does (he walks home to get away). There is no new counter: an Ace at the wheel is
+  knocked out like any other.
+- **Saves.** A sound kind kept, never with `afoot`; her remount count kept at the wheel as on foot.
 
 ## 4. The field General (`src/sim/generals.ts`, `scripts/drive-general.ts`)
 
@@ -1100,3 +1119,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: A3 built (§3.3): the Ace's platoon, faster reloads, her target and her Overdrive for up to three tanks, leaderless wavering when she is knocked out; four sections in `drive-ace.ts`.
 - 2026-12-25: A4 built (§3.4): rival Aces sense each other, duel and hold grudges; Major Kessel in Convoy North and the Bastion Line, carried in the campaign save; six sections in `drive-ace.ts`.
 - 2026-12-25: A5 built (§3.5): the Ace's ram in Overdrive with its stun, and her last stand; four sections in `drive-ace.ts`.
+- 2026-12-25: A6 built (§3.6): the Ace on foot takes the wheel of one of her own tanks, her prototype back only at home; four sections in `drive-ace.ts`.
