@@ -146,6 +146,8 @@ body {
     transform: translateY(calc(100% + 1.2rem));
   }
   .niccolo-launcher { font-size: 0.75rem !important; padding: 0 0.6rem !important; }
+}
+@media (max-width: 720px), (max-height: 500px) {
   /*
    * The header packs into as few lines as fit, every line of it being a line of chart lost: the
    * action row dissolves (display: contents) so the title and the chapter share a line, the clock
@@ -163,6 +165,19 @@ body {
   .niccolo-rail-label { display: none !important; }
   .niccolo-hide-phone { display: none !important; }
   .niccolo-phone-only { display: inline !important; }
+}
+/*
+ * A phone on its side: the header above, the portal bar's list of games and the tabs took 280 of 390px
+ * and left the chart a 110px strip. While a game is on, the bar keeps its first line (its name leads to
+ * every game), and the clock shares a line with the rest.
+ */
+@media (max-height: 500px) {
+  .portal-nav:has(~ .niccolo-game-header) .ts-games { display: none; }
+  .portal-nav:has(~ .niccolo-game-header) { padding-block: 0.2rem; }
+}
+@media (max-height: 500px) and (min-width: 721px) {
+  .niccolo-game-header h1 { flex: 0 1 auto; }
+  .niccolo-clock { flex: 1 1 auto; }
 }
 .niccolo-phone-only { display: none; }
 

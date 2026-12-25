@@ -326,6 +326,8 @@ interface MapViewProps {
   previewedCityId?: string | null;
   /** Screen pixels covered by panels floating over the chart; fitting and panning avoid them. */
   inset?: { left: number; right: number; bottom: number };
+  /** A city the guided tour is asking the player to tap: brought clear of everything over the chart. */
+  revealCityId?: string | null;
 }
 
 /** Fog by information age: fresh news reads solid, old or absent news fades the city out. */
@@ -390,6 +392,7 @@ export default function MapView({
   cityInfoAge,
   previewedCityId,
   inset,
+  revealCityId,
 }: MapViewProps) {
   const selected = vessels.find(v => v.id === selectedVesselId) ?? null;
   const [hoveredVesselId, setHoveredVesselId] = useState<string | null>(null);
@@ -533,10 +536,10 @@ export default function MapView({
     if (pointers.current.size === 0) setIsDragging(false);
   };
 
-  // A city newly previewed that sits under a panel or off the pane is brought into the open part.
-  useEffect(() => {
-    if (!previewedCityId || scale <= 0) return;
-    const city = findCity(previewedCityId);
+  /** Brings a city that sits under a panel, within `top` pixels of the pane's top, or off the pane into the open part. */
+  const bringIntoView = (cityId: string | null | undefined, top: number) => {
+    if (!cityId || scale <= 0) return;
+    const city = findCity(cityId);
     if (!city) return;
     const p = cityPoint(city);
     setView(prev => {
@@ -547,15 +550,25 @@ export default function MapView({
       while (mid - sx > span / 2) sx += span;
       const sy = prev.panY + p.y * prev.zoom;
       const margin = 50 / scale;
-      if (sx > insetU.l + margin && sx < vbWidth - insetU.r - margin && sy > margin && sy < VB_HEIGHT - insetU.b - margin) return prev;
+      if (sx > insetU.l + margin && sx < vbWidth - insetU.r - margin && sy > top / scale && sy < VB_HEIGHT - insetU.b - margin) return prev;
       return {
         zoom: prev.zoom,
         panX: wrapPanX(mid - p.x * prev.zoom, prev.zoom),
-        panY: clampPanY((VB_HEIGHT - insetU.b) / 2 - p.y * prev.zoom, prev.zoom),
+        panY: clampPanY((VB_HEIGHT - insetU.b + (top - 50) / scale) / 2 - p.y * prev.zoom, prev.zoom),
       };
     });
+  };
+  useEffect(() => {
+    bringIntoView(previewedCityId, 50);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewedCityId]);
+  // The buttons that open the panels stand over the chart's top corners, 50px deep, and on a short
+  // screen the default framing can put a city right under one: the tour then asked for a tap on
+  // Antwerp that landed on "Objectives & counsel". Again if the pane changes size (a phone turned).
+  useEffect(() => {
+    bringIntoView(revealCityId, 74);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealCityId, scale, size.w]);
 
   /** The copies of the world the pane can currently see, as offsets in chart units. */
   const copies = (() => {
