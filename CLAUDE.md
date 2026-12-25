@@ -367,6 +367,14 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (`holdUntil`, `chargeUntil`) are read only where they exist, so battles without Generals replay unchanged.
   The computer's use and its answer to a seen Charge are in `aiGeneralOrders.ts`; the Grand War lobby's
   Generals switch brings the field General without doctrines. Tested in `scripts/drive-general.ts`.
+- **Fireline's right bar never scrolls** (`fireline-heroes-design.md` §6, `src/game/RightBar.tsx`): Tech tree
+  button, Credits and Power, a status line per mode gauge (at most two), Build and its queue, the radar, and
+  a tabbed deck (Selection, Forces, Status) taking the rest. `useDeckFit` folds the deck before paint
+  (compact rows, a smaller radar, the selection split into Units, Orders and Info, then pages): never add a
+  scroll box or a block that only fits by scrolling. Grand War's tour ids live on its status line. Run
+  `node scripts/tours/fireline-sidebar.cjs` (inside `npm run tours -- fireline`) after touching the bar
+  or the selection panel. The Tech tree button's news rules are pure (`src/game/techNews.ts`, tested in
+  `scripts/drive-technews.ts`); V opens the tree docked on the right on the advisor's suggestion.
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

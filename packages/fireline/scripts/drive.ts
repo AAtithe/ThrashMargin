@@ -115,6 +115,8 @@ import { sections as doubleSections } from './drive-double';
 import { sections as forgedSections } from './drive-forged';
 // Heroes rework F1 and F7 (fireline-heroes-design.md §4): the field General's orders, and the Grand War switch.
 import { sections as generalOrderSections } from './drive-general';
+// fireline-heroes-design.md section 6: the Tech tree button's news and the advisor's research.
+import { sections as techNewsSections } from './drive-technews';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -3390,6 +3392,8 @@ if (!CAMPAIGN_ONLY) {
     ...forgedSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Heroes rework F1 and F7: the field General's orders (fireline-heroes-design.md §4), from scripts/drive-general.ts.
     ...generalOrderSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // The battle screen (fireline-heroes-design.md §6): the Tech tree button's news, from scripts/drive-technews.ts.
+    ...techNewsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

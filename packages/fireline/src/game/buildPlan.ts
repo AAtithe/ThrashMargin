@@ -3,9 +3,11 @@
  * they give, where each item sits (buildable now, one step away, later), unit roles and counters,
  * and the advisor's one suggestion. Pure: reads the battle, changes nothing. No clock, no dice.
  */
-import { BUILDINGS, DAMAGE_VS, PRODUCER, UNITS, hitsAir, hitsGround, hitsNaval, type Armor, type BuildingKind, type Category, type UnitKind } from '../sim/rules';
+import { BATTLE_LINES, BUILDINGS, DAMAGE_VS, PRODUCER, UNITS, UPGRADES, UPGRADE_ORDER, hitsAir, hitsGround, hitsNaval, type Armor, type BuildingKind, type Category, type UnitKind, type UpgradeId } from '../sim/rules';
+import { linesFor } from '../sim/fortify';
+import { researchProblem } from '../sim/research';
 import { factionOf, unitSpecFor } from '../sim/specs';
-import { hasBuilding, powerOf, researchMissing, techAllowed, unlocked } from '../sim/state';
+import { hasBuilding, powerOf, researchMissing, researchModeOf, techAllowed, unlocked } from '../sim/state';
 import type { GameState } from '../sim/types';
 import { hasSea, menuFor, tabsFor, type Tab } from './Sidebar';
 
@@ -261,14 +263,26 @@ export const ARMOR_WORDS: Record<Armor, string> = {
 // ---- Advisor ------------------------------------------------------------------------------------
 
 export interface Advice {
-  kind: Kind;
-  tab: Category;
+  /** A structure or unit, or (on the Research tab) an upgrade. */
+  kind: Kind | UpgradeId;
+  tab: Category | 'research';
   reason: string;
 }
 
 /**
+ * The upgrade the advisor would research next, or null: the first that can start now, in the
+ * Research tab's own order (each line's marks in a lines battle; never a doctrine, which is a choice).
+ */
+export function researchPick(state: GameState): UpgradeId | null {
+  if (!hasBuilding(state, 0, 'researchlab') || state.players[0].research) return null;
+  const order: UpgradeId[] = researchModeOf(state) === 'lines' ? linesFor(state).flatMap(l => [...BATTLE_LINES[l].marks]) : UPGRADE_ORDER;
+  return order.find(id => researchProblem(state, 0, id) === null) ?? null;
+}
+
+/**
  * One sensible next item, or null. Only something buildable now, allowed in this battle and not
- * already queued; a structure only while no structure is under way.
+ * already queued; a structure only while no structure is under way; an upgrade only while the Lab
+ * is idle and it can start now.
  */
 export function advise(state: GameState, seen: Readonly<Record<string, number>>): Advice | null {
   const p = state.players[0];
@@ -312,6 +326,11 @@ export function advise(state: GameState, seen: Readonly<Record<string, number>>)
       return null;
     },
     () => (!own('factory') ? build('factory', 'No war factory: no tanks, and no more haulers.') : null),
+    // U2.4 (fireline-heroes-design.md): an idle Research Lab, so "Research ready" has an item to point at.
+    () => {
+      const id = researchPick(state);
+      return id ? { kind: id, tab: 'research', reason: `The Research Lab is idle. ${UPGRADES[id].blurb}` } : null;
+    },
     () => (p.credits >= 2500 && !own('techcentre') ? build('techcentre', 'Credits are piling up: a Tech Centre opens stronger units.') : null),
   ];
   for (const t of tips) {

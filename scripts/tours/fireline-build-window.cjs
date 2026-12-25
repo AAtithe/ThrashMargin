@@ -29,7 +29,10 @@
  * - the window is docked against the rail at the battlefield's top, inside it, never over the sidebar;
  * - pinned items sit in the rail, under the lists, where the window never covers them;
  * - Research is on the rail before its Lab, greyed, and opens on the way to one (Structures, Intel and Tech);
- * - no sideways scroll in the window at 1280 by 720, in either view.
+ * - no sideways scroll in the window at 1280 by 720, in either view;
+ * - the Tech tree button (checkTechButton): lit by a Generator ("New: Refinery"), V opening the window
+ *   on the right with the advised card ringed, opening clearing it, Build moving it left, and the
+ *   guided tour's card clear of it.
  * No page or console errors.
  */
 const path = require('path');
@@ -499,6 +502,7 @@ async function checkBuildWindow(browser, base, problems, out) {
     await page.locator('#fl-view-build').click();
 
     for (const e of errors) await fail(e);
+    await checkTechButton(browser, base, fail);
   } catch (e) {
     // Playwright's first line says only what timed out; the call log names the locator.
     const lines = String(e.stack || e.message).split('\n');
@@ -509,7 +513,139 @@ async function checkBuildWindow(browser, base, problems, out) {
   }
 }
 
-module.exports = { checkBuildWindow };
+/**
+ * The Tech tree button (fireline-heroes-design.md section 6, U2.5): nothing lit at battle load; a
+ * Generator placed lights "New: Refinery"; V opens the window docked on the right against the bar,
+ * in tree view without changing the saved view, with the advised card ringed, focused and in view and
+ * the suggestion in its header; opening clears the button; Build moves the window left. And the guided
+ * tour's card keeps clear of the right-docked window.
+ */
+async function checkTechButton(browser, base, fail0) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const fail = async msg => fail0(`Tech tree button: ${msg}`);
+  const errors = [];
+  page.on('pageerror', e => errors.push('page error: ' + e.message));
+  const until = async (fn, ms = 5000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await fn()) return true;
+      await sleep(100);
+    }
+    return false;
+  };
+  const battle = (id, ready) =>
+    page.evaluate(
+      async ([id, ready]) => {
+        const st = await import('/src/sim/state.ts');
+        const s = st.createInitialState(id, 'Tech tree button', { seed: 'tech-button', createdAt: 0, setup: { tech: 'advanced', map: 'plains', credits: 5000 } });
+        if (ready) s.players[0].queues.building = [{ kind: 'power', progress: st.buildTicksFor(s, 0, 'power') }];
+        localStorage.setItem('fireline_save_' + id, JSON.stringify(s));
+        localStorage.setItem('fireline_saves', JSON.stringify([{ id, name: 'Tech tree button', turn: 0, status: 'active', savedAt: Date.now() }]));
+      },
+      [id, ready],
+    );
+  const lit = () => page.locator('#fl-tech-open').getAttribute('data-news');
+  const side = () => page.locator('#fl-build-window').getAttribute('data-side').catch(() => null);
+  try {
+    await page.goto(base + '/');
+    await page.evaluate(u => {
+      localStorage.setItem('tm_user', u);
+      localStorage.setItem('fireline_tour_seen', '1');
+      localStorage.setItem('fl_build_view', 'build');
+    }, USER);
+    await battle('tech-button', true);
+    await page.goto(`${base}/game/tech-button`);
+    await page.locator('#fl-tech-open').waitFor();
+    if ((await lit()) !== '0') await fail('lit at battle load');
+
+    // The ready Generator, placed from the strip with the window closed.
+    await page.getByTestId('strip-building').click();
+    await until(async () => (await page.locator('#fl-battlefield').getAttribute('data-placing')) === 'power');
+    const field = await page.locator('#fl-battlefield').boundingBox();
+    let placed = false;
+    for (let r = 40; r < 360 && !placed; r += 24)
+      for (let a = 0; a < 6.28 && !placed; a += 0.5) {
+        const x = field.x + field.width / 2 + r * Math.cos(a);
+        const y = field.y + field.height / 2 + r * Math.sin(a);
+        if ((await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [x, y])) !== 'fl-battlefield') continue;
+        await page.mouse.move(x, y);
+        await sleep(60);
+        if ((await page.locator('#fl-battlefield').getAttribute('data-placement')) === 'ok') {
+          await page.mouse.click(x, y);
+          placed = true;
+        }
+      }
+    if (!placed) await fail('found nowhere to place the Generator');
+    if (!(await until(async () => (await lit()) === '1', 3000))) await fail('placing a Generator did not light the button');
+    const text = (await page.locator('#fl-tech-open').textContent()) || '';
+    if (!/New: Refinery/.test(text)) await fail(`the lit button says "${text.trim()}", not "New: Refinery"`);
+    if (!/Refinery/.test((await page.locator('#fl-tech-open').getAttribute('aria-label')) || '')) await fail('the button\'s label does not list the Refinery');
+
+    // V: the window on the right, in tree view, the advised card ringed, focused and in view.
+    await page.keyboard.press('v');
+    if (!(await until(async () => (await side()) === 'right'))) await fail('V did not open the window on the right');
+    else {
+      await sleep(400);
+      const win = await page.locator('#fl-build-window').boundingBox();
+      const aside = await page.locator('aside').boundingBox();
+      if (Math.abs(win.x + win.width - aside.x) > 2) await fail(`the window is not docked against the bar (${Math.round(win.x + win.width)} against ${Math.round(aside.x)})`);
+      const rail = await page.getByTestId('build-rail').boundingBox();
+      if (win.x < rail.x + rail.width - 1) await fail('the right window reaches over the build rail');
+      if ((await page.locator('#fl-view-tree').getAttribute('aria-pressed')) !== 'true') await fail('the right window is not in tree view');
+      if ((await page.evaluate(() => localStorage.getItem('fl_build_view'))) !== 'build') await fail('opening the tech tree changed the saved view');
+      const suggest = (await page.getByTestId('tech-suggest').textContent().catch(() => '')) || '';
+      if (!/Suggested next: /.test(suggest)) await fail(`no suggestion in the window's header ("${suggest}")`);
+      const ring = await page.evaluate(() => {
+        const el = document.querySelector('#fl-build-window [data-suggest="1"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const body = document.querySelector('[data-testid="build-window-body"]').getBoundingClientRect();
+        return { id: el.id, focused: el === document.activeElement || el.contains(document.activeElement), inView: r.top >= body.top - 1 && r.bottom <= body.bottom + 1 && r.left >= body.left - 1 && r.right <= body.right + 1 };
+      });
+      const named = suggest.match(/Suggested next: ([^.]+)\./);
+      if (!ring) await fail('no card ringed in the right window');
+      else {
+        if (!ring.focused) await fail(`the ringed card (${ring.id}) does not have focus`);
+        if (!ring.inView) await fail(`the ringed card (${ring.id}) is not in view`);
+        const name = named ? await page.evaluate(id => document.getElementById(id)?.textContent || '', ring.id) : '';
+        if (named && !name.includes(named[1])) await fail(`the ringed card (${ring.id}) is not the suggestion (${named[1]})`);
+      }
+      if ((await lit()) !== '0') await fail('opening the tree did not clear the button');
+      // Build moves it left, still open.
+      await page.locator('#fl-build-open').click();
+      if (!(await until(async () => (await side()) === 'left'))) await fail('Build did not move the window left');
+      await page.keyboard.press('Escape');
+      await until(async () => (await page.locator('#fl-build-window').count()) === 0);
+      // The button opens it again, and closes it.
+      await page.locator('#fl-tech-open').click();
+      if (!(await until(async () => (await side()) === 'right'))) await fail('the Tech tree button did not open the window on the right');
+      await page.locator('#fl-tech-open').click();
+      if (!(await until(async () => (await page.locator('#fl-build-window').count()) === 0))) await fail('the Tech tree button did not close its window');
+    }
+
+    // The guided tour's card, clear of the right-docked window.
+    await page.evaluate(() => localStorage.removeItem('fireline_tour_seen'));
+    await battle('tech-button-tour', false);
+    await page.goto(`${base}/game/tech-button-tour`);
+    await page.locator('[data-tour-step]').waitFor({ timeout: 8000 });
+    await page.keyboard.press('v');
+    if (!(await until(async () => (await side()) === 'right'))) await fail('V did not open the window during the guided tour');
+    else {
+      await sleep(400);
+      const card = await page.locator('[data-tour-step]').boundingBox();
+      const win = await page.locator('#fl-build-window').boundingBox();
+      if (card && win && card.x < win.x + win.width && win.x < card.x + card.width && card.y < win.y + win.height && win.y < card.y + card.height) await fail('the guided tour\'s card lies over the right-docked window');
+    }
+    for (const e of errors) await fail(e);
+  } catch (e) {
+    await fail('driver crashed: ' + String(e.message).split('\n')[0]);
+  } finally {
+    await ctx.close();
+  }
+}
+
+module.exports = { checkBuildWindow, checkTechButton };
 
 if (require.main === module) {
   const { chromium } = require('playwright');

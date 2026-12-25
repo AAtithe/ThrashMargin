@@ -27,6 +27,9 @@ export const KEY_COMMANDS: KeyCommand[] = [
   { id: 'genHold', label: 'General: Hold the line', key: '[' },
   { id: 'genCharge', label: 'General: Charge', key: ']' },
   { id: 'genRally', label: 'General: Rally', key: '\\' },
+  // fireline-heroes-design.md U2.1. V is also the fourth hero where heroes are in play; there the hero
+  // keeps it while a fourth hero stands, and V opens the tree otherwise.
+  { id: 'techtree', label: 'Open the tech tree', key: 'v' },
 ];
 
 /** Keys a command may not take: modifiers, the arrows, digits (groups) and the handler's fixed keys. */
@@ -80,6 +83,6 @@ export function clashOf(id: string, key: string, b: KeyBindings): string | null 
   const k = key.toLowerCase();
   for (const c of KEY_COMMANDS) if (c.id !== id && keyFor(c.id, b) === k) return c.label;
   if (BUILD_KEY_SET.has(k)) return 'a build key (it will no longer build)';
-  if (['z', 'x', 'c', 'v'].includes(k)) return 'a hero key';
+  if (['z', 'x', 'c', 'v'].includes(k) && !(id === 'techtree' && k === 'v')) return 'a hero key';
   return null;
 }
