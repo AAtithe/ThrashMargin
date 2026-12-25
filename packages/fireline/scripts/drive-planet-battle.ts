@@ -95,12 +95,14 @@ const preRound6 = (s: GameState): GameState => {
   if (s.units.some(u => u.kind === 'general' || u.squad !== undefined)) throw new Error('a General or a squad member on the field');
   if (s.buildings.some(b => b.kind === HERO_ACADEMY)) throw new Error('a Command Academy on the field');
   if (!s.setup) return { ...s, players };
-  const { factions, heroes, generals, generalPicks, generalCommand, industry, supply, territory, production, upkeep, seasons, chains, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...setup } = s.setup;
+  const { factions, heroes, generals, generalPicks, generalCommand, commandPost, industry, supply, territory, production, upkeep, seasons, chains, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...setup } = s.setup;
   // Long-game plans (2026-12-12): off, with no remembered foe, in these setups; the earlier battle exactly.
   if (longPlans !== undefined && longPlans !== false) throw new Error('setup long-game plans on');
   if (foe !== undefined && foe !== null) throw new Error('setup remembers a foe');
   // Doctrine Generals' command (fireline-heroes-design.md §5): never in a planet battle; off is the earlier battle exactly.
   if (generalCommand !== undefined && generalCommand !== false) throw new Error('setup Generals\' command on');
+  // The field General's command post (F5, setup.commandPost): never in a planet battle; off is the earlier battle exactly.
+  if (commandPost !== undefined && commandPost !== false) throw new Error('setup command post on');
   // Production chains (2026-12-18): never in a planet battle; off is the earlier battle exactly.
   if (chains !== undefined && chains !== false) throw new Error('setup production chains on');
   // Air Command (round 9): never in a planet battle; off is the earlier battle exactly.
