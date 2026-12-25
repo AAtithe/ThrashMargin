@@ -1,4 +1,5 @@
 import { aiDefuse } from './commandos';
+import { aiRebuild } from './bridges';
 import { doctrinePlan } from './aiDoctrine';
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
 import { CHAIN_BUILDINGS } from './chains';
@@ -338,6 +339,8 @@ export function runAi(s: GameState, owner: Owner): void {
     aceAi(s, owner);
     // The Commando's charges (commandos.ts, C1): a soldier sent to defuse one it has seen. A no-op without charges.
     aiDefuse(s, owner);
+    // heroes:E4. A blown bridge near home: its Engineer or Pioneers rebuild it (bridges.ts). A no-op until one is blown.
+    aiRebuild(s, owner);
   }
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
   openingGuard(s, owner);

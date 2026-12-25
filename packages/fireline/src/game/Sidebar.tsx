@@ -17,6 +17,7 @@ import { aceShown, asSeen } from '../sim/ace';
 import { abilityProblem } from '../sim/mission';
 import { Button } from '../lib/Kit';
 import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf } from '../sim/commandos';
+import { taskLine } from '../sim/bridges';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
 import { foodStore, munitionsStore, productionOn, projectProblem } from '../sim/production';
@@ -1887,6 +1888,12 @@ export function SelectionPanel({
           {units.some(u => u.auto === 'hunt') &&
             (units.some(u => u.auto === 'hunt' && u.autoGoal !== undefined) ? 'Hunting enemy structures. ' : 'Hunting: no enemy structures found yet, waiting. ')}
           Any other order, or Stop, ends it.
+        </span>
+      )}
+      {/* heroes:C2/E4/C5. A job at a point: a bridge blown or rebuilt, a tripwire laid, a defusal (bridges.ts). */}
+      {one && mine && one.task && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="unit-task">
+          {taskLine(one)}. Any other order stops it.
         </span>
       )}
       {/* The Commando's satchels, charges and Detonate (commandos.ts, C1). */}

@@ -29,6 +29,7 @@
 // heroes:F2. Its Spy goes for a ranked General first.
 import { generalRankOf } from './generalRank';
 import { commandoRescue } from './aiPrisoners';
+import { aiBridgeTarget, doTask, spanCentre } from './bridges';
 import { canQueue, doAttack, doMove, doQueue } from './commands';
 import { assassinTarget } from './spies';
 import { aceKnown } from './ace';
@@ -207,8 +208,23 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
       // arrives, when they have waited long enough, when he is hurt or when they are being defused.
       if (u.hero.active?.kind === 'plant') continue;
       if (aiCommandoDetonate(s, owner, u, mem.waveIds)) doAbility(s, owner, u.id);
+      // heroes:C2. On his way to a bridge, or with a charge on one: he waits for them to come on to it.
+      if (u.task) continue;
       const set = liveCharges(s, u);
       const satchels = satchelsOf(u);
+      if (set.some(c => c.span !== undefined)) {
+        if (u.order.type === 'idle') waitBy(s, owner, u, set, home);
+        continue;
+      }
+      // heroes:C2. An enemy wave of AI_BRIDGE_WAVE or more coming over a bridge toward home: he blows it first.
+      if (!e && satchels > 0 && u.hp >= maxHpOf(u) * 0.45) {
+        const tile = aiBridgeTarget(s, owner, home, u);
+        if (tile >= 0) {
+          const c = spanCentre(s, tile);
+          doTask(s, owner, [u.id], c.x, c.y, 'bridge');
+          continue;
+        }
+      }
       // Another structure close by, unguarded and not yet charged, while he has a satchel and room to plant.
       const another = (near: Pt) =>
         satchels > 0 && set.length < AI_CHARGES

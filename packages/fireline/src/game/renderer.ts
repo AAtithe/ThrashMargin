@@ -1,6 +1,7 @@
 import { chargesSeenBy } from '../sim/commandos';
 // heroes:E3.
 import { rigsSeenBy } from '../sim/engineers';
+import { brokenSet } from '../sim/bridges';
 import { chainsOn, chainWorking } from '../sim/chains';
 import { fuelMaxOf } from '../sim/air';
 import { distToBuilding, dockTile } from '../sim/grid';
@@ -753,6 +754,34 @@ export class Renderer {
         ctx.stroke();
         ctx.setLineDash([]);
         flag(ctx, b.rally.x * TILE, b.rally.y * TILE);
+      }
+    }
+    // heroes:C2. Blown bridges (bridges.ts): the deck gone, the gorge open beneath, splintered timber at the
+    // edges. Drawn over the painted ground, which never changes (the tiles string keeps its 'b').
+    if (cur.brokenBridges?.length) {
+      const gone = brokenSet(cur)!;
+      for (const k of cur.brokenBridges) {
+        const x = (k % MAP_W) * TILE;
+        const y = Math.floor(k / MAP_W) * TILE;
+        if (!inView(x + TILE / 2, y + TILE / 2, TILE)) continue;
+        const g = ctx.createLinearGradient(x, y, x, y + TILE);
+        g.addColorStop(0, '#0e0f10');
+        g.addColorStop(1, '#262a2c');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, TILE, TILE);
+        // Splinters where the deck broke off: on each edge that meets ground or a standing deck.
+        ctx.fillStyle = '#6b4f2e';
+        const r = (k * 2654435761) >>> 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const n = k + dx + dy * MAP_W;
+          if (gone.has(n) || cur.tiles[n] === 'v') continue;
+          for (let i = 0; i < 3; i++) {
+            const o = ((r >> (i * 5 + (dx + 2) * 3 + (dy + 2))) & 15) / 16;
+            const len = 3 + ((r >> (i * 3)) & 3) * 2;
+            if (dx !== 0) ctx.fillRect(dx > 0 ? x + TILE - len : x, y + 4 + o * (TILE - 10), len, 2);
+            else ctx.fillRect(x + 4 + o * (TILE - 10), dy > 0 ? y + TILE - len : y, 2, len);
+          }
+        }
       }
     }
     // The Commando's remote charges (commandos.ts, C1): ours always, an enemy's on our structures only

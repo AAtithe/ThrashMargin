@@ -2640,6 +2640,20 @@ export const DETONATE_VALUE = 2000;
 export const RIG_FRIENDLY_TRUST = 10;
 // heroes:E6 end.
 /**
+ * heroes:C2. Blowing bridges (bridges.ts, fireline-heroes-design.md §1 C2; vast maps, the only size with
+ * bridges). Told to a bridge (the `task` order), the Commando walks onto it and plants a charge in
+ * CHARGE_PLANT_TICKS, a satchel spent; Detonate sets it off with his others. The whole span (the bridge
+ * tiles joined to it four ways) goes into `s.brokenBridges` and is read as ravine from then on; every
+ * ground unit on it dies. E4: an Engineer hero or Pioneers told to a broken span rebuild it in
+ * BRIDGE_REPAIR_TICKS standing beside it. The computer's Commando blows a bridge in front of an enemy
+ * wave of AI_BRIDGE_WAVE ground units or more within AI_BRIDGE_WATCH tiles of it.
+ */
+export const BRIDGE_REPAIR_TICKS = 400;
+/** How close to a span's tile the rebuilder must stand (and the Commando to plant on it). */
+export const BRIDGE_REACH = 1.5;
+export const AI_BRIDGE_WAVE = 6;
+export const AI_BRIDGE_WATCH = 16;
+/**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
  *

@@ -21,9 +21,14 @@ import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { heroPlan } from '../src/sim/aiHeroes';
 import { aiDefuse, chargeSeen, satchelsMax } from '../src/sim/commandos';
+import { aiBridgeTarget, aiRebuild, doTask, spanOf } from '../src/sim/bridges';
+import { findPath, occupancy, passable } from '../src/sim/grid';
+import { packBroken, packState, unpackBroken } from '../src/sim/pack';
 import { buildingCentre, dist } from '../src/sim/grid';
 import { abilityCooldown, abilityProblem, doAbility } from '../src/sim/mission';
 import {
+  AI_BRIDGE_WAVE,
+  BRIDGE_REPAIR_TICKS,
   BUILDINGS,
   CHARGE_PLANT_TICKS,
   CHARGE_SPOT_RANGE,
@@ -391,6 +396,261 @@ function computerTests(ok: Ok): void {
   ok(!!hq0, 'scene');
 }
 
+// ---- C2 and E4: bridges (bridges.ts) ------------------------------------------------------------
+
+/**
+ * A vast battle with heroes, no units, and a span chosen whose two ends are walkable ground across a
+ * ravine: `from` and `to` are the tiles just off its ends, `mid` its middle tile.
+ */
+function bridgeScene(seed = 'bridge') {
+  const s = createInitialState(seed, seed, { seed, createdAt: 0, setup: { ...SETUP, size: 'vast' } });
+  s.units = [];
+  const W = s.mapW;
+  const walk = (k: number) => k >= 0 && k < s.tiles.length && (s.tiles[k] === 'g' || s.tiles[k] === 'd' || s.tiles[k] === 'p');
+  const hqs = s.buildings.filter(b => b.kind === 'hq').map(buildingCentre);
+  const tried = new Set<number>();
+  for (let k = 0; k < s.tiles.length; k++) {
+    if (s.tiles[k] !== 'b' || tried.has(k)) continue;
+    const span = spanOf(s, k);
+    for (const t of span) tried.add(t);
+    const xs = span.map(t => t % W);
+    const ys = span.map(t => Math.floor(t / W));
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    let sides = 0;
+    let ends = 0;
+    for (let y = y0; y <= y1; y++) sides += (s.tiles[y * W + x0 - 1] === 'v' ? 1 : 0) + (s.tiles[y * W + x1 + 1] === 'v' ? 1 : 0);
+    for (let x = x0; x <= x1; x++) ends += (s.tiles[(y0 - 1) * W + x] === 'v' ? 1 : 0) + (s.tiles[(y1 + 1) * W + x] === 'v' ? 1 : 0);
+    const vertical = sides >= ends;
+    const mx = Math.floor((x0 + x1) / 2);
+    const my = Math.floor((y0 + y1) / 2);
+    const from = vertical ? (y0 - 1) * W + mx : my * W + x0 - 1;
+    const to = vertical ? (y1 + 1) * W + mx : my * W + x1 + 1;
+    if (span.length < 3 || !walk(from) || !walk(to) || (vertical ? y1 - y0 : x1 - x0) < 1) continue;
+    const c = { x: (mx + 0.5), y: (my + 0.5) };
+    if (hqs.some(h => dist(h.x, h.y, c.x, c.y) < 30)) continue;
+    // The crossing must be a real one: without the span, the far end is a long way round.
+    const occ = occupancy(s);
+    const path = findPath(s, occ, from, to);
+    if (!path.length || path[path.length - 1] !== to || path.length > 4) continue;
+    return { s, span, from, to, mid: my * W + mx, vertical, W };
+  }
+  throw new Error('no bridge');
+}
+
+const at = (W: number, k: number) => ({ x: (k % W) + 0.5, y: Math.floor(k / W) + 0.5 });
+
+function bridgeTests(ok: Ok): void {
+  const { s, span, from, to, mid, W } = bridgeScene();
+  const f = at(W, from);
+  const m = at(W, mid);
+  const com = hero(addUnit(s, 0, 'commando', f.x, f.y));
+  com.stance = 'hold';
+  // Refused: not a bridge; a rifleman with nothing to do on it.
+  const rif0 = addUnit(s, 0, 'rifleman', f.x, f.y);
+  const off = at(W, from + (from - to > 0 ? 1 : -1) * (Math.abs(from - to) >= W ? W : 1) * 3);
+  ok(processAction(s, { type: 'task', ids: [com.id], x: off.x, y: off.y, act: 'bridge' }) === s, 'the bridge order off a bridge is refused (the same state)');
+  ok(processAction(s, { type: 'task', ids: [rif0.id], x: m.x, y: m.y, act: 'bridge' }) === s, 'a rifleman with no charge to defuse there is refused');
+  ok(processAction(s, { type: 'task', ids: [com.id], x: m.x, y: m.y, act: 'junk' as 'bridge' }) === s, 'an unknown job is refused');
+  s.units = s.units.filter(u => u.id !== rif0.id);
+  // He walks onto it and plants.
+  const go = processAction(s, { type: 'task', ids: [com.id], x: m.x, y: m.y, act: 'bridge' });
+  ok(go !== s && uOf(go, com.id).task?.act === 'blow', 'the Commando takes the bridge order: to blow it');
+  const set = tickUntil(go, x => (x.charges ?? []).length > 0, 400);
+  const c = (set.charges ?? [])[0];
+  ok(!!c && c.span !== undefined && span.includes(c.span) && c.b === 0, `a charge is set on the bridge (tick ${set.tick - go.tick})`);
+  ok(uOf(set, com.id).hero!.satchels === COMMANDO_SATCHELS - 1 && !uOf(set, com.id).task, 'a satchel spent, the job done');
+  ok(processAction(set, { type: 'task', ids: [com.id], x: m.x, y: m.y, act: 'bridge' }) === set, 'a second charge on the same bridge is refused');
+  // A hit stops the plant.
+  {
+    const h = tickUntil(go, x => (uOf(x, com.id).task?.n ?? 0) > 2, 400);
+    uOf(h, com.id).hp -= 5;
+    const x = tick(h, CHARGE_PLANT_TICKS);
+    ok(!(x.charges ?? []).length && x.log.some(l => /was hit: the charge is not set/.test(l.text)), 'a hit stops the plant on a bridge');
+  }
+  // Enemy troops on the span, ours walking off it; then Detonate.
+  const d = copy(set);
+  const v1 = addUnit(d, 1, 'rifleman', m.x, m.y);
+  const v2 = addUnit(d, 1, 'tank', at(W, span[0]).x, at(W, span[0]).y);
+  const k = uOf(d, com.id);
+  const back = at(W, from - (to - from) * 3 > 0 ? from - Math.sign(to - from) * (to - from > W - 1 ? W : 1) * 3 : from);
+  k.x = back.x;
+  k.y = back.y;
+  ok(abilityProblem(d, 0, com.id) === null, 'Detonate is ready with the bridge charge in reach');
+  const det = processAction(d, { type: 'ability', id: com.id });
+  const boom = tick(det, 1);
+  ok(span.every(t => boom.brokenBridges!.includes(t)) && boom.brokenBridges!.length === span.length, `the whole span is down (${span.length} tiles)`);
+  ok(!boom.units.some(u => u.id === v1.id || u.id === v2.id), 'every unit on it died');
+  ok(boom.players[0].stats.killed === 2 && uOf(boom, com.id).kills === 2, 'two kills for the Commando');
+  ok(!(boom.charges ?? []).length, 'the charge is spent');
+  const occ = occupancy(boom);
+  ok(span.every(t => occ[t] === -1 && !passable(boom, occ, t % W, Math.floor(t / W))), 'a blown span is no ground to walk');
+  ok(boom.tiles === s.tiles, 'the ground itself is unchanged (caches hold)');
+  const p = findPath(boom, occ, from, to);
+  ok(!p.length || p[p.length - 1] !== to || p.length > 6, `no crossing there now (${p.length} steps)`);
+  // A walker sent across goes round, or stops at the edge; never onto the span.
+  {
+    const w0 = copy(boom);
+    const t = addUnit(w0, 0, 'rifleman', f.x, f.y);
+    const tt = at(W, to);
+    let x = processAction(w0, { type: 'move', ids: [t.id], x: tt.x, y: tt.y });
+    let onSpan = false;
+    for (let i = 0; i < 40; i++) {
+      x = tick(x, 5);
+      const u = uOf(x, t.id);
+      if (span.includes(Math.floor(u.y) * W + Math.floor(u.x))) onSpan = true;
+    }
+    ok(!onSpan, 'a unit sent across never steps on the blown span');
+  }
+  // E4: Pioneers rebuild it in BRIDGE_REPAIR_TICKS beside it; an Engineer hero takes the order too.
+  {
+    const r0 = copy(boom);
+    const pio = addUnit(r0, 0, 'pioneer', f.x, f.y);
+    const eng = hero(addUnit(r0, 0, 'engineer', f.x, f.y));
+    ok(processAction(r0, { type: 'task', ids: [com.id], x: m.x, y: m.y, act: 'bridge' }) === r0, 'the Commando has nothing to do on a blown bridge');
+    const e1 = processAction(r0, { type: 'task', ids: [eng.id], x: m.x, y: m.y, act: 'bridge' });
+    ok(uOf(e1, eng.id).task?.act === 'rebuild', 'the Engineer hero takes the order to rebuild');
+    const r1 = processAction(r0, { type: 'task', ids: [pio.id], x: m.x, y: m.y, act: 'bridge' });
+    ok(uOf(r1, pio.id).task?.act === 'rebuild', 'Pioneers take the order to rebuild');
+    const begun = tickUntil(r1, x => (uOf(x, pio.id).task?.n ?? 0) === 1, 200);
+    const nearly = tick(begun, BRIDGE_REPAIR_TICKS - 2);
+    ok((nearly.brokenBridges ?? []).length === span.length, `still down before ${BRIDGE_REPAIR_TICKS} ticks`);
+    const built = tick(nearly, 2);
+    ok((built.brokenBridges ?? []).length === 0 && !uOf(built, pio.id).task && uOf(built, pio.id).order.type === 'idle', 'then rebuilt, the job done');
+    const o2 = occupancy(built);
+    ok(span.every(t => o2[t] === 0), 'the span is ground again');
+    // Another order drops the job.
+    const mv = processAction(begun, { type: 'move', ids: [pio.id], x: f.x - 3, y: f.y });
+    ok(!tick(mv, 1).units.find(u => u.id === pio.id)!.task, 'another order drops the job');
+  }
+  // Defusing a charge on a bridge: unseen refused, seen defused.
+  {
+    const e0 = copy(s);
+    e0.units = [];
+    const k2 = hero(addUnit(e0, 1, 'commando', m.x, m.y));
+    k2.stance = 'hold';
+    const x0 = processAction(e0, { type: 'task', ids: [k2.id], x: m.x, y: m.y, act: 'bridge' }, 0);
+    ok(x0 === e0, 'we cannot give their Commando orders');
+    doTask(e0, 1, [k2.id], m.x, m.y, 'bridge');
+    const planted = tick(e0, CHARGE_PLANT_TICKS + 2);
+    const ch = planted.charges![0];
+    ok(!!ch && ch.side === 1, 'their charge is set on the bridge');
+    const far = copy(planted);
+    const r = addUnit(far, 0, 'rifleman', m.x, m.y - (CHARGE_SPOT_RANGE + 6));
+    // Keep their Commando near his charge but out of the way.
+    uOf(far, k2.id).x = m.x + 8;
+    ok(!chargeSeen(far, ch, 0) && processAction(far, { type: 'task', ids: [r.id], x: m.x, y: m.y, act: 'bridge' }) === far, 'unseen: an order to defuse is refused');
+    const near = copy(far);
+    // On the deck, a tile or two from it.
+    const deck = span.map(t => at(W, t)).filter(p => dist(p.x, p.y, ch.x, ch.y) >= 1 && dist(p.x, p.y, ch.x, ch.y) < CHARGE_SPOT_RANGE).sort((a, b) => dist(b.x, b.y, ch.x, ch.y) - dist(a.x, a.y, ch.x, ch.y))[0] ?? f;
+    uOf(near, r.id).y = deck.y;
+    uOf(near, r.id).x = deck.x;
+    ok(chargeSeen(near, ch, 0), 'a unit within reach sees it');
+    const dg = processAction(near, { type: 'task', ids: [r.id], x: m.x, y: m.y, act: 'bridge' });
+    ok(uOf(dg, r.id).task?.act === 'defuse', 'a soldier takes the order to defuse it');
+    const gone = tickUntil(dg, y => !(y.charges ?? []).length, DEFUSE_TICKS + 60);
+    ok(!(gone.charges ?? []).length && gone.log.some(l => /defused a demolition charge on a bridge/.test(l.text)), `defused (tick ${gone.tick - dg.tick})`);
+  }
+  // Replay.
+  ok(json(tick(processAction(copy(d), { type: 'ability', id: com.id }), 30)) === json(tick(det, 30)), 'replays byte-identically');
+}
+
+function bridgeSaveTests(ok: Ok): void {
+  const { s, span, from, mid, W } = bridgeScene('bridge-save');
+  const f = at(W, from);
+  const m = at(W, mid);
+  const com = hero(addUnit(s, 0, 'commando', f.x, f.y));
+  const go = tick(processAction(s, { type: 'task', ids: [com.id], x: m.x, y: m.y, act: 'bridge' }), 6);
+  const back0 = migrateState(copy(go))!;
+  ok(json(uOf(back0, com.id).task) === json(uOf(go, com.id).task) && !!uOf(go, com.id).task, 'a job under way survives a save');
+  ok(json(tick(back0, 60)) === json(tick(go, 60)), 'and plays on the same');
+  const set = tickUntil(go, x => (x.charges ?? []).length > 0, 400);
+  const blown = tick(processAction(set, { type: 'ability', id: com.id }), 1);
+  ok((blown.brokenBridges ?? []).length === span.length, 'blown');
+  const packed = packState(blown) as unknown as { brokenBridges?: unknown; packed?: number };
+  ok(packed.packed === 1 && typeof packed.brokenBridges === 'string', `packed with the save (${json(packed.brokenBridges)})`);
+  const back = migrateState(JSON.parse(JSON.stringify(packed)))!;
+  ok(json(back.brokenBridges) === json(blown.brokenBridges), 'a packed save loads the blown span exactly');
+  ok(json(migrateState(copy(blown))) === json(back), 'and the battle exactly');
+  ok(unpackBroken(packBroken([5, 6, 7, 300, 301])) !== null && json(unpackBroken(packBroken([5, 6, 7, 300, 301]))) === '[5,6,7,300,301]', 'the gaps round trip');
+  // Junk.
+  const notB = s.tiles.indexOf('g');
+  const j1 = copy(blown) as unknown as { brokenBridges: unknown };
+  j1.brokenBridges = [span[0], span[0], -1, 1.5, 'x', notB, s.tiles.length + 4, ...span];
+  ok(json(migrateState(j1)!.brokenBridges) === json(blown.brokenBridges), 'junk tiles dropped, repeats kept once, ascending');
+  const j2 = copy(blown) as unknown as { brokenBridges: unknown };
+  j2.brokenBridges = 'x';
+  ok(migrateState(j2)!.brokenBridges === undefined, 'a field that is not a list goes');
+  for (const t of [{ act: 'fly', x: m.x, y: m.y }, { act: 'blow', x: 'a', y: m.y }, { act: 'blow', x: m.x + 1, y: m.y }, { act: 'blow', x: m.x, y: m.y, n: -1 }, { act: 'blow', x: m.x, y: m.y, hp: 0 }]) {
+    const j = copy(go) as unknown as { units: { id: number; task?: unknown }[] };
+    j.units.find(u => u.id === com.id)!.task = t;
+    ok(migrateState(j)!.units.find(u => u.id === com.id)!.task === undefined, `an unsound job is dropped (${json(t)})`);
+  }
+  const rif = copy(go);
+  const r = addUnit(rif, 0, 'rifleman', f.x, f.y);
+  r.task = { act: 'blow', x: m.x, y: m.y };
+  r.order = { type: 'move', x: m.x, y: m.y };
+  ok(migrateState(rif)!.units.find(u => u.id === r.id)!.task === undefined, 'only the Commando blows a bridge');
+  const sc = copy(set) as unknown as { charges: unknown[] };
+  sc.charges = [{ ...set.charges![0], span: notB }, { ...set.charges![0], b: 3 }, { ...set.charges![0], span: 1.5 }];
+  ok(json(migrateState(sc)!.charges) === '[]', 'an unsound charge on a bridge is dropped');
+  ok(createInitialState('nb', 'nb', { seed: 'nb', createdAt: 0, setup: SETUP }).brokenBridges === undefined, 'no blown bridges field until one is blown');
+}
+
+function bridgeAiTests(ok: Ok): void {
+  const { s, span, from, to, mid, W } = bridgeScene('bridge-ai');
+  // Side 1's Commando by the near end, an enemy wave of six beyond the far end coming at side 1's home.
+  const hq1 = s.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const home = buildingCentre(hq1);
+  const f = at(W, from);
+  const t = at(W, to);
+  // The near end is the one nearer side 1's home.
+  const [near, farEnd] = dist(f.x, f.y, home.x, home.y) < dist(t.x, t.y, home.x, home.y) ? [f, t] : [t, f];
+  const dx = Math.sign(farEnd.x - near.x);
+  const dy = Math.sign(farEnd.y - near.y);
+  const k = hero(addUnit(s, 1, 'commando', near.x - dx * 2, near.y - dy * 2));
+  const wave = [0, 1, 2, 3, 4, 5].map(i => addUnit(s, 0, 'rifleman', farEnd.x + dx * (6 + (i % 3)) + (i < 3 ? -1 : 1) * dy, farEnd.y + dy * (6 + (i % 3)) + (i < 3 ? -1 : 1) * dx));
+  for (const w of wave) w.stance = 'hold';
+  const target = aiBridgeTarget(s, 1, home, k);
+  ok(target >= 0 && span.includes(target), `the computer picks the bridge in front of the wave (${target})`);
+  const five = copy(s);
+  five.units = five.units.filter(u => u.id !== wave[5].id);
+  ok(aiBridgeTarget(five, 1, home, uOf(five, k.id)) === -1, `fewer than ${AI_BRIDGE_WAVE}: it leaves the bridge alone`);
+  const plan = (x: GameState) => heroPlan(x, 1, home, x.buildings.filter(b => b.owner === 0), x.units.filter(u => u.owner === 1), x.units.filter(u => u.owner === 0));
+  let x = copy(s);
+  plan(x);
+  ok(uOf(x, k.id).task?.act === 'blow', 'its Commando goes to blow it');
+  for (let i = 0; i < 60 && !(x.charges ?? []).length; i++) {
+    x = tick(x, 5);
+    plan(x);
+  }
+  ok((x.charges ?? []).some(c => c.span !== undefined && c.side === 1), 'and sets a charge on it');
+  // The wave walks on to the bridge: he sets it off.
+  const m = at(W, mid);
+  x = processAction(x, { type: 'move', ids: wave.map(w => w.id), x: m.x, y: m.y }, 0);
+  let blown = false;
+  for (let i = 0; i < 120 && !blown; i++) {
+    x = tick(x, 2);
+    plan(x);
+    blown = (x.brokenBridges ?? []).length > 0;
+  }
+  ok(blown, 'and blows it as they come on to it');
+  ok(wave.some(w => !x.units.some(u => u.id === w.id)), `some of the wave go down with it (${wave.filter(w => !x.units.some(u => u.id === w.id)).length})`);
+  // The answer: its Pioneers rebuild a blown span near home.
+  {
+    const r = copy(x);
+    r.units = r.units.filter(u => u.owner !== 0);
+    const hqNear = r.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+    // Move its yard beside the span for the test, so the span is near home.
+    hqNear.x = Math.floor(near.x - dx * 8) - 1;
+    hqNear.y = Math.floor(near.y - dy * 8) - 1;
+    const pio = addUnit(r, 1, 'pioneer', near.x - dx * 3, near.y - dy * 3);
+    aiRebuild(r, 1);
+    ok(uOf(r, pio.id).task?.act === 'rebuild', 'the computer sends its Pioneers to rebuild the blown span');
+    const done = tickUntil(r, y => !(y.brokenBridges ?? []).length, BRIDGE_REPAIR_TICKS + 300);
+    ok(!(done.brokenBridges ?? []).length, `and they rebuild it (tick ${done.tick - r.tick})`);
+  }
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: planting and satchels', quiet(plantTests)],
   ['Commando: Detonate', quiet(detonateTests)],
@@ -398,4 +658,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: talents', quiet(talentTests)],
   ['Commando: charges in saves', quiet(saveTests)],
   ['Commando: the computer plants, detonates and defuses', quiet(computerTests)],
+  ['Commando: blowing and rebuilding bridges', quiet(bridgeTests)],
+  ['Commando: blown bridges in saves', quiet(bridgeSaveTests)],
+  ['Commando: the computer blows a bridge and rebuilds one', quiet(bridgeAiTests)],
 ];

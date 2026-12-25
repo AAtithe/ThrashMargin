@@ -5,6 +5,7 @@ import { abilityCooldown, abilityProblem, heroUnit } from '../sim/mission';
 import { maxHpOf, perksFor } from '../sim/state';
 import { engineerStatus } from '../sim/engineers';
 import { commandoStatus, satchelsOf } from '../sim/commandos';
+import { taskLine } from '../sim/bridges';
 import { airCommandOn, armourCommandOn, infantryCommandOn, navalCommandOn } from '../sim/fortify';
 import {
   BUILDINGS,
@@ -348,7 +349,7 @@ export function HeroBar({
         const busy = u.hero.active;
         // The Engineer's errand and sweep (fireline-heroes-design.md E1, E2): mending, on his way, sweeping.
         // The Commando's satchels and charges set (commandos.ts, C1).
-        const doing = engineerStatus(s, u) ?? commandoStatus(s, u);
+        const doing = taskLine(u) ?? engineerStatus(s, u) ?? commandoStatus(s, u);
         return (
           <div key={kind} className="fl-hero-slot" data-selected={selected.has(u.id) ? '1' : '0'} data-testid={`hero-${kind}`}>
             <button

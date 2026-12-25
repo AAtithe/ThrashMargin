@@ -263,9 +263,32 @@ export function unpackNumbers(packed: string): number[] | null {
  * state itself. Ore is whole credits on every tile (it is mined and regrown in whole amounts), so
  * packing it as whole numbers loses nothing; anything else is left unpacked to be safe.
  */
+/**
+ * heroes:C2. Blown bridges (bridges.ts) as the gaps between their ascending tile numbers, in runs
+ * (packNumbers): a blown span three tiles wide is mostly ones. Exact.
+ */
+export function packBroken(list: readonly number[]): string {
+  return packNumbers(list.map((k, i) => (i === 0 ? k : k - list[i - 1])));
+}
+
+export function unpackBroken(packed: unknown): number[] | null {
+  if (typeof packed !== 'string') return null;
+  const gaps = unpackNumbers(packed);
+  if (!gaps) return null;
+  const out: number[] = [];
+  for (const g of gaps) out.push(out.length ? out[out.length - 1] + g : g);
+  return out;
+}
+
 export function packState(s: GameState): GameState | (Omit<GameState, 'tiles' | 'ore' | 'explored'> & PackedFields) {
   if (!packsState(s) || !s.ore.every(Number.isInteger)) return s;
-  const tables = { tables: TABLES_V1, units: packRows(s.units), buildings: packRows(s.buildings), ai: packAi(s.ai) } as unknown as Partial<GameState>;
+  const tables = {
+    tables: TABLES_V1,
+    units: packRows(s.units),
+    buildings: packRows(s.buildings),
+    ai: packAi(s.ai),
+    ...(s.brokenBridges ? { brokenBridges: packBroken(s.brokenBridges) } : {}),
+  } as unknown as Partial<GameState>;
   if (groundFromSeed(s)) return { ...s, ...tables, packed: PACKED_V1, tiles: '', tilesSum: textSum(s.tiles), ore: packNumbers(s.ore), explored: packText(s.explored) };
   return { ...s, ...tables, packed: PACKED_V1, tiles: packText(s.tiles), ore: packNumbers(s.ore), explored: packText(s.explored) };
 }
@@ -295,5 +318,7 @@ export function unpackState(raw: unknown): unknown {
   const buildings = unpackRows(rest.buildings);
   const ai = unpackAi(rest.ai);
   if (!units || !buildings || !ai) return null;
+  // heroes:C2. Blown bridges packed as gaps; junk unpacks to nothing and migrateState drops the rest.
+  if (rest.brokenBridges !== undefined) return { ...rest, units, buildings, ai, tiles, ore, explored, brokenBridges: unpackBroken(rest.brokenBridges) ?? [] };
   return { ...rest, units, buildings, ai, tiles, ore, explored };
 }

@@ -100,7 +100,7 @@ ground (the Marksman already hides when still).
   `DEFUSE_TICKS = 30`, an Engineer at once. Kill him or drive him past 20 tiles and the charges are dead.
   Computer: plants two or three, detonates as its wave arrives; sweeps and defuses. Old `chargeAt` saves
   migrate to a charge that fires at that tick. Demolition's briefing becomes "plant all three, then blow".
-- [ ] **C2 Blowing bridges (vast maps).** Right-click a bridge span; detonating it adds the span to
+- [x] **C2 Blowing bridges (vast maps).** Right-click a bridge span; detonating it adds the span to
   `s.brokenBridges`, read as ravine by `occupancy`/`passable` (the `tiles` string never changes, so caches
   hold); units on it die. Rebuilt by an Engineer or Pioneers (`BRIDGE_REPAIR_TICKS = 400`). Computer
   blows a bridge in front of a wave of six or more and reroutes round broken spans (`regions`, `aiFerry`).
@@ -161,6 +161,40 @@ then detonates, and `campaign-player.ts` plants then blows at once. Tests: `scri
 sections, 116 assertions), the Commando section of `drive.ts` rewritten, `drive-engineer.ts`'s errand, sweep
 and save sections moved to remote charges, and `drive-talents.ts` holding Extra satchel.
 
+### 1.2 C2 and E4's bridges as built (2026-12-25)
+
+`src/sim/bridges.ts`; constants `BRIDGE_REPAIR_TICKS`, `BRIDGE_REACH`, `AI_BRIDGE_WAVE`, `AI_BRIDGE_WATCH` in
+`rules.ts`; three sections in `scripts/drive-commando.ts` (bridges, saves, the computer).
+
+- **The order.** A right-click on a bridge is a new action, `task` (act `'bridge'`), for jobs at a map point,
+  carried on the unit as `Unit.task` (`blow`, `rebuild`, `trap`, `defuse`) beside an ordinary move order to the
+  point: any other order drops the task, so nothing else had to learn a new order type. The Commando on his own
+  (a mixed selection just walks over the bridge) blows it; an Engineer hero or Pioneers rebuild a blown span;
+  infantry defuse an enemy charge their side has seen on it. A unit with no job there, or a point that is no
+  bridge, refuses the order (the same state).
+- **The charge.** He walks onto the deck and plants in `CHARGE_PLANT_TICKS` (any wound stops him), a satchel
+  spent. It is one of his remote charges, `Charge.span` (a tile of the span) with `b` 0: hidden and seen by
+  `chargeSeen`, dead when he dies or walks more than `DETONATE_RANGE` off, defused through `defuseCharge`, set off
+  by Detonate with his others. One a side per span.
+- **Down.** The whole span (bridge tiles joined four ways, `spanOf`) goes into `s.brokenBridges` (ascending
+  tile numbers; absent until a bridge is blown), every ground unit on it dies, a kill for his side when it is an
+  enemy's, and every walker asks for a new route. `occupancy` marks the tiles -1, so `passable`, the tile
+  search, placement and every check of `occ` refuse them; the route map (`coarseFor`, regions.ts) takes a key of
+  the blown tiles (`brokenSig`) beside the ground, and so does the commander's land map (`landLabels`,
+  aiFerry.ts). The `tiles` string never changes. The renderer draws the open gorge and splintered timber over
+  the painted deck.
+- **E4, rebuilt.** Beside the span (`BRIDGE_REACH`) for `BRIDGE_REPAIR_TICKS`; the work is the unit's own and
+  starts again if it is stopped. Sandbag lines, E4's other half, are not built here (the Engineer strand).
+- **Saves.** `migrateState` keeps blown tiles only when they are bridge tiles of the map (repeats once,
+  ascending), a task only when sound and riding its move order (blowing and trapping on the Commando only), a
+  bridge charge only on a bridge tile. `pack.ts` packs the list as gaps in runs (`packBroken`).
+- **The computer.** Its Commando, idle with a satchel and above 45% health, blows the bridge nearest him with
+  `AI_BRIDGE_WAVE` enemy ground units within `AI_BRIDGE_WATCH` of it on the far side from home
+  (`aiBridgeTarget`), waits back from it, and detonates the moment an enemy ground unit stands on the span
+  (`aiSpanReady`; a bridge charge never goes on the 30-second timer). Its Engineer hero or Pioneers rebuild the
+  blown span nearest home within 40 tiles (`aiRebuild`, ai.ts). Its armies reroute by the route map.
+- **Screen.** The selection panel and the hero bar show the job (`taskLine`); How to play has a Bridges entry.
+
 ## 2. The Engineer (`src/sim/engineers.ts`, `scripts/drive-engineer.ts`)
 
 Today: repairs vehicles beside him and captures a structure in five seconds.
@@ -202,9 +236,9 @@ Tests: `scripts/drive-engineer.ts` (six sections, 109 assertions).
   `RIG_SPOT_RANGE = 4`. An enemy capture or Spy there sets it off: the structure goes, `RIG_BLAST = 250`
   within `RIG_RADIUS = 2.5`, the Spy dies and plants no bug. Counter: an Engineer who sees it defuses it
   first (`RIG_DEFUSE_TICKS = 40`). The Combine rigs one structure in the mission Fireline.
-- [ ] **E4 Bridges and field works.** Rebuilds a blown bridge (C2) and raises a sandbag line on his own
-  ground. (Replaces the dropped hot-wire.) The sandbag line is built (§2.2); the bridge half goes with C2,
-  in the Commando's strand.
+- [x] **E4 Bridges and field works.** Rebuilds a blown bridge (C2) and raises a sandbag line on his own
+  ground. (Replaces the dropped hot-wire.) The sandbag line is built (§2.2); the bridge half is built
+  with C2 (§1.2): an Engineer hero or Pioneers rebuild a blown span.
 - [x] **E5 Reverse engineering.** Right-click a structure you captured (`Building.takenFrom`): he dismantles
   it over `REVERSE_TICKS = 200`. A War Factory or Barracks of the other army adds its best unit your army
   lacks to your build list for the battle (`Player.reversed`); a Lab or Tech Centre refunds half its cost
@@ -697,3 +731,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: E4's field works half (§2.2): the Engineer's sandbag line on his own ground (`fieldworks` action, Ctrl + right-click), the computer's line before its Command Yard; the bridge half stays with the Commando's C2.
 - 2026-12-25: E5 built (§2.3): a captured War Factory, Barracks, Research Lab or Tech Centre taken apart by the Engineer (`Building.takenFrom`, `PlayerState.reversed`, plans kept from a mission through the stolen-plans path).
 - 2026-12-25: E6 built (§2.4): Detonate on a rigged structure while its Engineer lives, the computer's threshold, friendly fire on an ally costing trust in a Grand War.
+- 2026-12-25: C2 and E4's bridge half built (§1.2): the Commando blows a bridge on a vast map, the span read as ravine by occupancy and the route maps, packed in saves; Engineers and Pioneers rebuild it; the computer blows one in front of a wave and rebuilds near home (`bridges.ts`, three sections in `drive-commando.ts`).

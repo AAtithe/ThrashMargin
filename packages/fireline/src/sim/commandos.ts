@@ -25,6 +25,7 @@
  */
 import { doAttack } from './commands';
 import { buildingCentre, dist, distToBuilding } from './grid';
+import { aiSpanReady, blowSpan, isBroken } from './bridges';
 import { approach, type ErrandHooks } from './heroErrand';
 import { abilityCooldown, hasTalent } from './mission';
 import {
@@ -164,10 +165,7 @@ export function commandoTick(s: GameState, u: Unit): void {
   a.progress = Math.min(1, n / CHARGE_PLANT_TICKS);
   if (n < CHARGE_PLANT_TICKS) return;
   delete h.active;
-  // A satchel spent; the refill starts if it was not already running.
-  const left = satchelsOf(u) - 1;
-  if (h.satchels === undefined || h.abilityCd === 0) h.abilityCd = abilityCooldown('commando', h.level, h.talents);
-  h.satchels = left;
+  const left = spendSatchel(u);
   const spec = buildingSpecOf(s, b);
   // On the footprint, on his side of it: that is where the owner's troops must look.
   const x = Math.min(b.x + spec.w, Math.max(b.x, u.x));
@@ -183,10 +181,30 @@ export function commandoTick(s: GameState, u: Unit): void {
   }
 }
 
+/** One satchel spent, in place; the refill starts if it was not already running. Returns how many are left. */
+export function spendSatchel(u: Unit): number {
+  const h = u.hero!;
+  const left = satchelsOf(u) - 1;
+  if (h.satchels === undefined || h.abilityCd === 0) h.abilityCd = abilityCooldown('commando', h.level, h.talents);
+  h.satchels = left;
+  return left;
+}
+
+/** heroes:C2. The Commando's charge set on the bridge tile `k` stands on (bridges.ts), in place: a satchel spent. */
+export function plantOnSpan(s: GameState, u: Unit, k: number): void {
+  const left = spendSatchel(u);
+  const x = (k % s.mapW) + 0.5;
+  const y = Math.floor(k / s.mapW) + 0.5;
+  s.charges = [...(s.charges ?? []), { id: s.nextId++, b: 0, span: k, side: u.owner, by: u.id, x, y, at: s.tick }];
+  tell(s, u.owner, `Charge set on the bridge (${left} satchel${left === 1 ? '' : 's'} left).`, 'good');
+}
+
 /** What the charges step needs from tick.ts: the kill booked as any other, and the owner's alarm. */
 export interface ChargeHooks {
   credit: (side: Owner, b: Building, commando: Unit | undefined) => void;
   alarm: (owner: Owner) => void;
+  /** heroes:C2. A unit killed on a blown bridge, booked to side `side` (and the Commando while he stands). */
+  kill: (side: Owner, v: Unit, commando: Unit | undefined) => void;
 }
 
 /**
@@ -199,11 +217,22 @@ export function chargesStep(s: GameState, hooks: ChargeHooks): void {
   const keep: Charge[] = [];
   const boom = new Map<number, Charge[]>();
   const dead = new Set<number>();
+  const spans: Charge[] = [];
   for (const c of list) {
-    const b = s.buildings.find(x => x.id === c.b);
-    if (!b || b.hp <= 0 || !isEnemy(s, c.side, b.owner)) continue;
+    // heroes:C2. A charge on a bridge: dead once the span is down, and goes off on its own below.
+    if (c.span !== undefined) {
+      if (isBroken(s, c.span)) continue;
+      if (c.fire !== undefined) {
+        if (s.tick >= c.fire) spans.push(c);
+        else keep.push(c);
+        continue;
+      }
+    } else {
+      const b = s.buildings.find(x => x.id === c.b);
+      if (!b || b.hp <= 0 || !isEnemy(s, c.side, b.owner)) continue;
+    }
     if (c.fire !== undefined) {
-      if (s.tick >= c.fire) boom.set(b.id, [...(boom.get(b.id) ?? []), c]);
+      if (s.tick >= c.fire) boom.set(c.b, [...(boom.get(c.b) ?? []), c]);
       else keep.push(c);
       continue;
     }
@@ -234,6 +263,10 @@ export function chargesStep(s: GameState, hooks: ChargeHooks): void {
       hooks.credit(cs[0].side, b, commando);
     } else hooks.alarm(b.owner);
   }
+  for (const c of spans) {
+    const commando = s.units.find(v => v.id === c.by);
+    blowSpan(s, c.span!, c.side, v => hooks.kill(c.side, v, commando));
+  }
 }
 
 /**
@@ -241,8 +274,14 @@ export function chargesStep(s: GameState, hooks: ChargeHooks): void {
  * hears its charge is gone. The one way a charge is defused: by order (defuseErrandStep) or by the
  * Engineer's sweep (engineers.ts).
  */
-export function defuseCharge(s: GameState, c: Charge, who: string): void {
+export function defuseCharge(s: GameState, c: Charge, who: string, by?: Owner): void {
   s.charges = (s.charges ?? []).filter(x => x.id !== c.id);
+  // heroes:C2. A charge on a bridge: the side that defused it and the planter's side hear.
+  if (c.span !== undefined) {
+    if (by !== undefined) tell(s, by, `${who} defused a demolition charge on a bridge.`, 'good');
+    tell(s, c.side, 'Our charge on the bridge was defused.', 'bad');
+    return;
+  }
   const b = s.buildings.find(x => x.id === c.b);
   if (!b) return;
   const name = buildingSpecOf(s, b).name;
@@ -317,7 +356,12 @@ export function aiCommandoDetonate(s: GameState, owner: Owner, u: Unit, wave: re
   const mine = liveCharges(s, u).filter(c => dist(u.x, u.y, c.x, c.y) <= DETONATE_RANGE);
   if (!mine.length || commandoProblem(s, u) !== null) return false;
   if (u.hp < maxHpOf(u) * 0.35) return true;
-  const newest = mine.reduce((m, c) => Math.max(m, c.at), 0);
+  // heroes:C2. A charge on a bridge: the moment an enemy is on it (or about to be).
+  if (mine.some(c => c.span !== undefined && aiSpanReady(s, owner, c))) return true;
+  // Charges on structures only: one on a bridge waits for the enemy however long it takes.
+  const onStructures = mine.filter(c => c.span === undefined);
+  if (!onStructures.length) return false;
+  const newest = onStructures.reduce((m, c) => Math.max(m, c.at), 0);
   if (s.tick - newest >= AI_CHARGE_HOLD) return true;
   const ids = new Set(wave);
   for (const v of s.units) {

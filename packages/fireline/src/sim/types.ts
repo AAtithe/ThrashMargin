@@ -210,6 +210,14 @@ export interface Unit {
    * order to attack his own side's structure. Absent: not defusing.
    */
   defuse?: number;
+  /**
+   * heroes:C2/E4/C5. A job at a point (bridges.ts, taskStep): the unit's order is a move to (x, y) while it
+   * lasts, and any other order drops it. `act` 'blow' plants a charge on a bridge (the Commando), 'rebuild'
+   * mends a blown span (an Engineer hero or Pioneers), 'trap' lays a tripwire (the Commando), 'defuse'
+   * defuses an enemy charge on a bridge or a tripwire (infantry). `n` ticks of work done, `hp` the health
+   * he began at (any loss stops a plant). Replaced whole, never changed in place.
+   */
+  task?: { act: 'blow' | 'rebuild' | 'trap' | 'defuse'; x: number; y: number; n?: number; hp?: number };
 }
 
 /**
@@ -236,8 +244,10 @@ export interface Prisoner {
 /** A Commando's remote charge on a structure (commandos.ts, C1). */
 export interface Charge {
   id: number;
-  /** The structure it is on. */
+  /** The structure it is on; 0 for a charge on a bridge (`span`). */
   b: number;
+  /** heroes:C2. A charge on a bridge (bridges.ts): one tile of the span it brings down. Absent: on a structure. */
+  span?: number;
   /** The side that planted it. */
   side: Owner;
   /** The Commando who planted it (credited with the kill); 0 for an old save's charge with none named. */
@@ -1018,6 +1028,12 @@ export interface GameState {
    */
   rigs?: Rig[];
   /**
+   * heroes:C2. Blown bridges (bridges.ts): the tile index of every bridge tile ('b') blown, ascending.
+   * Read as ravine by occupancy and the route maps; the `tiles` string never changes. Absent until a
+   * bridge is blown; replaced whole, never edited in place.
+   */
+  brokenBridges?: number[];
+  /**
    * Doctrine Generals' signature powers (doctrine.ts, setup.generalCommand): Last Stand, Iron Column
    * and Radar Jamming in force. Absent until one is called; replaced whole, never edited in place.
    */
@@ -1435,6 +1451,12 @@ export type GameAction =
   | { type: 'doctrineTalent'; talent: import('./doctrineTalents').DoctrineTalentId }
   /** heroes:F2. The field General's pick at a rank he has reached (generalRank.ts). */
   | { type: 'generalRank'; pick: import('./rules').GeneralTalent }
+  /**
+   * heroes:C2/E4/C5. A job at a map point (bridges.ts): 'bridge' blows an intact bridge (a Commando),
+   * rebuilds a blown span (an Engineer hero or Pioneers) or defuses an enemy charge seen on it (infantry);
+   * 'trap' lays a tripwire there (a Commando) or defuses an enemy one seen there (infantry).
+   */
+  | { type: 'task'; ids: number[]; x: number; y: number; act: 'bridge' | 'trap' }
   ;
 
 /** Armour Command (round 11, armour.ts): an anti-tank mine. */

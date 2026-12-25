@@ -59,6 +59,7 @@ import { jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
 import { defuseFits, satchelsOf } from '../sim/commandos';
 import { engineerErrandFits, fieldworksProblem, ownJob } from '../sim/engineers';
+import { taskFor } from '../sim/bridges';
 import { unitSpecOf } from '../sim/specs';
 import {
   BUILDINGS,
@@ -68,6 +69,7 @@ import {
   POWERS,
   TICKS_PER_SECOND,
   DEFUSE_TICKS,
+  BRIDGE_REPAIR_TICKS,
   UNITS,
   type BuildingKind,
   type HeroKind,
@@ -909,6 +911,28 @@ export function Battle({
         const k = (d - SUPPORT_STANDOFF) / d;
         dispatch({ type: 'move', ids: support.map(u => u.id), x: cx + (wx - cx) * k, y: cy + (wy - cy) * k, queue });
       };
+      // heroes:C2/E4. A bridge (vast maps, bridges.ts): the Commando on his own blows it, an Engineer hero or
+      // Pioneers rebuild a blown one, and soldiers defuse an enemy charge we have seen on it.
+      if (!targetUnit && !targetBuilding && s.tiles[Math.floor(wy) * s.mapW + Math.floor(wx)] === 'b') {
+        const jobs = mine.filter(u => {
+          const j = taskFor(s, u, wx, wy, 'bridge');
+          return j !== null && (j !== 'blow' || mine.length === 1);
+        });
+        if (jobs.length && dispatch({ type: 'task', ids: jobs.map(u => u.id), x: wx, y: wy, act: 'bridge' })) {
+          const j = taskFor(s, jobs[0], wx, wy, 'bridge');
+          showToast(
+            j === 'blow'
+              ? 'The Commando is going to plant a charge on the bridge: Detonate to blow it'
+              : j === 'rebuild'
+                ? `Rebuilding the bridge: ${Math.round(BRIDGE_REPAIR_TICKS / TICKS_PER_SECOND)} seconds beside it`
+                : 'Defusing the charge on the bridge',
+          );
+          const rest = mine.filter(u => !jobs.includes(u)).map(u => u.id);
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          ov.pings.push({ x: wx, y: wy, at: now, kind: j === 'blow' ? 'attack' : 'move' });
+          return;
+        }
+      }
       if (enemy) {
         // Spies (fireline-spies-design.md): the Spy given an enemy structure walks there and goes in.
         const spy = targetBuilding ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;

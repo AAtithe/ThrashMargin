@@ -7,6 +7,7 @@ import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive
 import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
 import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep } from './commandos';
+import { taskStep } from './bridges';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
 // heroes:E3.
 import { engineerTick, rigsStep, worksStep } from './engineers';
@@ -572,6 +573,10 @@ const chargeHooks = (s: GameState) => ({
   // The Commando's side takes the kill, and he the credit while he stands.
   credit: (side: Owner, b: Building, commando: Unit | undefined) => credit(s, side, b.owner, commando && commando.hp > 0 && commando.owner === side ? commando : undefined, { building: b }),
   alarm: (owner: Owner) => alarmTo(s, owner, 'base', 'Our base is under attack.', 300),
+  // heroes:C2. A unit lost on a blown bridge: a kill for the Commando's side when it is an enemy's.
+  kill: (side: Owner, v: Unit, commando: Unit | undefined) => {
+    if (isEnemy(s, side, v.owner)) credit(s, side, v.owner, commando && commando.hp > 0 && commando.owner === side ? commando : undefined, { unit: v });
+  },
 });
 
 // heroes:E3 begin.
@@ -1319,6 +1324,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
     )
   )
     return;
+  // heroes:C2/E4/C5. A job at a map point (bridges.ts): blowing or rebuilding a bridge, a tripwire, a defusal.
+  if (u.task && taskStep(s, u, { go: (x, y) => travel(s, ctx, u, x, y), stop: () => halt(u), done: () => nextOrder(u) })) return;
   // The hero errand (fireline-heroes-design.md G0.4, heroErrand.ts): the Engineer told to attack a
   // structure walks there and captures or mends it; the Commando, with a satchel, walks there and plants a charge.
   // Defusing (commandos.ts, C1): anyone told to attack his own structure walks to a charge he has seen there.

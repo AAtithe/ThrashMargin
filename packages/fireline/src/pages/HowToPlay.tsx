@@ -2,6 +2,7 @@ import { CHARACTER_IDS, CHARACTERS } from '../sim/characters';
 import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
+import { AI_BRIDGE_WAVE, BRIDGE_REPAIR_TICKS } from '../sim/rules';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
 import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RANGE, COMMANDO_SATCHELS, DEFUSE_TICKS, DETONATE_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS, SATCHEL_REFILL_TICKS } from '../sim/rules';
 // heroes:E3.
@@ -563,6 +564,15 @@ export default function HowToPlay() {
               and defuse it in {seconds(DEFUSE_TICKS)}, an Engineer at once. The computer plants two or three, then blows them as
               its attack arrives; keep troops among your structures and you will find them first. Talents: Short fuse brings
               each satchel back sooner, Extra satchel carries one more.
+            </li>
+            <li>
+              <strong>Bridges</strong> (vast maps). Select the Commando on his own and right-click a bridge: he walks onto it and
+              plants a charge there, a satchel spent, hidden and defused like any other. Detonate brings the whole span down:
+              everything standing on it falls into the ravine, and nothing crosses there again until it is rebuilt. Every army,
+              the computer's too, goes round by another bridge. Select an Engineer hero or Pioneers and right-click a blown
+              bridge: they rebuild it in {seconds(BRIDGE_REPAIR_TICKS)} standing beside it; any other order stops them. The
+              computer's Commando blows a bridge in front of an attack of {AI_BRIDGE_WAVE} or more coming at its base, the moment
+              the first of them is on it, and its Pioneers rebuild the bridges near home.
             </li>
             <li>
               The <strong>Ace</strong> keeps a kill mark for every enemy unit she destroys, up to {ACE_MARKS_MAX}, and carries

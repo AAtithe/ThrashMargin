@@ -1234,6 +1234,8 @@ export function migrateState(raw: unknown): GameState | null {
     if (u.blown !== undefined && !(u.kind === 'spy' && Number.isInteger(u.blown) && u.blown >= 0)) delete out.blown;
     // The Engineer's sweep (fireline-heroes-design.md E2): only on the Engineer hero, as a whole tick.
     if (u.sweep !== undefined && !(u.kind === 'engineer' && out.hero && Number.isInteger(u.sweep) && u.sweep >= 0)) delete out.sweep;
+    // heroes:C2/E4/C5. A job at a point (bridges.ts): kept only whole and sound, with the move order it rides on.
+    if (u.task !== undefined && !soundTask(out)) delete out.task;
     // Prisoners (prisoners.ts): `taken` lives only within the tick that takes him; never kept.
     if (u.taken !== undefined) delete out.taken;
     return out;
@@ -1356,6 +1358,8 @@ export function migrateState(raw: unknown): GameState | null {
   migrateRigs(out);
   // heroes:E5. Reverse engineering: where a structure was taken from, and what a side has learned.
   migrateReversed(out);
+  // heroes:C2. Blown bridges (bridges.ts).
+  migrateBrokenBridges(out);
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;
   // A campaign battle: its mission must at least have its objective lists, or it is not trusted.
@@ -1548,6 +1552,16 @@ function migrateDebriefs(out: GameState): void {
  * by G0.2): it becomes a charge that goes off at that tick, planted CHARGE_FUSE before it, by that
  * Commando's side (else the first other side). The list stays once it was there, empty or not.
  */
+/** heroes:C2/E4/C5. A unit's task (bridges.ts) is sound: a known job at a finite point its move order names, whole counts. */
+function soundTask(u: Unit): boolean {
+  const t = u.task as Partial<NonNullable<Unit['task']>> | null;
+  if (!t || typeof t !== 'object' || !['blow', 'rebuild', 'trap', 'defuse'].includes(t.act as string)) return false;
+  if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || u.order?.type !== 'move' || u.order.x !== t.x || u.order.y !== t.y) return false;
+  if (t.n !== undefined && !(Number.isInteger(t.n) && t.n >= 0)) return false;
+  if (t.hp !== undefined && !(Number.isFinite(t.hp) && t.hp > 0)) return false;
+  return (t.act !== 'blow' && t.act !== 'trap') || (u.kind === 'commando' && !!u.hero);
+}
+
 function migrateCharges(out: GameState): void {
   const n = out.players.length;
   const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
@@ -1557,12 +1571,15 @@ function migrateCharges(out: GameState): void {
   const ids = new Set<number>();
   if (Array.isArray(raw)) {
     for (const c of raw as Partial<Charge>[]) {
-      if (!c || typeof c !== 'object' || !whole(c.id, 1) || ids.has(c.id) || !whole(c.b, 1) || !whole(c.side) || c.side >= n || !whole(c.by) || !whole(c.at)) continue;
-      const b = stands.get(c.b);
-      if (!b || b.owner === c.side || !Number.isFinite(c.x) || !Number.isFinite(c.y) || c.x! < 0 || c.y! < 0 || c.x! > out.mapW || c.y! > out.mapH) continue;
+      if (!c || typeof c !== 'object' || !whole(c.id, 1) || ids.has(c.id) || !whole(c.b, c.span !== undefined ? 0 : 1) || !whole(c.side) || c.side >= n || !whole(c.by) || !whole(c.at)) continue;
+      // heroes:C2. A charge on a bridge (bridges.ts): no structure, a bridge tile of this map.
+      const onSpan = c.span !== undefined;
+      if (onSpan && (c.b !== 0 || !whole(c.span) || out.tiles[c.span] !== 'b')) continue;
+      const b = onSpan ? undefined : stands.get(c.b);
+      if ((!onSpan && (!b || b.owner === c.side)) || !Number.isFinite(c.x) || !Number.isFinite(c.y) || c.x! < 0 || c.y! < 0 || c.x! > out.mapW || c.y! > out.mapH) continue;
       if (c.fire !== undefined && !whole(c.fire)) continue;
       ids.add(c.id);
-      kept.push({ id: c.id, b: c.b, side: c.side as Owner, by: c.by, x: c.x!, y: c.y!, at: c.at, ...(c.fire !== undefined ? { fire: c.fire } : {}) });
+      kept.push({ id: c.id, b: c.b, ...(onSpan ? { span: c.span } : {}), side: c.side as Owner, by: c.by, x: c.x!, y: c.y!, at: c.at, ...(c.fire !== undefined ? { fire: c.fire } : {}) });
     }
   }
   type Old = Building & { chargeAt?: unknown; chargedBy?: unknown };
@@ -1637,6 +1654,20 @@ function migrateReversed(out: GameState): void {
   });
 }
 // heroes:E5 end.
+/**
+ * heroes:C2. Blown bridges (bridges.ts) from a save: a list of whole, distinct bridge tiles ('b') of this
+ * map, ascending; anything else in it is dropped. A field that is not a list goes.
+ */
+function migrateBrokenBridges(out: GameState): void {
+  const raw = (out as { brokenBridges?: unknown }).brokenBridges;
+  if (raw === undefined) return;
+  if (!Array.isArray(raw)) {
+    delete out.brokenBridges;
+    return;
+  }
+  const kept = [...new Set(raw.filter((k): k is number => Number.isInteger(k) && k >= 0 && k < out.tiles.length && out.tiles[k] === 'b'))].sort((a, b) => a - b);
+  out.brokenBridges = kept;
+}
 
 // round7:fortification begin.
 /**

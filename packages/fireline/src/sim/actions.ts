@@ -72,6 +72,7 @@ import { takeTalent, talentProblem } from './doctrineTalents';
 import { refreshDoctrinePerks } from './generals';
 import { doRankPick, rankPickProblem } from './generalRank';
 import { step } from './tick';
+import { doTask, taskProblem } from './bridges';
 import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
 import type { Owner } from './rules';
@@ -440,6 +441,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (laySeaMineProblem(s, side, ids(a.ids)) !== null) return s;
       const c = cloneState(s);
       doLaySeaMine(c, side, ids(a.ids));
+      return c;
+    }
+    // heroes:C2/E4/C5. A job at a map point: a bridge blown, rebuilt or cleared, a tripwire laid or cleared (bridges.ts).
+    case 'task': {
+      if (taskProblem(s, side, ids(a.ids), a.x, a.y, a.act) !== null) return s;
+      const c = cloneState(s);
+      doTask(c, side, ids(a.ids), a.x, a.y, a.act);
       return c;
     }
     // Online battles: giving up, applied at one tick in every browser (lockstep), so all agree on it.
