@@ -2534,8 +2534,9 @@ button:focus:not(:focus-visible) {
     min-height: 0;
     overflow: hidden;
   }
-  /* The portal's bar as one row that scrolls sideways (links, then the account's buttons), so the
-     map keeps the height it would otherwise lose to three rows of it. */
+  /* The portal's bar as one row that scrolls sideways (the name, the games, then the account's
+     buttons), so the map keeps the height it would otherwise lose to three rows of it. The games
+     come first so the other games are in view without a swipe. */
   .hn-screen > .portal-nav {
     flex: none;
     flex-wrap: nowrap !important;
@@ -2554,6 +2555,12 @@ button:focus:not(:focus-visible) {
     mask-image: none;
     padding-right: 0;
   }
+  .hn-screen > .portal-nav .portal-nav-links {
+    order: 1;
+    border-top: 0;
+    padding-top: 0;
+  }
+  .hn-screen > .portal-nav .portal-nav-right { order: 2; margin-left: 0.6rem; }
   .hn-screen > .portal-nav .portal-nav-user { order: 0; flex: none; }
   .hn-main {
     --hn-peek: 100px;
