@@ -88,6 +88,7 @@ import { generalRankOf } from '../sim/generalRank';
 import { wellGuarded } from '../sim/bodyguard';
 import { postSeenBy, postShut } from '../sim/commandPost';
 import { plansReadBy } from '../sim/rivals';
+import { ambushKnown } from '../sim/doctrine';
 import { GENERAL_WAVER_TICKS } from '../sim/rules';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
 import { drawBatteryMark, drawIntercept, INTERCEPT_LIFT } from './fx/fortification';
@@ -1560,6 +1561,21 @@ export class Renderer {
       for (const e of cur.doctrineFx) {
         if (e.kind !== 'jamming' || e.until <= cur.tick || e.x === undefined || e.y === undefined) continue;
         drawJamming(ctx, e.x * TILE, e.y * TILE, (e.r ?? 0) * TILE, t, (e.until - rt) / TICKS_PER_SECOND, e.target === 0);
+      }
+    // heroes:D6. Reyes's Ambush: drawn only for its own team and for a side whose Spy or Intelligence Centre found it.
+    if (cur.doctrineFx)
+      for (const e of cur.doctrineFx) {
+        if (e.kind !== 'ambush' || e.until <= cur.tick || e.x === undefined || e.y === undefined || !ambushKnown(cur, e, 0)) continue;
+        const own = isAlly(cur, e.owner, 0);
+        ctx.save();
+        ctx.setLineDash([2, 6]);
+        ctx.strokeStyle = own ? 'rgba(140,220,120,0.8)' : 'rgba(255,120,90,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(e.x * TILE, e.y * TILE, (e.r ?? 0) * TILE, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        drawBadge(ctx, e.x * TILE, e.y * TILE - (e.r ?? 0) * TILE - 14, own ? `AMBUSH ${Math.ceil((e.until - cur.tick) / 10)}s` : 'ENEMY AMBUSH', t);
       }
     // round7:fortification: counter-battery marks on enemy batteries traced by side 0's team, above the fog.
     if (cur.reveals)

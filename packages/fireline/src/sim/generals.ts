@@ -24,6 +24,7 @@ import {
   GENERAL_AURA_TICKS,
   GENERAL_FACTION,
   GENERAL_IDS,
+  ORIGINAL_GENERAL_IDS,
   GENERAL_INSPIRING_DAMAGE,
   GENERAL_INSPIRING_RELOAD,
   GENERAL_POST_AURA_DAMAGE,
@@ -109,7 +110,10 @@ export function applyDoctrines(s: GameState, setup: SkirmishSetup): void {
     if (pick && GENERAL_FACTION[pick] !== factionOf(s, o)) pick = null;
     // heroes:F7. Not in a Grand War: its Generals switch brings the field General alone, and no seat has a pick there.
     if (!pick && setup.generals && o !== 0 && !setup.grand) {
-      const own = GENERAL_IDS.filter(g => GENERAL_FACTION[g] === factionOf(s, o));
+      // heroes:D6. Marlow and Reyes join the draw only with the command on: without it a battle draws from
+      // the original four exactly as it did before them.
+      const pool = setup.generalCommand ? GENERAL_IDS : ORIGINAL_GENERAL_IDS;
+      const own = pool.filter(g => GENERAL_FACTION[g] === factionOf(s, o));
       const r = next(seed);
       seed = r.seed;
       pick = own.length ? own[Math.floor(r.value * own.length)] : null;

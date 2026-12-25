@@ -93,7 +93,7 @@ export function characterForSeed(seedText: string, owner: Owner): CharacterId {
  * heroes:D3 (fireline-heroes-design.md §5). With the doctrine Generals' command, a computer General
  * fights in its doctrine's style: Hale a Bulwark, Voss Steady, Kade a Striker, Ilse a Hunter.
  */
-export const DOCTRINE_LEAN: Record<GeneralId, CharacterId> = { hale: 'bulwark', voss: 'steady', kade: 'striker', ilse: 'hunter' };
+export const DOCTRINE_LEAN: Record<GeneralId, CharacterId> = { hale: 'bulwark', voss: 'steady', kade: 'striker', ilse: 'hunter', /* heroes:D6 */ marlow: 'builder', reyes: 'bulwark' };
 
 /** The General a computer side fights under with the command on (never a side a person plays); else null. */
 export function doctrineLeanGeneral(s: GameState, owner: Owner): GeneralId | null {

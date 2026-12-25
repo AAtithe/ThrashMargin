@@ -99,7 +99,14 @@ export function seatView(s: GameState, seat: number): GameState {
   if (s.domes) v.domes = tuples(s.domes, 4);
   if (s.smokes) v.smokes = tuples(s.smokes, 4);
   // Doctrine Generals (doctrine.ts): the caller and the side jammed swapped; phantoms like units.
-  if (s.doctrineFx) v.doctrineFx = s.doctrineFx.map(e => ({ ...e, owner: sw(e.owner), ...(e.target !== undefined ? { target: sw(e.target) } : {}) }));
+  // heroes:D6: and who has found an Ambush, a bit per side.
+  if (s.doctrineFx)
+    v.doctrineFx = s.doctrineFx.map(e => ({
+      ...e,
+      owner: sw(e.owner),
+      ...(e.target !== undefined ? { target: sw(e.target) } : {}),
+      ...(e.known !== undefined ? { known: s.players.reduce((m, _, o) => (e.known! & (1 << o) ? m | (1 << sw(o)) : m), 0) } : {}),
+    }));
   // heroes:D4: and who knows a phantom for one, a bit per side.
   if (s.phantoms) v.phantoms = s.phantoms.map(ph => ({ ...unit(ph), ...(ph.named !== undefined ? { named: s.players.reduce((m, _, o) => (ph.named! & (1 << o) ? m | (1 << sw(o)) : m), 0) } : {}) }));
   if (s.reveals) v.reveals = tuples(s.reveals, 4);

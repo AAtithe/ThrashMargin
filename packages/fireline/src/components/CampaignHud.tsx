@@ -446,6 +446,9 @@ export const POWER_SHORT: Record<SupportPower, string> = {
   ironcolumn: 'Column',
   feint: 'Feint',
   jamming: 'Jam',
+  // heroes:D6.
+  airlift: 'Airlift',
+  ambush: 'Ambush',
 };
 
 /** The support-power buttons' wrapper: the console's Support drawer, or bare in a phone's strip. */

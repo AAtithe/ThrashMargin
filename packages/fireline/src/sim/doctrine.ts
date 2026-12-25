@@ -44,6 +44,10 @@ import {
   POWERS,
   UNITS,
   hitsAir,
+  AIRLIFT_GATHER,
+  AMBUSH_DAMAGE,
+  AMBUSH_SLOW,
+  INDUSTRY_EXEMPT,
   type GeneralId,
   type Owner,
   type SupportPower,
@@ -54,6 +58,8 @@ import { buildingSpecOf, unitSpecOf } from './specs';
 import { alarmTo, isStructure, maxHpOf, tell } from './state';
 import { workingIntel } from './structures';
 import { structureMaxHp } from './fortify';
+import { airliftGap, airliftUnits, ambushRadius, ambushTicks } from './doctrineTalents';
+import { exploredOf } from './state';
 import { feintPhantoms, generalOpenings, ironColumnRepair, ironColumnTicks, jammingRadius, jammingTicks, lastStandTicks, migrateTalents, mortarMends, phantomAlertRange, phantomTicks, talentStep } from './doctrineTalents';
 import { refreshDoctrinePerks } from './generals';
 import { migratePlans, planRead, planStep } from './rivals';
@@ -61,7 +67,7 @@ import type { Building, GameState, Unit } from './types';
 
 /** A signature power's effect in force. */
 export interface DoctrineFx {
-  kind: 'laststand' | 'ironcolumn' | 'jamming';
+  kind: 'laststand' | 'ironcolumn' | 'jamming' | /* heroes:D6 */ 'ambush';
   /** The side that called it. */
   owner: Owner;
   until: number;
@@ -71,6 +77,8 @@ export interface DoctrineFx {
   y?: number;
   r?: number;
   reload?: number;
+  /** heroes:D6, the Ambush: a bit per enemy side that has seen it (its Spy or Intelligence Centre in reach of the point); those are not slowed. */
+  known?: number;
 }
 
 /** One of the Feint's phantom tanks: a position, a heading and a path of tile waypoints walked in order. */
@@ -130,6 +138,49 @@ export function radarJammed(s: GameState, owner: Owner): number {
   let left = 0;
   if (s.doctrineFx) for (const e of s.doctrineFx) if (e.kind === 'jamming' && e.target === owner && e.until > s.tick) left = Math.max(left, e.until - s.tick);
   return left;
+}
+
+// ---- heroes:D6. Reyes's Ambush and Marlow's Airlift -----------------------------------------------
+
+/** The Ambush's share of a shot from this unit: AMBUSH_DAMAGE for its side's infantry inside one of its side's ambushes, else exactly 1. */
+export function ambushDamageMul(s: GameState, u: Unit): number {
+  if (!s.doctrineFx || UNITS[u.kind].category !== 'infantry') return 1;
+  for (const e of s.doctrineFx) if (e.kind === 'ambush' && e.owner === u.owner && e.until > s.tick && dist(u.x, u.y, e.x!, e.y!) <= e.r!) return AMBUSH_DAMAGE;
+  return 1;
+}
+
+/** The Ambush's share of this unit's speed: AMBUSH_SLOW for an enemy ground unit inside an ambush its side has not seen, else exactly 1. */
+export function ambushSpeedMul(s: GameState, u: Unit): number {
+  if (!s.doctrineFx) return 1;
+  for (const e of s.doctrineFx) {
+    if (e.kind !== 'ambush' || e.until <= s.tick || !isEnemy(s, e.owner, u.owner) || ((e.known ?? 0) & (1 << u.owner)) !== 0) continue;
+    if (dist(u.x, u.y, e.x!, e.y!) <= e.r!) return AMBUSH_SLOW;
+  }
+  return 1;
+}
+
+/** Whether side `viewer` knows of this ambush: its own team's, or one its Spy or Intelligence Centre has seen. */
+export const ambushKnown = (s: GameState, e: DoctrineFx, viewer: Owner): boolean => isAlly(s, e.owner, viewer) || ((e.known ?? 0) & (1 << viewer)) !== 0;
+
+/** The enemy sides whose Spy or working Intelligence Centre has this point in reach (the rule that unmasks a Spy). */
+function seersOf(s: GameState, owner: Owner, x: number, y: number): number {
+  let bits = 0;
+  for (const o of sidesOf(s)) if (isEnemy(s, owner, o) && spottedBy(s, { x, y } as Unit, o)) bits |= 1 << o;
+  return bits;
+}
+
+/** The troops an Airlift would fly: the side's ground fighters within AIRLIFT_GATHER of its base's middle, nearest first (never haulers, trucks, the General, a hero or a Spy), at most airliftUnits. */
+export function airliftTroops(s: GameState, owner: Owner): Unit[] {
+  const home = baseCentre(s, owner);
+  const r = AIRLIFT_GATHER;
+  const list = s.units.filter(u => {
+    if (u.owner !== owner || u.hp <= 0 || u.hero || u.kind === 'general' || u.kind === 'spy' || u.posted !== undefined || u.order.type === 'harvest') return false;
+    const spec = UNITS[u.kind];
+    if ((spec.category !== 'infantry' && spec.category !== 'vehicle') || !spec.weapon || spec.deploysTo || INDUSTRY_EXEMPT.includes(u.kind)) return false;
+    return dist(u.x, u.y, home.x, home.y) <= r;
+  });
+  list.sort((a, b) => dist(a.x, a.y, home.x, home.y) - dist(b.x, b.y, home.x, home.y) || a.id - b.id);
+  return list.slice(0, airliftUnits(s, owner));
 }
 
 /** On this side's own ground: within DOCTRINE_GROUND_RANGE of one of its standing structures (walls do not count). */
@@ -193,6 +244,15 @@ export function doctrinePowerProblem(s: GameState, owner: Owner, power: SupportP
     const from = feintSpawn(s, owner, x, y);
     if (nearestPassable(s, occ, from.x, from.y, 6) < 0 || nearestPassable(s, occ, x, y, 6) < 0) return 'Choose open ground for the Feint';
   }
+  // heroes:D6. The Airlift lands on open ground the side has scouted (the computer sees the whole map), clear of enemy structures.
+  if (power === 'airlift') {
+    if (!airliftTroops(s, owner).length) return 'No troops at home to fly';
+    const seen = exploredOf(s, owner);
+    if (seen !== null && seen[Math.floor(y) * s.mapW + Math.floor(x)] !== '1') return 'The Airlift needs ground you have scouted';
+    if (nearestPassable(s, occupancy(s), x, y, 3) < 0) return 'Choose open ground for the Airlift';
+    const gap = airliftGap(s, owner);
+    if (s.buildings.some(b => b.hp > 0 && isEnemy(s, owner, b.owner) && isStructure(b) && distToBuilding(x, y, b) <= gap)) return 'Too close to enemy structures for the Airlift';
+  }
   return null;
 }
 
@@ -244,6 +304,48 @@ export function doDoctrinePower(s: GameState, owner: Owner, power: SupportPower,
     launchFeint(s, owner, x, y, read);
     // The enemy hears nothing: the phantoms' approach is the whole point.
     announce(s, owner, `${name}: the Feint is on. ${feintPhantoms(s, owner)} phantom tanks march on the point; an enemy Spy or Intelligence Centre will see through them.`, null, `${name} has sent a Feint.`);
+    return;
+  }
+  // heroes:D6. Marlow's Airlift: the troops are flown in at once, each to the open ground nearest his place round the point.
+  if (power === 'airlift') {
+    const troops = airliftTroops(s, owner);
+    const occ = occupancy(s);
+    const taken = new Set<number>();
+    let flown = 0;
+    for (const u of troops) {
+      let k = -1;
+      for (let r = 0; r < 6 && k < 0; r++) {
+        const c = nearestPassable(s, occ, x + ((flown % 3) - 1) * (1 + r), y + (Math.floor(flown / 3) - 1) * (1 + r), 4);
+        if (c >= 0 && !taken.has(c)) k = c;
+      }
+      if (k < 0) continue;
+      taken.add(k);
+      if (u.squad !== undefined) delete u.squad;
+      u.x = (k % s.mapW) + 0.5;
+      u.y = Math.floor(k / s.mapW) + 0.5;
+      u.order = { type: 'idle' };
+      u.queue = [];
+      u.engage = 0;
+      flown++;
+    }
+    s.effects.push({ id: s.nextId++, kind: 'captured', x, y, at: s.tick, size: 0 });
+    announce(
+      s,
+      owner,
+      `${name}: Airlift! ${flown} of our troops have been flown in.`,
+      `${name} has flown troops in behind the lines.`,
+      `${name} has flown troops in.`,
+    );
+    return;
+  }
+  // heroes:D6. Reyes's Ambush: unseen; the enemy hears nothing.
+  if (power === 'ambush') {
+    const ticks = ambushTicks(s, owner);
+    const r = ambushRadius(s, owner);
+    const known = seersOf(s, owner, x, y);
+    s.doctrineFx = [...live(s), { kind: 'ambush', owner, until: s.tick + ticks, x, y, r, ...(known ? { known } : {}) }];
+    announce(s, owner, `${name}: the Ambush is laid. For ${secs(ticks)} seconds our infantry within ${r} tiles of the point hit ${Math.round((AMBUSH_DAMAGE - 1) * 100)}% harder and the enemy there is slowed.`, null, `${name} has laid an ambush.`);
+    for (const o of sidesOf(s)) if (known & (1 << o)) tell(s, o, `Our eyes have found an enemy ambush. It is marked on the map.`, 'info');
     return;
   }
   if (power === 'jamming') {
@@ -354,7 +456,19 @@ export function doctrineStep(s: GameState): void {
         }
       }
       if (e.kind === 'jamming' && e.target !== undefined && e.reload !== undefined && e.reload > 1) jamAntiAir(s, e);
+
     }
+  }
+  // heroes:D6. An enemy Spy or Intelligence Centre that comes in reach of an ambush finds it (checked every
+  // second). Effects are replaced whole, never edited in place (cloneState copies the list only).
+  if (s.doctrineFx && s.tick % 10 === 0 && s.doctrineFx.some(e => e.kind === 'ambush')) {
+    s.doctrineFx = s.doctrineFx.map(e => {
+      if (e.kind !== 'ambush') return e;
+      const now = seersOf(s, e.owner, e.x!, e.y!) & ~(e.known ?? 0);
+      if (!now) return e;
+      for (const o of sidesOf(s)) if (now & (1 << o)) tell(s, o, 'Our eyes have found an enemy ambush. It is marked on the map.', 'info');
+      return { ...e, known: (e.known ?? 0) | now };
+    });
   }
   if (s.phantoms) marchPhantoms(s);
 }
@@ -480,11 +594,14 @@ export function migrateDoctrine(out: GameState): void {
       const f = e as DoctrineFx;
       if (!side(f.owner) || !Number.isInteger(f.until)) return false;
       if (f.kind === 'laststand' || f.kind === 'ironcolumn') return true;
+      // heroes:D6. The Ambush: its point, radius and who has seen it.
+      if (f.kind === 'ambush') return fin(f.x) && fin(f.y) && fin(f.r) && f.r >= 0 && (f.known === undefined || (Number.isInteger(f.known) && f.known >= 0 && f.known < 2 ** n));
       return f.kind === 'jamming' && side(f.target) && fin(f.x) && fin(f.y) && fin(f.r) && f.r >= 0 && fin(f.reload) && f.reload >= 1;
     };
     const kept = on && Array.isArray(out.doctrineFx)
       ? out.doctrineFx.filter(ok).map(e => {
           const f = e as DoctrineFx;
+          if (f.kind === 'ambush') return { kind: f.kind, owner: f.owner, until: f.until, x: f.x, y: f.y, r: f.r, ...(f.known ? { known: f.known } : {}) };
           return f.kind === 'jamming'
             ? { kind: f.kind, owner: f.owner, until: f.until, target: f.target, x: f.x, y: f.y, r: f.r, reload: f.reload }
             : { kind: f.kind, owner: f.owner, until: f.until };

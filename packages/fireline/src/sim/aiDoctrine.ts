@@ -16,8 +16,9 @@
  * so it sends its defenders to meet the phantoms, unless its own Spy or Intelligence Centre sees through
  * them; and a computer under Last Stand or Iron Column answers a pressed base with its own Last Stand.
  */
-import { doctrineOn, onOwnGround, signatureOf } from './doctrine';
-import { buildingCentre, dist } from './grid';
+import { airliftTroops, doctrineOn, onOwnGround, signatureOf } from './doctrine';
+import { airliftGap, ambushRadius } from './doctrineTalents';
+import { buildingCentre, dist, distToBuilding } from './grid';
 import { doPower, powerProblem } from './mission';
 import { DOCTRINE_COMMIT_TICKS, DOCTRINE_COMMITTED, UNITS, hitsAir, type Owner } from './rules';
 import { commitPlan } from './rivals';
@@ -41,6 +42,12 @@ export const AI_STRIKE_REACH = 22;
 export const AI_FEINT_FAR = 26;
 /** Radar Jamming: anti-air within this many tiles of the wave is worth jamming first. */
 export const AI_JAM_AA_REACH = 16;
+/** heroes:D6. Airlift: at least this many troops at home to be worth flying... */
+export const AI_AIRLIFT_MIN = 3;
+/** ...to a point this many tiles behind the wave's middle, or further back until clear of enemy structures. */
+export const AI_AIRLIFT_BEHIND = 4;
+/** heroes:D6. Ambush: at least this many of its infantry inside the ambush to spring it. */
+export const AI_AMBUSH_INFANTRY = 2;
 
 const centreOf = (list: { x: number; y: number }[]): Pt => {
   let x = 0;
@@ -103,6 +110,28 @@ export function doctrineAim(s: GameState, owner: Owner, home: Pt, enemy: Buildin
       }
     }
     return best ? buildingCentre(best) : null;
+  }
+  // heroes:D6. Marlow, Airlift: with its wave on the attack, its troops at home flown in behind the wave.
+  if (p === 'airlift') {
+    if (!centre || !near || near.d > AI_STRIKE_REACH * 1.5 || airliftTroops(s, owner).length < AI_AIRLIFT_MIN) return null;
+    const gap = airliftGap(s, owner) + 1;
+    // Back along the line to home until clear of the enemy's structures.
+    for (let back = AI_AIRLIFT_BEHIND; back <= AI_AIRLIFT_BEHIND + 20; back += 2) {
+      const d = dist(centre.x, centre.y, home.x, home.y) || 1;
+      const pt = { x: centre.x + ((home.x - centre.x) / d) * back, y: centre.y + ((home.y - centre.y) / d) * back };
+      if (!enemy.some(b => b.hp > 0 && isStructure(b) && distToBuilding(pt.x, pt.y, b) <= gap)) return pt;
+    }
+    return null;
+  }
+  // heroes:D6. Reyes, Ambush: where its base is pressed, with its infantry there to spring it.
+  if (p === 'ambush') {
+    if (!threat) return null;
+    const r = ambushRadius(s, owner);
+    let foesNear = 0;
+    for (const f of foes) if (f.hp > 0 && unitSpecOf(s, f).weapon && UNITS[f.kind].category !== 'air' && isEnemy(s, owner, f.owner) && dist(f.x, f.y, threat.x, threat.y) <= r + 4) foesNear++;
+    let ours = 0;
+    for (const u of s.units) if (u.owner === owner && u.hp > 0 && UNITS[u.kind].category === 'infantry' && unitSpecOf(s, u).weapon && dist(u.x, u.y, threat.x, threat.y) <= r) ours++;
+    return foesNear >= AI_STAND_FOES && ours >= AI_AMBUSH_INFANTRY ? threat : null;
   }
   if (p === 'jamming') {
     const air = s.units.some(u => u.owner === owner && u.hp > 0 && UNITS[u.kind].category === 'air' && u.order.type !== 'idle' && u.order.type !== 'rearm');

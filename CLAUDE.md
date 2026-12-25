@@ -432,6 +432,8 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Rivalries and intercepted orders (`src/sim/rivals.ts`, §5.3): a rival's General killed readies the killer's
   power (`rivalKill`, from `credit`); the computer commits its aimed powers a minute ahead (`PlayerState.sigPlan`),
   read by an enemy's working Intelligence Centre, and a Feint read so is seen through (`Phantom.named`).
+  Marlow and Reyes (§5.5, D6) were appended to `GENERAL_IDS`: the seeded draw for a computer seat uses
+  `ORIGINAL_GENERAL_IDS` unless the command is on, so a new General never moves an older battle's draw.
   Renown in a Grand War begun with field Generals (`src/sim/renown.ts`, §5.4) lives in `s.grand.renown`, made
   at the war's start only: every reader is gated on the table, so a war begun before it plays on unchanged.
 - **Fireline's Ace keeps kill marks** (`fireline-heroes-design.md` §3 A1, `src/sim/ace.ts`): one per enemy unit,

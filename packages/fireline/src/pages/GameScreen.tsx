@@ -55,7 +55,7 @@ import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
 import { abilityProblem, baseCentre, heroUnit, powerProblem } from '../sim/mission';
 import { radarJammed } from '../sim/doctrine';
-import { jammingRadius } from '../sim/doctrineTalents';
+import { ambushRadius, jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
 import { defuseFits, hijackable, hijackGuarded, markProblem, satchelsOf, snatchable } from '../sim/commandos';
 import { engineerErrandFits, fieldworksProblem, ownJob } from '../sim/engineers';
@@ -1427,7 +1427,7 @@ export function Battle({
     const t = targetingRef.current;
     if (!el) return;
     // heroes:D2. Ilse's Wide jamming widens her ring (doctrineTalents.ts).
-    const r = t?.kind === 'power' ? (t.power === 'jamming' ? jammingRadius(cur.current, 0) : POWERS[t.power].radius) : 0;
+    const r = t?.kind === 'power' ? (t.power === 'jamming' ? jammingRadius(cur.current, 0) : /* heroes:D6 */ t.power === 'ambush' ? ambushRadius(cur.current, 0) : POWERS[t.power].radius) : 0;
     if (!r || !mouse.current.inside) {
       el.style.display = 'none';
       return;

@@ -12,9 +12,25 @@ import { doctrineAim, doctrinePlan } from '../src/sim/aiDoctrine';
 import { plansReadBy, rivalKill, rivals } from '../src/sim/rivals';
 import { setAutopilotAi } from '../src/sim/ai';
 import { columnSpeedMul, doctrineTakenMul, phantomSeenThrough, radarJammed, signatureOf } from '../src/sim/doctrine';
-import { buildingCentre, dist } from '../src/sim/grid';
+import { buildingCentre, dist, distToBuilding } from '../src/sim/grid';
 import { powerProblem } from '../src/sim/mission';
 import {
+  AIRLIFT_ENEMY_GAP,
+  AIRLIFT_GATHER,
+  AIRLIFT_UNITS,
+  AMBUSH_DAMAGE,
+  AMBUSH_SLOW,
+  MARLOW_DEPOTS_COST,
+  MARLOW_HEAVY_LIFT,
+  MARLOW_HOT_GAP,
+  MARLOW_QUARTERMASTER_HARVEST,
+  ORIGINAL_GENERAL_IDS,
+  POWERS,
+  REYES_AMBUSH_TICKS,
+  REYES_KILLZONE_RADIUS,
+  REYES_LONG_WAIT_TICKS,
+  REYES_MILITIA_COST,
+  REYES_NETWORKS_COOLDOWN,
   DEFAULT_SETUP,
   DOCTRINE_COMMIT_TICKS,
   DOCTRINE_COMMITTED,
@@ -84,7 +100,10 @@ import {
 } from '../src/sim/rules';
 import { addBuilding, addUnit, createInitialState, migrateState, normaliseSetup } from '../src/sim/state';
 import type { GameState } from '../src/sim/types';
-import { statePrint } from './drive-general';
+import { playPrint, statePrint } from './drive-general';
+import { next } from '../src/sim/rng';
+import { airliftTroops, ambushDamageMul, ambushKnown, ambushSpeedMul } from '../src/sim/doctrine';
+import { airliftGap, airliftUnits, ambushRadius, ambushTicks } from '../src/sim/doctrineTalents';
 
 type Ok = (cond: unknown, what: string) => void;
 
@@ -111,7 +130,7 @@ function quiet(fn: (ok: Ok) => void): (ok: Ok) => void {
 
 /** A battle with the command on, side 0 under `g` (side 1 under `foe` when given), units cleared. */
 function battle(g: (typeof GENERAL_IDS)[number], foe: (typeof GENERAL_IDS)[number] | null = null, seed = `doctrine-${g}`, extra: Partial<SkirmishSetup> = {}): GameState {
-  const army = (x: (typeof GENERAL_IDS)[number] | null) => (x === 'kade' || x === 'ilse' ? 'ashen' : 'meridian');
+  const army = (x: (typeof GENERAL_IDS)[number] | null) => (x ? GENERAL_FACTION[x] : 'meridian');
   const s = createInitialState(seed, seed, {
     seed,
     createdAt: 0,
@@ -667,7 +686,7 @@ function generalStyle(ok: Ok): void {
     ok(characterOf(s, 1) === DOCTRINE_LEAN[g], `with the command on, a computer under ${GENERALS[g].name} fights as a ${DOCTRINE_LEAN[g]}`);
     ok(characterOf(s, 0) === null, 'side 0, played by a person, has no character');
   }
-  ok(json(DOCTRINE_LEAN) === json({ hale: 'bulwark', voss: 'steady', kade: 'striker', ilse: 'hunter' }), 'Hale Bulwark, Voss Steady, Kade Striker, Ilse Hunter');
+  ok(json(DOCTRINE_LEAN) === json({ hale: 'bulwark', voss: 'steady', kade: 'striker', ilse: 'hunter', marlow: 'builder', reyes: 'bulwark' }), 'Hale Bulwark, Voss Steady, Kade Striker, Ilse Hunter; Marlow Builder, Reyes Bulwark (D6)');
   {
     const picked = battle('voss', 'kade', 'ds-pick', { characters: true, commanders: [null, 'builder'] } as Partial<SkirmishSetup>);
     ok(characterOf(picked, 1) === 'builder', 'a lobby pick for the seat still wins');
@@ -852,6 +871,180 @@ function intercepts(ok: Ok): void {
   ok(migrateState(off)!.players.every(p => p.sigPlan === undefined), 'without the command, plans are dropped');
 }
 
+// ---- heroes:D6. Two more Generals: Marlow and Reyes ---------------------------------------------------
+
+/** Fingerprints of whole computer battles with Generals on, a computer seat's doctrine left to the seed, the command off: recorded before D6. */
+const DRAWN_PRINTS: Record<string, string> = { 'gf-gendrawn-0': '670bf22e', 'gf-gendrawn-1': '29a2b8bd' };
+
+function newGenerals(ok: Ok): void {
+  ok(GENERAL_IDS.length === 6 && json(ORIGINAL_GENERAL_IDS) === json(GENERAL_IDS.slice(0, 4)), 'six Generals; the original four first, in their old order');
+  ok(GENERAL_FACTION.marlow === 'meridian' && GENERAL_FACTION.reyes === 'ashen', 'Marlow serves the Meridian Corps, Reyes the Ashen Combine');
+  ok(DOCTRINE_POWER.marlow === 'airlift' && DOCTRINE_POWER.reyes === 'ambush' && DOCTRINE_POWERS.includes('airlift') && DOCTRINE_POWERS.includes('ambush'), 'their signatures: the Airlift and the Ambush');
+  ok(GENERAL_RIVALS.marlow === 'reyes' && GENERAL_RIVALS.reyes === 'marlow', 'and they are rivals');
+  ok(DOCTRINE_COMMITTED.includes('airlift') && !DOCTRINE_COMMITTED.includes('ambush'), 'the computer commits its Airlift ahead; the Ambush answers the moment');
+  // The draw: without the command, always one of the original four, exactly as the old draw.
+  let drawnNew = 0;
+  let same = 0;
+  for (let i = 0; i < 40; i++) {
+    const seed = `dd-draw-${i}`;
+    const off = createInitialState(seed, seed, { seed, createdAt: 0, setup: { ...BASE, factions: ['meridian', i % 2 ? 'ashen' : 'meridian'], generals: true } });
+    const g = off.players[1].general!;
+    // The old draw, by hand: the original four of the seat's army, one seeded pick.
+    const own = ORIGINAL_GENERAL_IDS.filter(x => GENERAL_FACTION[x] === (i % 2 ? 'ashen' : 'meridian'));
+    const r = next((off.rngSeed ^ 0x47454e52) | 0);
+    if (g === own[Math.floor(r.value * own.length)]) same++;
+    const on = createInitialState(seed, seed, { seed, createdAt: 0, setup: { ...BASE, factions: ['meridian', i % 2 ? 'ashen' : 'meridian'], generals: true, generalCommand: true } });
+    if (on.players[1].general === 'marlow' || on.players[1].general === 'reyes') drawnNew++;
+  }
+  ok(same === 40, `without the command, 40 seeds of 40 draw exactly the old draw's General (${same})`);
+  ok(drawnNew > 0, `with the command, Marlow and Reyes join the draw (${drawnNew} of 40)`);
+  // Their doctrines.
+  const m = battle('marlow', 'reyes', 'dd-docs');
+  ok(Math.abs(doctrineCostMul(m, 0, 'hauler') - 0.75) < 1e-9 && Math.abs(perksFor(m, 0)!.harvestMul - GENERALS.marlow.harvestMul) < 1e-9, 'Marlow: haulers at 0.75, harvesting faster');
+  ok(Math.abs(doctrineCostMul(m, 1, 'rifleman') - 0.85) < 1e-9 && doctrineCostMul(m, 1, 'medic') === 1 && Math.abs(perksFor(m, 1)!.powerCooldownMul - 0.9) < 1e-9, 'Reyes: Riflemen at 0.85 (not Medics), powers sooner');
+  ok(m.powers![0].airlift === DOCTRINE_FIRST_CHARGE && m.powers![1].ambush === DOCTRINE_FIRST_CHARGE, 'with the command each holds its signature');
+  ok(GENERAL_TALENTS.marlow.flat().every(t => !!TALENTS[t]) && GENERAL_TALENTS.reyes.flat().every(t => !!TALENTS[t]) && !!GENERAL_LINES.marlow.start && !!GENERAL_LINES.reyes.fallen, 'each has two pairs of talents and three lines');
+}
+
+function airlift(ok: Ok): void {
+  const s = battle('marlow', 'kade', 'dd-airlift');
+  const hq0 = buildingCentre(hqOf(s, 0));
+  const hq1 = buildingCentre(hqOf(s, 1));
+  ready(s, 0, 'airlift');
+  const mid = { x: Math.round((hq0.x + hq1.x) / 2) + 0.5, y: Math.round((hq0.y + hq1.y) / 2) + 0.5 };
+  s.explored = '1'.repeat(s.mapW * s.mapH);
+  ok(processAction(s, { type: 'power', power: 'airlift', x: mid.x, y: mid.y }) === s && powerProblem(s, 0, 'airlift', mid.x, mid.y) === 'No troops at home to fly', 'no troops at home: refused');
+  const troops = [0, 1, 2, 3, 4, 5, 6, 7].map(i => addUnit(s, 0, i % 2 ? 'tank' : 'rifleman', hq0.x + 3 + (i % 4), hq0.y + 3 + Math.floor(i / 4)));
+  const hauler = addUnit(s, 0, 'hauler', hq0.x - 3, hq0.y + 3);
+  const gen = addUnit(s, 0, 'general', hq0.x - 3, hq0.y - 3);
+  const far = addUnit(s, 0, 'rifleman', hq0.x + AIRLIFT_GATHER + 6, hq0.y);
+  ok(airliftTroops(s, 0).length === AIRLIFT_UNITS && !airliftTroops(s, 0).some(u => u.id === hauler.id || u.id === gen.id || u.id === far.id), `${AIRLIFT_UNITS} troops are picked; never a hauler, the General, or one far from home`);
+  ok(powerProblem(s, 0, 'airlift', hq1.x, hq1.y) === 'Too close to enemy structures for the Airlift', 'too close to enemy structures: refused');
+  const dark = copy(s);
+  dark.explored = '0'.repeat(dark.mapW * dark.mapH);
+  ok(powerProblem(dark, 0, 'airlift', mid.x, mid.y) === 'The Airlift needs ground you have scouted', 'unscouted ground: refused');
+  const a = processAction(s, { type: 'power', power: 'airlift', x: mid.x, y: mid.y });
+  const flown = troops.filter(u => dist(a.units.find(v => v.id === u.id)!.x, a.units.find(v => v.id === u.id)!.y, mid.x, mid.y) < 5);
+  ok(flown.length === AIRLIFT_UNITS, `${AIRLIFT_UNITS} troops are flown to the point at once`);
+  ok(dist(a.units.find(u => u.id === hauler.id)!.x, a.units.find(u => u.id === hauler.id)!.y, mid.x, mid.y) > 10, 'the hauler stays home');
+  ok(new Set(flown.map(u => { const v = a.units.find(w => w.id === u.id)!; return `${Math.floor(v.x)},${Math.floor(v.y)}`; })).size === flown.length, 'each on his own tile');
+  ok(a.log.some(l => /Airlift! 6 of our troops have been flown in/.test(l.text)) && a.powers![0].airlift! > 0, 'announced, and the power recharges');
+  // Talents.
+  const heavy = holding('marlow', ['heavylift'], 'kade');
+  ok(airliftUnits(heavy, 0) === MARLOW_HEAVY_LIFT && airliftUnits(s, 0) === AIRLIFT_UNITS, `Heavy lift: ${MARLOW_HEAVY_LIFT} troops (else ${AIRLIFT_UNITS})`);
+  const hot = holding('marlow', ['hotlanding'], 'kade');
+  ok(airliftGap(hot, 0) === MARLOW_HOT_GAP && airliftGap(s, 0) === AIRLIFT_ENEMY_GAP, `Hot landing: within ${MARLOW_HOT_GAP} tiles of enemy structures (else ${AIRLIFT_ENEMY_GAP})`);
+  const dep = holding('marlow', ['heavylift', 'depots'], 'kade');
+  ok(Math.abs(doctrineCostMul(dep, 0, 'hauler') - MARLOW_DEPOTS_COST) < 1e-9, `Depots: haulers at ${MARLOW_DEPOTS_COST}`);
+  const qm = holding('marlow', ['heavylift', 'quartermaster'], 'kade');
+  ok(Math.abs(perksFor(qm, 0)!.harvestMul - MARLOW_QUARTERMASTER_HARVEST) < 1e-9, `Quartermaster: harvesting at ${MARLOW_QUARTERMASTER_HARVEST}`);
+  // The computer: with its wave out and troops at home, it flies them in behind the wave.
+  const c = battle('voss', 'marlow', 'dd-airlift-ai');
+  const c1 = buildingCentre(hqOf(c, 1));
+  const c0 = buildingCentre(hqOf(c, 0));
+  [0, 1, 2, 3].map(i => addUnit(c, 1, 'rifleman', c1.x + 3 + i, c1.y + 3));
+  const wave = [0, 1, 2].map(i => addUnit(c, 1, 'tank', c0.x + (c1.x > c0.x ? 18 : -18), c0.y + i));
+  const at = doctrineAim(c, 1, c1, c.buildings.filter(b => b.owner === 0), [], wave, null);
+  ok(!!at && !c.buildings.some(b => b.owner === 0 && distToBuilding(at.x, at.y, b) <= AIRLIFT_ENEMY_GAP), 'the computer aims its Airlift behind its wave, clear of the enemy');
+  ok(doctrineAim(c, 1, c1, c.buildings.filter(b => b.owner === 0), [], [], null) === null, 'and waits with no wave out');
+}
+
+function ambush(ok: Ok): void {
+  const s = battle('reyes', 'voss', 'dd-ambush');
+  const hq0 = buildingCentre(hqOf(s, 0));
+  const pt = { x: hq0.x + 8, y: hq0.y + 8 };
+  const man = addUnit(s, 0, 'rifleman', pt.x + 1, pt.y);
+  const tankOurs = addUnit(s, 0, 'tank', pt.x, pt.y + 1);
+  const out = addUnit(s, 0, 'rifleman', pt.x + 20, pt.y);
+  const foe = addUnit(s, 1, 'tank', pt.x - 2, pt.y);
+  ready(s, 0, 'ambush');
+  ok(ambushDamageMul(s, man) === 1 && ambushSpeedMul(s, foe) === 1, 'before it: nothing');
+  const a = processAction(s, { type: 'power', power: 'ambush', x: pt.x, y: pt.y });
+  const byId = (x: GameState, id: number) => x.units.find(u => u.id === id)!;
+  ok(a.doctrineFx!.some(e => e.kind === 'ambush' && e.owner === 0 && e.r === POWERS.ambush.radius && e.until === a.tick + REYES_AMBUSH_TICKS), `laid for ${REYES_AMBUSH_TICKS / 10} seconds over ${POWERS.ambush.radius} tiles`);
+  ok(ambushDamageMul(a, byId(a, man.id)) === AMBUSH_DAMAGE, `our infantry inside deal ${AMBUSH_DAMAGE} times the damage`);
+  ok(ambushDamageMul(a, byId(a, tankOurs.id)) === 1 && ambushDamageMul(a, byId(a, out.id)) === 1, 'not our vehicles, nor infantry outside it');
+  ok(ambushSpeedMul(a, byId(a, foe.id)) === AMBUSH_SLOW && ambushSpeedMul(a, byId(a, man.id)) === 1, `the enemy inside moves at ${AMBUSH_SLOW} of his speed; we do not`);
+  ok(!a.log.some(l => l.to === 1) && !ambushKnown(a, a.doctrineFx![0], 1), 'the enemy is not told, and does not know of it');
+  // Measured: the enemy tank marching through it.
+  const march = (x: GameState) => {
+    const y = processAction(x, { type: 'tick', n: 1 });
+    const m = copy(y);
+    byId(m, foe.id).order = { type: 'move', x: pt.x + 6, y: pt.y };
+    const x0 = byId(m, foe.id).x;
+    return byId(tick(m, 20), foe.id).x - x0;
+  };
+  const plainMarch = march(copy(s));
+  const slowMarch = march(copy(a));
+  ok(slowMarch < plainMarch * 0.85, `measured: the tank covers ${slowMarch.toFixed(2)} tiles inside it against ${plainMarch.toFixed(2)}`);
+  // An enemy Spy in reach finds it: told, marked, and no longer slowed.
+  const f = copy(a);
+  const spy = addUnit(f, 1, 'spy', pt.x + 2, pt.y + 2);
+  spy.hero = { level: 1, xp: 0, abilityCd: 0 };
+  spy.stance = 'hold';
+  const found = tick(f, 20);
+  const e = found.doctrineFx!.find(x => x.kind === 'ambush')!;
+  ok(ambushKnown(found, e, 1), 'an enemy Spy in reach finds the ambush');
+  ok(ambushSpeedMul(found, byId(found, foe.id)) === 1, 'and its units pass unslowed');
+  const sv = seatView(found, 1).doctrineFx!.find(x => x.kind === 'ambush')!;
+  ok(sv.owner === 1 && sv.known === 1, 'the seat view swaps who found it');
+  // Talents.
+  const kz = holding('reyes', ['killzone'], 'voss');
+  ok(ambushRadius(kz, 0) === REYES_KILLZONE_RADIUS && ambushRadius(s, 0) === POWERS.ambush.radius, `Killing ground: ${REYES_KILLZONE_RADIUS} tiles`);
+  const lw = holding('reyes', ['longwait'], 'voss');
+  ok(ambushTicks(lw, 0) === REYES_LONG_WAIT_TICKS, `Long wait: ${REYES_LONG_WAIT_TICKS / 10} seconds`);
+  const mi = holding('reyes', ['killzone', 'militia'], 'voss');
+  ok(Math.abs(doctrineCostMul(mi, 0, 'rifleman') - REYES_MILITIA_COST) < 1e-9, `Militia: Riflemen at ${REYES_MILITIA_COST}`);
+  const nw = holding('reyes', ['killzone', 'networks'], 'voss');
+  ok(Math.abs(perksFor(nw, 0)!.powerCooldownMul - REYES_NETWORKS_COOLDOWN) < 1e-9, `Networks: powers at ${REYES_NETWORKS_COOLDOWN} of their recharge`);
+  // The computer springs it where its base is pressed, with its infantry there.
+  const c = battle('voss', 'reyes', 'dd-ambush-ai');
+  const c1 = buildingCentre(hqOf(c, 1));
+  const foes = [0, 1, 2].map(i => addUnit(c, 0, 'tank', c1.x + 4 + i, c1.y + 4));
+  ok(doctrineAim(c, 1, c1, c.buildings.filter(b => b.owner === 0), foes, [], c1) === null, 'with no infantry of its own there it waits');
+  [0, 1].map(i => addUnit(c, 1, 'rifleman', c1.x + 2 + i, c1.y + 2));
+  const at = doctrineAim(c, 1, c1, c.buildings.filter(b => b.owner === 0), foes, [], c1);
+  ok(!!at && at.x === c1.x && at.y === c1.y, 'with two infantry there and three enemies pressing, it springs the Ambush there');
+  // Saves.
+  const m = migrateState(copy(found))!;
+  ok(json(m.doctrineFx) === json(found.doctrineFx), 'a save keeps the ambush and who found it');
+  const junk = copy(found) as unknown as { doctrineFx: Record<string, unknown>[] };
+  junk.doctrineFx[0].known = -1;
+  ok(migrateState(junk as never)!.doctrineFx === undefined, 'a junk one is dropped');
+}
+
+function drawUnchanged(ok: Ok): void {
+  for (const [seed, print] of Object.entries(DRAWN_PRINTS)) {
+    const got = playPrint(() => createInitialState(seed, seed, { seed, createdAt: 0, autopilot: true, setup: { ...DEFAULT_SETUP, factions: ['meridian', 'ashen'], generals: true, heroes: true } } as never), 6000);
+    ok(got === print, `Generals on, the command off, a computer seat left to the seed (${seed}): the battle plays exactly as before D6 (${got})`);
+  }
+}
+
+function newGeneralsBattle(ok: Ok): void {
+  const setup = { ...DEFAULT_SETUP, factions: ['meridian', 'ashen'], generalPicks: ['marlow', 'reyes'], generals: true, generalCommand: true, infantryCommand: true };
+  const used = new Set<string>();
+  let s = createInitialState('dd-war', 'dd-war', { seed: 'dd-war', createdAt: 0, difficulty: 'hard', autopilot: true, setup } as never);
+  let last = [s.powers![0].airlift, s.powers![1].ambush];
+  for (let t = 0; t < 14000 && s.winner === null; t += 50) {
+    s = processAction(s, { type: 'tick', n: 50 });
+    const now = [s.powers![0].airlift, s.powers![1].ambush];
+    if ((now[0] ?? 0) > (last[0] ?? 0) + 100) used.add('airlift');
+    if ((now[1] ?? 0) > (last[1] ?? 0) + 100) used.add('ambush');
+    last = now;
+  }
+  ok(used.size >= 1, `in a whole computer battle Marlow and Reyes call their signatures (${[...used].join(', ') || 'none'})`);
+  const play = (n: number, saveAt = -1) => {
+    let x = createInitialState('dd-rp', 'dd-rp', { seed: 'dd-rp', createdAt: 0, autopilot: true, setup } as never);
+    for (let done = 0; done < n; done += 500) {
+      if (done === saveAt) x = migrateState(copy(x))!;
+      x = tick(x, 500);
+    }
+    return x;
+  };
+  const a = play(6000);
+  ok(json(a) === json(play(6000, 3000)), 'a battle under Marlow and Reyes replays byte-identically through a save');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Doctrine Generals: the setup toggle', setups],
   ['Doctrine Generals: grant, charge and refusals', quiet(grantAndCharge)],
@@ -868,5 +1061,10 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Doctrine Generals: battles without the command unchanged', offUnchanged],
   ['Doctrine rivals: the rivalry pays out', quiet(rivalries)],
   ['Doctrine rivals: intercepted orders', quiet(intercepts)],
+  ['Doctrine Generals D6: Marlow and Reyes, and the draw', quiet(newGenerals)],
+  ['Doctrine Generals D6: the Airlift', quiet(airlift)],
+  ['Doctrine Generals D6: the Ambush', quiet(ambush)],
+  ['Doctrine Generals D6: the draw unchanged without the command', drawUnchanged],
+  ['Doctrine Generals D6: whole battles and replay', newGeneralsBattle],
 ];
 

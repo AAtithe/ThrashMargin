@@ -1,4 +1,4 @@
-import { columnSpeedMul, doctrineStep, doctrineTakenMul } from './doctrine';
+import { ambushDamageMul, ambushSpeedMul, columnSpeedMul, doctrineStep, doctrineTakenMul } from './doctrine';
 import { talentStructureKill } from './doctrineTalents';
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
@@ -842,6 +842,8 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
   if (u.holdUntil !== undefined || u.chargeUntil !== undefined) sp *= orderSpeedMul(s, u);
   // heroes:C6. The Commando carrying a captive goes at SNATCH_SPEED of his pace.
   if (u.hero?.active?.kind === 'carry') sp *= SNATCH_SPEED;
+  // heroes:D6. Reyes's Ambush slows the enemy inside it (doctrine.ts); 1 without an effect in force.
+  if (s.doctrineFx) sp *= ambushSpeedMul(s, u);
   // Armour Command (round 11): Breakthrough's vehicles on an attack-move (1 without it).
   if (s.setup?.armourCommand && u.order.type === 'attackMove') {
     const bt = breakthroughSpeed(s, u);
@@ -1476,7 +1478,7 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!, generalHas(s, u.owner, 'inspiring'), s.setup?.commandPost === true && lightAura(s, u.owner)) : weaponOf(s, u)!;
           // round6:C end.
           // Advanced production: a heavy gun without a munition holds fire (and reloads as if it had fired).
-          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1) * (u.chargeUntil !== undefined ? orderDamageMul(s, u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
+          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1) * (u.chargeUntil !== undefined ? orderDamageMul(s, u) : 1) * (s.doctrineFx ? ambushDamageMul(s, u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
           // Infantry Command (round 10): a Marksman's shot gives it away (its bullet lands at once, so
           // stealthStep, which reads shots still in the air, never sees it).
           if (spec.camo) u.lastShot = s.tick;

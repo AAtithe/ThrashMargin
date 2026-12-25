@@ -2860,7 +2860,7 @@ export function heroLevelFor(xp: number): number {
   return l;
 }
 
-export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke' | /* Naval Command (round 12) */ 'bombard' | /* Doctrine Generals' signatures (fireline-heroes-design.md §5, D1) */ 'laststand' | 'ironcolumn' | 'feint' | 'jamming';
+export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke' | /* Naval Command (round 12) */ 'bombard' | /* Doctrine Generals' signatures (fireline-heroes-design.md §5, D1) */ 'laststand' | 'ironcolumn' | 'feint' | 'jamming' | /* heroes:D6 */ 'airlift' | 'ambush';
 
 export interface PowerSpec {
   name: string;
@@ -2933,13 +2933,16 @@ export const POWERS: Record<SupportPower, PowerSpec> = {
   ironcolumn: { name: 'Iron Column', blurb: 'General Voss: your vehicles move faster and repair as they go for a while.', cooldown: 3000, radius: 0 },
   feint: { name: 'Feint', blurb: 'General Kade: phantom tanks march on the point and set off the enemy\'s alert. An enemy Spy or Intelligence Centre sees through them.', cooldown: 3000, radius: 0 },
   jamming: { name: 'Radar Jamming', blurb: 'General Ilse: the target\'s radar and recon go dark and its anti-air near the point reloads slowly.', cooldown: 3000, radius: 8 },
+  // heroes:D6.
+  airlift: { name: 'Airlift', blurb: 'General Marlow: troops at home are flown to the point you choose, clear of enemy structures.', cooldown: 3600, radius: 0 },
+  ambush: { name: 'Ambush', blurb: 'General Reyes: an unseen ambush at the point: your infantry there hit harder and the enemy is slowed.', cooldown: 3000, radius: 8 },
 };
 
 // ---- Doctrine Generals' signature powers (fireline-heroes-design.md §5, D1; src/sim/doctrine.ts) --
 /** Each doctrine General's signature power. */
-export const DOCTRINE_POWER: Record<GeneralId, SupportPower> = { hale: 'laststand', voss: 'ironcolumn', kade: 'feint', ilse: 'jamming' };
+export const DOCTRINE_POWER: Record<GeneralId, SupportPower> = { hale: 'laststand', voss: 'ironcolumn', kade: 'feint', ilse: 'jamming', marlow: 'airlift', reyes: 'ambush' };
 /** The signature powers, in General order. */
-export const DOCTRINE_POWERS: SupportPower[] = ['laststand', 'ironcolumn', 'feint', 'jamming'];
+export const DOCTRINE_POWERS: SupportPower[] = ['laststand', 'ironcolumn', 'feint', 'jamming', 'airlift', 'ambush'];
 /** A signature power is first ready this many ticks into the battle (five minutes). */
 export const DOCTRINE_FIRST_CHARGE = 3000;
 /** Signature powers that need no point: they fire at once from the power bar. */
@@ -3024,16 +3027,47 @@ export const DOCTRINE_MIX_LEAN = 1.5;
 // heroes:D4 begin. Rivalries and intercepted orders (fireline-heroes-design.md §5 D4, rivals.ts), behind
 // setup.generalCommand.
 /** Each doctrine General's rival: killing the rival's field General readies your signature power and sets theirs back. */
-export const GENERAL_RIVALS: Record<GeneralId, GeneralId> = { hale: 'kade', kade: 'hale', voss: 'ilse', ilse: 'voss' };
+export const GENERAL_RIVALS: Record<GeneralId, GeneralId> = { hale: 'kade', kade: 'hale', voss: 'ilse', ilse: 'voss', marlow: 'reyes', reyes: 'marlow' };
 /** The rival's signature power is set back this many ticks (a minute) when its field General falls to you. */
 export const DOCTRINE_RIVAL_SETBACK = 600;
 /** The computer commits an aimed signature power this long (a minute) before it calls it... */
 export const DOCTRINE_COMMIT_TICKS = 600;
 /** ...these powers (the instant ones answer the moment, and are never committed ahead)... */
-export const DOCTRINE_COMMITTED: SupportPower[] = ['feint', 'jamming'];
+export const DOCTRINE_COMMITTED: SupportPower[] = ['feint', 'jamming', /* heroes:D6 */ 'airlift'];
 /** ...and a committed plan it has not called this long after its hour is given up. */
 export const DOCTRINE_PLAN_GRACE = 600;
 // heroes:D4 end.
+
+// heroes:D6 begin. Two more doctrine Generals (fireline-heroes-design.md §5 D6, doctrine.ts).
+/** Marlow, Airlift: up to this many of the side's ground troops near its base are flown to the point... */
+export const AIRLIFT_UNITS = 6;
+/** ...those within this many tiles of its base's middle (never haulers, trucks, the General or a hero)... */
+export const AIRLIFT_GATHER = 12;
+/** ...landing on open ground no nearer than this to an enemy structure. */
+export const AIRLIFT_ENEMY_GAP = 8;
+/** Reyes, Ambush: for this long (30 seconds)... */
+export const REYES_AMBUSH_TICKS = 300;
+/** ...the side's infantry within the power's radius of the point deal this times the damage... */
+export const AMBUSH_DAMAGE = 1.3;
+/** ...and enemy ground units there move at this share of their speed, unless their Spy or Intelligence Centre has seen the ambush. */
+export const AMBUSH_SLOW = 0.7;
+/** Marlow, Heavy lift: the Airlift carries this many instead of AIRLIFT_UNITS. */
+export const MARLOW_HEAVY_LIFT = 10;
+/** Marlow, Hot landing: the Airlift lands this near enemy structures instead of AIRLIFT_ENEMY_GAP. */
+export const MARLOW_HOT_GAP = 4;
+/** Marlow, Depots: haulers and Supply Trucks this much of their price (40% off instead of 25%). */
+export const MARLOW_DEPOTS_COST = 0.6;
+/** Marlow, Quartermaster: harvesting this much faster (12% instead of 5%). */
+export const MARLOW_QUARTERMASTER_HARVEST = 1.12;
+/** Reyes, Killing ground: the Ambush covers this many tiles instead of POWERS.ambush.radius. */
+export const REYES_KILLZONE_RADIUS = 12;
+/** Reyes, Long wait: the Ambush lasts this long (45 seconds) instead of REYES_AMBUSH_TICKS. */
+export const REYES_LONG_WAIT_TICKS = 450;
+/** Reyes, Militia: fighting infantry this much of their price (25% off instead of 15%). */
+export const REYES_MILITIA_COST = 0.75;
+/** Reyes, Networks: support powers recharge this much sooner (20% instead of 10%). */
+export const REYES_NETWORKS_COOLDOWN = 0.8;
+// heroes:D6 end.
 
 // heroes:D5 begin. Renown in Grand War (fireline-heroes-design.md §5 D5, renown.ts), in a war begun with
 // field Generals on.
@@ -4985,10 +5019,16 @@ export function heroRecruitCost(kind: HeroKind, fallen: boolean): number {
 // round6:B end.
 
 /** The four doctrine Generals, two to an army. Their perks and powers are workstream C's GENERALS. */
-export type GeneralId = 'hale' | 'voss' | 'kade' | 'ilse';
-export const GENERAL_IDS: GeneralId[] = ['hale', 'voss', 'kade', 'ilse'];
+export type GeneralId = 'hale' | 'voss' | 'kade' | 'ilse' | /* heroes:D6 */ 'marlow' | 'reyes';
+/** Every doctrine General, three to an army. heroes:D6 appended Marlow and Reyes. */
+export const GENERAL_IDS: GeneralId[] = ['hale', 'voss', 'kade', 'ilse', 'marlow', 'reyes'];
+/**
+ * heroes:D6. The four Generals before D6: the seeded draw for a computer seat left on Any picks among
+ * these unless setup.generalCommand is on, so a battle made before D6 draws the same General.
+ */
+export const ORIGINAL_GENERAL_IDS: GeneralId[] = ['hale', 'voss', 'kade', 'ilse'];
 /** Which army each General serves: a seat may pick only its own army's. */
-export const GENERAL_FACTION: Record<GeneralId, Faction> = { hale: 'meridian', voss: 'meridian', kade: 'ashen', ilse: 'ashen' };
+export const GENERAL_FACTION: Record<GeneralId, Faction> = { hale: 'meridian', voss: 'meridian', kade: 'ashen', ilse: 'ashen', marlow: 'meridian', reyes: 'ashen' };
 
 // round6:C begin. Generals (fireline-round6-design.md, workstream C): GENERALS (names, perks, power
 // tweaks), the aura's numbers and the replacement cooldown.
@@ -5067,6 +5107,31 @@ export const GENERALS: Record<GeneralId, GeneralSpec> = {
     costs: { helipad: 0.75 },
     airCostMul: 0.9,
     rearmMul: 0.8,
+  },
+  // heroes:D6. Two more Generals (fireline-heroes-design.md §5 D6).
+  marlow: {
+    name: 'General Marlow',
+    doctrine: 'Logistics',
+    faction: 'meridian',
+    blurb: 'Haulers and Supply Trucks 25% cheaper; harvesting 5% faster.',
+    harvestMul: 1.05,
+    buildSpeedMul: 1,
+    powerCooldownMul: 1,
+    costs: { hauler: 0.75, supplytruck: 0.75 },
+    airCostMul: 1,
+    rearmMul: 1,
+  },
+  reyes: {
+    name: 'General Reyes',
+    doctrine: 'Partisan',
+    faction: 'ashen',
+    blurb: 'Fighting infantry (not Medics, heroes or the General) 15% cheaper; support powers recharge 10% sooner.',
+    harvestMul: 1,
+    buildSpeedMul: 1,
+    powerCooldownMul: 0.9,
+    costs: { rifleman: 0.85, rocketeer: 0.85, grenadier: 0.85, skyhunter: 0.85, sapper: 0.85, marksman: 0.85, mgteam: 0.85, mortarteam: 0.85, atteam: 0.85, shocktrooper: 0.85 },
+    airCostMul: 1,
+    rearmMul: 1,
   },
 };
 

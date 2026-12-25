@@ -697,8 +697,9 @@ All behind `setup.generalCommand`.
 - [x] **D5 Renown in Grand War.** Structures, cities and Generals earn renown; at 40 weaker powers fear you
   ("They fear General Voss"), and a Spy's assassination costs renown. Older wars replay unchanged. Built
   2026-12-25 (§5.4 below).
-- [ ] **D6 Two more Generals.** Marlow (Meridian, Logistics; Airlift) and Reyes (Ashen, Partisan; Ambush).
-  The seeded draw keeps the original four unless `generalCommand` is on, so old replays hold.
+- [x] **D6 Two more Generals.** Marlow (Meridian, Logistics; Airlift) and Reyes (Ashen, Partisan; Ambush).
+  The seeded draw keeps the original four unless `generalCommand` is on, so old replays hold. Built
+  2026-12-25 (§5.5 below).
 
 ### 5.1 D1 as built (2026-12-25)
 
@@ -836,6 +837,40 @@ in `scripts/drive-grand.ts` (three sections).
 - Saves: `migrateGrand` keeps the table only with Generals on, one whole number in range per side. A
   Generals war begun without renown matches its fingerprint recorded before round two (`5622c4d8`).
 
+### 5.5 D6 as built (2026-12-25)
+
+In `rules.ts` (the specs, powers and constants), `doctrine.ts` (the two powers), `doctrineTalents.ts` (their
+talents, readers and lines) and `aiDoctrine.ts` (the computer's aims); tests in `scripts/drive-doctrine.ts`
+(five sections).
+
+- **The draw.** `GENERAL_IDS` now holds six; `ORIGINAL_GENERAL_IDS` the first four. `applyDoctrines` draws a
+  computer seat's General from the original four unless `setup.generalCommand` is on, so the seeded pick of
+  any battle made without the command is exactly as before (40 seeds checked against the old draw by hand,
+  and two whole battles against fingerprints recorded before D6). Either may be picked in the lobby at any
+  time; without the command a pick brings its doctrine only, as the others do.
+- **Marlow, Logistics** (Meridian): haulers and Supply Trucks 25% cheaper, harvesting 5% faster.
+  **Airlift**: up to `AIRLIFT_UNITS` (6) of the side's fighting ground troops within `AIRLIFT_GATHER` (12) of its
+  base's middle (never haulers, trucks, the General, a hero or a Spy) are flown at once to open ground the
+  side has scouted, no nearer than `AIRLIFT_ENEMY_GAP` (8) to an enemy structure; announced to the enemy as
+  troops flown in. Talents: Heavy lift (10 troops) or Hot landing (within 4 tiles); Depots (40% off) or
+  Quartermaster (12% faster harvest). The computer commits it a minute ahead (it is in `DOCTRINE_COMMITTED`,
+  so an Intelligence Centre reads it), aimed behind its attacking wave clear of enemy structures, with three
+  troops or more at home.
+- **Reyes, Partisan** (Ashen): fighting infantry (not Medics, heroes or the General) 15% cheaper, support powers
+  10% sooner. **Ambush**: for `REYES_AMBUSH_TICKS` (30 s) the side's infantry within the power's radius (8) of the
+  point deal `AMBUSH_DAMAGE` (1.3) times the damage, and enemy ground units there move at `AMBUSH_SLOW` (0.7)
+  of their speed. The enemy is not told and does not see it; a side whose Spy or working Intelligence Centre
+  has the point in reach (the rule that unmasks a Spy) finds it, at the call or within a second, is told,
+  sees it marked, and its units pass unslowed (`DoctrineFx.known`). Talents: Killing ground (12 tiles) or Long
+  wait (45 s); Militia (25% off) or Networks (powers 20% sooner). The computer springs it where its base is
+  pressed by three armed enemies with two of its own infantry there.
+- **Rivals** Marlow and Reyes (D4). Characters (D3): Marlow Builder, Reyes Bulwark. Each speaks three lines.
+- **Screen.** The power bar's short names, the Ambush's aiming ring at its talent's radius, a dotted ring
+  over an ambush for its side and for a side that found it, How to play's blurbs from the constants, and the
+  lobby offers three Generals per army.
+- Saves: an ambush keeps its point, radius and finders (`known`, a bit per side) and is dropped malformed.
+  Not measured by `ladder:fire`: the command is off in every preset.
+
 ## 6. The battle screen
 
 Today the aside (`GameScreen.tsx`, `overflowY: auto`, class `fl-scroll`) scrolls at 1366x768 (723 of
@@ -963,3 +998,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: F5 the command post and radio range behind `setup.commandPost` (§4.2): `commandPost.ts`, posted out of the fight, the wide light aura and the radio, shut by a blackout or a Spy, thrown out when the post falls; six sections in `scripts/drive-general.ts`.
 - 2026-12-25: D4 rivalries and intercepted orders (§5.3): `rivals.ts`, the rival's General killed readies your power and sets theirs back, the computer commits its aimed powers a minute ahead and an Intelligence Centre reads them, a Feint read so fools nobody; two sections in `scripts/drive-doctrine.ts`.
 - 2026-12-25: D5 renown in Grand War (§5.4): `renown.ts`, earned by structures, cities, towns and Generals, lost by a Spy's knife, feared at 40 by weaker powers in diplomacy; a war begun before it plays on unchanged; three sections in `scripts/drive-grand.ts`.
+- 2026-12-25: D6 two more Generals (§5.5): Marlow (Logistics, the Airlift) and Reyes (Partisan, the Ambush), their talents, lines and rivalry; the seeded draw keeps the original four without the command; five sections in `scripts/drive-doctrine.ts`.

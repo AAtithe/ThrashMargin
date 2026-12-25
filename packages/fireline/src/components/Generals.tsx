@@ -5,6 +5,7 @@
  */
 import { generalHeld } from '../sim/prisoners';
 import { guardsOf } from '../sim/bodyguard';
+import { AIRLIFT_ENEMY_GAP, AIRLIFT_GATHER, AIRLIFT_UNITS, AMBUSH_DAMAGE, AMBUSH_SLOW, REYES_AMBUSH_TICKS } from '../sim/rules';
 import { RENOWN_ASSASSIN, RENOWN_CITY, RENOWN_FEAR, RENOWN_GENERAL, RENOWN_STRUCTURE } from '../sim/rules';
 import { DOCTRINE_COMMIT_TICKS, DOCTRINE_COMMITTED, DOCTRINE_RIVAL_SETBACK, GENERAL_RIVALS } from '../sim/rules';
 import { postOn, postProblem, postShut } from '../sim/commandPost';
@@ -140,7 +141,7 @@ export function GeneralsSetup({ value, set }: { value: SkirmishSetup; set: (patc
         </div>
         <p className="fl-setup-note" data-testid="generals-doctrine-note">
           {pickAt(0) ? `${GENERALS[pickAt(0)!].name}: ${GENERALS[pickAt(0)!].blurb}` : 'No doctrine for you: every price and rate as standard.'}
-          {on ? ' With Generals on, a computer seat left on Any fights under one of its army\'s two, chosen by the seed.' : ''}
+          {on ? (value.generalCommand ? ' With Generals on, a computer seat left on Any fights under one of its army\'s three, chosen by the seed.' : ' With Generals on, a computer seat left on Any fights under one of its army\'s first two, chosen by the seed (Marlow and Reyes join the draw with Generals\' command).') : ''}
         </p>
       </div>
       <GeneralCommandSetup value={value} set={set} />
@@ -522,7 +523,7 @@ export function GeneralsPanel() {
     <ManualSection title="Generals">
       <ul style={{ ...bodySmall, margin: 0, paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: 6 }}>
         <li>
-          In a skirmish each side may fight under a doctrine General, chosen in the setup: one of its army&apos;s two. Each changes a few
+          In a skirmish each side may fight under a doctrine General, chosen in the setup: one of its army&apos;s three. Each changes a few
           prices and rates for that side alone.
         </li>
         {GENERAL_IDS.map(g => (
@@ -651,6 +652,11 @@ export function doctrineBlurb(p: SupportPower): string {
       return `${FEINT_PHANTOMS} phantom tanks march on the point you click and set off the enemy's alert near its base. They fire no shot, fade on contact or after ${seconds(PHANTOM_TICKS)} seconds, and count for nothing. An enemy Spy or working Intelligence Centre in reach sees through them.`;
     case 'jamming':
       return `The enemy nearest the point you click loses its radar and recon for ${seconds(JAMMING_TICKS)} seconds, and its anti-air within ${POWERS.jamming.radius} tiles of the point reloads ${JAMMING_RELOAD} times slower. A working Intelligence Centre halves both (${seconds(Math.round(JAMMING_TICKS * JAMMING_INTEL_SHARE))} seconds).`;
+    // heroes:D6.
+    case 'airlift':
+      return `Up to ${AIRLIFT_UNITS} of your fighting troops within ${AIRLIFT_GATHER} tiles of your base are flown at once to open ground you have scouted, no nearer than ${AIRLIFT_ENEMY_GAP} tiles to an enemy structure.`;
+    case 'ambush':
+      return `For ${seconds(REYES_AMBUSH_TICKS)} seconds your infantry within ${POWERS.ambush.radius} tiles of the point deal ${pct(AMBUSH_DAMAGE)} more damage and enemy ground units there move at ${Math.round(AMBUSH_SLOW * 100)}% speed. The enemy is not told; its Spy or working Intelligence Centre in reach finds it, and its units then pass unslowed.`;
     default:
       return POWERS[p].blurb;
   }

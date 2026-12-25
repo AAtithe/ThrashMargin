@@ -262,6 +262,8 @@ const HEAVY: Record<string, number> = {
   'Generals round two: battles with Generals off unchanged': 40,
   'General command post: whole battles and replay': 70,
   'Grand War renown: older wars unchanged, and whole wars': 100,
+  'Doctrine Generals D6: the draw unchanged without the command': 25,
+  'Doctrine Generals D6: whole battles and replay': 60,
   'Variety: a computer battle': 22,
   'Adaptive commander: side 0 fields one category': 21,
   'Sharper commander: whole battles': 20,

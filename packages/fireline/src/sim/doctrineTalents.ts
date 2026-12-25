@@ -54,6 +54,17 @@ import {
   VOSS_LONG_COLUMN_TICKS,
   VOSS_SUPPLY_HARVEST,
   VOSS_WORKSHOP_REPAIR_MUL,
+  AIRLIFT_ENEMY_GAP,
+  AIRLIFT_UNITS,
+  MARLOW_DEPOTS_COST,
+  MARLOW_HEAVY_LIFT,
+  MARLOW_HOT_GAP,
+  MARLOW_QUARTERMASTER_HARVEST,
+  REYES_AMBUSH_TICKS,
+  REYES_KILLZONE_RADIUS,
+  REYES_LONG_WAIT_TICKS,
+  REYES_MILITIA_COST,
+  REYES_NETWORKS_COOLDOWN,
   type GeneralId,
   type GeneralSpec,
   type Owner,
@@ -78,7 +89,16 @@ export type DoctrineTalentId =
   | 'deepjam'
   | 'widejam'
   | 'airwing'
-  | 'turnaround';
+  | 'turnaround'
+  // heroes:D6.
+  | 'heavylift'
+  | 'hotlanding'
+  | 'depots'
+  | 'quartermaster'
+  | 'killzone'
+  | 'longwait'
+  | 'militia'
+  | 'networks';
 
 export interface DoctrineTalent {
   name: string;
@@ -167,6 +187,47 @@ export const TALENTS: Record<DoctrineTalentId, DoctrineTalent> = {
     blurb: `Aircraft cost ${pct(ILSE_AIRWING_COST)}% less, instead of ${pct(GENERALS.ilse.airCostMul)}%.`,
     lean: ['hunter', 'builder', 'steady'],
   },
+  // heroes:D6. Marlow and Reyes.
+  heavylift: {
+    name: 'Heavy lift',
+    blurb: `The Airlift carries ${MARLOW_HEAVY_LIFT} troops instead of ${AIRLIFT_UNITS}.`,
+    lean: ['striker', 'steady'],
+  },
+  hotlanding: {
+    name: 'Hot landing',
+    blurb: `The Airlift lands within ${MARLOW_HOT_GAP} tiles of enemy structures instead of ${AIRLIFT_ENEMY_GAP}.`,
+    lean: ['hunter', 'bulwark', 'builder'],
+  },
+  depots: {
+    name: 'Depots',
+    blurb: `Haulers and Supply Trucks cost ${pct(MARLOW_DEPOTS_COST)}% less, instead of ${pct(GENERALS.marlow.costs.hauler ?? 1)}%.`,
+    lean: ['builder', 'bulwark', 'steady'],
+  },
+  quartermaster: {
+    name: 'Quartermaster',
+    blurb: `Harvesting ${pct(MARLOW_QUARTERMASTER_HARVEST)}% faster, instead of ${pct(GENERALS.marlow.harvestMul)}%.`,
+    lean: ['striker', 'hunter'],
+  },
+  killzone: {
+    name: 'Killing ground',
+    blurb: `The Ambush covers ${REYES_KILLZONE_RADIUS} tiles round the point instead of ${POWERS.ambush.radius}.`,
+    lean: ['bulwark', 'builder', 'steady'],
+  },
+  longwait: {
+    name: 'Long wait',
+    blurb: `The Ambush lasts ${secs(REYES_LONG_WAIT_TICKS)} seconds instead of ${secs(REYES_AMBUSH_TICKS)}.`,
+    lean: ['striker', 'hunter'],
+  },
+  militia: {
+    name: 'Militia',
+    blurb: `Fighting infantry cost ${pct(REYES_MILITIA_COST)}% less, instead of ${pct(GENERALS.reyes.costs.rifleman ?? 1)}%.`,
+    lean: ['striker', 'bulwark', 'builder'],
+  },
+  networks: {
+    name: 'Networks',
+    blurb: `Support powers recharge ${pct(REYES_NETWORKS_COOLDOWN)}% sooner, instead of ${pct(GENERALS.reyes.powerCooldownMul)}%.`,
+    lean: ['hunter', 'steady'],
+  },
   turnaround: {
     name: 'Quick turnaround',
     blurb: `Aircraft rearm ${pct(ILSE_TURNAROUND_REARM)}% faster, instead of ${pct(GENERALS.ilse.rearmMul)}%.`,
@@ -191,6 +252,15 @@ export const GENERAL_TALENTS: Record<GeneralId, [[DoctrineTalentId, DoctrineTale
   ilse: [
     ['deepjam', 'widejam'],
     ['airwing', 'turnaround'],
+  ],
+  // heroes:D6.
+  marlow: [
+    ['heavylift', 'hotlanding'],
+    ['depots', 'quartermaster'],
+  ],
+  reyes: [
+    ['killzone', 'longwait'],
+    ['militia', 'networks'],
   ],
 };
 
@@ -243,6 +313,11 @@ export function talentSpec(s: GameState, owner: Owner, spec: GeneralSpec): Gener
     else if (t === 'tempo') out = { ...out, powerCooldownMul: KADE_TEMPO_COOLDOWN };
     else if (t === 'airwing') out = { ...out, airCostMul: ILSE_AIRWING_COST };
     else if (t === 'turnaround') out = { ...out, rearmMul: ILSE_TURNAROUND_REARM };
+    // heroes:D6.
+    else if (t === 'depots') scaleCosts(MARLOW_DEPOTS_COST);
+    else if (t === 'quartermaster') out = { ...out, harvestMul: MARLOW_QUARTERMASTER_HARVEST };
+    else if (t === 'militia') scaleCosts(REYES_MILITIA_COST);
+    else if (t === 'networks') out = { ...out, powerCooldownMul: REYES_NETWORKS_COOLDOWN };
   }
   return out;
 }
@@ -255,6 +330,11 @@ export const phantomTicks = (s: GameState, o: Owner): number => (hasTalent(s, o,
 export const phantomAlertRange = (s: GameState, o: Owner): number => (hasTalent(s, o, 'shadows') ? KADE_SHADOWS_ALERT_RANGE : PHANTOM_ALERT_RANGE);
 export const jammingTicks = (s: GameState, o: Owner): number => (hasTalent(s, o, 'deepjam') ? ILSE_DEEP_JAM_TICKS : JAMMING_TICKS);
 export const jammingRadius = (s: GameState, o: Owner): number => (hasTalent(s, o, 'widejam') ? ILSE_WIDE_JAM_RADIUS : POWERS.jamming.radius);
+// heroes:D6. Marlow's Airlift and Reyes's Ambush.
+export const airliftUnits = (s: GameState, o: Owner): number => (hasTalent(s, o, 'heavylift') ? MARLOW_HEAVY_LIFT : AIRLIFT_UNITS);
+export const airliftGap = (s: GameState, o: Owner): number => (hasTalent(s, o, 'hotlanding') ? MARLOW_HOT_GAP : AIRLIFT_ENEMY_GAP);
+export const ambushRadius = (s: GameState, o: Owner): number => (hasTalent(s, o, 'killzone') ? REYES_KILLZONE_RADIUS : POWERS.ambush.radius);
+export const ambushTicks = (s: GameState, o: Owner): number => (hasTalent(s, o, 'longwait') ? REYES_LONG_WAIT_TICKS : REYES_AMBUSH_TICKS);
 /** Mortar and stone: this side's structures mend while its Last Stand holds. */
 export const mortarMends = (s: GameState, o: Owner): boolean => hasTalent(s, o, 'mortar');
 
@@ -347,6 +427,17 @@ export const GENERAL_LINES: Record<GeneralId, { start: string; wave: string; fal
     start: 'General Ilse favours the hunt: expect raiders on your haulers and aircraft overhead.',
     wave: 'General Ilse: "Find their haulers. Leave them blind."',
     fallen: 'General Ilse is down. The hunters scatter.',
+  },
+  // heroes:D6.
+  marlow: {
+    start: 'General Marlow favours supply: expect a broad economy, and troops flown in where you least want them.',
+    wave: 'General Marlow: "Load them up. We land where they are thin."',
+    fallen: 'General Marlow is down. The convoys lose their way.',
+  },
+  reyes: {
+    start: 'General Reyes favours the ambush: expect cheap infantry, and fire from where you saw nothing.',
+    wave: 'General Reyes: "Let them come to us. Not a shot until they are in."',
+    fallen: 'General Reyes is down. The partisans melt away.',
   },
 };
 
